@@ -71,6 +71,7 @@ import PortalWebAuthn = require('./web_portal_webauthn');
 import DelegatePages = require('./web_delegate');
 import PhotoPicker = require('./web_photo');
 import PemFile = require('./web_pem_file');
+import PivCertificateDialog = require('./web_piv_certificate');
 import WebAccounts = require('../common/web_accounts');
 import WebClipboard = require('../common/web_clipboard');
 import WebPageState = require('../common/web_page_state');
@@ -1810,6 +1811,12 @@ class PortalRuntime extends SpaClient {
     // The PIV enrolment's PEM boxes (#2294): a chosen file is checked in
     // the browser and put in its box only when it is the PEM it takes.
     PemFile.wire(doc, this.t);
+    // The PIV tab's certificates (#2302) open the console's details dialog,
+    // asked through this runtime's own token.
+    PivCertificateDialog.wire(doc, function (path: string) {
+      return self.apiJson('GET', path);
+    }, this.t, String((this.env.location && this.env.location.pathname) ||
+                      '/portal/tokens-and-keys'));
     // `/portal/delegate`'s search (2026-10-20): asked through this
     // runtime's own token, its answers drawn in place.
     DelegatePages.wire(doc, this.env.window || {}, function (path: string) {

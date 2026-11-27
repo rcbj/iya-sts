@@ -569,6 +569,11 @@ class AccountApi {
     const t = this.translatorFor(username);
     const portal = i18n.catalogData(t.negotiated, 'portal');
     const chooser = i18n.catalogData(t.negotiated, 'chooser');
+    // THE CERTIFICATE DETAILS DIALOG'S WORDS (#2302): the PIV tab opens the
+    // console's dialog (`admin-ui/web_certificate_dialog.ts`), which draws
+    // from these two catalogs and nothing else of the console's.
+    const dialog = i18n.catalogData(t.negotiated, 'consoleCertificateDialog');
+    const badge = i18n.catalogData(t.negotiated, 'consolePqcBadge');
     // THE REFUSALS THIS API WORDS AS CATALOG SENTENCES (#2167): only the
     // rate limits' area, not the whole namespace — the portal's other
     // refusals are English (#2006 lists them), and the sign-in screen's
@@ -584,7 +589,9 @@ class AccountApi {
         }
       });
       catalogs[tag] = Object.assign({}, portal.catalogs[tag],
-                                    chooser.catalogs[tag] || {}, limits);
+                                    chooser.catalogs[tag] || {},
+                                    dialog.catalogs[tag] || {},
+                                    badge.catalogs[tag] || {}, limits);
     });
     log.debug("Leaving AccountApi.localeData(). " + t.locale);
     return { negotiated: portal.negotiated, catalogs: catalogs,

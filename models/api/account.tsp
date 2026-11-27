@@ -4902,6 +4902,34 @@ op `actOnDevices`(`requestBody/content/application~1json/schema`: {
   @js(#{`description`:"valid, revoked or expired."}) `status`: string
 }
 
+// One of the person's PIV certificates, as the console's certificate details
+// dialog draws one (#2302): `CertificateViews.ownDetailsView()`.
+@hoisted model PivCertificateDetails {
+  `ok`: boolean;
+  `realm`: string;
+  `appearances`: (WithLabelWhere)[];
+  `pqc`?: NullableObject38;
+  `fingerprint`?: string;
+  `certificate`?: `WithFingerprintPemSummary`;
+  `chain`?: ({
+    `position`?: integer;
+    `fingerprint`?: string;
+    `subject`?: string;
+    `issuer`?: string;
+    `role`?: string;
+    `signatureValid`?: NullableBoolean;
+    `signedBy`?: NullableString;
+    `expired`?: boolean;
+    `notYetValid`?: boolean;
+    `issuerMayCertify`?: NullableBoolean;
+    `anchor`?: NullableString;
+    `certificate`?: `WithFingerprintPemSummary`
+  })[];
+  `chainStatus`?: string;
+  `chainReason`?: NullableString;
+  `chainTrusted`?: boolean
+}
+
 @hoisted model PivIssuedPortal {
   @js(#{`description`:"The issued certificate's serial, lower-case hex."}) `serialHex`: string;
   `profile`: string;
@@ -5123,6 +5151,76 @@ op `actOnTokens`(`requestBody/content/application~1json/schema`: {
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+
+@endpoint("/account-api/tokens/certificate",
+  "get",
+  #{
+    `operationId`:"getPivCertificate",
+    `tags`:#["Devices"],
+    `summary`:"The details of one of your PIV certificates",
+    `description`:"The certificate details view the console draws (every field of the certificate, decoded, and the chain built over this realm's certificate authorities), for the PIV certificate on your own entry whose serial is `serial`. Nobody else's certificate is described.\n\nThe door of the PIV tab's certificate links on `GET /portal/tokens-and-keys` (#2302).",
+    `parameters`:#[
+      #{
+        `name`:"serial",
+        `in`:"query",
+        `required`:true,
+        `schema`:null,
+        `example`:"602f8306692a853b64ffeaf6658ffb5d"
+      }
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request did not validate, or was refused: `{ ok: false, errors: [...] }`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No access token, or one that does not verify, has expired, was revoked, outlived its sign-on session, or came without its DPoP proof. `WWW-Authenticate` says which.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The token is for another audience or does not carry `account:manage`, or the access policy refused the person.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No PIV certificate on your entry has that serial.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `500`:#{
+        `description`:"The certificate could not be described.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person"
+  })
+op `getPivCertificate`(@js(#{`pattern`:"^[0-9a-fA-F:]{1,128}$"}) `parameters/0/schema`: string,
+  `responses/200/content/application~1json/schema`: PivCertificateDetails,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/500/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;

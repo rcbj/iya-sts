@@ -223,13 +223,19 @@ async function run(t) {
       { serialHex: 'aa', profile: 'piv-sign', subject: 'CN=<b>x</b>',
         keyAlg: '', notAfter: '2027-01-01T00:00:00Z',
         issuedAt: '2026-11-26T00:00:00Z', status: 'revoked' }] }, tr);
-  t.check(/<tr class="fresh-row"><td>9a<\/td><td>piv-auth \(ec-p256\)/
+  t.check(/<tr class="fresh-row"><td class="slot">9a<\/td><td>piv-auth \(ec-p256\)/
             .test(certs), 'F: the certificate just issued is the ' +
           'highlighted row, with its slot and key', certs.slice(0, 400));
-  t.check(/<td>9c<\/td>/.test(certs) &&
+  t.check(/<td class="slot">9c<\/td>/.test(certs) &&
           /class="state-revoked">portalTokens\.piv\.certs\.revoked/
             .test(certs), 'F: each row shows its slot and its state, ' +
           'coloured as the Certificates page colours it');
+  t.check(/<td><a href="#tk-piv" class="piv-cert-open" data-piv-cert="bb">CN=alice<\/a><\/td><td class="serial">/
+            .test(certs), 'F: the subject opens the certificate details ' +
+          'dialog, by serial');
+  t.check(/<table class="pivcerts"><tr><th class="slot">/.test(certs) &&
+          /<th class="serial">/.test(certs),
+          'F: the slot column is narrow and the serial column wide');
   t.check(certs.indexOf('<b>x</b>') < 0 &&
           certs.indexOf('&lt;b&gt;x&lt;/b&gt;') >= 0,
           'F: a subject is escaped');
@@ -241,6 +247,62 @@ async function run(t) {
   t.check(/id="tk-piv">[\s\S]*id="piv-enrol"[\s\S]*id="piv-certificates"/
             .test(tabbed), 'F: the PIV tab draws the certificates after ' +
           'the enrolment form');
+
+  // G. The details door (#2302): a held serial is described, anything else
+  // is a 404, and only the caller's own entry is read.
+  const { AccountTokens } = require('../portal/account_tokens');
+  const deps = Object.assign({}, AccountTokens.defaultDeps());
+  const asked = [];
+  deps.enrolledOf = function (username) {
+    asked.push(username);
+    return [{ serialHex: '0abc', profile: 'piv-auth',
+              certificatePem: 'PEM-OF-0ABC' },
+            { serialHex: '0def', profile: 'tls-client',
+              certificatePem: 'PEM-OF-0DEF' }];
+  };
+  const described = [];
+  deps.ownDetailsView = function (pem) {
+    described.push(pem);
+    return Promise.resolve({ ok: true, realm: 'default', appearances: [] });
+  };
+  const sent = [];
+  const ctx = {
+    json: function (res, status, body) {
+      sent.push({ status: status, body: body });
+      return body;
+    },
+    refuse: function (res, status, code, sentence) {
+      sent.push({ status: status, code: code, sentence: sentence });
+      return null;
+    }
+  };
+  const tokens = new AccountTokens(deps);
+  await tokens.certificateDetails(ctx, {}, { username: 'alice' }, '0A:BC');
+  t.check(sent[0] && sent[0].status === 200 &&
+          described[0] === 'PEM-OF-0ABC' && asked[0] === 'alice',
+          'G: a PIV certificate on the caller\'s own entry is described, ' +
+          'its serial read with colons and any case', JSON.stringify(sent[0]));
+  await tokens.certificateDetails(ctx, {}, { username: 'alice' }, '0def');
+  t.check(sent[1] && sent[1].status === 404 &&
+          sent[1].code === 'STS-ACCOUNT-0026' && described.length === 1,
+          'G: a certificate that is not a PIV one is not described',
+          JSON.stringify(sent[1]));
+  await tokens.certificateDetails(ctx, {}, { username: 'alice' }, 'ffff');
+  t.check(sent[2] && sent[2].status === 404 && described.length === 1,
+          'G: a serial the caller does not hold is a 404');
+
+  // H. The how-to folds away (#2302).
+  const folded = pages.enrolCard({ piv: { profiles: ['piv-auth'] } }, tr);
+  t.check(/<details class="piv-howto"><summary>portalTokens\.piv\.howTo<\/summary><p class="sub">portalTokens\.piv\.intro<\/p><pre>portalTokens\.piv\.commands<\/pre><p class="note">portalTokens\.piv\.commandsCase<\/p><\/details>/
+            .test(folded) && !/<details[^>]* open/.test(folded),
+          'H: the intro, the ykman commands and the case note fold into ' +
+          'one section, shut by default');
+  const en = JSON.parse(require('fs').readFileSync(require('path').join(
+    __dirname, '..', 'common', 'locales', 'portalTokens', 'en.json'),
+    'utf8'));
+  t.check(/--algorithm eccp256 --pin-policy once --touch-policy always/
+            .test(en['piv.commands']),
+          'H: the commands write their option values in lower case');
   log.debug("Leaving run().");
 }
 

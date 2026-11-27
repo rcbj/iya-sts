@@ -75,6 +75,10 @@ interface AccountTokensDeps {
   // (`cert_enrollment.ts`'s `enrolledOf()`, which the Certificates page
   // reads too), reached at a view.
   enrolledOf(username: string): Json[];
+  // #2302: one of those described as the console's details dialog draws one,
+  // reached at a request (`admin-core/certificate_views.ts` may not be
+  // required ahead of the console).
+  ownDetailsView(pem: string): Promise<Json>;
 }
 
 // The acts, in the order the unknown-action sentence names them.
@@ -117,6 +121,10 @@ class AccountTokens {
              enrolledOf: function (username: string): Json[] {
                return require('../common/cert_enrollment')
                  .enrolledOf({ kind: 'person', id: username });
+             },
+             ownDetailsView: function (pem: string): Promise<Json> {
+               return require('../admin-core/certificate_views')
+                 .ownDetailsView(pem);
              } };
   }
 
@@ -172,6 +180,50 @@ class AccountTokens {
     });
     log.debug("Leaving AccountTokens.pivCertificates(). " + out.length);
     return out;
+  }
+
+  /**
+   * Answers the details view of one of the caller's PIV certificates.
+   *
+   * @param ctx - the account API's context
+   * @param res - the response
+   * @param caller - the signed-in person
+   * @param serial - the certificate's serial, hex, colons allowed
+   * @returns what was sent
+   */
+  async certificateDetails(ctx: Json, res: Json, caller: AccountCaller,
+                           serial: string): Promise<unknown> {
+    const { log } = this.deps;
+    log.debug("Entering AccountTokens.certificateDetails().");
+    const wanted = serial.replace(/:/g, '').toLowerCase()
+      .replace(/^0+(?=.)/, '');
+    let records: Json[] = [];
+    try {
+      records = this.deps.enrolledOf(caller.username) || [];
+    } catch (e) {
+      log.debug("Caught in AccountTokens.certificateDetails(): " +
+                ((e && e.message) || e));
+      records = [];
+    }
+    const held = records.filter(function (one: Json): boolean {
+      return PIV_PROFILES.indexOf(String(one.profile || '')) >= 0 &&
+        String(one.serialHex || '').toLowerCase()
+          .replace(/^0+(?=.)/, '') === wanted;
+    })[0];
+    if (!held || !held.certificatePem) {
+      log.debug("Leaving AccountTokens.certificateDetails(). Not held.");
+      return ctx.refuse(res, 404, 'STS-ACCOUNT-0026',
+        'No PIV certificate on your entry has the serial ' +
+        serial.slice(0, 64) + '.');
+    }
+    const view = await this.deps.ownDetailsView(String(held.certificatePem));
+    if (!view || !view.ok) {
+      log.debug("Leaving AccountTokens.certificateDetails(). Failed.");
+      return ctx.refuse(res, 500, 'STS-ACCOUNT-0025',
+        'The certificate could not be described.');
+    }
+    log.debug("Leaving AccountTokens.certificateDetails().");
+    return ctx.json(res, 200, view);
   }
 
   // What the enrolment form tells the person before they paste anything:
@@ -469,6 +521,17 @@ class AccountTokens {
         handler: async function (req, res,
                                  caller: AccountCaller): Promise<unknown> {
           return ctx.json(res, 200, await self.view(caller));
+        } },
+      // ONE OF THE PERSON'S PIV CERTIFICATES, DESCRIBED (#2302): found by
+      // its serial among the PIV certificates on their OWN entry, so no
+      // serial reaches anybody else's.
+      { method: 'GET', path: ctx.BASE + '/tokens/certificate',
+        operationId: 'getPivCertificate', access: 'person',
+        query: ModelZod.query('account', 'getPivCertificate'),
+        handler: async function (req, res,
+                                 caller: AccountCaller): Promise<unknown> {
+          return self.certificateDetails(ctx, res, caller,
+                                         String(req.query.serial || ''));
         } },
       { method: 'POST', path: ctx.BASE + '/tokens',
         operationId: 'actOnTokens', access: 'person', recentAuth: true,

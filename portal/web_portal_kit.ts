@@ -31,6 +31,9 @@
 
 import WebNavSections = require('../common/web_nav_sections');
 import WebLocale = require('../common/web_locale');
+// The certificate details dialog's style (#2302): the PIV tab draws the
+// console's dialog, so the portal serves the console's rules for it.
+import CertificateDialogView = require('../admin-ui/web_certificate_dialog');
 
 type Json = any;
 
@@ -364,6 +367,11 @@ const STYLE_AS_WRITTEN =
   '.pem-row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-start}' +
   '.pem-row textarea{flex:1 1 320px;min-width:0}' +
   '.pem-file{display:flex;flex-direction:column;gap:4px;font-size:.9em}' +
+  // THE PIV CERTIFICATES TABLE (#2302): the slot is two characters and takes
+  // only its width; the serial, 32 hex digits, takes the room and may break.
+  'table.pivcerts .slot{width:1%;white-space:nowrap}' +
+  'table.pivcerts .serial{width:34%}' +
+  'table.pivcerts .serial code{word-break:break-all}' +
   'ol.steps{margin:6px 0 0 1.2em;padding:0;font-size:.9em}' +
   'ol.steps li{margin:0 0 4px}' +
   '.state-valid{color:#1b7a3a;font-weight:600}' +
@@ -691,7 +699,7 @@ class PortalKit {
    * as written, themed, and the realm's brand rules last (#717).
    */
   static readonly STYLE = PortalKit.themed(STYLE_AS_WRITTEN) +
-    NO_INLINE_STYLE + PortalKit.BRAND_CSS;
+    NO_INLINE_STYLE + CertificateDialogView.CSS + PortalKit.BRAND_CSS;
   /**
    * The icons a page draws, by name.
    */

@@ -30983,6 +30983,16 @@ const CODES = [
       'further writes are refused until the window passes, and reads go ' +
       'on (#2167, ASVS 5.0.0 2.4.2).',
     spec: 'HTTP 429 { ok: false, errors, messages } with Retry-After' },
+  { code: 'STS-ACCOUNT-0025',
+    summary: 'A person asked the portal for the details of one of their own ' +
+      'certificates (#2302), and the certificate on their entry could not ' +
+      'be described (it does not parse, or its chain could not be built).',
+    spec: 'HTTP 500 { ok: false, errors }; an error log line' },
+  { code: 'STS-ACCOUNT-0026',
+    summary: 'A person asked the portal for the details of a certificate ' +
+      '(#2302) whose serial is not one of the PIV certificates on their own ' +
+      'entry. Nobody else\'s certificate is described.',
+    spec: 'HTTP 404 { ok: false, errors }' },
   { code: 'STS-LOGOUT-0001',
     summary: 'A sign-out named somebody other than the caller while naming ' +
       'another person is closed (logout.anyUser off, or product ' +

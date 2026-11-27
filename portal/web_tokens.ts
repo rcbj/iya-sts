@@ -137,9 +137,15 @@ class TokensPages {
         kit.esc(TokensPages.SLOTS[one] || '') + ')</option>';
     }).join('');
     return done + '<div class="card"><h2>' +
-      t.html('portalTokens.piv.heading') + '</h2><p class="sub">' +
+      t.html('portalTokens.piv.heading') + '</h2>' +
+      // THE HOW-TO FOLDS AWAY (#2302): the intro and the ykman commands in
+      // one <details>, shut by default, so the form is what the tab opens
+      // on; the note says the values are lower case on some systems.
+      '<details class="piv-howto"><summary>' +
+      t.html('portalTokens.piv.howTo') + '</summary><p class="sub">' +
       t.html('portalTokens.piv.intro') + '</p><pre>' +
-      t.html('portalTokens.piv.commands') + '</pre>' +
+      t.html('portalTokens.piv.commands') + '</pre><p class="note">' +
+      t.html('portalTokens.piv.commandsCase') + '</p></details>' +
       '<form method="post" action="' + PATH + '" id="piv-enrol">' +
       '<input type="hidden" name="action" value="enrol-piv">' +
       '<label for="piv-profile">' + t.html('portalTokens.piv.profile') +
@@ -239,10 +245,12 @@ class TokensPages {
     };
     const body = rows.map(function (one: Json): string {
       return '<tr' + (fresh && one.serialHex === fresh
-        ? ' class="fresh-row"' : '') + '><td>' +
+        ? ' class="fresh-row"' : '') + '><td class="slot">' +
         kit.esc(TokensPages.SLOTS[one.profile] || '') + '</td><td>' +
         kit.esc(one.profile) + (one.keyAlg ? ' (' + kit.esc(one.keyAlg) +
-        ')' : '') + '</td><td>' + kit.esc(one.subject) + '</td><td><code>' +
+        ')' : '') + '</td><td><a href="#tk-piv" class="piv-cert-open" ' +
+        'data-piv-cert="' + kit.esc(one.serialHex) + '">' +
+        kit.esc(one.subject) + '</a></td><td class="serial"><code>' +
         kit.esc(one.serialHex) + '</code></td><td>' +
         (one.notAfter ? t.date(one.notAfter) : '') + '</td><td>' +
         state(one) + '</td></tr>';
@@ -251,9 +259,10 @@ class TokensPages {
       t.html('portalTokens.piv.certs.heading') + '</h2><p class="sub">' +
       t.html('portalTokens.piv.certs.intro') + '</p>' +
       (rows.length
-        ? '<table><tr><th>' + t.html('portalTokens.piv.certs.slot') +
+        ? '<table class="pivcerts"><tr><th class="slot">' +
+          t.html('portalTokens.piv.certs.slot') +
           '</th><th>' + t.html('portalTokens.piv.profile') + '</th><th>' +
-          t.html('portalTokens.escrow.subject') + '</th><th>' +
+          t.html('portalTokens.escrow.subject') + '</th><th class="serial">' +
           t.html('portalTokens.col.serial') + '</th><th>' +
           t.html('portalTokens.escrow.expires') + '</th><th>' +
           t.html('portalTokens.col.status') + '</th></tr>' + body +
