@@ -753,6 +753,14 @@ class XacmlRolePep {
     if (typeof risk.score === 'number' && isFinite(risk.score)) {
       req.environment(RISK.SCORE, [risk.score], model.TYPE.DOUBLE);
     }
+    // What the realm's risk settings switch on (ASVS 5.0.0 8.4.2), as the
+    // device requirement bag is: the rule says what it means.
+    const policy: string[] = [];
+    if (this.deps.config.value('risk.refuseProtectedHighWithoutStepUp') ===
+        true) {
+      policy.push('refuse-protected-high');
+    }
+    req.environment(RISK.POLICY, policy);
     log.debug("Leaving XacmlRolePep.riskAttributes().");
   }
 
@@ -1062,7 +1070,8 @@ class XacmlRolePep {
   // obligation this PEP cannot read is a policy saying no, not a policy
   // saying nothing.
   private riskObligationOf(answer: any): { action: string;
-                                           factor: string } | null {
+                                           factor: string;
+                                           unanswerable?: boolean } | null {
     const { log } = this.deps;
     log.debug("Entering XacmlRolePep.riskObligationOf().");
     const found = (answer && answer.obligations || []).filter(function (o) {
@@ -1081,11 +1090,15 @@ class XacmlRolePep {
       return hit ? String(hit.lexical !== undefined ? hit.lexical
                                                      : hit.value) : '';
     };
-    const action = valueOf(RISK.ACTION) === 'step-up' ? 'step-up' : 'refuse';
+    const said = valueOf(RISK.ACTION);
+    const action = said === 'step-up' ? 'step-up' : 'refuse';
     log.debug("Leaving XacmlRolePep.riskObligationOf(). " + action);
+    // `refuse-unanswerable` (ASVS 5.0.0 8.4.2) IS a refusal; it is told
+    // apart only so it is recorded under its own code.
     return { action: action,
              factor: action === 'step-up'
-               ? (valueOf(RISK.FACTOR) || 'second-factor') : '' };
+               ? (valueOf(RISK.FACTOR) || 'second-factor') : '',
+             unanswerable: said === RISK.REFUSE_UNANSWERABLE };
   }
 
   // -------------------------------------------------------------------------
@@ -1497,12 +1510,21 @@ class XacmlRolePep {
       const facts = asked.risk as RiskFacts;
       if (facts && facts.enforced) {
         const code = riskDeny.action === 'step-up' ? 'STS-RISK-0017'
-                                                   : 'STS-RISK-0016';
+          : (riskDeny.unanswerable ? 'STS-RISK-0058' : 'STS-RISK-0016');
         const riskWhy = riskDeny.action === 'step-up'
           ? 'The risk of this authentication is ' + facts.level + ' (' +
             (facts.signals.join(', ') || 'the model') + '), and the ' +
             'issuance policy asks for a ' + riskDeny.factor.replace('-', ' ') +
             ' before anything is issued.'
+          : riskDeny.unanswerable
+          ? 'The risk of this authentication is ' + facts.level + ' (' +
+            (facts.signals.join(', ') || 'the model') + '), "' +
+            String(asked.application || '') + '" is one risk may never ' +
+            'lock out, and "' + (subject.name || '') + '" holds no second ' +
+            'factor to step up with: REFUSED, because ' +
+            'risk.refuseProtectedHighWithoutStepUp is on (where it is off, ' +
+            'this is permitted with the alarm, STS-RISK-0038). Enrol a ' +
+            'second factor for them.'
           : 'The risk of this authentication is ' + facts.level + ' (' +
             (facts.signals.join(', ') || 'the model') + '), and the ' +
             'issuance policy refuses it.';

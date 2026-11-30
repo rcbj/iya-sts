@@ -51,8 +51,9 @@
 // HashSLH-DSA), and encapsulation with given randomness (X-Wing's `eseed`,
 // which only reproduced test vectors). X-Wing is still implemented here from
 // the draft's pseudocode and checked against its published vectors from the
-// decapsulating side. The traditional curves and hashes below are still
-// @noble/curves and @noble/hashes.
+// decapsulating side; its X25519 and SHA3-256 are node's OpenSSL since
+// 2026-11-30 (see X-WING below). The other traditional curves and hashes
+// below are still @noble/curves and @noble/hashes.
 //
 // NO DOM. Bytes in, bytes out, so tests/pqc_engines.js drives every path in
 // node with no browser — the same rule pk_encryption.js and jws.js follow.
@@ -79,6 +80,10 @@ var nobleSha3_256 = require("@noble/hashes/sha3").sha3_256;
 var nobleSha3_512 = require("@noble/hashes/sha3").sha3_512;
 var nobleShake128 = require("@noble/hashes/sha3").shake128;
 var bytes = require("./crypto_bytes");
+// X-Wing's X25519 and SHA3-256 run on node's OpenSSL (ASVS 5.0.0 11.2.4,
+// 2026-11-30): the scalar multiplication in C rather than JavaScript BigInt.
+// A crypto engine under common/crypto_impl may require node's crypto.
+var nodeCrypto = require("crypto");
 
 // A node consumer (the tests load this module directly) may have no
 // CONFIG_FILE, so fall back to info rather than failing to load.
@@ -1177,6 +1182,64 @@ function compositeKemEntry(name, cfg) {
 // The 32-byte secret key IS the seed: X-Wing expands it on every use rather
 // than storing the component keys, which is what makes its private key so
 // much smaller than the composite KEMs' below.
+//
+// THE X25519 HALF AND THE COMBINER ARE NODE'S OPENSSL SINCE 2026-11-30
+// (ASVS 5.0.0 11.2.4: a constant-time implementation where one exists).
+// They were @noble/curves' `x25519` and @noble/hashes' `sha3_256`, which
+// compute in JavaScript BigInts whose time is not guaranteed constant. The
+// private scalar is still exactly the bytes the draft derives — the last 32
+// of SHAKE256(seed, 96), or 32 random bytes for an ephemeral key — wrapped
+// as an RFC 8410 PKCS#8 key; OpenSSL clamps it as RFC 7748 does, so the
+// public keys and shared secrets are the same bytes noble produced and the
+// draft's vectors still hold. OpenSSL refuses an all-zero X25519 output (a
+// small-order point), which noble also threw on. The SHAKE256 expansion
+// stays @noble/hashes (its input is the seed, read once, with no
+// secret-dependent branch), and the composite KEMs' X25519 below is
+// theirs, not X-Wing's, and is unchanged.
+var X25519_PKCS8_PREFIX = Buffer.from('302e020100300506032b656e04220420',
+                                      'hex');
+var X25519_SPKI_PREFIX = Buffer.from('302a300506032b656e032100', 'hex');
+
+function x25519PrivateKey(sk) {
+  log.debug("Entering x25519PrivateKey().");
+  var raw = Buffer.from(asBytes(sk));
+  if (raw.length !== 32) {
+    log.debug("Leaving x25519PrivateKey(). Bad length.");
+    throw new Error('An X25519 private key is 32 bytes; this one is ' +
+                    raw.length + '.');
+  }
+  var key = nodeCrypto.createPrivateKey({
+    key: Buffer.concat([X25519_PKCS8_PREFIX, raw]),
+    format: 'der', type: 'pkcs8' });
+  log.debug("Leaving x25519PrivateKey().");
+  return key;
+}
+
+function x25519PublicOf(sk) {
+  log.debug("Entering x25519PublicOf().");
+  var der = nodeCrypto.createPublicKey(x25519PrivateKey(sk))
+    .export({ type: 'spki', format: 'der' });
+  log.debug("Leaving x25519PublicOf().");
+  return new Uint8Array(der.subarray(der.length - 32));
+}
+
+function x25519Shared(sk, pk) {
+  log.debug("Entering x25519Shared().");
+  var raw = Buffer.from(asBytes(pk));
+  if (raw.length !== 32) {
+    log.debug("Leaving x25519Shared(). Bad length.");
+    throw new Error('An X25519 public key is 32 bytes; this one is ' +
+                    raw.length + '.');
+  }
+  var publicKey = nodeCrypto.createPublicKey({
+    key: Buffer.concat([X25519_SPKI_PREFIX, raw]),
+    format: 'der', type: 'spki' });
+  var out = nodeCrypto.diffieHellman({ privateKey: x25519PrivateKey(sk),
+                                       publicKey: publicKey });
+  log.debug("Leaving x25519Shared().");
+  return new Uint8Array(out);
+}
+
 var XWING_LABEL = new Uint8Array([0x5c, 0x2e, 0x2f, 0x2f, 0x5e, 0x5c]);
 var XWING_CT_ML = 1088;
 
@@ -1195,16 +1258,17 @@ function xwingExpand(seed) {
   var skX = expanded.slice(64, 96);
   log.debug("Leaving xwingExpand().");
   return { skM: mlKp.secretKey, pkM: mlKp.publicKey,
-           skX: skX, pkX: asBytes(x25519.getPublicKey(skX)) };
+           skX: skX, pkX: x25519PublicOf(skX) };
 }
 
 function xwingCombiner(ssM, ssX, ctX, pkX) {
   log.debug("Entering xwingCombiner().");
-  var out = nobleSha3_256(concatBytes(asBytes(ssM), asBytes(ssX),
-                                      asBytes(ctX), asBytes(pkX),
-                                      XWING_LABEL));
+  var out = nodeCrypto.createHash('sha3-256')
+    .update(concatBytes(asBytes(ssM), asBytes(ssX), asBytes(ctX),
+                        asBytes(pkX), XWING_LABEL))
+    .digest();
   log.debug("Leaving xwingCombiner().");
-  return out;
+  return new Uint8Array(out);
 }
 
 var xwing = {
@@ -1238,8 +1302,8 @@ var xwing = {
     var pkM = pkBytes.slice(0, mlPubLen);
     var pkX = pkBytes.slice(mlPubLen);
     var ekX = bytes.randomBytes(32);
-    var ctX = asBytes(x25519.getPublicKey(ekX));
-    var ssX = asBytes(x25519.getSharedSecret(ekX, pkX));
+    var ctX = x25519PublicOf(ekX);
+    var ssX = x25519Shared(ekX, pkX);
     var enc = mlkem.ml_kem768.encapsulate(pkM);
     log.debug("Leaving X-Wing encapsulate().");
     return {
@@ -1259,7 +1323,7 @@ var xwing = {
     var ctM = ctBytes.slice(0, XWING_CT_ML);
     var ctX = ctBytes.slice(XWING_CT_ML);
     var ssM = asBytes(mlkem.ml_kem768.decapsulate(ctM, parts.skM));
-    var ssX = asBytes(x25519.getSharedSecret(parts.skX, ctX));
+    var ssX = x25519Shared(parts.skX, ctX);
     log.debug("Leaving X-Wing decapsulate().");
     return xwingCombiner(ssM, ssX, ctX, parts.pkX);
   },

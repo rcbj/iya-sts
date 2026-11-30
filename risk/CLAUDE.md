@@ -645,7 +645,15 @@ decisions of 2026-09-26:**
   not an `if`**: the PEP only supplies `risk-held` and reads the obligation.
   It is the one place a step-up the person cannot answer is not a refusal,
   and it is rcbj's call that a bricked cluster is worse than an alarmed
-  permit. `operator-deny` went from ×50 to ×20 the same day.
+  permit. **ASVS 5.0.0 8.4.2 made it switchable, off by default (rcbj:
+  "build it, but leave off by default")**: `risk.refuseProtectedHighWith-
+  outStepUp` puts `refuse-protected-high` in the `urn:sts:xacml:risk-policy`
+  bag the issuance PEP sends with the risk facts, and the template's
+  `risk-protected-refuse` Deny (a protected application, HIGH, nothing
+  held) overrides the alarm's Permit; its obligation's action is
+  `refuse-unanswerable`, a refusal an older PEP reads as `refuse`, which
+  this one records as STS-RISK-0058. MEDIUM keeps the alarm. A realm's own
+  `role-issuance` document must be rebuilt to carry the rule. `operator-deny` went from ×50 to ×20 the same day.
 
 **Two more found on rcbj's stack the same day.** (1) The six second-factor
 finishers in `authn.ts` handed `startSession()` no application, so after a
@@ -844,6 +852,18 @@ new kind, which a level change would not see.
   plus `unusual` for MEDIUM or above with none of those
   (`alertKindsOf()`). They ride on the assessment as `alerts`, enumerable,
   because the answer may cross `pendingMfa`; `amend()` recomputes them.
+- **A NEW COUNTRY AND A TOR EXIT IGNORE THE LINE** (ASVS 5.0.0 6.3.5,
+  rcbj 2026-11-30: "send an alert for new countries or a new Tor exit").
+  `anyLevelKindsOf()` names them from the same facts — `new-country`, and
+  `anonymiser` only for the `tor-exit` signal, never the reputation or deny
+  lists — as `alertsAnyLevel` beside `alerts`. Below the line `signedIn()`
+  tells those alone, LOW and UNSCORED included; at or above it, every kind.
+  An assessment carrying no `alertsAnyLevel` (a step persisted before it
+  existed) is told as it was. "New" for a Tor exit is the outbox's window,
+  as for every kind: no second detector and no store of its own.
+- **A REFUSED SECOND FACTOR** is not this directory's: `authn.ts`'s
+  `noteSecondFactorRefused()` asks `mail_uses.ts`'s `secondFactorRefused()`
+  (`authn/CLAUDE.md`).
 - **WHEN IT SUCCEEDED** is two places, one per kind of door: `settle()` when
   the session's start hands the assessment and the username in (a door
   that assessed before the session), and the end of `assessNow()` when the
