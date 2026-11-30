@@ -5300,8 +5300,8 @@
     "text": "Tidsgräns för hämtning av request_uri (ms)"
   },
   "oauth2.requestUriTimeoutMs|description": {
-    "en": "531a29aadff6926f",
-    "text": "Hur länge auktoriseringsslutpunkten väntar på att en registrerad request_uri (RFC 9101 avsnitt 5.2) svarar innan begäran avvisas med invalid_request_uri. En webbläsare väntar på den, vilket är skälet till att den är kort; avsnitt 10.4 begär uttryckligen en tidsgräns."
+    "en": "3bde46bf931f3aca",
+    "text": "Hur länge auktoriseringsslutpunkten väntar på en registrerad request_uri (RFC 9101 avsnitt 5.2) innan begäran avvisas med invalid_request_uri. Den begränsar hela hämtningen, från väntan på en anslutning via handskakningen till svarets sista byte, liksom varje paus medan svaret anländer. En webbläsare väntar på den, därför är den kort; avsnitt 10.4 kräver uttryckligen en tidsgräns."
   },
   "oauth2.requestUriMaxBytes|label": {
     "en": "2f2a526c7179c33b",
