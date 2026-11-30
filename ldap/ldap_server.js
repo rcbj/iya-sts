@@ -29506,9 +29506,76 @@ function remotePepMemberDns() {
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// AN AUTHORIZATION TAKEN AWAY REVOKES THE TOKENS CARRYING IT (ASVS 5.0.0
+// 8.3.2, 2026-11-30). The two choke points above and below — every write of a
+// group's members, every write of a role — hand WHO LOST something to
+// `oauth-oidc/authorization_revocation.ts`, which decides whether the realm
+// revokes (`oauth2.revokeOnAuthorizationChange`) and revokes the affected
+// tokens through the token register's index. Asked before the observer check,
+// because it is no observer's business, and only for a NARROWING: somebody
+// who joined a group or was given a role holds tokens that carry less than
+// they may have, never more. A seed narrows nobody. LAZILY required, as
+// `noteApplicationRoleChange()` requires SSF's signals, and never into the
+// write: a failure is logged and the write stands.
+// ---------------------------------------------------------------------------
+function tellAuthorizationNarrowed(notice) {
+  log.debug('Entering tellAuthorizationNarrowed(). ' + notice.change);
+  try {
+    require('../oauth-oidc/authorization_revocation')
+      .authorizationNarrowed(notice);
+  } catch (e) {
+    log.debug('Caught in tellAuthorizationNarrowed(): ' +
+              ((e && e.message) || e));
+    log.error(errorCodes.tag('STS-OAUTH-1022') + 'ldap: the tokens ' +
+              'carrying an authorization taken away (' + notice.change +
+              ' ' + notice.target + ') could not be revoked; the write ' +
+              'stands: ' + ((e && e.message) || e));
+  }
+  log.debug('Leaving tellAuthorizationNarrowed().');
+}
+
+// The persons who LEFT a group: in it before and not after, or every member
+// it had when it was deleted or renamed (a rename takes the old name out of
+// every member's groups claim).
+function noteMembershipNarrowed(groupDn, before, after, options) {
+  log.debug('Entering noteMembershipNarrowed(). ' + groupDn);
+  if (seeding > 0 || !before || !Object.keys(before).length) {
+    log.debug('Leaving noteMembershipNarrowed(). A seed or a new group.');
+    return;
+  }
+  const whole = !!(options && options.everyMember) ||
+                !after || !Object.keys(after).length;
+  const now = new Set(whole ? [] : memberDnsOf(after));
+  const left = memberDnsOf(before).filter(function (dn) {
+    return !now.has(dn);
+  });
+  const people = [];
+  left.forEach(function (dn) {
+    const stored = getEntry(dn);
+    if (stored && isPersonEntry(stored)) {
+      people.push({ dn: String(stored.dn),
+                    username: usernameOfEntry(stored) });
+    }
+  });
+  if (!people.length) {
+    log.debug('Leaving noteMembershipNarrowed(). Nobody left.');
+    return;
+  }
+  tellAuthorizationNarrowed({
+    change: 'group', target: String(groupDn), realm: realmFor(groupDn),
+    people: people,
+    rolesMoved: roleNamesGroup([(before && before.cn) || [],
+                                (after && after.cn) || []]),
+    why: people.length + ' member(s) left the group ' + groupDn });
+  log.debug('Leaving noteMembershipNarrowed(). ' + people.length +
+            ' left.');
+}
+
 function noteMembershipChange(groupDn, before, after, options) {
   log.debug('Entering noteMembershipChange(). ' + groupDn);
   designateJoinedRemotePeps(groupDn, before, after, options);
+  noteMembershipNarrowed(groupDn, before, after, options);
   if (!accountObserver && !accountListeners.length) {
     log.debug('Leaving noteMembershipChange(). Nobody is observing.');
     return;
@@ -29617,8 +29684,92 @@ function personsInGroupNamed(name, into) {
   log.debug('Leaving personsInGroupNamed().');
 }
 
+// WHO LOST SOMETHING WHEN A ROLE WAS WRITTEN (ASVS 5.0.0 8.3.2), for
+// `tellAuthorizationNarrowed()` above. A role created narrows nobody. A role
+// deleted or renamed narrows everybody it named — the roles claim no longer
+// carries the old name — and so does a permission taken off it, since every
+// holder's tokens carried what it authorized. Otherwise only the values
+// taken off: a person, a group's members, an application (its own tokens), a
+// client that conferred the role (the tokens of whoever signed in through
+// it). Values are compared as `noteRoleChange()` compares them, and a
+// client's identifier is handed on as written, because the token register
+// files a client by its exact client_id.
+function noteRoleNarrowed(dn, before, after, options) {
+  log.debug('Entering noteRoleNarrowed(). ' + dn);
+  const was = before || {};
+  const now = after || {};
+  if (seeding > 0 || !Object.keys(was).length) {
+    log.debug('Leaving noteRoleNarrowed(). A seed or a new role.');
+    return;
+  }
+  const valuesOf = function (map, name) {
+    return (map[name] || []).map(function (value) {
+      return String(value).trim();
+    }).filter(Boolean);
+  };
+  const lowered = function (list) {
+    return new Set(list.map(function (value) {
+      return value.toLowerCase();
+    }));
+  };
+  const gone = !!(options && options.everyMember) ||
+               !Object.keys(now).length;
+  const keptPermissions = lowered(valuesOf(now, 'rolepermission'));
+  const permissionTaken = !gone &&
+    valuesOf(was, 'rolepermission').some(function (value) {
+      return !keptPermissions.has(value.toLowerCase());
+    });
+  const wide = gone || permissionTaken;
+  const lost = function (name) {
+    const to = lowered(valuesOf(now, name));
+    const out = [];
+    const seen = new Set();
+    valuesOf(was, name).concat(wide ? valuesOf(now, name) : [])
+      .forEach(function (value) {
+        const key = value.toLowerCase();
+        if (seen.has(key) || (!wide && to.has(key))) {
+          return;
+        }
+        seen.add(key);
+        out.push(value);
+      });
+    return out;
+  };
+  const held = new Map();
+  lost('rolememberuser').forEach(function (name) {
+    const located = locateEntry(name);
+    if (located.stored && isPersonEntry(located.stored)) {
+      held.set(normalizeDn(located.stored.dn), located.stored);
+    }
+  });
+  lost('rolemembergroup').forEach(function (name) {
+    personsInGroupNamed(name, held);
+  });
+  const people = Array.from(held.values()).map(function (stored) {
+    return { dn: String(stored.dn), username: usernameOfEntry(stored) };
+  });
+  const applications = lost('rolememberapplication');
+  const conferrers = lost('roleconferredby');
+  if (!people.length && !applications.length && !conferrers.length) {
+    log.debug('Leaving noteRoleNarrowed(). Nothing was taken away.');
+    return;
+  }
+  const role = String(((was.cn || now.cn || [])[0]) || dn);
+  tellAuthorizationNarrowed({
+    change: 'role', target: role, realm: realmFor(dn), people: people,
+    applications: applications, conferrers: conferrers, rolesMoved: true,
+    why: 'the role "' + role + '" ' +
+         (gone ? 'was deleted or renamed'
+               : (permissionTaken ? 'lost a permission'
+                                  : 'lost members')) });
+  log.debug('Leaving noteRoleNarrowed(). ' + people.length + ' person(s), ' +
+            applications.length + ' application(s), ' + conferrers.length +
+            ' client(s).');
+}
+
 function noteRoleChange(dn, before, after, options) {
   log.debug('Entering noteRoleChange(). ' + dn);
+  noteRoleNarrowed(dn, before, after, options);
   if (!accountObserver && !accountListeners.length) {
     log.debug('Leaving noteRoleChange(). Nobody is observing.');
     return;

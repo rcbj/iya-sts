@@ -6703,6 +6703,35 @@ const SETTINGS = [
                  'not count, and a role the client holds decides, in every ' +
                  'mode.' },
 
+  // AN AUTHORIZATION TAKEN AWAY REVOKES THE TOKENS CARRYING IT (ASVS 5.0.0
+  // 8.3.2, 2026-11-30), oauth-oidc/authorization_revocation.ts. `auto` is
+  // mode.revokesTokensOnAuthorizationChange(): on in product, off in
+  // development. Read in the realm of the change, at the change.
+  { key: 'oauth2.revokeOnAuthorizationChange', group: 'OAuth 2.0 / OIDC',
+    label: 'Revoke tokens when an authorization is taken away',
+    env: 'STS_OAUTH2_REVOKE_ON_AUTHORIZATION_CHANGE', type: 'enum',
+    dflt: 'auto', enumValues: ['auto', 'on', 'off'], runtime: true,
+    description: 'Whether taking an authorization away revokes the ' +
+                 'outstanding OAuth tokens that carry it, at once: a role ' +
+                 'deleted, a person or a group taken off a role, a person ' +
+                 'leaving a group, a permission taken off a role, a client ' +
+                 'no longer conferring a role, an application taken off a ' +
+                 'role, a delegated permission revoked from a client, a ' +
+                 'permission removed from its resource, or an allowed scope ' +
+                 'removed that the scope policy now refuses. The affected ' +
+                 'access and refresh tokens are found through the token ' +
+                 'register\'s index (the person, the client), never by a ' +
+                 'walk, and revoked as /oauth2/revoke revokes one, so ' +
+                 'introspection answers inactive, the refresh grant refuses ' +
+                 'and /admin-api, /account-api, /report-api and UserInfo ' +
+                 'refuse them; each change is audited with its count ' +
+                 '(oauth2.authorization-change-revoked). A JWT access token ' +
+                 'a third party validates by its signature alone is not ' +
+                 'reached, and the CAEP token-claims-change is sent as ' +
+                 'before. **`auto` is on in product mode and off in ' +
+                 'development** (mode.revokesTokensOnAuthorizationChange()); ' +
+                 '`on` and `off` force it in either mode.' },
+
   // ---------------------------------------------------------------------------
   // RFC 8693 SECTION 2.2.1'S OPTIONAL `refresh_token`, AS A POLICY RATHER THAN
   // A YES OR A NO.

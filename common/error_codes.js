@@ -12793,6 +12793,13 @@ const CODES = [
       '/oauth2/groups): only a token issued with a groups claim over ' +
       'groups.claimMaxBytes may redeem one (#2247).',
     spec: 'RFC 6750 section 3.1: HTTP 401 invalid_token' },
+  { code: 'STS-OAUTH-1022',
+    summary: 'The outstanding tokens carrying an authorization that was ' +
+      'taken away (a role, a role or group membership, a delegated ' +
+      'permission, an allowed scope) could not all be revoked ' +
+      '(oauth2.revokeOnAuthorizationChange, ASVS 5.0.0 8.3.2). The change ' +
+      'stands; the tokens not revoked are accepted until they expire.',
+    spec: 'none (recorded only)' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +

@@ -1331,6 +1331,18 @@
     "en": "b0228891759cb8fd",
     "text": "ON (devices.requireCompliantDeviceForAdmin=auto): tinatanggihan ng rule na device-required-admin ng issuance policy, sa token endpoint, ang bawat console token at bawat admin:* token ng isang tao na hindi nagmula sa sarili niyang compliant na nakarehistrong device (STS-DEVICE-0054). Na-ARM ito bawat realm sa unang beses na mabigyan ng isa ang isang console administrator mula sa compliant na device, at hanggang doon ay pinapapasok ang bawat administrator, kaya hindi kailanman nala-lockout ang isang install na walang compliant na device; kapag na-arm na ay mananatili itong naka-arm, at ang isang program (ang management credential ng deployment) ang daan pabalik. Sinasabi ng Directory > Devices kung naka-arm ang realm na ito."
   },
+  "mode.requirements.authorization-change-revocation.what": {
+    "en": "1204ab2eedd505e1",
+    "text": "Ang pag-alis ng role, pagiging miyembro o permiso ay bumabawi sa mga nakabinbing token na nagdadala nito"
+  },
+  "mode.requirements.authorization-change-revocation.development": {
+    "en": "bedf91dcc090bfdd",
+    "text": "OFF (oauth2.revokeOnAuthorizationChange=auto): pinananatili ng token ang inilabas dito hanggang mag-expire ito, at ang CAEP token-claims-change ang tanging tugon. Itakda ang oauth2.revokeOnAuthorizationChange=on upang bumawi rito."
+  },
+  "mode.requirements.authorization-change-revocation.product": {
+    "en": "4615537a934343b9",
+    "text": "ON (oauth2.revokeOnAuthorizationChange=auto): ang role o pagiging miyembro sa role na inalis sa isang tao, isang taong umalis sa grupo, isang delegadong permiso na binawi, isang permiso na inalis sa resource nito o isang pinapayagang scope na inalis ay agad na bumabawi sa mga apektadong access at refresh token, na hinanap sa index ng token register, kaya tinatanggihan sila ng introspection, ng refresh grant at ng sariling mga resource server ng serbisyong ito. Ang JWT access token na sinusuri ng ikatlong partido sa lagda lamang nito ay hindi naaabot; ipinapadala pa rin ang CAEP signal."
+  },
   "mode.requirements.ocsp-stapling.what": {
     "en": "f035976359152279",
     "text": "Bawat TLS listener ay nag-i-staple ng OCSP response para sa certificate na ipinapakita nito"

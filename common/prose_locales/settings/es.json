@@ -2963,6 +2963,14 @@
     "en": "42aec2a5fc3b3ef7",
     "text": "RECHAZAR una solicitud de autorización o de token que pide un permiso que no se ha concedido al cliente, EN MODO DE DESARROLLO — el modo producto siempre la rechaza, diga lo que diga esto. Un permiso se define en una aplicación de recurso — un URI base y un nombre, unidos en `https://example.com/write` — y se concede a una aplicación cliente en su propia entrada; /admin/delegation es el registro y define ambos. Con esto DESACTIVADO (el valor predeterminado) en desarrollo, un permiso no concedido se sigue respetando: el token se dirige al URI base y lleva el nombre del permiso en su claim de ámbito exactamente como lo haría uno concedido, la solicitud se registra como no concedida y la consola la marca. Con esto ACTIVADO la misma solicitud se rechaza con `invalid_scope` en el endpoint de AUTORIZACIÓN — donde aún se puede avisar al cliente — y en el endpoint de token para las concesiones que nunca llegan a él. Un ámbito que no nombra ningún permiso definido no se ve afectado en ningún modo: es un ámbito corriente, concedido como todo lo demás aquí. NO vuelve a evaluar una concesión ya emitida, así que una actualización de un código obtenido antes de activar el ajuste sigue funcionando. No se pregunta en client_credentials (#551): sin una persona detrás del token, una concesión delegada no cuenta, y decide un rol que tenga el cliente, en todos los modos."
   },
+  "oauth2.revokeOnAuthorizationChange|label": {
+    "en": "4cbf4ee378c18c80",
+    "text": "Revocar los tokens cuando se retira una autorización"
+  },
+  "oauth2.revokeOnAuthorizationChange|description": {
+    "en": "2464d72d6a359cfa",
+    "text": "Si retirar una autorización revoca de inmediato los tokens OAuth pendientes que la llevan: un rol eliminado, una persona o un grupo quitados de un rol, una persona que sale de un grupo, un permiso quitado de un rol, un cliente que ya no confiere un rol, una aplicación quitada de un rol, un permiso delegado revocado a un cliente, un permiso eliminado de su recurso o un ámbito permitido eliminado que la política de ámbitos ahora rechaza. Los tokens de acceso y de actualización afectados se encuentran mediante el índice del registro de tokens (la persona, el cliente), nunca recorriéndolo, y se revocan como /oauth2/revoke revoca uno, de modo que la introspección responde inactivo, la actualización se rechaza y /admin-api, /account-api, /report-api y UserInfo los rechazan; cada cambio se audita con su recuento (oauth2.authorization-change-revoked). Un token de acceso JWT que un tercero valida solo por su firma no se alcanza, y el token-claims-change de CAEP se envía como antes. **`auto` está activado en modo producto y desactivado en desarrollo** (mode.revokesTokensOnAuthorizationChange()); `on` y `off` lo imponen en cualquier modo."
+  },
   "oauth2.tokenExchangeAudience|label": {
     "en": "c46816bd0124e69f",
     "text": "Audiencia de una aserción intercambiada"

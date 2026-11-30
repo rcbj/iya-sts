@@ -1811,6 +1811,10 @@
     "en": "822d13c8d94685a0",
     "text": "एक Grant Management अनुदान निरस्त किया गया"
   },
+  "audit.actions.oauth2.authorization-change-revoked.label": {
+    "en": "1527a1b2ab8587e1",
+    "text": "हटाए गए प्राधिकरण को धारण करने वाले टोकन निरस्त किए गए"
+  },
   "audit.actions.oauth2.par.withdraw.label": {
     "en": "f3413ee65719b6eb",
     "text": "एक पुश किया गया प्राधिकरण अनुरोध वापस लिया गया"

@@ -1,0 +1,25 @@
+---
+title: "Taking an authorization away revokes the tokens that carry it"
+kind: behaviour-change
+issue: 2321
+---
+In product mode, taking an authorization away now revokes the outstanding
+access and refresh tokens that carry it, at once: a person or a group taken
+off a role, a role deleted or renamed, a permission taken off a role, a
+person leaving a group that a token carries or a role names, a delegated
+permission revoked from a client, a permission removed from its resource, or
+an allowed scope removed that the scope policy now refuses. Until now those
+tokens kept what was taken until they expired (an hour by default), and a
+refresh token went on minting more. The tokens are revoked as
+`/oauth2/revoke` revokes one, so introspection answers `active: false`, the
+refresh grant refuses, and UserInfo, `/admin-api`, `/account-api` and
+`/report-api` refuse them; each change writes one audit row,
+`oauth2.authorization-change-revoked`, with the count. They are found through
+the token register's index, by person and by client, never by a walk. A JWT
+access token a third party validates by its signature alone is not reached;
+the CAEP `token-claims-change` is still sent. The new setting
+`oauth2.revokeOnAuthorizationChange` (per realm) is `auto`: on in product
+mode, off in development, where nothing changes; `on` and `off` force it. A
+revocation that fails is logged as `STS-OAUTH-1022` and the change stands.
+ASVS 5.0.0 8.3.2; see [When an authorization is taken
+away](authorization.md#when-an-authorization-is-taken-away).

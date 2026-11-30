@@ -1331,6 +1331,18 @@
     "en": "b0228891759cb8fd",
     "text": "مفعّل (devices.requireCompliantDeviceForAdmin=auto): ترفض قاعدة device-required-admin في سياسة الإصدار، عند نقطة نهاية الرموز، كل رمز لوحدة التحكم وكل رمز admin:* لشخص لم يأتِ من جهاز مسجّل ومتوافق خاص به (STS-DEVICE-0054). تُفعَّل لكل نطاق ثقة عند أول مرة يُمنح فيها مسؤول وحدة التحكم رمزًا من جهاز متوافق، وحتى ذلك الحين يُقبل كل مسؤول، فلا يُقفل أبدًا تثبيت لا يملك جهازًا متوافقًا؛ وبعد تفعيلها تبقى مفعّلة، والبرنامج (اعتماد الإدارة الخاص بالنشر) هو طريق العودة. يبيّن الدليل > الأجهزة ما إذا كان نطاق الثقة هذا مفعّلًا."
   },
+  "mode.requirements.authorization-change-revocation.what": {
+    "en": "1204ab2eedd505e1",
+    "text": "سحب دور أو عضوية أو إذن يُلغي الرموز القائمة التي تحمله"
+  },
+  "mode.requirements.authorization-change-revocation.development": {
+    "en": "bedf91dcc090bfdd",
+    "text": "معطّل (oauth2.revokeOnAuthorizationChange=auto): يحتفظ الرمز بما صدر به حتى ينتهي، ويكون token-claims-change الخاص بـ CAEP هو الاستجابة الوحيدة. اضبط oauth2.revokeOnAuthorizationChange=on للإلغاء هنا."
+  },
+  "mode.requirements.authorization-change-revocation.product": {
+    "en": "4615537a934343b9",
+    "text": "مفعّل (oauth2.revokeOnAuthorizationChange=auto): دور أو عضوية في دور تُسحب من شخص، أو شخص يغادر مجموعة، أو إذن مفوَّض يُلغى، أو إذن يُزال من مورده، أو نطاق مسموح يُزال، يُلغي فورًا رموز الوصول والتحديث المتأثرة، التي توجد عبر فهرس سجل الرموز، فيرفضها الاستبطان ومنح التحديث وخوادم الموارد الخاصة بهذه الخدمة. لا يُبلَغ رمز وصول JWT يتحقق منه طرف ثالث بتوقيعه وحده؛ ولا تزال إشارة CAEP تُرسَل."
+  },
   "mode.requirements.ocsp-stapling.what": {
     "en": "f035976359152279",
     "text": "كل مستمع TLS يرفق استجابة OCSP للشهادة التي يقدمها"

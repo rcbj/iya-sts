@@ -66,6 +66,53 @@ Afterwards, the resource server checks the token. It can ask about a specific
 access through AuthZEN, which the application's policy decides while the
 application enforces FGA.
 
+## When an authorization is taken away
+
+A token is a signed statement of what was authorized when it was issued.
+When you take an authorization away, product mode revokes the outstanding
+access and refresh tokens that carry it at once (ASVS 5.0.0 8.3.2). These
+changes revoke tokens, through the console, `/admin-api`, SCIM or LDAP:
+
+| Change | Whose tokens are revoked |
+|---|---|
+| A person taken off a role | That person's |
+| A group taken off a role, or a role deleted or renamed | Every person it named, and every member of each group it named |
+| A permission taken off a role | Every holder of the role |
+| An application taken off a role | The application's own (`client_credentials`) tokens |
+| A client that no longer confers a role | The tokens people were issued through that client |
+| A person leaving a group, or a group deleted or renamed | The people who left, where a token carries the group (`groups.claim`) or a role names it |
+| A delegated permission revoked from a client | That client's tokens that carry the permission |
+| A permission removed from its resource | The tokens carrying it, of every client that was granted it |
+| An allowed scope removed that the scope policy now refuses | That client's tokens that carry the scope |
+
+Giving a role, a membership or a permission revokes nothing: a token then
+carries less than its holder may have, never more.
+
+**What refuses a revoked token at once:** introspection answers
+`active: false`, the refresh grant refuses the refresh token
+(`invalid_grant`), and UserInfo, `/admin-api`, `/account-api` and
+`/report-api` refuse the access token. The access-token status list marks it
+revoked. The tokens are revoked exactly as `/oauth2/revoke` revokes one, and
+each change writes one audit row, `oauth2.authorization-change-revoked`, with
+the number of tokens revoked. The person's sign-on session is not ended: the
+next token their application asks for carries what they hold now.
+
+**What it cannot reach.** A resource server that validates a JWT access token
+by its signature alone, without introspection or the status list, accepts it
+until it expires. Such a server should subscribe to Shared Signals: the CAEP
+`token-claims-change` is still sent ([CAEP events](caep-events.md#token-claims-change)).
+
+**Development mode keeps the earlier behaviour**: tokens carry what they were
+issued with until they expire, and the CAEP event is the only reaction.
+`oauth2.revokeOnAuthorizationChange` (per realm) is `auto` by default: on in
+product mode, off in development. `on` and `off` force it in either mode.
+
+The affected tokens are found through the token register's index, by person
+and by client, so the cost of a change is the affected people's own tokens.
+A change that names many people (a role held by a large group) revokes the
+first hundred people's tokens before the console or the API answers, and the
+rest a hundred at a time while the service goes on answering.
+
 ## Related
 
 * [Fine-grained authorization](fga.md)

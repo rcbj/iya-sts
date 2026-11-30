@@ -1811,6 +1811,10 @@
     "en": "822d13c8d94685a0",
     "text": "Un grant Grant Management a été révoqué"
   },
+  "audit.actions.oauth2.authorization-change-revoked.label": {
+    "en": "1527a1b2ab8587e1",
+    "text": "Des jetons portant une autorisation retirée ont été révoqués"
+  },
   "audit.actions.oauth2.par.withdraw.label": {
     "en": "f3413ee65719b6eb",
     "text": "Une requête d’autorisation poussée a été retirée"

@@ -8244,6 +8244,97 @@ async function revokeWhereAsync(predicate, via, how) {
   return count;
 }
 
+// ---------------------------------------------------------------------------
+// A PERSON'S OWN TOKENS, REVOKED THROUGH THE INDEX (ASVS 5.0.0 8.3.2,
+// 2026-11-30). `oauth-oidc/authorization_revocation.ts` asks this when a role,
+// a role membership or a group membership is taken from somebody: their
+// outstanding tokens of the kinds named are revoked through `revoke()`, the
+// one revocation set `/oauth2/revoke`, introspection and every resource
+// server here read. The records are found as `recordsHeldBy()` finds them —
+// the register's `u:` and `s:` index rows, never a walk — so the cost is
+// the person's own tokens, whatever the register holds. An application's own
+// token (`client_credentials`, filed under its client_id) is not a person's
+// and is left alone; so is one already expired, which nothing will accept
+// and whose revocation would only take a row of `oauth2.maxRevokedJtis`.
+// ---------------------------------------------------------------------------
+/**
+ * Revokes a person's own outstanding tokens of the given kinds, found through
+ * the register's index.
+ *
+ * @param name - the person's name (or subject)
+ * @param kinds - the token kinds to revoke
+ * @param via - which door revoked them
+ * @param how - the door's statement of the act, passed to `revoke()`
+ * @returns how many were newly revoked
+ */
+function revokeHeldBy(name, kinds, via, how) {
+  log.debug("Entering revokeHeldBy().");
+  const wanted = Array.isArray(kinds) ? kinds : [];
+  const nowMs = Date.now();
+  let count = 0;
+  recordsHeldBy(name).forEach(function (record) {
+    if (!record || !record.revocable || record.revoked ||
+        wanted.indexOf(record.kind) < 0 || applicationOfToken(record)) {
+      return;
+    }
+    const state = tokenStateOf(record, nowMs);
+    if (state !== 'valid' && state !== 'no expiry stated' &&
+        state !== 'not yet valid') {
+      return;
+    }
+    if (revoke(record.jti, via, how, record.exp)) {
+      count++;
+    }
+  });
+  log.debug("Leaving revokeHeldBy(). Revoked " + count + " token(s).");
+  return count;
+}
+
+// The same for the records filed under index keys a caller names — a
+// client's `c:` row, for a permission or a role taken from a client — asked
+// of the index whether or not the register is on demand (`revokeWhere()`
+// walks what this process holds when it is not), so the cost is the rows
+// filed under those keys and nothing else. Every record is still tested by
+// the predicate, so a key may be wider than what is revoked.
+/**
+ * Revokes the outstanding tokens filed under index keys that a predicate
+ * picks.
+ *
+ * @param indexKeys - the register's index keys ('c:<client_id>', …)
+ * @param predicate - chooses the token records to revoke
+ * @param via - which door revoked them
+ * @param how - the door's statement of the act, passed to `revoke()`
+ * @returns how many were newly revoked
+ */
+function revokeFiledUnder(indexKeys, predicate, via, how) {
+  log.debug("Entering revokeFiledUnder().");
+  const nowMs = Date.now();
+  const keys = new Set();
+  (Array.isArray(indexKeys) ? indexKeys : []).forEach(function (indexKey) {
+    tokens.lookup(String(indexKey)).forEach(function (key) {
+      keys.add(key);
+    });
+  });
+  let count = 0;
+  keys.forEach(function (key) {
+    const record = tokens.get(key);
+    if (!record || !record.revocable || record.revoked ||
+        !predicate(record)) {
+      return;
+    }
+    const state = tokenStateOf(record, nowMs);
+    if (state !== 'valid' && state !== 'no expiry stated' &&
+        state !== 'not yet valid') {
+      return;
+    }
+    if (revoke(record.jti, via, how, record.exp)) {
+      count++;
+    }
+  });
+  log.debug("Leaving revokeFiledUnder(). Revoked " + count + " token(s).");
+  return count;
+}
+
 /**
  * Whether the token register is read on demand here (#820), so a walk of
  * it is a walk of the store: what decides whether a revoke-all answers now
@@ -8732,6 +8823,8 @@ module.exports = {
   purgeExpiredTokens: purgeExpiredTokens,
   ensureTokenPurgeJob: ensureTokenPurgeJob,
   revokeWhere: revokeWhere,
+  revokeHeldBy: revokeHeldBy,
+  revokeFiledUnder: revokeFiledUnder,
   revokeArtifact: revokeArtifact,
   restoreArtifact: restoreArtifact,
   artifactByKey: artifactByKey,

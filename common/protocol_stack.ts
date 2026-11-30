@@ -2073,6 +2073,14 @@ class ProtocolStack {
     this.build('oauth-oidc/oauth_grant_signals',
                require('../oauth-oidc/oauth_grant_signals'),
                'OAuthGrantSignals');
+    // 23b-vi-b. AN AUTHORIZATION TAKEN AWAY REVOKES THE TOKENS CARRYING IT
+    // (ASVS 5.0.0 8.3.2): a library, no route, no job, nothing to fill. The
+    // directory (21) and the application registry call it lazily at a write,
+    // and none writes a role or a permission while the stack loads, so this
+    // place is for a reader: beside the grant signals its revocations feed.
+    this.build('oauth-oidc/authorization_revocation',
+               require('../oauth-oidc/authorization_revocation'),
+               'AuthorizationRevocation');
     // 23b-vii. A SESSION HELD AWAY FROM ITS PERSON'S HOME (#98): a library,
     // loaded by `app.js` for its middleware long before this line, whose
     // install() registers its operations on the inter-cell channel and no
