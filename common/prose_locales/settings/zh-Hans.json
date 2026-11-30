@@ -12644,8 +12644,8 @@
     "text": "邮件传输方式"
   },
   "mail.transport|description": {
-    "en": "fffcfde3a631945a",
-    "text": "本服务发送的消息如何离开本服务。`default` 取决于模式：在开发模式下为捕获传输，它会保留消息并在 监控 → 邮件 上显示，而不是发送；在产品模式下不发送（`off`）。`smtp` 是自托管的中继（或 Google Workspace SMTP 中继，或 Amazon SES SMTP 接口——请参阅 mail.smtpPreset），`ses` 是 Amazon SES v2，`acs` 是 Azure Communication Services Email，`gmail` 是作为 Workspace 邮箱使用的 Gmail API。三种云传输需要安装其 SDK（可选的对等依赖，与机密存储 SDK 一样）。\n\n**`capture` 在产品模式下被拒绝**：捕获的消息包含其正文，而控制台上的密码重置链接是一份展示给任何可能阅读它的人的凭据。若产品服务所配置的传输无法构建，服务将不会启动（STS-MAIL-0002）。"
+    "en": "d873980c0798f671",
+    "text": "本服务发送的消息如何离开本服务。`default` 取决于模式：在开发模式下为捕获传输，它会保留消息并在 监控 → 邮件 上显示，而不是发送；在产品模式下为其设置已配置的传输——`smtp` 由 mail.smtpHost 或 mail.smtpPreset 配置，`ses` 由 mail.sesRegion 或 mail.sesConfigurationSet 配置，`acs` 由 mail.acsEndpoint 或 mail.acsConnectionStringProvider 配置，`gmail` 由 mail.gmailKeyProvider 配置——若一个都未配置或配置了不止一个，则不发送（`off`）（STS-MAIL-0248：请在此指定要使用的传输）。`smtp` 是自托管的中继（或 Google Workspace SMTP 中继，或 Amazon SES SMTP 接口——请参阅 mail.smtpPreset），`ses` 是 Amazon SES v2，`acs` 是 Azure Communication Services Email，`gmail` 是作为 Workspace 邮箱使用的 Gmail API。三种云传输需要安装其 SDK（可选的对等依赖，与机密存储 SDK 一样）。\n\n**`capture` 在产品模式下被拒绝**：捕获的消息包含其正文，而控制台上的密码重置链接是一份展示给任何可能阅读它的人的凭据。若产品服务指定的传输无法构建，服务将不会启动（STS-MAIL-0002）；`default` 发现已配置但无法构建的传输会被记录（STS-MAIL-0249），其消息在能够构建之前都成为无法投递的消息。"
   },
   "mail.from|label": {
     "en": "d465bcfa36956a36",

@@ -12644,8 +12644,8 @@
     "text": "ناقل البريد"
   },
   "mail.transport|description": {
-    "en": "fffcfde3a631945a",
-    "text": "كيف تغادر هذه الخدمة رسالة ترسلها. `default` هو اختيار الوضع: في التطوير ناقل الالتقاط، الذي يحتفظ بالرسالة ويعرضها في المراقبة ← البريد بدلاً من إرسالها؛ وفي المنتج لا شيء (`off`). `smtp` مرحّل مستضاف ذاتياً (أو مرحّل SMTP في Google Workspace، أو واجهة SMTP في Amazon SES — انظر mail.smtpPreset)، و`ses` هو Amazon SES v2، و`acs` هو Azure Communication Services Email، و`gmail` هو Gmail API كصندوق بريد Workspace. تحتاج نواقل السحابة الثلاثة إلى تثبيت SDK الخاص بها (نظير اختياري، كحزم SDK لمخزن الأسرار).\n\n**يُرفض `capture` في وضع المنتج**: الرسالة الملتقطة تحمل متنها، ورابط إعادة تعيين كلمة المرور في وحدة التحكم بيانات اعتماد تُعرَض لكل من يجوز له قراءتها. خدمة منتج لا يمكن بناء ناقلها المضبوط لا تبدأ (STS-MAIL-0002)."
+    "en": "d873980c0798f671",
+    "text": "كيف تغادر هذه الخدمة رسالة ترسلها. `default` هو اختيار الوضع: في التطوير ناقل الالتقاط، الذي يحتفظ بالرسالة ويعرضها في المراقبة ← البريد بدلاً من إرسالها؛ وفي المنتج الناقل الذي ضُبطت إعداداته — `smtp` عبر mail.smtpHost أو mail.smtpPreset، و`ses` عبر mail.sesRegion أو mail.sesConfigurationSet، و`acs` عبر mail.acsEndpoint أو mail.acsConnectionStringProvider، و`gmail` عبر mail.gmailKeyProvider — ولا شيء (`off`) حين لا يُضبط أي منها، أو حين يُضبط أكثر من واحد (STS-MAIL-0248: سمِّ هنا الناقل المراد). `smtp` مرحّل مستضاف ذاتياً (أو مرحّل SMTP في Google Workspace، أو واجهة SMTP في Amazon SES — انظر mail.smtpPreset)، و`ses` هو Amazon SES v2، و`acs` هو Azure Communication Services Email، و`gmail` هو Gmail API كصندوق بريد Workspace. تحتاج نواقل السحابة الثلاثة إلى تثبيت SDK الخاص بها (نظير اختياري، كحزم SDK لمخزن الأسرار).\n\n**يُرفض `capture` في وضع المنتج**: الرسالة الملتقطة تحمل متنها، ورابط إعادة تعيين كلمة المرور في وحدة التحكم بيانات اعتماد تُعرَض لكل من يجوز له قراءتها. خدمة منتج لا يمكن بناء ناقلها المسمّى لا تبدأ (STS-MAIL-0002)؛ أما الناقل الذي وجده `default` مضبوطاً ولا يمكن بناؤه فيُسجَّل (STS-MAIL-0249)، وتبقى رسائله غير مُسلَّمة حتى يمكن بناؤه."
   },
   "mail.from|label": {
     "en": "d465bcfa36956a36",
