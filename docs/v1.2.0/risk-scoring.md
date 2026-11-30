@@ -411,8 +411,10 @@ shows one of these:
 - refused passwords for them just before (`account-failures`)
 - a level of MEDIUM or higher with none of the above
 
-It must also reach `mail.signInAlertLevel`, which is MEDIUM by default. The
-message gives the time and roughly where it came from (city and country, from
+A new country and a Tor exit are told at any level, LOW and UNSCORED
+included. The others must also reach `mail.signInAlertLevel`, which is MEDIUM
+by default. A Tor exit is "new" as every kind is: it is told at most once in
+the window below. The message gives the time and roughly where it came from (city and country, from
 the location dataset where one is loaded). It also gives the browser and
 operating system, the method, and what looked unusual. It links to **Recent
 sign-ins**, where **This wasn't me** signs every session out. Each kind is told

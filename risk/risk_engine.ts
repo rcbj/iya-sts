@@ -1212,11 +1212,41 @@ class RiskEngine {
   }
 
   /**
+   * The kinds of unusual sign-in told to the person WHATEVER the level
+   * (ASVS 5.0.0 6.3.5, rcbj 2026-11-30): a country new to them, and a Tor
+   * exit. A subset of `alertKindsOf()`'s, read from the same facts; the
+   * other kinds still wait for `mail.signInAlertLevel`.
+   *
+   * @param signals - the evaluators' signals
+   * @param newCountry - whether the country was new to the person
+   * @returns the kinds, each once
+   */
+  static anyLevelKindsOf(signals: Json[], newCountry: boolean): string[] {
+    log.debug("Entering RiskEngine.anyLevelKindsOf().");
+    const kinds: string[] = [];
+    if (newCountry) {
+      kinds.push('new-country');
+    }
+    // ONLY THE TOR LIST, not every address list ALERT_KINDS calls an
+    // anonymiser: the owner's decision names Tor, and the reputation and
+    // deny lists are an operator's calibration, told at the level line.
+    const tor = (signals || []).some(function (s: Json): boolean {
+      return String((s && s.signal) || '') === 'tor-exit';
+    });
+    if (tor) {
+      kinds.push(ALERT_KINDS['tor-exit']);
+    }
+    log.debug("Leaving RiskEngine.anyLevelKindsOf(). " + kinds.join(','));
+    return kinds;
+  }
+
+  /**
    * A sign-in succeeded on this assessment (#2162): where it is at or above
-   * `mail.signInAlertLevel` and shows a kind of unusual sign-in, the person
-   * is mailed — when, roughly where, with what, how, and what was unusual
-   * (`common/mail_uses.ts`'s `signInAlert()`, which tells each kind at most
-   * once in its window). Not a reaction of the risk-response policy: it
+   * `mail.signInAlertLevel` and shows a kind of unusual sign-in, or shows a
+   * new country or a Tor exit at any level (`alertsAnyLevel`, ASVS 5.0.0
+   * 6.3.5), the person is mailed — when, roughly where, with what, how,
+   * and what was unusual (`common/mail_uses.ts`'s `signInAlert()`, which
+   * tells each kind at most once in its window). Not a reaction of the risk-response policy: it
    * decides nothing about anybody's access, it tells the person what they
    * are owed to know. Never throws.
    *
@@ -1238,14 +1268,27 @@ class RiskEngine {
       // The default line.
       wanted = 'MEDIUM';
     }
-    if (!username || a.phase === 'session' || !kinds.length ||
-        (RANK[String(a.level)] || 0) < (RANK[wanted] || RANK.MEDIUM)) {
+    // A NEW COUNTRY OR A TOR EXIT IS TOLD AT ANY LEVEL (ASVS 5.0.0 6.3.5,
+    // rcbj 2026-11-30: "send an alert for new countries or a new Tor
+    // exit"), LOW and UNSCORED included; the other kinds still wait for
+    // the line. "New" for a Tor exit is the outbox's: the kind is told at
+    // most once in `mail.signInAlertWindowS`. An assessment made before
+    // this field existed (a step persisted across an upgrade) carries none
+    // and is told as it was.
+    const always = (Array.isArray(a.alertsAnyLevel) ? a.alertsAnyLevel : [])
+      .map(String).filter(function (k: string): boolean {
+        return kinds.indexOf(k) >= 0;
+      });
+    const atLine = (RANK[String(a.level)] || 0) >=
+      (RANK[wanted] || RANK.MEDIUM);
+    const told = atLine ? kinds : always;
+    if (!username || a.phase === 'session' || !told.length) {
       log.debug("Leaving RiskEngine.signedIn(). Nothing to tell.");
       return false;
     }
     try {
       lazy('../common/mail_uses').signInAlert(username, {
-        kinds: kinds, at: Number(a.at) || 0, city: a.city,
+        kinds: told, at: Number(a.at) || 0, city: a.city,
         subdivision: a.subdivision, country: a.country,
         browser: a.uaFamily, os: a.uaOs, method: a.credentialKind });
     } catch (e) {
@@ -1424,9 +1467,13 @@ class RiskEngine {
     delete amended.deviceAwaited;
     // The alert's kinds follow the amended signals and level (#2162); a new
     // country is the assessment's, which the device does not move.
-    amended.alerts = RiskEngine.alertKindsOf(signals, level,
+    const amendedNewCountry =
       (Array.isArray(assessment.alerts) ? assessment.alerts : [])
-        .indexOf('new-country') >= 0);
+        .indexOf('new-country') >= 0;
+    amended.alerts = RiskEngine.alertKindsOf(signals, level,
+                                             amendedNewCountry);
+    amended.alertsAnyLevel = RiskEngine.anyLevelKindsOf(signals,
+                                                        amendedNewCountry);
     const context = assessment.sessionContext;
     if (context) {
       Object.defineProperty(amended, 'sessionContext', {
@@ -2177,6 +2224,8 @@ class RiskEngine {
     const newCountry = enough && !riskModel.missing(attempt.country) &&
       user.count('country', attempt.country) === 0;
     assessment.alerts = RiskEngine.alertKindsOf(signals, level, newCountry);
+    assessment.alertsAnyLevel = RiskEngine.anyLevelKindsOf(signals,
+                                                           newCountry);
 
     // THE HISTORY MOVES ON, after the score was taken against it — for a
     // sign-in. A live session's re-assessment (#62 P4) is not an attempt to

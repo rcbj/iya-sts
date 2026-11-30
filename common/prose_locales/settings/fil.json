@@ -12992,16 +12992,16 @@
     "text": "Mga alerto sa pag-sign in"
   },
   "mail.signInAlerts|description": {
-    "en": "2b1f4ddc3568a493",
-    "text": "Abisuhan ang isang tao kapag nagtagumpay ang isang pag-sign in sa kanyang account na mukhang kakaiba — isang device o browser, o isang bansa, na hindi pa niya pinag-sign in-an, isang network na nagtatago ng pagkakakilanlan gaya ng Tor, mga password na tinanggihan bago nito, o antas ng panganib na katumbas o higit sa mail.signInAlertLevel — kasama kung kailan, humigit-kumulang saan, gamit ang ano at paano, at isang link sa kanyang mga kamakailang pag-sign in; at kapag tinanggihan ang mga password para sa kanyang account nang kasindami ng pinapayagan ng limitasyon sa pag-sign in (security.rateLimitPerIdentity sa loob ng security.rateLimitWindowS), may mag-sign in man pagkatapos o wala. Walang ipinapadala habang naka-off ang mga abiso sa seguridad o walang naka-configure na transport."
+    "en": "3001eba0708b1817",
+    "text": "Abisuhan ang isang tao kapag nagtagumpay ang pag-sign in sa kanilang account pero mukhang kakaiba — mula sa bansang hindi pa nila napag-sign-in-an o mula sa Tor exit, anuman ang antas ng panganib; mula sa device o browser na hindi pa nila nagamit, ibang anonymising network, pagkatapos ng mga tinanggihang password, o sa antas ng panganib na kakaiba para sa account, mula mail.signInAlertLevel pataas — kasama kung kailan, humigit-kumulang saan, gamit ang ano at paano, at link sa kanilang mga kamakailang pag-sign in; kapag tinanggihan ang mga password para sa kanilang account nang kasindami ng pinapayagan ng limitasyon sa pag-sign in (security.rateLimitPerIdentity sa loob ng security.rateLimitWindowS), may mag-sign in man pagkatapos o wala; at kapag nalampasan ng isang pag-sign in ang unang factor nito at tinanggihan ang ikalawang factor, hindi hihigit sa isang beses sa mail.secondFactorAlertWindowS. Walang ipinapadala habang naka-off ang mga abiso sa seguridad o walang naka-configure na transport."
   },
   "mail.signInAlertLevel|label": {
     "en": "68c0f4fbb242ea3a",
     "text": "Antas ng alerto sa pag-sign in"
   },
   "mail.signInAlertLevel|description": {
-    "en": "edc21510e7997c0d",
-    "text": "Ang pinakamababang antas ng panganib na dapat maabot ng isang matagumpay na pag-sign in para maabisuhan ang tao. Sa LOW, inaabiso ang bagong device o bansa anuman ang marka nito; sa MEDIUM, ang default, ang pag-sign in na itinuturing ng risk engine na kakaiba; sa HIGH, iyon lamang na itinuturing nitong malamang na hindi sa tao. Ang pag-sign in na walang sapat na kasaysayan para markahan ay inaabiso lamang dahil sa ipinapakita nito: isang network na nagtatago ng pagkakakilanlan o mga tinanggihang password."
+    "en": "ce157d34bc43daae",
+    "text": "Ang pinakamababang antas ng panganib na dapat maabot ng matagumpay na pag-sign in para maabisuhan ang tao tungkol sa bagong device, anonymising network na hindi Tor, mga password na tinanggihan bago nito, o kakaibang panganib. Sa LOW, inaabisuhan ang mga ito anuman ang iskor; sa MEDIUM, ang default, kapag itinuring ng risk engine na kakaiba ang pag-sign in; sa HIGH, kapag itinuring lang nito na malamang na hindi ito ang tao. Ang bansang hindi pa napag-sign-in-an ng tao at ang Tor exit ay inaabisuhan sa anumang antas, kasama ang pag-sign in na walang iskor; bago lang ang isang bansa kapag may risk.minimumHistory na pag-sign in na ang tao."
   },
   "mail.signInAlertWindowS|label": {
     "en": "4c8ef34d536096a7",
@@ -13010,6 +13010,14 @@
   "mail.signInAlertWindowS|description": {
     "en": "29547122992cacaf",
     "text": "Gaano katagal inaabiso nang hindi hihigit sa isang beses sa isang tao ang isang uri ng alerto sa pag-sign in — bagong device, bagong bansa, network na nagtatago ng pagkakakilanlan, mga tinanggihang password. Ang outbox ang talaan, kaya ang window na mas mahaba sa mail.retentionS ay tumatagal lamang nang ganoon."
+  },
+  "mail.secondFactorAlertWindowS|label": {
+    "en": "650e98aa0dec11d0",
+    "text": "Window ng alerto sa tinanggihang ikalawang factor (segundo)"
+  },
+  "mail.secondFactorAlertWindowS|description": {
+    "en": "d82cc19b62015c92",
+    "text": "Gaano katagal matapos maabisuhan ang isang tao na nalampasan ng isang pag-sign in ang unang factor nito at tinanggihan sa ikalawa bago maabisuhan ang isa pang ganoong pagtanggi: hindi hihigit sa isang mensahe sa window na ito, gaano man karaming ikalawang factor ang tanggihan, para hindi mapuno ng taong nakakaalam ng password ang mailbox ng may-ari. Ang outbox ang tala, kaya ang window na mas mahaba sa mail.retentionS ay ganoon lang katagal. Ipinapadala lang habang naka-on ang mail.signInAlerts."
   },
   "mail.expiryReminders|label": {
     "en": "a20d0db8172e755d",

@@ -768,6 +768,10 @@ class EmailFactor {
     if (!step.decoy) {
       mailFactor.noteFailure(step.username);
     }
+    // A WRONG EMAILED CODE OR LINK AFTER A FIRST FACTOR (ASVS 5.0.0 6.3.5)
+    // is told to the person; as a first factor, or for a decoy, it is not
+    // (`noteSecondFactorRefused()` checks both).
+    authn.noteSecondFactorRefused(step, 'email');
     audit.audit({ action: 'authn.mail-factor.refused', outcome: 'failure',
       actor: step.username, target: step.username, channel: 'http',
       protocol: 'Authentication', errorCode: 'STS-AUTHN-0264',
