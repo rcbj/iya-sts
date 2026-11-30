@@ -5364,7 +5364,7 @@ op `listSshCertificates`(@js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `429`:#{
-        `description`:"The caller exceeded the certificate issuance rate limit.",
+        `description`:"The caller exceeded the certificate issuance rate limit, or already holds pki.personSshCertificateMax unexpired SSH certificates (#2321).",
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `503`:#{

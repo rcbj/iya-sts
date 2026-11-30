@@ -21508,6 +21508,20 @@ const CODES = [
       'credential reaches /admin-api meanwhile.',
     spec: 'the issuance is refused as a failed authentication; recorded ' +
       'on the audit row' },
+  { code: 'STS-RISK-0059',
+    summary: 'A risk dataset upload was refused on the upload quota (ASVS ' +
+      '5.0.0 5.2.4, #2321): the administrator\'s, or the realm\'s, uploads ' +
+      'in progress already reach risk.uploadsInProgressPerPerson / ' +
+      'PerRealm, or this one would take their bytes past ' +
+      'risk.uploadBytesInProgressPerPerson / PerRealm. Counted on every ' +
+      'node together; an upload stops counting when its import ends. ' +
+      'Nothing of it is stored.',
+    spec: 'HTTP 429; nothing stored' },
+  { code: 'STS-RISK-0060',
+    summary: 'A risk dataset upload was refused because the store every ' +
+      'node shares could not count it against the upload quota (#2321). ' +
+      'A quota that cannot be proven is not granted; nothing is stored.',
+    spec: 'HTTP 503; nothing stored' },
   // ===== MAIL ==============================================================
   { code: 'STS-MAIL-0001',
     summary: 'A message was not queued because no mail transport is ' +
@@ -24571,6 +24585,12 @@ const CODES = [
       'rather than issuing or refusing; nothing was answered as issued ' +
       '(#2071).',
     spec: 'HTTP 500' },
+  { code: 'STS-SSHCA-0012',
+    summary: 'An SSH user certificate was refused because its owner ' +
+      'already holds pki.personSshCertificateMax unexpired SSH user ' +
+      'certificates, revoked ones included (ASVS 5.0.0 5.2.4, #2321). A ' +
+      'certificate stops counting when it expires.',
+    spec: 'HTTP 429 on /account-api and /admin-api' },
   // ===== OPENPGP ===========================================================
   { code: 'STS-OPENPGP-0001',
     summary: 'An OpenPGP public key offered for registration did not ' +
@@ -32688,6 +32708,16 @@ const CODES = [
       'report.burstActsPerSubject such acts in a report.burstWindowS ' +
       'window, refused for the seconds left of it.',
     spec: 'too_many_requests (HTTP 429) with Retry-After' },
+  { code: 'STS-REPORT-0063',
+    summary: 'A report job was refused, or failed, on its owner\'s quota ' +
+      '(ASVS 5.0.0 5.2.4, #2321): the finished results they hold, with ' +
+      'their jobs queued and running, already reach ' +
+      'report.artifactsPerPerson, or the bytes those results hold reach ' +
+      'report.artifactBytesPerPerson — or, before a result is stored, ' +
+      'that result would pass it. A result is released when it expires ' +
+      '(report.artifactRetentionS).',
+    spec: 'quota_exceeded (HTTP 429) at the submission; the job fails with ' +
+      'quota_exceeded otherwise' },
   { code: 'STS-AUDIT-0001',
     summary: 'An audit export destination was refused because its ' +
       'configuration is not usable: an unknown action or type, a missing ' +

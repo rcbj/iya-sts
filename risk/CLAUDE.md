@@ -15,6 +15,7 @@ what is not here yet.
 | `risk_terms.ts` | **Whose data, on what terms, and who accepted them**: the provider table, each provider's credit as its licence asks (`attributionOf()`), and the recorded acceptance without which no provider's data is imported. |
 | `risk_install.ts` | **The install-time loader**: an operator's CLI, not part of the running service, that pulls each dataset into the database under the provider terms the operator accepts by name. |
 | `risk_upload.ts` | **A dataset file uploaded** (#215): the console's multipart form and `POST /admin-api/risk/upload`, streamed to `risk.uploadDirectory`, hashed on the way, handed to `importVersion()` by path; the per-process `risk.upload-cleanup` job. The directory, the reserve and the free-space reading are `common/staging_directory.ts`'s since #1045, because report jobs are built in the same directory (`report/CLAUDE.md`). |
+| `risk_upload_quota.ts` | **The uploads in progress per person and per realm** (ASVS 5.0.0 5.2.4, #2321): a lease taken before an upload's file is opened and given back when `risk_upload.ts` forgets the file. On a shared store a spend against `cluster_counters.js`' budget (`sts_cluster_budgets`, scope `risk.upload-in-progress`, one row per person and one per realm); this process's memory otherwise. No slot. |
 | `risk_expand.ts` | **The one expansion path** (#215): gzip and zip told apart by content and expanded as `importVersion()` reads them — an upload, the dataset directory and the loader alike — with the decompression-bomb and one-entry refusals. A utility class of static methods; no slot. |
 
 `admin-ui/risk_admin.ts` is Monitoring → Risk; `/admin-api/risk`,
@@ -336,6 +337,24 @@ header has the six rules; what they cost to get right:
   process holds, removes its own unheld ones and another process's untouched
   for the same time (STS-RISK-0036), and never a file whose name is not an
   upload's. In the cluster stack each node has its own upload volume.
+* **A PERSON'S AND A REALM'S UPLOADS IN PROGRESS ARE BOUNDED (#2321, ASVS
+  5.0.0 5.2.4)**: `risk.uploadsInProgressPer{Person,Realm}` and
+  `risk.uploadBytesInProgressPer{Person,Realm}` (2 / 4 GiB, 4 / 8 GiB).
+  `RiskUpload.admit()` takes the lease after the fields pass (so a forged
+  form spends nothing) and before the file is opened; every path that lets
+  go of a file goes through `forget()`, which gives it back. Counted where
+  every node agrees: one conditional upsert per row on
+  `sts_cluster_budgets` (period 0), the person's spend refunded when the
+  realm's is refused; this process's memory where no store is shared (one
+  process, dispatch being refused there). A store that cannot be asked
+  refuses, STS-RISK-0060. **A dead process's lease is the row's expiry**:
+  each spend and each `risk.upload-cleanup` renewal moves `expires_at` to
+  `risk.importStallMinutes` ahead (GREATEST), and a new lease first purges
+  the realm's expired rows — so a crash costs at most that long after the
+  last live holder of the row ends, refusing rather than over-admitting. A
+  refund that meets a purged-and-recreated row can take from another's
+  spend; that needs a live import unrenewed for the stall time, which
+  `risk.stalled-imports` refuses anyway. `tests/user_upload_quotas.js`.
 * **NODE'S 300 s `requestTimeout` BOUNDS AN UPLOAD**, which the docs say:
   a very large file over a slow link goes through the loader or the
   directory. The cluster stack's balancer is L4 and needs nothing
@@ -1359,6 +1378,11 @@ hit the same trap through `request_pool.js` in P0.
   (`local: true`) — the same over HTTP in every mode: a `.gz` through the
   API and a `.zip` through the console with a real session and token, a
   realm's upload, and the refusals.
+* `tests/user_upload_quotas.js` (#2321) — the upload quota on this process's
+  ledger, two quotas over one budget double as two processes (admitted in
+  one, refused in the other, freed by a release in either, a dead process
+  freed at expiry and a renewed lease kept), a store that cannot be asked,
+  and the upload refused at the quota and released when its import ends.
 * `tests/protocol/sts_admin_risk.js` (`local: true`) — over HTTP in every mode,
   so the postgres driver's SQL answers in `single-node` and `cluster`, and in
   `cluster` a version activated on one node is answered by both.

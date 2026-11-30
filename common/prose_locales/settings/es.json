@@ -4483,6 +4483,14 @@
     "en": "7fd3b5724d944994",
     "text": "Cuántos certificados de cliente TLS aún válidos puede emitirse una persona en el portal de usuario — uno por navegador o dispositivo. Un certificado revocado o caducado no cuenta. Por encima, el portal rechaza (STS-PKI-0170) en lugar de revocar un certificado anterior que alguien puede seguir usando. La emisión también está sujeta a pki.personSelfService y a los dos límites de frecuencia de autoservicio de arriba."
   },
+  "pki.personSshCertificateMax|label": {
+    "en": "965110ab182911dd",
+    "text": "Certificados de usuario SSH que una persona puede tener"
+  },
+  "pki.personSshCertificateMax|description": {
+    "en": "6563db4f548d86d0",
+    "text": "Cuántos certificados de usuario SSH no vencidos puede tener una persona, tanto si los emitió en el portal de usuario como si lo hizo un administrador. Un certificado revocado cuenta hasta que vence, porque se conserva hasta entonces; una emisión que también genera un certificado ML-DSA cuenta como dos. Por encima de este número, la emisión se rechaza (STS-SSHCA-0012, HTTP 429) hasta que venza uno."
+  },
   "pki.personSigningKeyMax|label": {
     "en": "c0e7cbdfb8a79e59",
     "text": "Pares de claves de firma que una persona puede tener por perfil"
@@ -9951,6 +9959,38 @@
     "en": "66b5d1a088266f41",
     "text": "Con qué frecuencia cada proceso mantiene al día los archivos subidos que está importando y los informes que está construyendo, y elimina los restos de un proceso que se detuvo (risk.upload-cleanup, report.build-cleanup), y con qué frecuencia el trabajo risk.stalled-imports busca una versión abandonada. Manténgala muy por debajo de risk.importStallMinutes."
   },
+  "risk.uploadsInProgressPerPerson|label": {
+    "en": "7be81233de5016bd",
+    "text": "Cargas de conjuntos de datos en curso por persona"
+  },
+  "risk.uploadsInProgressPerPerson|description": {
+    "en": "06a8fec6514eb0ef",
+    "text": "Cuántas cargas de conjuntos de datos puede tener en curso a la vez un administrador, en el dominio por el que carga, sumando todos los nodos. Una carga está en curso desde que empieza su archivo hasta que termina su importación, termine como termine. Una carga más se rechaza (STS-RISK-0059, HTTP 429) antes de almacenar un solo byte."
+  },
+  "risk.uploadBytesInProgressPerPerson|label": {
+    "en": "a5f77d5eb7ee3b94",
+    "text": "Bytes de cargas en curso por persona"
+  },
+  "risk.uploadBytesInProgressPerPerson|description": {
+    "en": "7f9e6bbdc1bab0c0",
+    "text": "El máximo de bytes que pueden sumar las cargas en curso de un administrador, en todos los nodos juntos. Cada carga cuenta la longitud que declara, o risk.uploadMaxBytes si no declara ninguna. El valor predeterminado equivale a dos cargas del tamaño máximo predeterminado."
+  },
+  "risk.uploadsInProgressPerRealm|label": {
+    "en": "a72cf0345fd35b13",
+    "text": "Cargas de conjuntos de datos en curso por dominio"
+  },
+  "risk.uploadsInProgressPerRealm|description": {
+    "en": "de6ec2195a5acbfd",
+    "text": "Cuántas cargas de conjuntos de datos pueden tener en curso a la vez todas las personas que cargan por un mismo dominio, sumando todos los nodos. Una carga más se rechaza (STS-RISK-0059, HTTP 429) antes de almacenar un solo byte."
+  },
+  "risk.uploadBytesInProgressPerRealm|label": {
+    "en": "c0198fcf7bad60d4",
+    "text": "Bytes de cargas en curso por dominio"
+  },
+  "risk.uploadBytesInProgressPerRealm|description": {
+    "en": "fb07c624620028f9",
+    "text": "El máximo de bytes que pueden sumar las cargas en curso por un mismo dominio, en todos los nodos juntos. Dimensione el directorio de cargas (risk.uploadDirectory) para ello, por cada dominio que cargue."
+  },
   "risk.datasetShrinkLimitPercent|label": {
     "en": "46aea694920bebd6",
     "text": "Mayor reducción aceptada (porcentaje)"
@@ -13222,6 +13262,22 @@
   "report.burstWindowS|description": {
     "en": "a2c810d0b543ac0b",
     "text": "La ventana en la que se cuenta report.burstActsPerSubject, en segundos. Una ventana fija, como todo límite de frecuencia aquí. Un valor más largo que report.actWindowS se cuenta como esa ventana."
+  },
+  "report.artifactsPerPerson|label": {
+    "en": "1f6a70c2f58c8087",
+    "text": "Resultados de informes conservados por persona"
+  },
+  "report.artifactsPerPerson|description": {
+    "en": "79782cf36c67fda6",
+    "text": "Cuántos resultados de informes terminados puede tener una persona a la vez. Por encima de este número, un trabajo nuevo se rechaza (STS-REPORT-0063, HTTP 429) hasta que venza un resultado (report.artifactRetentionS)."
+  },
+  "report.artifactBytesPerPerson|label": {
+    "en": "3e01a3a2dd8c27b5",
+    "text": "Bytes de resultados de informes conservados por persona"
+  },
+  "report.artifactBytesPerPerson|description": {
+    "en": "17587c49edd53358",
+    "text": "El máximo de bytes que pueden ocupar juntos los resultados de informes terminados de una persona. Un trabajo se rechaza cuando la persona ya tiene esa cantidad, y un resultado que la superaría no se almacena y su trabajo falla (STS-REPORT-0063)."
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",

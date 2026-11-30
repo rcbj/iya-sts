@@ -4483,6 +4483,14 @@
     "en": "7fd3b5724d944994",
     "text": "Wie viele noch gültige TLS-Clientzertifikate sich eine Person im Benutzerportal selbst ausstellen darf — eines je Browser oder Gerät. Ein widerrufenes oder abgelaufenes Zertifikat zählt nicht. Darüber hinaus lehnt das Portal ab (STS-PKI-0170), statt ein älteres Zertifikat zu widerrufen, das jemand noch benutzen könnte. Die Ausstellung eines Zertifikats unterliegt außerdem pki.personSelfService und den beiden Self-Service-Ratengrenzen oben."
   },
+  "pki.personSshCertificateMax|label": {
+    "en": "965110ab182911dd",
+    "text": "SSH-Benutzerzertifikate, die eine Person besitzen darf"
+  },
+  "pki.personSshCertificateMax|description": {
+    "en": "6563db4f548d86d0",
+    "text": "Wie viele nicht abgelaufene SSH-Benutzerzertifikate eine Person besitzen darf, ob sie sie selbst im Benutzerportal ausgestellt hat oder ein Administrator. Ein widerrufenes Zertifikat zählt bis zu seinem Ablauf, weil es bis dahin aufbewahrt wird; eine Ausstellung, die zusätzlich ein ML-DSA-Zertifikat erzeugt, zählt doppelt. Darüber hinaus wird die Ausstellung abgelehnt (STS-SSHCA-0012, HTTP 429), bis eines abläuft."
+  },
   "pki.personSigningKeyMax|label": {
     "en": "c0e7cbdfb8a79e59",
     "text": "Signaturschlüsselpaare, die eine Person je Profil halten darf"
@@ -9951,6 +9959,38 @@
     "en": "66b5d1a088266f41",
     "text": "Wie oft jeder Prozess die Upload-Dateien, die er importiert, und die Berichte, die er aufbaut, frisch hält und die Überbleibsel eines Prozesses löscht, der angehalten hat (risk.upload-cleanup, report.build-cleanup), und wie oft der Job risk.stalled-imports nach einer aufgegebenen Version sucht. Halten Sie ihn deutlich unter risk.importStallMinutes."
   },
+  "risk.uploadsInProgressPerPerson|label": {
+    "en": "7be81233de5016bd",
+    "text": "Laufende Datensatz-Uploads pro Person"
+  },
+  "risk.uploadsInProgressPerPerson|description": {
+    "en": "06a8fec6514eb0ef",
+    "text": "Wie viele Datensatz-Uploads ein Administrator gleichzeitig laufen haben darf, in dem Bereich, über den er hochlädt, über alle Knoten zusammen. Ein Upload läuft vom Beginn seiner Datei bis zum Ende seines Imports, wie auch immer dieser endet. Ein weiterer Upload wird abgelehnt (STS-RISK-0059, HTTP 429), bevor ein Byte davon gespeichert wird."
+  },
+  "risk.uploadBytesInProgressPerPerson|label": {
+    "en": "a5f77d5eb7ee3b94",
+    "text": "Bytes laufender Uploads pro Person"
+  },
+  "risk.uploadBytesInProgressPerPerson|description": {
+    "en": "7f9e6bbdc1bab0c0",
+    "text": "Die höchste Zahl an Bytes, die die laufenden Uploads eines Administrators zusammen zählen dürfen, über alle Knoten zusammen. Jeder Upload zählt die Länge, die er angibt, oder risk.uploadMaxBytes, wenn er keine angibt. Der Standardwert entspricht zwei Uploads der standardmäßigen Höchstgröße."
+  },
+  "risk.uploadsInProgressPerRealm|label": {
+    "en": "a72cf0345fd35b13",
+    "text": "Laufende Datensatz-Uploads pro Bereich"
+  },
+  "risk.uploadsInProgressPerRealm|description": {
+    "en": "de6ec2195a5acbfd",
+    "text": "Wie viele Datensatz-Uploads alle, die über einen Bereich hochladen, gleichzeitig laufen haben dürfen, über alle Knoten zusammen. Ein weiterer Upload wird abgelehnt (STS-RISK-0059, HTTP 429), bevor ein Byte davon gespeichert wird."
+  },
+  "risk.uploadBytesInProgressPerRealm|label": {
+    "en": "c0198fcf7bad60d4",
+    "text": "Bytes laufender Uploads pro Bereich"
+  },
+  "risk.uploadBytesInProgressPerRealm|description": {
+    "en": "fb07c624620028f9",
+    "text": "Die höchste Zahl an Bytes, die die laufenden Uploads über einen Bereich zusammen zählen dürfen, über alle Knoten zusammen. Bemessen Sie das Upload-Verzeichnis (risk.uploadDirectory) dafür, je Bereich, der hochlädt."
+  },
   "risk.datasetShrinkLimitPercent|label": {
     "en": "46aea694920bebd6",
     "text": "Größte akzeptierte Schrumpfung (Prozent)"
@@ -13222,6 +13262,22 @@
   "report.burstWindowS|description": {
     "en": "a2c810d0b543ac0b",
     "text": "Das Zeitfenster, in dem report.burstActsPerSubject gezählt wird, in Sekunden. Ein festes Zeitfenster, wie bei jeder Ratenbegrenzung hier. Ein Wert, der länger als report.actWindowS ist, wird als dieses Zeitfenster gezählt."
+  },
+  "report.artifactsPerPerson|label": {
+    "en": "1f6a70c2f58c8087",
+    "text": "Aufbewahrte Berichtsergebnisse pro Person"
+  },
+  "report.artifactsPerPerson|description": {
+    "en": "79782cf36c67fda6",
+    "text": "Wie viele fertige Berichtsergebnisse eine Person gleichzeitig besitzen darf. Darüber hinaus wird ein neuer Auftrag abgelehnt (STS-REPORT-0063, HTTP 429), bis ein Ergebnis abläuft (report.artifactRetentionS)."
+  },
+  "report.artifactBytesPerPerson|label": {
+    "en": "3e01a3a2dd8c27b5",
+    "text": "Bytes aufbewahrter Berichtsergebnisse pro Person"
+  },
+  "report.artifactBytesPerPerson|description": {
+    "en": "17587c49edd53358",
+    "text": "Die höchste Zahl an Bytes, die die fertigen Berichtsergebnisse einer Person zusammen belegen dürfen. Ein Auftrag wird abgelehnt, wenn die Person bereits so viel besitzt, und ein Ergebnis, das die Grenze überschreiten würde, wird nicht gespeichert und sein Auftrag schlägt fehl (STS-REPORT-0063)."
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",

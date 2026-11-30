@@ -9356,6 +9356,19 @@ const SETTINGS = [
                  'revoking an older certificate somebody may still be using. ' +
                  'Issuing one is also held to pki.personSelfService and to ' +
                  'the two self-service rate limits above.' },
+  // ASVS 5.0.0 5.2.4 (#2321): a person's SSH user certificates were bounded
+  // only by the rate limit and their lifetime (`common/ssh_user_ca.ts`).
+  { key: 'pki.personSshCertificateMax', group: 'PKI',
+    label: 'SSH user certificates one person may hold',
+    env: 'STS_PKI_PERSON_SSH_CERTIFICATE_MAX', type: 'int', dflt: 20,
+    min: 1, max: 500, runtime: true,
+    description: 'How many unexpired SSH user certificates one person may ' +
+                 'hold, whether they issued them on the user portal or an ' +
+                 'administrator did. A revoked certificate counts until it ' +
+                 'expires, because it is kept until then; an issuance that ' +
+                 'also makes an ML-DSA certificate counts two. Past it the ' +
+                 'issuance is refused (STS-SSHCA-0012, HTTP 429) until one ' +
+                 'expires.' },
   // AND FOR A PERSON'S SIGNING KEY PAIRS (#1290, rcbj, 2026-11-03): the RFC
   // 7523 and RFC 7522 key pairs on /portal/signing-key hold several per
   // profile now, the TLS card's way, and this is that card's cap again —
@@ -18967,6 +18980,49 @@ const SETTINGS = [
                  'abandoned version. ' +
                  'Keep it well under risk.importStallMinutes.' },
 
+  // ASVS 5.0.0 5.2.4 (#2321): a person's, and a realm's, uploads in
+  // progress, counted where every process and node agrees
+  // (`risk/risk_upload_quota.ts`). Each upload counts its declared length,
+  // or risk.uploadMaxBytes when it declared none, until its import ends.
+  { key: 'risk.uploadsInProgressPerPerson', group: 'Risk',
+    label: 'Dataset uploads in progress per person',
+    env: 'STS_RISK_UPLOADS_IN_PROGRESS_PER_PERSON', type: 'int', dflt: 2,
+    min: 1, max: 64, runtime: true,
+    description: 'How many dataset uploads one administrator may have in ' +
+                 'progress at once, in the realm they upload through, on ' +
+                 'every node together. An upload is in progress from the ' +
+                 'moment its file begins until its import ends, however ' +
+                 'it ends. A further upload is refused (STS-RISK-0059, ' +
+                 'HTTP 429) before a byte of it is stored.' },
+
+  { key: 'risk.uploadBytesInProgressPerPerson', group: 'Risk',
+    label: 'Dataset upload bytes in progress per person',
+    env: 'STS_RISK_UPLOAD_BYTES_IN_PROGRESS_PER_PERSON', type: 'int',
+    dflt: 4294967296, min: 1024, max: 274877906944, runtime: true,
+    description: 'The most bytes one administrator\'s uploads in progress ' +
+                 'may count between them, on every node together. Each ' +
+                 'upload counts the length it declares, or ' +
+                 'risk.uploadMaxBytes when it declares none. The default ' +
+                 'is two uploads of the default largest size.' },
+
+  { key: 'risk.uploadsInProgressPerRealm', group: 'Risk',
+    label: 'Dataset uploads in progress per realm',
+    env: 'STS_RISK_UPLOADS_IN_PROGRESS_PER_REALM', type: 'int', dflt: 4,
+    min: 1, max: 256, runtime: true,
+    description: 'How many dataset uploads everybody uploading through one ' +
+                 'realm may have in progress at once, on every node ' +
+                 'together. A further upload is refused (STS-RISK-0059, ' +
+                 'HTTP 429) before a byte of it is stored.' },
+
+  { key: 'risk.uploadBytesInProgressPerRealm', group: 'Risk',
+    label: 'Dataset upload bytes in progress per realm',
+    env: 'STS_RISK_UPLOAD_BYTES_IN_PROGRESS_PER_REALM', type: 'int',
+    dflt: 8589934592, min: 1024, max: 1099511627776, runtime: true,
+    description: 'The most bytes the uploads in progress through one realm ' +
+                 'may count between them, on every node together. Size the ' +
+                 'upload directory (risk.uploadDirectory) for this, per ' +
+                 'realm that uploads.' },
+
   { key: 'risk.datasetShrinkLimitPercent', group: 'Risk',
     label: 'Largest shrink accepted (percent)',
     env: 'STS_RISK_DATASET_SHRINK_LIMIT_PERCENT', type: 'int', dflt: 50,
@@ -23751,6 +23807,26 @@ const SETTINGS = [
                  'seconds. A fixed window, as every rate limit here is. A ' +
                  'value longer than report.actWindowS is counted as that ' +
                  'window.' },
+  // ASVS 5.0.0 5.2.4 (#2321): the finished reports one person holds,
+  // counted from a per-person tally beside the job rows
+  // (`report/holdings.ts`), checked when a job is queued, before it runs
+  // and before its result is stored.
+  { key: 'report.artifactsPerPerson', group: 'Reporting',
+    label: 'Report results kept per person',
+    env: 'REPORT_ARTIFACTS_PER_PERSON', type: 'int', dflt: 20,
+    min: 1, max: 10000, runtime: true,
+    description: 'How many finished report results one person may hold ' +
+                 'at once. Past it a new job is refused (STS-REPORT-0063, ' +
+                 'HTTP 429) until a result expires ' +
+                 '(report.artifactRetentionS).' },
+  { key: 'report.artifactBytesPerPerson', group: 'Reporting',
+    label: 'Report result bytes kept per person',
+    env: 'REPORT_ARTIFACT_BYTES_PER_PERSON', type: 'int', dflt: 256000000,
+    min: 1024, max: 68719476736, runtime: true,
+    description: 'The most bytes one person\'s finished report results may ' +
+                 'hold between them. A job is refused when the person ' +
+                 'already holds this much, and a result that would pass ' +
+                 'it is not stored and its job fails (STS-REPORT-0063).' },
   { key: 'report.artifactRetentionS', group: 'Reporting',
     label: 'How long a report result is kept (seconds)',
     env: 'REPORT_ARTIFACT_RETENTION_S', type: 'int', dflt: 86400,

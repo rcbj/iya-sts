@@ -71,6 +71,8 @@ type Json = any;
 // #1955 review.
 const SOFTWARE_LIFETIME_S = 300;
 const HARDWARE_LIFETIME_S = 3600;
+// pki.personSshCertificateMax's default, where the setting cannot be asked.
+const DEFAULT_PERSON_MAX = 20;
 const KRL_JOB = 'ssh-user-ca.krl';
 const KRL_EVERY_MS = 5 * 60 * 1000;
 
@@ -579,6 +581,30 @@ class SshUserCa {
       return this.refuse('STS-PKI-0289',
         'The requested lifetime exceeds the limit for this key\'s evidence (' +
         maximum + ' seconds).');
+    }
+    // HOW MANY ONE PERSON MAY HOLD (ASVS 5.0.0 5.2.4, #2321). Each issuance
+    // adds rows that stay until they expire, revoked or not, so the rate
+    // limit alone bounded a person's total only by time. Counted from the
+    // register's owner index (`sshUserCertificatesOfAsync()`, the person's
+    // own rows and nothing else), and asked of the person's door and an
+    // administrator's alike.
+    const most = Math.floor(Number(this.setting(
+      'pki.personSshCertificateMax', DEFAULT_PERSON_MAX)));
+    const held: Json[] = s.subject &&
+      typeof certificate.sshUserCertificatesOfAsync === 'function'
+      ? await certificate.sshUserCertificatesOfAsync(s.realm,
+                                                     String(s.subject))
+      : [];
+    if (Number.isFinite(most) && most > 0 && held.length >= most) {
+      log.info(this.deps.errorCodes.tag('STS-SSHCA-0012') + 'ssh-user-ca: ' +
+               s.username + ' holds ' + held.length + ' unexpired SSH ' +
+               'user certificates, at pki.personSshCertificateMax (' + most +
+               '); a further issuance was refused.');
+      log.debug("Leaving SshUserCa.issue(). At the per-person cap.");
+      return this.refuse('STS-SSHCA-0012', 'This account already holds ' +
+        held.length + ' unexpired SSH certificates, the most it may hold ' +
+        '(pki.personSshCertificateMax). A certificate stops counting when ' +
+        'it expires.');
     }
     const fingerprint = certificate.sshFingerprint(key);
     const issued = await certificate.issueSshUserCertificateAsync(s.realm, {

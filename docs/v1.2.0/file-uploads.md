@@ -25,6 +25,34 @@ An operator can also place a risk dataset in `risk.datasetsDirectory`, and run a
 [bulk directory import](bulk-import.md) from the command line. Neither is an
 upload.
 
+## How much one person may store
+
+Each file above has its own limit, and since 1.2.0 so does each person's total
+(ASVS 5.0.0 5.2.4). Every limit is a setting, per realm, changed at runtime,
+and counted across every node:
+
+| What a person stores | How many | How many bytes | Refused with |
+|---|---|---|---|
+| **Profile photo** | One, replaced in place | `profilePhoto.maxStoredBytes` | — |
+| **Sign-in logo** | One per realm, replaced in place | `branding.logoMaxBytes` | — |
+| **Risk dataset uploads in progress**, from the moment the file begins until its import ends | `risk.uploadsInProgressPerPerson` (2), and `risk.uploadsInProgressPerRealm` (4) for everybody in the realm | `risk.uploadBytesInProgressPerPerson` (4 GiB) and `risk.uploadBytesInProgressPerRealm` (8 GiB). An upload counts the length it declares, or `risk.uploadMaxBytes` without one | HTTP 429, `STS-RISK-0059`, before a byte is stored |
+| **Finished report results** ([Reports](reporting.md)) | `report.artifactsPerPerson` (20), queued and running jobs included | `report.artifactBytesPerPerson` (256 MB) | HTTP 429 `quota_exceeded` when a job is queued; a job already queued fails with `quota_exceeded` before it runs, or before its result is stored |
+| **SSH user certificates** ([PKI](pki.md)) | `pki.personSshCertificateMax` (20) unexpired, revoked ones included | each is a few kilobytes | HTTP 429, `STS-SSHCA-0012` |
+
+The other things a person keeps on the portal were already capped per person:
+TLS client certificates (`pki.personTlsClientCertificateMax`), signing key
+pairs (`pki.personSigningKeyMax`), enrolled certificates
+(`pki.enrollmentMaxCertificatesPerEntry`), certificates on the entry
+(`ldap.maxCertificatesPerEntry`), passkeys (`webauthn.maxKeysPerPerson`),
+devices (`devices.maxPerPerson`), app passwords (`appPasswords.maxPerPerson`)
+and DIDs (`did.personMaxPerPerson`). An OpenPGP key and an S/MIME certificate
+are one each, replaced in place.
+
+A dataset upload's place is given back when its import ends, however it ends.
+If a node stops in the middle of one, its places are given back once nobody
+has renewed them for `risk.importStallMinutes` (15). A report result is given
+back when it expires (`report.artifactRetentionS`).
+
 ## When a file is malicious
 
 With [malware scanning](malware-scanning.md) on, profile photos, logos, partner

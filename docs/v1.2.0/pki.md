@@ -210,6 +210,11 @@ schemas are in `GET /admin-api/account-api`.
   `pki.sshSoftwareLifetimeSeconds` (300 by default); a key with verified
   evidence gets at most `pki.sshHardwareLifetimeSeconds` (3600 by default,
   also the most).
+- **How many.** A person may hold at most `pki.personSshCertificateMax` (20
+  by default) unexpired SSH user certificates, whether they issued them or
+  an administrator did. A revoked certificate counts until it expires, and
+  an issuance that also makes an ML-DSA certificate counts two. Past it the
+  issuance is refused with HTTP 429 (`STS-SSHCA-0012`) until one expires.
 - **Security keys (`sk-ssh-ed25519@openssh.com`,
   `sk-ecdsa-sha2-nistp256@openssh.com`).** Generate the key with a
   challenge and keep the attestation:
@@ -2168,6 +2173,7 @@ running, on **Protocols → SSH user certificates** (`/admin/ssh-user-ca`), the
 | `pki.sshUserCaPqcAlongsideClassical` | `STS_PKI_SSH_USER_CA_PQC_ALONGSIDE_CLASSICAL` | `false` | yes | A new certificate is issued twice when the ML-DSA authority exists: the classical certificate and an ML-DSA certificate beside it. Cannot be on while `pki.sshUserCaPqcOnly` is on (`STS-PKI-0296`). |
 | `pki.sshSoftwareLifetimeSeconds` | `STS_PKI_SSH_SOFTWARE_LIFETIME_SECONDS` | `300` | yes | The longest lifetime, in seconds, an SSH user certificate may be issued with for a key no verified hardware evidence covers: a plain key, or an sk- security key sent without a trusted attestation. The request may ask for less. Five minutes by default. |
 | `pki.sshHardwareLifetimeSeconds` | `STS_PKI_SSH_HARDWARE_LIFETIME_SECONDS` | `3600` | yes | The longest lifetime, in seconds, an SSH user certificate may be issued with for a key verified hardware evidence covers: an sk- security key whose attestation verified and is trusted, or a key an attested PIV certificate certifies. The request may ask for less. One hour by default, which is also the most. |
+| `pki.personSshCertificateMax` | `STS_PKI_PERSON_SSH_CERTIFICATE_MAX` | `20` | yes | How many unexpired SSH user certificates one person may hold, revoked ones included; an issuance that also makes an ML-DSA certificate counts two. Past it the issuance is refused (`STS-SSHCA-0012`, HTTP 429). |
 | `pki.sshUserCertificateExtensions` | `STS_PKI_SSH_USER_CERTIFICATE_EXTENSIONS` | `permit-X11-forwarding,permit-agent-forwarding,permit-port-forwarding,permit-pty,permit-user-rc` | yes | The OpenSSH certificate extensions (PROTOCOL.certkeys) a new SSH user certificate carries, comma-separated. The default is ssh-keygen's own set; a certificate with none lets its holder sign in without a terminal, forwarding or rc file. no-touch-required may be added too. A name OpenSSH does not define is dropped. |
 | `pki.sshGroupPrincipals` | `STS_PKI_SSH_GROUP_PRINCIPALS` | *(empty)* | yes | The directory groups whose common names a member may ask for as an SSH certificate principal, comma-separated, each still decided by the access-control policy (resource ssh-user-ca, action issue-ssh-principal). Empty, the default, is none: a certificate names only the person's uid, since a group grants nothing by being a group. A group whose name is a person's uid, or a system account such as root, is refused whatever this says. |
 

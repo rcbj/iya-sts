@@ -675,9 +675,32 @@ async function checkDirectoryWrites(t) {
   log.debug('Leaving checkDirectoryWrites().');
 }
 
+// HOW MANY ONE PERSON MAY HOLD (ASVS 5.0.0 5.2.4, #2321): the issuance is
+// refused at pki.personSshCertificateMax unexpired certificates, counted
+// from the register's owner index, and nothing reaches the CA.
+async function checkPersonCap(t) {
+  log.debug('Entering checkPersonCap().');
+  const full = issuerWith(always, {
+    settings: { 'pki.personSshCertificateMax': 1 } });
+  const refused = await full.issuer.issue(issueFor(['alice']));
+  t.equal(errorCodes.codeOf(refused), 'STS-SSHCA-0012',
+          'Q1. at pki.personSshCertificateMax unexpired certificates a ' +
+          'further issuance is refused (STS-SSHCA-0012)');
+  t.equal(full.calls.issues.length, 0, 'Q2. and nothing is issued');
+  const room = issuerWith(always, {
+    settings: { 'pki.personSshCertificateMax': 2 } });
+  t.check((await room.issuer.issue(issueFor(['alice']))).ok,
+          'Q3. below it the issuance goes on');
+  const byDefault = issuerWith(always);
+  t.check((await byDefault.issuer.issue(issueFor(['alice']))).ok,
+          'Q4. the default (20) leaves room for a person holding one');
+  log.debug('Leaving checkPersonCap().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   await checkPrincipals(t);
+  await checkPersonCap(t);
   await checkLifetimesAndKeys(t);
   await checkPqcAndRevocation(t);
   await checkPublication(t);

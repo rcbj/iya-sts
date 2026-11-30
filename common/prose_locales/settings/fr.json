@@ -4483,6 +4483,14 @@
     "en": "7fd3b5724d944994",
     "text": "Nombre de certificats client TLS encore valides qu’une personne peut s’émettre elle-même sur le portail utilisateur — un par navigateur ou appareil. Un certificat révoqué ou expiré n’est pas compté. Au-delà, le portail refuse (STS-PKI-0170) plutôt que de révoquer un certificat plus ancien que quelqu’un utilise peut-être encore. L’émission est également soumise à pki.personSelfService et aux deux limites de débit en libre-service ci-dessus."
   },
+  "pki.personSshCertificateMax|label": {
+    "en": "965110ab182911dd",
+    "text": "Certificats utilisateur SSH qu'une personne peut détenir"
+  },
+  "pki.personSshCertificateMax|description": {
+    "en": "6563db4f548d86d0",
+    "text": "Le nombre de certificats utilisateur SSH non expirés qu'une personne peut détenir, qu'elle les ait émis sur le portail utilisateur ou qu'un administrateur l'ait fait. Un certificat révoqué compte jusqu'à son expiration, car il est conservé jusque-là ; une émission qui produit aussi un certificat ML-DSA compte pour deux. Au-delà, l'émission est refusée (STS-SSHCA-0012, HTTP 429) jusqu'à ce qu'un certificat expire."
+  },
   "pki.personSigningKeyMax|label": {
     "en": "c0e7cbdfb8a79e59",
     "text": "Paires de clés de signature qu’une personne peut détenir par profil"
@@ -9951,6 +9959,38 @@
     "en": "66b5d1a088266f41",
     "text": "La fréquence à laquelle chaque processus maintient à jour les fichiers téléversés qu’il importe et les rapports qu’il construit, et supprime les reliquats d’un processus arrêté (risk.upload-cleanup, report.build-cleanup), et la fréquence à laquelle la tâche risk.stalled-imports recherche une version abandonnée. Maintenez-la bien en dessous de risk.importStallMinutes."
   },
+  "risk.uploadsInProgressPerPerson|label": {
+    "en": "7be81233de5016bd",
+    "text": "Téléversements de jeux de données en cours par personne"
+  },
+  "risk.uploadsInProgressPerPerson|description": {
+    "en": "06a8fec6514eb0ef",
+    "text": "Le nombre de téléversements de jeux de données qu'un administrateur peut avoir en cours à la fois, dans le domaine par lequel il téléverse, tous les nœuds ensemble. Un téléversement est en cours dès que son fichier commence et jusqu'à la fin de son importation, quelle qu'en soit l'issue. Un téléversement de plus est refusé (STS-RISK-0059, HTTP 429) avant qu'un seul octet en soit stocké."
+  },
+  "risk.uploadBytesInProgressPerPerson|label": {
+    "en": "a5f77d5eb7ee3b94",
+    "text": "Octets de téléversements en cours par personne"
+  },
+  "risk.uploadBytesInProgressPerPerson|description": {
+    "en": "7f9e6bbdc1bab0c0",
+    "text": "Le nombre maximal d'octets que les téléversements en cours d'un administrateur peuvent compter ensemble, tous les nœuds ensemble. Chaque téléversement compte la longueur qu'il déclare, ou risk.uploadMaxBytes s'il n'en déclare aucune. La valeur par défaut correspond à deux téléversements de la taille maximale par défaut."
+  },
+  "risk.uploadsInProgressPerRealm|label": {
+    "en": "a72cf0345fd35b13",
+    "text": "Téléversements de jeux de données en cours par domaine"
+  },
+  "risk.uploadsInProgressPerRealm|description": {
+    "en": "de6ec2195a5acbfd",
+    "text": "Le nombre de téléversements de jeux de données que l'ensemble des personnes téléversant par un même domaine peuvent avoir en cours à la fois, tous les nœuds ensemble. Un téléversement de plus est refusé (STS-RISK-0059, HTTP 429) avant qu'un seul octet en soit stocké."
+  },
+  "risk.uploadBytesInProgressPerRealm|label": {
+    "en": "c0198fcf7bad60d4",
+    "text": "Octets de téléversements en cours par domaine"
+  },
+  "risk.uploadBytesInProgressPerRealm|description": {
+    "en": "fb07c624620028f9",
+    "text": "Le nombre maximal d'octets que les téléversements en cours par un même domaine peuvent compter ensemble, tous les nœuds ensemble. Dimensionnez le répertoire de téléversement (risk.uploadDirectory) en conséquence, pour chaque domaine qui téléverse."
+  },
   "risk.datasetShrinkLimitPercent|label": {
     "en": "46aea694920bebd6",
     "text": "Réduction maximale acceptée (pourcentage)"
@@ -13222,6 +13262,22 @@
   "report.burstWindowS|description": {
     "en": "a2c810d0b543ac0b",
     "text": "La fenêtre dans laquelle report.burstActsPerSubject est compté, en secondes. Une fenêtre fixe, comme toute limite de débit ici. Une valeur plus longue que report.actWindowS est comptée comme cette fenêtre."
+  },
+  "report.artifactsPerPerson|label": {
+    "en": "1f6a70c2f58c8087",
+    "text": "Résultats de rapport conservés par personne"
+  },
+  "report.artifactsPerPerson|description": {
+    "en": "79782cf36c67fda6",
+    "text": "Le nombre de résultats de rapport terminés qu'une personne peut détenir à la fois. Au-delà, une nouvelle tâche est refusée (STS-REPORT-0063, HTTP 429) jusqu'à ce qu'un résultat expire (report.artifactRetentionS)."
+  },
+  "report.artifactBytesPerPerson|label": {
+    "en": "3e01a3a2dd8c27b5",
+    "text": "Octets de résultats de rapport conservés par personne"
+  },
+  "report.artifactBytesPerPerson|description": {
+    "en": "17587c49edd53358",
+    "text": "Le nombre maximal d'octets que les résultats de rapport terminés d'une personne peuvent occuper ensemble. Une tâche est refusée lorsque la personne en détient déjà autant, et un résultat qui dépasserait cette limite n'est pas stocké et sa tâche échoue (STS-REPORT-0063)."
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",

@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6223** of them, in **58** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6227** of them, in **58** subsystems.
 
 ## Where a code appears
 
@@ -80,7 +80,7 @@ is an ordinary outcome.
 * [TLS and client certificates (`STS-TLS`)](#sts-tls) — 80
 * [OpenID4VCI, OpenID4VP and DID (`STS-VC`)](#sts-vc) — 174
 * [Shared Signals, CAEP and RISC (`STS-SSF`)](#sts-ssf) — 145
-* [Risk scoring (`STS-RISK`)](#sts-risk) — 56
+* [Risk scoring (`STS-RISK`)](#sts-risk) — 58
 * [Mail (`STS-MAIL`)](#sts-mail) — 48
 * [Languages and locales (`STS-I18N`)](#sts-i18n) — 16
 * [GNAP (RFC 9635 / RFC 9767) (`STS-GNAP`)](#sts-gnap) — 362
@@ -89,7 +89,7 @@ is an ordinary outcome.
 * [OATH one-time code tokens (`STS-OATH`)](#sts-oath) — 36
 * [Yubico OTP (`STS-YUBIOTP`)](#sts-yubiotp) — 35
 * [PIV key attestation (`STS-PIV`)](#sts-piv) — 30
-* [OpenSSH user certificates (`STS-SSHCA`)](#sts-sshca) — 11
+* [OpenSSH user certificates (`STS-SSHCA`)](#sts-sshca) — 12
 * [OpenPGP keys and mail encryption (`STS-OPENPGP`)](#sts-openpgp) — 39
 * [Service accounts (`STS-SVCACCT`)](#sts-svcacct) — 44
 * [XACML and access policy (`STS-XACML`)](#sts-xacml) — 269
@@ -105,7 +105,7 @@ is an ordinary outcome.
 * [Identity-provider-initiated sign-in (`STS-LAUNCH`)](#sts-launch) — 7
 * [Registries (`STS-REG`)](#sts-reg) — 193
 * [Protocol debugger (`STS-DBG`)](#sts-dbg) — 29
-* [Reporting (`STS-REPORT`)](#sts-report) — 61
+* [Reporting (`STS-REPORT`)](#sts-report) — 62
 * [Audit export (`STS-AUDIT`)](#sts-audit) — 22
 
 ## STS-HTTP
@@ -4589,6 +4589,8 @@ Raised from: risk/, admin-ui/risk_admin.ts.
 | `STS-RISK-0056` | Too many lines of a dataset file were not rows of its format (ASVS 5.0.0 5.2.2). | the version is refused |
 | `STS-RISK-0057` | A dataset version named to an import, an activation, a deletion or a reload is not one this service could have recorded — empty, longer than 200 characters, or holding a control character or half of a surrogate pair — or a licence, attribution, source or SHA-256 an import names holds a NUL or half of a surrogate pair. Refused before the store is asked (fuzz run #500). | HTTP 400 |
 | `STS-RISK-0058` | An authentication at HIGH risk was REFUSED for an application the issuance policy says risk may never lock out (the role-issuance template's neverLockOut, the console by default), because the person holds no second factor to step up with and risk.refuseProtectedHighWithoutStepUp is on (ASVS 5.0.0 8.4.2). With it off this is permitted with the alarm, STS-RISK-0038. Enrol a second factor for this person; the deployment's management credential reaches /admin-api meanwhile. | the issuance is refused as a failed authentication; recorded on the audit row |
+| `STS-RISK-0059` | A risk dataset upload was refused on the upload quota (ASVS 5.0.0 5.2.4, #2321): the administrator's, or the realm's, uploads in progress already reach risk.uploadsInProgressPerPerson / PerRealm, or this one would take their bytes past risk.uploadBytesInProgressPerPerson / PerRealm. Counted on every node together; an upload stops counting when its import ends. Nothing of it is stored. | HTTP 429; nothing stored |
+| `STS-RISK-0060` | A risk dataset upload was refused because the store every node shares could not count it against the upload quota (#2321). A quota that cannot be proven is not granted; nothing is stored. | HTTP 503; nothing stored |
 
 ## STS-MAIL
 
@@ -5279,6 +5281,7 @@ Raised from: common/ssh_user_ca.ts, common/ssh_issued.ts, common/pki.js, pki/pki
 | `STS-SSHCA-0009` | An SSH user certificate written onto a person's entry by a door other than the CA was refused and taken off again: its serial was never issued by this realm, was issued to somebody else, was revoked (a revocation is permanent) or has expired, or the value differs from what the CA issued. Audited with the writer (#2050). | none — audited |
 | `STS-SSHCA-0010` | An SSH user certificate was removed from its holder's entry, which revokes it, and the revocation could not be recorded or the KRL rebuilt; the entry no longer names it and the next KRL build tries again (#2050). | none — logged |
 | `STS-SSHCA-0011` | An administrator's issuance of a person's SSH user certificate (POST /admin-api/hardware-tokens/issue-ssh) threw rather than issuing or refusing; nothing was answered as issued (#2071). | HTTP 500 |
+| `STS-SSHCA-0012` | An SSH user certificate was refused because its owner already holds pki.personSshCertificateMax unexpired SSH user certificates, revoked ones included (ASVS 5.0.0 5.2.4, #2321). A certificate stops counting when it expires. | HTTP 429 on /account-api and /admin-api |
 
 ## STS-OPENPGP
 
@@ -7036,6 +7039,7 @@ Raised from: report/.
 | `STS-REPORT-0060` | A stored report definition no longer holds to the Reports API model (a filter naming a parameter longer than 64 characters, saved before #1579 bounded it), so it is answered without its document and parameters, and a run of it is refused for its query. | recorded |
 | `STS-REPORT-0061` | A report over a source for report administrators only (auditEvents, authActivity, credentialHolders: the catalog marks them adminOnly) was refused because the caller — or, for a scheduled run, the definition's owner — does not hold REPORT_ADMIN, or the access-control policy refused the source: a query, a job, a definition saved or run, or a result downloaded (#2126, ASVS 5.0.0 8.2.3). A definition saved before stays visible to its owner. | forbidden (HTTP 403); recorded for a scheduled run, whose occurrence is consumed |
 | `STS-REPORT-0062` | A caller of the Reports API made more expensive acts (an ad hoc query or preview, a job queued, a saved definition run, a result downloaded) than report.actsPerSubject allows in a report.actWindowS window, counted by the token's subject; further acts are refused until the window passes, and the other operations go on (#2167, ASVS 5.0.0 2.4.2). Also more than report.burstActsPerSubject such acts in a report.burstWindowS window, refused for the seconds left of it. | too_many_requests (HTTP 429) with Retry-After |
+| `STS-REPORT-0063` | A report job was refused, or failed, on its owner's quota (ASVS 5.0.0 5.2.4, #2321): the finished results they hold, with their jobs queued and running, already reach report.artifactsPerPerson, or the bytes those results hold reach report.artifactBytesPerPerson — or, before a result is stored, that result would pass it. A result is released when it expires (report.artifactRetentionS). | quota_exceeded (HTTP 429) at the submission; the job fails with quota_exceeded otherwise |
 
 ## STS-AUDIT
 

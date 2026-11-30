@@ -4483,6 +4483,14 @@
     "en": "7fd3b5724d944994",
     "text": "Ilang valid pang TLS client certificate ang puwedeng iisyu ng isang tao para sa sarili nila sa user portal — isa bawat browser o device. Hindi binibilang ang revoked o expired na certificate. Lampas dito, tumatanggi ang portal (STS-PKI-0170) sa halip na i-revoke ang mas lumang certificate na baka ginagamit pa ng isang tao. Sakop din ng pki.personSelfService at ng dalawang self-service rate limit sa itaas ang pag-isyu ng isa."
   },
+  "pki.personSshCertificateMax|label": {
+    "en": "965110ab182911dd",
+    "text": "Mga SSH user certificate na maaaring hawakan ng isang tao"
+  },
+  "pki.personSshCertificateMax|description": {
+    "en": "6563db4f548d86d0",
+    "text": "Ilang hindi pa nag-e-expire na SSH user certificate ang maaaring hawakan ng isang tao, inilabas man niya ang mga ito sa user portal o ng isang administrator. Ang isang binawing certificate ay binibilang hanggang mag-expire ito, dahil iniingatan ito hanggang noon; ang paglalabas na gumagawa rin ng ML-DSA certificate ay binibilang na dalawa. Lampas dito, tinatanggihan ang paglalabas (STS-SSHCA-0012, HTTP 429) hanggang may mag-expire."
+  },
   "pki.personSigningKeyMax|label": {
     "en": "c0e7cbdfb8a79e59",
     "text": "Mga signing key pair na puwedeng hawakan ng isang tao bawat profile"
@@ -9951,6 +9959,38 @@
     "en": "66b5d1a088266f41",
     "text": "Gaano kadalas pinapanatiling bago ng bawat proseso ang mga na-upload na file na ini-import nito at ang mga report na binubuo nito, at binubura ang mga naiwan ng prosesong huminto (risk.upload-cleanup, report.build-cleanup), at gaano kadalas naghahanap ang job na risk.stalled-imports ng inabandonang bersyon. Panatilihin itong mas mababa nang malaki sa risk.importStallMinutes."
   },
+  "risk.uploadsInProgressPerPerson|label": {
+    "en": "7be81233de5016bd",
+    "text": "Mga upload ng dataset na kasalukuyang tumatakbo bawat tao"
+  },
+  "risk.uploadsInProgressPerPerson|description": {
+    "en": "06a8fec6514eb0ef",
+    "text": "Ilang upload ng dataset ang maaaring sabay na tumatakbo para sa isang administrator, sa realm na dinaraanan ng kanyang upload, sa lahat ng node nang magkakasama. Tumatakbo ang isang upload mula sa pagsisimula ng file nito hanggang matapos ang import nito, paano man ito matapos. Ang isa pang upload ay tinatanggihan (STS-RISK-0059, HTTP 429) bago maimbak ang kahit isang byte nito."
+  },
+  "risk.uploadBytesInProgressPerPerson|label": {
+    "en": "a5f77d5eb7ee3b94",
+    "text": "Mga byte ng tumatakbong upload bawat tao"
+  },
+  "risk.uploadBytesInProgressPerPerson|description": {
+    "en": "7f9e6bbdc1bab0c0",
+    "text": "Ang pinakamaraming byte na maaaring bilangin nang magkakasama ng mga tumatakbong upload ng isang administrator, sa lahat ng node nang magkakasama. Binibilang ng bawat upload ang habang idinedeklara nito, o risk.uploadMaxBytes kapag wala itong idinedeklara. Ang default ay katumbas ng dalawang upload na may default na pinakamalaking laki."
+  },
+  "risk.uploadsInProgressPerRealm|label": {
+    "en": "a72cf0345fd35b13",
+    "text": "Mga upload ng dataset na kasalukuyang tumatakbo bawat realm"
+  },
+  "risk.uploadsInProgressPerRealm|description": {
+    "en": "de6ec2195a5acbfd",
+    "text": "Ilang upload ng dataset ang maaaring sabay na tumatakbo para sa lahat ng nag-a-upload sa pamamagitan ng isang realm, sa lahat ng node nang magkakasama. Ang isa pang upload ay tinatanggihan (STS-RISK-0059, HTTP 429) bago maimbak ang kahit isang byte nito."
+  },
+  "risk.uploadBytesInProgressPerRealm|label": {
+    "en": "c0198fcf7bad60d4",
+    "text": "Mga byte ng tumatakbong upload bawat realm"
+  },
+  "risk.uploadBytesInProgressPerRealm|description": {
+    "en": "fb07c624620028f9",
+    "text": "Ang pinakamaraming byte na maaaring bilangin nang magkakasama ng mga tumatakbong upload sa pamamagitan ng isang realm, sa lahat ng node nang magkakasama. Iakma ang laki ng upload directory (risk.uploadDirectory) para dito, bawat realm na nag-a-upload."
+  },
   "risk.datasetShrinkLimitPercent|label": {
     "en": "46aea694920bebd6",
     "text": "Pinakamalaking pagliit na tinatanggap (porsyento)"
@@ -13222,6 +13262,22 @@
   "report.burstWindowS|description": {
     "en": "a2c810d0b543ac0b",
     "text": "Ang window kung saan binibilang ang report.burstActsPerSubject, sa segundo. Isang nakapirming window, gaya ng bawat rate limit dito. Ang halagang mas mahaba sa report.actWindowS ay binibilang bilang ang window na iyon."
+  },
+  "report.artifactsPerPerson|label": {
+    "en": "1f6a70c2f58c8087",
+    "text": "Mga resulta ng ulat na iniingatan bawat tao"
+  },
+  "report.artifactsPerPerson|description": {
+    "en": "79782cf36c67fda6",
+    "text": "Ilang tapos na resulta ng ulat ang maaaring sabay na hawakan ng isang tao. Lampas dito, ang bagong job ay tinatanggihan (STS-REPORT-0063, HTTP 429) hanggang mag-expire ang isang resulta (report.artifactRetentionS)."
+  },
+  "report.artifactBytesPerPerson|label": {
+    "en": "3e01a3a2dd8c27b5",
+    "text": "Mga byte ng resulta ng ulat na iniingatan bawat tao"
+  },
+  "report.artifactBytesPerPerson|description": {
+    "en": "17587c49edd53358",
+    "text": "Ang pinakamaraming byte na maaaring sakupin nang magkakasama ng mga tapos na resulta ng ulat ng isang tao. Tinatanggihan ang isang job kapag ganito na karami ang hawak ng tao, at ang resultang lalampas dito ay hindi iniimbak at nabibigo ang job nito (STS-REPORT-0063)."
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",
