@@ -304,8 +304,8 @@
     "text": "账户更改突发时间窗口（秒）"
   },
   "account.burstWindowS|description": {
-    "en": "b36e5a84ec45f1e6",
-    "text": "计数 account.burstWritesPerSubject 的时间窗口，单位为秒。与这里的每个速率限制一样，是固定窗口。"
+    "en": "bf2f00b6b8959008",
+    "text": "计数 account.burstWritesPerSubject 的时间窗口，单位为秒。与这里的每个速率限制一样，是固定窗口。长于 account.writeWindowS 的值按该窗口计数。"
   },
   "persistence.allowDefaultDatabasePassword|label": {
     "en": "24634837693652d6",
@@ -5676,8 +5676,8 @@
     "text": "管理 API 突发时间窗口（秒）"
   },
   "adminApi.burstWindowS|description": {
-    "en": "9bc1dd367997582a",
-    "text": "计数 adminApi.burstWritesPerSubject 的时间窗口，单位为秒。与这里的每个速率限制一样，是固定窗口。"
+    "en": "cfb723960118847d",
+    "text": "计数 adminApi.burstWritesPerSubject 的时间窗口，单位为秒。与这里的每个速率限制一样，是固定窗口。长于 adminApi.writeWindowS 的值按该窗口计数。"
   },
   "admin.openWhenEmpty|label": {
     "en": "942c3548bf198f33",
@@ -13152,8 +13152,8 @@
     "text": "报表突发时间窗口（秒）"
   },
   "report.burstWindowS|description": {
-    "en": "816abe301e1ec89b",
-    "text": "计数 report.burstActsPerSubject 的时间窗口，单位为秒。与这里的每个速率限制一样，是固定窗口。"
+    "en": "a2c810d0b543ac0b",
+    "text": "计数 report.burstActsPerSubject 的时间窗口，单位为秒。与这里的每个速率限制一样，是固定窗口。长于 report.actWindowS 的值按该窗口计数。"
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",

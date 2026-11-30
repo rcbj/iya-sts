@@ -198,10 +198,14 @@ interface BucketCheck {
 
 // A caller's ceiling: a bare number for both buckets, or each named. The
 // object form may also name its own window and the code and sentence its
-// identity bucket refuses with (#2167, `subjectActShared()`).
+// identity bucket refuses with (#2167, `subjectActShared()`), and say that
+// no address bucket is counted at all (`identityOnly`, ASVS 5.0.0 2.4.2's
+// follow-up: a signed-in subject's buckets are never refused by address,
+// so counting one was a store round trip that could decide nothing).
 type NamedLimit = number | {
   identity?: number;
   address?: number;
+  identityOnly?: boolean;
   windowS?: number;
   code?: string;
   sentence?: string;
@@ -771,7 +775,7 @@ class WebSecurity {
         on: !!identity },
       { kind: 'address', key: what + '|ip|' + this.addressOf(req),
         limit: this.namedLimit(limit, 'address') || this.limitFor('address'),
-        on: true }
+        on: !WebSecurity.identityOnly(limit) }
     ];
     this.prune(now);
     let refusal: Refusal | null = null;
@@ -1021,10 +1025,17 @@ class WebSecurity {
         on: !!identity },
       { kind: 'address', key: what + '|ip|' + this.addressOf(req),
         limit: this.namedLimit(limit, 'address') || this.limitFor('address'),
-        on: true }
+        on: !WebSecurity.identityOnly(limit) }
     ].filter(function (check) {
       return check.on;
     });
+  }
+
+  // Whether a limit asks for no address bucket at all (`identityOnly`).
+  // A HOT PATH, asked on every rate-limited request: no Entering/Leaving
+  // pair, which would drown the log for a read of the caller's own object.
+  private static identityOnly(limit: NamedLimit | undefined): boolean {
+    return !!(limit && typeof limit === 'object' && limit.identityOnly);
   }
 
   // `detailLead` is `failed` for the failed-attempts bucket and anything
@@ -1265,7 +1276,16 @@ class WebSecurity {
   // burst is asked only while the window budget is on (0 there turns the
   // whole budget off, as it always did), and it refuses with the same code
   // and sentence: what was exceeded is the same budget, read closer. Both
-  // buckets count every act, as the window always has.
+  // buckets count every act, as the window always has — a REFUSED act too,
+  // so a client that keeps retrying through a burst refusal spends its long
+  // budget as well. That is intended: what is bounded is attempted work.
+  //
+  // Two details from the review (ASVS 2.4.2's follow-up). The burst window
+  // is CAPPED at the long one: a "burst" longer than its window would make
+  // the long window the shorter bound, and a setting is no place to have to
+  // know that. And no address bucket is counted (`identityOnly`): both
+  // were set out of reach, so counting them was a store round trip each that
+  // could never refuse anything.
   // -------------------------------------------------------------------------
   /**
    * Counts one act of a signed-in subject in its own bucket.
@@ -1278,7 +1298,7 @@ class WebSecurity {
    * @param code - the error code a refusal carries
    * @param burst - optional; `{ most, windowS }`, the most acts in a short
    *   window beside the long one (ASVS 5.0.0 2.4.2); a `most` of 0 or less
-   *   asks none
+   *   asks none, and a `windowS` longer than `windowS` is capped at it
    * @returns a promise of `{ ok: true }`, or of the refusal with
    *   `retryAfterS`, `detail` and `said`
    */
@@ -1301,8 +1321,10 @@ class WebSecurity {
       log.debug('Leaving WebSecurity.subjectActShared(). Counting.');
       return counted;
     }
+    const longS = WebSecurity.windowSeconds(windowS);
+    const quickS = Math.min(WebSecurity.windowSeconds(burst.windowS), longS);
     const quick = this.attemptShared(what + '-burst', req, subject,
-      this.subjectLimit(quickMost, burst.windowS, code));
+      this.subjectLimit(quickMost, quickS, code));
     log.debug('Leaving WebSecurity.subjectActShared(). Counting, with a ' +
               'burst bound of ' + quickMost + '.');
     return Promise.all([counted, quick]).then(function (answers) {
@@ -1322,8 +1344,9 @@ class WebSecurity {
   }
 
   // The named limit a subject's bucket is counted under: the identity
-  // bucket at `most`, the address bucket out of reach (`IDENTITY_ONLY`'s
-  // rule), and the caller's window, code and sentence.
+  // bucket at `most`, no address bucket counted at all (`identityOnly`;
+  // `address` stays out of reach as well, for a reader of the limit), and
+  // the caller's window, code and sentence.
   private subjectLimit(most: number, windowS: unknown,
                        code: string): NamedLimit {
     const { log } = this.deps;
@@ -1332,10 +1355,18 @@ class WebSecurity {
     return {
       identity: most,
       address: Number.MAX_SAFE_INTEGER,
-      windowS: Math.max(1, Math.floor(Number(windowS) || 0)),
+      identityOnly: true,
+      windowS: WebSecurity.windowSeconds(windowS),
       code: code,
       sentence: 'refusals.limits.tooManyActs'
     };
+  }
+
+  // A window setting as whole seconds, at least one. Pure arithmetic on a
+  // number the caller holds, asked twice per counted act: no
+  // Entering/Leaving pair, a hot path whose lines would drown the log.
+  private static windowSeconds(windowS: unknown): number {
+    return Math.max(1, Math.floor(Number(windowS) || 0));
   }
 
   // Whether the shared functions above count in a store every process shares

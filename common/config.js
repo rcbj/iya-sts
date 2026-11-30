@@ -1678,7 +1678,9 @@ const SETTINGS = [
     min: 1, max: 3600,
     runtime: true,
     description: 'The window account.burstWritesPerSubject is counted in, ' +
-                 'in seconds. A fixed window, as every rate limit here is.' },
+                 'in seconds. A fixed window, as every rate limit here is. ' +
+                 'A value longer than account.writeWindowS is counted as ' +
+                 'that window.' },
 
   { key: 'persistence.allowDefaultDatabasePassword', group: 'Persistence',
     label: 'Allow a default database password in product mode',
@@ -11527,7 +11529,9 @@ const SETTINGS = [
     perProcess: true,
     runtime: true,
     description: 'The window adminApi.burstWritesPerSubject is counted in, ' +
-                 'in seconds. A fixed window, as every rate limit here is.' },
+                 'in seconds. A fixed window, as every rate limit here is. ' +
+                 'A value longer than adminApi.writeWindowS is counted as ' +
+                 'that window.' },
 
   { key: 'admin.openWhenEmpty', group: 'Admin console',
     label: 'Open until the bootstrap administrator signs in',
@@ -23564,7 +23568,9 @@ const SETTINGS = [
     env: 'REPORT_BURST_WINDOW_S', type: 'int', dflt: 10,
     min: 1, max: 3600, runtime: true,
     description: 'The window report.burstActsPerSubject is counted in, in ' +
-                 'seconds. A fixed window, as every rate limit here is.' },
+                 'seconds. A fixed window, as every rate limit here is. A ' +
+                 'value longer than report.actWindowS is counted as that ' +
+                 'window.' },
   { key: 'report.artifactRetentionS', group: 'Reporting',
     label: 'How long a report result is kept (seconds)',
     env: 'REPORT_ARTIFACT_RETENTION_S', type: 'int', dflt: 86400,

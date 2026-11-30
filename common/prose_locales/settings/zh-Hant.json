@@ -304,8 +304,8 @@
     "text": "帳戶變更突發時間窗口（秒）"
   },
   "account.burstWindowS|description": {
-    "en": "b36e5a84ec45f1e6",
-    "text": "計數 account.burstWritesPerSubject 的時間窗口，單位為秒。與這裡的每個速率限制一樣，是固定窗口。"
+    "en": "bf2f00b6b8959008",
+    "text": "計數 account.burstWritesPerSubject 的時間窗口，單位為秒。與這裡的每個速率限制一樣，是固定窗口。長於 account.writeWindowS 的值按該窗口計數。"
   },
   "persistence.allowDefaultDatabasePassword|label": {
     "en": "24634837693652d6",
@@ -5676,8 +5676,8 @@
     "text": "管理 API 突發時間窗口（秒）"
   },
   "adminApi.burstWindowS|description": {
-    "en": "9bc1dd367997582a",
-    "text": "計數 adminApi.burstWritesPerSubject 的時間窗口，單位為秒。與這裡的每個速率限制一樣，是固定窗口。"
+    "en": "cfb723960118847d",
+    "text": "計數 adminApi.burstWritesPerSubject 的時間窗口，單位為秒。與這裡的每個速率限制一樣，是固定窗口。長於 adminApi.writeWindowS 的值按該窗口計數。"
   },
   "admin.openWhenEmpty|label": {
     "en": "942c3548bf198f33",
@@ -13152,8 +13152,8 @@
     "text": "報表突發時間窗口（秒）"
   },
   "report.burstWindowS|description": {
-    "en": "816abe301e1ec89b",
-    "text": "計數 report.burstActsPerSubject 的時間窗口，單位為秒。與這裡的每個速率限制一樣，是固定窗口。"
+    "en": "a2c810d0b543ac0b",
+    "text": "計數 report.burstActsPerSubject 的時間窗口，單位為秒。與這裡的每個速率限制一樣，是固定窗口。長於 report.actWindowS 的值按該窗口計數。"
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",
