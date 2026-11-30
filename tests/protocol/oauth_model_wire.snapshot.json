@@ -5547,20 +5547,20 @@
    "step": "token, GET",
    "method": "GET",
    "path": "/oauth2/token",
-   "status": 404,
+   "status": 405,
    "headers": {
-    "content-security-policy": "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; report-uri /web/csp-report; report-to csp-endpoint",
-    "content-type": "text/html; charset=utf-8",
-    "cross-origin-opener-policy": "same-origin",
+    "allow": "POST",
+    "cache-control": "no-store",
+    "content-security-policy": "default-src 'none'; script-src 'none'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'",
+    "content-type": "text/plain; charset=utf-8",
     "cross-origin-resource-policy": "same-site",
     "permissions-policy": "publickey-credentials-get=(self), publickey-credentials-create=(self), digital-credentials-get=(self), clipboard-write=(self), fullscreen=(self), camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), midi=(), display-capture=(), accelerometer=(), gyroscope=(), magnetometer=(), browsing-topics=()",
     "referrer-policy": "no-referrer",
-    "reporting-endpoints": "csp-endpoint=\"/web/csp-report\"",
     "vary": "Origin",
     "x-content-type-options": "nosniff",
     "x-frame-options": "DENY"
    },
-   "body": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Error</title>\n</head>\n<body>\n<pre>Cannot GET /oauth2/token</pre>\n</body>\n</html>\n"
+   "body": "The method is not allowed for this resource.\n"
   },
   {
    "mode": "development",
@@ -13290,20 +13290,20 @@
    "step": "token, GET",
    "method": "GET",
    "path": "/oauth2/token",
-   "status": 404,
+   "status": 405,
    "headers": {
-    "content-security-policy": "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; report-uri /realm/wire9700/web/csp-report; report-to csp-endpoint",
-    "content-type": "text/html; charset=utf-8",
-    "cross-origin-opener-policy": "same-origin",
+    "allow": "POST",
+    "cache-control": "no-store",
+    "content-security-policy": "default-src 'none'; script-src 'none'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'",
+    "content-type": "text/plain; charset=utf-8",
     "cross-origin-resource-policy": "same-site",
     "permissions-policy": "publickey-credentials-get=(self), publickey-credentials-create=(self), digital-credentials-get=(self), clipboard-write=(self), fullscreen=(self), camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), midi=(), display-capture=(), accelerometer=(), gyroscope=(), magnetometer=(), browsing-topics=()",
     "referrer-policy": "no-referrer",
-    "reporting-endpoints": "csp-endpoint=\"/realm/wire9700/web/csp-report\"",
     "vary": "Origin",
     "x-content-type-options": "nosniff",
     "x-frame-options": "DENY"
    },
-   "body": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Error</title>\n</head>\n<body>\n<pre>Cannot GET /realm/wire9700/oauth2/token</pre>\n</body>\n</html>\n"
+   "body": "The method is not allowed for this resource.\n"
   },
   {
    "mode": "rfc9700",
@@ -19724,20 +19724,20 @@
    "step": "token, GET",
    "method": "GET",
    "path": "/oauth2/token",
-   "status": 404,
+   "status": 405,
    "headers": {
-    "content-security-policy": "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; report-uri /realm/wire21/web/csp-report; report-to csp-endpoint",
-    "content-type": "text/html; charset=utf-8",
-    "cross-origin-opener-policy": "same-origin",
+    "allow": "POST",
+    "cache-control": "no-store",
+    "content-security-policy": "default-src 'none'; script-src 'none'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'",
+    "content-type": "text/plain; charset=utf-8",
     "cross-origin-resource-policy": "same-site",
     "permissions-policy": "publickey-credentials-get=(self), publickey-credentials-create=(self), digital-credentials-get=(self), clipboard-write=(self), fullscreen=(self), camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), midi=(), display-capture=(), accelerometer=(), gyroscope=(), magnetometer=(), browsing-topics=()",
     "referrer-policy": "no-referrer",
-    "reporting-endpoints": "csp-endpoint=\"/realm/wire21/web/csp-report\"",
     "vary": "Origin",
     "x-content-type-options": "nosniff",
     "x-frame-options": "DENY"
    },
-   "body": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Error</title>\n</head>\n<body>\n<pre>Cannot GET /realm/wire21/oauth2/token</pre>\n</body>\n</html>\n"
+   "body": "The method is not allowed for this resource.\n"
   },
   {
    "mode": "oauth21",
@@ -25214,20 +25214,20 @@
    "step": "token, GET",
    "method": "GET",
    "path": "/oauth2/token",
-   "status": 404,
+   "status": 405,
    "headers": {
-    "content-security-policy": "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; report-uri /realm/wirefapi/web/csp-report; report-to csp-endpoint",
-    "content-type": "text/html; charset=utf-8",
-    "cross-origin-opener-policy": "same-origin",
+    "allow": "POST",
+    "cache-control": "no-store",
+    "content-security-policy": "default-src 'none'; script-src 'none'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'",
+    "content-type": "text/plain; charset=utf-8",
     "cross-origin-resource-policy": "same-site",
     "permissions-policy": "publickey-credentials-get=(self), publickey-credentials-create=(self), digital-credentials-get=(self), clipboard-write=(self), fullscreen=(self), camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), midi=(), display-capture=(), accelerometer=(), gyroscope=(), magnetometer=(), browsing-topics=()",
     "referrer-policy": "no-referrer",
-    "reporting-endpoints": "csp-endpoint=\"/realm/wirefapi/web/csp-report\"",
     "vary": "Origin",
     "x-content-type-options": "nosniff",
     "x-frame-options": "DENY"
    },
-   "body": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Error</title>\n</head>\n<body>\n<pre>Cannot GET /realm/wirefapi/oauth2/token</pre>\n</body>\n</html>\n"
+   "body": "The method is not allowed for this resource.\n"
   },
   {
    "mode": "fapi2",

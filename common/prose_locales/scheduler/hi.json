@@ -231,6 +231,14 @@
     "en": "292c187290e7f89f",
     "text": "अनुरोध ऑब्जेक्ट एन्क्रिप्शन कुंजियों, OpenID4VCI अनुरोध-एन्क्रिप्शन कुंजी और KEM डिक्रिप्शन कुंजियों को बदलता है जब वे keys.encryptionKeyRotationIntervalDays पुरानी हो जाती हैं। नई कुंजी तुरंत प्रकाशित होती है; बदली गई कुंजी keys.encryptionKeyOverlapDays तक डिक्रिप्ट करती रहती है।"
   },
+  "sched.jobs.keys.kek-age.title": {
+    "en": "7b9468a8d49fc8cd",
+    "text": "कुंजी-एन्क्रिप्शन कुंजी की आयु"
+  },
+  "sched.jobs.keys.kek-age.describe": {
+    "en": "c080a368ec931111",
+    "text": "कुंजी प्रबंधन सेवा की कुंजी-एन्क्रिप्शन कुंजी को तब घुमाता है जब इस सेवा ने उसे keys.kekMaxAgeDays तक देखा हो। शून्य घुमाव को ऑपरेटर पर छोड़ता है। प्रक्रिया में पढ़ी गई कुंजी और PKCS#11 कुंजी छोड़ दी जाती हैं और चलन दर्ज होता है।"
+  },
   "sched.jobs.keys.kek-rotate-now.title": {
     "en": "56ce4e44eba4fdbf",
     "text": "कुंजी-एन्क्रिप्शन कुंजी चक्रण, हाथ से"
@@ -588,8 +596,8 @@
     "text": "जोखिम प्रतिधारण"
   },
   "sched.jobs.risk.retention.describe": {
-    "en": "fbb862c0e9dfc9d1",
-    "text": "risk.supersededRetentionDays से अधिक पहले प्रतिस्थापित डेटासेट संस्करणों और अस्वीकृत संस्करणों की पंक्तियाँ मिटाता है, risk.failureRetentionDays से पुरानी विफलताएँ, तथा risk.assessmentRetentionDays के बाद के आकलन और risk.historyRetentionDays के बाद का मॉडल इतिहास।"
+    "en": "85af10e4bd909eed",
+    "text": "risk.supersededRetentionDays से अधिक पहले प्रतिस्थापित डेटासेट संस्करणों और अस्वीकृत संस्करणों की पंक्तियाँ मिटाता है, प्रत्येक डेटासेट को risk.maxVersionsKept के भीतर रखता है (सबसे पुराना प्रतिस्थापित पहले, फिर सबसे पुराना तैयार), risk.failureRetentionDays से पुरानी विफलताएँ, तथा risk.assessmentRetentionDays के बाद के आकलन और risk.historyRetentionDays के बाद का मॉडल इतिहास।"
   },
   "sched.jobs.risk.stalled-imports.title": {
     "en": "752cf482464d7ae2",

@@ -213,6 +213,9 @@ function probeApp() {
   app.options('/gnap', function (req, res) {
     res.status(200).json({ grant_request_endpoint: '/gnap' });
   });
+  // The preflight's Allow-Methods is the route's own methods (#1214).
+  // OPTIONS alone would drop POST from that list.
+  app.post('/gnap', answer);
   log.debug("Leaving probeApp().");
   return app;
 }
@@ -455,8 +458,8 @@ async function decision(t, suffix) {
       headers: { Origin: ORIGIN_A, 'Access-Control-Request-Method': 'POST' } });
     t.check(String(r.headers['access-control-allow-methods'] || '')
               .split(',').indexOf('OPTIONS') < 0,
-            'while a preflight on any other path keeps the cors package\'s ' +
-            'default list, without OPTIONS', r.headers);
+            'while a preflight on any other path lists that route\'s ' +
+            'methods, without OPTIONS', r.headers);
   } finally {
     server.close();
     [A, B, EMPTY].forEach(function (one) {

@@ -615,6 +615,158 @@ function childMain() {
     note(!asked.ok && asked.errorCode === 'STS-KEYS-0100',
          'G2. and a rotation by hand is refused STS-KEYS-0100',
          JSON.stringify(asked));
+
+    // ---------------------------------------------------------------- L
+    // The key-encryption key's age. A stubbed keystore, so the child's
+    // real key is not rotated. One map is the sight.
+    function ageDeps(options) {
+      const deps = rotation.DataKeyRotation.defaultDeps();
+      const realValue = deps.config.value.bind(deps.config);
+      const clock = options.clock;
+      const map = options.map;
+      deps.config = {
+        value: function (key) {
+          if (key === 'keys.kekMaxAgeDays') {
+            return options.days;
+          }
+          return realValue(key);
+        }
+      };
+      deps.now = function () {
+        return clock.t;
+      };
+      deps.keystore = function () {
+        return {
+          kekFingerprint: function () {
+            return options.fingerprint;
+          },
+          kekCanRotate: function () {
+            return options.can;
+          },
+          rotateKek: function () {
+            options.rotations += 1;
+            if (options.throwRotate) {
+              return Promise.reject(new Error('kms down'));
+            }
+            if (options.rotateOk === false) {
+              return Promise.resolve({ ok: false, why: 'refused' });
+            }
+            return Promise.resolve({ ok: true, version: '2',
+                                     rewrapped: 1 });
+          }
+        };
+      };
+      deps.realms = function () {
+        return {
+          sharedMap: function () {
+            return {
+              get: function (k) {
+                return map.get(k);
+              },
+              set: function (k, v) {
+                map.set(k, v);
+                return this;
+              }
+            };
+          }
+        };
+      };
+      return new rotation.DataKeyRotation(deps);
+    }
+    const offMap = new Map();
+    const offJob = ageDeps({ days: 0, clock: { t: 1000 }, map: offMap,
+                             fingerprint: 'fp-a', can: true, rotations: 0 });
+    const offReason = offJob.kekAgeOffReason();
+    const offRun = await offJob.kekAge();
+    note(offReason.indexOf('keys.kekMaxAgeDays is 0') >= 0 &&
+         offRun.rotated === false && offRun.refused === false &&
+         offMap.size === 0,
+         'L1. zero days leaves the key-encryption key to an operator',
+         offReason + ' ' + JSON.stringify(offRun));
+    const sight = new Map();
+    const clock = { t: 1000 };
+    const live = { days: 30, clock: clock, map: sight, fingerprint: 'fp-a',
+                   can: true, rotations: 0 };
+    const liveJob = ageDeps(live);
+    const first = await liveJob.kekAge();
+    const firstRow = sight.get('current');
+    note(first.rotated === false && first.refused === false &&
+         live.rotations === 0 && firstRow && firstRow.seenAt === 1000 &&
+         firstRow.fingerprint === 'fp-a' &&
+         !Object.prototype.hasOwnProperty.call(first, 'fingerprint'),
+         'L2. the first sight starts the clock and does not rotate',
+         JSON.stringify({ first: first, row: firstRow }));
+    clock.t = 1000 + 29 * DAY;
+    const earlyAge = await liveJob.kekAge();
+    note(earlyAge.rotated === false && earlyAge.refused === false &&
+         live.rotations === 0 && sight.get('current').seenAt === 1000,
+         'L3. one day short of the age does not rotate',
+         JSON.stringify(earlyAge));
+    clock.t = 1000 + 30 * DAY;
+    const ageDue = await liveJob.kekAge();
+    note(ageDue.rotated === true && ageDue.refused === false &&
+         live.rotations === 1 &&
+         sight.get('current').seenAt === clock.t &&
+         sight.get('current').fingerprint === 'fp-a' &&
+         !Object.prototype.hasOwnProperty.call(ageDue, 'fingerprint'),
+         'L4. at the age a rotatable key is rotated once and the clock ' +
+         'starts again',
+         JSON.stringify({ due: ageDue, row: sight.get('current'),
+                          rotations: live.rotations }));
+    const emptyMap = new Map();
+    const empty = { days: 30, clock: { t: 5000 }, map: emptyMap,
+                    fingerprint: '', can: false, rotations: 0 };
+    const emptyJob = ageDeps(empty);
+    await emptyJob.kekAge();
+    const emptySeen = emptyMap.get('current').seenAt;
+    empty.clock.t = 5000 + 30 * DAY;
+    const emptyDue = await emptyJob.kekAge();
+    note(emptyDue.refused === true && emptyDue.rotated === false &&
+         empty.rotations === 0 &&
+         emptyMap.get('current').seenAt === emptySeen,
+         'L5. a key this process cannot rotate is left, and the sight ' +
+         'stays',
+         JSON.stringify({ due: emptyDue, rotations: empty.rotations }));
+    const refusedMap = new Map();
+    const ageRefused = { days: 30, clock: { t: 2000 }, map: refusedMap,
+                         fingerprint: 'fp-b', can: true, rotations: 0,
+                         rotateOk: false };
+    const refusedJob = ageDeps(ageRefused);
+    await refusedJob.kekAge();
+    const refusedSeen = refusedMap.get('current').seenAt;
+    ageRefused.clock.t = 2000 + 30 * DAY;
+    const refusedDue = await refusedJob.kekAge();
+    note(refusedDue.refused === true && refusedDue.rotated === false &&
+         ageRefused.rotations === 1 &&
+         refusedMap.get('current').seenAt === refusedSeen,
+         'L6. a refused rotation leaves the sight where it was',
+         JSON.stringify({ due: refusedDue,
+                          rotations: ageRefused.rotations }));
+    const thrown = { days: 30, clock: { t: 3000 }, map: new Map(),
+                     fingerprint: 'fp-c', can: true, rotations: 0,
+                     throwRotate: true };
+    const thrownJob = ageDeps(thrown);
+    await thrownJob.kekAge();
+    const thrownSeen = thrown.map.get('current').seenAt;
+    thrown.clock.t = 3000 + 30 * DAY;
+    let thrownDue = null;
+    let thrownThrew = false;
+    try {
+      thrownDue = await thrownJob.kekAge();
+    } catch (e) {
+      thrownThrew = true;
+      thrownDue = String((e && e.message) || e);
+    }
+    note(thrownThrew === false && thrownDue && thrownDue.refused === true &&
+         thrown.rotations === 1 &&
+         thrown.map.get('current').seenAt === thrownSeen,
+         'L6b. a rotation that throws is logged and does not throw',
+         JSON.stringify({ due: thrownDue, rotations: thrown.rotations }));
+    const view = rotation.lifecycleView();
+    note(view.jobs.indexOf('keys.kek-age') >= 0 &&
+         rotation.KEK_AGE_JOB === 'keys.kek-age',
+         'L7. the lifecycle names the age job',
+         JSON.stringify(view.jobs));
   })().catch(function (e) {
     note(false, 'the child ran to the end', e && e.stack);
   }).then(function () {

@@ -2011,6 +2011,14 @@
     "en": "0956d2f97d1df86a",
     "text": "密钥加密密钥在启动时、签名密钥解密之前读取一次"
   },
+  "keys.kekMaxAgeDays|label": {
+    "en": "70e28f648e70a379",
+    "text": "在（天）后轮换密钥管理服务中的密钥加密密钥"
+  },
+  "keys.kekMaxAgeDays|description": {
+    "en": "2c68f16609c35aa2",
+    "text": "当前密钥加密密钥可以使用多久，之后每日的 keys.kek-age 作业才轮换它。0 是默认值，把这次轮换留给你：keys.kek-rotate-now 作业，或者 keys.kek* 中的新密钥和 keys.previousKek* 中的旧密钥。大于 0 时，提供 rotate 的密钥管理服务中的密钥，在本进程见到它达到这么多天之后轮换一次。读入本进程的密钥和 PKCS#11 密钥不轮换；作业记录 STS-KEYS-0219 并留下该密钥。第一次见到一把密钥时开始计时，一次成功的轮换重新开始计时。"
+  },
   "secrets.allowLocalSecrets|label": {
     "en": "b746acd0225ed6a2",
     "text": "在产品模式下允许本地后端密钥"
@@ -8295,6 +8303,14 @@
     "en": "e84f5b7fb37b2727",
     "text": "目录最多可以增长到多大。这是上限而不是目标：任何通过此处任何协议进行身份验证的人都会出现条目。按此进程持有的所有领域计数；在 ldap.workerDirectory=postgres-lru 的请求工作线程中，则改为按存储中该领域的行计数。"
   },
+  "ldap.maxCertificatesPerEntry|label": {
+    "en": "8484a8c80a0e9ce0",
+    "text": "一个条目上存放的证书"
+  },
+  "ldap.maxCertificatesPerEntry|description": {
+    "en": "2325dddbc2fbbfc7",
+    "text": "一个条目可以持有多少个 userCertificate 值，两种 RFC 4522 写法都计算在内。下一张证书被拒绝（STS-LDAP-0228），条目不变；已经存放的不会被丢掉。已经存放的摘要仍然是空操作。8 高于一个普通的人或应用所持有的一两张。"
+  },
   "ldap.workerDirectory|label": {
     "en": "d0f2a4d1725d58e0",
     "text": "目录保存在内存中，或作为窗口"
@@ -9850,6 +9866,14 @@
   "risk.supersededRetentionDays|description": {
     "en": "eb3e5a808a213bc0",
     "text": "被取代的数据集版本的行在被 risk.retention 作业删除之前为回滚保留的时长；版本本身的行作为记录保留。30 是 GeoLite2 许可证的限制——其 EULA 要求在更新版本发布后 30 天内删除数据库——本服务所知的提供方都没有要求更短的时间。"
+  },
+  "risk.maxVersionsKept|label": {
+    "en": "492c4422c72a86c7",
+    "text": "保留的数据集版本数"
+  },
+  "risk.maxVersionsKept|description": {
+    "en": "0bca658dbb8594b7",
+    "text": "一个数据集在每日作业之外保留多少个版本：当前的、已被取代的（回滚的上一个）和准备激活的。最旧的已被取代版本先丢掉，然后是最旧的就绪版本，直到数量落在这个上限之内。上传仍然接受——拒绝它会挡住更新。正在加载、已拒绝和已删除的行不计入。2 保留当前版本和回滚所回到的那一个。8 覆盖 30 天许可窗口内的每月一次地理位置更新，以及大约一周的每日名单。"
   },
   "risk.geoStaleAfterDays|label": {
     "en": "b787142cb5f3f4db",

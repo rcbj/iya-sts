@@ -642,6 +642,7 @@ var config = {
     jwksCertificateUrl: false,                 // Name a published key's certificates by URL
     kidFormat: "internal",                     // Signed token kid format
     kekProvider: "file",                       // Key-encryption key provider; restart to apply
+    kekMaxAgeDays: 0,                          // Rotate a key-management key-encryption key after (days)
     kekTransitMount: "transit",                // Transit engine mount; restart to apply
     kekFile: "/run/secrets/sts-kek",           // Key-encryption key file; restart to apply
     kekRef: "",                                // Key-encryption key reference; restart to apply
@@ -1104,6 +1105,7 @@ var config = {
     tlsPort: 636,                                                                                                                  // LDAPS port; restart to apply
     autocreateUsers: true,                                                                                                         // Auto-create users
     maxEntries: 2000,                                                                                                              // Maximum entries
+    maxCertificatesPerEntry: 8,                                                                                                    // Certificates stored on one entry
     workerDirectory: "auto",                                                                                                       // Directory held in memory, or as a window; restart to apply
     workerCacheEntries: 10000,                                                                                                     // Directory window size (entries)
     workerDirectoryTimeoutMs: 2000,                                                                                                // Worker directory read timeout (ms)
@@ -1499,6 +1501,7 @@ var config = {
     uploadSweepS: 60,                                      // Upload clean-up interval (seconds)
     datasetShrinkLimitPercent: 50,                         // Largest shrink accepted (percent)
     supersededRetentionDays: 30,                           // Keep a superseded version (days)
+    maxVersionsKept: 8,                                    // Dataset versions kept
     geoStaleAfterDays: 45,                                 // Geolocation and ASN data is stale after (days)
     ipListStaleAfterHours: 24,                             // Tor and reputation lists are stale after (hours)
     recordFailures: true,                                  // Record attributable failures

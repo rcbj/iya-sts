@@ -231,6 +231,14 @@
     "en": "292c187290e7f89f",
     "text": "Remplace les clés de chiffrement des objets de requête, la clé de chiffrement des requêtes OpenID4VCI et les clés de déchiffrement KEM dès qu’elles ont keys.encryptionKeyRotationIntervalDays. La nouvelle clé est publiée aussitôt ; celle qu’elle remplace déchiffre encore pendant keys.encryptionKeyOverlapDays."
   },
+  "sched.jobs.keys.kek-age.title": {
+    "en": "7b9468a8d49fc8cd",
+    "text": "Âge de la clé de chiffrement de clés"
+  },
+  "sched.jobs.keys.kek-age.describe": {
+    "en": "c080a368ec931111",
+    "text": "Fait tourner une clé de chiffrement de clés d’un service de gestion de clés une fois que ce service l’a vue pendant keys.kekMaxAgeDays. Zéro laisse la rotation à un opérateur. Une clé lue dans le processus, et une clé PKCS#11, sont laissées et l’exécution est journalisée."
+  },
   "sched.jobs.keys.kek-rotate-now.title": {
     "en": "56ce4e44eba4fdbf",
     "text": "Rotation de la clé de chiffrement de clé, manuelle"
@@ -588,8 +596,8 @@
     "text": "Rétention des données de risque"
   },
   "sched.jobs.risk.retention.describe": {
-    "en": "fbb862c0e9dfc9d1",
-    "text": "Supprime les lignes des versions de jeux de données remplacées il y a plus de risk.supersededRetentionDays et des versions refusées, les échecs plus anciens que risk.failureRetentionDays, ainsi que les évaluations et l’historique du modèle au-delà de risk.assessmentRetentionDays et risk.historyRetentionDays."
+    "en": "85af10e4bd909eed",
+    "text": "Supprime les lignes des versions de jeux de données remplacées il y a plus de risk.supersededRetentionDays et des versions refusées, maintient chaque jeu de données dans risk.maxVersionsKept (la plus ancienne remplacée d’abord, puis la plus ancienne prête), les échecs plus anciens que risk.failureRetentionDays, ainsi que les évaluations et l’historique du modèle au-delà de risk.assessmentRetentionDays et risk.historyRetentionDays."
   },
   "sched.jobs.risk.stalled-imports.title": {
     "en": "752cf482464d7ae2",

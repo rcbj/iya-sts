@@ -766,6 +766,13 @@ const CODES = [
       'headers. It was destroyed before it was sent, and the caller\'s own ' +
       'failure path ran (#2247, ASVS 5.0.0 4.2.5).',
     spec: 'the caller\'s own refusal for a failed request' },
+  { code: 'STS-HTTP-0037',
+    summary: 'TRACE, or a method the matched route does not implement ' +
+      '(ASVS 5.0.0 4.1.4, RFC 9110 sections 9.3.8 and 15.5.6). The answer ' +
+      'is 405 text/plain with Allow. A path no route matches is still ' +
+      'Express\'s own 404.',
+    spec: 'HTTP 405 text/plain, with Allow. The code is recorded, never ' +
+      'sent.' },
   // ===== PROXY =============================================================
   { code: 'STS-PROXY-0001',
     summary: 'A connection from an address outside global.trustedProxies ' +
@@ -4212,6 +4219,13 @@ const CODES = [
       'as written; what the observer keeps in step with it (the TLS ' +
       'listeners\' client CA names) may be behind until the next change.',
     spec: 'a warning log line' },
+  { code: 'STS-KEYS-0219',
+    summary: 'The keys.kek-age job found the key-encryption key older than ' +
+      'keys.kekMaxAgeDays, and this process cannot rotate it: the key is ' +
+      'not in a key management service, or that service exposes no ' +
+      'rotate. The key is unchanged. Logged once on that run ' +
+      '(ASVS 5.0.0 13.3.4).',
+    spec: 'an error log line; the key is unchanged' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +
@@ -17582,6 +17596,11 @@ const CODES = [
       'LDAP does not allow. None of the message was buffered (#2220). ' +
       'Logged at most once a minute, with a count of the rest.',
     spec: 'RFC 4511 section 5.1 — the connection is closed with no result' },
+  { code: 'STS-LDAP-0228',
+    summary: 'A certificate was not stored: the entry already holds ' +
+      'ldap.maxCertificatesPerEntry values of userCertificate (either ' +
+      'RFC 4522 spelling). The entry is unchanged.',
+    spec: 'Console and /admin-api: HTTP 400 {ok:false, errors}' },
   { code: 'STS-ATTR-0001',
     summary: 'An attribute source\'s driver (or Knex) is not installed: the ' +
       'dialect\'s package is an optional one, installed into the image with ' +
@@ -18917,6 +18936,10 @@ const CODES = [
       'in models/spiffe/*.tsp do not declare (#1579). The status is sent ' +
       'as it was: this is a model gap to close.',
     spec: 'none (recorded only; the status is unchanged)' },
+  { code: 'STS-SPIFFE-0156',
+    summary: 'spiffe.gcpIitServiceAccountFile is not a JSON service-account ' +
+      'key. The file is not opened again by path.',
+    spec: 'gRPC INTERNAL' },
   { code: 'STS-TLS-0001',
     summary: 'The service did not start: tls.minVersion, tls.ciphers, ' +
       'tls.groups or tls.signatureAlgorithms cannot build a TLS context.',
@@ -21185,9 +21208,10 @@ const CODES = [
       'nothing of it is kept.' },
   { code: 'STS-RISK-0033',
     summary: 'A zip risk dataset file holds no data entry or more than one ' +
-      '(directories and __MACOSX/ aside), or its entry is encrypted or ' +
-      'compressed with a method other than stored or deflate. Refused as ' +
-      'ambiguous or unreadable.' },
+      '(directories and __MACOSX/ aside), or its one data entry is a ' +
+      'symbolic link (Unix mode S_IFLNK in externalFileAttributes), or its ' +
+      'entry is encrypted or compressed with a method other than stored or ' +
+      'deflate. Refused as ambiguous or unreadable.' },
   { code: 'STS-RISK-0034',
     summary: 'A compressed risk dataset file could not be expanded: a ' +
       'truncated or corrupt gzip stream, or a zip whose directory or entry ' +
@@ -32565,7 +32589,10 @@ const CODES = [
   { code: 'STS-AUDIT-0022',
     summary: 'sts_audit is there and the two functions rows leave it ' +
       'through are not, so retention cannot remove old rows: the schema ' +
-      'script was not run as the table owner (#1616).' }
+      'script was not run as the table owner (#1616).' },
+  { code: 'STS-AUDIT-0023',
+    summary: 'An audit-export file could not be rotated: no destination ' +
+      'name could be claimed with an exclusive create.' }
   // ===== END ===============================================================
 ];
 

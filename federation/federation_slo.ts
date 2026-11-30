@@ -1400,6 +1400,8 @@ class FederationSlo {
     if (status !== STATUS_SUCCESS && !errorCodes.codeOf(res)) {
       errorCodes.mark(res, 'STS-FED-0122');
     }
+    // ASVS 3.7.3: the HTTP-Redirect LogoutResponse (bindings
+    // 3.4.4.1). POST and any local fan-out already draw a control.
     if (target.kind === 'link' && !fan.html) {
       res.set('Cache-Control', 'no-store').redirect(303, target.url);
       log.debug("Leaving FederationSlo.sendLogoutResponse(). Redirected.");

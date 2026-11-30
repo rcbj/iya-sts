@@ -27,9 +27,12 @@
 // its own dialect; this file reads the SOURCE TEXT only.
 //
 // **IT ERRS TOWARDS REFUSING**: `([a-z]+)?` is refused too, and `[a-z]+`
-// does the same job without the group. It does not catch every polynomial
-// shape — `.*.*.*x` is cubic and passes — which is why every caller also
-// caps the value it matches.
+// does the same job without the group. Adjacent quantified dots (`.*.*`,
+// `.*.*.*x`, `(.*).*`) are refused: nothing but grouping between them is
+// the polynomial shape. A quantified dot bounded by a literal stays —
+// `.*a.*`, `J.* K.* Hibbert` (OASIS XACML IIC057), and
+// `^https://[^/]+\.example\.com/.*$`. Every caller also caps the value it
+// matches.
 //
 // JAVASCRIPT RATHER THAN TYPESCRIPT, deliberately: `common/config.js` checks
 // a setting's patterns with it, and `config.js` is loaded on the host by
@@ -131,8 +134,84 @@ class PatternSafety {
   }
 
   /**
+   * Says whether two quantified dots sit with nothing but grouping between
+   * them. `.*.*` and `(.*).*` are that shape; `.*a.*` and `J.* K.* Hibbert`
+   * are not, because a literal separates each pair. A dot inside a class
+   * or an escaped dot is not a quantified dot.
+   *
+   * @param {unknown} text - the pattern's source text
+   * @returns true for the polynomial shape
+   */
+  static adjacentQuantifiedDots(text) {
+    const pattern = String(text == null ? '' : text);
+    let i = 0;
+    let previousEnd = -1;
+    let found = false;
+    const groupingOnly = function (gap) {
+      let at = 0;
+      while (at < gap.length) {
+        if (gap.substr(at, 3) === '(?:') {
+          at += 3;
+          continue;
+        }
+        const ch = gap.charAt(at);
+        if (ch === '(' || ch === ')' || ch === '|' || ch === '^' ||
+            ch === '$') {
+          at += 1;
+          continue;
+        }
+        return false;
+      }
+      return true;
+    };
+    while (i < pattern.length && !found) {
+      const c = pattern.charAt(i);
+      if (c === '\\') {
+        i += 2;
+        continue;
+      }
+      if (c === '[') {
+        let j = i + 1;
+        if (pattern.charAt(j) === '^') {
+          j += 1;
+        }
+        if (pattern.charAt(j) === ']') {
+          j += 1;
+        }
+        while (j < pattern.length && pattern.charAt(j) !== ']') {
+          j += pattern.charAt(j) === '\\' ? 2 : 1;
+        }
+        i = j + 1;
+        continue;
+      }
+      const next = pattern.charAt(i + 1);
+      if (c === '.' &&
+          (next === '*' || next === '+' || next === '?' || next === '{')) {
+        let end = i + 2;
+        if (next === '{') {
+          const close = pattern.indexOf('}', i + 1);
+          end = close < 0 ? pattern.length : close + 1;
+        }
+        if (pattern.charAt(end) === '?') {
+          end += 1;
+        }
+        if (previousEnd >= 0 &&
+            groupingOnly(pattern.slice(previousEnd, i))) {
+          found = true;
+        }
+        previousEnd = end;
+        i = end;
+        continue;
+      }
+      i += 1;
+    }
+    return found;
+  }
+
+  /**
    * Says why a pattern may not be compiled here: too long, a backreference,
-   * or a quantified group that is itself quantified or an alternation.
+   * a quantified group that is itself quantified or an alternation, or
+   * quantified dots with nothing but grouping between them.
    * Whether it COMPILES is the caller's question, since each caller has a
    * dialect (an anchoring, XML Schema's `\i`, JSON Schema's `u` flag).
    *
@@ -159,6 +238,11 @@ class PatternSafety {
       return 'it applies a quantifier to a group that is itself quantified ' +
              'or an alternation, the shape that makes a match take ' +
              'exponential time; write the repetition once';
+    }
+    if (PatternSafety.adjacentQuantifiedDots(pattern)) {
+      return 'it repeats a quantified dot with nothing but grouping ' +
+             'between the dots, which takes polynomial time; keep each ' +
+             'quantified dot bounded by a literal';
     }
     return '';
   }

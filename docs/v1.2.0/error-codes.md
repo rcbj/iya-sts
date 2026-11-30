@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6192** of them, in **58** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6197** of them, in **58** subsystems.
 
 ## Where a code appears
 
@@ -49,7 +49,7 @@ is an ordinary outcome.
 
 ## Contents
 
-* [HTTP front door (`STS-HTTP`)](#sts-http) — 31
+* [HTTP front door (`STS-HTTP`)](#sts-http) — 32
 * [PROXY protocol (`STS-PROXY`)](#sts-proxy) — 9
 * [Service core (`STS-CORE`)](#sts-core) — 116
 * [Worker pools (`STS-WORKER`)](#sts-worker) — 58
@@ -57,7 +57,7 @@ is an ordinary outcome.
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 36
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 90
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
-* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 207
+* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 208
 * [Certificate authority (`STS-PKI`)](#sts-pki) — 299
 * [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 57
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 74
@@ -71,12 +71,12 @@ is an ordinary outcome.
 * [Federation (`STS-FED`)](#sts-fed) — 228
 * [OpenID Federation (`STS-OIDFED`)](#sts-oidfed) — 67
 * [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 263
-* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 181
+* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 182
 * [Attribute sources (`STS-ATTR`)](#sts-attr) — 15
 * [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 16
 * [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 35
 * [SCIM 2.0 (`STS-SCIM`)](#sts-scim) — 85
-* [SPIFFE (`STS-SPIFFE`)](#sts-spiffe) — 155
+* [SPIFFE (`STS-SPIFFE`)](#sts-spiffe) — 156
 * [TLS and client certificates (`STS-TLS`)](#sts-tls) — 80
 * [OpenID4VCI, OpenID4VP and DID (`STS-VC`)](#sts-vc) — 174
 * [Shared Signals, CAEP and RISC (`STS-SSF`)](#sts-ssf) — 145
@@ -106,7 +106,7 @@ is an ordinary outcome.
 * [Registries (`STS-REG`)](#sts-reg) — 193
 * [Protocol debugger (`STS-DBG`)](#sts-dbg) — 29
 * [Reporting (`STS-REPORT`)](#sts-report) — 61
-* [Audit export (`STS-AUDIT`)](#sts-audit) — 21
+* [Audit export (`STS-AUDIT`)](#sts-audit) — 22
 
 ## STS-HTTP
 
@@ -147,6 +147,7 @@ Raised from: common/app.js, common/cors.js, common/validation.js, common/websecu
 | `STS-HTTP-0034` | An outbound connection was not made within the connect timeout (federation.outboundConnectTimeoutMs): the request was ended, and the caller's own timeout path ran (#2220). | the caller's own refusal for a timeout |
 | `STS-HTTP-0035` | An outbound request was not sent: its request-target (path and query) is over 8 KiB, the bound RFC 9110 section 4.1 asks a server to accept. It was destroyed before it was sent, and the caller's own failure path ran (#2247, ASVS 5.0.0 4.2.5). | the caller's own refusal for a failed request |
 | `STS-HTTP-0036` | An outbound request was not sent: its header fields come to more than 16 KiB, Node.js's own default bound on a request's headers. It was destroyed before it was sent, and the caller's own failure path ran (#2247, ASVS 5.0.0 4.2.5). | the caller's own refusal for a failed request |
+| `STS-HTTP-0037` | TRACE, or a method the matched route does not implement (ASVS 5.0.0 4.1.4, RFC 9110 sections 9.3.8 and 15.5.6). The answer is 405 text/plain with Allow. A path no route matches is still Express's own 404. | HTTP 405 text/plain, with Allow. The code is recorded, never sent. |
 
 ## STS-PROXY
 
@@ -880,6 +881,7 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0216` | An HSM operation, or the wait for a session to run it on, took longer than keys.pkcs11TimeoutMs: it is refused, and a session whose operation outlived its caller is discarded when the module answers (#2220). | — |
 | `STS-KEYS-0217` | The keys.encryption-key-rotate job could not replace a realm's request-decryption keys (#2220): the key set could not be replaced (a newer generation was already held, or the store refused the write). The keys go on as they are and the next run tries again. | an error log line and a failure audit row; the scheduler run fails with this code |
 | `STS-KEYS-0218` | An observer of the certificate authority hierarchies threw when a hierarchy was set or dropped (#2292). The hierarchy is held as written; what the observer keeps in step with it (the TLS listeners' client CA names) may be behind until the next change. | a warning log line |
+| `STS-KEYS-0219` | The keys.kek-age job found the key-encryption key older than keys.kekMaxAgeDays, and this process cannot rotate it: the key is not in a key management service, or that service exposes no rotate. The key is unchanged. Logged once on that run (ASVS 5.0.0 13.3.4). | an error log line; the key is unchanged |
 
 ## STS-PKI
 
@@ -3724,6 +3726,7 @@ Raised from: ldap/, persistence/bulk_import.js (STS-LDAP-0150 to 0161).
 | `STS-LDAP-0225` | The handler of a person's credential attribute threw on a write of their entry; the write stands, and the index of that attribute may be behind the entry until its job catches it up (#2050, #2051). | none — logged |
 | `STS-LDAP-0226` | An LDAP search was refused before it read any entry: one of its substring assertions held more components (initial, any, final) than the limit of 32 (#2137). | LDAP adminLimitExceeded (11) |
 | `STS-LDAP-0227` | An LDAP connection was closed before its next message was read: the length the message's BER header declared was over ldap.maxMessageBytes (or, before a bind, ldap.maxMessageBytesBeforeBind), or it used the indefinite length LDAP does not allow. None of the message was buffered (#2220). Logged at most once a minute, with a count of the rest. | RFC 4511 section 5.1 — the connection is closed with no result |
+| `STS-LDAP-0228` | A certificate was not stored: the entry already holds ldap.maxCertificatesPerEntry values of userCertificate (either RFC 4522 spelling). The entry is unchanged. | Console and /admin-api: HTTP 400 {ok:false, errors} |
 
 ## STS-ATTR
 
@@ -4075,6 +4078,7 @@ Raised from: spiffe/.
 | `STS-SPIFFE-0153` | The SPIRE Server API could not be given a TLS identity under paranoid PKI mode, so its address was not bound plain (#1360). | none: the address does not answer, and GET /spiffe says so |
 | `STS-SPIFFE-0154` | A SPIFFE answer — a Workload API, SPIRE Server API or Broker API message a handler handed grpc-js, a bundle, a minted JWT-SVID's header or claims — carried a member its model in models/spiffe/*.tsp does not name (protobufjs drops it without a word), a value of a type the field does not take, or lacked one the model requires (#1579). The answer is sent as it was built: the model describes the wire and does not reshape it, so this is a model gap or a defect to close. | none (recorded only; the answer is unchanged) |
 | `STS-SPIFFE-0155` | A SPIFFE gRPC call ended with a status its service and method in models/spiffe/*.tsp do not declare (#1579). The status is sent as it was: this is a model gap to close. | none (recorded only; the status is unchanged) |
+| `STS-SPIFFE-0156` | spiffe.gcpIitServiceAccountFile is not a JSON service-account key. The file is not opened again by path. | gRPC INTERNAL |
 
 ## STS-TLS
 
@@ -4542,7 +4546,7 @@ Raised from: risk/, admin-ui/risk_admin.ts.
 | `STS-RISK-0030` | risk.uploadDirectory could not be created or written, or an upload could not be written to it for a reason other than space. Nothing of the upload is kept. | — |
 | `STS-RISK-0031` | A risk dataset upload was malformed: not multipart/form-data (the console) or not one of the three body types (the API), no file, a second file, a field after the file, no dataset or format, an unknown or repeated query parameter, an empty file, a body that ended early — or a body a body parser had already read, which is a defect in common/app.js's exemption. | — |
 | `STS-RISK-0032` | A compressed risk dataset file expanded past what it may: risk.expandedMaxBytes, or risk.expansionMaxRatio times its stored size above 16 MiB — a decompression bomb. The version is refused and nothing of it is kept. | — |
-| `STS-RISK-0033` | A zip risk dataset file holds no data entry or more than one (directories and __MACOSX/ aside), or its entry is encrypted or compressed with a method other than stored or deflate. Refused as ambiguous or unreadable. | — |
+| `STS-RISK-0033` | A zip risk dataset file holds no data entry or more than one (directories and __MACOSX/ aside), or its one data entry is a symbolic link (Unix mode S_IFLNK in externalFileAttributes), or its entry is encrypted or compressed with a method other than stored or deflate. Refused as ambiguous or unreadable. | — |
 | `STS-RISK-0034` | A compressed risk dataset file could not be expanded: a truncated or corrupt gzip stream, or a zip whose directory or entry does not read. The version is refused. | — |
 | `STS-RISK-0035` | A risk dataset version was left loading with no progress for risk.importStallMinutes — the process importing it stopped — and the risk.stalled-imports job refused it; or an import found its version already refused that way and stopped. | — |
 | `STS-RISK-0036` | The risk.upload-cleanup job removed a leftover upload file that no live process had touched for risk.importStallMinutes, or an upload file could not be deleted after its import. | — |
@@ -7036,6 +7040,7 @@ Raised from: common/audit_export.ts, mgmt-api/audit_export_api.ts.
 | `STS-AUDIT-0020` | sts_audit could not be read for the audit page, which shows this process's own events instead (#1616). | — |
 | `STS-AUDIT-0021` | The append-only audit log's start (this process's events read back, the old ring copied) or its retention run failed; the service runs and retention is asked again on the next run (#1616). | — |
 | `STS-AUDIT-0022` | sts_audit is there and the two functions rows leave it through are not, so retention cannot remove old rows: the schema script was not run as the table owner (#1616). | — |
+| `STS-AUDIT-0023` | An audit-export file could not be rotated: no destination name could be claimed with an exclusive create. | — |
 
 ## Adding a code
 

@@ -24,6 +24,20 @@
 // it as a refused request, and lingered for the peer's close. It is closed
 // instead, which `tls/alert_close.ts` holds for a moment so the alert is
 // read.
+//
+// HTTP/2 HEADER BYTES ARE NOT VISIBLE HERE (ASVS 5.0.0 4.2.4). Both TLS
+// listeners are `http2.createSecureServer({ allowHTTP1: true })`. Node
+// 24.22.1's nghttp2 parser drops a field whose value contains CR, LF or
+// NUL before JavaScript sees the request (`OnInvalidHeader` returns 0,
+// so the field is ignored). `rawHeaders` is the decoded list of the
+// fields that were kept, not the HEADERS frame. `strictFieldWhitespace`
+// covers only a leading or trailing SP or HTAB. There is no HTTP/3
+// listener. An application scan of `req.headers` cannot see a CR or an
+// LF that the parser already removed, so this module does not refuse
+// one, and the control stays partial. NUL on the HTTP/1.1 parser is
+// already a protocol error. `tests/parser_refusal.js` injects a raw
+// HEADERS frame at a cleartext HTTP/2 server and checks the handler
+// never sees the field.
 // ===========================================================================
 
 import bunyan = require('bunyan');

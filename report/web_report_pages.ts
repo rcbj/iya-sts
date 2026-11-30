@@ -39,7 +39,12 @@ const CLIENT_ID = 'sts-report';
 // asks for them by a second authorization (`SpaClient.stepUp()`), silently
 // while the sign-on session holds; issuance narrows them to the roles held,
 // and reads keep the read token.
-const SCOPE = 'openid profile email offline_access report:read';
+// `profile` is what the page reads (`preferred_username`). `email` is not
+// read here — a mailed report uses the directory address — and
+// `offline_access` is not asked: a refresh token without it lasts for the
+// sign-on session (OIDC Core section 11, STS-OAUTH-0568), which is as long
+// as this page refreshes.
+const SCOPE = 'openid profile report:read';
 // What a second authorization may add (#2168).
 const WRITE_SCOPES = ['report:use', 'report:admin'];
 const BASE = '/report';

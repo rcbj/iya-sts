@@ -2011,6 +2011,14 @@
     "en": "0956d2f97d1df86a",
     "text": "金鑰加密金鑰在啟動時、解密簽章金鑰之前讀取一次"
   },
+  "keys.kekMaxAgeDays|label": {
+    "en": "70e28f648e70a379",
+    "text": "在（天）後輪替金鑰管理服務中的金鑰加密金鑰"
+  },
+  "keys.kekMaxAgeDays|description": {
+    "en": "2c68f16609c35aa2",
+    "text": "目前的金鑰加密金鑰可以使用多久，之後每日的 keys.kek-age 作業才輪替它。0 是預設值，把這次輪替留給你：keys.kek-rotate-now 作業，或者 keys.kek* 中的新金鑰和 keys.previousKek* 中的舊金鑰。大於 0 時，提供 rotate 的金鑰管理服務中的金鑰，在本行程見到它達到這麼多天之後輪替一次。讀入本行程的金鑰和 PKCS#11 金鑰不輪替；作業記錄 STS-KEYS-0219 並留下該金鑰。第一次見到一把金鑰時開始計時，一次成功的輪替重新開始計時。"
+  },
   "secrets.allowLocalSecrets|label": {
     "en": "b746acd0225ed6a2",
     "text": "在產品模式下允許本機後端密鑰"
@@ -8295,6 +8303,14 @@
     "en": "e84f5b7fb37b2727",
     "text": "目錄可成長到多大。這是上限而非目標：任何透過此處任一協定驗證的人都會出現項目。計算範圍為此程序所持有的每個領域；在 ldap.workerDirectory=postgres-lru 的要求工作執行緒中，則改為計算儲存區中該領域的列。"
   },
+  "ldap.maxCertificatesPerEntry|label": {
+    "en": "8484a8c80a0e9ce0",
+    "text": "一個項目上存放的憑證"
+  },
+  "ldap.maxCertificatesPerEntry|description": {
+    "en": "2325dddbc2fbbfc7",
+    "text": "一個項目可以持有多少個 userCertificate 值，兩種 RFC 4522 寫法都計算在內。下一張憑證被拒絕（STS-LDAP-0228），項目不變；已經存放的不會被丟掉。已經存放的摘要仍然是空操作。8 高於一個普通的人或應用所持有的一兩張。"
+  },
   "ldap.workerDirectory|label": {
     "en": "d0f2a4d1725d58e0",
     "text": "目錄保存在記憶體中，或作為視窗"
@@ -9850,6 +9866,14 @@
   "risk.supersededRetentionDays|description": {
     "en": "eb3e5a808a213bc0",
     "text": "被取代之資料集版本的列為了回復而保留多久，之後由 risk.retention 工作刪除；該版本本身的列會保留作為紀錄。30 是 GeoLite2 的授權上限——其 EULA 要求資料庫在較新版本發布後 30 天內刪除——而此服務所知的提供者中沒有任何一個要求更短。"
+  },
+  "risk.maxVersionsKept|label": {
+    "en": "492c4422c72a86c7",
+    "text": "保留的資料集版本數"
+  },
+  "risk.maxVersionsKept|description": {
+    "en": "0bca658dbb8594b7",
+    "text": "一個資料集在每日作業之外保留多少個版本：目前的、已被取代的（回復的上一個）和準備啟用的。最舊的已被取代版本先丟掉，然後是最舊的就緒版本，直到數量落在這個上限之內。上傳仍然接受——拒絕它會擋住更新。正在載入、已拒絕和已刪除的列不計入。2 保留目前版本和回復所回到的那一個。8 涵蓋 30 天授權窗口內的每月一次地理位置更新，以及大約一週的每日名單。"
   },
   "risk.geoStaleAfterDays|label": {
     "en": "b787142cb5f3f4db",

@@ -5013,6 +5013,9 @@ class FederationSp {
     const url = record.fedSsoUrl + joiner + 'SAMLRequest=' +
       encodeURIComponent(deflated) +
       '&RelayState=' + encodeURIComponent(handle);
+    // ASVS 3.7.3: this 302 is the hop the binding requires now
+    // (saml-bindings 3.4.4.1). A click-wait page would not be that hop.
+    // The POST binding already waits for a button.
     res.redirect(302, url);
     log.debug("Leaving FederationSp.sendSaml2AuthnRequest(). HTTP " +
               "Redirect.");

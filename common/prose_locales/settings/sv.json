@@ -2011,6 +2011,14 @@
     "en": "0956d2f97d1df86a",
     "text": "nyckelkrypteringsnyckeln läses en gång, vid start, innan signeringsnycklarna dekrypteras"
   },
+  "keys.kekMaxAgeDays|label": {
+    "en": "70e28f648e70a379",
+    "text": "Rotera en nyckelkrypteringsnyckel i en nyckelhanteringstjänst efter (dagar)"
+  },
+  "keys.kekMaxAgeDays|description": {
+    "en": "2c68f16609c35aa2",
+    "text": "Hur länge den aktuella nyckelkrypteringsnyckeln får vara i bruk innan det dagliga jobbet keys.kek-age roterar den. 0, standardvärdet, lämnar den rotationen till dig: jobbet keys.kek-rotate-now, eller en ny nyckel i keys.kek* och den gamla i keys.previousKek*. Över 0 roteras en nyckel i en nyckelhanteringstjänst som exponerar rotate när den här processen har sett den i så många dagar. En nyckel som lästs in i processen, och en PKCS#11-nyckel, roteras inte; jobbet loggar STS-KEYS-0219 och lämnar nyckeln. Första gången en nyckel ses startar klockan, och en lyckad rotation startar den igen."
+  },
   "secrets.allowLocalSecrets|label": {
     "en": "b746acd0225ed6a2",
     "text": "Tillåt lokala hemligheter i produktläge"
@@ -8295,6 +8303,14 @@
     "en": "e84f5b7fb37b2727",
     "text": "Hur stor katalogen får bli. Ett tak snarare än ett mål: poster dyker upp för var och en som autentiserar sig genom något protokoll här. Räknas över varje sfär som den här processen håller; i en begäranarbetare med ldap.workerDirectory=postgres-lru i stället över sfärens rader i lagret."
   },
+  "ldap.maxCertificatesPerEntry|label": {
+    "en": "8484a8c80a0e9ce0",
+    "text": "Certifikat lagrade på en post"
+  },
+  "ldap.maxCertificatesPerEntry|description": {
+    "en": "2325dddbc2fbbfc7",
+    "text": "Hur många userCertificate-värden en post får ha, båda stavningarna i RFC 4522 räknade. Nästa certifikat nekas (STS-LDAP-0228) och posten är oförändrad; inget som redan lagrats tas bort. Ett redan lagrat kondensat är fortfarande en no-op. 8 är över det ena eller två som en vanlig person eller ett vanligt program har."
+  },
   "ldap.workerDirectory|label": {
     "en": "d0f2a4d1725d58e0",
     "text": "Katalog i minnet, eller som ett fönster"
@@ -9850,6 +9866,14 @@
   "risk.supersededRetentionDays|description": {
     "en": "eb3e5a808a213bc0",
     "text": "Hur länge en ersatt datamängdsversions rader behålls för återställning innan jobbet risk.retention tar bort dem; versionens egen rad ligger kvar som post. 30 är GeoLite2:s licensgräns — dess EULA kräver att en databas tas bort inom 30 dagar efter en nyare utgåva — och ingen leverantör som den här tjänsten känner till begär mindre."
+  },
+  "risk.maxVersionsKept|label": {
+    "en": "492c4422c72a86c7",
+    "text": "Behållna datamängdsversioner"
+  },
+  "risk.maxVersionsKept|description": {
+    "en": "0bca658dbb8594b7",
+    "text": "Hur många versioner av en datamängd som behålls vid sidan av dagsjobbet: den aktiva, ersatta (den föregående vid återställning) och de som är redo att aktiveras. Den äldsta ersatta versionen tas bort först, sedan den äldsta redo, tills antalet ligger inom detta. En uppladdning accepteras fortfarande — att neka den skulle blockera uppdateringen. Rader som laddas, nekats eller tagits bort räknas inte. 2 behåller den aktiva versionen och den som återställningen går tillbaka till. 8 täcker en månatlig geolokalisering inom licensfönstret på 30 dagar och ungefär en vecka av en daglig lista."
   },
   "risk.geoStaleAfterDays|label": {
     "en": "b787142cb5f3f4db",

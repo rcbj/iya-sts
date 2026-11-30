@@ -185,18 +185,22 @@ function concatBytes() {
   return out;
 }
 
-// Constant time in the length it compares. The early return on a length
-// mismatch leaks the length and nothing else, which is what every comparison
-// of this shape does — a tag's length is public.
+// The loop always runs for the longer input. A length mismatch is the XOR
+// of the two lengths, folded into the accumulator, so it cannot skip the
+// compare (ASVS 11.2.4). The time still follows the longer length.
 function bytesEqual(a, b) {
   log.debug("Entering bytesEqual().");
   var left = asBytes(a), right = asBytes(b);
-  if (left.length !== right.length) {
-    log.debug("Leaving bytesEqual(). Different lengths.");
-    return false;
+  var n = left.length > right.length ? left.length : right.length;
+  var lb = new Uint8Array(n);
+  var rb = new Uint8Array(n);
+  lb.set(left);
+  rb.set(right);
+  var diff = left.length ^ right.length;
+  var i;
+  for (i = 0; i < n; i++) {
+    diff |= lb[i] ^ rb[i];
   }
-  var diff = 0;
-  for (var i = 0; i < left.length; i++) diff |= left[i] ^ right[i];
   log.debug("Leaving bytesEqual().");
   return diff === 0;
 }

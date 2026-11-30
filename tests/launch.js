@@ -311,6 +311,7 @@ function childMain() {
     } catch (e) {
       to = null;
     }
+    // The 303 is the V3.7.3 ceiling: Core section 4 requires the hop.
     note(r.status === 303 && to && to.origin + to.pathname === INITIATE &&
          !!to.searchParams.get('iss') &&
          to.searchParams.get('login_hint') === USER &&

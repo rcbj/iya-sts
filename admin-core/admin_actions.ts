@@ -2837,7 +2837,7 @@ class AdminActions {
   // (#1227) when `kind` is 'application' and `id` its identifier as the
   // registry holds it; a person is read off `body.user`.
   private storedCertificateAction(action, body, ctx, kind?, id?) {
-    const { log, auditLog, accountSignals } = this.deps;
+    const { log, auditLog, accountSignals, config } = this.deps;
     log.debug("Entering AdminActions.storedCertificateAction(). " + action);
     const application = kind === 'application';
     const noun = application ? 'application' : 'person';
@@ -2913,6 +2913,14 @@ class AdminActions {
     const done = ldap.changeStoredCertificate(noun, who,
       action === 'add-certificate' ? { add: der } : { remove: sha256 });
     if (!done || !done.ok) {
+      if (done && done.code === 'STS-LDAP-0228') {
+        log.debug("Leaving AdminActions.storedCertificateAction(). Cap.");
+        const cap = Number(config.value('ldap.maxCertificatesPerEntry'));
+        return this.refused('STS-LDAP-0228', { ok: false,
+          errors: ['The entry already holds ' + cap +
+                   ' certificates, which is ldap.maxCertificatesPerEntry. ' +
+                   'The entry is unchanged.'] });
+      }
       log.debug("Leaving AdminActions.storedCertificateAction(). No entry.");
       return this.refused(noEntry, { ok: false,
         errors: ['There is no ' + noun + ' called "' + who + '" here.'] });
