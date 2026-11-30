@@ -729,6 +729,7 @@ class Home {
     const said = ShellDocument.translator();
     const html = ShellDocument.document({
       title: 'IYA STS',
+      leavingNotice: true,
       attributes: [['data-sts-prefix', realms.currentPrefix()],
                    ['data-sts-authn', authnAt] as [string, string]]
         .concat(PageLocale.shellAttributes(req, '')) as
