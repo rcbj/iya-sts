@@ -719,6 +719,29 @@ the recorded identity and the request are what get refused. See [PKI](pki.md).
   this host. [Behind an L4 load balancer](configuration.md#behind-an-l4-load-balancer--the-proxy-protocol)
   has the AWS NLB recipe.
 
+### Encrypted Client Hello
+
+The service's listeners do not offer Encrypted Client Hello (ECH),
+so the server name a client asks for crosses the network in clear. ECH is
+decrypted inside the TLS stack before the handshake goes on, and Node.js
+offers no option or callback for it, nor does the OpenSSL it bundles. To use
+ECH, terminate TLS in front of the service:
+
+* **Put an edge or reverse proxy that offers ECH in front** — a CDN with ECH
+  (Cloudflare, for example) or a proxy built with ECH support — and run it as
+  the L7 proxy above. The proxy holds the ECH keys and publishes their public
+  half.
+* **Publish the ECH configuration in DNS**, in an HTTPS (SVCB) record for the
+  service's name with an `ech` parameter. A client learns the key there; the
+  domain owner publishes it, whichever proxy you choose.
+* **Client certificates then cross the proxy as RFC 9440 headers.** Mutual TLS
+  ends at the proxy, so a client certificate reaches the service only as
+  `Client-Cert`, from a proxy named in `tls.trustedProxyCertificates` and
+  `tls.trustedProxyAddresses` (above). An L4 load balancer that passes TLS
+  through cannot offer ECH, because the handshake ends on the node.
+* **Other listeners are unaffected.** LDAPS 636, the KDC's TCP and UDP 88 and
+  the debugger listener keep their own TLS, without ECH.
+
 ### Not implemented
 
 * **Refusing an unverified client certificate at the handshake.** Refusing
