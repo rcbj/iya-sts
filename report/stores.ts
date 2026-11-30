@@ -340,6 +340,22 @@ async function reportPutArtifactFile(jobId: string,
     throw reportNotSealed();
   }
   const realm = reportRealm();
+  // THE PIECES' ENCRYPTIONS ARE RESERVED FIRST (ASVS 5.0.0 11.3.4): a
+  // process seals under a data key only what it holds plus a small advance,
+  // so a report of more pieces than that would be refused part way. One
+  // reservation for every piece, before the stream starts; a reservation
+  // that cannot be made leaves the seals to refuse (STS-REPORT-0042).
+  if (typeof keystore.reserveEncryptions === 'function') {
+    const count = Math.ceil(Number(file.bytes || 0) /
+                            Staging.ReportStaging.PIECE_BYTES) + 1;
+    try {
+      await keystore.reserveEncryptions(SEALED_LABEL, undefined,
+                                        { realm: realm, count: count });
+    } catch (e) {
+      log.debug("Caught in reportPutArtifactFile(): " +
+                ((e && e.message) || e));
+    }
+  }
   const sealedPieces = async function* (): AsyncGenerator<Buffer> {
     log.debug("Entering sealedPieces().");
     let seq = 0;

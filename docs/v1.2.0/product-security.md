@@ -530,6 +530,11 @@ written into the connection string, the `file` provider, or a key-encryption key
 in a file stops the service unless `secrets.allowLocalSecrets` is on. The compose
 stack uses OpenBao for both. See [Key management](key-management.md).
 
+The service authenticates to the database with a password by default. Where
+your database team can issue and trust one, authenticate it with a client
+certificate instead, or as well: see
+[A client certificate for the database](persistence.md#a-client-certificate-for-the-database).
+
 ## Related
 
 * [Phishing-resistant sign-in](phishing-resistance.md): every defence against phishing, in one place

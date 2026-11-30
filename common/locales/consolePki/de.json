@@ -406,5 +406,14 @@
   "threeTierView": "Die dreistufige Ansicht dieses Vertrauensbereichs",
   "threeTierNote": "Die Root, die Intermediate dieses Vertrauensbereichs und ihre Issuing-CA für <em>Anwendungs-Assertions</em> &mdash; das, was <code>GET /admin-api/pki</code> schon immer geantwortet hat und was RFC 7523 braucht. Die anderen Issuing-CAs stehen im Baum oben.",
   "applications": "Anwendungen",
-  "people": "Personen"
+  "people": "Personen",
+  "caKeysHeading": "Wo die CA-Schlüssel liegen",
+  "caKeysNewInHsm": "Ein neuer CA-Schlüssel wird im HSM erzeugt (pki.caKeysInHsm ist {setting}: {why}). Ein bereits vorhandener CA-Schlüssel bleibt, wo er ist, bis er hier neu verschlüsselt wird.",
+  "caKeysNewInSoftware": "Ein neuer CA-Schlüssel wird in Software erzeugt (pki.caKeysInHsm ist {setting}: {why}). Mit einem konfigurierten HSM (keys.signingKeyToken) und der Einstellung auto oder on werden neue CA-Schlüssel dort erzeugt.",
+  "thCaKey": "Schlüssel",
+  "thCaAltKey": "Alternativschlüssel",
+  "caKeyInHsm": "im HSM",
+  "caKeyInSoftware": "in Software",
+  "rekeyIntoHsm": "Neuen Schlüssel im HSM erzeugen",
+  "rekeyIntoHsmTip": "Gibt dieser CA einen neuen, im HSM erzeugten, nicht exportierbaren Schlüssel über ihre gewöhnliche Neuverschlüsselung: Eine Issuing-CA wird neu ausgestellt, der Zweig einer Intermediate neu aufgebaut, die Root mit jedem Zweig darunter ersetzt. Der alte Schlüssel wird nicht kopiert; was er signiert hat, lässt sich weiter gegen das alte Zertifikat prüfen."
 }

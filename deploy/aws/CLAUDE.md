@@ -469,7 +469,8 @@ and every call is in CloudTrail. The node calls `kms:DescribeKey` at start
 environment's plan checks the same, a postcondition on `data.aws_kms_key.kek`,
 so a missing or wrong key stops the plan rather than a node), `kms:Encrypt`
 and `kms:Decrypt` with the encryption context `{"sts-dek": "<id|scope|realm|class>"}`
-for each DEK, and `kms:GetKeyRotationStatus` for `/admin/secrets`. **The image
+for each DEK, `kms:GetKeyRotationStatus` for `/admin/secrets`, and
+`kms:RotateKeyOnDemand` when it rotates the key (below). **The image
 needs `@aws-sdk/client-kms`** in `STS_CLOUD_SDKS`; `aws-cluster.yml`,
 `testidp-deploy.yml` and `run-tests.sh`'s ephemeral build all pass it.
 
@@ -504,6 +505,79 @@ primary and the replicas and no other key, and the region fence holds the
 region; it keeps the boundary's size from growing with the regions. The
 deployer gets `kms:DescribeKey` on the same ARN, for the lookup, and nothing
 that uses the key.
+
+**AND ROTATION, SINCE 2026-11-30** (`environment/`'s `kek_rotation_grant`,
+default true; rcbj on PR #2347: "It also needs to be able to rotate the key
+when the major cloud provider KMS or equivalent is being used"). The
+service's daily `keys.kek-age` job (`keys.kekMaxAgeDays`, 365 by default
+since #2342) and the console's *Rotate the key-encryption key* call
+`keystore.rotateKek()`, which for `aws-kms` is ONE call, `RotateKeyOnDemand`
+(`common/secrets.js`); nothing is re-wrapped, because KMS keeps every
+backing key behind the ID. With use alone the job logged STS-KEYS-0219 every
+day once the key was due. The task role's `RotateTheKeyEncryptionKey` names
+`kms:RotateKeyOnDemand` on the **primary's ARN only**
+(`local.kek_primary_arn`), and the workload boundary the same on
+`aws_kms_key.kek.arn`: KMS rotates a multi-region key through its primary and
+copies the material to the replicas.
+
+**A NODE IN A REPLICA'S REGION ROTATES THROUGH THE PRIMARY.** The service
+describes its key, finds `MultiRegionKeyType: REPLICA`, and sends
+`RotateKeyOnDemand` to the ARN and region `MultiRegionConfiguration.PrimaryKey`
+names, with a KMS client for that region (`primaryOf()`). So every cell can
+rotate with the one statement, and the region fence holds because the home
+region is permitted.
+
+**AND ANY ROTATION RESTARTS EVERY CELL'S CLOCK.** Before rotating,
+`keys.kek-age` asks `ListKeyRotations` (through the primary) for the newest
+`RotationDate` — another cell's on-demand rotation, KMS's own yearly one
+(`enable_key_rotation`), an operator's — or the primary's `CreationDate`, and
+restarts its clock from that when it is younger than the age, rotating
+nothing and logging nothing. That is what stops a second cell rotating a key
+the first just rotated, and what stopped a non-home cell's job logging
+STS-KEYS-0219 for ever (the key ID, and so the fingerprint it watches, never
+changes). `ReadTheKeyEncryptionKeyRotations` grants `kms:ListKeyRotations`
+on the primary whatever `kek_rotation_grant` says: a read of dates, and with
+the grant off it still lets KMS's yearly rotation restart the clock. A
+failed read is STS-KEYS-0221 and the job rotates as due.
+
+**AND NO SECOND ROTATION (the review of #2347).** ListKeyRotations lists
+only FINISHED rotations, and an on-demand one is asynchronous, so a second
+cell due the same day saw nothing and rotated again, or met
+`ConflictException` and logged 0219, spending one of AWS's capped on-demand
+rotations. Three things stop that:
+
+* **`GetKeyRotationStatus`, asked of the primary.** An
+  `OnDemandRotationStartDate` means a rotation is running: the clock
+  restarts from it and nothing is rotated. A `RotateKeyOnDemand` answered
+  `ConflictException` is that same rotation, reported as in progress, never
+  as 0219.
+* **AWS's own schedule is left to run.** With `KeyRotationEnabled` and a
+  `RotationPeriodInDays` no longer than `keys.kekMaxAgeDays` — the
+  foundation's `enable_key_rotation` gives 365, the setting's default — the
+  job never rotates. It restarts its clock from the last rotation each
+  time it is due, and its summary says the key is left to KMS. The service's
+  own rotation is then for a longer `keys.kekMaxAgeDays`, a shorter AWS
+  period disabled, and the console's *Rotate*.
+* **A cell's due day is spread** by 0–72 hours, fixed by a hash of its
+  `cells.id` and realm, so cells sharing the key are not due together.
+
+`GetKeyRotationStatus` is already in `WrapAndUnwrapWithTheKeyEncryptionKey`
+(every ARN, the primary among them) and in the boundary, so this needed no
+new permission. A status that cannot be read is STS-KEYS-0222, and the job
+goes on as if there were no schedule.
+
+Rotation disables, deletes and re-policies nothing — old material still
+decrypts — so a compromised task can only spend the key's on-demand
+rotations, which AWS caps per key. `false` withdraws the rotate statement.
+
+**APPLY `foundation/` FIRST, THEN `environment/` — BOTH.** The boundary is
+the ceiling and the task role the grant; one without the other is an
+AccessDenied naming `kms:RotateKeyOnDemand` or `kms:ListKeyRotations`.
+**The job does not settle on that: its clock moves only on a rotation or
+a reset, so a stack that has re-applied one layer logs STS-KEYS-0221 (the
+read) and STS-KEYS-0219 (the rotation) every day until the other is
+applied.** An administrator re-applies `foundation/`, then the deployer
+applies each environment.
 
 **MIGRATING AN ENVIRONMENT THAT RAN WITH `secret`** — every environment
 built before #391, since the default changed under them — is two applies:

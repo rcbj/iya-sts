@@ -1819,6 +1819,10 @@
     "en": "7bda04372c270eb4",
     "text": "TRUE kapag maaaring baguhin ng tao ang sarili niyang mga value ng isang custom attribute sa user portal. Kasama rito ang stsAttributePortalVisible. FALSE, o wala, bilang default."
   },
+  "attributes.SCHEMA.attributes.stsAttributeMasked.what": {
+    "en": "cd5f2ac5eec14aa0",
+    "text": "TRUE kapag ipinapakita ng console at ng user portal na naka-mask ang halaga ng isang custom attribute, may buton na Ipakita, hanggang may humiling na makita ito (ASVS 5.0.0 14.2.6). Presentasyon lamang: buong halaga ang ibinabalik ng bawat API. FALSE, o wala, bilang default."
+  },
   "attributes.SCHEMA.attributes.stsAttributePolicyPrecedence.what": {
     "en": "aae577af9c4de4d2",
     "text": "Kung aling named attribute policy ang gagamitin kapag ang tao at ang kanyang mga group ay nagpangalan ng ilan: ang pinakamababa, mula 1 hanggang 1000."
@@ -2032,8 +2036,8 @@
     "text": "Pag-encrypt ng mail: ano ang iniaalok"
   },
   "postLogin.FIELDS.mailPrefer.what": {
-    "en": "98b3aa16d7513d5f",
-    "text": "Ano ang iniaalok ng hakbang. either: isang OpenPGP key at isang S/MIME certificate, nauuna ang uring ginagamit ng tao ngayon. openpgp: isang OpenPGP key ayon sa RFC 9980 lamang. smime: isang ML-KEM S/MIME certificate lamang, ina-upload (walang inilalabas ang realm na ito). Hindi kailanman iniaalok ang uring hindi matatanggap ng realm, at walang tatanungin kung wala sa dalawa ang puwede."
+    "en": "0ea2a72f3b4cdde8",
+    "text": "Ano ang iniaalok ng hakbang. either: isang OpenPGP key at isang S/MIME certificate, nauuna ang uring ginagamit ng tao ngayon. openpgp: isang OpenPGP key ayon sa RFC 9980 lamang. smime: isang ML-KEM S/MIME certificate lamang, idinidikit sa hakbang (maaaring maglabas nito ang tab na OpenPGP at S/MIME ng portal). Hindi kailanman iniaalok ang uring hindi matatanggap ng realm, at walang tatanungin kung wala sa dalawa ang puwede."
   },
   "postLogin.FIELDS.mailKeepClassical.unit": {
     "en": "ab51004e9d71a485",
@@ -2168,8 +2172,8 @@
     "text": "Isang taong hindi naka-encrypt ang mail kahit kailan (stsMailEncryption none o wala). leave: hindi tatanungin. invite: hihilingang magrehistro ng post-quantum na key, at laging puwedeng laktawan. require: tatanungin, at puwede lang laktawan hanggang lumipas ang itinakdang panahon."
   },
   "postLogin.SCHEMA.attributes.stsPostLoginMailPrefer.what": {
-    "en": "98b3aa16d7513d5f",
-    "text": "Ano ang iniaalok ng hakbang. either: isang OpenPGP key at isang S/MIME certificate, nauuna ang uring ginagamit ng tao ngayon. openpgp: isang OpenPGP key ayon sa RFC 9980 lamang. smime: isang ML-KEM S/MIME certificate lamang, ina-upload (walang inilalabas ang realm na ito). Hindi kailanman iniaalok ang uring hindi matatanggap ng realm, at walang tatanungin kung wala sa dalawa ang puwede."
+    "en": "0ea2a72f3b4cdde8",
+    "text": "Ano ang iniaalok ng hakbang. either: isang OpenPGP key at isang S/MIME certificate, nauuna ang uring ginagamit ng tao ngayon. openpgp: isang OpenPGP key ayon sa RFC 9980 lamang. smime: isang ML-KEM S/MIME certificate lamang, idinidikit sa hakbang (maaaring maglabas nito ang tab na OpenPGP at S/MIME ng portal). Hindi kailanman iniaalok ang uring hindi matatanggap ng realm, at walang tatanungin kung wala sa dalawa ang puwede."
   },
   "postLogin.SCHEMA.attributes.stsPostLoginMailKeepClassical.what": {
     "en": "c8030fa81a2f934d",

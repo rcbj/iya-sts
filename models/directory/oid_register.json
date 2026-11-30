@@ -504,6 +504,7 @@
   "stsAssertionKeyPair": 492,
   "stsAssertionPrivateKey": 493,
   "stsAttributeLabel": 494,
+  "stsAttributeMasked": 1200,
   "stsAttributePolicy": 495,
   "stsAttributePolicyPrecedence": 496,
   "stsAttributePortalEditable": 497,

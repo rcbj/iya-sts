@@ -379,6 +379,14 @@
     "en": "7d20bbdadf87a668",
     "text": "Un enlace del portal, la página de inicio, la aplicación de informes o la consola que lleva a un sitio fuera de este servicio muestra primero adónde lleva, con Continuar y Cancelar. Activado, un enlace a un host nombrado en Hosts a los que este servicio puede conectarse se abre sin el aviso, y esa lista se escribe en esas páginas para que el navegador la lea. Desactivado, el valor predeterminado, todo sitio externo pregunta primero."
   },
+  "security.maskSensitiveValues|label": {
+    "en": "b348c1e0e4552861",
+    "text": "Enmascarar los valores sensibles en la consola y el portal"
+  },
+  "security.maskSensitiveValues|description": {
+    "en": "3cdccc9f4fd84f21",
+    "text": "Activado, el valor predeterminado, la consola y el portal de usuario muestran un número de teléfono, una fecha o lugar de nacimiento, una dirección particular, pruebas de identidad y cualquier atributo personalizado marcado como enmascarado como puntos con un botón Mostrar que revela ese único valor. El enmascaramiento mantiene un valor fuera de la pantalla; no se lo oculta al navegador, que ya lo tiene. Pulsar Mostrar en un valor de la entrada de otra persona en la consola queda registrado en el registro de auditoría como una solicitud, no como un acceso a los datos. Desactivado, cada valor se muestra tal cual. Las API y las exportaciones devuelven el valor completo en ambos casos."
+  },
   "security.hstsIncludeSubDomains|label": {
     "en": "1ac0e6ab8c38092f",
     "text": "Aplicar HSTS a los subdominios"
@@ -2060,8 +2068,8 @@
     "text": "Rotar una clave de cifrado de claves de un servicio de gestión de claves después de (días)"
   },
   "keys.kekMaxAgeDays|description": {
-    "en": "2c68f16609c35aa2",
-    "text": "Cuánto tiempo puede estar en uso la clave de cifrado de claves actual antes de que el trabajo diario keys.kek-age la rote. 0, el valor predeterminado, le deja esa rotación: el trabajo keys.kek-rotate-now, o una clave nueva en keys.kek* y la antigua en keys.previousKek*. Por encima de 0, una clave de un servicio de gestión de claves que expone rotate se rota una vez que este proceso la ha visto durante ese número de días. Una clave leída en el proceso, y una clave PKCS#11, no se rotan; el trabajo registra STS-KEYS-0219 y deja la clave. La primera vez que se ve una clave arranca el reloj, y una rotación correcta lo arranca de nuevo."
+    "en": "ae0970ce6e395d8d",
+    "text": "Cuánto tiempo puede estar en uso la clave de cifrado de claves actual antes de que el trabajo diario keys.kek-age la rote (365 de forma predeterminada). 0 le deja esa rotación: el trabajo keys.kek-rotate-now, o una clave nueva en keys.kek* y la antigua en keys.previousKek*. Por encima de 0, una clave de un servicio de gestión de claves que expone rotate se rota una vez que este proceso la ha visto durante ese número de días. Una clave leída en el proceso, y una clave PKCS#11, no se rotan; el trabajo registra STS-KEYS-0219 y deja la clave. La primera vez que se ve una clave arranca el reloj, y una rotación correcta lo arranca de nuevo."
   },
   "secrets.allowLocalSecrets|label": {
     "en": "b746acd0225ed6a2",
@@ -2462,6 +2470,22 @@
   "keys.dataKeyActivationLeadSeconds|description": {
     "en": "d27fba1d0f0e1c96",
     "text": "Cuánto tiempo se publica una clave de cifrado de datos rotada antes de sellar valores con ella, para que cada proceso y cada nodo la tenga antes de que se lea nada sellado con ella. Redúzcalo solo donde el registro de cambios del almacén llegue más rápido a cada proceso."
+  },
+  "keys.dataKeyMaxEncryptions|label": {
+    "en": "2f91dab18ffaac76",
+    "text": "Máximo de cifrados bajo una clave de cifrado de datos AES-GCM"
+  },
+  "keys.dataKeyMaxEncryptions|description": {
+    "en": "74ad57cc793b8211",
+    "text": "Cuántos valores puede sellar una clave de cifrado de datos AES-GCM. Los IV aleatorios de 96 bits son seguros para como mucho 2^32 cifrados bajo una clave (NIST SP 800-38D, sección 8.3), por lo que el valor predeterminado es la mitad, 2^31, y este ajuste no puede superar 2^32 menos 2^24, el margen para los pocos valores que un proceso puede sellar mientras su siguiente reserva está en camino. Cada proceso cuenta a partir de bloques de cifrados que reserva en el almacén, así que el recuento es válido entre procesos y nodos. Se pide una rotación en cuanto se han reservado tres cuartas partes del límite, y pasado el límite un sellado se rechaza (STS-KEYS-0245) en lugar de hacerse. No hay valor ilimitado. Si se reduce por debajo de lo que una clave ya ha sellado, se rechaza todo sellado con esa clave hasta que su sucesora se active, keys.dataKeyActivationLeadSeconds después (300 segundos por defecto). Las claves AES-SIV no tienen límite aquí: SIV es resistente al mal uso."
+  },
+  "keys.dataKeyEncryptionBlock|label": {
+    "en": "0d8d43c5171db28d",
+    "text": "Cifrados que un proceso reserva cada vez"
+  },
+  "keys.dataKeyEncryptionBlock|description": {
+    "en": "bf38349e62256a79",
+    "text": "Cuántos cifrados bajo una clave de cifrado de datos reserva un proceso en el almacén de una vez, contra keys.dataKeyMaxEncryptions. Un bloque mayor supone menos escrituras de la fila de la clave de datos; lo que un proceso reservó y no usó se cuenta como usado. Nunca se reserva de una vez más de una sexagésima cuarta parte del límite."
   },
   "keys.dataKeyRetireAfterDays|label": {
     "en": "06889c14ac9aa128",
@@ -3851,6 +3875,14 @@
     "en": "de625836b2a5c41f",
     "text": "Si una PERSONA recibe una credencial para la superficie de administración — un token para la consola de administración, o uno con un alcance admin:* para /admin-api — solo desde un dispositivo registrado conforme propio (o de una aplicación), además atestiguado donde devices.compliantDeviceAttested lo exige (STS-DEVICE-0054). **`auto` está activado en modo producto y desactivado en desarrollo**; `on` y `off` lo fuerzan. Se pregunta en el endpoint de tokens, en cada concesión y cada renovación. A los programas (credenciales de cliente, cuentas de servicio) nunca se les pregunta. SIN BLOQUEO: el requisito se ACTIVA en un dominio la primera vez que un administrador de la consola recibe una credencial así desde un dispositivo conforme; hasta entonces se admite a todo administrador como antes, y una vez activado sigue activado. Registre un dispositivo en la página Dispositivos del portal de usuario, haga que lo marquen como conforme en Directorio > Dispositivos o su gestión de dispositivos, e inicie sesión con la llave de acceso o el certificado que contiene. Por dominio, como todo ajuste."
   },
+  "devices.adminRequirementArmAfterDays|label": {
+    "en": "dd76fa3c24314f95",
+    "text": "Activar el requisito de dispositivo de los administradores tras (días)"
+  },
+  "devices.adminRequirementArmAfterDays|description": {
+    "en": "39b40e774c0fff37",
+    "text": "0 (EL VALOR PREDETERMINADO) ES DESACTIVADO: el requisito de dispositivo conforme para los administradores (devices.requireCompliantDeviceForAdmin) se activa solo cuando un administrador de la consola inicia sesión por primera vez desde un dispositivo conforme, así que un dominio donde nadie lo hace nunca lo aplica. Por encima de 0, mientras el requisito está en vigor y aún no activado, el primer administrador de la consola admitido inicia una ventana de tantos días, y cuando se cierra el requisito se activa, haya o no alguien demostrado un dispositivo conforme; Directorio > Dispositivos muestra el tiempo restante. Registre y marque primero un dispositivo conforme para cada administrador: la vía de vuelta para un dominio bloqueado es la credencial de gestión del despliegue (un programa, al que la regla nunca pregunta) a través de /admin-api, que marca un dispositivo como conforme o pone devices.requireCompliantDeviceForAdmin en off. Si vuelve a 0 antes de que se cierre la ventana, nada se activa; una vez activado, sigue activado. Por dominio, como todo ajuste."
+  },
   "devices.compliantDeviceAttested|label": {
     "en": "90baceaf602a2650",
     "text": "Un dispositivo conforme también debe estar atestado"
@@ -4410,6 +4442,14 @@
   "pki.caRenewalLeadDays|description": {
     "en": "6c9a0f3c0a948b49",
     "text": "Con cuánta antelación a la caducidad de una CA intermedia o emisora la renueva pki.ca-renew, como máximo la mitad de su vida útil. Una CA no puede sobrevivir a su CA padre, así que una cuya CA padre caduca antes espera la renovación de esta."
+  },
+  "pki.caKeysInHsm|label": {
+    "en": "8c1cc0ae40564df8",
+    "text": "Generar las claves de las CA en el HSM"
+  },
+  "pki.caKeysInHsm|description": {
+    "en": "11d8e3956e8375bb",
+    "text": "Dónde se genera una clave NUEVA de autoridad de certificación: la raíz, cada intermedia y cada CA emisora, las claves que también firman las CRL y las respuestas OCSP de este servicio. **`auto` las genera en el HSM cuando hay uno configurado** (keys.signingKeyToken nombra un token que este proceso abrió y el almacén de claves persiste, como en el modo producto) y en software en otro caso; `on` exige el HSM y se niega a construir una CA sin él (STS-PKI-0313); `off` las mantiene en software. En el HSM una clave de CA es sensible, no se puede extraer, solo puede firmar y firma fuera del bucle de eventos. Una clave de CA poscuántica o híbrida, y una clave que el módulo no puede generar, se queda en software (STS-PKI-0314). Una clave de CA ya existente NO se mueve cuando esto cambia: genérele una clave nueva en el HSM en /admin/pki (POST /admin-api/pki/rekey-ca-into-hsm). Cada proceso y cada nodo del clúster necesita el mismo token. No afecta a las claves de firma de tokens, TLS, Kerberos ni de datos (keys.signingKeyStore es el ajuste de las claves de firma de tokens)."
   },
   "pki.maxStoredObjects|label": {
     "en": "acb13f6d8764a59e",
@@ -9982,6 +10022,14 @@
   "risk.enforceInDevelopment|description": {
     "en": "e713922edb22033f",
     "text": "El modo producto siempre APLICA lo que la política de emisión decide sobre el riesgo (#62 P3): una autenticación HIGH se rechaza y a una MEDIUM se le pide una elevación. El modo desarrollo OBSERVA: la decisión se toma y se registra, y solo los roles deciden la emisión, para que un cliente en pruebas no sea rechazado porque su prueba se ejecuta desde una dirección nueva. Activado aplica también en desarrollo. Las REGLAS son de la política de emisión, en ou=policies — esto solo cambia si se mantiene un Deny por riesgo."
+  },
+  "risk.refuseProtectedHighWithoutStepUp|label": {
+    "en": "a99e95d31dc92775",
+    "text": "Rechazar a un administrador de riesgo ALTO sin segundo factor"
+  },
+  "risk.refuseProtectedHighWithoutStepUp|description": {
+    "en": "709e3447fed00bc1",
+    "text": "DESACTIVADO POR DEFECTO. Las aplicaciones que la política de emisión dice que el riesgo nunca puede bloquear (neverLockOut de la plantilla role-issuance, la consola de administración por defecto) reciben un refuerzo en lugar de un rechazo con riesgo ALTO o MEDIO, y a una persona sin segundo factor con el que reforzar se le PERMITE con una alarma (STS-RISK-0038). Activado, una autenticación de riesgo ALTO para una de esas aplicaciones por una persona sin segundo factor se RECHAZA en su lugar (STS-RISK-0058); MEDIO conserva la alarma. Inscriba un segundo factor para cada administrador antes de activarlo: la vía de vuelta para un administrador rechazado es la credencial de gestión del despliegue (un programa, al que ninguna regla de riesgo pregunta) a través de /admin-api. Se aplica donde se aplica el riesgo (producto, o risk.enforceInDevelopment). La política de emisión propia de un operador debe declarar la regla. Por dominio, como todo ajuste."
   },
   "risk.standingValidMinutes|label": {
     "en": "3e87d4939f1fec80",

@@ -1819,6 +1819,10 @@
     "en": "7bda04372c270eb4",
     "text": "為 TRUE 時，本人可在使用者入口網站上變更自己在某個自訂屬性上的值。隱含 stsAttributePortalVisible。預設為 FALSE 或不存在。"
   },
+  "attributes.SCHEMA.attributes.stsAttributeMasked.what": {
+    "en": "cd5f2ac5eec14aa0",
+    "text": "TRUE 表示主控台和使用者入口網站以遮蔽方式顯示自訂屬性的值，並附有「顯示」按鈕，直到有人要求查看（ASVS 5.0.0 14.2.6）。僅影響呈現：每個 API 都會傳回完整的值。預設為 FALSE 或不存在。"
+  },
   "attributes.SCHEMA.attributes.stsAttributePolicyPrecedence.what": {
     "en": "aae577af9c4de4d2",
     "text": "當此人及其群組指定了多個具名屬性原則時，哪一個適用：最低者，範圍 1 至 1000。"
@@ -2032,8 +2036,8 @@
     "text": "郵件加密：提供什麼"
   },
   "postLogin.FIELDS.mailPrefer.what": {
-    "en": "98b3aa16d7513d5f",
-    "text": "此步驟提供什麼。either：OpenPGP 金鑰與 S/MIME 憑證，先提供此人現在使用的那種。openpgp：僅提供 RFC 9980 OpenPGP 金鑰。smime：僅提供上傳的 ML-KEM S/MIME 憑證（本領域不簽發）。本領域無法接受的種類絕不提供；兩種都不能時不詢問任何人。"
+    "en": "0ea2a72f3b4cdde8",
+    "text": "此步驟提供什麼。either：OpenPGP 金鑰與 S/MIME 憑證，先提供此人現在使用的那種。openpgp：僅提供 RFC 9980 OpenPGP 金鑰。smime：僅提供在此步驟貼上的 ML-KEM S/MIME 憑證（入口網站的 OpenPGP 與 S/MIME 分頁可以簽發一個）。本領域無法接受的種類絕不提供；兩種都不能時不詢問任何人。"
   },
   "postLogin.FIELDS.mailKeepClassical.unit": {
     "en": "ab51004e9d71a485",
@@ -2168,8 +2172,8 @@
     "text": "郵件完全未加密的人（stsMailEncryption 為 none 或未設定）。leave：不詢問。invite：請其註冊後量子金鑰，且永遠可以略過。require：詢問，且只能在允許的時間內略過。"
   },
   "postLogin.SCHEMA.attributes.stsPostLoginMailPrefer.what": {
-    "en": "98b3aa16d7513d5f",
-    "text": "此步驟提供什麼。either：OpenPGP 金鑰與 S/MIME 憑證，先提供此人現在使用的那種。openpgp：僅提供 RFC 9980 OpenPGP 金鑰。smime：僅提供上傳的 ML-KEM S/MIME 憑證（本領域不簽發）。本領域無法接受的種類絕不提供；兩種都不能時不詢問任何人。"
+    "en": "0ea2a72f3b4cdde8",
+    "text": "此步驟提供什麼。either：OpenPGP 金鑰與 S/MIME 憑證，先提供此人現在使用的那種。openpgp：僅提供 RFC 9980 OpenPGP 金鑰。smime：僅提供在此步驟貼上的 ML-KEM S/MIME 憑證（入口網站的 OpenPGP 與 S/MIME 分頁可以簽發一個）。本領域無法接受的種類絕不提供；兩種都不能時不詢問任何人。"
   },
   "postLogin.SCHEMA.attributes.stsPostLoginMailKeepClassical.what": {
     "en": "c8030fa81a2f934d",

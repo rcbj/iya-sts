@@ -851,6 +851,10 @@
     "en": "134f5f716b5ca38d",
     "text": "Le lecteur de certificats de la connexion par certificat"
   },
+  "endpoints.route./admin-api/console/directory/:action.name": {
+    "en": "e6f77b813833532d",
+    "text": "Une valeur masquée affichée"
+  },
   "endpoints.route./admin-api/console/applications/:action.name": {
     "en": "18ea7bf0d0fcc0d4",
     "text": "L’assistant du formulaire de nouvelle application"

@@ -379,6 +379,14 @@
     "en": "7d20bbdadf87a668",
     "text": "En länk i portalen, på startsidan, i rapportprogrammet eller i konsolen som går till en webbplats utanför den här tjänsten visar först vart den går, med Fortsätt och Avbryt. På öppnas en länk till en värd som anges i Värdar som den här tjänsten får kontakta utan meddelandet, och listan skrivs in i sidorna så att webbläsaren kan läsa den. Av, standard, frågar varje extern webbplats först."
   },
+  "security.maskSensitiveValues|label": {
+    "en": "b348c1e0e4552861",
+    "text": "Maskera känsliga värden i konsolen och portalen"
+  },
+  "security.maskSensitiveValues|description": {
+    "en": "3cdccc9f4fd84f21",
+    "text": "På, standardvärdet, visar konsolen och användarportalen ett telefonnummer, ett födelsedatum eller en födelseort, en hemadress, identitetsbevis och varje anpassat attribut som markerats som maskerat som punkter med en Visa-knapp som visar just det värdet. Maskering håller ett värde borta från skärmen; den undanhåller det inte från webbläsaren, som redan har det. Att trycka på Visa för ett värde i någon annans post i konsolen registreras i granskningsloggen som en begäran, inte som åtkomst till data. Av visas varje värde som det är. API:erna och exporterna returnerar hela värdet i båda fallen."
+  },
   "security.hstsIncludeSubDomains|label": {
     "en": "1ac0e6ab8c38092f",
     "text": "Tillämpa HSTS på underdomäner"
@@ -2060,8 +2068,8 @@
     "text": "Rotera en nyckelkrypteringsnyckel i en nyckelhanteringstjänst efter (dagar)"
   },
   "keys.kekMaxAgeDays|description": {
-    "en": "2c68f16609c35aa2",
-    "text": "Hur länge den aktuella nyckelkrypteringsnyckeln får vara i bruk innan det dagliga jobbet keys.kek-age roterar den. 0, standardvärdet, lämnar den rotationen till dig: jobbet keys.kek-rotate-now, eller en ny nyckel i keys.kek* och den gamla i keys.previousKek*. Över 0 roteras en nyckel i en nyckelhanteringstjänst som exponerar rotate när den här processen har sett den i så många dagar. En nyckel som lästs in i processen, och en PKCS#11-nyckel, roteras inte; jobbet loggar STS-KEYS-0219 och lämnar nyckeln. Första gången en nyckel ses startar klockan, och en lyckad rotation startar den igen."
+    "en": "ae0970ce6e395d8d",
+    "text": "Hur länge den aktuella nyckelkrypteringsnyckeln får vara i bruk innan det dagliga jobbet keys.kek-age roterar den (365 som standard). 0 lämnar den rotationen till dig: jobbet keys.kek-rotate-now, eller en ny nyckel i keys.kek* och den gamla i keys.previousKek*. Över 0 roteras en nyckel i en nyckelhanteringstjänst som exponerar rotate när den här processen har sett den i så många dagar. En nyckel som lästs in i processen, och en PKCS#11-nyckel, roteras inte; jobbet loggar STS-KEYS-0219 och lämnar nyckeln. Första gången en nyckel ses startar klockan, och en lyckad rotation startar den igen."
   },
   "secrets.allowLocalSecrets|label": {
     "en": "b746acd0225ed6a2",
@@ -2462,6 +2470,22 @@
   "keys.dataKeyActivationLeadSeconds|description": {
     "en": "d27fba1d0f0e1c96",
     "text": "Hur länge en roterad datakrypteringsnyckel publiceras innan värden förseglas under den, så att varje process och varje nod har den innan något som förseglats under den läses. Sänk det bara där lagrets ändringslogg når varje process snabbare."
+  },
+  "keys.dataKeyMaxEncryptions|label": {
+    "en": "2f91dab18ffaac76",
+    "text": "Högsta antal krypteringar under en AES-GCM-datakrypteringsnyckel"
+  },
+  "keys.dataKeyMaxEncryptions|description": {
+    "en": "74ad57cc793b8211",
+    "text": "Hur många värden en AES-GCM-datakrypteringsnyckel får försegla. Slumpmässiga 96-bitars IV är säkra för högst 2^32 krypteringar under en nyckel (NIST SP 800-38D avsnitt 8.3), så standardvärdet är hälften av det, 2^31, och inställningen kan inte höjas över 2^32 minus 2^24, utrymmet för de få värden en process får försegla medan dess nästa reservation är på väg. Varje process räknar ur block av krypteringar som den reserverar i lagret, så räkningen gäller över processer och noder. En rotation begärs när tre fjärdedelar av gränsen är reserverade, och efter gränsen avvisas en försegling (STS-KEYS-0245) i stället för att göras. Det finns inget obegränsat värde. Sänkt under vad en nyckel redan har förseglat avvisas varje försegling under den nyckeln tills dess efterträdare blir aktiv, keys.dataKeyActivationLeadSeconds senare (300 sekunder som standard). AES-SIV-nycklar begränsas inte här: SIV är motståndskraftigt mot felanvändning."
+  },
+  "keys.dataKeyEncryptionBlock|label": {
+    "en": "0d8d43c5171db28d",
+    "text": "Krypteringar som en process reserverar åt gången"
+  },
+  "keys.dataKeyEncryptionBlock|description": {
+    "en": "bf38349e62256a79",
+    "text": "Hur många krypteringar under en datakrypteringsnyckel en process reserverar i lagret åt gången, mot keys.dataKeyMaxEncryptions. Ett större block ger färre skrivningar av datanyckelns rad; det en process reserverade och inte använde räknas som använt. Aldrig mer än en sextiofjärdedel av gränsen reserveras åt gången."
   },
   "keys.dataKeyRetireAfterDays|label": {
     "en": "06889c14ac9aa128",
@@ -3851,6 +3875,14 @@
     "en": "de625836b2a5c41f",
     "text": "Om en PERSON får en behörighet för administrationsytan — en token till administrationskonsolen, eller en som bär ett admin:*-omfång för /admin-api — endast från en egen (eller en applikations) kompatibel registrerad enhet, även attesterad där devices.compliantDeviceAttested kräver det (STS-DEVICE-0054). **`auto` är på i produktläge och av i utveckling**; `on` och `off` tvingar det. Frågas vid tokenslutpunkten, vid varje grant och varje förnyelse. Program (klientuppgifter, tjänstekonton) frågas aldrig. INGEN UTELÅSNING: kravet AKTIVERAS i en sfär första gången en konsoladministratör får en sådan behörighet från en kompatibel enhet; fram till dess släpps varje administratör in som tidigare, och när det väl är aktiverat förblir det aktiverat. Registrera en enhet på sidan Enheter i användarportalen, låt den markeras som kompatibel under Katalog > Enheter eller av er enhetshantering, och logga in med nyckeln eller certifikatet på den. Per sfär, som varje inställning."
   },
+  "devices.adminRequirementArmAfterDays|label": {
+    "en": "dd76fa3c24314f95",
+    "text": "Aktivera administratörernas enhetskrav efter (dagar)"
+  },
+  "devices.adminRequirementArmAfterDays|description": {
+    "en": "39b40e774c0fff37",
+    "text": "0 (STANDARD) ÄR AV: kravet på en kompatibel enhet för administratörer (devices.requireCompliantDeviceForAdmin) aktiveras först när en konsoladministratör loggar in från en kompatibel enhet för första gången, så en sfär där ingen gör det tillämpar det aldrig. Över 0, medan kravet är i kraft och ännu inte aktiverat, startar den första konsoladministratören som släpps in ett fönster på så många dagar, och när det stängs aktiveras kravet oavsett om någon har bevisat en kompatibel enhet; Katalog > Enheter visar återstående tid. Registrera och markera först en kompatibel enhet för varje administratör: vägen tillbaka för en utelåst sfär är driftsättningens hanteringsbehörighet (ett program, som regeln aldrig frågar) via /admin-api, som markerar en enhet som kompatibel eller sätter devices.requireCompliantDeviceForAdmin till off. Återställs det till 0 innan fönstret stängs aktiveras ingenting; när kravet väl är aktiverat förblir det aktiverat. Per sfär, som varje inställning."
+  },
   "devices.compliantDeviceAttested|label": {
     "en": "90baceaf602a2650",
     "text": "En kompatibel enhet måste också vara attesterad"
@@ -4410,6 +4442,14 @@
   "pki.caRenewalLeadDays|description": {
     "en": "6c9a0f3c0a948b49",
     "text": "Hur långt innan en mellanliggande eller utfärdande CA går ut pki.ca-renew förnyar den, högst halva dess livslängd. En CA kan inte överleva sin överordnade, så en vars överordnade går ut först väntar på dennas förnyelse."
+  },
+  "pki.caKeysInHsm|label": {
+    "en": "8c1cc0ae40564df8",
+    "text": "Skapa CA-nycklarna i HSM:en"
+  },
+  "pki.caKeysInHsm|description": {
+    "en": "11d8e3956e8375bb",
+    "text": "Var en NY nyckel för en certifikatutfärdare skapas: roten, varje mellanliggande och varje utfärdande CA, nycklarna som också signerar tjänstens CRL:er och OCSP-svar. **`auto` skapar dem i HSM:en när en är konfigurerad** (keys.signingKeyToken namnger en token som denna process har öppnat, och nyckellagret är beständigt, som i produktläge) och annars i mjukvara; `on` kräver HSM:en och vägrar bygga en CA utan den (STS-PKI-0313); `off` behåller dem i mjukvara. I HSM:en är en CA-nyckel känslig, kan inte exporteras, får bara signera och signerar utanför händelseslingan. En postkvant- eller hybrid-CA-nyckel, och en nyckel som modulen inte kan skapa, stannar i mjukvara (STS-PKI-0314). En CA-nyckel som redan finns flyttas INTE när detta ändras: ge den en ny nyckel i HSM:en på /admin/pki (POST /admin-api/pki/rekey-ca-into-hsm). Varje process och klusternod behöver samma token. Tokensignerings-, TLS-, Kerberos- och datanycklar påverkas inte (keys.signingKeyStore är tokensigneringsnycklarnas inställning)."
   },
   "pki.maxStoredObjects|label": {
     "en": "acb13f6d8764a59e",
@@ -9982,6 +10022,14 @@
   "risk.enforceInDevelopment|description": {
     "en": "e713922edb22033f",
     "text": "Produktläge UPPRÄTTHÅLLER alltid det som utfärdandepolicyn beslutar om risk (#62 P3): en HIGH-autentisering avvisas och en MEDIUM ombeds om en höjning. Utvecklingsläge OBSERVERAR: beslutet fattas och registreras, och enbart rollerna avgör utfärdandet, så att en klient som testas inte avvisas för att testet körs från en ny adress. På slår på upprätthållande även i utvecklingsläge. REGLERNA är utfärdandepolicyns, i ou=policies — detta växlar bara om ett risk-Deny behålls."
+  },
+  "risk.refuseProtectedHighWithoutStepUp|label": {
+    "en": "a99e95d31dc92775",
+    "text": "Avvisa en administratör med HÖG risk utan andra faktor"
+  },
+  "risk.refuseProtectedHighWithoutStepUp|description": {
+    "en": "709e3447fed00bc1",
+    "text": "AV SOM STANDARD. De applikationer som utfärdandepolicyn säger att risk aldrig får låsa ute (role-issuance-mallens neverLockOut, administrationskonsolen som standard) stegas upp i stället för att avvisas vid HÖG eller MEDEL risk, och en person som saknar en andra faktor att stega upp med SLÄPPS IN med ett larm (STS-RISK-0038). På avvisas i stället en autentisering med HÖG risk för en av dessa applikationer av en person utan andra faktor (STS-RISK-0058); MEDEL behåller larmet. Registrera en andra faktor för varje administratör innan du slår på det: vägen tillbaka för en avvisad administratör är driftsättningens hanteringsbehörighet (ett program, som ingen riskregel frågar) via /admin-api. Tillämpas där risk tillämpas (produkt, eller risk.enforceInDevelopment). En operatörs egen utfärdandepolicy måste själv ange regeln. Per sfär, som varje inställning."
   },
   "risk.standingValidMinutes|label": {
     "en": "3e87d4939f1fec80",

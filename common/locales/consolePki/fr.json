@@ -406,5 +406,14 @@
   "threeTierView": "La vue à trois niveaux de ce domaine",
   "threeTierNote": "La racine, l’intermédiaire de ce domaine et son AC émettrice <em>application assertion</em> &mdash; c’est ce que <code>GET /admin-api/pki</code> a toujours répondu et ce dont la RFC 7523 a besoin. Les autres AC émettrices sont dans l’arbre ci-dessus.",
   "applications": "Applications",
-  "people": "Personnes"
+  "people": "Personnes",
+  "caKeysHeading": "Où se trouvent les clés des AC",
+  "caKeysNewInHsm": "Une nouvelle clé d’AC est générée dans le HSM (pki.caKeysInHsm vaut {setting} : {why}). Une clé d’AC déjà détenue reste où elle est jusqu’à ce qu’elle soit renouvelée ici.",
+  "caKeysNewInSoftware": "Une nouvelle clé d’AC est générée en logiciel (pki.caKeysInHsm vaut {setting} : {why}). Avec un HSM configuré (keys.signingKeyToken) et le réglage à auto ou on, les nouvelles clés d’AC y sont générées.",
+  "thCaKey": "Clé",
+  "thCaAltKey": "Clé alternative",
+  "caKeyInHsm": "dans le HSM",
+  "caKeyInSoftware": "en logiciel",
+  "rekeyIntoHsm": "Nouvelle clé dans le HSM",
+  "rekeyIntoHsmTip": "Donne à cette AC une nouvelle clé générée dans le HSM, non extractible, par son renouvellement de clé ordinaire : une AC émettrice est réémise, la branche d’une intermédiaire est reconstruite, la racine est remplacée avec chaque branche en dessous. L’ancienne clé n’est pas copiée ; ce qu’elle a signé se vérifie toujours avec l’ancien certificat."
 }

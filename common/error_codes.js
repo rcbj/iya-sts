@@ -4226,6 +4226,54 @@ const CODES = [
       'rotate. The key is unchanged. Logged once on that run ' +
       '(ASVS 5.0.0 13.3.4).',
     spec: 'an error log line; the key is unchanged' },
+  { code: 'STS-KEYS-0220',
+    summary: 'The key-encryption key is an AWS KMS multi-region replica, ' +
+      'and DescribeKey named no primary key (its ARN and region) to rotate ' +
+      'it through or to ask its rotations. Nothing was rotated.',
+    spec: 'the rotation fails; keys.kek-age logs STS-KEYS-0219 or 0221' },
+  { code: 'STS-KEYS-0221',
+    summary: 'The keys.kek-age job asked the key management service when ' +
+      'the key-encryption key was last rotated (ListKeyRotations, the ' +
+      'primary version\'s createTime, the current version\'s createdOn, ' +
+      'Transit\'s latest version) and got no answer. The key is treated as ' +
+      'due and rotated; a rotation made elsewhere may therefore be ' +
+      'followed by a second one.',
+    spec: 'a warning log line; the rotation goes ahead' },
+  { code: 'STS-KEYS-0222',
+    summary: 'The keys.kek-age job asked the key management service ' +
+      'whether it rotates the key-encryption key on its own schedule ' +
+      '(AWS GetKeyRotationStatus, Key Vault\'s key rotation policy) and got ' +
+      'no answer, commonly because the identity this service runs as may ' +
+      'not read it. The schedule is treated as absent: a key that is due is ' +
+      'rotated by this service.',
+    spec: 'a warning log line; the job goes on without the schedule' },
+  { code: 'STS-KEYS-0245',
+    summary: 'A value was not sealed: the AES-GCM data encryption key it ' +
+      'would be sealed under has no encryptions left for this process ' +
+      '(ASVS 5.0.0 11.3.4). Either its keys.dataKeyMaxEncryptions are ' +
+      'spent and its successor is not current yet, or this process holds ' +
+      'no reserved block and the store has not answered its reservation. ' +
+      'The seal fails closed: a minted row stays journalled for the next ' +
+      'flush, a directory write fails whole and is retried, and anything ' +
+      'else that seals treats it as a value that could not be sealed. ' +
+      'Logged once per key until a block arrives.',
+    spec: 'an error log line; the value is not sealed' },
+  { code: 'STS-KEYS-0246',
+    summary: 'A reservation of encryptions under a data encryption key ' +
+      'could not be written to its data-key row (ASVS 5.0.0 11.3.4). ' +
+      'This process seals under that key only what it already holds, ' +
+      'and asks again at its next seal. Said once when the store starts ' +
+      'refusing (with STS-KEYS-0093), then as one summary at most every ' +
+      'five minutes while it goes on; the recovery is an info line.',
+    spec: 'an error log line' },
+  { code: 'STS-KEYS-0247',
+    summary: 'A data encryption key has three quarters of ' +
+      'keys.dataKeyMaxEncryptions reserved, and the run of ' +
+      'keys.data-key-usage-rotate that rotates it could not be queued ' +
+      '(ASVS 5.0.0 11.3.4). The job\'s hourly run rotates it; until its ' +
+      'successor is current, seals past the bound are refused ' +
+      '(STS-KEYS-0245). Logged once per key.',
+    spec: 'a warning log line' },
   { code: 'STS-KEYS-0248',
     summary: 'A data encryption key dropped from memory after ' +
       'keys.dataKeyIdleS unused did not unwrap again at its next use ' +
@@ -5874,6 +5922,39 @@ const CODES = [
       '(#2220). The current key goes on signing.',
     spec: 'an error log line and a failure audit row; the scheduler run ' +
       'fails with this code' },
+  { code: 'STS-PKI-0313',
+    summary: 'A certificate authority key could not be made in the HSM ' +
+      'although pki.caKeysInHsm is `on` (ASVS 5.0.0 13.3.3): no PKCS#11 ' +
+      'token is open in this process (keys.signingKeyToken), or the ' +
+      'keystore does not persist, so every start would leave a new key ' +
+      'in the token. Nothing is built.',
+    spec: 'an error log line; the CA build fails and nothing is stored' },
+  { code: 'STS-PKI-0314',
+    summary: 'A certificate authority key that would be made in the HSM ' +
+      'was made in software instead (ASVS 5.0.0 13.3.3): it is a ' +
+      'post-quantum or composite key, or the module offers no mechanism ' +
+      'for its kind; or, once per process, a process with an HSM ' +
+      'configured (keys.signingKeyToken) makes CA keys in software under ' +
+      '`auto`, its ' +
+      'token not open or its keystore not persisting. The PKI view shows ' +
+      'where each CA key lives.',
+    spec: 'a warning log line; the CA is built with a software key' },
+  { code: 'STS-PKI-0315',
+    summary: 'A re-key of a certificate authority into the HSM was ' +
+      'refused (ASVS 5.0.0 13.3.3): pki.caKeysInHsm does not resolve on ' +
+      'in this process (no HSM is configured, the keystore does not ' +
+      'persist, or the setting is off), so a new key would be made in ' +
+      'software.',
+    spec: 'the caller\'s refusal: /admin-api HTTP 400 with {ok:false, ' +
+      'errors}' },
+  { code: 'STS-PKI-0316',
+    summary: 'A re-key of a certificate authority into the HSM named no ' +
+      'CA that can be re-keyed (ASVS 5.0.0 13.3.3): the tier is not ' +
+      'root, intermediate or issuing, the CA is not built, it was ' +
+      'imported (its key is the operator\'s), its key is already in the ' +
+      'HSM, or its algorithm is one the HSM cannot hold.',
+    spec: 'the caller\'s refusal: /admin-api HTTP 400 with {ok:false, ' +
+      'errors}' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },
@@ -7389,12 +7470,19 @@ const CODES = [
     spec: 'none — logged, and the service starts with nobody able to sign in' },
   { code: 'STS-AUTHN-0206',
     summary: 'Product mode: a passwordless sign-in named a person who holds ' +
-      'no passkey (until #1135, none in the primary role), and the ' +
-      'sign-in screen does not enrol one — enrolling there would give the ' +
-      'account to whoever claimed the name first. A passkey is added on ' +
-      '/portal/keys, by an activation link or by an operator. Development ' +
-      'enrols on first use (mode.enrolsKeysOnFirstUse()).',
-    spec: 'none — the sign-in screen is drawn again with the reason' },
+      'no passkey (until #1135, none in the primary role), or a name ' +
+      'nobody has, and the sign-in screen does not enrol one — enrolling ' +
+      'there would give the account to whoever claimed the name first. ' +
+      'Since 2026-11-30 (ASVS 5.0.0 6.3.8) the browser is not told: it is ' +
+      'shown a decoy assertion ceremony (credential ids derived from the ' +
+      'name), and this code is recorded when the decoy step is answered — ' +
+      'a declined ceremony, an assertion or a recovery code, refused as a ' +
+      'holder\'s failed passkey is. A passkey is added on /portal/keys, by ' +
+      'an activation link ' +
+      'or by an operator. Development enrols on first use ' +
+      '(mode.enrolsKeysOnFirstUse()).',
+    spec: 'none — the passkey step\'s page again (HTTP 400 from ' +
+      '/authn-api), in the sentence any refused passkey gets' },
   // ===== OAUTH =============================================================
   { code: 'STS-AUTHN-0207',
     summary: 'A hosted surface (the console, the portal or the embedded ' +
@@ -9037,6 +9125,30 @@ const CODES = [
       'removed. A logo is served to everybody and is kept only cleaned ' +
       '(#2140).',
     spec: 'none (a management API refusal, HTTP 400)' },
+  { code: 'STS-AUTHN-0638',
+    summary: 'A one-time code page or act was asked for a passwordless ' +
+      '(passkey alone) sign-in step. A one-time code is never a first ' +
+      'factor, so it never follows a passkey used in place of a password: ' +
+      'the step draws no link to one, and this is the refusal for a hand-' +
+      'made request. (A recovery code may follow one, for a person who ' +
+      'holds no password; see STS-AUTHN-0639.)',
+    spec: 'none (HTTP 400 from /authn-api)' },
+  { code: 'STS-AUTHN-0639',
+    summary: 'A recovery code was posted at a passwordless (passkey alone) ' +
+      'sign-in step for a person who holds a password. There a recovery ' +
+      'code signs in only a person with no password, on the code alone; ' +
+      'somebody with a password gives the code after it. Refused in the ' +
+      'words any refused passkey gets, so the answer does not say who holds ' +
+      'a password, and no code is compared or spent.',
+    spec: 'none (HTTP 400 from /authn-api)' },
+  { code: 'STS-AUTHN-0640',
+    summary: 'A wallet presentation answered a passwordless (passkey ' +
+      'alone) sign-in step, a decoy one included (ASVS 5.0.0 6.3.8). A ' +
+      'wallet is a second factor only after a first factor somebody gave; ' +
+      'after a passkey that stood in for the password it would be the ' +
+      'only one, and a decoy step never signs anybody in. Refused in the ' +
+      'words any refused passkey gets, before anything else is asked.',
+    spec: 'none (the wallet surface\'s refusal, HTTP 403)' },
   { code: 'STS-OAUTH-0001',
     summary: 'A JWT client assertion could not be read as a JWT (its header ' +
       'is not base64url JSON).',
@@ -21385,6 +21497,17 @@ const CODES = [
       'SHA-256 an import names holds a NUL or half of a surrogate pair. ' +
       'Refused before the store is asked (fuzz run #500).',
     spec: 'HTTP 400' },
+  { code: 'STS-RISK-0058',
+    summary: 'An authentication at HIGH risk was REFUSED for an ' +
+      'application the issuance policy says risk may never lock out (the ' +
+      'role-issuance template\'s neverLockOut, the console by default), ' +
+      'because the person holds no second factor to step up with and ' +
+      'risk.refuseProtectedHighWithoutStepUp is on (ASVS 5.0.0 8.4.2). ' +
+      'With it off this is permitted with the alarm, STS-RISK-0038. Enrol ' +
+      'a second factor for this person; the deployment\'s management ' +
+      'credential reaches /admin-api meanwhile.',
+    spec: 'the issuance is refused as a failed authentication; recorded ' +
+      'on the audit row' },
   // ===== MAIL ==============================================================
   { code: 'STS-MAIL-0001',
     summary: 'A message was not queued because no mail transport is ' +
@@ -29875,6 +29998,22 @@ const CODES = [
       'in a realm; the job reports the run failed and a read still ' +
       'applies each deadline (#2166).',
     spec: 'none (logged; the scheduler\'s run row)' },
+  // ASVS 5.0.0 14.2.6: the console's Show on a masked value
+  // (`common/sensitive_values.ts`). Numbered clear of the next free code,
+  // because other branches take that in parallel.
+  { code: 'STS-ADMIN-0995',
+    summary: 'A request to reveal a masked value named no entry or no ' +
+      'attribute; nothing was revealed or recorded.',
+    spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-ADMIN-0996',
+    summary: 'A request to reveal a masked value named an attribute this ' +
+      'realm does not draw masked (it is not in the model\'s masked list ' +
+      'nor a custom attribute marked masked); nothing was recorded.',
+    spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-ADMIN-0997',
+    summary: 'A request to reveal a masked value named an entry this ' +
+      'realm\'s directory does not hold; nothing was recorded.',
+    spec: 'HTTP 404 { ok: false, errors }' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',

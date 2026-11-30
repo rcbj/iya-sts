@@ -379,6 +379,14 @@
     "en": "7d20bbdadf87a668",
     "text": "入口網站、首頁、報表應用程式或主控台上指向本服務之外網站的連結，會先顯示其去向，並提供繼續與取消。開啟後，指向「本服務可連線的主機」中所列主機的連結將不顯示提示直接開啟，且該清單會寫入這些頁面供瀏覽器讀取。關閉（預設）時，每個外部網站都會先詢問。"
   },
+  "security.maskSensitiveValues|label": {
+    "en": "b348c1e0e4552861",
+    "text": "在主控台和入口網站中遮蔽敏感值"
+  },
+  "security.maskSensitiveValues|description": {
+    "en": "3cdccc9f4fd84f21",
+    "text": "開啟（預設）時，主控台和使用者入口網站會將電話號碼、出生日期或出生地、住家地址、身分證明以及任何標記為遮蔽的自訂屬性顯示為圓點，並附有一個「顯示」按鈕，僅揭示該值。遮蔽只是讓值不出現在螢幕上；它不會對瀏覽器隱瞞該值，瀏覽器已經持有它。在主控台中對他人項目的值按下「顯示」會作為一次請求記入稽核記錄，而不是作為對資料的存取。關閉時，每個值依原樣顯示。無論哪種情況，API 和匯出都會傳回完整的值。"
+  },
   "security.hstsIncludeSubDomains|label": {
     "en": "1ac0e6ab8c38092f",
     "text": "將 HSTS 套用至子網域"
@@ -2060,8 +2068,8 @@
     "text": "在（天）後輪替金鑰管理服務中的金鑰加密金鑰"
   },
   "keys.kekMaxAgeDays|description": {
-    "en": "2c68f16609c35aa2",
-    "text": "目前的金鑰加密金鑰可以使用多久，之後每日的 keys.kek-age 作業才輪替它。0 是預設值，把這次輪替留給你：keys.kek-rotate-now 作業，或者 keys.kek* 中的新金鑰和 keys.previousKek* 中的舊金鑰。大於 0 時，提供 rotate 的金鑰管理服務中的金鑰，在本行程見到它達到這麼多天之後輪替一次。讀入本行程的金鑰和 PKCS#11 金鑰不輪替；作業記錄 STS-KEYS-0219 並留下該金鑰。第一次見到一把金鑰時開始計時，一次成功的輪替重新開始計時。"
+    "en": "ae0970ce6e395d8d",
+    "text": "目前的金鑰加密金鑰可以使用多久，之後每日的 keys.kek-age 作業才輪替它（預設 365）。0 把這次輪替留給你：keys.kek-rotate-now 作業，或者 keys.kek* 中的新金鑰和 keys.previousKek* 中的舊金鑰。大於 0 時，提供 rotate 的金鑰管理服務中的金鑰，在本行程見到它達到這麼多天之後輪替一次。讀入本行程的金鑰和 PKCS#11 金鑰不輪替；作業記錄 STS-KEYS-0219 並留下該金鑰。第一次見到一把金鑰時開始計時，一次成功的輪替重新開始計時。"
   },
   "secrets.allowLocalSecrets|label": {
     "en": "b746acd0225ed6a2",
@@ -2462,6 +2470,22 @@
   "keys.dataKeyActivationLeadSeconds|description": {
     "en": "d27fba1d0f0e1c96",
     "text": "輪替後的資料加密金鑰在開始用於密封值之前先發佈多久，讓每個程序與每個節點在讀取以它密封的任何內容之前都已持有它。只有在儲存區的變更日誌能更快到達每個程序時才調低此值。"
+  },
+  "keys.dataKeyMaxEncryptions|label": {
+    "en": "2f91dab18ffaac76",
+    "text": "一把 AES-GCM 資料加密金鑰下的最多加密次數"
+  },
+  "keys.dataKeyMaxEncryptions|description": {
+    "en": "74ad57cc793b8211",
+    "text": "一把 AES-GCM 資料加密金鑰可以封裝多少個值。隨機 96 位元 IV 在一把金鑰下最多可安全用於 2^32 次加密（NIST SP 800-38D 第 8.3 節），因此預設值是其一半 2^31，且此設定不能超過 2^32 減 2^24，這是為程序在下一次預留到達前可封裝的少量值留出的餘裕。每個程序從其在儲存區中預留的加密區塊計數，因此計數在所有程序與節點之間都成立。一旦預留達到上限的四分之三就會要求輪替，超過上限的封裝會被拒絕（STS-KEYS-0245）而不會執行。沒有無限制的值。若降低到某個金鑰已封裝的數量以下，該金鑰下的每次封裝都會被拒絕，直到其後繼金鑰生效，即 keys.dataKeyActivationLeadSeconds 之後（預設 300 秒）。AES-SIV 金鑰在此不受限：SIV 能抵禦誤用。"
+  },
+  "keys.dataKeyEncryptionBlock|label": {
+    "en": "0d8d43c5171db28d",
+    "text": "程序每次預留的加密次數"
+  },
+  "keys.dataKeyEncryptionBlock|description": {
+    "en": "bf38349e62256a79",
+    "text": "程序每次在儲存區中為一把資料加密金鑰預留多少次加密，計入 keys.dataKeyMaxEncryptions。區塊越大，寫入資料金鑰列的次數越少；程序預留而未使用的次數按已使用計算。每次預留絕不超過上限的六十四分之一。"
   },
   "keys.dataKeyRetireAfterDays|label": {
     "en": "06889c14ac9aa128",
@@ -3851,6 +3875,14 @@
     "en": "de625836b2a5c41f",
     "text": "某個人取得管理介面的憑證（管理主控台的權杖，或為 /admin-api 帶有 admin:* 範圍的權杖）時，是否只能來自其本人（或某個應用程式）符合規範的已註冊裝置；在 devices.compliantDeviceAttested 要求時還須經過證明（STS-DEVICE-0054）。**`auto` 在產品模式下開啟，在開發模式下關閉**；`on` 與 `off` 強制設定。在權杖端點詢問，每次授與與每次更新都會詢問。程式（用戶端憑證、服務帳戶）從不被詢問。不會鎖死：當某位主控台管理員首次從符合規範的裝置取得此類憑證時，該要求在領域中啟用；在此之前每位管理員照舊獲准進入，一旦啟用便保持啟用。請在使用者入口網站的「裝置」頁面註冊裝置，在 目錄 > 裝置 中或由您的裝置管理系統將其標示為符合規範，然後使用其上的通行金鑰或憑證登入。如同每項設定，依領域設定。"
   },
+  "devices.adminRequirementArmAfterDays|label": {
+    "en": "dd76fa3c24314f95",
+    "text": "在以下天數後啟用管理員裝置要求"
+  },
+  "devices.adminRequirementArmAfterDays|description": {
+    "en": "39b40e774c0fff37",
+    "text": "0（預設值）表示關閉：管理員的符合規範裝置要求（devices.requireCompliantDeviceForAdmin）僅在某位主控台管理員首次從符合規範的裝置登入時啟用，因此在沒有人這樣做的領域中永遠不會執行。大於 0 時，只要該要求有效且尚未啟用，第一位獲准進入的主控台管理員就會開始一個這麼多天的期間，期間結束時，無論是否有人證明了符合規範的裝置，該要求都會啟用；目錄 > 裝置會顯示剩餘時間。請先為每位管理員註冊並標示一台符合規範的裝置：被鎖定的領域的恢復途徑是部署的管理憑證（一個程式，該規則從不詢問它），透過 /admin-api 將裝置標示為符合規範或將 devices.requireCompliantDeviceForAdmin 設為 off。在期間結束前改回 0，則不會啟用；一旦啟用便保持啟用。依領域設定，與每項設定一樣。"
+  },
   "devices.compliantDeviceAttested|label": {
     "en": "90baceaf602a2650",
     "text": "合規裝置也必須經過證明"
@@ -4410,6 +4442,14 @@
   "pki.caRenewalLeadDays|description": {
     "en": "6c9a0f3c0a948b49",
     "text": "pki.ca-renew 在中繼 CA 或簽發 CA 到期前多久續期它，最多為其有效期的一半。CA 不能比其上層 CA 存活更久，因此上層先到期的 CA 會等待上層續期。"
+  },
+  "pki.caKeysInHsm|label": {
+    "en": "8c1cc0ae40564df8",
+    "text": "在 HSM 中產生 CA 金鑰"
+  },
+  "pki.caKeysInHsm|description": {
+    "en": "11d8e3956e8375bb",
+    "text": "新的憑證授權機構金鑰在何處產生：Root、每個 Intermediate 與每個 Issuing CA，其金鑰也簽署本服務的 CRL 與 OCSP 回應。**`auto` 在設定了 HSM 時於其中產生**（keys.signingKeyToken 指定本程序已開啟的權杖，且金鑰庫是持久的，如產品模式），否則在軟體中產生；`on` 要求 HSM，沒有則拒絕建置 CA（STS-PKI-0313）；`off` 將其保留在軟體中。在 HSM 中，CA 金鑰是敏感的、不可匯出、只能簽署，並在事件迴圈之外簽署。後量子或混合 CA 金鑰，以及模組無法產生的金鑰，保留在軟體中（STS-PKI-0314）。變更此設定時，已有的 CA 金鑰不會被移動：請在 /admin/pki（POST /admin-api/pki/rekey-ca-into-hsm）為其在 HSM 中更換金鑰。每個程序與每個叢集節點都需要同一個權杖。權杖簽署、TLS、Kerberos 與資料金鑰不受影響（keys.signingKeyStore 是權杖簽署金鑰的設定）。"
   },
   "pki.maxStoredObjects|label": {
     "en": "acb13f6d8764a59e",
@@ -9982,6 +10022,14 @@
   "risk.enforceInDevelopment|description": {
     "en": "e713922edb22033f",
     "text": "產品模式一律「強制執行」簽發原則依風險所做的決定（#62 P3）：HIGH 的驗證會被拒絕，MEDIUM 的驗證會被要求升級驗證。開發模式只「觀察」：決定會做出並記錄，而簽發僅由角色決定，因此受測的用戶端不會因為其測試從新的位址執行而被拒絕。開啟時在開發模式下也強制執行。「規則」屬於簽發原則，位於 ou=policies——此開關只決定是否保留風險 Deny。"
+  },
+  "risk.refuseProtectedHighWithoutStepUp|label": {
+    "en": "a99e95d31dc92775",
+    "text": "拒絕沒有第二因素的高風險管理員"
+  },
+  "risk.refuseProtectedHighWithoutStepUp|description": {
+    "en": "709e3447fed00bc1",
+    "text": "預設關閉。簽發原則規定風險永遠不能鎖定的應用程式（role-issuance 範本的 neverLockOut，預設是管理主控台）在高或中風險時要求升級驗證而不是拒絕，而沒有第二因素可用於升級的人會被允許並發出警報（STS-RISK-0038）。開啟後，沒有第二因素的人對這些應用程式之一進行的高風險驗證將被拒絕（STS-RISK-0058）；中風險仍保留警報。開啟前請為每位管理員註冊第二因素：被拒絕的管理員的恢復途徑是透過 /admin-api 使用部署的管理憑證（一個程式，任何風險規則都不會詢問它）。在執行風險的地方執行（產品模式，或 risk.enforceInDevelopment）。營運方自己的簽發原則必須自行宣告該規則。依領域設定，與每項設定一樣。"
   },
   "risk.standingValidMinutes|label": {
     "en": "3e87d4939f1fec80",

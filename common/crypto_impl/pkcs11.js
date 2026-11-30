@@ -152,7 +152,8 @@ const CK = Object.freeze({
   CKA_CLASS: 0x0, CKA_TOKEN: 0x1, CKA_PRIVATE: 0x2, CKA_LABEL: 0x3,
   CKA_VALUE: 0x11, CKA_KEY_TYPE: 0x100, CKA_ID: 0x102, CKA_SENSITIVE: 0x103,
   CKA_ENCRYPT: 0x104, CKA_DECRYPT: 0x105, CKA_WRAP: 0x106, CKA_UNWRAP: 0x107,
-  CKA_SIGN: 0x108, CKA_VERIFY: 0x10a, CKA_DERIVE: 0x10c, CKA_MODULUS: 0x120,
+  CKA_SIGN: 0x108, CKA_SIGN_RECOVER: 0x109, CKA_VERIFY: 0x10a,
+  CKA_VERIFY_RECOVER: 0x10b, CKA_DERIVE: 0x10c, CKA_MODULUS: 0x120,
   CKA_MODULUS_BITS: 0x121, CKA_PUBLIC_EXPONENT: 0x122, CKA_VALUE_LEN: 0x161,
   CKA_EXTRACTABLE: 0x162, CKA_EC_PARAMS: 0x180, CKA_EC_POINT: 0x181,
   CKA_PARAMETER_SET: 0x61d, CKA_SEED: 0x637,
@@ -2725,10 +2726,25 @@ class Pkcs11Token {
     // P-256/P-384/P-521 keys answer ECDH-ES. So an RSA pair is made with
     // CKA_DECRYPT (used with CKM_RSA_PKCS_OAEP only) and a NIST-curve pair
     // with CKA_DERIVE (CKM_ECDH1_DERIVE); still never extractable.
-    if (spec.kty === 'RSA') {
+    // A CERTIFICATE AUTHORITY'S KEY ONLY SIGNS (ASVS 5.0.0 13.3.3,
+    // `spec.signOnly`): it decrypts nothing and agrees nothing, so it is
+    // made with CKA_SIGN alone.
+    // Said, not left out: a module's default for an absent CKA_DECRYPT or
+    // CKA_DERIVE may be true (SoftHSM2's are — measured), so every one is
+    // written false, whatever the key's kind.
+    if (spec.signOnly) {
+      priv.push({ type: CK.CKA_DECRYPT, value: false },
+                { type: CK.CKA_UNWRAP, value: false },
+                { type: CK.CKA_DERIVE, value: false },
+                { type: CK.CKA_SIGN_RECOVER, value: false });
+      pub.push({ type: CK.CKA_ENCRYPT, value: false },
+               { type: CK.CKA_WRAP, value: false },
+               { type: CK.CKA_VERIFY_RECOVER, value: false });
+    } else if (spec.kty === 'RSA') {
       priv.push({ type: CK.CKA_DECRYPT, value: true });
       pub.push({ type: CK.CKA_ENCRYPT, value: true });
-    } else if (spec.kty === 'EC' && /^P-/.test(String(spec.crv))) {
+    } else if (spec.kty === 'EC' &&
+               /^P-/.test(String(spec.crv))) {
       priv.push({ type: CK.CKA_DERIVE, value: true });
     }
     let named = 'RSA';

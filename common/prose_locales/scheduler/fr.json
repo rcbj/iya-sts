@@ -223,6 +223,14 @@
     "en": "a4d23163545ebff6",
     "text": "Effectue maintenant la rotation de chaque clé de chiffrement des données stockée — ou de celles d’un domaine, ou d’une classe ; les clés qu’elles remplacent continuent d’ouvrir ce qu’elles ont scellé jusqu’à ce que ce soit rescellé."
   },
+  "sched.jobs.keys.data-key-usage-rotate.title": {
+    "en": "7ecb1bd6aebb9b24",
+    "text": "Rotation des clés de chiffrement de données à l’usage"
+  },
+  "sched.jobs.keys.data-key-usage-rotate.describe": {
+    "en": "175a22aa7755a97e",
+    "text": "Donne un successeur à chaque clé de chiffrement de données AES-GCM dont les trois quarts de keys.dataKeyMaxEncryptions sont réservés, avant que ses chiffrements n’atteignent la limite que NIST SP 800-38D fixe pour les IV aléatoires ; mise en file dès qu’une réservation dépasse cette marque, et exécutée en outre toutes les heures."
+  },
   "sched.jobs.keys.encryption-key-rotate.title": {
     "en": "519aa9c557fa082b",
     "text": "Rotation des clés de déchiffrement des requêtes"

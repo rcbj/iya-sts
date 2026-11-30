@@ -379,6 +379,14 @@
     "en": "7d20bbdadf87a668",
     "text": "Un lien du portail, de la page d’accueil, de l’application de rapports ou de la console qui mène à un site extérieur à ce service indique d’abord où il mène, avec Continuer et Annuler. Activé, un lien vers un hôte nommé dans Hôtes que ce service peut contacter s’ouvre sans l’avis, et cette liste est écrite dans ces pages pour que le navigateur la lise. Désactivé, par défaut, tout site extérieur demande d’abord."
   },
+  "security.maskSensitiveValues|label": {
+    "en": "b348c1e0e4552861",
+    "text": "Masquer les valeurs sensibles dans la console et le portail"
+  },
+  "security.maskSensitiveValues|description": {
+    "en": "3cdccc9f4fd84f21",
+    "text": "Activé, la valeur par défaut, la console et le portail utilisateur affichent un numéro de téléphone, une date ou un lieu de naissance, une adresse personnelle, des preuves d’identité et tout attribut personnalisé marqué masqué sous forme de points, avec un bouton Afficher qui révèle cette seule valeur. Le masquage garde une valeur hors de l’écran ; il ne la soustrait pas au navigateur, qui la détient déjà. Appuyer sur Afficher pour une valeur de l’entrée d’une autre personne dans la console est consigné dans le journal d’audit comme une demande, et non comme un accès aux données. Désactivé, chaque valeur est affichée telle quelle. Les API et les exportations renvoient la valeur entière dans les deux cas."
+  },
   "security.hstsIncludeSubDomains|label": {
     "en": "1ac0e6ab8c38092f",
     "text": "Appliquer HSTS aux sous-domaines"
@@ -2060,8 +2068,8 @@
     "text": "Faire tourner une clé de chiffrement de clés d’un service de gestion de clés après (jours)"
   },
   "keys.kekMaxAgeDays|description": {
-    "en": "2c68f16609c35aa2",
-    "text": "Combien de temps la clé de chiffrement de clés en cours peut rester en service avant que le travail quotidien keys.kek-age la fasse tourner. 0, la valeur par défaut, vous laisse cette rotation : le travail keys.kek-rotate-now, ou une nouvelle clé dans keys.kek* et l’ancienne dans keys.previousKek*. Au-dessus de 0, une clé d’un service de gestion de clés qui expose rotate est tournée une fois que ce processus l’a vue pendant ce nombre de jours. Une clé lue dans le processus, et une clé PKCS#11, ne sont pas tournées ; le travail journalise STS-KEYS-0219 et laisse la clé. La première fois qu’une clé est vue démarre l’horloge, et une rotation réussie la redémarre."
+    "en": "ae0970ce6e395d8d",
+    "text": "Combien de temps la clé de chiffrement de clés en cours peut rester en service avant que le travail quotidien keys.kek-age la fasse tourner (365 par défaut). 0 vous laisse cette rotation : le travail keys.kek-rotate-now, ou une nouvelle clé dans keys.kek* et l’ancienne dans keys.previousKek*. Au-dessus de 0, une clé d’un service de gestion de clés qui expose rotate est tournée une fois que ce processus l’a vue pendant ce nombre de jours. Une clé lue dans le processus, et une clé PKCS#11, ne sont pas tournées ; le travail journalise STS-KEYS-0219 et laisse la clé. La première fois qu’une clé est vue démarre l’horloge, et une rotation réussie la redémarre."
   },
   "secrets.allowLocalSecrets|label": {
     "en": "b746acd0225ed6a2",
@@ -2462,6 +2470,22 @@
   "keys.dataKeyActivationLeadSeconds|description": {
     "en": "d27fba1d0f0e1c96",
     "text": "Pendant combien de temps une clé de chiffrement de données issue d’une rotation est publiée avant que des valeurs soient scellées sous elle, afin que chaque processus et chaque nœud la détienne avant que quoi que ce soit scellé sous elle soit lu. Ne l’abaissez que là où le journal des modifications du stockage atteint chaque processus plus rapidement."
+  },
+  "keys.dataKeyMaxEncryptions|label": {
+    "en": "2f91dab18ffaac76",
+    "text": "Nombre maximal de chiffrements sous une clé de chiffrement de données AES-GCM"
+  },
+  "keys.dataKeyMaxEncryptions|description": {
+    "en": "74ad57cc793b8211",
+    "text": "Combien de valeurs une clé de chiffrement de données AES-GCM peut sceller. Des IV aléatoires de 96 bits sont sûrs pour au plus 2^32 chiffrements sous une clé (NIST SP 800-38D, section 8.3) ; la valeur par défaut en est donc la moitié, 2^31, et ce réglage ne peut pas dépasser 2^32 moins 2^24, la marge laissée aux quelques valeurs qu’un processus peut sceller pendant que sa réservation suivante est en route. Chaque processus compte à partir de blocs de chiffrements qu'il réserve dans le stockage, si bien que le décompte vaut pour tous les processus et tous les nœuds. Une rotation est demandée dès que les trois quarts de la limite sont réservés, et au-delà de la limite un scellement est refusé (STS-KEYS-0245) au lieu d'être fait. Il n'existe pas de valeur illimitée. Abaissé sous ce qu'une clé a déjà scellé, tout scellement sous cette clé est refusé jusqu'à ce que sa remplaçante devienne active, keys.dataKeyActivationLeadSeconds plus tard (300 secondes par défaut). Les clés AES-SIV ne sont pas limitées ici : SIV résiste aux mauvais usages."
+  },
+  "keys.dataKeyEncryptionBlock|label": {
+    "en": "0d8d43c5171db28d",
+    "text": "Chiffrements qu'un processus réserve à la fois"
+  },
+  "keys.dataKeyEncryptionBlock|description": {
+    "en": "bf38349e62256a79",
+    "text": "Combien de chiffrements sous une clé de chiffrement de données un processus réserve à la fois dans le stockage, sur keys.dataKeyMaxEncryptions. Un bloc plus grand réduit les écritures de la ligne de la clé de données ; ce qu'un processus a réservé sans l'utiliser est compté comme utilisé. Jamais plus d'un soixante-quatrième de la limite n'est réservé à la fois."
   },
   "keys.dataKeyRetireAfterDays|label": {
     "en": "06889c14ac9aa128",
@@ -3851,6 +3875,14 @@
     "en": "de625836b2a5c41f",
     "text": "Si une PERSONNE reçoit un justificatif pour la surface d'administration — un jeton pour la console d'administration, ou un jeton portant une portée admin:* pour /admin-api — uniquement depuis un appareil enregistré conforme qui lui appartient (ou à une application), attesté aussi là où devices.compliantDeviceAttested l'exige (STS-DEVICE-0054). **`auto` est activé en mode produit et désactivé en développement** ; `on` et `off` l'imposent. Demandé au point de terminaison de jetons, à chaque octroi et chaque renouvellement. Les programmes (identifiants client, comptes de service) ne sont jamais concernés. AUCUN VERROUILLAGE : l'exigence est ARMÉE dans un domaine la première fois qu'un administrateur de la console reçoit un tel justificatif depuis un appareil conforme ; jusque-là tout administrateur est admis comme avant, et une fois armée elle reste armée. Enregistrez un appareil sur la page Appareils du portail utilisateur, faites-le marquer conforme dans Annuaire > Appareils ou par votre gestion des appareils, et connectez-vous avec la clé d'accès ou le certificat qu'il contient. Par domaine, comme tout paramètre."
   },
+  "devices.adminRequirementArmAfterDays|label": {
+    "en": "dd76fa3c24314f95",
+    "text": "Armer l'exigence d'appareil des administrateurs après (jours)"
+  },
+  "devices.adminRequirementArmAfterDays|description": {
+    "en": "39b40e774c0fff37",
+    "text": "0 (LA VALEUR PAR DÉFAUT) EST DÉSACTIVÉ : l'exigence d'un appareil conforme pour les administrateurs (devices.requireCompliantDeviceForAdmin) ne s'arme que lorsqu'un administrateur de la console se connecte pour la première fois depuis un appareil conforme, donc un domaine où personne ne le fait ne l'applique jamais. Au-dessus de 0, tant que l'exigence est en vigueur et pas encore armée, le premier administrateur de la console admis démarre une fenêtre d'autant de jours, et à sa fermeture l'exigence s'arme, que quelqu'un ait prouvé un appareil conforme ou non ; Annuaire > Appareils affiche le temps restant. Enregistrez et marquez d'abord un appareil conforme pour chaque administrateur : le moyen de revenir pour un domaine verrouillé est l'identifiant de gestion du déploiement (un programme, que la règle n'interroge jamais) via /admin-api, qui marque un appareil conforme ou met devices.requireCompliantDeviceForAdmin à off. Remis à 0 avant la fermeture de la fenêtre, rien ne s'arme ; une fois armée, elle reste armée. Par domaine, comme tout paramètre."
+  },
   "devices.compliantDeviceAttested|label": {
     "en": "90baceaf602a2650",
     "text": "Un appareil conforme doit aussi être attesté"
@@ -4410,6 +4442,14 @@
   "pki.caRenewalLeadDays|description": {
     "en": "6c9a0f3c0a948b49",
     "text": "Combien de temps avant l’expiration d’une AC intermédiaire ou émettrice pki.ca-renew la renouvelle, au plus la moitié de sa durée de vie. Une AC ne peut survivre à son parent ; celle dont le parent expire en premier attend donc le renouvellement du parent."
+  },
+  "pki.caKeysInHsm|label": {
+    "en": "8c1cc0ae40564df8",
+    "text": "Générer les clés des AC dans le HSM"
+  },
+  "pki.caKeysInHsm|description": {
+    "en": "11d8e3956e8375bb",
+    "text": "Où une NOUVELLE clé d’autorité de certification est générée : la racine, chaque intermédiaire et chaque AC émettrice, les clés qui signent aussi les CRL et les réponses OCSP de ce service. **`auto` les génère dans le HSM quand il y en a un de configuré** (keys.signingKeyToken nomme un jeton que ce processus a ouvert, et le magasin de clés persiste, comme en mode produit) et en logiciel sinon ; `on` exige le HSM et refuse de construire une AC sans lui (STS-PKI-0313) ; `off` les garde en logiciel. Dans le HSM, une clé d’AC est sensible, ne peut pas être extraite, ne peut que signer et signe hors de la boucle d’événements. Une clé d’AC post-quantique ou hybride, et une clé que le module ne sait pas générer, reste en logiciel (STS-PKI-0314). Une clé d’AC déjà détenue n’est PAS déplacée quand ce réglage change : renouvelez sa clé dans le HSM sur /admin/pki (POST /admin-api/pki/rekey-ca-into-hsm). Chaque processus et chaque nœud de la grappe a besoin du même jeton. Les clés de signature des jetons, TLS, Kerberos et de données ne sont pas concernées (keys.signingKeyStore est le réglage des clés de signature des jetons)."
   },
   "pki.maxStoredObjects|label": {
     "en": "acb13f6d8764a59e",
@@ -9982,6 +10022,14 @@
   "risk.enforceInDevelopment|description": {
     "en": "e713922edb22033f",
     "text": "Le mode produit APPLIQUE toujours ce que la politique d’émission décide sur le risque (#62 P3) : une authentification HIGH est refusée et une MEDIUM se voit demander une élévation. Le mode développement OBSERVE : la décision est prise et enregistrée, et seuls les rôles décident de l’émission, afin qu’un client en test ne soit pas refusé parce que son test s’exécute depuis une nouvelle adresse. Activé applique aussi les décisions en développement. Les RÈGLES sont celles de la politique d’émission, dans ou=policies — ce paramètre détermine seulement si un Deny lié au risque est maintenu."
+  },
+  "risk.refuseProtectedHighWithoutStepUp|label": {
+    "en": "a99e95d31dc92775",
+    "text": "Refuser un administrateur à risque ÉLEVÉ sans second facteur"
+  },
+  "risk.refuseProtectedHighWithoutStepUp|description": {
+    "en": "709e3447fed00bc1",
+    "text": "DÉSACTIVÉ PAR DÉFAUT. Les applications que la politique d'émission dit ne jamais pouvoir être verrouillées sur le risque (neverLockOut du modèle role-issuance, la console d'administration par défaut) font l'objet d'un renforcement plutôt que d'un refus à un risque ÉLEVÉ ou MOYEN, et une personne sans second facteur pour se renforcer est AUTORISÉE avec une alarme (STS-RISK-0038). Activé, une authentification à risque ÉLEVÉ pour l'une de ces applications par une personne sans second facteur est REFUSÉE à la place (STS-RISK-0058) ; MOYEN garde l'alarme. Inscrivez un second facteur pour chaque administrateur avant de l'activer : le moyen de revenir pour un administrateur refusé est l'identifiant de gestion du déploiement (un programme, qu'aucune règle de risque n'interroge) via /admin-api. Appliqué là où le risque l'est (produit, ou risk.enforceInDevelopment). La politique d'émission propre d'un opérateur doit énoncer la règle elle-même. Par domaine, comme tout paramètre."
   },
   "risk.standingValidMinutes|label": {
     "en": "3e87d4939f1fec80",

@@ -88,6 +88,7 @@ var config = {
     passwordContextWords: "",                                                                                                          // Words a password may not contain
     outboundAllowedHosts: "",                                                                                                          // Hosts this service may dial
     leavingNoticeTrustsOutboundHosts: false,                                                                                           // Skip the leaving notice for the hosts this service may dial
+    maskSensitiveValues: true,                                                                                                         // Mask sensitive values in the console and the portal
     publishBuildInfo: "auto",                                                                                                          // Show the exact build to people who are not administrators
     hstsPreload: false,                                                                                                                // Ask to be on the HSTS preload list
     rateLimitWindowS: 60,                                                                                                              // Rate-limit window (seconds)
@@ -646,7 +647,7 @@ var config = {
     jwksCertificateUrl: false,                 // Name a published key's certificates by URL
     kidFormat: "internal",                     // Signed token kid format
     kekProvider: "file",                       // Key-encryption key provider; restart to apply
-    kekMaxAgeDays: 0,                          // Rotate a key-management key-encryption key after (days)
+    kekMaxAgeDays: 365,                        // Rotate a key-management key-encryption key after (days)
     kekTransitMount: "transit",                // Transit engine mount; restart to apply
     kekFile: "/run/secrets/sts-kek",           // Key-encryption key file; restart to apply
     kekRef: "",                                // Key-encryption key reference; restart to apply
@@ -682,6 +683,8 @@ var config = {
     dataKeyRotationDays: 365,                  // Rotate every data encryption key after (days)
     directoryCipher: "aes-256-gcm",            // Cipher for data stored in the directory
     dataKeyActivationLeadSeconds: 300,         // A new data encryption key is used after (seconds)
+    dataKeyMaxEncryptions: 2147483648,         // Most encryptions under one AES-GCM data encryption key
+    dataKeyEncryptionBlock: 16384,             // Encryptions a process reserves at a time
     dataKeyRetireAfterDays: 7,                 // Keep a replaced data encryption key at least (days)
     previousKekProvider: "none",               // Where the previous key-encryption key is read from; restart to apply
     previousKekRef: "",                        // The previous key-encryption key's location; restart to apply
@@ -750,6 +753,7 @@ var config = {
     caRenewal: true,                                                                                                                       // Renew CA certificates before they expire
     rootRenewalLeadDays: 1095,                                                                                                             // Renew the Root this long before it expires (days)
     caRenewalLeadDays: 365,                                                                                                                // Renew an Intermediate or Issuing CA this long before it expires (days)
+    caKeysInHsm: "auto",                                                                                                                   // Make the CA keys in the HSM
     maxStoredObjects: 200,                                                                                                                 // Certificates and keys the workbench store keeps, per realm
     personSelfServicePerIdentity: 5,                                                                                                       // Self-issued key pairs one person may ask for per window
     personSelfServicePerAddress: 5,                                                                                                        // Self-issued key pairs one address may ask for per window
@@ -868,6 +872,7 @@ var config = {
     expectRegistered: false,                                               // Expect every person to sign in from a registered device
     requireCompliantDevice: false,                                         // Require a compliant registered device
     requireCompliantDeviceForAdmin: "auto",                                // Administrators need a compliant registered device
+    adminRequirementArmAfterDays: 0,                                       // Arm the administrators' device requirement after (days)
     compliantDeviceAttested: false,                                        // A compliant device must also be attested
     refuseCompromised: true,                                               // Refuse a compromised device
     browserDevices: true,                                                  // Remembered browsers
@@ -1513,6 +1518,7 @@ var config = {
     failureRetentionDays: 30,                              // Keep failures (days)
     assessSignIns: true,                                   // Assess every sign-in
     enforceInDevelopment: false,                           // Enforce risk decisions in development mode
+    refuseProtectedHighWithoutStepUp: false,               // Refuse a HIGH-risk administrator who holds no second factor
     standingValidMinutes: 720,                             // A person's standing answers for (minutes)
     fingerprinting: false,                                 // Fingerprint the browser at sign-in
     breachCheck: "on",                                     // Refuse passwords known from data breaches

@@ -820,6 +820,14 @@ const ACTIONS = [
     label: 'A user was exported to an LDIF file' },
   { action: 'user.import', category: 'directory',
     label: 'A user was imported from an LDIF file' },
+  // A MASKED VALUE SHOWN ON THE CONSOLE (ASVS 5.0.0 14.2.6,
+  // `common/sensitive_values.ts`): who pressed Show, on which entry, for
+  // which attribute — never the value. Not written for the administrator's
+  // own entry, nor for anything the portal reveals: a person reading their
+  // own data is not an access to somebody else's.
+  { action: 'directory.value-revealed', category: 'directory',
+    label: 'Show was pressed on a masked value of somebody\'s entry in ' +
+           'the console' },
   // A PERSON'S HOME MOVED TO ANOTHER CELL (#98): an administrator's act, one
   // row at the cell that held them, naming the cell they went to.
   { action: 'cells.rehome', category: 'directory',

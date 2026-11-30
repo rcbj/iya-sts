@@ -55,6 +55,8 @@
   "sched.jobs.keys.data-key-rotate.describe": "Gives every data encryption key that has sealed new values for keys.dataKeyRotationDays a successor, published keys.dataKeyActivationLeadSeconds before anything is sealed under it; the re-encryption job then re-seals what the old key sealed.",
   "sched.jobs.keys.data-key-rotate-now.title": "Data encryption key rotation, by hand",
   "sched.jobs.keys.data-key-rotate-now.describe": "Rotates every stored data encryption key now — or one realm's, or one class's; the keys they replace go on opening what they sealed until it is re-sealed.",
+  "sched.jobs.keys.data-key-usage-rotate.title": "Data encryption key rotation by use",
+  "sched.jobs.keys.data-key-usage-rotate.describe": "Gives every AES-GCM data encryption key that has three quarters of keys.dataKeyMaxEncryptions reserved a successor, before its encryptions reach the bound NIST SP 800-38D sets for random IVs; queued the moment a reservation passes that mark, and run hourly besides.",
   "sched.jobs.keys.encryption-key-rotate.title": "Request decryption key rotation",
   "sched.jobs.keys.encryption-key-rotate.describe": "Replaces the request object encryption keys, the OpenID4VCI request-encryption key and the KEM decryption keys once they are keys.encryptionKeyRotationIntervalDays old. The new key is published at once; the one it replaces still decrypts for keys.encryptionKeyOverlapDays.",
   "sched.jobs.keys.kek-age.title": "Key-encryption key age",

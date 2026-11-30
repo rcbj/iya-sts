@@ -6133,6 +6133,17 @@ const ENDPOINTS: EndpointEntry[] = [
           'answers the stsCertificateBinding values the first one is found ' +
           'by. It writes and keeps nothing; what it leads to is POST ' +
           '/admin-api/config/set or /admin-api/users/add-attribute.' },
+  { path: '/admin-api/console/directory/:action',
+    group: 'Admin console API',
+    name: 'A masked value shown',
+    specs: [],
+    what: 'NON-SPEC. The console\'s own (ASVS 5.0.0 14.2.6): ' +
+          'reveal-value records that an administrator pressed Show on a ' +
+          'value the console draws masked (a telephone number, a date of ' +
+          'birth, a custom attribute marked masked) — who, which entry, ' +
+          'which attribute, never the value — and returns no value. Admin ' +
+          'Read reaches it; the administrator\'s own entry records ' +
+          'nothing.' },
   { path: '/admin-api/console/applications/:action',
     group: 'Admin console API',
     name: 'The new application form\'s helper',

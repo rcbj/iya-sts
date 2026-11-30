@@ -1819,6 +1819,10 @@
     "en": "7bda04372c270eb4",
     "text": "为 TRUE 时，本人可在用户门户上更改自己在某个自定义属性上的值。隐含 stsAttributePortalVisible。默认为 FALSE 或不存在。"
   },
+  "attributes.SCHEMA.attributes.stsAttributeMasked.what": {
+    "en": "cd5f2ac5eec14aa0",
+    "text": "TRUE 表示控制台和用户门户以遮蔽方式显示自定义属性的值，并附有“显示”按钮，直到有人要求查看（ASVS 5.0.0 14.2.6）。仅影响呈现：每个 API 都返回完整的值。默认为 FALSE 或不存在。"
+  },
   "attributes.SCHEMA.attributes.stsAttributePolicyPrecedence.what": {
     "en": "aae577af9c4de4d2",
     "text": "当此人及其群组指定了多个命名属性策略时，哪一个适用：最低者，取值 1 到 1000。"
@@ -2032,8 +2036,8 @@
     "text": "邮件加密：提供什么"
   },
   "postLogin.FIELDS.mailPrefer.what": {
-    "en": "98b3aa16d7513d5f",
-    "text": "此步骤提供什么。either：OpenPGP 密钥和 S/MIME 证书，先提供此人现在使用的那种。openpgp：仅提供 RFC 9980 OpenPGP 密钥。smime：仅提供上传的 ML-KEM S/MIME 证书（本领域不签发）。本领域无法接受的种类绝不提供；两种都不能时不询问任何人。"
+    "en": "0ea2a72f3b4cdde8",
+    "text": "此步骤提供什么。either：OpenPGP 密钥和 S/MIME 证书，先提供此人现在使用的那种。openpgp：仅提供 RFC 9980 OpenPGP 密钥。smime：仅提供在此步骤粘贴的 ML-KEM S/MIME 证书（门户的 OpenPGP 和 S/MIME 选项卡可以签发一个）。本领域无法接受的种类绝不提供；两种都不能时不询问任何人。"
   },
   "postLogin.FIELDS.mailKeepClassical.unit": {
     "en": "ab51004e9d71a485",
@@ -2168,8 +2172,8 @@
     "text": "邮件完全未加密的人（stsMailEncryption 为 none 或未设置）。leave：不询问。invite：请其注册后量子密钥，且始终可以跳过。require：询问，且只能在允许的时间内跳过。"
   },
   "postLogin.SCHEMA.attributes.stsPostLoginMailPrefer.what": {
-    "en": "98b3aa16d7513d5f",
-    "text": "此步骤提供什么。either：OpenPGP 密钥和 S/MIME 证书，先提供此人现在使用的那种。openpgp：仅提供 RFC 9980 OpenPGP 密钥。smime：仅提供上传的 ML-KEM S/MIME 证书（本领域不签发）。本领域无法接受的种类绝不提供；两种都不能时不询问任何人。"
+    "en": "0ea2a72f3b4cdde8",
+    "text": "此步骤提供什么。either：OpenPGP 密钥和 S/MIME 证书，先提供此人现在使用的那种。openpgp：仅提供 RFC 9980 OpenPGP 密钥。smime：仅提供在此步骤粘贴的 ML-KEM S/MIME 证书（门户的 OpenPGP 和 S/MIME 选项卡可以签发一个）。本领域无法接受的种类绝不提供；两种都不能时不询问任何人。"
   },
   "postLogin.SCHEMA.attributes.stsPostLoginMailKeepClassical.what": {
     "en": "c8030fa81a2f934d",

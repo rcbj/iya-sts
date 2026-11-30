@@ -1065,8 +1065,48 @@ async function engineSignature(tier, tbs) {
              .buffer }) };
 }
 
+// A CA KEY IN THE HSM (ASVS 5.0.0 13.3.3, 2026-11-30). Its "PEM" is a
+// reference Web Crypto cannot import, so a CRL or an OCSP answer it signs is
+// made the engine's way below — the algorithm named, the TBS encoded, its
+// octets signed — by `x509.signBytes()`, which hands them to the HSM through
+// x509.js's external signer (`common/pki.js` fills it). The algorithm is the
+// one pkijs would have used for this tier (`signingParamsFor()`), so moving
+// a key into the HSM changes no CRL's or OCSP answer's algorithm; an
+// Ed25519 or post-quantum tier already takes the engine's path.
+function heldSigAlgOf(tier) {
+  log.debug("Entering heldSigAlgOf().");
+  const params = signingParamsFor(tier);
+  const bits = String((params.hash && params.hash.name) || 'SHA-256')
+    .replace('SHA-', '');
+  const id = params.name === 'ECDSA' ? 'sha' + bits + '-ecdsa'
+    : params.name === 'RSA-PSS' ? 'sha' + bits + '-rsapss'
+    : 'sha' + bits + '-rsa';
+  log.debug("Leaving heldSigAlgOf(). " + id);
+  return x509.sigAlg(id);
+}
+
+async function heldSignature(tier, tbs) {
+  log.debug("Entering heldSignature().");
+  const sig = heldSigAlgOf(tier);
+  const value = await x509.signBytes(sig, tier.privateKeyPem,
+                                     keyMaterial.keyAlg(tier.keyAlg), tbs);
+  log.debug("Leaving heldSignature().");
+  return { algorithm: x509.heldAlgorithmIdentifier(sig),
+           value: new asn1js.BitString({ valueHex: Uint8Array.from(value)
+             .buffer }) };
+}
+
 async function signCrl(crl, tier) {
   log.debug("Entering signCrl().");
+  if (!engineSigAlgOf(tier) && x509.heldExternally(tier.privateKeyPem)) {
+    const sig = heldSigAlgOf(tier);
+    crl.signature = x509.heldAlgorithmIdentifier(sig);
+    crl.signatureAlgorithm = x509.heldAlgorithmIdentifier(sig);
+    crl.tbsView = new Uint8Array(crl.encodeTBS().toBER());
+    crl.signatureValue = (await heldSignature(tier, crl.tbsView)).value;
+    log.debug("Leaving signCrl(). In the HSM.");
+    return;
+  }
   const engine = engineSigAlgOf(tier);
   if (engine) {
     // The TBS names the algorithm, so it is named before the bytes are made.
@@ -1087,6 +1127,15 @@ async function signCrl(crl, tier) {
 
 async function signOcspResponse(basic, tier) {
   log.debug("Entering signOcspResponse().");
+  if (!engineSigAlgOf(tier) && x509.heldExternally(tier.privateKeyPem)) {
+    basic.tbsResponseData.tbsView = new Uint8Array(
+      basic.tbsResponseData.toSchema(true).toBER());
+    const held = await heldSignature(tier, basic.tbsResponseData.tbsView);
+    basic.signatureAlgorithm = held.algorithm;
+    basic.signature = held.value;
+    log.debug("Leaving signOcspResponse(). In the HSM.");
+    return;
+  }
   const engine = engineSigAlgOf(tier);
   if (engine) {
     basic.tbsResponseData.tbsView = new Uint8Array(

@@ -223,6 +223,14 @@
     "en": "a4d23163545ebff6",
     "text": "立即轮换所有已存储的数据加密密钥——或某个领域的、某个类别的；被替换的密钥在其封存的内容被重新封存之前，仍可继续打开这些内容。"
   },
+  "sched.jobs.keys.data-key-usage-rotate.title": {
+    "en": "7ecb1bd6aebb9b24",
+    "text": "按用量轮换数据加密密钥"
+  },
+  "sched.jobs.keys.data-key-usage-rotate.describe": {
+    "en": "175a22aa7755a97e",
+    "text": "在每个已预留 keys.dataKeyMaxEncryptions 四分之三的 AES-GCM 数据加密密钥的加密次数达到 NIST SP 800-38D 为随机 IV 设定的上限之前，为其生成后继密钥；一旦某次预留越过该标记即排入队列，此外每小时运行一次。"
+  },
   "sched.jobs.keys.encryption-key-rotate.title": {
     "en": "519aa9c557fa082b",
     "text": "请求解密密钥轮换"

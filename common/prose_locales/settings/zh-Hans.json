@@ -379,6 +379,14 @@
     "en": "7d20bbdadf87a668",
     "text": "门户、首页、报表应用或控制台上指向本服务之外站点的链接，会先显示其去向，并提供继续和取消。开启后，指向“本服务可连接的主机”中所列主机的链接将不显示提示直接打开，且该列表会写入这些页面供浏览器读取。关闭（默认）时，每个外部站点都会先询问。"
   },
+  "security.maskSensitiveValues|label": {
+    "en": "b348c1e0e4552861",
+    "text": "在控制台和门户中遮蔽敏感值"
+  },
+  "security.maskSensitiveValues|description": {
+    "en": "3cdccc9f4fd84f21",
+    "text": "开启（默认）时，控制台和用户门户将电话号码、出生日期或出生地、家庭住址、身份证明以及任何标记为遮蔽的自定义属性显示为圆点，并附有一个“显示”按钮，仅揭示该值。遮蔽只是让值不出现在屏幕上；它不会对浏览器隐瞒该值，浏览器已经持有它。在控制台中对他人条目的值按下“显示”会作为一次请求记入审计日志，而不是作为对数据的访问。关闭时，每个值按原样显示。无论哪种情况，API 和导出都返回完整的值。"
+  },
   "security.hstsIncludeSubDomains|label": {
     "en": "1ac0e6ab8c38092f",
     "text": "将 HSTS 应用于子域"
@@ -2060,8 +2068,8 @@
     "text": "在（天）后轮换密钥管理服务中的密钥加密密钥"
   },
   "keys.kekMaxAgeDays|description": {
-    "en": "2c68f16609c35aa2",
-    "text": "当前密钥加密密钥可以使用多久，之后每日的 keys.kek-age 作业才轮换它。0 是默认值，把这次轮换留给你：keys.kek-rotate-now 作业，或者 keys.kek* 中的新密钥和 keys.previousKek* 中的旧密钥。大于 0 时，提供 rotate 的密钥管理服务中的密钥，在本进程见到它达到这么多天之后轮换一次。读入本进程的密钥和 PKCS#11 密钥不轮换；作业记录 STS-KEYS-0219 并留下该密钥。第一次见到一把密钥时开始计时，一次成功的轮换重新开始计时。"
+    "en": "ae0970ce6e395d8d",
+    "text": "当前密钥加密密钥可以使用多久，之后每日的 keys.kek-age 作业才轮换它（默认 365）。0 把这次轮换留给你：keys.kek-rotate-now 作业，或者 keys.kek* 中的新密钥和 keys.previousKek* 中的旧密钥。大于 0 时，提供 rotate 的密钥管理服务中的密钥，在本进程见到它达到这么多天之后轮换一次。读入本进程的密钥和 PKCS#11 密钥不轮换；作业记录 STS-KEYS-0219 并留下该密钥。第一次见到一把密钥时开始计时，一次成功的轮换重新开始计时。"
   },
   "secrets.allowLocalSecrets|label": {
     "en": "b746acd0225ed6a2",
@@ -2462,6 +2470,22 @@
   "keys.dataKeyActivationLeadSeconds|description": {
     "en": "d27fba1d0f0e1c96",
     "text": "轮换后的数据加密密钥在用于密封值之前先发布的时长，使每个进程和每个节点在读取任何由它密封的内容之前都已持有它。只有在存储的变更日志能更快到达每个进程时才调低此值。"
+  },
+  "keys.dataKeyMaxEncryptions|label": {
+    "en": "2f91dab18ffaac76",
+    "text": "一个 AES-GCM 数据加密密钥下的最多加密次数"
+  },
+  "keys.dataKeyMaxEncryptions|description": {
+    "en": "74ad57cc793b8211",
+    "text": "一个 AES-GCM 数据加密密钥可以封装多少个值。随机 96 位 IV 在一个密钥下最多可安全用于 2^32 次加密（NIST SP 800-38D 第 8.3 节），因此默认值是其一半 2^31，且此设置不能超过 2^32 减 2^24，这是为进程在下一次预留到达前可封装的少量值留出的余量。每个进程从其在存储中预留的加密块中计数，因此计数在所有进程和节点之间都成立。一旦预留达到上限的四分之三就会请求轮换，超过上限的封装会被拒绝（STS-KEYS-0245）而不会执行。没有无限制的值。若降低到某个密钥已封装的数量以下，该密钥下的每次封装都会被拒绝，直到其后继密钥生效，即 keys.dataKeyActivationLeadSeconds 之后（默认 300 秒）。AES-SIV 密钥在此不受限：SIV 能抵御误用。"
+  },
+  "keys.dataKeyEncryptionBlock|label": {
+    "en": "0d8d43c5171db28d",
+    "text": "进程每次预留的加密次数"
+  },
+  "keys.dataKeyEncryptionBlock|description": {
+    "en": "bf38349e62256a79",
+    "text": "进程每次在存储中为一个数据加密密钥预留多少次加密，计入 keys.dataKeyMaxEncryptions。块越大，写入数据密钥行的次数越少；进程预留而未使用的次数按已使用计算。每次预留绝不超过上限的六十四分之一。"
   },
   "keys.dataKeyRetireAfterDays|label": {
     "en": "06889c14ac9aa128",
@@ -3851,6 +3875,14 @@
     "en": "de625836b2a5c41f",
     "text": "某个人获得管理界面的凭据（管理控制台的令牌，或为 /admin-api 携带 admin:* 范围的令牌）时，是否只能来自其本人（或某个应用）的合规已注册设备；在 devices.compliantDeviceAttested 要求时还须经过证明（STS-DEVICE-0054）。**`auto` 在产品模式下开启，在开发模式下关闭**；`on` 和 `off` 强制设定。在令牌端点询问，每次授权和每次刷新都会询问。程序（客户端凭据、服务账户）从不被询问。不会锁死：当某位控制台管理员首次从合规设备获得此类凭据时，该要求在领域中启用；在此之前每位管理员照旧被放行，一旦启用便保持启用。请在用户门户的“设备”页面注册设备，在 目录 > 设备 中或由您的设备管理系统将其标记为合规，然后使用其上的通行密钥或证书登录。与每项设置一样，按领域设置。"
   },
+  "devices.adminRequirementArmAfterDays|label": {
+    "en": "dd76fa3c24314f95",
+    "text": "在以下天数后启用管理员设备要求"
+  },
+  "devices.adminRequirementArmAfterDays|description": {
+    "en": "39b40e774c0fff37",
+    "text": "0（默认值）表示关闭：管理员的合规设备要求（devices.requireCompliantDeviceForAdmin）仅在某位控制台管理员首次从合规设备登录时启用，因此在没有人这样做的领域中永远不会执行。大于 0 时，只要该要求有效且尚未启用，第一位获准进入的控制台管理员就会开始一个这么多天的窗口，窗口结束时，无论是否有人证明了合规设备，该要求都会启用；目录 > 设备会显示剩余时间。请先为每位管理员注册并标记一台合规设备：被锁定的领域的恢复途径是部署的管理凭据（一个程序，该规则从不询问它），通过 /admin-api 将设备标记为合规或将 devices.requireCompliantDeviceForAdmin 设为 off。在窗口结束前改回 0，则不会启用；一旦启用便保持启用。按领域设置，与每项设置一样。"
+  },
   "devices.compliantDeviceAttested|label": {
     "en": "90baceaf602a2650",
     "text": "合规设备还必须经过证明"
@@ -4410,6 +4442,14 @@
   "pki.caRenewalLeadDays|description": {
     "en": "6c9a0f3c0a948b49",
     "text": "pki.ca-renew 在中间 CA 或签发 CA 到期前多久续期它，最多为其有效期的一半。CA 不能比其上级 CA 存活更久，因此上级先到期的 CA 会等待上级续期。"
+  },
+  "pki.caKeysInHsm|label": {
+    "en": "8c1cc0ae40564df8",
+    "text": "在 HSM 中生成 CA 密钥"
+  },
+  "pki.caKeysInHsm|description": {
+    "en": "11d8e3956e8375bb",
+    "text": "新的证书颁发机构密钥在何处生成：Root、每个 Intermediate 和每个 Issuing CA，它们的密钥也签署本服务的 CRL 和 OCSP 应答。**`auto` 在配置了 HSM 时在其中生成**（keys.signingKeyToken 指定本进程已打开的令牌，且密钥库是持久的，如产品模式），否则在软件中生成；`on` 要求 HSM，没有它则拒绝构建 CA（STS-PKI-0313）；`off` 将其保留在软件中。在 HSM 中，CA 密钥是敏感的、不可导出、只能签名，并在事件循环之外签名。后量子或混合 CA 密钥，以及模块无法生成的密钥，保留在软件中（STS-PKI-0314）。更改此设置时，已有的 CA 密钥不会被移动：请在 /admin/pki（POST /admin-api/pki/rekey-ca-into-hsm）为其在 HSM 中更换密钥。每个进程和每个集群节点都需要同一个令牌。令牌签名、TLS、Kerberos 和数据密钥不受影响（keys.signingKeyStore 是令牌签名密钥的设置）。"
   },
   "pki.maxStoredObjects|label": {
     "en": "acb13f6d8764a59e",
@@ -9982,6 +10022,14 @@
   "risk.enforceInDevelopment|description": {
     "en": "e713922edb22033f",
     "text": "产品模式始终强制执行签发策略基于风险作出的决策（#62 P3）：高风险的认证会被拒绝，中风险的认证会被要求升级认证。开发模式只观察：决策会被作出并记录，但仅由角色决定签发，因此被测客户端不会因为其测试从新地址运行而被拒绝。开启后在开发模式下也会强制执行。规则属于签发策略，位于 ou=policies 中——此项只切换是否保留风险导致的 Deny。"
+  },
+  "risk.refuseProtectedHighWithoutStepUp|label": {
+    "en": "a99e95d31dc92775",
+    "text": "拒绝没有第二因素的高风险管理员"
+  },
+  "risk.refuseProtectedHighWithoutStepUp|description": {
+    "en": "709e3447fed00bc1",
+    "text": "默认关闭。签发策略规定风险永远不能锁定的应用（role-issuance 模板的 neverLockOut，默认是管理控制台）在高或中风险时要求升级验证而不是拒绝，而没有第二因素可用于升级的人会被允许并发出警报（STS-RISK-0038）。开启后，没有第二因素的人对这些应用之一进行的高风险身份验证将被拒绝（STS-RISK-0058）；中风险仍保留警报。开启前请为每位管理员注册第二因素：被拒绝的管理员的恢复途径是通过 /admin-api 使用部署的管理凭据（一个程序，任何风险规则都不会询问它）。在执行风险的地方执行（产品模式，或 risk.enforceInDevelopment）。运营方自己的签发策略必须自行声明该规则。按领域设置，与每项设置一样。"
   },
   "risk.standingValidMinutes|label": {
     "en": "3e87d4939f1fec80",

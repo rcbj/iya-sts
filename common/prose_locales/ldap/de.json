@@ -560,8 +560,8 @@
     "text": "Die response_type-Werte, die dieser Client verlangen darf — die response_types aus RFC 7591 Abschnitt 2, aus einer Registrierung oder von einem Administrator geschrieben, jeder Wert ein Antworttyp (\"code\", \"code id_token\"). Der Autorisierungsendpunkt lehnt jeden anderen ab (unauthorized_client), in jedem Modus; eine leere Liste beschränkt nichts. Was der Client tatsächlich verlangt hat, ist oauthResponseTypeObserved."
   },
   "applications.schema.attributes.oauthResponseMode.what": {
-    "en": "da78c92ade8f3875",
-    "text": "Die response_mode-Werte, die dieser Client anfordern darf — query, fragment, form_post und die jwt, query.jwt, fragment.jwt und form_post.jwt von JARM — von einem Administrator geschrieben. Der Autorisierungsendpunkt lehnt jeden anderen ab (unauthorized_client), und eine Anfrage, die keinen nennt, wird am Standardmodus ihres Antworttyps gemessen (query für code, fragment für die übrigen), in jedem Modus; eine leere Liste schränkt nichts über response_modes_supported des Servers hinaus ein. Kein RFC-7591-Member trägt ihn, daher schreibt eine Registrierung ihn nicht."
+    "en": "659ffdc668be5a6b",
+    "text": "Die response_mode-Werte, die dieser Client anfordern darf — query, fragment, form_post und die jwt, query.jwt, fragment.jwt und form_post.jwt von JARM. Ein Client, der mit Antworttypen registriert, vorbelegt oder angelegt wird, erhält die Modi, die sie brauchen: ihren Standardmodus (query für code und none, fragment für die übrigen), form_post und den JARM-Modus jedes davon mit jwt; ein Administrator darf die Liste ändern. Der Autorisierungsendpunkt lehnt jeden anderen ab (unauthorized_client), und eine Anfrage, die keinen nennt, wird am Standardmodus ihres Antworttyps gemessen, in jedem Modus; eine leere Liste, die jeder vor dieser Ableitung gespeicherte Client behält, schränkt nichts über response_modes_supported des Servers hinaus ein."
   },
   "applications.schema.attributes.oauthAllowedTokenResponseTypes.what": {
     "en": "6cd0b6407f668091",

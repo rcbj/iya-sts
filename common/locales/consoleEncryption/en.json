@@ -33,6 +33,7 @@
   "thUsedFrom": "Used from",
   "thAge": "Age (days)",
   "thValues": "Values",
+  "thEncryptions": "Encryptions",
   "thKeyId": "Key id",
   "countedAt": "counted {when}",
   "noDataKey": "No data encryption key is held yet: one is made the first time a value of its realm and class is sealed.",

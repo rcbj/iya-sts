@@ -1780,6 +1780,28 @@ const SETTINGS = [
                  'is written into those pages for the browser to read. ' +
                  'Off, the default, every outside site asks first.' },
 
+  // SENSITIVE VALUES MASKED (ASVS 5.0.0 14.2.6): the console and the portal
+  // draw a telephone number, a date of birth, a home address, identity
+  // evidence or a custom attribute a realm marked masked as dots with a
+  // Show control (`common/sensitive_values.ts`, `common/web_mask.ts`). Per
+  // realm, on by default; off draws every value plainly. Presentation only:
+  // no API answer and no export changes either way.
+  { key: 'security.maskSensitiveValues', group: 'Web security',
+    label: 'Mask sensitive values in the console and the portal',
+    env: 'STS_SECURITY_MASK_SENSITIVE_VALUES', type: 'bool',
+    dflt: true, runtime: true,
+    description: 'On, the default, the console and the user portal draw a ' +
+                 'telephone number, a date or place of birth, a home ' +
+                 'address, identity evidence and any custom attribute ' +
+                 'marked masked as dots with a Show button that reveals ' +
+                 'that one value. Masking keeps a value off the screen; it ' +
+                 'does not withhold it from the browser, which already ' +
+                 'holds it. Pressing Show on a value of somebody else\'s ' +
+                 'entry in the console is recorded in the audit log as a ' +
+                 'request, not as access to the data. Off, every value is ' +
+                 'drawn as it is. The APIs and the exports answer the ' +
+                 'whole value either way.' },
+
   { key: 'security.hstsIncludeSubDomains', group: 'Web security',
     label: 'Apply HSTS to subdomains',
     env: 'STS_SECURITY_HSTS_INCLUDE_SUBDOMAINS', type: 'bool', dflt: strongerInProduct(true, false), derived: true,
@@ -4894,10 +4916,10 @@ const SETTINGS = [
   { key: 'keys.kekMaxAgeDays', group: 'Key material',
     label: 'Rotate a key-management key-encryption key after (days)',
     env: 'STS_KEYS_KEK_MAX_AGE_DAYS', type: 'int', min: 0, max: 3650,
-    dflt: 0, runtime: true, perProcess: true,
+    dflt: 365, runtime: true, perProcess: true,
     description: 'How long the current key-encryption key may be in use ' +
-                 'before the daily keys.kek-age job rotates it. 0, the ' +
-                 'default, leaves that rotation to you: the ' +
+                 'before the daily keys.kek-age job rotates it (365 by ' +
+                 'default). 0 leaves that rotation to you: the ' +
                  'keys.kek-rotate-now job, or a new key in keys.kek* with ' +
                  'the old one in keys.previousKek*. Above 0, a key in a ' +
                  'key management service that exposes rotate is rotated ' +
@@ -5411,6 +5433,45 @@ const SETTINGS = [
                  'every node holds it before anything sealed under it is ' +
                  'read. Lower it only where the store\'s change log reaches ' +
                  'every process faster.' },
+
+  // THE NUMBER OF ENCRYPTIONS A DATA KEY MAY MAKE (ASVS 5.0.0 11.3.4).
+  // AES-GCM with a random 96-bit IV is bounded at 2^32 invocations per key
+  // (NIST SP 800-38D section 8.3); `common/keystore.js` counts every
+  // encryption under a stored AES-GCM data key, each process from blocks it
+  // reserves in the key's own data-key row, and the key is rotated before
+  // the bound. See *Encryptions per data key* in `common/CLAUDE.md`.
+  { key: 'keys.dataKeyMaxEncryptions', group: 'Key material',
+    label: 'Most encryptions under one AES-GCM data encryption key',
+    env: 'STS_KEYS_DATA_KEY_MAX_ENCRYPTIONS', type: 'int', min: 1,
+    max: 4278190080, dflt: 2147483648, runtime: true, perProcess: true,
+    description: 'How many values one AES-GCM data encryption key may seal. ' +
+                 'Random 96-bit IVs are safe for at most 2^32 encryptions ' +
+                 'under one key (NIST SP 800-38D section 8.3), so the ' +
+                 'default is half of that, 2^31, and this setting cannot be ' +
+                 'raised past 2^32 less 2^24, the room left for the few ' +
+                 'values a process may seal while its next reservation is ' +
+                 'on its way. Every process counts from blocks of ' +
+                 'encryptions it reserves in the store, so the count holds ' +
+                 'across processes and nodes. A rotation is asked for once ' +
+                 'three quarters of the bound are reserved, and past the ' +
+                 'bound a seal is refused (STS-KEYS-0245) rather than made. ' +
+                 'There is no unlimited value. Lowered below what a key ' +
+                 'has already sealed, every seal under that key is ' +
+                 'refused until its successor becomes active, ' +
+                 'keys.dataKeyActivationLeadSeconds later (300 seconds by ' +
+                 'default). AES-SIV keys are not bound here: SIV is ' +
+                 'misuse resistant.' },
+
+  { key: 'keys.dataKeyEncryptionBlock', group: 'Key material',
+    label: 'Encryptions a process reserves at a time',
+    env: 'STS_KEYS_DATA_KEY_ENCRYPTION_BLOCK', type: 'int', min: 1,
+    max: 1048576, dflt: 16384, runtime: true, perProcess: true,
+    description: 'How many encryptions under one data encryption key a ' +
+                 'process reserves in the store at once, against ' +
+                 'keys.dataKeyMaxEncryptions. A larger block is fewer writes ' +
+                 'of the data-key row; what a process reserved and did not ' +
+                 'use is counted as used. Never more than a sixty-fourth of ' +
+                 'the bound is reserved at once.' },
 
   { key: 'keys.dataKeyRetireAfterDays', group: 'Key material',
     label: 'Keep a replaced data encryption key at least (days)',
@@ -8337,6 +8398,31 @@ const SETTINGS = [
                  'Directory > Devices or by your device management, and ' +
                  'sign in with the passkey or certificate on it. Per ' +
                  'realm, like every setting.' },
+  // ASVS 5.0.0 8.4.2 (rcbj: "build it, but leave off by default"): the
+  // auto-arm window, evaluated at read time against the instant
+  // `common/admin_device_requirement.ts` records; no job, no timer.
+  { key: 'devices.adminRequirementArmAfterDays', group: 'Devices',
+    label: 'Arm the administrators\' device requirement after (days)',
+    env: 'STS_DEVICES_ADMIN_REQUIREMENT_ARM_AFTER_DAYS', type: 'int',
+    dflt: 0, min: 0, max: 365, runtime: true,
+    description: '0 (THE DEFAULT) IS OFF: the administrators\' ' +
+                 'compliant-device requirement ' +
+                 '(devices.requireCompliantDeviceForAdmin) arms only when ' +
+                 'a console administrator first signs in from a compliant ' +
+                 'device, so a realm where nobody does never enforces it. ' +
+                 'Above 0, while the requirement is in force and not yet ' +
+                 'armed, the first console administrator admitted starts ' +
+                 'a window of this many days, and when it closes the ' +
+                 'requirement arms whether or not anybody has proven a ' +
+                 'compliant device; Directory > Devices shows the time ' +
+                 'left. Register and mark a compliant device for each ' +
+                 'administrator first: the way back in for a realm it ' +
+                 'locks out is the deployment\'s management credential (a ' +
+                 'program, which the rule never asks) through /admin-api, ' +
+                 'marking a device compliant or setting ' +
+                 'devices.requireCompliantDeviceForAdmin to off. Set back ' +
+                 'to 0 before the window closes, nothing arms; once armed, ' +
+                 'it stays armed. Per realm, like every setting.' },
   { key: 'devices.compliantDeviceAttested', group: 'Devices',
     label: 'A compliant device must also be attested',
     env: 'STS_DEVICES_COMPLIANT_DEVICE_ATTESTED', type: 'bool', dflt: false,
@@ -9187,6 +9273,39 @@ const SETTINGS = [
                  'pki.ca-renew renews it, at most half its lifetime. A CA ' +
                  'cannot outlive its parent, so one whose parent expires ' +
                  'first waits for the parent\'s renewal.' },
+
+  // THE CA KEYS IN THE HSM BY DEFAULT WHEN THERE IS ONE (ASVS 5.0.0 13.3.3,
+  // item 2 of the plan rcbj approved, 2026-11-30): the Root, every
+  // Intermediate and every Issuing CA — which sign the CRLs and OCSP answers
+  // too — are made in keys.signingKeyToken's token where one is open and the
+  // keystore persists. They sign a handful of times an hour, so the HSM's
+  // latency costs nothing. HSM stays opt-in (rcbj: never required by
+  // default): with no token, `auto` is software and nothing changes. A key
+  // already held is never moved by this setting (common/pki.js,
+  // `rekeyCaIntoHsm()`).
+  { key: 'pki.caKeysInHsm', group: 'PKI',
+    label: 'Make the CA keys in the HSM',
+    env: 'STS_PKI_CA_KEYS_IN_HSM', type: 'enum',
+    enumValues: ['auto', 'on', 'off'], dflt: 'auto', runtime: true,
+    perProcess: true,
+    description: 'Where a NEW certificate authority key is made: the Root, ' +
+                 'each Intermediate and each Issuing CA, the keys that also ' +
+                 'sign this service\'s CRLs and OCSP answers. **`auto` makes ' +
+                 'them in the HSM when one is configured** ' +
+                 '(keys.signingKeyToken names a token this process opened, ' +
+                 'and the keystore persists, as in product mode) and in ' +
+                 'software otherwise; `on` requires the HSM and refuses to ' +
+                 'build a CA without it (STS-PKI-0313); `off` keeps them in ' +
+                 'software. In the HSM a CA key is sensitive, cannot be ' +
+                 'extracted, may only sign, and signs off the event loop. A ' +
+                 'post-quantum or hybrid CA key, and a key the module cannot ' +
+                 'make, stays in software (STS-PKI-0314). A CA key already ' +
+                 'held is NOT moved when this changes: re-key it into the ' +
+                 'HSM on /admin/pki (POST /admin-api/pki/rekey-ca-into-hsm). ' +
+                 'Every process and cluster node needs the same token. ' +
+                 'Token-signing, TLS, Kerberos and data keys are not ' +
+                 'affected (keys.signingKeyStore is the token-signing keys\' ' +
+                 'setting).' },
 
   { key: 'pki.maxStoredObjects', group: 'PKI',
     label: 'Certificates and keys the workbench store keeps, per realm',
@@ -18948,6 +19067,29 @@ const SETTINGS = [
                  'turns enforcement on in development too. The RULES are ' +
                  'the issuance policy\'s, in ou=policies — this switches ' +
                  'only whether a risk Deny is kept.' },
+  // ASVS 5.0.0 8.4.2 (rcbj: "build it, but leave off by default"): the
+  // built-in role-issuance policy's `risk-protected-refuse` rule, switched
+  // by the `urn:sts:xacml:risk-policy` bag the issuance PEP sends.
+  { key: 'risk.refuseProtectedHighWithoutStepUp', group: 'Risk',
+    label: 'Refuse a HIGH-risk administrator who holds no second factor',
+    env: 'STS_RISK_REFUSE_PROTECTED_HIGH_WITHOUT_STEP_UP', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'OFF BY DEFAULT. The applications the issuance policy ' +
+                 'says risk may never lock out (the role-issuance ' +
+                 'template\'s neverLockOut, the admin console by default) ' +
+                 'are stepped up rather than refused at HIGH or MEDIUM ' +
+                 'risk, and a person who holds no second factor to step up ' +
+                 'with is PERMITTED with an alarm (STS-RISK-0038). On, an ' +
+                 'authentication at HIGH risk for one of those applications ' +
+                 'by a person who holds no second factor is REFUSED ' +
+                 'instead (STS-RISK-0058); MEDIUM keeps the alarm. Enrol a ' +
+                 'second factor for every administrator before turning it ' +
+                 'on: the way back in for an administrator it refuses is ' +
+                 'the deployment\'s management credential (a program, ' +
+                 'which no risk rule asks) through /admin-api. Enforced ' +
+                 'where risk is (product, or risk.enforceInDevelopment). ' +
+                 'An operator\'s own issuance policy must state the rule ' +
+                 'itself. Per realm, like every setting.' },
 
   { key: 'risk.standingValidMinutes', group: 'Risk',
     label: 'A person\'s standing answers for (minutes)',

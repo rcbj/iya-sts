@@ -42,6 +42,19 @@
 //                                 counted at 0, none due — reads no sealed
 //                                 table at all (#623).
 //
+// AND ONE FOR USAGE (ASVS 5.0.0 11.3.4, 2026-11-30):
+//
+//   `keys.data-key-usage-rotate`  hourly, and queued by the keystore the
+//                                 moment a reservation takes a current
+//                                 AES-GCM key past three quarters of
+//                                 `keys.dataKeyMaxEncryptions`. Rotates every
+//                                 such key with no successor, exactly as the
+//                                 yearly rotation does (`keystore.js`,
+//                                 *ENCRYPTIONS PER DATA KEY*). On wherever
+//                                 data keys are stored, whatever
+//                                 `keys.dataKeyRotationDays` says: a bound on
+//                                 a key's use is not a schedule to turn off.
+//
 // AND TWO MORE SINCE P5:
 //
 //   `keys.data-key-count`         daily, and by hand. Counts the values
@@ -56,12 +69,17 @@
 //                                 it. Refused (STS-KEYS-0104) where the key is
 //                                 read into the process: its successor is
 //                                 bytes an operator has to supply.
-//   `keys.kek-age`                daily, off unless keys.kekMaxAgeDays is
-//                                 above 0. Rotates a KMS key that exposes
+//   `keys.kek-age`                daily (keys.kekMaxAgeDays, 365 by default; 0 is
+//                                 off). Rotates a KMS key that exposes
 //                                 rotate once this process has seen that
-//                                 key for that many days. A key read into
-//                                 the process, and a PKCS#11 key, are left
-//                                 and the run logs STS-KEYS-0219.
+//                                 key for that many days — unless the KMS
+//                                 says its current material is younger than
+//                                 that (another node or cell, the KMS's own
+//                                 schedule or an operator rotated it), when
+//                                 the clock restarts from that date instead
+//                                 (2026-11-30). A key read into the process,
+//                                 and a PKCS#11 key, are left and the run
+//                                 logs STS-KEYS-0219.
 //
 // WHERE NOTHING IS STORED THERE IS NOTHING TO DO. In development mode, and
 // anywhere the key-encryption key does not outlive the process, a DEK is
@@ -79,6 +97,7 @@ import helpers = require('./helpers');
 import config = require('./config');
 import errorCodes = require('./error_codes');
 import InstanceSlot = require('./instance_slot');
+import crypto = require('./crypto');
 
 type Json = any;
 
@@ -94,6 +113,8 @@ const ROTATE_NOW_JOB = 'keys.data-key-rotate-now';
  * The hourly re-encryption and destruction job's id.
  */
 const REENCRYPT_JOB = 'keys.data-key-reencrypt';
+// A key rotated before its encryptions reach their bound (ASVS 11.3.4).
+const USAGE_ROTATE_JOB = 'keys.data-key-usage-rotate';
 // What is sealed under each data key, counted once a day and by hand (#391 P5).
 const COUNT_JOB = 'keys.data-key-count';
 // The key-encryption key rotated in its key management service, by hand.
@@ -103,6 +124,13 @@ const KEK_AGE_JOB = 'keys.kek-age';
 const KEK_AGE_KEY = 'current';
 const HOUR_MS = 3600000;
 const DAY_MS = 86400000;
+// THE AGE JOB'S DUE DATE IS SPREAD BY UP TO THREE DAYS PER CELL AND REALM
+// (the review of #2347). Two cells that first saw one multi-region key on
+// the same day would otherwise both find it due on the same day, and an AWS
+// on-demand rotation is asynchronous: the second asks ListKeyRotations
+// minutes after the first started and sees nothing finished. A fixed hash
+// of the cell and realm, so a cell's due day never moves between runs.
+const KEK_JITTER_MAX_MS = 72 * HOUR_MS;
 // How many rows of each table one pass re-seals per DEK. A pass that leaves
 // rows behind is followed by the next, an hour later; the bound keeps one
 // pass from holding a database connection for minutes.
@@ -158,6 +186,10 @@ class DataKeyRotation {
    * The module's `REENCRYPT_JOB`.
    */
   static readonly REENCRYPT_JOB = REENCRYPT_JOB;
+  /**
+   * The module's `USAGE_ROTATE_JOB` (ASVS 5.0.0 11.3.4).
+   */
+  static readonly USAGE_ROTATE_JOB = USAGE_ROTATE_JOB;
   /**
    * The re-encryption job's interval while the directory's data-key index is
    * still being built (#618).
@@ -312,6 +344,63 @@ class DataKeyRotation {
                       'rotated by hand' };
   }
 
+  /**
+   * Rotates every current AES-GCM data key whose reserved encryptions have
+   * passed three quarters of `keys.dataKeyMaxEncryptions` and that has no
+   * successor (ASVS 5.0.0 11.3.4).
+   *
+   * @param ctx - the scheduler's run context
+   * @returns `{ rotated }`, the number of new DEKs
+   */
+  rotateUsageDue(ctx: Json): Json {
+    const { log, keystore } = this.deps;
+    log.debug("Entering DataKeyRotation.rotateUsageDue().");
+    const due: Json[] = keystore().usageDue();
+    let rotated: Json[] = [];
+    for (const one of due) {
+      const done = keystore().rotateDeks({ scope: one.scope, realm: one.realm,
+                                           cls: one.cls, reason: 'usage' });
+      if (done.ok) {
+        rotated = rotated.concat(done.rotated);
+      }
+    }
+    if (rotated.length) {
+      this.recordRotation(rotated, 'usage', '', ctx);
+    }
+    log.debug("Leaving DataKeyRotation.rotateUsageDue(). " + rotated.length +
+              ".");
+    return { rotated: rotated.length,
+             summary: rotated.length + ' data encryption key(s) rotated ' +
+                      'before their encryptions reached ' +
+                      'keys.dataKeyMaxEncryptions' };
+  }
+
+  /**
+   * Queues a run of `keys.data-key-usage-rotate` for a key the keystore saw
+   * pass its high-water mark: one queued run, whatever asks (the
+   * scheduler's "already queued" match), and the leader rotates.
+   *
+   * @param key - `{ id, scope, realm, cls, reserved, bound }`, for the log
+   * @returns the scheduler's answer
+   */
+  requestUsageRotation(key: Json): Json {
+    const { log, scheduler } = this.deps;
+    log.debug("Entering DataKeyRotation.requestUsageRotation().");
+    const off = this.offReason();
+    if (off) {
+      log.debug("Leaving DataKeyRotation.requestUsageRotation(). Off.");
+      return { ok: false, errorCode: 'STS-KEYS-0100', status: 400,
+               why: 'Nothing to rotate: ' + off + '.' };
+    }
+    const answer = scheduler().requestRun(USAGE_ROTATE_JOB, {
+      requestedBy: '', via: 'keys.dataKeyMaxEncryptions (' +
+        String((key && key.id) || '') + ')', channel: 'scheduler',
+      automatic: true });
+    log.debug("Leaving DataKeyRotation.requestUsageRotation(). " +
+              (answer.ok ? answer.runId : answer.why));
+    return answer;
+  }
+
   // One audit row per act, however many keys it moved; the ids and slots are
   // in the detail and never a key.
   private recordRotation(rotated: Json[], reason: string, by: string,
@@ -386,6 +475,12 @@ class DataKeyRotation {
                             'STS-KEYS-0099');
     }
     const superseded: Json[] = ks.supersededDeks();
+    // THE ENCRYPTIONS THE RE-SEAL MAKES, RESERVED FIRST (ASVS 5.0.0
+    // 11.3.4) under the current key of every slot it re-seals into: a seal
+    // past them is refused and its value waits for the next pass.
+    if (superseded.length && typeof ks.reserveForSlots === 'function') {
+      await ks.reserveForSlots(superseded);
+    }
     if (!superseded.length) {
       log.debug("Leaving DataKeyRotation.reencrypt(). Nothing superseded.");
       return { superseded: 0, ownRows: ownRows, resealed: 0, destroyed: 0,
@@ -884,11 +979,85 @@ class DataKeyRotation {
                         'time; the clock starts now' };
     }
     const age = at - Number(seen.seenAt);
-    if (!(age >= days * DAY_MS)) {
+    const jitter = this.kekDueJitterMs();
+    if (!(age >= days * DAY_MS + jitter)) {
       log.debug("Leaving DataKeyRotation.kekAge(). Not due.");
       return { rotated: false, refused: false,
                summary: 'the key-encryption key has not reached ' +
                         'keys.kekMaxAgeDays' };
+    }
+    // ANY ROTATION RESTARTS THE CLOCK (2026-11-30). Before rotating, ask
+    // the key management service what it knows: when the key's current
+    // material was made (another cell's rotation — an AWS multi-region key
+    // rotates through its primary and its id, so the fingerprint, never
+    // changes — the KMS's own schedule, an operator's), whether a rotation
+    // is still under way (AWS's on-demand rotation is asynchronous, and
+    // ListKeyRotations lists only finished ones), and whether the KMS
+    // rotates the key itself no less often than keys.kekMaxAgeDays. A
+    // read that fails is logged and the rotation goes ahead as due.
+    let facts: Json = { last: null, inProgressSince: null,
+                        scheduleDays: null, scheduleError: '' };
+    try {
+      if (typeof ks.kekRotationFacts === 'function') {
+        facts = (await ks.kekRotationFacts()) || facts;
+      } else if (typeof ks.kekLastRotated === 'function') {
+        facts = Object.assign({}, facts,
+                              { last: await ks.kekLastRotated() });
+      }
+    } catch (e) {
+      log.warn(errorCodes.tag('STS-KEYS-0221') + 'keys: the key ' +
+               'management service did not say when the key-encryption ' +
+               'key was last rotated (' +
+               ((e && (e as Error).message) || String(e)) + '); it is ' +
+               'treated as due.');
+    }
+    const instant = function (v: Json): number | null {
+      return typeof v === 'number' && Number.isFinite(v) ? v : null;
+    };
+    const last = instant(facts.last);
+    const started = instant(facts.inProgressSince);
+    if (facts.scheduleError) {
+      log.warn(errorCodes.tag('STS-KEYS-0222') + 'keys: the key ' +
+               'management service did not say whether it rotates the ' +
+               'key-encryption key on its own (' + facts.scheduleError +
+               '); it is treated as not doing so.');
+    }
+    if (started !== null) {
+      const since = Math.min(started, at);
+      store.set(KEK_AGE_KEY, { fingerprint: fingerprint, seenAt: since });
+      log.debug("Leaving DataKeyRotation.kekAge(). Rotation in progress.");
+      return { rotated: false, refused: false, inProgress: true,
+               summary: 'a rotation of the key-encryption key has been in ' +
+                        'progress in its key management service since ' +
+                        new Date(since).toISOString() + '; the clock ' +
+                        'starts from then' };
+    }
+    if (last !== null && at - last < days * DAY_MS) {
+      const since = Math.min(last, at);
+      store.set(KEK_AGE_KEY, { fingerprint: fingerprint, seenAt: since });
+      log.debug("Leaving DataKeyRotation.kekAge(). Rotated elsewhere.");
+      return { rotated: false, refused: false,
+               summary: 'the key-encryption key was rotated in its key ' +
+                        'management service at ' +
+                        new Date(since).toISOString() + '; the clock ' +
+                        'starts from then' };
+    }
+    const scheduleDays = instant(facts.scheduleDays);
+    if (scheduleDays !== null && scheduleDays > 0 && scheduleDays <= days) {
+      // The KMS rotates the key itself, no less often than asked: leave it
+      // to the KMS rather than racing its schedule (two rotations a few days
+      // apart, and on AWS a capped on-demand rotation spent). The clock is
+      // restarted from the last rotation, so the next run asks again.
+      const since = last !== null ? Math.min(last, at) : at;
+      store.set(KEK_AGE_KEY, { fingerprint: fingerprint, seenAt: since });
+      log.debug("Leaving DataKeyRotation.kekAge(). Left to the KMS.");
+      return { rotated: false, refused: false, leftToProvider: true,
+               summary: 'the key management service rotates the ' +
+                        'key-encryption key itself every ' +
+                        Math.round(scheduleDays) + ' day(s), no longer ' +
+                        'than keys.kekMaxAgeDays; rotation is left to it' +
+                        (last !== null ? ' (last rotated ' +
+                         new Date(last).toISOString() + ')' : '') };
     }
     const refused = {
       rotated: false, refused: true,
@@ -933,10 +1102,51 @@ class DataKeyRotation {
       next = String(seen.fingerprint || '');
     }
     store.set(KEK_AGE_KEY, { fingerprint: next, seenAt: at });
+    if (done.inProgress) {
+      // Another cell's or node's rotation is still running (AWS's
+      // ConflictException): that is the rotation, so the clock restarts
+      // and nothing is logged.
+      log.debug("Leaving DataKeyRotation.kekAge(). Already rotating.");
+      return { rotated: false, refused: false, inProgress: true,
+               summary: 'the key-encryption key is already being rotated ' +
+                        'in its key management service; the clock starts ' +
+                        'now' };
+    }
     log.debug("Leaving DataKeyRotation.kekAge(). Rotated.");
     return { rotated: true, refused: false,
              summary: 'the key-encryption key was rotated' +
                       (done.version ? ' to version ' + done.version : '') };
+  }
+
+  /**
+   * How far past keys.kekMaxAgeDays this cell and realm's age job waits:
+   * 0 to 72 hours, fixed by a SHA-256 of the cell's id (`cells.id`, empty
+   * in a single-cell deployment) and the realm's, so cells sharing one key
+   * are not all due on the same day (the review of #2347).
+   *
+   * @returns the delay in milliseconds
+   */
+  kekDueJitterMs(): number {
+    const { log, config, realms } = this.deps;
+    log.debug("Entering DataKeyRotation.kekDueJitterMs().");
+    let cell = '';
+    let realm = '';
+    try {
+      cell = String(config.value('cells.id') || '');
+      const r = realms();
+      realm = r && typeof r.currentId === 'function' ?
+        String(r.currentId() || '') : '';
+    } catch (e) {
+      // A missing setting or realm table is "no cell, default realm".
+      log.debug("Caught in DataKeyRotation.kekDueJitterMs(): " +
+                ((e && (e as Error).message) || e));
+    }
+    const hex = String(crypto.digest('sha256',
+      Buffer.from('sts kek-age jitter\n' + cell + '\n' + realm, 'utf8'),
+      'hex'));
+    const out = parseInt(hex.slice(0, 8), 16) % (KEK_JITTER_MAX_MS + 1);
+    log.debug("Leaving DataKeyRotation.kekDueJitterMs().");
+    return out;
   }
 
   /**
@@ -948,6 +1158,9 @@ class DataKeyRotation {
   lifecycleView(): Json {
     const { log, config } = this.deps;
     log.debug("Entering DataKeyRotation.lifecycleView().");
+    const ks = this.deps.keystore();
+    const limits: Json = typeof ks.encryptionLimits === 'function'
+      ? ks.encryptionLimits() : {};
     const view = {
       on: this.offReason() === '',
       offReason: this.offReason(),
@@ -962,8 +1175,14 @@ class DataKeyRotation {
       countOffReason: this.countOffReason(),
       kekRotation: this.kekRotateOffReason() === '',
       kekRotationOffReason: this.kekRotateOffReason(),
-      jobs: [ROTATE_JOB, ROTATE_NOW_JOB, REENCRYPT_JOB, COUNT_JOB,
-             KEK_ROTATE_JOB, KEK_AGE_JOB]
+      // ASVS 5.0.0 11.3.4: how many encryptions one AES-GCM data key may
+      // make, how many a process reserves at once, and where a rotation is
+      // asked for.
+      maxEncryptions: Number(limits.maxEncryptions) || 0,
+      encryptionBlock: Number(limits.encryptionBlock) || 0,
+      usageRotationAt: Number(limits.highWater) || 0,
+      jobs: [ROTATE_JOB, ROTATE_NOW_JOB, USAGE_ROTATE_JOB, REENCRYPT_JOB,
+             COUNT_JOB, KEK_ROTATE_JOB, KEK_AGE_JOB]
     };
     log.debug("Leaving DataKeyRotation.lifecycleView().");
     return view;
@@ -1022,6 +1241,27 @@ class DataKeyRotation {
       },
       run: function (ctx: Json): Json {
         return self.rotateNow(ctx.params || {}, ctx);
+      }
+    });
+    s.register({
+      id: USAGE_ROTATE_JOB,
+      title: 'Data encryption key rotation by use',
+      describe: 'Gives every AES-GCM data encryption key that has three ' +
+                'quarters of keys.dataKeyMaxEncryptions reserved a ' +
+                'successor, before its encryptions reach the bound NIST SP ' +
+                '800-38D sets for random IVs; queued the moment a ' +
+                'reservation passes that mark, and run hourly besides.',
+      owner: 'common/data_key_rotation.ts',
+      kind: 'cluster', scope: 'service',
+      everyMs: function (): number {
+        return HOUR_MS;
+      },
+      off: function (): string {
+        return self.offReason();
+      },
+      manual: true,
+      run: function (ctx: Json): Json {
+        return self.rotateUsageDue(ctx);
       }
     });
     s.register({
@@ -1151,11 +1391,14 @@ export = {
   ROTATE_JOB: ROTATE_JOB,
   ROTATE_NOW_JOB: ROTATE_NOW_JOB,
   REENCRYPT_JOB: REENCRYPT_JOB,
+  USAGE_ROTATE_JOB: USAGE_ROTATE_JOB,
   KEK_AGE_JOB: KEK_AGE_JOB,
   offReason: slot.forward('offReason'),
   scheduleOffReason: slot.forward('scheduleOffReason'),
   rotateDue: slot.forward('rotateDue'),
   rotateNow: slot.forward('rotateNow'),
+  rotateUsageDue: slot.forward('rotateUsageDue'),
+  requestUsageRotation: slot.forward('requestUsageRotation'),
   reencrypt: slot.forward('reencrypt'),
   requestRotation: slot.forward('requestRotation'),
   requestReencryption: slot.forward('requestReencryption'),

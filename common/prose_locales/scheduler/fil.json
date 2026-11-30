@@ -223,6 +223,14 @@
     "en": "a4d23163545ebff6",
     "text": "Nire-rotate ngayon ang bawat nakatagong data encryption key — o ang sa isang realm, o ang sa isang class; patuloy na binubuksan ng mga key na pinalitan nila ang na-seal nila hanggang ito ay muling ma-seal."
   },
+  "sched.jobs.keys.data-key-usage-rotate.title": {
+    "en": "7ecb1bd6aebb9b24",
+    "text": "Pag-rotate ng mga data encryption key ayon sa paggamit"
+  },
+  "sched.jobs.keys.data-key-usage-rotate.describe": {
+    "en": "175a22aa7755a97e",
+    "text": "Binibigyan ng kahalili ang bawat AES-GCM data encryption key na may nakareserbang tatlong-kapat ng keys.dataKeyMaxEncryptions, bago umabot ang mga encryption nito sa hangganang itinakda ng NIST SP 800-38D para sa random na IV; inilalagay sa pila sa sandaling lumampas ang isang reserbasyon sa markang iyon, at pinapatakbo rin bawat oras."
+  },
   "sched.jobs.keys.encryption-key-rotate.title": {
     "en": "519aa9c557fa082b",
     "text": "Pag-rotate ng mga key sa pag-decrypt ng request"

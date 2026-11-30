@@ -1819,6 +1819,10 @@
     "en": "7bda04372c270eb4",
     "text": "TRUE حيث يجوز للشخص تغيير قيمه هو لسمة مخصّصة في بوابة المستخدم. يقتضي ذلك stsAttributePortalVisible. FALSE، أو غائبة، افتراضيًا."
   },
+  "attributes.SCHEMA.attributes.stsAttributeMasked.what": {
+    "en": "cd5f2ac5eec14aa0",
+    "text": "TRUE عندما تعرض وحدة التحكم وبوابة المستخدم قيمة سمة مخصصة مقنّعة، مع زر إظهار، إلى أن يطلب أحد رؤيتها (ASVS 5.0.0 14.2.6). للعرض فقط: تُعيد كل واجهة برمجية القيمة كاملة. FALSE، أو غائبة، افتراضيًا."
+  },
   "attributes.SCHEMA.attributes.stsAttributePolicyPrecedence.what": {
     "en": "aae577af9c4de4d2",
     "text": "أي سياسة سمات مسمّاة تنطبق حيث يسمّي الشخص ومجموعاته عدة سياسات: الأدنى، من 1 إلى 1000."
@@ -2032,8 +2036,8 @@
     "text": "تشفير البريد: ما يُعرض"
   },
   "postLogin.FIELDS.mailPrefer.what": {
-    "en": "98b3aa16d7513d5f",
-    "text": "ما تعرضه الخطوة. either: مفتاح OpenPGP وشهادة S/MIME، ويأتي أولًا النوع الذي يستخدمه الشخص الآن. openpgp: مفتاح OpenPGP وفق RFC 9980 فقط. smime: شهادة S/MIME بخوارزمية ML-KEM فقط، تُرفع (هذا النطاق لا يُصدر شهادة). النوع الذي لا يستطيع النطاق قبوله لا يُعرض أبدًا، ولا يُسأل أحد حيث لا يمكن أيٌّ منهما."
+    "en": "0ea2a72f3b4cdde8",
+    "text": "ما تعرضه الخطوة. either: مفتاح OpenPGP وشهادة S/MIME، ويأتي أولًا النوع الذي يستخدمه الشخص الآن. openpgp: مفتاح OpenPGP وفق RFC 9980 فقط. smime: شهادة S/MIME بخوارزمية ML-KEM فقط، تُلصق في الخطوة (يمكن لتبويب OpenPGP وS/MIME في البوابة إصدار واحدة). النوع الذي لا يستطيع النطاق قبوله لا يُعرض أبدًا، ولا يُسأل أحد حيث لا يمكن أيٌّ منهما."
   },
   "postLogin.FIELDS.mailKeepClassical.unit": {
     "en": "ab51004e9d71a485",
@@ -2168,8 +2172,8 @@
     "text": "شخص لا يُشفَّر بريده إطلاقًا (stsMailEncryption قيمته none أو غير موجودة). leave: لا يُسأل. invite: يُطلب منه تسجيل مفتاح لما بعد الكم، ويمكنه دائمًا التخطي. require: يُسأل، ولا يمكنه التخطي إلا حتى ينقضي الوقت الممنوح."
   },
   "postLogin.SCHEMA.attributes.stsPostLoginMailPrefer.what": {
-    "en": "98b3aa16d7513d5f",
-    "text": "ما تعرضه الخطوة. either: مفتاح OpenPGP وشهادة S/MIME، ويأتي أولًا النوع الذي يستخدمه الشخص الآن. openpgp: مفتاح OpenPGP وفق RFC 9980 فقط. smime: شهادة S/MIME بخوارزمية ML-KEM فقط، تُرفع (هذا النطاق لا يُصدر شهادة). النوع الذي لا يستطيع النطاق قبوله لا يُعرض أبدًا، ولا يُسأل أحد حيث لا يمكن أيٌّ منهما."
+    "en": "0ea2a72f3b4cdde8",
+    "text": "ما تعرضه الخطوة. either: مفتاح OpenPGP وشهادة S/MIME، ويأتي أولًا النوع الذي يستخدمه الشخص الآن. openpgp: مفتاح OpenPGP وفق RFC 9980 فقط. smime: شهادة S/MIME بخوارزمية ML-KEM فقط، تُلصق في الخطوة (يمكن لتبويب OpenPGP وS/MIME في البوابة إصدار واحدة). النوع الذي لا يستطيع النطاق قبوله لا يُعرض أبدًا، ولا يُسأل أحد حيث لا يمكن أيٌّ منهما."
   },
   "postLogin.SCHEMA.attributes.stsPostLoginMailKeepClassical.what": {
     "en": "c8030fa81a2f934d",

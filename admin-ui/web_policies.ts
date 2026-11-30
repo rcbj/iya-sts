@@ -798,6 +798,17 @@ class PoliciesPage {
         '</label><div class="sub">' +
         t.html('consolePolicies.attributes.portalNote') + '</div></td></tr>';
     };
+    // THE MASKED BOX (ASVS 5.0.0 14.2.6): whether the console and the
+    // portal draw this attribute's values masked, with a Show control.
+    const maskedBox = function (prefix, masked) {
+      return '<tr><td>' + t.html('consolePolicies.attributes.masked') +
+        '</td><td><input type="checkbox" id="' + kit.esc(prefix) +
+        'masked" name="masked" value="true"' +
+        (masked ? ' checked' : '') + '> <label for="' + kit.esc(prefix) +
+        'masked">' + t.html('consolePolicies.attributes.maskedBox') +
+        '</label><div class="sub">' +
+        t.html('consolePolicies.attributes.maskedNote') + '</div></td></tr>';
+    };
     const portalState = function (one) {
       return one.portalEditable
         ? t.html('consolePolicies.attributes.portalStateEditable')
@@ -824,6 +835,7 @@ class PoliciesPage {
         'description" name="description" maxlength="1024" size="60" ' +
         'value="' + kit.esc(one.description) + '"></td></tr>' +
         portalBoxes(prefix, one.portalVisible, one.portalEditable) +
+        maskedBox(prefix, one.masked) +
         '</table><p class="sub">' +
         t.html('consolePolicies.attributes.changeFixed') + '</p><p><button>' +
         t.html('consolePolicies.attributes.saveChange') +
@@ -844,6 +856,10 @@ class PoliciesPage {
               ? t.html('consolePolicies.attributes.several')
               : t.html('consolePolicies.attributes.one')) + '</td><td>' +
             kit.esc(one.description) + '</td><td>' + portalState(one) +
+            (one.masked
+              ? '<div class="sub">' +
+                t.html('consolePolicies.attributes.maskedState') + '</div>'
+              : '') +
             '</td><td>' + changeForm(one) +
             '<form method="post" action="/admin/policies" class="inline">' +
             '<input type="hidden" name="action" value="' +
@@ -883,7 +899,8 @@ class PoliciesPage {
       t.html('consolePolicies.attributes.description') + '</label></td><td>' +
       '<input type="text" id="ap-new-description" name="description" ' +
       'maxlength="1024" size="60"></td></tr>' +
-      portalBoxes('ap-new-', false, false) + '</table>' +
+      portalBoxes('ap-new-', false, false) + maskedBox('ap-new-', false) +
+      '</table>' +
       '<p><button>' + t.html('consolePolicies.attributes.define') +
       '</button></p></form>';
     // THE NAMED PROFILES (#1241): each with its precedence, what names it

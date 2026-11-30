@@ -197,13 +197,92 @@ resource "azurerm_key_vault_key" "kek" {
 # and geography can restore. It does NOT carry keyrotationpolicies/read, so
 # /admin/secrets shows an error where the rotation policy would be; the key
 # itself is reported. A custom role of read, wrap, unwrap and rotation
-# policy read would be exact, and is the step to take if that matters.
+# policy read would be exact, and is the step to take if that matters. (The
+# rotation-policy read is now granted on its own, `nodes_kek_rotation_policy`
+# below, which also fills that row.)
 # ---------------------------------------------------------------------------
 resource "azurerm_role_assignment" "nodes_kek" {
   for_each             = local.units
   scope                = azurerm_key_vault_key.kek[local.unit_kek_holder[each.key]].resource_versionless_id
   role_definition_name = "Key Vault Crypto User"
   principal_id         = azurerm_user_assigned_identity.nodes[each.key].principal_id
+}
+
+# ---------------------------------------------------------------------------
+# AND ITS ROTATION, FROM THE SERVICE (`kek_rotation_grant`). The service's
+# daily `keys.kek-age` job (once the key is `keys.kekMaxAgeDays` old) and the
+# console's *Rotate the key-encryption key* call keystore.rotateKek(), which
+# for `azure-keys` is ONE call (common/secrets.js): KeyClient.rotateKey, the
+# REST `POST {vault}/keys/{name}/rotate`, whose data action is
+# `Microsoft.KeyVault/vaults/keys/rotate/action`. Crypto User does not carry
+# it; Crypto Officer does, with keys/delete, purge and the rotation policy's
+# write. So a custom role of that ONE data action, assigned on the key — the
+# scope Crypto User is assigned at — to every unit's nodes. The new version
+# takes the key's own type, size and key_opts; every data key under the old
+# version is then re-wrapped with Crypto User's wrapKey. Rotation disables
+# and deletes nothing, so an old version still unwraps until the policy's
+# `expire_after`, and Key Vault unwraps past that too (the header above).
+# The rotation policy above still adds a version a year as well.
+# ---------------------------------------------------------------------------
+# THE TWO ROLES ARE DEFINED WHATEVER THE TOGGLE SAYS, AND NAMED FOR THIS
+# SUBSCRIPTION (the review of #2347). A custom role's name is unique in the
+# TENANT, so two subscriptions applying this foundation with one `name`
+# would collide: the name carries a digest of the subscription id. Only the
+# rotate ASSIGNMENT follows `kek_rotation_grant`.
+#
+# AND THE ROTATION POLICY IS READ, ALWAYS. Before it rotates, `keys.kek-age`
+# asks whether Key Vault rotates the key itself (the policy above, a version
+# a year) no less often than keys.kekMaxAgeDays, and if so leaves rotation
+# to it rather than racing it. `getKeyRotationPolicy` needs
+# `keyrotationpolicies/read`, which Crypto User does not carry (the comment
+# above says what /admin/secrets showed for it), so a second custom role of
+# that one data action is assigned on the key to every unit's nodes,
+# whatever the toggle: a read, and with the rotate grant off it is what lets
+# the job leave rotation to the policy instead of logging STS-KEYS-0219.
+locals {
+  kek_role_suffix = substr(sha1(local.subscription_id), 0, 8)
+}
+
+resource "azurerm_role_definition" "kek_rotator" {
+  name        = "${var.name} key-encryption key rotator ${local.kek_role_suffix}"
+  scope       = "/subscriptions/${local.subscription_id}"
+  description = "iya-sts: rotate the key-encryption key (keystore.rotateKek(), Key Vault rotateKey). Nothing else. Assigned on the key."
+
+  permissions {
+    actions      = []
+    not_actions  = []
+    data_actions = ["Microsoft.KeyVault/vaults/keys/rotate/action"]
+  }
+
+  assignable_scopes = ["/subscriptions/${local.subscription_id}"]
+}
+
+resource "azurerm_role_definition" "kek_rotation_reader" {
+  name        = "${var.name} key-encryption key rotation reader ${local.kek_role_suffix}"
+  scope       = "/subscriptions/${local.subscription_id}"
+  description = "iya-sts: read the key-encryption key's rotation policy (keys.kek-age, Key Vault getKeyRotationPolicy). Nothing else. Assigned on the key."
+
+  permissions {
+    actions      = []
+    not_actions  = []
+    data_actions = ["Microsoft.KeyVault/vaults/keyrotationpolicies/read"]
+  }
+
+  assignable_scopes = ["/subscriptions/${local.subscription_id}"]
+}
+
+resource "azurerm_role_assignment" "nodes_kek_rotate" {
+  for_each           = var.kek_rotation_grant ? local.units : {}
+  scope              = azurerm_key_vault_key.kek[local.unit_kek_holder[each.key]].resource_versionless_id
+  role_definition_id = azurerm_role_definition.kek_rotator.role_definition_resource_id
+  principal_id       = azurerm_user_assigned_identity.nodes[each.key].principal_id
+}
+
+resource "azurerm_role_assignment" "nodes_kek_rotation_policy" {
+  for_each           = local.units
+  scope              = azurerm_key_vault_key.kek[local.unit_kek_holder[each.key]].resource_versionless_id
+  role_definition_id = azurerm_role_definition.kek_rotation_reader.role_definition_resource_id
+  principal_id       = azurerm_user_assigned_identity.nodes[each.key].principal_id
 }
 
 # A cell's nodes read the global vault's secrets: `global-db-app-password`,

@@ -33,6 +33,7 @@
   "thUsedFrom": "啟用時間",
   "thAge": "時長（天）",
   "thValues": "值數量",
+  "thEncryptions": "加密次數",
   "thKeyId": "金鑰 ID",
   "countedAt": "統計於 {when}",
   "noDataKey": "尚未持有任何資料加密金鑰：首次封裝其領域與類別的值時會建立一個。",

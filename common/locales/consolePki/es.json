@@ -406,5 +406,14 @@
   "threeTierView": "La vista de tres niveles de este dominio",
   "threeTierNote": "La raíz, la intermedia de este dominio y su CA emisora <em>application assertion</em> &mdash; que es lo que <code>GET /admin-api/pki</code> ha respondido siempre y lo que necesita RFC 7523. Las demás CA emisoras están en el árbol de arriba.",
   "applications": "Aplicaciones",
-  "people": "Personas"
+  "people": "Personas",
+  "caKeysHeading": "Dónde están las claves de las CA",
+  "caKeysNewInHsm": "Una clave de CA nueva se genera en el HSM (pki.caKeysInHsm es {setting}: {why}). Una clave de CA ya existente se queda donde está hasta que se le dé una clave nueva aquí.",
+  "caKeysNewInSoftware": "Una clave de CA nueva se genera en software (pki.caKeysInHsm es {setting}: {why}). Con un HSM configurado (keys.signingKeyToken) y el ajuste en auto u on, las claves de CA nuevas se generan allí.",
+  "thCaKey": "Clave",
+  "thCaAltKey": "Clave alternativa",
+  "caKeyInHsm": "en el HSM",
+  "caKeyInSoftware": "en software",
+  "rekeyIntoHsm": "Nueva clave en el HSM",
+  "rekeyIntoHsmTip": "Da a esta CA una clave nueva generada en el HSM, no extraíble, mediante su cambio de clave habitual: una CA emisora se vuelve a emitir, la rama de una intermedia se reconstruye y la raíz se sustituye con todas las ramas que cuelgan de ella. La clave antigua no se copia; lo que firmó se sigue verificando con el certificado antiguo."
 }

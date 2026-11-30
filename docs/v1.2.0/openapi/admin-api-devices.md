@@ -166,11 +166,16 @@ Scope: `admin:read`.
 | `decisions` | object |  |  |
 | `decisions.acr` | string |  |  |
 | `decisions.adminDevice` | object |  |  |
+| `decisions.adminDevice.armAfterDays` | number |  |  |
 | `decisions.adminDevice.armed` | boolean |  |  |
 | `decisions.adminDevice.armedAt` | string |  |  |
+| `decisions.adminDevice.armsAt` | string |  |  |
+| `decisions.adminDevice.armsInSeconds` | number |  |  |
 | `decisions.adminDevice.inForce` | boolean |  |  |
 | `decisions.adminDevice.setting` | string |  |  |
 | `decisions.adminDevice.value` | string |  |  |
+| `decisions.adminDevice.windowSetting` | string |  |  |
+| `decisions.adminDevice.windowStartedAt` | string |  |  |
 | `decisions.claim` | string |  |  |
 | `decisions.compliantDeviceAttested` | boolean |  |  |
 | `decisions.expectRegistered` | boolean |  |  |

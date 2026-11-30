@@ -406,5 +406,14 @@
   "threeTierView": "Sfärens trenivåvy",
   "threeTierNote": "Roten, sfärens mellanliggande CA och dess utfärdande CA för <em>application assertion</em> &mdash; vilket är vad <code>GET /admin-api/pki</code> alltid har svarat och vad RFC 7523 behöver. De andra utfärdande CA:erna finns i trädet ovan.",
   "applications": "Applikationer",
-  "people": "Personer"
+  "people": "Personer",
+  "caKeysHeading": "Var CA-nycklarna finns",
+  "caKeysNewInHsm": "En ny CA-nyckel skapas i HSM:en (pki.caKeysInHsm är {setting}: {why}). En CA-nyckel som redan finns stannar där den är tills den får en ny nyckel här.",
+  "caKeysNewInSoftware": "En ny CA-nyckel skapas i mjukvara (pki.caKeysInHsm är {setting}: {why}). Med en konfigurerad HSM (keys.signingKeyToken) och inställningen auto eller on skapas nya CA-nycklar där.",
+  "thCaKey": "Nyckel",
+  "thCaAltKey": "Alternativ nyckel",
+  "caKeyInHsm": "i HSM:en",
+  "caKeyInSoftware": "i mjukvara",
+  "rekeyIntoHsm": "Ny nyckel i HSM:en",
+  "rekeyIntoHsmTip": "Ger denna CA en ny nyckel skapad i HSM:en, som inte kan exporteras, genom dess vanliga nyckelbyte: en utfärdande CA utfärdas på nytt, en mellanliggande CA:s gren byggs om, roten ersätts med varje gren under den. Den gamla nyckeln kopieras inte; det den signerade verifieras fortfarande mot det gamla certifikatet."
 }

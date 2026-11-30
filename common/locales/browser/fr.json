@@ -32,5 +32,11 @@
   "leaving.address": "Adresse",
   "leaving.newTab": "Il s’ouvre dans un nouvel onglet.",
   "leaving.continue": "Continuer",
-  "leaving.cancel": "Annuler"
+  "leaving.cancel": "Annuler",
+  "mask.show": "Afficher",
+  "mask.hide": "Masquer",
+  "mask.showLabel": "Afficher la valeur de {name}",
+  "mask.hideLabel": "Masquer la valeur de {name}",
+  "mask.masked": "Masquée. Appuyez sur Afficher pour la voir.",
+  "mask.refused": "La valeur n’a pas pu être affichée : l’affichage n’a pas été enregistré."
 }

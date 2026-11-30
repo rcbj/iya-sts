@@ -32,5 +32,11 @@
   "leaving.address": "網址",
   "leaving.newTab": "它將在新分頁中開啟。",
   "leaving.continue": "繼續",
-  "leaving.cancel": "取消"
+  "leaving.cancel": "取消",
+  "mask.show": "顯示",
+  "mask.hide": "隱藏",
+  "mask.showLabel": "顯示 {name} 的值",
+  "mask.hideLabel": "隱藏 {name} 的值",
+  "mask.masked": "已隱藏。按「顯示」查看。",
+  "mask.refused": "無法顯示該值：顯示操作未被記錄。"
 }

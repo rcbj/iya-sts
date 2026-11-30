@@ -32,5 +32,11 @@
   "leaving.address": "Dirección",
   "leaving.newTab": "Se abre en una pestaña nueva.",
   "leaving.continue": "Continuar",
-  "leaving.cancel": "Cancelar"
+  "leaving.cancel": "Cancelar",
+  "mask.show": "Mostrar",
+  "mask.hide": "Ocultar",
+  "mask.showLabel": "Mostrar el valor de {name}",
+  "mask.hideLabel": "Ocultar el valor de {name}",
+  "mask.masked": "Oculto. Pulse Mostrar para verlo.",
+  "mask.refused": "No se pudo mostrar el valor: no se registró la revelación."
 }

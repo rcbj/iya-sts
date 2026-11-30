@@ -119,6 +119,22 @@ variable "kek_migrating_from_secret" {
   }
 }
 
+variable "kek_rotation_grant" {
+  description = <<-EOT
+    With kek_provider = "kms": let the task role ROTATE the key-encryption
+    key as well as use it — kms:RotateKeyOnDemand on the key's PRIMARY ARN
+    and nothing else — so the service's daily `keys.kek-age` job (and the
+    console's *Rotate the key-encryption key*) can make new key material
+    once the key is `keys.kekMaxAgeDays` old. False withdraws it: the key
+    then rotates on KMS's own schedule alone (`enable_key_rotation`, a
+    year), which the job reads with GetKeyRotationStatus and leaves
+    rotation to when it is no longer than keys.kekMaxAgeDays — the case
+    with both at their defaults.
+  EOT
+  type        = bool
+  default     = true
+}
+
 # The foundation's key, found by its alias — the primary in the home region,
 # the replica in a cell's — and checked to be what the service will accept,
 # so a plan stops here rather than a node at its first start. The service
@@ -156,6 +172,14 @@ locals {
     [for k in data.aws_kms_key.kek[0].multi_region_configuration[0].primary_key : k.arn],
     [for k in data.aws_kms_key.kek[0].multi_region_configuration[0].replica_keys : k.arn],
   )) : []
+
+  # THE PRIMARY ALONE, for kms:RotateKeyOnDemand (`kek_rotation_grant`,
+  # iam.tf): KMS rotates a multi-region key only through its primary and
+  # copies the new material to every replica, so a replica's ARN would be a
+  # grant nothing can use.
+  kek_primary_arn = local.kek_in_kms ? one([
+    for k in data.aws_kms_key.kek[0].multi_region_configuration[0].primary_key : k.arn
+  ]) : ""
 
   # What every node is told (ecs.tf, `node_environment`; and so the
   # conversion task, conversion.tf). `shared_secret_arns["kek"]` is this

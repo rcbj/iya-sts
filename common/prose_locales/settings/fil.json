@@ -379,6 +379,14 @@
     "en": "7d20bbdadf87a668",
     "text": "Ang isang link sa portal, sa front page, sa reports application o sa console na papunta sa isang site sa labas ng serbisyong ito ay unang nagpapakita kung saan ito pupunta, na may Magpatuloy at Kanselahin. Kapag naka-on, ang link sa isang host na nakapangalan sa Mga host na maaaring tawagan ng serbisyong ito ay nagbubukas nang walang abiso, at ang listahang iyon ay isinusulat sa mga pahinang iyon para mabasa ng browser. Kapag naka-off, ang default, nagtatanong muna ang bawat site sa labas."
   },
+  "security.maskSensitiveValues|label": {
+    "en": "b348c1e0e4552861",
+    "text": "I-mask ang mga sensitibong halaga sa console at sa portal"
+  },
+  "security.maskSensitiveValues|description": {
+    "en": "3cdccc9f4fd84f21",
+    "text": "Naka-on, ang default, ipinapakita ng console at ng user portal ang numero ng telepono, petsa o lugar ng kapanganakan, address ng tahanan, katibayan ng pagkakakilanlan at anumang custom attribute na minarkahang naka-mask bilang mga tuldok na may buton na Ipakita na naglalantad sa iisang halagang iyon. Pinananatili ng pag-mask na wala sa screen ang halaga; hindi nito ito itinatago sa browser, na hawak na ito. Naitatala sa audit log bilang kahilingan, hindi bilang pag-access sa data, ang pagpindot sa Ipakita sa console para sa halaga sa entry ng ibang tao. Naka-off, ipinapakita ang bawat halaga gaya ng dati. Buong halaga ang ibinabalik ng mga API at ng mga export sa alinmang kaso."
+  },
   "security.hstsIncludeSubDomains|label": {
     "en": "1ac0e6ab8c38092f",
     "text": "Ilapat ang HSTS sa mga subdomain"
@@ -2060,8 +2068,8 @@
     "text": "I-rotate ang key-encryption key ng isang key management service pagkatapos ng (mga araw)"
   },
   "keys.kekMaxAgeDays|description": {
-    "en": "2c68f16609c35aa2",
-    "text": "Gaano katagal maaaring gamitin ang kasalukuyang key-encryption key bago ito i-rotate ng araw-araw na trabahong keys.kek-age. Ang 0, ang default, ay iniiwan sa iyo ang rotasyong iyon: ang trabahong keys.kek-rotate-now, o isang bagong key sa keys.kek* at ang luma sa keys.previousKek*. Kapag higit sa 0, ang isang key sa isang key management service na naglalantad ng rotate ay ini-rotate kapag nakita na ito ng prosesong ito nang ganoon karaming araw. Ang key na binasa sa proseso, at ang PKCS#11 key, ay hindi ini-rotate; itinala ng trabaho ang STS-KEYS-0219 at iniiwan ang key. Ang unang pagkakita sa isang key ang nagsisimula ng orasan, at ang matagumpay na rotasyon ay nagsisimula nito muli."
+    "en": "ae0970ce6e395d8d",
+    "text": "Gaano katagal maaaring gamitin ang kasalukuyang key-encryption key bago ito i-rotate ng araw-araw na trabahong keys.kek-age (365 bilang default). Ang 0 ay iniiwan sa iyo ang rotasyong iyon: ang trabahong keys.kek-rotate-now, o isang bagong key sa keys.kek* at ang luma sa keys.previousKek*. Kapag higit sa 0, ang isang key sa isang key management service na naglalantad ng rotate ay ini-rotate kapag nakita na ito ng prosesong ito nang ganoon karaming araw. Ang key na binasa sa proseso, at ang PKCS#11 key, ay hindi ini-rotate; itinala ng trabaho ang STS-KEYS-0219 at iniiwan ang key. Ang unang pagkakita sa isang key ang nagsisimula ng orasan, at ang matagumpay na rotasyon ay nagsisimula nito muli."
   },
   "secrets.allowLocalSecrets|label": {
     "en": "b746acd0225ed6a2",
@@ -2462,6 +2470,22 @@
   "keys.dataKeyActivationLeadSeconds|description": {
     "en": "d27fba1d0f0e1c96",
     "text": "Gaano katagal inilalathala ang na-rotate na data encryption key bago mag-seal ng mga value sa ilalim nito, para hawak na ito ng bawat process at bawat node bago basahin ang anumang sinelyuhan sa ilalim nito. Ibaba lang ito kung saan mas mabilis na umaabot sa bawat process ang change log ng store."
+  },
+  "keys.dataKeyMaxEncryptions|label": {
+    "en": "2f91dab18ffaac76",
+    "text": "Pinakamaraming encryption sa ilalim ng isang AES-GCM data encryption key"
+  },
+  "keys.dataKeyMaxEncryptions|description": {
+    "en": "74ad57cc793b8211",
+    "text": "Ilang value ang maaaring i-seal ng isang AES-GCM data encryption key. Ligtas ang random na 96-bit IV para sa hindi hihigit sa 2^32 encryption sa ilalim ng isang key (NIST SP 800-38D section 8.3), kaya ang default ay kalahati niyon, 2^31, at hindi maitataas ang setting na ito lampas sa 2^32 bawas 2^24, ang puwang para sa ilang value na maaaring i-seal ng isang proseso habang parating pa ang susunod nitong reserbasyon. Bawat proseso ay nagbibilang mula sa mga block ng encryption na inirereserba nito sa store, kaya tama ang bilang sa lahat ng proseso at node. Hinihiling ang rotation kapag nakareserba na ang tatlong-kapat ng hangganan, at lampas sa hangganan ay tinatanggihan ang pag-seal (STS-KEYS-0245) sa halip na gawin ito. Walang walang-limitasyong value. Kapag ibinaba sa ilalim ng nai-seal na ng isang key, tinatanggihan ang bawat pag-seal sa key na iyon hanggang maging aktibo ang kahalili nito, keys.dataKeyActivationLeadSeconds pagkatapos (300 segundo bilang default). Hindi nililimitahan dito ang mga AES-SIV key: matibay ang SIV laban sa maling paggamit."
+  },
+  "keys.dataKeyEncryptionBlock|label": {
+    "en": "0d8d43c5171db28d",
+    "text": "Mga encryption na inirereserba ng isang proseso sa bawat pagkakataon"
+  },
+  "keys.dataKeyEncryptionBlock|description": {
+    "en": "bf38349e62256a79",
+    "text": "Ilang encryption sa ilalim ng isang data encryption key ang inirereserba ng isang proseso sa store nang sabay-sabay, laban sa keys.dataKeyMaxEncryptions. Mas kaunting pagsulat sa row ng data key ang mas malaking block; ang inireserba ng isang proseso at hindi ginamit ay binibilang na nagamit. Hindi kailanman nagrereserba nang sabay-sabay ng higit sa isang ika-animnapu't apat ng hangganan."
   },
   "keys.dataKeyRetireAfterDays|label": {
     "en": "06889c14ac9aa128",
@@ -3851,6 +3875,14 @@
     "en": "de625836b2a5c41f",
     "text": "Kung ang isang TAO ay bibigyan ng credential para sa administrative surface — token para sa admin console, o isang may admin:* scope para sa /admin-api — mula lamang sa sarili niyang (o sa isang application na) compliant na nakarehistrong device, attested din kung saan iyon ang sinasabi ng devices.compliantDeviceAttested (STS-DEVICE-0054). **Naka-on ang `auto` sa product mode at naka-off sa development**; pinipilit ito ng `on` at `off`. Tinatanong sa token endpoint, sa bawat grant at bawat refresh. Hindi kailanman tinatanong ang mga program (client credentials, service account). WALANG LOCKOUT: na-ARM ang kinakailangan sa isang realm sa unang beses na ang isang console administrator ay mabigyan ng ganitong credential mula sa compliant na device; hanggang doon, pinapapasok ang bawat administrator gaya ng dati, at kapag na-arm na ay mananatili itong naka-arm. Magrehistro ng device sa pahinang Devices ng user portal, ipamarka itong compliant sa Directory > Devices o sa iyong device management, at mag-sign in gamit ang passkey o certificate nito. Bawat realm, gaya ng bawat setting."
   },
+  "devices.adminRequirementArmAfterDays|label": {
+    "en": "dd76fa3c24314f95",
+    "text": "I-arm ang kinakailangang device ng mga administrator pagkatapos ng (araw)"
+  },
+  "devices.adminRequirementArmAfterDays|description": {
+    "en": "39b40e774c0fff37",
+    "text": "0 (ANG DEFAULT) AY OFF: ang kinakailangang compliant na device para sa mga administrator (devices.requireCompliantDeviceForAdmin) ay naa-arm lamang kapag unang nag-sign in ang isang administrator ng console mula sa compliant na device, kaya hindi ito kailanman ipinapatupad sa isang realm kung saan walang gumagawa nito. Kapag higit sa 0, habang ipinapatupad ang kinakailangan at hindi pa naka-arm, sinisimulan ng unang administrator ng console na pinapasok ang isang window ng ganoong karaming araw, at pagsara nito ay naa-arm ang kinakailangan, may nagpatunay man o wala ng compliant na device; ipinapakita ng Directory > Devices ang natitirang oras. Magrehistro at magmarka muna ng compliant na device para sa bawat administrator: ang daan pabalik para sa realm na na-lock out ay ang management credential ng deployment (isang programa, na hindi kailanman tinatanong ng panuntunan) sa pamamagitan ng /admin-api, na nagmamarka ng device na compliant o nagtatakda ng devices.requireCompliantDeviceForAdmin sa off. Kapag ibinalik sa 0 bago magsara ang window, walang naa-arm; kapag naka-arm na, nananatili itong naka-arm. Bawat realm, gaya ng bawat setting."
+  },
   "devices.compliantDeviceAttested|label": {
     "en": "90baceaf602a2650",
     "text": "Dapat ding attested ang compliant na device"
@@ -4410,6 +4442,14 @@
   "pki.caRenewalLeadDays|description": {
     "en": "6c9a0f3c0a948b49",
     "text": "Gaano katagal bago mag-expire ang isang Intermediate o Issuing CA ito nire-renew ng pki.ca-renew, hindi lalampas sa kalahati ng buhay nito. Hindi maaaring tumagal ang CA nang lampas sa parent nito, kaya ang CA na unang mag-e-expire ang parent ay naghihintay sa pag-renew ng parent."
+  },
+  "pki.caKeysInHsm|label": {
+    "en": "8c1cc0ae40564df8",
+    "text": "Gawin ang mga susi ng CA sa HSM"
+  },
+  "pki.caKeysInHsm|description": {
+    "en": "11d8e3956e8375bb",
+    "text": "Kung saan ginagawa ang BAGONG susi ng certificate authority: ang Root, bawat Intermediate at bawat Issuing CA, ang mga susing pumipirma rin sa mga CRL at sagot sa OCSP ng serbisyong ito. **Ang `auto` ay gumagawa ng mga ito sa HSM kapag may naka-configure** (pinangangalanan ng keys.signingKeyToken ang token na binuksan ng prosesong ito, at nananatili ang keystore, gaya sa product mode) at sa software kung hindi; hinihingi ng `on` ang HSM at tumatangging bumuo ng CA kung wala ito (STS-PKI-0313); pinananatili ng `off` ang mga ito sa software. Sa HSM, sensitibo ang susi ng CA, hindi mailalabas, pumipirma lamang, at pumipirma sa labas ng event loop. Ang post-quantum o hybrid na susi ng CA, at ang susing hindi kayang gawin ng module, ay nananatili sa software (STS-PKI-0314). HINDI inililipat ang susi ng CA na hawak na kapag binago ito: palitan ang susi nito sa HSM sa /admin/pki (POST /admin-api/pki/rekey-ca-into-hsm). Kailangan ng bawat proseso at bawat node ng cluster ang parehong token. Hindi apektado ang mga susi sa pagpirma ng token, TLS, Kerberos at data (ang keys.signingKeyStore ang setting ng mga susi sa pagpirma ng token)."
   },
   "pki.maxStoredObjects|label": {
     "en": "acb13f6d8764a59e",
@@ -9982,6 +10022,14 @@
   "risk.enforceInDevelopment|description": {
     "en": "e713922edb22033f",
     "text": "Laging IPINAPATUPAD ng product mode ang pinapasya ng issuance policy tungkol sa risk (#62 P3): tinatanggihan ang HIGH na authentication at hinihingan ng step-up ang MEDIUM. NAGMAMASID ang development mode: ginagawa at nire-record ang desisyon, at ang mga role lang ang nagpapasya sa issuance, kaya hindi tinatanggihan ang client na sinusubok dahil tumatakbo ang test nito mula sa bagong address. Ino-on ng On ang pagpapatupad sa development din. Ang mga RULE ay sa issuance policy, sa ou=policies — ang binabago lang nito ay kung pinapanatili ang isang risk Deny."
+  },
+  "risk.refuseProtectedHighWithoutStepUp|label": {
+    "en": "a99e95d31dc92775",
+    "text": "Tanggihan ang administrator na may MATAAS na panganib na walang ikalawang factor"
+  },
+  "risk.refuseProtectedHighWithoutStepUp|description": {
+    "en": "709e3447fed00bc1",
+    "text": "NAKA-OFF BILANG DEFAULT. Ang mga application na sinasabi ng issuance policy na hindi kailanman mala-lock out dahil sa panganib (ang neverLockOut ng role-issuance template, ang admin console bilang default) ay hinihingan ng step-up sa halip na tanggihan sa MATAAS o KATAMTAMANG panganib, at ang taong walang ikalawang factor na magagamit sa step-up ay PINAPAYAGAN nang may alarma (STS-RISK-0038). Kapag naka-on, ang authentication na may MATAAS na panganib para sa isa sa mga application na iyon ng taong walang ikalawang factor ay TINATANGGIHAN sa halip (STS-RISK-0058); pinananatili ng KATAMTAMAN ang alarma. Mag-enroll ng ikalawang factor para sa bawat administrator bago ito i-on: ang daan pabalik para sa tinanggihang administrator ay ang management credential ng deployment (isang programa, na hindi tinatanong ng anumang panuntunan sa panganib) sa pamamagitan ng /admin-api. Ipinapatupad kung saan ipinapatupad ang panganib (product, o risk.enforceInDevelopment). Ang sariling issuance policy ng operator ay dapat magsaad mismo ng panuntunan. Bawat realm, gaya ng bawat setting."
   },
   "risk.standingValidMinutes|label": {
     "en": "3e87d4939f1fec80",
