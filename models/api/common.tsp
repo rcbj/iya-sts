@@ -2440,7 +2440,8 @@ model XacmlPepListenerTuningFields {
   @js(#{`description`:"When it expires, ISO 8601; empty for never."}) `expiresAt`: string;
   @js(#{`description`:"When it was registered, ISO 8601."}) `registeredAt`: string;
   @js(#{`description`:"Where: `portal` or `api`."}) `registeredVia`: string;
-  @js(#{`description`:"The public key, ASCII-armored."}) `armored`: string
+  @js(#{`description`:"The public key, ASCII-armored."}) `armored`: string;
+  @js(#{`description`:"Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it."}) `aead`: boolean
 }
 
 @js(#{`description`:"The person's outstanding registration challenge (#1955): the text to sign with `gpg --clearsign`."}) @hoisted model OpenPgpChallengeView {

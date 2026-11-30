@@ -233,6 +233,19 @@ async function run(t) {
   const oldestGone = auditLog.verifyIntegrity(rows.slice(0, rows.length - 1));
   t.equal(oldestGone.missing.length === 0 && oldestGone.head === 'intact',
           true, 'and the oldest leaving, as the cap does, is not');
+  // The head's own checksum, compared in constant time since 2026-11-30
+  // (ASVS 5.0.0 11.2.4): a head whose checksum no longer matches is
+  // reported altered, and an honest one is still intact.
+  const fakeKeyed = keystore.keyedDigest;
+  keystore.keyedDigest = function (label, text) {
+    return label === 'audit-head' ? 'not-the-head-mac'
+      : fakeKeyed(label, text);
+  };
+  t.equal(auditLog.verifyIntegrity(rows).head, 'altered',
+          'a head whose checksum no longer matches is reported altered');
+  keystore.keyedDigest = fakeKeyed;
+  t.equal(auditLog.verifyIntegrity(rows).head, 'intact',
+          'and the honest head is intact again');
   keystore.keyedDigest = realKeyed;
   // A realm id defined again is purged first (2.3.3): a store that refused
   // to purge when the realm was removed must not hand its rows to the new one.

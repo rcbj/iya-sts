@@ -2112,8 +2112,8 @@
     "text": "PIV-nyutfärdande: vad som utfärdas"
   },
   "postLogin.FIELDS.pivTarget.what": {
-    "en": "3ebbad69d34f11b3",
-    "text": "Vad det nya certifikatet gäller. reissue: ett nytt certifikat över en nyckel som kortet skapar på nytt på samma plats, signerat av områdets EST-utfärdande CA. rekey: en postkvantisk nyckel på kortet, som inget PIV-kort kan skapa i dag, så en profil inställd på rekey frågar ingen."
+    "en": "62cd10d46f6184a6",
+    "text": "Vad det nya certifikatet gäller. reissue: ett nytt certifikat över en nyckel som kortet skapar på nytt på samma plats, signerat av områdets EST-utfärdande CA. rekey: en postkvantisk subjektnyckel (ML-DSA eller SLH-DSA) på en signaturplats (9a, 9c eller 9e), intygad av kortet. En plats vars subjektnyckel redan är postkvantisk tillfrågas inte. Plats 9d tillfrågas inte: dess nyckel är en KEM, och en KEM kan inte signera den här registreringens certifikatbegäran."
   },
   "postLogin.SCHEMA.objectClasses.stsPostLoginPolicy.what": {
     "en": "b1a01fe693170513",
@@ -2200,8 +2200,8 @@
     "text": "Hur många dagar innan ett PIV-platscertifikat går ut det är dags att förnya det, där pivTrigger är expiring eller both."
   },
   "postLogin.SCHEMA.attributes.stsPostLoginPivTarget.what": {
-    "en": "3ebbad69d34f11b3",
-    "text": "Vad det nya certifikatet gäller. reissue: ett nytt certifikat över en nyckel som kortet skapar på nytt på samma plats, signerat av områdets EST-utfärdande CA. rekey: en postkvantisk nyckel på kortet, som inget PIV-kort kan skapa i dag, så en profil inställd på rekey frågar ingen."
+    "en": "62cd10d46f6184a6",
+    "text": "Vad det nya certifikatet gäller. reissue: ett nytt certifikat över en nyckel som kortet skapar på nytt på samma plats, signerat av områdets EST-utfärdande CA. rekey: en postkvantisk subjektnyckel (ML-DSA eller SLH-DSA) på en signaturplats (9a, 9c eller 9e), intygad av kortet. En plats vars subjektnyckel redan är postkvantisk tillfrågas inte. Plats 9d tillfrågas inte: dess nyckel är en KEM, och en KEM kan inte signera den här registreringens certifikatbegäran."
   },
   "postLogin.SCHEMA.attributes.stsPostLoginPrecedence.what": {
     "en": "2b5b2ba409912c7d",
@@ -2328,8 +2328,8 @@
     "text": "ett certifikat är aktuellt när en klassisk CA signerade det och områdets EST-utfärdande CA är postkvantisk, eller {{days}} dag(ar) innan det går ut"
   },
   "postLogin.sentences.pivTargetRekey": {
-    "en": "812934151a1711bd",
-    "text": "en postkvantisk nyckel på kortet efterfrågas, som inget PIV-kort kan skapa i dag, så ingen tillfrågas"
+    "en": "1729d6e2ba6859bb",
+    "text": "en postkvantisk subjektnyckel efterfrågas på varje signaturplats vars nyckel fortfarande är klassisk; plats 9d tillfrågas inte, eftersom en nyckelhanteringsnyckel är en KEM och en KEM inte kan signera den här registreringens certifikatbegäran"
   },
   "postLogin.sentences.pivSuperseded": {
     "en": "89b3974d23046244",

@@ -13,6 +13,7 @@
   "userIds": "用户 ID",
   "registered": "注册时间",
   "expires": "过期时间",
+  "notAead": "加密到此密钥的邮件不受 AEAD 保护（该密钥未声明支持 SEIPD 第 2 版）；较新的 OpenPGP 密钥可以启用它。",
   "noKey": "未注册 OpenPGP 密钥。",
   "remove": "删除密钥",
   "wkdHeading": "Web 密钥目录（Web Key Directory）",

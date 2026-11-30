@@ -1234,7 +1234,10 @@ it: 429 `too_many_requests`, `Retry-After`, `STS-REPORT-0062`, and
 `messages` beside `error_description`, which the page draws through
 `refusalSaid()`. A job's status, the lists and the edits are not counted:
 the page polls status while it waits, and must not spend the download's
-budget doing so. `tests/subject_act_budgets.js`.
+budget doing so. A burst bound sits beside the window (ASVS 2.4.2's human
+timing): `report.burstActsPerSubject` (10 in product, 0 in development) in
+`report.burstWindowS` (10 s), the same refusal, asked only while the window
+budget is on. `tests/subject_act_budgets.js`.
 
 An enqueue is refused (`STS-REPORT-0023`, HTTP 429) when the subject
 already has more queued and running jobs than

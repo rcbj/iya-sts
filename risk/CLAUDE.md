@@ -844,6 +844,18 @@ new kind, which a level change would not see.
   plus `unusual` for MEDIUM or above with none of those
   (`alertKindsOf()`). They ride on the assessment as `alerts`, enumerable,
   because the answer may cross `pendingMfa`; `amend()` recomputes them.
+- **A NEW COUNTRY AND A TOR EXIT IGNORE THE LINE** (ASVS 5.0.0 6.3.5,
+  rcbj 2026-11-30: "send an alert for new countries or a new Tor exit").
+  `anyLevelKindsOf()` names them from the same facts — `new-country`, and
+  `anonymiser` only for the `tor-exit` signal, never the reputation or deny
+  lists — as `alertsAnyLevel` beside `alerts`. Below the line `signedIn()`
+  tells those alone, LOW and UNSCORED included; at or above it, every kind.
+  An assessment carrying no `alertsAnyLevel` (a step persisted before it
+  existed) is told as it was. "New" for a Tor exit is the outbox's window,
+  as for every kind: no second detector and no store of its own.
+- **A REFUSED SECOND FACTOR** is not this directory's: `authn.ts`'s
+  `noteSecondFactorRefused()` asks `mail_uses.ts`'s `secondFactorRefused()`
+  (`authn/CLAUDE.md`).
 - **WHEN IT SUCCEEDED** is two places, one per kind of door: `settle()` when
   the session's start hands the assessment and the username in (a door
   that assessed before the session), and the end of `assessNow()` when the

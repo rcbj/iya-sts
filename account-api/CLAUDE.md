@@ -95,7 +95,11 @@ catalogs (not the whole namespace), and the runtime's generic refusal flash
 reads `messages` through `WebSaid`. Reads are not counted. Every write
 counts, refused or not, because what is bounded is work, not guesses. A
 door with its own tighter limit (the delegate search, the signing key)
-keeps it; this budget is beside it. `tests/subject_act_budgets.js`. It answers nothing a
+keeps it; this budget is beside it. **And a burst bound beside the
+window** (ASVS 2.4.2's human timing): `account.burstWritesPerSubject` (20
+in product, 0 in development) in `account.burstWindowS` (10 s), through
+`subjectActShared()`'s `burst`, the same refusal, asked only while the
+window budget is on. `tests/subject_act_budgets.js`. It answers nothing a
 person could not already name by typing a DN. `portal/CLAUDE.md` has the
 rest.
 

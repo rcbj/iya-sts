@@ -291,6 +291,22 @@
     "en": "738a3bd11ca86499",
     "text": "Fönstret som account.writesPerSubject räknas i, i sekunder. Ett fast fönster, som varje hastighetsgräns här."
   },
+  "account.burstWritesPerSubject|label": {
+    "en": "cceee16825f478bd",
+    "text": "Kontoändringar per person i en skur"
+  },
+  "account.burstWritesPerSubject|description": {
+    "en": "8d9c0d54a690e3c7",
+    "text": "Hur många ändringar en inloggad person får göra i sitt eget konto via /account-api i ett fönster på account.burstWindowS, utöver account.writesPerSubject: gränsen för hur snabbt, där den andra är gränsen för hur många. Därutöver avvisas en ändring med 429 och Retry-After under de sekunder som återstår. Den gäller bara medan account.writesPerSubject är på. 0 betyder ingen skurgräns, standardvärdet i utveckling. Produktläget har 20 som standard."
+  },
+  "account.burstWindowS|label": {
+    "en": "9679f9a3ac3d036c",
+    "text": "Skurfönster för kontoändringar (sekunder)"
+  },
+  "account.burstWindowS|description": {
+    "en": "bf2f00b6b8959008",
+    "text": "Fönstret som account.burstWritesPerSubject räknas i, i sekunder. Ett fast fönster, som varje hastighetsgräns här. Ett värde längre än account.writeWindowS räknas som det fönstret."
+  },
   "persistence.allowDefaultDatabasePassword|label": {
     "en": "24634837693652d6",
     "text": "Tillåt ett standardlösenord för databasen i produktläge"
@@ -354,6 +370,14 @@
   "security.outboundAllowedHosts|description": {
     "en": "f1d0447a0b56f74e",
     "text": "Om angivet får en utgående förfrågan som en partner, klient eller anropare kan påverka bara nå dessa värdar. Kommaseparerade: ett exakt namn, eller en inledande punkt för en hel domän, till exempel .example.com. Tomt, standardvärdet, tillåter alla publika värdar. Interna adresser avvisas alltid i produktläge."
+  },
+  "security.leavingNoticeTrustsOutboundHosts|label": {
+    "en": "0edf443619ca0920",
+    "text": "Hoppa över meddelandet om att lämna tjänsten för värdar som den här tjänsten får kontakta"
+  },
+  "security.leavingNoticeTrustsOutboundHosts|description": {
+    "en": "7d20bbdadf87a668",
+    "text": "En länk i portalen, på startsidan, i rapportprogrammet eller i konsolen som går till en webbplats utanför den här tjänsten visar först vart den går, med Fortsätt och Avbryt. På öppnas en länk till en värd som anges i Värdar som den här tjänsten får kontakta utan meddelandet, och listan skrivs in i sidorna så att webbläsaren kan läsa den. Av, standard, frågar varje extern webbplats först."
   },
   "security.hstsIncludeSubDomains|label": {
     "en": "1ac0e6ab8c38092f",
@@ -5655,6 +5679,22 @@
     "en": "fac34881657f2e55",
     "text": "Fönstret som adminApi.writesPerSubject och adminApi.programWritesPerSubject räknas inom, i sekunder. Ett fast fönster, som varje hastighetsgräns här."
   },
+  "adminApi.burstWritesPerSubject|label": {
+    "en": "2ee9cdc4c2a0a1bf",
+    "text": "Ändringar per person i en skur i hanterings-API:t"
+  },
+  "adminApi.burstWritesPerSubject|description": {
+    "en": "c4009616880f21cb",
+    "text": "Hur många ändringar en inloggad administratör får göra via /admin-api (administrationskonsolen inräknad) i ett fönster på adminApi.burstWindowS, utöver adminApi.writesPerSubject: gränsen för hur snabbt, där den andra är gränsen för hur många. Därutöver avvisas en ändring med 429 och Retry-After under de sekunder som återstår. Den gäller bara medan adminApi.writesPerSubject är på, och aldrig ett programs token. 0 betyder ingen skurgräns, standardvärdet i utveckling. Produktläget har 40 som standard."
+  },
+  "adminApi.burstWindowS|label": {
+    "en": "6da5e8ebc1ad2a4a",
+    "text": "Skurfönster för hanterings-API:t (sekunder)"
+  },
+  "adminApi.burstWindowS|description": {
+    "en": "cfb723960118847d",
+    "text": "Fönstret som adminApi.burstWritesPerSubject räknas i, i sekunder. Ett fast fönster, som varje hastighetsgräns här. Ett värde längre än adminApi.writeWindowS räknas som det fönstret."
+  },
   "admin.openWhenEmpty|label": {
     "en": "942c3548bf198f33",
     "text": "Öppen tills bootstrap-administratören loggar in"
@@ -8252,8 +8292,8 @@
     "text": "KDC:ns nyckelalgoritm för PKINIT"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "fef17523c8355749",
-    "text": "Nyckeln som KDC:n signerar sina PKINIT-svar med, certifierad av sfärens Kerberos KDC Issuing CA. En ändring träder i kraft när en process nästa gång skapar sitt KDC-certifikat — vid nästa start, eller en dag innan det aktuella går ut. Ingen postkvantalgoritm erbjuds: ingen PKINIT-klient verifierar en ännu."
+    "en": "53bfebe41d984e57",
+    "text": "Nyckeln som KDC:n signerar sina PKINIT-svar med, certifierad av sfärens Kerberos KDC Issuing CA. En ändring träder i kraft när en process nästa gång skapar sitt KDC-certifikat — vid nästa start, eller en dag innan det aktuella går ut. Standardvärdet förblir ec-p256: ingen utgiven PKINIT-klient verifierar en ML-DSA-signatur ännu, och ett ML-KEM-utbyte under det standardvärdet ger bara konfidentialitet."
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",
@@ -12968,16 +13008,16 @@
     "text": "Inloggningsvarningar"
   },
   "mail.signInAlerts|description": {
-    "en": "2b1f4ddc3568a493",
-    "text": "Meddela en person när en inloggning på kontot lyckas men verkar ovanlig – en enhet eller webbläsare, eller ett land, som personen aldrig har loggat in från, ett anonymiseringsnätverk som Tor, nekade lösenord strax innan, eller en risknivå på eller över mail.signInAlertLevel – med när, ungefär var, med vad och hur, och en länk till personens senaste inloggningar; och när lösenord nekas för kontot så många gånger som inloggningsgränsen tillåter (security.rateLimitPerIdentity under security.rateLimitWindowS), oavsett om någon sedan loggar in. Inget skickas medan säkerhetsmeddelanden är av eller ingen transport är konfigurerad."
+    "en": "3001eba0708b1817",
+    "text": "Meddela en person när en inloggning på deras konto lyckas men ser ovanlig ut – från ett land de aldrig loggat in från tidigare eller från en Tor-utgångsnod, oavsett risknivå; från en enhet eller webbläsare de inte använt tidigare, ett annat anonymiseringsnätverk, efter nekade lösenord eller med en risknivå som är ovanlig för kontot, från och med mail.signInAlertLevel – med när, ungefär var, med vad och hur, och en länk till deras senaste inloggningar; när lösenord nekas för deras konto så många gånger som inloggningsgränsen tillåter (security.rateLimitPerIdentity inom security.rateLimitWindowS), oavsett om någon sedan loggar in; och när en inloggning klarar sin första faktor och dess andra faktor nekas, högst en gång per mail.secondFactorAlertWindowS. Inget skickas medan säkerhetsmeddelanden är avstängda eller ingen transport är konfigurerad."
   },
   "mail.signInAlertLevel|label": {
     "en": "68c0f4fbb242ea3a",
     "text": "Nivå för inloggningsvarningar"
   },
   "mail.signInAlertLevel|description": {
-    "en": "edc21510e7997c0d",
-    "text": "Den lägsta risknivå en lyckad inloggning måste nå för att personen ska meddelas. På LOW meddelas en ny enhet eller ett nytt land oavsett poäng; på MEDIUM, standardvärdet, en inloggning som riskmotorn bedömer som ovanlig; på HIGH bara en som den bedömer mycket sannolikt inte är personens. En inloggning som ingen har tillräcklig historik för att bedöma meddelas bara för det den visar: ett anonymiseringsnätverk eller nekade lösenord."
+    "en": "ce157d34bc43daae",
+    "text": "Den lägsta risknivå en lyckad inloggning måste nå för att en ny enhet, ett annat anonymiseringsnätverk än Tor, nyss nekade lösenord eller en ovanlig risk ska meddelas personen. Vid LOW meddelas de oavsett poäng; vid MEDIUM, standardvärdet, när riskmotorn bedömer inloggningen som ovanlig; vid HIGH bara när den bedömer det som mycket sannolikt att det inte var personen. Ett land personen aldrig loggat in från och en Tor-utgångsnod meddelas på alla nivåer, även för en inloggning utan poäng; ett land är nytt först när personen har risk.minimumHistory inloggningar."
   },
   "mail.signInAlertWindowS|label": {
     "en": "4c8ef34d536096a7",
@@ -12986,6 +13026,14 @@
   "mail.signInAlertWindowS|description": {
     "en": "29547122992cacaf",
     "text": "Hur länge en typ av inloggningsvarning – en ny enhet, ett nytt land, ett anonymiseringsnätverk, nekade lösenord – meddelas en person högst en gång. Utkorgen är registret, så ett fönster längre än mail.retentionS varar bara så länge."
+  },
+  "mail.secondFactorAlertWindowS|label": {
+    "en": "650e98aa0dec11d0",
+    "text": "Varningsfönster för nekad andra faktor (sekunder)"
+  },
+  "mail.secondFactorAlertWindowS|description": {
+    "en": "d82cc19b62015c92",
+    "text": "Hur länge efter att en person har meddelats att en inloggning klarade sin första faktor och nekades vid den andra som ingen ytterligare sådan nekning meddelas: högst ett meddelande i detta fönster, oavsett hur många andra faktorer som nekas, så att den som känner till lösenordet inte kan fylla innehavarens brevlåda. Utkorgen är beviset, så ett fönster längre än mail.retentionS varar bara så länge. Skickas bara medan mail.signInAlerts är på."
   },
   "mail.expiryReminders|label": {
     "en": "a20d0db8172e755d",
@@ -13106,6 +13154,22 @@
   "report.actWindowS|description": {
     "en": "03466784e84b1e2b",
     "text": "Fönstret som report.actsPerSubject räknas i, i sekunder. Ett fast fönster, som varje hastighetsgräns här."
+  },
+  "report.burstActsPerSubject|label": {
+    "en": "9a00a2a35540c1d8",
+    "text": "Rapportkörningar och nedladdningar per person i en skur"
+  },
+  "report.burstActsPerSubject|description": {
+    "en": "68b401a7357ac3d5",
+    "text": "Hur många kostsamma åtgärder en anropare av Reports API får göra i ett fönster på report.burstWindowS, utöver report.actsPerSubject: gränsen för hur snabbt, där den andra är gränsen för hur många. Därutöver avvisas en sådan åtgärd med 429 och Retry-After under de sekunder som återstår. Den gäller bara medan report.actsPerSubject är på. 0 betyder ingen skurgräns, standardvärdet i utveckling. Produktläget har 10 som standard."
+  },
+  "report.burstWindowS|label": {
+    "en": "4a0d8bf9960af13e",
+    "text": "Skurfönster för rapporter (sekunder)"
+  },
+  "report.burstWindowS|description": {
+    "en": "a2c810d0b543ac0b",
+    "text": "Fönstret som report.burstActsPerSubject räknas i, i sekunder. Ett fast fönster, som varje hastighetsgräns här. Ett värde längre än report.actWindowS räknas som det fönstret."
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",

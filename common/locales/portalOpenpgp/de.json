@@ -9,6 +9,7 @@
   "key.expires": "Läuft ab",
   "key.never": "Nie",
   "key.notHardware": "Dieser Dienst kann nicht erkennen, ob sich der Schlüssel auf der OpenPGP-Karte eines Sicherheitsschlüssels oder in einer Datei befindet, und hält daher keines von beidem fest.",
+  "key.notAead": "An diesen Schlüssel verschlüsselte E-Mails sind nicht AEAD-geschützt (der Schlüssel kündigt SEIPD Version 2 nicht an); ein neuerer OpenPGP-Schlüssel kann dies ermöglichen.",
   "key.remove": "Diesen Schlüssel entfernen",
   "register.heading": "OpenPGP-Schlüssel registrieren",
   "register.replaceHeading": "Ihren OpenPGP-Schlüssel ersetzen",

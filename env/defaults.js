@@ -87,6 +87,7 @@ var config = {
     allowUnscopedPeople: false,                                                                                                        // Let a person reach SCIM and Shared Signals with no role
     passwordContextWords: "",                                                                                                          // Words a password may not contain
     outboundAllowedHosts: "",                                                                                                          // Hosts this service may dial
+    leavingNoticeTrustsOutboundHosts: false,                                                                                           // Skip the leaving notice for the hosts this service may dial
     publishBuildInfo: "auto",                                                                                                          // Show the exact build to people who are not administrators
     hstsPreload: false,                                                                                                                // Ask to be on the HSTS preload list
     rateLimitWindowS: 60,                                                                                                              // Rate-limit window (seconds)
@@ -333,7 +334,8 @@ var config = {
 
   // --- Web security ----------------------------------------------------
   account: {
-    writeWindowS: 600  // Account write window (seconds)
+    writeWindowS: 600, // Account write window (seconds)
+    burstWindowS: 10   // Account burst window (seconds)
   },
 
   // --- Persistence -----------------------------------------------------
@@ -955,7 +957,8 @@ var config = {
     authRequired: true,         // Require an access token on /admin-api
     clientSecret: "",           // The management API client's secret; restart to apply
     programWritesPerSubject: 0, // Management API writes per program per window
-    writeWindowS: 600           // Management API write window (seconds)
+    writeWindowS: 600,          // Management API write window (seconds)
+    burstWindowS: 10            // Management API burst window (seconds)
   },
 
   // --- Protocol debugger -----------------------------------------------
@@ -1867,6 +1870,7 @@ var config = {
     signInAlerts: true,                                                         // Sign-in alerts
     signInAlertLevel: "MEDIUM",                                                 // Sign-in alert level
     signInAlertWindowS: 86400,                                                  // Sign-in alert window (seconds)
+    secondFactorAlertWindowS: 3600,                                             // Refused second factor alert window (seconds)
     expiryReminders: true,                                                      // Credential expiry reminders
     expiryReminderDays: "30,7,1",                                               // Credential expiry reminder days
     expiryReminderKinds: "certificate,piv,smime,tls-client,signin-certificate"  // Credentials an expiry reminder names
@@ -1885,6 +1889,7 @@ var config = {
     maxConcurrentPerRealm: 2,   // Report jobs running per realm
     maxConcurrentPerSubject: 1, // Report jobs running per person
     actWindowS: 600,            // Report act window (seconds)
+    burstWindowS: 10,           // Report burst window (seconds)
     artifactRetentionS: 86400,  // How long a report result is kept (seconds)
     jobRetentionS: 604800       // How long a report job row is kept (seconds)
   },

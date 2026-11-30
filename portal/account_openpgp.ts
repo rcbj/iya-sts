@@ -100,10 +100,10 @@ class AccountOpenPgp {
    * @param caller - the signed-in person
    * @returns the view
    */
-  view(caller: AccountCaller): Json {
+  async view(caller: AccountCaller): Promise<Json> {
     const { log } = this.deps;
     log.debug("Entering AccountOpenPgp.view().");
-    const out = AccountOpenPgp.shape(this.deps.openpgpKeys.view(
+    const out = AccountOpenPgp.shape(await this.deps.openpgpKeys.view(
       caller.username));
     // The ML-KEM S/MIME challenge (#2220), the portal's alone.
     out.smimeKemChallenge = this.deps.openpgpKeys.smimeKemChallengeOf(
@@ -161,7 +161,7 @@ class AccountOpenPgp {
       return ctx.refuse(res, 400, 'STS-OPENPGP-0014',
                         'Unknown action "' + action.slice(0, 64) + '". The ' +
                         'actions are: ' + ACTIONS.join(', ') + '.',
-                        { view: this.view(caller) });
+                        { view: await this.view(caller) });
     }
     let done: Json = null;
     try {
@@ -207,7 +207,8 @@ class AccountOpenPgp {
                 ((e && e.message) || e));
       log.debug("Leaving AccountOpenPgp.act(). Threw.");
       return ctx.refuse(res, 500, 'STS-OPENPGP-0025', 'The ' + action +
-                        ' could not be done.', { view: this.view(caller) });
+                        ' could not be done.',
+                        { view: await this.view(caller) });
     }
     if (!done || !done.ok) {
       const code = ctx.errorCodes.codeOf(done) || 'STS-OPENPGP-0025';
@@ -217,13 +218,13 @@ class AccountOpenPgp {
       log.debug("Leaving AccountOpenPgp.act(). Refused " + code + ".");
       return ctx.refuse(res, status, code,
                         (done && (done.errors || [done.error])) ||
-                        ['Refused.'], { view: this.view(caller) });
+                        ['Refused.'], { view: await this.view(caller) });
     }
     const message = AccountOpenPgp.sentence(t, action, done);
     log.debug("Leaving AccountOpenPgp.act(). " + action);
     // `account-api/CLAUDE.md`'s members (*What an answer is*): the
     // sentence, and the page as it now is.
-    const view: Json = this.view(caller);
+    const view: Json = await this.view(caller);
     // The certificate just issued, in this answer's view only (#2220), as
     // `/portal/kerberos` draws a keytab it just made: once.
     if (action === 'smime-kem-issue') {
@@ -342,7 +343,7 @@ class AccountOpenPgp {
         access: 'person', query: OPENPGP_QUERY,
         handler: async function (req, res,
                                  caller: AccountCaller): Promise<unknown> {
-          return ctx.json(res, 200, self.view(caller));
+          return ctx.json(res, 200, await self.view(caller));
         } },
       // THE CALLER'S S/MIME CERTIFICATE, DESCRIBED. The same details view
       // the PIV tab opens, for the certificate on their own entry that mail
