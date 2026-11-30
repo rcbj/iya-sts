@@ -91,7 +91,8 @@ function childMain() {
   const transit = { keys: {}, calls: [] };
   function transitKey(name, type) {
     transit.keys[name] = { type: type || 'aes256-gcm96',
-                           versions: [nodeCrypto.randomBytes(32)] };
+                           versions: [nodeCrypto.randomBytes(32)],
+                           made: [new Date().toISOString()] };
   }
   function gcm(key, plain, ad) {
     const iv = nodeCrypto.randomBytes(12);
@@ -132,12 +133,18 @@ function childMain() {
       transit.calls.push({ op: m[3] ? 'rotate' : m[1], json: json });
       if (m[3]) {
         k.versions.push(nodeCrypto.randomBytes(32));
+        (k.made = k.made || []).push(new Date().toISOString());
         return reply(200, {});
       }
       if (m[1] === 'keys') {
+        // Each version's creation time, as Transit answers it (section M).
+        const made = {};
+        (k.made || []).forEach(function (at, i) {
+          made[String(i + 1)] = at;
+        });
         return reply(200, { data: { name: m[2], type: k.type,
                                     latest_version: k.versions.length,
-                                    keys: {} } });
+                                    keys: made } });
       }
       const ad = json.associated_data
         ? Buffer.from(json.associated_data, 'base64') : null;
@@ -193,22 +200,43 @@ function childMain() {
   }
 
   // ------------------------------------------------------------- AWS KMS
+  // `replica` describes the key as a multi-region REPLICA of a primary in
+  // us-east-1, and `rotations` is what ListKeyRotations answers (section M).
   const kms = { key: nodeCrypto.randomBytes(32), spec: 'SYMMETRIC_DEFAULT',
-                calls: [], empty: {} };
+                calls: [], empty: {}, replica: false, rotations: [],
+                created: new Date(Date.UTC(2020, 0, 1)) };
   function cmd(name) {
     return function (input) { this.name = name; this.input = input; };
   }
   const fakeKmsSdk = {
-    KMSClient: function () {
+    KMSClient: function (opts) {
+      const region = (opts && opts.region) || '';
       this.send = async function (c) {
-        kms.calls.push({ name: c.name, input: c.input });
+        kms.calls.push({ name: c.name, input: c.input, region: region });
+        if (c.name === 'ListKeyRotations') {
+          const page = c.input.Marker ? kms.rotations.slice(1) :
+            kms.rotations.slice(0, 1);
+          return { Rotations: page,
+                   Truncated: !c.input.Marker && kms.rotations.length > 1,
+                   NextMarker: 'm2' };
+        }
         if (c.name === 'RotateKeyOnDemand') {
           return { KeyId: c.input.KeyId };
         }
         if (c.name === 'DescribeKey') {
-          return { KeyMetadata: { KeyId: 'k-1', Arn: 'arn:aws:kms:x:1:key/k-1',
-                                  KeyUsage: 'ENCRYPT_DECRYPT',
-                                  KeySpec: kms.spec, Enabled: true } };
+          const meta = { KeyId: 'k-1', Arn: 'arn:aws:kms:x:1:key/k-1',
+                         KeyUsage: 'ENCRYPT_DECRYPT',
+                         KeySpec: kms.spec, Enabled: true,
+                         CreationDate: kms.created };
+          if (kms.replica && c.input.KeyId === 'k-1') {
+            meta.MultiRegion = true;
+            meta.CreationDate = new Date(Date.UTC(2026, 10, 1));
+            meta.MultiRegionConfiguration = {
+              MultiRegionKeyType: 'REPLICA',
+              PrimaryKey: { Arn: 'arn:aws:kms:us-east-1:1:key/mrk-1',
+                            Region: 'us-east-1' } };
+          }
+          return { KeyMetadata: meta };
         }
         const ctx = Buffer.from(JSON.stringify(c.input.EncryptionContext ||
                                                {}), 'utf8');
@@ -236,7 +264,8 @@ function childMain() {
     EncryptCommand: cmd('Encrypt'),
     DecryptCommand: cmd('Decrypt'),
     GetKeyRotationStatusCommand: cmd('GetKeyRotationStatus'),
-    RotateKeyOnDemandCommand: cmd('RotateKeyOnDemand')
+    RotateKeyOnDemandCommand: cmd('RotateKeyOnDemand'),
+    ListKeyRotationsCommand: cmd('ListKeyRotations')
   };
 
   // ------------------------------------------------------------- CLOUD KMS
@@ -245,7 +274,8 @@ function childMain() {
   // does, the additional authenticated data bound.
   const KEY_NAME = 'projects/p/locations/global/keyRings/r/cryptoKeys/dek';
   const gkms = { versions: [nodeCrypto.randomBytes(32)], primary: 1,
-                 purpose: 'ENCRYPT_DECRYPT', calls: [], empty: {} };
+                 purpose: 'ENCRYPT_DECRYPT', calls: [], empty: {},
+                 made: [Math.floor(Date.now() / 1000)] };
   const fakeGcpKms = {
     KeyManagementServiceClient: function () {
       this.getCryptoKey = async function (r) {
@@ -254,7 +284,11 @@ function childMain() {
                   versionTemplate: { algorithm: 'GOOGLE_SYMMETRIC_ENCRYPTION',
                                      protectionLevel: 'SOFTWARE' },
                   primary: { name: r.name + '/cryptoKeyVersions/' +
-                                   gkms.primary, state: 'ENABLED' } }];
+                                   gkms.primary, state: 'ENABLED',
+                             // A protobuf Timestamp, seconds as a string.
+                             createTime: { seconds: String(
+                               gkms.made[gkms.primary - 1] || 0),
+                                           nanos: 500000000 } } }];
       };
       this.encrypt = async function (r) {
         gkms.calls.push({ op: 'encrypt', r: r });
@@ -271,6 +305,7 @@ function childMain() {
       this.createCryptoKeyVersion = async function (r) {
         gkms.calls.push({ op: 'createCryptoKeyVersion', r: r });
         gkms.versions.push(nodeCrypto.randomBytes(32));
+        gkms.made.push(Math.floor(Date.now() / 1000));
         return [{ name: r.parent + '/cryptoKeyVersions/' +
                         gkms.versions.length, state: 'ENABLED' }];
       };
@@ -309,11 +344,12 @@ function childMain() {
   function akvVersion() {
     const v = 'v' + nodeCrypto.randomBytes(6).toString('hex');
     if (akv.type === 'oct-HSM') {
-      akv.versions.push({ id: v, secret: nodeCrypto.randomBytes(32) });
+      akv.versions.push({ id: v, secret: nodeCrypto.randomBytes(32),
+                          made: new Date() });
     } else {
       const pair = nodeCrypto.generateKeyPairSync('rsa',
         { modulusLength: akv.bits });
-      akv.versions.push({ id: v, pair: pair });
+      akv.versions.push({ id: v, pair: pair, made: new Date() });
     }
   }
   function akvFind(id) {
@@ -343,7 +379,7 @@ function childMain() {
                  keyType: akv.type, key: { n: n },
                  keyOperations: akv.type === 'oct-HSM' ?
                    ['encrypt', 'decrypt'] : ['wrapKey', 'unwrapKey'],
-                 properties: { enabled: true,
+                 properties: { enabled: true, createdOn: cur.made,
                                version: akv.noVersion ? undefined : cur.id } };
       };
     },
@@ -524,6 +560,7 @@ function childMain() {
 
     // ------------------------------------------------------------ B
     transit.keys['dek-key'].versions.push(nodeCrypto.randomBytes(32));
+    transit.keys['dek-key'].made.push(new Date().toISOString());
     await restart();
     await keystore.settleDeks();
     const rotated = rows.get('dek:service:default') || '';
@@ -542,6 +579,13 @@ function childMain() {
          transit.calls.some(function (c) { return c.op === 'rotate'; }),
          'K1. Transit: a rotation from here makes version 3 and re-wraps ' +
          'every data key at once, without a restart', JSON.stringify(kRot));
+    // M1 (2026-11-30): the latest version's creation time, read from the
+    // key's own GET, is when it was last rotated.
+    const tKey = transit.keys['dek-key'];
+    const tLast = await keystore.kekLastRotated();
+    note(tLast === Date.parse(tKey.made[tKey.made.length - 1]),
+         'M1. Transit: the last rotation is the latest version\'s ' +
+         'creation time', String(tLast) + ' ' + JSON.stringify(tKey.made));
     await restart();
     note(keystore.open(v1, 'minted-rows') === 'alpha',
          'K2. and after a restart the values open');
@@ -596,6 +640,61 @@ function childMain() {
          kms.calls.some(function (c) { return c.name === 'RotateKeyOnDemand'; }),
          'K3. AWS KMS: a rotation from here is on demand, behind the same ' +
          'key id, and re-wraps nothing', JSON.stringify(aRot));
+    // M2-M5 (2026-11-30): the newest rotation over two pages, the key's
+    // creation when it was never rotated, and a REPLICA rotated and asked
+    // through its primary with a client for the primary's region.
+    const awsRot = kms.calls.filter(function (c) {
+      return c.name === 'RotateKeyOnDemand';
+    }).pop();
+    note(awsRot && awsRot.input.KeyId === 'k-1' &&
+         awsRot.region === 'us-west-2',
+         'M2. AWS KMS: a key that is not a replica is rotated by its own id ' +
+         'in its own region', JSON.stringify(awsRot));
+    kms.rotations = [];
+    const aCreated = await keystore.kekLastRotated();
+    note(aCreated === kms.created.getTime(),
+         'M3. AWS KMS: a key never rotated was last made at its creation',
+         String(aCreated));
+    kms.rotations = [
+      { KeyId: 'k-1', RotationDate: new Date(Date.UTC(2025, 5, 1)),
+        RotationType: 'AUTOMATIC' },
+      { KeyId: 'k-1', RotationDate: new Date(Date.UTC(2026, 2, 3)),
+        RotationType: 'ON_DEMAND' }];
+    const aLast = await keystore.kekLastRotated();
+    note(aLast === Date.UTC(2026, 2, 3) &&
+         kms.calls.filter(function (c) {
+           return c.name === 'ListKeyRotations' && c.input.Marker === 'm2';
+         }).length === 1,
+         'M4. AWS KMS: the newest RotationDate, across ListKeyRotations\' ' +
+         'pages', String(aLast));
+    kms.replica = true;
+    const before5 = kms.calls.length;
+    const repRot = await keystore.rotateKek();
+    const repLast = await keystore.kekLastRotated();
+    const repCalls = kms.calls.slice(before5);
+    const viaPrimary = repCalls.filter(function (c) {
+      return c.name === 'RotateKeyOnDemand';
+    });
+    const listed = repCalls.filter(function (c) {
+      return c.name === 'ListKeyRotations';
+    });
+    note(repRot.ok && viaPrimary.length === 1 &&
+         viaPrimary[0].input.KeyId === 'arn:aws:kms:us-east-1:1:key/mrk-1' &&
+         viaPrimary[0].region === 'us-east-1' &&
+         /through the primary key in us-east-1/.test(repRot.note) &&
+         listed.length >= 1 && listed.every(function (c) {
+           return c.input.KeyId === 'arn:aws:kms:us-east-1:1:key/mrk-1' &&
+                  c.region === 'us-east-1';
+         }) && repLast === Date.UTC(2026, 2, 3),
+         'M5. AWS KMS: a multi-region REPLICA is rotated, and its rotations ' +
+         'asked, through the PRIMARY with a client for the primary\'s region',
+         JSON.stringify({ rot: repRot, calls: repCalls }));
+    kms.rotations = [];
+    const repCreated = await keystore.kekLastRotated();
+    note(repCreated === kms.created.getTime(),
+         'M5b. AWS KMS: a replica never rotated was last made at the ' +
+         'PRIMARY\'s creation, not the replica\'s', String(repCreated));
+    kms.replica = false;
     // A wrapped data key moved onto another realm's row: its AAD names the
     // realm, so the KMS refuses it and the start stops.
     // The default realm's row is taken away, so the moved copy is the only
@@ -670,6 +769,7 @@ function childMain() {
          gkms.calls.some(function (c) { return c.op === 'decrypt'; }),
          'G3. a restart asks Cloud KMS to unwrap, and the values open');
     gkms.versions.push(nodeCrypto.randomBytes(32));
+    gkms.made.push(Math.floor(Date.now() / 1000));
     gkms.primary = 2;
     await restart();
     await keystore.settleDeks();
@@ -687,6 +787,10 @@ function childMain() {
          /\$3:/.test(gRow3) && !/\$2:/.test(gRow3),
          'K4. Cloud KMS: a rotation from here makes version 3 primary and ' +
          're-wraps every data key under it', JSON.stringify(gRot));
+    const gLast = await keystore.kekLastRotated();
+    note(gLast === gkms.made[2] * 1000 + 500,
+         'M6. Cloud KMS: the last rotation is the primary version\'s ' +
+         'createTime', String(gLast));
     const gMoved = await movedRefusal();
     note(/STS-KEYS-0091/.test(gMoved),
          'G6. a wrapped key moved to another realm\'s row is refused by the ' +
@@ -740,6 +844,10 @@ function childMain() {
          (rows.get('dek:service:default') || '').indexOf('$' + hNew + ':') > 0,
          'K5. Key Vault: a rotation from here makes a new version and ' +
          're-wraps every data key under it', JSON.stringify(hRot));
+    const hLast = await keystore.kekLastRotated();
+    note(hLast === akv.versions[akv.versions.length - 1].made.getTime(),
+         'M7. Key Vault: the last rotation is the current version\'s ' +
+         'createdOn', String(hLast));
     await restart();
     note(keystore.open(h1, 'minted-rows') === 'eta',
          'K6. and after a restart the values open');

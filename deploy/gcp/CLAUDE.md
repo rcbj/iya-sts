@@ -327,6 +327,23 @@ no IAM administration role, so `environment/` cannot make the grant:
   check the key is ENCRYPT_DECRYPT, GOOGLE_SYMMETRIC_ENCRYPTION, with an
   enabled primary, and **`cloudkms.cryptoKeys.get` is not in the encrypter
   role**. Without it the node stops at start with a 403.
+* **since 2026-11-30, `<name>_kek_rotator`** (`kek_rotator`, `kek_rotate`;
+  `kek_rotation_grant`, default true) — a CUSTOM role of exactly
+  `cloudkms.cryptoKeyVersions.create` and `cloudkms.cryptoKeys.update`, bound
+  on the key. `keystore.rotateKek()` makes two calls for `gcp-kms`
+  (`common/secrets.js`): `createCryptoKeyVersion`, then
+  `updateCryptoKeyPrimaryVersion`; it then re-wraps every DEK under the new
+  primary at once. Without it the daily `keys.kek-age` job (365 days by
+  default since #2342) logged STS-KEYS-0219 every day once the key was due.
+  **Before rotating, the job reads the primary version's `createTime`**
+  (`getCryptoKey`, which the viewer role above already allows), so a
+  rotation by `kek_rotation_period`, by another environment's nodes or by an
+  operator restarts its clock instead of being followed by a second one. Custom because no predefined role is narrower than
+  `roles/cloudkms.admin`, which also destroys versions. **What
+  `cryptoKeys.update` gives beyond the rotation**: the key's rotation period,
+  labels and which existing version is primary. None disables or destroys a
+  version, so nothing sealed becomes unreadable. `false` withdraws it; set
+  `STS_KEYS_KEK_MAX_AGE_DAYS=0` on the environments with it.
 
 Nothing project-wide; the GCP cells' accounts get nothing. An environment on
 `secret` holds the two roles on a key it never calls, because the deployer

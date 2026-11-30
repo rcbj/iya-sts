@@ -635,8 +635,19 @@ function childMain() {
       deps.now = function () {
         return clock.t;
       };
+      // The lines the job logs at warn and error, so a run can be shown to
+      // log no STS-KEYS-0219 (2026-11-30).
+      options.logged = [];
+      const realLog = deps.log;
+      deps.log = Object.create(realLog);
+      deps.log.error = function (line) {
+        options.logged.push(String(line));
+      };
+      deps.log.warn = function (line) {
+        options.logged.push(String(line));
+      };
       deps.keystore = function () {
-        return {
+        const ks = {
           kekFingerprint: function () {
             return options.fingerprint;
           },
@@ -655,6 +666,17 @@ function childMain() {
                                      rewrapped: 1 });
           }
         };
+        // What the KMS says of its last rotation, when the case sets it.
+        if (Object.prototype.hasOwnProperty.call(options, 'lastRotated')) {
+          ks.kekLastRotated = function () {
+            options.lastAsked = (options.lastAsked || 0) + 1;
+            if (options.lastRotated instanceof Error) {
+              return Promise.reject(options.lastRotated);
+            }
+            return Promise.resolve(options.lastRotated);
+          };
+        }
+        return ks;
       };
       deps.realms = function () {
         return {
@@ -762,6 +784,63 @@ function childMain() {
          thrown.map.get('current').seenAt === thrownSeen,
          'L6b. a rotation that throws is logged and does not throw',
          JSON.stringify({ due: thrownDue, rotations: thrown.rotations }));
+    // ---- L8-L11 (2026-11-30): any rotation restarts the clock. Due by this
+    // process's sight, the KMS is asked first; a rotation made elsewhere
+    // (another cell through an AWS primary, the KMS's own schedule, an
+    // operator) younger than the age resets the clock to its date, with no
+    // rotate call and no STS-KEYS-0219 — even where this process could not
+    // rotate at all.
+    const elsewhere = { days: 30, clock: { t: 7000 }, map: new Map(),
+                        fingerprint: 'fp-e', can: false, rotations: 0,
+                        lastRotated: null };
+    const elsewhereJob = ageDeps(elsewhere);
+    await elsewhereJob.kekAge();
+    elsewhere.clock.t = 7000 + 30 * DAY;
+    const rotatedAt = 7000 + 20 * DAY;
+    elsewhere.lastRotated = rotatedAt;
+    const reset = await elsewhereJob.kekAge();
+    note(reset.rotated === false && reset.refused === false &&
+         elsewhere.rotations === 0 && elsewhere.lastAsked === 1 &&
+         elsewhere.map.get('current').seenAt === rotatedAt &&
+         elsewhere.map.get('current').fingerprint === 'fp-e' &&
+         !elsewhere.logged.some(function (l) {
+           return l.indexOf('STS-KEYS-0219') >= 0;
+         }),
+         'L8. a rotation made elsewhere, younger than the age, restarts ' +
+         'the clock from its date: no rotate call and no STS-KEYS-0219',
+         JSON.stringify({ reset: reset, row: elsewhere.map.get('current'),
+                          logged: elsewhere.logged }));
+    elsewhere.clock.t = rotatedAt + 29 * DAY;
+    const afterReset = await elsewhereJob.kekAge();
+    note(afterReset.rotated === false && elsewhere.lastAsked === 1,
+         'L9. and the next due date counts from that rotation',
+         JSON.stringify(afterReset));
+    const aged = { days: 30, clock: { t: 9000 }, map: new Map(),
+                  fingerprint: 'fp-o', can: true, rotations: 0,
+                  lastRotated: 9000 - 400 * DAY };
+    const agedJob = ageDeps(aged);
+    await agedJob.kekAge();
+    aged.clock.t = 9000 + 30 * DAY;
+    const agedDue = await agedJob.kekAge();
+    note(agedDue.rotated === true && aged.rotations === 1 &&
+         aged.lastAsked === 1 &&
+         aged.map.get('current').seenAt === aged.clock.t,
+         'L10. a last rotation older than the age is rotated as due',
+         JSON.stringify({ due: agedDue, rotations: aged.rotations }));
+    const unknown = { days: 30, clock: { t: 11000 }, map: new Map(),
+                      fingerprint: 'fp-u', can: true, rotations: 0,
+                      lastRotated: new Error('AccessDeniedException') };
+    const unknownJob = ageDeps(unknown);
+    await unknownJob.kekAge();
+    unknown.clock.t = 11000 + 30 * DAY;
+    const unknownDue = await unknownJob.kekAge();
+    note(unknownDue.rotated === true && unknown.rotations === 1 &&
+         unknown.logged.some(function (l) {
+           return l.indexOf('STS-KEYS-0221') >= 0;
+         }),
+         'L11. a KMS that will not say is logged STS-KEYS-0221 and the key ' +
+         'is rotated as due',
+         JSON.stringify({ due: unknownDue, logged: unknown.logged }));
     const view = rotation.lifecycleView();
     note(view.jobs.indexOf('keys.kek-age') >= 0 &&
          rotation.KEK_AGE_JOB === 'keys.kek-age',

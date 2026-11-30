@@ -206,6 +206,44 @@ resource "azurerm_role_assignment" "nodes_kek" {
   principal_id         = azurerm_user_assigned_identity.nodes[each.key].principal_id
 }
 
+# ---------------------------------------------------------------------------
+# AND ITS ROTATION, FROM THE SERVICE (`kek_rotation_grant`). The service's
+# daily `keys.kek-age` job (once the key is `keys.kekMaxAgeDays` old) and the
+# console's *Rotate the key-encryption key* call keystore.rotateKek(), which
+# for `azure-keys` is ONE call (common/secrets.js): KeyClient.rotateKey, the
+# REST `POST {vault}/keys/{name}/rotate`, whose data action is
+# `Microsoft.KeyVault/vaults/keys/rotate/action`. Crypto User does not carry
+# it; Crypto Officer does, with keys/delete, purge and the rotation policy's
+# write. So a custom role of that ONE data action, assigned on the key — the
+# scope Crypto User is assigned at — to every unit's nodes. The new version
+# takes the key's own type, size and key_opts; every data key under the old
+# version is then re-wrapped with Crypto User's wrapKey. Rotation disables
+# and deletes nothing, so an old version still unwraps until the policy's
+# `expire_after`, and Key Vault unwraps past that too (the header above).
+# The rotation policy above still adds a version a year as well.
+# ---------------------------------------------------------------------------
+resource "azurerm_role_definition" "kek_rotator" {
+  count       = var.kek_rotation_grant ? 1 : 0
+  name        = "${var.name} key-encryption key rotator"
+  scope       = "/subscriptions/${local.subscription_id}"
+  description = "iya-sts: rotate the key-encryption key (keystore.rotateKek(), Key Vault rotateKey). Nothing else. Assigned on the key."
+
+  permissions {
+    actions      = []
+    not_actions  = []
+    data_actions = ["Microsoft.KeyVault/vaults/keys/rotate/action"]
+  }
+
+  assignable_scopes = ["/subscriptions/${local.subscription_id}"]
+}
+
+resource "azurerm_role_assignment" "nodes_kek_rotate" {
+  for_each           = var.kek_rotation_grant ? local.units : {}
+  scope              = azurerm_key_vault_key.kek[local.unit_kek_holder[each.key]].resource_versionless_id
+  role_definition_id = azurerm_role_definition.kek_rotator[0].role_definition_resource_id
+  principal_id       = azurerm_user_assigned_identity.nodes[each.key].principal_id
+}
+
 # A cell's nodes read the global vault's secrets: `global-db-app-password`,
 # which the service looks for in the KEK's vault (the header argues it).
 # The vault holds no other secret.

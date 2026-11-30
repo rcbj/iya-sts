@@ -27,12 +27,22 @@
 # `update` on `transit/encrypt/sts-kek` and `transit/decrypt/sts-kek`, which is
 # how Transit spells "use". That is the key-encryption key with
 # `keys.kekProvider=vault-transit`: it wraps each data encryption key in the
-# store and never leaves it. **NOT `transit/keys/sts-kek/rotate`, nor
-# `…/config`**, for the reason above: a compromised service must not be able
-# to change the key its data is sealed under — or make it exportable or
-# deletable. The key is rotated by an operator, and the console's *Rotate the
-# key-encryption key* answers STS-KEYS-0105 here, as it does on the cloud
-# deployments. `openbao/seed.js` proves all of it with the certificate.
+# store and never leaves it.
+#
+# **AND ITS ROTATION, `update` on `transit/keys/sts-kek/rotate` (2026-11-30)**,
+# so the service's daily `keys.kek-age` job (once the key is
+# `keys.kekMaxAgeDays` old) and the console's *Rotate the key-encryption key*
+# can rotate it. keystore.rotateKek() makes exactly two calls for
+# `vault-transit` (common/secrets.js): `POST transit/keys/sts-kek/rotate`, and
+# `GET transit/keys/sts-kek` for the new `latest_version`, which the read
+# above already allows. Without it the job logged STS-KEYS-0219 every day once
+# the key was due. **Rotation is not the change the paragraph above guards
+# against**: a new version is added and every earlier one still decrypts —
+# only `…/config` (`min_decryption_version`, `exportable`,
+# `deletion_allowed`) can retire a version or let the key out or be deleted.
+# So **NOT `transit/keys/sts-kek/config`**, and no `delete` on the key: a
+# compromised service can add versions, and cannot change which ones open
+# what it sealed. `openbao/seed.js` proves all of it with the certificate.
 # ===========================================================================
 
 path "secret/data/sts" {
@@ -55,6 +65,10 @@ path "transit/encrypt/sts-kek" {
 }
 
 path "transit/decrypt/sts-kek" {
+  capabilities = ["update"]
+}
+
+path "transit/keys/sts-kek/rotate" {
   capabilities = ["update"]
 }
 

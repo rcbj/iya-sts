@@ -92,6 +92,33 @@ run "a_dedicated_kek_with_two_grants_per_environment" {
     ])
     error_message = "the service agents keep `main` and are not on the KEK"
   }
+  assert {
+    condition = toset(google_project_iam_custom_role.kek_rotator[0].permissions) == toset(["cloudkms.cryptoKeyVersions.create", "cloudkms.cryptoKeys.update"]) && length(google_kms_crypto_key_iam_member.kek_rotate) == 3 && alltrue([
+      for e in ["dev", "ci", "testidp"] :
+      google_kms_crypto_key_iam_member.kek_rotate[e].crypto_key_id == google_kms_crypto_key.kek.id &&
+      google_kms_crypto_key_iam_member.kek_rotate[e].role == google_project_iam_custom_role.kek_rotator[0].name &&
+      google_kms_crypto_key_iam_member.kek_rotate[e].member == google_service_account.environment[e].member
+    ])
+    error_message = "each environment's node account may rotate the KEK — exactly the two permissions rotateKek() needs, on that key only"
+  }
+  assert {
+    condition = alltrue([
+      for g in values(google_kms_crypto_key_iam_member.kek_rotate) :
+      !contains([for s in values(google_service_account.cell) : s.member], g.member)
+    ])
+    error_message = "no GCP cell's account may rotate the KEK"
+  }
+}
+
+run "kek_rotation_grant_off" {
+  command = apply
+  variables {
+    kek_rotation_grant = false
+  }
+  assert {
+    condition     = length(google_project_iam_custom_role.kek_rotator) == 0 && length(google_kms_crypto_key_iam_member.kek_rotate) == 0 && length(google_kms_crypto_key_iam_member.kek_nodes) == 6
+    error_message = "use stays, rotation goes"
+  }
 }
 
 run "sub_day_rotation_refused" {
