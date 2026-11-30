@@ -27,6 +27,7 @@
   "login.anonymousTitle": "Continuer en tant que principal anonyme. Le parcours se poursuit et des jetons peuvent être émis, mais la session enregistre que personne ne s’est authentifié ; une application exigeant ALL_AUTHENTICATED_USERS la refusera. Tout ce qui est saisi ci-dessus est ignoré.",
   "login.cancel": "Annuler",
   "login.passkey": "Se connecter avec une clé d’accès",
+  "login.noPasskeyUsePassword": "Pas de clé d’accès ? Connectez-vous avec votre mot de passe.",
   "login.emailCode": "M’envoyer un code de connexion par e-mail",
   "login.emailLink": "M’envoyer un lien de connexion par e-mail",
   "login.noScreen": "Cette application ne permet pas de se connecter sur cet écran. Utilisez l’une des méthodes qu’elle autorise, ci-dessous.",

@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6208** of them, in **58** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6211** of them, in **58** subsystems.
 
 ## Where a code appears
 
@@ -63,7 +63,7 @@ is an ordinary outcome.
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 74
 * [EST (RFC 7030) (`STS-EST`)](#sts-est) — 30
 * [SCEP (RFC 8894) (`STS-SCEP`)](#sts-scep) — 48
-* [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 462
+* [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 465
 * [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 769
 * [SAML 2.0 and SAML 1.1 (`STS-SAML`)](#sts-saml) — 121
 * [WS-Trust (`STS-WSTRUST`)](#sts-wstrust) — 87
@@ -1634,7 +1634,7 @@ Raised from: authn/, common/credentials.ts, common/totp.ts, common/backup_codes.
 | `STS-AUTHN-0203` | An account was disabled and ending what the person held (the global logout) failed; the lock stands and every door refuses them. | none — logged; the disable's reply says what failed |
 | `STS-AUTHN-0204` | A sign-in that demands a security key (a WS-Federation HardwareToken wauth, or OAuth acr_values naming only key aliases) was answered with something else — a one-time code, a recovery code — or the account holds a second factor and no key to present. | HTTP 400 invalid_request, or the sign-in screen again |
 | `STS-AUTHN-0205` | The product-mode bootstrap was given a password through admin.bootstrapPassword that the password policy refuses, so no bootstrap account was created and nobody can sign in. It is NOT replaced with a generated one: the operator set it so that the only way in would not be in a log, and generating one would put a working credential there and leave theirs not working. | none — logged, and the service starts with nobody able to sign in |
-| `STS-AUTHN-0206` | Product mode: a passwordless sign-in named a person who holds no passkey (until #1135, none in the primary role), and the sign-in screen does not enrol one — enrolling there would give the account to whoever claimed the name first. A passkey is added on /portal/keys, by an activation link or by an operator. Development enrols on first use (mode.enrolsKeysOnFirstUse()). | none — the sign-in screen is drawn again with the reason |
+| `STS-AUTHN-0206` | Product mode: a passwordless sign-in named a person who holds no passkey (until #1135, none in the primary role), or a name nobody has, and the sign-in screen does not enrol one — enrolling there would give the account to whoever claimed the name first. Since 2026-11-30 (ASVS 5.0.0 6.3.8) the browser is not told: it is shown a decoy assertion ceremony (credential ids derived from the name), and this code is recorded when the decoy step is answered — a declined ceremony, an assertion or a recovery code, refused as a holder's failed passkey is. A passkey is added on /portal/keys, by an activation link or by an operator. Development enrols on first use (mode.enrolsKeysOnFirstUse()). | none — the passkey step's page again (HTTP 400 from /authn-api), in the sentence any refused passkey gets |
 | `STS-AUTHN-0207` | A hosted surface (the console, the portal or the embedded debugger) could not get the key it signs its private_key_jwt client assertion with: this realm has no certificate authority to issue one, the issue failed, or the key could not be written onto the surface's application entry. The surface cannot authenticate at the token endpoint, so the sign-in or renewal stops (#138). | RFC 7523 section 2.2; OIDC Core section 9 |
 | `STS-AUTHN-0208` | A hosted surface's key was being issued by another process, and neither the key nor an answer from the claim store arrived in time; the sign-in or renewal stops rather than issuing a second key (#138). Since #296 the claim is released when an issuance ends, so this means the issuer is still at work or the store cannot be asked. | none — a refusal of this service's own |
 | `STS-AUTHN-0209` | A hosted surface's application entry declares a token endpoint authentication method the surface does not implement. It implements private_key_jwt, and client_secret_basic or client_secret_post for an entry an operator set so (#138). | RFC 7591 section 2 |
@@ -1912,6 +1912,9 @@ Raised from: authn/, common/credentials.ts, common/totp.ts, common/backup_codes.
 | `STS-AUTHN-0622` | The post-login PIV re-issue step was asked to continue before every slot it asks for had a new certificate: enrol the others, or Skip where the step may still be skipped (#2009). | none (HTTP 400 from /authn-api) |
 | `STS-AUTHN-0623` | The post-login PIV re-issue can no longer be done here: since the step was asked, the realm stopped enrolling every profile it asked for. The held session is started without it: a sign-in is never held for something that cannot be done (#2009). | none (the sign-in goes on) |
 | `STS-AUTHN-0624` | A sign-in logo was not saved: its bytes are a PNG, a JPEG or a WebP image, but the file could not be walked to the end of its image, so its metadata (EXIF, XMP, text chunks) could not be removed. A logo is served to everybody and is kept only cleaned (#2140). | none (a management API refusal, HTTP 400) |
+| `STS-AUTHN-0638` | A one-time code page or act was asked for a passwordless (passkey alone) sign-in step. A one-time code is never a first factor, so it never follows a passkey used in place of a password: the step draws no link to one, and this is the refusal for a hand-made request. (A recovery code may follow one, for a person who holds no password; see STS-AUTHN-0639.) | none (HTTP 400 from /authn-api) |
+| `STS-AUTHN-0639` | A recovery code was posted at a passwordless (passkey alone) sign-in step for a person who holds a password. There a recovery code signs in only a person with no password, on the code alone; somebody with a password gives the code after it. Refused in the words any refused passkey gets, so the answer does not say who holds a password, and no code is compared or spent. | none (HTTP 400 from /authn-api) |
+| `STS-AUTHN-0640` | A wallet presentation answered a passwordless (passkey alone) sign-in step, a decoy one included (ASVS 5.0.0 6.3.8). A wallet is a second factor only after a first factor somebody gave; after a passkey that stood in for the password it would be the only one, and a decoy step never signs anybody in. Refused in the words any refused passkey gets, before anything else is asked. | none (the wallet surface's refusal, HTTP 403) |
 
 ## STS-OAUTH
 
