@@ -221,9 +221,21 @@ function pysaml2Cases(t, pair, verify) {
 function run(t) {
   log.debug("Entering run().");
   const pair = keys();
+  // The element is found and verified AS ITSELF (2026-11-30): a nested
+  // Assertion is not the document's root, and since ASVS 5.0.0 1.5.3 only a
+  // root satisfies `verifyXmlSignature()`. `verifyXmlElementSignature()` is
+  // what federation uses for the assertion it reads, and it serializes the
+  // element with the namespaces in scope where it stood, which is exactly
+  // what these cases are about.
   const verify = function (xml, element) {
-    return crypto.verifyXmlSignature(xml, { element: element,
-                                            certPem: pair.certPem });
+    log.debug("Entering verify().");
+    const doc = new DOMParser().parseFromString(xml, 'text/xml');
+    const found = doc.documentElement.localName === element
+      ? doc.documentElement
+      : doc.getElementsByTagNameNS('*', element)[0];
+    log.debug("Leaving verify().");
+    return crypto.verifyXmlElementSignature(found,
+                                            { certPem: pair.certPem });
   };
   const both = nested(pair, 'xs', 'xs');
   t.check(/PrefixList="xs"/.test(both) &&

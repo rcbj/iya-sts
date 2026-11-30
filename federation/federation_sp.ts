@@ -1559,10 +1559,18 @@ class FederationSp {
     // sites is gone: SAML 1.1's `AssertionID` and SAML 2.0's `ID` are both
     // resolved from the document by the verifier, so a partner's version is no
     // longer something this file has to work out in advance and pass down.
-    const result = stsCrypto.verifyXmlSignature(xml, {
-      element: wanted,
-      certPem: pem
-    });
+    //
+    // **A DOM ELEMENT IS VERIFIED AS ITSELF (2026-11-30, ASVS 5.0.0 1.5.3).**
+    // `xml` may be the very <Assertion> node the caller goes on to read, and
+    // then that node — not the first signed element of its name anywhere in
+    // the Response — is what must carry the signature. A string is verified
+    // at its root (`common/crypto.js`).
+    const result = xml && typeof xml === 'object' && xml.nodeType === 1
+      ? stsCrypto.verifyXmlElementSignature(xml, { certPem: pem })
+      : stsCrypto.verifyXmlSignature(xml, {
+        element: wanted,
+        certPem: pem
+      });
     log.debug("Leaving FederationSp.verifyXmlSignature(). ok=" + result.ok);
     return {
       ok: result.ok,
@@ -8356,7 +8364,10 @@ class FederationSp {
     // signs the response. What is NOT enough is neither. An ENCRYPTED
     // assertion's own signature is inside the ciphertext and is verified on
     // the plaintext; the Response's covers the ciphertext as it arrived.
-    const assertionSig = this.verifyXmlSignature(token.assertionXml, record,
+    // The ASSERTION NODE that is read below, not the first signed <Assertion>
+    // in the document: an unsigned one ahead of (or wrapping) a genuinely
+    // signed one must not be read on the strength of the other's signature.
+    const assertionSig = this.verifyXmlSignature(token.assertion, record,
                                                  'Assertion');
     const responseSig = this.verifyXmlSignature(xml, record, 'Response');
     if (!assertionSig.ok && !responseSig.ok) {
@@ -8708,7 +8719,8 @@ class FederationSp {
     log.debug('consumeWsFedResponse(): the token is a SAML ' + version + ' ' +
         'assertion' + (token.encrypted ? ', decrypted.' : '.'));
 
-    const sig = this.verifyXmlSignature(token.assertionXml, record,
+    // The node that is read, as above (ASVS 5.0.0 1.5.3).
+    const sig = this.verifyXmlSignature(token.assertion, record,
                                         'Assertion');
     if (!sig.ok) {
       log.debug("Leaving FederationSp.consumeWsFedResponse(). The signature " +

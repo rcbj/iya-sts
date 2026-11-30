@@ -13,6 +13,7 @@
   "userIds": "Benutzer-IDs",
   "registered": "Registriert",
   "expires": "Läuft ab",
+  "notAead": "An diesen Schlüssel verschlüsselte E-Mails sind nicht AEAD-geschützt (der Schlüssel kündigt SEIPD Version 2 nicht an); ein neuerer OpenPGP-Schlüssel kann dies ermöglichen.",
   "noKey": "Es ist kein OpenPGP-Schlüssel registriert.",
   "remove": "Schlüssel entfernen",
   "wkdHeading": "Web Key Directory",

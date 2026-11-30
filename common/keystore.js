@@ -5400,8 +5400,9 @@ function kekCanRotate() {
  * its provider, label, version and key reference. Empty when the key is
  * bytes in this process. The digest is not logged.
  *
- * Node's crypto is required inside the function. This module does not
- * depend on it at load (`./crypto` is this service's module).
+ * The digest is `./crypto`'s `sha256Hex()`: rule 3r keeps every hash in that
+ * module (`tests/crypto_centralised.js`), and node's own `crypto` is never
+ * required here.
  *
  * @returns the hex digest, or ''
  */
@@ -5415,8 +5416,7 @@ function kekFingerprint() {
   const id = kekLabel(wk.keyId) || kekLabel(wk.keyRef);
   const text = [kekLabel(wk.provider), kekLabel(wk.label),
                 kekLabel(wk.version), id, kekLabel(wk.name)].join('\n');
-  const digest = require('crypto').createHash('sha256')
-    .update(text, 'utf8').digest('hex');
+  const digest = crypto.sha256Hex(Buffer.from(text, 'utf8'));
   log.debug("Leaving kekFingerprint().");
   return digest;
 }

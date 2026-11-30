@@ -142,6 +142,18 @@ single sign-on consent switches `saml2.ssoConsent`, `saml11.ssoConsent` and
   reading goes on. A program (a `client_credentials` token or a service
   account) is not counted by it, and has its own limit,
   `adminApi.programWritesPerSubject`, which is off unless you set it.
+* **Changes in a burst.** The budgets above could be spent in a few seconds,
+  so a person is also held to human timing (ASVS 5.0.0 2.4.2): 40 changes in
+  ten seconds through `/admin-api` (`adminApi.burstWritesPerSubject`), 20
+  through `/account-api` (`account.burstWritesPerSubject`) and 10 expensive
+  report acts (`report.burstActsPerSubject`), each in its `burstWindowS`.
+  More are answered `429` with `Retry-After` for the seconds left. Both
+  windows count every act, a refused one included, so a client that keeps
+  retrying through a burst refusal also spends its ten-minute budget; that
+  is intended, since what is bounded is attempted work. A burst window set
+  longer than its ten-minute window is counted as that window. A
+  program's writes through `/admin-api` are never held to it, and stay
+  unlimited unless you set `adminApi.programWritesPerSubject`.
 * **Cookie names.** Over TLS, every cookie this service sets is prefixed: `__Host-`,
   or `__Secure-` when it carries a `Domain` (see `authn.cookieDomain`) or a path
   narrower than `/`.
@@ -281,6 +293,19 @@ page's Content Security Policy.
 [Browser requirements](browser-requirements.md) lists the browser features
 those pages need and what a person sees when one is missing (ASVS 5.0.0
 3.1.1).
+
+A link on the portal, the front page, the reports application or the
+console that goes to a site outside this service asks first (ASVS 5.0.0
+3.7.3): a dialog shows the whole address, with **Continue** and **Cancel**.
+This service's own addresses, on any of its listeners, do not ask. Every
+outside site asks by default; to let the hosts this service already trusts
+for outbound requests open without the notice, turn on
+`security.leavingNoticeTrustsOutboundHosts`, which uses the
+`security.outboundAllowedHosts` list and writes that list into those pages.
+A redirect a protocol requires (an authorization response, a SAML or
+WS-Federation binding, a sign-out, a federation partner) is not a link and
+does not ask. A link to another scheme, such as a wallet's
+`openid-credential-offer://`, is left to the browser.
 
 An unexpected failure is answered without its internal error text: at the
 management API, the OAuth and OpenID Connect endpoints (the sign-out page
@@ -469,6 +494,24 @@ The image holds a CycloneDX inventory of its npm dependencies at
 at `/usr/src/sts/os-packages.txt`. It holds no source control metadata. The
 remote PEP's image holds a CycloneDX inventory of its Rust crates, the OpenSSL
 built into it included, at `/usr/src/pep/sbom.cdx.json`.
+
+## Memory encryption
+
+The service decrypts its keys and data in its own memory, and nothing in its
+code can encrypt that memory. Encrypted memory is a property of the hardware
+the container runs on, so choose it when you deploy:
+
+* **On a public cloud**, run the nodes on confidential-computing instances:
+  AMD SEV-SNP instances on AWS EC2, Confidential VMs (AMD SEV-SNP or Intel TDX)
+  on Google Cloud, or confidential VMs (AMD SEV-SNP or Intel TDX) on Azure.
+  Memory is encrypted with a key the host cannot read, and nothing in the image
+  or its settings changes.
+* **In your own data center**, use servers whose processors encrypt memory, and
+  turn it on in the firmware: AMD SME or Intel TME for all of memory, or AMD
+  SEV-SNP or Intel TDX to isolate each virtual machine from its host.
+
+A [hardware security module](key-management.md) keeps the key-encryption key
+out of the process's memory altogether. It is off by default.
 
 ## Database
 

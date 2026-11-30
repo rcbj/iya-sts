@@ -1004,8 +1004,10 @@ function withoutCertificateText(signatureXml) {
 // swapped for another validly-signed one, which is the signature-wrapping
 // attack the guards in every XML library exist to stop.
 //
-// So the target is chosen HERE, by policy: the first element with the wanted
-// local name that carries a ds:Signature as a DIRECT CHILD. The vendored engine
+// So the target is chosen HERE, by policy: the DOCUMENT ELEMENT, when it has
+// the wanted local name and carries a ds:Signature as a DIRECT CHILD (since
+// 2026-11-30; `nested: true` restores the first such element anywhere, and
+// `verifyXmlElementSignature()` verifies one nested element as a root). The vendored engine
 // is then handed exactly two things — that one signature, serialized on its
 // own, and the target element with that signature removed as `referencedXml`.
 // It has no opportunity to choose differently, and it still brings its full
@@ -1068,9 +1070,22 @@ function verifyXmlSignature(xml, opts) {
   }
 
   // The target: the first element of that name carrying its OWN signature.
+  // **THE ROOT, UNLESS A NESTED ELEMENT IS ASKED FOR BY NAME (2026-11-30,
+  // ASVS 5.0.0 1.5.3).** "The first element with the wanted local name that
+  // carries a signature" let a caller verify one element and READ another:
+  // an unsigned <Assertion> wrapping, or placed ahead of, a genuinely signed
+  // one verified here, and every reader that took the root or the first
+  // child read the attacker's. So by default only the document element is a
+  // candidate, and the caller reads what it handed in. `nested: true` keeps
+  // the old search for a caller that reads nothing it did not verify; a
+  // caller that must verify ONE nested element uses
+  // `verifyXmlElementSignature()`, which hands that element in as a root.
+  const rootOnly = !options.nested;
   let target = null;
   let sigEl = null;
-  const candidates = doc.getElementsByTagName('*');
+  const candidates = rootOnly
+    ? (doc.documentElement ? [doc.documentElement] : [])
+    : doc.getElementsByTagName('*');
   for (let i = 0; i < candidates.length && !target; i++) {
     if (candidates[i].localName !== wanted) {
       continue;
@@ -1094,8 +1109,15 @@ function verifyXmlSignature(xml, opts) {
     log.debug('Leaving verifyXmlSignature(). No signed <' + wanted + '>.');
     return errorCodes.mark({ ok: false, present: false,
              why: exists
-               ? 'the <' + wanted + '> carries no ds:Signature of its own'
-               : 'the document contains no <' + wanted + '> at all' },
+               ? (rootOnly
+                   ? 'the document\'s root <' + wanted + '> carries no ' +
+                     'ds:Signature of its own (a signature on a nested ' +
+                     'element does not vouch for the root that is read)'
+                   : 'the <' + wanted + '> carries no ds:Signature of its ' +
+                     'own')
+               : (rootOnly
+                   ? 'the document\'s root element is not a <' + wanted + '>'
+                   : 'the document contains no <' + wanted + '> at all') },
                            'STS-KEYS-0008');
   }
 
@@ -1398,6 +1420,31 @@ const XML_ACCEPTED_TRANSFORMS = Object.freeze([
 // verify (STS-KEYS-0012). The copy carries every declaration in scope; the
 // exclusive canonicalization renders only the listed and the visibly used,
 // so it canonicalizes as the signature did in place.
+// ---------------------------------------------------------------------------
+// VERIFY THE SIGNATURE ON ONE DOM ELEMENT THE CALLER WILL READ (2026-11-30,
+// ASVS 5.0.0 1.5.3). The element is serialized on its own, with the
+// namespace declarations in scope where it stood (exclusive c14n renders
+// only those it visibly uses, so no octet is added that the signer did not
+// sign), and verified as the ROOT of that document — so the element whose
+// signature verified and the element the caller reads are the same node.
+// Answers what `verifyXmlSignature()` answers.
+// ---------------------------------------------------------------------------
+function verifyXmlElementSignature(element, opts) {
+  log.debug("Entering verifyXmlElementSignature().");
+  if (!element || element.nodeType !== 1) {
+    log.debug("Leaving verifyXmlElementSignature(). No element.");
+    return errorCodes.mark({ ok: false, present: false,
+             why: 'there is no element to verify' }, 'STS-KEYS-0008');
+  }
+  const own = element.parentNode && element.parentNode.nodeType === 1
+    ? withInScopeNamespaces(element) : element;
+  const xml = new xmldom.XMLSerializer().serializeToString(own);
+  const answer = verifyXmlSignature(xml, Object.assign({}, opts || {},
+    { element: element.localName, nested: false }));
+  log.debug("Leaving verifyXmlElementSignature(). ok=" + !!answer.ok);
+  return answer;
+}
+
 function withInScopeNamespaces(element) {
   log.debug("Entering withInScopeNamespaces().");
   const copy = element.cloneNode(true);
@@ -9332,38 +9379,54 @@ function publicKeySpkiThumbprint(publicKey) {
 }
 
 // ---------------------------------------------------------------------------
-// COMPARE TWO BUFFERS WITHOUT RETURNING BEFORE THE COMPARE (ASVS 11.2.4).
+// COMPARE TWO BUFFERS IN A TIME THAT DOES NOT FOLLOW WHERE THEY DIFFER, NOR
+// HOW LONG THE OTHER ONE IS (ASVS 11.2.4; HMAC-then-compare since 2026-11-30).
 //
-// `crypto.timingSafeEqual()` throws when the lengths differ. Returning on
-// that difference skips the compare, which is the leak. Both buffers are
-// copied to the LONGER length (the extra bytes are zeros), the compare
-// always runs, and the length check is folded in with a bitwise AND, which
-// does not skip it. The time still follows the longer length: there is no
-// compare whose time is independent of both lengths. A caller that returns
-// on `a.length !== b.length` before calling this puts the leak back.
+// `crypto.timingSafeEqual()` throws when the lengths differ, and returning
+// on that difference skips the compare, which is the leak. Until 2026-11-30
+// both buffers were zero-padded to the LONGER length and compared, so the
+// compare's time still followed the longer of the two. Now each input is
+// HMAC-SHA256'd under PROCESS_COMPARE_KEY, a random key made once per
+// process, and the two 32-byte digests are compared with
+// `timingSafeEqual()`. The compare is the same 32 bytes whatever the
+// inputs, so its time is independent of both lengths and of where they
+// differ; two inputs of different lengths give different digests, so the
+// contract is unchanged — true exactly when they are the same bytes,
+// length included. WHAT IS NOT INDEPENDENT of length is the hashing: each
+// HMAC takes time that follows its OWN input's length, and an attacker
+// already knows the length of what they sent; the secret side's hashing
+// time follows the secret's length, which this does not hide. The key
+// only makes the digests unpredictable, so nobody can choose an input
+// whose digest shares a prefix with the secret's; it is never persisted,
+// logged or exported, and a restart makes a new one, which is harmless
+// because nothing outlives the call.
+//
+// A caller that returns on `a.length !== b.length` before calling this
+// puts the leak back.
 //
 // No Entering/Leaving. `bytesEqualConstantTime()` is on the enrollment
 // path, and a debug line here would drown the log.
 // ---------------------------------------------------------------------------
+const PROCESS_COMPARE_KEY = nodeCrypto.randomBytes(32);
+
 /**
- * Compares two buffers. The compare always runs; unequal lengths are
- * folded in afterwards.
+ * Compares two buffers through an HMAC of each under a per-process random
+ * key, so the compare itself is always 32 bytes.
  *
  * @param left - a Buffer, a typed array, or bytes
  * @param right - the other
- * @returns true when they are the same bytes
+ * @returns true when they are the same bytes, length included
  */
 function paddedTimingSafeEqual(left, right) {
   const aIn = Buffer.isBuffer(left) ? left : Buffer.from(left || []);
   const bIn = Buffer.isBuffer(right) ? right : Buffer.from(right || []);
-  const n = aIn.length > bIn.length ? aIn.length : bIn.length;
-  const a = Buffer.alloc(n);
-  const b = Buffer.alloc(n);
-  aIn.copy(a);
-  bIn.copy(b);
-  const sameBytes = nodeCrypto.timingSafeEqual(a, b) ? 1 : 0;
-  const sameLen = aIn.length === bIn.length ? 1 : 0;
-  return (sameLen & sameBytes) === 1;
+  const a = nodeCrypto.createHmac('sha256', PROCESS_COMPARE_KEY)
+                      .update(aIn)
+                      .digest();
+  const b = nodeCrypto.createHmac('sha256', PROCESS_COMPARE_KEY)
+                      .update(bIn)
+                      .digest();
+  return nodeCrypto.timingSafeEqual(a, b);
 }
 
 /**
@@ -16067,8 +16130,8 @@ function httpsigJwsName(entry) {
 }
 
 // HTTP_VERIFY, section 3.3. The HMAC comparison always runs
-// (`paddedTimingSafeEqual`); a length difference is folded in afterwards,
-// because returning first would skip the compare. A post-quantum or
+// (`paddedTimingSafeEqual`), over a fixed-length digest of each side, so
+// a length difference never skips it. A post-quantum or
 // composite JWS algorithm is verified by `jwsSignatureValid()`.
 function httpsigRawVerify(entry, key, data, signature) {
   log.debug("Entering httpsigRawVerify(). " + entry.kind);
@@ -21557,6 +21620,42 @@ async function openpgpEncrypt(bytes, armoredKey, at) {
 }
 
 /**
+ * WHETHER MAIL ENCRYPTED TO A STORED OpenPGP KEY IS AEAD-PROTECTED (ASVS
+ * 5.0.0 11.3.5; rcbj: keep the encryption as it is, and SHOW it). Asked the
+ * way `openpgpEncrypt()` above chooses its path, so the answer is about the
+ * message that function writes: a key openpgp.js reads gets a v2 SEIPD only
+ * when it advertises SEIPD version 2 (`advertisesSeipdV2()`), and an RFC 9980
+ * key read by `openpgp_pqc.js` always gets one. A key that reads neither way
+ * answers false; nothing is encrypted to it.
+ *
+ * @param armoredKey - the stored key
+ * @param at - the instant the self-signature is chosen at (a Date)
+ * @returns whether a message encrypted to it is a v2 SEIPD
+ */
+async function openpgpWritesAead(armoredKey, at) {
+  log.debug("Entering openpgpWritesAead().");
+  const text = String(armoredKey || '');
+  const when = at instanceof Date ? at : new Date();
+  if (!text) {
+    log.debug("Leaving openpgpWritesAead(). No key.");
+    return false;
+  }
+  const read = await openpgpEngine.readPublicKey(text);
+  if (read.ok) {
+    const out = await openpgpEngine.advertisesSeipdV2(read.key, when);
+    log.debug("Leaving openpgpWritesAead(). " + out);
+    return out;
+  }
+  // The same reading `openpgpBinaryKey()` takes: a key stored after its
+  // self-signature was checked still names what `encryptTo()` would write.
+  const pq = openpgpPqc.readPublicKey(text, when);
+  const out = !!((pq.ok || pq.reason === 'unchecked') && pq.description &&
+                 pq.description.aead === true);
+  log.debug("Leaving openpgpWritesAead(). Post-quantum: " + out);
+  return out;
+}
+
+/**
  * The binary transferable public key a stored armored key is: what the Web
  * Key Directory answers.
  *
@@ -23452,6 +23551,7 @@ module.exports = {
   openpgpNormaliseText: openpgpNormaliseText,
   openpgpVerifyChallenge: openpgpVerifyChallenge,
   openpgpEncrypt: openpgpEncrypt,
+  openpgpWritesAead: openpgpWritesAead,
   openpgpBinaryKey: openpgpBinaryKey,
   openpgpLibraryVersion: openpgpLibraryVersion,
   zBase32: zBase32,
@@ -23653,6 +23753,7 @@ module.exports = {
   PLACEMENT: PLACEMENT,
   signXml: signXml,
   verifyXmlSignature: verifyXmlSignature,
+  verifyXmlElementSignature: verifyXmlElementSignature,
   readWsSecuritySignature: readWsSecuritySignature,
   verifyWsSecuritySignature: verifyWsSecuritySignature,
   verifyWsSecurityHmac: verifyWsSecurityHmac,

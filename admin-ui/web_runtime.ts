@@ -72,6 +72,7 @@ import SettingsForms = require('./web_settings');
 import WebAnswers = require('./web_answers');
 import WebWebAuthn = require('../common/web_webauthn');
 import WebMessages = require('../common/web_messages');
+import WebLeaving = require('../common/web_leaving');
 import WebAccounts = require('../common/web_accounts');
 import WebFooter = require('../common/web_footer');
 import WebWsTrustProtection = require('./web_wstrust_protection');
@@ -4109,6 +4110,11 @@ class ConsoleRuntime extends SpaClient {
       return;
     }
     const self = this;
+    // THE LEAVING NOTICE (ASVS 5.0.0 3.7.3): a link to a site outside this
+    // service asks first (`common/web_leaving.ts`).
+    WebLeaving.install(this.env, function () {
+      return self.t;
+    });
     this.env.document.addEventListener('click', function (event) {
       self.onClick(event);
     });

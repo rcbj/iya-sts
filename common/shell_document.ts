@@ -58,6 +58,14 @@
 //     its shell is to the byte the one it was. Drawn HERE rather than by
 //     each surface so that no shell can forget it: every static surface's
 //     document comes through `document()`.
+//   * `data-sts-own-origins` AND `data-sts-trusted-hosts` (ASVS 5.0.0
+//     3.7.3): what `common/web_leaving.ts` needs to tell a link that stays
+//     inside this service from one that leaves it — this service's other
+//     origins, and the outbound gate's hosts while the realm lets them skip
+//     the notice (`common/leaving_notice.ts`). Each only where it has a
+//     value, so a plain deployment's shell is unchanged, and only on a
+//     shell whose spec says `leavingNotice: true` — the four surfaces that
+//     install the notice, never a sign-in screen.
 //
 // HOW IT IS SENT (`serve()`): `Cache-Control: no-store` — the document is
 // public and carries nothing, but its attributes are per request — and the
@@ -89,6 +97,7 @@ import path = require('path');
 import helpers = require('./helpers');
 import config = require('./config');
 import WebDocLinks = require('./web_doc_links');
+import LeavingNotice = require('./leaving_notice');
 
 const { log } = helpers;
 
@@ -128,6 +137,13 @@ interface ShellSpec {
   // card (`/web/card.css`) and to no other; true or false says so outright
   // (the portal, which has a stylesheet of its own).
   branded?: boolean;
+  // WHETHER THE SURFACE'S RUNTIME ASKS BEFORE A LINK LEAVES THIS SERVICE
+  // (ASVS 5.0.0 3.7.3, `common/web_leaving.ts`): only then are the notice's
+  // facts — this service's other origins and the hosts the realm trusts —
+  // drawn on `<html>`. Left out, neither is: a surface that never installs
+  // the notice (the sign-in screens) must not publish the trusted hosts to
+  // whoever loads it.
+  leavingNotice?: boolean;
   // How an attribute value or the title is escaped; `&#39;` for an
   // apostrophe where left out (the console passes its `&apos;` one).
   esc?: (value: unknown) => string;
@@ -461,7 +477,12 @@ class ShellDocument {
     }
     const attributes = (spec.attributes || []).concat(
       [['data-sts-accounts', ShellDocument.accountsOn() ? 'on' : ''] as
-        [string, string]], brand.attributes
+        [string, string]], brand.attributes,
+      // THE LEAVING NOTICE'S FACTS (ASVS 5.0.0 3.7.3): this service's other
+      // origins and the hosts the realm trusts, each drawn only where it
+      // has a value (`common/leaving_notice.ts`), and only on a surface
+      // that installs the notice (`spec.leavingNotice`).
+      spec.leavingNotice === true ? LeavingNotice.shellAttributes() : []
     ).filter(function (one) {
       return one && one[1];
     }).map(function (one) {
