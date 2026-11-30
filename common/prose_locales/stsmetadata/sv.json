@@ -796,16 +796,16 @@
     "text": "partial: signering, relaxed/relaxed, rsa-sha256 med en nyckel på minst 2048 bitar (RFC 8301), i common/crypto.js, på det som SMTP-transporten skickar när en domän är konfigurerad. Saknas: simple-kanonisering, l= och verifiering av e-post som någon annan skickat — den här tjänsten tar inte emot någon. DKIM har ingen postkvantalgoritm registrerad."
   },
   "stsmetadata.specs.rfc9580.coverage": {
-    "en": "a2930bdb8ffe747d",
-    "text": "partial: läsning av en överförbar publik nyckel, v6 och (RFC 4880) v4, verifiering av en klartextsignatur gjord av en av dess signeringsnycklar och kryptering av ett meddelande till dess krypteringsnyckel, Klassiska algoritmer går genom openpgp.js. RFC 9980-kompositer läses här (se rfc9980). Ed25519, Ed448, ECDSA och ECDH på NIST-kurvorna, X25519, X448 och RSA med openpgp.minRsaBits accepteras; DSA, ElGamal och Brainpool avvisas. Saknas: signering, dekryptering, nyckelring, nyckelserver."
+    "en": "f57c7f0a01defe54",
+    "text": "partial: läsning av en överförbar publik nyckel, v6 och (RFC 4880) v4, verifiering av en klartextsignatur gjord av en av dess signeringsnycklar och kryptering av ett meddelande till dess krypteringsnyckel, Klassiska algoritmer går genom openpgp.js. RFC 9980-kompositer och fristående SLH-DSA (algoritm-id 32, 33 och 34) läses här (se rfc9980). Ed25519, Ed448, ECDSA och ECDH på NIST-kurvorna, X25519, X448 och RSA med openpgp.minRsaBits accepteras; DSA, ElGamal och Brainpool avvisas. Saknas: signering, dekryptering, nyckelring, nyckelserver."
   },
   "stsmetadata.specs.rfc4880.coverage": {
     "en": "1ade09553537cdba",
     "text": "partial, för v4-nycklar (RFC 9580 ersätter den, och en v6-nyckel följer rfc9580): en överförbar publik nyckel läses med sina självsignaturer, en klartextsignatur av dess signeringsnyckel verifieras och ett meddelande krypteras till dess krypteringsnyckel, via openpgp.js. Signeringsnycklar kan vara EdDSA på Ed25519, ECDSA på P-256, P-384 och P-521, eller RSA med openpgp.minRsaBits; krypteringsnycklar ECDH på Curve25519 och NIST-kurvorna, eller RSA. DSA, ElGamal och Brainpool avvisas. Saknas: signering, dekryptering, en nyckelring, en nyckelserver."
   },
   "stsmetadata.specs.rfc9980.coverage": {
-    "en": "5feb46765c8bc465",
-    "text": "partial: signaturer ML-DSA-65+Ed25519 och ML-DSA-87+Ed448, och kryptering ML-KEM-768+X25519 och ML-KEM-1024+X448, vid registrering och när en lagrad nyckel används. En komposit räknas som postkvant. openpgp.pqcOnly begränsar bara registreringen. Båda halvorna av en signatur verifieras av common/crypto_impl/openpgp_pqc.js. Saknas: SLH-DSA (algoritm-id 32-34), och den här tjänsten genererar ingen RFC 9980-nyckel. openpgp.js tolkar inte dessa nycklar."
+    "en": "23c8460eb847b986",
+    "text": "partial: signaturer ML-DSA-65+Ed25519 och ML-DSA-87+Ed448, fristående SLH-DSA-SHAKE-128s, SLH-DSA-SHAKE-128f och SLH-DSA-SHAKE-256s (algoritm-id 32, 33 och 34, RFC 9980 avsnitt 7, endast v6-nycklar), och kryptering ML-KEM-768+X25519 och ML-KEM-1024+X448, vid registrering och när en lagrad nyckel används. En komposit och en SLH-DSA-nyckel räknas som postkvant. openpgp.pqcOnly begränsar bara registreringen. Båda halvorna av en kompositsignatur verifieras, och en SLH-DSA-signatur verifieras över ett kondensat på minst 256 bitar (SHA-1 och SHA2-224 avvisas), av common/crypto_impl/openpgp_pqc.js genom nodes OpenSSL. En SLH-DSA-nyckel i v4 avvisas. En körning utan SLH-DSA lämnar nyckeln okontrollerad och inte accepterad. Saknas: den här tjänsten genererar ingen RFC 9980-nyckel och signerar inga OpenPGP-meddelanden. openpgp.js tolkar inte dessa nycklar."
   },
   "stsmetadata.specs.rfc3156.coverage": {
     "en": "aa799b14a54ace0f",

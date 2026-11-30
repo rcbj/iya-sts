@@ -796,16 +796,16 @@
     "text": "partial: firma, relaxed/relaxed, rsa-sha256 con una clave de al menos 2048 bits (RFC 8301), en common/crypto.js, sobre lo que envía el transporte SMTP cuando hay un dominio configurado. Ausentes: la canonicalización simple, l= y la verificación del correo que envía cualquier otro; este servicio no recibe ninguno. DKIM no tiene ningún algoritmo poscuántico registrado."
   },
   "stsmetadata.specs.rfc9580.coverage": {
-    "en": "a2930bdb8ffe747d",
-    "text": "partial: lectura de una clave pública transferible, v6 y (RFC 4880) v4, verificación de una firma en texto claro por una de sus claves de firma y cifrado de un mensaje para su clave de cifrado, Los algoritmos clásicos pasan por openpgp.js. Los compuestos RFC 9980 se leen aquí (véase rfc9980). Se aceptan Ed25519, Ed448, ECDSA y ECDH sobre las curvas NIST, X25519, X448 y RSA de openpgp.minRsaBits; se rechazan DSA, ElGamal y Brainpool. Falta: firma, descifrado, un llavero, un servidor de claves."
+    "en": "f57c7f0a01defe54",
+    "text": "partial: lectura de una clave pública transferible, v6 y (RFC 4880) v4, verificación de una firma en texto claro por una de sus claves de firma y cifrado de un mensaje para su clave de cifrado, Los algoritmos clásicos pasan por openpgp.js. Los compuestos RFC 9980 y el SLH-DSA autónomo (identificadores de algoritmo 32, 33 y 34) se leen aquí (véase rfc9980). Se aceptan Ed25519, Ed448, ECDSA y ECDH sobre las curvas NIST, X25519, X448 y RSA de openpgp.minRsaBits; se rechazan DSA, ElGamal y Brainpool. Falta: firma, descifrado, un llavero, un servidor de claves."
   },
   "stsmetadata.specs.rfc4880.coverage": {
     "en": "1ade09553537cdba",
     "text": "partial, para claves v4 (la RFC 9580 la deja obsoleta, y una clave v6 sigue rfc9580): una clave pública transferible leída con sus autofirmas, una firma en texto claro verificada con su clave de firma, y un mensaje cifrado para su clave de cifrado, mediante openpgp.js. Las claves de firma pueden ser EdDSA sobre Ed25519, ECDSA sobre P-256, P-384 y P-521, o RSA de openpgp.minRsaBits; las claves de cifrado, ECDH sobre Curve25519 y las curvas NIST, o RSA. DSA, ElGamal y Brainpool se rechazan. Falta: la firma, el descifrado, un anillo de claves, un servidor de claves."
   },
   "stsmetadata.specs.rfc9980.coverage": {
-    "en": "5feb46765c8bc465",
-    "text": "partial: firmas ML-DSA-65+Ed25519 y ML-DSA-87+Ed448, y cifrado ML-KEM-768+X25519 y ML-KEM-1024+X448, en el registro y cuando se usa una clave ya guardada. Un compuesto cuenta como poscuántico. openpgp.pqcOnly restringe solo el registro. Las dos mitades de una firma las verifica common/crypto_impl/openpgp_pqc.js. Falta: SLH-DSA (identificadores de algoritmo 32-34), y este servicio no genera una clave RFC 9980. openpgp.js no analiza estas claves."
+    "en": "23c8460eb847b986",
+    "text": "partial: firmas ML-DSA-65+Ed25519 y ML-DSA-87+Ed448, SLH-DSA autónomo SLH-DSA-SHAKE-128s, SLH-DSA-SHAKE-128f y SLH-DSA-SHAKE-256s (identificadores de algoritmo 32, 33 y 34, RFC 9980 sección 7, solo claves v6), y cifrado ML-KEM-768+X25519 y ML-KEM-1024+X448, en el registro y cuando se usa una clave ya guardada. Un compuesto y una clave SLH-DSA cuentan como poscuánticos. openpgp.pqcOnly restringe solo el registro. Las dos mitades de una firma compuesta las verifica common/crypto_impl/openpgp_pqc.js, y una firma SLH-DSA se verifica sobre un resumen de al menos 256 bits (SHA-1 y SHA2-224 rechazados), a través del OpenSSL de node. Una clave SLH-DSA v4 se rechaza. Un motor sin SLH-DSA deja la clave sin comprobar y no aceptada. Falta: este servicio no genera una clave RFC 9980 y no firma mensajes OpenPGP. openpgp.js no analiza estas claves."
   },
   "stsmetadata.specs.rfc3156.coverage": {
     "en": "aa799b14a54ace0f",

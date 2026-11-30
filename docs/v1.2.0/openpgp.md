@@ -361,8 +361,8 @@ there, and could not be changed in the console.
 | `openpgp.wkdDomains` | empty | The mail domains it answers for; empty is the realm's DNS domain |
 | `openpgp.challengeLifetimeS` | `600` | How long a registration challenge is good |
 | `openpgp.signatureSkewS` | `300` | How far the signing computer's clock may be off |
-| `openpgp.algorithms` | the RFC 9980 composites, then the classical names | Which algorithms a key may use, in order |
-| `openpgp.pqcOnly` | `false` | A new registration must use a post-quantum composite |
+| `openpgp.algorithms` | the RFC 9980 composites and the three SLH-DSA parameter sets, then the classical names | Which algorithms a key may use, in order |
+| `openpgp.pqcOnly` | `false` | A new registration must use a post-quantum algorithm (a composite or SLH-DSA) |
 | `openpgp.pqcAlongsideClassical` | `false` | A new registration must carry a post-quantum algorithm and a separate classical one |
 | `openpgp.minRsaBits` | `3072` | The shortest RSA key accepted |
 | `mail.encryptionRequired` | empty | The templates sent only encrypted |

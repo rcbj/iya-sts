@@ -3644,8 +3644,8 @@
     "text": "Minsta RSA-nyckel för OpenPGP"
   },
   "openpgp.minRsaBits|description": {
-    "en": "cd16018c848ce538",
-    "text": "Den kortaste RSA-nyckel, primärnyckel eller undernyckel, som en OpenPGP-registrering accepterar. Ed25519, Ed448, ECDSA och ECDH på P-256, P-384 och P-521, X25519 och X448, samt RFC 9980-kompositerna ML-DSA-65+Ed25519, ML-DSA-87+Ed448, ML-KEM-768+X25519 och ML-KEM-1024+X448 accepteras när openpgp.algorithms nämner dem. DSA, ElGamal, Brainpool-kurvorna och SLH-DSA accepteras aldrig (STS-OPENPGP-0004)."
+    "en": "2070d1e2236cc88b",
+    "text": "Den kortaste RSA-nyckel, primärnyckel eller undernyckel, som en OpenPGP-registrering accepterar. Ed25519, Ed448, ECDSA och ECDH på P-256, P-384 och P-521, X25519 och X448, RFC 9980-kompositerna ML-DSA-65+Ed25519, ML-DSA-87+Ed448, ML-KEM-768+X25519 och ML-KEM-1024+X448 samt SLH-DSA-SHAKE-128s, SLH-DSA-SHAKE-128f and SLH-DSA-SHAKE-256s på en v6-nyckel accepteras när openpgp.algorithms nämner dem. DSA, ElGamal, Brainpool-kurvorna accepteras aldrig (STS-OPENPGP-0004)."
   },
   "yubiotp.allowPlaintextImport|label": {
     "en": "b1c1ac235f98cc47",

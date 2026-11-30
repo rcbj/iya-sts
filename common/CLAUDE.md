@@ -13512,14 +13512,17 @@ The file's header is the argument; what a maintainer needs beside it:
 
 * **The mechanism is openpgp.js (rcbj's D3), the policy is `crypto.js` section
   19.** `crypto_impl/openpgp_engine.js` is the only requirer of `openpgp`;
-  RFC 9980 keys (ML-DSA-65+Ed25519, ML-DSA-87+Ed448, ML-KEM-768+X25519,
-  ML-KEM-1024+X448) are read by `crypto_impl/openpgp_pqc.js`, which openpgp.js
-  cannot parse. The allow list is `openpgp.algorithms` (those four first,
-  then Ed25519/Ed448, ECDSA and ECDH on the NIST curves, X25519/X448, RSA of
-  `openpgp.minRsaBits` ≥ 3072; never DSA, ElGamal, Brainpool or SLH-DSA),
+  RFC 9980 keys (ML-DSA-65+Ed25519, ML-DSA-87+Ed448, the three
+  standalone SLH-DSA parameter sets on a v6 key, ML-KEM-768+X25519
+  and ML-KEM-1024+X448) are read by `crypto_impl/openpgp_pqc.js`,
+  which openpgp.js cannot parse. The allow list is `openpgp.algorithms`
+  (those first, then Ed25519/Ed448, ECDSA and ECDH on the NIST curves,
+  X25519/X448, RSA of `openpgp.minRsaBits` ≥ 3072; never DSA, ElGamal or
+  Brainpool),
   because #1368's registry has no OpenPGP surface. `openpgp.pqcOnly` and
   `openpgp.pqcAlongsideClassical` narrow registration only, and a composite
-  name counts as post-quantum. **S/MIME is RFC 5083 AuthEnvelopedData under
+  name or an SLH-DSA key counts as post-quantum.
+  **S/MIME is RFC 5083 AuthEnvelopedData under
   AES-256-GCM since #2124** (rcbj, 2026-11-24, ASVS 5.0.0 11.3.3;
   `smime-type=authEnveloped-data`): pkijs has none, so `crypto.js` seals
   with node's `aes-256-gcm` (12-octet nonce, 16-octet ICV, no authAttrs, so

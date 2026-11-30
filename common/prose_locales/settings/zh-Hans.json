@@ -3644,8 +3644,8 @@
     "text": "最小 RSA OpenPGP 密钥"
   },
   "openpgp.minRsaBits|description": {
-    "en": "cd16018c848ce538",
-    "text": "OpenPGP 注册所接受的最短 RSA 密钥（主密钥或子密钥）。接受 Ed25519、Ed448、P-256、P-384 和 P-521 上的 ECDSA 和 ECDH、X25519 和 X448，以及 openpgp.algorithms 点名时的 RFC 9980 复合算法 ML-DSA-65+Ed25519、ML-DSA-87+Ed448、ML-KEM-768+X25519 和 ML-KEM-1024+X448。DSA、ElGamal、Brainpool 曲线和 SLH-DSA 一律不接受（STS-OPENPGP-0004）。"
+    "en": "2070d1e2236cc88b",
+    "text": "OpenPGP 注册所接受的最短 RSA 密钥（主密钥或子密钥）。接受 Ed25519、Ed448、P-256、P-384 和 P-521 上的 ECDSA 和 ECDH、X25519 和 X448，以及 openpgp.algorithms 点名时的 RFC 9980 复合算法 ML-DSA-65+Ed25519、ML-DSA-87+Ed448、ML-KEM-768+X25519 和 ML-KEM-1024+X448，以及 v6 密钥上的 SLH-DSA-SHAKE-128s、SLH-DSA-SHAKE-128f 和 SLH-DSA-SHAKE-256s。DSA、ElGamal、Brainpool 曲线一律不接受（STS-OPENPGP-0004）。"
   },
   "yubiotp.allowPlaintextImport|label": {
     "en": "b1c1ac235f98cc47",

@@ -796,16 +796,16 @@
     "text": "partial：簽署，relaxed/relaxed，使用至少 2048 位元金鑰的 rsa-sha256（RFC 8301），位於 common/crypto.js，在設定了網域時套用於 SMTP 傳輸所送出的內容。未實作：simple 正規化、l= 以及驗證他人寄出的郵件——本服務不接收任何郵件。DKIM 尚未登錄任何後量子演算法。"
   },
   "stsmetadata.specs.rfc9580.coverage": {
-    "en": "a2930bdb8ffe747d",
-    "text": "partial：讀取 v6 與（RFC 4880）v4 可傳輸公開金鑰，驗證由其簽署金鑰作出的明文簽章，並將訊息加密至其加密金鑰，經典演算法透過 openpgp.js 完成。RFC 9980 複合金鑰在此讀取（見 rfc9980）。接受 Ed25519、Ed448、NIST 曲線上的 ECDSA 與 ECDH、X25519、X448 以及長度為 openpgp.minRsaBits 的 RSA；拒絕 DSA、ElGamal 與 Brainpool。缺少：簽署、解密、金鑰環、金鑰伺服器。"
+    "en": "f57c7f0a01defe54",
+    "text": "partial：讀取 v6 與（RFC 4880）v4 可傳輸公開金鑰，驗證由其簽署金鑰作出的明文簽章，並將訊息加密至其加密金鑰，經典演算法透過 openpgp.js 完成。RFC 9980 複合金鑰和獨立 SLH-DSA（演算法識別碼 32、33 和 34）在此讀取（見 rfc9980）。接受 Ed25519、Ed448、NIST 曲線上的 ECDSA 與 ECDH、X25519、X448 以及長度為 openpgp.minRsaBits 的 RSA；拒絕 DSA、ElGamal 與 Brainpool。缺少：簽署、解密、金鑰環、金鑰伺服器。"
   },
   "stsmetadata.specs.rfc4880.coverage": {
     "en": "1ade09553537cdba",
     "text": "partial，適用於 v4 金鑰（RFC 9580 已將其廢止，v6 金鑰遵循 rfc9580）：透過 openpgp.js 讀取附帶自我簽章的可傳輸公開金鑰，驗證由其簽章金鑰產生的明文簽章，並將訊息加密給其加密金鑰。簽章金鑰可為 Ed25519 上的 EdDSA，P-256、P-384 與 P-521 上的 ECDSA，或位元數達 openpgp.minRsaBits 的 RSA；加密金鑰可為 Curve25519 與 NIST 曲線上的 ECDH，或 RSA。DSA、ElGamal 與 Brainpool 會被拒絕。缺少：簽章、解密、金鑰環、金鑰伺服器。"
   },
   "stsmetadata.specs.rfc9980.coverage": {
-    "en": "5feb46765c8bc465",
-    "text": "partial：登記時以及使用已儲存金鑰時的 ML-DSA-65+Ed25519 與 ML-DSA-87+Ed448 簽章，以及 ML-KEM-768+X25519 與 ML-KEM-1024+X448 加密。複合演算法計為後量子。openpgp.pqcOnly 只收窄登記。簽章的兩個部分由 common/crypto_impl/openpgp_pqc.js 核驗。缺少：SLH-DSA（演算法識別碼 32-34），且本服務不產生 RFC 9980 金鑰。openpgp.js 不解析這些金鑰。"
+    "en": "23c8460eb847b986",
+    "text": "partial：登記時以及使用已儲存金鑰時的 ML-DSA-65+Ed25519 與 ML-DSA-87+Ed448 簽章，獨立的 SLH-DSA-SHAKE-128s、SLH-DSA-SHAKE-128f 和 SLH-DSA-SHAKE-256s（演算法識別碼 32、33 和 34，RFC 9980 第 7 節，僅 v6 金鑰），以及 ML-KEM-768+X25519 與 ML-KEM-1024+X448 加密。複合演算法和 SLH-DSA 金鑰計為後量子。openpgp.pqcOnly 只收窄登記。複合簽章的兩個部分由 common/crypto_impl/openpgp_pqc.js 核驗，SLH-DSA 簽章在至少 256 位元的摘要上核驗（拒絕 SHA-1 和 SHA2-224），經由 node 的 OpenSSL。v4 的 SLH-DSA 金鑰被拒絕。沒有 SLH-DSA 的執行環境讓金鑰保持未核驗且不接受。缺少：本服務不產生 RFC 9980 金鑰，也不簽署 OpenPGP 訊息。openpgp.js 不解析這些金鑰。"
   },
   "stsmetadata.specs.rfc3156.coverage": {
     "en": "aa799b14a54ace0f",

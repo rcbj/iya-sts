@@ -796,16 +796,16 @@
     "text": "partial: Signierung, relaxed/relaxed, rsa-sha256 mit einem Schlüssel von mindestens 2048 Bit (RFC 8301), in common/crypto.js, auf dem, was der SMTP-Transport sendet, wenn eine Domain konfiguriert ist. Fehlend: die Kanonisierung simple, l= und die Prüfung von Mail, die jemand anderes gesendet hat — dieser Dienst empfängt keine. Für DKIM ist kein Post-Quantum-Algorithmus registriert."
   },
   "stsmetadata.specs.rfc9580.coverage": {
-    "en": "a2930bdb8ffe747d",
-    "text": "partial: Lesen eines übertragbaren öffentlichen Schlüssels, v6 und (RFC 4880) v4, Prüfen einer Klartextsignatur durch einen seiner Signierschlüssel und Verschlüsseln einer Nachricht an seinen Verschlüsselungsschlüssel, Klassische Algorithmen laufen über openpgp.js. RFC-9980-Komposite werden hier gelesen (siehe rfc9980). Ed25519, Ed448, ECDSA und ECDH auf den NIST-Kurven, X25519, X448 und RSA mit openpgp.minRsaBits werden akzeptiert; DSA, ElGamal und Brainpool werden abgelehnt. Es fehlen: Signieren, Entschlüsseln, ein Schlüsselbund, ein Keyserver."
+    "en": "f57c7f0a01defe54",
+    "text": "partial: Lesen eines übertragbaren öffentlichen Schlüssels, v6 und (RFC 4880) v4, Prüfen einer Klartextsignatur durch einen seiner Signierschlüssel und Verschlüsseln einer Nachricht an seinen Verschlüsselungsschlüssel, Klassische Algorithmen laufen über openpgp.js. RFC-9980-Komposite und eigenständiges SLH-DSA (Algorithmus-IDs 32, 33 und 34) werden hier gelesen (siehe rfc9980). Ed25519, Ed448, ECDSA und ECDH auf den NIST-Kurven, X25519, X448 und RSA mit openpgp.minRsaBits werden akzeptiert; DSA, ElGamal und Brainpool werden abgelehnt. Es fehlen: Signieren, Entschlüsseln, ein Schlüsselbund, ein Keyserver."
   },
   "stsmetadata.specs.rfc4880.coverage": {
     "en": "1ade09553537cdba",
     "text": "partial, für v4-Schlüssel (RFC 9580 ersetzt sie, und ein v6-Schlüssel folgt rfc9580): ein übertragbarer öffentlicher Schlüssel, gelesen mit seinen Selbstsignaturen, eine Klartextsignatur, geprüft mit seinem Signaturschlüssel, und eine Nachricht, verschlüsselt an seinen Verschlüsselungsschlüssel, mittels openpgp.js. Signaturschlüssel können EdDSA auf Ed25519, ECDSA auf P-256, P-384 und P-521 oder RSA mit openpgp.minRsaBits sein; Verschlüsselungsschlüssel ECDH auf Curve25519 und den NIST-Kurven oder RSA. DSA, ElGamal und Brainpool werden abgelehnt. Fehlt: Signieren, Entschlüsseln, ein Schlüsselbund, ein Keyserver."
   },
   "stsmetadata.specs.rfc9980.coverage": {
-    "en": "5feb46765c8bc465",
-    "text": "partial: Signaturen ML-DSA-65+Ed25519 und ML-DSA-87+Ed448 sowie Verschlüsselung ML-KEM-768+X25519 und ML-KEM-1024+X448, bei der Registrierung und wenn ein gespeicherter Schlüssel verwendet wird. Ein Komposit zählt als Post-Quanten. openpgp.pqcOnly schränkt nur die Registrierung ein. Beide Hälften einer Signatur prüft common/crypto_impl/openpgp_pqc.js. Es fehlen: SLH-DSA (Algorithmus-IDs 32-34), und dieser Dienst erzeugt keinen RFC-9980-Schlüssel. openpgp.js liest diese Schlüssel nicht."
+    "en": "23c8460eb847b986",
+    "text": "partial: Signaturen ML-DSA-65+Ed25519 und ML-DSA-87+Ed448, eigenständiges SLH-DSA-SHAKE-128s, SLH-DSA-SHAKE-128f und SLH-DSA-SHAKE-256s (Algorithmus-IDs 32, 33 und 34, RFC 9980 Abschnitt 7, nur v6-Schlüssel), sowie Verschlüsselung ML-KEM-768+X25519 und ML-KEM-1024+X448, bei der Registrierung und wenn ein gespeicherter Schlüssel verwendet wird. Ein Komposit und ein SLH-DSA-Schlüssel zählen als Post-Quanten. openpgp.pqcOnly schränkt nur die Registrierung ein. Beide Hälften einer Kompositsignatur werden geprüft, und eine SLH-DSA-Signatur wird über einen Digest von mindestens 256 Bit geprüft (SHA-1 und SHA2-224 werden abgelehnt), von common/crypto_impl/openpgp_pqc.js über das OpenSSL von node. Ein SLH-DSA-Schlüssel der Version v4 wird abgelehnt. Eine Laufzeit ohne SLH-DSA lässt den Schlüssel ungeprüft und nicht akzeptiert. Es fehlen: dieser Dienst erzeugt keinen RFC-9980-Schlüssel und signiert keine OpenPGP-Nachrichten. openpgp.js liest diese Schlüssel nicht."
   },
   "stsmetadata.specs.rfc3156.coverage": {
     "en": "aa799b14a54ace0f",

@@ -3644,8 +3644,8 @@
     "text": "सबसे छोटी RSA OpenPGP कुंजी"
   },
   "openpgp.minRsaBits|description": {
-    "en": "cd16018c848ce538",
-    "text": "सबसे छोटी RSA कुंजी, प्राथमिक या उपकुंजी, जिसे OpenPGP पंजीकरण स्वीकार करता है। Ed25519, Ed448, P-256, P-384 और P-521 पर ECDSA और ECDH, X25519 और X448, तथा RFC 9980 के मिश्रित ML-DSA-65+Ed25519, ML-DSA-87+Ed448, ML-KEM-768+X25519 और ML-KEM-1024+X448 तब स्वीकार किए जाते हैं जब openpgp.algorithms उन्हें नाम दे। DSA, ElGamal, Brainpool वक्र और SLH-DSA कभी नहीं (STS-OPENPGP-0004)।"
+    "en": "2070d1e2236cc88b",
+    "text": "सबसे छोटी RSA कुंजी, प्राथमिक या उपकुंजी, जिसे OpenPGP पंजीकरण स्वीकार करता है। Ed25519, Ed448, P-256, P-384 और P-521 पर ECDSA और ECDH, X25519 और X448, RFC 9980 के मिश्रित ML-DSA-65+Ed25519, ML-DSA-87+Ed448, ML-KEM-768+X25519 और ML-KEM-1024+X448, तथा v6 कुंजी पर SLH-DSA-SHAKE-128s, SLH-DSA-SHAKE-128f and SLH-DSA-SHAKE-256s तब स्वीकार किए जाते हैं जब openpgp.algorithms उन्हें नाम दे। DSA, ElGamal, Brainpool वक्र कभी नहीं (STS-OPENPGP-0004)।"
   },
   "yubiotp.allowPlaintextImport|label": {
     "en": "b1c1ac235f98cc47",

@@ -3644,8 +3644,8 @@
     "text": "Kleinster RSA-OpenPGP-Schlüssel"
   },
   "openpgp.minRsaBits|description": {
-    "en": "cd16018c848ce538",
-    "text": "Der kürzeste RSA-Schlüssel, Haupt- oder Unterschlüssel, den eine OpenPGP-Registrierung akzeptiert. Ed25519, Ed448, ECDSA und ECDH auf P-256, P-384 und P-521, X25519 und X448 sowie die RFC-9980-Komposite ML-DSA-65+Ed25519, ML-DSA-87+Ed448, ML-KEM-768+X25519 und ML-KEM-1024+X448 werden akzeptiert, wenn openpgp.algorithms sie nennt. DSA, ElGamal, die Brainpool-Kurven und SLH-DSA nie (STS-OPENPGP-0004)."
+    "en": "2070d1e2236cc88b",
+    "text": "Der kürzeste RSA-Schlüssel, Haupt- oder Unterschlüssel, den eine OpenPGP-Registrierung akzeptiert. Ed25519, Ed448, ECDSA und ECDH auf P-256, P-384 und P-521, X25519 und X448 die RFC-9980-Komposite ML-DSA-65+Ed25519, ML-DSA-87+Ed448, ML-KEM-768+X25519 und ML-KEM-1024+X448 sowie SLH-DSA-SHAKE-128s, SLH-DSA-SHAKE-128f and SLH-DSA-SHAKE-256s auf einem v6-Schlüssel werden akzeptiert, wenn openpgp.algorithms sie nennt. DSA, ElGamal, die Brainpool-Kurven nie (STS-OPENPGP-0004)."
   },
   "yubiotp.allowPlaintextImport|label": {
     "en": "b1c1ac235f98cc47",

@@ -796,16 +796,16 @@
     "text": "partial : la signature, relaxed/relaxed, rsa-sha256 avec une clé d’au moins 2048 bits (RFC 8301), dans common/crypto.js, sur ce qu’envoie le transport SMTP lorsqu’un domaine est configuré. Absents : la canonicalisation simple, l= et la vérification du courrier envoyé par quiconque d’autre — ce service n’en reçoit aucun. DKIM n’a aucun algorithme post-quantique enregistré."
   },
   "stsmetadata.specs.rfc9580.coverage": {
-    "en": "a2930bdb8ffe747d",
-    "text": "partial : lecture d'une clé publique transférable, v6 et (RFC 4880) v4, vérification d'une signature en clair par l'une de ses clés de signature et chiffrement d'un message pour sa clé de chiffrement, Les algorithmes classiques passent par openpgp.js. Les composites RFC 9980 sont lus ici (voir rfc9980). Ed25519, Ed448, ECDSA et ECDH sur les courbes NIST, X25519, X448 et RSA d'au moins openpgp.minRsaBits sont acceptés ; DSA, ElGamal et Brainpool sont refusés. Manquent : la signature, le déchiffrement, un trousseau, un serveur de clés."
+    "en": "f57c7f0a01defe54",
+    "text": "partial : lecture d'une clé publique transférable, v6 et (RFC 4880) v4, vérification d'une signature en clair par l'une de ses clés de signature et chiffrement d'un message pour sa clé de chiffrement, Les algorithmes classiques passent par openpgp.js. Les composites RFC 9980 et le SLH-DSA autonome (identifiants d'algorithme 32, 33 et 34) sont lus ici (voir rfc9980). Ed25519, Ed448, ECDSA et ECDH sur les courbes NIST, X25519, X448 et RSA d'au moins openpgp.minRsaBits sont acceptés ; DSA, ElGamal et Brainpool sont refusés. Manquent : la signature, le déchiffrement, un trousseau, un serveur de clés."
   },
   "stsmetadata.specs.rfc4880.coverage": {
     "en": "1ade09553537cdba",
     "text": "partial, pour les clés v4 (la RFC 9580 la rend obsolète, et une clé v6 suit rfc9580) : une clé publique transférable lue avec ses auto-signatures, une signature en clair vérifiée par sa clé de signature, et un message chiffré vers sa clé de chiffrement, au moyen d'openpgp.js. Les clés de signature peuvent être EdDSA sur Ed25519, ECDSA sur P-256, P-384 et P-521, ou RSA de openpgp.minRsaBits ; les clés de chiffrement ECDH sur Curve25519 et les courbes NIST, ou RSA. DSA, ElGamal et Brainpool sont refusés. Manquant : la signature, le déchiffrement, un trousseau de clés, un serveur de clés."
   },
   "stsmetadata.specs.rfc9980.coverage": {
-    "en": "5feb46765c8bc465",
-    "text": "partial : signatures ML-DSA-65+Ed25519 et ML-DSA-87+Ed448, et chiffrement ML-KEM-768+X25519 et ML-KEM-1024+X448, à l’enregistrement et lorsqu’une clé déjà enregistrée est utilisée. Un composite compte comme post-quantique. openpgp.pqcOnly ne restreint que l’enregistrement. Les deux moitiés d’une signature sont vérifiées par common/crypto_impl/openpgp_pqc.js. Manquent : SLH-DSA (identifiants d’algorithme 32-34), et ce service ne génère pas de clé RFC 9980. openpgp.js n’analyse pas ces clés."
+    "en": "23c8460eb847b986",
+    "text": "partial : signatures ML-DSA-65+Ed25519 et ML-DSA-87+Ed448, SLH-DSA autonome SLH-DSA-SHAKE-128s, SLH-DSA-SHAKE-128f et SLH-DSA-SHAKE-256s (identifiants d’algorithme 32, 33 et 34, RFC 9980 section 7, clés v6 seulement), et chiffrement ML-KEM-768+X25519 et ML-KEM-1024+X448, à l’enregistrement et lorsqu’une clé déjà enregistrée est utilisée. Un composite et une clé SLH-DSA comptent comme post-quantiques. openpgp.pqcOnly ne restreint que l’enregistrement. Les deux moitiés d’une signature composite sont vérifiées, et une signature SLH-DSA est vérifiée sur un condensé d’au moins 256 bits (SHA-1 et SHA2-224 refusés), par common/crypto_impl/openpgp_pqc.js via l’OpenSSL de node. Une clé SLH-DSA v4 est refusée. Un moteur sans SLH-DSA laisse la clé non vérifiée et non acceptée. Manquent : ce service ne génère pas de clé RFC 9980 et ne signe pas de message OpenPGP. openpgp.js n’analyse pas ces clés."
   },
   "stsmetadata.specs.rfc3156.coverage": {
     "en": "aa799b14a54ace0f",
