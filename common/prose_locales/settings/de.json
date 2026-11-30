@@ -371,6 +371,14 @@
     "en": "f1d0447a0b56f74e",
     "text": "Wenn gesetzt, darf eine ausgehende Anfrage, die ein Partner, ein Client oder ein Aufrufer beeinflussen kann, nur diese Hosts erreichen. Kommagetrennt: ein genauer Name oder ein führender Punkt für eine ganze Domäne, etwa .example.com. Leer, der Standard, erlaubt jeden öffentlichen Host. Interne Adressen werden im Produktmodus in jedem Fall abgelehnt."
   },
+  "security.leavingNoticeTrustsOutboundHosts|label": {
+    "en": "0edf443619ca0920",
+    "text": "Den Hinweis beim Verlassen für die Hosts überspringen, die dieser Dienst kontaktieren darf"
+  },
+  "security.leavingNoticeTrustsOutboundHosts|description": {
+    "en": "7d20bbdadf87a668",
+    "text": "Ein Link im Portal, auf der Startseite, in der Berichtsanwendung oder in der Konsole, der zu einer Website außerhalb dieses Dienstes führt, zeigt zuerst, wohin er führt, mit Fortfahren und Abbrechen. Eingeschaltet öffnet sich ein Link zu einem Host, der unter Hosts, die dieser Dienst kontaktieren darf, genannt ist, ohne den Hinweis, und diese Liste wird in diese Seiten geschrieben, damit der Browser sie lesen kann. Ausgeschaltet, die Voreinstellung, fragt jede externe Website zuerst."
+  },
   "security.hstsIncludeSubDomains|label": {
     "en": "1ac0e6ab8c38092f",
     "text": "HSTS auf Subdomänen anwenden"

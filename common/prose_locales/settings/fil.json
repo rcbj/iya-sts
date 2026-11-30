@@ -371,6 +371,14 @@
     "en": "f1d0447a0b56f74e",
     "text": "Kung nakatakda, ang outbound request na maiimpluwensyahan ng partner, client o tumatawag ay makakarating lamang sa mga host na ito. Pinaghihiwalay ng kuwit: eksaktong pangalan, o tuldok sa unahan para sa buong domain, gaya ng .example.com. Ang walang laman, ang default, ay nagpapahintulot ng anumang public host. Laging tinatanggihan ang mga internal address sa product mode."
   },
+  "security.leavingNoticeTrustsOutboundHosts|label": {
+    "en": "0edf443619ca0920",
+    "text": "Laktawan ang abiso sa pag-alis para sa mga host na maaaring tawagan ng serbisyong ito"
+  },
+  "security.leavingNoticeTrustsOutboundHosts|description": {
+    "en": "7d20bbdadf87a668",
+    "text": "Ang isang link sa portal, sa front page, sa reports application o sa console na papunta sa isang site sa labas ng serbisyong ito ay unang nagpapakita kung saan ito pupunta, na may Magpatuloy at Kanselahin. Kapag naka-on, ang link sa isang host na nakapangalan sa Mga host na maaaring tawagan ng serbisyong ito ay nagbubukas nang walang abiso, at ang listahang iyon ay isinusulat sa mga pahinang iyon para mabasa ng browser. Kapag naka-off, ang default, nagtatanong muna ang bawat site sa labas."
+  },
   "security.hstsIncludeSubDomains|label": {
     "en": "1ac0e6ab8c38092f",
     "text": "Ilapat ang HSTS sa mga subdomain"

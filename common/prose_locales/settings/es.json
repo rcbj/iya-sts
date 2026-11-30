@@ -371,6 +371,14 @@
     "en": "f1d0447a0b56f74e",
     "text": "Si se define, una solicitud saliente en la que pueda influir un socio, cliente o llamante solo puede llegar a estos hosts. Separados por comas: un nombre exacto, o un punto inicial para todo un dominio, como .example.com. Vacío, el valor predeterminado, permite cualquier host público. Las direcciones internas se rechazan siempre en modo producto."
   },
+  "security.leavingNoticeTrustsOutboundHosts|label": {
+    "en": "0edf443619ca0920",
+    "text": "Omitir el aviso de salida para los hosts a los que este servicio puede conectarse"
+  },
+  "security.leavingNoticeTrustsOutboundHosts|description": {
+    "en": "7d20bbdadf87a668",
+    "text": "Un enlace del portal, la página de inicio, la aplicación de informes o la consola que lleva a un sitio fuera de este servicio muestra primero adónde lleva, con Continuar y Cancelar. Activado, un enlace a un host nombrado en Hosts a los que este servicio puede conectarse se abre sin el aviso, y esa lista se escribe en esas páginas para que el navegador la lea. Desactivado, el valor predeterminado, todo sitio externo pregunta primero."
+  },
   "security.hstsIncludeSubDomains|label": {
     "en": "1ac0e6ab8c38092f",
     "text": "Aplicar HSTS a los subdominios"
