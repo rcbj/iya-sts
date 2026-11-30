@@ -266,7 +266,8 @@ async function checkStoredKeys(t, dir) {
     })[0] || {};
     t.check(realm.keyObjects > 0 && realm.pemStrings === 0 && !realm.blob,
             'C5. the realm\'s parsed record holds KeyObjects and NO PEM ' +
-            'string, and the decrypted blob is not kept', JSON.stringify(realm));
+            'string, and the decrypted blob is not kept',
+            JSON.stringify(realm));
     const parsed = keystore.privateMaterialFor('default');
     t.check(!!parsed && Object.getOwnPropertyDescriptor(parsed,
             'privateKeyPem').get !== undefined,

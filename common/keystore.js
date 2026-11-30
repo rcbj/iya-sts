@@ -916,11 +916,16 @@ function pemOnRead(holder, pem) {
   }
   const type = text.indexOf('-----BEGIN RSA PRIVATE KEY') === 0 ? 'pkcs1'
     : (text.indexOf('-----BEGIN EC PRIVATE KEY') === 0 ? 'sec1' : 'pkcs8');
+  // node-forge writes a PEM with CRLF line ends and node with LF: the text
+  // made keeps the stored one's, so a reader comparing it gets the same.
+  const crlf = text.indexOf('\r\n') >= 0;
   Object.defineProperty(holder, 'privateKeyPem', {
     enumerable: true,
     configurable: true,
     get: function () {
-      return holder.privateKey.export({ type: type, format: 'pem' });
+      const out = String(holder.privateKey.export({ type: type,
+                                                    format: 'pem' }));
+      return crlf ? out.replace(/\r?\n/g, '\r\n') : out;
     },
     set: function (value) {
       Object.defineProperty(holder, 'privateKeyPem', {
