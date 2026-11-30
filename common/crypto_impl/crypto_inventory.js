@@ -663,8 +663,15 @@ const SITES = {
     ['post-quantum-primitives', { createHash: 1 }],
   'common/crypto_impl/pqc_x509.js#generateCompositeKeyPair':
     ['certificates', { 'subtle.exportKey': 2, 'subtle.generateKey': 1 }],
+  'common/crypto_impl/pqc_x509.js#generateTradKey':
+    ['certificates', { generateKeyPair: 1 }],
   'common/crypto_impl/pqc_x509.js#signComposite':
     ['certificates', { 'subtle.importKey': 1, 'subtle.sign': 1 }],
+  'common/crypto_impl/pqc_x509.js#signTrad': ['certificates', { sign: 1 }],
+  'common/crypto_impl/pqc_x509.js#tradPrivateKey':
+    ['certificates', { createPrivateKey: 2 }],
+  'common/crypto_impl/pqc_x509.js#tradPublicBytes':
+    ['certificates', { createPublicKey: 1 }],
   'common/crypto_impl/pqc_x509.js#verifyComposite':
     ['certificates', { 'subtle.importKey': 1, 'subtle.verify': 1 }],
   'common/crypto_impl/x509.js#certificationRequest':
@@ -1010,8 +1017,9 @@ const LIBRARIES = {
     kind: 'algorithm',
     entry: 'post-quantum-primitives',
     why:
-      'the classical halves of composite keys and OpenPGP\'s Ed25519 and ' +
-      'X25519 arithmetic',
+      'verifying the classical halves of composite signatures (public ' +
+      'values only; OpenSSL makes and signs them) and OpenPGP\'s Ed25519 ' +
+      'and X25519 arithmetic',
     files: [
       'common/crypto_impl/openpgp_pqc.js',
       'common/crypto_impl/pqc.js',
@@ -1060,6 +1068,7 @@ const LIBRARIES = {
       'common/crypto_impl/openpgp_pqc.js',
       'common/crypto_impl/pkcs11.js',
       'common/crypto_impl/pqc.js',
+      'common/crypto_impl/pqc_x509.js',
       'common/crypto_impl/xmldsig.js',
       'common/healthcheck_probe.js',
       'common/pq_jose.js',

@@ -12636,8 +12636,8 @@
     "text": "郵件傳輸方式"
   },
   "mail.transport|description": {
-    "en": "fffcfde3a631945a",
-    "text": "此服務傳送的訊息如何離開服務。`default` 依模式而定：在「開發」模式下為擷取傳輸，它會保留訊息並顯示於 Monitoring → Mail，而不實際傳送；在「產品」模式下則什麼都不做（`off`）。`smtp` 為自行架設的轉送伺服器（或 Google Workspace SMTP 轉送，或 Amazon SES SMTP 介面——請參閱 mail.smtpPreset），`ses` 為 Amazon SES v2，`acs` 為 Azure Communication Services Email，`gmail` 為以 Workspace 信箱身分使用的 Gmail API。三種雲端傳輸需要安裝其 SDK（選用的對等套件，與秘密儲存區 SDK 相同）。\n\n**`capture` 在產品模式下會被拒絕**：擷取的訊息帶有其內文，而主控台上的密碼重設連結，就是展示給任何可讀取它之人的認證。產品模式服務若無法建構其設定的傳輸，就不會啟動（STS-MAIL-0002）。"
+    "en": "d873980c0798f671",
+    "text": "此服務傳送的訊息如何離開服務。`default` 依模式而定：在「開發」模式下為擷取傳輸，它會保留訊息並顯示於 Monitoring → Mail，而不實際傳送；在「產品」模式下則為其設定已設定的傳輸——`smtp` 由 mail.smtpHost 或 mail.smtpPreset 設定，`ses` 由 mail.sesRegion 或 mail.sesConfigurationSet 設定，`acs` 由 mail.acsEndpoint 或 mail.acsConnectionStringProvider 設定，`gmail` 由 mail.gmailKeyProvider 設定——若一個都未設定或設定了不止一個，則什麼都不做（`off`）（STS-MAIL-0248：請在此指定要使用的傳輸）。`smtp` 為自行架設的轉送伺服器（或 Google Workspace SMTP 轉送，或 Amazon SES SMTP 介面——請參閱 mail.smtpPreset），`ses` 為 Amazon SES v2，`acs` 為 Azure Communication Services Email，`gmail` 為以 Workspace 信箱身分使用的 Gmail API。三種雲端傳輸需要安裝其 SDK（選用的對等套件，與秘密儲存區 SDK 相同）。\n\n**`capture` 在產品模式下會被拒絕**：擷取的訊息帶有其內文，而主控台上的密碼重設連結，就是展示給任何可讀取它之人的認證。產品模式服務若無法建構其指定的傳輸，就不會啟動（STS-MAIL-0002）；`default` 發現已設定但無法建構的傳輸會被記錄（STS-MAIL-0249），其訊息在能夠建構之前都成為無法遞送的訊息。"
   },
   "mail.from|label": {
     "en": "d465bcfa36956a36",

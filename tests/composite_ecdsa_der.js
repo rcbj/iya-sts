@@ -23,6 +23,14 @@
 // produced, over the composite message representative. Nothing about it is
 // visible on an HTTP endpoint that the protocol suite could drive without
 // reimplementing the split.
+//
+// SINCE 2026-11-30 (ASVS 5.0.0 11.2.4) OPENSSL MAKES THE HALF, AND THIS FILE
+// HOLDS IT TO THE OTHER READING. pqc_x509.js signs the ECDSA and EdDSA
+// halves, and makes and derives their keys, with node's OpenSSL rather than
+// @noble/curves; it still verifies with @noble/curves. So every case here is
+// a signature OpenSSL made that the JavaScript verifier must accept, and the
+// EdDSA cases (Ed25519 and Ed448) that OpenSSL must verify against the
+// public key the composite carries.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -133,6 +141,10 @@ async function oneAlgorithm(t, spec) {
           trad.subarray(0, 4).toString('hex') + ' (' + trad.length + ')');
   t.check(await pqx.verify(spec.alg, signature, message, pair.pub),
           spec.alg + ': this service verifies its own composite');
+  t.check(Buffer.from(pqx.publicFromPrivate(spec.alg, pair.priv))
+            .equals(Buffer.from(pair.pub)),
+          spec.alg + ': the public key derived from the private one is ' +
+          'the one generated');
   t.check(!(await pqx.verify(spec.alg, signature,
               Buffer.from('other'), pair.pub)),
           spec.alg + ': a different message does not verify');
@@ -161,12 +173,71 @@ async function oneAlgorithm(t, spec) {
   log.debug("Leaving oneAlgorithm().");
 }
 
+// RFC 8410's SubjectPublicKeyInfo prefix for a raw EdDSA public key.
+const ED_SPKI_PREFIX = {
+  Ed25519: Buffer.from('302a300506032b6570032100', 'hex'),
+  Ed448: Buffer.from('3043300506032b6571033a00', 'hex')
+};
+
+const ED_CASES = ['mldsa44-ed25519-sha512', 'mldsa65-ed25519-sha512',
+                  'mldsa87-ed448-shake256'];
+
+async function keyPairFor(alg) {
+  log.debug("Entering keyPairFor(). alg=" + alg);
+  const cfg = pqx.COMPOSITE_ALGS[alg];
+  let pair;
+  try {
+    pair = await pqx.generateKeyPair(alg);
+  } catch (e) {
+    log.debug("Caught in keyPairFor(): " + ((e && e.message) || e));
+    if (!e || !/seed only/.test(e.message)) {
+      log.debug("Leaving keyPairFor(). Unexpected keygen failure.");
+      throw e;
+    }
+    useNobleMlDsa(cfg.mldsa);
+    pair = await pqx.generateKeyPair(alg);
+  }
+  log.debug("Leaving keyPairFor().");
+  return pair;
+}
+
+async function oneEdAlgorithm(t, alg) {
+  log.debug("Entering oneEdAlgorithm(). alg=" + alg);
+  const cfg = pqx.COMPOSITE_ALGS[alg];
+  const message = Buffer.from('composite EdDSA, ' + alg);
+  const pair = await keyPairFor(alg);
+  const signature = Buffer.from(await pqx.sign(alg, message, pair.priv));
+  const parts = pqx.splitCompositeSignature(cfg, signature);
+  const pubHalves = pqx.splitCompositePublic(cfg, pair.pub);
+  const mPrime = Buffer.from(pqx.compositeMessage(cfg, message));
+  const publicKey = nodeCrypto.createPublicKey({
+    key: Buffer.concat([ED_SPKI_PREFIX[cfg.trad.name],
+                        Buffer.from(pubHalves.trad)]),
+    format: 'der', type: 'spki' });
+  t.check(nodeCrypto.verify(null, mPrime, publicKey, Buffer.from(parts.trad)),
+          alg + ': OpenSSL verifies the ' + cfg.trad.name + ' half against ' +
+          'the public key the composite carries');
+  t.check(await pqx.verify(alg, signature, message, pair.pub),
+          alg + ': @noble/curves verifies the half OpenSSL signed');
+  t.check(!(await pqx.verify(alg, signature, Buffer.from('other'),
+                             pair.pub)),
+          alg + ': a different message does not verify');
+  t.check(Buffer.from(pqx.publicFromPrivate(alg, pair.priv))
+            .equals(Buffer.from(pair.pub)),
+          alg + ': the public key derived from the private one is the ' +
+          'one generated');
+  log.debug("Leaving oneEdAlgorithm().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   t.log.info('=== composite ECDSA signatures, DER against OpenSSL ===');
   let i;
   for (i = 0; i < CASES.length; i++) {
     await oneAlgorithm(t, CASES[i]);
+  }
+  for (i = 0; i < ED_CASES.length; i++) {
+    await oneEdAlgorithm(t, ED_CASES[i]);
   }
   log.debug("Leaving run().");
 }
@@ -175,6 +246,7 @@ module.exports = {
   name: 'composite_ecdsa_der',
   describe: 'pqc_x509.js: a composite ECDSA half is DER that OpenSSL ' +
             'accepts, including the long form a P-521 signature needs ' +
-            '(#445)',
+            '(#445), and the ECDSA and EdDSA halves OpenSSL signs verify ' +
+            'both ways (ASVS 5.0.0 11.2.4)',
   run: run
 };
