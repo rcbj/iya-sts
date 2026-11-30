@@ -1847,6 +1847,26 @@
     "en": "3720ea42acafeead",
     "text": "Avec `keys.plaintextRetention: timed`, combien de temps une clé de signature déchiffrée peut rester inutilisée avant d’être abandonnée. L’horloge repart à chaque utilisation ; un domaine actif conserve donc sa clé et un domaine inactif la laisse partir. Zéro se comporte comme `per-use`. Avec toute autre valeur de rétention, il n’a aucun sens et la console l’indique."
   },
+  "keys.dataKeyIdleS|label": {
+    "en": "d778449f269bdbee",
+    "text": "Clé de chiffrement de données inutilisée retirée de la mémoire après (secondes)"
+  },
+  "keys.dataKeyIdleS|description": {
+    "en": "85c264bc53ee05a3",
+    "text": "Durée pendant laquelle une clé de chiffrement de données peut rester inutilisée dans un processus avant d'être retirée de la mémoire de ce processus ; elle est désencapsulée à nouveau sous la clé de chiffrement de clés à sa prochaine utilisation. Une clé utilisée en continu n'est jamais retirée. Seule une clé que ce processus peut désencapsuler à nouveau sans appel réseau est retirée : une clé encapsulée par un service de gestion de clés ou un HSM reste conservée. Zéro conserve chaque clé de données pendant toute la vie du processus. La clé de chiffrement de clés elle-même n'est jamais retirée."
+  },
+  "keys.secureHeapBytes|label": {
+    "en": "f3735d2f21ba8443",
+    "text": "Tas sécurisé d'OpenSSL (octets)"
+  },
+  "keys.secureHeapBytes|description": {
+    "en": "cf9da9c00370523d",
+    "text": "La taille de la zone où OpenSSL conserve les clés privées qu'il analyse (--secure-heap de node) : pages de garde, exclue d'un vidage mémoire, mise à zéro à la libération et verrouillée en mémoire là où RLIMIT_MEMLOCK le permet. Arrondie à la puissance de deux inférieure. Lorsqu'elle est pleine, une clé privée ne s'analyse pas : dimensionnez-la pour toutes les clés que chaque fil détient à la fois ; un avertissement est journalisé à 80 %. Les pages jamais touchées ne coûtent rien. Zéro la désactive. Un --secure-heap sur la ligne de commande ou dans NODE_OPTIONS est laissé tel quel. Lu avant l'ouverture du stockage."
+  },
+  "keys.secureHeapBytes|restartReason": {
+    "en": "37fda7233174fa4f",
+    "text": "node prend --secure-heap au démarrage d'un processus : le processus frontal redémarre avec lui avant de charger quoi que ce soit, et chaque fil de travail des requêtes le partage"
+  },
   "keys.signerModel|label": {
     "en": "17137ba3db73fa6c",
     "text": "Modèle de signataire"
@@ -2450,6 +2470,22 @@
   "keys.dataKeyActivationLeadSeconds|description": {
     "en": "d27fba1d0f0e1c96",
     "text": "Pendant combien de temps une clé de chiffrement de données issue d’une rotation est publiée avant que des valeurs soient scellées sous elle, afin que chaque processus et chaque nœud la détienne avant que quoi que ce soit scellé sous elle soit lu. Ne l’abaissez que là où le journal des modifications du stockage atteint chaque processus plus rapidement."
+  },
+  "keys.dataKeyMaxEncryptions|label": {
+    "en": "2f91dab18ffaac76",
+    "text": "Nombre maximal de chiffrements sous une clé de chiffrement de données AES-GCM"
+  },
+  "keys.dataKeyMaxEncryptions|description": {
+    "en": "74ad57cc793b8211",
+    "text": "Combien de valeurs une clé de chiffrement de données AES-GCM peut sceller. Des IV aléatoires de 96 bits sont sûrs pour au plus 2^32 chiffrements sous une clé (NIST SP 800-38D, section 8.3) ; la valeur par défaut en est donc la moitié, 2^31, et ce réglage ne peut pas dépasser 2^32 moins 2^24, la marge laissée aux quelques valeurs qu’un processus peut sceller pendant que sa réservation suivante est en route. Chaque processus compte à partir de blocs de chiffrements qu'il réserve dans le stockage, si bien que le décompte vaut pour tous les processus et tous les nœuds. Une rotation est demandée dès que les trois quarts de la limite sont réservés, et au-delà de la limite un scellement est refusé (STS-KEYS-0245) au lieu d'être fait. Il n'existe pas de valeur illimitée. Abaissé sous ce qu'une clé a déjà scellé, tout scellement sous cette clé est refusé jusqu'à ce que sa remplaçante devienne active, keys.dataKeyActivationLeadSeconds plus tard (300 secondes par défaut). Les clés AES-SIV ne sont pas limitées ici : SIV résiste aux mauvais usages."
+  },
+  "keys.dataKeyEncryptionBlock|label": {
+    "en": "0d8d43c5171db28d",
+    "text": "Chiffrements qu'un processus réserve à la fois"
+  },
+  "keys.dataKeyEncryptionBlock|description": {
+    "en": "bf38349e62256a79",
+    "text": "Combien de chiffrements sous une clé de chiffrement de données un processus réserve à la fois dans le stockage, sur keys.dataKeyMaxEncryptions. Un bloc plus grand réduit les écritures de la ligne de la clé de données ; ce qu'un processus a réservé sans l'utiliser est compté comme utilisé. Jamais plus d'un soixante-quatrième de la limite n'est réservé à la fois."
   },
   "keys.dataKeyRetireAfterDays|label": {
     "en": "06889c14ac9aa128",
@@ -12568,8 +12604,8 @@
     "text": "Transport du courrier"
   },
   "mail.transport|description": {
-    "en": "fffcfde3a631945a",
-    "text": "La façon dont un message envoyé par ce service le quitte. `default` est celui du mode : en DÉVELOPPEMENT, le transport de capture, qui conserve le message et l’affiche sur Monitoring → Mail au lieu de l’envoyer ; en PRODUIT, rien (`off`). `smtp` est un relais auto-hébergé (ou le relais SMTP de Google Workspace, ou l’interface SMTP d’Amazon SES — voir mail.smtpPreset), `ses` Amazon SES v2, `acs` Azure Communication Services Email, `gmail` l’API Gmail en tant que boîte aux lettres Workspace. Les trois transports cloud nécessitent l’installation de leur SDK (une dépendance homologue optionnelle, comme les SDK des magasins de secrets).\n\n**`capture` est REFUSÉ en mode produit** : un message capturé porte son corps, et un lien de réinitialisation de mot de passe affiché dans la console est un identifiant montré à quiconque peut le lire. Un service en mode produit dont le transport configuré ne peut pas être construit ne démarre pas (STS-MAIL-0002)."
+    "en": "d873980c0798f671",
+    "text": "La façon dont un message envoyé par ce service le quitte. `default` est celui du mode : en DÉVELOPPEMENT, le transport de capture, qui conserve le message et l’affiche sur Monitoring → Mail au lieu de l’envoyer ; en PRODUIT, le transport dont les paramètres sont configurés — `smtp` par mail.smtpHost ou un mail.smtpPreset, `ses` par mail.sesRegion ou mail.sesConfigurationSet, `acs` par mail.acsEndpoint ou mail.acsConnectionStringProvider, `gmail` par mail.gmailKeyProvider — et rien (`off`) quand aucun ne l’est, ou quand plusieurs le sont (STS-MAIL-0248 : nommez ici celui à utiliser). `smtp` est un relais auto-hébergé (ou le relais SMTP de Google Workspace, ou l’interface SMTP d’Amazon SES — voir mail.smtpPreset), `ses` Amazon SES v2, `acs` Azure Communication Services Email, `gmail` l’API Gmail en tant que boîte aux lettres Workspace. Les trois transports cloud nécessitent l’installation de leur SDK (une dépendance homologue optionnelle, comme les SDK des magasins de secrets).\n\n**`capture` est REFUSÉ en mode produit** : un message capturé porte son corps, et un lien de réinitialisation de mot de passe affiché dans la console est un identifiant montré à quiconque peut le lire. Un service en mode produit dont le transport nommé ne peut pas être construit ne démarre pas (STS-MAIL-0002) ; un transport que `default` a trouvé configuré et qui ne peut pas être construit est journalisé (STS-MAIL-0249), et ses messages restent en souffrance jusqu’à ce qu’il puisse l’être."
   },
   "mail.from|label": {
     "en": "d465bcfa36956a36",

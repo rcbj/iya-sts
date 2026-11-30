@@ -1847,6 +1847,26 @@
     "en": "3720ea42acafeead",
     "text": "在 `keys.plaintextRetention: timed` 下，解密后的签名密钥在被丢弃前可以闲置的时长。每次使用都会重新计时，因此繁忙的领域会保留其密钥，空闲的领域则会将其释放。零的行为与 `per-use` 相同。在其他任何保留方式下读取时，它没有意义，控制台会说明这一点。"
   },
+  "keys.dataKeyIdleS|label": {
+    "en": "d778449f269bdbee",
+    "text": "未使用的数据加密密钥从内存中丢弃的时间（秒）"
+  },
+  "keys.dataKeyIdleS|description": {
+    "en": "85c264bc53ee05a3",
+    "text": "数据加密密钥在一个进程中可以闲置多久，然后才会从该进程的内存中丢弃；下次使用时会在密钥加密密钥下重新解包。持续使用的密钥永远不会被丢弃。只有此进程无需网络调用即可重新解包的密钥才会被丢弃：由密钥管理服务或 HSM 包装的密钥会一直保留。零表示在进程的整个生命周期内保留每个数据密钥。密钥加密密钥本身永远不会被丢弃。"
+  },
+  "keys.secureHeapBytes|label": {
+    "en": "f3735d2f21ba8443",
+    "text": "OpenSSL 安全堆（字节）"
+  },
+  "keys.secureHeapBytes|description": {
+    "en": "cf9da9c00370523d",
+    "text": "OpenSSL 保存其解析的私钥的区域大小（node 的 --secure-heap）：带保护页、不包含在核心转储中、释放时清零，并在 RLIMIT_MEMLOCK 允许时锁定在内存中。向下取整为 2 的幂。区域满时私钥无法解析，因此请按每个线程同时持有的所有密钥来确定大小；使用率达到 80 % 时会记录警告。从未触及的页面不占用任何内存。零表示关闭。命令行或 NODE_OPTIONS 中的 --secure-heap 保持不变。在打开存储之前读取。"
+  },
+  "keys.secureHeapBytes|restartReason": {
+    "en": "37fda7233174fa4f",
+    "text": "node 在进程启动时接受 --secure-heap：前端进程在加载任何内容之前带着它重新启动自身，每个请求工作线程都共享它"
+  },
   "keys.signerModel|label": {
     "en": "17137ba3db73fa6c",
     "text": "签名者模型"
@@ -2450,6 +2470,22 @@
   "keys.dataKeyActivationLeadSeconds|description": {
     "en": "d27fba1d0f0e1c96",
     "text": "轮换后的数据加密密钥在用于密封值之前先发布的时长，使每个进程和每个节点在读取任何由它密封的内容之前都已持有它。只有在存储的变更日志能更快到达每个进程时才调低此值。"
+  },
+  "keys.dataKeyMaxEncryptions|label": {
+    "en": "2f91dab18ffaac76",
+    "text": "一个 AES-GCM 数据加密密钥下的最多加密次数"
+  },
+  "keys.dataKeyMaxEncryptions|description": {
+    "en": "74ad57cc793b8211",
+    "text": "一个 AES-GCM 数据加密密钥可以封装多少个值。随机 96 位 IV 在一个密钥下最多可安全用于 2^32 次加密（NIST SP 800-38D 第 8.3 节），因此默认值是其一半 2^31，且此设置不能超过 2^32 减 2^24，这是为进程在下一次预留到达前可封装的少量值留出的余量。每个进程从其在存储中预留的加密块中计数，因此计数在所有进程和节点之间都成立。一旦预留达到上限的四分之三就会请求轮换，超过上限的封装会被拒绝（STS-KEYS-0245）而不会执行。没有无限制的值。若降低到某个密钥已封装的数量以下，该密钥下的每次封装都会被拒绝，直到其后继密钥生效，即 keys.dataKeyActivationLeadSeconds 之后（默认 300 秒）。AES-SIV 密钥在此不受限：SIV 能抵御误用。"
+  },
+  "keys.dataKeyEncryptionBlock|label": {
+    "en": "0d8d43c5171db28d",
+    "text": "进程每次预留的加密次数"
+  },
+  "keys.dataKeyEncryptionBlock|description": {
+    "en": "bf38349e62256a79",
+    "text": "进程每次在存储中为一个数据加密密钥预留多少次加密，计入 keys.dataKeyMaxEncryptions。块越大，写入数据密钥行的次数越少；进程预留而未使用的次数按已使用计算。每次预留绝不超过上限的六十四分之一。"
   },
   "keys.dataKeyRetireAfterDays|label": {
     "en": "06889c14ac9aa128",
@@ -12568,8 +12604,8 @@
     "text": "邮件传输方式"
   },
   "mail.transport|description": {
-    "en": "fffcfde3a631945a",
-    "text": "本服务发送的消息如何离开本服务。`default` 取决于模式：在开发模式下为捕获传输，它会保留消息并在 监控 → 邮件 上显示，而不是发送；在产品模式下不发送（`off`）。`smtp` 是自托管的中继（或 Google Workspace SMTP 中继，或 Amazon SES SMTP 接口——请参阅 mail.smtpPreset），`ses` 是 Amazon SES v2，`acs` 是 Azure Communication Services Email，`gmail` 是作为 Workspace 邮箱使用的 Gmail API。三种云传输需要安装其 SDK（可选的对等依赖，与机密存储 SDK 一样）。\n\n**`capture` 在产品模式下被拒绝**：捕获的消息包含其正文，而控制台上的密码重置链接是一份展示给任何可能阅读它的人的凭据。若产品服务所配置的传输无法构建，服务将不会启动（STS-MAIL-0002）。"
+    "en": "d873980c0798f671",
+    "text": "本服务发送的消息如何离开本服务。`default` 取决于模式：在开发模式下为捕获传输，它会保留消息并在 监控 → 邮件 上显示，而不是发送；在产品模式下为其设置已配置的传输——`smtp` 由 mail.smtpHost 或 mail.smtpPreset 配置，`ses` 由 mail.sesRegion 或 mail.sesConfigurationSet 配置，`acs` 由 mail.acsEndpoint 或 mail.acsConnectionStringProvider 配置，`gmail` 由 mail.gmailKeyProvider 配置——若一个都未配置或配置了不止一个，则不发送（`off`）（STS-MAIL-0248：请在此指定要使用的传输）。`smtp` 是自托管的中继（或 Google Workspace SMTP 中继，或 Amazon SES SMTP 接口——请参阅 mail.smtpPreset），`ses` 是 Amazon SES v2，`acs` 是 Azure Communication Services Email，`gmail` 是作为 Workspace 邮箱使用的 Gmail API。三种云传输需要安装其 SDK（可选的对等依赖，与机密存储 SDK 一样）。\n\n**`capture` 在产品模式下被拒绝**：捕获的消息包含其正文，而控制台上的密码重置链接是一份展示给任何可能阅读它的人的凭据。若产品服务指定的传输无法构建，服务将不会启动（STS-MAIL-0002）；`default` 发现已配置但无法构建的传输会被记录（STS-MAIL-0249），其消息在能够构建之前都成为无法投递的消息。"
   },
   "mail.from|label": {
     "en": "d465bcfa36956a36",

@@ -1847,6 +1847,26 @@
     "en": "3720ea42acafeead",
     "text": "Con `keys.plaintextRetention: timed`, cuánto tiempo puede estar sin usarse una clave de firma descifrada antes de descartarse. El reloj se reinicia con cada uso, así que un dominio con actividad conserva su clave y uno inactivo la suelta. Cero se comporta como `per-use`. Con cualquier otra palabra de retención no significa nada, y la consola lo indica."
   },
+  "keys.dataKeyIdleS|label": {
+    "en": "d778449f269bdbee",
+    "text": "Clave de cifrado de datos sin usar descartada de la memoria tras (segundos)"
+  },
+  "keys.dataKeyIdleS|description": {
+    "en": "85c264bc53ee05a3",
+    "text": "Cuánto tiempo puede quedar sin usar una clave de cifrado de datos en un proceso antes de descartarse de la memoria de ese proceso; se desenvuelve de nuevo bajo la clave de cifrado de claves en su siguiente uso. Una clave en uso constante nunca se descarta. Solo se descarta una clave que este proceso puede desenvolver de nuevo sin una llamada de red: una envuelta por un servicio de gestión de claves o un HSM se conserva. Cero conserva cada clave de datos durante toda la vida del proceso. La clave de cifrado de claves nunca se descarta."
+  },
+  "keys.secureHeapBytes|label": {
+    "en": "f3735d2f21ba8443",
+    "text": "Montón seguro de OpenSSL (bytes)"
+  },
+  "keys.secureHeapBytes|description": {
+    "en": "cf9da9c00370523d",
+    "text": "El tamaño de la zona en la que OpenSSL guarda las claves privadas que analiza (--secure-heap de node): con páginas de guarda, excluida de un volcado de memoria, puesta a cero al liberarse y bloqueada en memoria donde RLIMIT_MEMLOCK lo permite. Se redondea a la baja a una potencia de dos. Cuando está llena, una clave privada no se analiza, así que dimensiónela para todas las claves que cada hilo tiene a la vez; se registra un aviso al 80 %. Las páginas nunca tocadas no cuestan nada. Cero lo desactiva. Un --secure-heap en la línea de órdenes o en NODE_OPTIONS se respeta. Se lee antes de abrir el almacén."
+  },
+  "keys.secureHeapBytes|restartReason": {
+    "en": "37fda7233174fa4f",
+    "text": "node toma --secure-heap al iniciarse un proceso: el proceso frontal se reinicia con él antes de cargar nada, y cada hilo trabajador de peticiones lo comparte"
+  },
   "keys.signerModel|label": {
     "en": "17137ba3db73fa6c",
     "text": "Modelo de firmantes"
@@ -2450,6 +2470,22 @@
   "keys.dataKeyActivationLeadSeconds|description": {
     "en": "d27fba1d0f0e1c96",
     "text": "Cuánto tiempo se publica una clave de cifrado de datos rotada antes de sellar valores con ella, para que cada proceso y cada nodo la tenga antes de que se lea nada sellado con ella. Redúzcalo solo donde el registro de cambios del almacén llegue más rápido a cada proceso."
+  },
+  "keys.dataKeyMaxEncryptions|label": {
+    "en": "2f91dab18ffaac76",
+    "text": "Máximo de cifrados bajo una clave de cifrado de datos AES-GCM"
+  },
+  "keys.dataKeyMaxEncryptions|description": {
+    "en": "74ad57cc793b8211",
+    "text": "Cuántos valores puede sellar una clave de cifrado de datos AES-GCM. Los IV aleatorios de 96 bits son seguros para como mucho 2^32 cifrados bajo una clave (NIST SP 800-38D, sección 8.3), por lo que el valor predeterminado es la mitad, 2^31, y este ajuste no puede superar 2^32 menos 2^24, el margen para los pocos valores que un proceso puede sellar mientras su siguiente reserva está en camino. Cada proceso cuenta a partir de bloques de cifrados que reserva en el almacén, así que el recuento es válido entre procesos y nodos. Se pide una rotación en cuanto se han reservado tres cuartas partes del límite, y pasado el límite un sellado se rechaza (STS-KEYS-0245) en lugar de hacerse. No hay valor ilimitado. Si se reduce por debajo de lo que una clave ya ha sellado, se rechaza todo sellado con esa clave hasta que su sucesora se active, keys.dataKeyActivationLeadSeconds después (300 segundos por defecto). Las claves AES-SIV no tienen límite aquí: SIV es resistente al mal uso."
+  },
+  "keys.dataKeyEncryptionBlock|label": {
+    "en": "0d8d43c5171db28d",
+    "text": "Cifrados que un proceso reserva cada vez"
+  },
+  "keys.dataKeyEncryptionBlock|description": {
+    "en": "bf38349e62256a79",
+    "text": "Cuántos cifrados bajo una clave de cifrado de datos reserva un proceso en el almacén de una vez, contra keys.dataKeyMaxEncryptions. Un bloque mayor supone menos escrituras de la fila de la clave de datos; lo que un proceso reservó y no usó se cuenta como usado. Nunca se reserva de una vez más de una sexagésima cuarta parte del límite."
   },
   "keys.dataKeyRetireAfterDays|label": {
     "en": "06889c14ac9aa128",
@@ -12568,8 +12604,8 @@
     "text": "Transporte de correo"
   },
   "mail.transport|description": {
-    "en": "fffcfde3a631945a",
-    "text": "Cómo sale de este servicio un mensaje que envía. `default` es el del modo: en DESARROLLO, el transporte de captura, que guarda el mensaje y lo muestra en Monitoring → Mail en lugar de enviarlo; en PRODUCTO, nada (`off`). `smtp` es un relé autoalojado (o el relé SMTP de Google Workspace, o la interfaz SMTP de Amazon SES — consulte mail.smtpPreset), `ses` Amazon SES v2, `acs` Azure Communication Services Email, `gmail` la API de Gmail como un buzón de Workspace. Los tres transportes en la nube necesitan su SDK instalado (una dependencia opcional, como los SDK de los almacenes de secretos).\n\n**`capture` se RECHAZA en modo producto**: un mensaje capturado lleva su cuerpo, y un enlace de restablecimiento de contraseña en la consola es una credencial mostrada a quien pueda leerla. Un servicio en producto cuyo transporte configurado no puede construirse no arranca (STS-MAIL-0002)."
+    "en": "d873980c0798f671",
+    "text": "Cómo sale de este servicio un mensaje que envía. `default` es el del modo: en DESARROLLO, el transporte de captura, que guarda el mensaje y lo muestra en Monitoring → Mail en lugar de enviarlo; en PRODUCTO, el transporte cuyos ajustes están configurados — `smtp` por mail.smtpHost o un mail.smtpPreset, `ses` por mail.sesRegion o mail.sesConfigurationSet, `acs` por mail.acsEndpoint o mail.acsConnectionStringProvider, `gmail` por mail.gmailKeyProvider — y nada (`off`) cuando no lo está ninguno, o cuando lo está más de uno (STS-MAIL-0248: indique aquí el que se usa). `smtp` es un relé autoalojado (o el relé SMTP de Google Workspace, o la interfaz SMTP de Amazon SES — consulte mail.smtpPreset), `ses` Amazon SES v2, `acs` Azure Communication Services Email, `gmail` la API de Gmail como un buzón de Workspace. Los tres transportes en la nube necesitan su SDK instalado (una dependencia opcional, como los SDK de los almacenes de secretos).\n\n**`capture` se RECHAZA en modo producto**: un mensaje capturado lleva su cuerpo, y un enlace de restablecimiento de contraseña en la consola es una credencial mostrada a quien pueda leerla. Un servicio en producto cuyo transporte indicado no puede construirse no arranca (STS-MAIL-0002); uno que `default` encontró configurado y que no puede construirse se registra (STS-MAIL-0249), y sus mensajes quedan como no entregados hasta que pueda construirse."
   },
   "mail.from|label": {
     "en": "d465bcfa36956a36",

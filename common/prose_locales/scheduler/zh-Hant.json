@@ -223,6 +223,14 @@
     "en": "a4d23163545ebff6",
     "text": "立即輪替每把已儲存的資料加密金鑰——或某個領域的、或某個類別的；被取代的金鑰會繼續開啟它們所密封的內容，直到重新密封為止。"
   },
+  "sched.jobs.keys.data-key-usage-rotate.title": {
+    "en": "7ecb1bd6aebb9b24",
+    "text": "依用量輪替資料加密金鑰"
+  },
+  "sched.jobs.keys.data-key-usage-rotate.describe": {
+    "en": "175a22aa7755a97e",
+    "text": "在每把已預留 keys.dataKeyMaxEncryptions 四分之三的 AES-GCM 資料加密金鑰的加密次數達到 NIST SP 800-38D 為隨機 IV 設定的上限之前，為其產生後繼金鑰；一旦某次預留越過該標記即排入佇列，此外每小時執行一次。"
+  },
   "sched.jobs.keys.encryption-key-rotate.title": {
     "en": "519aa9c557fa082b",
     "text": "請求解密金鑰輪替"
@@ -246,6 +254,14 @@
   "sched.jobs.keys.kek-rotate-now.describe": {
     "en": "57116faef542211d",
     "text": "在金鑰加密金鑰所在的金鑰管理服務中建立新版本，並以它重新包裝每把資料加密金鑰。僅適用於位於 KMS 中的金鑰。"
+  },
+  "sched.jobs.keys.memory-residency.title": {
+    "en": "1f61124c402b99a1",
+    "text": "金鑰駐留"
+  },
+  "sched.jobs.keys.memory-residency.describe": {
+    "en": "cd41d96d3e825e90",
+    "text": "從此行程的記憶體中捨棄每個閒置 keys.dataKeyIdleS 的資料加密金鑰（每個都會在下次使用時重新解包），並在 OpenSSL 安全堆積使用率達到 80 % 時警告一次（ASVS 5.0.0 11.7.2）。"
   },
   "sched.jobs.krb5.krbtgt-rotate.title": {
     "en": "fa4e83114be4d14c",

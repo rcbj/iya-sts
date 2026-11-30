@@ -591,6 +591,73 @@ async function body(t, dir) {
   minted.setDriver(driver, 'postgres');
 
   // -------------------------------------------------------------------------
+  // 5r. A REFUSED SEAL IS REQUEUED, NEVER WRITTEN WEAKER (ASVS 5.0.0 11.3.4).
+  //
+  // A seal refused for want of encryptions under its data key answers null
+  // with `sealWasRefused()` true. The name's seal (`minted-key`) refused was
+  // read as "no digest key here" and the row was filed under its PLAINTEXT
+  // name; the body's refused would have been dropped. Each must keep the key
+  // on the journal and write nothing until a seal is possible.
+  // -------------------------------------------------------------------------
+  t.log.info('=== a refused seal is requeued, not written weaker ===');
+  const refusedStore = realms.map({ persist: 'test.refused-seal' });
+  const realSeal = keystore.seal;
+  const realRefused = keystore.sealWasRefused;
+  async function refusing(label, fn) {
+    let refusedNow = false;
+    keystore.seal = function (text, sealLabel) {
+      if (sealLabel === label) {
+        refusedNow = true;
+        return null;
+      }
+      refusedNow = false;
+      return realSeal.apply(keystore, arguments);
+    };
+    keystore.sealWasRefused = function () {
+      return refusedNow;
+    };
+    try {
+      await fn();
+    } finally {
+      keystore.seal = realSeal;
+      keystore.sealWasRefused = realRefused;
+    }
+  }
+  function rowsNamed(name) {
+    const found = [];
+    driver.rows.forEach(function (row) {
+      if (row.handle === 'test.refused-seal' &&
+          (row.key === name || minted.nameOfRow(row) === name)) {
+        found.push(row);
+      }
+    });
+    return found;
+  }
+  for (const label of ['minted-key', 'minted-rows']) {
+    const name = 'refused-' + label;
+    refusedStore.set(name, { user: 'rita' });
+    await refusing(label, async function () {
+      await minted.flush();
+    });
+    t.check(rowsNamed(name).length === 0,
+            '5r. with the "' + label + '" seal refused, nothing is written ' +
+            'for the row — never under its plaintext name, never without ' +
+            'its body', JSON.stringify(rowsNamed(name).map(function (r) {
+              return r.key;
+            })));
+    t.check(minted.journalled('test.refused-seal', 'default', name),
+            '5r. and the row stays on the journal for the next flush');
+    await minted.flush();
+    const landed = rowsNamed(name);
+    t.check(landed.length === 1 && landed[0].key !== name &&
+            /^\$aes(gcm|siv)\$2\$/.test(landed[0].keySealed),
+            '5r. once a seal is possible the row is written under its ' +
+            'digest, its name sealed', landed.length + ' row(s)');
+    refusedStore.delete(name);
+    await minted.flush();
+  }
+
+  // -------------------------------------------------------------------------
   // 5b. A KEY POSTGRESQL CANNOT HOLD IS LEFT OUT, NOT RETRIED FOR EVER
   //     (2026-09-27).
   //

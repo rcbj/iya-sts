@@ -571,6 +571,102 @@ function checkSignInShell(t) {
   log.debug("Leaving checkSignInShell().");
 }
 
+// --- G. the sign-in surfaces: only the page's own outside links ----------
+function checkMarked(t) {
+  log.debug("Entering checkMarked().");
+  const WebLeaving = require(ROOT + '/common/web_leaving');
+  const WebSurface = require(ROOT + '/common/web_surface');
+  const WebClientDisplay = require(ROOT + '/authn/web_client_display');
+  const ID = WebLeaving.DIALOG_ID;
+  const MARK = {};
+  MARK[WebLeaving.MARK_ATTRIBUTE] = WebLeaving.MARK_VALUE;
+  const policy = 'https://client.example/policy';
+  // G1-G2: what the sign-in and consent screens draw carries the mark.
+  const tr = { html: function (key) {
+    return key;
+  } };
+  ['authn', 'consent'].forEach(function (ns) {
+    const drawn = WebClientDisplay.render({ name: 'C', policy: policy,
+      tos: 'https://client.example/tos' }, tr, ns);
+    const marked = drawn.match(/data-sts-leaving="ask"/g) || [];
+    t.check(marked.length === 2 && /id="client-policy"[^>]*data-sts-leaving/
+      .test(drawn) && /id="client-tos"[^>]*data-sts-leaving/.test(drawn),
+            'G1. ' + ns + ': the client\'s policy and terms links are marked',
+            drawn);
+  });
+  const header = WebSurface.brandHeader({ name: 'Acme',
+    logo: '/web/branding/logo?v=1', alt: 'Acme',
+    link: 'https://acme.example/' });
+  t.check(/<a class="sts-brand-link"[^>]*data-sts-leaving="ask"/.test(header),
+          'G2. the realm logo\'s link is marked', header);
+  t.equal(WebLeaving.MARK_ATTRIBUTE + '=' + WebLeaving.MARK_VALUE,
+          'data-sts-leaving=ask',
+          'G2a. the mark web_client_display.ts writes is WebLeaving\'s');
+  // G3: a marked link that leaves is held, the dialog names it, and
+  // Continue opens it in a new tab as the link would have.
+  let f = fakeEnv({});
+  let ev = press(link(policy, Object.assign({ target: '_blank' }, MARK)));
+  t.equal(WebLeaving.onPress(f.env, null, ev, true), true,
+          'G3. a marked link that leaves is held where only marked ask');
+  t.check(f.byId[ID + '-url'] &&
+          f.byId[ID + '-url'].textContent === policy,
+          'G3a. the notice names the client\'s address');
+  f.byId[ID + '-continue'].listeners.click();
+  t.check(f.went.length === 0 && f.opened.length === 1 &&
+          f.opened[0][0] === policy && f.opened[0][1] === '_blank',
+          'G3b. Continue opens it in a new tab', JSON.stringify(f.opened));
+  // G4: an unmarked outside link — a wallet's or a partner's hand-off — is
+  // left alone.
+  ['https://wallet.example/authorize?request_uri=x',
+   'https://partner.example/saml2/sso'].forEach(function (out) {
+    const g = fakeEnv({});
+    const e = press(link(out));
+    t.check(WebLeaving.onPress(g.env, null, e, true) === false &&
+            !e.defaultPrevented && !g.byId[ID],
+            'G4. an unmarked outside link is not held: ' + out);
+  });
+  // G5: a marked link asks even for a host the realm trusts, which a
+  // sign-in shell never draws; the whole notice still honours the list.
+  f = fakeEnv({ 'data-sts-trusted-hosts': 'client.example' });
+  t.equal(WebLeaving.onPress(f.env, null, press(link(policy, MARK)), true),
+          true, 'G5. a marked link asks for every outside site');
+  t.equal(WebLeaving.onPress(f.env, null, press(link(policy, MARK))), false,
+          'G5a. the whole notice still skips a trusted host');
+  // G6: a marked link to this page's own origin is not held.
+  f = fakeEnv({});
+  t.equal(WebLeaving.onPress(f.env, null,
+                             press(link('/authn/login', MARK)), true),
+          false, 'G6. a marked link that stays is not held');
+  // G7: installMarked() listens once, and stands aside for install().
+  f = fakeEnv({});
+  WebLeaving.installMarked(f.env, null);
+  WebLeaving.installMarked(f.env, null);
+  t.equal(f.listeners.length, 2,
+          'G7. installMarked() listens once, for click and auxclick');
+  const marked = f.listeners[0];
+  ev = press(link('https://elsewhere.example/', MARK));
+  marked.fn(ev);
+  t.check(ev.defaultPrevented && f.byId[ID],
+          'G7a. its listener holds a marked press');
+  f = fakeEnv({});
+  WebLeaving.installMarked(f.env, null);
+  WebLeaving.install(f.env, null);
+  t.equal(f.listeners.length, 4, 'G7b. both may be installed on one page');
+  ev = press(link('https://elsewhere.example/', MARK));
+  f.listeners[0].fn(ev);
+  t.check(!ev.defaultPrevented,
+          'G7c. the marked listener stands aside where install() is on');
+  f.listeners[2].fn(ev);
+  t.check(ev.defaultPrevented, 'G7d. and install()\'s holds the press');
+  // G8: every WebSurface without the whole notice installs the marked one.
+  const src = fs.readFileSync(path.join(ROOT, 'common', 'web_surface.ts'),
+                              'utf8');
+  t.check(/\} else \{[\s\S]{0,200}WebLeaving\.installMarked\(this\.env,/
+    .test(src), 'G8. WebSurface.start() installs installMarked() where ' +
+          'leavingNotice is off');
+  log.debug("Leaving checkMarked().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   await checkDecide(t);
@@ -579,6 +675,7 @@ async function run(t) {
   checkCatalogs(t);
   checkInstalled(t);
   checkSignInShell(t);
+  checkMarked(t);
   log.debug("Leaving run().");
 }
 

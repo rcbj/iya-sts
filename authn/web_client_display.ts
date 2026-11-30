@@ -20,6 +20,12 @@
 // text is that name, and its two documents as links that open in a new tab
 // with `rel="noopener noreferrer"`.
 //
+// THE TWO DOCUMENTS ARE OUTSIDE SITES, AND ASK FIRST (ASVS 5.0.0 3.7.3,
+// 2026-11-30): each link carries `data-sts-leaving="ask"`, which the
+// surface's `WebLeaving.installMarked()` holds for the leaving notice. The
+// value is written here rather than imported, because this module requires
+// nothing; `tests/leaving_notice.js` holds it to `WebLeaving`'s.
+//
 // THE BROWSER LOADS THE LOGO STRAIGHT FROM THE CLIENT; THIS SERVICE NEVER
 // FETCHES IT. The page's `img-src` names exactly that origin
 // (`ShellDocument`'s `images`), and `referrerpolicy="no-referrer"` keeps the
@@ -80,7 +86,8 @@ class WebClientDisplay {
     const name = String(shown.name || '');
     const link = function (id: string, href: string, key: string): string {
       return '<a id="' + id + '" href="' + esc(href) + '" target="_blank" ' +
-        'rel="noopener noreferrer">' + t.html(ns + '.' + key) + '</a>';
+        'rel="noopener noreferrer" data-sts-leaving="ask">' +
+        t.html(ns + '.' + key) + '</a>';
     };
     const links = [
       WebClientDisplay.https(shown.policy)

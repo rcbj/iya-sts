@@ -47,6 +47,7 @@ using IyaSts.Api.Common;
       `description`:"What this API is, its document, and the explorer that calls it."
     },
     #{`name`:"PKI",`description`:""},
+    #{`name`:"Directory",`description`:""},
     #{`name`:"Delegation",`description`:""},
     #{`name`:"Federation",`description`:""},
     #{`name`:"Applications",`description`:""}

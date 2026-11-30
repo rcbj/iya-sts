@@ -326,7 +326,12 @@ const SITES = {
     ['jose-encryption', { createPublicKey: 1 }],
   'common/crypto.js#decryptWithDek':
     ['data-encryption', { createDecipheriv: 1 }],
-  'common/crypto.js#dekWrappingKey': ['data-encryption', { hkdfSync: 1 }],
+  // ASVS 11.7.2: a data key, and the key a DEK is wrapped under, held as a
+  // KeyObject from the moment it exists.
+  'common/crypto.js#dekKeyObject':
+    ['data-encryption', { createSecretKey: 1 }],
+  'common/crypto.js#dekWrappingKey':
+    ['data-encryption', { createSecretKey: 1, hkdfSync: 1 }],
   'common/crypto.js#deriveAsync': ['password-hashing', { scrypt: 1 }],
   'common/crypto.js#deriveDek':
     ['data-encryption', { createHmac: 1, hkdfSync: 2 }],
@@ -400,6 +405,9 @@ const SITES = {
     ['jose-signature', { generateKeyPairSync: 2 }],
   'common/crypto.js#jwkThumbprint': ['jose-signature', { createHash: 1 }],
   'common/crypto.js#jwsSignatureOver': ['jose-signature', { sign: 1 }],
+  // ASVS 11.7.2: the key-encryption key held as a KeyObject.
+  'common/crypto.js#kekKeyObject':
+    ['data-encryption', { createSecretKey: 1 }],
   'common/crypto.js#kerberosTokenKeyIdentifier':
     ['xml-signature', { createHash: 1 }],
   'common/crypto.js#krb5Prf': ['kerberos', { createHash: 1, createHmac: 2 }],
@@ -464,6 +472,10 @@ const SITES = {
   'common/crypto.js#scepContentDecrypt': ['cms', { createDecipheriv: 1 }],
   'common/crypto.js#scepContentEncrypt': ['cms', { createCipheriv: 1 }],
   'common/crypto.js#sealContent': ['jose-encryption', { createCipheriv: 2 }],
+  // ASVS 11.7.2: the keyed-digest HMAC key a label derives, held as a
+  // KeyObject.
+  'common/crypto.js#secretKeyObject':
+    ['digests-and-keyed-identifiers', { createSecretKey: 1 }],
   'common/crypto.js#selfSignedMlDsaCertificate':
     ['certificates', { X509Certificate: 1, generateKeyPairSync: 1, sign: 1 }],
   'common/crypto.js#sessionStateHash':
@@ -651,8 +663,15 @@ const SITES = {
     ['post-quantum-primitives', { createHash: 1 }],
   'common/crypto_impl/pqc_x509.js#generateCompositeKeyPair':
     ['certificates', { 'subtle.exportKey': 2, 'subtle.generateKey': 1 }],
+  'common/crypto_impl/pqc_x509.js#generateTradKey':
+    ['certificates', { generateKeyPair: 1 }],
   'common/crypto_impl/pqc_x509.js#signComposite':
     ['certificates', { 'subtle.importKey': 1, 'subtle.sign': 1 }],
+  'common/crypto_impl/pqc_x509.js#signTrad': ['certificates', { sign: 1 }],
+  'common/crypto_impl/pqc_x509.js#tradPrivateKey':
+    ['certificates', { createPrivateKey: 2 }],
+  'common/crypto_impl/pqc_x509.js#tradPublicBytes':
+    ['certificates', { createPublicKey: 1 }],
   'common/crypto_impl/pqc_x509.js#verifyComposite':
     ['certificates', { 'subtle.importKey': 1, 'subtle.verify': 1 }],
   'common/crypto_impl/x509.js#certificationRequest':
@@ -998,8 +1017,9 @@ const LIBRARIES = {
     kind: 'algorithm',
     entry: 'post-quantum-primitives',
     why:
-      'the classical halves of composite keys and OpenPGP\'s Ed25519 and ' +
-      'X25519 arithmetic',
+      'verifying the classical halves of composite signatures (public ' +
+      'values only; OpenSSL makes and signs them) and OpenPGP\'s Ed25519 ' +
+      'and X25519 arithmetic',
     files: [
       'common/crypto_impl/openpgp_pqc.js',
       'common/crypto_impl/pqc.js',
@@ -1048,6 +1068,7 @@ const LIBRARIES = {
       'common/crypto_impl/openpgp_pqc.js',
       'common/crypto_impl/pkcs11.js',
       'common/crypto_impl/pqc.js',
+      'common/crypto_impl/pqc_x509.js',
       'common/crypto_impl/xmldsig.js',
       'common/healthcheck_probe.js',
       'common/pq_jose.js',

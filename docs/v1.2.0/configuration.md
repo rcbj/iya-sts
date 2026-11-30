@@ -3197,7 +3197,9 @@ which a trust realm may override, its secrets (each a provider, a location and
 a field, read through `common/secrets.js` — never a value here), the outbox the
 `mail.deliver` job sweeps, the ceilings, and the uses built on it.
 [Mail](mail.md) is the operator's guide; Server configuration →
-**Mail** (`/admin/mail`) draws these rows.
+**Mail** (`/admin/mail`) draws these rows. In product mode `mail.transport`
+`default` is the one transport whose settings are configured, and off when
+none is or more than one is ([Mail](mail.md#default-in-product-mode)).
 
 | Setting | Environment | Default | Change while running | What it does |
 |---|---|---|---|---|

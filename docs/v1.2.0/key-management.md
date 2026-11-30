@@ -32,7 +32,7 @@ performs cryptography with those keys, and with which algorithms.
 |---|---|
 | **Generation** | Keys come from the operating system's random source. RSA keys are 3072 bits in product by default (`pki.keyAlgorithm`). The service does not generate a key-encryption key: you, or your key management service, do. |
 | **Distribution** | Public halves are published in JWKS, metadata and certificates. A private key leaves the service only in the reply that creates or exports it: to the person it was made for, or to a caller holding Admin Write. Data keys move between nodes wrapped, through the database. |
-| **Storage** | Private keys and secrets are sealed at rest. The key-encryption key is held outside the database. In memory, `keys.plaintextRetention` sets how long a decrypted private key is kept after use. |
+| **Storage** | Private keys and secrets are sealed at rest. The key-encryption key is held outside the database. In memory, `keys.plaintextRetention` sets how long a decrypted private key is kept after use, and `keys.dataKeyIdleS` how long an unused data key is. See [Keys in memory](#keys-in-memory). |
 | **Use** | Each key is used only for the purposes in the inventory below. A signing unit is one use case and one algorithm. |
 | **Rotation** | A new signing key is published before it signs (`signing.rotate`). Data keys rotate on a schedule and values are re-encrypted in the background. Every key's schedule is in [Rotation schedule](#rotation-schedule). |
 | **Retirement** | A retired signing key is still published for what it signed, for `signing.retiredKeyGraceDays` or the longest lifetime of anything it could have signed. A superseded data key opens what it sealed and seals nothing new. |
@@ -179,7 +179,7 @@ renewed in both modes.
 |---|---|---|---|
 | **Key-encryption key** | **Automatic for a key in a key management service:** the daily `keys.kek-age` job rotates it once it is `keys.kekMaxAgeDays` (365) old. Any rotation restarts that clock, whoever made it (another node or cell, the key service's schedule, an operator): the job asks the key service when the current material was made before it rotates. A key read into the process, or a PKCS#11 key, is logged (`STS-KEYS-0219`) and left for you. **Manual as well:** For a key read into the process, supply the new key, point `keys.previousKek*` at the old one and restart. For a key in a key management service, use **Rotate the key-encryption key** on `/admin/encryption`, `POST /admin-api/encryption/rotate-kek` (the `keys.kek-rotate-now` job), or the key service's own schedule. When `keys.kekMaxAgeDays` is above 0, the daily `keys.kek-age` job rotates a key management key that exposes rotate once the current key has been seen that long. A key read into the process, or a PKCS#11 key, is not rotated; the job logs `STS-KEYS-0219` and leaves the key. A PKCS#11 key has no versions: make a new key and move to it as you would for a key read into the process. See [Rotating the key-encryption key](encryption-at-rest.md#rotating-the-key-encryption-key) | The data keys are re-wrapped under the new key. Nothing stored is re-encrypted | `keys.kekProvider`, `keys.previousKekProvider`, `keys.kekMaxAgeDays` |
 | **Cell key-encryption key** | **Manual**, as for a key read into the process: supply the new key in `keys.cellKek*`, point `keys.previousCellKek*` at the old one and restart every node of the cell. See [Rotating a cell's key-encryption key](encryption-at-rest.md#rotating-a-cells-key-encryption-key) | The cell's data keys are re-wrapped under the new key. Nothing stored is re-encrypted | `keys.cellKek*`, `keys.previousCellKek*` |
-| **Data encryption keys** | **Automatic:** the daily `keys.data-key-rotate` job, every `keys.dataKeyRotationDays` (365; 0 turns it off). **Manual:** `/admin/encryption`, or `POST /admin-api/encryption/rotate-data-keys` | The new key is used `keys.dataKeyActivationLeadSeconds` (300) after it is published, and the old one still opens what it sealed. The hourly `keys.data-key-reencrypt` job re-seals those values. The old key is destroyed once nothing is sealed under it and `keys.dataKeyRetireAfterDays` (7) have passed. See [Rotating the data encryption keys](encryption-at-rest.md#rotating-the-data-encryption-keys) | `keys.dataKeyRotationDays`, `keys.dataKeyActivationLeadSeconds`, `keys.dataKeyRetireAfterDays` |
+| **Data encryption keys** | **Automatic:** the daily `keys.data-key-rotate` job, every `keys.dataKeyRotationDays` (365; 0 turns it off), and `keys.data-key-usage-rotate` once an AES-GCM key has three quarters of `keys.dataKeyMaxEncryptions` (2^31) reserved. **Manual:** `/admin/encryption`, or `POST /admin-api/encryption/rotate-data-keys` | The new key is used `keys.dataKeyActivationLeadSeconds` (300) after it is published, and the old one still opens what it sealed. The hourly `keys.data-key-reencrypt` job re-seals those values. The old key is destroyed once nothing is sealed under it and `keys.dataKeyRetireAfterDays` (7) have passed. See [Rotating the data encryption keys](encryption-at-rest.md#rotating-the-data-encryption-keys) and [Encryptions per data key](encryption-at-rest.md#encryptions-per-data-key) | `keys.dataKeyRotationDays`, `keys.dataKeyActivationLeadSeconds`, `keys.dataKeyRetireAfterDays`, `keys.dataKeyMaxEncryptions`, `keys.dataKeyEncryptionBlock` |
 | **Stored digest key** | **Not rotated, by design.** It is a blind-index key: every digest it makes is stored and later looked up by computing it again (the cell routing index, the lookup columns of sealed directory values, the session index, minted row keys, shared claims). A new key would orphan every stored digest, and a lookup cannot be "verified with an overlap". A rotation of the key-encryption key re-wraps it without changing it (`common/keystore.js`) | Nothing changes | — |
 | **Shared cluster secrets that are keys**: the CSRF key, the ACME nonce key, the Shared Signals receiver secret, the OpenID Federation page key, the sign-out result key and the DBSC key (`cluster/cluster_secrets.ts`) | **Automatic, on a store shared through the database:** the `cluster.secret-rotate` job, every `cluster.secretRotationDays` (90; 0 turns it off). A new value is published first and made current ten minutes later, once every process has read it (`cluster.secret-refresh`, every 15 seconds in each process). A value stored by an earlier release is dated at the job's first run and first rotated that many days later. A value set by an environment variable (`STS_CSRF_SECRET` and the others) is not rotated: it is yours | The old value is still accepted for `cluster.secretOverlapS` (one day), so a form, nonce, page pointer or bound cookie made before the rotation still works | `cluster.secretRotationDays`, `cluster.secretOverlapS` |
 | **Shared cluster secrets that are identifiers**: the pairwise-subject secret and the bootstrap name secret | **Never rotated, by design.** The pairwise secret derives every pairwise `sub` (OIDC Core section 8.1), the device identifiers and GNAP's opaque subject identifiers, so a new value would make every person a stranger to every pairwise client. The bootstrap name secret derives the generated bootstrap administrator's name; it starts as the CSRF key's value, so the name does not change now that the CSRF key rotates | Nothing changes | `STS_OIDC_PAIRWISE_SECRET`, `STS_BOOTSTRAP_NAME_SECRET` |
@@ -233,6 +233,71 @@ None. Every key and secret above has a rotation: a scheduler job, a re-read
 from your secret store, or a step that is yours and is described in its row.
 Two are never rotated by design, and their rows say why: the stored digest key
 and the shared cluster secrets that are identifiers.
+
+## Keys in memory
+
+What this service does so that a copy of its memory holds as little key
+material as it can (ASVS 5.0.0 11.7.2):
+
+| Measure | What it does | Setting |
+|---|---|---|
+| **OpenSSL's secure heap** | The service starts node with `--secure-heap`. OpenSSL keeps the private half of every RSA, EC and EdDSA key it parses in that arena: guard pages either side, left out of a core dump, zeroed when freed, and locked in memory where `RLIMIT_MEMLOCK` is at least its size. One arena covers the request worker threads too. A full arena does not fall back to the ordinary heap: a key that does not fit does not parse, so the service warns at 80 % (`STS-KEYS-0250`). See [The secure heap's state](#the-secure-heaps-state). | `keys.secureHeapBytes` (64 MiB; 0 turns it off; restart to apply) |
+| **No core dumps** | The service sets `RLIMIT_CORE` to 0 for its own process, by restarting itself through `/bin/sh -c 'ulimit -c 0 && exec …'` before it loads anything. The compose files and the GCP and Azure deployments also start the container with a core limit of 0; on AWS Fargate the task sets no core limit (Fargate documents none but `nofile`), and the service's own restart is what turns dumps off — lowering a limit needs no privilege. If neither took effect the start says so (`STS-KEYS-0251`). | — |
+| **Keys held as KeyObjects** | The key-encryption key, every data encryption key, and the private keys of a realm's signing key set while they are decrypted for use (the main signing key, the curve keys, the XML key, the encryption keys) are held as node `KeyObject`s: native memory, out of the JavaScript heap and so out of a heap snapshot. A realm's decrypted key set is no longer kept as text; a PEM is made from the KeyObject only when a library that takes nothing else asks for it, and given to that call alone. **Not yet converted**, and still held as PEM text: the certificate authority's own keys (the Root, Intermediate and Issuing CA keys in `pki.js`), a key set deserialised from the store or shared between processes (`keystore.deserialise()`, the processes' key channel), and a key set built in memory (`helpers.plainKeySet()`, development mode's generated keys). | — |
+| **Idle keys dropped** | A decrypted signing key is dropped after `keys.plaintextTtlS` unused (`keys.plaintextRetention`). A data key is dropped after `keys.dataKeyIdleS` unused and unwrapped again at its next use; a key in steady use stays. Raw key bytes a library needs (post-quantum, BBS, refresh-token secrets) are zeroed when their record is dropped. | `keys.dataKeyIdleS` (300 s; 0 keeps them), `keys.plaintextRetention`, `keys.plaintextTtlS` |
+
+### The secure heap's state
+
+The start log, Monitoring → Encryption and `GET /admin-api/encryption`
+(`memory.secureHeap.state`) report one of three states, read from the kernel
+(`VmLck` in `/proc/self/status`) rather than from the limit:
+
+| State | Meaning |
+|---|---|
+| `locked` | The arena exists and is locked in memory (`mlock`): its pages are never swapped. |
+| `unlocked` | The arena exists but `mlock` was refused, because `RLIMIT_MEMLOCK` is below `keys.secureHeapBytes`. Keys are still kept apart in it, behind guard pages, left out of a core dump and zeroed when freed, but its pages may be swapped. Node prints `Unable to memory map openssl secure heap.` at start, and the service logs `STS-KEYS-0252`. |
+| `off` | There is no arena: `keys.secureHeapBytes` is 0, or the process was not started with it (`STS-KEYS-0249`). |
+
+**To have it locked, the process's locked-memory limit must be at least
+`keys.secureHeapBytes`** (64 MiB by default). Docker's default is 8 MiB. The
+compose files set `ulimits: memlock: 134217728` (128 MiB), and the GCP and
+Azure node units set the same. **On AWS Fargate the arena runs `unlocked`**:
+the ECS documentation names no way to raise `memlock` there (Fargate keeps
+the operating system's defaults for every limit but `nofile`), so the task
+definition does not try; the arena still keeps keys apart, guard-paged, out
+of a core dump and zeroed on free. With `docker run`, pass `--ulimit memlock=134217728:134217728`. A
+larger arena needs a larger limit. A locked arena is resident memory the
+whole time (64 MiB per process by default), which the container's memory
+limit must allow for.
+
+Monitoring → Encryption (`GET /admin-api/encryption`, `memory`) shows the
+secure heap, the core limit, the data keys in memory and dropped, and where the
+key-encryption key is, for the process that answered.
+
+What this does **not** do, and what you can do about each:
+
+* **The key-encryption key stays in the process for its whole life**, unless it
+  is in a key management service or an HSM (`keys.kekProvider`; see [Keys in a
+  hardware security module](hsm.md)). That is opt-in. Without it, ASVS 11.7.2
+  is partly met for the key-encryption key.
+* **A key that is dropped is released, not wiped.** The bytes inside a
+  KeyObject, and any text a key was read from, are freed to the runtime, which
+  does not overwrite them. What is narrowed is the window in which a copy of
+  memory holds a key, not whether a process with access to memory at the right
+  moment can read one.
+* **A data key wrapped by a key management service or an HSM is not dropped.**
+  Unwrapping it again is a network call, and sealing and opening are
+  synchronous.
+* **A secret KeyObject (an AES or HMAC key) is not in the secure heap**: node
+  allocates it itself.
+* **The process stays readable by its own user and by root** through
+  `/proc/<pid>/mem` and a debugger: node cannot call `prctl(PR_SET_DUMPABLE)`.
+  Run the container as a non-root user with no `SYS_PTRACE`.
+* **A host whose `core_pattern` pipes to a handler** (systemd-coredump, apport)
+  may still be handed a dump, whatever the process's core limit. Configure the
+  host not to keep dumps of this container.
+* **An `unlocked` arena may be swapped.** Raise the container's memlock
+  limit (above), or run with encrypted swap or none.
 
 ## Your own responsibilities
 

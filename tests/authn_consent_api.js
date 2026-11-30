@@ -331,8 +331,11 @@ function childMain() {
         'application/x-www-form-urlencoded' },
       body: 'consent_id=' + encodeURIComponent(at.split('consent=')[1]) +
             '&action=allow' });
-    note(r.status === 404 && !!consentScreen.pendingFor(
-      decodeURIComponent(at.split('consent=')[1])),
+    // 405 since ASVS 5.0.0 4.1.4 (`common/method_refusal.ts`): the GET is
+    // still routed, so a POST there is a method it does not implement.
+    note((r.status === 404 || r.status === 405) &&
+         !!consentScreen.pendingFor(
+           decodeURIComponent(at.split('consent=')[1])),
          '7. POST /oauth2/consent is gone', r.status);
 
     // --- 8. who is asking (#1300) -------------------------------------------
@@ -409,9 +412,11 @@ function childMain() {
          drawn.indexOf('id="client-name">CA Logo &lt;Co&gt;</div>') > 0 &&
          drawn.indexOf('<a id="client-policy" href="' +
            POLICY.replace('&', '&amp;') + '" target="_blank" ' +
-           'rel="noopener noreferrer">[authn.client.policy]</a>') > 0 &&
+           'rel="noopener noreferrer" data-sts-leaving="ask">' +
+           '[authn.client.policy]</a>') > 0 &&
          drawn.indexOf('<a id="client-tos" href="' + TOS + '" target=' +
-           '"_blank" rel="noopener noreferrer">[authn.client.tos]</a>') > 0,
+           '"_blank" rel="noopener noreferrer" data-sts-leaving="ask">' +
+           '[authn.client.tos]</a>') > 0,
          '8f. the frame draws the name, the logo named by it, and the two ' +
          'links in a new tab with rel="noopener noreferrer"', drawn);
     const drawnConsent = pages.frame('<h1>x</h1>',

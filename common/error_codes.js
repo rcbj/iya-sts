@@ -4247,6 +4247,67 @@ const CODES = [
       'not read it. The schedule is treated as absent: a key that is due is ' +
       'rotated by this service.',
     spec: 'a warning log line; the job goes on without the schedule' },
+  { code: 'STS-KEYS-0245',
+    summary: 'A value was not sealed: the AES-GCM data encryption key it ' +
+      'would be sealed under has no encryptions left for this process ' +
+      '(ASVS 5.0.0 11.3.4). Either its keys.dataKeyMaxEncryptions are ' +
+      'spent and its successor is not current yet, or this process holds ' +
+      'no reserved block and the store has not answered its reservation. ' +
+      'The seal fails closed: a minted row stays journalled for the next ' +
+      'flush, a directory write fails whole and is retried, and anything ' +
+      'else that seals treats it as a value that could not be sealed. ' +
+      'Logged once per key until a block arrives.',
+    spec: 'an error log line; the value is not sealed' },
+  { code: 'STS-KEYS-0246',
+    summary: 'A reservation of encryptions under a data encryption key ' +
+      'could not be written to its data-key row (ASVS 5.0.0 11.3.4). ' +
+      'This process seals under that key only what it already holds, ' +
+      'and asks again at its next seal. Said once when the store starts ' +
+      'refusing (with STS-KEYS-0093), then as one summary at most every ' +
+      'five minutes while it goes on; the recovery is an info line.',
+    spec: 'an error log line' },
+  { code: 'STS-KEYS-0247',
+    summary: 'A data encryption key has three quarters of ' +
+      'keys.dataKeyMaxEncryptions reserved, and the run of ' +
+      'keys.data-key-usage-rotate that rotates it could not be queued ' +
+      '(ASVS 5.0.0 11.3.4). The job\'s hourly run rotates it; until its ' +
+      'successor is current, seals past the bound are refused ' +
+      '(STS-KEYS-0245). Logged once per key.',
+    spec: 'a warning log line' },
+  { code: 'STS-KEYS-0248',
+    summary: 'A data encryption key dropped from memory after ' +
+      'keys.dataKeyIdleS unused did not unwrap again at its next use ' +
+      '(ASVS 5.0.0 11.7.2). The value that needed it is not sealed or ' +
+      'opened under it; a seal makes a new data key.',
+    spec: 'an error log line' },
+  { code: 'STS-KEYS-0249',
+    summary: 'A secure heap was asked for (keys.secureHeapBytes) and this ' +
+      'process has none: it was not restarted with --secure-heap, or the ' +
+      'platform could not provide one. Private keys are held on the ' +
+      'ordinary heap and the service starts (ASVS 5.0.0 11.7.2).',
+    spec: 'a warning log line at start' },
+  { code: 'STS-KEYS-0250',
+    summary: 'OpenSSL\'s secure heap is at least 80 % used. When it is full ' +
+      'a private key does not parse and the signature or decryption that ' +
+      'needed it fails; raise keys.secureHeapBytes and restart (ASVS ' +
+      '5.0.0 11.7.2). Said once until the use falls below 80 %.',
+    spec: 'a warning log line from the keys.memory-residency job' },
+  { code: 'STS-KEYS-0251',
+    summary: 'Core dumps are not off for the service process (RLIMIT_CORE ' +
+      'is not 0): the front process could not restart itself through ' +
+      '/bin/sh with `ulimit -c 0`, and the container was not started with ' +
+      'ulimits core 0. A crash would write the process\'s memory, keys ' +
+      'included, to disk (ASVS 5.0.0 11.7.2).',
+    spec: 'a warning log line at start' },
+  { code: 'STS-KEYS-0252',
+    summary: 'OpenSSL\'s secure heap is on but NOT locked in memory: ' +
+      'mlock(2) was refused, because RLIMIT_MEMLOCK is below ' +
+      'keys.secureHeapBytes (Docker\'s default is 8 MiB). The arena still ' +
+      'keeps private keys apart, guard-paged, out of a core dump and zeroed ' +
+      'when freed, but its pages may be swapped. Raise the locked-memory ' +
+      'limit to at least the arena\'s size, or lower keys.secureHeapBytes ' +
+      '(ASVS 5.0.0 11.7.2).',
+    spec: 'a warning log line at start' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +
@@ -21451,11 +21512,13 @@ const CODES = [
   { code: 'STS-MAIL-0001',
     summary: 'A message was not queued because no mail transport is ' +
       'configured in the realm (mail.transport is off, or default in ' +
-      'product mode).',
+      'product mode with no transport\'s settings configured or with ' +
+      'more than one).',
     spec: '' },
   { code: 'STS-MAIL-0002',
-    summary: 'Product mode: a configured mail transport cannot be built, ' +
-      'and the service does not start.',
+    summary: 'Product mode: the mail transport mail.transport names ' +
+      'cannot be built, and the service does not start. A transport ' +
+      'that default found configured is STS-MAIL-0249 instead.',
     spec: 'the service does not start' },
   { code: 'STS-MAIL-0003',
     summary: 'The capture mail transport was asked for in product mode, ' +
@@ -21665,6 +21728,20 @@ const CODES = [
       'could not be written. That person is not reminded of what changed ' +
       'until their entry is next written (#2247).',
     spec: 'none — logged' },
+  { code: 'STS-MAIL-0248',
+    summary: 'Product mode: mail.transport is default and more than one ' +
+      'transport\'s settings are configured in the realm, so default ' +
+      'resolves to off and nothing is sent until mail.transport names ' +
+      'one. Logged when the state changes; Monitoring → Mail names the ' +
+      'candidates and the settings that made each one.',
+    spec: 'none — logged; a message is refused STS-MAIL-0001' },
+  { code: 'STS-MAIL-0249',
+    summary: 'Product mode: mail.transport is default, one transport\'s ' +
+      'settings are configured, and it cannot be built at start. The ' +
+      'service starts (a transport nobody named does not stop it, as ' +
+      'STS-MAIL-0002 does a named one); each message becomes a dead ' +
+      'letter until the transport can be built.',
+    spec: 'none — logged at every start' },
   // ===== I18N ==============================================================
   { code: 'STS-I18N-0001',
     summary: 'A catalog file under common/locales or a built-in mail ' +

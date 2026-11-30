@@ -41,7 +41,9 @@
 //     `federation.outbound` kill switch, https with the certificate verified
 //     (#171), no redirect followed, the body capped
 //     at `federation.maxResponseBytes`, the request timed out at
-//     `federation.outboundTimeoutMs`. That module's header says a new kind of
+//     `federation.outboundTimeoutMs`, within the shared connection caps,
+//     overall deadline and connect timeout of `common/outbound_limits.ts`
+//     (#2321). That module's header says a new kind of
 //     URL is "a separate argument in a separate function, never a fourth name
 //     quietly added to DIALLABLE", and this is that function.
 //   * AND IN PRODUCT MODE IT REFUSES AN INTERNAL ADDRESS
@@ -116,6 +118,9 @@ import fedHttp = require('../federation/federation_http');
 import jwtAccessToken = require('./jwt_access_token');
 import authorizationServers = require('./authorization_servers');
 import version = require('../common/version');
+// The shared agent, overall deadline and connect timeout every outbound call
+// takes (#2220; this import since #2321). A library.
+import OutboundLimits = require('../common/outbound_limits');
 
 type Req = any;
 type Res = any;
@@ -809,19 +814,18 @@ class ProtectedResourceMetadata {
         if (vetted.address) {
           // PINNED to the address that was checked. The Host header and TLS
           // server name still come from the URL, so a certificate is checked
-          // against the name that was typed.
-          options.lookup = function (hostname, lookupOptions, callback) {
-            log.debug("Entering lookup().");
-            log.debug("Leaving lookup().");
-            if (lookupOptions && lookupOptions.all) {
-              callback(null, [{ address: vetted.address,
-                                family: vetted.family }]);
-              return;
-            }
-            callback(null, vetted.address, vetted.family);
-          };
+          // against the name that was typed. The outbound policy's own
+          // lookup since #2321, which carries the pinned address the shared
+          // agent keys a kept-alive socket under.
+          options.lookup = fedHttp.pinnedLookup(vetted);
         }
+        const secure = parsed.protocol === 'https:';
+        // THE SHARED AGENT (#2321, ASVS 5.0.0 13.2.6): the caps per
+        // destination and in all, where this import used node's global
+        // agent, which has none.
+        OutboundLimits.useAgent(options, secure);
         const cap = self.maxBytes();
+        const timeoutMs = Number(config.value('federation.outboundTimeoutMs'));
         const request = agent.get(asked, options, function (res) {
           if (res.statusCode >= 300 && res.statusCode < 400) {
             res.resume();
@@ -857,12 +861,25 @@ class ProtectedResourceMetadata {
                    text: Buffer.concat(chunks).toString('utf8') });
           });
         });
-        request.setTimeout(Number(config.value('federation.outboundTimeoutMs')),
-                           function () {
+        request.setTimeout(timeoutMs, function () {
           request.destroy();
           done(self.refusal('STS-REG-0085', 'It did not answer within ' +
                        config.value('federation.outboundTimeoutMs') +
                        'ms (federation.outboundTimeoutMs).'));
+        });
+        // THE OVERALL DEADLINE AND THE CONNECT TIMEOUT (#2321): until then
+        // the timeout above, which measures inactivity, was the only bound,
+        // so a host answering a byte at a time kept the import open.
+        // `federation.outboundDeadlineMs` (or the inactivity timeout, where
+        // that is longer) bounds the whole fetch and
+        // `federation.outboundConnectTimeoutMs` a new connection; either is
+        // the timeout refusal, STS-REG-0085.
+        OutboundLimits.guard(request, {
+          timeoutMs: timeoutMs, secure: secure, where: parsed.origin,
+          onTimeout: function (why) {
+            done(self.refusal('STS-REG-0085', 'It ' +
+                              String(why).replace(/\.+$/, '') + '.'));
+          }
         });
         request.on('error', function (e) {
           log.debug("Caught in ProtectedResourceMetadata.fetchDocument(): " +

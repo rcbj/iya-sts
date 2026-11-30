@@ -630,6 +630,8 @@ var config = {
     source: "auto",                            // Where signing keys come from; restart to apply
     plaintextRetention: "timed",               // How long a decrypted private key is kept
     plaintextTtlS: 300,                        // Decrypted key idle timeout (seconds)
+    dataKeyIdleS: 300,                         // Unused data encryption key dropped from memory after (seconds)
+    secureHeapBytes: 67108864,                 // OpenSSL secure heap (bytes); restart to apply
     signerModel: "per-algorithm",              // Signer model
     credentialSigner: "dedicated",             // Credential signing key
     credentialSignerRotationIntervalDays: 365, // Rotate the credential signing key every (days)
@@ -681,6 +683,8 @@ var config = {
     dataKeyRotationDays: 365,                  // Rotate every data encryption key after (days)
     directoryCipher: "aes-256-gcm",            // Cipher for data stored in the directory
     dataKeyActivationLeadSeconds: 300,         // A new data encryption key is used after (seconds)
+    dataKeyMaxEncryptions: 2147483648,         // Most encryptions under one AES-GCM data encryption key
+    dataKeyEncryptionBlock: 16384,             // Encryptions a process reserves at a time
     dataKeyRetireAfterDays: 7,                 // Keep a replaced data encryption key at least (days)
     previousKekProvider: "none",               // Where the previous key-encryption key is read from; restart to apply
     previousKekRef: "",                        // The previous key-encryption key's location; restart to apply

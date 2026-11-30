@@ -223,6 +223,14 @@
     "en": "a4d23163545ebff6",
     "text": "يدوّر كل مفتاح تشفير بيانات مخزّن الآن — أو مفاتيح نطاق ثقة واحد، أو صنف واحد؛ وتستمر المفاتيح التي تستبدلها في فتح ما ختمته إلى أن يُعاد ختمه."
   },
+  "sched.jobs.keys.data-key-usage-rotate.title": {
+    "en": "7ecb1bd6aebb9b24",
+    "text": "تدوير مفاتيح تشفير البيانات بحسب الاستخدام"
+  },
+  "sched.jobs.keys.data-key-usage-rotate.describe": {
+    "en": "175a22aa7755a97e",
+    "text": "يمنح خلفًا لكل مفتاح تشفير بيانات AES-GCM حُجز له ثلاثة أرباع keys.dataKeyMaxEncryptions، قبل أن تبلغ عمليات تشفيره الحد الذي يضعه NIST SP 800-38D لمتجهات التهيئة العشوائية؛ يُوضع في الطابور متى تجاوز حجزٌ تلك العلامة، ويعمل كل ساعة أيضًا."
+  },
   "sched.jobs.keys.encryption-key-rotate.title": {
     "en": "519aa9c557fa082b",
     "text": "تدوير مفاتيح فك تشفير الطلبات"
@@ -246,6 +254,14 @@
   "sched.jobs.keys.kek-rotate-now.describe": {
     "en": "57116faef542211d",
     "text": "ينشئ إصدارًا جديدًا من مفتاح تشفير المفاتيح في خدمة إدارة المفاتيح الخاصة به ويعيد تغليف كل مفتاح تشفير بيانات تحته. لمفتاح في KMS فقط."
+  },
+  "sched.jobs.keys.memory-residency.title": {
+    "en": "1f61124c402b99a1",
+    "text": "إقامة المفاتيح"
+  },
+  "sched.jobs.keys.memory-residency.describe": {
+    "en": "cd41d96d3e825e90",
+    "text": "يُسقط من ذاكرة هذه العملية كل مفتاح لتشفير البيانات غير مستخدم مدة keys.dataKeyIdleS (ويُفك تغليف كل منها من جديد عند استخدامه التالي)، وينبّه مرة واحدة عندما يبلغ استخدام الكومة الآمنة في OpenSSL ‏80 % (ASVS 5.0.0 11.7.2)."
   },
   "sched.jobs.krb5.krbtgt-rotate.title": {
     "en": "fa4e83114be4d14c",

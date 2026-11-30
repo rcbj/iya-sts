@@ -259,6 +259,9 @@ function announce() {
   // process — the front process, and the scheduler's leader when it is one
   // (#355). Logged under STS-CORE-0141 / 0142 and carried on from.
   faultBoundary.installProcessHandlers('front process', log);
+  // THE SECURE HEAP AND THE CORE-DUMP LIMIT (ASVS 11.7.2), said once: on,
+  // and how large, or a warning with its code. Never stops the start.
+  require('./common/memory_protection').announce();
   // ---------------------------------------------------------------------
   // THE DEFAULT REALM'S POST-QUANTUM KEYS, WARMED ONCE THE PORT IS OPEN.
   //

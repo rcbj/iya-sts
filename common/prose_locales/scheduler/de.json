@@ -223,6 +223,14 @@
     "en": "a4d23163545ebff6",
     "text": "Rotiert jetzt jeden gespeicherten Datenverschlüsselungsschlüssel — oder die eines Vertrauensbereichs oder die einer Klasse; die Schlüssel, die sie ersetzen, öffnen weiter, was sie versiegelt haben, bis es neu versiegelt ist."
   },
+  "sched.jobs.keys.data-key-usage-rotate.title": {
+    "en": "7ecb1bd6aebb9b24",
+    "text": "Rotation der Datenverschlüsselungsschlüssel nach Verwendung"
+  },
+  "sched.jobs.keys.data-key-usage-rotate.describe": {
+    "en": "175a22aa7755a97e",
+    "text": "Gibt jedem AES-GCM-Datenverschlüsselungsschlüssel, für den drei Viertel von keys.dataKeyMaxEncryptions reserviert sind, einen Nachfolger, bevor seine Verschlüsselungen die Grenze erreichen, die NIST SP 800-38D für zufällige IVs setzt; eingeplant, sobald eine Reservierung diese Marke überschreitet, und zusätzlich stündlich ausgeführt."
+  },
   "sched.jobs.keys.encryption-key-rotate.title": {
     "en": "519aa9c557fa082b",
     "text": "Rotation der Anfrage-Entschlüsselungsschlüssel"
@@ -246,6 +254,14 @@
   "sched.jobs.keys.kek-rotate-now.describe": {
     "en": "57116faef542211d",
     "text": "Legt eine neue Version des Schlüsselverschlüsselungsschlüssels in seinem Schlüsselverwaltungsdienst an und umhüllt jeden Datenverschlüsselungsschlüssel neu damit. Nur für einen Schlüssel in einem KMS."
+  },
+  "sched.jobs.keys.memory-residency.title": {
+    "en": "1f61124c402b99a1",
+    "text": "Schlüssel im Speicher"
+  },
+  "sched.jobs.keys.memory-residency.describe": {
+    "en": "cd41d96d3e825e90",
+    "text": "Verwirft aus dem Speicher dieses Prozesses jeden Datenschlüssel, der keys.dataKeyIdleS lang ungenutzt war (jeder wird bei seiner nächsten Verwendung erneut entpackt), und warnt einmal, sobald der sichere Heap von OpenSSL zu 80 % belegt ist (ASVS 5.0.0 11.7.2)."
   },
   "sched.jobs.krb5.krbtgt-rotate.title": {
     "en": "fa4e83114be4d14c",

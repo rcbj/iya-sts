@@ -302,6 +302,14 @@ outside site asks by default; to let the hosts this service already trusts
 for outbound requests open without the notice, turn on
 `security.leavingNoticeTrustsOutboundHosts`, which uses the
 `security.outboundAllowedHosts` list and writes that list into those pages.
+On the sign-in screen, its steps and the consent screen, the outside links
+that are the page's own ask the same way: a client's privacy policy and
+terms of service (`policy_uri`, `tos_uri`) and the realm logo's link
+(`branding.logoLinkUrl`). There every outside site asks, whatever
+`security.leavingNoticeTrustsOutboundHosts` says, because those pages are
+open to anybody and never carry the trusted-host list. Their other links,
+to a wallet or a federation partner, are a protocol's hand-off and open
+directly.
 A redirect a protocol requires (an authorization response, a SAML or
 WS-Federation binding, a sign-out, a federation partner) is not a link and
 does not ask. A link to another scheme, such as a wallet's
@@ -436,6 +444,22 @@ session cookie) needs Admin Read to read and Admin Write to write.
 Malware scanning of uploaded images and risk datasets is optional and off by
 default. When it is on, product mode reaches the scanner over TLS only. See
 [Malware scanning](malware-scanning.md) and [File uploads](file-uploads.md).
+
+## Keys in memory
+
+In product mode, as in development, the service starts with OpenSSL's secure
+heap (`keys.secureHeapBytes`, 64 MiB) and with core dumps off, holds its
+key-encryption key, data keys and decrypted signing keys as `KeyObject`s (not
+yet the certificate authority's keys), and drops a data key unused for `keys.dataKeyIdleS`. The
+secure heap is `locked` only when the container's locked-memory limit
+(`RLIMIT_MEMLOCK`) is at least its size; the shipped compose files and
+GCP and Azure deployments set 128 MiB (AWS Fargate cannot, so there it is
+`unlocked`). Check the start log for `STS-KEYS-0252` (the heap is
+`unlocked`: it still keeps keys apart, guard-paged, out of a core dump and
+zeroed on free, but may be swapped; raise the memlock limit),
+`STS-KEYS-0249` (no secure heap) and `STS-KEYS-0251` (core dumps not off), and
+watch for `STS-KEYS-0250` (the secure heap is 80 % used: raise the setting). The key-encryption key stays in memory unless it is in a key
+management service or an HSM. See [Keys in memory](key-management.md#keys-in-memory).
 
 ## Errors and logs
 

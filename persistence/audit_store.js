@@ -77,6 +77,13 @@ let pending = [];
 let flushing = null;
 let scheduled = false;
 let droppedPending = 0;
+// A flush asked for once the keystore's encryption reservations land, for
+// rows kept back because their seal was refused (ASVS 5.0.0 11.3.4): at
+// most one waiting at a time.
+let encryptionWait = null;
+// Rows kept back for a refused seal since the last flush that wrote them
+// all, for the one line that says so (no line per event).
+let heldForSeal = 0;
 
 /**
  * Hands over the open driver; a driver without the `audit*` methods (memory,
@@ -148,8 +155,101 @@ function append(realmId, row) {
   return true;
 }
 
-// The sealed form of one row, or null when it cannot be sealed (no key):
-// then it is not written, as an unsealable minted row is not.
+// Whether the keystore's last seal was refused for want of encryptions
+// under its data key (ASVS 5.0.0 11.3.4), as against no key at all.
+function sealRefused() {
+  log.debug("Entering audit_store.sealRefused().");
+  const keystore = require('../common/keystore');
+  const out = typeof keystore.sealWasRefused === 'function' &&
+    keystore.sealWasRefused() === true;
+  log.debug("Leaving audit_store.sealRefused(). " + out);
+  return out;
+}
+
+// RESERVES, PER REALM, THE ENCRYPTIONS A BATCH WILL SEAL (ASVS 5.0.0
+// 11.3.4) before it is sealed, so a burst larger than the advance a
+// process may seal without a block is not refused half way. Resolves
+// whatever happens: a reservation that cannot be made leaves the seals to
+// refuse, and the rows are kept (`sealPrefix()`).
+function reserveFor(items) {
+  log.debug("Entering audit_store.reserveFor(). " + items.length);
+  const keystore = require('../common/keystore');
+  if (typeof keystore.reserveEncryptions !== 'function') {
+    log.debug("Leaving audit_store.reserveFor(). Nothing reserves.");
+    return Promise.resolve();
+  }
+  const counts = new Map();
+  items.forEach(function (item) {
+    counts.set(item.realm, (counts.get(item.realm) || 0) + 1);
+  });
+  log.debug("Leaving audit_store.reserveFor().");
+  return Promise.all(Array.from(counts.entries()).map(function (pair) {
+    return Promise.resolve(keystore.reserveEncryptions(LABEL, 'cell',
+      { realm: pair[0], count: pair[1] })).catch(function (e) {
+      log.debug("Caught in audit_store.reserveFor(): " +
+                ((e && e.message) || e));
+      return null;
+    });
+  }));
+}
+
+// THE ROWS OF A BATCH SEALED IN ORDER, UP TO THE FIRST WHOSE SEAL WAS
+// REFUSED (ASVS 5.0.0 11.3.4). That row and every one after it are `kept`,
+// in order, never dropped: each row's sequence number and chain checksums
+// were set when it was recorded, so a row written later is the same row,
+// and `auditInsert()`'s INSERT … ON CONFLICT DO NOTHING writes it once.
+// Stopping at the first refusal keeps the table's rows in the order the
+// process recorded them. A row that does not seal for any other reason (no
+// key at all) is left out, as before.
+function sealPrefix(batch) {
+  log.debug("Entering audit_store.sealPrefix(). " + batch.length);
+  const rows = [];
+  let kept = [];
+  for (let i = 0; i < batch.length; i++) {
+    const one = sealed(batch[i]);
+    if (one) {
+      rows.push(one);
+      continue;
+    }
+    if (sealRefused()) {
+      kept = batch.slice(i);
+      break;
+    }
+  }
+  log.debug("Leaving audit_store.sealPrefix(). " + rows.length +
+            " sealed, " + kept.length + " kept.");
+  return { rows: rows, kept: kept };
+}
+
+// Asks for a flush once the reservations the keystore is making have
+// landed, for rows kept back by a refused seal: a promise, not a timer.
+// With none on its way (the key's bound spent and its successor not yet
+// current) the rows wait for the next event's flush.
+function flushWhenEncryptionsArrive() {
+  log.debug("Entering audit_store.flushWhenEncryptionsArrive().");
+  const keystore = require('../common/keystore');
+  const arriving = !encryptionWait &&
+    typeof keystore.encryptionsArriving === 'function'
+    ? keystore.encryptionsArriving() : null;
+  if (!arriving) {
+    log.debug("Leaving audit_store.flushWhenEncryptionsArrive(). " +
+              "Nothing to wait for.");
+    return;
+  }
+  encryptionWait = Promise.resolve(arriving).then(function () {
+    encryptionWait = null;
+    return flush();
+  }, function (e) {
+    log.debug("Caught in audit_store.flushWhenEncryptionsArrive(): " +
+              ((e && e.message) || e));
+    encryptionWait = null;
+  });
+  log.debug("Leaving audit_store.flushWhenEncryptionsArrive().");
+}
+
+// The sealed form of one row, or null when it cannot be sealed: refused
+// (`sealRefused()`, the row is kept) or no key (it is not written, as an
+// unsealable minted row is not).
 function sealed(item) {
   log.debug("Entering audit_store.sealed().");
   const keystore = require('../common/keystore');
@@ -182,17 +282,35 @@ function flush() {
   pending = [];
   // NEVER THROWS: sealing, or a driver that throws rather than rejecting,
   // is a refused write like any other — the rows are kept for the next.
-  let attempt;
-  try {
-    const rows = batch.map(sealed).filter(Boolean);
-    attempt = Promise.resolve(driver.auditInsert(rows));
-  } catch (e) {
-    log.debug("Caught in audit_store.flush(): " + ((e && e.message) || e));
-    attempt = Promise.reject(e);
-  }
+  // The encryptions are reserved first, and a refused seal keeps its row
+  // and every one after it (`sealPrefix()`), never drops them.
+  let kept = [];
+  const attempt = reserveFor(batch).then(function () {
+    const split = sealPrefix(batch);
+    kept = split.kept;
+    return split.rows.length ? driver.auditInsert(split.rows) : 0;
+  });
   log.debug("Leaving audit_store.flush(). " + batch.length + " row(s).");
   flushing = attempt.then(function (n) {
     flushing = null;
+    if (kept.length) {
+      // AHEAD OF WHAT ARRIVED MEANWHILE, so the order is the record's. One
+      // line when rows start being held, none per event.
+      pending = kept.concat(pending);
+      if (!heldForSeal) {
+        log.warn(errorCodes.tag('STS-AUDIT-0018') + 'audit: ' +
+                 kept.length + ' event(s) are kept for the next write to ' +
+                 'sts_audit: their data key has no encryptions held here ' +
+                 '(STS-KEYS-0245). They are written once a reservation ' +
+                 'lands.');
+      }
+      heldForSeal += kept.length;
+      flushWhenEncryptionsArrive();
+    } else if (heldForSeal) {
+      log.info('audit: the events kept back for want of encryptions under ' +
+               'their data key have been written to sts_audit.');
+      heldForSeal = 0;
+    }
     if (droppedPending) {
       log.warn(errorCodes.tag('STS-AUDIT-0018') + 'audit: ' + droppedPending +
                ' event(s) were let go before they reached sts_audit, ' +
@@ -357,11 +475,39 @@ function insertRows(realmId, rows) {
     log.debug("Leaving audit_store.insertRows(). Nothing.");
     return Promise.resolve(0);
   }
-  const sealedRows = rows.map(function (row) {
-    return sealed({ realm: String(realmId || 'default'), row: row });
-  }).filter(Boolean);
+  const realm = String(realmId || 'default');
+  const items = rows.map(function (row) {
+    return { realm: realm, row: row };
+  });
+  // NEVER SKIPS A ROW: the copy of the old ring is written only when every
+  // row seals. A seal refused for want of encryptions (ASVS 5.0.0 11.3.4)
+  // is tried again once the reservation it asked for lands, a few rounds;
+  // still refused, the copy is REFUSED (STS-KEYS-0245), so `migrateLegacy()`
+  // removes nothing and the next start copies it again.
+  let round = 0;
+  const attempt = function () {
+    return reserveFor(items).then(function () {
+      const split = sealPrefix(items);
+      if (!split.kept.length) {
+        return driver.auditInsert(split.rows);
+      }
+      round += 1;
+      const keystore = require('../common/keystore');
+      const arriving = typeof keystore.encryptionsArriving === 'function'
+        ? keystore.encryptionsArriving() : null;
+      if (round < 5 && arriving) {
+        return Promise.resolve(arriving).then(attempt);
+      }
+      throw errorCodes.mark(new Error(errorCodes.tag('STS-KEYS-0245') +
+        'the copy of the old audit ring into sts_audit was not written: ' +
+        split.kept.length + ' of its ' + items.length + ' event(s) could ' +
+        'not be sealed (no encryptions held under their data key). The ' +
+        'old ring is kept and copied again at the next start.'),
+                            'STS-KEYS-0245');
+    });
+  };
   log.debug("Leaving audit_store.insertRows().");
-  return Promise.resolve(driver.auditInsert(sealedRows));
+  return attempt();
 }
 
 /**

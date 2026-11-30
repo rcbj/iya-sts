@@ -55,6 +55,35 @@ class MailPage {
     return MailPage.settingsBody(ctx, view);
   }
 
+  /**
+   * Says why `mail.transport` `default` resolved as it did in product
+   * (rcbj, 2026-11-30: mail is on when a transport is configured): by which
+   * settings, nothing configured, or more than one. A named transport and
+   * development's capture say nothing more than the line above already does.
+   *
+   * @param t - the page's messages
+   * @param resolved - the answer's `resolved` member
+   * @returns the sentence as HTML, or ''
+   */
+  static basisHtml(t: Json, resolved: Json): string {
+    const basis = resolved && resolved.basis;
+    const settings = ((resolved && resolved.settings) || []).join(', ');
+    const candidates = ((resolved && resolved.candidates) || []).join(', ');
+    if (basis === 'configured') {
+      return '<br><small>' + t.html('consoleMail.status.basisConfigured',
+        { settings: settings }) + '</small>';
+    }
+    if (basis === 'none') {
+      return '<br><small>' + t.html('consoleMail.status.basisNone') +
+        '</small>';
+    }
+    if (basis === 'ambiguous') {
+      return '<br><small>' + t.html('consoleMail.status.basisAmbiguous',
+        { candidates: candidates, settings: settings }) + '</small>';
+    }
+    return '';
+  }
+
   // -------------------------------------------------------------------------
   // THE HTML
   // -------------------------------------------------------------------------
@@ -69,6 +98,7 @@ class MailPage {
       '</th><td><strong>' + esc(json.transport) +
       '</strong> ' + t.html('consoleMail.status.transportSetting',
         { setting: json.setting, mode: json.mode }) +
+      MailPage.basisHtml(t, json.resolved) +
       (json.transport === 'capture'
         ? '<br><small>' + t.html('consoleMail.status.captureBefore') +
           '<a href="' + OUTBOX + '">' +

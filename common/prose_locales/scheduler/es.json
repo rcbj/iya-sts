@@ -223,6 +223,14 @@
     "en": "a4d23163545ebff6",
     "text": "Rota ahora cada clave de cifrado de datos almacenada — o las de un dominio, o las de una clase; las claves que reemplazan siguen abriendo lo que sellaron hasta que se vuelva a sellar."
   },
+  "sched.jobs.keys.data-key-usage-rotate.title": {
+    "en": "7ecb1bd6aebb9b24",
+    "text": "Rotación de las claves de cifrado de datos por uso"
+  },
+  "sched.jobs.keys.data-key-usage-rotate.describe": {
+    "en": "175a22aa7755a97e",
+    "text": "Da un sucesor a cada clave de cifrado de datos AES-GCM que tiene reservadas tres cuartas partes de keys.dataKeyMaxEncryptions, antes de que sus cifrados alcancen el límite que NIST SP 800-38D fija para IV aleatorios; se pone en cola en cuanto una reserva supera esa marca y, además, se ejecuta cada hora."
+  },
   "sched.jobs.keys.encryption-key-rotate.title": {
     "en": "519aa9c557fa082b",
     "text": "Rotación de las claves de descifrado de solicitudes"
@@ -246,6 +254,14 @@
   "sched.jobs.keys.kek-rotate-now.describe": {
     "en": "57116faef542211d",
     "text": "Crea una nueva versión de la clave de cifrado de claves en su servicio de gestión de claves y vuelve a envolver con ella cada clave de cifrado de datos. Solo para una clave en un KMS."
+  },
+  "sched.jobs.keys.memory-residency.title": {
+    "en": "1f61124c402b99a1",
+    "text": "Residencia de claves"
+  },
+  "sched.jobs.keys.memory-residency.describe": {
+    "en": "cd41d96d3e825e90",
+    "text": "Descarta de la memoria de este proceso cada clave de cifrado de datos sin usar durante keys.dataKeyIdleS (cada una se desenvuelve de nuevo en su siguiente uso) y avisa una vez cuando el montón seguro de OpenSSL está al 80 % (ASVS 5.0.0 11.7.2)."
   },
   "sched.jobs.krb5.krbtgt-rotate.title": {
     "en": "fa4e83114be4d14c",

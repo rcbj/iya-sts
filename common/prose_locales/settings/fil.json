@@ -1847,6 +1847,26 @@
     "en": "3720ea42acafeead",
     "text": "Sa ilalim ng `keys.plaintextRetention: timed`, gaano katagal puwedeng hindi magamit ang decrypted na signing key bago ito alisin. Nagre-restart ang orasan sa bawat paggamit, kaya iniingatan ng abalang realm ang key nito at binibitawan ito ng idle na realm. Ang zero ay kumikilos bilang `per-use`. Kapag binasa sa ilalim ng anumang ibang retention word, wala itong kahulugan at sinasabi iyon ng console."
   },
+  "keys.dataKeyIdleS|label": {
+    "en": "d778449f269bdbee",
+    "text": "Inaalis sa memorya ang hindi nagamit na data encryption key pagkalipas ng (segundo)"
+  },
+  "keys.dataKeyIdleS|description": {
+    "en": "85c264bc53ee05a3",
+    "text": "Gaano katagal maaaring hindi magamit ang isang data encryption key sa isang proseso bago ito alisin sa memorya ng prosesong iyon; ina-unwrap itong muli sa ilalim ng key-encryption key sa susunod na gamit nito. Hindi kailanman inaalis ang key na palaging ginagamit. Ang key lang na kayang i-unwrap muli ng prosesong ito nang walang tawag sa network ang inaalis: nananatili ang key na binalot ng isang key management service o HSM. Pinananatili ng zero ang bawat data key habang buhay ang proseso. Hindi kailanman inaalis ang key-encryption key mismo."
+  },
+  "keys.secureHeapBytes|label": {
+    "en": "f3735d2f21ba8443",
+    "text": "Secure heap ng OpenSSL (byte)"
+  },
+  "keys.secureHeapBytes|description": {
+    "en": "cf9da9c00370523d",
+    "text": "Ang laki ng lugar kung saan iniingatan ng OpenSSL ang mga private key na binabasa nito (--secure-heap ng node): may mga guard page, hindi kasama sa core dump, ginagawang zero kapag pinakawalan, at naka-lock sa memorya kung saan pinapayagan ng RLIMIT_MEMLOCK. Ibinababa sa pinakamalapit na power of two. Kapag puno ito, hindi nababasa ang isang private key, kaya sukatin ito para sa bawat key na hawak ng bawat thread nang sabay; may babalang itinatala sa 80 %. Walang gastos ang mga page na hindi nagalaw. Pinapatay ito ng zero. Hindi ginagalaw ang --secure-heap sa command line o sa NODE_OPTIONS. Binabasa bago buksan ang store."
+  },
+  "keys.secureHeapBytes|restartReason": {
+    "en": "37fda7233174fa4f",
+    "text": "kinukuha ng node ang --secure-heap kapag nagsisimula ang isang proseso: nire-restart ng front process ang sarili nito kasama nito bago ito mag-load ng anuman, at hinahati ito ng bawat request worker thread"
+  },
   "keys.signerModel|label": {
     "en": "17137ba3db73fa6c",
     "text": "Signer model"
@@ -2450,6 +2470,22 @@
   "keys.dataKeyActivationLeadSeconds|description": {
     "en": "d27fba1d0f0e1c96",
     "text": "Gaano katagal inilalathala ang na-rotate na data encryption key bago mag-seal ng mga value sa ilalim nito, para hawak na ito ng bawat process at bawat node bago basahin ang anumang sinelyuhan sa ilalim nito. Ibaba lang ito kung saan mas mabilis na umaabot sa bawat process ang change log ng store."
+  },
+  "keys.dataKeyMaxEncryptions|label": {
+    "en": "2f91dab18ffaac76",
+    "text": "Pinakamaraming encryption sa ilalim ng isang AES-GCM data encryption key"
+  },
+  "keys.dataKeyMaxEncryptions|description": {
+    "en": "74ad57cc793b8211",
+    "text": "Ilang value ang maaaring i-seal ng isang AES-GCM data encryption key. Ligtas ang random na 96-bit IV para sa hindi hihigit sa 2^32 encryption sa ilalim ng isang key (NIST SP 800-38D section 8.3), kaya ang default ay kalahati niyon, 2^31, at hindi maitataas ang setting na ito lampas sa 2^32 bawas 2^24, ang puwang para sa ilang value na maaaring i-seal ng isang proseso habang parating pa ang susunod nitong reserbasyon. Bawat proseso ay nagbibilang mula sa mga block ng encryption na inirereserba nito sa store, kaya tama ang bilang sa lahat ng proseso at node. Hinihiling ang rotation kapag nakareserba na ang tatlong-kapat ng hangganan, at lampas sa hangganan ay tinatanggihan ang pag-seal (STS-KEYS-0245) sa halip na gawin ito. Walang walang-limitasyong value. Kapag ibinaba sa ilalim ng nai-seal na ng isang key, tinatanggihan ang bawat pag-seal sa key na iyon hanggang maging aktibo ang kahalili nito, keys.dataKeyActivationLeadSeconds pagkatapos (300 segundo bilang default). Hindi nililimitahan dito ang mga AES-SIV key: matibay ang SIV laban sa maling paggamit."
+  },
+  "keys.dataKeyEncryptionBlock|label": {
+    "en": "0d8d43c5171db28d",
+    "text": "Mga encryption na inirereserba ng isang proseso sa bawat pagkakataon"
+  },
+  "keys.dataKeyEncryptionBlock|description": {
+    "en": "bf38349e62256a79",
+    "text": "Ilang encryption sa ilalim ng isang data encryption key ang inirereserba ng isang proseso sa store nang sabay-sabay, laban sa keys.dataKeyMaxEncryptions. Mas kaunting pagsulat sa row ng data key ang mas malaking block; ang inireserba ng isang proseso at hindi ginamit ay binibilang na nagamit. Hindi kailanman nagrereserba nang sabay-sabay ng higit sa isang ika-animnapu't apat ng hangganan."
   },
   "keys.dataKeyRetireAfterDays|label": {
     "en": "06889c14ac9aa128",
@@ -12568,8 +12604,8 @@
     "text": "Mail transport"
   },
   "mail.transport|description": {
-    "en": "fffcfde3a631945a",
-    "text": "Kung paano lumalabas ang mensaheng ipinapadala ng serbisyong ito. Ang `default` ay ang sa mode: sa DEVELOPMENT, ang capture transport, na nagtatago ng mensahe at ipinapakita ito sa Monitoring → Mail sa halip na ipadala; sa PRODUCT, wala (`off`). Ang `smtp` ay self-hosted na relay (o ang Google Workspace SMTP relay, o ang Amazon SES SMTP interface — tingnan ang mail.smtpPreset), ang `ses` ay Amazon SES v2, ang `acs` ay Azure Communication Services Email, ang `gmail` ay ang Gmail API bilang isang Workspace mailbox. Kailangang naka-install ang SDK ng tatlong cloud transport (isang opsyonal na peer, gaya ng mga secret-store SDK).\n\n**TINATANGGIHAN ang `capture` sa product mode**: dala ng na-capture na mensahe ang body nito, at ang password reset link sa console ay isang credential na ipinapakita sa sinumang makakabasa nito. Hindi nagsisimula ang product service na hindi mabuo ang naka-configure nitong transport (STS-MAIL-0002)."
+    "en": "d873980c0798f671",
+    "text": "Kung paano lumalabas ang mensaheng ipinapadala ng serbisyong ito. Ang `default` ay ang sa mode: sa DEVELOPMENT, ang capture transport, na nagtatago ng mensahe at ipinapakita ito sa Monitoring → Mail sa halip na ipadala; sa PRODUCT, ang transport na naka-configure ang mga setting — `smtp` sa mail.smtpHost o isang mail.smtpPreset, `ses` sa mail.sesRegion o mail.sesConfigurationSet, `acs` sa mail.acsEndpoint o mail.acsConnectionStringProvider, `gmail` sa mail.gmailKeyProvider — at wala (`off`) kapag walang naka-configure, o kapag higit sa isa (STS-MAIL-0248: pangalanan dito ang gagamitin). Ang `smtp` ay self-hosted na relay (o ang Google Workspace SMTP relay, o ang Amazon SES SMTP interface — tingnan ang mail.smtpPreset), ang `ses` ay Amazon SES v2, ang `acs` ay Azure Communication Services Email, ang `gmail` ay ang Gmail API bilang isang Workspace mailbox. Kailangang naka-install ang SDK ng tatlong cloud transport (isang opsyonal na peer, gaya ng mga secret-store SDK).\n\n**TINATANGGIHAN ang `capture` sa product mode**: dala ng na-capture na mensahe ang body nito, at ang password reset link sa console ay isang credential na ipinapakita sa sinumang makakabasa nito. Hindi nagsisimula ang product service na hindi mabuo ang pinangalanang transport nito (STS-MAIL-0002); ang transport na nakitang naka-configure ng `default` na hindi mabuo ay itinatala (STS-MAIL-0249), at nagiging dead letter ang mga mensahe nito hanggang sa mabuo ito."
   },
   "mail.from|label": {
     "en": "d465bcfa36956a36",

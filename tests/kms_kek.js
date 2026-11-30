@@ -88,7 +88,8 @@ function childMain() {
   }
 
   // ------------------------------------------------------------- TRANSIT
-  const transit = { keys: {}, calls: [] };
+  // `failEncrypt`: how many encrypt calls to refuse (section A6).
+  const transit = { keys: {}, calls: [], failEncrypt: 0 };
   function transitKey(name, type) {
     transit.keys[name] = { type: type || 'aes256-gcm96',
                            versions: [nodeCrypto.randomBytes(32)],
@@ -149,6 +150,10 @@ function childMain() {
       }
       const ad = json.associated_data
         ? Buffer.from(json.associated_data, 'base64') : null;
+      if (m[1] === 'encrypt' && transit.failEncrypt > 0) {
+        transit.failEncrypt -= 1;
+        return reply(500, { errors: ['Transit is unavailable'] });
+      }
       if (m[1] === 'encrypt') {
         const v = k.versions.length;
         const blob = gcm(k.versions[v - 1],
@@ -589,6 +594,55 @@ function childMain() {
     delete process.env.STS_DATABASE_PASSWORD_PROVIDER;
     note(dbAt.indexOf('dek-key') < 0 && !/"shared":true/.test(dbAt),
          'A5. a secret with no location borrows none from a KMS key', dbAt);
+
+    // A6. A KMS WRAP THAT FAILS RELEASES THE RESERVATION IT CARRIED (ASVS
+    // 5.0.0 11.3.4). The row's write takes its reservations, then has the
+    // KMS wrap the new key; a wrap that fails must clear each key's
+    // "asking" mark, or no block is asked for again and the process seals
+    // only its advance under that key. Small blocks, every wrap refused
+    // while a key is made and asks, then Transit back.
+    const config = require(ROOT + '/common/config');
+    config.setOverride('keys.dataKeyEncryptionBlock', 10);
+    transit.failEncrypt = 1000;
+    let a6made = 0;
+    let a6refused = 0;
+    for (let i = 0; i < 8; i++) {
+      if (keystore.seal('a6-' + i, 'wrap-reject', undefined,
+                        { realm: '' }) === null) {
+        a6refused += 1;
+      } else {
+        a6made += 1;
+      }
+      await keystore.settleDeks();
+    }
+    note(a6made === 8 && transit.failEncrypt < 1000,
+         'A6a. with every Transit wrap refused, the new key seals what it ' +
+         'holds and its row\'s writes fail', a6made + ' made, ' +
+         (1000 - transit.failEncrypt) + ' wraps refused');
+    transit.failEncrypt = 0;
+    for (let i = 8; i < 300; i++) {
+      if (keystore.seal('a6-' + i, 'wrap-reject', undefined,
+                        { realm: '' }) === null) {
+        a6refused += 1;
+      } else {
+        a6made += 1;
+      }
+      if (i % 4 === 0) {
+        await keystore.settleDeks();
+      }
+    }
+    await keystore.settleDeks();
+    const a6row = JSON.parse(rows.get('dek:service:default') || '{"deks":[]}');
+    const a6key = (a6row.deks || []).find(function (d) {
+      return d.cls === 'wrap-reject';
+    });
+    note(a6refused === 0 && a6made === 300 && a6key &&
+         Number(a6key.reserved) >= 300,
+         'A6b. once Transit answers, the key asks for blocks again: every ' +
+         'seal is made and the row reserves at least what was sealed',
+         a6made + ' made, ' + a6refused + ' refused, reserved ' +
+         (a6key ? a6key.reserved : 'no row'));
+    config.clearOverride('keys.dataKeyEncryptionBlock');
 
     // ------------------------------------------------------------ B
     transit.keys['dek-key'].versions.push(nodeCrypto.randomBytes(32));

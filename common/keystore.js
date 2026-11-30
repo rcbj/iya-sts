@@ -398,6 +398,7 @@ function purgeFor(realmId) {
   if (entry.buffer && Buffer.isBuffer(entry.buffer)) {
     entry.buffer.fill(0);
   }
+  wipeParsed(entry.parsed);
   entry.buffer = null;
   entry.plain = null;
   entry.parsed = null;
@@ -859,12 +860,13 @@ function deserialiseXmlKey(blob) {
     return null;
   }
   log.debug("Leaving deserialiseXmlKey().");
-  return {
-    privateKeyPem: blob.privateKeyPem,
+  const out = {
     privateKey: crypto.privateKeyFrom(blob.privateKeyPem),
     certPem: blob.certPem,
     certB64: blob.certB64
   };
+  pemOnRead(out, blob.privateKeyPem);
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -892,6 +894,103 @@ function deserialiseXmlKey(blob) {
 // same birth certificate; a promotion that drops the old key (an emergency)
 // records that certificate in `parentCerts` before the blob is sealed.
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// A PRIVATE KEY'S PEM, MADE WHEN IT IS READ AND NEVER KEPT (ASVS 11.7.2,
+// 2026-11-30). A holder that used to carry `privateKeyPem` as a string beside
+// its `privateKey` KeyObject gets a GETTER instead, which exports the
+// KeyObject in the encoding the stored PEM had (PKCS#1, SEC 1 or PKCS#8,
+// read off its header), so a reader gets the same text it always did and
+// nothing keeps it: the one string is the reader's, for its own call. Every
+// reader is a library that takes only a PEM (node-forge's XML signer), and
+// `serialise()` when a set is written. An HSM key's "PEM" is its reference,
+// not key material, and is kept as it is.
+// ---------------------------------------------------------------------------
+function pemOnRead(holder, pem) {
+  log.debug("Entering pemOnRead().");
+  const text = typeof pem === 'string' ? pem : '';
+  if (!text || crypto.isHsmKey(text) || !holder.privateKey ||
+      !crypto.isKeyObject(holder.privateKey)) {
+    holder.privateKeyPem = pem;
+    log.debug("Leaving pemOnRead(). Kept as it is.");
+    return holder;
+  }
+  const type = text.indexOf('-----BEGIN RSA PRIVATE KEY') === 0 ? 'pkcs1'
+    : (text.indexOf('-----BEGIN EC PRIVATE KEY') === 0 ? 'sec1' : 'pkcs8');
+  // node-forge writes a PEM with CRLF line ends and node with LF: the text
+  // made keeps the stored one's, so a reader comparing it gets the same.
+  const crlf = text.indexOf('\r\n') >= 0;
+  // NOT ENUMERABLE (the review of #2350): a spread, `Object.assign()` or
+  // `JSON.stringify()` of the holder must not copy a PEM out of it; every
+  // reader names the member.
+  Object.defineProperty(holder, 'privateKeyPem', {
+    enumerable: false,
+    configurable: true,
+    get: function () {
+      const out = String(holder.privateKey.export({ type: type,
+                                                    format: 'pem' }));
+      return crlf ? out.replace(/\r?\n/g, '\r\n') : out;
+    },
+    set: function (value) {
+      Object.defineProperty(holder, 'privateKeyPem', {
+        enumerable: true, configurable: true, writable: true, value: value
+      });
+    }
+  });
+  log.debug("Leaving pemOnRead(). Made at each read.");
+  return holder;
+}
+
+// Zeroes the raw key bytes a parsed record holds — the post-quantum private
+// keys, the BBS secret key, the refresh-token secrets, a signer group's
+// post-quantum half, a raw standby key — when `purgeFor()` drops it (ASVS
+// 11.7.2). The KeyObjects are released, and an HSM reference is a string
+// and no key. Every reader takes these bytes for its own call and copies
+// them (`pq_jose.js` hands OpenSSL a KeyObject made at the call), so a
+// signature already started is not affected.
+function wipeParsed(parsed) {
+  log.debug("Entering wipeParsed().");
+  if (!parsed) {
+    log.debug("Leaving wipeParsed(). Nothing.");
+    return 0;
+  }
+  let wiped = 0;
+  const wipe = function (value) {
+    if (value instanceof Uint8Array) {
+      value.fill(0);
+      wiped += 1;
+    }
+  };
+  const refresh = function (rt) {
+    if (rt) {
+      wipe(rt.secret);
+    }
+  };
+  (parsed.pq || []).forEach(function (one) {
+    wipe(one && one.privateKey);
+  });
+  refresh(parsed.rt);
+  if (parsed.bbs) {
+    wipe(parsed.bbs.secretKey);
+  }
+  [parsed.groups, parsed.credential].forEach(function (map) {
+    if (map) {
+      map.forEach(function (value) {
+        wipe(value);
+      });
+    }
+  });
+  if (parsed.standby) {
+    parsed.standby.forEach(function (one) {
+      wipe(one && one.privateKey);
+    });
+  }
+  if (parsed.retiredRefresh) {
+    parsed.retiredRefresh.forEach(refresh);
+  }
+  log.debug("Leaving wipeParsed(). " + wiped + " buffer(s) zeroed.");
+  return wiped;
+}
+
 const STANDBY_META = ['unit', 'role', 'alg', 'crv', 'kid', 'kind', 'useCase',
                       'slot', 'createdAt', 'retiredAt', 'retiredUntil',
                       'reason', 'publicJwk', 'certPem', 'certB64',
@@ -1021,7 +1120,7 @@ function deserialiseStandbyEntry(row) {
   } else {
     one.privateKey = crypto.privateKeyFrom(row.privateKeyPem);
     if (row.kind === 'rsa') {
-      one.privateKeyPem = row.privateKeyPem;
+      pemOnRead(one, row.privateKeyPem);
     }
   }
   log.debug("Leaving deserialiseStandbyEntry().");
@@ -1381,15 +1480,23 @@ async function readCellKey() {
     log.debug("Leaving readCellKey(). A handle.");
     return;
   }
+  // Compared as bytes, and both copies zeroed whatever the answer.
   const bytes = crypto.kekBytes(read);
-  if (kek && !isRemote(kek) &&
-      Buffer.compare(bytes, crypto.kekBytes(kek)) === 0) {
+  const service = kek && !isRemote(kek) ? crypto.kekBytes(kek) : null;
+  const same = !!service && Buffer.compare(bytes, service) === 0;
+  if (service) {
+    service.fill(0);
+  }
+  if (bytes !== read) {
+    bytes.fill(0);
+  }
+  if (same) {
     throw new Error(errorCodes.tag('STS-CELL-0012') + 'the cell ' +
                     'key-encryption key is the same key as the service ' +
                     'key-encryption key. A cell key that is the service ' +
                     'key keeps nothing in its cell.');
   }
-  cellKek = read;
+  cellKek = heldKek(read);
   log.info('keystore: this cell\'s own key-encryption key is held; what ' +
            'the cell stores of its own is sealed under it and opens in no ' +
            'other cell.');
@@ -1524,13 +1631,11 @@ async function startOnce() {
                     'store is open. Product mode requires one: set ' +
                     'persistence.mode to ldif or postgres.');
   }
-  kek = await secrets.readKek();
   // Fail here rather than at the first decrypt, so the message names the KEK
   // rather than a record. A key management service's key is a HANDLE (#391
-  // P3): it was checked by its provider, and has no bytes here.
-  if (!isRemote(kek)) {
-    crypto.kekBytes(kek);
-  }
+  // P3): it was checked by its provider, and has no bytes here. One read
+  // into this process is held as a KeyObject from here on (`heldKek()`).
+  kek = heldKek(await secrets.readKek());
   // THE DATA ENCRYPTION KEYS ARE RANDOM AND STORED from here on (#391).
   durableKek = true;
   ephemeral = false;
@@ -1538,10 +1643,7 @@ async function startOnce() {
   // where it is configured, opens the DEKs not yet re-wrapped.
   previousKek = null;
   if (secrets.configuredFor(secrets.PREVIOUS_KEK)) {
-    previousKek = await secrets.readPreviousKek();
-    if (!isRemote(previousKek)) {
-      crypto.kekBytes(previousKek);
-    }
+    previousKek = heldKek(await secrets.readPreviousKek());
   }
   // ONLY WHERE A CELL KEY IS CONFIGURED (#98). An `await` here, even one that
   // answers "none" at once, yields to the event loop in the middle of every
@@ -1565,10 +1667,7 @@ async function startOnce() {
                       '(keys.cellKekProvider is none). The previous cell ' +
                       'key is read only to re-wrap under a new cell key.');
     }
-    previousCellKek = await secrets.readPreviousCellKek();
-    if (!isRemote(previousCellKek)) {
-      crypto.kekBytes(previousCellKek);
-    }
+    previousCellKek = heldKek(await secrets.readPreviousCellKek());
   }
   // THE SIGNING KEYS' TOKEN (#1955 P8), opened in this process BEFORE a key
   // set is read: a realm's signing keys in the HSM are stored as references,
@@ -2537,13 +2636,6 @@ function storedFor(realmId) {
     log.debug("Leaving storedFor().");
     return null;
   }
-  if (entry.plain) {
-    plaintextCount.hit();
-    armPurge(id);
-    log.debug("Leaving storedFor().");
-    return entry.plain;
-  }
-  plaintextCount.miss();
   if (!kek) {
     // Not an assertion about the caller: `start()` refuses to finish without a
     // KEK, so reaching here means somebody called `reset()` and did not start
@@ -2569,13 +2661,27 @@ function storedFor(realmId) {
     log.debug("Leaving storedFor().");
     return null;
   }
-  entry.buffer = buffer;
-  entry.plain = JSON.parse(buffer.toString('utf8'));
+  // **THE BLOB IS NOT KEPT (ASVS 11.7.2, 2026-11-30).** It is the
+  // serialised set, every private key in it a PEM or base64 STRING, and a
+  // string cannot be wiped — so until this date the strings sat on the entry
+  // for the whole retention window beside the KeyObjects parsed from them.
+  // Now the decrypted Buffer is zeroed at once, the blob goes to the caller
+  // (who may not hold it across a turn, as before) and nothing here keeps
+  // it: what is kept for the window is `privateMaterialFor()`'s parsed
+  // record, KeyObjects and the raw bytes a library needs, which `purgeFor()`
+  // zeroes. A caller asking again pays a decrypt, which only the rare paths
+  // do — building a key set, a backfill — since signing reads the parsed
+  // record.
+  let blob = null;
+  try {
+    blob = JSON.parse(buffer.toString('utf8'));
+  } finally {
+    buffer.fill(0);
+  }
   log.debug('storedFor(): the "' + id +
-            '" realm\'s signing key was decrypted.');
-  armPurge(id);
+            '" realm\'s signing key was decrypted, and not kept.');
   log.debug("Leaving storedFor().");
-  return entry.plain;
+  return blob;
 }
 
 // ---------------------------------------------------------------------------
@@ -2602,18 +2708,21 @@ function storedFor(realmId) {
 function privateMaterialFor(realmId) {
   log.debug("Entering privateMaterialFor().");
   const id = String(realmId || '');
+  const held = persists() ? material.get(id) : null;
+  if (held && held.parsed) {
+    plaintextCount.hit();
+    armPurge(id);
+    log.debug("Leaving privateMaterialFor(). Held.");
+    return held.parsed;
+  }
   const blob = storedFor(id);
   if (!blob) {
     log.debug("Leaving privateMaterialFor().");
     return null;
   }
+  plaintextCount.miss();
   const entry = material.get(id);
-  if (entry.parsed) {
-    log.debug("Leaving privateMaterialFor().");
-    return entry.parsed;
-  }
   const parsed = {
-    privateKeyPem: blob.privateKeyPem,
     privateKey: crypto.privateKeyFrom(blob.privateKeyPem),
     extra: new Map(),
     // ---------------------------------------------------------------------
@@ -2724,7 +2833,11 @@ function privateMaterialFor(realmId) {
     parsed.extra.set(one.publicJwk && one.publicJwk.kid,
                      crypto.privateKeyFrom(one.privateKeyPem));
   });
+  // THE PEM IS MADE AT EACH READ FROM THE KeyObject (ASVS 11.7.2) and never
+  // kept here: node-forge's XML signer is the reader that needs one.
+  pemOnRead(parsed, blob.privateKeyPem);
   entry.parsed = parsed;
+  armPurge(id);
   log.debug('privateMaterialFor(): the "' + id + '" realm\'s ' +
             (parsed.extra.size + 1) + ' private key(s) were parsed.');
   log.debug("Leaving privateMaterialFor().");
@@ -2898,8 +3011,10 @@ function replaceKeySet(realmId, keys, why) {
 function hold(id, blob, why) {
   log.debug('Entering hold(). realm=' + id + ' why=' + why);
   const cipher = sealRow(JSON.stringify(blob), 'signing-keys', id);
+  // The blob is NOT kept as `plain` (ASVS 11.7.2): `privateMaterialFor()`
+  // decrypts and parses what it needs at first use, as after a restart.
   material.set(id, { cipher: cipher, createdAt: blob.createdAt || Date.now(),
-                     plain: blob, parsed: null, buffer: null,
+                     plain: null, parsed: null, buffer: null,
                      timer: null, immediate: false });
   armPurge(id);
   // QUEUED PER REALM AND DECIDED BY THE STORE (2026-09-14, #46) — see
@@ -3338,7 +3453,7 @@ function useEphemeralCellKek(hex) {
     log.debug("Leaving useEphemeralCellKek(). Refused.");
     return false;
   }
-  const bytes = String(hex || '');
+  const bytes = crypto.isKeyObject(hex) ? hex : String(hex || '');
   // THE CELL SCOPE'S DATA ENCRYPTION KEYS GO WITH THE KEY THEY CAME FROM
   // (#391): what was sealed in the cell no longer opens without it.
   dropDeks(function (rec) {
@@ -3349,8 +3464,7 @@ function useEphemeralCellKek(hex) {
     log.debug("Leaving useEphemeralCellKek(). Dropped.");
     return true;
   }
-  crypto.kekBytes(bytes);
-  cellKek = bytes;
+  cellKek = heldKek(bytes);
   log.debug("Leaving useEphemeralCellKek().");
   return true;
 }
@@ -3365,12 +3479,12 @@ function useEphemeralKek(hex) {
     log.debug("Leaving useEphemeralKek().");
     return false;
   }
-  const bytes = String(hex || '');
+  const bytes = crypto.isKeyObject(hex) ? hex : String(hex || '');
   if (!bytes) {
     log.debug("Leaving useEphemeralKek().");
     return false;
   }
-  kek = bytes;
+  kek = null;
   // Derived data encryption keys from here on (#391): every thread holding
   // this key derives the same ones.
   durableKek = false;
@@ -3378,7 +3492,7 @@ function useEphemeralKek(hex) {
     return true;
   });
   try {
-    crypto.kekBytes(kek);
+    kek = heldKek(bytes);
   } catch (e) {
     kek = null;
     log.error(errorCodes.tag('STS-KEYS-0039') +
@@ -3420,8 +3534,17 @@ function hasEphemeralKek() {
  */
 function ephemeralKek() {
   log.debug("Entering ephemeralKek().");
+  if (!ephemeral || !kek) {
+    log.debug("Leaving ephemeralKek(). None.");
+    return null;
+  }
+  // HEX, MADE FOR THE ONE MESSAGE THAT CARRIES IT TO A WORKER: the key is
+  // held as a KeyObject (ASVS 11.7.2), and the copy of its bytes is zeroed.
+  const bytes = crypto.kekBytes(kek);
+  const hex = bytes.toString('hex');
+  bytes.fill(0);
   log.debug("Leaving ephemeralKek().");
-  return ephemeral ? kek : null;
+  return hex;
 }
 
 // ---------------------------------------------------------------------------
@@ -3480,10 +3603,295 @@ const MAX_DERIVED_DEKS = 4096;
 const DEK_RELOAD_INTERVAL_MS = 2000;
 const deks = new Map();        // DEK id -> record
 const dekActive = new Map();   // scope|realm|class -> DEK id
+// The derived key each slot seals under in THIS process (ASVS 11.3.4): a
+// successor of its own once its share of the shared one is used, which no
+// other process seals under (`nextDerived()`).
+const derivedHere = new Map(); // scope|realm|class -> derived record
 let dekDrops = 0;
 let dekReloadAt = 0;
 let dekReloading = null;
 const dekMissWarned = new Set();
+
+// ---------------------------------------------------------------------------
+// A DATA KEY UNUSED FOR `keys.dataKeyIdleS` IS DROPPED FROM MEMORY (ASVS
+// 11.7.2, 2026-11-30), and unwrapped again at its next use — what
+// `keys.plaintextRetention: timed` has done for the signing keys since
+// 2026-09-06, for the other half of what this process decrypts. Until then
+// every DEK was unwrapped at start (or at first use) and held for the life of
+// the process, because #391 decided a KMS is asked per DEK and never per
+// value. That decision stands: a DEK in steady use is never dropped, so a
+// flush that seals thousands of values still unwraps once.
+//
+// * **ONLY A KEY THIS PROCESS CAN UNWRAP AGAIN WITHOUT WAITING IS DROPPED**
+//   (`dekEvictable()`): wrapped under a key-encryption key held here, or
+//   derived from one. A DEK wrapped by a KMS or an HSM (`isRemote()`) is a
+//   network call to unwrap, and `seal()` and `open()` are synchronous, so
+//   dropping one would turn its next value into a refusal (`STS-KEYS-0092`)
+//   while the unwrap ran. Nor is a DEK not yet wrapped (`needsWrap`), one
+//   waiting to be re-wrapped under a rotated KEK (`rewrap`), or the keyed
+//   digest key, which every directory write and lookup reads and which the
+//   derived HMAC keys are compared against by identity.
+// * **THE RECORD STAYS**: only its `key` goes, and `evicted` says so. Every
+//   question the rotation, re-encryption and destruction jobs ask of a DEK
+//   ("is it held", "is it current") reads `dekHeld()`, which counts a
+//   dropped key as held, so dropping one changes no decision of theirs;
+//   `currentDek(…, peek)` answers which key is current without bringing one
+//   back.
+// * **WHEN**: at the PER-PROCESS scheduler job `keys.memory-residency`
+//   (`common/memory_protection.ts`), and at use — `noteDekUse()` runs the
+//   same sweep when it is due, so a process whose job is paused still drops
+//   its idle keys. No timer of its own (root `CLAUDE.md`, *Anything
+//   periodic is a scheduler job*).
+// * **WHAT IT DOES NOT DO**: the key-encryption key is not dropped — it is
+//   what unwraps the others — and a dropped KeyObject's memory is RELEASED
+//   to the collector, not wiped. The claim is a window, as the signing
+//   keys' is.
+// ---------------------------------------------------------------------------
+let dekSweepAt = 0;
+let dekEvictions = 0;
+let dekRehydrations = 0;
+
+/**
+ * How long a data encryption key may go unused before it is dropped from
+ * memory: `keys.dataKeyIdleS` in milliseconds, 0 when it is off.
+ *
+ * @returns the idle time in milliseconds, or 0
+ */
+function dataKeyIdleMs() {
+  log.debug("Entering dataKeyIdleMs().");
+  const seconds = Number(config.value('keys.dataKeyIdleS'));
+  if (!isFinite(seconds) || seconds <= 0) {
+    log.debug("Leaving dataKeyIdleMs(). Off.");
+    return 0;
+  }
+  log.debug("Leaving dataKeyIdleMs().");
+  return Math.floor(seconds) * 1000;
+}
+
+/**
+ * How often the idle data keys are looked for: a fifth of the idle time,
+ * between one second and a minute; a minute when eviction is off.
+ *
+ * @returns milliseconds
+ */
+function dataKeySweepEveryMs() {
+  log.debug("Entering dataKeySweepEveryMs().");
+  const idle = dataKeyIdleMs();
+  log.debug("Leaving dataKeySweepEveryMs().");
+  return idle ? Math.max(1000, Math.min(60000, Math.floor(idle / 5)))
+              : 60000;
+}
+
+// Whether a DEK is HELD here: in memory, or dropped while idle and able to
+// come back. HOT PATH: every seal and open asks it, so no Entering/Leaving
+// pair.
+function dekHeld(rec) {
+  return !!(rec && (rec.key || rec.evicted));
+}
+
+// A DEK was used: its idle clock restarts, and the sweep runs if it is due.
+// HOT PATH: every seal and open passes here, so no Entering/Leaving pair;
+// what it costs is a clock read and a comparison.
+function noteDekUse(rec) {
+  const now = Date.now();
+  rec.usedAt = now;
+  if (now >= dekSweepAt) {
+    dekSweepAt = now + dataKeySweepEveryMs();
+    evictIdleDeks(now);
+  }
+}
+
+// Whether a DEK may be dropped now: see the block above.
+function dekEvictable(rec, now, idleMs) {
+  log.debug("Entering dekEvictable().");
+  if (!rec.key || rec.status === 'destroyed' || rec.cls === DIGEST_CLASS ||
+      rec.needsWrap || rec.rewrap || unwrapping.has(rec.id) ||
+      (!rec.derived && !rec.wrapped)) {
+    log.debug("Leaving dekEvictable(). Not this one.");
+    return false;
+  }
+  const wk = wrappingKeyOf(rec.scope);
+  if (!wk || isRemote(wk)) {
+    log.debug("Leaving dekEvictable(). No local key to unwrap it again.");
+    return false;
+  }
+  log.debug("Leaving dekEvictable().");
+  return now - (Number(rec.usedAt) || 0) >= idleMs;
+}
+
+/**
+ * Drops from memory every data encryption key unused for
+ * `keys.dataKeyIdleS`; each is unwrapped again at its next use. Run by the
+ * per-process job `keys.memory-residency` and at use.
+ *
+ * @param now - optional; the time to judge idleness at, for a test
+ * @returns how many were dropped
+ */
+function evictIdleDeks(now) {
+  log.debug("Entering evictIdleDeks().");
+  const idle = dataKeyIdleMs();
+  if (!idle) {
+    log.debug("Leaving evictIdleDeks(). Off.");
+    return 0;
+  }
+  const at = typeof now === 'number' ? now : Date.now();
+  let dropped = 0;
+  deks.forEach(function (rec) {
+    if (dekEvictable(rec, at, idle)) {
+      rec.key = null;
+      rec.evicted = true;
+      dropped += 1;
+    }
+  });
+  dekEvictions += dropped;
+  if (dropped) {
+    log.debug('evictIdleDeks(): ' + dropped + ' data encryption key(s) ' +
+              'unused for ' + (idle / 1000) + ' s were dropped from memory.');
+  }
+  log.debug("Leaving evictIdleDeks(). " + dropped + ".");
+  return dropped;
+}
+
+// A dropped DEK, unwrapped (or derived) again, synchronously. False when it
+// cannot be: its scope's key is not held here or is a KMS's, or the unwrap
+// fails, which is logged.
+function rehydrateDek(rec) {
+  log.debug("Entering rehydrateDek().");
+  const wk = wrappingKeyOf(rec.scope);
+  if (!wk || isRemote(wk) || rec.status === 'destroyed') {
+    log.debug("Leaving rehydrateDek(). No local key.");
+    return false;
+  }
+  try {
+    if (rec.derived) {
+      // The context is the id's own: a successor's carries its generation
+      // and tag (ASVS 11.3.4), which the slot alone does not.
+      const context = Buffer.from(rec.id.slice(DERIVED_DEK_PREFIX.length),
+                                  'base64url').toString('utf8');
+      rec.key = crypto.dekKeyObject(crypto.deriveDek(wk, context).key);
+    } else {
+      rec.key = crypto.dekKeyObject(crypto.unwrapDek(wk, rec.wrapped,
+                                                     dekAad(rec)));
+    }
+  } catch (e) {
+    log.error(errorCodes.tag('STS-KEYS-0248') + 'keystore: the data ' +
+              'encryption key "' + rec.id + '" (' + rec.cls + ', "' +
+              rec.realm + '" realm) was dropped from memory while idle and ' +
+              'does not unwrap again: ' + ((e && e.message) || e));
+    log.debug("Leaving rehydrateDek(). It failed.");
+    return false;
+  }
+  rec.evicted = false;
+  rec.usedAt = Date.now();
+  dekRehydrations += 1;
+  log.debug("Leaving rehydrateDek().");
+  return true;
+}
+
+/**
+ * HOW each key this file holds is held — a KeyObject, a KMS or HSM handle,
+ * or something else — for the tests that hold ASVS 11.7.2's "keys as
+ * KeyObjects only" to the code. Never a key, never a length.
+ *
+ * @returns `{ kek, cellKek, previousKek, dataKeys: { keyObjects, other,
+ *   evicted }, signing: [{ realm, pemStrings, keyObjects }] }`
+ */
+function keyHolding() {
+  log.debug("Entering keyHolding().");
+  const kind = function (value) {
+    if (value === null || value === undefined) {
+      return 'none';
+    }
+    if (isRemote(value)) {
+      return 'handle';
+    }
+    return crypto.isKeyObject(value) ? 'KeyObject' : typeof value;
+  };
+  const dataKeys = { keyObjects: 0, other: 0, evicted: 0 };
+  deks.forEach(function (rec) {
+    if (rec.key) {
+      if (crypto.isKeyObject(rec.key)) {
+        dataKeys.keyObjects += 1;
+      } else {
+        dataKeys.other += 1;
+      }
+    } else if (rec.evicted) {
+      dataKeys.evicted += 1;
+    }
+  });
+  // A private key's PEM held as a DATA property anywhere in a realm's
+  // parsed record is what ASVS 11.7.2's change removed: the getters
+  // `pemOnRead()` installs are not counted, and nothing is read through
+  // them here.
+  const signing = [];
+  material.forEach(function (entry, id) {
+    const seen = { realm: id || 'default', blob: !!entry.plain,
+                   pemStrings: 0, keyObjects: 0 };
+    const walk = function (node, depth) {
+      if (!node || typeof node !== 'object' || depth > 6) {
+        return;
+      }
+      if (crypto.isKeyObject(node)) {
+        seen.keyObjects += 1;
+        return;
+      }
+      if (node instanceof Map) {
+        node.forEach(function (value) {
+          walk(value, depth + 1);
+        });
+        return;
+      }
+      Object.keys(node).forEach(function (k) {
+        const d = Object.getOwnPropertyDescriptor(node, k);
+        if (!d || !('value' in d)) {
+          return;
+        }
+        if (typeof d.value === 'string' &&
+            d.value.indexOf('PRIVATE KEY-----') >= 0) {
+          seen.pemStrings += 1;
+        } else {
+          walk(d.value, depth + 1);
+        }
+      });
+    };
+    walk(entry.parsed, 0);
+    signing.push(seen);
+  });
+  log.debug("Leaving keyHolding().");
+  return { kek: kind(kek), cellKek: kind(cellKek),
+           previousKek: kind(previousKek), dataKeys: dataKeys,
+           signing: signing };
+}
+
+/**
+ * What this process holds of its data encryption keys in memory now, for
+ * the console and `/admin-api/encryption`: never a key.
+ *
+ * @returns `{ idleS, held, resident, evicted, evictions, rehydrations }`
+ */
+function dataKeyResidency() {
+  log.debug("Entering dataKeyResidency().");
+  let held = 0;
+  let resident = 0;
+  let evicted = 0;
+  deks.forEach(function (rec) {
+    if (rec.status === 'destroyed') {
+      return;
+    }
+    if (dekHeld(rec)) {
+      held += 1;
+    }
+    if (rec.key) {
+      resident += 1;
+    } else if (rec.evicted) {
+      evicted += 1;
+    }
+  });
+  log.debug("Leaving dataKeyResidency().");
+  return { idleS: dataKeyIdleMs() / 1000, held: held, resident: resident,
+           evicted: evicted, evictions: dekEvictions,
+           rehydrations: dekRehydrations };
+}
 
 // Whether `dekRealmId` (a data key's realm: 'default' or a realm id) is a
 // realm this process has not removed — `realms.acceptsRows()`, which also
@@ -3607,8 +4015,12 @@ function chooseActive(scope, realm, cls) {
   let best = null;
   let until = Infinity;
   deks.forEach(function (rec) {
+    // A DERIVED key is never chosen here (ASVS 11.3.4): another process's
+    // successor is held once one of its values is opened, and sealing under
+    // it would be two processes counting one key apart. `activeDek()`
+    // answers this process's own.
     if (rec.scope !== scope || rec.realm !== realm || rec.cls !== cls ||
-        rec.status === 'destroyed' || !rec.key) {
+        rec.status === 'destroyed' || !dekHeld(rec) || rec.derived) {
       return;
     }
     const at = activationOf(rec);
@@ -3631,19 +4043,32 @@ function chooseActive(scope, realm, cls) {
   return best;
 }
 
-// The current DEK of a slot, from the cache while it holds.
-function currentDek(scope, realm, cls) {
+// The current DEK of a slot, from the cache while it holds. Unwrapped again
+// if it was dropped while idle, unless the caller only PEEKS (a report, the
+// re-encryption pass's question of which key is current), which must not
+// bring a dropped key back.
+function currentDek(scope, realm, cls, peek) {
   log.debug("Entering currentDek().");
+  let found = null;
   const cached = dekActive.get(dekSlot(scope, realm, cls));
   if (cached && Date.now() < cached.until) {
     const held = deks.get(cached.id);
-    if (held && held.key && held.status !== 'destroyed') {
-      log.debug("Leaving currentDek(). Cached.");
-      return held;
+    if (held && dekHeld(held) && held.status !== 'destroyed') {
+      found = held;
     }
   }
+  if (!found) {
+    found = chooseActive(scope, realm, cls);
+  }
+  if (found && !peek) {
+    if (!found.key && !rehydrateDek(found)) {
+      log.debug("Leaving currentDek(). It would not unwrap again.");
+      return null;
+    }
+    noteDekUse(found);
+  }
   log.debug("Leaving currentDek().");
-  return chooseActive(scope, realm, cls);
+  return found;
 }
 
 // A new random DEK for a slot, wrapped and queued for the store; `activateAt`
@@ -3679,11 +4104,21 @@ function cipherFor(cls) {
 function makeDek(scope, realm, cls, wk, activateAt) {
   log.debug("Entering makeDek().");
   const now = Date.now();
-  const key = crypto.generateDek(cipherFor(cls));
+  // A KeyObject from the moment it exists (ASVS 11.7.2); the random bytes
+  // it was made from are zeroed.
+  const key = crypto.dekKeyObject(crypto.generateDek(cipherFor(cls)));
   const rec = { id: crypto.generateDekId(), scope: scope, realm: realm,
                 cls: cls, createdAt: now, activateAt: activateAt || now,
                 wrappedAt: now, status: 'active', wrapped: null,
-                key: key, alg: crypto.dekAlgOf(key), derived: false };
+                key: key, alg: crypto.dekAlgOf(key), derived: false,
+                usedAt: now, evicted: false, reserved: 0, lease: 0 };
+  // THE FIRST BLOCK OF ENCRYPTIONS IS THE CREATOR'S (ASVS 11.3.4): nobody
+  // else seals under a key whose row it has not read, and the row this
+  // write carries says it is reserved.
+  if (usageBounded(rec)) {
+    rec.reserved = encryptionBlock();
+    rec.lease = rec.reserved;
+  }
   if (isRemote(wk)) {
     // A KEY MANAGEMENT SERVICE WRAPS IT, which is a network call: the DEK is
     // usable here at once, and its row's write wraps it first
@@ -3718,7 +4153,9 @@ function activeDek(scope, realm, cls) {
   }
   const slot = dekSlot(scope, realm, cls);
   if (!deksStored()) {
-    const derived = deriveDekFor(scope, realm, cls, wk);
+    const derived = derivedHere.get(slot) ||
+      deriveDekFor(scope, realm, cls, wk);
+    derivedHere.set(slot, derived);
     dekActive.set(slot, { id: derived.id, until: Infinity });
     log.debug("Leaving activeDek(). Derived.");
     return derived;
@@ -3732,15 +4169,20 @@ function activeDek(scope, realm, cls) {
   return rec;
 }
 
-function deriveDekFor(scope, realm, cls, wk) {
+// `gen` and `tag` name a successor only this process seals under (ASVS
+// 11.3.4); without them it is the key every process of the container derives.
+function deriveDekFor(scope, realm, cls, wk, gen, tag) {
   log.debug("Entering deriveDekFor().");
-  const context = dekSlot(scope, realm, cls);
+  const context = dekSlot(scope, realm, cls) +
+    (gen ? '|' + Number(gen) + '|' + String(tag) : '');
   const derived = crypto.deriveDek(wk, context);
   const id = DERIVED_DEK_PREFIX +
              Buffer.from(context, 'utf8').toString('base64url');
   const rec = { id: id, scope: scope, realm: realm, cls: cls, createdAt: 0,
-                status: 'active', wrapped: null, key: derived.key,
-                derived: true };
+                status: 'active', wrapped: null,
+                key: crypto.dekKeyObject(derived.key),
+                derived: true, gen: Number(gen) || 0, used: 0,
+                alg: 'aes-256-gcm', usedAt: Date.now(), evicted: false };
   deks.set(id, rec);
   log.debug("Leaving deriveDekFor().");
   return rec;
@@ -3752,8 +4194,18 @@ function dekFor(id) {
   log.debug("Entering dekFor().");
   const rec = deks.get(id);
   if (rec && rec.key) {
+    noteDekUse(rec);
     log.debug("Leaving dekFor(). Held.");
     return rec;
+  }
+  // DROPPED WHILE IDLE (ASVS 11.7.2) and asked for again: unwrapped, or
+  // derived, again here, synchronously — only a key this process can
+  // unwrap without a network call is ever dropped (`dekEvictable()`).
+  if (rec && rec.evicted) {
+    const back = rehydrateDek(rec);
+    log.debug("Leaving dekFor(). " + (back ? 'Unwrapped again.'
+                                           : 'It would not unwrap again.'));
+    return back ? rec : null;
   }
   if (rec && rec.wrapped) {
     const wk = wrappingKeyOf(rec.scope);
@@ -3768,7 +4220,9 @@ function dekFor(id) {
       return null;
     }
     try {
-      rec.key = crypto.unwrapDek(wk, rec.wrapped, dekAad(rec));
+      rec.key = crypto.dekKeyObject(crypto.unwrapDek(wk, rec.wrapped,
+                                                     dekAad(rec)));
+      noteDekUse(rec);
     } catch (e) {
       log.debug("Caught in dekFor(): " + ((e && e.message) || e));
       log.debug("Leaving dekFor(). It would not unwrap.");
@@ -3781,11 +4235,17 @@ function dekFor(id) {
       deks.size < MAX_DERIVED_DEKS) {
     const context = Buffer.from(id.slice(DERIVED_DEK_PREFIX.length),
                                 'base64url').toString('utf8').split('|');
-    if (context.length === 3) {
+    // Five parts: a successor one process derived for itself (ASVS
+    // 11.3.4), its generation and its tag after the slot.
+    const successor = context.length === 5 && /^[1-9][0-9]{0,8}$/.test(
+      context[3]) && /^[0-9a-f]{1,32}$/.test(context[4]);
+    if (context.length === 3 || successor) {
       const wk = wrappingKeyOf(context[0]);
       if (wk) {
         log.debug("Leaving dekFor(). Derived from its id.");
-        return deriveDekFor(context[0], context[1], context[2], wk);
+        return deriveDekFor(context[0], context[1], context[2], wk,
+                            successor ? Number(context[3]) : 0,
+                            successor ? context[4] : '');
       }
     }
   }
@@ -4101,6 +4561,7 @@ async function adoptDekRow(rowKey, text, fatal) {
       if (one.status === 'destroyed' && held.status !== 'destroyed') {
         held.status = 'destroyed';
         held.key = null;
+        held.evicted = false;
         held.wrapped = '';
         dekDrops += 1;
         classes.add(held.cls);
@@ -4116,6 +4577,11 @@ async function adoptDekRow(rowKey, text, fatal) {
         held.values = Number(one.values) || 0;
         held.countedAt = Number(one.countedAt) || 0;
       }
+      // The encryptions every process has reserved under it (ASVS 11.3.4)
+      // only ever grow.
+      if ((Number(one.reserved) || 0) > (Number(held.reserved) || 0)) {
+        held.reserved = Number(one.reserved) || 0;
+      }
       continue;
     }
     fresh.push({ id: String(one.id), scope: row.scope, realm: row.realm,
@@ -4130,6 +4596,7 @@ async function adoptDekRow(rowKey, text, fatal) {
                                                 : 'aes-256-gcm',
                  values: Number(one.values) || 0,
                  countedAt: Number(one.countedAt) || 0,
+                 reserved: Number(one.reserved) || 0, lease: 0,
                  derived: false, rewrap: false });
   }
   // THE UNWRAPS, SEVERAL AT ONCE (#639, 2026-10-15). A key management
@@ -4172,7 +4639,9 @@ async function adoptDekRow(rowKey, text, fatal) {
       continue;
     }
     if (answer.key) {
-      rec.key = answer.key;
+      rec.key = crypto.dekKeyObject(answer.key);
+      rec.usedAt = Date.now();
+      rec.evicted = false;
       // The key's length is the truth; a row naming another cipher is
       // corrected rather than believed.
       rec.alg = crypto.dekAlgOf(rec.key);
@@ -4194,7 +4663,9 @@ async function adoptDekRow(rowKey, text, fatal) {
 
 // The row this process would write for a scope and realm: every DEK it holds
 // there, oldest first.
-function dekRowText(scope, realm) {
+// `asks` (ASVS 11.3.4), where given, adds each key's reservation to what
+// this process holds; the merge replaces it with the stored total plus it.
+function dekRowText(scope, realm, asks) {
   log.debug("Entering dekRowText().");
   const list = [];
   deks.forEach(function (rec) {
@@ -4208,6 +4679,11 @@ function dekRowText(scope, realm) {
       if (rec.countedAt) {
         item.values = rec.values || 0;
         item.countedAt = rec.countedAt;
+      }
+      const ask = asks && asks.get(rec.id);
+      const reserved = (Number(rec.reserved) || 0) + (ask ? ask.ask : 0);
+      if (reserved) {
+        item.reserved = reserved;
       }
       list.push(item);
     }
@@ -4393,10 +4869,20 @@ function writeDekRow(rowKey, payload) {
   const merges = typeof store.mergeKeys === 'function' &&
                  typeof store.loadKey === 'function';
   let text = '';
+  // THE RESERVATIONS THIS WRITE CARRIES (ASVS 11.3.4), taken when it runs
+  // and BEFORE the KMS wrap: a wrap that fails must still release them
+  // (`failAsks()`), or every key of the row stays marked as asking and is
+  // never asked for again. One asked while the write is out rides on the
+  // next write of the row.
+  const asks = asksOf(payload.scope, payload.realm);
   log.debug("Leaving writeDekRow().");
   return wrapPending(payload.scope, payload.realm).then(function () {
-    text = dekRowText(payload.scope, payload.realm);
+    text = dekRowText(payload.scope, payload.realm, asks);
     if (!merges) {
+      // One process owns a store with no merge: its own total is the total.
+      asks.forEach(function (a) {
+        a.base = a.localBase;
+      });
       return Promise.resolve(store.saveKeys(rowKey, text)).then(function () {
         return { material: text };
       });
@@ -4414,11 +4900,31 @@ function writeDekRow(rowKey, payload) {
         throw new Error('the stored row is not a data-key row (' +
                         e.message + ')');
       }
-      const merged = unionDekRows(theirs, JSON.parse(text));
+      let merged = unionDekRows(theirs, JSON.parse(text));
+      if (asks.size) {
+        // Under the lock, each reservation is added to the STORED total.
+        if (!merged) {
+          merged = { v: DEK_ROW_VERSION, scope: theirs.scope,
+                     realm: theirs.realm,
+                     deks: theirs.deks.map(function (one) {
+                       return Object.assign({}, one);
+                     }) };
+        }
+        applyAsks(merged, theirs, asks);
+      }
       log.debug("Leaving the data-key row merge.");
       return merged ? JSON.stringify(merged) : null;
     });
   }).then(function (result) {
+    // A store that wrote `text` without calling the merge (a row it did not
+    // hold) wrote this process's own totals plus what it asks.
+    asks.forEach(function (a) {
+      if (a.base === undefined && result && result.material === text) {
+        a.base = a.localBase;
+      }
+    });
+    grantAsks(asks);
+    noteReservationRecovered();
     if (!result || !result.material) {
       return { ok: true };
     }
@@ -4427,10 +4933,20 @@ function writeDekRow(rowKey, payload) {
       return { ok: true };
     });
   }, function (e) {
-    log.error(errorCodes.tag('STS-KEYS-0093') + 'keystore: the "' + rowKey +
-              '" data-key row could not be written: ' + e.message + '. ' +
-              'What was sealed under its new keys will not open after a ' +
-              'restart until it is.');
+    failAsks(asks, e.message);
+    releaseAsks(payload.scope, payload.realm);
+    // Said once per outage (`noteReservationFailure()`), not once per
+    // failed write: while the store refuses, every seal past a block
+    // writes this row again.
+    if (noteReservationFailure(asks, e.message)) {
+      log.error(errorCodes.tag('STS-KEYS-0093') + 'keystore: the "' +
+                rowKey + '" data-key row could not be written: ' +
+                e.message + '. What was sealed under its new keys will not ' +
+                'open after a restart until it is.');
+    } else {
+      log.debug('keystore: the "' + rowKey + '" data-key row could not be ' +
+                'written again (counted): ' + e.message);
+    }
     return { ok: false, error: e.message };
   });
 }
@@ -4453,6 +4969,18 @@ function ensureDek(label, tier, options) {
   let rec = null;
   try {
     rec = activeDek(dekScopeFor(tier), dekRealm(realm), dekClass(label));
+    // AND ITS ENCRYPTIONS (ASVS 11.3.4): the flush that asked waits for the
+    // data-key rows next, so a block asked for here lands before it seals.
+    // `count` is how many values the caller is about to seal: what this
+    // process holds short of it is asked for in one reservation.
+    const want = Math.floor(Number(options && options.count) || 0);
+    if (rec && usageBounded(rec) && !rec.derived &&
+        ((Number(rec.lease) || 0) <= Math.floor(encryptionBlock() / 2) ||
+         (Number(rec.lease) || 0) < want)) {
+      rec.askWant = Math.max(Number(rec.askWant) || 0,
+                             want - (Number(rec.lease) || 0));
+      askForBlock(rec);
+    }
   } catch (e) {
     // The seal asks the same question and reports its failure where the
     // write is refused; nothing is lost by answering false here.
@@ -4492,6 +5020,7 @@ function dropDeks(test) {
     if (rec && test(rec)) {
       deks.delete(id);
       dekActive.delete(dekSlot(rec.scope, rec.realm, rec.cls));
+      derivedHere.delete(dekSlot(rec.scope, rec.realm, rec.cls));
       dropped += 1;
     }
   });
@@ -4507,7 +5036,11 @@ function dropDeks(test) {
 // a key-encryption key is held.
 function sealRow(text, label, realmId) {
   log.debug("Entering sealRow().");
-  const rec = activeDek('service', dekRealm(realmId), dekClass(label));
+  const rec = sealingDek('service', dekRealm(realmId), dekClass(label));
+  if (rec === false) {
+    throw new Error(errorCodes.tag('STS-KEYS-0245') + 'the data key for "' +
+                    dekClass(label) + '" has no encryptions left here');
+  }
   if (!rec) {
     throw new Error('no key-encryption key is held');
   }
@@ -4561,11 +5094,21 @@ function dataKeys() {
                 wrappedAt: rec.wrappedAt || 0,
                 values: rec.countedAt ? (rec.values || 0) : null,
                 countedAt: rec.countedAt || 0,
-                derived: !!rec.derived, held: !!rec.key,
+                // ENCRYPTIONS (ASVS 11.3.4): reserved across every process
+                // for a stored key, made here for a derived one; null for a
+                // key that is not bound (AES-SIV) or not held.
+                encryptions: !usageBounded(rec) ? null
+                  : rec.derived ? (Number(rec.used) || 0)
+                    : (Number(rec.reserved) || 0),
+                maxEncryptions: !usageBounded(rec) ? null
+                  : rec.derived ? derivedCap(rec) : encryptionBound(),
+                derived: !!rec.derived, held: dekHeld(rec),
+                // In memory now, or dropped while idle (ASVS 11.7.2).
+                resident: !!rec.key,
                 activateAt: activationOf(rec),
-                active: !!rec.key && rec.status !== 'destroyed' &&
-                  (currentDek(rec.scope, rec.realm, rec.cls) || {}).id ===
-                  rec.id });
+                active: dekHeld(rec) && rec.status !== 'destroyed' &&
+                  (currentDek(rec.scope, rec.realm, rec.cls, true) || {})
+                    .id === rec.id });
   });
   rows.sort(function (a, b) {
     return (a.realm + '|' + a.cls).localeCompare(b.realm + '|' + b.cls) ||
@@ -4573,6 +5116,712 @@ function dataKeys() {
   });
   log.debug("Leaving dataKeys().");
   return rows;
+}
+
+// ---------------------------------------------------------------------------
+// ENCRYPTIONS PER DATA KEY (ASVS 5.0.0 11.3.4, 2026-11-30).
+//
+// A value is sealed with AES-256-GCM under a random 96-bit IV, and NIST SP
+// 800-38D section 8.3 bounds that construction at 2^32 invocations of one
+// key: past it the chance that two IVs collide, which gives away the GCM
+// authentication key, is above 2^-32. A data key rotated only by AGE
+// (`keys.dataKeyRotationDays`) is unbounded in COUNT. rcbj: rotate on usage
+// as well. So every encryption under a stored AES-GCM data key is counted
+// against `keys.dataKeyMaxEncryptions` (2^31 by default, never more than
+// 2^32), and the key is rotated before the bound.
+//
+// **THE COUNT IS THE STORE'S, IN BLOCKS.** Every process and every node seals
+// under the same key, and a round trip per encryption is not affordable. So a
+// process RESERVES a block of encryptions (`keys.dataKeyEncryptionBlock`) and
+// seals only inside the blocks it holds. The reservation is a member of the
+// key's own data-key row, `reserved`, the total ever reserved for that key,
+// and it is ADDED TO UNDER THE ROW'S LOCK by `writeDekRow()`'s merge: the
+// merge reads the stored total, writes total + block, and the block is
+// (total, total + block]. The row lock (`mergeKeys()`, `FOR UPDATE`) makes
+// two processes' additions serial, so no two blocks overlap and no
+// reservation is lost; a store with no merge (an `ldif` file) has one
+// process, which adds in memory and writes the row. The row's change is
+// replicated like every data-key row, so every process sees the total.
+//
+// * **A NEW KEY'S FIRST BLOCK IS ITS CREATOR'S** (`makeDek()`): nobody else
+//   can seal under a key whose row it has not read, and the row carries the
+//   block.
+// * **A PROCESS ASKS FOR ITS NEXT BLOCK AT HALF A BLOCK LEFT**, so a seal
+//   rarely waits for the store.
+// * **THE ADVANCE, AND ITS THREE LIMITS.** A process with no block left may
+//   seal a few more under the key while its reservation is on its way, so a
+//   first seal under a key it adopted does not fail. (1) THE BOUND:
+//   `advanceSize()`, at most 64 per key per process, or a sixty-fourth of
+//   `keys.dataKeyMaxEncryptions` when that is smaller, and none past the
+//   total this process last saw. (2) WHAT CHARGES IT: the next reservation
+//   this process writes asks for its block PLUS what it sealed in advance
+//   (`asksOf()`), so the store's total covers it, and the advance is free
+//   again only once that has landed. A store that is down leaves the process
+//   with that one advance and nothing more. (3) A CRASH BEFORE THE
+//   RESERVATION LANDS: those encryptions, at most the advance, are never
+//   counted. The bound may not be set above 2^32 less 2^24, and that 2^24 of
+//   headroom absorbs 2^18 such crashes (or stale-total overshoots, two
+//   processes each passing the bound by their advance) per key lifetime;
+//   rotation is asked for at three quarters of the bound, which leaves a
+//   further quarter. `tests/data_key_usage.js` H holds the crash case.
+//   Every other seal past what is held is REFUSED (`STS-KEYS-0245`), and a
+//   reservation that cannot be written (`STS-KEYS-0246`) leaves the process
+//   with nothing but that advance: a store that is down never lets a process
+//   seal without limit.
+// * **ROTATION AT THREE QUARTERS OF THE BOUND.** When a reservation takes the
+//   total to `USAGE_HIGH_WATER` of the bound and the slot has no successor,
+//   the process queues a run of `keys.data-key-usage-rotate` (the scheduler's
+//   own manual-run door, one queued run whatever asks), which rotates every
+//   such slot through `rotateDeks()` — the same act as the yearly rotation,
+//   with its activation lead and its re-encryption after. The job also runs
+//   hourly, so a lost request is caught. The quarter left covers the
+//   activation lead and every block already out.
+// * **AES-SIV KEYS ARE NOT BOUND.** SIV derives its IV from the value and is
+//   misuse resistant (RFC 5297); `keys.directoryCipher` makes them.
+// * **A DERIVED KEY IS COUNTED IN THIS PROCESS.** Where nothing is stored the
+//   key is derived from the ephemeral key-encryption key and its id, and the
+//   sibling threads of one container derive the same one. Each process seals
+//   under the shared derived key at most the bound divided by the processes
+//   that could share it, then under one derived for it alone (`nextDerived()`:
+//   a generation and this process's tag in the id), which only it counts.
+// * **A KEY MADE BEFORE THIS BUILD STARTS AT ZERO.** Nothing counted its
+//   encryptions, and the yearly rotation is what bounds it.
+// ---------------------------------------------------------------------------
+// NIST SP 800-38D section 8.3: random 96-bit IVs, at most 2^32 invocations,
+// less 2^24 for the advances (at most 64 a process a key) that can pass a
+// bound every process last saw: room for 2^18 processes.
+const GCM_RANDOM_IV_LIMIT = 4294967296 - 16777216;
+const DEFAULT_ENCRYPTION_BOUND = 2147483648;
+const DEFAULT_ENCRYPTION_BLOCK = 16384;
+// The share of the bound at which a rotation is asked for.
+const USAGE_HIGH_WATER = 0.75;
+// The most a process seals under a key with no block held, charged later.
+const ADVANCE_MAX = 64;
+// This process's tag in the id of a derived key only it seals under.
+let usageTag = '';
+
+/**
+ * The most encryptions one AES-GCM data key may make, from
+ * `keys.dataKeyMaxEncryptions`, never above 2^32.
+ *
+ * @returns the bound
+ */
+function encryptionBound() {
+  log.debug("Entering encryptionBound().");
+  let n = 0;
+  try {
+    n = Math.floor(Number(config.value('keys.dataKeyMaxEncryptions')));
+  } catch (e) {
+    log.debug("Caught in encryptionBound(): " + ((e && e.message) || e));
+    n = 0;
+  }
+  if (!(n >= 1)) {
+    n = DEFAULT_ENCRYPTION_BOUND;
+  }
+  log.debug("Leaving encryptionBound().");
+  return Math.min(n, GCM_RANDOM_IV_LIMIT);
+}
+
+/**
+ * How many encryptions a process reserves at once: the setting, never more
+ * than a sixty-fourth of the bound and never less than one.
+ *
+ * @returns the block
+ */
+function encryptionBlock() {
+  log.debug("Entering encryptionBlock().");
+  let n = 0;
+  try {
+    n = Math.floor(Number(config.value('keys.dataKeyEncryptionBlock')));
+  } catch (e) {
+    log.debug("Caught in encryptionBlock(): " + ((e && e.message) || e));
+    n = 0;
+  }
+  if (!(n >= 1)) {
+    n = DEFAULT_ENCRYPTION_BLOCK;
+  }
+  log.debug("Leaving encryptionBlock().");
+  return Math.max(1, Math.min(n, Math.floor(encryptionBound() / 64)));
+}
+
+// The most a process seals with no block held (see the header).
+function advanceSize() {
+  log.debug("Entering advanceSize().");
+  log.debug("Leaving advanceSize().");
+  return Math.min(ADVANCE_MAX, Math.floor(encryptionBound() / 64));
+}
+
+// The total at which a rotation is asked for.
+function usageHighWater(bound) {
+  log.debug("Entering usageHighWater().");
+  log.debug("Leaving usageHighWater().");
+  return Math.max(1, Math.ceil(bound * USAGE_HIGH_WATER));
+}
+
+// Whether encryptions under this key are bounded: an AES-GCM key. An
+// AES-SIV key is misuse resistant and is not; the digest key makes HMACs.
+function usageBounded(rec) {
+  log.debug("Entering usageBounded().");
+  // A key dropped while idle (ASVS 11.7.2) is still held and still bounded:
+  // its cipher is the record's, read without bringing the key back.
+  const out = !!rec && dekHeld(rec) && rec.cls !== DIGEST_CLASS &&
+    (rec.key ? crypto.dekAlgOf(rec.key) : (rec.alg || 'aes-256-gcm')) ===
+      'aes-256-gcm';
+  log.debug("Leaving usageBounded().");
+  return out;
+}
+
+// How many encryptions this process may make under a derived key: all of
+// the bound under one only it derives, the bound shared among every process
+// that could derive the first one (the front and its worker threads).
+function derivedCap(rec) {
+  log.debug("Entering derivedCap().");
+  const bound = encryptionBound();
+  if (rec.gen) {
+    log.debug("Leaving derivedCap(). Its own.");
+    return bound;
+  }
+  let sharers = 1;
+  try {
+    sharers += Math.max(0, Number(config.value('workers.requestCount')) || 0) +
+      Math.max(0, Number(config.value('workers.surfaceCount')) || 0);
+  } catch (e) {
+    log.debug("Caught in derivedCap(): " + ((e && e.message) || e));
+    sharers = 1;
+  }
+  log.debug("Leaving derivedCap(). Shared by " + sharers + ".");
+  return Math.max(1, Math.floor(bound / sharers));
+}
+
+// This process's tag in a derived key's id: random, made once.
+function processUsageTag() {
+  log.debug("Entering processUsageTag().");
+  if (!usageTag) {
+    usageTag = crypto.randomBytes(6).toString('hex');
+  }
+  log.debug("Leaving processUsageTag().");
+  return usageTag;
+}
+
+// The derived key this process seals under once it has used its share of
+// the one before: a generation higher, with this process's tag.
+function nextDerived(rec) {
+  log.debug("Entering nextDerived().");
+  const wk = wrappingKeyOf(rec.scope);
+  if (!wk) {
+    log.debug("Leaving nextDerived(). No key for the scope.");
+    return null;
+  }
+  const next = deriveDekFor(rec.scope, rec.realm, rec.cls, wk,
+                            (Number(rec.gen) || 0) + 1, processUsageTag());
+  const slot = dekSlot(rec.scope, rec.realm, rec.cls);
+  derivedHere.set(slot, next);
+  dekActive.set(slot, { id: next.id, until: Infinity });
+  log.info('keystore: the derived data key for "' + rec.cls + '" in the "' +
+           rec.realm + '" realm reached its encryptions (' + derivedCap(rec) +
+           '); this process now seals under a successor of its own.');
+  log.debug("Leaving nextDerived().");
+  return next;
+}
+
+// One encryption under a derived key, counted here.
+function takeDerived(rec) {
+  log.debug("Entering takeDerived().");
+  if ((Number(rec.used) || 0) < derivedCap(rec)) {
+    rec.used = (Number(rec.used) || 0) + 1;
+    log.debug("Leaving takeDerived(). Taken.");
+    return true;
+  }
+  log.debug("Leaving takeDerived(). Its share is used.");
+  return false;
+}
+
+// Whether a slot has a key activated after this one: a successor, current or
+// waiting, so no rotation need be asked for.
+function hasSuccessor(rec) {
+  log.debug("Entering hasSuccessor().");
+  const at = activationOf(rec);
+  let found = false;
+  deks.forEach(function (other) {
+    if (!found && other.id !== rec.id && other.scope === rec.scope &&
+        other.realm === rec.realm && other.cls === rec.cls &&
+        !other.derived && other.status !== 'destroyed' &&
+        activationOf(other) > at) {
+      found = true;
+    }
+  });
+  log.debug("Leaving hasSuccessor(). " + found);
+  return found;
+}
+
+/**
+ * Asks the scheduler to rotate a key past the high-water mark: one queued run
+ * of `keys.data-key-usage-rotate`, once per key in this process. The module
+ * is required here, lazily: it requires `helpers`, which requires this file.
+ *
+ * @param rec - the data key
+ */
+function askUsageRotation(rec) {
+  log.debug("Entering askUsageRotation().");
+  if (rec.usageRotationAsked || rec.derived || hasSuccessor(rec)) {
+    log.debug("Leaving askUsageRotation(). Not needed.");
+    return;
+  }
+  rec.usageRotationAsked = true;
+  let answer = null;
+  let why = '';
+  try {
+    answer = require('./data_key_rotation').requestUsageRotation({
+      id: rec.id, scope: rec.scope, realm: rec.realm, cls: rec.cls,
+      reserved: Number(rec.reserved) || 0, bound: encryptionBound() });
+  } catch (e) {
+    log.debug("Caught in askUsageRotation(): " + ((e && e.message) || e));
+    why = (e && e.message) || String(e);
+  }
+  if (answer && answer.ok) {
+    log.info('keystore: the data key "' + rec.id + '" (' + rec.cls +
+             ', "' + rec.realm + '" realm) has ' + rec.reserved +
+             ' of its ' + encryptionBound() + ' encryptions reserved; its ' +
+             'rotation was asked for.');
+  } else {
+    log.warn(errorCodes.tag('STS-KEYS-0247') + 'keystore: the rotation of ' +
+             'the data key "' + rec.id + '" (' + rec.cls + ', "' +
+             rec.realm + '" realm), which has ' + rec.reserved + ' of its ' +
+             encryptionBound() + ' encryptions reserved, could not be asked ' +
+             'for: ' + (why || (answer && answer.why) || 'no answer') +
+             '. The hourly keys.data-key-usage-rotate run rotates it.');
+  }
+  log.debug("Leaving askUsageRotation().");
+}
+
+/**
+ * Queues a reservation of the next block of encryptions under a key, in its
+ * data-key row; a no-op while one is on its way, where nothing is stored, or
+ * where the bound is spent and nothing waits to be charged.
+ *
+ * @param rec - the data key
+ * @returns the row write's promise, or null when nothing was queued
+ */
+function askForBlock(rec) {
+  log.debug("Entering askForBlock().");
+  if (rec.asking || rec.derived || !deksStored() ||
+      rec.status === 'destroyed' || !wrappingKeyOf(rec.scope)) {
+    log.debug("Leaving askForBlock(). Not now.");
+    return null;
+  }
+  if ((Number(rec.reserved) || 0) >= encryptionBound() &&
+      !(Number(rec.advanced) > 0)) {
+    askUsageRotation(rec);
+    log.debug("Leaving askForBlock(). The bound is reserved.");
+    return null;
+  }
+  rec.asking = true;
+  log.debug("Leaving askForBlock(). Queued.");
+  return queueWrite(dekRowKey(rec.scope, rec.realm),
+                    { scope: rec.scope, realm: rec.realm }, writeDekRow);
+}
+
+/**
+ * One encryption under a key, from what this process holds: a block, else
+ * the advance. False when neither allows it.
+ *
+ * @param rec - the data key a value is about to be sealed under
+ * @returns true when the encryption may be made
+ */
+function takeEncryption(rec) {
+  log.debug("Entering takeEncryption().");
+  if (!usageBounded(rec)) {
+    log.debug("Leaving takeEncryption(). Not bounded.");
+    return true;
+  }
+  if (rec.derived) {
+    log.debug("Leaving takeEncryption(). Derived.");
+    return takeDerived(rec);
+  }
+  if ((Number(rec.lease) || 0) > 0) {
+    rec.lease -= 1;
+    rec.used = (Number(rec.used) || 0) + 1;
+    if (rec.lease <= Math.floor(encryptionBlock() / 2)) {
+      askForBlock(rec);
+    }
+    log.debug("Leaving takeEncryption(). From a block.");
+    return true;
+  }
+  askForBlock(rec);
+  const advanced = Number(rec.advanced) || 0;
+  if (advanced < advanceSize() &&
+      (Number(rec.reserved) || 0) + advanced + 1 <= encryptionBound()) {
+    rec.advanced = advanced + 1;
+    rec.used = (Number(rec.used) || 0) + 1;
+    log.debug("Leaving takeEncryption(). In advance.");
+    return true;
+  }
+  log.debug("Leaving takeEncryption(). Nothing held.");
+  return false;
+}
+
+// A seal refused for want of encryptions: said once per key until a block
+// arrives (a refusal is a state, not an event to log per value).
+function refuseSeal(rec) {
+  log.debug("Entering refuseSeal().");
+  if (!rec.refusalLogged) {
+    rec.refusalLogged = true;
+    const bound = encryptionBound();
+    log.error(errorCodes.tag('STS-KEYS-0245') + 'keystore: a value was not ' +
+              'sealed under the data key "' + rec.id + '" (' + rec.cls +
+              ', "' + rec.realm + '" realm): ' +
+              ((Number(rec.reserved) || 0) >= bound
+                ? 'its ' + bound + ' encryptions are spent and its ' +
+                  'successor is not current yet'
+                : 'this process holds no reserved encryptions under it and ' +
+                  'the store has not answered its reservation') +
+              '. Further values under it are refused until it has.');
+  }
+  log.debug("Leaving refuseSeal().");
+}
+
+/**
+ * The data key a value is sealed under now, with one encryption taken from
+ * what this process holds: false when the key has none left for it (the
+ * value must not be sealed), null when there is no key.
+ *
+ * @param scope - the DEK scope
+ * @param realm - the DEK realm
+ * @param cls - the data class
+ * @returns the key record, false, or null
+ */
+function sealingDek(scope, realm, cls) {
+  log.debug("Entering sealingDek().");
+  const rec = activeDek(scope, realm, cls);
+  if (!rec) {
+    log.debug("Leaving sealingDek(). No key.");
+    return null;
+  }
+  if (takeEncryption(rec)) {
+    log.debug("Leaving sealingDek().");
+    return rec;
+  }
+  if (rec.derived) {
+    const next = nextDerived(rec);
+    if (next && takeEncryption(next)) {
+      log.debug("Leaving sealingDek(). A successor of its own.");
+      return next;
+    }
+  }
+  refuseSeal(rec);
+  log.debug("Leaving sealingDek(). Refused.");
+  return false;
+}
+
+// The reservations a data-key row write carries: every key of the row this
+// process is asking a block for, with what it asks and what it charges.
+function asksOf(scope, realm) {
+  log.debug("Entering asksOf().");
+  const asks = new Map();
+  const block = encryptionBlock();
+  deks.forEach(function (rec) {
+    if (rec.asking && rec.scope === scope && rec.realm === realm &&
+        !rec.derived) {
+      const adv = Number(rec.advanced) || 0;
+      const wanted = Math.max(block, Number(rec.askWant) || 0);
+      rec.askWant = 0;
+      asks.set(rec.id, { rec: rec, ask: wanted + adv, adv: adv,
+                         localBase: Number(rec.reserved) || 0,
+                         base: undefined });
+    }
+  });
+  log.debug("Leaving asksOf(). " + asks.size + ".");
+  return asks;
+}
+
+// Applies the reservations to a merged row under its lock: each key's total
+// is the STORED total plus what this process asks.
+function applyAsks(row, theirs, asks) {
+  log.debug("Entering applyAsks().");
+  const stored = new Map();
+  (theirs ? theirs.deks : []).forEach(function (one) {
+    stored.set(String(one.id), Number(one.reserved) || 0);
+  });
+  row.deks.forEach(function (item) {
+    const a = asks.get(String(item.id));
+    if (!a || item.status === 'destroyed') {
+      return;
+    }
+    a.base = stored.has(String(item.id)) ? stored.get(String(item.id))
+                                         : a.localBase;
+    item.reserved = a.base + a.ask;
+  });
+  log.debug("Leaving applyAsks().");
+}
+
+// What a written reservation grants: the block (base, base + ask], less what
+// passes the bound, less the advance it charges.
+function grantAsks(asks) {
+  log.debug("Entering grantAsks().");
+  const bound = encryptionBound();
+  asks.forEach(function (a) {
+    const rec = a.rec;
+    rec.asking = false;
+    if (a.base === undefined) {
+      return;
+    }
+    const top = a.base + a.ask;
+    rec.reserved = Math.max(Number(rec.reserved) || 0, top);
+    const usable = Math.max(0, Math.min(top, bound) - a.base);
+    rec.advanced = Math.max(0, (Number(rec.advanced) || 0) - a.adv);
+    rec.lease = (Number(rec.lease) || 0) + Math.max(0, usable - a.adv);
+    if (rec.lease > 0) {
+      rec.refusalLogged = false;
+    }
+    if (top >= usageHighWater(bound)) {
+      askUsageRotation(rec);
+    }
+  });
+  log.debug("Leaving grantAsks().");
+}
+
+// A reservation the store did not take: nothing granted, and said.
+// A DATA-KEY ROW THE STORE WILL NOT TAKE IS A STATE, NOT AN EVENT (the
+// rule against a failure log line per event). While the store refuses,
+// every seal past a block re-asks and every ask is a failed write, so
+// the first failure is said (STS-KEYS-0246) and the outage begins; the
+// rest are counted, and said again as one summary at most every
+// RESERVATION_SUMMARY_MS, on the next failure after it (no timer); the
+// first reservation that lands says the outage is over, with the count.
+const RESERVATION_SUMMARY_MS = 5 * 60 * 1000;
+let reservationOutage = null;
+
+// One failed reservation write: the outage begun, or counted.
+function noteReservationFailure(asks, why) {
+  log.debug("Entering noteReservationFailure().");
+  const now = Date.now();
+  const ids = Array.from(asks || []).map(function (a) {
+    return a.rec.id;
+  });
+  if (!reservationOutage) {
+    reservationOutage = { since: now, failures: 1, keys: new Set(ids),
+                          why: String(why || ''), summarisedAt: now };
+    const first = Array.from(asks || [])[0];
+    log.error(errorCodes.tag('STS-KEYS-0246') + 'keystore: reservations ' +
+              'of encryptions under data encryption keys cannot be ' +
+              'written to the store: ' + why + (first ? ' (first: ' +
+              first.ask + ' under "' + first.rec.id + '", ' + first.rec.cls +
+              ', "' + first.rec.realm + '" realm)' : '') + '. This process ' +
+              'seals under each key only what it already holds; further ' +
+              'failures are counted and summarised, and the recovery is ' +
+              'said.');
+    log.debug("Leaving noteReservationFailure(). Begun.");
+    return true;
+  }
+  reservationOutage.failures += 1;
+  ids.forEach(function (id) {
+    reservationOutage.keys.add(id);
+  });
+  reservationOutage.why = String(why || reservationOutage.why);
+  if (now - reservationOutage.summarisedAt >= RESERVATION_SUMMARY_MS) {
+    reservationOutage.summarisedAt = now;
+    log.warn(errorCodes.tag('STS-KEYS-0246') + 'keystore: reservations ' +
+             'of encryptions still cannot be written, ' +
+             reservationOutage.failures + ' failed write(s) over ' +
+             reservationOutage.keys.size + ' data key(s) since ' +
+             new Date(reservationOutage.since).toISOString() + ': ' +
+             reservationOutage.why + '.');
+  }
+  log.debug("Leaving noteReservationFailure(). Counted.");
+  return false;
+}
+
+// A reservation landed: an outage, if there was one, is over.
+function noteReservationRecovered() {
+  log.debug("Entering noteReservationRecovered().");
+  if (reservationOutage) {
+    log.info('keystore: reservations of encryptions are written to the ' +
+             'store again, after ' + reservationOutage.failures +
+             ' failed write(s) over ' + reservationOutage.keys.size +
+             ' data key(s) since ' +
+             new Date(reservationOutage.since).toISOString() + '.');
+    reservationOutage = null;
+  }
+  log.debug("Leaving noteReservationRecovered().");
+}
+
+/**
+ * The reservation outage this process is in, or null: when it began, how
+ * many writes failed over how many keys, and the last reason.
+ *
+ * @returns the outage, or null
+ */
+function reservationOutageOf() {
+  log.debug("Entering reservationOutageOf().");
+  log.debug("Leaving reservationOutageOf().");
+  return reservationOutage ? {
+    since: reservationOutage.since, failures: reservationOutage.failures,
+    keys: reservationOutage.keys.size, why: reservationOutage.why } : null;
+}
+
+function failAsks(asks, why) {
+  log.debug("Entering failAsks().");
+  asks.forEach(function (a) {
+    a.rec.asking = false;
+  });
+  log.debug("Leaving failAsks().");
+}
+
+// Every key of a data-key row is no longer asking (ASVS 11.3.4): the write
+// that would have carried its reservation failed or was abandoned, so the
+// next seal under it asks again rather than finding a request outstanding.
+function releaseAsks(scope, realm) {
+  log.debug("Entering releaseAsks().");
+  deks.forEach(function (rec) {
+    if (rec.scope === scope && rec.realm === realm) {
+      rec.asking = false;
+    }
+  });
+  log.debug("Leaving releaseAsks().");
+}
+
+// A queued row write that was abandoned (the store replaced, the realm
+// removed): a data-key row's reservations are released.
+function abandonedRow(rowKey, payload) {
+  log.debug("Entering abandonedRow().");
+  if (String(rowKey).indexOf(DEK_ROW_PREFIX) === 0 && payload) {
+    releaseAsks(payload.scope, payload.realm);
+  }
+  log.debug("Leaving abandonedRow().");
+}
+
+/**
+ * Reserves encryptions under the current data key of a class now and waits
+ * for the store: what a caller about to seal a batch asks first (the bulk
+ * import, a cell conversion), and what a test asks. With `count`, it asks
+ * until this process holds that many or the bound is reached.
+ *
+ * @param label - the data class
+ * @param tier - the tier
+ * @param options - `{ realm, count }`: the ambient realm and one block by
+ *   default
+ * @returns a promise of `{ id, lease, reserved, bound }`, or null without a
+ *   key
+ */
+async function reserveEncryptions(label, tier, options) {
+  log.debug("Entering reserveEncryptions().");
+  const realm = options && options.realm !== undefined
+    ? options.realm : realms.currentId();
+  const want = Math.max(1, Math.floor(Number(options && options.count) || 1));
+  const rec = activeDek(dekScopeFor(tier), dekRealm(realm), dekClass(label));
+  if (!rec) {
+    log.debug("Leaving reserveEncryptions(). No key.");
+    return null;
+  }
+  const answer = function () {
+    return { id: rec.id, lease: Number(rec.lease) || 0,
+             reserved: Number(rec.reserved) || 0, bound: encryptionBound() };
+  };
+  if (!usageBounded(rec) || rec.derived) {
+    log.debug("Leaving reserveEncryptions(). Not reserved in the store.");
+    return answer();
+  }
+  // At most one round per block wanted and two more; each round is one
+  // reservation, or a wait for the one already on its way.
+  const rounds = Math.ceil(want / encryptionBlock()) + 2;
+  for (let i = 0; i < rounds; i++) {
+    const before = Number(rec.reserved) || 0;
+    await (askForBlock(rec) || settle(dekRowKey(rec.scope, rec.realm)));
+    if ((Number(rec.lease) || 0) >= want ||
+        (Number(rec.reserved) || 0) >= encryptionBound() ||
+        ((Number(rec.reserved) || 0) === before && !rec.asking)) {
+      break;
+    }
+  }
+  log.debug("Leaving reserveEncryptions().");
+  return answer();
+}
+
+/**
+ * Reserves a block under the current key of each slot named, for a pass
+ * about to re-seal into them, and waits for the rows.
+ *
+ * @param slots - `[{ scope, realm, cls }]`
+ * @returns a promise, resolved when the rows have landed
+ */
+function reserveForSlots(slots) {
+  log.debug("Entering reserveForSlots().");
+  const block = encryptionBlock();
+  (slots || []).forEach(function (one) {
+    const rec = currentDek(one.scope, one.realm, one.cls);
+    if (rec && usageBounded(rec) && !rec.derived &&
+        (Number(rec.lease) || 0) < block) {
+      askForBlock(rec);
+    }
+  });
+  log.debug("Leaving reserveForSlots().");
+  return settleDeks();
+}
+
+/**
+ * The current data keys whose reserved encryptions have passed the
+ * high-water mark and that have no successor: what
+ * `keys.data-key-usage-rotate` rotates.
+ *
+ * @returns `[{ id, scope, realm, cls, reserved, bound }]`
+ */
+function usageDue() {
+  log.debug("Entering usageDue().");
+  const out = [];
+  if (!deksStored()) {
+    log.debug("Leaving usageDue(). Nothing stored.");
+    return out;
+  }
+  const bound = encryptionBound();
+  const high = usageHighWater(bound);
+  deks.forEach(function (rec) {
+    if (rec.derived || rec.status === 'destroyed' || !usageBounded(rec) ||
+        !wrappingKeyOf(rec.scope) || !realmDefinedHere(rec.realm) ||
+        (Number(rec.reserved) || 0) < high || hasSuccessor(rec)) {
+      return;
+    }
+    // A PEEK (ASVS 11.7.2): which key is current, without unwrapping one
+    // dropped while idle every time the job asks.
+    const current = currentDek(rec.scope, rec.realm, rec.cls, true);
+    if (!current || current.id !== rec.id) {
+      return;
+    }
+    out.push({ id: rec.id, scope: rec.scope, realm: rec.realm, cls: rec.cls,
+               reserved: Number(rec.reserved) || 0, bound: bound });
+  });
+  log.debug("Leaving usageDue(). " + out.length + ".");
+  return out;
+}
+
+/**
+ * A promise of the data-key rows landing while a reservation of encryptions
+ * is on its way, or null when none is.
+ *
+ * @returns the promise, or null
+ */
+function encryptionsArriving() {
+  log.debug("Entering encryptionsArriving().");
+  let asking = false;
+  deks.forEach(function (rec) {
+    if (rec.asking) {
+      asking = true;
+    }
+  });
+  log.debug("Leaving encryptionsArriving(). " + asking);
+  return asking ? settleDeks() : null;
+}
+
+/**
+ * The bound and the block, for the console and the API.
+ *
+ * @returns `{ maxEncryptions, encryptionBlock, highWater }`
+ */
+function encryptionLimits() {
+  log.debug("Entering encryptionLimits().");
+  const bound = encryptionBound();
+  log.debug("Leaving encryptionLimits().");
+  return { maxEncryptions: bound, encryptionBlock: encryptionBlock(),
+           highWater: usageHighWater(bound) };
 }
 
 
@@ -4625,6 +5874,34 @@ function isRemote(wk) {
   return !!(wk && typeof wk === 'object' && wk.remote === true);
 }
 
+// ---------------------------------------------------------------------------
+// A KEY-ENCRYPTION KEY READ INTO THIS PROCESS IS HELD AS A KeyObject (ASVS
+// 11.7.2, 2026-11-30). Until then `kek` held what the provider handed back —
+// hex or base64 TEXT, or a Buffer — for the life of the process, and every
+// wrap decoded another Buffer of it. Now the bytes are decoded once into a
+// secret KeyObject (node's native memory, out of the JavaScript heap and so
+// out of a heap snapshot), a Buffer the provider handed back is zeroed, and
+// `crypto.js` hands the KeyObject to HKDF without copying it. A text the
+// provider handed back is a string and is RELEASED, not wiped: there is no
+// other verb for a string. A KMS or HSM key is a handle and is returned as
+// it is. **The KEK is still resident** — it has to be, or nothing opens —
+// unless it is in a KMS or an HSM (`keys.kekProvider`), which rcbj kept
+// opt-in; `docs/v1.2.0/key-management.md` says so.
+// ---------------------------------------------------------------------------
+function heldKek(read) {
+  log.debug("Entering heldKek().");
+  if (read === null || read === undefined || isRemote(read)) {
+    log.debug("Leaving heldKek(). A handle, or nothing.");
+    return read;
+  }
+  const key = crypto.kekKeyObject(read);
+  if (Buffer.isBuffer(read)) {
+    read.fill(0);
+  }
+  log.debug("Leaving heldKek(). A KeyObject.");
+  return key;
+}
+
 // Unwraps a wrapped DEK under one key, local or remote. A promise either way.
 function unwrapUnder(wk, wrapped, rec) {
   log.debug("Entering unwrapUnder().");
@@ -4655,7 +5932,9 @@ function unwrapLater(rec, wk) {
   if (!unwrapping.has(rec.id)) {
     unwrapping.set(rec.id, unwrapUnder(wk, rec.wrapped, rec).then(
       function (key) {
-        rec.key = key;
+        rec.key = crypto.dekKeyObject(key);
+        rec.usedAt = Date.now();
+        rec.evicted = false;
       }, function (e) {
         log.error(errorCodes.tag('STS-KEYS-0103') + 'keystore: the data ' +
                   'encryption key "' + rec.id + '" could not be unwrapped ' +
@@ -4684,7 +5963,14 @@ async function wrapPending(scope, realm) {
     if (!isRemote(wk)) {
       rec.wrapped = crypto.wrapDek(wk, rec.key, dekAad(rec));
     } else {
-      rec.wrapped = await wk.wrap(rec.key, dekAad(rec));
+      // The KMS adapter takes bytes: a copy of the KeyObject's, zeroed once
+      // the wrap has answered (ASVS 11.7.2).
+      const bytes = rec.key.export();
+      try {
+        rec.wrapped = await wk.wrap(bytes, dekAad(rec));
+      } finally {
+        bytes.fill(0);
+      }
     }
     rec.wrappedAt = Math.max(Date.now(), (Number(rec.wrappedAt) || 0) + 1);
     rec.needsWrap = false;
@@ -4726,7 +6012,7 @@ function rewrapRotated() {
   let count = 0;
   let previous = 0;
   deks.forEach(function (rec) {
-    if (!rec.key || rec.status === 'destroyed' || rec.derived) {
+    if (!dekHeld(rec) || rec.status === 'destroyed' || rec.derived) {
       return;
     }
     const wk = wrappingKeyOf(rec.scope);
@@ -4748,6 +6034,9 @@ function rewrapRotated() {
       rec.rewrap = false;
       rows.add(rec.scope + '\n' + rec.realm);
       count += 1;
+      return;
+    }
+    if (!rec.key && !rehydrateDek(rec)) {
       return;
     }
     rec.wrapped = crypto.wrapDek(wk, rec.key, dekAad(rec));
@@ -5062,7 +6351,7 @@ function rotateDeks(options) {
   const slots = new Map();
   deks.forEach(function (rec) {
     if (rec.derived || rec.cls === DIGEST_CLASS ||
-        rec.status === 'destroyed' || !rec.key ||
+        rec.status === 'destroyed' || !dekHeld(rec) ||
         !wrappingKeyOf(rec.scope) ||
         (opts.scope && rec.scope !== opts.scope) ||
         (wantRealm && rec.realm !== wantRealm) ||
@@ -5118,7 +6407,7 @@ function rotationDue(days) {
   const seen = new Map();
   deks.forEach(function (rec) {
     if (rec.derived || rec.cls === DIGEST_CLASS ||
-        rec.status === 'destroyed' || !rec.key ||
+        rec.status === 'destroyed' || !dekHeld(rec) ||
         !wrappingKeyOf(rec.scope)) {
       return;
     }
@@ -5158,10 +6447,10 @@ function supersededDeks() {
   const out = [];
   deks.forEach(function (rec) {
     if (rec.derived || rec.cls === DIGEST_CLASS ||
-        rec.status === 'destroyed' || !rec.key) {
+        rec.status === 'destroyed' || !dekHeld(rec)) {
       return;
     }
-    const current = currentDek(rec.scope, rec.realm, rec.cls);
+    const current = currentDek(rec.scope, rec.realm, rec.cls, true);
     if (!current || current.id === rec.id ||
         activationOf(rec) > activationOf(current)) {
       return;
@@ -5191,9 +6480,16 @@ function reseal(cipher) {
     log.debug("Leaving reseal(). Its DEK is not held.");
     return null;
   }
-  const current = activeDek(rec.scope, rec.realm, rec.cls);
-  if (!current || current.id === rec.id) {
+  const held = activeDek(rec.scope, rec.realm, rec.cls);
+  if (!held || held.id === rec.id) {
     log.debug("Leaving reseal(). Already current.");
+    return null;
+  }
+  // One encryption under the current key (ASVS 11.3.4): none left, and the
+  // value stays where it is for the next pass.
+  const current = sealingDek(rec.scope, rec.realm, rec.cls);
+  if (!current) {
+    log.debug("Leaving reseal(). No encryptions left under the current key.");
     return null;
   }
   let plain;
@@ -5223,7 +6519,8 @@ function resealOwnRows() {
     if (!rec) {
       return false;
     }
-    const current = currentDek(rec.scope, rec.realm, rec.cls);
+    // A peek: the question is which key is current, not its bytes.
+    const current = currentDek(rec.scope, rec.realm, rec.cls, true);
     return !!current && current.id !== rec.id;
   };
   material.forEach(function (entry, id) {
@@ -5264,12 +6561,13 @@ function destroyDeks(ids) {
         rec.status === 'destroyed') {
       return;
     }
-    const current = currentDek(rec.scope, rec.realm, rec.cls);
+    const current = currentDek(rec.scope, rec.realm, rec.cls, true);
     if (current && current.id === rec.id) {
       return;
     }
     rec.status = 'destroyed';
     rec.key = null;
+    rec.evicted = false;
     rec.wrapped = '';
     rows.add(rec.scope + '\n' + rec.realm);
     count += 1;
@@ -5380,7 +6678,8 @@ function keyedDigest(label, text) {
     }
     ikm = rec.key;
   } else if (!isRemote(kek)) {
-    ikm = crypto.kekBytes(kek);
+    // The KeyObject itself (ASVS 11.7.2): no copy of the KEK's bytes.
+    ikm = kek;
   } else {
     log.debug("Leaving keyedDigest(). A KMS key and nothing stored.");
     return null;
@@ -5414,7 +6713,7 @@ function keyedDigest(label, text) {
 // ---------------------------------------------------------------------------
 const MAX_DERIVED_DIGEST_KEYS = 64;
 
-/** @type {Map<string, {ikm: Buffer, key: Buffer}>} */
+/** @type {Map<string, {ikm: any, key: any}>} */
 const derivedDigestKeys = new Map();
 
 const derivedDigestCount = cacheRegistry.register({
@@ -5451,19 +6750,32 @@ const derivedDigestCount = cacheRegistry.register({
 // Hot path (every keyed digest): no Entering/Leaving pair, the exception
 // the code style allows, stated as it requires.
 function derivedDigestKey(ikm, label) {
-  const input = Buffer.isBuffer(ikm) ? ikm : Buffer.from(ikm);
+  // A KEY HELD AS A KeyObject (the KEK, the digest key; ASVS 11.7.2) is
+  // compared by IDENTITY: a new key is a new KeyObject, and no copy of its
+  // bytes is kept here to compare against. The derived HMAC key is held as
+  // a KeyObject too.
+  const keyed = crypto.isKeyObject(ikm);
+  // `any`: a Buffer or a KeyObject, which the checker cannot narrow by
+  // `keyed`; the branches below read each as what it is.
+  const input = /** @type {any} */ (keyed ? ikm
+    : (Buffer.isBuffer(ikm) ? ikm : Buffer.from(ikm)));
   const held = derivedDigestKeys.get(label);
-  if (held && held.ikm.length === input.length && held.ikm.equals(input)) {
+  if (held && (keyed
+    ? held.ikm === input
+    : (Buffer.isBuffer(held.ikm) && held.ikm.length === input.length &&
+       held.ikm.equals(input)))) {
     derivedDigestCount.hit();
     return held.key;
   }
   derivedDigestCount.miss();
-  const key = Buffer.from(crypto.hkdf('sha256', input, Buffer.alloc(0),
-                                      'sts-keyed-digest:' + label, 32));
+  const bytes = Buffer.from(crypto.hkdf('sha256', input, Buffer.alloc(0),
+                                        'sts-keyed-digest:' + label, 32));
+  const key = crypto.secretKeyObject(bytes);
   if (!held && derivedDigestKeys.size >= MAX_DERIVED_DIGEST_KEYS) {
     derivedDigestKeys.clear();
   }
-  derivedDigestKeys.set(label, { ikm: Buffer.from(input), key: key });
+  derivedDigestKeys.set(label, { ikm: keyed ? input : Buffer.from(input),
+                                 key: key });
   return key;
 }
 
@@ -5485,8 +6797,14 @@ function derivedDigestKey(ikm, label) {
  * the ambient realm (a flush writing another realm's rows)
  * @returns the ciphertext, or null without a key-encryption key
  */
+// Whether the last `seal()` was refused for want of encryptions under its
+// data key (ASVS 11.3.4), not for any other reason: a flush that meets one
+// keeps the value journalled rather than dropping it.
+let lastSealRefused = false;
+
 function seal(plaintext, label, tier, options) {
   log.debug('Entering seal().');
+  lastSealRefused = false;
   if (!kek) {
     log.debug('Leaving seal(). No key-encryption key.');
     return null;
@@ -5494,8 +6812,16 @@ function seal(plaintext, label, tier, options) {
   try {
     const realm = options && options.realm !== undefined
       ? options.realm : realms.currentId();
-    const rec = activeDek(dekScopeFor(tier), dekRealm(realm),
-                          dekClass(label));
+    const rec = sealingDek(dekScopeFor(tier), dekRealm(realm),
+                           dekClass(label));
+    if (rec === false) {
+      // FAIL CLOSED (ASVS 11.3.4): no encryptions are held under the key,
+      // and `refuseSeal()` has said so (STS-KEYS-0245). The caller treats
+      // it as a value that could not be sealed.
+      lastSealRefused = true;
+      log.debug('Leaving seal(). No encryptions held under the key.');
+      return null;
+    }
     if (!rec) {
       log.debug('Leaving seal(). No data encryption key.');
       return null;
@@ -5510,6 +6836,19 @@ function seal(plaintext, label, tier, options) {
     log.debug('Leaving seal(). It threw.');
     return null;
   }
+}
+
+/**
+ * Whether the last `seal()` answered null because its data key had no
+ * encryptions left for this process (ASVS 11.3.4; STS-KEYS-0245), so the
+ * value is to be sealed again once a reservation lands rather than dropped.
+ *
+ * @returns true for that refusal
+ */
+function sealWasRefused() {
+  log.debug("Entering sealWasRefused().");
+  log.debug("Leaving sealWasRefused().");
+  return lastSealRefused;
 }
 
 /**
@@ -6214,11 +7553,13 @@ function queueWrite(rowKey, payload, perform) {
     if (entry.store !== store) {
       log.debug("queueWrite(): the store was replaced; " + rowKey +
                 " is not written.");
+      abandonedRow(rowKey, entry.payload);
       return { ok: true, abandoned: true };
     }
     if (removedSince(rowKey, entry.seq)) {
       log.debug("queueWrite(): the realm of " + rowKey + " was removed; " +
                 "it is not written.");
+      abandonedRow(rowKey, entry.payload);
       return { ok: true, abandoned: true };
     }
     return perform(rowKey, entry.payload);
@@ -6230,6 +7571,7 @@ function queueWrite(rowKey, payload, perform) {
     log.error(errorCodes.tag('STS-KEYS-0056') + 'keystore: a write of the "' +
               rowKey + '" row failed unexpectedly: ' +
               ((e && e.message) || e));
+    abandonedRow(rowKey, entry.payload);
     return { ok: false, error: (e && e.message) || String(e) };
   }).then(function (outcome) {
     lastOutcome.set(rowKey, outcome);
@@ -7187,6 +8529,7 @@ function reset() {
   lastOutcome.clear();
   failedWrites.clear();
   removedRowAt.clear();
+  reservationOutage = null;
   pkiBase.clear();
   pkiLocalGen.clear();
   publisher = null;
@@ -7198,7 +8541,9 @@ function reset() {
   // them (#391); a restart reads them back from the store.
   deks.clear();
   dekActive.clear();
+  derivedHere.clear();
   dekMissWarned.clear();
+  dekSweepAt = 0;
   dekDrops += 1;
   dekReloadAt = 0;
   dekReloading = null;
@@ -7279,6 +8624,14 @@ module.exports = {
   // gives a sealed value up (#1070, `persistence_minted.js`'s change names).
   namesUnheldDek: namesUnheldDek,
   dataKeys: dataKeys,
+  // Encryptions per data key (ASVS 5.0.0 11.3.4).
+  reserveEncryptions: reserveEncryptions,
+  sealWasRefused: sealWasRefused,
+  reservationOutage: reservationOutageOf,
+  encryptionsArriving: encryptionsArriving,
+  reserveForSlots: reserveForSlots,
+  usageDue: usageDue,
+  encryptionLimits: encryptionLimits,
   // THE DEK LIFECYCLE (#391 P2), for `common/data_key_rotation.ts`.
   rotateDeks: rotateDeks,
   recordCounts: recordCounts,
@@ -7332,7 +8685,11 @@ module.exports = {
   failing: failing,
   retryFailed: retryFailed,
   pkiSettled: pkiSettled,
-  report: report
+  report: report,
+  evictIdleDeks: evictIdleDeks,
+  keyHolding: keyHolding,
+  dataKeyResidency: dataKeyResidency,
+  dataKeySweepEveryMs: dataKeySweepEveryMs
 };
 
 // DECLARED AT REQUIRE TIME (cluster/CLAUDE.md): the code that makes a realm's

@@ -212,6 +212,17 @@ A store written before #391 (each value under a subkey of the KEK, with no
 data keys) is not read by this build; recreate it. The service refuses to
 start on one (`STS-KEYS-0095`) rather than generate new keys over it.
 
+### Keys in memory
+
+The key-encryption key and every data key are held in memory as node
+`KeyObject`s, never as the text they were read from. A data key unused for
+`keys.dataKeyIdleS` (300 seconds by default) is dropped and unwrapped again
+at its next use; one wrapped by a key management service or an HSM stays,
+because unwrapping it again is a network call. The key-encryption key itself
+stays for the life of the process unless it is in a key management service or
+an HSM. [Keys in memory](key-management.md#keys-in-memory) has the rest: the
+secure heap, core dumps, and what none of this protects against.
+
 ### The key-encryption key in a key management service
 
 Set `keys.kekProvider` to a KMS key and the key-encryption key never leaves
@@ -331,6 +342,86 @@ runs daily. Run it now with **Count now** or
 `POST /admin-api/encryption/count-data-keys`. Counting reads the whole store,
 so the page shows the last count and when it was taken; a key not yet counted
 shows `—`. Only the PostgreSQL store can count.
+
+### Encryptions per data key
+
+AES-256-GCM with a random 96-bit IV is safe for at most 2^32 encryptions
+under one key (NIST SP 800-38D, section 8.3). The service counts every
+encryption under each AES-GCM data key and rotates the key before that
+bound, as well as by age.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `keys.dataKeyMaxEncryptions` | 2147483648 (2^31) | The most encryptions one AES-GCM data key may make. At most 2^32 less 2^24 (room for the advance below); there is no unlimited value. |
+| `keys.dataKeyEncryptionBlock` | 16384 | How many encryptions a process reserves at a time. Never more than a sixty-fourth of the bound. |
+
+1. **The count is shared.** A process reserves a block of encryptions in
+   the key's row of the key table, under the row's lock, and seals only
+   inside the blocks it holds. Every process and every node counts against
+   the same total. A process asks for its next block when half of its block
+   is left, so sealing rarely waits.
+2. **The key is rotated at three quarters of the bound.** The process that
+   reserves past that mark queues the scheduler job
+   `keys.data-key-usage-rotate`, which also runs every hour. The rotation is
+   the same as any other: the new key is published, used
+   `keys.dataKeyActivationLeadSeconds` later, and the re-encryption job moves
+   what the old key sealed. This happens even when `keys.dataKeyRotationDays`
+   is 0.
+3. **Past what is reserved, a seal is refused.** A value is never sealed
+   beyond what a process has reserved, apart from a small **advance** while
+   its next reservation is on its way, so that the first value a process
+   seals under a key does not fail:
+   * **Its size:** at most 64 encryptions per key per process, or a
+     sixty-fourth of `keys.dataKeyMaxEncryptions` if that is smaller, and
+     none past the total the process last saw.
+   * **What charges it:** the next reservation the process makes asks for
+     its block plus what it sealed in advance, so the stored count includes
+     them.
+   * **A crash before that reservation lands:** those encryptions, at most
+     the advance, are never counted. The bound cannot be set above 2^32 less
+     2^24, and that headroom absorbs 2^18 such crashes per key; the rotation
+     at three quarters of the bound leaves a further quarter.
+
+   If the store cannot be reached, the process seals nothing more under that
+   key once its advance is used, and logs `STS-KEYS-0245`. A row of minted
+   state waits for the next write; a directory write fails and is retried.
+   **So with the store down, each process gets at most 64 seals per key,
+   and after that every write of that kind of data that seals
+   synchronously fails, service-wide**, until the store answers again. The
+   callers refuse rather than store less: a settings write keeps the old
+   value, a used-assertion claim is refused, an OpenID4VP request that needs
+   a response encryption key is refused, and a person LDIF import reports
+   the entry as a problem. An audit event waits in its queue, in order, and
+   is written to `sts_audit` once a reservation lands; the first start's
+   copy of the old audit ring is not made until every row can be sealed. A
+   report reserves one encryption per piece before it is stored. Nothing is
+   ever written in the clear or written with a value left out.
+
+   The first failed reservation is logged once (`STS-KEYS-0246`, with
+   `STS-KEYS-0093` for the row), later failures are counted and summarised
+   at most every five minutes, and the recovery is logged when a
+   reservation lands.
+4. **AES-SIV keys are not counted.** AES-SIV is safe when a nonce repeats.
+5. **Lowering the bound below what a key has already sealed** refuses every
+   seal under that key until its successor becomes active, which is
+   `keys.dataKeyActivationLeadSeconds` (300 seconds by default) after the
+   rotation the lowered bound asks for.
+6. **During a rolling upgrade, a node still on an older release seals
+   without counting.** Its encryptions are not in the stored total. Finish
+   the upgrade promptly; the quarter of the bound left after the rotation
+   point, and the 2^24 headroom, are what cover them.
+7. **When two nodes merge one minted row** and the merge's re-seal is
+   refused, the merge is not written; that node's copy is written as it
+   was before the merge (`STS-STORE-0056`), and the other node's change to
+   that row is lost, exactly as when a merge cannot open the row.
+
+The **Encryptions** column on **Monitoring → Encryption**, and
+`dataKeys.keys[].encryptions` and `maxEncryptions` in
+`GET /admin-api/encryption`, show how many encryptions every process has
+reserved under each key, out of its bound. A key made before this release
+starts its count at zero. Where data keys are derived per run (development
+mode), each process counts its own encryptions, and moves to a key of its own
+when it reaches its share.
 
 ### Rotating the key-encryption key
 
