@@ -405,8 +405,11 @@ function childMain() {
     r = await screen.call({ port: port, jar: jar, method: 'POST',
       path: quietCancel.approve, headers: { 'content-type':
         'application/x-www-form-urlencoded' }, body: 'action=allow' });
-    note(oldCode === 404 && r.status === 404,
-         '8. POST /gnap/code and POST /gnap/approve/{id} are gone',
+    // 405, not 404, since #2320 (ASVS 5.0.0 4.1.4): both paths are still
+    // routed for GET, so a POST to either is a method the route does not
+    // serve, answered with Allow (common/method_refusal.ts).
+    note(oldCode === 405 && r.status === 405,
+         '8. POST /gnap/code and POST /gnap/approve/{id} are gone (405)',
          oldCode + ' ' + r.status);
 
     // --- 9. the compiled renderer draws the view -----------------------------

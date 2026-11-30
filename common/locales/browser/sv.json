@@ -26,5 +26,11 @@
   "copyFailed": "Kopieringen misslyckades",
   "copyFailed.hint": "Den här webbläsaren kunde inte kopiera texten. Markera den och kopiera den själv.",
   "stateRestored": "Du är inloggad igen. Valen på den här sidan återställdes och inget skickades: gör ändringen igen för att skicka den.",
-  "stateOtherPerson": "En annan person loggade in, så valen på den här sidan återställdes inte."
+  "stateOtherPerson": "En annan person loggade in, så valen på den här sidan återställdes inte.",
+  "leaving.title": "Du lämnar den här tjänsten",
+  "leaving.text": "Länken går till en webbplats som den här tjänsten inte styr över. Kontrollera adressen innan du fortsätter.",
+  "leaving.address": "Adress",
+  "leaving.newTab": "Den öppnas i en ny flik.",
+  "leaving.continue": "Fortsätt",
+  "leaving.cancel": "Avbryt"
 }

@@ -2805,7 +2805,14 @@ class WsFederation {
     // takes instead is the thing this function actually needed to be told:
     // WHICH element's signature to check.
     // Any generation of this realm's XML key (#42): helpers.verifyOwnXml().
-    const result = helpers.verifyOwnXml(xml, { element: element });
+    //
+    // `nested: true` (2026-11-30): this answers "does this document carry a
+    // signature of ours on an <element>", for an RSTR or a wresult as this
+    // service wrote it, and its callers READ NOTHING on the strength of it.
+    // A caller that goes on to read the element must verify that element
+    // itself (`stsCrypto.verifyXmlElementSignature()`), never this.
+    const result = helpers.verifyOwnXml(xml, { element: element,
+                                               nested: true });
     log.debug("Leaving WsFederation.verifyAssertionSignature(). ok=" +
               result.ok);
     return { ok: result.ok, why: result.why,

@@ -291,6 +291,22 @@
     "en": "738a3bd11ca86499",
     "text": "計數 account.writesPerSubject 的時間窗口，單位為秒。與這裡的每個速率限制一樣，是固定窗口。"
   },
+  "account.burstWritesPerSubject|label": {
+    "en": "cceee16825f478bd",
+    "text": "每人突發帳戶變更次數"
+  },
+  "account.burstWritesPerSubject|description": {
+    "en": "8d9c0d54a690e3c7",
+    "text": "已登入的個人在 account.burstWindowS 時間窗口內可透過 /account-api 對自己的帳戶進行多少次變更，與 account.writesPerSubject 並行：這是速度的上限，而後者是次數的上限。超過後，變更會在剩餘的秒數內以 429 和 Retry-After 被拒絕。僅在 account.writesPerSubject 開啟時生效。0 表示不限制突發，這是開發模式的預設值。產品模式預設為 20。"
+  },
+  "account.burstWindowS|label": {
+    "en": "9679f9a3ac3d036c",
+    "text": "帳戶變更突發時間窗口（秒）"
+  },
+  "account.burstWindowS|description": {
+    "en": "bf2f00b6b8959008",
+    "text": "計數 account.burstWritesPerSubject 的時間窗口，單位為秒。與這裡的每個速率限制一樣，是固定窗口。長於 account.writeWindowS 的值按該窗口計數。"
+  },
   "persistence.allowDefaultDatabasePassword|label": {
     "en": "24634837693652d6",
     "text": "在產品模式下允許預設資料庫密碼"
@@ -354,6 +370,14 @@
   "security.outboundAllowedHosts|description": {
     "en": "f1d0447a0b56f74e",
     "text": "如果設定，合作夥伴、用戶端或呼叫端可影響的傳出要求只能連線至這些主機。以逗號分隔：精確名稱，或以點開頭表示整個網域，如 .example.com。預設為空，允許任何公用主機。產品模式下一律拒絕內部位址。"
+  },
+  "security.leavingNoticeTrustsOutboundHosts|label": {
+    "en": "0edf443619ca0920",
+    "text": "對本服務可連線的主機略過離開提示"
+  },
+  "security.leavingNoticeTrustsOutboundHosts|description": {
+    "en": "7d20bbdadf87a668",
+    "text": "入口網站、首頁、報表應用程式或主控台上指向本服務之外網站的連結，會先顯示其去向，並提供繼續與取消。開啟後，指向「本服務可連線的主機」中所列主機的連結將不顯示提示直接開啟，且該清單會寫入這些頁面供瀏覽器讀取。關閉（預設）時，每個外部網站都會先詢問。"
   },
   "security.hstsIncludeSubDomains|label": {
     "en": "1ac0e6ab8c38092f",
@@ -5639,6 +5663,22 @@
     "en": "fac34881657f2e55",
     "text": "adminApi.writesPerSubject 與 adminApi.programWritesPerSubject 計數所用的時段，以秒為單位。固定時段，與這裡的每個速率限制一樣。"
   },
+  "adminApi.burstWritesPerSubject|label": {
+    "en": "2ee9cdc4c2a0a1bf",
+    "text": "管理 API 每人突發變更次數"
+  },
+  "adminApi.burstWritesPerSubject|description": {
+    "en": "c4009616880f21cb",
+    "text": "已登入的管理員在 adminApi.burstWindowS 時間窗口內可透過 /admin-api（包括管理主控台）進行多少次變更，與 adminApi.writesPerSubject 並行：這是速度的上限，而後者是次數的上限。超過後，變更會在剩餘的秒數內以 429 和 Retry-After 被拒絕。僅在 adminApi.writesPerSubject 開啟時生效，且從不適用於程式的權杖。0 表示不限制突發，這是開發模式的預設值。產品模式預設為 40。"
+  },
+  "adminApi.burstWindowS|label": {
+    "en": "6da5e8ebc1ad2a4a",
+    "text": "管理 API 突發時間窗口（秒）"
+  },
+  "adminApi.burstWindowS|description": {
+    "en": "cfb723960118847d",
+    "text": "計數 adminApi.burstWritesPerSubject 的時間窗口，單位為秒。與這裡的每個速率限制一樣，是固定窗口。長於 adminApi.writeWindowS 的值按該窗口計數。"
+  },
   "admin.openWhenEmpty|label": {
     "en": "942c3548bf198f33",
     "text": "在初始管理員登入前保持開放"
@@ -8236,8 +8276,8 @@
     "text": "PKINIT KDC 金鑰演算法"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "fef17523c8355749",
-    "text": "KDC 用來簽署其 PKINIT 回覆的金鑰，由領域的 Kerberos KDC Issuing CA 簽發憑證。變更會在程序下次產生其 KDC 憑證時生效——在下次啟動時，或在目前憑證到期前一天。未提供後量子演算法：目前還沒有任何 PKINIT 用戶端能驗證它。"
+    "en": "53bfebe41d984e57",
+    "text": "KDC 用來簽署其 PKINIT 回覆的金鑰，由領域的 Kerberos KDC Issuing CA 簽發憑證。變更會在程序下次產生其 KDC 憑證時生效——在下次啟動時，或在目前憑證到期前一天。預設值仍為 ec-p256：目前還沒有已發佈的 PKINIT 用戶端能驗證 ML-DSA 簽章，而在該預設值下進行的 ML-KEM 交換僅提供機密性。"
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",
@@ -12952,16 +12992,16 @@
     "text": "登入提醒"
   },
   "mail.signInAlerts|description": {
-    "en": "2b1f4ddc3568a493",
-    "text": "當某人帳戶的一次登入成功但看起來異常時通知此人——此人從未用過的裝置或瀏覽器、從未登入過的國家、Tor 等匿名網路、此前剛被拒絕的密碼，或風險等級達到或超過 mail.signInAlertLevel——並說明時間、大致地點、使用的裝置與方式，附上其最近登入紀錄的連結；當其帳戶的密碼被拒絕的次數達到登入限制（security.rateLimitWindowS 內 security.rateLimitPerIdentity 次）時也會通知，無論之後是否有人登入。在安全通知關閉或未設定傳輸方式時不傳送任何郵件。"
+    "en": "3001eba0708b1817",
+    "text": "當某人的帳戶登入成功但看起來異常時通知此人——來自其從未登入過的國家或 Tor 出口節點，無論風險等級為何；來自其從未使用過的裝置或瀏覽器、其他匿名網路、在密碼遭拒之後，或風險等級對該帳戶而言異常，達到或高於 mail.signInAlertLevel——並附上時間、大致地點、使用什麼以及如何登入，以及指向其最近登入的連結；當其帳戶的密碼遭拒次數達到登入限制所允許的次數時（security.rateLimitWindowS 內的 security.rateLimitPerIdentity），無論之後是否有人登入；以及當某次登入通過了第一個因素而其第二個因素遭拒時，每個 mail.secondFactorAlertWindowS 內最多一次。安全通知關閉或未設定傳輸方式時不傳送任何內容。"
   },
   "mail.signInAlertLevel|label": {
     "en": "68c0f4fbb242ea3a",
     "text": "登入提醒等級"
   },
   "mail.signInAlertLevel|description": {
-    "en": "edc21510e7997c0d",
-    "text": "成功登入需達到的最低風險等級，才會通知此人。LOW 時，新裝置或新國家無論評分都會通知；MEDIUM（預設）時，通知風險引擎認為異常的登入；HIGH 時，僅通知它認為極可能不是本人的登入。歷史不足以評分的登入只會因其表現出的情況而通知：匿名網路或被拒絕的密碼。"
+    "en": "ce157d34bc43daae",
+    "text": "成功登入必須達到的最低風險等級，達到後才會就新裝置、Tor 以外的匿名網路、剛剛遭拒的密碼或異常風險通知此人。為 LOW 時，無論分數如何都會通知；為 MEDIUM（預設值）時，在風險引擎認為登入異常時通知；為 HIGH 時，僅在其認為很可能不是此人時通知。此人從未登入過的國家和 Tor 出口節點在任何等級都會通知，包括未評分的登入；只有當此人已有 risk.minimumHistory 次登入時，國家才算新的。"
   },
   "mail.signInAlertWindowS|label": {
     "en": "4c8ef34d536096a7",
@@ -12970,6 +13010,14 @@
   "mail.signInAlertWindowS|description": {
     "en": "29547122992cacaf",
     "text": "同一類登入提醒——新裝置、新國家、匿名網路、被拒絕的密碼——在多長時間內最多通知此人一次。寄件匣即為紀錄，因此長於 mail.retentionS 的窗口實際只持續那麼久。"
+  },
+  "mail.secondFactorAlertWindowS|label": {
+    "en": "650e98aa0dec11d0",
+    "text": "第二因素遭拒警示時間窗（秒）"
+  },
+  "mail.secondFactorAlertWindowS|description": {
+    "en": "d82cc19b62015c92",
+    "text": "在通知某人某次登入通過了第一個因素但在第二個因素處遭拒之後，要過多久才會再通知此類拒絕：此時間窗內最多一封郵件，無論有多少第二因素遭拒，以免知道密碼的人塞滿帳戶擁有者的信箱。寄件匣即為紀錄，因此長於 mail.retentionS 的時間窗也只持續那麼久。僅在 mail.signInAlerts 開啟時傳送。"
   },
   "mail.expiryReminders|label": {
     "en": "a20d0db8172e755d",
@@ -13090,6 +13138,22 @@
   "report.actWindowS|description": {
     "en": "03466784e84b1e2b",
     "text": "計數 report.actsPerSubject 的時間窗口，單位為秒。與這裡的每個速率限制一樣，是固定窗口。"
+  },
+  "report.burstActsPerSubject|label": {
+    "en": "9a00a2a35540c1d8",
+    "text": "每人突發報表執行與下載次數"
+  },
+  "report.burstActsPerSubject|description": {
+    "en": "68b401a7357ac3d5",
+    "text": "Reports API 的呼叫者在 report.burstWindowS 時間窗口內可執行多少次高成本操作，與 report.actsPerSubject 並行：這是速度的上限，而後者是次數的上限。超過後，此類操作會在剩餘的秒數內以 429 和 Retry-After 被拒絕。僅在 report.actsPerSubject 開啟時生效。0 表示不限制突發，這是開發模式的預設值。產品模式預設為 10。"
+  },
+  "report.burstWindowS|label": {
+    "en": "4a0d8bf9960af13e",
+    "text": "報表突發時間窗口（秒）"
+  },
+  "report.burstWindowS|description": {
+    "en": "a2c810d0b543ac0b",
+    "text": "計數 report.burstActsPerSubject 的時間窗口，單位為秒。與這裡的每個速率限制一樣，是固定窗口。長於 report.actWindowS 的值按該窗口計數。"
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",

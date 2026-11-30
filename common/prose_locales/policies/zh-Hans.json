@@ -2112,8 +2112,8 @@
     "text": "PIV 重新签发：签发什么"
   },
   "postLogin.FIELDS.pivTarget.what": {
-    "en": "3ebbad69d34f11b3",
-    "text": "新证书针对什么。reissue：针对卡在同一插槽中重新生成的密钥签发新证书，由本领域的 EST 签发 CA 签名。rekey：卡上的后量子密钥，目前没有 PIV 卡能生成，因此设为 rekey 的配置文件不会要求任何人。"
+    "en": "62cd10d46f6184a6",
+    "text": "新证书针对什么。reissue：针对卡在同一插槽中重新生成的密钥签发新证书，由本领域的 EST 签发 CA 签名。rekey：签名插槽（9a、9c 或 9e）中由卡证明的后量子主体密钥（ML-DSA 或 SLH-DSA）。主体密钥已是后量子的插槽不会被要求。插槽 9d 不会被要求：它的密钥是 KEM，而 KEM 无法签署此次注册的证书请求。"
   },
   "postLogin.SCHEMA.objectClasses.stsPostLoginPolicy.what": {
     "en": "b1a01fe693170513",
@@ -2200,8 +2200,8 @@
     "text": "当 pivTrigger 为 expiring 或 both 时，PIV 插槽证书在过期前多少天到期需续订。"
   },
   "postLogin.SCHEMA.attributes.stsPostLoginPivTarget.what": {
-    "en": "3ebbad69d34f11b3",
-    "text": "新证书针对什么。reissue：针对卡在同一插槽中重新生成的密钥签发新证书，由本领域的 EST 签发 CA 签名。rekey：卡上的后量子密钥，目前没有 PIV 卡能生成，因此设为 rekey 的配置文件不会要求任何人。"
+    "en": "62cd10d46f6184a6",
+    "text": "新证书针对什么。reissue：针对卡在同一插槽中重新生成的密钥签发新证书，由本领域的 EST 签发 CA 签名。rekey：签名插槽（9a、9c 或 9e）中由卡证明的后量子主体密钥（ML-DSA 或 SLH-DSA）。主体密钥已是后量子的插槽不会被要求。插槽 9d 不会被要求：它的密钥是 KEM，而 KEM 无法签署此次注册的证书请求。"
   },
   "postLogin.SCHEMA.attributes.stsPostLoginPrecedence.what": {
     "en": "2b5b2ba409912c7d",
@@ -2328,8 +2328,8 @@
     "text": "当证书由经典 CA 签名且本领域的 EST 签发 CA 是后量子的时，或在过期前 {{days}} 天，证书到期"
   },
   "postLogin.sentences.pivTargetRekey": {
-    "en": "812934151a1711bd",
-    "text": "要求卡上的后量子密钥，而目前没有 PIV 卡能生成，因此不会要求任何人"
+    "en": "1729d6e2ba6859bb",
+    "text": "在每个密钥仍为经典算法的签名插槽中要求后量子主体密钥；插槽 9d 不会被要求，因为密钥管理密钥是 KEM，而 KEM 无法签署此次注册的证书请求"
   },
   "postLogin.sentences.pivSuperseded": {
     "en": "89b3974d23046244",

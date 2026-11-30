@@ -1727,6 +1727,16 @@ stays synchronous while no budget applies. `docker-compose-run-tests.yml`
 sets `ADMIN_API_WRITES_PER_SUBJECT=0`, as it does #2167's.
 `tests/admin_api_write_budget.js` holds it.
 
+**A PERSON IS ALSO HELD TO A BURST BOUND (ASVS 5.0.0 2.4.2's human
+timing)**: `adminApi.burstWritesPerSubject` (40 in product, 0 in
+development) in `adminApi.burstWindowS` (10 s), both `perProcess`, counted
+beside the window by `subjectActShared()`'s `burst` argument (its comment
+argues two fixed windows over a token bucket). Same refusal and code; asked
+only while the window budget is on. **A program is never passed a burst**:
+rcbj's "the 'admin writes are unlimited by default' stays" — a program's
+writes are uncounted while `adminApi.programWritesPerSubject` is 0, and
+never burst-bound when it is set (`admin_api_write_budget.js` 3d-3f).
+
 
 ## `GET /admin-api/tls-connection` — MONITORING → TLS CONNECTION (#597, 2026-10-12)
 

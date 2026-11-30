@@ -125,12 +125,12 @@ class OpenPgpApi {
    * @param query - `user`
    * @returns `{ user, found, person, wkd: { enabled, domains } }`
    */
-  view(query: Json): Json {
+  async view(query: Json): Promise<Json> {
     const { log } = this.deps;
     log.debug("Entering OpenPgpApi.view().");
     const keys = this.deps.loadKeys();
     const user = String((query && query.user) || '').trim().slice(0, 256);
-    const one = user ? keys.view(user) : null;
+    const one = user ? await keys.view(user) : null;
     const person = one && one.ok ? {
       username: String(one.username), mail: String(one.mail),
       key: one.key, challenge: one.challenge, wkd: one.wkd,
@@ -166,16 +166,22 @@ class OpenPgpApi {
         ],
         handler: function (req, res): void {
           log.debug("Entering the management API OpenPGP endpoint.");
-          try {
-            self.sendJson(res, 200, self.view(req.query || {}));
-          } catch (e) {
+          // ASYNCHRONOUS since ASVS 5.0.0 11.3.5: the key's `aead` is read
+          // off the stored key (`openpgp_keys.ts`'s `aeadOf()`).
+          Promise.resolve().then(function (): Promise<Json> {
+            return self.view(req.query || {});
+          }).then(function (view: Json): void {
+            self.sendJson(res, 200, view);
+            log.debug("Leaving the management API OpenPGP endpoint.");
+          }, function (e: any): void {
             log.error(codes.tag('STS-OPENPGP-0025') + 'openpgp: the view ' +
                       'could not be drawn: ' + ((e && e.message) || e));
             codes.mark(res, 'STS-OPENPGP-0025');
             self.sendJson(res, 500, { ok: false, errors: [
               'The OpenPGP keys could not be read.'] });
-          }
-          log.debug("Leaving the management API OpenPGP endpoint.");
+            log.debug("Leaving the management API OpenPGP endpoint. " +
+                      "Failed.");
+          });
         } },
 
       ApiRows.actions({ method: 'POST', route: BASE + '/openpgp/:action',
@@ -220,7 +226,7 @@ class OpenPgpApi {
                 return keys.setSmimeCertificate(user,
                   String(body.certificate || ''), where);
             }
-          }).then(function (result: Json): void {
+          }).then(async function (result: Json): Promise<void> {
             if (!result || !result.ok) {
               const code = codes.codeOf(result) || 'STS-OPENPGP-0025';
               // error-code: none — the act's own code, read off the result
@@ -238,10 +244,12 @@ class OpenPgpApi {
               ok: true,
               message: OpenPgpApi.sentence(action, user, result),
               challenge: result.challenge || null,
-              view: self.view({ user: user })
+              view: await self.view({ user: user })
             });
             log.debug("Leaving the management API OpenPGP action. Done.");
-          }, function (e: any): void {
+          }).catch(function (e: any): void {
+            // The act, or the view drawn after it (asynchronous since ASVS
+            // 5.0.0 11.3.5), threw: one answer for either.
             log.error(codes.tag('STS-OPENPGP-0025') + 'openpgp: the ' +
                       action + ' act threw: ' + ((e && e.message) || e));
             codes.mark(res, 'STS-OPENPGP-0025');

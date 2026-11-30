@@ -956,7 +956,11 @@ function readPublicKey(input, at) {
     revoked: revoked,
     expiresAt: expiresAt,
     expired: expired,
-    pqc: true
+    pqc: true,
+    // ASVS 5.0.0 11.3.5: mail encrypted to this key is AEAD-protected,
+    // whatever its Features say, because `encryptTo()` below writes only a
+    // v2 SEIPD (AES-256 with OCB); the obsolete type 9 is never written.
+    aead: true
   };
   const key = { pqc: true, binary: binary, description: description,
                 primary: primary, subkeys: subkeys, direct: direct,

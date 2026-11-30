@@ -232,6 +232,15 @@ reads the Ecdsa-Sig-Value itself. P-256 and P-384 encodings are unchanged.
 `@noble/post-quantum` was already a dependency (`common/pq_jose.js`) and its own
 nested `@noble/hashes` is unaffected.
 
+**X-WING'S X25519 AND ITS SHA3-256 COMBINER ARE NODE'S OPENSSL (ASVS 5.0.0
+11.2.4, 2026-11-30).** `pqc.js` wraps the scalar the draft derives as an RFC
+8410 PKCS#8 key and calls `diffieHellman()`, so the multiplication is C, not
+noble's BigInt arithmetic; the bytes are unchanged, and
+`tests/jwe_pq_kem.js` holds it to the concrete hybrid KEM draft's
+MLKEM768-X25519 vectors (X-Wing's) and to `crypto.js`'s HPKE X-Wing both
+ways. The SHAKE256 expansion and the composite KEMs' X25519 are still
+noble's, so the `x25519` import stays.
+
 ## `xmldsig.js` READS AND SIGNS HMAC SINCE #658 (2026-11-03)
 
 Four HMAC SignatureMethods (`xmldsig#hmac-sha1`, `xmldsig-more#hmac-sha256`,
