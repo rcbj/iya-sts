@@ -666,9 +666,10 @@ async function childBody() {
   const codes = both.map(function (one) {
     return one.ok ? 'ok' : errorCodes.codeOf(one);
   }).sort().join(',');
-  t.equal(codes, 'STS-PKI-0317,ok',
+  t.check(codes === 'STS-PKI-0317,ok',
           'E: two issuances to one holder at once: one is issued and the ' +
-          'other refused STS-PKI-0317, so the cap is counted once each');
+          'other refused STS-PKI-0317, so the cap is counted once each',
+          codes);
   t.check(both.filter(function (one) {
     return !one.ok;
   }).every(function (one) {
