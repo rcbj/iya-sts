@@ -453,11 +453,20 @@ resource "aws_ecs_task_definition" "node" {
           retries     = 4
           startPeriod = 300
         }
-        # NO CORE DUMP (ASVS 5.0.0 11.7.2): a crash must not write the
-        # process's memory, keys included, to disk. The service also sets it
-        # itself (common/memory_protection.ts); this holds where it cannot.
+        # NO CORE DUMP, AND THE SECURE HEAP LOCKED (ASVS 5.0.0 11.7.2): a
+        # crash must not write the process's memory, keys included, to disk
+        # (the service also sets that itself, common/memory_protection.ts),
+        # and OpenSSL's 64 MiB secure heap (keys.secureHeapBytes) is mlock'd
+        # only when RLIMIT_MEMLOCK is at least its size. `memlock` is a valid
+        # ulimit name on Fargate and the ECS documentation gives it no cap
+        # (only nofile has a Fargate-specific default); that Fargate honours
+        # it has not been measured here — the start log says, STS-KEYS-0252
+        # when it does not. A larger keys.secureHeapBytes needs a larger
+        # memlock here.
         ulimits = [{ name = "nofile", softLimit = 65536, hardLimit = 65536 },
-                   { name = "core", softLimit = 0, hardLimit = 0 }]
+                   { name = "core", softLimit = 0, hardLimit = 0 },
+                   { name = "memlock", softLimit = 134217728,
+                     hardLimit = 134217728 }]
         # THE UPLOAD VOLUME, READ-WRITE: the node writes, hashes, reads back
         # and deletes each uploaded file here (#214). AND THE CERTIFICATE,
         # READ-ONLY, where there is one — the node reads it and must never be

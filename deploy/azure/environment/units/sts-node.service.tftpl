@@ -33,6 +33,7 @@ ExecStart=/usr/bin/docker run --rm --name iya-sts \
   --sysctl net.ipv4.ip_unprivileged_port_start=0 \
   --ulimit nofile=65536:65536 \
   --ulimit core=0:0 \
+  --ulimit memlock=134217728:134217728 \
   --label sts.environment=${environment} \
   --label sts.node=${node} \
   --log-driver=journald \

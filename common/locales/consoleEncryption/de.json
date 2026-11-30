@@ -115,6 +115,7 @@
   "memKek": "Schlüsselverschlüsselungsschlüssel",
   "memKekHere": "in diesem Prozess gehalten, als KeyObject",
   "memKekElsewhere": "in einem Schlüsselverwaltungsdienst oder einem HSM, nicht in diesem Prozess",
-  "memYes": "ja",
-  "memNo": "nein"
+  "memStateLocked": "im Speicher gesperrt",
+  "memStateUnlocked": "NICHT im Speicher gesperrt: Er kann ausgelagert werden. Heben Sie das Limit für gesperrten Speicher (RLIMIT_MEMLOCK) auf mindestens seine Größe an",
+  "memStateOff": "kein sicherer Heap"
 }

@@ -7413,9 +7413,15 @@ first two and `keystore.js`'s blocks the rest. What a maintainer needs:
   flag covers it (measured). **OpenSSL 3 does not fall back to the ordinary
   heap when the arena is full: the next private key does not PARSE** (a 64
   KiB arena refused its 72nd RSA-2048 key), which is why the default is 64
-  MiB, the per-process job warns at 80 % (`STS-KEYS-0222`) and the size is
-  an operator's setting. `server.js`'s `announce()` says what the process
-  has (`STS-KEYS-0221`, `STS-KEYS-0223`); nothing here stops a start.
+  MiB, the per-process job warns at 80 % (`STS-KEYS-0250`) and the size is
+  an operator's setting. **mlock may be refused and node goes on** (it
+  prints only "Unable to memory map openssl secure heap."), so the state is
+  read from the KERNEL — `VmLck` in `/proc/self/status` at least the arena
+  (`heapState()`): `locked`, `unlocked` (`STS-KEYS-0252`, the fix named) or
+  `off`, never inferred from the limit. The compose files and the
+  deployments set memlock to 128 MiB. `server.js`'s `announce()` says what
+  the process has (`STS-KEYS-0249`, `STS-KEYS-0251`, `STS-KEYS-0252`);
+  nothing here stops a start.
 * **KeyObjects.** `kek`, `previousKek`, `cellKek` and `previousCellKek` are
   secret KeyObjects from `heldKek()` (a KMS or HSM handle as it is); every
   DEK record's `key` is one from `crypto.dekKeyObject()`, which zeroes the

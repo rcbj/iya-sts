@@ -785,7 +785,9 @@ class EncryptionAdmin {
         configuredBytes: Number(heap.configuredBytes) || 0,
         totalBytes: Number(heap.totalBytes) || 0,
         usedBytes: Number(heap.usedBytes) || 0,
-        lockable: !!heap.lockable
+        // `locked`, `unlocked` (an arena mlock refused: it may be swapped)
+        // or `off`; read from the kernel, never from the limit.
+        state: String(heap.state || 'off')
       },
       coreDumps: {
         known: !!core.known,

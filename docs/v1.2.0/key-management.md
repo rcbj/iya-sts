@@ -210,10 +210,32 @@ material as it can (ASVS 5.0.0 11.7.2):
 
 | Measure | What it does | Setting |
 |---|---|---|
-| **OpenSSL's secure heap** | The service starts node with `--secure-heap`. OpenSSL keeps the private half of every RSA, EC and EdDSA key it parses in that arena: guard pages either side, left out of a core dump, zeroed when freed, and locked in memory where `RLIMIT_MEMLOCK` is at least its size. One arena covers the request worker threads too. A full arena does not fall back to the ordinary heap: a key that does not fit does not parse, so the service warns at 80 % (`STS-KEYS-0222`). Pages never touched cost no memory. | `keys.secureHeapBytes` (64 MiB; 0 turns it off; restart to apply) |
-| **No core dumps** | The service sets `RLIMIT_CORE` to 0 for its own process, by restarting itself through `/bin/sh -c 'ulimit -c 0 && exec …'` before it loads anything. The compose files and the AWS, GCP and Azure deployments also start the container with a core limit of 0. If neither took effect the start says so (`STS-KEYS-0223`). | — |
+| **OpenSSL's secure heap** | The service starts node with `--secure-heap`. OpenSSL keeps the private half of every RSA, EC and EdDSA key it parses in that arena: guard pages either side, left out of a core dump, zeroed when freed, and locked in memory where `RLIMIT_MEMLOCK` is at least its size. One arena covers the request worker threads too. A full arena does not fall back to the ordinary heap: a key that does not fit does not parse, so the service warns at 80 % (`STS-KEYS-0250`). See [The secure heap's state](#the-secure-heaps-state). | `keys.secureHeapBytes` (64 MiB; 0 turns it off; restart to apply) |
+| **No core dumps** | The service sets `RLIMIT_CORE` to 0 for its own process, by restarting itself through `/bin/sh -c 'ulimit -c 0 && exec …'` before it loads anything. The compose files and the AWS, GCP and Azure deployments also start the container with a core limit of 0. If neither took effect the start says so (`STS-KEYS-0251`). | — |
 | **Keys held as KeyObjects** | The key-encryption key, every data key and every parsed private key are held as node `KeyObject`s: native memory, out of the JavaScript heap and so out of a heap snapshot. A realm's decrypted key set is no longer kept as text; a PEM is made from the KeyObject only when a library that takes nothing else asks for it, and given to that call alone. | — |
 | **Idle keys dropped** | A decrypted signing key is dropped after `keys.plaintextTtlS` unused (`keys.plaintextRetention`). A data key is dropped after `keys.dataKeyIdleS` unused and unwrapped again at its next use; a key in steady use stays. Raw key bytes a library needs (post-quantum, BBS, refresh-token secrets) are zeroed when their record is dropped. | `keys.dataKeyIdleS` (300 s; 0 keeps them), `keys.plaintextRetention`, `keys.plaintextTtlS` |
+
+### The secure heap's state
+
+The start log, Monitoring → Encryption and `GET /admin-api/encryption`
+(`memory.secureHeap.state`) report one of three states, read from the kernel
+(`VmLck` in `/proc/self/status`) rather than from the limit:
+
+| State | Meaning |
+|---|---|
+| `locked` | The arena exists and is locked in memory (`mlock`): its pages are never swapped. |
+| `unlocked` | The arena exists but `mlock` was refused, because `RLIMIT_MEMLOCK` is below `keys.secureHeapBytes`. Keys are still kept apart in it, behind guard pages, left out of a core dump and zeroed when freed, but its pages may be swapped. Node prints `Unable to memory map openssl secure heap.` at start, and the service logs `STS-KEYS-0252`. |
+| `off` | There is no arena: `keys.secureHeapBytes` is 0, or the process was not started with it (`STS-KEYS-0249`). |
+
+**To have it locked, the process's locked-memory limit must be at least
+`keys.secureHeapBytes`** (64 MiB by default). Docker's default is 8 MiB. The
+compose files set `ulimits: memlock: 134217728` (128 MiB), and the AWS task
+definition and the GCP and Azure node units set the same; on AWS Fargate,
+`memlock` is an accepted ulimit, and the start log shows whether it took
+effect. With `docker run`, pass `--ulimit memlock=134217728:134217728`. A
+larger arena needs a larger limit. A locked arena is resident memory the
+whole time (64 MiB per process by default), which the container's memory
+limit must allow for.
 
 Monitoring → Encryption (`GET /admin-api/encryption`, `memory`) shows the
 secure heap, the core limit, the data keys in memory and dropped, and where the
@@ -241,10 +263,8 @@ What this does **not** do, and what you can do about each:
 * **A host whose `core_pattern` pipes to a handler** (systemd-coredump, apport)
   may still be handed a dump, whatever the process's core limit. Configure the
   host not to keep dumps of this container.
-* **mlock needs `RLIMIT_MEMLOCK`** at least `keys.secureHeapBytes` (Docker's
-  default is 8 MiB). Below it the arena is still guard-paged, left out of a
-  core dump and zeroed on free, but may be swapped. Raise the container's
-  memlock limit, or use encrypted swap or none.
+* **An `unlocked` arena may be swapped.** Raise the container's memlock
+  limit (above), or run with encrypted swap or none.
 
 ## Your own responsibilities
 

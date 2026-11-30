@@ -294,10 +294,11 @@ class EncryptionPage {
     const heap = m.secureHeap || {};
     const core = m.coreDumps || {};
     const dk = m.dataKeys || {};
-    const yesNo = function (yes: boolean): string {
-      return yes ? t.html('consoleEncryption.memYes')
-                 : t.html('consoleEncryption.memNo');
-    };
+    const state = String(heap.state || 'off');
+    const stateText = state === 'locked'
+      ? t.html('consoleEncryption.memStateLocked')
+      : (state === 'unlocked' ? t.html('consoleEncryption.memStateUnlocked')
+                              : t.html('consoleEncryption.memStateOff'));
     const rows: Array<[string, string]> = [
       [t.html('consoleEncryption.memSecureHeap'),
        heap.enabled
@@ -305,7 +306,7 @@ class EncryptionPage {
                   { total: String(heap.totalBytes),
                     used: String(heap.usedBytes) })
          : t.html('consoleEncryption.memSecureHeapOff')],
-      [t.html('consoleEncryption.memLocked'), yesNo(!!heap.lockable)],
+      [t.html('consoleEncryption.memLocked'), stateText],
       [t.html('consoleEncryption.memCoreDumps'),
        !core.known ? t.html('consoleEncryption.memUnknown')
          : (core.disabled ? t.html('consoleEncryption.memCoreOff')

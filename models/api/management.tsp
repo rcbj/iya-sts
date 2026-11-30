@@ -11047,7 +11047,7 @@ op `getEncryption`(@js(#{`minimum`:1}) `parameters/0/schema`: integer,
         `configuredBytes`?: integer;
         `totalBytes`?: integer;
         `usedBytes`?: integer;
-        `lockable`?: boolean
+        `state`?: "locked" | "unlocked" | "off"
       };
       `coreDumps`?: {
         `known`?: boolean;

@@ -115,6 +115,7 @@
   "memKek": "Clave de cifrado de claves",
   "memKekHere": "en este proceso, como KeyObject",
   "memKekElsewhere": "en un servicio de gestión de claves o un HSM, no en este proceso",
-  "memYes": "sí",
-  "memNo": "no"
+  "memStateLocked": "bloqueado en memoria",
+  "memStateUnlocked": "NO bloqueado en memoria: puede pasarse al área de intercambio. Eleve el límite de memoria bloqueada (RLIMIT_MEMLOCK) al menos a su tamaño",
+  "memStateOff": "sin montón seguro"
 }

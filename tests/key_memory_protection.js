@@ -151,6 +151,13 @@ function checkTheReexec(t) {
   t.check(got.status.secureHeap.enabled === true &&
           got.status.secureHeap.configuredBytes === 1048576,
           'A7. memory_protection.status() says so', JSON.stringify(got.status));
+  if (got.status.secureHeap.lockedBytes !== null) {
+    t.equal(got.status.secureHeap.state, 'locked',
+            'A7b. a 1 MiB arena under the container\'s locked-memory limit ' +
+            'is LOCKED, read from VmLck');
+  } else {
+    t.log.info('A7b. skipped: no /proc/self/status on this platform');
+  }
   if (got.status.coreDumps.known) {
     t.check(got.status.coreDumps.disabled === true,
             'A8. RLIMIT_CORE is 0 after the restart (`ulimit -c 0`)',
@@ -208,9 +215,28 @@ function checkTheDecisions(t) {
   t.equal(mp.watch({ total: 1000, used: 500, utilization: 0.5 }), false,
           'B14. half full is not nearly full');
   t.equal(mp.watch({ total: 1000, used: 850, utilization: 0.85 }), true,
-          'B15. 85 % is nearly full (STS-KEYS-0222, logged once)');
+          'B15. 85 % is nearly full (STS-KEYS-0250, logged once)');
   t.equal(mp.watch({ total: 0, used: 0, utilization: 0 }), false,
           'B16. no arena is never nearly full');
+  const status = function (vmLck) {
+    return function () {
+      return 'Name:\tnode\nVmPeak:\t  900000 kB\nVmLck:\t' + vmLck +
+        ' kB\nVmPin:\t       0 kB\n';
+    };
+  };
+  t.equal(mp.lockedBytes(status('   65536')), 67108864,
+          'B17. VmLck is read in kB and answered in bytes');
+  t.equal(mp.lockedBytes(function () {
+    throw new Error('no such file');
+  }), null, 'B18. no /proc/self/status answers null');
+  t.equal(mp.heapState(67108864, 67108864), 'locked',
+          'B19. an arena whose size is locked is `locked`');
+  t.equal(mp.heapState(67108864, 8388608), 'unlocked',
+          'B20. an arena larger than what is locked is `unlocked` (mlock ' +
+          'refused: it may be swapped)');
+  t.equal(mp.heapState(67108864, null), 'unlocked',
+          'B21. an arena whose lock cannot be read is not called locked');
+  t.equal(mp.heapState(0, 67108864), 'off', 'B22. no arena is `off`');
   log.debug("Leaving checkTheDecisions().");
 }
 
@@ -358,6 +384,45 @@ function checkDerivedKeys(t) {
   log.debug("Leaving checkDerivedKeys().");
 }
 
+// G. The `memory` member of /admin-api/encryption carries the three states.
+function checkTheMember(t) {
+  log.debug("Entering checkTheMember().");
+  const mp = require('../common/memory_protection');
+  const ea = require('../admin-ui/encryption_admin');
+  const helpers = require('../common/helpers');
+  const real = mp.status;
+  const admin = new ea.EncryptionAdmin(Object.assign(
+    ea.EncryptionAdmin.defaultDeps(), {
+      log: helpers.log,
+      keystore: { dataKeyResidency: function () {
+        return { idleS: 300, held: 2, resident: 1, evicted: 1,
+                 evictions: 1, rehydrations: 0 };
+      } }
+    }));
+  try {
+    ['locked', 'unlocked', 'off'].forEach(function (state) {
+      mp.status = function () {
+        return { secureHeap: { enabled: state !== 'off',
+                               configuredBytes: 67108864,
+                               totalBytes: state === 'off' ? 0 : 67108864,
+                               usedBytes: 0, state: state },
+                 coreDumps: { known: true, disabled: true } };
+      };
+      const m = admin.memoryJson({ kekRead: true, kekInKms: false });
+      t.equal(m.secureHeap.state, state,
+              'G. the member answers the secure heap as `' + state + '`');
+    });
+    mp.status = function () {
+      throw new Error('no status');
+    };
+    t.equal(admin.memoryJson({}).secureHeap.state, 'off',
+            'G. a status that cannot be read answers `off`, never `locked`');
+  } finally {
+    mp.status = real;
+  }
+  log.debug("Leaving checkTheMember().");
+}
+
 // F. The job.
 function checkTheJob(t) {
   log.debug("Entering checkTheJob().");
@@ -399,6 +464,7 @@ async function run(t) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
   checkDerivedKeys(t);
+  checkTheMember(t);
   checkTheJob(t);
   log.debug("Leaving run().");
 }

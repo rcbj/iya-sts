@@ -42,7 +42,7 @@
 // or `keys.plaintextRetention: resident`) is about 35 MiB. 64 MiB leaves
 // room, and an arena that is not touched costs no resident memory: where
 // mlock is refused (Docker's default RLIMIT_MEMLOCK is 8 MiB) the pages are
-// mapped lazily. The per-process job warns (`STS-KEYS-0222`) once the arena
+// mapped lazily. The per-process job warns (`STS-KEYS-0250`) once the arena
 // is 80 % used, before a parse fails.
 //
 // **WHAT IS NOT DONE, AND CANNOT BE FROM HERE.** prctl(PR_SET_DUMPABLE, 0)
@@ -94,6 +94,7 @@ const NEARLY_FULL = 0.8;
 const JOB = 'keys.memory-residency';
 const SHELL = '/bin/sh';
 const LIMITS_FILE = '/proc/self/limits';
+const STATUS_FILE = '/proc/self/status';
 
 type Reader = (file: string) => string;
 
@@ -245,6 +246,56 @@ class MemoryProtection {
   }
 
   /**
+   * How much of this process's memory is LOCKED (`VmLck` in
+   * `/proc/self/status`), in bytes: what tells a secure heap that mlock(2)
+   * took from one it refused. Node says only "Unable to memory map openssl
+   * secure heap." on standard error, and goes on with the arena unlocked.
+   *
+   * @param read - optional; reads a file, for tests
+   * @returns bytes, or null where the file cannot be read (not Linux)
+   */
+  static lockedBytes(read?: Reader): number | null {
+    log.debug("Entering MemoryProtection.lockedBytes().");
+    let text = '';
+    try {
+      text = (read || MemoryProtection.readText)(STATUS_FILE);
+    } catch (e) {
+      log.debug("Caught in MemoryProtection.lockedBytes(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving MemoryProtection.lockedBytes(). Not readable.");
+      return null;
+    }
+    const found = /^VmLck:\s*(\d+)\s*kB/m.exec(String(text));
+    log.debug("Leaving MemoryProtection.lockedBytes().");
+    return found ? Number(found[1]) * 1024 : null;
+  }
+
+  /**
+   * The secure heap's state, one of three words, and the one every surface
+   * draws: `off` (no arena: the process has none), `locked` (an arena, and
+   * at least its size of this process's memory is locked) or `unlocked` (an
+   * arena mlock refused — still guard-paged, left out of a core dump and
+   * zeroed on free, but its pages may be swapped). A locked size that
+   * cannot be read counts as `unlocked`: it is not shown to be locked. A
+   * decision over its arguments.
+   *
+   * @param total - the arena's size, `secureHeapUsed().total`
+   * @param locked - `lockedBytes()`
+   * @returns `off`, `locked` or `unlocked`
+   */
+  static heapState(total: number, locked: number | null): string {
+    log.debug("Entering MemoryProtection.heapState().");
+    if (!(Number(total) > 0)) {
+      log.debug("Leaving MemoryProtection.heapState(). Off.");
+      return 'off';
+    }
+    const state = locked !== null && locked !== undefined &&
+      Number(locked) >= Number(total) ? 'locked' : 'unlocked';
+    log.debug("Leaving MemoryProtection.heapState(). " + state + ".");
+    return state;
+  }
+
+  /**
    * Whether the front process should restart itself with RLIMIT_CORE 0: on
    * a system that reports its limits, with a soft limit that is not 0 and a
    * shell to set it.
@@ -287,6 +338,7 @@ class MemoryProtection {
     const heap = require('./crypto').secureHeapUsed();
     const core = MemoryProtection.limit('Max core file size');
     const memlock = MemoryProtection.limit('Max locked memory');
+    const locked = MemoryProtection.lockedBytes();
     const wanted = MemoryProtection.wantedBytes();
     const out = {
       secureHeap: {
@@ -296,11 +348,12 @@ class MemoryProtection {
         minBytes: heap.min,
         usedBytes: heap.used,
         utilization: heap.utilization,
-        // mlock(2) needs RLIMIT_MEMLOCK at least the arena's size; below it
-        // the arena still has its guard pages, is still left out of a core
-        // dump and still zeroed on free, but may be swapped.
-        lockable: heap.total > 0 && !!memlock &&
-          (memlock.soft === null || memlock.soft >= heap.total),
+        // WHAT THE KERNEL SAYS IS LOCKED, not what the limit would allow:
+        // mlock(2) needs RLIMIT_MEMLOCK at least the arena's size, and below
+        // it the arena still has its guard pages, is still left out of a
+        // core dump and still zeroed on free, but may be swapped.
+        state: MemoryProtection.heapState(heap.total, locked),
+        lockedBytes: locked,
         memlockBytes: memlock ? memlock.soft : null
       },
       coreDumps: {
@@ -314,10 +367,10 @@ class MemoryProtection {
   }
 
   /**
-   * Says at start what this process has: the secure heap and its size, or a
-   * warning (`STS-KEYS-0221`) where one was asked for and the platform gave
-   * none; core dumps off, or a warning (`STS-KEYS-0223`). Never stops the
-   * start.
+   * Says at start what this process has: the secure heap, its size and its
+   * state — `locked`, or a warning (`STS-KEYS-0252`) when it is `unlocked`,
+   * or (`STS-KEYS-0249`) where one was asked for and the platform gave none;
+   * core dumps off, or a warning (`STS-KEYS-0251`). Never stops the start.
    *
    * @returns the status it reported
    */
@@ -333,16 +386,26 @@ class MemoryProtection {
       return null;
     }
     const h = s.secureHeap;
-    if (h.enabled) {
-      log.info('memory_protection: OpenSSL\'s secure heap is on, ' +
-               h.totalBytes + ' bytes (' + h.usedBytes + ' in use), ' +
-               (h.lockable ? 'locked in memory'
-                 : 'NOT locked in memory (RLIMIT_MEMLOCK ' +
-                   h.memlockBytes + ' bytes is below its size), still ' +
-                   'guard-paged, left out of a core dump and zeroed on ' +
-                   'free') + '. Private keys OpenSSL parses are held there.');
+    if (h.state === 'locked') {
+      log.info('memory_protection: OpenSSL\'s secure heap is locked in ' +
+               'memory, ' + h.totalBytes + ' bytes (' + h.usedBytes +
+               ' in use). Private keys OpenSSL parses are held there.');
+    } else if (h.state === 'unlocked') {
+      log.warn(errorCodes.tag('STS-KEYS-0252') + 'memory_protection: ' +
+               'OpenSSL\'s secure heap is on but NOT locked in memory: ' +
+               h.totalBytes + ' bytes, ' + (h.lockedBytes === null
+                 ? 'no locked size readable'
+                 : h.lockedBytes + ' bytes locked') + ', RLIMIT_MEMLOCK ' +
+               (h.memlockBytes === null ? 'unlimited'
+                                        : h.memlockBytes + ' bytes') +
+               '. Its pages may be swapped; it still keeps private keys ' +
+               'apart, guard-paged, out of a core dump and zeroed when ' +
+               'freed. Raise the locked-memory limit to at least ' +
+               h.totalBytes + ' bytes (`ulimits: memlock` in compose, ' +
+               '`--ulimit memlock=` for docker run, the task ' +
+               'definition\'s ulimits) or lower keys.secureHeapBytes.');
     } else if (h.configuredBytes) {
-      log.warn(errorCodes.tag('STS-KEYS-0221') + 'memory_protection: a ' +
+      log.warn(errorCodes.tag('STS-KEYS-0249') + 'memory_protection: a ' +
                'secure heap of ' + h.configuredBytes + ' bytes was asked ' +
                'for (keys.secureHeapBytes) and this process has none: it ' +
                'was not restarted with --secure-heap, or the platform ' +
@@ -355,7 +418,7 @@ class MemoryProtection {
     if (s.coreDumps.disabled) {
       log.info('memory_protection: core dumps are off (RLIMIT_CORE 0).');
     } else if (s.coreDumps.known) {
-      log.warn(errorCodes.tag('STS-KEYS-0223') + 'memory_protection: ' +
+      log.warn(errorCodes.tag('STS-KEYS-0251') + 'memory_protection: ' +
                'core dumps are NOT off (RLIMIT_CORE ' +
                (s.coreDumps.limitBytes === null ? 'unlimited'
                                                 : s.coreDumps.limitBytes) +
@@ -369,7 +432,7 @@ class MemoryProtection {
   }
 
   /**
-   * One look at the secure heap's use: a warning (`STS-KEYS-0222`) the
+   * One look at the secure heap's use: a warning (`STS-KEYS-0250`) the
    * first time it reaches 80 %, because a full arena refuses the next key
    * parse rather than falling back to the ordinary heap.
    *
@@ -382,7 +445,7 @@ class MemoryProtection {
     const full = h.total > 0 && h.utilization >= NEARLY_FULL;
     if (full && !nearlyFullSaid) {
       nearlyFullSaid = true;
-      log.warn(errorCodes.tag('STS-KEYS-0222') + 'memory_protection: ' +
+      log.warn(errorCodes.tag('STS-KEYS-0250') + 'memory_protection: ' +
                'OpenSSL\'s secure heap is ' +
                Math.round(h.utilization * 100) + ' % used (' + h.used +
                ' of ' + h.total + ' bytes). When it is full a private key ' +

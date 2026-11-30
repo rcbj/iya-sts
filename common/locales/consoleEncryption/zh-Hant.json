@@ -115,6 +115,7 @@
   "memKek": "金鑰加密金鑰",
   "memKekHere": "以 KeyObject 形式保存在此行程中",
   "memKekElsewhere": "在金鑰管理服務或 HSM 中，不在此行程中",
-  "memYes": "是",
-  "memNo": "否"
+  "memStateLocked": "已鎖定在記憶體中",
+  "memStateUnlocked": "未鎖定在記憶體中：可能被換出。請將鎖定記憶體限制（RLIMIT_MEMLOCK）提高到至少其大小",
+  "memStateOff": "無安全堆積"
 }

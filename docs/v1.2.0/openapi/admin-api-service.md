@@ -1356,7 +1356,7 @@ Scope: `admin:read`.
 | `memory.secureHeap` | object |  |  |
 | `memory.secureHeap.configuredBytes` | integer |  |  |
 | `memory.secureHeap.enabled` | boolean |  |  |
-| `memory.secureHeap.lockable` | boolean |  |  |
+| `memory.secureHeap.state` | one of `locked`, `unlocked`, `off` |  |  |
 | `memory.secureHeap.totalBytes` | integer |  |  |
 | `memory.secureHeap.usedBytes` | integer |  |  |
 | `mode` | string |  |  |

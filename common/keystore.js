@@ -3764,7 +3764,7 @@ function rehydrateDek(rec) {
                                                      dekAad(rec)));
     }
   } catch (e) {
-    log.error(errorCodes.tag('STS-KEYS-0220') + 'keystore: the data ' +
+    log.error(errorCodes.tag('STS-KEYS-0248') + 'keystore: the data ' +
               'encryption key "' + rec.id + '" (' + rec.cls + ', "' +
               rec.realm + '" realm) was dropped from memory while idle and ' +
               'does not unwrap again: ' + ((e && e.message) || e));

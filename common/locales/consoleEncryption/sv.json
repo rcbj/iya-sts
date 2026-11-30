@@ -115,6 +115,7 @@
   "memKek": "Nyckelkrypteringsnyckel",
   "memKekHere": "hålls i den här processen, som KeyObject",
   "memKekElsewhere": "i en nyckelhanteringstjänst eller en HSM, inte i den här processen",
-  "memYes": "ja",
-  "memNo": "nej"
+  "memStateLocked": "låst i minnet",
+  "memStateUnlocked": "INTE låst i minnet: det kan växlas ut. Höj gränsen för låst minne (RLIMIT_MEMLOCK) till minst dess storlek",
+  "memStateOff": "ingen säker heap"
 }

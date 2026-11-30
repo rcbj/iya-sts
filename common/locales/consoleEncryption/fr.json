@@ -115,6 +115,7 @@
   "memKek": "Clé de chiffrement de clés",
   "memKekHere": "détenue dans ce processus, sous forme de KeyObject",
   "memKekElsewhere": "dans un service de gestion de clés ou un HSM, pas dans ce processus",
-  "memYes": "oui",
-  "memNo": "non"
+  "memStateLocked": "verrouillé en mémoire",
+  "memStateUnlocked": "PAS verrouillé en mémoire : il peut être échangé sur disque. Relevez la limite de mémoire verrouillée (RLIMIT_MEMLOCK) à au moins sa taille",
+  "memStateOff": "pas de tas sécurisé"
 }

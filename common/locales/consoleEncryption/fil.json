@@ -115,6 +115,7 @@
   "memKek": "Key-encryption key",
   "memKekHere": "hawak sa prosesong ito, bilang KeyObject",
   "memKekElsewhere": "nasa isang key management service o HSM, wala sa prosesong ito",
-  "memYes": "oo",
-  "memNo": "hindi"
+  "memStateLocked": "naka-lock sa memorya",
+  "memStateUnlocked": "HINDI naka-lock sa memorya: maaari itong ma-swap. Itaas ang limitasyon ng naka-lock na memorya (RLIMIT_MEMLOCK) sa hindi bababa sa laki nito",
+  "memStateOff": "walang secure heap"
 }

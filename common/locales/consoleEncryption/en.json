@@ -115,6 +115,7 @@
   "memKek": "Key-encryption key",
   "memKekHere": "held in this process, as a KeyObject",
   "memKekElsewhere": "in a key management service or an HSM, not in this process",
-  "memYes": "yes",
-  "memNo": "no"
+  "memStateLocked": "locked in memory",
+  "memStateUnlocked": "NOT locked in memory: it may be swapped. Raise the locked-memory limit (RLIMIT_MEMLOCK) to at least its size",
+  "memStateOff": "no secure heap"
 }
