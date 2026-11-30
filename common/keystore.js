@@ -4697,12 +4697,23 @@ function dataKeys() {
 //   can seal under a key whose row it has not read, and the row carries the
 //   block.
 // * **A PROCESS ASKS FOR ITS NEXT BLOCK AT HALF A BLOCK LEFT**, so a seal
-//   rarely waits for the store. A process with no block left may seal at most
-//   `advanceSize()` more under the key (64, or a sixty-fourth of the bound)
-//   while its reservation is on its way; those are charged to the next
-//   reservation it makes, and refused once the bound it last saw would pass.
-//   Two processes reading a stale total can each pass the bound by their
-//   advance, which is why the bound may not be set above 2^32 less 2^24.
+//   rarely waits for the store.
+// * **THE ADVANCE, AND ITS THREE LIMITS.** A process with no block left may
+//   seal a few more under the key while its reservation is on its way, so a
+//   first seal under a key it adopted does not fail. (1) THE BOUND:
+//   `advanceSize()`, at most 64 per key per process, or a sixty-fourth of
+//   `keys.dataKeyMaxEncryptions` when that is smaller, and none past the
+//   total this process last saw. (2) WHAT CHARGES IT: the next reservation
+//   this process writes asks for its block PLUS what it sealed in advance
+//   (`asksOf()`), so the store's total covers it, and the advance is free
+//   again only once that has landed. A store that is down leaves the process
+//   with that one advance and nothing more. (3) A CRASH BEFORE THE
+//   RESERVATION LANDS: those encryptions, at most the advance, are never
+//   counted. The bound may not be set above 2^32 less 2^24, and that 2^24 of
+//   headroom absorbs 2^18 such crashes (or stale-total overshoots, two
+//   processes each passing the bound by their advance) per key lifetime;
+//   rotation is asked for at three quarters of the bound, which leaves a
+//   further quarter. `tests/data_key_usage.js` H holds the crash case.
 //   Every other seal past what is held is REFUSED (`STS-KEYS-0245`), and a
 //   reservation that cannot be written (`STS-KEYS-0246`) leaves the process
 //   with nothing but that advance: a store that is down never lets a process

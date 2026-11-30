@@ -34,6 +34,9 @@
 //      advances, and the stored total is at least what both sealed;
 //   G. A DERIVED KEY (no store): counted in the process, its share used, a
 //      successor of the process's own with a five-part id, both opening.
+//   H. A CRASH BEFORE THE RESERVATION LANDS: a process that adopted the
+//      key seals its advance with the store refusing and exits; it sealed
+//      at most the advance, and the stored total does not include them.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -216,6 +219,25 @@ function childMain() {
     if (MODE === 'create') {
       fs.writeFileSync(DIR + '/first', idOf(seal('created')));
       await keystore.settleAll();
+      return;
+    }
+
+    if (MODE === 'crash') {
+      // ------------------------------------------------------------- H
+      // A process that adopted the key holds no block; with the store
+      // refusing, it seals its advance and then refuses, and EXITS before
+      // any reservation lands: the "crash" whose encryptions go uncounted.
+      store.setFailing(true);
+      let made = 0;
+      for (let i = 0; i < 200; i++) {
+        if (seal('h-' + i) === null) {
+          note(keystore.sealWasRefused(),
+               'H0. the crashing process was refused after its advance');
+          break;
+        }
+        made += 1;
+      }
+      fs.writeFileSync(OUT + '.made', String(made));
       return;
     }
 
@@ -527,6 +549,31 @@ async function run(t) {
             'F4. the stored total is at least what both sealed: no block ' +
             'was handed out twice', JSON.stringify(row && row.reserved) +
             ' >= ' + total);
+
+    // H: a crash before the reservation lands loses at most the advance.
+    const crashed = fs.mkdtempSync(path.join(dir, 'crash-'));
+    fs.copyFileSync(dir + '/kek', crashed + '/kek');
+    const crashMade = path.join(crashed, 'create.json');
+    report(t, crashMade, child(crashed, 'create', crashMade, true),
+           'H create');
+    const storeOf = function () {
+      const key = fs.readFileSync(crashed + '/first', 'utf8');
+      return JSON.parse(JSON.parse(fs.readFileSync(crashed + '/store.json',
+        'utf8'))['dek:service:default']).deks.find(function (d) {
+        return d.id === key;
+      });
+    };
+    const before = storeOf().reserved;
+    const outH = path.join(crashed, 'h.json');
+    report(t, outH, child(crashed, 'crash', outH, true), 'H crash');
+    const lost = count(outH);
+    t.check(lost > 0 && lost <= 10,
+            'H1. a process that crashes before its reservation lands has ' +
+            'sealed at most its advance (10 at this bound)', lost);
+    t.check(storeOf().reserved === before,
+            'H2. and those encryptions are not in the stored total: the ' +
+            'uncounted loss of one crash is the advance, no more',
+            before + ' then ' + storeOf().reserved);
   } finally {
     try {
       fs.rmSync(dir, { recursive: true, force: true });

@@ -346,12 +346,24 @@ bound, as well as by age.
    `keys.dataKeyActivationLeadSeconds` later, and the re-encryption job moves
    what the old key sealed. This happens even when `keys.dataKeyRotationDays`
    is 0.
-3. **Past the bound, a seal is refused.** A value is never sealed beyond what
-   a process has reserved, apart from a small advance (at most 64 encryptions
-   a key) while its next reservation is on its way, which is charged to that
-   reservation. If the store cannot be reached, the process seals nothing more
-   under that key and logs `STS-KEYS-0245`. A row of minted state waits for
-   the next write; a directory write fails and is retried.
+3. **Past what is reserved, a seal is refused.** A value is never sealed
+   beyond what a process has reserved, apart from a small **advance** while
+   its next reservation is on its way, so that the first value a process
+   seals under a key does not fail:
+   * **Its size:** at most 64 encryptions per key per process, or a
+     sixty-fourth of `keys.dataKeyMaxEncryptions` if that is smaller, and
+     none past the total the process last saw.
+   * **What charges it:** the next reservation the process makes asks for
+     its block plus what it sealed in advance, so the stored count includes
+     them.
+   * **A crash before that reservation lands:** those encryptions, at most
+     the advance, are never counted. The bound cannot be set above 2^32 less
+     2^24, and that headroom absorbs 2^18 such crashes per key; the rotation
+     at three quarters of the bound leaves a further quarter.
+
+   If the store cannot be reached, the process seals nothing more under that
+   key once its advance is used, and logs `STS-KEYS-0245`. A row of minted
+   state waits for the next write; a directory write fails and is retried.
 4. **AES-SIV keys are not counted.** AES-SIV is safe when a nonce repeats.
 
 The **Encryptions** column on **Monitoring → Encryption**, and
