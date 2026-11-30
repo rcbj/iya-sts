@@ -1649,6 +1649,37 @@ const SETTINGS = [
     description: 'The window account.writesPerSubject is counted in, in ' +
                  'seconds. A fixed window, as every rate limit here is.' },
 
+  // ASVS 5.0.0 2.4.2 ("realistic human timing"): the window above can be
+  // spent in one burst, so a person's writes are also counted in a window
+  // of seconds. 20 in ten seconds is two a second, held for ten seconds:
+  // more than a person clicking quickly through a form, or a page that
+  // sends a few writes at once, and far less than a script. Asked only while
+  // account.writesPerSubject is on; `websecurity.subjectActShared()` argues
+  // the two fixed windows.
+  { key: 'account.burstWritesPerSubject', group: 'Web security',
+    label: 'Account writes per person in a burst',
+    env: 'STS_ACCOUNT_BURST_WRITES_PER_SUBJECT', type: 'int',
+    dflt: strongerInProduct(20, 0), derived: true,
+    min: 0, max: 1000000,
+    runtime: true,
+    description: 'How many changes one signed-in person may make to their ' +
+                 'own account through /account-api in an ' +
+                 'account.burstWindowS window, beside ' +
+                 'account.writesPerSubject: the bound on how fast, where ' +
+                 'that one is the bound on how many. Past it a write is ' +
+                 'refused with 429 and Retry-After for the few seconds ' +
+                 'left. It applies only while account.writesPerSubject is ' +
+                 'on. 0 means no burst bound, which is the development ' +
+                 'default. Product mode defaults to 20.' },
+
+  { key: 'account.burstWindowS', group: 'Web security',
+    label: 'Account burst window (seconds)',
+    env: 'STS_ACCOUNT_BURST_WINDOW_S', type: 'int', dflt: 10,
+    min: 1, max: 3600,
+    runtime: true,
+    description: 'The window account.burstWritesPerSubject is counted in, ' +
+                 'in seconds. A fixed window, as every rate limit here is.' },
+
   { key: 'persistence.allowDefaultDatabasePassword', group: 'Persistence',
     label: 'Allow a default database password in product mode',
     env: 'STS_PERSISTENCE_ALLOW_DEFAULT_DATABASE_PASSWORD', type: 'bool', dflt: false,
@@ -11444,6 +11475,41 @@ const SETTINGS = [
     description: 'The window adminApi.writesPerSubject and ' +
                  'adminApi.programWritesPerSubject are counted in, in ' +
                  'seconds. A fixed window, as every rate limit here is.' },
+
+  // ASVS 5.0.0 2.4.2 ("realistic human timing"): a PERSON's writes are also
+  // counted in a window of seconds, because 1200 in ten minutes can be spent
+  // in one burst. 40 in ten seconds is four a second for ten seconds — a
+  // console page that posts several acts at once, an administrator clicking
+  // through a list as fast as they can — and still stops a script. A
+  // program's writes are never counted by it: the rule above that a
+  // program's writes are unlimited by default stays exactly as it is.
+  // PROCESS-WIDE for the rows above' reason.
+  { key: 'adminApi.burstWritesPerSubject', group: 'Management API',
+    label: 'Management API writes per person in a burst',
+    env: 'ADMIN_API_BURST_WRITES_PER_SUBJECT', type: 'int',
+    dflt: strongerInProduct(40, 0), derived: true,
+    min: 0, max: 1000000,
+    perProcess: true,
+    runtime: true,
+    description: 'How many changes one signed-in administrator may make ' +
+                 'through /admin-api (the admin console included) in an ' +
+                 'adminApi.burstWindowS window, beside ' +
+                 'adminApi.writesPerSubject: the bound on how fast, where ' +
+                 'that one is the bound on how many. Past it a change is ' +
+                 'refused with 429 and Retry-After for the few seconds ' +
+                 'left. It applies only while adminApi.writesPerSubject is ' +
+                 'on, and never to a program\'s token. 0 means no burst ' +
+                 'bound, which is the development default. Product mode ' +
+                 'defaults to 40.' },
+
+  { key: 'adminApi.burstWindowS', group: 'Management API',
+    label: 'Management API burst window (seconds)',
+    env: 'ADMIN_API_BURST_WINDOW_S', type: 'int', dflt: 10,
+    min: 1, max: 3600,
+    perProcess: true,
+    runtime: true,
+    description: 'The window adminApi.burstWritesPerSubject is counted in, ' +
+                 'in seconds. A fixed window, as every rate limit here is.' },
 
   { key: 'admin.openWhenEmpty', group: 'Admin console',
     label: 'Open until the bootstrap administrator signs in',
@@ -23432,6 +23498,30 @@ const SETTINGS = [
     env: 'REPORT_ACT_WINDOW_S', type: 'int', dflt: 600,
     min: 1, max: 86400, runtime: true,
     description: 'The window report.actsPerSubject is counted in, in ' +
+                 'seconds. A fixed window, as every rate limit here is.' },
+  // ASVS 5.0.0 2.4.2 ("realistic human timing"): the expensive acts in a
+  // window of seconds too, because 240 in ten minutes can be spent in one
+  // burst. 10 in ten seconds is one a second: a person previews, runs and
+  // downloads far slower than that, and a page's run and download are two.
+  // Asked only while report.actsPerSubject is on.
+  { key: 'report.burstActsPerSubject', group: 'Reporting',
+    label: 'Report runs and downloads per person in a burst',
+    env: 'REPORT_BURST_ACTS_PER_SUBJECT', type: 'int',
+    dflt: strongerInProduct(10, 0), derived: true,
+    min: 0, max: 1000000, runtime: true,
+    description: 'How many expensive acts one caller of the Reports API may ' +
+                 'make in a report.burstWindowS window, beside ' +
+                 'report.actsPerSubject: the bound on how fast, where that ' +
+                 'one is the bound on how many. Past it such an act is ' +
+                 'refused with 429 and Retry-After for the few seconds ' +
+                 'left. It applies only while report.actsPerSubject is on. ' +
+                 '0 means no burst bound, which is the development ' +
+                 'default. Product mode defaults to 10.' },
+  { key: 'report.burstWindowS', group: 'Reporting',
+    label: 'Report burst window (seconds)',
+    env: 'REPORT_BURST_WINDOW_S', type: 'int', dflt: 10,
+    min: 1, max: 3600, runtime: true,
+    description: 'The window report.burstActsPerSubject is counted in, in ' +
                  'seconds. A fixed window, as every rate limit here is.' },
   { key: 'report.artifactRetentionS', group: 'Reporting',
     label: 'How long a report result is kept (seconds)',

@@ -291,6 +291,22 @@
     "en": "738a3bd11ca86499",
     "text": "计数 account.writesPerSubject 的时间窗口，单位为秒。与这里的每个速率限制一样，是固定窗口。"
   },
+  "account.burstWritesPerSubject|label": {
+    "en": "cceee16825f478bd",
+    "text": "每人突发账户更改次数"
+  },
+  "account.burstWritesPerSubject|description": {
+    "en": "8d9c0d54a690e3c7",
+    "text": "已登录的个人在 account.burstWindowS 时间窗口内可通过 /account-api 对自己的账户进行多少次更改，与 account.writesPerSubject 并行：这是速度的上限，而后者是次数的上限。超过后，更改会在剩余的秒数内以 429 和 Retry-After 被拒绝。仅在 account.writesPerSubject 开启时生效。0 表示不限制突发，这是开发模式的默认值。产品模式默认为 20。"
+  },
+  "account.burstWindowS|label": {
+    "en": "9679f9a3ac3d036c",
+    "text": "账户更改突发时间窗口（秒）"
+  },
+  "account.burstWindowS|description": {
+    "en": "b36e5a84ec45f1e6",
+    "text": "计数 account.burstWritesPerSubject 的时间窗口，单位为秒。与这里的每个速率限制一样，是固定窗口。"
+  },
   "persistence.allowDefaultDatabasePassword|label": {
     "en": "24634837693652d6",
     "text": "在产品模式下允许默认数据库密码"
@@ -5638,6 +5654,22 @@
   "adminApi.writeWindowS|description": {
     "en": "fac34881657f2e55",
     "text": "adminApi.writesPerSubject 和 adminApi.programWritesPerSubject 计数所用的窗口，以秒为单位。固定窗口，与这里的每个速率限制一样。"
+  },
+  "adminApi.burstWritesPerSubject|label": {
+    "en": "2ee9cdc4c2a0a1bf",
+    "text": "管理 API 每人突发更改次数"
+  },
+  "adminApi.burstWritesPerSubject|description": {
+    "en": "c4009616880f21cb",
+    "text": "已登录的管理员在 adminApi.burstWindowS 时间窗口内可通过 /admin-api（包括管理控制台）进行多少次更改，与 adminApi.writesPerSubject 并行：这是速度的上限，而后者是次数的上限。超过后，更改会在剩余的秒数内以 429 和 Retry-After 被拒绝。仅在 adminApi.writesPerSubject 开启时生效，且从不适用于程序的令牌。0 表示不限制突发，这是开发模式的默认值。产品模式默认为 40。"
+  },
+  "adminApi.burstWindowS|label": {
+    "en": "6da5e8ebc1ad2a4a",
+    "text": "管理 API 突发时间窗口（秒）"
+  },
+  "adminApi.burstWindowS|description": {
+    "en": "9bc1dd367997582a",
+    "text": "计数 adminApi.burstWritesPerSubject 的时间窗口，单位为秒。与这里的每个速率限制一样，是固定窗口。"
   },
   "admin.openWhenEmpty|label": {
     "en": "942c3548bf198f33",
@@ -13090,6 +13122,22 @@
   "report.actWindowS|description": {
     "en": "03466784e84b1e2b",
     "text": "计数 report.actsPerSubject 的时间窗口，单位为秒。与这里的每个速率限制一样，是固定窗口。"
+  },
+  "report.burstActsPerSubject|label": {
+    "en": "9a00a2a35540c1d8",
+    "text": "每人突发报表运行和下载次数"
+  },
+  "report.burstActsPerSubject|description": {
+    "en": "68b401a7357ac3d5",
+    "text": "Reports API 的调用者在 report.burstWindowS 时间窗口内可执行多少次高开销操作，与 report.actsPerSubject 并行：这是速度的上限，而后者是次数的上限。超过后，此类操作会在剩余的秒数内以 429 和 Retry-After 被拒绝。仅在 report.actsPerSubject 开启时生效。0 表示不限制突发，这是开发模式的默认值。产品模式默认为 10。"
+  },
+  "report.burstWindowS|label": {
+    "en": "4a0d8bf9960af13e",
+    "text": "报表突发时间窗口（秒）"
+  },
+  "report.burstWindowS|description": {
+    "en": "816abe301e1ec89b",
+    "text": "计数 report.burstActsPerSubject 的时间窗口，单位为秒。与这里的每个速率限制一样，是固定窗口。"
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",

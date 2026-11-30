@@ -291,6 +291,22 @@
     "en": "738a3bd11ca86499",
     "text": "वह विंडो जिसमें account.writesPerSubject गिना जाता है, सेकंड में। एक निश्चित विंडो, जैसी यहाँ हर दर सीमा है।"
   },
+  "account.burstWritesPerSubject|label": {
+    "en": "cceee16825f478bd",
+    "text": "एक झोंके में प्रति व्यक्ति खाता परिवर्तन"
+  },
+  "account.burstWritesPerSubject|description": {
+    "en": "8d9c0d54a690e3c7",
+    "text": "साइन इन किया हुआ एक व्यक्ति account.burstWindowS की एक विंडो में /account-api के माध्यम से अपने खाते में कितने परिवर्तन कर सकता है, account.writesPerSubject के अतिरिक्त: यह इस बात की सीमा है कि कितनी तेज़ी से, जबकि वह इस बात की सीमा है कि कितने। इससे आगे परिवर्तन को शेष सेकंडों के लिए 429 और Retry-After के साथ अस्वीकार किया जाता है। यह केवल तब लागू होता है जब account.writesPerSubject चालू हो। 0 का अर्थ है कोई झोंका सीमा नहीं, जो डेवलपमेंट का डिफ़ॉल्ट है। प्रोडक्ट मोड का डिफ़ॉल्ट 20 है।"
+  },
+  "account.burstWindowS|label": {
+    "en": "9679f9a3ac3d036c",
+    "text": "खाता परिवर्तन झोंका विंडो (सेकंड)"
+  },
+  "account.burstWindowS|description": {
+    "en": "b36e5a84ec45f1e6",
+    "text": "वह विंडो जिसमें account.burstWritesPerSubject गिना जाता है, सेकंड में। एक निश्चित विंडो, जैसी यहाँ हर दर सीमा है।"
+  },
   "persistence.allowDefaultDatabasePassword|label": {
     "en": "24634837693652d6",
     "text": "उत्पाद मोड में डिफ़ॉल्ट डेटाबेस पासवर्ड की अनुमति"
@@ -5638,6 +5654,22 @@
   "adminApi.writeWindowS|description": {
     "en": "fac34881657f2e55",
     "text": "वह विंडो जिसमें adminApi.writesPerSubject और adminApi.programWritesPerSubject गिने जाते हैं, सेकंड में। एक निश्चित विंडो, जैसी यहाँ हर दर सीमा है।"
+  },
+  "adminApi.burstWritesPerSubject|label": {
+    "en": "2ee9cdc4c2a0a1bf",
+    "text": "प्रबंधन API में एक झोंके में प्रति व्यक्ति बदलाव"
+  },
+  "adminApi.burstWritesPerSubject|description": {
+    "en": "c4009616880f21cb",
+    "text": "साइन इन किया हुआ एक प्रशासक adminApi.burstWindowS की एक विंडो में /admin-api (एडमिन कंसोल सहित) के माध्यम से कितने बदलाव कर सकता है, adminApi.writesPerSubject के अतिरिक्त: यह इस बात की सीमा है कि कितनी तेज़ी से, जबकि वह इस बात की सीमा है कि कितने। इससे आगे बदलाव को शेष सेकंडों के लिए 429 और Retry-After के साथ अस्वीकार किया जाता है। यह केवल तब लागू होता है जब adminApi.writesPerSubject चालू हो, और किसी प्रोग्राम के टोकन पर कभी नहीं। 0 का अर्थ है कोई झोंका सीमा नहीं, जो डेवलपमेंट का डिफ़ॉल्ट है। प्रोडक्ट मोड का डिफ़ॉल्ट 40 है।"
+  },
+  "adminApi.burstWindowS|label": {
+    "en": "6da5e8ebc1ad2a4a",
+    "text": "प्रबंधन API झोंका विंडो (सेकंड)"
+  },
+  "adminApi.burstWindowS|description": {
+    "en": "9bc1dd367997582a",
+    "text": "वह विंडो जिसमें adminApi.burstWritesPerSubject गिना जाता है, सेकंड में। एक निश्चित विंडो, जैसी यहाँ हर दर सीमा है।"
   },
   "admin.openWhenEmpty|label": {
     "en": "942c3548bf198f33",
@@ -13090,6 +13122,22 @@
   "report.actWindowS|description": {
     "en": "03466784e84b1e2b",
     "text": "वह विंडो जिसमें report.actsPerSubject गिना जाता है, सेकंड में। एक निश्चित विंडो, जैसी यहाँ हर दर सीमा है।"
+  },
+  "report.burstActsPerSubject|label": {
+    "en": "9a00a2a35540c1d8",
+    "text": "एक झोंके में प्रति व्यक्ति रिपोर्ट रन और डाउनलोड"
+  },
+  "report.burstActsPerSubject|description": {
+    "en": "68b401a7357ac3d5",
+    "text": "Reports API को कॉल करने वाला report.burstWindowS की एक विंडो में कितने महंगे कार्य कर सकता है, report.actsPerSubject के अतिरिक्त: यह इस बात की सीमा है कि कितनी तेज़ी से, जबकि वह इस बात की सीमा है कि कितने। इससे आगे ऐसे कार्य को शेष सेकंडों के लिए 429 और Retry-After के साथ अस्वीकार किया जाता है। यह केवल तब लागू होता है जब report.actsPerSubject चालू हो। 0 का अर्थ है कोई झोंका सीमा नहीं, जो डेवलपमेंट का डिफ़ॉल्ट है। प्रोडक्ट मोड का डिफ़ॉल्ट 10 है।"
+  },
+  "report.burstWindowS|label": {
+    "en": "4a0d8bf9960af13e",
+    "text": "रिपोर्ट झोंका विंडो (सेकंड)"
+  },
+  "report.burstWindowS|description": {
+    "en": "816abe301e1ec89b",
+    "text": "वह विंडो जिसमें report.burstActsPerSubject गिना जाता है, सेकंड में। एक निश्चित विंडो, जैसी यहाँ हर दर सीमा है।"
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",

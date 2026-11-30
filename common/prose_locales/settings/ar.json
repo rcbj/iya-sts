@@ -291,6 +291,22 @@
     "en": "738a3bd11ca86499",
     "text": "النافذة التي يُحسب فيها account.writesPerSubject، بالثواني. نافذة ثابتة، كما هو الحال في كل حد للمعدل هنا."
   },
+  "account.burstWritesPerSubject|label": {
+    "en": "cceee16825f478bd",
+    "text": "تغييرات الحساب لكل شخص في دفعة واحدة"
+  },
+  "account.burstWritesPerSubject|description": {
+    "en": "8d9c0d54a690e3c7",
+    "text": "عدد التغييرات التي يمكن لشخص مسجّل الدخول إجراؤها على حسابه عبر /account-api في نافذة account.burstWindowS، إلى جانب account.writesPerSubject: هذا حد السرعة، وذاك حد العدد. بعد تجاوزه يُرفض التغيير بالرمز 429 مع Retry-After طوال الثواني المتبقية. لا يُطبَّق إلا ما دام account.writesPerSubject مفعّلًا. القيمة 0 تعني بلا حد للدفعة، وهي القيمة الافتراضية في وضع التطوير. القيمة الافتراضية في وضع المنتج هي 20."
+  },
+  "account.burstWindowS|label": {
+    "en": "9679f9a3ac3d036c",
+    "text": "نافذة دفعة تغييرات الحساب (بالثواني)"
+  },
+  "account.burstWindowS|description": {
+    "en": "b36e5a84ec45f1e6",
+    "text": "النافذة التي يُحسب فيها account.burstWritesPerSubject، بالثواني. نافذة ثابتة، كما هو الحال في كل حد للمعدل هنا."
+  },
   "persistence.allowDefaultDatabasePassword|label": {
     "en": "24634837693652d6",
     "text": "السماح بكلمة مرور قاعدة بيانات افتراضية في وضع المنتج"
@@ -5638,6 +5654,22 @@
   "adminApi.writeWindowS|description": {
     "en": "fac34881657f2e55",
     "text": "النافذة التي يُحسب فيها adminApi.writesPerSubject وadminApi.programWritesPerSubject، بالثواني. نافذة ثابتة، مثل كل حد للمعدل هنا."
+  },
+  "adminApi.burstWritesPerSubject|label": {
+    "en": "2ee9cdc4c2a0a1bf",
+    "text": "تغييرات واجهة الإدارة لكل شخص في دفعة واحدة"
+  },
+  "adminApi.burstWritesPerSubject|description": {
+    "en": "c4009616880f21cb",
+    "text": "عدد التغييرات التي يمكن لمسؤول مسجّل الدخول إجراؤها عبر /admin-api (بما في ذلك وحدة تحكم الإدارة) في نافذة adminApi.burstWindowS، إلى جانب adminApi.writesPerSubject: هذا حد السرعة، وذاك حد العدد. بعد تجاوزه يُرفض التغيير بالرمز 429 مع Retry-After طوال الثواني المتبقية. لا يُطبَّق إلا ما دام adminApi.writesPerSubject مفعّلًا، ولا يُطبَّق أبدًا على رمز برنامج. القيمة 0 تعني بلا حد للدفعة، وهي القيمة الافتراضية في وضع التطوير. القيمة الافتراضية في وضع المنتج هي 40."
+  },
+  "adminApi.burstWindowS|label": {
+    "en": "6da5e8ebc1ad2a4a",
+    "text": "نافذة دفعة واجهة الإدارة (بالثواني)"
+  },
+  "adminApi.burstWindowS|description": {
+    "en": "9bc1dd367997582a",
+    "text": "النافذة التي يُحسب فيها adminApi.burstWritesPerSubject، بالثواني. نافذة ثابتة، كما هو الحال في كل حد للمعدل هنا."
   },
   "admin.openWhenEmpty|label": {
     "en": "942c3548bf198f33",
@@ -13090,6 +13122,22 @@
   "report.actWindowS|description": {
     "en": "03466784e84b1e2b",
     "text": "النافذة التي يُحسب فيها report.actsPerSubject، بالثواني. نافذة ثابتة، كما هو الحال في كل حد للمعدل هنا."
+  },
+  "report.burstActsPerSubject|label": {
+    "en": "9a00a2a35540c1d8",
+    "text": "تشغيلات التقارير وتنزيلاتها لكل شخص في دفعة واحدة"
+  },
+  "report.burstActsPerSubject|description": {
+    "en": "68b401a7357ac3d5",
+    "text": "عدد الأفعال المكلفة التي يمكن لمستدعي Reports API تنفيذها في نافذة report.burstWindowS، إلى جانب report.actsPerSubject: هذا حد السرعة، وذاك حد العدد. بعد تجاوزه يُرفض هذا الفعل بالرمز 429 مع Retry-After طوال الثواني المتبقية. لا يُطبَّق إلا ما دام report.actsPerSubject مفعّلًا. القيمة 0 تعني بلا حد للدفعة، وهي القيمة الافتراضية في وضع التطوير. القيمة الافتراضية في وضع المنتج هي 10."
+  },
+  "report.burstWindowS|label": {
+    "en": "4a0d8bf9960af13e",
+    "text": "نافذة دفعة التقارير (بالثواني)"
+  },
+  "report.burstWindowS|description": {
+    "en": "816abe301e1ec89b",
+    "text": "النافذة التي يُحسب فيها report.burstActsPerSubject، بالثواني. نافذة ثابتة، كما هو الحال في كل حد للمعدل هنا."
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",

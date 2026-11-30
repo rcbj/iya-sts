@@ -291,6 +291,22 @@
     "en": "738a3bd11ca86499",
     "text": "Das Zeitfenster, in dem account.writesPerSubject gezählt wird, in Sekunden. Ein festes Zeitfenster, wie bei jeder Ratenbegrenzung hier."
   },
+  "account.burstWritesPerSubject|label": {
+    "en": "cceee16825f478bd",
+    "text": "Kontoänderungen pro Person in einem Schub"
+  },
+  "account.burstWritesPerSubject|description": {
+    "en": "8d9c0d54a690e3c7",
+    "text": "Wie viele Änderungen eine angemeldete Person an ihrem eigenen Konto über /account-api in einem Zeitfenster von account.burstWindowS vornehmen darf, neben account.writesPerSubject: die Grenze dafür, wie schnell, wo jene die Grenze dafür ist, wie viele. Darüber hinaus wird eine Änderung mit 429 und Retry-After für die verbleibenden Sekunden abgelehnt. Sie gilt nur, solange account.writesPerSubject eingeschaltet ist. 0 bedeutet keine Schubgrenze, der Standard in der Entwicklung. Im Produktmodus ist der Standard 20."
+  },
+  "account.burstWindowS|label": {
+    "en": "9679f9a3ac3d036c",
+    "text": "Schub-Zeitfenster für Kontoänderungen (Sekunden)"
+  },
+  "account.burstWindowS|description": {
+    "en": "b36e5a84ec45f1e6",
+    "text": "Das Zeitfenster, in dem account.burstWritesPerSubject gezählt wird, in Sekunden. Ein festes Zeitfenster, wie bei jeder Ratenbegrenzung hier."
+  },
   "persistence.allowDefaultDatabasePassword|label": {
     "en": "24634837693652d6",
     "text": "Ein Standard-Datenbankpasswort im Produktmodus erlauben"
@@ -5638,6 +5654,22 @@
   "adminApi.writeWindowS|description": {
     "en": "fac34881657f2e55",
     "text": "Das Zeitfenster, in dem adminApi.writesPerSubject und adminApi.programWritesPerSubject gezählt werden, in Sekunden. Ein festes Zeitfenster, wie bei jeder Ratenbegrenzung hier."
+  },
+  "adminApi.burstWritesPerSubject|label": {
+    "en": "2ee9cdc4c2a0a1bf",
+    "text": "Verwaltungs-API-Änderungen pro Person in einem Schub"
+  },
+  "adminApi.burstWritesPerSubject|description": {
+    "en": "c4009616880f21cb",
+    "text": "Wie viele Änderungen eine angemeldete Administratorin oder ein angemeldeter Administrator über /admin-api (einschließlich der Admin-Konsole) in einem Zeitfenster von adminApi.burstWindowS vornehmen darf, neben adminApi.writesPerSubject: die Grenze dafür, wie schnell, wo jene die Grenze dafür ist, wie viele. Darüber hinaus wird eine Änderung mit 429 und Retry-After für die verbleibenden Sekunden abgelehnt. Sie gilt nur, solange adminApi.writesPerSubject eingeschaltet ist, und nie für das Token eines Programms. 0 bedeutet keine Schubgrenze, der Standard in der Entwicklung. Im Produktmodus ist der Standard 40."
+  },
+  "adminApi.burstWindowS|label": {
+    "en": "6da5e8ebc1ad2a4a",
+    "text": "Schub-Zeitfenster der Verwaltungs-API (Sekunden)"
+  },
+  "adminApi.burstWindowS|description": {
+    "en": "9bc1dd367997582a",
+    "text": "Das Zeitfenster, in dem adminApi.burstWritesPerSubject gezählt wird, in Sekunden. Ein festes Zeitfenster, wie bei jeder Ratenbegrenzung hier."
   },
   "admin.openWhenEmpty|label": {
     "en": "942c3548bf198f33",
@@ -13090,6 +13122,22 @@
   "report.actWindowS|description": {
     "en": "03466784e84b1e2b",
     "text": "Das Zeitfenster, in dem report.actsPerSubject gezählt wird, in Sekunden. Ein festes Zeitfenster, wie bei jeder Ratenbegrenzung hier."
+  },
+  "report.burstActsPerSubject|label": {
+    "en": "9a00a2a35540c1d8",
+    "text": "Berichtsausführungen und Downloads pro Person in einem Schub"
+  },
+  "report.burstActsPerSubject|description": {
+    "en": "68b401a7357ac3d5",
+    "text": "Wie viele aufwendige Vorgänge ein Aufrufer der Reports API in einem Zeitfenster von report.burstWindowS ausführen darf, neben report.actsPerSubject: die Grenze dafür, wie schnell, wo jene die Grenze dafür ist, wie viele. Darüber hinaus wird ein solcher Vorgang mit 429 und Retry-After für die verbleibenden Sekunden abgelehnt. Sie gilt nur, solange report.actsPerSubject eingeschaltet ist. 0 bedeutet keine Schubgrenze, der Standard in der Entwicklung. Im Produktmodus ist der Standard 10."
+  },
+  "report.burstWindowS|label": {
+    "en": "4a0d8bf9960af13e",
+    "text": "Schub-Zeitfenster für Berichte (Sekunden)"
+  },
+  "report.burstWindowS|description": {
+    "en": "816abe301e1ec89b",
+    "text": "Das Zeitfenster, in dem report.burstActsPerSubject gezählt wird, in Sekunden. Ein festes Zeitfenster, wie bei jeder Ratenbegrenzung hier."
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",
