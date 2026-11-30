@@ -1,4 +1,20 @@
 {
+  "sched.jobs.account.delete-dormant.title": {
+    "en": "42ea88cdcdb6e055",
+    "text": "الحسابات الخاملة والمعطّلة المحذوفة"
+  },
+  "sched.jobs.account.delete-dormant.describe": {
+    "en": "6b2e0398c27195ba",
+    "text": "معطّلة ما لم يكن account.deleteDormantAfterDays أكبر من 0 (0 افتراضيًا). تحذف كل حساب مدرج خاملًا أو معطّلًا بقي مدرجًا ذلك العدد الإضافي من الأيام، عبر حذف المسؤول، ولا تحذف حساب خدمة أبدًا، وتدقّق التشغيل. لا تقرأ إلا صفوف فهرس المراجعة، ولا تقرأ الدليل أبدًا."
+  },
+  "sched.jobs.account.review-backfill.title": {
+    "en": "3c849ac348ae333b",
+    "text": "مراجعة الحسابات: الأشخاص قبل 1.2.0"
+  },
+  "sched.jobs.account.review-backfill.describe": {
+    "en": "8561ea33c8d6fd44",
+    "text": "تسجّل الأشخاص الذين وُجدوا قبل فهرس مراجعة الحسابات، شريحة في كل تشغيل بترتيب المفاتيح، عند آخر تسجيل دخول متعدد العوامل لهم أو عند إنشائهم، لتتمكن قائمتا الخاملة والمعطّلة من تسميتهم. لا تفعل شيئًا بعد قراءة كل شخص."
+  },
   "sched.jobs.admin.dual-control.title": {
     "en": "4a848357fc83f6c6",
     "text": "انتهاء صلاحية موافقات الشخصين"
@@ -182,6 +198,14 @@
   "sched.jobs.hardware-tokens.rebuild-index.describe": {
     "en": "bbcb6fbdb123f2c7",
     "text": "يعيد كتابة سجل الرموز المادية ومخزوني OATH وYubiKey OTP من الرموز الموجودة على إدخالات الأشخاص، وهي المرجع: يُشغَّل يدويًا بعد الاستعادة أو عندما يخالف فهرسٌ إدخالًا."
+  },
+  "sched.jobs.identity-assurance.evidence-retention.title": {
+    "en": "001f9c55779b5729",
+    "text": "الاحتفاظ بأدلة التحقق من الهوية"
+  },
+  "sched.jobs.identity-assurance.evidence-retention.describe": {
+    "en": "a3f4501f7515c6ab",
+    "text": "تحذف الأدلة (أرقام المستندات والجهات المصدرة والأرقام التسلسلية وتفاصيل سجل أو كفيل) من كل تحقق من الهوية أقدم من oauth2.idaEvidenceRetentionDays، مع الإبقاء على إطار الثقة ومستوى الضمان والوقت والعملية والمطالبات المتحقق منها، وتدقّق كل شخص. لا تقرأ إلا صفوف فهرس الأدلة المستحقة، ولا تقرأ الدليل أبدًا، إلا شريحة من الحاملين في كل تشغيل حتى تُسجَّل التحققات السابقة للفهرس."
   },
   "sched.jobs.keys.credential-signer-rotate.title": {
     "en": "1b6cffa22d5fa379",

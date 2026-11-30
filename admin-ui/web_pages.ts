@@ -69,6 +69,7 @@ import LdapPage = require('../ldap/web_ldap');
 import ListenersPage = require('./web_listeners');
 import MalwareScanPage = require('./web_malware_scan');
 import CspReportsPage = require('./web_csp_reports');
+import AccountReviewPage = require('./web_account_review');
 import MailPage = require('./web_mail');
 import MailOutboxPage = require('./web_mail_outbox');
 import ApprovalsPage = require('./web_approvals');
@@ -874,6 +875,9 @@ const PAGES: WebPage[] = [
     operation: '/admin-api/malware-scanning', render: MalwareScanPage.render },
   { path: '/admin/csp-reports', title: 'CSP reports',
     operation: '/admin-api/csp-reports', render: CspReportsPage.render },
+  { path: '/admin/account-review', title: 'Account review',
+    operation: '/admin-api/account-review',
+    render: AccountReviewPage.render },
   { path: '/admin/listeners', title: 'Listeners',
     operation: '/admin-api/listeners', render: ListenersPage.render },
   { path: '/admin/logout', title: 'Sign-out',

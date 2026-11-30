@@ -14824,6 +14824,45 @@ module's header argues the design; what a maintainer needs beside it:
 
 `tests/credential_expiry_mail.js` holds it in process.
 
+### Retention: evidence expires, accounts flagged (ASVS 5.0.0 14.2.7, rcbj 2026-11-30)
+
+Two modules, each a library on `credential_expiry.ts`'s pattern — an index
+store per realm on demand in `sts_minted_index`, kept by `entry_observer.ts`'s
+`watch()` and the one write that bypasses it, and a cluster job that reads the
+index, never the directory, except a one-time backfill slice a run. Their
+headers argue the design; what a maintainer needs beside them:
+
+- **`ida_evidence_retention.ts`**: `identity_assurance.evidenceDue`, one row
+  per person whose verifications still hold evidence, filed under the day of
+  the OLDEST such verification and its month and year (`v:`, `m:`, `y:`,
+  never before `FLOOR_DAY`), so a run covers every day from the floor to the
+  cutoff with whole years, then months, then days. `IdentityAssurance.store()`
+  tells it of every write through `require.cache` (`tellRetention()`): the
+  credential hook it writes through does not reach `noteAccountChange()`.
+  **What is removed is `verification.evidence`, whole**, by
+  `IdentityAssurance.expireEvidence()`, which argues it from IDA section 5.1:
+  the record keeps its framework, level, time, process and claims and gains
+  `evidenceRemoved`, so `assuranceOf()`, `releasable()` and `announce()`
+  answer as before. `oauth2.idaEvidenceRetentionDays` (730; 0 keeps).
+- **`account_review.ts`**: `account_review.activity`, one row per person
+  keyed by subject — last sign-in with its `basis`, when tracking began,
+  when disabled, service account — filed by day (`a:` or `x:`) with a month
+  hint row per month (`$am$…`, `$xm$…`) that a page reads first. The last
+  sign-in comes from `admin_stats.recordAuthentication()` (`require.cache`,
+  at most one write a person a day); everything else from the watcher on
+  `uid`, `pwdAccountLockedTime`, `stsServiceAccount`. `pwdAccountLockedTime`
+  is the constant administrative lock, so when it was set is this index's.
+  **The delete job counts a row not observed signing in from the later of
+  its `last` and `tracked`**, so the backfill cannot make anybody due on
+  upgrade, and it deletes through `usersAction({ action: 'delete' })` with
+  `via: 'job'` (#1613's clean-up, the two refusals, `user.delete` rows).
+  `account.dormantAfterDays` (365), `account.disabledReviewAfterDays` (90),
+  `account.deleteDormantAfterDays` (0, off). Directory → Account review and
+  `GET /admin-api/account-review` (rule 7: no control but the settings).
+
+Codes `STS-RETAIN-0001..0008`. `tests/ida_evidence_retention.js` and
+`tests/account_review.js` hold them in process.
+
 `tests/mail.js` holds all of it in process, including SMTP against a real
 `smtp-server` with STARTTLS and DKIM. `tests/protocol/sts_mail.js` drives it
 over HTTP into the Mailpit the compose stack runs. docs/v1.2.0/mail.md is the

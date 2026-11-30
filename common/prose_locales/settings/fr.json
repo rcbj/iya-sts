@@ -411,6 +411,30 @@
     "en": "ee9334d5a57de03e",
     "text": "Ajoute preload à Strict-Transport-Security, que seul le mode produit envoie, afin que le nom d'hôte puisse être soumis à la liste de préchargement des navigateurs sur hstspreload.org. Le préchargement engage tout le domaine enregistrable et chaque sous-domaine à utiliser HTTPS dans tous les navigateurs, et quitter la liste prend des mois. Envoyé seulement tant que Appliquer HSTS aux sous-domaines est activé."
   },
+  "account.dormantAfterDays|label": {
+    "en": "a21ed6156e1ab65c",
+    "text": "Un compte est inactif après (jours sans connexion)"
+  },
+  "account.dormantAfterDays|description": {
+    "en": "a42db28ba485c1f7",
+    "text": "Directory > Account review liste une personne qui ne s’est pas connectée depuis ce nombre de jours. Une personne que ce service n’a pas vue se connecter depuis qu’il enregistre les connexions est comptée depuis sa dernière connexion multifacteur ou sa création, et la liste indique laquelle. Lister ne supprime rien."
+  },
+  "account.disabledReviewAfterDays|label": {
+    "en": "638fcd21cc44399f",
+    "text": "Un compte désactivé est examiné après (jours)"
+  },
+  "account.disabledReviewAfterDays|description": {
+    "en": "40deed9aa32dddce",
+    "text": "Directory > Account review liste un compte désactivé depuis plus de ce nombre de jours. Un compte désactivé avant que ce service n’enregistre la date est compté à partir du moment où il a commencé à le faire. Lister ne supprime rien."
+  },
+  "account.deleteDormantAfterDays|label": {
+    "en": "0bd005d4f1e2c17a",
+    "text": "Supprimer un compte listé après (jours supplémentaires)"
+  },
+  "account.deleteDormantAfterDays|description": {
+    "en": "e17ce8bdda82c5c4",
+    "text": "0, la valeur par défaut, ne supprime jamais personne. Au-dessus de 0, une tâche quotidienne supprime un compte resté sur la liste des inactifs ou des désactivés ce nombre de jours de plus, par la même suppression qu’un administrateur (ses groupes, rôles et sessions partent avec lui), jamais un compte de service, l’administrateur d’amorçage ni le dernier détenteur d’un rôle de console, et audite chacune. Le temps antérieur à l’enregistrement des connexions par ce service n’est pas compté."
+  },
   "cspReports.forwardUrl|label": {
     "en": "74e7e76b0277e92e",
     "text": "Transférer les rapports de violation CSP à"
@@ -4218,6 +4242,14 @@
   "oauth2.idaAutomaticVerifications|description": {
     "en": "6381e314e34a5240",
     "text": "ACTIVÉ, la valeur par défaut : une connexion par portefeuille avec un justificatif émis par ce domaine enregistre une vérification electronic_record des revendications divulguées avec lesquelles l’entrée de la personne concorde, et une connexion par certificat client une vérification electronic_signature de celles du sujet, chacune remplaçant la précédente, sous le premier de oauth2.idaTrustFrameworks. DÉSACTIVÉ, seul ce qu’un administrateur enregistre est publié comme verified_claims."
+  },
+  "oauth2.idaEvidenceRetentionDays|label": {
+    "en": "cbbaf32020b58297",
+    "text": "Conserver les preuves de vérification d’identité pendant (jours)"
+  },
+  "oauth2.idaEvidenceRetentionDays|description": {
+    "en": "b9bb6f680ffd7aa3",
+    "text": "Durée de conservation des preuves de la vérification d’identité d’une personne après l’heure de la vérification : les détails du document, de l’enregistrement, du garant ou de la signature, dont les numéros de document et de série. Une tâche quotidienne les supprime ensuite, en conservant le cadre de confiance, le niveau d’assurance, l’heure, le processus et les claims vérifiés, de sorte que ce qui est remis à une partie de confiance ne change pas, et audite chaque personne. 0 conserve les preuves aussi longtemps que l’enregistrement."
   },
   "pki.crlLifetimeMinutes|label": {
     "en": "d97fab4aaf495d26",

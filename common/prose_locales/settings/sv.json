@@ -411,6 +411,30 @@
     "en": "ee9334d5a57de03e",
     "text": "Lägger till preload i Strict-Transport-Security, som bara produktläget skickar, så att värdnamnet kan skickas in till webbläsarnas förladdningslista på hstspreload.org. Förladdning binder hela den registrerbara domänen och varje underdomän till HTTPS i alla webbläsare, och att lämna listan tar månader. Skickas bara medan Tillämpa HSTS på underdomäner är på."
   },
+  "account.dormantAfterDays|label": {
+    "en": "a21ed6156e1ab65c",
+    "text": "Ett konto är vilande efter (dagar utan inloggning)"
+  },
+  "account.dormantAfterDays|description": {
+    "en": "a42db28ba485c1f7",
+    "text": "Directory > Account review listar en person som inte har loggat in på så många dagar. En person som tjänsten inte har sett logga in sedan den började registrera inloggningar räknas från sin senaste flerfaktorsinloggning eller när kontot skapades, och listan säger vilket. Att lista tar inte bort något."
+  },
+  "account.disabledReviewAfterDays|label": {
+    "en": "638fcd21cc44399f",
+    "text": "Ett inaktiverat konto granskas efter (dagar)"
+  },
+  "account.disabledReviewAfterDays|description": {
+    "en": "40deed9aa32dddce",
+    "text": "Directory > Account review listar ett konto som har varit inaktiverat i mer än så många dagar. Ett konto som inaktiverades innan tjänsten registrerade när räknas från när den började göra det. Att lista tar inte bort något."
+  },
+  "account.deleteDormantAfterDays|label": {
+    "en": "0bd005d4f1e2c17a",
+    "text": "Ta bort ett listat konto efter ytterligare (dagar)"
+  },
+  "account.deleteDormantAfterDays|description": {
+    "en": "e17ce8bdda82c5c4",
+    "text": "0, standardvärdet, tar aldrig bort någon. Över 0 tar ett dagligt jobb bort ett konto som har stått på listan över vilande eller inaktiverade konton så många dagar till, genom samma borttagning som en administratör använder (dess grupper, roller och sessioner följer med), aldrig ett tjänstekonto, bootstrap-administratören eller den sista innehavaren av en konsolroll, och granskar var och en. Tid innan tjänsten registrerade inloggningar räknas inte."
+  },
   "cspReports.forwardUrl|label": {
     "en": "74e7e76b0277e92e",
     "text": "Vidarebefordra rapporter om CSP-överträdelser till"
@@ -4218,6 +4242,14 @@
   "oauth2.idaAutomaticVerifications|description": {
     "en": "6381e314e34a5240",
     "text": "PÅSLAGET, standardvärdet: en plånboksinloggning med en autentiseringsuppgift som den här sfären utfärdat registrerar en electronic_record-verifiering av de röjda anspråk som personens post överensstämmer med, och en inloggning med klientcertifikat en electronic_signature-verifiering av subjektets, var och en ersätter sin föregående, under det första av oauth2.idaTrustFrameworks. AVSTÄNGT släpps endast det som en administratör registrerar som verified_claims."
+  },
+  "oauth2.idaEvidenceRetentionDays|label": {
+    "en": "cbbaf32020b58297",
+    "text": "Behåll bevis för identitetsverifiering i (dagar)"
+  },
+  "oauth2.idaEvidenceRetentionDays|description": {
+    "en": "b9bb6f680ffd7aa3",
+    "text": "Hur länge beviset för en persons identitetsverifiering behålls efter verifieringens tidpunkt: uppgifterna om dokument, post, borgensman eller signatur, däribland dokument- och serienummer. Ett dagligt jobb tar sedan bort det och behåller förtroenderamverk, tillitsnivå, tidpunkt, process och de verifierade anspråken, så att det som en förlitande part får inte ändras, och granskar varje person. 0 behåller beviset lika länge som posten."
   },
   "pki.crlLifetimeMinutes|label": {
     "en": "d97fab4aaf495d26",

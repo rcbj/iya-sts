@@ -3821,6 +3821,23 @@ function noteKnownIdentity(name, how) {
  *   and `sub`
  * @returns the record, or null for an empty identity
  */
+// A person's sign-in told to the account review index, when it is loaded
+// (recordAuthentication(), above the call). Never throws.
+function noteSignInForReview(username, subject) {
+  log.debug("Entering noteSignInForReview().");
+  try {
+    const loaded = require.cache[require.resolve('./account_review')];
+    const review = loaded && loaded.exports;
+    if (review && typeof review.noteSignIn === 'function') {
+      review.noteSignIn(username, subject);
+    }
+  } catch (e) {
+    log.debug("Caught in noteSignInForReview(): " +
+              ((e && e.message) || e));
+  }
+  log.debug("Leaving noteSignInForReview().");
+}
+
 function recordAuthentication(detail) {
   log.debug("Entering recordAuthentication().");
   const info = detail || {};
@@ -3993,6 +4010,14 @@ function recordAuthentication(detail) {
   // declined to create, and in a process with no directory.
   const subject = claimText(info.sub) ||
     (record.isClient ? '' : subjectForName(identity.key));
+  // THE LAST SIGN-IN, FOR THE DORMANT ACCOUNT LIST (ASVS 5.0.0 14.2.7):
+  // `common/account_review.ts` keeps it per person, at most a write a day.
+  // Read out of `require.cache` and never required — it is loaded with the
+  // stack, long after this file — so a process without it records nothing
+  // there. Never in the way of the authentication.
+  if (!record.isClient && subject) {
+    noteSignInForReview(identity.key, subject);
+  }
   family.count++;
   family.methods[method] = (family.methods[method] || 0) + 1;
   family.lastAt = now;

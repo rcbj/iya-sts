@@ -1351,6 +1351,19 @@ XACML attributes; [Fine-grained authorization](fga.md#the-console-and-the-api)
 walks through both. [Applications](applications.md) documents the page,
 `/admin/applications/new`, the schema and CORS.
 
+### Account review — `/admin/account-review`
+
+The people of the realm who have not signed in for
+`account.dormantAfterDays` (365 days) and the accounts disabled for more than
+`account.disabledReviewAfterDays` (90 days), on two tabs of one list, a page at
+a time. Each row links to the person's page, where you decide what to do, and
+says when they were last seen and what that time is: an observed sign-in, a
+multi-factor sign-in recorded before 1.2.0, or the account's creation. Listing
+changes nothing. The optional delete, `account.deleteDormantAfterDays`, is off
+(0) by default; the page's settings turn it on. `GET
+/admin-api/account-review` answers the same page. See
+[Data classification](data-classification.md#retention).
+
 ### Hardware tokens — `/admin/hardware-tokens`, and OpenPGP keys — `/admin/openpgp`
 
 The registers of what people carry, filed under Directory because each is

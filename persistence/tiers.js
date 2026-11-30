@@ -475,6 +475,10 @@ const CELL_MINTED = [
   // When each certificate a person holds expires, and which reminder steps
   // they were told at (#2247): somebody's, beside their entry in this cell.
   'credential_expiry.due',
+  // When a person's oldest identity-verification evidence was verified,
+  // and when they last signed in or were disabled (ASVS 5.0.0 14.2.7):
+  // somebody's, beside their entry in this cell.
+  'identity_assurance.evidenceDue', 'account_review.activity',
   'gnap.approvers', 'gnap.continuations', 'gnap.grants', 'gnap.instances',
   'gnap.interactions', 'gnap.manageHandles', 'gnap.manageValues',
   'gnap.movedGrants', 'gnap_monitor.counters', 'gnap.spend', 'gnap.tokens',

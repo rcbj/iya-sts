@@ -4495,8 +4495,12 @@ class AdminActions {
         'realm, and nobody would be left to grant it. Grant it to ' +
         'somebody else first.'] });
     }
+    // `job`: `common/account_review.ts`'s optional delete of a dormant or
+    // disabled account (ASVS 5.0.0 14.2.7), which comes through this door
+    // so every refusal and clean-up here is its too.
     const removed = ldap.deletePerson(dn, { door: ctx.via === 'api'
-      ? 'POST /admin-api/users/delete' : 'the admin console' });
+      ? 'POST /admin-api/users/delete'
+      : (ctx.via === 'job' ? 'a scheduler job' : 'the admin console') });
     if (!removed || !removed.ok) {
       const code = errorCodes.codeOf(removed) || 'STS-LDAP-0013';
       const reason = String((removed && removed.reason) || '');

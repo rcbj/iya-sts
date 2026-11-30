@@ -1533,6 +1533,19 @@ class ProtocolStack {
     // load, before the minted rows are restored.
     this.build('common/credential_expiry', require('./credential_expiry'),
                'CredentialExpiry');
+    // 18j-vi-e. RETENTION (ASVS 5.0.0 14.2.7): identity-verification
+    // evidence expires, and dormant and disabled accounts are flagged. Two
+    // libraries that register their scheduler jobs and their entry-observer
+    // watchers when built, and no route — 18j-vi-d's placement and reason.
+    // Each reaches the directory (and the console's actions, the audit log)
+    // LAZILY, at run time; their stores are declared at load, before the
+    // minted rows are restored. `identity_assurance.ts` and
+    // `admin_stats.js` find them in `require.cache`, so nothing requires
+    // them earlier.
+    this.build('common/ida_evidence_retention',
+               require('./ida_evidence_retention'), 'IdaEvidenceRetention');
+    this.build('common/account_review', require('./account_review'),
+               'AccountReview');
     // 18j-vii. AUDIT EXPORT (#641): a library that registers its per-process
     // job when built, and no route. Here, with the scheduler in hand, and
     // before the management API spreads its operations. Requiring

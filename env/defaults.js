@@ -240,6 +240,7 @@ var config = {
     maxRequestedClaims: 64,                        // Claims one claims request may name
     idaTrustFrameworks: "urn:sts:local",           // Identity Assurance trust frameworks
     idaAutomaticVerifications: true,               // Sign-ins record an identity verification
+    idaEvidenceRetentionDays: 730,                 // Keep identity-verification evidence for (days)
     accessTokenTtlS: 3600,                         // Access token lifetime (s)
     idTokenTtlS: 3600,                             // ID Token lifetime (s)
     refreshTokenTtlS: 86400,                       // Refresh token lifetime (s)
@@ -335,8 +336,11 @@ var config = {
 
   // --- Web security ----------------------------------------------------
   account: {
-    writeWindowS: 600, // Account write window (seconds)
-    burstWindowS: 10   // Account burst window (seconds)
+    writeWindowS: 600,           // Account write window (seconds)
+    burstWindowS: 10,            // Account burst window (seconds)
+    dormantAfterDays: 365,       // An account is dormant after (days without a sign-in)
+    disabledReviewAfterDays: 90, // A disabled account is reviewed after (days)
+    deleteDormantAfterDays: 0    // Delete a listed account after a further (days)
   },
 
   // --- Persistence -----------------------------------------------------

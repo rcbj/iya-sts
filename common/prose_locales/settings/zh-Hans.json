@@ -411,6 +411,30 @@
     "en": "ee9334d5a57de03e",
     "text": "在 Strict-Transport-Security 中添加 preload(仅产品模式发送该标头),以便可以在 hstspreload.org 将主机名提交到浏览器的预加载列表。预加载会使整个可注册域及其每个子域在所有浏览器中都只能使用 HTTPS,而退出该列表需要数月。仅在“对子域应用 HSTS”开启时发送。"
   },
+  "account.dormantAfterDays|label": {
+    "en": "a21ed6156e1ab65c",
+    "text": "帐户在多少天未登录后变为休眠"
+  },
+  "account.dormantAfterDays|description": {
+    "en": "a42db28ba485c1f7",
+    "text": "Directory > Account review 列出这么多天未登录的人员。自本服务开始记录登录以来从未见其登录的人员，从其最后一次多因素登录或创建时起计算，列表会说明是哪一种。列出不会删除任何内容。"
+  },
+  "account.disabledReviewAfterDays|label": {
+    "en": "638fcd21cc44399f",
+    "text": "已停用帐户在多少天后复核"
+  },
+  "account.disabledReviewAfterDays|description": {
+    "en": "40deed9aa32dddce",
+    "text": "Directory > Account review 列出停用超过这么多天的帐户。在本服务记录停用时间之前就已停用的帐户，从开始记录时起计算。列出不会删除任何内容。"
+  },
+  "account.deleteDormantAfterDays|label": {
+    "en": "0bd005d4f1e2c17a",
+    "text": "再过多少天后删除列出的帐户"
+  },
+  "account.deleteDormantAfterDays|description": {
+    "en": "e17ce8bdda82c5c4",
+    "text": "0（默认值）从不删除任何人。大于 0 时，每日作业会删除在休眠或停用列表中再停留这么多天的帐户，使用与管理员相同的删除操作（其组、角色和会话一并移除），从不删除服务帐户、引导管理员或控制台角色的最后一位持有人，并逐一审计。本服务开始记录登录之前的时间不计入。"
+  },
   "cspReports.forwardUrl|label": {
     "en": "74e7e76b0277e92e",
     "text": "将 CSP 违规报告转发到"
@@ -4218,6 +4242,14 @@
   "oauth2.idaAutomaticVerifications|description": {
     "en": "6381e314e34a5240",
     "text": "打开（默认值）：使用此领域签发的凭证进行的钱包登录，会为此人条目所认同的已披露声明记录一项 electronic_record 验证；客户端证书登录则为主体的声明记录一项 electronic_signature 验证；每项都替换其上一项，并依据 oauth2.idaTrustFrameworks 中的第一个框架记录。关闭时，只有管理员记录的内容才会作为 verified_claims 发布。"
+  },
+  "oauth2.idaEvidenceRetentionDays|label": {
+    "en": "cbbaf32020b58297",
+    "text": "身份验证证据保留天数"
+  },
+  "oauth2.idaEvidenceRetentionDays|description": {
+    "en": "b9bb6f680ffd7aa3",
+    "text": "个人身份验证的证据在验证时间之后保留多久：文件、记录、担保人或签名的详细信息，包括文件编号和序列号。之后每日作业将其删除，保留信任框架、保证级别、时间、过程和已验证的声明，因此依赖方获得的内容不变，并对每个人进行审计。0 表示证据与记录保留同样长的时间。"
   },
   "pki.crlLifetimeMinutes|label": {
     "en": "d97fab4aaf495d26",
