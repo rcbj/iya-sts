@@ -3840,14 +3840,31 @@ but what the browser sees is now an ASSERTION for every name:
   Sign In), and draws `authn.login.noPasskeyUsePassword` under the
   passwordless box in product.
 
-**AND A CODE NEVER FOLLOWS A PASSWORDLESS STEP.** The step used to carry
-`alternate`, `email` and `backup` like a second-factor step, so a holder
-who also held an app was offered *use a code instead* — whose finisher
-builds `amr` on a `pwd` nobody typed, a sign-in on the code alone — and the
-links told a stranger what else the person held. They are not minted for a
-passwordless step in any mode, and `stepProblem()` refuses a `totp` or
-`backup-code` page for one (`STS-AUTHN-0638`).
-`tests/passkey_first_use_product.js` holds all of it.
+**AND A ONE-TIME CODE NEVER FOLLOWS A PASSWORDLESS STEP.** The step used
+to carry `alternate`, `email` and `backup` like a second-factor step, so a
+holder who also held an app was offered *use a code instead* — whose
+finisher builds `amr` on a `pwd` nobody typed, a sign-in on the code alone —
+and the links told a stranger what else the person held. `alternate` and
+`email` are not minted for a passwordless step in any mode, and
+`stepProblem()` and `codeStepOf()` refuse the `totp` page and act for one
+(`STS-AUTHN-0638`).
+
+**A RECOVERY CODE MAY, FOR A PERSON WITH NO PASSWORD (rcbj on #2331).**
+`backup` is `passwordlessRecoveryOffered()` on every passwordless step —
+the realm's answer only, set after `narrowStep()` (whose per-person
+narrowing a decoy could not copy) and on the decoy alike — and the
+`backup-code` page is drawn for every such step with no counts.
+`mfaBackupCodeAct()` refuses a decoy step (`0206`), a person who holds a
+password (`STS-AUTHN-0639`: they give the code after it) and a person the
+passkey policy refuses the recovery-code door, before any code is compared
+(`recoveryCodeCost()` pays a set's scrypt comparisons anyway), each with
+`genericPasskeyRefusal()`; a wrong code is refused the same way at a
+passwordless step. A right one from a person with no password is spent and
+`finishBackupCode()` starts the session on it ALONE: `amr ["otp"]`,
+`acr "1"` — no `pwd`, no `mfa`. It is still a recovery door, so #724's
+question decides the session: under `not-weaker` it is the passkey
+enrolment step. `tests/passkey_first_use_product.js` holds all of it
+(section 8 the recovery code).
 
 ## AFTER AN ACCOUNT RECOVERY, A PASSKEY FIRST (#724, 2026-10-19)
 

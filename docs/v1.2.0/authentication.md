@@ -1632,11 +1632,22 @@ be changed with `POST /admin-api/config/set`.
   still tells apart: a holder whose account is disabled, who must give a
   second factor, or whose passkeys the policy refuses is told so before the
   ceremony, as before.
-* **A code never follows a passkey used alone.** The passwordless step
-  offers no one-time code, recovery code or emailed factor in its place,
-  and refuses one posted against it (`STS-AUTHN-0638`): each is a second
-  factor, and following a passkey that stood in for the password it would
-  have been the only one.
+* **A one-time code never follows a passkey used alone.** The passwordless
+  step offers no authenticator-app code or emailed factor in its place, and
+  refuses a one-time code posted against it (`STS-AUTHN-0638`): each is a
+  second factor, and following a passkey that stood in for the password it
+  would have been the only one.
+* **A recovery code may, for a person who holds no password.** Every
+  passwordless step offers *use a recovery code* alike, a decoy's included,
+  and its page shows no count. A person with no password who gives a right
+  code there is signed in on the code alone: `amr ["otp"]`, `acr "1"`, never
+  `pwd` and never `mfa`, and the code is spent. It is a recovery door, so
+  the passkey policy's `recoveryAssurance` decides what follows (under
+  `not-weaker`, the product default, registering a new passkey). A wrong
+  code, a code at a decoy step, and a code from a person who holds a
+  password (`STS-AUTHN-0639`; they give it after their password, as before)
+  are refused in the words a passkey that did not verify gets, and nothing
+  is spent.
 * **A disabled account is refused everywhere, not only at the password.** The
   lock is `pwdAccountLockedTime`, which LDAP tooling already understands, and
   it is enforced more widely than the draft requires, which is the safe

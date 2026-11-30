@@ -773,6 +773,8 @@ const pendingMfa = realms.map({ persist: 'authn.pendingMfa', retain: 'age',
 // per process.
 const DECOY_ID_LENGTHS = [16, 20, 32, 64];
 let decoyProcessKey: Buffer | null = null;
+// A hash of a recovery code nobody holds, for `recoveryCodeCost()`.
+let decoyRecoveryHash = '';
 // change id -> { authn, username, secondFactor, expires }. A password that must
 // be changed before the sign-in it opened goes any further (2026-09-13). A
 // store of its own rather than a `factor` on the one above: that register is
@@ -14188,12 +14190,20 @@ class Authn {
       return { problem: { code: 'STS-AUTHN-0019',
         why: Sentence.say('refusals.authn.stepExpired') } };
     }
-    // A CODE IS NEVER WHAT FOLLOWS A PASSWORDLESS STEP (2026-11-30): the step
-    // draws no link to one (`finishPasswordSignIn()`), and a link that is not
-    // drawn is still a URL — a one-time or recovery code posted against a
-    // passkey's step would sign the person in on the code alone, with an
-    // `amr` claiming the password nobody typed.
-    if ((page === 'totp' || page === 'backup-code') && step.passwordless) {
+    // A ONE-TIME CODE IS NEVER WHAT FOLLOWS A PASSWORDLESS STEP
+    // (2026-11-30): the step draws no link to one (`finishPasswordSignIn()`),
+    // and a link that is not drawn is still a URL — a code posted against a
+    // passkey's step signed the person in on the code alone, with an `amr`
+    // claiming the password nobody typed. A RECOVERY CODE is the one way
+    // round a passkey used alone (rcbj on #2331), for a person who holds no
+    // password; its page is drawn for every passwordless step alike, whoever
+    // holds what, and `mfaBackupCodeAct()` decides.
+    if (page === 'backup-code' && step.passwordless) {
+      log.debug("Leaving Authn.stepProblem(). The recovery-code page of a " +
+                "passwordless step.");
+      return { step: step };
+    }
+    if (page === 'totp' && step.passwordless) {
       log.info('authn: a ' + page + ' screen was asked for a passwordless ' +
                'step of "' + step.username + '". Refused.');
       log.debug("Leaving Authn.stepProblem(). A code after a passkey alone.");
@@ -14346,7 +14356,10 @@ class Authn {
       // a code may have been spent since the step was minted. WHICH
       // MECHANISM it stands in for, as a kind (#539: a phrase dropped into a
       // sentence does not decline in most of the page's languages).
-      const status = credentials.mechanismsFor(step.username).backupCodes ||
+      // NO COUNTS ON A PASSWORDLESS STEP (ASVS 5.0.0 6.3.8): they would
+      // tell whoever typed a name whether its person holds codes.
+      const status = (!step.passwordless &&
+                      credentials.mechanismsFor(step.username).backupCodes) ||
                      { remaining: 0, total: 0 };
       const factor = String(step.factor || '');
       view.backup = {
@@ -17041,12 +17054,13 @@ class Authn {
         // person does not have.
         // Under a demand for a key there is no other mechanism to offer.
         // NOR ON A PASSWORDLESS STEP (ASVS 5.0.0 6.3.8, 2026-11-30), here and
-        // in `email` and `backup` below: a one-time code, a recovery code
-        // and an emailed factor are never a first factor (their finishers
-        // say so, and build `amr` on a `pwd` nobody typed), so a link to one
-        // from a passkey used in place of a password was a sign-in on that
-        // code alone claiming two factors — and, drawn only for a person who
-        // holds one, it told a stranger who holds a passkey and what else.
+        // in `email` below: a one-time code and an emailed factor are never
+        // a first factor (their finishers build `amr` on a `pwd` nobody
+        // typed), so a link to one from a passkey used in place of a
+        // password was a sign-in on that code alone claiming two factors —
+        // and, drawn only for a person who holds one, it told a stranger who
+        // holds a passkey and what else. The recovery code is the exception
+        // (rcbj on #2331), set for every passwordless step alike below.
         alternate: passwordless || record.forceKey ||
                    riskFactor === 'security-key' ? ''
           : (factor === 'webauthn' && enrolled.oneTimeCode) ? 'totp'
@@ -17095,6 +17109,15 @@ class Authn {
         expires: Date.now() + this.mfaStepTtlMs()
       });
       this.narrowStep(pendingMfa.get(mfaId));
+      // THE RECOVERY CODE ON A PASSWORDLESS STEP (rcbj on #2331): offered
+      // on every such step alike, after the narrowing, which reads this
+      // person's policies and codes and so would draw it for some holders
+      // and not others — what a decoy step could not copy.
+      if (passwordless) {
+        const minted = pendingMfa.get(mfaId);
+        minted.backup = this.passwordlessRecoveryOffered();
+        pendingMfa.set(mfaId, minted);
+      }
       pendingMfa.forEach(function (v, k) {
         if (v.expires < Date.now()) pendingMfa.delete(k);
       });
@@ -17764,7 +17787,8 @@ class Authn {
     pendingMfa.set(mfaId, {
       authn: record, username: username,
       challenge: stsCrypto.randomBytes(32).toString('base64url'),
-      factor: 'webauthn', alternate: '', email: '', backup: false,
+      factor: 'webauthn', alternate: '', email: '',
+      backup: this.passwordlessRecoveryOffered(),
       passwordless: true, risk: undefined, riskKey: false,
       mfaAllowed: [], thenEnrol: false, atSignIn: true, decoy: true,
       expires: Date.now() + this.mfaStepTtlMs()
@@ -17787,6 +17811,45 @@ class Authn {
     log.debug("Entering Authn.genericPasskeyRefusal().");
     this.stepRefused(res, Sentence.say('refusals.authn.passkeyNotAccepted'));
     log.debug("Leaving Authn.genericPasskeyRefusal().");
+  }
+
+  // WHETHER A PASSWORDLESS STEP OFFERS A RECOVERY CODE (rcbj on #2331):
+  // the realm's answer alone — recovery codes offered at all — so every
+  // passwordless step, a holder's or a decoy's, draws the same link.
+  private passwordlessRecoveryOffered(): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Authn.passwordlessRecoveryOffered().");
+    const out = !!require('../common/backup_codes').offered();
+    log.debug("Leaving Authn.passwordlessRecoveryOffered(). " + out);
+    return out;
+  }
+
+  // THE COST OF COMPARING A CODE AGAINST A SET, PAID WHERE NONE IS COMPARED
+  // (a recovery code refused at a passwordless step before any is read): one
+  // scrypt comparison per code of a set this realm issues, against a hash of
+  // a code nobody holds, made once per process. What comes out is ignored.
+  private async recoveryCodeCost(presented: string): Promise<void> {
+    const { log } = this.deps;
+    log.debug("Entering Authn.recoveryCodeCost().");
+    const codes = require('../common/backup_codes');
+    try {
+      if (!decoyRecoveryHash) {
+        decoyRecoveryHash = String(await codes.hashAsync(
+          codes.generateCode()));
+      }
+      const count = Number((codes.settings() || {}).count) || 10;
+      const all: Array<Promise<boolean>> = [];
+      for (let i = 0; i < count; i += 1) {
+        all.push(codes.matchesHashAsync(presented, decoyRecoveryHash));
+      }
+      await Promise.all(all);
+    } catch (e) {
+      // The cost is a courtesy to the timing; failing to pay it refuses
+      // nothing and changes no answer.
+      log.debug("Caught in Authn.recoveryCodeCost(): " +
+                ((e && e.message) || e));
+    }
+    log.debug("Leaving Authn.recoveryCodeCost().");
   }
 
   // WHETHER A FAILED PASSKEY ASSERTION AT THIS STEP IS ANSWERED WITH ONE
@@ -19414,6 +19477,12 @@ class Authn {
       log.debug('Leaving the recovery code endpoint. Refused: ' +
                 verdict.reason + '.');
       log.debug("Leaving Authn.finishBackupCode().");
+      // AT A PASSWORDLESS STEP the reason is not shown: the step is one a
+      // stranger can mint by typing a name, so "you hold no codes" and
+      // "that one is used" would describe somebody else's account.
+      if (step.passwordless) {
+        return this.genericPasskeyRefusal(res);
+      }
       return this.stepRefused(res, verdict.detail);
     }
     // Not awaited, for finishTotp()'s reason.
@@ -19461,10 +19530,16 @@ class Authn {
     // value, and downgrading to `1` would claim ONE factor when two were
     // checked. The audit row and `/admin/sessions` say which mechanism it was.
     //
-    // There is no passwordless branch and there cannot be: a recovery code is
-    // never a first factor, so the first factor's `amr` is always in the list.
-    // never a first factor, so `pwd` is always in the list.
-    const amr = this.firstAmrOf(step).concat(['otp']);
+    // **THE PASSWORDLESS BRANCH (rcbj on #2331)**: a person who holds no
+    // password, at the step their passkey would have answered, signs in on
+    // the recovery code ALONE — `amr ["otp"]` and `acr "1"`, one factor,
+    // never a `pwd` nobody typed and never `mfa`. It is still a recovery
+    // door: the recovery question `startSessionHere()` asks (#724) decides
+    // what that session may be. Otherwise a recovery code follows a first
+    // factor, whose `amr` is always in the list.
+    const amr = step.passwordless ? ['otp']
+      : this.firstAmrOf(step).concat(['otp']);
+    const acr = step.passwordless ? '1' : 'mfa';
     // A RECOVERY CODE IS A RECOVERY DOOR, AND IT IS RECORDED ON THE ENTRY
     // (2026-11-14, found by #444's D12) — see noteRecoveryDoor().
     this.noteRecoveryDoor(step.username, 'recovery-code');
@@ -19479,7 +19554,7 @@ class Authn {
                    request: req, risk: step.risk,
                    application: String(step.authn.application || ''),
                    credential: { kind: 'backup-code' } };
-    const started = this.startSession(res, step.username, amr, 'mfa',
+    const started = this.startSession(res, step.username, amr, acr,
                                       step.authn.protocol, said);
     if (this.refusedSession(res, base, step.authn, step.username, started,
                             said)) {
@@ -20277,9 +20352,10 @@ class Authn {
       log.debug("Leaving Authn.codeStepOf(). A key was demanded.");
       return null;
     }
-    // A code never follows a passkey used alone: `stepProblem()`'s refusal
-    // (STS-AUTHN-0638), at the act as well as at the page.
-    if (step.passwordless) {
+    // A one-time code never follows a passkey used alone: `stepProblem()`'s
+    // refusal (STS-AUTHN-0638), at the act as well as at the page. A
+    // recovery code may (`mfaBackupCodeAct()`).
+    if (step.passwordless && what !== 'a recovery code') {
       log.info('authn: ' + what + ' was posted against a passwordless ' +
                'step of "' + step.username + '". Refused.');
       errorCodes.mark(res, 'STS-AUTHN-0638');
@@ -20412,6 +20488,43 @@ class Authn {
       this.stepRefused(res, allowed.said || allowed.detail, 429);
       log.debug('Leaving Authn.mfaBackupCodeAct(). Rate limited.');
       return;
+    }
+    // A RECOVERY CODE IN PLACE OF A PASSKEY USED ALONE (rcbj on #2331):
+    // only for a person who holds no password, and refused for anybody
+    // else exactly as a passkey that did not verify is — a decoy step (the
+    // name holds no passkey), a person with a password (they give the code
+    // after it, as always) — with what it was on the audit row only. No
+    // code is compared, so none is spent; the comparisons a set costs are
+    // made anyway, so the answer does not come back sooner.
+    if (step.passwordless) {
+      // And where the passkey policy refuses this person the recovery-code
+      // door (#724's `operator-only`), refused here too, before a code is
+      // spent on a session that would then be refused.
+      const door = step.decoy ? null : this.deps.passkeyPolicy
+        .recoveryRefusal({ username: String(step.username),
+                           door: 'recovery-code', at: 'door',
+                           covered: true });
+      const notHere = step.decoy ? 'STS-AUTHN-0206'
+        : (credentials.hasPassword(step.username) ? 'STS-AUTHN-0639'
+          : (door ? door.code : ''));
+      if (notHere) {
+        await this.recoveryCodeCost(String(body.code || ''));
+        log.info(errorCodes.tag(notHere) + 'authn: a recovery code was ' +
+                 'posted against the passwordless step of "' +
+                 step.username + '", ' + (step.decoy
+                   ? 'who holds no passkey'
+                   : (door && notHere === door.code
+                     ? 'whose passkey policy refuses that door'
+                     : 'who holds a password')) + '; refused.');
+        errorCodes.mark(res, notHere);
+        this.noteRefusedAuthentication(step, step.username, 'backup-code',
+          notHere, step.decoy ? 'no-passkey-held'
+            : (door && notHere === door.code ? 'recovery-door-refused'
+                                             : 'holds-a-password'));
+        this.genericPasskeyRefusal(res);
+        log.debug('Leaving Authn.mfaBackupCodeAct(). Not here.');
+        return;
+      }
     }
     let verdict: any = null;
     try {

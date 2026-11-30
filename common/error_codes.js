@@ -7361,8 +7361,9 @@ const CODES = [
       'Since 2026-11-30 (ASVS 5.0.0 6.3.8) the browser is not told: it is ' +
       'shown a decoy assertion ceremony (credential ids derived from the ' +
       'name), and this code is recorded when the decoy step is answered — ' +
-      'a declined ceremony or an assertion, refused as a holder\'s failed ' +
-      'one is. A passkey is added on /portal/keys, by an activation link ' +
+      'a declined ceremony, an assertion or a recovery code, refused as a ' +
+      'holder\'s failed passkey is. A passkey is added on /portal/keys, by ' +
+      'an activation link ' +
       'or by an operator. Development enrols on first use ' +
       '(mode.enrolsKeysOnFirstUse()).',
     spec: 'none — the passkey step\'s page again (HTTP 400 from ' +
@@ -9010,11 +9011,20 @@ const CODES = [
       '(#2140).',
     spec: 'none (a management API refusal, HTTP 400)' },
   { code: 'STS-AUTHN-0638',
-    summary: 'A one-time code or recovery code page was asked for a ' +
-      'passwordless (passkey alone) sign-in step. A code is never a first ' +
+    summary: 'A one-time code page or act was asked for a passwordless ' +
+      '(passkey alone) sign-in step. A one-time code is never a first ' +
       'factor, so it never follows a passkey used in place of a password: ' +
       'the step draws no link to one, and this is the refusal for a hand-' +
-      'made request.',
+      'made request. (A recovery code may follow one, for a person who ' +
+      'holds no password; see STS-AUTHN-0639.)',
+    spec: 'none (HTTP 400 from /authn-api)' },
+  { code: 'STS-AUTHN-0639',
+    summary: 'A recovery code was posted at a passwordless (passkey alone) ' +
+      'sign-in step for a person who holds a password. There a recovery ' +
+      'code signs in only a person with no password, on the code alone; ' +
+      'somebody with a password gives the code after it. Refused in the ' +
+      'words any refused passkey gets, so the answer does not say who holds ' +
+      'a password, and no code is compared or spent.',
     spec: 'none (HTTP 400 from /authn-api)' },
   { code: 'STS-OAUTH-0001',
     summary: 'A JWT client assertion could not be read as a JWT (its header ' +

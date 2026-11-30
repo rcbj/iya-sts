@@ -20,10 +20,17 @@ before.
 The screen now leads with *Sign in with a passkey*, which needs no username,
 and says *No passkey? Sign in with your password.* to everybody.
 
-The passwordless step no longer offers a one-time code, a recovery code or
-an emailed factor in the passkey's place, and refuses a code posted against
-it (`STS-AUTHN-0638`). Each of those is a second factor; offered after a
-passkey that stood in for the password, it signed the person in on the code
-alone. A person who signs in with a password is offered them as before.
+The passwordless step no longer offers an authenticator-app code or an
+emailed factor in the passkey's place, and refuses a one-time code posted
+against it (`STS-AUTHN-0638`). Each of those is a second factor; offered
+after a passkey that stood in for the password, it signed the person in on
+the code alone while the session claimed a password and two factors. A
+person who signs in with a password is offered them as before.
+
+A recovery code is still offered there, on every passwordless step alike.
+It signs in only a person who holds no password, on the code alone (`amr
+["otp"]`, `acr "1"`), and the passkey policy's `recoveryAssurance` then
+decides what follows, as for any recovery. A person with a password gives
+the code after their password (`STS-AUTHN-0639` there, and nothing spent).
 Development mode is unchanged: the passwordless box still registers a
 passkey on first use there.

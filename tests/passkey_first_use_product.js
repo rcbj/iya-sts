@@ -43,8 +43,16 @@
 //      leads with the passkey that names nobody, and says "No passkey? Sign
 //      in with your password." for everybody;
 //   7. PRODUCT: a holder who ALSO holds an authenticator app is offered no
-//      code on the passwordless step, and their right code posted against
-//      it is refused (STS-AUTHN-0638) — a code is never a first factor.
+//      one-time code on the passwordless step, and their right code posted
+//      against it is refused (STS-AUTHN-0638) — a code is never a first
+//      factor;
+//   8. PRODUCT: a RECOVERY CODE on the passwordless step (rcbj on #2331):
+//      the link and its page are the same on every such step, a decoy's
+//      included; a person who holds no password signs in on a right code
+//      ALONE — `amr ["otp"]`, `acr "1"`, never `pwd` — and the code is
+//      spent; a wrong code, a decoy step and a person who holds a password
+//      (STS-AUTHN-0639, no code spent) are each refused as a passkey that
+//      did not verify is.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -195,6 +203,8 @@ function childMain() {
     const audit = require(ROOT + '/common/audit');
     const totp = require(ROOT + '/common/totp');
     const WebAuthnLogin = require(ROOT + '/authn/web_authn_login');
+    const authn = require(ROOT + '/authn/authn');
+    const passkeyPolicy = require(ROOT + '/common/passkey_policy');
 
     const server = http.createServer(app);
     await new Promise(function (r) { server.listen(0, '127.0.0.1', r); });
@@ -226,6 +236,20 @@ function childMain() {
     credentials.addKey('pfu-both', { credentialId: 'pfu-both-key',
       publicKeyJwk: { kty: 'EC', crv: 'P-256', x: 'x', y: 'y' },
       label: 'both key' });
+    // A PASSKEY AND RECOVERY CODES, AND NO PASSWORD (8), and the holder's
+    // own set beside their password.
+    ldap.createUser('pfu-pkonly', { invent: false });
+    credentials.addKey('pfu-pkonly', { credentialId: 'pfu-pkonly-key',
+      publicKeyJwk: { kty: 'EC', crv: 'P-256', x: 'x', y: 'y' },
+      label: 'pkonly key' });
+    const pkonlySet = credentials.beginBackupCodes('pfu-pkonly');
+    credentials.confirmBackupCodes('pfu-pkonly', pkonlySet.handle);
+    const holderSet = credentials.beginBackupCodes('pfu-holder');
+    credentials.confirmBackupCodes('pfu-holder', holderSet.handle);
+    const codesLeft = function (name) {
+      const held = credentials.mechanismsFor(name).backupCodes;
+      return held ? Number(held.remaining) : -1;
+    };
     const bothSecret = credentials.beginTotpEnrolment('pfu-both',
       { base: 'https://localhost' });
     credentials.confirmTotpEnrolment('pfu-both',
@@ -471,10 +495,15 @@ function childMain() {
       // 7. A code never follows a passkey used alone.
       const both = await passwordless('pfu-both');
       const links = ((both.posted && both.posted.view) || {}).links || {};
-      note(modeOf(both.posted) === 'get' && !links.totp && !links.backup &&
-           !links.email && !links.webauthn,
+      const decoyLinks = ((victimSteps[0].posted &&
+                           victimSteps[0].posted.view) || {}).links || {};
+      note(modeOf(both.posted) === 'get' && !links.totp &&
+           !links.email && !links.webauthn &&
+           JSON.stringify(links) === JSON.stringify(decoyLinks),
            '7a. PRODUCT: a holder who also holds an authenticator app is ' +
-           'offered no code on the passwordless step', JSON.stringify(links));
+           'offered no one-time code on the passwordless step, and the ' +
+           'links are a decoy step\'s', JSON.stringify(links) + ' / ' +
+           JSON.stringify(decoyLinks));
       before = codeCount('STS-AUTHN-0638');
       const coded = await authnScreen.stepAct({ port: port, jar: both.b.jar,
         opened: both.posted, op: 'totp',
@@ -485,6 +514,96 @@ function childMain() {
            '7b. and their right code posted against it is refused ' +
            '(STS-AUTHN-0638) — it was a sign-in on the code alone',
            coded.apiStatus + ' ' + JSON.stringify(coded.json).slice(0, 300));
+
+      // 8. A recovery code in place of a passkey used alone.
+      const recovery = async function (step, code) {
+        const page = await authnScreen.openStep({ port: port,
+          jar: step.b.jar, at: step.posted.at, page: 'backup-code' });
+        const answer = await authnScreen.stepAct({ port: port,
+          jar: step.b.jar, opened: step.posted, op: 'backup-code',
+          body: { code: code } });
+        return { page: page, answer: answer };
+      };
+      const pageOf = function (opened) {
+        const v = JSON.parse(JSON.stringify((opened && opened.view) || {}));
+        delete v.id;
+        delete v.username;
+        return { status: opened && opened.status, view: v };
+      };
+      const pkStep = await passwordless('pfu-pkonly');
+      const pkLinks = ((pkStep.posted && pkStep.posted.view) || {}).links ||
+                      {};
+      note(pkLinks.backup === true &&
+           JSON.stringify(pkLinks) === JSON.stringify(decoyLinks),
+           '8a. PRODUCT: the passwordless step offers a recovery code, ' +
+           'exactly as a decoy step does', JSON.stringify(pkLinks) + ' / ' +
+           JSON.stringify(decoyLinks));
+      const decoyStep = await passwordless('pfu-victim');
+      before = codeCount('STS-AUTHN-0206');
+      const atDecoy = await recovery(decoyStep, pkonlySet.codes[0]);
+      const wrong = await recovery(pkStep, 'AAAA-BBBB-CCCC');
+      note(JSON.stringify(pageOf(atDecoy.page)) ===
+           JSON.stringify(pageOf(wrong.page)),
+           '8b. and the recovery-code page is drawn the same for both',
+           JSON.stringify(pageOf(atDecoy.page)) + ' / ' +
+           JSON.stringify(pageOf(wrong.page)));
+      note(JSON.stringify(answerOf(atDecoy.answer)) ===
+           JSON.stringify(answerOf(victimAsserted)) &&
+           codeCount('STS-AUTHN-0206') > before,
+           '8c. a recovery code at a decoy step is refused as a passkey ' +
+           'that did not verify, with STS-AUTHN-0206 recorded',
+           JSON.stringify(answerOf(atDecoy.answer)));
+      note(JSON.stringify(answerOf(wrong.answer)) ===
+           JSON.stringify(answerOf(victimAsserted)),
+           '8d. a wrong code from a passkey-only person, the same',
+           JSON.stringify(answerOf(wrong.answer)));
+      const holderLeft = codesLeft('pfu-holder');
+      before = codeCount('STS-AUTHN-0639');
+      const withPassword = await recovery(await passwordless('pfu-holder'),
+                                          holderSet.codes[0]);
+      note(JSON.stringify(answerOf(withPassword.answer)) ===
+           JSON.stringify(answerOf(victimAsserted)) &&
+           codeCount('STS-AUTHN-0639') > before &&
+           codesLeft('pfu-holder') === holderLeft &&
+           !authn.sessionsOf('pfu-holder').length,
+           '8e. a RIGHT code from a person who holds a password is refused ' +
+           'the same way (STS-AUTHN-0639), and is not spent',
+           JSON.stringify(answerOf(withPassword.answer)) + ' left=' +
+           codesLeft('pfu-holder') + '/' + holderLeft);
+      // Under `any` the session itself is what is asked about; the
+      // product default, `not-weaker`, is #724's hold, asked below.
+      passkeyPolicy.save('default', Object.assign({}, passkeyPolicy.DEFAULTS,
+        { recoveryAssurance: 'any' }));
+      const pkLeft = codesLeft('pfu-pkonly');
+      const redeemed = await recovery(await passwordless('pfu-pkonly'),
+                                      pkonlySet.codes[1]);
+      const pkSessions = authn.sessionsOf('pfu-pkonly');
+      const latest = pkSessions.length
+        ? pkSessions[pkSessions.length - 1] : {};
+      note(redeemed.answer.next === 'redirect' && pkSessions.length === 1 &&
+           JSON.stringify(latest.amr) === JSON.stringify(['otp']) &&
+           String(latest.acr) === '1' &&
+           codesLeft('pfu-pkonly') === pkLeft - 1,
+           '8f. a RIGHT code from a person who holds no password signs them ' +
+           'in on the code alone — amr ["otp"], acr "1", no pwd and no mfa ' +
+           '— and spends it', JSON.stringify(redeemed.answer.json)
+             .slice(0, 200) + ' ' + JSON.stringify({ amr: latest.amr,
+             acr: latest.acr, n: pkSessions.length,
+             left: codesLeft('pfu-pkonly'), was: pkLeft }));
+      passkeyPolicy.reset('default');
+      const held = await recovery(await passwordless('pfu-pkonly'),
+                                  pkonlySet.codes[2]);
+      const heldSessions = authn.sessionsOf('pfu-pkonly');
+      note(heldSessions.every(function (one) {
+        return (one.amr || []).indexOf('pwd') < 0 &&
+               String(one.acr) !== 'mfa';
+      }) && held.answer.next !== 'refused',
+           '8g. under the product default (not-weaker) it is #724\'s ' +
+           'recovery hold, and no session claims a password or two factors',
+           held.answer.next + ' ' + held.answer.step + ' ' +
+           JSON.stringify(heldSessions.map(function (one) {
+             return { amr: one.amr, acr: one.acr };
+           })));
 
       // 5. A development step completed in product.
       note(modeOf(late.posted) === 'create',
