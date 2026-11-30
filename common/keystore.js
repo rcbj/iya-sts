@@ -5627,6 +5627,33 @@ function kekCanRotate() {
 }
 
 /**
+ * When the key-encryption key's current material was made, as its key
+ * management service says: the newest rotation (AWS, through the primary for
+ * a multi-region replica), the primary version's creation (Cloud KMS), the
+ * current version's (Key Vault) or the latest version's (Transit). Whoever
+ * rotated it — this process, another node or cell, the service's own
+ * schedule, an operator — the answer is the same, which is what lets
+ * `keys.kek-age` restart its clock instead of rotating twice (2026-11-30).
+ * Null where the key is not in a KMS, the handle cannot say, or the answer
+ * has no date; a KMS refusal is thrown to the caller.
+ *
+ * @returns milliseconds since the epoch, or null
+ */
+async function kekLastRotated() {
+  log.debug("Entering kekLastRotated().");
+  const wk = wrappingKeyOf('service');
+  if (!isRemote(wk) || typeof wk.lastRotated !== 'function') {
+    log.debug("Leaving kekLastRotated(). Not known here.");
+    return null;
+  }
+  const at = await wk.lastRotated();
+  const out = typeof at === 'number' && Number.isFinite(at) && at > 0 ?
+    at : null;
+  log.debug("Leaving kekLastRotated().");
+  return out;
+}
+
+/**
  * A name for the current key-encryption key that is not the key: sha256 of
  * its provider, label, version and key reference. Empty when the key is
  * bytes in this process. The digest is not logged.
@@ -7944,6 +7971,7 @@ module.exports = {
   recordCounts: recordCounts,
   rotateKek: rotateKek,
   kekCanRotate: kekCanRotate,
+  kekLastRotated: kekLastRotated,
   kekFingerprint: kekFingerprint,
   rotationDue: rotationDue,
   supersededDeks: supersededDeks,

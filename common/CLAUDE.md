@@ -8105,14 +8105,33 @@ forms go through one `dataKeysAction()` with FOUR acts (`ACTIONS`):
   version anyway. The job is `keys.kek-rotate-now` (manual only). A KEK READ
   into the process is refused (`STS-KEYS-0104`, with the previousKek* way to
   do it): its successor is bytes an operator supplies, and this service never
-  writes a KEK. A KMS that refuses (the deployments here grant use, not
-  rotation, and rotate on the KMS's own schedule) fails the run
+  writes a KEK. A KMS that refuses (an identity granted use and not
+  rotation; the deployments here grant both since 2026-11-30 — `deploy/*`'s
+  `kek_rotation_grant`, and `openbao/read-only.hcl`'s `…/rotate` on a store
+  whose policy was declared since) fails the run
   (`STS-KEYS-0105`), audited `keys.kek-rotate`. The daily `keys.kek-age` job
   does that rotation once `keys.kekMaxAgeDays` has passed since this process
   first saw the current key. The default is 365 (ASVS 5.0.0 13.3.4, rcbj
   2026-11-30); 0 turns the job off and leaves the rotation to an operator. A key read into the process, and a PKCS#11
   key, are not rotated: the run logs `STS-KEYS-0219` and leaves the key. The
   first sight starts the clock, and a successful rotation starts it again.
+* **ANY ROTATION RESTARTS THE CLOCK, WHOEVER MADE IT (2026-11-30, rcbj on
+  PR #2347).** Before the age job rotates, it asks `keystore.kekLastRotated()`,
+  which asks the handle's `lastRotated()`: Transit's latest version's
+  creation time (`GET keys/<name>`), AWS's newest `RotationDate` from
+  `ListKeyRotations` or the key's `CreationDate`, Cloud KMS's primary
+  `createTime`, Key Vault's current `createdOn` — each normalised by
+  `secrets.instantOf()`. Younger than the age: the clock restarts from that
+  date, nothing is rotated and nothing logged — so another node or cell, the
+  KMS's own schedule or an operator is never followed by a second rotation,
+  and an AWS cell whose fingerprint never changes (the key ID is fixed) stops
+  logging `STS-KEYS-0219` once a sibling has rotated. A read that throws is
+  `STS-KEYS-0221` and the job rotates as due. **An AWS multi-region REPLICA
+  is rotated, and asked, through its PRIMARY** (`primaryOf()`: described
+  each time, because the primary can move; a client per primary region;
+  `STS-KEYS-0220` when the replica names no primary), and its creation date
+  is the primary's, not the replica's. The manual `keys.kek-rotate-now`
+  asks nothing: an operator asked for a rotation.
 * **`key.kmsKey`** is the KMS key's NAME (its handle's label). A KMS key has
   no bytes this process could show, which is why it is safe to print.
 
