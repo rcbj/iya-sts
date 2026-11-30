@@ -231,6 +231,14 @@
     "en": "292c187290e7f89f",
     "text": "Ersetzt die Verschlüsselungsschlüssel für Request Objects, den OpenID4VCI-Anfrageverschlüsselungsschlüssel und die KEM-Entschlüsselungsschlüssel, sobald sie keys.encryptionKeyRotationIntervalDays alt sind. Der neue Schlüssel wird sofort veröffentlicht; der ersetzte entschlüsselt noch für keys.encryptionKeyOverlapDays."
   },
+  "sched.jobs.keys.kek-age.title": {
+    "en": "7b9468a8d49fc8cd",
+    "text": "Alter des Schlüsselverschlüsselungsschlüssels"
+  },
+  "sched.jobs.keys.kek-age.describe": {
+    "en": "c080a368ec931111",
+    "text": "Rotiert einen Schlüsselverschlüsselungsschlüssel eines Schlüsselverwaltungsdienstes, sobald dieser Dienst ihn keys.kekMaxAgeDays lang gesehen hat. Null überlässt die Rotation einer Bedienperson. Ein in den Prozess gelesener Schlüssel und ein PKCS#11-Schlüssel bleiben, und der Lauf wird protokolliert."
+  },
   "sched.jobs.keys.kek-rotate-now.title": {
     "en": "56ce4e44eba4fdbf",
     "text": "Rotation des Schlüsselverschlüsselungsschlüssels, von Hand"
@@ -588,8 +596,8 @@
     "text": "Risikoaufbewahrung"
   },
   "sched.jobs.risk.retention.describe": {
-    "en": "fbb862c0e9dfc9d1",
-    "text": "Löscht die Zeilen von Datensatzversionen, die vor mehr als risk.supersededRetentionDays abgelöst wurden, und von abgelehnten Versionen; die Fehlschläge, die älter als risk.failureRetentionDays sind; und die Bewertungen nach risk.assessmentRetentionDays sowie die Historie des Modells nach risk.historyRetentionDays."
+    "en": "85af10e4bd909eed",
+    "text": "Löscht die Zeilen von Datensatzversionen, die vor mehr als risk.supersededRetentionDays abgelöst wurden, und von abgelehnten Versionen, hält jeden Datensatz auf risk.maxVersionsKept (zuerst die älteste abgelöste, dann die älteste bereite), die Fehlschläge, die älter als risk.failureRetentionDays sind, und die Bewertungen nach risk.assessmentRetentionDays sowie die Historie des Modells nach risk.historyRetentionDays."
   },
   "sched.jobs.risk.stalled-imports.title": {
     "en": "752cf482464d7ae2",

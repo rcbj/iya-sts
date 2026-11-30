@@ -579,7 +579,7 @@ function request(port, method, urlPath) {
       res.on('data', function (chunk) { text += chunk; });
       res.on('end', function () {
         resolve({ status: res.statusCode, text: text,
-                  ms: Date.now() - began });
+                  headers: res.headers, ms: Date.now() - began });
       });
     });
     req.on('error', function (e) {
@@ -698,6 +698,11 @@ async function theApp(t) {
     log.debug("Leaving the test write route.");
     res.json({ ok: true });
   });
+  // This child does not load the protocol stack, which is where the
+  // refusal is installed after every route. GET /healthcheck is
+  // registered by app.js itself, so without this line a POST there is
+  // still Express's 404. Idempotent when the stack was loaded first.
+  require('../common/method_refusal').install(app);
   const server = http.createServer(app);
   await new Promise(function (resolve) {
     server.listen(0, '127.0.0.1', resolve);
@@ -732,9 +737,12 @@ async function theApp(t) {
             'node\'s next audit read lists it (the `admin_api` job)');
     commits[0].resolve([]);
     const refused = await bounded(refusing, 3000);
-    t.check(refused && refused.status === 404 &&
-            /Cannot POST \/healthcheck/.test(refused.text),
-            'then it is answered, with Express\'s own 404 body',
+    const allow = String((refused && refused.headers &&
+                          refused.headers.allow) || '');
+    t.check(refused && refused.status === 405 &&
+            /The method is not allowed/.test(refused.text) &&
+            allow.indexOf('GET') >= 0 && allow.indexOf('HEAD') >= 0,
+            'then it is answered 405, with Allow naming GET and HEAD',
             JSON.stringify(refused));
     t.check(commits[0].target.minted >= mintedBefore,
             'the commit waited for covers the row recorded in end()',

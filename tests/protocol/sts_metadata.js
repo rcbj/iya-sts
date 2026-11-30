@@ -641,8 +641,8 @@ async function theAdvertisedEndpointsAreAllListed(doc) {
 //
 //   * every link must resolve. A link is a promise, and the specific way to
 //     break it here is to link a path the router only answers for POST — the
-//     reader lands on Express's "Cannot GET /oauth2/token", which reads as a
-//     broken service.
+//     reader lands on a 405 whose Allow names POST, which reads as a
+//     broken service in its own way: the link promised a GET.
 //   * a path that cannot be followed must NOT be linked: no GET, or a route
 //     pattern with a :parameter or a * in it, which is not the address of
 //     anything.

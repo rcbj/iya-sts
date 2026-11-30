@@ -231,6 +231,14 @@
     "en": "292c187290e7f89f",
     "text": "Ersätter krypteringsnycklarna för begäranobjekt, OpenID4VCI-nyckeln för kryptering av begäranden och KEM-dekrypteringsnycklarna när de är keys.encryptionKeyRotationIntervalDays gamla. Den nya nyckeln publiceras genast; den den ersätter dekrypterar fortfarande i keys.encryptionKeyOverlapDays."
   },
+  "sched.jobs.keys.kek-age.title": {
+    "en": "7b9468a8d49fc8cd",
+    "text": "Ålder på nyckelkrypteringsnyckeln"
+  },
+  "sched.jobs.keys.kek-age.describe": {
+    "en": "c080a368ec931111",
+    "text": "Roterar en nyckelkrypteringsnyckel i en nyckelhanteringstjänst när den här tjänsten har sett den i keys.kekMaxAgeDays. Noll lämnar rotationen till en operatör. En nyckel som lästs in i processen, och en PKCS#11-nyckel, lämnas och körningen loggas."
+  },
   "sched.jobs.keys.kek-rotate-now.title": {
     "en": "56ce4e44eba4fdbf",
     "text": "Rotation av nyckelkrypteringsnyckeln, manuellt"
@@ -588,8 +596,8 @@
     "text": "Kvarhållning av riskdata"
   },
   "sched.jobs.risk.retention.describe": {
-    "en": "fbb862c0e9dfc9d1",
-    "text": "Tar bort raderna för datamängdsversioner som ersattes för mer än risk.supersededRetentionDays sedan och för avvisade versioner, felen som är äldre än risk.failureRetentionDays, samt bedömningarna och modellens historik efter risk.assessmentRetentionDays och risk.historyRetentionDays."
+    "en": "85af10e4bd909eed",
+    "text": "Tar bort raderna för datamängdsversioner som ersattes för mer än risk.supersededRetentionDays sedan och för avvisade versioner, håller varje datamängd inom risk.maxVersionsKept (äldsta ersatta först, sedan äldsta redo), felen som är äldre än risk.failureRetentionDays, samt bedömningarna och modellens historik efter risk.assessmentRetentionDays och risk.historyRetentionDays."
   },
   "sched.jobs.risk.stalled-imports.title": {
     "en": "752cf482464d7ae2",

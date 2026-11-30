@@ -1003,9 +1003,8 @@ class SsfReceivers {
     // token this service minted for this stream, and which nothing but this
     // service's own transmitter has ever been given.
     //
-    // `timingSafeEqual` needs equal lengths, so the lengths are compared first
-    // and a mismatch is refused without the comparison. That leaks the LENGTH
-    // of a 32-character random identifier, which is not a secret.
+    // `constantTimeEquals` compares at the longer length and folds the
+    // length in afterwards, so a mismatch does not skip the compare.
     // -------------------------------------------------------------------------
     const presented = String((req.headers || {}).authorization || '');
     const expected = String((record.delivery || {}).authorization_header || '');

@@ -13175,7 +13175,11 @@ function putClientSecret(record, value, options) {
     return false;
   }
   const held = clientSecretRecordsOf(record.fields);
-  if (held.some(function (one) { return one.secret === parsed.secret; })) {
+  // Compared in constant time (ASVS 5.0.0 11.2.4): a `===` on a secret
+  // returns at the first differing character.
+  if (held.some(function (one) {
+    return stsCrypto.constantTimeEquals(one.secret, parsed.secret);
+  })) {
     log.debug("Leaving putClientSecret(). Already held.");
     return false;
   }
@@ -18503,8 +18507,11 @@ function internalApplications() {
                     oauthRefreshIdleSeconds: '900',
                     oauthDelegatedPermission: delegatedPermissionGrants(
                       REPORT_GRANTS),
-                    oauthGlobalConsent: ['openid', 'profile', 'email',
-                                         'offline_access', 'report:use',
+                    // `email` and `offline_access` are not
+                    // pre-approved: the page does not read email,
+                    // and a refresh during the sign-on session
+                    // does not need offline_access (ASVS 10.2.3).
+                    oauthGlobalConsent: ['openid', 'profile', 'report:use',
                                          'report:admin', 'report:read'] },
       registration: {
         client_id: 'sts-report',
@@ -18521,7 +18528,10 @@ function internalApplications() {
                                     '/report'],
         grant_types: ['authorization_code', 'refresh_token'],
         response_types: ['code'],
-        scope: 'openid profile email offline_access',
+        // What the browser asks on the first request. `profile` supplies
+        // preferred_username. The report words are delegated permissions,
+        // not this string (ASVS 10.2.3).
+        scope: 'openid profile',
         token_endpoint_auth_method: 'none'
       } },
     // THE CLIENT EVERY MACHINE CALLER HERE STARTS AS (#1139, 2026-10-29). It

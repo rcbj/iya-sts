@@ -163,7 +163,7 @@ async function checkIssued(t, pair, publicPem) {
           'D7. it was issued by the realm\'s EST Issuing CA, chain attached',
           issued.chain.length + ' ' + (issued.chain[1] ? new nodeCrypto
             .X509Certificate(issued.chain[1]).subject : ''));
-  const view = keys.view(KEMMY);
+  const view = await keys.view(KEMMY);
   t.check(view.ok && view.mailEncryption.smimeUsable === true &&
           view.mailEncryption.smimeCertificate &&
           view.mailEncryption.smimeCertificate.serial === issued.serial,
@@ -222,7 +222,7 @@ async function checkPortalAct(t, pair, publicPem) {
           issued.algorithm === 'ML-KEM-768',
           'E2. a base64 secret issues it, answered once in ' +
           'view.smimeKemIssued', JSON.stringify(second.errors || ''));
-  t.equal(self.view(caller).smimeKemIssued, undefined,
+  t.equal((await self.view(caller)).smimeKemIssued, undefined,
           'E3. the page read afterwards does not carry it again');
   log.debug("Leaving checkPortalAct().");
 }

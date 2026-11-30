@@ -1004,8 +1004,10 @@ function withoutCertificateText(signatureXml) {
 // swapped for another validly-signed one, which is the signature-wrapping
 // attack the guards in every XML library exist to stop.
 //
-// So the target is chosen HERE, by policy: the first element with the wanted
-// local name that carries a ds:Signature as a DIRECT CHILD. The vendored engine
+// So the target is chosen HERE, by policy: the DOCUMENT ELEMENT, when it has
+// the wanted local name and carries a ds:Signature as a DIRECT CHILD (since
+// 2026-11-30; `nested: true` restores the first such element anywhere, and
+// `verifyXmlElementSignature()` verifies one nested element as a root). The vendored engine
 // is then handed exactly two things — that one signature, serialized on its
 // own, and the target element with that signature removed as `referencedXml`.
 // It has no opportunity to choose differently, and it still brings its full
@@ -1068,9 +1070,22 @@ function verifyXmlSignature(xml, opts) {
   }
 
   // The target: the first element of that name carrying its OWN signature.
+  // **THE ROOT, UNLESS A NESTED ELEMENT IS ASKED FOR BY NAME (2026-11-30,
+  // ASVS 5.0.0 1.5.3).** "The first element with the wanted local name that
+  // carries a signature" let a caller verify one element and READ another:
+  // an unsigned <Assertion> wrapping, or placed ahead of, a genuinely signed
+  // one verified here, and every reader that took the root or the first
+  // child read the attacker's. So by default only the document element is a
+  // candidate, and the caller reads what it handed in. `nested: true` keeps
+  // the old search for a caller that reads nothing it did not verify; a
+  // caller that must verify ONE nested element uses
+  // `verifyXmlElementSignature()`, which hands that element in as a root.
+  const rootOnly = !options.nested;
   let target = null;
   let sigEl = null;
-  const candidates = doc.getElementsByTagName('*');
+  const candidates = rootOnly
+    ? (doc.documentElement ? [doc.documentElement] : [])
+    : doc.getElementsByTagName('*');
   for (let i = 0; i < candidates.length && !target; i++) {
     if (candidates[i].localName !== wanted) {
       continue;
@@ -1094,8 +1109,15 @@ function verifyXmlSignature(xml, opts) {
     log.debug('Leaving verifyXmlSignature(). No signed <' + wanted + '>.');
     return errorCodes.mark({ ok: false, present: false,
              why: exists
-               ? 'the <' + wanted + '> carries no ds:Signature of its own'
-               : 'the document contains no <' + wanted + '> at all' },
+               ? (rootOnly
+                   ? 'the document\'s root <' + wanted + '> carries no ' +
+                     'ds:Signature of its own (a signature on a nested ' +
+                     'element does not vouch for the root that is read)'
+                   : 'the <' + wanted + '> carries no ds:Signature of its ' +
+                     'own')
+               : (rootOnly
+                   ? 'the document\'s root element is not a <' + wanted + '>'
+                   : 'the document contains no <' + wanted + '> at all') },
                            'STS-KEYS-0008');
   }
 
@@ -1398,6 +1420,31 @@ const XML_ACCEPTED_TRANSFORMS = Object.freeze([
 // verify (STS-KEYS-0012). The copy carries every declaration in scope; the
 // exclusive canonicalization renders only the listed and the visibly used,
 // so it canonicalizes as the signature did in place.
+// ---------------------------------------------------------------------------
+// VERIFY THE SIGNATURE ON ONE DOM ELEMENT THE CALLER WILL READ (2026-11-30,
+// ASVS 5.0.0 1.5.3). The element is serialized on its own, with the
+// namespace declarations in scope where it stood (exclusive c14n renders
+// only those it visibly uses, so no octet is added that the signer did not
+// sign), and verified as the ROOT of that document — so the element whose
+// signature verified and the element the caller reads are the same node.
+// Answers what `verifyXmlSignature()` answers.
+// ---------------------------------------------------------------------------
+function verifyXmlElementSignature(element, opts) {
+  log.debug("Entering verifyXmlElementSignature().");
+  if (!element || element.nodeType !== 1) {
+    log.debug("Leaving verifyXmlElementSignature(). No element.");
+    return errorCodes.mark({ ok: false, present: false,
+             why: 'there is no element to verify' }, 'STS-KEYS-0008');
+  }
+  const own = element.parentNode && element.parentNode.nodeType === 1
+    ? withInScopeNamespaces(element) : element;
+  const xml = new xmldom.XMLSerializer().serializeToString(own);
+  const answer = verifyXmlSignature(xml, Object.assign({}, opts || {},
+    { element: element.localName, nested: false }));
+  log.debug("Leaving verifyXmlElementSignature(). ok=" + !!answer.ok);
+  return answer;
+}
+
 function withInScopeNamespaces(element) {
   log.debug("Entering withInScopeNamespaces().");
   const copy = element.cloneNode(true);
@@ -1908,8 +1955,7 @@ function verifyWsSecurityHmac(xml, opts) {
         const expected = nodeCrypto.createHmac(row.hash, key)
           .update(Buffer.from(String(octets), 'binary')).digest();
         const given = Buffer.from(String(signatureBytes), 'binary');
-        return given.length === expected.length &&
-          nodeCrypto.timingSafeEqual(given, expected);
+        return paddedTimingSafeEqual(given, expected);
       }
     });
   } catch (e) {
@@ -4677,8 +4723,7 @@ function verifyBytes(prepared, key) {
     const expected = nodeCrypto.createHmac(spec.hash, key)
       .update(signingInput).digest();
     log.debug('Leaving verifyBytes(). HMAC.');
-    return expected.length === signature.length &&
-           nodeCrypto.timingSafeEqual(expected, signature);
+    return paddedTimingSafeEqual(expected, signature);
   }
   // A raw ECDSA signature is a fixed length; a wrong one reaches OpenSSL as
   // a buffer it will refuse in a way that names nothing, so it is checked
@@ -6892,10 +6937,9 @@ function openContent(spec, cek, iv, aad, ciphertext, tag) {
   log.debug('Entering openContent(). mode=' + spec.mode);
   if (spec.mode === 'cbc-hmac') {
     const expected = cbcHmacTag(spec, cek, iv, aad, ciphertext);
-    // timingSafeEqual throws on a length mismatch, so the length is checked
-    // first — and a wrong length is a wrong tag either way.
-    if (expected.length !== tag.length ||
-        !nodeCrypto.timingSafeEqual(expected, tag)) {
+    // The tag is compared at the longer length. Returning on a short tag
+    // first would skip the compare (ASVS 11.2.4).
+    if (!paddedTimingSafeEqual(expected, tag)) {
       log.debug('Leaving openContent(). The tag did not verify.');
       throw new Error('the authentication tag does not verify');
     }
@@ -9335,19 +9379,59 @@ function publicKeySpkiThumbprint(publicKey) {
 }
 
 // ---------------------------------------------------------------------------
-// COMPARE TWO SECRETS WITHOUT LEAKING THEIR LENGTH OR THEIR PREFIX.
+// COMPARE TWO BUFFERS IN A TIME THAT DOES NOT FOLLOW WHERE THEY DIFFER, NOR
+// HOW LONG THE OTHER ONE IS (ASVS 11.2.4; HMAC-then-compare since 2026-11-30).
 //
-// `crypto.timingSafeEqual()` THROWS when the two buffers differ in length,
-// which is the trap both previous copies had to work around and one of them
-// worked around by testing the length first — so the length is compared in
-// variable time before the contents are compared in constant time. That is the
-// correct shape and it is worth saying why it is not a hole: the length of a
-// client secret is not the secret, and there is no constant-time comparison of
-// two strings of different lengths to be had.
+// `crypto.timingSafeEqual()` throws when the lengths differ, and returning
+// on that difference skips the compare, which is the leak. Until 2026-11-30
+// both buffers were zero-padded to the LONGER length and compared, so the
+// compare's time still followed the longer of the two. Now each input is
+// HMAC-SHA256'd under PROCESS_COMPARE_KEY, a random key made once per
+// process, and the two 32-byte digests are compared with
+// `timingSafeEqual()`. The compare is the same 32 bytes whatever the
+// inputs, so its time is independent of both lengths and of where they
+// differ; two inputs of different lengths give different digests, so the
+// contract is unchanged — true exactly when they are the same bytes,
+// length included. WHAT IS NOT INDEPENDENT of length is the hashing: each
+// HMAC takes time that follows its OWN input's length, and an attacker
+// already knows the length of what they sent; the secret side's hashing
+// time follows the secret's length, which this does not hide. The key
+// only makes the digests unpredictable, so nobody can choose an input
+// whose digest shares a prefix with the secret's; it is never persisted,
+// logged or exported, and a restart makes a new one, which is harmless
+// because nothing outlives the call.
+//
+// A caller that returns on `a.length !== b.length` before calling this
+// puts the leak back.
+//
+// No Entering/Leaving. `bytesEqualConstantTime()` is on the enrollment
+// path, and a debug line here would drown the log.
 // ---------------------------------------------------------------------------
+const PROCESS_COMPARE_KEY = nodeCrypto.randomBytes(32);
+
 /**
- * Compares two secrets in constant time; only a length difference is
- * found in variable time.
+ * Compares two buffers through an HMAC of each under a per-process random
+ * key, so the compare itself is always 32 bytes.
+ *
+ * @param left - a Buffer, a typed array, or bytes
+ * @param right - the other
+ * @returns true when they are the same bytes, length included
+ */
+function paddedTimingSafeEqual(left, right) {
+  const aIn = Buffer.isBuffer(left) ? left : Buffer.from(left || []);
+  const bIn = Buffer.isBuffer(right) ? right : Buffer.from(right || []);
+  const a = nodeCrypto.createHmac('sha256', PROCESS_COMPARE_KEY)
+                      .update(aIn)
+                      .digest();
+  const b = nodeCrypto.createHmac('sha256', PROCESS_COMPARE_KEY)
+                      .update(bIn)
+                      .digest();
+  return nodeCrypto.timingSafeEqual(a, b);
+}
+
+/**
+ * Compares two secrets. The compare always runs, including when the
+ * UTF-8 lengths differ.
  *
  * @param a - one value
  * @param b - the other
@@ -9357,12 +9441,9 @@ function constantTimeEquals(a, b) {
   log.debug("Entering constantTimeEquals().");
   const left = Buffer.from(String(a == null ? '' : a), 'utf8');
   const right = Buffer.from(String(b == null ? '' : b), 'utf8');
-  if (left.length !== right.length) {
-    log.debug("Leaving constantTimeEquals().");
-    return false;
-  }
+  const same = paddedTimingSafeEqual(left, right);
   log.debug("Leaving constantTimeEquals().");
-  return nodeCrypto.timingSafeEqual(left, right);
+  return same;
 }
 
 // ---------------------------------------------------------------------------
@@ -10524,7 +10605,7 @@ function aesSivDecrypt(key, sealed, components) {
   const siv = all.subarray(0, BLOCK);
   const plain = sivCtr(key.subarray(32), siv, all.subarray(BLOCK));
   const check = sivS2v(key.subarray(0, 32), components || [], plain);
-  if (!nodeCrypto.timingSafeEqual(check, siv)) {
+  if (!paddedTimingSafeEqual(check, siv)) {
     log.debug("Leaving aesSivDecrypt(). It does not verify.");
     throw new Error('the AES-SIV synthetic IV does not verify');
   }
@@ -14850,8 +14931,7 @@ function verifyContentDigest(headerValue, body, options) {
     const expected = nodeCrypto.createHash(DIGEST_ALGORITHMS[name])
                                .update(bytes)
                                .digest();
-    if (expected.length !== member.value.length ||
-        !nodeCrypto.timingSafeEqual(expected, member.value)) {
+    if (!paddedTimingSafeEqual(expected, member.value)) {
       log.debug("Leaving verifyContentDigest(). Mismatch.");
       return httpsigRefuse('STS-KEYS-0111',
                          'The Content-Digest member "' + name +
@@ -15869,11 +15949,10 @@ function httpsigJwsName(entry) {
   return named;
 }
 
-// HTTP_VERIFY, section 3.3. The HMAC comparison is constant-time, and a
-// length difference is a plain false: `timingSafeEqual` throws on unequal
-// lengths, and an exception there would be a different code path an
-// attacker can time. A post-quantum or composite JWS algorithm is verified
-// by `jwsSignatureValid()`.
+// HTTP_VERIFY, section 3.3. The HMAC comparison always runs
+// (`paddedTimingSafeEqual`), over a fixed-length digest of each side, so
+// a length difference never skips it. A post-quantum or
+// composite JWS algorithm is verified by `jwsSignatureValid()`.
 function httpsigRawVerify(entry, key, data, signature) {
   log.debug("Entering httpsigRawVerify(). " + entry.kind);
   let ok;
@@ -15885,8 +15964,7 @@ function httpsigRawVerify(entry, key, data, signature) {
       const expected = nodeCrypto.createHmac(entry.hash, key)
                                  .update(data)
                                  .digest();
-      ok = expected.length === signature.length &&
-           nodeCrypto.timingSafeEqual(expected, signature);
+      ok = paddedTimingSafeEqual(expected, signature);
       break;
     }
     case 'rsa-v1_5':
@@ -18185,19 +18263,17 @@ function importPkcs8SigningKey(pkcs8, algorithm) {
     'pkcs8', pkcs8, algorithm, false, ['sign']);
 }
 
-// COMPARE TWO BYTE STRINGS IN CONSTANT TIME. `constantTimeEquals()` above
-// compares two SECRETS given as text — it reads each through `String()`, so
-// two Buffers would be compared as their UTF-8 decodings, and two different
-// byte strings that decode to the same replacement characters would compare
+// COMPARE TWO BYTE STRINGS. `constantTimeEquals()` above compares two
+// SECRETS given as text — it reads each through `String()`, so two Buffers
+// would be compared as their UTF-8 decodings, and two different byte
+// strings that decode to the same replacement characters would compare
 // equal. This one takes bytes as bytes: a digest against a digest, an AAD
-// binding against what was unwrapped. A length difference is a plain false
-// (node's `timingSafeEqual()` throws on one), found in variable time, which
-// is not a hole for the reason `constantTimeEquals()` gives.
+// binding against what was unwrapped. The compare always runs; see
+// `paddedTimingSafeEqual()`.
 // HOT PATH: a presented secret's digest is compared per enrollment request,
 // so no Entering/Leaving pair.
 /**
- * Compares two byte strings in constant time; only a length difference is
- * found in variable time.
+ * Compares two byte strings. The compare always runs.
  *
  * @param a - one value (a Buffer or a typed array)
  * @param b - the other
@@ -18206,8 +18282,7 @@ function importPkcs8SigningKey(pkcs8, algorithm) {
 function bytesEqualConstantTime(a, b) {
   const left = Buffer.from(/** @type {any} */ (a || []));
   const right = Buffer.from(/** @type {any} */ (b || []));
-  return left.length === right.length &&
-         nodeCrypto.timingSafeEqual(left, right);
+  return paddedTimingSafeEqual(left, right);
 }
 
 // --- #453 group B: end ---
@@ -19154,8 +19229,7 @@ function pkinitVerifySignedData(signed, certDer) {
   const computed = nodeCrypto.createHash(digest.id)
     .update(signed.eContent || Buffer.alloc(0)).digest();
   const claimed = signer.messageDigestAttr;
-  if (!claimed || claimed.length !== computed.length ||
-      !nodeCrypto.timingSafeEqual(claimed, computed)) {
+  if (!claimed || !paddedTimingSafeEqual(claimed, computed)) {
     log.debug("Leaving pkinitVerifySignedData(). message-digest.");
     return { ok: false, reason: 'signature',
              why: 'the message-digest signed attribute is not the ' +
@@ -19783,9 +19857,9 @@ function pkinitPaChecksumMatches(reqBodyBytes, claimed) {
   const computed = sha1Digest('pkinit-pachecksum',
                               Buffer.from(reqBodyBytes || []));
   const given = Buffer.from(claimed || []);
+  const same = paddedTimingSafeEqual(given, computed);
   log.debug("Leaving pkinitPaChecksumMatches().");
-  return given.length === computed.length &&
-         nodeCrypto.timingSafeEqual(given, computed);
+  return same;
 }
 
 // MS-PKCA SECTION 2.2.3's PAChecksum2 (#2125, ASVS 5.0.0 11.4.3): Microsoft's
@@ -19844,9 +19918,9 @@ function pkinitPaChecksum2Matches(reqBodyBytes, oid, claimed) {
     ? sha1Digest('pkinit-pachecksum2', body)
     : digest(algorithm.id, body);
   const given = Buffer.from(claimed || []);
+  const same = paddedTimingSafeEqual(given, computed);
   log.debug("Leaving pkinitPaChecksum2Matches().");
-  return given.length === computed.length &&
-         nodeCrypto.timingSafeEqual(given, computed);
+  return same;
 }
 
 // The key-generation seed length of an AS reply key's enctype, which is its
@@ -21360,6 +21434,42 @@ async function openpgpEncrypt(bytes, armoredKey, at) {
   }
   const out = openpgpPqc.encryptTo(Buffer.from(bytes || []), pq.key);
   log.debug("Leaving openpgpEncrypt().");
+  return out;
+}
+
+/**
+ * WHETHER MAIL ENCRYPTED TO A STORED OpenPGP KEY IS AEAD-PROTECTED (ASVS
+ * 5.0.0 11.3.5; rcbj: keep the encryption as it is, and SHOW it). Asked the
+ * way `openpgpEncrypt()` above chooses its path, so the answer is about the
+ * message that function writes: a key openpgp.js reads gets a v2 SEIPD only
+ * when it advertises SEIPD version 2 (`advertisesSeipdV2()`), and an RFC 9980
+ * key read by `openpgp_pqc.js` always gets one. A key that reads neither way
+ * answers false; nothing is encrypted to it.
+ *
+ * @param armoredKey - the stored key
+ * @param at - the instant the self-signature is chosen at (a Date)
+ * @returns whether a message encrypted to it is a v2 SEIPD
+ */
+async function openpgpWritesAead(armoredKey, at) {
+  log.debug("Entering openpgpWritesAead().");
+  const text = String(armoredKey || '');
+  const when = at instanceof Date ? at : new Date();
+  if (!text) {
+    log.debug("Leaving openpgpWritesAead(). No key.");
+    return false;
+  }
+  const read = await openpgpEngine.readPublicKey(text);
+  if (read.ok) {
+    const out = await openpgpEngine.advertisesSeipdV2(read.key, when);
+    log.debug("Leaving openpgpWritesAead(). " + out);
+    return out;
+  }
+  // The same reading `openpgpBinaryKey()` takes: a key stored after its
+  // self-signature was checked still names what `encryptTo()` would write.
+  const pq = openpgpPqc.readPublicKey(text, when);
+  const out = !!((pq.ok || pq.reason === 'unchecked') && pq.description &&
+                 pq.description.aead === true);
+  log.debug("Leaving openpgpWritesAead(). Post-quantum: " + out);
   return out;
 }
 
@@ -23259,6 +23369,7 @@ module.exports = {
   openpgpNormaliseText: openpgpNormaliseText,
   openpgpVerifyChallenge: openpgpVerifyChallenge,
   openpgpEncrypt: openpgpEncrypt,
+  openpgpWritesAead: openpgpWritesAead,
   openpgpBinaryKey: openpgpBinaryKey,
   openpgpLibraryVersion: openpgpLibraryVersion,
   zBase32: zBase32,
@@ -23460,6 +23571,7 @@ module.exports = {
   PLACEMENT: PLACEMENT,
   signXml: signXml,
   verifyXmlSignature: verifyXmlSignature,
+  verifyXmlElementSignature: verifyXmlElementSignature,
   readWsSecuritySignature: readWsSecuritySignature,
   verifyWsSecuritySignature: verifyWsSecuritySignature,
   verifyWsSecurityHmac: verifyWsSecurityHmac,

@@ -597,16 +597,18 @@ function continuesToRoute(req) {
 // twice for one request.
 const PREFLIGHT_DECIDED = Symbol('cors.preflightDecided');
 
-// The methods a preflight allows. The default is what the `cors` package
-// 2.8.5 sent (no OPTIONS). A GNAP grant endpoint adds OPTIONS, because RFC
-// 9635 section 9's discovery IS an OPTIONS request and a browser sends it
-// only when the answer lists it (#1214). Written here, not through
-// `cors({ origin })`: that option is what js/cors-permissive-configuration
-// reports when the origin was taken from the request, even after decide()
-// has allowlisted it. Joined with ',' and no spaces, as that package did.
-const DEFAULT_PREFLIGHT_METHODS = ['GET', 'HEAD', 'PUT', 'PATCH', 'POST',
-                                   'DELETE'];
-const GNAP_PREFLIGHT_METHODS = DEFAULT_PREFLIGHT_METHODS.concat(['OPTIONS']);
+// The methods a preflight allows are the methods of the route that matches
+// (`common/method_refusal.ts`), not every verb. A path nothing matches
+// sends an empty list and is still 204. A GNAP grant endpoint adds
+// OPTIONS when the route did not, because RFC 9635 section 9's discovery
+// IS an OPTIONS request and a browser sends it only when the answer lists
+// it (#1214). Written here, not through `cors({ origin })`: that option is
+// what js/cors-permissive-configuration reports when the origin was taken
+// from the request, even after decide() has allowlisted it. Joined with
+// ',' and no spaces, as the `cors` package 2.8.5 did. TRACE is never in
+// the list. The require is inside the handler: this module is loaded from
+// `app.js`, and `method_refusal.ts` reaches back to `app.js` only when it
+// answers.
 
 /**
  * Builds the middleware that answers every OPTIONS request.
@@ -637,8 +639,10 @@ function preflight() {
       // No credentials, no max-age. A GNAP grant endpoint continues so the
       // route can answer RFC 9635 section 9; every other preflight is 204.
       res.setHeader('Access-Control-Allow-Origin', decision.origin);
-      const methods = onward ? GNAP_PREFLIGHT_METHODS
-        : DEFAULT_PREFLIGHT_METHODS;
+      const methodRefusal = require('./method_refusal');
+      const listed = methodRefusal.methodsFor(req);
+      const methods = onward && listed.indexOf('OPTIONS') < 0
+        ? listed.concat(['OPTIONS']) : listed;
       res.setHeader('Access-Control-Allow-Methods', methods.join(','));
       res.vary('Access-Control-Request-Headers');
       const asked = req.headers['access-control-request-headers'];

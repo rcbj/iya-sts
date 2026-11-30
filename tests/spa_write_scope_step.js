@@ -286,8 +286,7 @@ async function run(t) {
     { name: 'portal', rt: PortalRuntime, path: '/portal',
       at: '/portal', want: ['openid', 'account:read', 'owner:read'] },
     { name: 'reports', rt: ReportRuntime, path: '/report',
-      at: '/report', want: ['openid', 'profile', 'email', 'offline_access',
-                            'report:read'] }];
+      at: '/report', want: ['openid', 'profile', 'report:read'] }];
   for (const one of firsts) {
     const b = browser(one.path, apiNaming(''), { sub: 'x', scope: '' });
     const rt = new one.rt(b.env);

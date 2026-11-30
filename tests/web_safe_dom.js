@@ -117,6 +117,15 @@ function run(t) {
   const opened = element('a', {
     href: 'data:application/octet-stream;base64,BQI=' }, tree);
   const frame = element('div', { srcdoc: 'x' }, tree);
+  const keptId = element('div', { id: 'app' }, tree);
+  const keptLang = element('div', { id: 'console-language' }, tree);
+  const keptAction = element('input', { name: 'action' }, tree);
+  const keptQ = element('input', { name: 'q' }, tree);
+  const keptListener = element('div', { id: 'listener-main' }, tree);
+  const keptDevice = element('input', { id: 'device-fp' }, tree);
+  const clobberId = element('div', { id: 'fetch' }, tree);
+  const clobberName = element('form', { name: 'stsConsoleFetch' }, tree);
+  const spaced = element('div', { id: 'fe\u0000tch' }, tree);
   WebSafeDom.clean({ querySelectorAll: function () {
     return tree.slice();
   } });
@@ -127,7 +136,9 @@ function run(t) {
   };
   t.equal(tree.map(function (one) {
     return one.localName;
-  }).join(','), 'a,form,svg,a,img,a,a,a,a,div',
+  }).join(','),
+          'a,form,svg,a,img,a,a,a,a,div,div,div,input,input,div,input,' +
+          'div,form,div',
           'script and iframe are removed');
   t.check(has(safe, 'href') && has(safe, 'class') && has(safe, 'data-script'),
           'ordinary attributes stay');
@@ -143,6 +154,13 @@ function run(t) {
   t.check(!has(opened, 'href'),
           'and a key file\'s data: address without `download` is removed');
   t.check(!has(frame, 'srcdoc'), 'srcdoc is removed');
+  t.check(has(keptId, 'id') && has(keptLang, 'id') &&
+          has(keptAction, 'name') && has(keptQ, 'name') &&
+          has(keptListener, 'id') && has(keptDevice, 'id'),
+          'ids and names the pages use stay');
+  t.check(!has(clobberId, 'id') && !has(clobberName, 'name') &&
+          !has(spaced, 'id'),
+          'an id or name that would clobber a built-in is removed');
 
   const node = {};
   WebSafeDom.text(node, '<b>x</b>');

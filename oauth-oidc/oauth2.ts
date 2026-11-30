@@ -10358,6 +10358,8 @@ class OAuth2Server {
       '<div>' + t.html('oauthPages.formPost.scriptNote') +
       '</div></div><script ' +
       'src="/oauth2/autopost.js"></script></body></html>';
+    // ASVS 3.7.3: form_post auto-submits because the response mode
+    // says so. The error page is the one that waits for a click.
     // The same shape of exception the WebAuthn and WS-Federation pages take,
     // and no wider: a named resource, never 'unsafe-inline'. Through the
     // builder, so the framing clauses survive any future edit to this line.
@@ -10865,6 +10867,10 @@ class OAuth2Server {
     const usp = new URLSearchParams();
     Object.keys(fields).forEach(function (k) { usp.set(k, fields[k]); });
     const sep = fragment ? '#' : (redirectUri.indexOf('?') >= 0 ? '&' : '?');
+    // ASVS 3.7.3: RFC 6749 section 4.1.2 and form_post require this
+    // hop now. The error page already waits
+    // (oauth2.errorPageAutoRedirectS is 0). A click-wait
+    // interstitial here would not be the response.
     res.redirect(302, redirectUri + sep + usp.toString());
     log.debug("Leaving OAuth2Server.redirectBack().");
   }
@@ -13968,6 +13974,8 @@ class OAuth2Server {
                 " notified.");
       return;
     }
+    // ASVS 3.7.3: RP-Initiated Logout requires this 302 now. The
+    // front-channel page already waits for its own control.
     if (returnTo) {
       log.debug("Leaving OAuth2Server.logoutFinish(). Returning.");
       return res.redirect(302, returnTo);
@@ -23490,7 +23498,9 @@ class OAuth2Server {
         'be "' + record.client_id + '".');
     }
     if (metadata.client_secret !== undefined &&
-        String(metadata.client_secret) !== String(record.client_secret || '')) {
+        // ASVS 5.0.0 11.2.4: a secret is compared in constant time.
+        !stsCrypto.constantTimeEquals(String(metadata.client_secret),
+                                      String(record.client_secret || ''))) {
       log.debug("Leaving the client update endpoint. The client_secret does " +
                 "not match.");
       errorCodes.mark(res, 'STS-OAUTH-0595');

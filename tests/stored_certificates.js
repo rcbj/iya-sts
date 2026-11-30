@@ -364,6 +364,20 @@ async function childBody() {
           /iya-sts test Issuing CA/.test(listed.certificates[0].issuer),
           'A7. GET /admin-api/users/certificates\'s answer lists the ' +
           'subject and issuer', JSON.stringify(listed));
+  config.setOverride('ldap.maxCertificatesPerEntry', 1);
+  const overCap = adminActions.usersAction({ action: 'add-certificate',
+    user: 'scfrank', certificate: renewed.leaf.pem },
+  { actor: 'test', via: 'test' });
+  config.clearOverride('ldap.maxCertificatesPerEntry');
+  const stillOne = adminActions.storedCertificatesOf('scfrank');
+  const overCapText = (overCap.errors || []).join(' ');
+  t.check(!overCap.ok && errorCodes.codeOf(overCap) === 'STS-LDAP-0228' &&
+          /ldap\.maxCertificatesPerEntry/.test(overCapText) &&
+          !/STS-LDAP-0228/.test(overCapText) &&
+          !/called/.test(overCapText) &&
+          stillOne.certificates.length === 1,
+          'A8. a further certificate past ldap.maxCertificatesPerEntry is ' +
+          'refused and the entry is unchanged', JSON.stringify(overCap));
 
   // THE TWO-ENTRY STATE, made the way only a directory write can make it.
   const twice = function (on) {

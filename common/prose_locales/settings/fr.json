@@ -291,6 +291,22 @@
     "en": "738a3bd11ca86499",
     "text": "La fenêtre dans laquelle account.writesPerSubject est compté, en secondes. Une fenêtre fixe, comme toute limite de débit ici."
   },
+  "account.burstWritesPerSubject|label": {
+    "en": "cceee16825f478bd",
+    "text": "Modifications du compte par personne en rafale"
+  },
+  "account.burstWritesPerSubject|description": {
+    "en": "8d9c0d54a690e3c7",
+    "text": "Combien de modifications une personne connectée peut apporter à son propre compte via /account-api dans une fenêtre de account.burstWindowS, en plus de account.writesPerSubject : la limite de vitesse, là où celle-ci est la limite de nombre. Au-delà, une modification est refusée avec 429 et Retry-After pendant les secondes restantes. Elle ne s'applique que tant que account.writesPerSubject est activé. 0 signifie aucune limite de rafale, la valeur par défaut en développement. Le mode produit vaut 20 par défaut."
+  },
+  "account.burstWindowS|label": {
+    "en": "9679f9a3ac3d036c",
+    "text": "Fenêtre de rafale des modifications du compte (secondes)"
+  },
+  "account.burstWindowS|description": {
+    "en": "bf2f00b6b8959008",
+    "text": "La fenêtre dans laquelle account.burstWritesPerSubject est compté, en secondes. Une fenêtre fixe, comme toute limite de débit ici. Une valeur plus longue que account.writeWindowS est comptée comme cette fenêtre."
+  },
   "persistence.allowDefaultDatabasePassword|label": {
     "en": "24634837693652d6",
     "text": "Autoriser un mot de passe de base par défaut en mode produit"
@@ -354,6 +370,14 @@
   "security.outboundAllowedHosts|description": {
     "en": "f1d0447a0b56f74e",
     "text": "Si défini, une requête sortante qu’un partenaire, un client ou un appelant peut influencer ne peut atteindre que ces hôtes. Séparés par des virgules : un nom exact, ou un point initial pour tout un domaine, comme .example.com. Vide, par défaut, autorise tout hôte public. Les adresses internes sont refusées dans tous les cas en mode produit."
+  },
+  "security.leavingNoticeTrustsOutboundHosts|label": {
+    "en": "0edf443619ca0920",
+    "text": "Ignorer l’avis de sortie pour les hôtes que ce service peut contacter"
+  },
+  "security.leavingNoticeTrustsOutboundHosts|description": {
+    "en": "7d20bbdadf87a668",
+    "text": "Un lien du portail, de la page d’accueil, de l’application de rapports ou de la console qui mène à un site extérieur à ce service indique d’abord où il mène, avec Continuer et Annuler. Activé, un lien vers un hôte nommé dans Hôtes que ce service peut contacter s’ouvre sans l’avis, et cette liste est écrite dans ces pages pour que le navigateur la lise. Désactivé, par défaut, tout site extérieur demande d’abord."
   },
   "security.hstsIncludeSubDomains|label": {
     "en": "1ac0e6ab8c38092f",
@@ -2010,6 +2034,14 @@
   "keys.kekProvider|restartReason": {
     "en": "0956d2f97d1df86a",
     "text": "la clé de chiffrement de clés est lue une seule fois, au démarrage, avant le déchiffrement des clés de signature"
+  },
+  "keys.kekMaxAgeDays|label": {
+    "en": "70e28f648e70a379",
+    "text": "Faire tourner une clé de chiffrement de clés d’un service de gestion de clés après (jours)"
+  },
+  "keys.kekMaxAgeDays|description": {
+    "en": "2c68f16609c35aa2",
+    "text": "Combien de temps la clé de chiffrement de clés en cours peut rester en service avant que le travail quotidien keys.kek-age la fasse tourner. 0, la valeur par défaut, vous laisse cette rotation : le travail keys.kek-rotate-now, ou une nouvelle clé dans keys.kek* et l’ancienne dans keys.previousKek*. Au-dessus de 0, une clé d’un service de gestion de clés qui expose rotate est tournée une fois que ce processus l’a vue pendant ce nombre de jours. Une clé lue dans le processus, et une clé PKCS#11, ne sont pas tournées ; le travail journalise STS-KEYS-0219 et laisse la clé. La première fois qu’une clé est vue démarre l’horloge, et une rotation réussie la redémarre."
   },
   "secrets.allowLocalSecrets|label": {
     "en": "b746acd0225ed6a2",
@@ -5631,6 +5663,22 @@
     "en": "fac34881657f2e55",
     "text": "La fenêtre dans laquelle adminApi.writesPerSubject et adminApi.programWritesPerSubject sont comptés, en secondes. Une fenêtre fixe, comme toute limite de débit ici."
   },
+  "adminApi.burstWritesPerSubject|label": {
+    "en": "2ee9cdc4c2a0a1bf",
+    "text": "Modifications par personne en rafale dans l'API de gestion"
+  },
+  "adminApi.burstWritesPerSubject|description": {
+    "en": "c4009616880f21cb",
+    "text": "Combien de modifications un administrateur connecté peut faire via /admin-api (console d'administration comprise) dans une fenêtre de adminApi.burstWindowS, en plus de adminApi.writesPerSubject : la limite de vitesse, là où celle-ci est la limite de nombre. Au-delà, une modification est refusée avec 429 et Retry-After pendant les secondes restantes. Elle ne s'applique que tant que adminApi.writesPerSubject est activé, et jamais au jeton d'un programme. 0 signifie aucune limite de rafale, la valeur par défaut en développement. Le mode produit vaut 40 par défaut."
+  },
+  "adminApi.burstWindowS|label": {
+    "en": "6da5e8ebc1ad2a4a",
+    "text": "Fenêtre de rafale de l'API de gestion (secondes)"
+  },
+  "adminApi.burstWindowS|description": {
+    "en": "cfb723960118847d",
+    "text": "La fenêtre dans laquelle adminApi.burstWritesPerSubject est compté, en secondes. Une fenêtre fixe, comme toute limite de débit ici. Une valeur plus longue que adminApi.writeWindowS est comptée comme cette fenêtre."
+  },
   "admin.openWhenEmpty|label": {
     "en": "942c3548bf198f33",
     "text": "Ouverte jusqu’à la connexion de l’administrateur d’amorçage"
@@ -8229,7 +8277,7 @@
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
     "en": "53bfebe41d984e57",
-    "text": "La clé avec laquelle le KDC signe ses réponses PKINIT, certifiée par l’autorité émettrice Kerberos KDC du domaine. Une modification prend effet lorsqu’un processus crée de nouveau son certificat KDC — à son prochain démarrage, ou un jour avant l’expiration du certificat courant. La valeur par défaut reste ec-p256 : aucun client PKINIT livré ne vérifie encore une signature ML-DSA, et un échange ML-KEM sous cette valeur par défaut n’assure que la confidentialité."
+    "text": "La clé avec laquelle le KDC signe ses réponses PKINIT, certifiée par l’autorité émettrice Kerberos KDC du domaine. Une modification prend effet lorsqu’un processus crée de nouveau son certificat KDC — à son prochain démarrage, ou un jour avant l’expiration du certificat courant. La valeur par défaut reste ec-p256 : aucun client PKINIT distribué ne vérifie encore une signature ML-DSA, et un échange ML-KEM sous cette valeur par défaut n’assure que la confidentialité."
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",
@@ -8294,6 +8342,14 @@
   "ldap.maxEntries|description": {
     "en": "e84f5b7fb37b2727",
     "text": "La taille que l’annuaire peut atteindre. Un plafond plutôt qu’un objectif : des entrées apparaissent pour quiconque s’authentifie ici par n’importe quel protocole. Compté sur tous les domaines que détient ce processus ; dans un worker de requêtes avec ldap.workerDirectory=postgres-lru, sur les lignes du domaine dans le stockage."
+  },
+  "ldap.maxCertificatesPerEntry|label": {
+    "en": "8484a8c80a0e9ce0",
+    "text": "Certificats stockés sur une entrée"
+  },
+  "ldap.maxCertificatesPerEntry|description": {
+    "en": "2325dddbc2fbbfc7",
+    "text": "Combien de valeurs userCertificate une entrée peut porter, en comptant les deux graphies de la RFC 4522. Le certificat suivant est refusé (STS-LDAP-0228) et l’entrée est inchangée ; rien de déjà stocké n’est retiré. Un condensat déjà stocké reste sans effet. 8 dépasse le un ou deux qu’une personne ou une application ordinaire porte."
   },
   "ldap.workerDirectory|label": {
     "en": "d0f2a4d1725d58e0",
@@ -9850,6 +9906,14 @@
   "risk.supersededRetentionDays|description": {
     "en": "eb3e5a808a213bc0",
     "text": "Pendant combien de temps les lignes d’une version de jeu de données remplacée sont conservées en vue d’un retour arrière avant que la tâche risk.retention ne les supprime ; la ligne propre à la version reste comme trace. 30 est la limite de licence de GeoLite2 — son CLUF exige qu’une base soit supprimée dans les 30 jours suivant une version plus récente — et aucun fournisseur connu de ce service ne demande moins."
+  },
+  "risk.maxVersionsKept|label": {
+    "en": "492c4422c72a86c7",
+    "text": "Versions de jeu de données conservées"
+  },
+  "risk.maxVersionsKept|description": {
+    "en": "0bca658dbb8594b7",
+    "text": "Combien de versions d’un jeu de données sont conservées à côté du travail quotidien : l’active, celles remplacées (la précédente du retour arrière) et celles prêtes à activer. La plus ancienne version remplacée est retirée d’abord, puis la plus ancienne prête, jusqu’à ce que le compte soit dans cette limite. Un téléversement est encore accepté — le refuser bloquerait la mise à jour. Les lignes en chargement, refusées et supprimées sont hors du compte. 2 conserve la version active et celle vers laquelle le retour arrière revient. 8 couvre une mise à jour mensuelle de géolocalisation dans la fenêtre de licence de 30 jours et environ une semaine d’une liste quotidienne."
   },
   "risk.geoStaleAfterDays|label": {
     "en": "b787142cb5f3f4db",
@@ -12928,16 +12992,16 @@
     "text": "Alertes de connexion"
   },
   "mail.signInAlerts|description": {
-    "en": "2b1f4ddc3568a493",
-    "text": "Prévenir une personne lorsqu’une connexion à son compte réussit en paraissant inhabituelle — un appareil ou un navigateur, ou un pays, depuis lequel elle ne s’est jamais connectée, un réseau d’anonymisation tel que Tor, des mots de passe refusés juste avant, ou un niveau de risque égal ou supérieur à mail.signInAlertLevel — avec quand, à peu près où, avec quoi et comment, et un lien vers ses connexions récentes ; et lorsque des mots de passe sont refusés pour son compte autant de fois que la limite de connexion le permet (security.rateLimitPerIdentity en security.rateLimitWindowS), que quelqu’un se connecte ensuite ou non. Rien n’est envoyé tant que les avis de sécurité sont désactivés ou qu’aucun transport n’est configuré."
+    "en": "3001eba0708b1817",
+    "text": "Prévenir une personne lorsqu’une connexion à son compte réussit en paraissant inhabituelle — depuis un pays d’où elle ne s’était jamais connectée ou depuis un nœud de sortie Tor, quel que soit le niveau de risque ; depuis un appareil ou un navigateur qu’elle n’avait jamais utilisé, un autre réseau d’anonymisation, après des mots de passe refusés, ou avec un niveau de risque inhabituel pour le compte, à partir de mail.signInAlertLevel — avec quand, où approximativement, avec quoi et comment, et un lien vers ses connexions récentes ; lorsque des mots de passe sont refusés pour son compte autant de fois que la limite de connexion le permet (security.rateLimitPerIdentity dans security.rateLimitWindowS), que quelqu’un se connecte ensuite ou non ; et lorsqu’une connexion franchit son premier facteur et que son second facteur est refusé, au plus une fois par mail.secondFactorAlertWindowS. Rien n’est envoyé tant que les avis de sécurité sont désactivés ou qu’aucun transport n’est configuré."
   },
   "mail.signInAlertLevel|label": {
     "en": "68c0f4fbb242ea3a",
     "text": "Niveau des alertes de connexion"
   },
   "mail.signInAlertLevel|description": {
-    "en": "edc21510e7997c0d",
-    "text": "Le niveau de risque le plus bas qu’une connexion réussie doit atteindre pour être signalée à la personne. À LOW, un nouvel appareil ou pays est signalé quel que soit son score ; à MEDIUM, la valeur par défaut, une connexion que le moteur de risque juge inhabituelle ; à HIGH, seulement une connexion qu’il juge très probablement pas celle de la personne. Une connexion que personne n’a assez d’historique pour évaluer n’est signalée que pour ce qu’elle montre : un réseau d’anonymisation ou des mots de passe refusés."
+    "en": "ce157d34bc43daae",
+    "text": "Le niveau de risque le plus bas qu’une connexion réussie doit atteindre pour qu’un nouvel appareil, un réseau d’anonymisation autre que Tor, des mots de passe refusés juste avant ou un risque inhabituel soient signalés à la personne. À LOW, ils sont signalés quel que soit le score ; à MEDIUM, la valeur par défaut, quand le moteur de risque juge la connexion inhabituelle ; à HIGH, seulement quand il la juge très probablement étrangère à la personne. Un pays d’où la personne ne s’était jamais connectée et un nœud de sortie Tor sont signalés à tout niveau, y compris pour une connexion non évaluée ; un pays n’est nouveau qu’une fois que la personne compte risk.minimumHistory connexions."
   },
   "mail.signInAlertWindowS|label": {
     "en": "4c8ef34d536096a7",
@@ -12946,6 +13010,14 @@
   "mail.signInAlertWindowS|description": {
     "en": "29547122992cacaf",
     "text": "Pendant combien de temps un type d’alerte de connexion — un nouvel appareil, un nouveau pays, un réseau d’anonymisation, des mots de passe refusés — n’est signalé qu’une fois à une personne. La boîte d’envoi en est la trace, de sorte qu’une fenêtre plus longue que mail.retentionS ne dure que cette durée."
+  },
+  "mail.secondFactorAlertWindowS|label": {
+    "en": "650e98aa0dec11d0",
+    "text": "Fenêtre d’alerte de second facteur refusé (secondes)"
+  },
+  "mail.secondFactorAlertWindowS|description": {
+    "en": "d82cc19b62015c92",
+    "text": "Combien de temps, après qu’une personne a été prévenue qu’une connexion a franchi son premier facteur puis a été refusée au second, avant qu’un autre refus de ce type lui soit signalé : au plus un message dans cette fenêtre, quel que soit le nombre de seconds facteurs refusés, afin qu’une personne connaissant le mot de passe ne puisse pas remplir la boîte de son titulaire. La boîte d’envoi fait foi, donc une fenêtre plus longue que mail.retentionS ne dure que cela. Envoyé uniquement tant que mail.signInAlerts est activé."
   },
   "mail.expiryReminders|label": {
     "en": "a20d0db8172e755d",
@@ -13066,6 +13138,22 @@
   "report.actWindowS|description": {
     "en": "03466784e84b1e2b",
     "text": "La fenêtre dans laquelle report.actsPerSubject est compté, en secondes. Une fenêtre fixe, comme toute limite de débit ici."
+  },
+  "report.burstActsPerSubject|label": {
+    "en": "9a00a2a35540c1d8",
+    "text": "Exécutions et téléchargements de rapports par personne en rafale"
+  },
+  "report.burstActsPerSubject|description": {
+    "en": "68b401a7357ac3d5",
+    "text": "Combien d'actes coûteux un appelant de la Reports API peut effectuer dans une fenêtre de report.burstWindowS, en plus de report.actsPerSubject : la limite de vitesse, là où celle-ci est la limite de nombre. Au-delà, un tel acte est refusé avec 429 et Retry-After pendant les secondes restantes. Elle ne s'applique que tant que report.actsPerSubject est activé. 0 signifie aucune limite de rafale, la valeur par défaut en développement. Le mode produit vaut 10 par défaut."
+  },
+  "report.burstWindowS|label": {
+    "en": "4a0d8bf9960af13e",
+    "text": "Fenêtre de rafale des rapports (secondes)"
+  },
+  "report.burstWindowS|description": {
+    "en": "a2c810d0b543ac0b",
+    "text": "La fenêtre dans laquelle report.burstActsPerSubject est compté, en secondes. Une fenêtre fixe, comme toute limite de débit ici. Une valeur plus longue que report.actWindowS est comptée comme cette fenêtre."
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",

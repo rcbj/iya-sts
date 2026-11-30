@@ -9,6 +9,7 @@
   "key.expires": "到期時間",
   "key.never": "永不",
   "key.notHardware": "本服務無法判斷金鑰是在安全金鑰的 OpenPGP 卡上還是在檔案中，因此兩者皆不記錄。",
+  "key.notAead": "加密至此金鑰的郵件不受 AEAD 保護（該金鑰未宣告支援 SEIPD 第 2 版）；較新的 OpenPGP 金鑰可以啟用它。",
   "key.remove": "移除此金鑰",
   "register.heading": "註冊 OpenPGP 金鑰",
   "register.replaceHeading": "更換您的 OpenPGP 金鑰",

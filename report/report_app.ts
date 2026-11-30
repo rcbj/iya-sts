@@ -320,6 +320,7 @@ class ReportApp {
     const t = ShellDocument.translator();
     const html = ShellDocument.document({
       title: 'Reports — IYA STS',
+      leavingNotice: true,
       attributes: [
         ['data-sts-oauth', there.oauth || ''],
         ['data-sts-api', there.api || ''],

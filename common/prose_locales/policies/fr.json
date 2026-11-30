@@ -2113,7 +2113,7 @@
   },
   "postLogin.FIELDS.pivTarget.what": {
     "en": "62cd10d46f6184a6",
-    "text": "Sur quoi porte le nouveau certificat. reissue : un nouveau certificat sur une clé que la carte régénère dans le même emplacement, signé par l'autorité émettrice EST du domaine. rekey : une clé de sujet post-quantique (ML-DSA ou SLH-DSA) dans un emplacement de signature (9a, 9c ou 9e), attestée par la carte. Un emplacement dont la clé de sujet est déjà post-quantique n'est pas demandé. L'emplacement 9d n'est pas demandé : sa clé est un KEM, et un KEM ne peut pas signer la demande de certificat de cet enrôlement."
+    "text": "Sur quoi porte le nouveau certificat. reissue : un nouveau certificat sur une clé que la carte régénère dans le même emplacement, signé par l'autorité émettrice EST du domaine. rekey : une clé de sujet post-quantique (ML-DSA ou SLH-DSA) dans un emplacement de signature (9a, 9c ou 9e), attestée par la carte. Un emplacement dont la clé de sujet est déjà post-quantique n'est pas sollicité. L'emplacement 9d n'est pas sollicité : sa clé est un KEM, et un KEM ne peut pas signer la demande de certificat de cet enrôlement."
   },
   "postLogin.SCHEMA.objectClasses.stsPostLoginPolicy.what": {
     "en": "b1a01fe693170513",
@@ -2201,7 +2201,7 @@
   },
   "postLogin.SCHEMA.attributes.stsPostLoginPivTarget.what": {
     "en": "62cd10d46f6184a6",
-    "text": "Sur quoi porte le nouveau certificat. reissue : un nouveau certificat sur une clé que la carte régénère dans le même emplacement, signé par l'autorité émettrice EST du domaine. rekey : une clé de sujet post-quantique (ML-DSA ou SLH-DSA) dans un emplacement de signature (9a, 9c ou 9e), attestée par la carte. Un emplacement dont la clé de sujet est déjà post-quantique n'est pas demandé. L'emplacement 9d n'est pas demandé : sa clé est un KEM, et un KEM ne peut pas signer la demande de certificat de cet enrôlement."
+    "text": "Sur quoi porte le nouveau certificat. reissue : un nouveau certificat sur une clé que la carte régénère dans le même emplacement, signé par l'autorité émettrice EST du domaine. rekey : une clé de sujet post-quantique (ML-DSA ou SLH-DSA) dans un emplacement de signature (9a, 9c ou 9e), attestée par la carte. Un emplacement dont la clé de sujet est déjà post-quantique n'est pas sollicité. L'emplacement 9d n'est pas sollicité : sa clé est un KEM, et un KEM ne peut pas signer la demande de certificat de cet enrôlement."
   },
   "postLogin.SCHEMA.attributes.stsPostLoginPrecedence.what": {
     "en": "2b5b2ba409912c7d",
@@ -2329,7 +2329,7 @@
   },
   "postLogin.sentences.pivTargetRekey": {
     "en": "1729d6e2ba6859bb",
-    "text": "une clé de sujet post-quantique est demandée dans chaque emplacement de signature dont la clé est encore classique ; l'emplacement 9d n'est pas demandé, car une clé de gestion de clés est un KEM et un KEM ne peut pas signer la demande de certificat de cet enrôlement"
+    "text": "une clé de sujet post-quantique est demandée dans chaque emplacement de signature dont la clé est encore classique ; l'emplacement 9d n'est pas sollicité, car une clé de gestion de clés est un KEM et un KEM ne peut pas signer la demande de certificat de cet enrôlement"
   },
   "postLogin.sentences.pivSuperseded": {
     "en": "89b3974d23046244",

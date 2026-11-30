@@ -151,6 +151,7 @@ import version = require('../common/version');
 // Whether the User-Agent may name the build (#2142). A leaf of this module.
 import mode = require('../common/mode');
 import OutboundTls = require('../common/outbound_tls');
+import OutboundLimits = require('../common/outbound_limits');
 // The realm's `pep-tls` chain, the default trust of a nudge (2026-11-14). A
 // LIBRARY (rule 3w) that registers no route and requires nothing here.
 import pki = require('../common/pki');
@@ -797,6 +798,12 @@ class PepNotifier {
                        (error && error.message ? error.message :
                         String(error)) +
                        '. The PEP converges on its next poll.' });
+      });
+      // The shared target and header bound (ASVS 4.2.5).
+      OutboundLimits.guard(request, {
+        timeoutMs: self.timeoutMs(),
+        secure: true,
+        where: parsed.origin
       });
       request.end(body);
     });

@@ -2113,7 +2113,7 @@
   },
   "postLogin.FIELDS.pivTarget.what": {
     "en": "62cd10d46f6184a6",
-    "text": "Para saan ang bagong certificate. reissue: bagong certificate para sa key na muling ginagawa ng card sa parehong slot, nilagdaan ng EST Issuing CA ng realm. rekey: isang post-quantum subject key (ML-DSA o SLH-DSA) sa isang signature slot (9a, 9c o 9e), pinatunayan ng card. Hindi hinihiling ang slot na post-quantum na ang subject key. Hindi hinihiling ang slot 9d: KEM ang key nito, at hindi kayang lagdaan ng KEM ang certificate request ng enrolment na ito."
+    "text": "Para saan ang bagong certificate. reissue: bagong certificate para sa key na muling ginagawa ng card sa parehong slot, nilagdaan ng EST Issuing CA ng realm. rekey: isang post-quantum subject key (ML-DSA o SLH-DSA) sa isang signature slot (9a, 9c o 9e), na pinatutunayan ng card. Hindi hinihilingan ang slot na post-quantum na ang subject key. Hindi hinihilingan ang slot 9d: ang key nito ay isang KEM, at hindi kayang lagdaan ng KEM ang certificate request ng enrolment na ito."
   },
   "postLogin.SCHEMA.objectClasses.stsPostLoginPolicy.what": {
     "en": "b1a01fe693170513",
@@ -2201,7 +2201,7 @@
   },
   "postLogin.SCHEMA.attributes.stsPostLoginPivTarget.what": {
     "en": "62cd10d46f6184a6",
-    "text": "Para saan ang bagong certificate. reissue: bagong certificate para sa key na muling ginagawa ng card sa parehong slot, nilagdaan ng EST Issuing CA ng realm. rekey: isang post-quantum subject key (ML-DSA o SLH-DSA) sa isang signature slot (9a, 9c o 9e), pinatunayan ng card. Hindi hinihiling ang slot na post-quantum na ang subject key. Hindi hinihiling ang slot 9d: KEM ang key nito, at hindi kayang lagdaan ng KEM ang certificate request ng enrolment na ito."
+    "text": "Para saan ang bagong certificate. reissue: bagong certificate para sa key na muling ginagawa ng card sa parehong slot, nilagdaan ng EST Issuing CA ng realm. rekey: isang post-quantum subject key (ML-DSA o SLH-DSA) sa isang signature slot (9a, 9c o 9e), na pinatutunayan ng card. Hindi hinihilingan ang slot na post-quantum na ang subject key. Hindi hinihilingan ang slot 9d: ang key nito ay isang KEM, at hindi kayang lagdaan ng KEM ang certificate request ng enrolment na ito."
   },
   "postLogin.SCHEMA.attributes.stsPostLoginPrecedence.what": {
     "en": "2b5b2ba409912c7d",
@@ -2329,7 +2329,7 @@
   },
   "postLogin.sentences.pivTargetRekey": {
     "en": "1729d6e2ba6859bb",
-    "text": "hinihiling ang post-quantum subject key sa bawat signature slot na classical pa ang key; hindi hinihiling ang slot 9d, dahil KEM ang key-management key at hindi kayang lagdaan ng KEM ang certificate request ng enrolment na ito"
+    "text": "hinihiling ang post-quantum subject key sa bawat signature slot na classical pa ang key; hindi hinihilingan ang slot 9d, dahil ang key-management key ay isang KEM at hindi kayang lagdaan ng KEM ang certificate request ng enrolment na ito"
   },
   "postLogin.sentences.pivSuperseded": {
     "en": "89b3974d23046244",

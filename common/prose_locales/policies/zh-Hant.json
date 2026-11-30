@@ -2113,7 +2113,7 @@
   },
   "postLogin.FIELDS.pivTarget.what": {
     "en": "62cd10d46f6184a6",
-    "text": "新憑證針對什麼。reissue：針對卡片在同一插槽中重新產生的金鑰簽發新憑證，由本領域的 EST 簽發 CA 簽署。rekey：簽章插槽（9a、9c 或 9e）中的後量子主體金鑰（ML-DSA 或 SLH-DSA），由卡片證明。主體金鑰已是後量子的插槽不會被要求。不會要求插槽 9d：其金鑰是 KEM，而 KEM 無法簽署此次註冊的憑證請求。"
+    "text": "新憑證針對什麼。reissue：針對卡片在同一插槽中重新產生的金鑰簽發新憑證，由本領域的 EST 簽發 CA 簽署。rekey：簽章插槽（9a、9c 或 9e）中由卡片證明的後量子主體金鑰（ML-DSA 或 SLH-DSA）。主體金鑰已是後量子的插槽不會被要求。插槽 9d 不會被要求：它的金鑰是 KEM，而 KEM 無法簽署此次註冊的憑證請求。"
   },
   "postLogin.SCHEMA.objectClasses.stsPostLoginPolicy.what": {
     "en": "b1a01fe693170513",
@@ -2201,7 +2201,7 @@
   },
   "postLogin.SCHEMA.attributes.stsPostLoginPivTarget.what": {
     "en": "62cd10d46f6184a6",
-    "text": "新憑證針對什麼。reissue：針對卡片在同一插槽中重新產生的金鑰簽發新憑證，由本領域的 EST 簽發 CA 簽署。rekey：簽章插槽（9a、9c 或 9e）中的後量子主體金鑰（ML-DSA 或 SLH-DSA），由卡片證明。主體金鑰已是後量子的插槽不會被要求。不會要求插槽 9d：其金鑰是 KEM，而 KEM 無法簽署此次註冊的憑證請求。"
+    "text": "新憑證針對什麼。reissue：針對卡片在同一插槽中重新產生的金鑰簽發新憑證，由本領域的 EST 簽發 CA 簽署。rekey：簽章插槽（9a、9c 或 9e）中由卡片證明的後量子主體金鑰（ML-DSA 或 SLH-DSA）。主體金鑰已是後量子的插槽不會被要求。插槽 9d 不會被要求：它的金鑰是 KEM，而 KEM 無法簽署此次註冊的憑證請求。"
   },
   "postLogin.SCHEMA.attributes.stsPostLoginPrecedence.what": {
     "en": "2b5b2ba409912c7d",
@@ -2329,7 +2329,7 @@
   },
   "postLogin.sentences.pivTargetRekey": {
     "en": "1729d6e2ba6859bb",
-    "text": "在每個金鑰仍為傳統演算法的簽章插槽中要求後量子主體金鑰；不要求插槽 9d，因為金鑰管理金鑰是 KEM，而 KEM 無法簽署此次註冊的憑證請求"
+    "text": "在每個金鑰仍為傳統演算法的簽章插槽中要求後量子主體金鑰；插槽 9d 不會被要求，因為金鑰管理金鑰是 KEM，而 KEM 無法簽署此次註冊的憑證請求"
   },
   "postLogin.sentences.pivSuperseded": {
     "en": "89b3974d23046244",

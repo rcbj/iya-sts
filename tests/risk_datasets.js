@@ -297,6 +297,34 @@ async function partD(t) {
   })[0].state === 'deleted',
           'D6. retention deletes the rows of a version superseded past ' +
           'risk.supersededRetentionDays', JSON.stringify(retained));
+  // After D4, asn-1 is active and asn-2 is deleted. Two further versions
+  // put three kept versions under a cap of 2, and the oldest superseded
+  // one (asn-1) is the one that goes. asn-3 stays: it is what rollback
+  // would return to.
+  config.setOverride('risk.maxVersionsKept', 2);
+  const asn3 = await riskDatasets.importVersion({ dataset: 'asn',
+    format: 'dbip-asn-csv', version: 'asn-3', source: 'upload',
+    content: DBIP_ASN + '\n198.18.8.0,198.18.8.255,64499,Example Extra' });
+  const asn4 = await riskDatasets.importVersion({ dataset: 'asn',
+    format: 'dbip-asn-csv', version: 'asn-4', source: 'upload',
+    content: DBIP_ASN + '\n198.18.8.0,198.18.8.255,64499,Example Extra' +
+      '\n198.18.7.0,198.18.7.255,64500,Example Further' });
+  config.clearOverride('risk.maxVersionsKept');
+  const capped = await riskStore.listVersions('', 'asn');
+  const stateOf = function (name) {
+    const row = capped.filter(function (v) {
+      return v.version === name;
+    })[0];
+    return row ? row.state : '';
+  };
+  t.check(asn3.ok && asn4.ok && asn4.state === 'active' &&
+          stateOf('asn-4') === 'active' && stateOf('asn-1') === 'deleted' &&
+          stateOf('asn-3') === 'superseded',
+          'D7. risk.maxVersionsKept drops the oldest superseded version ' +
+          'and keeps the one rollback returns to',
+          JSON.stringify({ asn3: asn3.state, asn4: asn4.state,
+                           asn1: stateOf('asn-1'),
+                           kept3: stateOf('asn-3') }));
   log.debug("Leaving partD().");
 }
 

@@ -291,6 +291,22 @@
     "en": "738a3bd11ca86499",
     "text": "La ventana en la que se cuenta account.writesPerSubject, en segundos. Una ventana fija, como todo límite de frecuencia aquí."
   },
+  "account.burstWritesPerSubject|label": {
+    "en": "cceee16825f478bd",
+    "text": "Cambios de cuenta por persona en una ráfaga"
+  },
+  "account.burstWritesPerSubject|description": {
+    "en": "8d9c0d54a690e3c7",
+    "text": "Cuántos cambios puede hacer una persona con sesión iniciada en su propia cuenta a través de /account-api en una ventana de account.burstWindowS, además de account.writesPerSubject: el límite de lo rápido, donde aquel es el límite de cuántos. Por encima, un cambio se rechaza con 429 y Retry-After durante los segundos que quedan. Solo se aplica mientras account.writesPerSubject está activado. 0 significa sin límite de ráfaga, el valor predeterminado en desarrollo. El modo producto usa 20 de forma predeterminada."
+  },
+  "account.burstWindowS|label": {
+    "en": "9679f9a3ac3d036c",
+    "text": "Ventana de ráfaga de cambios de cuenta (segundos)"
+  },
+  "account.burstWindowS|description": {
+    "en": "bf2f00b6b8959008",
+    "text": "La ventana en la que se cuenta account.burstWritesPerSubject, en segundos. Una ventana fija, como todo límite de frecuencia aquí. Un valor más largo que account.writeWindowS se cuenta como esa ventana."
+  },
   "persistence.allowDefaultDatabasePassword|label": {
     "en": "24634837693652d6",
     "text": "Permitir una contraseña predeterminada de la base de datos en modo producto"
@@ -354,6 +370,14 @@
   "security.outboundAllowedHosts|description": {
     "en": "f1d0447a0b56f74e",
     "text": "Si se define, una solicitud saliente en la que pueda influir un socio, cliente o llamante solo puede llegar a estos hosts. Separados por comas: un nombre exacto, o un punto inicial para todo un dominio, como .example.com. Vacío, el valor predeterminado, permite cualquier host público. Las direcciones internas se rechazan siempre en modo producto."
+  },
+  "security.leavingNoticeTrustsOutboundHosts|label": {
+    "en": "0edf443619ca0920",
+    "text": "Omitir el aviso de salida para los hosts a los que este servicio puede conectarse"
+  },
+  "security.leavingNoticeTrustsOutboundHosts|description": {
+    "en": "7d20bbdadf87a668",
+    "text": "Un enlace del portal, la página de inicio, la aplicación de informes o la consola que lleva a un sitio fuera de este servicio muestra primero adónde lleva, con Continuar y Cancelar. Activado, un enlace a un host nombrado en Hosts a los que este servicio puede conectarse se abre sin el aviso, y esa lista se escribe en esas páginas para que el navegador la lea. Desactivado, el valor predeterminado, todo sitio externo pregunta primero."
   },
   "security.hstsIncludeSubDomains|label": {
     "en": "1ac0e6ab8c38092f",
@@ -2010,6 +2034,14 @@
   "keys.kekProvider|restartReason": {
     "en": "0956d2f97d1df86a",
     "text": "la clave de cifrado de claves se lee una sola vez, al arrancar, antes de descifrar las claves de firma"
+  },
+  "keys.kekMaxAgeDays|label": {
+    "en": "70e28f648e70a379",
+    "text": "Rotar una clave de cifrado de claves de un servicio de gestión de claves después de (días)"
+  },
+  "keys.kekMaxAgeDays|description": {
+    "en": "2c68f16609c35aa2",
+    "text": "Cuánto tiempo puede estar en uso la clave de cifrado de claves actual antes de que el trabajo diario keys.kek-age la rote. 0, el valor predeterminado, le deja esa rotación: el trabajo keys.kek-rotate-now, o una clave nueva en keys.kek* y la antigua en keys.previousKek*. Por encima de 0, una clave de un servicio de gestión de claves que expone rotate se rota una vez que este proceso la ha visto durante ese número de días. Una clave leída en el proceso, y una clave PKCS#11, no se rotan; el trabajo registra STS-KEYS-0219 y deja la clave. La primera vez que se ve una clave arranca el reloj, y una rotación correcta lo arranca de nuevo."
   },
   "secrets.allowLocalSecrets|label": {
     "en": "b746acd0225ed6a2",
@@ -5631,6 +5663,22 @@
     "en": "fac34881657f2e55",
     "text": "La ventana en la que se cuentan adminApi.writesPerSubject y adminApi.programWritesPerSubject, en segundos. Una ventana fija, como toda limitación de tasa aquí."
   },
+  "adminApi.burstWritesPerSubject|label": {
+    "en": "2ee9cdc4c2a0a1bf",
+    "text": "Cambios por persona en una ráfaga en la API de administración"
+  },
+  "adminApi.burstWritesPerSubject|description": {
+    "en": "c4009616880f21cb",
+    "text": "Cuántos cambios puede hacer un administrador con sesión iniciada a través de /admin-api (incluida la consola de administración) en una ventana de adminApi.burstWindowS, además de adminApi.writesPerSubject: el límite de lo rápido, donde aquel es el límite de cuántos. Por encima, un cambio se rechaza con 429 y Retry-After durante los segundos que quedan. Solo se aplica mientras adminApi.writesPerSubject está activado, y nunca al token de un programa. 0 significa sin límite de ráfaga, el valor predeterminado en desarrollo. El modo producto usa 40 de forma predeterminada."
+  },
+  "adminApi.burstWindowS|label": {
+    "en": "6da5e8ebc1ad2a4a",
+    "text": "Ventana de ráfaga de la API de administración (segundos)"
+  },
+  "adminApi.burstWindowS|description": {
+    "en": "cfb723960118847d",
+    "text": "La ventana en la que se cuenta adminApi.burstWritesPerSubject, en segundos. Una ventana fija, como todo límite de frecuencia aquí. Un valor más largo que adminApi.writeWindowS se cuenta como esa ventana."
+  },
   "admin.openWhenEmpty|label": {
     "en": "942c3548bf198f33",
     "text": "Abierta hasta que inicie sesión el administrador inicial"
@@ -8229,7 +8277,7 @@
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
     "en": "53bfebe41d984e57",
-    "text": "La clave con la que el KDC firma sus respuestas PKINIT, certificada por la CA emisora de KDC de Kerberos del dominio. Un cambio surte efecto la próxima vez que un proceso crea su certificado de KDC — en su próximo arranque, o un día antes de que caduque el actual. El valor predeterminado sigue siendo ec-p256: ningún cliente PKINIT disponible verifica todavía una firma ML-DSA, y un intercambio ML-KEM con ese valor predeterminado solo da confidencialidad."
+    "text": "La clave con la que el KDC firma sus respuestas PKINIT, certificada por la CA emisora de KDC de Kerberos del dominio. Un cambio surte efecto la próxima vez que un proceso crea su certificado de KDC — en su próximo arranque, o un día antes de que caduque el actual. El valor predeterminado sigue siendo ec-p256: ningún cliente PKINIT disponible verifica todavía una firma ML-DSA, y un intercambio ML-KEM con ese valor predeterminado solo protege la confidencialidad."
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",
@@ -8294,6 +8342,14 @@
   "ldap.maxEntries|description": {
     "en": "e84f5b7fb37b2727",
     "text": "Cuánto puede crecer el directorio. Un techo más que un objetivo: aparecen entradas para cualquiera que se autentique aquí mediante cualquier protocolo. Se cuenta sobre todos los dominios que tiene este proceso; en un worker de solicitudes con ldap.workerDirectory=postgres-lru, sobre las filas del dominio en el almacén."
+  },
+  "ldap.maxCertificatesPerEntry|label": {
+    "en": "8484a8c80a0e9ce0",
+    "text": "Certificados almacenados en una entrada"
+  },
+  "ldap.maxCertificatesPerEntry|description": {
+    "en": "2325dddbc2fbbfc7",
+    "text": "Cuántos valores userCertificate puede tener una entrada, contando las dos grafías de la RFC 4522. El certificado siguiente se rechaza (STS-LDAP-0228) y la entrada no cambia; no se quita nada ya almacenado. Un resumen ya almacenado sigue sin hacer nada. 8 está por encima del uno o dos que tiene una persona o una aplicación ordinaria."
   },
   "ldap.workerDirectory|label": {
     "en": "d0f2a4d1725d58e0",
@@ -9850,6 +9906,14 @@
   "risk.supersededRetentionDays|description": {
     "en": "eb3e5a808a213bc0",
     "text": "Cuánto tiempo se conservan las filas de una versión de conjunto de datos reemplazada para poder revertir, antes de que el trabajo risk.retention las elimine; la fila propia de la versión se mantiene como registro. 30 es el límite de la licencia de GeoLite2 — su EULA exige eliminar una base de datos dentro de los 30 días siguientes a una versión más reciente — y ningún proveedor que conozca este servicio pide menos."
+  },
+  "risk.maxVersionsKept|label": {
+    "en": "492c4422c72a86c7",
+    "text": "Versiones de conjunto de datos conservadas"
+  },
+  "risk.maxVersionsKept|description": {
+    "en": "0bca658dbb8594b7",
+    "text": "Cuántas versiones de un conjunto de datos se conservan junto al trabajo diario: la activa, las reemplazadas (la anterior de la reversión) y las listas para activar. La versión reemplazada más antigua se quita primero, luego la lista más antigua, hasta que el recuento queda dentro de este límite. Una carga se sigue aceptando — rechazarla bloquearía la actualización. Las filas en carga, rechazadas y borradas quedan fuera del recuento. 2 conserva la versión activa y aquella a la que vuelve la reversión. 8 cubre una actualización mensual de geolocalización dentro de la ventana de licencia de 30 días y alrededor de una semana de una lista diaria."
   },
   "risk.geoStaleAfterDays|label": {
     "en": "b787142cb5f3f4db",
@@ -12928,16 +12992,16 @@
     "text": "Alertas de inicio de sesión"
   },
   "mail.signInAlerts|description": {
-    "en": "2b1f4ddc3568a493",
-    "text": "Avisar a una persona cuando un inicio de sesión en su cuenta se completa pareciendo inusual —un dispositivo o navegador, o un país, desde el que nunca ha iniciado sesión, una red de anonimización como Tor, contraseñas rechazadas justo antes o un nivel de riesgo igual o superior a mail.signInAlertLevel— con cuándo, aproximadamente dónde, con qué y cómo, y un enlace a sus inicios de sesión recientes; y cuando se rechazan contraseñas para su cuenta tantas veces como permite el límite de inicio de sesión (security.rateLimitPerIdentity en security.rateLimitWindowS), inicie sesión alguien después o no. No se envía nada mientras los avisos de seguridad estén desactivados o no haya un transporte configurado."
+    "en": "3001eba0708b1817",
+    "text": "Avisar a una persona cuando un inicio de sesión en su cuenta tiene éxito pero parece inusual: desde un país desde el que nunca había iniciado sesión o desde un nodo de salida de Tor, con cualquier nivel de riesgo; desde un dispositivo o navegador que no había usado antes, otra red de anonimización, tras contraseñas rechazadas o con un nivel de riesgo inusual para la cuenta, a partir de mail.signInAlertLevel; con cuándo, dónde aproximadamente, con qué y cómo, y un enlace a sus inicios de sesión recientes; cuando se rechazan contraseñas para su cuenta tantas veces como permite el límite de inicio de sesión (security.rateLimitPerIdentity en security.rateLimitWindowS), inicie sesión alguien después o no; y cuando un inicio de sesión supera su primer factor y se rechaza su segundo factor, como mucho una vez en mail.secondFactorAlertWindowS. No se envía nada mientras los avisos de seguridad estén desactivados o no haya un transporte configurado."
   },
   "mail.signInAlertLevel|label": {
     "en": "68c0f4fbb242ea3a",
     "text": "Nivel de las alertas de inicio de sesión"
   },
   "mail.signInAlertLevel|description": {
-    "en": "edc21510e7997c0d",
-    "text": "El nivel de riesgo más bajo que debe alcanzar un inicio de sesión correcto para avisar a la persona. En LOW se avisa de un dispositivo o país nuevo sea cual sea su puntuación; en MEDIUM, el valor predeterminado, de un inicio de sesión que el motor de riesgo considera inusual; en HIGH, solo de uno que considera muy probablemente ajeno a la persona. Un inicio de sesión que nadie tiene historial suficiente para puntuar solo se avisa por lo que muestra: una red de anonimización o contraseñas rechazadas."
+    "en": "ce157d34bc43daae",
+    "text": "El nivel de riesgo más bajo que debe alcanzar un inicio de sesión correcto para que se avise a la persona de un dispositivo nuevo, una red de anonimización distinta de Tor, contraseñas rechazadas justo antes o un riesgo inusual. Con LOW se avisan sea cual sea la puntuación; con MEDIUM, el valor predeterminado, cuando el motor de riesgo considera inusual el inicio de sesión; con HIGH solo cuando lo considera muy probablemente ajeno a la persona. Un país desde el que la persona nunca había iniciado sesión y un nodo de salida de Tor se avisan con cualquier nivel, incluido un inicio de sesión sin puntuar; un país solo es nuevo cuando la persona tiene risk.minimumHistory inicios de sesión."
   },
   "mail.signInAlertWindowS|label": {
     "en": "4c8ef34d536096a7",
@@ -12946,6 +13010,14 @@
   "mail.signInAlertWindowS|description": {
     "en": "29547122992cacaf",
     "text": "Durante cuánto tiempo un tipo de alerta de inicio de sesión —un dispositivo nuevo, un país nuevo, una red de anonimización, contraseñas rechazadas— se avisa como máximo una vez a una persona. La bandeja de salida es el registro, así que una ventana más larga que mail.retentionS dura solo eso."
+  },
+  "mail.secondFactorAlertWindowS|label": {
+    "en": "650e98aa0dec11d0",
+    "text": "Ventana de aviso de segundo factor rechazado (segundos)"
+  },
+  "mail.secondFactorAlertWindowS|description": {
+    "en": "d82cc19b62015c92",
+    "text": "Cuánto tiempo, después de avisar a una persona de que un inicio de sesión superó su primer factor y fue rechazado en el segundo, pasa antes de que se le avise de otro rechazo así: como mucho un mensaje en esta ventana, por muchos segundos factores que se rechacen, para que quien conozca la contraseña no pueda llenar el buzón de su titular. La bandeja de salida es el registro, así que una ventana más larga que mail.retentionS dura solo eso. Solo se envía mientras mail.signInAlerts esté activado."
   },
   "mail.expiryReminders|label": {
     "en": "a20d0db8172e755d",
@@ -13066,6 +13138,22 @@
   "report.actWindowS|description": {
     "en": "03466784e84b1e2b",
     "text": "La ventana en la que se cuenta report.actsPerSubject, en segundos. Una ventana fija, como todo límite de frecuencia aquí."
+  },
+  "report.burstActsPerSubject|label": {
+    "en": "9a00a2a35540c1d8",
+    "text": "Ejecuciones y descargas de informes por persona en una ráfaga"
+  },
+  "report.burstActsPerSubject|description": {
+    "en": "68b401a7357ac3d5",
+    "text": "Cuántas acciones costosas puede hacer quien llama a la Reports API en una ventana de report.burstWindowS, además de report.actsPerSubject: el límite de lo rápido, donde aquel es el límite de cuántas. Por encima, una de esas acciones se rechaza con 429 y Retry-After durante los segundos que quedan. Solo se aplica mientras report.actsPerSubject está activado. 0 significa sin límite de ráfaga, el valor predeterminado en desarrollo. El modo producto usa 10 de forma predeterminada."
+  },
+  "report.burstWindowS|label": {
+    "en": "4a0d8bf9960af13e",
+    "text": "Ventana de ráfaga de informes (segundos)"
+  },
+  "report.burstWindowS|description": {
+    "en": "a2c810d0b543ac0b",
+    "text": "La ventana en la que se cuenta report.burstActsPerSubject, en segundos. Una ventana fija, como todo límite de frecuencia aquí. Un valor más largo que report.actWindowS se cuenta como esa ventana."
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",

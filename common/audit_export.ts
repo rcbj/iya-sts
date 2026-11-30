@@ -76,6 +76,7 @@ import tls = require('tls');
 import audit = require('./audit');
 import config = require('./config');
 import errorCodes = require('./error_codes');
+import OutboundLimits = require('./outbound_limits');
 import InstanceSlot = require('./instance_slot');
 import keystore = require('./keystore');
 import mode = require('./mode');
@@ -797,6 +798,12 @@ class AuditExport {
         const stamp = new Date().toISOString().replace(/[:.]/g, '-');
         let rotated = checked.path + '.' + stamp;
         rotated = await this.freeName(rotated);
+        if (!rotated) {
+          logger.debug("Leaving AuditExport.sendFile(). No rotation name.");
+          return this.failed('pause', 'STS-AUDIT-0023',
+            'the log could not be rotated: no destination name could be ' +
+            'claimed');
+        }
         await files.rename(checked.path, rotated);
         held.fh = await files.open(checked.path, 'a', modeBits);
       }
@@ -811,31 +818,46 @@ class AuditExport {
   }
 
   /**
-   * A rotation name `stat` does not already find. The timestamp is tried
-   * first, then the same name with this process's pid, because two
-   * processes can rotate one path in the same millisecond.
+   * A rotation name this process has claimed with an exclusive create.
+   * `stat` then `rename` was a check-then-act window (ASVS 15.4.2): the
+   * name could appear, as a file or a link, between the two. `wx` creates
+   * the name or fails, and the later rename replaces that directory entry.
+   * On Linux rename does not follow a symlink in the final component, so
+   * a swap of the placeholder for a link replaces the link rather than
+   * the file it names.
    *
    * @param base - the path plus the timestamp
-   * @returns a free name
+   * @returns a claimed name, or '' when none could be created
    */
   async freeName(base: string): Promise<string> {
     const { log: logger, fs: files } = this.deps;
     logger.debug("Entering AuditExport.freeName().");
-    const candidates = [base, base + '-' + process.pid];
+    const tail = stsCrypto.randomBytes(4).toString('hex');
+    const candidates = [base, base + '-' + process.pid,
+                        base + '-' + process.pid + '-' + tail];
     for (let i = 0; i < candidates.length; i++) {
+      let claimed = null;
       try {
-        await files.stat(candidates[i]);
+        claimed = await files.open(candidates[i], 'wx', 0o600);
       } catch (e) {
-        // The name is free when stat cannot see it. A permission error
-        // fails the same way, and the rename then holds the destination.
         logger.debug("Caught in AuditExport.freeName(): " +
           ((e && e.message) || e));
-        logger.debug("Leaving AuditExport.freeName(). Free.");
-        return candidates[i];
+        claimed = null;
       }
+      if (!claimed) {
+        continue;
+      }
+      try {
+        await claimed.close();
+      } catch (e) {
+        logger.debug("Caught in AuditExport.freeName(): " +
+          ((e && e.message) || e));
+      }
+      logger.debug("Leaving AuditExport.freeName(). Claimed.");
+      return candidates[i];
     }
-    logger.debug("Leaving AuditExport.freeName(). Stamped.");
-    return base + '-' + process.pid + '-' + Date.now();
+    logger.debug("Leaving AuditExport.freeName(). None.");
+    return '';
   }
 
   /**
@@ -1425,6 +1447,13 @@ class AuditExport {
           ok: false, status: 0, code: 'STS-AUDIT-0007',
           why: err && err.message, retryAfterMs: 0, json: null
         });
+      });
+      // The shared target and header bound (ASVS 4.2.5). Over size, the
+      // request is destroyed and the error handler above reports it.
+      OutboundLimits.guard(request, {
+        timeoutMs: timeout,
+        secure: secure,
+        where: target.origin
       });
       request.write(buf);
       request.end();

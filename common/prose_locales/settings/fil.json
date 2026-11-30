@@ -291,6 +291,22 @@
     "en": "738a3bd11ca86499",
     "text": "Ang window kung saan binibilang ang account.writesPerSubject, sa segundo. Isang nakapirming window, gaya ng bawat rate limit dito."
   },
+  "account.burstWritesPerSubject|label": {
+    "en": "cceee16825f478bd",
+    "text": "Mga pagbabago sa account bawat tao sa isang bugso"
+  },
+  "account.burstWritesPerSubject|description": {
+    "en": "8d9c0d54a690e3c7",
+    "text": "Ilang pagbabago ang maaaring gawin ng isang naka-sign in na tao sa sarili niyang account sa /account-api sa isang window ng account.burstWindowS, bukod sa account.writesPerSubject: ang hangganan kung gaano kabilis, samantalang iyon ang hangganan kung ilan. Lampas dito, tinatanggihan ang isang pagbabago na may 429 at Retry-After sa natitirang mga segundo. Umiiral lamang ito habang naka-on ang account.writesPerSubject. Ang 0 ay walang hangganan sa bugso, ang default sa development. Ang default ng product mode ay 20."
+  },
+  "account.burstWindowS|label": {
+    "en": "9679f9a3ac3d036c",
+    "text": "Window ng bugso ng mga pagbabago sa account (segundo)"
+  },
+  "account.burstWindowS|description": {
+    "en": "bf2f00b6b8959008",
+    "text": "Ang window kung saan binibilang ang account.burstWritesPerSubject, sa segundo. Isang nakapirming window, gaya ng bawat rate limit dito. Ang halagang mas mahaba sa account.writeWindowS ay binibilang bilang ang window na iyon."
+  },
   "persistence.allowDefaultDatabasePassword|label": {
     "en": "24634837693652d6",
     "text": "Payagan ang default na database password sa product mode"
@@ -354,6 +370,14 @@
   "security.outboundAllowedHosts|description": {
     "en": "f1d0447a0b56f74e",
     "text": "Kung nakatakda, ang outbound request na maiimpluwensyahan ng partner, client o tumatawag ay makakarating lamang sa mga host na ito. Pinaghihiwalay ng kuwit: eksaktong pangalan, o tuldok sa unahan para sa buong domain, gaya ng .example.com. Ang walang laman, ang default, ay nagpapahintulot ng anumang public host. Laging tinatanggihan ang mga internal address sa product mode."
+  },
+  "security.leavingNoticeTrustsOutboundHosts|label": {
+    "en": "0edf443619ca0920",
+    "text": "Laktawan ang abiso sa pag-alis para sa mga host na maaaring tawagan ng serbisyong ito"
+  },
+  "security.leavingNoticeTrustsOutboundHosts|description": {
+    "en": "7d20bbdadf87a668",
+    "text": "Ang isang link sa portal, sa front page, sa reports application o sa console na papunta sa isang site sa labas ng serbisyong ito ay unang nagpapakita kung saan ito pupunta, na may Magpatuloy at Kanselahin. Kapag naka-on, ang link sa isang host na nakapangalan sa Mga host na maaaring tawagan ng serbisyong ito ay nagbubukas nang walang abiso, at ang listahang iyon ay isinusulat sa mga pahinang iyon para mabasa ng browser. Kapag naka-off, ang default, nagtatanong muna ang bawat site sa labas."
   },
   "security.hstsIncludeSubDomains|label": {
     "en": "1ac0e6ab8c38092f",
@@ -2010,6 +2034,14 @@
   "keys.kekProvider|restartReason": {
     "en": "0956d2f97d1df86a",
     "text": "isang beses binabasa ang key-encryption key, sa startup, bago i-decrypt ang mga signing key"
+  },
+  "keys.kekMaxAgeDays|label": {
+    "en": "70e28f648e70a379",
+    "text": "I-rotate ang key-encryption key ng isang key management service pagkatapos ng (mga araw)"
+  },
+  "keys.kekMaxAgeDays|description": {
+    "en": "2c68f16609c35aa2",
+    "text": "Gaano katagal maaaring gamitin ang kasalukuyang key-encryption key bago ito i-rotate ng araw-araw na trabahong keys.kek-age. Ang 0, ang default, ay iniiwan sa iyo ang rotasyong iyon: ang trabahong keys.kek-rotate-now, o isang bagong key sa keys.kek* at ang luma sa keys.previousKek*. Kapag higit sa 0, ang isang key sa isang key management service na naglalantad ng rotate ay ini-rotate kapag nakita na ito ng prosesong ito nang ganoon karaming araw. Ang key na binasa sa proseso, at ang PKCS#11 key, ay hindi ini-rotate; itinala ng trabaho ang STS-KEYS-0219 at iniiwan ang key. Ang unang pagkakita sa isang key ang nagsisimula ng orasan, at ang matagumpay na rotasyon ay nagsisimula nito muli."
   },
   "secrets.allowLocalSecrets|label": {
     "en": "b746acd0225ed6a2",
@@ -5631,6 +5663,22 @@
     "en": "fac34881657f2e55",
     "text": "Ang window kung saan binibilang ang adminApi.writesPerSubject at adminApi.programWritesPerSubject, sa segundo. Isang nakapirming window, gaya ng bawat rate limit dito."
   },
+  "adminApi.burstWritesPerSubject|label": {
+    "en": "2ee9cdc4c2a0a1bf",
+    "text": "Mga pagbabago sa management API bawat tao sa isang bugso"
+  },
+  "adminApi.burstWritesPerSubject|description": {
+    "en": "c4009616880f21cb",
+    "text": "Ilang pagbabago ang maaaring gawin ng isang naka-sign in na administrator sa /admin-api (kasama ang admin console) sa isang window ng adminApi.burstWindowS, bukod sa adminApi.writesPerSubject: ang hangganan kung gaano kabilis, samantalang iyon ang hangganan kung ilan. Lampas dito, tinatanggihan ang isang pagbabago na may 429 at Retry-After sa natitirang mga segundo. Umiiral lamang ito habang naka-on ang adminApi.writesPerSubject, at hindi kailanman sa token ng isang programa. Ang 0 ay walang hangganan sa bugso, ang default sa development. Ang default ng product mode ay 40."
+  },
+  "adminApi.burstWindowS|label": {
+    "en": "6da5e8ebc1ad2a4a",
+    "text": "Window ng bugso ng management API (segundo)"
+  },
+  "adminApi.burstWindowS|description": {
+    "en": "cfb723960118847d",
+    "text": "Ang window kung saan binibilang ang adminApi.burstWritesPerSubject, sa segundo. Isang nakapirming window, gaya ng bawat rate limit dito. Ang halagang mas mahaba sa adminApi.writeWindowS ay binibilang bilang ang window na iyon."
+  },
   "admin.openWhenEmpty|label": {
     "en": "942c3548bf198f33",
     "text": "Bukas hanggang mag-sign in ang bootstrap administrator"
@@ -8229,7 +8277,7 @@
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
     "en": "53bfebe41d984e57",
-    "text": "Ang key na ipinapampirma ng KDC sa mga PKINIT reply nito, sine-certify ng Kerberos KDC Issuing CA ng realm. Nagkakabisa ang pagbabago sa susunod na paggawa ng process ng KDC certificate nito — sa susunod na start nito, o isang araw bago mag-expire ang kasalukuyan. Nananatiling ec-p256 ang default: wala pang inilabas na PKINIT client na nagve-verify ng ML-DSA signature, at confidentiality lamang ang naibibigay ng ML-KEM exchange sa default na iyon."
+    "text": "Ang key na ipinapampirma ng KDC sa mga PKINIT reply nito, sine-certify ng Kerberos KDC Issuing CA ng realm. Nagkakabisa ang pagbabago sa susunod na paggawa ng process ng KDC certificate nito — sa susunod na start nito, o isang araw bago mag-expire ang kasalukuyan. Nananatiling ec-p256 ang default: wala pang inilalabas na PKINIT client na nagve-verify ng ML-DSA signature, at ang ML-KEM exchange sa ilalim ng default na iyon ay para lamang sa confidentiality."
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",
@@ -8294,6 +8342,14 @@
   "ldap.maxEntries|description": {
     "en": "e84f5b7fb37b2727",
     "text": "Gaano kalaki ang maaaring paglaki ng directory. Isang kisame sa halip na target: lumilitaw ang mga entry para sa sinumang nag-a-authenticate sa anumang protocol dito. Binibilang sa bawat realm na hawak ng process na ito; sa request worker na may ldap.workerDirectory=postgres-lru, sa mga row ng realm sa store sa halip."
+  },
+  "ldap.maxCertificatesPerEntry|label": {
+    "en": "8484a8c80a0e9ce0",
+    "text": "Mga sertipikong nakaimbak sa isang entry"
+  },
+  "ldap.maxCertificatesPerEntry|description": {
+    "en": "2325dddbc2fbbfc7",
+    "text": "Ilang userCertificate value ang maaaring hawakan ng isang entry, kasama ang dalawang baybay ng RFC 4522. Ang susunod na sertipiko ay tinatanggihan (STS-LDAP-0228) at ang entry ay hindi nagbabago; walang nakaimbak na ang itinatapon. Ang digest na nakaimbak na ay no-op pa rin. Ang 8 ay higit sa isa o dalawa na hawak ng isang karaniwang tao o application."
   },
   "ldap.workerDirectory|label": {
     "en": "d0f2a4d1725d58e0",
@@ -9850,6 +9906,14 @@
   "risk.supersededRetentionDays|description": {
     "en": "eb3e5a808a213bc0",
     "text": "Gaano katagal iniingatan ang mga row ng napalitang dataset version para sa rollback bago ito i-delete ng risk.retention job; nananatili ang sariling row ng version bilang record. Ang 30 ay limitasyon ng lisensya ng GeoLite2 — hinihingi ng EULA nito na i-delete ang database sa loob ng 30 araw mula sa mas bagong release — at walang provider na kilala ng serbisyong ito ang humihingi ng mas maikli."
+  },
+  "risk.maxVersionsKept|label": {
+    "en": "492c4422c72a86c7",
+    "text": "Mga dataset version na iniingatan"
+  },
+  "risk.maxVersionsKept|description": {
+    "en": "0bca658dbb8594b7",
+    "text": "Ilang version ng isang dataset ang iniingatan bukod sa araw-araw na trabaho: ang aktibo, ang mga napalitan (ang nauna ng rollback) at ang mga handa nang i-activate. Ang pinakamatandang napalitang version ang unang inaalis, saka ang pinakamatandang handa, hanggang ang bilang ay nasa loob nito. Tinatanggap pa rin ang isang upload — ang pagtanggi dito ay hahadlang sa update. Ang mga row na naglo-load, tinanggihan at binura ay wala sa bilang. Ang 2 ay iniingatan ang aktibong version at ang binabalikan ng rollback. Ang 8 ay sumasaklaw sa buwanang geolocation update sa loob ng 30-araw na lisensya at mga isang linggo ng isang araw-araw na listahan."
   },
   "risk.geoStaleAfterDays|label": {
     "en": "b787142cb5f3f4db",
@@ -12928,16 +12992,16 @@
     "text": "Mga alerto sa pag-sign in"
   },
   "mail.signInAlerts|description": {
-    "en": "2b1f4ddc3568a493",
-    "text": "Abisuhan ang isang tao kapag nagtagumpay ang isang pag-sign in sa kanyang account na mukhang kakaiba — isang device o browser, o isang bansa, na hindi pa niya pinag-sign in-an, isang network na nagtatago ng pagkakakilanlan gaya ng Tor, mga password na tinanggihan bago nito, o antas ng panganib na katumbas o higit sa mail.signInAlertLevel — kasama kung kailan, humigit-kumulang saan, gamit ang ano at paano, at isang link sa kanyang mga kamakailang pag-sign in; at kapag tinanggihan ang mga password para sa kanyang account nang kasindami ng pinapayagan ng limitasyon sa pag-sign in (security.rateLimitPerIdentity sa loob ng security.rateLimitWindowS), may mag-sign in man pagkatapos o wala. Walang ipinapadala habang naka-off ang mga abiso sa seguridad o walang naka-configure na transport."
+    "en": "3001eba0708b1817",
+    "text": "Abisuhan ang isang tao kapag nagtagumpay ang pag-sign in sa kanilang account pero mukhang kakaiba — mula sa bansang hindi pa nila napag-sign-in-an o mula sa Tor exit, anuman ang antas ng panganib; mula sa device o browser na hindi pa nila nagamit, ibang anonymising network, pagkatapos ng mga tinanggihang password, o sa antas ng panganib na kakaiba para sa account, mula mail.signInAlertLevel pataas — kasama kung kailan, humigit-kumulang saan, gamit ang ano at paano, at link sa kanilang mga kamakailang pag-sign in; kapag tinanggihan ang mga password para sa kanilang account nang kasindami ng pinapayagan ng limitasyon sa pag-sign in (security.rateLimitPerIdentity sa loob ng security.rateLimitWindowS), may mag-sign in man pagkatapos o wala; at kapag nalampasan ng isang pag-sign in ang unang factor nito at tinanggihan ang ikalawang factor, hindi hihigit sa isang beses sa mail.secondFactorAlertWindowS. Walang ipinapadala habang naka-off ang mga abiso sa seguridad o walang naka-configure na transport."
   },
   "mail.signInAlertLevel|label": {
     "en": "68c0f4fbb242ea3a",
     "text": "Antas ng alerto sa pag-sign in"
   },
   "mail.signInAlertLevel|description": {
-    "en": "edc21510e7997c0d",
-    "text": "Ang pinakamababang antas ng panganib na dapat maabot ng isang matagumpay na pag-sign in para maabisuhan ang tao. Sa LOW, inaabiso ang bagong device o bansa anuman ang marka nito; sa MEDIUM, ang default, ang pag-sign in na itinuturing ng risk engine na kakaiba; sa HIGH, iyon lamang na itinuturing nitong malamang na hindi sa tao. Ang pag-sign in na walang sapat na kasaysayan para markahan ay inaabiso lamang dahil sa ipinapakita nito: isang network na nagtatago ng pagkakakilanlan o mga tinanggihang password."
+    "en": "ce157d34bc43daae",
+    "text": "Ang pinakamababang antas ng panganib na dapat maabot ng matagumpay na pag-sign in para maabisuhan ang tao tungkol sa bagong device, anonymising network na hindi Tor, mga password na tinanggihan bago nito, o kakaibang panganib. Sa LOW, inaabisuhan ang mga ito anuman ang iskor; sa MEDIUM, ang default, kapag itinuring ng risk engine na kakaiba ang pag-sign in; sa HIGH, kapag itinuring lang nito na malamang na hindi ito ang tao. Ang bansang hindi pa napag-sign-in-an ng tao at ang Tor exit ay inaabisuhan sa anumang antas, kasama ang pag-sign in na walang iskor; bago lang ang isang bansa kapag may risk.minimumHistory na pag-sign in na ang tao."
   },
   "mail.signInAlertWindowS|label": {
     "en": "4c8ef34d536096a7",
@@ -12946,6 +13010,14 @@
   "mail.signInAlertWindowS|description": {
     "en": "29547122992cacaf",
     "text": "Gaano katagal inaabiso nang hindi hihigit sa isang beses sa isang tao ang isang uri ng alerto sa pag-sign in — bagong device, bagong bansa, network na nagtatago ng pagkakakilanlan, mga tinanggihang password. Ang outbox ang talaan, kaya ang window na mas mahaba sa mail.retentionS ay tumatagal lamang nang ganoon."
+  },
+  "mail.secondFactorAlertWindowS|label": {
+    "en": "650e98aa0dec11d0",
+    "text": "Window ng alerto sa tinanggihang ikalawang factor (segundo)"
+  },
+  "mail.secondFactorAlertWindowS|description": {
+    "en": "d82cc19b62015c92",
+    "text": "Gaano katagal matapos maabisuhan ang isang tao na nalampasan ng isang pag-sign in ang unang factor nito at tinanggihan sa ikalawa bago maabisuhan ang isa pang ganoong pagtanggi: hindi hihigit sa isang mensahe sa window na ito, gaano man karaming ikalawang factor ang tanggihan, para hindi mapuno ng taong nakakaalam ng password ang mailbox ng may-ari. Ang outbox ang tala, kaya ang window na mas mahaba sa mail.retentionS ay ganoon lang katagal. Ipinapadala lang habang naka-on ang mail.signInAlerts."
   },
   "mail.expiryReminders|label": {
     "en": "a20d0db8172e755d",
@@ -13066,6 +13138,22 @@
   "report.actWindowS|description": {
     "en": "03466784e84b1e2b",
     "text": "Ang window kung saan binibilang ang report.actsPerSubject, sa segundo. Isang nakapirming window, gaya ng bawat rate limit dito."
+  },
+  "report.burstActsPerSubject|label": {
+    "en": "9a00a2a35540c1d8",
+    "text": "Mga pagpapatakbo at pag-download ng ulat bawat tao sa isang bugso"
+  },
+  "report.burstActsPerSubject|description": {
+    "en": "68b401a7357ac3d5",
+    "text": "Ilang magastos na gawain ang maaaring gawin ng isang tumatawag sa Reports API sa isang window ng report.burstWindowS, bukod sa report.actsPerSubject: ang hangganan kung gaano kabilis, samantalang iyon ang hangganan kung ilan. Lampas dito, tinatanggihan ang ganoong gawain na may 429 at Retry-After sa natitirang mga segundo. Umiiral lamang ito habang naka-on ang report.actsPerSubject. Ang 0 ay walang hangganan sa bugso, ang default sa development. Ang default ng product mode ay 10."
+  },
+  "report.burstWindowS|label": {
+    "en": "4a0d8bf9960af13e",
+    "text": "Window ng bugso ng mga ulat (segundo)"
+  },
+  "report.burstWindowS|description": {
+    "en": "a2c810d0b543ac0b",
+    "text": "Ang window kung saan binibilang ang report.burstActsPerSubject, sa segundo. Isang nakapirming window, gaya ng bawat rate limit dito. Ang halagang mas mahaba sa report.actWindowS ay binibilang bilang ang window na iyon."
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",

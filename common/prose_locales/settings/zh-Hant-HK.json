@@ -2009,7 +2009,7 @@
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
     "en": "53bfebe41d984e57",
-    "text": "KDC 用來簽署其 PKINIT 回覆的金鑰，由領域的 Kerberos KDC Issuing CA 簽發證書。變更會在程序下次產生其 KDC 證書時生效——在下次啟動時，或在目前證書到期前一天。預設值仍為 ec-p256：目前還沒有已發行的 PKINIT 客戶端驗證 ML-DSA 簽署，而在此預設值下的 ML-KEM 交換只提供機密性。"
+    "text": "KDC 用來簽署其 PKINIT 回覆的金鑰，由領域的 Kerberos KDC Issuing CA 簽發證書。變更會在程序下次產生其 KDC 證書時生效——在下次啟動時，或在目前證書到期前一天。預設值仍為 ec-p256：目前還沒有已推出的 PKINIT 客戶端能驗證 ML-DSA 簽署，而在該預設值下進行的 ML-KEM 交換只提供機密性。"
   },
   "krb5.anonymousPkinit|description": {
     "en": "a0d0e34c654808a9",

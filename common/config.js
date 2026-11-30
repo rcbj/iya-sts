@@ -1649,6 +1649,39 @@ const SETTINGS = [
     description: 'The window account.writesPerSubject is counted in, in ' +
                  'seconds. A fixed window, as every rate limit here is.' },
 
+  // ASVS 5.0.0 2.4.2 ("realistic human timing"): the window above can be
+  // spent in one burst, so a person's writes are also counted in a window
+  // of seconds. 20 in ten seconds is two a second, held for ten seconds:
+  // more than a person clicking quickly through a form, or a page that
+  // sends a few writes at once, and far less than a script. Asked only while
+  // account.writesPerSubject is on; `websecurity.subjectActShared()` argues
+  // the two fixed windows.
+  { key: 'account.burstWritesPerSubject', group: 'Web security',
+    label: 'Account writes per person in a burst',
+    env: 'STS_ACCOUNT_BURST_WRITES_PER_SUBJECT', type: 'int',
+    dflt: strongerInProduct(20, 0), derived: true,
+    min: 0, max: 1000000,
+    runtime: true,
+    description: 'How many changes one signed-in person may make to their ' +
+                 'own account through /account-api in an ' +
+                 'account.burstWindowS window, beside ' +
+                 'account.writesPerSubject: the bound on how fast, where ' +
+                 'that one is the bound on how many. Past it a write is ' +
+                 'refused with 429 and Retry-After for the few seconds ' +
+                 'left. It applies only while account.writesPerSubject is ' +
+                 'on. 0 means no burst bound, which is the development ' +
+                 'default. Product mode defaults to 20.' },
+
+  { key: 'account.burstWindowS', group: 'Web security',
+    label: 'Account burst window (seconds)',
+    env: 'STS_ACCOUNT_BURST_WINDOW_S', type: 'int', dflt: 10,
+    min: 1, max: 3600,
+    runtime: true,
+    description: 'The window account.burstWritesPerSubject is counted in, ' +
+                 'in seconds. A fixed window, as every rate limit here is. ' +
+                 'A value longer than account.writeWindowS is counted as ' +
+                 'that window.' },
+
   { key: 'persistence.allowDefaultDatabasePassword', group: 'Persistence',
     label: 'Allow a default database password in product mode',
     env: 'STS_PERSISTENCE_ALLOW_DEFAULT_DATABASE_PASSWORD', type: 'bool', dflt: false,
@@ -1728,6 +1761,24 @@ const SETTINGS = [
                  'exact name, or a leading dot for a whole domain, such as ' +
                  '.example.com. Empty, the default, allows any public host. ' +
                  'Internal addresses are refused either way in product mode.' },
+
+  // THE LEAVING NOTICE (ASVS 5.0.0 3.7.3): a link on the portal, the front
+  // page, the reports application or the console that leaves this service
+  // asks first (`common/web_leaving.ts`). The hosts this service may dial
+  // above are the one list of destinations an operator has named as
+  // trusted, so this switch lets them skip the notice; off, the default,
+  // every destination outside this service's own origins asks.
+  { key: 'security.leavingNoticeTrustsOutboundHosts', group: 'Web security',
+    label: 'Skip the leaving notice for the hosts this service may dial',
+    env: 'STS_SECURITY_LEAVING_NOTICE_TRUSTS_OUTBOUND_HOSTS', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'A link on the portal, the front page, the reports ' +
+                 'application or the console that goes to a site outside ' +
+                 'this service first shows where it goes, with Continue ' +
+                 'and Cancel. On, a link to a host named in Hosts this ' +
+                 'service may dial opens without the notice, and that list ' +
+                 'is written into those pages for the browser to read. ' +
+                 'Off, the default, every outside site asks first.' },
 
   { key: 'security.hstsIncludeSubDomains', group: 'Web security',
     label: 'Apply HSTS to subdomains',
@@ -4801,6 +4852,22 @@ const SETTINGS = [
                  '`file` lazily requires its official SDK, which is ' +
                  'deliberately NOT a dependency of this service; a missing ' +
                  'one is reported with the package name to install.' },
+
+  { key: 'keys.kekMaxAgeDays', group: 'Key material',
+    label: 'Rotate a key-management key-encryption key after (days)',
+    env: 'STS_KEYS_KEK_MAX_AGE_DAYS', type: 'int', min: 0, max: 3650,
+    dflt: 0, runtime: true, perProcess: true,
+    description: 'How long the current key-encryption key may be in use ' +
+                 'before the daily keys.kek-age job rotates it. 0, the ' +
+                 'default, leaves that rotation to you: the ' +
+                 'keys.kek-rotate-now job, or a new key in keys.kek* with ' +
+                 'the old one in keys.previousKek*. Above 0, a key in a ' +
+                 'key management service that exposes rotate is rotated ' +
+                 'once this process has seen it for that many days. A key ' +
+                 'read into the process, and a PKCS#11 key, are not ' +
+                 'rotated; the job logs STS-KEYS-0219 and leaves the key. ' +
+                 'The first time a key is seen starts the clock, and a ' +
+                 'successful rotation starts it again.' },
 
   { key: 'secrets.allowLocalSecrets', group: 'Key material',
     label: 'Allow local backend secrets in product mode',
@@ -11429,6 +11496,43 @@ const SETTINGS = [
                  'adminApi.programWritesPerSubject are counted in, in ' +
                  'seconds. A fixed window, as every rate limit here is.' },
 
+  // ASVS 5.0.0 2.4.2 ("realistic human timing"): a PERSON's writes are also
+  // counted in a window of seconds, because 1200 in ten minutes can be spent
+  // in one burst. 40 in ten seconds is four a second for ten seconds — a
+  // console page that posts several acts at once, an administrator clicking
+  // through a list as fast as they can — and still stops a script. A
+  // program's writes are never counted by it: the rule above that a
+  // program's writes are unlimited by default stays exactly as it is.
+  // PROCESS-WIDE for the rows above' reason.
+  { key: 'adminApi.burstWritesPerSubject', group: 'Management API',
+    label: 'Management API writes per person in a burst',
+    env: 'ADMIN_API_BURST_WRITES_PER_SUBJECT', type: 'int',
+    dflt: strongerInProduct(40, 0), derived: true,
+    min: 0, max: 1000000,
+    perProcess: true,
+    runtime: true,
+    description: 'How many changes one signed-in administrator may make ' +
+                 'through /admin-api (the admin console included) in an ' +
+                 'adminApi.burstWindowS window, beside ' +
+                 'adminApi.writesPerSubject: the bound on how fast, where ' +
+                 'that one is the bound on how many. Past it a change is ' +
+                 'refused with 429 and Retry-After for the few seconds ' +
+                 'left. It applies only while adminApi.writesPerSubject is ' +
+                 'on, and never to a program\'s token. 0 means no burst ' +
+                 'bound, which is the development default. Product mode ' +
+                 'defaults to 40.' },
+
+  { key: 'adminApi.burstWindowS', group: 'Management API',
+    label: 'Management API burst window (seconds)',
+    env: 'ADMIN_API_BURST_WINDOW_S', type: 'int', dflt: 10,
+    min: 1, max: 3600,
+    perProcess: true,
+    runtime: true,
+    description: 'The window adminApi.burstWritesPerSubject is counted in, ' +
+                 'in seconds. A fixed window, as every rate limit here is. ' +
+                 'A value longer than adminApi.writeWindowS is counted as ' +
+                 'that window.' },
+
   { key: 'admin.openWhenEmpty', group: 'Admin console',
     label: 'Open until the bootstrap administrator signs in',
     env: 'ADMIN_OPEN_WHEN_EMPTY', type: 'bool', dflt: true, runtime: true,
@@ -16147,6 +16251,17 @@ const SETTINGS = [
                  'ldap.workerDirectory=postgres-lru, over the realm\'s rows ' +
                  'in the store instead.' },
 
+  { key: 'ldap.maxCertificatesPerEntry', group: 'LDAP',
+    label: 'Certificates stored on one entry',
+    env: 'LDAP_MAX_CERTIFICATES_PER_ENTRY', type: 'int', dflt: 8,
+    min: 1, max: 64, runtime: true,
+    description: 'How many userCertificate values one entry may hold, ' +
+                 'counting both RFC 4522 spellings. The next certificate ' +
+                 'is refused (STS-LDAP-0228) and the entry is unchanged; ' +
+                 'nothing already stored is dropped. A digest already ' +
+                 'stored is still a no-op. 8 is above the one or two an ' +
+                 'ordinary person or application holds.' },
+
   // THE DIRECTORY AS A WINDOW IN A REQUEST OR SURFACE WORKER (#349, rcbj's
   // decisions of 2026-09-29): `memory` holds the whole directory in every
   // process, as always; `postgres-lru` has each process hold the people and
@@ -18716,6 +18831,21 @@ const SETTINGS = [
                  'GeoLite2\'s licence limit — its EULA requires a database ' +
                  'to be deleted within 30 days of a newer release — and no ' +
                  'provider this service knows asks for less.' },
+
+  { key: 'risk.maxVersionsKept', group: 'Risk',
+    label: 'Dataset versions kept',
+    env: 'STS_RISK_MAX_VERSIONS_KEPT', type: 'int', dflt: 8,
+    min: 2, max: 100, runtime: true,
+    description: 'How many versions of one dataset are kept beside the ' +
+                 'day job: the active one, superseded ones (rollback\'s ' +
+                 'previous last) and ones ready to activate. The oldest ' +
+                 'superseded version is dropped first, then the oldest ' +
+                 'ready one, until the count is inside this. An upload is ' +
+                 'still accepted — refusing it would block the update. ' +
+                 'Loading, refused and deleted rows are outside the count. ' +
+                 '2 keeps the active version and the one rollback returns ' +
+                 'to. 8 covers a monthly geolocation update inside the ' +
+                 '30-day licence window and about a week of a daily list.' },
 
   { key: 'risk.geoStaleAfterDays', group: 'Risk',
     label: 'Geolocation and ASN data is stale after (days)',
@@ -23230,28 +23360,35 @@ const SETTINGS = [
     env: 'STS_MAIL_SIGN_IN_ALERTS', type: 'bool', dflt: true,
     runtime: true,
     description: 'Tell a person when a sign-in to their account succeeds ' +
-                 'looking unusual — a device or browser, or a country, ' +
-                 'they have not signed in from before, an anonymising ' +
-                 'network such as Tor, refused passwords just before, or a ' +
-                 'risk level at or above mail.signInAlertLevel — with when, ' +
-                 'roughly where, with what and how, and a link to their ' +
-                 'recent sign-ins; and when passwords are refused for their ' +
-                 'account as many times as the sign-in limit allows ' +
-                 '(security.rateLimitPerIdentity in ' +
-                 'security.rateLimitWindowS), whether or not anybody then ' +
-                 'signs in. Nothing is sent while security notices are off ' +
-                 'or no transport is configured.' },
+                 'looking unusual — from a country they have not signed ' +
+                 'in from before or a Tor exit, at any risk level; from a ' +
+                 'device or browser they have not used before, another ' +
+                 'anonymising network, after refused passwords, or at a ' +
+                 'risk level unusual for the account, at or above ' +
+                 'mail.signInAlertLevel — with when, roughly where, with ' +
+                 'what and how, and a link to their recent sign-ins; when ' +
+                 'passwords are refused for their account as many times ' +
+                 'as the sign-in limit allows (security.rateLimitPerIdentity ' +
+                 'in security.rateLimitWindowS), whether or not anybody ' +
+                 'then signs in; and when a sign-in gets past its first ' +
+                 'factor and its second factor is refused, at most once in ' +
+                 'mail.secondFactorAlertWindowS. Nothing is sent while ' +
+                 'security notices are off or no transport is configured.' },
   { key: 'mail.signInAlertLevel', group: 'Mail',
     label: 'Sign-in alert level',
     env: 'STS_MAIL_SIGN_IN_ALERT_LEVEL', type: 'enum',
     enumValues: ['LOW', 'MEDIUM', 'HIGH'], dflt: 'MEDIUM', runtime: true,
-    description: 'The lowest risk level a successful sign-in must reach to ' +
-                 'be told to the person. At LOW a new device or country is ' +
-                 'told whatever its score; at MEDIUM, the default, a sign-in ' +
-                 'the risk engine thinks unusual; at HIGH only a sign-in it ' +
-                 'thinks very likely not the person\'s. A sign-in nobody ' +
-                 'has history enough to score is told only for what it ' +
-                 'shows, an anonymising network or refused passwords.' },
+    description: 'The lowest risk level a successful sign-in must reach ' +
+                 'for a new device, an anonymising network other than ' +
+                 'Tor, refused passwords just before or an unusual risk ' +
+                 'to be told to the person. At LOW those are told ' +
+                 'whatever the score; at MEDIUM, the default, when the ' +
+                 'risk engine thinks the sign-in unusual; at HIGH only ' +
+                 'when it thinks it very likely not the person\'s. A ' +
+                 'country the person has not signed in from before, and a ' +
+                 'Tor exit, are told at any level, an unscored sign-in ' +
+                 'included; a country is new only once the person has ' +
+                 'risk.minimumHistory sign-ins.' },
   { key: 'mail.signInAlertWindowS', group: 'Mail',
     label: 'Sign-in alert window (seconds)',
     env: 'STS_MAIL_SIGN_IN_ALERT_WINDOW_S', type: 'int', dflt: 86400,
@@ -23260,6 +23397,23 @@ const SETTINGS = [
                  'country, an anonymising network, refused passwords — is ' +
                  'told at most once to a person. The outbox is the record, ' +
                  'so a window longer than mail.retentionS is that long.' },
+  // ASVS 5.0.0 6.3.5 (rcbj, 2026-11-30): `common/mail_uses.ts`'s
+  // secondFactorRefused(), asked by `authn/authn.ts` and
+  // `authn/email_factor.ts` when a second factor is refused. The bound is
+  // what stops somebody holding a password from filling its owner's
+  // mailbox at the second-factor screen.
+  { key: 'mail.secondFactorAlertWindowS', group: 'Mail',
+    label: 'Refused second factor alert window (seconds)',
+    env: 'STS_MAIL_SECOND_FACTOR_ALERT_WINDOW_S', type: 'int', dflt: 3600,
+    min: 60, max: 2592000, runtime: true,
+    description: 'How long after a person is told that a sign-in got past ' +
+                 'its first factor and was refused at the second before ' +
+                 'another such refusal is told to them: at most one ' +
+                 'message in this window, however many second factors ' +
+                 'are refused, so a person who knows the password cannot ' +
+                 'fill its owner\'s mailbox. The outbox is the record, so ' +
+                 'a window longer than mail.retentionS is that long. Sent ' +
+                 'only while mail.signInAlerts is on.' },
   // #2247 (ASVS 5.0.0 6.4.5): `common/credential_expiry.ts`'s reminder job,
   // through `common/mail_uses.ts`'s credentialsExpiring().
   { key: 'mail.expiryReminders', group: 'Mail',
@@ -23391,6 +23545,32 @@ const SETTINGS = [
     min: 1, max: 86400, runtime: true,
     description: 'The window report.actsPerSubject is counted in, in ' +
                  'seconds. A fixed window, as every rate limit here is.' },
+  // ASVS 5.0.0 2.4.2 ("realistic human timing"): the expensive acts in a
+  // window of seconds too, because 240 in ten minutes can be spent in one
+  // burst. 10 in ten seconds is one a second: a person previews, runs and
+  // downloads far slower than that, and a page's run and download are two.
+  // Asked only while report.actsPerSubject is on.
+  { key: 'report.burstActsPerSubject', group: 'Reporting',
+    label: 'Report runs and downloads per person in a burst',
+    env: 'REPORT_BURST_ACTS_PER_SUBJECT', type: 'int',
+    dflt: strongerInProduct(10, 0), derived: true,
+    min: 0, max: 1000000, runtime: true,
+    description: 'How many expensive acts one caller of the Reports API may ' +
+                 'make in a report.burstWindowS window, beside ' +
+                 'report.actsPerSubject: the bound on how fast, where that ' +
+                 'one is the bound on how many. Past it such an act is ' +
+                 'refused with 429 and Retry-After for the few seconds ' +
+                 'left. It applies only while report.actsPerSubject is on. ' +
+                 '0 means no burst bound, which is the development ' +
+                 'default. Product mode defaults to 10.' },
+  { key: 'report.burstWindowS', group: 'Reporting',
+    label: 'Report burst window (seconds)',
+    env: 'REPORT_BURST_WINDOW_S', type: 'int', dflt: 10,
+    min: 1, max: 3600, runtime: true,
+    description: 'The window report.burstActsPerSubject is counted in, in ' +
+                 'seconds. A fixed window, as every rate limit here is. A ' +
+                 'value longer than report.actWindowS is counted as that ' +
+                 'window.' },
   { key: 'report.artifactRetentionS', group: 'Reporting',
     label: 'How long a report result is kept (seconds)',
     env: 'REPORT_ARTIFACT_RETENTION_S', type: 'int', dflt: 86400,

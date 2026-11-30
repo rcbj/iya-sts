@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6196** of them, in **58** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6201** of them, in **58** subsystems.
 
 ## Where a code appears
 
@@ -49,7 +49,7 @@ is an ordinary outcome.
 
 ## Contents
 
-* [HTTP front door (`STS-HTTP`)](#sts-http) — 31
+* [HTTP front door (`STS-HTTP`)](#sts-http) — 32
 * [PROXY protocol (`STS-PROXY`)](#sts-proxy) — 9
 * [Service core (`STS-CORE`)](#sts-core) — 116
 * [Worker pools (`STS-WORKER`)](#sts-worker) — 58
@@ -57,7 +57,7 @@ is an ordinary outcome.
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 36
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 90
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
-* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 207
+* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 208
 * [Certificate authority (`STS-PKI`)](#sts-pki) — 299
 * [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 57
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 74
@@ -71,12 +71,12 @@ is an ordinary outcome.
 * [Federation (`STS-FED`)](#sts-fed) — 228
 * [OpenID Federation (`STS-OIDFED`)](#sts-oidfed) — 67
 * [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 264
-* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 181
+* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 182
 * [Attribute sources (`STS-ATTR`)](#sts-attr) — 15
 * [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 16
 * [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 35
 * [SCIM 2.0 (`STS-SCIM`)](#sts-scim) — 85
-* [SPIFFE (`STS-SPIFFE`)](#sts-spiffe) — 155
+* [SPIFFE (`STS-SPIFFE`)](#sts-spiffe) — 156
 * [TLS and client certificates (`STS-TLS`)](#sts-tls) — 80
 * [OpenID4VCI, OpenID4VP and DID (`STS-VC`)](#sts-vc) — 174
 * [Shared Signals, CAEP and RISC (`STS-SSF`)](#sts-ssf) — 145
@@ -106,7 +106,7 @@ is an ordinary outcome.
 * [Registries (`STS-REG`)](#sts-reg) — 193
 * [Protocol debugger (`STS-DBG`)](#sts-dbg) — 29
 * [Reporting (`STS-REPORT`)](#sts-report) — 61
-* [Audit export (`STS-AUDIT`)](#sts-audit) — 21
+* [Audit export (`STS-AUDIT`)](#sts-audit) — 22
 
 ## STS-HTTP
 
@@ -147,6 +147,7 @@ Raised from: common/app.js, common/cors.js, common/validation.js, common/websecu
 | `STS-HTTP-0034` | An outbound connection was not made within the connect timeout (federation.outboundConnectTimeoutMs): the request was ended, and the caller's own timeout path ran (#2220). | the caller's own refusal for a timeout |
 | `STS-HTTP-0035` | An outbound request was not sent: its request-target (path and query) is over 8 KiB, the bound RFC 9110 section 4.1 asks a server to accept. It was destroyed before it was sent, and the caller's own failure path ran (#2247, ASVS 5.0.0 4.2.5). | the caller's own refusal for a failed request |
 | `STS-HTTP-0036` | An outbound request was not sent: its header fields come to more than 16 KiB, Node.js's own default bound on a request's headers. It was destroyed before it was sent, and the caller's own failure path ran (#2247, ASVS 5.0.0 4.2.5). | the caller's own refusal for a failed request |
+| `STS-HTTP-0037` | TRACE, or a method the matched route does not implement (ASVS 5.0.0 4.1.4, RFC 9110 sections 9.3.8 and 15.5.6). The answer is 405 text/plain with Allow. A path no route matches is still Express's own 404. | HTTP 405 text/plain, with Allow. The code is recorded, never sent. |
 
 ## STS-PROXY
 
@@ -880,6 +881,7 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0216` | An HSM operation, or the wait for a session to run it on, took longer than keys.pkcs11TimeoutMs: it is refused, and a session whose operation outlived its caller is discarded when the module answers (#2220). | — |
 | `STS-KEYS-0217` | The keys.encryption-key-rotate job could not replace a realm's request-decryption keys (#2220): the key set could not be replaced (a newer generation was already held, or the store refused the write). The keys go on as they are and the next run tries again. | an error log line and a failure audit row; the scheduler run fails with this code |
 | `STS-KEYS-0218` | An observer of the certificate authority hierarchies threw when a hierarchy was set or dropped (#2292). The hierarchy is held as written; what the observer keeps in step with it (the TLS listeners' client CA names) may be behind until the next change. | a warning log line |
+| `STS-KEYS-0219` | The keys.kek-age job found the key-encryption key older than keys.kekMaxAgeDays, and this process cannot rotate it: the key is not in a key management service, or that service exposes no rotate. The key is unchanged. Logged once on that run (ASVS 5.0.0 13.3.4). | an error log line; the key is unchanged |
 
 ## STS-PKI
 
@@ -3725,6 +3727,7 @@ Raised from: ldap/, persistence/bulk_import.js (STS-LDAP-0150 to 0161).
 | `STS-LDAP-0225` | The handler of a person's credential attribute threw on a write of their entry; the write stands, and the index of that attribute may be behind the entry until its job catches it up (#2050, #2051). | none — logged |
 | `STS-LDAP-0226` | An LDAP search was refused before it read any entry: one of its substring assertions held more components (initial, any, final) than the limit of 32 (#2137). | LDAP adminLimitExceeded (11) |
 | `STS-LDAP-0227` | An LDAP connection was closed before its next message was read: the length the message's BER header declared was over ldap.maxMessageBytes (or, before a bind, ldap.maxMessageBytesBeforeBind), or it used the indefinite length LDAP does not allow. None of the message was buffered (#2220). Logged at most once a minute, with a count of the rest. | RFC 4511 section 5.1 — the connection is closed with no result |
+| `STS-LDAP-0228` | A certificate was not stored: the entry already holds ldap.maxCertificatesPerEntry values of userCertificate (either RFC 4522 spelling). The entry is unchanged. | Console and /admin-api: HTTP 400 {ok:false, errors} |
 
 ## STS-ATTR
 
@@ -4076,6 +4079,7 @@ Raised from: spiffe/.
 | `STS-SPIFFE-0153` | The SPIRE Server API could not be given a TLS identity under paranoid PKI mode, so its address was not bound plain (#1360). | none: the address does not answer, and GET /spiffe says so |
 | `STS-SPIFFE-0154` | A SPIFFE answer — a Workload API, SPIRE Server API or Broker API message a handler handed grpc-js, a bundle, a minted JWT-SVID's header or claims — carried a member its model in models/spiffe/*.tsp does not name (protobufjs drops it without a word), a value of a type the field does not take, or lacked one the model requires (#1579). The answer is sent as it was built: the model describes the wire and does not reshape it, so this is a model gap or a defect to close. | none (recorded only; the answer is unchanged) |
 | `STS-SPIFFE-0155` | A SPIFFE gRPC call ended with a status its service and method in models/spiffe/*.tsp do not declare (#1579). The status is sent as it was: this is a model gap to close. | none (recorded only; the status is unchanged) |
+| `STS-SPIFFE-0156` | spiffe.gcpIitServiceAccountFile is not a JSON service-account key. The file is not opened again by path. | gRPC INTERNAL |
 
 ## STS-TLS
 
@@ -4543,7 +4547,7 @@ Raised from: risk/, admin-ui/risk_admin.ts.
 | `STS-RISK-0030` | risk.uploadDirectory could not be created or written, or an upload could not be written to it for a reason other than space. Nothing of the upload is kept. | — |
 | `STS-RISK-0031` | A risk dataset upload was malformed: not multipart/form-data (the console) or not one of the three body types (the API), no file, a second file, a field after the file, no dataset or format, an unknown or repeated query parameter, an empty file, a body that ended early — or a body a body parser had already read, which is a defect in common/app.js's exemption. | — |
 | `STS-RISK-0032` | A compressed risk dataset file expanded past what it may: risk.expandedMaxBytes, or risk.expansionMaxRatio times its stored size above 16 MiB — a decompression bomb. The version is refused and nothing of it is kept. | — |
-| `STS-RISK-0033` | A zip risk dataset file holds no data entry or more than one (directories and __MACOSX/ aside), or its entry is encrypted or compressed with a method other than stored or deflate. Refused as ambiguous or unreadable. | — |
+| `STS-RISK-0033` | A zip risk dataset file holds no data entry or more than one (directories and __MACOSX/ aside), or its one data entry is a symbolic link (Unix mode S_IFLNK in externalFileAttributes), or its entry is encrypted or compressed with a method other than stored or deflate. Refused as ambiguous or unreadable. | — |
 | `STS-RISK-0034` | A compressed risk dataset file could not be expanded: a truncated or corrupt gzip stream, or a zip whose directory or entry does not read. The version is refused. | — |
 | `STS-RISK-0035` | A risk dataset version was left loading with no progress for risk.importStallMinutes — the process importing it stopped — and the risk.stalled-imports job refused it; or an import found its version already refused that way and stopped. | — |
 | `STS-RISK-0036` | The risk.upload-cleanup job removed a leftover upload file that no live process had touched for risk.importStallMinutes, or an upload file could not be deleted after its import. | — |
@@ -6490,7 +6494,7 @@ Raised from: mgmt-api/.
 | `STS-API-0145` | A change to how somebody signs in was refused because the administrator did not sign in recently enough. | HTTP 401 (RFC 9470) |
 | `STS-API-0146` | An answer was refused by its response model (STS-API-0139) in a process where every plain object or array inherits an enumerable member: something wrote to Object.prototype or Array.prototype, so every closed model refuses every answer. The log line names the members, once per set of names; the process needs a restart and the write that polluted it a fix. | — |
 | `STS-API-0147` | A remote PEP's decision-record push (POST /admin-api/pep-audit) arrived on a token that does not carry xacml:pep-audit or whose subject is not in the remote PEPs' group (REMOTE_PEPS) now, or a token carrying xacml:pep-audit was presented at another operation (#1827). Refused at the gate itself, so that the separation does not depend on xacml.enforceAccess. | HTTP 403, an error message |
-| `STS-API-0148` | A management API caller made more changes than its write budget allows in an adminApi.writeWindowS window, counted by the token's subject: adminApi.writesPerSubject for a person's token, adminApi.programWritesPerSubject for a client_credentials or service account's. Further changes are refused until the window passes; reads go on (#2247, ASVS 5.0.0 2.4.2). | HTTP 429 {ok:false, errors} with Retry-After |
+| `STS-API-0148` | A management API caller made more changes than its write budget allows in an adminApi.writeWindowS window, counted by the token's subject: adminApi.writesPerSubject for a person's token, adminApi.programWritesPerSubject for a client_credentials or service account's. Further changes are refused until the window passes; reads go on (#2247, ASVS 5.0.0 2.4.2). Also a person's token making more than adminApi.burstWritesPerSubject changes in an adminApi.burstWindowS window, refused for the seconds left of it; a program's token has no burst bound. | HTTP 429 {ok:false, errors} with Retry-After |
 
 ## STS-PORTAL
 
@@ -6655,7 +6659,7 @@ Raised from: account-api/.
 | `STS-ACCOUNT-0021` | A query parameter of an /account-api request held a value its declared type does not, and was refused before the handler ran (#1483). | HTTP 400 with {ok:false, errors} |
 | `STS-ACCOUNT-0022` | An /account-api request carried a custom header that its operation does not declare and no specification or known proxy, CDN or tracing family defines, and was refused before the handler ran (#1483). | HTTP 400 with {ok:false, errors} |
 | `STS-ACCOUNT-0023` | A token was refused because the person it names no longer exists. | HTTP 401 |
-| `STS-ACCOUNT-0024` | A signed-in person made more writes to their own account (profile edits, credentials enrolled or removed, consents withdrawn, device changes: every act of /account-api that is not a GET) than account.writesPerSubject allows in an account.writeWindowS window, counted by the token's subject; further writes are refused until the window passes, and reads go on (#2167, ASVS 5.0.0 2.4.2). | HTTP 429 { ok: false, errors, messages } with Retry-After |
+| `STS-ACCOUNT-0024` | A signed-in person made more writes to their own account (profile edits, credentials enrolled or removed, consents withdrawn, device changes: every act of /account-api that is not a GET) than account.writesPerSubject allows in an account.writeWindowS window, counted by the token's subject; further writes are refused until the window passes, and reads go on (#2167, ASVS 5.0.0 2.4.2). Also more than account.burstWritesPerSubject writes in an account.burstWindowS window, refused for the seconds left of it. | HTTP 429 { ok: false, errors, messages } with Retry-After |
 | `STS-ACCOUNT-0025` | A person asked the portal for the details of one of their own certificates (#2302), and the certificate on their entry could not be described (it does not parse, or its chain could not be built). | HTTP 500 { ok: false, errors }; an error log line |
 | `STS-ACCOUNT-0026` | A person asked the portal for the details of a certificate (#2302) whose serial is not one of the PIV certificates on their own entry. Nobody else's certificate is described. | HTTP 404 { ok: false, errors } |
 | `STS-ACCOUNT-0027` | A person asked the portal for the details of their S/MIME certificate, and their entry has none that can receive mail now. Nobody else's certificate is described. | HTTP 404 { ok: false, errors } |
@@ -7009,7 +7013,7 @@ Raised from: report/.
 | `STS-REPORT-0059` | A token was refused because the person it names no longer exists. | HTTP 401 |
 | `STS-REPORT-0060` | A stored report definition no longer holds to the Reports API model (a filter naming a parameter longer than 64 characters, saved before #1579 bounded it), so it is answered without its document and parameters, and a run of it is refused for its query. | recorded |
 | `STS-REPORT-0061` | A report over a source for report administrators only (auditEvents, authActivity, credentialHolders: the catalog marks them adminOnly) was refused because the caller — or, for a scheduled run, the definition's owner — does not hold REPORT_ADMIN, or the access-control policy refused the source: a query, a job, a definition saved or run, or a result downloaded (#2126, ASVS 5.0.0 8.2.3). A definition saved before stays visible to its owner. | forbidden (HTTP 403); recorded for a scheduled run, whose occurrence is consumed |
-| `STS-REPORT-0062` | A caller of the Reports API made more expensive acts (an ad hoc query or preview, a job queued, a saved definition run, a result downloaded) than report.actsPerSubject allows in a report.actWindowS window, counted by the token's subject; further acts are refused until the window passes, and the other operations go on (#2167, ASVS 5.0.0 2.4.2). | too_many_requests (HTTP 429) with Retry-After |
+| `STS-REPORT-0062` | A caller of the Reports API made more expensive acts (an ad hoc query or preview, a job queued, a saved definition run, a result downloaded) than report.actsPerSubject allows in a report.actWindowS window, counted by the token's subject; further acts are refused until the window passes, and the other operations go on (#2167, ASVS 5.0.0 2.4.2). Also more than report.burstActsPerSubject such acts in a report.burstWindowS window, refused for the seconds left of it. | too_many_requests (HTTP 429) with Retry-After |
 
 ## STS-AUDIT
 
@@ -7040,6 +7044,7 @@ Raised from: common/audit_export.ts, mgmt-api/audit_export_api.ts.
 | `STS-AUDIT-0020` | sts_audit could not be read for the audit page, which shows this process's own events instead (#1616). | — |
 | `STS-AUDIT-0021` | The append-only audit log's start (this process's events read back, the old ring copied) or its retention run failed; the service runs and retention is asked again on the next run (#1616). | — |
 | `STS-AUDIT-0022` | sts_audit is there and the two functions rows leave it through are not, so retention cannot remove old rows: the schema script was not run as the table owner (#1616). | — |
+| `STS-AUDIT-0023` | An audit-export file could not be rotated: no destination name could be claimed with an exclusive create. | — |
 
 ## Adding a code
 

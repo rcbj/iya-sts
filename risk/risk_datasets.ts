@@ -948,6 +948,14 @@ class RiskDatasets {
                                           version, now());
       activated = !!(answer && answer.activated);
     }
+    try {
+      await this.trimVersions(realm, o.dataset);
+    } catch (e) {
+      // The version is loaded. The hourly job trims again; failing the
+      // request would report a success as a failure.
+      log.debug("Caught in RiskDatasets.importVersion(): " +
+                ((e && e.message) || e));
+    }
     this.auditRow('risk.dataset.import', o, version, 'success', '',
                   rows + ' row(s) of ' + o.dataset + ' ' + version +
                   ' loaded' + (activated ? ' and activated' : ''));
@@ -2306,6 +2314,12 @@ class RiskDatasets {
                   version, 'success', '', dataset + ' version ' + version +
                   ' is active' + (answer.previous ? ', replacing ' +
                                   answer.previous : ''));
+    try {
+      await this.trimVersions(String(realm || ''), dataset);
+    } catch (e) {
+      log.debug("Caught in RiskDatasets.activateVersion(): " +
+                ((e && e.message) || e));
+    }
     log.debug("Leaving RiskDatasets.activateVersion(). Active.");
     return { ok: true, dataset: dataset, version: version,
              previous: answer.previous || '',
@@ -2851,13 +2865,61 @@ class RiskDatasets {
     return out;
   }
 
+  // Keeps the active version, superseded ones and ready ones, up to
+  // `risk.maxVersionsKept`. Oldest superseded first, so the version
+  // rollback returns to is the last superseded one dropped; then oldest
+  // ready. Loading, refused and deleted versions are outside the count.
+  // The incoming upload is never the one refused.
+  private async trimVersions(realm: string, dataset: string): Promise<void> {
+    const { log, config, store, now } = this.deps;
+    log.debug("Entering RiskDatasets.trimVersions(). " + dataset);
+    const cap = Number(config.value('risk.maxVersionsKept'));
+    const entry = CATALOGUE[dataset];
+    if (!entry || !(cap > 0)) {
+      log.debug("Leaving RiskDatasets.trimVersions(). No cap.");
+      return;
+    }
+    const versions = await store.listVersions(String(realm || ''), dataset);
+    const held = versions.filter(function (v: Json): boolean {
+      return v.state === 'active' || v.state === 'superseded' ||
+             v.state === 'ready';
+    });
+    if (held.length <= cap) {
+      log.debug("Leaving RiskDatasets.trimVersions(). Within the cap.");
+      return;
+    }
+    const superseded = held.filter(function (v: Json): boolean {
+      return v.state === 'superseded';
+    });
+    const ready = held.filter(function (v: Json): boolean {
+      return v.state === 'ready';
+    });
+    // listVersions is newest first. Reverse so the oldest goes first.
+    const queue = superseded.slice().reverse().concat(ready.slice().reverse());
+    let over = held.length - cap;
+    const at = now();
+    while (over > 0 && queue.length) {
+      const v = queue.shift();
+      await this.dropRows(RiskDatasets.rowKindOf(entry), String(realm || ''),
+                          dataset, v.version);
+      await store.markRowsDeleted(String(realm || ''), dataset, v.version,
+                                  at);
+      over -= 1;
+    }
+    log.debug("Leaving RiskDatasets.trimVersions().");
+  }
+
   // ===== RETENTION =========================================================
 
   // Superseded versions past `risk.supersededRetentionDays` lose their rows
   // (their record stays); refused ones lose whatever rows a failure left.
+  // Then each dataset is held to `risk.maxVersionsKept`: active, superseded
+  // and ready only, oldest superseded first so rollback's previous version
+  // is the last of those to go.
   /**
    * Deletes the rows of superseded versions past
-   * `risk.supersededRetentionDays`, and whatever rows a refused one left.
+   * `risk.supersededRetentionDays`, and whatever rows a refused one left,
+   * then holds each dataset to `risk.maxVersionsKept`.
    *
    * @returns what was deleted
    */
@@ -2869,6 +2931,7 @@ class RiskDatasets {
     const at = now();
     const out = { versions: 0, rows: 0 };
     const realmsSeen = new Set<string>(['']);
+    const seenDataset = new Set<string>();
     const rows = await store.listDatasets();
     rows.forEach(function (row: Json): void {
       realmsSeen.add(row.realm);
@@ -2876,6 +2939,7 @@ class RiskDatasets {
     for (const realm of realmsSeen) {
       const versions = await store.listVersions(realm, '');
       for (const v of versions) {
+        seenDataset.add(realm + '\n' + v.dataset);
         const entry = CATALOGUE[v.dataset];
         const due = (v.state === 'superseded' &&
                      at - Number(v.supersededAt || 0) >= keepMs) ||
@@ -2890,6 +2954,10 @@ class RiskDatasets {
           out.versions += 1;
         }
       }
+    }
+    for (const key of seenDataset) {
+      const split = key.indexOf('\n');
+      await this.trimVersions(key.slice(0, split), key.slice(split + 1));
     }
     log.debug("Leaving RiskDatasets.retainVersions(). " + out.versions +
               " version(s).");
@@ -2980,9 +3048,11 @@ class RiskDatasets {
       title: 'Risk retention',
       describe: 'Deletes the rows of dataset versions superseded more than ' +
                 'risk.supersededRetentionDays ago and of refused versions, ' +
-                'the failures older than risk.failureRetentionDays, and the ' +
-                'assessments and the model\'s history past ' +
-                'risk.assessmentRetentionDays and risk.historyRetentionDays.',
+                'holds each dataset to risk.maxVersionsKept (oldest ' +
+                'superseded first, then oldest ready), the failures older ' +
+                'than risk.failureRetentionDays, and the assessments and ' +
+                'the model\'s history past risk.assessmentRetentionDays ' +
+                'and risk.historyRetentionDays.',
       owner: 'risk/risk_datasets.ts',
       kind: 'cluster',
       everyMs: function (): number {

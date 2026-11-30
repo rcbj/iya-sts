@@ -120,8 +120,8 @@
     "text": "風險數據保留"
   },
   "sched.jobs.risk.retention.describe": {
-    "en": "fbb862c0e9dfc9d1",
-    "text": "刪除被取代超過 risk.supersededRetentionDays 的數據集版本及被拒絕版本的數據列、早於 risk.failureRetentionDays 的失敗記錄，以及超過 risk.assessmentRetentionDays 與 risk.historyRetentionDays 的評估與模型歷程。"
+    "en": "85af10e4bd909eed",
+    "text": "刪除被取代超過 risk.supersededRetentionDays 的數據集版本及被拒絕版本的數據列、將每個數據集保持在 risk.maxVersionsKept 以內（最先刪除最舊的被取代版本，然後是最舊的就緒版本）、早於 risk.failureRetentionDays 的失敗記錄，以及超過 risk.assessmentRetentionDays 與 risk.historyRetentionDays 的評估與模型歷程。"
   },
   "sched.jobs.risk.stalled-imports.describe": {
     "en": "92f0f81938bbebfd",

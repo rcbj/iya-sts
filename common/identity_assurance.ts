@@ -42,6 +42,15 @@
 //     answered with a weaker one: section 6's "the OP MUST NOT return
 //     verified_claims that do not fulfil the requirements".
 //
+// **A RELYING PARTY IS NOT GIVEN A DOCUMENT NUMBER** (ASVS 5.0.0 14.2.6).
+// `document_number`, `serial_number` and `reference_number` stay on the
+// stored record and on an administrator's read. `respond()` drops them from
+// the verification it releases. A request that marks one of them `essential`
+// cannot be fulfilled, so that element is omitted, the same way section 6
+// omits an element no record satisfies. `trust_framework` is still set on
+// every answer. Names, mail and telephone are ordinary claims and are not
+// masked here.
+//
 // **A VERIFIED VALUE IS RELEASED ONLY WHILE THE ENTRY STILL HOLDS IT.** The
 // record keeps what was verified; the entry holds what is current. Where the
 // two differ — a name changed after the passport was checked — the claim is
@@ -105,6 +114,15 @@ type Json = any;
  */
 const EVIDENCE_TYPES = Object.freeze(['document', 'electronic_record', 'vouch',
   'electronic_signature']);
+
+// Members a relying party is not given, however it asks (ASVS 5.0.0 14.2.6).
+// The stored record and an administrator's read keep them. A request that
+// marks one essential cannot be fulfilled, so that element is omitted.
+/**
+ * Evidence members withheld from a relying party's `verified_claims`.
+ */
+const WITHHELD_EVIDENCE = Object.freeze(['document_number', 'serial_number',
+  'reference_number']);
 
 // The framework development's invented verification is recorded under. A URN
 // in this service's own namespace so that nothing mistakes it for a real one.
@@ -1556,6 +1574,70 @@ class IdentityAssurance {
     return Object.keys(out).length ? out : undefined;
   }
 
+  /**
+   * Names withheld evidence members a request marks essential.
+   *
+   * @param node - the request's verification
+   * @returns the member names, possibly empty
+   */
+  static withheldEssential(node: Json): string[] {
+    helpers.log.debug("Entering IdentityAssurance.withheldEssential().");
+    const found: string[] = [];
+    const walk = function (one: Json): void {
+      if (!one || typeof one !== 'object') {
+        return;
+      }
+      if (Array.isArray(one)) {
+        one.forEach(walk);
+        return;
+      }
+      Object.keys(one).forEach(function (key) {
+        const child = one[key];
+        if (WITHHELD_EVIDENCE.indexOf(key) >= 0 && child &&
+            typeof child === 'object' && !Array.isArray(child) &&
+            child.essential === true && found.indexOf(key) < 0) {
+          found.push(key);
+        }
+        walk(child);
+      });
+    };
+    walk(node);
+    helpers.log.debug("Leaving IdentityAssurance.withheldEssential(). " +
+                      found.length + ".");
+    return found;
+  }
+
+  /**
+   * Drops document numbers from a verification released to a relying party.
+   * A string that is itself a number is left: the caller drops the key.
+   *
+   * @param value - the projected verification
+   * @returns the same shape without the withheld members
+   */
+  minimizeEvidence(value: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering IdentityAssurance.minimizeEvidence().");
+    const walk = function (node: Json): Json {
+      if (Array.isArray(node)) {
+        return node.map(walk);
+      }
+      if (!node || typeof node !== 'object') {
+        return node;
+      }
+      const out: Json = {};
+      Object.keys(node).forEach(function (key) {
+        if (WITHHELD_EVIDENCE.indexOf(key) >= 0) {
+          return;
+        }
+        out[key] = walk(node[key]);
+      });
+      return out;
+    };
+    const out = walk(value);
+    log.debug("Leaving IdentityAssurance.minimizeEvidence().");
+    return out;
+  }
+
   // The invented verification development answers with (see the header). It
   // covers what was asked for, at this moment, through a check that names
   // itself for what it is.
@@ -1687,8 +1769,16 @@ class IdentityAssurance {
                     'satisfies it; omitted (Identity Assurance section 6)');
         return;
       }
-      const verification = self.project(element.verification,
-                                        chosen.verification) || {};
+      const withheld = IdentityAssurance.withheldEssential(
+        element.verification);
+      if (withheld.length) {
+        report.push('element ' + index + ': ' + withheld.join(', ') +
+                    ' was asked for as essential and is not released to a ' +
+                    'relying party; omitted');
+        return;
+      }
+      const verification = self.minimizeEvidence(self.project(
+        element.verification, chosen.verification) || {});
       // `trust_framework` is REQUIRED in every answer, asked for or not.
       verification.trust_framework = chosen.verification.trust_framework;
       answers.push({ verification: verification, claims: released });

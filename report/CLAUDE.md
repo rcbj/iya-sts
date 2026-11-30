@@ -52,9 +52,12 @@ browser that refuses session storage is told so (`browser.noStorage.*`).
 In product that `resource` is a registered target because `/report-api`
 is one of this service's own resource servers
 (`common/registered_targets.ts`), compared whole, as `/account-api` is.
-`sts-report` declares the two words on its registration `scope` and
-`oauthGlobalConsent`, which is how `admin:read` and `admin:write` sit on
-`sts-admin-console`, and the browser asks for the words. **Until #1030
+`sts-report`'s registration `scope` is `openid profile`.
+`oauthGlobalConsent` carries `openid`, `profile`, `report:use`,
+`report:admin` and `report:read`, which is how `admin:read` and
+`admin:write` sit on `sts-admin-console`. The browser's first request
+asks `openid profile report:read`. A client already seeded keeps the
+scopes it was given. **Until #1030
 (2026-10-27) a resource application `sts-report-api` defined the two as
 delegated permissions and `sts-report` held the grant**; the bare words
 with `resource` never consult a grant, so it decided nothing and both
@@ -1231,7 +1234,10 @@ it: 429 `too_many_requests`, `Retry-After`, `STS-REPORT-0062`, and
 `messages` beside `error_description`, which the page draws through
 `refusalSaid()`. A job's status, the lists and the edits are not counted:
 the page polls status while it waits, and must not spend the download's
-budget doing so. `tests/subject_act_budgets.js`.
+budget doing so. A burst bound sits beside the window (ASVS 2.4.2's human
+timing): `report.burstActsPerSubject` (10 in product, 0 in development) in
+`report.burstWindowS` (10 s), the same refusal, asked only while the window
+budget is on. `tests/subject_act_budgets.js`.
 
 An enqueue is refused (`STS-REPORT-0023`, HTTP 429) when the subject
 already has more queued and running jobs than

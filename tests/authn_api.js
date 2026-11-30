@@ -370,7 +370,11 @@ function childMain() {
         'application/x-www-form-urlencoded' },
       body: 'authn_id=' + encodeURIComponent(at.split('authn=')[1]) +
             '&username=aa-old&password=x&action=login' });
-    note(r.status === 404 && !authn.sessionsOf('aa-old').length,
+    // 405 since #2320 (ASVS 5.0.0 4.1.4): /authn/login is still routed for
+    // GET, so a POST is a method the route does not serve. Either answer
+    // means no POST handler ran, which is what this asserts.
+    note((r.status === 405 || r.status === 404) &&
+         !authn.sessionsOf('aa-old').length,
          '7. POST /authn/login is gone', r.status);
     note(typeof authnApi.operations === 'function' &&
          typeof authn.Authn.prototype.loginPage === 'undefined',

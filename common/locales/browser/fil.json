@@ -26,5 +26,11 @@
   "copyFailed": "Hindi nakopya",
   "copyFailed.hint": "Hindi makopya ng browser na ito ang teksto. Piliin ito at kopyahin mo mismo.",
   "stateRestored": "Naka-sign in ka na ulit. Ibinalik ang mga pinili sa pahinang ito, at walang naipadala: gawin muli ang pagbabago para maipadala ito.",
-  "stateOtherPerson": "Ibang tao ang nag-sign in, kaya hindi ibinalik ang mga pinili sa pahinang ito."
+  "stateOtherPerson": "Ibang tao ang nag-sign in, kaya hindi ibinalik ang mga pinili sa pahinang ito.",
+  "leaving.title": "Aalis ka sa serbisyong ito",
+  "leaving.text": "Ang link na ito ay papunta sa isang site na hindi kontrolado ng serbisyong ito. Suriin ang address bago magpatuloy.",
+  "leaving.address": "Address",
+  "leaving.newTab": "Bubukas ito sa bagong tab.",
+  "leaving.continue": "Magpatuloy",
+  "leaving.cancel": "Kanselahin"
 }

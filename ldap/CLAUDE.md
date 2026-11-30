@@ -4655,7 +4655,9 @@ and how a presented one finds it:
   `ldapsearch` reads back as a certificate. The bare type is read too (base64
   or PEM), so a hand-written entry is not silently unlike one written here.
   `changeStoredCertificate()` is the one writer the console and `/admin-api`
-  use (never creates an entry, touches the DN it wrote);
+  use (never creates an entry, touches the DN it wrote, and refuses the
+  next certificate once the entry holds `ldap.maxCertificatesPerEntry`,
+  STS-LDAP-0228, without dropping one already stored);
   `storedCertificatesOf()` reads; an LDAP modify writes the same attribute
   under product mode's write authorization. **It is deliberately NOT in
   `CREDENTIAL_ATTRIBUTE_DOORS`** — rcbj named LDAP as a door for it, and

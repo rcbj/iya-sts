@@ -2024,7 +2024,11 @@ class AdminApi {
   //     a policy built rule by rule, a group's members added one by one, a
   //     hundred users' fields corrected — which is a few hundred at the very
   //     busiest; 1200 leaves that room four times over and still stops a
-  //     script driving a stolen token at the rate a script runs.
+  //     script driving a stolen token at the rate a script runs. And no
+  //     more than `adminApi.burstWritesPerSubject` in
+  //     `adminApi.burstWindowS` (40 in ten seconds in product): the
+  //     window budget alone could be spent in one burst, and ASVS 2.4.2
+  //     asks for human timing.
   //   * A PROGRAM — a `client_credentials` token, or a service account's
   //     (#221: a person entry carrying `stsServiceAccount`) — is not a
   //     person and is counted only against
@@ -2083,10 +2087,16 @@ class AdminApi {
         ? 'client:' + String(caller.clientId || caller.name || '')
         : String(caller.sub || caller.name || ''));
     const websecurity = require('../common/websecurity');
+    // A PERSON's writes are also bounded in a few seconds (ASVS 5.0.0
+    // 2.4.2's human timing), a program's never: its burst is the point.
+    const burst = program ? null : {
+      most: Number(config.value('adminApi.burstWritesPerSubject')),
+      windowS: Number(config.value('adminApi.burstWindowS'))
+    };
     log.debug("Leaving AdminApi.overWriteBudget(). Counting.");
     return websecurity.subjectActShared(
       program ? 'admin-program-write' : 'admin-write', req, who, most,
-      Number(config.value('adminApi.writeWindowS')), 'STS-API-0148')
+      Number(config.value('adminApi.writeWindowS')), 'STS-API-0148', burst)
       .then(function (counted) {
         if (counted.ok) {
           return false;

@@ -28,6 +28,7 @@ import WebMessages = require('../common/web_messages');
 import DocLinks = require('../common/web_doc_links');
 import WebAnnouncements = require('../common/web_announcements');
 import WebFooter = require('../common/web_footer');
+import WebLeaving = require('../common/web_leaving');
 // A refusal's catalog message in the page's language (#2006), where the API
 // names one: the act budget's (#2167).
 import WebSaid = require('../common/web_said');
@@ -39,7 +40,12 @@ const CLIENT_ID = 'sts-report';
 // asks for them by a second authorization (`SpaClient.stepUp()`), silently
 // while the sign-on session holds; issuance narrows them to the roles held,
 // and reads keep the read token.
-const SCOPE = 'openid profile email offline_access report:read';
+// `profile` is what the page reads (`preferred_username`). `email` is not
+// read here — a mailed report uses the directory address — and
+// `offline_access` is not asked: a refresh token without it lasts for the
+// sign-on session (OIDC Core section 11, STS-OAUTH-0568), which is as long
+// as this page refreshes.
+const SCOPE = 'openid profile report:read';
 // What a second authorization may add (#2168).
 const WRITE_SCOPES = ['report:use', 'report:admin'];
 const BASE = '/report';
@@ -3304,6 +3310,11 @@ class ReportRuntime extends SpaClient {
       return;
     }
     const self = this;
+    // THE LEAVING NOTICE (ASVS 5.0.0 3.7.3): a link to a site outside this
+    // service asks first (`common/web_leaving.ts`).
+    WebLeaving.install(this.env, function (): any {
+      return self.t;
+    });
     this.env.document.addEventListener('click', function (event: any): void {
       // THE TAB'S OWN STORAGE GOES FIRST (#1440, ASVS 5.0.0 14.3.1): the
       // link then navigates as it always did.

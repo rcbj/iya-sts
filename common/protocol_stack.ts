@@ -2446,6 +2446,12 @@ class ProtocolStack {
     this.register(app, require('../sts_metadata'), 'sts_metadata');
     // After every route, or a later route would not reach it (#1353).
     require('./response_models').answerExceptions(app);
+    // TRACE, and a method the matched route does not implement (ASVS 5.0.0
+    // 4.1.4). LAST, so a handler that already answered — PAR, EST, SCEP and
+    // ACME each send their own 405 — is not replaced, and a path no route
+    // matches still falls through to Express's 404. A JSON body here would
+    // be a 405 no published model declares, rewritten as 500.
+    require('./method_refusal').install(app);
     // NO `build()` OF THIS FILE (2026-09-17, #36 follow-up). There was one
     // here — R2's build list was recorded from the order modules FINISHED
     // loading, and this file finishes last — and it was the one line in the

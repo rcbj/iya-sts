@@ -35,6 +35,13 @@
 // becomes one of those four, in the markup it is drawn into.
 // `tests/web_realm_links.js` holds it.
 //
+// AN id OR A name THAT WOULD CLOBBER A BUILT-IN IS REMOVED (ASVS 5.0.0
+// 3.2.3). The comparison is the value with NUL and spaces removed, in
+// lower case. Names the pages use (`app`, `action`, `grant`, `q`,
+// `console-language`, `device-fp`, a `listener-` id) are not on that list
+// and stay. Anything else is left: stripping every id would break the
+// pages.
+//
 // Runs in a browser, so no Entering/Leaving pair.
 // ---------------------------------------------------------------------------
 
@@ -51,6 +58,17 @@ const SAFE_URL = /^(?:https?:|mailto:|tel:|blob:|data:image\/|[^:]*$)/i;
 // taken out, with or without `download`.
 const DOWNLOAD_URL = new RegExp('^data:application/(?:octet-stream|json|' +
   'jwk\\+json|jose|pkcs8|x-pem-file|x-pkcs12);base64,', 'i');
+// DOM names a page must not be able to install (ASVS 5.0.0 3.2.3). Compared
+// after NUL and spaces are removed. The pages' own ids are absent on purpose.
+const CLOBBERING_NAMES = ['forms', 'cookie', 'location', 'fetch',
+  'getelementbyid', 'getelementsbyname', 'queryselector', 'queryselectorall',
+  'createelement', 'write', 'body', 'head', 'images', 'links', 'embeds',
+  'plugins', 'scripts', 'all', 'constructor', '__proto__', 'prototype',
+  'stsconsolefetch', 'stsdevicefingerprint', 'stsconsole', 'stsportal',
+  'stsreport', 'stshome', 'stsauthn', 'stsgnapinteract', 'stssignout',
+  'stsfederation', 'stsdescriptions', 'alert', 'open', 'close', 'parent',
+  'top', 'self', 'frames', 'length', 'opener', 'postmessage',
+  'addeventlistener', 'document', 'window'];
 
 // Where the page's realm prefix is read, asked at each draw because a runtime
 // may move between realms (`/report`'s realm switch, the console's back
@@ -106,6 +124,12 @@ class WebSafeDom {
                                 '$1="' + safe.replace(/\$/g, '$$$$') + '/');
   }
 
+  // True when an id or a name would shadow a built-in or a surface global.
+  private static clobberingName(value: unknown): boolean {
+    const flat = String(value).replace(/[\u0000- ]/g, '').toLowerCase();
+    return CLOBBERING_NAMES.indexOf(flat) >= 0;
+  }
+
   // The markup, as text, with the page's realm prefix on its links.
   private static inRealm(markup: unknown): string {
     const html = markup === null || markup === undefined ? '' : String(markup);
@@ -145,7 +169,9 @@ class WebSafeDom {
         const safeUrl = SAFE_URL.test(value) ||
           (saved && name === 'href' && DOWNLOAD_URL.test(value));
         if (name.indexOf('on') === 0 || name === 'srcdoc' ||
-            (URL_ATTRIBUTES.indexOf(name) >= 0 && !safeUrl)) {
+            (URL_ATTRIBUTES.indexOf(name) >= 0 && !safeUrl) ||
+            ((name === 'id' || name === 'name') &&
+             WebSafeDom.clobberingName(a.value))) {
           node.removeAttribute(a.name);
         }
       });
