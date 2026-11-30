@@ -9,6 +9,7 @@
   "key.expires": "Expire",
   "key.never": "Jamais",
   "key.notHardware": "Ce service ne peut pas savoir si la clé se trouve sur la carte OpenPGP d'une clé de sécurité ou dans un fichier ; il n'enregistre donc ni l'un ni l'autre.",
+  "key.notAead": "Le courrier chiffré pour cette clé n'est pas protégé par AEAD (la clé n'annonce pas SEIPD version 2) ; une clé OpenPGP plus récente peut l'activer.",
   "key.remove": "Supprimer cette clé",
   "register.heading": "Enregistrer une clé OpenPGP",
   "register.replaceHeading": "Remplacer votre clé OpenPGP",

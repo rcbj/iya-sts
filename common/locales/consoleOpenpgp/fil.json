@@ -13,6 +13,7 @@
   "userIds": "Mga user ID",
   "registered": "Nairehistro",
   "expires": "Mag-e-expire",
+  "notAead": "Ang mail na naka-encrypt para sa key na ito ay hindi protektado ng AEAD (hindi inaanunsyo ng key ang SEIPD bersyon 2); maaari itong paganahin ng mas bagong OpenPGP key.",
   "noKey": "Walang nakarehistrong OpenPGP key.",
   "remove": "Alisin ang key",
   "wkdHeading": "Web Key Directory",

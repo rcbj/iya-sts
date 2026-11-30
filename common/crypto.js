@@ -21375,6 +21375,42 @@ async function openpgpEncrypt(bytes, armoredKey, at) {
 }
 
 /**
+ * WHETHER MAIL ENCRYPTED TO A STORED OpenPGP KEY IS AEAD-PROTECTED (ASVS
+ * 5.0.0 11.3.5; rcbj: keep the encryption as it is, and SHOW it). Asked the
+ * way `openpgpEncrypt()` above chooses its path, so the answer is about the
+ * message that function writes: a key openpgp.js reads gets a v2 SEIPD only
+ * when it advertises SEIPD version 2 (`advertisesSeipdV2()`), and an RFC 9980
+ * key read by `openpgp_pqc.js` always gets one. A key that reads neither way
+ * answers false; nothing is encrypted to it.
+ *
+ * @param armoredKey - the stored key
+ * @param at - the instant the self-signature is chosen at (a Date)
+ * @returns whether a message encrypted to it is a v2 SEIPD
+ */
+async function openpgpWritesAead(armoredKey, at) {
+  log.debug("Entering openpgpWritesAead().");
+  const text = String(armoredKey || '');
+  const when = at instanceof Date ? at : new Date();
+  if (!text) {
+    log.debug("Leaving openpgpWritesAead(). No key.");
+    return false;
+  }
+  const read = await openpgpEngine.readPublicKey(text);
+  if (read.ok) {
+    const out = await openpgpEngine.advertisesSeipdV2(read.key, when);
+    log.debug("Leaving openpgpWritesAead(). " + out);
+    return out;
+  }
+  // The same reading `openpgpBinaryKey()` takes: a key stored after its
+  // self-signature was checked still names what `encryptTo()` would write.
+  const pq = openpgpPqc.readPublicKey(text, when);
+  const out = !!((pq.ok || pq.reason === 'unchecked') && pq.description &&
+                 pq.description.aead === true);
+  log.debug("Leaving openpgpWritesAead(). Post-quantum: " + out);
+  return out;
+}
+
+/**
  * The binary transferable public key a stored armored key is: what the Web
  * Key Directory answers.
  *
@@ -23270,6 +23306,7 @@ module.exports = {
   openpgpNormaliseText: openpgpNormaliseText,
   openpgpVerifyChallenge: openpgpVerifyChallenge,
   openpgpEncrypt: openpgpEncrypt,
+  openpgpWritesAead: openpgpWritesAead,
   openpgpBinaryKey: openpgpBinaryKey,
   openpgpLibraryVersion: openpgpLibraryVersion,
   zBase32: zBase32,

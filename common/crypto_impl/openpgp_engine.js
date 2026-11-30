@@ -245,7 +245,9 @@ async function describeKey(key, at) {
     users: users,
     revoked: revoked,
     expiresAt: expiresAt,
-    expired: !!(expiry instanceof Date && expiry.getTime() <= date.getTime())
+    expired: !!(expiry instanceof Date && expiry.getTime() <= date.getTime()),
+    // Whether `encryptTo()` writes a v2 SEIPD (AEAD) to it: ASVS 11.3.5.
+    aead: await advertisesSeipdV2(key, date)
   };
   log.debug("Leaving describeKey(). " + out.fingerprint);
   return out;
@@ -380,6 +382,40 @@ async function verifyCleartext(signedText, key, at) {
 }
 
 /**
+ * WHETHER MAIL ENCRYPTED TO THIS KEY IS AEAD-PROTECTED (ASVS 5.0.0 11.3.5):
+ * whether the key advertises SEIPD version 2 (RFC 9580 section 5.13.2) in
+ * the Features subpacket (section 5.2.3.32) of its primary self-signature.
+ *
+ * `encryptTo()` below leaves the choice to openpgp.js, which writes a v2
+ * SEIPD (AEAD) only when EVERY recipient key advertises it, and a v1 SEIPD
+ * (CFB with the modification detection code) otherwise —
+ * `getPreferredCipherSuite()` in the library's `key/helper.js`. This asks
+ * the same question the same way: the self-signature the library reads is
+ * `getPrimarySelfSignature()`'s — a v6 key's direct-key signature, a v4
+ * key's primary user's self-certification — and the bit is the library's
+ * own `enums.features.seipdv2`. So what a page says and what mail gets are
+ * one answer. A key whose self-signature cannot be read answers false: the
+ * library would not write v2 to it either.
+ *
+ * @param key - a key `readPublicKey()` answered
+ * @param at - the instant the self-signature is chosen at (a Date)
+ * @returns true when a message encrypted to it alone is a v2 SEIPD
+ */
+async function advertisesSeipdV2(key, at) {
+  log.debug("Entering advertisesSeipdV2().");
+  const lib = openpgp();
+  const date = at instanceof Date ? at : new Date();
+  const signature = await quietly(function () {
+    return key.getPrimarySelfSignature(date);
+  });
+  const features = signature && signature.features;
+  const out = !!(features && features.length &&
+                 (features[0] & lib.enums.features.seipdv2));
+  log.debug("Leaving advertisesSeipdV2(). " + out);
+  return out;
+}
+
+/**
  * Encrypts bytes to a key's encryption key, as a binary OpenPGP message
  * (what RFC 3156's `application/octet-stream` part carries, armored by the
  * caller — `armorMessage()`).
@@ -407,5 +443,6 @@ module.exports = {
   armor: armor,
   binaryOf: binaryOf,
   verifyCleartext: verifyCleartext,
+  advertisesSeipdV2: advertisesSeipdV2,
   encryptTo: encryptTo
 };
