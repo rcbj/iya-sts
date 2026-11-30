@@ -221,7 +221,7 @@
   "postLogin.mailSigned": "Ang pinirmahang challenge",
   "postLogin.mailRegisterButton": "Irehistro ang OpenPGP key",
   "postLogin.mailSmimeHeading": "Isang post-quantum na S/MIME certificate",
-  "postLogin.mailSmimeHow": "Mag-upload ng S/MIME certificate na ML-KEM ang key at nagpapangalan sa iyong address. Hindi ito naglalabas ng ganito ang serbisyong ito.",
+  "postLogin.mailSmimeHow": "Mag-upload ng S/MIME certificate na ML-KEM ang key at nagpapangalan sa iyong address. Maaaring maglabas nito ang tab na OpenPGP at S/MIME ng portal.",
   "postLogin.mailCertificate": "Ang certificate (PEM)",
   "postLogin.mailSmimeButton": "I-upload ang certificate",
   "postLogin.pivHeading": "Mag-enrol ng mga bagong PIV certificate",

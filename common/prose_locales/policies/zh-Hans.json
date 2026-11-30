@@ -2032,8 +2032,8 @@
     "text": "邮件加密：提供什么"
   },
   "postLogin.FIELDS.mailPrefer.what": {
-    "en": "98b3aa16d7513d5f",
-    "text": "此步骤提供什么。either：OpenPGP 密钥和 S/MIME 证书，先提供此人现在使用的那种。openpgp：仅提供 RFC 9980 OpenPGP 密钥。smime：仅提供上传的 ML-KEM S/MIME 证书（本领域不签发）。本领域无法接受的种类绝不提供；两种都不能时不询问任何人。"
+    "en": "0ea2a72f3b4cdde8",
+    "text": "此步骤提供什么。either：OpenPGP 密钥和 S/MIME 证书，先提供此人现在使用的那种。openpgp：仅提供 RFC 9980 OpenPGP 密钥。smime：仅提供在此步骤粘贴的 ML-KEM S/MIME 证书（门户的 OpenPGP 和 S/MIME 选项卡可以签发一个）。本领域无法接受的种类绝不提供；两种都不能时不询问任何人。"
   },
   "postLogin.FIELDS.mailKeepClassical.unit": {
     "en": "ab51004e9d71a485",
@@ -2168,8 +2168,8 @@
     "text": "邮件完全未加密的人（stsMailEncryption 为 none 或未设置）。leave：不询问。invite：请其注册后量子密钥，且始终可以跳过。require：询问，且只能在允许的时间内跳过。"
   },
   "postLogin.SCHEMA.attributes.stsPostLoginMailPrefer.what": {
-    "en": "98b3aa16d7513d5f",
-    "text": "此步骤提供什么。either：OpenPGP 密钥和 S/MIME 证书，先提供此人现在使用的那种。openpgp：仅提供 RFC 9980 OpenPGP 密钥。smime：仅提供上传的 ML-KEM S/MIME 证书（本领域不签发）。本领域无法接受的种类绝不提供；两种都不能时不询问任何人。"
+    "en": "0ea2a72f3b4cdde8",
+    "text": "此步骤提供什么。either：OpenPGP 密钥和 S/MIME 证书，先提供此人现在使用的那种。openpgp：仅提供 RFC 9980 OpenPGP 密钥。smime：仅提供在此步骤粘贴的 ML-KEM S/MIME 证书（门户的 OpenPGP 和 S/MIME 选项卡可以签发一个）。本领域无法接受的种类绝不提供；两种都不能时不询问任何人。"
   },
   "postLogin.SCHEMA.attributes.stsPostLoginMailKeepClassical.what": {
     "en": "c8030fa81a2f934d",

@@ -221,7 +221,7 @@
   "postLogin.mailSigned": "हस्ताक्षरित चुनौती",
   "postLogin.mailRegisterButton": "OpenPGP कुंजी पंजीकृत करें",
   "postLogin.mailSmimeHeading": "एक पोस्ट-क्वांटम S/MIME प्रमाणपत्र",
-  "postLogin.mailSmimeHow": "ऐसा S/MIME प्रमाणपत्र अपलोड करें जिसकी कुंजी ML-KEM हो और जिसमें आपका पता हो। यह सेवा ऐसा प्रमाणपत्र जारी नहीं करती।",
+  "postLogin.mailSmimeHow": "ऐसा S/MIME प्रमाणपत्र अपलोड करें जिसकी कुंजी ML-KEM हो और जिसमें आपका पता हो। पोर्टल का OpenPGP और S/MIME टैब ऐसा एक जारी कर सकता है।",
   "postLogin.mailCertificate": "प्रमाणपत्र (PEM)",
   "postLogin.mailSmimeButton": "प्रमाणपत्र अपलोड करें",
   "postLogin.pivHeading": "नए PIV प्रमाणपत्र नामांकित करें",
