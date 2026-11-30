@@ -371,6 +371,9 @@ model AttributePolicy {
   @fromAttr(#{attr: "stsAttributePortalEditable"})
   `portalEditable`?: boolean;
 
+  @fromAttr(#{attr: "stsAttributeMasked"})
+  `masked`?: boolean;
+
   @fromAttr(#{attr: "stsAttributePolicyPrecedence"})
   `policyPrecedence`?: integer;
 

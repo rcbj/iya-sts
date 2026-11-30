@@ -71,6 +71,11 @@ model PolicyAttributes {
   stsAttributePortalEditable?: DirectoryBoolean;
   @attr(#{
     kind: "single",
+    what: "TRUE where the console and the user portal draw a value of a custom attribute masked, with a Show control, until somebody asks to see it (ASVS 5.0.0 14.2.6). Presentation only: every API answers the whole value. FALSE, or absent, by default."
+  })
+  stsAttributeMasked?: DirectoryBoolean;
+  @attr(#{
+    kind: "single",
     what: "Which named attribute policy applies where the person and their groups name several: the lowest, from 1 to 1000.",
     selector: #{key: "precedence"}
   })

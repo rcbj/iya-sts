@@ -384,7 +384,10 @@ op `getMe`(`responses/200/content/application~1json/schema`: {
     `expiresAt`?: NullableNumber;
     `mode`?: string;
     `locale`?: WithNegotiatedDescriptionCatalogsEtc4;
-    `version`?: WithVersionBuildInfo
+    `version`?: WithVersionBuildInfo;
+    @js(#{
+      `description`:"Which directory values the portal draws masked in this realm (ASVS 5.0.0 14.2.6): `on` is `security.maskSensitiveValues`, and `attributes` the lower-cased names — the model's defaults and the custom attributes marked masked. Presentation only: every answer of this API carries the whole value, and Show reveals it with no audit row, since it is the person's own."
+    }) `masking`?: {`on`: boolean; `attributes`: (string)[]}
   },
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."

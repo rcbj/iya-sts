@@ -1819,6 +1819,10 @@
     "en": "7bda04372c270eb4",
     "text": "为 TRUE 时，本人可在用户门户上更改自己在某个自定义属性上的值。隐含 stsAttributePortalVisible。默认为 FALSE 或不存在。"
   },
+  "attributes.SCHEMA.attributes.stsAttributeMasked.what": {
+    "en": "cd5f2ac5eec14aa0",
+    "text": "TRUE 表示控制台和用户门户以遮蔽方式显示自定义属性的值，并附有“显示”按钮，直到有人要求查看（ASVS 5.0.0 14.2.6）。仅影响呈现：每个 API 都返回完整的值。默认为 FALSE 或不存在。"
+  },
   "attributes.SCHEMA.attributes.stsAttributePolicyPrecedence.what": {
     "en": "aae577af9c4de4d2",
     "text": "当此人及其群组指定了多个命名属性策略时，哪一个适用：最低者，取值 1 到 1000。"

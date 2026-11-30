@@ -47,6 +47,7 @@
 // ---------------------------------------------------------------------------
 
 import kit = require('./web_kit');
+import WebMask = require('../common/web_mask');
 
 type Json = any;
 
@@ -1823,8 +1824,13 @@ class WebAnswers {
             'class="state-none">' + t.html('consoleAnswers.created.hashSet') +
             '</td></tr>';
         }
+        // MASKED WHERE THE REALM MASKS IT (ASVS 5.0.0 14.2.6), as on the
+        // person's own page.
+        const values = [].concat(attributes[name] || []);
         return '<tr><td><code>' + kit.esc(name) + '</code></td><td>' +
-          kit.esc([].concat(attributes[name] || []).join(', ')) +
+          WebMask.cell(name, values, kit.esc(values.join(', ')),
+                       { entry: String(result.dn || ''), t: t,
+                         separator: ', ' }) +
           '</td></tr>';
       }).join('') +
       '</table>' +

@@ -1819,6 +1819,10 @@
     "en": "7bda04372c270eb4",
     "text": "TRUE, wo eine Person ihre eigenen Werte eines benutzerdefinierten Attributs im Benutzerportal ändern darf. Impliziert stsAttributePortalVisible. FALSE oder nicht vorhanden, standardmäßig."
   },
+  "attributes.SCHEMA.attributes.stsAttributeMasked.what": {
+    "en": "cd5f2ac5eec14aa0",
+    "text": "TRUE, wenn die Konsole und das Benutzerportal einen Wert eines benutzerdefinierten Attributs maskiert mit einer Schaltfläche Anzeigen darstellen, bis jemand ihn sehen möchte (ASVS 5.0.0 14.2.6). Nur Darstellung: Jede API liefert den vollständigen Wert. Standardmäßig FALSE oder nicht vorhanden."
+  },
   "attributes.SCHEMA.attributes.stsAttributePolicyPrecedence.what": {
     "en": "aae577af9c4de4d2",
     "text": "Welche benannte Attributrichtlinie gilt, wo die Person und ihre Gruppen mehrere nennen: die niedrigste, von 1 bis 1000."

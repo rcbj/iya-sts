@@ -32,5 +32,11 @@
   "leaving.address": "Adress",
   "leaving.newTab": "Den öppnas i en ny flik.",
   "leaving.continue": "Fortsätt",
-  "leaving.cancel": "Avbryt"
+  "leaving.cancel": "Avbryt",
+  "mask.show": "Visa",
+  "mask.hide": "Dölj",
+  "mask.showLabel": "Visa värdet för {name}",
+  "mask.hideLabel": "Dölj värdet för {name}",
+  "mask.masked": "Dolt. Tryck på Visa för att se det.",
+  "mask.refused": "Värdet kunde inte visas: visningen registrerades inte."
 }

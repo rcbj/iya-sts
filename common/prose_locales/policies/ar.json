@@ -1819,6 +1819,10 @@
     "en": "7bda04372c270eb4",
     "text": "TRUE حيث يجوز للشخص تغيير قيمه هو لسمة مخصّصة في بوابة المستخدم. يقتضي ذلك stsAttributePortalVisible. FALSE، أو غائبة، افتراضيًا."
   },
+  "attributes.SCHEMA.attributes.stsAttributeMasked.what": {
+    "en": "cd5f2ac5eec14aa0",
+    "text": "TRUE عندما تعرض وحدة التحكم وبوابة المستخدم قيمة سمة مخصصة مقنّعة، مع زر إظهار، إلى أن يطلب أحد رؤيتها (ASVS 5.0.0 14.2.6). للعرض فقط: تُعيد كل واجهة برمجية القيمة كاملة. FALSE، أو غائبة، افتراضيًا."
+  },
   "attributes.SCHEMA.attributes.stsAttributePolicyPrecedence.what": {
     "en": "aae577af9c4de4d2",
     "text": "أي سياسة سمات مسمّاة تنطبق حيث يسمّي الشخص ومجموعاته عدة سياسات: الأدنى، من 1 إلى 1000."

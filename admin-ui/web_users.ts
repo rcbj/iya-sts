@@ -20,6 +20,7 @@
 // ---------------------------------------------------------------------------
 
 import kit = require('./web_kit');
+import WebMask = require('../common/web_mask');
 import SettingsForms = require('./web_settings');
 import ApplicationsPage = require('./web_applications');
 import GroupsPage = require('./web_groups');
@@ -4712,9 +4713,11 @@ class UsersPage {
               return '<tr><td><code>' + kit.esc(row.name) + '</code></td>' +
                 '<td>' + kit.esc(row.label) + '</td><td>' +
                 (row.values.length
-                  ? row.values.map(function (one) {
-                    return '<code>' + kit.esc(one) + '</code>';
-                  }).join('<br>')
+                  // MASKED WHERE THE REALM MASKS IT (ASVS 5.0.0 14.2.6).
+                  ? WebMask.cell(row.name, row.values,
+                      row.values.map(function (one) {
+                        return '<code>' + kit.esc(one) + '</code>';
+                      }).join('<br>'), { entry: editor.dn, t: t })
                   : '<span class="state-none">' +
                     t.html('consoleUsers.secondFactorCell.none') +
                     '</span>') + '</td></tr>';
@@ -4739,9 +4742,11 @@ class UsersPage {
               });
             }).length, t);
       const cells = rows.map(function (row) {
+        // `entry`: a masked field's Show is recorded against this person
+        // (ASVS 5.0.0 14.2.6, `kit.fieldGridCell()`).
         return kit.fieldGridCell(row, values,
                                   { redraw: '/admin/users/edit',
-                                    views: views }, t);
+                                    views: views, entry: editor.dn }, t);
       }).join('');
       return { id: 'ufg-' + group.id, label: group.label,
         html: contact + kit.frame(kit.note(kit.esc(group.what)) +

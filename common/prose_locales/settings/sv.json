@@ -379,6 +379,14 @@
     "en": "7d20bbdadf87a668",
     "text": "En länk i portalen, på startsidan, i rapportprogrammet eller i konsolen som går till en webbplats utanför den här tjänsten visar först vart den går, med Fortsätt och Avbryt. På öppnas en länk till en värd som anges i Värdar som den här tjänsten får kontakta utan meddelandet, och listan skrivs in i sidorna så att webbläsaren kan läsa den. Av, standard, frågar varje extern webbplats först."
   },
+  "security.maskSensitiveValues|label": {
+    "en": "b348c1e0e4552861",
+    "text": "Maskera känsliga värden i konsolen och portalen"
+  },
+  "security.maskSensitiveValues|description": {
+    "en": "3cdccc9f4fd84f21",
+    "text": "På, standardvärdet, visar konsolen och användarportalen ett telefonnummer, ett födelsedatum eller en födelseort, en hemadress, identitetsbevis och varje anpassat attribut som markerats som maskerat som punkter med en Visa-knapp som visar just det värdet. Maskering håller ett värde borta från skärmen; den undanhåller det inte från webbläsaren, som redan har det. Att trycka på Visa för ett värde i någon annans post i konsolen registreras i granskningsloggen som en begäran, inte som åtkomst till data. Av visas varje värde som det är. API:erna och exporterna returnerar hela värdet i båda fallen."
+  },
   "security.hstsIncludeSubDomains|label": {
     "en": "1ac0e6ab8c38092f",
     "text": "Tillämpa HSTS på underdomäner"

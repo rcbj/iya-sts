@@ -19,6 +19,7 @@
 // ---------------------------------------------------------------------------
 
 import kit = require('./web_portal_kit');
+import WebMask = require('../common/web_mask');
 
 type Json = any;
 type PortalPage = import('../types/account-api').PortalPage;
@@ -120,6 +121,12 @@ class OverviewPages {
         }).join('') + '</ul>';
       } else {
         value = esc((one.values || [])[0] || '');
+      }
+      // MASKED WHERE THE REALM MASKS IT (ASVS 5.0.0 14.2.6): the person's
+      // own telephone number or date of birth is behind Show, which reveals
+      // it at once and records nothing.
+      if (!one.secret && !one.binary) {
+        value = WebMask.cell(one.ldap, one.values || [], value, { t: t });
       }
       return '<tr><th title="' + esc(one.ldap + ' — ' + one.rfc +
                (one.note ? '. ' + String(one.note).replace(/\*\*/g, '')
@@ -304,11 +311,13 @@ class OverviewPages {
           : esc(values[0]))
         : '<span class="unset">' + t.html('portal.custom.none') +
           '</span>';
-      const boxes = one.multi
+      // MASKED WHERE THE REALM MARKED IT (ASVS 5.0.0 14.2.6): the boxes
+      // that hold a value are behind Show, and are still posted unchanged.
+      const boxes = WebMask.cell(one.name, values, one.multi
         ? values.concat(['']).map(function (v: string, i: number): string {
           return box(one, i, v);
         }).join('')
-        : box(one, 0, values.length ? values[0] : '');
+        : box(one, 0, values.length ? values[0] : ''), { t: t });
       const form = one.editable
         ? '<form method="post" action="' + BASE + '/attributes">' +
           '<input type="hidden" name="attribute" value="' + esc(one.name) +
@@ -318,7 +327,8 @@ class OverviewPages {
           '</button></form>'
         : '<div class="sub">' + t.html('portal.custom.readOnly') + '</div>';
       return '<tr><th title="' + esc(one.name) + '">' + esc(one.label) +
-        '</th><td>' + (one.editable ? '' : shownValues) + form +
+        '</th><td>' + (one.editable ? ''
+          : WebMask.cell(one.name, values, shownValues, { t: t })) + form +
         (one.description
           ? '<div class="attr">' + esc(one.description) + '</div>' : '') +
         '<div class="attr"><code>' + esc(one.name) + '</code> &middot; ' +

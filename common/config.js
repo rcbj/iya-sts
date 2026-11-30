@@ -1780,6 +1780,28 @@ const SETTINGS = [
                  'is written into those pages for the browser to read. ' +
                  'Off, the default, every outside site asks first.' },
 
+  // SENSITIVE VALUES MASKED (ASVS 5.0.0 14.2.6): the console and the portal
+  // draw a telephone number, a date of birth, a home address, identity
+  // evidence or a custom attribute a realm marked masked as dots with a
+  // Show control (`common/sensitive_values.ts`, `common/web_mask.ts`). Per
+  // realm, on by default; off draws every value plainly. Presentation only:
+  // no API answer and no export changes either way.
+  { key: 'security.maskSensitiveValues', group: 'Web security',
+    label: 'Mask sensitive values in the console and the portal',
+    env: 'STS_SECURITY_MASK_SENSITIVE_VALUES', type: 'bool',
+    dflt: true, runtime: true,
+    description: 'On, the default, the console and the user portal draw a ' +
+                 'telephone number, a date or place of birth, a home ' +
+                 'address, identity evidence and any custom attribute ' +
+                 'marked masked as dots with a Show button that reveals ' +
+                 'that one value. Masking keeps a value off the screen; it ' +
+                 'does not withhold it from the browser, which already ' +
+                 'holds it. Pressing Show on a value of somebody else\'s ' +
+                 'entry in the console is recorded in the audit log as a ' +
+                 'request, not as access to the data. Off, every value is ' +
+                 'drawn as it is. The APIs and the exports answer the ' +
+                 'whole value either way.' },
+
   { key: 'security.hstsIncludeSubDomains', group: 'Web security',
     label: 'Apply HSTS to subdomains',
     env: 'STS_SECURITY_HSTS_INCLUDE_SUBDOMAINS', type: 'bool', dflt: strongerInProduct(true, false), derived: true,

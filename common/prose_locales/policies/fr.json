@@ -1819,6 +1819,10 @@
     "en": "7bda04372c270eb4",
     "text": "TRUE lorsqu’une personne peut modifier ses propres valeurs d’un attribut personnalisé dans le portail utilisateur. Implique stsAttributePortalVisible. FALSE, ou absent, par défaut."
   },
+  "attributes.SCHEMA.attributes.stsAttributeMasked.what": {
+    "en": "cd5f2ac5eec14aa0",
+    "text": "TRUE lorsque la console et le portail utilisateur affichent une valeur d’un attribut personnalisé masquée, avec un bouton Afficher, jusqu’à ce que quelqu’un demande à la voir (ASVS 5.0.0 14.2.6). Présentation seulement : chaque API renvoie la valeur entière. FALSE, ou absent, par défaut."
+  },
   "attributes.SCHEMA.attributes.stsAttributePolicyPrecedence.what": {
     "en": "aae577af9c4de4d2",
     "text": "Quelle politique d’attributs nommée s’applique lorsque la personne et ses groupes en nomment plusieurs : la plus basse, de 1 à 1000."

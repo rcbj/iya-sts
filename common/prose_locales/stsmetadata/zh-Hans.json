@@ -1763,6 +1763,10 @@
     "en": "2956cd8c671bb4fe",
     "text": "非规范。控制台自己的操作（#2080）：inspect 读取提交的 PEM 证书——主题、SHA-256、SubjectPublicKeyInfo 的 SHA-256——供证书登录配置文件编辑器、PIV 的 PEM 列表和人员的绑定编辑器使用；带 bindings 时还给出用来找到第一个证书的 stsCertificateBinding 值。它不写入也不保留任何内容；它最终引向的是 POST /admin-api/config/set 或 /admin-api/users/add-attribute。"
   },
+  "stsmetadata.endpoints./admin-api/console/directory/:action.what": {
+    "en": "e10cc6a452dde383",
+    "text": "NON-SPEC。控制台自己的操作（ASVS 5.0.0 14.2.6）：reveal-value 记录管理员在控制台遮蔽显示的值（电话号码、出生日期、标记为遮蔽的自定义属性）上按下了“显示”——谁、哪个条目、哪个属性，从不记录值——且不返回任何值。Admin Read 即可；管理员自己的条目不记录。"
+  },
   "stsmetadata.endpoints./admin-api/console/applications/:action.what": {
     "en": "4c43b5b63d2a5381",
     "text": "非规范。控制台自己的操作（#454）：generate-secret 为即将提交的表单生成客户端密钥，不写入任何内容。创建操作是 POST /admin-api/applications/create。"
