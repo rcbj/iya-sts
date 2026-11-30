@@ -540,7 +540,7 @@ async function firstUseProduct() {
         "registration, and no key is written", function () {
     assert.notStrictEqual(lateDone.next, "redirect",
                           k.said(lateDone).slice(0, 300));
-    assert.ok(/never at the sign-in screen|holds no session/.test(
+    assert.ok(/never at the sign-in screen|holds no session|That passkey did not sign you in/.test(
       k.said(lateDone) + " " +
       JSON.stringify((lateDone.armed || {}).json || {})),
       k.said(lateDone).slice(0, 300));

@@ -1628,10 +1628,20 @@ be changed with `POST /admin-api/config/set`.
   sign in with your password.* The audit log records `STS-AUTHN-0206` for
   the decoy, and the real check that failed for a holder. The screen says
   *No passkey? Sign in with your password.* to everybody, and leads with
-  *Sign in with a passkey*, which names nobody. What the passwordless step
-  still tells apart: a holder whose account is disabled, who must give a
-  second factor, or whose passkeys the policy refuses is told so before the
-  ceremony, as before.
+  *Sign in with a passkey*, which names nobody. A registration, a wallet
+  or a one-time code given at that step instead is refused the same way
+  for a holder as for anybody else. **What the passwordless step still
+  tells apart**, as before 1.2.0:
+  * a holder whose account is disabled, who must give a second factor, or
+    whose passkeys the policy refuses (no post-quantum passkey, none that
+    can earn `phrh`) is told so before the ceremony;
+  * a decoy step is not put to the risk assessment or the issuance policy,
+    so where a holder's sign-in would be refused on risk, refused by the
+    policy (a role the application requires), or asked for a security key
+    or another factor first, the ANSWER differs, not only the time it takes;
+  * with the passkey policy's `aggregateDevices` off, a holder of two or
+    more passkeys is shown a choice naming them, and a decoy step never is
+    (it always lists one id).
 * **A one-time code never follows a passkey used alone.** The passwordless
   step offers no authenticator-app code or emailed factor in its place, and
   refuses a one-time code posted against it (`STS-AUTHN-0638`): each is a
@@ -1647,7 +1657,9 @@ be changed with `POST /admin-api/config/set`.
   code, a code at a decoy step, and a code from a person who holds a
   password (`STS-AUTHN-0639`; they give it after their password, as before)
   are refused in the words a passkey that did not verify gets, and nothing
-  is spent.
+  is spent. Each attempt costs the same work whatever is typed, and the
+  attempts are counted apart from the person's own recovery codes after
+  their password, so a stranger cannot lock those by typing their name.
 * **A disabled account is refused everywhere, not only at the password.** The
   lock is `pwdAccountLockedTime`, which LDAP tooling already understands, and
   it is enforced more widely than the draft requires, which is the safe

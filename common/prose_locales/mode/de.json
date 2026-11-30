@@ -215,6 +215,18 @@
     "en": "b2a73f5e48d6f2c4",
     "text": "Es wird abgelehnt. Ein Passkey wird auf /portal/keys hinter einer Sitzung hinzugefügt, über einen Aktivierungslink oder durch einen Betreiber."
   },
+  "mode.requirements.passkey-holders-hidden.what": {
+    "en": "35fca5e9b924663d",
+    "text": "Eine passwortlose Anmeldung verrät nicht, ob der eingegebene Name einen Passkey besitzt"
+  },
+  "mode.requirements.passkey-holders-hidden.development": {
+    "en": "75020aade9ce8480",
+    "text": "Einem Namen ohne Passkey wird die Registrierung angeboten, sodass der Bildschirm zeigt, welche Namen einen besitzen, und ein fehlgeschlagener Passkey wird unter Nennung der fehlgeschlagenen Prüfung abgelehnt."
+  },
+  "mode.requirements.passkey-holders-hidden.product": {
+    "en": "b105437a74e32de0",
+    "text": "Jeder Name erhält eine Assertion-Zeremonie: die Passkeys eines Inhabers oder aus dem Namen abgeleitete Credential-IDs, die kein Authentifikator besitzt. Eine fehlgeschlagene Antwort wird in beiden Fällen mit demselben Satz abgelehnt, und die fehlgeschlagene Prüfung wird im Log und im Audit-Log festgehalten."
+  },
   "mode.requirements.siop-did-web-pin.what": {
     "en": "a8f5db1a7e30f55d",
     "text": "Ein selbst ausgestelltes did:web-Subject meldet sich nur mit einem Schlüssel an, der bei der Registrierung festgehalten wurde"

@@ -9026,6 +9026,14 @@ const CODES = [
       'words any refused passkey gets, so the answer does not say who holds ' +
       'a password, and no code is compared or spent.',
     spec: 'none (HTTP 400 from /authn-api)' },
+  { code: 'STS-AUTHN-0640',
+    summary: 'A wallet presentation answered a passwordless (passkey ' +
+      'alone) sign-in step, a decoy one included (ASVS 5.0.0 6.3.8). A ' +
+      'wallet is a second factor only after a first factor somebody gave; ' +
+      'after a passkey that stood in for the password it would be the ' +
+      'only one, and a decoy step never signs anybody in. Refused in the ' +
+      'words any refused passkey gets, before anything else is asked.',
+    spec: 'none (the wallet surface\'s refusal, HTTP 403)' },
   { code: 'STS-OAUTH-0001',
     summary: 'A JWT client assertion could not be read as a JWT (its header ' +
       'is not base64url JSON).',

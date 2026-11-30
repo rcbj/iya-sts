@@ -52,7 +52,13 @@
 //      ALONE — `amr ["otp"]`, `acr "1"`, never `pwd` — and the code is
 //      spent; a wrong code, a decoy step and a person who holds a password
 //      (STS-AUTHN-0639, no code spent) are each refused as a passkey that
-//      did not verify is.
+//      did not verify is;
+//   9. PRODUCT: a REGISTRATION posted against a holder's passwordless step
+//      and a decoy's is refused the same way before any verifier runs, and
+//      writes no key; a WALLET answering either is refused the same way
+//      (STS-AUTHN-0640) with no session; and a recovery code's attempts at
+//      a passwordless step are counted under a name of their own, not the
+//      person's.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -605,16 +611,77 @@ function childMain() {
              return { amr: one.amr, acr: one.acr };
            })));
 
+      // 9. Every other answer a passwordless step could be given.
+      const holderCreate = await passwordless('pfu-holder');
+      const decoyCreate = await passwordless('pfu-victim');
+      const registerWith = async function (step) {
+        const done = await authnScreen.passkeyStep({ port: port,
+          jar: step.b.jar, opened: step.posted }, function (c) {
+          return register(c.rpId, ORIGIN, c.challenge);
+        });
+        return done.answer;
+      };
+      before = codeCount('STS-AUTHN-0206');
+      const holderRegistered = await registerWith(holderCreate);
+      const decoyRegistered = await registerWith(decoyCreate);
+      note(JSON.stringify(answerOf(holderRegistered)) ===
+           JSON.stringify(answerOf(decoyRegistered)) &&
+           JSON.stringify(answerOf(decoyRegistered)) ===
+             JSON.stringify(answerOf(victimAsserted)) &&
+           primaryKeys('pfu-victim') === 0 &&
+           primaryKeys('pfu-holder') === 1,
+           '9a. PRODUCT: a registration posted against a holder\'s ' +
+           'passwordless step and a decoy\'s is refused the same way, and ' +
+           'writes no key', JSON.stringify(answerOf(holderRegistered)) +
+           ' / ' + JSON.stringify(answerOf(decoyRegistered)));
+      const holderWallet = await passwordless('pfu-holder');
+      const decoyWallet = await passwordless('pfu-victim');
+      before = codeCount('STS-AUTHN-0640');
+      const walletAt = function (step, name) {
+        return authn.finishWithWallet({ headers: {} }, {},
+          String(step.posted.id), { username: name, subject: '',
+                                    amr: ['pop'] });
+      };
+      const holderWalletAnswer = walletAt(holderWallet, 'pfu-holder');
+      const decoyWalletAnswer = walletAt(decoyWallet, 'pfu-victim');
+      note(holderWalletAnswer && decoyWalletAnswer &&
+           holderWalletAnswer.refused === 'passwordless' &&
+           decoyWalletAnswer.refused === 'passwordless' &&
+           String(holderWalletAnswer.why) ===
+             String(decoyWalletAnswer.why) &&
+           String(holderWalletAnswer.why).indexOf(GENERIC) >= 0 &&
+           !authn.sessionsOf('pfu-holder').length &&
+           !authn.sessionsOf('pfu-victim').length,
+           '9b. PRODUCT: a wallet answering a holder\'s passwordless step ' +
+           'or a decoy\'s is refused the same way, and nobody is signed in',
+           JSON.stringify({ holder: holderWalletAnswer,
+                            decoy: decoyWalletAnswer }).slice(0, 400));
+      const Authn = authn.Authn;
+      note(Authn.recoveryBucketOf({ passwordless: true,
+                                    username: 'pfu-holder' }) !==
+             'pfu-holder' &&
+           Authn.recoveryBucketOf({ passwordless: false,
+                                    username: 'pfu-holder' }) ===
+             'pfu-holder' &&
+           Authn.recoveryBucketOf({ passwordless: true,
+                                    username: 'pfu-holder' }) ===
+             Authn.recoveryBucketOf({ passwordless: true, decoy: true,
+                                      username: 'pfu-holder' }),
+           '9c. a recovery code at a passwordless step is counted under a ' +
+           'name of its own — the same for a decoy — never the person\'s');
+
       // 5. A development step completed in product.
       note(modeOf(late.posted) === 'create',
            '5a. (precondition: the step minted in development was an ' +
            'enrolment)', late.posted.text.slice(0, 160));
       done = await finish(late.b, late.posted);
+      // In the one sentence since ASVS 5.0.0 6.3.8: a registration at a
+      // passwordless step in product is refused before any verifier runs.
       note(!(done.status === 302 || done.status === 303) &&
-           /never at the sign-in screen/.test(done.text) &&
+           done.text.indexOf(GENERIC) >= 0 &&
            primaryKeys('pfu-late') === 0,
-           '5b. PRODUCT: that step is refused at the REGISTRATION too, and ' +
-           'no key is written', done.status + ' keys=' +
+           '5b. PRODUCT: that step is refused at the REGISTRATION too, in ' +
+           'the one sentence, and no key is written', done.status + ' keys=' +
            primaryKeys('pfu-late') + ' ' + done.text.slice(0, 200));
 
       // 6. The screen says what it checks.

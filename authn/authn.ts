@@ -13698,6 +13698,21 @@ class Authn {
       return { refused: 'expired',
                why: Sentence.say('refusals.authn.walletStepExpired') };
     }
+    // A WALLET IS NEVER WHAT FOLLOWS A PASSWORDLESS STEP (ASVS 5.0.0
+    // 6.3.8): as a one-time code is not (STS-AUTHN-0638) — it would be a
+    // session claiming the password nobody typed and two factors where the
+    // wallet was the only one — and a decoy step never signs anybody in.
+    // Asked first, so a holder's step and a decoy's are refused alike.
+    if (step.passwordless || step.decoy) {
+      log.info(this.deps.errorCodes.tag('STS-AUTHN-0640') + 'authn: a ' +
+               'wallet answered the passwordless step of "' + step.username +
+               '"; refused.');
+      this.noteRefusedAuthentication(step, step.username, 'wallet',
+        'STS-AUTHN-0640', step.decoy ? 'no-passkey-held' : 'passwordless');
+      log.debug("Leaving Authn.finishWithWallet(). A passwordless step.");
+      return { refused: 'passwordless',
+               why: Sentence.say('refusals.authn.passkeyNotAccepted') };
+    }
     const first = this.firstAmrOf(step);
     if (first.indexOf('pop') >= 0) {
       log.debug("Leaving Authn.finishWithWallet(). A wallet twice.");
@@ -14199,6 +14214,13 @@ class Authn {
     // password; its page is drawn for every passwordless step alike, whoever
     // holds what, and `mfaBackupCodeAct()` decides.
     if (page === 'backup-code' && step.passwordless) {
+      // A demand for a key is the record's, the same for every name, so it
+      // is asked here as it is for any recovery-code page.
+      const demanded = this.keyDemandProblem(step, 'a recovery code');
+      if (demanded) {
+        log.debug("Leaving Authn.stepProblem(). A key was demanded.");
+        return { problem: demanded };
+      }
       log.debug("Leaving Authn.stepProblem(). The recovery-code page of a " +
                 "passwordless step.");
       return { step: step };
@@ -17732,13 +17754,16 @@ class Authn {
       .toLowerCase();
     const base = String(realms.currentId() || '') + '\n' + name;
     const block = function (text: string): Buffer {
+      log.debug("Entering block().");
       const keyed = keystore.keyedDigest('passkey-decoy', text);
       if (keyed) {
+        log.debug("Leaving block(). The digest key.");
         return Buffer.from(String(keyed), 'base64url');
       }
       if (!decoyProcessKey) {
         decoyProcessKey = stsCrypto.randomBytes(32);
       }
+      log.debug("Leaving block(). The process's key.");
       return Buffer.from(String(stsCrypto.hmac('sha256', decoyProcessKey,
                                                 text, 'base64url')),
                          'base64url');
@@ -17813,6 +17838,24 @@ class Authn {
     log.debug("Leaving Authn.genericPasskeyRefusal().");
   }
 
+  // THE NAME A RECOVERY CODE'S ATTEMPTS ARE COUNTED UNDER: the person's, as
+  // ever, after a first factor; at a passwordless step, which anybody can
+  // mint for any name, a name of its own, so a stranger's attempts there do
+  // not lock the person's codes after their password.
+  /**
+   * The identity the `mfa-code` budget counts a recovery code under.
+   *
+   * @param step - the step
+   * @returns the bucket's identity
+   */
+  static recoveryBucketOf(step: any): string {
+    helpers.log.debug("Entering Authn.recoveryBucketOf().");
+    helpers.log.debug("Leaving Authn.recoveryBucketOf().");
+    return step && step.passwordless
+      ? 'passwordless-recovery\n' + String(step.username || '')
+      : String((step && step.username) || '');
+  }
+
   // WHETHER A PASSWORDLESS STEP OFFERS A RECOVERY CODE (rcbj on #2331):
   // the realm's answer alone — recovery codes offered at all — so every
   // passwordless step, a holder's or a decoy's, draws the same link.
@@ -17828,9 +17871,13 @@ class Authn {
   // (a recovery code refused at a passwordless step before any is read): one
   // scrypt comparison per code of a set this realm issues, against a hash of
   // a code nobody holds, made once per process. What comes out is ignored.
-  private async recoveryCodeCost(presented: string): Promise<void> {
+  private async recoveryCodeCost(): Promise<void> {
     const { log } = this.deps;
     log.debug("Entering Authn.recoveryCodeCost().");
+    // A well-formed code of the realm's length, so every comparison is
+    // the full scrypt whatever was typed.
+    const presented = String(require('../common/backup_codes')
+      .generateCode());
     const codes = require('../common/backup_codes');
     try {
       if (!decoyRecoveryHash) {
@@ -17864,7 +17911,7 @@ class Authn {
     log.debug("Entering Authn.passkeyFailureIsGeneric().");
     const out = !!step && !!step.passwordless && !step.postLogin &&
                 !step.upgradeId && !step.recovery &&
-                !mode.enrolsKeysOnFirstUse();
+                !!mode.hidesPasskeyHolders();
     log.debug("Leaving Authn.passkeyFailureIsGeneric(). " + out);
     return out;
   }
@@ -17978,7 +18025,13 @@ class Authn {
       return !appid || (!passwordless &&
                         webauthnPolicy.legacyAppIdPermitted(appid, rpId));
     });
-    const decoy = !!step.decoy;
+    // AND A PASSWORDLESS STEP IN PRODUCT THAT WOULD OTHERWISE BE A
+    // REGISTRATION — a holder none of whose keys can answer it, a legacy
+    // U2F key alone — is offered decoy ids too: the screen enrols nothing
+    // there, and an enrolment ceremony drawn for a holder would tell them
+    // apart from a name with no passkey.
+    const decoy = !!step.decoy ||
+      (!stored.length && this.passkeyFailureIsGeneric(step));
     const held: any[] = decoy ? this.decoyPasskeys(username) : stored;
     // ONLY THE POST-QUANTUM KEYS WHILE THE PROFILE REQUIRES ONE AT SIGN-IN
     // (#718, rcbj's decision 3), by the question's own reading of each
@@ -19486,7 +19539,8 @@ class Authn {
       return this.stepRefused(res, verdict.detail);
     }
     // Not awaited, for finishTotp()'s reason.
-    websecurity.succeededShared('mfa-code', req, step.username);
+    websecurity.succeededShared('mfa-code', req,
+                                Authn.recoveryBucketOf(step));
     pendingMfa.delete(mfaId);
 
     logArtifact('recovery code', 'as verified and spent by this server',
@@ -20478,8 +20532,19 @@ class Authn {
       log.debug('Leaving Authn.mfaBackupCodeAct(). Refused.');
       return;
     }
-    const allowed = await websecurity.attemptShared('mfa-code', req,
-                                                    step.username);
+    // A PASSWORDLESS STEP'S OWN BUDGET (ASVS 5.0.0 6.3.8): anybody can mint
+    // one for any name, so its attempts are counted under a name of their
+    // own — spending it locks no person's codes after their password — and
+    // the person's own browser goes on past a full identity bucket, as at
+    // the sign-in screen (#1448). The bucket is the same for every name,
+    // holder or not.
+    const bucket = Authn.recoveryBucketOf(step);
+    let allowed = await websecurity.attemptShared('mfa-code', req, bucket);
+    if (!allowed.ok && step.passwordless && allowed.kind === 'identity' &&
+        this.isOwnersBrowser(req, String(step.username)) &&
+        !websecurity.blocked('mfa-code', req, '')) {
+      allowed = Object.assign({}, allowed, { ok: true });
+    }
     if (!allowed.ok) {
       log.warn('authn: too many recovery code attempts for "' +
                step.username + '" (' + allowed.kind + ' bucket). Refusing ' +
@@ -20508,7 +20573,7 @@ class Authn {
         : (credentials.hasPassword(step.username) ? 'STS-AUTHN-0639'
           : (door ? door.code : ''));
       if (notHere) {
-        await this.recoveryCodeCost(String(body.code || ''));
+        await this.recoveryCodeCost();
         log.info(errorCodes.tag(notHere) + 'authn: a recovery code was ' +
                  'posted against the passwordless step of "' +
                  step.username + '", ' + (step.decoy
@@ -20525,6 +20590,15 @@ class Authn {
         log.debug('Leaving Authn.mfaBackupCodeAct(). Not here.');
         return;
       }
+      // THE SAME WORK WHATEVER IS TYPED: a code of the wrong shape, or a
+      // person with no set, is refused by the check before any comparison
+      // — at once, where a decoy step's refusal above pays a set's — so the
+      // set's cost is paid here for those, and the check then refuses.
+      const set = credentials.mechanismsFor(step.username).backupCodes;
+      if (!require('../common/backup_codes').wellFormed(
+            String(body.code || '')) || !set || !Number(set.total)) {
+        await this.recoveryCodeCost();
+      }
     }
     let verdict: any = null;
     try {
@@ -20535,8 +20609,12 @@ class Authn {
                 'recovery code for "' + step.username + '" threw: ' +
                 (e && e.stack ? e.stack : e));
       errorCodes.mark(res, 'STS-AUTHN-0043');
-      this.stepRefused(res,
-        Sentence.say('refusals.authn.codeUncheckedTryAgain'));
+      if (step.passwordless) {
+        this.genericPasskeyRefusal(res);
+      } else {
+        this.stepRefused(res,
+          Sentence.say('refusals.authn.codeUncheckedTryAgain'));
+      }
       log.debug('Leaving Authn.mfaBackupCodeAct(). It threw.');
       return;
     }
@@ -21172,6 +21250,20 @@ class Authn {
     // holder's assertion that did not verify gets (`genericPasskeyRefusal()`),
     // and recorded — on the ceremony's row, as a refused authentication and
     // on the response — as STS-AUTHN-0206.
+    // A REGISTRATION AT A PASSWORDLESS STEP IN PRODUCT is refused here,
+    // before any verifier runs, in the same words: the step's mode is
+    // `webauthnFacts()`'s and is never `create` there, so this is a step
+    // minted on the other side of a mode change, or a hand-made answer.
+    if (String(body.mode || '') === 'create' &&
+        this.passkeyFailureIsGeneric(step)) {
+      log.info(errorCodes.tag('STS-AUTHN-0206') + 'authn: a registration ' +
+               'answered the passwordless step of "' + step.username +
+               '" in product; refused.');
+      errorCodes.mark(res, 'STS-AUTHN-0206');
+      this.noteStepCeremony(req, body, step, 'STS-AUTHN-0206');
+      log.debug("Leaving Authn.mfaWebauthnAct(). No registration here.");
+      return this.genericPasskeyRefusal(res);
+    }
     if (step.decoy) {
       log.info(errorCodes.tag('STS-AUTHN-0206') + 'authn: an assertion ' +
                'answered the decoy passkey step of "' + step.username +

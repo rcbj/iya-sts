@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6203** of them, in **58** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6204** of them, in **58** subsystems.
 
 ## Where a code appears
 
@@ -63,7 +63,7 @@ is an ordinary outcome.
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 74
 * [EST (RFC 7030) (`STS-EST`)](#sts-est) — 30
 * [SCEP (RFC 8894) (`STS-SCEP`)](#sts-scep) — 48
-* [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 464
+* [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 465
 * [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 769
 * [SAML 2.0 and SAML 1.1 (`STS-SAML`)](#sts-saml) — 121
 * [WS-Trust (`STS-WSTRUST`)](#sts-wstrust) — 87
@@ -1908,6 +1908,7 @@ Raised from: authn/, common/credentials.ts, common/totp.ts, common/backup_codes.
 | `STS-AUTHN-0624` | A sign-in logo was not saved: its bytes are a PNG, a JPEG or a WebP image, but the file could not be walked to the end of its image, so its metadata (EXIF, XMP, text chunks) could not be removed. A logo is served to everybody and is kept only cleaned (#2140). | none (a management API refusal, HTTP 400) |
 | `STS-AUTHN-0638` | A one-time code page or act was asked for a passwordless (passkey alone) sign-in step. A one-time code is never a first factor, so it never follows a passkey used in place of a password: the step draws no link to one, and this is the refusal for a hand-made request. (A recovery code may follow one, for a person who holds no password; see STS-AUTHN-0639.) | none (HTTP 400 from /authn-api) |
 | `STS-AUTHN-0639` | A recovery code was posted at a passwordless (passkey alone) sign-in step for a person who holds a password. There a recovery code signs in only a person with no password, on the code alone; somebody with a password gives the code after it. Refused in the words any refused passkey gets, so the answer does not say who holds a password, and no code is compared or spent. | none (HTTP 400 from /authn-api) |
+| `STS-AUTHN-0640` | A wallet presentation answered a passwordless (passkey alone) sign-in step, a decoy one included (ASVS 5.0.0 6.3.8). A wallet is a second factor only after a first factor somebody gave; after a passkey that stood in for the password it would be the only one, and a decoy step never signs anybody in. Refused in the words any refused passkey gets, before anything else is asked. | none (the wallet surface's refusal, HTTP 403) |
 
 ## STS-OAUTH
 

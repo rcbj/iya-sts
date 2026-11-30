@@ -17,6 +17,14 @@ in. Try again, or sign in with your password.", and the audit log records
 `STS-AUTHN-0206`. Nothing is enrolled at the sign-in screen in product, as
 before.
 
+A registration or a wallet presentation given at that step instead is
+refused the same way for everybody (a wallet with `STS-AUTHN-0640`: after
+a passkey used alone it would have been the only factor, claimed as a
+second). Some answers still differ: a holder who is disabled, must give a
+second factor, or would be refused on risk or by the issuance policy is
+told so, and with `aggregateDevices` off a holder of two passkeys is shown
+a choice between them.
+
 The screen now leads with *Sign in with a passkey*, which needs no username,
 and says *No passkey? Sign in with your password.* to everybody.
 

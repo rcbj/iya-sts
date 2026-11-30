@@ -3811,10 +3811,14 @@ but what the browser sees is now an ASSERTION for every name:
 * **`beginDecoyPasskeyStep()`** mints, for a name holding no passkey (or
   nobody's), a passwordless step like a holder's, `decoy: true`, after the
   same directory reads (their answers dropped); `STS-AUTHN-0206` is logged.
-  The holder's risk assessment and issuance policy are not asked for it —
-  that timing difference, and the holder-only refusals before the ceremony
-  (disabled, a second factor required, no post-quantum or `phrh` key), are
-  what the step still tells apart.
+  The holder's risk assessment and issuance policy are not asked for it.
+  **WHAT THE STEP STILL TELLS APART**, and it is the ANSWER, not only the
+  time: a holder refused before the ceremony (disabled, a second factor
+  required, no post-quantum or `phrh` key); a holder's sign-in that risk
+  refuses or steps up, the issuance policy refuses (a role), or a demand
+  for a security key reroutes, where a decoy goes to the ceremony; and,
+  with `aggregateDevices` off, a holder of two or more passkeys is shown a
+  choice naming them where a decoy lists one id.
 * **`decoyPasskeys()`** gives the step's `allowCredentials`: one, or two in
   one name of four (always one where `aggregateDevices` is off, since two
   would be a choice by name), each 16, 20, 32 or 64 bytes, from
@@ -3849,6 +3853,16 @@ and the links told a stranger what else the person held. `alternate` and
 `stepProblem()` and `codeStepOf()` refuse the `totp` page and act for one
 (`STS-AUTHN-0638`).
 
+**NOTHING ELSE ANSWERS A PASSWORDLESS STEP DIFFERENTLY (the merger's review
+of #2331).** A step in product that would draw a registration — a holder
+whose keys cannot answer it, a legacy U2F key alone — is offered decoy ids
+(`webauthnFacts()`), and a registration posted against any passwordless
+step in product is refused before a verifier runs (`mfaWebauthnAct()`,
+`0206`). A wallet never answers one, a holder's or a decoy's
+(`finishWithWallet()`, `STS-AUTHN-0640`, before anything else is asked):
+it would be the only factor, claimed as a second. `hidesPasskeyHolders()`
+in `common/mode.js` is the question the one-sentence refusal asks.
+
 **A RECOVERY CODE MAY, FOR A PERSON WITH NO PASSWORD (rcbj on #2331).**
 `backup` is `passwordlessRecoveryOffered()` on every passwordless step —
 the realm's answer only, set after `narrowStep()` (whose per-person
@@ -3859,7 +3873,14 @@ password (`STS-AUTHN-0639`: they give the code after it) and a person the
 passkey policy refuses the recovery-code door, before any code is compared
 (`recoveryCodeCost()` pays a set's scrypt comparisons anyway), each with
 `genericPasskeyRefusal()`; a wrong code is refused the same way at a
-passwordless step. A right one from a person with no password is spent and
+passwordless step. **The same work whatever is typed**: a refusal before
+any comparison, a malformed code and a person with no set each pay a set's
+scrypt comparisons (`recoveryCodeCost()`, a code of the right shape against
+a hash nobody holds). **Its own budget**: attempts there are counted under
+`recoveryBucketOf()`, a name of their own, so a stranger minting steps for a
+name cannot lock that person's codes after their password; the person's own
+browser goes past a full identity bucket there as at the sign-in screen
+(#1448). A right one from a person with no password is spent and
 `finishBackupCode()` starts the session on it ALONE: `amr ["otp"]`,
 `acr "1"` — no `pwd`, no `mfa`. It is still a recovery door, so #724's
 question decides the session: under `not-weaker` it is the passkey
