@@ -302,6 +302,14 @@ outside site asks by default; to let the hosts this service already trusts
 for outbound requests open without the notice, turn on
 `security.leavingNoticeTrustsOutboundHosts`, which uses the
 `security.outboundAllowedHosts` list and writes that list into those pages.
+On the sign-in screen, its steps and the consent screen, the outside links
+that are the page's own ask the same way: a client's privacy policy and
+terms of service (`policy_uri`, `tos_uri`) and the realm logo's link
+(`branding.logoLinkUrl`). There every outside site asks, whatever
+`security.leavingNoticeTrustsOutboundHosts` says, because those pages are
+open to anybody and never carry the trusted-host list. Their other links,
+to a wallet or a federation partner, are a protocol's hand-off and open
+directly.
 A redirect a protocol requires (an authorization response, a SAML or
 WS-Federation binding, a sign-out, a federation partner) is not a link and
 does not ask. A link to another scheme, such as a wallet's

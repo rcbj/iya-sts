@@ -218,13 +218,51 @@ async function ambiguous(t, realms) {
     m.resolveTransport();
     m.available();
     m.effectiveTransport();
-    const coded = recorder.lines.filter(function (line) {
-      return line.indexOf('STS-MAIL-0248') >= 0;
-    });
-    t.equal(coded.length, 1,
+    await ticks();
+    t.equal(coded(recorder), 1,
             '3b. STS-MAIL-0248 is logged once, however often it is asked');
+    // A second process (another instance over the same claims) sees the
+    // same change and says nothing: once for the cluster.
+    const other = recordingLog();
+    makeMail({ transports: stubTransports(), log: other }).resolveTransport();
+    await ticks();
+    t.equal(coded(other), 0,
+            '3c. a second process seeing the same ambiguity logs nothing');
+    // A transport named, then `default` again with the same candidates:
+    // said again.
+    const config = require('../common/config');
+    t.check(config.setOverride('mail.transport', 'smtp').ok,
+            '3d. mail.transport is set to smtp in the realm');
+    m.resolveTransport();
+    await ticks();
+    t.check(config.setOverride('mail.transport', 'default').ok,
+            '3e. and back to default');
+    m.resolveTransport();
+    await ticks();
+    t.equal(coded(recorder), 2,
+            '3f. naming a transport and going back to default with the ' +
+            'same candidates logs STS-MAIL-0248 again');
   });
   log.debug('Leaving ambiguous().');
+}
+
+// Lets the promises a resolution started (the cluster claim) settle.
+async function ticks() {
+  log.debug('Entering ticks().');
+  for (let i = 0; i < 20; i++) {
+    await new Promise(function (done) {
+      setImmediate(done);
+    });
+  }
+  log.debug('Leaving ticks().');
+}
+
+function coded(recorder) {
+  log.debug('Entering coded().');
+  log.debug('Leaving coded().');
+  return recorder.lines.filter(function (line) {
+    return line.indexOf('STS-MAIL-0248') >= 0;
+  }).length;
 }
 
 async function named(t, realms) {
@@ -314,6 +352,151 @@ async function startup(t, realms) {
   log.debug('Leaving startup().');
 }
 
+// A transport factory whose build fails while `state.broken` is true.
+function breakableTransports(state) {
+  log.debug('Entering breakableTransports().');
+  const inner = stubTransports();
+  log.debug('Leaving breakableTransports().');
+  return {
+    builds: 0,
+    build: function (cfg) {
+      this.builds += 1;
+      if (state.broken) {
+        const e = new Error('the relay cannot be reached');
+        return Promise.reject(e);
+      }
+      return inner.build(cfg);
+    }
+  };
+}
+
+// 8. available() for a transport `default` found configured: yes while
+// unknown (a build started), no once a build problem is recorded for those
+// settings, yes again once it builds.
+async function availableWhileBuildable(t, realms) {
+  log.debug('Entering availableWhileBuildable().');
+  await withRealm(t, realms, 'mail-avail',
+                  product({ 'mail.smtpHost': 'relay.example' }),
+                  async function () {
+    const state = { broken: true };
+    let clock = 1000000;
+    const transports = breakableTransports(state);
+    const m = makeMail({ transports: transports,
+                         now: function () {
+                           return clock;
+                         } });
+    t.check(m.available() === true && transports.builds === 1,
+            '8a. not yet known: available, and one build started');
+    await m.settleProbes();
+    t.check(m.available() === false && transports.builds === 1,
+            '8b. the build failed: not available, and not built again ' +
+            'on the next question', String(transports.builds));
+    state.broken = false;
+    clock += 30 * 1000;
+    t.check(m.available() === false && transports.builds === 1,
+            '8c. within a minute the problem is believed');
+    clock += 31 * 1000;
+    t.check(m.available() === false && transports.builds === 2,
+            '8d. after a minute it is tried again, still unavailable ' +
+            'until that build answers');
+    await m.settleProbes();
+    t.check(m.available() === true,
+            '8e. the transport builds: available again');
+    state.broken = true;
+    const config = require('../common/config');
+    config.setOverride('mail.smtpPort', 2525);
+    t.check(m.available() === true,
+            '8f. a changed setting is not known yet: available, ' +
+            'a build started');
+    await m.settleProbes();
+    t.check(m.available() === false,
+            '8g. and its failure makes it unavailable');
+  });
+  await withRealm(t, realms, 'mail-avail-named',
+                  product({ 'mail.transport': 'smtp',
+                            'mail.smtpHost': 'relay.example' }),
+                  async function () {
+    const transports = breakableTransports({ broken: true });
+    const m = makeMail({ transports: transports });
+    t.check(m.available() === true && transports.builds === 0,
+            '8h. a NAMED transport is available as before, nothing built ' +
+            '(product refuses to start with one that cannot be built)');
+  });
+  log.debug('Leaving availableWhileBuildable().');
+}
+
+// 9. Each caller's offer goes with it, through the real module: in a realm
+// whose configured transport cannot be built, and in a control realm whose
+// configured transport builds.
+async function callersFollow(t, realms) {
+  log.debug('Entering callersFollow().');
+  const mailModule = require('../common/mail');
+  const mailUses = require('../common/mail_uses');
+  const authnPolicy = require('../common/authn_policy');
+  const portalMail = require('../portal/portal_mail');
+  const pseudonyms = require('../portal/portal_pseudonyms');
+  const postLogin = require('../common/post_login_activities');
+  const offers = function () {
+    log.debug('Entering offers().');
+    const out = {};
+    out.mail = mailModule.available();
+    out.reset = mailUses.resetOffered();
+    out.emailFactor = authnPolicy.mailUsable();
+    try {
+      const page = new portalMail.PortalMail(
+        portalMail.PortalMail.defaultDeps());
+      out.portalEmail = page.emailView('nobody').available;
+    } catch (e) {
+      log.debug('Caught in offers(): ' + ((e && e.message) || e));
+      out.portalEmail = 'threw: ' + ((e && e.message) || e);
+    }
+    try {
+      const names = new pseudonyms.PortalPseudonyms(
+        pseudonyms.PortalPseudonyms.defaultDeps());
+      names.directory = function () {
+        return { existingUserEntry: function () {
+          return { attributes: {} };
+        } };
+      };
+      out.pseudonyms = names.listView('nobody').available;
+    } catch (e) {
+      log.debug('Caught in offers(): ' + ((e && e.message) || e));
+      out.pseudonyms = 'threw: ' + ((e && e.message) || e);
+    }
+    try {
+      out.postLogin = postLogin.view({}).mailAvailable;
+    } catch (e) {
+      log.debug('Caught in offers(): ' + ((e && e.message) || e));
+      out.postLogin = 'threw: ' + ((e && e.message) || e);
+    }
+    log.debug('Leaving offers().');
+    return out;
+  };
+  const cases = [
+    ['9a', 'cannot be built', { 'mail.acsAuth': 'connection-string',
+      'mail.acsEndpoint': 'https://r.communication.azure.com' }, false],
+    ['9b', 'builds (the control)', { 'mail.smtpHost': 'relay.example' },
+     true]
+  ];
+  for (const one of cases) {
+    await withRealm(t, realms, 'mail-callers-' + one[0],
+                    product(Object.assign({ 'mail.selfServiceReset': true },
+                                          one[2])),
+                    async function () {
+      mailModule.available();
+      await mailModule.settleProbes();
+      const seen = offers();
+      Object.keys(seen).forEach(function (name) {
+        t.check(seen[name] === one[3],
+                one[0] + '. ' + name + ': ' + (one[3] ? 'offered' :
+                'not offered') + ' where the configured transport ' + one[1],
+                JSON.stringify(seen));
+      });
+    });
+  }
+  log.debug('Leaving callersFollow().');
+}
+
 module.exports = {
   name: 'mail_transport_resolution',
   describe: 'mail.transport default in product: the transport whose ' +
@@ -329,6 +512,8 @@ module.exports = {
     await development(t, realms);
     await status(t, realms);
     await startup(t, realms);
+    await availableWhileBuildable(t, realms);
+    await callersFollow(t, realms);
     log.debug('Leaving run().');
   }
 };

@@ -177,6 +177,15 @@ const ATTEMPT_SCOPE = 'mail.attempt';
 // The scheduler job (#49).
 const DELIVER_JOB = 'mail.deliver';
 
+// STS-MAIL-0248's claim, once for the cluster (`noteAmbiguity()`): its
+// scope, and how long a claim lasts if nobody gives it back.
+const AMBIGUITY_SCOPE = 'mail.ambiguity';
+const AMBIGUITY_CLAIM_MS = 24 * 60 * 60 * 1000;
+
+// How long a build problem of a transport `default` found configured is
+// believed before `available()` tries the build again (`configuredBuilds()`).
+const PROBE_AGAIN_MS = 60 * 1000;
+
 // The settings a transport is built from — its fingerprint (header point 1).
 const TRANSPORT_KEYS = [
   'mail.transport', 'mail.from', 'mail.smtpPreset', 'mail.smtpHost',
@@ -452,8 +461,16 @@ class Mail {
   private readonly buildProblems = new Map<string, Json>();
 
   // The last ambiguity logged per realm (STS-MAIL-0248), so the line is
-  // written when the state CHANGES and not on every send that asks.
+  // written when the state CHANGES and not on every send that asks; and the
+  // cluster claim this process won for it, given back when the realm stops
+  // being ambiguous (`noteAmbiguity()`).
   private readonly ambiguityNoted = new Map<string, string>();
+  private readonly ambiguityHandles = new Map<string, Json>();
+
+  // The builds `available()` started to learn whether a transport `default`
+  // found configured can be built, per realm and fingerprint, so one is in
+  // flight at a time (`configuredBuilds()`).
+  private readonly probing = new Set<string>();
 
   /**
    * Creates the mail channel.
@@ -606,23 +623,27 @@ class Mail {
    * @returns `{ transport, setting, basis, settings, candidates }`
    */
   resolveTransport(): Json {
-    const { log, mode, realms, errorCodes } = this.deps;
+    const { log, mode, realms } = this.deps;
     log.debug("Entering Mail.resolveTransport().");
     const named = String(this.setting('mail.transport') || 'default');
     const out: Json = { transport: named, setting: named, basis: 'named',
                         settings: [], candidates: [] };
+    const realmId = realms.currentId();
     if (named !== 'default') {
+      // A named transport ends any ambiguity, so naming one and then going
+      // back to `default` with the same candidates is said again.
+      this.noteAmbiguity(realmId, '', out);
       log.debug("Leaving Mail.resolveTransport(). Named " + named);
       return out;
     }
     if (mode.capturesMail()) {
       out.transport = 'capture';
       out.basis = 'development';
+      this.noteAmbiguity(realmId, '', out);
       log.debug("Leaving Mail.resolveTransport(). Development.");
       return out;
     }
     const found = this.configuredTransports();
-    const realmId = realms.currentId();
     if (found.length === 1) {
       out.transport = found[0].transport;
       out.basis = 'configured';
@@ -638,20 +659,89 @@ class Mail {
         return all.concat(one.settings);
       }, []);
     }
-    const noted = out.basis === 'ambiguous' ? out.candidates.join(',') : '';
-    if ((this.ambiguityNoted.get(realmId) || '') !== noted) {
-      this.ambiguityNoted.set(realmId, noted);
-      if (noted) {
-        log.warn(errorCodes.tag('STS-MAIL-0248') + 'mail: mail.transport ' +
-          'is "default" in the "' + realmId + '" realm and more than one ' +
-          'transport is configured (' + out.candidates.join(', ') + ', by ' +
-          out.settings.join(', ') + '), so nothing is sent until ' +
-          'mail.transport names one.');
-      }
-    }
+    this.noteAmbiguity(realmId, out.basis === 'ambiguous'
+      ? out.candidates.join(',') : '', out);
     log.debug("Leaving Mail.resolveTransport(). " + out.basis + " " +
               out.transport);
     return out;
+  }
+
+  // -------------------------------------------------------------------------
+  // STS-MAIL-0248, ONCE FOR THE CLUSTER (#2363's follow-up). Each process
+  // asks `resolveTransport()` on every send, so the line is written only
+  // when this process sees the realm's state CHANGE; and of the processes
+  // and nodes that see the same change, the one that wins a cluster claim
+  // on (realm, candidates) writes it — `cluster_claims.js`, a row of the
+  // shared claims table where the store is shared and this process's map
+  // otherwise, so "once" is per process on a store that cannot share. The
+  // claim lasts `AMBIGUITY_CLAIM_MS`; the winner gives it back when it sees
+  // the realm stop being ambiguous (a transport named, or settled), so a
+  // later return to the same ambiguity is said again. A process that did
+  // not win cannot give it back, and if only such a process sees the
+  // change, the same ambiguity is said again only once the claim lapses. A
+  // claim the store cannot decide is said anyway: a log line written twice
+  // is cheaper than one written by nobody. Nothing here is awaited, so a
+  // send never waits for the store.
+  // -------------------------------------------------------------------------
+  /**
+   * Records the realm's ambiguity (`''` for none) and logs STS-MAIL-0248 once
+   * for the cluster when it starts.
+   *
+   * @param realmId - the realm
+   * @param noted - the candidates, comma-separated, or ''
+   * @param resolved - `resolveTransport()`'s answer, for the sentence
+   */
+  private noteAmbiguity(realmId: string, noted: string,
+                        resolved: Json): void {
+    const { log, errorCodes, claims } = this.deps;
+    log.debug("Entering Mail.noteAmbiguity().");
+    if ((this.ambiguityNoted.get(realmId) || '') === noted) {
+      log.debug("Leaving Mail.noteAmbiguity(). Unchanged.");
+      return;
+    }
+    this.ambiguityNoted.set(realmId, noted);
+    const held = this.ambiguityHandles.get(realmId);
+    if (held) {
+      this.ambiguityHandles.delete(realmId);
+      Promise.resolve(claims.release(held)).catch(function (e: Json) {
+        log.debug("Caught in Mail.noteAmbiguity(): " +
+                  ((e && e.message) || e));
+      });
+    }
+    if (!noted) {
+      log.debug("Leaving Mail.noteAmbiguity(). Not ambiguous.");
+      return;
+    }
+    const self = this;
+    const line = errorCodes.tag('STS-MAIL-0248') + 'mail: mail.transport ' +
+      'is "default" in the "' + realmId + '" realm and more than one ' +
+      'transport is configured (' + resolved.candidates.join(', ') +
+      ', by ' + resolved.settings.join(', ') + '), so nothing is sent ' +
+      'until mail.transport names one.';
+    Promise.resolve(claims.claim({ scope: AMBIGUITY_SCOPE, value: noted,
+                                   ttlMs: AMBIGUITY_CLAIM_MS,
+                                   realm: realmId }))
+      .then(function (answer: Json): void {
+        if (answer && answer.ok) {
+          if (self.ambiguityNoted.get(realmId) === noted) {
+            self.ambiguityHandles.set(realmId, answer.handle);
+          } else {
+            Promise.resolve(claims.release(answer.handle))
+              .catch(function (e: Json) {
+                log.debug("Caught in Mail.noteAmbiguity(): " +
+                          ((e && e.message) || e));
+              });
+          }
+          log.warn(line);
+        } else if (!answer || answer.reason !== 'used') {
+          log.warn(line);
+        }
+      }, function (e: Json): void {
+        log.debug("Caught in Mail.noteAmbiguity(): " +
+                  ((e && e.message) || e));
+        log.warn(line);
+      });
+    log.debug("Leaving Mail.noteAmbiguity(). Claimed.");
   }
 
   /**
@@ -679,10 +769,87 @@ class Mail {
   available(): boolean {
     const { log, mode } = this.deps;
     log.debug("Entering Mail.available().");
-    const t = this.effectiveTransport();
-    const ok = t !== 'off' && !(t === 'capture' && !mode.capturesMail());
+    const resolved = this.resolveTransport();
+    const t = String(resolved.transport);
+    let ok = t !== 'off' && !(t === 'capture' && !mode.capturesMail());
+    if (ok && resolved.basis === 'configured') {
+      ok = this.configuredBuilds();
+    }
     log.debug("Leaving Mail.available(). " + ok);
     return ok;
+  }
+
+  // -------------------------------------------------------------------------
+  // A TRANSPORT `default` FOUND CONFIGURED IS AVAILABLE ONLY WHILE IT BUILDS
+  // (#2363's follow-up). Such a transport that cannot be built does not stop
+  // the start (STS-MAIL-0249), and every caller offering something that
+  // mails asks `available()` — forgot password, address and pseudonym
+  // verification, the emailed factor, post-login reminders, the security
+  // notices. Answering yes there offered a person a link that then became a
+  // dead letter while they were told it was sent. So: a build problem this
+  // process recorded for the SAME fingerprint is no; a transport built for
+  // it is yes; and with neither — a process that has not tried, a changed
+  // setting — the answer is yes (a security notice must not be skipped on a
+  // guess; a failed send records the problem) and a build is started, not
+  // awaited, so the next question has an answer. A recorded problem older
+  // than `PROBE_AGAIN_MS` is tried again the same way, so a secret store
+  // that comes back makes the flows reappear without a restart. A check at
+  // the call, not a timer. A NAMED transport is unchanged: product refuses
+  // to start with one that cannot be built (STS-MAIL-0002).
+  // -------------------------------------------------------------------------
+  /**
+   * Tells whether the transport `default` found configured in the ambient
+   * realm can be built, as far as this process knows.
+   *
+   * @returns false while a build problem is recorded for its settings
+   */
+  private configuredBuilds(): boolean {
+    const { log, realms } = this.deps;
+    const self = this;
+    log.debug("Entering Mail.configuredBuilds().");
+    const realmId = realms.currentId();
+    const print = this.fingerprint(this.transportConfig());
+    const held = this.built.get(realmId);
+    if (held && held.print === print) {
+      log.debug("Leaving Mail.configuredBuilds(). Built.");
+      return true;
+    }
+    const problem = this.buildProblems.get(realmId);
+    const known = !!problem && problem.print === print;
+    const clock = typeof this.deps.now === 'function' ? this.deps.now()
+                                                      : Date.now();
+    const tryAgain = !known || clock - Number(problem.at) >= PROBE_AGAIN_MS;
+    const key = realmId + ' ' + print;
+    if (tryAgain && !this.probing.has(key)) {
+      this.probing.add(key);
+      this.transport().then(function (): void {
+        log.debug("Mail.configuredBuilds(): built.");
+      }, function (e: Json): void {
+        log.debug("Caught in Mail.configuredBuilds(): " +
+                  ((e && e.message) || e));
+      }).then(function (): void {
+        self.probing.delete(key);
+      });
+    }
+    log.debug("Leaving Mail.configuredBuilds(). " + (known ? "Not built."
+                                                           : "Not known."));
+    return !known;
+  }
+
+  /**
+   * Waits for the builds `available()` started (a test's hook).
+   *
+   * @returns a promise that settles when none is in flight
+   */
+  async settleProbes(): Promise<void> {
+    const { log } = this.deps;
+    log.debug("Entering Mail.settleProbes().");
+    for (let i = 0; i < 200 && this.probing.size; i++) {
+      await new Promise(function (done) {
+        setImmediate(done);
+      });
+    }
+    log.debug("Leaving Mail.settleProbes().");
   }
 
   // The settings a transport is built from, resolved: presets applied, the
@@ -792,8 +959,10 @@ class Mail {
       return made;
     } catch (e) {
       log.debug("Caught in Mail.transport(): " + ((e && e.message) || e));
-      this.buildProblems.set(realmId, { at: Date.now(),
-        why: String((e && e.message) || e) });
+      this.buildProblems.set(realmId, {
+        at: typeof this.deps.now === 'function' ? this.deps.now()
+                                                : Date.now(),
+        print: print, why: String((e && e.message) || e) });
       if (!errorCodes.codeOf(e)) {
         errorCodes.mark(e, 'STS-MAIL-0004');
       }
@@ -2919,6 +3088,7 @@ export = {
   resolveTransport: slot.forward('resolveTransport'),
   configuredTransports: slot.forward('configuredTransports'),
   available: slot.forward('available'),
+  settleProbes: slot.forward('settleProbes'),
   transportConfig: slot.forward('transportConfig'),
   transport: slot.forward('transport'),
   buildProblem: slot.forward('buildProblem'),
