@@ -3207,10 +3207,13 @@ Three ASVS 5.0.0 Level 3 items, each small, each argued where it sits.
   `applications.derivedResponseModesOf()`, what `responseModesFor()` would
   have written from the declared response types. Nothing stored changes, so
   there is no migration. A client declaring NO response type is derived
-  from RFC 7591's `code` (as registration defaults it), and from both
-  families where #1479's 0597 check lets it ask for the implicit types (the
-  `implicit` grant declared, or `oauth2.allowUndeclaredGrants` on), so this
-  check never refuses what that one lets through. **The three static
+  from RFC 7591's `code` ONLY (as registration defaults it), **even where
+  #1479's 0597 check lets it ask for the implicit types** (the `implicit`
+  grant declared, or `oauth2.allowUndeclaredGrants` on): rcbj on #2374,
+  "properly restricted" — the restriction wins, so such a client asking for
+  `id_token` is refused 1016 here, and `tests/asvs_product_limits.js` says
+  so. Its operator declares the response types or a list, or turns on
+  `oauth2.emptyResponseModesMeanAny`. **The three static
   surfaces' empty list also stands for `STATIC_SURFACE_RESPONSE_MODES`**
   (they ask `fragment` with `code`, #1454): an entry seeded before its list
   existed would otherwise lock every administrator out of a product

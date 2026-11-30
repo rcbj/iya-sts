@@ -1419,7 +1419,10 @@ the list is derived again; a list you edited is left as you wrote it.
 mode an empty list is derived when the client asks.** Nothing stored changes:
 at the authorization endpoint (and for a pushed request), an empty list is
 judged as the list the table above would give the client's response types,
-with `code` standing in where it declares none. A `code` client stored before
+with `code` standing in where it declares none — even for a client that
+declared the `implicit` grant, or while `oauth2.allowUndeclaredGrants` is on.
+Declare the response types of any client that uses implicit or hybrid
+responses. A `code` client stored before
 1.2.0 that asks for `response_mode=fragment` is therefore refused
 `unauthorized_client` (`STS-OAUTH-1016`) after the upgrade, and the same
 request with `query`, `form_post` or a JARM mode is answered as before. The

@@ -15610,10 +15610,9 @@ function followDerivedResponseModes(record, typesBefore) {
 // the administrator's. A client that declares NO response type is given RFC
 // 7591 section 2's default, `code`, as registration defaults it
 // (grantsAndResponseTypesOf()) and as the endpoint already holds it in
-// product (#1479, narrowsUndeclaredGrants()); one that declared the
-// `implicit` grant is let use the implicit response types there (#1479), and
-// so is every such client while `oauth2.allowUndeclaredGrants` is on, so
-// those are derived from both kinds, which is every mode. A client nobody knows
+// product (#1479, narrowsUndeclaredGrants()) — and from `code` alone even
+// where that check would let it ask for the implicit types (rcbj on #2374:
+// the restriction wins). A client nobody knows
 // is not held here: the endpoint's earlier checks decide it.
 //
 // THE THREE STATIC SURFACES ARE THE ONE EXCEPTION, AND IT IS WHAT THEY ARE
@@ -15689,15 +15688,14 @@ function responseModesForFields(fields, clientId) {
     .map(canonicalResponseType).filter(Boolean);
   let types = declared;
   if (!types.length) {
-    // What the authorization endpoint already lets such a client ask for
-    // (#1479): `code`, the implicit types too where it declared the
-    // `implicit` grant, and every type where `oauth2.allowUndeclaredGrants`
-    // lifts that rule — so this list never refuses a request that rule lets
-    // through, only the other family's mode.
-    const grants = valuesOf((fields || {}).oauthGrantType).map(String);
-    const anyType = !mode.narrowsUndeclaredGrants() ||
-      grants.indexOf('implicit') >= 0;
-    types = ['code'].concat(anyType ? ['token'] : []);
+    // RFC 7591's default, `code`, ONLY (rcbj on #2374, 2026-11-30: properly
+    // restricted) — even where #1479's check lets such a client ask for the
+    // implicit types (the `implicit` grant declared, or
+    // `oauth2.allowUndeclaredGrants` on). The restriction wins: such a
+    // client asking for a fragment is refused here, and an operator declares
+    // its response types or an explicit list, or turns on
+    // `oauth2.emptyResponseModesMeanAny`.
+    types = ['code'];
   }
   let modes = responseModesFor(types);
   if (STATIC_SURFACE_CLIENT_IDS.indexOf(String(clientId || '')) >= 0) {
