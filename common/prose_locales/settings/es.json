@@ -4415,6 +4415,14 @@
     "en": "6c9a0f3c0a948b49",
     "text": "Con cuánta antelación a la caducidad de una CA intermedia o emisora la renueva pki.ca-renew, como máximo la mitad de su vida útil. Una CA no puede sobrevivir a su CA padre, así que una cuya CA padre caduca antes espera la renovación de esta."
   },
+  "pki.caKeysInHsm|label": {
+    "en": "8c1cc0ae40564df8",
+    "text": "Generar las claves de las CA en el HSM"
+  },
+  "pki.caKeysInHsm|description": {
+    "en": "11d8e3956e8375bb",
+    "text": "Dónde se genera una clave NUEVA de autoridad de certificación: la raíz, cada intermedia y cada CA emisora, las claves que también firman las CRL y las respuestas OCSP de este servicio. **`auto` las genera en el HSM cuando hay uno configurado** (keys.signingKeyToken nombra un token que este proceso abrió y el almacén de claves persiste, como en el modo producto) y en software en otro caso; `on` exige el HSM y se niega a construir una CA sin él (STS-PKI-0313); `off` las mantiene en software. En el HSM una clave de CA es sensible, no se puede extraer, solo puede firmar y firma fuera del bucle de eventos. Una clave de CA poscuántica o híbrida, y una clave que el módulo no puede generar, se queda en software (STS-PKI-0314). Una clave de CA ya existente NO se mueve cuando esto cambia: genérele una clave nueva en el HSM en /admin/pki (POST /admin-api/pki/rekey-ca-into-hsm). Cada proceso y cada nodo del clúster necesita el mismo token. No afecta a las claves de firma de tokens, TLS, Kerberos ni de datos (keys.signingKeyStore es el ajuste de las claves de firma de tokens)."
+  },
   "pki.maxStoredObjects|label": {
     "en": "acb13f6d8764a59e",
     "text": "Certificados y claves que guarda el almacén del banco de trabajo, por dominio"

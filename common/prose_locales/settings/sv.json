@@ -4415,6 +4415,14 @@
     "en": "6c9a0f3c0a948b49",
     "text": "Hur långt innan en mellanliggande eller utfärdande CA går ut pki.ca-renew förnyar den, högst halva dess livslängd. En CA kan inte överleva sin överordnade, så en vars överordnade går ut först väntar på dennas förnyelse."
   },
+  "pki.caKeysInHsm|label": {
+    "en": "8c1cc0ae40564df8",
+    "text": "Skapa CA-nycklarna i HSM:en"
+  },
+  "pki.caKeysInHsm|description": {
+    "en": "11d8e3956e8375bb",
+    "text": "Var en NY nyckel för en certifikatutfärdare skapas: roten, varje mellanliggande och varje utfärdande CA, nycklarna som också signerar tjänstens CRL:er och OCSP-svar. **`auto` skapar dem i HSM:en när en är konfigurerad** (keys.signingKeyToken namnger en token som denna process har öppnat, och nyckellagret är beständigt, som i produktläge) och annars i mjukvara; `on` kräver HSM:en och vägrar bygga en CA utan den (STS-PKI-0313); `off` behåller dem i mjukvara. I HSM:en är en CA-nyckel känslig, kan inte exporteras, får bara signera och signerar utanför händelseslingan. En postkvant- eller hybrid-CA-nyckel, och en nyckel som modulen inte kan skapa, stannar i mjukvara (STS-PKI-0314). En CA-nyckel som redan finns flyttas INTE när detta ändras: ge den en ny nyckel i HSM:en på /admin/pki (POST /admin-api/pki/rekey-ca-into-hsm). Varje process och klusternod behöver samma token. Tokensignerings-, TLS-, Kerberos- och datanycklar påverkas inte (keys.signingKeyStore är tokensigneringsnycklarnas inställning)."
+  },
   "pki.maxStoredObjects|label": {
     "en": "acb13f6d8764a59e",
     "text": "Certifikat och nycklar som arbetsbänkens lager behåller, per sfär"

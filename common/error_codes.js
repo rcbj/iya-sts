@@ -5878,6 +5878,39 @@ const CODES = [
       '(#2220). The current key goes on signing.',
     spec: 'an error log line and a failure audit row; the scheduler run ' +
       'fails with this code' },
+  { code: 'STS-PKI-0313',
+    summary: 'A certificate authority key could not be made in the HSM ' +
+      'although pki.caKeysInHsm is `on` (ASVS 5.0.0 13.3.3): no PKCS#11 ' +
+      'token is open in this process (keys.signingKeyToken), or the ' +
+      'keystore does not persist, so every start would leave a new key ' +
+      'in the token. Nothing is built.',
+    spec: 'an error log line; the CA build fails and nothing is stored' },
+  { code: 'STS-PKI-0314',
+    summary: 'A certificate authority key that would be made in the HSM ' +
+      'was made in software instead (ASVS 5.0.0 13.3.3): it is a ' +
+      'post-quantum or composite key, or the module offers no mechanism ' +
+      'for its kind; or, once per process, a process with an HSM ' +
+      'configured (keys.signingKeyToken) makes CA keys in software under ' +
+      '`auto`, its ' +
+      'token not open or its keystore not persisting. The PKI view shows ' +
+      'where each CA key lives.',
+    spec: 'a warning log line; the CA is built with a software key' },
+  { code: 'STS-PKI-0315',
+    summary: 'A re-key of a certificate authority into the HSM was ' +
+      'refused (ASVS 5.0.0 13.3.3): pki.caKeysInHsm does not resolve on ' +
+      'in this process (no HSM is configured, the keystore does not ' +
+      'persist, or the setting is off), so a new key would be made in ' +
+      'software.',
+    spec: 'the caller\'s refusal: /admin-api HTTP 400 with {ok:false, ' +
+      'errors}' },
+  { code: 'STS-PKI-0316',
+    summary: 'A re-key of a certificate authority into the HSM named no ' +
+      'CA that can be re-keyed (ASVS 5.0.0 13.3.3): the tier is not ' +
+      'root, intermediate or issuing, the CA is not built, it was ' +
+      'imported (its key is the operator\'s), its key is already in the ' +
+      'HSM, or its algorithm is one the HSM cannot hold.',
+    spec: 'the caller\'s refusal: /admin-api HTTP 400 with {ok:false, ' +
+      'errors}' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },

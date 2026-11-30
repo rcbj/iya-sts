@@ -33875,7 +33875,24 @@ op `getPki`(@js(#{`minimum`:1,`maximum`:5}) `parameters/0/schema`: integer,
             `pqc`?: NullableObject38
           })[]
         })[]
-      })[]
+      })[];
+      @js(#{
+        `description`:"Where each certificate authority's key lives (ASVS 5.0.0 13.3.3): `pki.caKeysInHsm` as set (`setting`) and as it resolves in this process (`inHsm`, with the token and why), and each CA's key `hsm` or `software`, its alternative (post-quantum) key's too."
+      }) `caKeys`?: {
+        `setting`?: "auto" | "on" | "off";
+        `inHsm`?: boolean;
+        `token`?: string;
+        `why`?: string;
+        `tiers`?: ({
+          `scope`?: string;
+          `tier`?: string;
+          `useCase`?: NullableString;
+          `label`?: string;
+          `location`?: "hsm" | "software";
+          `altLocation`?: "hsm" | "software" | null;
+          `imported`?: boolean
+        })[]
+      }
     };
     `workbench`?: `WithFieldsProfilesPqModes2`;
     `settings`?: `SettingsValue2`;
@@ -35423,6 +35440,47 @@ op `unpinPkiKeyPair`(@js(#{`examples`:#[#{`scope`:"",`useCase`:"jose",`slot`:"ES
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors124`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
+
+@endpoint("/admin-api/pki/rekey-ca-into-hsm",
+  "post",
+  #{
+    `operationId`:"rekeyPkiCaIntoHsm",
+    `summary`:"Re-key one certificate authority so its new key is in the HSM",
+    `description`:"ASVS 5.0.0 13.3.3. `pki.caKeysInHsm` decides where a NEW CA key is made; a CA key already held is never moved by it, and this is the deliberate act that moves one. It is the existing re-key of that tier — `reissue-use-case` for an Issuing CA, `build-scope` for an Intermediate (its branch rebuilt), `build-root` for the Root (every branch rebuilt under it) — run only once `pki.caKeysInHsm` resolves on in this process, so the new key is made in the token: sensitive, not extractable, sign only. The old key is not copied into the HSM; the old CA is superseded as that re-key always supersedes it, and what it signed still verifies against its certificate.\n\nRefused, with nothing replaced, where a new key would be made in software (STS-PKI-0315: no HSM configured, a keystore that does not persist, or the setting off), and where the CA is not built, was imported, is already in the HSM or has a post-quantum or composite key (STS-PKI-0316). The Root is a service administrator's act. `tree.caKeys` on GET /admin-api/pki says where each CA's key lives.\n\n**Mirrors** `POST /admin/pki, POST /admin/pki/certificate and POST /admin/pki/person` on the admin console.",
+    `tags`:#["PKI"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The CA was re-keyed and its new key is in the HSM; `why` says what the re-key re-issued.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `202`:#{
+        `description`:"Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `rekeyPkiCaIntoHsm`(@js(#{`examples`:#[#{`scope`:"",`tier`:"issuing",`useCase`:"jose"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{
+      `description`:"A realm id or `*process`; empty for this realm. Ignored for the Root."
+    }) `scope`?: string;
+    @js(#{`description`:"Which certificate authority: the service Root, the scope's Intermediate, or one of its Issuing CAs."}) `tier`: "root" | "intermediate" | "issuing";
+    @js(#{`description`:"The Issuing CA's use case, for `issuing`."}) `useCase`?: "jose" | "xml" | "assertions" | "tls" | "cell" | "spiffe" | "pep-tls" | "realm-tls" | "kdc" | "acme" | "est" | "scep" | "tls-client" | "message-signing"
+  },
+  `responses/200/content/application~1json/schema`: `WithOkMessageErrors119`,
+  `responses/202/content/application~1json/schema`: `DualControlHeld`,
+  `responses/400/content/application~1json/schema`: `WithOkMessageErrors119`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
 
 @endpoint("/admin-api/pki/revoke-certificate",
   "post",

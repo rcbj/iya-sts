@@ -4415,6 +4415,14 @@
     "en": "6c9a0f3c0a948b49",
     "text": "pki.ca-renew 在中间 CA 或签发 CA 到期前多久续期它，最多为其有效期的一半。CA 不能比其上级 CA 存活更久，因此上级先到期的 CA 会等待上级续期。"
   },
+  "pki.caKeysInHsm|label": {
+    "en": "8c1cc0ae40564df8",
+    "text": "在 HSM 中生成 CA 密钥"
+  },
+  "pki.caKeysInHsm|description": {
+    "en": "11d8e3956e8375bb",
+    "text": "新的证书颁发机构密钥在何处生成：Root、每个 Intermediate 和每个 Issuing CA，它们的密钥也签署本服务的 CRL 和 OCSP 应答。**`auto` 在配置了 HSM 时在其中生成**（keys.signingKeyToken 指定本进程已打开的令牌，且密钥库是持久的，如产品模式），否则在软件中生成；`on` 要求 HSM，没有它则拒绝构建 CA（STS-PKI-0313）；`off` 将其保留在软件中。在 HSM 中，CA 密钥是敏感的、不可导出、只能签名，并在事件循环之外签名。后量子或混合 CA 密钥，以及模块无法生成的密钥，保留在软件中（STS-PKI-0314）。更改此设置时，已有的 CA 密钥不会被移动：请在 /admin/pki（POST /admin-api/pki/rekey-ca-into-hsm）为其在 HSM 中更换密钥。每个进程和每个集群节点都需要同一个令牌。令牌签名、TLS、Kerberos 和数据密钥不受影响（keys.signingKeyStore 是令牌签名密钥的设置）。"
+  },
   "pki.maxStoredObjects|label": {
     "en": "acb13f6d8764a59e",
     "text": "工作台存储保留的证书和密钥数（每个领域）"

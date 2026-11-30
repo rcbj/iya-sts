@@ -243,7 +243,9 @@ class AdminScope {
         log.debug("Entering the PKI action rule.");
         const action = String((body && body.action) || '').trim();
         const scope = String((body && body.scope) || '').trim();
-        if (action === 'build-root') {
+        if (action === 'build-root' ||
+            (action === 'rekey-ca-into-hsm' &&
+             String((body && body.tier) || '').trim() === 'root')) {
           log.debug("Leaving the PKI action rule. The Root.");
           return 'Replacing the service Root re-certifies every realm\'s ' +
                  'branch, so it is a service administrator\'s act.';
