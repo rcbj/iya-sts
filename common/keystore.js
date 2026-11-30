@@ -5693,6 +5693,17 @@ async function rotateKek() {
                                : '') };
   }
   const done = await wk.rotate();
+  if (done && done.inProgress) {
+    // AWS answered ConflictException: a rotation another cell or node
+    // started is still running (the review of #2347). Nothing was started
+    // here and nothing is re-wrapped; the caller restarts its clock.
+    log.info('keystore: the key-encryption key (' + wk.label + ') is ' +
+             'already being rotated in its key management service; no ' +
+             'second rotation was started.');
+    log.debug("Leaving rotateKek(). Already rotating.");
+    return { ok: true, inProgress: true, provider: wk.provider, version: '',
+             note: String(done.note || ''), rewrapped: 0 };
+  }
   const count = rewrapRotated();
   log.info('keystore: the key-encryption key (' + wk.label + ') was rotated ' +
            'in its key management service' +
@@ -5758,6 +5769,48 @@ async function kekLastRotated() {
   const out = typeof at === 'number' && Number.isFinite(at) && at > 0 ?
     at : null;
   log.debug("Leaving kekLastRotated().");
+  return out;
+}
+
+/**
+ * What the key-encryption key's management service says of its rotation
+ * (the review of #2347): when the current material was made (`last`),
+ * when a rotation still under way began (`inProgressSince`, AWS's
+ * asynchronous on-demand rotation), and how often the service rotates the
+ * key on its own (`scheduleDays`; `scheduleError` when that could not be
+ * read). Every member null where the key is not in a KMS. A handle with
+ * no `rotationFacts()` answers its `lastRotated()` alone. A failure to read
+ * the last rotation is thrown to the caller.
+ *
+ * @returns `{ last, inProgressSince, scheduleDays, scheduleError }`
+ */
+async function kekRotationFacts() {
+  log.debug("Entering kekRotationFacts().");
+  const wk = wrappingKeyOf('service');
+  const none = { last: null, inProgressSince: null, scheduleDays: null,
+                 scheduleError: '' };
+  if (!isRemote(wk)) {
+    log.debug("Leaving kekRotationFacts(). Not in a KMS.");
+    return none;
+  }
+  const instant = function (v) {
+    return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null;
+  };
+  if (typeof wk.rotationFacts !== 'function') {
+    const last = typeof wk.lastRotated === 'function' ?
+      instant(await wk.lastRotated()) : null;
+    log.debug("Leaving kekRotationFacts(). Last only.");
+    return Object.assign(none, { last: last });
+  }
+  const f = (await wk.rotationFacts()) || {};
+  const days = Number(f.scheduleDays);
+  const out = {
+    last: instant(f.last),
+    inProgressSince: instant(f.inProgressSince),
+    scheduleDays: Number.isFinite(days) && days > 0 ? days : null,
+    scheduleError: String(f.scheduleError || '')
+  };
+  log.debug("Leaving kekRotationFacts().");
   return out;
 }
 
@@ -8085,6 +8138,7 @@ module.exports = {
   rotateKek: rotateKek,
   kekCanRotate: kekCanRotate,
   kekLastRotated: kekLastRotated,
+  kekRotationFacts: kekRotationFacts,
   kekFingerprint: kekFingerprint,
   rotationDue: rotationDue,
   supersededDeks: supersededDeks,

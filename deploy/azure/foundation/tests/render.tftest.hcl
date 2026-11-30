@@ -149,8 +149,16 @@ run "every_unit" {
     error_message = "scoped to the KEY, a cell's to its environment's one key"
   }
   assert {
-    condition     = jsonencode(azurerm_role_definition.kek_rotator[0].permissions[0].data_actions) == jsonencode(["Microsoft.KeyVault/vaults/keys/rotate/action"]) && length(azurerm_role_definition.kek_rotator[0].permissions[0].actions) == 0 && length(azurerm_role_assignment.nodes_kek_rotate) == 8 && alltrue([for k, a in azurerm_role_assignment.nodes_kek_rotate : a.scope == azurerm_role_assignment.nodes_kek[k].scope && a.principal_id == azurerm_role_assignment.nodes_kek[k].principal_id])
+    condition     = jsonencode(azurerm_role_definition.kek_rotator.permissions[0].data_actions) == jsonencode(["Microsoft.KeyVault/vaults/keys/rotate/action"]) && length(azurerm_role_definition.kek_rotator.permissions[0].actions) == 0 && length(azurerm_role_assignment.nodes_kek_rotate) == 8 && alltrue([for k, a in azurerm_role_assignment.nodes_kek_rotate : a.scope == azurerm_role_assignment.nodes_kek[k].scope && a.principal_id == azurerm_role_assignment.nodes_kek[k].principal_id])
     error_message = "every unit's nodes may rotate their key, with the one data action, on the key alone"
+  }
+  assert {
+    condition     = jsonencode(azurerm_role_definition.kek_rotation_reader.permissions[0].data_actions) == jsonencode(["Microsoft.KeyVault/vaults/keyrotationpolicies/read"]) && length(azurerm_role_assignment.nodes_kek_rotation_policy) == 8 && alltrue([for k, a in azurerm_role_assignment.nodes_kek_rotation_policy : a.scope == azurerm_role_assignment.nodes_kek[k].scope && a.principal_id == azurerm_role_assignment.nodes_kek[k].principal_id])
+    error_message = "every unit's nodes may read their key's rotation policy, on the key alone"
+  }
+  assert {
+    condition     = endswith(azurerm_role_definition.kek_rotator.name, substr(sha1("00000000-0000-0000-0000-000000000001"), 0, 8)) && endswith(azurerm_role_definition.kek_rotation_reader.name, substr(sha1("00000000-0000-0000-0000-000000000001"), 0, 8))
+    error_message = "the custom roles are named for this subscription, so a tenant's two subscriptions do not collide"
   }
   assert {
     condition     = local.unit_kek_holder["testidpna-zcnc"] == "testidpna" && local.unit_kek_holder["dev"] == "dev"
