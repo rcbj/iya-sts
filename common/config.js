@@ -23086,7 +23086,13 @@ const SETTINGS = [
     description: 'How a message this service sends leaves it. `default` is ' +
                  'the mode\'s: in DEVELOPMENT the capture transport, which ' +
                  'keeps the message and shows it on Monitoring → Mail instead ' +
-                 'of sending it; in PRODUCT nothing (`off`). `smtp` is a ' +
+                 'of sending it; in PRODUCT the transport whose settings are ' +
+                 'configured — `smtp` by mail.smtpHost or a mail.smtpPreset, ' +
+                 '`ses` by mail.sesRegion or mail.sesConfigurationSet, `acs` ' +
+                 'by mail.acsEndpoint or mail.acsConnectionStringProvider, ' +
+                 '`gmail` by mail.gmailKeyProvider — and nothing (`off`) ' +
+                 'when none is, or when more than one is (STS-MAIL-0248: ' +
+                 'name the one to use here). `smtp` is a ' +
                  'self-hosted relay (or the Google Workspace SMTP relay, or ' +
                  'the Amazon SES SMTP interface — see mail.smtpPreset), `ses` ' +
                  'Amazon SES v2, `acs` Azure Communication Services Email, ' +
@@ -23096,8 +23102,10 @@ const SETTINGS = [
                  'REFUSED in product mode**: a captured message carries its ' +
                  'body, and a password reset link on the console is a ' +
                  'credential shown to whoever may read it. A product service ' +
-                 'whose configured transport cannot be built does not start ' +
-                 '(STS-MAIL-0002).' },
+                 'whose named transport cannot be built does not start ' +
+                 '(STS-MAIL-0002); one `default` found configured that ' +
+                 'cannot be built is logged (STS-MAIL-0249) and its ' +
+                 'messages are dead letters until it can.' },
   { key: 'mail.from', group: 'Mail', label: 'From address',
     env: 'STS_MAIL_FROM', type: 'string', dflt: '', runtime: true,
     description: 'The address every message is sent from. Empty means ' +
@@ -24333,7 +24341,7 @@ function modeWriteProblem(key, raw) {
       'product mode (global.mode=product), where a captured message would ' +
       'put its body — a password reset link, a verification link — on the ' +
       'console. Configure smtp, ses, acs or gmail, or leave it "default" ' +
-      '(off).';
+      '(the transport whose settings are configured, or off).';
   }
   if (!setting || !setting.onlyWhile) {
     log.debug("Leaving modeWriteProblem(). No marker.");

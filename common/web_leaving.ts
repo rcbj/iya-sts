@@ -46,6 +46,22 @@
 // site this service could be taken to, and is left to the browser and the
 // operating system, which ask about it themselves.
 //
+// THE SIGN-IN SURFACES ASK ONLY ABOUT THE LINKS THEY MARK (ASVS 5.0.0
+// 3.7.3's second pass, 2026-11-30). The sign-in screen, its steps and the
+// consent screen draw two kinds of outside link that are the page's own and
+// no protocol's: a dynamically registered client's `policy_uri` and
+// `tos_uri` (`authn/web_client_display.ts`) and the realm logo's
+// `branding.logoLinkUrl` (`common/web_surface.ts`'s `brandHeader()`). Each
+// carries `data-sts-leaving="ask"`, and `installMarked()` — which
+// `WebSurface.start()` installs on every surface that does not ask for the
+// whole notice — holds a press on such a link and on nothing else, so a
+// wallet's or a partner's hand-off on the same page is untouched. A marked
+// press asks for EVERY outside site: the trusted-host list is never read
+// there, because those shells never draw it (`common/leaving_notice.ts`),
+// so installing the notice there publishes nothing to an anonymous visitor.
+// Where the whole notice is installed as well, it answers the marked links
+// too, and the marked listener stands aside.
+//
 // WHAT IT DOES NOT COVER, SAID HERE SO NOBODY ASSUMES IT: a navigation a
 // protocol specification requires (an authorization response, a SAML or
 // WS-Federation binding, a sign-out fan-out, a federation hop) — those are
@@ -92,6 +108,10 @@ class WebLeaving {
   static readonly OWN_ATTRIBUTE = 'data-sts-own-origins';
   static readonly TRUSTED_ATTRIBUTE = 'data-sts-trusted-hosts';
   static readonly DIALOG_ID = 'sts-leaving';
+  // The attribute a page's own outside link carries where only marked
+  // links ask (`installMarked()`), and its value.
+  static readonly MARK_ATTRIBUTE = 'data-sts-leaving';
+  static readonly MARK_VALUE = 'ask';
 
   /**
    * A list as a shell attribute carries it: comma or space separated,
@@ -350,9 +370,13 @@ class WebLeaving {
    * @param env - the browser's objects
    * @param t - the page's translator, or nothing
    * @param event - the click or auxclick
+   * @param markedOnly - true where only a link carrying
+   *   `data-sts-leaving="ask"` is asked about, and then about every outside
+   *   site, the trusted hosts unread
    * @returns true when the press was held
    */
-  static onPress(env: Json, t: Json, event: Json): boolean {
+  static onPress(env: Json, t: Json, event: Json,
+                 markedOnly?: boolean): boolean {
     if (!event || event.defaultPrevented ||
         (event.button !== 0 && event.button !== 1 &&
          event.button !== undefined)) {
@@ -371,9 +395,13 @@ class WebLeaving {
     if (!link || !href || link.hasAttribute('download')) {
       return false;
     }
+    if (markedOnly && String(link.getAttribute(WebLeaving.MARK_ATTRIBUTE) ||
+        '') !== WebLeaving.MARK_VALUE) {
+      return false;
+    }
     const facts = WebLeaving.facts(env.document);
     const decision = WebLeaving.decide(href, env.location.href, facts.own,
-                                       facts.trusted);
+                                       markedOnly ? [] : facts.trusted);
     if (!decision.leaves) {
       return false;
     }
@@ -401,6 +429,32 @@ class WebLeaving {
     doc.stsLeavingInstalled = true;
     const handle = function (event: Json): void {
       WebLeaving.onPress(env, translator ? translator() : null, event);
+    };
+    doc.addEventListener('click', handle, true);
+    doc.addEventListener('auxclick', handle, true);
+  }
+
+  /**
+   * Puts the notice in front of the links a page marks as its own outside
+   * links (`data-sts-leaving="ask"`), and no other: the sign-in surfaces,
+   * whose other links may be a protocol's hand-off. Once per page; where
+   * `install()` is on the same document it answers those links itself.
+   *
+   * @param env - the browser's objects: `document`, `window`, `location`
+   * @param translator - answers the page's current translator
+   */
+  static installMarked(env: Json, translator: () => Json): void {
+    const doc = env && env.document;
+    if (!doc || typeof doc.addEventListener !== 'function' ||
+        doc.stsLeavingMarkedInstalled) {
+      return;
+    }
+    doc.stsLeavingMarkedInstalled = true;
+    const handle = function (event: Json): void {
+      if (doc.stsLeavingInstalled) {
+        return;
+      }
+      WebLeaving.onPress(env, translator ? translator() : null, event, true);
     };
     doc.addEventListener('click', handle, true);
     doc.addEventListener('auxclick', handle, true);

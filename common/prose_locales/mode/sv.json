@@ -344,8 +344,8 @@
     "text": "mail.transport `default` är CAPTURE-transporten: varje meddelande behålls med sin brödtext och visas på Övervakning → E-post i stället för att skickas, om inte en riktig transport är konfigurerad. En e-postad länk byggs på global.publicBaseUrl, eller på lyssnarens konfigurerade värd och port när den är tom — aldrig på begäran."
   },
   "mode.requirements.mail.product": {
-    "en": "497ff2ab5fad4b85",
-    "text": "`default` är `off`, och `capture` avvisas vid skrivning och vid start (STS-MAIL-0003), eftersom en fångad länk för lösenordsåterställning är en inloggningsuppgift i konsolen. En konfigurerad transport som inte kan byggas hindrar tjänsten från att starta (STS-MAIL-0002). En länk e-postas bara när global.publicBaseUrl är satt (STS-MAIL-0015)."
+    "en": "921621279cbd2d79",
+    "text": "`default` är den transport vars inställningar är konfigurerade, och `off` när ingen eller fler än en är det (STS-MAIL-0248). Och `capture` avvisas vid skrivning och vid start (STS-MAIL-0003), eftersom en fångad länk för lösenordsåterställning är en inloggningsuppgift i konsolen. En angiven transport som inte kan byggas hindrar tjänsten från att starta (STS-MAIL-0002); en konfigurerad som `default` fann loggas i stället (STS-MAIL-0249). En länk e-postas bara när global.publicBaseUrl är satt (STS-MAIL-0015)."
   },
   "mode.requirements.secret-destinations.what": {
     "en": "745eb3890b07294e",

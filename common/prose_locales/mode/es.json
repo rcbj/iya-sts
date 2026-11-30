@@ -344,8 +344,8 @@
     "text": "mail.transport `default` es el transporte de CAPTURA: cada mensaje se guarda con su cuerpo y se muestra en Supervisión → Correo en lugar de enviarse, salvo que se configure un transporte real. Un enlace enviado por correo se construye sobre global.publicBaseUrl, o sobre el host y el puerto configurados de la escucha cuando está vacío — nunca sobre la solicitud."
   },
   "mode.requirements.mail.product": {
-    "en": "497ff2ab5fad4b85",
-    "text": "`default` es `off`, y `capture` se rechaza al escribirse y al arrancar (STS-MAIL-0003), porque un enlace de restablecimiento de contraseña capturado es una credencial en la consola. Un transporte configurado que no se puede construir impide que arranque el servicio (STS-MAIL-0002). Un enlace solo se envía por correo cuando global.publicBaseUrl está definido (STS-MAIL-0015)."
+    "en": "921621279cbd2d79",
+    "text": "`default` es el transporte cuyos ajustes están configurados, y `off` cuando no lo está ninguno o lo está más de uno (STS-MAIL-0248). Además, `capture` se rechaza al escribirse y al arrancar (STS-MAIL-0003), porque un enlace de restablecimiento de contraseña capturado es una credencial en la consola. Un transporte indicado que no se puede construir impide que arranque el servicio (STS-MAIL-0002); uno configurado que `default` encontró se registra en su lugar (STS-MAIL-0249). Un enlace solo se envía por correo cuando global.publicBaseUrl está definido (STS-MAIL-0015)."
   },
   "mode.requirements.secret-destinations.what": {
     "en": "745eb3890b07294e",

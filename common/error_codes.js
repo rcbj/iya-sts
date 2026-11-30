@@ -21519,11 +21519,13 @@ const CODES = [
   { code: 'STS-MAIL-0001',
     summary: 'A message was not queued because no mail transport is ' +
       'configured in the realm (mail.transport is off, or default in ' +
-      'product mode).',
+      'product mode with no transport\'s settings configured or with ' +
+      'more than one).',
     spec: '' },
   { code: 'STS-MAIL-0002',
-    summary: 'Product mode: a configured mail transport cannot be built, ' +
-      'and the service does not start.',
+    summary: 'Product mode: the mail transport mail.transport names ' +
+      'cannot be built, and the service does not start. A transport ' +
+      'that default found configured is STS-MAIL-0249 instead.',
     spec: 'the service does not start' },
   { code: 'STS-MAIL-0003',
     summary: 'The capture mail transport was asked for in product mode, ' +
@@ -21733,6 +21735,20 @@ const CODES = [
       'could not be written. That person is not reminded of what changed ' +
       'until their entry is next written (#2247).',
     spec: 'none — logged' },
+  { code: 'STS-MAIL-0248',
+    summary: 'Product mode: mail.transport is default and more than one ' +
+      'transport\'s settings are configured in the realm, so default ' +
+      'resolves to off and nothing is sent until mail.transport names ' +
+      'one. Logged when the state changes; Monitoring → Mail names the ' +
+      'candidates and the settings that made each one.',
+    spec: 'none — logged; a message is refused STS-MAIL-0001' },
+  { code: 'STS-MAIL-0249',
+    summary: 'Product mode: mail.transport is default, one transport\'s ' +
+      'settings are configured, and it cannot be built at start. The ' +
+      'service starts (a transport nobody named does not stop it, as ' +
+      'STS-MAIL-0002 does a named one); each message becomes a dead ' +
+      'letter until the transport can be built.',
+    spec: 'none — logged at every start' },
   // ===== I18N ==============================================================
   { code: 'STS-I18N-0001',
     summary: 'A catalog file under common/locales or a built-in mail ' +

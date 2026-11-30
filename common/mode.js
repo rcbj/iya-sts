@@ -2690,7 +2690,9 @@ function dialsPlainHttpOutbound() {
 // Is a message the mail channel sends KEPT and shown on the console instead
 // of sent (#63)? Development answers yes: `mail.transport` `default` is the
 // capture transport there, and `capture` may be chosen outright. Product
-// answers no: `default` sends nothing, `capture` is refused on write and at
+// answers no: `default` sends through the transport whose settings are
+// configured, or nothing (common/mail.ts, `resolveTransport()`), and
+// `capture` is refused on write and at
 // start (STS-MAIL-0003), because a captured message keeps its body and a
 // password reset link on Monitoring → Mail is a credential shown to whoever
 // may read that page.
@@ -3366,10 +3368,14 @@ const REQUIREMENTS = [
                  'configured. A mailed link is built on ' +
                  'global.publicBaseUrl, or on the listener\'s configured ' +
                  'host and port when that is empty — never on the request.',
-    product: '`default` is `off`, and `capture` is refused on write and at ' +
+    product: '`default` is the transport whose settings are configured, ' +
+             'and `off` when none is or more than one is (STS-MAIL-0248). ' +
+             '`capture` is refused on write and at ' +
              'start (STS-MAIL-0003), because a captured password reset link ' +
-             'is a credential on the console. A configured transport that ' +
-             'cannot be built stops the service starting (STS-MAIL-0002). A ' +
+             'is a credential on the console. A named transport that ' +
+             'cannot be built stops the service starting (STS-MAIL-0002); ' +
+             'a configured one `default` found is logged instead ' +
+             '(STS-MAIL-0249). A ' +
              'link is mailed only when global.publicBaseUrl is set ' +
              '(STS-MAIL-0015).',
     where: 'common/mail.ts' },
