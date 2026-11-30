@@ -84,6 +84,7 @@ import WebAnnouncements = require('../common/web_announcements');
 import WebSurface = require('../common/web_surface');
 import WebFooter = require('../common/web_footer');
 import WebLeaving = require('../common/web_leaving');
+import WebMask = require('../common/web_mask');
 
 type Json = any;
 
@@ -1088,6 +1089,9 @@ class PortalRuntime extends SpaClient {
       }
       this.me = me.json;
       this.applyLocale(this.me.locale);
+      // WHICH VALUES ARE DRAWN MASKED (ASVS 5.0.0 14.2.6), in this realm:
+      // the renderers ask `common/web_mask.ts`, which reads this.
+      WebMask.setPolicy(this.me.masking);
       // AN ADMINISTRATOR'S ANNOUNCEMENT (#1086): from now on, in this realm.
       this.startAnnouncements();
       // THE BROWSER'S ACCOUNTS (#561), for the account menu, and the tab's
@@ -1922,6 +1926,11 @@ class PortalRuntime extends SpaClient {
     // THE LEAVING NOTICE (ASVS 5.0.0 3.7.3): a link to a site outside this
     // service asks first (`common/web_leaving.ts`).
     WebLeaving.install(this.env, function (): Json {
+      return self.t;
+    });
+    // A MASKED VALUE'S SHOW (ASVS 5.0.0 14.2.6): the person's own data, so
+    // it is shown at once and nothing is recorded.
+    WebMask.install(this.env, function (): Json {
       return self.t;
     });
     this.env.document.addEventListener('click', function (event: Json) {

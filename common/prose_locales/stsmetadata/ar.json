@@ -1763,6 +1763,10 @@
     "en": "2956cd8c671bb4fe",
     "text": "خارج المواصفة. ما يخص وحدة التحكم (#2080): تقرأ inspect شهادات PEM المقدَّمة — الموضوع وSHA-256 وSHA-256 لـ SubjectPublicKeyInfo — لمحرر ملفات تعريف تسجيل الدخول بالشهادة وقوائم PEM في PIV ومحرر ارتباطات الشخص، ومع bindings تجيب بقيم stsCertificateBinding التي يُعثر بها على الأولى. لا تكتب شيئًا ولا تحتفظ بشيء؛ وما تؤدي إليه هو POST /admin-api/config/set أو /admin-api/users/add-attribute."
   },
+  "stsmetadata.endpoints./admin-api/console/directory/:action.what": {
+    "en": "e10cc6a452dde383",
+    "text": "NON-SPEC. عملية وحدة التحكم الخاصة (ASVS 5.0.0 14.2.6): يسجّل reveal-value أن مسؤولًا ضغط إظهار على قيمة تعرضها وحدة التحكم مقنّعة (رقم هاتف، تاريخ ميلاد، سمة مخصصة مُعلَّمة بالإخفاء) — من، وأي إدخال، وأي سمة، ولا يسجّل القيمة أبدًا — ولا يُعيد أي قيمة. يكفي Admin Read؛ ولا يُسجَّل إدخال المسؤول نفسه."
+  },
   "stsmetadata.endpoints./admin-api/console/applications/:action.what": {
     "en": "4c43b5b63d2a5381",
     "text": "خارج المواصفة. ما يخص وحدة التحكم (#454): يسُكّ generate-secret سر عميل لنموذج على وشك الإرسال ولا يكتب شيئًا. الإنشاء هو POST /admin-api/applications/create."

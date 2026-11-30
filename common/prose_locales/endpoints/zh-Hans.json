@@ -851,6 +851,10 @@
     "en": "134f5f716b5ca38d",
     "text": "证书登录的证书读取器"
   },
+  "endpoints.route./admin-api/console/directory/:action.name": {
+    "en": "e6f77b813833532d",
+    "text": "显示一个遮蔽值"
+  },
   "endpoints.route./admin-api/console/applications/:action.name": {
     "en": "18ea7bf0d0fcc0d4",
     "text": "新建应用表单的辅助功能"

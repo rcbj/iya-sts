@@ -379,6 +379,14 @@
     "en": "7d20bbdadf87a668",
     "text": "门户、首页、报表应用或控制台上指向本服务之外站点的链接，会先显示其去向，并提供继续和取消。开启后，指向“本服务可连接的主机”中所列主机的链接将不显示提示直接打开，且该列表会写入这些页面供浏览器读取。关闭（默认）时，每个外部站点都会先询问。"
   },
+  "security.maskSensitiveValues|label": {
+    "en": "b348c1e0e4552861",
+    "text": "在控制台和门户中遮蔽敏感值"
+  },
+  "security.maskSensitiveValues|description": {
+    "en": "3cdccc9f4fd84f21",
+    "text": "开启（默认）时，控制台和用户门户将电话号码、出生日期或出生地、家庭住址、身份证明以及任何标记为遮蔽的自定义属性显示为圆点，并附有一个“显示”按钮，仅揭示该值。遮蔽只是让值不出现在屏幕上；它不会对浏览器隐瞒该值，浏览器已经持有它。在控制台中对他人条目的值按下“显示”会作为一次请求记入审计日志，而不是作为对数据的访问。关闭时，每个值按原样显示。无论哪种情况，API 和导出都返回完整的值。"
+  },
   "security.hstsIncludeSubDomains|label": {
     "en": "1ac0e6ab8c38092f",
     "text": "将 HSTS 应用于子域"
@@ -4398,6 +4406,14 @@
   "pki.caRenewalLeadDays|description": {
     "en": "6c9a0f3c0a948b49",
     "text": "pki.ca-renew 在中间 CA 或签发 CA 到期前多久续期它，最多为其有效期的一半。CA 不能比其上级 CA 存活更久，因此上级先到期的 CA 会等待上级续期。"
+  },
+  "pki.caKeysInHsm|label": {
+    "en": "8c1cc0ae40564df8",
+    "text": "在 HSM 中生成 CA 密钥"
+  },
+  "pki.caKeysInHsm|description": {
+    "en": "11d8e3956e8375bb",
+    "text": "新的证书颁发机构密钥在何处生成：Root、每个 Intermediate 和每个 Issuing CA，它们的密钥也签署本服务的 CRL 和 OCSP 应答。**`auto` 在配置了 HSM 时在其中生成**（keys.signingKeyToken 指定本进程已打开的令牌，且密钥库是持久的，如产品模式），否则在软件中生成；`on` 要求 HSM，没有它则拒绝构建 CA（STS-PKI-0313）；`off` 将其保留在软件中。在 HSM 中，CA 密钥是敏感的、不可导出、只能签名，并在事件循环之外签名。后量子或混合 CA 密钥，以及模块无法生成的密钥，保留在软件中（STS-PKI-0314）。更改此设置时，已有的 CA 密钥不会被移动：请在 /admin/pki（POST /admin-api/pki/rekey-ca-into-hsm）为其在 HSM 中更换密钥。每个进程和每个集群节点都需要同一个令牌。令牌签名、TLS、Kerberos 和数据密钥不受影响（keys.signingKeyStore 是令牌签名密钥的设置）。"
   },
   "pki.maxStoredObjects|label": {
     "en": "acb13f6d8764a59e",

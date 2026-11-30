@@ -25,6 +25,14 @@ operator restarts the clock instead of being followed by a second rotation.
 On AWS a node in a multi-region replica's region rotates, and asks, through
 the primary key in the primary's region, so every cell of a multi-region
 deployment can rotate and none logs `STS-KEYS-0219` after another has.
+A rotation still under way (AWS's `GetKeyRotationStatus`, or a
+`ConflictException`) also restarts the clock. A key the key service rotates
+on its own schedule, no less often than `keys.kekMaxAgeDays`, is left to it.
+This is the default on AWS, GCP and Azure here, where each rotates yearly.
+Each cell's due date is spread by up to 72 hours.
+
+**On AWS, re-apply the foundation, then every environment.** Until both are
+applied, the job logs `STS-KEYS-0221` and `STS-KEYS-0219` every day.
 
 Each Terraform grant is `kek_rotation_grant`, on by default; an administrator
 re-applies the foundation to receive it. An OpenBao store seeded before this

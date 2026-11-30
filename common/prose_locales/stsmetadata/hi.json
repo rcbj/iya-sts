@@ -1763,6 +1763,10 @@
     "en": "2956cd8c671bb4fe",
     "text": "गैर-विनिर्देश। कंसोल का अपना (#2080): inspect सौंपे गए PEM प्रमाणपत्र पढ़ता है — विषय, SHA-256, SubjectPublicKeyInfo का SHA-256 — प्रमाणपत्र साइन-इन प्रोफ़ाइल एडिटर, PIV की PEM सूचियों और किसी व्यक्ति के बाइंडिंग एडिटर के लिए, और bindings के साथ वे stsCertificateBinding मान बताता है जिनसे पहला प्रमाणपत्र मिलता है। यह कुछ नहीं लिखता और कुछ नहीं रखता; यह POST /admin-api/config/set या /admin-api/users/add-attribute तक ले जाता है।"
   },
+  "stsmetadata.endpoints./admin-api/console/directory/:action.what": {
+    "en": "e10cc6a452dde383",
+    "text": "NON-SPEC. कंसोल का अपना ऑपरेशन (ASVS 5.0.0 14.2.6): reveal-value दर्ज करता है कि किसी व्यवस्थापक ने कंसोल द्वारा छिपाकर दिखाए गए मान (टेलीफ़ोन नंबर, जन्म तिथि, छिपाए गए के रूप में चिह्नित कस्टम एट्रिब्यूट) पर दिखाएँ दबाया — कौन, कौन-सी प्रविष्टि, कौन-सा एट्रिब्यूट, कभी मान नहीं — और कोई मान नहीं लौटाता। Admin Read पर्याप्त है; व्यवस्थापक की अपनी प्रविष्टि दर्ज नहीं होती।"
+  },
   "stsmetadata.endpoints./admin-api/console/applications/:action.what": {
     "en": "4c43b5b63d2a5381",
     "text": "गैर-विनिर्देश। कंसोल का अपना (#454): generate-secret जमा होने वाले फ़ॉर्म के लिए एक क्लाइंट सीक्रेट जारी करता है और कुछ नहीं लिखता। निर्माण POST /admin-api/applications/create है।"

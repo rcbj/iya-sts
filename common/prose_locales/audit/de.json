@@ -735,6 +735,10 @@
     "en": "9afa273a898e8879",
     "text": "Ein Benutzer wurde aus einer LDIF-Datei importiert"
   },
+  "audit.actions.directory.value-revealed.label": {
+    "en": "29f3b9d2c11ba8ab",
+    "text": "In der Konsole wurde bei einem maskierten Wert aus dem Eintrag einer Person Anzeigen gedrückt"
+  },
   "audit.actions.cells.rehome.label": {
     "en": "5d1b93eaa6c979c6",
     "text": "Eine Person wurde in eine andere Zelle verschoben"

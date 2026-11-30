@@ -28,6 +28,7 @@
 // ---------------------------------------------------------------------------
 
 import kit = require('./web_kit');
+import WebMask = require('../common/web_mask');
 import SettingsForms = require('./web_settings');
 
 type Json = any;
@@ -1023,9 +1024,11 @@ class GroupsPage {
             '</span>'
           : '') + '</td>' +
         '<td class="num">' + values.length + '</td>' +
-        '<td>' + (values.map(function (value) {
+        // MASKED WHERE THE REALM MASKS IT (ASVS 5.0.0 14.2.6): a person's
+        // telephone number on their Directory entry tab is behind Show.
+        '<td>' + (WebMask.cell(name, values, values.map(function (value) {
           return '<code>' + kit.esc(value) + '</code>';
-        }).join('<br>') || '—') + '</td></tr>';
+        }).join('<br>'), { entry: entry.dn, t: t }) || '—') + '</td></tr>';
     }).join('');
     return '<table><tr><th>' + t.html('consoleGroups.attributeTable.thName') +
            '</th><th ' +

@@ -88,6 +88,7 @@ var config = {
     passwordContextWords: "",                                                                                                          // Words a password may not contain
     outboundAllowedHosts: "",                                                                                                          // Hosts this service may dial
     leavingNoticeTrustsOutboundHosts: false,                                                                                           // Skip the leaving notice for the hosts this service may dial
+    maskSensitiveValues: true,                                                                                                         // Mask sensitive values in the console and the portal
     publishBuildInfo: "auto",                                                                                                          // Show the exact build to people who are not administrators
     hstsPreload: false,                                                                                                                // Ask to be on the HSTS preload list
     rateLimitWindowS: 60,                                                                                                              // Rate-limit window (seconds)
@@ -748,6 +749,7 @@ var config = {
     caRenewal: true,                                                                                                                       // Renew CA certificates before they expire
     rootRenewalLeadDays: 1095,                                                                                                             // Renew the Root this long before it expires (days)
     caRenewalLeadDays: 365,                                                                                                                // Renew an Intermediate or Issuing CA this long before it expires (days)
+    caKeysInHsm: "auto",                                                                                                                   // Make the CA keys in the HSM
     maxStoredObjects: 200,                                                                                                                 // Certificates and keys the workbench store keeps, per realm
     personSelfServicePerIdentity: 5,                                                                                                       // Self-issued key pairs one person may ask for per window
     personSelfServicePerAddress: 5,                                                                                                        // Self-issued key pairs one address may ask for per window

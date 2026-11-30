@@ -162,7 +162,7 @@ class PemFile {
     }
     let binary = '';
     try {
-      binary = (globalThis as Json).atob(compact);
+      binary = atob(compact);
     } catch (e) {
       return null;
     }
@@ -210,7 +210,7 @@ class PemFile {
     for (let i = 0; i < bytes.length; i++) {
       binary += String.fromCharCode(bytes[i]);
     }
-    return (globalThis as Json).btoa(binary);
+    return btoa(binary);
   }
 
   /**

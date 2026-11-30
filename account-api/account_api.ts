@@ -65,6 +65,9 @@ import mode = require('../common/mode');
 import AccountApiSpec = require('./account_api_spec');
 import responseChecks = require('../common/response_models');
 import ProfilePhoto = require('../common/profile_photo');
+// Which directory values the portal draws masked (ASVS 5.0.0 14.2.6). A
+// library: the attribute register is reached lazily, at a request.
+import SensitiveValues = require('../common/sensitive_values');
 // What a request may name and hold (#1483): a leaf that registers nothing.
 import RequestHeaders = require('../common/request_headers');
 import ModelZod = require('../common/model_zod');
@@ -665,7 +668,12 @@ class AccountApi {
             client: who.clientId, expiresAt: who.expiresAt,
             mode: mode.current(),
             locale: self.localeData(who.username),
-            version: self.versionData() });
+            version: self.versionData(),
+            // WHICH VALUES THE PORTAL DRAWS MASKED (ASVS 5.0.0 14.2.6), in
+            // this realm: read once, before any page is drawn, by
+            // `common/web_mask.ts`. Every page's answer still carries the
+            // whole value; the person sees their own on Show.
+            masking: SensitiveValues.policy() });
         } },
       // AN ANNOUNCEMENT (#1086), collected by every open portal tab. NOT A
       // PAGE'S DOOR either: the banner it feeds is drawn over every page.

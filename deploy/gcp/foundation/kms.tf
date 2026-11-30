@@ -242,8 +242,19 @@ resource "google_kms_crypto_key_iam_member" "kek_nodes" {
 # None of that disables or destroys a version, so nothing sealed becomes
 # unreadable; the key's schedule above still rotates it too, and either
 # rotation is followed by the same re-wrap.
+#
+# THE ROLE IS DEFINED WHATEVER THE TOGGLE SAYS; ONLY THE BINDING FOLLOWS IT
+# (the review of #2347). A deleted custom role's id stays reserved for
+# about a week, so a role made and destroyed with the toggle would make
+# true -> false -> true fail on the third apply. A role bound to nobody
+# grants nothing.
+#
+# AND BEFORE IT ROTATES, `keys.kek-age` READS THE KEY'S OWN SCHEDULE —
+# `rotationPeriod` while `nextRotationTime` is set, from the getCryptoKey
+# the viewer role already allows — and with `kek_rotation_period` no longer
+# than keys.kekMaxAgeDays (a year each, by default) it leaves rotation to
+# Cloud KMS rather than making a second version days before the schedule's.
 resource "google_project_iam_custom_role" "kek_rotator" {
-  count       = var.kek_rotation_grant ? 1 : 0
   project     = var.project_id
   role_id     = "${replace(var.name, "-", "_")}_kek_rotator"
   title       = "${var.name} key-encryption key rotator"
@@ -257,6 +268,6 @@ resource "google_project_iam_custom_role" "kek_rotator" {
 resource "google_kms_crypto_key_iam_member" "kek_rotate" {
   for_each      = var.kek_rotation_grant ? var.environments : {}
   crypto_key_id = google_kms_crypto_key.kek.id
-  role          = google_project_iam_custom_role.kek_rotator[0].name
+  role          = google_project_iam_custom_role.kek_rotator.name
   member        = google_service_account.environment[each.key].member
 }

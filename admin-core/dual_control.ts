@@ -254,6 +254,7 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
   { operationId: 'buildPkiScope',
     what: 'Re-key an Intermediate CA and its branch' },
   { operationId: 'reissuePkiUseCase', what: 'Re-key an Issuing CA' },
+  { operationId: 'rekeyPkiCaIntoHsm', what: 'Re-key a CA into the HSM' },
   // Revoking an issuing CA: a serial on the Root's or an Intermediate's list
   // is a CA certificate, since those two issue nothing else.
   { operationId: 'revokePkiCertificate',

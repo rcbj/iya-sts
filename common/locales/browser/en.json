@@ -32,5 +32,11 @@
   "leaving.address": "Address",
   "leaving.newTab": "It opens in a new tab.",
   "leaving.continue": "Continue",
-  "leaving.cancel": "Cancel"
+  "leaving.cancel": "Cancel",
+  "mask.show": "Show",
+  "mask.hide": "Hide",
+  "mask.showLabel": "Show the value of {name}",
+  "mask.hideLabel": "Hide the value of {name}",
+  "mask.masked": "Hidden. Press Show to see it.",
+  "mask.refused": "The value could not be shown: the reveal was not recorded."
 }

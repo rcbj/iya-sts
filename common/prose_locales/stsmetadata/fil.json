@@ -1763,6 +1763,10 @@
     "en": "2956cd8c671bb4fe",
     "text": "NON-SPEC. Sariling operasyon ng console (#2080): binabasa ng inspect ang mga ibinigay na PEM na sertipiko — subject, SHA-256, SHA-256 ng SubjectPublicKeyInfo — para sa editor ng mga profile ng pag-sign in gamit ang sertipiko, ang mga PEM list ng PIV at ang binding editor ng isang tao, at kapag may bindings ay sinasagot ang mga halaga ng stsCertificateBinding na ginagamit para mahanap ang una. Wala itong isinusulat o itinatago; ang hantungan nito ay POST /admin-api/config/set o /admin-api/users/add-attribute."
   },
+  "stsmetadata.endpoints./admin-api/console/directory/:action.what": {
+    "en": "e10cc6a452dde383",
+    "text": "NON-SPEC. Sariling operasyon ng console (ASVS 5.0.0 14.2.6): itinatala ng reveal-value na pinindot ng isang administrator ang Ipakita sa halagang naka-mask na ipinapakita ng console (numero ng telepono, petsa ng kapanganakan, custom attribute na minarkahang naka-mask) — sino, aling entry, aling attribute, hindi kailanman ang halaga — at walang ibinabalik na halaga. Sapat ang Admin Read; walang itinatala para sa sariling entry ng administrator."
+  },
   "stsmetadata.endpoints./admin-api/console/applications/:action.what": {
     "en": "4c43b5b63d2a5381",
     "text": "NON-SPEC. Sariling operasyon ng console (#454): gumagawa ang generate-secret ng client secret para sa form na isusumite na at walang isinusulat. Ang create ay POST /admin-api/applications/create."

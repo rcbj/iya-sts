@@ -851,6 +851,10 @@
     "en": "134f5f716b5ca38d",
     "text": "El lector de certificados del inicio de sesión con certificado"
   },
+  "endpoints.route./admin-api/console/directory/:action.name": {
+    "en": "e6f77b813833532d",
+    "text": "Un valor enmascarado mostrado"
+  },
   "endpoints.route./admin-api/console/applications/:action.name": {
     "en": "18ea7bf0d0fcc0d4",
     "text": "El auxiliar del formulario de nueva aplicación"

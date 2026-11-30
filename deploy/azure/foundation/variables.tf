@@ -143,14 +143,15 @@ variable "key_rotation_days" {
 
 variable "kek_rotation_grant" {
   description = <<-EOT
-    Let every unit's node identity ROTATE its key-encryption key as well as
-    use it: a custom role of the one data action
+    Let every unit's node identity ROTATE its key-encryption key as well
+    as use it: a custom role of the one data action
     `Microsoft.KeyVault/vaults/keys/rotate/action`, assigned on the key
     (kek.tf), so the service's daily `keys.kek-age` job and the console's
     *Rotate the key-encryption key* can make a new version. False withdraws
-    it: the key then rotates only on its rotation policy, and a
-    `keys.kek-age` run that finds it due logs STS-KEYS-0219 every day, so
-    set STS_KEYS_KEK_MAX_AGE_DAYS=0 on the environments with it.
+    the assignment; the role stays defined, and so does the rotation-policy
+    read every node keeps. The key then rotates on its rotation policy
+    alone, which the job reads and leaves rotation to when it is no longer
+    than keys.kekMaxAgeDays.
   EOT
   type        = bool
   default     = true

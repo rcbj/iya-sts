@@ -1763,6 +1763,10 @@
     "en": "2956cd8c671bb4fe",
     "text": "KEINE SPEZIFIKATION. Eigene Operation der Konsole (#2080): inspect liest die übergebenen PEM-Zertifikate — Subjekt, SHA-256, SHA-256 der SubjectPublicKeyInfo — für den Editor der Zertifikatsanmeldeprofile, die PEM-Listen von PIV und den Bindungseditor einer Person und antwortet mit bindings mit den stsCertificateBinding-Werten, über die das erste gefunden wird. Es schreibt und behält nichts; wozu es führt, ist POST /admin-api/config/set oder /admin-api/users/add-attribute."
   },
+  "stsmetadata.endpoints./admin-api/console/directory/:action.what": {
+    "en": "e10cc6a452dde383",
+    "text": "NON-SPEC. Die eigene Operation der Konsole (ASVS 5.0.0 14.2.6): reveal-value hält fest, dass ein Administrator bei einem Wert, den die Konsole maskiert darstellt (eine Telefonnummer, ein Geburtsdatum, ein als maskiert gekennzeichnetes benutzerdefiniertes Attribut), Anzeigen gedrückt hat — wer, welcher Eintrag, welches Attribut, nie der Wert — und liefert keinen Wert. Admin Read genügt; der eigene Eintrag des Administrators wird nicht festgehalten."
+  },
   "stsmetadata.endpoints./admin-api/console/applications/:action.what": {
     "en": "4c43b5b63d2a5381",
     "text": "KEINE SPEZIFIKATION. Die eigene Fassung der Konsole (#454): generate-secret prägt ein Client Secret für ein Formular, das gerade übermittelt werden soll, und schreibt nichts. Das Anlegen ist POST /admin-api/applications/create."

@@ -36,7 +36,7 @@ Do not edit it by hand.
 | [OpenID Federation entry](#openid-federation-entry) | `Oidfed` | ou=oidfed | 5 |
 | [Operational attributes](#operational-attributes) | `Operational` |  | 6 |
 | [Person](#person) | `Person` | ou=users | 140 |
-| [Attribute policy](#attribute-policy) | `PolicyAttributes` | ou=attributePolicies | 8 |
+| [Attribute policy](#attribute-policy) | `PolicyAttributes` | ou=attributePolicies | 9 |
 | [Attribute policy on a person](#attribute-policy-on-a-person) | `PolicyAttributesOnPerson` | on the person | 1 |
 | [Authentication policy](#authentication-policy) | `PolicyAuthn` | ou=authnPolicies | 33 |
 | [Authentication policy on a person](#authentication-policy-on-a-person) | `PolicyAuthnOnPerson` | on the person | 2 |
@@ -916,6 +916,7 @@ A policy profile, kind `attributes`.
 |---|---|---|---|---|
 | `description` | several | RFC | `2.5.4.13` | What the profile or the custom attribute is for, for the next person. |
 | `stsAttributeLabel` | one | this service | `1.3.6.1.4.1.67607.1.1.494` | A custom attribute's label, drawn beside its name. |
+| `stsAttributeMasked` | one | this service | `1.3.6.1.4.1.67607.1.1.1200` | TRUE where the console and the user portal draw a value of a custom attribute masked, with a Show control, until somebody asks to see it (ASVS 5.0.0 14.2.6). Presentation only: every API answers the whole value. FALSE, or absent, by default. |
 | `stsAttributePolicyPrecedence` | one | this service | `1.3.6.1.4.1.67607.1.1.496` | Which named attribute policy applies where the person and their groups name several: the lowest, from 1 to 1000. |
 | `stsAttributePortalEditable` | one | this service | `1.3.6.1.4.1.67607.1.1.497` | TRUE where a person may change their own values of a custom attribute on the user portal. Implies stsAttributePortalVisible. FALSE, or absent, by default. |
 | `stsAttributePortalVisible` | one | this service | `1.3.6.1.4.1.67607.1.1.498` | TRUE where a person sees their own values of a custom attribute on the user portal's Overview. FALSE, or absent, by default. |

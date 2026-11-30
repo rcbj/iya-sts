@@ -379,6 +379,14 @@
     "en": "7d20bbdadf87a668",
     "text": "Un lien du portail, de la page d’accueil, de l’application de rapports ou de la console qui mène à un site extérieur à ce service indique d’abord où il mène, avec Continuer et Annuler. Activé, un lien vers un hôte nommé dans Hôtes que ce service peut contacter s’ouvre sans l’avis, et cette liste est écrite dans ces pages pour que le navigateur la lise. Désactivé, par défaut, tout site extérieur demande d’abord."
   },
+  "security.maskSensitiveValues|label": {
+    "en": "b348c1e0e4552861",
+    "text": "Masquer les valeurs sensibles dans la console et le portail"
+  },
+  "security.maskSensitiveValues|description": {
+    "en": "3cdccc9f4fd84f21",
+    "text": "Activé, la valeur par défaut, la console et le portail utilisateur affichent un numéro de téléphone, une date ou un lieu de naissance, une adresse personnelle, des preuves d’identité et tout attribut personnalisé marqué masqué sous forme de points, avec un bouton Afficher qui révèle cette seule valeur. Le masquage garde une valeur hors de l’écran ; il ne la soustrait pas au navigateur, qui la détient déjà. Appuyer sur Afficher pour une valeur de l’entrée d’une autre personne dans la console est consigné dans le journal d’audit comme une demande, et non comme un accès aux données. Désactivé, chaque valeur est affichée telle quelle. Les API et les exportations renvoient la valeur entière dans les deux cas."
+  },
   "security.hstsIncludeSubDomains|label": {
     "en": "1ac0e6ab8c38092f",
     "text": "Appliquer HSTS aux sous-domaines"
@@ -4398,6 +4406,14 @@
   "pki.caRenewalLeadDays|description": {
     "en": "6c9a0f3c0a948b49",
     "text": "Combien de temps avant l’expiration d’une AC intermédiaire ou émettrice pki.ca-renew la renouvelle, au plus la moitié de sa durée de vie. Une AC ne peut survivre à son parent ; celle dont le parent expire en premier attend donc le renouvellement du parent."
+  },
+  "pki.caKeysInHsm|label": {
+    "en": "8c1cc0ae40564df8",
+    "text": "Générer les clés des AC dans le HSM"
+  },
+  "pki.caKeysInHsm|description": {
+    "en": "11d8e3956e8375bb",
+    "text": "Où une NOUVELLE clé d’autorité de certification est générée : la racine, chaque intermédiaire et chaque AC émettrice, les clés qui signent aussi les CRL et les réponses OCSP de ce service. **`auto` les génère dans le HSM quand il y en a un de configuré** (keys.signingKeyToken nomme un jeton que ce processus a ouvert, et le magasin de clés persiste, comme en mode produit) et en logiciel sinon ; `on` exige le HSM et refuse de construire une AC sans lui (STS-PKI-0313) ; `off` les garde en logiciel. Dans le HSM, une clé d’AC est sensible, ne peut pas être extraite, ne peut que signer et signe hors de la boucle d’événements. Une clé d’AC post-quantique ou hybride, et une clé que le module ne sait pas générer, reste en logiciel (STS-PKI-0314). Une clé d’AC déjà détenue n’est PAS déplacée quand ce réglage change : renouvelez sa clé dans le HSM sur /admin/pki (POST /admin-api/pki/rekey-ca-into-hsm). Chaque processus et chaque nœud de la grappe a besoin du même jeton. Les clés de signature des jetons, TLS, Kerberos et de données ne sont pas concernées (keys.signingKeyStore est le réglage des clés de signature des jetons)."
   },
   "pki.maxStoredObjects|label": {
     "en": "acb13f6d8764a59e",

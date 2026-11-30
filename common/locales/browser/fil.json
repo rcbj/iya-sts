@@ -32,5 +32,11 @@
   "leaving.address": "Address",
   "leaving.newTab": "Bubukas ito sa bagong tab.",
   "leaving.continue": "Magpatuloy",
-  "leaving.cancel": "Kanselahin"
+  "leaving.cancel": "Kanselahin",
+  "mask.show": "Ipakita",
+  "mask.hide": "Itago",
+  "mask.showLabel": "Ipakita ang halaga ng {name}",
+  "mask.hideLabel": "Itago ang halaga ng {name}",
+  "mask.masked": "Nakatago. Pindutin ang Ipakita para makita ito.",
+  "mask.refused": "Hindi maipakita ang halaga: hindi naitala ang pagpapakita."
 }

@@ -1819,6 +1819,10 @@
     "en": "7bda04372c270eb4",
     "text": "TRUE kapag maaaring baguhin ng tao ang sarili niyang mga value ng isang custom attribute sa user portal. Kasama rito ang stsAttributePortalVisible. FALSE, o wala, bilang default."
   },
+  "attributes.SCHEMA.attributes.stsAttributeMasked.what": {
+    "en": "cd5f2ac5eec14aa0",
+    "text": "TRUE kapag ipinapakita ng console at ng user portal na naka-mask ang halaga ng isang custom attribute, may buton na Ipakita, hanggang may humiling na makita ito (ASVS 5.0.0 14.2.6). Presentasyon lamang: buong halaga ang ibinabalik ng bawat API. FALSE, o wala, bilang default."
+  },
   "attributes.SCHEMA.attributes.stsAttributePolicyPrecedence.what": {
     "en": "aae577af9c4de4d2",
     "text": "Kung aling named attribute policy ang gagamitin kapag ang tao at ang kanyang mga group ay nagpangalan ng ilan: ang pinakamababa, mula 1 hanggang 1000."

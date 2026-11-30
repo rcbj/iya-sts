@@ -47,7 +47,10 @@ calls `POST transit/keys/sts-kek/rotate` and `GET transit/keys/sts-kek` (the
 new `latest_version`), and re-wraps every data key under the new version at
 once. Before it rotates, `keys.kek-age` reads the same key for the latest
 version's creation time (`keys.<n>`), so an operator's rotation restarts its
-clock rather than being followed by a second one. The KV `kek` is still
+clock rather than being followed by a second one, and its
+`auto_rotate_period`: a Transit key rotating itself no less often than
+`keys.kekMaxAgeDays` is left to Transit. The seeder sets none, so here the
+service rotates. The KV `kek` is still
 written: it is `keys.kekProvider=vault`, which the test stack
 (`docker-compose-run-tests.yml`) still uses, and the PREVIOUS key a stack
 moving to Transit names in `keys.previousKek*`. The database password has its

@@ -540,12 +540,44 @@ on the primary whatever `kek_rotation_grant` says: a read of dates, and with
 the grant off it still lets KMS's yearly rotation restart the clock. A
 failed read is STS-KEYS-0221 and the job rotates as due.
 
+**AND NO SECOND ROTATION (the review of #2347).** ListKeyRotations lists
+only FINISHED rotations, and an on-demand one is asynchronous, so a second
+cell due the same day saw nothing and rotated again, or met
+`ConflictException` and logged 0219, spending one of AWS's capped on-demand
+rotations. Three things stop that:
+
+* **`GetKeyRotationStatus`, asked of the primary.** An
+  `OnDemandRotationStartDate` means a rotation is running: the clock
+  restarts from it and nothing is rotated. A `RotateKeyOnDemand` answered
+  `ConflictException` is that same rotation, reported as in progress, never
+  as 0219.
+* **AWS's own schedule is left to run.** With `KeyRotationEnabled` and a
+  `RotationPeriodInDays` no longer than `keys.kekMaxAgeDays` — the
+  foundation's `enable_key_rotation` gives 365, the setting's default — the
+  job never rotates. It restarts its clock from the last rotation each
+  time it is due, and its summary says the key is left to KMS. The service's
+  own rotation is then for a longer `keys.kekMaxAgeDays`, a shorter AWS
+  period disabled, and the console's *Rotate*.
+* **A cell's due day is spread** by 0–72 hours, fixed by a hash of its
+  `cells.id` and realm, so cells sharing the key are not due together.
+
+`GetKeyRotationStatus` is already in `WrapAndUnwrapWithTheKeyEncryptionKey`
+(every ARN, the primary among them) and in the boundary, so this needed no
+new permission. A status that cannot be read is STS-KEYS-0222, and the job
+goes on as if there were no schedule.
+
 Rotation disables, deletes and re-policies nothing — old material still
 decrypts — so a compromised task can only spend the key's on-demand
 rotations, which AWS caps per key. `false` withdraws the rotate statement.
-**`foundation/` must be re-applied first**, or the boundary refuses the calls
-(an AccessDenied naming `kms:RotateKeyOnDemand` or `kms:ListKeyRotations`,
-logged as STS-KEYS-0219, 0221 or 0105).
+
+**APPLY `foundation/` FIRST, THEN `environment/` — BOTH.** The boundary is
+the ceiling and the task role the grant; one without the other is an
+AccessDenied naming `kms:RotateKeyOnDemand` or `kms:ListKeyRotations`.
+**The job does not settle on that: its clock moves only on a rotation or
+a reset, so a stack that has re-applied one layer logs STS-KEYS-0221 (the
+read) and STS-KEYS-0219 (the rotation) every day until the other is
+applied.** An administrator re-applies `foundation/`, then the deployer
+applies each environment.
 
 **MIGRATING AN ENVIRONMENT THAT RAN WITH `secret`** — every environment
 built before #391, since the default changed under them — is two applies:

@@ -121,6 +121,15 @@ specification requires them and the setting that allows them is named on
 > signing. Prefer the dedicated request object and KEM keys for encryption, and
 > plan for these two keys being used for both purposes.
 
+**Where the CA keys are held.** When a hardware security module is configured
+(`keys.signingKeyToken`), new Root, Intermediate and Issuing CA keys are made
+in it by default (`pki.caKeysInHsm`, `auto`): non-extractable and sign only.
+These keys also sign the CRLs and OCSP answers. A CA key made earlier in
+software stays there until an administrator re-keys it into the HSM. The
+realm's token-signing keys, the listener keys, the Kerberos keys, HMAC keys
+and data keys are not moved by this setting. See
+[The CA keys in a hardware security module](pki.md#the-ca-keys-in-a-hardware-security-module).
+
 Algorithms and their permitted uses are in `/admin/crypto-metadata`. Certificates
 are in `/admin/pki`, and every certificate this service issues carries the key
 usages of its use case. See [PKI use cases](pki-use-cases.md).
@@ -206,7 +215,12 @@ grants the rotation on the one key and nothing wider (`kek_rotation_grant`,
 on by default), and the Docker Compose stack's OpenBao policy grants `update`
 on `transit/keys/sts-kek/rotate` and never the key's configuration. On AWS
 the grant is on the multi-region key's primary, and a node in a replica's
-region rotates through it. What each
+region rotates through it. The job does not rotate a key the key service
+is already rotating, or one it rotates on its own schedule no less often
+than `keys.kekMaxAgeDays`. Those schedules are yearly on AWS, GCP and Azure
+here, so by default the job leaves those keys to them. On AWS, apply the
+foundation and then each environment, or the job logs `STS-KEYS-0221` and
+`STS-KEYS-0219` every day. What each
 key service needs is in
 [Encryption at rest](encryption-at-rest.md#the-key-encryption-key-in-a-key-management-service).
 Turning the grant off leaves the key to the key service's own schedule; set

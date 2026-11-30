@@ -49,6 +49,7 @@
 // here may require.
 import webMessages = require('../common/web_messages');
 import DocLinks = require('../common/web_doc_links');
+import WebMask = require('../common/web_mask');
 
 // About one rendered line of `.note` text in this console's content column.
 // The column is 62rem at `.note`'s .78em, so a line is nearer 130 characters
@@ -868,6 +869,27 @@ class WebKit {
     return '<span class="vals">' + list.map(function (one) {
       return self.clipped(one, keep, t);
     }).join('<br>') + '</span>';
+  }
+
+  // ONE ATTRIBUTE'S VALUES, MASKED WHERE THE REALM MASKS IT (ASVS 5.0.0
+  // 14.2.6): `clippedValues()`'s drawing, behind a masked text and a Show
+  // button for an attribute `common/web_mask.ts`'s policy names, with the
+  // entry's DN for the console's audited Show. Every other attribute is
+  // drawn exactly as `clippedValues()` draws it.
+  /**
+   * Draws one attribute's values, masked where the realm masks it.
+   *
+   * @param name - the attribute
+   * @param values - its value, or its values
+   * @param entry - the DN of the entry they are on
+   * @param t - the page's translator
+   * @returns the HTML
+   */
+  static maskedValues(name, values, entry,
+                      t = webMessages.WebTranslator.fallback()) {
+    const list = Array.isArray(values) ? values : [values];
+    return WebMask.cell(name, list, WebKit.clippedValues(values, undefined, t),
+                        { entry: String(entry || ''), t: t });
   }
 
   // The paging control. Drawn above and below the table both, because the
@@ -2078,6 +2100,13 @@ class WebKit {
             (opts.secretLifetime || '')
           : '');
     }
+    // A MASKED FIELD (ASVS 5.0.0 14.2.6): the control the cell would draw,
+    // behind a masked text and a Show button, for an attribute the realm
+    // masks and that holds a value. Hidden, it is still in the form, so a
+    // Save posts it unchanged. `opts.entry` names whose value it is, for
+    // the console's audited Show.
+    control = WebMask.cell(row.attribute, held, control,
+                           { entry: String(opts.entry || ''), t: t });
     const labels = row.forText !== undefined ? String(row.forText)
       : row.everyFamily ? t.text('consoleKit.grid.everyProtocol')
       : row.families.map(function (family) {

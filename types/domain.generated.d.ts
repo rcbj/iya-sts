@@ -103,6 +103,7 @@ declare namespace IyaDomain {
     singleValued?: boolean;
     portalVisible?: boolean;
     portalEditable?: boolean;
+    masked?: boolean;
     policyPrecedence?: number;
     policy?: string;
   }

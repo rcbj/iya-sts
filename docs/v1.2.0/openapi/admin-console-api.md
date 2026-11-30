@@ -3167,6 +3167,64 @@ As `application/json`:
 
 As `image/svg+xml`.
 
+## POST /admin-api/console/directory/reveal-value
+
+`revealMaskedValue`
+
+**Record that an administrator showed a masked value**
+
+A form helper the console posts when an administrator presses Show on a value it draws masked (ASVS 5.0.0 14.2.6): a telephone number, a date or place of birth, a home address, identity evidence, or a custom attribute marked masked. It changes nothing in the directory and returns no value — the page already holds it, because every answer of this API carries the whole value — and records `directory.value-revealed` in the audit log: who, which entry and which attribute, never the value. The row records a Show pressed in the console, not access to the data: masking keeps a value off the screen and does not withhold it from the browser, and every answer of the APIs, the exports and the reports carries it, so a missing row does not mean nobody saw it. The caller's own entry records nothing (`audited: false`). Admin Read is enough: whoever may read the page may see what it holds.
+
+Refused for a body naming no entry or no attribute (400, STS-ADMIN-0995), an attribute this realm does not draw masked (400, STS-ADMIN-0996) and an entry this realm's directory does not hold (404, STS-ADMIN-0997).
+
+**Mirrors** `GET /admin/users` on the admin console.
+
+Scope: `admin:console`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `attribute` | string | yes | The attribute whose value was shown. |
+| `entry` | string | yes | The entry whose value was shown: its DN, a username or a `urn:uuid:` subject. |
+
+**200**: Recorded, or the caller's own entry.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `audited` | boolean |  | Whether an audit row was written: false for the administrator's own entry. |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+| `own` | boolean |  | Whether the entry is the caller's own. |
+
+**400**: The request was refused; `errors` says why.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `audited` | boolean |  | Whether an audit row was written: false for the administrator's own entry. |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+| `own` | boolean |  | Whether the entry is the caller's own. |
+
+**404**: No such entry in this realm.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `audited` | boolean |  | Whether an audit row was written: false for the administrator's own entry. |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+| `own` | boolean |  | Whether the entry is the caller's own. |
+
 ## GET /admin-api/console/federation/map
 
 `getFederationMap`

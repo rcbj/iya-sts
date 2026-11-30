@@ -1763,6 +1763,10 @@
     "en": "2956cd8c671bb4fe",
     "text": "非規格端點。主控台自己的操作（#2080）：inspect 讀取提交的 PEM 憑證——主體、SHA-256、SubjectPublicKeyInfo 的 SHA-256——供憑證登入設定檔編輯器、PIV 的 PEM 清單與人員的綁定編輯器使用；帶 bindings 時還給出用來找到第一張憑證的 stsCertificateBinding 值。它不寫入也不保留任何東西；它所導向的是 POST /admin-api/config/set 或 /admin-api/users/add-attribute。"
   },
+  "stsmetadata.endpoints./admin-api/console/directory/:action.what": {
+    "en": "e10cc6a452dde383",
+    "text": "NON-SPEC。主控台自己的作業（ASVS 5.0.0 14.2.6）：reveal-value 記錄管理員在主控台遮蔽顯示的值（電話號碼、出生日期、標記為遮蔽的自訂屬性）上按下了「顯示」——誰、哪個項目、哪個屬性，從不記錄值——且不傳回任何值。Admin Read 即可；管理員自己的項目不記錄。"
+  },
   "stsmetadata.endpoints./admin-api/console/applications/:action.what": {
     "en": "4c43b5b63d2a5381",
     "text": "非規格端點。主控台自己的操作（#454）：generate-secret 為即將送出的表單產生用戶端密碼，不寫入任何東西。建立則是 POST /admin-api/applications/create。"
