@@ -27,6 +27,7 @@
   "login.anonymousTitle": "以匿名主体继续。流程会继续，也可能签发令牌，但会话会记录无人通过身份验证——因此要求 ALL_AUTHENTICATED_USERS 的应用会拒绝它。上方输入的任何内容都会被忽略。",
   "login.cancel": "取消",
   "login.passkey": "使用通行密钥登录",
+  "login.noPasskeyUsePassword": "没有通行密钥？请使用您的密码登录。",
   "login.emailCode": "通过电子邮件发送登录验证码",
   "login.emailLink": "通过电子邮件发送登录链接",
   "login.noScreen": "此应用不在此页面登录。请使用下方它所允许的方式之一。",

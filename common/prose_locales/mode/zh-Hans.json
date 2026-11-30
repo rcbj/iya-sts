@@ -215,6 +215,18 @@
     "en": "b2a73f5e48d6f2c4",
     "text": "会被拒绝。通行密钥须在会话保护下于 /portal/keys 上添加，或通过激活链接添加，或由操作员添加。"
   },
+  "mode.requirements.passkey-holders-hidden.what": {
+    "en": "35fca5e9b924663d",
+    "text": "无密码登录不会透露所输入的名称是否持有通行密钥"
+  },
+  "mode.requirements.passkey-holders-hidden.development": {
+    "en": "75020aade9ce8480",
+    "text": "没有通行密钥的名称会被提供注册流程，因此屏幕会显示哪些名称持有通行密钥，失败的通行密钥会在拒绝时说明失败的检查。"
+  },
+  "mode.requirements.passkey-holders-hidden.product": {
+    "en": "b105437a74e32de0",
+    "text": "每个名称都会得到一次断言流程：持有者的通行密钥，或由名称派生、任何验证器都不持有的凭据 ID。无论哪种情况，失败的应答都以同一句话拒绝，失败的检查记录在日志和审计日志中。"
+  },
   "mode.requirements.siop-did-web-pin.what": {
     "en": "a8f5db1a7e30f55d",
     "text": "did:web 自签发主体只能使用登记时固定的密钥登录"

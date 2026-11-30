@@ -40,7 +40,8 @@
 //   J. `GET /admin-api/users?user=` says the account is disabled (the
 //      person's view; `/admin-api/mfa`'s rows do not say it);
 //   K. product refuses a passwordless sign-in for somebody who holds no
-//      passkey before it asks anything else (STS-AUTHN-0206);
+//      passkey before it asks anything else (STS-AUTHN-0206, recorded
+//      since ASVS 5.0.0 6.3.8 when its decoy ceremony is answered);
 //   L. account_delete A6: a SCIM DELETE sends the relying party on the
 //      deleted person's session its Logout Token (development, the peer).
 //
@@ -747,12 +748,25 @@ async function passwordlessWithoutKey(rb) {
   const pending = await authorize(rb, APP);
   const r = await authnSignin.submit(rb, pending.location,
     { action: "login", username: who, password: "", webauthn_only: "1" }, {});
+  // A DECOY ASSERTION CEREMONY SINCE ASVS 5.0.0 6.3.8 (2026-11-30): the
+  // browser is not told the person holds no passkey; its declined answer
+  // is refused and STS-AUTHN-0206 recorded.
+  const step = r.next === "mfa" && r.location
+    ? await authnSignin.step(r.location, { cookie: r.cookie }) : null;
+  const done = step ? await authnSignin.passkeyStep(step, function () {
+    return { error: "NotAllowedError", message: "not allowed" };
+  }, {}) : null;
   const after = await codesSettle(rb, "STS-AUTHN-0206", before + 1);
   check("[product] K1. a passwordless sign-in for somebody holding no " +
-        "passkey is refused before the ceremony, STS-AUTHN-0206", function () {
-    assert.strictEqual(r.next, "refused", r.text);
+        "passkey is a decoy assertion, refused when answered, " +
+        "STS-AUTHN-0206", function () {
+    assert.strictEqual(r.next, "mfa", r.text);
+    assert.ok(step && step.view.webauthn.mode === "get",
+              JSON.stringify(step && step.view).slice(0, 300));
+    assert.ok(done && done.next === "refused",
+              JSON.stringify(done || {}).slice(0, 300));
     assert.ok(after > before, before + " -> " + after);
-    assert.ok(codeFree(r.text));
+    assert.ok(codeFree(r.text) && codeFree(String(done.text || "")));
   });
   log.debug("Leaving passwordlessWithoutKey().");
 }

@@ -27,6 +27,7 @@
   "login.anonymousTitle": "Continue as the anonymous principal. The flow goes on and tokens may be issued, but the session records that nobody authenticated — so an application requiring ALL_AUTHENTICATED_USERS will refuse it. Anything typed above is ignored.",
   "login.cancel": "Cancel",
   "login.passkey": "Sign in with a passkey",
+  "login.noPasskeyUsePassword": "No passkey? Sign in with your password.",
   "login.emailCode": "Email me a sign-in code",
   "login.emailLink": "Email me a sign-in link",
   "login.noScreen": "This application is not signed in to on this screen. Use one of the ways it allows, below.",

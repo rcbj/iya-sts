@@ -1465,8 +1465,10 @@ class VcSignin {
     if (ctx.mfaId) {
       const finished = authn.finishWithWallet(req, res, ctx.mfaId, outcome);
       if (finished && finished.refused) {
+        // A passwordless step's (ASVS 5.0.0 6.3.8) is authn's own code.
         errorCodes.mark(res, finished.refused === 'policy' ? 'STS-VC-0064' :
-                             'STS-VC-0084');
+                             (finished.refused === 'passwordless'
+                               ? 'STS-AUTHN-0640' : 'STS-VC-0084'));
         this.refuse(res, 403, finished.why,
           this.refusedView(
             Sentence.say('refusals.wallet.heading.nobodySignedIn'), ctx));
