@@ -17,6 +17,12 @@ through PKCS#11:
   elliptic-curve keys are generated in the HSM and cannot be extracted. Every
   signature is a PKCS#11 call, made without blocking the event loop.
 
+**The certificate authority's keys go in the same token by default.** Once
+`keys.signingKeyToken` names a token and the keystore persists, every new
+Root, Intermediate and Issuing CA key is made in it (`pki.caKeysInHsm`,
+`auto`). See [The CA keys in a hardware security
+module](pki.md#the-ca-keys-in-a-hardware-security-module).
+
 Two modules have been tested: **SoftHSM2** and a fake module in the test
 suite. The **YubiHSM 2** settings below come from Yubico's PKCS#11 module, but
 **no run against a real YubiHSM 2 has been made yet**.

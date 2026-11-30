@@ -284,6 +284,10 @@ const PKI_ACTIONS = ['build', 'clear', 'issue', 'revoke',
                      // Its undoing (#263): a pinned signing key retires and
                      // the generated key signs again.
                      'unpin-key',
+                     // A CA re-keyed into the HSM (ASVS 5.0.0 13.3.3): the
+                     // re-key above, refused unless the new key will be in
+                     // the token.
+                     'rekey-ca-into-hsm',
                      // The revocation pane's, since 2026-09-11. NOT named
                      // `revoke` — that is taken, by the control that takes a
                      // key pair off an application's entry, and the two are
@@ -298,7 +302,8 @@ const PKI_ACTIONS = ['build', 'clear', 'issue', 'revoke',
 // belongs to no realm and rebuilds every branch under it on purpose.
 const SCOPED_ACTIONS = ['build-scope', 'reissue-use-case', 'recertify',
                         'import-ca', 'pin-key', 'unpin-key',
-                        'revoke-certificate', 'release-hold'];
+                        'revoke-certificate', 'release-hold',
+                        'rekey-ca-into-hsm'];
 
 // The count in the unknown-action sentence, spelt out. It used to index a
 // five-word array, which answered `undefined` the moment this list grew past
@@ -2148,6 +2153,62 @@ class PkiAdmin {
                     're-minted from it. Every other use case is untouched, ' +
                     'which is the whole reason each has an authority of its ' +
                     'own.' + toldReissue };
+    }
+
+    // =====================================================================
+    // RE-KEY A CA INTO THE HSM (ASVS 5.0.0 13.3.3, 2026-11-30). A key
+    // already held is never moved by `pki.caKeysInHsm` — moving one is this
+    // deliberate act. It is the EXISTING re-key of that tier, run once the
+    // setting resolves on so that the new key is made in the token: Reissue
+    // for an Issuing CA (the old one superseded at its Intermediate, its
+    // leaves re-minted), Rebuild the branch for an Intermediate, Replace
+    // the Root (every branch rebuilt under it). The checks come first
+    // (`pki.rekeyIntoHsmProblem()`), so nothing is replaced unless the new
+    // key will be in the HSM. Audited as every POST here is, and held for a
+    // second administrator under two-person approval
+    // (`admin-core/dual_control.ts`, `rekeyPkiCaIntoHsm`).
+    // =====================================================================
+    if (action === 'rekey-ca-into-hsm') {
+      const tierName = String(body.tier || '').trim();
+      const scope = tierName === 'root' ? pki.SERVICE_SCOPE
+                                        : self.scopeFrom(body);
+      const useCaseId = String(body.useCase || '').trim();
+      const problem = pki.rekeyIntoHsmProblem(scope, tierName, useCaseId);
+      if (problem) {
+        log.debug('Leaving PkiAdmin.pkiAction(). The re-key was refused.');
+        return self.refusedBy(problem, 'STS-PKI-0316');
+      }
+      let done: Json;
+      if (tierName === 'issuing') {
+        done = await self.pkiAction({ action: 'reissue-use-case',
+                                      scope: scope, useCase: useCaseId });
+      } else if (tierName === 'intermediate') {
+        const branch = pki.describeScope(scope);
+        done = await self.pkiAction({
+          action: 'build-scope', scope: scope,
+          keyAlg: (branch.intermediate && branch.intermediate.keyAlg) ||
+                  branch.keyAlg || undefined,
+          altKeyAlg: branch.altKeyAlg || undefined });
+      } else {
+        const root = pki.serviceRoot();
+        done = await self.pkiAction({
+          action: 'build-root', keyAlg: root.keyAlg,
+          altKeyAlg: root.altKeyAlg || 'none' });
+      }
+      if (!done || done.ok === false) {
+        log.debug('Leaving PkiAdmin.pkiAction(). The re-key failed.');
+        return done;
+      }
+      log.info('pki_admin: the ' + tierName + ' CA of "' + scope + '"' +
+               (useCaseId ? ' (' + useCaseId + ')' : '') + ' was re-keyed ' +
+               'into the HSM, ' + pki.caKeysInHsm().token + '.');
+      log.debug('Leaving PkiAdmin.pkiAction(). Re-keyed into the HSM.');
+      return { ok: true,
+               why: 'The ' + tierName + ' CA was re-keyed: its new key was ' +
+                    'made in the HSM, sensitive and not extractable, and ' +
+                    'signs there from now on. The old key is not moved or ' +
+                    'copied; the certificates it signed still verify ' +
+                    'against the old CA certificate. ' + done.why };
     }
 
     if (action === 'recertify') {

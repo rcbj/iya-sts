@@ -612,6 +612,66 @@ this CA** or **Rebuild this branch**, and each of those needs a second
 administrator when `admin.dualControl` is on. `pki.caRenewal` off turns the
 job off.
 
+### The CA keys in a hardware security module
+
+When a hardware security module is configured, a **new** CA key is made in it:
+the Root, every Intermediate and every Issuing CA. These keys also sign the
+CRLs and the OCSP answers; there is no separate revocation signer. The HSM
+setup is the one [Keys in a hardware security module](hsm.md) describes:
+`keys.signingKeyToken` names the token, and the `keys.pkcs11*` settings give
+the module, the PIN and the sessions.
+
+| `pki.caKeysInHsm` | A new CA key is made |
+|---|---|
+| `auto` (default) | In the HSM when `keys.signingKeyToken` names a token this process opened and the keystore persists (product mode). In software otherwise |
+| `on` | In the HSM. Without one, no CA is built (`STS-PKI-0313`) |
+| `off` | In software |
+
+With no HSM configured nothing changes. In the HSM a CA key is sensitive,
+cannot be extracted, and may only sign (`CKA_SIGN`, no `CKA_DECRYPT` or
+`CKA_DERIVE`). Every certificate, CRL and OCSP answer it signs is signed with
+`C_SignAsync`, off the event loop, in the front process and in every request
+worker. A CA signs a handful of times an hour, so the HSM's latency costs
+nothing here. RSA, ECDSA (P-256, P-384, P-521) and Ed25519 CA keys are made in
+the HSM when the module can make them. A post-quantum or composite CA key, a
+hybrid authority's alternative key, and a kind the module cannot make stay in
+software, and the log records `STS-PKI-0314`.
+
+**A CA key that already exists is not moved when the setting changes.** Moving
+one is a deliberate act. On `/admin/pki`, the **Hierarchy** tab's *Where the CA
+keys live* table lists every CA, whether its key is in the HSM or in software,
+and what `pki.caKeysInHsm` resolves to here. **Re-key into the HSM** gives a CA
+a new key made in the HSM, by its ordinary re-key:
+
+| CA | What the re-key does |
+|---|---|
+| An Issuing CA | **Reissue this CA**: a new key and certificate, the old CA superseded at its Intermediate, its certificates re-minted |
+| An Intermediate | **Rebuild this branch**: a new Intermediate and every Issuing CA under it |
+| The Root | **Replace the Root**: a new Root and every branch under it. Relying parties must be given the new Root |
+
+```bash
+# Re-key this realm's jose Issuing CA into the HSM.
+curl -X POST https://sts.example.com/admin-api/pki/rekey-ca-into-hsm \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"tier": "issuing", "useCase": "jose"}'
+```
+
+The old key is not copied into the HSM. What it signed still verifies against
+the old CA certificate. The act is refused, with nothing replaced, when a new
+key would be made in software (`STS-PKI-0315`), or when the CA is not built,
+was imported, is already in the HSM, or has a key the HSM cannot hold
+(`STS-PKI-0316`). Re-keying the Root is a service administrator's act, and the
+re-key needs a second administrator when `admin.dualControl` is on.
+`GET /admin-api/pki` reports the same in `tree.caKeys`. Importing an existing
+software key into the HSM is not offered.
+
+**In a cluster every node must see the same token**: a network-attached HSM,
+or one whose objects every node's module reads. The stored key is a reference
+to the token and the key's `CKA_ID`, and each node signs through its own
+sessions. A node whose token lacks the key cannot sign with that CA
+(`STS-KEYS-0203`). The old key objects stay in the token after a re-key;
+remove them with the HSM's own tool once nothing they signed is in use.
+
 ### Your own CAs and your own keys
 
 **Import a CA** — paste a certificate and its private key, as the Root or as one

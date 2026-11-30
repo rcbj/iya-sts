@@ -406,5 +406,14 @@
   "threeTierView": "This realm&rsquo;s three-tier view",
   "threeTierNote": "The Root, this realm&rsquo;s Intermediate and its <em>application assertion</em> Issuing CA &mdash; which is what <code>GET /admin-api/pki</code> has always answered and what RFC 7523 needs. The other Issuing CAs are in the tree above.",
   "applications": "Applications",
-  "people": "People"
+  "people": "People",
+  "caKeysHeading": "Where the CA keys live",
+  "caKeysNewInHsm": "A new CA key is made in the HSM (pki.caKeysInHsm is {setting}: {why}). A CA key already held stays where it is until it is re-keyed here.",
+  "caKeysNewInSoftware": "A new CA key is made in software (pki.caKeysInHsm is {setting}: {why}). With an HSM configured (keys.signingKeyToken) and the setting auto or on, new CA keys are made there.",
+  "thCaKey": "Key",
+  "thCaAltKey": "Alternative key",
+  "caKeyInHsm": "in the HSM",
+  "caKeyInSoftware": "in software",
+  "rekeyIntoHsm": "Re-key into the HSM",
+  "rekeyIntoHsmTip": "Give this CA a new key made in the HSM, non-extractable, by its ordinary re-key: an Issuing CA is reissued, an Intermediate's branch is rebuilt, the Root is replaced with every branch under it. The old key is not copied; what it signed still verifies against the old certificate."
 }

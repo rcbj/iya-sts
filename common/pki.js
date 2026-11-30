@@ -135,6 +135,23 @@ const pqc = require('./crypto_impl/pqc');
 // certificate whose key OpenSSL does not parse, which `certificateHoldsKey()`
 // compares against a registered post-quantum JWK.
 const pkijs = require('pkijs');
+
+// THE CA KEYS IN THE HSM (ASVS 5.0.0 13.3.3): `x509.js` signs with a key it
+// does not hold through the slot this module fills, here at load — the
+// reference test and the token's signature, both `crypto.js`'s. x509.js's
+// header argues the slot; `pki_revocation.js` reaches it through x509.js.
+x509.setExternalSigner({
+  holds: function (privatePem) {
+    log.debug("Entering holds().");
+    log.debug("Leaving holds().");
+    return stsCrypto.isHsmKey(privatePem);
+  },
+  sign: function (privatePem, sig, data) {
+    log.debug("Entering sign().");
+    log.debug("Leaving sign().");
+    return stsCrypto.hsmX509SignatureAsync(privatePem, sig, data);
+  }
+});
 // The DER reader pkijs is built on, for the two sigstore extensions pkijs
 // does not parse itself (#170).
 const asn1js = require('asn1js');
@@ -1063,6 +1080,309 @@ function certificateInstant(at) {
   return when;
 }
 
+// ===========================================================================
+// THE CERTIFICATE AUTHORITY KEYS IN THE HSM BY DEFAULT WHEN THERE IS ONE
+// (ASVS 5.0.0 13.3.3, item 2 of the plan rcbj approved, 2026-11-30).
+//
+// The Root, every Intermediate and every Issuing CA — whose keys also sign
+// the CRLs and OCSP answers, there being no separate revocation signer — are
+// the rarely used, high-value keys: they sign a handful of times an hour, so
+// the HSM's latency costs nothing. `pki.caKeysInHsm` (auto | on | off)
+// decides where a NEW one is made:
+//
+//   * **`auto`, the default, is the HSM when one is configured**: the token
+//     keys.signingKeyToken names is open in this process (`secrets.js`
+//     opens it in every process and request worker at the keystore's
+//     start), and the keystore persists, as in product mode. Otherwise
+//     software, and nothing changes — HSM is never required by default
+//     (rcbj's standing decision).
+//   * **`on`** requires it: a CA is not built without it (STS-PKI-0313).
+//   * **`off`** keeps software.
+//
+// A key made in the HSM is sensitive, cannot be extracted, may only SIGN
+// (`signOnly`: no CKA_DECRYPT or CKA_DERIVE, which a realm's token-signing
+// keys carry because the code models no key separation there), and is
+// stored as its reference (`pkcs11-key:v1:…`) where the PEM was, so the row
+// is sealed, shared with the request workers and merged across nodes as
+// before. Every signature it makes goes through x509.js's external signer:
+// C_SignAsync, off the event loop, in whichever thread signs.
+//
+// **WHAT STAYS IN SOFTWARE, AND SAYS SO (STS-PKI-0314)**: a post-quantum or
+// composite CA key, and the alternative (hybrid, #68) key, which is
+// post-quantum — no PKCS#11 mechanism here signs an X.509 structure with
+// one — and a kind the module cannot make (Ed25519 on a module without
+// CKM_EC_EDWARDS_KEY_PAIR_GEN).
+//
+// **A KEY ALREADY HELD IS NEVER MOVED BY THE SETTING** (backwards
+// compatibility: moving a CA key is an operator's deliberate act). The act
+// is `rekey-ca-into-hsm` on /admin/pki and POST
+// /admin-api/pki/rekey-ca-into-hsm, which re-keys the CA through the
+// existing machinery — Reissue for an Issuing CA, Rebuild the branch for an
+// Intermediate, Replace the Root — once `caKeysInHsm()` resolves on, so the
+// new key is made in the token. Importing an existing software key into the
+// token (C_CreateObject) is NOT offered: a key that has lived in a
+// process's memory is not made safer by copying it, and re-keying works on
+// every token.
+//
+// **A CLUSTER NEEDS THE SAME TOKEN ON EVERY NODE** — a network-attached HSM,
+// or one whose objects every node's module can see — exactly as a realm's
+// signing keys in the HSM do (docs/v1.2.0/hsm.md): the reference names the
+// token's URI and the key's CKA_ID, and each node resolves it on its own
+// sessions. A node whose token lacks the key cannot sign with that CA
+// (STS-KEYS-0203). The CA builds themselves are already once in the cluster
+// (`oneBuildInTheCluster()`), so two nodes never make two keys for one CA.
+// ===========================================================================
+/**
+ * Where a NEW certificate authority key is made in this process: the
+ * setting, its resolved value, the token, and why.
+ *
+ * @returns `{ setting, inHsm, required, token, why }`
+ */
+function caKeysInHsm() {
+  log.debug("Entering caKeysInHsm().");
+  const asked = String(config.value('pki.caKeysInHsm') || 'auto');
+  const setting = ['auto', 'on', 'off'].indexOf(asked) >= 0 ? asked : 'auto';
+  const held = setting === 'off' ? null
+    : require('./secrets').heldSigningToken();
+  let inHsm = false;
+  let why = '';
+  if (setting === 'off') {
+    why = 'pki.caKeysInHsm is off';
+  } else if (!held) {
+    why = 'no HSM token is open in this process (keys.signingKeyToken)';
+  } else if (!keystore.persists()) {
+    why = 'the keystore does not persist, so every start would leave a ' +
+          'new key in the token';
+  } else {
+    inHsm = true;
+    why = 'new CA keys are made in ' + held.uri;
+  }
+  log.debug("Leaving caKeysInHsm(). " + inHsm + ": " + why);
+  return { setting: setting, inHsm: inHsm, required: setting === 'on',
+           token: held ? held.uri : '', why: why };
+}
+
+// The token's description of a CA key algorithm, or null for one no HSM
+// key is made for (post-quantum and composite keys).
+function hsmCaKeySpec(keyAlgId) {
+  log.debug("Entering hsmCaKeySpec(). " + keyAlgId);
+  const desc = keyMaterial.keyAlg(keyAlgId) || {};
+  let out = null;
+  if (desc.kind === 'rsa') {
+    out = { kty: 'RSA', bits: desc.bits || 3072 };
+  } else if (desc.kind === 'ec' && desc.curve) {
+    out = { kty: 'EC', crv: desc.curve };
+  } else if (desc.kind === 'okp' &&
+             String(desc.name || 'Ed25519') === 'Ed25519') {
+    out = { kty: 'OKP', crv: 'Ed25519' };
+  }
+  log.debug("Leaving hsmCaKeySpec(). " + (out ? out.kty : 'none'));
+  return out ? Object.assign({ signOnly: true }, out) : null;
+}
+
+// The CKA_LABEL a CA key is made under, so an operator listing the token
+// (pkcs11-tool, yubihsm-shell) can tell which CA it is.
+function caKeyLabel(spec) {
+  log.debug("Entering caKeyLabel().");
+  const scope = String(spec.scope || '') || 'default';
+  log.debug("Leaving caKeyLabel().");
+  return ('sts-ca-' + scope.replace(/^\*/, '') + '-' + spec.tier +
+          (spec.useCase ? '-' + spec.useCase : '')).slice(0, 64);
+}
+
+// A key made in software where the HSM was asked for: logged, and the PKI
+// view says where it is.
+function caKeyInSoftware(keyAlgId, label, why) {
+  log.debug("Entering caKeyInSoftware(). " + keyAlgId);
+  log.warn(errorCodes.tag('STS-PKI-0314') + 'pki: the ' + label + ' key (' +
+           keyAlgId + ') is made in software, not in the HSM: ' + why + '.');
+  log.debug("Leaving caKeyInSoftware().");
+  return keyMaterial.generateKeyPair(keyAlgId);
+}
+
+/**
+ * Makes a certificate authority's key pair: in the HSM where
+ * `caKeysInHsm()` resolves on and the token can make its kind, in software
+ * otherwise. Off the event loop either way.
+ *
+ * @param keyAlgId - the key algorithm (`key_material.js`'s id)
+ * @param label - the CKA_LABEL
+ * @returns a promise of `{ privatePem, publicPem }`; an HSM key's
+ *   `privatePem` is its reference
+ * @throws STS-PKI-0313 where `pki.caKeysInHsm` is `on` and no HSM can be had
+ */
+async function caKeyPair(keyAlgId, label) {
+  log.debug("Entering caKeyPair(). " + keyAlgId);
+  const where = caKeysInHsm();
+  if (!where.inHsm) {
+    if (where.required) {
+      log.debug("Leaving caKeyPair(). Required and not had.");
+      throw errorCodes.mark(new Error('pki.caKeysInHsm is on and the CA ' +
+        'key cannot be made in the HSM: ' + where.why + '.'),
+        'STS-PKI-0313');
+    }
+    log.debug("Leaving caKeyPair(). Software.");
+    return keyMaterial.generateKeyPair(keyAlgId);
+  }
+  const spec = hsmCaKeySpec(keyAlgId);
+  const held = require('./secrets').heldSigningToken();
+  if (!spec) {
+    log.debug("Leaving caKeyPair(). Not a kind the HSM holds.");
+    return caKeyInSoftware(keyAlgId, label, 'no PKCS#11 mechanism signs a ' +
+                           'certificate with a ' + keyAlgId + ' key');
+  }
+  if (!held || !held.token.canGenerate(spec)) {
+    log.debug("Leaving caKeyPair(). The module cannot make it.");
+    return caKeyInSoftware(keyAlgId, label, 'the module offers no ' +
+                           'mechanism to make it');
+  }
+  let made;
+  try {
+    made = await stsCrypto.generatePkcs11KeyPairAsync(held.token, held.uri,
+                                                      spec, label);
+  } catch (e) {
+    log.debug("Caught in caKeyPair(): " + ((e && e.message) || e));
+    if (errorCodes.codeOf(e) !== 'STS-KEYS-0207') {
+      throw e;
+    }
+    log.debug("Leaving caKeyPair(). The module refused the kind.");
+    return caKeyInSoftware(keyAlgId, label, (e && e.message) || String(e));
+  }
+  log.info('pki: the ' + label + ' key (' + keyAlgId + ') was made in the ' +
+           'HSM, ' + held.uri + ': sensitive, not extractable, sign only.');
+  log.debug("Leaving caKeyPair(). In the HSM.");
+  return { privatePem: made.privateKey.ref,
+           publicPem: made.publicKey.export({ type: 'spki', format: 'pem' }) };
+}
+
+/**
+ * Where one CA tier's key lives: `hsm` or `software`.
+ *
+ * @param tier - the tier record
+ * @returns 'hsm', 'software', or '' for no tier
+ */
+function caKeyLocation(tier) {
+  log.debug("Entering caKeyLocation().");
+  const out = !tier ? ''
+    : (stsCrypto.isHsmKey(tier.privateKeyPem) ? 'hsm' : 'software');
+  log.debug("Leaving caKeyLocation(). " + out);
+  return out;
+}
+
+/**
+ * Every CA tier of the given scopes with where its key lives, and where a
+ * new one would be made — what `/admin/pki` and GET /admin-api/pki draw.
+ *
+ * @param scopeIds - the scopes (realm ids and `PROCESS_SCOPE`)
+ * @returns `{ setting, inHsm, token, why, tiers: [{ scope, tier, useCase,
+ *   label, location, altLocation, imported }] }`
+ */
+function caKeysReport(scopeIds) {
+  log.debug("Entering caKeysReport().");
+  const where = caKeysInHsm();
+  const tiers = [];
+  const add = function (scopeId, one) {
+    log.debug("Entering add().");
+    if (!one) {
+      log.debug("Leaving add(). No tier.");
+      return;
+    }
+    let altLocation = null;
+    if (one.altPrivateKeyPem) {
+      altLocation = stsCrypto.isHsmKey(one.altPrivateKeyPem) ? 'hsm'
+                                                             : 'software';
+    }
+    tiers.push({ scope: scopeId, tier: one.tier,
+                 useCase: one.useCase || null,
+                 label: one.label || one.tier,
+                 location: caKeyLocation(one), altLocation: altLocation,
+                 imported: !!one.imported });
+    log.debug("Leaving add().");
+  };
+  add(SERVICE_SCOPE, serviceRoot());
+  (scopeIds || []).forEach(function (scopeId) {
+    const row = rawRowFor(String(scopeId));
+    if (!row) {
+      return;
+    }
+    add(String(scopeId), row.intermediate);
+    Object.keys(row.issuing || {}).forEach(function (useCaseId) {
+      add(String(scopeId), row.issuing[useCaseId]);
+    });
+  });
+  log.debug("Leaving caKeysReport(). " + tiers.length + " tier(s).");
+  return { setting: where.setting, inHsm: where.inHsm, token: where.token,
+           why: where.why, tiers: tiers };
+}
+
+// A re-key's refusal, in the shape a build answers.
+function rekeyRefusal(sentence, code) {
+  log.debug("Entering rekeyRefusal(). " + code);
+  log.debug("Leaving rekeyRefusal().");
+  return errorCodes.mark({ ok: false, errors: [sentence] }, code);
+}
+
+/**
+ * Whether one CA may be re-keyed into the HSM now, and if not why: the
+ * operator act's checks, made before anything is replaced.
+ *
+ * @param scopeId - a realm id or `PROCESS_SCOPE`; ignored for the Root
+ * @param tierName - 'root', 'intermediate' or 'issuing'
+ * @param useCaseId - the Issuing CA's use case
+ * @returns null when it may, else `{ ok: false, errors }` marked
+ *   STS-PKI-0315 or STS-PKI-0316
+ */
+function rekeyIntoHsmProblem(scopeId, tierName, useCaseId) {
+  log.debug("Entering rekeyIntoHsmProblem(). " + tierName);
+  if (['root', 'intermediate', 'issuing'].indexOf(tierName) < 0) {
+    log.debug("Leaving rekeyIntoHsmProblem(). No such tier.");
+    return rekeyRefusal('The tier is root, intermediate or issuing.',
+                        'STS-PKI-0316');
+  }
+  const where = caKeysInHsm();
+  if (!where.inHsm) {
+    log.debug("Leaving rekeyIntoHsmProblem(). Not in force.");
+    return rekeyRefusal('A new CA key would be made in software here: ' +
+                        where.why + '. Configure the HSM ' +
+                        '(keys.signingKeyToken) and set pki.caKeysInHsm ' +
+                        'to auto or on first.', 'STS-PKI-0315');
+  }
+  const row = tierName === 'root' ? null : rawRowFor(String(scopeId));
+  let tier = null;
+  if (tierName === 'root') {
+    tier = serviceRoot();
+  } else if (tierName === 'intermediate') {
+    tier = (row && row.intermediate) || null;
+  } else {
+    tier = (row && row.issuing && row.issuing[useCaseId]) || null;
+  }
+  if (!tier) {
+    log.debug("Leaving rekeyIntoHsmProblem(). Not built.");
+    return rekeyRefusal('That certificate authority is not built.',
+                        'STS-PKI-0316');
+  }
+  if (tier.imported) {
+    log.debug("Leaving rekeyIntoHsmProblem(). Imported.");
+    return rekeyRefusal('That certificate authority was imported: its key ' +
+                        'is yours, and re-keying it would throw it away. ' +
+                        'Import one whose key is in your HSM, or rebuild ' +
+                        'it here.', 'STS-PKI-0316');
+  }
+  if (caKeyLocation(tier) === 'hsm') {
+    log.debug("Leaving rekeyIntoHsmProblem(). Already there.");
+    return rekeyRefusal('That certificate authority\'s key is already in ' +
+                        'the HSM.', 'STS-PKI-0316');
+  }
+  if (!hsmCaKeySpec(tier.keyAlg)) {
+    log.debug("Leaving rekeyIntoHsmProblem(). A kind the HSM does not hold.");
+    return rekeyRefusal('A ' + tier.keyAlg + ' key is not made in the HSM ' +
+                        'here: only RSA, ECDSA and Ed25519 CA keys are.',
+                        'STS-PKI-0316');
+  }
+  log.debug("Leaving rekeyIntoHsmProblem(). It may.");
+  return null;
+}
+
 // ---------------------------------------------------------------------------
 async function issueCaTier(spec) {
   log.debug('Entering issueCaTier(). profile=' + spec.profile);
@@ -1079,7 +1399,8 @@ async function issueCaTier(spec) {
   const sigAlgId = signatureForIssuer(spec.parent, spec.signatureAlg, keyAlgId);
   const years = Number(spec.years) > 0 ? Math.floor(Number(spec.years))
                                        : profile.years;
-  const pair = await keyMaterial.generateKeyPair(keyAlgId);
+  // In the HSM where `pki.caKeysInHsm` resolves on (ASVS 5.0.0 13.3.3).
+  const pair = await caKeyPair(keyAlgId, caKeyLabel(spec));
   // THE ALTERNATIVE KEY (#68). `spec.altKeyAlg` is null for a classical tier;
   // absent, it is the setting — so a caller that predates the field (a reissue
   // of a tier built before it) still gets the service's choice.
@@ -2955,7 +3276,10 @@ function describeTree(realmIds) {
       return { id: one.id, label: one.label, scope: one.scope,
                what: one.what };
     }),
-    scopes: scopes.map(describeScope)
+    scopes: scopes.map(describeScope),
+    // Where each CA's key lives, and where a new one is made (ASVS 5.0.0
+    // 13.3.3).
+    caKeys: caKeysReport(scopes)
   };
   log.debug('Leaving describeTree(). ' + out.scopes.length + ' scope(s).');
   return out;
@@ -17889,6 +18213,10 @@ module.exports = {
   ensureScope: ensureScope,
   describeScope: describeScope,
   describeTree: describeTree,
+  caKeysInHsm: caKeysInHsm,
+  caKeyLocation: caKeyLocation,
+  caKeysReport: caKeysReport,
+  rekeyIntoHsmProblem: rekeyIntoHsmProblem,
   describeTier: describeTier,
   // The certificate register.
   certify: certify,

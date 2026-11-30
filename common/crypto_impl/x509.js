@@ -74,6 +74,45 @@ var derToPem = jose.derToPem;
 var pemToDer = jose.pemToDer;
 
 // ---------------------------------------------------------------------------
+// A SIGNING KEY THIS FILE DOES NOT HOLD (ASVS 5.0.0 13.3.3, 2026-11-30): a
+// certificate authority key in an HSM, whose "PEM" is a reference
+// (`pkcs11-key:v1:…`) that Web Crypto cannot import. Every signature this
+// file makes — a certificate, an alternative signature, and the CRLs and
+// OCSP answers `pki_revocation.js` hands to `signBytes()` — asks the slot
+// first, and a key it holds is signed by it, off the event loop.
+//
+// A RULE 3e SLOT, both ways round: this file may require nothing of the
+// service outside this directory (its CLAUDE.md), so it cannot require
+// `../crypto` for the HSM; and `crypto.js`, the leaf under everything,
+// does not load this pkijs-heavy encoder, so it cannot reach in either.
+// `common/pki.js`, which owns the CA keys and requires both, fills it at
+// load with `crypto.isHsmKey()` and `crypto.hsmX509SignatureAsync()`.
+// Validated whole: a `holds` without a `sign` would route a key nowhere.
+// Empty, nothing is held, and every key is imported as before.
+// ---------------------------------------------------------------------------
+var externalSigner = null;
+
+function setExternalSigner(signer) {
+  log.debug("Entering setExternalSigner().");
+  if (signer && (typeof signer.holds !== 'function' ||
+                 typeof signer.sign !== 'function')) {
+    log.debug("Leaving setExternalSigner(). Not whole.");
+    throw new Error('An external signer needs both holds() and sign().');
+  }
+  externalSigner = signer || null;
+  log.debug("Leaving setExternalSigner().");
+}
+
+// Whether a private key is one the external signer holds.
+function heldExternally(privatePem) {
+  log.debug("Entering heldExternally().");
+  var out = !!(externalSigner && privatePem &&
+               externalSigner.holds(privatePem));
+  log.debug("Leaving heldExternally(). " + out);
+  return out;
+}
+
+// ---------------------------------------------------------------------------
 // Signature algorithms — the issuer's key type crossed with a digest.
 //
 // `kind` names the key family the SIGNER must have, so a page can offer only
@@ -1554,8 +1593,11 @@ async function issueCertificate(spec) {
   // descriptor, and the classical path imports it exactly as it always did.
   // Passing the pair for BOTH kinds is what keeps one signing function rather
   // than two that can drift.
-  var signer = sig.kind === 'pqc'
-    ? { pem: issuerPrivatePem, desc: signerDesc }
+  // A key held externally (an HSM) is never imported: the TBSCertificate
+  // is signed by the external signer through signBytes().
+  var external = heldExternally(issuerPrivatePem);
+  var signer = (sig.kind === 'pqc' || external)
+    ? { pem: issuerPrivatePem, desc: signerDesc, external: external }
     : await keys.importPrivateKey(issuerPrivatePem, signerDesc);
   if (spec.altSignature || spec.subjectAltPublicKey) {
     await addAlternativeSignature(cert, spec, signerDesc);
@@ -1911,6 +1953,14 @@ function ecdsaDerToRaw(der, fieldLen) {
 // ecdsa-with-SHA256 is legal over any of the three.
 async function signBytes(sig, privatePem, keyDesc, data) {
   log.debug("Entering signBytes(). alg=" + sig.id);
+  // A key in an HSM (the external signer, above): its own signature, and
+  // ECDSA's r||s written as the Ecdsa-Sig-Value X.509 carries.
+  if (heldExternally(privatePem)) {
+    var held = new Uint8Array(await externalSigner.sign(privatePem, sig,
+        new Uint8Array(data)));
+    log.debug("Leaving signBytes(). Held externally.");
+    return sig.kind === 'ec' ? ecdsaRawToDer(held) : held;
+  }
   if (sig.kind === 'pqc') {
     var priv = pqx.decodePkcs8(new Uint8Array(pemToDer(privatePem)));
     if (!priv) {
@@ -2364,8 +2414,38 @@ function pqcAlgorithmIdentifier(sig) {
   return out;
 }
 
+// The AlgorithmIdentifier of a classical signature made by a key held
+// externally, as pkijs holds one: what `signatureAlgorithmIdentifier()`
+// writes, and Ed25519's bare OID.
+function heldAlgorithmIdentifier(sig) {
+  log.debug("Entering heldAlgorithmIdentifier(). alg=" + sig.id);
+  var out = sig.kind === 'okp'
+    ? new pkijs.AlgorithmIdentifier({ algorithmId: ED25519_OID })
+    : new pkijs.AlgorithmIdentifier({
+        schema: signatureAlgorithmIdentifier(sig) });
+  log.debug("Leaving heldAlgorithmIdentifier().");
+  return out;
+}
+
 async function signCertificate(cert, privateKey, sig) {
   log.debug("Entering signCertificate(). alg=" + sig.id);
+  if (privateKey && privateKey.external && sig.kind !== 'pqc') {
+    // A KEY IN AN HSM: the same shape as the Ed25519 path below — the
+    // algorithm named in both places, the TBSCertificate encoded, its
+    // octets signed — with the identifier `signatureAlgorithmIdentifier()`
+    // writes for a classical algorithm (RSA's NULL parameters, PSS's
+    // RSASSA-PSS-params, ECDSA's none).
+    cert.signature = heldAlgorithmIdentifier(sig);
+    cert.signatureAlgorithm = heldAlgorithmIdentifier(sig);
+    var heldTbs = cert.encodeTBS().toBER(false);
+    var heldSignature = await signBytes(sig, privateKey.pem, privateKey.desc,
+        heldTbs);
+    cert.signatureValue = new asn1js.BitString({
+      valueHex: heldSignature.buffer.slice(heldSignature.byteOffset,
+          heldSignature.byteOffset + heldSignature.byteLength) });
+    log.debug("Leaving signCertificate(). Signed externally.");
+    return cert;
+  }
   if (sig.kind === 'pqc') {
     // The same shape as the Ed25519 path below, and for a stronger version of
     // the same reason: pkijs cannot import the key, cannot sign with it, and
@@ -3086,6 +3166,9 @@ module.exports = {
   alternativeParts: alternativeParts,
   verifyAlternativeSignature: verifyAlternativeSignature,
   signBytes: signBytes,
+  setExternalSigner: setExternalSigner,
+  heldAlgorithmIdentifier: heldAlgorithmIdentifier,
+  heldExternally: heldExternally,
   verifyBytes: verifyBytes,
   ecdsaRawToDer: ecdsaRawToDer,
   ecdsaDerToRaw: ecdsaDerToRaw,

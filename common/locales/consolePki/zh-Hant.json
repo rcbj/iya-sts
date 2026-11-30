@@ -406,5 +406,14 @@
   "threeTierView": "此領域的三層檢視",
   "threeTierNote": "根 CA、此領域的中繼 CA 及其 <em>application assertion</em> 簽發 CA &mdash; 這正是 <code>GET /admin-api/pki</code> 一直以來的答覆，也是 RFC 7523 所需要的。其他簽發 CA 在上方的樹中。",
   "applications": "應用程式",
-  "people": "人員"
+  "people": "人員",
+  "caKeysHeading": "CA 金鑰所在位置",
+  "caKeysNewInHsm": "新的 CA 金鑰在 HSM 中產生（pki.caKeysInHsm 為 {setting}：{why}）。已有的 CA 金鑰維持原處，直到在此處為其更換金鑰。",
+  "caKeysNewInSoftware": "新的 CA 金鑰在軟體中產生（pki.caKeysInHsm 為 {setting}：{why}）。設定了 HSM（keys.signingKeyToken）且該設定為 auto 或 on 時，新的 CA 金鑰會在其中產生。",
+  "thCaKey": "金鑰",
+  "thCaAltKey": "替代金鑰",
+  "caKeyInHsm": "在 HSM 中",
+  "caKeyInSoftware": "在軟體中",
+  "rekeyIntoHsm": "在 HSM 中更換金鑰",
+  "rekeyIntoHsmTip": "透過此 CA 的一般金鑰更換，為其提供一把在 HSM 中產生、不可匯出的新金鑰：重新簽發 Issuing CA，重建 Intermediate 的分支，以其下的每個分支一併替換 Root。舊金鑰不會被複製；它簽署的內容仍可用舊憑證驗證。"
 }

@@ -4391,6 +4391,14 @@
     "en": "6c9a0f3c0a948b49",
     "text": "Gaano katagal bago mag-expire ang isang Intermediate o Issuing CA ito nire-renew ng pki.ca-renew, hindi lalampas sa kalahati ng buhay nito. Hindi maaaring tumagal ang CA nang lampas sa parent nito, kaya ang CA na unang mag-e-expire ang parent ay naghihintay sa pag-renew ng parent."
   },
+  "pki.caKeysInHsm|label": {
+    "en": "8c1cc0ae40564df8",
+    "text": "Gawin ang mga susi ng CA sa HSM"
+  },
+  "pki.caKeysInHsm|description": {
+    "en": "11d8e3956e8375bb",
+    "text": "Kung saan ginagawa ang BAGONG susi ng certificate authority: ang Root, bawat Intermediate at bawat Issuing CA, ang mga susing pumipirma rin sa mga CRL at sagot sa OCSP ng serbisyong ito. **Ang `auto` ay gumagawa ng mga ito sa HSM kapag may naka-configure** (pinangangalanan ng keys.signingKeyToken ang token na binuksan ng prosesong ito, at nananatili ang keystore, gaya sa product mode) at sa software kung hindi; hinihingi ng `on` ang HSM at tumatangging bumuo ng CA kung wala ito (STS-PKI-0313); pinananatili ng `off` ang mga ito sa software. Sa HSM, sensitibo ang susi ng CA, hindi mailalabas, pumipirma lamang, at pumipirma sa labas ng event loop. Ang post-quantum o hybrid na susi ng CA, at ang susing hindi kayang gawin ng module, ay nananatili sa software (STS-PKI-0314). HINDI inililipat ang susi ng CA na hawak na kapag binago ito: palitan ang susi nito sa HSM sa /admin/pki (POST /admin-api/pki/rekey-ca-into-hsm). Kailangan ng bawat proseso at bawat node ng cluster ang parehong token. Hindi apektado ang mga susi sa pagpirma ng token, TLS, Kerberos at data (ang keys.signingKeyStore ang setting ng mga susi sa pagpirma ng token)."
+  },
   "pki.maxStoredObjects|label": {
     "en": "acb13f6d8764a59e",
     "text": "Mga certificate at key na itinatago ng workbench store, bawat realm"

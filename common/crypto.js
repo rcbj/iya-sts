@@ -22377,6 +22377,67 @@ async function generatePkcs11KeyPairAsync(token, tokenUri, spec, label) {
   return { privateKey: key, publicKey: made.publicKey };
 }
 
+// ---------------------------------------------------------------------------
+// A CERTIFICATE AUTHORITY'S SIGNATURE IN THE HSM (ASVS 5.0.0 13.3.3,
+// 2026-11-30). `pki.js` makes the Root, Intermediate and Issuing CA keys in
+// the token where `pki.caKeysInHsm` resolves on, and every certificate, CRL
+// and OCSP answer they sign is encoded by `crypto_impl/x509.js` and
+// `pki_revocation.js`, which hand THIS function the bytes to be signed (the
+// TBSCertificate, TBSCertList or ResponseData) through x509.js's
+// `setExternalSigner()` slot. The reference is resolved off the event loop
+// first, so a thread's first use of a CA key makes no blocking PKCS#11 call
+// (K20's rule), and the signature is C_SignAsync. What comes back is the
+// token's own form — PKCS#1 or PSS octets, raw r||s for ECDSA, the Ed25519
+// octets — and the X.509 encoding (an Ecdsa-Sig-Value) is x509.js's.
+// ---------------------------------------------------------------------------
+// The token's algorithm for an X.509 signature algorithm (x509.js's SIG_ALGS
+// entry): RSA PKCS#1 v1.5 and PSS, ECDSA and Ed25519 over SHA-2.
+// Anything else — SHA-1, a post-quantum or composite algorithm — is refused,
+// never made in software: the key is not here.
+function hsmAlgForX509(sig) {
+  log.debug('Entering hsmAlgForX509().');
+  const s = sig || {};
+  const bits = { 'SHA-256': '256', 'SHA-384': '384', 'SHA-512': '512' }[
+    String(s.hash || '')];
+  let alg = '';
+  if (s.kind === 'okp' && String(s.name || 'Ed25519') === 'Ed25519') {
+    alg = 'EdDSA';
+  } else if (s.kind === 'rsa' && bits) {
+    alg = (s.pss ? 'PS' : 'RS') + bits;
+  } else if (s.kind === 'ec' && bits) {
+    alg = 'ES' + bits;
+  }
+  if (!alg) {
+    throw errorCodes.mark(new Error('a certificate authority key in the HSM ' +
+      'signs with RSA, RSA-PSS or ECDSA over SHA-256, SHA-384 or SHA-512, ' +
+      'or Ed25519, only (' + String(s.id || s.label || 'this algorithm') +
+      ' is not one)'), 'STS-KEYS-0206');
+  }
+  log.debug('Leaving hsmAlgForX509(). ' + alg);
+  return alg;
+}
+
+/**
+ * Signs the octets of an X.509 structure (a TBSCertificate, a TBSCertList,
+ * an OCSP ResponseData) with a key in the HSM, off the event loop.
+ *
+ * @param key - the HSM key's reference or object
+ * @param sig - the signature algorithm, `crypto_impl/x509.js`'s SIG_ALGS
+ *   entry
+ * @param data - the octets to sign
+ * @returns a promise of the signature in the token's form (ECDSA as r||s)
+ */
+async function hsmX509SignatureAsync(key, sig, data) {
+  log.debug('Entering hsmX509SignatureAsync().');
+  const alg = hsmAlgForX509(sig);
+  if (typeof key === 'string') {
+    await resolveHsmKeysAsync([key]);
+  }
+  const out = await hsmKeyOf(key).sign(alg, Buffer.from(data));
+  log.debug('Leaving hsmX509SignatureAsync(). ' + alg);
+  return out;
+}
+
 /**
  * Makes an HSM key object for a key pair found on a token — what the
  * resolver answers, for `secrets.js`.
@@ -23346,6 +23407,7 @@ module.exports = {
   hsmRefOf: hsmRefOf,
   generatePkcs11KeyPair: generatePkcs11KeyPair,
   generatePkcs11KeyPairAsync: generatePkcs11KeyPairAsync,
+  hsmX509SignatureAsync: hsmX509SignatureAsync,
   findPkcs11KeyPair: findPkcs11KeyPair,
   findPkcs11KeyPairAsync: findPkcs11KeyPairAsync,
   hsmRefsIn: hsmRefsIn,

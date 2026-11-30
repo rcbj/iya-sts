@@ -2725,10 +2725,23 @@ class Pkcs11Token {
     // P-256/P-384/P-521 keys answer ECDH-ES. So an RSA pair is made with
     // CKA_DECRYPT (used with CKM_RSA_PKCS_OAEP only) and a NIST-curve pair
     // with CKA_DERIVE (CKM_ECDH1_DERIVE); still never extractable.
-    if (spec.kty === 'RSA') {
+    // A CERTIFICATE AUTHORITY'S KEY ONLY SIGNS (ASVS 5.0.0 13.3.3,
+    // `spec.signOnly`): it decrypts nothing and agrees nothing, so it is
+    // made with CKA_SIGN alone.
+    // Said, not left out: a module's default for an absent CKA_DECRYPT or
+    // CKA_DERIVE may be true (SoftHSM2's are — measured), so every one is
+    // written false, whatever the key's kind.
+    if (spec.signOnly) {
+      priv.push({ type: CK.CKA_DECRYPT, value: false },
+                { type: CK.CKA_UNWRAP, value: false },
+                { type: CK.CKA_DERIVE, value: false });
+      pub.push({ type: CK.CKA_ENCRYPT, value: false },
+               { type: CK.CKA_WRAP, value: false });
+    } else if (spec.kty === 'RSA') {
       priv.push({ type: CK.CKA_DECRYPT, value: true });
       pub.push({ type: CK.CKA_ENCRYPT, value: true });
-    } else if (spec.kty === 'EC' && /^P-/.test(String(spec.crv))) {
+    } else if (spec.kty === 'EC' &&
+               /^P-/.test(String(spec.crv))) {
       priv.push({ type: CK.CKA_DERIVE, value: true });
     }
     let named = 'RSA';

@@ -118,6 +118,15 @@ specification requires them and the setting that allows them is named on
 > signing. Prefer the dedicated request object and KEM keys for encryption, and
 > plan for these two keys being used for both purposes.
 
+**Where the CA keys are held.** When a hardware security module is configured
+(`keys.signingKeyToken`), new Root, Intermediate and Issuing CA keys are made
+in it by default (`pki.caKeysInHsm`, `auto`): non-extractable and sign only.
+These keys also sign the CRLs and OCSP answers. A CA key made earlier in
+software stays there until an administrator re-keys it into the HSM. The
+realm's token-signing keys, the listener keys, the Kerberos keys, HMAC keys
+and data keys are not moved by this setting. See
+[The CA keys in a hardware security module](pki.md#the-ca-keys-in-a-hardware-security-module).
+
 Algorithms and their permitted uses are in `/admin/crypto-metadata`. Certificates
 are in `/admin/pki`, and every certificate this service issues carries the key
 usages of its use case. See [PKI use cases](pki-use-cases.md).
