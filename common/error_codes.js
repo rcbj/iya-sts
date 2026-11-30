@@ -4226,6 +4226,19 @@ const CODES = [
       'rotate. The key is unchanged. Logged once on that run ' +
       '(ASVS 5.0.0 13.3.4).',
     spec: 'an error log line; the key is unchanged' },
+  { code: 'STS-KEYS-0220',
+    summary: 'The key-encryption key is an AWS KMS multi-region replica, ' +
+      'and DescribeKey named no primary key (its ARN and region) to rotate ' +
+      'it through or to ask its rotations. Nothing was rotated.',
+    spec: 'the rotation fails; keys.kek-age logs STS-KEYS-0219 or 0221' },
+  { code: 'STS-KEYS-0221',
+    summary: 'The keys.kek-age job asked the key management service when ' +
+      'the key-encryption key was last rotated (ListKeyRotations, the ' +
+      'primary version\'s createTime, the current version\'s createdOn, ' +
+      'Transit\'s latest version) and got no answer. The key is treated as ' +
+      'due and rotated; a rotation made elsewhere may therefore be ' +
+      'followed by a second one.',
+    spec: 'a warning log line; the rotation goes ahead' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +

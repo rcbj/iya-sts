@@ -149,6 +149,10 @@ run "every_unit" {
     error_message = "scoped to the KEY, a cell's to its environment's one key"
   }
   assert {
+    condition     = jsonencode(azurerm_role_definition.kek_rotator[0].permissions[0].data_actions) == jsonencode(["Microsoft.KeyVault/vaults/keys/rotate/action"]) && length(azurerm_role_definition.kek_rotator[0].permissions[0].actions) == 0 && length(azurerm_role_assignment.nodes_kek_rotate) == 8 && alltrue([for k, a in azurerm_role_assignment.nodes_kek_rotate : a.scope == azurerm_role_assignment.nodes_kek[k].scope && a.principal_id == azurerm_role_assignment.nodes_kek[k].principal_id])
+    error_message = "every unit's nodes may rotate their key, with the one data action, on the key alone"
+  }
+  assert {
     condition     = local.unit_kek_holder["testidpna-zcnc"] == "testidpna" && local.unit_kek_holder["dev"] == "dev"
     error_message = jsonencode(local.unit_kek_holder)
   }
