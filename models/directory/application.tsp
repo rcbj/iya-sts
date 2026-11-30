@@ -495,15 +495,19 @@ model Application {
   // THE RESPONSE MODES A CLIENT MAY ASK FOR (#2247, ASVS 5.0.0 10.4.12).
   // RFC 7591 defines no member for them and the OAuth Dynamic Client
   // Registration Metadata registry holds none (`response_modes_supported`
-  // is the server's, RFC 8414), so this is this service's own attribute,
-  // written by an administrator and never by a registration. EMPTY RESTRICTS
-  // NOTHING, oauthResponseType's rule, so every client is answered as it was
+  // is the server's, RFC 8414), so this is this service's own attribute.
+  // Since rcbj's decision on 10.4.12 a client REGISTERED, SEEDED or CREATED
+  // with response types is given the list they derive
+  // (`common/applications.js`'s responseModesFor()), and a derived list
+  // follows a change of its response types; nothing in a registration
+  // document names it. EMPTY RESTRICTS NOTHING, oauthResponseType's rule,
+  // and every client stored before the derivation keeps its empty list
   // until somebody lists its modes; the server's list still applies first.
   @attr(#{
     editable: "multi",
     kind: "multi",
     from: "OAuth 2.0 / OIDC",
-    what: "The response_mode values this client may ask for — query, fragment, form_post and JARM's jwt, query.jwt, fragment.jwt and form_post.jwt — written by an administrator. The authorization endpoint refuses any other (unauthorized_client), and a request that names none is held to its response type's default mode (query for code, fragment for the rest), in every mode; an empty list restricts nothing beyond the server's response_modes_supported. No RFC 7591 member carries it, so a registration does not write it."
+    what: "The response_mode values this client may ask for — query, fragment, form_post and JARM's jwt, query.jwt, fragment.jwt and form_post.jwt. A client registered, seeded or created with response types is given the modes they need: their default mode (query for code and none, fragment for the rest), form_post, and the JARM mode of each with jwt; an administrator may change the list. The authorization endpoint refuses any other (unauthorized_client), and a request that names none is held to its response type's default mode, in every mode; an empty list, which every client stored before that derivation keeps, restricts nothing beyond the server's response_modes_supported."
   })
   oauthResponseMode?: string[];
   // ---------------------------------------------------------------------

@@ -3187,8 +3187,8 @@ Three ASVS 5.0.0 Level 3 items, each small, each argued where it sits.
 * **`oauthResponseMode` holds a client to the response modes it needs
   (10.4.12).** RFC 7591 has no such member and the IANA client-metadata
   registry holds none (`response_modes_supported` is the server's), so it is
-  this service's attribute, written by an administrator and never by a
-  registration, a closed set of every mode `response_modes_supported`
+  this service's attribute — never read off a registration document — a
+  closed set of every mode `response_modes_supported`
   advertises with JARM on (`applications.js`'s `FLOW_RESPONSE_MODES`, held to
   `jarm.MODES` by `tests/oauth2_response_modes.js`). Checked in
   `vetAuthorizationRequest()` just after the server-wide check, in every
@@ -3199,6 +3199,32 @@ Three ASVS 5.0.0 Level 3 items, each small, each argued where it sits.
   (STS-OAUTH-1016), the word the per-client `response_type` check uses.
   **Empty restricts nothing**, `oauthResponseType`'s rule, so no existing
   client changes.
+* **And a new client's list is DERIVED from its response types (rcbj's
+  decision on 10.4.12, 2026-11-30)** by `applications.js`'s
+  `responseModesFor()`, the one function every door uses: the default mode
+  of each declared type (`query` for `code`/`none`, `fragment` otherwise),
+  plus `form_post` and the JARM twin of each with `jwt`, ALWAYS — no RFC
+  7591 member could ask for them, the OpenID Foundation's form post plans
+  register only response types and then ask for `form_post`, and FAPI 2.0
+  Message Signing and FAPI 1.0 Advanced clients ask for `jwt` without
+  registering `authorization_signed_response_alg` (JARM 2.2 defaults it to
+  RS256), as `tests/protocol/sts_form_post.js`,
+  `sts_fapi2_message_signing.js` and `sts_fapi_advanced.js` do. What a
+  derived list refuses is the OTHER family. Written by
+  `applyRegistrationFields()` when a registration or a seed CREATES the
+  entry, and by `createApplication()` when the create declares response
+  types and names no list. **A derived list follows its response types**
+  (`followDerivedResponseModes()`: an RFC 7592 update, an administrator's
+  `oauthResponseType` edit) only where it still equals the old types'
+  derivation; an edited list and an empty one are left alone, so no entry
+  stored before is restricted and there is no migration. The seeded static
+  surfaces are seeded with exactly what `web_spa_client.ts` asks for
+  (`STATIC_SURFACE_RESPONSE_MODES`: `query`, `fragment`, `jwt`,
+  `query.jwt` — `fragment` with `code`, #1454) and the debugger with
+  `query` and `jwt`; an entry seeded before keeps its empty list. The
+  console's OAuth block says "not restricted" for an empty list
+  (`unrestrictedResponseModesLine()`), read off the entry's values that
+  `/admin-api` answers too. `tests/derived_response_modes.js`.
 * **The PKCE verifier is compared with `stsCrypto.constantTimeEquals()`
   (11.2.4).** The challenge is no secret once it has crossed the front
   channel, but the comparison is the one place a verifier is judged, and
