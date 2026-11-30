@@ -62,13 +62,19 @@
 //      r || s in JOSE;
 //   3. the RSA components exist here and not in JOSE at all.
 //
-// The DER in (2) is written in this file (#445). @noble/curves 1.4.0 still
-// does the scalar arithmetic, and its DER codec writes the SEQUENCE length
-// as one byte. A P-521 Ecdsa-Sig-Value is always longer than 127 bytes, so
-// that byte is not a length: OpenSSL refuses every signature, and the same
-// codec refuses a correct long-form signature from anyone else. P-256 and
-// P-384 stay under the limit and are encoded exactly as that library
-// encodes them. The library stays at 1.4.0 — see crypto_impl/CLAUDE.md.
+// THE TRADITIONAL HALF IS MADE BY NODE'S OPENSSL (ASVS 5.0.0 11.2.4,
+// 2026-11-30): the ECDSA (P-256, P-384, P-521) and EdDSA (Ed25519, Ed448)
+// key pair, its public key and its signature, through a KeyObject built
+// from the composite's own private half (`tradPrivateKey()`), so no secret
+// scalar meets @noble/curves' BigInt arithmetic, which is not constant
+// time. OpenSSL writes the Ecdsa-Sig-Value as DER (`dsaEncoding: 'der'`),
+// which is what the draft's section 4 asks for and what (2) means; the long
+// form a P-521 signature needs is OpenSSL's own (#445's defect was
+// noble 1.4.0's one-byte length). VERIFYING stays on @noble/curves: it
+// handles only public values, reads the DER itself (`ecdsaRsFromDer()`,
+// strictly minimal) and is the second reading tests/composite_ecdsa_der.js
+// holds OpenSSL's signatures to. The library stays at 1.4.0 — see
+// crypto_impl/CLAUDE.md. The RSA half is node's Web Crypto, as before.
 //
 // So this module implements the composite from the draft directly rather than
 // calling pqc.js's version, and tests/pki_pqc_x509.js holds the two apart by
@@ -90,6 +96,8 @@
 // ---------------------------------------------------------------------------
 
 var bunyan = require("bunyan");
+// The traditional half's keys and signatures (ASVS 5.0.0 11.2.4).
+var nodeCrypto = require("crypto");
 var asn1js = require("asn1js");
 var pqc = require("./pqc");
 var bytes = require("./crypto_bytes");
@@ -178,6 +186,13 @@ var EC_CURVE_OIDS = {
   'P-256': '1.2.840.10045.3.1.7',
   'P-384': '1.3.132.0.34',
   'P-521': '1.3.132.0.35'
+};
+
+// Node's name for each curve, which tradPrivateKey() holds a key to.
+var NODE_CURVES = {
+  'P-256': 'prime256v1',
+  'P-384': 'secp384r1',
+  'P-521': 'secp521r1'
 };
 
 var TRAD_EC = {
@@ -732,31 +747,137 @@ function ecPrivateKeyDer(trad, scalar) {
   return out;
 }
 
-function ecScalarFromDer(trad, der) {
-  log.debug("Entering ecScalarFromDer().");
-  var parsed = asn1js.fromBER(bufferOf(asBytes(der)));
-  if (parsed.offset === -1) {
-    log.debug("Leaving ecScalarFromDer(). Unparseable.");
-    throw new Error('The ECDSA half of this composite private key is not an ' +
-        'ECPrivateKey.');
+// RFC 8410 section 7's PKCS#8 for an EdDSA key, all but the 32 (Ed25519) or
+// 57 (Ed448) octets of the private key itself.
+var ED_PKCS8_PREFIX = {
+  Ed25519: Buffer.from('302e020100300506032b657004220420', 'hex'),
+  Ed448: Buffer.from('3047020100300506032b6571043b0439', 'hex')
+};
+
+var ED_KEY_LENGTH = { Ed25519: 32, Ed448: 57 };
+
+// Node's hash name for the draft's ('SHA-256' -> 'sha256').
+function nodeHashOf(sigHash) {
+  log.debug("Entering nodeHashOf().");
+  log.debug("Leaving nodeHashOf().");
+  return String(sigHash).replace(/-/g, '').toLowerCase();
+}
+
+// The traditional private half of a composite as a node KeyObject, so that
+// OpenSSL, not JavaScript, does everything that touches the secret (ASVS
+// 5.0.0 11.2.4). An ECPrivateKey without its optional publicKey (section 4
+// of the draft) loads as SEC 1; OpenSSL computes the public point. An EdDSA
+// key is the raw private key, wrapped in RFC 8410's PKCS#8.
+function tradPrivateKey(trad, der) {
+  log.debug("Entering tradPrivateKey(). kind=" + trad.kind);
+  var raw = Buffer.from(asBytes(der));
+  if (trad.kind !== 'ec' && raw.length !== ED_KEY_LENGTH[trad.name]) {
+    log.debug("Leaving tradPrivateKey(). Bad EdDSA length.");
+    throw new Error('An ' + trad.name + ' private key is ' +
+        ED_KEY_LENGTH[trad.name] + ' bytes; this one is ' +
+        raw.length + '.');
   }
-  var parts = parsed.result.valueBlock.value || [];
-  if (parts.length < 2) {
-    log.debug("Leaving ecScalarFromDer(). Too few fields.");
-    throw new Error('An ECPrivateKey has at least a version and a key.');
+  var key;
+  try {
+    key = trad.kind === 'ec'
+      ? nodeCrypto.createPrivateKey({ key: raw, format: 'der',
+                                      type: 'sec1' })
+      : nodeCrypto.createPrivateKey({
+          key: Buffer.concat([ED_PKCS8_PREFIX[trad.name], raw]),
+          format: 'der', type: 'pkcs8' });
+  } catch (e) {
+    log.debug("Caught in tradPrivateKey(): " + ((e && e.message) || e));
+    log.debug("Leaving tradPrivateKey(). Not a key.");
+    throw new Error('The ' + (trad.kind === 'ec' ? 'ECDSA' : trad.name) +
+        ' half of this composite private key could not be read: ' +
+        ((e && e.message) || e));
   }
-  var raw = new Uint8Array(parts[1].valueBlock.valueHexView);
-  var want = TRAD_EC[trad.curve].fieldLen;
-  // RFC 5915 fixes the OCTET STRING at ceil(log2(n)/8) octets, so a short
-  // value is a producer that stripped a leading zero rather than a different
-  // key. Left-padding is the reading every other implementation takes.
-  if (raw.length < want) {
-    var padded = new Uint8Array(want);
-    padded.set(raw, want - raw.length);
-    raw = padded;
+  if (trad.kind === 'ec' &&
+      key.asymmetricKeyDetails.namedCurve !== NODE_CURVES[trad.curve]) {
+    log.debug("Leaving tradPrivateKey(). Wrong curve.");
+    throw new Error('The ECDSA half of this composite private key is not ' +
+        'on ' + trad.curve + '.');
   }
-  log.debug("Leaving ecScalarFromDer().");
-  return raw;
+  log.debug("Leaving tradPrivateKey().");
+  return key;
+}
+
+// The traditional public key in the composite's encoding, from a node key:
+// the uncompressed point 04 || x || y for ECDSA (section 4 keeps the 0x04),
+// the raw key for EdDSA.
+function tradPublicBytes(trad, keyObject) {
+  log.debug("Entering tradPublicBytes(). kind=" + trad.kind);
+  var jwk = nodeCrypto.createPublicKey(keyObject).export({ format: 'jwk' });
+  var out;
+  if (trad.kind === 'ec') {
+    var fieldLen = TRAD_EC[trad.curve].fieldLen;
+    out = concatBytes(new Uint8Array([0x04]),
+        fixedWidth(Buffer.from(jwk.x, 'base64url'), fieldLen),
+        fixedWidth(Buffer.from(jwk.y, 'base64url'), fieldLen));
+  } else {
+    out = new Uint8Array(Buffer.from(jwk.x, 'base64url'));
+  }
+  log.debug("Leaving tradPublicBytes().");
+  return out;
+}
+
+// A JWK coordinate or scalar is the field's width already (RFC 7518 section
+// 6.2.1.2); padding is for a producer that dropped a leading zero.
+function fixedWidth(raw, length) {
+  log.debug("Entering fixedWidth().");
+  var value = asBytes(raw);
+  if (value.length >= length) {
+    log.debug("Leaving fixedWidth().");
+    return value;
+  }
+  var out = new Uint8Array(length);
+  out.set(value, length - value.length);
+  log.debug("Leaving fixedWidth(). Padded.");
+  return out;
+}
+
+// OpenSSL makes a traditional key pair on libuv's thread pool and answers
+// the private KeyObject.
+function generateTradKey(trad) {
+  log.debug("Entering generateTradKey(). kind=" + trad.kind);
+  log.debug("Leaving generateTradKey(). Asking OpenSSL.");
+  return new Promise(function (resolve, reject) {
+    nodeCrypto.generateKeyPair(
+      trad.kind === 'ec' ? 'ec' : trad.name.toLowerCase(),
+      trad.kind === 'ec' ? { namedCurve: NODE_CURVES[trad.curve] } : {},
+      function (err, publicKey, privateKey) {
+        if (err) {
+          log.debug("Caught in generateTradKey(): " +
+              ((err && err.message) || err));
+          reject(err);
+          return;
+        }
+        resolve(privateKey);
+      });
+  });
+}
+
+// OpenSSL signs M' on libuv's thread pool: ECDSA over the section's hash of
+// M', as a DER Ecdsa-Sig-Value (draft section 4); EdDSA pure, with no
+// pre-hash and an empty context, so its hash is null.
+function signTrad(trad, keyObject, mPrime) {
+  log.debug("Entering signTrad(). kind=" + trad.kind);
+  log.debug("Leaving signTrad(). Asking OpenSSL.");
+  return new Promise(function (resolve, reject) {
+    nodeCrypto.sign(trad.kind === 'ec' ? nodeHashOf(trad.sigHash) : null,
+      Buffer.from(mPrime),
+      trad.kind === 'ec' ? { key: keyObject, dsaEncoding: 'der' }
+        : keyObject,
+      function (err, signature) {
+        if (err) {
+          log.debug("Caught in signTrad(): " +
+              ((err && err.message) || err));
+          reject(err);
+          return;
+        }
+        resolve(new Uint8Array(signature));
+      });
+  });
 }
 
 // The RSA halves are lifted straight out of the standard containers: an SPKI's
@@ -824,16 +945,16 @@ async function generateCompositeKeyPair(cfg) {
   var mldsaPub = pqc.signatureAlg(cfg.mldsa).prim.keygen(seed).publicKey;
   var tradPub;
   var tradSk;
-  if (cfg.trad.kind === 'ec') {
-    var info = TRAD_EC[cfg.trad.curve];
-    var scalar = info.curve.utils.randomPrivateKey();
-    tradSk = ecPrivateKeyDer(cfg.trad, scalar);
-    tradPub = asBytes(info.curve.getPublicKey(scalar, false));
-  } else if (cfg.trad.kind === 'ed') {
-    var edCurve = cfg.trad.name === 'Ed448' ? ed448 : ed25519;
-    var edPriv = edCurve.utils.randomPrivateKey();
-    tradSk = asBytes(edPriv);
-    tradPub = asBytes(edCurve.getPublicKey(edPriv));
+  if (cfg.trad.kind === 'ec' || cfg.trad.kind === 'ed') {
+    // OpenSSL makes the pair (ASVS 5.0.0 11.2.4); the composite keeps the
+    // scalar, or the EdDSA key, in its own encoding.
+    var made = await generateTradKey(cfg.trad);
+    var secret = Buffer.from(made.export({ format: 'jwk' }).d, 'base64url');
+    tradSk = cfg.trad.kind === 'ec'
+      ? ecPrivateKeyDer(cfg.trad, fixedWidth(secret,
+          TRAD_EC[cfg.trad.curve].fieldLen))
+      : new Uint8Array(secret);
+    tradPub = tradPublicBytes(cfg.trad, made);
   } else {
     var pair = await crypto.subtle.generateKey({
       name: cfg.trad.pss ? 'RSA-PSS' : 'RSASSA-PKCS1-v1_5',
@@ -911,37 +1032,12 @@ function compositeMessage(cfg, message) {
 }
 
 // ---------------------------------------------------------------------------
-// An Ecdsa-Sig-Value: SEQUENCE { INTEGER r, INTEGER s }, minimally encoded.
-//
-// @noble/curves 1.4.0's toDERRawBytes() writes the SEQUENCE length as one
-// byte, and its verifier refuses a length whose high bit is set. P-521's
-// r and s are 66 octets, so the signature is always past 127 bytes and that
-// encoding is not DER. OpenSSL re-encodes what it parsed and compares the
-// bytes, and refuses every one. The scalar arithmetic stays on the library.
-// This is the same minimal-integer rule x509.js uses for a certificate
-// signature. Requiring that file from here is a cycle: it requires this one.
+// An Ecdsa-Sig-Value: SEQUENCE { INTEGER r, INTEGER s }, minimally encoded,
+// READ for the verifier below. Writing one is OpenSSL's since 2026-11-30
+// (`signComposite()`); until then @noble/curves 1.4.0 signed and this file
+// wrote the DER, because that release writes the SEQUENCE length as one
+// byte and a P-521 signature is always past 127 bytes (#445).
 // ---------------------------------------------------------------------------
-function bigIntToFixed(value, length) {
-  log.debug("Entering bigIntToFixed().");
-  var hex = value.toString(16);
-  if (hex.length % 2) {
-    hex = '0' + hex;
-  }
-  if (hex.length / 2 > length) {
-    log.debug("Leaving bigIntToFixed(). Wider than the field.");
-    throw new Error('An ECDSA component does not fit its curve.');
-  }
-  var out = new Uint8Array(length);
-  var rawLen = hex.length / 2;
-  var i;
-  for (i = 0; i < rawLen; i++) {
-    out[length - rawLen + i] =
-        parseInt(hex.substring(i * 2, i * 2 + 2), 16);
-  }
-  log.debug("Leaving bigIntToFixed().");
-  return out;
-}
-
 function bytesToBigInt(raw) {
   log.debug("Entering bytesToBigInt().");
   var hex = '';
@@ -951,43 +1047,6 @@ function bytesToBigInt(raw) {
   }
   var out = hex.length ? BigInt('0x' + hex) : BigInt(0);
   log.debug("Leaving bytesToBigInt().");
-  return out;
-}
-
-function minimalDerInteger(raw) {
-  log.debug("Entering minimalDerInteger().");
-  var start = 0;
-  while (start + 1 < raw.length && raw[start] === 0 &&
-         (raw[start + 1] & 0x80) === 0) {
-    start = start + 1;
-  }
-  var trimmed = raw.slice(start);
-  if (trimmed.length === 0) {
-    trimmed = new Uint8Array([0]);
-  }
-  if ((trimmed[0] & 0x80) !== 0) {
-    var padded = new Uint8Array(trimmed.length + 1);
-    padded.set(trimmed, 1);
-    trimmed = padded;
-  }
-  log.debug("Leaving minimalDerInteger().");
-  return trimmed;
-}
-
-function derInteger(value, fieldLen) {
-  log.debug("Entering derInteger().");
-  var trimmed = minimalDerInteger(bigIntToFixed(value, fieldLen));
-  var out = new asn1js.Integer({ valueHex: bufferOf(trimmed) });
-  log.debug("Leaving derInteger().");
-  return out;
-}
-
-function ecdsaDerFromRs(r, s, fieldLen) {
-  log.debug("Entering ecdsaDerFromRs().");
-  var out = derOf(new asn1js.Sequence({
-    value: [derInteger(r, fieldLen), derInteger(s, fieldLen)]
-  }));
-  log.debug("Leaving ecdsaDerFromRs().");
   return out;
 }
 
@@ -1102,15 +1161,10 @@ async function signComposite(cfg, message, priv) {
   // attack the second use of the label exists to stop.
   var mldsaSig = entry.sign(mPrime, mldsaSk, { context: strBytes(cfg.label) });
   var tradSig;
-  if (cfg.trad.kind === 'ec') {
-    var info = TRAD_EC[cfg.trad.curve];
-    var digest = hashFn(cfg.trad.sigHash)(mPrime);
-    var signed = info.curve.sign(digest,
-        ecScalarFromDer(cfg.trad, halves.trad));
-    tradSig = ecdsaDerFromRs(signed.r, signed.s, info.fieldLen);
-  } else if (cfg.trad.kind === 'ed') {
-    var edCurve = cfg.trad.name === 'Ed448' ? ed448 : ed25519;
-    tradSig = asBytes(edCurve.sign(mPrime, halves.trad));
+  if (cfg.trad.kind === 'ec' || cfg.trad.kind === 'ed') {
+    // OpenSSL signs (ASVS 5.0.0 11.2.4), where @noble/curves did.
+    tradSig = await signTrad(cfg.trad,
+        tradPrivateKey(cfg.trad, halves.trad), mPrime);
   } else {
     var key = await crypto.subtle.importKey('pkcs8',
         bufferOf(rsaPkcs8FromPrivateKeyDer(halves.trad)),
@@ -1243,13 +1297,10 @@ function publicFromPrivate(algId, priv) {
   var mldsaPub = pqc.signatureAlg(cfg.mldsa).prim.keygen(halves.seed)
       .publicKey;
   var tradPub;
-  if (cfg.trad.kind === 'ec') {
-    var info = TRAD_EC[cfg.trad.curve];
-    tradPub = asBytes(info.curve.getPublicKey(
-        ecScalarFromDer(cfg.trad, halves.trad), false));
-  } else if (cfg.trad.kind === 'ed') {
-    var edCurve = cfg.trad.name === 'Ed448' ? ed448 : ed25519;
-    tradPub = asBytes(edCurve.getPublicKey(halves.trad));
+  if (cfg.trad.kind === 'ec' || cfg.trad.kind === 'ed') {
+    // OpenSSL derives the public key (ASVS 5.0.0 11.2.4).
+    tradPub = tradPublicBytes(cfg.trad,
+        tradPrivateKey(cfg.trad, halves.trad));
   } else {
     // An RSAPrivateKey carries the modulus and the public exponent as its
     // second and third fields, which is the whole of an RSAPublicKey — so the

@@ -23231,7 +23231,11 @@ server.modifyDN('', function (req, res, next) {
     if (nameBefore && nameAfter && nameBefore !== nameAfter) {
       stats.renameIdentity(nameBefore, nameAfter);
     }
-    noteAccountChange('updated', stored.dn, before, attributeSnapshot(stored));
+    // `renamed`: the person is told their sign-in name moved (ASVS 5.0.0
+    // 6.3.7, `noteCredentialAttributes()`), at the entry's address after
+    // the rename, even where the old `uid` was kept beside the new one.
+    noteAccountChange('updated', stored.dn, before, attributeSnapshot(stored),
+                      { renamed: true });
   } else if (groupRuleFor(stored)) {
     // A group renamed: every member's claim names it by the name that moved.
     noteMembershipChange(stored.dn, before, stored.attributes,
@@ -29134,7 +29138,21 @@ const CREDENTIAL_ATTRIBUTES = [
     names: ['stscertificatebinding', 'stspivcarduuid'] },
   { kind: 'smime',
     names: ['usersmimecertificate', 'usersmimecertificate;binary'] },
-  { kind: 'openpgp', names: ['stsopenpgpfingerprint'], replaces: true }
+  { kind: 'openpgp', names: ['stsopenpgpfingerprint'], replaces: true },
+  // THE NAMES A PERSON SIGNS IN WITH (ASVS 5.0.0 6.3.7, 2026-11-30): a
+  // username changed — a rename (modifyDN) or a `uid` replaced — and the
+  // other sign-in names (`stsPseudonym`, #644, which the portal and
+  // `set-pseudonyms` write through `writePseudonyms()`). Not credentials,
+  // and the same notice, because a person whose sign-in name moved without
+  // them must hear of it as they would of a key. A `uid` only ADDED is no
+  // rename (a sign-in folding a name onto a certificate's entry adds one),
+  // so it is told only where a value went (`needsRemoval`) or the write was
+  // a rename (`options.renamed`). The username line names the old and the
+  // new names, which the person knows; a sign-in name is never named, since
+  // the line goes to whatever address the entry holds.
+  { kind: 'username', names: ['uid'], replaces: true, needsRemoval: true,
+    labelled: true },
+  { kind: 'sign-in-names', names: ['stspseudonym'] }
 ];
 
 /**
@@ -29173,15 +29191,23 @@ function noteCredentialAttributes(dn, before, after, options) {
     const removed = was.filter(function (v) {
       return now.indexOf(v) < 0;
     });
+    if (held.needsRemoval && !removed.length &&
+        !(options && options.renamed && added.length)) {
+      return;
+    }
+    const label = held.labelled
+      ? (removed.length ? removed.join(', ') + ' \u2192 ' : '') +
+        added.join(', ')
+      : '';
     if (held.replaces && added.length && removed.length) {
-      lines.push({ kind: held.kind, change: 'changed' });
+      lines.push({ kind: held.kind, change: 'changed', label: label });
       return;
     }
     added.forEach(function () {
-      lines.push({ kind: held.kind, change: 'added' });
+      lines.push({ kind: held.kind, change: 'added', label: label });
     });
     removed.forEach(function () {
-      lines.push({ kind: held.kind, change: 'removed' });
+      lines.push({ kind: held.kind, change: 'removed', label: label });
     });
   });
   if (!lines.length) {
@@ -29210,7 +29236,8 @@ function noteCredentialAttributes(dn, before, after, options) {
       uses.batch(function () {
         lines.forEach(function (line) {
           uses.credentialChanged({ username: username, kind: line.kind,
-                                   change: line.change, label: '',
+                                   change: line.change,
+                                   label: line.label || '',
                                    by: self ? 'user' : 'admin' });
         });
       });
