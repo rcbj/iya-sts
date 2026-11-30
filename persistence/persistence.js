@@ -2081,22 +2081,29 @@ function flush() {
   // dropped them for good (STS-STORE-0042/0072: a new realm's role groups,
   // in hundreds of realms of the full run on 086c421b). So every realm about
   // to be written has its key made now, and the wait below commits it first.
-  const sealedRealms = new Set();
+  // AND ENOUGH ENCRYPTIONS RESERVED UNDER EACH (ASVS 5.0.0 11.3.4): the
+  // number of entries a realm is about to seal, asked for in the key's row,
+  // which the same wait lands.
+  const sealedRealms = new Map();
   if (changes) {
     changes.upserts.forEach(function (row) {
-      sealedRealms.add(row.realm);
+      sealedRealms.set(row.realm, (sealedRealms.get(row.realm) || 0) + 1);
     });
   }
   if (windowWrites) {
     windowed.upserts.forEach(function (row) {
-      sealedRealms.add(row.realm);
+      sealedRealms.set(row.realm, (sealedRealms.get(row.realm) || 0) + 1);
     });
   }
   if (sealedRealms.size && typeof driver.entryCodec === 'function') {
     try {
       const codec = driver.entryCodec();
       if (codec && typeof codec.prepareKeys === 'function') {
-        codec.prepareKeys(Array.from(sealedRealms));
+        const counts = new Map();
+        sealedRealms.forEach(function (n, realmId) {
+          counts.set(String(realmId), n);
+        });
+        codec.prepareKeys(Array.from(sealedRealms.keys()), counts);
       }
     } catch (e) {
       // The seal inside the write asks again and reports there.

@@ -223,6 +223,14 @@
     "en": "a4d23163545ebff6",
     "text": "Roterar varje lagrad datakrypteringsnyckel nu — eller en sfärs, eller en klass; nycklarna de ersätter fortsätter att öppna det de förseglade tills det har förseglats om."
   },
+  "sched.jobs.keys.data-key-usage-rotate.title": {
+    "en": "7ecb1bd6aebb9b24",
+    "text": "Rotation av datakrypteringsnycklar efter användning"
+  },
+  "sched.jobs.keys.data-key-usage-rotate.describe": {
+    "en": "175a22aa7755a97e",
+    "text": "Ger varje AES-GCM-datakrypteringsnyckel som har tre fjärdedelar av keys.dataKeyMaxEncryptions reserverade en efterträdare, innan dess krypteringar når den gräns NIST SP 800-38D sätter för slumpmässiga IV; köas så snart en reservation passerar den gränsen och körs dessutom varje timme."
+  },
   "sched.jobs.keys.encryption-key-rotate.title": {
     "en": "519aa9c557fa082b",
     "text": "Rotation av nycklar för dekryptering av begäranden"

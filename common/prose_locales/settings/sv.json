@@ -2419,6 +2419,22 @@
     "en": "d27fba1d0f0e1c96",
     "text": "Hur länge en roterad datakrypteringsnyckel publiceras innan värden förseglas under den, så att varje process och varje nod har den innan något som förseglats under den läses. Sänk det bara där lagrets ändringslogg når varje process snabbare."
   },
+  "keys.dataKeyMaxEncryptions|label": {
+    "en": "2f91dab18ffaac76",
+    "text": "Högsta antal krypteringar under en AES-GCM-datakrypteringsnyckel"
+  },
+  "keys.dataKeyMaxEncryptions|description": {
+    "en": "deef2d4adb9d01d2",
+    "text": "Hur många värden en AES-GCM-datakrypteringsnyckel får försegla. Slumpmässiga 96-bitars IV är säkra för högst 2^32 krypteringar under en nyckel (NIST SP 800-38D avsnitt 8.3), så standardvärdet är hälften av det, 2^31, och inställningen kan inte höjas över 2^32 minus 2^24, utrymmet för de få värden en process får försegla medan dess nästa reservation är på väg. Varje process räknar ur block av krypteringar som den reserverar i lagret, så räkningen gäller över processer och noder. En rotation begärs när tre fjärdedelar av gränsen är reserverade, och efter gränsen avvisas en försegling (STS-KEYS-0245) i stället för att göras. Det finns inget obegränsat värde. AES-SIV-nycklar begränsas inte här: SIV är motståndskraftigt mot felanvändning."
+  },
+  "keys.dataKeyEncryptionBlock|label": {
+    "en": "0d8d43c5171db28d",
+    "text": "Krypteringar som en process reserverar åt gången"
+  },
+  "keys.dataKeyEncryptionBlock|description": {
+    "en": "bf38349e62256a79",
+    "text": "Hur många krypteringar under en datakrypteringsnyckel en process reserverar i lagret åt gången, mot keys.dataKeyMaxEncryptions. Ett större block ger färre skrivningar av datanyckelns rad; det en process reserverade och inte använde räknas som använt. Aldrig mer än en sextiofjärdedel av gränsen reserveras åt gången."
+  },
   "keys.dataKeyRetireAfterDays|label": {
     "en": "06889c14ac9aa128",
     "text": "Behåll en ersatt datakrypteringsnyckel minst (dagar)"

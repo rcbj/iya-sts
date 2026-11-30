@@ -223,6 +223,14 @@
     "en": "a4d23163545ebff6",
     "text": "Rotiert jetzt jeden gespeicherten Datenverschlüsselungsschlüssel — oder die eines Vertrauensbereichs oder die einer Klasse; die Schlüssel, die sie ersetzen, öffnen weiter, was sie versiegelt haben, bis es neu versiegelt ist."
   },
+  "sched.jobs.keys.data-key-usage-rotate.title": {
+    "en": "7ecb1bd6aebb9b24",
+    "text": "Rotation der Datenverschlüsselungsschlüssel nach Verwendung"
+  },
+  "sched.jobs.keys.data-key-usage-rotate.describe": {
+    "en": "175a22aa7755a97e",
+    "text": "Gibt jedem AES-GCM-Datenverschlüsselungsschlüssel, für den drei Viertel von keys.dataKeyMaxEncryptions reserviert sind, einen Nachfolger, bevor seine Verschlüsselungen die Grenze erreichen, die NIST SP 800-38D für zufällige IVs setzt; eingeplant, sobald eine Reservierung diese Marke überschreitet, und zusätzlich stündlich ausgeführt."
+  },
   "sched.jobs.keys.encryption-key-rotate.title": {
     "en": "519aa9c557fa082b",
     "text": "Rotation der Anfrage-Entschlüsselungsschlüssel"

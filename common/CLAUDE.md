@@ -8026,6 +8026,51 @@ built at 23b-ii beside the signing rotation. What a maintainer needs:
     re-encryption job re-seals what the index finds and destroys nothing,
     and the count job records nothing.
 
+### Encryptions per data key (ASVS 5.0.0 11.3.4, #2321, 2026-11-30)
+
+**AES-GCM with a random 96-bit IV is bounded at 2^32 invocations per key
+(NIST SP 800-38D 8.3), and rcbj asked for the data keys to be rotated on use
+as well as age.** `keystore.js`'s *ENCRYPTIONS PER DATA KEY* block is the
+argument; what a maintainer needs:
+
+* **THE COUNT IS A MEMBER OF THE KEY'S OWN DATA-KEY ROW, `reserved`, ADDED TO
+  UNDER THE ROW'S LOCK.** No new table and no schema change: `writeDekRow()`'s
+  merge (`mergeKeys()`, `FOR UPDATE`) reads the stored total and writes it
+  plus what this process asks (`asksOf()`, `applyAsks()`), so blocks never
+  overlap and none is lost; the grant is the block `(stored, stored + ask]`
+  (`grantAsks()`). A store with no merge (`ldif`) has one process. The row's
+  change replicates as every data-key row does, and `adoptDekRow()` and
+  `unionDekRows()` only ever raise `reserved`. **A `cluster_counters` advance
+  was the obvious primitive and is not one**: it is a raise-to, not an add,
+  so two processes reserving from one reading would overlap and undercount.
+* **A SEAL TAKES ONE ENCRYPTION FROM WHAT THIS PROCESS HOLDS**
+  (`sealingDek()`, in `seal()`, `sealRow()` and `reseal()`): a block (the
+  creator of a key holds its first), else an advance of at most 64 (or a
+  sixty-fourth of the bound) charged to the next reservation; otherwise it is
+  refused, `STS-KEYS-0245`, and `seal()` answers null with
+  `sealWasRefused()` true. **A refusal must not lose a value**: the minted
+  flush puts the key back on the journal and asks for a flush once the
+  reservation lands (`deferredForEncryptions()`, a promise, never a timer);
+  `directory_codec.sealAttributes()` THROWS, so the directory write fails
+  whole and is retried. The directory flush, the bulk import, a cell
+  conversion and the re-encryption pass reserve what they are about to seal
+  first (`ensureDek()`'s `count`, `reserveEncryptions()`,
+  `reserveForSlots()`). A new bulk sealer owes the same.
+* **THE ROTATION IS THE SCHEDULER'S**: past three quarters of the bound the
+  reserving process queues `keys.data-key-usage-rotate` through
+  `requestRun()` (one queued run whatever asks, lazily required, because
+  `data_key_rotation.ts` requires `helpers`, which requires the keystore),
+  and the job also runs hourly. It is on wherever data keys are stored,
+  whatever `keys.dataKeyRotationDays` says.
+* **A DERIVED KEY** is counted in its process, which seals under the shared
+  one only its share (the bound over the processes that could derive it) and
+  then under one derived for it alone: the id's context gains a generation and
+  the process's tag, and `dekFor()` derives it from the id. `chooseActive()`
+  never picks a derived key; `derivedHere` is this process's.
+* **AES-SIV keys and the digest key are not bound** (`usageBounded()`).
+
+`tests/data_key_usage.js` holds it.
+
 ### WHAT THE CONSOLE AND THE API SHOW AND DO (#391 P5)
 
 rcbj's P5 list: the KEK provider (never the key), every DEK's id, scope,

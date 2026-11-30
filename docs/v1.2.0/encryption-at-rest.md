@@ -322,6 +322,46 @@ runs daily. Run it now with **Count now** or
 so the page shows the last count and when it was taken; a key not yet counted
 shows `—`. Only the PostgreSQL store can count.
 
+### Encryptions per data key
+
+AES-256-GCM with a random 96-bit IV is safe for at most 2^32 encryptions
+under one key (NIST SP 800-38D, section 8.3). The service counts every
+encryption under each AES-GCM data key and rotates the key before that
+bound, as well as by age.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `keys.dataKeyMaxEncryptions` | 2147483648 (2^31) | The most encryptions one AES-GCM data key may make. At most 2^32 less 2^24 (room for the advance below); there is no unlimited value. |
+| `keys.dataKeyEncryptionBlock` | 16384 | How many encryptions a process reserves at a time. Never more than a sixty-fourth of the bound. |
+
+1. **The count is shared.** A process reserves a block of encryptions in
+   the key's row of the key table, under the row's lock, and seals only
+   inside the blocks it holds. Every process and every node counts against
+   the same total. A process asks for its next block when half of its block
+   is left, so sealing rarely waits.
+2. **The key is rotated at three quarters of the bound.** The process that
+   reserves past that mark queues the scheduler job
+   `keys.data-key-usage-rotate`, which also runs every hour. The rotation is
+   the same as any other: the new key is published, used
+   `keys.dataKeyActivationLeadSeconds` later, and the re-encryption job moves
+   what the old key sealed. This happens even when `keys.dataKeyRotationDays`
+   is 0.
+3. **Past the bound, a seal is refused.** A value is never sealed beyond what
+   a process has reserved, apart from a small advance (at most 64 encryptions
+   a key) while its next reservation is on its way, which is charged to that
+   reservation. If the store cannot be reached, the process seals nothing more
+   under that key and logs `STS-KEYS-0245`. A row of minted state waits for
+   the next write; a directory write fails and is retried.
+4. **AES-SIV keys are not counted.** AES-SIV is safe when a nonce repeats.
+
+The **Encryptions** column on **Monitoring → Encryption**, and
+`dataKeys.keys[].encryptions` and `maxEncryptions` in
+`GET /admin-api/encryption`, show how many encryptions every process has
+reserved under each key, out of its bound. A key made before this release
+starts its count at zero. Where data keys are derived per run (development
+mode), each process counts its own encryptions, and moves to a key of its own
+when it reaches its share.
+
 ### Rotating the key-encryption key
 
 Rotating the key-encryption key **re-wraps** the data keys; it does not

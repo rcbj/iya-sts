@@ -5323,6 +5323,41 @@ const SETTINGS = [
                  'read. Lower it only where the store\'s change log reaches ' +
                  'every process faster.' },
 
+  // THE NUMBER OF ENCRYPTIONS A DATA KEY MAY MAKE (ASVS 5.0.0 11.3.4).
+  // AES-GCM with a random 96-bit IV is bounded at 2^32 invocations per key
+  // (NIST SP 800-38D section 8.3); `common/keystore.js` counts every
+  // encryption under a stored AES-GCM data key, each process from blocks it
+  // reserves in the key's own data-key row, and the key is rotated before
+  // the bound. See *Encryptions per data key* in `common/CLAUDE.md`.
+  { key: 'keys.dataKeyMaxEncryptions', group: 'Key material',
+    label: 'Most encryptions under one AES-GCM data encryption key',
+    env: 'STS_KEYS_DATA_KEY_MAX_ENCRYPTIONS', type: 'int', min: 1,
+    max: 4278190080, dflt: 2147483648, runtime: true, perProcess: true,
+    description: 'How many values one AES-GCM data encryption key may seal. ' +
+                 'Random 96-bit IVs are safe for at most 2^32 encryptions ' +
+                 'under one key (NIST SP 800-38D section 8.3), so the ' +
+                 'default is half of that, 2^31, and this setting cannot be ' +
+                 'raised past 2^32 less 2^24, the room left for the few ' +
+                 'values a process may seal while its next reservation is ' +
+                 'on its way. Every process counts from blocks of ' +
+                 'encryptions it reserves in the store, so the count holds ' +
+                 'across processes and nodes. A rotation is asked for once ' +
+                 'three quarters of the bound are reserved, and past the ' +
+                 'bound a seal is refused (STS-KEYS-0245) rather than made. ' +
+                 'There is no unlimited value. AES-SIV keys are not bound ' +
+                 'here: SIV is misuse resistant.' },
+
+  { key: 'keys.dataKeyEncryptionBlock', group: 'Key material',
+    label: 'Encryptions a process reserves at a time',
+    env: 'STS_KEYS_DATA_KEY_ENCRYPTION_BLOCK', type: 'int', min: 1,
+    max: 1048576, dflt: 16384, runtime: true, perProcess: true,
+    description: 'How many encryptions under one data encryption key a ' +
+                 'process reserves in the store at once, against ' +
+                 'keys.dataKeyMaxEncryptions. A larger block is fewer writes ' +
+                 'of the data-key row; what a process reserved and did not ' +
+                 'use is counted as used. Never more than a sixty-fourth of ' +
+                 'the bound is reserved at once.' },
+
   { key: 'keys.dataKeyRetireAfterDays', group: 'Key material',
     label: 'Keep a replaced data encryption key at least (days)',
     env: 'STS_KEYS_DATA_KEY_RETIRE_AFTER_DAYS', type: 'int', min: 1,

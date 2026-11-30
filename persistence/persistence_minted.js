@@ -577,6 +577,38 @@ const observationalCount = cacheRegistry.register({
 let scheduler = null;
 let flushAsked = false;
 let requeuing = false;
+// A flush asked for once the keystore's encryption reservations land (ASVS
+// 5.0.0 11.3.4): at most one waiting at a time.
+let encryptionWait = null;
+
+// Asks for a flush once the data-key rows (and the reservations they carry)
+// have landed, for the rows a flush kept back because their data key had no
+// encryptions held here. One wait at a time; the next flush that meets the
+// same refusal waits again.
+function deferredForEncryptions(realmId) {
+  log.debug("Entering deferredForEncryptions(). realm=" + realmId);
+  // Only while a reservation is on its way: with none (the key's bound is
+  // spent and its successor not yet current) the rows wait for the next
+  // write, or asking at once would be a loop of flushes refused alike.
+  const arriving = !encryptionWait &&
+    typeof keystore.encryptionsArriving === 'function'
+    ? keystore.encryptionsArriving() : null;
+  if (!arriving) {
+    log.debug("Leaving deferredForEncryptions(). Nothing to wait for.");
+    return;
+  }
+  encryptionWait = Promise.resolve(arriving).then(function () {
+    encryptionWait = null;
+    if (scheduler && !stopped) {
+      flushAsked = scheduler() !== false;
+    }
+  }, function (e) {
+    log.debug("Caught in deferredForEncryptions(): " +
+              ((e && e.message) || e));
+    encryptionWait = null;
+  });
+  log.debug("Leaving deferredForEncryptions().");
+}
 
 // What /admin/persistence and GET /admin-api/persistence report.
 let lastWriteAt = null;
@@ -2187,6 +2219,22 @@ function rowsFrom(entries) {
       log.error(errorCodes.tag('STS-STORE-0020') +
                 'persistence: "' + handle + '" holds a value under "' +
                 key + '" that will not serialise: ' + e.message);
+    }
+    if (body === null && typeof keystore.sealWasRefused === 'function' &&
+        keystore.sealWasRefused()) {
+      // NO ENCRYPTIONS HELD UNDER THE DATA KEY (ASVS 5.0.0 11.3.4,
+      // STS-KEYS-0245, said by the keystore). The value is NOT dropped:
+      // the key goes back on the journal without asking for a flush, and
+      // the flush is asked for once the data-key rows the keystore is
+      // reserving through have landed — a promise, not a timer.
+      requeuing = true;
+      try {
+        note(handle, realmId, key);
+      } finally {
+        requeuing = false;
+      }
+      deferredForEncryptions(realmId);
+      return;
     }
     if (body === null) {
       unsealable++;

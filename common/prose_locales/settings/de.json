@@ -2419,6 +2419,22 @@
     "en": "d27fba1d0f0e1c96",
     "text": "Wie lange ein rotierter Datenverschlüsselungsschlüssel veröffentlicht wird, bevor Werte unter ihm versiegelt werden, sodass jeder Prozess und jeder Knoten ihn hält, bevor etwas gelesen wird, das unter ihm versiegelt ist. Verringern Sie ihn nur dort, wo das Änderungsprotokoll des Speichers jeden Prozess schneller erreicht."
   },
+  "keys.dataKeyMaxEncryptions|label": {
+    "en": "2f91dab18ffaac76",
+    "text": "Höchstzahl an Verschlüsselungen unter einem AES-GCM-Datenverschlüsselungsschlüssel"
+  },
+  "keys.dataKeyMaxEncryptions|description": {
+    "en": "deef2d4adb9d01d2",
+    "text": "Wie viele Werte ein AES-GCM-Datenverschlüsselungsschlüssel versiegeln darf. Zufällige 96-Bit-IVs sind für höchstens 2^32 Verschlüsselungen unter einem Schlüssel sicher (NIST SP 800-38D Abschnitt 8.3), daher ist der Standardwert die Hälfte davon, 2^31, und diese Einstellung kann nicht über 2^32 abzüglich 2^24 erhöht werden, den Spielraum für die wenigen Werte, die ein Prozess versiegeln darf, während seine nächste Reservierung unterwegs ist. Jeder Prozess zählt aus Blöcken von Verschlüsselungen, die er im Speicher reserviert, sodass die Zählung über Prozesse und Knoten hinweg gilt. Eine Rotation wird angefordert, sobald drei Viertel der Grenze reserviert sind, und jenseits der Grenze wird eine Versiegelung abgelehnt (STS-KEYS-0245), statt sie vorzunehmen. Es gibt keinen unbegrenzten Wert. AES-SIV-Schlüssel sind hier nicht begrenzt: SIV ist missbrauchsresistent."
+  },
+  "keys.dataKeyEncryptionBlock|label": {
+    "en": "0d8d43c5171db28d",
+    "text": "Verschlüsselungen, die ein Prozess auf einmal reserviert"
+  },
+  "keys.dataKeyEncryptionBlock|description": {
+    "en": "bf38349e62256a79",
+    "text": "Wie viele Verschlüsselungen unter einem Datenverschlüsselungsschlüssel ein Prozess auf einmal im Speicher reserviert, gegen keys.dataKeyMaxEncryptions. Ein größerer Block bedeutet weniger Schreibvorgänge der Datenschlüsselzeile; was ein Prozess reserviert und nicht verwendet hat, gilt als verwendet. Nie mehr als ein Vierundsechzigstel der Grenze wird auf einmal reserviert."
+  },
   "keys.dataKeyRetireAfterDays|label": {
     "en": "06889c14ac9aa128",
     "text": "Einen ersetzten Datenverschlüsselungsschlüssel mindestens behalten (Tage)"

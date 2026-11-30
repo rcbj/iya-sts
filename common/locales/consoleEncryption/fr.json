@@ -33,6 +33,7 @@
   "thUsedFrom": "Utilisée à partir de",
   "thAge": "Âge (jours)",
   "thValues": "Valeurs",
+  "thEncryptions": "Chiffrements",
   "thKeyId": "Identifiant de clé",
   "countedAt": "compté le {when}",
   "noDataKey": "Aucune clé de chiffrement de données n’est encore détenue : une clé est créée la première fois qu’une valeur de son domaine et de sa classe est scellée.",

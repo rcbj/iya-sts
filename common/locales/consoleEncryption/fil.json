@@ -33,6 +33,7 @@
   "thUsedFrom": "Ginagamit mula",
   "thAge": "Edad (araw)",
   "thValues": "Mga value",
+  "thEncryptions": "Mga encryption",
   "thKeyId": "Key id",
   "countedAt": "binilang noong {when}",
   "noDataKey": "Wala pang hawak na data encryption key: gagawa ng isa sa unang beses na may i-seal na value ng realm at klase nito.",

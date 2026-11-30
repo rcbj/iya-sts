@@ -2419,6 +2419,22 @@
     "en": "d27fba1d0f0e1c96",
     "text": "Pendant combien de temps une clé de chiffrement de données issue d’une rotation est publiée avant que des valeurs soient scellées sous elle, afin que chaque processus et chaque nœud la détienne avant que quoi que ce soit scellé sous elle soit lu. Ne l’abaissez que là où le journal des modifications du stockage atteint chaque processus plus rapidement."
   },
+  "keys.dataKeyMaxEncryptions|label": {
+    "en": "2f91dab18ffaac76",
+    "text": "Nombre maximal de chiffrements sous une clé de chiffrement de données AES-GCM"
+  },
+  "keys.dataKeyMaxEncryptions|description": {
+    "en": "deef2d4adb9d01d2",
+    "text": "Combien de valeurs une clé de chiffrement de données AES-GCM peut sceller. Des IV aléatoires de 96 bits sont sûrs pour au plus 2^32 chiffrements sous une clé (NIST SP 800-38D, section 8.3) ; la valeur par défaut en est donc la moitié, 2^31, et ce réglage ne peut pas dépasser 2^32 moins 2^24, la marge laissée aux quelques valeurs qu’un processus peut sceller pendant que sa réservation suivante est en route. Chaque processus compte à partir de blocs de chiffrements qu'il réserve dans le stockage, si bien que le décompte vaut pour tous les processus et tous les nœuds. Une rotation est demandée dès que les trois quarts de la limite sont réservés, et au-delà de la limite un scellement est refusé (STS-KEYS-0245) au lieu d'être fait. Il n'existe pas de valeur illimitée. Les clés AES-SIV ne sont pas limitées ici : SIV résiste aux mauvais usages."
+  },
+  "keys.dataKeyEncryptionBlock|label": {
+    "en": "0d8d43c5171db28d",
+    "text": "Chiffrements qu'un processus réserve à la fois"
+  },
+  "keys.dataKeyEncryptionBlock|description": {
+    "en": "bf38349e62256a79",
+    "text": "Combien de chiffrements sous une clé de chiffrement de données un processus réserve à la fois dans le stockage, sur keys.dataKeyMaxEncryptions. Un bloc plus grand réduit les écritures de la ligne de la clé de données ; ce qu'un processus a réservé sans l'utiliser est compté comme utilisé. Jamais plus d'un soixante-quatrième de la limite n'est réservé à la fois."
+  },
   "keys.dataKeyRetireAfterDays|label": {
     "en": "06889c14ac9aa128",
     "text": "Conservation minimale d’une clé de chiffrement de données remplacée (jours)"

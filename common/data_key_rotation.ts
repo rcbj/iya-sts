@@ -42,6 +42,19 @@
 //                                 counted at 0, none due — reads no sealed
 //                                 table at all (#623).
 //
+// AND ONE FOR USAGE (ASVS 5.0.0 11.3.4, 2026-11-30):
+//
+//   `keys.data-key-usage-rotate`  hourly, and queued by the keystore the
+//                                 moment a reservation takes a current
+//                                 AES-GCM key past three quarters of
+//                                 `keys.dataKeyMaxEncryptions`. Rotates every
+//                                 such key with no successor, exactly as the
+//                                 yearly rotation does (`keystore.js`,
+//                                 *ENCRYPTIONS PER DATA KEY*). On wherever
+//                                 data keys are stored, whatever
+//                                 `keys.dataKeyRotationDays` says: a bound on
+//                                 a key's use is not a schedule to turn off.
+//
 // AND TWO MORE SINCE P5:
 //
 //   `keys.data-key-count`         daily, and by hand. Counts the values
@@ -94,6 +107,8 @@ const ROTATE_NOW_JOB = 'keys.data-key-rotate-now';
  * The hourly re-encryption and destruction job's id.
  */
 const REENCRYPT_JOB = 'keys.data-key-reencrypt';
+// A key rotated before its encryptions reach their bound (ASVS 11.3.4).
+const USAGE_ROTATE_JOB = 'keys.data-key-usage-rotate';
 // What is sealed under each data key, counted once a day and by hand (#391 P5).
 const COUNT_JOB = 'keys.data-key-count';
 // The key-encryption key rotated in its key management service, by hand.
@@ -158,6 +173,10 @@ class DataKeyRotation {
    * The module's `REENCRYPT_JOB`.
    */
   static readonly REENCRYPT_JOB = REENCRYPT_JOB;
+  /**
+   * The module's `USAGE_ROTATE_JOB` (ASVS 5.0.0 11.3.4).
+   */
+  static readonly USAGE_ROTATE_JOB = USAGE_ROTATE_JOB;
   /**
    * The re-encryption job's interval while the directory's data-key index is
    * still being built (#618).
@@ -312,6 +331,62 @@ class DataKeyRotation {
                       'rotated by hand' };
   }
 
+  /**
+   * Rotates every current AES-GCM data key whose reserved encryptions have
+   * passed three quarters of `keys.dataKeyMaxEncryptions` and that has no
+   * successor (ASVS 5.0.0 11.3.4).
+   *
+   * @param ctx - the scheduler's run context
+   * @returns `{ rotated }`, the number of new DEKs
+   */
+  rotateUsageDue(ctx: Json): Json {
+    const { log, keystore } = this.deps;
+    log.debug("Entering DataKeyRotation.rotateUsageDue().");
+    const due: Json[] = keystore().usageDue();
+    let rotated: Json[] = [];
+    for (const one of due) {
+      const done = keystore().rotateDeks({ scope: one.scope, realm: one.realm,
+                                           cls: one.cls, reason: 'usage' });
+      if (done.ok) {
+        rotated = rotated.concat(done.rotated);
+      }
+    }
+    if (rotated.length) {
+      this.recordRotation(rotated, 'usage', '', ctx);
+    }
+    log.debug("Leaving DataKeyRotation.rotateUsageDue(). " + rotated.length +
+              ".");
+    return { rotated: rotated.length,
+             summary: rotated.length + ' data encryption key(s) rotated ' +
+                      'before their encryptions reached ' +
+                      'keys.dataKeyMaxEncryptions' };
+  }
+
+  /**
+   * Queues a run of `keys.data-key-usage-rotate` for a key the keystore saw
+   * pass its high-water mark: one queued run, whatever asks (the
+   * scheduler's "already queued" match), and the leader rotates.
+   *
+   * @param key - `{ id, scope, realm, cls, reserved, bound }`, for the log
+   * @returns the scheduler's answer
+   */
+  requestUsageRotation(key: Json): Json {
+    const { log, scheduler } = this.deps;
+    log.debug("Entering DataKeyRotation.requestUsageRotation().");
+    const off = this.offReason();
+    if (off) {
+      log.debug("Leaving DataKeyRotation.requestUsageRotation(). Off.");
+      return { ok: false, errorCode: 'STS-KEYS-0100', status: 400,
+               why: 'Nothing to rotate: ' + off + '.' };
+    }
+    const answer = scheduler().requestRun(USAGE_ROTATE_JOB, {
+      requestedBy: '', via: 'keys.dataKeyMaxEncryptions (' +
+        String((key && key.id) || '') + ')', channel: 'scheduler' });
+    log.debug("Leaving DataKeyRotation.requestUsageRotation(). " +
+              (answer.ok ? answer.runId : answer.why));
+    return answer;
+  }
+
   // One audit row per act, however many keys it moved; the ids and slots are
   // in the detail and never a key.
   private recordRotation(rotated: Json[], reason: string, by: string,
@@ -386,6 +461,12 @@ class DataKeyRotation {
                             'STS-KEYS-0099');
     }
     const superseded: Json[] = ks.supersededDeks();
+    // THE ENCRYPTIONS THE RE-SEAL MAKES, RESERVED FIRST (ASVS 5.0.0
+    // 11.3.4) under the current key of every slot it re-seals into: a seal
+    // past them is refused and its value waits for the next pass.
+    if (superseded.length && typeof ks.reserveForSlots === 'function') {
+      await ks.reserveForSlots(superseded);
+    }
     if (!superseded.length) {
       log.debug("Leaving DataKeyRotation.reencrypt(). Nothing superseded.");
       return { superseded: 0, ownRows: ownRows, resealed: 0, destroyed: 0,
@@ -948,6 +1029,9 @@ class DataKeyRotation {
   lifecycleView(): Json {
     const { log, config } = this.deps;
     log.debug("Entering DataKeyRotation.lifecycleView().");
+    const ks = this.deps.keystore();
+    const limits: Json = typeof ks.encryptionLimits === 'function'
+      ? ks.encryptionLimits() : {};
     const view = {
       on: this.offReason() === '',
       offReason: this.offReason(),
@@ -962,8 +1046,14 @@ class DataKeyRotation {
       countOffReason: this.countOffReason(),
       kekRotation: this.kekRotateOffReason() === '',
       kekRotationOffReason: this.kekRotateOffReason(),
-      jobs: [ROTATE_JOB, ROTATE_NOW_JOB, REENCRYPT_JOB, COUNT_JOB,
-             KEK_ROTATE_JOB, KEK_AGE_JOB]
+      // ASVS 5.0.0 11.3.4: how many encryptions one AES-GCM data key may
+      // make, how many a process reserves at once, and where a rotation is
+      // asked for.
+      maxEncryptions: Number(limits.maxEncryptions) || 0,
+      encryptionBlock: Number(limits.encryptionBlock) || 0,
+      usageRotationAt: Number(limits.highWater) || 0,
+      jobs: [ROTATE_JOB, ROTATE_NOW_JOB, USAGE_ROTATE_JOB, REENCRYPT_JOB,
+             COUNT_JOB, KEK_ROTATE_JOB, KEK_AGE_JOB]
     };
     log.debug("Leaving DataKeyRotation.lifecycleView().");
     return view;
@@ -1022,6 +1112,27 @@ class DataKeyRotation {
       },
       run: function (ctx: Json): Json {
         return self.rotateNow(ctx.params || {}, ctx);
+      }
+    });
+    s.register({
+      id: USAGE_ROTATE_JOB,
+      title: 'Data encryption key rotation by use',
+      describe: 'Gives every AES-GCM data encryption key that has three ' +
+                'quarters of keys.dataKeyMaxEncryptions reserved a ' +
+                'successor, before its encryptions reach the bound NIST SP ' +
+                '800-38D sets for random IVs; queued the moment a ' +
+                'reservation passes that mark, and run hourly besides.',
+      owner: 'common/data_key_rotation.ts',
+      kind: 'cluster', scope: 'service',
+      everyMs: function (): number {
+        return HOUR_MS;
+      },
+      off: function (): string {
+        return self.offReason();
+      },
+      manual: true,
+      run: function (ctx: Json): Json {
+        return self.rotateUsageDue(ctx);
       }
     });
     s.register({
@@ -1151,11 +1262,14 @@ export = {
   ROTATE_JOB: ROTATE_JOB,
   ROTATE_NOW_JOB: ROTATE_NOW_JOB,
   REENCRYPT_JOB: REENCRYPT_JOB,
+  USAGE_ROTATE_JOB: USAGE_ROTATE_JOB,
   KEK_AGE_JOB: KEK_AGE_JOB,
   offReason: slot.forward('offReason'),
   scheduleOffReason: slot.forward('scheduleOffReason'),
   rotateDue: slot.forward('rotateDue'),
   rotateNow: slot.forward('rotateNow'),
+  rotateUsageDue: slot.forward('rotateUsageDue'),
+  requestUsageRotation: slot.forward('requestUsageRotation'),
   reencrypt: slot.forward('reencrypt'),
   requestRotation: slot.forward('requestRotation'),
   requestReencryption: slot.forward('requestReencryption'),
