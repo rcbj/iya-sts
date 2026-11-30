@@ -324,7 +324,12 @@ passthrough and the PROXY protocol needs none of this
   ([Starting an activity](post-login-activities.md#starting-an-activity)).
 * **Moving to a post-quantum CA.** Rebuild the EST Issuing CA with an ML-DSA
   or SLH-DSA key on **Protocols → PKI**; `classical-issuer` then asks for new
-  certificates. The key on the card stays classical.
+  certificates. With `pivTarget` `reissue` (the default) the key the card
+  makes again is classical. With `rekey` the step asks for an ML-DSA or
+  SLH-DSA key in each signature slot (9a, 9c, 9e) whose key is still
+  classical, and does not ask for slot 9d, because a KEM cannot sign the
+  certificate request. A card that cannot make the key leaves the activity
+  due.
 
 **Outside cards.** Nothing is issued here, so nothing is re-issued. What a
 renewal costs depends on the binding method: nothing for `card-uuid` or

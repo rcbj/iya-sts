@@ -221,7 +221,7 @@
   "postLogin.mailSigned": "The signed challenge",
   "postLogin.mailRegisterButton": "Register the OpenPGP key",
   "postLogin.mailSmimeHeading": "A post-quantum S/MIME certificate",
-  "postLogin.mailSmimeHow": "Upload an S/MIME certificate whose key is ML-KEM and which names your address. This service does not issue one.",
+  "postLogin.mailSmimeHow": "Upload an S/MIME certificate whose key is ML-KEM and which names your address. The OpenPGP and S/MIME tab of the portal can issue one.",
   "postLogin.mailCertificate": "The certificate (PEM)",
   "postLogin.mailSmimeButton": "Upload the certificate",
   "postLogin.pivHeading": "Enrol new PIV certificates",

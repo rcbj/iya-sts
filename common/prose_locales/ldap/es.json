@@ -560,8 +560,8 @@
     "text": "Los valores de response_type que puede pedir este cliente — el response_types de RFC 7591 sección 2, de un registro o escrito por un administrador, cada valor un tipo de respuesta (\"code\", \"code id_token\"). El endpoint de autorización rechaza cualquier otro (unauthorized_client), en todos los modos; una lista vacía no restringe nada. Lo que el cliente ha pedido realmente es oauthResponseTypeObserved."
   },
   "applications.schema.attributes.oauthResponseMode.what": {
-    "en": "da78c92ade8f3875",
-    "text": "Los valores de response_mode que este cliente puede pedir — query, fragment, form_post y los jwt, query.jwt, fragment.jwt y form_post.jwt de JARM — escritos por un administrador. El endpoint de autorización rechaza cualquier otro (unauthorized_client), y una solicitud que no nombra ninguno queda sujeta al modo predeterminado de su tipo de respuesta (query para code, fragment para el resto), en todos los modos; una lista vacía no restringe nada más allá de response_modes_supported del servidor. Ningún miembro de RFC 7591 lo lleva, así que un registro no lo escribe."
+    "en": "659ffdc668be5a6b",
+    "text": "Los valores de response_mode que este cliente puede pedir — query, fragment, form_post y los jwt, query.jwt, fragment.jwt y form_post.jwt de JARM. Un cliente registrado, sembrado o creado con tipos de respuesta recibe los modos que estos necesitan: su modo predeterminado (query para code y none, fragment para el resto), form_post y el modo JARM de cada uno con jwt; un administrador puede cambiar la lista. El punto final de autorización rechaza cualquier otro (unauthorized_client), y una solicitud que no nombra ninguno se sujeta al modo predeterminado de su tipo de respuesta, en todos los modos; una lista vacía, que conserva todo cliente almacenado antes de esa derivación, no restringe nada más allá del response_modes_supported del servidor."
   },
   "applications.schema.attributes.oauthAllowedTokenResponseTypes.what": {
     "en": "6cd0b6407f668091",

@@ -6838,6 +6838,17 @@ class AdminActions {
           return one.errors[0];
         }) });
     }
+    // THE RESPONSE MODES GO LAST (ASVS 5.0.0 10.4.12): a change of
+    // `oauthResponseType` re-derives a derived `oauthResponseMode`
+    // (`applications.js`'s followDerivedResponseModes()), so the modes this
+    // save posts are written after it, against what the entry then holds.
+    const modesChange = changes.filter(function (change) {
+      return change.attribute === 'oauthResponseMode';
+    })[0];
+    if (modesChange) {
+      changes.splice(changes.indexOf(modesChange), 1);
+      changes.push(modesChange);
+    }
     const changed = [];
     const errors = [];
     // A METADATA DOCUMENT IN THE SAVE is consumed after every other field
@@ -6851,7 +6862,7 @@ class AdminActions {
         errors.push(name + ' cannot be edited here.');
         return;
       }
-      const current = valuesOf(entry.fields[name]);
+      let current = valuesOf(entry.fields[name]);
       const wanted = change.values;
       if (name === 'samlSpMetadata' && wanted.length === 1 &&
           !(current.length === 1 && current[0] === wanted[0])) {
@@ -6872,6 +6883,15 @@ class AdminActions {
         current.every(function (one) { return wanted.indexOf(one) >= 0; });
       if (same) {
         return;
+      }
+      // A response mode list the save CHANGED is the administrator's whole
+      // list: its removes and adds are worked out against the entry as the
+      // response types above left it, not as the form was drawn. One the
+      // save posted unchanged was returned above, so a list the response
+      // types re-derived is not put back.
+      if (name === 'oauthResponseMode') {
+        const now = applications.get(identifier);
+        current = valuesOf(now ? now.fields[name] : entry.fields[name]);
       }
       if (mode === 'set') {
         if (wanted.length > 1) {
