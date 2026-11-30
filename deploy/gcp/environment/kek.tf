@@ -13,7 +13,8 @@
 #           STS_KEYS_KEK_REF its resource name. THE KEY NEVER LEAVES THE KMS:
 #           the node asks Cloud KMS to wrap and unwrap each DEK, once per DEK
 #           at start, and no KEK bytes are ever in the process, a secret, the
-#           state or a backup. Rotation is the key's own schedule.
+#           state or a backup. Rotation is the key's own schedule, and the
+#           service's `keys.kek-age` job (the foundation's `kek_rotate`).
 #   secret  what #95 built: 32 random bytes in the Secret Manager secret
 #           `kek` (secrets.tf), read INTO the process through
 #           common/secrets.js's `gcp` provider. Anybody who can read that
@@ -25,7 +26,8 @@
 #
 # THE NODE'S RIGHTS ON THE KEY ARE THE FOUNDATION'S GRANT, not this stack's:
 # encrypt/decrypt and viewer (the service's getCryptoKey at start needs
-# cloudkms.cryptoKeys.get, which the encrypter role lacks), on that one key,
+# cloudkms.cryptoKeys.get, which the encrypter role lacks), and the rotator
+# role (a new version made primary), on that one key,
 # to every listed environment's node account — the deployer holds no IAM
 # administration role and cannot make the grant here. A 403 on that key at
 # start means the foundation predates #391: an administrator re-applies it.

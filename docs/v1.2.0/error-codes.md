@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6205** of them, in **58** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6215** of them, in **58** subsystems.
 
 ## Where a code appears
 
@@ -57,13 +57,13 @@ is an ordinary outcome.
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 36
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 90
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
-* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 208
-* [Certificate authority (`STS-PKI`)](#sts-pki) — 299
+* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 211
+* [Certificate authority (`STS-PKI`)](#sts-pki) — 303
 * [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 57
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 74
 * [EST (RFC 7030) (`STS-EST`)](#sts-est) — 30
 * [SCEP (RFC 8894) (`STS-SCEP`)](#sts-scep) — 48
-* [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 462
+* [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 465
 * [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 769
 * [SAML 2.0 and SAML 1.1 (`STS-SAML`)](#sts-saml) — 121
 * [WS-Trust (`STS-WSTRUST`)](#sts-wstrust) — 87
@@ -882,6 +882,9 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0217` | The keys.encryption-key-rotate job could not replace a realm's request-decryption keys (#2220): the key set could not be replaced (a newer generation was already held, or the store refused the write). The keys go on as they are and the next run tries again. | an error log line and a failure audit row; the scheduler run fails with this code |
 | `STS-KEYS-0218` | An observer of the certificate authority hierarchies threw when a hierarchy was set or dropped (#2292). The hierarchy is held as written; what the observer keeps in step with it (the TLS listeners' client CA names) may be behind until the next change. | a warning log line |
 | `STS-KEYS-0219` | The keys.kek-age job found the key-encryption key older than keys.kekMaxAgeDays, and this process cannot rotate it: the key is not in a key management service, or that service exposes no rotate. The key is unchanged. Logged once on that run (ASVS 5.0.0 13.3.4). | an error log line; the key is unchanged |
+| `STS-KEYS-0220` | The key-encryption key is an AWS KMS multi-region replica, and DescribeKey named no primary key (its ARN and region) to rotate it through or to ask its rotations. Nothing was rotated. | the rotation fails; keys.kek-age logs STS-KEYS-0219 or 0221 |
+| `STS-KEYS-0221` | The keys.kek-age job asked the key management service when the key-encryption key was last rotated (ListKeyRotations, the primary version's createTime, the current version's createdOn, Transit's latest version) and got no answer. The key is treated as due and rotated; a rotation made elsewhere may therefore be followed by a second one. | a warning log line; the rotation goes ahead |
+| `STS-KEYS-0222` | The keys.kek-age job asked the key management service whether it rotates the key-encryption key on its own schedule (AWS GetKeyRotationStatus, Key Vault's key rotation policy) and got no answer, commonly because the identity this service runs as may not read it. The schedule is treated as absent: a key that is due is rotated by this service. | a warning log line; the job goes on without the schedule |
 
 ## STS-PKI
 
@@ -1190,6 +1193,10 @@ Raised from: common/pki.js, common/pki_authoring.ts, common/pki_revocation.js, c
 | `STS-PKI-0310` | A CA certificate inside its renewal lead could not be renewed over the same key by the pki.ca-renew job (#2220): the encoder refused, or its parent could not sign. The CA goes on as it is and expires on its old date. | an error log line and a failure audit row; the scheduler run fails with this code |
 | `STS-PKI-0311` | A CA certificate renewal was refused because the renewed certificate's subject was not the subject it renews (#2220): a renewal must keep the name every child names as its issuer. | an error log line and a failure audit row; nothing is stored |
 | `STS-PKI-0312` | A dedicated credential signer's key family could not be moved on to its next generation by the scheduled rotation (#2220). The current key goes on signing. | an error log line and a failure audit row; the scheduler run fails with this code |
+| `STS-PKI-0313` | A certificate authority key could not be made in the HSM although pki.caKeysInHsm is `on` (ASVS 5.0.0 13.3.3): no PKCS#11 token is open in this process (keys.signingKeyToken), or the keystore does not persist, so every start would leave a new key in the token. Nothing is built. | an error log line; the CA build fails and nothing is stored |
+| `STS-PKI-0314` | A certificate authority key that would be made in the HSM was made in software instead (ASVS 5.0.0 13.3.3): it is a post-quantum or composite key, or the module offers no mechanism for its kind; or, once per process, a process with an HSM configured (keys.signingKeyToken) makes CA keys in software under `auto`, its token not open or its keystore not persisting. The PKI view shows where each CA key lives. | a warning log line; the CA is built with a software key |
+| `STS-PKI-0315` | A re-key of a certificate authority into the HSM was refused (ASVS 5.0.0 13.3.3): pki.caKeysInHsm does not resolve on in this process (no HSM is configured, the keystore does not persist, or the setting is off), so a new key would be made in software. | the caller's refusal: /admin-api HTTP 400 with {ok:false, errors} |
+| `STS-PKI-0316` | A re-key of a certificate authority into the HSM named no CA that can be re-keyed (ASVS 5.0.0 13.3.3): the tier is not root, intermediate or issuing, the CA is not built, it was imported (its key is the operator's), its key is already in the HSM, or its algorithm is one the HSM cannot hold. | the caller's refusal: /admin-api HTTP 400 with {ok:false, errors} |
 
 ## STS-ENROLL
 
@@ -1628,7 +1635,7 @@ Raised from: authn/, common/credentials.ts, common/totp.ts, common/backup_codes.
 | `STS-AUTHN-0203` | An account was disabled and ending what the person held (the global logout) failed; the lock stands and every door refuses them. | none — logged; the disable's reply says what failed |
 | `STS-AUTHN-0204` | A sign-in that demands a security key (a WS-Federation HardwareToken wauth, or OAuth acr_values naming only key aliases) was answered with something else — a one-time code, a recovery code — or the account holds a second factor and no key to present. | HTTP 400 invalid_request, or the sign-in screen again |
 | `STS-AUTHN-0205` | The product-mode bootstrap was given a password through admin.bootstrapPassword that the password policy refuses, so no bootstrap account was created and nobody can sign in. It is NOT replaced with a generated one: the operator set it so that the only way in would not be in a log, and generating one would put a working credential there and leave theirs not working. | none — logged, and the service starts with nobody able to sign in |
-| `STS-AUTHN-0206` | Product mode: a passwordless sign-in named a person who holds no passkey (until #1135, none in the primary role), and the sign-in screen does not enrol one — enrolling there would give the account to whoever claimed the name first. A passkey is added on /portal/keys, by an activation link or by an operator. Development enrols on first use (mode.enrolsKeysOnFirstUse()). | none — the sign-in screen is drawn again with the reason |
+| `STS-AUTHN-0206` | Product mode: a passwordless sign-in named a person who holds no passkey (until #1135, none in the primary role), or a name nobody has, and the sign-in screen does not enrol one — enrolling there would give the account to whoever claimed the name first. Since 2026-11-30 (ASVS 5.0.0 6.3.8) the browser is not told: it is shown a decoy assertion ceremony (credential ids derived from the name), and this code is recorded when the decoy step is answered — a declined ceremony, an assertion or a recovery code, refused as a holder's failed passkey is. A passkey is added on /portal/keys, by an activation link or by an operator. Development enrols on first use (mode.enrolsKeysOnFirstUse()). | none — the passkey step's page again (HTTP 400 from /authn-api), in the sentence any refused passkey gets |
 | `STS-AUTHN-0207` | A hosted surface (the console, the portal or the embedded debugger) could not get the key it signs its private_key_jwt client assertion with: this realm has no certificate authority to issue one, the issue failed, or the key could not be written onto the surface's application entry. The surface cannot authenticate at the token endpoint, so the sign-in or renewal stops (#138). | RFC 7523 section 2.2; OIDC Core section 9 |
 | `STS-AUTHN-0208` | A hosted surface's key was being issued by another process, and neither the key nor an answer from the claim store arrived in time; the sign-in or renewal stops rather than issuing a second key (#138). Since #296 the claim is released when an issuance ends, so this means the issuer is still at work or the store cannot be asked. | none — a refusal of this service's own |
 | `STS-AUTHN-0209` | A hosted surface's application entry declares a token endpoint authentication method the surface does not implement. It implements private_key_jwt, and client_secret_basic or client_secret_post for an entry an operator set so (#138). | RFC 7591 section 2 |
@@ -1906,6 +1913,9 @@ Raised from: authn/, common/credentials.ts, common/totp.ts, common/backup_codes.
 | `STS-AUTHN-0622` | The post-login PIV re-issue step was asked to continue before every slot it asks for had a new certificate: enrol the others, or Skip where the step may still be skipped (#2009). | none (HTTP 400 from /authn-api) |
 | `STS-AUTHN-0623` | The post-login PIV re-issue can no longer be done here: since the step was asked, the realm stopped enrolling every profile it asked for. The held session is started without it: a sign-in is never held for something that cannot be done (#2009). | none (the sign-in goes on) |
 | `STS-AUTHN-0624` | A sign-in logo was not saved: its bytes are a PNG, a JPEG or a WebP image, but the file could not be walked to the end of its image, so its metadata (EXIF, XMP, text chunks) could not be removed. A logo is served to everybody and is kept only cleaned (#2140). | none (a management API refusal, HTTP 400) |
+| `STS-AUTHN-0638` | A one-time code page or act was asked for a passwordless (passkey alone) sign-in step. A one-time code is never a first factor, so it never follows a passkey used in place of a password: the step draws no link to one, and this is the refusal for a hand-made request. (A recovery code may follow one, for a person who holds no password; see STS-AUTHN-0639.) | none (HTTP 400 from /authn-api) |
+| `STS-AUTHN-0639` | A recovery code was posted at a passwordless (passkey alone) sign-in step for a person who holds a password. There a recovery code signs in only a person with no password, on the code alone; somebody with a password gives the code after it. Refused in the words any refused passkey gets, so the answer does not say who holds a password, and no code is compared or spent. | none (HTTP 400 from /authn-api) |
+| `STS-AUTHN-0640` | A wallet presentation answered a passwordless (passkey alone) sign-in step, a decoy one included (ASVS 5.0.0 6.3.8). A wallet is a second factor only after a first factor somebody gave; after a passkey that stood in for the password it would be the only one, and a decoy step never signs anybody in. Refused in the words any refused passkey gets, before anything else is asked. | none (the wallet surface's refusal, HTTP 403) |
 
 ## STS-OAUTH
 

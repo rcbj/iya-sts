@@ -59,6 +59,7 @@
 - section: Key management
   items:
     - { title: Key management, url: /key-management.html }
+    - { title: Cryptographic inventory, url: /crypto-inventory.html }
     - { title: Keys in a hardware security module, url: /hsm.html }
     - { title: Post-quantum migration plan, url: /post-quantum-migration.html }
 

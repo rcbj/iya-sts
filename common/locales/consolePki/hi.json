@@ -406,5 +406,14 @@
   "threeTierView": "इस क्षेत्र का तीन-स्तरीय दृश्य",
   "threeTierNote": "Root, इस क्षेत्र का Intermediate और उसका <em>अनुप्रयोग अभिकथन</em> Issuing CA &mdash; वही जो <code>GET /admin-api/pki</code> हमेशा उत्तर देता रहा है और जिसकी RFC 7523 को आवश्यकता है। अन्य Issuing CA ऊपर के वृक्ष में हैं।",
   "applications": "अनुप्रयोग",
-  "people": "लोग"
+  "people": "लोग",
+  "caKeysHeading": "CA कुंजियाँ कहाँ रहती हैं",
+  "caKeysNewInHsm": "नई CA कुंजी HSM में बनाई जाती है (pki.caKeysInHsm {setting} है: {why})। पहले से मौजूद CA कुंजी तब तक वहीं रहती है जब तक यहाँ उसकी कुंजी बदली न जाए।",
+  "caKeysNewInSoftware": "नई CA कुंजी सॉफ़्टवेयर में बनाई जाती है (pki.caKeysInHsm {setting} है: {why})। HSM कॉन्फ़िगर होने पर (keys.signingKeyToken) और सेटिंग auto या on होने पर नई CA कुंजियाँ वहीं बनाई जाती हैं।",
+  "thCaKey": "कुंजी",
+  "thCaAltKey": "वैकल्पिक कुंजी",
+  "caKeyInHsm": "HSM में",
+  "caKeyInSoftware": "सॉफ़्टवेयर में",
+  "rekeyIntoHsm": "HSM में नई कुंजी",
+  "rekeyIntoHsmTip": "इस CA को उसकी सामान्य कुंजी-बदली के ज़रिए HSM में बनी, निकाली न जा सकने वाली नई कुंजी दें: Issuing CA फिर जारी होती है, Intermediate की शाखा फिर बनती है, Root अपने नीचे की हर शाखा के साथ बदला जाता है। पुरानी कुंजी कॉपी नहीं होती; उसने जो हस्ताक्षर किया वह पुराने प्रमाणपत्र से सत्यापित होता रहता है।"
 }

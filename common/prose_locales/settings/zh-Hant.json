@@ -4407,6 +4407,14 @@
     "en": "6c9a0f3c0a948b49",
     "text": "pki.ca-renew 在中繼 CA 或簽發 CA 到期前多久續期它，最多為其有效期的一半。CA 不能比其上層 CA 存活更久，因此上層先到期的 CA 會等待上層續期。"
   },
+  "pki.caKeysInHsm|label": {
+    "en": "8c1cc0ae40564df8",
+    "text": "在 HSM 中產生 CA 金鑰"
+  },
+  "pki.caKeysInHsm|description": {
+    "en": "11d8e3956e8375bb",
+    "text": "新的憑證授權機構金鑰在何處產生：Root、每個 Intermediate 與每個 Issuing CA，其金鑰也簽署本服務的 CRL 與 OCSP 回應。**`auto` 在設定了 HSM 時於其中產生**（keys.signingKeyToken 指定本程序已開啟的權杖，且金鑰庫是持久的，如產品模式），否則在軟體中產生；`on` 要求 HSM，沒有則拒絕建置 CA（STS-PKI-0313）；`off` 將其保留在軟體中。在 HSM 中，CA 金鑰是敏感的、不可匯出、只能簽署，並在事件迴圈之外簽署。後量子或混合 CA 金鑰，以及模組無法產生的金鑰，保留在軟體中（STS-PKI-0314）。變更此設定時，已有的 CA 金鑰不會被移動：請在 /admin/pki（POST /admin-api/pki/rekey-ca-into-hsm）為其在 HSM 中更換金鑰。每個程序與每個叢集節點都需要同一個權杖。權杖簽署、TLS、Kerberos 與資料金鑰不受影響（keys.signingKeyStore 是權杖簽署金鑰的設定）。"
+  },
   "pki.maxStoredObjects|label": {
     "en": "acb13f6d8764a59e",
     "text": "工作台儲存區保留的憑證與金鑰數（每個領域）"

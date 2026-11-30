@@ -17,6 +17,12 @@ through PKCS#11:
   elliptic-curve keys are generated in the HSM and cannot be extracted. Every
   signature is a PKCS#11 call, made without blocking the event loop.
 
+**The certificate authority's keys go in the same token by default.** Once
+`keys.signingKeyToken` names a token and the keystore persists, every new
+Root, Intermediate and Issuing CA key is made in it (`pki.caKeysInHsm`,
+`auto`). See [The CA keys in a hardware security
+module](pki.md#the-ca-keys-in-a-hardware-security-module).
+
 Two modules have been tested: **SoftHSM2** and a fake module in the test
 suite. The **YubiHSM 2** settings below come from Yubico's PKCS#11 module, but
 **no run against a real YubiHSM 2 has been made yet**.
@@ -310,6 +316,33 @@ Set `keys.pkcs11Module=/usr/lib/softhsm/libsofthsm2.so`,
 `keys.kekRef=pkcs11:token=sts;object=sts-kek`, and a PIN file holding `1234`.
 SoftHSM2 keeps its tokens in the directory that `SOFTHSM2_CONF` names, which
 must be a volume that outlives the container.
+
+## Removing old key objects
+
+iya-sts never destroys a key object in the token. A rotated realm signing key,
+a CA re-keyed into the HSM, a reissued Issuing CA, a rebuilt branch, a
+replaced Root and a deleted realm each leave the old key pair in the token. A
+token with a small object limit fills over time: a YubiHSM 2 holds about 256
+objects. When it is full, no new key can be made and the build or rotation
+fails.
+
+Remove a pair only when nothing it signed is still in use, such as an
+unexpired certificate or CRL. A CA key's label is
+`sts-ca-<scope>-<tier>[-<use case>]`, and a realm signing key's is
+`sts-<realm>-<what>`. Both halves of a pair share one `CKA_ID`. `GET
+/admin-api/pki` (`tree.caKeys`) lists the CAs whose keys are in use.
+
+```bash
+# List the key objects with their labels and ids.
+pkcs11-tool --module "$MODULE" --token-label signing --login -O
+# Delete one pair: its private and its public half, by id.
+pkcs11-tool --module "$MODULE" --token-label signing --login \
+  --delete-object --type privkey --id <hex id>
+pkcs11-tool --module "$MODULE" --token-label signing --login \
+  --delete-object --type pubkey --id <hex id>
+```
+
+On a YubiHSM 2, `yubihsm-shell`'s `list objects` and `delete` do the same.
 
 ## YubiHSM 2
 

@@ -8061,14 +8061,52 @@ forms go through one `dataKeysAction()` with FOUR acts (`ACTIONS`):
   version anyway. The job is `keys.kek-rotate-now` (manual only). A KEK READ
   into the process is refused (`STS-KEYS-0104`, with the previousKek* way to
   do it): its successor is bytes an operator supplies, and this service never
-  writes a KEK. A KMS that refuses (the deployments here grant use, not
-  rotation, and rotate on the KMS's own schedule) fails the run
+  writes a KEK. A KMS that refuses (an identity granted use and not
+  rotation; the deployments here grant both since 2026-11-30 — `deploy/*`'s
+  `kek_rotation_grant`, and `openbao/read-only.hcl`'s `…/rotate` on a store
+  whose policy was declared since) fails the run
   (`STS-KEYS-0105`), audited `keys.kek-rotate`. The daily `keys.kek-age` job
   does that rotation once `keys.kekMaxAgeDays` has passed since this process
   first saw the current key. The default is 365 (ASVS 5.0.0 13.3.4, rcbj
   2026-11-30); 0 turns the job off and leaves the rotation to an operator. A key read into the process, and a PKCS#11
   key, are not rotated: the run logs `STS-KEYS-0219` and leaves the key. The
   first sight starts the clock, and a successful rotation starts it again.
+* **ANY ROTATION RESTARTS THE CLOCK, WHOEVER MADE IT (2026-11-30, rcbj on
+  PR #2347).** Before the age job rotates, it asks `keystore.kekLastRotated()`,
+  which asks the handle's `lastRotated()`: Transit's latest version's
+  creation time (`GET keys/<name>`), AWS's newest `RotationDate` from
+  `ListKeyRotations` or the key's `CreationDate`, Cloud KMS's primary
+  `createTime`, Key Vault's current `createdOn` — each normalised by
+  `secrets.instantOf()`. Younger than the age: the clock restarts from that
+  date, nothing is rotated and nothing logged — so another node or cell, the
+  KMS's own schedule or an operator is never followed by a second rotation,
+  and an AWS cell whose fingerprint never changes (the key ID is fixed) stops
+  logging `STS-KEYS-0219` once a sibling has rotated. A read that throws is
+  `STS-KEYS-0221` and the job rotates as due. **An AWS multi-region REPLICA
+  is rotated, and asked, through its PRIMARY** (`primaryOf()`: described
+  each time, because the primary can move; a client per primary region;
+  `STS-KEYS-0220` when the replica names no primary), and its creation date
+  is the primary's, not the replica's. The manual `keys.kek-rotate-now`
+  asks nothing: an operator asked for a rotation.
+* **AND NEVER A SECOND ROTATION (the review of #2347).** The job asks
+  `keystore.kekRotationFacts()` (the handle's `rotationFacts()`): the last
+  rotation as above, a rotation IN PROGRESS (AWS's `GetKeyRotationStatus`
+  `OnDemandRotationStartDate`; on-demand is asynchronous and
+  ListKeyRotations lists only finished ones), and the KMS's OWN schedule in
+  days (AWS `KeyRotationEnabled` + `RotationPeriodInDays`, Cloud KMS
+  `rotationPeriod` while `nextRotationTime` is set, Key Vault's rotation
+  policy `Rotate` action, Transit `auto_rotate_period`; `secrets.
+  periodDaysOf()` reads the four spellings). In progress: restart from its
+  start. A schedule no longer than `keys.kekMaxAgeDays`: never rotate,
+  restart from the last rotation, `leftToProvider` on the answer — the
+  default on every cloud deployment here, all yearly. A schedule that cannot
+  be read is `STS-KEYS-0222` and treated as none. AWS's `ConflictException`
+  on `RotateKeyOnDemand` comes back `inProgress` through `rotateKek()` and
+  restarts the clock, never 0219. And the due date is the age plus
+  `kekDueJitterMs()`, 0–72 h from a SHA-256 of `cells.id` and the realm,
+  so cells sharing one key are not due together. `STS-KEYS-0220` (a replica
+  naming no primary) is logged by `primaryOf()` itself, since the job's line
+  carries 0219/0221.
 * **`key.kmsKey`** is the KMS key's NAME (its handle's label). A KMS key has
   no bytes this process could show, which is why it is safe to print.
 
@@ -8347,6 +8385,39 @@ SLH-DSA has no mechanism here. `docs/v1.2.0/hsm.md` is the operator half.
   through `prepareKeySet()` and a rotation; the synchronous `makeStsKeys()`
   road still generates in place, for a set nobody prepared (`app.js`
   prepares the request's realm first).
+* **THE CERTIFICATE AUTHORITY'S KEYS GO IN THE TOKEN BY DEFAULT (ASVS
+  5.0.0 13.3.3, 2026-11-30).** `pki.caKeysInHsm` (`auto` | `on` | `off`,
+  per process): `auto` makes every NEW Root, Intermediate and Issuing CA key
+  in `keys.signingKeyToken`'s token where this process holds it and the
+  keystore persists (`pki.js`'s `caKeysInHsm()`, `caKeyPair()`), and in
+  software otherwise, so an install with no HSM is unchanged; `on` refuses
+  a CA build without it (`STS-PKI-0313`, logged by `caKeyPair()` too);
+  a process with a token configured that still makes them in software says
+  so once (`STS-PKI-0314`). Made `signOnly` (`pkcs11.js`'s
+  `keyPairPlan()`: CKA_DECRYPT, CKA_UNWRAP, CKA_DERIVE and CKA_SIGN_RECOVER
+  written false — a CA key decrypts
+  nothing, unlike the realm's keys above). Post-quantum, composite and the
+  hybrid alternative keys, and a kind the module cannot make, stay in
+  software (`STS-PKI-0314`). The tier row holds the reference where the PEM
+  was, so the row seals, merges and travels unchanged. **Every CA signature
+  goes through one slot**: x509.js's `setExternalSigner()` (rule 3e, filled
+  by `pki.js` at load) catches a key it does not hold in `signBytes()` and
+  `issueCertificate()` and hands the TBS octets to
+  `crypto.hsmX509SignatureAsync()`, which resolves the reference off the
+  loop and signs with C_SignAsync; `pki_revocation.js`'s `signCrl()` and
+  `signOcspResponse()` take the same road for an HSM key, with the
+  algorithm `signingParamsFor()` would have picked. **A key already held
+  is never moved by the setting**: the operator's act is
+  `rekey-ca-into-hsm` (`admin-ui/pki_admin.ts`), the existing re-key of the
+  tier — reissue, rebuild the branch, replace the Root — run only when
+  `rekeyIntoHsmProblem()` finds the new key would be in the token
+  (`STS-PKI-0315`, `0316`), and **with each tier's own key and alternative
+  algorithm** (`none` where it has none; the merger's review of #2351):
+  left absent the alternative is `pki.alternativeKeyAlgorithm`'s, and a
+  classical branch would have gained a hybrid key nobody chose. Superseded
+  key objects are never destroyed in the token (`docs/v1.2.0/hsm.md`). Importing a software key (C_CreateObject) is
+  deliberately not offered. A cluster needs the same token on every node.
+  `tests/pki_ca_keys_hsm.js` holds it to the fake module and SoftHSM2.
 * **LIBUV'S THREAD POOL.** The asynchronous pkcs11js calls run on libuv's
   pool — one per process, shared by the front thread and every request
   worker, and by scrypt and post-quantum signing (`pq_native.js`). A call

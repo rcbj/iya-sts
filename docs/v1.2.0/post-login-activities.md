@@ -16,7 +16,7 @@ Three activities exist today:
 
 | Activity | What the person is asked |
 |---|---|
-| `pqc-mail-encryption` | To move their **mail encryption to a post-quantum key**: an OpenPGP key whose encryption subkey is ML-KEM (RFC 9980), or an uploaded ML-KEM S/MIME certificate. A person whose mail is encrypted to a classical key is asked; a person whose mail is not encrypted can be invited or required. See [The mail-encryption activity](#the-mail-encryption-activity) below. |
+| `pqc-mail-encryption` | To move their **mail encryption to a post-quantum key**: an OpenPGP key whose encryption subkey is ML-KEM (RFC 9980), or an ML-KEM S/MIME certificate pasted at the step. A person whose mail is encrypted to a classical key is asked; a person whose mail is not encrypted can be invited or required. See [The mail-encryption activity](#the-mail-encryption-activity) below. |
 | `piv-reissue` | To **enrol new PIV slot certificates** on their YubiKey: a certificate this realm issued is replaced when a classical CA signed it and the realm's EST Issuing CA is now post-quantum, or when it is about to expire. The old certificate is revoked when the new one is first used to sign in. See [The PIV re-issue](#the-piv-re-issue) below. |
 | `pqc-passkey-migration` | To register a **post-quantum (ML-DSA) passkey**. A person who holds a classical passkey and no ML-DSA one is asked for an ML-DSA one. All their passkeys are asked about at once, because a passkey has no role: one ML-DSA passkey is enough, and it signs them in and answers the second step as the realm allows. A person with no passkey can be invited or required to register one. |
 
@@ -192,9 +192,12 @@ the key's encryption subkey must also be ML-KEM, or it is refused
 (STS-OPENPGP-0033) before anything is written. Recording that an OpenPGP
 signature was made on a card has no draft, so a key this activity
 registers is not marked hardware-bound. For S/MIME, they paste a certificate whose key is ML-KEM
-and which names their address (STS-AUTHN-0600 for any other). This
-service does not issue ML-KEM S/MIME certificates. Mail to the person is
-then encrypted with the new key.
+and which names their address (STS-AUTHN-0600 for any other). The step
+issues nothing. This realm issues an ML-KEM S/MIME certificate on the
+portal's **OpenPGP and S/MIME** tab, after an RFC 9810 challenge
+([An ML-KEM S/MIME certificate issued here](openpgp.md#an-ml-kem-smime-certificate-issued-here)),
+and that certificate can be pasted here. Mail to the person is then
+encrypted with the new key.
 
 **The classical OpenPGP key is kept for a while.** When a post-quantum
 key replaces a classical one at this step, the classical key stays on the

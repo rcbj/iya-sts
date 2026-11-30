@@ -9892,6 +9892,9 @@ class AdminApi {
 
           { action: 'unpin-key', operationId: 'unpinPkiKeyPair' },
 
+          // A CA re-keyed into the HSM (ASVS 5.0.0 13.3.3, 2026-11-30).
+          { action: 'rekey-ca-into-hsm', operationId: 'rekeyPkiCaIntoHsm' },
+
           // ---------------------------------------------------------------
           // THE REVOCATION PANE'S TWO, SINCE 2026-09-11.
           //

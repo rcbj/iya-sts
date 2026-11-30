@@ -2009,6 +2009,26 @@ function enrolsKeysOnFirstUse() {
   return !isProduct();
 }
 
+// Does the named passwordless sign-in hide whether the name typed holds a
+// passkey (ASVS 5.0.0 6.3.8, 2026-11-30)? Product says yes: every name gets
+// an assertion ceremony — a holder's passkeys, or decoy credential ids
+// derived from the name — and a failed answer is refused in one sentence
+// whoever it was for, the check that failed going to the log and the audit
+// row. Development says no: it enrols a passkey on first use, so the screen
+// already shows who holds one, and naming the check that failed is what a
+// tester is there to read. `authn/authn.ts` asks it.
+/**
+ * Tells whether a failed passwordless sign-in is answered in one sentence,
+ * so that it does not say whether the name holds a passkey.
+ *
+ * @returns true in product mode
+ */
+function hidesPasskeyHolders() {
+  log.debug("Entering hidesPasskeyHolders().");
+  log.debug("Leaving hidesPasskeyHolders().");
+  return isProduct();
+}
+
 // Does a SIOPv2 `did:web` subject enrolled BEFORE #693 — so with no key
 // thumbprint pinned on its enrolment — sign in with whatever key its document
 // names today, and have that key pinned on the spot (2026-10-20, #693)?
@@ -3166,6 +3186,19 @@ const REQUIREMENTS = [
                  '— the first person to claim a name gets it.',
     product: 'It is refused. A passkey is added on /portal/keys behind ' +
              'a session, by an activation link, or by an operator.',
+    where: 'authn/authn.ts' },
+  // ASVS 5.0.0 6.3.8 (2026-11-30).
+  { id: 'passkey-holders-hidden',
+    what: 'A passwordless sign-in does not say whether the name typed ' +
+          'holds a passkey',
+    development: 'A name holding no passkey is offered the enrolment ' +
+                 'ceremony, so the screen shows which names hold one, and ' +
+                 'a failed passkey is refused naming the check that failed.',
+    product: 'Every name gets an assertion ceremony: a holder\'s ' +
+             'passkeys, or credential ids derived from the name that no ' +
+             'authenticator holds. A failed answer is refused in one ' +
+             'sentence either way, and the check that failed is recorded ' +
+             'in the log and the audit log.',
     where: 'authn/authn.ts' },
   // #693 (2026-10-20).
   { id: 'siop-did-web-pin',
@@ -5274,6 +5307,7 @@ module.exports = {
   grantsUncataloguedAccess: grantsUncataloguedAccess,
   honoursUngrantedPermissions: honoursUngrantedPermissions,
   enrolsKeysOnFirstUse: enrolsKeysOnFirstUse,
+  hidesPasskeyHolders: hidesPasskeyHolders,
   pinsSelfIssuedKeysOnFirstUse: pinsSelfIssuedKeysOnFirstUse,
   mintsPersonDidsOnRequestAddress: mintsPersonDidsOnRequestAddress,
   mintsPhotoAddressesOnRequestAddress: mintsPhotoAddressesOnRequestAddress,

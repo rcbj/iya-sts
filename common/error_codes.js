@@ -4226,6 +4226,27 @@ const CODES = [
       'rotate. The key is unchanged. Logged once on that run ' +
       '(ASVS 5.0.0 13.3.4).',
     spec: 'an error log line; the key is unchanged' },
+  { code: 'STS-KEYS-0220',
+    summary: 'The key-encryption key is an AWS KMS multi-region replica, ' +
+      'and DescribeKey named no primary key (its ARN and region) to rotate ' +
+      'it through or to ask its rotations. Nothing was rotated.',
+    spec: 'the rotation fails; keys.kek-age logs STS-KEYS-0219 or 0221' },
+  { code: 'STS-KEYS-0221',
+    summary: 'The keys.kek-age job asked the key management service when ' +
+      'the key-encryption key was last rotated (ListKeyRotations, the ' +
+      'primary version\'s createTime, the current version\'s createdOn, ' +
+      'Transit\'s latest version) and got no answer. The key is treated as ' +
+      'due and rotated; a rotation made elsewhere may therefore be ' +
+      'followed by a second one.',
+    spec: 'a warning log line; the rotation goes ahead' },
+  { code: 'STS-KEYS-0222',
+    summary: 'The keys.kek-age job asked the key management service ' +
+      'whether it rotates the key-encryption key on its own schedule ' +
+      '(AWS GetKeyRotationStatus, Key Vault\'s key rotation policy) and got ' +
+      'no answer, commonly because the identity this service runs as may ' +
+      'not read it. The schedule is treated as absent: a key that is due is ' +
+      'rotated by this service.',
+    spec: 'a warning log line; the job goes on without the schedule' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +
@@ -5840,6 +5861,39 @@ const CODES = [
       '(#2220). The current key goes on signing.',
     spec: 'an error log line and a failure audit row; the scheduler run ' +
       'fails with this code' },
+  { code: 'STS-PKI-0313',
+    summary: 'A certificate authority key could not be made in the HSM ' +
+      'although pki.caKeysInHsm is `on` (ASVS 5.0.0 13.3.3): no PKCS#11 ' +
+      'token is open in this process (keys.signingKeyToken), or the ' +
+      'keystore does not persist, so every start would leave a new key ' +
+      'in the token. Nothing is built.',
+    spec: 'an error log line; the CA build fails and nothing is stored' },
+  { code: 'STS-PKI-0314',
+    summary: 'A certificate authority key that would be made in the HSM ' +
+      'was made in software instead (ASVS 5.0.0 13.3.3): it is a ' +
+      'post-quantum or composite key, or the module offers no mechanism ' +
+      'for its kind; or, once per process, a process with an HSM ' +
+      'configured (keys.signingKeyToken) makes CA keys in software under ' +
+      '`auto`, its ' +
+      'token not open or its keystore not persisting. The PKI view shows ' +
+      'where each CA key lives.',
+    spec: 'a warning log line; the CA is built with a software key' },
+  { code: 'STS-PKI-0315',
+    summary: 'A re-key of a certificate authority into the HSM was ' +
+      'refused (ASVS 5.0.0 13.3.3): pki.caKeysInHsm does not resolve on ' +
+      'in this process (no HSM is configured, the keystore does not ' +
+      'persist, or the setting is off), so a new key would be made in ' +
+      'software.',
+    spec: 'the caller\'s refusal: /admin-api HTTP 400 with {ok:false, ' +
+      'errors}' },
+  { code: 'STS-PKI-0316',
+    summary: 'A re-key of a certificate authority into the HSM named no ' +
+      'CA that can be re-keyed (ASVS 5.0.0 13.3.3): the tier is not ' +
+      'root, intermediate or issuing, the CA is not built, it was ' +
+      'imported (its key is the operator\'s), its key is already in the ' +
+      'HSM, or its algorithm is one the HSM cannot hold.',
+    spec: 'the caller\'s refusal: /admin-api HTTP 400 with {ok:false, ' +
+      'errors}' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },
@@ -7355,12 +7409,19 @@ const CODES = [
     spec: 'none — logged, and the service starts with nobody able to sign in' },
   { code: 'STS-AUTHN-0206',
     summary: 'Product mode: a passwordless sign-in named a person who holds ' +
-      'no passkey (until #1135, none in the primary role), and the ' +
-      'sign-in screen does not enrol one — enrolling there would give the ' +
-      'account to whoever claimed the name first. A passkey is added on ' +
-      '/portal/keys, by an activation link or by an operator. Development ' +
-      'enrols on first use (mode.enrolsKeysOnFirstUse()).',
-    spec: 'none — the sign-in screen is drawn again with the reason' },
+      'no passkey (until #1135, none in the primary role), or a name ' +
+      'nobody has, and the sign-in screen does not enrol one — enrolling ' +
+      'there would give the account to whoever claimed the name first. ' +
+      'Since 2026-11-30 (ASVS 5.0.0 6.3.8) the browser is not told: it is ' +
+      'shown a decoy assertion ceremony (credential ids derived from the ' +
+      'name), and this code is recorded when the decoy step is answered — ' +
+      'a declined ceremony, an assertion or a recovery code, refused as a ' +
+      'holder\'s failed passkey is. A passkey is added on /portal/keys, by ' +
+      'an activation link ' +
+      'or by an operator. Development enrols on first use ' +
+      '(mode.enrolsKeysOnFirstUse()).',
+    spec: 'none — the passkey step\'s page again (HTTP 400 from ' +
+      '/authn-api), in the sentence any refused passkey gets' },
   // ===== OAUTH =============================================================
   { code: 'STS-AUTHN-0207',
     summary: 'A hosted surface (the console, the portal or the embedded ' +
@@ -9003,6 +9064,30 @@ const CODES = [
       'removed. A logo is served to everybody and is kept only cleaned ' +
       '(#2140).',
     spec: 'none (a management API refusal, HTTP 400)' },
+  { code: 'STS-AUTHN-0638',
+    summary: 'A one-time code page or act was asked for a passwordless ' +
+      '(passkey alone) sign-in step. A one-time code is never a first ' +
+      'factor, so it never follows a passkey used in place of a password: ' +
+      'the step draws no link to one, and this is the refusal for a hand-' +
+      'made request. (A recovery code may follow one, for a person who ' +
+      'holds no password; see STS-AUTHN-0639.)',
+    spec: 'none (HTTP 400 from /authn-api)' },
+  { code: 'STS-AUTHN-0639',
+    summary: 'A recovery code was posted at a passwordless (passkey alone) ' +
+      'sign-in step for a person who holds a password. There a recovery ' +
+      'code signs in only a person with no password, on the code alone; ' +
+      'somebody with a password gives the code after it. Refused in the ' +
+      'words any refused passkey gets, so the answer does not say who holds ' +
+      'a password, and no code is compared or spent.',
+    spec: 'none (HTTP 400 from /authn-api)' },
+  { code: 'STS-AUTHN-0640',
+    summary: 'A wallet presentation answered a passwordless (passkey ' +
+      'alone) sign-in step, a decoy one included (ASVS 5.0.0 6.3.8). A ' +
+      'wallet is a second factor only after a first factor somebody gave; ' +
+      'after a passkey that stood in for the password it would be the ' +
+      'only one, and a decoy step never signs anybody in. Refused in the ' +
+      'words any refused passkey gets, before anything else is asked.',
+    spec: 'none (the wallet surface\'s refusal, HTTP 403)' },
   { code: 'STS-OAUTH-0001',
     summary: 'A JWT client assertion could not be read as a JWT (its header ' +
       'is not base64url JSON).',

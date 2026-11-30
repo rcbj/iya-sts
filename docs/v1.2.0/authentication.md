@@ -959,6 +959,10 @@ service, the user handle it returns names the account, and:
   and still works only where the username is typed — register it again to
   use it without one;
 * nothing is enrolled at the sign-in screen this way;
+* it is the first thing on the screen, above the username, since 1.2.0:
+  it names nobody, so it is the passkey sign-in that says nothing about an
+  account. The passwordless box below is for a passkey that is not
+  discoverable;
 * a passkey this service holds for nobody is reported to the browser
   (`signalUnknownCredential`), where only one trust realm is defined.
 
@@ -1439,7 +1443,7 @@ lock and ends nothing.
 | Passwords | Not checked, except the reserved `invalid` | Verified against the stored hash; a person with none cannot sign in |
 | The password policy | Not enforced (history is still recorded) | Enforced wherever a password is set |
 | `pwdReset` | Handled at the sign-in screen only | Also refused at every other password door (`STS-AUTHN-0142`) |
-| Passwordless box for somebody with no passkey | Enrols a key on the spot: the first person to claim a name gets it | Refused before a step is minted (`STS-AUTHN-0206`), with the same words whether or not the name exists |
+| Passwordless box for somebody with no passkey | Enrols a key on the spot: the first person to claim a name gets it | Never an enrolment. The browser is shown an assertion ceremony like a passkey holder's, naming credential ids derived from the name that no authenticator holds, and whatever comes back is refused in the words a holder's failed passkey gets; `STS-AUTHN-0206` is recorded. A name nobody has is answered the same way |
 | A `webauthn.rpId` that does not fit the host | The host is used, and the log says why | The ceremony is refused, naming the problem |
 | The TOTP secret on the entry | Stored as base32 | Sealed under the key-encryption key |
 | TOTP codes, recovery codes, WebAuthn ceremonies, disabled accounts | Verified | Verified |
@@ -1613,6 +1617,49 @@ be changed with `POST /admin-api/config/set`.
   and "wrong" call for different actions.
 * **In product the passwordless box enrols no passkey.** If it
   did, anybody who knew a username could take an account that had no key.
+* **And it does not say who holds one** (ASVS 5.0.0 6.3.8). Every name
+  typed with the passwordless box is shown an assertion ceremony: a passkey
+  holder's lists their passkeys, and anybody else's lists one or two
+  credential ids derived from the name (WebAuthn Level 3 section 14.6.2),
+  the same each time the name is asked for and shaped like real ones. No
+  authenticator holds them, so the browser finds nothing; that answer, and
+  any assertion sent against them, is refused exactly as a holder's passkey
+  that did not verify is: *That passkey did not sign you in. Try again, or
+  sign in with your password.* The audit log records `STS-AUTHN-0206` for
+  the decoy, and the real check that failed for a holder. The screen says
+  *No passkey? Sign in with your password.* to everybody, and leads with
+  *Sign in with a passkey*, which names nobody. A registration, a wallet
+  or a one-time code given at that step instead is refused the same way
+  for a holder as for anybody else. **What the passwordless step still
+  tells apart**, as before 1.2.0:
+  * a holder whose account is disabled, who must give a second factor, or
+    whose passkeys the policy refuses (no post-quantum passkey, none that
+    can earn `phrh`) is told so before the ceremony;
+  * a decoy step is not put to the risk assessment or the issuance policy,
+    so where a holder's sign-in would be refused on risk, refused by the
+    policy (a role the application requires), or asked for a security key
+    or another factor first, the ANSWER differs, not only the time it takes;
+  * with the passkey policy's `aggregateDevices` off, a holder of two or
+    more passkeys is shown a choice naming them, and a decoy step never is
+    (it always lists one id).
+* **A one-time code never follows a passkey used alone.** The passwordless
+  step offers no authenticator-app code or emailed factor in its place, and
+  refuses a one-time code posted against it (`STS-AUTHN-0638`): each is a
+  second factor, and following a passkey that stood in for the password it
+  would have been the only one.
+* **A recovery code may, for a person who holds no password.** Every
+  passwordless step offers *use a recovery code* alike, a decoy's included,
+  and its page shows no count. A person with no password who gives a right
+  code there is signed in on the code alone: `amr ["otp"]`, `acr "1"`, never
+  `pwd` and never `mfa`, and the code is spent. It is a recovery door, so
+  the passkey policy's `recoveryAssurance` decides what follows (under
+  `not-weaker`, the product default, registering a new passkey). A wrong
+  code, a code at a decoy step, and a code from a person who holds a
+  password (`STS-AUTHN-0639`; they give it after their password, as before)
+  are refused in the words a passkey that did not verify gets, and nothing
+  is spent. Each attempt costs the same work whatever is typed, and the
+  attempts are counted apart from the person's own recovery codes after
+  their password, so a stranger cannot lock those by typing their name.
 * **A disabled account is refused everywhere, not only at the password.** The
   lock is `pwdAccountLockedTime`, which LDAP tooling already understands, and
   it is enforced more widely than the draft requires, which is the safe

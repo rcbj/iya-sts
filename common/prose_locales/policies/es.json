@@ -2036,8 +2036,8 @@
     "text": "Cifrado del correo: qué se ofrece"
   },
   "postLogin.FIELDS.mailPrefer.what": {
-    "en": "98b3aa16d7513d5f",
-    "text": "Qué ofrece el paso. either: una clave OpenPGP y un certificado S/MIME, primero el tipo que la persona usa ahora. openpgp: solo una clave OpenPGP según RFC 9980. smime: solo un certificado S/MIME ML-KEM, subido (este dominio no emite ninguno). Un tipo que el dominio no puede aceptar nunca se ofrece, y no se pide nada a nadie donde no se puede ninguno."
+    "en": "0ea2a72f3b4cdde8",
+    "text": "Qué ofrece el paso. either: una clave OpenPGP y un certificado S/MIME, primero el tipo que la persona usa ahora. openpgp: solo una clave OpenPGP según RFC 9980. smime: solo un certificado S/MIME ML-KEM, pegado en el paso (la pestaña OpenPGP y S/MIME del portal puede emitir uno). Un tipo que el dominio no puede aceptar nunca se ofrece, y no se pide nada a nadie donde no se puede ninguno."
   },
   "postLogin.FIELDS.mailKeepClassical.unit": {
     "en": "ab51004e9d71a485",
@@ -2172,8 +2172,8 @@
     "text": "Una persona cuyo correo no se cifra en absoluto (stsMailEncryption none o ausente). leave: no se le pide. invite: se le pide que registre una clave poscuántica y siempre puede omitirlo. require: se le pide, y solo puede omitirlo hasta que pase el plazo concedido."
   },
   "postLogin.SCHEMA.attributes.stsPostLoginMailPrefer.what": {
-    "en": "98b3aa16d7513d5f",
-    "text": "Qué ofrece el paso. either: una clave OpenPGP y un certificado S/MIME, primero el tipo que la persona usa ahora. openpgp: solo una clave OpenPGP según RFC 9980. smime: solo un certificado S/MIME ML-KEM, subido (este dominio no emite ninguno). Un tipo que el dominio no puede aceptar nunca se ofrece, y no se pide nada a nadie donde no se puede ninguno."
+    "en": "0ea2a72f3b4cdde8",
+    "text": "Qué ofrece el paso. either: una clave OpenPGP y un certificado S/MIME, primero el tipo que la persona usa ahora. openpgp: solo una clave OpenPGP según RFC 9980. smime: solo un certificado S/MIME ML-KEM, pegado en el paso (la pestaña OpenPGP y S/MIME del portal puede emitir uno). Un tipo que el dominio no puede aceptar nunca se ofrece, y no se pide nada a nadie donde no se puede ninguno."
   },
   "postLogin.SCHEMA.attributes.stsPostLoginMailKeepClassical.what": {
     "en": "c8030fa81a2f934d",

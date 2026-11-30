@@ -4887,6 +4887,17 @@ async function rotateKek() {
                                : '') };
   }
   const done = await wk.rotate();
+  if (done && done.inProgress) {
+    // AWS answered ConflictException: a rotation another cell or node
+    // started is still running (the review of #2347). Nothing was started
+    // here and nothing is re-wrapped; the caller restarts its clock.
+    log.info('keystore: the key-encryption key (' + wk.label + ') is ' +
+             'already being rotated in its key management service; no ' +
+             'second rotation was started.');
+    log.debug("Leaving rotateKek(). Already rotating.");
+    return { ok: true, inProgress: true, provider: wk.provider, version: '',
+             note: String(done.note || ''), rewrapped: 0 };
+  }
   const count = rewrapRotated();
   log.info('keystore: the key-encryption key (' + wk.label + ') was rotated ' +
            'in its key management service' +
@@ -4926,6 +4937,75 @@ function kekCanRotate() {
                  typeof wk.rotate === 'function');
   log.debug("Leaving kekCanRotate(). " + can + ".");
   return can;
+}
+
+/**
+ * When the key-encryption key's current material was made, as its key
+ * management service says: the newest rotation (AWS, through the primary for
+ * a multi-region replica), the primary version's creation (Cloud KMS), the
+ * current version's (Key Vault) or the latest version's (Transit). Whoever
+ * rotated it — this process, another node or cell, the service's own
+ * schedule, an operator — the answer is the same, which is what lets
+ * `keys.kek-age` restart its clock instead of rotating twice (2026-11-30).
+ * Null where the key is not in a KMS, the handle cannot say, or the answer
+ * has no date; a KMS refusal is thrown to the caller.
+ *
+ * @returns milliseconds since the epoch, or null
+ */
+async function kekLastRotated() {
+  log.debug("Entering kekLastRotated().");
+  const wk = wrappingKeyOf('service');
+  if (!isRemote(wk) || typeof wk.lastRotated !== 'function') {
+    log.debug("Leaving kekLastRotated(). Not known here.");
+    return null;
+  }
+  const at = await wk.lastRotated();
+  const out = typeof at === 'number' && Number.isFinite(at) && at > 0 ?
+    at : null;
+  log.debug("Leaving kekLastRotated().");
+  return out;
+}
+
+/**
+ * What the key-encryption key's management service says of its rotation
+ * (the review of #2347): when the current material was made (`last`),
+ * when a rotation still under way began (`inProgressSince`, AWS's
+ * asynchronous on-demand rotation), and how often the service rotates the
+ * key on its own (`scheduleDays`; `scheduleError` when that could not be
+ * read). Every member null where the key is not in a KMS. A handle with
+ * no `rotationFacts()` answers its `lastRotated()` alone. A failure to read
+ * the last rotation is thrown to the caller.
+ *
+ * @returns `{ last, inProgressSince, scheduleDays, scheduleError }`
+ */
+async function kekRotationFacts() {
+  log.debug("Entering kekRotationFacts().");
+  const wk = wrappingKeyOf('service');
+  const none = { last: null, inProgressSince: null, scheduleDays: null,
+                 scheduleError: '' };
+  if (!isRemote(wk)) {
+    log.debug("Leaving kekRotationFacts(). Not in a KMS.");
+    return none;
+  }
+  const instant = function (v) {
+    return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null;
+  };
+  if (typeof wk.rotationFacts !== 'function') {
+    const last = typeof wk.lastRotated === 'function' ?
+      instant(await wk.lastRotated()) : null;
+    log.debug("Leaving kekRotationFacts(). Last only.");
+    return Object.assign(none, { last: last });
+  }
+  const f = (await wk.rotationFacts()) || {};
+  const days = Number(f.scheduleDays);
+  const out = {
+    last: instant(f.last),
+    inProgressSince: instant(f.inProgressSince),
+    scheduleDays: Number.isFinite(days) && days > 0 ? days : null,
+    scheduleError: String(f.scheduleError || '')
+  };
+  log.debug("Leaving kekRotationFacts().");
+  return out;
 }
 
 /**
@@ -7204,6 +7284,8 @@ module.exports = {
   recordCounts: recordCounts,
   rotateKek: rotateKek,
   kekCanRotate: kekCanRotate,
+  kekLastRotated: kekLastRotated,
+  kekRotationFacts: kekRotationFacts,
   kekFingerprint: kekFingerprint,
   rotationDue: rotationDue,
   supersededDeks: supersededDeks,
