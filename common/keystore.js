@@ -1376,7 +1376,11 @@ function deserialise(blob) {
   log.debug('Entering deserialise().');
   const out = {
     createdAt: blob.createdAt || 0,
-    privateKeyPem: blob.privateKeyPem,
+    // THE MAIN KEY AS A KeyObject (#2361, ASVS 11.7.2): `pemOnRead()` below
+    // makes `privateKeyPem` at each read and keeps no text. An HSM key's
+    // reference stays as it is.
+    privateKey: blob.privateKeyPem
+      ? crypto.privateKeyFrom(blob.privateKeyPem) : null,
     certPem: blob.certPem,
     certB64: blob.certB64,
     // Absent on a blob written before this existed, and on one whose realm has
@@ -1420,6 +1424,7 @@ function deserialise(blob) {
     credentialSigners: deserialiseSignerGroups(blob.credentialSigners),
     generations: deserialiseGenerations(blob.generations)
   };
+  pemOnRead(out, blob.privateKeyPem);
   log.debug('Leaving deserialise(). ' + out.extraKeys.length +
             ' extra key(s).');
   return out;
@@ -6948,9 +6953,9 @@ function kekEpoch() {
 // (see the header); the CA keys do not, because every read of them is an
 // OPERATOR ACTION — build a hierarchy, issue a key pair, draw the page — and a
 // page that had to decrypt to print a serial number would decrypt on every
-// render, which is the opposite of what that policy is for. Narrowing this
-// window the same way is the obvious next increment and is named in
-// `mode.js`'s `NOT_YET` rather than left to be discovered.
+// render, which is the opposite of what that policy is for. **Since #2361
+// "in the clear" means KeyObjects or bytes, never PEM text** (the block above
+// `ObservedPkiMap`, which also argues why per-use decryption was not chosen).
 // ---------------------------------------------------------------------------
 const PKI_ROW_PREFIX = 'pki:';
 // The scope `pki.js` keeps the service Root in (its SERVICE_SCOPE), whose
@@ -6964,9 +6969,318 @@ const PKI_SERVICE_SCOPE = '*service';
 // forget. An observer's throw is logged and never reaches the writer.
 const pkiObservers = [];
 
+// ---------------------------------------------------------------------------
+// THE CERTIFICATE AUTHORITY'S TIER KEYS HOLD NO PEM TEXT (#2361, ASVS 5.0.0
+// 11.7.2, 2026-11-30). #2350 took the PEM text out of a realm's signing
+// material; the hierarchy's tiers — the service Root, a scope's Intermediate
+// and its Issuing CAs — kept `privateKeyPem` and `altPrivateKeyPem` as
+// strings for the life of the process, and a string cannot be wiped.
+//
+// **EVERY HIERARCHY THIS PROCESS HOLDS PASSES `ObservedPkiMap.set()`** — a
+// local build, a row read from the store, one another process or node sent,
+// a merge — so that is the one place a tier is converted, and a write site
+// added later cannot forget. What is held is a COPY of the row whose tiers
+// are copies: the caller's object is its own (a channel forwards it as it
+// came). A tier's two members become non-enumerable getters over what the
+// PEM was parsed into, made at each read in the stored text's own encoding
+// and line endings, so `x509.js`, node-forge and pkijs get the text they
+// always got and nothing keeps it:
+//
+//   * a KeyObject (`crypto.privateKeyFrom()`), wherever exporting it gives
+//     back the stored text exactly — RSA, the curves, EdDSA: OpenSSL's secure
+//     heap, out of the JavaScript heap;
+//   * otherwise the DER BYTES in a Buffer, with the PEM's line shape — a
+//     post-quantum alternative key OpenSSL would export in another form, an
+//     imported key written differently — rebuilt exactly, or kept as text
+//     when even that does not give the stored text back (never seen; counted
+//     by `pkiKeyHolding()`);
+//   * an HSM key's reference (#2351) as it is: no key material.
+//
+// **KEYOBJECTS, NOT DECRYPTION PER USE** (the issue's alternative): every
+// reader of a CA key is a library that takes a PEM (`x509.js`, forge, pkijs),
+// so a key unsealed per use would be a fresh PEM STRING per certificate, CRL
+// and OCSP answer — more unwipeable text, not less — and OCSP signs per
+// request. Development mode has no key-encryption key to seal under, and an
+// operator who wants the keys out of the process altogether has #2351's HSM.
+//
+// NOT ENUMERABLE, for `pemOnRead()`'s reason: a spread, `Object.assign()` or
+// `JSON.stringify()` of a tier copies no key, so a copy that must carry one
+// names the members (`pki.js`'s renewal), and the store, the IPC channels and
+// the fork-time seed are handed `pkiPlain()`'s copy, made for that one write.
+// ---------------------------------------------------------------------------
+const PKI_TIER_KEYS = ['privateKeyPem', 'altPrivateKeyPem'];
+const heldTiers = new WeakSet();
+
+// A PEM's line shape and its DER, or null where the text is not one PEM block
+// of fixed-width base64 lines that rebuilds to itself.
+function pemShape(text) {
+  log.debug("Entering pemShape().");
+  const eol = text.indexOf('\r\n') >= 0 ? '\r\n' : '\n';
+  const lines = text.split(eol);
+  const head = /^-----BEGIN ([A-Z0-9 ]+)-----$/.exec(lines[0] || '');
+  if (!head) {
+    log.debug("Leaving pemShape(). Not a PEM.");
+    return null;
+  }
+  const footer = '-----END ' + head[1] + '-----';
+  const end = lines.indexOf(footer);
+  if (end < 2) {
+    log.debug("Leaving pemShape(). No body.");
+    return null;
+  }
+  const body = lines.slice(1, end);
+  const shape = {
+    head: lines[0], footer: footer, eol: eol, width: body[0].length,
+    trailing: lines.slice(end + 1).join(eol),
+    der: Buffer.from(body.join(''), 'base64')
+  };
+  log.debug("Leaving pemShape().");
+  return shape;
+}
+
+function pemFromShape(shape) {
+  log.debug("Entering pemFromShape().");
+  const b64 = shape.der.toString('base64');
+  const rows = [];
+  for (let i = 0; i < b64.length; i += shape.width) {
+    rows.push(b64.slice(i, i + shape.width));
+  }
+  log.debug("Leaving pemFromShape().");
+  return [shape.head].concat(rows, [shape.footer]).join(shape.eol) +
+    (shape.trailing ? shape.eol + shape.trailing : '');
+}
+
+// How one tier key is held: `{ kind, read }`, `read` making the PEM; null
+// where the value is kept as it is (none, or an HSM key's reference).
+function heldTierKey(pem) {
+  log.debug("Entering heldTierKey().");
+  const text = typeof pem === 'string' ? pem : '';
+  if (!text || crypto.isHsmKey(text) ||
+      text.indexOf('PRIVATE KEY-----') < 0) {
+    log.debug("Leaving heldTierKey(). Kept as it is.");
+    return null;
+  }
+  const type = text.indexOf('-----BEGIN RSA PRIVATE KEY') === 0 ? 'pkcs1'
+    : (text.indexOf('-----BEGIN EC PRIVATE KEY') === 0 ? 'sec1' : 'pkcs8');
+  const crlf = text.indexOf('\r\n') >= 0;
+  let key = null;
+  try {
+    key = crypto.privateKeyFrom(text);
+  } catch (e) {
+    // A key OpenSSL does not parse (a post-quantum alternative key in a
+    // form it does not take): its bytes are held instead, below.
+    log.debug("Caught in heldTierKey(): " + ((e && e.message) || e));
+    key = null;
+  }
+  if (key && crypto.isKeyObject(key)) {
+    const fromKey = function () {
+      log.debug("Entering fromKey().");
+      const out = String(key.export({ type: type, format: 'pem' }));
+      log.debug("Leaving fromKey().");
+      return crlf ? out.replace(/\r?\n/g, '\r\n') : out;
+    };
+    let same = false;
+    try {
+      same = fromKey() === text;
+    } catch (e) {
+      // An export OpenSSL refuses for this kind of key: bytes, below.
+      log.debug("Caught in heldTierKey(): " + ((e && e.message) || e));
+      same = false;
+    }
+    if (same) {
+      log.debug("Leaving heldTierKey(). A KeyObject.");
+      return { kind: 'KeyObject', read: fromKey };
+    }
+  }
+  const shape = pemShape(text);
+  if (shape && pemFromShape(shape) === text) {
+    log.debug("Leaving heldTierKey(). Bytes.");
+    return { kind: 'bytes', read: function () {
+      return pemFromShape(shape);
+    } };
+  }
+  if (shape) {
+    shape.der.fill(0);
+  }
+  log.debug("Leaving heldTierKey(). Kept as text: it does not rebuild.");
+  return { kind: 'text', read: null };
+}
+
+// One tier as this process holds it: a copy with its keys held, or the tier
+// itself when it is held already or carries no key.
+function heldTier(tier) {
+  log.debug("Entering heldTier().");
+  if (!tier || typeof tier !== 'object' || heldTiers.has(tier)) {
+    log.debug("Leaving heldTier(). As it is.");
+    return tier;
+  }
+  const helds = PKI_TIER_KEYS.map(function (name) {
+    return heldTierKey(tier[name]);
+  });
+  if (!helds.some(function (held) {
+    return !!(held && held.read);
+  })) {
+    // No key to hold: the tier itself, so a row without keys is the object
+    // it was (a caller comparing what is held with what it attached).
+    log.debug("Leaving heldTier(). No key to hold.");
+    return tier;
+  }
+  const out = {};
+  Object.keys(tier).forEach(function (k) {
+    out[k] = tier[k];
+  });
+  PKI_TIER_KEYS.forEach(function (name, i) {
+    const held = helds[i];
+    if (!held || !held.read) {
+      return;
+    }
+    const read = held.read;
+    Object.defineProperty(out, name, {
+      enumerable: false,
+      configurable: true,
+      get: function () {
+        return read();
+      },
+      set: function (value) {
+        Object.defineProperty(out, name, {
+          enumerable: true, configurable: true, writable: true, value: value
+        });
+      }
+    });
+    Object.defineProperty(out, name + 'Held', {
+      enumerable: false, configurable: true, value: held.kind
+    });
+  });
+  heldTiers.add(out);
+  log.debug("Leaving heldTier().");
+  return out;
+}
+
+// The tiers of a row, by where they sit: the service Root, the Intermediate,
+// and each Issuing CA.
+// The row itself when `fn` changed no tier, so a row with no key to hold or
+// write out keeps its identity.
+function mapTiers(row, fn) {
+  log.debug("Entering mapTiers().");
+  const out = Object.assign({}, row);
+  let changed = false;
+  ['root', 'intermediate'].forEach(function (name) {
+    if (out[name] && typeof out[name] === 'object') {
+      const next = fn(out[name]);
+      changed = changed || next !== out[name];
+      out[name] = next;
+    }
+  });
+  if (out.issuing && typeof out.issuing === 'object') {
+    const issuing = {};
+    Object.keys(out.issuing).forEach(function (useCase) {
+      issuing[useCase] = fn(out.issuing[useCase]);
+      changed = changed || issuing[useCase] !== out.issuing[useCase];
+    });
+    out.issuing = issuing;
+  }
+  log.debug("Leaving mapTiers(). " + (changed ? "A copy." : "As it is."));
+  return changed ? out : row;
+}
+
+/**
+ * A hierarchy as this process holds it: a copy whose tiers hold their
+ * private keys as KeyObjects or bytes, never as PEM text.
+ *
+ * @param row - the hierarchy, or null
+ * @returns the held copy, or the value itself when it is not a row
+ */
+function heldPkiRow(row) {
+  log.debug("Entering heldPkiRow().");
+  if (!row || typeof row !== 'object') {
+    log.debug("Leaving heldPkiRow(). Not a row.");
+    return row;
+  }
+  log.debug("Leaving heldPkiRow().");
+  return mapTiers(row, heldTier);
+}
+
+/**
+ * A hierarchy with its tiers' private keys written out as PEM text, for the
+ * one write it is made for — the store's seal, a message to another
+ * process, the fork-time seed — and kept by nobody.
+ *
+ * @param row - the hierarchy, held or not, or null
+ * @returns the plain copy
+ */
+function pkiPlain(row) {
+  log.debug("Entering pkiPlain().");
+  if (!row || typeof row !== 'object') {
+    log.debug("Leaving pkiPlain(). Not a row.");
+    return row;
+  }
+  const out = mapTiers(row, function (tier) {
+    if (!tier || typeof tier !== 'object' || !heldTiers.has(tier)) {
+      return tier;
+    }
+    const copy = Object.assign({}, tier);
+    PKI_TIER_KEYS.forEach(function (name) {
+      if (tier[name] !== undefined) {
+        copy[name] = tier[name];
+      }
+    });
+    return copy;
+  });
+  log.debug("Leaving pkiPlain().");
+  return out;
+}
+
+/**
+ * HOW each held tier's private keys are held, for
+ * `tests/key_memory_protection.js`: never a key.
+ *
+ * @returns `[{ scope, tier, key, held }]`, `held` one of `KeyObject`,
+ *   `bytes`, `reference`, `text` (a PEM string as a data property)
+ */
+function pkiKeyHolding() {
+  log.debug("Entering pkiKeyHolding().");
+  const out = [];
+  pkiHeld.forEach(function (row, scope) {
+    const note = function (where) {
+      log.debug("Entering note().");
+      log.debug("Leaving note().");
+      return function (tier) {
+        if (!tier || typeof tier !== 'object') {
+          return tier;
+        }
+        PKI_TIER_KEYS.forEach(function (name) {
+          const d = Object.getOwnPropertyDescriptor(tier, name);
+          if (!d) {
+            return;
+          }
+          let held = null;
+          if (!('value' in d)) {
+            held = tier[name + 'Held'] || 'getter';
+          } else if (typeof d.value === 'string' &&
+                     d.value.indexOf('PRIVATE KEY-----') >= 0) {
+            held = 'text';
+          } else if (typeof d.value === 'string' && d.value) {
+            held = 'reference';
+          }
+          if (held) {
+            out.push({ scope: scope, tier: where(tier), key: name,
+                       held: held });
+          }
+        });
+        return tier;
+      };
+    };
+    mapTiers(row, note(function (tier) {
+      return tier.tier || (tier.useCase ? 'issuing:' + tier.useCase : '?');
+    }));
+  });
+  log.debug("Leaving pkiKeyHolding(). " + out.length + " key(s).");
+  return out;
+}
+
 class ObservedPkiMap extends Map {
   set(key, value) {
-    super.set(key, value);
+    super.set(key, heldPkiRow(value));
     notifyPkiObservers(key);
     return this;
   }
@@ -7200,13 +7514,16 @@ function adoptPki(realmId, chain) {
 /**
  * Lists every hierarchy this process holds, for the fork-time seed.
  *
+ * @param options - `{ plain }`: true for the copies a message to another
+ *   process carries, the tier keys written out (`pkiPlain()`, #2361)
  * @returns `{ realm, chain }` per scope
  */
-function pkiAll() {
+function pkiAll(options) {
   log.debug("Entering pkiAll().");
+  const plain = !!(options && options.plain);
   const out = [];
   pkiHeld.forEach(function (chain, id) {
-    out.push({ realm: id, chain: chain });
+    out.push({ realm: id, chain: plain ? pkiPlain(chain) : chain });
   });
   log.debug("Leaving pkiAll().");
   return out;
@@ -7259,7 +7576,9 @@ function holdAndWritePki(id, chain) {
     pkiHeld.delete(id);
   }
   if (pkiPublisher) {
-    pkiPublisher(id, chain || null);
+    // The plain copy (#2361): a held tier's keys are not enumerable, and a
+    // message carries only what is.
+    pkiPublisher(id, chain ? pkiPlain(chain) : null);
   }
   if (!persists()) {
     // Development mode, where a signing key is generated per start and dies
@@ -8061,7 +8380,9 @@ function writePkiNow(rowKey, payload) {
              'CRL calls revoked. A tier this process replaced and did not ' +
              'get into the row is how that happens.');
   }
-  const text = JSON.stringify(chain);
+  // The plain copy (#2361): what this process holds keeps its tier keys out
+  // of `JSON.stringify()`, and the sealed row must carry them.
+  const text = JSON.stringify(pkiPlain(chain));
   const cipher = sealRow(text, 'pki-hierarchy', id);
   if (!mergesPkiRows()) {
     log.debug("Leaving writePkiNow(). An upsert.");
@@ -8125,7 +8446,7 @@ function writePkiNow(rowKey, payload) {
       // where this process has one, exactly as a row another node wrote is.
       pkiHeld.set(id, decided.row);
       if (pkiPublisher) {
-        pkiPublisher(id, decided.row);
+        pkiPublisher(id, pkiPlain(decided.row));
       }
       notifyHierarchyAdopted(id);
       // AND WHAT THE MERGE LEFT UNDER AN AUTHORITY THE ROW NO LONGER HOLDS
@@ -8671,6 +8992,10 @@ module.exports = {
   adoptPki: adoptPki,
   pkiAll: pkiAll,
   pkiFor: pkiFor,
+  // The CA tiers' keys held without PEM text (#2361), and how.
+  pkiPlain: pkiPlain,
+  pkiKeyHolding: pkiKeyHolding,
+  pemOnRead: pemOnRead,
   onPkiChange: onPkiChange,
   attachPki: attachPki,
   // THE STORE AS THE ARBITER BETWEEN NODES (#46). See the block above

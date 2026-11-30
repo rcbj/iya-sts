@@ -1404,6 +1404,42 @@ function rekeyIntoHsmProblem(scopeId, tierName, useCaseId) {
 }
 
 // ---------------------------------------------------------------------------
+// A CA TIER'S PRIVATE KEYS ARE NOT ENUMERABLE (#2361, ASVS 5.0.0 11.7.2).
+// `keystore.js` holds every tier with `privateKeyPem` and `altPrivateKeyPem`
+// as getters over a KeyObject or bytes (the block above its
+// `ObservedPkiMap`), so a spread or `Object.assign()` of a held tier copies
+// NEITHER. A copy that must carry them names them: `withTierKeys()` writes
+// them out for a new row (made for one save, and held again by the
+// keystore); `lendTierKeys()` gives a transient view getters that read the
+// tier at each use and keep nothing.
+// ---------------------------------------------------------------------------
+function withTierKeys(out, tier) {
+  log.debug("Entering withTierKeys().");
+  ['privateKeyPem', 'altPrivateKeyPem'].forEach(function (name) {
+    const value = tier ? tier[name] : undefined;
+    if (value !== undefined) {
+      out[name] = value;
+    }
+  });
+  log.debug("Leaving withTierKeys().");
+  return out;
+}
+
+function lendTierKeys(out, tier) {
+  log.debug("Entering lendTierKeys().");
+  ['privateKeyPem', 'altPrivateKeyPem'].forEach(function (name) {
+    Object.defineProperty(out, name, {
+      enumerable: false, configurable: true,
+      get: function () {
+        return tier[name] || null;
+      }
+    });
+  });
+  log.debug("Leaving lendTierKeys().");
+  return out;
+}
+
+// ---------------------------------------------------------------------------
 async function issueCaTier(spec) {
   log.debug('Entering issueCaTier(). profile=' + spec.profile);
   const profile = x509.profile(spec.profile);
@@ -9971,13 +10007,14 @@ function issuers(realmId) {
   const out = [];
   if (chain) {
     chain.tiers.forEach(function (tier) {
-      out.push({ id: 'tier:' + tier.tier, label: tier.label + ' — ' +
-                 tier.subject, tier: tier.tier, subject: tier.subject,
-                 keyAlg: tier.keyAlg, notAfter: tier.notAfter,
-                 certificatePem: tier.certificatePem,
-                 privateKeyPem: tier.privateKeyPem,
-                 altKeyAlg: tier.altKeyAlg || null,
-                 altPrivateKeyPem: tier.altPrivateKeyPem || null });
+      // THE KEYS LENT, NOT COPIED (#2361): each is read from the tier when
+      // the issuer signs, so this list holds no PEM text either.
+      out.push(lendTierKeys({ id: 'tier:' + tier.tier, label: tier.label +
+                              ' — ' + tier.subject, tier: tier.tier,
+                              subject: tier.subject, keyAlg: tier.keyAlg,
+                              notAfter: tier.notAfter,
+                              certificatePem: tier.certificatePem,
+                              altKeyAlg: tier.altKeyAlg || null }, tier));
     });
   }
   objects(realmId).forEach(function (one) {
@@ -11950,7 +11987,7 @@ async function issueRenewedCaCertificate(tier, parent, scopeId, nowMs) {
       return one && new Date(one.notAfter).getTime() > Date.now();
     }).slice(0, CA_RENEW_KEPT);
   log.debug("Leaving issueRenewedCaCertificate(). " + issued.serialHex);
-  return Object.assign({}, tier, {
+  return Object.assign(withTierKeys({}, tier), tier, {
     serialHex: issued.serialHex,
     subject: issued.subject || tier.subject,
     notBefore: validity.notBefore.toISOString(),

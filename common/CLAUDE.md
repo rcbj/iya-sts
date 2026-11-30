@@ -7455,10 +7455,30 @@ first two and `keystore.js`'s blocks the rest. What a maintainer needs:
   The per-process job `keys.memory-residency` and `noteDekUse()` at use run
   the sweep.
 
-**What is NOT converted (the review of #2350, a follow-up ticket)**: the
-certificate authority's tier keys in `pki.js` (`privateKeyPem`,
-`altPrivateKeyPem`), `keystore.deserialise()`'s key sets, and
-`helpers.plainKeySet()` — all still PEM text. `key-management.md` names them.
+* **The certificate authority's tier keys hold no PEM text either (#2361).**
+  Every hierarchy this process holds passes `ObservedPkiMap.set()` in
+  `keystore.js`, which keeps a COPY whose tiers (the Root, each
+  Intermediate, each Issuing CA) carry `privateKeyPem` and
+  `altPrivateKeyPem` as non-enumerable getters over a KeyObject — or, where
+  exporting it would not give back the stored text exactly (an ML-DSA
+  alternative key OpenSSL writes in another form), over the DER bytes and
+  the PEM's line shape; an HSM reference (#2351) is kept as it is.
+  **KeyObjects, not decryption per use**: every reader is a library taking
+  a PEM, so unsealing per certificate, CRL and OCSP answer would make MORE
+  strings, and development mode has nothing to seal under. **The cost is
+  that a copy of a held tier carries no key**: a copy that needs one names
+  the members (`pki.js`'s `withTierKeys()` for a renewed tier,
+  `lendTierKeys()` for `issuers()`), and the store's seal, the pki channel
+  and the fork-time seed are handed `keystore.pkiPlain()`, made for that
+  write. `pkiKeyHolding()` reports each tier key's holding for
+  `tests/ca_key_memory.js`. `keystore.deserialise()` and the sets
+  `helpers.plainKeySet()` and development mode's generation build hold their
+  main and XML keys the same way (`pemOnRead()`, exported).
+
+**What is NOT converted**: the workbench's authored objects, a pinned
+signer's key and the SSH certificate authorities in the same `pki.js` row
+(not tiers of the hierarchy), and the PEM text the channels carry for their
+one message — still strings, named in `key-management.md`.
 
 **What is still resident, and is said on every surface**: the KEK (unless
 it is in a KMS or an HSM — opt-in, so 11.7.2 is Partial for it, rcbj's
