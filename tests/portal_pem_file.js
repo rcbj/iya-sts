@@ -303,6 +303,27 @@ async function run(t) {
   t.check(/--algorithm eccp256 --pin-policy once --touch-policy always/
             .test(en['piv.commands']),
           'H: the commands write their option values in lower case');
+
+  // I. The dialog reads the details view, not the account API envelope.
+  // apiJson answers `{ status, json }`. That envelope has no `ok`, and the
+  // dialog then says "Certificate not available" for every certificate.
+  const PivCertificateDialog = require('../portal/web_piv_certificate');
+  const describedView = { ok: true, realm: 'default',
+                          certificate: { summary: { subject: 'CN=alice' } } };
+  t.check(PivCertificateDialog.viewOf({ status: 200, json: describedView,
+                                        res: {} }) === describedView,
+          'I: the account API envelope is unwrapped to the details view');
+  t.check(PivCertificateDialog.viewOf(describedView) === describedView,
+          'I: a bare details view is left as it is');
+  const refused = PivCertificateDialog.viewOf({ status: 404,
+    json: { ok: false, errors: ['No PIV certificate on your entry.'] } });
+  t.check(refused.ok === false &&
+          refused.errors[0] === 'No PIV certificate on your entry.',
+          'I: a refusal keeps the API\'s sentence');
+  const missing = PivCertificateDialog.viewOf(null);
+  t.check(missing.ok === false &&
+          /could not be opened/.test(missing.errors[0]),
+          'I: no answer is the dialog\'s refusal');
   log.debug("Leaving run().");
 }
 

@@ -767,10 +767,12 @@ class CertificateViews {
                                        { anchors: this.anchorsOf(catalogue) });
     } catch (e) {
       log.error(errorCodes.tag('STS-ACCOUNT-0025') + 'certificate_views: a ' +
-                'person\'s certificate could not be described: ' + e.message);
+                'person\'s certificate could not be described: ' +
+                ((e && e.message) || e));
       log.debug("Leaving CertificateViews.ownDetailsView(). Failed.");
       return this.refusal('STS-ACCOUNT-0025',
-        'The certificate could not be described: ' + e.message);
+        'The certificate could not be described: ' +
+        ((e && e.message) || e));
     }
     log.debug("Leaving CertificateViews.ownDetailsView().");
     return Object.assign({ ok: true,

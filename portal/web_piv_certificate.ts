@@ -74,12 +74,36 @@ class PivCertificateDialog {
               pagePath: string, serial: string): Promise<void> {
     return Promise.resolve(api('/account-api/tokens/certificate?serial=' +
                                encodeURIComponent(serial)))
-      .then(function (view: Json): void {
-        PivCertificateDialog.draw(doc, t, pagePath, view);
+      .then(function (answer: Json): void {
+        // `apiJson` resolves to `{ status, json }`, as the delegate search
+        // reads it, and to null when a sign-in began. The dialog reads
+        // `ok` on the details view. The envelope has no `ok`, so every
+        // certificate drew "Certificate not available".
+        if (!answer) {
+          return;
+        }
+        PivCertificateDialog.draw(doc, t, pagePath,
+          PivCertificateDialog.viewOf(answer));
       }, function (e: Json): void {
         PivCertificateDialog.draw(doc, t, pagePath, {
           ok: false, errors: [String((e && e.message) || e)] });
       });
+  }
+
+  /**
+   * The details view inside an account-API answer.
+   *
+   * @param answer - `{ status, json }`, a bare details view, or null
+   * @returns the view the dialog draws
+   */
+  static viewOf(answer: Json): Json {
+    if (answer && answer.status !== undefined &&
+        Object.prototype.hasOwnProperty.call(answer, 'json')) {
+      return answer.json || {
+        ok: false, errors: ['The certificate could not be opened.'] };
+    }
+    return answer || {
+      ok: false, errors: ['The certificate could not be opened.'] };
   }
 
   /**

@@ -2108,6 +2108,20 @@ which take `account:manage` beside `ssh:certificate`; their POSTs mirror
 `/portal/ssh` and `/portal/ssh/revoke`, which are form targets and no
 page. `tests/portal_tokens_and_keys.js` holds it.
 
+**#2302 folds the PIV how-to and opens each certificate.** The intro, the
+`ykman` commands and the note that their option values are lower case on
+some systems are one `<details class="piv-howto">`, shut by default. The
+slot column takes only its width and the serial the rest
+(`table.pivcerts`). Each certificate's subject is a link
+(`data-piv-cert`) that asks `GET /account-api/tokens/certificate?serial=`
+for a PIV certificate on the caller's own entry and draws the console's
+details dialog (`web_piv_certificate.ts`,
+`CertificateViews.ownDetailsView()`). The runtime's `apiJson` answers
+`{ status, json }`; the dialog reads the view inside it. A certificate in
+the chain is text: it is not on the person's entry, so the door would
+answer it 404. `STS-ACCOUNT-0026` is a serial they do not hold,
+`STS-ACCOUNT-0025` a certificate that cannot be described.
+
 ## `/portal/tokens`: A PERSON'S SECURITY KEYS AND SMART CARDS (#1955 P1, 2026-11-20)
 
 **#2308 took this page out of the column.** The cards are the Hardware
