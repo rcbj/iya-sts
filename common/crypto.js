@@ -1004,8 +1004,10 @@ function withoutCertificateText(signatureXml) {
 // swapped for another validly-signed one, which is the signature-wrapping
 // attack the guards in every XML library exist to stop.
 //
-// So the target is chosen HERE, by policy: the first element with the wanted
-// local name that carries a ds:Signature as a DIRECT CHILD. The vendored engine
+// So the target is chosen HERE, by policy: the DOCUMENT ELEMENT, when it has
+// the wanted local name and carries a ds:Signature as a DIRECT CHILD (since
+// 2026-11-30; `nested: true` restores the first such element anywhere, and
+// `verifyXmlElementSignature()` verifies one nested element as a root). The vendored engine
 // is then handed exactly two things — that one signature, serialized on its
 // own, and the target element with that signature removed as `referencedXml`.
 // It has no opportunity to choose differently, and it still brings its full
@@ -1068,9 +1070,22 @@ function verifyXmlSignature(xml, opts) {
   }
 
   // The target: the first element of that name carrying its OWN signature.
+  // **THE ROOT, UNLESS A NESTED ELEMENT IS ASKED FOR BY NAME (2026-11-30,
+  // ASVS 5.0.0 1.5.3).** "The first element with the wanted local name that
+  // carries a signature" let a caller verify one element and READ another:
+  // an unsigned <Assertion> wrapping, or placed ahead of, a genuinely signed
+  // one verified here, and every reader that took the root or the first
+  // child read the attacker's. So by default only the document element is a
+  // candidate, and the caller reads what it handed in. `nested: true` keeps
+  // the old search for a caller that reads nothing it did not verify; a
+  // caller that must verify ONE nested element uses
+  // `verifyXmlElementSignature()`, which hands that element in as a root.
+  const rootOnly = !options.nested;
   let target = null;
   let sigEl = null;
-  const candidates = doc.getElementsByTagName('*');
+  const candidates = rootOnly
+    ? (doc.documentElement ? [doc.documentElement] : [])
+    : doc.getElementsByTagName('*');
   for (let i = 0; i < candidates.length && !target; i++) {
     if (candidates[i].localName !== wanted) {
       continue;
@@ -1094,8 +1109,15 @@ function verifyXmlSignature(xml, opts) {
     log.debug('Leaving verifyXmlSignature(). No signed <' + wanted + '>.');
     return errorCodes.mark({ ok: false, present: false,
              why: exists
-               ? 'the <' + wanted + '> carries no ds:Signature of its own'
-               : 'the document contains no <' + wanted + '> at all' },
+               ? (rootOnly
+                   ? 'the document\'s root <' + wanted + '> carries no ' +
+                     'ds:Signature of its own (a signature on a nested ' +
+                     'element does not vouch for the root that is read)'
+                   : 'the <' + wanted + '> carries no ds:Signature of its ' +
+                     'own')
+               : (rootOnly
+                   ? 'the document\'s root element is not a <' + wanted + '>'
+                   : 'the document contains no <' + wanted + '> at all') },
                            'STS-KEYS-0008');
   }
 
@@ -1398,6 +1420,31 @@ const XML_ACCEPTED_TRANSFORMS = Object.freeze([
 // verify (STS-KEYS-0012). The copy carries every declaration in scope; the
 // exclusive canonicalization renders only the listed and the visibly used,
 // so it canonicalizes as the signature did in place.
+// ---------------------------------------------------------------------------
+// VERIFY THE SIGNATURE ON ONE DOM ELEMENT THE CALLER WILL READ (2026-11-30,
+// ASVS 5.0.0 1.5.3). The element is serialized on its own, with the
+// namespace declarations in scope where it stood (exclusive c14n renders
+// only those it visibly uses, so no octet is added that the signer did not
+// sign), and verified as the ROOT of that document — so the element whose
+// signature verified and the element the caller reads are the same node.
+// Answers what `verifyXmlSignature()` answers.
+// ---------------------------------------------------------------------------
+function verifyXmlElementSignature(element, opts) {
+  log.debug("Entering verifyXmlElementSignature().");
+  if (!element || element.nodeType !== 1) {
+    log.debug("Leaving verifyXmlElementSignature(). No element.");
+    return errorCodes.mark({ ok: false, present: false,
+             why: 'there is no element to verify' }, 'STS-KEYS-0008');
+  }
+  const own = element.parentNode && element.parentNode.nodeType === 1
+    ? withInScopeNamespaces(element) : element;
+  const xml = new xmldom.XMLSerializer().serializeToString(own);
+  const answer = verifyXmlSignature(xml, Object.assign({}, opts || {},
+    { element: element.localName, nested: false }));
+  log.debug("Leaving verifyXmlElementSignature(). ok=" + !!answer.ok);
+  return answer;
+}
+
 function withInScopeNamespaces(element) {
   log.debug("Entering withInScopeNamespaces().");
   const copy = element.cloneNode(true);
@@ -23471,6 +23518,7 @@ module.exports = {
   PLACEMENT: PLACEMENT,
   signXml: signXml,
   verifyXmlSignature: verifyXmlSignature,
+  verifyXmlElementSignature: verifyXmlElementSignature,
   readWsSecuritySignature: readWsSecuritySignature,
   verifyWsSecuritySignature: verifyWsSecuritySignature,
   verifyWsSecurityHmac: verifyWsSecurityHmac,

@@ -57,6 +57,7 @@
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import stsCrypto = require('../common/crypto');
+import xmldom = require('../common/xml_parser');
 import errorCodes = require('../common/error_codes');
 import config = require('../common/config');
 import store = require('./gnap_store');
@@ -757,20 +758,60 @@ class GnapSubject {
                   "assertion does not verify.");
         return { ok: false };
       }
+      // **READ FROM THE ELEMENT THAT VERIFIED, NEVER FROM THE TEXT (2026-11-30,
+      // ASVS 5.0.0 1.5.3).** These two values were regular expressions over
+      // the raw document, which matched an <Audience> or a <NameID> placed
+      // outside the signed <Assertion> (the shared verifier accepted the
+      // first signed one anywhere), or cut a NameID short at a comment that
+      // exclusive canonicalization drops from what was signed. The verifier
+      // now requires the ROOT to be the signed <Assertion>, and both are read
+      // from that root's own <Conditions> and <Subject> through the DOM,
+      // whose text is the text that was signed.
+      let root: any = null;
+      try {
+        root = new xmldom.DOMParser().parseFromString(xml, 'text/xml')
+          .documentElement;
+      } catch (e) {
+        log.debug("Caught in GnapSubject.usernameFromAssertion(): " +
+                  ((e && e.message) || e));
+        root = null;
+      }
+      const childOf = function (parent: any, local: string): any {
+        log.debug("Entering childOf(). local=" + local);
+        const kids = parent ? parent.childNodes : null;
+        for (let i = 0; kids && i < kids.length; i++) {
+          if (kids[i].nodeType === 1 && kids[i].localName === local) {
+            log.debug("Leaving childOf(). Found.");
+            return kids[i];
+          }
+        }
+        log.debug("Leaving childOf(). None.");
+        return null;
+      };
       const audiences: string[] = [];
-      const audienceRe = /<(?:[A-Za-z0-9]+:)?Audience\b[^>]*>([^<]+)<\/(?:[A-Za-z0-9]+:)?Audience>/g;
-      let one: RegExpExecArray | null;
-      while ((one = audienceRe.exec(xml))) {
-        audiences.push(one[1].trim());
+      const conditions = childOf(root, 'Conditions');
+      const restrictions = conditions ? conditions.childNodes : null;
+      for (let i = 0; restrictions && i < restrictions.length; i++) {
+        if (restrictions[i].nodeType !== 1 ||
+            restrictions[i].localName !== 'AudienceRestriction') {
+          continue;
+        }
+        const each = restrictions[i].childNodes;
+        for (let j = 0; j < each.length; j++) {
+          if (each[j].nodeType === 1 && each[j].localName === 'Audience') {
+            audiences.push(String(each[j].textContent || '').trim());
+          }
+        }
       }
       if (!this.presenterIsAudience(audiences, ctx)) {
         log.debug("Leaving GnapSubject.usernameFromAssertion(). The SAML " +
                   "assertion's audience is another client.");
         return { ok: false, audience: true };
       }
-      const match = xml.match(/<(?:[A-Za-z0-9]+:)?NameID\b[^>]*>([^<]+)<\/(?:[A-Za-z0-9]+:)?NameID>/);
+      const nameId = childOf(childOf(root, 'Subject'), 'NameID');
+      const named = nameId ? String(nameId.textContent || '').trim() : '';
       log.debug("Leaving GnapSubject.usernameFromAssertion(). saml2.");
-      return match ? { ok: true, username: this.normaliseName(match[1]) } :
+      return named ? { ok: true, username: this.normaliseName(named) } :
              { ok: false };
     }
     log.debug("Leaving GnapSubject.usernameFromAssertion(). Unsupported " +

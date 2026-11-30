@@ -273,7 +273,8 @@ module.exports = {
                                                certPem: keys.certPem });
     t.check(!absent.ok && !absent.present, 'an element that is not in the ' +
                                            'document is refused');
-    t.check(/no <LogoutRequest> at all/.test(absent.why || ''),
+    t.check(/no <LogoutRequest> at all|root element is not a <LogoutRequest>/
+              .test(absent.why || ''),
             '  and says the element is absent rather than that it is unsigned',
             absent.why);
 
@@ -305,8 +306,12 @@ module.exports = {
     const outer = crypto.verifyXmlSignature(bothSigned,
                                             { element: 'Response',
                                               certPem: keys.certPem });
+    // `nested: true`: the assertion is not the document's root, and since
+    // 2026-11-30 only the root is verified unless a nested element is asked
+    // for (section D2).
     const inner = crypto.verifyXmlSignature(bothSigned,
                                             { element: 'Assertion',
+                                              nested: true,
                                               certPem: keys.certPem });
     t.check(outer.ok, 'the RESPONSE signature verifies', outer.why);
     t.equal(outer.referenceUri, '#_outer', '  and it is the one referencing ' +
@@ -355,6 +360,79 @@ module.exports = {
     t.check(/references "#_inner"/.test(wrapVerdict.why || ''),
             '  and the refusal names what it referenced instead',
             wrapVerdict.why);
+
+    // -----------------------------------------------------------------------
+    t.log.info('D2. THE ELEMENT VERIFIED IS THE ELEMENT READ (ASVS 5.0.0 ' +
+               '1.5.3, 2026-11-30)');
+    // -----------------------------------------------------------------------
+    // "The first signed element of that name anywhere" let a caller verify one
+    // assertion and read another. By default only the ROOT is a candidate now,
+    // and a caller verifying a nested element hands in the node it reads.
+    const signedOne = crypto.signXml(
+      '<saml:Assertion xmlns:saml="' + NS_SAML2 + '" ID="_good">' +
+      '<saml:Issuer>sts</saml:Issuer><saml:Subject><saml:NameID>alice' +
+      '</saml:NameID></saml:Subject></saml:Assertion>',
+      { privateKeyPem: keys.privateKeyPem, certPem: keys.certPem,
+        placement: crypto.PLACEMENT.AFTER_ISSUER })
+      .replace(/^<\?xml[^>]*\?>/, '');
+
+    const nestedDefault = crypto.verifyXmlSignature(bothSigned,
+      { element: 'Assertion', certPem: keys.certPem });
+    t.check(!nestedDefault.ok && !nestedDefault.present,
+            'a signed assertion that is NOT the root does not satisfy a ' +
+            'verification of the document by default',
+            nestedDefault.why);
+
+    // An unsigned root <Assertion> wrapping a genuinely signed one (in
+    // <Advice>, where SAML allows one): the root is what every reader reads.
+    const wrappedRoot = '<saml:Assertion xmlns:saml="' + NS_SAML2 + '" ' +
+      'ID="_evil"><saml:Issuer>sts</saml:Issuer><saml:Subject><saml:NameID>' +
+      'mallory</saml:NameID></saml:Subject><saml:Advice>' + signedOne +
+      '</saml:Advice></saml:Assertion>';
+    const rootVerdict = crypto.verifyXmlSignature(wrappedRoot,
+      { element: 'Assertion', certPem: keys.certPem });
+    t.check(!rootVerdict.ok,
+            'AN UNSIGNED ROOT ASSERTION WRAPPING A SIGNED ONE IS REFUSED',
+            rootVerdict.why);
+    const oldSearch = crypto.verifyXmlSignature(wrappedRoot,
+      { element: 'Assertion', nested: true, certPem: keys.certPem });
+    t.check(oldSearch.ok, '  (the old search, still reachable as nested: ' +
+            'true, would have answered yes — which is the defect)',
+            oldSearch.why);
+
+    // An unsigned assertion AHEAD of a signed one inside a Response: the
+    // reader takes the first child, so that child must be what verifies.
+    const twoInResponse = '<samlp:Response xmlns:samlp="urn:oasis:names:tc:' +
+      'SAML:2.0:protocol" ID="_r"><saml:Assertion xmlns:saml="' + NS_SAML2 +
+      '" ID="_evil2"><saml:Subject><saml:NameID>mallory</saml:NameID>' +
+      '</saml:Subject></saml:Assertion>' + signedOne + '</samlp:Response>';
+    const parsed = new DOMParser()
+      .parseFromString(twoInResponse, 'text/xml');
+    const kids = [];
+    for (let i = 0; i < parsed.documentElement.childNodes.length; i++) {
+      if (parsed.documentElement.childNodes[i].nodeType === 1) {
+        kids.push(parsed.documentElement.childNodes[i]);
+      }
+    }
+    const firstChild = crypto.verifyXmlElementSignature(kids[0],
+      { certPem: keys.certPem });
+    t.check(!firstChild.ok,
+            'THE UNSIGNED FIRST ASSERTION, VERIFIED AS ITSELF, IS REFUSED',
+            firstChild.why);
+    const secondChild = crypto.verifyXmlElementSignature(kids[1],
+      { certPem: keys.certPem });
+    t.check(secondChild.ok,
+            'the signed second assertion, verified as itself and with the ' +
+            'Response\'s namespaces in scope, verifies', secondChild.why);
+
+    // A comment inside the NameID: exclusive c14n drops it from what was
+    // signed, so a reader of the DOM's text sees what was signed.
+    const commented = signedOne.replace('alice</saml:NameID>',
+                                        'alice<!-- x --></saml:NameID>');
+    t.check(crypto.verifyXmlSignature(commented,
+      { element: 'Assertion', certPem: keys.certPem }).ok,
+      'a comment inside the NameID does not break the signature, so a ' +
+      'reader must read the DOM text, never the raw characters');
 
     // -----------------------------------------------------------------------
     t.log.info('E. XML encryption round-trips over every algorithm offered');
