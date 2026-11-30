@@ -2087,6 +2087,9 @@ then
     echo "Nothing was run." >&2
     exit 1
   fi
+  # The Maven drivers' deps image (#2264): offline when ghcr.io has it for
+  # this tree's poms, online with backoff when not. tests/tools/compose.sh.
+  mavenDepsEnv
   if ! docker_compose "${COMPOSE_FILE_ARGS[@]}" build;
   then
     echo "" >&2
