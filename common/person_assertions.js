@@ -1240,7 +1240,8 @@ function write(username, record, opts) {
   log.info('person_assertions: "' + name + '" now holds another ' +
            names.rfc + ' signing key pair (' + source + '), ' +
            names.handleLabel + '=' + id + ', valid until ' +
-           stored.notAfter + ' — ' + (valid + 1) + ' valid in all. It signs ' +
+           stored.notAfter + ' — ' + (kept.length + 1) + ' held in all. It ' +
+           'signs ' +
            'assertions ABOUT THAT PERSON and about nobody else.');
   // The certificate is what a receiver can name: its issuer and serial.
   accountSignals().certificateChanged({ username: name,
