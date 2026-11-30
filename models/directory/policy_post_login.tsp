@@ -157,7 +157,7 @@ model PolicyPostLogin {
   stsPostLoginPivRenewDays?: int32;
   @attr(#{
     kind: "single",
-    what: "What the new certificate is over. reissue: a new certificate over a key the card makes again in the same slot, signed by the realm's EST Issuing CA. rekey: a post-quantum key on the card, which no PIV card can make today, so a profile set to rekey asks nobody.",
+    what: "What the new certificate is over. reissue: a new certificate over a key the card makes again in the same slot, signed by the realm's EST Issuing CA. rekey: a post-quantum subject key (ML-DSA or SLH-DSA) in a signature slot (9a, 9c or 9e), attested by the card. A slot whose subject key is already post-quantum is not asked. Slot 9d is not asked: its key is a KEM, and a KEM cannot sign this enrolment's certificate request.",
     field: #{key: "pivTarget", type: "enum", dflt: "reissue", values: #["reissue", "rekey"], optional: true, label: "PIV re-issue: what is issued"}
   })
   stsPostLoginPivTarget?: string;

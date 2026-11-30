@@ -129,9 +129,19 @@ const ROWS = [
     xml: 'http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87',
     pki: 'ml-dsa-87',
     oid: '2.16.840.1.101.3.4.3.19',
+    // RFC 9882: the CMS signatureAlgorithm is the parameter set's own OID,
+    // parameters absent. digest is null because the OID names no hash; RFC
+    // 9882 Table 1 is enforced in the PKINIT verifier.
+    cms: '2.16.840.1.101.3.4.3.19',
     tls: 'mldsa87',
     spec: 'RFC 9964; FIPS 204',
     engine: {
+      cms: {
+        key: 'pq',
+        digest: null,
+        label: 'ML-DSA-87',
+        alg: 'ML-DSA-87'
+      },
       jose: {
         family: 'pq',
         hash: null,
@@ -156,9 +166,16 @@ const ROWS = [
     xml: 'http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65',
     pki: 'ml-dsa-65',
     oid: '2.16.840.1.101.3.4.3.18',
+    cms: '2.16.840.1.101.3.4.3.18',
     tls: 'mldsa65',
     spec: 'RFC 9964; FIPS 204',
     engine: {
+      cms: {
+        key: 'pq',
+        digest: null,
+        label: 'ML-DSA-65',
+        alg: 'ML-DSA-65'
+      },
       jose: {
         family: 'pq',
         hash: null,
@@ -183,9 +200,16 @@ const ROWS = [
     xml: 'http://www.w3.org/2026/08/xmldsig-more#ml-dsa-44',
     pki: 'ml-dsa-44',
     oid: '2.16.840.1.101.3.4.3.17',
+    cms: '2.16.840.1.101.3.4.3.17',
     tls: 'mldsa44',
     spec: 'RFC 9964; FIPS 204',
     engine: {
+      cms: {
+        key: 'pq',
+        digest: null,
+        label: 'ML-DSA-44',
+        alg: 'ML-DSA-44'
+      },
       jose: {
         family: 'pq',
         hash: null,
@@ -1469,7 +1493,9 @@ const RECORDED = {
             'ecdsa-p256-sha256', 'ecdsa-p384-sha384', 'ed25519'],
   cms: ['1.2.840.113549.1.1.1', '1.2.840.113549.1.1.11',
         '1.2.840.113549.1.1.12', '1.2.840.113549.1.1.13', '1.2.840.10045.4.3.2',
-        '1.2.840.10045.4.3.3', '1.2.840.10045.4.3.4'],
+        '1.2.840.10045.4.3.3', '1.2.840.10045.4.3.4',
+        '2.16.840.1.101.3.4.3.19', '2.16.840.1.101.3.4.3.18',
+        '2.16.840.1.101.3.4.3.17'],
   dkim: ['rsa-sha256', 'ed25519-sha256'],
   tls: ['mldsa65', 'mldsa87', 'mldsa44', 'ecdsa_secp256r1_sha256',
         'ecdsa_secp384r1_sha384', 'ecdsa_secp521r1_sha512', 'ed25519', 'ed448',

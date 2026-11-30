@@ -16053,15 +16053,16 @@ const SETTINGS = [
   { key: 'krb5.pkinitKdcKeyAlgorithm', group: 'Kerberos',
     label: 'PKINIT KDC key algorithm',
     env: 'KRB5_PKINIT_KDC_KEY_ALGORITHM', type: 'enum',
-    enumValues: ['ec-p256', 'ec-p384', 'rsa-2048', 'rsa-3072'],
+    enumValues: ['ec-p256', 'ec-p384', 'rsa-2048', 'rsa-3072',
+                 'ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87'],
     dflt: 'ec-p256', runtime: true,
     description: 'The key the KDC signs its PKINIT replies with, certified ' +
                  'by the realm\'s Kerberos KDC Issuing CA. A change takes ' +
-                 'effect ' +
-                 'when a process next makes its KDC certificate — on its ' +
-                 'next start, or a day before the current one expires. No ' +
-                 'post-quantum algorithm is offered: no PKINIT client ' +
-                 'verifies one yet.' },
+                 'effect when a process next makes its KDC certificate — ' +
+                 'on its next start, or a day before the current one ' +
+                 'expires. The default stays ec-p256: no shipping PKINIT ' +
+                 'client verifies an ML-DSA signature yet, and an ML-KEM ' +
+                 'exchange under that default is confidentiality only.' },
 
   { key: 'krb5.anonymousPkinit', group: 'Kerberos',
     label: 'Anonymous PKINIT (FAST armor)',

@@ -46,9 +46,9 @@ that is on. See [Registering a key](openpgp.md#registering-a-key).
 **Not implemented**: the service cannot tell a key on a card from one in a
 file, so an OpenPGP key is never recorded as hardware-bound and earns
 nothing. Signing in with an OpenPGP key is not offered
-([Not offered](openpgp.md#not-offered)). An OpenPGP card cannot hold an
-RFC 9980 post-quantum key yet, so the post-quantum mail key is kept in
-software ([Hardware tokens](hardware-tokens.md)).
+([Not offered](openpgp.md#not-offered)). Recording that an OpenPGP
+signature was made on a card has no draft, so a post-quantum mail key is
+not marked hardware-bound ([Hardware tokens](hardware-tokens.md)).
 
 ## OpenSSH user certificates for a card's key
 

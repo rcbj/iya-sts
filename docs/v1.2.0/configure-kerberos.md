@@ -481,7 +481,10 @@ kinit -T FILE:/tmp/armor bob@EXAMPLE.COM
 **The settings to leave alone.** `krb5.pkinitRequireFreshness` (on) and
 `krb5.pkinitLegacyKdf` (off) are the safe values. Change them only for a
 client too old to work otherwise. `krb5.pkinitKdcKeyAlgorithm` (`ec-p256`)
-is the key the KDC signs its replies with.
+is the key the KDC signs its replies with. It may be `ml-dsa-44`,
+`ml-dsa-65` or `ml-dsa-87`. The default stays `ec-p256`: no shipping
+PKINIT client verifies an ML-DSA signature yet, and an ML-KEM exchange
+under that default is confidentiality only.
 
 `GET /admin-api/kerberos` answers `status.pkinit`, which says whether PKINIT,
 anonymous PKINIT and the freshness token are on. **Protocols → Kerberos →

@@ -17152,10 +17152,14 @@ design X5). What reaches outside it:
 * **DUE IS READ OFF THE ENTRY'S CERTIFICATE RECORDS**
   (`cert_enrollment.enrolledOf()`), the newest valid one per slot profile.
   `classical-issuer` asks the certificate's SIGNATURE, not its key
-  (`pqc_support.ofSignature()`, new; a PIV key is classical whatever), and
+  (`pqc_support.ofSignature()`, which reads the issuer, so a
+  post-quantum subject key under a classical issuer is still
+  classical-issuer), and
   only where the realm's EST Issuing CA is post-quantum or composite
   (`pki.describeIssuer(realm, 'est')`, else `pki.keyAlgorithm` for a CA not
-  built yet). `rekey` asks nobody: no card makes a post-quantum key.
+  built yet). `rekey` asks each signature slot whose subject key is still
+  classical and does not ask slot 9d, because a KEM cannot sign the
+  certificate request.
 * **THE STEP** is `authn.ts`'s `postLoginPivAct()`, `POST
   /authn-api/mfa/{id}/post-login/piv` (`act`: `piv-enrol`, `piv-continue`),
   through `piv_enrolment.enrol()` with the step's person as caller, so
