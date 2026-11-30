@@ -158,10 +158,12 @@ const CREDENTIAL_KINDS: Record<string, string> = {
 };
 
 // The kinds a door may name directly (`credentialChanged()`), beside those:
-// the ones held only as directory attributes, told by `ldap_server.js`.
+// the ones held only as directory attributes, told by `ldap_server.js` —
+// since 2026-11-30 (ASVS 5.0.0 6.3.7) the person's username renamed and
+// their other sign-in names (`stsPseudonym`) changed as well.
 const OWN_KINDS = ['passkey', 'totp', 'app-password', 'hotp', 'yubiotp',
                    'recovery-codes', 'certificate', 'certificate-binding',
-                   'smime', 'openpgp'];
+                   'smime', 'openpgp', 'username', 'sign-in-names'];
 
 // One change, as a notice line.
 interface CredentialChangeItem {

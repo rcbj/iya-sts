@@ -344,8 +344,8 @@
     "text": "mail.transport `default` 是「擷取」傳輸方式：除非設定了實際的傳輸方式，否則每封郵件都會連同內文保留，並顯示在「監控 → 郵件」上而不寄出。郵寄的連結以 global.publicBaseUrl 為基礎建立，該值為空白時則以接聽程式設定的主機與連接埠建立——絕不以請求為基礎。"
   },
   "mode.requirements.mail.product": {
-    "en": "497ff2ab5fad4b85",
-    "text": "`default` 即為 `off`，而 `capture` 在寫入時與啟動時都會被拒絕（STS-MAIL-0003），因為被擷取的密碼重設連結就是主控台上的一項認證。無法建立的已設定傳輸方式會使服務無法啟動（STS-MAIL-0002）。只有在設定了 global.publicBaseUrl 時才會郵寄連結（STS-MAIL-0015）。"
+    "en": "921621279cbd2d79",
+    "text": "`default` 為其設定已設定的傳輸方式，若一個都未設定或設定了不止一個則為 `off`（STS-MAIL-0248）；而 `capture` 在寫入時與啟動時都會被拒絕（STS-MAIL-0003），因為被擷取的密碼重設連結就是主控台上的一項認證。無法建立的已指定傳輸方式會使服務無法啟動（STS-MAIL-0002）；`default` 發現的已設定傳輸方式則改為記錄（STS-MAIL-0249）。只有在設定了 global.publicBaseUrl 時才會郵寄連結（STS-MAIL-0015）。"
   },
   "mode.requirements.secret-destinations.what": {
     "en": "745eb3890b07294e",

@@ -344,8 +344,8 @@
     "text": "mail.transport `default` ist der Transport CAPTURE: jede Nachricht wird mit ihrem Inhalt aufbewahrt und unter Überwachung → E-Mail angezeigt, statt gesendet zu werden, sofern kein echter Transport konfiguriert ist. Ein versendeter Link wird auf global.publicBaseUrl aufgebaut oder, wenn diese leer ist, auf dem konfigurierten Host und Port des Listeners — niemals auf der Anfrage."
   },
   "mode.requirements.mail.product": {
-    "en": "497ff2ab5fad4b85",
-    "text": "`default` ist `off`, und `capture` wird beim Schreiben und beim Start abgelehnt (STS-MAIL-0003), weil ein aufgefangener Link zum Zurücksetzen des Passworts Anmeldedaten auf der Konsole sind. Ein konfigurierter Transport, der sich nicht aufbauen lässt, verhindert den Start des Dienstes (STS-MAIL-0002). Ein Link wird nur versendet, wenn global.publicBaseUrl gesetzt ist (STS-MAIL-0015)."
+    "en": "921621279cbd2d79",
+    "text": "`default` ist der Transport, dessen Einstellungen konfiguriert sind, und `off`, wenn keiner oder mehr als einer es ist (STS-MAIL-0248). Außerdem `capture` wird beim Schreiben und beim Start abgelehnt (STS-MAIL-0003), weil ein aufgefangener Link zum Zurücksetzen des Passworts Anmeldedaten auf der Konsole sind. Ein benannter Transport, der sich nicht aufbauen lässt, verhindert den Start des Dienstes (STS-MAIL-0002); einer, den `default` konfiguriert vorfand, wird stattdessen protokolliert (STS-MAIL-0249). Ein Link wird nur versendet, wenn global.publicBaseUrl gesetzt ist (STS-MAIL-0015)."
   },
   "mode.requirements.secret-destinations.what": {
     "en": "745eb3890b07294e",

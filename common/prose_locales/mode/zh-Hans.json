@@ -344,8 +344,8 @@
     "text": "mail.transport `default` 是 CAPTURE 传输方式：除非配置了真正的传输方式，否则每封邮件都会连同正文一起保留并显示在“监控 → 邮件”中，而不会被发送。邮件中的链接基于 global.publicBaseUrl 构建，为空时则基于监听器配置的主机和端口——绝不基于请求。"
   },
   "mode.requirements.mail.product": {
-    "en": "497ff2ab5fad4b85",
-    "text": "`default` 即为 `off`，`capture` 在写入时和启动时都会被拒绝（STS-MAIL-0003），因为被捕获的密码重置链接就是控制台上的一个凭据。无法构建的已配置传输方式会阻止服务启动（STS-MAIL-0002）。只有设置了 global.publicBaseUrl 时才会通过邮件发送链接（STS-MAIL-0015）。"
+    "en": "921621279cbd2d79",
+    "text": "`default` 为其设置已配置的传输方式，若一个都未配置或配置了不止一个则为 `off`（STS-MAIL-0248）；`capture` 在写入时和启动时都会被拒绝（STS-MAIL-0003），因为被捕获的密码重置链接就是控制台上的一个凭据。无法构建的已指定传输方式会阻止服务启动（STS-MAIL-0002）；`default` 发现的已配置传输方式则改为记录日志（STS-MAIL-0249）。只有设置了 global.publicBaseUrl 时才会通过邮件发送链接（STS-MAIL-0015）。"
   },
   "mode.requirements.secret-destinations.what": {
     "en": "745eb3890b07294e",
