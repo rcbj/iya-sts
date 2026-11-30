@@ -423,6 +423,15 @@ function enclosingName(parents) {
       }
     }
   }
+  // Top-level code: the constant whose value the call computes, if any
+  // (`const PROCESS_COMPARE_KEY = nodeCrypto.randomBytes(32)`), so two
+  // unrelated top-level calls in one file are two rows.
+  for (let i = parents.length - 1; i >= 0; i--) {
+    if (parents[i].type === 'VariableDeclarator' &&
+        parents[i].id.type === 'Identifier') {
+      return parents[i].id.name;
+    }
+  }
   return '<module>';
 }
 

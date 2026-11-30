@@ -30,8 +30,8 @@
 //                  table points at one of these.
 //   SITES        — every function that calls one of node's crypto APIs (or
 //                  Web Crypto's), keyed `file#function`, with its entry and
-//                  the number of calls of each API. `<module>` is code at a
-//                  file's top level.
+//                  the number of calls of each API. Top-level code is named
+//                  for the constant it computes, or `<module>`.
 //   ENGINE_USES  — every require of one of this repository's crypto engines
 //                  (`common/crypto_impl/*`, `common/pq_native.js`,
 //                  `common/pq_jose.js`, `kerberos/krb5_crypto.js`) from a
@@ -119,7 +119,8 @@ const ENTRIES = {
     family: 'signature, key encapsulation, key generation',
     algorithms: ['ML-DSA-44/65/87', 'SLH-DSA (SHA2, SHAKE)',
                  'composite ML-DSA', 'ML-KEM-512/768/1024',
-                 'Ed25519', 'ECDSA P-256/384', 'RSA (composite halves)'],
+                 'X-Wing (X25519, SHA3-256 combiner)', 'Ed25519',
+                 'ECDSA P-256/384', 'RSA (composite halves)'],
     purpose: 'FIPS 203, 204 and 205 on OpenSSL, and the post-quantum and ' +
       'composite JOSE constructions built on them'
   },
@@ -151,13 +152,14 @@ const ENTRIES = {
   'data-encryption': {
     family: 'encryption, key wrap, key derivation',
     algorithms: ['AES-256-GCM', 'AES-SIV (AES-CMAC, AES-CTR)', 'HKDF',
-                 'HMAC-SHA-256', 'SHA-256 (key-encryption key fingerprint)'],
+                 'HMAC-SHA-256'],
     purpose: 'Encryption at rest: data keys wrapped by the key-encryption ' +
       'key, sealed values, deterministic encryption for indexes'
   },
   'constant-time-comparison': {
     family: 'comparison',
-    algorithms: ['constant-time equality'],
+    algorithms: ['HMAC-SHA-256 under a per-process random key',
+                 'constant-time equality'],
     purpose: 'Comparing secrets without a timing difference'
   },
   'one-time-passwords': {
@@ -414,8 +416,10 @@ const SITES = {
   'common/crypto.js#openContent': ['jose-encryption', { createDecipheriv: 2 }],
   'common/crypto.js#openXmlContent':
     ['xml-encryption', { createDecipheriv: 2 }],
+  'common/crypto.js#PROCESS_COMPARE_KEY':
+    ['constant-time-comparison', { randomBytes: 1 }],
   'common/crypto.js#paddedTimingSafeEqual':
-    ['constant-time-comparison', { timingSafeEqual: 1 }],
+    ['constant-time-comparison', { createHmac: 2, timingSafeEqual: 1 }],
   'common/crypto.js#parseCertificate': ['certificates', { X509Certificate: 1 }],
   'common/crypto.js#pbes2Key': ['jose-encryption', { pbkdf2Sync: 1 }],
   'common/crypto.js#pbes2KeyAsync': ['jose-encryption', { pbkdf2: 1 }],
@@ -637,6 +641,14 @@ const SITES = {
   'common/crypto_impl/pkcs11.js#aadDigest': ['pkcs11', { createHash: 1 }],
   'common/crypto_impl/pkcs11.js#signingPlan': ['pkcs11', { createHash: 1 }],
   'common/crypto_impl/pkcs11.js#splitBound': ['pkcs11', { timingSafeEqual: 1 }],
+  'common/crypto_impl/pqc.js#x25519PrivateKey':
+    ['post-quantum-primitives', { createPrivateKey: 1 }],
+  'common/crypto_impl/pqc.js#x25519PublicOf':
+    ['post-quantum-primitives', { createPublicKey: 1 }],
+  'common/crypto_impl/pqc.js#x25519Shared':
+    ['post-quantum-primitives', { createPublicKey: 1, diffieHellman: 1 }],
+  'common/crypto_impl/pqc.js#xwingCombiner':
+    ['post-quantum-primitives', { createHash: 1 }],
   'common/crypto_impl/pqc_x509.js#generateCompositeKeyPair':
     ['certificates', { 'subtle.exportKey': 2, 'subtle.generateKey': 1 }],
   'common/crypto_impl/pqc_x509.js#signComposite':
@@ -681,7 +693,6 @@ const SITES = {
     ['xml-encryption', { publicEncrypt: 1 }],
   'common/healthcheck_probe.js#serviceRoot':
     ['standalone-tools', { X509Certificate: 1 }],
-  'common/keystore.js#kekFingerprint': ['data-encryption', { createHash: 1 }],
   'common/pq_jose.js#ecPrivateFromScalar':
     ['post-quantum-primitives', { createPrivateKey: 1 }],
   'common/pq_jose.js#ecPublicFromXY':
@@ -1036,9 +1047,9 @@ const LIBRARIES = {
       'common/crypto.js',
       'common/crypto_impl/openpgp_pqc.js',
       'common/crypto_impl/pkcs11.js',
+      'common/crypto_impl/pqc.js',
       'common/crypto_impl/xmldsig.js',
       'common/healthcheck_probe.js',
-      'common/keystore.js',
       'common/pq_jose.js',
       'common/pq_native.js',
       'openbao/generate-seal.js',
@@ -1304,10 +1315,6 @@ const OUTSIDE = {
     'configuration; parses the Root it verifies TLS against'],
   'common/helpers.js': ['outside',
     'generates a realm\'s post-quantum JOSE keys through pq_jose.js'],
-  'common/keystore.js': ['outside',
-    'kekFingerprint() digests the remote key-encryption key\'s names with' +
-    ' node\'s crypto directly (SHA-256), which ' +
-    'tests/crypto_centralised.js refuses'],
   'common/passkey_evidence.ts': ['outside',
     'verifies an RFC 3161 time-stamp token\'s CMS signature with pkijs'],
   'common/pki.js': ['pki-layer',
