@@ -61,6 +61,10 @@ type AccountCaller = import('../types/account-api').AccountCaller;
 const TOKENS_QUERY = ModelZod.query('account', 'getTokens');
 const TOKENS_FORM = ModelZod.body('account', 'actOnTokens');
 
+// Twenty a page, the portal's page (#313). The register returns every
+// token a person holds, lost ones included, and nothing caps that.
+const PER_PAGE = 20;
+
 interface AccountTokensDeps {
   log: typeof helpers.log;
   hardwareTokens: typeof hardwareTokens;
@@ -128,24 +132,57 @@ class AccountTokens {
              } };
   }
 
-  // What the page draws: every token the caller holds or has a credential
-  // on, with only the caller's own credentials listed.
+  // What the page draws: one page of the tokens the caller holds or has a
+  // credential on (`tokensPage`), with only the caller's own credentials
+  // listed. `tokenChoices` is every token that is not lost, for the escrow
+  // attach menu, which is a `<select>` and so is drawn whole (#313).
+  /**
+   * One page of a list, clamped to the last page.
+   *
+   * @param rows - the whole list, newest first
+   * @param wanted - the page asked for; the first when it is not a number
+   * @returns the slice and `{ page, pages, per, total }`
+   */
+  static pageOf(rows: Json[], wanted?: unknown): Json {
+    helpers.log.debug("Entering AccountTokens.pageOf().");
+    const all: Json[] = rows || [];
+    const pages = Math.max(1, Math.ceil(all.length / PER_PAGE));
+    const at = Math.min(pages, Math.max(1, Number(wanted) || 1));
+    const out = {
+      rows: all.slice((at - 1) * PER_PAGE, at * PER_PAGE),
+      paging: { page: at, pages: pages, per: PER_PAGE,
+                total: all.length }
+    };
+    helpers.log.debug("Leaving AccountTokens.pageOf(). " + at);
+    return out;
+  }
+
   /**
    * The page's view.
    *
    * @param caller - the signed-in person
-   * @returns `{ tokens }`
+   * @param wanted - the page of `tokens` asked for; the first when left out
+   * @returns the view
    */
-  async view(caller: AccountCaller): Promise<Json> {
+  async view(caller: AccountCaller, wanted?: unknown): Promise<Json> {
     const { log } = this.deps;
     log.debug("Entering AccountTokens.view().");
-    const tokens: Json[] = await this.deps.hardwareTokens
-      .tokensOf(caller.username);
-    const out = { tokens: tokens.map(AccountTokens.row),
-                  escrowed: this.deps.pivEnrolment.escrowedOf(
-                    caller.username),
-                  pivCertificates: this.pivCertificates(caller.username),
-                  piv: this.pivRules() };
+    const all: Json[] = (await this.deps.hardwareTokens
+      .tokensOf(caller.username)).map(AccountTokens.row);
+    const page = AccountTokens.pageOf(all, wanted);
+    const out = {
+      tokens: page.rows,
+      tokensPaging: page.paging,
+      tokenChoices: all.filter(function (one: Json): boolean {
+        return one.status !== 'lost';
+      }).map(function (one: Json): Json {
+        return { key: one.key, vendor: one.vendor,
+                 serial: one.serial, model: one.model };
+      }),
+      escrowed: this.deps.pivEnrolment.escrowedOf(caller.username),
+      pivCertificates: this.pivCertificates(caller.username),
+      piv: this.pivRules()
+    };
     log.debug("Leaving AccountTokens.view(). " + out.tokens.length);
     return out;
   }
@@ -507,9 +544,10 @@ class AccountTokens {
     const rows: AccountOperation[] = [
       { method: 'GET', path: ctx.BASE + '/tokens', operationId: 'getTokens',
         access: 'person', query: TOKENS_QUERY,
-        handler: async function (req, res,
-                                 caller: AccountCaller): Promise<unknown> {
-          return ctx.json(res, 200, await self.view(caller));
+        handler: async function (req, res, caller: AccountCaller,
+                                 input): Promise<unknown> {
+          return ctx.json(res, 200,
+            await self.view(caller, input.query.tokensPage));
         } },
       // TOKENS AND KEYS (#2053): the page of tabs over every kind a person
       // registers, drawn from this view and composing the MFA, OpenPGP and
@@ -518,9 +556,10 @@ class AccountTokens {
       { method: 'GET', path: ctx.BASE + '/tokens-and-keys',
         operationId: 'getTokensAndKeys', access: 'person',
         query: TOKENS_QUERY,
-        handler: async function (req, res,
-                                 caller: AccountCaller): Promise<unknown> {
-          return ctx.json(res, 200, await self.view(caller));
+        handler: async function (req, res, caller: AccountCaller,
+                                 input): Promise<unknown> {
+          return ctx.json(res, 200,
+            await self.view(caller, input.query.tokensPage));
         } },
       // ONE OF THE PERSON'S PIV CERTIFICATES, DESCRIBED (#2302): found by
       // its serial among the PIV certificates on their OWN entry, so no

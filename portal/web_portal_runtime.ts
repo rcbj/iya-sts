@@ -1169,7 +1169,15 @@ class PortalRuntime extends SpaClient {
       drawn = Object.assign({}, drawn);
       const members = Object.keys(page.compose);
       for (let i = 0; i < members.length; i++) {
-        const got = await this.apiJson('GET', page.compose[members[i]]);
+        // A composed list is paged on a parameter of its own (`sshPage`).
+        // operationQuery keeps a name only when that GET declares it, so
+        // paging one tab does not move another, and a member that takes
+        // no page is asked exactly as it was.
+        const memberPath = page.compose[members[i]];
+        const memberQuery = await this.operationQuery(memberPath, query);
+        const memberQs = new URLSearchParams(memberQuery).toString();
+        const got = await this.apiJson('GET', memberPath +
+          (memberQs ? '?' + memberQs : ''));
         const body = (got && got.json) || {};
         drawn[members[i]] = got && got.status === 200
           ? (body.view || body) : { ok: false, refused: true };

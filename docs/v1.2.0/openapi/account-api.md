@@ -12709,7 +12709,7 @@ Scope: `account:manage`.
 
 **Lists the caller's SSH user certificates**
 
-The OpenSSH user certificates issued to the caller's token subject that have not expired, newest first, revoked ones included and marked, and the two lifetimes this realm issues (`lifetimes`). Never a key.
+One page of the OpenSSH user certificates issued to the caller's token subject that have not expired, newest first, twenty a page (`sshPage`, `paging`), revoked ones included and marked, and the two lifetimes this realm issues (`lifetimes`). Never a key.
 
 Scope: `account:manage`, `ssh:certificate`.
 
@@ -12717,6 +12717,7 @@ Scope: `account:manage`, `ssh:certificate`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `sshPage` | query |  |  | Which page of `certificates`, newest first. Clamped to the last. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -12739,6 +12740,11 @@ Scope: `account:manage`, `ssh:certificate`.
 | `lifetimes` | object | yes | The longest lifetimes, in seconds, without and with hardware evidence (pki.sshSoftwareLifetimeSeconds, pki.sshHardwareLifetimeSeconds). |
 | `lifetimes.hardwareSeconds` | integer | yes |  |
 | `lifetimes.softwareSeconds` | integer | yes |  |
+| `paging` | object | yes | Which page of `certificates` this is. |
+| `paging.page` | integer |  |  |
+| `paging.pages` | integer |  |  |
+| `paging.per` | integer |  |  |
+| `paging.total` | integer |  |  |
 
 **401**: No valid DPoP-bound account access token.
 
@@ -13067,7 +13073,7 @@ Scope: `account:manage`, `ssh:certificate`.
 
 **Your hardware tokens**
 
-Each physical security key or smart card this realm recorded you as holding, from its attestation: its vendor, serial, model and form factor, whether it is active or was reported lost, and your credentials on it.
+Each physical security key or smart card this realm recorded you as holding, from its attestation: its vendor, serial, model and form factor, whether it is active or was reported lost, and your credentials on it. `tokens` is one page of twenty, newest first, moved by `tokensPage` and described by `tokensPaging`. `tokenChoices` is every token that is not lost, for the escrow attach menu.
 
 The door of the portal's `GET /portal/tokens`.
 
@@ -13077,6 +13083,7 @@ Scope: `account:manage`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `tokensPage` | query |  |  | Which page of `tokens`, newest first. Clamped to the last. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -13118,7 +13125,12 @@ Scope: `account:manage`.
 | `recovered.chainPem[]` | string |  |  |
 | `recovered.privateKeyPem` | string | yes | The escrowed private key, PEM. Sent with Cache-Control: no-store; keep it as you would the card. |
 | `recovered.serialHex` | string | yes |  |
-| `tokens` | list | yes | Every token the caller holds or has a credential on, newest first. |
+| `tokenChoices` | list | yes | Every token that is not lost, for the escrow attach menu, which is drawn whole. Only what an option shows. |
+| `tokenChoices[].key` | string | yes | The token's register key, `<vendor>/<serial>`. |
+| `tokenChoices[].model` | string | yes |  |
+| `tokenChoices[].serial` | string | yes | The serial its attestation named. |
+| `tokenChoices[].vendor` | string | yes |  |
+| `tokens` | list | yes | One page of the tokens the caller holds or has a credential on, newest first, twenty a page (`tokensPage`). |
 | `tokens[].attested` | boolean | yes | Whether attestation evidence is recorded for it (always, today: a serial is recorded only from attestation). |
 | `tokens[].credentials` | list | yes | The caller's own credentials on it. |
 | `tokens[].credentials[].addedAt` | string | yes | When it was recorded on the token, ISO 8601. |
@@ -13134,6 +13146,11 @@ Scope: `account:manage`.
 | `tokens[].serial` | string | yes | The serial its attestation named. |
 | `tokens[].status` | string | yes | `active` or `lost`. |
 | `tokens[].vendor` | string | yes |  |
+| `tokensPaging` | object | yes | Which page of `tokens` this is. |
+| `tokensPaging.page` | integer |  |  |
+| `tokensPaging.pages` | integer |  |  |
+| `tokensPaging.per` | integer |  |  |
+| `tokensPaging.total` | integer |  |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
@@ -13264,7 +13281,12 @@ Scope: `account:manage`.
 | `(shape 1).view.recovered.chainPem[]` | string |  |  |
 | `(shape 1).view.recovered.privateKeyPem` | string | yes | The escrowed private key, PEM. Sent with Cache-Control: no-store; keep it as you would the card. |
 | `(shape 1).view.recovered.serialHex` | string | yes |  |
-| `(shape 1).view.tokens` | list | yes | Every token the caller holds or has a credential on, newest first. |
+| `(shape 1).view.tokenChoices` | list | yes | Every token that is not lost, for the escrow attach menu, which is drawn whole. Only what an option shows. |
+| `(shape 1).view.tokenChoices[].key` | string | yes | The token's register key, `<vendor>/<serial>`. |
+| `(shape 1).view.tokenChoices[].model` | string | yes |  |
+| `(shape 1).view.tokenChoices[].serial` | string | yes | The serial its attestation named. |
+| `(shape 1).view.tokenChoices[].vendor` | string | yes |  |
+| `(shape 1).view.tokens` | list | yes | One page of the tokens the caller holds or has a credential on, newest first, twenty a page (`tokensPage`). |
 | `(shape 1).view.tokens[].attested` | boolean | yes | Whether attestation evidence is recorded for it (always, today: a serial is recorded only from attestation). |
 | `(shape 1).view.tokens[].credentials` | list | yes | The caller's own credentials on it. |
 | `(shape 1).view.tokens[].credentials[].addedAt` | string | yes | When it was recorded on the token, ISO 8601. |
@@ -13280,6 +13302,11 @@ Scope: `account:manage`.
 | `(shape 1).view.tokens[].serial` | string | yes | The serial its attestation named. |
 | `(shape 1).view.tokens[].status` | string | yes | `active` or `lost`. |
 | `(shape 1).view.tokens[].vendor` | string | yes |  |
+| `(shape 1).view.tokensPaging` | object | yes | Which page of `tokens` this is. |
+| `(shape 1).view.tokensPaging.page` | integer |  |  |
+| `(shape 1).view.tokensPaging.pages` | integer |  |  |
+| `(shape 1).view.tokensPaging.per` | integer |  |  |
+| `(shape 1).view.tokensPaging.total` | integer |  |  |
 | `(shape 2)` | object |  |  |
 | `(shape 2).ok` | boolean | yes |  |
 | `(shape 2).stepUp` | object | yes |  |
@@ -13330,7 +13357,12 @@ Scope: `account:manage`.
 | `view.recovered.chainPem[]` | string |  |  |
 | `view.recovered.privateKeyPem` | string | yes | The escrowed private key, PEM. Sent with Cache-Control: no-store; keep it as you would the card. |
 | `view.recovered.serialHex` | string | yes |  |
-| `view.tokens` | list | yes | Every token the caller holds or has a credential on, newest first. |
+| `view.tokenChoices` | list | yes | Every token that is not lost, for the escrow attach menu, which is drawn whole. Only what an option shows. |
+| `view.tokenChoices[].key` | string | yes | The token's register key, `<vendor>/<serial>`. |
+| `view.tokenChoices[].model` | string | yes |  |
+| `view.tokenChoices[].serial` | string | yes | The serial its attestation named. |
+| `view.tokenChoices[].vendor` | string | yes |  |
+| `view.tokens` | list | yes | One page of the tokens the caller holds or has a credential on, newest first, twenty a page (`tokensPage`). |
 | `view.tokens[].attested` | boolean | yes | Whether attestation evidence is recorded for it (always, today: a serial is recorded only from attestation). |
 | `view.tokens[].credentials` | list | yes | The caller's own credentials on it. |
 | `view.tokens[].credentials[].addedAt` | string | yes | When it was recorded on the token, ISO 8601. |
@@ -13346,6 +13378,11 @@ Scope: `account:manage`.
 | `view.tokens[].serial` | string | yes | The serial its attestation named. |
 | `view.tokens[].status` | string | yes | `active` or `lost`. |
 | `view.tokens[].vendor` | string | yes |  |
+| `view.tokensPaging` | object | yes | Which page of `tokens` this is. |
+| `view.tokensPaging.page` | integer |  |  |
+| `view.tokensPaging.pages` | integer |  |  |
+| `view.tokensPaging.per` | integer |  |  |
+| `view.tokensPaging.total` | integer |  |  |
 
 **401**: No access token, or one that does not verify, has expired, was revoked, outlived its sign-on session, or came without its DPoP proof. `WWW-Authenticate` says which.
 
@@ -13426,7 +13463,12 @@ Scope: `account:manage`.
 | `view.recovered.chainPem[]` | string |  |  |
 | `view.recovered.privateKeyPem` | string | yes | The escrowed private key, PEM. Sent with Cache-Control: no-store; keep it as you would the card. |
 | `view.recovered.serialHex` | string | yes |  |
-| `view.tokens` | list | yes | Every token the caller holds or has a credential on, newest first. |
+| `view.tokenChoices` | list | yes | Every token that is not lost, for the escrow attach menu, which is drawn whole. Only what an option shows. |
+| `view.tokenChoices[].key` | string | yes | The token's register key, `<vendor>/<serial>`. |
+| `view.tokenChoices[].model` | string | yes |  |
+| `view.tokenChoices[].serial` | string | yes | The serial its attestation named. |
+| `view.tokenChoices[].vendor` | string | yes |  |
+| `view.tokens` | list | yes | One page of the tokens the caller holds or has a credential on, newest first, twenty a page (`tokensPage`). |
 | `view.tokens[].attested` | boolean | yes | Whether attestation evidence is recorded for it (always, today: a serial is recorded only from attestation). |
 | `view.tokens[].credentials` | list | yes | The caller's own credentials on it. |
 | `view.tokens[].credentials[].addedAt` | string | yes | When it was recorded on the token, ISO 8601. |
@@ -13442,6 +13484,11 @@ Scope: `account:manage`.
 | `view.tokens[].serial` | string | yes | The serial its attestation named. |
 | `view.tokens[].status` | string | yes | `active` or `lost`. |
 | `view.tokens[].vendor` | string | yes |  |
+| `view.tokensPaging` | object | yes | Which page of `tokens` this is. |
+| `view.tokensPaging.page` | integer |  |  |
+| `view.tokensPaging.pages` | integer |  |  |
+| `view.tokensPaging.per` | integer |  |  |
+| `view.tokensPaging.total` | integer |  |  |
 
 **409**: The token was already reported lost, or the person already holds as many certificates as the realm allows.
 
@@ -13486,7 +13533,12 @@ Scope: `account:manage`.
 | `view.recovered.chainPem[]` | string |  |  |
 | `view.recovered.privateKeyPem` | string | yes | The escrowed private key, PEM. Sent with Cache-Control: no-store; keep it as you would the card. |
 | `view.recovered.serialHex` | string | yes |  |
-| `view.tokens` | list | yes | Every token the caller holds or has a credential on, newest first. |
+| `view.tokenChoices` | list | yes | Every token that is not lost, for the escrow attach menu, which is drawn whole. Only what an option shows. |
+| `view.tokenChoices[].key` | string | yes | The token's register key, `<vendor>/<serial>`. |
+| `view.tokenChoices[].model` | string | yes |  |
+| `view.tokenChoices[].serial` | string | yes | The serial its attestation named. |
+| `view.tokenChoices[].vendor` | string | yes |  |
+| `view.tokens` | list | yes | One page of the tokens the caller holds or has a credential on, newest first, twenty a page (`tokensPage`). |
 | `view.tokens[].attested` | boolean | yes | Whether attestation evidence is recorded for it (always, today: a serial is recorded only from attestation). |
 | `view.tokens[].credentials` | list | yes | The caller's own credentials on it. |
 | `view.tokens[].credentials[].addedAt` | string | yes | When it was recorded on the token, ISO 8601. |
@@ -13502,6 +13554,11 @@ Scope: `account:manage`.
 | `view.tokens[].serial` | string | yes | The serial its attestation named. |
 | `view.tokens[].status` | string | yes | `active` or `lost`. |
 | `view.tokens[].vendor` | string | yes |  |
+| `view.tokensPaging` | object | yes | Which page of `tokens` this is. |
+| `view.tokensPaging.page` | integer |  |  |
+| `view.tokensPaging.pages` | integer |  |  |
+| `view.tokensPaging.per` | integer |  |  |
+| `view.tokensPaging.total` | integer |  |  |
 
 **503**: The certificate could not be issued or recorded, or an escrowed key could not be opened.
 
@@ -13546,7 +13603,12 @@ Scope: `account:manage`.
 | `view.recovered.chainPem[]` | string |  |  |
 | `view.recovered.privateKeyPem` | string | yes | The escrowed private key, PEM. Sent with Cache-Control: no-store; keep it as you would the card. |
 | `view.recovered.serialHex` | string | yes |  |
-| `view.tokens` | list | yes | Every token the caller holds or has a credential on, newest first. |
+| `view.tokenChoices` | list | yes | Every token that is not lost, for the escrow attach menu, which is drawn whole. Only what an option shows. |
+| `view.tokenChoices[].key` | string | yes | The token's register key, `<vendor>/<serial>`. |
+| `view.tokenChoices[].model` | string | yes |  |
+| `view.tokenChoices[].serial` | string | yes | The serial its attestation named. |
+| `view.tokenChoices[].vendor` | string | yes |  |
+| `view.tokens` | list | yes | One page of the tokens the caller holds or has a credential on, newest first, twenty a page (`tokensPage`). |
 | `view.tokens[].attested` | boolean | yes | Whether attestation evidence is recorded for it (always, today: a serial is recorded only from attestation). |
 | `view.tokens[].credentials` | list | yes | The caller's own credentials on it. |
 | `view.tokens[].credentials[].addedAt` | string | yes | When it was recorded on the token, ISO 8601. |
@@ -13562,6 +13624,11 @@ Scope: `account:manage`.
 | `view.tokens[].serial` | string | yes | The serial its attestation named. |
 | `view.tokens[].status` | string | yes | `active` or `lost`. |
 | `view.tokens[].vendor` | string | yes |  |
+| `view.tokensPaging` | object | yes | Which page of `tokens` this is. |
+| `view.tokensPaging.page` | integer |  |  |
+| `view.tokensPaging.pages` | integer |  |  |
+| `view.tokensPaging.per` | integer |  |  |
+| `view.tokensPaging.total` | integer |  |  |
 
 ## GET /account-api/tokens-and-keys
 
@@ -13569,7 +13636,7 @@ Scope: `account:manage`.
 
 **Your tokens and keys**
 
-The view of `GET /account-api/tokens` (your hardware tokens, the PIV profiles and your escrowed keys), for the portal's Tokens and keys page (#2053), whose tabs also draw `GET /account-api/mfa`, `GET /account-api/openpgp` and `GET /account-api/ssh/certificates`.
+The view of `GET /account-api/tokens` (one page of your hardware tokens, the PIV profiles and your escrowed keys), for the portal's Tokens and keys page (#2053), whose tabs also draw `GET /account-api/mfa`, `GET /account-api/openpgp` and `GET /account-api/ssh/certificates`. `tokensPage` moves the hardware-token table.
 
 Scope: `account:manage`.
 
@@ -13577,6 +13644,7 @@ Scope: `account:manage`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `tokensPage` | query |  |  | Which page of `tokens`, newest first. Clamped to the last. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -13618,7 +13686,12 @@ Scope: `account:manage`.
 | `recovered.chainPem[]` | string |  |  |
 | `recovered.privateKeyPem` | string | yes | The escrowed private key, PEM. Sent with Cache-Control: no-store; keep it as you would the card. |
 | `recovered.serialHex` | string | yes |  |
-| `tokens` | list | yes | Every token the caller holds or has a credential on, newest first. |
+| `tokenChoices` | list | yes | Every token that is not lost, for the escrow attach menu, which is drawn whole. Only what an option shows. |
+| `tokenChoices[].key` | string | yes | The token's register key, `<vendor>/<serial>`. |
+| `tokenChoices[].model` | string | yes |  |
+| `tokenChoices[].serial` | string | yes | The serial its attestation named. |
+| `tokenChoices[].vendor` | string | yes |  |
+| `tokens` | list | yes | One page of the tokens the caller holds or has a credential on, newest first, twenty a page (`tokensPage`). |
 | `tokens[].attested` | boolean | yes | Whether attestation evidence is recorded for it (always, today: a serial is recorded only from attestation). |
 | `tokens[].credentials` | list | yes | The caller's own credentials on it. |
 | `tokens[].credentials[].addedAt` | string | yes | When it was recorded on the token, ISO 8601. |
@@ -13634,6 +13707,11 @@ Scope: `account:manage`.
 | `tokens[].serial` | string | yes | The serial its attestation named. |
 | `tokens[].status` | string | yes | `active` or `lost`. |
 | `tokens[].vendor` | string | yes |  |
+| `tokensPaging` | object | yes | Which page of `tokens` this is. |
+| `tokensPaging.page` | integer |  |  |
+| `tokensPaging.pages` | integer |  |  |
+| `tokensPaging.per` | integer |  |  |
+| `tokensPaging.total` | integer |  |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 

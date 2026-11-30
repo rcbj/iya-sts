@@ -768,6 +768,8 @@ class PortalKit {
   // callback or a form brought back (`notice`, `problem`), which belong to
   // the moment they were said and not to the list. Nothing is drawn when
   // the list fits on one page, unless the page asks for it `always`.
+  // A tabbed page passes `hash`: the fragment is written after the query,
+  // because a `?` after `#` is not a query and `:target` would close the tab.
   /**
    * The Previous / Page n of m / Next control under a paged list.
    *
@@ -777,10 +779,11 @@ class PortalKit {
    * @param param - the query parameter the list moves on
    * @param t - the translator
    * @param always - true draws it for one page too
+   * @param hash - the fragment a tabbed page keeps, without `#`
    * @returns the HTML, '' for one page unless `always`
    */
   static pageNav(path: string, query: Json, paging: Json, param: string,
-                 t: Json, always?: boolean): string {
+                 t: Json, always?: boolean, hash?: string): string {
     const at = Number(paging && paging.page) || 1;
     const pages = Number(paging && paging.pages) || 1;
     if (pages <= 1 && always !== true) {
@@ -792,10 +795,11 @@ class PortalKit {
         carried[name] = query[name];
       }
     });
+    const fragment = hash ? '#' + String(hash).replace(/^#/, '') : '';
     const href = function (page: number): string {
       const move: Json = Object.assign({}, carried);
       move[param] = page > 1 ? String(page) : '';
-      return PortalKit.esc(path + PortalKit.queryOf(move));
+      return PortalKit.esc(path + PortalKit.queryOf(move) + fragment);
     };
     return '<p class="pagenav" id="pager-' + PortalKit.esc(param) + '">' +
       (at > 1

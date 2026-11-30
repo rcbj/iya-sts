@@ -15,3 +15,7 @@ challenge, the S/MIME certificate, and the ML-KEM public key each take a
 file. The S/MIME certificate you already hold can be saved as `smime.pem`,
 and its subject opens the same details view. The `gpg` and `openssl`
 recipes stay folded until you open them.
+
+The hardware-token table and the SSH user certificate table are twenty to
+a page. The menu that attaches an escrowed key still lists every token
+that is not lost, so a token on another page can be chosen.

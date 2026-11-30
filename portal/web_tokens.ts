@@ -211,9 +211,13 @@ class TokensPages {
     if (!rows.length && !recovered && !(view.piv && view.piv.keyEscrow)) {
       return '';
     }
-    const tokens: Json[] = (view.tokens || []).filter(function (one: Json) {
-      return one.status !== 'lost';
-    });
+    // THE ATTACH MENU IS DRAWN WHOLE (#313): a `<select>` is chosen from,
+    // so it is not the paged table. `tokenChoices` is every token that is
+    // not lost; a view from before that member falls back to `tokens`.
+    const tokens: Json[] = (view.tokenChoices || view.tokens || [])
+      .filter(function (one: Json) {
+        return one.status !== 'lost';
+      });
     const choose = tokens.map(function (one: Json): string {
       return '<option value="' + kit.esc(one.key) + '">' +
         kit.esc((one.model || one.vendor) + ' ' + one.serial) + '</option>';
@@ -309,12 +313,16 @@ class TokensPages {
   /**
    * The person's tokens, each with "I lost this key".
    *
-   * @param view - the page's view
+   * @param view - the page's view; `tokens` is one page, `tokensPaging`
+   *   says which
    * @param t - the translator
+   * @param ctx - the render context, for the pager; omitted, no pager
    * @returns the HTML
    */
-  static heldCard(view: Json, t: Json): string {
+  static heldCard(view: Json, t: Json, ctx?: Json): string {
     const held: Json[] = view.tokens || [];
+    const nav = ctx ? kit.pageNav(kit.BASE + '/tokens-and-keys', ctx.query,
+      view.tokensPaging, 'tokensPage', t, false, 'tk-hardware-tokens') : '';
     const rows = held.map(function (one: Json): string {
       const lost = one.status === 'lost';
       return '<tr><td>' + kit.esc(one.model || one.vendor) + '</td><td>' +
@@ -337,7 +345,7 @@ class TokensPages {
           t.html('portalTokens.col.serial') + '</th><th>' +
           t.html('portalTokens.col.credentials') + '</th><th>' +
           t.html('portalTokens.col.status') + '</th><th></th></tr>' +
-          rows.join('') + '</table>' +
+          rows.join('') + '</table>' + nav +
           '<p class="note">' + t.html('portalTokens.lost.what') + '</p>'
         : '<p id="tokens-none">' + t.html('portalTokens.none') + '</p>') +
       '</div>';

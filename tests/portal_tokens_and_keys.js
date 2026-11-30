@@ -258,6 +258,85 @@ module.exports = {
     t.check(/<p id="openpgp-smime">/.test(noSmime) &&
             noSmime.indexOf('smimecerts') < 0,
             '7. no S/MIME certificate stays a sentence');
+
+    t.log.info('=== 8. paging ===');
+    t.check(html.indexOf('pager-') < 0,
+            '8. one page draws no pager');
+    const manyTokens = [];
+    const manyCerts = [];
+    for (let i = 0; i < 21; i++) {
+      manyTokens.push({ key: 'yubico/' + i, vendor: 'yubico',
+        serial: String(i), model: 'YubiKey', status: 'active',
+        credentials: [] });
+      manyCerts.push({ serialHex: i.toString(16), keyType: 'ssh-ed25519',
+        keyFingerprint: 'SHA256:x', principals: ['erin'],
+        issuedAt: '2026-11-23T00:00:00Z',
+        notAfter: '2026-11-23T00:05:00Z', hardwareBound: false,
+        authority: 'classical', revoked: false, revokedAt: '' });
+    }
+    const paging = { page: 1, pages: 2, per: 20, total: 21 };
+    const pagedView = Object.assign({}, view, {
+      tokens: manyTokens.slice(0, 20),
+      tokensPaging: paging,
+      ssh: { certificates: manyCerts.slice(0, 20), paging: paging,
+             lifetimes: view.ssh.lifetimes }
+    });
+    const paged = Page.render(pagedView, ctx);
+    t.check(paged.indexOf('id="pager-tokensPage"') >= 0 &&
+            paged.indexOf('href="/portal/tokens-and-keys?tokensPage=2' +
+                          '#tk-hardware-tokens"') >= 0 &&
+            paged.indexOf('id="pager-sshPage"') >= 0 &&
+            paged.indexOf('href="/portal/tokens-and-keys?sshPage=2' +
+                          '#tk-ssh"') >= 0,
+            '8. each list moves on its own parameter and stays on its tab');
+    const back = Page.render(Object.assign({}, pagedView, {
+      tokensPaging: { page: 2, pages: 2, per: 20, total: 21 },
+      ssh: Object.assign({}, pagedView.ssh, {
+        paging: { page: 2, pages: 2, per: 20, total: 21 } })
+    }), Object.assign({}, ctx, {
+      query: { tokensPage: '2', sshPage: '2' } }));
+    t.check(back.indexOf('href="/portal/tokens-and-keys?sshPage=2' +
+                          '#tk-hardware-tokens"') >= 0 &&
+            back.indexOf('href="/portal/tokens-and-keys?tokensPage=2' +
+                          '#tk-ssh"') >= 0 &&
+            back.indexOf('tokensPage=1') < 0 &&
+            back.indexOf('sshPage=1') < 0,
+            '8. page 1 omits its parameter and keeps the other list\'s');
+    const { AccountTokens } = require('../portal/account_tokens');
+    const { AccountSshUserCa } = require('../account-api/ssh_user_ca');
+    const held = [];
+    for (let n = 0; n < 21; n++) {
+      held.push({ key: 'yubico/' + n, vendor: 'yubico', serial: String(n),
+        model: 'YubiKey 5', formFactor: 'usb-a', attested: true,
+        status: n === 0 ? 'lost' : 'active', lostAt: '',
+        registeredAt: '', credentials: [] });
+    }
+    const deps = Object.assign({}, AccountTokens.defaultDeps(), {
+      hardwareTokens: { tokensOf: async function () { return held; } },
+      pivEnrolment: { escrowedOf: function () { return []; } },
+      enrolledOf: function () { return []; },
+      config: { value: function () { return false; } }
+    });
+    const api = new AccountTokens(deps);
+    const first = await api.view({ username: 'erin' }, '');
+    const last = await api.view({ username: 'erin' }, 50);
+    const sshPage = AccountSshUserCa.pageOf(manyCerts, '2');
+    t.check(first.tokens.length === 20 && first.tokens[0].key ===
+            'yubico/0' && first.tokensPaging.page === 1 &&
+            first.tokensPaging.pages === 2 && first.tokensPaging.per === 20 &&
+            first.tokensPaging.total === 21 &&
+            first.tokenChoices.length === 20 &&
+            first.tokenChoices.every(function (one) {
+              return one.key !== 'yubico/0' && !one.status;
+            }) && last.tokensPaging.page === 2 && last.tokens.length === 1 &&
+            last.tokens[0].key === 'yubico/20' &&
+            sshPage.paging.page === 2 && sshPage.rows.length === 1 &&
+            sshPage.rows[0].serialHex === '14',
+            '8. a page past the end is the last, and the attach menu ' +
+            'drops a lost token',
+            JSON.stringify({ paging: first.tokensPaging,
+                             choices: first.tokenChoices.length,
+                             last: last.tokensPaging, ssh: sshPage.paging }));
     log.debug('Leaving run().');
   }
 };

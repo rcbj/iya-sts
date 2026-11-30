@@ -2389,12 +2389,16 @@ page, each answer carrying the slice and a paging member beside it
 | `/portal/claim-sources` | `providers`, the realm's Claims Providers (`ou=claimproviders` grows with what an operator registers) | `page`; `linked` counts the person's links over every page | the whole register |
 | `/portal/sign-ins` | `rows`, the person's assessed sign-ins of the configured window (`audit.authenticationHistoryDays`, thirty by default), each with the application the sign-in named | `page`; paged IN THE STORE (`limit`/`offset`, `total` from the count), so a page reads twenty rows | the risk engine's default fifty, silently truncated |
 | `/portal/email` | `sent`, the outbox's messages to the person | `sentPage`, beside `sentPaging` — named because the page holds other things than the list | the newest twenty, silently truncated |
+| `/portal/tokens-and-keys` | `tokens`, the hardware tokens the person holds (a lost token stays, and nothing caps how many) | `tokensPage`, beside `tokensPaging`; the same parameter on `GET /account-api/tokens` | the whole holder index |
+| `/portal/tokens-and-keys` | the SSH tab's `certificates`, the person's non-expired SSH user certificates (a revoked one stays until it expires; the lifetime settings have no count cap) | `sshPage`, beside `paging` | every certificate `certificatesOf` returns |
 
 `PortalKit.pageNav()` (`web_portal_kit.ts`) draws the control for a list that
 moves on a parameter of its own and carries the reader's other parameters,
 less `notice`, `problem` and `done`, which belong to the moment they were
-said. The three older lists (consents, GNAP grants, the overview's
-applications and signals) still draw their own `?page=` controls.
+said. A tabbed page passes the tab's fragment, written after the query, so
+moving a page leaves the tab open. The three older lists (consents, GNAP
+grants, the overview's applications and signals) still draw their own
+`?page=` controls.
 
 **Left unpaged, each with its bound**: devices (`devices.maxPerPerson`),
 app passwords (`appPasswords.maxPerPerson`), passkeys
@@ -2403,9 +2407,11 @@ app passwords (`appPasswords.maxPerPerson`), passkeys
 (`pki.personTlsClientCertificateMax`), EAB keys and SCEP challenges (10 a
 person), self-issued subjects (10), CIBA and GNAP requests waiting (each
 expires with its request), administrative consents (`portal_consents.ts`
-argues it), and `/portal/wallet`'s credential configurations — a `<select>`
-over the realm's configurations, not a table, and a menu is drawn whole so it
-can be chosen from.
+argues it), the PIV certificate table and the escrowed-key table (both are
+the enrolment cap, `pki.enrollmentMaxCertificatesPerEntry`), and two menus
+that are drawn whole so they can be chosen from: `/portal/wallet`'s
+credential configurations, and the escrow attach menu on Tokens and keys
+(`tokenChoices`, every token that is not lost).
 
 ## `/portal/reset-password`: THE SECOND UNAUTHENTICATED PAGE (2026-09-13)
 

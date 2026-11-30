@@ -4883,8 +4883,19 @@ op `actOnDevices`(`requestBody/content/application~1json/schema`: {
   @js(#{`description`:"Whether piv-key-management keys may be escrowed (piv.keyEscrow)."}) `keyEscrow`: boolean
 }
 
+// The escrow attach menu's option. The menu is drawn whole (#313): a
+// `<select>` is chosen from, so it is not the paged table.
+@hoisted model HardwareTokenChoice {
+  @js(#{`description`:"The token's register key, `<vendor>/<serial>`."}) `key`: string;
+  `vendor`: string;
+  @js(#{`description`:"The serial its attestation named."}) `serial`: string;
+  `model`: string
+}
+
 @hoisted model HardwareTokensPortalView {
-  @js(#{`description`:"Every token the caller holds or has a credential on, newest first."}) `tokens`: (HardwareTokenPortalRow)[];
+  @js(#{`description`:"One page of the tokens the caller holds or has a credential on, newest first, twenty a page (`tokensPage`)."}) `tokens`: (HardwareTokenPortalRow)[];
+  @js(#{`description`:"Which page of `tokens` this is."}) `tokensPaging`: WithPagePagesPerEtc4;
+  @js(#{`description`:"Every token that is not lost, for the escrow attach menu, which is drawn whole. Only what an option shows."}) `tokenChoices`: (HardwareTokenChoice)[];
   @js(#{`description`:"The caller's escrowed piv-key-management certificates (#1955 P2), newest first; never a key."}) `escrowed`: (PivEscrowedPortalRow)[];
   @js(#{`description`:"The certificates issued to the caller under a PIV profile (#2299), newest first; never a key."}) `pivCertificates`: (PivCertificatePortalRow)[];
   @js(#{`description`:"What the PIV enrolment form may issue here."}) `piv`: PivPortalRules;
@@ -4952,9 +4963,16 @@ op `actOnDevices`(`requestBody/content/application~1json/schema`: {
     `operationId`:"getTokens",
     `tags`:#["Devices"],
     `summary`:"Your hardware tokens",
-    `description`:"Each physical security key or smart card this realm recorded you as holding, from its attestation: its vendor, serial, model and form factor, whether it is active or was reported lost, and your credentials on it.\n\nThe door of the portal's `GET /portal/tokens`.",
+    `description`:"Each physical security key or smart card this realm recorded you as holding, from its attestation: its vendor, serial, model and form factor, whether it is active or was reported lost, and your credentials on it. `tokens` is one page of twenty, newest first, moved by `tokensPage` and described by `tokensPaging`. `tokenChoices` is every token that is not lost, for the escrow attach menu.\n\nThe door of the portal's `GET /portal/tokens`.",
     `parameters`:#[
-
+      #{
+        `name`:"tokensPage",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"Which page of `tokens`, newest first. Clamped to the last.",
+        `example`:1
+      }
     ],
     `responses`:#{
       `200`:#{
@@ -4982,7 +5000,8 @@ op `actOnDevices`(`requestBody/content/application~1json/schema`: {
     `x-access`:"person",
     `x-mirrors`:"GET /portal/tokens"
   })
-op `getTokens`(`responses/200/content/application~1json/schema`: HardwareTokensPortalView,
+op `getTokens`(@js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`type`:"integer",`minimum`:1,`maximum`:100000}]}}) `parameters/0/schema`: unknown,
+  `responses/200/content/application~1json/schema`: HardwareTokensPortalView,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
@@ -5003,9 +5022,16 @@ op `getTokens`(`responses/200/content/application~1json/schema`: HardwareTokensP
     `operationId`:"getTokensAndKeys",
     `tags`:#["Devices"],
     `summary`:"Your tokens and keys",
-    `description`:"The view of `GET /account-api/tokens` (your hardware tokens, the PIV profiles and your escrowed keys), for the portal's Tokens and keys page (#2053), whose tabs also draw `GET /account-api/mfa`, `GET /account-api/openpgp` and `GET /account-api/ssh/certificates`.",
+    `description`:"The view of `GET /account-api/tokens` (one page of your hardware tokens, the PIV profiles and your escrowed keys), for the portal's Tokens and keys page (#2053), whose tabs also draw `GET /account-api/mfa`, `GET /account-api/openpgp` and `GET /account-api/ssh/certificates`. `tokensPage` moves the hardware-token table.",
     `parameters`:#[
-
+      #{
+        `name`:"tokensPage",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"Which page of `tokens`, newest first. Clamped to the last.",
+        `example`:1
+      }
     ],
     `responses`:#{
       `200`:#{
@@ -5033,7 +5059,8 @@ op `getTokens`(`responses/200/content/application~1json/schema`: HardwareTokensP
     `x-access`:"person",
     `x-mirrors`:"GET /portal/tokens-and-keys"
   })
-op `getTokensAndKeys`(`responses/200/content/application~1json/schema`: HardwareTokensPortalView,
+op `getTokensAndKeys`(@js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`type`:"integer",`minimum`:1,`maximum`:100000}]}}) `parameters/0/schema`: unknown,
+  `responses/200/content/application~1json/schema`: HardwareTokensPortalView,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
@@ -5257,8 +5284,17 @@ op `getPivCertificate`(@js(#{`pattern`:"^[0-9a-fA-F:]{1,128}$"}) `parameters/0/s
     `operationId`:"listSshCertificates",
     `tags`:#[ "SSH" ],
     `summary`:"Lists the caller's SSH user certificates",
-    `description`:"The OpenSSH user certificates issued to the caller's token subject that have not expired, newest first, revoked ones included and marked, and the two lifetimes this realm issues (`lifetimes`). Never a key.",
-    `parameters`:#[ ],
+    `description`:"One page of the OpenSSH user certificates issued to the caller's token subject that have not expired, newest first, twenty a page (`sshPage`, `paging`), revoked ones included and marked, and the two lifetimes this realm issues (`lifetimes`). Never a key.",
+    `parameters`:#[
+      #{
+        `name`:"sshPage",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"Which page of `certificates`, newest first. Clamped to the last.",
+        `example`:1
+      }
+    ],
     `responses`:#{
       `200`:#{
         `description`:"The certificates.",
@@ -5284,9 +5320,10 @@ op `getPivCertificate`(@js(#{`pattern`:"^[0-9a-fA-F:]{1,128}$"}) `parameters/0/s
     `security`:#[#{`portal`:#["account:manage"]},#{`portal`:#["ssh:certificate"]}],
     `x-access`:"person"
   })
-op `listSshCertificates`(
+op `listSshCertificates`(@js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`type`:"integer",`minimum`:1,`maximum`:100000}]}}) `parameters/0/schema`: unknown,
   `responses/200/content/application~1json/schema`: {
     `certificates`: (SshUserCertificateRow)[];
+    @js(#{`description`:"Which page of `certificates` this is."}) `paging`: WithPagePagesPerEtc4;
     @js(#{`description`:"The longest lifetimes, in seconds, without and with hardware evidence (pki.sshSoftwareLifetimeSeconds, pki.sshHardwareLifetimeSeconds)."}) `lifetimes`: { `softwareSeconds`: integer; `hardwareSeconds`: integer }
   },
   @js(#{`description`:"A refusal or a failure, in English. No error code is ever in it."})

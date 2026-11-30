@@ -123,19 +123,24 @@ class TokensAndKeysPages {
    * The SSH tab: what was just issued, the person's certificates with
    * Revoke, and the issue form.
    *
-   * @param v - `GET /account-api/ssh/certificates`' answer
+   * @param v - `GET /account-api/ssh/certificates`' answer; `certificates`
+   *   is one page and `paging` says which
    * @param answer - what the issue answered, once, or null
    * @param t - the translator
    * @param username - the person, the default principal
+   * @param ctx - the render context, for the pager; omitted, no pager
    * @returns the HTML
    */
-  static sshCards(v: Json, answer: Json, t: Json, username: string): string {
+  static sshCards(v: Json, answer: Json, t: Json, username: string,
+                  ctx?: Json): string {
     const refused = TokensAndKeysPages.refused(v, t);
     if (refused) {
       return refused;
     }
     const rows: Json[] = v.certificates || [];
     const limits = v.lifetimes || {};
+    const nav = ctx ? kit.pageNav(PATH, ctx.query, v.paging, 'sshPage', t,
+                                  false, 'tk-ssh') : '';
     const issued = answer && answer.certificate
       ? '<div class="card fresh" id="ssh-issued"><h2>' +
         t.html('portalTokens.tk.ssh.issuedHeading') + '</h2><p>' +
@@ -180,7 +185,7 @@ class TokensAndKeysPages {
                 kit.esc(one.serialHex) + '"><button type="submit" ' +
                 'class="danger">' + t.html('portalTokens.tk.ssh.revoke') +
                 '</button></form>') + '</td></tr>';
-        }).join('') + '</table>'
+        }).join('') + '</table>' + nav
       : '<p id="ssh-none">' + t.html('portalTokens.tk.ssh.none') + '</p>';
     return issued + '<div class="card" id="ssh"><h2>' +
       t.html('portalTokens.tk.ssh.heading') + '</h2><p class="sub">' +
@@ -224,7 +229,7 @@ class TokensAndKeysPages {
     const pgp = v.openpgp || null;
     const me = (ctx.me && ctx.me.user && ctx.me.user.username) || '';
     const panels: Record<string, string> = {
-      'tk-hardware-tokens': TokensPages.heldCard(v, t),
+      'tk-hardware-tokens': TokensPages.heldCard(v, t, ctx),
       'tk-oath-tokens': TokensPages.claimCard(t) +
         (TokensAndKeysPages.refused(mfa, t) || MfaPages.hotpCard(mfa, t)),
       'tk-yubiotp': TokensAndKeysPages.refused(mfa, t) ||
@@ -232,7 +237,7 @@ class TokensAndKeysPages {
       'tk-piv': TokensPages.enrolCard(v, t) +
         TokensPages.certificatesCard(v, t) + TokensPages.escrowCard(v, t),
       'tk-ssh': TokensAndKeysPages.sshCards(v.ssh || null,
-                                            v.sshAnswer || null, t, me),
+                                            v.sshAnswer || null, t, me, ctx),
       'tk-openpgp': TokensAndKeysPages.refused(pgp, t) ||
         OpenPgpPages.render(pgp, ctx)
     };
