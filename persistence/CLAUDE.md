@@ -1699,7 +1699,17 @@ ticket; what a reader of this directory needs:
   `audit_store.append()` and written a turn later with the rest of its
   burst, `INSERT … ON CONFLICT DO NOTHING` (`INSERT IGNORE` on MariaDB): a
   retried write or a second copy needs no UPDATE. A refused write is kept
-  for the next, to a bound (`STS-AUDIT-0018`). `audit.fresh()` reads the
+  for the next, to a bound (`STS-AUDIT-0018`). **So is a refused SEAL**
+  (ASVS 5.0.0 11.3.4, no encryptions held under the data key): a flush
+  reserves its burst's encryptions per realm first, seals in order, and
+  stops at the first refusal; that row and every one after it go back to
+  the head of the queue, and the flush is asked for again when the
+  reservation lands (`flushWhenEncryptionsArrive()`, a promise, not a
+  timer). A row's `seq` and chain checksums are set when it is recorded,
+  so the row written later is the same row, once. The first start's copy
+  of the old ring (`insertRows()`) is refused whole after a few rounds
+  rather than written in part, so the segments stay for the next start.
+  `tests/audit_append_only.js` H. `audit.fresh()` reads the
   realm's newest `audit.maxEvents` rows, every process's, and `merged()`
   shows them beside this process's own, each once by (origin, seq).
 * **ACTIVE EXACTLY WHERE MINTED STATE PERSISTS** (`persistence_minted`'s

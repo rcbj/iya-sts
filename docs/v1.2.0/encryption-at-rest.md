@@ -380,8 +380,16 @@ bound, as well as by age.
    callers refuse rather than store less: a settings write keeps the old
    value, a used-assertion claim is refused, an OpenID4VP request that needs
    a response encryption key is refused, and a person LDIF import reports
-   the entry as a problem. Nothing is ever written in the clear or written
-   with a value left out.
+   the entry as a problem. An audit event waits in its queue, in order, and
+   is written to `sts_audit` once a reservation lands; the first start's
+   copy of the old audit ring is not made until every row can be sealed. A
+   report reserves one encryption per piece before it is stored. Nothing is
+   ever written in the clear or written with a value left out.
+
+   The first failed reservation is logged once (`STS-KEYS-0246`, with
+   `STS-KEYS-0093` for the row), later failures are counted and summarised
+   at most every five minutes, and the recovery is logged when a
+   reservation lands.
 4. **AES-SIV keys are not counted.** AES-SIV is safe when a nonce repeats.
 5. **Lowering the bound below what a key has already sealed** refuses every
    seal under that key until its successor becomes active, which is

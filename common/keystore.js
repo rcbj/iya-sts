@@ -4488,6 +4488,7 @@ function writeDekRow(rowKey, payload) {
       }
     });
     grantAsks(asks);
+    noteReservationRecovered();
     if (!result || !result.material) {
       return { ok: true };
     }
@@ -4498,10 +4499,18 @@ function writeDekRow(rowKey, payload) {
   }, function (e) {
     failAsks(asks, e.message);
     releaseAsks(payload.scope, payload.realm);
-    log.error(errorCodes.tag('STS-KEYS-0093') + 'keystore: the "' + rowKey +
-              '" data-key row could not be written: ' + e.message + '. ' +
-              'What was sealed under its new keys will not open after a ' +
-              'restart until it is.');
+    // Said once per outage (`noteReservationFailure()`), not once per
+    // failed write: while the store refuses, every seal past a block
+    // writes this row again.
+    if (noteReservationFailure(asks, e.message)) {
+      log.error(errorCodes.tag('STS-KEYS-0093') + 'keystore: the "' +
+                rowKey + '" data-key row could not be written: ' +
+                e.message + '. What was sealed under its new keys will not ' +
+                'open after a restart until it is.');
+    } else {
+      log.debug('keystore: the "' + rowKey + '" data-key row could not be ' +
+                'written again (counted): ' + e.message);
+    }
     return { ok: false, error: e.message };
   });
 }
@@ -5131,15 +5140,88 @@ function grantAsks(asks) {
 }
 
 // A reservation the store did not take: nothing granted, and said.
+// A DATA-KEY ROW THE STORE WILL NOT TAKE IS A STATE, NOT AN EVENT (the
+// rule against a failure log line per event). While the store refuses,
+// every seal past a block re-asks and every ask is a failed write, so
+// the first failure is said (STS-KEYS-0246) and the outage begins; the
+// rest are counted, and said again as one summary at most every
+// RESERVATION_SUMMARY_MS, on the next failure after it (no timer); the
+// first reservation that lands says the outage is over, with the count.
+const RESERVATION_SUMMARY_MS = 5 * 60 * 1000;
+let reservationOutage = null;
+
+// One failed reservation write: the outage begun, or counted.
+function noteReservationFailure(asks, why) {
+  log.debug("Entering noteReservationFailure().");
+  const now = Date.now();
+  const ids = Array.from(asks || []).map(function (a) {
+    return a.rec.id;
+  });
+  if (!reservationOutage) {
+    reservationOutage = { since: now, failures: 1, keys: new Set(ids),
+                          why: String(why || ''), summarisedAt: now };
+    const first = Array.from(asks || [])[0];
+    log.error(errorCodes.tag('STS-KEYS-0246') + 'keystore: reservations ' +
+              'of encryptions under data encryption keys cannot be ' +
+              'written to the store: ' + why + (first ? ' (first: ' +
+              first.ask + ' under "' + first.rec.id + '", ' + first.rec.cls +
+              ', "' + first.rec.realm + '" realm)' : '') + '. This process ' +
+              'seals under each key only what it already holds; further ' +
+              'failures are counted and summarised, and the recovery is ' +
+              'said.');
+    log.debug("Leaving noteReservationFailure(). Begun.");
+    return true;
+  }
+  reservationOutage.failures += 1;
+  ids.forEach(function (id) {
+    reservationOutage.keys.add(id);
+  });
+  reservationOutage.why = String(why || reservationOutage.why);
+  if (now - reservationOutage.summarisedAt >= RESERVATION_SUMMARY_MS) {
+    reservationOutage.summarisedAt = now;
+    log.warn(errorCodes.tag('STS-KEYS-0246') + 'keystore: reservations ' +
+             'of encryptions still cannot be written, ' +
+             reservationOutage.failures + ' failed write(s) over ' +
+             reservationOutage.keys.size + ' data key(s) since ' +
+             new Date(reservationOutage.since).toISOString() + ': ' +
+             reservationOutage.why + '.');
+  }
+  log.debug("Leaving noteReservationFailure(). Counted.");
+  return false;
+}
+
+// A reservation landed: an outage, if there was one, is over.
+function noteReservationRecovered() {
+  log.debug("Entering noteReservationRecovered().");
+  if (reservationOutage) {
+    log.info('keystore: reservations of encryptions are written to the ' +
+             'store again, after ' + reservationOutage.failures +
+             ' failed write(s) over ' + reservationOutage.keys.size +
+             ' data key(s) since ' +
+             new Date(reservationOutage.since).toISOString() + '.');
+    reservationOutage = null;
+  }
+  log.debug("Leaving noteReservationRecovered().");
+}
+
+/**
+ * The reservation outage this process is in, or null: when it began, how
+ * many writes failed over how many keys, and the last reason.
+ *
+ * @returns the outage, or null
+ */
+function reservationOutageOf() {
+  log.debug("Entering reservationOutageOf().");
+  log.debug("Leaving reservationOutageOf().");
+  return reservationOutage ? {
+    since: reservationOutage.since, failures: reservationOutage.failures,
+    keys: reservationOutage.keys.size, why: reservationOutage.why } : null;
+}
+
 function failAsks(asks, why) {
   log.debug("Entering failAsks().");
   asks.forEach(function (a) {
     a.rec.asking = false;
-    log.error(errorCodes.tag('STS-KEYS-0246') + 'keystore: ' + a.ask +
-              ' encryptions under the data key "' + a.rec.id + '" (' +
-              a.rec.cls + ', "' + a.rec.realm + '" realm) could not be ' +
-              'reserved: ' + why + '. This process seals under it only ' +
-              'what it already holds.');
   });
   log.debug("Leaving failAsks().");
 }
@@ -7895,6 +7977,7 @@ function reset() {
   lastOutcome.clear();
   failedWrites.clear();
   removedRowAt.clear();
+  reservationOutage = null;
   pkiBase.clear();
   pkiLocalGen.clear();
   publisher = null;
@@ -7991,6 +8074,7 @@ module.exports = {
   // Encryptions per data key (ASVS 5.0.0 11.3.4).
   reserveEncryptions: reserveEncryptions,
   sealWasRefused: sealWasRefused,
+  reservationOutage: reservationOutageOf,
   encryptionsArriving: encryptionsArriving,
   reserveForSlots: reserveForSlots,
   usageDue: usageDue,

@@ -4254,7 +4254,9 @@ const CODES = [
     summary: 'A reservation of encryptions under a data encryption key ' +
       'could not be written to its data-key row (ASVS 5.0.0 11.3.4). ' +
       'This process seals under that key only what it already holds, ' +
-      'and asks again at its next seal.',
+      'and asks again at its next seal. Said once when the store starts ' +
+      'refusing (with STS-KEYS-0093), then as one summary at most every ' +
+      'five minutes while it goes on; the recovery is an info line.',
     spec: 'an error log line' },
   { code: 'STS-KEYS-0247',
     summary: 'A data encryption key has three quarters of ' +
