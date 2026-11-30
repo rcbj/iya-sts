@@ -28,6 +28,10 @@ pre-authentication, so a person gets a ticket with no password.
 * **MS-PKCA section 2.2.3**: `paChecksum2`, the request body's SHA-256,
   SHA-384 or SHA-512, which recent Windows clients send beside RFC 4556's
   `paChecksum`.
+* **draft-ietf-kitten-pkinit-pqc** (editor's copy): pure ML-KEM key
+  agreement. `id-pkinit-KEMKeyData` is `{ id-pkinit 7 }`. The bytes may
+  move if the RFC does.
+* **RFC 9882**: ML-DSA in CMS, used when the KDC's signing key is ML-DSA.
 
 ## What iya-sts implements
 
@@ -61,7 +65,16 @@ PKINIT with a smart card* row; the AS exchange itself is not gated by it
 
 **The KDC's own certificate** comes from the realm's *Kerberos KDC* Issuing
 CA, made the first time PKINIT is used, so a client needs only the service
-Root as its anchor.
+Root as its anchor. `krb5.pkinitKdcKeyAlgorithm` chooses that key. The
+default is `ec-p256`. `ml-dsa-44`, `ml-dsa-65` and `ml-dsa-87` sign the
+reply under RFC 9882.
+
+**Pure ML-KEM.** A client may agree the reply key with ML-KEM-512,
+ML-KEM-768 or ML-KEM-1024 (the editor's copy of
+draft-ietf-kitten-pkinit-pqc). The KDF is HKDF-SHA-512. The client's
+certificate stays the classical smart-card logon certificate; the KEM is
+the ephemeral public value. An exchange signed by the default EC P-256
+KDC key is confidentiality only.
 
 ## What it does not implement
 
@@ -69,7 +82,11 @@ Root as its anchor.
   come from this realm's own Issuing CAs (`STS-KRB-0184`), whatever the
   `pkinit` truststore use case is assigned. A federal PIV or CAC holder signs
   in over TLS instead.
-* Post-quantum PKINIT: none is standardised.
+* Composite KEMs are refused. The PA-PK-AS-REQ hint is not sent. No
+  shipping MIT, Heimdal or Windows client sends ML-KEM PKINIT yet, and
+  that AuthPack needs TCP (RFC 5021). A browser, an operating-system
+  smart-card stack, or PKCS #11 middleware that does not offer an ML-DSA
+  card key is outside this service.
 * MIT Kerberos 1.20 signs through PKCS #11 with RSA only, so the slot 9a key
   must be RSA for `kinit` from a card. That is the client's limit, not the
   KDC's.

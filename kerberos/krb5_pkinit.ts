@@ -96,12 +96,16 @@
 // refused unless the authentication policy lets it sign in (#2031).
 //
 // ---------------------------------------------------------------------------
-// POST-QUANTUM. No post-quantum PKINIT is standardised. Where it would go is
-// `common/crypto.js` section 16's header: an ML-KEM encapsulation in place of
-// `pkinitKeyAgreement()`, through the same RFC 8636 KDF, and ML-DSA for the
-// CMS signatures. The KDC certificate's key algorithm is a setting
-// (`krb5.pkinitKdcKeyAlgorithm`) so an ML-DSA KDC key is a row away once a
-// client can verify one.
+// POST-QUANTUM. The editor's copy of draft-ietf-kitten-pkinit-pqc (the
+// working copy that superseded draft-bokovoy-kitten-pkinit-pqc-02) plus
+// RFC 9882. id-pkinit-KEMKeyData is { id-pkinit 7 } (1.3.6.1.5.2.3.7).
+// kemInfo is EXPLICIT [2] KEMRepInfo. The reply key is HKDF-SHA-512 over
+// PkinitKEMSuppPubInfo, not RFC 8636's KDF. An ML-DSA KDC key signs under
+// RFC 9882; the default ec-p256 key still signs the classical bytes, and
+// an ML-KEM exchange under that key is confidentiality only. These bytes
+// move if the RFC moves an OID or a tag. No shipping client sends this
+// yet, and the PA-PK-AS-REQ hint is not sent. TCP is required for an
+// ML-KEM AuthPack. `common/crypto.js` section 16 is the argument.
 //
 // ---------------------------------------------------------------------------
 // WHERE IT SITS. A LIBRARY (rule 3): it registers nothing. It is built by
@@ -528,6 +532,12 @@ class Krb5Pkinit {
       log.debug('Leaving Krb5Pkinit.offers(). Off.');
       return [];
     }
+    // The editor's copy says a KDC SHOULD send PA-PK-AS-REQ-Hint listing
+    // the ephemeral key parameters it accepts. This stays RFC 4556's empty
+    // OCTET STRING: every current client is written against that value. A
+    // client that speaks the draft still learns the list from
+    // TD-EPHEMERAL-KEY-PARAMETERS, which reuses TD-DH-PARAMETERS, when a
+    // parameter is refused. The KEM path is accepted without the hint.
     const out: Json[] = [{ type: codec.PA.PK_AS_REQ,
                            value: new Uint8Array(0) }];
     if (this.anonymousEnabled()) {
@@ -675,7 +685,9 @@ class Krb5Pkinit {
                            ? facts.signatureDigest.toUpperCase()
                            : 'an unknown algorithm (' +
                              facts.signatureAlgorithm + ')') +
-                         '; this KDC accepts SHA-256, SHA-384 and SHA-512',
+                         '; this KDC accepts SHA-256, SHA-384 and SHA-512, ' +
+                         'and an ML-DSA or SLH-DSA signature, which names ' +
+                         'no separate digest',
                          codec.encTypedData([{
                            type: codec.TD.CERT_DIGEST_ALGORITHMS,
                            value: this.asn1Seq([this.deps.asn1.encContext(0,
@@ -1109,9 +1121,9 @@ class Krb5Pkinit {
     // one and required with krb5.pkinitRequirePaChecksum2 (#2125). Beyond
     // both, what the request's security rests on is enforced below in
     // product: the signature's digest is not SHA-1, the reply key is agreed
-    // by Diffie-Hellman, and RFC 8636's KDF over SHA-256 or better binds the
-    // AS-REQ to the reply (its section 3), which is what covers a second
-    // preimage of the SHA-1 checksum (its section 9).
+    // by Diffie-Hellman or by pure ML-KEM, and RFC 8636's KDF — or, for
+    // ML-KEM, HKDF-SHA-512 — binds the AS-REQ to the reply, which is what
+    // covers a second preimage of the SHA-1 checksum (RFC 8636 section 9).
     if (!pack.paChecksum) {
       log.debug('Leaving Krb5Pkinit.checkRequest(). No paChecksum.');
       return this.refuse(codec.ERROR.PA_CHECKSUM_MUST_BE_INCLUDED,
@@ -1195,7 +1207,8 @@ class Krb5Pkinit {
       return this.refuse(60, 'STS-KRB-0193', 'the AuthPack could not be ' +
                          'proved unused just now; try again');
     }
-    // THE KEY AGREEMENT. Diffie-Hellman or nothing (#179's scope).
+    // THE KEY AGREEMENT. Diffie-Hellman, or pure ML-KEM from the editor's
+    // copy of draft-ietf-kitten-pkinit-pqc. RSA transport stays refused.
     if (!pack.clientPublicValue) {
       log.debug('Leaving Krb5Pkinit.checkRequest(). No DH.');
       return this.refuse(codec.ERROR.PUBLIC_KEY_ENCRYPTION_NOT_SUPPORTED,
@@ -1212,7 +1225,14 @@ class Krb5Pkinit {
                          codec.encTypedData([{
                            type: codec.TD.DH_PARAMETERS,
                            value: codec.encSequenceOfRaw(
-                             cryptoLib.pkinitDhParameters()) }]));
+                             cryptoLib.pkinitEphemeralParameters()) }]));
+    }
+    // Pure ML-KEM has its own reply. The Diffie-Hellman bytes below stay
+    // the ones a current client verifies.
+    if (agreed.kind === 'kem') {
+      const kem = await this.kemReply(opts, pack, agreed, certificate);
+      log.debug('Leaving Krb5Pkinit.checkRequest(). ML-KEM.');
+      return kem;
     }
     // THE KDF (RFC 8636 section 6): the strongest the client offers.
     let kdf: string | null = null;
@@ -1261,7 +1281,8 @@ class Krb5Pkinit {
           subjectPublicKey: agreed.kdcPublicValue, nonce: pack.nonce }),
         signerCertDer: kdc.credential.certificateDer,
         chainDers: kdc.credential.chainDers,
-        privateKey: kdc.credential.privateKeyPem
+        privateKey: kdc.credential.privateKeyPem,
+        keyAlg: kdc.credential.keyAlg
       });
     } catch (e) {
       log.debug('Caught in Krb5Pkinit.checkRequest(): ' +
@@ -1358,6 +1379,136 @@ class Krb5Pkinit {
   }
 
   // -------------------------------------------------------------------------
+  // PURE ML-KEM (draft-ietf-kitten-pkinit-pqc, editor's copy). No
+  // DHRepInfo and no RFC 8636 OtherInfo. A clientDHNonce has nowhere to
+  // go, so it is KDC_ERR_PREAUTH_FAILED rather than a parameter error.
+  // supportedKDFs, when present, must name HKDF-SHA-512; when absent, that
+  // KDF is the default. SHA-1 is not substituted.
+  // -------------------------------------------------------------------------
+  /**
+   * Builds the ML-KEM PKINIT reply from an encapsulation that succeeded.
+   *
+   * @param opts - the same options `checkRequest` was given
+   * @param pack - the decoded AuthPack
+   * @param agreed - `{ algorithm, oid, secret, ciphertext }`
+   * @param certificate - the checked client certificate, or null when
+   *   the request is anonymous
+   * @returns a promise of the outcome, or a refusal
+   */
+  private async kemReply(opts: Json, pack: Json, agreed: Json,
+                         certificate: Json): Promise<Json> {
+    const { log, codec, cryptoLib, kcrypto, msgs } = this.deps;
+    log.debug('Entering Krb5Pkinit.kemReply(). ' + agreed.algorithm);
+    const realm = String(opts.realm);
+    const body = opts.request.reqBody;
+    if (pack.clientDhNonce) {
+      log.debug('Leaving Krb5Pkinit.kemReply(). clientDHNonce.');
+      return this.refuse(24, 'STS-KRB-0264', 'a pure ML-KEM PKINIT ' +
+                         'request carried a clientDHNonce, and the KEM ' +
+                         'reply has no field for it ' +
+                         '(draft-ietf-kitten-pkinit-pqc)');
+    }
+    const kdfOid = cryptoLib.PKINIT_OID.hkdfSha512;
+    if (pack.supportedKdfs && pack.supportedKdfs.indexOf(kdfOid) < 0) {
+      log.debug('Leaving Krb5Pkinit.kemReply(). No HKDF-SHA-512.');
+      return this.refuse(codec.ERROR.NO_ACCEPTABLE_KDF, 'STS-KRB-0196',
+                         'none of the client\'s KDFs is HKDF-SHA-512, ' +
+                         'the one KDF this KDC uses for ML-KEM ' +
+                         '(draft-ietf-kitten-pkinit-pqc)');
+    }
+    const kdc = await this.kdcCredential(realm);
+    if (!kdc.ok) {
+      log.error(this.deps.errorCodes.tag('STS-KRB-0197') +
+                'krb5-pkinit: no KDC certificate for ' + realm + ': ' +
+                kdc.why);
+      log.debug('Leaving Krb5Pkinit.kemReply(). No KDC certificate.');
+      return this.refuse(codec.ERROR.CLIENT_NOT_TRUSTED, 'STS-KRB-0197',
+                         'this KDC holds no PKINIT certificate just now');
+    }
+    let kemSignedData;
+    try {
+      kemSignedData = cryptoLib.pkinitSignedData({
+        contentType: cryptoLib.PKINIT_OID.kemKeyData,
+        content: codec.encKdcKemInfo({
+          algorithm: agreed.oid,
+          ciphertext: agreed.ciphertext,
+          kdf: kdfOid,
+          nonce: pack.nonce
+        }),
+        signerCertDer: kdc.credential.certificateDer,
+        chainDers: kdc.credential.chainDers,
+        privateKey: kdc.credential.privateKeyPem,
+        keyAlg: kdc.credential.keyAlg
+      });
+    } catch (e) {
+      log.debug('Caught in Krb5Pkinit.kemReply(): ' +
+                ((e && e.message) || e));
+      log.error(this.deps.errorCodes.tag('STS-KRB-0197') +
+                'krb5-pkinit: signing the KDCKEMInfo failed: ' +
+                ((e && e.message) || e));
+      log.debug('Leaving Krb5Pkinit.kemReply(). Signing failed.');
+      return this.refuse(codec.ERROR.CLIENT_NOT_TRUSTED, 'STS-KRB-0197',
+                         'this KDC could not sign its PKINIT reply');
+    }
+    const pkAsRep = codec.encPaPkAsRepKem({ kemSignedData: kemSignedData });
+    const replyKey = cryptoLib.pkinitKemHkdf(agreed.secret,
+      codec.encPkinitKemSuppPubInfo({
+        etype: opts.etype,
+        asReq: opts.asReqBytes,
+        kemSignedData: kemSignedData
+      }), opts.etype);
+    const indicators = opts.anonymous ? []
+      : [PKINIT_INDICATOR].concat(certificate.hardware
+                                    ? [HARDWARE_INDICATOR] : [])
+          .concat(certificate.smartCard ? [SMARTCARD_INDICATOR] : []);
+    const self = this;
+    const verifiedCas = opts.anonymous ? null
+      : codec.initialVerifiedCas(certificate.path.slice(1).map(
+          function (one: Json) {
+            return self.epiOf(Buffer.from(one.der));
+          }));
+    log.info('krb5-pkinit: ' + (opts.anonymous ? 'anonymous PKINIT'
+               : body.cname.name.join('/') + '@' + realm + ', certificate ' +
+                 certificate.how) + '; ' + agreed.algorithm +
+             ', HKDF-SHA-512');
+    log.debug('Leaving Krb5Pkinit.kemReply(). Accepted.');
+    return {
+      ok: true,
+      replyKey: replyKey,
+      kdcPadata: [{ type: codec.PA.PK_AS_REP, value: pkAsRep }],
+      indicators: indicators,
+      hardware: !!(certificate && certificate.hardware),
+      notAfter: certificate ? certificate.notAfter : null,
+      verifiedCas: verifiedCas,
+      method: (opts.anonymous ? 'anonymous PKINIT' : 'PKINIT') + ' (' +
+              agreed.algorithm + ', HKDF-SHA-512)',
+      sessionKeyFor: async function (etype: number): Promise<Json> {
+        log.debug('Entering sessionKeyFor().');
+        if (!opts.anonymous) {
+          log.debug('Leaving sessionKeyFor(). Not anonymous.');
+          return null;
+        }
+        const contribution = {
+          etype: etype,
+          key: new Uint8Array(cryptoLib.randomBytes(
+            kcrypto.etypeById(etype).keyBytes))
+        };
+        const session = cryptoLib.krbFxCf2(contribution, replyKey, 'PKINIT',
+                                           'KEYEXCHANGE');
+        const kx = msgs.encEncryptedData({
+          etype: replyKey.etype,
+          cipher: await kcrypto.etypeById(replyKey.etype).encrypt(
+            replyKey.key, codec.KEY_USAGE_PA_PKINIT_KX,
+            msgs.encEncryptionKey(contribution))
+        });
+        log.debug('Leaving sessionKeyFor().');
+        return { sessionKey: session.key,
+                 padata: { type: codec.PA.PKINIT_KX, value: kx } };
+      }
+    };
+  }
+
+  // -------------------------------------------------------------------------
   // WHAT THE KDC DOES WITH PKINIT, for `/admin/kerberos` and `GET
   // /admin-api/kerberos` (rule 7), per the ambient realm.
   // -------------------------------------------------------------------------
@@ -1400,9 +1551,14 @@ class Krb5Pkinit {
         ? { serialHex: held.serialHex, keyAlg: held.keyAlg,
             notAfter: new Date(held.notAfter).toISOString() }
         : null,
-      postQuantum: 'none standardised; ML-KEM would replace the key ' +
-        'agreement and ML-DSA the CMS signatures (common/crypto.js section ' +
-        '16)'
+      postQuantum: 'pure ML-KEM-512, ML-KEM-768 and ML-KEM-1024, from the ' +
+        'editor\'s copy of draft-ietf-kitten-pkinit-pqc ' +
+        '(id-pkinit-KEMKeyData 1.3.6.1.5.2.3.7, kemInfo EXPLICIT [2]), ' +
+        'with HKDF-SHA-512 over PkinitKEMSuppPubInfo. An ML-DSA CMS ' +
+        'signature is used only when krb5.pkinitKdcKeyAlgorithm is an ' +
+        'ML-DSA id; the default ec-p256 key is confidentiality only. No ' +
+        'shipping client sends this yet. Composite KEMs are refused. The ' +
+        'PA-PK-AS-REQ hint is not sent'
     };
   }
 }

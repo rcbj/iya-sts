@@ -8311,10 +8311,13 @@ async function issueTlsServerKeyPair(scopeId, useCaseId, spec) {
 // and so revoking — another's.
 // ===========================================================================
 /**
- * The key algorithms a KDC certificate is issued with: the ones every
- * PKINIT client verifies a CMS signature with.
+ * The key algorithms a KDC certificate is issued with. The default stays
+ * ec-p256, which every current PKINIT client verifies. ML-DSA is offered
+ * for a realm whose clients verify RFC 9882; no shipping client does yet,
+ * and an ML-KEM exchange under the default key is confidentiality only.
  */
-const KDC_KEY_ALGS = ['ec-p256', 'ec-p384', 'rsa-2048', 'rsa-3072'];
+const KDC_KEY_ALGS = ['ec-p256', 'ec-p384', 'rsa-2048', 'rsa-3072',
+                      'ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87'];
 /**
  * The key algorithm a KDC certificate is issued with when none is named.
  */
@@ -8393,13 +8396,24 @@ async function issueKdcKeyPair(scopeId, spec) {
   return { ok: true,
            issued: Object.assign(describeCertificate(made.record), {
              scope: id,
+             keyAlg: keyAlgId,
              privateKeyPem: pair.privatePem,
              // RFC 4556 section 3.2.3.1 item 6: a PKINIT reply's certificates
              // "MUST NOT contain root CA certificates".
              chainWithoutRootPem: (made.record.chainPem || []).filter(
                function (pem) {
-                 const x = stsCrypto.parseCertificate(pem);
-                 return x.subject !== x.issuer;
+                 try {
+                   const x = stsCrypto.parseCertificate(pem);
+                   return x.subject !== x.issuer;
+                 } catch (e) {
+                   // An ML-DSA leaf is one node may not load. Keeping it
+                   // is the safe side of the rule above: a certificate
+                   // node cannot read is not the Root, and dropping it
+                   // would omit the issuer the client needs.
+                   log.debug('Caught in issueKdcKeyPair(): ' +
+                             ((e && e.message) || e));
+                   return true;
+                 }
                }),
              anchorPem: root ? root.certificatePem : ''
            }) };
@@ -8429,7 +8443,25 @@ const CERT_SIGNATURE_DIGESTS = {
   '1.2.840.113549.1.1.13': 'sha512',
   '1.2.840.10045.4.3.2': 'sha256',
   '1.2.840.10045.4.3.3': 'sha384',
-  '1.2.840.10045.4.3.4': 'sha512'
+  '1.2.840.10045.4.3.4': 'sha512',
+  // ML-DSA and SLH-DSA name no separate digest. The sentinels are truthy
+  // and are neither SHA-1 nor MD5, so checkCertificate accepts them. They
+  // are not mapped onto SHA-256.
+  '2.16.840.1.101.3.4.3.17': 'mldsa',
+  '2.16.840.1.101.3.4.3.18': 'mldsa',
+  '2.16.840.1.101.3.4.3.19': 'mldsa',
+  '2.16.840.1.101.3.4.3.20': 'slhdsa',
+  '2.16.840.1.101.3.4.3.21': 'slhdsa',
+  '2.16.840.1.101.3.4.3.22': 'slhdsa',
+  '2.16.840.1.101.3.4.3.23': 'slhdsa',
+  '2.16.840.1.101.3.4.3.24': 'slhdsa',
+  '2.16.840.1.101.3.4.3.25': 'slhdsa',
+  '2.16.840.1.101.3.4.3.26': 'slhdsa',
+  '2.16.840.1.101.3.4.3.27': 'slhdsa',
+  '2.16.840.1.101.3.4.3.28': 'slhdsa',
+  '2.16.840.1.101.3.4.3.29': 'slhdsa',
+  '2.16.840.1.101.3.4.3.30': 'slhdsa',
+  '2.16.840.1.101.3.4.3.31': 'slhdsa'
 };
 
 /**
@@ -8445,7 +8477,19 @@ const CERT_SIGNATURE_DIGESTS = {
 function pkinitCertificateFacts(der) {
   log.debug('Entering pkinitCertificateFacts().');
   const buf = Buffer.from(der);
-  const x509 = stsCrypto.parseCertificate(buf);
+  // Node cannot construct an X509Certificate for every algorithm this
+  // KDC accepts. An ML-DSA or SLH-DSA certificate is still a certificate;
+  // the fields below are read from the DER, and the extended key usages
+  // come from node only when node loaded it.
+  /** @type {import('crypto').X509Certificate | null} */
+  let x509 = null;
+  try {
+    x509 = stsCrypto.parseCertificate(buf);
+  } catch (e) {
+    log.debug('Caught in pkinitCertificateFacts(): ' +
+              ((e && e.message) || e));
+    x509 = null;
+  }
   const parsed = asn1js.fromBER(new Uint8Array(buf).buffer);
   if (parsed.offset === -1) {
     log.debug('Leaving pkinitCertificateFacts(). Unreadable.');
@@ -8466,6 +8510,7 @@ function pkinitCertificateFacts(der) {
   })[0];
   let digitalSignature = true;
   const pkinitSans = [];
+  const ekusFromDer = [];
   kids(kids(extsNode)[0]).forEach(function (ext) {
     const parts = kids(ext);
     const oid = String(parts[0].valueBlock.toString());
@@ -8493,9 +8538,33 @@ function pkinitCertificateFacts(der) {
           }
         }
       });
+    } else if (oid === '2.5.29.37' && !x509) {
+      const purposes = asn1js.fromBER(new Uint8Array(value).buffer).result;
+      kids(purposes).forEach(function (one) {
+        ekusFromDer.push(String(one.valueBlock.toString()));
+      });
     }
   });
-  const ekus = Array.isArray(x509.keyUsage) ? x509.keyUsage.slice() : [];
+  let notBefore = x509 ? new Date(x509.validFrom) : null;
+  let notAfter = x509 ? new Date(x509.validTo) : null;
+  if (!x509) {
+    const versioned = tbs[0] && tbs[0].idBlock &&
+                      tbs[0].idBlock.tagClass === 3 &&
+                      tbs[0].idBlock.tagNumber === 0;
+    const times = kids(tbs[versioned ? 4 : 3]);
+    [0, 1].forEach(function (index) {
+      const one = times[index];
+      const when = one && typeof one.toDate === 'function'
+        ? one.toDate() : null;
+      if (index === 0) {
+        notBefore = when;
+      } else {
+        notAfter = when;
+      }
+    });
+  }
+  const ekus = x509 && Array.isArray(x509.keyUsage)
+    ? x509.keyUsage.slice() : ekusFromDer;
   log.debug('Leaving pkinitCertificateFacts(). ' + pkinitSans.length +
             ' id-pkinit-san(s).');
   return {
@@ -8504,10 +8573,10 @@ function pkinitCertificateFacts(der) {
     pkinitSans: pkinitSans,
     signatureAlgorithm: sigAlg,
     signatureDigest: CERT_SIGNATURE_DIGESTS[sigAlg] || '',
-    notBefore: new Date(x509.validFrom),
-    notAfter: new Date(x509.validTo),
-    issuer: x509.issuer,
-    subject: x509.subject
+    notBefore: notBefore,
+    notAfter: notAfter,
+    issuer: x509 ? x509.issuer : '',
+    subject: x509 ? x509.subject : ''
   };
 }
 
@@ -14892,15 +14961,23 @@ const SUBJECT_TYPES = { '2.5.4.6': 'C', '2.5.4.10': 'O', '2.5.4.11': 'OU',
 function attestationCertificateFacts(der) {
   log.debug("Entering attestationCertificateFacts().");
   let cert = null;
-  let node = null;
   try {
     cert = pkijs.Certificate.fromBER(new Uint8Array(Buffer.from(der || [])));
-    node = stsCrypto.parseCertificate(Buffer.from(der || []));
   } catch (e) {
     log.debug("Caught in attestationCertificateFacts(): " +
               ((e && e.message) || e));
     log.debug("Leaving attestationCertificateFacts(). Not a certificate.");
     return null;
+  }
+  // OpenSSL may refuse a certificate whose key it cannot load. pkijs has
+  // already read it; the key is recovered from the SubjectPublicKeyInfo.
+  let node = null;
+  try {
+    node = stsCrypto.parseCertificate(Buffer.from(der || []));
+  } catch (e) {
+    log.debug("Caught in attestationCertificateFacts(): " +
+              ((e && e.message) || e));
+    node = null;
   }
   const subject = {};
   (cert.subject.typesAndValues || []).forEach(function (tv) {
@@ -14944,25 +15021,54 @@ function attestationCertificateFacts(der) {
   let publicKeyJwk = null;
   let keyType = '';
   let curve = '';
-  try {
-    keyType = String(node.publicKey.asymmetricKeyType || '');
-    curve = String((node.publicKey.asymmetricKeyDetails || {}).namedCurve ||
-                   '');
-    publicKeyJwk = node.publicKey.export({ format: 'jwk' });
-  } catch (e) {
-    log.debug("Caught in attestationCertificateFacts(): " +
-              ((e && e.message) || e));
-    // A key node cannot export (a post-quantum one): no JWK, and a caller
-    // comparing it with a credential's key finds no match.
+  if (node) {
+    try {
+      keyType = String(node.publicKey.asymmetricKeyType || '');
+      curve = String((node.publicKey.asymmetricKeyDetails || {})
+        .namedCurve || '');
+      publicKeyJwk = node.publicKey.export({ format: 'jwk' });
+    } catch (e) {
+      log.debug("Caught in attestationCertificateFacts(): " +
+                ((e && e.message) || e));
+      // The certificate parsed and its key did not export. A post-quantum
+      // key is an AKP JWK from the SPKI, below.
+    }
   }
+  if (!publicKeyJwk) {
+    try {
+      const spki = Buffer.from(cert.subjectPublicKeyInfo.toSchema()
+        .toBER(false));
+      const decoded = pqcX509.decodeSpki(new Uint8Array(spki));
+      if (decoded && decoded.pub && decoded.alg) {
+        // RFC 9964: { kty, alg, pub }, pub the raw key octets. The same
+        // shape a COSE ML-DSA credential key is stored as, so a thumbprint
+        // of the two is a thumbprint of the same members. A key this does
+        // not know stays without a JWK, and a caller comparing keys finds
+        // no match.
+        publicKeyJwk = pqc.akpPublicJwk(decoded.alg, decoded.pub);
+        keyType = 'akp';
+      }
+    } catch (e) {
+      log.debug("Caught in attestationCertificateFacts(): " +
+                ((e && e.message) || e));
+    }
+  }
+  const subjectText = node ? String(node.subject || '')
+    : ['CN', 'O', 'OU', 'C'].filter(function (name) {
+      return subject[name];
+    }).map(function (name) {
+      return name + '=' + subject[name];
+    }).join(', ');
   log.debug("Leaving attestationCertificateFacts().");
   return { version: Number(cert.version) + 1, subject: subject,
            subjectEmpty: !(cert.subject.typesAndValues || []).length,
            ca: ca, eku: eku, extensions: extensions,
            sanDirectoryTypes: sanDirectoryTypes, publicKeyJwk: publicKeyJwk,
-           keyType: keyType, curve: curve, pem: node.toString(),
-           subjectText: String(node.subject || ''),
-           subjectAltName: String(node.subjectAltName || '') };
+           keyType: keyType, curve: curve,
+           pem: node ? node.toString()
+             : certificatePemOf(Buffer.from(der || []).toString('base64')),
+           subjectText: subjectText,
+           subjectAltName: node ? String(node.subjectAltName || '') : '' };
 }
 
 // THE DEVICE SERIAL AN ENTERPRISE ATTESTATION CERTIFICATE CARRIES (#532).

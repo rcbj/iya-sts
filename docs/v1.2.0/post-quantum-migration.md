@@ -268,8 +268,12 @@ know the extensions sees an ordinary chain.
    was built with, so this is a rebuild, not a setting change.
 3. *Done*: the `piv-reissue` post-login activity, which re-issues PIV
    smart-card certificates once the realm's EST Issuing CA is post-quantum
-   ([The PIV re-issue](post-login-activities.md#the-piv-re-issue)). The rest
-   of the smart-card migration is still open (#2009).
+   ([The PIV re-issue](post-login-activities.md#the-piv-re-issue)).
+   `pivTarget` `rekey` asks for an ML-DSA or SLH-DSA subject key in a
+   signature slot (9a, 9c or 9e) and does not ask for slot 9d: a KEM
+   cannot sign the certificate request (RFC 9935). A card that cannot
+   make that key leaves the activity due. The rest of the smart-card
+   migration is still open (#2009).
 4. *Future*: composite-keyed authorities. **Trigger**:
    draft-ietf-lamps-pq-composite-sigs published as an RFC **and** an OpenSSL
    release whose default provider loads a composite ML-DSA key from a
@@ -348,26 +352,35 @@ came on ([TLS](tls.md#which-key-exchange-clients-negotiated)).
 **Today.** `krb5.enctypes` defaults to `18,17,20,19,23`. Product mode uses
 19 and 20 (RFC 8009) alone unless `krb5.allowSha1Enctypes` is on, and never
 23 (rc4-hmac). PKINIT replies are signed with an EC P-256 key
-(`krb5.pkinitKdcKeyAlgorithm`).
+(`krb5.pkinitKdcKeyAlgorithm`) unless that setting names an ML-DSA id.
 
-**Post-quantum options now.** None, and none is needed for tickets: the
-enctypes are symmetric, and Grover's algorithm leaves AES-256 at about
+**Post-quantum options now.** Pure ML-KEM-512, ML-KEM-768 and ML-KEM-1024,
+from the editor's copy of draft-ietf-kitten-pkinit-pqc. `id-pkinit-KEMKeyData`
+is `{ id-pkinit 7 }` (`1.3.6.1.5.2.3.7`) and `kemInfo` is EXPLICIT `[2]`.
+The reply key is HKDF-SHA-512 over `PkinitKEMSuppPubInfo`, which is not
+sent. `krb5.pkinitKdcKeyAlgorithm` may be `ml-dsa-44`, `ml-dsa-65` or
+`ml-dsa-87`; the reply is then signed under RFC 9882 with SHA-512. The
+default `ec-p256` is confidentiality only. Classical Diffie-Hellman stays,
+and a client that takes the first offered group stays on ECDH P-256.
+Composite KEMs are refused. The PA-PK-AS-REQ hint is not sent. Ticket
+enctypes stay symmetric: Grover's algorithm leaves AES-256 at about
 128-bit strength ([Kerberos](kerberos.md)).
 
-**What the ecosystem limits.** No post-quantum PKINIT and no post-quantum
-enctype is standardised, and no PKINIT client verifies a post-quantum
-signature. PKINIT's Diffie-Hellman key agreement is the quantum-exposed part.
+**What the ecosystem limits.** No shipping MIT, Heimdal or Windows client
+sends this, and an ML-KEM AuthPack needs TCP (RFC 5021). No post-quantum
+Kerberos enctype is standardised. A client that follows the draft's
+downgrade section rejects an ML-KEM exchange signed by the default EC
+P-256 key. These bytes may move if the RFC does.
 
 **Next steps.**
 
-1. *Future*: ML-KEM key agreement and ML-DSA CMS signatures in PKINIT.
-   **Trigger**: an IETF RFC updating RFC 4556 with an ML-KEM key
-   establishment (no kitten working-group document defines one as of
-   November 2026; the ML-DSA signature itself is RFC 9882 in CMS), **and**
-   a PKINIT client that sends it: MIT Kerberos, Heimdal or Windows. **Then**
-   the KDC accepts the ML-KEM exchange beside Diffie-Hellman and may sign
-   its reply with an ML-DSA `krb5.pkinitKdcKeyAlgorithm`; Diffie-Hellman
-   stays for every other client.
+1. *Done*, against the editor's copy: the KDC accepts pure ML-KEM beside
+   Diffie-Hellman, and signs with ML-DSA when
+   `krb5.pkinitKdcKeyAlgorithm` names one.
+2. *When the RFC is published*: move any OID or tag that changed.
+3. *When a client ships*: set `krb5.pkinitKdcKeyAlgorithm` to an ML-DSA id
+   and restart, so the KDC certificate is remade. Diffie-Hellman stays for
+   every other client.
 
 ### S/MIME and OpenPGP
 
@@ -401,8 +414,8 @@ its three SLH-DSA algorithms first, and the classical algorithms after them
   certificate (the `email` profile, `keyEncipherment` alone as RFC 9935
   requires). A person may still upload one instead
   ([OpenPGP](openpgp.md#an-ml-kem-smime-certificate-issued-here)).
-* An OpenPGP card cannot hold an RFC 9980 key, so nothing registered by the
-  mail activity is hardware-bound.
+* Recording that an OpenPGP signature was made on a card has no draft, so
+  a key the mail activity registers is not marked hardware-bound.
 * **DKIM has no post-quantum algorithm registered** ([Mail](mail.md)).
   `mail.dkimAlgorithm` is `rsa-sha256` or `ed25519-sha256`.
 * The activity is offered only where the runtime can encapsulate to ML-KEM
@@ -587,7 +600,7 @@ What the plan cannot do yet, and what would close each one.
 |---|---|---|
 | No composite-keyed certificate authority | `common/config.js` (`pki.keyAlgorithm`), `STS-PKI-0272`–`0275` | draft-ietf-lamps-pq-composite-sigs as an RFC, and an OpenSSL release (with the node release that links it) that loads a composite ML-DSA key from a certificate on a TLS chain; OpenSSL 3.5 and 3.6 do not |
 | A hybrid hierarchy's CRLs and OCSP responses carry the classical signature only | [PKI](pki.md) | An IETF RFC profiling ITU-T X.509 (10/2019) clause 9.8's `altSignatureAlgorithm` and `altSignatureValue` for CRLs, or defining a second signature for RFC 6960 OCSP responses, and a verifier that checks it |
-| No post-quantum PKINIT | `common/config.js` (`krb5.pkinitKdcKeyAlgorithm`) | An IETF RFC updating RFC 4556 with ML-KEM key establishment (none adopted as of November 2026), and a PKINIT client (MIT Kerberos, Heimdal, Windows) that sends it |
+| PKINIT follows the editor's copy of draft-ietf-kitten-pkinit-pqc, not a published RFC, and no shipping client sends it | `common/config.js` (`krb5.pkinitKdcKeyAlgorithm`) | The published RFC, if an OID or tag moved, and a PKINIT client (MIT Kerberos, Heimdal, Windows) that sends it; then set the KDC key to an ML-DSA id |
 | No post-quantum XML Encryption | [Post-quantum key establishment](post-quantum-encryption.md) | A W3C Recommendation or IETF RFC (a successor of RFC 9231) defining an ML-KEM key transport for XML Encryption 1.1, and xmlsec1 or Apache Santuario implementing it |
 | No post-quantum DKIM | [Mail](mail.md), `common/config.js` (`mail.dkimAlgorithm`) | An RFC registering a post-quantum algorithm in RFC 6376's IANA DKIM Key Type registry, as RFC 8463 did for Ed25519, and receivers that verify it |
 | An mdoc's Mobile Security Object is not post-quantum | [Verifiable credentials](verifiable-credentials.md) | An amendment of ISO/IEC 18013-5 listing an ML-DSA COSE algorithm (RFC 9964) for the Mobile Security Object, and wallets that verify it |

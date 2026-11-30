@@ -16624,6 +16624,12 @@ const CODES = [
       'principal key that was due (#2220): it could not be sealed or ' +
       'written. The key goes on as it is.',
     spec: 'an error log line; the scheduler run fails with this code' },
+  { code: 'STS-KRB-0264',
+    summary: 'A pure ML-KEM PKINIT request carried a clientDHNonce. The ' +
+      'KEM reply has no field for it, so the request is refused ' +
+      'KDC_ERR_PREAUTH_FAILED rather than answered as Diffie-Hellman ' +
+      '(draft-ietf-kitten-pkinit-pqc, editor\'s copy).',
+    spec: 'KDC_ERR_PREAUTH_FAILED (24); draft-ietf-kitten-pkinit-pqc' },
   { code: 'STS-LDAP-0001',
     summary: 'An LDAP simple bind presented the reserved password this ' +
       'service refuses in every protocol.',

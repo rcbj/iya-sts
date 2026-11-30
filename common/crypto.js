@@ -18592,18 +18592,55 @@ function httpDigestHash(hash, text) {
 //     what is here is the hashing. Both are held to RFC 8636 section 8's
 //     vectors by `tests/kerberos_pkinit.js`.
 //
-// **POST-QUANTUM.** No post-quantum PKINIT is standardised. The two places
-// one would go are named here so the next reader does not have to find them:
-// the KEY AGREEMENT (`pkinitKeyAgreement()`) is the quantum-exposed part — a
-// recorded exchange is broken by whoever can later solve the discrete log —
-// and an ML-KEM encapsulation to a key in the clientPublicValue would replace
-// it, with the reply key derived from the shared secret through the same RFC
-// 8636 KDF; and the SIGNATURES (`pkinitVerifySignedData()`,
-// `pkinitSignedData()`) would take ML-DSA through CMS (RFC 9882) where the
-// table `PKINIT_CMS_SIGNATURES` lists the classical ones. Neither is offered
-// until a client exists to send it.
+// **POST-QUANTUM, FROM THE EDITOR'S COPY.** No PKINIT RFC has replaced RFC
+// 4556's Diffie-Hellman. What is implemented here follows the editor's copy
+// of draft-ietf-kitten-pkinit-pqc (the working copy in the kitten
+// repository, which superseded draft-bokovoy-kitten-pkinit-pqc-02) plus the
+// published CMS rules in RFC 9882. The bytes that draft fixes are the ones
+// used; if the RFC moves an OID or a tag, these constants move with it and
+// nothing else in this section is a second dialect.
 //
-// It stays a LEAF: node's `crypto` and `asn1js`, nothing of this service.
+//   * KEY AGREEMENT. A clientPublicValue whose algorithm is pure ML-KEM-512,
+//     ML-KEM-768 or ML-KEM-1024 (FIPS 203; OIDs 2.16.840.1.101.3.4.4.1, .2
+//     and .3) is encapsulated with this service's one ML-KEM
+//     (`crypto_impl/pqc.js`'s `KEM_ALGS`). The reply key is HKDF-SHA-512
+//     (id-alg-hkdf-with-sha512, 1.2.840.113549.1.9.16.3.30, parameters
+//     absent) with no salt and with info the DER of PkinitKEMSuppPubInfo.
+//     That info is NOT transmitted. It covers the enctype, the AS-REQ and
+//     the CMS ContentInfo bytes of kemSignedData — not the whole
+//     PA-PK-AS-REP, and not RFC 8636's OtherInfo. Node's crypto.hkdf
+//     refuses an info longer than 1024 bytes, and this info already is,
+//     so the derivation is the RFC 5869 Extract and Expand the HPKE path
+//     uses, not a second KDF. SHA-1 is not a KEM KDF.
+//     Composite KEMs (the editor's copy's id-MLKEM768-X25519, id-MLKEM768-
+//     ECDH-P256 and id-MLKEM1024-ECDH-P384) are refused. A classical
+//     Diffie-Hellman request is still answered; a realm that accepts KEM
+//     does not refuse DH.
+//   * THE REPLY. id-pkinit-KEMKeyData is { id-pkinit 7 },
+//     1.3.6.1.5.2.3.7, the value the editor's copy records as already
+//     allocated. kemInfo is EXPLICIT [2] KEMRepInfo, so the padata value
+//     is A2 / 30 / 80 around the CMS ContentInfo. KDCKEMInfo's fields are
+//     explicit. serverNonce is absent for pure ML-KEM. The PA-PK-AS-REQ
+//     hint the draft says a KDC SHOULD send is not sent: `offers()` still
+//     returns RFC 4556's empty PA-PK-AS-REQ, because that is the value
+//     every current client is written against.
+//   * SIGNATURES. RFC 9882: when signed attributes are present, ML-DSA
+//     signs the complete DER of SignedAttrs with the SET OF tag (0x31),
+//     not the IMPLICIT [0] and not HashML-DSA. The KDC's own ML-DSA reply
+//     uses SHA-512 as the message-digest. On verify, Table 1 applies:
+//     ML-DSA-44 accepts SHA-256, SHA-384 and SHA-512; ML-DSA-65 accepts
+//     SHA-384 and SHA-512; ML-DSA-87 accepts SHA-512 only. An EC or RSA
+//     KDC key still signs SHA-256, and those reply bytes do not change.
+//     An ML-KEM exchange signed by the default EC P-256 KDC key is
+//     confidentiality only. Full resistance needs
+//     `krb5.pkinitKdcKeyAlgorithm` set to an ML-DSA id.
+//
+// No shipping MIT, Heimdal or Windows client sends this yet. TCP (RFC
+// 5021) is required for an ML-KEM AuthPack; this service already accepts
+// it and invents no size workaround.
+//
+// It stays a LEAF of the protocol modules. The post-quantum primitives are
+// `crypto_impl/pqc.js`, which does not require this file.
 // ===========================================================================
 
 // The OIDs PKINIT's CMS uses.
@@ -18614,9 +18651,48 @@ const PKINIT_OID = {
   messageDigest: '1.2.840.113549.1.9.4',
   authData: '1.3.6.1.5.2.3.1',
   dhKeyData: '1.3.6.1.5.2.3.2',
+  // { id-pkinit 7 }, recorded by the editor's copy of
+  // draft-ietf-kitten-pkinit-pqc as allocated for id-pkinit-KEMKeyData.
+  // The constant moves if that registry entry moves before the RFC.
+  kemKeyData: '1.3.6.1.5.2.3.7',
   dhPublicNumber: '1.2.840.10046.2.1',
-  ecPublicKey: '1.2.840.10045.2.1'
+  ecPublicKey: '1.2.840.10045.2.1',
+  // id-alg-hkdf-with-sha512 (RFC 8619). Parameters MUST be absent.
+  hkdfSha512: '1.2.840.113549.1.9.16.3.30'
 };
+
+// Pure ML-KEM, by the SubjectPublicKeyInfo's algorithm OID. Lengths come
+// from `KEM_ALGS`, the one implementation, not from a second table.
+const PKINIT_KEM_BY_OID = {
+  '2.16.840.1.101.3.4.4.1': 'ML-KEM-512',
+  '2.16.840.1.101.3.4.4.2': 'ML-KEM-768',
+  '2.16.840.1.101.3.4.4.3': 'ML-KEM-1024'
+};
+
+// Composite KEMs the editor's copy names and this KDC refuses on purpose.
+// They are not in `pqc_x509`'s algorithm table, so the refusal is by OID.
+// The OIDs may move before the RFC; the refusal moves with them.
+const PKINIT_KEM_COMPOSITE = {
+  '1.3.6.1.5.5.7.6.58': 'id-MLKEM768-X25519-SHA3-256',
+  '1.3.6.1.5.5.7.6.59': 'id-MLKEM768-ECDH-P256-SHA3-256',
+  '1.3.6.1.5.5.7.6.63': 'id-MLKEM1024-ECDH-P384-SHA3-256'
+};
+
+// RFC 9882 Table 1, the message-digests an ML-DSA CMS signature may name
+// when signed attributes are present. The KDC's own ML-DSA reply uses
+// SHA-512, which every row accepts.
+const PKINIT_ML_DSA = {
+  'ml-dsa-44': { name: 'ML-DSA-44', oid: '2.16.840.1.101.3.4.3.17',
+                 digests: ['sha256', 'sha384', 'sha512'] },
+  'ml-dsa-65': { name: 'ML-DSA-65', oid: '2.16.840.1.101.3.4.3.18',
+                 digests: ['sha384', 'sha512'] },
+  'ml-dsa-87': { name: 'ML-DSA-87', oid: '2.16.840.1.101.3.4.3.19',
+                 digests: ['sha512'] }
+};
+
+// Already loaded by `pqc_x509` above. Required here for the KEM and the
+// ML-DSA CMS signature; `pqc.js` does not require this file.
+const pqc = require('./crypto_impl/pqc');
 
 // The digests a CMS signature here may be made over, by OID, in the order
 // the KDC prefers them — the order TD-CMS-DIGEST-ALGORITHMS lists.
@@ -19041,6 +19117,13 @@ function pkinitVerifySignedData(signed, certDer) {
                    'an unknown digest (' + signer.digestAlg + ')') +
                   '; this KDC accepts SHA-256, SHA-384 and SHA-512' };
   }
+  const pqSig = PKINIT_CMS_SIGNATURES[signer.signatureAlg];
+  if (pqSig && pqSig.key === 'pq') {
+    const checked = pkinitVerifyMlDsaSignedData(signed, signer, certDer,
+                                                digest, pqSig);
+    log.debug("Leaving pkinitVerifySignedData(). ML-DSA.");
+    return checked;
+  }
   let x509 = null;
   try {
     x509 = new nodeCrypto.X509Certificate(Buffer.from(certDer));
@@ -19132,6 +19215,11 @@ function pkinitSignedData(opts) {
                          pkinitTlv(0xa0, [pkinitTlv(0x04, content)])]),
         pkinitTlv(0x31, [])])])]);
   }
+  if (/^ml-dsa-(44|65|87)$/.test(String(opts.keyAlg || ''))) {
+    const signed = pkinitSignedDataMlDsa(opts, content);
+    log.debug("Leaving pkinitSignedData(). ML-DSA.");
+    return signed;
+  }
   const key = nodeCrypto.createPrivateKey(opts.privateKey);
   const kind = key.asymmetricKeyType;
   if (kind !== 'rsa' && kind !== 'ec') {
@@ -19179,6 +19267,180 @@ function pkinitSignedData(opts) {
                           pkinitTlv(0xa0, [signedData])]);
 }
 
+// The ML-DSA row whose JOSE name the CMS engine recorded.
+function pkinitMlDsaRow(name) {
+  log.debug("Entering pkinitMlDsaRow(). " + name);
+  const ids = Object.keys(PKINIT_ML_DSA);
+  let found = null;
+  for (let i = 0; i < ids.length; i++) {
+    if (PKINIT_ML_DSA[ids[i]].name === name) {
+      found = PKINIT_ML_DSA[ids[i]];
+    }
+  }
+  log.debug("Leaving pkinitMlDsaRow().");
+  return found;
+}
+
+// The 32-byte seed an ML-DSA KDC key signs with. OpenSSL 3.5's PKCS#8 is
+// the 'both' arm; decodePkcs8 returns the seed as `priv`. An expanded-only
+// key cannot be signed with, and this does not invent a second signer.
+function pkinitMlDsaSeed(privateKeyPem, expectedName) {
+  log.debug("Entering pkinitMlDsaSeed(). " + expectedName);
+  const der = Buffer.from(stripPem(privateKeyPem), 'base64');
+  let decoded = null;
+  try {
+    decoded = pqcX509.decodePkcs8(der);
+  } catch (e) {
+    // A private key that is not one of RFC 9881's three arms cannot sign.
+    // The caller records STS-KRB-0197.
+    log.debug("Caught in pkinitMlDsaSeed(): " + ((e && e.message) || e));
+    decoded = null;
+  }
+  if (!decoded || decoded.alg !== expectedName || !decoded.priv ||
+      decoded.priv.length !== 32) {
+    log.debug("Leaving pkinitMlDsaSeed(). No seed.");
+    // error-code: none — a programming error; the caller records STS-KRB-0197
+    throw new Error('pkinit: an ML-DSA KDC key signs from its 32-byte ' +
+                    'seed, and this ' +
+                    ((decoded && decoded.alg) || 'key') + ' has none');
+  }
+  log.debug("Leaving pkinitMlDsaSeed().");
+  return decoded.priv;
+}
+
+// RFC 9882: ML-DSA signs the SET OF (tag 0x31) of the signed attributes.
+// The message-digest is SHA-512, which Table 1 allows for every parameter
+// set. signatureAlgorithm is the parameter set's OID with parameters absent.
+function pkinitSignedDataMlDsa(opts, content) {
+  log.debug("Entering pkinitSignedDataMlDsa(). " + opts.keyAlg);
+  const row = PKINIT_ML_DSA[opts.keyAlg];
+  if (!row) {
+    log.debug("Leaving pkinitSignedDataMlDsa(). Unknown.");
+    // error-code: none — the caller matched /^ml-dsa-(44|65|87)$/
+    throw new Error('pkinit: ' + opts.keyAlg + ' is not an ML-DSA KDC key');
+  }
+  const seed = pkinitMlDsaSeed(opts.privateKey, row.name);
+  const sha512 = pkinitTlv(0x30, [pkinitOidDer('2.16.840.1.101.3.4.2.3')]);
+  const signatureAlg = pkinitTlv(0x30, [pkinitOidDer(row.oid)]);
+  const hashed = nodeCrypto.createHash('sha512').update(content).digest();
+  const attrs = [
+    pkinitTlv(0x30, [pkinitOidDer(PKINIT_OID.contentType),
+                     pkinitSetOf([pkinitOidDer(opts.contentType)])]),
+    pkinitTlv(0x30, [pkinitOidDer(PKINIT_OID.messageDigest),
+                     pkinitSetOf([pkinitTlv(0x04, hashed)])])
+  ];
+  const signedAttrs = pkinitSetOf(attrs);
+  let signature;
+  try {
+    signature = Buffer.from(pqc.signWithPriv(row.name, signedAttrs, seed));
+  } catch (e) {
+    log.debug("Caught in pkinitSignedDataMlDsa(): " +
+              ((e && e.message) || e));
+    log.debug("Leaving pkinitSignedDataMlDsa(). Signing failed.");
+    // error-code: none — the caller records STS-KRB-0197
+    throw e;
+  }
+  const ids = pkinitCertificateIds(opts.signerCertDer);
+  const signerInfo = pkinitTlv(0x30, [
+    pkinitUnsignedIntegerDer([1]),
+    pkinitTlv(0x30, [ids.issuer, ids.serial]),
+    sha512,
+    Buffer.concat([Buffer.from([0xa0]), signedAttrs.subarray(1)]),
+    signatureAlg,
+    pkinitTlv(0x04, signature)
+  ]);
+  const certificates = [opts.signerCertDer].concat(opts.chainDers || []);
+  const signedData = pkinitTlv(0x30, [
+    pkinitUnsignedIntegerDer([3]),
+    pkinitSetOf([sha512]),
+    pkinitTlv(0x30, [pkinitOidDer(opts.contentType),
+                     pkinitTlv(0xa0, [pkinitTlv(0x04, content)])]),
+    pkinitTlv(0xa0, certificates.map(function (one) {
+      return Buffer.from(one);
+    })),
+    pkinitSetOf([signerInfo])
+  ]);
+  log.debug("Leaving pkinitSignedDataMlDsa().");
+  return pkinitTlv(0x30, [pkinitOidDer(PKINIT_OID.signedData),
+                          pkinitTlv(0xa0, [signedData])]);
+}
+
+// RFC 9882 Table 1, then the same content-type and message-digest checks
+// the classical path makes, then the signature over the 0x31 attributes.
+// The signer's key is the certificate's SubjectPublicKeyInfo, which node
+// may not be able to load.
+function pkinitVerifyMlDsaSignedData(signed, signer, certDer, digest, sig) {
+  log.debug("Entering pkinitVerifyMlDsaSignedData(). " + sig.alg);
+  const row = pkinitMlDsaRow(sig.alg);
+  if (!row) {
+    log.debug("Leaving pkinitVerifyMlDsaSignedData(). Unknown.");
+    return { ok: false, reason: 'signature',
+             why: 'the signature algorithm (' + signer.signatureAlg +
+                  ') is not an ML-DSA parameter set this KDC verifies' };
+  }
+  if (row.digests.indexOf(digest.id) < 0) {
+    log.debug("Leaving pkinitVerifyMlDsaSignedData(). Table 1.");
+    return { ok: false, reason: 'digest',
+             why: row.name + ' accepts ' + row.digests.join(', ') +
+                  ' as the CMS message-digest when signed attributes are ' +
+                  'present (RFC 9882 Table 1); this SignerInfo names ' +
+                  digest.label };
+  }
+  if (!signer.signedAttrsRaw || signer.contentTypeAttr !==
+      signed.eContentType) {
+    log.debug("Leaving pkinitVerifyMlDsaSignedData(). content-type.");
+    return { ok: false, reason: 'signature',
+             why: 'the SignedData carries no content-type signed attribute ' +
+                  'naming its content (' + signed.eContentType + ')' };
+  }
+  const computed = nodeCrypto.createHash(digest.id)
+    .update(signed.eContent || Buffer.alloc(0)).digest();
+  const claimed = signer.messageDigestAttr;
+  if (!claimed || claimed.length !== computed.length ||
+      !nodeCrypto.timingSafeEqual(claimed, computed)) {
+    log.debug("Leaving pkinitVerifyMlDsaSignedData(). message-digest.");
+    return { ok: false, reason: 'signature',
+             why: 'the message-digest signed attribute is not the ' +
+                  digest.label + ' of the signed content' };
+  }
+  let decoded = null;
+  try {
+    const spki = certificateSpkiDer(Buffer.from(certDer).toString('base64'));
+    decoded = pqcX509.decodeSpki(new Uint8Array(spki));
+  } catch (e) {
+    // The certificate's key is read from its SubjectPublicKeyInfo. A
+    // certificate that is not a certificate fails closed as a bad signature.
+    log.debug("Caught in pkinitVerifyMlDsaSignedData(): " +
+              ((e && e.message) || e));
+    decoded = null;
+  }
+  if (!decoded || decoded.alg !== row.name || !decoded.pub) {
+    log.debug("Leaving pkinitVerifyMlDsaSignedData(). No public key.");
+    return { ok: false, reason: 'signature',
+             why: 'the signer\'s certificate does not carry an ' + row.name +
+                  ' public key' };
+  }
+  const signedBytes = Buffer.from(signer.signedAttrsRaw);
+  signedBytes[0] = 0x31;
+  let verified = false;
+  try {
+    verified = pqc.verifyWithPub(row.name, signer.signature ||
+                                 Buffer.alloc(0), signedBytes, decoded.pub);
+  } catch (e) {
+    log.debug("Caught in pkinitVerifyMlDsaSignedData(): " +
+              ((e && e.message) || e));
+    verified = false;
+  }
+  if (!verified) {
+    log.debug("Leaving pkinitVerifyMlDsaSignedData(). Does not verify.");
+    return { ok: false, reason: 'signature',
+             why: 'the ML-DSA signature over the signed attributes does ' +
+                  'not verify with the signer\'s certificate' };
+  }
+  log.debug("Leaving pkinitVerifyMlDsaSignedData(). " + digest.label);
+  return { ok: true, digest: digest.id };
+}
+
 // ---------------------------------------------------------------------------
 // THE KEY AGREEMENT. The client's SubjectPublicKeyInfo names the group and
 // carries its public value; the KDC makes an ephemeral key in the same
@@ -19205,8 +19467,10 @@ function pkinitSignedData(opts) {
  * `PKINIT_DH_GROUPS`, the client's value checked, an ephemeral key made.
  *
  * @param clientSpkiDer - the AuthPack's clientPublicValue
- * @returns `{ ok: true, group, secret, kdcPublicValue }`, or `{ ok: false,
- *   reason, why }` with a reason of `params` or `value`
+ * @returns `{ ok: true, group, secret, kdcPublicValue }` for
+ *   Diffie-Hellman, `{ ok: true, kind: 'kem', algorithm, oid, secret,
+ *   ciphertext }` for pure ML-KEM, or `{ ok: false, reason, why }` with a
+ *   reason of `params` or `value`
  */
 function pkinitKeyAgreement(clientSpkiDer) {
   log.debug("Entering pkinitKeyAgreement().");
@@ -19258,6 +19522,21 @@ function pkinitKeyAgreement(clientSpkiDer) {
     return { ok: true, group: group, secret: Buffer.from(secret),
              kdcPublicValue: Buffer.from(ecdh.getPublicKey(null,
                                                             'uncompressed')) };
+  }
+  if (PKINIT_KEM_BY_OID[oid]) {
+    const kem = pkinitKemEncapsulate(PKINIT_KEM_BY_OID[oid], oid,
+                                    publicBits);
+    log.debug("Leaving pkinitKeyAgreement(). " +
+              (kem.ok ? kem.algorithm : "KEM refused"));
+    return kem;
+  }
+  if (PKINIT_KEM_COMPOSITE[oid]) {
+    log.debug("Leaving pkinitKeyAgreement(). Composite KEM.");
+    return { ok: false, reason: 'params',
+             why: 'the clientPublicValue is a composite KEM (' +
+                  PKINIT_KEM_COMPOSITE[oid] + '); this KDC accepts pure ' +
+                  'ML-KEM-512, ML-KEM-768 and ML-KEM-1024 only ' +
+                  '(draft-ietf-kitten-pkinit-pqc, editor\'s copy)' };
   }
   if (oid !== PKINIT_OID.dhPublicNumber) {
     log.debug("Leaving pkinitKeyAgreement(). Not DH.");
@@ -19325,6 +19604,120 @@ function pkinitKeyAgreement(clientSpkiDer) {
   log.debug("Leaving pkinitKeyAgreement(). " + group.id);
   return { ok: true, group: group, secret: secret,
            kdcPublicValue: pkinitUnsignedIntegerDer(dh.getPublicKey()) };
+}
+
+// Pure ML-KEM (draft-ietf-kitten-pkinit-pqc, editor's copy). The
+// encapsulation key is the SubjectPublicKeyInfo's BIT STRING. asn1js
+// sometimes leaves the unused-bits octet on the front; a leading zero
+// that makes the value one byte too long is that octet and is stripped.
+// The ciphertext and the shared secret are checked against FIPS 203's
+// lengths before they are answered. A composite KEM never reaches here.
+/**
+ * Encapsulates to a pure ML-KEM encapsulation key.
+ *
+ * @param name - `ML-KEM-512`, `ML-KEM-768` or `ML-KEM-1024`
+ * @param oid - the SubjectPublicKeyInfo's algorithm OID
+ * @param publicBits - the BIT STRING's contents
+ * @returns `{ ok: true, kind: 'kem', algorithm, oid, secret,
+ *   ciphertext }`, or `{ ok: false, reason, why }`
+ */
+function pkinitKemEncapsulate(name, oid, publicBits) {
+  log.debug("Entering pkinitKemEncapsulate(). " + name);
+  const alg = pqc.KEM_ALGS[name];
+  const expected = alg && alg.lengths && alg.lengths.publicKey;
+  if (!alg || !expected) {
+    log.debug("Leaving pkinitKemEncapsulate(). Unknown.");
+    return { ok: false, reason: "params",
+             why: (name || "the KEM") +
+                  " is not one this KDC encapsulates" };
+  }
+  let ek = Buffer.from(publicBits);
+  if (ek.length === expected + 1 && ek[0] === 0) {
+    ek = ek.subarray(1);
+  }
+  if (ek.length !== expected) {
+    log.debug("Leaving pkinitKemEncapsulate(). Length.");
+    return { ok: false, reason: "params",
+             why: name + "'s encapsulation key is " + expected +
+                  " bytes; this clientPublicValue carries " +
+                  ek.length };
+  }
+  let enc;
+  try {
+    enc = alg.encapsulate(new Uint8Array(ek));
+  } catch (e) {
+    // A key of the right length that the KEM still refuses is a bad
+    // value, the same answer a point off the curve gets.
+    log.debug("Caught in pkinitKemEncapsulate(): " +
+              ((e && e.message) || e));
+    log.debug("Leaving pkinitKemEncapsulate(). Refused.");
+    return { ok: false, reason: "value",
+             why: "the " + name + " encapsulation key was refused" };
+  }
+  const ct = enc && enc.cipherText ? Buffer.from(enc.cipherText)
+                                    : null;
+  const ss = enc && enc.sharedSecret
+    ? Buffer.from(enc.sharedSecret) : null;
+  if (!ct || ct.length !== alg.lengths.cipherText || !ss ||
+      ss.length !== alg.lengths.sharedSecret) {
+    log.debug("Leaving pkinitKemEncapsulate(). Bad sizes.");
+    return { ok: false, reason: "value",
+             why: name + " did not encapsulate to its ciphertext and " +
+                  "shared-secret lengths" };
+  }
+  log.debug("Leaving pkinitKemEncapsulate(). " + name);
+  return { ok: true, kind: "kem", algorithm: name, oid: oid,
+           secret: ss, ciphertext: ct };
+}
+
+// HKDF-SHA-512 (RFC 5869) with the salt not provided, which is HashLen
+// zeros. An empty salt and 64 zero bytes derive the same key on the
+// runtime this service ships, which is what "salt not provided" means.
+// The info is the DER of PkinitKEMSuppPubInfo and is not transmitted.
+// The output is the AS reply key.
+/**
+ * Derives an ML-KEM PKINIT reply key with HKDF-SHA-512.
+ *
+ * @param secret - the shared secret
+ * @param info - the DER of PkinitKEMSuppPubInfo
+ * @param etype - the reply key's enctype
+ * @returns `{ etype, key }`
+ */
+function pkinitKemHkdf(secret, info, etype) {
+  log.debug("Entering pkinitKemHkdf(). " + etype);
+  // Node's hkdf refuses an info longer than 1024 bytes. The draft's info
+  // is the AS-REQ plus the CMS reply, which an ML-KEM AuthPack already
+  // exceeds. Extract and Expand are RFC 5869, the HMAC the HPKE path
+  // uses; an empty salt is HashLen zeros, which is "salt not provided".
+  const kdf = HPKE_KDFS[0x0003];
+  const prk = hkdfExtract(kdf, Buffer.alloc(0), secret);
+  const out = hkdfExpand(kdf, prk, Buffer.from(info || []),
+                          pkinitSeedBytes(etype));
+  log.debug("Leaving pkinitKemHkdf().");
+  return { etype: Number(etype), key: new Uint8Array(out) };
+}
+
+// TD-EPHEMERAL-KEY-PARAMETERS reuses TD-DH-PARAMETERS (109). The groups
+// this KDC already agrees over come first, so a client that takes the
+// first entry stays on ECDH P-256. The pure ML-KEM AlgorithmIdentifiers
+// follow, parameters absent: ML-KEM-768 (MUST), ML-KEM-1024 (SHOULD),
+// ML-KEM-512 (MAY). No composite OID is listed.
+/**
+ * Returns the AlgorithmIdentifiers offered when a PKINIT parameter is
+ * refused: the Diffie-Hellman groups, then pure ML-KEM.
+ *
+ * @returns the DER of each
+ */
+function pkinitEphemeralParameters() {
+  log.debug("Entering pkinitEphemeralParameters().");
+  const oids = ["2.16.840.1.101.3.4.4.2", "2.16.840.1.101.3.4.4.3",
+                "2.16.840.1.101.3.4.4.1"];
+  const kems = oids.map(function (oid) {
+    return pkinitTlv(0x30, [pkinitOidDer(oid)]);
+  });
+  const out = pkinitDhParameters().concat(kems);
+  log.debug("Leaving pkinitEphemeralParameters().");
+  return out;
 }
 
 // The groups this KDC takes, as the AlgorithmIdentifiers TD-DH-PARAMETERS
@@ -23008,7 +23401,9 @@ module.exports = {
   pkinitVerifySignedData: pkinitVerifySignedData,
   pkinitSignedData: pkinitSignedData,
   pkinitKeyAgreement: pkinitKeyAgreement,
+  pkinitKemHkdf: pkinitKemHkdf,
   pkinitDhParameters: pkinitDhParameters,
+  pkinitEphemeralParameters: pkinitEphemeralParameters,
   pkinitDigestAlgorithms: pkinitDigestAlgorithms,
   pkinitPaChecksumMatches: pkinitPaChecksumMatches,
   pkinitPaChecksum2Algorithm: pkinitPaChecksum2Algorithm,
