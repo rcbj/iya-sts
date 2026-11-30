@@ -222,7 +222,7 @@
   "postLogin.mailSigned": "签名后的质询",
   "postLogin.mailRegisterButton": "注册 OpenPGP 密钥",
   "postLogin.mailSmimeHeading": "后量子 S/MIME 证书",
-  "postLogin.mailSmimeHow": "上传一个密钥为 ML-KEM 且写明您地址的 S/MIME 证书。本服务不签发此类证书。",
+  "postLogin.mailSmimeHow": "上传一个密钥为 ML-KEM 且写明您地址的 S/MIME 证书。门户的 OpenPGP 和 S/MIME 选项卡可以签发一个。",
   "postLogin.mailCertificate": "证书（PEM）",
   "postLogin.mailSmimeButton": "上传证书",
   "postLogin.pivHeading": "注册新的 PIV 证书",

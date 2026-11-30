@@ -11748,37 +11748,6 @@ class OAuth2Server {
             : ''));
       }
     }
-    // AND THE MODES THIS CLIENT MAY ASK FOR (#2247, ASVS 5.0.0 10.4.12): an
-    // administrator's `oauthResponseMode` list, beside the server's above.
-    // The mode judged is the one the request names or, when it names none,
-    // its response type's default (Multiple Response Type Encoding Practices
-    // section 2.1 and 5: query for `code` and `none`, fragment otherwise), so
-    // a client listed for `form_post` alone cannot be answered in a query
-    // string by leaving the parameter out. No list is no restriction, which
-    // is every client until somebody writes one.
-    const allowedModes = applications.allowedResponseModesOf(q.client_id);
-    if (allowedModes) {
-      const askedTypes = String(q.response_type || '').split(/\s+/)
-        .filter(Boolean);
-      const effectiveMode = String(q.response_mode || '') ||
-        (askedTypes.every(function (t: string): boolean {
-          return t === 'code' || t === 'none';
-        }) ? 'query' : 'fragment');
-      if (allowedModes.indexOf(effectiveMode) < 0) {
-        log.debug("Leaving OAuth2Server.vetAuthorizationRequest(). " +
-                  "response_mode " + effectiveMode + " is not one client " +
-                  q.client_id + " may use.");
-        return redirectable('STS-OAUTH-1016', 'unauthorized_client',
-          'Client "' + q.client_id + '" may use response_mode ' +
-          JSON.stringify(allowedModes) + ' (oauthResponseMode), and this ' +
-          'request ' + (q.response_mode
-            ? 'asks for "' + effectiveMode + '"'
-            : 'names none, so it would be answered in "' + effectiveMode +
-              '", the default for response_type "' + q.response_type + '"') +
-          '. Ask for one of the modes listed.');
-      }
-    }
-
     // MULTIPLE RESPONSE TYPE ENCODING PRACTICES section 2.1 (#125): a
     // response type that returns a token or an ID Token "MUST NOT use the
     // query encoding" — so an explicit `response_mode=query` for one is
@@ -12089,6 +12058,43 @@ class OAuth2Server {
         RegisteredTargets.describe(unregisteredResources));
       out.verifiedRedirect = verifiedRedirect;
       return out;
+    }
+    // AND THE MODES THIS CLIENT MAY ASK FOR (#2247, ASVS 5.0.0 10.4.12): its
+    // `oauthResponseMode` list, beside the server's `response_modes_supported`
+    // (checked further up). ASKED LAST, below every other refusal of this
+    // function, so a request any earlier check refuses keeps exactly the
+    // answer it had before the list existed — a hybrid client asking
+    // `response_mode=query` is still STS-OAUTH-0607's invalid_request (the
+    // FAPI 1.0 Advanced ensure-response-mode-query module was certified
+    // with that), and an undeclared response type is still STS-OAUTH-0597.
+    // Only a request every other check let through can meet this one.
+    // The mode judged is the one the request names or, when it names none,
+    // its response type's default (Multiple Response Type Encoding Practices
+    // section 2.1 and 5: query for `code` and `none`, fragment otherwise), so
+    // a client listed for `form_post` alone cannot be answered in a query
+    // string by leaving the parameter out. No list is no restriction, which
+    // is every client until somebody writes one.
+    const allowedModes = applications.allowedResponseModesOf(q.client_id);
+    if (allowedModes) {
+      const askedTypes = String(q.response_type || '').split(/\s+/)
+        .filter(Boolean);
+      const effectiveMode = String(q.response_mode || '') ||
+        (askedTypes.every(function (t: string): boolean {
+          return t === 'code' || t === 'none';
+        }) ? 'query' : 'fragment');
+      if (allowedModes.indexOf(effectiveMode) < 0) {
+        log.debug("Leaving OAuth2Server.vetAuthorizationRequest(). " +
+                  "response_mode " + effectiveMode + " is not one client " +
+                  q.client_id + " may use.");
+        return redirectable('STS-OAUTH-1016', 'unauthorized_client',
+          'Client "' + q.client_id + '" may use response_mode ' +
+          JSON.stringify(allowedModes) + ' (oauthResponseMode), and this ' +
+          'request ' + (q.response_mode
+            ? 'asks for "' + effectiveMode + '"'
+            : 'names none, so it would be answered in "' + effectiveMode +
+              '", the default for response_type "' + q.response_type + '"') +
+          '. Ask for one of the modes listed.');
+      }
     }
     log.debug("Leaving OAuth2Server.vetAuthorizationRequest(). Vetted.");
     return { ok: true, q: q, types: types, registeredClient: registeredClient,
@@ -23498,7 +23504,9 @@ class OAuth2Server {
         'be "' + record.client_id + '".');
     }
     if (metadata.client_secret !== undefined &&
-        String(metadata.client_secret) !== String(record.client_secret || '')) {
+        // ASVS 5.0.0 11.2.4: a secret is compared in constant time.
+        !stsCrypto.constantTimeEquals(String(metadata.client_secret),
+                                      String(record.client_secret || ''))) {
       log.debug("Leaving the client update endpoint. The client_secret does " +
                 "not match.");
       errorCodes.mark(res, 'STS-OAUTH-0595');

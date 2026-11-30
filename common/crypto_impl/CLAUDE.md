@@ -63,6 +63,7 @@ and ML-KEM on node's OpenSSL) rather than on `@noble/post-quantum`;
 | `bbs2023.js` | The BBS primitives (Sign, Verify, ProofGen, ProofVerify) behind `bbs-2023`, the BLS12-381 G2 Multikey, and, read only, the pre-1.1 private format. The W3C cryptosuite itself is `oid4vc/vc_bbs.ts` since #1878. |
 | `xmldsig.js` | **XML Signature and XML Encryption, and since 2026-08-27 the signer behind every signed document this service emits.** It is not a library somebody found — it is the OTHER END of most of these exchanges: the debugger signs, verifies, encrypts and decrypts with this exact file on its WS-Trust, SAML and Digital Signature pages. Both ends of a SAML exchange now canonicalize with the same code, which matters because a disagreement about c14n is invisible until it is a signature that verifies on one side and not the other. |
 | `openpgp_engine.js` | **openpgp.js, wrapped (#1955 P6, rcbj's D3)**: read ONE public key (never a secret one), describe it, verify a cleartext signature by a signing-capable key of it (exactly one signature, the signer and creation time taken from the one that verified), encrypt to it; `describeKey()` lists every key of it that would sign or be encrypted to, so the policy judges them all. `openpgp_pqc.js` (RFC 9980) believes a binding, a revocation (0x20, 0x28, 0x30), key flags or an expiry only from a signature the primary key verifiably made, and `encryptTo()` encrypts only to the subkey `readPublicKey()` chose, never to the first one of an encryption algorithm. Every call gets its own openpgp.js config, so nothing changes the library's globals; the library is loaded at the first call. The policy — the algorithm allow list, the challenge, freshness, S/MIME — is `common/crypto.js` section 19, the only file that requires this one (`tests/crypto_centralised.js` refuses `openpgp` anywhere else). |
+| `crypto_inventory.js` | **THE CRYPTOGRAPHIC INVENTORY (ASVS 5.0.0 11.1.3, 2026-11-30)**, a table like `algorithm_registry.js` and the second exception to "an engine": every purpose (`ENTRIES`), every function that calls node's crypto or Web Crypto with its call counts (`SITES`, `file#function`), every engine required from outside the engine layer (`ENGINE_USES`), every package a service file loads classified by what it does with cryptography (`LIBRARIES`), and every file outside `crypto.js` and this directory that holds any, with where it stands against #453's rule (`OUTSIDE`). Nothing in the service requires it. `tests/crypto_algorithm_inventory.js` holds it to `tests/tools/crypto_discovery.js`'s parse of every service source file IN BOTH DIRECTIONS, counts included, so **a new call of node's crypto anywhere — this directory and `crypto.js` included — owes a row here, and a removed one owes the row's removal**. `node common/crypto_impl/crypto_inventory.js --docs` regenerates `docs/v1.2.0/crypto-inventory.md` between its markers; the test fails when the page differs. |
 | `contexts/` | The three JSON-LD contexts `bbs2023.js` reads: the two W3C ones (W3C's, byte for byte) and `iya_identity_v1.json`, this issuer's own since #663. |
 
 **`contexts/` is inside this directory because `bbs2023.js` resolves
@@ -230,6 +231,15 @@ reads the Ecdsa-Sig-Value itself. P-256 and P-384 encodings are unchanged.
 
 `@noble/post-quantum` was already a dependency (`common/pq_jose.js`) and its own
 nested `@noble/hashes` is unaffected.
+
+**X-WING'S X25519 AND ITS SHA3-256 COMBINER ARE NODE'S OPENSSL (ASVS 5.0.0
+11.2.4, 2026-11-30).** `pqc.js` wraps the scalar the draft derives as an RFC
+8410 PKCS#8 key and calls `diffieHellman()`, so the multiplication is C, not
+noble's BigInt arithmetic; the bytes are unchanged, and
+`tests/jwe_pq_kem.js` holds it to the concrete hybrid KEM draft's
+MLKEM768-X25519 vectors (X-Wing's) and to `crypto.js`'s HPKE X-Wing both
+ways. The SHAKE256 expansion and the composite KEMs' X25519 are still
+noble's, so the `x25519` import stays.
 
 ## `xmldsig.js` READS AND SIGNS HMAC SINCE #658 (2026-11-03)
 

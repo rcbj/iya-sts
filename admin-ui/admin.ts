@@ -4942,6 +4942,7 @@ class AdminConsole {
     // what this method drew by hand until then.
     const html = ShellDocument.document({
       title: 'IYA STS admin',
+      leavingNotice: true,
       attributes: [['data-sts-oauth', there.oauth || ''],
                    ['data-sts-api', there.api || ''],
                    ['data-sts-authn', there.authn || '']],
@@ -8543,6 +8544,14 @@ class AdminConsole {
       // runtime once the explorer is drawn (`web_explorer.ts`).
       if (req.method === 'GET' && req.path === '/admin/api-explorer/explorer.js') {
         log.debug("Leaving the static console shell. The explorer's script.");
+        next();
+        return;
+      }
+      // A file that is not one of the console's is a 404, never the shell
+      // (ASVS 5.0.0 14.2.5, `ShellDocument.isFilePath()`).
+      if ((req.method === 'GET' || req.method === 'HEAD') &&
+          ShellDocument.isFilePath(req.path)) {
+        log.debug("Leaving the static console shell. Not a file here.");
         next();
         return;
       }

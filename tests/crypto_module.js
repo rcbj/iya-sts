@@ -45,6 +45,8 @@ const { SignedXml } = require('xml-crypto');
 const { DOMParser } = require('@xmldom/xmldom');
 const forge = require('node-forge');
 const nodeCrypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 
 // This file's own logger, for the Entering/Leaving lines and the handled
 // exceptions the code style asks for. Its level is LOG_LEVEL, which is also
@@ -657,6 +659,41 @@ module.exports = {
             'and different lengths ANSWER FALSE rather than throwing');
     t.check(!crypto.constantTimeEquals(undefined, 'x'), 'a missing secret ' +
                                                         'answers false');
+    // HMAC-then-compare since 2026-11-30 (ASVS 5.0.0 11.2.4): the compare
+    // is two 32-byte digests, and the contract is still "the same bytes,
+    // length included".
+    t.check(crypto.constantTimeEquals('', ''), 'two empty values match');
+    t.check(!crypto.constantTimeEquals('', 'a') &&
+            !crypto.constantTimeEquals('a', ''),
+            'an empty value does not match a non-empty one, either way');
+    t.check(!crypto.constantTimeEquals('abc', 'abc\u0000'),
+            'a value and itself with a NUL appended do not match ' +
+            '(no zero padding)');
+    t.check(!crypto.constantTimeEquals('abcd', 'abc'),
+            'a prefix does not match');
+    t.check(crypto.bytesEqualConstantTime(Buffer.from([1, 2, 3]),
+                                          new Uint8Array([1, 2, 3])),
+            'equal bytes match, Buffer against typed array');
+    t.check(!crypto.bytesEqualConstantTime(Buffer.from([1, 2, 3]),
+                                           Buffer.from([1, 2, 4])) &&
+            !crypto.bytesEqualConstantTime(Buffer.from([1, 2]),
+                                           Buffer.from([1, 2, 0])) &&
+            !crypto.bytesEqualConstantTime(Buffer.alloc(0),
+                                           Buffer.from([0])),
+            'unequal bytes, a trailing zero and an empty buffer do not');
+    t.check(crypto.bytesEqualConstantTime(Buffer.alloc(0), Buffer.alloc(0)),
+            'two empty byte strings match');
+    const cryptoSource = fs.readFileSync(
+      path.join(__dirname, '..', 'common', 'crypto.js'), 'utf8');
+    const compareBody = (/function paddedTimingSafeEqual\([\s\S]*?\n\}/
+      .exec(cryptoSource) || [''])[0];
+    t.check(/createHmac\('sha256', PROCESS_COMPARE_KEY\)/.test(compareBody) &&
+            !/Buffer\.alloc\(/.test(compareBody) &&
+            /PROCESS_COMPARE_KEY = nodeCrypto\.randomBytes\(32\)/
+              .test(cryptoSource) &&
+            crypto.PROCESS_COMPARE_KEY === undefined,
+            'the compare HMACs each side under a per-process random key ' +
+            'that is not exported, and pads nothing');
     log.debug("Leaving run().");
   }
 };

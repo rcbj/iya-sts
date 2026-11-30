@@ -1543,6 +1543,31 @@ reason token and the error code. The password stays off the row.
 accepted, is a different act and is not written again here.
 `common/CLAUDE.md` (3c) argues the line; the application's tab reads it.
 
+**A SECOND FACTOR REFUSED AFTER A FIRST ONE WAS ACCEPTED IS TOLD TO THE
+PERSON** (ASVS 5.0.0 6.3.5, rcbj 2026-11-30: "notify on a failed second
+factor"). `noteSecondFactorRefused(step, method)` is called where each door
+refuses the factor itself: `finishTotp()` (a one-time code, HOTP and YubiKey
+OTP included), `finishBackupCode()`, `finishWebauthn()` for an ASSERTION
+(a failed registration proves nothing about who holds the first factor),
+`mfaPasswordAct()`, `finishWithWallet()`'s other-person refusal, and
+`email_factor.ts`'s `countWrong()`. Never for a rate limit or an expired
+step, and never for a first factor: a passwordless step, an emailed FIRST
+factor (`primary`) and a decoy are left out by the function itself, and so
+is EVERY refusal in development (`mode.verifiesCredentials()` false): no
+first factor was checked there, so anybody typing a name could otherwise
+mail its owner that somebody may know their password. The advice names the
+password only where the step's first factor was one (`firstAmrOf()` holds
+`pwd`; a wallet, a certificate or a federated first step gets the neutral
+sentence). It requires `common/mail_uses.ts` lazily, as `offersPasswordReset()` does, and
+never throws (`STS-MAIL-0031` where the use does). **The bound is the mail
+outbox's**: at most one message per person in
+`mail.secondFactorAlertWindowS` (an hour, per realm), whatever the factor
+and whichever node, so a person who knows the password cannot fill its
+owner's mailbox; and it is sent only where `mail.signInAlerts`, security
+notices and a transport are, so with mail off (product's default) nothing
+changes. The refusal the requester gets is the one it got before.
+`tests/second_factor_alert_mail.js`.
+
 **`startSession()` writes the authentication's row, and a door that already
 wrote it says `recorded: true`** (rcbj, 2026-11-16). A WS-Trust UsernameToken
 is recorded by `WsTrust.authenticate()` as WS-Trust and its method, and its

@@ -2447,6 +2447,7 @@ Scope: `admin:read`.
 | `person.challenge.expiresAt` | string | yes | When it lapses, ISO 8601. |
 | `person.challenge.text` | string | yes |  |
 | `person.key` | object, or null | yes | The person's registered OpenPGP public key (#1955). |
+| `person.key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
 | `person.key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
 | `person.key.armored` | string | yes | The public key, ASCII-armored. |
 | `person.key.created` | string | yes | When the key was made, ISO 8601. |
@@ -2523,6 +2524,7 @@ Scope: `admin:write`.
 | `view.person.challenge.expiresAt` | string | yes | When it lapses, ISO 8601. |
 | `view.person.challenge.text` | string | yes |  |
 | `view.person.key` | object, or null | yes | The person's registered OpenPGP public key (#1955). |
+| `view.person.key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
 | `view.person.key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
 | `view.person.key.armored` | string | yes | The public key, ASCII-armored. |
 | `view.person.key.created` | string | yes | When the key was made, ISO 8601. |
@@ -2654,6 +2656,7 @@ Scope: `admin:write`.
 | `view.person.challenge.expiresAt` | string | yes | When it lapses, ISO 8601. |
 | `view.person.challenge.text` | string | yes |  |
 | `view.person.key` | object, or null | yes | The person's registered OpenPGP public key (#1955). |
+| `view.person.key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
 | `view.person.key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
 | `view.person.key.armored` | string | yes | The public key, ASCII-armored. |
 | `view.person.key.created` | string | yes | When the key was made, ISO 8601. |
@@ -2784,6 +2787,7 @@ Scope: `admin:write`.
 | `view.person.challenge.expiresAt` | string | yes | When it lapses, ISO 8601. |
 | `view.person.challenge.text` | string | yes |  |
 | `view.person.key` | object, or null | yes | The person's registered OpenPGP public key (#1955). |
+| `view.person.key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
 | `view.person.key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
 | `view.person.key.armored` | string | yes | The public key, ASCII-armored. |
 | `view.person.key.created` | string | yes | When the key was made, ISO 8601. |
@@ -2916,6 +2920,7 @@ Scope: `admin:write`.
 | `view.person.challenge.expiresAt` | string | yes | When it lapses, ISO 8601. |
 | `view.person.challenge.text` | string | yes |  |
 | `view.person.key` | object, or null | yes | The person's registered OpenPGP public key (#1955). |
+| `view.person.key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
 | `view.person.key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
 | `view.person.key.armored` | string | yes | The public key, ASCII-armored. |
 | `view.person.key.created` | string | yes | When the key was made, ISO 8601. |
@@ -3046,6 +3051,7 @@ Scope: `admin:write`.
 | `view.person.challenge.expiresAt` | string | yes | When it lapses, ISO 8601. |
 | `view.person.challenge.text` | string | yes |  |
 | `view.person.key` | object, or null | yes | The person's registered OpenPGP public key (#1955). |
+| `view.person.key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
 | `view.person.key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
 | `view.person.key.armored` | string | yes | The public key, ASCII-armored. |
 | `view.person.key.created` | string | yes | When the key was made, ISO 8601. |
@@ -3177,6 +3183,7 @@ Scope: `admin:write`.
 | `view.person.challenge.expiresAt` | string | yes | When it lapses, ISO 8601. |
 | `view.person.challenge.text` | string | yes |  |
 | `view.person.key` | object, or null | yes | The person's registered OpenPGP public key (#1955). |
+| `view.person.key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
 | `view.person.key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
 | `view.person.key.armored` | string | yes | The public key, ASCII-armored. |
 | `view.person.key.created` | string | yes | When the key was made, ISO 8601. |
@@ -3307,6 +3314,7 @@ Scope: `admin:write`.
 | `view.person.challenge.expiresAt` | string | yes | When it lapses, ISO 8601. |
 | `view.person.challenge.text` | string | yes |  |
 | `view.person.key` | object, or null | yes | The person's registered OpenPGP public key (#1955). |
+| `view.person.key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
 | `view.person.key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
 | `view.person.key.armored` | string | yes | The public key, ASCII-armored. |
 | `view.person.key.created` | string | yes | When the key was made, ISO 8601. |

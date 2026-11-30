@@ -291,6 +291,22 @@
     "en": "738a3bd11ca86499",
     "text": "Fönstret som account.writesPerSubject räknas i, i sekunder. Ett fast fönster, som varje hastighetsgräns här."
   },
+  "account.burstWritesPerSubject|label": {
+    "en": "cceee16825f478bd",
+    "text": "Kontoändringar per person i en skur"
+  },
+  "account.burstWritesPerSubject|description": {
+    "en": "8d9c0d54a690e3c7",
+    "text": "Hur många ändringar en inloggad person får göra i sitt eget konto via /account-api i ett fönster på account.burstWindowS, utöver account.writesPerSubject: gränsen för hur snabbt, där den andra är gränsen för hur många. Därutöver avvisas en ändring med 429 och Retry-After under de sekunder som återstår. Den gäller bara medan account.writesPerSubject är på. 0 betyder ingen skurgräns, standardvärdet i utveckling. Produktläget har 20 som standard."
+  },
+  "account.burstWindowS|label": {
+    "en": "9679f9a3ac3d036c",
+    "text": "Skurfönster för kontoändringar (sekunder)"
+  },
+  "account.burstWindowS|description": {
+    "en": "bf2f00b6b8959008",
+    "text": "Fönstret som account.burstWritesPerSubject räknas i, i sekunder. Ett fast fönster, som varje hastighetsgräns här. Ett värde längre än account.writeWindowS räknas som det fönstret."
+  },
   "persistence.allowDefaultDatabasePassword|label": {
     "en": "24634837693652d6",
     "text": "Tillåt ett standardlösenord för databasen i produktläge"
@@ -354,6 +370,14 @@
   "security.outboundAllowedHosts|description": {
     "en": "f1d0447a0b56f74e",
     "text": "Om angivet får en utgående förfrågan som en partner, klient eller anropare kan påverka bara nå dessa värdar. Kommaseparerade: ett exakt namn, eller en inledande punkt för en hel domän, till exempel .example.com. Tomt, standardvärdet, tillåter alla publika värdar. Interna adresser avvisas alltid i produktläge."
+  },
+  "security.leavingNoticeTrustsOutboundHosts|label": {
+    "en": "0edf443619ca0920",
+    "text": "Hoppa över meddelandet om att lämna tjänsten för värdar som den här tjänsten får kontakta"
+  },
+  "security.leavingNoticeTrustsOutboundHosts|description": {
+    "en": "7d20bbdadf87a668",
+    "text": "En länk i portalen, på startsidan, i rapportprogrammet eller i konsolen som går till en webbplats utanför den här tjänsten visar först vart den går, med Fortsätt och Avbryt. På öppnas en länk till en värd som anges i Värdar som den här tjänsten får kontakta utan meddelandet, och listan skrivs in i sidorna så att webbläsaren kan läsa den. Av, standard, frågar varje extern webbplats först."
   },
   "security.hstsIncludeSubDomains|label": {
     "en": "1ac0e6ab8c38092f",
@@ -2016,8 +2040,8 @@
     "text": "Rotera en nyckelkrypteringsnyckel i en nyckelhanteringstjänst efter (dagar)"
   },
   "keys.kekMaxAgeDays|description": {
-    "en": "2c68f16609c35aa2",
-    "text": "Hur länge den aktuella nyckelkrypteringsnyckeln får vara i bruk innan det dagliga jobbet keys.kek-age roterar den. 0, standardvärdet, lämnar den rotationen till dig: jobbet keys.kek-rotate-now, eller en ny nyckel i keys.kek* och den gamla i keys.previousKek*. Över 0 roteras en nyckel i en nyckelhanteringstjänst som exponerar rotate när den här processen har sett den i så många dagar. En nyckel som lästs in i processen, och en PKCS#11-nyckel, roteras inte; jobbet loggar STS-KEYS-0219 och lämnar nyckeln. Första gången en nyckel ses startar klockan, och en lyckad rotation startar den igen."
+    "en": "ae0970ce6e395d8d",
+    "text": "Hur länge den aktuella nyckelkrypteringsnyckeln får vara i bruk innan det dagliga jobbet keys.kek-age roterar den (365 som standard). 0 lämnar den rotationen till dig: jobbet keys.kek-rotate-now, eller en ny nyckel i keys.kek* och den gamla i keys.previousKek*. Över 0 roteras en nyckel i en nyckelhanteringstjänst som exponerar rotate när den här processen har sett den i så många dagar. En nyckel som lästs in i processen, och en PKCS#11-nyckel, roteras inte; jobbet loggar STS-KEYS-0219 och lämnar nyckeln. Första gången en nyckel ses startar klockan, och en lyckad rotation startar den igen."
   },
   "secrets.allowLocalSecrets|label": {
     "en": "b746acd0225ed6a2",
@@ -3806,6 +3830,14 @@
   "devices.requireCompliantDeviceForAdmin|description": {
     "en": "de625836b2a5c41f",
     "text": "Om en PERSON får en behörighet för administrationsytan — en token till administrationskonsolen, eller en som bär ett admin:*-omfång för /admin-api — endast från en egen (eller en applikations) kompatibel registrerad enhet, även attesterad där devices.compliantDeviceAttested kräver det (STS-DEVICE-0054). **`auto` är på i produktläge och av i utveckling**; `on` och `off` tvingar det. Frågas vid tokenslutpunkten, vid varje grant och varje förnyelse. Program (klientuppgifter, tjänstekonton) frågas aldrig. INGEN UTELÅSNING: kravet AKTIVERAS i en sfär första gången en konsoladministratör får en sådan behörighet från en kompatibel enhet; fram till dess släpps varje administratör in som tidigare, och när det väl är aktiverat förblir det aktiverat. Registrera en enhet på sidan Enheter i användarportalen, låt den markeras som kompatibel under Katalog > Enheter eller av er enhetshantering, och logga in med nyckeln eller certifikatet på den. Per sfär, som varje inställning."
+  },
+  "devices.adminRequirementArmAfterDays|label": {
+    "en": "dd76fa3c24314f95",
+    "text": "Aktivera administratörernas enhetskrav efter (dagar)"
+  },
+  "devices.adminRequirementArmAfterDays|description": {
+    "en": "39b40e774c0fff37",
+    "text": "0 (STANDARD) ÄR AV: kravet på en kompatibel enhet för administratörer (devices.requireCompliantDeviceForAdmin) aktiveras först när en konsoladministratör loggar in från en kompatibel enhet för första gången, så en sfär där ingen gör det tillämpar det aldrig. Över 0, medan kravet är i kraft och ännu inte aktiverat, startar den första konsoladministratören som släpps in ett fönster på så många dagar, och när det stängs aktiveras kravet oavsett om någon har bevisat en kompatibel enhet; Katalog > Enheter visar återstående tid. Registrera och markera först en kompatibel enhet för varje administratör: vägen tillbaka för en utelåst sfär är driftsättningens hanteringsbehörighet (ett program, som regeln aldrig frågar) via /admin-api, som markerar en enhet som kompatibel eller sätter devices.requireCompliantDeviceForAdmin till off. Återställs det till 0 innan fönstret stängs aktiveras ingenting; när kravet väl är aktiverat förblir det aktiverat. Per sfär, som varje inställning."
   },
   "devices.compliantDeviceAttested|label": {
     "en": "90baceaf602a2650",
@@ -5638,6 +5670,22 @@
   "adminApi.writeWindowS|description": {
     "en": "fac34881657f2e55",
     "text": "Fönstret som adminApi.writesPerSubject och adminApi.programWritesPerSubject räknas inom, i sekunder. Ett fast fönster, som varje hastighetsgräns här."
+  },
+  "adminApi.burstWritesPerSubject|label": {
+    "en": "2ee9cdc4c2a0a1bf",
+    "text": "Ändringar per person i en skur i hanterings-API:t"
+  },
+  "adminApi.burstWritesPerSubject|description": {
+    "en": "c4009616880f21cb",
+    "text": "Hur många ändringar en inloggad administratör får göra via /admin-api (administrationskonsolen inräknad) i ett fönster på adminApi.burstWindowS, utöver adminApi.writesPerSubject: gränsen för hur snabbt, där den andra är gränsen för hur många. Därutöver avvisas en ändring med 429 och Retry-After under de sekunder som återstår. Den gäller bara medan adminApi.writesPerSubject är på, och aldrig ett programs token. 0 betyder ingen skurgräns, standardvärdet i utveckling. Produktläget har 40 som standard."
+  },
+  "adminApi.burstWindowS|label": {
+    "en": "6da5e8ebc1ad2a4a",
+    "text": "Skurfönster för hanterings-API:t (sekunder)"
+  },
+  "adminApi.burstWindowS|description": {
+    "en": "cfb723960118847d",
+    "text": "Fönstret som adminApi.burstWritesPerSubject räknas i, i sekunder. Ett fast fönster, som varje hastighetsgräns här. Ett värde längre än adminApi.writeWindowS räknas som det fönstret."
   },
   "admin.openWhenEmpty|label": {
     "en": "942c3548bf198f33",
@@ -8236,8 +8284,8 @@
     "text": "KDC:ns nyckelalgoritm för PKINIT"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "fef17523c8355749",
-    "text": "Nyckeln som KDC:n signerar sina PKINIT-svar med, certifierad av sfärens Kerberos KDC Issuing CA. En ändring träder i kraft när en process nästa gång skapar sitt KDC-certifikat — vid nästa start, eller en dag innan det aktuella går ut. Ingen postkvantalgoritm erbjuds: ingen PKINIT-klient verifierar en ännu."
+    "en": "53bfebe41d984e57",
+    "text": "Nyckeln som KDC:n signerar sina PKINIT-svar med, certifierad av sfärens Kerberos KDC Issuing CA. En ändring träder i kraft när en process nästa gång skapar sitt KDC-certifikat — vid nästa start, eller en dag innan det aktuella går ut. Standardvärdet förblir ec-p256: ingen utgiven PKINIT-klient verifierar en ML-DSA-signatur ännu, och ett ML-KEM-utbyte under det standardvärdet ger bara konfidentialitet."
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",
@@ -9922,6 +9970,14 @@
   "risk.enforceInDevelopment|description": {
     "en": "e713922edb22033f",
     "text": "Produktläge UPPRÄTTHÅLLER alltid det som utfärdandepolicyn beslutar om risk (#62 P3): en HIGH-autentisering avvisas och en MEDIUM ombeds om en höjning. Utvecklingsläge OBSERVERAR: beslutet fattas och registreras, och enbart rollerna avgör utfärdandet, så att en klient som testas inte avvisas för att testet körs från en ny adress. På slår på upprätthållande även i utvecklingsläge. REGLERNA är utfärdandepolicyns, i ou=policies — detta växlar bara om ett risk-Deny behålls."
+  },
+  "risk.refuseProtectedHighWithoutStepUp|label": {
+    "en": "a99e95d31dc92775",
+    "text": "Avvisa en administratör med HÖG risk utan andra faktor"
+  },
+  "risk.refuseProtectedHighWithoutStepUp|description": {
+    "en": "709e3447fed00bc1",
+    "text": "AV SOM STANDARD. De applikationer som utfärdandepolicyn säger att risk aldrig får låsa ute (role-issuance-mallens neverLockOut, administrationskonsolen som standard) stegas upp i stället för att avvisas vid HÖG eller MEDEL risk, och en person som saknar en andra faktor att stega upp med SLÄPPS IN med ett larm (STS-RISK-0038). På avvisas i stället en autentisering med HÖG risk för en av dessa applikationer av en person utan andra faktor (STS-RISK-0058); MEDEL behåller larmet. Registrera en andra faktor för varje administratör innan du slår på det: vägen tillbaka för en avvisad administratör är driftsättningens hanteringsbehörighet (ett program, som ingen riskregel frågar) via /admin-api. Tillämpas där risk tillämpas (produkt, eller risk.enforceInDevelopment). En operatörs egen utfärdandepolicy måste själv ange regeln. Per sfär, som varje inställning."
   },
   "risk.standingValidMinutes|label": {
     "en": "3e87d4939f1fec80",
@@ -12952,16 +13008,16 @@
     "text": "Inloggningsvarningar"
   },
   "mail.signInAlerts|description": {
-    "en": "2b1f4ddc3568a493",
-    "text": "Meddela en person när en inloggning på kontot lyckas men verkar ovanlig – en enhet eller webbläsare, eller ett land, som personen aldrig har loggat in från, ett anonymiseringsnätverk som Tor, nekade lösenord strax innan, eller en risknivå på eller över mail.signInAlertLevel – med när, ungefär var, med vad och hur, och en länk till personens senaste inloggningar; och när lösenord nekas för kontot så många gånger som inloggningsgränsen tillåter (security.rateLimitPerIdentity under security.rateLimitWindowS), oavsett om någon sedan loggar in. Inget skickas medan säkerhetsmeddelanden är av eller ingen transport är konfigurerad."
+    "en": "3001eba0708b1817",
+    "text": "Meddela en person när en inloggning på deras konto lyckas men ser ovanlig ut – från ett land de aldrig loggat in från tidigare eller från en Tor-utgångsnod, oavsett risknivå; från en enhet eller webbläsare de inte använt tidigare, ett annat anonymiseringsnätverk, efter nekade lösenord eller med en risknivå som är ovanlig för kontot, från och med mail.signInAlertLevel – med när, ungefär var, med vad och hur, och en länk till deras senaste inloggningar; när lösenord nekas för deras konto så många gånger som inloggningsgränsen tillåter (security.rateLimitPerIdentity inom security.rateLimitWindowS), oavsett om någon sedan loggar in; och när en inloggning klarar sin första faktor och dess andra faktor nekas, högst en gång per mail.secondFactorAlertWindowS. Inget skickas medan säkerhetsmeddelanden är avstängda eller ingen transport är konfigurerad."
   },
   "mail.signInAlertLevel|label": {
     "en": "68c0f4fbb242ea3a",
     "text": "Nivå för inloggningsvarningar"
   },
   "mail.signInAlertLevel|description": {
-    "en": "edc21510e7997c0d",
-    "text": "Den lägsta risknivå en lyckad inloggning måste nå för att personen ska meddelas. På LOW meddelas en ny enhet eller ett nytt land oavsett poäng; på MEDIUM, standardvärdet, en inloggning som riskmotorn bedömer som ovanlig; på HIGH bara en som den bedömer mycket sannolikt inte är personens. En inloggning som ingen har tillräcklig historik för att bedöma meddelas bara för det den visar: ett anonymiseringsnätverk eller nekade lösenord."
+    "en": "ce157d34bc43daae",
+    "text": "Den lägsta risknivå en lyckad inloggning måste nå för att en ny enhet, ett annat anonymiseringsnätverk än Tor, nyss nekade lösenord eller en ovanlig risk ska meddelas personen. Vid LOW meddelas de oavsett poäng; vid MEDIUM, standardvärdet, när riskmotorn bedömer inloggningen som ovanlig; vid HIGH bara när den bedömer det som mycket sannolikt att det inte var personen. Ett land personen aldrig loggat in från och en Tor-utgångsnod meddelas på alla nivåer, även för en inloggning utan poäng; ett land är nytt först när personen har risk.minimumHistory inloggningar."
   },
   "mail.signInAlertWindowS|label": {
     "en": "4c8ef34d536096a7",
@@ -12970,6 +13026,14 @@
   "mail.signInAlertWindowS|description": {
     "en": "29547122992cacaf",
     "text": "Hur länge en typ av inloggningsvarning – en ny enhet, ett nytt land, ett anonymiseringsnätverk, nekade lösenord – meddelas en person högst en gång. Utkorgen är registret, så ett fönster längre än mail.retentionS varar bara så länge."
+  },
+  "mail.secondFactorAlertWindowS|label": {
+    "en": "650e98aa0dec11d0",
+    "text": "Varningsfönster för nekad andra faktor (sekunder)"
+  },
+  "mail.secondFactorAlertWindowS|description": {
+    "en": "d82cc19b62015c92",
+    "text": "Hur länge efter att en person har meddelats att en inloggning klarade sin första faktor och nekades vid den andra som ingen ytterligare sådan nekning meddelas: högst ett meddelande i detta fönster, oavsett hur många andra faktorer som nekas, så att den som känner till lösenordet inte kan fylla innehavarens brevlåda. Utkorgen är beviset, så ett fönster längre än mail.retentionS varar bara så länge. Skickas bara medan mail.signInAlerts är på."
   },
   "mail.expiryReminders|label": {
     "en": "a20d0db8172e755d",
@@ -13090,6 +13154,22 @@
   "report.actWindowS|description": {
     "en": "03466784e84b1e2b",
     "text": "Fönstret som report.actsPerSubject räknas i, i sekunder. Ett fast fönster, som varje hastighetsgräns här."
+  },
+  "report.burstActsPerSubject|label": {
+    "en": "9a00a2a35540c1d8",
+    "text": "Rapportkörningar och nedladdningar per person i en skur"
+  },
+  "report.burstActsPerSubject|description": {
+    "en": "68b401a7357ac3d5",
+    "text": "Hur många kostsamma åtgärder en anropare av Reports API får göra i ett fönster på report.burstWindowS, utöver report.actsPerSubject: gränsen för hur snabbt, där den andra är gränsen för hur många. Därutöver avvisas en sådan åtgärd med 429 och Retry-After under de sekunder som återstår. Den gäller bara medan report.actsPerSubject är på. 0 betyder ingen skurgräns, standardvärdet i utveckling. Produktläget har 10 som standard."
+  },
+  "report.burstWindowS|label": {
+    "en": "4a0d8bf9960af13e",
+    "text": "Skurfönster för rapporter (sekunder)"
+  },
+  "report.burstWindowS|description": {
+    "en": "a2c810d0b543ac0b",
+    "text": "Fönstret som report.burstActsPerSubject räknas i, i sekunder. Ett fast fönster, som varje hastighetsgräns här. Ett värde längre än report.actWindowS räknas som det fönstret."
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",

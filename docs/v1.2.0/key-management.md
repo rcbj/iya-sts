@@ -23,6 +23,9 @@ The inventory below adds what those pages do not say: where each key must not
 be used, and what kinds of data it may protect. The levels are those of
 [Data classification](data-classification.md).
 
+[Cryptographic inventory](crypto-inventory.md) lists every place the service
+performs cryptography with those keys, and with which algorithms.
+
 ## Lifecycle
 
 | Stage | What happens |
@@ -165,7 +168,7 @@ renewed in both modes.
 
 | Key | Schedule | What happens to what was already issued | Settings |
 |---|---|---|---|
-| **Key-encryption key** | **Manual by default** (`keys.kekMaxAgeDays` is 0). For a key read into the process, supply the new key, point `keys.previousKek*` at the old one and restart. For a key in a key management service, use **Rotate the key-encryption key** on `/admin/encryption`, `POST /admin-api/encryption/rotate-kek` (the `keys.kek-rotate-now` job), or the key service's own schedule. When `keys.kekMaxAgeDays` is above 0, the daily `keys.kek-age` job rotates a key management key that exposes rotate once the current key has been seen that long. A key read into the process, or a PKCS#11 key, is not rotated; the job logs `STS-KEYS-0219` and leaves the key. A PKCS#11 key has no versions: make a new key and move to it as you would for a key read into the process. See [Rotating the key-encryption key](encryption-at-rest.md#rotating-the-key-encryption-key) | The data keys are re-wrapped under the new key. Nothing stored is re-encrypted | `keys.kekProvider`, `keys.previousKekProvider`, `keys.kekMaxAgeDays` |
+| **Key-encryption key** | **Automatic for a key in a key management service:** the daily `keys.kek-age` job rotates it once it is `keys.kekMaxAgeDays` (365) old; a key read into the process, or a PKCS#11 key, is logged (`STS-KEYS-0219`) and left for you. **Manual as well:** For a key read into the process, supply the new key, point `keys.previousKek*` at the old one and restart. For a key in a key management service, use **Rotate the key-encryption key** on `/admin/encryption`, `POST /admin-api/encryption/rotate-kek` (the `keys.kek-rotate-now` job), or the key service's own schedule. When `keys.kekMaxAgeDays` is above 0, the daily `keys.kek-age` job rotates a key management key that exposes rotate once the current key has been seen that long. A key read into the process, or a PKCS#11 key, is not rotated; the job logs `STS-KEYS-0219` and leaves the key. A PKCS#11 key has no versions: make a new key and move to it as you would for a key read into the process. See [Rotating the key-encryption key](encryption-at-rest.md#rotating-the-key-encryption-key) | The data keys are re-wrapped under the new key. Nothing stored is re-encrypted | `keys.kekProvider`, `keys.previousKekProvider`, `keys.kekMaxAgeDays` |
 | **Cell key-encryption key** | **Manual**, as for a key read into the process: supply the new key in `keys.cellKek*`, point `keys.previousCellKek*` at the old one and restart every node of the cell. See [Rotating a cell's key-encryption key](encryption-at-rest.md#rotating-a-cells-key-encryption-key) | The cell's data keys are re-wrapped under the new key. Nothing stored is re-encrypted | `keys.cellKek*`, `keys.previousCellKek*` |
 | **Data encryption keys** | **Automatic:** the daily `keys.data-key-rotate` job, every `keys.dataKeyRotationDays` (365; 0 turns it off). **Manual:** `/admin/encryption`, or `POST /admin-api/encryption/rotate-data-keys` | The new key is used `keys.dataKeyActivationLeadSeconds` (300) after it is published, and the old one still opens what it sealed. The hourly `keys.data-key-reencrypt` job re-seals those values. The old key is destroyed once nothing is sealed under it and `keys.dataKeyRetireAfterDays` (7) have passed. See [Rotating the data encryption keys](encryption-at-rest.md#rotating-the-data-encryption-keys) | `keys.dataKeyRotationDays`, `keys.dataKeyActivationLeadSeconds`, `keys.dataKeyRetireAfterDays` |
 | **Stored digest key** | **Not rotated, by design.** It is a blind-index key: every digest it makes is stored and later looked up by computing it again (the cell routing index, the lookup columns of sealed directory values, the session index, minted row keys, shared claims). A new key would orphan every stored digest, and a lookup cannot be "verified with an overlap". A rotation of the key-encryption key re-wraps it without changing it (`common/keystore.js`) | Nothing changes | — |
@@ -205,8 +208,11 @@ and the shared cluster secrets that are identifiers.
 
 ## Your own responsibilities
 
-* Generate the key-encryption key, keep it out of the database and rotate it on
-  your own schedule while `keys.kekMaxAgeDays` is 0. See
+* Generate the key-encryption key and keep it out of the database. Rotate it
+  yourself when it is read into the process or held in an HSM, or when you set
+  `keys.kekMaxAgeDays` to 0. For a key in a key management service, grant this
+  service the right to rotate it, or the daily job logs `STS-KEYS-0219` once
+  the key passes its age. See
   [Rotating the key-encryption key](encryption-at-rest.md#rotating-the-key-encryption-key).
 * Restrict who can read the store your key is in, and who holds Admin Write.
 * Review the live inventory on the schedule your policy requires.

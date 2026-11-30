@@ -136,6 +136,7 @@ each. The box in the header searches this version.
 
 **Key management** —
 [Key management](key-management.md) ·
+[Cryptographic inventory](crypto-inventory.md) ·
 [Keys in a hardware security module](hsm.md) ·
 [Post-quantum migration plan](post-quantum-migration.md)
 

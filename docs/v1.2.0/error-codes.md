@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6204** of them, in **58** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6205** of them, in **58** subsystems.
 
 ## Where a code appears
 
@@ -80,7 +80,7 @@ is an ordinary outcome.
 * [TLS and client certificates (`STS-TLS`)](#sts-tls) — 80
 * [OpenID4VCI, OpenID4VP and DID (`STS-VC`)](#sts-vc) — 174
 * [Shared Signals, CAEP and RISC (`STS-SSF`)](#sts-ssf) — 145
-* [Risk scoring (`STS-RISK`)](#sts-risk) — 55
+* [Risk scoring (`STS-RISK`)](#sts-risk) — 56
 * [Mail (`STS-MAIL`)](#sts-mail) — 48
 * [Languages and locales (`STS-I18N`)](#sts-i18n) — 16
 * [GNAP (RFC 9635 / RFC 9767) (`STS-GNAP`)](#sts-gnap) — 362
@@ -4573,6 +4573,7 @@ Raised from: risk/, admin-ui/risk_admin.ts.
 | `STS-RISK-0055` | A dataset upload's file name does not fit the format it was sent as (ASVS 5.0.0 5.2.2). | HTTP 400 |
 | `STS-RISK-0056` | Too many lines of a dataset file were not rows of its format (ASVS 5.0.0 5.2.2). | the version is refused |
 | `STS-RISK-0057` | A dataset version named to an import, an activation, a deletion or a reload is not one this service could have recorded — empty, longer than 200 characters, or holding a control character or half of a surrogate pair — or a licence, attribution, source or SHA-256 an import names holds a NUL or half of a surrogate pair. Refused before the store is asked (fuzz run #500). | HTTP 400 |
+| `STS-RISK-0058` | An authentication at HIGH risk was REFUSED for an application the issuance policy says risk may never lock out (the role-issuance template's neverLockOut, the console by default), because the person holds no second factor to step up with and risk.refuseProtectedHighWithoutStepUp is on (ASVS 5.0.0 8.4.2). With it off this is permitted with the alarm, STS-RISK-0038. Enrol a second factor for this person; the deployment's management credential reaches /admin-api meanwhile. | the issuance is refused as a failed authentication; recorded on the audit row |
 
 ## STS-MAIL
 
@@ -6497,7 +6498,7 @@ Raised from: mgmt-api/.
 | `STS-API-0145` | A change to how somebody signs in was refused because the administrator did not sign in recently enough. | HTTP 401 (RFC 9470) |
 | `STS-API-0146` | An answer was refused by its response model (STS-API-0139) in a process where every plain object or array inherits an enumerable member: something wrote to Object.prototype or Array.prototype, so every closed model refuses every answer. The log line names the members, once per set of names; the process needs a restart and the write that polluted it a fix. | — |
 | `STS-API-0147` | A remote PEP's decision-record push (POST /admin-api/pep-audit) arrived on a token that does not carry xacml:pep-audit or whose subject is not in the remote PEPs' group (REMOTE_PEPS) now, or a token carrying xacml:pep-audit was presented at another operation (#1827). Refused at the gate itself, so that the separation does not depend on xacml.enforceAccess. | HTTP 403, an error message |
-| `STS-API-0148` | A management API caller made more changes than its write budget allows in an adminApi.writeWindowS window, counted by the token's subject: adminApi.writesPerSubject for a person's token, adminApi.programWritesPerSubject for a client_credentials or service account's. Further changes are refused until the window passes; reads go on (#2247, ASVS 5.0.0 2.4.2). | HTTP 429 {ok:false, errors} with Retry-After |
+| `STS-API-0148` | A management API caller made more changes than its write budget allows in an adminApi.writeWindowS window, counted by the token's subject: adminApi.writesPerSubject for a person's token, adminApi.programWritesPerSubject for a client_credentials or service account's. Further changes are refused until the window passes; reads go on (#2247, ASVS 5.0.0 2.4.2). Also a person's token making more than adminApi.burstWritesPerSubject changes in an adminApi.burstWindowS window, refused for the seconds left of it; a program's token has no burst bound. | HTTP 429 {ok:false, errors} with Retry-After |
 
 ## STS-PORTAL
 
@@ -6662,7 +6663,7 @@ Raised from: account-api/.
 | `STS-ACCOUNT-0021` | A query parameter of an /account-api request held a value its declared type does not, and was refused before the handler ran (#1483). | HTTP 400 with {ok:false, errors} |
 | `STS-ACCOUNT-0022` | An /account-api request carried a custom header that its operation does not declare and no specification or known proxy, CDN or tracing family defines, and was refused before the handler ran (#1483). | HTTP 400 with {ok:false, errors} |
 | `STS-ACCOUNT-0023` | A token was refused because the person it names no longer exists. | HTTP 401 |
-| `STS-ACCOUNT-0024` | A signed-in person made more writes to their own account (profile edits, credentials enrolled or removed, consents withdrawn, device changes: every act of /account-api that is not a GET) than account.writesPerSubject allows in an account.writeWindowS window, counted by the token's subject; further writes are refused until the window passes, and reads go on (#2167, ASVS 5.0.0 2.4.2). | HTTP 429 { ok: false, errors, messages } with Retry-After |
+| `STS-ACCOUNT-0024` | A signed-in person made more writes to their own account (profile edits, credentials enrolled or removed, consents withdrawn, device changes: every act of /account-api that is not a GET) than account.writesPerSubject allows in an account.writeWindowS window, counted by the token's subject; further writes are refused until the window passes, and reads go on (#2167, ASVS 5.0.0 2.4.2). Also more than account.burstWritesPerSubject writes in an account.burstWindowS window, refused for the seconds left of it. | HTTP 429 { ok: false, errors, messages } with Retry-After |
 | `STS-ACCOUNT-0025` | A person asked the portal for the details of one of their own certificates (#2302), and the certificate on their entry could not be described (it does not parse, or its chain could not be built). | HTTP 500 { ok: false, errors }; an error log line |
 | `STS-ACCOUNT-0026` | A person asked the portal for the details of a certificate (#2302) whose serial is not one of the PIV certificates on their own entry. Nobody else's certificate is described. | HTTP 404 { ok: false, errors } |
 | `STS-ACCOUNT-0027` | A person asked the portal for the details of their S/MIME certificate, and their entry has none that can receive mail now. Nobody else's certificate is described. | HTTP 404 { ok: false, errors } |
@@ -7016,7 +7017,7 @@ Raised from: report/.
 | `STS-REPORT-0059` | A token was refused because the person it names no longer exists. | HTTP 401 |
 | `STS-REPORT-0060` | A stored report definition no longer holds to the Reports API model (a filter naming a parameter longer than 64 characters, saved before #1579 bounded it), so it is answered without its document and parameters, and a run of it is refused for its query. | recorded |
 | `STS-REPORT-0061` | A report over a source for report administrators only (auditEvents, authActivity, credentialHolders: the catalog marks them adminOnly) was refused because the caller — or, for a scheduled run, the definition's owner — does not hold REPORT_ADMIN, or the access-control policy refused the source: a query, a job, a definition saved or run, or a result downloaded (#2126, ASVS 5.0.0 8.2.3). A definition saved before stays visible to its owner. | forbidden (HTTP 403); recorded for a scheduled run, whose occurrence is consumed |
-| `STS-REPORT-0062` | A caller of the Reports API made more expensive acts (an ad hoc query or preview, a job queued, a saved definition run, a result downloaded) than report.actsPerSubject allows in a report.actWindowS window, counted by the token's subject; further acts are refused until the window passes, and the other operations go on (#2167, ASVS 5.0.0 2.4.2). | too_many_requests (HTTP 429) with Retry-After |
+| `STS-REPORT-0062` | A caller of the Reports API made more expensive acts (an ad hoc query or preview, a job queued, a saved definition run, a result downloaded) than report.actsPerSubject allows in a report.actWindowS window, counted by the token's subject; further acts are refused until the window passes, and the other operations go on (#2167, ASVS 5.0.0 2.4.2). Also more than report.burstActsPerSubject such acts in a report.burstWindowS window, refused for the seconds left of it. | too_many_requests (HTTP 429) with Retry-After |
 
 ## STS-AUDIT
 

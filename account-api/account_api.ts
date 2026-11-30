@@ -1240,7 +1240,10 @@ class AccountApi {
   // on one ADDRESS (`common/request_budget.ts`). So they count, after the
   // gate has proved who is calling, in a bucket keyed by the token's
   // subject in this realm (`websecurity.subjectActShared()`), of
-  // `account.writesPerSubject` in `account.writeWindowS`. A GET is not
+  // `account.writesPerSubject` in `account.writeWindowS`, and no more than
+  // `account.burstWritesPerSubject` in `account.burstWindowS` (ASVS 5.0.0
+  // 2.4.2's human timing: the window budget alone could be spent in one
+  // burst). A GET is not
   // counted: reading one's own account stays under the address ceiling
   // only, and a person over the write budget can still see their account.
   // The refusal is a 429 with Retry-After, and its sentence is a catalog
@@ -1261,7 +1264,9 @@ class AccountApi {
     const counted = await websecurity.subjectActShared('account-write', req,
       String(caller.realm || '') + '|' + String(caller.sub || ''),
       Number(config.value('account.writesPerSubject')),
-      Number(config.value('account.writeWindowS')), 'STS-ACCOUNT-0024');
+      Number(config.value('account.writeWindowS')), 'STS-ACCOUNT-0024',
+      { most: Number(config.value('account.burstWritesPerSubject')),
+        windowS: Number(config.value('account.burstWindowS')) });
     if (counted.ok) {
       log.debug("Leaving AccountApi.overWriteBudget(). Within it.");
       return false;

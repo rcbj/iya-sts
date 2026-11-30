@@ -107,7 +107,7 @@ model PolicyPostLogin {
   stsPostLoginMailNoKey?: string;
   @attr(#{
     kind: "single",
-    what: "What the step offers. either: an OpenPGP key and an S/MIME certificate, the kind the person uses now first. openpgp: an RFC 9980 OpenPGP key only. smime: an ML-KEM S/MIME certificate only, uploaded (this realm does not issue one). A kind the realm cannot take is never offered, and nobody is asked where neither can be.",
+    what: "What the step offers. either: an OpenPGP key and an S/MIME certificate, the kind the person uses now first. openpgp: an RFC 9980 OpenPGP key only. smime: an ML-KEM S/MIME certificate only, pasted at the step (the portal's OpenPGP and S/MIME tab can issue one). A kind the realm cannot take is never offered, and nobody is asked where neither can be.",
     field: #{key: "mailPrefer", type: "enum", dflt: "either", values: #["either", "openpgp", "smime"], optional: true, label: "Mail encryption: what is offered"}
   })
   stsPostLoginMailPrefer?: string;

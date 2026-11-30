@@ -152,6 +152,87 @@ function hpkePq(t) {
 }
 
 // ---------------------------------------------------------------------------
+// B2. X-Wing in common/crypto_impl/pqc.js (ASVS 5.0.0 11.2.4, 2026-11-30):
+// its X25519 half and its SHA3-256 combiner are node's OpenSSL now, where
+// they were @noble's JavaScript. The concrete hybrid KEM draft's
+// MLKEM768-X25519 vectors are X-Wing's (the same SHAKE256 expansion, the
+// same ct_M || ct_X and pk_M || pk_X, the same combiner and label), so the
+// engine must reach each vector's encapsulation key from its seed and its
+// shared secret from its ciphertext, and round-trip its own encapsulation.
+// Then, with no vectors needed, it must agree with crypto.js's HPKE
+// X-Wing both ways, and refuse a small-order X25519 share.
+// ---------------------------------------------------------------------------
+function xwingEngineVectors(t) {
+  log.debug('Entering xwingEngineVectors().');
+  const xwing = require('../common/crypto_impl/pqc').KEM_ALGS['X-Wing'];
+  const vectors = load('concrete-hybrid-kems.json').mlkem768_x25519 || [];
+  let pass = 0;
+  const failures = [];
+  vectors.forEach(function (v, i) {
+    try {
+      const seed = hex(v.seed);
+      const pk = Buffer.from(xwing.keygen(seed).publicKey);
+      const ss = Buffer.from(xwing.decapsulate(hex(v.ciphertext), seed));
+      const e = xwing.encapsulate(pk);
+      const back = Buffer.from(xwing.decapsulate(e.cipherText, seed));
+      if (pk.equals(hex(v.encapsulation_key)) &&
+          ss.equals(hex(v.shared_secret)) &&
+          back.equals(Buffer.from(e.sharedSecret))) {
+        pass++;
+      } else {
+        failures.push('#' + i);
+      }
+    } catch (err) {
+      log.debug('Caught in xwingEngineVectors(): ' +
+                ((err && err.message) || err));
+      failures.push('#' + i + ' threw ' + err.message);
+    }
+  });
+  t.check(pass > 0 && !failures.length, 'X-Wing in pqc.js (native X25519 ' +
+          'and SHA3-256): ' + pass + ' vector(s), public key from the ' +
+          'seed, decapsulation and a round trip', failures.join('; '));
+  log.debug('Leaving xwingEngineVectors().');
+}
+
+function xwingEngineAgreement(t) {
+  log.debug('Entering xwingEngineAgreement().');
+  const xwing = require('../common/crypto_impl/pqc').KEM_ALGS['X-Wing'];
+  const h = crypto.hpke;
+  const failures = [];
+  for (let i = 0; i < 4; i++) {
+    const seed = nodeCrypto.randomBytes(32);
+    const ours = xwing.keygen(seed);
+    const theirs = h.hybridExpand('MLKEM768-X25519', seed);
+    if (!Buffer.from(ours.publicKey).equals(theirs.ek)) {
+      failures.push('#' + i + ' public key');
+      continue;
+    }
+    const a = xwing.encapsulate(ours.publicKey);
+    if (!h.hybridDecaps('MLKEM768-X25519', seed, Buffer.from(a.cipherText))
+      .equals(Buffer.from(a.sharedSecret))) {
+      failures.push('#' + i + ' pqc.js to crypto.js');
+    }
+    const b = h.hybridEncaps('MLKEM768-X25519', theirs.ek);
+    if (!Buffer.from(xwing.decapsulate(b.ct, seed)).equals(b.ss)) {
+      failures.push('#' + i + ' crypto.js to pqc.js');
+    }
+  }
+  t.check(!failures.length, 'X-Wing in pqc.js agrees with crypto.js\'s ' +
+          'HPKE X-Wing: the same public key, and each decapsulates the ' +
+          'other\'s ciphertext', failures.join('; '));
+  // A small-order share (the all-zero point) makes X25519 all zeros, and
+  // OpenSSL refuses it as @noble did.
+  const seed = nodeCrypto.randomBytes(32);
+  const e = xwing.encapsulate(xwing.keygen(seed).publicKey);
+  const forged = Buffer.from(e.cipherText);
+  forged.fill(0, forged.length - 32);
+  refuses(t, function () {
+    xwing.decapsulate(forged, seed);
+  }, /./, 'pqc.js X-Wing with an all-zero X25519 ciphertext share');
+  log.debug('Leaving xwingEngineAgreement().');
+}
+
+// ---------------------------------------------------------------------------
 // B. The concrete hybrid KEMs.
 // ---------------------------------------------------------------------------
 const HYBRID_NAMES = { mlkem768_p256: 'MLKEM768-P256',
@@ -523,8 +604,10 @@ module.exports = {
       t.log.info('=== HPKE vectors: ' + commit + ' ===');
       hpkePq(t);
       concreteHybrids(t);
+      xwingEngineVectors(t);
       joseHpke(t);
     }
+    xwingEngineAgreement(t);
     againstOpenSsl(t);
     roundTrips(t);
     kdfAndSettings(t);

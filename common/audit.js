@@ -95,6 +95,10 @@ const errorCodes = require('./error_codes');
 // WHO A REQUEST CAME FROM (2026-09-18). A LEAF (rule 3) that `helpers.js`
 // already requires, so it adds nothing to what this file loads.
 const clientAddress = require('./client_address');
+// THE ONE CRYPTO MODULE (rule 3r), for its constant-time compare of the
+// checksums below (ASVS 5.0.0 11.2.4). A LEAF that requires nothing here and
+// that `helpers.js` has already loaded, so this is a cache hit.
+const { constantTimeEquals } = require('./crypto');
 const { AsyncLocalStorage } = require('async_hooks');
 
 // ---------------------------------------------------------------------------
@@ -2964,7 +2968,7 @@ function verifyIntegrity(held) {
     }
     out.checked += 1;
     const again = rowMac(row);
-    if (again && again !== row.mac) {
+    if (again && !constantTimeEquals(again, row.mac)) {
       out.altered.push(row.seq);
     }
     const origin = String(row.origin || '');
@@ -2980,7 +2984,8 @@ function verifyIntegrity(held) {
       return (a.seq || 0) - (b.seq || 0);
     });
     for (let i = 1; i < rows.length; i++) {
-      if (rows[i].prev !== undefined && rows[i].prev !== rows[i - 1].mac) {
+      if (rows[i].prev !== undefined &&
+          !constantTimeEquals(rows[i].prev, rows[i - 1].mac)) {
         out.missing.push({ origin: origin, after: rows[i - 1].seq,
                            before: rows[i].seq });
       }
@@ -2989,9 +2994,12 @@ function verifyIntegrity(held) {
   if (nums.head) {
     const own = byOrigin.get(String(processOrigin())) || [];
     const newest = own.length ? own[own.length - 1] : null;
-    if (headMac(processOrigin(), nums.headSeq, nums.head) !== nums.headMac) {
+    // Every checksum here is compared in constant time (ASVS 5.0.0
+    // 11.2.4): a `!==` returns at the first differing character.
+    if (!constantTimeEquals(headMac(processOrigin(), nums.headSeq, nums.head),
+                            nums.headMac)) {
       out.head = 'altered';
-    } else if (!newest || newest.mac !== nums.head) {
+    } else if (!newest || !constantTimeEquals(newest.mac, nums.head)) {
       out.head = 'truncated';
     } else {
       out.head = 'intact';

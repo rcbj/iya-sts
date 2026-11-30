@@ -78,6 +78,7 @@ import webMessages = require('./web_messages');
 import WebAccounts = require('./web_accounts');
 import WebFooter = require('./web_footer');
 import WebSaid = require('./web_said');
+import WebLeaving = require('./web_leaving');
 
 type Json = any;
 
@@ -118,6 +119,10 @@ interface SurfaceOptions {
   frame?: (body: string, ctx: Json) => string;
   // What follows a title in the document's title.
   brand?: string;
+  // Whether a link that leaves this service asks first (ASVS 5.0.0 3.7.3,
+  // `common/web_leaving.ts`). Off for the sign-in surfaces, whose links to
+  // a wallet or a partner are a protocol's own hand-off.
+  leavingNotice?: boolean;
 }
 
 /**
@@ -749,6 +754,11 @@ class WebSurface extends WebPage {
    */
   async start(): Promise<void> {
     const self = this;
+    if (this.options.leavingNotice) {
+      WebLeaving.install(this.env, function (): Json {
+        return self.t;
+      });
+    }
     this.env.document.addEventListener('click', function (event: Json) {
       self.onClick(event);
     });

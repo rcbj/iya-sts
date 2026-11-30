@@ -222,7 +222,7 @@
   "postLogin.mailSigned": "Le défi signé",
   "postLogin.mailRegisterButton": "Enregistrer la clé OpenPGP",
   "postLogin.mailSmimeHeading": "Un certificat S/MIME post-quantique",
-  "postLogin.mailSmimeHow": "Téléversez un certificat S/MIME dont la clé est ML-KEM et qui nomme votre adresse. Ce service n’en émet pas.",
+  "postLogin.mailSmimeHow": "Téléversez un certificat S/MIME dont la clé est ML-KEM et qui nomme votre adresse. L’onglet OpenPGP et S/MIME du portail peut en émettre un.",
   "postLogin.mailCertificate": "Le certificat (PEM)",
   "postLogin.mailSmimeButton": "Téléverser le certificat",
   "postLogin.pivHeading": "Inscrire de nouveaux certificats PIV",

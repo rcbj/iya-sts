@@ -80,9 +80,28 @@ class OpenPgpPages {
       '<tr><th>' + t.html('portalOpenpgp.key.expires') + '</th><td>' +
       (k.expiresAt ? t.date(k.expiresAt)
                    : t.html('portalOpenpgp.key.never')) + '</td></tr>' +
-      '</table><p class="note">' + t.html('portalOpenpgp.key.notHardware') +
+      '</table>' + OpenPgpPages.aeadNote(k, t) + '<p class="note">' +
+      t.html('portalOpenpgp.key.notHardware') +
       '</p>' + OpenPgpPages.form('remove', '',
         t.html('portalOpenpgp.key.remove'), true) + '</div>';
+  }
+
+  /**
+   * THE KEY THAT GETS NO AEAD (ASVS 5.0.0 11.3.5): a note under the key
+   * when the answer's `aead` is false — mail to it is a SEIPD version 1
+   * message, because the key does not advertise version 2. Nothing for a
+   * key that does, nor for an answer without the member.
+   *
+   * @param k - the view's key
+   * @param t - the translator
+   * @returns the HTML, or ''
+   */
+  static aeadNote(k: Json, t: Json): string {
+    if (!k || k.aead !== false) {
+      return '';
+    }
+    return '<p class="note" id="openpgp-not-aead">' +
+      t.html('portalOpenpgp.key.notAead') + '</p>';
   }
 
   /**

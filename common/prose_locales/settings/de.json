@@ -291,6 +291,22 @@
     "en": "738a3bd11ca86499",
     "text": "Das Zeitfenster, in dem account.writesPerSubject gezählt wird, in Sekunden. Ein festes Zeitfenster, wie bei jeder Ratenbegrenzung hier."
   },
+  "account.burstWritesPerSubject|label": {
+    "en": "cceee16825f478bd",
+    "text": "Kontoänderungen pro Person in einem Schub"
+  },
+  "account.burstWritesPerSubject|description": {
+    "en": "8d9c0d54a690e3c7",
+    "text": "Wie viele Änderungen eine angemeldete Person an ihrem eigenen Konto über /account-api in einem Zeitfenster von account.burstWindowS vornehmen darf, neben account.writesPerSubject: die Grenze dafür, wie schnell, wo jene die Grenze dafür ist, wie viele. Darüber hinaus wird eine Änderung mit 429 und Retry-After für die verbleibenden Sekunden abgelehnt. Sie gilt nur, solange account.writesPerSubject eingeschaltet ist. 0 bedeutet keine Schubgrenze, der Standard in der Entwicklung. Im Produktmodus ist der Standard 20."
+  },
+  "account.burstWindowS|label": {
+    "en": "9679f9a3ac3d036c",
+    "text": "Schub-Zeitfenster für Kontoänderungen (Sekunden)"
+  },
+  "account.burstWindowS|description": {
+    "en": "bf2f00b6b8959008",
+    "text": "Das Zeitfenster, in dem account.burstWritesPerSubject gezählt wird, in Sekunden. Ein festes Zeitfenster, wie bei jeder Ratenbegrenzung hier. Ein Wert, der länger als account.writeWindowS ist, wird als dieses Zeitfenster gezählt."
+  },
   "persistence.allowDefaultDatabasePassword|label": {
     "en": "24634837693652d6",
     "text": "Ein Standard-Datenbankpasswort im Produktmodus erlauben"
@@ -354,6 +370,14 @@
   "security.outboundAllowedHosts|description": {
     "en": "f1d0447a0b56f74e",
     "text": "Wenn gesetzt, darf eine ausgehende Anfrage, die ein Partner, ein Client oder ein Aufrufer beeinflussen kann, nur diese Hosts erreichen. Kommagetrennt: ein genauer Name oder ein führender Punkt für eine ganze Domäne, etwa .example.com. Leer, der Standard, erlaubt jeden öffentlichen Host. Interne Adressen werden im Produktmodus in jedem Fall abgelehnt."
+  },
+  "security.leavingNoticeTrustsOutboundHosts|label": {
+    "en": "0edf443619ca0920",
+    "text": "Den Hinweis beim Verlassen für die Hosts überspringen, die dieser Dienst kontaktieren darf"
+  },
+  "security.leavingNoticeTrustsOutboundHosts|description": {
+    "en": "7d20bbdadf87a668",
+    "text": "Ein Link im Portal, auf der Startseite, in der Berichtsanwendung oder in der Konsole, der zu einer Website außerhalb dieses Dienstes führt, zeigt zuerst, wohin er führt, mit Fortfahren und Abbrechen. Eingeschaltet öffnet sich ein Link zu einem Host, der unter Hosts, die dieser Dienst kontaktieren darf, genannt ist, ohne den Hinweis, und diese Liste wird in diese Seiten geschrieben, damit der Browser sie lesen kann. Ausgeschaltet, die Voreinstellung, fragt jede externe Website zuerst."
   },
   "security.hstsIncludeSubDomains|label": {
     "en": "1ac0e6ab8c38092f",
@@ -2016,8 +2040,8 @@
     "text": "Einen Schlüsselverschlüsselungsschlüssel eines Schlüsselverwaltungsdienstes rotieren nach (Tagen)"
   },
   "keys.kekMaxAgeDays|description": {
-    "en": "2c68f16609c35aa2",
-    "text": "Wie lange der aktuelle Schlüsselverschlüsselungsschlüssel in Gebrauch sein darf, bevor der tägliche Auftrag keys.kek-age ihn rotiert. 0, der Vorgabewert, überlässt diese Rotation Ihnen: dem Auftrag keys.kek-rotate-now oder einem neuen Schlüssel in keys.kek* und dem alten in keys.previousKek*. Über 0 wird ein Schlüssel in einem Schlüsselverwaltungsdienst, der rotate anbietet, rotiert, sobald dieser Prozess ihn so viele Tage gesehen hat. Ein in den Prozess gelesener Schlüssel und ein PKCS#11-Schlüssel werden nicht rotiert; der Auftrag protokolliert STS-KEYS-0219 und lässt den Schlüssel. Das erste Sehen eines Schlüssels startet die Uhr, und eine gelungene Rotation startet sie neu."
+    "en": "ae0970ce6e395d8d",
+    "text": "Wie lange der aktuelle Schlüsselverschlüsselungsschlüssel in Gebrauch sein darf, bevor der tägliche Auftrag keys.kek-age ihn rotiert (Vorgabe: 365). 0 überlässt diese Rotation Ihnen: dem Auftrag keys.kek-rotate-now oder einem neuen Schlüssel in keys.kek* und dem alten in keys.previousKek*. Über 0 wird ein Schlüssel in einem Schlüsselverwaltungsdienst, der rotate anbietet, rotiert, sobald dieser Prozess ihn so viele Tage gesehen hat. Ein in den Prozess gelesener Schlüssel und ein PKCS#11-Schlüssel werden nicht rotiert; der Auftrag protokolliert STS-KEYS-0219 und lässt den Schlüssel. Das erste Sehen eines Schlüssels startet die Uhr, und eine gelungene Rotation startet sie neu."
   },
   "secrets.allowLocalSecrets|label": {
     "en": "b746acd0225ed6a2",
@@ -3806,6 +3830,14 @@
   "devices.requireCompliantDeviceForAdmin|description": {
     "en": "de625836b2a5c41f",
     "text": "Ob eine PERSON eine Berechtigung für die Administrationsoberfläche — ein Token für die Administrationskonsole oder eines mit einem admin:*-Scope für /admin-api — nur von einem eigenen (oder dem einer Anwendung) konformen registrierten Gerät erhält, auch attestiert, wo devices.compliantDeviceAttested das verlangt (STS-DEVICE-0054). **`auto` ist im Produktmodus an und in der Entwicklung aus**; `on` und `off` erzwingen es. Gefragt am Token-Endpunkt, bei jedem Grant und jeder Erneuerung. Programme (Client Credentials, Dienstkonten) werden nie gefragt. KEINE AUSSPERRUNG: Die Anforderung wird in einem Vertrauensbereich SCHARF GESCHALTET, sobald ein Konsolenadministrator zum ersten Mal eine solche Berechtigung von einem konformen Gerät erhält; bis dahin wird jeder Administrator wie bisher zugelassen, und einmal scharf bleibt sie scharf. Registrieren Sie ein Gerät auf der Seite Geräte des Benutzerportals, lassen Sie es unter Verzeichnis > Geräte oder von Ihrer Geräteverwaltung als konform markieren und melden Sie sich mit dem Passkey oder Zertifikat darauf an. Pro Vertrauensbereich, wie jede Einstellung."
+  },
+  "devices.adminRequirementArmAfterDays|label": {
+    "en": "dd76fa3c24314f95",
+    "text": "Geräteanforderung der Administratoren scharf schalten nach (Tagen)"
+  },
+  "devices.adminRequirementArmAfterDays|description": {
+    "en": "39b40e774c0fff37",
+    "text": "0 (DER STANDARD) IST AUS: Die Anforderung eines konformen Geräts für Administratoren (devices.requireCompliantDeviceForAdmin) wird erst scharf geschaltet, wenn sich ein Konsolenadministrator zum ersten Mal von einem konformen Gerät anmeldet, sodass ein Vertrauensbereich, in dem das niemand tut, sie nie durchsetzt. Über 0 startet, solange die Anforderung in Kraft und noch nicht scharf ist, der erste zugelassene Konsolenadministrator ein Fenster von so vielen Tagen, und wenn es endet, wird die Anforderung scharf geschaltet, ob jemand ein konformes Gerät nachgewiesen hat oder nicht; Verzeichnis > Geräte zeigt die verbleibende Zeit. Registrieren und markieren Sie zuerst für jeden Administrator ein konformes Gerät: Der Weg zurück für einen ausgesperrten Vertrauensbereich ist die Verwaltungsberechtigung der Bereitstellung (ein Programm, das die Regel nie fragt) über /admin-api, die ein Gerät als konform markiert oder devices.requireCompliantDeviceForAdmin auf off setzt. Vor dem Ende des Fensters auf 0 zurückgesetzt, wird nichts scharf geschaltet; einmal scharf, bleibt sie scharf. Pro Vertrauensbereich, wie jede Einstellung."
   },
   "devices.compliantDeviceAttested|label": {
     "en": "90baceaf602a2650",
@@ -5638,6 +5670,22 @@
   "adminApi.writeWindowS|description": {
     "en": "fac34881657f2e55",
     "text": "Das Zeitfenster, in dem adminApi.writesPerSubject und adminApi.programWritesPerSubject gezählt werden, in Sekunden. Ein festes Zeitfenster, wie bei jeder Ratenbegrenzung hier."
+  },
+  "adminApi.burstWritesPerSubject|label": {
+    "en": "2ee9cdc4c2a0a1bf",
+    "text": "Verwaltungs-API-Änderungen pro Person in einem Schub"
+  },
+  "adminApi.burstWritesPerSubject|description": {
+    "en": "c4009616880f21cb",
+    "text": "Wie viele Änderungen eine angemeldete Administratorin oder ein angemeldeter Administrator über /admin-api (einschließlich der Admin-Konsole) in einem Zeitfenster von adminApi.burstWindowS vornehmen darf, neben adminApi.writesPerSubject: die Grenze dafür, wie schnell, wo jene die Grenze dafür ist, wie viele. Darüber hinaus wird eine Änderung mit 429 und Retry-After für die verbleibenden Sekunden abgelehnt. Sie gilt nur, solange adminApi.writesPerSubject eingeschaltet ist, und nie für das Token eines Programms. 0 bedeutet keine Schubgrenze, der Standard in der Entwicklung. Im Produktmodus ist der Standard 40."
+  },
+  "adminApi.burstWindowS|label": {
+    "en": "6da5e8ebc1ad2a4a",
+    "text": "Schub-Zeitfenster der Verwaltungs-API (Sekunden)"
+  },
+  "adminApi.burstWindowS|description": {
+    "en": "cfb723960118847d",
+    "text": "Das Zeitfenster, in dem adminApi.burstWritesPerSubject gezählt wird, in Sekunden. Ein festes Zeitfenster, wie bei jeder Ratenbegrenzung hier. Ein Wert, der länger als adminApi.writeWindowS ist, wird als dieses Zeitfenster gezählt."
   },
   "admin.openWhenEmpty|label": {
     "en": "942c3548bf198f33",
@@ -8236,8 +8284,8 @@
     "text": "Schlüsselalgorithmus des PKINIT-KDC"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "fef17523c8355749",
-    "text": "Der Schlüssel, mit dem der KDC seine PKINIT-Antworten signiert, zertifiziert durch die Kerberos KDC Issuing CA des Bereichs. Eine Änderung wirkt, wenn ein Prozess als Nächstes sein KDC-Zertifikat erzeugt — bei seinem nächsten Start oder einen Tag, bevor das aktuelle abläuft. Ein Post-Quantum-Algorithmus wird nicht angeboten: Noch kein PKINIT-Client prüft einen."
+    "en": "53bfebe41d984e57",
+    "text": "Der Schlüssel, mit dem der KDC seine PKINIT-Antworten signiert, zertifiziert durch die Kerberos KDC Issuing CA des Bereichs. Eine Änderung wirkt, wenn ein Prozess als Nächstes sein KDC-Zertifikat erzeugt — bei seinem nächsten Start oder einen Tag, bevor das aktuelle abläuft. Der Standard bleibt ec-p256: Noch kein ausgelieferter PKINIT-Client prüft eine ML-DSA-Signatur, und ein ML-KEM-Austausch unter diesem Standard schützt nur die Vertraulichkeit."
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",
@@ -9922,6 +9970,14 @@
   "risk.enforceInDevelopment|description": {
     "en": "e713922edb22033f",
     "text": "Der Produktmodus ERZWINGT immer, was die Ausstellungsrichtlinie zum Risiko entscheidet (#62 P3): Eine Authentifizierung mit HIGH wird abgelehnt, und eine mit MEDIUM wird um einen Step-up gebeten. Der Entwicklungsmodus BEOBACHTET: Die Entscheidung wird getroffen und aufgezeichnet, und allein die Rollen entscheiden die Ausstellung, sodass ein Client im Test nicht abgelehnt wird, weil sein Test von einer neuen Adresse aus läuft. Ein schaltet die Durchsetzung auch in der Entwicklung ein. Die REGELN sind die der Ausstellungsrichtlinie, in ou=policies — dies schaltet nur, ob ein Risiko-Deny behalten wird."
+  },
+  "risk.refuseProtectedHighWithoutStepUp|label": {
+    "en": "a99e95d31dc92775",
+    "text": "Einen Administrator mit HOHEM Risiko ohne zweiten Faktor ablehnen"
+  },
+  "risk.refuseProtectedHighWithoutStepUp|description": {
+    "en": "709e3447fed00bc1",
+    "text": "STANDARDMÄSSIG AUS. Die Anwendungen, die laut Ausstellungsrichtlinie nie wegen Risiko ausgesperrt werden dürfen (neverLockOut der role-issuance-Vorlage, standardmäßig die Administrationskonsole), werden bei HOHEM oder MITTLEREM Risiko hochgestuft statt abgelehnt, und eine Person ohne zweiten Faktor zum Hochstufen wird mit einem Alarm ZUGELASSEN (STS-RISK-0038). Ein: Eine Authentifizierung mit HOHEM Risiko für eine dieser Anwendungen durch eine Person ohne zweiten Faktor wird stattdessen ABGELEHNT (STS-RISK-0058); MITTEL behält den Alarm. Richten Sie vor dem Einschalten für jeden Administrator einen zweiten Faktor ein: Der Weg zurück für einen abgelehnten Administrator ist die Verwaltungsberechtigung der Bereitstellung (ein Programm, das keine Risikoregel fragt) über /admin-api. Durchgesetzt, wo Risiko durchgesetzt wird (Produkt oder risk.enforceInDevelopment). Eine eigene Ausstellungsrichtlinie eines Betreibers muss die Regel selbst enthalten. Pro Vertrauensbereich, wie jede Einstellung."
   },
   "risk.standingValidMinutes|label": {
     "en": "3e87d4939f1fec80",
@@ -12952,16 +13008,16 @@
     "text": "Anmeldewarnungen"
   },
   "mail.signInAlerts|description": {
-    "en": "2b1f4ddc3568a493",
-    "text": "Eine Person benachrichtigen, wenn eine Anmeldung bei ihrem Konto gelingt und dabei ungewöhnlich wirkt – ein Gerät oder Browser oder ein Land, von dem aus sie sich noch nie angemeldet hat, ein Anonymisierungsnetz wie Tor, kurz zuvor abgelehnte Passwörter oder eine Risikostufe ab mail.signInAlertLevel – mit Zeitpunkt, ungefährem Ort, womit und wie, und einem Link zu ihren letzten Anmeldungen; und wenn für ihr Konto so oft Passwörter abgelehnt werden, wie das Anmeldelimit erlaubt (security.rateLimitPerIdentity in security.rateLimitWindowS), ob sich danach jemand anmeldet oder nicht. Nichts wird gesendet, solange Sicherheitshinweise aus sind oder kein Transport konfiguriert ist."
+    "en": "3001eba0708b1817",
+    "text": "Eine Person benachrichtigen, wenn eine Anmeldung bei ihrem Konto gelingt und dabei ungewöhnlich wirkt – aus einem Land, von dem aus sie sich noch nie angemeldet hat, oder über einen Tor-Exit, bei jeder Risikostufe; von einem Gerät oder Browser, den sie noch nie benutzt hat, über ein anderes Anonymisierungsnetz, nach abgelehnten Passwörtern oder mit einer für das Konto ungewöhnlichen Risikostufe, ab mail.signInAlertLevel – mit Zeitpunkt, ungefährem Ort, womit und wie, und einem Link zu ihren letzten Anmeldungen; wenn für ihr Konto so oft Passwörter abgelehnt werden, wie das Anmeldelimit erlaubt (security.rateLimitPerIdentity in security.rateLimitWindowS), ob sich danach jemand anmeldet oder nicht; und wenn eine Anmeldung den ersten Faktor besteht und ihr zweiter Faktor abgelehnt wird, höchstens einmal in mail.secondFactorAlertWindowS. Nichts wird gesendet, solange Sicherheitshinweise aus sind oder kein Transport konfiguriert ist."
   },
   "mail.signInAlertLevel|label": {
     "en": "68c0f4fbb242ea3a",
     "text": "Stufe der Anmeldewarnungen"
   },
   "mail.signInAlertLevel|description": {
-    "en": "edc21510e7997c0d",
-    "text": "Die niedrigste Risikostufe, die eine erfolgreiche Anmeldung erreichen muss, damit die Person benachrichtigt wird. Bei LOW wird ein neues Gerät oder Land unabhängig von der Bewertung gemeldet; bei MEDIUM, dem Standard, eine Anmeldung, die die Risikobewertung für ungewöhnlich hält; bei HIGH nur eine, die sie sehr wahrscheinlich nicht der Person zuschreibt. Eine Anmeldung, für die niemand genug Verlauf zur Bewertung hat, wird nur für das gemeldet, was sie zeigt: ein Anonymisierungsnetz oder abgelehnte Passwörter."
+    "en": "ce157d34bc43daae",
+    "text": "Die niedrigste Risikostufe, die eine erfolgreiche Anmeldung erreichen muss, damit ein neues Gerät, ein anderes Anonymisierungsnetz als Tor, kurz zuvor abgelehnte Passwörter oder ein ungewöhnliches Risiko der Person gemeldet werden. Bei LOW werden diese unabhängig von der Bewertung gemeldet; bei MEDIUM, dem Standard, wenn die Risikobewertung die Anmeldung für ungewöhnlich hält; bei HIGH nur, wenn sie sie sehr wahrscheinlich nicht der Person zuschreibt. Ein Land, von dem aus sich die Person noch nie angemeldet hat, und ein Tor-Exit werden bei jeder Stufe gemeldet, auch bei einer nicht bewerteten Anmeldung; ein Land ist erst neu, wenn die Person risk.minimumHistory Anmeldungen hat."
   },
   "mail.signInAlertWindowS|label": {
     "en": "4c8ef34d536096a7",
@@ -12970,6 +13026,14 @@
   "mail.signInAlertWindowS|description": {
     "en": "29547122992cacaf",
     "text": "Wie lange eine Art von Anmeldewarnung – ein neues Gerät, ein neues Land, ein Anonymisierungsnetz, abgelehnte Passwörter – einer Person höchstens einmal gemeldet wird. Der Postausgang ist der Nachweis, daher wirkt ein Fenster, das länger als mail.retentionS ist, nur so lange."
+  },
+  "mail.secondFactorAlertWindowS|label": {
+    "en": "650e98aa0dec11d0",
+    "text": "Zeitfenster der Warnungen bei abgelehntem zweitem Faktor (Sekunden)"
+  },
+  "mail.secondFactorAlertWindowS|description": {
+    "en": "d82cc19b62015c92",
+    "text": "Wie lange, nachdem einer Person gemeldet wurde, dass eine Anmeldung den ersten Faktor bestand und beim zweiten abgelehnt wurde, keine weitere solche Ablehnung gemeldet wird: höchstens eine Nachricht in diesem Fenster, egal wie viele zweite Faktoren abgelehnt werden, damit jemand, der das Passwort kennt, das Postfach des Inhabers nicht füllen kann. Der Postausgang ist der Nachweis, daher wirkt ein Fenster, das länger als mail.retentionS ist, nur so lange. Wird nur gesendet, solange mail.signInAlerts an ist."
   },
   "mail.expiryReminders|label": {
     "en": "a20d0db8172e755d",
@@ -13090,6 +13154,22 @@
   "report.actWindowS|description": {
     "en": "03466784e84b1e2b",
     "text": "Das Zeitfenster, in dem report.actsPerSubject gezählt wird, in Sekunden. Ein festes Zeitfenster, wie bei jeder Ratenbegrenzung hier."
+  },
+  "report.burstActsPerSubject|label": {
+    "en": "9a00a2a35540c1d8",
+    "text": "Berichtsausführungen und Downloads pro Person in einem Schub"
+  },
+  "report.burstActsPerSubject|description": {
+    "en": "68b401a7357ac3d5",
+    "text": "Wie viele aufwendige Vorgänge ein Aufrufer der Reports API in einem Zeitfenster von report.burstWindowS ausführen darf, neben report.actsPerSubject: die Grenze dafür, wie schnell, wo jene die Grenze dafür ist, wie viele. Darüber hinaus wird ein solcher Vorgang mit 429 und Retry-After für die verbleibenden Sekunden abgelehnt. Sie gilt nur, solange report.actsPerSubject eingeschaltet ist. 0 bedeutet keine Schubgrenze, der Standard in der Entwicklung. Im Produktmodus ist der Standard 10."
+  },
+  "report.burstWindowS|label": {
+    "en": "4a0d8bf9960af13e",
+    "text": "Schub-Zeitfenster für Berichte (Sekunden)"
+  },
+  "report.burstWindowS|description": {
+    "en": "a2c810d0b543ac0b",
+    "text": "Das Zeitfenster, in dem report.burstActsPerSubject gezählt wird, in Sekunden. Ein festes Zeitfenster, wie bei jeder Ratenbegrenzung hier. Ein Wert, der länger als report.actWindowS ist, wird als dieses Zeitfenster gezählt."
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",

@@ -32,6 +32,13 @@
 //      by the program's.
 //   4. NOT COUNTED: an act that writes nothing (a form helper) and a held
 //      act's replay.
+//
+// And the burst bound (ASVS 5.0.0 2.4.2's human timing): its defaults (1c);
+// a person's third write in `adminApi.burstWindowS` past
+// `adminApi.burstWritesPerSubject` refused though the window budget is far
+// off (3d); a program never held to it — not counted at all while its own
+// budget is 0, the default (3e), and not burst-bound when that budget is
+// set (3f).
 // ===========================================================================
 
 const fs = require('fs');
@@ -148,6 +155,21 @@ function childMain() {
     note(errorCodes.CODES.some(function (one) {
       return one.code === 'STS-API-0148';
     }), '1b. STS-API-0148 is in the table');
+    const burstRow = rowOf('adminApi.burstWritesPerSubject');
+    const burstWindowRow = rowOf('adminApi.burstWindowS');
+    const burstDevelopment =
+      Number(config.value('adminApi.burstWritesPerSubject'));
+    config.setOverride('global.mode', 'product');
+    const burstProduct =
+      Number(config.value('adminApi.burstWritesPerSubject'));
+    config.clearOverride('global.mode');
+    note(!!burstRow && !!burstWindowRow && burstDevelopment === 0 &&
+         burstProduct === 40 &&
+         Number(config.value('adminApi.burstWindowS')) === 10 &&
+         !!burstRow.perProcess && !!burstWindowRow.perProcess,
+         '1c. the person burst bound is 0 in development and 40 in ' +
+         'product, in a 10 s window, process-wide',
+         burstDevelopment + ' ' + burstProduct);
 
     // --- the stack ---------------------------------------------------------
     const stamp = String(process.pid);
@@ -301,6 +323,56 @@ function childMain() {
     const personNot = await budget(PERSON);
     note(personNot.counted === false,
          '3c. a person is not counted by the program budget');
+
+    // --- 3d-3f. the burst bound (ASVS 5.0.0 2.4.2's human timing) --------
+    // A person's writes are bounded in a few seconds as well as in the
+    // window; a program's never, whatever its window budget.
+    const BURSTY = { kind: 'person', name: 'awb-burst-' + stamp,
+                     sub: 'awb-b-' + stamp, realm: '' };
+    const PROGRAM = { kind: 'application', clientId: 'awb-bc-' + stamp,
+                      name: 'awb-bc-' + stamp, realm: '' };
+    config.setOverride('adminApi.writesPerSubject', 1000);
+    config.setOverride('adminApi.burstWritesPerSubject', 2);
+    config.setOverride('adminApi.burstWindowS', 10);
+    const bursty = [await budget(BURSTY), await budget(BURSTY),
+                    await budget(BURSTY)];
+    const burstRetry = Number(bursty[2].res.headers['retry-after']);
+    note(bursty[0].refused === false && bursty[1].refused === false &&
+         bursty[2].refused === true && bursty[2].res.statusCode === 429 &&
+         burstRetry >= 1 && burstRetry <= 10 &&
+         errorCodes.codeOf(bursty[2].res) === 'STS-API-0148',
+         '3d. a person\'s third write in adminApi.burstWindowS (10 s) past ' +
+         'adminApi.burstWritesPerSubject (2) is refused 429 with a ' +
+         'Retry-After of the seconds left of the burst window, ' +
+         'STS-API-0148, though the window budget (1000) is far off',
+         JSON.stringify(bursty.map(function (one) {
+           return [one.refused, one.res.statusCode];
+         })) + ' retry ' + burstRetry);
+    config.setOverride('adminApi.programWritesPerSubject', 0);
+    const programFree = [];
+    for (let n = 0; n < 5; n++) {
+      programFree.push(await budget(PROGRAM));
+    }
+    note(programFree.every(function (one) {
+      return one.counted === false;
+    }), '3e. a program is still not counted at all while ' +
+        'adminApi.programWritesPerSubject is 0, the burst bound ' +
+        'notwithstanding: its writes stay unlimited by default');
+    config.setOverride('adminApi.programWritesPerSubject', 1000);
+    const programRun = [];
+    for (let n = 0; n < 5; n++) {
+      programRun.push(await budget(PROGRAM));
+    }
+    note(programRun.every(function (one) {
+      return one.counted === true && one.refused === false;
+    }), '3f. a program counted against its own budget is never held to ' +
+        'the burst bound: five writes in a burst of 2 pass',
+         JSON.stringify(programRun.map(function (one) {
+           return [one.counted, one.refused];
+         })));
+    config.clearOverride('adminApi.burstWritesPerSubject');
+    config.clearOverride('adminApi.burstWindowS');
+    config.setOverride('adminApi.programWritesPerSubject', 0);
 
     // --- 4. not counted --------------------------------------------------
     config.setOverride('adminApi.writesPerSubject', 1);

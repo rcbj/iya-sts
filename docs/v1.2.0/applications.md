@@ -1391,12 +1391,34 @@ set it too. See [the implicit grant](oauth-security.md#the-implicit-grant-sectio
 
 **The response modes an application may use** are `oauthResponseMode`: a
 checkbox each for `query`, `fragment`, `form_post` and JARM's `jwt`,
-`query.jwt`, `fragment.jwt` and `form_post.jwt`, empty by default. Empty
-restricts nothing beyond what the server advertises. With a list, the
+`query.jwt`, `fragment.jwt` and `form_post.jwt`. With a list, the
 authorization endpoint answers any other mode `unauthorized_client`
 (`STS-OAUTH-1016`). A request that names no mode is judged by its response
-type's default, `query` for `code` and `fragment` otherwise. An administrator
-sets it; a dynamic registration does not, since RFC 7591 has no member for it.
+type's default, `query` for `code` and `fragment` otherwise.
+
+The list is filled in for you when a client is created with response types:
+on the console or through `POST /admin-api/applications/create` when
+`oauthResponseType` is given and `oauthResponseMode` is not, by a dynamic
+(RFC 7591) or OpenID Federation registration, and for this service's own
+seeded clients. It is derived from the response types:
+
+| The client declares | It may use |
+|---|---|
+| `code` or `none` only | `query`, `form_post`, `jwt`, `query.jwt`, `form_post.jwt` |
+| only types carrying `token` or `id_token` | `fragment`, `form_post`, `jwt`, `fragment.jwt`, `form_post.jwt` |
+| both kinds | all seven |
+| no response type | nothing is filled in (not restricted) |
+
+`form_post` and the JARM modes are always included: they carry the same
+response no less safely than the default mode, and no registration member
+lets a client ask for them. When an administrator or an RFC 7592 update
+changes the response types of a client whose list is still the derived one,
+the list is derived again; a list you edited is left as you wrote it.
+
+**Clients stored before this was added keep an empty list, which restricts
+nothing beyond what the server advertises.** Nothing migrates them, so no
+existing integration breaks. The OAuth block of such a client says "any
+response mode (not restricted)"; tighten it by ticking the modes it uses.
 See [in-browser communication](oauth-security.md#in-browser-communication-section-417).
 
 In the `oauthGrantType` checkboxes, a grant named by a URN is labelled by its

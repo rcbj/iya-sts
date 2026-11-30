@@ -13337,6 +13337,60 @@ class Authn {
     log.debug("Leaving Authn.noteRefusedAuthentication().");
   }
 
+  // A SECOND FACTOR REFUSED AFTER A FIRST ONE WAS ACCEPTED (ASVS 5.0.0
+  // 6.3.5, rcbj 2026-11-30: "notify on a failed second factor"). Every
+  // second-factor door calls this where it refuses the factor itself — a
+  // one-time code, a recovery code, a passkey assertion, a password after
+  // a wallet, a wallet after a password, an emailed code or link — never
+  // for a rate limit, an expired step or a first factor. The person is
+  // mailed by `common/mail_uses.ts`, at most once in
+  // `mail.secondFactorAlertWindowS`, and only where sign-in alerts can be
+  // sent at all. The requester is told nothing it did not know: the answer
+  // is the refusal it was already getting, whether a message went or not.
+  // Required LAZILY, as `offersPasswordReset()` does. Never throws.
+  /**
+   * Tells the person a step's first factor named that its second factor
+   * was refused.
+   *
+   * @param step - the second-factor step
+   * @param method - the refused factor: `totp`, `webauthn`, `backup-code`,
+   *   `password`, `email` or `wallet`
+   * @returns nothing
+   */
+  noteSecondFactorRefused(step: any, method: string): void {
+    const { log, errorCodes, mode } = this.deps;
+    log.debug("Entering Authn.noteSecondFactorRefused(). " + method);
+    const username = String((step && step.username) || '');
+    // A passwordless step is the FIRST factor, and a decoy names nobody.
+    if (!username || step.passwordless || step.primary || step.decoy) {
+      log.debug("Leaving Authn.noteSecondFactorRefused(). Not a second " +
+                "factor.");
+      return;
+    }
+    // IN DEVELOPMENT NO FIRST FACTOR WAS CHECKED: anybody may type any
+    // name and any password and reach this step, so a refusal here says
+    // nothing about who holds the person's credentials, and mailing them
+    // would let anybody alarm anybody. Product verifies the first factor.
+    if (!mode.verifiesCredentials()) {
+      log.debug("Leaving Authn.noteSecondFactorRefused(). The first " +
+                "factor was not checked (development).");
+      return;
+    }
+    const first = this.firstAmrOf(step);
+    try {
+      require('../common/mail_uses').secondFactorRefused(username,
+        { method: method,
+          firstFactor: first.indexOf('pwd') >= 0 ? 'password' : 'other' });
+    } catch (e) {
+      log.debug("Caught in Authn.noteSecondFactorRefused(): " +
+                ((e && e.message) || e));
+      log.warn(errorCodes.tag('STS-MAIL-0031') + 'authn: the refused ' +
+               'second factor notice for "' + username + '" could not be ' +
+               'queued: ' + ((e && e.message) || e));
+    }
+    log.debug("Leaving Authn.noteSecondFactorRefused().");
+  }
+
   // THE SCREEN AGAIN, WITH A SENTENCE: what every refusal at the screen was.
   // The record is put back while it has time left (`refusedSession()`'s
   // argument: the next act must find it). `extra` carries what a refused
@@ -13722,6 +13776,7 @@ class Authn {
     const stepSub = String((userFor(step.username) || {}).sub || '');
     if (outcome.username !== step.username ||
         (stepSub && outcome.subject && stepSub !== outcome.subject)) {
+      this.noteSecondFactorRefused(step, 'wallet');
       log.debug("Leaving Authn.finishWithWallet(). A different person.");
       return { refused: 'other-person',
                why: Sentence.say('refusals.authn.walletOtherPerson') };
@@ -19206,6 +19261,11 @@ class Authn {
         errorCodes.codeOf(verdict) ||
         webauthnPolicy.failureCodeFor(verdict),
         'assertion-did-not-verify');
+      // A REGISTRATION that failed proves nothing about who holds the
+      // first factor; an ASSERTION refused is a second factor refused.
+      if (String(body.mode) !== 'create') {
+        this.noteSecondFactorRefused(step, 'webauthn');
+      }
       log.debug("Leaving Authn.finishWebauthn(). Refused: " +
                 failed.join('; '));
       // THE NAMED PASSWORDLESS SIGN-IN IN PRODUCT (ASVS 5.0.0 6.3.8): an
@@ -19409,6 +19469,7 @@ class Authn {
       this.noteRefusedAuthentication(step, step.username, 'totp',
         errorCodes.codeOf(verdict) || 'STS-AUTHN-0105',
         String(verdict.reason || 'refused'));
+      this.noteSecondFactorRefused(step, 'totp');
       log.debug('Leaving Authn.finishTotp(). Refused: ' + verdict.reason + '.');
       return this.stepRefused(res, verdict.detail);
     }
@@ -19527,6 +19588,7 @@ class Authn {
       this.noteRefusedAuthentication(step, step.username, 'backup-code',
         errorCodes.codeOf(verdict) || 'STS-AUTHN-0092',
         String(verdict.reason || 'refused'));
+      this.noteSecondFactorRefused(step, 'backup-code');
       log.debug('Leaving the recovery code endpoint. Refused: ' +
                 verdict.reason + '.');
       log.debug("Leaving Authn.finishBackupCode().");
@@ -20670,6 +20732,7 @@ class Authn {
       websecurity.noteFailure(step.username);
       log.info('authn: the password second factor for "' + step.username +
                '" was refused (' + credential.reason + ').');
+      this.noteSecondFactorRefused(step, 'password');
       errorCodes.mark(res, errorCodes.codeOf(credential) ||
                            'STS-AUTHN-0196');
       this.stepRefused(res,
@@ -22529,6 +22592,7 @@ export = {
   mintMfaStep: slot.forward('mintMfaStep'),
   saveMfaStep: slot.forward('saveMfaStep'),
   dropMfaStep: slot.forward('dropMfaStep'),
+  noteSecondFactorRefused: slot.forward('noteSecondFactorRefused'),
   takePending: slot.forward('takePending'),
   firstAmrFor: slot.forward('firstAmrFor'),
   refuseAtScreen: slot.forward('refuseAtScreen'),

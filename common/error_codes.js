@@ -21382,6 +21382,17 @@ const CODES = [
       'SHA-256 an import names holds a NUL or half of a surrogate pair. ' +
       'Refused before the store is asked (fuzz run #500).',
     spec: 'HTTP 400' },
+  { code: 'STS-RISK-0058',
+    summary: 'An authentication at HIGH risk was REFUSED for an ' +
+      'application the issuance policy says risk may never lock out (the ' +
+      'role-issuance template\'s neverLockOut, the console by default), ' +
+      'because the person holds no second factor to step up with and ' +
+      'risk.refuseProtectedHighWithoutStepUp is on (ASVS 5.0.0 8.4.2). ' +
+      'With it off this is permitted with the alarm, STS-RISK-0038. Enrol ' +
+      'a second factor for this person; the deployment\'s management ' +
+      'credential reaches /admin-api meanwhile.',
+    spec: 'the issuance is refused as a failed authentication; recorded ' +
+      'on the audit row' },
   // ===== MAIL ==============================================================
   { code: 'STS-MAIL-0001',
     summary: 'A message was not queued because no mail transport is ' +
@@ -30364,7 +30375,10 @@ const CODES = [
       'token\'s subject: adminApi.writesPerSubject for a person\'s token, ' +
       'adminApi.programWritesPerSubject for a client_credentials or ' +
       'service account\'s. Further changes are refused until the window ' +
-      'passes; reads go on (#2247, ASVS 5.0.0 2.4.2).',
+      'passes; reads go on (#2247, ASVS 5.0.0 2.4.2). Also a person\'s ' +
+      'token making more than adminApi.burstWritesPerSubject changes in ' +
+      'an adminApi.burstWindowS window, refused for the seconds left of ' +
+      'it; a program\'s token has no burst bound.',
     spec: 'HTTP 429 {ok:false, errors} with Retry-After' },
   { code: 'STS-PORTAL-0001',
     summary: 'A user portal request\'s query string or form body did not ' +
@@ -31042,7 +31056,9 @@ const CODES = [
       'a GET) than account.writesPerSubject allows in an ' +
       'account.writeWindowS window, counted by the token\'s subject; ' +
       'further writes are refused until the window passes, and reads go ' +
-      'on (#2167, ASVS 5.0.0 2.4.2).',
+      'on (#2167, ASVS 5.0.0 2.4.2). Also more than ' +
+      'account.burstWritesPerSubject writes in an account.burstWindowS ' +
+      'window, refused for the seconds left of it.',
     spec: 'HTTP 429 { ok: false, errors, messages } with Retry-After' },
   { code: 'STS-ACCOUNT-0025',
     summary: 'A person asked the portal for the details of one of their own ' +
@@ -32537,7 +32553,9 @@ const CODES = [
       'result downloaded) than report.actsPerSubject allows in a ' +
       'report.actWindowS window, counted by the token\'s subject; further ' +
       'acts are refused until the window passes, and the other ' +
-      'operations go on (#2167, ASVS 5.0.0 2.4.2).',
+      'operations go on (#2167, ASVS 5.0.0 2.4.2). Also more than ' +
+      'report.burstActsPerSubject such acts in a report.burstWindowS ' +
+      'window, refused for the seconds left of it.',
     spec: 'too_many_requests (HTTP 429) with Retry-After' },
   { code: 'STS-AUDIT-0001',
     summary: 'An audit export destination was refused because its ' +
