@@ -291,7 +291,11 @@ does not authenticate a database dialled by a different address.
 
 ### A client certificate for the database
 
-The connection authenticates with a password by default. Name a client
+The connection authenticates with a password by default. **A client
+certificate is recommended where your database team can issue and trust
+one**: it replaces a shared secret with a key that never leaves the service's
+files, and can be renewed without changing the database. It is off by default
+because it needs the database's own configuration to change. Name a client
 certificate and its key, and the service presents them on every connection it
 makes to the database — the pools, the LISTEN and liveness connections, the
 online index builds, the read replica, the global tier of a cell, and the
