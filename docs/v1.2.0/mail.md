@@ -30,7 +30,7 @@ configuration → **Mail** (`/admin/mail`) shows and edits them.
 
 | `mail.transport` | What it is | Needs |
 |---|---|---|
-| `default` | Development: the **capture** transport. Product: **off**. | nothing |
+| `default` | Development: the **capture** transport. Product: **the transport you configured**, and **off** when none is, or more than one is ([below](#default-in-product-mode)). | nothing |
 | `capture` | Keeps each message, body included, and shows it on Monitoring → **Mail outbox**. Sends nothing. **Refused in product mode.** | development mode |
 | `smtp` | A relay you run, the Google Workspace SMTP relay, or the Amazon SES SMTP interface | `mail.smtpHost` (or a preset) |
 | `ses` | Amazon SES v2 | the `@aws-sdk/client-sesv2` package |
@@ -45,10 +45,51 @@ with the ones you use:
 docker build --build-arg STS_CLOUD_SDKS="@aws-sdk/client-sesv2" -t iya-sts .
 ```
 
-**In product mode a configured transport that cannot be built stops the
-service** (`STS-MAIL-0002`). The causes are a missing SDK, an unreadable secret
-and a half-configured option. The check runs at startup, so a broken transport
-is found then rather than by a person who never receives their reset link.
+### `default` in product mode
+
+In product mode `default` sends through **the one transport whose settings
+you configured**, so configuring a relay is enough: you do not also have to
+name it in `mail.transport`. A transport counts as configured by the settings
+it cannot work without, set away from their defaults:
+
+| Transport | Configured by |
+|---|---|
+| `smtp` | `mail.smtpHost`, or a `mail.smtpPreset` other than `custom` |
+| `ses` | `mail.sesRegion` (unless `mail.smtpPreset` is `aws-ses-smtp`, which reads the region for the SMTP interface instead), or `mail.sesConfigurationSet` |
+| `acs` | `mail.acsEndpoint`, or a `mail.acsConnectionStringProvider` other than `none` |
+| `gmail` | a `mail.gmailKeyProvider` other than `none` |
+
+Nothing else is read: not `mail.from`, not the DKIM settings, and not the
+environment (`AWS_REGION` is set on every ECS task). With none of them set,
+`default` is **off**, as it always was in product.
+
+**When more than one transport is configured, `default` is off** and the log
+says which (`STS-MAIL-0248`). It does not pick one: an order you never chose
+would decide which provider carries your password reset links, and the
+half-configured one is as likely as the one you meant. Name the one to use in
+`mail.transport`.
+
+Server configuration → **Mail** says which transport is in force and why: the
+settings that configured it, that nothing is configured, or the transports
+that are. `GET /admin-api/mail` answers the same in `resolved`.
+
+### When a transport cannot be built
+
+**In product mode a transport you NAMED in `mail.transport` that cannot be
+built stops the service** (`STS-MAIL-0002`). The causes are a missing SDK, an
+unreadable secret and a half-configured option. The check runs at startup, so a
+broken transport is found then rather than by a person who never receives their
+reset link.
+
+**A transport `default` found configured that cannot be built does not stop
+the service.** Until 1.2.0, `default` was off in product whatever was
+configured, so a service with half a relay configured started and sent nothing;
+stopping it now would turn an upgrade into an outage for mail nobody switched
+on. Instead it is logged at every start (`STS-MAIL-0249`), Server configuration
+→ Mail shows the build problem, and each message is kept as a **dead letter**
+on Monitoring → Mail outbox, where it can be retried once the settings are
+right. Nothing is dropped unrecorded. Name the transport in `mail.transport` if
+you want a broken one to stop the start.
 
 ### Development captures
 
