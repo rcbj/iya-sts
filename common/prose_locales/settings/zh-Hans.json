@@ -2040,8 +2040,8 @@
     "text": "在（天）后轮换密钥管理服务中的密钥加密密钥"
   },
   "keys.kekMaxAgeDays|description": {
-    "en": "2c68f16609c35aa2",
-    "text": "当前密钥加密密钥可以使用多久，之后每日的 keys.kek-age 作业才轮换它。0 是默认值，把这次轮换留给你：keys.kek-rotate-now 作业，或者 keys.kek* 中的新密钥和 keys.previousKek* 中的旧密钥。大于 0 时，提供 rotate 的密钥管理服务中的密钥，在本进程见到它达到这么多天之后轮换一次。读入本进程的密钥和 PKCS#11 密钥不轮换；作业记录 STS-KEYS-0219 并留下该密钥。第一次见到一把密钥时开始计时，一次成功的轮换重新开始计时。"
+    "en": "ae0970ce6e395d8d",
+    "text": "当前密钥加密密钥可以使用多久，之后每日的 keys.kek-age 作业才轮换它（默认 365）。0 把这次轮换留给你：keys.kek-rotate-now 作业，或者 keys.kek* 中的新密钥和 keys.previousKek* 中的旧密钥。大于 0 时，提供 rotate 的密钥管理服务中的密钥，在本进程见到它达到这么多天之后轮换一次。读入本进程的密钥和 PKCS#11 密钥不轮换；作业记录 STS-KEYS-0219 并留下该密钥。第一次见到一把密钥时开始计时，一次成功的轮换重新开始计时。"
   },
   "secrets.allowLocalSecrets|label": {
     "en": "b746acd0225ed6a2",

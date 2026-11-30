@@ -2040,8 +2040,8 @@
     "text": "Einen Schlüsselverschlüsselungsschlüssel eines Schlüsselverwaltungsdienstes rotieren nach (Tagen)"
   },
   "keys.kekMaxAgeDays|description": {
-    "en": "2c68f16609c35aa2",
-    "text": "Wie lange der aktuelle Schlüsselverschlüsselungsschlüssel in Gebrauch sein darf, bevor der tägliche Auftrag keys.kek-age ihn rotiert. 0, der Vorgabewert, überlässt diese Rotation Ihnen: dem Auftrag keys.kek-rotate-now oder einem neuen Schlüssel in keys.kek* und dem alten in keys.previousKek*. Über 0 wird ein Schlüssel in einem Schlüsselverwaltungsdienst, der rotate anbietet, rotiert, sobald dieser Prozess ihn so viele Tage gesehen hat. Ein in den Prozess gelesener Schlüssel und ein PKCS#11-Schlüssel werden nicht rotiert; der Auftrag protokolliert STS-KEYS-0219 und lässt den Schlüssel. Das erste Sehen eines Schlüssels startet die Uhr, und eine gelungene Rotation startet sie neu."
+    "en": "ae0970ce6e395d8d",
+    "text": "Wie lange der aktuelle Schlüsselverschlüsselungsschlüssel in Gebrauch sein darf, bevor der tägliche Auftrag keys.kek-age ihn rotiert (Vorgabe: 365). 0 überlässt diese Rotation Ihnen: dem Auftrag keys.kek-rotate-now oder einem neuen Schlüssel in keys.kek* und dem alten in keys.previousKek*. Über 0 wird ein Schlüssel in einem Schlüsselverwaltungsdienst, der rotate anbietet, rotiert, sobald dieser Prozess ihn so viele Tage gesehen hat. Ein in den Prozess gelesener Schlüssel und ein PKCS#11-Schlüssel werden nicht rotiert; der Auftrag protokolliert STS-KEYS-0219 und lässt den Schlüssel. Das erste Sehen eines Schlüssels startet die Uhr, und eine gelungene Rotation startet sie neu."
   },
   "secrets.allowLocalSecrets|label": {
     "en": "b746acd0225ed6a2",

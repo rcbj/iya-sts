@@ -2040,8 +2040,8 @@
     "text": "Rotar una clave de cifrado de claves de un servicio de gestión de claves después de (días)"
   },
   "keys.kekMaxAgeDays|description": {
-    "en": "2c68f16609c35aa2",
-    "text": "Cuánto tiempo puede estar en uso la clave de cifrado de claves actual antes de que el trabajo diario keys.kek-age la rote. 0, el valor predeterminado, le deja esa rotación: el trabajo keys.kek-rotate-now, o una clave nueva en keys.kek* y la antigua en keys.previousKek*. Por encima de 0, una clave de un servicio de gestión de claves que expone rotate se rota una vez que este proceso la ha visto durante ese número de días. Una clave leída en el proceso, y una clave PKCS#11, no se rotan; el trabajo registra STS-KEYS-0219 y deja la clave. La primera vez que se ve una clave arranca el reloj, y una rotación correcta lo arranca de nuevo."
+    "en": "ae0970ce6e395d8d",
+    "text": "Cuánto tiempo puede estar en uso la clave de cifrado de claves actual antes de que el trabajo diario keys.kek-age la rote (365 de forma predeterminada). 0 le deja esa rotación: el trabajo keys.kek-rotate-now, o una clave nueva en keys.kek* y la antigua en keys.previousKek*. Por encima de 0, una clave de un servicio de gestión de claves que expone rotate se rota una vez que este proceso la ha visto durante ese número de días. Una clave leída en el proceso, y una clave PKCS#11, no se rotan; el trabajo registra STS-KEYS-0219 y deja la clave. La primera vez que se ve una clave arranca el reloj, y una rotación correcta lo arranca de nuevo."
   },
   "secrets.allowLocalSecrets|label": {
     "en": "b746acd0225ed6a2",

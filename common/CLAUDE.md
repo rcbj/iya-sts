@@ -8064,8 +8064,8 @@ forms go through one `dataKeysAction()` with FOUR acts (`ACTIONS`):
   rotation, and rotate on the KMS's own schedule) fails the run
   (`STS-KEYS-0105`), audited `keys.kek-rotate`. The daily `keys.kek-age` job
   does that rotation once `keys.kekMaxAgeDays` has passed since this process
-  first saw the current key. The default is 0, so the job is off and the
-  rotation stays an operator's. A key read into the process, and a PKCS#11
+  first saw the current key. The default is 365 (ASVS 5.0.0 13.3.4, rcbj
+  2026-11-30); 0 turns the job off and leaves the rotation to an operator. A key read into the process, and a PKCS#11
   key, are not rotated: the run logs `STS-KEYS-0219` and leaves the key. The
   first sight starts the clock, and a successful rotation starts it again.
 * **`key.kmsKey`** is the KMS key's NAME (its handle's label). A KMS key has

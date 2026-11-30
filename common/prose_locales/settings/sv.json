@@ -2040,8 +2040,8 @@
     "text": "Rotera en nyckelkrypteringsnyckel i en nyckelhanteringstjänst efter (dagar)"
   },
   "keys.kekMaxAgeDays|description": {
-    "en": "2c68f16609c35aa2",
-    "text": "Hur länge den aktuella nyckelkrypteringsnyckeln får vara i bruk innan det dagliga jobbet keys.kek-age roterar den. 0, standardvärdet, lämnar den rotationen till dig: jobbet keys.kek-rotate-now, eller en ny nyckel i keys.kek* och den gamla i keys.previousKek*. Över 0 roteras en nyckel i en nyckelhanteringstjänst som exponerar rotate när den här processen har sett den i så många dagar. En nyckel som lästs in i processen, och en PKCS#11-nyckel, roteras inte; jobbet loggar STS-KEYS-0219 och lämnar nyckeln. Första gången en nyckel ses startar klockan, och en lyckad rotation startar den igen."
+    "en": "ae0970ce6e395d8d",
+    "text": "Hur länge den aktuella nyckelkrypteringsnyckeln får vara i bruk innan det dagliga jobbet keys.kek-age roterar den (365 som standard). 0 lämnar den rotationen till dig: jobbet keys.kek-rotate-now, eller en ny nyckel i keys.kek* och den gamla i keys.previousKek*. Över 0 roteras en nyckel i en nyckelhanteringstjänst som exponerar rotate när den här processen har sett den i så många dagar. En nyckel som lästs in i processen, och en PKCS#11-nyckel, roteras inte; jobbet loggar STS-KEYS-0219 och lämnar nyckeln. Första gången en nyckel ses startar klockan, och en lyckad rotation startar den igen."
   },
   "secrets.allowLocalSecrets|label": {
     "en": "b746acd0225ed6a2",

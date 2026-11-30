@@ -2040,8 +2040,8 @@
     "text": "在（天）後輪替金鑰管理服務中的金鑰加密金鑰"
   },
   "keys.kekMaxAgeDays|description": {
-    "en": "2c68f16609c35aa2",
-    "text": "目前的金鑰加密金鑰可以使用多久，之後每日的 keys.kek-age 作業才輪替它。0 是預設值，把這次輪替留給你：keys.kek-rotate-now 作業，或者 keys.kek* 中的新金鑰和 keys.previousKek* 中的舊金鑰。大於 0 時，提供 rotate 的金鑰管理服務中的金鑰，在本行程見到它達到這麼多天之後輪替一次。讀入本行程的金鑰和 PKCS#11 金鑰不輪替；作業記錄 STS-KEYS-0219 並留下該金鑰。第一次見到一把金鑰時開始計時，一次成功的輪替重新開始計時。"
+    "en": "ae0970ce6e395d8d",
+    "text": "目前的金鑰加密金鑰可以使用多久，之後每日的 keys.kek-age 作業才輪替它（預設 365）。0 把這次輪替留給你：keys.kek-rotate-now 作業，或者 keys.kek* 中的新金鑰和 keys.previousKek* 中的舊金鑰。大於 0 時，提供 rotate 的金鑰管理服務中的金鑰，在本行程見到它達到這麼多天之後輪替一次。讀入本行程的金鑰和 PKCS#11 金鑰不輪替；作業記錄 STS-KEYS-0219 並留下該金鑰。第一次見到一把金鑰時開始計時，一次成功的輪替重新開始計時。"
   },
   "secrets.allowLocalSecrets|label": {
     "en": "b746acd0225ed6a2",

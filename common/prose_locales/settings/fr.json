@@ -2040,8 +2040,8 @@
     "text": "Faire tourner une clé de chiffrement de clés d’un service de gestion de clés après (jours)"
   },
   "keys.kekMaxAgeDays|description": {
-    "en": "2c68f16609c35aa2",
-    "text": "Combien de temps la clé de chiffrement de clés en cours peut rester en service avant que le travail quotidien keys.kek-age la fasse tourner. 0, la valeur par défaut, vous laisse cette rotation : le travail keys.kek-rotate-now, ou une nouvelle clé dans keys.kek* et l’ancienne dans keys.previousKek*. Au-dessus de 0, une clé d’un service de gestion de clés qui expose rotate est tournée une fois que ce processus l’a vue pendant ce nombre de jours. Une clé lue dans le processus, et une clé PKCS#11, ne sont pas tournées ; le travail journalise STS-KEYS-0219 et laisse la clé. La première fois qu’une clé est vue démarre l’horloge, et une rotation réussie la redémarre."
+    "en": "ae0970ce6e395d8d",
+    "text": "Combien de temps la clé de chiffrement de clés en cours peut rester en service avant que le travail quotidien keys.kek-age la fasse tourner (365 par défaut). 0 vous laisse cette rotation : le travail keys.kek-rotate-now, ou une nouvelle clé dans keys.kek* et l’ancienne dans keys.previousKek*. Au-dessus de 0, une clé d’un service de gestion de clés qui expose rotate est tournée une fois que ce processus l’a vue pendant ce nombre de jours. Une clé lue dans le processus, et une clé PKCS#11, ne sont pas tournées ; le travail journalise STS-KEYS-0219 et laisse la clé. La première fois qu’une clé est vue démarre l’horloge, et une rotation réussie la redémarre."
   },
   "secrets.allowLocalSecrets|label": {
     "en": "b746acd0225ed6a2",

@@ -4856,10 +4856,10 @@ const SETTINGS = [
   { key: 'keys.kekMaxAgeDays', group: 'Key material',
     label: 'Rotate a key-management key-encryption key after (days)',
     env: 'STS_KEYS_KEK_MAX_AGE_DAYS', type: 'int', min: 0, max: 3650,
-    dflt: 0, runtime: true, perProcess: true,
+    dflt: 365, runtime: true, perProcess: true,
     description: 'How long the current key-encryption key may be in use ' +
-                 'before the daily keys.kek-age job rotates it. 0, the ' +
-                 'default, leaves that rotation to you: the ' +
+                 'before the daily keys.kek-age job rotates it (365 by ' +
+                 'default). 0 leaves that rotation to you: the ' +
                  'keys.kek-rotate-now job, or a new key in keys.kek* with ' +
                  'the old one in keys.previousKek*. Above 0, a key in a ' +
                  'key management service that exposes rotate is rotated ' +
