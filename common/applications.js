@@ -13175,7 +13175,11 @@ function putClientSecret(record, value, options) {
     return false;
   }
   const held = clientSecretRecordsOf(record.fields);
-  if (held.some(function (one) { return one.secret === parsed.secret; })) {
+  // Compared in constant time (ASVS 5.0.0 11.2.4): a `===` on a secret
+  // returns at the first differing character.
+  if (held.some(function (one) {
+    return stsCrypto.constantTimeEquals(one.secret, parsed.secret);
+  })) {
     log.debug("Leaving putClientSecret(). Already held.");
     return false;
   }

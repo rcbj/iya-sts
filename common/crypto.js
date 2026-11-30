@@ -9332,38 +9332,54 @@ function publicKeySpkiThumbprint(publicKey) {
 }
 
 // ---------------------------------------------------------------------------
-// COMPARE TWO BUFFERS WITHOUT RETURNING BEFORE THE COMPARE (ASVS 11.2.4).
+// COMPARE TWO BUFFERS IN A TIME THAT DOES NOT FOLLOW WHERE THEY DIFFER, NOR
+// HOW LONG THE OTHER ONE IS (ASVS 11.2.4; HMAC-then-compare since 2026-11-30).
 //
-// `crypto.timingSafeEqual()` throws when the lengths differ. Returning on
-// that difference skips the compare, which is the leak. Both buffers are
-// copied to the LONGER length (the extra bytes are zeros), the compare
-// always runs, and the length check is folded in with a bitwise AND, which
-// does not skip it. The time still follows the longer length: there is no
-// compare whose time is independent of both lengths. A caller that returns
-// on `a.length !== b.length` before calling this puts the leak back.
+// `crypto.timingSafeEqual()` throws when the lengths differ, and returning
+// on that difference skips the compare, which is the leak. Until 2026-11-30
+// both buffers were zero-padded to the LONGER length and compared, so the
+// compare's time still followed the longer of the two. Now each input is
+// HMAC-SHA256'd under PROCESS_COMPARE_KEY, a random key made once per
+// process, and the two 32-byte digests are compared with
+// `timingSafeEqual()`. The compare is the same 32 bytes whatever the
+// inputs, so its time is independent of both lengths and of where they
+// differ; two inputs of different lengths give different digests, so the
+// contract is unchanged — true exactly when they are the same bytes,
+// length included. WHAT IS NOT INDEPENDENT of length is the hashing: each
+// HMAC takes time that follows its OWN input's length, and an attacker
+// already knows the length of what they sent; the secret side's hashing
+// time follows the secret's length, which this does not hide. The key
+// only makes the digests unpredictable, so nobody can choose an input
+// whose digest shares a prefix with the secret's; it is never persisted,
+// logged or exported, and a restart makes a new one, which is harmless
+// because nothing outlives the call.
+//
+// A caller that returns on `a.length !== b.length` before calling this
+// puts the leak back.
 //
 // No Entering/Leaving. `bytesEqualConstantTime()` is on the enrollment
 // path, and a debug line here would drown the log.
 // ---------------------------------------------------------------------------
+const PROCESS_COMPARE_KEY = nodeCrypto.randomBytes(32);
+
 /**
- * Compares two buffers. The compare always runs; unequal lengths are
- * folded in afterwards.
+ * Compares two buffers through an HMAC of each under a per-process random
+ * key, so the compare itself is always 32 bytes.
  *
  * @param left - a Buffer, a typed array, or bytes
  * @param right - the other
- * @returns true when they are the same bytes
+ * @returns true when they are the same bytes, length included
  */
 function paddedTimingSafeEqual(left, right) {
   const aIn = Buffer.isBuffer(left) ? left : Buffer.from(left || []);
   const bIn = Buffer.isBuffer(right) ? right : Buffer.from(right || []);
-  const n = aIn.length > bIn.length ? aIn.length : bIn.length;
-  const a = Buffer.alloc(n);
-  const b = Buffer.alloc(n);
-  aIn.copy(a);
-  bIn.copy(b);
-  const sameBytes = nodeCrypto.timingSafeEqual(a, b) ? 1 : 0;
-  const sameLen = aIn.length === bIn.length ? 1 : 0;
-  return (sameLen & sameBytes) === 1;
+  const a = nodeCrypto.createHmac('sha256', PROCESS_COMPARE_KEY)
+                      .update(aIn)
+                      .digest();
+  const b = nodeCrypto.createHmac('sha256', PROCESS_COMPARE_KEY)
+                      .update(bIn)
+                      .digest();
+  return nodeCrypto.timingSafeEqual(a, b);
 }
 
 /**
@@ -15887,8 +15903,8 @@ function httpsigJwsName(entry) {
 }
 
 // HTTP_VERIFY, section 3.3. The HMAC comparison always runs
-// (`paddedTimingSafeEqual`); a length difference is folded in afterwards,
-// because returning first would skip the compare. A post-quantum or
+// (`paddedTimingSafeEqual`), over a fixed-length digest of each side, so
+// a length difference never skips it. A post-quantum or
 // composite JWS algorithm is verified by `jwsSignatureValid()`.
 function httpsigRawVerify(entry, key, data, signature) {
   log.debug("Entering httpsigRawVerify(). " + entry.kind);
