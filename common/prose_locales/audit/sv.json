@@ -735,6 +735,10 @@
     "en": "9afa273a898e8879",
     "text": "En användare importerades från en LDIF-fil"
   },
+  "audit.actions.directory.value-revealed.label": {
+    "en": "9227458670d89d0b",
+    "text": "Ett maskerat värde i någons post visades för en administratör"
+  },
   "audit.actions.cells.rehome.label": {
     "en": "5d1b93eaa6c979c6",
     "text": "En person flyttades till en annan cell"

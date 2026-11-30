@@ -2213,6 +2213,19 @@ the roster. Now:
 
 `sts_admin_api_operations.js`'s `theAdminRolesRoundTrip()` asserts all three.
 
+## `POST /admin-api/console/directory/reveal-value`: A CONSOLE FORM HELPER THAT ONLY RECORDS (ASVS 5.0.0 14.2.6)
+
+The console's Show on a masked value (`common/CLAUDE.md`,
+`sensitive_values.ts`). A `console` row, `writesNothing` (no write budget,
+no recent sign-in, never held), and **the one console POST the gate asks
+ADMIN_READ of rather than ADMIN_WRITE** (`readingPost` in the gate, and the
+access policy asked for a read): whoever may read the page may see what it
+already holds, and the act only records that they asked. It returns no
+value and changes nothing in the directory; it writes
+`directory.value-revealed` unless the entry is the caller's own
+(`callerPersonOf()`). Refusals: STS-ADMIN-0995 (400), 0996 (400), 0997
+(404). `GET /admin-api/me` and `GET /account-api/me` answer `masking`.
+
 ## `issue-pep-credential`: A PEP'S KEY FROM ITS OWN REQUEST (#1827's follow-up, phase 3)
 
 `POST /admin-api/xacml/issue-pep-credential` takes `name` (a username under

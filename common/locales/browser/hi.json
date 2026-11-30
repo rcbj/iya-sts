@@ -32,5 +32,11 @@
   "leaving.address": "पता",
   "leaving.newTab": "यह एक नए टैब में खुलता है।",
   "leaving.continue": "जारी रखें",
-  "leaving.cancel": "रद्द करें"
+  "leaving.cancel": "रद्द करें",
+  "mask.show": "दिखाएँ",
+  "mask.hide": "छिपाएँ",
+  "mask.showLabel": "{name} का मान दिखाएँ",
+  "mask.hideLabel": "{name} का मान छिपाएँ",
+  "mask.masked": "छिपा हुआ। इसे देखने के लिए दिखाएँ दबाएँ।",
+  "mask.refused": "मान नहीं दिखाया जा सका: दिखाने का रिकॉर्ड नहीं बना।"
 }

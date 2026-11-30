@@ -3487,6 +3487,10 @@ Scope: `admin:read`.
 | `expiresAt` | number, or null |  |  |
 | `holds` | list |  | The roles the caller holds now whose permission its client may still be issued, whatever this token carries: what a second authorization could add. A console that signed in with read scopes draws its forms from this, and asks for `admin:write` or `admin:security` when a write needs it (#2168). |
 | `holds[]` | string |  |  |
+| `masking` | object |  | Which directory values the console draws masked in the realm this request was read in (ASVS 5.0.0 14.2.6): `on` is `security.maskSensitiveValues`, and `attributes` the lower-cased names — the model's defaults and the custom attributes marked masked. Presentation only: every answer of this API carries the whole value. |
+| `masking.attributes` | list | yes |  |
+| `masking.attributes[]` | string |  |  |
+| `masking.on` | boolean | yes |  |
 | `mode` | string |  |  |
 | `pages` | list |  |  |
 | `pages[]` | string |  |  |

@@ -1763,6 +1763,10 @@
     "en": "2956cd8c671bb4fe",
     "text": "ICKE-SPEC. Konsolens egen (#2080): inspect läser de PEM-certifikat som lämnas in — subjekt, SHA-256, SHA-256 av SubjectPublicKeyInfo — för redigeraren av profiler för certifikatinloggning, PIV:s PEM-listor och en persons bindningsredigerare, och med bindings svarar den med de stsCertificateBinding-värden det första hittas med. Den skriver och behåller ingenting; det den leder till är POST /admin-api/config/set eller /admin-api/users/add-attribute."
   },
+  "stsmetadata.endpoints./admin-api/console/directory/:action.what": {
+    "en": "e10cc6a452dde383",
+    "text": "NON-SPEC. Konsolens egen åtgärd (ASVS 5.0.0 14.2.6): reveal-value registrerar att en administratör tryckte på Visa för ett värde som konsolen visar maskerat (ett telefonnummer, ett födelsedatum, ett anpassat attribut markerat som maskerat) — vem, vilken post, vilket attribut, aldrig värdet — och returnerar inget värde. Admin Read räcker; administratörens egen post registreras inte."
+  },
   "stsmetadata.endpoints./admin-api/console/applications/:action.what": {
     "en": "4c43b5b63d2a5381",
     "text": "ICKE-SPEC. Konsolens egen (#454): generate-secret präglar en klienthemlighet för ett formulär som ska skickas in och skriver ingenting. Skapandet är POST /admin-api/applications/create."

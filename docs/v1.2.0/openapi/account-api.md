@@ -7722,6 +7722,10 @@ Scope: `account:manage`.
 | `locale.offered` | list |  |  |
 | `locale.offered[].name` | string |  |  |
 | `locale.offered[].tag` | string |  |  |
+| `masking` | object |  | Which directory values the portal draws masked in this realm (ASVS 5.0.0 14.2.6): `on` is `security.maskSensitiveValues`, and `attributes` the lower-cased names — the model's defaults and the custom attributes marked masked. Presentation only: every answer of this API carries the whole value, and Show reveals it with no audit row, since it is the person's own. |
+| `masking.attributes` | list | yes |  |
+| `masking.attributes[]` | string |  |  |
+| `masking.on` | boolean | yes |  |
 | `mode` | string |  |  |
 | `realm` | object |  |  |
 | `realm.id` | string |  |  |

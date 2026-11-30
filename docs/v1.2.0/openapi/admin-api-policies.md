@@ -88,6 +88,7 @@ Scope: `admin:read`.
 | `attributes.custom[].description` | string |  |  |
 | `attributes.custom[].dn` | string |  |  |
 | `attributes.custom[].label` | string |  |  |
+| `attributes.custom[].masked` | boolean |  |  |
 | `attributes.custom[].multi` | boolean |  |  |
 | `attributes.custom[].name` | string |  |  |
 | `attributes.custom[].portalEditable` | boolean |  |  |
@@ -1337,6 +1338,7 @@ Scope: `admin:write`.
 |---|---|---|---|
 | `description` | string |  | What it is for. Optional. |
 | `label` | string | yes | What the pages draw beside the name. |
+| `masked` | boolean |  | Whether the console and the user portal draw its values masked, with a Show control (ASVS 5.0.0 14.2.6). Presentation only: every API answers the whole value. Default false. |
 | `multiValued` | boolean, or string |  | Whether it holds several values (`true`, or `multiple` from a form). Default false. |
 | `name` | string | yes | The attribute's name. |
 | `portalEditable` | boolean |  | Whether a person may change their own values there (`POST /account-api/attributes`). Implies `portalVisible`, which is stored true with it. Default false. |
@@ -1351,6 +1353,7 @@ Scope: `admin:write`.
 | `definition.description` | string |  |  |
 | `definition.dn` | string |  |  |
 | `definition.label` | string |  |  |
+| `definition.masked` | boolean |  |  |
 | `definition.multi` | boolean |  |  |
 | `definition.name` | string |  |  |
 | `definition.portalEditable` | boolean |  |  |
@@ -1374,6 +1377,7 @@ Scope: `admin:write`.
 | `definition.description` | string |  |  |
 | `definition.dn` | string |  |  |
 | `definition.label` | string |  |  |
+| `definition.masked` | boolean |  |  |
 | `definition.multi` | boolean |  |  |
 | `definition.name` | string |  |  |
 | `definition.portalEditable` | boolean |  |  |
@@ -1528,6 +1532,7 @@ Scope: `admin:write`.
 | `definition.description` | string |  |  |
 | `definition.dn` | string |  |  |
 | `definition.label` | string |  |  |
+| `definition.masked` | boolean |  |  |
 | `definition.multi` | boolean |  |  |
 | `definition.name` | string |  |  |
 | `definition.portalEditable` | boolean |  |  |
@@ -1551,6 +1556,7 @@ Scope: `admin:write`.
 | `definition.description` | string |  |  |
 | `definition.dn` | string |  |  |
 | `definition.label` | string |  |  |
+| `definition.masked` | boolean |  |  |
 | `definition.multi` | boolean |  |  |
 | `definition.name` | string |  |  |
 | `definition.portalEditable` | boolean |  |  |
@@ -4226,6 +4232,7 @@ Scope: `admin:write`.
 |---|---|---|---|
 | `description` | string |  | What it is for; empty removes it. Kept when not sent. |
 | `label` | string |  | What the pages draw beside the name. Kept when not sent. |
+| `masked` | boolean |  | Whether the console and the user portal draw its values masked, with a Show control (ASVS 5.0.0 14.2.6). Kept when not sent. |
 | `multiValued` | boolean, or string |  | Accepted only as the definition's own cardinality; any other is refused. |
 | `name` | string | yes | The attribute's name. |
 | `portalEditable` | boolean |  | Whether a person may change their own values on the user portal. Kept when not sent; true turns `portalVisible` on. |
@@ -4240,6 +4247,7 @@ Scope: `admin:write`.
 | `definition.description` | string |  |  |
 | `definition.dn` | string |  |  |
 | `definition.label` | string |  |  |
+| `definition.masked` | boolean |  |  |
 | `definition.multi` | boolean |  |  |
 | `definition.name` | string |  |  |
 | `definition.portalEditable` | boolean |  |  |
@@ -4263,6 +4271,7 @@ Scope: `admin:write`.
 | `definition.description` | string |  |  |
 | `definition.dn` | string |  |  |
 | `definition.label` | string |  |  |
+| `definition.masked` | boolean |  |  |
 | `definition.multi` | boolean |  |  |
 | `definition.name` | string |  |  |
 | `definition.portalEditable` | boolean |  |  |

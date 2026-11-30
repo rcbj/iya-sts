@@ -379,6 +379,14 @@
     "en": "7d20bbdadf87a668",
     "text": "Un enlace del portal, la página de inicio, la aplicación de informes o la consola que lleva a un sitio fuera de este servicio muestra primero adónde lleva, con Continuar y Cancelar. Activado, un enlace a un host nombrado en Hosts a los que este servicio puede conectarse se abre sin el aviso, y esa lista se escribe en esas páginas para que el navegador la lea. Desactivado, el valor predeterminado, todo sitio externo pregunta primero."
   },
+  "security.maskSensitiveValues|label": {
+    "en": "b348c1e0e4552861",
+    "text": "Enmascarar los valores sensibles en la consola y el portal"
+  },
+  "security.maskSensitiveValues|description": {
+    "en": "6a5e22beebbfda51",
+    "text": "Activado, el valor predeterminado, la consola y el portal de usuario muestran un número de teléfono, una fecha o lugar de nacimiento, una dirección particular, pruebas de identidad y cualquier atributo personalizado marcado como enmascarado como puntos con un botón Mostrar que revela ese único valor. Mostrar un valor de la entrada de otra persona en la consola queda registrado en el registro de auditoría. Desactivado, cada valor se muestra tal cual. Las API y las exportaciones devuelven el valor completo en ambos casos."
+  },
   "security.hstsIncludeSubDomains|label": {
     "en": "1ac0e6ab8c38092f",
     "text": "Aplicar HSTS a los subdominios"

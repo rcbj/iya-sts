@@ -735,6 +735,10 @@
     "en": "9afa273a898e8879",
     "text": "已从 LDIF 文件导入用户"
   },
+  "audit.actions.directory.value-revealed.label": {
+    "en": "9227458670d89d0b",
+    "text": "向管理员显示了某人条目中的一个遮蔽值"
+  },
   "audit.actions.cells.rehome.label": {
     "en": "5d1b93eaa6c979c6",
     "text": "某人被迁移到另一个单元"

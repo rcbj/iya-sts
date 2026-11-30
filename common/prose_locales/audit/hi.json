@@ -735,6 +735,10 @@
     "en": "9afa273a898e8879",
     "text": "एक उपयोगकर्ता को एक LDIF फ़ाइल से आयात किया गया"
   },
+  "audit.actions.directory.value-revealed.label": {
+    "en": "9227458670d89d0b",
+    "text": "किसी व्यक्ति की प्रविष्टि का छिपा हुआ मान एक व्यवस्थापक को दिखाया गया"
+  },
   "audit.actions.cells.rehome.label": {
     "en": "5d1b93eaa6c979c6",
     "text": "एक व्यक्ति को दूसरे cell में ले जाया गया"

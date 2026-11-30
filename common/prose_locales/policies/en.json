@@ -454,6 +454,7 @@
   "attributes.SCHEMA.attributes.stsAttributeSingleValued.what": "TRUE where a custom attribute holds one value, FALSE where it holds several.",
   "attributes.SCHEMA.attributes.stsAttributePortalVisible.what": "TRUE where a person sees their own values of a custom attribute on the user portal's Overview. FALSE, or absent, by default.",
   "attributes.SCHEMA.attributes.stsAttributePortalEditable.what": "TRUE where a person may change their own values of a custom attribute on the user portal. Implies stsAttributePortalVisible. FALSE, or absent, by default.",
+  "attributes.SCHEMA.attributes.stsAttributeMasked.what": "TRUE where the console and the user portal draw a value of a custom attribute masked, with a Show control, until somebody asks to see it (ASVS 5.0.0 14.2.6). Presentation only: every API answers the whole value. FALSE, or absent, by default.",
   "attributes.SCHEMA.attributes.stsAttributePolicyPrecedence.what": "Which named attribute policy applies where the person and their groups name several: the lowest, from 1 to 1000.",
   "attributes.SCHEMA.personAttributes.stsAttributePolicy.what": "On a person or a group: the attribute policy it names, `default` or a named profile of the realm. One value.",
   "attributes.SELECTORS.precedence.what": "Which named attribute policy applies where the person and their groups name several: the lowest, from 1 to 1000.",

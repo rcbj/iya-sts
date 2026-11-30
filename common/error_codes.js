@@ -29852,6 +29852,22 @@ const CODES = [
       'in a realm; the job reports the run failed and a read still ' +
       'applies each deadline (#2166).',
     spec: 'none (logged; the scheduler\'s run row)' },
+  // ASVS 5.0.0 14.2.6: the console's Show on a masked value
+  // (`common/sensitive_values.ts`). Numbered clear of the next free code,
+  // because other branches take that in parallel.
+  { code: 'STS-ADMIN-0995',
+    summary: 'A request to reveal a masked value named no entry or no ' +
+      'attribute; nothing was revealed or recorded.',
+    spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-ADMIN-0996',
+    summary: 'A request to reveal a masked value named an attribute this ' +
+      'realm does not draw masked (it is not in the model\'s masked list ' +
+      'nor a custom attribute marked masked); nothing was recorded.',
+    spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-ADMIN-0997',
+    summary: 'A request to reveal a masked value named an entry this ' +
+      'realm\'s directory does not hold; nothing was recorded.',
+    spec: 'HTTP 404 { ok: false, errors }' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',

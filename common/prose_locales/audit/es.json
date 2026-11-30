@@ -735,6 +735,10 @@
     "en": "9afa273a898e8879",
     "text": "Se importó un usuario desde un archivo LDIF"
   },
+  "audit.actions.directory.value-revealed.label": {
+    "en": "9227458670d89d0b",
+    "text": "Se mostró a un administrador un valor enmascarado de la entrada de una persona"
+  },
   "audit.actions.cells.rehome.label": {
     "en": "5d1b93eaa6c979c6",
     "text": "Se trasladó a una persona a otra celda"

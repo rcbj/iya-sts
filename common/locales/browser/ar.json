@@ -32,5 +32,11 @@
   "leaving.address": "العنوان",
   "leaving.newTab": "يُفتح في علامة تبويب جديدة.",
   "leaving.continue": "متابعة",
-  "leaving.cancel": "إلغاء"
+  "leaving.cancel": "إلغاء",
+  "mask.show": "إظهار",
+  "mask.hide": "إخفاء",
+  "mask.showLabel": "إظهار قيمة {name}",
+  "mask.hideLabel": "إخفاء قيمة {name}",
+  "mask.masked": "مخفية. اضغط إظهار لرؤيتها.",
+  "mask.refused": "تعذّر إظهار القيمة: لم يُسجَّل الإظهار."
 }

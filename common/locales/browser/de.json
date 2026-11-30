@@ -32,5 +32,11 @@
   "leaving.address": "Adresse",
   "leaving.newTab": "Er öffnet sich in einem neuen Tab.",
   "leaving.continue": "Fortfahren",
-  "leaving.cancel": "Abbrechen"
+  "leaving.cancel": "Abbrechen",
+  "mask.show": "Anzeigen",
+  "mask.hide": "Ausblenden",
+  "mask.showLabel": "Den Wert von {name} anzeigen",
+  "mask.hideLabel": "Den Wert von {name} ausblenden",
+  "mask.masked": "Verborgen. Drücken Sie Anzeigen, um ihn zu sehen.",
+  "mask.refused": "Der Wert konnte nicht angezeigt werden: Das Anzeigen wurde nicht protokolliert."
 }

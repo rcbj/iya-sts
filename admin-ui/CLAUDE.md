@@ -30,6 +30,23 @@ same for everybody, no secret) come from `/web/locales/console-all/<tag>.json?v=
 compressed and cached at the edge, where an API answer could be neither (BREACH).
 A file that cannot be had falls back to the plain `GET /admin-api/console`, which
 still carries them, so a page is never drawn in bare keys.
+## A SENSITIVE VALUE IS DRAWN MASKED, AND SHOWING SOMEBODY ELSE'S IS AUDITED (ASVS 5.0.0 14.2.6, 2026-11-30)
+
+**No page masks by hand.** The runtime reads `masking` off `GET
+/admin-api/me` into `common/web_mask.ts` (`setPolicy()`), and the shared
+renderers that draw a directory value by attribute name ask it:
+`GroupsPage.attributeTable()` (a person's Directory entry tab, a group's,
+a role's), `WebKit.maskedValues()` (every Directory → LDAP page),
+`WebKit.fieldGridCell()` (the Attributes tab; the field stays in the form
+while hidden) and the person page's read-only attribute table. Show asks
+`POST /admin-api/console/directory/reveal-value` first and reveals only on
+its yes (`common/CLAUDE.md`, `sensitive_values.ts`). **A new page that draws
+an entry's values goes through one of those, or `WebMask.cell()`**, with the
+entry's DN, or its values are drawn plainly. Not swept, on purpose: a SPIFFE
+registration entry's attribute table (`spiffe/web_spiffe.ts`), which holds no
+person's data, and the one-time pages that show what an administrator just
+generated.
+
 ## A DESIGN CONSTRAINT: NO PAGE MAKES A READER SCROLL FOR A SECTION (rcbj, 2026-10-02)
 
 > "The user shouldn't have to scroll through multiple pages of settings to

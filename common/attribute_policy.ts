@@ -183,6 +183,10 @@ interface Definition {
   // Editable implies visible (the header says how that is kept).
   portalVisible: boolean;
   portalEditable: boolean;
+  // ASVS 5.0.0 14.2.6: whether the console and the portal draw its values
+  // masked, with a Show control (`common/sensitive_values.ts`). Absent is
+  // FALSE.
+  masked: boolean;
   dn: string;
 }
 
@@ -1696,6 +1700,8 @@ class AttributePolicy {
           portalVisible: concept.portalVisible === true ||
                          concept.portalEditable === true,
           portalEditable: concept.portalEditable === true,
+          // ASVS 5.0.0 14.2.6. Absent is FALSE.
+          masked: concept.masked === true,
           dn: entry.dn
         };
       }).filter(function (one) {
@@ -1798,6 +1804,12 @@ class AttributePolicy {
     }
     const portalEditable = editableRaw === true;
     const portalVisible = visibleRaw === true || portalEditable;
+    // MASKED (ASVS 5.0.0 14.2.6), off unless sent: presentation only.
+    const maskedRaw = this.parseFlag(given.masked);
+    if (maskedRaw === null) {
+      problems.push('masked is true or false.');
+    }
+    const masked = maskedRaw === true;
     if (problems.length) {
       log.debug("Leaving AttributePolicy.define(). Refused.");
       return errorCodes.mark({ ok: false, errors: problems },
@@ -1845,7 +1857,8 @@ class AttributePolicy {
       stsAttributeSyntax: syntax,
       stsAttributeSingleValued: multi ? 'FALSE' : 'TRUE',
       stsAttributePortalVisible: portalVisible ? 'TRUE' : 'FALSE',
-      stsAttributePortalEditable: portalEditable ? 'TRUE' : 'FALSE'
+      stsAttributePortalEditable: portalEditable ? 'TRUE' : 'FALSE',
+      stsAttributeMasked: masked ? 'TRUE' : 'FALSE'
     };
     if (description) {
       attributes.description = description;
@@ -1960,6 +1973,11 @@ class AttributePolicy {
       problems.push('portalVisible and portalEditable are each true or ' +
                     'false.');
     }
+    // MASKED (ASVS 5.0.0 14.2.6): kept when not sent.
+    const maskedRaw = this.parseFlag(given.masked);
+    if (maskedRaw === null) {
+      problems.push('masked is true or false.');
+    }
     if (problems.length) {
       log.debug("Leaving AttributePolicy.redefine(). Refused.");
       return errorCodes.mark({ ok: false, errors: problems },
@@ -1977,7 +1995,10 @@ class AttributePolicy {
       stsAttributeSyntax: found.syntax,
       stsAttributeSingleValued: found.multi ? 'FALSE' : 'TRUE',
       stsAttributePortalVisible: portalVisible ? 'TRUE' : 'FALSE',
-      stsAttributePortalEditable: portalEditable ? 'TRUE' : 'FALSE'
+      stsAttributePortalEditable: portalEditable ? 'TRUE' : 'FALSE',
+      stsAttributeMasked: (maskedRaw !== undefined ? !!maskedRaw
+                                                   : found.masked)
+        ? 'TRUE' : 'FALSE'
     };
     if (description) {
       attributes.description = description;

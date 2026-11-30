@@ -293,6 +293,13 @@ row edits its label, description and the two settings, as does
 `POST /admin-api/policies/update-person-attribute`. The syntax and whether it
 holds several values cannot be changed (STS-LDAP-0208).
 
+A custom attribute can also be marked **masked** (`masked` on
+`define-person-attribute` and `update-person-attribute`, off by default). The
+console and the user portal then draw its values masked with a Show button,
+as they draw a telephone number; see
+[Masked in the user interface](data-classification.md#masked-in-the-user-interface).
+The APIs still answer the whole value.
+
 The directory shape is under
 [LDAP schema](ldap-schema.md#attribute-policies-and-custom-attributes-ouattributepolicies-ouattributedefinitions).
 

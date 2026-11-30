@@ -1819,6 +1819,10 @@
     "en": "7bda04372c270eb4",
     "text": "TRUE जहाँ व्यक्ति उपयोगकर्ता पोर्टल पर कस्टम विशेषता के अपने मान बदल सकता है। stsAttributePortalVisible निहित होता है। FALSE, या अनुपस्थित, डिफ़ॉल्ट रूप से।"
   },
+  "attributes.SCHEMA.attributes.stsAttributeMasked.what": {
+    "en": "cd5f2ac5eec14aa0",
+    "text": "TRUE जब कंसोल और उपयोगकर्ता पोर्टल किसी कस्टम एट्रिब्यूट का मान एक दिखाएँ बटन के साथ छिपाकर दिखाते हैं, जब तक कोई उसे देखना न चाहे (ASVS 5.0.0 14.2.6)। केवल प्रस्तुति: हर API पूरा मान लौटाता है। डिफ़ॉल्ट रूप से FALSE, या अनुपस्थित।"
+  },
   "attributes.SCHEMA.attributes.stsAttributePolicyPrecedence.what": {
     "en": "aae577af9c4de4d2",
     "text": "व्यक्ति और उनके समूह कई का नाम लें तो कौन सी नामित विशेषता नीति लागू होती है: सबसे कम, 1 से 1000 तक।"

@@ -138,6 +138,12 @@ and in product mode a value the realm's attribute policy requires cannot be
 removed. Both choices are off for a new custom attribute, so the card is not
 drawn until an administrator turns one on.
 
+The Overview draws a telephone number, a home address, a date or place of
+birth and any custom attribute the realm marked masked as dots with a
+**Show** button, which shows the person their own value at once; nothing is
+recorded. See
+[Masked in the user interface](data-classification.md#masked-in-the-user-interface).
+
 Its **Times you have signed
 in** is the service's own count of this person's accepted sign-ins, the same
 figure the admin console's user page shows; in product mode it is read from

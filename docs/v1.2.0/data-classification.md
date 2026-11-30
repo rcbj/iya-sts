@@ -107,6 +107,43 @@ An app password or recovery code is shown once.
 No confidentiality requirement. Key documents are served with
 `Cache-Control: no-store` so that a client never holds a stale key.
 
+## Masked in the user interface
+
+The admin console and the user portal draw some values masked until somebody
+asks to see them (ASVS 5.0.0 14.2.6): two dots-and-digits groups such as
+`•••• ••21`, keeping the last two characters of a value of six or more, and
+a date or a short value wholly masked. Every mask is the same length, so it
+says nothing about the value's length.
+
+**What is masked by default** is set once, in the directory model
+(`models/directory/names.tsp`, the `masked` list beside `secret`): every
+telephone number (`telephoneNumber`, `mobile`, `homePhone`, `pager`,
+`facsimileTelephoneNumber`, `internationalISDNNumber`, `telexNumber`), a home
+address (`homePostalAddress`), a date and place of birth
+(`schacDateOfBirth`, `placeOfBirthCountry`, `placeOfBirthRegion`,
+`placeOfBirthLocality`) and identity evidence (`stsIdaVerification`). A
+realm adds its own by marking a custom attribute **masked** in
+[the attribute policy](policies.md#the-attribute-policy). Names, usernames
+and email addresses are never masked.
+
+**Show** beside a masked value reveals that one value in place, and
+**Hide** masks it again. Both are buttons, reached from the keyboard and
+labelled in the reader's language.
+
+* **On the console**, showing a value of somebody else's entry is recorded
+  first: the audit row `directory.value-revealed` names who, which entry and
+  which attribute, never the value. If it cannot be recorded, the value stays
+  hidden. An administrator's own entry records nothing. Admin Read is enough.
+* **On the portal**, a person sees their own values with Show and nothing is
+  recorded.
+
+**Masking is presentation.** Every API (`/admin-api`, `/account-api`, SCIM,
+LDAP) still answers the whole value, because a program reading it needs it,
+and the exports are deliberate full-value acts and are not masked: a
+person's or an application's LDIF file, a report's CSV or JSON, and the
+configuration dump. `security.maskSensitiveValues` (on by default, per
+realm) turns masking off for a realm.
+
 ## Encoded is not encrypted
 
 Base64 and Base64url hide nothing. These values look opaque and are not:

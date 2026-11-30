@@ -1819,6 +1819,10 @@
     "en": "7bda04372c270eb4",
     "text": "TRUE cuando una persona puede cambiar sus propios valores de un atributo personalizado en el portal de usuario. Implica stsAttributePortalVisible. FALSE, o ausente, de forma predeterminada."
   },
+  "attributes.SCHEMA.attributes.stsAttributeMasked.what": {
+    "en": "cd5f2ac5eec14aa0",
+    "text": "TRUE cuando la consola y el portal de usuario muestran un valor de un atributo personalizado enmascarado, con un botón Mostrar, hasta que alguien pide verlo (ASVS 5.0.0 14.2.6). Solo presentación: cada API devuelve el valor completo. FALSE, o ausente, de forma predeterminada."
+  },
   "attributes.SCHEMA.attributes.stsAttributePolicyPrecedence.what": {
     "en": "aae577af9c4de4d2",
     "text": "Qué política de atributos con nombre se aplica cuando la persona y sus grupos nombran varias: la más baja, de 1 a 1000."

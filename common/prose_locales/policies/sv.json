@@ -1819,6 +1819,10 @@
     "en": "7bda04372c270eb4",
     "text": "TRUE när en person får ändra sina egna värden för ett anpassat attribut i användarportalen. Innebär stsAttributePortalVisible. FALSE, eller saknas, som standard."
   },
+  "attributes.SCHEMA.attributes.stsAttributeMasked.what": {
+    "en": "cd5f2ac5eec14aa0",
+    "text": "TRUE när konsolen och användarportalen visar ett värde för ett anpassat attribut maskerat, med en Visa-knapp, tills någon ber att få se det (ASVS 5.0.0 14.2.6). Endast presentation: varje API returnerar hela värdet. FALSE, eller saknas, som standard."
+  },
   "attributes.SCHEMA.attributes.stsAttributePolicyPrecedence.what": {
     "en": "aae577af9c4de4d2",
     "text": "Vilken namngiven attributpolicy som gäller när personen och personens grupper namnger flera: den lägsta, från 1 till 1000."

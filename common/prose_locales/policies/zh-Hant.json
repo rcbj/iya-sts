@@ -1819,6 +1819,10 @@
     "en": "7bda04372c270eb4",
     "text": "為 TRUE 時，本人可在使用者入口網站上變更自己在某個自訂屬性上的值。隱含 stsAttributePortalVisible。預設為 FALSE 或不存在。"
   },
+  "attributes.SCHEMA.attributes.stsAttributeMasked.what": {
+    "en": "cd5f2ac5eec14aa0",
+    "text": "TRUE 表示主控台和使用者入口網站以遮蔽方式顯示自訂屬性的值，並附有「顯示」按鈕，直到有人要求查看（ASVS 5.0.0 14.2.6）。僅影響呈現：每個 API 都會傳回完整的值。預設為 FALSE 或不存在。"
+  },
   "attributes.SCHEMA.attributes.stsAttributePolicyPrecedence.what": {
     "en": "aae577af9c4de4d2",
     "text": "當此人及其群組指定了多個具名屬性原則時，哪一個適用：最低者，範圍 1 至 1000。"

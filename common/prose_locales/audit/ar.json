@@ -735,6 +735,10 @@
     "en": "9afa273a898e8879",
     "text": "استُورد مستخدم من ملف LDIF"
   },
+  "audit.actions.directory.value-revealed.label": {
+    "en": "9227458670d89d0b",
+    "text": "عُرضت على مسؤول قيمة مقنّعة من إدخال شخص ما"
+  },
   "audit.actions.cells.rehome.label": {
     "en": "5d1b93eaa6c979c6",
     "text": "نُقل شخص إلى خلية أخرى"

@@ -174,6 +174,17 @@ action of its own at all — see `common/access_gate.ts`'s `ACTION` — and a
 deployment that later lets a helpdesk role READ an account without changing it
 needs the two to have been kept apart from the beginning.
 
+## SENSITIVE VALUES ON THE OVERVIEW ARE MASKED, AND SHOW RECORDS NOTHING (ASVS 5.0.0 14.2.6)
+
+The runtime reads `masking` off `GET /account-api/me` into
+`common/web_mask.ts`, and `web_overview.ts` draws the directory block and
+the *More about you* card through `WebMask.cell()`: a telephone number, a
+home address, a date or place of birth, or a custom attribute marked
+masked is dots and a Show button, which shows the person their own value at
+once. Nothing is recorded: it is their own data (`common/CLAUDE.md`,
+`sensitive_values.ts`). An editable masked box is behind Show too and is
+posted unchanged while hidden.
+
 ## THE REALM'S CUSTOM ATTRIBUTES ON THE OVERVIEW (#700, 2026-11-04)
 
 rcbj's ticket: the portal's account page shows a realm's custom attributes,
