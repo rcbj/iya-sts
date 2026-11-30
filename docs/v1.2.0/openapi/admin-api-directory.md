@@ -2463,6 +2463,7 @@ Scope: `admin:read`.
 | `person.mailEncryption.choice` | string | yes | `none`, `openpgp` or `smime`. |
 | `person.mailEncryption.openpgpUsable` | boolean | yes | Whether the registered OpenPGP key has an encryption key valid now. |
 | `person.mailEncryption.smimeCertificate` | object, or null | yes |  |
+| `person.mailEncryption.smimeCertificate.pem` | string |  |  |
 | `person.mailEncryption.smimeCertificate.serial` | string | yes |  |
 | `person.mailEncryption.smimeCertificate.subject` | string | yes |  |
 | `person.mailEncryption.smimeProblem` | string | yes | Why no S/MIME certificate on the entry can receive, in English; empty otherwise. |
@@ -2538,6 +2539,7 @@ Scope: `admin:write`.
 | `view.person.mailEncryption.choice` | string | yes | `none`, `openpgp` or `smime`. |
 | `view.person.mailEncryption.openpgpUsable` | boolean | yes | Whether the registered OpenPGP key has an encryption key valid now. |
 | `view.person.mailEncryption.smimeCertificate` | object, or null | yes |  |
+| `view.person.mailEncryption.smimeCertificate.pem` | string |  |  |
 | `view.person.mailEncryption.smimeCertificate.serial` | string | yes |  |
 | `view.person.mailEncryption.smimeCertificate.subject` | string | yes |  |
 | `view.person.mailEncryption.smimeProblem` | string | yes | Why no S/MIME certificate on the entry can receive, in English; empty otherwise. |
@@ -2668,6 +2670,7 @@ Scope: `admin:write`.
 | `view.person.mailEncryption.choice` | string | yes | `none`, `openpgp` or `smime`. |
 | `view.person.mailEncryption.openpgpUsable` | boolean | yes | Whether the registered OpenPGP key has an encryption key valid now. |
 | `view.person.mailEncryption.smimeCertificate` | object, or null | yes |  |
+| `view.person.mailEncryption.smimeCertificate.pem` | string |  |  |
 | `view.person.mailEncryption.smimeCertificate.serial` | string | yes |  |
 | `view.person.mailEncryption.smimeCertificate.subject` | string | yes |  |
 | `view.person.mailEncryption.smimeProblem` | string | yes | Why no S/MIME certificate on the entry can receive, in English; empty otherwise. |
@@ -2797,6 +2800,7 @@ Scope: `admin:write`.
 | `view.person.mailEncryption.choice` | string | yes | `none`, `openpgp` or `smime`. |
 | `view.person.mailEncryption.openpgpUsable` | boolean | yes | Whether the registered OpenPGP key has an encryption key valid now. |
 | `view.person.mailEncryption.smimeCertificate` | object, or null | yes |  |
+| `view.person.mailEncryption.smimeCertificate.pem` | string |  |  |
 | `view.person.mailEncryption.smimeCertificate.serial` | string | yes |  |
 | `view.person.mailEncryption.smimeCertificate.subject` | string | yes |  |
 | `view.person.mailEncryption.smimeProblem` | string | yes | Why no S/MIME certificate on the entry can receive, in English; empty otherwise. |
@@ -2928,6 +2932,7 @@ Scope: `admin:write`.
 | `view.person.mailEncryption.choice` | string | yes | `none`, `openpgp` or `smime`. |
 | `view.person.mailEncryption.openpgpUsable` | boolean | yes | Whether the registered OpenPGP key has an encryption key valid now. |
 | `view.person.mailEncryption.smimeCertificate` | object, or null | yes |  |
+| `view.person.mailEncryption.smimeCertificate.pem` | string |  |  |
 | `view.person.mailEncryption.smimeCertificate.serial` | string | yes |  |
 | `view.person.mailEncryption.smimeCertificate.subject` | string | yes |  |
 | `view.person.mailEncryption.smimeProblem` | string | yes | Why no S/MIME certificate on the entry can receive, in English; empty otherwise. |
@@ -3057,6 +3062,7 @@ Scope: `admin:write`.
 | `view.person.mailEncryption.choice` | string | yes | `none`, `openpgp` or `smime`. |
 | `view.person.mailEncryption.openpgpUsable` | boolean | yes | Whether the registered OpenPGP key has an encryption key valid now. |
 | `view.person.mailEncryption.smimeCertificate` | object, or null | yes |  |
+| `view.person.mailEncryption.smimeCertificate.pem` | string |  |  |
 | `view.person.mailEncryption.smimeCertificate.serial` | string | yes |  |
 | `view.person.mailEncryption.smimeCertificate.subject` | string | yes |  |
 | `view.person.mailEncryption.smimeProblem` | string | yes | Why no S/MIME certificate on the entry can receive, in English; empty otherwise. |
@@ -3187,6 +3193,7 @@ Scope: `admin:write`.
 | `view.person.mailEncryption.choice` | string | yes | `none`, `openpgp` or `smime`. |
 | `view.person.mailEncryption.openpgpUsable` | boolean | yes | Whether the registered OpenPGP key has an encryption key valid now. |
 | `view.person.mailEncryption.smimeCertificate` | object, or null | yes |  |
+| `view.person.mailEncryption.smimeCertificate.pem` | string |  |  |
 | `view.person.mailEncryption.smimeCertificate.serial` | string | yes |  |
 | `view.person.mailEncryption.smimeCertificate.subject` | string | yes |  |
 | `view.person.mailEncryption.smimeProblem` | string | yes | Why no S/MIME certificate on the entry can receive, in English; empty otherwise. |
@@ -3316,6 +3323,7 @@ Scope: `admin:write`.
 | `view.person.mailEncryption.choice` | string | yes | `none`, `openpgp` or `smime`. |
 | `view.person.mailEncryption.openpgpUsable` | boolean | yes | Whether the registered OpenPGP key has an encryption key valid now. |
 | `view.person.mailEncryption.smimeCertificate` | object, or null | yes |  |
+| `view.person.mailEncryption.smimeCertificate.pem` | string |  |  |
 | `view.person.mailEncryption.smimeCertificate.serial` | string | yes |  |
 | `view.person.mailEncryption.smimeCertificate.subject` | string | yes |  |
 | `view.person.mailEncryption.smimeProblem` | string | yes | Why no S/MIME certificate on the entry can receive, in English; empty otherwise. |

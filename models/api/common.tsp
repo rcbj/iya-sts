@@ -2461,6 +2461,100 @@ model XacmlPepListenerTuningFields {
   @js(#{`description`:"`none`, `openpgp` or `smime`."}) `choice`: string;
   @js(#{`description`:"Whether the registered OpenPGP key has an encryption key valid now."}) `openpgpUsable`: boolean;
   @js(#{`description`:"Whether the person's userSMIMECertificate holds a certificate that can receive now."}) `smimeUsable`: boolean;
-  @js(#{`description`:"That certificate's subject and serial, or null."}) `smimeCertificate`: { `subject`: string; `serial`: string } | null;
+  @js(#{`description`:"That certificate's subject and serial, or null. `pem` is the certificate the portal's download saves."}) `smimeCertificate`: { `subject`: string; `serial`: string; `pem`?: string } | null;
   @js(#{`description`:"Why no S/MIME certificate on the entry can receive, in English; empty otherwise."}) `smimeProblem`: string
 }
+
+// THE CERTIFICATE DETAILS VIEW (#2302): moved here from management.tsp so
+// the account API's own-certificate details answer and the management API's
+// certificates answer share one definition.
+@component model `WithFingerprintPemSummary` {
+    `fingerprint`?: string;
+    `pem`?: string;
+    `summary`?: `WithSubjectIssuerSerialHex`;
+    `fingerprints`?: {`sha1`?: string; `sha256`?: string};
+    `fields`?: `WithTbsCertificateSignatureAlgorithmSignatureAlgorithmsAgree`
+  }
+
+@component model `WithTbsCertificateSignatureAlgorithmSignatureAlgorithmsAgree` {
+    `tbsCertificate`?: `WithVersionValueEncoded2`;
+    `signatureAlgorithm`?: WithOidNameParameters;
+    `signatureAlgorithmsAgree`?: boolean;
+    `signatureValue`?: {`octets`?: integer; `hex`?: string}
+  }
+
+@component model `WithVersionValueEncoded2` {
+    `version`?: {`value`?: integer; `encoded`?: integer};
+    `serialNumber`?: {`hex`?: string; `decimal`?: string; `octets`?: numeric};
+    `signature`?: WithOidNameParameters;
+    `issuer`?: `WithTextAttributesOid`;
+    `validity`?: `WithNotBeforeNotAfterAdditionalProperties`;
+    `subject`?: `WithTextAttributesOid`;
+    `subjectPublicKeyInfo`?: `WithAlgorithmDescriptionKey`;
+    `issuerUniqueID`?: NullableString;
+    `subjectUniqueID`?: NullableString;
+    `extensions`?: `WithVersionValueEncoded`
+  }
+
+@component model `WithVersionValueEncoded` is (`WithOidNameLabel`)[];
+
+@component model `WithOidNameLabel` {
+    `oid`?: string;
+    `name`?: string;
+    `label`?: string;
+    `critical`?: boolean;
+    `value`?: `X`;
+    `text`?: NullableString;
+    `parseError`?: NullableString
+  }
+
+@component model `WithAlgorithmDescriptionKey` {
+    `algorithm`?: WithOidNameParameters;
+    `description`?: string;
+    `key`?: SharedModel354_key_h1826;
+    `publicKeyOctets`?: integer;
+    `publicKeyHex`?: string;
+    `spkiSha256`?: string
+  }
+
+@component model `WithTextAttributesOid` {
+    `text`?: string;
+    `attributes`?: ({`oid`?: string; `short`?: string; `label`?: string; `value`?: string})[]
+  }
+
+@component model `WithNotBeforeNotAfterAdditionalProperties` {
+    `notBefore`?: WithIsoType;
+    `notAfter`?: WithIsoType
+  }
+
+@component model `WithSubjectIssuerSerialHex` {
+    `subject`?: string;
+    `issuer`?: string;
+    `serialHex`?: string;
+    `notBefore`?: string;
+    `notAfter`?: string;
+    `expired`?: boolean;
+    `notYetValid`?: boolean;
+    `daysRemaining`?: integer;
+    `publicKey`?: string;
+    `signatureAlgorithm`?: string;
+    `selfIssued`?: boolean;
+    `ca`?: boolean;
+    `extensionCount`?: integer
+  }
+
+@js(#{
+    `additionalProperties`:false,
+    `properties`:#{
+      `type`:#{`type`:"string"},
+      `modulusBits`:#{`type`:"integer"},
+      `publicExponent`:#{`type`:"string"},
+      `namedCurve`:#{`type`:"string"}
+    },
+    `$types`:#["object","null"]
+  }) @hoisted model SharedModel354_key_h1826 {}
+
+@js(#{
+    `x-free-form`:"An X.509 extension's decoded value, on a certificate that may be anybody's: its shape is that extension's ASN.1 module's.",
+    `description`:"An X.509 extension's decoded value, on a certificate that may be anybody's: its shape is that extension's ASN.1 module's."
+  }) @component model `X` {}

@@ -29,6 +29,11 @@ type AccountCaller = import('../types/account-api').AccountCaller;
 
 const ISSUE_FORM = ModelZod.body('account', 'issueSshCertificate');
 const REVOKE_FORM = ModelZod.body('account', 'revokeSshCertificate');
+const LIST_QUERY = ModelZod.query('account', 'listSshCertificates');
+
+// Twenty a page, the portal's page (#313). A certificate stays until it
+// expires, revoked or not, and the lifetime settings have no count cap.
+const PER_PAGE = 20;
 
 // The narrower scope these operations take beside `account:manage`.
 const SSH_SCOPES = ['ssh:certificate'];
@@ -158,8 +163,32 @@ class AccountSshUserCa {
     return ctx.json(res, 200, { ok: true, revoked: true });
   }
 
+  /**
+   * One page of a list, clamped to the last page.
+   *
+   * @param rows - the whole list, newest first
+   * @param wanted - the page asked for; the first when it is not a number
+   * @returns the slice and `{ page, pages, per, total }`
+   */
+  static pageOf(rows: Json[], wanted?: unknown): Json {
+    helpers.log.debug("Entering AccountSshUserCa.pageOf().");
+    const all: Json[] = rows || [];
+    const pages = Math.max(1, Math.ceil(all.length / PER_PAGE));
+    const at = Math.min(pages, Math.max(1, Number(wanted) || 1));
+    const out = {
+      rows: all.slice((at - 1) * PER_PAGE, at * PER_PAGE),
+      paging: { page: at, pages: pages, per: PER_PAGE,
+                total: all.length }
+    };
+    helpers.log.debug("Leaving AccountSshUserCa.pageOf(). " + at);
+    return out;
+  }
+
+  // ONE PAGE (`sshPage`). `certificatesOf` still returns every row: the
+  // admin inventory and the issuer's own callers read the whole list.
   private async list(ctx: AccountContext, res: Json,
-                     caller: AccountCaller): Promise<unknown> {
+                     caller: AccountCaller,
+                     wanted?: unknown): Promise<unknown> {
     const { log, sshUserCa: issuer } = this.deps;
     log.debug("Entering AccountSshUserCa.list().");
     let rows: Json[] = [];
@@ -173,12 +202,15 @@ class AccountSshUserCa {
       return ctx.refuse(res, 503, 'STS-SSHCA-0005',
                         'Your SSH certificates could not be read just now.');
     }
+    const page = AccountSshUserCa.pageOf(rows, wanted);
     const limits = issuer.lifetimes();
-    log.debug("Leaving AccountSshUserCa.list(). " + rows.length);
-    return ctx.json(res, 200, { certificates: rows,
-                                lifetimes: { softwareSeconds: limits.software,
-                                             hardwareSeconds:
-                                               limits.hardware } });
+    log.debug("Leaving AccountSshUserCa.list(). " + page.rows.length);
+    return ctx.json(res, 200, {
+      certificates: page.rows,
+      paging: page.paging,
+      lifetimes: { softwareSeconds: limits.software,
+                   hardwareSeconds: limits.hardware }
+    });
   }
 
   /**
@@ -195,10 +227,10 @@ class AccountSshUserCa {
       {
         method: 'GET', path: ctx.BASE + '/ssh/certificates',
         operationId: 'listSshCertificates', access: 'person',
-        scopes: SSH_SCOPES,
-        handler: function (req, res, caller: AccountCaller):
-            Promise<unknown> {
-          return self.list(ctx, res, caller);
+        scopes: SSH_SCOPES, query: LIST_QUERY,
+        handler: function (req, res, caller: AccountCaller,
+                           input): Promise<unknown> {
+          return self.list(ctx, res, caller, input.query.sshPage);
         }
       },
       {

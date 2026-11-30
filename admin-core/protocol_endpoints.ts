@@ -475,7 +475,9 @@ class ProtocolEndpoints {
                                   '/.well-known/openpgpkey/:domain/policy',
                                   '/.well-known/openpgpkey/hu/:hash',
                                   '/.well-known/openpgpkey/policy',
-                                  '/account-api/openpgp'].map(route),
+                                  '/account-api/openpgp',
+                                  '/account-api/openpgp/certificate']
+        .map(route),
       // DEVICE REGISTRATION (#164, #218): the doors a device arrives and is
       // recognised through today — Native SSO's token endpoint and its
       // revocation of a device_secret, and the owner's own list. Phase 2's

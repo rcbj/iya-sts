@@ -61,6 +61,10 @@ type AccountCaller = import('../types/account-api').AccountCaller;
 const TOKENS_QUERY = ModelZod.query('account', 'getTokens');
 const TOKENS_FORM = ModelZod.body('account', 'actOnTokens');
 
+// Twenty a page, the portal's page (#313). The register returns every
+// token a person holds, lost ones included, and nothing caps that.
+const PER_PAGE = 20;
+
 interface AccountTokensDeps {
   log: typeof helpers.log;
   hardwareTokens: typeof hardwareTokens;
@@ -75,6 +79,10 @@ interface AccountTokensDeps {
   // (`cert_enrollment.ts`'s `enrolledOf()`, which the Certificates page
   // reads too), reached at a view.
   enrolledOf(username: string): Json[];
+  // #2302: one of those described as the console's details dialog draws one,
+  // reached at a request (`admin-core/certificate_views.ts` may not be
+  // required ahead of the console).
+  ownDetailsView(pem: string): Promise<Json>;
 }
 
 // The acts, in the order the unknown-action sentence names them.
@@ -117,27 +125,64 @@ class AccountTokens {
              enrolledOf: function (username: string): Json[] {
                return require('../common/cert_enrollment')
                  .enrolledOf({ kind: 'person', id: username });
+             },
+             ownDetailsView: function (pem: string): Promise<Json> {
+               return require('../admin-core/certificate_views')
+                 .ownDetailsView(pem);
              } };
   }
 
-  // What the page draws: every token the caller holds or has a credential
-  // on, with only the caller's own credentials listed.
+  // What the page draws: one page of the tokens the caller holds or has a
+  // credential on (`tokensPage`), with only the caller's own credentials
+  // listed. `tokenChoices` is every token that is not lost, for the escrow
+  // attach menu, which is a `<select>` and so is drawn whole (#313).
+  /**
+   * One page of a list, clamped to the last page.
+   *
+   * @param rows - the whole list, newest first
+   * @param wanted - the page asked for; the first when it is not a number
+   * @returns the slice and `{ page, pages, per, total }`
+   */
+  static pageOf(rows: Json[], wanted?: unknown): Json {
+    helpers.log.debug("Entering AccountTokens.pageOf().");
+    const all: Json[] = rows || [];
+    const pages = Math.max(1, Math.ceil(all.length / PER_PAGE));
+    const at = Math.min(pages, Math.max(1, Number(wanted) || 1));
+    const out = {
+      rows: all.slice((at - 1) * PER_PAGE, at * PER_PAGE),
+      paging: { page: at, pages: pages, per: PER_PAGE,
+                total: all.length }
+    };
+    helpers.log.debug("Leaving AccountTokens.pageOf(). " + at);
+    return out;
+  }
+
   /**
    * The page's view.
    *
    * @param caller - the signed-in person
-   * @returns `{ tokens }`
+   * @param wanted - the page of `tokens` asked for; the first when left out
+   * @returns the view
    */
-  async view(caller: AccountCaller): Promise<Json> {
+  async view(caller: AccountCaller, wanted?: unknown): Promise<Json> {
     const { log } = this.deps;
     log.debug("Entering AccountTokens.view().");
-    const tokens: Json[] = await this.deps.hardwareTokens
-      .tokensOf(caller.username);
-    const out = { tokens: tokens.map(AccountTokens.row),
-                  escrowed: this.deps.pivEnrolment.escrowedOf(
-                    caller.username),
-                  pivCertificates: this.pivCertificates(caller.username),
-                  piv: this.pivRules() };
+    const all: Json[] = (await this.deps.hardwareTokens
+      .tokensOf(caller.username)).map(AccountTokens.row);
+    const page = AccountTokens.pageOf(all, wanted);
+    const out = {
+      tokens: page.rows,
+      tokensPaging: page.paging,
+      tokenChoices: all.filter(function (one: Json): boolean {
+        return one.status !== 'lost';
+      }).map(function (one: Json): Json {
+        return { key: one.key, vendor: one.vendor,
+                 serial: one.serial, model: one.model };
+      }),
+      escrowed: this.deps.pivEnrolment.escrowedOf(caller.username),
+      pivCertificates: this.pivCertificates(caller.username),
+      piv: this.pivRules()
+    };
     log.debug("Leaving AccountTokens.view(). " + out.tokens.length);
     return out;
   }
@@ -172,6 +217,50 @@ class AccountTokens {
     });
     log.debug("Leaving AccountTokens.pivCertificates(). " + out.length);
     return out;
+  }
+
+  /**
+   * Answers the details view of one of the caller's PIV certificates.
+   *
+   * @param ctx - the account API's context
+   * @param res - the response
+   * @param caller - the signed-in person
+   * @param serial - the certificate's serial, hex, colons allowed
+   * @returns what was sent
+   */
+  async certificateDetails(ctx: Json, res: Json, caller: AccountCaller,
+                           serial: string): Promise<unknown> {
+    const { log } = this.deps;
+    log.debug("Entering AccountTokens.certificateDetails().");
+    const wanted = serial.replace(/:/g, '').toLowerCase()
+      .replace(/^0+(?=.)/, '');
+    let records: Json[] = [];
+    try {
+      records = this.deps.enrolledOf(caller.username) || [];
+    } catch (e) {
+      log.debug("Caught in AccountTokens.certificateDetails(): " +
+                ((e && e.message) || e));
+      records = [];
+    }
+    const held = records.filter(function (one: Json): boolean {
+      return PIV_PROFILES.indexOf(String(one.profile || '')) >= 0 &&
+        String(one.serialHex || '').toLowerCase()
+          .replace(/^0+(?=.)/, '') === wanted;
+    })[0];
+    if (!held || !held.certificatePem) {
+      log.debug("Leaving AccountTokens.certificateDetails(). Not held.");
+      return ctx.refuse(res, 404, 'STS-ACCOUNT-0026',
+        'No PIV certificate on your entry has the serial ' +
+        serial.slice(0, 64) + '.');
+    }
+    const view = await this.deps.ownDetailsView(String(held.certificatePem));
+    if (!view || !view.ok) {
+      log.debug("Leaving AccountTokens.certificateDetails(). Failed.");
+      return ctx.refuse(res, 500, 'STS-ACCOUNT-0025',
+        'The certificate could not be described.');
+    }
+    log.debug("Leaving AccountTokens.certificateDetails().");
+    return ctx.json(res, 200, view);
   }
 
   // What the enrolment form tells the person before they paste anything:
@@ -455,9 +544,10 @@ class AccountTokens {
     const rows: AccountOperation[] = [
       { method: 'GET', path: ctx.BASE + '/tokens', operationId: 'getTokens',
         access: 'person', query: TOKENS_QUERY,
-        handler: async function (req, res,
-                                 caller: AccountCaller): Promise<unknown> {
-          return ctx.json(res, 200, await self.view(caller));
+        handler: async function (req, res, caller: AccountCaller,
+                                 input): Promise<unknown> {
+          return ctx.json(res, 200,
+            await self.view(caller, input.query.tokensPage));
         } },
       // TOKENS AND KEYS (#2053): the page of tabs over every kind a person
       // registers, drawn from this view and composing the MFA, OpenPGP and
@@ -466,9 +556,21 @@ class AccountTokens {
       { method: 'GET', path: ctx.BASE + '/tokens-and-keys',
         operationId: 'getTokensAndKeys', access: 'person',
         query: TOKENS_QUERY,
+        handler: async function (req, res, caller: AccountCaller,
+                                 input): Promise<unknown> {
+          return ctx.json(res, 200,
+            await self.view(caller, input.query.tokensPage));
+        } },
+      // ONE OF THE PERSON'S PIV CERTIFICATES, DESCRIBED (#2302): found by
+      // its serial among the PIV certificates on their OWN entry, so no
+      // serial reaches anybody else's.
+      { method: 'GET', path: ctx.BASE + '/tokens/certificate',
+        operationId: 'getPivCertificate', access: 'person',
+        query: ModelZod.query('account', 'getPivCertificate'),
         handler: async function (req, res,
                                  caller: AccountCaller): Promise<unknown> {
-          return ctx.json(res, 200, await self.view(caller));
+          return self.certificateDetails(ctx, res, caller,
+                                         String(req.query.serial || ''));
         } },
       { method: 'POST', path: ctx.BASE + '/tokens',
         operationId: 'actOnTokens', access: 'person', recentAuth: true,

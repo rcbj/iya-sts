@@ -144,8 +144,9 @@ under that serial.
   [PKI](pki.md#openssh-user-certificates)). The page draws from
   `GET /account-api/tokens-and-keys` and asks `GET /account-api/mfa`,
   `GET /account-api/openpgp` and `GET /account-api/ssh/certificates` for
-  the other tabs. `/portal/tokens` opens the Hardware tokens tab, and
-  `/portal/openpgp` opens the OpenPGP and S/MIME tab.
+  the other tabs. The hardware-token table and the SSH user certificate
+  table are twenty to a page. `/portal/tokens` opens the Hardware tokens
+  tab, and `/portal/openpgp` opens the OpenPGP and S/MIME tab.
 - **Administrators** see the realm's tokens under **Directory → Hardware
   tokens** (`/admin/hardware-tokens`). The list can be filtered by status
   and searched by serial or by person. Where the store is read on demand,

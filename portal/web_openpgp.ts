@@ -21,6 +21,7 @@
 // ---------------------------------------------------------------------------
 
 import kit = require('./web_portal_kit');
+import TokensPages = require('./web_tokens');
 
 type Json = any;
 
@@ -105,15 +106,18 @@ class OpenPgpPages {
     return head + '<p>' + t.html('portalOpenpgp.register.step1',
                                  { at: t.date(c.expiresAt) }) + '</p>' +
       '<pre id="openpgp-challenge">' + kit.esc(c.text) + '</pre>' +
-      '<p>' + t.html('portalOpenpgp.register.step2') + '</p>' +
+      '<details class="piv-howto"><summary>' +
+      t.html('portalOpenpgp.register.howTo') + '</summary><p>' +
+      t.html('portalOpenpgp.register.step2') + '</p>' +
       '<pre>gpg --clearsign &gt; signed.txt\ngpg --armor --export ' +
-      kit.esc(v.mail || '<you@example.org>') + '</pre>' +
+      kit.esc(v.mail || '<you@example.org>') + '</pre></details>' +
       OpenPgpPages.form('register',
-        '<label for="openpgp-key">' + t.html('portalOpenpgp.register.key') +
-        '</label><textarea id="openpgp-key" name="publicKey" rows="8" ' +
-        'cols="66"></textarea><label for="openpgp-signed">' +
-        t.html('portalOpenpgp.register.signed') + '</label><textarea ' +
-        'id="openpgp-signed" name="signed" rows="8" cols="66"></textarea>',
+        TokensPages.pemField('openpgp-key', 'publicKey', 'openpgp-public',
+                             t.html('portalOpenpgp.register.key'), t,
+                             { rows: 8 }) +
+        TokensPages.pemField('openpgp-signed', 'signed', 'openpgp-signed',
+                             t.html('portalOpenpgp.register.signed'), t,
+                             { rows: 8 }),
         t.html('portalOpenpgp.register.submit')) +
       OpenPgpPages.form('challenge', '',
                         t.html('portalOpenpgp.register.again')) + '</div>';
@@ -173,24 +177,35 @@ class OpenPgpPages {
         t.html(c.label) + '</label><br>';
     }).join('');
     const cert = m.smimeCertificate;
+    const held = cert
+      ? '<table class="smimecerts" id="openpgp-smime"><tr><th>' +
+        t.html('portalTokens.escrow.subject') + '</th><th class="serial">' +
+        t.html('portalTokens.col.serial') + '</th></tr><tr><td>' +
+        '<a href="#tk-openpgp" class="piv-cert-open" data-cert-href="' +
+        '/account-api/openpgp/certificate">' + kit.esc(cert.subject) +
+        '</a></td><td class="serial"><code>' + kit.esc(cert.serial) +
+        '</code></td></tr></table>' +
+        (cert.pem
+          ? '<p><a class="btn" id="openpgp-smime-download" ' +
+            'download="smime.pem" href="data:application/x-pem-file;' +
+            'charset=utf-8,' + kit.esc(encodeURIComponent(String(cert.pem))) +
+            '">' + t.html('portalOpenpgp.smime.save') + '</a></p>' : '') +
+        OpenPgpPages.form('smime', '<input type="hidden" ' +
+          'name="certificate" value="">',
+          t.html('portalOpenpgp.smime.remove'), true)
+      : '<p id="openpgp-smime">' + (m.smimeProblem
+          ? t.html('portalOpenpgp.smime.unusable')
+          : t.html('portalOpenpgp.smime.none')) + '</p>';
     return '<div class="card"><h2>' + t.html('portalOpenpgp.mail.heading') +
       '</h2><p class="sub">' + t.html('portalOpenpgp.mail.intro') + '</p>' +
       OpenPgpPages.form('mail-encryption', radios,
                         t.html('portalOpenpgp.mail.save')) +
-      '<h3>' + t.html('portalOpenpgp.smime.heading') + '</h3>' +
-      (cert
-        ? '<p id="openpgp-smime">' + t.html('portalOpenpgp.smime.current',
-            { subject: cert.subject, serial: cert.serial }) + '</p>' +
-          OpenPgpPages.form('smime', '<input type="hidden" ' +
-            'name="certificate" value="">',
-            t.html('portalOpenpgp.smime.remove'), true)
-        : '<p>' + (m.smimeProblem
-            ? t.html('portalOpenpgp.smime.unusable')
-            : t.html('portalOpenpgp.smime.none')) + '</p>') +
-      OpenPgpPages.form('smime', '<label for="openpgp-smime-cert">' +
-        t.html('portalOpenpgp.smime.paste') + '</label><textarea ' +
-        'id="openpgp-smime-cert" name="certificate" rows="6" cols="66">' +
-        '</textarea>', t.html('portalOpenpgp.smime.set')) +
+      '<h3>' + t.html('portalOpenpgp.smime.heading') + '</h3>' + held +
+      OpenPgpPages.form('smime',
+        TokensPages.pemField('openpgp-smime-cert', 'certificate',
+                             'certificate',
+                             t.html('portalOpenpgp.smime.paste'), t),
+        t.html('portalOpenpgp.smime.set')) +
       OpenPgpPages.kemSection(v, t) + '</div>';
   }
 
@@ -211,13 +226,15 @@ class OpenPgpPages {
       '<p class="sub">' + t.html('portalOpenpgp.kem.intro',
                                  { mail: v.mail || '—' }) + '</p>';
     const ask = function (label: string): string {
-      return '<p>' + t.html('portalOpenpgp.kem.step1') + '</p>' +
+      return '<details class="piv-howto"><summary>' +
+        t.html('portalOpenpgp.kem.howTo') + '</summary><p>' +
+        t.html('portalOpenpgp.kem.step1') + '</p>' +
         '<pre>openssl genpkey -algorithm ML-KEM-768 -out mlkem.key\n' +
-        'openssl pkey -in mlkem.key -pubout</pre>' +
+        'openssl pkey -in mlkem.key -pubout</pre></details>' +
         OpenPgpPages.form('smime-kem-challenge',
-          '<label for="openpgp-kem-key">' + t.html('portalOpenpgp.kem.key') +
-          '</label><textarea id="openpgp-kem-key" name="publicKey" ' +
-          'rows="6" cols="66"></textarea>', t.html(label));
+          TokensPages.pemField('openpgp-kem-key', 'publicKey', 'public-key',
+                               t.html('portalOpenpgp.kem.key'), t),
+          t.html(label));
     };
     if (!c) {
       return head + ask('portalOpenpgp.kem.ask');
@@ -225,9 +242,11 @@ class OpenPgpPages {
     return head + '<p>' + t.html('portalOpenpgp.kem.step2',
       { algorithm: c.algorithm, at: t.date(c.expiresAt) }) + '</p>' +
       '<pre id="openpgp-kem-ciphertext">' + kit.esc(c.cipherText) +
-      '</pre><pre>base64 -d &gt; challenge.bin\n' +
-      'openssl pkeyutl -decap -inkey mlkem.key -in challenge.bin ' +
-      '-secret secret.bin\nxxd -p -c 64 secret.bin</pre>' +
+      '</pre><details class="piv-howto"><summary>' +
+      t.html('portalOpenpgp.kem.howTo') + '</summary><pre>base64 -d ' +
+      '&gt; challenge.bin\nopenssl pkeyutl -decap -inkey mlkem.key ' +
+      '-in challenge.bin -secret secret.bin\nxxd -p -c 64 secret.bin' +
+      '</pre></details>' +
       OpenPgpPages.form('smime-kem-issue',
         '<label for="openpgp-kem-secret">' +
         t.html('portalOpenpgp.kem.secret') + '</label><input ' +
