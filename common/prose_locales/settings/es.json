@@ -12952,16 +12952,16 @@
     "text": "Alertas de inicio de sesión"
   },
   "mail.signInAlerts|description": {
-    "en": "2b1f4ddc3568a493",
-    "text": "Avisar a una persona cuando un inicio de sesión en su cuenta se completa pareciendo inusual —un dispositivo o navegador, o un país, desde el que nunca ha iniciado sesión, una red de anonimización como Tor, contraseñas rechazadas justo antes o un nivel de riesgo igual o superior a mail.signInAlertLevel— con cuándo, aproximadamente dónde, con qué y cómo, y un enlace a sus inicios de sesión recientes; y cuando se rechazan contraseñas para su cuenta tantas veces como permite el límite de inicio de sesión (security.rateLimitPerIdentity en security.rateLimitWindowS), inicie sesión alguien después o no. No se envía nada mientras los avisos de seguridad estén desactivados o no haya un transporte configurado."
+    "en": "3001eba0708b1817",
+    "text": "Avisar a una persona cuando un inicio de sesión en su cuenta tiene éxito pero parece inusual: desde un país desde el que nunca había iniciado sesión o desde un nodo de salida de Tor, con cualquier nivel de riesgo; desde un dispositivo o navegador que no había usado antes, otra red de anonimización, tras contraseñas rechazadas o con un nivel de riesgo inusual para la cuenta, a partir de mail.signInAlertLevel; con cuándo, dónde aproximadamente, con qué y cómo, y un enlace a sus inicios de sesión recientes; cuando se rechazan contraseñas para su cuenta tantas veces como permite el límite de inicio de sesión (security.rateLimitPerIdentity en security.rateLimitWindowS), inicie sesión alguien después o no; y cuando un inicio de sesión supera su primer factor y se rechaza su segundo factor, como mucho una vez en mail.secondFactorAlertWindowS. No se envía nada mientras los avisos de seguridad estén desactivados o no haya un transporte configurado."
   },
   "mail.signInAlertLevel|label": {
     "en": "68c0f4fbb242ea3a",
     "text": "Nivel de las alertas de inicio de sesión"
   },
   "mail.signInAlertLevel|description": {
-    "en": "edc21510e7997c0d",
-    "text": "El nivel de riesgo más bajo que debe alcanzar un inicio de sesión correcto para avisar a la persona. En LOW se avisa de un dispositivo o país nuevo sea cual sea su puntuación; en MEDIUM, el valor predeterminado, de un inicio de sesión que el motor de riesgo considera inusual; en HIGH, solo de uno que considera muy probablemente ajeno a la persona. Un inicio de sesión que nadie tiene historial suficiente para puntuar solo se avisa por lo que muestra: una red de anonimización o contraseñas rechazadas."
+    "en": "ce157d34bc43daae",
+    "text": "El nivel de riesgo más bajo que debe alcanzar un inicio de sesión correcto para que se avise a la persona de un dispositivo nuevo, una red de anonimización distinta de Tor, contraseñas rechazadas justo antes o un riesgo inusual. Con LOW se avisan sea cual sea la puntuación; con MEDIUM, el valor predeterminado, cuando el motor de riesgo considera inusual el inicio de sesión; con HIGH solo cuando lo considera muy probablemente ajeno a la persona. Un país desde el que la persona nunca había iniciado sesión y un nodo de salida de Tor se avisan con cualquier nivel, incluido un inicio de sesión sin puntuar; un país solo es nuevo cuando la persona tiene risk.minimumHistory inicios de sesión."
   },
   "mail.signInAlertWindowS|label": {
     "en": "4c8ef34d536096a7",
@@ -12970,6 +12970,14 @@
   "mail.signInAlertWindowS|description": {
     "en": "29547122992cacaf",
     "text": "Durante cuánto tiempo un tipo de alerta de inicio de sesión —un dispositivo nuevo, un país nuevo, una red de anonimización, contraseñas rechazadas— se avisa como máximo una vez a una persona. La bandeja de salida es el registro, así que una ventana más larga que mail.retentionS dura solo eso."
+  },
+  "mail.secondFactorAlertWindowS|label": {
+    "en": "650e98aa0dec11d0",
+    "text": "Ventana de aviso de segundo factor rechazado (segundos)"
+  },
+  "mail.secondFactorAlertWindowS|description": {
+    "en": "d82cc19b62015c92",
+    "text": "Cuánto tiempo, después de avisar a una persona de que un inicio de sesión superó su primer factor y fue rechazado en el segundo, pasa antes de que se le avise de otro rechazo así: como mucho un mensaje en esta ventana, por muchos segundos factores que se rechacen, para que quien conozca la contraseña no pueda llenar el buzón de su titular. La bandeja de salida es el registro, así que una ventana más larga que mail.retentionS dura solo eso. Solo se envía mientras mail.signInAlerts esté activado."
   },
   "mail.expiryReminders|label": {
     "en": "a20d0db8172e755d",

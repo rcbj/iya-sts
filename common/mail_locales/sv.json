@@ -149,6 +149,11 @@
       "subject": "En inloggningsuppgift för ditt {{service}}-konto upphör snart att gälla",
       "text": "De här inloggningsuppgifterna för kontot {{username}} upphör snart att gälla: {{what}}.\n\nFörnya var och en innan den upphör att gälla, annars slutar den fungera. Där en rad nämner en sida i din portal loggar du in här:\n\n{{link}}\n\nDär den säger att du ska fråga din administratör kontaktar du den som hanterar ditt konto. Om du inte längre använder någon av dem kan du bortse från dess rad.\n",
       "html": "<p>De här inloggningsuppgifterna för kontot <strong>{{username}}</strong> upphör snart att gälla: {{what}}.</p><p>Förnya var och en innan den upphör att gälla, annars slutar den fungera. Där en rad nämner en sida i din portal <a href=\"{{link}}\">loggar du in i din portal</a>.</p><p>Där den säger att du ska fråga din administratör kontaktar du den som hanterar ditt konto. Om du inte längre använder någon av dem kan du bortse från dess rad.</p>"
+    },
+    "second-factor-refused": {
+      "subject": "En inloggning på ditt {{service}}-konto stoppades vid det andra steget",
+      "text": "Kl. {{when}} angav någon den första faktorn för kontot {{username}} och nekades sedan vid den andra: {{method}} kunde inte verifieras.\n\nOm det var du behöver du inte göra något. Om inte kan någon känna till ditt lösenord: byt det och granska dina senaste inloggningar:\n\n{{link}}\n",
+      "html": "<p>Kl. {{when}} angav någon den första faktorn för kontot <strong>{{username}}</strong> och nekades sedan vid den andra: {{method}} kunde inte verifieras.</p><p>Om det var du behöver du inte göra något. Om inte kan någon känna till ditt lösenord: byt det och <a href=\"{{link}}\">granska dina senaste inloggningar</a>.</p>"
     }
   },
   "layout": {

@@ -12952,16 +12952,16 @@
     "text": "Inloggningsvarningar"
   },
   "mail.signInAlerts|description": {
-    "en": "2b1f4ddc3568a493",
-    "text": "Meddela en person när en inloggning på kontot lyckas men verkar ovanlig – en enhet eller webbläsare, eller ett land, som personen aldrig har loggat in från, ett anonymiseringsnätverk som Tor, nekade lösenord strax innan, eller en risknivå på eller över mail.signInAlertLevel – med när, ungefär var, med vad och hur, och en länk till personens senaste inloggningar; och när lösenord nekas för kontot så många gånger som inloggningsgränsen tillåter (security.rateLimitPerIdentity under security.rateLimitWindowS), oavsett om någon sedan loggar in. Inget skickas medan säkerhetsmeddelanden är av eller ingen transport är konfigurerad."
+    "en": "3001eba0708b1817",
+    "text": "Meddela en person när en inloggning på deras konto lyckas men ser ovanlig ut – från ett land de aldrig loggat in från tidigare eller från en Tor-utgångsnod, oavsett risknivå; från en enhet eller webbläsare de inte använt tidigare, ett annat anonymiseringsnätverk, efter nekade lösenord eller med en risknivå som är ovanlig för kontot, från och med mail.signInAlertLevel – med när, ungefär var, med vad och hur, och en länk till deras senaste inloggningar; när lösenord nekas för deras konto så många gånger som inloggningsgränsen tillåter (security.rateLimitPerIdentity inom security.rateLimitWindowS), oavsett om någon sedan loggar in; och när en inloggning klarar sin första faktor och dess andra faktor nekas, högst en gång per mail.secondFactorAlertWindowS. Inget skickas medan säkerhetsmeddelanden är avstängda eller ingen transport är konfigurerad."
   },
   "mail.signInAlertLevel|label": {
     "en": "68c0f4fbb242ea3a",
     "text": "Nivå för inloggningsvarningar"
   },
   "mail.signInAlertLevel|description": {
-    "en": "edc21510e7997c0d",
-    "text": "Den lägsta risknivå en lyckad inloggning måste nå för att personen ska meddelas. På LOW meddelas en ny enhet eller ett nytt land oavsett poäng; på MEDIUM, standardvärdet, en inloggning som riskmotorn bedömer som ovanlig; på HIGH bara en som den bedömer mycket sannolikt inte är personens. En inloggning som ingen har tillräcklig historik för att bedöma meddelas bara för det den visar: ett anonymiseringsnätverk eller nekade lösenord."
+    "en": "ce157d34bc43daae",
+    "text": "Den lägsta risknivå en lyckad inloggning måste nå för att en ny enhet, ett annat anonymiseringsnätverk än Tor, nyss nekade lösenord eller en ovanlig risk ska meddelas personen. Vid LOW meddelas de oavsett poäng; vid MEDIUM, standardvärdet, när riskmotorn bedömer inloggningen som ovanlig; vid HIGH bara när den bedömer det som mycket sannolikt att det inte var personen. Ett land personen aldrig loggat in från och en Tor-utgångsnod meddelas på alla nivåer, även för en inloggning utan poäng; ett land är nytt först när personen har risk.minimumHistory inloggningar."
   },
   "mail.signInAlertWindowS|label": {
     "en": "4c8ef34d536096a7",
@@ -12970,6 +12970,14 @@
   "mail.signInAlertWindowS|description": {
     "en": "29547122992cacaf",
     "text": "Hur länge en typ av inloggningsvarning – en ny enhet, ett nytt land, ett anonymiseringsnätverk, nekade lösenord – meddelas en person högst en gång. Utkorgen är registret, så ett fönster längre än mail.retentionS varar bara så länge."
+  },
+  "mail.secondFactorAlertWindowS|label": {
+    "en": "650e98aa0dec11d0",
+    "text": "Varningsfönster för nekad andra faktor (sekunder)"
+  },
+  "mail.secondFactorAlertWindowS|description": {
+    "en": "d82cc19b62015c92",
+    "text": "Hur länge efter att en person har meddelats att en inloggning klarade sin första faktor och nekades vid den andra som ingen ytterligare sådan nekning meddelas: högst ett meddelande i detta fönster, oavsett hur många andra faktorer som nekas, så att den som känner till lösenordet inte kan fylla innehavarens brevlåda. Utkorgen är beviset, så ett fönster längre än mail.retentionS varar bara så länge. Skickas bara medan mail.signInAlerts är på."
   },
   "mail.expiryReminders|label": {
     "en": "a20d0db8172e755d",

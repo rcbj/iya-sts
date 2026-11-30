@@ -12952,16 +12952,16 @@
     "text": "Anmeldewarnungen"
   },
   "mail.signInAlerts|description": {
-    "en": "2b1f4ddc3568a493",
-    "text": "Eine Person benachrichtigen, wenn eine Anmeldung bei ihrem Konto gelingt und dabei ungewöhnlich wirkt – ein Gerät oder Browser oder ein Land, von dem aus sie sich noch nie angemeldet hat, ein Anonymisierungsnetz wie Tor, kurz zuvor abgelehnte Passwörter oder eine Risikostufe ab mail.signInAlertLevel – mit Zeitpunkt, ungefährem Ort, womit und wie, und einem Link zu ihren letzten Anmeldungen; und wenn für ihr Konto so oft Passwörter abgelehnt werden, wie das Anmeldelimit erlaubt (security.rateLimitPerIdentity in security.rateLimitWindowS), ob sich danach jemand anmeldet oder nicht. Nichts wird gesendet, solange Sicherheitshinweise aus sind oder kein Transport konfiguriert ist."
+    "en": "3001eba0708b1817",
+    "text": "Eine Person benachrichtigen, wenn eine Anmeldung bei ihrem Konto gelingt und dabei ungewöhnlich wirkt – aus einem Land, von dem aus sie sich noch nie angemeldet hat, oder über einen Tor-Exit, bei jeder Risikostufe; von einem Gerät oder Browser, den sie noch nie benutzt hat, über ein anderes Anonymisierungsnetz, nach abgelehnten Passwörtern oder mit einer für das Konto ungewöhnlichen Risikostufe, ab mail.signInAlertLevel – mit Zeitpunkt, ungefährem Ort, womit und wie, und einem Link zu ihren letzten Anmeldungen; wenn für ihr Konto so oft Passwörter abgelehnt werden, wie das Anmeldelimit erlaubt (security.rateLimitPerIdentity in security.rateLimitWindowS), ob sich danach jemand anmeldet oder nicht; und wenn eine Anmeldung den ersten Faktor besteht und ihr zweiter Faktor abgelehnt wird, höchstens einmal in mail.secondFactorAlertWindowS. Nichts wird gesendet, solange Sicherheitshinweise aus sind oder kein Transport konfiguriert ist."
   },
   "mail.signInAlertLevel|label": {
     "en": "68c0f4fbb242ea3a",
     "text": "Stufe der Anmeldewarnungen"
   },
   "mail.signInAlertLevel|description": {
-    "en": "edc21510e7997c0d",
-    "text": "Die niedrigste Risikostufe, die eine erfolgreiche Anmeldung erreichen muss, damit die Person benachrichtigt wird. Bei LOW wird ein neues Gerät oder Land unabhängig von der Bewertung gemeldet; bei MEDIUM, dem Standard, eine Anmeldung, die die Risikobewertung für ungewöhnlich hält; bei HIGH nur eine, die sie sehr wahrscheinlich nicht der Person zuschreibt. Eine Anmeldung, für die niemand genug Verlauf zur Bewertung hat, wird nur für das gemeldet, was sie zeigt: ein Anonymisierungsnetz oder abgelehnte Passwörter."
+    "en": "ce157d34bc43daae",
+    "text": "Die niedrigste Risikostufe, die eine erfolgreiche Anmeldung erreichen muss, damit ein neues Gerät, ein anderes Anonymisierungsnetz als Tor, kurz zuvor abgelehnte Passwörter oder ein ungewöhnliches Risiko der Person gemeldet werden. Bei LOW werden diese unabhängig von der Bewertung gemeldet; bei MEDIUM, dem Standard, wenn die Risikobewertung die Anmeldung für ungewöhnlich hält; bei HIGH nur, wenn sie sie sehr wahrscheinlich nicht der Person zuschreibt. Ein Land, von dem aus sich die Person noch nie angemeldet hat, und ein Tor-Exit werden bei jeder Stufe gemeldet, auch bei einer nicht bewerteten Anmeldung; ein Land ist erst neu, wenn die Person risk.minimumHistory Anmeldungen hat."
   },
   "mail.signInAlertWindowS|label": {
     "en": "4c8ef34d536096a7",
@@ -12970,6 +12970,14 @@
   "mail.signInAlertWindowS|description": {
     "en": "29547122992cacaf",
     "text": "Wie lange eine Art von Anmeldewarnung – ein neues Gerät, ein neues Land, ein Anonymisierungsnetz, abgelehnte Passwörter – einer Person höchstens einmal gemeldet wird. Der Postausgang ist der Nachweis, daher wirkt ein Fenster, das länger als mail.retentionS ist, nur so lange."
+  },
+  "mail.secondFactorAlertWindowS|label": {
+    "en": "650e98aa0dec11d0",
+    "text": "Zeitfenster der Warnungen bei abgelehntem zweitem Faktor (Sekunden)"
+  },
+  "mail.secondFactorAlertWindowS|description": {
+    "en": "d82cc19b62015c92",
+    "text": "Wie lange, nachdem einer Person gemeldet wurde, dass eine Anmeldung den ersten Faktor bestand und beim zweiten abgelehnt wurde, keine weitere solche Ablehnung gemeldet wird: höchstens eine Nachricht in diesem Fenster, egal wie viele zweite Faktoren abgelehnt werden, damit jemand, der das Passwort kennt, das Postfach des Inhabers nicht füllen kann. Der Postausgang ist der Nachweis, daher wirkt ein Fenster, das länger als mail.retentionS ist, nur so lange. Wird nur gesendet, solange mail.signInAlerts an ist."
   },
   "mail.expiryReminders|label": {
     "en": "a20d0db8172e755d",

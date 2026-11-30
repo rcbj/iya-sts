@@ -149,6 +149,11 @@
       "subject": "Anmeldedaten Ihres {{service}}-Kontos laufen bald ab",
       "text": "Diese Anmeldedaten des Kontos {{username}} laufen bald ab: {{what}}.\n\nErneuern Sie jede davon, bevor sie abläuft, sonst funktioniert sie nicht mehr. Wo eine Zeile eine Seite Ihres Portals nennt, melden Sie sich hier an:\n\n{{link}}\n\nWo sie Sie bittet, Ihren Administrator zu fragen, wenden Sie sich an die Person, die Ihr Konto verwaltet. Wenn Sie eine davon nicht mehr verwenden, können Sie ihre Zeile ignorieren.\n",
       "html": "<p>Diese Anmeldedaten des Kontos <strong>{{username}}</strong> laufen bald ab: {{what}}.</p><p>Erneuern Sie jede davon, bevor sie abläuft, sonst funktioniert sie nicht mehr. Wo eine Zeile eine Seite Ihres Portals nennt, <a href=\"{{link}}\">melden Sie sich bei Ihrem Portal an</a>.</p><p>Wo sie Sie bittet, Ihren Administrator zu fragen, wenden Sie sich an die Person, die Ihr Konto verwaltet. Wenn Sie eine davon nicht mehr verwenden, können Sie ihre Zeile ignorieren.</p>"
+    },
+    "second-factor-refused": {
+      "subject": "Eine Anmeldung bei Ihrem {{service}}-Konto wurde beim zweiten Schritt gestoppt",
+      "text": "Um {{when}} hat jemand den ersten Faktor des Kontos {{username}} angegeben und wurde dann beim zweiten abgewiesen: {{method}} wurde nicht bestätigt.\n\nWenn Sie das waren, ist nichts zu tun. Andernfalls kennt vielleicht jemand Ihr Passwort: Ändern Sie es und prüfen Sie Ihre letzten Anmeldungen:\n\n{{link}}\n",
+      "html": "<p>Um {{when}} hat jemand den ersten Faktor des Kontos <strong>{{username}}</strong> angegeben und wurde dann beim zweiten abgewiesen: {{method}} wurde nicht bestätigt.</p><p>Wenn Sie das waren, ist nichts zu tun. Andernfalls kennt vielleicht jemand Ihr Passwort: Ändern Sie es und <a href=\"{{link}}\">prüfen Sie Ihre letzten Anmeldungen</a>.</p>"
     }
   },
   "layout": {

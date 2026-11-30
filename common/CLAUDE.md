@@ -14528,6 +14528,12 @@ that queued it and swept by a CLUSTER scheduler job. It differs in two ways:
   `send()`'s `dedupWindowS` replaces `mail.dedupWindowS` for that message,
   `dedupAlso` names its other kinds, and `queuedWithin()` asks whether any
   row of the window carries a key — so the window is the cluster's.
+- **A refused second factor (ASVS 5.0.0 6.3.5, 2026-11-30)** is
+  `secondFactorRefused()`, the `second-factor-refused` template, asked by
+  `authn/authn.ts`'s `noteSecondFactorRefused()` (`authn/CLAUDE.md`). One
+  key, `second-factor`, whatever the factor, at most once in
+  `mail.secondFactorAlertWindowS`: the anti-flood bound is the outbox's, as
+  above. Behind the same switches as the sign-in alerts.
 - **Every other credential added or removed (#2163, ASVS 5.0.0 6.3.7)** is
   the `credential-changed` notice, `mail.credentialChangeNotices` (on). Two
   funnels feed `MailUses.credentialChanged()`, and between them every door:

@@ -389,12 +389,22 @@ configured.
 **An unusual sign-in, and a run of refused passwords** (#2162), are security
 notices too, `mail.signInAlerts`. A sign-in that succeeds looking unusual is
 told with when, roughly where, with what and how, and a link to the person's
-recent sign-ins. Unusual means a new device, a new country, an anonymising
-network, refused passwords just before, or a risk level at or above
-`mail.signInAlertLevel`. As many refused passwords as the sign-in limit allows
-are told whether or not anybody signs in. Each kind is told at most once in
-`mail.signInAlertWindowS`. See
+recent sign-ins. A new country or a Tor exit is told at any risk level. A new
+device, another anonymising network, refused passwords just before, or an
+unusual risk is told when the sign-in reaches `mail.signInAlertLevel`. As many
+refused passwords as the sign-in limit allows are told whether or not anybody
+signs in. Each kind is told at most once in `mail.signInAlertWindowS`. See
 [Risk scoring](risk-scoring.md#the-person-is-told-of-an-unusual-sign-in).
+
+**A refused second factor** is a security notice too, under the same switch.
+When a sign-in gets past its first factor and its second is refused (a wrong
+one-time code or recovery code, a passkey that did not verify, a wrong
+password after a wallet, a wrong emailed code or link, or a wallet holding
+somebody else's credential), the person is told when and which factor. At most
+one such message goes in `mail.secondFactorAlertWindowS` (an hour by default,
+per realm), however many are refused, so somebody who knows the password
+cannot fill the mailbox. The sign-in's answer is the same whether a message
+was sent or not.
 
 **A credential that expires soon** (#2247) is a security notice too,
 `mail.expiryReminders` (on by default, per realm). A person is reminded

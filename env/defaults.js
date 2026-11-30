@@ -1865,6 +1865,7 @@ var config = {
     signInAlerts: true,                                                         // Sign-in alerts
     signInAlertLevel: "MEDIUM",                                                 // Sign-in alert level
     signInAlertWindowS: 86400,                                                  // Sign-in alert window (seconds)
+    secondFactorAlertWindowS: 3600,                                             // Refused second factor alert window (seconds)
     expiryReminders: true,                                                      // Credential expiry reminders
     expiryReminderDays: "30,7,1",                                               // Credential expiry reminder days
     expiryReminderKinds: "certificate,piv,smime,tls-client,signin-certificate"  // Credentials an expiry reminder names

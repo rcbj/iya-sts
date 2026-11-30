@@ -299,6 +299,27 @@ const BUILT_IN: TemplateSpec[] = [
           'guess your password: sign in, <a href="{{link}}">review your ' +
           'recent sign-ins</a>, and change your password if it might be ' +
           'known.</p>' },
+  // ASVS 5.0.0 6.3.5 (rcbj, 2026-11-30): a sign-in that got past its first
+  // factor and was refused at the second. At most one in
+  // `mail.secondFactorAlertWindowS` (`mail_uses.ts`'s
+  // `secondFactorRefused()`).
+  { id: 'second-factor-refused', category: 'security',
+    title: 'A second factor was refused on your account',
+    values: ['username', 'when', 'method'],
+    links: ['link'],
+    subject: 'A sign-in to your {{service}} account was stopped at its ' +
+             'second step',
+    text: 'At {{when}} somebody gave the first factor of the account ' +
+          '{{username}} and was then refused at the second: {{method}} ' +
+          'did not verify.\n\nIf this was you, there is nothing ' +
+          'to do. If it was not, somebody may know your password: change ' +
+          'it, and review your recent sign-ins:\n\n{{link}}\n',
+    html: '<p>At {{when}} somebody gave the first factor of the account ' +
+          '<strong>{{username}}</strong> and was then refused at the ' +
+          'second: {{method}} did not verify.</p><p>If this ' +
+          'was you, there is nothing to do. If it was not, somebody may ' +
+          'know your password: change it, and <a href="{{link}}">review ' +
+          'your recent sign-ins</a>.</p>' },
   { id: 'address-changed', category: 'security',
     title: 'Your address was changed',
     values: ['username', 'when', 'address'],

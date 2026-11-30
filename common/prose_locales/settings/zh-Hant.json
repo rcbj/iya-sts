@@ -12952,16 +12952,16 @@
     "text": "登入提醒"
   },
   "mail.signInAlerts|description": {
-    "en": "2b1f4ddc3568a493",
-    "text": "當某人帳戶的一次登入成功但看起來異常時通知此人——此人從未用過的裝置或瀏覽器、從未登入過的國家、Tor 等匿名網路、此前剛被拒絕的密碼，或風險等級達到或超過 mail.signInAlertLevel——並說明時間、大致地點、使用的裝置與方式，附上其最近登入紀錄的連結；當其帳戶的密碼被拒絕的次數達到登入限制（security.rateLimitWindowS 內 security.rateLimitPerIdentity 次）時也會通知，無論之後是否有人登入。在安全通知關閉或未設定傳輸方式時不傳送任何郵件。"
+    "en": "3001eba0708b1817",
+    "text": "當某人的帳戶登入成功但看起來異常時通知此人——來自其從未登入過的國家或 Tor 出口節點，無論風險等級為何；來自其從未使用過的裝置或瀏覽器、其他匿名網路、在密碼遭拒之後，或風險等級對該帳戶而言異常，達到或高於 mail.signInAlertLevel——並附上時間、大致地點、使用什麼以及如何登入，以及指向其最近登入的連結；當其帳戶的密碼遭拒次數達到登入限制所允許的次數時（security.rateLimitWindowS 內的 security.rateLimitPerIdentity），無論之後是否有人登入；以及當某次登入通過了第一個因素而其第二個因素遭拒時，每個 mail.secondFactorAlertWindowS 內最多一次。安全通知關閉或未設定傳輸方式時不傳送任何內容。"
   },
   "mail.signInAlertLevel|label": {
     "en": "68c0f4fbb242ea3a",
     "text": "登入提醒等級"
   },
   "mail.signInAlertLevel|description": {
-    "en": "edc21510e7997c0d",
-    "text": "成功登入需達到的最低風險等級，才會通知此人。LOW 時，新裝置或新國家無論評分都會通知；MEDIUM（預設）時，通知風險引擎認為異常的登入；HIGH 時，僅通知它認為極可能不是本人的登入。歷史不足以評分的登入只會因其表現出的情況而通知：匿名網路或被拒絕的密碼。"
+    "en": "ce157d34bc43daae",
+    "text": "成功登入必須達到的最低風險等級，達到後才會就新裝置、Tor 以外的匿名網路、剛剛遭拒的密碼或異常風險通知此人。為 LOW 時，無論分數如何都會通知；為 MEDIUM（預設值）時，在風險引擎認為登入異常時通知；為 HIGH 時，僅在其認為很可能不是此人時通知。此人從未登入過的國家和 Tor 出口節點在任何等級都會通知，包括未評分的登入；只有當此人已有 risk.minimumHistory 次登入時，國家才算新的。"
   },
   "mail.signInAlertWindowS|label": {
     "en": "4c8ef34d536096a7",
@@ -12970,6 +12970,14 @@
   "mail.signInAlertWindowS|description": {
     "en": "29547122992cacaf",
     "text": "同一類登入提醒——新裝置、新國家、匿名網路、被拒絕的密碼——在多長時間內最多通知此人一次。寄件匣即為紀錄，因此長於 mail.retentionS 的窗口實際只持續那麼久。"
+  },
+  "mail.secondFactorAlertWindowS|label": {
+    "en": "650e98aa0dec11d0",
+    "text": "第二因素遭拒警示時間窗（秒）"
+  },
+  "mail.secondFactorAlertWindowS|description": {
+    "en": "d82cc19b62015c92",
+    "text": "在通知某人某次登入通過了第一個因素但在第二個因素處遭拒之後，要過多久才會再通知此類拒絕：此時間窗內最多一封郵件，無論有多少第二因素遭拒，以免知道密碼的人塞滿帳戶擁有者的信箱。寄件匣即為紀錄，因此長於 mail.retentionS 的時間窗也只持續那麼久。僅在 mail.signInAlerts 開啟時傳送。"
   },
   "mail.expiryReminders|label": {
     "en": "a20d0db8172e755d",

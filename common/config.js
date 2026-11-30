@@ -23272,28 +23272,35 @@ const SETTINGS = [
     env: 'STS_MAIL_SIGN_IN_ALERTS', type: 'bool', dflt: true,
     runtime: true,
     description: 'Tell a person when a sign-in to their account succeeds ' +
-                 'looking unusual — a device or browser, or a country, ' +
-                 'they have not signed in from before, an anonymising ' +
-                 'network such as Tor, refused passwords just before, or a ' +
-                 'risk level at or above mail.signInAlertLevel — with when, ' +
-                 'roughly where, with what and how, and a link to their ' +
-                 'recent sign-ins; and when passwords are refused for their ' +
-                 'account as many times as the sign-in limit allows ' +
-                 '(security.rateLimitPerIdentity in ' +
-                 'security.rateLimitWindowS), whether or not anybody then ' +
-                 'signs in. Nothing is sent while security notices are off ' +
-                 'or no transport is configured.' },
+                 'looking unusual — from a country they have not signed ' +
+                 'in from before or a Tor exit, at any risk level; from a ' +
+                 'device or browser they have not used before, another ' +
+                 'anonymising network, after refused passwords, or at a ' +
+                 'risk level unusual for the account, at or above ' +
+                 'mail.signInAlertLevel — with when, roughly where, with ' +
+                 'what and how, and a link to their recent sign-ins; when ' +
+                 'passwords are refused for their account as many times ' +
+                 'as the sign-in limit allows (security.rateLimitPerIdentity ' +
+                 'in security.rateLimitWindowS), whether or not anybody ' +
+                 'then signs in; and when a sign-in gets past its first ' +
+                 'factor and its second factor is refused, at most once in ' +
+                 'mail.secondFactorAlertWindowS. Nothing is sent while ' +
+                 'security notices are off or no transport is configured.' },
   { key: 'mail.signInAlertLevel', group: 'Mail',
     label: 'Sign-in alert level',
     env: 'STS_MAIL_SIGN_IN_ALERT_LEVEL', type: 'enum',
     enumValues: ['LOW', 'MEDIUM', 'HIGH'], dflt: 'MEDIUM', runtime: true,
-    description: 'The lowest risk level a successful sign-in must reach to ' +
-                 'be told to the person. At LOW a new device or country is ' +
-                 'told whatever its score; at MEDIUM, the default, a sign-in ' +
-                 'the risk engine thinks unusual; at HIGH only a sign-in it ' +
-                 'thinks very likely not the person\'s. A sign-in nobody ' +
-                 'has history enough to score is told only for what it ' +
-                 'shows, an anonymising network or refused passwords.' },
+    description: 'The lowest risk level a successful sign-in must reach ' +
+                 'for a new device, an anonymising network other than ' +
+                 'Tor, refused passwords just before or an unusual risk ' +
+                 'to be told to the person. At LOW those are told ' +
+                 'whatever the score; at MEDIUM, the default, when the ' +
+                 'risk engine thinks the sign-in unusual; at HIGH only ' +
+                 'when it thinks it very likely not the person\'s. A ' +
+                 'country the person has not signed in from before, and a ' +
+                 'Tor exit, are told at any level, an unscored sign-in ' +
+                 'included; a country is new only once the person has ' +
+                 'risk.minimumHistory sign-ins.' },
   { key: 'mail.signInAlertWindowS', group: 'Mail',
     label: 'Sign-in alert window (seconds)',
     env: 'STS_MAIL_SIGN_IN_ALERT_WINDOW_S', type: 'int', dflt: 86400,
@@ -23302,6 +23309,23 @@ const SETTINGS = [
                  'country, an anonymising network, refused passwords — is ' +
                  'told at most once to a person. The outbox is the record, ' +
                  'so a window longer than mail.retentionS is that long.' },
+  // ASVS 5.0.0 6.3.5 (rcbj, 2026-11-30): `common/mail_uses.ts`'s
+  // secondFactorRefused(), asked by `authn/authn.ts` and
+  // `authn/email_factor.ts` when a second factor is refused. The bound is
+  // what stops somebody holding a password from filling its owner's
+  // mailbox at the second-factor screen.
+  { key: 'mail.secondFactorAlertWindowS', group: 'Mail',
+    label: 'Refused second factor alert window (seconds)',
+    env: 'STS_MAIL_SECOND_FACTOR_ALERT_WINDOW_S', type: 'int', dflt: 3600,
+    min: 60, max: 2592000, runtime: true,
+    description: 'How long after a person is told that a sign-in got past ' +
+                 'its first factor and was refused at the second before ' +
+                 'another such refusal is told to them: at most one ' +
+                 'message in this window, however many second factors ' +
+                 'are refused, so a person who knows the password cannot ' +
+                 'fill its owner\'s mailbox. The outbox is the record, so ' +
+                 'a window longer than mail.retentionS is that long. Sent ' +
+                 'only while mail.signInAlerts is on.' },
   // #2247 (ASVS 5.0.0 6.4.5): `common/credential_expiry.ts`'s reminder job,
   // through `common/mail_uses.ts`'s credentialsExpiring().
   { key: 'mail.expiryReminders', group: 'Mail',
