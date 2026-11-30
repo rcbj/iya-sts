@@ -84,6 +84,7 @@ import helpers = require('./helpers');
 import config = require('./config');
 import errorCodes = require('./error_codes');
 import InstanceSlot = require('./instance_slot');
+import crypto = require('./crypto');
 
 type Json = any;
 
@@ -108,6 +109,13 @@ const KEK_AGE_JOB = 'keys.kek-age';
 const KEK_AGE_KEY = 'current';
 const HOUR_MS = 3600000;
 const DAY_MS = 86400000;
+// THE AGE JOB'S DUE DATE IS SPREAD BY UP TO THREE DAYS PER CELL AND REALM
+// (the review of #2347). Two cells that first saw one multi-region key on
+// the same day would otherwise both find it due on the same day, and an AWS
+// on-demand rotation is asynchronous: the second asks ListKeyRotations
+// minutes after the first started and sees nothing finished. A fixed hash
+// of the cell and realm, so a cell's due day never moves between runs.
+const KEK_JITTER_MAX_MS = 72 * HOUR_MS;
 // How many rows of each table one pass re-seals per DEK. A pass that leaves
 // rows behind is followed by the next, an hour later; the bound keeps one
 // pass from holding a database connection for minutes.
@@ -889,34 +897,60 @@ class DataKeyRotation {
                         'time; the clock starts now' };
     }
     const age = at - Number(seen.seenAt);
-    if (!(age >= days * DAY_MS)) {
+    const jitter = this.kekDueJitterMs();
+    if (!(age >= days * DAY_MS + jitter)) {
       log.debug("Leaving DataKeyRotation.kekAge(). Not due.");
       return { rotated: false, refused: false,
                summary: 'the key-encryption key has not reached ' +
                         'keys.kekMaxAgeDays' };
     }
     // ANY ROTATION RESTARTS THE CLOCK (2026-11-30). Before rotating, ask
-    // the key management service when the key's current material was made.
-    // Another cell may have rotated it (an AWS multi-region key rotates
-    // through its primary, and the key id — so the fingerprint — does not
-    // change), or the KMS's own schedule, or an operator. Younger than the
-    // age: restart the clock from then, rotate nothing, log nothing. A read
-    // that fails is logged and the rotation goes ahead as due.
-    let last: number | null = null;
-    if (typeof ks.kekLastRotated === 'function') {
-      try {
-        last = await ks.kekLastRotated();
-      } catch (e) {
-        log.warn(errorCodes.tag('STS-KEYS-0221') + 'keys: the key ' +
-                 'management service did not say when the key-encryption ' +
-                 'key was last rotated (' +
-                 ((e && (e as Error).message) || String(e)) + '); it is ' +
-                 'treated as due.');
-        last = null;
+    // the key management service what it knows: when the key's current
+    // material was made (another cell's rotation — an AWS multi-region key
+    // rotates through its primary and its id, so the fingerprint, never
+    // changes — the KMS's own schedule, an operator's), whether a rotation
+    // is still under way (AWS's on-demand rotation is asynchronous, and
+    // ListKeyRotations lists only finished ones), and whether the KMS
+    // rotates the key itself no less often than keys.kekMaxAgeDays. A
+    // read that fails is logged and the rotation goes ahead as due.
+    let facts: Json = { last: null, inProgressSince: null,
+                        scheduleDays: null, scheduleError: '' };
+    try {
+      if (typeof ks.kekRotationFacts === 'function') {
+        facts = (await ks.kekRotationFacts()) || facts;
+      } else if (typeof ks.kekLastRotated === 'function') {
+        facts = Object.assign({}, facts,
+                              { last: await ks.kekLastRotated() });
       }
+    } catch (e) {
+      log.warn(errorCodes.tag('STS-KEYS-0221') + 'keys: the key ' +
+               'management service did not say when the key-encryption ' +
+               'key was last rotated (' +
+               ((e && (e as Error).message) || String(e)) + '); it is ' +
+               'treated as due.');
     }
-    if (typeof last === 'number' && Number.isFinite(last) &&
-        at - last < days * DAY_MS) {
+    const instant = function (v: Json): number | null {
+      return typeof v === 'number' && Number.isFinite(v) ? v : null;
+    };
+    const last = instant(facts.last);
+    const started = instant(facts.inProgressSince);
+    if (facts.scheduleError) {
+      log.warn(errorCodes.tag('STS-KEYS-0222') + 'keys: the key ' +
+               'management service did not say whether it rotates the ' +
+               'key-encryption key on its own (' + facts.scheduleError +
+               '); it is treated as not doing so.');
+    }
+    if (started !== null) {
+      const since = Math.min(started, at);
+      store.set(KEK_AGE_KEY, { fingerprint: fingerprint, seenAt: since });
+      log.debug("Leaving DataKeyRotation.kekAge(). Rotation in progress.");
+      return { rotated: false, refused: false, inProgress: true,
+               summary: 'a rotation of the key-encryption key has been in ' +
+                        'progress in its key management service since ' +
+                        new Date(since).toISOString() + '; the clock ' +
+                        'starts from then' };
+    }
+    if (last !== null && at - last < days * DAY_MS) {
       const since = Math.min(last, at);
       store.set(KEK_AGE_KEY, { fingerprint: fingerprint, seenAt: since });
       log.debug("Leaving DataKeyRotation.kekAge(). Rotated elsewhere.");
@@ -925,6 +959,23 @@ class DataKeyRotation {
                         'management service at ' +
                         new Date(since).toISOString() + '; the clock ' +
                         'starts from then' };
+    }
+    const scheduleDays = instant(facts.scheduleDays);
+    if (scheduleDays !== null && scheduleDays > 0 && scheduleDays <= days) {
+      // The KMS rotates the key itself, no less often than asked: leave it
+      // to the KMS rather than racing its schedule (two rotations a few days
+      // apart, and on AWS a capped on-demand rotation spent). The clock is
+      // restarted from the last rotation, so the next run asks again.
+      const since = last !== null ? Math.min(last, at) : at;
+      store.set(KEK_AGE_KEY, { fingerprint: fingerprint, seenAt: since });
+      log.debug("Leaving DataKeyRotation.kekAge(). Left to the KMS.");
+      return { rotated: false, refused: false, leftToProvider: true,
+               summary: 'the key management service rotates the ' +
+                        'key-encryption key itself every ' +
+                        Math.round(scheduleDays) + ' day(s), no longer ' +
+                        'than keys.kekMaxAgeDays; rotation is left to it' +
+                        (last !== null ? ' (last rotated ' +
+                         new Date(last).toISOString() + ')' : '') };
     }
     const refused = {
       rotated: false, refused: true,
@@ -969,10 +1020,51 @@ class DataKeyRotation {
       next = String(seen.fingerprint || '');
     }
     store.set(KEK_AGE_KEY, { fingerprint: next, seenAt: at });
+    if (done.inProgress) {
+      // Another cell's or node's rotation is still running (AWS's
+      // ConflictException): that is the rotation, so the clock restarts
+      // and nothing is logged.
+      log.debug("Leaving DataKeyRotation.kekAge(). Already rotating.");
+      return { rotated: false, refused: false, inProgress: true,
+               summary: 'the key-encryption key is already being rotated ' +
+                        'in its key management service; the clock starts ' +
+                        'now' };
+    }
     log.debug("Leaving DataKeyRotation.kekAge(). Rotated.");
     return { rotated: true, refused: false,
              summary: 'the key-encryption key was rotated' +
                       (done.version ? ' to version ' + done.version : '') };
+  }
+
+  /**
+   * How far past keys.kekMaxAgeDays this cell and realm's age job waits:
+   * 0 to 72 hours, fixed by a SHA-256 of the cell's id (`cells.id`, empty
+   * in a single-cell deployment) and the realm's, so cells sharing one key
+   * are not all due on the same day (the review of #2347).
+   *
+   * @returns the delay in milliseconds
+   */
+  kekDueJitterMs(): number {
+    const { log, config, realms } = this.deps;
+    log.debug("Entering DataKeyRotation.kekDueJitterMs().");
+    let cell = '';
+    let realm = '';
+    try {
+      cell = String(config.value('cells.id') || '');
+      const r = realms();
+      realm = r && typeof r.currentId === 'function' ?
+        String(r.currentId() || '') : '';
+    } catch (e) {
+      // A missing setting or realm table is "no cell, default realm".
+      log.debug("Caught in DataKeyRotation.kekDueJitterMs(): " +
+                ((e && (e as Error).message) || e));
+    }
+    const hex = String(crypto.digest('sha256',
+      Buffer.from('sts kek-age jitter\n' + cell + '\n' + realm, 'utf8'),
+      'hex'));
+    const out = parseInt(hex.slice(0, 8), 16) % (KEK_JITTER_MAX_MS + 1);
+    log.debug("Leaving DataKeyRotation.kekDueJitterMs().");
+    return out;
   }
 
   /**

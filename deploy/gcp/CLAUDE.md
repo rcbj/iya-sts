@@ -338,12 +338,19 @@ no IAM administration role, so `environment/` cannot make the grant:
   **Before rotating, the job reads the primary version's `createTime`**
   (`getCryptoKey`, which the viewer role above already allows), so a
   rotation by `kek_rotation_period`, by another environment's nodes or by an
-  operator restarts its clock instead of being followed by a second one. Custom because no predefined role is narrower than
+  operator restarts its clock instead of being followed by a second one.
+  **And it reads the key's own schedule** (`rotationPeriod` while
+  `nextRotationTime` is set, the same read): with `kek_rotation_period` no
+  longer than `keys.kekMaxAgeDays` (a year each by default) it leaves
+  rotation to Cloud KMS and never makes a version itself. **The custom role
+  is defined whatever `kek_rotation_grant` says** (the review of #2347): a
+  deleted role id is reserved for about a week, so making and destroying it
+  with the toggle failed `true -> false -> true`. Only the binding follows
+  the toggle. Custom because no predefined role is narrower than
   `roles/cloudkms.admin`, which also destroys versions. **What
   `cryptoKeys.update` gives beyond the rotation**: the key's rotation period,
   labels and which existing version is primary. None disables or destroys a
-  version, so nothing sealed becomes unreadable. `false` withdraws it; set
-  `STS_KEYS_KEK_MAX_AGE_DAYS=0` on the environments with it.
+  version, so nothing sealed becomes unreadable. `false` withdraws the binding; the role stays.
 
 Nothing project-wide; the GCP cells' accounts get nothing. An environment on
 `secret` holds the two roles on a key it never calls, because the deployer

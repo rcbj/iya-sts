@@ -144,7 +144,8 @@ function childMain() {
         });
         return reply(200, { data: { name: m[2], type: k.type,
                                     latest_version: k.versions.length,
-                                    keys: made } });
+                                    keys: made,
+                                    auto_rotate_period: k.autoRotate || 0 } });
       }
       const ad = json.associated_data
         ? Buffer.from(json.associated_data, 'base64') : null;
@@ -204,6 +205,7 @@ function childMain() {
   // us-east-1, and `rotations` is what ListKeyRotations answers (section M).
   const kms = { key: nodeCrypto.randomBytes(32), spec: 'SYMMETRIC_DEFAULT',
                 calls: [], empty: {}, replica: false, rotations: [],
+                status: {}, statusError: false, conflict: false,
                 created: new Date(Date.UTC(2020, 0, 1)) };
   function cmd(name) {
     return function (input) { this.name = name; this.input = input; };
@@ -213,6 +215,19 @@ function childMain() {
       const region = (opts && opts.region) || '';
       this.send = async function (c) {
         kms.calls.push({ name: c.name, input: c.input, region: region });
+        if (c.name === 'GetKeyRotationStatus') {
+          if (kms.statusError) {
+            const se = new Error('User is not authorized');
+            se.name = 'AccessDeniedException';
+            throw se;
+          }
+          return kms.status;
+        }
+        if (c.name === 'RotateKeyOnDemand' && kms.conflict) {
+          const ce = new Error('a rotation is in progress');
+          ce.name = 'ConflictException';
+          throw ce;
+        }
         if (c.name === 'ListKeyRotations') {
           const page = c.input.Marker ? kms.rotations.slice(1) :
             kms.rotations.slice(0, 1);
@@ -275,7 +290,7 @@ function childMain() {
   const KEY_NAME = 'projects/p/locations/global/keyRings/r/cryptoKeys/dek';
   const gkms = { versions: [nodeCrypto.randomBytes(32)], primary: 1,
                  purpose: 'ENCRYPT_DECRYPT', calls: [], empty: {},
-                 made: [Math.floor(Date.now() / 1000)] };
+                 made: [Math.floor(Date.now() / 1000)], period: 0 };
   const fakeGcpKms = {
     KeyManagementServiceClient: function () {
       this.getCryptoKey = async function (r) {
@@ -288,7 +303,13 @@ function childMain() {
                              // A protobuf Timestamp, seconds as a string.
                              createTime: { seconds: String(
                                gkms.made[gkms.primary - 1] || 0),
-                                           nanos: 500000000 } } }];
+                                           nanos: 500000000 } },
+                  // The key's own schedule, when the case sets one.
+                  rotationPeriod: gkms.period ?
+                    { seconds: String(gkms.period), nanos: 0 } : null,
+                  nextRotationTime: gkms.period ?
+                    { seconds: String(Math.floor(Date.now() / 1000) +
+                                      gkms.period), nanos: 0 } : null }];
       };
       this.encrypt = async function (r) {
         gkms.calls.push({ op: 'encrypt', r: r });
@@ -339,7 +360,8 @@ function childMain() {
   // `noVersion` drops the version from getKey(), and `leadingZero` answers
   // `n` with a leading zero byte, as Key Vault does (section L).
   const akv = { type: 'RSA', bits: 3072, versions: [], calls: [], empty: {},
-                noVersion: false, leadingZero: false };
+                noVersion: false, leadingZero: false, policy: null,
+                policyError: false };
   const NOTHING = new Uint8Array(0);
   function akvVersion() {
     const v = 'v' + nodeCrypto.randomBytes(6).toString('hex');
@@ -364,6 +386,16 @@ function childMain() {
         akvVersion();
         return { name: name, properties: {
           version: akv.versions[akv.versions.length - 1].id } };
+      };
+      this.getKeyRotationPolicy = async function (name) {
+        akv.calls.push({ op: 'getKeyRotationPolicy', vault: vault,
+                         name: name });
+        if (akv.policyError) {
+          const pe = new Error('Forbidden');
+          pe.code = 'Forbidden';
+          throw pe;
+        }
+        return akv.policy || { lifetimeActions: [] };
       };
       this.getKey = async function (name) {
         akv.calls.push({ op: 'getKey', vault: vault, name: name });
@@ -586,6 +618,15 @@ function childMain() {
     note(tLast === Date.parse(tKey.made[tKey.made.length - 1]),
          'M1. Transit: the last rotation is the latest version\'s ' +
          'creation time', String(tLast) + ' ' + JSON.stringify(tKey.made));
+    // M8 (the review of #2347): Transit's own schedule, auto_rotate_period.
+    const tNone = await keystore.kekRotationFacts();
+    tKey.autoRotate = 30 * 86400;
+    const tSched = await keystore.kekRotationFacts();
+    tKey.autoRotate = 0;
+    note(tNone.scheduleDays === null && tSched.scheduleDays === 30 &&
+         tSched.last === tLast && tSched.inProgressSince === null,
+         'M8. Transit: auto_rotate_period is the key\'s own schedule, and ' +
+         'none when 0', JSON.stringify({ none: tNone, set: tSched }));
     await restart();
     note(keystore.open(v1, 'minted-rows') === 'alpha',
          'K2. and after a restart the values open');
@@ -694,6 +735,52 @@ function childMain() {
     note(repCreated === kms.created.getTime(),
          'M5b. AWS KMS: a replica never rotated was last made at the ' +
          'PRIMARY\'s creation, not the replica\'s', String(repCreated));
+    // M9-M11 (the review of #2347): GetKeyRotationStatus, asked of the
+    // primary: an on-demand rotation in progress and AWS's own schedule; a
+    // ConflictException is a rotation in progress; a status that cannot be
+    // read is reported beside a last rotation that can.
+    const started9 = new Date(Date.UTC(2026, 10, 29, 12));
+    kms.status = { KeyRotationEnabled: true, RotationPeriodInDays: 365,
+                   OnDemandRotationStartDate: started9 };
+    const before9 = kms.calls.length;
+    const awsFacts = await keystore.kekRotationFacts();
+    const status9 = kms.calls.slice(before9).filter(function (c) {
+      return c.name === 'GetKeyRotationStatus';
+    });
+    note(awsFacts.inProgressSince === started9.getTime() &&
+         awsFacts.scheduleDays === 365 &&
+         awsFacts.last === kms.created.getTime() &&
+         status9.length === 1 &&
+         status9[0].input.KeyId === 'arn:aws:kms:us-east-1:1:key/mrk-1' &&
+         status9[0].region === 'us-east-1',
+         'M9. AWS KMS: an on-demand rotation in progress and AWS\'s own ' +
+         'schedule, from GetKeyRotationStatus asked of the PRIMARY',
+         JSON.stringify({ facts: awsFacts, calls: status9 }));
+    kms.status = { KeyRotationEnabled: false };
+    const off9 = await keystore.kekRotationFacts();
+    note(off9.scheduleDays === null && off9.inProgressSince === null,
+         'M9b. AWS KMS: no schedule while KeyRotationEnabled is false',
+         JSON.stringify(off9));
+    kms.conflict = true;
+    const before10 = kms.calls.length;
+    const conflictRot = await keystore.rotateKek();
+    kms.conflict = false;
+    note(conflictRot.ok === true && conflictRot.inProgress === true &&
+         conflictRot.rewrapped === 0 &&
+         kms.calls.slice(before10).some(function (c) {
+           return c.name === 'RotateKeyOnDemand';
+         }),
+         'M10. AWS KMS: ConflictException is a rotation already in ' +
+         'progress, never a failure', JSON.stringify(conflictRot));
+    kms.statusError = true;
+    const err11 = await keystore.kekRotationFacts();
+    kms.statusError = false;
+    kms.status = {};
+    note(/GetKeyRotationStatus: AccessDeniedException/.test(
+           err11.scheduleError) && err11.last === kms.created.getTime() &&
+         err11.scheduleDays === null,
+         'M11. AWS KMS: a status that cannot be read is reported, and the ' +
+         'last rotation still answers', JSON.stringify(err11));
     kms.replica = false;
     // A wrapped data key moved onto another realm's row: its AAD names the
     // realm, so the KMS refuses it and the start stops.
@@ -791,6 +878,15 @@ function childMain() {
     note(gLast === gkms.made[2] * 1000 + 500,
          'M6. Cloud KMS: the last rotation is the primary version\'s ' +
          'createTime', String(gLast));
+    const gNone = await keystore.kekRotationFacts();
+    gkms.period = 90 * 86400;
+    const gSched = await keystore.kekRotationFacts();
+    gkms.period = 0;
+    note(gNone.scheduleDays === null && gSched.scheduleDays === 90 &&
+         gSched.last === gLast,
+         'M12. Cloud KMS: rotationPeriod, while nextRotationTime is set, is ' +
+         'the key\'s own schedule', JSON.stringify({ none: gNone,
+                                                      set: gSched }));
     const gMoved = await movedRefusal();
     note(/STS-KEYS-0091/.test(gMoved),
          'G6. a wrapped key moved to another realm\'s row is refused by the ' +
@@ -848,6 +944,26 @@ function childMain() {
     note(hLast === akv.versions[akv.versions.length - 1].made.getTime(),
          'M7. Key Vault: the last rotation is the current version\'s ' +
          'createdOn', String(hLast));
+    akv.policy = { lifetimeActions: [
+      { action: 'Notify', timeBeforeExpiry: 'P30D' },
+      { action: 'Rotate', timeAfterCreate: 'P90D' }] };
+    const hAfter = await keystore.kekRotationFacts();
+    akv.policy = { expiresIn: 'P1Y', lifetimeActions: [
+      { action: 'Rotate', timeBeforeExpiry: 'P30D' }] };
+    const hBefore = await keystore.kekRotationFacts();
+    akv.policy = null;
+    akv.policyError = true;
+    const hErr = await keystore.kekRotationFacts();
+    akv.policyError = false;
+    const hNone = await keystore.kekRotationFacts();
+    note(hAfter.scheduleDays === 90 && hBefore.scheduleDays === 335 &&
+         /getKeyRotationPolicy: Forbidden/.test(hErr.scheduleError) &&
+         hErr.last === hLast && hNone.scheduleDays === null,
+         'M13. Key Vault: the rotation policy\'s Rotate action (after ' +
+         'creation, or before expiry) is the key\'s own schedule; a policy ' +
+         'that cannot be read is reported',
+         JSON.stringify({ after: hAfter, before: hBefore, err: hErr,
+                          none: hNone }));
     await restart();
     note(keystore.open(h1, 'minted-rows') === 'eta',
          'K6. and after a restart the values open');

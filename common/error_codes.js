@@ -4239,6 +4239,14 @@ const CODES = [
       'due and rotated; a rotation made elsewhere may therefore be ' +
       'followed by a second one.',
     spec: 'a warning log line; the rotation goes ahead' },
+  { code: 'STS-KEYS-0222',
+    summary: 'The keys.kek-age job asked the key management service ' +
+      'whether it rotates the key-encryption key on its own schedule ' +
+      '(AWS GetKeyRotationStatus, Key Vault\'s key rotation policy) and got ' +
+      'no answer, commonly because the identity this service runs as may ' +
+      'not read it. The schedule is treated as absent: a key that is due is ' +
+      'rotated by this service.',
+    spec: 'a warning log line; the job goes on without the schedule' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +

@@ -386,6 +386,35 @@ permission it needs (each deployment here already grants it):
 If the service does not answer, the job logs `STS-KEYS-0221` and rotates as
 due.
 
+**The job never rotates on top of another rotation:**
+
+* **A rotation already under way counts.** An AWS on-demand rotation runs
+  for a while after it is asked for, and `ListKeyRotations` lists only
+  finished ones. The job also asks `GetKeyRotationStatus`. If its
+  `OnDemandRotationStartDate` is set, the clock restarts from that date and
+  nothing is rotated. A `RotateKeyOnDemand` answered `ConflictException` is
+  treated the same way, not as a failure.
+* **A key the service rotates on its own schedule is left to it.** If the key
+  service rotates the key at least as often as `keys.kekMaxAgeDays`, the job
+  does not rotate. It restarts its clock from the last rotation, and its
+  summary says the key is left to the service. The schedules it reads:
+
+  | Provider | The service's own schedule | Permission |
+  |---|---|---|
+  | Vault Transit | `auto_rotate_period` on the key | `read` on `<mount>/keys/<name>` |
+  | AWS KMS | `KeyRotationEnabled` and `RotationPeriodInDays` from `GetKeyRotationStatus` | `kms:GetKeyRotationStatus` on the primary key |
+  | Cloud KMS | the key's `rotationPeriod`, while `nextRotationTime` is set | `roles/cloudkms.viewer` on the key |
+  | Azure Key Vault | the key rotation policy's `Rotate` action | `Microsoft.KeyVault/vaults/keyrotationpolicies/read` on the key |
+
+  If the schedule cannot be read, the job logs `STS-KEYS-0222` and carries on
+  as if there were none. The AWS, GCP and Azure deployments in this
+  repository rotate their keys yearly on the service's own schedule, which
+  matches the default of 365 days. So by default the job leaves those keys to
+  the key service and rotates only when you set a longer age.
+* **Each cell waits a little longer.** A cell's due date is the age plus 0 to
+  72 hours, fixed by its cell and realm, so cells that share one key are not
+  due on the same day.
+
 **An AWS multi-region replica is rotated through its primary.** KMS rotates a
 multi-region key only through its primary, and the replicas follow. On a node
 whose region holds a replica, the service reads the primary's ARN and region
@@ -398,8 +427,16 @@ A key read into the process, and a PKCS#11 key, are not rotated: the job logs
 `STS-KEYS-0219` and leaves the key. So does a key whose service refuses the
 rotation. The AWS, GCP and Azure Terraform in this repository grants
 rotation, and so does the Compose stack's OpenBao policy. If you turn the
-grant off, set the days to 0 and let the key service rotate on its own
-schedule. 0 leaves the rotation to you.
+grant off, keep the key service's own schedule no longer than
+`keys.kekMaxAgeDays`, or set the days to 0. 0 leaves the rotation to you.
+
+**On AWS, apply both layers, the foundation first.** The rotation and the
+reads are granted twice: in the foundation's workload boundary, which an
+administrator applies, and in each environment's task role. Apply
+`foundation/` and then every environment. Until both are applied, each call
+is refused. The job's clock moves only when a rotation is made or seen, so a
+deployment with one layer applied logs `STS-KEYS-0221` and `STS-KEYS-0219`
+every day until the other is applied.
 
 The keyed digests behind the cell routing index and the cell locator tags are
 made under a **stored digest key**, wrapped like the data keys, so a rotated

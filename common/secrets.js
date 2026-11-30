@@ -1451,6 +1451,49 @@ function instantOf(value) {
   return Number.isFinite(ms) && ms > 0 ? ms : null;
 }
 
+// HOW OFTEN A KEY MANAGEMENT SERVICE ROTATES A KEY ON ITS OWN, IN DAYS
+// (2026-11-30, the review of #2347). Four spellings again: AWS's
+// `RotationPeriodInDays` (a number of days), Cloud KMS's `rotationPeriod`
+// (a protobuf Duration of `seconds`), Key Vault's ISO 8601 `P1Y` / `P90D`
+// (a year read as 365 days and a month as 30, which is how Key Vault counts
+// them), and Transit's `auto_rotate_period` (seconds, or a Go duration such
+// as `8760h0m0s`). Null is "no schedule, or one that cannot be read".
+/**
+ * Days in a KMS's rotation period, or null.
+ *
+ * @param value - days (with `unit: 'days'`), seconds, a Duration, an ISO
+ *   8601 duration or a Go duration
+ * @param unit - 'days' when a bare number counts days, else seconds
+ * @returns the period in days, or null when there is none
+ */
+function periodDaysOf(value, unit) {
+  log.debug("Entering periodDaysOf().");
+  let seconds = NaN;
+  if (typeof value === 'number') {
+    seconds = unit === 'days' ? value * 86400 : value;
+  } else if (value && typeof value === 'object' &&
+             value.seconds !== undefined && value.seconds !== null) {
+    seconds = Number(String(value.seconds));
+  } else if (typeof value === 'string') {
+    const iso = /^P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/
+      .exec(value);
+    const go = /^(?:(\d+)h)?(?:(\d+)m(?!s))?(?:(\d+)s)?$/.exec(value);
+    if (iso && value !== 'P' && value !== 'PT') {
+      seconds = (Number(iso[1] || 0) * 365 + Number(iso[2] || 0) * 30 +
+                 Number(iso[3] || 0) * 7 + Number(iso[4] || 0)) * 86400 +
+                Number(iso[5] || 0) * 3600 + Number(iso[6] || 0) * 60 +
+                Number(iso[7] || 0);
+    } else if (/^\d+$/.test(value)) {
+      seconds = unit === 'days' ? Number(value) * 86400 : Number(value);
+    } else if (go && value !== '') {
+      seconds = Number(go[1] || 0) * 3600 + Number(go[2] || 0) * 60 +
+                Number(go[3] || 0);
+    }
+  }
+  log.debug("Leaving periodDaysOf().");
+  return Number.isFinite(seconds) && seconds > 0 ? seconds / 86400 : null;
+}
+
 const transitProvider = {
   id: 'vault-transit',
   label: 'Vault or OpenBao Transit (the key never leaves it)',
@@ -1588,6 +1631,24 @@ const transitProvider = {
         const at = v && d.keys ? instantOf(d.keys[String(v)]) : null;
         log.debug('Leaving transit lastRotated(). v' + v);
         return at;
+      },
+      // The last rotation and Transit's own schedule, `auto_rotate_period`
+      // (0 or absent: none), from the one read. Transit rotates in place,
+      // so nothing is ever in progress.
+      rotationFacts: async function () {
+        log.debug('Entering transit rotationFacts().');
+        const now = await call('/keys/' + encodeURIComponent(name), 'GET',
+                               null);
+        const d = (now && now.data) || {};
+        const v = Number(d.latest_version) || 0;
+        const facts = {
+          last: v && d.keys ? instantOf(d.keys[String(v)]) : null,
+          inProgressSince: null,
+          scheduleDays: periodDaysOf(d.auto_rotate_period, 'seconds'),
+          scheduleError: ''
+        };
+        log.debug('Leaving transit rotationFacts().');
+        return facts;
       }
     };
     log.info('secrets: ' + secret.label + ' is the Transit key "' + mount +
@@ -1703,11 +1764,30 @@ const awsKmsProvider = {
       // the primary and copies the material to every replica, so a node
       // whose region holds a replica rotates through the primary's ARN with
       // a client for the primary's region (`primaryOf()`).
+      // AN ON-DEMAND ROTATION IS ASYNCHRONOUS (the review of #2347): one
+      // already under way — another cell's, started minutes ago — is
+      // answered ConflictException. That is the rotation this call asked
+      // for, so it is reported as one in progress (`inProgress`), never as
+      // a failure: the caller restarts its clock, logs no STS-KEYS-0219 and
+      // spends none of the key's capped on-demand rotations.
       rotate: async function () {
         log.debug('Entering aws-kms rotate().');
         const target = await primaryOf();
-        await target.client.send(new sdk.RotateKeyOnDemandCommand(
-          { KeyId: target.keyId }));
+        try {
+          await target.client.send(new sdk.RotateKeyOnDemandCommand(
+            { KeyId: target.keyId }));
+        } catch (e) {
+          if (!e || e.name !== 'ConflictException') {
+            throw e;
+          }
+          log.debug('Caught in aws-kms rotate(): ConflictException; a ' +
+                    'rotation is already in progress.');
+          log.debug('Leaving aws-kms rotate(). Already rotating.');
+          return { version: '', inProgress: true,
+                   note: 'AWS KMS is already rotating this key ' +
+                         '(ConflictException); no second rotation was ' +
+                         'started.' };
+        }
         log.debug('Leaving aws-kms rotate().' +
                   (target.replica ? ' Through the primary.' : ''));
         return { version: '',
@@ -1723,34 +1803,71 @@ const awsKmsProvider = {
       lastRotated: async function () {
         log.debug('Entering aws-kms lastRotated().');
         const target = await primaryOf();
-        let created = target.created;
-        if (target.replica) {
-          // A replica's CreationDate is the replica's, younger than the
-          // material it carries; the primary's is the material's.
-          const p = await target.client.send(new sdk.DescribeKeyCommand(
-            { KeyId: target.keyId }));
-          created = p && p.KeyMetadata && p.KeyMetadata.CreationDate;
-        }
-        let newest = instantOf(created);
-        let marker;
-        let pages = 0;
-        do {
-          const page = await target.client.send(
-            new sdk.ListKeyRotationsCommand(Object.assign(
-              { KeyId: target.keyId }, marker ? { Marker: marker } : {})));
-          ((page && page.Rotations) || []).forEach(function (one) {
-            const at = instantOf(one && one.RotationDate);
-            if (at !== null && (newest === null || at > newest)) {
-              newest = at;
-            }
-          });
-          marker = page && page.Truncated ? page.NextMarker : undefined;
-          pages += 1;
-        } while (marker && pages < 100);
+        const out = await lastOf(target);
         log.debug('Leaving aws-kms lastRotated().');
-        return newest;
+        return out;
+      },
+      // The last rotation, and GetKeyRotationStatus (asked of the primary):
+      // an on-demand rotation in progress (`OnDemandRotationStartDate`,
+      // present only while one runs — ListKeyRotations lists only finished
+      // ones), and AWS's own schedule (`KeyRotationEnabled`,
+      // `RotationPeriodInDays`). A status that cannot be read is reported,
+      // not thrown: the last rotation still answers.
+      rotationFacts: async function () {
+        log.debug('Entering aws-kms rotationFacts().');
+        const target = await primaryOf();
+        const facts = { last: await lastOf(target), inProgressSince: null,
+                        scheduleDays: null, scheduleError: '' };
+        try {
+          const st = await target.client.send(
+            new sdk.GetKeyRotationStatusCommand({ KeyId: target.keyId }));
+          facts.inProgressSince = instantOf(st &&
+                                            st.OnDemandRotationStartDate);
+          if (st && st.KeyRotationEnabled === true) {
+            facts.scheduleDays = periodDaysOf(
+              st.RotationPeriodInDays === undefined ? 365 :
+                Number(st.RotationPeriodInDays), 'days');
+          }
+        } catch (e) {
+          log.debug('Caught in aws-kms rotationFacts(): ' +
+                    ((e && e.message) || e));
+          facts.scheduleError = 'GetKeyRotationStatus: ' +
+                                ((e && (e.name || e.message)) || String(e));
+        }
+        log.debug('Leaving aws-kms rotationFacts().');
+        return facts;
       }
     };
+    // The newest rotation of the key a target names, or its creation.
+    async function lastOf(target) {
+      log.debug('Entering aws-kms lastOf().');
+      let created = target.created;
+      if (target.replica) {
+        // A replica's CreationDate is the replica's, younger than the
+        // material it carries; the primary's is the material's.
+        const p = await target.client.send(new sdk.DescribeKeyCommand(
+          { KeyId: target.keyId }));
+        created = p && p.KeyMetadata && p.KeyMetadata.CreationDate;
+      }
+      let newest = instantOf(created);
+      let marker;
+      let pages = 0;
+      do {
+        const page = await target.client.send(
+          new sdk.ListKeyRotationsCommand(Object.assign(
+            { KeyId: target.keyId }, marker ? { Marker: marker } : {})));
+        ((page && page.Rotations) || []).forEach(function (one) {
+          const at = instantOf(one && one.RotationDate);
+          if (at !== null && (newest === null || at > newest)) {
+            newest = at;
+          }
+        });
+        marker = page && page.Truncated ? page.NextMarker : undefined;
+        pages += 1;
+      } while (marker && pages < 100);
+      log.debug('Leaving aws-kms lastOf().');
+      return newest;
+    }
     // Where a rotation goes: this key, or — for a multi-region REPLICA — its
     // primary, by ARN and with a client for the primary's region. Described
     // again each time, because the primary can move (UpdatePrimaryRegion).
@@ -1768,6 +1885,14 @@ const awsKmsProvider = {
                  region: region || '', created: m.CreationDate };
       }
       if (!primary.Arn || !primary.Region) {
+        // Logged here under its own code (the review of #2347): the caller
+        // logs the failure it ends in (STS-KEYS-0219, 0221 or 0105), which
+        // would otherwise be the only code that reaches a log.
+        log.error(errorCodes.tag('STS-KEYS-0220') + 'secrets: the KMS key "' +
+                  keyId + '" is a multi-region replica whose primary ' +
+                  'DescribeKey does not name; it is neither rotated nor ' +
+                  'asked about its rotations.');
+        log.debug('Leaving aws-kms primaryOf(). No primary named.');
         throw errorCodes.mark(new Error('the KMS key "' + keyId + '" is a ' +
           'multi-region replica whose primary KMS does not name ' +
           '(MultiRegionConfiguration.PrimaryKey).'), 'STS-KEYS-0220');
@@ -1943,6 +2068,23 @@ const gcpKmsProvider = {
         const at = instantOf(now && now.primary && now.primary.createTime);
         log.debug('Leaving gcp-kms lastRotated().');
         return at;
+      },
+      // The last rotation and Cloud KMS's own schedule, from the same read:
+      // `rotationPeriod` while a `nextRotationTime` is set (a period with no
+      // next time rotates nothing). A new version is made primary at once,
+      // so nothing is ever in progress.
+      rotationFacts: async function () {
+        log.debug('Entering gcp-kms rotationFacts().');
+        const [now] = await client.getCryptoKey({ name: name });
+        const facts = {
+          last: instantOf(now && now.primary && now.primary.createTime),
+          inProgressSince: null,
+          scheduleDays: now && instantOf(now.nextRotationTime) !== null ?
+            periodDaysOf(now.rotationPeriod, 'seconds') : null,
+          scheduleError: ''
+        };
+        log.debug('Leaving gcp-kms rotationFacts().');
+        return facts;
       }
     };
     log.info('secrets: ' + secret.label + ' is the Cloud KMS key "' + name +
@@ -2210,6 +2352,45 @@ const azureKeysProvider = {
                              now.properties.createdOn);
         log.debug('Leaving azure-keys lastRotated().');
         return at;
+      },
+      // The last rotation, and the key's rotation policy: a `Rotate`
+      // lifetime action after `timeAfterCreate`, or `timeBeforeExpiry`
+      // before the policy's `expiresIn`, is Key Vault's own schedule. The
+      // policy needs `keyrotationpolicies/read`, which Crypto User lacks; a
+      // policy that cannot be read is reported, not thrown.
+      rotationFacts: async function () {
+        log.debug('Entering azure-keys rotationFacts().');
+        const now = await keyClient.getKey(name);
+        const facts = {
+          last: instantOf(now && now.properties && now.properties.createdOn),
+          inProgressSince: null, scheduleDays: null, scheduleError: ''
+        };
+        try {
+          const policy = await keyClient.getKeyRotationPolicy(name);
+          (policy && policy.lifetimeActions || []).forEach(function (one) {
+            if (!one || String(one.action || '').toLowerCase() !== 'rotate') {
+              return;
+            }
+            let d = periodDaysOf(one.timeAfterCreate, 'seconds');
+            if (d === null && one.timeBeforeExpiry && policy.expiresIn) {
+              const life = periodDaysOf(policy.expiresIn, 'seconds');
+              const before = periodDaysOf(one.timeBeforeExpiry, 'seconds');
+              d = life !== null && before !== null && life > before ?
+                life - before : null;
+            }
+            if (d !== null &&
+                (facts.scheduleDays === null || d < facts.scheduleDays)) {
+              facts.scheduleDays = d;
+            }
+          });
+        } catch (e) {
+          log.debug('Caught in azure-keys rotationFacts(): ' +
+                    ((e && e.message) || e));
+          facts.scheduleError = 'getKeyRotationPolicy: ' +
+                                ((e && (e.code || e.message)) || String(e));
+        }
+        log.debug('Leaving azure-keys rotationFacts().');
+        return facts;
       }
     };
     log.info('secrets: ' + secret.label + ' is the Key Vault key "' + keyRef +
@@ -5516,6 +5697,8 @@ module.exports = {
   PROVIDER_IDS: PROVIDER_IDS,
   // A KMS timestamp in milliseconds (lastRotated(), 2026-11-30).
   instantOf: instantOf,
+  // A KMS's own rotation period in days (rotationFacts(), 2026-11-30).
+  periodDaysOf: periodDaysOf,
   // The write path (#221 P3): a service account's rotated password pushed
   // to a secrets manager, and the two closed sets a destination names.
   DESTINATION_PROVIDERS: DESTINATION_PROVIDERS,

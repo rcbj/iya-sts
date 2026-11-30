@@ -629,6 +629,9 @@ function childMain() {
           if (key === 'keys.kekMaxAgeDays') {
             return options.days;
           }
+          if (key === 'cells.id' && options.cell !== undefined) {
+            return options.cell;
+          }
           return realValue(key);
         }
       };
@@ -662,10 +665,25 @@ function childMain() {
             if (options.rotateOk === false) {
               return Promise.resolve({ ok: false, why: 'refused' });
             }
+            if (options.rotateInProgress) {
+              // AWS's ConflictException, as keystore.rotateKek() reports it.
+              return Promise.resolve({ ok: true, inProgress: true,
+                                       version: '', rewrapped: 0 });
+            }
             return Promise.resolve({ ok: true, version: '2',
                                      rewrapped: 1 });
           }
         };
+        // What the KMS says of its rotation, when the case sets it.
+        if (Object.prototype.hasOwnProperty.call(options, 'facts')) {
+          ks.kekRotationFacts = function () {
+            options.factsAsked = (options.factsAsked || 0) + 1;
+            if (options.facts instanceof Error) {
+              return Promise.reject(options.facts);
+            }
+            return Promise.resolve(options.facts);
+          };
+        }
         // What the KMS says of its last rotation, when the case sets it.
         if (Object.prototype.hasOwnProperty.call(options, 'lastRotated')) {
           ks.kekLastRotated = function () {
@@ -680,6 +698,9 @@ function childMain() {
       };
       deps.realms = function () {
         return {
+          currentId: function () {
+            return options.realm || '';
+          },
           sharedMap: function () {
             return {
               get: function (k) {
@@ -693,7 +714,15 @@ function childMain() {
           }
         };
       };
-      return new rotation.DataKeyRotation(deps);
+      const job = new rotation.DataKeyRotation(deps);
+      // The due date's spread is held to 0 unless the case asks for it, so
+      // the cases above count whole days (L17 holds the spread itself).
+      if (!options.realJitter) {
+        job.kekDueJitterMs = function () {
+          return 0;
+        };
+      }
+      return job;
     }
     const offMap = new Map();
     const offJob = ageDeps({ days: 0, clock: { t: 1000 }, map: offMap,
@@ -841,6 +870,106 @@ function childMain() {
          'L11. a KMS that will not say is logged STS-KEYS-0221 and the key ' +
          'is rotated as due',
          JSON.stringify({ due: unknownDue, logged: unknown.logged }));
+    // ---- L12-L17 (the review of #2347): never a second rotation.
+    const HOUR = DAY / 24;
+    function logged(o, code) {
+      return o.logged.some(function (l) {
+        return l.indexOf(code) >= 0;
+      });
+    }
+    async function dueCase(o, start) {
+      const job = ageDeps(o);
+      await job.kekAge();
+      o.clock.t = start + o.days * DAY;
+      return job.kekAge();
+    }
+    const busyAt = 13000 + 30 * DAY - 2 * HOUR;
+    const busy = { days: 30, clock: { t: 13000 }, map: new Map(),
+                   fingerprint: 'fp-p', can: true, rotations: 0,
+                   facts: { last: 13000 - 400 * DAY, inProgressSince: busyAt,
+                            scheduleDays: null, scheduleError: '' } };
+    const busyDue = await dueCase(busy, 13000);
+    note(busyDue.rotated === false && busyDue.inProgress === true &&
+         busy.rotations === 0 && busy.map.get('current').seenAt === busyAt &&
+         !logged(busy, 'STS-KEYS-0219'),
+         'L12. a rotation still in progress (AWS OnDemandRotationStartDate) ' +
+         'restarts the clock from its start, and nothing is rotated',
+         JSON.stringify({ due: busyDue, logged: busy.logged }));
+    const lastOld = 15000 - 10 * DAY;
+    const sched = { days: 30, clock: { t: 15000 }, map: new Map(),
+                    fingerprint: 'fp-s', can: true, rotations: 0,
+                    facts: { last: lastOld, inProgressSince: null,
+                             scheduleDays: 30, scheduleError: '' } };
+    const schedDue = await dueCase(sched, 15000);
+    note(schedDue.rotated === false && schedDue.leftToProvider === true &&
+         sched.rotations === 0 && sched.map.get('current').seenAt === lastOld &&
+         /every 30 day/.test(schedDue.summary) &&
+         !logged(sched, 'STS-KEYS-0219'),
+         'L13. the KMS rotating the key itself no less often than the age: ' +
+         'left to it, the clock restarted from its last rotation, reported',
+         JSON.stringify(schedDue));
+    const longer = { days: 30, clock: { t: 17000 }, map: new Map(),
+                     fingerprint: 'fp-l', can: true, rotations: 0,
+                     facts: { last: 17000 - 400 * DAY, inProgressSince: null,
+                              scheduleDays: 365, scheduleError: '' } };
+    const longerDue = await dueCase(longer, 17000);
+    note(longerDue.rotated === true && longer.rotations === 1,
+         'L14. a KMS schedule LONGER than the age does not stop the rotation',
+         JSON.stringify(longerDue));
+    const unread = { days: 30, clock: { t: 19000 }, map: new Map(),
+                     fingerprint: 'fp-r', can: true, rotations: 0,
+                     facts: { last: 19000 - 400 * DAY, inProgressSince: null,
+                              scheduleDays: null,
+                              scheduleError:
+                                'getKeyRotationPolicy: Forbidden' } };
+    const unreadDue = await dueCase(unread, 19000);
+    note(unreadDue.rotated === true && unread.rotations === 1 &&
+         logged(unread, 'STS-KEYS-0222'),
+         'L15. a schedule that cannot be read is STS-KEYS-0222 and the key ' +
+         'is rotated as due', JSON.stringify({ due: unreadDue,
+                                              logged: unread.logged }));
+    const conflict = { days: 30, clock: { t: 21000 }, map: new Map(),
+                       fingerprint: 'fp-c2', can: true, rotations: 0,
+                       rotateInProgress: true,
+                       facts: { last: 21000 - 400 * DAY, inProgressSince: null,
+                                scheduleDays: null, scheduleError: '' } };
+    const conflictDue = await dueCase(conflict, 21000);
+    note(conflictDue.rotated === false && conflictDue.inProgress === true &&
+         conflictDue.refused === false && conflict.rotations === 1 &&
+         conflict.map.get('current').seenAt === conflict.clock.t &&
+         !logged(conflict, 'STS-KEYS-0219'),
+         'L16. a rotation answered "already rotating" (AWS ' +
+         'ConflictException) restarts the clock and logs no STS-KEYS-0219',
+         JSON.stringify({ due: conflictDue, logged: conflict.logged }));
+    const jitterOf = function (cell, realm) {
+      return ageDeps({ days: 30, clock: { t: 0 }, map: new Map(),
+                       fingerprint: 'x', can: true, rotations: 0,
+                       realJitter: true, cell: cell, realm: realm })
+        .kekDueJitterMs();
+    };
+    const j1 = jitterOf('usw2', '');
+    const spread = ['usw2', 'use2', 'euc1', 'euw1', 'apse1', 'apse5']
+      .map(function (c) { return jitterOf(c, ''); });
+    note(j1 === jitterOf('usw2', '') && spread.every(function (v) {
+      return v >= 0 && v <= 72 * HOUR;
+    }) && new Set(spread).size > 1 && jitterOf('usw2', 'acme') !== j1,
+         'L17. the due date is spread by 0-72 h, fixed per cell and realm',
+         JSON.stringify(spread));
+    const spreadCase = { days: 30, clock: { t: 23000 }, map: new Map(),
+                      fingerprint: 'fp-j', can: true, rotations: 0,
+                      realJitter: true, cell: 'usw2' };
+    const spreadJob = ageDeps(spreadCase);
+    await spreadJob.kekAge();
+    const spreadJitter = spreadJob.kekDueJitterMs();
+    spreadCase.clock.t = 23000 + 30 * DAY + spreadJitter - 1;
+    const beforeSpread = await spreadJob.kekAge();
+    spreadCase.clock.t = 23000 + 30 * DAY + spreadJitter;
+    const atSpread = await spreadJob.kekAge();
+    note(spreadJitter > 0 && beforeSpread.rotated === false &&
+         spreadCase.rotations === 1 && atSpread.rotated === true,
+         'L17b. and the job waits for it before rotating',
+         JSON.stringify({ jitter: spreadJitter, before: beforeSpread,
+                          at: atSpread }));
     const view = rotation.lifecycleView();
     note(view.jobs.indexOf('keys.kek-age') >= 0 &&
          rotation.KEK_AGE_JOB === 'keys.kek-age',

@@ -8087,6 +8087,25 @@ forms go through one `dataKeysAction()` with FOUR acts (`ACTIONS`):
   `STS-KEYS-0220` when the replica names no primary), and its creation date
   is the primary's, not the replica's. The manual `keys.kek-rotate-now`
   asks nothing: an operator asked for a rotation.
+* **AND NEVER A SECOND ROTATION (the review of #2347).** The job asks
+  `keystore.kekRotationFacts()` (the handle's `rotationFacts()`): the last
+  rotation as above, a rotation IN PROGRESS (AWS's `GetKeyRotationStatus`
+  `OnDemandRotationStartDate`; on-demand is asynchronous and
+  ListKeyRotations lists only finished ones), and the KMS's OWN schedule in
+  days (AWS `KeyRotationEnabled` + `RotationPeriodInDays`, Cloud KMS
+  `rotationPeriod` while `nextRotationTime` is set, Key Vault's rotation
+  policy `Rotate` action, Transit `auto_rotate_period`; `secrets.
+  periodDaysOf()` reads the four spellings). In progress: restart from its
+  start. A schedule no longer than `keys.kekMaxAgeDays`: never rotate,
+  restart from the last rotation, `leftToProvider` on the answer — the
+  default on every cloud deployment here, all yearly. A schedule that cannot
+  be read is `STS-KEYS-0222` and treated as none. AWS's `ConflictException`
+  on `RotateKeyOnDemand` comes back `inProgress` through `rotateKek()` and
+  restarts the clock, never 0219. And the due date is the age plus
+  `kekDueJitterMs()`, 0–72 h from a SHA-256 of `cells.id` and the realm,
+  so cells sharing one key are not due together. `STS-KEYS-0220` (a replica
+  naming no primary) is logged by `primaryOf()` itself, since the job's line
+  carries 0219/0221.
 * **`key.kmsKey`** is the KMS key's NAME (its handle's label). A KMS key has
   no bytes this process could show, which is why it is safe to print.
 

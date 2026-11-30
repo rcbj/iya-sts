@@ -203,7 +203,12 @@ grants the rotation on the one key and nothing wider (`kek_rotation_grant`,
 on by default), and the Docker Compose stack's OpenBao policy grants `update`
 on `transit/keys/sts-kek/rotate` and never the key's configuration. On AWS
 the grant is on the multi-region key's primary, and a node in a replica's
-region rotates through it. What each
+region rotates through it. The job does not rotate a key the key service
+is already rotating, or one it rotates on its own schedule no less often
+than `keys.kekMaxAgeDays`. Those schedules are yearly on AWS, GCP and Azure
+here, so by default the job leaves those keys to them. On AWS, apply the
+foundation and then each environment, or the job logs `STS-KEYS-0221` and
+`STS-KEYS-0219` every day. What each
 key service needs is in
 [Encryption at rest](encryption-at-rest.md#the-key-encryption-key-in-a-key-management-service).
 Turning the grant off leaves the key to the key service's own schedule; set
