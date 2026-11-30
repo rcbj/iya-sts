@@ -3202,7 +3202,9 @@ decides on them. There is no `if` at an issuance site.
     `attested` beside it.
   * `device-required-admin` (#2179): applies while `compliant-admin` is
     required (`devices.requireCompliantDeviceForAdmin` in force, on in
-    product, AND the realm armed on first proof:
+    product, AND the realm armed on first proof or, where
+    `devices.adminRequirementArmAfterDays` is above 0, at its window's
+    deadline:
     `../common/admin_device_requirement.ts`) to a request whose
     `device-admin-surface` is true: a person's console or `admin:*` token
     at the token endpoint. It asks the same compliant-device test, is not

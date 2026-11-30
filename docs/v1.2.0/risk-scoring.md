@@ -293,6 +293,18 @@ MEDIUM it is recorded under `STS-RISK-0039`, because whoever has the password
 could be the one enrolling. Set `neverLockOut` to `none` to put the console
 under the ordinary rules.
 
+**To refuse instead of alarming at HIGH**, turn on
+`risk.refuseProtectedHighWithoutStepUp` (off by default). An authentication
+at HIGH for one of those applications, by a person who holds no second
+factor, is then refused, recorded on the audit row as `STS-RISK-0058`. MEDIUM
+keeps the alarm, and a person who holds a factor is still asked for it. It is
+enforced where risk is: in product mode, or with `risk.enforceInDevelopment`
+on. Enrol a second factor for every administrator before you turn it on. An
+administrator it refuses can still be helped through `/admin-api` with the
+deployment's management credential, a program, which no risk rule asks. A
+realm that keeps its own `role-issuance` document must rebuild it from the
+template to get the rule.
+
 **If you are locked out anyway**, for example by an override of the policy,
 start the service with `STS_RISK_ASSESS_SIGN_INS=false`. No sign-in is
 assessed, and every authentication is then decided on roles alone.
@@ -989,6 +1001,7 @@ kept in step with `common/config.js`.
 |---|---|---|---|
 | `risk.assessSignIns` | `STS_RISK_ASSESS_SIGN_INS` | `true` | Score and record every sign-in, and give the issuance policy its risk. |
 | `risk.enforceInDevelopment` | `STS_RISK_ENFORCE_IN_DEVELOPMENT` | `false` | Enforce the policy's risk decisions in development mode too. |
+| `risk.refuseProtectedHighWithoutStepUp` | `STS_RISK_REFUSE_PROTECTED_HIGH_WITHOUT_STEP_UP` | `false` | Refuse, at HIGH, an administrator of a `neverLockOut` application who holds no second factor, instead of permitting with the alarm. |
 | `risk.fingerprinting` | `STS_RISK_FINGERPRINTING` | `false` | Fingerprint the browser at the sign-in screen. Complete the privacy impact assessment first. |
 | `risk.breachCheck` | `STS_RISK_BREACH_CHECK` | `on` | Refuse a password known from a data breach (product mode). |
 | `risk.breachCheckAtSignIn` | `STS_RISK_BREACH_CHECK_AT_SIGN_IN` | `true` | Also ask for a breached password to be changed at sign-in. |

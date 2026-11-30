@@ -3831,6 +3831,14 @@
     "en": "de625836b2a5c41f",
     "text": "Kung ang isang TAO ay bibigyan ng credential para sa administrative surface — token para sa admin console, o isang may admin:* scope para sa /admin-api — mula lamang sa sarili niyang (o sa isang application na) compliant na nakarehistrong device, attested din kung saan iyon ang sinasabi ng devices.compliantDeviceAttested (STS-DEVICE-0054). **Naka-on ang `auto` sa product mode at naka-off sa development**; pinipilit ito ng `on` at `off`. Tinatanong sa token endpoint, sa bawat grant at bawat refresh. Hindi kailanman tinatanong ang mga program (client credentials, service account). WALANG LOCKOUT: na-ARM ang kinakailangan sa isang realm sa unang beses na ang isang console administrator ay mabigyan ng ganitong credential mula sa compliant na device; hanggang doon, pinapapasok ang bawat administrator gaya ng dati, at kapag na-arm na ay mananatili itong naka-arm. Magrehistro ng device sa pahinang Devices ng user portal, ipamarka itong compliant sa Directory > Devices o sa iyong device management, at mag-sign in gamit ang passkey o certificate nito. Bawat realm, gaya ng bawat setting."
   },
+  "devices.adminRequirementArmAfterDays|label": {
+    "en": "dd76fa3c24314f95",
+    "text": "I-arm ang kinakailangang device ng mga administrator pagkatapos ng (araw)"
+  },
+  "devices.adminRequirementArmAfterDays|description": {
+    "en": "39b40e774c0fff37",
+    "text": "0 (ANG DEFAULT) AY OFF: ang kinakailangang compliant na device para sa mga administrator (devices.requireCompliantDeviceForAdmin) ay naa-arm lamang kapag unang nag-sign in ang isang administrator ng console mula sa compliant na device, kaya hindi ito kailanman ipinapatupad sa isang realm kung saan walang gumagawa nito. Kapag higit sa 0, habang ipinapatupad ang kinakailangan at hindi pa naka-arm, sinisimulan ng unang administrator ng console na pinapasok ang isang window ng ganoong karaming araw, at pagsara nito ay naa-arm ang kinakailangan, may nagpatunay man o wala ng compliant na device; ipinapakita ng Directory > Devices ang natitirang oras. Magrehistro at magmarka muna ng compliant na device para sa bawat administrator: ang daan pabalik para sa realm na na-lock out ay ang management credential ng deployment (isang programa, na hindi kailanman tinatanong ng panuntunan) sa pamamagitan ng /admin-api, na nagmamarka ng device na compliant o nagtatakda ng devices.requireCompliantDeviceForAdmin sa off. Kapag ibinalik sa 0 bago magsara ang window, walang naa-arm; kapag naka-arm na, nananatili itong naka-arm. Bawat realm, gaya ng bawat setting."
+  },
   "devices.compliantDeviceAttested|label": {
     "en": "90baceaf602a2650",
     "text": "Dapat ding attested ang compliant na device"
@@ -9962,6 +9970,14 @@
   "risk.enforceInDevelopment|description": {
     "en": "e713922edb22033f",
     "text": "Laging IPINAPATUPAD ng product mode ang pinapasya ng issuance policy tungkol sa risk (#62 P3): tinatanggihan ang HIGH na authentication at hinihingan ng step-up ang MEDIUM. NAGMAMASID ang development mode: ginagawa at nire-record ang desisyon, at ang mga role lang ang nagpapasya sa issuance, kaya hindi tinatanggihan ang client na sinusubok dahil tumatakbo ang test nito mula sa bagong address. Ino-on ng On ang pagpapatupad sa development din. Ang mga RULE ay sa issuance policy, sa ou=policies — ang binabago lang nito ay kung pinapanatili ang isang risk Deny."
+  },
+  "risk.refuseProtectedHighWithoutStepUp|label": {
+    "en": "a99e95d31dc92775",
+    "text": "Tanggihan ang administrator na may MATAAS na panganib na walang ikalawang factor"
+  },
+  "risk.refuseProtectedHighWithoutStepUp|description": {
+    "en": "709e3447fed00bc1",
+    "text": "NAKA-OFF BILANG DEFAULT. Ang mga application na sinasabi ng issuance policy na hindi kailanman mala-lock out dahil sa panganib (ang neverLockOut ng role-issuance template, ang admin console bilang default) ay hinihingan ng step-up sa halip na tanggihan sa MATAAS o KATAMTAMANG panganib, at ang taong walang ikalawang factor na magagamit sa step-up ay PINAPAYAGAN nang may alarma (STS-RISK-0038). Kapag naka-on, ang authentication na may MATAAS na panganib para sa isa sa mga application na iyon ng taong walang ikalawang factor ay TINATANGGIHAN sa halip (STS-RISK-0058); pinananatili ng KATAMTAMAN ang alarma. Mag-enroll ng ikalawang factor para sa bawat administrator bago ito i-on: ang daan pabalik para sa tinanggihang administrator ay ang management credential ng deployment (isang programa, na hindi tinatanong ng anumang panuntunan sa panganib) sa pamamagitan ng /admin-api. Ipinapatupad kung saan ipinapatupad ang panganib (product, o risk.enforceInDevelopment). Ang sariling issuance policy ng operator ay dapat magsaad mismo ng panuntunan. Bawat realm, gaya ng bawat setting."
   },
   "risk.standingValidMinutes|label": {
     "en": "3e87d4939f1fec80",

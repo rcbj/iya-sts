@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6201** of them, in **58** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6202** of them, in **58** subsystems.
 
 ## Where a code appears
 
@@ -80,7 +80,7 @@ is an ordinary outcome.
 * [TLS and client certificates (`STS-TLS`)](#sts-tls) — 80
 * [OpenID4VCI, OpenID4VP and DID (`STS-VC`)](#sts-vc) — 174
 * [Shared Signals, CAEP and RISC (`STS-SSF`)](#sts-ssf) — 145
-* [Risk scoring (`STS-RISK`)](#sts-risk) — 55
+* [Risk scoring (`STS-RISK`)](#sts-risk) — 56
 * [Mail (`STS-MAIL`)](#sts-mail) — 48
 * [Languages and locales (`STS-I18N`)](#sts-i18n) — 16
 * [GNAP (RFC 9635 / RFC 9767) (`STS-GNAP`)](#sts-gnap) — 362
@@ -4570,6 +4570,7 @@ Raised from: risk/, admin-ui/risk_admin.ts.
 | `STS-RISK-0055` | A dataset upload's file name does not fit the format it was sent as (ASVS 5.0.0 5.2.2). | HTTP 400 |
 | `STS-RISK-0056` | Too many lines of a dataset file were not rows of its format (ASVS 5.0.0 5.2.2). | the version is refused |
 | `STS-RISK-0057` | A dataset version named to an import, an activation, a deletion or a reload is not one this service could have recorded — empty, longer than 200 characters, or holding a control character or half of a surrogate pair — or a licence, attribution, source or SHA-256 an import names holds a NUL or half of a surrogate pair. Refused before the store is asked (fuzz run #500). | HTTP 400 |
+| `STS-RISK-0058` | An authentication at HIGH risk was REFUSED for an application the issuance policy says risk may never lock out (the role-issuance template's neverLockOut, the console by default), because the person holds no second factor to step up with and risk.refuseProtectedHighWithoutStepUp is on (ASVS 5.0.0 8.4.2). With it off this is permitted with the alarm, STS-RISK-0038. Enrol a second factor for this person; the deployment's management credential reaches /admin-api meanwhile. | the issuance is refused as a failed authentication; recorded on the audit row |
 
 ## STS-MAIL
 
