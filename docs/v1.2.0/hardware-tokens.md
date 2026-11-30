@@ -387,7 +387,7 @@ evidence": the client sent it, so it meant it.
 | Check | Refused with |
 |---|---|
 | The request carries a readable attestation: one slot attestation certificate and the f9 certificate (and any intermediate after it) | `STS-PIV-0004` |
-| The attested public key is the request's key | `STS-PIV-0005` |
+| The slot certificate's SubjectPublicKeyInfo is the request's, compared byte for byte. A post-quantum key (ML-DSA, SLH-DSA), which the runtime cannot construct, is compared the same way. A request key this service cannot read is refused too | `STS-PIV-0005` |
 | The slot certificate chains to one of the realm's **PIV attestation anchors** through the f9 certificate: the slot certificate's issuer is the f9 certificate's subject, and the f9 certificate chains to the anchor. The check goes through the validation door (use case `piv-attestation`, see [PKI use cases](pki-use-cases.md)). By default the anchors are Yubico's two published roots, shipped with the service and pinned by their SHA-256: *Yubico PIV Root CA Serial 263751*, and *Yubico Attestation Root 1* for firmware 5.7.4 and later, with Yubico's PIV intermediates. Setting `piv.attestationAnchors` replaces the roots | `STS-PIV-0006` |
 | The slot certificate names the key's serial number (extension `.3.7`) | `STS-PIV-0007` |
 | Its subject names a slot ("YubiKey PIV Attestation 9a"), for a PIV profile and for a profile that signs in | `STS-PIV-0036` |

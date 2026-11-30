@@ -8228,8 +8228,8 @@
     "text": "Schlüsselalgorithmus des PKINIT-KDC"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "fef17523c8355749",
-    "text": "Der Schlüssel, mit dem der KDC seine PKINIT-Antworten signiert, zertifiziert durch die Kerberos KDC Issuing CA des Bereichs. Eine Änderung wirkt, wenn ein Prozess als Nächstes sein KDC-Zertifikat erzeugt — bei seinem nächsten Start oder einen Tag, bevor das aktuelle abläuft. Ein Post-Quantum-Algorithmus wird nicht angeboten: Noch kein PKINIT-Client prüft einen."
+    "en": "53bfebe41d984e57",
+    "text": "Der Schlüssel, mit dem der KDC seine PKINIT-Antworten signiert, zertifiziert durch die Kerberos KDC Issuing CA des Bereichs. Eine Änderung wirkt, wenn ein Prozess als Nächstes sein KDC-Zertifikat erzeugt — bei seinem nächsten Start oder einen Tag, bevor das aktuelle abläuft. Der Standard bleibt ec-p256: Noch kein ausgelieferter PKINIT-Client prüft eine ML-DSA-Signatur, und ein ML-KEM-Austausch unter diesem Standard bietet nur Vertraulichkeit."
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",

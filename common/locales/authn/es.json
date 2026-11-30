@@ -221,7 +221,7 @@
   "postLogin.mailSigned": "El desafío firmado",
   "postLogin.mailRegisterButton": "Registrar la clave OpenPGP",
   "postLogin.mailSmimeHeading": "Un certificado S/MIME poscuántico",
-  "postLogin.mailSmimeHow": "Suba un certificado S/MIME cuya clave sea ML-KEM y que nombre su dirección. Este servicio no emite ninguno.",
+  "postLogin.mailSmimeHow": "Suba un certificado S/MIME cuya clave sea ML-KEM y que nombre su dirección. La pestaña OpenPGP y S/MIME del portal puede emitir uno.",
   "postLogin.mailCertificate": "El certificado (PEM)",
   "postLogin.mailSmimeButton": "Subir el certificado",
   "postLogin.pivHeading": "Inscriba nuevos certificados PIV",

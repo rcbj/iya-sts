@@ -221,7 +221,7 @@
   "postLogin.mailSigned": "簽署後的挑戰",
   "postLogin.mailRegisterButton": "註冊 OpenPGP 金鑰",
   "postLogin.mailSmimeHeading": "後量子 S/MIME 憑證",
-  "postLogin.mailSmimeHow": "上傳一個金鑰為 ML-KEM 且寫明您地址的 S/MIME 憑證。本服務不簽發此類憑證。",
+  "postLogin.mailSmimeHow": "上傳一個金鑰為 ML-KEM 且寫明您地址的 S/MIME 憑證。入口網站的 OpenPGP 與 S/MIME 分頁可以簽發一個。",
   "postLogin.mailCertificate": "憑證（PEM）",
   "postLogin.mailSmimeButton": "上傳憑證",
   "postLogin.pivHeading": "註冊新的 PIV 憑證",

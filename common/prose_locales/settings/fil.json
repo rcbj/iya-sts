@@ -8228,8 +8228,8 @@
     "text": "Key algorithm ng PKINIT KDC"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "fef17523c8355749",
-    "text": "Ang key na ipinapampirma ng KDC sa mga PKINIT reply nito, sine-certify ng Kerberos KDC Issuing CA ng realm. Nagkakabisa ang pagbabago sa susunod na paggawa ng process ng KDC certificate nito — sa susunod na start nito, o isang araw bago mag-expire ang kasalukuyan. Walang inaalok na post-quantum algorithm: wala pang PKINIT client na nagve-verify nito."
+    "en": "53bfebe41d984e57",
+    "text": "Ang key na ipinapampirma ng KDC sa mga PKINIT reply nito, sine-certify ng Kerberos KDC Issuing CA ng realm. Nagkakabisa ang pagbabago sa susunod na paggawa ng process ng KDC certificate nito — sa susunod na start nito, o isang araw bago mag-expire ang kasalukuyan. Nananatiling ec-p256 ang default: wala pang inilabas na PKINIT client na nagve-verify ng ML-DSA signature, at confidentiality lamang ang naibibigay ng ML-KEM exchange sa default na iyon."
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",
