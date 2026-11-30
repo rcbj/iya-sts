@@ -384,7 +384,8 @@ operator also needs to know:
   The reply carries the only copy of the private key — a PKCS#12, an encrypted
   PEM key and the PEM chain, all under `password`.
   `revoke-tls-client-certificate` revokes one of the application's own, and
-  `pki.applicationTlsClientCertificateMax` caps how many valid ones it holds.
+  `pki.applicationTlsClientCertificateMax` caps how many unexpired ones it
+  holds, revoked ones included.
   An application's certificate presented at `GET /tls/sign-in` signs nobody
   in: it is a client credential.
 * **The subject parameters are ordinary attributes**

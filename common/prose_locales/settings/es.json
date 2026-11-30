@@ -4480,8 +4480,8 @@
     "text": "Certificados de cliente TLS por persona"
   },
   "pki.personTlsClientCertificateMax|description": {
-    "en": "7fd3b5724d944994",
-    "text": "Cuántos certificados de cliente TLS aún válidos puede emitirse una persona en el portal de usuario — uno por navegador o dispositivo. Un certificado revocado o caducado no cuenta. Por encima, el portal rechaza (STS-PKI-0170) en lugar de revocar un certificado anterior que alguien puede seguir usando. La emisión también está sujeta a pki.personSelfService y a los dos límites de frecuencia de autoservicio de arriba."
+    "en": "7176310ac2ba891e",
+    "text": "Cuántos certificados de cliente TLS no vencidos puede tener una persona desde el portal de usuario: uno por navegador o dispositivo. Un certificado revocado cuenta hasta que vence, así que revocar uno no deja sitio para otro; una persona que ya tiene más los conserva. Por encima de este número, el portal lo rechaza (STS-PKI-0170). Emitir uno también está sujeto a pki.personSelfService y a los dos límites de frecuencia de autoservicio anteriores."
   },
   "pki.personSshCertificateMax|label": {
     "en": "965110ab182911dd",
@@ -4496,24 +4496,24 @@
     "text": "Pares de claves de firma que una persona puede tener por perfil"
   },
   "pki.personSigningKeyMax|description": {
-    "en": "1d80e5c622370c1b",
-    "text": "Cuántos pares de claves de firma de aserciones todavía válidos puede tener una persona para CADA perfil —RFC 7523 (JWT) y RFC 7522 (SAML 2.0) se cuentan por separado—, ya se hayan emitido en el portal de usuario, los haya emitido un administrador o se hayan subido. Un par de claves revocado o caducado no cuenta. Al superarlo, el portal sustituye su botón Generar por una nota y todas las puertas lo rechazan (STS-PKI-0223) en lugar de revocar un par de claves anterior que alguien todavía puede estar usando."
+    "en": "e0b37c43c0d3a0e5",
+    "text": "Cuántos pares de claves de firma de aserciones no vencidos puede tener una persona para CADA perfil (RFC 7523 (JWT) y RFC 7522 (SAML 2.0) se cuentan por separado), tanto si se emitieron en el portal de usuario como si los emitió un administrador o se cargaron. Un par de claves revocado cuenta hasta que vence. Por encima de este número, el portal sustituye su botón Generar por una nota y todas las puertas lo rechazan (STS-PKI-0223)."
   },
   "pki.applicationTlsClientCertificateMax|label": {
     "en": "e59c9133f8c60a2e",
     "text": "Certificados de cliente TLS por aplicación"
   },
   "pki.applicationTlsClientCertificateMax|description": {
-    "en": "286a6641dd93e940",
-    "text": "Cuántos certificados de cliente TLS aún válidos puede emitir un administrador a una aplicación desde su sección Credenciales en /admin/applications o con POST /admin-api/applications/issue-tls-client-certificate — uno por instancia, o dos mientras se rota un certificado. Un certificado revocado o caducado no cuenta. Por encima, la emisión se rechaza (STS-PKI-0180) en lugar de revocar un certificado que una instancia en ejecución puede seguir presentando."
+    "en": "d60cf66d5bd72403",
+    "text": "Cuántos certificados de cliente TLS no vencidos puede emitir un administrador para una aplicación desde su sección Credentials en /admin/applications o POST /admin-api/applications/issue-tls-client-certificate: uno por instancia, o dos mientras se rota un certificado. Un certificado revocado cuenta hasta que vence. Por encima de este número, la emisión se rechaza (STS-PKI-0180)."
   },
   "pki.messageSigningCertificateMax|label": {
     "en": "2078d7e204e3c515",
     "text": "Certificados de firma de mensajes que puede tener un titular"
   },
   "pki.messageSigningCertificateMax|description": {
-    "en": "678ad23609f721b2",
-    "text": "Cuántos certificados de firma de mensajes aún válidos (con los que un solicitante WS-Trust firma su solicitud) puede emitir un administrador para una persona o una aplicación, desde /admin/users, /admin/applications o /admin-api. Un certificado revocado o caducado no cuenta. Por encima, la emisión se rechaza (STS-PKI-0220) en lugar de revocar un certificado con el que alguien quizá siga firmando."
+    "en": "3ace2d5f62e73554",
+    "text": "Cuántos certificados de firma de mensajes no vencidos (con los que un solicitante WS-Trust firma su solicitud) puede emitir un administrador para una persona o una aplicación, desde /admin/users, /admin/applications o /admin-api. Un certificado revocado cuenta hasta que vence. Por encima de este número, la emisión se rechaza (STS-PKI-0220)."
   },
   "pki.pinnedSigners|label": {
     "en": "61f6416af5f10e1b",

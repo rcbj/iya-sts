@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6229** of them, in **58** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6232** of them, in **58** subsystems.
 
 ## Where a code appears
 
@@ -58,8 +58,8 @@ is an ordinary outcome.
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 90
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
 * [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 219
-* [Certificate authority (`STS-PKI`)](#sts-pki) — 303
-* [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 57
+* [Certificate authority (`STS-PKI`)](#sts-pki) — 305
+* [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 58
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 74
 * [EST (RFC 7030) (`STS-EST`)](#sts-est) — 30
 * [SCEP (RFC 8894) (`STS-SCEP`)](#sts-scep) — 48
@@ -1066,9 +1066,9 @@ Raised from: common/pki.js, common/pki_authoring.ts, common/pki_revocation.js, c
 | `STS-PKI-0167` | A TLS listener certificate was asked for with a key algorithm a TLS stack does not serve (only RSA and NIST-curve ECDSA are issued). | the caller's refusal: console page or /admin-api HTTP 400 { ok: false, errors } |
 | `STS-PKI-0168` | A TLS client certificate was asked for with no holder named, or with a subject whose first RDN is not that holder's CN, or with a subject attribute this service does not encode. | the caller's refusal: /portal/signing-key HTTP 400 page, or a console or /admin-api reply |
 | `STS-PKI-0169` | A TLS client certificate was asked for with a key algorithm a browser does not present (RSA 2048/3072, ECDSA P-256/P-384 only), or with a name that is not a short label. | the caller's refusal: /portal/signing-key HTTP 400 page |
-| `STS-PKI-0170` | A person already holds pki.personTlsClientCertificateMax valid TLS client certificates, so another was not issued. | the caller's refusal: /portal/signing-key HTTP 400 page |
+| `STS-PKI-0170` | A person already holds pki.personTlsClientCertificateMax unexpired TLS client certificates, revoked ones included (#2373), so another was not issued. | the caller's refusal: /portal/signing-key HTTP 400 page |
 | `STS-PKI-0171` | A TLS client certificate revocation named a serial the signed-in person holds no certificate under. | the caller's refusal: /portal/signing-key HTTP 400 page |
-| `STS-PKI-0180` | An application already holds pki.applicationTlsClientCertificateMax valid TLS client certificates, so another was not issued. | the caller's refusal (errors on a console or /admin-api reply) |
+| `STS-PKI-0180` | An application already holds pki.applicationTlsClientCertificateMax unexpired TLS client certificates, revoked ones included (#2373), so another was not issued. | the caller's refusal (errors on a console or /admin-api reply) |
 | `STS-PKI-0181` | A TLS client certificate revocation named a serial the application holds no certificate under. | the caller's refusal (errors on a console or /admin-api reply) |
 | `STS-PKI-0182` | A certificate authority tier was built on this node and on another at the same moment; the other committed first and was kept. | the caller's refusal (errors on a console or /admin-api reply) for a deliberate build; none for a startup build, which adopts it |
 | `STS-PKI-0183` | A certificate authority was not built because the store could not be asked whether another node is building it. | HTTP 503 with Retry-After from /admin-api/pki; the caller's refusal (errors on a console reply) elsewhere |
@@ -1108,10 +1108,10 @@ Raised from: common/pki.js, common/pki_authoring.ts, common/pki_revocation.js, c
 | `STS-PKI-0217` | A key pair was not pinned into the xml slot: the certificate supplied with it has a keyUsage without keyEncipherment, and an xml pin is also the key partners encrypt to (#263). | console / /admin-api refusal (HTTP 400) |
 | `STS-PKI-0218` | A certificate authority branch finished building for a realm that had been removed while it was built, and was discarded rather than saved. | none (logged; the realm is gone) |
 | `STS-PKI-0219` | A KDC certificate for PKINIT was asked for with no slot, no principal name, or a key algorithm it is not issued with (#179). | none (the KDC refuses PKINIT, STS-KRB-0197) |
-| `STS-PKI-0220` | A person or an application already holds pki.messageSigningCertificateMax valid message-signing certificates, so another was not issued (#521). | the caller's refusal (errors on a console or /admin-api reply) |
+| `STS-PKI-0220` | A person or an application already holds pki.messageSigningCertificateMax unexpired message-signing certificates, revoked ones included (#2373), so another was not issued (#521). | the caller's refusal (errors on a console or /admin-api reply) |
 | `STS-PKI-0221` | A message-signing certificate revocation named a serial the holder holds no certificate under (#521). | the caller's refusal (errors on a console or /admin-api reply) |
 | `STS-PKI-0222` | PKI.js could not be given the WebCrypto engine when common/crypto_impl/key_material.js loaded, so its certificate and key operations fall back to PKI.js's default engine (#1280). | none (logged at load) |
-| `STS-PKI-0223` | A person already holds pki.personSigningKeyMax valid RFC 7523 (or RFC 7522) signing key pairs, so another was not issued or uploaded (#1290). | the caller's refusal: /account-api/signing-key HTTP 400, a console refusal banner, /admin-api HTTP 400 with {ok:false, errors} |
+| `STS-PKI-0223` | A person already holds pki.personSigningKeyMax unexpired RFC 7523 (or RFC 7522) signing key pairs, revoked ones included (#2373), so another was not issued or uploaded (#1290). | the caller's refusal: /account-api/signing-key HTTP 400, a console refusal banner, /admin-api HTTP 400 with {ok:false, errors} |
 | `STS-PKI-0224` | A signing key pair revocation named a kid, thumbprint or serial the person holds no key pair of that profile under (#1290). | the caller's refusal: /account-api/signing-key HTTP 400, a console refusal banner, /admin-api HTTP 400 with {ok:false, errors} |
 | `STS-PKI-0225` | A signing key pair was asked for with a label that is not a short name (at most 40 letters, digits, spaces, dots, dashes, underscores and brackets) (#1290). | the caller's refusal: /account-api/signing-key HTTP 400, a console refusal banner, /admin-api HTTP 400 with {ok:false, errors} |
 | `STS-PKI-0226` | A realm's signing keys were made before its certificate authority branch, and the branch could not be built or adopted when they were to be certified, so they stay uncertified and a token whose use case asks for x5c or x5u carries none. | none — the keys still sign; the header is left off |
@@ -1205,6 +1205,8 @@ Raised from: common/pki.js, common/pki_authoring.ts, common/pki_revocation.js, c
 | `STS-PKI-0314` | A certificate authority key that would be made in the HSM was made in software instead (ASVS 5.0.0 13.3.3): it is a post-quantum or composite key, or the module offers no mechanism for its kind; or, once per process, a process with an HSM configured (keys.signingKeyToken) makes CA keys in software under `auto`, its token not open or its keystore not persisting. The PKI view shows where each CA key lives. | a warning log line; the CA is built with a software key |
 | `STS-PKI-0315` | A re-key of a certificate authority into the HSM was refused (ASVS 5.0.0 13.3.3): pki.caKeysInHsm does not resolve on in this process (no HSM is configured, the keystore does not persist, or the setting is off), so a new key would be made in software. | the caller's refusal: /admin-api HTTP 400 with {ok:false, errors} |
 | `STS-PKI-0316` | A re-key of a certificate authority into the HSM named no CA that can be re-keyed (ASVS 5.0.0 13.3.3): the tier is not root, intermediate or issuing, the CA is not built, it was imported (its key is the operator's), its key is already in the HSM, or its algorithm is one the HSM cannot hold. | the caller's refusal: /admin-api HTTP 400 with {ok:false, errors} |
+| `STS-PKI-0317` | A TLS client or message-signing certificate was refused because another is being issued to the same holder at this moment, on this node or another (#2373): one issuance per holder at a time, so the cap is counted once per certificate. Try again when it is done. | HTTP 429 on /account-api; the refusal on a console or /admin-api reply |
+| `STS-PKI-0318` | A TLS client or message-signing certificate was refused because the store every node shares could not be asked for the holder's issuance lock (#2373); a cap this service cannot count is not one it may pass. | HTTP 503 on /account-api; the refusal on a console or /admin-api reply |
 
 ## STS-ENROLL
 
@@ -1271,6 +1273,7 @@ Raised from: common/cert_enrollment.ts, common/enrollment_monitor.ts.
 | `STS-ENROLL-0095` | The profile is not in the application's own <family>AllowedProfiles, which replaces the realm's list for it. | each protocol's own refusal (ACME invalidProfile, an RFC 7030 HTTP 403, an RFC 8894 failInfo) |
 | `STS-ENROLL-0096` | EST refused an application an authentication method or /serverkeygen that its own estBasicAuthentication, estCertificateAuthentication or estServerKeyGeneration turns off. | RFC 7030 HTTP 403 |
 | `STS-ENROLL-0097` | An enrollment request, or the certificate presented to re-enroll, names a person as a service account (urn:sts:sa:<name>, #1827), and in this realm that entry is not one. | ACME rejectedIdentifier, EST HTTP 403, SCEP badRequest |
+| `STS-ENROLL-0098` | An ACME External Account Binding key was not made because the entry already keeps 50 EAB keys, bound and unused together (ASVS 5.0.0 5.2.4, #2373). A bound key is kept for the account it describes, so binding each and making another grew the entry without bound. Delete one first. | HTTP 429 on the portal, the console or /admin-api |
 
 ## STS-ACME
 

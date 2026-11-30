@@ -317,6 +317,16 @@ const DEVICE_CERTIFICATE_PROFILE = 'tls-client';
  * The most live EAB keys or SCEP challenges one entry may hold.
  */
 const MAX_CREDENTIALS_PER_ENTRY = 10;
+// AND EVERY EAB KEY AN ENTRY KEEPS, BOUND ONES INCLUDED (ASVS 5.0.0 5.2.4,
+// #2373). A key that bound an ACME account is kept for as long as the entry,
+// because the account's binding is described by it, and only UNUSED keys
+// were counted — so binding each one and making another grew the entry
+// without bound. Past this many kept keys no new one is made
+// (STS-ENROLL-0098); an entry already holding more keeps them.
+/**
+ * The most EAB keys, bound or unused, one entry may keep.
+ */
+const MAX_EAB_KEYS_KEPT_PER_ENTRY = 50;
 
 // The OID of Microsoft's UPN otherName, which is what the smartcard-logon
 // profile's subjectAltName carries.
@@ -4071,6 +4081,14 @@ class CertEnrollment {
                          self.entryLabel(resolved.entry) + ' already has ' +
                          MAX_CREDENTIALS_PER_ENTRY + ' unused EAB keys. ' +
                          'Delete one first.');
+    }
+    if (kept.length >= MAX_EAB_KEYS_KEPT_PER_ENTRY) {
+      log.debug("Leaving CertEnrollment.createEab(). Too many kept.");
+      return self.refuse('STS-ENROLL-0098', 429, 'The ' +
+                         self.entryLabel(resolved.entry) + ' already keeps ' +
+                         kept.length + ' EAB keys, bound and unused, and ' +
+                         'may keep at most ' + MAX_EAB_KEYS_KEPT_PER_ENTRY +
+                         '. Delete one first.');
     }
     const kid = self.credentialId('eab', resolved.entry);
     const hmacKey = stsCrypto.randomBytes(32).toString('base64url');

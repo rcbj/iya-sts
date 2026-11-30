@@ -789,10 +789,34 @@ function activeFor(username, purpose) {
   });
 }
 
+// WHAT THE CAP COUNTS (ASVS 5.0.0 5.2.4, rcbj's decision on #2373): every
+// key pair still kept on the entry — valid or revoked — because a revoked
+// record stays on the entry until it expires. Counting only the valid ones
+// let revoke-and-issue-again grow what the entry holds past the cap until the
+// revoked ones expired. The entry is the person's own record, so this is one
+// read of one entry, whatever the size of the realm. A person who already
+// holds more keeps them: the cap refuses only the next one.
 /**
- * Tells whether a person is at the cap for a profile: as many valid key pairs
- * as `pki.personSigningKeyMax`. Callers ask BEFORE generating a key pair, so
- * that one is not generated only to be refused by `write()`.
+ * Lists the key pairs a person's entry still keeps for a profile: valid and
+ * revoked, every one not yet expired.
+ *
+ * @param username - the person's username
+ * @param purpose - `jwt` (the default) or `saml`
+ * @returns the unexpired rows of `listFor()`
+ */
+function heldFor(username, purpose) {
+  log.debug('Entering heldFor().');
+  log.debug('Leaving heldFor().');
+  return listFor(username, purpose).filter(function (one) {
+    return one.state !== 'expired';
+  });
+}
+
+/**
+ * Tells whether a person is at the cap for a profile: as many unexpired key
+ * pairs, revoked ones included, as `pki.personSigningKeyMax`. Callers ask
+ * BEFORE generating a key pair, so that one is not generated only to be
+ * refused by `write()`.
  *
  * @param username - the person's username
  * @param purpose - `jwt` (the default) or `saml`
@@ -800,8 +824,8 @@ function activeFor(username, purpose) {
  */
 function atCap(username, purpose) {
   log.debug('Entering atCap().');
-  const held = activeFor(username, purpose).length;
-  log.debug('Leaving atCap(). ' + held + ' valid.');
+  const held = heldFor(username, purpose).length;
+  log.debug('Leaving atCap(). ' + held + ' held.');
   return held >= maxPerPerson();
 }
 
@@ -1106,16 +1130,15 @@ function write(username, record, opts) {
   const kept = held.filter(function (one) {
     return one.id !== id && one.state !== 'expired';
   });
-  const valid = kept.filter(function (one) {
-    return one.state === 'valid';
-  }).length;
-  if (valid >= maxPerPerson()) {
+  // Every unexpired record counts, revoked ones too (heldFor(), above).
+  if (kept.length >= maxPerPerson()) {
     log.debug('Leaving write(). The cap is reached.');
     return { ok: false, errorCode: 'STS-PKI-0223', written: [],
-             errors: ['"' + name + '" already holds ' + valid + ' ' +
-                      names.rfc + ' signing key pair(s) that are still ' +
-                      'valid, which is pki.personSigningKeyMax. Revoke one ' +
-                      'that is no longer used and issue again.'] };
+             errors: ['"' + name + '" already holds ' + kept.length + ' ' +
+                      names.rfc + ' signing key pair(s) that have not ' +
+                      'expired, revoked ones included, which is ' +
+                      'pki.personSigningKeyMax. A revoked key pair stops ' +
+                      'counting when it expires.'] };
   }
   const keptIds = kept.map(function (one) {
     return one.id;

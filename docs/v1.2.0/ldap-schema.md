@@ -129,7 +129,8 @@ All the inetOrgPerson attributes (RFC 2798, RFC 4519) can be stored, and
 ### Assertion key pairs (RFC 7523 and RFC 7522)
 
 A person may hold key pairs to sign assertions **about themselves only** —
-several per profile since #1290, up to `pki.personSigningKeyMax` valid ones. The
+several per profile since #1290, up to `pki.personSigningKeyMax` unexpired
+ones, revoked ones included. The
 two sets share no names.
 
 | JWT (RFC 7523) | SAML (RFC 7522) |

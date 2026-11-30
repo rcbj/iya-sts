@@ -475,6 +475,9 @@ const CELL_MINTED = [
   // When each certificate a person holds expires, and which reminder steps
   // they were told at (#2247): somebody's, beside their entry in this cell.
   'credential_expiry.due',
+  // The TLS client and message-signing certificates each holder holds, by
+  // serial and expiry (#2373): the cap's count, somebody's, beside the entry.
+  'tls_client_certificates.held',
   'gnap.approvers', 'gnap.continuations', 'gnap.grants', 'gnap.instances',
   'gnap.interactions', 'gnap.manageHandles', 'gnap.manageValues',
   'gnap.movedGrants', 'gnap_monitor.counters', 'gnap.spend', 'gnap.tokens',

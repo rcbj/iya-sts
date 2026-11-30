@@ -372,8 +372,26 @@ async function run(t) {
   t.check(dropped.ok && dropped.remaining === 1,
           'revoking one leaves the other valid',
           JSON.stringify(dropped).slice(0, 160));
-  t.check(!personAssertions.atCap(ALICE, 'jwt'),
-          'and makes room under the cap: only valid key pairs count');
+  t.check(personAssertions.atCap(ALICE, 'jwt'),
+          'and does NOT make room under the cap: a revoked key pair stays on ' +
+          'the entry until it expires, so it counts (ASVS 5.0.0 5.2.4, ' +
+          '#2373)');
+  const reissued = personAssertions.write(ALICE, third.issued, {});
+  t.equal(reissued.errorCode, 'STS-PKI-0223',
+          'so revoke-and-issue-again is refused at the cap');
+  // EXPIRY FREES A PLACE: read the entry a year and a day on, when every key
+  // pair issued above has expired.
+  const realNow = Date.now;
+  Date.now = function () {
+    return realNow() + 400 * 86400 * 1000;
+  };
+  try {
+    t.check(!personAssertions.atCap(ALICE, 'jwt'),
+            'once they expire, the revoked key pair and the valid one stop ' +
+            'counting and the person is under the cap again');
+  } finally {
+    Date.now = realNow;
+  }
   const afterRevoke = await assertionGrant.verify({
     assertion: signJws({ alg: another.issued.jwsAlg, typ: 'JWT',
                          kid: another.issued.kid },

@@ -681,7 +681,9 @@ key. Nothing private is stored anywhere in the service.
   responder answer for it, and revoking it on the person's page refuses the
   grant from then on.
 - **A new key is added; it does not replace.** The entry may hold up to
-  `pki.personSigningKeyMax` valid keys, so a running PEP keeps working until
+  `pki.personSigningKeyMax` unexpired keys — revoked ones count until they
+  expire, so more rotations than that within a key's lifetime need a higher
+  cap or a shorter lifetime — so a running PEP keeps working until
   you restart it on the new one. `revokePrevious: true` revokes the entry's
   other keys in the same call — after the new key is registered, or before
   it when the entry is at the cap.

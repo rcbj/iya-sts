@@ -4480,8 +4480,8 @@
     "text": "TLS-Clientzertifikate, die eine Person halten darf"
   },
   "pki.personTlsClientCertificateMax|description": {
-    "en": "7fd3b5724d944994",
-    "text": "Wie viele noch gültige TLS-Clientzertifikate sich eine Person im Benutzerportal selbst ausstellen darf — eines je Browser oder Gerät. Ein widerrufenes oder abgelaufenes Zertifikat zählt nicht. Darüber hinaus lehnt das Portal ab (STS-PKI-0170), statt ein älteres Zertifikat zu widerrufen, das jemand noch benutzen könnte. Die Ausstellung eines Zertifikats unterliegt außerdem pki.personSelfService und den beiden Self-Service-Ratengrenzen oben."
+    "en": "7176310ac2ba891e",
+    "text": "Wie viele nicht abgelaufene TLS-Client-Zertifikate eine Person über das Benutzerportal besitzen darf – eines pro Browser oder Gerät. Ein widerrufenes Zertifikat zählt bis zu seinem Ablauf, sodass ein Widerruf keinen Platz für ein weiteres schafft; eine Person, die bereits mehr besitzt, behält sie. Darüber hinaus lehnt das Portal ab (STS-PKI-0170). Die Ausstellung unterliegt außerdem pki.personSelfService und den beiden Self-Service-Ratenlimits oben."
   },
   "pki.personSshCertificateMax|label": {
     "en": "965110ab182911dd",
@@ -4496,24 +4496,24 @@
     "text": "Signaturschlüsselpaare, die eine Person je Profil halten darf"
   },
   "pki.personSigningKeyMax|description": {
-    "en": "1d80e5c622370c1b",
-    "text": "Wie viele noch gültige Signaturschlüsselpaare für Assertions eine Person für JEDES Profil halten darf — RFC 7523 (JWT) und RFC 7522 (SAML 2.0) werden getrennt gezählt —, ob im Benutzerportal ausgestellt, von einem Administrator ausgestellt oder hochgeladen. Ein widerrufenes oder abgelaufenes Schlüsselpaar zählt nicht. Darüber hinaus ersetzt das Portal seine Schaltfläche Generieren durch einen Hinweis, und jede Tür lehnt ab (STS-PKI-0223), statt ein älteres Schlüsselpaar zu widerrufen, das jemand noch benutzen könnte."
+    "en": "e0b37c43c0d3a0e5",
+    "text": "Wie viele nicht abgelaufene Signaturschlüsselpaare für Assertions eine Person für JEDES Profil besitzen darf – RFC 7523 (JWT) und RFC 7522 (SAML 2.0) werden getrennt gezählt –, ob im Benutzerportal ausgestellt, von einem Administrator ausgestellt oder hochgeladen. Ein widerrufenes Schlüsselpaar zählt bis zu seinem Ablauf. Darüber hinaus ersetzt das Portal seine Schaltfläche Erzeugen durch einen Hinweis und jede Tür lehnt ab (STS-PKI-0223)."
   },
   "pki.applicationTlsClientCertificateMax|label": {
     "en": "e59c9133f8c60a2e",
     "text": "TLS-Clientzertifikate, die eine Anwendung halten darf"
   },
   "pki.applicationTlsClientCertificateMax|description": {
-    "en": "286a6641dd93e940",
-    "text": "Wie viele noch gültige TLS-Clientzertifikate ein Administrator einer Anwendung aus ihrem Abschnitt Anmeldedaten auf /admin/applications oder über POST /admin-api/applications/issue-tls-client-certificate ausstellen darf — eines je Instanz, oder zwei, während ein Zertifikat rotiert wird. Ein widerrufenes oder abgelaufenes Zertifikat zählt nicht. Darüber hinaus wird die Ausstellung abgelehnt (STS-PKI-0180), statt ein Zertifikat zu widerrufen, das eine laufende Instanz noch vorlegen könnte."
+    "en": "d60cf66d5bd72403",
+    "text": "Wie viele nicht abgelaufene TLS-Client-Zertifikate ein Administrator einer Anwendung über ihren Abschnitt Credentials auf /admin/applications oder POST /admin-api/applications/issue-tls-client-certificate ausstellen darf – eines pro Instanz, oder zwei, während ein Zertifikat rotiert wird. Ein widerrufenes Zertifikat zählt bis zu seinem Ablauf. Darüber hinaus wird die Ausstellung abgelehnt (STS-PKI-0180)."
   },
   "pki.messageSigningCertificateMax|label": {
     "en": "2078d7e204e3c515",
     "text": "Nachrichtensignaturzertifikate, die ein Inhaber halten darf"
   },
   "pki.messageSigningCertificateMax|description": {
-    "en": "678ad23609f721b2",
-    "text": "Wie viele noch gültige Nachrichtensignaturzertifikate (diejenigen, mit denen ein Anforderer von WS-Trust seine Anfrage signiert) ein Administrator einer Person oder einer Anwendung ausstellen darf, von /admin/users, /admin/applications oder /admin-api. Ein widerrufenes oder abgelaufenes Zertifikat zählt nicht. Darüber hinaus wird die Ausstellung abgelehnt (STS-PKI-0220), statt ein Zertifikat zu widerrufen, mit dem jemand noch signieren könnte."
+    "en": "3ace2d5f62e73554",
+    "text": "Wie viele nicht abgelaufene Nachrichtensignaturzertifikate (mit denen ein WS-Trust-Anforderer seine Anfrage signiert) ein Administrator einer Person oder einer Anwendung ausstellen darf, über /admin/users, /admin/applications oder /admin-api. Ein widerrufenes Zertifikat zählt bis zu seinem Ablauf. Darüber hinaus wird die Ausstellung abgelehnt (STS-PKI-0220)."
   },
   "pki.pinnedSigners|label": {
     "en": "61f6416af5f10e1b",

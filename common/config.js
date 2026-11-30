@@ -9349,13 +9349,14 @@ const SETTINGS = [
     label: 'TLS client certificates one person may hold',
     env: 'STS_PKI_PERSON_TLS_CLIENT_CERTIFICATE_MAX', type: 'int', dflt: 5,
     min: 1, max: 100, runtime: true,
-    description: 'How many still-valid TLS client certificates one person may ' +
-                 'issue themselves on the user portal — one per browser or ' +
-                 'device. A revoked or expired certificate does not count. ' +
-                 'Past it the portal refuses (STS-PKI-0170) rather than ' +
-                 'revoking an older certificate somebody may still be using. ' +
-                 'Issuing one is also held to pki.personSelfService and to ' +
-                 'the two self-service rate limits above.' },
+    description: 'How many unexpired TLS client certificates one person ' +
+                 'may hold from the user portal — one per browser or ' +
+                 'device. A revoked certificate counts until it expires, ' +
+                 'so revoking one does not make room for another; a person ' +
+                 'already holding more keeps them. Past it the portal ' +
+                 'refuses (STS-PKI-0170). Issuing one is also held to ' +
+                 'pki.personSelfService and to the two self-service rate ' +
+                 'limits above.' },
   // ASVS 5.0.0 5.2.4 (#2321): a person's SSH user certificates were bounded
   // only by the rate limit and their lifetime (`common/ssh_user_ca.ts`).
   { key: 'pki.personSshCertificateMax', group: 'PKI',
@@ -9377,14 +9378,13 @@ const SETTINGS = [
     label: 'Signing key pairs one person may hold per profile',
     env: 'STS_PKI_PERSON_SIGNING_KEY_MAX', type: 'int', dflt: 5,
     min: 1, max: 100, runtime: true,
-    description: 'How many still-valid assertion signing key pairs one ' +
+    description: 'How many unexpired assertion signing key pairs one ' +
                  'person may hold for EACH profile — RFC 7523 (JWT) and RFC ' +
                  '7522 (SAML 2.0) are counted separately — whether issued ' +
                  'on the user portal, issued by an administrator or ' +
-                 'uploaded. A revoked or expired key pair does not count. ' +
+                 'uploaded. A revoked key pair counts until it expires. ' +
                  'Past it the portal replaces its Generate button with a ' +
-                 'note and every door refuses (STS-PKI-0223) rather than ' +
-                 'revoking an older key pair somebody may still be using.' },
+                 'note and every door refuses (STS-PKI-0223).' },
   // THE SAME CAP FOR AN APPLICATION (2026-09-13), which holds one to
   // authenticate at the token endpoint under RFC 8705 section 2.1 and to bind
   // its tokens under section 3. A setting of its own because the reason for
@@ -9394,15 +9394,13 @@ const SETTINGS = [
     label: 'TLS client certificates one application may hold',
     env: 'STS_PKI_APPLICATION_TLS_CLIENT_CERTIFICATE_MAX', type: 'int',
     dflt: 5, min: 1, max: 100, runtime: true,
-    description: 'How many still-valid TLS client certificates an ' +
+    description: 'How many unexpired TLS client certificates an ' +
                  'administrator may issue one application from its ' +
                  'Credentials section on /admin/applications or ' +
                  'POST /admin-api/applications/issue-tls-client-certificate ' +
                  '— one per instance, or two while a certificate is being ' +
-                 'rotated. A revoked or expired certificate does not count. ' +
-                 'Past it the issue is refused (STS-PKI-0180) rather than ' +
-                 'revoking a certificate a running instance may still be ' +
-                 'presenting.' },
+                 'rotated. A revoked certificate counts until it expires. ' +
+                 'Past it the issue is refused (STS-PKI-0180).' },
   // A REQUESTER'S MESSAGE-SIGNING CERTIFICATES (#521, 2026-10-28), from the
   // realm's `message-signing` Issuing CA — `common/tls_client_certificates.js`,
   // PURPOSES. One setting for both kinds of holder: either is issued them by
@@ -9412,13 +9410,12 @@ const SETTINGS = [
     label: 'Message-signing certificates one holder may hold',
     env: 'STS_PKI_MESSAGE_SIGNING_CERTIFICATE_MAX', type: 'int', dflt: 5,
     min: 1, max: 100, runtime: true,
-    description: 'How many still-valid message-signing certificates (the ' +
+    description: 'How many unexpired message-signing certificates (the ' +
                  'ones a WS-Trust requester signs its request with) an ' +
                  'administrator may issue one person or one application, ' +
                  'from /admin/users, /admin/applications or /admin-api. A ' +
-                 'revoked or expired certificate does not count. Past it the ' +
-                 'issue is refused (STS-PKI-0220) rather than revoking a ' +
-                 'certificate somebody may still be signing with.' },
+                 'revoked certificate counts until it expires. Past it the ' +
+                 'issue is refused (STS-PKI-0220).' },
 
   // ---------------------------------------------------------------------
   // A PINNED KEY PAIR AS A REAL SIGNER (2026-09-27, #263). rcbj's decision:

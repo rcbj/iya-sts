@@ -4480,8 +4480,8 @@
     "text": "TLS-klientcertifikat som en person får ha"
   },
   "pki.personTlsClientCertificateMax|description": {
-    "en": "7fd3b5724d944994",
-    "text": "Hur många fortfarande giltiga TLS-klientcertifikat en person får utfärda till sig själv i användarportalen — ett per webbläsare eller enhet. Ett återkallat eller utgånget certifikat räknas inte. Därutöver avvisar portalen (STS-PKI-0170) i stället för att återkalla ett äldre certifikat som någon kanske fortfarande använder. Utfärdandet omfattas också av pki.personSelfService och av de två hastighetsgränserna för självbetjäning ovan."
+    "en": "7176310ac2ba891e",
+    "text": "Hur många ej utgångna TLS-klientcertifikat en person får inneha från användarportalen – ett per webbläsare eller enhet. Ett återkallat certifikat räknas tills det går ut, så att återkalla ett ger inte plats för ett nytt; en person som redan har fler behåller dem. Därutöver nekar portalen (STS-PKI-0170). Utfärdandet omfattas också av pki.personSelfService och de två hastighetsgränserna för självbetjäning ovan."
   },
   "pki.personSshCertificateMax|label": {
     "en": "965110ab182911dd",
@@ -4496,24 +4496,24 @@
     "text": "Signeringsnyckelpar som en person får ha per profil"
   },
   "pki.personSigningKeyMax|description": {
-    "en": "1d80e5c622370c1b",
-    "text": "Hur många fortfarande giltiga nyckelpar för signering av intyganden en person får ha för VARJE profil — RFC 7523 (JWT) och RFC 7522 (SAML 2.0) räknas var för sig — oavsett om de utfärdats på användarportalen, av en administratör eller laddats upp. Ett återkallat eller utgånget nyckelpar räknas inte. Därutöver ersätter portalen sin Skapa-knapp med en notis och varje dörr nekar (STS-PKI-0223) i stället för att återkalla ett äldre nyckelpar som någon kanske fortfarande använder."
+    "en": "e0b37c43c0d3a0e5",
+    "text": "Hur många ej utgångna nyckelpar för signering av intyg en person får inneha för VARJE profil – RFC 7523 (JWT) och RFC 7522 (SAML 2.0) räknas var för sig – oavsett om de utfärdats i användarportalen, av en administratör eller laddats upp. Ett återkallat nyckelpar räknas tills det går ut. Därutöver ersätter portalen sin knapp Generera med en notering och varje dörr nekar (STS-PKI-0223)."
   },
   "pki.applicationTlsClientCertificateMax|label": {
     "en": "e59c9133f8c60a2e",
     "text": "TLS-klientcertifikat som en applikation får ha"
   },
   "pki.applicationTlsClientCertificateMax|description": {
-    "en": "286a6641dd93e940",
-    "text": "Hur många fortfarande giltiga TLS-klientcertifikat en administratör får utfärda till en applikation från dess avsnitt Autentiseringsuppgifter på /admin/applications eller via POST /admin-api/applications/issue-tls-client-certificate — ett per instans, eller två medan ett certifikat roteras. Ett återkallat eller utgånget certifikat räknas inte. Därutöver avvisas utfärdandet (STS-PKI-0180) i stället för att återkalla ett certifikat som en körande instans kanske fortfarande presenterar."
+    "en": "d60cf66d5bd72403",
+    "text": "Hur många ej utgångna TLS-klientcertifikat en administratör får utfärda till ett program från dess avsnitt Credentials på /admin/applications eller POST /admin-api/applications/issue-tls-client-certificate – ett per instans, eller två medan ett certifikat roteras. Ett återkallat certifikat räknas tills det går ut. Därutöver nekas utfärdandet (STS-PKI-0180)."
   },
   "pki.messageSigningCertificateMax|label": {
     "en": "2078d7e204e3c515",
     "text": "Certifikat för meddelandesignering som en innehavare får ha"
   },
   "pki.messageSigningCertificateMax|description": {
-    "en": "678ad23609f721b2",
-    "text": "Hur många fortfarande giltiga certifikat för meddelandesignering (de som en WS-Trust-begärare signerar sin begäran med) en administratör får utfärda till en person eller en applikation, från /admin/users, /admin/applications eller /admin-api. Ett återkallat eller utgånget certifikat räknas inte. Därutöver vägras utfärdandet (STS-PKI-0220) i stället för att återkalla ett certifikat som någon kanske fortfarande signerar med."
+    "en": "3ace2d5f62e73554",
+    "text": "Hur många ej utgångna certifikat för meddelandesignering (de som en WS-Trust-begärare signerar sin begäran med) en administratör får utfärda till en person eller ett program, från /admin/users, /admin/applications eller /admin-api. Ett återkallat certifikat räknas tills det går ut. Därutöver nekas utfärdandet (STS-PKI-0220)."
   },
   "pki.pinnedSigners|label": {
     "en": "61f6416af5f10e1b",

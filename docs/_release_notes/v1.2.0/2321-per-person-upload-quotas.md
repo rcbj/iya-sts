@@ -1,5 +1,5 @@
 ---
-title: "Per-person quotas on dataset uploads, report results and SSH certificates"
+title: "Per-person quotas on uploads, report results, certificates and key pairs"
 kind: security
 issue: 2321
 ---
@@ -25,5 +25,20 @@ and is counted across every node:
 * **SSH user certificates**: at most `pki.personSshCertificateMax` (20)
   unexpired, revoked ones included, on the portal and through
   `/admin-api/hardware-tokens/issue-ssh` (HTTP 429, `STS-SSHCA-0012`).
+
+* **A revoked certificate or key pair now counts until it expires** (#2373):
+  `pki.personTlsClientCertificateMax`, `pki.applicationTlsClientCertificateMax`,
+  `pki.messageSigningCertificateMax` and `pki.personSigningKeyMax` counted
+  only valid ones, while a revoked one stays stored until it expires, so
+  revoking and issuing again grew the total past the cap. Revoking one no
+  longer makes room for another. Somebody who already holds more keeps it
+  all and is refused only the next one. TLS client and message-signing
+  certificates are counted from a per-holder index, filled from the register
+  once per realm, and one is issued to a holder at a time across every node:
+  a second at the same moment is refused with HTTP 429 (`STS-PKI-0317`). An
+  operator who rotates a remote PEP's signing key often may need a higher
+  `pki.personSigningKeyMax` or a shorter key lifetime.
+* **ACME External Account Binding keys**: an entry keeps at most 50, bound
+  ones included (`STS-ENROLL-0098`, HTTP 429); only unused ones were counted.
 
 See [File uploads](file-uploads.md#how-much-one-person-may-store).

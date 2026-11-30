@@ -1321,10 +1321,11 @@ class PkiAdmin {
     if (personAssertions.atCap(identifier, purpose)) {
       log.debug('Leaving PkiAdmin.issueToPerson(). At the cap.');
       return self.refuse('"' + identifier + '" already holds ' +
-                         personAssertions.maxPerPerson() + ' valid ' +
+                         personAssertions.maxPerPerson() + ' unexpired ' +
                          (purpose === 'saml' ? 'RFC 7522' : 'RFC 7523') +
-                         ' key pairs, which is pki.personSigningKeyMax. ' +
-                         'Revoke one they no longer use and issue again.',
+                         ' key pairs, revoked ones included, which is ' +
+                         'pki.personSigningKeyMax. A revoked key pair ' +
+                         'stops counting when it expires.',
                          'STS-PKI-0223');
     }
     const days = Number(body.days);

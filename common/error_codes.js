@@ -5129,8 +5129,9 @@ const CODES = [
       'with a name that is not a short label.',
     spec: 'the caller\'s refusal: /portal/signing-key HTTP 400 page' },
   { code: 'STS-PKI-0170',
-    summary: 'A person already holds pki.personTlsClientCertificateMax valid ' +
-      'TLS client certificates, so another was not issued.',
+    summary: 'A person already holds pki.personTlsClientCertificateMax ' +
+      'unexpired TLS client certificates, revoked ones included (#2373), ' +
+      'so another was not issued.',
     spec: 'the caller\'s refusal: /portal/signing-key HTTP 400 page' },
   { code: 'STS-PKI-0171',
     summary: 'A TLS client certificate revocation named a serial the signed-in ' +
@@ -5138,8 +5139,9 @@ const CODES = [
     spec: 'the caller\'s refusal: /portal/signing-key HTTP 400 page' },
   { code: 'STS-PKI-0180',
     summary: 'An application already holds ' +
-      'pki.applicationTlsClientCertificateMax valid TLS client certificates, ' +
-      'so another was not issued.',
+      'pki.applicationTlsClientCertificateMax unexpired TLS client ' +
+      'certificates, revoked ones included (#2373), so another was not ' +
+      'issued.',
     spec: 'the caller\'s refusal (errors on a console or /admin-api reply)' },
   { code: 'STS-PKI-0181',
     summary: 'A TLS client certificate revocation named a serial the ' +
@@ -5379,8 +5381,9 @@ const CODES = [
     spec: 'none (the KDC refuses PKINIT, STS-KRB-0197)' },
   { code: 'STS-PKI-0220',
     summary: 'A person or an application already holds ' +
-      'pki.messageSigningCertificateMax valid message-signing ' +
-      'certificates, so another was not issued (#521).',
+      'pki.messageSigningCertificateMax unexpired message-signing ' +
+      'certificates, revoked ones included (#2373), so another was not ' +
+      'issued (#521).',
     spec: 'the caller\'s refusal (errors on a console or /admin-api reply)' },
   { code: 'STS-PKI-0221',
     summary: 'A message-signing certificate revocation named a serial the ' +
@@ -5392,9 +5395,9 @@ const CODES = [
       'key operations fall back to PKI.js\'s default engine (#1280).',
     spec: 'none (logged at load)' },
   { code: 'STS-PKI-0223',
-    summary: 'A person already holds pki.personSigningKeyMax valid RFC 7523 ' +
-      '(or RFC 7522) signing key pairs, so another was not issued or ' +
-      'uploaded (#1290).',
+    summary: 'A person already holds pki.personSigningKeyMax unexpired RFC ' +
+      '7523 (or RFC 7522) signing key pairs, revoked ones included ' +
+      '(#2373), so another was not issued or uploaded (#1290).',
     spec: 'the caller\'s refusal: /account-api/signing-key HTTP 400, a ' +
       'console refusal banner, /admin-api HTTP 400 with {ok:false, errors}' },
   { code: 'STS-PKI-0224',
@@ -5955,6 +5958,21 @@ const CODES = [
       'HSM, or its algorithm is one the HSM cannot hold.',
     spec: 'the caller\'s refusal: /admin-api HTTP 400 with {ok:false, ' +
       'errors}' },
+  { code: 'STS-PKI-0317',
+    summary: 'A TLS client or message-signing certificate was refused ' +
+      'because another is being issued to the same holder at this moment, ' +
+      'on this node or another (#2373): one issuance per holder at a time, ' +
+      'so the cap is counted once per certificate. Try again when it is ' +
+      'done.',
+    spec: 'HTTP 429 on /account-api; the refusal on a console or ' +
+      '/admin-api reply' },
+  { code: 'STS-PKI-0318',
+    summary: 'A TLS client or message-signing certificate was refused ' +
+      'because the store every node shares could not be asked for the ' +
+      'holder\'s issuance lock (#2373); a cap this service cannot count is ' +
+      'not one it may pass.',
+    spec: 'HTTP 503 on /account-api; the refusal on a console or ' +
+      '/admin-api reply' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },
@@ -6143,6 +6161,13 @@ const CODES = [
       're-enroll, names a person as a service account (urn:sts:sa:<name>, ' +
       '#1827), and in this realm that entry is not one.',
     spec: 'ACME rejectedIdentifier, EST HTTP 403, SCEP badRequest' },
+  { code: 'STS-ENROLL-0098',
+    summary: 'An ACME External Account Binding key was not made because ' +
+      'the entry already keeps 50 EAB keys, bound and unused together ' +
+      '(ASVS 5.0.0 5.2.4, #2373). A bound key is kept for the account it ' +
+      'describes, so binding each and making another grew the entry ' +
+      'without bound. Delete one first.',
+    spec: 'HTTP 429 on the portal, the console or /admin-api' },
   { code: 'STS-ACME-0001',
     summary: 'ACME is turned off in this realm (acme.enabled is false).',
     spec: 'HTTP 503, ACME serverInternal problem' },

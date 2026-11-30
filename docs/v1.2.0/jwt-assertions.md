@@ -159,7 +159,8 @@ record (the `kid`, the public JWK with its `x5c` chain, the certificate, its
 expiry, where it came from and an optional `label`), and the private half as a
 value of `stsAssertionPrivateKey`, sealed under the key-encryption key wherever
 that key outlives the process. **A person may hold several** — up to
-`pki.personSigningKeyMax` (5) valid ones per profile, one per script or service
+`pki.personSigningKeyMax` (5) unexpired ones per profile, revoked ones
+included, one per script or service
 that acts as them — and an assertion signed with any of them is accepted, the
 key found by its `kid`. Past the cap an issue is refused (`STS-PKI-0223`). **It is handed over once and there is no read door for it
 afterwards** — an application's is readable through `/admin-api/applications`,
@@ -434,7 +435,7 @@ exchanged, nor the reverse. What it may be addressed to is
 | `oauth2.clientAssertionSkewS` | `STS_OAUTH2_CLIENT_ASSERTION_SKEW_S` | `60` | yes | How far out somebody else's clock may be for `exp`, `nbf` and `iat`, and how long past its expiry a `jti` is remembered. It answers one question, so it applies to both halves of the profile. |
 | `oauth2.assertionReplayCacheSize` | `STS_OAUTH2_ASSERTION_REPLAY_CACHE_SIZE` | `1000` | yes | Unexpired rows the used-assertion history holds per realm, for RFC 7523 and RFC 7522 together; a full history refuses the next assertion rather than forgetting a live one. |
 | `pki.personSelfService` | `STS_PKI_PERSON_SELF_SERVICE` | `true` | yes | Whether `/portal/signing-key` lets a person issue their own key pair; off takes away no key already held. |
-| `pki.personSigningKeyMax` | `STS_PKI_PERSON_SIGNING_KEY_MAX` | `5` | yes | Valid key pairs one person may hold per profile; past it an issue or upload is refused (`STS-PKI-0223`). |
+| `pki.personSigningKeyMax` | `STS_PKI_PERSON_SIGNING_KEY_MAX` | `5` | yes | Unexpired key pairs one person may hold per profile, revoked ones included; past it an issue or upload is refused (`STS-PKI-0223`). |
 | `pki.personSelfServicePerIdentity` | `STS_PKI_PERSON_SELF_SERVICE_PER_IDENTITY` | `5` | yes | How often one person may press Generate there in a `security.rateLimitWindowS` window. |
 | `pki.personSelfServicePerAddress` | `STS_PKI_PERSON_SELF_SERVICE_PER_ADDRESS` | `5` | yes | The same limit counted per client address. |
 

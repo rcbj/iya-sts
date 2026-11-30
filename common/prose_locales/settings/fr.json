@@ -4480,8 +4480,8 @@
     "text": "Certificats client TLS qu’une personne peut détenir"
   },
   "pki.personTlsClientCertificateMax|description": {
-    "en": "7fd3b5724d944994",
-    "text": "Nombre de certificats client TLS encore valides qu’une personne peut s’émettre elle-même sur le portail utilisateur — un par navigateur ou appareil. Un certificat révoqué ou expiré n’est pas compté. Au-delà, le portail refuse (STS-PKI-0170) plutôt que de révoquer un certificat plus ancien que quelqu’un utilise peut-être encore. L’émission est également soumise à pki.personSelfService et aux deux limites de débit en libre-service ci-dessus."
+    "en": "7176310ac2ba891e",
+    "text": "Le nombre de certificats client TLS non expirés qu'une personne peut détenir depuis le portail utilisateur — un par navigateur ou appareil. Un certificat révoqué compte jusqu'à son expiration, si bien qu'en révoquer un ne libère pas de place pour un autre ; une personne qui en détient déjà davantage les conserve. Au-delà, le portail refuse (STS-PKI-0170). L'émission est aussi soumise à pki.personSelfService et aux deux limites de débit libre-service ci-dessus."
   },
   "pki.personSshCertificateMax|label": {
     "en": "965110ab182911dd",
@@ -4496,24 +4496,24 @@
     "text": "Paires de clés de signature qu’une personne peut détenir par profil"
   },
   "pki.personSigningKeyMax|description": {
-    "en": "1d80e5c622370c1b",
-    "text": "Combien de paires de clés de signature d’assertions encore valides une personne peut détenir pour CHAQUE profil — RFC 7523 (JWT) et RFC 7522 (SAML 2.0) sont comptés séparément —, qu’elles aient été émises sur le portail utilisateur, émises par un administrateur ou téléversées. Une paire de clés révoquée ou expirée ne compte pas. Au-delà, le portail remplace son bouton Générer par une note et chaque porte refuse (STS-PKI-0223) plutôt que de révoquer une paire de clés plus ancienne que quelqu’un utilise peut-être encore."
+    "en": "e0b37c43c0d3a0e5",
+    "text": "Le nombre de paires de clés de signature d'assertions non expirées qu'une personne peut détenir pour CHAQUE profil — RFC 7523 (JWT) et RFC 7522 (SAML 2.0) sont comptés séparément — qu'elles soient émises sur le portail utilisateur, émises par un administrateur ou téléversées. Une paire de clés révoquée compte jusqu'à son expiration. Au-delà, le portail remplace son bouton Générer par une note et chaque porte refuse (STS-PKI-0223)."
   },
   "pki.applicationTlsClientCertificateMax|label": {
     "en": "e59c9133f8c60a2e",
     "text": "Certificats client TLS qu’une application peut détenir"
   },
   "pki.applicationTlsClientCertificateMax|description": {
-    "en": "286a6641dd93e940",
-    "text": "Nombre de certificats client TLS encore valides qu’un administrateur peut émettre pour une application depuis sa section Identifiants dans /admin/applications ou via POST /admin-api/applications/issue-tls-client-certificate — un par instance, ou deux pendant la rotation d’un certificat. Un certificat révoqué ou expiré n’est pas compté. Au-delà, l’émission est refusée (STS-PKI-0180) plutôt que de révoquer un certificat qu’une instance en cours d’exécution présente peut-être encore."
+    "en": "d60cf66d5bd72403",
+    "text": "Le nombre de certificats client TLS non expirés qu'un administrateur peut émettre pour une application depuis sa section Credentials sur /admin/applications ou POST /admin-api/applications/issue-tls-client-certificate — un par instance, ou deux pendant la rotation d'un certificat. Un certificat révoqué compte jusqu'à son expiration. Au-delà, l'émission est refusée (STS-PKI-0180)."
   },
   "pki.messageSigningCertificateMax|label": {
     "en": "2078d7e204e3c515",
     "text": "Certificats de signature de messages qu’un détenteur peut détenir"
   },
   "pki.messageSigningCertificateMax|description": {
-    "en": "678ad23609f721b2",
-    "text": "Nombre de certificats de signature de messages encore valides (ceux avec lesquels un demandeur WS-Trust signe sa requête) qu’un administrateur peut émettre pour une personne ou une application, depuis /admin/users, /admin/applications ou /admin-api. Un certificat révoqué ou expiré n’est pas compté. Au-delà, l’émission est refusée (STS-PKI-0220) plutôt que de révoquer un certificat avec lequel quelqu’un signe peut-être encore."
+    "en": "3ace2d5f62e73554",
+    "text": "Le nombre de certificats de signature de messages non expirés (ceux avec lesquels un demandeur WS-Trust signe sa requête) qu'un administrateur peut émettre pour une personne ou une application, depuis /admin/users, /admin/applications ou /admin-api. Un certificat révoqué compte jusqu'à son expiration. Au-delà, l'émission est refusée (STS-PKI-0220)."
   },
   "pki.pinnedSigners|label": {
     "en": "61f6416af5f10e1b",

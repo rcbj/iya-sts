@@ -38,15 +38,23 @@ and counted across every node:
 | **Risk dataset uploads in progress**, from the moment the file begins until its import ends | `risk.uploadsInProgressPerPerson` (2), and `risk.uploadsInProgressPerRealm` (4) for everybody in the realm | `risk.uploadBytesInProgressPerPerson` (4 GiB) and `risk.uploadBytesInProgressPerRealm` (8 GiB). An upload counts the length it declares, or `risk.uploadMaxBytes` without one | HTTP 429, `STS-RISK-0059`, before a byte is stored |
 | **Finished report results** ([Reports](reporting.md)) | `report.artifactsPerPerson` (20), queued and running jobs included | `report.artifactBytesPerPerson` (256 MB) | HTTP 429 `quota_exceeded` when a job is queued; a job already queued fails with `quota_exceeded` before it runs, or before its result is stored |
 | **SSH user certificates** ([PKI](pki.md)) | `pki.personSshCertificateMax` (20) unexpired, revoked ones included | each is a few kilobytes | HTTP 429, `STS-SSHCA-0012` |
+| **TLS client and message-signing certificates** | `pki.personTlsClientCertificateMax`, `pki.applicationTlsClientCertificateMax`, `pki.messageSigningCertificateMax` (5 each) unexpired, revoked ones included | each is a few kilobytes | the cap's code (`STS-PKI-0170`, `0180`, `0220`); a second issuance to the same holder while one is running, HTTP 429 `STS-PKI-0317` |
+| **Assertion signing key pairs** | `pki.personSigningKeyMax` (5) unexpired per profile, revoked ones included | each is a few kilobytes | `STS-PKI-0223` |
+| **ACME External Account Binding keys** | 10 unused, and 50 kept, bound ones included | each is a few hundred bytes | HTTP 409 `STS-ENROLL-0044`; HTTP 429 `STS-ENROLL-0098` |
 
-The other things a person keeps on the portal were already capped per person:
-TLS client certificates (`pki.personTlsClientCertificateMax`), signing key
-pairs (`pki.personSigningKeyMax`), enrolled certificates
-(`pki.enrollmentMaxCertificatesPerEntry`), certificates on the entry
-(`ldap.maxCertificatesPerEntry`), passkeys (`webauthn.maxKeysPerPerson`),
-devices (`devices.maxPerPerson`), app passwords (`appPasswords.maxPerPerson`)
-and DIDs (`did.personMaxPerPerson`). An OpenPGP key and an S/MIME certificate
-are one each, replaced in place.
+**A revoked certificate or key pair is kept until it expires, so it counts
+until then** (since 1.2.0, #2373): revoking one no longer makes room for
+another. Somebody who already held more than the cap keeps what they hold and
+is refused only the next one.
+
+The other things a person keeps on the portal were already capped per person
+by everything they hold: enrolled certificates
+(`pki.enrollmentMaxCertificatesPerEntry`, unexpired, revoked ones included),
+certificates on the entry (`ldap.maxCertificatesPerEntry`), passkeys
+(`webauthn.maxKeysPerPerson`), devices (`devices.maxPerPerson`), app passwords
+(`appPasswords.maxPerPerson`), SCEP challenges (10 unused; a used one is
+dropped) and DIDs (`did.personMaxPerPerson` active and 25 records in all). An
+OpenPGP key and an S/MIME certificate are one each, replaced in place.
 
 A dataset upload's place is given back when its import ends, however it ends.
 If a node stops in the middle of one, its places are given back once nobody

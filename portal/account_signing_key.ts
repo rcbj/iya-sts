@@ -411,7 +411,9 @@ class AccountSigningKey {
       });
       if (!made.ok) {
         log.debug("Leaving AccountSigningKey.act(). Not issued.");
-        return refuse(400, codeOf(made, 'STS-PORTAL-0041'),
+        // 429 or 503 where the holder's issuance lock said so (#2373).
+        return refuse(Number(made.status) || 400,
+          codeOf(made, 'STS-PORTAL-0041'),
           (made.errors || ['A TLS client certificate could not be ' +
                            'issued.'])[0]);
       }
@@ -502,9 +504,9 @@ class AccountSigningKey {
         log.debug("Leaving AccountSigningKey.act(). At the cap.");
         return refuse(400, 'STS-PKI-0223', 'You already hold ' +
           personAssertions.maxPerPerson() + ' ' + profile.rfc + ' signing ' +
-          'key pairs that are still valid, which is the most this service ' +
-          'issues to one person. Revoke one you no longer use and generate ' +
-          'again.');
+          'key pairs that have not expired, revoked ones included, which is ' +
+          'the most this service issues to one person. A revoked key pair ' +
+          'stops counting when it expires.');
       }
       // RATE LIMITED, two settings since 2026-09-12 whose defaults are the
       // five it was: per identity, and per address so that everybody behind

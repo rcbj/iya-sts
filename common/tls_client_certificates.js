@@ -423,6 +423,236 @@ function maxPerHolder(kind, purpose) {
   return Number(config.value(p.settings[k]));
 }
 
+// ---------------------------------------------------------------------------
+// WHAT A HOLDER HOLDS, AS AN INDEX (ASVS 5.0.0 5.2.4, rcbj's decision on
+// #2373). The cap counted the holder's VALID certificates, read by walking
+// every certificate the realm's Issuing CA had minted. Two things were wrong
+// with that: a revoked certificate is kept in the register until it expires,
+// so revoking and issuing again grew what a holder held past the cap for as
+// long as the revoked ones lived; and the walk's cost grew with the realm.
+//
+// So the cap counts EVERY UNEXPIRED certificate a holder has been issued,
+// revoked included, and reads it from `holderIndex`: one row per holder and
+// purpose, `{ serials: { <serial>: <notAfter ms> } }`, keyed by the person's
+// `urn:uuid:` subject (by the slot's name for a record written before
+// subjects were recorded, and for an application). A row holds at most what
+// its holder may (plus what an over-cap holder held before this rule: they
+// keep it, and are refused only the next one), so reading it is a constant
+// cost; expired serials are dropped whenever a row is written.
+//
+// THE INDEX IS FILLED ONCE PER REALM AND PURPOSE from the register
+// (`backfill()`), the first time an issuance in that realm asks — the one
+// walk left, made once, as `credential_expiry.ts`'s backfill is. A marker
+// row says it was made; two processes making it at once write the same rows.
+//
+// ONE ISSUANCE PER HOLDER AT A TIME, ACROSS EVERY NODE. Two nodes reading
+// "four held" at once would both issue a fifth. `holderLock()` claims the
+// holder (`cluster_claims.js`, one atomic insert where the store is shared)
+// for the length of one issuance, catches this process up on the store's
+// change log (`persistence.syncNow()`) so the row it reads includes the last
+// holder's write, and the claim is given back only once this issuance's
+// writes have committed (`releaseAtCommit()`). A second issuance for the
+// same holder while one is running is refused, STS-PKI-0317 (HTTP 429),
+// rather than queued: a person presses Generate once. A store that cannot be
+// asked refuses too (STS-PKI-0318), the claims' fail-closed rule.
+// ---------------------------------------------------------------------------
+const holderIndex = realms.map({ persist: 'tls_client_certificates.held' });
+const BACKFILLED = '\u0000backfilled|';
+const HOLDER_LOCK_SCOPE = 'pki.holder-issuance';
+const HOLDER_LOCK_TTL_MS = 120 * 1000;
+
+// The index's work is done in the realm the certificate belongs to.
+function inScope(scope, fn) {
+  log.debug("Entering inScope().");
+  const realm = realms.get(scope);
+  log.debug("Leaving inScope().");
+  return realm ? realms.run(realm, fn) : fn();
+}
+
+function holderRowKey(purposeId, kind, id) {
+  log.debug("Entering holderRowKey().");
+  log.debug("Leaving holderRowKey().");
+  return String(purposeId) + '|' + String(kind) + '|' + String(id);
+}
+
+// A row's serials still unexpired at `now`, as a fresh object.
+function liveSerials(row, now) {
+  log.debug("Entering liveSerials().");
+  const out = {};
+  const held = (row && row.serials) || {};
+  Object.keys(held).forEach(function (serial) {
+    if (Number(held[serial]) > now) {
+      out[serial] = Number(held[serial]);
+    }
+  });
+  log.debug("Leaving liveSerials().");
+  return out;
+}
+
+// One certificate written into its holder's row, expired ones dropped.
+function noteHeldCertificate(scope, purposeId, kind, key, serialHex,
+                             notAfter) {
+  log.debug("Entering noteHeldCertificate().");
+  const until = new Date(notAfter).getTime();
+  if (!key || !serialHex || !(until > Date.now())) {
+    log.debug("Leaving noteHeldCertificate(). Nothing to note.");
+    return;
+  }
+  inScope(scope, function () {
+    const rowKey = holderRowKey(purposeId, kind, key);
+    const serials = liveSerials(holderIndex.get(rowKey), Date.now());
+    serials[String(serialHex)] = until;
+    holderIndex.set(rowKey, { serials: serials });
+  });
+  log.debug("Leaving noteHeldCertificate().");
+}
+
+// THE ONE WALK: the register read into the index, once per realm and
+// purpose. A record holds its holder's subject where it was recorded.
+function backfill(scope, purposeId) {
+  log.debug("Entering backfill().");
+  const marker = BACKFILLED + purposeId;
+  if (inScope(scope, function () {
+    return holderIndex.get(marker);
+  })) {
+    log.debug("Leaving backfill(). Already filled.");
+    return;
+  }
+  const now = Date.now();
+  const rows = {};
+  pki.certificatesFor(scope, PURPOSES[purposeId].useCase)
+    .forEach(function (one) {
+      const holder = slotHolder(one.slot);
+      const until = new Date(one.notAfter).getTime();
+      if (!holder || !one.serialHex || !(until > now)) {
+        return;
+      }
+      const id = holder.kind === 'person' && one.holderSubject
+        ? String(one.holderSubject) : holder.id;
+      const rowKey = holderRowKey(purposeId, holder.kind, id);
+      rows[rowKey] = rows[rowKey] || {};
+      rows[rowKey][String(one.serialHex)] = until;
+    });
+  inScope(scope, function () {
+    Object.keys(rows).forEach(function (rowKey) {
+      const serials = liveSerials(holderIndex.get(rowKey), now);
+      Object.assign(serials, rows[rowKey]);
+      holderIndex.set(rowKey, { serials: serials });
+    });
+    holderIndex.set(marker, { at: now });
+  });
+  log.info('tls: the ' + purposeId + ' holder index of "' + scope + '" was ' +
+           'filled from the register (' + Object.keys(rows).length +
+           ' holder(s)).');
+  log.debug("Leaving backfill().");
+}
+
+/**
+ * Counts the unexpired certificates a holder has been issued for a purpose,
+ * revoked ones included, from the holder index (ASVS 5.0.0 5.2.4, #2373).
+ *
+ * @param realmId - the realm; the ambient realm when absent
+ * @param username - the holder's username or application identifier
+ * @param kind - 'person' or 'application'; a person when absent
+ * @param purpose - 'tls-client' (the default) or 'message-signing'
+ * @returns how many the cap counts
+ */
+function heldCount(realmId, username, kind, purpose) {
+  log.debug("Entering heldCount().");
+  const scope = scopeOf(realmId);
+  const purposeId = purposeOf(purpose) || 'tls-client';
+  const k = kindOf(kind) || 'person';
+  backfill(scope, purposeId);
+  const keys = [holderRowKey(purposeId, k, String(username || ''))];
+  if (k === 'person') {
+    const subject = currentSubjectOf(scope, String(username || ''));
+    if (subject) {
+      keys.unshift(holderRowKey(purposeId, k, subject));
+    }
+  }
+  const now = Date.now();
+  const seen = {};
+  inScope(scope, function () {
+    keys.forEach(function (rowKey) {
+      Object.assign(seen, liveSerials(holderIndex.get(rowKey), now));
+    });
+  });
+  log.debug("Leaving heldCount().");
+  return Object.keys(seen).length;
+}
+
+// The rows of a deleted holder: a holder made again under the name inherits
+// nothing (#1612), so its count starts from nothing too.
+function forgetHolderRows(scope, kind, id, subject) {
+  log.debug("Entering forgetHolderRows().");
+  inScope(scope, function () {
+    Object.keys(PURPOSES).forEach(function (purposeId) {
+      holderIndex.delete(holderRowKey(purposeId, kind, id));
+      if (subject) {
+        holderIndex.delete(holderRowKey(purposeId, kind, subject));
+      }
+    });
+  });
+  log.debug("Leaving forgetHolderRows().");
+}
+
+// One issuance per holder at a time, across every node (above). Answers
+// `{ ok: true, handle }` or `{ ok: false, refusal }`.
+async function holderLock(scope, purposeId, kind, username) {
+  log.debug("Entering holderLock().");
+  const claims = require('../cluster/cluster_claims');
+  const taken = await claims.claim({
+    scope: HOLDER_LOCK_SCOPE, realm: String(scope || ''),
+    value: holderRowKey(purposeId, kind, username),
+    ttlMs: HOLDER_LOCK_TTL_MS });
+  if (!taken || !taken.ok) {
+    const busy = taken && taken.reason === 'used';
+    if (!busy) {
+      log.error(errorCodes.tag('STS-PKI-0318') + 'tls: the issuance lock ' +
+                'for ' + kind + ' ' + username + ' could not be taken: ' +
+                String((taken && taken.why) || 'no answer'));
+    }
+    log.debug("Leaving holderLock(). " + (busy ? 'Busy.' : 'No store.'));
+    return { ok: false, refusal: errorCodes.mark({ ok: false,
+      status: busy ? 429 : 503,
+      errors: [busy
+        ? 'A ' + PURPOSES[purposeId].noun + ' is being issued to this ' +
+          'holder already. Try again when it is done.'
+        : 'Certificates issued to this holder could not be counted, so ' +
+          'none was issued. Try again shortly.'] },
+      busy ? 'STS-PKI-0317' : 'STS-PKI-0318') };
+  }
+  try {
+    const persistence = require('../persistence/persistence');
+    if (persistence.clusterStore && persistence.clusterStore()) {
+      await persistence.syncNow();
+    }
+  } catch (e) {
+    log.debug("Caught in holderLock(): " + ((e && e.message) || e));
+    // A catch-up that failed reads the row as replicated so far; the lock
+    // still keeps this process's own issuances one at a time.
+  }
+  log.debug("Leaving holderLock().");
+  return { ok: true, handle: taken.handle };
+}
+
+function releaseHolderLock(lock) {
+  log.debug("Entering releaseHolderLock().");
+  if (!lock || !lock.handle) {
+    log.debug("Leaving releaseHolderLock(). Nothing held.");
+    return Promise.resolve();
+  }
+  const claims = require('../cluster/cluster_claims');
+  log.debug("Leaving releaseHolderLock().");
+  return claims.releaseAtCommit([lock.handle]).then(function () {
+    log.debug("Entering the holder lock's release.");
+    log.debug("Leaving the holder lock's release.");
+  }, function (e) {
+    log.debug("Caught releasing a holder lock: " + ((e && e.message) || e));
+    // It lapses at its lifetime.
+  });
+}
+
 // Revocation is `pki_revocation.js`'s, required lazily for the reason `pki.js`
 // requires it lazily: that module requires `pki.js`, and this one is loaded by
 // modules `pki.js`'s callers load.
@@ -912,13 +1142,40 @@ function subjectProblemOf(username, subject) {
  */
 async function issue(realmId, spec) {
   log.debug("Entering issue().");
+  const s = spec || {};
+  const scope = scopeOf(realmId);
+  const purposeId = purposeOf(s.purpose);
+  const kind = kindOf(s.kind);
+  const username = String((kind === 'application' ? s.application
+                                                   : s.username) || '');
+  if (!purposeId || !kind || !username) {
+    log.debug("Leaving issue(). Refused before the lock.");
+    return issueHeld(realmId, spec);
+  }
+  const lock = await holderLock(scope, purposeId, kind, username);
+  if (!lock.ok) {
+    log.debug("Leaving issue(). The holder's lock was not taken.");
+    return lock.refusal;
+  }
+  try {
+    const out = await issueHeld(realmId, spec);
+    log.debug("Leaving issue().");
+    return out;
+  } finally {
+    await releaseHolderLock(lock);
+  }
+}
+
+// THE ISSUANCE ITSELF, under the holder's lock (`issue()`, above).
+async function issueHeld(realmId, spec) {
+  log.debug("Entering issueHeld().");
   const scope = scopeOf(realmId);
   const s = spec || {};
   // WHAT FOR (#521): a TLS client certificate, as always, or a
   // message-signing certificate; see PURPOSES.
   const purposeId = purposeOf(s.purpose);
   if (!purposeId) {
-    log.debug("Leaving issue(). Unknown purpose.");
+    log.debug("Leaving issueHeld(). Unknown purpose.");
     return errorCodes.mark({ ok: false,
              errors: ['A certificate is issued here for TLS client ' +
                       'authentication (tls-client) or for signing ' +
@@ -933,7 +1190,7 @@ async function issue(realmId, spec) {
   // the token endpoint resolves back to the entry.
   const kind = kindOf(s.kind);
   if (!kind) {
-    log.debug("Leaving issue(). Unknown kind of holder.");
+    log.debug("Leaving issueHeld(). Unknown kind of holder.");
     return errorCodes.mark({ ok: false,
              errors: ['A TLS client certificate is issued to a person or to ' +
                       'an application.'] }, 'STS-PKI-0168');
@@ -941,13 +1198,13 @@ async function issue(realmId, spec) {
   const username = String((kind === 'application' ? s.application
                                                    : s.username) || '');
   if (!username) {
-    log.debug("Leaving issue(). No holder.");
+    log.debug("Leaving issueHeld(). No holder.");
     return errorCodes.mark({ ok: false,
              errors: ['A TLS client certificate is issued TO somebody.'] },
                            'STS-PKI-0168');
   }
   if (username.length > 256 || /[ -]/.test(username)) {
-    log.debug("Leaving issue(). Holder name refused.");
+    log.debug("Leaving issueHeld(). Holder name refused.");
     return errorCodes.mark({ ok: false,
              errors: ['The holder is named by a printable identifier of at ' +
                       'most 256 characters.'] }, 'STS-PKI-0168');
@@ -955,7 +1212,7 @@ async function issue(realmId, spec) {
   const keyAlgId = String(s.keyAlg || DEFAULT_KEY_ALG);
   const keyDesc = keyMaterial.keyAlg(keyAlgId);
   if (!keyDesc || KEY_ALGS.indexOf(keyAlgId) < 0) {
-    log.debug("Leaving issue(). Key algorithm refused.");
+    log.debug("Leaving issueHeld(). Key algorithm refused.");
     return errorCodes.mark({ ok: false,
              errors: ['"' + keyAlgId + '" is not a key algorithm a ' +
                       purpose.noun + ' is issued with here. It may be ' +
@@ -963,36 +1220,35 @@ async function issue(realmId, spec) {
   }
   const labelSaid = labelProblem(s.label);
   if (labelSaid) {
-    log.debug("Leaving issue(). Label refused.");
+    log.debug("Leaving issueHeld(). Label refused.");
     return errorCodes.mark({ ok: false, errors: [labelSaid] }, 'STS-PKI-0169');
   }
-  // THE CAP COUNTS WHAT STILL WORKS. A revoked or expired certificate cannot
-  // sign anybody in, so it is not one of the "five devices" the number means;
-  // counting it would make revoking an old laptop's certificate unable to make
-  // room for the new laptop's.
-  const active = activeFor(scope, username, kind, purposeId);
-  if (active.length >= maxPerHolder(kind, purposeId)) {
-    log.debug("Leaving issue(). The cap is reached.");
+  // THE CAP COUNTS EVERY UNEXPIRED CERTIFICATE, REVOKED ONES INCLUDED
+  // (ASVS 5.0.0 5.2.4, rcbj's decision on #2373). Until then it counted what
+  // still worked, so revoking one made room — and the revoked record stayed
+  // in the register until it expired, so revoke-and-issue-again grew what a
+  // holder held past the cap. Read from the holder index (above), not a walk.
+  const held = heldCount(scope, username, kind, purposeId);
+  if (held >= maxPerHolder(kind, purposeId)) {
+    log.debug("Leaving issueHeld(). The cap is reached.");
+    const until = ' A revoked certificate counts until it expires.';
     return errorCodes.mark({ ok: false,
              errors: [kind === 'application'
                ? 'The application "' + username + '" already holds ' +
-                 active.length + ' ' + purpose.noun + '(s) that are still ' +
-                 'valid, which is ' + purpose.settings.application +
-                 '. Revoke one it no longer uses and issue again.'
+                 held + ' ' + purpose.noun + '(s) that have not expired, ' +
+                 'which is ' + purpose.settings.application + '.' + until
                : purposeId === 'tls-client'
-               ? 'You already hold ' + active.length + ' TLS client ' +
-                 'certificate(s) that are still valid, which is the ' +
-                 'most this service issues to one person. Revoke one ' +
-                 'you no longer use and generate again.'
+               ? 'You already hold ' + held + ' TLS client ' +
+                 'certificate(s) that have not expired, which is the ' +
+                 'most this service issues to one person.' + until
                : 'The person "' + username + '" already holds ' +
-                 active.length + ' ' + purpose.noun + '(s) that are still ' +
-                 'valid, which is ' + purpose.settings.person +
-                 '. Revoke one they no longer use and issue again.'] },
+                 held + ' ' + purpose.noun + '(s) that have not expired, ' +
+                 'which is ' + purpose.settings.person + '.' + until] },
                            purpose.capCodes[kind]);
   }
   const branch = await pki.ensureScope(scope);
   if (!branch || !branch.ok) {
-    log.debug("Leaving issue(). No branch.");
+    log.debug("Leaving issueHeld(). No branch.");
     return branch || errorCodes.mark({ ok: false,
              errors: ['This realm has no certificate authority.'] },
                                      'STS-PKI-0009');
@@ -1007,7 +1263,7 @@ async function issue(realmId, spec) {
   let subject = null;
   if (s.directorySubject) {
     if (kind !== 'person' || purposeId !== 'tls-client') {
-      log.debug("Leaving issue(). A directory subject is a person's TLS " +
+      log.debug("Leaving issueHeld(). A directory subject is a person's TLS " +
                 "client certificate.");
       return errorCodes.mark({ ok: false,
                errors: ['A directory subject is issued only on a person\'s ' +
@@ -1022,7 +1278,7 @@ async function issue(realmId, spec) {
   if (subject) {
     const said = subjectProblemOf(username, subject);
     if (said) {
-      log.debug("Leaving issue(). Subject refused.");
+      log.debug("Leaving issueHeld(). Subject refused.");
       return errorCodes.mark({ ok: false, errors: [said] }, 'STS-PKI-0168');
     }
   }
@@ -1087,9 +1343,15 @@ async function issue(realmId, spec) {
   }
   const made = await pki.certify(scope, useCase, certifySpec);
   if (!made.ok) {
-    log.debug("Leaving issue(). certify() refused.");
+    log.debug("Leaving issueHeld(). certify() refused.");
     return made;
   }
+  noteHeldCertificate(scope, purposeId, kind,
+                      kind === 'person' && made.record.holderSubject
+                        ? String(made.record.holderSubject)
+                        : (kind === 'person' && certifySpec.holderSubject
+                          ? String(certifySpec.holderSubject) : username),
+                      made.record.serialHex, made.record.notAfter);
   const root = pki.serviceRoot();
   log.info(useCase + ': a ' + keyDesc.label + ' ' + purpose.noun + ' was ' +
            'issued to the ' + kind + ' ' + username + ' in "' + scope +
@@ -1126,7 +1388,7 @@ async function issue(realmId, spec) {
     noteCredentialExpiry('held', scope, username,
                          made.record.certificatePem);
   }
-  log.debug("Leaving issue().");
+  log.debug("Leaving issueHeld().");
   return {
     ok: true,
     issued: {
@@ -1523,6 +1785,8 @@ function forgetDeletedHolder(spec) {
                 ((moved && moved.errors) || []).join(' '));
     });
   });
+
+  forgetHolderRows(scope, kind, id, subject);
 
   // THE CERTIFICATES THE ENTRY HELD, out of the attributes it had.
   const valuesOf = function (name) {
@@ -2676,6 +2940,7 @@ module.exports = {
   storedIdentityOf: storedIdentityOf,
   listFor: listFor,
   activeFor: activeFor,
+  heldCount: heldCount,
   personCertificatesOf: personCertificatesOf,
   labelProblem: labelProblem,
   personDirectorySubject: personDirectorySubject,
