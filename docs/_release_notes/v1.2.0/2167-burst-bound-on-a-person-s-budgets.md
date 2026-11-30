@@ -17,7 +17,10 @@ access token's subject, in a short window beside the long one:
 
 Past one, the act is refused exactly as the window budget refuses it (429,
 `Retry-After` with the seconds left of the short window, and the same error
-code), and reading goes on. Each applies only while its window budget is on,
+code), and reading goes on. Both windows count every act, a refused one
+included, so acts retried through a burst refusal also spend the ten-minute
+budget. A burst window set longer than its ten-minute window is counted as
+that window. Each applies only while its window budget is on,
 so development mode, and any deployment that set the window budget to 0, is
 unchanged. **A program's writes through `/admin-api` (a `client_credentials`
 token or a service account) are never held to the burst bound**, and remain

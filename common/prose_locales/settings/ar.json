@@ -304,8 +304,8 @@
     "text": "نافذة دفعة تغييرات الحساب (بالثواني)"
   },
   "account.burstWindowS|description": {
-    "en": "b36e5a84ec45f1e6",
-    "text": "النافذة التي يُحسب فيها account.burstWritesPerSubject، بالثواني. نافذة ثابتة، كما هو الحال في كل حد للمعدل هنا."
+    "en": "bf2f00b6b8959008",
+    "text": "النافذة التي يُحسب فيها account.burstWritesPerSubject، بالثواني. نافذة ثابتة، كما هو الحال في كل حد للمعدل هنا. القيمة الأطول من account.writeWindowS تُحسب على أنها تلك النافذة."
   },
   "persistence.allowDefaultDatabasePassword|label": {
     "en": "24634837693652d6",
@@ -5668,8 +5668,8 @@
     "text": "نافذة دفعة واجهة الإدارة (بالثواني)"
   },
   "adminApi.burstWindowS|description": {
-    "en": "9bc1dd367997582a",
-    "text": "النافذة التي يُحسب فيها adminApi.burstWritesPerSubject، بالثواني. نافذة ثابتة، كما هو الحال في كل حد للمعدل هنا."
+    "en": "cfb723960118847d",
+    "text": "النافذة التي يُحسب فيها adminApi.burstWritesPerSubject، بالثواني. نافذة ثابتة، كما هو الحال في كل حد للمعدل هنا. القيمة الأطول من adminApi.writeWindowS تُحسب على أنها تلك النافذة."
   },
   "admin.openWhenEmpty|label": {
     "en": "942c3548bf198f33",
@@ -13136,8 +13136,8 @@
     "text": "نافذة دفعة التقارير (بالثواني)"
   },
   "report.burstWindowS|description": {
-    "en": "816abe301e1ec89b",
-    "text": "النافذة التي يُحسب فيها report.burstActsPerSubject، بالثواني. نافذة ثابتة، كما هو الحال في كل حد للمعدل هنا."
+    "en": "a2c810d0b543ac0b",
+    "text": "النافذة التي يُحسب فيها report.burstActsPerSubject، بالثواني. نافذة ثابتة، كما هو الحال في كل حد للمعدل هنا. القيمة الأطول من report.actWindowS تُحسب على أنها تلك النافذة."
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",

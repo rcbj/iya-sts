@@ -304,8 +304,8 @@
     "text": "Window ng bugso ng mga pagbabago sa account (segundo)"
   },
   "account.burstWindowS|description": {
-    "en": "b36e5a84ec45f1e6",
-    "text": "Ang window kung saan binibilang ang account.burstWritesPerSubject, sa segundo. Isang nakapirming window, gaya ng bawat rate limit dito."
+    "en": "bf2f00b6b8959008",
+    "text": "Ang window kung saan binibilang ang account.burstWritesPerSubject, sa segundo. Isang nakapirming window, gaya ng bawat rate limit dito. Ang halagang mas mahaba sa account.writeWindowS ay binibilang bilang ang window na iyon."
   },
   "persistence.allowDefaultDatabasePassword|label": {
     "en": "24634837693652d6",
@@ -5668,8 +5668,8 @@
     "text": "Window ng bugso ng management API (segundo)"
   },
   "adminApi.burstWindowS|description": {
-    "en": "9bc1dd367997582a",
-    "text": "Ang window kung saan binibilang ang adminApi.burstWritesPerSubject, sa segundo. Isang nakapirming window, gaya ng bawat rate limit dito."
+    "en": "cfb723960118847d",
+    "text": "Ang window kung saan binibilang ang adminApi.burstWritesPerSubject, sa segundo. Isang nakapirming window, gaya ng bawat rate limit dito. Ang halagang mas mahaba sa adminApi.writeWindowS ay binibilang bilang ang window na iyon."
   },
   "admin.openWhenEmpty|label": {
     "en": "942c3548bf198f33",
@@ -13136,8 +13136,8 @@
     "text": "Window ng bugso ng mga ulat (segundo)"
   },
   "report.burstWindowS|description": {
-    "en": "816abe301e1ec89b",
-    "text": "Ang window kung saan binibilang ang report.burstActsPerSubject, sa segundo. Isang nakapirming window, gaya ng bawat rate limit dito."
+    "en": "a2c810d0b543ac0b",
+    "text": "Ang window kung saan binibilang ang report.burstActsPerSubject, sa segundo. Isang nakapirming window, gaya ng bawat rate limit dito. Ang halagang mas mahaba sa report.actWindowS ay binibilang bilang ang window na iyon."
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",

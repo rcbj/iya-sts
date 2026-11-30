@@ -147,7 +147,11 @@ single sign-on consent switches `saml2.ssoConsent`, `saml11.ssoConsent` and
   ten seconds through `/admin-api` (`adminApi.burstWritesPerSubject`), 20
   through `/account-api` (`account.burstWritesPerSubject`) and 10 expensive
   report acts (`report.burstActsPerSubject`), each in its `burstWindowS`.
-  More are answered `429` with `Retry-After` for the seconds left. A
+  More are answered `429` with `Retry-After` for the seconds left. Both
+  windows count every act, a refused one included, so a client that keeps
+  retrying through a burst refusal also spends its ten-minute budget; that
+  is intended, since what is bounded is attempted work. A burst window set
+  longer than its ten-minute window is counted as that window. A
   program's writes through `/admin-api` are never held to it, and stay
   unlimited unless you set `adminApi.programWritesPerSubject`.
 * **Cookie names.** Over TLS, every cookie this service sets is prefixed: `__Host-`,

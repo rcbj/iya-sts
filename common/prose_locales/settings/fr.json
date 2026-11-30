@@ -304,8 +304,8 @@
     "text": "Fenêtre de rafale des modifications du compte (secondes)"
   },
   "account.burstWindowS|description": {
-    "en": "b36e5a84ec45f1e6",
-    "text": "La fenêtre dans laquelle account.burstWritesPerSubject est compté, en secondes. Une fenêtre fixe, comme toute limite de débit ici."
+    "en": "bf2f00b6b8959008",
+    "text": "La fenêtre dans laquelle account.burstWritesPerSubject est compté, en secondes. Une fenêtre fixe, comme toute limite de débit ici. Une valeur plus longue que account.writeWindowS est comptée comme cette fenêtre."
   },
   "persistence.allowDefaultDatabasePassword|label": {
     "en": "24634837693652d6",
@@ -5668,8 +5668,8 @@
     "text": "Fenêtre de rafale de l'API de gestion (secondes)"
   },
   "adminApi.burstWindowS|description": {
-    "en": "9bc1dd367997582a",
-    "text": "La fenêtre dans laquelle adminApi.burstWritesPerSubject est compté, en secondes. Une fenêtre fixe, comme toute limite de débit ici."
+    "en": "cfb723960118847d",
+    "text": "La fenêtre dans laquelle adminApi.burstWritesPerSubject est compté, en secondes. Une fenêtre fixe, comme toute limite de débit ici. Une valeur plus longue que adminApi.writeWindowS est comptée comme cette fenêtre."
   },
   "admin.openWhenEmpty|label": {
     "en": "942c3548bf198f33",
@@ -13136,8 +13136,8 @@
     "text": "Fenêtre de rafale des rapports (secondes)"
   },
   "report.burstWindowS|description": {
-    "en": "816abe301e1ec89b",
-    "text": "La fenêtre dans laquelle report.burstActsPerSubject est compté, en secondes. Une fenêtre fixe, comme toute limite de débit ici."
+    "en": "a2c810d0b543ac0b",
+    "text": "La fenêtre dans laquelle report.burstActsPerSubject est compté, en secondes. Une fenêtre fixe, comme toute limite de débit ici. Une valeur plus longue que report.actWindowS est comptée comme cette fenêtre."
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",

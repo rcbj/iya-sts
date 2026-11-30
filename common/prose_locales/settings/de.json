@@ -304,8 +304,8 @@
     "text": "Schub-Zeitfenster für Kontoänderungen (Sekunden)"
   },
   "account.burstWindowS|description": {
-    "en": "b36e5a84ec45f1e6",
-    "text": "Das Zeitfenster, in dem account.burstWritesPerSubject gezählt wird, in Sekunden. Ein festes Zeitfenster, wie bei jeder Ratenbegrenzung hier."
+    "en": "bf2f00b6b8959008",
+    "text": "Das Zeitfenster, in dem account.burstWritesPerSubject gezählt wird, in Sekunden. Ein festes Zeitfenster, wie bei jeder Ratenbegrenzung hier. Ein Wert, der länger als account.writeWindowS ist, wird als dieses Zeitfenster gezählt."
   },
   "persistence.allowDefaultDatabasePassword|label": {
     "en": "24634837693652d6",
@@ -5668,8 +5668,8 @@
     "text": "Schub-Zeitfenster der Verwaltungs-API (Sekunden)"
   },
   "adminApi.burstWindowS|description": {
-    "en": "9bc1dd367997582a",
-    "text": "Das Zeitfenster, in dem adminApi.burstWritesPerSubject gezählt wird, in Sekunden. Ein festes Zeitfenster, wie bei jeder Ratenbegrenzung hier."
+    "en": "cfb723960118847d",
+    "text": "Das Zeitfenster, in dem adminApi.burstWritesPerSubject gezählt wird, in Sekunden. Ein festes Zeitfenster, wie bei jeder Ratenbegrenzung hier. Ein Wert, der länger als adminApi.writeWindowS ist, wird als dieses Zeitfenster gezählt."
   },
   "admin.openWhenEmpty|label": {
     "en": "942c3548bf198f33",
@@ -13136,8 +13136,8 @@
     "text": "Schub-Zeitfenster für Berichte (Sekunden)"
   },
   "report.burstWindowS|description": {
-    "en": "816abe301e1ec89b",
-    "text": "Das Zeitfenster, in dem report.burstActsPerSubject gezählt wird, in Sekunden. Ein festes Zeitfenster, wie bei jeder Ratenbegrenzung hier."
+    "en": "a2c810d0b543ac0b",
+    "text": "Das Zeitfenster, in dem report.burstActsPerSubject gezählt wird, in Sekunden. Ein festes Zeitfenster, wie bei jeder Ratenbegrenzung hier. Ein Wert, der länger als report.actWindowS ist, wird als dieses Zeitfenster gezählt."
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",

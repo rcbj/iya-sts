@@ -304,8 +304,8 @@
     "text": "Ventana de ráfaga de cambios de cuenta (segundos)"
   },
   "account.burstWindowS|description": {
-    "en": "b36e5a84ec45f1e6",
-    "text": "La ventana en la que se cuenta account.burstWritesPerSubject, en segundos. Una ventana fija, como todo límite de frecuencia aquí."
+    "en": "bf2f00b6b8959008",
+    "text": "La ventana en la que se cuenta account.burstWritesPerSubject, en segundos. Una ventana fija, como todo límite de frecuencia aquí. Un valor más largo que account.writeWindowS se cuenta como esa ventana."
   },
   "persistence.allowDefaultDatabasePassword|label": {
     "en": "24634837693652d6",
@@ -5668,8 +5668,8 @@
     "text": "Ventana de ráfaga de la API de administración (segundos)"
   },
   "adminApi.burstWindowS|description": {
-    "en": "9bc1dd367997582a",
-    "text": "La ventana en la que se cuenta adminApi.burstWritesPerSubject, en segundos. Una ventana fija, como todo límite de frecuencia aquí."
+    "en": "cfb723960118847d",
+    "text": "La ventana en la que se cuenta adminApi.burstWritesPerSubject, en segundos. Una ventana fija, como todo límite de frecuencia aquí. Un valor más largo que adminApi.writeWindowS se cuenta como esa ventana."
   },
   "admin.openWhenEmpty|label": {
     "en": "942c3548bf198f33",
@@ -13136,8 +13136,8 @@
     "text": "Ventana de ráfaga de informes (segundos)"
   },
   "report.burstWindowS|description": {
-    "en": "816abe301e1ec89b",
-    "text": "La ventana en la que se cuenta report.burstActsPerSubject, en segundos. Una ventana fija, como todo límite de frecuencia aquí."
+    "en": "a2c810d0b543ac0b",
+    "text": "La ventana en la que se cuenta report.burstActsPerSubject, en segundos. Una ventana fija, como todo límite de frecuencia aquí. Un valor más largo que report.actWindowS se cuenta como esa ventana."
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",

@@ -304,8 +304,8 @@
     "text": "खाता परिवर्तन झोंका विंडो (सेकंड)"
   },
   "account.burstWindowS|description": {
-    "en": "b36e5a84ec45f1e6",
-    "text": "वह विंडो जिसमें account.burstWritesPerSubject गिना जाता है, सेकंड में। एक निश्चित विंडो, जैसी यहाँ हर दर सीमा है।"
+    "en": "bf2f00b6b8959008",
+    "text": "वह विंडो जिसमें account.burstWritesPerSubject गिना जाता है, सेकंड में। एक निश्चित विंडो, जैसी यहाँ हर दर सीमा है। account.writeWindowS से लंबा मान उसी विंडो के रूप में गिना जाता है।"
   },
   "persistence.allowDefaultDatabasePassword|label": {
     "en": "24634837693652d6",
@@ -5668,8 +5668,8 @@
     "text": "प्रबंधन API झोंका विंडो (सेकंड)"
   },
   "adminApi.burstWindowS|description": {
-    "en": "9bc1dd367997582a",
-    "text": "वह विंडो जिसमें adminApi.burstWritesPerSubject गिना जाता है, सेकंड में। एक निश्चित विंडो, जैसी यहाँ हर दर सीमा है।"
+    "en": "cfb723960118847d",
+    "text": "वह विंडो जिसमें adminApi.burstWritesPerSubject गिना जाता है, सेकंड में। एक निश्चित विंडो, जैसी यहाँ हर दर सीमा है। adminApi.writeWindowS से लंबा मान उसी विंडो के रूप में गिना जाता है।"
   },
   "admin.openWhenEmpty|label": {
     "en": "942c3548bf198f33",
@@ -13136,8 +13136,8 @@
     "text": "रिपोर्ट झोंका विंडो (सेकंड)"
   },
   "report.burstWindowS|description": {
-    "en": "816abe301e1ec89b",
-    "text": "वह विंडो जिसमें report.burstActsPerSubject गिना जाता है, सेकंड में। एक निश्चित विंडो, जैसी यहाँ हर दर सीमा है।"
+    "en": "a2c810d0b543ac0b",
+    "text": "वह विंडो जिसमें report.burstActsPerSubject गिना जाता है, सेकंड में। एक निश्चित विंडो, जैसी यहाँ हर दर सीमा है। report.actWindowS से लंबा मान उसी विंडो के रूप में गिना जाता है।"
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",
