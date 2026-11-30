@@ -91,8 +91,24 @@ function child() {
     const entries = new Map();
     let container = { objectclass: ['top', 'organizationalUnit'],
                       ou: ['policies'] };
+    // The directory's clock for ou=policies: every write UNDER it moves it,
+    // a write of the container itself does not (`ldap_server.js`'s
+    // subtreeVersion()). `listings` counts the walks of the container.
+    let clock = 1;
+    let listings = 0;
+    const touch = function () {
+      clock += 1;
+    };
+    let observed = 0;
+    store.setChangeObserver(function () {
+      observed += 1;
+    });
     store.setDirectory({
+      policyGeneration: function () {
+        return clock;
+      },
       allPolicies: function () {
+        listings += 1;
         return Array.from(entries.entries()).map(function (pair) {
           return { name: pair[0], dn: 'cn=' + pair[0] + ',ou=policies',
                    attributes: pair[1] };
@@ -100,9 +116,11 @@ function child() {
       },
       writePolicy: function (name, attributes) {
         entries.set(name, lower(attributes));
+        touch();
         return true;
       },
       deletePolicy: function (name) {
+        touch();
         return entries.delete(name);
       },
       stampPolicy: function (name, extra) {
@@ -110,6 +128,7 @@ function child() {
           return false;
         }
         entries.set(name, Object.assign({}, entries.get(name), lower(extra)));
+        touch();
         return true;
       },
       policyRepository: function () {
@@ -141,6 +160,7 @@ function child() {
     note(store.revision() === 0 && store.revisionState().pending,
          'R1. entries from before revisions carry none, and a reconcile has ' +
          'work to do', JSON.stringify(store.revisionState()));
+    const observedBefore = observed;
     const first = await store.settleRevisions();
     note(first === 1 && revisionOf('a') === 1 && revisionOf('b') === 1 &&
          containerRevision() === 1,
@@ -151,6 +171,10 @@ function child() {
     const again = await store.settleRevisions();
     note(again === 1 && !store.revisionState().pending,
          'R1. a second settle numbers nothing', String(again));
+    note(observed === observedBefore,
+         'R1. a reconcile that only STAMPS tells no change observer: no ' +
+         'nudge and no pep-policies-changed for a revision alone',
+         String(observed - observedBefore));
 
     // -----------------------------------------------------------------
     // R2. EVERY CHANGE BUMPS IT ONCE.
@@ -197,6 +221,7 @@ function child() {
     // -----------------------------------------------------------------
     const held = entries.get('a');
     held.xacmlpolicydocument = [doc('urn:t:a', 'Deny')];
+    touch();
     note(store.revision() === 5 && store.revisionState().pending,
          'R3. an edit under the store (an ldapmodify) is seen as pending',
          JSON.stringify(store.revisionState()));
@@ -242,6 +267,179 @@ function child() {
          'entry numbered above 7, none above the repository\'s, and the ' +
          'settles resolve in order',
          JSON.stringify({ numbered: numbered, top: top, settled: settled }));
+
+    // -----------------------------------------------------------------
+    // D1. WHAT DOES NOT CHANGE A DECISION IS NOT A REVISION.
+    // -----------------------------------------------------------------
+    const beforeDescription = await store.settleRevisions();
+    const describedRow = store.read('n0');
+    store.write('n0', describedRow.document, { description: 'new words' });
+    const afterDescription = await store.settleRevisions();
+    note(afterDescription === beforeDescription,
+         'D1. a new description is no revision: it changes no decision',
+         beforeDescription + ' -> ' + afterDescription);
+
+    // -----------------------------------------------------------------
+    // C1. A POLL THAT CHANGES NOTHING DOES NO PER-ENTRY WORK.
+    // -----------------------------------------------------------------
+    const XacmlStore = store.XacmlStore;
+    let digests = 0;
+    const counted = new XacmlStore(Object.assign(XacmlStore.defaultDeps(), {
+      sha256Hex: function (text) {
+        digests += 1;
+        return require(ROOT + '/common/crypto').digest('sha256', text, 'hex');
+      }
+    }));
+    await counted.settle();
+    counted.revision();
+    digests = 0;
+    listings = 0;
+    for (let i = 0; i < 20; i++) {
+      await counted.settle();
+      counted.revision();
+      counted.revisionState();
+    }
+    note(digests === 0 && listings === 0,
+         'C1. twenty polls, settles and reads that change nothing digest ' +
+         'no entry and list ou=policies not once: the state is cached on ' +
+         'the directory\'s clock',
+         JSON.stringify({ digests: digests, listings: listings }));
+    entries.get('n1').xacmlpolicydocument = [doc('urn:t:n1', 'Deny')];
+    touch();
+    counted.revisionState();
+    note(digests === entries.size + 1 && listings === 1,
+         'C1. a move of the clock is one listing and one digest per entry ' +
+         'and one for the repository',
+         JSON.stringify({ digests: digests, listings: listings,
+                          entries: entries.size }));
+    await store.settleRevisions();
+
+    // -----------------------------------------------------------------
+    // B1. THE ANSWERED REVISION NEVER DECREASES: A RESTORE.
+    // -----------------------------------------------------------------
+    const copy = function () {
+      const out = new Map();
+      entries.forEach(function (value, key) {
+        out.set(key, JSON.parse(JSON.stringify(value)));
+      });
+      return { entries: out, container: JSON.parse(JSON.stringify(container)) };
+    };
+    const snapshot = copy();
+    const snapshotRevision = await store.settleRevisions();
+    store.write('n2', doc('urn:t:n2', 'Deny'));
+    await store.settleRevisions();
+    store.remove('n3');
+    const beforeRestore = await store.settleRevisions();
+    entries.clear();
+    snapshot.entries.forEach(function (value, key) {
+      entries.set(key, value);
+    });
+    container = snapshot.container;
+    touch();
+    note(store.revision() === snapshotRevision &&
+         snapshotRevision < beforeRestore,
+         'B1. a restored ou=policies records an older, lower revision and ' +
+         'digests that match themselves',
+         snapshotRevision + ' < ' + beforeRestore);
+    const afterRestore = await store.settleRevisions();
+    const restamped = store.all().every(function (row) {
+      return row.revision === afterRestore;
+    });
+    note(afterRestore > beforeRestore && restamped,
+         'B1. the settle after the restore answers ABOVE every revision ' +
+         'answered before, and re-stamps every entry with it, so the ' +
+         'restored content is the newest a PEP can hold',
+         JSON.stringify({ before: beforeRestore, after: afterRestore,
+                          restamped: restamped }));
+
+    // -----------------------------------------------------------------
+    // B2. TAMPERING.
+    // -----------------------------------------------------------------
+    container.xacmlrepositoryrevision = ['1'];
+    const lowered = await store.settleRevisions();
+    note(lowered > afterRestore,
+         'B2. an ldapmodify LOWERING xacmlRepositoryRevision is a ' +
+         'rollback: the next answer is above the last',
+         afterRestore + ' -> ' + lowered);
+    entries.get('a').xacmlrevision = ['999999'];
+    touch();
+    const raised = await store.settleRevisions();
+    note(revisionOf('a') <= raised && revisionOf('a') < 999999 &&
+         raised < 999999,
+         'B2. an ldapmodify RAISING an entry\'s xacmlRevision above ' +
+         'anything the counter handed out is re-stamped',
+         JSON.stringify({ a: revisionOf('a'), repository: raised }));
+    entries.get('a').xacmlrevisiondigest = ['forged'];
+    touch();
+    const redigested = await store.settleRevisions();
+    note(redigested > raised && revisionOf('a') === redigested,
+         'B2. an entry whose digest was overwritten is numbered again',
+         raised + ' -> ' + redigested);
+
+    // -----------------------------------------------------------------
+    // W1. ONE NUMBER IS NEVER ANSWERED FOR TWO SETS: ANOTHER NODE HOLDS
+    //     THE CHANGE. This process's claims and counter are the "store";
+    //     the test is node A, taking the claim and the number through the
+    //     same primitives, and the store under test is node B.
+    // -----------------------------------------------------------------
+    entries.get('n4').xacmlpolicydocument = [doc('urn:t:n4', 'Deny')];
+    touch();
+    const changed = store.revisionState();
+    const realmId = require(ROOT + '/common/realms').currentId();
+    const heldByA = await claims.claim({ scope: 'xacml.policy-revision',
+      realm: realmId, ttlMs: 30000,
+      value: realmId + '\n' + changed.fingerprint + '\n' +
+             changed.revision });
+    const started = Date.now();
+    let resolvedAt = 0;
+    const nodeB = store.settle().then(function (answer) {
+      resolvedAt = Date.now();
+      return answer;
+    });
+    await new Promise(function (resolve) {
+      setTimeout(resolve, 400);
+    });
+    note(heldByA.ok && resolvedAt === 0,
+         'W1. node B does not answer while node A holds the change: it ' +
+         'waits rather than sending changed content under the old number');
+    const takenByA = await counters.next({ scope: 'xacml.policy-revision',
+      key: 'repository', realm: realmId, floor: changed.revision });
+    store.all().forEach(function (row) {
+      const digest = store.contentDigestOf(row);
+      if (row.revisionDigest !== digest) {
+        entries.get(row.name).xacmlrevision = [String(takenByA.value)];
+        entries.get(row.name).xacmlrevisiondigest = [digest];
+      }
+    });
+    touch();
+    container.xacmlrepositoryrevision = [String(takenByA.value)];
+    container.xacmlrepositorydigest = [changed.fingerprint];
+    const answerB = await nodeB;
+    const highestAfter = await counters.highest({
+      scope: 'xacml.policy-revision', key: 'repository', realm: realmId });
+    note(answerB.settled && answerB.revision === takenByA.value &&
+         resolvedAt - started >= 400 && highestAfter.highest === takenByA.value,
+         'W1. node B answers once node A\'s stamp reaches it, with A\'s ' +
+         'number, and takes no number of its own for the same change',
+         JSON.stringify({ answer: answerB, a: takenByA.value,
+                          waitedMs: resolvedAt - started,
+                          counter: highestAfter.highest }));
+    // W2. A HOLDER THAT DIED: its claim lapses and B takes it over.
+    entries.get('n4').xacmlpolicydocument = [doc('urn:t:n4')];
+    touch();
+    const changed2 = store.revisionState();
+    await claims.claim({ scope: 'xacml.policy-revision', realm: realmId,
+      ttlMs: 1000,
+      value: realmId + '\n' + changed2.fingerprint + '\n' +
+             changed2.revision });
+    const started2 = Date.now();
+    const answer2 = await store.settle();
+    note(answer2.settled && answer2.revision === takenByA.value + 1 &&
+         Date.now() - started2 >= 900,
+         'W2. when the holder dies, node B takes the change over once the ' +
+         'claim lapses, and numbers it',
+         JSON.stringify({ answer: answer2,
+                          waitedMs: Date.now() - started2 }));
 
     // -----------------------------------------------------------------
     // N1. `cluster_counters.next()`.

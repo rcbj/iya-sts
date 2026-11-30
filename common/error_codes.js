@@ -26327,6 +26327,15 @@ const CODES = [
       '500 server_error rather than left unanswered. The cause is in the ' +
       'same line; nothing was written.',
     spec: 'none (HTTP 500)' },
+  { code: 'STS-XACML-0352',
+    summary: 'A policy pull or GET /xacml/policies was answered 503 ' +
+      'temporarily_unavailable with Retry-After because the repository\'s ' +
+      'revision could not be settled (#2352): another process held the ' +
+      'change being numbered for longer than its claim and a margin without ' +
+      'its stamp arriving here, or the revision counter could not be asked ' +
+      '(STS-XACML-0349 beside it). A revision is never answered with content ' +
+      'it does not describe; the PEP polls again.',
+    spec: 'none (HTTP 503)' },
   // ===== XPEP ==============================================================
   { code: 'STS-XPEP-0001',
     summary: 'The error-code registry could not be loaded from ./error_codes ' +

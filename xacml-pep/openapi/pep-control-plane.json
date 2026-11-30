@@ -3078,8 +3078,35 @@
               }
             }
           },
+          "500": {
+            "description": "The answer failed after the revisions were settled (#2352, STS-XACML-0351): server_error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "501": {
             "description": "XACML or remote PEPs off.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The repository changed and its revision is still being assigned in another process, or the revision counter could not be asked (#2352, STS-XACML-0352): temporarily_unavailable, Retry-After. A revision is never answered with content it does not describe; poll again.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {

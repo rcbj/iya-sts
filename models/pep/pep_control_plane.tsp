@@ -394,7 +394,9 @@ op `postHeartbeat`(`requestBody/content/application~1json/schema`: `HeartbeatReq
     `401`:#{`description`:"The token door refused the credential (see the dpop scheme): a DPoP challenge in WWW-Authenticate.",`headers`:#{`WWW-Authenticate`:#{`schema`:#{`type`:"string"}},`DPoP-Nonce`:#{`schema`:#{`type`:"string"}}},`content`:#{`application/json`:#{`schema`:null}}},
     `403`:#{`description`:"The gate; or scope=bound-application from a caller that is not a registered, bound, local embedded PEP (STS-XACML-0345): access_denied.",`content`:#{`application/json`:#{`schema`:null}}},
     `429`:#{`description`:"Over the ceiling on one address's requests (security.requestsPerAddressPerMinute, STS-CORE-0172), refused before any endpoint sees it: too_many_requests, Retry-After 60.",`headers`:#{`Retry-After`:#{`schema`:#{`type`:"integer"}}},`content`:#{`application/json`:#{`schema`:null}}},
-    `501`:#{`description`:"XACML or remote PEPs off.",`content`:#{`application/json`:#{`schema`:null}}}
+    `500`:#{`description`:"The answer failed after the revisions were settled (#2352, STS-XACML-0351): server_error.",`content`:#{`application/json`:#{`schema`:null}}},
+    `501`:#{`description`:"XACML or remote PEPs off.",`content`:#{`application/json`:#{`schema`:null}}},
+    `503`:#{`description`:"The repository changed and its revision is still being assigned in another process, or the revision counter could not be asked (#2352, STS-XACML-0352): temporarily_unavailable, Retry-After. A revision is never answered with content it does not describe; poll again.",`headers`:#{`Retry-After`:#{`schema`:#{`type`:"integer"}}},`content`:#{`application/json`:#{`schema`:null}}}
   }
 })
 op `getPolicies`(`responses/200/content/application~1json/schema`: `PolicySet`,
@@ -402,7 +404,9 @@ op `getPolicies`(`responses/200/content/application~1json/schema`: `PolicySet`,
   `responses/401/content/application~1json/schema`: `Error`,
   `responses/403/content/application~1json/schema`: `Error`,
   `responses/429/content/application~1json/schema`: `TooManyRequests`,
-  `responses/501/content/application~1json/schema`: `Error`): void;
+  `responses/500/content/application~1json/schema`: `Error`,
+  `responses/501/content/application~1json/schema`: `Error`,
+  `responses/503/content/application~1json/schema`: `Error`): void;
 
 // ---------------------------------------------------------------- AuthZEN
 

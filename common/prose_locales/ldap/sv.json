@@ -2048,12 +2048,12 @@
     "text": "Rollen (med sitt namn i ou=roles) som ÄGER den här policyn som sin behörighetspolicy (#1072): PDP:n beslutar den ensam, för en person, för att säga om den dynamiskt valbara rollen får erbjudas personen vid inloggning. En sådan policy är aldrig roten, nås aldrig via en PolicyIdReference från roten och skickas aldrig till en fjärr-PEP."
   },
   "xacmlPolicies.schema.attributes.xacmlRevision.what": {
-    "en": "80b7a64815f0d27b",
-    "text": "Den revision av arkivet då denna policy senast ändrades (#2352): ett positivt heltal som tjänsten tilldelar från realmens monotona policyräknare varje gång postens dokument, aktiverings- eller rotflagga, beskrivning eller ägare ändras, genom vilken dörr som helst. Skrivs aldrig av en författare; en ldapmodify av den skrivs över vid nästa avstämning. En fjärr-PEP behåller den högsta revisionen av varje dokument den har."
+    "en": "572f9b0c6b06c3f3",
+    "text": "Den revision av arkivet då denna policy senast ändrades (#2352): ett positivt heltal som tjänsten tilldelar från realmens monotona policyräknare varje gång postens dokument, dess aktiverings- eller rotflagga eller dess ägare (applikation, väg eller roll) ändras, genom vilken dörr som helst; beskrivningen och föräldralös-markeringen ändrar inget beslut och är inga ändringar. Skrivs aldrig av en författare; en ldapmodify av den skrivs över vid nästa avstämning. En fjärr-PEP behåller den högsta revisionen av varje dokument den har."
   },
   "xacmlPolicies.schema.attributes.xacmlRevisionDigest.what": {
-    "en": "e989dfe717675108",
-    "text": "Sammandraget av det som xacmlRevision tilldelades för (#2352): dokumentet, aktiverings- och rotflaggorna, beskrivningen och ägarmarkeringarna. En ändring som lämnar detta sammandrag bakom sig — en ldapmodify, en LDIF-återställning, en skrivning genom lagret — får en ny revision vid nästa avstämning."
+    "en": "ee8229c67e473b83",
+    "text": "Sammandraget av det som xacmlRevision tilldelades för (#2352): namnet, dokumentet, aktiverings- och rotflaggorna och ägaren (applikation, väg, roll), inte beskrivningen eller föräldralös-markeringen. En ändring som lämnar detta sammandrag bakom sig — en ldapmodify, en LDIF-återställning, en skrivning genom lagret — får en ny revision vid nästa avstämning."
   },
   "xacmlPeps.schema.objectClasses.xacmlPep.what": {
     "en": "2b063c0577e29981",

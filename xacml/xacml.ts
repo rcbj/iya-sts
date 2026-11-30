@@ -688,7 +688,9 @@ class XacmlSurface {
   // STS-XACML-0351, rather than lost as an unhandled rejection.
   // -------------------------------------------------------------------------
   /**
-   * Runs `answer` once the realm's policy revisions are settled.
+   * Runs `answer` once the realm's policy revisions are settled, or answers
+   * 503 with Retry-After (STS-XACML-0352) when they could not be: a
+   * revision is never answered with content it does not describe.
    *
    * @param res - the response, answered 500 if `answer` throws
    * @param what - the route, for the log
@@ -698,7 +700,20 @@ class XacmlSurface {
     const self = this;
     const { log, store } = this.deps;
     log.debug('Entering XacmlSurface.afterRevisions(). ' + what);
-    store.settleRevisions().then(function () {
+    store.settle().then(function (settled: any) {
+      if (!settled || !settled.settled) {
+        // NO NUMBER RATHER THAN THE OLD ONE (#2352): the change this
+        // content carries is being numbered elsewhere, or the counter could
+        // not be asked. A PEP treats a 503 as a failed pull and polls again.
+        log.info('xacml: ' + what + ' answered 503: the policy ' +
+                 'repository\'s revision is not settled yet.');
+        errorCodes.mark(res, 'STS-XACML-0352');
+        res.set('Retry-After', '5');
+        self.fail(res, 503, 'temporarily_unavailable', 'The policy ' +
+                  'repository changed and its revision is still being ' +
+                  'assigned. Retry shortly.');
+        return;
+      }
       answer();
     }).then(null, function (e) {
       log.debug('Caught in XacmlSurface.afterRevisions(): ' +

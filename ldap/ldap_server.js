@@ -11568,7 +11568,8 @@ if (typeof xacmlStore.setDirectory === 'function') {
                             // #2352: the revision stamps.
                             stampPolicy: stampPolicy,
                             policyRepository: policyRepository,
-                            stampPolicyRepository: stampPolicyRepository });
+                            stampPolicyRepository: stampPolicyRepository,
+                            policyGeneration: policyGeneration });
   // THE SEEDED POLICY IS WRITTEN HERE AND NOT IN seed() ABOVE, and the reason
   // is an ordering that cost a boot: `seed()` runs at require time, and the
   // slot it needs is filled by the line above it — so a seed written up there
@@ -25433,6 +25434,18 @@ function policyRepository() {
   const stored = getEntry(policiesDn());
   log.debug('Leaving policyRepository(). ' + (stored ? 'Held.' : 'None.'));
   return stored ? entryObject(stored) : null;
+}
+
+// The clock of ou=policies (#2352): `subtreeVersion()`, which every write
+// UNDER the container moves — the one `entriesUnder()` keys the policy
+// listing on. `xacml_store.ts` caches its revision state on it, with the
+// container's own two attributes beside it, so a poll that changed nothing
+// reads this and nothing else.
+function policyGeneration() {
+  log.debug('Entering policyGeneration().');
+  const version = subtreeVersion(policiesDn());
+  log.debug('Leaving policyGeneration(). ' + version);
+  return version;
 }
 
 function stampPolicyRepository(extra) {

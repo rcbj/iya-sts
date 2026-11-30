@@ -96,17 +96,17 @@ model XacmlPolicy {
   })
   xacmlRole?: string;
   // #2352: THE SERVER-ASSIGNED REVISION. Written by the store's reconcile
-  // (`XacmlStore.reconcileRevisions()`), never by an author, and never
+  // (`XacmlStore.settle()`), never by an author, and never
   // read as the truth about the document: it says WHEN, in the realm's
   // repository counter, this entry last changed.
   @attr(#{
     kind: "single",
-    what: "The repository revision at which this policy last changed (#2352): a positive integer this service assigns from the realm's monotonic policy counter whenever the entry's document, enabled or root flag, description or owner changes, through any door. Never written by an author; an ldapmodify of it is overwritten at the next reconcile. A remote PEP keeps the highest revision of each document it holds."
+    what: "The repository revision at which this policy last changed (#2352): a positive integer this service assigns from the realm's monotonic policy counter whenever the entry's document, its enabled or root flag, or its owner (application, route or role) changes, through any door; its description and orphan mark change no decision and are not changes. Never written by an author; an ldapmodify of it is overwritten at the next reconcile. A remote PEP keeps the highest revision of each document it holds."
   })
   xacmlRevision?: DirectoryInteger;
   @attr(#{
     kind: "single",
-    what: "The digest of what xacmlRevision was assigned for (#2352): the document, the enabled and root flags, the description and the owner marks. A change that leaves this digest behind — an ldapmodify, an LDIF restore, a write through the store — is given a new revision at the next reconcile."
+    what: "The digest of what xacmlRevision was assigned for (#2352): the name, the document, the enabled and root flags and the owner (application, route, role), not the description or the orphan mark. A change that leaves this digest behind — an ldapmodify, an LDIF restore, a write through the store — is given a new revision at the next reconcile."
   })
   xacmlRevisionDigest?: string;
 }

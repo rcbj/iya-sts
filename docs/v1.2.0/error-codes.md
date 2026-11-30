@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6218** of them, in **58** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6219** of them, in **58** subsystems.
 
 ## Where a code appears
 
@@ -92,7 +92,7 @@ is an ordinary outcome.
 * [OpenSSH user certificates (`STS-SSHCA`)](#sts-sshca) — 11
 * [OpenPGP keys and mail encryption (`STS-OPENPGP`)](#sts-openpgp) — 39
 * [Service accounts (`STS-SVCACCT`)](#sts-svcacct) — 44
-* [XACML and access policy (`STS-XACML`)](#sts-xacml) — 272
+* [XACML and access policy (`STS-XACML`)](#sts-xacml) — 273
 * [Remote XACML PEP (container) (`STS-XPEP`)](#sts-xpep) — 140
 * [AuthZEN Authorization API (`STS-AUTHZEN`)](#sts-authzen) — 137
 * [Fine-grained authorization (`STS-FGA`)](#sts-fga) — 34
@@ -5653,6 +5653,7 @@ Raised from: xacml/, common/access_gate.ts, common/issuance_gate.js, common/role
 | `STS-XACML-0349` | A change to the XACML policy repository could not be given its revision (#2352): the shared counter or the claim that decides which process numbers the change could not be asked, or the counter lost every race for the next number. Logged and nothing else: the change itself stands, the answer reports the revision the directory records, and the next reconcile — the next policy write, or the next pull or listing — numbers it. | none (a log line) |
 | `STS-XACML-0350` | The embedded directory refused a revision stamp on a policy entry or on the ou=policies container (#2352). Logged; the next reconcile assigns the change a revision again, higher than the one refused, so no revision is ever reused. | none (a log line) |
 | `STS-XACML-0351` | A policy pull or GET /xacml/policies failed after the repository's revisions were settled (#2352), so it was answered 500 server_error rather than left unanswered. The cause is in the same line; nothing was written. | none (HTTP 500) |
+| `STS-XACML-0352` | A policy pull or GET /xacml/policies was answered 503 temporarily_unavailable with Retry-After because the repository's revision could not be settled (#2352): another process held the change being numbered for longer than its claim and a margin without its stamp arriving here, or the revision counter could not be asked (STS-XACML-0349 beside it). A revision is never answered with content it does not describe; the PEP polls again. | none (HTTP 503) |
 
 ## STS-XPEP
 

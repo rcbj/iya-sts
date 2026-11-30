@@ -2048,12 +2048,12 @@
     "text": "Die Rolle (über ihren Namen in ou=roles), der diese Richtlinie als Berechtigungsrichtlinie GEHÖRT (#1072): Der PDP entscheidet sie allein, für eine Person, um zu sagen, ob ihr diese dynamisch auswählbare Rolle bei der Anmeldung angeboten werden darf. Eine solche Richtlinie ist nie die Wurzel, wird nie über eine PolicyIdReference von der Wurzel erreicht und nie an einen entfernten PEP gesendet."
   },
   "xacmlPolicies.schema.attributes.xacmlRevision.what": {
-    "en": "80b7a64815f0d27b",
-    "text": "Die Revision des Repositorys, bei der sich diese Richtlinie zuletzt geändert hat (#2352): eine positive ganze Zahl, die dieser Dienst aus dem monotonen Richtlinienzähler des Realms vergibt, sobald sich Dokument, Aktivierungs- oder Stamm-Kennzeichen, Beschreibung oder Eigentümer des Eintrags ändern, über welche Tür auch immer. Nie von einem Autor geschrieben; ein ldapmodify daran wird beim nächsten Abgleich überschrieben. Ein entfernter PEP behält die höchste Revision jedes Dokuments, das er hält."
+    "en": "572f9b0c6b06c3f3",
+    "text": "Die Revision des Repositorys, bei der sich diese Richtlinie zuletzt geändert hat (#2352): eine positive ganze Zahl, die dieser Dienst aus dem monotonen Richtlinienzähler des Realms vergibt, sobald sich das Dokument des Eintrags, sein Aktivierungs- oder Stamm-Kennzeichen oder sein Eigentümer (Anwendung, Route oder Rolle) ändert, über welche Tür auch immer; Beschreibung und Waisen-Markierung ändern keine Entscheidung und sind keine Änderung. Nie von einem Autor geschrieben; ein ldapmodify daran wird beim nächsten Abgleich überschrieben. Ein entfernter PEP behält die höchste Revision jedes Dokuments, das er hält."
   },
   "xacmlPolicies.schema.attributes.xacmlRevisionDigest.what": {
-    "en": "e989dfe717675108",
-    "text": "Der Digest dessen, wofür xacmlRevision vergeben wurde (#2352): das Dokument, die Aktivierungs- und Stamm-Kennzeichen, die Beschreibung und die Eigentümer-Markierungen. Eine Änderung, die diesen Digest hinter sich lässt — ein ldapmodify, eine LDIF-Wiederherstellung, ein Schreiben über den Speicher —, erhält beim nächsten Abgleich eine neue Revision."
+    "en": "ee8229c67e473b83",
+    "text": "Der Digest dessen, wofür xacmlRevision vergeben wurde (#2352): der Name, das Dokument, die Aktivierungs- und Stamm-Kennzeichen und der Eigentümer (Anwendung, Route, Rolle), nicht die Beschreibung oder die Waisen-Markierung. Eine Änderung, die diesen Digest hinter sich lässt — ein ldapmodify, eine LDIF-Wiederherstellung, ein Schreiben über den Speicher —, erhält beim nächsten Abgleich eine neue Revision."
   },
   "xacmlPeps.schema.objectClasses.xacmlPep.what": {
     "en": "2b063c0577e29981",

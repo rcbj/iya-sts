@@ -1705,8 +1705,9 @@ attribute, which an author writes and nothing makes rise.
   restart never answers lower.
 * **WHERE IT IS WRITTEN.** `xacmlRevision` and `xacmlRevisionDigest` on each
   entry (the revision of its last change, and the digest of the name,
-  document, enabled and root flags, description and owner marks it was
-  assigned for); `xacmlRepositoryRevision` and `xacmlRepositoryDigest` on
+  document, enabled and root flags and owners — application, route, role —
+  it was assigned for; NOT the description or the orphan mark, which change
+  no decision and so number nothing); `xacmlRepositoryRevision` and `xacmlRepositoryDigest` on
   `ou=policies` itself (auxiliary class `xacmlPolicyRepository`), the highest
   assigned and a digest over every entry's name and content digest — which
   is how a DELETION, leaving no entry to say so, still raises it. Written by
@@ -1728,13 +1729,47 @@ attribute, which an author writes and nothing makes rise.
   `/admin-api`'s listings are synchronous views
   (`admin-core/admin_views.ts`): they report what the directory records and
   START a reconcile, so an out-of-band change shows at the next listing.
-* **ONE PROCESS NUMBERS ONE CHANGE.** A claim (`cluster_claims`, 30 s, the
-  global tier) on the realm, the repository fingerprint and the recorded
-  revision decides which; the loser answers what the directory records,
-  and a claim whose holder died lapses. In one process a realm's reconciles
-  are a queue. Failures are logged and retried by the next reconcile:
-  STS-XACML-0349 (the counter or the claim), STS-XACML-0350 (a stamp
-  refused); a throw in an answer after the settle is 500 STS-XACML-0351.
+* **A POLL THAT CHANGES NOTHING IS O(1)** (rcbj's constant-cost rule; the
+  merger's review of f661aeeed found every 304 digesting every entry twice).
+  The state is cached per realm on `policyGeneration()` — `ldap_server.js`'s
+  `subtreeVersion()` for `ou=policies`, the clock `entriesUnder()` keys the
+  listing on, which every write UNDER the container moves — plus the
+  container's two attributes (a write of the container itself moves no
+  clock). A hit lists nothing and digests nothing; `tests/
+  xacml_policy_revisions.js` C1 counts both.
+* **THE ANSWERED REVISION NEVER DECREASES.** A restore of an older
+  `ou=policies` comes back with digests that match themselves; an
+  `ldapmodify` can lower the container's revision or raise an entry's.
+  Whenever the clock moves, the realm counter's HIGH-WATER MARK is read once
+  (`cluster_counters.highest()`: one statement per directory change, never
+  per poll). A container below it is a ROLLBACK and every entry is
+  re-stamped above it, so restored content is the newest a PEP can hold; an
+  entry above it is a forgery and is re-stamped. B1 and B2 hold both.
+  (A digest an LDAP writer recomputes by hand is not detected; such a
+  writer can change the policy itself anyway.)
+* **ONE NUMBER IS NEVER ANSWERED FOR TWO SETS.** A claim (`cluster_claims`,
+  30 s, the global tier) on the realm, the repository fingerprint and the
+  recorded revision decides which process numbers a change. **The loser
+  WAITS** for the holder's stamp to reach it through replication,
+  re-reading every 100 ms (a retry delay inside one operation, not periodic
+  work) and taking the claim over when it lapses — a holder that died — for
+  at most the claim's lifetime and five seconds. Past that, or when the
+  counter cannot be asked, the answer is UNSETTLED and the pull (and
+  `GET /xacml/policies`) is 503 `temporarily_unavailable`, Retry-After
+  (STS-XACML-0352) — never changed content under the previous number. In
+  one process a realm's reconciles are a queue. Other failures are logged
+  and retried by the next reconcile: STS-XACML-0349 (the counter or the
+  claim), STS-XACML-0350 (a stamp refused); a throw in an answer after the
+  settle is 500 STS-XACML-0351. W1 and W2 are two nodes in one process: the
+  test is node A, through the same claim and counter primitives.
+* **A STAMP IS A DIRECTORY ROW LIKE ANY OTHER.** Made in a request worker,
+  `putEntry()` → `touchDirectory()` journals it, the barrier holds the
+  pull's answer until it commits (`cluster/CLAUDE.md`, rule 2), and the
+  change log carries it to the front process and every other worker and
+  node, as it carries a policy write. The LDAP connection's mirror is about
+  a socket, and does not apply. **A stamp tells nobody**: it bypasses
+  `changed()`, so no nudge and no `pep-policies-changed` (whose tokens do
+  not include revisions either); R1 holds that.
 * **ON THE WIRE.** `GET /xacml/pep/policies`, every scope: `revision` on
   each row (absent only while another process is numbering it), a top-level
   `revision` — the REPOSITORY's, the same in every scope, raised by a

@@ -287,6 +287,38 @@ function next(opts) {
   return attempt();
 }
 
+// ---------------------------------------------------------------------------
+//   highest({ scope, key, realm })
+//
+// THE HIGHEST VALUE A COUNTER HAS REACHED, READ (#2352): the policy
+// repository's high-water mark, which a recorded revision is checked
+// against so that a restored or edited lower one is caught. `advance()` to
+// 0 is the read: refused as `behind` with the stored highest, or accepted at
+// 0 where there is none. Resolves `{ ok: true, highest }` or
+// `{ ok: false, reason: 'store', why }`; never rejects.
+// ---------------------------------------------------------------------------
+/**
+ * Reads the highest value a counter has reached. `opts` holds `scope`,
+ * `key` and `realm` (the ambient realm by default).
+ *
+ * @param {any} opts
+ * @returns {Promise<{ ok: boolean, highest?: number, reason?: string,
+ *   why?: string }>}
+ */
+function highest(opts) {
+  log.debug("Entering highest().");
+  const o = opts || {};
+  log.debug("Leaving highest().");
+  return advance({ scope: o.scope, key: o.key, value: 0, realm: o.realm })
+    .then(function (answer) {
+      if (answer.ok || answer.reason === 'behind') {
+        return { ok: true, highest: Number(answer.highest) || 0 };
+      }
+      return { ok: false, reason: answer.reason || 'store',
+               why: answer.why || 'the counter could not be read' };
+    });
+}
+
 // ===========================================================================
 // A COUNT INSIDE A FIXED WINDOW, AGREED BY EVERY NODE (2026-09-14, #46
 // section 2).
@@ -755,6 +787,7 @@ function reset() {
 module.exports = {
   advance: advance,
   next: next,
+  highest: highest,
   sharesWindows: sharesWindows,
   countInWindow: countInWindow,
   peekWindow: peekWindow,
