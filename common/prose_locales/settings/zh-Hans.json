@@ -3456,8 +3456,8 @@
     "text": "允许未列出授权类型的客户端使用任何授权"
   },
   "oauth2.allowUndeclaredGrants|description": {
-    "en": "dad6e01199413088",
-    "text": "仅限产品模式。默认关闭时，未声明授权类型的客户端只能使用 authorization_code 和 refresh_token，未声明响应类型（且未声明隐式授权）的客户端只能使用 response_type=code。开启时，可使用本服务提供的任何授权和响应类型。警告：ASVS 5.0.0 要求 10.4.4 将客户端限制为其所需的授权，因此除测试环境外请保持关闭。"
+    "en": "715ff26db82a599d",
+    "text": "仅限产品模式。默认关闭时，未声明授权类型的客户端只能使用 authorization_code 和 refresh_token，未声明响应类型（且未声明隐式授权）的客户端只能使用 response_type=code。开启时，可使用本服务提供的任何授权并请求任何响应类型；但仍只以其已声明响应类型所需的响应模式应答（未声明时为 code 的模式），因此除非同时开启 oauth2.emptyResponseModesMeanAny，隐式或混合响应会被拒绝。警告：ASVS 5.0.0 要求 10.4.4 将客户端限制为其所需的授权，因此除测试环境外请保持关闭。"
   },
   "oauth2.emptyResponseModesMeanAny|label": {
     "en": "61c1231b927d258b",

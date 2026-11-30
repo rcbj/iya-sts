@@ -7785,8 +7785,12 @@ const SETTINGS = [
                  'no grant types may use authorization_code and refresh_token ' +
                  'alone, and one that declares no response types (and not ' +
                  'the implicit grant) may use response_type=code alone. On, ' +
-                 'it may use any grant and response type this service ' +
-                 'offers. WARNING: ASVS 5.0.0 requirement 10.4.4 limits a ' +
+                 'it may use any grant this service offers and ask for any ' +
+                 'response type; it is still answered only in the response ' +
+                 'modes its declared response types need (code\'s where it ' +
+                 'declares none), so an implicit or hybrid response is ' +
+                 'refused unless oauth2.emptyResponseModesMeanAny is on as ' +
+                 'well. WARNING: ASVS 5.0.0 requirement 10.4.4 limits a ' +
                  'client to the grants it needs, so leave this off outside a ' +
                  'test stack.' },
 

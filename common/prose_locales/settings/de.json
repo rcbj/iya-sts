@@ -3456,8 +3456,8 @@
     "text": "Einem Client ohne Grant-Liste jeden Grant erlauben"
   },
   "oauth2.allowUndeclaredGrants|description": {
-    "en": "dad6e01199413088",
-    "text": "Nur im Produktmodus. Aus, der Standard: Ein Client, der keine Grant-Typen deklariert, darf allein authorization_code und refresh_token verwenden, und einer, der keine Response-Typen deklariert (und nicht den Implicit Grant), allein response_type=code. Ein darf er jeden Grant und jeden Response-Typ verwenden, den dieser Dienst anbietet. WARNUNG: ASVS 5.0.0 Anforderung 10.4.4 beschränkt einen Client auf die Grants, die er braucht; lassen Sie dies außerhalb eines Test-Stacks aus."
+    "en": "715ff26db82a599d",
+    "text": "Nur im Produktmodus. Aus, der Standard: Ein Client, der keine Grant-Typen deklariert, darf allein authorization_code und refresh_token verwenden, und einer, der keine Response-Typen deklariert (und nicht den Implicit Grant), allein response_type=code. Ein darf er jeden Grant verwenden, den dieser Dienst anbietet, und jeden Response-Typ anfragen; beantwortet wird er dennoch nur in den Antwortmodi, die seine deklarierten Response-Typen brauchen (denen von code, wo er keinen deklariert), sodass eine implizite oder hybride Antwort abgelehnt wird, sofern nicht auch oauth2.emptyResponseModesMeanAny aktiviert ist. WARNUNG: ASVS 5.0.0 Anforderung 10.4.4 beschränkt einen Client auf die Grants, die er braucht; lassen Sie dies außerhalb eines Test-Stacks aus."
   },
   "oauth2.emptyResponseModesMeanAny|label": {
     "en": "61c1231b927d258b",

@@ -3456,8 +3456,8 @@
     "text": "Hayaang gumamit ng anumang grant ang client na walang listahan"
   },
   "oauth2.allowUndeclaredGrants|description": {
-    "en": "dad6e01199413088",
-    "text": "Sa product mode lang. Kapag naka-off, ang default, authorization_code at refresh_token lang ang magagamit ng client na walang idineklarang grant type, at response_type=code lang ang magagamit ng client na walang idineklarang response type (at hindi ang implicit grant). Kapag naka-on, magagamit nito ang anumang grant at response type ng serbisyong ito. BABALA: nililimitahan ng requirement 10.4.4 ng ASVS 5.0.0 ang client sa mga grant na kailangan nito, kaya iwanang naka-off ito sa labas ng test stack."
+    "en": "715ff26db82a599d",
+    "text": "Sa product mode lang. Kapag naka-off, ang default, authorization_code at refresh_token lang ang magagamit ng client na walang idineklarang grant type, at response_type=code lang ang magagamit ng client na walang idineklarang response type (at hindi ang implicit grant). Kapag naka-on, magagamit nito ang anumang grant ng serbisyong ito at makahihiling ng anumang response type; sinasagot pa rin ito sa mga response mode lamang na kailangan ng mga idineklara nitong response type (sa code kung wala itong idineklara), kaya tinatanggihan ang implicit o hybrid na response maliban kung naka-on din ang oauth2.emptyResponseModesMeanAny. BABALA: nililimitahan ng requirement 10.4.4 ng ASVS 5.0.0 ang client sa mga grant na kailangan nito, kaya iwanang naka-off ito sa labas ng test stack."
   },
   "oauth2.emptyResponseModesMeanAny|label": {
     "en": "61c1231b927d258b",

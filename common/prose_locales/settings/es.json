@@ -3456,8 +3456,8 @@
     "text": "Permitir cualquier concesión a un cliente sin lista"
   },
   "oauth2.allowUndeclaredGrants|description": {
-    "en": "dad6e01199413088",
-    "text": "Solo en modo producto. Desactivado, el valor predeterminado, un cliente que no declara tipos de concesión solo puede usar authorization_code y refresh_token, y uno que no declara tipos de respuesta (ni la concesión implícita) solo puede usar response_type=code. Activado, puede usar cualquier concesión y tipo de respuesta que ofrezca este servicio. ADVERTENCIA: el requisito 10.4.4 de ASVS 5.0.0 limita un cliente a las concesiones que necesita, así que déjelo desactivado fuera de un entorno de pruebas."
+    "en": "715ff26db82a599d",
+    "text": "Solo en modo producto. Desactivado, el valor predeterminado, un cliente que no declara tipos de concesión solo puede usar authorization_code y refresh_token, y uno que no declara tipos de respuesta (ni la concesión implícita) solo puede usar response_type=code. Activado, puede usar cualquier concesión que ofrezca este servicio y pedir cualquier tipo de respuesta; aun así solo se le responde en los modos de respuesta que necesitan sus tipos de respuesta declarados (los de code si no declara ninguno), de modo que una respuesta implícita o híbrida se rechaza salvo que oauth2.emptyResponseModesMeanAny también esté activado. ADVERTENCIA: el requisito 10.4.4 de ASVS 5.0.0 limita un cliente a las concesiones que necesita, así que déjelo desactivado fuera de un entorno de pruebas."
   },
   "oauth2.emptyResponseModesMeanAny|label": {
     "en": "61c1231b927d258b",

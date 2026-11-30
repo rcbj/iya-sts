@@ -3456,8 +3456,8 @@
     "text": "Laisser un client sans liste utiliser tout type d’autorisation"
   },
   "oauth2.allowUndeclaredGrants|description": {
-    "en": "dad6e01199413088",
-    "text": "Mode produit uniquement. Désactivé, par défaut, un client qui ne déclare aucun type d’autorisation ne peut utiliser que authorization_code et refresh_token, et un client qui ne déclare aucun type de réponse (ni l’autorisation implicite) ne peut utiliser que response_type=code. Activé, il peut utiliser tout type d’autorisation et de réponse proposé par ce service. AVERTISSEMENT : l’exigence 10.4.4 d’ASVS 5.0.0 limite un client aux types dont il a besoin ; laissez ce réglage désactivé hors d’une pile de test."
+    "en": "715ff26db82a599d",
+    "text": "Mode produit uniquement. Désactivé, par défaut, un client qui ne déclare aucun type d’autorisation ne peut utiliser que authorization_code et refresh_token, et un client qui ne déclare aucun type de réponse (ni l’autorisation implicite) ne peut utiliser que response_type=code. Activé, il peut utiliser tout type d’autorisation proposé par ce service et demander tout type de réponse ; il ne reçoit pourtant de réponse que dans les modes de réponse dont ses types de réponse déclarés ont besoin (ceux de code s’il n’en déclare aucun), si bien qu’une réponse implicite ou hybride est refusée sauf si oauth2.emptyResponseModesMeanAny est aussi activé. AVERTISSEMENT : l’exigence 10.4.4 d’ASVS 5.0.0 limite un client aux types dont il a besoin ; laissez ce réglage désactivé hors d’une pile de test."
   },
   "oauth2.emptyResponseModesMeanAny|label": {
     "en": "61c1231b927d258b",
