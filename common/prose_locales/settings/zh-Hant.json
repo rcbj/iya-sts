@@ -1847,6 +1847,26 @@
     "en": "3720ea42acafeead",
     "text": "在 `keys.plaintextRetention: timed` 下，解密後的簽章金鑰在被丟棄之前可閒置多久。每次使用都會重新計時，因此忙碌的領域會保留其金鑰，閒置的領域則會釋放它。零的行為等同 `per-use`。在其他保留方式下讀取時沒有任何意義，主控台也會如此說明。"
   },
+  "keys.dataKeyIdleS|label": {
+    "en": "d778449f269bdbee",
+    "text": "未使用的資料加密金鑰從記憶體中捨棄的時間（秒）"
+  },
+  "keys.dataKeyIdleS|description": {
+    "en": "85c264bc53ee05a3",
+    "text": "資料加密金鑰在一個行程中可以閒置多久，然後才會從該行程的記憶體中捨棄；下次使用時會在金鑰加密金鑰下重新解包。持續使用的金鑰永遠不會被捨棄。只有此行程無需網路呼叫即可重新解包的金鑰才會被捨棄：由金鑰管理服務或 HSM 包裝的金鑰會一直保留。零表示在行程的整個生命週期內保留每個資料金鑰。金鑰加密金鑰本身永遠不會被捨棄。"
+  },
+  "keys.secureHeapBytes|label": {
+    "en": "f3735d2f21ba8443",
+    "text": "OpenSSL 安全堆積（位元組）"
+  },
+  "keys.secureHeapBytes|description": {
+    "en": "cf9da9c00370523d",
+    "text": "OpenSSL 保存其解析的私密金鑰的區域大小（node 的 --secure-heap）：帶保護頁、不包含在核心傾印中、釋放時清零，並在 RLIMIT_MEMLOCK 允許時鎖定在記憶體中。向下取整為 2 的冪次。區域滿時私密金鑰無法解析，因此請按每個執行緒同時持有的所有金鑰來決定大小；使用率達到 80 % 時會記錄警告。從未觸及的頁面不佔用任何記憶體。零表示關閉。命令列或 NODE_OPTIONS 中的 --secure-heap 保持不變。在開啟儲存區之前讀取。"
+  },
+  "keys.secureHeapBytes|restartReason": {
+    "en": "37fda7233174fa4f",
+    "text": "node 在行程啟動時接受 --secure-heap：前端行程在載入任何內容之前帶著它重新啟動自身，每個請求工作執行緒都共用它"
+  },
   "keys.signerModel|label": {
     "en": "17137ba3db73fa6c",
     "text": "簽署者模型"
@@ -12584,8 +12604,8 @@
     "text": "郵件傳輸方式"
   },
   "mail.transport|description": {
-    "en": "fffcfde3a631945a",
-    "text": "此服務傳送的訊息如何離開服務。`default` 依模式而定：在「開發」模式下為擷取傳輸，它會保留訊息並顯示於 Monitoring → Mail，而不實際傳送；在「產品」模式下則什麼都不做（`off`）。`smtp` 為自行架設的轉送伺服器（或 Google Workspace SMTP 轉送，或 Amazon SES SMTP 介面——請參閱 mail.smtpPreset），`ses` 為 Amazon SES v2，`acs` 為 Azure Communication Services Email，`gmail` 為以 Workspace 信箱身分使用的 Gmail API。三種雲端傳輸需要安裝其 SDK（選用的對等套件，與秘密儲存區 SDK 相同）。\n\n**`capture` 在產品模式下會被拒絕**：擷取的訊息帶有其內文，而主控台上的密碼重設連結，就是展示給任何可讀取它之人的認證。產品模式服務若無法建構其設定的傳輸，就不會啟動（STS-MAIL-0002）。"
+    "en": "d873980c0798f671",
+    "text": "此服務傳送的訊息如何離開服務。`default` 依模式而定：在「開發」模式下為擷取傳輸，它會保留訊息並顯示於 Monitoring → Mail，而不實際傳送；在「產品」模式下則為其設定已設定的傳輸——`smtp` 由 mail.smtpHost 或 mail.smtpPreset 設定，`ses` 由 mail.sesRegion 或 mail.sesConfigurationSet 設定，`acs` 由 mail.acsEndpoint 或 mail.acsConnectionStringProvider 設定，`gmail` 由 mail.gmailKeyProvider 設定——若一個都未設定或設定了不止一個，則什麼都不做（`off`）（STS-MAIL-0248：請在此指定要使用的傳輸）。`smtp` 為自行架設的轉送伺服器（或 Google Workspace SMTP 轉送，或 Amazon SES SMTP 介面——請參閱 mail.smtpPreset），`ses` 為 Amazon SES v2，`acs` 為 Azure Communication Services Email，`gmail` 為以 Workspace 信箱身分使用的 Gmail API。三種雲端傳輸需要安裝其 SDK（選用的對等套件，與秘密儲存區 SDK 相同）。\n\n**`capture` 在產品模式下會被拒絕**：擷取的訊息帶有其內文，而主控台上的密碼重設連結，就是展示給任何可讀取它之人的認證。產品模式服務若無法建構其指定的傳輸，就不會啟動（STS-MAIL-0002）；`default` 發現已設定但無法建構的傳輸會被記錄（STS-MAIL-0249），其訊息在能夠建構之前都成為無法遞送的訊息。"
   },
   "mail.from|label": {
     "en": "d465bcfa36956a36",

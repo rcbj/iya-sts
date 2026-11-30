@@ -255,6 +255,14 @@
     "en": "57116faef542211d",
     "text": "Legt eine neue Version des Schlüsselverschlüsselungsschlüssels in seinem Schlüsselverwaltungsdienst an und umhüllt jeden Datenverschlüsselungsschlüssel neu damit. Nur für einen Schlüssel in einem KMS."
   },
+  "sched.jobs.keys.memory-residency.title": {
+    "en": "1f61124c402b99a1",
+    "text": "Schlüssel im Speicher"
+  },
+  "sched.jobs.keys.memory-residency.describe": {
+    "en": "cd41d96d3e825e90",
+    "text": "Verwirft aus dem Speicher dieses Prozesses jeden Datenschlüssel, der keys.dataKeyIdleS lang ungenutzt war (jeder wird bei seiner nächsten Verwendung erneut entpackt), und warnt einmal, sobald der sichere Heap von OpenSSL zu 80 % belegt ist (ASVS 5.0.0 11.7.2)."
+  },
   "sched.jobs.krb5.krbtgt-rotate.title": {
     "en": "fa4e83114be4d14c",
     "text": "krbtgt-Schlüsselrotation"

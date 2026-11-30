@@ -255,6 +255,14 @@
     "en": "57116faef542211d",
     "text": "Crée une nouvelle version de la clé de chiffrement de clé dans son service de gestion de clés et réenveloppe chaque clé de chiffrement des données sous celle-ci. Uniquement pour une clé dans un KMS."
   },
+  "sched.jobs.keys.memory-residency.title": {
+    "en": "1f61124c402b99a1",
+    "text": "Résidence des clés"
+  },
+  "sched.jobs.keys.memory-residency.describe": {
+    "en": "cd41d96d3e825e90",
+    "text": "Retire de la mémoire de ce processus chaque clé de chiffrement de données inutilisée pendant keys.dataKeyIdleS (chacune est désencapsulée à nouveau à sa prochaine utilisation) et avertit une fois que le tas sécurisé d'OpenSSL est utilisé à 80 % (ASVS 5.0.0 11.7.2)."
+  },
   "sched.jobs.krb5.krbtgt-rotate.title": {
     "en": "fa4e83114be4d14c",
     "text": "Rotation de la clé krbtgt"

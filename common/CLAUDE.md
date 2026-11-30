@@ -14,6 +14,7 @@ more than one family needs it, not because it felt general.
 | `pattern_safety.js` | **`PatternSafety.problem()`, THE BOUND ON A REGULAR EXPRESSION SOMEBODY ELSE WROTE (#2220, ASVS 5.0.0 1.3.12).** Too long (the caller's number), a backreference, or a quantifier on a group that is itself quantified or an alternation (`nestedQuantifier()`, the exponential shape on a backtracking engine) — read on the source text, erring towards refusing; compiling is the caller's question, in its dialect. Federation's `fedSubjectPattern`, XACML's regexp-match (save and evaluation), the two SPIFFE pattern settings (`config.js`'s `csvPatterns` rows) and an RFC 9396 type's schema patterns (`applications.js`'s `accessTypeWriteProblem()`). JavaScript, not TypeScript, because `config.js` reads it on the host. A static utility class with no logger. |
 | `image_metadata.ts` | **`ImageMetadata.stripped()`, A PUBLISHED IMAGE WITHOUT ITS METADATA (#2140).** The JPEG and PNG writers `profile_photo.ts` had (#719), moved here so the sign-in logo (`branding.ts`) uses them too, and a WebP writer for the logo. Each walks the container and keeps the listed segments or chunks; one it cannot walk answers null and the caller refuses. A JPEG ends at its FIRST end marker since #2140 (the last kept an appended MPF image and its EXIF), and an APP2 is kept only as an ICC profile. A library with no route, requiring only `helpers`, so 6a-brand and 6a-photo each require it without moving anything. A static utility class. |
 | `html.ts` | **`Html.esc()`, THE FIRST STATIC UTILITY CLASS (#50).** The HTML escaper converted modules use; unconverted ones keep their own until they are converted. |
+| `memory_protection.ts` | **KEY MATERIAL IN MEMORY (ASVS 5.0.0 11.7.2, 2026-11-30).** The flags `process_memory.ts`'s re-exec adds for OpenSSL's secure heap (`keys.secureHeapBytes`) and RLIMIT_CORE 0 (`/bin/sh -c 'ulimit -c 0 && exec …'`), the start's report of both, `status()` for `/admin-api/encryption`'s `memory`, and the per-process job `keys.memory-residency` (idle data keys dropped through `keystore.evictIdleDeks()`, the arena watched). A static utility class; `crypto` and `keystore` only lazily. See *THE KEYS IN MEMORY*. |
 | `heap_collector.ts` | **A FULL GARBAGE COLLECTION OF THE ISOLATE THAT ASKS (#611, 2026-10-13)** — `HeapCollector.collect(log)`, run by Monitoring → Node Health in the front process and, asked over the pool's channel, in each worker thread. `gc` is obtained WITHOUT `--expose-gc` (rcbj: the command line, `process_memory.ts`'s re-exec and the pool's `Worker` flags are untouched): the flag is set for the one `vm.runInNewContext('gc')` that hands it back and CLEARED at once, or every context and worker thread made later would carry a global `gc`; a process started with the flag keeps its own. The figures are `v8.getHeapStatistics()`'s, the isolate's own, and the pause is the call's time. A static utility class over node's `v8` and `vm` only, its logger an argument; it never throws. `tests/heap_collector.js`. |
 | `config_file.js` | The one place that decides what `CONFIG_FILE` means. Requires nothing at all. |
 | `config.js` | Every setting this service has, and the refusal to start without one. The only module `helpers.js` depends on. |
@@ -7399,6 +7400,75 @@ page that had been false since the keystore landed** — `regeneratedEveryStart`
 was the constant `true`, and the warning that makes handing a private key to a
 browser defensible said these keys die with the process. Both are computed now.
 
+### THE KEYS IN MEMORY (ASVS 5.0.0 11.7.2, 2026-11-30)
+
+rcbj approved four measures; `memory_protection.ts`'s header argues the
+first two and `keystore.js`'s blocks the rest. What a maintainer needs:
+
+* **THE SECURE HEAP IS A RESTART FLAG, RIDING ON `process_memory.ts`'S
+  RE-EXEC.** `reexecWithHeapLimit()` restarts the front process once with
+  whichever of the heap limit, `--secure-heap=<keys.secureHeapBytes>
+  --secure-heap-min=64` and RLIMIT_CORE 0 is due (the last through `/bin/sh
+  -c 'ulimit -c 0 && exec "$@"'`, the same pid); none due, no restart. A
+  worker thread inherits `execArgv` and shares the process's OpenSSL, so one
+  flag covers it (measured). **OpenSSL 3 does not fall back to the ordinary
+  heap when the arena is full: the next private key does not PARSE** (a 64
+  KiB arena refused its 72nd RSA-2048 key), which is why the default is 64
+  MiB, the per-process job warns at 80 % (`STS-KEYS-0250`) and the size is
+  an operator's setting. **mlock may be refused and node goes on** (it
+  prints only "Unable to memory map openssl secure heap."), so the state is
+  read from the KERNEL — `VmLck` in `/proc/self/status` at least the arena
+  (`heapState()`): `locked`, `unlocked` (`STS-KEYS-0252`, the fix named) or
+  `off`, never inferred from the limit. The compose files and the
+  deployments set memlock to 128 MiB. `server.js`'s `announce()` says what
+  the process has (`STS-KEYS-0249`, `STS-KEYS-0251`, `STS-KEYS-0252`);
+  nothing here stops a start.
+* **KeyObjects.** `kek`, `previousKek`, `cellKek` and `previousCellKek` are
+  secret KeyObjects from `heldKek()` (a KMS or HSM handle as it is); every
+  DEK record's `key` is one from `crypto.dekKeyObject()`, which zeroes the
+  bytes it was made from; `crypto.js` hands the KEK to HKDF without a copy,
+  and copies a key's bytes out only where an algorithm built in JavaScript
+  needs them (AES-SIV, the DEK as a wrap's plaintext, a KMS adapter's
+  `wrap()`), zeroing the copy at once. `ephemeralKek()` answers HEX made for
+  the one message to a worker. The keyed-digest cache compares a KeyObject
+  input BY IDENTITY and keeps no copy of the KEK's bytes.
+* **The signing material holds no PEM text.** `storedFor()` zeroes the
+  decrypted buffer and keeps NOTHING of the blob (it is the caller's for its
+  turn); `privateMaterialFor()` answers from `entry.parsed` first and parses
+  only on a miss; `privateKeyPem` on the parsed record, the XML key and an
+  RSA standby entry is a getter (`pemOnRead()`) that exports the KeyObject in
+  the stored PEM's own encoding, so node-forge gets the text it always got
+  and nothing keeps it. `purgeFor()` zeroes the raw bytes a library needs —
+  post-quantum private keys, the BBS secret key, the refresh-token secrets,
+  a signer group's post-quantum half, a raw standby key — every reader of
+  which copies them at its call (`wipeParsed()`). `keyHolding()` reports how
+  each key is held, for `tests/key_memory_protection.js`.
+* **A DEK unused for `keys.dataKeyIdleS` is dropped** (`evictIdleDeks()`:
+  `key` null, `evicted` true, the record kept) and unwrapped or derived again
+  synchronously at its next use (`dekFor()`, `currentDek()`,
+  `rehydrateDek()`). Every job's question "is it held" reads `dekHeld()`,
+  which counts a dropped key, and `currentDek(…, peek)` answers which key is
+  current without bringing one back, so eviction changes no rotation,
+  re-encryption or destruction decision. Never dropped: a KMS- or
+  HSM-wrapped DEK (a network call to unwrap, and seal and open are
+  synchronous), one awaiting its wrap or re-wrap, and the keyed digest key.
+  The per-process job `keys.memory-residency` and `noteDekUse()` at use run
+  the sweep.
+
+**What is NOT converted (the review of #2350, a follow-up ticket)**: the
+certificate authority's tier keys in `pki.js` (`privateKeyPem`,
+`altPrivateKeyPem`), `keystore.deserialise()`'s key sets, and
+`helpers.plainKeySet()` — all still PEM text. `key-management.md` names them.
+
+**What is still resident, and is said on every surface**: the KEK (unless
+it is in a KMS or an HSM — opt-in, so 11.7.2 is Partial for it, rcbj's
+decision), the KeyObjects' own bytes until they are collected (released, not
+wiped), a KMS-wrapped DEK, a secret KeyObject (node's allocation, not the
+secure heap), **and the key set `shared` holds for the request pool's key
+channel**, which is the plaintext blob in every mode — moving it to
+ciphertext is a change to the channel, not to this holder, and was left out
+of this change.
+
 ### A SHARED BLOB NAMES THE KEY, NOT WHAT THE KEY CURRENTLY PUBLISHES (2026-09-11)
 
 `serialise()` is what one process of this service offers another, and what
@@ -14575,16 +14645,35 @@ Rcbj's three decisions (#63):
   realm on the INSTANCE, keyed by a fingerprint of its settings, so a changed
   setting rebuilds it and re-reads its secret.
 - **Development captures unless a transport is configured.** Product's
-  `default` is `off`.
+  `default` was `off` until 2026-11-30, when rcbj decided **mail is ON if
+  configured**: it is the one transport whose own settings are set
+  (`Mail.configuredTransports()`, the rule per transport above it), `off`
+  when none is, and `off` with STS-MAIL-0248 when more than one is — refused
+  rather than ranked, so no install starts sending through a provider
+  nobody chose. `resolveTransport()` answers the transport and its `basis`
+  (`named`, `development`, `configured`, `none`, `ambiguous`), which
+  `status()` carries as `resolved` for Monitoring → Mail and
+  `GET /admin-api/mail`.
 - **Both Google routes.** The Workspace SMTP relay is a preset of the SMTP
   transport, and the Gmail API has a transport of its own.
 
 **Capture never reaches product.** A captured message keeps its body, and a
 password reset link on the console is a credential shown to whoever may read
 it. So `capture` is refused on write (`config.js`'s `modeWriteProblem()`,
-STS-MAIL-0003) and at start. More generally, a product service whose configured
+STS-MAIL-0003) and at start. More generally, a product service whose NAMED
 transport cannot be built does not start (`startupProblem()`, awaited by
-`server.js` before the workers fork, STS-MAIL-0002).
+`server.js` before the workers fork, STS-MAIL-0002). **A transport `default`
+found configured is the exception**: it is logged (STS-MAIL-0249) and the
+service starts, because yesterday that install started with mail off and an
+upgrade must not turn half a relay into an outage; its messages are dead
+letters, visible and retryable, until it can be built. **And `available()`
+answers no for it while this process has recorded a build problem for the
+same settings fingerprint** (`configuredBuilds()`), so no flow offers a
+person mail that would dead-letter; unknown (no build tried here yet, a
+changed setting) is yes with a build started, and a problem older than a
+minute is tried again at the next question. STS-MAIL-0248 is once per
+cluster through a claim on (realm, candidates), given back when the realm
+stops being ambiguous.
 
 **The outbox is back-channel logout's arrangement, for its reason** (rule
 3aq): a persisted per-realm row per message, attempted at once by the process

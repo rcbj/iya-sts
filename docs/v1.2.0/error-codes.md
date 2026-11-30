@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6215** of them, in **58** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6225** of them, in **58** subsystems.
 
 ## Where a code appears
 
@@ -57,7 +57,7 @@ is an ordinary outcome.
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 36
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 90
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
-* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 214
+* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 219
 * [Certificate authority (`STS-PKI`)](#sts-pki) — 303
 * [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 57
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 74
@@ -81,7 +81,7 @@ is an ordinary outcome.
 * [OpenID4VCI, OpenID4VP and DID (`STS-VC`)](#sts-vc) — 174
 * [Shared Signals, CAEP and RISC (`STS-SSF`)](#sts-ssf) — 145
 * [Risk scoring (`STS-RISK`)](#sts-risk) — 56
-* [Mail (`STS-MAIL`)](#sts-mail) — 48
+* [Mail (`STS-MAIL`)](#sts-mail) — 50
 * [Languages and locales (`STS-I18N`)](#sts-i18n) — 16
 * [GNAP (RFC 9635 / RFC 9767) (`STS-GNAP`)](#sts-gnap) — 362
 * [Device register (`STS-DEVICE`)](#sts-device) — 54
@@ -888,6 +888,11 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0245` | A value was not sealed: the AES-GCM data encryption key it would be sealed under has no encryptions left for this process (ASVS 5.0.0 11.3.4). Either its keys.dataKeyMaxEncryptions are spent and its successor is not current yet, or this process holds no reserved block and the store has not answered its reservation. The seal fails closed: a minted row stays journalled for the next flush, a directory write fails whole and is retried, and anything else that seals treats it as a value that could not be sealed. Logged once per key until a block arrives. | an error log line; the value is not sealed |
 | `STS-KEYS-0246` | A reservation of encryptions under a data encryption key could not be written to its data-key row (ASVS 5.0.0 11.3.4). This process seals under that key only what it already holds, and asks again at its next seal. Said once when the store starts refusing (with STS-KEYS-0093), then as one summary at most every five minutes while it goes on; the recovery is an info line. | an error log line |
 | `STS-KEYS-0247` | A data encryption key has three quarters of keys.dataKeyMaxEncryptions reserved, and the run of keys.data-key-usage-rotate that rotates it could not be queued (ASVS 5.0.0 11.3.4). The job's hourly run rotates it; until its successor is current, seals past the bound are refused (STS-KEYS-0245). Logged once per key. | a warning log line |
+| `STS-KEYS-0248` | A data encryption key dropped from memory after keys.dataKeyIdleS unused did not unwrap again at its next use (ASVS 5.0.0 11.7.2). The value that needed it is not sealed or opened under it; a seal makes a new data key. | an error log line |
+| `STS-KEYS-0249` | A secure heap was asked for (keys.secureHeapBytes) and this process has none: it was not restarted with --secure-heap, or the platform could not provide one. Private keys are held on the ordinary heap and the service starts (ASVS 5.0.0 11.7.2). | a warning log line at start |
+| `STS-KEYS-0250` | OpenSSL's secure heap is at least 80 % used. When it is full a private key does not parse and the signature or decryption that needed it fails; raise keys.secureHeapBytes and restart (ASVS 5.0.0 11.7.2). Said once until the use falls below 80 %. | a warning log line from the keys.memory-residency job |
+| `STS-KEYS-0251` | Core dumps are not off for the service process (RLIMIT_CORE is not 0): the front process could not restart itself through /bin/sh with `ulimit -c 0`, and the container was not started with ulimits core 0. A crash would write the process's memory, keys included, to disk (ASVS 5.0.0 11.7.2). | a warning log line at start |
+| `STS-KEYS-0252` | OpenSSL's secure heap is on but NOT locked in memory: mlock(2) was refused, because RLIMIT_MEMLOCK is below keys.secureHeapBytes (Docker's default is 8 MiB). The arena still keeps private keys apart, guard-paged, out of a core dump and zeroed when freed, but its pages may be swapped. Raise the locked-memory limit to at least the arena's size, or lower keys.secureHeapBytes (ASVS 5.0.0 11.7.2). | a warning log line at start |
 
 ## STS-PKI
 
@@ -4593,8 +4598,8 @@ Raised from: common/mail.ts, common/mail_transports.ts, common/mail_uses.ts, com
 
 | Code | What failed | Client sees |
 |---|---|---|
-| `STS-MAIL-0001` | A message was not queued because no mail transport is configured in the realm (mail.transport is off, or default in product mode). | — |
-| `STS-MAIL-0002` | Product mode: a configured mail transport cannot be built, and the service does not start. | the service does not start |
+| `STS-MAIL-0001` | A message was not queued because no mail transport is configured in the realm (mail.transport is off, or default in product mode with no transport's settings configured or with more than one). | — |
+| `STS-MAIL-0002` | Product mode: the mail transport mail.transport names cannot be built, and the service does not start. A transport that default found configured is STS-MAIL-0249 instead. | the service does not start |
 | `STS-MAIL-0003` | The capture mail transport was asked for in product mode, where a captured message would put its body on the console; refused on write and at start. | HTTP 400 on a settings write; the service does not start |
 | `STS-MAIL-0004` | A mail transport could not be built (a missing host, an unreadable file, a half-configured option); the attempt is retried and then dead-lettered. | — |
 | `STS-MAIL-0005` | A cloud mail transport needs its SDK (an optional peer) and it is not installed. | — |
@@ -4641,6 +4646,8 @@ Raised from: common/mail.ts, common/mail_transports.ts, common/mail_uses.ts, com
 | `STS-MAIL-0245` | A DKIM selector switch is held back (#2220): mail.dkimNextSelector's key cannot sign, or mail.dkimSwitchAt has passed and DNS does not answer the next selector with its key. Messages are signed with the current selector until it does. | RFC 6376 section 3.6.1 (log only) |
 | `STS-MAIL-0246` | A credential expiry reminder could not be queued, or the mail.credential-expiry job could not read the realm's expiry index or record what it told; the next run tries again (#2247). | none — logged |
 | `STS-MAIL-0247` | The credential expiry index was not kept in step with a write of a person's entry: its watcher was refused or threw, a certificate on the entry could not be read, or the index row could not be written. That person is not reminded of what changed until their entry is next written (#2247). | none — logged |
+| `STS-MAIL-0248` | Product mode: mail.transport is default and more than one transport's settings are configured in the realm, so default resolves to off and nothing is sent until mail.transport names one. Logged when the state changes; Monitoring → Mail names the candidates and the settings that made each one. | none — logged; a message is refused STS-MAIL-0001 |
+| `STS-MAIL-0249` | Product mode: mail.transport is default, one transport's settings are configured, and it cannot be built at start. The service starts (a transport nobody named does not stop it, as STS-MAIL-0002 does a named one); each message becomes a dead letter until the transport can be built. | none — logged at every start |
 
 ## STS-I18N
 

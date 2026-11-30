@@ -4396,6 +4396,44 @@ const SETTINGS = [
                  'Read under any other retention word, it means nothing and ' +
                  'the console says so.' },
 
+  // KEY MATERIAL IN MEMORY (ASVS 5.0.0 11.7.2, 2026-11-30): the data keys'
+  // idle window, and OpenSSL's secure heap. `common/memory_protection.ts`
+  // and `common/keystore.js` carry the argument, and what neither defends
+  // against.
+  { key: 'keys.dataKeyIdleS', group: 'Key material',
+    label: 'Unused data encryption key dropped from memory after (seconds)',
+    path: 'keys.dataKeyIdleS', env: 'STS_KEYS_DATA_KEY_IDLE_S',
+    type: 'int', dflt: 300, min: 0, max: 86400, step: 1, runtime: true,
+    perProcess: true,
+    description: 'How long a data encryption key may go unused in a ' +
+                 'process before it is dropped from that process\'s ' +
+                 'memory; it is unwrapped again under the key-encryption ' +
+                 'key at its next use. A key in steady use is never ' +
+                 'dropped. Only a key this process can unwrap again ' +
+                 'without a network call is dropped: one wrapped by a key ' +
+                 'management service or an HSM stays held. Zero keeps ' +
+                 'every data key for the life of the process. The ' +
+                 'key-encryption key itself is never dropped.' },
+
+  { key: 'keys.secureHeapBytes', group: 'Key material',
+    label: 'OpenSSL secure heap (bytes)',
+    path: 'keys.secureHeapBytes', env: 'STS_KEYS_SECURE_HEAP_BYTES',
+    type: 'int', dflt: 67108864, min: 0, max: 1073741824, runtime: false,
+    perProcess: true,
+    restartReason: 'node takes --secure-heap when a process starts: the ' +
+                   'front process restarts itself with it before it loads ' +
+                   'anything, and every request worker thread shares it',
+    description: 'The size of the arena OpenSSL keeps the private keys it ' +
+                 'parses in (node\'s --secure-heap): guard-paged, left out ' +
+                 'of a core dump, zeroed when freed, and locked in memory ' +
+                 'where RLIMIT_MEMLOCK allows. Rounded down to a power of ' +
+                 'two. When it is full a private key does not parse, so ' +
+                 'size it for every key every thread holds at once; a ' +
+                 'warning is logged at 80 %. Pages never touched cost ' +
+                 'nothing. Zero turns it off. A --secure-heap flag on the ' +
+                 'command line or in NODE_OPTIONS is left alone. Read ' +
+                 'before the store is opened.' },
+
   // THE `kid` A SIGNED TOKEN CARRIES (2026-09-13). In this group rather than
   // on a protocol page because it names the realm's SIGNING KEYS, which every
   // family here signs with; `common/jose_kid.js` argues the rest. Runtime,
@@ -23019,7 +23057,13 @@ const SETTINGS = [
     description: 'How a message this service sends leaves it. `default` is ' +
                  'the mode\'s: in DEVELOPMENT the capture transport, which ' +
                  'keeps the message and shows it on Monitoring → Mail instead ' +
-                 'of sending it; in PRODUCT nothing (`off`). `smtp` is a ' +
+                 'of sending it; in PRODUCT the transport whose settings are ' +
+                 'configured — `smtp` by mail.smtpHost or a mail.smtpPreset, ' +
+                 '`ses` by mail.sesRegion or mail.sesConfigurationSet, `acs` ' +
+                 'by mail.acsEndpoint or mail.acsConnectionStringProvider, ' +
+                 '`gmail` by mail.gmailKeyProvider — and nothing (`off`) ' +
+                 'when none is, or when more than one is (STS-MAIL-0248: ' +
+                 'name the one to use here). `smtp` is a ' +
                  'self-hosted relay (or the Google Workspace SMTP relay, or ' +
                  'the Amazon SES SMTP interface — see mail.smtpPreset), `ses` ' +
                  'Amazon SES v2, `acs` Azure Communication Services Email, ' +
@@ -23029,8 +23073,10 @@ const SETTINGS = [
                  'REFUSED in product mode**: a captured message carries its ' +
                  'body, and a password reset link on the console is a ' +
                  'credential shown to whoever may read it. A product service ' +
-                 'whose configured transport cannot be built does not start ' +
-                 '(STS-MAIL-0002).' },
+                 'whose named transport cannot be built does not start ' +
+                 '(STS-MAIL-0002); one `default` found configured that ' +
+                 'cannot be built is logged (STS-MAIL-0249) and its ' +
+                 'messages are dead letters until it can.' },
   { key: 'mail.from', group: 'Mail', label: 'From address',
     env: 'STS_MAIL_FROM', type: 'string', dflt: '', runtime: true,
     description: 'The address every message is sent from. Empty means ' +
@@ -24266,7 +24312,7 @@ function modeWriteProblem(key, raw) {
       'product mode (global.mode=product), where a captured message would ' +
       'put its body — a password reset link, a verification link — on the ' +
       'console. Configure smtp, ses, acs or gmail, or leave it "default" ' +
-      '(off).';
+      '(the transport whose settings are configured, or off).';
   }
   if (!setting || !setting.onlyWhile) {
     log.debug("Leaving modeWriteProblem(). No marker.");

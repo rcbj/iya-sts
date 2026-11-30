@@ -243,6 +243,10 @@
     "en": "612d0883b63631fd",
     "text": "OCH NYCKELN FÅR INTE LIGGA PÅ DEN DISK DEN SKYDDAR. En nyckelfil på samma okrypterade volym som lagret ger båda halvorna till den som tar volymen; det duger för en utvecklingsstack och är varför `file`-leverantören är standard, och det är inte en driftsättning. keys.kekProvider väljer ett hemlighetslager i stället."
   },
+  "encryption.notes.memory": {
+    "en": "af6cfb8292b93dc6",
+    "text": "VAD SOM FINNS I MINNET, I PROCESSEN SOM RITADE DEN HÄR SIDAN (ASVS 11.7.2). Privata nycklar som OpenSSL tolkar hålls i dess säkra heap där en är påslagen; nyckelkrypteringsnyckeln och varje datanyckel hålls som KeyObjects, aldrig som text; en datanyckel som varit oanvänd i keys.dataKeyIdleS släpps och packas upp igen vid nästa användning; och kärndumpar är avstängda. Nyckelkrypteringsnyckeln stannar i processen hela dess livstid om den inte finns i en nyckelhanteringstjänst eller en HSM, och en nyckel i minnet frigörs i stället för att skrivas över när den släpps: det minskar vad en ögonblicksbild av minnet innehåller, det tar inte ut nycklarna ur det."
+  },
   "encryption.notes.signingKeys": {
     "en": "42b4a12838250b88",
     "text": "VAR DENNA SFÄR SIGNERAR (#1955). Med keys.signingKeyStore pkcs11 skapades de klassiska signeringsnycklar som anges som i HSM:en i den token som keys.signingKeyToken namnger, och de lämnar den aldrig: varje signatur och dekryptering med dem är ett PKCS#11-anrop, gjort utanför händelseloopen (C_SignAsync, C_DecryptAsync, C_DeriveKeyAsync). Ett blockerande anrop görs bara medan keys.pkcs11SynchronousSign är på, för en modul utan asynkront anrop; annars vägras det (STS-KEYS-0209). Postkvantnycklar skapas alltid i programvara, eftersom ingen PKCS#11-modul här erbjuder ML-DSA eller SLH-DSA, och så görs även varje kurva som modulen inte skapar. Inställningen gäller nyckeluppsättningar som skapas eller roteras efter att den ändrats."

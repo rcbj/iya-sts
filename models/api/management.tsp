@@ -11047,6 +11047,29 @@ op `getEncryption`(@js(#{`minimum`:1}) `parameters/0/schema`: integer,
       `storage`?: string;
       `keyResidency`?: string
     };
+    `memory`?: {
+      `secureHeap`?: {
+        `enabled`?: boolean;
+        `configuredBytes`?: integer;
+        `totalBytes`?: integer;
+        `usedBytes`?: integer;
+        `state`?: "locked" | "unlocked" | "off"
+      };
+      `coreDumps`?: {
+        `known`?: boolean;
+        `disabled`?: boolean
+      };
+      `dataKeys`?: {
+        `idleS`?: integer;
+        `held`?: integer;
+        `resident`?: integer;
+        `evicted`?: integer;
+        `evictions`?: integer;
+        `rehydrations`?: integer
+      };
+      `kekInProcess`?: boolean;
+      `note`?: string
+    };
     `store`?: {
       `mode`?: string;
       `configuredMode`?: string;
@@ -13222,6 +13245,11 @@ op `getMail`(@js(#{`examples`:#["password-reset"]}) `parameters/0/schema`: "pass
     `mode`?: string;
     `setting`?: NullableString;
     `transport`?: NullableString;
+    @js(#{`description`:"Why `transport` is in force: `named` (mail.transport names it), `development` (`default` captures), `configured` (`default`, and exactly one transport's settings are configured — `settings` names them), `none` (`default`, nothing configured: off) or `ambiguous` (`default`, the `candidates` are all configured: off until mail.transport names one)."}) `resolved`?: {
+      `basis`?: "named" | "development" | "configured" | "none" | "ambiguous";
+      `settings`?: (string)[];
+      `candidates`?: (string)[]
+    };
     `available`?: boolean;
     `from`?: NullableString;
     `linkBase`?: NullableString;

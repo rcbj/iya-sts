@@ -212,6 +212,17 @@ A store written before #391 (each value under a subkey of the KEK, with no
 data keys) is not read by this build; recreate it. The service refuses to
 start on one (`STS-KEYS-0095`) rather than generate new keys over it.
 
+### Keys in memory
+
+The key-encryption key and every data key are held in memory as node
+`KeyObject`s, never as the text they were read from. A data key unused for
+`keys.dataKeyIdleS` (300 seconds by default) is dropped and unwrapped again
+at its next use; one wrapped by a key management service or an HSM stays,
+because unwrapping it again is a network call. The key-encryption key itself
+stays for the life of the process unless it is in a key management service or
+an HSM. [Keys in memory](key-management.md#keys-in-memory) has the rest: the
+secure heap, core dumps, and what none of this protects against.
+
 ### The key-encryption key in a key management service
 
 Set `keys.kekProvider` to a KMS key and the key-encryption key never leaves

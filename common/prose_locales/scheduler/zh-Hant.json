@@ -255,6 +255,14 @@
     "en": "57116faef542211d",
     "text": "在金鑰加密金鑰所在的金鑰管理服務中建立新版本，並以它重新包裝每把資料加密金鑰。僅適用於位於 KMS 中的金鑰。"
   },
+  "sched.jobs.keys.memory-residency.title": {
+    "en": "1f61124c402b99a1",
+    "text": "金鑰駐留"
+  },
+  "sched.jobs.keys.memory-residency.describe": {
+    "en": "cd41d96d3e825e90",
+    "text": "從此行程的記憶體中捨棄每個閒置 keys.dataKeyIdleS 的資料加密金鑰（每個都會在下次使用時重新解包），並在 OpenSSL 安全堆積使用率達到 80 % 時警告一次（ASVS 5.0.0 11.7.2）。"
+  },
   "sched.jobs.krb5.krbtgt-rotate.title": {
     "en": "fa4e83114be4d14c",
     "text": "krbtgt 金鑰輪替"
