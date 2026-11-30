@@ -2040,8 +2040,8 @@
     "text": "I-rotate ang key-encryption key ng isang key management service pagkatapos ng (mga araw)"
   },
   "keys.kekMaxAgeDays|description": {
-    "en": "2c68f16609c35aa2",
-    "text": "Gaano katagal maaaring gamitin ang kasalukuyang key-encryption key bago ito i-rotate ng araw-araw na trabahong keys.kek-age. Ang 0, ang default, ay iniiwan sa iyo ang rotasyong iyon: ang trabahong keys.kek-rotate-now, o isang bagong key sa keys.kek* at ang luma sa keys.previousKek*. Kapag higit sa 0, ang isang key sa isang key management service na naglalantad ng rotate ay ini-rotate kapag nakita na ito ng prosesong ito nang ganoon karaming araw. Ang key na binasa sa proseso, at ang PKCS#11 key, ay hindi ini-rotate; itinala ng trabaho ang STS-KEYS-0219 at iniiwan ang key. Ang unang pagkakita sa isang key ang nagsisimula ng orasan, at ang matagumpay na rotasyon ay nagsisimula nito muli."
+    "en": "ae0970ce6e395d8d",
+    "text": "Gaano katagal maaaring gamitin ang kasalukuyang key-encryption key bago ito i-rotate ng araw-araw na trabahong keys.kek-age (365 bilang default). Ang 0 ay iniiwan sa iyo ang rotasyong iyon: ang trabahong keys.kek-rotate-now, o isang bagong key sa keys.kek* at ang luma sa keys.previousKek*. Kapag higit sa 0, ang isang key sa isang key management service na naglalantad ng rotate ay ini-rotate kapag nakita na ito ng prosesong ito nang ganoon karaming araw. Ang key na binasa sa proseso, at ang PKCS#11 key, ay hindi ini-rotate; itinala ng trabaho ang STS-KEYS-0219 at iniiwan ang key. Ang unang pagkakita sa isang key ang nagsisimula ng orasan, at ang matagumpay na rotasyon ay nagsisimula nito muli."
   },
   "secrets.allowLocalSecrets|label": {
     "en": "b746acd0225ed6a2",

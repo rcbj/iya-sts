@@ -17,7 +17,7 @@ already stored keeps its scopes. A GCP instance-identity document that is
 not JSON is refused (`STS-SPIFFE-0156`), and audit export claims its rotation
 file name before it renames (`STS-AUDIT-0023`). New settings bound what one
 entry keeps: `risk.maxVersionsKept` (8) and `ldap.maxCertificatesPerEntry`
-(8, `STS-LDAP-0228`). `keys.kekMaxAgeDays` (0, off) lets the daily
+(8, `STS-LDAP-0228`). `keys.kekMaxAgeDays` (365) lets the daily
 `keys.kek-age` job rotate the key-encryption key. Identity-assurance claims
 released to a relying party no longer carry document, serial or reference
 numbers.

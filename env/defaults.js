@@ -644,7 +644,7 @@ var config = {
     jwksCertificateUrl: false,                 // Name a published key's certificates by URL
     kidFormat: "internal",                     // Signed token kid format
     kekProvider: "file",                       // Key-encryption key provider; restart to apply
-    kekMaxAgeDays: 0,                          // Rotate a key-management key-encryption key after (days)
+    kekMaxAgeDays: 365,                        // Rotate a key-management key-encryption key after (days)
     kekTransitMount: "transit",                // Transit engine mount; restart to apply
     kekFile: "/run/secrets/sts-kek",           // Key-encryption key file; restart to apply
     kekRef: "",                                // Key-encryption key reference; restart to apply
