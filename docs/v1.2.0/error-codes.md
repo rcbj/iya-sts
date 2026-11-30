@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6223** of them, in **58** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6225** of them, in **58** subsystems.
 
 ## Where a code appears
 
@@ -81,7 +81,7 @@ is an ordinary outcome.
 * [OpenID4VCI, OpenID4VP and DID (`STS-VC`)](#sts-vc) — 174
 * [Shared Signals, CAEP and RISC (`STS-SSF`)](#sts-ssf) — 145
 * [Risk scoring (`STS-RISK`)](#sts-risk) — 56
-* [Mail (`STS-MAIL`)](#sts-mail) — 48
+* [Mail (`STS-MAIL`)](#sts-mail) — 50
 * [Languages and locales (`STS-I18N`)](#sts-i18n) — 16
 * [GNAP (RFC 9635 / RFC 9767) (`STS-GNAP`)](#sts-gnap) — 362
 * [Device register (`STS-DEVICE`)](#sts-device) — 54
@@ -4598,8 +4598,8 @@ Raised from: common/mail.ts, common/mail_transports.ts, common/mail_uses.ts, com
 
 | Code | What failed | Client sees |
 |---|---|---|
-| `STS-MAIL-0001` | A message was not queued because no mail transport is configured in the realm (mail.transport is off, or default in product mode). | — |
-| `STS-MAIL-0002` | Product mode: a configured mail transport cannot be built, and the service does not start. | the service does not start |
+| `STS-MAIL-0001` | A message was not queued because no mail transport is configured in the realm (mail.transport is off, or default in product mode with no transport's settings configured or with more than one). | — |
+| `STS-MAIL-0002` | Product mode: the mail transport mail.transport names cannot be built, and the service does not start. A transport that default found configured is STS-MAIL-0249 instead. | the service does not start |
 | `STS-MAIL-0003` | The capture mail transport was asked for in product mode, where a captured message would put its body on the console; refused on write and at start. | HTTP 400 on a settings write; the service does not start |
 | `STS-MAIL-0004` | A mail transport could not be built (a missing host, an unreadable file, a half-configured option); the attempt is retried and then dead-lettered. | — |
 | `STS-MAIL-0005` | A cloud mail transport needs its SDK (an optional peer) and it is not installed. | — |
@@ -4646,6 +4646,8 @@ Raised from: common/mail.ts, common/mail_transports.ts, common/mail_uses.ts, com
 | `STS-MAIL-0245` | A DKIM selector switch is held back (#2220): mail.dkimNextSelector's key cannot sign, or mail.dkimSwitchAt has passed and DNS does not answer the next selector with its key. Messages are signed with the current selector until it does. | RFC 6376 section 3.6.1 (log only) |
 | `STS-MAIL-0246` | A credential expiry reminder could not be queued, or the mail.credential-expiry job could not read the realm's expiry index or record what it told; the next run tries again (#2247). | none — logged |
 | `STS-MAIL-0247` | The credential expiry index was not kept in step with a write of a person's entry: its watcher was refused or threw, a certificate on the entry could not be read, or the index row could not be written. That person is not reminded of what changed until their entry is next written (#2247). | none — logged |
+| `STS-MAIL-0248` | Product mode: mail.transport is default and more than one transport's settings are configured in the realm, so default resolves to off and nothing is sent until mail.transport names one. Logged when the state changes; Monitoring → Mail names the candidates and the settings that made each one. | none — logged; a message is refused STS-MAIL-0001 |
+| `STS-MAIL-0249` | Product mode: mail.transport is default, one transport's settings are configured, and it cannot be built at start. The service starts (a transport nobody named does not stop it, as STS-MAIL-0002 does a named one); each message becomes a dead letter until the transport can be built. | none — logged at every start |
 
 ## STS-I18N
 
