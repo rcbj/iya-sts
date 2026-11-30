@@ -226,8 +226,25 @@ always longer than 127 bytes, so the byte it writes is not a length. The
 release that fixes the codec is 1.6.0. It is not taken: later 1.x releases
 change `sign()`'s nonce, 2.x is ESM-only and drops those subpaths, and the
 parent project and the protocol copies in `tests/protocol/` still pin 1.4.0.
-`pqc_x509.js` keeps the scalar arithmetic on this library and writes and
-reads the Ecdsa-Sig-Value itself. P-256 and P-384 encodings are unchanged.
+`pqc_x509.js` reads the Ecdsa-Sig-Value itself. P-256 and P-384 encodings
+are unchanged.
+
+**A COMPOSITE'S CLASSICAL HALF IS MADE, DERIVED AND SIGNED BY NODE'S
+OPENSSL (ASVS 5.0.0 11.2.4, 2026-11-30).** The ECDSA (P-256/384/521) and
+EdDSA (Ed25519, Ed448) halves were generated, turned into a public key and
+signed with `@noble/curves`, whose BigInt arithmetic on the secret scalar
+is not constant time; the RSA half was already Web Crypto. `pqc_x509.js`
+now builds a KeyObject from the composite's own private half
+(`tradPrivateKey()`: SEC 1 for an ECPrivateKey without its publicKey,
+RFC 8410 PKCS#8 for an EdDSA key) and asks OpenSSL, on libuv's thread
+pool, for the key pair (`generateTradKey()`), the public key
+(`tradPublicBytes()`) and the signature (`signTrad()`: ECDSA over the
+section's hash as a DER Ecdsa-Sig-Value, `dsaEncoding: 'der'`, so P-521's
+long form is OpenSSL's; EdDSA pure). The stored forms are unchanged, so a
+key made before signs as it did. **Verifying stays on `@noble/curves`**:
+public values only, and it is the second reading
+`tests/composite_ecdsa_der.js` holds every OpenSSL half to (and OpenSSL
+verifies each half in the other direction).
 
 `@noble/post-quantum` was already a dependency (`common/pq_jose.js`) and its own
 nested `@noble/hashes` is unaffected.
