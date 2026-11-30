@@ -59,6 +59,10 @@ node-ldapjs/.github
 # AND THE DAILY ADVISORY RUN (#2219): tests/sdk_lockfile.js holds that it runs
 # the advisory windows alone, the 90-day update review only on a dispatch.
 !.github/workflows/dependency-windows.yml
+# AND THE DOCUMENTATION SEARCH (#2305): tests/docs_search.js runs the index
+# builder over docs/ and holds pages.yml to the step that calls it.
+!.github/scripts/docs-search-index.js
+!.github/workflows/pages.yml
 # ./run-jsdoc.sh's output, never read by an image.
 apidocs
 CLAUDE.md
