@@ -481,6 +481,24 @@ at `/usr/src/sts/os-packages.txt`. It holds no source control metadata. The
 remote PEP's image holds a CycloneDX inventory of its Rust crates, the OpenSSL
 built into it included, at `/usr/src/pep/sbom.cdx.json`.
 
+## Memory encryption
+
+The service decrypts its keys and data in its own memory, and nothing in its
+code can encrypt that memory. Encrypted memory is a property of the hardware
+the container runs on, so choose it when you deploy:
+
+* **On a public cloud**, run the nodes on confidential-computing instances:
+  AMD SEV-SNP instances on AWS EC2, Confidential VMs (AMD SEV-SNP or Intel TDX)
+  on Google Cloud, or confidential VMs (AMD SEV-SNP or Intel TDX) on Azure.
+  Memory is encrypted with a key the host cannot read, and nothing in the image
+  or its settings changes.
+* **In your own data center**, use servers whose processors encrypt memory, and
+  turn it on in the firmware: AMD SME or Intel TME for all of memory, or AMD
+  SEV-SNP or Intel TDX to isolate each virtual machine from its host.
+
+A [hardware security module](key-management.md) keeps the key-encryption key
+out of the process's memory altogether. It is off by default.
+
 ## Database
 
 Product mode does not start with a well-known database password (`sts`,
