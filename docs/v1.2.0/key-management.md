@@ -23,6 +23,9 @@ The inventory below adds what those pages do not say: where each key must not
 be used, and what kinds of data it may protect. The levels are those of
 [Data classification](data-classification.md).
 
+[Cryptographic inventory](crypto-inventory.md) lists every place the service
+performs cryptography with those keys, and with which algorithms.
+
 ## Lifecycle
 
 | Stage | What happens |
