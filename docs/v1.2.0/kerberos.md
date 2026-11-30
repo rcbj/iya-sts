@@ -1119,7 +1119,8 @@ appconfig file.
   Before pre-authentication the KDC answers an unknown client name with
   `KDC_ERR_C_PRINCIPAL_UNKNOWN`, a disabled account with
   `KDC_ERR_CLIENT_REVOKED`, and a real one with `KDC_ERR_PREAUTH_REQUIRED` and
-  its salt, as RFC 4120 sections 3.1.3 and 3.1.5 specify and as other KDCs do.
+  its salt, as RFC 4120 section 3.1 (the authentication service exchange)
+  specifies and as other KDCs do.
   Anybody who can reach port 88 can therefore learn which names exist and which
   are disabled, without a password. This service adheres to the specification
   here on purpose (ASVS 5.0.0 6.3.8 is met for every other way to sign in, not
