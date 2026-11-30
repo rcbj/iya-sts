@@ -835,6 +835,11 @@
   "roleSelectionExclusive": 780,
   "appDynamicRoleSelection": 781,
   "xacmlRole": 782,
+  "xacmlRevision": 1110,
+  "xacmlRevisionDigest": 1111,
+  "xacmlRepositoryRevision": 1112,
+  "xacmlRepositoryDigest": 1113,
+  "xacmlPepPolicyRevision": 1114,
   "stsTruststoreKind": 1005,
   "stsTruststoreAssignment": 1006,
   "stsTruststoreParty": 1007,
@@ -869,7 +874,8 @@
   "stsTruststoreAssignments": 26,
   "xacmlPep": 22,
   "xacmlPepCluster": 24,
-  "xacmlPolicy": 23
+  "xacmlPolicy": 23,
+  "xacmlPolicyRepository": 27
  },
  "publishedElsewhere": {
   "attributes": [

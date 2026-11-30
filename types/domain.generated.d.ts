@@ -1236,6 +1236,7 @@ declare namespace IyaDomain {
     lastSeen?: string;
     syncToken?: string;
     policyCount?: number;
+    policyRevision?: number;
     decisions?: number;
     allowed?: number;
     refused?: number;
@@ -1287,6 +1288,17 @@ declare namespace IyaDomain {
     orphanedAt?: string;
     pepRoute?: string;
     role?: string;
+    revision?: number;
+    revisionDigest?: string;
+  }
+
+  /**
+   * A realm's XACML policy repository as a whole: the revision its policies
+   * last reached (#2352).
+   */
+  interface XacmlPolicyRepository {
+    revision?: number;
+    digest?: string;
   }
 
   interface Concepts {
@@ -1334,5 +1346,6 @@ declare namespace IyaDomain {
     XacmlPep: XacmlPep;
     XacmlPepCluster: XacmlPepCluster;
     XacmlPolicy: XacmlPolicy;
+    XacmlPolicyRepository: XacmlPolicyRepository;
   }
 }

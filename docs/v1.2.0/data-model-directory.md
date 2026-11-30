@@ -57,9 +57,10 @@ Do not edit it by hand.
 | [Trust anchor](#trust-anchor) | `TrustAnchor` | ou=trustAnchors | 3 |
 | [Named truststore](#named-truststore) | `Truststore` | ou=truststores | 7 |
 | [Truststore assignments](#truststore-assignments) | `TruststoreAssignments` |  | 1 |
-| [XACML policy enforcement point](#xacml-policy-enforcement-point) | `XacmlPep` | ou=peps | 32 |
+| [XACML policy enforcement point](#xacml-policy-enforcement-point) | `XacmlPep` | ou=peps | 33 |
 | [XACML policy enforcement point cluster](#xacml-policy-enforcement-point-cluster) | `XacmlPepCluster` | ou=pepClusters | 5 |
-| [XACML policy](#xacml-policy) | `XacmlPolicy` | ou=policies | 12 |
+| [XACML policy](#xacml-policy) | `XacmlPolicy` | ou=policies | 14 |
+| [XACML policy repository](#xacml-policy-repository) | `XacmlPolicyRepository` | ou=policies | 2 |
 
 ## Application
 
@@ -1413,6 +1414,7 @@ Recorded in `../xacml/xacml_pep_registry`.
 | `xacmlPepNotifyUrl` | one | this service | `1.3.6.1.4.1.67607.1.1.731` | Where to POST the change nudge, if the PEP gave one. THE NUDGE IS NEVER THE MECHANISM — a PEP pulls on its own interval and converges without this — so an absent, refused or unreachable URL costs latency and nothing else. |
 | `xacmlPepPolicyCount` | one | this service | `1.3.6.1.4.1.67607.1.1.732` | How many policies the PEP says it loaded from that pull. A count that disagrees with this repository's is the signature of a PEP that pulled successfully and then refused a document. |
 | `xacmlPepPolicyEvents` | one | this service | `1.3.6.1.4.1.67607.1.1.1104` | Whether the stream of the application an embedded remote PEP is embedded in can carry the pep-policies-changed event, as the PEP last reported on a heartbeat (#2026): none (the host has no signal stream, so the PEP polls), requested, excluded (the application's ssfEvents leaves it out) or down. Empty until reported. |
+| `xacmlPepPolicyRevision` | one | this service | `1.3.6.1.4.1.67607.1.1.1114` | The policy repository revision the PEP last reported holding (#2352), from the revision of the set it installed. Optional: a PEP that never reports one is current by its sync token alone; one that does is current only while it also equals the repository's revision. |
 | `xacmlPepProtocolVersion` | one | this service | `1.3.6.1.4.1.67607.1.1.1103` | The PEP protocol version the remote PEP's package speaks, as it said on its registration or last heartbeat (#2026). This service supports version 1 and refuses any other, so a library that falls behind is visible rather than silently wrong. Empty for a PEP that sends none (the container). |
 | `xacmlPepProxy` | one | this service | `1.3.6.1.4.1.67607.1.1.752` | The reverse-proxy configuration the remote PEP pulls from GET /xacml/pep/proxy (#1760): one JSON document — enabled, the upstream application's base URL, the public base URL a browser reaches the proxy at, the timeouts and the ordered route table, each route with its path, methods, authentication mechanisms, the application in the realm's registry it fronts, and XACML resource and action. Written by the set-pep-proxy action of the console and the management API, validated whole there and again when the pull is built, so a value an ldapmodify wrote that does not validate is pulled as configured: false. Kept across a registration and a heartbeat; removed with the row. |
 | `xacmlPepPullScope` | one | this service | `1.3.6.1.4.1.67607.1.1.1105` | What the remote PEP last pulled from GET /xacml/pep/policies (#2027): repository, every enabled policy but those withheld (the container's pull), or bound-application, a local embedded PEP's: its application's own policy, or the realm root, and the reference closure. Kept across a registration; a change is audited as xacml.pep.scope. Empty until it pulls. |
@@ -1467,5 +1469,23 @@ Recorded in `../xacml/xacml_store`.
 | `xacmlPepRoute` | one | this service | `1.3.6.1.4.1.67607.1.1.759` | The remote PEP and route, as the PEP's name, a slash and the route's id, this policy was GENERATED for by the route's Authorization choice (simple or public) on the reverse-proxy route forms or by the generate-pep-route-policy action (#1760). Such a policy is rewritten when the route is saved, renamed with the route and removed with it; it is never the root. It may be edited in the policy editor, and the next save of the route's simple or public choice writes it again — choose an existing policy on the route to keep a hand-written one. |
 | `xacmlPolicyDocument` | one | this service | `1.3.6.1.4.1.67607.1.1.740` | The XACML 3.0 XML. THIS IS THE POLICY. Everything else on the entry is derived from it. |
 | `xacmlPolicyId` | one | this service | `1.3.6.1.4.1.67607.1.1.741` | The PolicyId or PolicySetId inside the document. DERIVED at write time and used for listing and for resolving a PolicyIdReference; the document is the truth. |
+| `xacmlRevision` | one | this service | `1.3.6.1.4.1.67607.1.1.1110` | The repository revision at which this policy last changed (#2352): a positive integer this service assigns from the realm's monotonic policy counter whenever the entry's document, enabled or root flag, description or owner changes, through any door. Never written by an author; an ldapmodify of it is overwritten at the next reconcile. A remote PEP keeps the highest revision of each document it holds. |
+| `xacmlRevisionDigest` | one | this service | `1.3.6.1.4.1.67607.1.1.1111` | The digest of what xacmlRevision was assigned for (#2352): the document, the enabled and root flags, the description and the owner marks. A change that leaves this digest behind — an ldapmodify, an LDIF restore, a write through the store — is given a new revision at the next reconcile. |
 | `xacmlRole` | one | this service | `1.3.6.1.4.1.67607.1.1.782` | The role (by its name in ou=roles) that OWNS this policy as its eligibility policy (#1072): the PDP decides it alone, for one person, to say whether they may be offered that dynamic selectable role at sign-in. Such a policy is never the root, is never reached by a PolicyIdReference from the root, and is never sent to a remote PEP. |
 | `xacmlVersion` | one | this service | `1.3.6.1.4.1.67607.1.1.742` | The Version attribute of the document. Derived. |
+
+## XACML policy repository
+
+TypeSpec model `XacmlPolicyRepository`.
+Container `ou=policies`.
+Held in the catalogue. No SCHEMA module.
+The ou=policies container itself, which carries the repository's revision (#2352). Not a policy.
+
+| Class | Origin | OID | Kind | Superior | Description |
+|---|---|---|---|---|---|
+| `xacmlPolicyRepository` | this service | `1.3.6.1.4.1.67607.1.2.27` | structural | top |  |
+
+| Attribute | Values | Origin | OID | Description |
+|---|---|---|---|---|
+| `xacmlRepositoryDigest` | one | this service | `1.3.6.1.4.1.67607.1.1.1113` | The digest of the repository xacmlRepositoryRevision was assigned for (#2352): every entry's name and revision digest. A deletion moves it with no entry left to say so, which is how a deletion raises the revision. |
+| `xacmlRepositoryRevision` | one | this service | `1.3.6.1.4.1.67607.1.1.1112` | The realm's policy repository revision (#2352): the highest revision this service has assigned to a change of ou=policies — an add, an edit, an enable or disable, a deletion, a change of root. Assigned from a counter every node and process shares, so it never goes backwards and is never reused. GET /xacml/pep/policies answers it as revision. |

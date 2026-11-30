@@ -2047,6 +2047,14 @@
     "en": "665602e5460193b1",
     "text": "El rol (por su nombre en ou=roles) que POSEE esta política como su política de elegibilidad (#1072): el PDP la decide sola, para una persona, para indicar si se le puede ofrecer ese rol dinámico seleccionable al iniciar sesión. Una política así nunca es la raíz, nunca se alcanza mediante un PolicyIdReference desde la raíz y nunca se envía a un PEP remoto."
   },
+  "xacmlPolicies.schema.attributes.xacmlRevision.what": {
+    "en": "80b7a64815f0d27b",
+    "text": "La revisión del repositorio en la que esta política cambió por última vez (#2352): un entero positivo que este servicio asigna a partir del contador monótono de políticas del dominio cada vez que cambian el documento, la marca de habilitada o de raíz, la descripción o el propietario de la entrada, por cualquier puerta. Nunca la escribe un autor; un ldapmodify de ella se sobrescribe en la siguiente conciliación. Un PEP remoto conserva la revisión más alta de cada documento que tiene."
+  },
+  "xacmlPolicies.schema.attributes.xacmlRevisionDigest.what": {
+    "en": "e989dfe717675108",
+    "text": "El resumen de aquello para lo que se asignó xacmlRevision (#2352): el documento, las marcas de habilitada y de raíz, la descripción y las marcas del propietario. Un cambio que deja atrás este resumen — un ldapmodify, una restauración LDIF, una escritura a través del almacén — recibe una revisión nueva en la siguiente conciliación."
+  },
   "xacmlPeps.schema.objectClasses.xacmlPep.what": {
     "en": "2b063c0577e29981",
     "text": "Un Policy Enforcement Point remoto que se ha registrado en este Policy Decision Point. LA FILA ES UN REGISTRO Y NO UN PERMISO — un PEP que nunca se registra puede igualmente obtener el repositorio y aplicarlo. Lo que aporta una fila es un lugar en la consola y una dirección para el aviso de cambios."
@@ -2098,6 +2106,10 @@
   "xacmlPeps.schema.attributes.xacmlPepPolicyCount.what": {
     "en": "f985e1174e1c1b66",
     "text": "Cuántas políticas dice el PEP que cargó en esa obtención. Un recuento que discrepa del de este repositorio es la firma de un PEP que obtuvo correctamente y luego rechazó un documento."
+  },
+  "xacmlPeps.schema.attributes.xacmlPepPolicyRevision.what": {
+    "en": "873fd3d6df6b9526",
+    "text": "La revisión del repositorio de políticas que el PEP informó tener por última vez (#2352), tomada de la revisión del conjunto que instaló. Opcional: un PEP que nunca informa una está al día solo por su token de sincronización; uno que la informa está al día solo mientras además coincida con la revisión del repositorio."
   },
   "xacmlPeps.schema.attributes.xacmlPepDecisions.what": {
     "en": "ca35f28698ce6c91",

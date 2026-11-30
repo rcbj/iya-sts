@@ -763,6 +763,19 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
+          "policyRevision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "The repository revision of the set the PEP holds (#2352), the revision it last installed or was told on a 304. Optional: a PEP that never sends it is current by its sync token alone; one that does is current only while it equals the repository's revision as well. Null clears it; anything but a non-negative integer of at most 2^53 - 1 is 400 STS-XACML-0331."
+          },
           "decisions": {
             "type": "integer",
             "minimum": 0,
@@ -892,6 +905,12 @@
             "type": "string",
             "description": "The repository's current token, not the PEP's."
           },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "The repository's current revision (#2352), not the PEP's."
+          },
           "current": {
             "type": "boolean",
             "description": "Whether the PEP holds the current policy set: the one member the PEP reads; false makes it pull."
@@ -940,6 +959,12 @@
           "document": {
             "type": "string",
             "description": "The XACML 3.0 Policy or PolicySet, as XML."
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "The repository revision at which this policy last changed (#2352): a positive integer the service assigns from the realm's monotonic policy counter, never an author. Absent only for a change another process is still numbering. A PEP keeps the highest revision of each document it holds."
           }
         },
         "additionalProperties": false,
@@ -960,6 +985,12 @@
           "syncToken": {
             "type": "string",
             "description": "The token of what this answer sends: the repository's, or with scope=bound-application the scope's own, which a change outside the application's policies does not move."
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "The repository's revision as this set was read (#2352): the highest revision the service has assigned to any change of the realm's policies, a deletion and a change outside this scope included, so it is the same in every scope. Also in the Policy-Revision header, on a 304 as on a 200. A PEP must never install a set whose revision is lower than the one it holds."
           },
           "scope": {
             "type": "string",
@@ -2950,11 +2981,17 @@
         ],
         "responses": {
           "200": {
-            "description": "The policies. ETag: \"<syncToken>\".",
+            "description": "The policies. ETag: \"<syncToken>\". Policy-Revision: the repository's revision, as in the body (#2352).",
             "headers": {
               "ETag": {
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Policy-Revision": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
                 }
               }
             },
@@ -2967,11 +3004,17 @@
             }
           },
           "304": {
-            "description": "Unchanged. ETag.",
+            "description": "Unchanged. ETag, and Policy-Revision (#2352): the repository's revision now, which a PEP whose set did not move holds from here on.",
             "headers": {
               "ETag": {
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Policy-Revision": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
                 }
               }
             }

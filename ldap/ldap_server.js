@@ -11564,7 +11564,11 @@ if (typeof serviceAccounts.setDirectory === 'function') {
 if (typeof xacmlStore.setDirectory === 'function') {
   xacmlStore.setDirectory({ allPolicies: allPolicies,
                             writePolicy: writePolicy,
-                            deletePolicy: deletePolicy });
+                            deletePolicy: deletePolicy,
+                            // #2352: the revision stamps.
+                            stampPolicy: stampPolicy,
+                            policyRepository: policyRepository,
+                            stampPolicyRepository: stampPolicyRepository });
   // THE SEEDED POLICY IS WRITTEN HERE AND NOT IN seed() ABOVE, and the reason
   // is an ordering that cost a boot: `seed()` runs at require time, and the
   // slot it needs is filled by the line above it — so a seed written up there
@@ -25359,6 +25363,97 @@ function writePolicy(name, attributes) {
   log.debug('Leaving writePolicy(). The entry was ' +
             (existing ? 'updated.' : 'created.'));
   return true;
+}
+
+// ---------------------------------------------------------------------------
+// THE REVISION STAMPS (#2352). `xacml_store.ts` assigns a policy its
+// revision, and the repository its own, AFTER the change they describe —
+// the number comes from a counter every node shares, which is asynchronous,
+// and the write that made the change is not. So the stamp is a write of its
+// own: the entry as it is held, with the revision attributes set over it.
+//
+// **NOT `writePolicy()`**, for two reasons. That door is the author's: it
+// audits an `entry.update` and the store's own write path tells the change
+// observer, and a stamp is neither — it is the service writing down which
+// change it saw, and a row per stamp would double the audit trail of every
+// policy edit. And it REPLACES the entry from what the caller hands it,
+// where a stamp must keep everything an author put there. The timestamps are
+// kept too: `modifyTimestamp` says when somebody changed the policy, which a
+// stamp does not.
+// ---------------------------------------------------------------------------
+function stampEntry(stored, extra) {
+  log.debug('Entering stampEntry(). dn=' + stored.dn);
+  const attributes = {};
+  Object.keys(stored.attributes).forEach(function (name) {
+    attributes[name] = stored.attributes[name].slice(0);
+  });
+  Object.keys(extra || {}).forEach(function (name) {
+    const key = String(name).toLowerCase();
+    if (extra[name] === null || extra[name] === undefined) {
+      delete attributes[key];
+    } else {
+      attributes[key] = valuesOf(extra[name]);
+    }
+  });
+  const createdAt = stored.createdAt;
+  const created = attributes.createtimestamp;
+  const modified = attributes.modifytimestamp;
+  const put = putEntry(stored.dn, attributes, { origin: stored.origin });
+  if (!put || put.ok === false) {
+    log.debug('Leaving stampEntry(). Refused.');
+    return false;
+  }
+  put.createdAt = createdAt;
+  if (created) {
+    put.attributes.createtimestamp = created;
+  }
+  if (modified) {
+    put.attributes.modifytimestamp = modified;
+  }
+  log.debug('Leaving stampEntry(). Stamped.');
+  return true;
+}
+
+// A policy entry's revision and the digest it was assigned for.
+function stampPolicy(name, extra) {
+  log.debug('Entering stampPolicy(). name=' + name);
+  const stored = policyEntry(name);
+  if (!stored) {
+    log.debug('Leaving stampPolicy(). It is not here.');
+    return false;
+  }
+  const done = stampEntry(stored, extra);
+  log.debug('Leaving stampPolicy(). ' + done);
+  return done;
+}
+
+// The ou=policies container, which carries the repository's own revision.
+function policyRepository() {
+  log.debug('Entering policyRepository().');
+  const stored = getEntry(policiesDn());
+  log.debug('Leaving policyRepository(). ' + (stored ? 'Held.' : 'None.'));
+  return stored ? entryObject(stored) : null;
+}
+
+function stampPolicyRepository(extra) {
+  log.debug('Entering stampPolicyRepository().');
+  const stored = getEntry(policiesDn());
+  if (!stored) {
+    log.debug('Leaving stampPolicyRepository(). No container.');
+    return false;
+  }
+  // The auxiliary class that says what the two attributes are, added the
+  // first time; every container seeded before #2352 lacks it.
+  const classes = (stored.attributes.objectclass || []).slice(0);
+  if (!classes.some(function (one) {
+    return String(one).toLowerCase() === 'xacmlpolicyrepository';
+  })) {
+    classes.push('xacmlPolicyRepository');
+  }
+  const done = stampEntry(stored, Object.assign({ objectClass: classes },
+                                                extra));
+  log.debug('Leaving stampPolicyRepository(). ' + done);
+  return done;
 }
 
 function deletePolicy(name) {

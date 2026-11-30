@@ -635,8 +635,19 @@ const PKI_BUILD_SCOPE = 'pki.build';
 // claim that spends it is the whole service's, `yubiotp.nonces`' reason.
 const YKVAL_NONCE_SCOPE = 'yubiotp.ykval-nonce';
 // The claim scopes kept in the global tier.
+// The XACML policy repository's revision (#2352): its claim and its
+// counter. The repository is `ou=policies`, which is GLOBAL (above), so the
+// number every cell's PEPs compare against is the global tier's — a
+// counter per cell would hand two cells' changes one number.
+const POLICY_REVISION_SCOPE = 'xacml.policy-revision';
+
 const GLOBAL_CLAIM_SCOPES = [GLOBAL_RUN_SCOPE, PKI_BUILD_SCOPE,
-                             YKVAL_NONCE_SCOPE];
+                             YKVAL_NONCE_SCOPE, POLICY_REVISION_SCOPE];
+
+// THE COUNTERS KEPT IN THE GLOBAL TIER (#2352). Every other counter — a
+// WebAuthn signature count, a TOTP step, an HOTP counter — is a credential's,
+// homed with its person in the cell.
+const GLOBAL_COUNTER_SCOPES = [POLICY_REVISION_SCOPE];
 
 /**
  * Tells whether a scheduler job's work is the global tier's.
@@ -656,6 +667,19 @@ function isGlobalJob(id) {
  * @param scope - the claim's scope
  * @returns 'global' or 'cell'
  */
+/**
+ * Decides which tier a counter (`cluster_counters.js`) is kept in (#2352).
+ *
+ * @param scope - the counter's scope
+ * @returns 'global' or 'cell'
+ */
+function counterTierOf(scope) {
+  log.debug("Entering counterTierOf().");
+  log.debug("Leaving counterTierOf().");
+  return GLOBAL_COUNTER_SCOPES.indexOf(String(scope || '')) >= 0 ? 'global'
+                                                                  : 'cell';
+}
+
 function claimTierOf(scope) {
   log.debug("Entering claimTierOf().");
   log.debug("Leaving claimTierOf().");
@@ -731,5 +755,7 @@ module.exports = {
   GLOBAL_RUN_SCOPE: GLOBAL_RUN_SCOPE,
   PKI_BUILD_SCOPE: PKI_BUILD_SCOPE,
   isGlobalJob: isGlobalJob,
-  claimTierOf: claimTierOf
+  claimTierOf: claimTierOf,
+  counterTierOf: counterTierOf,
+  POLICY_REVISION_SCOPE: POLICY_REVISION_SCOPE
 };

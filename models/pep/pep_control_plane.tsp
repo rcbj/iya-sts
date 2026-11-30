@@ -278,6 +278,7 @@ op `postRegister`(`requestBody/content/application~1json/schema`: `RegisterReque
   @js(#{`description`:"Read only when no certificate was presented."}) `name`?: string;
   @js(#{`pattern`:"^[^\\u0000-\\u001f\\u007f-\\u009f]*$",`description`:"The policy set held, empty if none."}) `syncToken`?: string;
   @js(#{`minimum`:0,`maximum`:9007199254740991}) `policyCount`?: int64;
+  @js(#{`minimum`:0,`maximum`:9007199254740991,`description`:"The repository revision of the set the PEP holds (#2352), the revision it last installed or was told on a 304. Optional: a PEP that never sends it is current by its sync token alone; one that does is current only while it equals the repository's revision as well. Null clears it; anything but a non-negative integer of at most 2^53 - 1 is 400 STS-XACML-0331."}) `policyRevision`?: int64 | null;
   @js(#{`minimum`:0,`maximum`:9007199254740991}) `decisions`?: int64;
   @js(#{`minimum`:0,`maximum`:9007199254740991}) `allowed`?: int64;
   @js(#{`minimum`:0,`maximum`:9007199254740991}) `refused`?: int64;
@@ -306,6 +307,7 @@ op `postRegister`(`requestBody/content/application~1json/schema`: `RegisterReque
   @js(#{`const`:true}) `acknowledged`: boolean;
   `name`: string;
   @js(#{`description`:"The repository's current token, not the PEP's."}) `syncToken`: string;
+  @js(#{`minimum`:0,`maximum`:9007199254740991,`description`:"The repository's current revision (#2352), not the PEP's."}) `revision`?: int64;
   @js(#{`description`:"Whether the PEP holds the current policy set: the one member the PEP reads; false makes it pull."})
   `current`: boolean;
   `action`: string;
@@ -354,11 +356,13 @@ op `postHeartbeat`(`requestBody/content/application~1json/schema`: `HeartbeatReq
   `isRoot`: boolean;
   `description`: string;
   @js(#{`description`:"The XACML 3.0 Policy or PolicySet, as XML."}) `document`: string;
+  @js(#{`minimum`:1,`maximum`:9007199254740991,`description`:"The repository revision at which this policy last changed (#2352): a positive integer the service assigns from the realm's monotonic policy counter, never an author. Absent only for a change another process is still numbering. A PEP keeps the highest revision of each document it holds."}) `revision`?: int64;
 }
 
 @component model `PolicySet` {
   @js(#{`description`:"The token of what this answer sends: the repository's, or with scope=bound-application the scope's own, which a change outside the application's policies does not move."})
   `syncToken`: string;
+  @js(#{`minimum`:0,`maximum`:9007199254740991,`description`:"The repository's revision as this set was read (#2352): the highest revision the service has assigned to any change of the realm's policies, a deletion and a change outside this scope included, so it is the same in every scope. Also in the Policy-Revision header, on a 304 as on a 200. A PEP must never install a set whose revision is lower than the one it holds."}) `revision`?: int64;
   @js(#{`description`:"Present with scope=bound-application (#2027): the scope answered."})
   `scope`?: "bound-application";
   @js(#{`description`:"With scope=bound-application: the application the PEP is bound to."})
@@ -384,8 +388,8 @@ op `postHeartbeat`(`requestBody/content/application~1json/schema`: `HeartbeatReq
     #{`name`:"pep",`in`:"query",`required`:false,`description`:"The register name, read only when no certificate was presented; with one, the certificate's name (as register's) is the row whose last-seen time a pull touches, whatever this says.",`schema`:#{`type`:"string"}}
   ],
   `responses`:#{
-    `200`:#{`description`:"The policies. ETag: \"<syncToken>\".",`headers`:#{`ETag`:#{`schema`:#{`type`:"string"}}},`content`:#{`application/json`:#{`schema`:null}}},
-    `304`:#{`description`:"Unchanged. ETag.",`headers`:#{`ETag`:#{`schema`:#{`type`:"string"}}}},
+    `200`:#{`description`:"The policies. ETag: \"<syncToken>\". Policy-Revision: the repository's revision, as in the body (#2352).",`headers`:#{`ETag`:#{`schema`:#{`type`:"string"}},`Policy-Revision`:#{`schema`:#{`type`:"integer",`minimum`:0}}},`content`:#{`application/json`:#{`schema`:null}}},
+    `304`:#{`description`:"Unchanged. ETag, and Policy-Revision (#2352): the repository's revision now, which a PEP whose set did not move holds from here on.",`headers`:#{`ETag`:#{`schema`:#{`type`:"string"}},`Policy-Revision`:#{`schema`:#{`type`:"integer",`minimum`:0}}}},
     `400`:#{`description`:"An unknown scope (STS-XACML-0346): invalid_request. Also a control character in a query value (STS-HTTP-0011) or a parameter named __proto__, constructor or prototype (0010), refused before any endpoint sees it: invalid_request.",`content`:#{`application/json`:#{`schema`:null}}},
     `401`:#{`description`:"The token door refused the credential (see the dpop scheme): a DPoP challenge in WWW-Authenticate.",`headers`:#{`WWW-Authenticate`:#{`schema`:#{`type`:"string"}},`DPoP-Nonce`:#{`schema`:#{`type`:"string"}}},`content`:#{`application/json`:#{`schema`:null}}},
     `403`:#{`description`:"The gate; or scope=bound-application from a caller that is not a registered, bound, local embedded PEP (STS-XACML-0345): access_denied.",`content`:#{`application/json`:#{`schema`:null}}},

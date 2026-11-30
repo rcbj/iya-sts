@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6204** of them, in **58** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6207** of them, in **58** subsystems.
 
 ## Where a code appears
 
@@ -92,7 +92,7 @@ is an ordinary outcome.
 * [OpenSSH user certificates (`STS-SSHCA`)](#sts-sshca) — 11
 * [OpenPGP keys and mail encryption (`STS-OPENPGP`)](#sts-openpgp) — 39
 * [Service accounts (`STS-SVCACCT`)](#sts-svcacct) — 44
-* [XACML and access policy (`STS-XACML`)](#sts-xacml) — 269
+* [XACML and access policy (`STS-XACML`)](#sts-xacml) — 272
 * [Remote XACML PEP (container) (`STS-XPEP`)](#sts-xpep) — 140
 * [AuthZEN Authorization API (`STS-AUTHZEN`)](#sts-authzen) — 137
 * [Fine-grained authorization (`STS-FGA`)](#sts-fga) — 34
@@ -5642,6 +5642,9 @@ Raised from: xacml/, common/access_gate.ts, common/issuance_gate.js, common/role
 | `STS-XACML-0346` | GET /xacml/pep/policies named a scope this service does not have: repository (or none) and bound-application are the two (#2027). | GET /xacml/pep/policies: HTTP 400 invalid_request |
 | `STS-XACML-0347` | Whether an application enforces fine-grained authorization could not be read while building its local PEP's scoped pull (#2027), so the PEP was sent the realm root and its closure, which is what AuthZEN decides the application by when it cannot read it either. Logged. | none (a log line; the pull is answered) |
 | `STS-XACML-0348` | Whether what an embedded remote PEP pulls moved could not be decided after a change to the policies or the AuthZEN catalogue (#2028), so no pep-policies-changed was sent for it. Logged and nothing else: the change itself stands, and the PEP converges on its fallback poll. | none (a log line) |
+| `STS-XACML-0349` | A change to the XACML policy repository could not be given its revision (#2352): the shared counter or the claim that decides which process numbers the change could not be asked, or the counter lost every race for the next number. Logged and nothing else: the change itself stands, the answer reports the revision the directory records, and the next reconcile — the next policy write, or the next pull or listing — numbers it. | none (a log line) |
+| `STS-XACML-0350` | The embedded directory refused a revision stamp on a policy entry or on the ou=policies container (#2352). Logged; the next reconcile assigns the change a revision again, higher than the one refused, so no revision is ever reused. | none (a log line) |
+| `STS-XACML-0351` | A policy pull or GET /xacml/policies failed after the repository's revisions were settled (#2352), so it was answered 500 server_error rather than left unanswered. The cause is in the same line; nothing was written. | none (HTTP 500) |
 
 ## STS-XPEP
 
