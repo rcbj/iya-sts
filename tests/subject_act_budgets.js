@@ -204,6 +204,128 @@ async function reportSections(t, errorCodes) {
   log.debug("Leaving reportSections().");
 }
 
+// THE BURST BOUND (ASVS 5.0.0 2.4.2's human timing): a short window beside
+// the long one, through `subjectActShared()` itself and through both APIs.
+async function burstSections(t, config, websecurity, errorCodes) {
+  log.debug("Entering burstSections().");
+  const req = { headers: {}, socket: { remoteAddress: '192.0.2.9' } };
+  const act = function (subject, perWindow, windowS, burst) {
+    return websecurity.subjectActShared('sab-burst', req, subject,
+      perWindow, windowS, 'STS-ACCOUNT-0024', burst);
+  };
+  const quick = { most: 2, windowS: 10 };
+  const first = [];
+  for (let i = 0; i < 3; i++) {
+    first.push(await act('sab|burst-a', 100, 600, quick));
+  }
+  t.check(first[0].ok === true && first[1].ok === true &&
+          first[2].ok === false && first[2].retryAfterS >= 1 &&
+          first[2].retryAfterS <= 10 &&
+          errorCodes.codeOf(first[2]) === 'STS-ACCOUNT-0024' &&
+          first[2].said && first[2].said.key === KEY,
+          '3a. the third act in a 10 s burst window of 2 is refused, with ' +
+          'the seconds left of that window, the caller\'s code and the ' +
+          'catalog sentence, though the window budget (100) is far off',
+          JSON.stringify(first));
+  t.check((await act('sab|burst-b', 100, 600, quick)).ok === true,
+          '3b. another subject\'s burst is its own');
+  const noBurst = [];
+  for (let i = 0; i < 5; i++) {
+    noBurst.push((await act('sab|burst-c', 100, 600,
+                            { most: 0, windowS: 10 })).ok);
+  }
+  t.check(noBurst.every(Boolean),
+          '3c. a burst of 0 bounds nothing; only the window counts',
+          noBurst.join(','));
+  const offWindow = [];
+  for (let i = 0; i < 5; i++) {
+    offWindow.push((await act('sab|burst-d', 0, 600, quick)).ok);
+  }
+  t.check(offWindow.every(Boolean),
+          '3d. with the window budget off (0) the burst is not asked either',
+          offWindow.join(','));
+  const both = [];
+  for (let i = 0; i < 3; i++) {
+    both.push(await act('sab|burst-e', 2, 600, quick));
+  }
+  t.check(both[2].ok === false && both[2].retryAfterS > 10,
+          '3e. refused by both windows, the answer is the later one (the ' +
+          'long window\'s Retry-After, not the burst\'s)',
+          JSON.stringify(both[2]));
+
+  // Through the account API.
+  const AccountApi = require('../account-api/account_api').AccountApi;
+  const api = new AccountApi(AccountApi.defaultDeps());
+  const caller = { username: 'sab-burster', sub: 'urn:uuid:sab-burster',
+                   realm: 'default' };
+  config.setOverride('account.writesPerSubject', 300);
+  config.setOverride('account.burstWritesPerSubject', 2);
+  config.setOverride('account.burstWindowS', 10);
+  const verdicts = [];
+  let refusedRes = null;
+  for (let i = 0; i < 3; i++) {
+    const res = fakeRes();
+    verdicts.push(await api.overWriteBudget(request('POST', caller), res,
+                                            caller));
+    refusedRes = res;
+  }
+  const accountRetry = Number(refusedRes.headers['retry-after']);
+  t.check(verdicts.join(',') === 'false,false,true' &&
+          refusedRes.statusCode === 429 && accountRetry >= 1 &&
+          accountRetry <= 10 &&
+          errorCodes.codeOf(refusedRes) === 'STS-ACCOUNT-0024',
+          '3f. /account-api: the third write in account.burstWindowS past ' +
+          'account.burstWritesPerSubject (2) is 429, STS-ACCOUNT-0024, ' +
+          'Retry-After within the burst window, with the window at 300',
+          verdicts.join(',') + ' ' + refusedRes.statusCode + ' ' +
+          accountRetry);
+
+  // Through the report API.
+  const reportApi = require('../report/report_api');
+  config.setOverride('report.actsPerSubject', 300);
+  config.setOverride('report.burstActsPerSubject', 2);
+  config.setOverride('report.burstWindowS', 10);
+  const who = { subject: 'urn:uuid:sab-burst-reporter', realm: '' };
+  const reportVerdicts = [];
+  let reportRes = null;
+  for (let i = 0; i < 3; i++) {
+    reportRes = fakeRes();
+    reportVerdicts.push(await reportApi.overActBudget(req, reportRes, who));
+  }
+  const reportRetry = Number(reportRes.headers['retry-after']);
+  t.check(reportVerdicts.join(',') === 'false,false,true' &&
+          reportRes.statusCode === 429 && reportRetry >= 1 &&
+          reportRetry <= 10 &&
+          errorCodes.codeOf(reportRes) === 'STS-REPORT-0062',
+          '3g. /report-api: the third expensive act in report.burstWindowS ' +
+          'past report.burstActsPerSubject (2) is 429, STS-REPORT-0062, ' +
+          'Retry-After within the burst window',
+          reportVerdicts.join(',') + ' ' + reportRes.statusCode + ' ' +
+          reportRetry);
+
+  // The defaults: off in development, on in product, ten seconds.
+  const dev = [Number(config.value('account.burstWritesPerSubject')),
+               Number(config.value('report.burstActsPerSubject'))];
+  ['account.burstWritesPerSubject', 'report.burstActsPerSubject',
+   'account.burstWindowS', 'report.burstWindowS'].forEach(function (key) {
+    config.clearOverride(key);
+  });
+  const devDefault = [Number(config.value('account.burstWritesPerSubject')),
+                      Number(config.value('report.burstActsPerSubject'))];
+  config.setOverride('global.mode', 'product');
+  const product = [Number(config.value('account.burstWritesPerSubject')),
+                   Number(config.value('report.burstActsPerSubject'))];
+  config.clearOverride('global.mode');
+  t.check(dev.join(',') === '2,2' && devDefault.join(',') === '0,0' &&
+          product.join(',') === '20,10' &&
+          Number(config.value('account.burstWindowS')) === 10 &&
+          Number(config.value('report.burstWindowS')) === 10,
+          '3h. the burst bounds are off in development and 20 (account) ' +
+          'and 10 (reports) in ten seconds in product',
+          devDefault.join(',') + ' / ' + product.join(','));
+  log.debug("Leaving burstSections().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   const config = require('../common/config');
@@ -219,9 +341,14 @@ async function run(t) {
     await accountSections(t, config, websecurity, errorCodes);
     t.log.info('=== 2. /report-api: the act budget ===');
     await reportSections(t, errorCodes);
+    t.log.info('=== 3. the burst bound beside the window ===');
+    await burstSections(t, config, websecurity, errorCodes);
   } finally {
     ['account.writesPerSubject', 'account.writeWindowS',
-     'report.actsPerSubject', 'report.actWindowS'].forEach(function (key) {
+     'report.actsPerSubject', 'report.actWindowS',
+     'account.burstWritesPerSubject', 'account.burstWindowS',
+     'report.burstActsPerSubject', 'report.burstWindowS',
+     'global.mode'].forEach(function (key) {
       config.clearOverride(key);
     });
     websecurity.reset();

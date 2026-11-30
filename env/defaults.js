@@ -333,7 +333,8 @@ var config = {
 
   // --- Web security ----------------------------------------------------
   account: {
-    writeWindowS: 600  // Account write window (seconds)
+    writeWindowS: 600, // Account write window (seconds)
+    burstWindowS: 10   // Account burst window (seconds)
   },
 
   // --- Persistence -----------------------------------------------------
@@ -953,7 +954,8 @@ var config = {
     authRequired: true,         // Require an access token on /admin-api
     clientSecret: "",           // The management API client's secret; restart to apply
     programWritesPerSubject: 0, // Management API writes per program per window
-    writeWindowS: 600           // Management API write window (seconds)
+    writeWindowS: 600,          // Management API write window (seconds)
+    burstWindowS: 10            // Management API burst window (seconds)
   },
 
   // --- Protocol debugger -----------------------------------------------
@@ -1883,6 +1885,7 @@ var config = {
     maxConcurrentPerRealm: 2,   // Report jobs running per realm
     maxConcurrentPerSubject: 1, // Report jobs running per person
     actWindowS: 600,            // Report act window (seconds)
+    burstWindowS: 10,           // Report burst window (seconds)
     artifactRetentionS: 86400,  // How long a report result is kept (seconds)
     jobRetentionS: 604800       // How long a report job row is kept (seconds)
   },

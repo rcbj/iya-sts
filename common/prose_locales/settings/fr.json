@@ -291,6 +291,22 @@
     "en": "738a3bd11ca86499",
     "text": "La fenêtre dans laquelle account.writesPerSubject est compté, en secondes. Une fenêtre fixe, comme toute limite de débit ici."
   },
+  "account.burstWritesPerSubject|label": {
+    "en": "cceee16825f478bd",
+    "text": "Modifications du compte par personne en rafale"
+  },
+  "account.burstWritesPerSubject|description": {
+    "en": "8d9c0d54a690e3c7",
+    "text": "Combien de modifications une personne connectée peut apporter à son propre compte via /account-api dans une fenêtre de account.burstWindowS, en plus de account.writesPerSubject : la limite de vitesse, là où celle-ci est la limite de nombre. Au-delà, une modification est refusée avec 429 et Retry-After pendant les secondes restantes. Elle ne s'applique que tant que account.writesPerSubject est activé. 0 signifie aucune limite de rafale, la valeur par défaut en développement. Le mode produit vaut 20 par défaut."
+  },
+  "account.burstWindowS|label": {
+    "en": "9679f9a3ac3d036c",
+    "text": "Fenêtre de rafale des modifications du compte (secondes)"
+  },
+  "account.burstWindowS|description": {
+    "en": "b36e5a84ec45f1e6",
+    "text": "La fenêtre dans laquelle account.burstWritesPerSubject est compté, en secondes. Une fenêtre fixe, comme toute limite de débit ici."
+  },
   "persistence.allowDefaultDatabasePassword|label": {
     "en": "24634837693652d6",
     "text": "Autoriser un mot de passe de base par défaut en mode produit"
@@ -5638,6 +5654,22 @@
   "adminApi.writeWindowS|description": {
     "en": "fac34881657f2e55",
     "text": "La fenêtre dans laquelle adminApi.writesPerSubject et adminApi.programWritesPerSubject sont comptés, en secondes. Une fenêtre fixe, comme toute limite de débit ici."
+  },
+  "adminApi.burstWritesPerSubject|label": {
+    "en": "2ee9cdc4c2a0a1bf",
+    "text": "Modifications par personne en rafale dans l'API de gestion"
+  },
+  "adminApi.burstWritesPerSubject|description": {
+    "en": "c4009616880f21cb",
+    "text": "Combien de modifications un administrateur connecté peut faire via /admin-api (console d'administration comprise) dans une fenêtre de adminApi.burstWindowS, en plus de adminApi.writesPerSubject : la limite de vitesse, là où celle-ci est la limite de nombre. Au-delà, une modification est refusée avec 429 et Retry-After pendant les secondes restantes. Elle ne s'applique que tant que adminApi.writesPerSubject est activé, et jamais au jeton d'un programme. 0 signifie aucune limite de rafale, la valeur par défaut en développement. Le mode produit vaut 40 par défaut."
+  },
+  "adminApi.burstWindowS|label": {
+    "en": "6da5e8ebc1ad2a4a",
+    "text": "Fenêtre de rafale de l'API de gestion (secondes)"
+  },
+  "adminApi.burstWindowS|description": {
+    "en": "9bc1dd367997582a",
+    "text": "La fenêtre dans laquelle adminApi.burstWritesPerSubject est compté, en secondes. Une fenêtre fixe, comme toute limite de débit ici."
   },
   "admin.openWhenEmpty|label": {
     "en": "942c3548bf198f33",
@@ -13090,6 +13122,22 @@
   "report.actWindowS|description": {
     "en": "03466784e84b1e2b",
     "text": "La fenêtre dans laquelle report.actsPerSubject est compté, en secondes. Une fenêtre fixe, comme toute limite de débit ici."
+  },
+  "report.burstActsPerSubject|label": {
+    "en": "9a00a2a35540c1d8",
+    "text": "Exécutions et téléchargements de rapports par personne en rafale"
+  },
+  "report.burstActsPerSubject|description": {
+    "en": "68b401a7357ac3d5",
+    "text": "Combien d'actes coûteux un appelant de la Reports API peut effectuer dans une fenêtre de report.burstWindowS, en plus de report.actsPerSubject : la limite de vitesse, là où celle-ci est la limite de nombre. Au-delà, un tel acte est refusé avec 429 et Retry-After pendant les secondes restantes. Elle ne s'applique que tant que report.actsPerSubject est activé. 0 signifie aucune limite de rafale, la valeur par défaut en développement. Le mode produit vaut 10 par défaut."
+  },
+  "report.burstWindowS|label": {
+    "en": "4a0d8bf9960af13e",
+    "text": "Fenêtre de rafale des rapports (secondes)"
+  },
+  "report.burstWindowS|description": {
+    "en": "816abe301e1ec89b",
+    "text": "La fenêtre dans laquelle report.burstActsPerSubject est compté, en secondes. Une fenêtre fixe, comme toute limite de débit ici."
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",

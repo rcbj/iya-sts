@@ -142,6 +142,14 @@ single sign-on consent switches `saml2.ssoConsent`, `saml11.ssoConsent` and
   reading goes on. A program (a `client_credentials` token or a service
   account) is not counted by it, and has its own limit,
   `adminApi.programWritesPerSubject`, which is off unless you set it.
+* **Changes in a burst.** The budgets above could be spent in a few seconds,
+  so a person is also held to human timing (ASVS 5.0.0 2.4.2): 40 changes in
+  ten seconds through `/admin-api` (`adminApi.burstWritesPerSubject`), 20
+  through `/account-api` (`account.burstWritesPerSubject`) and 10 expensive
+  report acts (`report.burstActsPerSubject`), each in its `burstWindowS`.
+  More are answered `429` with `Retry-After` for the seconds left. A
+  program's writes through `/admin-api` are never held to it, and stay
+  unlimited unless you set `adminApi.programWritesPerSubject`.
 * **Cookie names.** Over TLS, every cookie this service sets is prefixed: `__Host-`,
   or `__Secure-` when it carries a `Domain` (see `authn.cookieDomain`) or a path
   narrower than `/`.

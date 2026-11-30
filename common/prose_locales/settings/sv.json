@@ -291,6 +291,22 @@
     "en": "738a3bd11ca86499",
     "text": "Fönstret som account.writesPerSubject räknas i, i sekunder. Ett fast fönster, som varje hastighetsgräns här."
   },
+  "account.burstWritesPerSubject|label": {
+    "en": "cceee16825f478bd",
+    "text": "Kontoändringar per person i en skur"
+  },
+  "account.burstWritesPerSubject|description": {
+    "en": "8d9c0d54a690e3c7",
+    "text": "Hur många ändringar en inloggad person får göra i sitt eget konto via /account-api i ett fönster på account.burstWindowS, utöver account.writesPerSubject: gränsen för hur snabbt, där den andra är gränsen för hur många. Därutöver avvisas en ändring med 429 och Retry-After under de sekunder som återstår. Den gäller bara medan account.writesPerSubject är på. 0 betyder ingen skurgräns, standardvärdet i utveckling. Produktläget har 20 som standard."
+  },
+  "account.burstWindowS|label": {
+    "en": "9679f9a3ac3d036c",
+    "text": "Skurfönster för kontoändringar (sekunder)"
+  },
+  "account.burstWindowS|description": {
+    "en": "b36e5a84ec45f1e6",
+    "text": "Fönstret som account.burstWritesPerSubject räknas i, i sekunder. Ett fast fönster, som varje hastighetsgräns här."
+  },
   "persistence.allowDefaultDatabasePassword|label": {
     "en": "24634837693652d6",
     "text": "Tillåt ett standardlösenord för databasen i produktläge"
@@ -5638,6 +5654,22 @@
   "adminApi.writeWindowS|description": {
     "en": "fac34881657f2e55",
     "text": "Fönstret som adminApi.writesPerSubject och adminApi.programWritesPerSubject räknas inom, i sekunder. Ett fast fönster, som varje hastighetsgräns här."
+  },
+  "adminApi.burstWritesPerSubject|label": {
+    "en": "2ee9cdc4c2a0a1bf",
+    "text": "Ändringar per person i en skur i hanterings-API:t"
+  },
+  "adminApi.burstWritesPerSubject|description": {
+    "en": "c4009616880f21cb",
+    "text": "Hur många ändringar en inloggad administratör får göra via /admin-api (administrationskonsolen inräknad) i ett fönster på adminApi.burstWindowS, utöver adminApi.writesPerSubject: gränsen för hur snabbt, där den andra är gränsen för hur många. Därutöver avvisas en ändring med 429 och Retry-After under de sekunder som återstår. Den gäller bara medan adminApi.writesPerSubject är på, och aldrig ett programs token. 0 betyder ingen skurgräns, standardvärdet i utveckling. Produktläget har 40 som standard."
+  },
+  "adminApi.burstWindowS|label": {
+    "en": "6da5e8ebc1ad2a4a",
+    "text": "Skurfönster för hanterings-API:t (sekunder)"
+  },
+  "adminApi.burstWindowS|description": {
+    "en": "9bc1dd367997582a",
+    "text": "Fönstret som adminApi.burstWritesPerSubject räknas i, i sekunder. Ett fast fönster, som varje hastighetsgräns här."
   },
   "admin.openWhenEmpty|label": {
     "en": "942c3548bf198f33",
@@ -13090,6 +13122,22 @@
   "report.actWindowS|description": {
     "en": "03466784e84b1e2b",
     "text": "Fönstret som report.actsPerSubject räknas i, i sekunder. Ett fast fönster, som varje hastighetsgräns här."
+  },
+  "report.burstActsPerSubject|label": {
+    "en": "9a00a2a35540c1d8",
+    "text": "Rapportkörningar och nedladdningar per person i en skur"
+  },
+  "report.burstActsPerSubject|description": {
+    "en": "68b401a7357ac3d5",
+    "text": "Hur många kostsamma åtgärder en anropare av Reports API får göra i ett fönster på report.burstWindowS, utöver report.actsPerSubject: gränsen för hur snabbt, där den andra är gränsen för hur många. Därutöver avvisas en sådan åtgärd med 429 och Retry-After under de sekunder som återstår. Den gäller bara medan report.actsPerSubject är på. 0 betyder ingen skurgräns, standardvärdet i utveckling. Produktläget har 10 som standard."
+  },
+  "report.burstWindowS|label": {
+    "en": "4a0d8bf9960af13e",
+    "text": "Skurfönster för rapporter (sekunder)"
+  },
+  "report.burstWindowS|description": {
+    "en": "816abe301e1ec89b",
+    "text": "Fönstret som report.burstActsPerSubject räknas i, i sekunder. Ett fast fönster, som varje hastighetsgräns här."
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",

@@ -1248,6 +1248,24 @@ class WebSecurity {
   // not, because what is bounded is work done, not guesses. Across N nodes
   // with no shared store each node counts its own, so the budget can be
   // passed by N - 1 times over; with one it is the cluster's.
+  //
+  // AND A BURST BOUND BESIDE IT (ASVS 5.0.0 2.4.2, "realistic human
+  // timing"). A budget counted in one fixed window of minutes can be spent
+  // in one burst — three hundred writes in the window's first two seconds —
+  // and nothing above bounds that. So a caller may name a SECOND, short
+  // window (`burst`: a few acts in a few seconds), counted the same way in a
+  // bucket of its own (`<what>-burst`); an act is refused when EITHER count
+  // is past its ceiling. Two fixed windows rather than a token bucket,
+  // deliberately: the shared store's one primitive is an atomic count in a
+  // fixed window (`clusterCounters.countInWindow()`), constant cost and
+  // shared across processes, where a refill would be a read-modify-write of
+  // a stored level that every node races on. The price is the fixed
+  // window's edge — at most twice the burst ceiling across one boundary —
+  // which is still a bound measured in seconds rather than in minutes. The
+  // burst is asked only while the window budget is on (0 there turns the
+  // whole budget off, as it always did), and it refuses with the same code
+  // and sentence: what was exceeded is the same budget, read closer. Both
+  // buckets count every act, as the window always has.
   // -------------------------------------------------------------------------
   /**
    * Counts one act of a signed-in subject in its own bucket.
@@ -1258,12 +1276,17 @@ class WebSecurity {
    * @param perWindow - the most acts per window; 0 or less counts nothing
    * @param windowS - the window, in seconds
    * @param code - the error code a refusal carries
+   * @param burst - optional; `{ most, windowS }`, the most acts in a short
+   *   window beside the long one (ASVS 5.0.0 2.4.2); a `most` of 0 or less
+   *   asks none
    * @returns a promise of `{ ok: true }`, or of the refusal with
    *   `retryAfterS`, `detail` and `said`
    */
   subjectActShared(what: string, req: any, subject: string,
                    perWindow: number, windowS: number,
-                   code: string): Promise<LimitAnswer> {
+                   code: string,
+                   burst?: { most: number; windowS: number } | null):
+      Promise<LimitAnswer> {
     const { log } = this.deps;
     log.debug('Entering WebSecurity.subjectActShared(). what=' + what);
     const most = Math.floor(Number(perWindow) || 0);
@@ -1271,14 +1294,48 @@ class WebSecurity {
       log.debug('Leaving WebSecurity.subjectActShared(). Not limited.');
       return Promise.resolve({ ok: true });
     }
-    log.debug('Leaving WebSecurity.subjectActShared(). Counting.');
-    return this.attemptShared(what, req, subject, {
+    const counted = this.attemptShared(what, req, subject,
+      this.subjectLimit(most, windowS, code));
+    const quickMost = burst ? Math.floor(Number(burst.most) || 0) : 0;
+    if (!burst || quickMost <= 0) {
+      log.debug('Leaving WebSecurity.subjectActShared(). Counting.');
+      return counted;
+    }
+    const quick = this.attemptShared(what + '-burst', req, subject,
+      this.subjectLimit(quickMost, burst.windowS, code));
+    log.debug('Leaving WebSecurity.subjectActShared(). Counting, with a ' +
+              'burst bound of ' + quickMost + '.');
+    return Promise.all([counted, quick]).then(function (answers) {
+      const refused = answers.filter(function (answer) {
+        return answer && answer.ok === false;
+      });
+      if (refused.length === 0) {
+        return { ok: true };
+      }
+      // The later of two refusals: a person refused by both is not told to
+      // come back when only the shorter window has passed.
+      return refused.reduce(function (a, b) {
+        return (Number(b.retryAfterS) || 0) > (Number(a.retryAfterS) || 0)
+          ? b : a;
+      });
+    });
+  }
+
+  // The named limit a subject's bucket is counted under: the identity
+  // bucket at `most`, the address bucket out of reach (`IDENTITY_ONLY`'s
+  // rule), and the caller's window, code and sentence.
+  private subjectLimit(most: number, windowS: unknown,
+                       code: string): NamedLimit {
+    const { log } = this.deps;
+    log.debug('Entering WebSecurity.subjectLimit().');
+    log.debug('Leaving WebSecurity.subjectLimit().');
+    return {
       identity: most,
       address: Number.MAX_SAFE_INTEGER,
       windowS: Math.max(1, Math.floor(Number(windowS) || 0)),
       code: code,
       sentence: 'refusals.limits.tooManyActs'
-    });
+    };
   }
 
   // Whether the shared functions above count in a store every process shares
