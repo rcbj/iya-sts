@@ -23235,7 +23235,9 @@ server.modifyDN('', function (req, res, next) {
     // 6.3.7, `noteCredentialAttributes()`), at the entry's address after
     // the rename, even where the old `uid` was kept beside the new one.
     noteAccountChange('updated', stored.dn, before, attributeSnapshot(stored),
-                      { renamed: true });
+                      { renamed: true, oldDn: dn, door: 'ldap modify DN',
+                        actor: boundDnOf(req) ? 'ldap:' + boundDnOf(req)
+                                              : '' });
   } else if (groupRuleFor(stored)) {
     // A group renamed: every member's claim names it by the name that moved.
     noteMembershipChange(stored.dn, before, stored.attributes,
@@ -29195,10 +29197,12 @@ function noteCredentialAttributes(dn, before, after, options) {
         !(options && options.renamed && added.length)) {
       return;
     }
-    const label = held.labelled
-      ? (removed.length ? removed.join(', ') + ' \u2192 ' : '') +
-        added.join(', ')
-      : '';
+    // `old → new` for a rename; a name only added or only removed is
+    // itself, and the catalog's `added` or `removed` says which.
+    const label = !held.labelled ? ''
+      : (removed.length && added.length
+        ? removed.join(', ') + ' \u2192 ' + added.join(', ')
+        : (removed.length ? removed : added).join(', '));
     if (held.replaces && added.length && removed.length) {
       lines.push({ kind: held.kind, change: 'changed', label: label });
       return;
@@ -29225,12 +29229,27 @@ function noteCredentialAttributes(dn, before, after, options) {
       return 0;
     }
     // The person by name, by DN (an LDAP bind) or by subject (a token's
-    // `urn:uuid:` of their entryUUID).
+    // `urn:uuid:` of their entryUUID). AFTER A RENAME the actor still
+    // carries the name and DN they had when the write began, so those are
+    // asked too: the entry's former `uid` values and the DN it had
+    // (`options.oldDn`, the modifyDN handler's), or a person who renamed
+    // themselves is told an administrator did.
     const uuid = String(valuesOf((after || {}).entryuuid)[0] || '')
       .toLowerCase();
-    const self = actor.toLowerCase() === String(username).toLowerCase() ||
-      (actor.indexOf('=') > 0 && normalizeDn(actor) === normalizeDn(dn)) ||
-      (!!uuid && actor.toLowerCase().replace(/^urn:uuid:/, '') === uuid);
+    // An LDAP write names its writer `ldap:<bound DN>` (the modify and
+    // modifyDN handlers); the DN is what is compared.
+    const named = actor.replace(/^ldap:/i, '');
+    const lowered = named.toLowerCase();
+    const names = [String(username)].concat(valuesOf((before || {}).uid))
+      .map(function (one) {
+        return String(one).toLowerCase();
+      });
+    const dns = [dn].concat(options && options.oldDn ? [options.oldDn] : []);
+    const self = names.indexOf(lowered) >= 0 ||
+      (named.indexOf('=') > 0 && dns.some(function (one) {
+        return normalizeDn(named) === normalizeDn(one);
+      })) ||
+      (!!uuid && lowered.replace(/^urn:uuid:/, '') === uuid);
     const uses = require('../common/mail_uses');
     realms.run(realmFor(dn), function () {
       uses.batch(function () {
@@ -33729,6 +33748,11 @@ module.exports = {
   // The search narrowing's filter analysis (#320), for
   // tests/ldap_search_narrowing.js.
   indexedLookupsOf: indexedLookupsOf,
+  // The credential and sign-in name notices (ASVS 5.0.0 6.3.7), for
+  // tests/account_name_change_mail.js: a writer that names its actor by a
+  // bare username (an HTTP door) is reached by no LDAP operation, whose
+  // audit source names the connection.
+  noteCredentialAttributes: noteCredentialAttributes,
   // THE CONSOLE'S PROSE (#543 phase 2b): the routes whose answers carry
   // this module's sentences, and the sentences by key.
   PROSE_ROUTES: PROSE_ROUTES,
