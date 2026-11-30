@@ -11,6 +11,7 @@ written are in `v1.2.0/`.** Every page name below (`error-codes.md`,
 this root is the Jekyll machinery the versions share and nothing else:
 `_config.yml`, `_layouts/`, `_includes/`, `_data/`, `assets/main.scss`,
 `assets/search.js` (the header's search box, *Search* below),
+`assets/docs-chrome.js` and `assets/fonts/` (the reading layout, #2312),
 `logo.png` (the header draws it on every page, and both Dockerfiles'
 `io.artifacthub.package.logo-url` name `docs/logo.png` on main), this file,
 `search.md` (the results page) and `index.md`, the landing page that lists
@@ -221,9 +222,21 @@ the title, the version switcher, and the menu button a narrow screen
 needs), `_includes/sidebar.html` and `assets/main.scss` (minima's
 stylesheet imported, then the layout). `_includes/version.html` is the
 versioned site's, above. No script draws the menu: the narrow-screen
-menu is a checkbox, as minima's own header was. The header's search box is
+menu is a checkbox, as minima's own header was, and a version's sections
+are `<details>`, closed except the one that contains the page being read
+(#2312). The header's search box is
 `assets/search.js` (*Search*, below). `header_pages` is gone: it put
 every page across the top, and at twenty-six pages that was not navigation.
+
+**The presentation is that same machinery (#2312).** `assets/main.scss`
+holds the type (Inter for text, JetBrains Mono for code — the latin
+subsets under `assets/fonts/`, SIL OFL 1.1), the 740px measure and the
+palette. Light is the default. `assets/docs-chrome.js` does only what
+the checkbox and `<details>` cannot: the dark-theme switch, the copy
+button on a code block, and the "On this page" list of `h2` and `h3`
+when the window is wide enough. The frozen folders' markdown is not
+edited for this. A rebuild draws 1.0.0 and 1.1.0 with the current
+presentation, because the theme is not a file inside a version folder.
 
 ## Search (#2305)
 

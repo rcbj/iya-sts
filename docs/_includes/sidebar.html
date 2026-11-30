@@ -4,9 +4,12 @@
   `nav`), every url prefixed with the folder, so a link never leaves the
   version the reader is in, the API reference (/<folder>/api/) included.
   A page outside every version, the landing page, lists the versions.
-  No script: on a narrow screen the checkbox below is toggled by the
-  header's menu button and CSS shows or hides the list, which is the
-  arrangement minima's own header used.
+  No script draws the menu. On a narrow screen the checkbox below is
+  toggled by the header's menu button and CSS shows or hides the list,
+  which is the arrangement minima's own header used. A version's
+  sections are <details>: closed unless the section contains the page
+  being read (#2312), so the long list does not sit open beside the
+  article. The landing page's two short lists stay open.
 {%- endcomment -%}
 {%- include version.html -%}
 <input type="checkbox" id="sidebar-trigger" class="sidebar-trigger" />
@@ -17,15 +20,24 @@
   {%- if doc_version %}
   {%- assign navigation = site.data.navigation[doc_version.nav] %}
   {%- for group in navigation %}
-  <div class="sidebar-section">
-    <p class="sidebar-heading">{{ group.section | escape }}</p>
+  {%- assign section_open = false %}
+  {%- for item in group.items %}
+  {%- assign item_url = doc_prefix | append: item.url %}
+  {%- assign item_path = item_url | split: "#" | first %}
+  {%- assign item_index = item_path | append: "index.html" %}
+  {%- if page.url == item_url or page.url == item_path or page.url == item_index %}
+  {%- assign section_open = true %}
+  {%- endif %}
+  {%- endfor %}
+  <details class="sidebar-section"{% if section_open %} open{% endif %}>
+    <summary class="sidebar-heading">{{ group.section | escape }}</summary>
     <ul>
       {%- for item in group.items %}
       {%- assign item_url = doc_prefix | append: item.url %}
       <li><a href="{{ item_url | relative_url }}"{% if page.url == item_url %} class="current" aria-current="page"{% endif %}>{{ item.title | escape }}</a></li>
       {%- endfor %}
     </ul>
-  </div>
+  </details>
   {%- endfor %}
   {%- else %}
   <div class="sidebar-section">

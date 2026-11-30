@@ -44,6 +44,10 @@
       <div class="doc-search-panel" id="doc-search-results" hidden
            aria-live="polite"></div>
     </div>
+    <button type="button" class="theme-toggle" aria-pressed="false">
+      <span class="theme-toggle-to-dark">Dark</span>
+      <span class="theme-toggle-to-light">Light</span>
+    </button>
     {%- if doc_version %}
     <nav class="version-switcher" aria-label="Documentation version">
       {%- assign doc_rest = page.url | remove_first: doc_prefix %}
