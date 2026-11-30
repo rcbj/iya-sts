@@ -559,6 +559,35 @@ credential, which is a program and so is never asked. With it, call
 `/admin-api/devices/set-compliance` for the new device, or set
 `devices.requireCompliantDeviceForAdmin` to `off`.
 
+### Arming after a window, whatever happens
+
+Arming on first proof has a cost: in a realm where nobody ever signs in from
+a compliant device, the rule never holds. `devices.adminRequirementArmAfterDays`
+closes that. It is **0, which is off, by default**, and then nothing above
+changes. Set it above 0 and, while the rule is in force and the realm is not
+armed:
+
+* The next console administrator admitted starts a window of that many days.
+  The sign-in needs no device. A person who is not on the console's roster
+  starts nothing.
+* When the window closes, the realm arms, whether or not anybody has signed
+  in from a compliant device. It is checked when it is needed (at the next
+  administrative token, or when Directory → Devices is drawn), so no
+  scheduled job is involved. The arming is audited as
+  `device.admin-requirement-armed`, with the actor `system`.
+* While it runs, Directory → Devices shows a second warning with the date
+  it arms and the time left. `GET /admin-api/device-registration` answers
+  the same facts under `decisions.adminDevice`: `armAfterDays`,
+  `windowStartedAt`, `armsAt` and `armsInSeconds`.
+* Setting it back to 0 before the deadline stops the clock: nothing arms.
+  Shortening it keeps the start, so a window that has already run longer
+  than the new value arms at once. Once armed, the realm stays armed.
+
+Register and mark a compliant device for every administrator before the
+window closes. If it closes first, the way back in is the one above: the
+deployment's management credential, through `/admin-api`, marks a device
+compliant or sets `devices.requireCompliantDeviceForAdmin` to `off`.
+
 A realm whose own `role-issuance` document was built before 1.2.0 does not
 carry the rule. Rebuild the document from the template to add it.
 
@@ -718,6 +747,7 @@ Drawn on **Protocols → Device registration**; the live source is that page and
 | `devices.browserTokenCertificateHeader` | `STS_DEVICES_BROWSER_TOKEN_CERTIFICATE_HEADER` | `x5u` | yes | The certificate header on the signed token. `x5c` and `both` make it too large for a cookie. |
 | `devices.requireCompliantDevice` | `STS_DEVICES_REQUIRE_COMPLIANT_DEVICE` | `false` | yes | Requires the subject's own compliant registered device. The console and the portal are exempt. |
 | `devices.requireCompliantDeviceForAdmin` | `STS_DEVICES_REQUIRE_COMPLIANT_DEVICE_FOR_ADMIN` | `auto` | yes | `auto` (on in product), `on` or `off`. Requires a compliant registered device of a person's console and `admin:*` tokens; armed on first proof. |
+| `devices.adminRequirementArmAfterDays` | `STS_DEVICES_ADMIN_REQUIREMENT_ARM_AFTER_DAYS` | `0` | yes | 0 is off. Above 0, the rule above arms that many days after the next console administrator signs in, whether or not anybody has proven a compliant device (0–365). |
 | `devices.compliantDeviceAttested` | `STS_DEVICES_COMPLIANT_DEVICE_ATTESTED` | `false` | yes | A compliant device must also be attested, both for the rule above and for the acr. |
 
 ## In the running service

@@ -1602,8 +1602,8 @@ class ScimAuth {
     }
     const early = req[ScimAuth.BASIC_VERDICT];
     const checked = (early && early.username === username &&
-                     early.digest === stsCrypto.digest('sha256', password,
-                                                       'hex'))
+                     stsCrypto.constantTimeEquals(early.digest,
+                       stsCrypto.digest('sha256', password, 'hex')))
       ? early.checked
       : credentials.verify(username, password, { via: 'SCIM HTTP Basic',
                                                  door: 'scim' });

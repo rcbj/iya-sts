@@ -277,6 +277,7 @@ class Portal {
     // what this method drew by hand until then.
     const html = ShellDocument.document({
       title: 'Your account — IYA STS',
+      leavingNotice: true,
       attributes: [['data-sts-oauth', there.oauth || ''],
                    ['data-sts-api', there.api || ''],
                    ['data-sts-authn', there.authn || '']],

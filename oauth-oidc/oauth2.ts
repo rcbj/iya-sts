@@ -23498,7 +23498,9 @@ class OAuth2Server {
         'be "' + record.client_id + '".');
     }
     if (metadata.client_secret !== undefined &&
-        String(metadata.client_secret) !== String(record.client_secret || '')) {
+        // ASVS 5.0.0 11.2.4: a secret is compared in constant time.
+        !stsCrypto.constantTimeEquals(String(metadata.client_secret),
+                                      String(record.client_secret || ''))) {
       log.debug("Leaving the client update endpoint. The client_secret does " +
                 "not match.");
       errorCodes.mark(res, 'STS-OAUTH-0595');

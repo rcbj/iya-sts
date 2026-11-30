@@ -1026,6 +1026,17 @@ const RISK_ATTRIBUTE = {
   // nothing to step up to. The PEP raises the alarm on it: an audit row
   // (STS-RISK-0038) and a warning in the log.
   ALARM_OBLIGATION: 'urn:sts:xacml:obligation:risk-alarm',
+  // A BAG (ASVS 5.0.0 8.4.2): what this realm's risk settings switch on in
+  // the policy — `refuse-protected-high`
+  // (`risk.refuseProtectedHighWithoutStepUp`), which turns the alarm above
+  // into a refusal at HIGH. The settings switch the rules; the rules say
+  // what they mean, as the device requirement bag does. Sent with the risk
+  // facts; absent, no rule reading it applies.
+  POLICY: 'urn:sts:xacml:risk-policy',
+  // The risk obligation's action on that refusal: a refusal like `refuse`,
+  // which an older PEP reads as one, recorded under its own code
+  // (STS-RISK-0058) by this one.
+  REFUSE_UNANSWERABLE: 'refuse-unanswerable',
   // The level the person's standing moved FROM (#62 P4) — the
   // `risk-response` policy's question is about a CHANGE, and a level with
   // nothing to compare it to is the person's first. Absent then.
@@ -1993,6 +2004,28 @@ const TEMPLATES: TemplateRow[] = [
               not(held('security-key')), held('second-factor'),
               not(satisfied('second-factor'))]),
             obligations: obligation('step-up', 'second-factor'), advice: []
+          });
+          // AT HIGH, WITH NOTHING TO STEP UP WITH, REFUSED WHEN THE REALM
+          // SAYS SO (ASVS 5.0.0 8.4.2): `risk.refuseProtectedHighWithout-
+          // StepUp`, off by default, puts `refuse-protected-high` in the
+          // risk-policy bag. Off, the alarm rule below permits as before;
+          // on, this Deny overrides it at HIGH only — MEDIUM keeps the
+          // alarm.
+          riskRules.push({
+            id: options.idBase + ':rule:risk-protected-refuse',
+            effect: model.EFFECT.DENY,
+            description: 'For ' + neverLockOut.join(', ') + ', at HIGH, ' +
+                         'with no second factor to ask for, refuse while ' +
+                         'the realm says so ' +
+                         '(risk.refuseProtectedHighWithoutStepUp).',
+            target: null,
+            condition: B.apply(F1 + 'and', [protectedApp, levelIs('HIGH'),
+              not(held('second-factor')),
+              B.apply(F1 + 'string-is-in', [
+                B.value(TYPE.STRING, 'refuse-protected-high'),
+                B.designator(env, RISK_ATTRIBUTE.POLICY, TYPE.STRING)])]),
+            obligations: obligation(RISK_ATTRIBUTE.REFUSE_UNANSWERABLE, ''),
+            advice: []
           });
         }
       }
@@ -3755,7 +3788,8 @@ const TEMPLATES: TemplateRow[] = [
                               'refused on risk: it is stepped up to the ' +
                               'strongest factor the person holds, and ' +
                               'permitted with an alarm when they hold none ' +
-                              '(#226).'
+                              '(#226) — refused instead, at HIGH, where ' +
+                              'risk.refuseProtectedHighWithoutStepUp is on.'
                             : '')
                         : '') +
                      (decideDevices

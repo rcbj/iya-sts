@@ -96,7 +96,15 @@ class OpenPgpPage {
         '</th><td>' + esc(k.registeredAt) + ' (' + esc(k.registeredVia) +
         ')</td></tr><tr><th>' + t.html('consoleOpenpgp.expires') +
         '</th><td>' + esc(k.expiresAt || '—') + '</td></tr></tbody>' +
-        '</table>' + (write ? OpenPgpPage.form(p.username, 'remove', '',
+        '</table>' +
+        // ASVS 5.0.0 11.3.5: mail to a key that does not advertise SEIPD
+        // version 2 is not AEAD-protected; said only when the answer says
+        // false, so an answer without the member draws nothing.
+        (k.aead === false
+          ? '<div id="openpgp-not-aead">' +
+            WebKit.warn(t.html('consoleOpenpgp.notAead')) + '</div>'
+          : '') +
+        (write ? OpenPgpPage.form(p.username, 'remove', '',
           t.html('consoleOpenpgp.remove'), true) : '')
       : WebKit.note(t.html('consoleOpenpgp.noKey'));
     const wkd = '<p>' + (w.optedIn ? t.html('consoleOpenpgp.wkdOptedIn')

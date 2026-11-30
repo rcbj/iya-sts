@@ -30,7 +30,10 @@
 //      listens once, in the capture phase.
 //   D. The catalogs: every base locale of `browser` has the six words.
 //   E. As source: the portal, the console, the reports application and the
-//      front page install it, and the sign-in surfaces do not.
+//      front page install it, and the sign-in surfaces do not; only those
+//      four shells ask for the notice's facts.
+//   F. /authn/login's shell, drawn by `Authn.signInShell()`, carries
+//      neither attribute with the switch on and a list set.
 
 const fs = require('fs');
 const path = require('path');
@@ -119,11 +122,12 @@ function checkShell(t) {
   const ShellDocument = require(ROOT + '/common/shell_document');
   const spec = { title: 'T', stylesheets: ['/x.css'], script: '/x.js',
                  open: '<div>', close: '</div>', noscript: '<p>N</p>',
-                 loading: '<p>L</p>', footer: false, browserCheck: false };
-  const draw = function () {
+                 loading: '<p>L</p>', footer: false, browserCheck: false,
+                 leavingNotice: true };
+  const draw = function (extra) {
     log.debug("Entering draw().");
     log.debug("Leaving draw().");
-    return ShellDocument.document(spec);
+    return ShellDocument.document(Object.assign({}, spec, extra || {}));
   };
   const plain = draw();
   t.check(plain.indexOf('data-sts-own-origins') < 0 &&
@@ -139,6 +143,11 @@ function checkShell(t) {
     t.check(draw().indexOf(
       'data-sts-trusted-hosts="docs.partner.test,.partner.example"') > 0,
             'B3. with the switch on the shell carries the gate\'s list');
+    const unasked = draw({ leavingNotice: undefined });
+    t.check(unasked.indexOf('data-sts-trusted-hosts') < 0 &&
+            unasked.indexOf('data-sts-own-origins') < 0,
+            'B3a. a shell that does not ask for the notice carries neither ' +
+            'attribute, the switch on or not');
   } finally {
     config.clearOverride('security.leavingNoticeTrustsOutboundHosts');
     config.clearOverride('security.outboundAllowedHosts');
@@ -148,6 +157,8 @@ function checkShell(t) {
     t.check(draw().indexOf(
       'data-sts-own-origins="https://id.example.test:8443"') > 0,
             'B4. a configured public base is one of this service\'s origins');
+    t.check(draw({ leavingNotice: false }).indexOf('data-sts-own-origins') < 0,
+            'B4a. and only on a shell that asks for the notice');
   } finally {
     config.clearOverride('global.publicBaseUrl');
   }
@@ -329,6 +340,43 @@ function checkPress(t) {
   });
   t.equal(WebLeaving.onPress(f.env, null, press(null)), false,
           'C9. a press on no link is not held');
+  t.equal(WebLeaving.onPress(f.env, null,
+                             press(link(out), { altKey: true })), false,
+          'C9a. an Alt-click, which saves the link, is left to the browser');
+  // A named target opens that window, without an opener.
+  let named = fakeEnv({});
+  WebLeaving.onPress(named.env, null,
+                     press(link(out, { target: 'docs' })));
+  named.byId[ID + '-continue'].listeners.click();
+  t.check(named.went.length === 0 && named.opened.length === 1 &&
+          named.opened[0][1] === 'docs' &&
+          named.opened[0][2] === 'noopener,noreferrer',
+          'C9b. a named target opens its own window', JSON.stringify(
+            named.opened));
+  named = fakeEnv({});
+  WebLeaving.onPress(named.env, null,
+                     press(link(out, { target: '_top' })));
+  named.byId[ID + '-continue'].listeners.click();
+  t.check(named.went.length === 1 && named.opened.length === 0,
+          'C9c. _top, _parent and _self go there in this tab');
+  // An SVG link whose address is xlink:href.
+  named = fakeEnv({});
+  const svgLink = {
+    getAttribute: function () {
+      return null;
+    },
+    getAttributeNS: function (ns, name) {
+      return ns === 'http://www.w3.org/1999/xlink' && name === 'href'
+        ? out : null;
+    },
+    hasAttribute: function () {
+      return false;
+    }
+  };
+  const svgPress = press(svgLink);
+  t.check(WebLeaving.onPress(named.env, null, svgPress) === true &&
+          named.byId[ID + '-url'].textContent === new URL(out).href,
+          'C9d. an SVG link\'s xlink:href that leaves is held too');
   const already = press(link(out));
   already.defaultPrevented = true;
   t.equal(WebLeaving.onPress(f.env, null, already), false,
@@ -442,7 +490,85 @@ function checkInstalled(t) {
   walk('.');
   t.equal(JSON.stringify(askers), JSON.stringify(['home/web_home.ts']),
           'E3. only the front page among the public surfaces asks for it');
+  // And on the server: only those four shells carry the notice's facts.
+  const shells = [];
+  const scan = function (dir) {
+    log.debug("Entering scan(). " + dir);
+    fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })
+      .forEach(function (one) {
+        const rel = path.join(dir, one.name);
+        if (one.isDirectory()) {
+          if (['node_modules', 'tests', 'docs', 'rust', 'sdk', 'deploy',
+               '.git', '.claude', 'node-ldapjs'].indexOf(one.name) < 0) {
+            scan(rel);
+          }
+        } else if (/\.ts$/.test(one.name) && !/^web_/.test(one.name)) {
+          const text = read(rel);
+          let at = text.indexOf('ShellDocument.document({');
+          while (at >= 0) {
+            if (/leavingNotice: true/.test(text.slice(at, at + 400))) {
+              shells.push(rel);
+            }
+            at = text.indexOf('ShellDocument.document({', at + 1);
+          }
+        }
+      });
+    log.debug("Leaving scan().");
+  };
+  scan('.');
+  t.equal(JSON.stringify(shells.sort()),
+          JSON.stringify(['admin-ui/admin.ts', 'home/home.ts',
+                          'portal/portal.ts', 'report/report_app.ts']),
+          'E4. only the console, the front page, the portal and the reports ' +
+          'application draw the notice\'s facts on their shells');
   log.debug("Leaving checkInstalled().");
+}
+
+// --- F. the sign-in screen's shell ----------------------------------------
+function checkSignInShell(t) {
+  log.debug("Entering checkSignInShell().");
+  const config = require(ROOT + '/common/config');
+  const authn = require(ROOT + '/authn/authn');
+  let body = '';
+  const res = {
+    headers: {},
+    set: function (name, value) {
+      this.headers[String(name).toLowerCase()] = value;
+      return this;
+    },
+    status: function () {
+      return this;
+    },
+    type: function () {
+      return this;
+    },
+    send: function (text) {
+      body = String(text);
+      return this;
+    }
+  };
+  const req = { headers: {}, query: {}, cookies: {}, path: '/authn/login',
+                url: '/authn/login', originalUrl: '/authn/login',
+                method: 'GET', protocol: 'https',
+                get: function (name) {
+                  return this.headers[String(name).toLowerCase()];
+                } };
+  config.setOverride('security.outboundAllowedHosts', 'docs.partner.test');
+  config.setOverride('security.leavingNoticeTrustsOutboundHosts', 'true');
+  config.setOverride('global.publicBaseUrl', 'https://id.example.test');
+  try {
+    authn.signInShell(req, res, '');
+  } finally {
+    config.clearOverride('global.publicBaseUrl');
+    config.clearOverride('security.leavingNoticeTrustsOutboundHosts');
+    config.clearOverride('security.outboundAllowedHosts');
+  }
+  t.check(body.indexOf('<html') >= 0 &&
+          body.indexOf('data-sts-trusted-hosts') < 0 &&
+          body.indexOf('data-sts-own-origins') < 0,
+          'F1. /authn/login\'s shell carries neither attribute with the ' +
+          'switch on and a list set', body.slice(0, 300));
+  log.debug("Leaving checkSignInShell().");
 }
 
 async function run(t) {
@@ -452,6 +578,7 @@ async function run(t) {
   checkPress(t);
   checkCatalogs(t);
   checkInstalled(t);
+  checkSignInShell(t);
   log.debug("Leaving run().");
 }
 

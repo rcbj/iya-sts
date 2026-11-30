@@ -21,6 +21,13 @@
 //      `too_many_requests`, STS-REPORT-0062 and the catalog message, and
 //      another subject is unaffected.
 //
+//   3. The burst bound beside the window (ASVS 2.4.2's human timing):
+//      `subjectActShared()`'s `burst` refusing within its short window,
+//      off at 0 and while the window budget is off, the later Retry-After
+//      when both refuse, a burst window capped at the long one (3i, and
+//      across the cluster 3k), two store round trips per act and no
+//      address bucket (3j), both APIs' doors, and the defaults.
+//
 // The token's own checks are `account_api.js`'s and
 // `report_access_policy.js`'s; this holds what is counted after them.
 // ===========================================================================
@@ -252,6 +259,56 @@ async function burstSections(t, config, websecurity, errorCodes) {
           '3e. refused by both windows, the answer is the later one (the ' +
           'long window\'s Retry-After, not the burst\'s)',
           JSON.stringify(both[2]));
+  const capped = [];
+  for (let i = 0; i < 3; i++) {
+    capped.push(await act('sab|burst-f', 100, 5, { most: 2, windowS: 600 }));
+  }
+  t.check(capped[2].ok === false && capped[2].retryAfterS >= 1 &&
+          capped[2].retryAfterS <= 5,
+          '3i. a burst window longer than the long one is capped at it: ' +
+          'the refusal\'s Retry-After is within the 5 s window, not 600',
+          JSON.stringify(capped[2]));
+
+  // The shared path, over a counter that records what it is asked: two
+  // buckets per act (the window's and the burst's identity), no address
+  // bucket, and the burst counted in a window no longer than the long one.
+  const WebSecurity = websecurity.WebSecurity;
+  const asked = [];
+  const deps = Object.assign({}, WebSecurity.defaultDeps(), {
+    clusterCounters: {
+      sharesWindows: function () {
+        return true;
+      },
+      countInWindow: function (q) {
+        asked.push(q);
+        return Promise.resolve({ ok: true, count: 1, remainingMs: 1000 });
+      }
+    }
+  });
+  const shared = new WebSecurity(deps);
+  const sharedAnswer = await shared.subjectActShared('sab-shared', req,
+    'sab|shared', 100, 600, 'STS-ACCOUNT-0024', { most: 5, windowS: 10 });
+  const keys = asked.map(function (q) {
+    return q.key;
+  });
+  t.check(sharedAnswer.ok === true && asked.length === 2 &&
+          keys.every(function (k) {
+            return k.indexOf('|id|') > 0 && k.indexOf('|ip|') < 0;
+          }) &&
+          keys.indexOf('sab-shared|id|sab|shared') >= 0 &&
+          keys.indexOf('sab-shared-burst|id|sab|shared') >= 0,
+          '3j. across the cluster an act is two store round trips, the ' +
+          'window\'s and the burst\'s identity buckets; no address bucket ' +
+          'is counted', JSON.stringify(keys));
+  asked.length = 0;
+  await shared.subjectActShared('sab-shared', req, 'sab|shared2', 100, 30,
+    'STS-ACCOUNT-0024', { most: 5, windowS: 600 });
+  t.check(asked.length === 2 && asked.every(function (q) {
+    return q.windowMs === 30000;
+  }), '3k. across the cluster, a burst window longer than the long one is ' +
+      'counted in the long one\'s', JSON.stringify(asked.map(function (q) {
+        return q.key + ' ' + q.windowMs;
+      })));
 
   // Through the account API.
   const AccountApi = require('../account-api/account_api').AccountApi;

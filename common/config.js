@@ -1678,7 +1678,9 @@ const SETTINGS = [
     min: 1, max: 3600,
     runtime: true,
     description: 'The window account.burstWritesPerSubject is counted in, ' +
-                 'in seconds. A fixed window, as every rate limit here is.' },
+                 'in seconds. A fixed window, as every rate limit here is. ' +
+                 'A value longer than account.writeWindowS is counted as ' +
+                 'that window.' },
 
   { key: 'persistence.allowDefaultDatabasePassword', group: 'Persistence',
     label: 'Allow a default database password in product mode',
@@ -4854,10 +4856,10 @@ const SETTINGS = [
   { key: 'keys.kekMaxAgeDays', group: 'Key material',
     label: 'Rotate a key-management key-encryption key after (days)',
     env: 'STS_KEYS_KEK_MAX_AGE_DAYS', type: 'int', min: 0, max: 3650,
-    dflt: 0, runtime: true, perProcess: true,
+    dflt: 365, runtime: true, perProcess: true,
     description: 'How long the current key-encryption key may be in use ' +
-                 'before the daily keys.kek-age job rotates it. 0, the ' +
-                 'default, leaves that rotation to you: the ' +
+                 'before the daily keys.kek-age job rotates it (365 by ' +
+                 'default). 0 leaves that rotation to you: the ' +
                  'keys.kek-rotate-now job, or a new key in keys.kek* with ' +
                  'the old one in keys.previousKek*. Above 0, a key in a ' +
                  'key management service that exposes rotate is rotated ' +
@@ -8297,6 +8299,31 @@ const SETTINGS = [
                  'Directory > Devices or by your device management, and ' +
                  'sign in with the passkey or certificate on it. Per ' +
                  'realm, like every setting.' },
+  // ASVS 5.0.0 8.4.2 (rcbj: "build it, but leave off by default"): the
+  // auto-arm window, evaluated at read time against the instant
+  // `common/admin_device_requirement.ts` records; no job, no timer.
+  { key: 'devices.adminRequirementArmAfterDays', group: 'Devices',
+    label: 'Arm the administrators\' device requirement after (days)',
+    env: 'STS_DEVICES_ADMIN_REQUIREMENT_ARM_AFTER_DAYS', type: 'int',
+    dflt: 0, min: 0, max: 365, runtime: true,
+    description: '0 (THE DEFAULT) IS OFF: the administrators\' ' +
+                 'compliant-device requirement ' +
+                 '(devices.requireCompliantDeviceForAdmin) arms only when ' +
+                 'a console administrator first signs in from a compliant ' +
+                 'device, so a realm where nobody does never enforces it. ' +
+                 'Above 0, while the requirement is in force and not yet ' +
+                 'armed, the first console administrator admitted starts ' +
+                 'a window of this many days, and when it closes the ' +
+                 'requirement arms whether or not anybody has proven a ' +
+                 'compliant device; Directory > Devices shows the time ' +
+                 'left. Register and mark a compliant device for each ' +
+                 'administrator first: the way back in for a realm it ' +
+                 'locks out is the deployment\'s management credential (a ' +
+                 'program, which the rule never asks) through /admin-api, ' +
+                 'marking a device compliant or setting ' +
+                 'devices.requireCompliantDeviceForAdmin to off. Set back ' +
+                 'to 0 before the window closes, nothing arms; once armed, ' +
+                 'it stays armed. Per realm, like every setting.' },
   { key: 'devices.compliantDeviceAttested', group: 'Devices',
     label: 'A compliant device must also be attested',
     env: 'STS_DEVICES_COMPLIANT_DEVICE_ATTESTED', type: 'bool', dflt: false,
@@ -11560,7 +11587,9 @@ const SETTINGS = [
     perProcess: true,
     runtime: true,
     description: 'The window adminApi.burstWritesPerSubject is counted in, ' +
-                 'in seconds. A fixed window, as every rate limit here is.' },
+                 'in seconds. A fixed window, as every rate limit here is. ' +
+                 'A value longer than adminApi.writeWindowS is counted as ' +
+                 'that window.' },
 
   { key: 'admin.openWhenEmpty', group: 'Admin console',
     label: 'Open until the bootstrap administrator signs in',
@@ -18939,6 +18968,29 @@ const SETTINGS = [
                  'turns enforcement on in development too. The RULES are ' +
                  'the issuance policy\'s, in ou=policies — this switches ' +
                  'only whether a risk Deny is kept.' },
+  // ASVS 5.0.0 8.4.2 (rcbj: "build it, but leave off by default"): the
+  // built-in role-issuance policy's `risk-protected-refuse` rule, switched
+  // by the `urn:sts:xacml:risk-policy` bag the issuance PEP sends.
+  { key: 'risk.refuseProtectedHighWithoutStepUp', group: 'Risk',
+    label: 'Refuse a HIGH-risk administrator who holds no second factor',
+    env: 'STS_RISK_REFUSE_PROTECTED_HIGH_WITHOUT_STEP_UP', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'OFF BY DEFAULT. The applications the issuance policy ' +
+                 'says risk may never lock out (the role-issuance ' +
+                 'template\'s neverLockOut, the admin console by default) ' +
+                 'are stepped up rather than refused at HIGH or MEDIUM ' +
+                 'risk, and a person who holds no second factor to step up ' +
+                 'with is PERMITTED with an alarm (STS-RISK-0038). On, an ' +
+                 'authentication at HIGH risk for one of those applications ' +
+                 'by a person who holds no second factor is REFUSED ' +
+                 'instead (STS-RISK-0058); MEDIUM keeps the alarm. Enrol a ' +
+                 'second factor for every administrator before turning it ' +
+                 'on: the way back in for an administrator it refuses is ' +
+                 'the deployment\'s management credential (a program, ' +
+                 'which no risk rule asks) through /admin-api. Enforced ' +
+                 'where risk is (product, or risk.enforceInDevelopment). ' +
+                 'An operator\'s own issuance policy must state the rule ' +
+                 'itself. Per realm, like every setting.' },
 
   { key: 'risk.standingValidMinutes', group: 'Risk',
     label: 'A person\'s standing answers for (minutes)',
@@ -23389,28 +23441,35 @@ const SETTINGS = [
     env: 'STS_MAIL_SIGN_IN_ALERTS', type: 'bool', dflt: true,
     runtime: true,
     description: 'Tell a person when a sign-in to their account succeeds ' +
-                 'looking unusual — a device or browser, or a country, ' +
-                 'they have not signed in from before, an anonymising ' +
-                 'network such as Tor, refused passwords just before, or a ' +
-                 'risk level at or above mail.signInAlertLevel — with when, ' +
-                 'roughly where, with what and how, and a link to their ' +
-                 'recent sign-ins; and when passwords are refused for their ' +
-                 'account as many times as the sign-in limit allows ' +
-                 '(security.rateLimitPerIdentity in ' +
-                 'security.rateLimitWindowS), whether or not anybody then ' +
-                 'signs in. Nothing is sent while security notices are off ' +
-                 'or no transport is configured.' },
+                 'looking unusual — from a country they have not signed ' +
+                 'in from before or a Tor exit, at any risk level; from a ' +
+                 'device or browser they have not used before, another ' +
+                 'anonymising network, after refused passwords, or at a ' +
+                 'risk level unusual for the account, at or above ' +
+                 'mail.signInAlertLevel — with when, roughly where, with ' +
+                 'what and how, and a link to their recent sign-ins; when ' +
+                 'passwords are refused for their account as many times ' +
+                 'as the sign-in limit allows (security.rateLimitPerIdentity ' +
+                 'in security.rateLimitWindowS), whether or not anybody ' +
+                 'then signs in; and when a sign-in gets past its first ' +
+                 'factor and its second factor is refused, at most once in ' +
+                 'mail.secondFactorAlertWindowS. Nothing is sent while ' +
+                 'security notices are off or no transport is configured.' },
   { key: 'mail.signInAlertLevel', group: 'Mail',
     label: 'Sign-in alert level',
     env: 'STS_MAIL_SIGN_IN_ALERT_LEVEL', type: 'enum',
     enumValues: ['LOW', 'MEDIUM', 'HIGH'], dflt: 'MEDIUM', runtime: true,
-    description: 'The lowest risk level a successful sign-in must reach to ' +
-                 'be told to the person. At LOW a new device or country is ' +
-                 'told whatever its score; at MEDIUM, the default, a sign-in ' +
-                 'the risk engine thinks unusual; at HIGH only a sign-in it ' +
-                 'thinks very likely not the person\'s. A sign-in nobody ' +
-                 'has history enough to score is told only for what it ' +
-                 'shows, an anonymising network or refused passwords.' },
+    description: 'The lowest risk level a successful sign-in must reach ' +
+                 'for a new device, an anonymising network other than ' +
+                 'Tor, refused passwords just before or an unusual risk ' +
+                 'to be told to the person. At LOW those are told ' +
+                 'whatever the score; at MEDIUM, the default, when the ' +
+                 'risk engine thinks the sign-in unusual; at HIGH only ' +
+                 'when it thinks it very likely not the person\'s. A ' +
+                 'country the person has not signed in from before, and a ' +
+                 'Tor exit, are told at any level, an unscored sign-in ' +
+                 'included; a country is new only once the person has ' +
+                 'risk.minimumHistory sign-ins.' },
   { key: 'mail.signInAlertWindowS', group: 'Mail',
     label: 'Sign-in alert window (seconds)',
     env: 'STS_MAIL_SIGN_IN_ALERT_WINDOW_S', type: 'int', dflt: 86400,
@@ -23419,6 +23478,23 @@ const SETTINGS = [
                  'country, an anonymising network, refused passwords — is ' +
                  'told at most once to a person. The outbox is the record, ' +
                  'so a window longer than mail.retentionS is that long.' },
+  // ASVS 5.0.0 6.3.5 (rcbj, 2026-11-30): `common/mail_uses.ts`'s
+  // secondFactorRefused(), asked by `authn/authn.ts` and
+  // `authn/email_factor.ts` when a second factor is refused. The bound is
+  // what stops somebody holding a password from filling its owner's
+  // mailbox at the second-factor screen.
+  { key: 'mail.secondFactorAlertWindowS', group: 'Mail',
+    label: 'Refused second factor alert window (seconds)',
+    env: 'STS_MAIL_SECOND_FACTOR_ALERT_WINDOW_S', type: 'int', dflt: 3600,
+    min: 60, max: 2592000, runtime: true,
+    description: 'How long after a person is told that a sign-in got past ' +
+                 'its first factor and was refused at the second before ' +
+                 'another such refusal is told to them: at most one ' +
+                 'message in this window, however many second factors ' +
+                 'are refused, so a person who knows the password cannot ' +
+                 'fill its owner\'s mailbox. The outbox is the record, so ' +
+                 'a window longer than mail.retentionS is that long. Sent ' +
+                 'only while mail.signInAlerts is on.' },
   // #2247 (ASVS 5.0.0 6.4.5): `common/credential_expiry.ts`'s reminder job,
   // through `common/mail_uses.ts`'s credentialsExpiring().
   { key: 'mail.expiryReminders', group: 'Mail',
@@ -23573,7 +23649,9 @@ const SETTINGS = [
     env: 'REPORT_BURST_WINDOW_S', type: 'int', dflt: 10,
     min: 1, max: 3600, runtime: true,
     description: 'The window report.burstActsPerSubject is counted in, in ' +
-                 'seconds. A fixed window, as every rate limit here is.' },
+                 'seconds. A fixed window, as every rate limit here is. A ' +
+                 'value longer than report.actWindowS is counted as that ' +
+                 'window.' },
   { key: 'report.artifactRetentionS', group: 'Reporting',
     label: 'How long a report result is kept (seconds)',
     env: 'REPORT_ARTIFACT_RETENTION_S', type: 'int', dflt: 86400,

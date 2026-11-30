@@ -34,7 +34,10 @@
 //      realm's Admin Write roster is told as well. Since #2162 also a
 //      SIGN-IN THAT SUCCEEDED LOOKING UNUSUAL and a RUN OF REFUSED
 //      PASSWORDS, each at most once in `mail.signInAlertWindowS` per kind
-//      (`signInAlert()`, `refusedAttempts()`).
+//      (`signInAlert()`, `refusedAttempts()`); and (ASVS 5.0.0 6.3.5,
+//      2026-11-30) a SECOND FACTOR REFUSED after a first one was accepted,
+//      at most once in `mail.secondFactorAlertWindowS`
+//      (`secondFactorRefused()`).
 //   5. **AN ACCESS REQUEST WAITING FOR ITS OWNER** (#432 phase 6), a
 //      notification a person may decline: a GNAP grant a client asked for
 //      while they were not there, waiting on /portal/ciba.
@@ -101,6 +104,12 @@ const SIGN_INS_PATH = '/portal/sign-ins';
 // which a sign-in shows.
 const SIGN_IN_ALERT_KINDS = ['new-device', 'new-country', 'anonymiser',
                              'after-refusals', 'unusual'];
+
+// A REFUSED SECOND FACTOR WHOSE NOTICE THE CHANNEL REFUSED (ASVS 5.0.0
+// 6.3.5): realm and person -> when, so the window holds without an outbox
+// row. Process-local and bounded; see `secondFactorRefused()`.
+const refusedSecondFactor = new Map<string, number>();
+const REFUSED_SECOND_FACTOR_CAP = 10000;
 
 // Where an expiry reminder sends the person (#2247): their portal, whose
 // pages each line of the message names.
@@ -1576,6 +1585,93 @@ class MailUses {
     return out;
   }
 
+  /**
+   * Tells a person that a sign-in to their account got past its first
+   * factor and was then refused at the second (ASVS 5.0.0 6.3.5, rcbj
+   * 2026-11-30: "notify on a failed second factor"): when, which factor,
+   * and a link to their recent sign-ins.
+   *
+   * AT MOST ONE IN `mail.secondFactorAlertWindowS` per person, however
+   * many factors are refused and however they are spread over the
+   * cluster's nodes: the outbox is the record (`dedupKey`), so somebody
+   * holding a password cannot turn the second-factor screen into a way to
+   * fill its owner's mailbox. The first refusal in a window is the one
+   * told; the person's recent sign-ins say the rest. Sent only where the
+   * sign-in alerts are (`mail.signInAlerts`, security notices, a
+   * transport): mail is off by default in product, and this changes
+   * nothing about that.
+   *
+   * @param username - the person the first factor named
+   * @param facts - `method`, the refused factor (`totp`, `webauthn`,
+   *   `backup-code`, `password`, `email`, `wallet`); `firstFactor`,
+   *   `password` where the step it followed was a password (the advice
+   *   then names it), anything else otherwise
+   * @returns what `send()` answered, or `{ ok: false, skipped }`
+   */
+  secondFactorRefused(username: string, facts: Json): Json {
+    const { log, config, mail } = this.deps;
+    log.debug("Entering MailUses.secondFactorRefused(). " + username);
+    const f = facts || {};
+    let out: Json = { ok: false, skipped: 'off' };
+    try {
+      if (!username || !this.signInAlertsOn()) {
+        log.debug("Leaving MailUses.secondFactorRefused(). Off or nobody.");
+        return out;
+      }
+      const windowS = Number(config.value('mail.secondFactorAlertWindowS'));
+      const refusedKey = realms.currentId() + '\u0000' + username;
+      const refusedAt = refusedSecondFactor.get(refusedKey);
+      const now = this.deps.now();
+      if (refusedAt !== undefined && now - refusedAt < windowS * 1000) {
+        log.debug("Leaving MailUses.secondFactorRefused(). Refused in the " +
+                  "window already.");
+        return { ok: false, skipped: 'refused in the window' };
+      }
+      refusedSecondFactor.delete(refusedKey);
+      if (mail.queuedWithin(username, 'second-factor-refused',
+                            'second-factor', windowS)) {
+        log.debug("Leaving MailUses.secondFactorRefused(). Told already.");
+        return { ok: false, skipped: 'told in the window' };
+      }
+      out = mail.send({
+        username: username, template: 'second-factor-refused',
+        values: { username: username, when: this.instant(),
+                  method: MailUses.said('signIn.method',
+                    { kind: String(f.method || 'other') }),
+                  advice: MailUses.said('secondFactor.advice',
+                    { first: f.firstFactor === 'password' ? 'password'
+                                                          : 'other' }) },
+        links: { link: SIGN_INS_PATH },
+        dedupKey: 'second-factor',
+        dedupWindowS: windowS,
+        via: 'a sign-in alert', actor: '' });
+      // A SEND THE CHANNEL REFUSED (no address, a ceiling, a declined or
+      // unencryptable message) writes no outbox row, so the outbox could
+      // not hold the window and every later refusal would be refused and
+      // audited again. Held here instead, per realm and person: the expiry
+      // is checked at the read above, and the size is capped at the insert
+      // (the oldest forgotten first), so nothing here repeats on a timer.
+      if (out && !out.ok && Array.isArray(out.refused) &&
+          out.refused.length) {
+        if (refusedSecondFactor.size >= REFUSED_SECOND_FACTOR_CAP) {
+          const oldest = refusedSecondFactor.keys().next().value;
+          if (oldest !== undefined) {
+            refusedSecondFactor.delete(oldest);
+          }
+        }
+        refusedSecondFactor.set(refusedKey, now);
+      }
+    } catch (e) {
+      log.debug("Caught in MailUses.secondFactorRefused(): " +
+                ((e && e.message) || e));
+      log.warn(this.deps.errorCodes.tag('STS-MAIL-0031') + 'mail: the ' +
+               'refused second factor notice for ' + username + ' could ' +
+               'not be queued: ' + ((e && e.message) || e));
+    }
+    log.debug("Leaving MailUses.secondFactorRefused().");
+    return out;
+  }
+
   // -------------------------------------------------------------------------
   // 4d. A CREDENTIAL THAT EXPIRES SOON (#2247, ASVS 5.0.0 6.4.5). A security
   // notice, off with `mail.expiryReminders` (or every security notice).
@@ -1807,6 +1903,7 @@ export = {
   sessionsEnded: slot.forward('sessionsEnded'),
   signInAlert: slot.forward('signInAlert'),
   refusedAttempts: slot.forward('refusedAttempts'),
+  secondFactorRefused: slot.forward('secondFactorRefused'),
   expiryRemindersOn: slot.forward('expiryRemindersOn'),
   credentialsExpiring: slot.forward('credentialsExpiring'),
   EXPIRY_RENEWAL: EXPIRY_RENEWAL,

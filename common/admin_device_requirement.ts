@@ -45,9 +45,39 @@
 // which this rule never asks — setting the new device's compliance, or the
 // switch to `off`, through `/admin-api`.
 //
-// **THE ROW HOLDS NO PERSONAL DATA**: when it was armed, and nothing else (who
-// and through which device are on the audit row). It is configuration every
-// cell must honour alike, so it is GLOBAL-tier (`persistence/tiers.js`).
+// **THE AUTO-ARM WINDOW (ASVS 5.0.0 8.4.2, rcbj: "build it, but leave off
+// by default").** Arming on first proof means a default product install in
+// which nobody ever proves a compliant device never enforces the rule.
+// `devices.adminRequirementArmAfterDays` (per realm, 0 by default = OFF,
+// which is the behaviour above exactly) closes that: above 0, the first
+// time a console administrator (the roster test arming uses) is ALLOWED an
+// administrative credential while the requirement is in force and the
+// realm unarmed, the instant is written under WINDOW_KEY; that many days
+// later the realm arms whether or not anybody proved a device. **There is
+// no timer and no job**: the deadline is evaluated at READ time against the
+// stored instant — `enforced()`, which `issuance_gate.deviceRequirementOf()`
+// asks at every issuance, and `view()` — and arms through the ONE writer,
+// `arm()`, audited as the first-proof arming is
+// (`device.admin-requirement-armed`, actor `system`). Nothing is written
+// while the window is 0, so turning it on starts the clock at the NEXT
+// administrator sign-in, never at one before; shortening it after the clock
+// started may arm at once, and setting it back to 0 before the deadline
+// stops the clock (the start row is kept, the latch is not written). Once
+// armed, the window is irrelevant: nothing disarms. While it runs, Directory
+// -> Devices draws a WARNING with the time left, from `view()`'s
+// `armAfterDays`, `windowStartedAt`, `armsAt` and `armsInSeconds` — the
+// same members `GET /admin-api/device-registration` answers (rule 7).
+//
+// **THE WAY BACK IN FOR A REALM THE WINDOW LOCKED OUT** is the one above:
+// the deployment's management credential — a program, which this rule never
+// asks — through `/admin-api`: the compliance of an administrator's device,
+// or the switch set to `off`. An operator turning the window on should
+// register and mark a device first; the console's warning says so.
+//
+// **THE ROWS HOLD NO PERSONAL DATA**: when the realm was armed, and when its
+// window started, and nothing else (who and through which device are on the
+// audit row). They are configuration every cell must honour alike, so the
+// store is GLOBAL-tier (`persistence/tiers.js`).
 //
 // A LIBRARY (rule 3): it registers no route. `issuance_gate.js` requires it
 // LAZILY (that file is a leaf), and it reaches `mode`, `admin_rbac` and
@@ -59,15 +89,31 @@ import config = require('./config');
 
 type Json = any;
 
-// One row per realm, under ARMED_KEY: `{ at }`. Persisted and kept: a latch
-// that a restart forgot would be a latch an attacker could wait out.
+// Per realm: the latch under ARMED_KEY, `{ at }`, and the auto-arm window's
+// start under WINDOW_KEY, `{ at }`. Persisted and kept: a latch that a
+// restart forgot would be a latch an attacker could wait out, and a window
+// a restart forgot would never close.
 const latch = realms.map({ persist: 'devices.adminRequirement' });
 
 // The one key the latch is stored under.
 const ARMED_KEY = 'armed';
 
+// The key the auto-arm window's start is stored under.
+const WINDOW_KEY = 'window';
+
 // The setting's name, for the views and the sentences that cite it.
 const SETTING = 'devices.requireCompliantDeviceForAdmin';
+
+// The auto-arm window, in days; 0 (the default) is off.
+const WINDOW_SETTING = 'devices.adminRequirementArmAfterDays';
+
+// A day, in milliseconds.
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// For the tests, and for nothing in the service: a clock the module's own
+// instance reads instead of `Date.now`, so the window can be crossed
+// without waiting days. Null is the real clock.
+let testClock: (() => number) | null = null;
 
 // The scopes that make a person's credential an administrative one: the
 // management API's own (`common/role_permissions.ts`, #302, #645, #454).
@@ -142,7 +188,7 @@ class AdminDeviceRequirement {
         return require('./audit');
       },
       now: function (): number {
-        return Date.now();
+        return testClock ? testClock() : Date.now();
       }
     };
   }
@@ -196,9 +242,141 @@ class AdminDeviceRequirement {
   enforced(): boolean {
     const { log } = this.deps;
     log.debug("Entering AdminDeviceRequirement.enforced().");
-    const out = this.inForce() && !!this.armedRow();
+    const inForce = this.inForce();
+    if (inForce) {
+      this.armAtDeadline();
+    }
+    const out = inForce && !!this.armedRow();
     log.debug("Leaving AdminDeviceRequirement.enforced(). " + out);
     return out;
+  }
+
+  // -------------------------------------------------------------------------
+  // THE AUTO-ARM WINDOW (see the header). Read-time, never a timer.
+  // -------------------------------------------------------------------------
+  /**
+   * Returns the ambient realm's auto-arm window in days; 0 is off.
+   *
+   * @returns a whole number of days, never negative
+   */
+  windowDays(): number {
+    const { log } = this.deps;
+    log.debug("Entering AdminDeviceRequirement.windowDays().");
+    const value = Number(this.deps.config.value(WINDOW_SETTING));
+    const out = isFinite(value) && value > 0 ? Math.floor(value) : 0;
+    log.debug("Leaving AdminDeviceRequirement.windowDays(). " + out);
+    return out;
+  }
+
+  /**
+   * Returns the ambient realm's window start row, or null while no console
+   * administrator has been admitted with the window on.
+   *
+   * @returns `{ at }` (epoch milliseconds), or null
+   */
+  windowRow(): Json {
+    const { log } = this.deps;
+    log.debug("Entering AdminDeviceRequirement.windowRow().");
+    const row = latch.get(WINDOW_KEY) || null;
+    log.debug("Leaving AdminDeviceRequirement.windowRow(). " +
+              (row ? 'Started.' : 'Not started.'));
+    return row;
+  }
+
+  // When the window closes, in epoch milliseconds, or 0 when it is off or
+  // has not started.
+  private deadline(): number {
+    const { log } = this.deps;
+    log.debug("Entering AdminDeviceRequirement.deadline().");
+    const days = this.windowDays();
+    const row = days > 0 ? this.windowRow() : null;
+    const start = row ? Number(row.at) : 0;
+    const out = start > 0 ? start + days * DAY_MS : 0;
+    log.debug("Leaving AdminDeviceRequirement.deadline(). " + out);
+    return out;
+  }
+
+  // Arms the realm when its window has closed. Asked only where the
+  // requirement is in force. Never throws: it runs inside an issuance.
+  private armAtDeadline(): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AdminDeviceRequirement.armAtDeadline().");
+    try {
+      const at = this.deadline();
+      if (at <= 0 || this.armedRow() || this.deps.now() < at) {
+        log.debug("Leaving AdminDeviceRequirement.armAtDeadline(). Not " +
+                  "due.");
+        return false;
+      }
+      const days = this.windowDays();
+      const out = this.arm('system',
+        'the administrative surface now requires a compliant registered ' +
+        'device (' + SETTING + '): the auto-arm window (' + WINDOW_SETTING +
+        ' = ' + days + ') closed at ' + new Date(at).toISOString(),
+        { window: days,
+          windowStartedAt: new Date(at - days * DAY_MS).toISOString() },
+        'its auto-arm window of ' + days + ' day(s) closed');
+      log.debug("Leaving AdminDeviceRequirement.armAtDeadline(). " + out);
+      return out;
+    } catch (e) {
+      log.debug("Caught in AdminDeviceRequirement.armAtDeadline(): " +
+                ((e && e.message) || e));
+      // Unarmed is the state that admits; the next read tries again.
+      log.debug("Leaving AdminDeviceRequirement.armAtDeadline(). Not " +
+                "armed.");
+      return false;
+    }
+  }
+
+  // THE ONE WRITER of the latch, for both ways a realm arms: the first
+  // proof and the window's deadline. Writes, logs and audits. The caller
+  // has decided every condition; this only refuses to arm twice.
+  private arm(actor: string, summary: string, detail: Json,
+              because: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AdminDeviceRequirement.arm().");
+    if (this.armedRow()) {
+      log.debug("Leaving AdminDeviceRequirement.arm(). Already armed.");
+      return false;
+    }
+    latch.set(ARMED_KEY, { at: this.deps.now() });
+    log.info('admin_device_requirement: realm "' + realms.currentId() +
+             '" is ARMED: ' + because + ', and from now on every ' +
+             'administrator needs a compliant registered device.');
+    try {
+      this.deps.audit().audit({
+        action: 'device.admin-requirement-armed', actor: actor,
+        protocol: 'OAuth 2.0 / OIDC', channel: 'http', target: '',
+        summary: summary, detail: detail });
+    } catch (e) {
+      log.debug("Caught in AdminDeviceRequirement.arm(): " +
+                ((e && e.message) || e));
+      // The latch is written; a missing audit row is logged above.
+    }
+    log.debug("Leaving AdminDeviceRequirement.arm(). Armed.");
+    return true;
+  }
+
+  // Starts the window at an administrator's admitted sign-in: only while it
+  // is on and has not started. The caller has checked the rest.
+  private startWindow(username: string): void {
+    const { log } = this.deps;
+    log.debug("Entering AdminDeviceRequirement.startWindow().");
+    const days = this.windowDays();
+    if (days <= 0 || this.windowRow()) {
+      log.debug("Leaving AdminDeviceRequirement.startWindow(). Nothing to " +
+                "start.");
+      return;
+    }
+    const now = this.deps.now();
+    latch.set(WINDOW_KEY, { at: now });
+    log.warn('admin_device_requirement: realm "' + realms.currentId() +
+             '": ' + username + ' is the first console administrator ' +
+             'admitted with ' + WINDOW_SETTING + ' = ' + days + '; the ' +
+             'compliant-device requirement ARMS at ' +
+             new Date(now + days * DAY_MS).toISOString() + ' whether or ' +
+             'not anybody has proven a compliant device.');
+    log.debug("Leaving AdminDeviceRequirement.startWindow(). Started.");
   }
 
   // -------------------------------------------------------------------------
@@ -316,33 +494,29 @@ class AdminDeviceRequirement {
       const a = asked || {};
       const username = String((a.subject || {}).name || '');
       if (a.preview || !this.isAdminSurface(a) || !this.inForce() ||
-          this.armedRow() || !this.compliantFor(fact, username) ||
-          !this.isAdministrator(username)) {
+          this.armedRow() || !this.isAdministrator(username)) {
         log.debug("Leaving AdminDeviceRequirement.noteAllowed(). Nothing " +
                   "to arm.");
         return false;
       }
-      latch.set(ARMED_KEY, { at: this.deps.now() });
-      log.info('admin_device_requirement: realm "' + realms.currentId() +
-               '" is ARMED: ' + username + ' was issued an administrative ' +
-               'credential from compliant device ' + String(fact.id) +
-               ', and from now on every administrator needs one.');
-      try {
-        this.deps.audit().audit({
-          action: 'device.admin-requirement-armed', actor: username,
-          protocol: 'OAuth 2.0 / OIDC', channel: 'http', target: '',
-          summary: 'the administrative surface now requires a compliant ' +
-                   'registered device (' + SETTING + '): ' + username +
-                   ' signed in from one',
-          detail: { device: String(fact.id || ''),
-                    application: String(a.application || '') } });
-      } catch (e) {
-        log.debug("Caught in AdminDeviceRequirement.noteAllowed(): " +
-                  ((e && e.message) || e));
-        // The latch is written; a missing audit row is logged above.
+      // An admitted console administrator starts the auto-arm window, from
+      // any device or none (see the header); off by default.
+      this.startWindow(username);
+      if (!this.compliantFor(fact, username)) {
+        log.debug("Leaving AdminDeviceRequirement.noteAllowed(). Not from " +
+                  "a compliant device of theirs.");
+        return false;
       }
-      log.debug("Leaving AdminDeviceRequirement.noteAllowed(). Armed.");
-      return true;
+      const out = this.arm(username,
+        'the administrative surface now requires a compliant registered ' +
+        'device (' + SETTING + '): ' + username + ' signed in from one',
+        { device: String(fact.id || ''),
+          application: String(a.application || '') },
+        username + ' was issued an administrative credential from ' +
+        'compliant device ' + String(fact.id));
+      log.debug("Leaving AdminDeviceRequirement.noteAllowed(). " +
+                (out ? 'Armed.' : 'Not armed.'));
+      return out;
     } catch (e) {
       log.debug("Caught in AdminDeviceRequirement.noteAllowed(): " +
                 ((e && e.message) || e));
@@ -356,19 +530,36 @@ class AdminDeviceRequirement {
   /**
    * Describes the ambient realm's state for Directory -> Devices.
    *
-   * @returns `{ setting, value, inForce, armed, armedAt }`
+   * @returns `{ setting, value, inForce, armed, armedAt, windowSetting,
+   *   armAfterDays, windowStartedAt, armsAt, armsInSeconds }` — `armsAt`
+   *   empty and `armsInSeconds` 0 unless the window is running in force
+   *   and the realm is unarmed
    */
   view(): Json {
     const { log } = this.deps;
     log.debug("Entering AdminDeviceRequirement.view().");
+    const inForce = this.inForce();
+    if (inForce) {
+      this.armAtDeadline();
+    }
     const row = this.armedRow();
+    const days = this.windowDays();
+    const started = days > 0 ? this.windowRow() : null;
+    const at = inForce && !row ? this.deadline() : 0;
     const out = {
       setting: SETTING,
       value: String(this.deps.config.value(SETTING) || 'auto'),
-      inForce: this.inForce(),
+      inForce: inForce,
       armed: !!row,
       armedAt: row && Number(row.at) > 0
-        ? new Date(Number(row.at)).toISOString() : ''
+        ? new Date(Number(row.at)).toISOString() : '',
+      windowSetting: WINDOW_SETTING,
+      armAfterDays: days,
+      windowStartedAt: started && Number(started.at) > 0
+        ? new Date(Number(started.at)).toISOString() : '',
+      armsAt: at > 0 ? new Date(at).toISOString() : '',
+      armsInSeconds: at > 0
+        ? Math.max(0, Math.ceil((at - this.deps.now()) / 1000)) : 0
     };
     log.debug("Leaving AdminDeviceRequirement.view().");
     return out;
@@ -384,7 +575,22 @@ class AdminDeviceRequirement {
     const { log } = this.deps;
     log.debug("Entering AdminDeviceRequirement.forgetForTests().");
     latch.delete(ARMED_KEY);
+    latch.delete(WINDOW_KEY);
     log.debug("Leaving AdminDeviceRequirement.forgetForTests().");
+  }
+
+  /**
+   * Replaces the clock of every instance built over `defaultDeps()`; for
+   * tests only.
+   *
+   * @param clock - a function answering epoch milliseconds, or null for the
+   *   real clock
+   */
+  setClockForTests(clock: (() => number) | null): void {
+    const { log } = this.deps;
+    log.debug("Entering AdminDeviceRequirement.setClockForTests().");
+    testClock = clock;
+    log.debug("Leaving AdminDeviceRequirement.setClockForTests().");
   }
 }
 
@@ -403,6 +609,7 @@ const instance = new AdminDeviceRequirement(
 export = {
   AdminDeviceRequirement: AdminDeviceRequirement,
   SETTING: SETTING,
+  WINDOW_SETTING: WINDOW_SETTING,
   ADMIN_SCOPES: ADMIN_SCOPES,
   inForce: instance.inForce.bind(instance),
   enforced: instance.enforced.bind(instance),
@@ -411,5 +618,8 @@ export = {
   compliantFor: instance.compliantFor.bind(instance),
   noteAllowed: instance.noteAllowed.bind(instance),
   view: instance.view.bind(instance),
-  forgetForTests: instance.forgetForTests.bind(instance)
+  windowDays: instance.windowDays.bind(instance),
+  windowRow: instance.windowRow.bind(instance),
+  forgetForTests: instance.forgetForTests.bind(instance),
+  setClockForTests: instance.setClockForTests.bind(instance)
 };

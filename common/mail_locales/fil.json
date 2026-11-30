@@ -149,6 +149,11 @@
       "subject": "Malapit nang mag-expire ang isang credential ng iyong {{service}} account",
       "text": "Malapit nang mag-expire ang mga credential na ito ng account na {{username}}: {{what}}.\n\nI-renew ang bawat isa bago ito mag-expire, o titigil ito sa paggana. Kung ang isang linya ay nagbabanggit ng pahina ng iyong portal, mag-sign in dito:\n\n{{link}}\n\nKung sinasabi nitong magtanong sa iyong administrator, makipag-ugnayan sa namamahala ng iyong account. Kung hindi mo na ginagamit ang isa sa mga ito, maaari mong balewalain ang linya nito.\n",
       "html": "<p>Malapit nang mag-expire ang mga credential na ito ng account na <strong>{{username}}</strong>: {{what}}.</p><p>I-renew ang bawat isa bago ito mag-expire, o titigil ito sa paggana. Kung ang isang linya ay nagbabanggit ng pahina ng iyong portal, <a href=\"{{link}}\">mag-sign in sa iyong portal</a>.</p><p>Kung sinasabi nitong magtanong sa iyong administrator, makipag-ugnayan sa namamahala ng iyong account. Kung hindi mo na ginagamit ang isa sa mga ito, maaari mong balewalain ang linya nito.</p>"
+    },
+    "second-factor-refused": {
+      "subject": "Isang pag-sign in sa iyong {{service}} account ang pinahinto sa ikalawang hakbang",
+      "text": "Noong {{when}}, nagtagumpay ang unang hakbang ng pag-sign in ng account na {{username}}, pagkatapos ay tinanggihan ang ikalawang hakbang ({{method}}).\n\nKung ikaw ito, wala kang kailangang gawin. Kung hindi, {{advice}}, at suriin ang iyong mga paraan ng pag-sign in at mga kamakailang pag-sign in:\n\n{{link}}\n",
+      "html": "<p>Noong {{when}}, nagtagumpay ang unang hakbang ng pag-sign in ng account na <strong>{{username}}</strong>, pagkatapos ay tinanggihan ang ikalawang hakbang ({{method}}).</p><p>Kung ikaw ito, wala kang kailangang gawin. Kung hindi, {{advice}}, at <a href=\"{{link}}\">suriin ang iyong mga paraan ng pag-sign in at mga kamakailang pag-sign in</a>.</p>"
     }
   },
   "layout": {
