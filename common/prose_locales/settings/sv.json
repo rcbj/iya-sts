@@ -8276,8 +8276,8 @@
     "text": "KDC:ns nyckelalgoritm för PKINIT"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "fef17523c8355749",
-    "text": "Nyckeln som KDC:n signerar sina PKINIT-svar med, certifierad av sfärens Kerberos KDC Issuing CA. En ändring träder i kraft när en process nästa gång skapar sitt KDC-certifikat — vid nästa start, eller en dag innan det aktuella går ut. Ingen postkvantalgoritm erbjuds: ingen PKINIT-klient verifierar en ännu."
+    "en": "53bfebe41d984e57",
+    "text": "Nyckeln som KDC:n signerar sina PKINIT-svar med, certifierad av sfärens Kerberos KDC Issuing CA. En ändring träder i kraft när en process nästa gång skapar sitt KDC-certifikat — vid nästa start, eller en dag innan det aktuella går ut. Standardvärdet förblir ec-p256: ingen utgiven PKINIT-klient verifierar en ML-DSA-signatur ännu, och ett ML-KEM-utbyte under det standardvärdet ger bara konfidentialitet."
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",

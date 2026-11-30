@@ -2112,8 +2112,8 @@
     "text": "PIV-Neuausstellung: was ausgestellt wird"
   },
   "postLogin.FIELDS.pivTarget.what": {
-    "en": "3ebbad69d34f11b3",
-    "text": "Worüber das neue Zertifikat ausgestellt wird. reissue: ein neues Zertifikat über einen Schlüssel, den die Karte im selben Steckplatz neu erzeugt, signiert von der EST-Issuing-CA des Bereichs. rekey: ein Post-Quanten-Schlüssel auf der Karte, den heute keine PIV-Karte erzeugen kann; ein auf rekey gesetztes Profil fragt daher niemanden."
+    "en": "62cd10d46f6184a6",
+    "text": "Worüber das neue Zertifikat ausgestellt wird. reissue: ein neues Zertifikat über einen Schlüssel, den die Karte im selben Steckplatz neu erzeugt, signiert von der EST-Issuing-CA des Bereichs. rekey: ein Post-Quanten-Subjektschlüssel (ML-DSA oder SLH-DSA) in einem Signatur-Steckplatz (9a, 9c oder 9e), von der Karte attestiert. Ein Steckplatz, dessen Subjektschlüssel bereits post-quanten ist, wird nicht gefragt. Steckplatz 9d wird nicht gefragt: Sein Schlüssel ist ein KEM, und ein KEM kann den Zertifikatsantrag dieser Registrierung nicht signieren."
   },
   "postLogin.SCHEMA.objectClasses.stsPostLoginPolicy.what": {
     "en": "b1a01fe693170513",
@@ -2200,8 +2200,8 @@
     "text": "Wie viele Tage vor seinem Ablauf ein PIV-Steckplatzzertifikat zur Erneuerung fällig ist, wo pivTrigger expiring oder both ist."
   },
   "postLogin.SCHEMA.attributes.stsPostLoginPivTarget.what": {
-    "en": "3ebbad69d34f11b3",
-    "text": "Worüber das neue Zertifikat ausgestellt wird. reissue: ein neues Zertifikat über einen Schlüssel, den die Karte im selben Steckplatz neu erzeugt, signiert von der EST-Issuing-CA des Bereichs. rekey: ein Post-Quanten-Schlüssel auf der Karte, den heute keine PIV-Karte erzeugen kann; ein auf rekey gesetztes Profil fragt daher niemanden."
+    "en": "62cd10d46f6184a6",
+    "text": "Worüber das neue Zertifikat ausgestellt wird. reissue: ein neues Zertifikat über einen Schlüssel, den die Karte im selben Steckplatz neu erzeugt, signiert von der EST-Issuing-CA des Bereichs. rekey: ein Post-Quanten-Subjektschlüssel (ML-DSA oder SLH-DSA) in einem Signatur-Steckplatz (9a, 9c oder 9e), von der Karte attestiert. Ein Steckplatz, dessen Subjektschlüssel bereits post-quanten ist, wird nicht gefragt. Steckplatz 9d wird nicht gefragt: Sein Schlüssel ist ein KEM, und ein KEM kann den Zertifikatsantrag dieser Registrierung nicht signieren."
   },
   "postLogin.SCHEMA.attributes.stsPostLoginPrecedence.what": {
     "en": "2b5b2ba409912c7d",
@@ -2328,8 +2328,8 @@
     "text": "ein Zertifikat ist fällig, wenn eine klassische CA es signiert hat und die EST-Issuing-CA dieses Bereichs Post-Quanten ist, oder {{days}} Tag(e) vor seinem Ablauf"
   },
   "postLogin.sentences.pivTargetRekey": {
-    "en": "812934151a1711bd",
-    "text": "ein Post-Quanten-Schlüssel auf der Karte wird verlangt, den heute keine PIV-Karte erzeugen kann, daher wird niemand gefragt"
+    "en": "1729d6e2ba6859bb",
+    "text": "ein Post-Quanten-Subjektschlüssel wird in jedem Signatur-Steckplatz verlangt, dessen Schlüssel noch klassisch ist; Steckplatz 9d wird nicht gefragt, weil ein Schlüsselverwaltungsschlüssel ein KEM ist und ein KEM den Zertifikatsantrag dieser Registrierung nicht signieren kann"
   },
   "postLogin.sentences.pivSuperseded": {
     "en": "89b3974d23046244",

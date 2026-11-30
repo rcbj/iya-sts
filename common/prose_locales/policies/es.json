@@ -2112,8 +2112,8 @@
     "text": "Reemisión PIV: qué se emite"
   },
   "postLogin.FIELDS.pivTarget.what": {
-    "en": "3ebbad69d34f11b3",
-    "text": "Sobre qué es el certificado nuevo. reissue: un certificado nuevo sobre una clave que la tarjeta vuelve a generar en la misma ranura, firmado por la CA emisora EST del dominio. rekey: una clave poscuántica en la tarjeta, que hoy ninguna tarjeta PIV puede generar, así que un perfil con rekey no pide nada a nadie."
+    "en": "62cd10d46f6184a6",
+    "text": "Sobre qué es el certificado nuevo. reissue: un certificado nuevo sobre una clave que la tarjeta vuelve a generar en la misma ranura, firmado por la CA emisora EST del dominio. rekey: una clave de sujeto poscuántica (ML-DSA o SLH-DSA) en una ranura de firma (9a, 9c o 9e), atestiguada por la tarjeta. No se pide nada para una ranura cuya clave de sujeto ya es poscuántica. No se pide nada para la ranura 9d: su clave es un KEM, y un KEM no puede firmar la solicitud de certificado de esta inscripción."
   },
   "postLogin.SCHEMA.objectClasses.stsPostLoginPolicy.what": {
     "en": "b1a01fe693170513",
@@ -2200,8 +2200,8 @@
     "text": "Cuántos días antes de caducar corresponde renovar un certificado de ranura PIV, cuando pivTrigger es expiring o both."
   },
   "postLogin.SCHEMA.attributes.stsPostLoginPivTarget.what": {
-    "en": "3ebbad69d34f11b3",
-    "text": "Sobre qué es el certificado nuevo. reissue: un certificado nuevo sobre una clave que la tarjeta vuelve a generar en la misma ranura, firmado por la CA emisora EST del dominio. rekey: una clave poscuántica en la tarjeta, que hoy ninguna tarjeta PIV puede generar, así que un perfil con rekey no pide nada a nadie."
+    "en": "62cd10d46f6184a6",
+    "text": "Sobre qué es el certificado nuevo. reissue: un certificado nuevo sobre una clave que la tarjeta vuelve a generar en la misma ranura, firmado por la CA emisora EST del dominio. rekey: una clave de sujeto poscuántica (ML-DSA o SLH-DSA) en una ranura de firma (9a, 9c o 9e), atestiguada por la tarjeta. No se pide nada para una ranura cuya clave de sujeto ya es poscuántica. No se pide nada para la ranura 9d: su clave es un KEM, y un KEM no puede firmar la solicitud de certificado de esta inscripción."
   },
   "postLogin.SCHEMA.attributes.stsPostLoginPrecedence.what": {
     "en": "2b5b2ba409912c7d",
@@ -2328,8 +2328,8 @@
     "text": "un certificado corresponde cuando lo firmó una CA clásica y la CA emisora EST de este dominio es poscuántica, o {{days}} día(s) antes de caducar"
   },
   "postLogin.sentences.pivTargetRekey": {
-    "en": "812934151a1711bd",
-    "text": "se pide una clave poscuántica en la tarjeta, que hoy ninguna tarjeta PIV puede generar, así que no se pide nada a nadie"
+    "en": "1729d6e2ba6859bb",
+    "text": "se pide una clave de sujeto poscuántica en cada ranura de firma cuya clave sigue siendo clásica; no se pide nada para la ranura 9d, porque una clave de gestión de claves es un KEM y un KEM no puede firmar la solicitud de certificado de esta inscripción"
   },
   "postLogin.sentences.pivSuperseded": {
     "en": "89b3974d23046244",
