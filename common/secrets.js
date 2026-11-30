@@ -1415,6 +1415,42 @@ function transitMount() {
 // ---------------------------------------------------------------------------
 const TRANSIT_AEAD = ['aes256-gcm96', 'aes128-gcm96', 'chacha20-poly1305'];
 
+// ---------------------------------------------------------------------------
+// WHEN A KEY WAS LAST ROTATED, AS EVERY KMS SPELLS IT (2026-11-30). Each
+// handle's `lastRotated()` answers when its key's CURRENT material was made —
+// by this service, another node or cell, the KMS's own schedule or an
+// operator — so the `keys.kek-age` job can restart its clock from that rather
+// than rotate a second time (`common/data_key_rotation.ts`). The four answer
+// in four shapes: a Date (AWS, Azure), a protobuf Timestamp of `seconds`
+// (a number, a string or a Long) and `nanos` (Cloud KMS), an RFC 3339 string
+// (Transit since Vault 1.x) or a number of Unix seconds (older Transit).
+// Anything else is null, which the job reads as "not known" and rotates.
+// ---------------------------------------------------------------------------
+/**
+ * Milliseconds since the epoch of a KMS's timestamp, or null.
+ *
+ * @param value - a Date, an RFC 3339 string, Unix seconds, or a
+ *   `{ seconds, nanos }` Timestamp
+ * @returns the instant in milliseconds, or null when it cannot be read
+ */
+function instantOf(value) {
+  log.debug("Entering instantOf().");
+  let ms = NaN;
+  if (value instanceof Date) {
+    ms = value.getTime();
+  } else if (typeof value === 'number') {
+    ms = value < 1e11 ? value * 1000 : value;
+  } else if (typeof value === 'string') {
+    ms = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value);
+  } else if (value && typeof value === 'object' &&
+             value.seconds !== undefined && value.seconds !== null) {
+    ms = Number(String(value.seconds)) * 1000 +
+         Math.floor((Number(value.nanos) || 0) / 1e6);
+  }
+  log.debug("Leaving instantOf().");
+  return Number.isFinite(ms) && ms > 0 ? ms : null;
+}
+
 const transitProvider = {
   id: 'vault-transit',
   label: 'Vault or OpenBao Transit (the key never leaves it)',
@@ -1540,6 +1576,18 @@ const transitProvider = {
                                          now.data.latest_version) || 0);
         log.debug('Leaving transit rotate(). v' + latest);
         return { version: 'v' + latest };
+      },
+      // When the latest version was made: `keys.<latest_version>` of the
+      // key's read, the one call the policy's `read` already allows.
+      lastRotated: async function () {
+        log.debug('Entering transit lastRotated().');
+        const now = await call('/keys/' + encodeURIComponent(name), 'GET',
+                               null);
+        const d = (now && now.data) || {};
+        const v = Number(d.latest_version) || 0;
+        const at = v && d.keys ? instantOf(d.keys[String(v)]) : null;
+        log.debug('Leaving transit lastRotated(). v' + v);
+        return at;
       }
     };
     log.info('secrets: ' + secret.label + ' is the Transit key "' + mount +
@@ -1651,15 +1699,89 @@ const awsKmsProvider = {
       },
       // An on-demand rotation (#391 P5): AWS keeps the earlier key material
       // behind the same key id and decrypts with it, so nothing is re-wrapped.
+      // A MULTI-REGION REPLICA cannot be rotated (2026-11-30): KMS rotates
+      // the primary and copies the material to every replica, so a node
+      // whose region holds a replica rotates through the primary's ARN with
+      // a client for the primary's region (`primaryOf()`).
       rotate: async function () {
         log.debug('Entering aws-kms rotate().');
-        await client.send(new sdk.RotateKeyOnDemandCommand({ KeyId: keyId }));
-        log.debug('Leaving aws-kms rotate().');
+        const target = await primaryOf();
+        await target.client.send(new sdk.RotateKeyOnDemandCommand(
+          { KeyId: target.keyId }));
+        log.debug('Leaving aws-kms rotate().' +
+                  (target.replica ? ' Through the primary.' : ''));
         return { version: '',
                  note: 'AWS KMS keeps the earlier key material behind the ' +
-                       'same key id, so no data key needs re-wrapping.' };
+                       'same key id, so no data key needs re-wrapping.' +
+                       (target.replica ? ' Rotated through the primary ' +
+                         'key in ' + target.region + '.' : '') };
+      },
+      // When the key's current material was made: the newest RotationDate
+      // ListKeyRotations answers (automatic or on demand, by anybody), asked
+      // of the primary for a replica, or the key's CreationDate when it was
+      // never rotated.
+      lastRotated: async function () {
+        log.debug('Entering aws-kms lastRotated().');
+        const target = await primaryOf();
+        let created = target.created;
+        if (target.replica) {
+          // A replica's CreationDate is the replica's, younger than the
+          // material it carries; the primary's is the material's.
+          const p = await target.client.send(new sdk.DescribeKeyCommand(
+            { KeyId: target.keyId }));
+          created = p && p.KeyMetadata && p.KeyMetadata.CreationDate;
+        }
+        let newest = instantOf(created);
+        let marker;
+        let pages = 0;
+        do {
+          const page = await target.client.send(
+            new sdk.ListKeyRotationsCommand(Object.assign(
+              { KeyId: target.keyId }, marker ? { Marker: marker } : {})));
+          ((page && page.Rotations) || []).forEach(function (one) {
+            const at = instantOf(one && one.RotationDate);
+            if (at !== null && (newest === null || at > newest)) {
+              newest = at;
+            }
+          });
+          marker = page && page.Truncated ? page.NextMarker : undefined;
+          pages += 1;
+        } while (marker && pages < 100);
+        log.debug('Leaving aws-kms lastRotated().');
+        return newest;
       }
     };
+    // Where a rotation goes: this key, or — for a multi-region REPLICA — its
+    // primary, by ARN and with a client for the primary's region. Described
+    // again each time, because the primary can move (UpdatePrimaryRegion).
+    const primaryClients = new Map();
+    async function primaryOf() {
+      log.debug('Entering aws-kms primaryOf().');
+      const now = await client.send(new sdk.DescribeKeyCommand(
+        { KeyId: keyId }));
+      const m = (now && now.KeyMetadata) || {};
+      const mr = m.MultiRegionConfiguration || {};
+      const primary = mr.PrimaryKey || {};
+      if (m.MultiRegion !== true || mr.MultiRegionKeyType !== 'REPLICA') {
+        log.debug('Leaving aws-kms primaryOf(). This key.');
+        return { client: client, keyId: keyId, replica: false,
+                 region: region || '', created: m.CreationDate };
+      }
+      if (!primary.Arn || !primary.Region) {
+        throw errorCodes.mark(new Error('the KMS key "' + keyId + '" is a ' +
+          'multi-region replica whose primary KMS does not name ' +
+          '(MultiRegionConfiguration.PrimaryKey).'), 'STS-KEYS-0220');
+      }
+      let other = primaryClients.get(primary.Region);
+      if (!other) {
+        other = new sdk.KMSClient(awsLimits({ region: primary.Region }));
+        primaryClients.set(primary.Region, other);
+      }
+      log.debug('Leaving aws-kms primaryOf(). The primary in ' +
+                primary.Region + '.');
+      return { client: other, keyId: primary.Arn, replica: true,
+               region: primary.Region, created: m.CreationDate };
+    }
     log.info('secrets: ' + secret.label + ' is the AWS KMS key "' +
              (meta.Arn || keyId) + '"; it never leaves the KMS, which wraps ' +
              'each data key.');
@@ -1812,6 +1934,15 @@ const gcpKmsProvider = {
         latest = version;
         log.debug('Leaving gcp-kms rotate(). ' + version);
         return { version: version };
+      },
+      // When the primary version was made: its createTime, from the
+      // getCryptoKey read cloudkms.viewer already allows.
+      lastRotated: async function () {
+        log.debug('Entering gcp-kms lastRotated().');
+        const [now] = await client.getCryptoKey({ name: name });
+        const at = instantOf(now && now.primary && now.primary.createTime);
+        log.debug('Leaving gcp-kms lastRotated().');
+        return at;
       }
     };
     log.info('secrets: ' + secret.label + ' is the Cloud KMS key "' + name +
@@ -2069,6 +2200,16 @@ const azureKeysProvider = {
         latest = version;
         log.debug('Leaving azure-keys rotate(). ' + version);
         return { version: version };
+      },
+      // When the current version was made: its createdOn, from the getKey
+      // read (keys/read) the node already makes at start.
+      lastRotated: async function () {
+        log.debug('Entering azure-keys lastRotated().');
+        const now = await keyClient.getKey(name);
+        const at = instantOf(now && now.properties &&
+                             now.properties.createdOn);
+        log.debug('Leaving azure-keys lastRotated().');
+        return at;
       }
     };
     log.info('secrets: ' + secret.label + ' is the Key Vault key "' + keyRef +
@@ -5373,6 +5514,8 @@ module.exports = {
   prose: prose,
   passwordFromText: passwordFromText,
   PROVIDER_IDS: PROVIDER_IDS,
+  // A KMS timestamp in milliseconds (lastRotated(), 2026-11-30).
+  instantOf: instantOf,
   // The write path (#221 P3): a service account's rotated password pushed
   // to a secrets manager, and the two closed sets a destination names.
   DESTINATION_PROVIDERS: DESTINATION_PROVIDERS,

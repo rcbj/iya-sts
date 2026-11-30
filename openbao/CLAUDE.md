@@ -31,7 +31,7 @@ and cannot reconfigure it** (2026-11-30). Until that day it could not rotate
 it either, on the KV key's argument — a compromised service must not be able
 to change the key its data is sealed under — and the console's *Rotate the
 key-encryption key* answered STS-KEYS-0105 here. Two things moved it: the
-`keys.kek-age` job (#2342's default of 365 days) logged STS-KEYS-0219 every
+`keys.kek-age` job (365 days by default since #2342) logged STS-KEYS-0219 every
 day once the key was due, and **a Transit rotation is not that change**: it
 ADDS a version and every earlier one still decrypts. What could retire a
 version, export the key or let it be deleted is `…/config`
@@ -45,7 +45,9 @@ seeder once with `STS_BAO_TOKEN` set to a root token made for the purpose
 (`bao operator generate-root` from the recovery key). keystore.rotateKek()
 calls `POST transit/keys/sts-kek/rotate` and `GET transit/keys/sts-kek` (the
 new `latest_version`), and re-wraps every data key under the new version at
-once. The KV `kek` is still
+once. Before it rotates, `keys.kek-age` reads the same key for the latest
+version's creation time (`keys.<n>`), so an operator's rotation restarts its
+clock rather than being followed by a second one. The KV `kek` is still
 written: it is `keys.kekProvider=vault`, which the test stack
 (`docker-compose-run-tests.yml`) still uses, and the PREVIOUS key a stack
 moving to Transit names in `keys.previousKek*`. The database password has its

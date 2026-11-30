@@ -246,7 +246,7 @@ key*, below), grant these too, on the same key and nothing wider:
 | Provider | What a rotation calls | Grant |
 |---|---|---|
 | Vault Transit | `POST <mount>/keys/<name>/rotate`, then `GET <mount>/keys/<name>` | `update` on `<mount>/keys/<name>/rotate`. Never `<mount>/keys/<name>/config`, which can retire versions or make the key exportable or deletable |
-| AWS KMS | `RotateKeyOnDemand` | `kms:RotateKeyOnDemand` on the key. For a multi-region key, on the primary: KMS rotates it there and the replicas follow, so a node in a replica's region is refused |
+| AWS KMS | `RotateKeyOnDemand`, sent to the primary key's region for a multi-region replica | `kms:RotateKeyOnDemand` on the key. For a multi-region key, on the primary, which KMS rotates while the replicas follow; a node in a replica's region sends the call there |
 | Cloud KMS | `createCryptoKeyVersion`, then `updateCryptoKeyPrimaryVersion` | `cloudkms.cryptoKeyVersions.create` and `cloudkms.cryptoKeys.update`, in a custom role bound on the key. No predefined role is narrower than `roles/cloudkms.admin`, which can also destroy versions |
 | Azure Key Vault | `rotateKey` | the data action `Microsoft.KeyVault/vaults/keys/rotate/action`, in a custom role assigned on the key. *Key Vault Crypto User* does not carry it; *Crypto Officer* does, with delete and purge |
 
@@ -364,14 +364,42 @@ ships with a secret store*, below). The key service's own schedule rotates
 the key as well. A key read into the process cannot be rotated this way:
 its successor has to be supplied, as above.
 
-When `keys.kekMaxAgeDays` is above 0 (365 by default), the daily `keys.kek-age` job does that
-key-management rotation once this process has seen the current key for that
-many days. The first sight starts the clock, and a successful rotation starts
-it again. A key read into the process, and a PKCS#11 key, are not rotated:
-the job logs `STS-KEYS-0219` and leaves the key. So does a key whose
-service refuses the rotation: the AWS, GCP and Azure deployments here grant
-only use of the key, so grant rotation as well, or set the days to 0 and let
-the key service rotate on its own schedule. 0 leaves the rotation to you.
+When `keys.kekMaxAgeDays` is above 0 (365 by default), the daily
+`keys.kek-age` job does that key-management rotation once this process has
+seen the current key for that many days. The first sight starts the clock,
+and a successful rotation starts it again.
+
+**Before it rotates, the job asks the key service when the key's current
+material was made**, and any rotation counts, whoever made it: another node
+or cell, the key service's own schedule, or an operator. If that material is
+younger than `keys.kekMaxAgeDays`, the clock restarts from that date and
+nothing is rotated or logged. The question each service is asked, with the
+permission it needs (each deployment here already grants it):
+
+| Provider | When the current material was made | Permission |
+|---|---|---|
+| Vault Transit | the latest version's creation time, from `GET <mount>/keys/<name>` | `read` on `<mount>/keys/<name>` |
+| AWS KMS | the newest `RotationDate` from `ListKeyRotations`, or the key's `CreationDate` if it was never rotated | `kms:ListKeyRotations` and `kms:DescribeKey` on the primary key |
+| Cloud KMS | the primary version's `createTime`, from `getCryptoKey` | `roles/cloudkms.viewer` on the key |
+| Azure Key Vault | the current version's `createdOn`, from `getKey` | the *Key Vault Crypto User* role on the key |
+
+If the service does not answer, the job logs `STS-KEYS-0221` and rotates as
+due.
+
+**An AWS multi-region replica is rotated through its primary.** KMS rotates a
+multi-region key only through its primary, and the replicas follow. On a node
+whose region holds a replica, the service reads the primary's ARN and region
+from `DescribeKey` and sends `RotateKeyOnDemand` and `ListKeyRotations` to
+the primary's region. The node's identity therefore needs both permissions on
+the primary key, wherever the node runs. When one cell rotates, the other
+cells' jobs see that rotation's date and restart their clocks.
+
+A key read into the process, and a PKCS#11 key, are not rotated: the job logs
+`STS-KEYS-0219` and leaves the key. So does a key whose service refuses the
+rotation. The AWS, GCP and Azure Terraform in this repository grants
+rotation, and so does the Compose stack's OpenBao policy. If you turn the
+grant off, set the days to 0 and let the key service rotate on its own
+schedule. 0 leaves the rotation to you.
 
 The keyed digests behind the cell routing index and the cell locator tags are
 made under a **stored digest key**, wrapped like the data keys, so a rotated

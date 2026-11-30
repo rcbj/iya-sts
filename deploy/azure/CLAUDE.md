@@ -174,9 +174,12 @@ start. `foundation/kek.tf` and `environment/kek.tf` argue it in full.
   `azure-keys` (`common/secrets.js`), `KeyClient.rotateKey` (`POST
   {vault}/keys/{name}/rotate`), and re-wraps every data key under the new
   version at once. Crypto User lacks the action; Crypto Officer has it with
-  delete and purge. Without it the daily `keys.kek-age` job (on by default
-  once #2342's 365 days lands) logged STS-KEYS-0219 every day once the key
-  was due. `false` withdraws it; set `STS_KEYS_KEK_MAX_AGE_DAYS=0` with it.
+  delete and purge. Without it the daily `keys.kek-age` job (365 days by
+  default since #2342) logged STS-KEYS-0219 every day once the key was due.
+  **Before rotating, the job reads the current version's `createdOn`**
+  (`getKey`, Crypto User's keys/read), so the rotation policy's yearly
+  version, another cell's rotation or an operator's restarts its clock
+  instead of being followed by a second one. `false` withdraws it; set `STS_KEYS_KEK_MAX_AGE_DAYS=0` with it.
 * **Rotation is a policy:** a new version a year after the last, each
   version expiring after two years, with notice 30 days before. The service
   re-wraps, at its next start, any data key wrapped under a version that is

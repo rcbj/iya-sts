@@ -91,7 +91,7 @@ run "the_kek_is_a_multi_region_key" {
     error_message = aws_kms_alias.kek.name
   }
   assert {
-    condition     = one([for st in data.aws_iam_policy_document.workload_boundary.statement : st.actions if st.sid == "RotateTheKeyEncryptionKey"]) == toset(["kms:RotateKeyOnDemand"])
-    error_message = "the workload boundary lets a task rotate the KEK, and nothing else by that statement"
+    condition     = one([for st in data.aws_iam_policy_document.workload_boundary.statement : st.actions if st.sid == "RotateTheKeyEncryptionKey"]) == toset(["kms:RotateKeyOnDemand", "kms:ListKeyRotations"])
+    error_message = "the workload boundary lets a task rotate the KEK and list its rotations, and nothing else by that statement"
   }
 }

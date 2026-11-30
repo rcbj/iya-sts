@@ -333,9 +333,12 @@ no IAM administration role, so `environment/` cannot make the grant:
   on the key. `keystore.rotateKek()` makes two calls for `gcp-kms`
   (`common/secrets.js`): `createCryptoKeyVersion`, then
   `updateCryptoKeyPrimaryVersion`; it then re-wraps every DEK under the new
-  primary at once. Without it the daily `keys.kek-age` job (on by default
-  once #2342's 365 days lands) logged STS-KEYS-0219 every day once the key
-  was due. Custom because no predefined role is narrower than
+  primary at once. Without it the daily `keys.kek-age` job (365 days by
+  default since #2342) logged STS-KEYS-0219 every day once the key was due.
+  **Before rotating, the job reads the primary version's `createTime`**
+  (`getCryptoKey`, which the viewer role above already allows), so a
+  rotation by `kek_rotation_period`, by another environment's nodes or by an
+  operator restarts its clock instead of being followed by a second one. Custom because no predefined role is narrower than
   `roles/cloudkms.admin`, which also destroys versions. **What
   `cryptoKeys.update` gives beyond the rotation**: the key's rotation period,
   labels and which existing version is primary. None disables or destroys a
