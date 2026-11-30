@@ -1,7 +1,7 @@
 ---
 title: "The certificate authority keys are made in the HSM when one is configured"
 kind: security
-issue: 2341
+issue: 2321
 ---
 When a hardware security module is configured (`keys.signingKeyToken`
 names a token and the keystore persists), every new Root, Intermediate and
