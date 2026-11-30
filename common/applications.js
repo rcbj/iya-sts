@@ -10318,6 +10318,14 @@ function register(clientId, registration, options) {
   const loaded = load(clientId);
   const record = loaded.record;
   const now = Date.now();
+  // AN ENTRY ONLY A SIGHTING MADE (ASVS 5.0.0 10.4.12): `seen()` files a
+  // client_id the moment a request names it — an OpenID Federation client's
+  // first authorization request does, before its automatic registration —
+  // and writes no `appRegisteredBy`. A registration turning that into a
+  // registered client is its creation for the response modes below; an
+  // entry an administrator, a seed or an earlier registration made is not.
+  const sightingOnly = loaded.known && !record.registered &&
+    !valuesOf(record.fields.appRegisteredBy).length;
   record.registered = true;
   // Only when nobody registered it first: an administrator's entry that later
   // registers through RFC 7591 was still put here by the administrator.
@@ -10345,7 +10353,7 @@ function register(clientId, registration, options) {
   if (registration.client_name) record.name = String(registration.client_name);
   applyRegistrationFields(record, registration,
                           (options || {}).softwareStatement,
-                          { created: !loaded.known });
+                          { created: !loaded.known || sightingOnly });
   const written = save(record);
   audit.audit({
     action: loaded.known ? 'application.update' : 'application.create',

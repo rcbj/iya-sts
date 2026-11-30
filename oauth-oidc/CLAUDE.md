@@ -3191,8 +3191,11 @@ Three ASVS 5.0.0 Level 3 items, each small, each argued where it sits.
   closed set of every mode `response_modes_supported`
   advertises with JARM on (`applications.js`'s `FLOW_RESPONSE_MODES`, held to
   `jarm.MODES` by `tests/oauth2_response_modes.js`). Checked in
-  `vetAuthorizationRequest()` just after the server-wide check, in every
-  mode: the mode judged is the one asked for or, with none, the response
+  `vetAuthorizationRequest()` LAST, below every other refusal there (it
+  was just after the server-wide mode check until the 10.4.12 review moved
+  it, so that a request an older check refuses — `0607`'s query for a
+  token, `0597`'s undeclared response type, the FAPI and RFC 9700 checks —
+  keeps exactly its old answer), in every mode: the mode judged is the one asked for or, with none, the response
   type's default (`query` for `code` and `none`, `fragment` otherwise), so a
   client listed for `form_post` cannot be answered in a query string by
   leaving the parameter out. Refused `unauthorized_client` at the redirect
@@ -3212,7 +3215,9 @@ Three ASVS 5.0.0 Level 3 items, each small, each argued where it sits.
   `sts_fapi2_message_signing.js` and `sts_fapi_advanced.js` do. What a
   derived list refuses is the OTHER family. Written by
   `applyRegistrationFields()` when a registration or a seed CREATES the
-  entry, and by `createApplication()` when the create declares response
+  entry (or turns one only `seen()` made into a registered client — an
+  OpenID Federation client's first request files it before its automatic
+  registration), and by `createApplication()` when the create declares response
   types and names no list. **A derived list follows its response types**
   (`followDerivedResponseModes()`: an RFC 7592 update, an administrator's
   `oauthResponseType` edit) only where it still equals the old types'

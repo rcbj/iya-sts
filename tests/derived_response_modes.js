@@ -21,10 +21,12 @@
 //      administrator's edit, the console's field-grid save); an edited list
 //      and an empty one do not.
 //   D. An entry with an empty list — every client stored before — is not
-//      restricted, and a registration it makes does not restrict it.
+//      restricted, and a registration it makes does not restrict it; one
+//      only a sighting made is given the list when it registers.
 //   E. At /oauth2/authorize: a derived `code` client is refused `fragment`
 //      (unauthorized_client, STS-OAUTH-1016) and allowed `query`,
-//      `form_post` and `jwt`; the seeded console is allowed every mode its
+//      `form_post` and `jwt`; a request an older check refuses (STS-OAUTH-0607,
+//      0597) keeps that answer; the seeded console is allowed every mode its
 //      runtime asks for and refused `form_post`; and the static surfaces'
 //      runtime asks for no mode outside the seeded list.
 // ===========================================================================
@@ -277,6 +279,15 @@ function childMain() {
          'D2. nor by a registration of an entry that already existed',
          JSON.stringify(modesOf('drm-none')));
 
+    applications.seen({ identifier: 'drm-seen', kind: 'oauth2-client',
+      protocol: 'OAuth 2.0', fields: { oauthClientId: 'drm-seen' } });
+    const sightedBefore = applications.allowedResponseModesOf('drm-seen');
+    applications.register('drm-seen', metadata(['code']));
+    note(sightedBefore === null && same(modesOf('drm-seen'), QUERY),
+         'D3. a registration turning a sighting into a registered client ' +
+         'is its creation: the derived list is stored',
+         JSON.stringify(modesOf('drm-seen')));
+
     // --- E. At the authorization endpoint ----------------------------------
     const challenge = stsCrypto.digest('sha256',
       Buffer.from('drm-verifier-' + 'v'.repeat(40), 'ascii'))
@@ -307,6 +318,32 @@ function childMain() {
            'E2. and allowed response_mode="' + mode + '"',
            r.status + ' ' + (r.location || r.text).slice(0, 200));
     }
+    // THE OLDER REFUSALS KEEP THEIR ANSWERS: the response-mode check is
+    // asked after every other one, so a request one of them refuses is
+    // answered exactly as before the list existed.
+    const told = function (one) {
+      const text = decodeURIComponent((one.location + ' ' + one.text)
+        .replace(/\+/g, ' '));
+      const m = /[?#&]error=([a-z_]+)/.exec(one.location);
+      return { error: m ? m[1] : '', text: text };
+    };
+    const hybridCb = 'https://drm-hybrid.example/cb';
+    r = await authorize('drm-hybrid', hybridCb, 'query', 'code id_token');
+    let answer = told(r);
+    note(answer.error === 'invalid_request' &&
+         !/oauthResponseMode/.test(answer.text) &&
+         r.location.indexOf(hybridCb + '#') === 0,
+         'E1a. a hybrid client asking response_mode=query is still ' +
+         'STS-OAUTH-0607\'s invalid_request, in the fragment, and not the ' +
+         'response-mode refusal', r.status + ' ' + answer.text.slice(0, 300));
+    r = await authorize('drm-code', codeCb, '', 'id_token');
+    answer = told(r);
+    note(answer.error === 'unauthorized_client' &&
+         /declares response_types/.test(answer.text) &&
+         !/oauthResponseMode/.test(answer.text),
+         'E1b. a code client asking response_type=id_token is still ' +
+         'STS-OAUTH-0597 (an undeclared response type), not the ' +
+         'response-mode refusal', r.status + ' ' + answer.text.slice(0, 300));
     r = await authorize('drm-none', 'https://drm-none.example/cb',
                         'fragment');
     note(!refusedHere(r) && r.status !== 0,
