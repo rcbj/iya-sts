@@ -12800,6 +12800,13 @@ const CODES = [
       '(oauth2.revokeOnAuthorizationChange, ASVS 5.0.0 8.3.2). The change ' +
       'stands; the tokens not revoked are accepted until they expire.',
     spec: 'none (recorded only)' },
+  { code: 'STS-OAUTH-1023',
+    summary: 'A slice of the tokens to revoke after a large authorization ' +
+      'change could not be claimed, because the claim store could not be ' +
+      'asked (the oauth2.authorization-revocation job, ASVS 5.0.0 8.3.2). ' +
+      'The pending change stays where it was, and the next run of the job ' +
+      'asks again.',
+    spec: 'none (recorded only)' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +

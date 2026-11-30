@@ -311,6 +311,14 @@
     "en": "b1ea77995ea52a10",
     "text": "发送所有到期的排队邮件——退避时间已过的重试、已失效的租约、重启后恢复的行——将超过 mail.retentionS 仍未完成的邮件转入死信，并移除超过该时间的已完成行。"
   },
+  "sched.jobs.oauth2.authorization-revocation.title": {
+    "en": "8e2a25c83653ab20",
+    "text": "授权变更后的令牌吊销"
+  },
+  "sched.jobs.oauth2.authorization-revocation.describe": {
+    "en": "697ea46953681d4a",
+    "text": "在写入本身已吊销第一批之后，逐批吊销被一次大规模授权变更拿走某项内容的人员和客户端的未过期令牌（oauth2.revokeOnAuthorizationChange）。每一批先被认领，游标以比较并交换的方式移动，因此某个节点未完成的变更会由任意节点上的下一次运行完成。在没有待处理内容的领域中关闭。"
+  },
   "sched.jobs.oauth2.backchannel-logout-sweep.title": {
     "en": "4cbeb4551a77fd01",
     "text": "反向通道注销清理"

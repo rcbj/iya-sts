@@ -15,7 +15,11 @@ refresh token went on minting more. The tokens are revoked as
 refresh grant refuses, and UserInfo, `/admin-api`, `/account-api` and
 `/report-api` refuse them; each change writes one audit row,
 `oauth2.authorization-change-revoked`, with the count. They are found through
-the token register's index, by person and by client, never by a walk. A JWT
+the token register's index, by person and by client, never by a walk. A
+change naming more than a hundred people revokes the first hundred at once and
+writes the rest down; the new cluster job `oauth2.authorization-revocation`
+finishes them a hundred at a time, on any node, and finishes a change a node
+stopped part-way through (`STS-OAUTH-1023` when it cannot claim a slice). A JWT
 access token a third party validates by its signature alone is not reached;
 the CAEP `token-claims-change` is still sent. The new setting
 `oauth2.revokeOnAuthorizationChange` (per realm) is `auto`: on in product

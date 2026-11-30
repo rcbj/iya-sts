@@ -17,9 +17,15 @@
 //      `revokeHeldBy()`, a client's through `revokeFiledUnder()` with its
 //      `c:` key and never `revokeWhere()` (no walk of the register); a
 //      group no claim carries revokes nothing; a change naming more than one
-//      slice of subjects revokes the first slice at once and the rest on
-//      later turns, with ONE audit row carrying the count when the last is
-//      done; a failure is logged and recorded, and the change stands.
+//      slice revokes the first slice inside the write and writes the rest
+//      down as a pending row (plain JSON, with a cursor) that the drain
+//      finishes, with ONE audit row carrying the count; a node that dies
+//      holding a slice's claim leaves the row, and another node finishes it
+//      once the claim lapses (rcbj on #2372); two nodes draining at once
+//      revoke each subject once; a cursor moved under a slice is never
+//      written back (compare and set); a claim store that cannot be asked
+//      is STS-OAUTH-1023 and the row stays; a failure is logged and
+//      recorded, and the change stands; the drain is a cluster realm job.
 //   3. THE SERVICE, in a child process on an ephemeral loopback port, with
 //      the setting `on` in development:
 //      a. a person taken off a role: their access token is inactive at
@@ -34,11 +40,16 @@
 //         (today's behaviour);
 //      e. the index paths: `revokeWhere()` and `revokeWhereAsync()` (the
 //         walks) are never called, `revokeHeldBy()` and `revokeFiledUnder()`
-//         are; and the audit row carries the count.
+//         are; and the audit row carries the count;
+//      f. the real pending store and claims: an instance with a slice of
+//         two revokes two people's tokens in the write, leaves three
+//         pending in `oauth2.authorizationRevocations`, and its drain
+//         revokes the rest.
 //
 // **MUTATION RECORD**: `noteRoleNarrowed()` not called from
-// `noteRoleChange()` turns 3a1-3a4, 3a6 and 3e red; the library's own
-// mutants are its fake-dependency checks (2a-2k).
+// `noteRoleChange()` turns 3a1-3a4, 3a6 and 3e red; the drain going on past
+// a slice it could not claim turns 2l, 2m, 2n and 2p red; the drain writing
+// its cursor without comparing it turns 2o red.
 //
 // **THE CHILD** for `tests/rfc7009_revocation.js`'s reason: loading the
 // protocol stack builds a certificate authority and registers every route
@@ -102,15 +113,58 @@ function setting(t) {
 // ---------------------------------------------------------------------------
 // 2. THE LIBRARY, OVER FAKE DEPENDENCIES.
 // ---------------------------------------------------------------------------
+// A pending store shared by every "node" a test makes, one Map per realm.
+function fakeRows() {
+  log.debug("Entering fakeRows().");
+  const realmMaps = new Map();
+  log.debug("Leaving fakeRows().");
+  return {
+    realmMap: function (realmId) {
+      const id = String(realmId || '');
+      if (!realmMaps.has(id)) {
+        realmMaps.set(id, new Map());
+      }
+      return realmMaps.get(id);
+    }
+  };
+}
+
+// The cluster's slice claims, on a clock the test moves: a value is held
+// until its lifetime lapses, as `cluster_claims.claim()` holds it.
+function fakeClaims() {
+  log.debug("Entering fakeClaims().");
+  const held = new Map();
+  const state = { now: 1000000, asked: [], down: false };
+  log.debug("Leaving fakeClaims().");
+  return {
+    state: state,
+    claim: function (opts) {
+      state.asked.push(String(opts.value));
+      if (state.down) {
+        return Promise.resolve({ ok: false, reason: 'store',
+                                 why: 'the claim store is down' });
+      }
+      const key = opts.scope + '|' + opts.realm + '|' + opts.value;
+      const until = held.get(key);
+      if (until && until > state.now) {
+        return Promise.resolve({ ok: false, reason: 'used' });
+      }
+      held.set(key, state.now + Number(opts.ttlMs));
+      return Promise.resolve({ ok: true, handle: { key: key } });
+    }
+  };
+}
+
 function fakeDeps(options) {
   log.debug("Entering fakeDeps().");
   const o = options || {};
-  const calls = { heldBy: [], filedUnder: [], walks: 0, audits: [],
-                  errors: [] };
-  const queue = [];
+  const calls = o.calls || { heldBy: [], filedUnder: [], walks: 0,
+                             audits: [], errors: [], registered: [] };
   const settings = Object.assign({
     'oauth2.revokeOnAuthorizationChange': 'on', 'groups.claim': true
   }, o.settings || {});
+  const claims = o.claims || fakeClaims();
+  let ids = 0;
   const deps = {
     log: { debug: function () {}, info: function () {},
            error: function (message) {
@@ -125,8 +179,8 @@ function fakeDeps(options) {
     mode: { revokesTokensOnAuthorizationChange: function () {
       return !!o.product;
     } },
-    realms: { current: function () {
-      return { id: '' };
+    realms: { DEFAULT_ID: 'default', currentId: function () {
+      return 'r832';
     }, run: function (realm, fn) {
       return fn();
     } },
@@ -139,6 +193,9 @@ function fakeDeps(options) {
           throw new Error('the store is down');
         }
         calls.heldBy.push({ name: name, kinds: kinds });
+        if (o.onRevoke) {
+          o.onRevoke(name);
+        }
         return 2;
       },
       revokeFiledUnder: function (keys, predicate) {
@@ -154,21 +211,47 @@ function fakeDeps(options) {
           ? String(record.client_id) : '';
       }
     },
-    later: function (fn) {
-      queue.push(fn);
-    }
+    rows: o.rows || fakeRows(),
+    claims: function () {
+      return claims;
+    },
+    scheduler: function () {
+      return {
+        job: function () {
+          return null;
+        },
+        register: function (spec) {
+          calls.registered.push(spec);
+        }
+      };
+    },
+    newId: function () {
+      ids++;
+      return (o.idPrefix || 'row-') + ids;
+    },
+    slice: o.slice || 100
   };
   log.debug("Leaving fakeDeps().");
-  return { deps: deps, calls: calls, queue: queue };
+  return { deps: deps, calls: calls, claims: claims };
 }
 
-function library(t) {
+function people(n, prefix) {
+  log.debug("Entering people().");
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    out.push({ username: (prefix || 'p') + i });
+  }
+  log.debug("Leaving people().");
+  return out;
+}
+
+async function library(t) {
   log.debug("Entering library().");
   t.log.info('=== 2. the library, over fake dependencies ===');
   const mod = require('../oauth-oidc/authorization_revocation');
   const Cls = mod.AuthorizationRevocation;
 
-  // 2a-2d. A role taken from two people, an application and a client.
+  // 2a-2e. A role taken from two people, an application and a client.
   let f = fakeDeps();
   let lib = new Cls(f.deps);
   let n = lib.authorizationNarrowed({ change: 'role', target: 'viewer',
@@ -211,8 +294,10 @@ function library(t) {
   t.check(n === 6 && f.calls.audits.length === 1 &&
           f.calls.audits[0].action === 'oauth2.authorization-change-revoked' &&
           f.calls.audits[0].detail.revoked === 6 &&
-          f.calls.audits[0].detail.subjects === 4,
-          '2e. one audit row for the change, carrying the count',
+          f.calls.audits[0].detail.subjects === 4 &&
+          f.deps.rows.realmMap('r832').size === 0,
+          '2e. one audit row for the change, carrying the count, and nothing ' +
+          'left pending',
           n + ' ' + JSON.stringify(f.calls.audits[0] || null));
 
   // 2f. off: nothing.
@@ -221,14 +306,12 @@ function library(t) {
   lib.authorizationNarrowed({ change: 'role', target: 'viewer',
     people: [{ username: 'alice' }] });
   lib.clientTokensNarrowed({ change: 'x', target: 'c', clients: ['c'],
-                             match: function () {
-                               return true;
-                             } });
+                             test: { kind: 'scope', scope: 'write' } });
   t.check(!f.calls.heldBy.length && !f.calls.filedUnder.length &&
           !f.calls.audits.length,
           '2f. auto in development revokes and records nothing');
 
-  // 2g. a group no claim carries.
+  // 2g-2h. a group no claim carries.
   f = fakeDeps({ settings: { 'groups.claim': false } });
   lib = new Cls(f.deps);
   lib.authorizationNarrowed({ change: 'group', target: 'cn=g',
@@ -241,65 +324,185 @@ function library(t) {
   t.equal(f.calls.heldBy.length, 1,
           '2h. the same group named by a role revokes its leaver\'s tokens');
 
-  // 2i. the client test applications.js hands.
+  // 2i. the tests applications.js hands, as plain JSON.
   f = fakeDeps();
   lib = new Cls(f.deps);
   lib.clientTokensNarrowed({ change: 'oauthDelegatedPermission remove',
     target: 'web-app', clients: ['web-app', 'other-app'],
-    match: function (record) {
-      return /write/.test(record.scope);
-    } });
+    test: { kind: 'permission', base: 'https://api.example/',
+            name: 'write', id: 'https://api.example/write' } });
   const pick = f.calls.filedUnder[0] && f.calls.filedUnder[0].predicate;
+  const scoped = lib.predicateOf({ kind: 'scope', scope: 'admin:read' },
+                                 'web-app');
   t.check(f.calls.filedUnder.length === 2 && pick &&
-          pick({ kind: 'access_token', client_id: 'web-app',
-                 scope: 'write' }) &&
-          !pick({ kind: 'access_token', client_id: 'web-app',
-                  scope: 'read' }) &&
-          !pick({ kind: 'id_token', client_id: 'web-app', scope: 'write' }),
-          '2i. a permission taken from clients: each client\'s c: row, only ' +
-          'the tokens the test picks, never an ID Token');
+          pick({ kind: 'access_token', client_id: 'web-app', scope: 'write',
+                 audience: 'https://api.example/' }) &&
+          !pick({ kind: 'access_token', client_id: 'web-app', scope: 'write',
+                  audience: 'https://other.example/' }) &&
+          !pick({ kind: 'access_token', client_id: 'web-app', scope: 'read',
+                  audience: 'https://api.example/' }) &&
+          pick({ kind: 'refresh_token', client_id: 'web-app',
+                 scope: 'openid https://api.example/write' }) &&
+          !pick({ kind: 'id_token', client_id: 'web-app', scope: 'write',
+                  audience: 'https://api.example/' }) &&
+          scoped({ kind: 'access_token', client_id: 'web-app',
+                   scope: 'openid admin:read' }) &&
+          !scoped({ kind: 'access_token', client_id: 'web-app',
+                    scope: 'openid' }),
+          '2i. a permission or scope taken from clients: each client\'s c: ' +
+          'row, only the tokens the test picks, never an ID Token');
 
-  // 2j. slices.
-  f = fakeDeps();
+  // 2j. a large change: the first slice in the write, the rest a pending
+  // row the drain finishes, one audit row at the end.
+  f = fakeDeps({ slice: 10 });
   lib = new Cls(f.deps);
-  const many = [];
-  for (let i = 0; i < mod.SLICE * 2 + 5; i++) {
-    many.push({ username: 'p' + i });
-  }
   n = lib.authorizationNarrowed({ change: 'role', target: 'big',
-                                  people: many });
-  const now = f.calls.heldBy.length;
-  const audited = f.calls.audits.length;
-  const done = lib.settled();
-  while (f.queue.length) {
-    f.queue.shift()();
-  }
-  t.check(now === mod.SLICE && n === mod.SLICE * 2 && audited === 0 &&
-          f.calls.heldBy.length === many.length &&
+                                  people: people(25) });
+  const store = f.deps.rows.realmMap('r832');
+  const row = Array.from(store.values())[0];
+  t.check(n === 20 && f.calls.heldBy.length === 10 && store.size === 1 &&
+          row && row.cursor === 10 && row.units.length === 25 &&
+          JSON.parse(JSON.stringify(row)).units[24].person === 'p24' &&
+          f.calls.audits.length === 0 && lib.pendingIn('r832') === 1,
+          '2j. a change past one slice: the first slice inside the write, ' +
+          'the rest written down as plain JSON with its cursor, no audit yet',
+          n + ' ' + f.calls.heldBy.length + ' ' + JSON.stringify(row || null)
+            .slice(0, 160));
+  let out = await lib.drain('r832');
+  t.check(out.finished === 1 && out.slices === 2 &&
+          f.calls.heldBy.length === 25 && store.size === 0 &&
           f.calls.audits.length === 1 &&
-          f.calls.audits[0].detail.subjects === many.length &&
-          f.calls.audits[0].detail.revoked === many.length * 2,
-          '2j. a large change: the first slice inside the write, the rest ' +
-          'on later turns, one audit row with the whole count',
-          now + ' ' + n + ' ' + audited + ' ' + f.calls.heldBy.length + ' ' +
+          f.calls.audits[0].detail.subjects === 25 &&
+          f.calls.audits[0].detail.revoked === 50,
+          '2k. the drain finishes it a slice at a time, removes the row and ' +
+          'writes ONE audit row with the whole count',
+          JSON.stringify(out) + ' ' +
           JSON.stringify(f.calls.audits[0] && f.calls.audits[0].detail));
 
-  // 2k. a failure.
+  // 2l. a node dies mid-way: it claimed the slice at cursor 10 and never
+  // moved the cursor. Another node's run meets the claim and waits; once
+  // the claim lapses, the next run finishes the change.
+  const shared = { rows: fakeRows(), claims: fakeClaims() };
+  const a = fakeDeps({ slice: 10, rows: shared.rows, claims: shared.claims,
+                       idPrefix: 'a-' });
+  const libA = new Cls(a.deps);
+  libA.authorizationNarrowed({ change: 'role', target: 'crash',
+                               people: people(30, 'c') });
+  const crashed = Array.from(shared.rows.realmMap('r832').values())[0];
+  await shared.claims.claim({ scope: mod.SLICE_SCOPE, realm: 'r832',
+                              value: crashed.id + '|10',
+                              ttlMs: mod.SLICE_CLAIM_MS });
+  const b = fakeDeps({ slice: 10, rows: shared.rows, claims: shared.claims,
+                       idPrefix: 'b-' });
+  const libB = new Cls(b.deps);
+  out = await libB.drain('r832');
+  const still = shared.rows.realmMap('r832').get(crashed.id);
+  t.check(out.waiting === 1 && out.slices === 0 && still &&
+          still.cursor === 10 && b.calls.heldBy.length === 0,
+          '2l. a slice a dead node claimed is not done again while its claim ' +
+          'holds: the run waits and the row stays',
+          JSON.stringify(out));
+  shared.claims.state.now += mod.SLICE_CLAIM_MS + 1;
+  out = await libB.drain('r832');
+  t.check(out.finished === 1 &&
+          b.calls.heldBy.length === 20 &&
+          shared.rows.realmMap('r832').size === 0 &&
+          b.calls.audits.length === 1 &&
+          b.calls.audits[0].detail.subjects === 30,
+          '2m. once the claim lapses another node finishes the change from ' +
+          'the cursor, and writes the audit row',
+          JSON.stringify(out) + ' ' + b.calls.heldBy.length);
+
+  // 2n. two nodes drain one realm at once: every subject is revoked once,
+  // one audit row.
+  const twin = { rows: fakeRows(), claims: fakeClaims(),
+                 calls: { heldBy: [], filedUnder: [], walks: 0, audits: [],
+                          errors: [], registered: [] } };
+  const one = fakeDeps({ slice: 10, rows: twin.rows, claims: twin.claims,
+                         calls: twin.calls, idPrefix: 'x-' });
+  const two = fakeDeps({ slice: 10, rows: twin.rows, claims: twin.claims,
+                         calls: twin.calls });
+  new Cls(one.deps).authorizationNarrowed({ change: 'role', target: 'twin',
+    people: people(55, 't') });
+  await Promise.all([new Cls(one.deps).drain('r832'),
+                     new Cls(two.deps).drain('r832')]);
+  const names = twin.calls.heldBy.map(function (x) {
+    return x.name;
+  });
+  t.check(names.length === 55 && new Set(names).size === 55 &&
+          twin.rows.realmMap('r832').size === 0 &&
+          twin.calls.audits.length === 1,
+          '2n. two nodes draining at once revoke each subject once and ' +
+          'write one audit row (the slice claims)',
+          names.length + ' ' + new Set(names).size + ' ' +
+          twin.calls.audits.length);
+
+  // 2o. COMPARE AND SET: the cursor moved under a slice (another node
+  // advanced it) is not written back.
+  const cas = { rows: fakeRows() };
+  let mover = null;
+  const c = fakeDeps({ slice: 10, rows: cas.rows, onRevoke: function () {
+    if (mover) {
+      const m = cas.rows.realmMap('r832');
+      const r = m.get(mover);
+      if (r && r.cursor === 10) {
+        m.set(mover, Object.assign({}, r, { cursor: 30 }));
+      }
+    }
+  } });
+  const libC = new Cls(c.deps);
+  mover = null;
+  libC.authorizationNarrowed({ change: 'role', target: 'cas',
+                               people: people(40, 'k') });
+  mover = Array.from(cas.rows.realmMap('r832').values())[0].id;
+  await libC.drain('r832');
+  const casRow = cas.rows.realmMap('r832').get(mover);
+  t.check(casRow && casRow.cursor === 30,
+          '2o. a cursor another node moved during the slice is left where ' +
+          'it moved it, never written back',
+          JSON.stringify(casRow && casRow.cursor));
+
+  // 2p. the claim store down: STS-OAUTH-1023, the row stays.
+  const down = fakeDeps({ slice: 5 });
+  const libD = new Cls(down.deps);
+  libD.authorizationNarrowed({ change: 'role', target: 'down',
+                               people: people(8, 'd') });
+  down.claims.state.down = true;
+  out = await libD.drain('r832');
+  t.check(out.failed === 1 && down.deps.rows.realmMap('r832').size === 1 &&
+          down.calls.errors.some(function (x) {
+            return /STS-OAUTH-1023/.test(x);
+          }),
+          '2p. a claim store that cannot be asked is STS-OAUTH-1023 and the ' +
+          'change stays for the next run', JSON.stringify(out));
+
+  // 2q. a failure inside a slice.
   f = fakeDeps({ throwFor: 'bob' });
   lib = new Cls(f.deps);
   lib.authorizationNarrowed({ change: 'role', target: 'viewer',
     people: [{ username: 'alice' }, { username: 'bob' },
              { username: 'carol' }] });
   t.check(f.calls.heldBy.length === 2 &&
-          f.calls.errors.some(function (one) {
-            return /STS-OAUTH-1022/.test(one);
+          f.calls.errors.some(function (x) {
+            return /STS-OAUTH-1022/.test(x);
           }) && f.calls.audits[0] &&
           f.calls.audits[0].errorCode === 'STS-OAUTH-1022',
-          '2k. a subject that cannot be revoked is logged and recorded under ' +
+          '2q. a subject that cannot be revoked is logged and recorded under ' +
           'STS-OAUTH-1022, and the others are still revoked',
           JSON.stringify(f.calls.errors));
+
+  // 2r. the job.
+  f = fakeDeps();
+  lib = new Cls(f.deps);
+  lib.registerJob();
+  const spec = f.calls.registered[0];
+  t.check(spec && spec.id === mod.DRAIN_JOB && spec.kind === 'cluster' &&
+          spec.scope === 'realm' && typeof spec.run === 'function' &&
+          /nothing is waiting/.test(spec.off('r832')),
+          '2r. the drain is a cluster job per realm, off where nothing waits',
+          JSON.stringify(spec && { id: spec.id, kind: spec.kind,
+                                   scope: spec.scope }));
   log.debug("Leaving library().");
-  return done;
 }
 
 // ---------------------------------------------------------------------------
@@ -556,7 +759,38 @@ function childMain() {
          '3e. found through the index: revokeHeldBy() and ' +
          'revokeFiledUnder(), and no walk of the register',
          JSON.stringify(counted));
-    await revocation.settled();
+
+    // --- f. the real pending store and the real claims -------------------
+    const small = new revocation.AuthorizationRevocation(Object.assign(
+      revocation.AuthorizationRevocation.defaultDeps(), { slice: 2 }));
+    const five = ['r832-g0', 'r832-g1', 'r832-g2', 'r832-g3', 'r832-g4'];
+    const sliced = [];
+    for (const name of five) {
+      ldap.createUser(name, { invent: false });
+      sliced.push(await grant(name));
+    }
+    small.authorizationNarrowed({ change: 'role', target: 'r832-slices',
+      people: five.map(function (name) {
+        return { username: name };
+      }), why: 'a test of the pending store' });
+    const afterWrite = [];
+    for (const one of sliced) {
+      afterWrite.push(await active(one.access_token));
+    }
+    note(afterWrite.join(',') === 'false,false,true,true,true' &&
+         small.pendingIn('') === 1,
+         '3f1. a slice of two: two people\'s tokens revoked in the write, ' +
+         'the other three pending in the store', afterWrite.join(',') +
+         ' pending ' + small.pendingIn(''));
+    const drained = await small.drain('');
+    const afterDrain = [];
+    for (const one of sliced) {
+      afterDrain.push(await active(one.access_token));
+    }
+    note(afterDrain.join(',') === 'false,false,false,false,false' &&
+         drained.finished === 1 && small.pendingIn('') === 0,
+         '3f2. the drain revokes the rest, claiming each slice, and the row ' +
+         'is gone', afterDrain.join(',') + ' ' + JSON.stringify(drained));
 
     server.close();
     require('fs').writeFileSync(OUT, JSON.stringify(findings));

@@ -45,15 +45,35 @@
 // from the application listing's `byDelegatedPermission` index. So the cost
 // of a change is the affected subjects' own tokens, never the register.
 //
-// **BOUNDED, AND EFFECTIVE AT ONCE.** The first `SLICE` subjects of a change
-// are revoked inside the write, before the console or the API answers it —
-// a person taken off a role is refused by `/admin-api` on their very next
-// request. A change naming more (a role held by a large group) revokes the
-// rest a slice per turn of the event loop (`setImmediate`), so the process
-// keeps answering; that is one operation's slicing, as the CAEP claims
-// fan-out slices its holders, and not periodic work. A process that dies
-// mid-way leaves the rest to expire as before; the audit row of a change
-// is written when its last slice is done.
+// **THE FIRST SLICE AT ONCE, THE REST A DURABLE JOB (rcbj on #2372).** The
+// first `SLICE` subjects of a change are revoked inside the write, before the
+// console or the API answers it — a person taken off a role is refused by
+// `/admin-api` on their very next request. A change naming more (a role held
+// by a large group) writes the rest down as a PENDING ROW in
+// `oauth2.authorizationRevocations` — the change, every subject left (a
+// person's name, or a client with the test its tokens are held to, all plain
+// JSON) and a CURSOR — and the cluster job `oauth2.authorization-revocation`
+// (a realm job on `cluster/scheduler.ts`) drains it a slice per step. The row
+// is in the store, so a process that dies mid-way leaves it for the next run
+// on any node. Three things keep two nodes from double-draining or losing a
+// slice:
+//
+//   * the scheduler runs one run of the job per realm at a time (its run
+//     claim and its exclusive claim);
+//   * each slice is CLAIMED (`cluster/cluster_claims.js`, scope
+//     `oauth2.authorization-revocation`, value `<row>|<cursor>`) before it is
+//     revoked, so a node whose run claim lapsed while it worked meets `used`
+//     and stops rather than doing the slice again; the claim LAPSES after
+//     `SLICE_CLAIM_MS`, so a slice a dead node claimed and never finished is
+//     done by the next run once it has;
+//   * the cursor is moved by COMPARE AND SET: the row is read again after
+//     the slice and written only when its cursor is still the one the slice
+//     began at, so a node that lost its place never moves the cursor back.
+//
+// Revoking twice is harmless (`stats.revoke()` answers false for a jti already
+// revoked), so a slice done again after a crash costs time and nothing else.
+// The audit row of a change is written when its last slice is done, by
+// whichever process did it.
 //
 // **THE ONE REVOCATION SET.** Every token is revoked through
 // `stats.revoke()`, the set `/oauth2/revoke` writes and that introspection
@@ -76,7 +96,9 @@
 // role naming the group) revokes nothing: no token carries it.
 //
 // **IT NEVER FAILS THE WRITE.** A failure is logged (`STS-OAUTH-1022`) and
-// the write stands; the callers wrap the call too.
+// the write stands; the callers wrap the call too. A slice the drain cannot
+// claim because the claim store cannot be asked is `STS-OAUTH-1023`: the row
+// stays, and the next run asks again.
 // ---------------------------------------------------------------------------
 
 import helpers = require('../common/helpers');
@@ -87,16 +109,36 @@ import realms = require('../common/realms');
 import serviceMode = require('../common/mode');
 import audit = require('../common/audit');
 import stats = require('../common/admin_stats');
+import stsCrypto = require('../common/crypto');
 
 type Json = any;
 
-// The subjects of one change revoked in one turn of the event loop.
+// The subjects of one change revoked in one step: inside the write, and per
+// slice of the drain.
 const SLICE = 100;
 
 // The token kinds a person's authorization rides on: the two OAuth halves of
 // a grant and GNAP's access token. An ID Token is not a credential any
 // resource server here accepts.
 const KINDS = ['access_token', 'refresh_token', 'gnap_access_token'];
+
+// The job that drains what a change left, and the claim scope of a slice.
+const DRAIN_JOB = 'oauth2.authorization-revocation';
+const SLICE_SCOPE = 'oauth2.authorization-revocation';
+
+// How long a claimed slice is held: longer than a slice takes (a hundred
+// subjects' index rows), short enough that a node that died holding one
+// costs the change two minutes.
+const SLICE_CLAIM_MS = 2 * 60 * 1000;
+
+// How often a realm's pending rows are looked at. The job is off in a realm
+// with none, so this costs a map's size per realm per tick.
+const DRAIN_EVERY_MS = 5000;
+
+// The persisted store of pending changes (per realm, at the declaration).
+// Keyed by a random id, never written again once deleted.
+const pendingRows = realms.map({ persist: 'oauth2.authorizationRevocations',
+                                 tombstone: true });
 
 interface Person {
   dn?: string;
@@ -116,6 +158,18 @@ interface Narrowed {
   rolesMoved?: boolean;
 }
 
+// Which of a client's tokens carry what was taken: plain JSON, because a
+// pending row keeps it. `own` is an application's own (client_credentials)
+// tokens, `people` the tokens people were issued through the client, and the
+// other two the tokens carrying a permission or a scope.
+interface TokenTest {
+  kind: 'own' | 'people' | 'permission' | 'scope';
+  base?: string;
+  name?: string;
+  id?: string;
+  scope?: string;
+}
+
 // What `applications.js` hands `clientTokensNarrowed()`.
 interface ClientNarrowed {
   change: string;
@@ -123,14 +177,36 @@ interface ClientNarrowed {
   why?: string;
   actor?: string;
   clients: string[];
-  match(record: Json): boolean;
+  test: TokenTest;
 }
 
 // One subject of a change: a person's tokens, or a client's filed under it.
 interface Unit {
   person?: string;
   client?: string;
-  match?(record: Json): boolean;
+  test?: TokenTest;
+}
+
+// A change written down for the drain.
+interface PendingRow {
+  id: string;
+  change: string;
+  target: string;
+  why: string;
+  actor: string;
+  units: Unit[];
+  cursor: number;
+  revoked: number;
+  failed: string;
+  createdAt: number;
+}
+
+interface PendingStore {
+  realmMap(realmId: string): Map<string, Json>;
+}
+
+interface ClaimLike {
+  claim(opts: Json): Promise<Json>;
 }
 
 interface AuthorizationRevocationDeps {
@@ -143,7 +219,8 @@ interface AuthorizationRevocationDeps {
   config: { value(key: string): unknown };
   mode: { revokesTokensOnAuthorizationChange(): boolean };
   realms: {
-    current(): unknown;
+    DEFAULT_ID: string;
+    currentId(): string;
     run(realm: unknown, fn: () => unknown): unknown;
   };
   audit: { audit(event: Json): unknown };
@@ -154,8 +231,13 @@ interface AuthorizationRevocationDeps {
                      via: string, how: Json): number;
     applicationOfToken(record: Json): string;
   };
-  // Hands a slice to a later turn of the event loop.
-  later(fn: () => void): void;
+  // The pending store, the slice claims, the scheduler and a row id.
+  rows: PendingStore;
+  claims(): ClaimLike;
+  scheduler(): Json;
+  newId(): string;
+  // How many subjects one step revokes; `SLICE` but for a test.
+  slice: number;
 }
 
 /**
@@ -164,7 +246,6 @@ interface AuthorizationRevocationDeps {
  */
 class AuthorizationRevocation {
   private readonly deps: AuthorizationRevocationDeps;
-  private pending: Promise<void>[] = [];
 
   constructor(deps: AuthorizationRevocationDeps) {
     deps.log.debug("Entering AuthorizationRevocation.constructor().");
@@ -195,14 +276,14 @@ class AuthorizationRevocation {
    * tokens of whoever signed in through them) that lost it.
    *
    * @param notice - who lost what, from `ldap/ldap_server.js`
-   * @returns how many tokens were revoked in this turn
+   * @returns how many tokens were revoked inside the write
    */
   authorizationNarrowed(notice: Narrowed): number {
     const { log, realms: realmTable, config: settings } = this.deps;
     log.debug("Entering AuthorizationRevocation.authorizationNarrowed(). " +
               notice.change + ' ' + notice.target);
     const self = this;
-    const realm = notice.realm || realmTable.current();
+    const realm = notice.realm || realmTable.currentId();
     const counted = realmTable.run(realm, function () {
       if (!self.enabled()) {
         return -1;
@@ -220,19 +301,13 @@ class AuthorizationRevocation {
         }
       });
       (notice.applications || []).forEach(function (identifier) {
-        const app = String(identifier);
-        units.push({ client: app, match: function (record: Json): boolean {
-          return self.deps.stats.applicationOfToken(record) === app;
-        } });
+        units.push({ client: String(identifier), test: { kind: 'own' } });
       });
       (notice.conferrers || []).forEach(function (clientId) {
-        units.push({ client: String(clientId),
-                     match: function (record: Json): boolean {
-                       return !self.deps.stats.applicationOfToken(record);
-                     } });
+        units.push({ client: String(clientId), test: { kind: 'people' } });
       });
-      return self.run(realm, notice.change, notice.target,
-                      notice.actor || '', notice.why || '', units);
+      return self.start(notice.change, notice.target, notice.actor || '',
+                        notice.why || '', units);
     }) as number;
     log.debug("Leaving AuthorizationRevocation.authorizationNarrowed(). " +
               (counted === -1 ? 'Off in this realm.'
@@ -243,13 +318,13 @@ class AuthorizationRevocation {
 
   /**
    * A permission or a scope taken from clients: the tokens filed under each
-   * client that the caller's test picks.
+   * client that the test picks.
    *
    * @param notice - the clients and the test, from `common/applications.js`
-   * @returns how many tokens were revoked in this turn
+   * @returns how many tokens were revoked inside the write
    */
   clientTokensNarrowed(notice: ClientNarrowed): number {
-    const { log, realms: realmTable } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering AuthorizationRevocation.clientTokensNarrowed(). " +
               notice.change + ' ' + notice.target);
     if (!this.enabled()) {
@@ -257,20 +332,63 @@ class AuthorizationRevocation {
                 "Off in this realm.");
       return 0;
     }
-    const match = notice.match;
+    const test = notice.test;
     const units: Unit[] = (notice.clients || []).map(function (clientId) {
-      return { client: String(clientId), match: match };
+      return { client: String(clientId), test: test };
     });
-    const count = this.run(realmTable.current(), notice.change,
-                           notice.target, notice.actor || '',
-                           notice.why || '', units);
+    const count = this.start(notice.change, notice.target,
+                             notice.actor || '', notice.why || '', units);
     log.debug("Leaving AuthorizationRevocation.clientTokensNarrowed(). " +
               count + " token(s) now.");
     return count;
   }
 
+  /**
+   * The test of one token record that a client's unit is held to.
+   *
+   * @param test - the unit's test
+   * @param clientId - the client the record is filed under
+   * @returns the predicate
+   */
+  predicateOf(test: TokenTest | undefined,
+              clientId: string): (record: Json) => boolean {
+    const { log, stats: register } = this.deps;
+    log.debug("Entering AuthorizationRevocation.predicateOf(). " +
+              (test ? test.kind : 'none'));
+    const words = function (text: unknown): string[] {
+      return String(text || '').split(/\s+/);
+    };
+    const t: TokenTest = test || { kind: 'people' };
+    log.debug("Leaving AuthorizationRevocation.predicateOf().");
+    return function (record: Json): boolean {
+      if (KINDS.indexOf(String(record.kind)) < 0 ||
+          String(record.client_id || '') !== clientId) {
+        return false;
+      }
+      if (t.kind === 'own') {
+        return register.applicationOfToken(record) === clientId;
+      }
+      if (t.kind === 'people') {
+        return !register.applicationOfToken(record);
+      }
+      if (t.kind === 'scope') {
+        return words(record.scope).indexOf(String(t.scope)) >= 0;
+      }
+      // A permission: an access token audienced to the base carrying the
+      // name, or a refresh token whose scope names the permission by its
+      // identifier or its name (the conservative reading).
+      const scope = words(record.scope);
+      const named = scope.indexOf(String(t.name)) >= 0 ||
+                    scope.indexOf(String(t.id)) >= 0;
+      if (record.kind === 'refresh_token') {
+        return named;
+      }
+      return named && words(record.audience).indexOf(String(t.base)) >= 0;
+    };
+  }
+
   // One subject's tokens: a person's through the person's index rows, a
-  // client's through its `c:` row, each by the kinds a grant rides on.
+  // client's through its `c:` row.
   private revokeUnit(unit: Unit, via: string, how: Json): number {
     const { log, stats: register } = this.deps;
     log.debug("Entering AuthorizationRevocation.revokeUnit().");
@@ -278,90 +396,81 @@ class AuthorizationRevocation {
     if (unit.person) {
       count = register.revokeHeldBy(unit.person, KINDS, via, how);
     } else if (unit.client) {
-      const match = unit.match || function (): boolean {
-        return true;
-      };
       count = register.revokeFiledUnder(['c:' + unit.client],
-        function (record: Json): boolean {
-          return KINDS.indexOf(String(record.kind)) >= 0 &&
-                 String(record.client_id || '') === unit.client &&
-                 match(record);
-        }, via, how);
+        this.predicateOf(unit.test, unit.client), via, how);
     }
     log.debug("Leaving AuthorizationRevocation.revokeUnit(). " + count);
     return count;
   }
 
-  // The change's subjects, SLICE at a time: the first slice now, inside the
-  // write, the rest on later turns of the event loop; one audit row when the
-  // last is done. Answers what the first slice revoked.
-  private run(realm: unknown, change: string, target: string, actor: string,
-              why: string, units: Unit[]): number {
-    const { log, errorCodes: codes, realms: realmTable } = this.deps;
-    log.debug("Entering AuthorizationRevocation.run(). " + units.length +
-              " subject(s).");
+  // A slice of units, each revoked on its own: a subject that cannot be is
+  // logged and the others go on.
+  private revokeSlice(units: Unit[], why: string):
+      { revoked: number; failed: string } {
+    const { log, errorCodes: codes } = this.deps;
+    log.debug("Entering AuthorizationRevocation.revokeSlice(). " +
+              units.length);
     const self = this;
+    const via = 'an authorization taken away (' + why + ')';
+    const how = { initiatingEntity: 'admin' };
+    let revoked = 0;
+    let failed = '';
+    units.forEach(function (unit) {
+      try {
+        revoked += self.revokeUnit(unit, via, how);
+      } catch (e: any) {
+        log.debug("Caught in AuthorizationRevocation.revokeSlice(): " +
+                  ((e && e.message) || e));
+        failed = String((e && e.message) || e);
+        log.error(codes.tag('STS-OAUTH-1022') + 'oauth2: the tokens of ' +
+                  (unit.person || unit.client) + ' could not be revoked ' +
+                  'after ' + via + '; the change stands: ' + failed);
+      }
+    });
+    log.debug("Leaving AuthorizationRevocation.revokeSlice(). " + revoked);
+    return { revoked: revoked, failed: failed };
+  }
+
+  // A change: the first slice now, inside the write; the rest written down
+  // for the drain, in the ambient realm. Answers what the first slice
+  // revoked.
+  private start(change: string, target: string, actor: string, why: string,
+                units: Unit[]): number {
+    const { log, errorCodes: codes, realms: realmTable } = this.deps;
+    log.debug("Entering AuthorizationRevocation.start(). " + units.length +
+              " subject(s).");
     if (!units.length) {
-      log.debug("Leaving AuthorizationRevocation.run(). Nobody.");
+      log.debug("Leaving AuthorizationRevocation.start(). Nobody.");
       return 0;
     }
-    const via = 'an authorization taken away (' + (why || change) + ')';
-    const how = { initiatingEntity: 'admin' };
-    let total = 0;
-    let failed = '';
-    const slice = function (from: number): number {
-      log.debug("Entering slice(). " + from);
-      let here = 0;
-      units.slice(from, from + SLICE).forEach(function (unit) {
-        try {
-          here += self.revokeUnit(unit, via, how);
-        } catch (e: any) {
-          log.debug("Caught in slice(): " + ((e && e.message) || e));
-          failed = String((e && e.message) || e);
-          log.error(codes.tag('STS-OAUTH-1022') + 'oauth2: the tokens of ' +
-                    (unit.person || unit.client) + ' could not be revoked ' +
-                    'after ' + via + '; the change stands: ' + failed);
-        }
-      });
-      total += here;
-      log.debug("Leaving slice(). " + here);
-      return here;
-    };
-    const first = slice(0);
-    if (units.length <= SLICE) {
-      this.record(change, target, actor, why, units.length, total, failed);
-      log.debug("Leaving AuthorizationRevocation.run(). " + first);
-      return first;
+    const size = this.deps.slice;
+    const first = this.revokeSlice(units.slice(0, size), why || change);
+    if (units.length <= size) {
+      this.record(change, target, actor, why, units.length, first.revoked,
+                  first.failed);
+      log.debug("Leaving AuthorizationRevocation.start(). " + first.revoked);
+      return first.revoked;
     }
-    const done = new Promise<void>(function (resolve) {
-      const next = function (from: number): void {
-        self.deps.later(function () {
-          realmTable.run(realm, function () {
-            slice(from);
-            if (from + SLICE < units.length) {
-              next(from + SLICE);
-              return;
-            }
-            self.record(change, target, actor, why, units.length, total,
-                        failed);
-            resolve();
-          });
-        });
-      };
-      next(SLICE);
-    });
-    this.pending.push(done);
-    done.then(function () {
-      self.pending = self.pending.filter(function (one) {
-        return one !== done;
-      });
-    }, function (e: any) {
-      log.debug("Caught in AuthorizationRevocation.run(): " +
+    const row: PendingRow = {
+      id: this.deps.newId(), change: change, target: target,
+      why: why, actor: actor, units: units, cursor: size,
+      revoked: first.revoked, failed: first.failed, createdAt: Date.now()
+    };
+    try {
+      this.deps.rows.realmMap(this.partition(realmTable.currentId()))
+        .set(row.id, row);
+    } catch (e: any) {
+      log.debug("Caught in AuthorizationRevocation.start(): " +
                 ((e && e.message) || e));
-    });
-    log.debug("Leaving AuthorizationRevocation.run(). " + first +
-              " now, the rest in slices.");
-    return first;
+      log.error(codes.tag('STS-OAUTH-1022') + 'oauth2: the ' +
+                (units.length - size) + ' subject(s) left after ' +
+                (why || change) + ' could not be written down for the ' +
+                'drain, and keep their tokens until they expire: ' +
+                ((e && e.message) || e));
+    }
+    log.debug("Leaving AuthorizationRevocation.start(). " + first.revoked +
+              " now, " + (units.length - size) + " subject(s) pending.");
+    return first.revoked;
   }
 
   // One audit row per change, with its count.
@@ -382,19 +491,158 @@ class AuthorizationRevocation {
     log.debug("Leaving AuthorizationRevocation.record().");
   }
 
-  /**
-   * Waits until every change's later slices are done (for a test).
-   *
-   * @returns a promise that settles when nothing is pending
-   */
-  settled(): Promise<void> {
+  // A realm's partition id: the default realm is `realms.DEFAULT_ID`,
+  // however a caller spelt it (`realmMap('')` names no partition).
+  private partition(realmId: string): string {
     const { log } = this.deps;
-    log.debug("Entering AuthorizationRevocation.settled().");
-    const held = this.pending.slice();
-    log.debug("Leaving AuthorizationRevocation.settled(). " + held.length);
-    return Promise.all(held).then(function () {
-      return undefined;
+    log.debug("Entering AuthorizationRevocation.partition().");
+    const id = String(realmId || '') || this.deps.realms.DEFAULT_ID;
+    log.debug("Leaving AuthorizationRevocation.partition(). " + id);
+    return id;
+  }
+
+  /**
+   * How many changes are waiting in a realm.
+   *
+   * @param realmId - the realm
+   * @returns the count
+   */
+  pendingIn(realmId: string): number {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationRevocation.pendingIn().");
+    const n = this.deps.rows.realmMap(this.partition(realmId)).size;
+    log.debug("Leaving AuthorizationRevocation.pendingIn(). " + n);
+    return n;
+  }
+
+  /**
+   * Drains a realm's pending changes a slice at a time: the job's body.
+   * Each slice is claimed first and the cursor moved by compare and set.
+   *
+   * @param realmId - the realm
+   * @param ctx - the run's context (`stillOwner()`), or none
+   * @returns a promise of `{ changes, slices, revoked, finished, waiting }`
+   */
+  async drain(realmId: string, ctx?: Json): Promise<Json> {
+    const { log, errorCodes: codes, realms: realmTable } = this.deps;
+    log.debug("Entering AuthorizationRevocation.drain(). " + realmId);
+    const self = this;
+    const realm = this.partition(realmId);
+    const store = this.deps.rows.realmMap(realm);
+    const out = { changes: 0, slices: 0, revoked: 0, finished: 0,
+                  waiting: 0, failed: 0 };
+    const ids = Array.from(store.values()).sort(function (a: Json, b: Json) {
+      return Number(a.createdAt) - Number(b.createdAt);
+    }).map(function (row: Json) {
+      return String(row.id);
     });
+    for (const id of ids) {
+      out.changes++;
+      for (;;) {
+        if (ctx && typeof ctx.stillOwner === 'function' &&
+            !ctx.stillOwner()) {
+          log.debug("Leaving AuthorizationRevocation.drain(). No longer " +
+                    "the run's owner.");
+          return out;
+        }
+        const row: PendingRow | undefined = store.get(id);
+        if (!row) {
+          break;
+        }
+        const cursor = Number(row.cursor) || 0;
+        const size = this.deps.slice;
+        const claimed = await this.deps.claims().claim({
+          scope: SLICE_SCOPE, value: id + '|' + cursor,
+          ttlMs: SLICE_CLAIM_MS, realm: realm });
+        if (!claimed || !claimed.ok) {
+          if (claimed && claimed.reason === 'used') {
+            // Another node holds this slice, or held it and died: its
+            // claim lapses, and the next run does it.
+            out.waiting++;
+            break;
+          }
+          out.failed++;
+          log.error(codes.tag('STS-OAUTH-1023') + 'oauth2: a slice of the ' +
+                    'tokens to revoke after ' + (row.why || row.change) +
+                    ' could not be claimed; it stays for the next run: ' +
+                    String((claimed && claimed.why) || 'no answer'));
+          break;
+        }
+        const slice = realmTable.run(realm, function () {
+          return self.revokeSlice(row.units.slice(cursor, cursor + size),
+                                  row.why || row.change);
+        }) as { revoked: number; failed: string };
+        out.slices++;
+        out.revoked += slice.revoked;
+        // COMPARE AND SET: written only while the cursor is still where
+        // this slice began.
+        const now: PendingRow | undefined = store.get(id);
+        if (!now || Number(now.cursor) !== cursor) {
+          log.debug("AuthorizationRevocation.drain(): the cursor of " + id +
+                    " moved under this slice; leaving it to its mover.");
+          break;
+        }
+        const next = cursor + size;
+        const revoked = Number(now.revoked || 0) + slice.revoked;
+        const failed = slice.failed || now.failed || '';
+        if (next >= now.units.length) {
+          store.delete(id);
+          out.finished++;
+          realmTable.run(realm, function () {
+            self.record(now.change, now.target, now.actor, now.why,
+                        now.units.length, revoked, failed);
+          });
+          break;
+        }
+        store.set(id, Object.assign({}, now, { cursor: next,
+                                               revoked: revoked,
+                                               failed: failed }));
+      }
+    }
+    log.debug("Leaving AuthorizationRevocation.drain(). " +
+              JSON.stringify(out));
+    return out;
+  }
+
+  /**
+   * Registers the drain on the scheduler: a cluster job per realm, off in a
+   * realm with nothing waiting.
+   */
+  registerJob(): void {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationRevocation.registerJob().");
+    const jobs = this.deps.scheduler();
+    if (!jobs || jobs.job(DRAIN_JOB)) {
+      log.debug("Leaving AuthorizationRevocation.registerJob(). Already " +
+                "there.");
+      return;
+    }
+    const self = this;
+    jobs.register({
+      id: DRAIN_JOB,
+      title: 'Token revocation after an authorization change',
+      describe: 'Revokes the outstanding tokens of the people and clients ' +
+                'a large authorization change took something from, a slice ' +
+                'at a time, after the write revoked the first slice itself ' +
+                '(oauth2.revokeOnAuthorizationChange). Each slice is ' +
+                'claimed and the cursor moved by compare and set, so a ' +
+                'change a node did not finish is finished by the next run ' +
+                'on any node. Off in a realm with nothing waiting.',
+      owner: 'oauth-oidc/authorization_revocation.ts',
+      kind: 'cluster', scope: 'realm',
+      everyMs: function (): number {
+        return DRAIN_EVERY_MS;
+      },
+      off: function (realmId: string): string {
+        return self.pendingIn(realmId) ? ''
+          : 'nothing is waiting to be revoked in this realm';
+      },
+      manual: true,
+      run: function (ctx: Json): Promise<Json> {
+        return self.drain(String(ctx.realm || ''), ctx);
+      }
+    });
+    log.debug("Leaving AuthorizationRevocation.registerJob().");
   }
 
   // What the composition root passes (#50, R2): the real modules.
@@ -414,21 +662,29 @@ class AuthorizationRevocation {
       realms: realms,
       audit: audit,
       stats: stats,
-      later: function (fn: () => void): void {
-        setImmediate(fn);
-      }
+      rows: pendingRows,
+      claims: function (): ClaimLike {
+        return require('../cluster/cluster_claims');
+      },
+      scheduler: function (): Json {
+        return require('../cluster/scheduler');
+      },
+      newId: function (): string {
+        return stsCrypto.randomUuid();
+      },
+      slice: SLICE
     };
   }
 
-  // Nothing to wire: the two choke points call in.
+  // Loading this module registers the drain.
   /**
-   * Wires an instance: there is nothing to fill.
+   * Wires an instance: registers its scheduler job.
    *
    * @param instance - the instance
    */
   static wire(instance: AuthorizationRevocation): void {
-    helpers.log.debug("Entering AuthorizationRevocation.wire(). " +
-                      (instance ? 'An instance.' : 'None.'));
+    helpers.log.debug("Entering AuthorizationRevocation.wire().");
+    instance.registerJob();
     helpers.log.debug("Leaving AuthorizationRevocation.wire().");
   }
 }
@@ -448,8 +704,8 @@ slot.buildNowUnlessDeferred();
 /**
  * The tokens carrying an authorization, revoked when it is taken away.
  *
- * A library that registers no route. The composition root builds the instance;
- * each function here forwards to it.
+ * A library that registers no route and one scheduler job. The composition
+ * root builds the instance; each function here forwards to it.
  *
  * @namespace
  */
@@ -457,6 +713,9 @@ export = {
   AuthorizationRevocation: AuthorizationRevocation,
   SLICE: SLICE,
   KINDS: KINDS,
+  DRAIN_JOB: DRAIN_JOB,
+  SLICE_SCOPE: SLICE_SCOPE,
+  SLICE_CLAIM_MS: SLICE_CLAIM_MS,
   /**
    * Installs the instance the composition root built.
    *
@@ -473,5 +732,6 @@ export = {
   enabled: slot.forward('enabled'),
   authorizationNarrowed: slot.forward('authorizationNarrowed'),
   clientTokensNarrowed: slot.forward('clientTokensNarrowed'),
-  settled: slot.forward('settled')
+  pendingIn: slot.forward('pendingIn'),
+  drain: slot.forward('drain')
 };

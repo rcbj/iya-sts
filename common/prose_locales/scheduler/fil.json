@@ -311,6 +311,14 @@
     "en": "b1ea77995ea52a10",
     "text": "Ipinapadala ang bawat naka-queue na mensaheng dapat nang ipadala — retry na lumipas na ang backoff, lease na nag-lapse, row na naibalik matapos ang restart — dina-dead-letter ang anumang pending pa lampas sa mail.retentionS, at inaalis ang mga tapos nang row na lampas dito."
   },
+  "sched.jobs.oauth2.authorization-revocation.title": {
+    "en": "8e2a25c83653ab20",
+    "text": "Pagbawi ng token pagkatapos ng pagbabago sa awtorisasyon"
+  },
+  "sched.jobs.oauth2.authorization-revocation.describe": {
+    "en": "697ea46953681d4a",
+    "text": "Binabawi ang mga nakabinbing token ng mga tao at client na kinuhanan ng isang malaking pagbabago sa awtorisasyon, isang bahagi sa bawat pagkakataon, matapos bawiin mismo ng write ang unang bahagi (oauth2.revokeOnAuthorizationChange). Kinukuha ang bawat bahagi at inililipat ang cursor sa pamamagitan ng compare and set, kaya ang pagbabagong hindi natapos ng isang node ay tinatapos ng susunod na run sa alinmang node. Naka-off sa realm na walang naghihintay."
+  },
   "sched.jobs.oauth2.backchannel-logout-sweep.title": {
     "en": "4cbeb4551a77fd01",
     "text": "Pagwalis ng back-channel logout"

@@ -12745,26 +12745,6 @@ function endGnapGrants(identifier, keyChanged, actor) {
 // the signals library is SSF's. Never throws into the write — and never
 // waits on it: the fan-out runs after this write has returned.
 // ---------------------------------------------------------------------------
-// The test of one token record for a permission taken away: an access token
-// audienced to the base carrying the name, or a refresh token whose scope
-// names the permission by its identifier or its name.
-function permissionCarrier(base, name, id) {
-  log.debug("Entering permissionCarrier().");
-  const words = function (text) {
-    return String(text || '').split(/\s+/);
-  };
-  log.debug("Leaving permissionCarrier().");
-  return function (one) {
-    if (one.kind === 'refresh_token') {
-      return words(one.scope).indexOf(id) >= 0 ||
-             words(one.scope).indexOf(name) >= 0;
-    }
-    return words(one.audience).indexOf(base) >= 0 &&
-           (words(one.scope).indexOf(name) >= 0 ||
-            words(one.scope).indexOf(id) >= 0);
-  };
-}
-
 function announceScopeRemoval(identifier, record, attribute, value) {
   log.debug("Entering announceScopeRemoval(). " + attribute);
   const has = function (scope, name) {
@@ -12777,13 +12757,11 @@ function announceScopeRemoval(identifier, record, attribute, value) {
   let removed = '';
   // THE SAME REMOVAL, AS THE TOKEN RECORDS IT REVOKES (ASVS 5.0.0 8.3.2):
   // the clients whose tokens may carry it (each the register's `c:` index
-  // row, never a walk) and the test of one record, for
-  // `oauth-oidc/authorization_revocation.ts`. An access token carries the
-  // permission's NAME and is audienced to its base; a refresh token keeps the
-  // whole scope the grant was asked with, which names the permission by its
-  // identifier (or by its name, which is the conservative reading).
+  // row, never a walk) and the test their records are held to, for
+  // `oauth-oidc/authorization_revocation.ts`, which reads it. The test is
+  // plain JSON, because a large change keeps it in a pending row.
   let clients = [];
-  let recordMatch = null;
+  let recordTest = null;
   try {
     if (attribute === 'oauthDelegatedPermission') {
       const enforced = !mode.honoursUngrantedPermissions() ||
@@ -12797,8 +12775,8 @@ function announceScopeRemoval(identifier, record, attribute, value) {
                  audiences(token, defined.baseUri) && has(token.scope, removed);
         };
         clients = [identifier];
-        recordMatch = permissionCarrier(defined.baseUri, removed,
-                                        String(value));
+        recordTest = { kind: 'permission', base: defined.baseUri,
+                       name: removed, id: String(value) };
       }
     } else if (attribute === 'oauthPermission') {
       const base = permissionBaseOf((record.fields || {})
@@ -12815,7 +12793,8 @@ function announceScopeRemoval(identifier, record, attribute, value) {
           .map(function (item) {
             return String(item.record.identifier || '');
           }).filter(Boolean) : [];
-        recordMatch = permissionCarrier(base, removed, id);
+        recordTest = { kind: 'permission', base: base, name: removed,
+                       id: id };
       }
     } else if (attribute === 'oauthAllowedScope') {
       const judged = require('./scope_policy').judge(value, identifier);
@@ -12826,18 +12805,16 @@ function announceScopeRemoval(identifier, record, attribute, value) {
                  token.client_id === identifier && has(token.scope, removed);
         };
         clients = [identifier];
-        recordMatch = function (one) {
-          return has(one.scope, removed);
-        };
+        recordTest = { kind: 'scope', scope: removed };
       }
     }
     if (!match) {
       log.debug("Leaving announceScopeRemoval(). No issued claim moved.");
       return;
     }
-    if (recordMatch && clients.length) {
+    if (recordTest && clients.length) {
       require('../oauth-oidc/authorization_revocation').clientTokensNarrowed({
-        clients: clients, match: recordMatch,
+        clients: clients, test: recordTest,
         change: attribute + ' remove', target: String(identifier),
         why: '"' + removed + '" is no longer granted through ' + attribute +
              ' on "' + identifier + '"' });

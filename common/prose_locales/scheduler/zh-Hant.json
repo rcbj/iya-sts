@@ -311,6 +311,14 @@
     "en": "b1ea77995ea52a10",
     "text": "寄出每封已到期的佇列郵件——退避時間已過的重試、已失效的租約、重新啟動後還原的資料列——將超過 mail.retentionS 仍待處理者移入無法遞送佇列，並移除超過該期限的已完成資料列。"
   },
+  "sched.jobs.oauth2.authorization-revocation.title": {
+    "en": "8e2a25c83653ab20",
+    "text": "授權變更後的權杖吊銷"
+  },
+  "sched.jobs.oauth2.authorization-revocation.describe": {
+    "en": "697ea46953681d4a",
+    "text": "在寫入本身已吊銷第一批之後，逐批吊銷被一次大規模授權變更拿走某項內容的人員和用戶端的未過期權杖（oauth2.revokeOnAuthorizationChange）。每一批先被認領，游標以比較並交換的方式移動，因此某個節點未完成的變更會由任意節點上的下一次執行完成。在沒有待處理內容的領域中關閉。"
+  },
   "sched.jobs.oauth2.backchannel-logout-sweep.title": {
     "en": "4cbeb4551a77fd01",
     "text": "後端通道登出清理"

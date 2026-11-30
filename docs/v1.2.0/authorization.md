@@ -110,8 +110,18 @@ product mode, off in development. `on` and `off` force it in either mode.
 The affected tokens are found through the token register's index, by person
 and by client, so the cost of a change is the affected people's own tokens.
 A change that names many people (a role held by a large group) revokes the
-first hundred people's tokens before the console or the API answers, and the
-rest a hundred at a time while the service goes on answering.
+first hundred people's tokens before the console or the API answers, and
+writes the rest down in the store. The scheduler job
+`oauth2.authorization-revocation` picks them up within a few seconds and
+revokes them a hundred at a time, on whichever node runs it, while the
+service goes on answering. Because the pending change is in the store, a node that stops
+part-way leaves it for the next run on any node: each hundred is claimed
+before it is revoked, and a claim a stopped node held lapses after two
+minutes. Revoking a token twice is harmless. The audit row is written when
+the last hundred is done, and `STS-OAUTH-1023` is logged when a run cannot
+claim a hundred because the store cannot be asked (the next run tries again).
+The job appears on **Monitoring → Scheduler**, switched off in a realm with
+nothing waiting.
 
 ## Related
 

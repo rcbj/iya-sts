@@ -311,6 +311,14 @@
     "en": "b1ea77995ea52a10",
     "text": "Envoie chaque message en file d’attente qui est échu — une nouvelle tentative dont le délai d’attente est écoulé, un bail expiré, une ligne restaurée après un redémarrage —, place en lettres mortes tout message encore en attente au-delà de mail.retentionS, et supprime les lignes terminées au-delà de ce délai."
   },
+  "sched.jobs.oauth2.authorization-revocation.title": {
+    "en": "8e2a25c83653ab20",
+    "text": "Révocation des jetons après un changement d'autorisation"
+  },
+  "sched.jobs.oauth2.authorization-revocation.describe": {
+    "en": "697ea46953681d4a",
+    "text": "Révoque les jetons en cours des personnes et des clients à qui un changement d'autorisation important a retiré quelque chose, une tranche à la fois, après que l'écriture a révoqué elle-même la première tranche (oauth2.revokeOnAuthorizationChange). Chaque tranche est réclamée et le curseur déplacé par comparaison et échange, de sorte qu'un changement qu'un nœud n'a pas terminé l'est par l'exécution suivante sur n'importe quel nœud. Désactivé dans un domaine où rien n'attend."
+  },
   "sched.jobs.oauth2.backchannel-logout-sweep.title": {
     "en": "4cbeb4551a77fd01",
     "text": "Balayage de la déconnexion back-channel"

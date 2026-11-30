@@ -311,6 +311,14 @@
     "en": "b1ea77995ea52a10",
     "text": "Skickar varje köat meddelande som har förfallit — ett nytt försök vars backoff har passerats, ett lån som har löpt ut, en rad som återställts efter en omstart — flyttar till döda brev alla som fortfarande väntar efter mail.retentionS, och tar bort avslutade rader efter den tiden."
   },
+  "sched.jobs.oauth2.authorization-revocation.title": {
+    "en": "8e2a25c83653ab20",
+    "text": "Återkallande av token efter en behörighetsändring"
+  },
+  "sched.jobs.oauth2.authorization-revocation.describe": {
+    "en": "697ea46953681d4a",
+    "text": "Återkallar de utestående token för de personer och klienter som en stor behörighetsändring tog något ifrån, en del i taget, efter att skrivningen själv återkallat den första delen (oauth2.revokeOnAuthorizationChange). Varje del görs anspråk på och markören flyttas med jämför-och-byt, så att en ändring som en nod inte slutförde slutförs av nästa körning på valfri nod. Av i en sfär där inget väntar."
+  },
   "sched.jobs.oauth2.backchannel-logout-sweep.title": {
     "en": "4cbeb4551a77fd01",
     "text": "Genomsökning för back-channel-utloggning"
