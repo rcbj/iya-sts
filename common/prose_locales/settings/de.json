@@ -3459,6 +3459,14 @@
     "en": "dad6e01199413088",
     "text": "Nur im Produktmodus. Aus, der Standard: Ein Client, der keine Grant-Typen deklariert, darf allein authorization_code und refresh_token verwenden, und einer, der keine Response-Typen deklariert (und nicht den Implicit Grant), allein response_type=code. Ein darf er jeden Grant und jeden Response-Typ verwenden, den dieser Dienst anbietet. WARNUNG: ASVS 5.0.0 Anforderung 10.4.4 beschränkt einen Client auf die Grants, die er braucht; lassen Sie dies außerhalb eines Test-Stacks aus."
   },
+  "oauth2.emptyResponseModesMeanAny|label": {
+    "en": "61c1231b927d258b",
+    "text": "Einen Client ohne Liste der Antwortmodi jeden Modus verwenden lassen"
+  },
+  "oauth2.emptyResponseModesMeanAny|description": {
+    "en": "c2ea7fc47c4d3079",
+    "text": "Nur im Produktmodus. Aus, die Voreinstellung, wird ein Client, dessen oauthResponseMode nichts listet, am Autorisierungsendpunkt auf die Antwortmodi beschränkt, die seine Antworttypen benötigen (code, wo er keinen erklärt), abgeleitet, wenn er anfragt; nichts Gespeichertes ändert sich. An darf er jeden Antwortmodus verwenden, den dieser Dienst anbietet, wie vor 1.2.0. WARNUNG: Anforderung 10.4.12 von ASVS 5.0.0 beschränkt einen Client auf die Antwortmodi, die er benötigt; schalten Sie dies daher nur ein, solange die Liste eines Clients geschrieben wird."
+  },
   "oauth2.signedMetadataAlgorithm|label": {
     "en": "71fb31f9a62ec657",
     "text": "Algorithmus, mit dem signed_metadata signiert wird"

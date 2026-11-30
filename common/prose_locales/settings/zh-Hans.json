@@ -3459,6 +3459,14 @@
     "en": "dad6e01199413088",
     "text": "仅限产品模式。默认关闭时，未声明授权类型的客户端只能使用 authorization_code 和 refresh_token，未声明响应类型（且未声明隐式授权）的客户端只能使用 response_type=code。开启时，可使用本服务提供的任何授权和响应类型。警告：ASVS 5.0.0 要求 10.4.4 将客户端限制为其所需的授权，因此除测试环境外请保持关闭。"
   },
+  "oauth2.emptyResponseModesMeanAny|label": {
+    "en": "61c1231b927d258b",
+    "text": "允许没有响应模式列表的客户端使用任何模式"
+  },
+  "oauth2.emptyResponseModesMeanAny|description": {
+    "en": "c2ea7fc47c4d3079",
+    "text": "仅限生产模式。关闭（默认）时，oauthResponseMode 未列出任何内容的客户端在授权端点仅限于其响应类型所需的响应模式（未声明任何响应类型时为 code），在其请求时派生；存储的内容不变。开启时，它可以使用本服务提供的任何响应模式，与 1.2.0 之前相同。警告：ASVS 5.0.0 要求 10.4.12 将客户端限制为其所需的响应模式，因此仅在编写客户端列表期间开启此项。"
+  },
   "oauth2.signedMetadataAlgorithm|label": {
     "en": "71fb31f9a62ec657",
     "text": "signed_metadata 签名算法"

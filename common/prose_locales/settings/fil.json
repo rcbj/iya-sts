@@ -3459,6 +3459,14 @@
     "en": "dad6e01199413088",
     "text": "Sa product mode lang. Kapag naka-off, ang default, authorization_code at refresh_token lang ang magagamit ng client na walang idineklarang grant type, at response_type=code lang ang magagamit ng client na walang idineklarang response type (at hindi ang implicit grant). Kapag naka-on, magagamit nito ang anumang grant at response type ng serbisyong ito. BABALA: nililimitahan ng requirement 10.4.4 ng ASVS 5.0.0 ang client sa mga grant na kailangan nito, kaya iwanang naka-off ito sa labas ng test stack."
   },
+  "oauth2.emptyResponseModesMeanAny|label": {
+    "en": "61c1231b927d258b",
+    "text": "Hayaang gumamit ng anumang mode ang client na walang listahan ng response mode"
+  },
+  "oauth2.emptyResponseModesMeanAny|description": {
+    "en": "c2ea7fc47c4d3079",
+    "text": "Product mode lamang. Kapag naka-off, ang default, ang client na walang nakalista sa oauthResponseMode ay limitado sa authorization endpoint sa mga response mode na kailangan ng mga response type nito (code kung wala itong idineklara), na hinahango kapag humiling ito; walang nakaimbak na nagbabago. Kapag naka-on, magagamit nito ang anumang response mode na iniaalok ng serbisyong ito, gaya bago ang 1.2.0. BABALA: nililimitahan ng requirement 10.4.12 ng ASVS 5.0.0 ang client sa mga response mode na kailangan nito, kaya i-on lamang ito habang isinusulat ang listahan ng isang client."
+  },
   "oauth2.signedMetadataAlgorithm|label": {
     "en": "71fb31f9a62ec657",
     "text": "Algorithm na ipinipirma sa signed_metadata"

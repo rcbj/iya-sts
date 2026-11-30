@@ -491,6 +491,18 @@
     "en": "636b38aec05ad6d5",
     "text": "authorization_code at refresh_token lang ang magagamit ng client na walang idineklarang grant type, maliban kung naka-on ang oauth2.allowUndeclaredGrants (STS-OAUTH-0598)."
   },
+  "mode.requirements.derived-response-modes.what": {
+    "en": "28762a0ce63cc55a",
+    "text": "Ang client na walang nakalistang response mode ay gumagamit lamang ng mga kailangan ng mga response type nito"
+  },
+  "mode.requirements.derived-response-modes.development": {
+    "en": "714c8359e14d5dc1",
+    "text": "Magagamit ng client na walang nakalista sa oauthResponseMode ang anumang response mode na iniaalok ng server."
+  },
+  "mode.requirements.derived-response-modes.product": {
+    "en": "b09a04fbf9716182",
+    "text": "Ang client na walang nakalista sa oauthResponseMode ay limitado sa authorization endpoint sa mga mode na hinahango ng mga response type nito (code kung wala itong idineklara), gaya ng pagsulat sa listahan ng bagong client, maliban kung naka-on ang oauth2.emptyResponseModesMeanAny (STS-OAUTH-1016). Walang nakaimbak na nagbabago."
+  },
   "mode.requirements.no-default-admin-name.what": {
     "en": "be402fb23aecd2d4",
     "text": "Walang account na may default na pangalan ng administrator"

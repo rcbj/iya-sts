@@ -301,10 +301,18 @@ function childMain() {
         '&response_type=' + encodeURIComponent(type || 'code') +
         (mode ? '&response_mode=' + encodeURIComponent(mode) : ''));
     };
+    // A page's text may hold a `%` that is no escape (a product-mode page
+    // does), so a text that will not decode is read as it is.
+    const decoded = function (text) {
+      try {
+        return decodeURIComponent(String(text).replace(/\+/g, ' '));
+      } catch (e) {
+        return String(text);
+      }
+    };
     const refusedHere = function (one) {
       return /unauthorized_client/.test(one.location + one.text) &&
-        /oauthResponseMode/.test(decodeURIComponent(
-          (one.location + one.text).replace(/\+/g, ' ')));
+        /oauthResponseMode/.test(decoded(one.location + one.text));
     };
     const codeCb = 'https://drm-code.example/cb';
     r = await authorize('drm-code', codeCb, 'fragment');
@@ -322,8 +330,7 @@ function childMain() {
     // asked after every other one, so a request one of them refuses is
     // answered exactly as before the list existed.
     const told = function (one) {
-      const text = decodeURIComponent((one.location + ' ' + one.text)
-        .replace(/\+/g, ' '));
+      const text = decoded(one.location + ' ' + one.text);
       const m = /[?#&]error=([a-z_]+)/.exec(one.location);
       return { error: m ? m[1] : '', text: text };
     };
@@ -347,7 +354,7 @@ function childMain() {
     r = await authorize('drm-none', 'https://drm-none.example/cb',
                         'fragment');
     note(!refusedHere(r) && r.status !== 0,
-         'E3. a client with an empty list is not restricted',
+         'E3. in development a client with an empty list is not restricted',
          r.status + ' ' + (r.location || r.text).slice(0, 200));
     const consoleEntry = applications.get('sts-admin-console');
     const consoleRedirect = String([].concat(((consoleEntry || {})
@@ -377,6 +384,160 @@ function childMain() {
     }),
          'E6. every response mode the static surfaces\' runtime asks for ' +
          'is in the seeded list', JSON.stringify(asked));
+
+    // --- F. An empty list, derived at request time in product --------------
+    // rcbj, 2026-11-30 ("Derive at request time"): in product an empty list
+    // stands for what responseModesFor() would have written; nothing stored
+    // changes; `oauth2.emptyResponseModesMeanAny` and development keep
+    // "empty means any".
+    const config = require(ROOT + '/common/config');
+    const mode = require(ROOT + '/common/mode');
+    const derivedHere = function (one) {
+      return refusedHere(one) && /derived from its response types/.test(
+        decoded(one.location + one.text));
+    };
+    note(mode.derivesEmptyResponseModes() === false,
+         'F0. development does not derive an empty list');
+    // An implicit/hybrid client whose list is empty: made with no response
+    // type, then given one (an edit does not write a list, D1).
+    create('drm-hyb-empty');
+    applications.updateApplication('drm-hyb-empty',
+      { attribute: 'oauthResponseType', mode: 'add', value: 'code id_token' });
+    create('drm-bare');
+    const noneCb = 'https://drm-none.example/cb';
+    const hybEmptyCb = 'https://drm-hyb-empty.example/cb';
+    const bareCb = 'https://drm-bare.example/cb';
+    note(applications.allowedResponseModesOf('drm-hyb-empty') === null &&
+         applications.allowedResponseModesOf('drm-bare') === null &&
+         applications.allowedResponseModesOf('drm-none') === null,
+         'F0a. the three clients hold an empty list');
+    config.setOverride('global.mode', 'product');
+    try {
+      note(mode.derivesEmptyResponseModes() === true,
+           'F0b. product derives an empty list');
+      // Product is RFC 9700 mode, so a refusal with nobody signed in is
+      // shown on this service's error page (section 4.11.2) rather than
+      // redirected, as it always was for this code; the page carries the
+      // same error and description.
+      const onPage = function (one) {
+        return one.status === 400 && !one.location &&
+          /This request could not be completed/.test(one.text);
+      };
+      r = await authorize('drm-none', noneCb, 'fragment');
+      note(derivedHere(r) &&
+           (r.location.indexOf(noneCb) === 0 || onPage(r)) &&
+           /unauthorized_client/.test(r.location + r.text),
+           'F1. product: an empty-list `code` client asking ' +
+           'response_mode=fragment is refused unauthorized_client ' +
+           '(STS-OAUTH-1016), naming the derivation',
+           r.status + ' ' + (r.location ||
+             r.text.replace(/<[^>]*>/g, ' ').slice(-600)));
+      for (const one of ['', 'query', 'form_post', 'jwt', 'query.jwt']) {
+        r = await authorize('drm-none', noneCb, one);
+        note(!refusedHere(r) && r.status !== 0,
+             'F2. product: and is allowed response_mode="' + one + '"',
+             r.status + ' ' + (r.location || r.text).slice(0, 200));
+      }
+      r = await authorize('drm-hyb-empty', hybEmptyCb, 'query',
+                          'code id_token');
+      answer = told(r);
+      note((answer.error === 'invalid_request' ||
+            (onPage(r) && /invalid_request/.test(r.text))) &&
+           !/oauthResponseMode/.test(answer.text),
+           'F3. product: an empty-list hybrid client asking ' +
+           'response_mode=query is still STS-OAUTH-0607\'s invalid_request',
+           r.status + ' ' + (r.location ||
+             r.text.replace(/<[^>]*>/g, ' ').slice(-600)));
+      r = await authorize('drm-hyb-empty', hybEmptyCb, 'fragment',
+                          'code id_token');
+      note(!refusedHere(r) && r.status !== 0,
+           'F3a. and is allowed the fragment its response type derives',
+           r.status + ' ' + (r.location || r.text).slice(0, 200));
+      r = await authorize('drm-bare', bareCb, 'fragment');
+      note(derivedHere(r),
+           'F4. product: a client declaring no response type is derived ' +
+           'from RFC 7591\'s `code` and refused the fragment',
+           r.status + ' ' + (r.location || r.text).slice(0, 300));
+      r = await authorize('drm-bare', bareCb, 'query');
+      note(!refusedHere(r) && r.status !== 0,
+           'F4a. and allowed the query', r.status);
+      r = await authorize('drm-code', codeCb, 'fragment');
+      note(refusedHere(r) && !derivedHere(r),
+           'F5. product: a client with an explicit list is judged by that ' +
+           'list, as before',
+           r.status + ' ' + (r.location || '').slice(0, 300));
+      r = await authorize('drm-named', 'https://drm-named.example/cb',
+                          'query');
+      note(refusedHere(r) && !derivedHere(r),
+           'F5a. and a hand-written list still refuses what it does not name',
+           r.status);
+      note(applications.allowedResponseModesOf('drm-none') === null,
+           'F6. nothing stored changed: the list is still empty');
+      const surface = applications.responseModesForFields(
+        { oauthResponseType: ['code'] }, 'sts-admin-console');
+      note(applications.STATIC_SURFACE_RESPONSE_MODES.every(function (one) {
+        return surface.indexOf(one) >= 0;
+      }),
+           'F7. a static surface seeded before its list existed keeps every ' +
+           'mode its runtime asks for, fragment included',
+           JSON.stringify(surface));
+      const views = require(ROOT + '/admin-core/admin_views');
+      const viewsOf = views.instance || views;
+      const viewer = viewsOf.applicationObservedState
+        ? viewsOf : new views.AdminViews(views.AdminViews.defaultDeps());
+      let state = viewer.applicationObservedState(
+        applications.get('drm-none').fields, 'drm-none');
+      note(state.emptyResponseModes && state.emptyResponseModes.derived &&
+           same(state.emptyResponseModes.modes, QUERY),
+           'F8. the view says the empty list is derived, and what it is',
+           JSON.stringify(state.emptyResponseModes));
+      note(viewer.applicationObservedState(applications.get('drm-code')
+        .fields, 'drm-code').emptyResponseModes === null,
+           'F8a. and says nothing for a client with a list');
+      const page = require(ROOT + '/admin-ui/web_applications');
+      const kit = require(ROOT + '/admin-ui/web_kit');
+      const t = kit.context ? kit.context({}).t : null;
+      if (t) {
+        const line = page.unrestrictedResponseModesLine(
+          { page: { config: { observed: state } } }, t);
+        note(line.indexOf('cfg-response-modes') >= 0 &&
+             /derived from the response types/.test(line) &&
+             line.indexOf('form_post') >= 0,
+             'F9. the OAuth block says "derived from the response types"',
+             line.slice(0, 400));
+      } else {
+        note(false, 'F9. the console kit offers a translator');
+      }
+      config.setOverride('oauth2.emptyResponseModesMeanAny', 'true');
+      try {
+        note(mode.derivesEmptyResponseModes() === false,
+             'F10. oauth2.emptyResponseModesMeanAny turns the derivation off');
+        r = await authorize('drm-none', noneCb, 'fragment');
+        note(!refusedHere(r) && r.status !== 0,
+             'F10a. and an empty-list client may use any mode again',
+             r.status + ' ' + (r.location || r.text).slice(0, 200));
+        state = viewer.applicationObservedState(
+          applications.get('drm-none').fields, 'drm-none');
+        note(state.emptyResponseModes && !state.emptyResponseModes.derived &&
+             state.emptyResponseModes.modes.length === 0,
+             'F10b. and the view says any', JSON.stringify(
+               state.emptyResponseModes));
+        if (t) {
+          const line = page.unrestrictedResponseModesLine(
+            { page: { config: { observed: state } } }, t);
+          note(/any response mode/.test(line),
+               'F10c. the OAuth block says any', line.slice(0, 300));
+        }
+      } finally {
+        config.clearOverride('oauth2.emptyResponseModesMeanAny');
+      }
+    } finally {
+      config.clearOverride('global.mode');
+    }
+    r = await authorize('drm-none', noneCb, 'fragment');
+    note(!refusedHere(r) && r.status !== 0,
+         'F11. back in development, the empty list means any mode again',
+         r.status + ' ' + (r.location || r.text).slice(0, 200));
 
     server.close();
     fs.writeFileSync(OUT, JSON.stringify(findings));

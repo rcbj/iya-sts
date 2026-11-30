@@ -3459,6 +3459,14 @@
     "en": "dad6e01199413088",
     "text": "Solo en modo producto. Desactivado, el valor predeterminado, un cliente que no declara tipos de concesión solo puede usar authorization_code y refresh_token, y uno que no declara tipos de respuesta (ni la concesión implícita) solo puede usar response_type=code. Activado, puede usar cualquier concesión y tipo de respuesta que ofrezca este servicio. ADVERTENCIA: el requisito 10.4.4 de ASVS 5.0.0 limita un cliente a las concesiones que necesita, así que déjelo desactivado fuera de un entorno de pruebas."
   },
+  "oauth2.emptyResponseModesMeanAny|label": {
+    "en": "61c1231b927d258b",
+    "text": "Permitir que un cliente sin lista de modos de respuesta use cualquier modo"
+  },
+  "oauth2.emptyResponseModesMeanAny|description": {
+    "en": "c2ea7fc47c4d3079",
+    "text": "Solo en modo de producción. Desactivado, el valor predeterminado, un cliente cuyo oauthResponseMode no enumera nada queda limitado en el endpoint de autorización a los modos de respuesta que necesitan sus tipos de respuesta (code si no declara ninguno), derivados cuando lo solicita; nada de lo almacenado cambia. Activado, puede usar cualquier modo de respuesta que ofrezca este servicio, como antes de 1.2.0. ADVERTENCIA: el requisito 10.4.12 de ASVS 5.0.0 limita un cliente a los modos de respuesta que necesita, así que actívelo solo mientras se escribe la lista de un cliente."
+  },
   "oauth2.signedMetadataAlgorithm|label": {
     "en": "71fb31f9a62ec657",
     "text": "Algoritmo con el que se firma signed_metadata"

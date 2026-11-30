@@ -3459,6 +3459,14 @@
     "en": "dad6e01199413088",
     "text": "Endast produktläge. Av, standardvärdet, får en klient som inte deklarerar några behörighetstyper bara använda authorization_code och refresh_token, och en som inte deklarerar några svarstyper (och inte den implicita behörighetstypen) bara response_type=code. På får den använda alla behörighetstyper och svarstyper tjänsten erbjuder. VARNING: krav 10.4.4 i ASVS 5.0.0 begränsar en klient till de behörighetstyper den behöver, så låt detta vara av utanför en testmiljö."
   },
+  "oauth2.emptyResponseModesMeanAny|label": {
+    "en": "61c1231b927d258b",
+    "text": "Låt en klient utan lista över svarslägen använda valfritt läge"
+  },
+  "oauth2.emptyResponseModesMeanAny|description": {
+    "en": "c2ea7fc47c4d3079",
+    "text": "Endast produktläge. Av, standardvärdet, hålls en klient vars oauthResponseMode inte listar något vid auktoriseringsslutpunkten till de svarslägen dess svarstyper behöver (code där den inte deklarerar någon), härlett när den frågar; inget lagrat ändras. På får den använda alla svarslägen tjänsten erbjuder, som före 1.2.0. VARNING: krav 10.4.12 i ASVS 5.0.0 begränsar en klient till de svarslägen den behöver, så slå bara på detta medan en klients lista skrivs."
+  },
   "oauth2.signedMetadataAlgorithm|label": {
     "en": "71fb31f9a62ec657",
     "text": "Algoritm som signed_metadata signeras med"

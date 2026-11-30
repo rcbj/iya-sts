@@ -3200,8 +3200,24 @@ Three ASVS 5.0.0 Level 3 items, each small, each argued where it sits.
   client listed for `form_post` cannot be answered in a query string by
   leaving the parameter out. Refused `unauthorized_client` at the redirect
   (STS-OAUTH-1016), the word the per-client `response_type` check uses.
-  **Empty restricts nothing**, `oauthResponseType`'s rule, so no existing
-  client changes.
+  **An empty list is DERIVED AT REQUEST TIME IN PRODUCT (rcbj's decision on
+  10.4.12, 2026-11-30, "Derive at request time")**: where
+  `mode.derivesEmptyResponseModes()` says so — product, unless the realm's
+  `oauth2.emptyResponseModesMeanAny` is on — the check reads
+  `applications.derivedResponseModesOf()`, what `responseModesFor()` would
+  have written from the declared response types. Nothing stored changes, so
+  there is no migration. A client declaring NO response type is derived
+  from RFC 7591's `code` (as registration defaults it), and from both
+  families where #1479's 0597 check lets it ask for the implicit types (the
+  `implicit` grant declared, or `oauth2.allowUndeclaredGrants` on), so this
+  check never refuses what that one lets through. **The three static
+  surfaces' empty list also stands for `STATIC_SURFACE_RESPONSE_MODES`**
+  (they ask `fragment` with `code`, #1454): an entry seeded before its list
+  existed would otherwise lock every administrator out of a product
+  deployment on its first start after the upgrade. Development and the
+  setting keep "empty means any". Same place, same code; only the
+  description says "derived from its response types". The REQUIREMENTS row
+  is `derived-response-modes`.
 * **And a new client's list is DERIVED from its response types (rcbj's
   decision on 10.4.12, 2026-11-30)** by `applications.js`'s
   `responseModesFor()`, the one function every door uses: the default mode
@@ -3227,9 +3243,12 @@ Three ASVS 5.0.0 Level 3 items, each small, each argued where it sits.
   (`STATIC_SURFACE_RESPONSE_MODES`: `query`, `fragment`, `jwt`,
   `query.jwt` — `fragment` with `code`, #1454) and the debugger with
   `query` and `jwt`; an entry seeded before keeps its empty list. The
-  console's OAuth block says "not restricted" for an empty list
-  (`unrestrictedResponseModesLine()`), read off the entry's values that
-  `/admin-api` answers too. `tests/derived_response_modes.js`.
+  console's OAuth block says what an empty list stands for
+  (`unrestrictedResponseModesLine()`): "derived from the response types" with
+  the modes, or "any" in development and under the setting — read off the
+  application view's `observed.emptyResponseModes` (`{ derived, modes }`,
+  null for a client with a list), which `/admin-api` answers too.
+  `tests/derived_response_modes.js` (section F is the request-time rule).
 * **The PKCE verifier is compared with `stsCrypto.constantTimeEquals()`
   (11.2.4).** The challenge is no secret once it has crossed the front
   channel, but the comparison is the one place a verifier is judged, and

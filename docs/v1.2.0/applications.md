@@ -1407,7 +1407,7 @@ seeded clients. It is derived from the response types:
 | `code` or `none` only | `query`, `form_post`, `jwt`, `query.jwt`, `form_post.jwt` |
 | only types carrying `token` or `id_token` | `fragment`, `form_post`, `jwt`, `fragment.jwt`, `form_post.jwt` |
 | both kinds | all seven |
-| no response type | nothing is filled in (not restricted) |
+| no response type | nothing is filled in; in product an empty list is judged as `code`'s |
 
 `form_post` and the JARM modes are always included: they carry the same
 response no less safely than the default mode, and no registration member
@@ -1415,10 +1415,22 @@ lets a client ask for them. When an administrator or an RFC 7592 update
 changes the response types of a client whose list is still the derived one,
 the list is derived again; a list you edited is left as you wrote it.
 
-**Clients stored before this was added keep an empty list, which restricts
-nothing beyond what the server advertises.** Nothing migrates them, so no
-existing integration breaks. The OAuth block of such a client says "any
-response mode (not restricted)"; tighten it by ticking the modes it uses.
+**Clients stored before this was added keep an empty list, and in product
+mode an empty list is derived when the client asks.** Nothing stored changes:
+at the authorization endpoint (and for a pushed request), an empty list is
+judged as the list the table above would give the client's response types,
+with `code` standing in where it declares none. A `code` client stored before
+1.2.0 that asks for `response_mode=fragment` is therefore refused
+`unauthorized_client` (`STS-OAUTH-1016`) after the upgrade, and the same
+request with `query`, `form_post` or a JARM mode is answered as before. The
+console, the portal and the reports application are this service's own
+clients and keep `fragment` either way. The OAuth block of such a client says
+which modes its empty list stands for ("derived from the response types").
+
+To restore the old answer for a deployment that needs it while you write the
+lists, turn on `oauth2.emptyResponseModesMeanAny` for the realm; the OAuth
+block then says "any response mode". Development mode always lets an empty
+list mean any mode. Tighten a client for good by ticking the modes it uses.
 See [in-browser communication](oauth-security.md#in-browser-communication-section-417).
 
 In the `oauthGrantType` checkboxes, a grant named by a URN is labelled by its

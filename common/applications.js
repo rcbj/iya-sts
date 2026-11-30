@@ -15437,8 +15437,9 @@ function fieldsWithDescription(fields, record) {
 // ---------------------------------------------------------------------------
 // THE RESPONSE MODES A CLIENT MAY ASK FOR (#2247, ASVS 5.0.0 10.4.12), held
 // by the authorization endpoint in every mode beside the server's own
-// `response_modes_supported`. An EMPTY list restricts nothing, the rule of
-// `oauthResponseType`, so no client that exists today is changed by it.
+// `response_modes_supported`. This answers the STORED list: an EMPTY one is
+// null here, and what it stands for is the endpoint's question — in product
+// the derivation (derivedResponseModesOf(), below), in development any mode.
 // Read by stored name: this module is the application register's codec.
 // ---------------------------------------------------------------------------
 /**
@@ -15595,6 +15596,118 @@ function followDerivedResponseModes(record, typesBefore) {
   log.debug("Leaving followDerivedResponseModes(). " +
             (after.join(' ') || "Cleared") + ".");
   return true;
+}
+
+// ---------------------------------------------------------------------------
+// AN EMPTY LIST, DERIVED AT REQUEST TIME (rcbj's decision on ASVS 5.0.0
+// 10.4.12, 2026-11-30: "Derive at request time"). Where `mode.js`'s
+// derivesEmptyResponseModes() says so — product, unless
+// `oauth2.emptyResponseModesMeanAny` is on — a client whose
+// `oauthResponseMode` lists nothing is held at the authorization endpoint
+// (and PAR, which vets the same request) to what responseModesFor() would
+// have written for it: the derivation of its declared response types.
+// NOTHING STORED CHANGES — the list stays empty, and writing one is still
+// the administrator's. A client that declares NO response type is given RFC
+// 7591 section 2's default, `code`, as registration defaults it
+// (grantsAndResponseTypesOf()) and as the endpoint already holds it in
+// product (#1479, narrowsUndeclaredGrants()); one that declared the
+// `implicit` grant is let use the implicit response types there (#1479), and
+// so is every such client while `oauth2.allowUndeclaredGrants` is on, so
+// those are derived from both kinds, which is every mode. A client nobody knows
+// is not held here: the endpoint's earlier checks decide it.
+//
+// THE THREE STATIC SURFACES ARE THE ONE EXCEPTION, AND IT IS WHAT THEY ARE
+// SEEDED WITH: the console, the portal and the reports application sign in
+// with `code` and ask for `fragment` (#1454: a browser sends no fragment to
+// a server), which the derivation of `code` does not hold. Their seeds name
+// STATIC_SURFACE_RESPONSE_MODES, but an entry seeded before that keeps its
+// empty list — so deriving it without this would lock every administrator
+// out of a product deployment on its first start after the upgrade. Their
+// empty list stands for the derivation and those modes together.
+// ---------------------------------------------------------------------------
+/**
+ * Returns the response modes an EMPTY `oauthResponseMode` list stands for,
+ * derived from the client's declared response types (RFC 7591's `code`
+ * where it declares none).
+ *
+ * @param clientId - the client id
+ * @returns the derived modes, or null when the client is unknown
+ */
+function derivedResponseModesOf(clientId) {
+  log.debug("Entering derivedResponseModesOf().");
+  const loaded = load(String(clientId || ''));
+  if (!loaded.known) {
+    log.debug("Leaving derivedResponseModesOf(). Not known.");
+    return null;
+  }
+  const modes = responseModesForFields(loaded.record.fields || {},
+                                       String(clientId || ''));
+  log.debug("Leaving derivedResponseModesOf(). " + modes.join(' ') + ".");
+  return modes;
+}
+
+/**
+ * Says what an application's EMPTY `oauthResponseMode` stands for, for the
+ * console's OAuth block and `/admin-api`'s application view: null where the
+ * list names any mode; otherwise whether this realm derives it
+ * (mode.derivesEmptyResponseModes()) and, if so, the modes.
+ *
+ * @param fields - the application's stored fields
+ * @param clientId - the client id (or the application's identifier)
+ * @returns null, or `{ derived, modes }`
+ */
+function emptyResponseModesOf(fields, clientId) {
+  log.debug("Entering emptyResponseModesOf().");
+  const held = valuesOf((fields || {}).oauthResponseMode)
+    .map(function (one) {
+      return String(one).trim();
+    })
+    .filter(Boolean);
+  if (held.length) {
+    log.debug("Leaving emptyResponseModesOf(). A list is held.");
+    return null;
+  }
+  const derived = !!mode.derivesEmptyResponseModes();
+  log.debug("Leaving emptyResponseModesOf(). derived=" + derived + ".");
+  return { derived: derived,
+           modes: derived ? responseModesForFields(fields || {}, clientId)
+             : [] };
+}
+
+/**
+ * Returns the response modes an empty `oauthResponseMode` stands for, from
+ * an application's stored fields (derivedResponseModesOf()'s reading, for a
+ * view that already holds the entry).
+ *
+ * @param fields - the application's stored fields
+ * @param clientId - the client id (or the application's identifier)
+ * @returns the derived modes
+ */
+function responseModesForFields(fields, clientId) {
+  log.debug("Entering responseModesForFields().");
+  const declared = valuesOf((fields || {}).oauthResponseType)
+    .map(canonicalResponseType).filter(Boolean);
+  let types = declared;
+  if (!types.length) {
+    // What the authorization endpoint already lets such a client ask for
+    // (#1479): `code`, the implicit types too where it declared the
+    // `implicit` grant, and every type where `oauth2.allowUndeclaredGrants`
+    // lifts that rule — so this list never refuses a request that rule lets
+    // through, only the other family's mode.
+    const grants = valuesOf((fields || {}).oauthGrantType).map(String);
+    const anyType = !mode.narrowsUndeclaredGrants() ||
+      grants.indexOf('implicit') >= 0;
+    types = ['code'].concat(anyType ? ['token'] : []);
+  }
+  let modes = responseModesFor(types);
+  if (STATIC_SURFACE_CLIENT_IDS.indexOf(String(clientId || '')) >= 0) {
+    const wanted = modes.concat(STATIC_SURFACE_RESPONSE_MODES);
+    modes = FLOW_RESPONSE_MODES.filter(function (mode) {
+      return wanted.indexOf(mode) >= 0;
+    });
+  }
+  log.debug("Leaving responseModesForFields(). " + modes.length + ".");
+  return modes;
 }
 
 /**
@@ -18126,6 +18239,10 @@ function debuggerBaseUrl() {
 // entry seeded before this keeps the empty list it was seeded with.
 const STATIC_SURFACE_RESPONSE_MODES = Object.freeze(['query', 'fragment',
   'jwt', 'query.jwt']);
+// The clients seeded with them, whose empty list (an entry seeded before
+// the list existed) stands for them too (derivedResponseModesOf()).
+const STATIC_SURFACE_CLIENT_IDS = Object.freeze(['sts-admin-console',
+  'sts-user-portal', 'sts-report']);
 
 function debuggerApplications() {
   log.debug("Entering debuggerApplications().");
@@ -19802,6 +19919,10 @@ module.exports = {
   revokeRegistrationAccessToken: revokeRegistrationAccessToken,
   declaredFlowsOf: declaredFlowsOf,
   allowedResponseModesOf: allowedResponseModesOf,
+  // ASVS 5.0.0 10.4.12, derived at request time: what an empty list means.
+  derivedResponseModesOf: derivedResponseModesOf,
+  responseModesForFields: responseModesForFields,
+  emptyResponseModesOf: emptyResponseModesOf,
   FLOW_RESPONSE_MODES: FLOW_RESPONSE_MODES,
   // ASVS 5.0.0 10.4.12: the one derivation every door writes the list with.
   responseModesFor: responseModesFor,
