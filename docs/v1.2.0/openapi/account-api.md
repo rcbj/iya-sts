@@ -12912,7 +12912,7 @@ Scope: `account:manage`, `ssh:certificate`.
 | `messages[].params.{key}.params.{key}` | string, or number |  |  |
 | `ok` | boolean |  |  |
 
-**429**: The caller exceeded the certificate issuance rate limit.
+**429**: The caller exceeded the certificate issuance rate limit, or already holds pki.personSshCertificateMax unexpired SSH certificates (#2321).
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
