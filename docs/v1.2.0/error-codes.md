@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6208** of them, in **58** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6212** of them, in **58** subsystems.
 
 ## Where a code appears
 
@@ -58,7 +58,7 @@ is an ordinary outcome.
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 90
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
 * [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 211
-* [Certificate authority (`STS-PKI`)](#sts-pki) — 299
+* [Certificate authority (`STS-PKI`)](#sts-pki) — 303
 * [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 57
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 74
 * [EST (RFC 7030) (`STS-EST`)](#sts-est) — 30
@@ -1193,6 +1193,10 @@ Raised from: common/pki.js, common/pki_authoring.ts, common/pki_revocation.js, c
 | `STS-PKI-0310` | A CA certificate inside its renewal lead could not be renewed over the same key by the pki.ca-renew job (#2220): the encoder refused, or its parent could not sign. The CA goes on as it is and expires on its old date. | an error log line and a failure audit row; the scheduler run fails with this code |
 | `STS-PKI-0311` | A CA certificate renewal was refused because the renewed certificate's subject was not the subject it renews (#2220): a renewal must keep the name every child names as its issuer. | an error log line and a failure audit row; nothing is stored |
 | `STS-PKI-0312` | A dedicated credential signer's key family could not be moved on to its next generation by the scheduled rotation (#2220). The current key goes on signing. | an error log line and a failure audit row; the scheduler run fails with this code |
+| `STS-PKI-0313` | A certificate authority key could not be made in the HSM although pki.caKeysInHsm is `on` (ASVS 5.0.0 13.3.3): no PKCS#11 token is open in this process (keys.signingKeyToken), or the keystore does not persist, so every start would leave a new key in the token. Nothing is built. | an error log line; the CA build fails and nothing is stored |
+| `STS-PKI-0314` | A certificate authority key that would be made in the HSM was made in software instead (ASVS 5.0.0 13.3.3): it is a post-quantum or composite key, or the module offers no mechanism for its kind; or, once per process, a process with an HSM configured (keys.signingKeyToken) makes CA keys in software under `auto`, its token not open or its keystore not persisting. The PKI view shows where each CA key lives. | a warning log line; the CA is built with a software key |
+| `STS-PKI-0315` | A re-key of a certificate authority into the HSM was refused (ASVS 5.0.0 13.3.3): pki.caKeysInHsm does not resolve on in this process (no HSM is configured, the keystore does not persist, or the setting is off), so a new key would be made in software. | the caller's refusal: /admin-api HTTP 400 with {ok:false, errors} |
+| `STS-PKI-0316` | A re-key of a certificate authority into the HSM named no CA that can be re-keyed (ASVS 5.0.0 13.3.3): the tier is not root, intermediate or issuing, the CA is not built, it was imported (its key is the operator's), its key is already in the HSM, or its algorithm is one the HSM cannot hold. | the caller's refusal: /admin-api HTTP 400 with {ok:false, errors} |
 
 ## STS-ENROLL
 
