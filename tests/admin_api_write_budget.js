@@ -433,13 +433,23 @@ function childMain() {
          '5b. the gate reads readsOnly off the route table: the Show is, a ' +
          'form helper that writes nothing is not, nor is a write');
     config.setOverride('adminApi.writesPerSubject', 0);
+    // A console operation: the console's own token carries admin:console.
+    const consoleToken = await inDefault(function () {
+      return oauth2.accessTokenAsync(base, {
+        jkt: DPOP.jkt, audience: base + '/admin-api',
+        scope: 'admin:read admin:console', client_id: 'sts-admin-console',
+        username: WRITER, sub: subjectOf(WRITER),
+        auth_time: Math.floor(Date.now() / 1000) - 30 });
+    });
     const shown = await call(port, 'POST',
-      '/admin-api/console/directory/reveal-value', token,
+      '/admin-api/console/directory/reveal-value', consoleToken,
       { entry: OTHER, attribute: 'telephoneNumber' });
     note(shown.status === 200 && !!shown.json && shown.json.ok === true &&
          shown.json.audited === true,
-         '5c. over HTTP, the Show of another person\'s value answers and ' +
-         'is recorded', shown.status + ' ' + shown.text.slice(0, 200));
+         '5c. over HTTP, with the console\'s read token (admin:read and ' +
+         'admin:console, no admin:write), the Show of another person\'s ' +
+         'value answers and is recorded',
+         shown.status + ' ' + shown.text.slice(0, 200));
 
     config.clearOverride('adminApi.writesPerSubject');
     config.clearOverride('adminApi.programWritesPerSubject');
