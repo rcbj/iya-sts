@@ -130,19 +130,35 @@ and email addresses are never masked.
 **Hide** masks it again. Both are buttons, reached from the keyboard and
 labelled in the reader's language.
 
-* **On the console**, showing a value of somebody else's entry is recorded
-  first: the audit row `directory.value-revealed` names who, which entry and
-  which attribute, never the value. If it cannot be recorded, the value stays
-  hidden. An administrator's own entry records nothing. Admin Read is enough.
+**Masking keeps a value off the screen until Show is pressed. It does not
+withhold the value from the browser.** The page already holds the whole
+value, in an element that is hidden until Show, because the API answer the
+page is drawn from carries it. Anybody who can open the page, read its
+source or call the API can read the value without pressing Show. Masking
+protects against a value being read off a screen by somebody standing
+nearby, or captured in a screenshot or a screen share. It is not an access
+control: who may read a value at all is decided by the console's roles and
+the API's gate.
+
+* **On the console**, pressing Show on a value of somebody else's entry
+  writes the audit row `directory.value-revealed` first, naming who, which
+  entry and which attribute, never the value. If that request is refused or
+  fails, the value is not shown on the screen. An administrator's own entry
+  writes no row. Admin Read is enough, and the request counts against the
+  same per-person budget as the management API's writes.
+  **The row records that Show was pressed in the console. It is not a record
+  of access to the data**, and a missing row does not mean nobody saw the
+  value: it was already in the page, in every API answer, in the exports and
+  in the reports.
 * **On the portal**, a person sees their own values with Show and nothing is
   recorded.
 
-**Masking is presentation.** Every API (`/admin-api`, `/account-api`, SCIM,
-LDAP) still answers the whole value, because a program reading it needs it,
-and the exports are deliberate full-value acts and are not masked: a
-person's or an application's LDIF file, a report's CSV or JSON, and the
-configuration dump. `security.maskSensitiveValues` (on by default, per
-realm) turns masking off for a realm.
+**Every API still answers the whole value** (`/admin-api`, `/account-api`,
+SCIM, LDAP), because a program reading it needs it, and the exports are
+deliberate full-value acts and are not masked: a person's or an
+application's LDIF file, a report's CSV or JSON, and the configuration dump.
+`security.maskSensitiveValues` (on by default, per realm) turns masking off
+for a realm.
 
 ## Encoded is not encrypted
 

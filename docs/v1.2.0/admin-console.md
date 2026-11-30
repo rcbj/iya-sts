@@ -1058,9 +1058,12 @@ are drawn as dots with a **Show** button on their page, on the Directory
 entry tab and on the directory pages under Directory → LDAP. Show reveals
 that one value and records `directory.value-revealed` in the audit log
 (who, which entry, which attribute; never the value), except on your own
-entry. A masked field on the Attributes tab is behind Show too and is saved
-unchanged while hidden. `security.maskSensitiveValues` turns it off for the
-realm. See
+entry. Masking keeps the value off the screen; it does not keep it from the
+browser, which already holds it, and the row records a Show pressed in the
+console, not access to the data: the API, the exports and the reports carry
+the whole value, so a missing row does not mean nobody saw it. A masked
+field on the Attributes tab is behind Show too and is saved unchanged while
+hidden. `security.maskSensitiveValues` turns it off for the realm. See
 [Masked in the user interface](data-classification.md#masked-in-the-user-interface).
 
 **Custom attributes** are defined on the same tab: a name, a label, a syntax

@@ -384,8 +384,8 @@
     "text": "Maskera känsliga värden i konsolen och portalen"
   },
   "security.maskSensitiveValues|description": {
-    "en": "6a5e22beebbfda51",
-    "text": "På, standardvärdet, visar konsolen och användarportalen ett telefonnummer, ett födelsedatum eller en födelseort, en hemadress, identitetsbevis och varje anpassat attribut som markerats som maskerat som punkter med en Visa-knapp som visar just det värdet. Att visa ett värde i någon annans post i konsolen registreras i granskningsloggen. Av visas varje värde som det är. API:erna och exporterna returnerar hela värdet i båda fallen."
+    "en": "3cdccc9f4fd84f21",
+    "text": "På, standardvärdet, visar konsolen och användarportalen ett telefonnummer, ett födelsedatum eller en födelseort, en hemadress, identitetsbevis och varje anpassat attribut som markerats som maskerat som punkter med en Visa-knapp som visar just det värdet. Maskering håller ett värde borta från skärmen; den undanhåller det inte från webbläsaren, som redan har det. Att trycka på Visa för ett värde i någon annans post i konsolen registreras i granskningsloggen som en begäran, inte som åtkomst till data. Av visas varje värde som det är. API:erna och exporterna returnerar hela värdet i båda fallen."
   },
   "security.hstsIncludeSubDomains|label": {
     "en": "1ac0e6ab8c38092f",

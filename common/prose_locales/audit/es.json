@@ -736,8 +736,8 @@
     "text": "Se importó un usuario desde un archivo LDIF"
   },
   "audit.actions.directory.value-revealed.label": {
-    "en": "9227458670d89d0b",
-    "text": "Se mostró a un administrador un valor enmascarado de la entrada de una persona"
+    "en": "29f3b9d2c11ba8ab",
+    "text": "Se pulsó Mostrar en un valor enmascarado de la entrada de una persona en la consola"
   },
   "audit.actions.cells.rehome.label": {
     "en": "5d1b93eaa6c979c6",

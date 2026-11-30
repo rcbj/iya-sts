@@ -384,8 +384,8 @@
     "text": "Enmascarar los valores sensibles en la consola y el portal"
   },
   "security.maskSensitiveValues|description": {
-    "en": "6a5e22beebbfda51",
-    "text": "Activado, el valor predeterminado, la consola y el portal de usuario muestran un número de teléfono, una fecha o lugar de nacimiento, una dirección particular, pruebas de identidad y cualquier atributo personalizado marcado como enmascarado como puntos con un botón Mostrar que revela ese único valor. Mostrar un valor de la entrada de otra persona en la consola queda registrado en el registro de auditoría. Desactivado, cada valor se muestra tal cual. Las API y las exportaciones devuelven el valor completo en ambos casos."
+    "en": "3cdccc9f4fd84f21",
+    "text": "Activado, el valor predeterminado, la consola y el portal de usuario muestran un número de teléfono, una fecha o lugar de nacimiento, una dirección particular, pruebas de identidad y cualquier atributo personalizado marcado como enmascarado como puntos con un botón Mostrar que revela ese único valor. El enmascaramiento mantiene un valor fuera de la pantalla; no se lo oculta al navegador, que ya lo tiene. Pulsar Mostrar en un valor de la entrada de otra persona en la consola queda registrado en el registro de auditoría como una solicitud, no como un acceso a los datos. Desactivado, cada valor se muestra tal cual. Las API y las exportaciones devuelven el valor completo en ambos casos."
   },
   "security.hstsIncludeSubDomains|label": {
     "en": "1ac0e6ab8c38092f",

@@ -736,8 +736,8 @@
     "text": "May user na na-import mula sa isang LDIF file"
   },
   "audit.actions.directory.value-revealed.label": {
-    "en": "9227458670d89d0b",
-    "text": "Ipinakita sa isang administrator ang isang naka-mask na halaga sa entry ng isang tao"
+    "en": "29f3b9d2c11ba8ab",
+    "text": "Pinindot ang Ipakita sa isang naka-mask na halaga sa entry ng isang tao sa console"
   },
   "audit.actions.cells.rehome.label": {
     "en": "5d1b93eaa6c979c6",

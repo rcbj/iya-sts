@@ -384,8 +384,8 @@
     "text": "Masquer les valeurs sensibles dans la console et le portail"
   },
   "security.maskSensitiveValues|description": {
-    "en": "6a5e22beebbfda51",
-    "text": "Activé, la valeur par défaut, la console et le portail utilisateur affichent un numéro de téléphone, une date ou un lieu de naissance, une adresse personnelle, des preuves d’identité et tout attribut personnalisé marqué masqué sous forme de points, avec un bouton Afficher qui révèle cette seule valeur. L’affichage d’une valeur de l’entrée d’une autre personne dans la console est consigné dans le journal d’audit. Désactivé, chaque valeur est affichée telle quelle. Les API et les exportations renvoient la valeur entière dans les deux cas."
+    "en": "3cdccc9f4fd84f21",
+    "text": "Activé, la valeur par défaut, la console et le portail utilisateur affichent un numéro de téléphone, une date ou un lieu de naissance, une adresse personnelle, des preuves d’identité et tout attribut personnalisé marqué masqué sous forme de points, avec un bouton Afficher qui révèle cette seule valeur. Le masquage garde une valeur hors de l’écran ; il ne la soustrait pas au navigateur, qui la détient déjà. Appuyer sur Afficher pour une valeur de l’entrée d’une autre personne dans la console est consigné dans le journal d’audit comme une demande, et non comme un accès aux données. Désactivé, chaque valeur est affichée telle quelle. Les API et les exportations renvoient la valeur entière dans les deux cas."
   },
   "security.hstsIncludeSubDomains|label": {
     "en": "1ac0e6ab8c38092f",

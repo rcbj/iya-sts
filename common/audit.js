@@ -826,8 +826,8 @@ const ACTIONS = [
   // own entry, nor for anything the portal reveals: a person reading their
   // own data is not an access to somebody else's.
   { action: 'directory.value-revealed', category: 'directory',
-    label: 'A masked value of somebody\'s entry was shown to an ' +
-           'administrator' },
+    label: 'Show was pressed on a masked value of somebody\'s entry in ' +
+           'the console' },
   // A PERSON'S HOME MOVED TO ANOTHER CELL (#98): an administrator's act, one
   // row at the cell that held them, naming the cell they went to.
   { action: 'cells.rehome', category: 'directory',

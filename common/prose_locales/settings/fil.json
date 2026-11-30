@@ -384,8 +384,8 @@
     "text": "I-mask ang mga sensitibong halaga sa console at sa portal"
   },
   "security.maskSensitiveValues|description": {
-    "en": "6a5e22beebbfda51",
-    "text": "Naka-on, ang default, ipinapakita ng console at ng user portal ang numero ng telepono, petsa o lugar ng kapanganakan, address ng tahanan, katibayan ng pagkakakilanlan at anumang custom attribute na minarkahang naka-mask bilang mga tuldok na may buton na Ipakita na naglalantad sa iisang halagang iyon. Naitatala sa audit log ang pagpapakita sa console ng halaga sa entry ng ibang tao. Naka-off, ipinapakita ang bawat halaga gaya ng dati. Buong halaga ang ibinabalik ng mga API at ng mga export sa alinmang kaso."
+    "en": "3cdccc9f4fd84f21",
+    "text": "Naka-on, ang default, ipinapakita ng console at ng user portal ang numero ng telepono, petsa o lugar ng kapanganakan, address ng tahanan, katibayan ng pagkakakilanlan at anumang custom attribute na minarkahang naka-mask bilang mga tuldok na may buton na Ipakita na naglalantad sa iisang halagang iyon. Pinananatili ng pag-mask na wala sa screen ang halaga; hindi nito ito itinatago sa browser, na hawak na ito. Naitatala sa audit log bilang kahilingan, hindi bilang pag-access sa data, ang pagpindot sa Ipakita sa console para sa halaga sa entry ng ibang tao. Naka-off, ipinapakita ang bawat halaga gaya ng dati. Buong halaga ang ibinabalik ng mga API at ng mga export sa alinmang kaso."
   },
   "security.hstsIncludeSubDomains|label": {
     "en": "1ac0e6ab8c38092f",

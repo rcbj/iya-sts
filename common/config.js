@@ -1794,10 +1794,13 @@ const SETTINGS = [
                  'telephone number, a date or place of birth, a home ' +
                  'address, identity evidence and any custom attribute ' +
                  'marked masked as dots with a Show button that reveals ' +
-                 'that one value. Revealing a value of somebody else\'s ' +
-                 'entry in the console is recorded in the audit log. Off, ' +
-                 'every value is drawn as it is. The APIs and the exports ' +
-                 'answer the whole value either way.' },
+                 'that one value. Masking keeps a value off the screen; it ' +
+                 'does not withhold it from the browser, which already ' +
+                 'holds it. Pressing Show on a value of somebody else\'s ' +
+                 'entry in the console is recorded in the audit log as a ' +
+                 'request, not as access to the data. Off, every value is ' +
+                 'drawn as it is. The APIs and the exports answer the ' +
+                 'whole value either way.' },
 
   { key: 'security.hstsIncludeSubDomains', group: 'Web security',
     label: 'Apply HSTS to subdomains',

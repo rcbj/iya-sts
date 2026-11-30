@@ -40,7 +40,9 @@ a role's), `WebKit.maskedValues()` (every Directory → LDAP page),
 `WebKit.fieldGridCell()` (the Attributes tab; the field stays in the form
 while hidden) and the person page's read-only attribute table. Show asks
 `POST /admin-api/console/directory/reveal-value` first and reveals only on
-its yes (`common/CLAUDE.md`, `sensitive_values.ts`). **A new page that draws
+its yes (`common/CLAUDE.md`, `sensitive_values.ts`). Masking keeps a value
+off the screen; the page already holds it, so the audit row records a Show
+pressed, not access to the data. **A new page that draws
 an entry's values goes through one of those, or `WebMask.cell()`**, with the
 entry's DN, or its values are drawn plainly. Not swept, on purpose: a SPIFFE
 registration entry's attribute table (`spiffe/web_spiffe.ts`), which holds no

@@ -736,8 +736,8 @@
     "text": "已從 LDIF 檔案匯入使用者"
   },
   "audit.actions.directory.value-revealed.label": {
-    "en": "9227458670d89d0b",
-    "text": "向管理員顯示了某人項目中的一個遮蔽值"
+    "en": "29f3b9d2c11ba8ab",
+    "text": "在主控台中對某人項目的遮蔽值按下了「顯示」"
   },
   "audit.actions.cells.rehome.label": {
     "en": "5d1b93eaa6c979c6",

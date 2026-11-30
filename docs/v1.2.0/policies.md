@@ -298,7 +298,9 @@ A custom attribute can also be marked **masked** (`masked` on
 console and the user portal then draw its values masked with a Show button,
 as they draw a telephone number; see
 [Masked in the user interface](data-classification.md#masked-in-the-user-interface).
-The APIs still answer the whole value.
+Masking keeps the value off the screen until Show is pressed; it does not
+withhold it from the browser, and the APIs, exports and reports still carry
+the whole value.
 
 The directory shape is under
 [LDAP schema](ldap-schema.md#attribute-policies-and-custom-attributes-ouattributepolicies-ouattributedefinitions).

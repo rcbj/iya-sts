@@ -736,8 +736,8 @@
     "text": "已从 LDIF 文件导入用户"
   },
   "audit.actions.directory.value-revealed.label": {
-    "en": "9227458670d89d0b",
-    "text": "向管理员显示了某人条目中的一个遮蔽值"
+    "en": "29f3b9d2c11ba8ab",
+    "text": "在控制台中对某人条目的遮蔽值按下了“显示”"
   },
   "audit.actions.cells.rehome.label": {
     "en": "5d1b93eaa6c979c6",

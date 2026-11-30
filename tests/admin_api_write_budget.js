@@ -32,6 +32,11 @@
 //      by the program's.
 //   4. NOT COUNTED: an act that writes nothing (a form helper) and a held
 //      act's replay.
+//   5. A POST THAT ONLY READS (`readsOnly`, the console's Show on a masked
+//      value, ASVS 5.0.0 14.2.6): counted in a bucket of its own, refused
+//      over the budget with STS-API-0148, and read off the route table by
+//      the gate (`AdminApi.readsOnlyAction()`), never off a path; over
+//      HTTP, another person's value shown and recorded.
 //
 // And the burst bound (ASVS 5.0.0 2.4.2's human timing): its defaults (1c);
 // a person's third write in `adminApi.burstWindowS` past
@@ -383,6 +388,58 @@ function childMain() {
     note(helper.counted === false && replay.counted === false,
          '4. an act that writes nothing and a held act\'s replay are not ' +
          'counted');
+
+    // --- 5. a POST that only reads (ASVS 5.0.0 14.2.6's Show) ------------
+    // Declared `readsOnly` in the route table: counted although it writes
+    // nothing, in a bucket of its own, and asked for as a read by the gate.
+    const READER = { kind: 'person', name: 'awb-reader-' + stamp,
+                     sub: 'awb-r-' + stamp, realm: '' };
+    const READING = { route: '/admin-api/console/directory/:action',
+      actions: [{ action: 'reveal-value', writesNothing: true,
+                  readsOnly: true }] };
+    const readBudget = function (caller, entry, action) {
+      const res = fakeRes(caller);
+      const out = AdminApi.prototype.overWriteBudget.call(fakeSelf, entry,
+        action, fakeReq(), res);
+      return out === null ? Promise.resolve({ counted: false, res: res })
+        : out.then(function (refused) {
+          return { counted: true, refused: refused, res: res };
+        });
+    };
+    config.setOverride('adminApi.writesPerSubject', 1);
+    const shows = [await readBudget(READER, READING, 'reveal-value'),
+                   await readBudget(READER, READING, 'reveal-value')];
+    const afterShows = await readBudget(READER, ENTRY, 'create');
+    note(shows[0].counted === true && shows[0].refused === false &&
+         shows[1].refused === true && shows[1].res.statusCode === 429 &&
+         errorCodes.codeOf(shows[1].res) === 'STS-API-0148' &&
+         /Too many values shown/.test(String(((shows[1].res.body || {})
+           .errors || [])[0])) &&
+         afterShows.counted === true && afterShows.refused === false,
+         '5a. a readsOnly act is counted though it writes nothing, refused ' +
+         '429 with STS-API-0148 over the budget, and in a bucket of its ' +
+         'own: the same person\'s write is not refused by it',
+         JSON.stringify([shows.map(function (one) {
+           return [one.counted, one.refused, one.res.statusCode];
+         }), afterShows.refused]));
+    note(AdminApi.readsOnlyAction('/console/directory/reveal-value') ===
+         true &&
+         AdminApi.readsOnlyAction('/console/directory/reveal-value/') ===
+         true &&
+         AdminApi.readsOnlyAction('/console/certificates/inspect') ===
+         false &&
+         AdminApi.readsOnlyAction('/console/directory/other') === false &&
+         AdminApi.readsOnlyAction('/groups/create') === false,
+         '5b. the gate reads readsOnly off the route table: the Show is, a ' +
+         'form helper that writes nothing is not, nor is a write');
+    config.setOverride('adminApi.writesPerSubject', 0);
+    const shown = await call(port, 'POST',
+      '/admin-api/console/directory/reveal-value', token,
+      { entry: OTHER, attribute: 'telephoneNumber' });
+    note(shown.status === 200 && !!shown.json && shown.json.ok === true &&
+         shown.json.audited === true,
+         '5c. over HTTP, the Show of another person\'s value answers and ' +
+         'is recorded', shown.status + ' ' + shown.text.slice(0, 200));
 
     config.clearOverride('adminApi.writesPerSubject');
     config.clearOverride('adminApi.programWritesPerSubject');

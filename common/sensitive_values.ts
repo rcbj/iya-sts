@@ -39,6 +39,14 @@
 // never the value. Revealing one's own entry writes nothing, and the portal
 // (always one's own data) asks nothing.
 //
+// **MASKING KEEPS A VALUE OFF THE SCREEN; IT DOES NOT WITHHOLD IT.** The page
+// already holds the value (`web_mask.ts` writes it into a hidden element and
+// Show flips `hidden`), every API answer and export carries it, and so the
+// row records a Show PRESSED in the console, never an ACCESS to the data: a
+// missing row does not mean nobody saw the value. What it is for is the
+// shoulder-surfer and the screen share. Who may read a value at all is the
+// gate's and the roles' question, unchanged here.
+//
 // **`security.maskSensitiveValues`** (per realm, on by default) is the
 // realm-wide override: off, `policy()` answers `on: false` and every value
 // is drawn plainly. Exports (LDIF, CSV, reports) are deliberate full-value

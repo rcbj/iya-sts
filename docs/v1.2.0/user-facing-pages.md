@@ -141,7 +141,8 @@ drawn until an administrator turns one on.
 The Overview draws a telephone number, a home address, a date or place of
 birth and any custom attribute the realm marked masked as dots with a
 **Show** button, which shows the person their own value at once; nothing is
-recorded. See
+recorded. Masking keeps the value off the screen; the page already holds it.
+See
 [Masked in the user interface](data-classification.md#masked-in-the-user-interface).
 
 Its **Times you have signed

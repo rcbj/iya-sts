@@ -736,8 +736,8 @@
     "text": "استُورد مستخدم من ملف LDIF"
   },
   "audit.actions.directory.value-revealed.label": {
-    "en": "9227458670d89d0b",
-    "text": "عُرضت على مسؤول قيمة مقنّعة من إدخال شخص ما"
+    "en": "29f3b9d2c11ba8ab",
+    "text": "ضُغط إظهار على قيمة مقنّعة من إدخال شخص ما في وحدة التحكم"
   },
   "audit.actions.cells.rehome.label": {
     "en": "5d1b93eaa6c979c6",

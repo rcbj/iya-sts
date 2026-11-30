@@ -384,8 +384,8 @@
     "text": "Sensible Werte in der Konsole und im Portal maskieren"
   },
   "security.maskSensitiveValues|description": {
-    "en": "6a5e22beebbfda51",
-    "text": "Eingeschaltet, die Voreinstellung, zeigen die Konsole und das Benutzerportal eine Telefonnummer, ein Geburtsdatum oder einen Geburtsort, eine Privatadresse, Identitätsnachweise und jedes als maskiert gekennzeichnete benutzerdefinierte Attribut als Punkte mit einer Schaltfläche Anzeigen, die diesen einen Wert offenlegt. Das Anzeigen eines Werts aus dem Eintrag einer anderen Person in der Konsole wird im Audit-Protokoll festgehalten. Ausgeschaltet wird jeder Wert so dargestellt, wie er ist. Die APIs und die Exporte liefern in beiden Fällen den vollständigen Wert."
+    "en": "3cdccc9f4fd84f21",
+    "text": "Eingeschaltet, die Voreinstellung, zeigen die Konsole und das Benutzerportal eine Telefonnummer, ein Geburtsdatum oder einen Geburtsort, eine Privatadresse, Identitätsnachweise und jedes als maskiert gekennzeichnete benutzerdefinierte Attribut als Punkte mit einer Schaltfläche Anzeigen, die diesen einen Wert offenlegt. Das Maskieren hält einen Wert vom Bildschirm fern; es enthält ihn dem Browser nicht vor, der ihn bereits hat. Das Drücken von Anzeigen bei einem Wert aus dem Eintrag einer anderen Person in der Konsole wird im Audit-Protokoll als Anfrage festgehalten, nicht als Zugriff auf die Daten. Ausgeschaltet wird jeder Wert so dargestellt, wie er ist. Die APIs und die Exporte liefern in beiden Fällen den vollständigen Wert."
   },
   "security.hstsIncludeSubDomains|label": {
     "en": "1ac0e6ab8c38092f",
