@@ -151,7 +151,11 @@ function childMain() {
       r = await screen.call({ port: port, jar: {}, method: 'POST', path: p,
         headers: { 'content-type': 'application/x-www-form-urlencoded' },
         body: 'mfa_id=' + s.opened.id + '&code=000000' });
-      note(r.status === 404, '1e. POST ' + p + ' is gone', r.status);
+      // 405 since #2320 (ASVS 5.0.0 4.1.4): the page is still routed for
+      // GET, so a POST is a method the route does not serve. Either answer
+      // means no POST handler ran.
+      note(r.status === 405 || r.status === 404,
+           '1e. POST ' + p + ' is gone', r.status);
     }
     r = await screen.call({ port: port, jar: {}, method: 'GET',
                             path: '/authn/webauthn.js' });
