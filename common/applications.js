@@ -9975,7 +9975,9 @@ function seen(detail) {
 // have attributes are written to them as well, because those attributes are
 // what the checks read and what an operator edits.
 // ---------------------------------------------------------------------------
-function applyRegistrationFields(record, registration, statement) {
+// `options.created` says the entry is new with this registration, which is
+// when its response modes are derived (below).
+function applyRegistrationFields(record, registration, statement, options) {
   log.debug("Entering applyRegistrationFields().");
   const meta = registration || {};
   // HOW A SOFTWARE STATEMENT LET IT IN (RFC 7591 section 2.3, 2026-09-13), as
@@ -10199,10 +10201,31 @@ function applyRegistrationFields(record, registration, statement) {
   // lists, and RFC 7592 section 2.2 replaces the whole registration, so an
   // update that narrows grant_types must narrow what the client may use. A
   // `multi` setField() only adds.
+  const responseTypesBefore = valuesOf(record.fields.oauthResponseType);
   delete record.fields.oauthGrantType;
   delete record.fields.oauthResponseType;
   setField(record, 'oauthGrantType', meta.grant_types);
   setField(record, 'oauthResponseType', meta.response_types);
+  // THE RESPONSE MODES IT NEEDS (ASVS 5.0.0 10.4.12, rcbj's decision):
+  // derived from the response types just written when this registration
+  // CREATES the entry — a dynamic registration, an OpenID Federation one, a
+  // seed — unless the entry already holds a list. On an entry that existed
+  // (an RFC 7592 update, a registration of an entry somebody made first) a
+  // list follows the new response types only where it was the derivation
+  // of the old ones: an administrator's list is kept, and an empty one
+  // stays empty, so no client stored before this change is restricted by a
+  // registration it makes. RFC 7591 and the IANA client-metadata registry
+  // have no member naming a response mode, so nothing in the document is
+  // read for it.
+  if ((options || {}).created) {
+    const derivedModes = responseModesFor(record.fields.oauthResponseType);
+    if (!valuesOf(record.fields.oauthResponseMode).length &&
+        derivedModes.length) {
+      setField(record, 'oauthResponseMode', derivedModes);
+    }
+  } else {
+    followDerivedResponseModes(record, responseTypesBefore);
+  }
   // #1296: the token response types the registration asked for are ALSO
   // the client's permission to use them, `oauthAllowedTokenResponseTypes`
   // — REPLACED for the same reason. The registration endpoint has already
@@ -10295,6 +10318,14 @@ function register(clientId, registration, options) {
   const loaded = load(clientId);
   const record = loaded.record;
   const now = Date.now();
+  // AN ENTRY ONLY A SIGHTING MADE (ASVS 5.0.0 10.4.12): `seen()` files a
+  // client_id the moment a request names it — an OpenID Federation client's
+  // first authorization request does, before its automatic registration —
+  // and writes no `appRegisteredBy`. A registration turning that into a
+  // registered client is its creation for the response modes below; an
+  // entry an administrator, a seed or an earlier registration made is not.
+  const sightingOnly = loaded.known && !record.registered &&
+    !valuesOf(record.fields.appRegisteredBy).length;
   record.registered = true;
   // Only when nobody registered it first: an administrator's entry that later
   // registers through RFC 7591 was still put here by the administrator.
@@ -10321,7 +10352,8 @@ function register(clientId, registration, options) {
     : 'registered through RFC 7591 dynamic client registration');
   if (registration.client_name) record.name = String(registration.client_name);
   applyRegistrationFields(record, registration,
-                          (options || {}).softwareStatement);
+                          (options || {}).softwareStatement,
+                          { created: !loaded.known || sightingOnly });
   const written = save(record);
   audit.audit({
     action: loaded.known ? 'application.update' : 'application.create',
@@ -11475,6 +11507,23 @@ function createApplication(detail) {
                ', from the credential the create carried') +
               '. Set oauthTokenEndpointAuthMethod explicitly to change it.');
   }
+  // THE RESPONSE MODES IT NEEDS (ASVS 5.0.0 10.4.12, rcbj's decision): a
+  // create that declares response types and names no `oauthResponseMode`
+  // gets the list they derive (responseModesFor()), so a client created
+  // here is held to the modes it needs without a second edit. A list the
+  // create names is the whole list; a create that declares no response
+  // type declares nothing to derive from, and its list stays empty — it is
+  // not held to a response type either.
+  if (!Object.prototype.hasOwnProperty.call(given.fields,
+                                            'oauthResponseMode')) {
+    const derivedModes = responseModesFor(record.fields.oauthResponseType);
+    if (derivedModes.length) {
+      setField(record, 'oauthResponseMode', derivedModes);
+      log.debug('applications: "' + identifier + '" declares response ' +
+                'types and named no oauthResponseMode, so it may use ' +
+                derivedModes.join(', ') + '.');
+    }
+  }
   // The flag is that determination, including a value the caller stated
   // when it agreed. An application that is not an OAuth client, and that
   // did not state the flag, is left without the attribute.
@@ -12426,6 +12475,9 @@ function updateApplication(identifier, change) {
   const record = loaded.record;
   let changed = false;
   let what = '';
+  // The response types before the write, for the derived response modes
+  // that follow them (followDerivedResponseModes()).
+  const responseTypesBefore = valuesOf(record.fields.oauthResponseType);
 
   // `appName` and `description` are not schema FIELDS — they are computed from
   // the record in attributesFor() — so they are written to the record itself.
@@ -12528,6 +12580,16 @@ function updateApplication(identifier, change) {
       delete record.fields[attribute];
     }
     what = 'removed "' + value + '" from ' + attribute;
+  }
+
+  // A DERIVED RESPONSE MODE LIST FOLLOWS ITS RESPONSE TYPES (ASVS 5.0.0
+  // 10.4.12): where `oauthResponseMode` holds exactly what the old response
+  // types derive, it is derived again from the new ones. A list an
+  // administrator wrote, and an empty one, are left as they are.
+  if (attribute === 'oauthResponseType' && changed &&
+      followDerivedResponseModes(record, responseTypesBefore)) {
+    what += ', and oauthResponseMode, derived from them, is now ' +
+      (valuesOf(record.fields.oauthResponseMode).join(', ') || 'empty');
   }
 
   // The stored flag follows the method (#466). Asked even when the method
@@ -15403,6 +15465,138 @@ function allowedResponseModesOf(clientId) {
   return modes.length ? modes : null;
 }
 
+// ---------------------------------------------------------------------------
+// THE RESPONSE MODES A CLIENT NEEDS, FROM THE RESPONSE TYPES IT DECLARES
+// (ASVS 5.0.0 10.4.12, rcbj's decision: a client REGISTERED or SEEDED gets
+// `oauthResponseMode` derived from what it registered, so a new client is
+// held to the modes it needs without an administrator writing a list). ONE
+// FUNCTION, asked by every door that writes the list: a registration that
+// creates the entry and a seed (applyRegistrationFields()), the console's
+// and `/admin-api`'s create (createApplication()), and the doors that change
+// the response types of a client whose list was derived
+// (followDerivedResponseModes()).
+//
+// THE DERIVATION, a response type's default mode and the two that deliver
+// the same response no less safely:
+//
+//   * `query` where a declared type is `code` or `none` — their default
+//     (OAuth 2.0 Multiple Response Type Encoding Practices sections 2.1 and
+//     5). `fragment` where one is anything else — the default of every type
+//     carrying `token` or `id_token`, which section 2.1 says MUST NOT use
+//     the query.
+//   * `form_post` ALWAYS (OAuth 2.0 Form Post Response Mode applies to every
+//     response type). It carries the same parameters in a POST body, out of
+//     the URL, the history and the Referer, so it widens nothing the default
+//     mode exposes — and RFC 7591 has no member a client could ask for it
+//     with: the OpenID Foundation's form post profiles register their
+//     response types and then ask for `form_post`.
+//   * JARM's twin of each of those, and `jwt`, which is the default's twin
+//     (JARM section 2.3). A JARM mode delivers through the same channel as
+//     its plain mode, signed, so it widens nothing either; and JARM section
+//     2.2 makes `authorization_signed_response_alg` default to RS256, so a
+//     client that registered no algorithm is still a JARM client by the
+//     specification — FAPI 2.0 Message Signing and FAPI 1.0 Advanced
+//     clients ask for `jwt` without registering one.
+//
+// So what a derived list REFUSES is the other family: a `code` client is
+// never answered in a fragment (or `fragment.jwt`), and a client of the
+// fragment types never in a query string. A client of both gets every mode.
+// NO DECLARED RESPONSE TYPE DERIVES NOTHING — an empty list, which restricts
+// nothing, `oauthResponseType`'s own rule: a client that declares no
+// response type is not held to one either, and a back-channel client
+// (`response_types: []`) never reaches the authorization endpoint.
+// ---------------------------------------------------------------------------
+/**
+ * Returns the response modes a client declaring these response types needs,
+ * in `FLOW_RESPONSE_MODES`' order.
+ *
+ * @param responseTypes - the response types (a list, or one value)
+ * @returns the modes; empty when no response type is declared
+ */
+function responseModesFor(responseTypes) {
+  log.debug("Entering responseModesFor().");
+  const types = valuesOf(responseTypes).map(canonicalResponseType)
+    .filter(Boolean);
+  if (!types.length) {
+    log.debug("Leaving responseModesFor(). No response type.");
+    return [];
+  }
+  const queryDefault = function (type) {
+    return type === 'code' || type === 'none';
+  };
+  const query = types.some(queryDefault);
+  const fragment = types.some(function (type) {
+    return !queryDefault(type);
+  });
+  const wanted = ['form_post', 'jwt', 'form_post.jwt']
+    .concat(query ? ['query', 'query.jwt'] : [])
+    .concat(fragment ? ['fragment', 'fragment.jwt'] : []);
+  const out = FLOW_RESPONSE_MODES.filter(function (mode) {
+    return wanted.indexOf(mode) >= 0;
+  });
+  log.debug("Leaving responseModesFor(). " + out.join(' ') + ".");
+  return out;
+}
+
+/**
+ * Whether two lists of response modes hold the same values, in any order.
+ *
+ * @param one - a list
+ * @param other - another
+ * @returns true when they hold the same values
+ */
+function sameResponseModes(one, other) {
+  log.debug("Entering sameResponseModes().");
+  const a = valuesOf(one).map(String).sort();
+  const b = valuesOf(other).map(String).sort();
+  log.debug("Leaving sameResponseModes().");
+  return a.length === b.length && a.every(function (value, index) {
+    return value === b[index];
+  });
+}
+
+// ---------------------------------------------------------------------------
+// A DERIVED LIST FOLLOWS ITS RESPONSE TYPES; ANY OTHER LIST IS LEFT ALONE.
+// When a client's response types change — an RFC 7592 update replacing its
+// registration, or an administrator's edit of `oauthResponseType` — its
+// `oauthResponseMode` is derived again only where it holds EXACTLY what the
+// old response types derive, which is what responseModesFor() wrote. A list
+// an administrator wrote or edited is theirs and is kept, and an EMPTY list
+// stays empty: every client stored before the derivation existed is
+// unrestricted, and BACKWARDS COMPATIBILITY (rcbj, 2026-11-11) keeps it so
+// until somebody writes a list for it. No migration writes one.
+// ---------------------------------------------------------------------------
+/**
+ * Derives a client's response modes again after its response types changed,
+ * where the list it held was the derivation of the old ones.
+ *
+ * @param record - the application record, its new response types on it
+ * @param typesBefore - the response types it declared before the change
+ * @returns true when the list was rewritten
+ */
+function followDerivedResponseModes(record, typesBefore) {
+  log.debug("Entering followDerivedResponseModes().");
+  const held = valuesOf(record.fields.oauthResponseMode);
+  const derivedBefore = responseModesFor(typesBefore);
+  if (!held.length || !derivedBefore.length ||
+      !sameResponseModes(held, derivedBefore)) {
+    log.debug("Leaving followDerivedResponseModes(). Not a derived list.");
+    return false;
+  }
+  const after = responseModesFor(record.fields.oauthResponseType);
+  if (sameResponseModes(held, after)) {
+    log.debug("Leaving followDerivedResponseModes(). Unchanged.");
+    return false;
+  }
+  delete record.fields.oauthResponseMode;
+  if (after.length) {
+    setField(record, 'oauthResponseMode', after);
+  }
+  log.debug("Leaving followDerivedResponseModes(). " +
+            (after.join(' ') || "Cleared") + ".");
+  return true;
+}
+
 /**
  * Returns the grant and response types a client declares, which the endpoints
  * hold it to in every mode.
@@ -17923,6 +18117,16 @@ function debuggerBaseUrl() {
   return base;
 }
 
+// THE RESPONSE MODES THE THREE STATIC SURFACES ASK FOR (ASVS 5.0.0
+// 10.4.12): `common/web_spa_client.ts`'s `authorizationRequestUrl()` asks
+// for `fragment` (#1454: a browser sends no fragment to a server), `jwt` or
+// `query.jwt` where the realm offers only JWT-secured modes, and nothing —
+// the query — where it offers neither. Seeded as exactly those four, not
+// as their `code` response type's derivation, which has no `fragment`; an
+// entry seeded before this keeps the empty list it was seeded with.
+const STATIC_SURFACE_RESPONSE_MODES = Object.freeze(['query', 'fragment',
+  'jwt', 'query.jwt']);
+
 function debuggerApplications() {
   log.debug("Entering debuggerApplications().");
   const base = debuggerBaseUrl();
@@ -17938,7 +18142,12 @@ function debuggerApplications() {
                    'debugger at ' + base + ', its UI and its api ' +
                    '(debugger.enabled)',
       attributes: {
-        oauthGlobalConsent: ['openid', 'profile', 'email', 'offline_access']
+        oauthGlobalConsent: ['openid', 'profile', 'email', 'offline_access'],
+        // ASVS 5.0.0 10.4.12: `common/oidc_rp.ts` asks for no response mode
+        // (the query), or `jwt` under FAPI 1.0 Advanced or 2.0 Message
+        // Signing — its response types' derivation would also allow
+        // `form_post`, which it never uses.
+        oauthResponseMode: ['query', 'jwt']
       },
       registration: {
         client_id: 'sts-debugger-ui',
@@ -18359,6 +18568,7 @@ function internalApplications() {
       // `sts-management-api`, which `scope_policy.ts` reads where
       // `oauthAllowedScope` used to list the words.
       attributes: { appAllowedProtocol: ['oauth2', 'oidc'],
+                    oauthResponseMode: STATIC_SURFACE_RESPONSE_MODES.slice(0),
                     // #825: this surface's own session bound. The shorter of
                     // each and the realm is what is enforced.
                     oauthMaxAuthAgeS: '3600',
@@ -18438,6 +18648,7 @@ function internalApplications() {
       // `sts-account-api` and the owner pair on `sts-management-api`
       // (#1141), the client's half of each.
       attributes: { appAllowedProtocol: ['oauth2', 'oidc'],
+                    oauthResponseMode: STATIC_SURFACE_RESPONSE_MODES.slice(0),
                     // #825: eight hours, eight hours, one hour.
                     oauthMaxAuthAgeS: '28800',
                     oauthRefreshTokenTtlS: '28800',
@@ -18500,6 +18711,7 @@ function internalApplications() {
       // Delegated permission grants of both report permissions on
       // `sts-report-api` (#1141).
       attributes: { appAllowedProtocol: ['oauth2', 'oidc'],
+                    oauthResponseMode: STATIC_SURFACE_RESPONSE_MODES.slice(0),
                     // #825: the same bound as the console. Reports is an
                     // administrative surface.
                     oauthMaxAuthAgeS: '3600',
@@ -18713,7 +18925,16 @@ function seedInternalApplication(spec) {
     addTo(record.protocols, protocol);
   });
   noteDescription(record, spec.description);
-  applyRegistrationFields(record, spec.registration);
+  applyRegistrationFields(record, spec.registration, undefined,
+                          { created: true });
+  // A SEED THAT NAMES ITS RESPONSE MODES (ASVS 5.0.0 10.4.12) names exactly
+  // the ones its surface asks for, which may not be its response types'
+  // derivation — the static surfaces use `fragment` with `code` (#1454) —
+  // so the list REPLACES the derived one rather than adding to it, which
+  // is what a `multi` setField() below would do.
+  if (spec.attributes && spec.attributes.oauthResponseMode) {
+    delete record.fields.oauthResponseMode;
+  }
   // ANYTHING THAT IS NOT AN RFC 7591 MEMBER, and today that is one attribute:
   // `oauthGlobalConsent`. It goes through `setField()` like every other write
   // here, so a name that is not in the schema is REFUSED with a warning rather
@@ -19582,6 +19803,9 @@ module.exports = {
   declaredFlowsOf: declaredFlowsOf,
   allowedResponseModesOf: allowedResponseModesOf,
   FLOW_RESPONSE_MODES: FLOW_RESPONSE_MODES,
+  // ASVS 5.0.0 10.4.12: the one derivation every door writes the list with.
+  responseModesFor: responseModesFor,
+  STATIC_SURFACE_RESPONSE_MODES: STATIC_SURFACE_RESPONSE_MODES,
   // #1296: the token response types a client is allowed, and the four.
   allowedTokenResponseTypesOf: allowedTokenResponseTypesOf,
   TOKEN_RESPONSE_TYPES: TOKEN_RESPONSE_TYPES,

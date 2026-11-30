@@ -2040,8 +2040,8 @@
     "text": "在（天）后轮换密钥管理服务中的密钥加密密钥"
   },
   "keys.kekMaxAgeDays|description": {
-    "en": "2c68f16609c35aa2",
-    "text": "当前密钥加密密钥可以使用多久，之后每日的 keys.kek-age 作业才轮换它。0 是默认值，把这次轮换留给你：keys.kek-rotate-now 作业，或者 keys.kek* 中的新密钥和 keys.previousKek* 中的旧密钥。大于 0 时，提供 rotate 的密钥管理服务中的密钥，在本进程见到它达到这么多天之后轮换一次。读入本进程的密钥和 PKCS#11 密钥不轮换；作业记录 STS-KEYS-0219 并留下该密钥。第一次见到一把密钥时开始计时，一次成功的轮换重新开始计时。"
+    "en": "ae0970ce6e395d8d",
+    "text": "当前密钥加密密钥可以使用多久，之后每日的 keys.kek-age 作业才轮换它（默认 365）。0 把这次轮换留给你：keys.kek-rotate-now 作业，或者 keys.kek* 中的新密钥和 keys.previousKek* 中的旧密钥。大于 0 时，提供 rotate 的密钥管理服务中的密钥，在本进程见到它达到这么多天之后轮换一次。读入本进程的密钥和 PKCS#11 密钥不轮换；作业记录 STS-KEYS-0219 并留下该密钥。第一次见到一把密钥时开始计时，一次成功的轮换重新开始计时。"
   },
   "secrets.allowLocalSecrets|label": {
     "en": "b746acd0225ed6a2",
@@ -3846,6 +3846,14 @@
   "devices.requireCompliantDeviceForAdmin|description": {
     "en": "de625836b2a5c41f",
     "text": "某个人获得管理界面的凭据（管理控制台的令牌，或为 /admin-api 携带 admin:* 范围的令牌）时，是否只能来自其本人（或某个应用）的合规已注册设备；在 devices.compliantDeviceAttested 要求时还须经过证明（STS-DEVICE-0054）。**`auto` 在产品模式下开启，在开发模式下关闭**；`on` 和 `off` 强制设定。在令牌端点询问，每次授权和每次刷新都会询问。程序（客户端凭据、服务账户）从不被询问。不会锁死：当某位控制台管理员首次从合规设备获得此类凭据时，该要求在领域中启用；在此之前每位管理员照旧被放行，一旦启用便保持启用。请在用户门户的“设备”页面注册设备，在 目录 > 设备 中或由您的设备管理系统将其标记为合规，然后使用其上的通行密钥或证书登录。与每项设置一样，按领域设置。"
+  },
+  "devices.adminRequirementArmAfterDays|label": {
+    "en": "dd76fa3c24314f95",
+    "text": "在以下天数后启用管理员设备要求"
+  },
+  "devices.adminRequirementArmAfterDays|description": {
+    "en": "39b40e774c0fff37",
+    "text": "0（默认值）表示关闭：管理员的合规设备要求（devices.requireCompliantDeviceForAdmin）仅在某位控制台管理员首次从合规设备登录时启用，因此在没有人这样做的领域中永远不会执行。大于 0 时，只要该要求有效且尚未启用，第一位获准进入的控制台管理员就会开始一个这么多天的窗口，窗口结束时，无论是否有人证明了合规设备，该要求都会启用；目录 > 设备会显示剩余时间。请先为每位管理员注册并标记一台合规设备：被锁定的领域的恢复途径是部署的管理凭据（一个程序，该规则从不询问它），通过 /admin-api 将设备标记为合规或将 devices.requireCompliantDeviceForAdmin 设为 off。在窗口结束前改回 0，则不会启用；一旦启用便保持启用。按领域设置，与每项设置一样。"
   },
   "devices.compliantDeviceAttested|label": {
     "en": "90baceaf602a2650",
@@ -9978,6 +9986,14 @@
   "risk.enforceInDevelopment|description": {
     "en": "e713922edb22033f",
     "text": "产品模式始终强制执行签发策略基于风险作出的决策（#62 P3）：高风险的认证会被拒绝，中风险的认证会被要求升级认证。开发模式只观察：决策会被作出并记录，但仅由角色决定签发，因此被测客户端不会因为其测试从新地址运行而被拒绝。开启后在开发模式下也会强制执行。规则属于签发策略，位于 ou=policies 中——此项只切换是否保留风险导致的 Deny。"
+  },
+  "risk.refuseProtectedHighWithoutStepUp|label": {
+    "en": "a99e95d31dc92775",
+    "text": "拒绝没有第二因素的高风险管理员"
+  },
+  "risk.refuseProtectedHighWithoutStepUp|description": {
+    "en": "709e3447fed00bc1",
+    "text": "默认关闭。签发策略规定风险永远不能锁定的应用（role-issuance 模板的 neverLockOut，默认是管理控制台）在高或中风险时要求升级验证而不是拒绝，而没有第二因素可用于升级的人会被允许并发出警报（STS-RISK-0038）。开启后，没有第二因素的人对这些应用之一进行的高风险身份验证将被拒绝（STS-RISK-0058）；中风险仍保留警报。开启前请为每位管理员注册第二因素：被拒绝的管理员的恢复途径是通过 /admin-api 使用部署的管理凭据（一个程序，任何风险规则都不会询问它）。在执行风险的地方执行（产品模式，或 risk.enforceInDevelopment）。运营方自己的签发策略必须自行声明该规则。按领域设置，与每项设置一样。"
   },
   "risk.standingValidMinutes|label": {
     "en": "3e87d4939f1fec80",

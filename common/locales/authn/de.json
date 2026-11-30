@@ -221,7 +221,7 @@
   "postLogin.mailSigned": "Die signierte Challenge",
   "postLogin.mailRegisterButton": "OpenPGP-Schlüssel registrieren",
   "postLogin.mailSmimeHeading": "Ein Post-Quanten-S/MIME-Zertifikat",
-  "postLogin.mailSmimeHow": "Laden Sie ein S/MIME-Zertifikat hoch, dessen Schlüssel ML-KEM ist und das Ihre Adresse nennt. Dieser Dienst stellt keines aus.",
+  "postLogin.mailSmimeHow": "Laden Sie ein S/MIME-Zertifikat hoch, dessen Schlüssel ML-KEM ist und das Ihre Adresse nennt. Der Reiter OpenPGP und S/MIME des Portals kann eines ausstellen.",
   "postLogin.mailCertificate": "Das Zertifikat (PEM)",
   "postLogin.mailSmimeButton": "Zertifikat hochladen",
   "postLogin.pivHeading": "Neue PIV-Zertifikate registrieren",

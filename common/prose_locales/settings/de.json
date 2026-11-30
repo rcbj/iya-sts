@@ -2040,8 +2040,8 @@
     "text": "Einen Schlüsselverschlüsselungsschlüssel eines Schlüsselverwaltungsdienstes rotieren nach (Tagen)"
   },
   "keys.kekMaxAgeDays|description": {
-    "en": "2c68f16609c35aa2",
-    "text": "Wie lange der aktuelle Schlüsselverschlüsselungsschlüssel in Gebrauch sein darf, bevor der tägliche Auftrag keys.kek-age ihn rotiert. 0, der Vorgabewert, überlässt diese Rotation Ihnen: dem Auftrag keys.kek-rotate-now oder einem neuen Schlüssel in keys.kek* und dem alten in keys.previousKek*. Über 0 wird ein Schlüssel in einem Schlüsselverwaltungsdienst, der rotate anbietet, rotiert, sobald dieser Prozess ihn so viele Tage gesehen hat. Ein in den Prozess gelesener Schlüssel und ein PKCS#11-Schlüssel werden nicht rotiert; der Auftrag protokolliert STS-KEYS-0219 und lässt den Schlüssel. Das erste Sehen eines Schlüssels startet die Uhr, und eine gelungene Rotation startet sie neu."
+    "en": "ae0970ce6e395d8d",
+    "text": "Wie lange der aktuelle Schlüsselverschlüsselungsschlüssel in Gebrauch sein darf, bevor der tägliche Auftrag keys.kek-age ihn rotiert (Vorgabe: 365). 0 überlässt diese Rotation Ihnen: dem Auftrag keys.kek-rotate-now oder einem neuen Schlüssel in keys.kek* und dem alten in keys.previousKek*. Über 0 wird ein Schlüssel in einem Schlüsselverwaltungsdienst, der rotate anbietet, rotiert, sobald dieser Prozess ihn so viele Tage gesehen hat. Ein in den Prozess gelesener Schlüssel und ein PKCS#11-Schlüssel werden nicht rotiert; der Auftrag protokolliert STS-KEYS-0219 und lässt den Schlüssel. Das erste Sehen eines Schlüssels startet die Uhr, und eine gelungene Rotation startet sie neu."
   },
   "secrets.allowLocalSecrets|label": {
     "en": "b746acd0225ed6a2",
@@ -3846,6 +3846,14 @@
   "devices.requireCompliantDeviceForAdmin|description": {
     "en": "de625836b2a5c41f",
     "text": "Ob eine PERSON eine Berechtigung für die Administrationsoberfläche — ein Token für die Administrationskonsole oder eines mit einem admin:*-Scope für /admin-api — nur von einem eigenen (oder dem einer Anwendung) konformen registrierten Gerät erhält, auch attestiert, wo devices.compliantDeviceAttested das verlangt (STS-DEVICE-0054). **`auto` ist im Produktmodus an und in der Entwicklung aus**; `on` und `off` erzwingen es. Gefragt am Token-Endpunkt, bei jedem Grant und jeder Erneuerung. Programme (Client Credentials, Dienstkonten) werden nie gefragt. KEINE AUSSPERRUNG: Die Anforderung wird in einem Vertrauensbereich SCHARF GESCHALTET, sobald ein Konsolenadministrator zum ersten Mal eine solche Berechtigung von einem konformen Gerät erhält; bis dahin wird jeder Administrator wie bisher zugelassen, und einmal scharf bleibt sie scharf. Registrieren Sie ein Gerät auf der Seite Geräte des Benutzerportals, lassen Sie es unter Verzeichnis > Geräte oder von Ihrer Geräteverwaltung als konform markieren und melden Sie sich mit dem Passkey oder Zertifikat darauf an. Pro Vertrauensbereich, wie jede Einstellung."
+  },
+  "devices.adminRequirementArmAfterDays|label": {
+    "en": "dd76fa3c24314f95",
+    "text": "Geräteanforderung der Administratoren scharf schalten nach (Tagen)"
+  },
+  "devices.adminRequirementArmAfterDays|description": {
+    "en": "39b40e774c0fff37",
+    "text": "0 (DER STANDARD) IST AUS: Die Anforderung eines konformen Geräts für Administratoren (devices.requireCompliantDeviceForAdmin) wird erst scharf geschaltet, wenn sich ein Konsolenadministrator zum ersten Mal von einem konformen Gerät anmeldet, sodass ein Vertrauensbereich, in dem das niemand tut, sie nie durchsetzt. Über 0 startet, solange die Anforderung in Kraft und noch nicht scharf ist, der erste zugelassene Konsolenadministrator ein Fenster von so vielen Tagen, und wenn es endet, wird die Anforderung scharf geschaltet, ob jemand ein konformes Gerät nachgewiesen hat oder nicht; Verzeichnis > Geräte zeigt die verbleibende Zeit. Registrieren und markieren Sie zuerst für jeden Administrator ein konformes Gerät: Der Weg zurück für einen ausgesperrten Vertrauensbereich ist die Verwaltungsberechtigung der Bereitstellung (ein Programm, das die Regel nie fragt) über /admin-api, die ein Gerät als konform markiert oder devices.requireCompliantDeviceForAdmin auf off setzt. Vor dem Ende des Fensters auf 0 zurückgesetzt, wird nichts scharf geschaltet; einmal scharf, bleibt sie scharf. Pro Vertrauensbereich, wie jede Einstellung."
   },
   "devices.compliantDeviceAttested|label": {
     "en": "90baceaf602a2650",
@@ -9978,6 +9986,14 @@
   "risk.enforceInDevelopment|description": {
     "en": "e713922edb22033f",
     "text": "Der Produktmodus ERZWINGT immer, was die Ausstellungsrichtlinie zum Risiko entscheidet (#62 P3): Eine Authentifizierung mit HIGH wird abgelehnt, und eine mit MEDIUM wird um einen Step-up gebeten. Der Entwicklungsmodus BEOBACHTET: Die Entscheidung wird getroffen und aufgezeichnet, und allein die Rollen entscheiden die Ausstellung, sodass ein Client im Test nicht abgelehnt wird, weil sein Test von einer neuen Adresse aus läuft. Ein schaltet die Durchsetzung auch in der Entwicklung ein. Die REGELN sind die der Ausstellungsrichtlinie, in ou=policies — dies schaltet nur, ob ein Risiko-Deny behalten wird."
+  },
+  "risk.refuseProtectedHighWithoutStepUp|label": {
+    "en": "a99e95d31dc92775",
+    "text": "Einen Administrator mit HOHEM Risiko ohne zweiten Faktor ablehnen"
+  },
+  "risk.refuseProtectedHighWithoutStepUp|description": {
+    "en": "709e3447fed00bc1",
+    "text": "STANDARDMÄSSIG AUS. Die Anwendungen, die laut Ausstellungsrichtlinie nie wegen Risiko ausgesperrt werden dürfen (neverLockOut der role-issuance-Vorlage, standardmäßig die Administrationskonsole), werden bei HOHEM oder MITTLEREM Risiko hochgestuft statt abgelehnt, und eine Person ohne zweiten Faktor zum Hochstufen wird mit einem Alarm ZUGELASSEN (STS-RISK-0038). Ein: Eine Authentifizierung mit HOHEM Risiko für eine dieser Anwendungen durch eine Person ohne zweiten Faktor wird stattdessen ABGELEHNT (STS-RISK-0058); MITTEL behält den Alarm. Richten Sie vor dem Einschalten für jeden Administrator einen zweiten Faktor ein: Der Weg zurück für einen abgelehnten Administrator ist die Verwaltungsberechtigung der Bereitstellung (ein Programm, das keine Risikoregel fragt) über /admin-api. Durchgesetzt, wo Risiko durchgesetzt wird (Produkt oder risk.enforceInDevelopment). Eine eigene Ausstellungsrichtlinie eines Betreibers muss die Regel selbst enthalten. Pro Vertrauensbereich, wie jede Einstellung."
   },
   "risk.standingValidMinutes|label": {
     "en": "3e87d4939f1fec80",

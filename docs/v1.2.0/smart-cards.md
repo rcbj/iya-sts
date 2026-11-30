@@ -131,8 +131,12 @@ The configuration and use-case recipes are in the
   use case.
 * **Attestation is YubiKey PIV attestation only.** No other card's
   attestation format is read.
-* **No post-quantum key on a card.** A YubiKey makes none today, so the PIV
-  re-issue renews the certificate and keeps the classical key.
+* **No post-quantum key on a card that cannot make one.** A YubiKey 5
+  attests a classical key. With `pivTarget` `rekey`, the PIV re-issue asks
+  for an ML-DSA or SLH-DSA key in a signature slot (9a, 9c or 9e), never
+  in slot 9d, because a KEM cannot sign the certificate request. A card
+  that cannot make the key leaves the activity due
+  ([The PIV re-issue](post-login-activities.md#the-piv-re-issue)).
 * **No card management.** The service does not reset a PIN, unblock a card,
   write a card's certificates or read its CHUID; the holder does that with
   the card's own tools (`ykman`, `yubico-piv-tool`).

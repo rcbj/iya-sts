@@ -221,7 +221,7 @@
   "postLogin.mailSigned": "التحدي الموقّع",
   "postLogin.mailRegisterButton": "سجّل مفتاح OpenPGP",
   "postLogin.mailSmimeHeading": "شهادة S/MIME لما بعد الكم",
-  "postLogin.mailSmimeHow": "ارفع شهادة S/MIME مفتاحها ML-KEM وتذكر عنوانك. هذه الخدمة لا تُصدر شهادة كهذه.",
+  "postLogin.mailSmimeHow": "ارفع شهادة S/MIME مفتاحها ML-KEM وتذكر عنوانك. يمكن لتبويب OpenPGP وS/MIME في البوابة إصدار واحدة.",
   "postLogin.mailCertificate": "الشهادة (PEM)",
   "postLogin.mailSmimeButton": "ارفع الشهادة",
   "postLogin.pivHeading": "سجّل شهادات PIV جديدة",

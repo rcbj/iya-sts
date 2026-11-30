@@ -14460,7 +14460,12 @@ op `getDeviceRegistration`(`responses/200/content/application~1json/schema`: {
         `value`?: string;
         `inForce`?: boolean;
         `armed`?: boolean;
-        `armedAt`?: string
+        `armedAt`?: string;
+        `windowSetting`?: string;
+        `armAfterDays`?: numeric;
+        `windowStartedAt`?: string;
+        `armsAt`?: string;
+        `armsInSeconds`?: numeric
       };
       `policy`?: string;
       `acr`?: string;

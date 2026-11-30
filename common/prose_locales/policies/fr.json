@@ -2032,8 +2032,8 @@
     "text": "Chiffrement du courrier : ce qui est proposé"
   },
   "postLogin.FIELDS.mailPrefer.what": {
-    "en": "98b3aa16d7513d5f",
-    "text": "Ce que propose l’étape. either : une clé OpenPGP et un certificat S/MIME, le type que la personne utilise aujourd’hui en premier. openpgp : une clé OpenPGP RFC 9980 seulement. smime : un certificat S/MIME ML-KEM seulement, téléversé (ce domaine n’en émet pas). Un type que le domaine ne peut pas accepter n’est jamais proposé, et personne n’est sollicité là où aucun ne le peut."
+    "en": "0ea2a72f3b4cdde8",
+    "text": "Ce que propose l’étape. either : une clé OpenPGP et un certificat S/MIME, le type que la personne utilise aujourd’hui en premier. openpgp : une clé OpenPGP RFC 9980 seulement. smime : un certificat S/MIME ML-KEM seulement, collé à l’étape (l’onglet OpenPGP et S/MIME du portail peut en émettre un). Un type que le domaine ne peut pas accepter n’est jamais proposé, et personne n’est sollicité là où aucun ne le peut."
   },
   "postLogin.FIELDS.mailKeepClassical.unit": {
     "en": "ab51004e9d71a485",
@@ -2168,8 +2168,8 @@
     "text": "Une personne dont le courrier n’est pas chiffré du tout (stsMailEncryption none ou absent). leave : rien n’est demandé. invite : invitée à enregistrer une clé post-quantique, et peut toujours l’ignorer. require : invitée, et ne peut l’ignorer que jusqu’à la fin du délai accordé."
   },
   "postLogin.SCHEMA.attributes.stsPostLoginMailPrefer.what": {
-    "en": "98b3aa16d7513d5f",
-    "text": "Ce que propose l’étape. either : une clé OpenPGP et un certificat S/MIME, le type que la personne utilise aujourd’hui en premier. openpgp : une clé OpenPGP RFC 9980 seulement. smime : un certificat S/MIME ML-KEM seulement, téléversé (ce domaine n’en émet pas). Un type que le domaine ne peut pas accepter n’est jamais proposé, et personne n’est sollicité là où aucun ne le peut."
+    "en": "0ea2a72f3b4cdde8",
+    "text": "Ce que propose l’étape. either : une clé OpenPGP et un certificat S/MIME, le type que la personne utilise aujourd’hui en premier. openpgp : une clé OpenPGP RFC 9980 seulement. smime : un certificat S/MIME ML-KEM seulement, collé à l’étape (l’onglet OpenPGP et S/MIME du portail peut en émettre un). Un type que le domaine ne peut pas accepter n’est jamais proposé, et personne n’est sollicité là où aucun ne le peut."
   },
   "postLogin.SCHEMA.attributes.stsPostLoginMailKeepClassical.what": {
     "en": "c8030fa81a2f934d",

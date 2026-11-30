@@ -21376,6 +21376,17 @@ const CODES = [
       'SHA-256 an import names holds a NUL or half of a surrogate pair. ' +
       'Refused before the store is asked (fuzz run #500).',
     spec: 'HTTP 400' },
+  { code: 'STS-RISK-0058',
+    summary: 'An authentication at HIGH risk was REFUSED for an ' +
+      'application the issuance policy says risk may never lock out (the ' +
+      'role-issuance template\'s neverLockOut, the console by default), ' +
+      'because the person holds no second factor to step up with and ' +
+      'risk.refuseProtectedHighWithoutStepUp is on (ASVS 5.0.0 8.4.2). ' +
+      'With it off this is permitted with the alarm, STS-RISK-0038. Enrol ' +
+      'a second factor for this person; the deployment\'s management ' +
+      'credential reaches /admin-api meanwhile.',
+    spec: 'the issuance is refused as a failed authentication; recorded ' +
+      'on the audit row' },
   // ===== MAIL ==============================================================
   { code: 'STS-MAIL-0001',
     summary: 'A message was not queued because no mail transport is ' +

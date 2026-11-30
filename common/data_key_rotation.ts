@@ -69,7 +69,7 @@
 //                                 it. Refused (STS-KEYS-0104) where the key is
 //                                 read into the process: its successor is
 //                                 bytes an operator has to supply.
-//   `keys.kek-age`                daily, off unless keys.kekMaxAgeDays is
+//   `keys.kek-age`                daily (keys.kekMaxAgeDays, 365 by default; 0 is
 //                                 above 0. Rotates a KMS key that exposes
 //                                 rotate once this process has seen that
 //                                 key for that many days. A key read into

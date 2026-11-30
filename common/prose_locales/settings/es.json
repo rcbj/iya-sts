@@ -2040,8 +2040,8 @@
     "text": "Rotar una clave de cifrado de claves de un servicio de gestión de claves después de (días)"
   },
   "keys.kekMaxAgeDays|description": {
-    "en": "2c68f16609c35aa2",
-    "text": "Cuánto tiempo puede estar en uso la clave de cifrado de claves actual antes de que el trabajo diario keys.kek-age la rote. 0, el valor predeterminado, le deja esa rotación: el trabajo keys.kek-rotate-now, o una clave nueva en keys.kek* y la antigua en keys.previousKek*. Por encima de 0, una clave de un servicio de gestión de claves que expone rotate se rota una vez que este proceso la ha visto durante ese número de días. Una clave leída en el proceso, y una clave PKCS#11, no se rotan; el trabajo registra STS-KEYS-0219 y deja la clave. La primera vez que se ve una clave arranca el reloj, y una rotación correcta lo arranca de nuevo."
+    "en": "ae0970ce6e395d8d",
+    "text": "Cuánto tiempo puede estar en uso la clave de cifrado de claves actual antes de que el trabajo diario keys.kek-age la rote (365 de forma predeterminada). 0 le deja esa rotación: el trabajo keys.kek-rotate-now, o una clave nueva en keys.kek* y la antigua en keys.previousKek*. Por encima de 0, una clave de un servicio de gestión de claves que expone rotate se rota una vez que este proceso la ha visto durante ese número de días. Una clave leída en el proceso, y una clave PKCS#11, no se rotan; el trabajo registra STS-KEYS-0219 y deja la clave. La primera vez que se ve una clave arranca el reloj, y una rotación correcta lo arranca de nuevo."
   },
   "secrets.allowLocalSecrets|label": {
     "en": "b746acd0225ed6a2",
@@ -3846,6 +3846,14 @@
   "devices.requireCompliantDeviceForAdmin|description": {
     "en": "de625836b2a5c41f",
     "text": "Si una PERSONA recibe una credencial para la superficie de administración — un token para la consola de administración, o uno con un alcance admin:* para /admin-api — solo desde un dispositivo registrado conforme propio (o de una aplicación), además atestiguado donde devices.compliantDeviceAttested lo exige (STS-DEVICE-0054). **`auto` está activado en modo producto y desactivado en desarrollo**; `on` y `off` lo fuerzan. Se pregunta en el endpoint de tokens, en cada concesión y cada renovación. A los programas (credenciales de cliente, cuentas de servicio) nunca se les pregunta. SIN BLOQUEO: el requisito se ACTIVA en un dominio la primera vez que un administrador de la consola recibe una credencial así desde un dispositivo conforme; hasta entonces se admite a todo administrador como antes, y una vez activado sigue activado. Registre un dispositivo en la página Dispositivos del portal de usuario, haga que lo marquen como conforme en Directorio > Dispositivos o su gestión de dispositivos, e inicie sesión con la llave de acceso o el certificado que contiene. Por dominio, como todo ajuste."
+  },
+  "devices.adminRequirementArmAfterDays|label": {
+    "en": "dd76fa3c24314f95",
+    "text": "Activar el requisito de dispositivo de los administradores tras (días)"
+  },
+  "devices.adminRequirementArmAfterDays|description": {
+    "en": "39b40e774c0fff37",
+    "text": "0 (EL VALOR PREDETERMINADO) ES DESACTIVADO: el requisito de dispositivo conforme para los administradores (devices.requireCompliantDeviceForAdmin) se activa solo cuando un administrador de la consola inicia sesión por primera vez desde un dispositivo conforme, así que un dominio donde nadie lo hace nunca lo aplica. Por encima de 0, mientras el requisito está en vigor y aún no activado, el primer administrador de la consola admitido inicia una ventana de tantos días, y cuando se cierra el requisito se activa, haya o no alguien demostrado un dispositivo conforme; Directorio > Dispositivos muestra el tiempo restante. Registre y marque primero un dispositivo conforme para cada administrador: la vía de vuelta para un dominio bloqueado es la credencial de gestión del despliegue (un programa, al que la regla nunca pregunta) a través de /admin-api, que marca un dispositivo como conforme o pone devices.requireCompliantDeviceForAdmin en off. Si vuelve a 0 antes de que se cierre la ventana, nada se activa; una vez activado, sigue activado. Por dominio, como todo ajuste."
   },
   "devices.compliantDeviceAttested|label": {
     "en": "90baceaf602a2650",
@@ -9978,6 +9986,14 @@
   "risk.enforceInDevelopment|description": {
     "en": "e713922edb22033f",
     "text": "El modo producto siempre APLICA lo que la política de emisión decide sobre el riesgo (#62 P3): una autenticación HIGH se rechaza y a una MEDIUM se le pide una elevación. El modo desarrollo OBSERVA: la decisión se toma y se registra, y solo los roles deciden la emisión, para que un cliente en pruebas no sea rechazado porque su prueba se ejecuta desde una dirección nueva. Activado aplica también en desarrollo. Las REGLAS son de la política de emisión, en ou=policies — esto solo cambia si se mantiene un Deny por riesgo."
+  },
+  "risk.refuseProtectedHighWithoutStepUp|label": {
+    "en": "a99e95d31dc92775",
+    "text": "Rechazar a un administrador de riesgo ALTO sin segundo factor"
+  },
+  "risk.refuseProtectedHighWithoutStepUp|description": {
+    "en": "709e3447fed00bc1",
+    "text": "DESACTIVADO POR DEFECTO. Las aplicaciones que la política de emisión dice que el riesgo nunca puede bloquear (neverLockOut de la plantilla role-issuance, la consola de administración por defecto) reciben un refuerzo en lugar de un rechazo con riesgo ALTO o MEDIO, y a una persona sin segundo factor con el que reforzar se le PERMITE con una alarma (STS-RISK-0038). Activado, una autenticación de riesgo ALTO para una de esas aplicaciones por una persona sin segundo factor se RECHAZA en su lugar (STS-RISK-0058); MEDIO conserva la alarma. Inscriba un segundo factor para cada administrador antes de activarlo: la vía de vuelta para un administrador rechazado es la credencial de gestión del despliegue (un programa, al que ninguna regla de riesgo pregunta) a través de /admin-api. Se aplica donde se aplica el riesgo (producto, o risk.enforceInDevelopment). La política de emisión propia de un operador debe declarar la regla. Por dominio, como todo ajuste."
   },
   "risk.standingValidMinutes|label": {
     "en": "3e87d4939f1fec80",

@@ -390,12 +390,14 @@ deployments in this repository grant only use of the key, and rotate it on
 the key service's own schedule. A key read into the process cannot be
 rotated this way: its successor has to be supplied, as above.
 
-When `keys.kekMaxAgeDays` is above 0, the daily `keys.kek-age` job does that
+When `keys.kekMaxAgeDays` is above 0 (365 by default), the daily `keys.kek-age` job does that
 key-management rotation once this process has seen the current key for that
 many days. The first sight starts the clock, and a successful rotation starts
 it again. A key read into the process, and a PKCS#11 key, are not rotated:
-the job logs `STS-KEYS-0219` and leaves the key. The default is 0, so the
-rotation stays yours unless you set the days.
+the job logs `STS-KEYS-0219` and leaves the key. So does a key whose
+service refuses the rotation: the AWS, GCP and Azure deployments here grant
+only use of the key, so grant rotation as well, or set the days to 0 and let
+the key service rotate on its own schedule. 0 leaves the rotation to you.
 
 The keyed digests behind the cell routing index and the cell locator tags are
 made under a **stored digest key**, wrapped like the data keys, so a rotated
