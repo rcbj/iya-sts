@@ -1552,8 +1552,13 @@ OTP included), `finishBackupCode()`, `finishWebauthn()` for an ASSERTION
 `mfaPasswordAct()`, `finishWithWallet()`'s other-person refusal, and
 `email_factor.ts`'s `countWrong()`. Never for a rate limit or an expired
 step, and never for a first factor: a passwordless step, an emailed FIRST
-factor (`primary`) and a decoy are left out by the function itself. It
-requires `common/mail_uses.ts` lazily, as `offersPasswordReset()` does, and
+factor (`primary`) and a decoy are left out by the function itself, and so
+is EVERY refusal in development (`mode.verifiesCredentials()` false): no
+first factor was checked there, so anybody typing a name could otherwise
+mail its owner that somebody may know their password. The advice names the
+password only where the step's first factor was one (`firstAmrOf()` holds
+`pwd`; a wallet, a certificate or a federated first step gets the neutral
+sentence). It requires `common/mail_uses.ts` lazily, as `offersPasswordReset()` does, and
 never throws (`STS-MAIL-0031` where the use does). **The bound is the mail
 outbox's**: at most one message per person in
 `mail.secondFactorAlertWindowS` (an hour, per realm), whatever the factor

@@ -14533,7 +14533,11 @@ that queued it and swept by a CLUSTER scheduler job. It differs in two ways:
   `authn/authn.ts`'s `noteSecondFactorRefused()` (`authn/CLAUDE.md`). One
   key, `second-factor`, whatever the factor, at most once in
   `mail.secondFactorAlertWindowS`: the anti-flood bound is the outbox's, as
-  above. Behind the same switches as the sign-in alerts.
+  above. Behind the same switches as the sign-in alerts. **A send the channel
+  REFUSED writes no outbox row**, so the use also holds the window itself
+  (`refusedSecondFactor`, per realm and person, expiry checked at the read,
+  10,000 entries at most, the oldest forgotten at the insert): otherwise every
+  later refusal would be refused and audited again.
 - **Every other credential added or removed (#2163, ASVS 5.0.0 6.3.7)** is
   the `credential-changed` notice, `mail.credentialChangeNotices` (on). Two
   funnels feed `MailUses.credentialChanged()`, and between them every door:

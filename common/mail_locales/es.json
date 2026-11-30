@@ -152,8 +152,8 @@
     },
     "second-factor-refused": {
       "subject": "Un inicio de sesión en su cuenta de {{service}} se detuvo en el segundo paso",
-      "text": "A las {{when}} alguien proporcionó el primer factor de la cuenta {{username}} y luego fue rechazado en el segundo: {{method}} no se verificó.\n\nSi fue usted, no tiene que hacer nada. Si no, puede que alguien conozca su contraseña: cámbiela y revise sus inicios de sesión recientes:\n\n{{link}}\n",
-      "html": "<p>A las {{when}} alguien proporcionó el primer factor de la cuenta <strong>{{username}}</strong> y luego fue rechazado en el segundo: {{method}} no se verificó.</p><p>Si fue usted, no tiene que hacer nada. Si no, puede que alguien conozca su contraseña: cámbiela y <a href=\"{{link}}\">revise sus inicios de sesión recientes</a>.</p>"
+      "text": "A las {{when}} el primer paso de inicio de sesión de la cuenta {{username}} se completó y luego el segundo paso ({{method}}) fue rechazado.\n\nSi fue usted, no tiene que hacer nada. Si no, {{advice}}, y revise sus métodos de inicio de sesión y sus inicios de sesión recientes:\n\n{{link}}\n",
+      "html": "<p>A las {{when}} el primer paso de inicio de sesión de la cuenta <strong>{{username}}</strong> se completó y luego el segundo paso ({{method}}) fue rechazado.</p><p>Si fue usted, no tiene que hacer nada. Si no, {{advice}}, y <a href=\"{{link}}\">revise sus métodos de inicio de sesión y sus inicios de sesión recientes</a>.</p>"
     }
   },
   "layout": {

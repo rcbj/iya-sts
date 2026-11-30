@@ -17,14 +17,17 @@
 //      assessment with no `alertsAnyLevel` (made before it existed) is
 //      told as before; a live session's re-assessment never is.
 //   C. A refused second factor through the real channel and its outbox:
-//      the first mails the person with when, the factor and the sign-ins
+//      the first mails the person with when, the factor, advice that names
+//      the password only where the first step was one, and the sign-ins
 //      link; the next in `mail.secondFactorAlertWindowS` does not, whatever
-//      the factor; nothing without a transport or with `mail.signInAlerts`
-//      off.
-//   D. The sign-in service's door: a second-factor step is handed to the
-//      mail uses with its factor; a passwordless step, an emailed FIRST
-//      factor and a decoy are not; a use that throws does not reach the
-//      caller.
+//      the factor; a send the channel refused holds the window too (no
+//      outbox row, so no second refusal); nothing without a transport or
+//      with `mail.signInAlerts` off.
+//   D. The sign-in service's door, in product: a second-factor step is
+//      handed to the mail uses with its factor and whether its first step
+//      was a password; a passwordless step, an emailed FIRST factor and a
+//      decoy are not; nothing at all in development, where no first factor
+//      was checked; a use that throws does not reach the caller.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -218,15 +221,17 @@ async function secondFactor(t) {
   try {
     await withRealm(t, {}, async function () {
       const { m, u, transports } = channel();
-      const first = u.secondFactorRefused('ann', { method: 'totp' });
+      const first = u.secondFactorRefused('ann', { method: 'totp',
+                                                   firstFactor: 'password' });
       await settle();
       const text = String((transports.sent[0] || {}).text || '');
       t.check(first.ok &&
               rowsOf(m, 'second-factor-refused').length === 1 &&
-              /an authenticator app did not verify/.test(text) &&
+              /second step \(an authenticator app\) was refused/.test(text) &&
+              /somebody may know your password/.test(text) &&
               /\/portal\/sign-ins/.test(text) && /ann/.test(text),
               'C1. a refused second factor mails the person: when, which ' +
-              'factor, the sign-ins link', text);
+              'factor, the password advice, the sign-ins link', text);
       const second = u.secondFactorRefused('ann', { method: 'webauthn' });
       const third = u.secondFactorRefused('ann', { method: 'email' });
       t.check(!second.ok && !third.ok &&
@@ -237,11 +242,34 @@ async function secondFactor(t) {
     });
     await withRealm(t, {}, async function () {
       const { u, transports } = channel();
-      u.secondFactorRefused('ann', { method: 'email' });
+      u.secondFactorRefused('ann', { method: 'email',
+                                     firstFactor: 'other' });
       await settle();
-      t.check(/an emailed code or link did not verify/.test(
-                String((transports.sent[0] || {}).text || '')),
-              'C3. an emailed code is named as one');
+      const text = String((transports.sent[0] || {}).text || '');
+      t.check(/\(an emailed code or link\) was refused/.test(text) &&
+              !/password/.test(text) &&
+              /what you use for your first sign-in step/.test(text),
+              'C3. an emailed code is named as one, and a first step that ' +
+              'was not a password is not called one', text);
+    });
+    await withRealm(t, {}, async function () {
+      // A send the channel refuses (nobody holds an address) writes no
+      // outbox row; the window still holds.
+      const { m, u } = channel();
+      const sends = [];
+      const realSend = u.deps.mail.send;
+      u.deps.mail.send = function (req) {
+        sends.push(req);
+        return realSend(req);
+      };
+      const first = u.secondFactorRefused('nobody', { method: 'totp' });
+      const again = u.secondFactorRefused('nobody', { method: 'totp' });
+      t.check(!first.ok && Array.isArray(first.refused) &&
+              first.refused.length === 1 && sends.length === 1 &&
+              again.skipped === 'refused in the window' &&
+              m.list().length === 0,
+              'C3b. a refused send holds the window: one refusal, not one ' +
+              'per attempt', JSON.stringify([first, again]));
     });
     await withRealm(t, {}, async function () {
       const { m, u } = channel(false);
@@ -266,18 +294,36 @@ function door(t) {
   require('../common/app');
   const authn = require('../authn/authn');
   const uses = require('../common/mail_uses');
+  const mode = require('../common/mode');
   const original = uses.secondFactorRefused;
+  const verifies = mode.verifiesCredentials;
   const told = [];
   uses.secondFactorRefused = function (who, facts) {
-    told.push({ who: who, method: facts && facts.method });
+    told.push({ who: who, method: facts && facts.method,
+                first: facts && facts.firstFactor });
     return { ok: true };
   };
   try {
+    mode.verifiesCredentials = function () {
+      return false;
+    };
     authn.noteSecondFactorRefused({ username: 'ann' }, 'totp');
-    t.check(told.length === 1 && told[0].who === 'ann' &&
-            told[0].method === 'totp',
-            'D1. a refused second factor is handed to the mail uses',
-            JSON.stringify(told));
+    t.check(told.length === 0,
+            'D0. in development, where no first factor was checked, ' +
+            'nobody is mailed');
+    mode.verifiesCredentials = function () {
+      return true;
+    };
+    authn.noteSecondFactorRefused({ username: 'ann' }, 'totp');
+    authn.noteSecondFactorRefused({ username: 'ann', firstAmr: ['pop'] },
+                                  'password');
+    t.check(told.length === 2 && told[0].who === 'ann' &&
+            told[0].method === 'totp' && told[0].first === 'password' &&
+            told[1].method === 'password' && told[1].first === 'other',
+            'D1. a refused second factor is handed to the mail uses, with ' +
+            'whether its first step was a password', JSON.stringify(told));
+    told.length = 0;
+    authn.noteSecondFactorRefused({ username: 'ann' }, 'totp');
     authn.noteSecondFactorRefused({ username: 'ann', passwordless: true },
                                   'webauthn');
     authn.noteSecondFactorRefused({ username: 'ann', primary: true },
@@ -300,6 +346,7 @@ function door(t) {
     t.check(!threw, 'D3. a use that throws does not reach the sign-in');
   } finally {
     uses.secondFactorRefused = original;
+    mode.verifiesCredentials = verifies;
   }
   log.debug('Leaving door().');
 }

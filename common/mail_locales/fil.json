@@ -152,8 +152,8 @@
     },
     "second-factor-refused": {
       "subject": "Isang pag-sign in sa iyong {{service}} account ang pinahinto sa ikalawang hakbang",
-      "text": "Noong {{when}}, may nagbigay ng unang factor ng account na {{username}} at pagkatapos ay tinanggihan sa ikalawa: hindi na-verify ang {{method}}.\n\nKung ikaw ito, wala kang kailangang gawin. Kung hindi, maaaring may nakakaalam ng iyong password: palitan ito at suriin ang iyong mga kamakailang pag-sign in:\n\n{{link}}\n",
-      "html": "<p>Noong {{when}}, may nagbigay ng unang factor ng account na <strong>{{username}}</strong> at pagkatapos ay tinanggihan sa ikalawa: hindi na-verify ang {{method}}.</p><p>Kung ikaw ito, wala kang kailangang gawin. Kung hindi, maaaring may nakakaalam ng iyong password: palitan ito at <a href=\"{{link}}\">suriin ang iyong mga kamakailang pag-sign in</a>.</p>"
+      "text": "Noong {{when}}, nagtagumpay ang unang hakbang ng pag-sign in ng account na {{username}}, pagkatapos ay tinanggihan ang ikalawang hakbang ({{method}}).\n\nKung ikaw ito, wala kang kailangang gawin. Kung hindi, {{advice}}, at suriin ang iyong mga paraan ng pag-sign in at mga kamakailang pag-sign in:\n\n{{link}}\n",
+      "html": "<p>Noong {{when}}, nagtagumpay ang unang hakbang ng pag-sign in ng account na <strong>{{username}}</strong>, pagkatapos ay tinanggihan ang ikalawang hakbang ({{method}}).</p><p>Kung ikaw ito, wala kang kailangang gawin. Kung hindi, {{advice}}, at <a href=\"{{link}}\">suriin ang iyong mga paraan ng pag-sign in at mga kamakailang pag-sign in</a>.</p>"
     }
   },
   "layout": {

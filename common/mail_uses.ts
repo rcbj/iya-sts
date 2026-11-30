@@ -105,6 +105,12 @@ const SIGN_INS_PATH = '/portal/sign-ins';
 const SIGN_IN_ALERT_KINDS = ['new-device', 'new-country', 'anonymiser',
                              'after-refusals', 'unusual'];
 
+// A REFUSED SECOND FACTOR WHOSE NOTICE THE CHANNEL REFUSED (ASVS 5.0.0
+// 6.3.5): realm and person -> when, so the window holds without an outbox
+// row. Process-local and bounded; see `secondFactorRefused()`.
+const refusedSecondFactor = new Map<string, number>();
+const REFUSED_SECOND_FACTOR_CAP = 10000;
+
 // Where an expiry reminder sends the person (#2247): their portal, whose
 // pages each line of the message names.
 const PORTAL_PATH = '/portal';
@@ -1597,7 +1603,9 @@ class MailUses {
    *
    * @param username - the person the first factor named
    * @param facts - `method`, the refused factor (`totp`, `webauthn`,
-   *   `backup-code`, `password`, `email`, `wallet`)
+   *   `backup-code`, `password`, `email`, `wallet`); `firstFactor`,
+   *   `password` where the step it followed was a password (the advice
+   *   then names it), anything else otherwise
    * @returns what `send()` answered, or `{ ok: false, skipped }`
    */
   secondFactorRefused(username: string, facts: Json): Json {
@@ -1611,6 +1619,15 @@ class MailUses {
         return out;
       }
       const windowS = Number(config.value('mail.secondFactorAlertWindowS'));
+      const refusedKey = realms.currentId() + '\u0000' + username;
+      const refusedAt = refusedSecondFactor.get(refusedKey);
+      const now = this.deps.now();
+      if (refusedAt !== undefined && now - refusedAt < windowS * 1000) {
+        log.debug("Leaving MailUses.secondFactorRefused(). Refused in the " +
+                  "window already.");
+        return { ok: false, skipped: 'refused in the window' };
+      }
+      refusedSecondFactor.delete(refusedKey);
       if (mail.queuedWithin(username, 'second-factor-refused',
                             'second-factor', windowS)) {
         log.debug("Leaving MailUses.secondFactorRefused(). Told already.");
@@ -1620,11 +1637,30 @@ class MailUses {
         username: username, template: 'second-factor-refused',
         values: { username: username, when: this.instant(),
                   method: MailUses.said('signIn.method',
-                    { kind: String(f.method || 'other') }) },
+                    { kind: String(f.method || 'other') }),
+                  advice: MailUses.said('secondFactor.advice',
+                    { first: f.firstFactor === 'password' ? 'password'
+                                                          : 'other' }) },
         links: { link: SIGN_INS_PATH },
         dedupKey: 'second-factor',
         dedupWindowS: windowS,
         via: 'a sign-in alert', actor: '' });
+      // A SEND THE CHANNEL REFUSED (no address, a ceiling, a declined or
+      // unencryptable message) writes no outbox row, so the outbox could
+      // not hold the window and every later refusal would be refused and
+      // audited again. Held here instead, per realm and person: the expiry
+      // is checked at the read above, and the size is capped at the insert
+      // (the oldest forgotten first), so nothing here repeats on a timer.
+      if (out && !out.ok && Array.isArray(out.refused) &&
+          out.refused.length) {
+        if (refusedSecondFactor.size >= REFUSED_SECOND_FACTOR_CAP) {
+          const oldest = refusedSecondFactor.keys().next().value;
+          if (oldest !== undefined) {
+            refusedSecondFactor.delete(oldest);
+          }
+        }
+        refusedSecondFactor.set(refusedKey, now);
+      }
     } catch (e) {
       log.debug("Caught in MailUses.secondFactorRefused(): " +
                 ((e && e.message) || e));

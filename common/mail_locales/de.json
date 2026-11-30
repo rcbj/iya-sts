@@ -152,8 +152,8 @@
     },
     "second-factor-refused": {
       "subject": "Eine Anmeldung bei Ihrem {{service}}-Konto wurde beim zweiten Schritt gestoppt",
-      "text": "Um {{when}} hat jemand den ersten Faktor des Kontos {{username}} angegeben und wurde dann beim zweiten abgewiesen: {{method}} wurde nicht bestätigt.\n\nWenn Sie das waren, ist nichts zu tun. Andernfalls kennt vielleicht jemand Ihr Passwort: Ändern Sie es und prüfen Sie Ihre letzten Anmeldungen:\n\n{{link}}\n",
-      "html": "<p>Um {{when}} hat jemand den ersten Faktor des Kontos <strong>{{username}}</strong> angegeben und wurde dann beim zweiten abgewiesen: {{method}} wurde nicht bestätigt.</p><p>Wenn Sie das waren, ist nichts zu tun. Andernfalls kennt vielleicht jemand Ihr Passwort: Ändern Sie es und <a href=\"{{link}}\">prüfen Sie Ihre letzten Anmeldungen</a>.</p>"
+      "text": "Um {{when}} gelang der erste Anmeldeschritt des Kontos {{username}}, dann wurde der zweite Schritt ({{method}}) abgelehnt.\n\nWenn Sie das waren, ist nichts zu tun. Andernfalls {{advice}}, und prüfen Sie Ihre Anmeldemethoden und letzten Anmeldungen:\n\n{{link}}\n",
+      "html": "<p>Um {{when}} gelang der erste Anmeldeschritt des Kontos <strong>{{username}}</strong>, dann wurde der zweite Schritt ({{method}}) abgelehnt.</p><p>Wenn Sie das waren, ist nichts zu tun. Andernfalls {{advice}}, und <a href=\"{{link}}\">prüfen Sie Ihre Anmeldemethoden und letzten Anmeldungen</a>.</p>"
     }
   },
   "layout": {

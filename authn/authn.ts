@@ -13349,7 +13349,7 @@ class Authn {
    * @returns nothing
    */
   noteSecondFactorRefused(step: any, method: string): void {
-    const { log, errorCodes } = this.deps;
+    const { log, errorCodes, mode } = this.deps;
     log.debug("Entering Authn.noteSecondFactorRefused(). " + method);
     const username = String((step && step.username) || '');
     // A passwordless step is the FIRST factor, and a decoy names nobody.
@@ -13358,9 +13358,20 @@ class Authn {
                 "factor.");
       return;
     }
+    // IN DEVELOPMENT NO FIRST FACTOR WAS CHECKED: anybody may type any
+    // name and any password and reach this step, so a refusal here says
+    // nothing about who holds the person's credentials, and mailing them
+    // would let anybody alarm anybody. Product verifies the first factor.
+    if (!mode.verifiesCredentials()) {
+      log.debug("Leaving Authn.noteSecondFactorRefused(). The first " +
+                "factor was not checked (development).");
+      return;
+    }
+    const first = this.firstAmrOf(step);
     try {
       require('../common/mail_uses').secondFactorRefused(username,
-        { method: method });
+        { method: method,
+          firstFactor: first.indexOf('pwd') >= 0 ? 'password' : 'other' });
     } catch (e) {
       log.debug("Caught in Authn.noteSecondFactorRefused(): " +
                 ((e && e.message) || e));

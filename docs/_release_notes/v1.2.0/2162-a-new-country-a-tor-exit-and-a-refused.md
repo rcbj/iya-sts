@@ -16,7 +16,8 @@ emailed code or link, a wallet holding somebody else's credential) is now
 mailed to the person too, with when and which factor. At most one such message
 goes in `mail.secondFactorAlertWindowS` (new, an hour by default, per realm),
 so somebody who knows the password cannot fill the mailbox. The sign-in's
-answer does not change.
+answer does not change. Development mode, which checks no first factor, sends
+none.
 
 **Upgrading.** Nothing to run. Both are sent only where mail is configured and
 `mail.signInAlerts` is on; mail stays off by default. See

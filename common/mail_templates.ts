@@ -304,22 +304,22 @@ const BUILT_IN: TemplateSpec[] = [
   // `mail.secondFactorAlertWindowS` (`mail_uses.ts`'s
   // `secondFactorRefused()`).
   { id: 'second-factor-refused', category: 'security',
-    title: 'A second factor was refused on your account',
-    values: ['username', 'when', 'method'],
+    title: 'A second sign-in step was refused on your account',
+    values: ['username', 'when', 'method', 'advice'],
     links: ['link'],
     subject: 'A sign-in to your {{service}} account was stopped at its ' +
              'second step',
-    text: 'At {{when}} somebody gave the first factor of the account ' +
-          '{{username}} and was then refused at the second: {{method}} ' +
-          'did not verify.\n\nIf this was you, there is nothing ' +
-          'to do. If it was not, somebody may know your password: change ' +
-          'it, and review your recent sign-ins:\n\n{{link}}\n',
-    html: '<p>At {{when}} somebody gave the first factor of the account ' +
-          '<strong>{{username}}</strong> and was then refused at the ' +
-          'second: {{method}} did not verify.</p><p>If this ' +
-          'was you, there is nothing to do. If it was not, somebody may ' +
-          'know your password: change it, and <a href="{{link}}">review ' +
-          'your recent sign-ins</a>.</p>' },
+    text: 'At {{when}} the first sign-in step of the account {{username}} ' +
+          'succeeded, then the second step ({{method}}) was refused.\n\n' +
+          'If this was you, there is nothing to do. If it was not, ' +
+          '{{advice}}, and review your sign-in methods and recent ' +
+          'sign-ins:\n\n{{link}}\n',
+    html: '<p>At {{when}} the first sign-in step of the account <strong>' +
+          '{{username}}</strong> succeeded, then the second step ' +
+          '({{method}}) was refused.</p><p>If this was you, there is ' +
+          'nothing to do. If it was not, {{advice}}, and <a href=' +
+          '"{{link}}">review your sign-in methods and recent sign-ins</a>.' +
+          '</p>' },
   { id: 'address-changed', category: 'security',
     title: 'Your address was changed',
     values: ['username', 'when', 'address'],

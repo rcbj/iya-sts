@@ -400,11 +400,13 @@ signs in. Each kind is told at most once in `mail.signInAlertWindowS`. See
 When a sign-in gets past its first factor and its second is refused (a wrong
 one-time code or recovery code, a passkey that did not verify, a wrong
 password after a wallet, a wrong emailed code or link, or a wallet holding
-somebody else's credential), the person is told when and which factor. At most
-one such message goes in `mail.secondFactorAlertWindowS` (an hour by default,
-per realm), however many are refused, so somebody who knows the password
-cannot fill the mailbox. The sign-in's answer is the same whether a message
-was sent or not.
+somebody else's credential), the person is told when and which factor, and
+advised to secure what they use for the first step (their password, where that
+was it). At most one such message goes in `mail.secondFactorAlertWindowS` (an
+hour by default, per realm), however many are refused, so somebody who knows
+the password cannot fill the mailbox. The sign-in's answer is the same whether
+a message was sent or not. In development mode, where the first factor is not
+checked, nothing is sent: anybody could otherwise alarm anybody.
 
 **A credential that expires soon** (#2247) is a security notice too,
 `mail.expiryReminders` (on by default, per realm). A person is reminded

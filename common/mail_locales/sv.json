@@ -152,8 +152,8 @@
     },
     "second-factor-refused": {
       "subject": "En inloggning på ditt {{service}}-konto stoppades vid det andra steget",
-      "text": "Kl. {{when}} angav någon den första faktorn för kontot {{username}} och nekades sedan vid den andra: {{method}} kunde inte verifieras.\n\nOm det var du behöver du inte göra något. Om inte kan någon känna till ditt lösenord: byt det och granska dina senaste inloggningar:\n\n{{link}}\n",
-      "html": "<p>Kl. {{when}} angav någon den första faktorn för kontot <strong>{{username}}</strong> och nekades sedan vid den andra: {{method}} kunde inte verifieras.</p><p>Om det var du behöver du inte göra något. Om inte kan någon känna till ditt lösenord: byt det och <a href=\"{{link}}\">granska dina senaste inloggningar</a>.</p>"
+      "text": "Kl. {{when}} lyckades det första inloggningssteget för kontot {{username}}, och sedan nekades det andra steget ({{method}}).\n\nOm det var du behöver du inte göra något. Om inte {{advice}}, och granska dina inloggningsmetoder och senaste inloggningar:\n\n{{link}}\n",
+      "html": "<p>Kl. {{when}} lyckades det första inloggningssteget för kontot <strong>{{username}}</strong>, och sedan nekades det andra steget ({{method}}).</p><p>Om det var du behöver du inte göra något. Om inte {{advice}}, och <a href=\"{{link}}\">granska dina inloggningsmetoder och senaste inloggningar</a>.</p>"
     }
   },
   "layout": {
