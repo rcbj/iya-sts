@@ -22,7 +22,8 @@
 // `<dialog>` says where it goes — the whole address, as text — with
 // Continue and Cancel, Cancel focused. Continue goes there in the way the
 // link would have (a new tab, without an opener, for `target="_blank"` or a
-// modified or middle click); Cancel, Escape or a click outside goes
+// modified or middle click; the named window a named target names);
+// Cancel, Escape or a click outside goes
 // nowhere. A delegated listener rather than a rewritten `href` because
 // every renderer draws its own links, and a rule each of forty renderers
 // had to remember is one somebody forgets; and no server route, because a
@@ -196,18 +197,59 @@ class WebLeaving {
   }
 
   /**
-   * Whether a click asks for a new tab: the link's own target, a modifier,
-   * or the middle button.
+   * Where a press would have opened its link: '' for this tab, or the
+   * window name for another — the link's own target (`_blank` or a named
+   * window; `_self`, `_top` and `_parent` are this tab, since no surface
+   * is framed), or `_blank` for a modifier or the middle button.
    *
    * @param event - the click
    * @param link - the link
-   * @returns true for a new tab
+   * @returns the window name, or '' for this tab
+   */
+  static targetOf(event: Json, link: Json): string {
+    const target = String((link && link.getAttribute &&
+      link.getAttribute('target')) || '').trim();
+    if (event && (event.ctrlKey || event.metaKey || event.shiftKey ||
+        event.button === 1)) {
+      return '_blank';
+    }
+    if (!target || ['_self', '_top', '_parent']
+      .indexOf(target.toLowerCase()) >= 0) {
+      return '';
+    }
+    return target.toLowerCase() === '_blank' ? '_blank' : target;
+  }
+
+  /**
+   * Whether a press would have opened a new tab or window.
+   *
+   * @param event - the click
+   * @param link - the link
+   * @returns true for another tab or window
    */
   static wantsNewTab(event: Json, link: Json): boolean {
-    const target = String((link && link.getAttribute &&
-      link.getAttribute('target')) || '').toLowerCase();
-    return target === '_blank' || !!(event && (event.ctrlKey ||
-      event.metaKey || event.shiftKey || event.button === 1));
+    return WebLeaving.targetOf(event, link) !== '';
+  }
+
+  /**
+   * A link's destination as written: `href`, or SVG's `xlink:href`.
+   *
+   * @param link - an `<a>` or `<area>`, HTML or SVG
+   * @returns the address, or '' for a link with none
+   */
+  static hrefOf(link: Json): string {
+    if (!link || typeof link.getAttribute !== 'function') {
+      return '';
+    }
+    let href = link.getAttribute('href');
+    if ((href === null || href === undefined) &&
+        typeof link.getAttributeNS === 'function') {
+      href = link.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
+    }
+    if (href === null || href === undefined) {
+      href = link.getAttribute('xlink:href');
+    }
+    return href === null || href === undefined ? '' : String(href);
   }
 
   /**
@@ -215,11 +257,11 @@ class WebLeaving {
    *
    * @param env - the browser's objects
    * @param url - the destination
-   * @param newTab - a new tab, without an opener
+   * @param target - the window name, or '' for this tab
    */
-  static go(env: Json, url: string, newTab: boolean): void {
-    if (newTab && env.window && typeof env.window.open === 'function') {
-      env.window.open(url, '_blank', 'noopener,noreferrer');
+  static go(env: Json, url: string, target: string): void {
+    if (target && env.window && typeof env.window.open === 'function') {
+      env.window.open(url, target, 'noopener,noreferrer');
       return;
     }
     env.location.assign(url);
@@ -231,9 +273,10 @@ class WebLeaving {
    * @param env - the browser's objects: `document`, `window`, `location`
    * @param t - the page's translator, or nothing
    * @param url - the destination
-   * @param newTab - whether it would open in a new tab
+   * @param target - the window it would open in, or '' for this tab
    */
-  static show(env: Json, t: Json, url: string, newTab: boolean): void {
+  static show(env: Json, t: Json, url: string, target: string): void {
+    const newTab = target !== '';
     const doc = env.document;
     const old = doc.getElementById(WebLeaving.DIALOG_ID);
     if (old) {
@@ -246,7 +289,7 @@ class WebLeaving {
         env.window.confirm(WebLeaving.said(t, 'leaving.title') + '\n\n' +
                            WebLeaving.said(t, 'leaving.text') + '\n\n' + url);
       if (ok) {
-        WebLeaving.go(env, url, newTab);
+        WebLeaving.go(env, url, target);
       }
       return;
     }
@@ -282,7 +325,7 @@ class WebLeaving {
     cancel.className = 'secondary';
     go.addEventListener('click', function (): void {
       dialog.close();
-      WebLeaving.go(env, url, newTab);
+      WebLeaving.go(env, url, target);
     });
     cancel.addEventListener('click', function (): void {
       dialog.close();
@@ -315,15 +358,21 @@ class WebLeaving {
          event.button !== undefined)) {
       return false;
     }
+    // ALT-CLICK SAVES THE TARGET rather than going there, so it is left to
+    // the browser: replaying it as a navigation would do something else.
+    if (event.altKey) {
+      return false;
+    }
     const start = event.target;
+    // `a` matches an SVG `<a>` as well, whose address may be `xlink:href`.
     const link = start && typeof start.closest === 'function'
-      ? start.closest('a[href], area[href]') : null;
-    if (!link || link.hasAttribute('download')) {
+      ? start.closest('a, area') : null;
+    const href = WebLeaving.hrefOf(link);
+    if (!link || !href || link.hasAttribute('download')) {
       return false;
     }
     const facts = WebLeaving.facts(env.document);
-    const decision = WebLeaving.decide(link.getAttribute('href'),
-                                       env.location.href, facts.own,
+    const decision = WebLeaving.decide(href, env.location.href, facts.own,
                                        facts.trusted);
     if (!decision.leaves) {
       return false;
@@ -332,7 +381,7 @@ class WebLeaving {
     if (typeof event.stopPropagation === 'function') {
       event.stopPropagation();
     }
-    WebLeaving.show(env, t, decision.url, WebLeaving.wantsNewTab(event, link));
+    WebLeaving.show(env, t, decision.url, WebLeaving.targetOf(event, link));
     return true;
   }
 
