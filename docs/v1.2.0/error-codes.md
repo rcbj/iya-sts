@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6215** of them, in **58** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6223** of them, in **58** subsystems.
 
 ## Where a code appears
 
@@ -57,7 +57,7 @@ is an ordinary outcome.
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 36
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 90
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
-* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 214
+* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 219
 * [Certificate authority (`STS-PKI`)](#sts-pki) — 303
 * [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 57
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 74
@@ -888,6 +888,11 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0245` | A value was not sealed: the AES-GCM data encryption key it would be sealed under has no encryptions left for this process (ASVS 5.0.0 11.3.4). Either its keys.dataKeyMaxEncryptions are spent and its successor is not current yet, or this process holds no reserved block and the store has not answered its reservation. The seal fails closed: a minted row stays journalled for the next flush, a directory write fails whole and is retried, and anything else that seals treats it as a value that could not be sealed. Logged once per key until a block arrives. | an error log line; the value is not sealed |
 | `STS-KEYS-0246` | A reservation of encryptions under a data encryption key could not be written to its data-key row (ASVS 5.0.0 11.3.4). This process seals under that key only what it already holds, and asks again at its next seal. Said once when the store starts refusing (with STS-KEYS-0093), then as one summary at most every five minutes while it goes on; the recovery is an info line. | an error log line |
 | `STS-KEYS-0247` | A data encryption key has three quarters of keys.dataKeyMaxEncryptions reserved, and the run of keys.data-key-usage-rotate that rotates it could not be queued (ASVS 5.0.0 11.3.4). The job's hourly run rotates it; until its successor is current, seals past the bound are refused (STS-KEYS-0245). Logged once per key. | a warning log line |
+| `STS-KEYS-0248` | A data encryption key dropped from memory after keys.dataKeyIdleS unused did not unwrap again at its next use (ASVS 5.0.0 11.7.2). The value that needed it is not sealed or opened under it; a seal makes a new data key. | an error log line |
+| `STS-KEYS-0249` | A secure heap was asked for (keys.secureHeapBytes) and this process has none: it was not restarted with --secure-heap, or the platform could not provide one. Private keys are held on the ordinary heap and the service starts (ASVS 5.0.0 11.7.2). | a warning log line at start |
+| `STS-KEYS-0250` | OpenSSL's secure heap is at least 80 % used. When it is full a private key does not parse and the signature or decryption that needed it fails; raise keys.secureHeapBytes and restart (ASVS 5.0.0 11.7.2). Said once until the use falls below 80 %. | a warning log line from the keys.memory-residency job |
+| `STS-KEYS-0251` | Core dumps are not off for the service process (RLIMIT_CORE is not 0): the front process could not restart itself through /bin/sh with `ulimit -c 0`, and the container was not started with ulimits core 0. A crash would write the process's memory, keys included, to disk (ASVS 5.0.0 11.7.2). | a warning log line at start |
+| `STS-KEYS-0252` | OpenSSL's secure heap is on but NOT locked in memory: mlock(2) was refused, because RLIMIT_MEMLOCK is below keys.secureHeapBytes (Docker's default is 8 MiB). The arena still keeps private keys apart, guard-paged, out of a core dump and zeroed when freed, but its pages may be swapped. Raise the locked-memory limit to at least the arena's size, or lower keys.secureHeapBytes (ASVS 5.0.0 11.7.2). | a warning log line at start |
 
 ## STS-PKI
 

@@ -255,6 +255,14 @@
     "en": "57116faef542211d",
     "text": "Gumagawa ng bagong bersyon ng key-encryption key sa key management service nito at muling winawrap ang bawat data encryption key sa ilalim nito. Para lang sa key na nasa KMS."
   },
+  "sched.jobs.keys.memory-residency.title": {
+    "en": "1f61124c402b99a1",
+    "text": "Pananatili ng mga key"
+  },
+  "sched.jobs.keys.memory-residency.describe": {
+    "en": "cd41d96d3e825e90",
+    "text": "Inaalis sa memorya ng prosesong ito ang bawat data encryption key na hindi nagamit nang keys.dataKeyIdleS (ina-unwrap muli ang bawat isa sa susunod na gamit nito), at nagbababala nang isang beses kapag 80 % na ang gamit ng secure heap ng OpenSSL (ASVS 5.0.0 11.7.2)."
+  },
   "sched.jobs.krb5.krbtgt-rotate.title": {
     "en": "fa4e83114be4d14c",
     "text": "Rotation ng krbtgt key"

@@ -11047,6 +11047,29 @@ op `getEncryption`(@js(#{`minimum`:1}) `parameters/0/schema`: integer,
       `storage`?: string;
       `keyResidency`?: string
     };
+    `memory`?: {
+      `secureHeap`?: {
+        `enabled`?: boolean;
+        `configuredBytes`?: integer;
+        `totalBytes`?: integer;
+        `usedBytes`?: integer;
+        `state`?: "locked" | "unlocked" | "off"
+      };
+      `coreDumps`?: {
+        `known`?: boolean;
+        `disabled`?: boolean
+      };
+      `dataKeys`?: {
+        `idleS`?: integer;
+        `held`?: integer;
+        `resident`?: integer;
+        `evicted`?: integer;
+        `evictions`?: integer;
+        `rehydrations`?: integer
+      };
+      `kekInProcess`?: boolean;
+      `note`?: string
+    };
     `store`?: {
       `mode`?: string;
       `configuredMode`?: string;

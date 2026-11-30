@@ -1847,6 +1847,26 @@
     "en": "3720ea42acafeead",
     "text": "Unter `keys.plaintextRetention: timed`, wie lange ein entschlüsselter Signierschlüssel ungenutzt liegen darf, bevor er verworfen wird. Die Uhr startet bei jeder Verwendung neu, sodass ein ausgelasteter Vertrauensbereich seinen Schlüssel behält und ein untätiger ihn gehen lässt. Null verhält sich wie `per-use`. Unter jedem anderen Wort für die Aufbewahrung gelesen bedeutet es nichts, und die Konsole sagt das."
   },
+  "keys.dataKeyIdleS|label": {
+    "en": "d778449f269bdbee",
+    "text": "Ungenutzter Datenschlüssel wird aus dem Speicher verworfen nach (Sekunden)"
+  },
+  "keys.dataKeyIdleS|description": {
+    "en": "85c264bc53ee05a3",
+    "text": "Wie lange ein Datenschlüssel in einem Prozess ungenutzt bleiben darf, bevor er aus dem Speicher dieses Prozesses verworfen wird; bei seiner nächsten Verwendung wird er unter dem Schlüsselverschlüsselungsschlüssel erneut entpackt. Ein Schlüssel in ständiger Verwendung wird nie verworfen. Verworfen wird nur ein Schlüssel, den dieser Prozess ohne Netzwerkaufruf erneut entpacken kann: einer, der von einem Schlüsselverwaltungsdienst oder einem HSM verpackt wurde, bleibt gehalten. Null behält jeden Datenschlüssel für die Lebensdauer des Prozesses. Der Schlüsselverschlüsselungsschlüssel selbst wird nie verworfen."
+  },
+  "keys.secureHeapBytes|label": {
+    "en": "f3735d2f21ba8443",
+    "text": "Sicherer Heap von OpenSSL (Bytes)"
+  },
+  "keys.secureHeapBytes|description": {
+    "en": "cf9da9c00370523d",
+    "text": "Die Größe des Bereichs, in dem OpenSSL die privaten Schlüssel hält, die es einliest (--secure-heap von node): mit Schutzseiten, aus einem Core-Dump ausgenommen, beim Freigeben genullt und im Speicher gesperrt, wo RLIMIT_MEMLOCK es erlaubt. Auf eine Zweierpotenz abgerundet. Ist er voll, lässt sich ein privater Schlüssel nicht einlesen; bemessen Sie ihn also für jeden Schlüssel, den jeder Thread gleichzeitig hält; bei 80 % wird eine Warnung protokolliert. Nie berührte Seiten kosten nichts. Null schaltet ihn aus. Ein --secure-heap auf der Befehlszeile oder in NODE_OPTIONS bleibt unberührt. Wird gelesen, bevor der Speicher geöffnet wird."
+  },
+  "keys.secureHeapBytes|restartReason": {
+    "en": "37fda7233174fa4f",
+    "text": "node übernimmt --secure-heap beim Start eines Prozesses: Der Front-Prozess startet sich damit neu, bevor er irgendetwas lädt, und jeder Anfrage-Worker-Thread teilt ihn"
+  },
   "keys.signerModel|label": {
     "en": "17137ba3db73fa6c",
     "text": "Signierer-Modell"

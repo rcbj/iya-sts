@@ -1847,6 +1847,26 @@
     "en": "3720ea42acafeead",
     "text": "在 `keys.plaintextRetention: timed` 下，解密後的簽章金鑰在被丟棄之前可閒置多久。每次使用都會重新計時，因此忙碌的領域會保留其金鑰，閒置的領域則會釋放它。零的行為等同 `per-use`。在其他保留方式下讀取時沒有任何意義，主控台也會如此說明。"
   },
+  "keys.dataKeyIdleS|label": {
+    "en": "d778449f269bdbee",
+    "text": "未使用的資料加密金鑰從記憶體中捨棄的時間（秒）"
+  },
+  "keys.dataKeyIdleS|description": {
+    "en": "85c264bc53ee05a3",
+    "text": "資料加密金鑰在一個行程中可以閒置多久，然後才會從該行程的記憶體中捨棄；下次使用時會在金鑰加密金鑰下重新解包。持續使用的金鑰永遠不會被捨棄。只有此行程無需網路呼叫即可重新解包的金鑰才會被捨棄：由金鑰管理服務或 HSM 包裝的金鑰會一直保留。零表示在行程的整個生命週期內保留每個資料金鑰。金鑰加密金鑰本身永遠不會被捨棄。"
+  },
+  "keys.secureHeapBytes|label": {
+    "en": "f3735d2f21ba8443",
+    "text": "OpenSSL 安全堆積（位元組）"
+  },
+  "keys.secureHeapBytes|description": {
+    "en": "cf9da9c00370523d",
+    "text": "OpenSSL 保存其解析的私密金鑰的區域大小（node 的 --secure-heap）：帶保護頁、不包含在核心傾印中、釋放時清零，並在 RLIMIT_MEMLOCK 允許時鎖定在記憶體中。向下取整為 2 的冪次。區域滿時私密金鑰無法解析，因此請按每個執行緒同時持有的所有金鑰來決定大小；使用率達到 80 % 時會記錄警告。從未觸及的頁面不佔用任何記憶體。零表示關閉。命令列或 NODE_OPTIONS 中的 --secure-heap 保持不變。在開啟儲存區之前讀取。"
+  },
+  "keys.secureHeapBytes|restartReason": {
+    "en": "37fda7233174fa4f",
+    "text": "node 在行程啟動時接受 --secure-heap：前端行程在載入任何內容之前帶著它重新啟動自身，每個請求工作執行緒都共用它"
+  },
   "keys.signerModel|label": {
     "en": "17137ba3db73fa6c",
     "text": "簽署者模型"

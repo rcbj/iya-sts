@@ -285,6 +285,60 @@ class EncryptionPage {
    * @param json - `encryptionJson()`'s answer
    * @returns the body as HTML
    */
+  /**
+   * The *What is in memory* note (ASVS 11.7.2): the secure heap, the
+   * core-dump limit, the data keys in memory and dropped, and where the
+   * key-encryption key is. Nothing when the answer carries no `memory`.
+   *
+   * @param m - the answer's `memory`
+   * @param t - the page's translator
+   * @returns the note's markup
+   */
+  static memoryBlock(m: Json, t: Json): string {
+    if (!m) {
+      return '';
+    }
+    const heap = m.secureHeap || {};
+    const core = m.coreDumps || {};
+    const dk = m.dataKeys || {};
+    const state = String(heap.state || 'off');
+    const stateText = state === 'locked'
+      ? t.html('consoleEncryption.memStateLocked')
+      : (state === 'unlocked' ? t.html('consoleEncryption.memStateUnlocked')
+                              : t.html('consoleEncryption.memStateOff'));
+    const rows: Array<[string, string]> = [
+      [t.html('consoleEncryption.memSecureHeap'),
+       heap.enabled
+         ? t.html('consoleEncryption.memSecureHeapOn',
+                  { total: String(heap.totalBytes),
+                    used: String(heap.usedBytes) })
+         : t.html('consoleEncryption.memSecureHeapOff')],
+      [t.html('consoleEncryption.memLocked'), stateText],
+      [t.html('consoleEncryption.memCoreDumps'),
+       !core.known ? t.html('consoleEncryption.memUnknown')
+         : (core.disabled ? t.html('consoleEncryption.memCoreOff')
+                          : t.html('consoleEncryption.memCoreOn'))],
+      [t.html('consoleEncryption.memDataKeys'),
+       t.html('consoleEncryption.memDataKeysHeld',
+              { resident: String(dk.resident || 0),
+                held: String(dk.held || 0),
+                evicted: String(dk.evicted || 0) }) + ' ' +
+       (Number(dk.idleS) > 0
+         ? t.html('consoleEncryption.memIdle', { s: String(dk.idleS) })
+         : t.html('consoleEncryption.memIdleOff'))],
+      [t.html('consoleEncryption.memKek'),
+       m.kekInProcess ? t.html('consoleEncryption.memKekHere')
+                      : t.html('consoleEncryption.memKekElsewhere')]
+    ];
+    return kit.note(
+      '<p>' + kit.esc(String(m.note || '')) + '</p>' +
+      '<table class="grid"><tbody>' +
+      rows.map(function (row) {
+        return '<tr><th>' + row[0] + '</th><td>' + row[1] + '</td></tr>';
+      }).join('') + '</tbody></table>',
+      t.html('consoleEncryption.memTitle'));
+  }
+
   static body(ctx: Json, json: Json): string {
     const self = this;
     const t = ctx.t;
@@ -359,6 +413,10 @@ class EncryptionPage {
       '</th><td>' + names(sk.inSoftware) + '</td></tr>' +
       '</tbody></table>',
       t.html('consoleEncryption.signingTitle'));
+
+    // WHAT IS IN MEMORY (ASVS 11.7.2): the figures are the drawing process's
+    // own; the note is the view's sentence, drawn as it comes.
+    const memoryBlock = EncryptionPage.memoryBlock(json.memory, t);
 
     // **THE LIMITS, DRAWN AS A WARNING RATHER THAN A NOTE.** Everything else on
     // this page says what IS encrypted, and a reader who stops there comes away
@@ -437,7 +495,8 @@ class EncryptionPage {
                             self.unclassifiedBlock(json, t)) +
                   kit.metadataFrame('<h3>' +
                     t.html('consoleEncryption.hKey') + '</h3>' +
-                    keyBlock + signingBlock + boundsBlock) +
+                    keyBlock + signingBlock + memoryBlock +
+                    boundsBlock) +
                   kit.metadataFrame('<h3>' +
                     t.html('consoleEncryption.hAlgorithm') + '</h3>' +
                     algBlock) +

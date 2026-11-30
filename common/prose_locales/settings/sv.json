@@ -1847,6 +1847,26 @@
     "en": "3720ea42acafeead",
     "text": "Under `keys.plaintextRetention: timed`, hur länge en dekrypterad signeringsnyckel får ligga oanvänd innan den släpps. Klockan startar om vid varje användning, så en upptagen sfär behåller sin nyckel och en vilande släpper den. Noll beter sig som `per-use`. Under något annat bevarandeord betyder den ingenting, och konsolen säger det."
   },
+  "keys.dataKeyIdleS|label": {
+    "en": "d778449f269bdbee",
+    "text": "Oanvänd datakrypteringsnyckel släpps ur minnet efter (sekunder)"
+  },
+  "keys.dataKeyIdleS|description": {
+    "en": "85c264bc53ee05a3",
+    "text": "Hur länge en datakrypteringsnyckel får vara oanvänd i en process innan den släpps ur processens minne; den packas upp igen under nyckelkrypteringsnyckeln vid nästa användning. En nyckel som används hela tiden släpps aldrig. Bara en nyckel som processen kan packa upp igen utan ett nätverksanrop släpps: en som packats av en nyckelhanteringstjänst eller en HSM behålls. Noll behåller varje datanyckel under hela processens livstid. Nyckelkrypteringsnyckeln själv släpps aldrig."
+  },
+  "keys.secureHeapBytes|label": {
+    "en": "f3735d2f21ba8443",
+    "text": "OpenSSL:s säkra heap (byte)"
+  },
+  "keys.secureHeapBytes|description": {
+    "en": "cf9da9c00370523d",
+    "text": "Storleken på det område där OpenSSL håller de privata nycklar det tolkar (nodes --secure-heap): med skyddssidor, undantaget från en kärndump, nollställt när det frigörs och låst i minnet där RLIMIT_MEMLOCK tillåter. Avrundas nedåt till en tvåpotens. När det är fullt går en privat nyckel inte att tolka, så dimensionera det för alla nycklar som varje tråd håller samtidigt; en varning loggas vid 80 %. Sidor som aldrig rörts kostar ingenting. Noll stänger av det. En --secure-heap på kommandoraden eller i NODE_OPTIONS lämnas orörd. Läses innan lagret öppnas."
+  },
+  "keys.secureHeapBytes|restartReason": {
+    "en": "37fda7233174fa4f",
+    "text": "node tar --secure-heap när en process startar: frontprocessen startar om sig själv med den innan den läser in något, och varje arbetstråd för förfrågningar delar den"
+  },
   "keys.signerModel|label": {
     "en": "17137ba3db73fa6c",
     "text": "Signerarmodell"

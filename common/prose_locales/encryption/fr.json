@@ -243,6 +243,10 @@
     "en": "612d0883b63631fd",
     "text": "ET LA CLÉ NE DOIT PAS RÉSIDER SUR LE DISQUE QU’ELLE PROTÈGE. Un fichier de clé sur le même volume non chiffré que le magasin remet les deux moitiés à quiconque emporte le volume ; c’est acceptable pour une pile de développement et c’est pourquoi le fournisseur `file` est la valeur par défaut, mais ce n’est pas un déploiement. keys.kekProvider sélectionne plutôt un magasin de secrets."
   },
+  "encryption.notes.memory": {
+    "en": "af6cfb8292b93dc6",
+    "text": "CE QUI EST EN MÉMOIRE, DANS LE PROCESSUS QUI A DESSINÉ CETTE PAGE (ASVS 11.7.2). Les clés privées qu'OpenSSL analyse sont conservées dans son tas sécurisé lorsqu'il est activé ; la clé de chiffrement de clés et chaque clé de données sont conservées sous forme de KeyObjects, jamais en texte ; une clé de données inutilisée pendant keys.dataKeyIdleS est abandonnée et désencapsulée à nouveau à sa prochaine utilisation ; et les vidages mémoire sont désactivés. La clé de chiffrement de clés reste dans ce processus toute sa vie, sauf si elle est dans un service de gestion de clés ou un HSM, et une clé en mémoire est libérée, non effacée, lorsqu'elle est abandonnée : cela réduit ce que contient un instantané de la mémoire, sans en retirer les clés."
+  },
   "encryption.notes.signingKeys": {
     "en": "42b4a12838250b88",
     "text": "OÙ CE DOMAINE SIGNE (#1955). Avec keys.signingKeyStore pkcs11, les clés de signature classiques indiquées comme dans le HSM ont été créées dans le jeton que nomme keys.signingKeyToken et ne le quittent jamais : chaque signature et chaque déchiffrement avec elles est un appel PKCS#11, fait hors de la boucle d'événements (C_SignAsync, C_DecryptAsync, C_DeriveKeyAsync). Un appel bloquant n'est fait que tant que keys.pkcs11SynchronousSign est activé, pour un module sans appel asynchrone ; sinon il est refusé (STS-KEYS-0209). Les clés post-quantiques sont toujours créées en logiciel, car aucun module PKCS#11 ici n'offre ML-DSA ni SLH-DSA, de même que toute courbe que le module ne crée pas. Le réglage s'applique aux jeux de clés créés ou renouvelés après sa modification."

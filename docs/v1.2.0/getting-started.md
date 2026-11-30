@@ -380,6 +380,9 @@ services:
     user: "0"
     sysctls:
       - net.ipv4.ip_unprivileged_port_start=0
+    ulimits:
+      core: 0
+      memlock: 134217728
     depends_on:
       postgres:
         condition: service_healthy

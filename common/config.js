@@ -4396,6 +4396,44 @@ const SETTINGS = [
                  'Read under any other retention word, it means nothing and ' +
                  'the console says so.' },
 
+  // KEY MATERIAL IN MEMORY (ASVS 5.0.0 11.7.2, 2026-11-30): the data keys'
+  // idle window, and OpenSSL's secure heap. `common/memory_protection.ts`
+  // and `common/keystore.js` carry the argument, and what neither defends
+  // against.
+  { key: 'keys.dataKeyIdleS', group: 'Key material',
+    label: 'Unused data encryption key dropped from memory after (seconds)',
+    path: 'keys.dataKeyIdleS', env: 'STS_KEYS_DATA_KEY_IDLE_S',
+    type: 'int', dflt: 300, min: 0, max: 86400, step: 1, runtime: true,
+    perProcess: true,
+    description: 'How long a data encryption key may go unused in a ' +
+                 'process before it is dropped from that process\'s ' +
+                 'memory; it is unwrapped again under the key-encryption ' +
+                 'key at its next use. A key in steady use is never ' +
+                 'dropped. Only a key this process can unwrap again ' +
+                 'without a network call is dropped: one wrapped by a key ' +
+                 'management service or an HSM stays held. Zero keeps ' +
+                 'every data key for the life of the process. The ' +
+                 'key-encryption key itself is never dropped.' },
+
+  { key: 'keys.secureHeapBytes', group: 'Key material',
+    label: 'OpenSSL secure heap (bytes)',
+    path: 'keys.secureHeapBytes', env: 'STS_KEYS_SECURE_HEAP_BYTES',
+    type: 'int', dflt: 67108864, min: 0, max: 1073741824, runtime: false,
+    perProcess: true,
+    restartReason: 'node takes --secure-heap when a process starts: the ' +
+                   'front process restarts itself with it before it loads ' +
+                   'anything, and every request worker thread shares it',
+    description: 'The size of the arena OpenSSL keeps the private keys it ' +
+                 'parses in (node\'s --secure-heap): guard-paged, left out ' +
+                 'of a core dump, zeroed when freed, and locked in memory ' +
+                 'where RLIMIT_MEMLOCK allows. Rounded down to a power of ' +
+                 'two. When it is full a private key does not parse, so ' +
+                 'size it for every key every thread holds at once; a ' +
+                 'warning is logged at 80 %. Pages never touched cost ' +
+                 'nothing. Zero turns it off. A --secure-heap flag on the ' +
+                 'command line or in NODE_OPTIONS is left alone. Read ' +
+                 'before the store is opened.' },
+
   // THE `kid` A SIGNED TOKEN CARRIES (2026-09-13). In this group rather than
   // on a protocol page because it names the realm's SIGNING KEYS, which every
   // family here signs with; `common/jose_kid.js` argues the rest. Runtime,

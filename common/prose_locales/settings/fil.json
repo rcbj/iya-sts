@@ -1847,6 +1847,26 @@
     "en": "3720ea42acafeead",
     "text": "Sa ilalim ng `keys.plaintextRetention: timed`, gaano katagal puwedeng hindi magamit ang decrypted na signing key bago ito alisin. Nagre-restart ang orasan sa bawat paggamit, kaya iniingatan ng abalang realm ang key nito at binibitawan ito ng idle na realm. Ang zero ay kumikilos bilang `per-use`. Kapag binasa sa ilalim ng anumang ibang retention word, wala itong kahulugan at sinasabi iyon ng console."
   },
+  "keys.dataKeyIdleS|label": {
+    "en": "d778449f269bdbee",
+    "text": "Inaalis sa memorya ang hindi nagamit na data encryption key pagkalipas ng (segundo)"
+  },
+  "keys.dataKeyIdleS|description": {
+    "en": "85c264bc53ee05a3",
+    "text": "Gaano katagal maaaring hindi magamit ang isang data encryption key sa isang proseso bago ito alisin sa memorya ng prosesong iyon; ina-unwrap itong muli sa ilalim ng key-encryption key sa susunod na gamit nito. Hindi kailanman inaalis ang key na palaging ginagamit. Ang key lang na kayang i-unwrap muli ng prosesong ito nang walang tawag sa network ang inaalis: nananatili ang key na binalot ng isang key management service o HSM. Pinananatili ng zero ang bawat data key habang buhay ang proseso. Hindi kailanman inaalis ang key-encryption key mismo."
+  },
+  "keys.secureHeapBytes|label": {
+    "en": "f3735d2f21ba8443",
+    "text": "Secure heap ng OpenSSL (byte)"
+  },
+  "keys.secureHeapBytes|description": {
+    "en": "cf9da9c00370523d",
+    "text": "Ang laki ng lugar kung saan iniingatan ng OpenSSL ang mga private key na binabasa nito (--secure-heap ng node): may mga guard page, hindi kasama sa core dump, ginagawang zero kapag pinakawalan, at naka-lock sa memorya kung saan pinapayagan ng RLIMIT_MEMLOCK. Ibinababa sa pinakamalapit na power of two. Kapag puno ito, hindi nababasa ang isang private key, kaya sukatin ito para sa bawat key na hawak ng bawat thread nang sabay; may babalang itinatala sa 80 %. Walang gastos ang mga page na hindi nagalaw. Pinapatay ito ng zero. Hindi ginagalaw ang --secure-heap sa command line o sa NODE_OPTIONS. Binabasa bago buksan ang store."
+  },
+  "keys.secureHeapBytes|restartReason": {
+    "en": "37fda7233174fa4f",
+    "text": "kinukuha ng node ang --secure-heap kapag nagsisimula ang isang proseso: nire-restart ng front process ang sarili nito kasama nito bago ito mag-load ng anuman, at hinahati ito ng bawat request worker thread"
+  },
   "keys.signerModel|label": {
     "en": "17137ba3db73fa6c",
     "text": "Signer model"

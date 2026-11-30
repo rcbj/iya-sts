@@ -1442,6 +1442,10 @@ class ProtocolStack {
     // job every process registers here for the same reason, whose owner is
     // a leaf `server.js` loads before the stack.
     require('./process_memory').ensureReportJob(jobScheduler);
+    // AND KEY RESIDENCY (ASVS 11.7.2): `keys.memory-residency`, per process
+    // for the same reason — each process drops its own idle data keys and
+    // looks at its own secure heap.
+    require('./memory_protection').ensureJob(jobScheduler);
     // AND THE SPIFFE TARGET RECONCILE (#323): `spiffe.target-reconcile`, a
     // cluster job every process registers here for the same reason. It is
     // off outside an ECS task. The front process also reconciles once it

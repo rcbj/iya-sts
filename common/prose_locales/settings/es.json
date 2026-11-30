@@ -1847,6 +1847,26 @@
     "en": "3720ea42acafeead",
     "text": "Con `keys.plaintextRetention: timed`, cuánto tiempo puede estar sin usarse una clave de firma descifrada antes de descartarse. El reloj se reinicia con cada uso, así que un dominio con actividad conserva su clave y uno inactivo la suelta. Cero se comporta como `per-use`. Con cualquier otra palabra de retención no significa nada, y la consola lo indica."
   },
+  "keys.dataKeyIdleS|label": {
+    "en": "d778449f269bdbee",
+    "text": "Clave de cifrado de datos sin usar descartada de la memoria tras (segundos)"
+  },
+  "keys.dataKeyIdleS|description": {
+    "en": "85c264bc53ee05a3",
+    "text": "Cuánto tiempo puede quedar sin usar una clave de cifrado de datos en un proceso antes de descartarse de la memoria de ese proceso; se desenvuelve de nuevo bajo la clave de cifrado de claves en su siguiente uso. Una clave en uso constante nunca se descarta. Solo se descarta una clave que este proceso puede desenvolver de nuevo sin una llamada de red: una envuelta por un servicio de gestión de claves o un HSM se conserva. Cero conserva cada clave de datos durante toda la vida del proceso. La clave de cifrado de claves nunca se descarta."
+  },
+  "keys.secureHeapBytes|label": {
+    "en": "f3735d2f21ba8443",
+    "text": "Montón seguro de OpenSSL (bytes)"
+  },
+  "keys.secureHeapBytes|description": {
+    "en": "cf9da9c00370523d",
+    "text": "El tamaño de la zona en la que OpenSSL guarda las claves privadas que analiza (--secure-heap de node): con páginas de guarda, excluida de un volcado de memoria, puesta a cero al liberarse y bloqueada en memoria donde RLIMIT_MEMLOCK lo permite. Se redondea a la baja a una potencia de dos. Cuando está llena, una clave privada no se analiza, así que dimensiónela para todas las claves que cada hilo tiene a la vez; se registra un aviso al 80 %. Las páginas nunca tocadas no cuestan nada. Cero lo desactiva. Un --secure-heap en la línea de órdenes o en NODE_OPTIONS se respeta. Se lee antes de abrir el almacén."
+  },
+  "keys.secureHeapBytes|restartReason": {
+    "en": "37fda7233174fa4f",
+    "text": "node toma --secure-heap al iniciarse un proceso: el proceso frontal se reinicia con él antes de cargar nada, y cada hilo trabajador de peticiones lo comparte"
+  },
   "keys.signerModel|label": {
     "en": "17137ba3db73fa6c",
     "text": "Modelo de firmantes"

@@ -256,6 +256,13 @@ run "kek_default_is_the_kms_key" {
     condition     = local.node_environment.STS_KEYS_KEK_PROVIDER == "aws-kms" && !contains(keys(local.node_environment), "STS_PREVIOUS_KEK_PROVIDER")
     error_message = "the node's environment"
   }
+  # FARGATE TAKES nofile AND NOTHING ELSE HERE (ASVS 11.7.2, #2350's review):
+  # a memlock or core ulimit is not documented for Fargate, and a refused
+  # task definition is a deploy that stops.
+  assert {
+    condition     = [for u in local.node_ulimits : u.name] == ["nofile"]
+    error_message = "the Fargate task definition names a ulimit other than nofile"
+  }
   assert {
     condition = toset(one([for st in data.aws_iam_policy_document.task.statement : st.resources if st.sid == "WrapAndUnwrapWithTheKeyEncryptionKey"])) == toset([
       "arn:aws:kms:us-west-2:111122223333:key/mrk-0123456789abcdef0123456789abcdef",

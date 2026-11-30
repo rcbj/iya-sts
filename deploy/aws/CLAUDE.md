@@ -436,6 +436,33 @@ re-applied); and **every node replaced on the first apply**, which is expected
 unconditional: the upload job runs against every environment the suite is
 pointed at.
 
+## Key material in memory on Fargate (ASVS 5.0.0 11.7.2, 2026-11-30)
+
+**The task definition sets `nofile` and no other ulimit.** The ECS
+documentation says Fargate uses the operating system's defaults for every
+limit except `nofile`, and says nothing of `memlock` or `core` being accepted
+or applied, so naming them risks `RegisterTaskDefinition` refusing the task
+for a limit that may be ignored (the review of #2350). Two consequences, both
+reported by the service itself:
+
+* **The secure heap runs `unlocked`**: the 64 MiB arena
+  (`keys.secureHeapBytes`) exists and keeps private keys apart, guard-paged,
+  out of a core dump and zeroed when freed, but Fargate's default
+  RLIMIT_MEMLOCK is below its size, so mlock is refused and its pages may be
+  swapped. The start logs `STS-KEYS-0252` and Monitoring → Encryption says
+  `unlocked`. That is the honest state, not a fault.
+* **Core dumps are still off for the service**: the front process restarts
+  itself through `/bin/sh -c 'ulimit -c 0 && exec …'`
+  (`common/memory_protection.ts`), and LOWERING a limit needs no privilege,
+  so it holds on Fargate as anywhere. The start logs `STS-KEYS-0251` if it
+  did not take.
+
+`tests/render.tftest.hcl` (`kek_default_is_the_kms_key`) holds the task
+definition to `nofile` alone. The GCP and Azure node units do pass
+`--ulimit core=0:0 --ulimit memlock=134217728:134217728`: there `docker run`
+starts the container on a VM whose daemon runs as root, which may raise a
+container's limits.
+
 ## A deployment replaces every task at once, and #820 needs it to (2026-10-21)
 
 The ECS services run with `deployment_minimum_healthy_percent = 0` and
