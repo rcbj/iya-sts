@@ -169,7 +169,7 @@ interface PersonLdifDeps {
   isRecoveryHash: (value: string) => boolean;
   certificateDerOf: (value: string) => Buffer | null;
   sha256Hex: (der: Buffer) => string;
-  seal: (text: string, label: string) => string;
+  seal: (text: string, label: string) => string | null;
   open: (text: string, label: string) => string;
   sealsHere: () => boolean;
   realmId: () => string;
@@ -266,7 +266,9 @@ class PersonLdif {
         helpers.log.debug("Leaving seal().");
         // Under the CELL's key where there is one, as `credentials.ts` seals
         // a person's secrets (#98).
-        return keystore.seal(text, label, 'cell') || '';
+        // A refused seal (STS-KEYS-0245) answers null, never '': both
+        // callers record it as a problem and write nothing for the entry.
+        return keystore.seal(text, label, 'cell') || null;
       },
       open: function open(text, label) {
         helpers.log.debug("Entering open().");

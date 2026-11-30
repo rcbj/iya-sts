@@ -151,6 +151,35 @@ function childMain() {
          loaded['scim.maxResults'] === 50,
          'A4. loading opens it', JSON.stringify(loaded));
 
+    // ----------------------------------------------------------------- A5
+    // A REFUSED SEAL (ASVS 5.0.0 11.3.4: no encryptions held under the data
+    // key) REFUSES THE WRITE: the null it answers was written over the
+    // secret, erasing it in the store for every node.
+    const realSeal = keystore.seal;
+    const realRefused = keystore.sealWasRefused;
+    keystore.seal = function () { return null; };
+    keystore.sealWasRefused = function () { return true; };
+    let refusal = null;
+    const before = JSON.stringify(d.held.overrides);
+    const changed = { 'scim.digestPassword': 'changed-pw' };
+    try {
+      await d.saveOverrides(changed, { set: changed, cleared: [],
+                                       live: changed });
+    } catch (e) {
+      refusal = e;
+    } finally {
+      keystore.seal = realSeal;
+      keystore.sealWasRefused = realRefused;
+    }
+    note(refusal && /STS-KEYS-0245/.test(String(refusal.message)),
+         'A5a. a refused seal refuses the save with STS-KEYS-0245',
+         refusal ? refusal.message : 'saved');
+    const kept = await d.loadOverrides();
+    note(JSON.stringify(d.held.overrides) === before &&
+         kept['scim.digestPassword'] === 'hunter2',
+         'A5b. and the stored secret is unchanged, not erased',
+         JSON.stringify(kept));
+
     // ------------------------------------------------------------------ B
     const row = { id: 'acme', name: 'Acme',
                   overrides: { 'scim.digestPassword': 'acme-pw' } };

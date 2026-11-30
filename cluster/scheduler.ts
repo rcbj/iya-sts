@@ -3829,8 +3829,12 @@ class Scheduler {
       action: 'scheduler.run', protocol: 'scheduler',
       channel: o.channel || 'console', actor: String(o.requestedBy || ''),
       target: job.id,
-      summary: 'A run of ' + job.id + ' was queued by hand' +
-               (o.via ? ' at ' + o.via : '') + '.',
+      // `automatic`: a run the service asked for itself (a data key's
+      // encryptions reaching the rotation point, ASVS 5.0.0 11.3.4), which
+      // nobody queued by hand.
+      summary: 'A run of ' + job.id + ' was ' +
+               (o.automatic ? 'requested automatically' : 'queued by hand') +
+               (o.via ? (o.automatic ? ' by ' : ' at ') + o.via : '') + '.',
       detail: { runId: row.runId, realm: realmId }
     });
     log.debug("Leaving Scheduler.requestRun(). Queued " + row.runId + ".");

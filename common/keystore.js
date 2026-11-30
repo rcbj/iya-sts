@@ -4433,12 +4433,14 @@ function writeDekRow(rowKey, payload) {
   const merges = typeof store.mergeKeys === 'function' &&
                  typeof store.loadKey === 'function';
   let text = '';
-  // THE RESERVATIONS THIS WRITE CARRIES (ASVS 11.3.4), taken when it runs:
-  // one asked while it is out rides on the next write of the row.
-  let asks = new Map();
+  // THE RESERVATIONS THIS WRITE CARRIES (ASVS 11.3.4), taken when it runs
+  // and BEFORE the KMS wrap: a wrap that fails must still release them
+  // (`failAsks()`), or every key of the row stays marked as asking and is
+  // never asked for again. One asked while the write is out rides on the
+  // next write of the row.
+  const asks = asksOf(payload.scope, payload.realm);
   log.debug("Leaving writeDekRow().");
   return wrapPending(payload.scope, payload.realm).then(function () {
-    asks = asksOf(payload.scope, payload.realm);
     text = dekRowText(payload.scope, payload.realm, asks);
     if (!merges) {
       // One process owns a store with no merge: its own total is the total.
@@ -4495,6 +4497,7 @@ function writeDekRow(rowKey, payload) {
     });
   }, function (e) {
     failAsks(asks, e.message);
+    releaseAsks(payload.scope, payload.realm);
     log.error(errorCodes.tag('STS-KEYS-0093') + 'keystore: the "' + rowKey +
               '" data-key row could not be written: ' + e.message + '. ' +
               'What was sealed under its new keys will not open after a ' +
@@ -5139,6 +5142,29 @@ function failAsks(asks, why) {
               'what it already holds.');
   });
   log.debug("Leaving failAsks().");
+}
+
+// Every key of a data-key row is no longer asking (ASVS 11.3.4): the write
+// that would have carried its reservation failed or was abandoned, so the
+// next seal under it asks again rather than finding a request outstanding.
+function releaseAsks(scope, realm) {
+  log.debug("Entering releaseAsks().");
+  deks.forEach(function (rec) {
+    if (rec.scope === scope && rec.realm === realm) {
+      rec.asking = false;
+    }
+  });
+  log.debug("Leaving releaseAsks().");
+}
+
+// A queued row write that was abandoned (the store replaced, the realm
+// removed): a data-key row's reservations are released.
+function abandonedRow(rowKey, payload) {
+  log.debug("Entering abandonedRow().");
+  if (String(rowKey).indexOf(DEK_ROW_PREFIX) === 0 && payload) {
+    releaseAsks(payload.scope, payload.realm);
+  }
+  log.debug("Leaving abandonedRow().");
 }
 
 /**
@@ -6893,11 +6919,13 @@ function queueWrite(rowKey, payload, perform) {
     if (entry.store !== store) {
       log.debug("queueWrite(): the store was replaced; " + rowKey +
                 " is not written.");
+      abandonedRow(rowKey, entry.payload);
       return { ok: true, abandoned: true };
     }
     if (removedSince(rowKey, entry.seq)) {
       log.debug("queueWrite(): the realm of " + rowKey + " was removed; " +
                 "it is not written.");
+      abandonedRow(rowKey, entry.payload);
       return { ok: true, abandoned: true };
     }
     return perform(rowKey, entry.payload);
@@ -6909,6 +6937,7 @@ function queueWrite(rowKey, payload, perform) {
     log.error(errorCodes.tag('STS-KEYS-0056') + 'keystore: a write of the "' +
               rowKey + '" row failed unexpectedly: ' +
               ((e && e.message) || e));
+    abandonedRow(rowKey, entry.payload);
     return { ok: false, error: (e && e.message) || String(e) };
   }).then(function (outcome) {
     lastOutcome.set(rowKey, outcome);

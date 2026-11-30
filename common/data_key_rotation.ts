@@ -386,7 +386,8 @@ class DataKeyRotation {
     }
     const answer = scheduler().requestRun(USAGE_ROTATE_JOB, {
       requestedBy: '', via: 'keys.dataKeyMaxEncryptions (' +
-        String((key && key.id) || '') + ')', channel: 'scheduler' });
+        String((key && key.id) || '') + ')', channel: 'scheduler',
+      automatic: true });
     log.debug("Leaving DataKeyRotation.requestUsageRotation(). " +
               (answer.ok ? answer.runId : answer.why));
     return answer;

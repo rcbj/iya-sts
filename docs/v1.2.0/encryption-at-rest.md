@@ -374,7 +374,27 @@ bound, as well as by age.
    If the store cannot be reached, the process seals nothing more under that
    key once its advance is used, and logs `STS-KEYS-0245`. A row of minted
    state waits for the next write; a directory write fails and is retried.
+   **So with the store down, each process gets at most 64 seals per key,
+   and after that every write of that kind of data that seals
+   synchronously fails, service-wide**, until the store answers again. The
+   callers refuse rather than store less: a settings write keeps the old
+   value, a used-assertion claim is refused, an OpenID4VP request that needs
+   a response encryption key is refused, and a person LDIF import reports
+   the entry as a problem. Nothing is ever written in the clear or written
+   with a value left out.
 4. **AES-SIV keys are not counted.** AES-SIV is safe when a nonce repeats.
+5. **Lowering the bound below what a key has already sealed** refuses every
+   seal under that key until its successor becomes active, which is
+   `keys.dataKeyActivationLeadSeconds` (300 seconds by default) after the
+   rotation the lowered bound asks for.
+6. **During a rolling upgrade, a node still on an older release seals
+   without counting.** Its encryptions are not in the stored total. Finish
+   the upgrade promptly; the quarter of the bound left after the rotation
+   point, and the 2^24 headroom, are what cover them.
+7. **When two nodes merge one minted row** and the merge's re-seal is
+   refused, the merge is not written; that node's copy is written as it
+   was before the merge (`STS-STORE-0056`), and the other node's change to
+   that row is lost, exactly as when a merge cannot open the row.
 
 The **Encryptions** column on **Monitoring → Encryption**, and
 `dataKeys.keys[].encryptions` and `maxEncryptions` in

@@ -785,8 +785,17 @@ function sealedRowOf(row) {
   SEALED_FIELDS.forEach(function (field) {
     const value = String(out[field] || '');
     if (value) {
-      out[field] = keystore.seal(value, SEALED_LABEL, undefined,
-                                 { realm: row.realm });
+      const sealed = keystore.seal(value, SEALED_LABEL, undefined,
+                                   { realm: row.realm });
+      // A SEAL REFUSED (ASVS 5.0.0 11.3.4, STS-KEYS-0245) OR FAILED IS NOT
+      // A NULL IN THE ROW: the claim fails (`claimInDatabase()`'s refusal,
+      // STS-STORE-0046) and the assertion is refused rather than recorded
+      // with what it was about missing.
+      if (sealed === null || sealed === undefined) {
+        throw new Error(errorCodes.tag('STS-KEYS-0245') + 'the ' + field +
+                        ' of a used assertion could not be sealed');
+      }
+      out[field] = sealed;
     }
   });
   log.debug("Leaving sealedRowOf().");

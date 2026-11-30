@@ -5395,8 +5395,12 @@ const SETTINGS = [
                  'across processes and nodes. A rotation is asked for once ' +
                  'three quarters of the bound are reserved, and past the ' +
                  'bound a seal is refused (STS-KEYS-0245) rather than made. ' +
-                 'There is no unlimited value. AES-SIV keys are not bound ' +
-                 'here: SIV is misuse resistant.' },
+                 'There is no unlimited value. Lowered below what a key ' +
+                 'has already sealed, every seal under that key is ' +
+                 'refused until its successor becomes active, ' +
+                 'keys.dataKeyActivationLeadSeconds later (300 seconds by ' +
+                 'default). AES-SIV keys are not bound here: SIV is ' +
+                 'misuse resistant.' },
 
   { key: 'keys.dataKeyEncryptionBlock', group: 'Key material',
     label: 'Encryptions a process reserves at a time',

@@ -2388,6 +2388,19 @@ class VcVerifier {
         kind = 'jwk';
       }
       const sealed = keystore.seal(secret, label);
+      // A SEAL REFUSED FOR WANT OF ENCRYPTIONS (ASVS 5.0.0 11.3.4) IS NOT
+      // "NO KEY HERE": the private half is not kept in the clear, the
+      // request is refused (STS-KEYS-0245). Only a process with no
+      // key-encryption key at all keeps it as `plain`, as always.
+      if (!sealed && typeof keystore.sealWasRefused === 'function' &&
+          keystore.sealWasRefused()) {
+        const refused: any = new Error('the response encryption key ' +
+          'could not be sealed: its data key has no encryptions held here');
+        refused.code = 'STS-KEYS-0245';
+        errorCodes.mark(refused, 'STS-KEYS-0245');
+        log.debug("Leaving VcVerifier.responseKeys(). Seal refused.");
+        throw refused;
+      }
       publicJwks.push(publicJwk);
       keys.push({ kid: kid, alg: alg, kind: kind, sealed: sealed || '',
                   plain: sealed ? '' : secret });
