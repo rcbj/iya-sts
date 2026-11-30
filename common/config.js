@@ -8248,6 +8248,31 @@ const SETTINGS = [
                  'Directory > Devices or by your device management, and ' +
                  'sign in with the passkey or certificate on it. Per ' +
                  'realm, like every setting.' },
+  // ASVS 5.0.0 8.4.2 (rcbj: "build it, but leave off by default"): the
+  // auto-arm window, evaluated at read time against the instant
+  // `common/admin_device_requirement.ts` records; no job, no timer.
+  { key: 'devices.adminRequirementArmAfterDays', group: 'Devices',
+    label: 'Arm the administrators\' device requirement after (days)',
+    env: 'STS_DEVICES_ADMIN_REQUIREMENT_ARM_AFTER_DAYS', type: 'int',
+    dflt: 0, min: 0, max: 365, runtime: true,
+    description: '0 (THE DEFAULT) IS OFF: the administrators\' ' +
+                 'compliant-device requirement ' +
+                 '(devices.requireCompliantDeviceForAdmin) arms only when ' +
+                 'a console administrator first signs in from a compliant ' +
+                 'device, so a realm where nobody does never enforces it. ' +
+                 'Above 0, while the requirement is in force and not yet ' +
+                 'armed, the first console administrator admitted starts ' +
+                 'a window of this many days, and when it closes the ' +
+                 'requirement arms whether or not anybody has proven a ' +
+                 'compliant device; Directory > Devices shows the time ' +
+                 'left. Register and mark a compliant device for each ' +
+                 'administrator first: the way back in for a realm it ' +
+                 'locks out is the deployment\'s management credential (a ' +
+                 'program, which the rule never asks) through /admin-api, ' +
+                 'marking a device compliant or setting ' +
+                 'devices.requireCompliantDeviceForAdmin to off. Set back ' +
+                 'to 0 before the window closes, nothing arms; once armed, ' +
+                 'it stays armed. Per realm, like every setting.' },
   { key: 'devices.compliantDeviceAttested', group: 'Devices',
     label: 'A compliant device must also be attested',
     env: 'STS_DEVICES_COMPLIANT_DEVICE_ATTESTED', type: 'bool', dflt: false,
@@ -18822,6 +18847,29 @@ const SETTINGS = [
                  'turns enforcement on in development too. The RULES are ' +
                  'the issuance policy\'s, in ou=policies — this switches ' +
                  'only whether a risk Deny is kept.' },
+  // ASVS 5.0.0 8.4.2 (rcbj: "build it, but leave off by default"): the
+  // built-in role-issuance policy's `risk-protected-refuse` rule, switched
+  // by the `urn:sts:xacml:risk-policy` bag the issuance PEP sends.
+  { key: 'risk.refuseProtectedHighWithoutStepUp', group: 'Risk',
+    label: 'Refuse a HIGH-risk administrator who holds no second factor',
+    env: 'STS_RISK_REFUSE_PROTECTED_HIGH_WITHOUT_STEP_UP', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'OFF BY DEFAULT. The applications the issuance policy ' +
+                 'says risk may never lock out (the role-issuance ' +
+                 'template\'s neverLockOut, the admin console by default) ' +
+                 'are stepped up rather than refused at HIGH or MEDIUM ' +
+                 'risk, and a person who holds no second factor to step up ' +
+                 'with is PERMITTED with an alarm (STS-RISK-0038). On, an ' +
+                 'authentication at HIGH risk for one of those applications ' +
+                 'by a person who holds no second factor is REFUSED ' +
+                 'instead (STS-RISK-0058); MEDIUM keeps the alarm. Enrol a ' +
+                 'second factor for every administrator before turning it ' +
+                 'on: the way back in for an administrator it refuses is ' +
+                 'the deployment\'s management credential (a program, ' +
+                 'which no risk rule asks) through /admin-api. Enforced ' +
+                 'where risk is (product, or risk.enforceInDevelopment). ' +
+                 'An operator\'s own issuance policy must state the rule ' +
+                 'itself. Per realm, like every setting.' },
 
   { key: 'risk.standingValidMinutes', group: 'Risk',
     label: 'A person\'s standing answers for (minutes)',

@@ -645,7 +645,15 @@ decisions of 2026-09-26:**
   not an `if`**: the PEP only supplies `risk-held` and reads the obligation.
   It is the one place a step-up the person cannot answer is not a refusal,
   and it is rcbj's call that a bricked cluster is worse than an alarmed
-  permit. `operator-deny` went from ×50 to ×20 the same day.
+  permit. **ASVS 5.0.0 8.4.2 made it switchable, off by default (rcbj:
+  "build it, but leave off by default")**: `risk.refuseProtectedHighWith-
+  outStepUp` puts `refuse-protected-high` in the `urn:sts:xacml:risk-policy`
+  bag the issuance PEP sends with the risk facts, and the template's
+  `risk-protected-refuse` Deny (a protected application, HIGH, nothing
+  held) overrides the alarm's Permit; its obligation's action is
+  `refuse-unanswerable`, a refusal an older PEP reads as `refuse`, which
+  this one records as STS-RISK-0058. MEDIUM keeps the alarm. A realm's own
+  `role-issuance` document must be rebuilt to carry the rule. `operator-deny` went from ×50 to ×20 the same day.
 
 **Two more found on rcbj's stack the same day.** (1) The six second-factor
 finishers in `authn.ts` handed `startSession()` no application, so after a

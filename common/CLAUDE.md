@@ -13760,6 +13760,21 @@ each argued there:
     setting compliance, or the setting `off`, is the way back in. The
     refusal is STS-DEVICE-0054 and `refusals.policy.adminCompliantDevice-
     Required`. `tests/admin_device_requirement.js`.
+    **The auto-arm window (ASVS 5.0.0 8.4.2, rcbj: "build it, but leave
+    off by default")**: `devices.adminRequirementArmAfterDays`, per realm,
+    0 = off (exactly the latch above). Above 0, `noteAllowed()` writes the
+    window's start (`window` row, `{ at }`, same store and tier) at the
+    first console administrator ADMITTED while in force and unarmed, from
+    any device or none; the deadline is evaluated at READ time
+    (`enforced()`, which `deviceRequirementOf()` asks every issuance, and
+    `view()`), so there is no timer and no scheduler job, and it arms
+    through `arm()`, the ONE writer both ways of arming go through
+    (audited `device.admin-requirement-armed`, actor `system`). Back to 0
+    before the deadline arms nothing; shortened, the kept start may arm at
+    once. `view()` carries `armAfterDays`, `windowStartedAt`, `armsAt`,
+    `armsInSeconds` (the console's countdown warning, and
+    `/admin-api/device-registration`). `setClockForTests()` is the tests'
+    clock.
   * **`deviceDeferred`** is how a caller asking before its credential is
     complete (the sign-in screen, ahead of WebAuthn) leaves the device
     question to the session's start. `authn.ts`'s `refusedOnDevice()`

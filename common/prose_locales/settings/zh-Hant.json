@@ -3807,6 +3807,14 @@
     "en": "de625836b2a5c41f",
     "text": "某個人取得管理介面的憑證（管理主控台的權杖，或為 /admin-api 帶有 admin:* 範圍的權杖）時，是否只能來自其本人（或某個應用程式）符合規範的已註冊裝置；在 devices.compliantDeviceAttested 要求時還須經過證明（STS-DEVICE-0054）。**`auto` 在產品模式下開啟，在開發模式下關閉**；`on` 與 `off` 強制設定。在權杖端點詢問，每次授與與每次更新都會詢問。程式（用戶端憑證、服務帳戶）從不被詢問。不會鎖死：當某位主控台管理員首次從符合規範的裝置取得此類憑證時，該要求在領域中啟用；在此之前每位管理員照舊獲准進入，一旦啟用便保持啟用。請在使用者入口網站的「裝置」頁面註冊裝置，在 目錄 > 裝置 中或由您的裝置管理系統將其標示為符合規範，然後使用其上的通行金鑰或憑證登入。如同每項設定，依領域設定。"
   },
+  "devices.adminRequirementArmAfterDays|label": {
+    "en": "dd76fa3c24314f95",
+    "text": "在以下天數後啟用管理員裝置要求"
+  },
+  "devices.adminRequirementArmAfterDays|description": {
+    "en": "39b40e774c0fff37",
+    "text": "0（預設值）表示關閉：管理員的符合規範裝置要求（devices.requireCompliantDeviceForAdmin）僅在某位主控台管理員首次從符合規範的裝置登入時啟用，因此在沒有人這樣做的領域中永遠不會執行。大於 0 時，只要該要求有效且尚未啟用，第一位獲准進入的主控台管理員就會開始一個這麼多天的期間，期間結束時，無論是否有人證明了符合規範的裝置，該要求都會啟用；目錄 > 裝置會顯示剩餘時間。請先為每位管理員註冊並標示一台符合規範的裝置：被鎖定的領域的恢復途徑是部署的管理憑證（一個程式，該規則從不詢問它），透過 /admin-api 將裝置標示為符合規範或將 devices.requireCompliantDeviceForAdmin 設為 off。在期間結束前改回 0，則不會啟用；一旦啟用便保持啟用。依領域設定，與每項設定一樣。"
+  },
   "devices.compliantDeviceAttested|label": {
     "en": "90baceaf602a2650",
     "text": "合規裝置也必須經過證明"
@@ -9922,6 +9930,14 @@
   "risk.enforceInDevelopment|description": {
     "en": "e713922edb22033f",
     "text": "產品模式一律「強制執行」簽發原則依風險所做的決定（#62 P3）：HIGH 的驗證會被拒絕，MEDIUM 的驗證會被要求升級驗證。開發模式只「觀察」：決定會做出並記錄，而簽發僅由角色決定，因此受測的用戶端不會因為其測試從新的位址執行而被拒絕。開啟時在開發模式下也強制執行。「規則」屬於簽發原則，位於 ou=policies——此開關只決定是否保留風險 Deny。"
+  },
+  "risk.refuseProtectedHighWithoutStepUp|label": {
+    "en": "a99e95d31dc92775",
+    "text": "拒絕沒有第二因素的高風險管理員"
+  },
+  "risk.refuseProtectedHighWithoutStepUp|description": {
+    "en": "709e3447fed00bc1",
+    "text": "預設關閉。簽發原則規定風險永遠不能鎖定的應用程式（role-issuance 範本的 neverLockOut，預設是管理主控台）在高或中風險時要求升級驗證而不是拒絕，而沒有第二因素可用於升級的人會被允許並發出警報（STS-RISK-0038）。開啟後，沒有第二因素的人對這些應用程式之一進行的高風險驗證將被拒絕（STS-RISK-0058）；中風險仍保留警報。開啟前請為每位管理員註冊第二因素：被拒絕的管理員的恢復途徑是透過 /admin-api 使用部署的管理憑證（一個程式，任何風險規則都不會詢問它）。在執行風險的地方執行（產品模式，或 risk.enforceInDevelopment）。營運方自己的簽發原則必須自行宣告該規則。依領域設定，與每項設定一樣。"
   },
   "risk.standingValidMinutes|label": {
     "en": "3e87d4939f1fec80",
