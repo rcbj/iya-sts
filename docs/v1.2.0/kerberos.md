@@ -1115,6 +1115,18 @@ appconfig file.
 * **Some refusals stay reachable on purpose.** Unknown client, unknown service
   and wrong password are the errors a client most needs to render correctly, so
   development keeps them producible.
+* **The KDC answers as RFC 4120 says, which tells account names apart.**
+  Before pre-authentication the KDC answers an unknown client name with
+  `KDC_ERR_C_PRINCIPAL_UNKNOWN`, a disabled account with
+  `KDC_ERR_CLIENT_REVOKED`, and a real one with `KDC_ERR_PREAUTH_REQUIRED` and
+  its salt, as RFC 4120 sections 3.1.3 and 3.1.5 specify and as other KDCs do.
+  Anybody who can reach port 88 can therefore learn which names exist and which
+  are disabled, without a password. This service adheres to the specification
+  here on purpose (ASVS 5.0.0 6.3.8 is met for every other way to sign in, not
+  for Kerberos). If that matters to your deployment, do not publish port 88
+  beyond the networks that need it, and watch the audit log, which records each
+  refusal under its own code. The password, passkey and forgotten-password
+  pages do not tell names apart.
 * **A service is created on demand only for a host this service is willing to
   be.** A client derives `HTTP/<url host>`, and the KDC and acceptor share one
   table, so an on-demand service is one the acceptor can decrypt; any other
