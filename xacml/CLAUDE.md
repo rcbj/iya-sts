@@ -1729,6 +1729,13 @@ attribute, which an author writes and nothing makes rise.
   `/admin-api`'s listings are synchronous views
   (`admin-core/admin_views.ts`): they report what the directory records and
   START a reconcile, so an out-of-band change shows at the next listing.
+* **THE SEED STARTS NO RECONCILE.** A realm being built is numbered by the
+  first answer that reports a revision, as an entry from before revisions
+  is: a stamp started from `seed()` landed in the middle of whatever the
+  process did next — a directory write, and the store queries its checks
+  make, that nobody asked for — which `tests/sustained_load_costs.js` A6,
+  `directory_window_requests.js` B3 and `users_page_subjects_async.js`
+  S2/S8 counted in CI (run 46431667723).
 * **A POLL THAT CHANGES NOTHING IS O(1)** (rcbj's constant-cost rule; the
   merger's review of f661aeeed found every 304 digesting every entry twice).
   The state is cached per realm on `policyGeneration()` — `ldap_server.js`'s

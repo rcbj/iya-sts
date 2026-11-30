@@ -507,8 +507,14 @@ class XacmlStore {
     // The revision first (#2352), whether anybody watches or not: the
     // reconcile is started here and runs after this turn, so a door that
     // writes twice in one turn (set-root's demotion and promotion) is ONE
-    // revision.
-    this.reconcileSoon();
+    // revision. NOT FOR THE SEED: a realm being built is numbered by the
+    // first answer that reports a revision, as an entry from before
+    // revisions is — a stamp started here lands in the middle of whatever
+    // the process does next, a directory write and its store queries that
+    // nothing asked for (`tests/sustained_load_costs.js` A6 counts them).
+    if (!seeding) {
+      this.reconcileSoon();
+    }
     if (!changeObserver) {
       log.debug('Leaving XacmlStore.changed(). Nobody is watching.');
       return;
@@ -1551,11 +1557,17 @@ class XacmlStore {
   seed(): boolean {
     const { log, errorCodes } = this.deps;
     log.debug('Entering XacmlStore.seed().');
-    const written = this.write(SEED_NAME, SEED_DOCUMENT,
-                               { isRoot: true, enabled: true,
-                                 description: 'Seeded role-based policy. ' +
-                                              'Replace it rather than ' +
-                                              'editing it.' });
+    seeding = true;
+    let written: WriteResult;
+    try {
+      written = this.write(SEED_NAME, SEED_DOCUMENT,
+                           { isRoot: true, enabled: true,
+                             description: 'Seeded role-based policy. ' +
+                                          'Replace it rather than ' +
+                                          'editing it.' });
+    } finally {
+      seeding = false;
+    }
     if (!written.ok) {
       log.warn(errorCodes.tag('STS-XACML-0059') +
                'xacml: the seeded policy was refused: ' + written.why);
@@ -1577,6 +1589,9 @@ const REVISION_CLAIM_MS = 30000;
 // little more, so a holder that died is taken over before it gives up.
 const REVISION_WAIT_MS = REVISION_CLAIM_MS + 5000;
 const REVISION_POLL_MS = 100;
+
+// Set while `seed()` writes (#2352): the seed starts no reconcile.
+let seeding = false;
 
 // The reconcile running in this process, per realm (#2352): a queue, so two
 // in one process never take two numbers for one change.

@@ -477,7 +477,7 @@ function child() {
             } else {
               resolve({ advanced: false, highest: now });
             }
-          }, Math.floor(Math.random() * 5));
+          }, require('crypto').randomInt(5));
         });
       }
     };
