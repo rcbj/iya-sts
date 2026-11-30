@@ -4247,6 +4247,33 @@ const CODES = [
       'not read it. The schedule is treated as absent: a key that is due is ' +
       'rotated by this service.',
     spec: 'a warning log line; the job goes on without the schedule' },
+  { code: 'STS-KEYS-0245',
+    summary: 'A value was not sealed: the AES-GCM data encryption key it ' +
+      'would be sealed under has no encryptions left for this process ' +
+      '(ASVS 5.0.0 11.3.4). Either its keys.dataKeyMaxEncryptions are ' +
+      'spent and its successor is not current yet, or this process holds ' +
+      'no reserved block and the store has not answered its reservation. ' +
+      'The seal fails closed: a minted row stays journalled for the next ' +
+      'flush, a directory write fails whole and is retried, and anything ' +
+      'else that seals treats it as a value that could not be sealed. ' +
+      'Logged once per key until a block arrives.',
+    spec: 'an error log line; the value is not sealed' },
+  { code: 'STS-KEYS-0246',
+    summary: 'A reservation of encryptions under a data encryption key ' +
+      'could not be written to its data-key row (ASVS 5.0.0 11.3.4). ' +
+      'This process seals under that key only what it already holds, ' +
+      'and asks again at its next seal. Said once when the store starts ' +
+      'refusing (with STS-KEYS-0093), then as one summary at most every ' +
+      'five minutes while it goes on; the recovery is an info line.',
+    spec: 'an error log line' },
+  { code: 'STS-KEYS-0247',
+    summary: 'A data encryption key has three quarters of ' +
+      'keys.dataKeyMaxEncryptions reserved, and the run of ' +
+      'keys.data-key-usage-rotate that rotates it could not be queued ' +
+      '(ASVS 5.0.0 11.3.4). The job\'s hourly run rotates it; until its ' +
+      'successor is current, seals past the bound are refused ' +
+      '(STS-KEYS-0245). Logged once per key.',
+    spec: 'a warning log line' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +

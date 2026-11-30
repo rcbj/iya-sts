@@ -983,7 +983,14 @@ class EncryptionAdmin {
                  : null,
                values: d.values === undefined ? null : d.values,
                countedAt: d.countedAt
-                 ? new Date(d.countedAt).toISOString() : null };
+                 ? new Date(d.countedAt).toISOString() : null,
+               // ENCRYPTIONS (ASVS 5.0.0 11.3.4): reserved under the key
+               // across every process, and its bound; null for a key that
+               // is not bound (AES-SIV).
+               encryptions: d.encryptions === undefined ? null
+                 : d.encryptions,
+               maxEncryptions: d.maxEncryptions === undefined ? null
+                 : d.maxEncryptions };
     });
     let lifecycle: Json = null;
     try {

@@ -577,6 +577,55 @@ const observationalCount = cacheRegistry.register({
 let scheduler = null;
 let flushAsked = false;
 let requeuing = false;
+// A flush asked for once the keystore's encryption reservations land (ASVS
+// 5.0.0 11.3.4): at most one waiting at a time.
+let encryptionWait = null;
+
+// A row whose body or name was not sealed because its data key holds no
+// encryptions here (ASVS 5.0.0 11.3.4, STS-KEYS-0245, said by the keystore):
+// NOT dropped. The key goes back on the journal without asking for a flush,
+// and the flush is asked for once the data-key rows the keystore reserves
+// through have landed — a promise, not a timer.
+function requeueRefused(handle, realmId, key) {
+  log.debug("Entering requeueRefused().");
+  requeuing = true;
+  try {
+    note(handle, realmId, key);
+  } finally {
+    requeuing = false;
+  }
+  deferredForEncryptions(realmId);
+  log.debug("Leaving requeueRefused().");
+}
+
+// Asks for a flush once the data-key rows (and the reservations they carry)
+// have landed, for the rows a flush kept back because their data key had no
+// encryptions held here. One wait at a time; the next flush that meets the
+// same refusal waits again.
+function deferredForEncryptions(realmId) {
+  log.debug("Entering deferredForEncryptions(). realm=" + realmId);
+  // Only while a reservation is on its way: with none (the key's bound is
+  // spent and its successor not yet current) the rows wait for the next
+  // write, or asking at once would be a loop of flushes refused alike.
+  const arriving = !encryptionWait &&
+    typeof keystore.encryptionsArriving === 'function'
+    ? keystore.encryptionsArriving() : null;
+  if (!arriving) {
+    log.debug("Leaving deferredForEncryptions(). Nothing to wait for.");
+    return;
+  }
+  encryptionWait = Promise.resolve(arriving).then(function () {
+    encryptionWait = null;
+    if (scheduler && !stopped) {
+      flushAsked = scheduler() !== false;
+    }
+  }, function (e) {
+    log.debug("Caught in deferredForEncryptions(): " +
+              ((e && e.message) || e));
+    encryptionWait = null;
+  });
+  log.debug("Leaving deferredForEncryptions().");
+}
 
 // What /admin/persistence and GET /admin-api/persistence report.
 let lastWriteAt = null;
@@ -2158,6 +2207,12 @@ function rowsFrom(entries) {
     const present = row.read(realmId, key);
     if (!present || !present.present) {
       const gone = columnsFor(handle, realmId, storedKey(row, key));
+      if (!gone) {
+        // Its sealed NAME was refused (ASVS 11.3.4): kept, not filed under
+        // the plaintext name.
+        requeueRefused(handle, realmId, key);
+        return;
+      }
       deletes.push({ handle: handle, realm: realmId,
                      key: gone.key, keySealed: gone.keySealed,
                      // The key as the STORE knows it, for the retry — see
@@ -2188,6 +2243,16 @@ function rowsFrom(entries) {
                 'persistence: "' + handle + '" holds a value under "' +
                 key + '" that will not serialise: ' + e.message);
     }
+    if (body === null && typeof keystore.sealWasRefused === 'function' &&
+        keystore.sealWasRefused()) {
+      // NO ENCRYPTIONS HELD UNDER THE DATA KEY (ASVS 5.0.0 11.3.4,
+      // STS-KEYS-0245, said by the keystore). The value is NOT dropped:
+      // the key goes back on the journal without asking for a flush, and
+      // the flush is asked for once the data-key rows the keystore is
+      // reserving through have landed — a promise, not a timer.
+      requeueRefused(handle, realmId, key);
+      return;
+    }
     if (body === null) {
       unsealable++;
       return;
@@ -2195,6 +2260,13 @@ function rowsFrom(entries) {
     // Built first and merged into after: the merger writes the merged
     // record's expiry back onto it. `any`, because `merge` is filled in.
     const columns = columnsFor(handle, realmId, storedKey(row, key));
+    if (!columns) {
+      // The body sealed and the NAME's seal was refused (ASVS 11.3.4:
+      // `minted-key` is a class of its own, counted apart): the row waits
+      // rather than being filed under its plaintext name.
+      requeueRefused(handle, realmId, key);
+      return;
+    }
     const upsert = /** @type {any} */ ({ handle: handle, realm: realmId,
                    key: columns.key, keySealed: columns.keySealed,
                    journalKey: key, body: body,
@@ -3255,6 +3327,11 @@ function tierOfHandle(handle) {
 const NAME_LABEL = 'minted-key';
 
 // The two columns a row is written with: `{ key, keySealed }`.
+// NULL when the name's seal was REFUSED for want of encryptions under its
+// data key (ASVS 5.0.0 11.3.4): the caller keeps the row journalled, since
+// filing it under the plaintext name with no sealed copy is what this
+// function exists to prevent. Where no digest key is held at all, the name
+// is the column, as before.
 function columnsFor(handle, realmId, storedName) {
   log.debug("Entering columnsFor().");
   const digest = keyColumnOf(handle, realmId, storedName);
@@ -3270,6 +3347,11 @@ function columnsFor(handle, realmId, storedName) {
   } catch (e) {
     log.debug("Caught in columnsFor(): " + ((e && e.message) || e));
     sealed = '';
+  }
+  if (!sealed && typeof keystore.sealWasRefused === 'function' &&
+      keystore.sealWasRefused()) {
+    log.debug("Leaving columnsFor(). The name's seal was refused.");
+    return null;
   }
   log.debug("Leaving columnsFor().");
   return sealed ? { key: digest, keySealed: sealed }
@@ -4369,7 +4451,25 @@ function mergerFor(row, handle, key, mine, upsert, realmId) {
       // Only the ciphertext that will be written. A throw above leaves the
       // columns flush took from this process's copy, which is the body the
       // driver keeps when this returns null (#350).
+      // A REFUSED SEAL HERE (ASVS 5.0.0 11.3.4, no encryptions held under
+      // the data key) is DOCUMENTED, not requeued: this runs inside the
+      // driver's transaction under the row's lock, where the row cannot be
+      // put back on the journal without failing every other row of the
+      // flush, so this process's copy (already sealed, and counted) is
+      // written as it is and another node's merge of this one row is lost
+      // — the outcome a merge that will not open has always had. It needs a
+      // key whose bound is spent and whose successor is not current, or a
+      // process with no block and no advance left, at the instant of a
+      // concurrent write of the same row on another node.
       if (!sealed) {
+        if (typeof keystore.sealWasRefused === 'function' &&
+            keystore.sealWasRefused()) {
+          log.warn(errorCodes.tag('STS-STORE-0056') + 'persistence: the ' +
+                   'merge of the "' + handle + '" row under "' + key +
+                   '" could not be sealed (no encryptions held under its ' +
+                   'data key, STS-KEYS-0245), so this process\'s copy is ' +
+                   'written as it is.');
+        }
         return sealed;
       }
       upsert.expiresAt = expiryOf(row, merged, key, realmId);

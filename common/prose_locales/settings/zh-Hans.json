@@ -2451,6 +2451,22 @@
     "en": "d27fba1d0f0e1c96",
     "text": "轮换后的数据加密密钥在用于密封值之前先发布的时长，使每个进程和每个节点在读取任何由它密封的内容之前都已持有它。只有在存储的变更日志能更快到达每个进程时才调低此值。"
   },
+  "keys.dataKeyMaxEncryptions|label": {
+    "en": "2f91dab18ffaac76",
+    "text": "一个 AES-GCM 数据加密密钥下的最多加密次数"
+  },
+  "keys.dataKeyMaxEncryptions|description": {
+    "en": "74ad57cc793b8211",
+    "text": "一个 AES-GCM 数据加密密钥可以封装多少个值。随机 96 位 IV 在一个密钥下最多可安全用于 2^32 次加密（NIST SP 800-38D 第 8.3 节），因此默认值是其一半 2^31，且此设置不能超过 2^32 减 2^24，这是为进程在下一次预留到达前可封装的少量值留出的余量。每个进程从其在存储中预留的加密块中计数，因此计数在所有进程和节点之间都成立。一旦预留达到上限的四分之三就会请求轮换，超过上限的封装会被拒绝（STS-KEYS-0245）而不会执行。没有无限制的值。若降低到某个密钥已封装的数量以下，该密钥下的每次封装都会被拒绝，直到其后继密钥生效，即 keys.dataKeyActivationLeadSeconds 之后（默认 300 秒）。AES-SIV 密钥在此不受限：SIV 能抵御误用。"
+  },
+  "keys.dataKeyEncryptionBlock|label": {
+    "en": "0d8d43c5171db28d",
+    "text": "进程每次预留的加密次数"
+  },
+  "keys.dataKeyEncryptionBlock|description": {
+    "en": "bf38349e62256a79",
+    "text": "进程每次在存储中为一个数据加密密钥预留多少次加密，计入 keys.dataKeyMaxEncryptions。块越大，写入数据密钥行的次数越少；进程预留而未使用的次数按已使用计算。每次预留绝不超过上限的六十四分之一。"
+  },
   "keys.dataKeyRetireAfterDays|label": {
     "en": "06889c14ac9aa128",
     "text": "被替换的数据加密密钥至少保留（天）"

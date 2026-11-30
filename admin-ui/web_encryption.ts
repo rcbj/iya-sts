@@ -200,6 +200,7 @@ class EncryptionPage {
         '<th>' + t.html('consoleEncryption.thUsedFrom') + '</th><th>' +
         t.html('consoleEncryption.thAge') + '</th><th>' +
         t.html('consoleEncryption.thValues') + '</th>' +
+        '<th>' + t.html('consoleEncryption.thEncryptions') + '</th>' +
         '<th>' + t.html('consoleEncryption.thKeyId') +
         '</th></tr></thead><tbody>' +
         dk.keys.map(function (k: Json): string {
@@ -217,6 +218,12 @@ class EncryptionPage {
                                     { when: k.countedAt })) + '"' : '') +
             '>' +
             kit.esc(k.values === null ? '—' : String(k.values)) + '</td>' +
+            // ENCRYPTIONS (ASVS 5.0.0 11.3.4): reserved under the key, of
+            // its bound; a dash for a key that is not bound (AES-SIV).
+            '<td>' + kit.esc(k.encryptions === null ||
+                             k.encryptions === undefined ? '—'
+              : String(k.encryptions) + ' / ' + String(k.maxEncryptions)) +
+            '</td>' +
             '<td>' + kit.clipped(k.id, 40, t) + '</td></tr>';
 
         }).join('') + '</tbody></table>' + nav.foot

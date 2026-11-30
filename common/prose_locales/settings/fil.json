@@ -2451,6 +2451,22 @@
     "en": "d27fba1d0f0e1c96",
     "text": "Gaano katagal inilalathala ang na-rotate na data encryption key bago mag-seal ng mga value sa ilalim nito, para hawak na ito ng bawat process at bawat node bago basahin ang anumang sinelyuhan sa ilalim nito. Ibaba lang ito kung saan mas mabilis na umaabot sa bawat process ang change log ng store."
   },
+  "keys.dataKeyMaxEncryptions|label": {
+    "en": "2f91dab18ffaac76",
+    "text": "Pinakamaraming encryption sa ilalim ng isang AES-GCM data encryption key"
+  },
+  "keys.dataKeyMaxEncryptions|description": {
+    "en": "74ad57cc793b8211",
+    "text": "Ilang value ang maaaring i-seal ng isang AES-GCM data encryption key. Ligtas ang random na 96-bit IV para sa hindi hihigit sa 2^32 encryption sa ilalim ng isang key (NIST SP 800-38D section 8.3), kaya ang default ay kalahati niyon, 2^31, at hindi maitataas ang setting na ito lampas sa 2^32 bawas 2^24, ang puwang para sa ilang value na maaaring i-seal ng isang proseso habang parating pa ang susunod nitong reserbasyon. Bawat proseso ay nagbibilang mula sa mga block ng encryption na inirereserba nito sa store, kaya tama ang bilang sa lahat ng proseso at node. Hinihiling ang rotation kapag nakareserba na ang tatlong-kapat ng hangganan, at lampas sa hangganan ay tinatanggihan ang pag-seal (STS-KEYS-0245) sa halip na gawin ito. Walang walang-limitasyong value. Kapag ibinaba sa ilalim ng nai-seal na ng isang key, tinatanggihan ang bawat pag-seal sa key na iyon hanggang maging aktibo ang kahalili nito, keys.dataKeyActivationLeadSeconds pagkatapos (300 segundo bilang default). Hindi nililimitahan dito ang mga AES-SIV key: matibay ang SIV laban sa maling paggamit."
+  },
+  "keys.dataKeyEncryptionBlock|label": {
+    "en": "0d8d43c5171db28d",
+    "text": "Mga encryption na inirereserba ng isang proseso sa bawat pagkakataon"
+  },
+  "keys.dataKeyEncryptionBlock|description": {
+    "en": "bf38349e62256a79",
+    "text": "Ilang encryption sa ilalim ng isang data encryption key ang inirereserba ng isang proseso sa store nang sabay-sabay, laban sa keys.dataKeyMaxEncryptions. Mas kaunting pagsulat sa row ng data key ang mas malaking block; ang inireserba ng isang proseso at hindi ginamit ay binibilang na nagamit. Hindi kailanman nagrereserba nang sabay-sabay ng higit sa isang ika-animnapu't apat ng hangganan."
+  },
   "keys.dataKeyRetireAfterDays|label": {
     "en": "06889c14ac9aa128",
     "text": "Panatilihin ang napalitang data encryption key nang hindi bababa sa (araw)"

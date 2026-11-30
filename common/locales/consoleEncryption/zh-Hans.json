@@ -33,6 +33,7 @@
   "thUsedFrom": "启用时间",
   "thAge": "时长（天）",
   "thValues": "值数量",
+  "thEncryptions": "加密次数",
   "thKeyId": "密钥 ID",
   "countedAt": "统计于 {when}",
   "noDataKey": "尚未持有任何数据加密密钥：首次封装其领域和类别的值时会创建一个。",

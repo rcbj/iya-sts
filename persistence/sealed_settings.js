@@ -82,8 +82,26 @@ function sealMap(map, realmId) {
     const value = map[key];
     if (seal && keys.has(key) && typeof value === 'string' && value !== '' &&
         !require('../common/crypto').isEncryptedWithKek(value)) {
-      out[key] = keystore().seal(value, LABEL, undefined,
-                                 { realm: realmId || '' });
+      const ks = keystore();
+      const sealed = ks.seal(value, LABEL, undefined,
+                             { realm: realmId || '' });
+      // A REFUSED SEAL (ASVS 5.0.0 11.3.4: no encryptions held under the
+      // data key) REFUSES THE WRITE. Writing the null would put nothing
+      // over the operator's secret in the store, and every other node would
+      // take the nothing; so the save throws (STS-KEYS-0245), the flush
+      // fails and is retried, the request that wrote it is answered 503,
+      // and the stored value is unchanged.
+      if (sealed === null || sealed === undefined) {
+        const refused = typeof ks.sealWasRefused === 'function' &&
+          ks.sealWasRefused();
+        throw new Error(errorCodes.tag('STS-KEYS-0245') + 'the secret ' +
+                        'setting ' + key + ' was not saved: ' +
+                        (refused ? 'its data key has no encryptions held ' +
+                                   'here'
+                                 : 'it could not be sealed') +
+                        '; the stored value is unchanged');
+      }
+      out[key] = sealed;
     } else {
       out[key] = value;
     }
@@ -187,12 +205,24 @@ function wrap(driver) {
   if (typeof saveOverrides === 'function') {
     driver.saveOverrides = function (map, delta) {
       log.debug("Entering sealed saveOverrides().");
-      const sealedDelta = delta
-        ? Object.assign({}, delta, { set: sealMap(delta.set, ''),
-                                     live: sealMap(delta.live, '') })
-        : delta;
+      let sealedDelta = delta;
+      let sealedMap = null;
+      try {
+        sealedDelta = delta
+          ? Object.assign({}, delta, { set: sealMap(delta.set, ''),
+                                       live: sealMap(delta.live, '') })
+          : delta;
+        sealedMap = sealMap(map, '');
+      } catch (e) {
+        // A refused seal (`sealMap()`) is the save's failure, answered as
+        // a rejection like any other a driver gives.
+        log.debug("Caught in sealed saveOverrides(): " +
+                  ((e && e.message) || e));
+        log.debug("Leaving sealed saveOverrides(). Not sealed.");
+        return Promise.reject(e);
+      }
       log.debug("Leaving sealed saveOverrides().");
-      return saveOverrides.call(driver, sealMap(map, ''), sealedDelta);
+      return saveOverrides.call(driver, sealedMap, sealedDelta);
     };
   }
   if (typeof loadOverrides === 'function') {
@@ -214,16 +244,28 @@ function wrap(driver) {
         return row ? Object.assign({}, row, {
           overrides: sealMap(row.overrides, row.id) }) : row;
       };
-      const sealedDelta = delta && Array.isArray(delta.upserts)
-        ? Object.assign({}, delta, {
-          upserts: delta.upserts.map(function (one) {
-            return Object.assign({}, one, {
-              row: sealRow(one.row),
-              set: sealMap(one.set, one.row && one.row.id) });
-          }) })
-        : delta;
+      let sealedDelta = delta;
+      let sealedRows = null;
+      try {
+        sealedDelta = delta && Array.isArray(delta.upserts)
+          ? Object.assign({}, delta, {
+            upserts: delta.upserts.map(function (one) {
+              return Object.assign({}, one, {
+                row: sealRow(one.row),
+                set: sealMap(one.set, one.row && one.row.id) });
+            }) })
+          : delta;
+        sealedRows = (rows || []).map(sealRow);
+      } catch (e) {
+        // A refused seal (`sealMap()`) is the save's failure, answered as
+        // a rejection like any other a driver gives.
+        log.debug("Caught in sealed saveRealms(): " +
+                  ((e && e.message) || e));
+        log.debug("Leaving sealed saveRealms(). Not sealed.");
+        return Promise.reject(e);
+      }
       log.debug("Leaving sealed saveRealms().");
-      return saveRealms.call(driver, (rows || []).map(sealRow), sealedDelta);
+      return saveRealms.call(driver, sealedRows, sealedDelta);
     };
   }
   if (typeof loadRealms === 'function') {

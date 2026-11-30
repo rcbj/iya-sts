@@ -33,6 +33,7 @@
   "thUsedFrom": "Verwendet ab",
   "thAge": "Alter (Tage)",
   "thValues": "Werte",
+  "thEncryptions": "Verschlüsselungen",
   "thKeyId": "Schlüsselkennung",
   "countedAt": "gezählt {when}",
   "noDataKey": "Es wird noch kein Datenverschlüsselungsschlüssel gehalten: einer wird erzeugt, wenn zum ersten Mal ein Wert seines Vertrauensbereichs und seiner Klasse versiegelt wird.",

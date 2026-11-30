@@ -33,6 +33,7 @@
   "thUsedFrom": "Används från",
   "thAge": "Ålder (dagar)",
   "thValues": "Värden",
+  "thEncryptions": "Krypteringar",
   "thKeyId": "Nyckel-id",
   "countedAt": "räknad {when}",
   "noDataKey": "Ingen datakrypteringsnyckel finns ännu: en skapas första gången ett värde i dess sfär och klass förseglas.",

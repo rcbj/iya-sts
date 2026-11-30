@@ -33,6 +33,7 @@
   "thUsedFrom": "En uso desde",
   "thAge": "Antigüedad (días)",
   "thValues": "Valores",
+  "thEncryptions": "Cifrados",
   "thKeyId": "Id. de clave",
   "countedAt": "contado {when}",
   "noDataKey": "Aún no hay ninguna clave de cifrado de datos: se crea una la primera vez que se sella un valor de su dominio y su clase.",

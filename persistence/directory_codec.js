@@ -477,7 +477,7 @@ function create(tier) {
      * @param realmIds - the realms whose entries are about to be sealed
      * @returns how many realms hold a key now
      */
-    prepareKeys: function (realmIds) {
+    prepareKeys: function (realmIds, counts) {
       log.debug("Entering codec.prepareKeys().");
       if (!sealing()) {
         log.debug("Leaving codec.prepareKeys(). Not sealing.");
@@ -490,7 +490,11 @@ function create(tier) {
       }
       let held = 0;
       (realmIds || []).forEach(function (realmId) {
-        if (ks.ensureDek(LABEL, codecTier, { realm: String(realmId || '') })) {
+        const realm = String(realmId || '');
+        if (ks.ensureDek(LABEL, codecTier, {
+          realm: realm,
+          count: counts instanceof Map ? Number(counts.get(realm)) || 0
+                                       : 0 })) {
           held += 1;
         }
       });
@@ -507,12 +511,40 @@ function create(tier) {
         log.debug("Leaving codec.sealAttributes(). Not sealing.");
         return attrs || {};
       }
-      const blob = keystore().seal(JSON.stringify({ dn: String(dnKey),
-                                                    a: attrs || {} }),
-                                   LABEL, codecTier,
-                                   { realm: String(realmId || '') });
+      const ks = keystore();
+      const blob = ks.seal(JSON.stringify({ dn: String(dnKey),
+                                           a: attrs || {} }),
+                           LABEL, codecTier,
+                           { realm: String(realmId || '') });
+      // NO ENCRYPTIONS HELD UNDER THE DIRECTORY'S DATA KEY (ASVS 5.0.0
+      // 11.3.4): a THROW, so the write fails whole and is retried, rather
+      // than a row with no attributes in it.
+      if (blob === null && typeof ks.sealWasRefused === 'function' &&
+          ks.sealWasRefused()) {
+        log.debug("Leaving codec.sealAttributes(). Refused.");
+        const codes = require('../common/error_codes');
+        throw new Error(codes.tag('STS-KEYS-0245') + 'the entry ' +
+                        String(dnKey) + ' was not sealed: its realm\'s ' +
+                        'directory data key has no encryptions held here');
+      }
       log.debug("Leaving codec.sealAttributes().");
       return blob;
+    },
+    /**
+     * Reserves `count` encryptions under a realm's directory data key before
+     * a batch is sealed (ASVS 5.0.0 11.3.4).
+     */
+    reserve: function (realmId, count) {
+      log.debug("Entering codec.reserve().");
+      const ks = keystore();
+      if (!sealing() || !ks || typeof ks.reserveEncryptions !== 'function') {
+        log.debug("Leaving codec.reserve(). Not sealing.");
+        return Promise.resolve(null);
+      }
+      log.debug("Leaving codec.reserve().");
+      return ks.reserveEncryptions(LABEL, codecTier,
+                                   { realm: String(realmId || ''),
+                                     count: count });
     },
     /**
      * The attributes from an `attrs` column value, or null for a blob that
