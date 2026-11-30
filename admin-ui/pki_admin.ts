@@ -735,7 +735,11 @@ class PkiAdmin {
   // re-certify what hung under each. It is here rather than in `common/pki.js`
   // because the list of realms is the console's question — that module is
   // handed scope ids and has no opinion about which exist.
-  private async rebuildEveryScope() {
+  // `keepAlgorithms` (the re-key into the HSM): each branch is rebuilt
+  // with its own Intermediate's key algorithm and alternative choice rather
+  // than the settings', so the re-key changes where the keys live and
+  // nothing else.
+  private async rebuildEveryScope(keepAlgorithms?: boolean) {
     const { log, config, pki, errorCodes } = this.deps;
     const self = this;
     log.debug('Entering PkiAdmin.rebuildEveryScope().');
@@ -747,9 +751,12 @@ class PkiAdmin {
     // left a realm with two Intermediate CAs of one name when another worker
     // repaired it first (`common/pki.js`, `repairBranch()`).
     for (let i = 0; i < scopes.length; i++) {
-      const built = await pki.repairBranch(scopes[i],
-                                           { organisation: config.value(
-                                               'pki.organisation') });
+      const held = keepAlgorithms ? pki.rawRowFor(scopes[i]) : null;
+      const inter = held && held.intermediate;
+      const built = await pki.repairBranch(scopes[i], inter
+        ? { organisation: config.value('pki.organisation'),
+            keyAlg: inter.keyAlg, altKeyAlg: inter.altKeyAlg || 'none' }
+        : { organisation: config.value('pki.organisation') });
       if (built.ok) {
         done += 1;
         await self.recertifyScope(scopes[i]);
@@ -2178,22 +2185,46 @@ class PkiAdmin {
         log.debug('Leaving PkiAdmin.pkiAction(). The re-key was refused.');
         return self.refusedBy(problem, 'STS-PKI-0316');
       }
+      // A RE-KEY CHANGES WHERE THE KEY LIVES AND NOTHING ELSE (the
+      // merger's review of #2351): each tier keeps its own key algorithm
+      // and its own alternative (hybrid) choice, `none` where it has none.
+      // Left absent, the alternative is `pki.alternativeKeyAlgorithm`'s, so
+      // a classical branch re-keyed under a hybrid default would have
+      // gained an alternative key nobody chose.
       let done: Json;
       if (tierName === 'issuing') {
-        done = await self.pkiAction({ action: 'reissue-use-case',
-                                      scope: scope, useCase: useCaseId });
+        const held = pki.rawRowFor(scope).issuing[useCaseId];
+        const signalled = self.signalsBefore([scope], useCaseId);
+        const reissued = await pki.reissueUseCase(scope, useCaseId,
+          { altKeyAlg: held.altKeyAlg || null });
+        done = reissued.ok
+          ? { ok: true,
+              why: reissued.recertified + ' certificate(s) under it were ' +
+                   're-minted from it.' +
+                   self.signalsAfter(signalled, 'reissue-use-case') }
+          : self.refusedBy(reissued, 'STS-PKI-0105');
       } else if (tierName === 'intermediate') {
-        const branch = pki.describeScope(scope);
+        const inter = pki.rawRowFor(scope).intermediate;
         done = await self.pkiAction({
-          action: 'build-scope', scope: scope,
-          keyAlg: (branch.intermediate && branch.intermediate.keyAlg) ||
-                  branch.keyAlg || undefined,
-          altKeyAlg: branch.altKeyAlg || undefined });
+          action: 'build-scope', scope: scope, keyAlg: inter.keyAlg,
+          altKeyAlg: inter.altKeyAlg || 'none' });
       } else {
         const root = pki.serviceRoot();
-        done = await self.pkiAction({
-          action: 'build-root', keyAlg: root.keyAlg,
-          altKeyAlg: root.altKeyAlg || 'none' });
+        const signalled = self.signalsBefore(self.everyRealmId());
+        const built = await pki.buildRoot({
+          keyAlg: root.keyAlg, altKeyAlg: root.altKeyAlg || 'none',
+          organisation: config.value('pki.organisation') });
+        if (built.ok) {
+          const rebuilt = await self.rebuildEveryScope(true);
+          done = { ok: true,
+                   why: rebuilt + ' branch(es) were re-issued under the new ' +
+                        'Root, each with its own algorithms. ANYTHING ' +
+                        'TRUSTING THE OLD ROOT NO LONGER TRUSTS THIS ' +
+                        'SERVICE until it is given the new one.' +
+                        self.signalsAfter(signalled, 'build-root') };
+        } else {
+          done = self.refusedBy(built, 'STS-PKI-0105');
+        }
       }
       if (!done || done.ok === false) {
         log.debug('Leaving PkiAdmin.pkiAction(). The re-key failed.');

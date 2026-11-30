@@ -5851,7 +5851,11 @@ const CODES = [
     summary: 'A certificate authority key that would be made in the HSM ' +
       'was made in software instead (ASVS 5.0.0 13.3.3): it is a ' +
       'post-quantum or composite key, or the module offers no mechanism ' +
-      'for its kind. The PKI view shows where each CA key lives.',
+      'for its kind; or, once per process, a process with an HSM ' +
+      'configured (keys.signingKeyToken) makes CA keys in software under ' +
+      '`auto`, its ' +
+      'token not open or its keystore not persisting. The PKI view shows ' +
+      'where each CA key lives.',
     spec: 'a warning log line; the CA is built with a software key' },
   { code: 'STS-PKI-0315',
     summary: 'A re-key of a certificate authority into the HSM was ' +

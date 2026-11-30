@@ -260,6 +260,13 @@ function childMain() {
          JSON.stringify(viewBefore && viewBefore.tiers.slice(0, 3)));
 
     // ------------------------------------------------------------ C
+    // A HYBRID DEFAULT FROM HERE ON (the merger's review of #2351): the
+    // re-keys below must keep each classical CA classical — a re-key
+    // changes where the key lives and nothing else.
+    const hybrid = config.setOverride('pki.alternativeKeyAlgorithm',
+                                      'ml-dsa-44');
+    note(!hybrid || hybrid.ok !== false,
+         'C0. the hybrid default is set', JSON.stringify(hybrid));
     const oldJose = pki.rawRowFor('').issuing.jose;
     const oldLeaves = pki.certificatesFor('', 'jose');
     const oldCa = new nodeCrypto.X509Certificate(oldJose.certificatePem);
@@ -307,6 +314,28 @@ function childMain() {
          'D2. the Root re-keyed, every branch rebuilt under it: every CA of ' +
          'the service, the process and the realm is in the token',
          JSON.stringify(rooted && rooted.errors) + ' ' + where());
+    // ------------------------------------------------------------ D5
+    const ALT_OIDS = ['2.5.29.72', '2.5.29.73', '2.5.29.74'];
+    const altOf = function (tier) {
+      const parsed = pkijs.Certificate.fromBER(new Uint8Array(
+        new nodeCrypto.X509Certificate(tier.certificatePem).raw));
+      const ext = (parsed.extensions || []).filter(function (e) {
+        return ALT_OIDS.indexOf(e.extnID) >= 0;
+      }).map(function (e) {
+        return e.extnID;
+      });
+      return (tier.altKeyAlg || tier.altPrivateKeyPem || ext.length)
+        ? (tier.altKeyAlg || 'alt') + ' ' + ext.join(',') : '';
+    };
+    const hybridTiers = tiersOf().filter(function (p) {
+      return p[1] && altOf(p[1]);
+    }).map(function (p) {
+      return p[0] + ': ' + altOf(p[1]);
+    });
+    note(hybridTiers.length === 0,
+         'D5. under a hybrid default, every classical CA re-keyed into ' +
+         'the HSM stays classical: no alternative key or extension',
+         hybridTiers.join('; ') || 'none');
     const made = await pki.buildScope('ck-later', {});
     const later = pki.rawRowFor('ck-later');
     note(made.ok && later && stsCrypto.isHsmKey(
@@ -334,20 +363,24 @@ function childMain() {
     const token = secrets.heldSigningToken().token;
     const privs = token.find([{ type: 0x0, value: 3 }]);
     const attrs = privs.map(function (h) {
-      const a = token.attributes(h, [0x103, 0x162, 0x108, 0x105, 0x10c]);
+      const a = token.attributes(h, [0x103, 0x162, 0x108, 0x105, 0x10c,
+                                     0x109]);
       const one = function (t) {
         return a.get(t) && a.get(t).length ? a.get(t)[0] : 0;
       };
       return { sensitive: one(0x103), extractable: one(0x162),
-               sign: one(0x108), decrypt: one(0x105), derive: one(0x10c) };
+               sign: one(0x108), decrypt: one(0x105), derive: one(0x10c),
+               signRecover: one(0x109) };
     });
     const wrong = attrs.filter(function (p) {
       return !(p.sensitive === 1 && p.extractable === 0 && p.sign === 1 &&
-               p.decrypt === 0 && p.derive === 0);
+               p.decrypt === 0 && p.derive === 0 &&
+               p.signRecover === 0);
     });
     note(privs.length >= 4 && wrong.length === 0,
          'E1. every CA key in the token is sensitive, not extractable and ' +
-         'may only sign', privs.length + ' key(s), ' + wrong.length +
+         'may only sign (no decrypt, derive or sign-recover)',
+         privs.length + ' key(s), ' + wrong.length +
          ' not: ' + JSON.stringify(wrong[0] || attrs[0]));
 
     // ------------------------------------------------------------ F

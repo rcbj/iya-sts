@@ -1200,6 +1200,10 @@ function caKeyInSoftware(keyAlgId, label, why) {
   return keyMaterial.generateKeyPair(keyAlgId);
 }
 
+// Whether this process has said that it makes CA keys in software with a
+// token configured (STS-PKI-0314, once per process).
+let caSoftwareFallbackSaid = false;
+
 /**
  * Makes a certificate authority's key pair: in the HSM where
  * `caKeysInHsm()` resolves on and the token can make its kind, in software
@@ -1216,10 +1220,26 @@ async function caKeyPair(keyAlgId, label) {
   const where = caKeysInHsm();
   if (!where.inHsm) {
     if (where.required) {
+      // Logged here, with the code, as well as thrown: the builds that
+      // catch it log under their own build code.
+      log.error(errorCodes.tag('STS-PKI-0313') + 'pki: the ' + label +
+                ' key is not made: pki.caKeysInHsm is on and ' + where.why +
+                '. No CA is built without the HSM.');
       log.debug("Leaving caKeyPair(). Required and not had.");
       throw errorCodes.mark(new Error('pki.caKeysInHsm is on and the CA ' +
         'key cannot be made in the HSM: ' + where.why + '.'),
         'STS-PKI-0313');
+    }
+    // A TOKEN CONFIGURED AND STILL SOFTWARE HERE — a process that did not
+    // open it, or a keystore that does not persist — is said once per
+    // process, never once per key.
+    if (where.setting !== 'off' && !caSoftwareFallbackSaid &&
+        String(config.value('keys.signingKeyToken') || '').trim()) {
+      caSoftwareFallbackSaid = true;
+      log.warn(errorCodes.tag('STS-PKI-0314') + 'pki: an HSM is ' +
+               'configured (keys.signingKeyToken) and this process makes ' +
+               'CA keys in software: ' + where.why + '. Said once per ' +
+               'process.');
     }
     log.debug("Leaving caKeyPair(). Software.");
     return keyMaterial.generateKeyPair(keyAlgId);
@@ -12046,10 +12066,14 @@ function previousRootCertificates() {
  *
  * @param scopeId - a realm id or `PROCESS_SCOPE`
  * @param useCaseId - the use case
+ * @param opts - optional: `altKeyAlg`, the alternative key algorithm the
+ *   new authority holds (null for classical), overriding the tier's own and
+ *   the setting — the re-key into the HSM passes the tier's, so it changes
+ *   where the key lives and nothing else
  * @returns a promise of `{ ok: true, recertified, ... }` or
  *   `{ ok: false, errors }`
  */
-async function reissueUseCase(scopeId, useCaseId) {
+async function reissueUseCase(scopeId, useCaseId, opts) {
   log.debug('Entering reissueUseCase(). scope=' + scopeId + ' use=' +
             useCaseId);
   const id = String(scopeId);
@@ -12102,7 +12126,8 @@ async function reissueUseCase(scopeId, useCaseId) {
       // And the ALTERNATIVE algorithm it already had (#68), for the same
       // reason: null stays classical, a key stays the same family. A tier
       // built before the field existed takes the branch's, then the setting.
-      altKeyAlg: ((row.issuing[uc.id] || {}).altKeyAlg !== undefined)
+      altKeyAlg: (opts && opts.altKeyAlg !== undefined) ? opts.altKeyAlg
+        : ((row.issuing[uc.id] || {}).altKeyAlg !== undefined)
         ? row.issuing[uc.id].altKeyAlg : row.altKeyAlg,
       // The same `pathLen` the branch build gives it. Left off here for a day
       // and it is the kind of omission nothing reports: the reissued SPIFFE

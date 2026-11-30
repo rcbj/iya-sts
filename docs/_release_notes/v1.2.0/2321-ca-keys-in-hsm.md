@@ -13,6 +13,8 @@ software. A CA key already held stays where it is; **Re-key into the HSM**
 on `/admin/pki` and `POST /admin-api/pki/rekey-ca-into-hsm` give one CA a
 new key in the HSM through its ordinary re-key (`STS-PKI-0315`,
 `STS-PKI-0316` when refused). `GET /admin-api/pki` reports where each CA
-key lives in `tree.caKeys`. See [The CA keys in a hardware security
+key lives in `tree.caKeys`. With a token in use, every cluster node needs
+the token, because the CA keys also sign the CRLs and OCSP answers.
+Superseded key objects are not destroyed in the token. See [The CA keys in a hardware security
 module](pki.md#the-ca-keys-in-a-hardware-security-module) (ASVS 5.0.0
 13.3.3).

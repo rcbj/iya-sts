@@ -8352,8 +8352,11 @@ SLH-DSA has no mechanism here. `docs/v1.2.0/hsm.md` is the operator half.
   in `keys.signingKeyToken`'s token where this process holds it and the
   keystore persists (`pki.js`'s `caKeysInHsm()`, `caKeyPair()`), and in
   software otherwise, so an install with no HSM is unchanged; `on` refuses
-  a CA build without it (`STS-PKI-0313`). Made `signOnly` (`pkcs11.js`'s
-  `keyPairPlan()`: no CKA_DECRYPT, no CKA_DERIVE — a CA key decrypts
+  a CA build without it (`STS-PKI-0313`, logged by `caKeyPair()` too);
+  a process with a token configured that still makes them in software says
+  so once (`STS-PKI-0314`). Made `signOnly` (`pkcs11.js`'s
+  `keyPairPlan()`: CKA_DECRYPT, CKA_UNWRAP, CKA_DERIVE and CKA_SIGN_RECOVER
+  written false — a CA key decrypts
   nothing, unlike the realm's keys above). Post-quantum, composite and the
   hybrid alternative keys, and a kind the module cannot make, stay in
   software (`STS-PKI-0314`). The tier row holds the reference where the PEM
@@ -8369,7 +8372,11 @@ SLH-DSA has no mechanism here. `docs/v1.2.0/hsm.md` is the operator half.
   `rekey-ca-into-hsm` (`admin-ui/pki_admin.ts`), the existing re-key of the
   tier — reissue, rebuild the branch, replace the Root — run only when
   `rekeyIntoHsmProblem()` finds the new key would be in the token
-  (`STS-PKI-0315`, `0316`). Importing a software key (C_CreateObject) is
+  (`STS-PKI-0315`, `0316`), and **with each tier's own key and alternative
+  algorithm** (`none` where it has none; the merger's review of #2351):
+  left absent the alternative is `pki.alternativeKeyAlgorithm`'s, and a
+  classical branch would have gained a hybrid key nobody chose. Superseded
+  key objects are never destroyed in the token (`docs/v1.2.0/hsm.md`). Importing a software key (C_CreateObject) is
   deliberately not offered. A cluster needs the same token on every node.
   `tests/pki_ca_keys_hsm.js` holds it to the fake module and SoftHSM2.
 * **LIBUV'S THREAD POOL.** The asynchronous pkcs11js calls run on libuv's

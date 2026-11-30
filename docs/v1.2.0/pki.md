@@ -669,8 +669,17 @@ software key into the HSM is not offered.
 or one whose objects every node's module reads. The stored key is a reference
 to the token and the key's `CKA_ID`, and each node signs through its own
 sessions. A node whose token lacks the key cannot sign with that CA
-(`STS-KEYS-0203`). The old key objects stay in the token after a re-key;
-remove them with the HSM's own tool once nothing they signed is in use.
+(`STS-KEYS-0203`). Every node also needs the token to sign CRLs and OCSP
+answers, since the CA key signs them.
+
+**Superseded key objects are never destroyed in the token.** A re-key, a
+reissued Issuing CA, a rebuilt branch, a replaced Root and a deleted realm
+each leave the old CA key pair in the token. A token with a small object limit
+(a YubiHSM 2 holds about 256 objects) can fill, and then no new key can be
+made. Remove the old pairs with the HSM's own tool once nothing they signed is
+in use. Each pair carries the label `sts-ca-<scope>-<tier>[-<use case>]`,
+and the private and public halves share one `CKA_ID`. See
+[Removing old key objects](hsm.md#removing-old-key-objects).
 
 ### Your own CAs and your own keys
 
