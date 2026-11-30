@@ -23362,7 +23362,14 @@ server.search('', function (req, res, next) {
           // exactly what it always held.
           namingcontexts: namingContexts(),
           supportedldapversion: ['3'],
-          vendorname: ['IYA STS (ldapjs, unmodified, pinned as a submodule)'],
+          // THE LIBRARY IS NAMED ONLY WHERE THE BUILD IS (ASVS 5.0.0 13.4.6,
+          // 2026-11-30). Anybody may read the root DSE before a bind, and
+          // naming the component behind the listener tells a caller what to
+          // look up; `mode.publishesBuildDetail()` is the one question every
+          // other surface asks before it says what it is built from.
+          vendorname: [mode.publishesBuildDetail()
+            ? 'IYA STS (ldapjs, unmodified, pinned as a submodule)'
+            : 'IYA STS'],
           // supportedControl and supportedExtension are absent rather than
           // empty, and the difference is the point: an LDAP attribute always
           // has at least one value (RFC 4511 section 4.1.7), so "this server
