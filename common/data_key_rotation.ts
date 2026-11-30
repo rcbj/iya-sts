@@ -57,11 +57,16 @@
 //                                 read into the process: its successor is
 //                                 bytes an operator has to supply.
 //   `keys.kek-age`                daily (keys.kekMaxAgeDays, 365 by default; 0 is
-//                                 above 0. Rotates a KMS key that exposes
+//                                 off). Rotates a KMS key that exposes
 //                                 rotate once this process has seen that
-//                                 key for that many days. A key read into
-//                                 the process, and a PKCS#11 key, are left
-//                                 and the run logs STS-KEYS-0219.
+//                                 key for that many days — unless the KMS
+//                                 says its current material is younger than
+//                                 that (another node or cell, the KMS's own
+//                                 schedule or an operator rotated it), when
+//                                 the clock restarts from that date instead
+//                                 (2026-11-30). A key read into the process,
+//                                 and a PKCS#11 key, are left and the run
+//                                 logs STS-KEYS-0219.
 //
 // WHERE NOTHING IS STORED THERE IS NOTHING TO DO. In development mode, and
 // anywhere the key-encryption key does not outlive the process, a DEK is
@@ -889,6 +894,37 @@ class DataKeyRotation {
       return { rotated: false, refused: false,
                summary: 'the key-encryption key has not reached ' +
                         'keys.kekMaxAgeDays' };
+    }
+    // ANY ROTATION RESTARTS THE CLOCK (2026-11-30). Before rotating, ask
+    // the key management service when the key's current material was made.
+    // Another cell may have rotated it (an AWS multi-region key rotates
+    // through its primary, and the key id — so the fingerprint — does not
+    // change), or the KMS's own schedule, or an operator. Younger than the
+    // age: restart the clock from then, rotate nothing, log nothing. A read
+    // that fails is logged and the rotation goes ahead as due.
+    let last: number | null = null;
+    if (typeof ks.kekLastRotated === 'function') {
+      try {
+        last = await ks.kekLastRotated();
+      } catch (e) {
+        log.warn(errorCodes.tag('STS-KEYS-0221') + 'keys: the key ' +
+                 'management service did not say when the key-encryption ' +
+                 'key was last rotated (' +
+                 ((e && (e as Error).message) || String(e)) + '); it is ' +
+                 'treated as due.');
+        last = null;
+      }
+    }
+    if (typeof last === 'number' && Number.isFinite(last) &&
+        at - last < days * DAY_MS) {
+      const since = Math.min(last, at);
+      store.set(KEK_AGE_KEY, { fingerprint: fingerprint, seenAt: since });
+      log.debug("Leaving DataKeyRotation.kekAge(). Rotated elsewhere.");
+      return { rotated: false, refused: false,
+               summary: 'the key-encryption key was rotated in its key ' +
+                        'management service at ' +
+                        new Date(since).toISOString() + '; the clock ' +
+                        'starts from then' };
     }
     const refused = {
       rotated: false, refused: true,
