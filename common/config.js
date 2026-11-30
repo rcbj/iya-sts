@@ -4417,7 +4417,7 @@ const SETTINGS = [
 
   { key: 'keys.secureHeapBytes', group: 'Key material',
     label: 'OpenSSL secure heap (bytes)',
-    path: 'keys.secureHeapBytes', env: 'STS_SECURE_HEAP_BYTES',
+    path: 'keys.secureHeapBytes', env: 'STS_KEYS_SECURE_HEAP_BYTES',
     type: 'int', dflt: 67108864, min: 0, max: 1073741824, runtime: false,
     perProcess: true,
     restartReason: 'node takes --secure-heap when a process starts: the ' +

@@ -110,7 +110,7 @@ function checkTheReexec(t) {
     ""].join('\n'));
   const env = Object.assign({}, process.env,
                             { STS_WORKERS_HEAP_LIMIT_MB: '-1',
-                              STS_SECURE_HEAP_BYTES: '1048576',
+                              STS_KEYS_SECURE_HEAP_BYTES: '1048576',
                               LOG_LEVEL: 'fatal' });
   delete env.STS_HEAP_REEXEC;
   delete env.STS_HEAP_BUDGET;

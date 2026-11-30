@@ -11017,8 +11017,13 @@ function unwrapDek(kek, wrapped, aad) {
       'aes-256-gcm', dekWrappingKey(kek), Buffer.from(parts[3], 'base64'));
     decipher.setAAD(Buffer.from(String(aad), 'utf8'));
     decipher.setAuthTag(Buffer.from(parts[4], 'base64'));
-    out = Buffer.concat([decipher.update(Buffer.from(parts[5], 'base64')),
-                         decipher.final()]);
+    // The two pieces are zeroed once joined (ASVS 11.7.2): the joined
+    // copy is the one the caller makes a KeyObject of and zeroes.
+    const part = decipher.update(Buffer.from(parts[5], 'base64'));
+    const last = decipher.final();
+    out = Buffer.concat([part, last]);
+    part.fill(0);
+    last.fill(0);
   } catch (e) {
     countKek('data-keys', 'failures', 0, 0);
     log.debug("Leaving unwrapDek(). It would not unwrap.");

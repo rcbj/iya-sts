@@ -287,6 +287,13 @@ locals {
   ) : s if s.valueFrom != ""]
 }
 
+# The node container's ulimits: nofile alone (ASVS 11.7.2, the review of
+# #2350 — see the comment where they are used). A local so that
+# tests/render.tftest.hcl can hold it at plan.
+locals {
+  node_ulimits = [{ name = "nofile", softLimit = 65536, hardLimit = 65536 }]
+}
+
 resource "aws_ecs_task_definition" "node" {
   for_each = local.nodes
 
@@ -453,20 +460,19 @@ resource "aws_ecs_task_definition" "node" {
           retries     = 4
           startPeriod = 300
         }
-        # NO CORE DUMP, AND THE SECURE HEAP LOCKED (ASVS 5.0.0 11.7.2): a
-        # crash must not write the process's memory, keys included, to disk
-        # (the service also sets that itself, common/memory_protection.ts),
-        # and OpenSSL's 64 MiB secure heap (keys.secureHeapBytes) is mlock'd
-        # only when RLIMIT_MEMLOCK is at least its size. `memlock` is a valid
-        # ulimit name on Fargate and the ECS documentation gives it no cap
-        # (only nofile has a Fargate-specific default); that Fargate honours
-        # it has not been measured here — the start log says, STS-KEYS-0252
-        # when it does not. A larger keys.secureHeapBytes needs a larger
-        # memlock here.
-        ulimits = [{ name = "nofile", softLimit = 65536, hardLimit = 65536 },
-                   { name = "core", softLimit = 0, hardLimit = 0 },
-                   { name = "memlock", softLimit = 134217728,
-                     hardLimit = 134217728 }]
+        # NOFILE ONLY, AND NOT core OR memlock (ASVS 5.0.0 11.7.2, the review
+        # of #2350): the ECS documentation says Fargate uses the operating
+        # system's defaults for every limit but nofile, and says nothing of
+        # core or memlock being accepted or applied, so naming them here
+        # risks RegisterTaskDefinition refusing the task (a deploy that
+        # stops) for a limit that may not be applied anyway. Core dumps are
+        # still off for the service process: it restarts itself through
+        # `ulimit -c 0` (common/memory_protection.ts), and lowering a limit
+        # needs no privilege. The secure heap runs `unlocked` here (the start
+        # logs STS-KEYS-0252): keys are still kept apart in it, guard-paged,
+        # out of a core dump and zeroed on free, but it may be swapped —
+        # deploy/aws/CLAUDE.md, *Key material in memory on Fargate*.
+        ulimits = local.node_ulimits
         # THE UPLOAD VOLUME, READ-WRITE: the node writes, hashes, reads back
         # and deletes each uploaded file here (#214). AND THE CERTIFICATE,
         # READ-ONLY, where there is one — the node reads it and must never be

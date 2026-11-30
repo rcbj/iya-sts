@@ -242,8 +242,8 @@ material as it can (ASVS 5.0.0 11.7.2):
 | Measure | What it does | Setting |
 |---|---|---|
 | **OpenSSL's secure heap** | The service starts node with `--secure-heap`. OpenSSL keeps the private half of every RSA, EC and EdDSA key it parses in that arena: guard pages either side, left out of a core dump, zeroed when freed, and locked in memory where `RLIMIT_MEMLOCK` is at least its size. One arena covers the request worker threads too. A full arena does not fall back to the ordinary heap: a key that does not fit does not parse, so the service warns at 80 % (`STS-KEYS-0250`). See [The secure heap's state](#the-secure-heaps-state). | `keys.secureHeapBytes` (64 MiB; 0 turns it off; restart to apply) |
-| **No core dumps** | The service sets `RLIMIT_CORE` to 0 for its own process, by restarting itself through `/bin/sh -c 'ulimit -c 0 && exec …'` before it loads anything. The compose files and the AWS, GCP and Azure deployments also start the container with a core limit of 0. If neither took effect the start says so (`STS-KEYS-0251`). | — |
-| **Keys held as KeyObjects** | The key-encryption key, every data key and every parsed private key are held as node `KeyObject`s: native memory, out of the JavaScript heap and so out of a heap snapshot. A realm's decrypted key set is no longer kept as text; a PEM is made from the KeyObject only when a library that takes nothing else asks for it, and given to that call alone. | — |
+| **No core dumps** | The service sets `RLIMIT_CORE` to 0 for its own process, by restarting itself through `/bin/sh -c 'ulimit -c 0 && exec …'` before it loads anything. The compose files and the GCP and Azure deployments also start the container with a core limit of 0; on AWS Fargate the task sets no core limit (Fargate documents none but `nofile`), and the service's own restart is what turns dumps off — lowering a limit needs no privilege. If neither took effect the start says so (`STS-KEYS-0251`). | — |
+| **Keys held as KeyObjects** | The key-encryption key, every data encryption key, and the private keys of a realm's signing key set while they are decrypted for use (the main signing key, the curve keys, the XML key, the encryption keys) are held as node `KeyObject`s: native memory, out of the JavaScript heap and so out of a heap snapshot. A realm's decrypted key set is no longer kept as text; a PEM is made from the KeyObject only when a library that takes nothing else asks for it, and given to that call alone. **Not yet converted**, and still held as PEM text: the certificate authority's own keys (the Root, Intermediate and Issuing CA keys in `pki.js`), a key set deserialised from the store or shared between processes (`keystore.deserialise()`, the processes' key channel), and a key set built in memory (`helpers.plainKeySet()`, development mode's generated keys). | — |
 | **Idle keys dropped** | A decrypted signing key is dropped after `keys.plaintextTtlS` unused (`keys.plaintextRetention`). A data key is dropped after `keys.dataKeyIdleS` unused and unwrapped again at its next use; a key in steady use stays. Raw key bytes a library needs (post-quantum, BBS, refresh-token secrets) are zeroed when their record is dropped. | `keys.dataKeyIdleS` (300 s; 0 keeps them), `keys.plaintextRetention`, `keys.plaintextTtlS` |
 
 ### The secure heap's state
@@ -260,10 +260,12 @@ The start log, Monitoring → Encryption and `GET /admin-api/encryption`
 
 **To have it locked, the process's locked-memory limit must be at least
 `keys.secureHeapBytes`** (64 MiB by default). Docker's default is 8 MiB. The
-compose files set `ulimits: memlock: 134217728` (128 MiB), and the AWS task
-definition and the GCP and Azure node units set the same; on AWS Fargate,
-`memlock` is an accepted ulimit, and the start log shows whether it took
-effect. With `docker run`, pass `--ulimit memlock=134217728:134217728`. A
+compose files set `ulimits: memlock: 134217728` (128 MiB), and the GCP and
+Azure node units set the same. **On AWS Fargate the arena runs `unlocked`**:
+the ECS documentation names no way to raise `memlock` there (Fargate keeps
+the operating system's defaults for every limit but `nofile`), so the task
+definition does not try; the arena still keeps keys apart, guard-paged, out
+of a core dump and zeroed on free. With `docker run`, pass `--ulimit memlock=134217728:134217728`. A
 larger arena needs a larger limit. A locked arena is resident memory the
 whole time (64 MiB per process by default), which the container's memory
 limit must allow for.

@@ -7455,6 +7455,11 @@ first two and `keystore.js`'s blocks the rest. What a maintainer needs:
   The per-process job `keys.memory-residency` and `noteDekUse()` at use run
   the sweep.
 
+**What is NOT converted (the review of #2350, a follow-up ticket)**: the
+certificate authority's tier keys in `pki.js` (`privateKeyPem`,
+`altPrivateKeyPem`), `keystore.deserialise()`'s key sets, and
+`helpers.plainKeySet()` — all still PEM text. `key-management.md` names them.
+
 **What is still resident, and is said on every surface**: the KEK (unless
 it is in a KMS or an HSM — opt-in, so 11.7.2 is Partial for it, rcbj's
 decision), the KeyObjects' own bytes until they are collected (released, not

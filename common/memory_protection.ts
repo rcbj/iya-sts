@@ -20,7 +20,7 @@
 //      `worker_threads` Workers sharing the process's OpenSSL, and a Worker
 //      inherits the flag in `execArgv` (measured on node 24.22.1: the worker
 //      reports the same arena). `keys.secureHeapBytes` sets the size
-//      (`STS_SECURE_HEAP_BYTES`), 64 MiB by default; 0 turns it off.
+//      (`STS_KEYS_SECURE_HEAP_BYTES`), 64 MiB by default; 0 turns it off.
 //   2. **NO CORE DUMP.** RLIMIT_CORE is 0 for the service process. Node has
 //      no setrlimit(), so the front process restarts itself through
 //      `/bin/sh -c 'ulimit -c 0 && exec …'` (`process_memory.ts`'s re-exec,

@@ -919,8 +919,11 @@ function pemOnRead(holder, pem) {
   // node-forge writes a PEM with CRLF line ends and node with LF: the text
   // made keeps the stored one's, so a reader comparing it gets the same.
   const crlf = text.indexOf('\r\n') >= 0;
+  // NOT ENUMERABLE (the review of #2350): a spread, `Object.assign()` or
+  // `JSON.stringify()` of the holder must not copy a PEM out of it; every
+  // reader names the member.
   Object.defineProperty(holder, 'privateKeyPem', {
-    enumerable: true,
+    enumerable: false,
     configurable: true,
     get: function () {
       const out = String(holder.privateKey.export({ type: type,
@@ -5777,7 +5780,9 @@ function usageDue() {
         (Number(rec.reserved) || 0) < high || hasSuccessor(rec)) {
       return;
     }
-    const current = currentDek(rec.scope, rec.realm, rec.cls);
+    // A PEEK (ASVS 11.7.2): which key is current, without unwrapping one
+    // dropped while idle every time the job asks.
+    const current = currentDek(rec.scope, rec.realm, rec.cls, true);
     if (!current || current.id !== rec.id) {
       return;
     }
@@ -6514,7 +6519,8 @@ function resealOwnRows() {
     if (!rec) {
       return false;
     }
-    const current = currentDek(rec.scope, rec.realm, rec.cls);
+    // A peek: the question is which key is current, not its bytes.
+    const current = currentDek(rec.scope, rec.realm, rec.cls, true);
     return !!current && current.id !== rec.id;
   };
   material.forEach(function (entry, id) {
