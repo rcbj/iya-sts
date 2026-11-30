@@ -9,6 +9,7 @@
   "key.expires": "Mag-e-expire",
   "key.never": "Hindi kailanman",
   "key.notHardware": "Hindi matukoy ng serbisyong ito kung ang key ay nasa OpenPGP card ng isang security key o nasa isang file, kaya wala sa dalawa ang itinatala nito.",
+  "key.notAead": "Ang mail na naka-encrypt para sa key na ito ay hindi protektado ng AEAD (hindi inaanunsyo ng key ang SEIPD bersyon 2); maaari itong paganahin ng mas bagong OpenPGP key.",
   "key.remove": "Alisin ang key na ito",
   "register.heading": "Magrehistro ng OpenPGP key",
   "register.replaceHeading": "Palitan ang iyong OpenPGP key",

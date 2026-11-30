@@ -13572,6 +13572,20 @@ The file's header is the argument; what a maintainer needs beside it:
   (`mail_transports.ts` `composeEncrypted()`), never sent in the clear
   against either (STS-MAIL-0240..0243). The refusal is the uses' existing
   handling of an unsent message, so no use grew a second path.
+* **AEAD IS SHOWN, NOT FORCED (ASVS 5.0.0 11.3.5, rcbj 2026-11-30).**
+  `encryptTo()` keeps openpgp.js's choice: a v2 SEIPD only when the key's
+  primary self-signature advertises `seipdv2`, a v1 SEIPD otherwise. The
+  one reading of that fact is the engine's `advertisesSeipdV2()` (the
+  library's own `getPrimarySelfSignature()` and `enums.features.seipdv2`,
+  so the marker and the mail cannot disagree); `crypto.js`'s
+  `openpgpWritesAead()` asks it down `openpgpEncrypt()`'s own dispatch, an
+  RFC 9980 key answering true (`openpgp_pqc.js` writes only v2). `view()`
+  is ASYNCHRONOUS for it and answers `key.aead` from the STORED KEY, never
+  from `stsOpenPgpKeyInfo`, so a key registered before the member answers
+  as truly as a new one; a key that does not read answers false. The
+  portal's OpenPGP tab and the console's person view mark `aead: false`.
+  `tests/openpgp_keys.js` section 7 holds marker and SEIPD version
+  together.
 * **A key belongs to the addresses its user ids name** (2026-11-23):
   `stsOpenPgpKeyInfo.addresses`, read back from `userIds` for a key stored
   before. To the entry's `mail`, a key that does not name it is a choice

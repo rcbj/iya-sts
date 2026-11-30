@@ -9,6 +9,7 @@
   "key.expires": "Expires",
   "key.never": "Never",
   "key.notHardware": "This service cannot tell whether the key is on a security key's OpenPGP card or in a file, so it records neither.",
+  "key.notAead": "Mail encrypted to this key is not AEAD-protected (the key does not advertise SEIPD version 2); a newer OpenPGP key can enable it.",
   "key.remove": "Remove this key",
   "register.heading": "Register an OpenPGP key",
   "register.replaceHeading": "Replace your OpenPGP key",
