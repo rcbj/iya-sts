@@ -453,7 +453,11 @@ resource "aws_ecs_task_definition" "node" {
           retries     = 4
           startPeriod = 300
         }
-        ulimits = [{ name = "nofile", softLimit = 65536, hardLimit = 65536 }]
+        # NO CORE DUMP (ASVS 5.0.0 11.7.2): a crash must not write the
+        # process's memory, keys included, to disk. The service also sets it
+        # itself (common/memory_protection.ts); this holds where it cannot.
+        ulimits = [{ name = "nofile", softLimit = 65536, hardLimit = 65536 },
+                   { name = "core", softLimit = 0, hardLimit = 0 }]
         # THE UPLOAD VOLUME, READ-WRITE: the node writes, hashes, reads back
         # and deletes each uploaded file here (#214). AND THE CERTIFICATE,
         # READ-ONLY, where there is one — the node reads it and must never be

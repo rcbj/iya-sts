@@ -1815,6 +1815,26 @@
     "en": "3720ea42acafeead",
     "text": "在 `keys.plaintextRetention: timed` 下，解密后的签名密钥在被丢弃前可以闲置的时长。每次使用都会重新计时，因此繁忙的领域会保留其密钥，空闲的领域则会将其释放。零的行为与 `per-use` 相同。在其他任何保留方式下读取时，它没有意义，控制台会说明这一点。"
   },
+  "keys.dataKeyIdleS|label": {
+    "en": "d778449f269bdbee",
+    "text": "未使用的数据加密密钥从内存中丢弃的时间（秒）"
+  },
+  "keys.dataKeyIdleS|description": {
+    "en": "85c264bc53ee05a3",
+    "text": "数据加密密钥在一个进程中可以闲置多久，然后才会从该进程的内存中丢弃；下次使用时会在密钥加密密钥下重新解包。持续使用的密钥永远不会被丢弃。只有此进程无需网络调用即可重新解包的密钥才会被丢弃：由密钥管理服务或 HSM 包装的密钥会一直保留。零表示在进程的整个生命周期内保留每个数据密钥。密钥加密密钥本身永远不会被丢弃。"
+  },
+  "keys.secureHeapBytes|label": {
+    "en": "f3735d2f21ba8443",
+    "text": "OpenSSL 安全堆（字节）"
+  },
+  "keys.secureHeapBytes|description": {
+    "en": "cf9da9c00370523d",
+    "text": "OpenSSL 保存其解析的私钥的区域大小（node 的 --secure-heap）：带保护页、不包含在核心转储中、释放时清零，并在 RLIMIT_MEMLOCK 允许时锁定在内存中。向下取整为 2 的幂。区域满时私钥无法解析，因此请按每个线程同时持有的所有密钥来确定大小；使用率达到 80 % 时会记录警告。从未触及的页面不占用任何内存。零表示关闭。命令行或 NODE_OPTIONS 中的 --secure-heap 保持不变。在打开存储之前读取。"
+  },
+  "keys.secureHeapBytes|restartReason": {
+    "en": "37fda7233174fa4f",
+    "text": "node 在进程启动时接受 --secure-heap：前端进程在加载任何内容之前带着它重新启动自身，每个请求工作线程都共享它"
+  },
   "keys.signerModel|label": {
     "en": "17137ba3db73fa6c",
     "text": "签名者模型"

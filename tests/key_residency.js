@@ -197,10 +197,14 @@ async function run(t) {
     // from the state that follows: build, purge, and then read the public half
     // as the JWKS endpoint does.
     void helpers.STS.kid;
-    t.equal(keystore.purgeAll(), 1,
+    // SINCE ASVS 11.7.2 (2026-11-30) THE DECRYPTED BLOB IS NOT KEPT AT ALL:
+    // `storedFor()` zeroes the buffer and hands the blob to its caller, so
+    // building the set leaves nothing to purge — where it left the whole
+    // blob, PEM strings and all, for the retention window.
+    t.equal(keystore.purgeAll(), 0,
             'building the key set decrypted the record once — for the ' +
             'certificate and the public JWKs, which live in the same blob — ' +
-            'and that one decrypt is purgeable like any other');
+            'and kept NOTHING of it, so there is nothing to purge');
     const publicKid = helpers.STS.kid;
     const cert = helpers.STS.certPem;
     const jwks = (helpers.STS.extraKeys || []).map(function (one) {

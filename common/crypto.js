@@ -10153,6 +10153,18 @@ const DEK_ID_PATTERN = /^[A-Za-z0-9_.-]{8,200}$/;
  */
 function kekBytes(value) {
   log.debug('Entering kekBytes().');
+  // A KEY HELD AS A KeyObject (ASVS 11.7.2): its bytes are a COPY, made for
+  // the one caller that needs bytes, which zeroes it when done.
+  if (isKeyObject(value) && value.type === 'secret') {
+    if (Number(value.symmetricKeySize || 0) < KEK_KEY_BYTES) {
+      throw new Error(errorCodes.tag('STS-KEYS-0002') +
+                      'the key-encryption key is ' + value.symmetricKeySize +
+                      ' bytes and at least ' + KEK_KEY_BYTES +
+                      ' are required');
+    }
+    log.debug('Leaving kekBytes(). A copy of a held key.');
+    return value.export();
+  }
   if (Buffer.isBuffer(value)) {
     if (value.length < KEK_KEY_BYTES) {
       throw new Error(errorCodes.tag('STS-KEYS-0002') +
@@ -10191,6 +10203,132 @@ function kekBytes(value) {
   }
   log.debug('Leaving kekBytes(). Raw text.');
   return raw;
+}
+
+// ---------------------------------------------------------------------------
+// THE KEY-ENCRYPTION KEY AND EVERY DATA KEY HELD AS A `KeyObject` (ASVS
+// 11.7.2, 2026-11-30). Until this date the KEK sat in `keystore.js` as the
+// text or Buffer its provider handed back, and every wrap decoded a fresh
+// Buffer of it; each data key was a Buffer for the life of the process. A
+// KeyObject keeps the bytes in node's native memory, out of the JavaScript
+// heap (so out of a heap snapshot), and nothing here copies them out except
+// where an algorithm built in JavaScript needs bytes (AES-SIV, below), which
+// zeroes its copy at once.
+//
+// **WHAT THIS DOES NOT DO**: a secret KeyObject is not in OpenSSL's secure
+// heap (node keeps it in its own allocation), and the bytes are released
+// rather than wiped when the KeyObject is collected. The text a provider
+// handed back is a string, and a string cannot be wiped either. The claim is
+// a smaller, shorter-lived exposure, not none; `common/CLAUDE.md` (*THE KEYS
+// IN MEMORY*) states it.
+// ---------------------------------------------------------------------------
+/**
+ * Returns the key-encryption key as a secret `KeyObject`, from anything
+ * `kekBytes()` reads. A Buffer this function decoded is zeroed; one the
+ * caller handed in is the caller's to zero.
+ *
+ * @param value - the key as a provider handed it back, or a KeyObject
+ * @returns the KeyObject
+ * @throws Error for a key shorter than 32 bytes
+ */
+function kekKeyObject(value) {
+  log.debug('Entering kekKeyObject().');
+  if (isKeyObject(value) && value.type === 'secret') {
+    kekBytes(value).fill(0);
+    log.debug('Leaving kekKeyObject(). Already one.');
+    return value;
+  }
+  const bytes = kekBytes(value);
+  const key = nodeCrypto.createSecretKey(Buffer.from(bytes));
+  if (bytes !== value) {
+    bytes.fill(0);
+  }
+  log.debug('Leaving kekKeyObject().');
+  return key;
+}
+
+/**
+ * Returns a symmetric key as a secret `KeyObject`, and zeroes the Buffer it
+ * was made from (ASVS 11.7.2): an HMAC key a caller derived and keeps.
+ *
+ * @param bytes - the key
+ * @returns the KeyObject
+ */
+function secretKeyObject(bytes) {
+  log.debug('Entering secretKeyObject().');
+  const key = nodeCrypto.createSecretKey(Buffer.from(bytes));
+  if (Buffer.isBuffer(bytes)) {
+    bytes.fill(0);
+  }
+  log.debug('Leaving secretKeyObject().');
+  return key;
+}
+
+/**
+ * What OpenSSL's secure heap holds now (`--secure-heap`; ASVS 11.7.2): its
+ * size, its smallest allocation, how much is in use and the share. A total of
+ * 0 means the process was started without one.
+ *
+ * @returns `{ total, min, used, utilization }`
+ */
+function secureHeapUsed() {
+  log.debug('Entering secureHeapUsed().');
+  let out = { total: 0, min: 0, used: 0, utilization: 0 };
+  try {
+    const got = nodeCrypto.secureHeapUsed();
+    out = { total: Number(got.total) || 0, min: Number(got.min) || 0,
+            used: Number(got.used) || 0,
+            utilization: Number(got.utilization) || 0 };
+  } catch (e) {
+    // A runtime without the call answers "no secure heap", which is what
+    // the caller reports; nothing else depends on it.
+    log.debug('Caught in secureHeapUsed(): ' + ((e && e.message) || e));
+  }
+  log.debug('Leaving secureHeapUsed().');
+  return out;
+}
+
+// The KEK as HKDF's input keying material: the KeyObject itself where it is
+// one, so no copy of its bytes is made.
+function kekIkm(kek) {
+  log.debug('Entering kekIkm().');
+  log.debug('Leaving kekIkm().');
+  return isKeyObject(kek) && kek.type === 'secret' ? kek : kekBytes(kek);
+}
+
+/**
+ * Returns a data encryption key as a secret `KeyObject`, and zeroes the
+ * Buffer it was made from.
+ *
+ * @param key - the DEK's bytes (32 or 64), or a KeyObject (returned)
+ * @returns the KeyObject
+ * @throws Error for a key of another length
+ */
+function dekKeyObject(key) {
+  log.debug('Entering dekKeyObject().');
+  if (isKeyObject(key) && key.type === 'secret') {
+    dekLength(key);
+    log.debug('Leaving dekKeyObject(). Already one.');
+    return key;
+  }
+  const out = nodeCrypto.createSecretKey(Buffer.from(dekBytes(key)));
+  key.fill(0);
+  log.debug('Leaving dekKeyObject().');
+  return out;
+}
+
+// A DEK's length in bytes, from a Buffer or a KeyObject; refused as
+// `dekBytes()` refuses. HOT PATH: every seal and open asks it, so no
+// Entering/Leaving pair.
+function dekLength(key) {
+  const n = isKeyObject(key) && key.type === 'secret'
+    ? Number(key.symmetricKeySize || 0)
+    : (Buffer.isBuffer(key) ? key.length : 0);
+  if (n !== KEK_KEY_BYTES && n !== SIV_KEY_BYTES) {
+    throw new Error('a data encryption key must be ' + KEK_KEY_BYTES +
+                    ' or ' + SIV_KEY_BYTES + ' bytes');
+  }
+  return n;
 }
 
 // ---------------------------------------------------------------------------
@@ -10511,14 +10649,36 @@ function sivCtr(key, siv, bytes) {
  */
 function aesSivEncrypt(key, plaintext, components) {
   log.debug("Entering aesSivEncrypt().");
-  if (!Buffer.isBuffer(key) || key.length !== SIV_KEY_BYTES) {
+  // A KeyObject's bytes are copied out for the one call (S2V and CTR are
+  // built here on node's AES, which takes the halves as bytes) and zeroed
+  // after it (ASVS 11.7.2).
+  const bytes = sivKeyBytes(key);
+  try {
+    const p = Buffer.from(plaintext);
+    const siv = sivS2v(bytes.subarray(0, 32), components || [], p);
+    const out = Buffer.concat([siv, sivCtr(bytes.subarray(32), siv, p)]);
+    log.debug("Leaving aesSivEncrypt().");
+    return out;
+  } finally {
+    if (bytes !== key) {
+      bytes.fill(0);
+    }
+  }
+}
+
+// An AES-SIV key as bytes: a Buffer as it is, a KeyObject's COPY (which the
+// caller zeroes), anything else refused.
+function sivKeyBytes(key) {
+  log.debug("Entering sivKeyBytes().");
+  const bytes = isKeyObject(key) && key.type === 'secret' ? key.export() : key;
+  if (!Buffer.isBuffer(bytes) || bytes.length !== SIV_KEY_BYTES) {
+    if (bytes !== key && Buffer.isBuffer(bytes)) {
+      bytes.fill(0);
+    }
     throw new Error('an AES-256-SIV key is ' + SIV_KEY_BYTES + ' bytes');
   }
-  const p = Buffer.from(plaintext);
-  const siv = sivS2v(key.subarray(0, 32), components || [], p);
-  const out = Buffer.concat([siv, sivCtr(key.subarray(32), siv, p)]);
-  log.debug("Leaving aesSivEncrypt().");
-  return out;
+  log.debug("Leaving sivKeyBytes().");
+  return bytes;
 }
 
 /**
@@ -10532,22 +10692,26 @@ function aesSivEncrypt(key, plaintext, components) {
  */
 function aesSivDecrypt(key, sealed, components) {
   log.debug("Entering aesSivDecrypt().");
-  if (!Buffer.isBuffer(key) || key.length !== SIV_KEY_BYTES) {
-    throw new Error('an AES-256-SIV key is ' + SIV_KEY_BYTES + ' bytes');
+  const bytes = sivKeyBytes(key);
+  try {
+    const all = Buffer.from(sealed);
+    if (all.length < BLOCK) {
+      throw new Error('an AES-SIV ciphertext is at least 16 bytes');
+    }
+    const siv = all.subarray(0, BLOCK);
+    const plain = sivCtr(bytes.subarray(32), siv, all.subarray(BLOCK));
+    const check = sivS2v(bytes.subarray(0, 32), components || [], plain);
+    if (!paddedTimingSafeEqual(check, siv)) {
+      log.debug("Leaving aesSivDecrypt(). It does not verify.");
+      throw new Error('the AES-SIV synthetic IV does not verify');
+    }
+    log.debug("Leaving aesSivDecrypt().");
+    return plain;
+  } finally {
+    if (bytes !== key) {
+      bytes.fill(0);
+    }
   }
-  const all = Buffer.from(sealed);
-  if (all.length < BLOCK) {
-    throw new Error('an AES-SIV ciphertext is at least 16 bytes');
-  }
-  const siv = all.subarray(0, BLOCK);
-  const plain = sivCtr(key.subarray(32), siv, all.subarray(BLOCK));
-  const check = sivS2v(key.subarray(0, 32), components || [], plain);
-  if (!paddedTimingSafeEqual(check, siv)) {
-    log.debug("Leaving aesSivDecrypt(). It does not verify.");
-    throw new Error('the AES-SIV synthetic IV does not verify');
-  }
-  log.debug("Leaving aesSivDecrypt().");
-  return plain;
 }
 
 function envelopeAad(dekId) {
@@ -10575,7 +10739,7 @@ function encryptWithDek(dekId, key, plaintext, label) {
   // A 64-BYTE DEK IS AN AES-256-SIV KEY (#391): the envelope is
   // `$aessiv$2$<dek id>$<nonce>$<siv>$<ciphertext>`, the envelope AAD and the
   // nonce its two associated data components.
-  if (dekBytes(key).length === SIV_KEY_BYTES) {
+  if (dekLength(key) === SIV_KEY_BYTES) {
     const nonce = nodeCrypto.randomBytes(SIV_NONCE_BYTES);
     const plain = Buffer.from(String(plaintext), 'utf8');
     const sealedBytes = aesSivEncrypt(key, plain,
@@ -10588,7 +10752,7 @@ function encryptWithDek(dekId, key, plaintext, label) {
            sealedBytes.subarray(BLOCK).toString('base64');
   }
   const iv = nodeCrypto.randomBytes(KEK_IV_BYTES);
-  const cipher = nodeCrypto.createCipheriv('aes-256-gcm', dekBytes(key), iv);
+  const cipher = nodeCrypto.createCipheriv('aes-256-gcm', key, iv);
   cipher.setAAD(envelopeAad(dekId));
   const body = Buffer.concat([cipher.update(Buffer.from(String(plaintext),
                                                         'utf8')),
@@ -10637,7 +10801,7 @@ function decryptWithDek(key, stored, label) {
   if (parts[1] === 'aessiv') {
     let plain = null;
     try {
-      if (dekBytes(key).length !== SIV_KEY_BYTES) {
+      if (dekLength(key) !== SIV_KEY_BYTES) {
         throw new Error('an AES-256-SIV value needs a 64-byte key');
       }
       plain = aesSivDecrypt(key, Buffer.concat([
@@ -10655,14 +10819,13 @@ function decryptWithDek(key, stored, label) {
   const iv = Buffer.from(parts[4], 'base64');
   const tag = Buffer.from(parts[5], 'base64');
   const body = Buffer.from(parts[6], 'base64');
-  if (key.length !== KEK_KEY_BYTES) {
+  if (dekLength(key) !== KEK_KEY_BYTES) {
     countKek(label, 'failures', 0, 0);
     throw new Error('an AES-256-GCM value needs a 32-byte key');
   }
   let out = null;
   try {
-    const decipher = nodeCrypto.createDecipheriv('aes-256-gcm',
-                                                 dekBytes(key), iv);
+    const decipher = nodeCrypto.createDecipheriv('aes-256-gcm', key, iv);
     decipher.setAAD(envelopeAad(parts[3]));
     decipher.setAuthTag(tag);
     // THROWS ON A BAD TAG, and that is the whole point of GCM here: the
@@ -10681,13 +10844,19 @@ function decryptWithDek(key, stored, label) {
 
 // The key a DEK is wrapped under: derived once from the KEK, so the whole KEK
 // is used whatever its length and nothing else derived from it can equal it.
+// A KeyObject (ASVS 11.7.2): HKDF reads the KEK's KeyObject without a copy,
+// and the derived bytes are zeroed once the KeyObject holds them.
 function dekWrappingKey(kek) {
   log.debug("Entering dekWrappingKey().");
+  const bytes = Buffer.from(nodeCrypto.hkdfSync('sha256', kekIkm(kek),
+                                                Buffer.alloc(0),
+                                                Buffer.from(DEK_WRAP_INFO,
+                                                            'utf8'),
+                                                KEK_KEY_BYTES));
+  const key = nodeCrypto.createSecretKey(bytes);
+  bytes.fill(0);
   log.debug("Leaving dekWrappingKey().");
-  return Buffer.from(nodeCrypto.hkdfSync('sha256', kekBytes(kek),
-                                         Buffer.alloc(0),
-                                         Buffer.from(DEK_WRAP_INFO, 'utf8'),
-                                         KEK_KEY_BYTES));
+  return key;
 }
 
 /**
@@ -10713,8 +10882,10 @@ function generateDek(alg) {
 function dekAlgOf(key) {
   log.debug("Entering dekAlgOf().");
   log.debug("Leaving dekAlgOf().");
-  return Buffer.isBuffer(key) && key.length === SIV_KEY_BYTES
-    ? 'aes-256-siv' : 'aes-256-gcm';
+  const n = isKeyObject(key) && key.type === 'secret'
+    ? Number(key.symmetricKeySize || 0)
+    : (Buffer.isBuffer(key) ? key.length : 0);
+  return n === SIV_KEY_BYTES ? 'aes-256-siv' : 'aes-256-gcm';
 }
 
 /**
@@ -10743,9 +10914,17 @@ function wrapDek(kek, key, aad) {
   const cipher = nodeCrypto.createCipheriv('aes-256-gcm',
                                            dekWrappingKey(kek), iv);
   cipher.setAAD(Buffer.from(String(aad), 'utf8'));
-  const body = Buffer.concat([cipher.update(dekBytes(key)), cipher.final()]);
+  // A KeyObject's bytes are copied out to be the plaintext of the wrap, and
+  // zeroed once wrapped (ASVS 11.7.2).
+  const plain = isKeyObject(key) ? key.export() : dekBytes(key);
+  dekLength(plain);
+  const body = Buffer.concat([cipher.update(plain), cipher.final()]);
   const tag = cipher.getAuthTag();
-  countKek('data-keys', 'encryptions', key.length, body.length);
+  const length = plain.length;
+  if (plain !== key) {
+    plain.fill(0);
+  }
+  countKek('data-keys', 'encryptions', length, body.length);
   log.debug("Leaving wrapDek().");
   return '$dekwrap$1$' + iv.toString('base64') + '$' +
          tag.toString('base64') + '$' + body.toString('base64');
@@ -10807,17 +10986,18 @@ function unwrapDek(kek, wrapped, aad) {
 function deriveDek(kek, context) {
   log.debug("Entering deriveDek().");
   const info = DEK_DERIVE_INFO + String(context);
-  const key = Buffer.from(nodeCrypto.hkdfSync('sha256', kekBytes(kek),
+  const key = Buffer.from(nodeCrypto.hkdfSync('sha256', kekIkm(kek),
                                               Buffer.alloc(0),
                                               Buffer.from(info, 'utf8'),
                                               KEK_KEY_BYTES));
-  const idKey = Buffer.from(nodeCrypto.hkdfSync('sha256', kekBytes(kek),
+  const idKey = Buffer.from(nodeCrypto.hkdfSync('sha256', kekIkm(kek),
                                                 Buffer.alloc(0),
                                                 Buffer.from(DEK_ID_INFO,
                                                             'utf8'),
                                                 KEK_KEY_BYTES));
   const id = 'x' + nodeCrypto.createHmac('sha256', idKey).update(info, 'utf8')
     .digest('base64url').slice(0, 22);
+  idKey.fill(0);
   log.debug("Leaving deriveDek().");
   return { id: id, key: key };
 }
@@ -16784,8 +16964,10 @@ function hkdf(algorithm, ikm, salt, info, length) {
     throw new Error('crypto: hkdf() uses ' + HKDF_DIGESTS.join(', ') +
                     ', not "' + algorithm + '"');
   }
+  // A secret KeyObject is HKDF's input as it is, so no copy of a held key is
+  // made (ASVS 11.7.2).
   const out = Buffer.from(nodeCrypto.hkdfSync(algorithm,
-    Buffer.from(ikm || []), Buffer.from(salt || []),
+    isKeyObject(ikm) ? ikm : Buffer.from(ikm || []), Buffer.from(salt || []),
     typeof info === 'string' ? Buffer.from(info, 'utf8')
                              : Buffer.from(info || []),
     length));
@@ -23692,6 +23874,10 @@ module.exports = {
   aesCmac: aesCmac,
   dekAlgOf: dekAlgOf,
   kekBytes: kekBytes,
+  kekKeyObject: kekKeyObject,
+  secretKeyObject: secretKeyObject,
+  secureHeapUsed: secureHeapUsed,
+  dekKeyObject: dekKeyObject,
   verifySecret: verifySecret,
   verifySecretAsync: verifySecretAsync,
   // A hash no password matches, for a refusal that needed no comparison.

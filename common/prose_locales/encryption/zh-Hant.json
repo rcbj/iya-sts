@@ -243,6 +243,10 @@
     "en": "612d0883b63631fd",
     "text": "而且金鑰絕不能存放在它所保護的磁碟上。與存放區位於同一未加密磁碟區上的金鑰檔案，會把兩半都交給取走該磁碟區的人；這對開發堆疊來說沒問題，也是 `file` 提供者為預設值的原因，但這不是部署。keys.kekProvider 可改為選擇秘密存放區。"
   },
+  "encryption.notes.memory": {
+    "en": "af6cfb8292b93dc6",
+    "text": "記憶體中有什麼，在繪製此頁面的行程中（ASVS 11.7.2）。OpenSSL 解析的私密金鑰在開啟時保存在其安全堆積中；金鑰加密金鑰和每個資料金鑰都以 KeyObject 形式保存，從不以文字形式保存；閒置 keys.dataKeyIdleS 的資料金鑰會被捨棄，並在下次使用時重新解包；核心傾印已關閉。除非金鑰加密金鑰位於金鑰管理服務或 HSM 中，否則它在此行程的整個生命週期內都留在其中；記憶體中的金鑰被捨棄時只是被釋放而不是被抹除：這縮小了記憶體快照所包含的內容，但並沒有把金鑰從記憶體中移走。"
+  },
   "encryption.notes.signingKeys": {
     "en": "42b4a12838250b88",
     "text": "此領域在何處簽章（#1955）。在 keys.signingKeyStore 為 pkcs11 時，列為在 HSM 中的傳統簽章金鑰是在 keys.signingKeyToken 指定的權杖中產生的，且從不離開它：用它們進行的每次簽章與解密都是一次 PKCS#11 呼叫，在事件迴圈之外完成（C_SignAsync、C_DecryptAsync、C_DeriveKeyAsync）。只有在 keys.pkcs11SynchronousSign 開啟時，才會為沒有非同步呼叫的模組進行阻塞呼叫；否則會被拒絕（STS-KEYS-0209）。後量子金鑰總是在軟體中產生，因為這裡沒有提供 ML-DSA 或 SLH-DSA 的 PKCS#11 模組，模組不產生的任何曲線也是如此。此設定適用於其變更後產生或輪替的金鑰集。"

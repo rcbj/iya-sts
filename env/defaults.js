@@ -627,6 +627,8 @@ var config = {
     source: "auto",                            // Where signing keys come from; restart to apply
     plaintextRetention: "timed",               // How long a decrypted private key is kept
     plaintextTtlS: 300,                        // Decrypted key idle timeout (seconds)
+    dataKeyIdleS: 300,                         // Unused data encryption key dropped from memory after (seconds)
+    secureHeapBytes: 67108864,                 // OpenSSL secure heap (bytes); restart to apply
     signerModel: "per-algorithm",              // Signer model
     credentialSigner: "dedicated",             // Credential signing key
     credentialSignerRotationIntervalDays: 365, // Rotate the credential signing key every (days)

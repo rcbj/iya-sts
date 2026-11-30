@@ -243,6 +243,10 @@
     "en": "612d0883b63631fd",
     "text": "Y LA CLAVE NO DEBE VIVIR EN EL DISCO QUE PROTEGE. Un archivo de clave en el mismo volumen sin cifrar que el almacén entrega ambas mitades a quien se lleve el volumen; eso está bien para una pila de desarrollo y es por qué el proveedor `file` es el predeterminado, y no es un despliegue. keys.kekProvider selecciona en su lugar un almacén de secretos."
   },
+  "encryption.notes.memory": {
+    "en": "af6cfb8292b93dc6",
+    "text": "LO QUE HAY EN MEMORIA, EN EL PROCESO QUE DIBUJÓ ESTA PÁGINA (ASVS 11.7.2). Las claves privadas que OpenSSL analiza se guardan en su montón seguro donde hay uno activado; la clave de cifrado de claves y cada clave de datos se guardan como KeyObjects, nunca como texto; una clave de datos sin usar durante keys.dataKeyIdleS se descarta y se desenvuelve de nuevo en su siguiente uso; y los volcados de memoria están desactivados. La clave de cifrado de claves permanece en este proceso toda su vida salvo que esté en un servicio de gestión de claves o un HSM, y una clave en memoria se libera, no se borra, al descartarse: esto reduce lo que contiene una instantánea de la memoria, no saca las claves de ella."
+  },
   "encryption.notes.signingKeys": {
     "en": "42b4a12838250b88",
     "text": "DÓNDE FIRMA ESTE DOMINIO (#1955). Con keys.signingKeyStore pkcs11, las claves de firma clásicas indicadas como en el HSM se crearon en el token que nombra keys.signingKeyToken y nunca salen de él: cada firma y cada descifrado con ellas es una llamada PKCS#11, hecha fuera del bucle de eventos (C_SignAsync, C_DecryptAsync, C_DeriveKeyAsync). Una llamada bloqueante solo se hace mientras keys.pkcs11SynchronousSign está activado, para un módulo sin llamada asíncrona; si no, se rechaza (STS-KEYS-0209). Las claves poscuánticas se crean siempre en software, porque ningún módulo PKCS#11 de aquí ofrece ML-DSA ni SLH-DSA, y también cualquier curva que el módulo no cree. La configuración se aplica a los conjuntos de claves creados o rotados después de cambiarla."

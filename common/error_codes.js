@@ -4226,6 +4226,31 @@ const CODES = [
       'rotate. The key is unchanged. Logged once on that run ' +
       '(ASVS 5.0.0 13.3.4).',
     spec: 'an error log line; the key is unchanged' },
+  { code: 'STS-KEYS-0220',
+    summary: 'A data encryption key dropped from memory after ' +
+      'keys.dataKeyIdleS unused did not unwrap again at its next use ' +
+      '(ASVS 5.0.0 11.7.2). The value that needed it is not sealed or ' +
+      'opened under it; a seal makes a new data key.',
+    spec: 'an error log line' },
+  { code: 'STS-KEYS-0221',
+    summary: 'A secure heap was asked for (keys.secureHeapBytes) and this ' +
+      'process has none: it was not restarted with --secure-heap, or the ' +
+      'platform could not provide one. Private keys are held on the ' +
+      'ordinary heap and the service starts (ASVS 5.0.0 11.7.2).',
+    spec: 'a warning log line at start' },
+  { code: 'STS-KEYS-0222',
+    summary: 'OpenSSL\'s secure heap is at least 80 % used. When it is full ' +
+      'a private key does not parse and the signature or decryption that ' +
+      'needed it fails; raise keys.secureHeapBytes and restart (ASVS ' +
+      '5.0.0 11.7.2). Said once until the use falls below 80 %.',
+    spec: 'a warning log line from the keys.memory-residency job' },
+  { code: 'STS-KEYS-0223',
+    summary: 'Core dumps are not off for the service process (RLIMIT_CORE ' +
+      'is not 0): the front process could not restart itself through ' +
+      '/bin/sh with `ulimit -c 0`, and the container was not started with ' +
+      'ulimits core 0. A crash would write the process\'s memory, keys ' +
+      'included, to disk (ASVS 5.0.0 11.7.2).',
+    spec: 'a warning log line at start' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +

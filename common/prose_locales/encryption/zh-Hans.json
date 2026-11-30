@@ -243,6 +243,10 @@
     "en": "612d0883b63631fd",
     "text": "而且密钥不得存放在它所保护的磁盘上。与存储位于同一未加密卷上的密钥文件会把两半都交给拿走该卷的人；这对开发栈来说没有问题，这也是 `file` 提供方是默认值的原因，但这不是部署方案。keys.kekProvider 可改为选择一个机密存储。"
   },
+  "encryption.notes.memory": {
+    "en": "af6cfb8292b93dc6",
+    "text": "内存中有什么，在绘制此页面的进程中（ASVS 11.7.2）。OpenSSL 解析的私钥在开启时保存在其安全堆中；密钥加密密钥和每个数据密钥都以 KeyObject 形式保存，从不以文本形式保存；闲置 keys.dataKeyIdleS 的数据密钥会被丢弃，并在下次使用时重新解包；核心转储已关闭。除非密钥加密密钥位于密钥管理服务或 HSM 中，否则它在此进程的整个生命周期内都留在其中；内存中的密钥被丢弃时只是被释放而不是被擦除：这缩小了内存快照所包含的内容，但并没有把密钥从内存中移走。"
+  },
   "encryption.notes.signingKeys": {
     "en": "42b4a12838250b88",
     "text": "此领域在何处签名（#1955）。在 keys.signingKeyStore 为 pkcs11 时，列为在 HSM 中的经典签名密钥是在 keys.signingKeyToken 指定的令牌中生成的，且从不离开它：用它们进行的每次签名和解密都是一次 PKCS#11 调用，在事件循环之外完成（C_SignAsync、C_DecryptAsync、C_DeriveKeyAsync）。只有在 keys.pkcs11SynchronousSign 开启时，才会为没有异步调用的模块进行阻塞调用；否则会被拒绝（STS-KEYS-0209）。后量子密钥总是在软件中生成，因为这里没有提供 ML-DSA 或 SLH-DSA 的 PKCS#11 模块，模块不生成的任何曲线也是如此。该设置适用于其更改后生成或轮换的密钥集。"

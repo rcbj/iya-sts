@@ -602,6 +602,16 @@ const NOTES = Object.freeze({
     'whoever takes the volume; that is fine for a development stack ' +
     'and is why the `file` provider is the default, and it is not a ' +
     'deployment. keys.kekProvider selects a secret store instead.',
+  memory:
+    'WHAT IS IN MEMORY, IN THE PROCESS THAT DREW THIS PAGE (ASVS 11.7.2). ' +
+    'Private keys OpenSSL parses are held in its secure heap where one is ' +
+    'on; the key-encryption key and every data key are held as KeyObjects, ' +
+    'never as text; a data key unused for keys.dataKeyIdleS is dropped and ' +
+    'unwrapped again at its next use; and core dumps are off. The ' +
+    'key-encryption key stays in this process for its whole life unless it ' +
+    'is in a key management service or an HSM, and a key in memory is ' +
+    'released rather than wiped when it is dropped: this narrows what a ' +
+    'snapshot of the memory holds, it does not take the keys out of it.',
   signingKeys:
     'WHERE THIS REALM SIGNS (#1955). With keys.signingKeyStore pkcs11 ' +
     'the classical signing keys listed as in the HSM were made in the ' +
@@ -747,6 +757,48 @@ class EncryptionAdmin {
     };
   }
 
+  /**
+   * What this process holds in memory (ASVS 11.7.2): `memory_protection`'s
+   * status, `keystore.dataKeyResidency()` and where the key-encryption key
+   * is. A status that cannot be read is answered as unknown rather than
+   * failing the page.
+   *
+   * @param report - `keystore.report()`
+   * @returns the member
+   */
+  memoryJson(report: Json): Json {
+    const { log, keystore } = this.deps;
+    log.debug('Entering EncryptionAdmin.memoryJson().');
+    let status: Json = null;
+    try {
+      status = require('../common/memory_protection').status();
+    } catch (e) {
+      log.debug('Caught in EncryptionAdmin.memoryJson(): ' +
+                ((e && e.message) || e));
+      status = null;
+    }
+    const heap = (status && status.secureHeap) || {};
+    const core = (status && status.coreDumps) || {};
+    const out = {
+      secureHeap: {
+        enabled: !!heap.enabled,
+        configuredBytes: Number(heap.configuredBytes) || 0,
+        totalBytes: Number(heap.totalBytes) || 0,
+        usedBytes: Number(heap.usedBytes) || 0,
+        lockable: !!heap.lockable
+      },
+      coreDumps: {
+        known: !!core.known,
+        disabled: !!core.disabled
+      },
+      dataKeys: keystore.dataKeyResidency(),
+      kekInProcess: !!report.kekRead && !report.kekInKms,
+      note: NOTES.memory
+    };
+    log.debug('Leaving EncryptionAdmin.memoryJson().');
+    return out;
+  }
+
   // ---------------------------------------------------------------------------
   // THE MODEL. Built once and rendered twice — HTML and `?format=json` — which
   // is `respond()`'s contract and the reason `/admin-api/encryption` cannot
@@ -871,6 +923,11 @@ class EncryptionAdmin {
                    note: NOTES.signingKeys };
         }
       })(),
+      // WHAT THIS PROCESS HOLDS IN MEMORY (ASVS 11.7.2): the secure heap,
+      // the core-dump limit, the data keys in memory and dropped, and where
+      // the key-encryption key is. Never a key. A process's own answer: a
+      // worker that draws the page answers for itself.
+      memory: self.memoryJson(report),
       store: store,
       classes: classes,
       unclassified: unclassified,

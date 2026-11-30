@@ -412,6 +412,16 @@ Malware scanning of uploaded images and risk datasets is optional and off by
 default. When it is on, product mode reaches the scanner over TLS only. See
 [Malware scanning](malware-scanning.md) and [File uploads](file-uploads.md).
 
+## Keys in memory
+
+In product mode, as in development, the service starts with OpenSSL's secure
+heap (`keys.secureHeapBytes`, 64 MiB) and with core dumps off, holds its keys
+as `KeyObject`s, and drops a data key unused for `keys.dataKeyIdleS`. Check the
+start log for `STS-KEYS-0221` (no secure heap) and `STS-KEYS-0223` (core dumps
+not off), and watch for `STS-KEYS-0222` (the secure heap is 80 % used: raise
+the setting). The key-encryption key stays in memory unless it is in a key
+management service or an HSM. See [Keys in memory](key-management.md#keys-in-memory).
+
 ## Errors and logs
 
 * **An internal error's text stays in the log.** A WS-Trust fault, the JWKS

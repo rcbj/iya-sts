@@ -29,7 +29,7 @@ be used, and what kinds of data it may protect. The levels are those of
 |---|---|
 | **Generation** | Keys come from the operating system's random source. RSA keys are 3072 bits in product by default (`pki.keyAlgorithm`). The service does not generate a key-encryption key: you, or your key management service, do. |
 | **Distribution** | Public halves are published in JWKS, metadata and certificates. A private key leaves the service only in the reply that creates or exports it: to the person it was made for, or to a caller holding Admin Write. Data keys move between nodes wrapped, through the database. |
-| **Storage** | Private keys and secrets are sealed at rest. The key-encryption key is held outside the database. In memory, `keys.plaintextRetention` sets how long a decrypted private key is kept after use. |
+| **Storage** | Private keys and secrets are sealed at rest. The key-encryption key is held outside the database. In memory, `keys.plaintextRetention` sets how long a decrypted private key is kept after use, and `keys.dataKeyIdleS` how long an unused data key is. See [Keys in memory](#keys-in-memory). |
 | **Use** | Each key is used only for the purposes in the inventory below. A signing unit is one use case and one algorithm. |
 | **Rotation** | A new signing key is published before it signs (`signing.rotate`). Data keys rotate on a schedule and values are re-encrypted in the background. Every key's schedule is in [Rotation schedule](#rotation-schedule). |
 | **Retirement** | A retired signing key is still published for what it signed, for `signing.retiredKeyGraceDays` or the longest lifetime of anything it could have signed. A superseded data key opens what it sealed and seals nothing new. |
@@ -202,6 +202,49 @@ None. Every key and secret above has a rotation: a scheduler job, a re-read
 from your secret store, or a step that is yours and is described in its row.
 Two are never rotated by design, and their rows say why: the stored digest key
 and the shared cluster secrets that are identifiers.
+
+## Keys in memory
+
+What this service does so that a copy of its memory holds as little key
+material as it can (ASVS 5.0.0 11.7.2):
+
+| Measure | What it does | Setting |
+|---|---|---|
+| **OpenSSL's secure heap** | The service starts node with `--secure-heap`. OpenSSL keeps the private half of every RSA, EC and EdDSA key it parses in that arena: guard pages either side, left out of a core dump, zeroed when freed, and locked in memory where `RLIMIT_MEMLOCK` is at least its size. One arena covers the request worker threads too. A full arena does not fall back to the ordinary heap: a key that does not fit does not parse, so the service warns at 80 % (`STS-KEYS-0222`). Pages never touched cost no memory. | `keys.secureHeapBytes` (64 MiB; 0 turns it off; restart to apply) |
+| **No core dumps** | The service sets `RLIMIT_CORE` to 0 for its own process, by restarting itself through `/bin/sh -c 'ulimit -c 0 && exec …'` before it loads anything. The compose files and the AWS, GCP and Azure deployments also start the container with a core limit of 0. If neither took effect the start says so (`STS-KEYS-0223`). | — |
+| **Keys held as KeyObjects** | The key-encryption key, every data key and every parsed private key are held as node `KeyObject`s: native memory, out of the JavaScript heap and so out of a heap snapshot. A realm's decrypted key set is no longer kept as text; a PEM is made from the KeyObject only when a library that takes nothing else asks for it, and given to that call alone. | — |
+| **Idle keys dropped** | A decrypted signing key is dropped after `keys.plaintextTtlS` unused (`keys.plaintextRetention`). A data key is dropped after `keys.dataKeyIdleS` unused and unwrapped again at its next use; a key in steady use stays. Raw key bytes a library needs (post-quantum, BBS, refresh-token secrets) are zeroed when their record is dropped. | `keys.dataKeyIdleS` (300 s; 0 keeps them), `keys.plaintextRetention`, `keys.plaintextTtlS` |
+
+Monitoring → Encryption (`GET /admin-api/encryption`, `memory`) shows the
+secure heap, the core limit, the data keys in memory and dropped, and where the
+key-encryption key is, for the process that answered.
+
+What this does **not** do, and what you can do about each:
+
+* **The key-encryption key stays in the process for its whole life**, unless it
+  is in a key management service or an HSM (`keys.kekProvider`; see [Keys in a
+  hardware security module](hsm.md)). That is opt-in. Without it, ASVS 11.7.2
+  is partly met for the key-encryption key.
+* **A key that is dropped is released, not wiped.** The bytes inside a
+  KeyObject, and any text a key was read from, are freed to the runtime, which
+  does not overwrite them. What is narrowed is the window in which a copy of
+  memory holds a key, not whether a process with access to memory at the right
+  moment can read one.
+* **A data key wrapped by a key management service or an HSM is not dropped.**
+  Unwrapping it again is a network call, and sealing and opening are
+  synchronous.
+* **A secret KeyObject (an AES or HMAC key) is not in the secure heap**: node
+  allocates it itself.
+* **The process stays readable by its own user and by root** through
+  `/proc/<pid>/mem` and a debugger: node cannot call `prctl(PR_SET_DUMPABLE)`.
+  Run the container as a non-root user with no `SYS_PTRACE`.
+* **A host whose `core_pattern` pipes to a handler** (systemd-coredump, apport)
+  may still be handed a dump, whatever the process's core limit. Configure the
+  host not to keep dumps of this container.
+* **mlock needs `RLIMIT_MEMLOCK`** at least `keys.secureHeapBytes` (Docker's
+  default is 8 MiB). Below it the arena is still guard-paged, left out of a
+  core dump and zeroed on free, but may be swapped. Raise the container's
+  memlock limit, or use encrypted swap or none.
 
 ## Your own responsibilities
 
