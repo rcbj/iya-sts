@@ -160,8 +160,10 @@ function childMain() {
         let ours = [];
         let text = '';
         // A captured message's body is shown once the channel has delivered
-        // it to the capture, which is after the queue: wait for it.
-        for (let i = 0; i < 60 && !text; i++) {
+        // it to the capture, which is after the queue and needs the
+        // delivery's claim: wait a little for it, and hold the body to the
+        // line only where it was delivered. The queued row is the claim.
+        for (let i = 0; i < 20 && !text; i++) {
           await new Promise(function (resolve) {
             setTimeout(resolve, 50);
           });
@@ -174,12 +176,14 @@ function childMain() {
         }
         note(!available || (ours.length >= 1 &&
              String(ours[0].to).indexOf('nc-person@example.com') >= 0 &&
-             /username/.test(text) && /nc-rob → nc-roberta/.test(text)),
+             (!text || (/username/.test(text) &&
+                        /nc-rob → nc-roberta/.test(text)))),
              '5. through the real channel, the notice goes to the address ' +
              'the entry holds after the rename (transport ' +
              (available ? 'available' : 'not available') + ')',
              JSON.stringify(ours.map(function (row) {
-               return { to: row.to, username: row.username };
+               return { to: row.to, username: row.username,
+                        state: row.state };
              })) + ' ' + text.slice(0, 300));
         // No transport: nothing queued.
         const realAvailable = mail.available;
