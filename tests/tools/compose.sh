@@ -3,7 +3,8 @@
 #
 # tests/tools/compose.sh — how this repository's launchers talk to docker.
 #
-# SOURCED, never run: it defines four functions and sets nothing.
+# SOURCED, never run: it defines five functions and sets nothing (the fifth,
+# mavenDepsEnv(), appends to the COMPOSE_ENV its caller owns: #2264).
 # ./run-tests.sh (which brings up the service AND the tests container
 # and drives nothing itself) and ./run-coverage.sh (which runs the tests
 # container alone) are its callers now; ./local-run-tests.sh (which brought up
@@ -280,4 +281,41 @@ freeSubnet()
     }
     process.exit(1);
   ' "${base}" "${used}"
+}
+
+# ---------------------------------------------------------------------------
+# THE MAVEN DRIVERS' DEPS IMAGE, FOR A BUILD (#2264, 2026-11-30). Appends to
+# COMPOSE_ENV the two variables docker-compose-run-tests.yml's tests build
+# reads: STS_MAVEN_DEPS_TAG (the hash, always) and STS_MAVEN_DEPS
+# (`maven-deps` when ghcr.io/rcbj/iya-sts/mirror/maven-deps:<hash> is there,
+# so tests/Dockerfile's Maven stages build with `mvn -o`, and
+# `maven-deps-none` when it is not, so they resolve online with backoff).
+# tests/tools/maven-deps.sh decides both; this only carries its answer.
+#
+# Asked through sudo when docker is, because the probe is a docker command
+# and the login it needs is the daemon user's; IMAGE_MIRROR is named on the
+# line for the reason docker_compose() names everything. A probe that fails
+# outright (no script, no docker) adds nothing, and the compose file's
+# defaults are the online way — slower, never a broken build.
+# ---------------------------------------------------------------------------
+mavenDepsEnv()
+{
+  local here script lines line
+  here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  script="${here}/maven-deps.sh"
+  if [ -n "${DOCKER_SUDO}" ];
+  then
+    lines="$(sudo -n env "IMAGE_MIRROR=${IMAGE_MIRROR:-}" \
+               "${script}" compose-env)" || return 0
+  else
+    lines="$("${script}" compose-env)" || return 0
+  fi
+  while read -r line;
+  do
+    if [ -n "${line}" ];
+    then
+      COMPOSE_ENV+=("${line}")
+    fi
+  done <<< "${lines}"
+  return 0
 }

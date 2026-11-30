@@ -411,6 +411,8 @@ else
     then
       exit 1
     fi
+    # The Maven drivers' deps image (#2264), as ./run-tests.sh takes it.
+    mavenDepsEnv
     if ! docker_compose -f "${COMPOSE_FILE}" build tests;
     then
       echo "The tests image would not build; nothing was measured." >&2
