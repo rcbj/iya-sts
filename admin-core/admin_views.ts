@@ -10345,7 +10345,7 @@ class AdminViews {
     // empty where any mode is let through. The register reads the stored
     // list, as it is the codec (applications.js's emptyResponseModesOf()).
     const emptyResponseModes = applications.emptyResponseModesOf(
-      fields || {}, String(identifier || ''));
+      fields || {});
     const signed = String(fields.samlAuthnRequestSigned || '');
     const out = {
       oauthGrantTypeObserved: marked('oauthGrantTypeObserved',

@@ -3213,11 +3213,17 @@ Three ASVS 5.0.0 Level 3 items, each small, each argued where it sits.
   "properly restricted" — the restriction wins, so such a client asking for
   `id_token` is refused 1016 here, and `tests/asvs_product_limits.js` says
   so. Its operator declares the response types or a list, or turns on
-  `oauth2.emptyResponseModesMeanAny`. **The three static
-  surfaces' empty list also stands for `STATIC_SURFACE_RESPONSE_MODES`**
-  (they ask `fragment` with `code`, #1454): an entry seeded before its list
-  existed would otherwise lock every administrator out of a product
-  deployment on its first start after the upgrade. Development and the
+  `oauth2.emptyResponseModesMeanAny`. **No client is an exception in the check (rcbj on #2374)**: the three
+  static surfaces ask `fragment` with `code` (#1454), and an entry of theirs
+  seeded before its list existed is given `STATIC_SURFACE_RESPONSE_MODES`
+  at start by `applications.js`'s `fillStaticSurfaceResponseModes()` — only
+  where the list is EMPTY, never over a list an administrator wrote. It runs
+  in `seedInternalApplications()`, which `service_state.ts`'s
+  `reseedAfterRestore()` calls in every realm once the store has restored
+  the directory: a step of the start chain before any listener binds, in
+  the front process and in each request worker, so no sign-in reaches this
+  check before it. Conditional and the same value everywhere, so several
+  nodes starting at once write the same list or nothing. Development and the
   setting keep "empty means any". Same place, same code; only the
   description says "derived from its response types". The REQUIREMENTS row
   is `derived-response-modes`.

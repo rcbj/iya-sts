@@ -1427,7 +1427,8 @@ responses. A `code` client stored before
 `unauthorized_client` (`STS-OAUTH-1016`) after the upgrade, and the same
 request with `query`, `form_post` or a JARM mode is answered as before. The
 console, the portal and the reports application are this service's own
-clients and keep `fragment` either way. The OAuth block of such a client says
+clients: an empty list of theirs is filled at start with the modes they sign
+in with, `fragment` among them, and a list you wrote is left as it is. The OAuth block of such a client says
 which modes its empty list stands for ("derived from the response types").
 
 To restore the old answer for a deployment that needs it while you write the

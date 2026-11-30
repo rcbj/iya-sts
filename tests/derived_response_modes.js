@@ -473,14 +473,53 @@ function childMain() {
            r.status);
       note(applications.allowedResponseModesOf('drm-none') === null,
            'F6. nothing stored changed: the list is still empty');
-      const surface = applications.responseModesForFields(
-        { oauthResponseType: ['code'] }, 'sts-admin-console');
-      note(applications.STATIC_SURFACE_RESPONSE_MODES.every(function (one) {
-        return surface.indexOf(one) >= 0;
-      }),
-           'F7. a static surface seeded before its list existed keeps every ' +
-           'mode its runtime asks for, fragment included',
-           JSON.stringify(surface));
+      // F7. THE STATIC SURFACES: NO EXCEPTION IN THE CHECK, A FILL AT START
+      // (rcbj on #2374). An entry seeded before its list existed (the list
+      // emptied here) derives `code`'s modes like any client — no fragment —
+      // and the start's reseed writes the seeded list into it, so the
+      // console's fragment sign-in passes; a list with anything in it is an
+      // administrator's and is left alone.
+      const emptyList = function (id) {
+        modesOf(id).forEach(function (one) {
+          applications.updateApplication(id, { attribute: 'oauthResponseMode',
+                                               mode: 'remove', value: one });
+        });
+      };
+      emptyList('sts-admin-console');
+      note(applications.allowedResponseModesOf('sts-admin-console') === null &&
+           same(applications.derivedResponseModesOf('sts-admin-console'),
+                QUERY),
+           'F7. the check has no client-id exception: the console with an ' +
+           'empty list derives code\'s modes, no fragment',
+           JSON.stringify(applications.derivedResponseModesOf(
+             'sts-admin-console')));
+      r = await authorize('sts-admin-console', consoleRedirect, 'fragment');
+      note(derivedHere(r),
+           'F7a. so, unfilled, its fragment sign-in would be refused',
+           r.status);
+      emptyList('sts-user-portal');
+      applications.updateApplication('sts-user-portal',
+        { attribute: 'oauthResponseMode', mode: 'add', value: 'query' });
+      emptyList('sts-report');
+      require(ROOT + '/common/service_state').reseedAfterRestore();
+      note(same(modesOf('sts-admin-console'),
+                applications.STATIC_SURFACE_RESPONSE_MODES) &&
+           same(modesOf('sts-report'),
+                applications.STATIC_SURFACE_RESPONSE_MODES),
+           'F7b. the start\'s reseed fills an empty list with the seeded ' +
+           'one', JSON.stringify([modesOf('sts-admin-console'),
+                                  modesOf('sts-report')]));
+      note(same(modesOf('sts-user-portal'), ['query']),
+           'F7c. and leaves a list an administrator wrote alone',
+           JSON.stringify(modesOf('sts-user-portal')));
+      note(applications.fillStaticSurfaceResponseModes() === 0,
+           'F7d. a second run writes nothing');
+      r = await authorize('sts-admin-console', consoleRedirect, 'fragment');
+      note(!refusedHere(r) && r.status !== 0,
+           'F7e. and the console\'s fragment sign-in passes the check',
+           r.status + ' ' + (r.location || r.text).slice(0, 200));
+      emptyList('sts-user-portal');
+      applications.fillStaticSurfaceResponseModes();
       const views = require(ROOT + '/admin-core/admin_views');
       const viewsOf = views.instance || views;
       const viewer = viewsOf.applicationObservedState

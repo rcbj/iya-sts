@@ -13,7 +13,10 @@ types need, derived when it asks, exactly as a new client's list is written:
 where the client declares no response type. Nothing stored changes. A `code`
 client asking for `response_mode=fragment` is refused `unauthorized_client`
 (`STS-OAUTH-1016`); every refusal that came before keeps its answer. The
-console, portal and reports application keep the modes they use. The
+console, portal and reports application keep the modes they use: where one
+of them was seeded before its list existed, its empty list is filled once,
+at start, with the modes it signs in with (a list you wrote is never
+changed). The
 console's OAuth block says "derived from the response types" and names the
 modes. `oauth2.emptyResponseModesMeanAny` (per realm, off) restores "empty
 means any" while a deployment writes its lists; development mode is unchanged
