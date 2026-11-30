@@ -8546,6 +8546,14 @@ class AdminConsole {
         next();
         return;
       }
+      // A file that is not one of the console's is a 404, never the shell
+      // (ASVS 5.0.0 14.2.5, `ShellDocument.isFilePath()`).
+      if ((req.method === 'GET' || req.method === 'HEAD') &&
+          ShellDocument.isFilePath(req.path)) {
+        log.debug("Leaving the static console shell. Not a file here.");
+        next();
+        return;
+      }
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         errorCodes.mark(res, 'STS-ADMIN-0843');
         res.status(404).type('text/plain').set('Cache-Control', 'no-store')

@@ -370,8 +370,16 @@ class Portal {
       log.debug("Leaving the portal's stylesheet.");
     });
     // ONE HANDLER ON TWO PATHS, `/portal` itself and everything under it.
-    const shell = function (req: Json, res: Json): void {
+    const shell = function (req: Json, res: Json, next: Json): void {
       log.debug("Entering the portal shell. " + req.method + " " + req.path);
+      // A file that is not one of the portal's is a 404, never the shell
+      // (ASVS 5.0.0 14.2.5, `ShellDocument.isFilePath()`).
+      if ((req.method === 'GET' || req.method === 'HEAD') &&
+          ShellDocument.isFilePath(req.path)) {
+        log.debug("Leaving the portal shell. Not a file here.");
+        next();
+        return;
+      }
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         errorCodes.mark(res, 'STS-PORTAL-0246');
         res.status(404).type('text/plain').set('Cache-Control', 'no-store')

@@ -398,8 +398,16 @@ class ReportApp {
       res.set('Cache-Control', 'no-cache').type('text/css')
         .send(REPORT_STYLE);
     });
-    const shell = function (req: any, res: any): void {
+    const shell = function (req: any, res: any, next: any): void {
       log.debug("Entering shell().");
+      // A file that is not one of the reports application's is a 404, never
+      // the shell (ASVS 5.0.0 14.2.5, `ShellDocument.isFilePath()`).
+      if ((req.method === 'GET' || req.method === 'HEAD') &&
+          ShellDocument.isFilePath(req.path)) {
+        log.debug("Leaving shell(). Not a file here.");
+        next();
+        return;
+      }
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         errorCodes.mark(res, 'STS-REPORT-0033');
         res.status(404).type('text/plain')

@@ -575,6 +575,27 @@ class ShellDocument {
     return out;
   }
 
+  // A FILE THAT IS NOT THERE IS A 404, NOT THE SHELL (2026-11-30, ASVS 5.0.0
+  // 14.2.5). A static surface answers its one document for every path under
+  // it, so that a route the browser draws (`/portal/devices`) loads; a path
+  // whose last segment has a file extension (`/portal/x.js`, `/admin/a.css`)
+  // is not such a route — no surface puts an identifier in the path, they go
+  // in the query — and answering it with the HTML shell is the "different,
+  // valid file" a web cache deception attack relies on. Such a path is passed
+  // on with `next()`, so a real file registered later still answers and
+  // anything else gets Express's own 404, the body the root CLAUDE.md keeps.
+  // HOT PATH: asked on every shell request, so no Entering/Leaving pair.
+  /**
+   * Tells whether a path's last segment looks like a file name.
+   *
+   * @param path - the request's path, its realm prefix already stripped
+   * @returns true for `…/name.ext`
+   */
+  static isFilePath(path: string): boolean {
+    const last = String(path || '').split('/').pop() || '';
+    return /\.[A-Za-z0-9]{1,10}$/.test(last);
+  }
+
   /**
    * Sends a shell: its policy, `no-store`, and the document, compressed
    * where the surface asks and the request accepts.
