@@ -37,6 +37,7 @@
 "piv.file": "Or choose a file:",
 "piv.fileRead": "{name} is a valid PEM and was put in the box.",
 "piv.fileRefused": "{name} was not used: {why}.",
+  "file.read": "{name} was put in the box.",
 "piv.required": "This service requires the attestation for these profiles.",
 "piv.optional": "The attestation is optional; without it the certificate is issued but earns no hardware claim.",
 "piv.button": "Issue the certificate",
@@ -91,5 +92,11 @@
   "tk.ssh.issue": "Issue certificate",
   "tk.ssh.issuedHeading": "Your new SSH certificate",
   "tk.ssh.issuedWhat": "Save it beside your public key, under the same name ending in -cert.pub. It is shown only now.",
+  "tk.ssh.save": "Save the certificate",
+  "tk.ssh.savePqc": "Save the post-quantum certificate",
+  "tk.ssh.details": "SSH user certificate",
+  "tk.ssh.fingerprint": "Fingerprint",
+  "tk.ssh.issued": "Issued",
+  "tk.ssh.authority": "Certificate authority",
   "tk.ssh.pqcWhat": "The post-quantum certificate issued beside it, for a server that verifies ssh-mldsa-65:"
 }

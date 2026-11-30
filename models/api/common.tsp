@@ -2461,7 +2461,7 @@ model XacmlPepListenerTuningFields {
   @js(#{`description`:"`none`, `openpgp` or `smime`."}) `choice`: string;
   @js(#{`description`:"Whether the registered OpenPGP key has an encryption key valid now."}) `openpgpUsable`: boolean;
   @js(#{`description`:"Whether the person's userSMIMECertificate holds a certificate that can receive now."}) `smimeUsable`: boolean;
-  @js(#{`description`:"That certificate's subject and serial, or null."}) `smimeCertificate`: { `subject`: string; `serial`: string } | null;
+  @js(#{`description`:"That certificate's subject and serial, or null. `pem` is the certificate the portal's download saves."}) `smimeCertificate`: { `subject`: string; `serial`: string; `pem`?: string } | null;
   @js(#{`description`:"Why no S/MIME certificate on the entry can receive, in English; empty otherwise."}) `smimeProblem`: string
 }
 

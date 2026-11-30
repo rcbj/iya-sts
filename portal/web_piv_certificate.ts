@@ -46,16 +46,42 @@ class PivCertificateDialog {
    */
   static wire(doc: Json, api: (path: string) => Promise<Json>, t: Json,
               pagePath: string): void {
+    PivCertificateDialog.bind(doc, api, t, pagePath, 'a[data-piv-cert]',
+      function (link: Json): string {
+        return '/account-api/tokens/certificate?serial=' +
+          encodeURIComponent(String(link.getAttribute('data-piv-cert') ||
+                                    ''));
+      });
+    // The S/MIME certificate names its own door. The dialog is the same.
+    PivCertificateDialog.bind(doc, api, t, pagePath, 'a[data-cert-href]',
+      function (link: Json): string {
+        return String(link.getAttribute('data-cert-href') || '');
+      });
+  }
+
+  /**
+   * Wires one set of links to the path each one names.
+   *
+   * @param doc - the document
+   * @param api - the runtime's API call
+   * @param t - the page's translator
+   * @param pagePath - the page the dialog is drawn over
+   * @param selector - which links
+   * @param pathOf - the account-API path a link asks
+   * @returns nothing
+   */
+  static bind(doc: Json, api: (path: string) => Promise<Json>, t: Json,
+              pagePath: string, selector: string,
+              pathOf: (link: Json) => string): void {
     const links = doc && doc.querySelectorAll
-      ? doc.querySelectorAll('a[data-piv-cert]') : [];
+      ? doc.querySelectorAll(selector) : [];
     for (let i = 0; i < links.length; i++) {
       const link = links[i];
       link.addEventListener('click', function (event: Json): void {
         if (event && typeof event.preventDefault === 'function') {
           event.preventDefault();
         }
-        PivCertificateDialog.open(doc, api, t, pagePath,
-          String(link.getAttribute('data-piv-cert') || ''));
+        PivCertificateDialog.openPath(doc, api, t, pagePath, pathOf(link));
       });
     }
   }
@@ -72,8 +98,23 @@ class PivCertificateDialog {
    */
   static open(doc: Json, api: (path: string) => Promise<Json>, t: Json,
               pagePath: string, serial: string): Promise<void> {
-    return Promise.resolve(api('/account-api/tokens/certificate?serial=' +
-                               encodeURIComponent(serial)))
+    return PivCertificateDialog.openPath(doc, api, t, pagePath,
+      '/account-api/tokens/certificate?serial=' + encodeURIComponent(serial));
+  }
+
+  /**
+   * Fetches one certificate's details and draws the dialog over the page.
+   *
+   * @param doc - the document
+   * @param api - the runtime's API call
+   * @param t - the page's translator
+   * @param pagePath - the page the dialog is drawn over
+   * @param path - the account-API path
+   * @returns a promise that settles once the dialog is drawn
+   */
+  static openPath(doc: Json, api: (path: string) => Promise<Json>, t: Json,
+                  pagePath: string, path: string): Promise<void> {
+    return Promise.resolve(api(path))
       .then(function (answer: Json): void {
         // `apiJson` resolves to `{ status, json }`, as the delegate search
         // reads it, and to null when a sign-in began. The dialog reads

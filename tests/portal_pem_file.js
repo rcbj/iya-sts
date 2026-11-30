@@ -324,6 +324,199 @@ async function run(t) {
   t.check(missing.ok === false &&
           /could not be opened/.test(missing.errors[0]),
           'I: no answer is the dialog\'s refusal');
+
+  // J. SSH, OpenPGP and an ML-KEM public key. An OpenSSH box is given one
+  // authorized-key line. An OpenPGP block is put back as the file wrote it.
+  const ed = nodeCrypto.generateKeyPairSync('ed25519');
+  const edPem = ed.publicKey.export({ type: 'spki', format: 'pem' });
+  const edAsKey = PemFile.check(edPem, 'public-key');
+  t.check(edAsKey.ok &&
+          edAsKey.pem.indexOf('-----BEGIN PUBLIC KEY-----') === 0,
+          'J: an Ed25519 subject public key is re-armoured', edAsKey.why);
+  const edLine = PemFile.check(edPem, 'openssh-public');
+  const edRaw = Buffer.from(edPem.replace(/-----[^-]+-----|\s/g, ''),
+                            'base64').subarray(-32);
+  const edBlob = edLine.ok
+    ? Buffer.from(edLine.pem.split(' ')[1], 'base64') : Buffer.alloc(0);
+  t.check(edLine.ok && edLine.pem.indexOf('ssh-ed25519 ') === 0 &&
+          edLine.pem.indexOf('\n') < 0 &&
+          edBlob.subarray(-32).equals(edRaw),
+          'J: the same key is one ssh-ed25519 line carrying its 32 bytes',
+          edLine.pem);
+  const raw = Buffer.alloc(32, 7);
+  const blob = Buffer.concat([
+    Buffer.from([0, 0, 0, 11]), Buffer.from('ssh-ed25519'),
+    Buffer.from([0, 0, 0, 32]), raw
+  ]);
+  const b64 = blob.toString('base64');
+  const armour = b64.match(/.{1,64}/g).join('\n') + '\n';
+  const fromLine = PemFile.check('ssh-ed25519 ' + b64 + ' a comment',
+                                  'openssh-public');
+  t.check(fromLine.ok && fromLine.pem === 'ssh-ed25519 ' + b64,
+          'J: an authorized-key line drops its comment', fromLine.pem);
+  const fromOpenssh = PemFile.check(
+    '-----BEGIN OPENSSH PUBLIC KEY-----\n' + armour +
+    '-----END OPENSSH PUBLIC KEY-----\n', 'openssh-public');
+  t.check(fromOpenssh.ok && fromOpenssh.pem === 'ssh-ed25519 ' + b64,
+          'J: an OpenSSH public-key PEM becomes that line', fromOpenssh.pem);
+  const fromSsh2 = PemFile.check(
+    '---- BEGIN SSH2 PUBLIC KEY ----\nComment: hi\n' + armour +
+    '---- END SSH2 PUBLIC KEY ----\n', 'openssh-public');
+  t.check(fromSsh2.ok && fromSsh2.pem === 'ssh-ed25519 ' + b64,
+          'J: an RFC 4716 public key becomes that line', fromSsh2.why);
+  const rsa = nodeCrypto.generateKeyPairSync('rsa',
+                                              { modulusLength: 2048 });
+  const pkcs1 = rsa.publicKey.export({ type: 'pkcs1', format: 'pem' });
+  const rsaSpki = rsa.publicKey.export({ type: 'spki', format: 'pem' });
+  const fromPkcs1 = PemFile.check(pkcs1, 'openssh-public');
+  const fromRsaSpki = PemFile.check(rsaSpki, 'openssh-public');
+  const jwk = rsa.publicKey.export({ format: 'jwk' });
+  const rsaBody = fromPkcs1.ok
+    ? Buffer.from(fromPkcs1.pem.split(' ')[1], 'base64') : Buffer.alloc(0);
+  const rsaFields = [];
+  for (let at = 0; at + 4 <= rsaBody.length;) {
+    const n = rsaBody.readUInt32BE(at);
+    at += 4;
+    rsaFields.push(rsaBody.subarray(at, at + n));
+    at += n;
+  }
+  const magnitude = function (buf) {
+    log.debug("Entering magnitude().");
+    let i = 0;
+    while (i < buf.length - 1 && buf[i] === 0) {
+      i += 1;
+    }
+    const out = buf.subarray(i).toString('base64').replace(/=+$/, '')
+      .replace(/\+/g, '-').replace(/\//g, '_');
+    log.debug("Leaving magnitude().");
+    return out;
+  };
+  t.check(fromPkcs1.ok && fromRsaSpki.ok &&
+          fromPkcs1.pem === fromRsaSpki.pem &&
+          rsaFields[0] && rsaFields[0].toString() === 'ssh-rsa' &&
+          magnitude(rsaFields[1]) === jwk.e &&
+          magnitude(rsaFields[2]) === jwk.n,
+          'J: PKCS#1 and SPKI RSA become the same ssh-rsa line',
+          fromPkcs1.why + ' / ' + fromRsaSpki.why);
+  const ec = nodeCrypto.generateKeyPairSync('ec',
+                                             { namedCurve: 'prime256v1' });
+  const ecLine = PemFile.check(ec.publicKey.export({ type: 'spki',
+                                                     format: 'pem' }),
+                               'openssh-public');
+  t.check(ecLine.ok && ecLine.pem.indexOf('ecdsa-sha2-nistp256 ') === 0,
+          'J: a P-256 subject public key is ecdsa-sha2-nistp256',
+          ecLine.why || ecLine.pem.slice(0, 48));
+  t.check(/private key/.test(why(keyPem, 'openssh-public')),
+          'J: a private key is refused in the SSH box');
+  t.check(/2 keys/.test(why('ssh-ed25519 ' + b64 + '\nssh-ed25519 ' + b64,
+                            'openssh-public')),
+          'J: two OpenSSH keys are refused');
+  t.check(/base64/.test(why('ssh-ed25519 not!base64', 'openssh-public')),
+          'J: an authorized-key line with bad base64 is refused');
+  t.check(/certificate/.test(why(
+    'ssh-ed25519-cert-v01@openssh.com ' + b64, 'openssh-public')),
+          'J: an SSH certificate is refused in the public-key box');
+  t.check(why(certPem, 'public-key') !== '',
+          'J: a certificate is refused in a subject-public-key box');
+  const armor = Buffer.from('hello openpgp key').toString('base64');
+  const pgp = '-----BEGIN PGP PUBLIC KEY BLOCK-----\n' +
+    'Version: GnuPG v2\n\n' + armor + '\n=abcd\n' +
+    '-----END PGP PUBLIC KEY BLOCK-----\n';
+  const pgpOk = PemFile.check(pgp, 'openpgp-public');
+  t.check(pgpOk.ok && pgpOk.pem.indexOf('Version: GnuPG v2') >= 0 &&
+          pgpOk.pem.indexOf('=abcd') >= 0 && pgpOk.pem.indexOf(armor) >= 0,
+          'J: an OpenPGP public key keeps its header and checksum',
+          pgpOk.why);
+  const clearsign = '-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA256\n\n' +
+    'hello: world\n-----BEGIN PGP SIGNATURE-----\n\n' + armor +
+    '\n=abcd\n-----END PGP SIGNATURE-----\n';
+  const signedOk = PemFile.check(clearsign, 'openpgp-signed');
+  t.check(signedOk.ok && signedOk.pem.indexOf('hello: world') >= 0,
+          'J: a clearsign is accepted whole', signedOk.why);
+  t.check(why(clearsign, 'openpgp-public') !== '',
+          'J: a clearsign is refused in the public-key box');
+  t.check(/private key/.test(why(
+    '-----BEGIN PGP PRIVATE KEY BLOCK-----\n\n' + armor +
+    '\n-----END PGP PRIVATE KEY BLOCK-----\n', 'openpgp-public')),
+          'J: an OpenPGP private key is refused');
+  box.value = '';
+  note.textContent = '';
+  const sshInput = element({ 'data-pem-file': 'box',
+                             'data-pem-note': 'note',
+                             'data-pem-kind': 'openssh-public' });
+  sshInput.files = [{ name: 'id.pub', size: edPem.length,
+                      text: function () {
+                        return Promise.resolve(edPem);
+                      } }];
+  await PemFile.read(doc, sshInput, t9);
+  t.check(box.value.indexOf('ssh-ed25519 ') === 0 &&
+          /portalTokens\.file\.read/.test(note.textContent) &&
+          !/fileRead/.test(note.textContent),
+          'J: an OpenSSH file says it was put in the box',
+          note.textContent);
+
+  // The S/MIME details door: the caller's certificate, or a 404 when the
+  // entry has none that can receive now.
+  const { AccountOpenPgp } = require('../portal/account_openpgp');
+  const pgpSent = [];
+  const pgpCtx = {
+    BASE: '/account-api',
+    json: function (res, status, body) {
+      pgpSent.push({ status: status, body: body });
+      return body;
+    },
+    refuse: function (res, status, code, sentence) {
+      pgpSent.push({ status: status, code: code, sentence: sentence });
+      return null;
+    }
+  };
+  const pgpDeps = {
+    log: log,
+    openpgpKeys: { smimePemOf: function () {
+      return '-----BEGIN CERTIFICATE-----\nQQ==\n-----END CERTIFICATE-----\n';
+    } },
+    ownDetailsView: function (pem) {
+      return Promise.resolve({ ok: true, pem: pem });
+    }
+  };
+  const accountPgp = new AccountOpenPgp(pgpDeps);
+  await accountPgp.certificateDetails(pgpCtx, {}, { username: 'erin' });
+  t.check(pgpSent[0] && pgpSent[0].status === 200 && pgpSent[0].body.ok &&
+          /BEGIN CERTIFICATE/.test(pgpSent[0].body.pem),
+          'J: the caller\'s S/MIME certificate is described',
+          JSON.stringify(pgpSent[0]));
+  pgpDeps.openpgpKeys.smimePemOf = function () {
+    return '';
+  };
+  await accountPgp.certificateDetails(pgpCtx, {}, { username: 'erin' });
+  t.check(pgpSent[1] && pgpSent[1].status === 404 &&
+          pgpSent[1].code === 'STS-ACCOUNT-0027',
+          'J: no S/MIME certificate is a 404', JSON.stringify(pgpSent[1]));
+  pgpDeps.openpgpKeys.smimePemOf = function () {
+    return 'PEM';
+  };
+  pgpDeps.ownDetailsView = function () {
+    return Promise.resolve({ ok: false });
+  };
+  await accountPgp.certificateDetails(pgpCtx, {}, { username: 'erin' });
+  t.check(pgpSent[2] && pgpSent[2].status === 500 &&
+          pgpSent[2].code === 'STS-ACCOUNT-0025',
+          'J: a certificate that cannot be described is a 500',
+          JSON.stringify(pgpSent[2]));
+  pgpDeps.openpgpKeys.smimePemOf = function () {
+    throw new Error('directory down');
+  };
+  await accountPgp.certificateDetails(pgpCtx, {}, { username: 'erin' });
+  t.check(pgpSent[3] && pgpSent[3].status === 500 &&
+          pgpSent[3].code === 'STS-ACCOUNT-0025',
+          'J: a directory read that throws is a 500',
+          JSON.stringify(pgpSent[3]));
+  const ops = accountPgp.accountOperations(pgpCtx);
+  t.check(ops.some(function (op) {
+    return op.method === 'GET' && op.access === 'person' &&
+      op.operationId === 'getSmimeCertificate' &&
+      op.path === '/account-api/openpgp/certificate';
+  }), 'J: the details door is a person-scoped GET');
   log.debug("Leaving run().");
 }
 

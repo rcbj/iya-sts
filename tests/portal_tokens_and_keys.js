@@ -124,6 +124,47 @@ module.exports = {
             issued.indexOf('ssh-ed25519-cert-v01@openssh.com AAAA') >= 0 &&
             html.indexOf('id="ssh-issued"') < 0,
             '4. an issued certificate is shown once, from the answer');
+    t.check(/<table class="sshcerts">/.test(html) &&
+            /<th class="serial">/.test(html) &&
+            /class="piv-cert-open" data-ssh-cert="/.test(html) &&
+            /&quot;serialHex&quot;:&quot;0a&quot;/.test(html),
+            '4. the serial opens the certificate, in a wide column');
+    t.check(html.indexOf('portalTokens.tk.ssh.hardware') < 0,
+            '4. a key that is not on hardware does not say so');
+    const sshFile = /<input type="file" id="ssh-key-file"[^>]*>/.exec(html);
+    t.check(!!sshFile && /accept="\.pub,\.txt"/.test(sshFile[0]) &&
+            /data-pem-kind="openssh-public"/.test(sshFile[0]) &&
+            !/\sname="/.test(sshFile[0]) &&
+            /id="ssh-key"[^>]*spellcheck="false"/.test(html),
+            '4. the public key box has a file chooser and sends no file',
+            sshFile && sshFile[0]);
+    t.check(html.indexOf('ssh-issued-download') < 0 &&
+            /id="ssh-issued-download" download="ssh-user-cert\.pub" href="data:text\/plain/
+              .test(issued) && issued.indexOf('ssh-issued-pqc-download') < 0,
+            '4. the certificate just issued is a text download, and only ' +
+            'then');
+    const pqcIssued = Page.render(Object.assign({}, view, { sshAnswer: {
+      ok: true, certificate: 'ssh-ed25519-cert-v01@openssh.com AAAA',
+      pqcCertificate: 'ssh-mldsa-65-cert-v01@openssh.com BBBB' } }), ctx);
+    t.check(/id="ssh-issued-pqc-download" download="ssh-user-cert-pqc\.pub"/
+              .test(pqcIssued),
+            '4. a post-quantum sibling has its own download');
+    const SshDialog = require('../portal/web_ssh_certificate');
+    const dialog = SshDialog.html(T, {
+      serialHex: '0a', keyType: 'ssh-ed25519', keyFingerprint: 'SHA256:x',
+      principals: ['erin'], issuedAt: '2026-11-23T00:00:00Z',
+      notAfter: '2026-11-23T00:05:00Z', authority: 'classical',
+      hardwareBound: true, revoked: true,
+      revokedAt: '2026-11-23T00:01:00Z' });
+    const plain = SshDialog.html(T, {
+      serialHex: '0a', keyType: 'ssh-ed25519', hardwareBound: false,
+      revoked: false });
+    t.check(/id="ssh-certificate-details"/.test(dialog) &&
+            /portalTokens\.tk\.ssh\.hardware/.test(dialog) &&
+            /portalTokens\.tk\.ssh\.revoked/.test(dialog) &&
+            plain.indexOf('portalTokens.tk.ssh.hardware') < 0 &&
+            plain.indexOf('portalTokens.tk.ssh.revoked') < 0,
+            '4. the dialog shows hardware and revocation only when set');
     const refused = Page.render(Object.assign({}, view, {
       ssh: { ok: false, refused: true } }), ctx);
     t.check(refused.indexOf('portalTokens.tk.unavailable') >= 0,
@@ -162,6 +203,61 @@ module.exports = {
             '6. Security keys and OpenPGP are not pages; a bookmark of ' +
             'either opens its tab, and Authenticator app stays',
             JSON.stringify({ nav: nav, moved: PortalRuntime.MOVED }));
+
+    t.log.info('=== 7. OpenPGP and S/MIME ===');
+    const OpenPgp = require('../portal/web_openpgp');
+    const pem = '-----BEGIN CERTIFICATE-----\nQQ==\n' +
+      '-----END CERTIFICATE-----\n';
+    const og = OpenPgp.render({
+      key: null, mail: 'erin@example.org',
+      challenge: { text: 'CHALLENGE', expiresAt: '2026-11-30T00:00:00Z' },
+      mailEncryption: { choice: 'smime', openpgpUsable: false,
+        smimeUsable: true,
+        smimeCertificate: { subject: 'CN=erin', serial: '0abc', pem: pem } },
+      smimeKemChallenge: { algorithm: 'ML-KEM-768', cipherText: 'AAAA',
+                           expiresAt: '2026-11-30T00:00:00Z' }
+    }, { t: T });
+    const kinds = {
+      'openpgp-key': 'openpgp-public',
+      'openpgp-signed': 'openpgp-signed',
+      'openpgp-smime-cert': 'certificate',
+      'openpgp-kem-key': 'public-key'
+    };
+    t.check(Object.keys(kinds).every(function (box) {
+      return new RegExp('<div class="pem-row"><textarea id="' + box +
+                        '"[^>]*></textarea><span class="pem-file">').test(og) &&
+        new RegExp('data-pem-file="' + box + '" data-pem-kind="' +
+                   kinds[box] + '"').test(og);
+    }) && !/data-pem-file="openpgp-kem-secret"/.test(og) &&
+            /id="openpgp-kem-secret" name="secret"/.test(og),
+            '7. each box a person fills has a chooser; the secret does not');
+    const chosen = og.match(/<input type="file"[^>]*>/g) || [];
+    t.check(chosen.length >= 4 && chosen.every(function (one) {
+      return !/\sname="/.test(one);
+    }), '7. no chooser has a name', String(chosen.length));
+    const chalAt = og.indexOf('id="openpgp-challenge"');
+    const howAt = og.indexOf('portalOpenpgp.register.howTo');
+    const gpgAt = og.indexOf('gpg --clearsign');
+    const ctAt = og.indexOf('id="openpgp-kem-ciphertext"');
+    const pkeyAt = og.indexOf('openssl pkeyutl');
+    const genAt = og.indexOf('openssl genpkey');
+    const kemHow = og.indexOf('portalOpenpgp.kem.howTo');
+    t.check(chalAt >= 0 && howAt > chalAt && gpgAt > howAt &&
+            ctAt >= 0 && pkeyAt > ctAt && genAt > kemHow &&
+            !/<details[^>]* open/.test(og),
+            '7. the gpg and openssl recipes fold away; the challenge and ' +
+            'the ciphertext stay visible');
+    t.check(/<table class="smimecerts" id="openpgp-smime">/.test(og) &&
+            /data-cert-href="\/account-api\/openpgp\/certificate"/.test(og) &&
+            /id="openpgp-smime-download" download="smime\.pem" href="data:application\/x-pem-file/
+              .test(og) && og.indexOf('CN=erin') >= 0,
+            '7. the S/MIME certificate is a row, a details link and a ' +
+            'download');
+    const noSmime = OpenPgp.render({ key: null, mailEncryption: {} },
+                                   { t: T });
+    t.check(/<p id="openpgp-smime">/.test(noSmime) &&
+            noSmime.indexOf('smimecerts') < 0,
+            '7. no S/MIME certificate stays a sentence');
     log.debug('Leaving run().');
   }
 };

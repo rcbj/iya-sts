@@ -370,8 +370,10 @@ const STYLE_AS_WRITTEN =
   // THE PIV CERTIFICATES TABLE (#2302): the slot is two characters and takes
   // only its width; the serial, 32 hex digits, takes the room and may break.
   'table.pivcerts .slot{width:1%;white-space:nowrap}' +
-  'table.pivcerts .serial{width:34%}' +
-  'table.pivcerts .serial code{word-break:break-all}' +
+  'table.pivcerts .serial,table.sshcerts .serial,' +
+  'table.smimecerts .serial{width:34%}' +
+  'table.pivcerts .serial code,table.sshcerts .serial code,' +
+  'table.smimecerts .serial code{word-break:break-all}' +
   'ol.steps{margin:6px 0 0 1.2em;padding:0;font-size:.9em}' +
   'ol.steps li{margin:0 0 4px}' +
   '.state-valid{color:#1b7a3a;font-weight:600}' +

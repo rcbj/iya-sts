@@ -2122,6 +2122,23 @@ the chain is text: it is not on the person's entry, so the door would
 answer it 404. `STS-ACCOUNT-0026` is a serial they do not hold,
 `STS-ACCOUNT-0025` a certificate that cannot be described.
 
+The SSH and OpenPGP tabs use that chooser for every box a person fills.
+An OpenSSH public key file becomes one authorized-key line in the
+browser, because the issuer takes a line and refuses PEM; an OpenPGP
+public key and a clearsign go back into the box as the file wrote them,
+checksum included; an ML-KEM public key is a subject public key. A
+certificate the service already holds is a download: the SSH certificate
+just issued (`ssh-user-cert.pub`, and `ssh-user-cert-pqc.pub` when a
+post-quantum sibling was issued) and the S/MIME certificate
+(`smime.pem`). The SSH list opens a dialog from the row
+(`web_ssh_certificate.ts`); that list does not carry the OpenSSH line.
+The S/MIME subject asks `GET /account-api/openpgp/certificate` for the
+same details view. `STS-ACCOUNT-0027` is an entry with no S/MIME
+certificate that can receive now, and `STS-ACCOUNT-0025` one that cannot
+be described. The `gpg` and `openssl` recipes fold into
+`<details class="piv-howto">`, shut by default. The challenge and the
+ciphertext stay on the page.
+
 ## `/portal/tokens`: A PERSON'S SECURITY KEYS AND SMART CARDS (#1955 P1, 2026-11-20)
 
 **#2308 took this page out of the column.** The cards are the Hardware

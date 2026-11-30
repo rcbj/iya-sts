@@ -37,6 +37,7 @@
 "piv.file": "Oder eine Datei wählen:",
 "piv.fileRead": "{name} ist ein gültiges PEM und wurde in das Feld übernommen.",
 "piv.fileRefused": "{name} wurde nicht übernommen: {why}.",
+  "file.read": "{name} wurde in das Feld übernommen.",
 "piv.required": "Dieser Dienst verlangt die Attestierung für diese Profile.",
 "piv.optional": "Die Attestierung ist optional; ohne sie wird das Zertifikat ausgestellt, begründet aber keinen Hardware-Nachweis.",
 "piv.button": "Zertifikat ausstellen",
@@ -91,5 +92,11 @@
   "tk.ssh.issue": "Zertifikat ausstellen",
   "tk.ssh.issuedHeading": "Ihr neues SSH-Zertifikat",
   "tk.ssh.issuedWhat": "Speichern Sie es neben Ihrem öffentlichen Schlüssel, unter demselben Namen mit der Endung -cert.pub. Es wird nur jetzt angezeigt.",
+  "tk.ssh.save": "Zertifikat speichern",
+  "tk.ssh.savePqc": "Post-Quanten-Zertifikat speichern",
+  "tk.ssh.details": "SSH-Benutzerzertifikat",
+  "tk.ssh.fingerprint": "Fingerabdruck",
+  "tk.ssh.issued": "Ausgestellt",
+  "tk.ssh.authority": "Zertifizierungsstelle",
   "tk.ssh.pqcWhat": "Das daneben ausgestellte Post-Quanten-Zertifikat, für einen Server, der ssh-mldsa-65 prüft:"
 }

@@ -72,6 +72,7 @@ import DelegatePages = require('./web_delegate');
 import PhotoPicker = require('./web_photo');
 import PemFile = require('./web_pem_file');
 import PivCertificateDialog = require('./web_piv_certificate');
+import SshCertificateDialog = require('./web_ssh_certificate');
 import WebAccounts = require('../common/web_accounts');
 import WebClipboard = require('../common/web_clipboard');
 import WebPageState = require('../common/web_page_state');
@@ -1817,6 +1818,8 @@ class PortalRuntime extends SpaClient {
       return self.apiJson('GET', path);
     }, this.t, String((this.env.location && this.env.location.pathname) ||
                       '/portal/tokens-and-keys'));
+    // An SSH user certificate is not X.509. Its dialog reads the row.
+    SshCertificateDialog.wire(doc, this.t);
     // `/portal/delegate`'s search (2026-10-20): asked through this
     // runtime's own token, its answers drawn in place.
     DelegatePages.wire(doc, this.env.window || {}, function (path: string) {

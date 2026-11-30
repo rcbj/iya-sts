@@ -37,6 +37,7 @@
 "piv.file": "أو اختر ملفًا:",
 "piv.fileRead": "{name} ملف PEM صالح وقد وُضع في المربع.",
 "piv.fileRefused": "لم يُستخدم {name}: {why}.",
+  "file.read": "وُضع {name} في المربع.",
 "piv.required": "تشترط هذه الخدمة الإثبات لملفات التعريف هذه.",
 "piv.optional": "الإثبات اختياري؛ ومن دونه تُصدَر الشهادة لكنها لا تكتسب أي ادعاء عتادي.",
 "piv.button": "إصدار الشهادة",
@@ -91,5 +92,11 @@
   "tk.ssh.issue": "إصدار الشهادة",
   "tk.ssh.issuedHeading": "شهادة SSH الجديدة الخاصة بك",
   "tk.ssh.issuedWhat": "احفظها بجانب مفتاحك العام بالاسم نفسه منتهيًا بـ -cert.pub. تُعرض الآن فقط.",
+  "tk.ssh.save": "احفظ الشهادة",
+  "tk.ssh.savePqc": "احفظ الشهادة ما بعد الكمية",
+  "tk.ssh.details": "شهادة مستخدم SSH",
+  "tk.ssh.fingerprint": "البصمة",
+  "tk.ssh.issued": "أُصدرت",
+  "tk.ssh.authority": "جهة إصدار الشهادات",
   "tk.ssh.pqcWhat": "الشهادة ما بعد الكمية الصادرة بجانبها، لخادم يتحقق من ssh-mldsa-65:"
 }

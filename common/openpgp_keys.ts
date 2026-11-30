@@ -598,7 +598,8 @@ class OpenPgpKeys {
                           OpenPgpKeys.keyNames(info, p.mail)),
         smimeUsable: !!(smime && smime.ok),
         smimeCertificate: smime && smime.ok
-          ? { subject: String(smime.subject), serial: String(smime.serial) }
+          ? { subject: String(smime.subject), serial: String(smime.serial),
+              pem: OpenPgpKeys.certificatePem(smime.der) }
           : null,
         smimeProblem: smime && !smime.ok ? String(smime.error) : ''
       },
@@ -606,6 +607,46 @@ class OpenPgpKeys {
     };
     log.debug("Leaving OpenPgpKeys.view().");
     return out;
+  }
+
+  /**
+   * The PEM of the S/MIME certificate mail to this person is encrypted to,
+   * or '' when the entry has none that can receive now.
+   *
+   * @param username - the person
+   * @returns the PEM
+   */
+  smimePemOf(username: string): string {
+    const { log } = this.deps;
+    log.debug("Entering OpenPgpKeys.smimePemOf().");
+    const p = this.person(username);
+    const smime = p && p.smime.length
+      ? this.deps.crypto.smimeRecipientCertificate(p.smime,
+                                                   new Date(this.deps.now()))
+      : null;
+    const pem = smime && smime.ok
+      ? OpenPgpKeys.certificatePem(smime.der) : '';
+    log.debug("Leaving OpenPgpKeys.smimePemOf()." + (pem ? '' : ' None.'));
+    return pem;
+  }
+
+  /**
+   * A certificate's DER as PEM.
+   *
+   * @param der - the DER
+   * @returns the PEM, or '' when there is none
+   */
+  static certificatePem(der: Json): string {
+    helpers.log.debug("Entering OpenPgpKeys.certificatePem().");
+    const buf = Buffer.isBuffer(der) ? der
+      : (der ? Buffer.from(der) : Buffer.alloc(0));
+    const lines = buf.length ? (buf.toString('base64').match(/.{1,64}/g) ||
+                                []) : [];
+    const pem = lines.length
+      ? '-----BEGIN CERTIFICATE-----\n' + lines.join('\n') +
+        '\n-----END CERTIFICATE-----\n' : '';
+    helpers.log.debug("Leaving OpenPgpKeys.certificatePem().");
+    return pem;
   }
 
   /**
@@ -2209,6 +2250,7 @@ export = {
   issueSmimeKemChallenge: slot.forward('issueSmimeKemChallenge'),
   issueSmimeKemCertificate: slot.forward('issueSmimeKemCertificate'),
   smimeKemChallengeOf: slot.forward('smimeKemChallengeOf'),
+  smimePemOf: slot.forward('smimePemOf'),
   register: slot.forward('register'),
   removeKey: slot.forward('removeKey'),
   setPublication: slot.forward('setPublication'),

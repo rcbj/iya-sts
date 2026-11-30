@@ -37,6 +37,7 @@
 "piv.file": "或選擇檔案：",
 "piv.fileRead": "{name} 是有效的 PEM，已放入文字方塊。",
 "piv.fileRefused": "未使用 {name}：{why}。",
+  "file.read": "已將 {name} 放入欄位。",
 "piv.required": "本服務要求這些設定檔提供證明。",
 "piv.optional": "證明為選用；沒有證明，憑證仍會簽發，但不會取得硬體宣告。",
 "piv.button": "簽發憑證",
@@ -91,5 +92,11 @@
   "tk.ssh.issue": "簽發憑證",
   "tk.ssh.issuedHeading": "您的新 SSH 憑證",
   "tk.ssh.issuedWhat": "將其存放在公開金鑰旁，名稱相同並以 -cert.pub 結尾。它只在此時顯示。",
+  "tk.ssh.save": "儲存憑證",
+  "tk.ssh.savePqc": "儲存後量子憑證",
+  "tk.ssh.details": "SSH 使用者憑證",
+  "tk.ssh.fingerprint": "指紋",
+  "tk.ssh.issued": "簽發時間",
+  "tk.ssh.authority": "憑證頒發機構",
   "tk.ssh.pqcWhat": "同時簽發的後量子憑證，供驗證 ssh-mldsa-65 的伺服器使用："
 }

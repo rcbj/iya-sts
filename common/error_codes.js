@@ -30993,6 +30993,11 @@ const CODES = [
       '(#2302) whose serial is not one of the PIV certificates on their own ' +
       'entry. Nobody else\'s certificate is described.',
     spec: 'HTTP 404 { ok: false, errors }' },
+  { code: 'STS-ACCOUNT-0027',
+    summary: 'A person asked the portal for the details of their S/MIME ' +
+      'certificate, and their entry has none that can receive mail now. ' +
+      'Nobody else\'s certificate is described.',
+    spec: 'HTTP 404 { ok: false, errors }' },
   { code: 'STS-LOGOUT-0001',
     summary: 'A sign-out named somebody other than the caller while naming ' +
       'another person is closed (logout.anyUser off, or product ' +

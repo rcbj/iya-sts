@@ -37,6 +37,7 @@
 "piv.file": "O pumili ng file:",
 "piv.fileRead": "Ang {name} ay isang wastong PEM at inilagay sa kahon.",
 "piv.fileRefused": "Hindi ginamit ang {name}: {why}.",
+  "file.read": "Inilagay sa kahon ang {name}.",
 "piv.required": "Hinihingi ng serbisyong ito ang attestation para sa mga profile na ito.",
 "piv.optional": "Opsyonal ang attestation; kung wala ito, inilalabas ang sertipiko pero hindi ito nagkakaroon ng hardware claim.",
 "piv.button": "Ilabas ang sertipiko",
@@ -91,5 +92,11 @@
   "tk.ssh.issue": "Maglabas ng certificate",
   "tk.ssh.issuedHeading": "Ang iyong bagong SSH certificate",
   "tk.ssh.issuedWhat": "I-save ito sa tabi ng iyong public key, sa parehong pangalan na nagtatapos sa -cert.pub. Ngayon lang ito ipapakita.",
+  "tk.ssh.save": "I-save ang certificate",
+  "tk.ssh.savePqc": "I-save ang post-quantum certificate",
+  "tk.ssh.details": "Sertipiko ng user ng SSH",
+  "tk.ssh.fingerprint": "Fingerprint",
+  "tk.ssh.issued": "Inilabas",
+  "tk.ssh.authority": "Awtoridad ng sertipiko",
   "tk.ssh.pqcWhat": "Ang post-quantum certificate na inilabas sa tabi nito, para sa server na nagve-verify ng ssh-mldsa-65:"
 }

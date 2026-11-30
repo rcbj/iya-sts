@@ -64,20 +64,39 @@ class TokensPages {
   };
 
   /**
-   * A file chooser for one PEM box (#2294): the file is read and checked in
-   * the browser by `web_pem_file.ts` and put in the box only when it is a
-   * PEM `kind`; it has no name, so the form never sends it.
+   * The file types a chooser offers, by the kind of box.
+   *
+   * @param kind - what the box takes
+   * @returns the `accept` attribute
+   */
+  static acceptFor(kind: string): string {
+    if (kind === 'openssh-public') {
+      return '.pub,.txt';
+    }
+    if (kind === 'openpgp-public' || kind === 'openpgp-signed') {
+      return '.asc,.gpg,.txt';
+    }
+    if (kind === 'public-key') {
+      return '.pem,.pub,.txt';
+    }
+    return '.pem,.crt,.cer,.csr,.req,.txt';
+  }
+
+  /**
+   * A file chooser for one box (#2294): the file is read and checked in
+   * the browser by `web_pem_file.ts` and put in the box only when it is
+   * what `kind` takes; it has no name, so the form never sends it.
    *
    * @param box - the text box's id
-   * @param kind - `certificate` or `request`
+   * @param kind - what the box takes
    * @param t - the translator
    * @returns the HTML
    */
   static fileChooser(box: string, kind: string, t: Json): string {
     return '<span class="pem-file"><label class="file" for="' + box +
       '-file">' + t.html('portalTokens.piv.file') + '</label>' +
-      '<input type="file" id="' + box + '-file" ' +
-      'accept=".pem,.crt,.cer,.csr,.req,.txt" data-pem-file="' + box +
+      '<input type="file" id="' + box + '-file" accept="' +
+      TokensPages.acceptFor(kind) + '" data-pem-file="' + box +
       '" data-pem-kind="' + kind + '" data-pem-note="' + box +
       '-note"></span>';
   }
@@ -88,16 +107,29 @@ class TokensPages {
    *
    * @param box - the text box's id
    * @param name - the form field it sends
-   * @param kind - `certificate` or `request`
+   * @param kind - what the box takes
    * @param label - the box's label, already HTML
    * @param t - the translator
+   * @param opts - `rows`, `required`, `spellcheck`, `placeholder`
    * @returns the HTML
    */
   static pemField(box: string, name: string, kind: string, label: string,
-                  t: Json): string {
+                  t: Json, opts?: Json): string {
+    const o = opts || {};
+    let attrs = ' rows="' + String(o.rows || 6) + '"';
+    if (o.required) {
+      attrs += ' required';
+    }
+    if (o.spellcheck === false) {
+      attrs += ' spellcheck="false"';
+    }
+    if (o.placeholder) {
+      attrs += ' placeholder="' + kit.esc(String(o.placeholder)) + '"';
+    }
     return '<label for="' + box + '">' + label + '</label>' +
       '<div class="pem-row"><textarea id="' + box + '" name="' + name +
-      '" rows="6"></textarea>' + TokensPages.fileChooser(box, kind, t) +
+      '"' + attrs + '></textarea>' +
+      TokensPages.fileChooser(box, kind, t) +
       '</div><p class="note" id="' + box + '-note" role="status" ' +
       'aria-live="polite"></p>';
   }

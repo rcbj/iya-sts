@@ -37,6 +37,7 @@
 "piv.file": "或选择文件：",
 "piv.fileRead": "{name} 是有效的 PEM，已放入文本框。",
 "piv.fileRefused": "未使用 {name}：{why}。",
+  "file.read": "已将 {name} 放入框中。",
 "piv.required": "本服务要求这些配置文件提供证明。",
 "piv.optional": "证明是可选的；没有证明，证书仍会签发，但不会获得硬件声明。",
 "piv.button": "签发证书",
@@ -91,5 +92,11 @@
   "tk.ssh.issue": "签发证书",
   "tk.ssh.issuedHeading": "您的新 SSH 证书",
   "tk.ssh.issuedWhat": "将其保存在公钥旁边，名称相同并以 -cert.pub 结尾。它只在此时显示。",
+  "tk.ssh.save": "保存证书",
+  "tk.ssh.savePqc": "保存后量子证书",
+  "tk.ssh.details": "SSH 用户证书",
+  "tk.ssh.fingerprint": "指纹",
+  "tk.ssh.issued": "签发时间",
+  "tk.ssh.authority": "证书颁发机构",
   "tk.ssh.pqcWhat": "同时签发的后量子证书，供验证 ssh-mldsa-65 的服务器使用："
 }
