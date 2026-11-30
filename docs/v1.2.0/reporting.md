@@ -12,7 +12,10 @@ PostgreSQL or to an operator's attribute-source database.
 
 Open `/report` — the front page links to it — and sign in. The browser uses the public client
 `sts-report` (PKCE S256, a DPoP-bound token, `resource` this realm's
-`/report-api`). `sts-report` holds delegated permission grants of
+`/report-api`). The first request asks for `openid`, `profile`, and
+`report:read`. A refresh token from that grant lasts for the sign-on
+session. `report:use` and `report:admin` are asked only when a write needs
+them. `sts-report` holds delegated permission grants of
 `report:use` and
 `report:admin`, the two permissions the `sts-report-api` application defines
 (`urn:sts:report-api:report:use` and `…:report:admin`), the same way the

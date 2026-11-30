@@ -1014,7 +1014,7 @@ class ConsoleRuntime extends SpaClient {
 
   /**
    * Calls the management API at an absolute URL — `api()`'s work, and what
-   * the explorer's `window.stsConsoleFetch` reaches.
+   * the explorer element's `stsConsoleFetch` reaches.
    *
    * @param method - the method
    * @param target - the absolute URL
@@ -1704,6 +1704,20 @@ class ConsoleRuntime extends SpaClient {
       const src = named[i].getAttribute('data-script');
       if (!src || !/^\/admin\//.test(src)) {
         continue;
+      }
+      const holder = named[i];
+      if (holder.hasAttribute &&
+          holder.hasAttribute('data-console-fetch')) {
+        const runtime = this;
+        Object.defineProperty(holder, 'stsConsoleFetch', {
+          value: function (method: string, called: string, body: Json) {
+            return runtime.send(String(method || 'GET'),
+              runtime.apiOrigin() + String(called), body);
+          },
+          writable: false,
+          configurable: false,
+          enumerable: false
+        });
       }
       const script = doc.createElement('script');
       script.src = this.prefix + src;
@@ -4128,12 +4142,6 @@ class ConsoleRuntime extends SpaClient {
       }
     });
     if (this.env.window) {
-      // THE EXPLORER'S WAY TO CALL (`admin_api_explorer.js`): this
-      // runtime's token and a proof by its key, for a path on this origin.
-      this.env.window.stsConsoleFetch = function (method, path, body) {
-        return self.send(String(method || 'GET'),
-                         self.apiOrigin() + String(path), body);
-      };
       this.env.window.addEventListener('hashchange', function () {
         self.markOpenTabs();
         self.redrawTrail();

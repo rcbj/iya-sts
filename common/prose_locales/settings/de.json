@@ -2011,6 +2011,14 @@
     "en": "0956d2f97d1df86a",
     "text": "der Schlüsselverschlüsselungsschlüssel wird einmal gelesen, beim Start, bevor die Signierschlüssel entschlüsselt werden"
   },
+  "keys.kekMaxAgeDays|label": {
+    "en": "70e28f648e70a379",
+    "text": "Einen Schlüsselverschlüsselungsschlüssel eines Schlüsselverwaltungsdienstes rotieren nach (Tagen)"
+  },
+  "keys.kekMaxAgeDays|description": {
+    "en": "2c68f16609c35aa2",
+    "text": "Wie lange der aktuelle Schlüsselverschlüsselungsschlüssel in Gebrauch sein darf, bevor der tägliche Auftrag keys.kek-age ihn rotiert. 0, der Vorgabewert, überlässt diese Rotation Ihnen: dem Auftrag keys.kek-rotate-now oder einem neuen Schlüssel in keys.kek* und dem alten in keys.previousKek*. Über 0 wird ein Schlüssel in einem Schlüsselverwaltungsdienst, der rotate anbietet, rotiert, sobald dieser Prozess ihn so viele Tage gesehen hat. Ein in den Prozess gelesener Schlüssel und ein PKCS#11-Schlüssel werden nicht rotiert; der Auftrag protokolliert STS-KEYS-0219 und lässt den Schlüssel. Das erste Sehen eines Schlüssels startet die Uhr, und eine gelungene Rotation startet sie neu."
+  },
   "secrets.allowLocalSecrets|label": {
     "en": "b746acd0225ed6a2",
     "text": "Lokale Backend-Geheimnisse im Produktmodus zulassen"
@@ -8295,6 +8303,14 @@
     "en": "e84f5b7fb37b2727",
     "text": "Wie groß das Verzeichnis werden darf. Eine Obergrenze, kein Ziel: Einträge entstehen für jeden, der sich hier über irgendein Protokoll authentifiziert. Gezählt über jeden Vertrauensbereich, den dieser Prozess hält; in einem Request-Worker mit ldap.workerDirectory=postgres-lru stattdessen über die Zeilen des Vertrauensbereichs im Persistenzspeicher."
   },
+  "ldap.maxCertificatesPerEntry|label": {
+    "en": "8484a8c80a0e9ce0",
+    "text": "Auf einem Eintrag gespeicherte Zertifikate"
+  },
+  "ldap.maxCertificatesPerEntry|description": {
+    "en": "2325dddbc2fbbfc7",
+    "text": "Wie viele userCertificate-Werte ein Eintrag tragen darf, beide Schreibweisen aus RFC 4522 gezählt. Das nächste Zertifikat wird abgelehnt (STS-LDAP-0228) und der Eintrag bleibt unverändert; nichts bereits Gespeichertes wird entfernt. Ein bereits gespeicherter Digest bleibt ohne Wirkung. 8 liegt über dem einen oder zwei, die eine gewöhnliche Person oder Anwendung trägt."
+  },
   "ldap.workerDirectory|label": {
     "en": "d0f2a4d1725d58e0",
     "text": "Verzeichnis im Arbeitsspeicher oder als Fenster"
@@ -9850,6 +9866,14 @@
   "risk.supersededRetentionDays|description": {
     "en": "eb3e5a808a213bc0",
     "text": "Wie lange die Zeilen einer abgelösten Datensatzversion für einen Rollback behalten werden, bevor der Job risk.retention sie löscht; die eigene Zeile der Version bleibt als Nachweis. 30 ist die Lizenzgrenze von GeoLite2 — seine EULA verlangt, dass eine Datenbank innerhalb von 30 Tagen nach einer neueren Veröffentlichung gelöscht wird —, und kein Anbieter, den dieser Dienst kennt, verlangt weniger."
+  },
+  "risk.maxVersionsKept|label": {
+    "en": "492c4422c72a86c7",
+    "text": "Behaltene Datensatzversionen"
+  },
+  "risk.maxVersionsKept|description": {
+    "en": "0bca658dbb8594b7",
+    "text": "Wie viele Versionen eines Datensatzes neben dem Tagesauftrag behalten werden: die aktive, abgelöste (die vorherige der Rücknahme) und zur Aktivierung bereite. Die älteste abgelöste Version fällt zuerst, dann die älteste bereite, bis die Zahl innerhalb dieser Grenze liegt. Ein Upload wird weiter angenommen — ihn abzulehnen würde die Aktualisierung blockieren. Ladende, abgelehnte und gelöschte Zeilen zählen nicht. 2 behält die aktive Version und die, zu der die Rücknahme zurückkehrt. 8 deckt eine monatliche Geolokalisierung innerhalb des 30-Tage-Lizenzfensters und etwa eine Woche einer täglichen Liste."
   },
   "risk.geoStaleAfterDays|label": {
     "en": "b787142cb5f3f4db",

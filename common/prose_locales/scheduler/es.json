@@ -231,6 +231,14 @@
     "en": "292c187290e7f89f",
     "text": "Reemplaza las claves de cifrado de los objetos de solicitud, la clave de cifrado de solicitudes de OpenID4VCI y las claves de descifrado KEM en cuanto tienen keys.encryptionKeyRotationIntervalDays. La clave nueva se publica de inmediato; la que reemplaza sigue descifrando durante keys.encryptionKeyOverlapDays."
   },
+  "sched.jobs.keys.kek-age.title": {
+    "en": "7b9468a8d49fc8cd",
+    "text": "Antigüedad de la clave de cifrado de claves"
+  },
+  "sched.jobs.keys.kek-age.describe": {
+    "en": "c080a368ec931111",
+    "text": "Rota una clave de cifrado de claves de un servicio de gestión de claves una vez que este servicio la ha visto durante keys.kekMaxAgeDays. Cero deja la rotación a un operador. Una clave leída en el proceso, y una clave PKCS#11, se dejan y la ejecución queda registrada."
+  },
   "sched.jobs.keys.kek-rotate-now.title": {
     "en": "56ce4e44eba4fdbf",
     "text": "Rotación de la clave de cifrado de claves, manual"
@@ -588,8 +596,8 @@
     "text": "Retención de riesgo"
   },
   "sched.jobs.risk.retention.describe": {
-    "en": "fbb862c0e9dfc9d1",
-    "text": "Elimina las filas de las versiones de conjuntos de datos reemplazadas hace más de risk.supersededRetentionDays y de las versiones rechazadas, los fallos con más antigüedad que risk.failureRetentionDays, y las evaluaciones y el historial del modelo más allá de risk.assessmentRetentionDays y risk.historyRetentionDays."
+    "en": "85af10e4bd909eed",
+    "text": "Elimina las filas de las versiones de conjuntos de datos reemplazadas hace más de risk.supersededRetentionDays y de las versiones rechazadas, mantiene cada conjunto de datos en risk.maxVersionsKept (primero la reemplazada más antigua, luego la lista más antigua), los fallos con más antigüedad que risk.failureRetentionDays, y las evaluaciones y el historial del modelo más allá de risk.assessmentRetentionDays y risk.historyRetentionDays."
   },
   "sched.jobs.risk.stalled-imports.title": {
     "en": "752cf482464d7ae2",

@@ -331,6 +331,7 @@ function childMain() {
     d = await request(port, 'POST', '/oauth2/logout',
       { form: Object.assign({}, asked, { confirm: 'yes' }) });
     const back = String(d.headers.location || '');
+    // The 302 is the V3.7.3 ceiling: RP-Initiated Logout requires it.
     note(d.status === 302 && urls.isAt(back, BACK) &&
            /[?&]state=st-b(&|$)/.test(back) && !(await alive()),
          'b5. the page\'s own form signs out and returns to the registered ' +

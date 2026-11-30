@@ -315,7 +315,9 @@ header has the six rules; what they cost to get right:
   1f 8b, zip by `PK\x03\x04`, plain otherwise, streamed into
   `importVersion()`'s line reader — so the disk an upload needs is its own
   size. A zip holds one data entry (directories and `__MACOSX/` aside) or is
-  refused as ambiguous (STS-RISK-0033). The expanded bytes are counted and
+  refused as ambiguous (STS-RISK-0033). A symbolic link is refused the same
+  way even when it is that one entry: its stored bytes are the link text.
+  The expanded bytes are counted and
   refused at `min(risk.expandedMaxBytes, max(16 MiB, risk.expansionMaxRatio
   × stored))` (STS-RISK-0032); a zip entry's declared size is held to the
   same before it is read. A corrupt stream is STS-RISK-0034. The dataset

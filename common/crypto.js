@@ -1908,8 +1908,7 @@ function verifyWsSecurityHmac(xml, opts) {
         const expected = nodeCrypto.createHmac(row.hash, key)
           .update(Buffer.from(String(octets), 'binary')).digest();
         const given = Buffer.from(String(signatureBytes), 'binary');
-        return given.length === expected.length &&
-          nodeCrypto.timingSafeEqual(given, expected);
+        return paddedTimingSafeEqual(given, expected);
       }
     });
   } catch (e) {
@@ -4677,8 +4676,7 @@ function verifyBytes(prepared, key) {
     const expected = nodeCrypto.createHmac(spec.hash, key)
       .update(signingInput).digest();
     log.debug('Leaving verifyBytes(). HMAC.');
-    return expected.length === signature.length &&
-           nodeCrypto.timingSafeEqual(expected, signature);
+    return paddedTimingSafeEqual(expected, signature);
   }
   // A raw ECDSA signature is a fixed length; a wrong one reaches OpenSSL as
   // a buffer it will refuse in a way that names nothing, so it is checked
@@ -6892,10 +6890,9 @@ function openContent(spec, cek, iv, aad, ciphertext, tag) {
   log.debug('Entering openContent(). mode=' + spec.mode);
   if (spec.mode === 'cbc-hmac') {
     const expected = cbcHmacTag(spec, cek, iv, aad, ciphertext);
-    // timingSafeEqual throws on a length mismatch, so the length is checked
-    // first — and a wrong length is a wrong tag either way.
-    if (expected.length !== tag.length ||
-        !nodeCrypto.timingSafeEqual(expected, tag)) {
+    // The tag is compared at the longer length. Returning on a short tag
+    // first would skip the compare (ASVS 11.2.4).
+    if (!paddedTimingSafeEqual(expected, tag)) {
       log.debug('Leaving openContent(). The tag did not verify.');
       throw new Error('the authentication tag does not verify');
     }
@@ -9335,19 +9332,43 @@ function publicKeySpkiThumbprint(publicKey) {
 }
 
 // ---------------------------------------------------------------------------
-// COMPARE TWO SECRETS WITHOUT LEAKING THEIR LENGTH OR THEIR PREFIX.
+// COMPARE TWO BUFFERS WITHOUT RETURNING BEFORE THE COMPARE (ASVS 11.2.4).
 //
-// `crypto.timingSafeEqual()` THROWS when the two buffers differ in length,
-// which is the trap both previous copies had to work around and one of them
-// worked around by testing the length first — so the length is compared in
-// variable time before the contents are compared in constant time. That is the
-// correct shape and it is worth saying why it is not a hole: the length of a
-// client secret is not the secret, and there is no constant-time comparison of
-// two strings of different lengths to be had.
+// `crypto.timingSafeEqual()` throws when the lengths differ. Returning on
+// that difference skips the compare, which is the leak. Both buffers are
+// copied to the LONGER length (the extra bytes are zeros), the compare
+// always runs, and the length check is folded in with a bitwise AND, which
+// does not skip it. The time still follows the longer length: there is no
+// compare whose time is independent of both lengths. A caller that returns
+// on `a.length !== b.length` before calling this puts the leak back.
+//
+// No Entering/Leaving. `bytesEqualConstantTime()` is on the enrollment
+// path, and a debug line here would drown the log.
 // ---------------------------------------------------------------------------
 /**
- * Compares two secrets in constant time; only a length difference is
- * found in variable time.
+ * Compares two buffers. The compare always runs; unequal lengths are
+ * folded in afterwards.
+ *
+ * @param left - a Buffer, a typed array, or bytes
+ * @param right - the other
+ * @returns true when they are the same bytes
+ */
+function paddedTimingSafeEqual(left, right) {
+  const aIn = Buffer.isBuffer(left) ? left : Buffer.from(left || []);
+  const bIn = Buffer.isBuffer(right) ? right : Buffer.from(right || []);
+  const n = aIn.length > bIn.length ? aIn.length : bIn.length;
+  const a = Buffer.alloc(n);
+  const b = Buffer.alloc(n);
+  aIn.copy(a);
+  bIn.copy(b);
+  const sameBytes = nodeCrypto.timingSafeEqual(a, b) ? 1 : 0;
+  const sameLen = aIn.length === bIn.length ? 1 : 0;
+  return (sameLen & sameBytes) === 1;
+}
+
+/**
+ * Compares two secrets. The compare always runs, including when the
+ * UTF-8 lengths differ.
  *
  * @param a - one value
  * @param b - the other
@@ -9357,12 +9378,9 @@ function constantTimeEquals(a, b) {
   log.debug("Entering constantTimeEquals().");
   const left = Buffer.from(String(a == null ? '' : a), 'utf8');
   const right = Buffer.from(String(b == null ? '' : b), 'utf8');
-  if (left.length !== right.length) {
-    log.debug("Leaving constantTimeEquals().");
-    return false;
-  }
+  const same = paddedTimingSafeEqual(left, right);
   log.debug("Leaving constantTimeEquals().");
-  return nodeCrypto.timingSafeEqual(left, right);
+  return same;
 }
 
 // ---------------------------------------------------------------------------
@@ -10524,7 +10542,7 @@ function aesSivDecrypt(key, sealed, components) {
   const siv = all.subarray(0, BLOCK);
   const plain = sivCtr(key.subarray(32), siv, all.subarray(BLOCK));
   const check = sivS2v(key.subarray(0, 32), components || [], plain);
-  if (!nodeCrypto.timingSafeEqual(check, siv)) {
+  if (!paddedTimingSafeEqual(check, siv)) {
     log.debug("Leaving aesSivDecrypt(). It does not verify.");
     throw new Error('the AES-SIV synthetic IV does not verify');
   }
@@ -14850,8 +14868,7 @@ function verifyContentDigest(headerValue, body, options) {
     const expected = nodeCrypto.createHash(DIGEST_ALGORITHMS[name])
                                .update(bytes)
                                .digest();
-    if (expected.length !== member.value.length ||
-        !nodeCrypto.timingSafeEqual(expected, member.value)) {
+    if (!paddedTimingSafeEqual(expected, member.value)) {
       log.debug("Leaving verifyContentDigest(). Mismatch.");
       return httpsigRefuse('STS-KEYS-0111',
                          'The Content-Digest member "' + name +
@@ -15869,11 +15886,10 @@ function httpsigJwsName(entry) {
   return named;
 }
 
-// HTTP_VERIFY, section 3.3. The HMAC comparison is constant-time, and a
-// length difference is a plain false: `timingSafeEqual` throws on unequal
-// lengths, and an exception there would be a different code path an
-// attacker can time. A post-quantum or composite JWS algorithm is verified
-// by `jwsSignatureValid()`.
+// HTTP_VERIFY, section 3.3. The HMAC comparison always runs
+// (`paddedTimingSafeEqual`); a length difference is folded in afterwards,
+// because returning first would skip the compare. A post-quantum or
+// composite JWS algorithm is verified by `jwsSignatureValid()`.
 function httpsigRawVerify(entry, key, data, signature) {
   log.debug("Entering httpsigRawVerify(). " + entry.kind);
   let ok;
@@ -15885,8 +15901,7 @@ function httpsigRawVerify(entry, key, data, signature) {
       const expected = nodeCrypto.createHmac(entry.hash, key)
                                  .update(data)
                                  .digest();
-      ok = expected.length === signature.length &&
-           nodeCrypto.timingSafeEqual(expected, signature);
+      ok = paddedTimingSafeEqual(expected, signature);
       break;
     }
     case 'rsa-v1_5':
@@ -18185,19 +18200,17 @@ function importPkcs8SigningKey(pkcs8, algorithm) {
     'pkcs8', pkcs8, algorithm, false, ['sign']);
 }
 
-// COMPARE TWO BYTE STRINGS IN CONSTANT TIME. `constantTimeEquals()` above
-// compares two SECRETS given as text — it reads each through `String()`, so
-// two Buffers would be compared as their UTF-8 decodings, and two different
-// byte strings that decode to the same replacement characters would compare
+// COMPARE TWO BYTE STRINGS. `constantTimeEquals()` above compares two
+// SECRETS given as text — it reads each through `String()`, so two Buffers
+// would be compared as their UTF-8 decodings, and two different byte
+// strings that decode to the same replacement characters would compare
 // equal. This one takes bytes as bytes: a digest against a digest, an AAD
-// binding against what was unwrapped. A length difference is a plain false
-// (node's `timingSafeEqual()` throws on one), found in variable time, which
-// is not a hole for the reason `constantTimeEquals()` gives.
+// binding against what was unwrapped. The compare always runs; see
+// `paddedTimingSafeEqual()`.
 // HOT PATH: a presented secret's digest is compared per enrollment request,
 // so no Entering/Leaving pair.
 /**
- * Compares two byte strings in constant time; only a length difference is
- * found in variable time.
+ * Compares two byte strings. The compare always runs.
  *
  * @param a - one value (a Buffer or a typed array)
  * @param b - the other
@@ -18206,8 +18219,7 @@ function importPkcs8SigningKey(pkcs8, algorithm) {
 function bytesEqualConstantTime(a, b) {
   const left = Buffer.from(/** @type {any} */ (a || []));
   const right = Buffer.from(/** @type {any} */ (b || []));
-  return left.length === right.length &&
-         nodeCrypto.timingSafeEqual(left, right);
+  return paddedTimingSafeEqual(left, right);
 }
 
 // --- #453 group B: end ---
@@ -19154,8 +19166,7 @@ function pkinitVerifySignedData(signed, certDer) {
   const computed = nodeCrypto.createHash(digest.id)
     .update(signed.eContent || Buffer.alloc(0)).digest();
   const claimed = signer.messageDigestAttr;
-  if (!claimed || claimed.length !== computed.length ||
-      !nodeCrypto.timingSafeEqual(claimed, computed)) {
+  if (!claimed || !paddedTimingSafeEqual(claimed, computed)) {
     log.debug("Leaving pkinitVerifySignedData(). message-digest.");
     return { ok: false, reason: 'signature',
              why: 'the message-digest signed attribute is not the ' +
@@ -19783,9 +19794,9 @@ function pkinitPaChecksumMatches(reqBodyBytes, claimed) {
   const computed = sha1Digest('pkinit-pachecksum',
                               Buffer.from(reqBodyBytes || []));
   const given = Buffer.from(claimed || []);
+  const same = paddedTimingSafeEqual(given, computed);
   log.debug("Leaving pkinitPaChecksumMatches().");
-  return given.length === computed.length &&
-         nodeCrypto.timingSafeEqual(given, computed);
+  return same;
 }
 
 // MS-PKCA SECTION 2.2.3's PAChecksum2 (#2125, ASVS 5.0.0 11.4.3): Microsoft's
@@ -19844,9 +19855,9 @@ function pkinitPaChecksum2Matches(reqBodyBytes, oid, claimed) {
     ? sha1Digest('pkinit-pachecksum2', body)
     : digest(algorithm.id, body);
   const given = Buffer.from(claimed || []);
+  const same = paddedTimingSafeEqual(given, computed);
   log.debug("Leaving pkinitPaChecksum2Matches().");
-  return given.length === computed.length &&
-         nodeCrypto.timingSafeEqual(given, computed);
+  return same;
 }
 
 // The key-generation seed length of an AS reply key's enctype, which is its

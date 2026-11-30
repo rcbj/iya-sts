@@ -4899,6 +4899,61 @@ async function rotateKek() {
            note: (done && done.note) || '', rewrapped: count };
 }
 
+// A label on the handle, never a key and never an object. A file
+// key-encryption key is a Buffer; hashing those bytes would publish them.
+function kekLabel(value) {
+  log.debug("Entering kekLabel().");
+  let out = '';
+  if (value !== null && value !== undefined &&
+      !Buffer.isBuffer(value) && typeof value !== 'object') {
+    out = String(value);
+  }
+  log.debug("Leaving kekLabel().");
+  return out;
+}
+
+/**
+ * Whether rotateKek() can make a successor from here: data keys are stored,
+ * and the key-encryption key is a remote handle that exposes rotate.
+ * A key read into the process, and a PKCS#11 key, are not.
+ *
+ * @returns true when a rotation from here can succeed
+ */
+function kekCanRotate() {
+  log.debug("Entering kekCanRotate().");
+  const wk = wrappingKeyOf('service');
+  const can = !!(deksStored() && isRemote(wk) &&
+                 typeof wk.rotate === 'function');
+  log.debug("Leaving kekCanRotate(). " + can + ".");
+  return can;
+}
+
+/**
+ * A name for the current key-encryption key that is not the key: sha256 of
+ * its provider, label, version and key reference. Empty when the key is
+ * bytes in this process. The digest is not logged.
+ *
+ * Node's crypto is required inside the function. This module does not
+ * depend on it at load (`./crypto` is this service's module).
+ *
+ * @returns the hex digest, or ''
+ */
+function kekFingerprint() {
+  log.debug("Entering kekFingerprint().");
+  const wk = wrappingKeyOf('service');
+  if (!isRemote(wk)) {
+    log.debug("Leaving kekFingerprint(). Not remote.");
+    return '';
+  }
+  const id = kekLabel(wk.keyId) || kekLabel(wk.keyRef);
+  const text = [kekLabel(wk.provider), kekLabel(wk.label),
+                kekLabel(wk.version), id, kekLabel(wk.name)].join('\n');
+  const digest = require('crypto').createHash('sha256')
+    .update(text, 'utf8').digest('hex');
+  log.debug("Leaving kekFingerprint().");
+  return digest;
+}
+
 /**
  * Rotates data encryption keys: a new DEK for every current slot this
  * process can wrap for, matching the realm and class given (all when
@@ -7148,6 +7203,8 @@ module.exports = {
   rotateDeks: rotateDeks,
   recordCounts: recordCounts,
   rotateKek: rotateKek,
+  kekCanRotate: kekCanRotate,
+  kekFingerprint: kekFingerprint,
   rotationDue: rotationDue,
   supersededDeks: supersededDeks,
   reseal: reseal,

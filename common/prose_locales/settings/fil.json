@@ -2011,6 +2011,14 @@
     "en": "0956d2f97d1df86a",
     "text": "isang beses binabasa ang key-encryption key, sa startup, bago i-decrypt ang mga signing key"
   },
+  "keys.kekMaxAgeDays|label": {
+    "en": "70e28f648e70a379",
+    "text": "I-rotate ang key-encryption key ng isang key management service pagkatapos ng (mga araw)"
+  },
+  "keys.kekMaxAgeDays|description": {
+    "en": "2c68f16609c35aa2",
+    "text": "Gaano katagal maaaring gamitin ang kasalukuyang key-encryption key bago ito i-rotate ng araw-araw na trabahong keys.kek-age. Ang 0, ang default, ay iniiwan sa iyo ang rotasyong iyon: ang trabahong keys.kek-rotate-now, o isang bagong key sa keys.kek* at ang luma sa keys.previousKek*. Kapag higit sa 0, ang isang key sa isang key management service na naglalantad ng rotate ay ini-rotate kapag nakita na ito ng prosesong ito nang ganoon karaming araw. Ang key na binasa sa proseso, at ang PKCS#11 key, ay hindi ini-rotate; itinala ng trabaho ang STS-KEYS-0219 at iniiwan ang key. Ang unang pagkakita sa isang key ang nagsisimula ng orasan, at ang matagumpay na rotasyon ay nagsisimula nito muli."
+  },
   "secrets.allowLocalSecrets|label": {
     "en": "b746acd0225ed6a2",
     "text": "Payagan ang mga lokal na secret sa product mode"
@@ -8295,6 +8303,14 @@
     "en": "e84f5b7fb37b2727",
     "text": "Gaano kalaki ang maaaring paglaki ng directory. Isang kisame sa halip na target: lumilitaw ang mga entry para sa sinumang nag-a-authenticate sa anumang protocol dito. Binibilang sa bawat realm na hawak ng process na ito; sa request worker na may ldap.workerDirectory=postgres-lru, sa mga row ng realm sa store sa halip."
   },
+  "ldap.maxCertificatesPerEntry|label": {
+    "en": "8484a8c80a0e9ce0",
+    "text": "Mga sertipikong nakaimbak sa isang entry"
+  },
+  "ldap.maxCertificatesPerEntry|description": {
+    "en": "2325dddbc2fbbfc7",
+    "text": "Ilang userCertificate value ang maaaring hawakan ng isang entry, kasama ang dalawang baybay ng RFC 4522. Ang susunod na sertipiko ay tinatanggihan (STS-LDAP-0228) at ang entry ay hindi nagbabago; walang nakaimbak na ang itinatapon. Ang digest na nakaimbak na ay no-op pa rin. Ang 8 ay higit sa isa o dalawa na hawak ng isang karaniwang tao o application."
+  },
   "ldap.workerDirectory|label": {
     "en": "d0f2a4d1725d58e0",
     "text": "Direktoryo sa memorya, o bilang window"
@@ -9850,6 +9866,14 @@
   "risk.supersededRetentionDays|description": {
     "en": "eb3e5a808a213bc0",
     "text": "Gaano katagal iniingatan ang mga row ng napalitang dataset version para sa rollback bago ito i-delete ng risk.retention job; nananatili ang sariling row ng version bilang record. Ang 30 ay limitasyon ng lisensya ng GeoLite2 — hinihingi ng EULA nito na i-delete ang database sa loob ng 30 araw mula sa mas bagong release — at walang provider na kilala ng serbisyong ito ang humihingi ng mas maikli."
+  },
+  "risk.maxVersionsKept|label": {
+    "en": "492c4422c72a86c7",
+    "text": "Mga dataset version na iniingatan"
+  },
+  "risk.maxVersionsKept|description": {
+    "en": "0bca658dbb8594b7",
+    "text": "Ilang version ng isang dataset ang iniingatan bukod sa araw-araw na trabaho: ang aktibo, ang mga napalitan (ang nauna ng rollback) at ang mga handa nang i-activate. Ang pinakamatandang napalitang version ang unang inaalis, saka ang pinakamatandang handa, hanggang ang bilang ay nasa loob nito. Tinatanggap pa rin ang isang upload — ang pagtanggi dito ay hahadlang sa update. Ang mga row na naglo-load, tinanggihan at binura ay wala sa bilang. Ang 2 ay iniingatan ang aktibong version at ang binabalikan ng rollback. Ang 8 ay sumasaklaw sa buwanang geolocation update sa loob ng 30-araw na lisensya at mga isang linggo ng isang araw-araw na listahan."
   },
   "risk.geoStaleAfterDays|label": {
     "en": "b787142cb5f3f4db",

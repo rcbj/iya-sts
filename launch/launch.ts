@@ -387,6 +387,8 @@ class Launch {
              'authorization request is answered for ' +
              config.value('oauth2.launchWindowS') + ' s.');
     log.debug("Leaving Launch.launchOidc(). To initiate_login_uri.");
+    // ASVS 3.7.3: Core section 4 requires this 303 now. A page that
+    // waited for a click would not be the initiator's redirect.
     return res.set('Cache-Control', 'no-store').redirect(303, url);
   }
 }

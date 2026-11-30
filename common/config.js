@@ -4802,6 +4802,22 @@ const SETTINGS = [
                  'deliberately NOT a dependency of this service; a missing ' +
                  'one is reported with the package name to install.' },
 
+  { key: 'keys.kekMaxAgeDays', group: 'Key material',
+    label: 'Rotate a key-management key-encryption key after (days)',
+    env: 'STS_KEYS_KEK_MAX_AGE_DAYS', type: 'int', min: 0, max: 3650,
+    dflt: 0, runtime: true, perProcess: true,
+    description: 'How long the current key-encryption key may be in use ' +
+                 'before the daily keys.kek-age job rotates it. 0, the ' +
+                 'default, leaves that rotation to you: the ' +
+                 'keys.kek-rotate-now job, or a new key in keys.kek* with ' +
+                 'the old one in keys.previousKek*. Above 0, a key in a ' +
+                 'key management service that exposes rotate is rotated ' +
+                 'once this process has seen it for that many days. A key ' +
+                 'read into the process, and a PKCS#11 key, are not ' +
+                 'rotated; the job logs STS-KEYS-0219 and leaves the key. ' +
+                 'The first time a key is seen starts the clock, and a ' +
+                 'successful rotation starts it again.' },
+
   { key: 'secrets.allowLocalSecrets', group: 'Key material',
     label: 'Allow local backend secrets in product mode',
     env: 'STS_SECRETS_ALLOW_LOCAL_SECRETS', type: 'bool', dflt: false,
@@ -16147,6 +16163,17 @@ const SETTINGS = [
                  'ldap.workerDirectory=postgres-lru, over the realm\'s rows ' +
                  'in the store instead.' },
 
+  { key: 'ldap.maxCertificatesPerEntry', group: 'LDAP',
+    label: 'Certificates stored on one entry',
+    env: 'LDAP_MAX_CERTIFICATES_PER_ENTRY', type: 'int', dflt: 8,
+    min: 1, max: 64, runtime: true,
+    description: 'How many userCertificate values one entry may hold, ' +
+                 'counting both RFC 4522 spellings. The next certificate ' +
+                 'is refused (STS-LDAP-0228) and the entry is unchanged; ' +
+                 'nothing already stored is dropped. A digest already ' +
+                 'stored is still a no-op. 8 is above the one or two an ' +
+                 'ordinary person or application holds.' },
+
   // THE DIRECTORY AS A WINDOW IN A REQUEST OR SURFACE WORKER (#349, rcbj's
   // decisions of 2026-09-29): `memory` holds the whole directory in every
   // process, as always; `postgres-lru` has each process hold the people and
@@ -18716,6 +18743,21 @@ const SETTINGS = [
                  'GeoLite2\'s licence limit — its EULA requires a database ' +
                  'to be deleted within 30 days of a newer release — and no ' +
                  'provider this service knows asks for less.' },
+
+  { key: 'risk.maxVersionsKept', group: 'Risk',
+    label: 'Dataset versions kept',
+    env: 'STS_RISK_MAX_VERSIONS_KEPT', type: 'int', dflt: 8,
+    min: 2, max: 100, runtime: true,
+    description: 'How many versions of one dataset are kept beside the ' +
+                 'day job: the active one, superseded ones (rollback\'s ' +
+                 'previous last) and ones ready to activate. The oldest ' +
+                 'superseded version is dropped first, then the oldest ' +
+                 'ready one, until the count is inside this. An upload is ' +
+                 'still accepted — refusing it would block the update. ' +
+                 'Loading, refused and deleted rows are outside the count. ' +
+                 '2 keeps the active version and the one rollback returns ' +
+                 'to. 8 covers a monthly geolocation update inside the ' +
+                 '30-day licence window and about a week of a daily list.' },
 
   { key: 'risk.geoStaleAfterDays', group: 'Risk',
     label: 'Geolocation and ASN data is stale after (days)',

@@ -52,9 +52,12 @@ browser that refuses session storage is told so (`browser.noStorage.*`).
 In product that `resource` is a registered target because `/report-api`
 is one of this service's own resource servers
 (`common/registered_targets.ts`), compared whole, as `/account-api` is.
-`sts-report` declares the two words on its registration `scope` and
-`oauthGlobalConsent`, which is how `admin:read` and `admin:write` sit on
-`sts-admin-console`, and the browser asks for the words. **Until #1030
+`sts-report`'s registration `scope` is `openid profile`.
+`oauthGlobalConsent` carries `openid`, `profile`, `report:use`,
+`report:admin` and `report:read`, which is how `admin:read` and
+`admin:write` sit on `sts-admin-console`. The browser's first request
+asks `openid profile report:read`. A client already seeded keeps the
+scopes it was given. **Until #1030
 (2026-10-27) a resource application `sts-report-api` defined the two as
 delegated permissions and `sts-report` held the grant**; the bare words
 with `resource` never consult a grant, so it decided nothing and both

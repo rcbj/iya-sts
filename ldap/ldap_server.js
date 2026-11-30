@@ -13536,6 +13536,20 @@ function storesCertificate(stored) {
   });
 }
 
+// How many certificates the entry holds, under either spelling. The cap
+// (`ldap.maxCertificatesPerEntry`) refuses the next add; a digest already
+// stored is not a new one.
+function storedCertificateCount(stored) {
+  log.debug("Entering storedCertificateCount().");
+  const attrs = (stored && stored.attributes) || {};
+  let count = 0;
+  CERTIFICATE_ATTRIBUTES.forEach(function (name) {
+    count += (attrs[name] || []).length;
+  });
+  log.debug("Leaving storedCertificateCount(). " + count + ".");
+  return count;
+}
+
 // Whether a write may have changed who stores a certificate. Hot path (every
 // write): no Entering/Leaving pair, the exception the code style allows,
 // stated as it requires — `noteUserHandlesTouched()`'s shape.
@@ -13909,7 +13923,9 @@ function storedCertificatesOf(kind, id) {
  * @param kind - 'person' or 'application'
  * @param id - the username or the application's identifier
  * @param change - `{ add: <DER Buffer> }` or `{ remove: <sha256 hex> }`
- * @returns `{ ok, dn, changed }`, or `{ ok: false }` for no such entry
+ * @returns `{ ok, dn, changed }`, `{ ok: false }` for no such entry, or
+ *   `{ ok: false, code: 'STS-LDAP-0228' }` when the entry is already at
+ *   `ldap.maxCertificatesPerEntry`
  */
 function changeStoredCertificate(kind, id, change) {
   log.debug("Entering changeStoredCertificate(). " + kind + " " + id);
@@ -13935,6 +13951,13 @@ function changeStoredCertificate(kind, id, change) {
       });
     });
     if (!already) {
+      const cap = Number(require('../common/config')
+        .value('ldap.maxCertificatesPerEntry'));
+      if (storedCertificateCount(stored) >= cap) {
+        log.debug("Leaving changeStoredCertificate(). At the cap.");
+        return { ok: false, code: 'STS-LDAP-0228',
+          error: 'the entry already holds ' + cap + ' certificates' };
+      }
       stored.attributes['usercertificate;binary'] = have.concat([base64]);
       changed = true;
     }

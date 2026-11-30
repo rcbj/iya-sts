@@ -139,6 +139,7 @@ import errorCodes = require('../common/error_codes');
 import audit = require('../common/audit');
 import stsCrypto = require('../common/crypto');
 import OutboundTls = require('../common/outbound_tls');
+import OutboundLimits = require('../common/outbound_limits');
 import InstanceSlot = require('../common/instance_slot');
 import Rules = require('./scim_client_rules');
 import outbound = require('../oauth-oidc/outbound_delivery');
@@ -2103,6 +2104,13 @@ class ScimClients {
       });
       req.on('error', function (e: Json): void {
         done({ kind: 'network', why: String((e && e.message) || e) });
+      });
+      // The shared target and header bound (ASVS 4.2.5). A request over it
+      // is destroyed, and the error handler above reports it.
+      OutboundLimits.guard(req, {
+        timeoutMs: Number(options.timeout) || 0,
+        secure: options.protocol === 'https:',
+        where: String(options.hostname || options.host || '')
       });
       if (body !== null) {
         req.write(body);

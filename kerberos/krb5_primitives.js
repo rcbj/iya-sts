@@ -268,17 +268,23 @@ function fromHex(text) {
 
 // Constant-time comparison. Every checksum verification in this codec goes
 // through it: a Kerberos integrity check that leaks its answer through timing
-// is exactly the thing an attacker with a forged ticket would measure, and
-// early-exit is the natural way to write the loop.
+// is exactly the thing an attacker with a forged ticket would measure. The
+// loop always runs for the longer input. A length mismatch is the XOR of the
+// two lengths, folded into the accumulator, so it cannot skip the compare
+// (ASVS 11.2.4). The time still follows the longer length.
 function equalConstantTime(a, b) {
   log.debug("Entering equalConstantTime().");
   var x = toBytes(a), y = toBytes(b);
-  if (x.length !== y.length) {
-    log.debug("Leaving equalConstantTime().");
-    return false;
+  var n = x.length > y.length ? x.length : y.length;
+  var xb = new Uint8Array(n);
+  var yb = new Uint8Array(n);
+  xb.set(x);
+  yb.set(y);
+  var diff = x.length ^ y.length;
+  var i;
+  for (i = 0; i < n; i++) {
+    diff |= xb[i] ^ yb[i];
   }
-  var diff = 0;
-  for (var i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
   log.debug("Leaving equalConstantTime().");
   return diff === 0;
 }

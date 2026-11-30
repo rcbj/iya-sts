@@ -567,16 +567,14 @@ module.exports = {
                             'algorithm list');
 
     // -----------------------------------------------------------------------
-    t.log.info('I. constant-time comparison, including the length case that ' +
-               'throws');
+    t.log.info('I. constant-time comparison, including unequal lengths');
     // -----------------------------------------------------------------------
     t.check(crypto.constantTimeEquals('s3cret', 's3cret'),
             'equal secrets match');
     t.check(!crypto.constantTimeEquals('s3cret', 's3cres'), 'unequal secrets ' +
         'of one length do not');
-    // `crypto.timingSafeEqual()` THROWS on different lengths, which is the trap
-    // both previous copies had to write a guard around — and the reason there
-    // were two copies at all.
+    // Unequal lengths used to return before timingSafeEqual. The compare
+    // now always runs, and a length difference still answers false.
     t.check(!crypto.constantTimeEquals('short', 'a much longer secret'),
             'and different lengths ANSWER FALSE rather than throwing');
     t.check(!crypto.constantTimeEquals(undefined, 'x'), 'a missing secret ' +

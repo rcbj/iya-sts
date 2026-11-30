@@ -231,6 +231,14 @@
     "en": "292c187290e7f89f",
     "text": "يستبدل مفاتيح تشفير كائنات الطلب ومفتاح تشفير طلبات OpenID4VCI ومفاتيح فك تشفير KEM عندما يبلغ عمرها keys.encryptionKeyRotationIntervalDays. يُنشر المفتاح الجديد فورًا، ويبقى المفتاح المستبدَل يفك التشفير مدة keys.encryptionKeyOverlapDays."
   },
+  "sched.jobs.keys.kek-age.title": {
+    "en": "7b9468a8d49fc8cd",
+    "text": "عمر مفتاح تشفير المفاتيح"
+  },
+  "sched.jobs.keys.kek-age.describe": {
+    "en": "c080a368ec931111",
+    "text": "يدوّر مفتاح تشفير مفاتيح في خدمة إدارة مفاتيح بعد أن تراه هذه الخدمة لمدة keys.kekMaxAgeDays. الصفر يترك التدوير لمشغّل. المفتاح الذي يُقرأ إلى المسار، ومفتاح PKCS#11، يُتركان ويُسجَّل التشغيل."
+  },
   "sched.jobs.keys.kek-rotate-now.title": {
     "en": "56ce4e44eba4fdbf",
     "text": "تدوير مفتاح تشفير المفاتيح، يدويًا"
@@ -588,8 +596,8 @@
     "text": "الاحتفاظ ببيانات المخاطر"
   },
   "sched.jobs.risk.retention.describe": {
-    "en": "fbb862c0e9dfc9d1",
-    "text": "يحذف صفوف إصدارات مجموعات البيانات التي استُبدلت منذ أكثر من risk.supersededRetentionDays وصفوف الإصدارات المرفوضة، والإخفاقات الأقدم من risk.failureRetentionDays، والتقييمات وتاريخ النموذج التي تجاوزت risk.assessmentRetentionDays وrisk.historyRetentionDays."
+    "en": "85af10e4bd909eed",
+    "text": "يحذف صفوف إصدارات مجموعات البيانات التي استُبدلت منذ أكثر من risk.supersededRetentionDays وصفوف الإصدارات المرفوضة، ويبقي كل مجموعة بيانات ضمن risk.maxVersionsKept (الأقدم المستبدَل أولًا، ثم الأقدم الجاهز)، والإخفاقات الأقدم من risk.failureRetentionDays، والتقييمات وتاريخ النموذج التي تجاوزت risk.assessmentRetentionDays وrisk.historyRetentionDays."
   },
   "sched.jobs.risk.stalled-imports.title": {
     "en": "752cf482464d7ae2",

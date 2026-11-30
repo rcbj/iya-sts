@@ -56,6 +56,12 @@
 //                                 it. Refused (STS-KEYS-0104) where the key is
 //                                 read into the process: its successor is
 //                                 bytes an operator has to supply.
+//   `keys.kek-age`                daily, off unless keys.kekMaxAgeDays is
+//                                 above 0. Rotates a KMS key that exposes
+//                                 rotate once this process has seen that
+//                                 key for that many days. A key read into
+//                                 the process, and a PKCS#11 key, are left
+//                                 and the run logs STS-KEYS-0219.
 //
 // WHERE NOTHING IS STORED THERE IS NOTHING TO DO. In development mode, and
 // anywhere the key-encryption key does not outlive the process, a DEK is
@@ -92,6 +98,9 @@ const REENCRYPT_JOB = 'keys.data-key-reencrypt';
 const COUNT_JOB = 'keys.data-key-count';
 // The key-encryption key rotated in its key management service, by hand.
 const KEK_ROTATE_JOB = 'keys.kek-rotate-now';
+// The same key, rotated once it has been seen for keys.kekMaxAgeDays.
+const KEK_AGE_JOB = 'keys.kek-age';
+const KEK_AGE_KEY = 'current';
 const HOUR_MS = 3600000;
 const DAY_MS = 86400000;
 // How many rows of each table one pass re-seals per DEK. A pass that leaves
@@ -126,6 +135,7 @@ interface DataKeyRotationDeps {
   keystore: () => Json;
   scheduler: () => Json;
   audit: () => Json;
+  realms: () => Json;
   now: () => number;
 }
 
@@ -161,6 +171,11 @@ class DataKeyRotation {
   indexPending = false;
 
   /**
+   * The shared sight of the current key-encryption key, declared once.
+   */
+  private kekAges: Json = null;
+
+  /**
    * Builds the instance over its dependencies.
    *
    * @param deps - the modules it uses, most of them reached lazily, and a clock
@@ -190,6 +205,9 @@ class DataKeyRotation {
       },
       audit: function (): Json {
         return require('./audit');
+      },
+      realms: function (): Json {
+        return require('./realms');
       },
       now: function (): number {
         return Date.now();
@@ -796,6 +814,132 @@ class DataKeyRotation {
   }
 
   /**
+   * Why the age job is off, or ''. Only the setting turns it off. A key
+   * this process cannot rotate is still the job's to report.
+   *
+   * @returns the reason
+   */
+  kekAgeOffReason(): string {
+    const { log, config } = this.deps;
+    log.debug("Entering DataKeyRotation.kekAgeOffReason().");
+    const days = Number(config.value('keys.kekMaxAgeDays'));
+    if (!(days > 0)) {
+      log.debug("Leaving DataKeyRotation.kekAgeOffReason(). Off.");
+      return 'keys.kekMaxAgeDays is 0, so the key-encryption key is ' +
+             'rotated only by hand';
+    }
+    log.debug("Leaving DataKeyRotation.kekAgeOffReason(). On.");
+    return '';
+  }
+
+  /**
+   * The shared sight of the current key-encryption key. Declared when the
+   * jobs are registered, before persistence opens, so a restart restores
+   * it. A second declaration of the same name is not persisted.
+   *
+   * @returns the map
+   */
+  ageStore(): Json {
+    const { log, realms } = this.deps;
+    log.debug("Entering DataKeyRotation.ageStore().");
+    if (!this.kekAges) {
+      this.kekAges = realms().sharedMap({
+        persist: 'keys.kekAge', scope: 'shared'
+      });
+    }
+    log.debug("Leaving DataKeyRotation.ageStore().");
+    return this.kekAges;
+  }
+
+  /**
+   * The age job. The first sight of a key starts the clock and does not
+   * rotate. A different key starts it again. Once that sight is
+   * keys.kekMaxAgeDays old, a key management key that exposes rotate is
+   * rotated and the clock starts again. A key read into the process, and
+   * a PKCS#11 key, are left and the run logs STS-KEYS-0219. The answer
+   * never carries the fingerprint.
+   *
+   * @returns `{ rotated, refused, summary }`
+   */
+  async kekAge(): Promise<Json> {
+    const { log, config, keystore, errorCodes, now } = this.deps;
+    log.debug("Entering DataKeyRotation.kekAge().");
+    const days = Number(config.value('keys.kekMaxAgeDays'));
+    if (!(days > 0)) {
+      log.debug("Leaving DataKeyRotation.kekAge(). Off.");
+      return { rotated: false, refused: false,
+               summary: this.kekAgeOffReason() };
+    }
+    const ks = keystore();
+    const store = this.ageStore();
+    const fingerprint = String(ks.kekFingerprint() || '');
+    const at = Number(now());
+    const record = store.get(KEK_AGE_KEY);
+    const seen = record && typeof record === 'object' ? record : null;
+    if (!seen || String(seen.fingerprint || '') !== fingerprint) {
+      store.set(KEK_AGE_KEY, { fingerprint: fingerprint, seenAt: at });
+      log.debug("Leaving DataKeyRotation.kekAge(). First sight.");
+      return { rotated: false, refused: false,
+               summary: 'the key-encryption key was seen for the first ' +
+                        'time; the clock starts now' };
+    }
+    const age = at - Number(seen.seenAt);
+    if (!(age >= days * DAY_MS)) {
+      log.debug("Leaving DataKeyRotation.kekAge(). Not due.");
+      return { rotated: false, refused: false,
+               summary: 'the key-encryption key has not reached ' +
+                        'keys.kekMaxAgeDays' };
+    }
+    const refused = {
+      rotated: false, refused: true,
+      summary: 'the key-encryption key is older than ' +
+               'keys.kekMaxAgeDays and was not rotated'
+    };
+    if (!ks.kekCanRotate()) {
+      log.error(errorCodes.tag('STS-KEYS-0219') + 'keys: the ' +
+                'key-encryption key is older than keys.kekMaxAgeDays ' +
+                'and this process cannot rotate it. The key is unchanged.');
+      log.debug("Leaving DataKeyRotation.kekAge(). Cannot rotate.");
+      return refused;
+    }
+    let done: Json = null;
+    try {
+      done = await ks.rotateKek();
+    } catch (e) {
+      const why = (e && (e as Error).message) || String(e);
+      log.error(errorCodes.tag('STS-KEYS-0219') + 'keys: the ' +
+                'key-encryption key was not rotated: ' + why);
+      log.debug("Leaving DataKeyRotation.kekAge(). Failed.");
+      return refused;
+    }
+    if (!done || !done.ok) {
+      const why = (done && done.why) || 'the rotation was refused';
+      log.error(errorCodes.tag('STS-KEYS-0219') + 'keys: the ' +
+                'key-encryption key was not rotated: ' + why);
+      log.debug("Leaving DataKeyRotation.kekAge(). Refused.");
+      return refused;
+    }
+    let next = '';
+    try {
+      next = String(ks.kekFingerprint() || '');
+    } catch (e) {
+      // The rotation succeeded. Keeping the old sight would rotate again
+      // the next day, so an unreadable fingerprint keeps the old name.
+      log.debug("Caught in DataKeyRotation.kekAge(): " +
+                ((e && (e as Error).message) || e));
+      next = '';
+    }
+    if (!next) {
+      next = String(seen.fingerprint || '');
+    }
+    store.set(KEK_AGE_KEY, { fingerprint: next, seenAt: at });
+    log.debug("Leaving DataKeyRotation.kekAge(). Rotated.");
+    return { rotated: true, refused: false,
+             summary: 'the key-encryption key was rotated' +
+                      (done.version ? ' to version ' + done.version : '') };
+  }
+
+  /**
    * What `/admin/encryption` and `GET /admin-api/encryption` draw of the
    * lifecycle: whether the jobs run and on what settings.
    *
@@ -819,14 +963,15 @@ class DataKeyRotation {
       kekRotation: this.kekRotateOffReason() === '',
       kekRotationOffReason: this.kekRotateOffReason(),
       jobs: [ROTATE_JOB, ROTATE_NOW_JOB, REENCRYPT_JOB, COUNT_JOB,
-             KEK_ROTATE_JOB]
+             KEK_ROTATE_JOB, KEK_AGE_JOB]
     };
     log.debug("Leaving DataKeyRotation.lifecycleView().");
     return view;
   }
 
   /**
-   * Registers the three jobs with the scheduler, once per process.
+   * Registers the jobs with the scheduler, once per process, and declares
+   * the key-encryption key's age record so a restart can restore it.
    *
    * @returns true when registered, false when they already were
    */
@@ -838,6 +983,7 @@ class DataKeyRotation {
       log.debug("Leaving DataKeyRotation.registerJobs(). Already there.");
       return false;
     }
+    this.ageStore();
     const self = this;
     s.register({
       id: ROTATE_JOB,
@@ -947,6 +1093,28 @@ class DataKeyRotation {
         return self.rotateKek(ctx.params || {});
       }
     });
+    s.register({
+      id: KEK_AGE_JOB,
+      title: 'Key-encryption key age',
+      describe: 'Rotates a key-management key-encryption key once this ' +
+                'service has seen it for keys.kekMaxAgeDays. Zero leaves ' +
+                'the rotation to an operator. A key read into the ' +
+                'process, and a PKCS#11 key, are left and the run is ' +
+                'logged.',
+      owner: 'common/data_key_rotation.ts',
+      kind: 'cluster', scope: 'service',
+      everyMs: function (): number {
+        return DAY_MS;
+      },
+      timeoutS: 300,
+      manual: true,
+      off: function (): string {
+        return self.kekAgeOffReason();
+      },
+      run: function (): Promise<Json> {
+        return self.kekAge();
+      }
+    });
     log.debug("Leaving DataKeyRotation.registerJobs().");
     return true;
   }
@@ -983,6 +1151,7 @@ export = {
   ROTATE_JOB: ROTATE_JOB,
   ROTATE_NOW_JOB: ROTATE_NOW_JOB,
   REENCRYPT_JOB: REENCRYPT_JOB,
+  KEK_AGE_JOB: KEK_AGE_JOB,
   offReason: slot.forward('offReason'),
   scheduleOffReason: slot.forward('scheduleOffReason'),
   rotateDue: slot.forward('rotateDue'),

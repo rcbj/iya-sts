@@ -231,6 +231,14 @@
     "en": "292c187290e7f89f",
     "text": "當請求物件加密金鑰、OpenID4VCI 請求加密金鑰和 KEM 解密金鑰使用達到 keys.encryptionKeyRotationIntervalDays 時將其取代。新金鑰立即發布；被取代的金鑰在 keys.encryptionKeyOverlapDays 內仍可解密。"
   },
+  "sched.jobs.keys.kek-age.title": {
+    "en": "7b9468a8d49fc8cd",
+    "text": "金鑰加密金鑰的使用時長"
+  },
+  "sched.jobs.keys.kek-age.describe": {
+    "en": "c080a368ec931111",
+    "text": "本服務見到一把金鑰管理服務中的金鑰加密金鑰達到 keys.kekMaxAgeDays 之後輪替它。零把輪替留給操作者。讀入本行程的金鑰和 PKCS#11 金鑰被留下，並且這次執行會被記錄。"
+  },
   "sched.jobs.keys.kek-rotate-now.title": {
     "en": "56ce4e44eba4fdbf",
     "text": "手動金鑰加密金鑰輪替"
@@ -588,8 +596,8 @@
     "text": "風險資料保留"
   },
   "sched.jobs.risk.retention.describe": {
-    "en": "fbb862c0e9dfc9d1",
-    "text": "刪除被取代超過 risk.supersededRetentionDays 的資料集版本及被拒絕版本的資料列、早於 risk.failureRetentionDays 的失敗記錄，以及超過 risk.assessmentRetentionDays 與 risk.historyRetentionDays 的評估與模型歷程。"
+    "en": "85af10e4bd909eed",
+    "text": "刪除被取代超過 risk.supersededRetentionDays 的資料集版本及被拒絕版本的資料列，將每個資料集保持在 risk.maxVersionsKept 以內（最先刪除最舊的被取代版本，然後是最舊的就緒版本），刪除早於 risk.failureRetentionDays 的失敗記錄，以及超過 risk.assessmentRetentionDays 與 risk.historyRetentionDays 的評估與模型歷程。"
   },
   "sched.jobs.risk.stalled-imports.title": {
     "en": "752cf482464d7ae2",

@@ -2011,6 +2011,14 @@
     "en": "0956d2f97d1df86a",
     "text": "la clave de cifrado de claves se lee una sola vez, al arrancar, antes de descifrar las claves de firma"
   },
+  "keys.kekMaxAgeDays|label": {
+    "en": "70e28f648e70a379",
+    "text": "Rotar una clave de cifrado de claves de un servicio de gestión de claves después de (días)"
+  },
+  "keys.kekMaxAgeDays|description": {
+    "en": "2c68f16609c35aa2",
+    "text": "Cuánto tiempo puede estar en uso la clave de cifrado de claves actual antes de que el trabajo diario keys.kek-age la rote. 0, el valor predeterminado, le deja esa rotación: el trabajo keys.kek-rotate-now, o una clave nueva en keys.kek* y la antigua en keys.previousKek*. Por encima de 0, una clave de un servicio de gestión de claves que expone rotate se rota una vez que este proceso la ha visto durante ese número de días. Una clave leída en el proceso, y una clave PKCS#11, no se rotan; el trabajo registra STS-KEYS-0219 y deja la clave. La primera vez que se ve una clave arranca el reloj, y una rotación correcta lo arranca de nuevo."
+  },
   "secrets.allowLocalSecrets|label": {
     "en": "b746acd0225ed6a2",
     "text": "Permitir secretos locales en modo producto"
@@ -8295,6 +8303,14 @@
     "en": "e84f5b7fb37b2727",
     "text": "Cuánto puede crecer el directorio. Un techo más que un objetivo: aparecen entradas para cualquiera que se autentique aquí mediante cualquier protocolo. Se cuenta sobre todos los dominios que tiene este proceso; en un worker de solicitudes con ldap.workerDirectory=postgres-lru, sobre las filas del dominio en el almacén."
   },
+  "ldap.maxCertificatesPerEntry|label": {
+    "en": "8484a8c80a0e9ce0",
+    "text": "Certificados almacenados en una entrada"
+  },
+  "ldap.maxCertificatesPerEntry|description": {
+    "en": "2325dddbc2fbbfc7",
+    "text": "Cuántos valores userCertificate puede tener una entrada, contando las dos grafías de la RFC 4522. El certificado siguiente se rechaza (STS-LDAP-0228) y la entrada no cambia; no se quita nada ya almacenado. Un resumen ya almacenado sigue sin hacer nada. 8 está por encima del uno o dos que tiene una persona o una aplicación ordinaria."
+  },
   "ldap.workerDirectory|label": {
     "en": "d0f2a4d1725d58e0",
     "text": "Directorio en memoria o como ventana"
@@ -9850,6 +9866,14 @@
   "risk.supersededRetentionDays|description": {
     "en": "eb3e5a808a213bc0",
     "text": "Cuánto tiempo se conservan las filas de una versión de conjunto de datos reemplazada para poder revertir, antes de que el trabajo risk.retention las elimine; la fila propia de la versión se mantiene como registro. 30 es el límite de la licencia de GeoLite2 — su EULA exige eliminar una base de datos dentro de los 30 días siguientes a una versión más reciente — y ningún proveedor que conozca este servicio pide menos."
+  },
+  "risk.maxVersionsKept|label": {
+    "en": "492c4422c72a86c7",
+    "text": "Versiones de conjunto de datos conservadas"
+  },
+  "risk.maxVersionsKept|description": {
+    "en": "0bca658dbb8594b7",
+    "text": "Cuántas versiones de un conjunto de datos se conservan junto al trabajo diario: la activa, las reemplazadas (la anterior de la reversión) y las listas para activar. La versión reemplazada más antigua se quita primero, luego la lista más antigua, hasta que el recuento queda dentro de este límite. Una carga se sigue aceptando — rechazarla bloquearía la actualización. Las filas en carga, rechazadas y borradas quedan fuera del recuento. 2 conserva la versión activa y aquella a la que vuelve la reversión. 8 cubre una actualización mensual de geolocalización dentro de la ventana de licencia de 30 días y alrededor de una semana de una lista diaria."
   },
   "risk.geoStaleAfterDays|label": {
     "en": "b787142cb5f3f4db",

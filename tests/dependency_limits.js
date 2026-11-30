@@ -32,11 +32,13 @@
 //   G. an outbound request whose request-target is over 8 KiB, or whose
 //      header fields come to more than 16 KiB, is destroyed before it is
 //      sent (STS-HTTP-0035, STS-HTTP-0036), and an ordinary one is not
-//      (#2247, ASVS 5.0.0 4.2.5).
+//      (#2247, ASVS 5.0.0 4.2.5). The SCIM client, the XACML PEP nudge and
+//      audit export call the same guard.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
 
+const fs = require('fs');
 const http = require('http');
 const net = require('net');
 const path = require('path');
@@ -489,6 +491,12 @@ async function sizes(t) {
   const exact = fake('/' + 'a'.repeat(8191));
   t.check(!OutboundLimits.sizeProblem(exact),
           'G4. exactly 8 KiB of request-target is allowed');
+  ['scim/scim_client.ts', 'xacml/xacml_pep_http.ts',
+   'common/audit_export.ts'].forEach(function (file) {
+    const text = fs.readFileSync(path.join(ROOT, file), 'utf8');
+    t.check(text.indexOf('OutboundLimits.guard(') >= 0,
+            'G5. ' + file + ' arms the shared outbound guard');
+  });
   log.debug('Leaving sizes().');
 }
 

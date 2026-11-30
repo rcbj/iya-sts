@@ -106,15 +106,18 @@
   var TOKEN = root.getAttribute('data-token') || '';
 
   // THE STATIC CONSOLE'S EXPLORER (#446) embeds no token at all: its calls
-  // go through `window.stsConsoleFetch`, which the console's runtime answers
-  // with its own DPoP-bound token and a proof by its own key — a key this
-  // script never sees. `data-console-fetch` says the page was drawn that
-  // way; with it and no runtime there is nothing to call with, and Try it
-  // is refused as it is with no token.
-  var consoleWindow = /** @type {any} */ (window);
-  var CONSOLE_FETCH = root.hasAttribute('data-console-fetch') &&
-    typeof consoleWindow.stsConsoleFetch === 'function'
-    ? consoleWindow.stsConsoleFetch : null;
+  // go through this element's `stsConsoleFetch`, which the console's
+  // runtime defines before this script loads, with its own DPoP-bound
+  // token and a proof by its own key — a key this script never sees.
+  // `data-console-fetch` says the page was drawn that way; with it and no
+  // runtime there is nothing to call with, and Try it is refused as it is
+  // with no token. `any`: the console runtime defines `stsConsoleFetch`
+  // on this element, and the DOM type does not declare it.
+  /** @type {any} */
+  var fetchHolder = root;
+  var CONSOLE_FETCH = fetchHolder.hasAttribute('data-console-fetch') &&
+    typeof fetchHolder.stsConsoleFetch === 'function'
+    ? fetchHolder.stsConsoleFetch : null;
 
   // One way to call, whichever way the page was drawn.
   function call(method, url, body) {

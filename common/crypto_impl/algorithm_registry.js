@@ -68,6 +68,13 @@
 // `pq_jose.js`'s `PQ_ALGS` remain the engines' own tables, because they carry
 // what the engines run on; the same test holds them equal to these rows.
 //
+// Node cipher names the engines pass to `createCipheriv`, which are not
+// signature rows and so are not in `ROWS`. `openpgp_pqc.js` seals an OpenPGP
+// v2 SEIPD message with AES-256-OCB and wraps its session key with AES-256
+// key wrap: `aes-256-ocb` and `id-aes256-wrap`.
+// `tests/crypto_algorithm_inventory.js` reads this comment, so a new literal
+// still has to be named here or in `hashing()`.
+//
 // ---------------------------------------------------------------------------
 // WHAT THE TABLES' OWN COMMENTS SAID, KEPT WITH THE ROWS THEY WERE ABOUT.
 //

@@ -201,6 +201,24 @@ function body(t) {
           '3b. value on trust_framework and evidence type choose the ' +
           'passport; only document_details.type is returned',
           JSON.stringify(local));
+  const whole = answer({ verification: {
+    trust_framework: { value: 'urn:sts:local' }, evidence: null },
+    claims: { given_name: null } });
+  const dumped = JSON.stringify(whole || {});
+  t.check(whole && whole.verification.trust_framework === 'urn:sts:local' &&
+          whole.verification.evidence[0].type === 'document' &&
+          whole.verification.evidence[0].document_details.type ===
+            'passport' &&
+          !/document_number|serial_number|reference_number|X1234567/
+            .test(dumped),
+          '3b-ii. evidence null releases the passport without its number',
+          dumped);
+  t.check(answer({ verification: {
+    trust_framework: { value: 'urn:sts:local' },
+    evidence: [{ document_details: {
+      document_number: { essential: true } } }] },
+    claims: { given_name: null } }) === undefined,
+          '3b-iii. an essential document number omits the element');
   t.check(answer({ verification: { trust_framework: { value: 'de_aml' } },
                    claims: { given_name: null } }) === undefined,
           '3c. a framework no record is under: verified_claims is omitted');

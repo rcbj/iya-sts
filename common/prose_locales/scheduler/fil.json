@@ -231,6 +231,14 @@
     "en": "292c187290e7f89f",
     "text": "Pinapalitan ang mga encryption key ng request object, ang OpenID4VCI request-encryption key at ang mga KEM decryption key kapag keys.encryptionKeyRotationIntervalDays na ang tanda nila. Agad na naka-publish ang bagong key; nagde-decrypt pa rin ang pinalitan sa loob ng keys.encryptionKeyOverlapDays."
   },
+  "sched.jobs.keys.kek-age.title": {
+    "en": "7b9468a8d49fc8cd",
+    "text": "Edad ng key-encryption key"
+  },
+  "sched.jobs.keys.kek-age.describe": {
+    "en": "c080a368ec931111",
+    "text": "Ini-rotate ang isang key-encryption key ng isang key management service kapag nakita na ito ng serbisyong ito nang keys.kekMaxAgeDays. Ang zero ay iniiwan ang rotasyon sa isang operator. Ang key na binasa sa proseso, at ang PKCS#11 key, ay iniiwan at itinatala ang pagtakbo."
+  },
   "sched.jobs.keys.kek-rotate-now.title": {
     "en": "56ce4e44eba4fdbf",
     "text": "Rotation ng key-encryption key, mano-mano"
@@ -588,8 +596,8 @@
     "text": "Retention ng risk"
   },
   "sched.jobs.risk.retention.describe": {
-    "en": "fbb862c0e9dfc9d1",
-    "text": "Binubura ang mga row ng mga dataset version na napalitan mahigit risk.supersededRetentionDays na ang nakalipas at ng mga tinanggihang bersyon, ang mga failure na mas matanda kaysa sa risk.failureRetentionDays, at ang mga assessment at history ng model na lampas sa risk.assessmentRetentionDays at risk.historyRetentionDays."
+    "en": "85af10e4bd909eed",
+    "text": "Binubura ang mga row ng mga dataset version na napalitan mahigit risk.supersededRetentionDays na ang nakalipas at ng mga tinanggihang bersyon, hinahawakan ang bawat dataset sa risk.maxVersionsKept (pinakalumang napalitan muna, saka pinakalumang handa), ang mga failure na mas matanda kaysa sa risk.failureRetentionDays, at ang mga assessment at history ng model na lampas sa risk.assessmentRetentionDays at risk.historyRetentionDays."
   },
   "sched.jobs.risk.stalled-imports.title": {
     "en": "752cf482464d7ae2",

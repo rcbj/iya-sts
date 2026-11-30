@@ -331,6 +331,18 @@ async function partB(t) {
           /a\.txt, b\.txt/.test(v3.refusal),
           'B3. a zip of two data entries is refused as ambiguous, naming them',
           JSON.stringify(v3));
+  const link = zipWriter.makeZip([{ name: 'deny.txt',
+    data: 'lists/deny.txt', symlink: true }]);
+  await riskUpload.receiveRaw(apiRequest(link, {
+    dataset: 'iplist.operator-deny', format: 'ip-list', realm: 'default',
+    version: 'symlink-entry' }, 'application/zip'), apiDoor());
+  const vLink = await settled('default', 'iplist.operator-deny',
+    'symlink-entry');
+  t.check(vLink && vLink.state === 'refused' &&
+          vLink.errorCode === 'STS-RISK-0033' &&
+          /symbolic link/.test(vLink.refusal) && vLink.rowCount === 0,
+          'B6. a zip whose only data entry is a symbolic link is refused',
+          JSON.stringify(vLink));
   const corrupt = Buffer.concat([zlib.gzipSync(listOf(4000, 'B4'))
     .subarray(0, 2000)]);
   await riskUpload.receiveRaw(apiRequest(corrupt, {
@@ -344,8 +356,8 @@ async function partB(t) {
   const active = (await riskStore.listDatasets()).filter(function (r) {
     return r.dataset === 'iplist.operator-deny' && r.realm === 'default';
   })[0];
-  t.check(active && ['bomb-gz', 'bomb-zip', 'two-entries', 'truncated-gz']
-            .indexOf(active.activeVersion) < 0,
+  t.check(active && ['bomb-gz', 'bomb-zip', 'two-entries', 'symlink-entry',
+                      'truncated-gz'].indexOf(active.activeVersion) < 0,
           'B5. the active version is untouched by every refusal',
           JSON.stringify(active));
   await drained();

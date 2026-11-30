@@ -365,9 +365,13 @@ const SURFACES: Record<SurfaceId, Surface> = {
   },
   // THE REPORTS APPLICATION (#956), on the portal's pattern: a static
   // application on this origin, signing in in the browser as the public
-  // client `sts-report`. The report scopes are not on this list. The
-  // browser asks for them, and the registration declares them; issuance
-  // narrows them (`report/rights.ts`).
+  // client `sts-report`. The registration scope is `openid profile`. The
+  // browser asks `openid profile report:read`
+  // (`report/web_report_pages.ts`). This list is what a server-side
+  // sign-in would ask, and it names neither `email` nor `offline_access`
+  // (ASVS 5.0.0 10.2.3): the page does not read an address, and a refresh
+  // during the sign-on session does not need `offline_access`. Issuance
+  // of the report words is narrowed in `report/rights.ts`.
   report: {
     id: 'report',
     clientId: 'sts-report',
@@ -376,7 +380,7 @@ const SURFACES: Record<SurfaceId, Surface> = {
     cookie: 'sts_report',
     flowRealm: 'ambient',
     sessionRealm: 'ambient',
-    scopes: ['openid', 'profile', 'email', 'offline_access']
+    scopes: ['openid', 'profile']
   },
   // THE EMBEDDED PROTOCOL DEBUGGER (2026-09-13), and the first surface that
   // is NOT ON THIS SERVICE'S ORIGIN: it is served by
