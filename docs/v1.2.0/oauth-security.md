@@ -1387,15 +1387,22 @@ configured with `["form_post"]` refuses `query` at its own endpoint) and is not
 gated on the mode.
 
 **A client can be held to fewer modes than the server performs**
-(`oauthResponseMode`, ASVS 5.0.0 10.4.12). An administrator lists the modes
-the client needs on its application entry (on the console's application
-editor, or `POST /admin-api/applications/add`). The authorization endpoint
-then refuses any other mode with `unauthorized_client`. A request that names
-no mode is judged by its response type's default: `query` for `code`, and
-`fragment` for the others. So a client listed for `form_post` alone cannot be
-answered in a query string by leaving the parameter out. A client with no list
-is held only to `response_modes_supported`, as before. RFC 7591 defines no
-member for this, so a dynamic registration cannot set it.
+(`oauthResponseMode`, ASVS 5.0.0 10.4.12). The authorization endpoint refuses
+any mode a client's list does not name with `unauthorized_client`. A request
+that names no mode is judged by its response type's default: `query` for
+`code`, and `fragment` for the others. So a client listed for `form_post`
+alone cannot be answered in a query string by leaving the parameter out.
+
+A client gets its list when it is registered (RFC 7591 or OpenID Federation),
+seeded, or created on the console or through `/admin-api` with response
+types: the default mode of each response type it declares, `form_post`, and
+the JARM form of each (`jwt` included). A `code` client is therefore never
+answered in a fragment, and an implicit or hybrid client never in a query
+string. An administrator can change the list on the application editor or
+with `POST /admin-api/applications/add` and `remove`. A client stored before
+this release keeps an empty list and is held only to
+`response_modes_supported`, as before; the console marks it "not restricted".
+See [the application's response modes](applications.md) for the table.
 
 The OP iframe, when Session Management is on, answers a
 relying party's session-state question and carries no authorization response.

@@ -560,8 +560,8 @@
     "text": "此用戶端可要求的 response_type 值——RFC 7591 section 2 的 response_types，來自註冊或由管理員寫入，每個值一種回應類型（\"code\"、\"code id_token\"）。授權端點在每種模式下都會拒絕其他任何值（unauthorized_client）；空清單不限制任何東西。用戶端實際要求過的是 oauthResponseTypeObserved。"
   },
   "applications.schema.attributes.oauthResponseMode.what": {
-    "en": "da78c92ade8f3875",
-    "text": "此用戶端可以請求的 response_mode 值 —— query、fragment、form_post 以及 JARM 的 jwt、query.jwt、fragment.jwt 與 form_post.jwt —— 由管理員寫入。授權端點拒絕其他任何值（unauthorized_client），未指名任何值的請求依其回應類型的預設模式衡量（code 為 query，其餘為 fragment），在每種模式下皆然；空清單除伺服器的 response_modes_supported 外不作任何限制。沒有 RFC 7591 成員承載它，因此註冊不會寫入它。"
+    "en": "659ffdc668be5a6b",
+    "text": "此用戶端可以請求的 response_mode 值——query、fragment、form_post 以及 JARM 的 jwt、query.jwt、fragment.jwt 和 form_post.jwt。以回應類型註冊、預置或建立的用戶端會取得這些回應類型所需的模式：它們的預設模式（code 和 none 為 query，其餘為 fragment）、form_post，以及每個模式對應的 JARM 模式和 jwt；管理員可以變更該清單。授權端點拒絕任何其他模式（unauthorized_client），未指定模式的請求在任何模式下都依其回應類型的預設模式處理；空清單（在該推導之前儲存的每個用戶端都保留空清單）不會在伺服器的 response_modes_supported 之外施加任何限制。"
   },
   "applications.schema.attributes.oauthAllowedTokenResponseTypes.what": {
     "en": "6cd0b6407f668091",

@@ -112,6 +112,15 @@ class WebAuthnLogin {
                             { name: d.via })
                    : t.html('authn.login.keyOnlyRequiredApplication'))
           : '') + '</label>' +
+        // ONE FIXED LINE FOR EVERYBODY (ASVS 5.0.0 6.3.8), where a name that
+        // holds no passkey was told so once it was typed: in product that
+        // name now meets a ceremony that finds nothing, so the way on is
+        // said here, before anything is typed. Not where the password is
+        // not offered, nor in development, which enrols one on first use.
+        (v.verifiesCredentials && v.password && !d.passwordless
+          ? '<p class="sub" id="no-passkey-note">' +
+            t.html('authn.login.noPasskeyUsePassword') + '</p>'
+          : '') +
         (d.passwordless
           ? '<input type="hidden" name="webauthn_only" value="1">' : '');
     } else if (keys.enabled) {
@@ -194,7 +203,20 @@ class WebAuthnLogin {
         'value="cancel" class="secondary">' + t.html('authn.login.cancel') +
         '</button></div></form>';
     }
-    return '<form method="post" action="/authn/login">' +
+    // THE PASSKEY WITH NO USERNAME LEADS (ASVS 5.0.0 6.3.8, 2026-11-30): it
+    // names nobody, so it is the passkey sign-in that tells nobody anything
+    // about an account, and the named passwordless box below is for a
+    // passkey that is not discoverable. A FORM OF ITS OWN, above the main
+    // one, so that Enter in the username field still means Sign In (a
+    // form's default button is its first submit button); the runtime reads
+    // the boxes it sends by id, wherever they are.
+    return (v.passkey
+        ? '<form method="post" action="/authn/login" id="passkey-first">' +
+          '<div class="row"><button type="submit" id="wa-passkey-go" ' +
+          'name="action" value="passkey">' + t.html('authn.login.passkey') +
+          '</button></div></form>'
+        : '') +
+      '<form method="post" action="/authn/login">' +
       (v.fingerprint
         ? '<input type="hidden" name="device_fp" id="device-fp" value="">'
         : '') +
@@ -225,13 +247,8 @@ class WebAuthnLogin {
       '<button type="submit" id="kc-cancel" name="action" value="cancel" ' +
       'class="secondary">' + t.html('authn.login.cancel') +
       '</button></div>' +
-      // A PASSKEY AND NO USERNAME (#474): after Sign In, so Enter in the
-      // username field still means Sign In. The runtime runs the ceremony.
-      (v.passkey
-        ? '<div class="row"><button type="submit" id="wa-passkey-go" ' +
-          'name="action" value="passkey" class="secondary">' +
-          t.html('authn.login.passkey') + '</button></div>'
-        : '') +
+      // A PASSKEY AND NO USERNAME (#474) is the form above this one since
+      // 2026-11-30, leading the screen.
       WebAuthnLogin.certificateRow(v, t) +
       (email.code || email.link
         ? '<div class="row">' +

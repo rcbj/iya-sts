@@ -325,6 +325,11 @@ const GLOBAL_MINTED = {
   // (#2220): the age the scheduled rotations count, of keys every cell holds
   // alike. A kid and an instant; nobody's data.
   'keys.renewalClock': 'when each rotated key was first seen',
+  // When the service's key-encryption key was first seen (#2320, the daily
+  // keys.kek-age job, ASVS 5.0.0 13.3.4): the key every cell's data keys are
+  // wrapped under, so one clock for all of them. A fingerprint of the key's
+  // name and an instant; nobody's data.
+  'keys.kekAge': 'when the service\'s key-encryption key was first seen',
   'spiffe.authorities': 'the SPIFFE trust domain authorities',
   'spiffe.federatedBundles': 'the SPIFFE federated bundles',
   'spiffe.sigstoreTuf': 'the Sigstore TUF trust root',

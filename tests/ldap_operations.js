@@ -823,6 +823,36 @@ function checkTheRemainingShapes(t) {
           'and publishes the naming contexts a client discovers realms from',
           'namingContexts came back as ' + JSON.stringify(contexts));
 
+  // ASVS 5.0.0 13.4.6: the vendor name carries no component where the build
+  // is not published (product's default), and keeps it where it is.
+  const config = require('../common/config');
+  const vendorWith = function (publish) {
+    log.debug("Entering vendorWith().");
+    config.setOverride('security.publishBuildInfo', publish);
+    let found = null;
+    try {
+      const one = dispatched('search', { dn: '', scope: 0,
+                                         filter: '(objectClass=*)' });
+      const attr = one.ok && one.entries.length
+        ? one.entries[0].attributes.filter(function (a) {
+            return a.type.toLowerCase() === 'vendorname';
+          })[0]
+        : null;
+      found = attr ? attr.values : null;
+    } finally {
+      config.clearOverride('security.publishBuildInfo');
+    }
+    log.debug("Leaving vendorWith().");
+    return found;
+  };
+  const hidden = vendorWith('off');
+  t.check(JSON.stringify(hidden) === JSON.stringify(['IYA STS']),
+          'the root DSE names no library where the build is not published',
+          JSON.stringify(hidden));
+  const shown = vendorWith('on');
+  t.check(!!shown && /ldapjs/.test(shown[0]),
+          'and names ldapjs where it is', JSON.stringify(shown));
+
   const src = 'uid=rename-probe,' + USERS;
   const dst = 'uid=renamed-probe,' + USERS;
   const made = dispatched('add', {

@@ -215,6 +215,18 @@
     "en": "b2a73f5e48d6f2c4",
     "text": "Elle est refusée. Une clé d’accès est ajoutée sur /portal/keys derrière une session, par un lien d’activation ou par un opérateur."
   },
+  "mode.requirements.passkey-holders-hidden.what": {
+    "en": "35fca5e9b924663d",
+    "text": "Une connexion sans mot de passe ne dit pas si le nom saisi détient une clé d’accès"
+  },
+  "mode.requirements.passkey-holders-hidden.development": {
+    "en": "75020aade9ce8480",
+    "text": "Un nom sans clé d’accès se voit proposer la cérémonie d’enregistrement, si bien que l’écran montre quels noms en détiennent une, et une clé d’accès en échec est refusée en nommant la vérification qui a échoué."
+  },
+  "mode.requirements.passkey-holders-hidden.product": {
+    "en": "b105437a74e32de0",
+    "text": "Chaque nom reçoit une cérémonie d’assertion : les clés d’accès de son détenteur, ou des identifiants de justificatif dérivés du nom qu’aucun authentificateur ne détient. Une réponse en échec est refusée par la même phrase dans les deux cas, et la vérification qui a échoué est consignée dans le journal et le journal d’audit."
+  },
   "mode.requirements.siop-did-web-pin.what": {
     "en": "a8f5db1a7e30f55d",
     "text": "Un sujet auto-émis did:web ne se connecte qu’avec une clé épinglée lors de son enrôlement"
