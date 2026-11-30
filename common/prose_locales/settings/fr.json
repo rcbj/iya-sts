@@ -8236,8 +8236,8 @@
     "text": "Algorithme de la clé KDC pour PKINIT"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "fef17523c8355749",
-    "text": "La clé avec laquelle le KDC signe ses réponses PKINIT, certifiée par l’autorité émettrice Kerberos KDC du domaine. Une modification prend effet lorsqu’un processus crée de nouveau son certificat KDC — à son prochain démarrage, ou un jour avant l’expiration du certificat courant. Aucun algorithme post-quantique n’est proposé : aucun client PKINIT n’en vérifie encore."
+    "en": "53bfebe41d984e57",
+    "text": "La clé avec laquelle le KDC signe ses réponses PKINIT, certifiée par l’autorité émettrice Kerberos KDC du domaine. Une modification prend effet lorsqu’un processus crée de nouveau son certificat KDC — à son prochain démarrage, ou un jour avant l’expiration du certificat courant. La valeur par défaut reste ec-p256 : aucun client PKINIT distribué ne vérifie encore une signature ML-DSA, et un échange ML-KEM sous cette valeur par défaut n’assure que la confidentialité."
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",

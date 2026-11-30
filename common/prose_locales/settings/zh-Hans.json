@@ -8236,8 +8236,8 @@
     "text": "PKINIT KDC 密钥算法"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "fef17523c8355749",
-    "text": "KDC 签署其 PKINIT 应答所用的密钥，由领域的 Kerberos KDC 签发 CA 认证。更改在进程下次生成其 KDC 证书时生效——即下次启动时，或当前证书过期前一天。不提供后量子算法：目前还没有 PKINIT 客户端能验证它。"
+    "en": "53bfebe41d984e57",
+    "text": "KDC 签署其 PKINIT 应答所用的密钥，由领域的 Kerberos KDC 签发 CA 认证。更改在进程下次生成其 KDC 证书时生效——即下次启动时，或当前证书过期前一天。默认值仍为 ec-p256：目前还没有已发布的 PKINIT 客户端能验证 ML-DSA 签名，而在该默认值下进行的 ML-KEM 交换仅提供机密性。"
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",
