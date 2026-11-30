@@ -318,6 +318,8 @@ async function run(t) {
     keystore.sealWasRefused = function () { return refusedNow; };
     keystore.reserveEncryptions = function () { return Promise.resolve(null); };
     keystore.encryptionsArriving = function () { return arriving; };
+    // Room in the ring for the six, which H3 compares with what is written.
+    config.setOverride('audit.maxEvents', 50);
     try {
       await store.flush();
       driver.inserted.length = 0;
@@ -355,13 +357,30 @@ async function run(t) {
               }),
               'H2. once the block arrives every row lands exactly once, in ' +
               'the order recorded', JSON.stringify(seqs));
+      // THE CHAIN IS THE RECORD'S: each row written is the row the ring
+      // holds, byte for byte (its `prev` and `mac` set when it was
+      // recorded, not when it was written), and the integrity check finds
+      // nothing altered or missing among them. (This stand-in keystore holds
+      // no audit key, so the checksums are empty and the check counts the
+      // rows as unsigned; the comparison with the ring is what holds.)
+      const ring = realms.run(realms.DEFAULT_REALM, function () {
+        return audit.localEvents();
+      });
+      const same = opened.every(function (row) {
+        const held = ring.filter(function (one) {
+          return one.seq === row.seq;
+        })[0];
+        return !!held && JSON.stringify(held) === JSON.stringify(row);
+      });
       const integrity = realms.run(realms.DEFAULT_REALM, function () {
         return audit.verifyIntegrity(opened);
       });
-      t.check(integrity.altered.length === 0 &&
-              integrity.missing.length === 0 && integrity.checked === 6,
-              'H3. and the chain over them verifies: no row altered, none ' +
-              'missing', JSON.stringify(integrity));
+      t.check(same && integrity.altered.length === 0 &&
+              integrity.missing.length === 0 &&
+              integrity.checked + integrity.unsigned === 6,
+              'H3. and the chain over them is the one recorded: every row ' +
+              'as the ring holds it, none altered, none missing',
+              JSON.stringify(integrity));
 
       // THE FIRST-START COPY OF THE OLD RING never skips a row.
       driver.inserted.length = 0;
@@ -408,6 +427,7 @@ async function run(t) {
     } finally {
       keystore.seal = standIn;
       Object.assign(keystore, real);
+      config.setOverride('audit.maxEvents', 4);
     }
   } finally {
     await store.flush();
