@@ -1030,6 +1030,54 @@ class PkiPage {
       '<tbody>' + rows + '</tbody></table>';
   }
 
+  // WHERE EACH CA'S KEY LIVES (ASVS 5.0.0 13.3.3): `tree.caKeys`, the
+  // setting as set and as it resolves here, and per CA `hsm` or `software`
+  // with the one control that moves a software key — a re-key whose new key
+  // is made in the token (`rekey-ca-into-hsm`), offered only where the
+  // server would do it.
+  static caKeysSection(json: Json, t: Json) {
+    const model = json.tree && json.tree.caKeys;
+    if (!model || !model.tiers) {
+      return '';
+    }
+    const place = function (where: Json) {
+      if (where === 'hsm') {
+        return t.html('consolePki.caKeyInHsm');
+      }
+      return where === 'software' ? t.html('consolePki.caKeyInSoftware')
+                                  : '&mdash;';
+    };
+    const rows = model.tiers.map(function (one: Json) {
+      const offered = model.inHsm && one.location === 'software' &&
+                      !one.imported;
+      const form = offered
+        ? '<form method="post" action="/admin/pki">' +
+          '<input type="hidden" name="action" value="rekey-ca-into-hsm">' +
+          '<input type="hidden" name="scope" value="' + esc(one.scope) +
+          '"><input type="hidden" name="tier" value="' + esc(one.tier) +
+          '">' + (one.useCase ? '<input type="hidden" name="useCase" ' +
+                  'value="' + esc(one.useCase) + '">' : '') +
+          '<button type="submit"' +
+          kit.tip(t.text('consolePki.rekeyIntoHsmTip')) + '>' +
+          t.html('consolePki.rekeyIntoHsm') + '</button></form>'
+        : '';
+      return '<tr><td><strong>' + esc(one.label) + '</strong>' +
+        (one.scope && one.tier !== 'root'
+          ? ' <span class="pki-scope">' + esc(one.scope) + '</span>' : '') +
+        '</td><td>' + place(one.location) + '</td><td>' +
+        place(one.altLocation) + '</td><td>' + form + '</td></tr>';
+    }).join('');
+    return '<h4 id="pki-ca-keys">' + t.html('consolePki.caKeysHeading') +
+      '</h4>' +
+      kit.note(t.html(model.inHsm ? 'consolePki.caKeysNewInHsm'
+                                  : 'consolePki.caKeysNewInSoftware',
+                      { setting: model.setting, why: model.why })) +
+      '<table><thead><tr><th>' + t.html('consolePki.thAuthority') +
+      '</th><th>' + t.html('consolePki.thCaKey') + '</th><th>' +
+      t.html('consolePki.thCaAltKey') + '</th><th></th></tr></thead>' +
+      '<tbody>' + rows + '</tbody></table>';
+  }
+
   static pinnedSection(json: Json, t: Json) {
     const model = json.pinnedSigners || { on: false, keys: [] };
     const warnings = model.keys.filter(function (one: Json) {
@@ -1903,6 +1951,7 @@ class PkiPage {
                     '</p><p>' + t.html('consolePki.treeAutoBuild') + '</p>',
                     t.html('consolePki.treeTitle')) +
                   self.treeSection(json, t) +
+                  self.caKeysSection(json, t) +
                   self.coverageNote(json, t)) +
                   self.pinnedSection(json, t) +
                   '<h3 data-tab="edit">' +

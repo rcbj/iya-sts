@@ -8365,6 +8365,39 @@ SLH-DSA has no mechanism here. `docs/v1.2.0/hsm.md` is the operator half.
   through `prepareKeySet()` and a rotation; the synchronous `makeStsKeys()`
   road still generates in place, for a set nobody prepared (`app.js`
   prepares the request's realm first).
+* **THE CERTIFICATE AUTHORITY'S KEYS GO IN THE TOKEN BY DEFAULT (ASVS
+  5.0.0 13.3.3, 2026-11-30).** `pki.caKeysInHsm` (`auto` | `on` | `off`,
+  per process): `auto` makes every NEW Root, Intermediate and Issuing CA key
+  in `keys.signingKeyToken`'s token where this process holds it and the
+  keystore persists (`pki.js`'s `caKeysInHsm()`, `caKeyPair()`), and in
+  software otherwise, so an install with no HSM is unchanged; `on` refuses
+  a CA build without it (`STS-PKI-0313`, logged by `caKeyPair()` too);
+  a process with a token configured that still makes them in software says
+  so once (`STS-PKI-0314`). Made `signOnly` (`pkcs11.js`'s
+  `keyPairPlan()`: CKA_DECRYPT, CKA_UNWRAP, CKA_DERIVE and CKA_SIGN_RECOVER
+  written false — a CA key decrypts
+  nothing, unlike the realm's keys above). Post-quantum, composite and the
+  hybrid alternative keys, and a kind the module cannot make, stay in
+  software (`STS-PKI-0314`). The tier row holds the reference where the PEM
+  was, so the row seals, merges and travels unchanged. **Every CA signature
+  goes through one slot**: x509.js's `setExternalSigner()` (rule 3e, filled
+  by `pki.js` at load) catches a key it does not hold in `signBytes()` and
+  `issueCertificate()` and hands the TBS octets to
+  `crypto.hsmX509SignatureAsync()`, which resolves the reference off the
+  loop and signs with C_SignAsync; `pki_revocation.js`'s `signCrl()` and
+  `signOcspResponse()` take the same road for an HSM key, with the
+  algorithm `signingParamsFor()` would have picked. **A key already held
+  is never moved by the setting**: the operator's act is
+  `rekey-ca-into-hsm` (`admin-ui/pki_admin.ts`), the existing re-key of the
+  tier — reissue, rebuild the branch, replace the Root — run only when
+  `rekeyIntoHsmProblem()` finds the new key would be in the token
+  (`STS-PKI-0315`, `0316`), and **with each tier's own key and alternative
+  algorithm** (`none` where it has none; the merger's review of #2351):
+  left absent the alternative is `pki.alternativeKeyAlgorithm`'s, and a
+  classical branch would have gained a hybrid key nobody chose. Superseded
+  key objects are never destroyed in the token (`docs/v1.2.0/hsm.md`). Importing a software key (C_CreateObject) is
+  deliberately not offered. A cluster needs the same token on every node.
+  `tests/pki_ca_keys_hsm.js` holds it to the fake module and SoftHSM2.
 * **LIBUV'S THREAD POOL.** The asynchronous pkcs11js calls run on libuv's
   pool — one per process, shared by the front thread and every request
   worker, and by scrypt and post-quantum signing (`pq_native.js`). A call

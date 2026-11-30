@@ -9175,6 +9175,39 @@ const SETTINGS = [
                  'cannot outlive its parent, so one whose parent expires ' +
                  'first waits for the parent\'s renewal.' },
 
+  // THE CA KEYS IN THE HSM BY DEFAULT WHEN THERE IS ONE (ASVS 5.0.0 13.3.3,
+  // item 2 of the plan rcbj approved, 2026-11-30): the Root, every
+  // Intermediate and every Issuing CA — which sign the CRLs and OCSP answers
+  // too — are made in keys.signingKeyToken's token where one is open and the
+  // keystore persists. They sign a handful of times an hour, so the HSM's
+  // latency costs nothing. HSM stays opt-in (rcbj: never required by
+  // default): with no token, `auto` is software and nothing changes. A key
+  // already held is never moved by this setting (common/pki.js,
+  // `rekeyCaIntoHsm()`).
+  { key: 'pki.caKeysInHsm', group: 'PKI',
+    label: 'Make the CA keys in the HSM',
+    env: 'STS_PKI_CA_KEYS_IN_HSM', type: 'enum',
+    enumValues: ['auto', 'on', 'off'], dflt: 'auto', runtime: true,
+    perProcess: true,
+    description: 'Where a NEW certificate authority key is made: the Root, ' +
+                 'each Intermediate and each Issuing CA, the keys that also ' +
+                 'sign this service\'s CRLs and OCSP answers. **`auto` makes ' +
+                 'them in the HSM when one is configured** ' +
+                 '(keys.signingKeyToken names a token this process opened, ' +
+                 'and the keystore persists, as in product mode) and in ' +
+                 'software otherwise; `on` requires the HSM and refuses to ' +
+                 'build a CA without it (STS-PKI-0313); `off` keeps them in ' +
+                 'software. In the HSM a CA key is sensitive, cannot be ' +
+                 'extracted, may only sign, and signs off the event loop. A ' +
+                 'post-quantum or hybrid CA key, and a key the module cannot ' +
+                 'make, stays in software (STS-PKI-0314). A CA key already ' +
+                 'held is NOT moved when this changes: re-key it into the ' +
+                 'HSM on /admin/pki (POST /admin-api/pki/rekey-ca-into-hsm). ' +
+                 'Every process and cluster node needs the same token. ' +
+                 'Token-signing, TLS, Kerberos and data keys are not ' +
+                 'affected (keys.signingKeyStore is the token-signing keys\' ' +
+                 'setting).' },
+
   { key: 'pki.maxStoredObjects', group: 'PKI',
     label: 'Certificates and keys the workbench store keeps, per realm',
     env: 'STS_PKI_MAX_STORED_OBJECTS', type: 'int', dflt: 200,

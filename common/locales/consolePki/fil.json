@@ -406,5 +406,14 @@
   "threeTierView": "Ang tatlong-antas na view ng realm na ito",
   "threeTierNote": "Ang Root, ang Intermediate ng realm na ito at ang <em>application assertion</em> Issuing CA nito &mdash; na siyang laging isinasagot ng <code>GET /admin-api/pki</code> at kailangan ng RFC 7523. Nasa puno sa itaas ang ibang Issuing CA.",
   "applications": "Mga application",
-  "people": "Mga tao"
+  "people": "Mga tao",
+  "caKeysHeading": "Kung nasaan ang mga susi ng CA",
+  "caKeysNewInHsm": "Ang bagong susi ng CA ay ginagawa sa HSM (ang pki.caKeysInHsm ay {setting}: {why}). Ang susi ng CA na hawak na ay mananatili kung nasaan ito hanggang palitan ang susi nito rito.",
+  "caKeysNewInSoftware": "Ang bagong susi ng CA ay ginagawa sa software (ang pki.caKeysInHsm ay {setting}: {why}). Kapag may naka-configure na HSM (keys.signingKeyToken) at auto o on ang setting, doon ginagawa ang mga bagong susi ng CA.",
+  "thCaKey": "Susi",
+  "thCaAltKey": "Alternatibong susi",
+  "caKeyInHsm": "nasa HSM",
+  "caKeyInSoftware": "nasa software",
+  "rekeyIntoHsm": "Bagong susi sa HSM",
+  "rekeyIntoHsmTip": "Bigyan ang CA na ito ng bagong susi na ginawa sa HSM at hindi mailalabas, sa karaniwang pagpapalit ng susi nito: muling inilalabas ang Issuing CA, muling binubuo ang sangay ng Intermediate, pinapalitan ang Root kasama ang bawat sangay sa ilalim nito. Hindi kinokopya ang lumang susi; patuloy na napapatunayan ang pinirmahan nito laban sa lumang sertipiko."
 }

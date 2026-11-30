@@ -795,6 +795,19 @@ Scope: `admin:read`.
 | `tiers[].what` | string |  |  |
 | `tiers[].years` | number |  |  |
 | `tree` | object |  |  |
+| `tree.caKeys` | object |  | Where each certificate authority's key lives (ASVS 5.0.0 13.3.3): `pki.caKeysInHsm` as set (`setting`) and as it resolves in this process (`inHsm`, with the token and why), and each CA's key `hsm` or `software`, its alternative (post-quantum) key's too. |
+| `tree.caKeys.inHsm` | boolean |  |  |
+| `tree.caKeys.setting` | one of `auto`, `on`, `off` |  |  |
+| `tree.caKeys.tiers` | list |  |  |
+| `tree.caKeys.tiers[].altLocation` | one of `hsm`, or one of `software`, or null |  |  |
+| `tree.caKeys.tiers[].imported` | boolean |  |  |
+| `tree.caKeys.tiers[].label` | string |  |  |
+| `tree.caKeys.tiers[].location` | one of `hsm`, `software` |  |  |
+| `tree.caKeys.tiers[].scope` | string |  |  |
+| `tree.caKeys.tiers[].tier` | string |  |  |
+| `tree.caKeys.tiers[].useCase` | string, or null |  |  |
+| `tree.caKeys.token` | string |  |  |
+| `tree.caKeys.why` | string |  |  |
 | `tree.organisation` | string |  |  |
 | `tree.persisted` | boolean |  |  |
 | `tree.root` | object |  |  |
@@ -4392,6 +4405,298 @@ Scope: `admin:write`.
 | `useCase` | one of `jose`, `xml`, `assertions`, `tls`, `cell`, `spiffe`, `pep-tls`, `realm-tls`, `kdc`, `acme`, `est`, `scep`, `tls-client`, `message-signing` | yes | One of `jose`, `xml`, `assertions`, `spiffe`, `pep-tls` (a realm) or `tls` (the process). Asking for one in the wrong scope is refused and the refusal says which scope it belongs to. |
 
 **200**: How many certificates were re-minted under the new authority.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `draft` | map |  |  |
+| `draft.{key}` | string, or boolean, or null |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean | yes |  |
+| `why` | string |  |  |
+| `workbench` | object |  |  |
+| `workbench.accessMethods` | list |  |  |
+| `workbench.accessMethods[]` | string |  |  |
+| `workbench.alternativeKeyAlgorithms` | list |  |  |
+| `workbench.alternativeKeyAlgorithms[].family` | string |  |  |
+| `workbench.alternativeKeyAlgorithms[].id` | string |  |  |
+| `workbench.alternativeKeyAlgorithms[].kind` | string |  |  |
+| `workbench.alternativeKeyAlgorithms[].label` | string |  |  |
+| `workbench.alternativeKeyAlgorithms[].signs` | boolean |  |  |
+| `workbench.alternativeKeyAlgorithms[].slow` | boolean |  |  |
+| `workbench.alternativeKeyAlgorithms[].tlsUsable` | boolean |  |  |
+| `workbench.dnFields` | list |  |  |
+| `workbench.dnFields[].attr` | string |  |  |
+| `workbench.dnFields[].field` | string |  |  |
+| `workbench.draft` | map |  |  |
+| `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.extendedKeyUsages` | list |  |  |
+| `workbench.extendedKeyUsages[].name` | string |  |  |
+| `workbench.extendedKeyUsages[].oid` | string |  |  |
+| `workbench.fields` | list |  |  |
+| `workbench.fields[]` | string |  |  |
+| `workbench.issuers` | list |  |  |
+| `workbench.issuers[].hasAlternativeKey` | boolean |  |  |
+| `workbench.issuers[].id` | string |  |  |
+| `workbench.issuers[].keyAlg` | string |  |  |
+| `workbench.issuers[].label` | string |  |  |
+| `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].subject` | string |  |  |
+| `workbench.keyAlgorithms` | list |  |  |
+| `workbench.keyAlgorithms[].family` | string |  |  |
+| `workbench.keyAlgorithms[].id` | string |  |  |
+| `workbench.keyAlgorithms[].kind` | string |  |  |
+| `workbench.keyAlgorithms[].label` | string |  |  |
+| `workbench.keyAlgorithms[].signs` | boolean |  |  |
+| `workbench.keyAlgorithms[].slow` | boolean |  |  |
+| `workbench.keyAlgorithms[].tlsUsable` | boolean |  |  |
+| `workbench.keyUsageBits` | list |  |  |
+| `workbench.keyUsageBits[].name` | string |  |  |
+| `workbench.keyUsageBits[].what` | string |  |  |
+| `workbench.keystoreFormats` | list |  |  |
+| `workbench.keystoreFormats[]` | string |  |  |
+| `workbench.maxObjects` | integer |  |  |
+| `workbench.netscapeTypes` | list |  |  |
+| `workbench.netscapeTypes[].name` | string |  |  |
+| `workbench.objects` | list |  |  |
+| `workbench.objects[].altKeyAlg` | string, or null |  |  |
+| `workbench.objects[].altPublicKeyPem` | string, or null |  |  |
+| `workbench.objects[].altSigned` | boolean |  |  |
+| `workbench.objects[].ca` | boolean |  |  |
+| `workbench.objects[].certificatePem` | string |  |  |
+| `workbench.objects[].createdAt` | string, or number, or null |  |  |
+| `workbench.objects[].csrPem` | string |  |  |
+| `workbench.objects[].expired` | boolean |  |  |
+| `workbench.objects[].hasCsr` | boolean |  |  |
+| `workbench.objects[].hasPrivateKey` | boolean |  |  |
+| `workbench.objects[].id` | string |  |  |
+| `workbench.objects[].issuerId` | string, or null |  |  |
+| `workbench.objects[].issuerSubject` | string |  |  |
+| `workbench.objects[].keyAlg` | string |  |  |
+| `workbench.objects[].keyAlgLabel` | string |  |  |
+| `workbench.objects[].notAfter` | string |  |  |
+| `workbench.objects[].notBefore` | string |  |  |
+| `workbench.objects[].pqMode` | string |  |  |
+| `workbench.objects[].pqc` | object |  |  |
+| `workbench.objects[].pqc.algorithm` | string |  |  |
+| `workbench.objects[].pqc.family` | string |  |  |
+| `workbench.objects[].pqc.kind` | string |  |  |
+| `workbench.objects[].pqc.label` | string |  |  |
+| `workbench.objects[].pqc.standard` | string |  |  |
+| `workbench.objects[].profile` | string |  |  |
+| `workbench.objects[].profileLabel` | string |  |  |
+| `workbench.objects[].publicKeyPem` | string |  |  |
+| `workbench.objects[].selfSigned` | boolean |  |  |
+| `workbench.objects[].serialHex` | string |  |  |
+| `workbench.objects[].signatureAlg` | string |  |  |
+| `workbench.objects[].signatureAlgLabel` | string |  |  |
+| `workbench.objects[].subject` | string |  |  |
+| `workbench.objects[].thumbprint` | string |  |  |
+| `workbench.pqMode` | string |  |  |
+| `workbench.pqModes` | list |  |  |
+| `workbench.pqModes[].classical` | boolean |  |  |
+| `workbench.pqModes[].families` | list |  |  |
+| `workbench.pqModes[].families[]` | string |  |  |
+| `workbench.pqModes[].id` | string |  |  |
+| `workbench.pqModes[].label` | string |  |  |
+| `workbench.pqModes[].note` | string |  |  |
+| `workbench.profiles` | list |  |  |
+| `workbench.profiles[].ca` | boolean |  |  |
+| `workbench.profiles[].extKeyUsage` | list |  |  |
+| `workbench.profiles[].extKeyUsage[]` | string |  |  |
+| `workbench.profiles[].id` | string |  |  |
+| `workbench.profiles[].keyUsage` | list |  |  |
+| `workbench.profiles[].keyUsage[]` | string |  |  |
+| `workbench.profiles[].label` | string |  |  |
+| `workbench.profiles[].note` | string |  |  |
+| `workbench.profiles[].pathLen` | integer, or null |  |  |
+| `workbench.profiles[].selfSigned` | boolean |  |  |
+| `workbench.profiles[].years` | number |  |  |
+| `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].id` | string |  |  |
+| `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
+| `workbench.signatureAlgorithms[].label` | string |  |  |
+| `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signerLabel` | string |  |  |
+| `workbench.slowFamilies` | list |  |  |
+| `workbench.slowFamilies[]` | string |  |  |
+
+**202**: Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `approval` | object | yes | An administrator act held for a second administrator (#2166), as the console and the API show it. A body member that names a private key or a password is shown as `(withheld)`. |
+| `approval.action` | string |  | The operation's action, the last segment of its path. |
+| `approval.authority` | string | yes | The role the act needs, which whoever decides it must hold too: `ADMIN_WRITE` or `SECURITY_ADMIN`. |
+| `approval.body` | any JSON |  | The held operation's own request body, as its schema passed it: its shape is that operation's, and any of twenty-six operations may be held. The held operation's own request body, as its schema passed it: its shape is that operation's, and any of twenty-six operations may be held. |
+| `approval.createdAt` | string |  |  |
+| `approval.decidedAt` | string |  |  |
+| `approval.decidedBy` | string |  | Who decided it, or withdrew it. |
+| `approval.expiresAt` | string |  |  |
+| `approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
+| `approval.operationId` | string | yes | The /admin-api operation that was asked for. |
+| `approval.outcome` | object |  | How the act answered when it ran. |
+| `approval.outcome.errors` | list |  |  |
+| `approval.outcome.errors[]` | string |  |  |
+| `approval.outcome.ok` | boolean |  |  |
+| `approval.outcome.status` | integer |  |  |
+| `approval.reason` | string |  |  |
+| `approval.requester` | string | yes | Who asked for it. |
+| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
+| `approval.what` | string |  | What it does, in a sentence. |
+| `message` | string |  |  |
+| `ok` | boolean | yes |  |
+| `pending` | boolean | yes | Always true: the act waits for a second administrator. |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `draft` | map |  |  |
+| `draft.{key}` | string, or boolean, or null |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean | yes |  |
+| `why` | string |  |  |
+| `workbench` | object |  |  |
+| `workbench.accessMethods` | list |  |  |
+| `workbench.accessMethods[]` | string |  |  |
+| `workbench.alternativeKeyAlgorithms` | list |  |  |
+| `workbench.alternativeKeyAlgorithms[].family` | string |  |  |
+| `workbench.alternativeKeyAlgorithms[].id` | string |  |  |
+| `workbench.alternativeKeyAlgorithms[].kind` | string |  |  |
+| `workbench.alternativeKeyAlgorithms[].label` | string |  |  |
+| `workbench.alternativeKeyAlgorithms[].signs` | boolean |  |  |
+| `workbench.alternativeKeyAlgorithms[].slow` | boolean |  |  |
+| `workbench.alternativeKeyAlgorithms[].tlsUsable` | boolean |  |  |
+| `workbench.dnFields` | list |  |  |
+| `workbench.dnFields[].attr` | string |  |  |
+| `workbench.dnFields[].field` | string |  |  |
+| `workbench.draft` | map |  |  |
+| `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.extendedKeyUsages` | list |  |  |
+| `workbench.extendedKeyUsages[].name` | string |  |  |
+| `workbench.extendedKeyUsages[].oid` | string |  |  |
+| `workbench.fields` | list |  |  |
+| `workbench.fields[]` | string |  |  |
+| `workbench.issuers` | list |  |  |
+| `workbench.issuers[].hasAlternativeKey` | boolean |  |  |
+| `workbench.issuers[].id` | string |  |  |
+| `workbench.issuers[].keyAlg` | string |  |  |
+| `workbench.issuers[].label` | string |  |  |
+| `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].subject` | string |  |  |
+| `workbench.keyAlgorithms` | list |  |  |
+| `workbench.keyAlgorithms[].family` | string |  |  |
+| `workbench.keyAlgorithms[].id` | string |  |  |
+| `workbench.keyAlgorithms[].kind` | string |  |  |
+| `workbench.keyAlgorithms[].label` | string |  |  |
+| `workbench.keyAlgorithms[].signs` | boolean |  |  |
+| `workbench.keyAlgorithms[].slow` | boolean |  |  |
+| `workbench.keyAlgorithms[].tlsUsable` | boolean |  |  |
+| `workbench.keyUsageBits` | list |  |  |
+| `workbench.keyUsageBits[].name` | string |  |  |
+| `workbench.keyUsageBits[].what` | string |  |  |
+| `workbench.keystoreFormats` | list |  |  |
+| `workbench.keystoreFormats[]` | string |  |  |
+| `workbench.maxObjects` | integer |  |  |
+| `workbench.netscapeTypes` | list |  |  |
+| `workbench.netscapeTypes[].name` | string |  |  |
+| `workbench.objects` | list |  |  |
+| `workbench.objects[].altKeyAlg` | string, or null |  |  |
+| `workbench.objects[].altPublicKeyPem` | string, or null |  |  |
+| `workbench.objects[].altSigned` | boolean |  |  |
+| `workbench.objects[].ca` | boolean |  |  |
+| `workbench.objects[].certificatePem` | string |  |  |
+| `workbench.objects[].createdAt` | string, or number, or null |  |  |
+| `workbench.objects[].csrPem` | string |  |  |
+| `workbench.objects[].expired` | boolean |  |  |
+| `workbench.objects[].hasCsr` | boolean |  |  |
+| `workbench.objects[].hasPrivateKey` | boolean |  |  |
+| `workbench.objects[].id` | string |  |  |
+| `workbench.objects[].issuerId` | string, or null |  |  |
+| `workbench.objects[].issuerSubject` | string |  |  |
+| `workbench.objects[].keyAlg` | string |  |  |
+| `workbench.objects[].keyAlgLabel` | string |  |  |
+| `workbench.objects[].notAfter` | string |  |  |
+| `workbench.objects[].notBefore` | string |  |  |
+| `workbench.objects[].pqMode` | string |  |  |
+| `workbench.objects[].pqc` | object |  |  |
+| `workbench.objects[].pqc.algorithm` | string |  |  |
+| `workbench.objects[].pqc.family` | string |  |  |
+| `workbench.objects[].pqc.kind` | string |  |  |
+| `workbench.objects[].pqc.label` | string |  |  |
+| `workbench.objects[].pqc.standard` | string |  |  |
+| `workbench.objects[].profile` | string |  |  |
+| `workbench.objects[].profileLabel` | string |  |  |
+| `workbench.objects[].publicKeyPem` | string |  |  |
+| `workbench.objects[].selfSigned` | boolean |  |  |
+| `workbench.objects[].serialHex` | string |  |  |
+| `workbench.objects[].signatureAlg` | string |  |  |
+| `workbench.objects[].signatureAlgLabel` | string |  |  |
+| `workbench.objects[].subject` | string |  |  |
+| `workbench.objects[].thumbprint` | string |  |  |
+| `workbench.pqMode` | string |  |  |
+| `workbench.pqModes` | list |  |  |
+| `workbench.pqModes[].classical` | boolean |  |  |
+| `workbench.pqModes[].families` | list |  |  |
+| `workbench.pqModes[].families[]` | string |  |  |
+| `workbench.pqModes[].id` | string |  |  |
+| `workbench.pqModes[].label` | string |  |  |
+| `workbench.pqModes[].note` | string |  |  |
+| `workbench.profiles` | list |  |  |
+| `workbench.profiles[].ca` | boolean |  |  |
+| `workbench.profiles[].extKeyUsage` | list |  |  |
+| `workbench.profiles[].extKeyUsage[]` | string |  |  |
+| `workbench.profiles[].id` | string |  |  |
+| `workbench.profiles[].keyUsage` | list |  |  |
+| `workbench.profiles[].keyUsage[]` | string |  |  |
+| `workbench.profiles[].label` | string |  |  |
+| `workbench.profiles[].note` | string |  |  |
+| `workbench.profiles[].pathLen` | integer, or null |  |  |
+| `workbench.profiles[].selfSigned` | boolean |  |  |
+| `workbench.profiles[].years` | number |  |  |
+| `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].id` | string |  |  |
+| `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
+| `workbench.signatureAlgorithms[].label` | string |  |  |
+| `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signerLabel` | string |  |  |
+| `workbench.slowFamilies` | list |  |  |
+| `workbench.slowFamilies[]` | string |  |  |
+
+## POST /admin-api/pki/rekey-ca-into-hsm
+
+`rekeyPkiCaIntoHsm`
+
+**Re-key one certificate authority so its new key is in the HSM**
+
+ASVS 5.0.0 13.3.3. `pki.caKeysInHsm` decides where a NEW CA key is made; a CA key already held is never moved by it, and this is the deliberate act that moves one. It is the existing re-key of that tier — `reissue-use-case` for an Issuing CA, `build-scope` for an Intermediate (its branch rebuilt), `build-root` for the Root (every branch rebuilt under it) — run only once `pki.caKeysInHsm` resolves on in this process, so the new key is made in the token: sensitive, not extractable, sign only. The old key is not copied into the HSM; the old CA is superseded as that re-key always supersedes it, and what it signed still verifies against its certificate.
+
+Refused, with nothing replaced, where a new key would be made in software (STS-PKI-0315: no HSM configured, a keystore that does not persist, or the setting off), and where the CA is not built, was imported, is already in the HSM or has a post-quantum or composite key (STS-PKI-0316). The Root is a service administrator's act. `tree.caKeys` on GET /admin-api/pki says where each CA's key lives.
+
+**Mirrors** `POST /admin/pki, POST /admin/pki/certificate and POST /admin/pki/person` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `scope` | string |  | A realm id or `*process`; empty for this realm. Ignored for the Root. |
+| `tier` | one of `root`, `intermediate`, `issuing` | yes | Which certificate authority: the service Root, the scope's Intermediate, or one of its Issuing CAs. |
+| `useCase` | one of `jose`, `xml`, `assertions`, `tls`, `cell`, `spiffe`, `pep-tls`, `realm-tls`, `kdc`, `acme`, `est`, `scep`, `tls-client`, `message-signing` |  | The Issuing CA's use case, for `issuing`. |
+
+**200**: The CA was re-keyed and its new key is in the HSM; `why` says what the re-key re-issued.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|

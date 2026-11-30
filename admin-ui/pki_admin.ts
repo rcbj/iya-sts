@@ -284,6 +284,10 @@ const PKI_ACTIONS = ['build', 'clear', 'issue', 'revoke',
                      // Its undoing (#263): a pinned signing key retires and
                      // the generated key signs again.
                      'unpin-key',
+                     // A CA re-keyed into the HSM (ASVS 5.0.0 13.3.3): the
+                     // re-key above, refused unless the new key will be in
+                     // the token.
+                     'rekey-ca-into-hsm',
                      // The revocation pane's, since 2026-09-11. NOT named
                      // `revoke` — that is taken, by the control that takes a
                      // key pair off an application's entry, and the two are
@@ -298,7 +302,8 @@ const PKI_ACTIONS = ['build', 'clear', 'issue', 'revoke',
 // belongs to no realm and rebuilds every branch under it on purpose.
 const SCOPED_ACTIONS = ['build-scope', 'reissue-use-case', 'recertify',
                         'import-ca', 'pin-key', 'unpin-key',
-                        'revoke-certificate', 'release-hold'];
+                        'revoke-certificate', 'release-hold',
+                        'rekey-ca-into-hsm'];
 
 // The count in the unknown-action sentence, spelt out. It used to index a
 // five-word array, which answered `undefined` the moment this list grew past
@@ -730,7 +735,11 @@ class PkiAdmin {
   // re-certify what hung under each. It is here rather than in `common/pki.js`
   // because the list of realms is the console's question — that module is
   // handed scope ids and has no opinion about which exist.
-  private async rebuildEveryScope() {
+  // `keepAlgorithms` (the re-key into the HSM): each branch is rebuilt
+  // with its own Intermediate's key algorithm and alternative choice rather
+  // than the settings', so the re-key changes where the keys live and
+  // nothing else.
+  private async rebuildEveryScope(keepAlgorithms?: boolean) {
     const { log, config, pki, errorCodes } = this.deps;
     const self = this;
     log.debug('Entering PkiAdmin.rebuildEveryScope().');
@@ -742,9 +751,12 @@ class PkiAdmin {
     // left a realm with two Intermediate CAs of one name when another worker
     // repaired it first (`common/pki.js`, `repairBranch()`).
     for (let i = 0; i < scopes.length; i++) {
-      const built = await pki.repairBranch(scopes[i],
-                                           { organisation: config.value(
-                                               'pki.organisation') });
+      const held = keepAlgorithms ? pki.rawRowFor(scopes[i]) : null;
+      const inter = held && held.intermediate;
+      const built = await pki.repairBranch(scopes[i], inter
+        ? { organisation: config.value('pki.organisation'),
+            keyAlg: inter.keyAlg, altKeyAlg: inter.altKeyAlg || 'none' }
+        : { organisation: config.value('pki.organisation') });
       if (built.ok) {
         done += 1;
         await self.recertifyScope(scopes[i]);
@@ -2148,6 +2160,86 @@ class PkiAdmin {
                     're-minted from it. Every other use case is untouched, ' +
                     'which is the whole reason each has an authority of its ' +
                     'own.' + toldReissue };
+    }
+
+    // =====================================================================
+    // RE-KEY A CA INTO THE HSM (ASVS 5.0.0 13.3.3, 2026-11-30). A key
+    // already held is never moved by `pki.caKeysInHsm` — moving one is this
+    // deliberate act. It is the EXISTING re-key of that tier, run once the
+    // setting resolves on so that the new key is made in the token: Reissue
+    // for an Issuing CA (the old one superseded at its Intermediate, its
+    // leaves re-minted), Rebuild the branch for an Intermediate, Replace
+    // the Root (every branch rebuilt under it). The checks come first
+    // (`pki.rekeyIntoHsmProblem()`), so nothing is replaced unless the new
+    // key will be in the HSM. Audited as every POST here is, and held for a
+    // second administrator under two-person approval
+    // (`admin-core/dual_control.ts`, `rekeyPkiCaIntoHsm`).
+    // =====================================================================
+    if (action === 'rekey-ca-into-hsm') {
+      const tierName = String(body.tier || '').trim();
+      const scope = tierName === 'root' ? pki.SERVICE_SCOPE
+                                        : self.scopeFrom(body);
+      const useCaseId = String(body.useCase || '').trim();
+      const problem = pki.rekeyIntoHsmProblem(scope, tierName, useCaseId);
+      if (problem) {
+        log.debug('Leaving PkiAdmin.pkiAction(). The re-key was refused.');
+        return self.refusedBy(problem, 'STS-PKI-0316');
+      }
+      // A RE-KEY CHANGES WHERE THE KEY LIVES AND NOTHING ELSE (the
+      // merger's review of #2351): each tier keeps its own key algorithm
+      // and its own alternative (hybrid) choice, `none` where it has none.
+      // Left absent, the alternative is `pki.alternativeKeyAlgorithm`'s, so
+      // a classical branch re-keyed under a hybrid default would have
+      // gained an alternative key nobody chose.
+      let done: Json;
+      if (tierName === 'issuing') {
+        const held = pki.rawRowFor(scope).issuing[useCaseId];
+        const signalled = self.signalsBefore([scope], useCaseId);
+        const reissued = await pki.reissueUseCase(scope, useCaseId,
+          { altKeyAlg: held.altKeyAlg || null });
+        done = reissued.ok
+          ? { ok: true,
+              why: reissued.recertified + ' certificate(s) under it were ' +
+                   're-minted from it.' +
+                   self.signalsAfter(signalled, 'reissue-use-case') }
+          : self.refusedBy(reissued, 'STS-PKI-0105');
+      } else if (tierName === 'intermediate') {
+        const inter = pki.rawRowFor(scope).intermediate;
+        done = await self.pkiAction({
+          action: 'build-scope', scope: scope, keyAlg: inter.keyAlg,
+          altKeyAlg: inter.altKeyAlg || 'none' });
+      } else {
+        const root = pki.serviceRoot();
+        const signalled = self.signalsBefore(self.everyRealmId());
+        const built = await pki.buildRoot({
+          keyAlg: root.keyAlg, altKeyAlg: root.altKeyAlg || 'none',
+          organisation: config.value('pki.organisation') });
+        if (built.ok) {
+          const rebuilt = await self.rebuildEveryScope(true);
+          done = { ok: true,
+                   why: rebuilt + ' branch(es) were re-issued under the new ' +
+                        'Root, each with its own algorithms. ANYTHING ' +
+                        'TRUSTING THE OLD ROOT NO LONGER TRUSTS THIS ' +
+                        'SERVICE until it is given the new one.' +
+                        self.signalsAfter(signalled, 'build-root') };
+        } else {
+          done = self.refusedBy(built, 'STS-PKI-0105');
+        }
+      }
+      if (!done || done.ok === false) {
+        log.debug('Leaving PkiAdmin.pkiAction(). The re-key failed.');
+        return done;
+      }
+      log.info('pki_admin: the ' + tierName + ' CA of "' + scope + '"' +
+               (useCaseId ? ' (' + useCaseId + ')' : '') + ' was re-keyed ' +
+               'into the HSM, ' + pki.caKeysInHsm().token + '.');
+      log.debug('Leaving PkiAdmin.pkiAction(). Re-keyed into the HSM.');
+      return { ok: true,
+               why: 'The ' + tierName + ' CA was re-keyed: its new key was ' +
+                    'made in the HSM, sensitive and not extractable, and ' +
+                    'signs there from now on. The old key is not moved or ' +
+                    'copied; the certificates it signed still verify ' +
+                    'against the old CA certificate. ' + done.why };
     }
 
     if (action === 'recertify') {

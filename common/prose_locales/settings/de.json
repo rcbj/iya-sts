@@ -4399,6 +4399,14 @@
     "en": "6c9a0f3c0a948b49",
     "text": "Wie lange vor dem Ablauf einer Intermediate- oder Issuing-CA pki.ca-renew sie erneuert, höchstens ihre halbe Laufzeit. Eine CA kann ihre Eltern-CA nicht überdauern, daher wartet eine, deren Eltern-CA zuerst abläuft, auf deren Erneuerung."
   },
+  "pki.caKeysInHsm|label": {
+    "en": "8c1cc0ae40564df8",
+    "text": "Die CA-Schlüssel im HSM erzeugen"
+  },
+  "pki.caKeysInHsm|description": {
+    "en": "11d8e3956e8375bb",
+    "text": "Wo ein NEUER Schlüssel einer Zertifizierungsstelle erzeugt wird: die Root, jede Intermediate und jede Issuing CA – die Schlüssel, die auch die CRLs und OCSP-Antworten dieses Dienstes signieren. **`auto` erzeugt sie im HSM, wenn eines konfiguriert ist** (keys.signingKeyToken nennt ein Token, das dieser Prozess geöffnet hat, und der Keystore ist persistent, wie im Produktmodus), sonst in Software; `on` verlangt das HSM und baut ohne es keine CA (STS-PKI-0313); `off` belässt sie in Software. Im HSM ist ein CA-Schlüssel sensitiv, nicht exportierbar, darf nur signieren und signiert außerhalb der Event-Loop. Ein Post-Quanten- oder hybrider CA-Schlüssel und ein Schlüssel, den das Modul nicht erzeugen kann, bleibt in Software (STS-PKI-0314). Ein bereits vorhandener CA-Schlüssel wird bei einer Änderung NICHT verschoben: Erzeugen Sie auf /admin/pki (POST /admin-api/pki/rekey-ca-into-hsm) einen neuen Schlüssel im HSM. Jeder Prozess und jeder Cluster-Knoten braucht dasselbe Token. Token-Signatur-, TLS-, Kerberos- und Datenschlüssel sind nicht betroffen (keys.signingKeyStore ist die Einstellung der Token-Signaturschlüssel)."
+  },
   "pki.maxStoredObjects|label": {
     "en": "acb13f6d8764a59e",
     "text": "Zertifikate und Schlüssel, die der Workbench-Speicher je Vertrauensbereich behält"
