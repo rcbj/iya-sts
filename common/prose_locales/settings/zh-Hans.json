@@ -355,6 +355,14 @@
     "en": "f1d0447a0b56f74e",
     "text": "如果设置，合作方、客户端或调用方可影响的出站请求只能访问这些主机。以逗号分隔：精确名称，或以点开头表示整个域，如 .example.com。默认为空，允许任何公共主机。产品模式下始终拒绝内部地址。"
   },
+  "security.leavingNoticeTrustsOutboundHosts|label": {
+    "en": "0edf443619ca0920",
+    "text": "对本服务可连接的主机跳过离开提示"
+  },
+  "security.leavingNoticeTrustsOutboundHosts|description": {
+    "en": "7d20bbdadf87a668",
+    "text": "门户、首页、报表应用或控制台上指向本服务之外站点的链接，会先显示其去向，并提供继续和取消。开启后，指向“本服务可连接的主机”中所列主机的链接将不显示提示直接打开，且该列表会写入这些页面供浏览器读取。关闭（默认）时，每个外部站点都会先询问。"
+  },
   "security.hstsIncludeSubDomains|label": {
     "en": "1ac0e6ab8c38092f",
     "text": "将 HSTS 应用于子域"

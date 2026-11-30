@@ -282,6 +282,19 @@ page's Content Security Policy.
 those pages need and what a person sees when one is missing (ASVS 5.0.0
 3.1.1).
 
+A link on the portal, the front page, the reports application or the
+console that goes to a site outside this service asks first (ASVS 5.0.0
+3.7.3): a dialog shows the whole address, with **Continue** and **Cancel**.
+This service's own addresses, on any of its listeners, do not ask. Every
+outside site asks by default; to let the hosts this service already trusts
+for outbound requests open without the notice, turn on
+`security.leavingNoticeTrustsOutboundHosts`, which uses the
+`security.outboundAllowedHosts` list and writes that list into those pages.
+A redirect a protocol requires (an authorization response, a SAML or
+WS-Federation binding, a sign-out, a federation partner) is not a link and
+does not ask. A link to another scheme, such as a wallet's
+`openid-credential-offer://`, is left to the browser.
+
 An unexpected failure is answered without its internal error text: at the
 management API, the OAuth and OpenID Connect endpoints (the sign-out page
 included), WS-Trust and the wallet sign-in. The text is in the log, under the

@@ -1729,6 +1729,24 @@ const SETTINGS = [
                  '.example.com. Empty, the default, allows any public host. ' +
                  'Internal addresses are refused either way in product mode.' },
 
+  // THE LEAVING NOTICE (ASVS 5.0.0 3.7.3): a link on the portal, the front
+  // page, the reports application or the console that leaves this service
+  // asks first (`common/web_leaving.ts`). The hosts this service may dial
+  // above are the one list of destinations an operator has named as
+  // trusted, so this switch lets them skip the notice; off, the default,
+  // every destination outside this service's own origins asks.
+  { key: 'security.leavingNoticeTrustsOutboundHosts', group: 'Web security',
+    label: 'Skip the leaving notice for the hosts this service may dial',
+    env: 'STS_SECURITY_LEAVING_NOTICE_TRUSTS_OUTBOUND_HOSTS', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'A link on the portal, the front page, the reports ' +
+                 'application or the console that goes to a site outside ' +
+                 'this service first shows where it goes, with Continue ' +
+                 'and Cancel. On, a link to a host named in Hosts this ' +
+                 'service may dial opens without the notice, and that list ' +
+                 'is written into those pages for the browser to read. ' +
+                 'Off, the default, every outside site asks first.' },
+
   { key: 'security.hstsIncludeSubDomains', group: 'Web security',
     label: 'Apply HSTS to subdomains',
     env: 'STS_SECURITY_HSTS_INCLUDE_SUBDOMAINS', type: 'bool', dflt: strongerInProduct(true, false), derived: true,

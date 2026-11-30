@@ -58,6 +58,12 @@
 //     its shell is to the byte the one it was. Drawn HERE rather than by
 //     each surface so that no shell can forget it: every static surface's
 //     document comes through `document()`.
+//   * `data-sts-own-origins` AND `data-sts-trusted-hosts` (ASVS 5.0.0
+//     3.7.3): what `common/web_leaving.ts` needs to tell a link that stays
+//     inside this service from one that leaves it — this service's other
+//     origins, and the outbound gate's hosts while the realm lets them skip
+//     the notice (`common/leaving_notice.ts`). Each only where it has a
+//     value, so a plain deployment's shell is unchanged.
 //
 // HOW IT IS SENT (`serve()`): `Cache-Control: no-store` — the document is
 // public and carries nothing, but its attributes are per request — and the
@@ -89,6 +95,7 @@ import path = require('path');
 import helpers = require('./helpers');
 import config = require('./config');
 import WebDocLinks = require('./web_doc_links');
+import LeavingNotice = require('./leaving_notice');
 
 const { log } = helpers;
 
@@ -461,7 +468,11 @@ class ShellDocument {
     }
     const attributes = (spec.attributes || []).concat(
       [['data-sts-accounts', ShellDocument.accountsOn() ? 'on' : ''] as
-        [string, string]], brand.attributes
+        [string, string]], brand.attributes,
+      // THE LEAVING NOTICE'S FACTS (ASVS 5.0.0 3.7.3): this service's other
+      // origins and the hosts the realm trusts, each drawn only where it
+      // has a value (`common/leaving_notice.ts`).
+      LeavingNotice.shellAttributes()
     ).filter(function (one) {
       return one && one[1];
     }).map(function (one) {

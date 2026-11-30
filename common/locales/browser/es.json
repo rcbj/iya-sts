@@ -26,5 +26,11 @@
   "copyFailed": "No se pudo copiar",
   "copyFailed.hint": "Este navegador no pudo copiar el texto. Selecciónelo y cópielo usted mismo.",
   "stateRestored": "Ha vuelto a iniciar sesión. Las opciones de esta página se restauraron y no se envió nada: haga el cambio de nuevo para enviarlo.",
-  "stateOtherPerson": "Inició sesión otra persona, así que las opciones de esta página no se restauraron."
+  "stateOtherPerson": "Inició sesión otra persona, así que las opciones de esta página no se restauraron.",
+  "leaving.title": "Está saliendo de este servicio",
+  "leaving.text": "Este enlace lleva a un sitio que este servicio no controla. Compruebe la dirección antes de continuar.",
+  "leaving.address": "Dirección",
+  "leaving.newTab": "Se abre en una pestaña nueva.",
+  "leaving.continue": "Continuar",
+  "leaving.cancel": "Cancelar"
 }

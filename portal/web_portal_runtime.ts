@@ -83,6 +83,7 @@ import WebAnnouncements = require('../common/web_announcements');
 // surfaces draw, read off the shell's `<html>` here as there.
 import WebSurface = require('../common/web_surface');
 import WebFooter = require('../common/web_footer');
+import WebLeaving = require('../common/web_leaving');
 
 type Json = any;
 
@@ -1918,6 +1919,11 @@ class PortalRuntime extends SpaClient {
       return;
     }
     const self = this;
+    // THE LEAVING NOTICE (ASVS 5.0.0 3.7.3): a link to a site outside this
+    // service asks first (`common/web_leaving.ts`).
+    WebLeaving.install(this.env, function (): Json {
+      return self.t;
+    });
     this.env.document.addEventListener('click', function (event: Json) {
       self.onClick(event);
     });
