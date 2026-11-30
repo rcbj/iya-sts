@@ -2,14 +2,104 @@
 # Only the main Sass file needs front matter (the dashes are enough)
 ---
 
-// minima's stylesheet, then the sidebar layout on top of it.
+// minima's stylesheet, then the reading layout on top of it (#2312).
+// The type, the measure and the palette live here because the theme is
+// shared machinery: every version's pages are drawn with it, and the
+// frozen folders' markdown is not where presentation is changed.
+// Inter and JetBrains Mono are the latin subsets under docs/assets/fonts/
+// (SIL OFL 1.1, LICENSE.md). A machine that cannot load them falls
+// through to the system fonts named below.
+
 $content-width: 900px;
 
 @import "minima";
 
-$sidebar-width: 270px;
+$sidebar-width: 250px;
+$article-width: 740px;
 
-.site-header { min-height: 48px; background: #fbfaf8; }
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("fonts/inter-latin.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/jetbrains-mono-latin.woff2") format("woff2");
+}
+
+:root {
+  --doc-navy: #172b43;
+  --doc-blue: #2878b8;
+  --doc-bg: #f5f7fa;
+  --doc-header: #ffffff;
+  --doc-surface: #e8edf2;
+  --doc-text: #263445;
+  --doc-heading: #172b43;
+  --doc-muted: #5c6b7a;
+  --doc-line: #d5dee6;
+  --doc-code-bg: #e8edf2;
+  --doc-table-alt: #f0f4f8;
+  --doc-link: #2878b8;
+  --doc-mark: #d6e8f5;
+  --doc-teal: #16a085;
+  --doc-syn-comment: #6a7a8a;
+  --doc-syn-keyword: #172b43;
+  --doc-syn-string: #0f6e62;
+  --doc-syn-number: #1d5f93;
+  color-scheme: light;
+}
+html[data-theme="dark"] {
+  --doc-navy: #f3f7fb;
+  --doc-blue: #7eb6dc;
+  --doc-bg: #101820;
+  --doc-header: #172230;
+  --doc-surface: #1c2836;
+  --doc-text: #e4ebf2;
+  --doc-heading: #f3f7fb;
+  --doc-muted: #9aabbb;
+  --doc-line: #2c3d4e;
+  --doc-code-bg: #1a2430;
+  --doc-table-alt: #16202b;
+  --doc-link: #7eb6dc;
+  --doc-mark: #1e3a52;
+  --doc-teal: #3dbea6;
+  --doc-syn-comment: #8b9eb0;
+  --doc-syn-keyword: #d6e4f0;
+  --doc-syn-string: #8fd0c4;
+  --doc-syn-number: #8ec1e0;
+  color-scheme: dark;
+}
+
+html { font-size: 16px; }
+body {
+  font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-size: 16.5px;
+  line-height: 1.65;
+  color: var(--doc-text);
+  background: var(--doc-bg);
+}
+
+h1, h2, h3, h4, h5, h6 {
+  font-family: inherit;
+  line-height: 1.25;
+  color: var(--doc-heading);
+  font-weight: 600;
+}
+h1 { font-size: 32px; font-weight: 650; margin: 8px 0 14px; }
+h2 { font-size: 24px; margin: 44px 0 14px; }
+h3 { font-size: 19px; margin: 28px 0 10px; }
+h4 { font-size: 16px; margin: 22px 0 8px; }
+
+.site-header {
+  min-height: 56px;
+  background: var(--doc-header);
+  border-bottom: 1px solid var(--doc-line);
+}
 .site-header-wrapper {
   max-width: none;
   display: flex;
@@ -17,9 +107,14 @@ $sidebar-width: 270px;
   flex-wrap: wrap;
   gap: 12px;
 }
-.site-title { line-height: 48px; float: none; display: flex; align-items: center; }
+.site-title {
+  line-height: 48px;
+  float: none;
+  display: flex;
+  align-items: center;
+}
 .site-logo { display: block; height: 48px; width: auto; }
-.site-tagline { color: $grey-color; font-size: $small-font-size; }
+.site-tagline { color: var(--doc-muted); font-size: 13.5px; }
 
 // The search box takes the free space, so the version switcher stays at
 // the right edge beside it (_includes/header.html). The panel hangs
@@ -27,19 +122,21 @@ $sidebar-width: 270px;
 .doc-search {
   position: relative;
   margin-left: auto;
-  flex: 1 1 14rem;
-  max-width: 22rem;
+  flex: 1 1 16rem;
+  max-width: 24rem;
   form { margin: 0; }
   input[type="search"] {
     width: 100%;
     box-sizing: border-box;
     margin: 0;
-    padding: 4px 8px;
-    border: 1px solid $grey-color-light;
+    padding: 7px 10px;
+    border: 1px solid var(--doc-line);
     border-radius: 4px;
-    font-size: $small-font-size;
-    background: #fff;
-    color: $text-color;
+    font-family: inherit;
+    font-size: 14px;
+    line-height: 1.4;
+    background: var(--doc-header);
+    color: var(--doc-text);
   }
 }
 .doc-search [hidden] { display: none; }
@@ -48,14 +145,15 @@ $sidebar-width: 270px;
   right: 0;
   top: 100%;
   z-index: 20;
-  width: 22rem;
+  width: 24rem;
   max-width: 80vw;
   max-height: 70vh;
   overflow-y: auto;
   margin-top: 4px;
   padding: 8px;
-  background: #fff;
-  border: 1px solid $grey-color-light;
+  background: var(--doc-header);
+  color: var(--doc-text);
+  border: 1px solid var(--doc-line);
   border-radius: 4px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
   ul { list-style: none; margin: 0; padding: 0; }
@@ -67,7 +165,7 @@ $sidebar-width: 270px;
   max-width: none;
   max-height: none;
   overflow: visible;
-  margin-top: $spacing-unit;
+  margin-top: 20px;
   padding: 0;
   border: 0;
   box-shadow: none;
@@ -82,27 +180,48 @@ $sidebar-width: 270px;
   text-decoration: none;
   &:hover,
   &.doc-search-active {
-    background: lighten($grey-color-light, 5%);
+    background: var(--doc-surface);
     text-decoration: none;
   }
 }
 .doc-search-title { display: block; font-weight: 600; }
 .doc-search-snippet {
   display: block;
-  color: $grey-color-dark;
-  font-size: $small-font-size;
+  color: var(--doc-muted);
+  font-size: 13.5px;
 }
 .doc-search-status {
   margin: 0 0 6px 0;
-  color: $grey-color;
-  font-size: $small-font-size;
+  color: var(--doc-muted);
+  font-size: 13.5px;
 }
 .doc-search mark,
 .doc-search-page mark {
-  background: lighten($brand-color, 40%);
+  background: var(--doc-mark);
   color: inherit;
   padding: 0 1px;
 }
+
+.theme-toggle {
+  margin: 0;
+  padding: 4px 10px;
+  border: 1px solid var(--doc-line);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--doc-muted);
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+  &:hover {
+    color: var(--doc-heading);
+    border-color: var(--doc-link);
+  }
+}
+.theme-toggle-to-light { display: none; }
+html[data-theme="dark"] .theme-toggle-to-dark { display: none; }
+html[data-theme="dark"] .theme-toggle-to-light { display: inline; }
 
 // The version switcher, at the right of the header (_includes/header.html).
 .version-switcher {
@@ -110,8 +229,8 @@ $sidebar-width: 270px;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 10px;
-  font-size: $small-font-size;
-  a { color: $grey-color-dark; }
+  font-size: 13.5px;
+  a { color: var(--doc-muted); }
 }
 // "Up to the top level": the landing page that lists every version
 // (rcbj, 2026-11-17), in the header and at the top of the sidebar.
@@ -119,42 +238,46 @@ $sidebar-width: 270px;
 .all-versions-button {
   display: inline-block;
   padding: 2px 10px;
-  border: 1px solid $brand-color;
+  border: 1px solid var(--doc-link);
   border-radius: 4px;
-  color: $brand-color;
+  color: var(--doc-link);
   font-weight: 600;
   text-decoration: none;
-  &:hover { background: $brand-color; color: #fff; text-decoration: none; }
+  &:hover {
+    background: var(--doc-link);
+    color: var(--doc-header);
+    text-decoration: none;
+  }
 }
 .sidebar-up {
-  margin-bottom: $spacing-unit * 0.5;
-  font-size: $small-font-size;
+  margin-bottom: 10px;
+  font-size: 13.5px;
 }
-.version-label { color: $grey-color; }
+.version-label { color: var(--doc-muted); }
 .version-current {
   padding: 1px 8px;
   border-radius: 4px;
-  background: lighten($brand-color, 40%);
-  color: darken($brand-color, 15%);
+  background: var(--doc-surface);
+  color: var(--doc-heading);
   font-weight: 600;
 }
 .version-status {
   margin-left: 4px;
   padding: 0 6px;
-  border: 1px solid $grey-color-light;
+  border: 1px solid var(--doc-line);
   border-radius: 4px;
-  background: #fff;
-  color: $grey-color-dark;
+  background: var(--doc-header);
+  color: var(--doc-muted);
   font-weight: 600;
 }
 
 // The line an older version's pages open with (_layouts/default.html).
 .version-notice {
-  margin-top: $spacing-unit * 0.5;
-  padding: 6px 12px;
-  border-left: 4px solid $brand-color;
-  background: lighten($grey-color-light, 5%);
-  font-size: $small-font-size;
+  margin: 8px 0 20px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--doc-link);
+  background: transparent;
+  font-size: 14px;
 }
 
 .site-body {
@@ -170,58 +293,314 @@ $sidebar-width: 270px;
   max-height: 100vh;
   overflow-y: auto;
   box-sizing: border-box;
-  padding: $spacing-unit * 0.75 $spacing-unit * 0.5 $spacing-unit;
-  border-right: 1px solid $grey-color-light;
-  font-size: $small-font-size;
-  background: $background-color;
+  padding: 16px 12px 28px;
+  border-right: 1px solid var(--doc-line);
+  font-size: 13.75px;
+  line-height: 1.4;
+  background: var(--doc-bg);
 
-  ul { list-style: none; margin: 0 0 $spacing-unit * 0.5 0; }
+  ul { list-style: none; margin: 4px 0 8px; padding: 0; }
   li { margin: 0; }
   a {
     display: block;
     padding: 3px 8px;
     border-radius: 4px;
-    color: $grey-color-dark;
-    line-height: 1.35;
-    &:hover { background: lighten($grey-color-light, 5%); text-decoration: none; }
-    &.current { background: lighten($brand-color, 40%); color: darken($brand-color, 15%); font-weight: 600; }
+    color: var(--doc-muted);
+    font-weight: 400;
+    line-height: 1.4;
+    text-decoration: none;
+    &:hover {
+      background: var(--doc-surface);
+      color: var(--doc-heading);
+      text-decoration: none;
+    }
+    &.current {
+      background: var(--doc-surface);
+      color: var(--doc-heading);
+      font-weight: 600;
+      box-shadow: inset 2px 0 0 var(--doc-link);
+    }
   }
 }
 
+// A version's sections are <details> (_includes/sidebar.html). Closed by
+// default, open for the section that contains the current page. The
+// marker is ours: the disclosure triangle is a different style again.
+.sidebar-section {
+  margin: 0;
+  border: 0;
+}
+.sidebar-section + .sidebar-section { margin-top: 2px; }
 .sidebar-heading {
-  margin: 0 0 4px 0;
-  padding: 0 8px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: $grey-color;
+  display: block;
+  margin: 0;
+  padding: 6px 8px;
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--doc-heading);
+  cursor: pointer;
+  list-style: none;
+  &::-webkit-details-marker { display: none; }
+  &:focus-visible {
+    outline: 2px solid var(--doc-link);
+    outline-offset: 2px;
+  }
+}
+details.sidebar-section > .sidebar-heading::before {
+  content: "";
+  display: inline-block;
+  width: 0.35em;
+  height: 0.35em;
+  margin-right: 0.45em;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  vertical-align: 0.15em;
+}
+details.sidebar-section[open] > .sidebar-heading::before {
+  transform: rotate(45deg);
+  vertical-align: 0.2em;
 }
 
 .page-content {
   flex: 1 1 auto;
   min-width: 0;
+  padding: 0;
+}
+.doc-frame {
+  display: flex;
+  align-items: flex-start;
+  gap: 32px;
+  padding: 12px 28px 56px;
+}
+.page-content .wrapper {
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: $article-width;
+  min-width: 0;
+  margin-left: 0;
+  margin-right: auto;
+  padding-left: 4px;
+  padding-right: 4px;
 }
 
-// Wide settings tables scroll inside the page rather than widening it.
+.page-content p { margin: 0 0 14px; }
+.page-content ul,
+.page-content ol { margin: 0 0 14px; padding-left: 1.4em; }
+.page-content li { margin: 0 0 6px; }
+.page-content li:last-child { margin-bottom: 0; }
+.page-content hr {
+  border: 0;
+  border-top: 1px solid var(--doc-line);
+  margin: 44px 0;
+}
+.page-content blockquote {
+  margin: 20px 0;
+  padding: 0 0 0 16px;
+  border-left: 3px solid var(--doc-line);
+  color: var(--doc-text);
+  background: transparent;
+  font-style: normal;
+}
+.page-content a {
+  color: var(--doc-link);
+  text-underline-offset: 2px;
+}
+.page-content img { max-width: 100%; height: auto; }
+
+// Wide settings tables scroll inside the measure rather than widening it.
 .page-content table {
   display: block;
   overflow-x: auto;
+  width: 100%;
+  max-width: 100%;
+  margin: 24px 0;
+  border: 0;
+  border-collapse: collapse;
+}
+.page-content th,
+.page-content td {
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--doc-line);
+  vertical-align: top;
+  text-align: left;
+}
+.page-content th {
+  background: var(--doc-surface);
+  color: var(--doc-heading);
+  font-weight: 600;
+}
+.page-content tbody tr:nth-child(even) td {
+  background: var(--doc-table-alt);
 }
 
+code, pre, .highlight {
+  font-family: "JetBrains Mono", ui-monospace, "Cascadia Code",
+    "SFMono-Regular", Menlo, Consolas, monospace;
+}
+:not(pre) > code {
+  font-size: 0.875em;
+  padding: 0.1em 0.35em;
+  background: var(--doc-code-bg);
+  border-radius: 3px;
+}
+pre, .highlight, div.highlighter-rouge {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--doc-text);
+}
+// One frame: the rouge wrapper when the block has one, otherwise the pre.
+// Kramdown also puts highlighter-rouge on inline code, and a frame there
+// turns a word in a sentence into a block. The inner .highlight and pre
+// stay transparent so the border is not drawn twice.
+.page-content div.highlighter-rouge,
+.page-content pre {
+  margin: 20px 0;
+  background: var(--doc-code-bg);
+  border: 1px solid var(--doc-line);
+  border-radius: 6px;
+}
+.page-content div.highlighter-rouge .highlight,
+.page-content div.highlighter-rouge pre {
+  margin: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+.page-content pre {
+  padding: 12px 14px;
+  overflow-x: auto;
+  white-space: pre;
+}
+.page-content pre code,
+.highlight code {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  font-size: inherit;
+  color: inherit;
+}
+
+// Rouge's own colours are louder than the rest of the page. One family
+// of ink, with comments, strings and numbers told apart and nothing else.
+.highlight {
+  .c, .c1, .cm, .cs, .cp { color: var(--doc-syn-comment); }
+  .k, .kc, .kd, .kn, .kp, .kr, .kt, .ow, .nb {
+    color: var(--doc-syn-keyword);
+    font-weight: 600;
+  }
+  .s, .s1, .s2, .sb, .sc, .sd, .se, .sh, .si, .sx, .sr, .ss {
+    color: var(--doc-syn-string);
+    font-weight: 400;
+  }
+  .m, .mf, .mh, .mi, .mo, .il, .mb {
+    color: var(--doc-syn-number);
+    font-weight: 400;
+  }
+  .n, .na, .nc, .nd, .ne, .nf, .nl, .nn, .no, .nt, .nv, .nx, .bp,
+  .vc, .vg, .vi {
+    color: var(--doc-text);
+    font-weight: 400;
+  }
+}
+
+.code-block {
+  position: relative;
+  margin: 20px 0;
+  pre, .highlight, div.highlighter-rouge { margin: 0; }
+  > pre,
+  .highlighter-rouge pre { padding-top: 2.1em; }
+}
+.code-copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 1;
+  margin: 0;
+  padding: 2px 8px;
+  border: 1px solid var(--doc-line);
+  border-radius: 4px;
+  background: var(--doc-header);
+  color: var(--doc-muted);
+  font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+  &.is-copied {
+    color: var(--doc-teal);
+    border-color: var(--doc-teal);
+  }
+}
+
+// Filled by docs/assets/docs-chrome.js from the article's h2 and h3.
+// Hidden until there is something to list, and hidden again when the
+// window is too narrow for a third column.
+.page-toc {
+  flex: 0 0 190px;
+  width: 190px;
+  position: sticky;
+  top: 16px;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.page-toc[hidden] { display: none; }
+.page-toc-label {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--doc-heading);
+}
+.page-toc ul { list-style: none; margin: 0; padding: 0; }
+.page-toc li { margin: 0; }
+.page-toc a {
+  display: block;
+  padding: 3px 0;
+  color: var(--doc-muted);
+  text-decoration: none;
+  &:hover { color: var(--doc-heading); text-decoration: none; }
+  &.page-toc-h3 { padding-left: 12px; }
+  &.is-current { color: var(--doc-heading); font-weight: 600; }
+}
+
+.site-footer {
+  background: transparent;
+  border-top: 1px solid var(--doc-line);
+  color: var(--doc-muted);
+  font-size: 13.5px;
+}
+.footer-heading { color: var(--doc-heading); font-size: 16px; }
+
 .sidebar-trigger { display: none; }
-.sidebar-button { display: none; cursor: pointer; color: $grey-color-dark; line-height: 0; }
+.sidebar-button {
+  display: none;
+  cursor: pointer;
+  color: var(--doc-heading);
+  line-height: 0;
+}
+
+@media screen and (max-width: 1279px) {
+  .page-toc,
+  .page-toc:not([hidden]) { display: none; }
+}
 
 @include media-query($on-laptop) {
   .site-body { display: block; }
   .sidebar-button { display: inline-block; }
+  .doc-frame { display: block; padding: 0 16px 40px; }
   .sidebar {
     display: none;
     position: static;
     width: auto;
     max-height: none;
     border-right: 0;
-    border-bottom: 1px solid $grey-color-light;
+    border-bottom: 1px solid var(--doc-line);
   }
   .sidebar-trigger:checked + .sidebar { display: block; }
   .doc-search {

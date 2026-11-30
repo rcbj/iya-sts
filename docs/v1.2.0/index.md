@@ -5,13 +5,13 @@ nav_order: 1
 
 # iya-sts
 
-An identity service that speaks every protocol family the sidebar lists in a
-single container, in one of two modes (`global.mode`).
-
-What it speaks about is two protocol-independent objects. A
+An identity service in a single container. It speaks every protocol family
+the sidebar lists, about two protocol-independent objects. A
 [user](people.md) is one person. An [application](applications.md) is one
 application. The protocols name that pair.
 [Directory](directory.md).
+
+## Two operating modes
 
 **Development mode, the default, exists to exercise *clients*:** it checks no
 end user's password, creates whoever and whatever a request names, and accepts
@@ -25,6 +25,73 @@ nothing because something named it, invents no claim value, and implies RFC
 9700 mode.
 [What is not checked](what-is-not-checked.md) says exactly where the line is in
 each.
+
+## Architecture
+
+One front process owns every listener, and a request dispatcher hands work
+from it to two pools of worker threads. The protocol families and hosted
+applications share one session model and one set of services, over an
+embedded directory and key material sealed in their stores. [Architecture](architecture.md) has
+the diagram and a walk through each layer.
+
+## Supported protocols
+
+The families fall into a few groups. Sign-in: OAuth 2.0 and OpenID Connect,
+SAML, WS-Trust, WS-Federation and Kerberos. Directory and provisioning: LDAP
+and SCIM. Authorization: XACML, AuthZEN, GNAP and User-Managed Access.
+Credentials: the certificate authority, OpenID4VC, passkeys and the other
+authenticators. Operations: SPIFFE, Shared Signals and certificate enrollment.
+
+[What it speaks](#what-it-speaks) is every family, with the path it answers
+on. [Specifications](specifications.md) names each document.
+[Protocols, by the admin console's Protocols menu](#protocols-by-the-admin-consoles-protocols-menu)
+is the same ground as the console lays it out.
+
+## Start here
+
+The shortest path to a running service:
+
+```bash
+git clone --recursive https://github.com/rcbj/iya-sts.git
+cd iya-sts
+docker build -t iya-sts .
+docker run --rm -p 8081:8081 iya-sts
+```
+
+It runs from an image: part of the service is TypeScript, compiled while the
+image is built, and a checkout does not run on its own.
+
+**https, and your browser will warn you once.** Every appconfig file here sets
+`global.https`, so the main port is TLS on the same certificate the LDAPS 636
+listener uses, issued under this service's own Root CA — which, in development
+mode, is rebuilt on every start, so nothing can have trusted it in advance.
+Accept it, or fetch the certificate, its chain and the Root with
+`curl -k https://localhost:8081/tls/server-certificate` and trust the Root
+([TLS](tls.md#the-server-certificate)); `STS_HTTPS=false` runs the plain port
+this used to be.
+
+Then open <https://localhost:8081/> — a front page with the six things worth
+having on one: this repository, its issues, this site, and the three surfaces
+on that instance that a person rather than a client goes to — the admin
+console, reports at `/report`, and the user portal at `/portal`, which is that
+instance's account page for whoever signs in to it. Its Overview draws **every standard inetOrgPerson
+attribute** the signed-in person's directory entry could hold — all fifty,
+grouped by the three object classes a person here is filed under, with the LDAP
+attribute name and the RFC printed under each value, because the reason to read
+it on a test service is usually to find out what something is called before writing it
+over LDAP.
+
+The page worth going to next is <https://localhost:8081/admin/sts-metadata> —
+every protocol this service speaks, and every endpoint it registers, read off
+the live Express router, with a sentence about each and a link to the
+specification it implements. It is a page of the admin console, so it asks you
+to sign in first: in development mode any username will do, because no password
+is checked; in product mode sign in as the bootstrap administrator `admin`,
+whose password is written to the log once at the first start unless
+`admin.bootstrapPassword` supplied one.
+
+[Getting started](getting-started.md) has the rest: the ports, the container, and
+what to do when 389 or 88 will not bind.
 
 ## Where to read
 
@@ -239,58 +306,6 @@ documents it.
 | Cert issuance (ACME, EST, SCEP and SPIFFE tabs) | `/admin/cert-issuance` | [ACME](acme.md), [EST](est.md), [SCEP](scep.md), [SPIFFE](spiffe.md) | [ACME, EST, SCEP](configure-enrollment.md), [SPIFFE](configure-spiffe.md) |
 | TLS / mutual TLS | `/admin/tls`, `/admin/tls/trust` | [TLS and mutual TLS](tls.md) | [TLS and mutual TLS](configure-tls.md) |
 
-## Start here
-
-```bash
-git clone --recursive https://github.com/rcbj/iya-sts.git
-cd iya-sts
-docker build -t iya-sts .
-docker run --rm -p 8081:8081 iya-sts
-```
-
-It runs from an image: part of the service is TypeScript, compiled while the
-image is built, and a checkout does not run on its own.
-
-**https, and your browser will warn you once.** Every appconfig file here sets
-`global.https`, so the main port is TLS on the same certificate the LDAPS 636
-listener uses, issued under this service's own Root CA — which, in development
-mode, is rebuilt on every start, so nothing can have trusted it in advance.
-Accept it, or fetch the certificate, its chain and the Root with
-`curl -k https://localhost:8081/tls/server-certificate` and trust the Root
-([TLS](tls.md#the-server-certificate)); `STS_HTTPS=false` runs the plain port
-this used to be.
-
-Then open <https://localhost:8081/> — a front page with the six things worth
-having on one: this repository, its issues, this site, and the three surfaces
-on that instance that a person rather than a client goes to — the admin
-console, reports at `/report`, and the user portal at `/portal`, which is that
-instance's account page for whoever signs in to it. Its Overview draws **every standard inetOrgPerson
-attribute** the signed-in person's directory entry could hold — all fifty,
-grouped by the three object classes a person here is filed under, with the LDAP
-attribute name and the RFC printed under each value, because the reason to read
-it on a test service is usually to find out what something is called before writing it
-over LDAP.
-
-The page worth going to next is <https://localhost:8081/admin/sts-metadata> —
-every protocol this service speaks, and every endpoint it registers, read off
-the live Express router, with a sentence about each and a link to the
-specification it implements. It is a page of the admin console, so it asks you
-to sign in first: in development mode any username will do, because no password
-is checked; in product mode sign in as the bootstrap administrator `admin`,
-whose password is written to the log once at the first start unless
-`admin.bootstrapPassword` supplied one.
-
-[Getting started](getting-started.md) has the rest: the ports, the container, and
-what to do when 389 or 88 will not bind.
-
-## Architecture
-
-One front process owns every listener, and a request dispatcher hands work
-from it to two pools of worker threads. The protocol families and hosted
-applications share one session model and one set of services, over an
-embedded directory and key material sealed in their stores. [Architecture](architecture.md) has
-the diagram and a walk through each layer.
-
 ## What it speaks
 
 Every specification by name, grouped, is on [Specifications](specifications.md).
@@ -402,3 +417,10 @@ here as that person (#109). One naming nobody is created as
 (on for a new relationship in development, off in product), and refused
 otherwise. See [federation](federation.md) and
 [what is not checked](what-is-not-checked.md).
+
+## Project resources
+
+The source, the issues and the releases are on
+[GitHub](https://github.com/rcbj/iya-sts).
+[Release notes](release-notes.md) records what changed in this version.
+[Certifications](certifications.md) records what has been certified.
