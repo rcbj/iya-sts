@@ -3846,14 +3846,45 @@ const SPECS: Spec[] = [
               'this service signs mail with DKIM, not OpenPGP.' },
   { id: 'rfc8551', name: 'S/MIME 4.0 Message Specification (RFC 8551)',
     where: 'IETF', url: 'https://www.rfc-editor.org/rfc/rfc8551',
-    coverage: 'partial: application/pkcs7-mime enveloped-data, a CMS ' +
-              'EnvelopedData with AES-256-CBC content encryption. A ' +
-              'classical certificate uses RSAES-OAEP (SHA-256) or ECDH. ' +
-              'An ML-KEM certificate (RFC 9935) uses KEMRecipientInfo ' +
-              '(RFC 9629): HKDF-SHA-256 and AES-Wrap. A runtime that ' +
-              'cannot encapsulate does not send the message under a ' +
-              'classical algorithm. Missing: signed-data, ' +
-              'AuthEnvelopedData (AES-GCM), decryption.' },
+    coverage: 'partial: sending only. application/pkcs7-mime with smime-type ' +
+              'authEnveloped-data, a CMS AuthEnvelopedData (RFC 5083) under ' +
+              'AES-256-GCM (RFC 5084, id-aes256-GCM), by default ' +
+              '(mail.smimeContentEncryption aes256-gcm): a 12-octet nonce ' +
+              'and a 16-octet ICV, and no authenticated attributes. The ' +
+              'content is sealed with node\'s aes-256-gcm, because pkijs has ' +
+              'no AuthEnvelopedData. A classical certificate uses RSAES-OAEP ' +
+              '(SHA-256) or ECDH with AES-256 key wrap. An ML-KEM ' +
+              'certificate (RFC 9935) uses KEMRecipientInfo (RFC 9629). ' +
+              'mail.smimeContentEncryption aes256-cbc still sends a CMS ' +
+              'EnvelopedData under AES-256-CBC (RFC 3565), with no integrity ' +
+              'protection. A runtime that cannot encapsulate does not send ' +
+              'an ML-KEM recipient under a classical algorithm. Missing: ' +
+              'signed-data, and decryption (this service never receives ' +
+              'encrypted mail).' },
+  // #2274: AuthEnvelopedData, the S/MIME content type since #2124.
+  { id: 'rfc5083', name: 'Cryptographic Message Syntax (CMS) ' +
+                         'Authenticated-Enveloped-Data Content Type ' +
+                         '(RFC 5083)',
+    where: 'IETF', url: 'https://www.rfc-editor.org/rfc/rfc5083',
+    coverage: 'partial, sending only: id-ct-authEnvelopedData as the S/MIME ' +
+              'content (rfc8551), with AES-256-GCM content encryption ' +
+              '(rfc5084), no authenticated attributes, and the content ' +
+              'sealed with node\'s aes-256-gcm because pkijs has no ' +
+              'AuthEnvelopedData. The recipient info is RSAES-OAEP ' +
+              '(SHA-256), ECDH with AES-256 key wrap, or a KEMRecipientInfo ' +
+              '(rfc9629). mail.smimeContentEncryption aes256-cbc sends ' +
+              'EnvelopedData instead. Missing: receiving and decrypting ' +
+              'AuthEnvelopedData, and authenticated attributes.' },
+  // #2274: AES-GCM inside that AuthEnvelopedData.
+  { id: 'rfc5084', name: 'Using AES-CCM and AES-GCM Authenticated ' +
+                         'Encryption in the Cryptographic Message Syntax ' +
+                         '(CMS) (RFC 5084)',
+    where: 'IETF', url: 'https://www.rfc-editor.org/rfc/rfc5084',
+    coverage: 'partial, sending only: id-aes256-GCM as the ' +
+              'content-encryption algorithm of an AuthEnvelopedData ' +
+              '(rfc5083), a 12-octet nonce and a 16-octet ICV, with empty ' +
+              'additional authenticated data. Missing: AES-128-GCM, ' +
+              'AES-192-GCM, AES-CCM, and decryption.' },
   // #2272: what an S/MIME message to an ML-KEM certificate is made of.
   { id: 'rfc9629', name: 'Using Key Encapsulation Mechanism (KEM) ' +
                          'Algorithms in the Cryptographic Message Syntax ' +
@@ -6409,8 +6440,9 @@ const ENDPOINTS: EndpointEntry[] = [
           '/admin/openpgp.' },
   { path: '/admin-api/openpgp/:action', group: 'Management API',
     name: 'OpenPGP key actions',
-    specs: ['openapi', 'rfc9580', 'rfc9980', 'rfc3156', 'rfc8551', 'wkd',
-            'rfc4880', 'rfc9629', 'rfc9935'],
+    specs: ['openapi', 'rfc9580', 'rfc9980', 'rfc3156', 'rfc8551',
+            'rfc5083', 'rfc5084', 'wkd', 'rfc4880', 'rfc9629',
+            'rfc9935'],
     effect: 'issues a challenge, registers or removes an OpenPGP key, ' +
             'publishes it, or sets a person\'s mail encryption or S/MIME ' +
             'certificate',
@@ -6674,8 +6706,8 @@ const ENDPOINTS: EndpointEntry[] = [
           '/admin/ssh-user-ca.' },
   { path: '/admin-api/openpgp-settings', group: 'Management API',
     name: 'OpenPGP settings',
-    specs: ['rfc9580', 'rfc9980', 'rfc3156', 'rfc8551', 'wkd', 'rfc4880',
-            'rfc9629', 'rfc9935'],
+    specs: ['rfc9580', 'rfc9980', 'rfc3156', 'rfc8551', 'rfc5083',
+            'rfc5084', 'wkd', 'rfc4880', 'rfc9629', 'rfc9935'],
     what: 'NON-SPEC (#2049). Every openpgp.* setting: the Web Key ' +
           'Directory, the algorithms accepted, the smallest RSA key, the ' +
           'post-quantum rules, the challenge lifetime and the signature ' +
@@ -10103,7 +10135,7 @@ const ENDPOINTS: EndpointEntry[] = [
           'the allotted time has passed. The held session starts.' },
   { path: '/authn-api/mfa/:id/post-login/mail', group: 'Authentication',
     name: 'Register a post-quantum mail-encryption key',
-    specs: ['rfc9580', 'rfc8551'],
+    specs: ['rfc9580', 'rfc8551', 'rfc5083', 'rfc5084'],
     what: 'NON-SPEC (#2009 P2). The pqc-mail-encryption activity: an ' +
           'OpenPGP challenge and key, or an S/MIME certificate, whose ' +
           'encryption key is ML-KEM; the held session starts once it is ' +
@@ -11353,8 +11385,8 @@ const PROTOCOLS: Protocol[] = [
           'and per form, the person always the token\'s subject, described ' +
           'by its own OpenAPI document.' },
   { name: 'OpenPGP', groups: ['OpenPGP'],
-    specs: ['rfc9580', 'rfc9980', 'rfc3156', 'rfc8551', 'wkd', 'rfc4880',
-            'rfc9629', 'rfc9935'],
+    specs: ['rfc9580', 'rfc9980', 'rfc3156', 'rfc8551', 'rfc5083',
+            'rfc5084', 'wkd', 'rfc4880', 'rfc9629', 'rfc9935'],
     what: 'A person\'s OpenPGP key (#1955), registered on the portal or by ' +
           'an administrator on a proof of possession — the person signs a ' +
           'challenge with gpg --clearsign, on a YubiKey\'s OpenPGP card ' +

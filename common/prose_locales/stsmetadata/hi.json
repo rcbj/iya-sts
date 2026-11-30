@@ -812,8 +812,16 @@
     "text": "partial: application/pgp-encrypted संस्करण भाग और armored संदेश के साथ multipart/encrypted, असली हेडर अंदर सुरक्षित। अनुपलब्ध: multipart/signed — यह सेवा मेल पर DKIM से हस्ताक्षर करती है, OpenPGP से नहीं।"
   },
   "stsmetadata.specs.rfc8551.coverage": {
-    "en": "5c1b77d839bd8cc2",
-    "text": "partial: application/pkcs7-mime enveloped-data, AES-256-CBC सामग्री एन्क्रिप्शन के साथ एक CMS EnvelopedData। एक पारंपरिक प्रमाणपत्र RSAES-OAEP (SHA-256) या ECDH का उपयोग करता है। एक ML-KEM प्रमाणपत्र (RFC 9935) KEMRecipientInfo (RFC 9629) का उपयोग करता है: HKDF-SHA-256 और AES-Wrap। जो रनटाइम संपुटित नहीं कर सकता वह संदेश को किसी पारंपरिक एल्गोरिथ्म के अंतर्गत नहीं भेजता। अनुपलब्ध: signed-data, AuthEnvelopedData (AES-GCM), डिक्रिप्शन।"
+    "en": "fb188e09728021ab",
+    "text": "partial: केवल भेजना। application/pkcs7-mime जिसमें smime-type authEnveloped-data है, AES-256-GCM (RFC 5084, id-aes256-GCM) के अंतर्गत एक CMS AuthEnvelopedData (RFC 5083), डिफ़ॉल्ट रूप से (mail.smimeContentEncryption aes256-gcm): 12-ऑक्टेट nonce और 16-ऑक्टेट ICV, और कोई प्रमाणीकृत विशेषता नहीं। सामग्री node के aes-256-gcm से सील होती है, क्योंकि pkijs में AuthEnvelopedData नहीं है। एक पारंपरिक प्रमाणपत्र RSAES-OAEP (SHA-256) या AES-256 कुंजी आवरण के साथ ECDH का उपयोग करता है। एक ML-KEM प्रमाणपत्र (RFC 9935) KEMRecipientInfo (RFC 9629) का उपयोग करता है। mail.smimeContentEncryption aes256-cbc अभी भी AES-256-CBC (RFC 3565) के अंतर्गत CMS EnvelopedData भेजता है, बिना अखंडता सुरक्षा के। जो रनटाइम संपुटित नहीं कर सकता वह ML-KEM प्राप्तकर्ता को किसी पारंपरिक एल्गोरिथ्म के अंतर्गत नहीं भेजता। अनुपलब्ध: signed-data, और डिक्रिप्शन (यह सेवा कभी एन्क्रिप्टेड मेल प्राप्त नहीं करती)।"
+  },
+  "stsmetadata.specs.rfc5083.coverage": {
+    "en": "06d0057987004aa8",
+    "text": "partial, केवल भेजना: id-ct-authEnvelopedData S/MIME सामग्री के रूप में (rfc8551), AES-256-GCM सामग्री एन्क्रिप्शन (rfc5084) के साथ, बिना प्रमाणीकृत विशेषता के, और सामग्री node के aes-256-gcm से सील, क्योंकि pkijs में AuthEnvelopedData नहीं है। प्राप्तकर्ता जानकारी RSAES-OAEP (SHA-256), AES-256 कुंजी आवरण के साथ ECDH, या KEMRecipientInfo (rfc9629) है। mail.smimeContentEncryption aes256-cbc इसके बजाय EnvelopedData भेजता है। अनुपलब्ध: AuthEnvelopedData प्राप्त करना और डिक्रिप्ट करना, तथा प्रमाणीकृत विशेषताएँ।"
+  },
+  "stsmetadata.specs.rfc5084.coverage": {
+    "en": "38cf78607ffc02c0",
+    "text": "partial, केवल भेजना: id-aes256-GCM एक AuthEnvelopedData (rfc5083) के सामग्री-एन्क्रिप्शन एल्गोरिथ्म के रूप में, 12-ऑक्टेट nonce और 16-ऑक्टेट ICV, खाली अतिरिक्त प्रमाणीकृत डेटा के साथ। अनुपलब्ध: AES-128-GCM, AES-192-GCM, AES-CCM, और डिक्रिप्शन।"
   },
   "stsmetadata.specs.rfc9629.coverage": {
     "en": "483e5a172a46c6c4",
