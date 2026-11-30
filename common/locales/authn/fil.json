@@ -27,6 +27,7 @@
   "login.anonymousTitle": "Magpatuloy bilang anonymous na principal. Magpapatuloy ang daloy at maaaring mag-isyu ng mga token, pero itatala ng session na walang nagpatunay — kaya tatanggihan ito ng application na nangangailangan ng ALL_AUTHENTICATED_USERS. Hindi papansinin ang anumang na-type sa itaas.",
   "login.cancel": "Kanselahin",
   "login.passkey": "Mag-sign in gamit ang passkey",
+  "login.noPasskeyUsePassword": "Walang passkey? Mag-sign in gamit ang iyong password.",
   "login.emailCode": "I-email sa akin ang code sa pag-sign in",
   "login.emailLink": "I-email sa akin ang link sa pag-sign in",
   "login.noScreen": "Hindi nagsa-sign in sa application na ito sa screen na ito. Gamitin ang isa sa mga paraang pinapayagan nito, sa ibaba.",

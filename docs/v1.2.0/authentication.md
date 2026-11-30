@@ -959,6 +959,10 @@ service, the user handle it returns names the account, and:
   and still works only where the username is typed — register it again to
   use it without one;
 * nothing is enrolled at the sign-in screen this way;
+* it is the first thing on the screen, above the username, since 1.2.0:
+  it names nobody, so it is the passkey sign-in that says nothing about an
+  account. The passwordless box below is for a passkey that is not
+  discoverable;
 * a passkey this service holds for nobody is reported to the browser
   (`signalUnknownCredential`), where only one trust realm is defined.
 
@@ -1439,7 +1443,7 @@ lock and ends nothing.
 | Passwords | Not checked, except the reserved `invalid` | Verified against the stored hash; a person with none cannot sign in |
 | The password policy | Not enforced (history is still recorded) | Enforced wherever a password is set |
 | `pwdReset` | Handled at the sign-in screen only | Also refused at every other password door (`STS-AUTHN-0142`) |
-| Passwordless box for somebody with no passkey | Enrols a key on the spot: the first person to claim a name gets it | Refused before a step is minted (`STS-AUTHN-0206`), with the same words whether or not the name exists |
+| Passwordless box for somebody with no passkey | Enrols a key on the spot: the first person to claim a name gets it | Never an enrolment. The browser is shown an assertion ceremony like a passkey holder's, naming credential ids derived from the name that no authenticator holds, and whatever comes back is refused in the words a holder's failed passkey gets; `STS-AUTHN-0206` is recorded. A name nobody has is answered the same way |
 | A `webauthn.rpId` that does not fit the host | The host is used, and the log says why | The ceremony is refused, naming the problem |
 | The TOTP secret on the entry | Stored as base32 | Sealed under the key-encryption key |
 | TOTP codes, recovery codes, WebAuthn ceremonies, disabled accounts | Verified | Verified |
@@ -1613,6 +1617,26 @@ be changed with `POST /admin-api/config/set`.
   and "wrong" call for different actions.
 * **In product the passwordless box enrols no passkey.** If it
   did, anybody who knew a username could take an account that had no key.
+* **And it does not say who holds one** (ASVS 5.0.0 6.3.8). Every name
+  typed with the passwordless box is shown an assertion ceremony: a passkey
+  holder's lists their passkeys, and anybody else's lists one or two
+  credential ids derived from the name (WebAuthn Level 3 section 14.6.2),
+  the same each time the name is asked for and shaped like real ones. No
+  authenticator holds them, so the browser finds nothing; that answer, and
+  any assertion sent against them, is refused exactly as a holder's passkey
+  that did not verify is: *That passkey did not sign you in. Try again, or
+  sign in with your password.* The audit log records `STS-AUTHN-0206` for
+  the decoy, and the real check that failed for a holder. The screen says
+  *No passkey? Sign in with your password.* to everybody, and leads with
+  *Sign in with a passkey*, which names nobody. What the passwordless step
+  still tells apart: a holder whose account is disabled, who must give a
+  second factor, or whose passkeys the policy refuses is told so before the
+  ceremony, as before.
+* **A code never follows a passkey used alone.** The passwordless step
+  offers no one-time code, recovery code or emailed factor in its place,
+  and refuses one posted against it (`STS-AUTHN-0638`): each is a second
+  factor, and following a passkey that stood in for the password it would
+  have been the only one.
 * **A disabled account is refused everywhere, not only at the password.** The
   lock is `pwdAccountLockedTime`, which LDAP tooling already understands, and
   it is enforced more widely than the draft requires, which is the safe

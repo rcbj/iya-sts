@@ -31,11 +31,12 @@
 //      password and with no username (STS-AUTHN-0313), the device-bound one
 //      still in both ways, and back at `allow` the synced one in again;
 //   C. `passkey_first_use_product.js` — development enrols on first use;
-//      in a PRODUCT realm a keyless person who exists is refused before any
-//      ceremony (STS-AUTHN-0206) with no key written, a name that does not
-//      exist gets the same sentence, a key holder still gets the assertion,
-//      a step minted in development is refused at the registration, and the
-//      screen says it checks credentials;
+//      in a PRODUCT realm a keyless person who exists gets a DECOY
+//      assertion ceremony (ASVS 5.0.0 6.3.8) — never the enrolment — whose
+//      declined answer is refused with STS-AUTHN-0206 recorded and no key
+//      written, a name that does not exist gets the same, a key holder
+//      still gets the assertion, a step minted in development is refused at
+//      the registration, and the screen says it checks credentials;
 //   D. `passkey_aggregate_devices.js` — `aggregateDevices` on, one ceremony
 //      listing every key; off, one key one ceremony, two and five a choice
 //      by name with no ceremony until chosen, a chosen key the ceremony
@@ -452,7 +453,10 @@ async function backupEligible() {
 // ---------------------------------------------------------------------------
 // C. PRODUCT ENROLS NO KEY AT THE SIGN-IN SCREEN.
 // ---------------------------------------------------------------------------
-const NO_KEY = /There is no passkey registered for signing in to this account/;
+// The browser's answer where no authenticator held an id it was given.
+const DECLINED = { error: "NotAllowedError",
+                   message: "The operation either timed out or was not " +
+                            "allowed." };
 
 async function firstUseProduct() {
   log.debug("Entering firstUseProduct().");
@@ -487,25 +491,31 @@ async function firstUseProduct() {
 
   const before = await k.codeCount(realm, "STS-AUTHN-0206");
   const attack = await k.typed(realm, victim, {});
+  const attackDone = attack.step
+    ? await k.ceremony(attack.step, function () {
+      return DECLINED;
+    }) : null;
   const refusals = await k.newCodes(realm, "STS-AUTHN-0206", before);
   const victimKeys = await k.keysOf(realm, victim);
   check("C2. PRODUCT: a passwordless sign-in for somebody who exists and " +
-        "holds no key is refused BEFORE any ceremony (STS-AUTHN-0206), and " +
-        "no key is on the entry", function () {
-    assert.strictEqual(attack.answer.next, "refused",
+        "holds no key is a decoy ASSERTION ceremony, never the enrolment " +
+        "(ASVS 5.0.0 6.3.8); its declined answer is refused with " +
+        "STS-AUTHN-0206 recorded, and no key is on the entry", function () {
+    assert.strictEqual(attack.answer.next, "mfa",
                        k.said(attack.answer).slice(0, 300));
-    assert.strictEqual(attack.answer.status, 400);
-    assert.ok(NO_KEY.test(k.said(attack.answer)),
-              k.said(attack.answer).slice(0, 300));
-    assert.strictEqual(attack.step, null);
+    assert.ok(attack.step, k.said(attack.answer).slice(0, 300));
+    assert.strictEqual(attack.step.view.webauthn.mode, "get");
+    assert.ok(attackDone && attackDone.next === "refused",
+              k.said(attackDone).slice(0, 300));
     assert.ok(refusals > 0, "no STS-AUTHN-0206 row");
     assert.strictEqual(victimKeys.length, 0);
   });
   const nobody = await k.typed(realm, who("nobody"), {});
-  check("C3. PRODUCT: a name that does not exist gets the SAME sentence",
+  check("C3. PRODUCT: a name that does not exist gets the same ceremony",
         function () {
-    assert.strictEqual(nobody.answer.next, "refused");
-    assert.ok(NO_KEY.test(k.said(nobody.answer)),
+    assert.strictEqual(nobody.answer.next, "mfa",
+                       k.said(nobody.answer).slice(0, 300));
+    assert.ok(nobody.step && nobody.step.view.webauthn.mode === "get",
               k.said(nobody.answer).slice(0, 300));
   });
   const held = await k.typed(realm, holder, {});

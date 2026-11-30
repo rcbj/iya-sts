@@ -766,6 +766,13 @@ import totp = require('../common/totp');
 const pendingMfa = realms.map({ persist: 'authn.pendingMfa', retain: 'age',
                                 // #333: the step's `expires`, ms.
                                 expiresAt: realms.expiryField('expires', 1) });
+// THE DECOY PASSKEYS (ASVS 5.0.0 6.3.8, `decoyPasskeys()`): the credential id
+// lengths a decoy takes — what platform credential managers (16, 20, 32
+// bytes) and security keys holding a non-resident credential (64) produce —
+// and the HMAC key used only where no keyed-digest key is held, drawn once
+// per process.
+const DECOY_ID_LENGTHS = [16, 20, 32, 64];
+let decoyProcessKey: Buffer | null = null;
 // change id -> { authn, username, secondFactor, expires }. A password that must
 // be changed before the sign-in it opened goes any further (2026-09-13). A
 // store of its own rather than a `factor` on the one above: that register is
@@ -14181,6 +14188,18 @@ class Authn {
       return { problem: { code: 'STS-AUTHN-0019',
         why: Sentence.say('refusals.authn.stepExpired') } };
     }
+    // A CODE IS NEVER WHAT FOLLOWS A PASSWORDLESS STEP (2026-11-30): the step
+    // draws no link to one (`finishPasswordSignIn()`), and a link that is not
+    // drawn is still a URL — a one-time or recovery code posted against a
+    // passkey's step would sign the person in on the code alone, with an
+    // `amr` claiming the password nobody typed.
+    if ((page === 'totp' || page === 'backup-code') && step.passwordless) {
+      log.info('authn: a ' + page + ' screen was asked for a passwordless ' +
+               'step of "' + step.username + '". Refused.');
+      log.debug("Leaving Authn.stepProblem(). A code after a passkey alone.");
+      return { problem: { code: 'STS-AUTHN-0638',
+        why: Sentence.say('refusals.authn.codeNotAfterPasskey') } };
+    }
     if (page === 'totp') {
       const demanded = this.keyDemandProblem(step, 'a one-time code');
       if (demanded) {
@@ -17021,14 +17040,22 @@ class Authn {
         // rather than at the page so that the link cannot offer a factor the
         // person does not have.
         // Under a demand for a key there is no other mechanism to offer.
-        alternate: record.forceKey || riskFactor === 'security-key' ? ''
+        // NOR ON A PASSWORDLESS STEP (ASVS 5.0.0 6.3.8, 2026-11-30), here and
+        // in `email` and `backup` below: a one-time code, a recovery code
+        // and an emailed factor are never a first factor (their finishers
+        // say so, and build `amr` on a `pwd` nobody typed), so a link to one
+        // from a passkey used in place of a password was a sign-in on that
+        // code alone claiming two factors — and, drawn only for a person who
+        // holds one, it told a stranger who holds a passkey and what else.
+        alternate: passwordless || record.forceKey ||
+                   riskFactor === 'security-key' ? ''
           : (factor === 'webauthn' && enrolled.oneTimeCode) ? 'totp'
           : ((factor === 'totp' && enrolled.mfaKeys > 0) ? 'webauthn' : ''),
         // THE EMAILED FACTOR AS A WAY ROUND THE ONE ASKED FOR (#64): `code`
         // or `link` where the person holds it and it is not already the
         // factor asked for. Never under a demand for a key, and never on
         // risk — an email answers neither (D1).
-        email: record.forceKey || riskFactor ||
+        email: passwordless || record.forceKey || riskFactor ||
                String(factor).indexOf('email-') === 0
           ? '' : (enrolled.mailFactor ? enrolled.mailFactor.held : ''),
         // THE WAY OUT WHEN NEITHER MECHANISM IS TO HAND (2026-09-10). Resolved
@@ -17044,8 +17071,8 @@ class Authn {
         // One field carrying both would make *what is this person's second
         // factor* a question with a wrong answer.
         // And no recovery code, which is not a key either.
-        backup: !record.forceKey && riskFactor !== 'security-key' &&
-                enrolled.backupCodes
+        backup: !passwordless && !record.forceKey &&
+                riskFactor !== 'security-key' && enrolled.backupCodes
           ? enrolled.backupCodes.remaining > 0 : false,
         // Which role, carried on the pending record rather than re-read from
         // the POST at the other end: that POST is the browser's ceremony result
@@ -17634,6 +17661,152 @@ class Authn {
   }
 
   // ---------------------------------------------------------------------------
+  // THE DECOY PASSKEYS OF A NAME THAT HOLDS NONE (ASVS 5.0.0 6.3.8,
+  // 2026-11-30).
+  //
+  // In product the named passwordless sign-in refused a name holding no
+  // passkey BEFORE any ceremony (STS-AUTHN-0206) and drew the assertion for
+  // anybody holding one, so typing a name told a stranger whether that
+  // person signs in with a passkey. The refusal itself stays — it is what
+  // stops enrol-on-first-use handing the account to whoever named it — but
+  // what the browser is shown is now an ASSERTION for every name: the real
+  // `allowCredentials` for a holder, and for anybody else (a name nobody
+  // has, or a person with no passkey) the credential ids below, which
+  // WebAuthn Level 3 section 14.6.2 recommends.
+  //
+  // **DETERMINISTIC**, so asking twice for one name shows the same list:
+  // random ids would differ between two requests where a holder's never do.
+  // An HMAC under the service's keyed-digest key (`keystore.keyedDigest()`,
+  // the blind-index key that is never rotated, so the list does not change
+  // under a KEK rotation either), over the realm and the name as the
+  // directory compares it. Where no digest key is held (a run with no KEK),
+  // an HMAC through `common/crypto.js` under a key this process drew, which
+  // is stable for as long as the process is — a restart is not something a
+  // caller can tell from a holder's key being replaced.
+  //
+  // **SHAPED LIKE REAL ONES**: one passkey, or two (one in four names) as a
+  // person holding a classical and a post-quantum one does; each id 16, 20,
+  // 32 or 64 bytes, the lengths platform credential managers and security
+  // keys produce. Where the passkey policy offers one choice per passkey
+  // (`aggregateDevices` off) the list is always one, because two would have
+  // to be drawn as a choice by NAME, and a name cannot be invented that
+  // looks like one a person gave their key.
+  //
+  // **NONE OF THEM CAN SIGN ANYBODY IN**: a step minted with them is a
+  // `decoy`, and `mfaWebauthnAct()` refuses whatever comes back for it with
+  // the sentence a holder's failed assertion gets, recording STS-AUTHN-0206.
+  // ---------------------------------------------------------------------------
+  /**
+   * The decoy passkeys shown for a name that holds none (ASVS 5.0.0 6.3.8).
+   *
+   * @param username - the name typed
+   * @returns `[{ credentialId }]`, one or two, stable for the name
+   */
+  decoyPasskeys(username: string): Array<{ credentialId: string }> {
+    const { log, stsCrypto } = this.deps;
+    log.debug("Entering Authn.decoyPasskeys().");
+    const name = String(username || '').trim().normalize('NFC')
+      .toLowerCase();
+    const base = String(realms.currentId() || '') + '\n' + name;
+    const block = function (text: string): Buffer {
+      const keyed = keystore.keyedDigest('passkey-decoy', text);
+      if (keyed) {
+        return Buffer.from(String(keyed), 'base64url');
+      }
+      if (!decoyProcessKey) {
+        decoyProcessKey = stsCrypto.randomBytes(32);
+      }
+      return Buffer.from(String(stsCrypto.hmac('sha256', decoyProcessKey,
+                                                text, 'base64url')),
+                         'base64url');
+    };
+    const seed = block(base);
+    const count = this.deps.passkeyPolicy.aggregatesDevices() &&
+                  seed[0] % 4 === 0 ? 2 : 1;
+    const out: Array<{ credentialId: string }> = [];
+    for (let i = 0; i < count; i += 1) {
+      const length = DECOY_ID_LENGTHS[seed[1 + i] % DECOY_ID_LENGTHS.length];
+      const parts: Buffer[] = [];
+      let have = 0;
+      for (let j = 0; have < length; j += 1) {
+        const part = block(base + '\n' + i + '\n' + j);
+        parts.push(part);
+        have += part.length;
+      }
+      out.push({ credentialId: Buffer.concat(parts).subarray(0, length)
+        .toString('base64url') });
+    }
+    log.debug("Leaving Authn.decoyPasskeys(). " + out.length);
+    return out;
+  }
+
+  // THE DECOY STEP ITSELF: the passwordless step `finishPasswordSignIn()`
+  // mints for a holder, in the same register and with the same members —
+  // nothing a holder's step offers beside the ceremony (no other factor, no
+  // recovery code, no emailed factor: a passwordless step offers none of
+  // them, below) — and answered with the same `next: mfa` to the same page.
+  // `decoy` is what `webauthnFacts()` draws the decoy keys from and what
+  // `mfaWebauthnAct()` refuses. THE SAME DIRECTORY READS AS A HOLDER'S PATH
+  // are made and their answers dropped (the account state, the requirement
+  // for two factors, the second factors the application allows), so the
+  // two paths cost the same lookups; the holder's risk assessment and
+  // issuance policy are not asked for a name that will not sign in, and
+  // that difference is the one left.
+  private beginDecoyPasskeyStep(res: any, record: any,
+                                username: string): void {
+    const { log, stsCrypto, randomId, credentials } = this.deps;
+    log.debug("Entering Authn.beginDecoyPasskeyStep().");
+    void this.deps.accountState.isDisabled(username);
+    void credentials.mfaRequirementFor(username);
+    void this.mfaAllowedFor(String(record.application || ''), username);
+    pending.delete(record.id);
+    const mfaId = randomId(24);
+    pendingMfa.set(mfaId, {
+      authn: record, username: username,
+      challenge: stsCrypto.randomBytes(32).toString('base64url'),
+      factor: 'webauthn', alternate: '', email: '', backup: false,
+      passwordless: true, risk: undefined, riskKey: false,
+      mfaAllowed: [], thenEnrol: false, atSignIn: true, decoy: true,
+      expires: Date.now() + this.mfaStepTtlMs()
+    });
+    pendingMfa.forEach(function (v, k) {
+      if (v.expires < Date.now()) {
+        pendingMfa.delete(k);
+      }
+    });
+    this.stepAnswer(res, 'mfa', 'webauthn', mfaId, WEBAUTHN_PATH, 'mfa');
+    log.debug("Leaving Authn.beginDecoyPasskeyStep().");
+  }
+
+  // THE ONE ANSWER (ASVS 5.0.0 6.3.8): what a decoy step's assertion and a
+  // holder's that did not verify are both told at the named passwordless
+  // sign-in in product — one sentence, the step's page again (400), the
+  // step kept, so a person whose authenticator misfired may try again.
+  private genericPasskeyRefusal(res: any): void {
+    const { log } = this.deps;
+    log.debug("Entering Authn.genericPasskeyRefusal().");
+    this.stepRefused(res, Sentence.say('refusals.authn.passkeyNotAccepted'));
+    log.debug("Leaving Authn.genericPasskeyRefusal().");
+  }
+
+  // WHETHER A FAILED PASSKEY ASSERTION AT THIS STEP IS ANSWERED WITH ONE
+  // SENTENCE (ASVS 5.0.0 6.3.8): the named passwordless sign-in in product,
+  // where a decoy step (`decoyPasskeys()`) must be refused exactly as a
+  // holder's step whose assertion did not verify. The checks that failed go
+  // to the log, the ceremony's row and the code; the browser is told the
+  // passkey did not sign it in. Development, which enrols on first use and
+  // so has nothing to hide, keeps naming the check.
+  private passkeyFailureIsGeneric(step: any): boolean {
+    const { log, mode } = this.deps;
+    log.debug("Entering Authn.passkeyFailureIsGeneric().");
+    const out = !!step && !!step.passwordless && !step.postLogin &&
+                !step.upgradeId && !step.recovery &&
+                !mode.enrolsKeysOnFirstUse();
+    log.debug("Leaving Authn.passkeyFailureIsGeneric(). " + out);
+    return out;
+  }
+
+  // ---------------------------------------------------------------------------
   // TWO SMALL READERS OF WHAT THE BROWSER SAID (2026-09-10).
   //
   // Both are about `clientExtensionResults` and `authenticatorAttachment`,
@@ -17732,11 +17905,18 @@ class Authn {
     // it could not be asserted at all. Left out, it decides nothing here —
     // a person holding only such keys is offered a registration, as a
     // person holding none is.
-    const held = credentials.keysOf(username).filter(function (one) {
+    // A DECOY STEP'S KEYS ARE `decoyPasskeys()`'s (ASVS 5.0.0 6.3.8), read
+    // after the same lookup a holder's step makes; they are offered as a
+    // holder's would be, and are never post-quantum- or hardware-refused,
+    // since a holder whose keys could not answer is told before the
+    // ceremony and a decoy must not be told less often than a holder.
+    const stored = credentials.keysOf(username).filter(function (one) {
       const appid = credentials.appIdOf(one);
       return !appid || (!passwordless &&
                         webauthnPolicy.legacyAppIdPermitted(appid, rpId));
     });
+    const decoy = !!step.decoy;
+    const held: any[] = decoy ? this.decoyPasskeys(username) : stored;
     // ONLY THE POST-QUANTUM KEYS WHILE THE PROFILE REQUIRES ONE AT SIGN-IN
     // (#718, rcbj's decision 3), by the question's own reading of each
     // key's algorithm (`postQuantumRefusal()`), so `allowCredentials` never
@@ -17746,7 +17926,7 @@ class Authn {
     // below, refused at `mfaWebauthnOptions()`) — and is NOT offered an
     // enrolment instead: the mode is decided on what they hold.
     const pqRequired = this.deps.passkeyPolicy.requiresPostQuantum('sign-in');
-    const pqHeld = pqRequired ? held.filter((one) => {
+    const pqHeld = pqRequired && !decoy ? held.filter((one) => {
       return !this.deps.passkeyPolicy.postQuantumRefusal(
         credentials.keyAlgorithm(one), 'sign-in');
     }) : held;
@@ -17790,7 +17970,7 @@ class Authn {
     // no list to narrow and is not this step; it is refused after, as
     // STS-OAUTH-0971. `phr` beside `phrh` is either, and is not narrowed.
     const phrhAsked = String((step.authn || {}).phishingClass || '') ===
-                      'phrh' && mode === 'get' && !pqRefusal;
+                      'phrh' && mode === 'get' && !pqRefusal && !decoy;
     let hardwareKnown = known;
     let hardwareRefusal: { code: string, why: string | Sentence } | null =
       null;
@@ -17954,8 +18134,14 @@ class Authn {
         // bytes, never the username.
         // THE POST-QUANTUM LANE'S NAME (#643): `<username>+ml-dsa`, which a
         // credential manager shows and nobody signs in with.
+        // A PASSWORDLESS ASSERTION NAMES NOBODY BUT THE NAME TYPED (ASVS
+        // 5.0.0 6.3.8): an assertion's options take no user, and a display
+        // name read off the entry would be told to whoever typed the name,
+        // and would tell them the name exists where a decoy's could not.
         user: Object.assign(credentials.laneUser(username,
-          String(this.deps.passkeyPolicy.displayNameFor(username, username)),
+          passwordless && mode === 'get' ? username
+            : String(this.deps.passkeyPolicy.displayNameFor(username,
+                                                            username)),
           mode === 'create' ? stepLane : 'classical'),
           { id: String(step.userHandle || '') }),
         // EVERY key of this role, because a person may hold several and the
@@ -17967,11 +18153,15 @@ class Authn {
         // authenticator already registered here cannot be registered again
         // on the enrolment path — and one holding their classical passkey
         // can take the post-quantum one. Every key while the switch is off.
-        exclude: credentials.keysOf(username).filter(function (one) {
-          return credentials.keyLane(one) === stepLane;
-        }).map(function (one) {
-          return String(one.credentialId);
-        }),
+        // None on a passwordless assertion (ASVS 5.0.0 6.3.8): an assertion
+        // excludes nothing, and the list would name a holder's keys beside
+        // a decoy's empty one.
+        exclude: passwordless && mode === 'get' ? []
+          : credentials.keysOf(username).filter(function (one) {
+            return credentials.keyLane(one) === stepLane;
+          }).map(function (one) {
+            return String(one.credentialId);
+          }),
         options: postLoginAlgs && postLoginRetrying
           ? webauthnPolicy.creationOptions(rpId, undefined, stepLane, true)
           : postLoginAlgs
@@ -18902,6 +19092,13 @@ class Authn {
         'assertion-did-not-verify');
       log.debug("Leaving Authn.finishWebauthn(). Refused: " +
                 failed.join('; '));
+      // THE NAMED PASSWORDLESS SIGN-IN IN PRODUCT (ASVS 5.0.0 6.3.8): an
+      // assertion that did not verify is told what a decoy step is told.
+      if (verdict.generic) {
+        log.info('authn: the passkey assertion for "' + step.username +
+                 '" did not verify: ' + failed.join('; '));
+        return this.genericPasskeyRefusal(res);
+      }
       // ONE SENTENCE THAT IS A CATALOG MESSAGE (a policy's refusal, the
       // attestation's, a counter that did not increase) is placed as itself,
       // so the page translates it too (#2006); a verifier's list of checks
@@ -19695,21 +19892,32 @@ class Authn {
     // entry until somebody notices it. Development keeps "the first person
     // to claim a name gets it", which the screen says.
     //
-    // Refused HERE, before a step is minted, so the ceremony is never drawn;
-    // the registration branch below asks the same question as well, because
-    // a step minted on one side of a mode change is still a step. **The
-    // sentence is the same whether the name exists or not**, so this is not
-    // a way to find out which usernames do.
+    // Refused HERE, before an enrolment could be drawn; the registration
+    // branch below asks the same question as well, because a step minted on
+    // one side of a mode change is still a step.
+    //
+    // **AND REFUSED WITHOUT SAYING SO (ASVS 5.0.0 6.3.8, 2026-11-30).** Until
+    // then the refusal was a sentence before any ceremony, while a passkey
+    // holder got the assertion — so the screen told a stranger which names
+    // sign in with a passkey. Now every name gets an ASSERTION ceremony: this
+    // one a DECOY step (`decoyPasskeys()`: credential ids derived from the
+    // name, stable and shaped like real ones, that no authenticator holds),
+    // minted where a holder's is minted and drawn by the same page and the
+    // same options builder. Whatever comes back for it is refused with the
+    // sentence a holder's failed assertion gets, and STS-AUTHN-0206 is
+    // recorded there, for the operator; never an enrolment, never a
+    // session. The screen says, for everybody, "No passkey? Sign in with
+    // your password."
     if (passwordless && !mode.enrolsKeysOnFirstUse() &&
         credentials.mechanismsFor(username).primaryKeys < 1) {
-      log.info('authn: product mode, so a passwordless sign-in for "' +
-               username + '", who holds no passkey, was ' +
-               'refused rather than enrolling one at the sign-in screen.');
-      log.debug("Leaving Authn.screenAct(). No passkey to " +
-                "sign in with, and product mode enrols none here.");
-      errorCodes.mark(res, 'STS-AUTHN-0206');
-      return this.screenRefused(res, record,
-               Sentence.say('refusals.authn.noPasskeyRegistered'));
+      log.info(errorCodes.tag('STS-AUTHN-0206') + 'authn: product mode, ' +
+               'so a passwordless sign-in for "' + username + '", who ' +
+               'holds no passkey, is answered with a decoy assertion ' +
+               'ceremony rather than an enrolment or a refusal that would ' +
+               'say so.');
+      this.beginDecoyPasskeyStep(res, record, username);
+      log.debug("Leaving Authn.screenAct(). A decoy passkey step.");
+      return undefined;
     }
 
     // ---------------------------------------------------------------------
@@ -20067,6 +20275,17 @@ class Authn {
       errorCodes.mark(res, demanded.code);
       this.stepRefused(res, demanded.why);
       log.debug("Leaving Authn.codeStepOf(). A key was demanded.");
+      return null;
+    }
+    // A code never follows a passkey used alone: `stepProblem()`'s refusal
+    // (STS-AUTHN-0638), at the act as well as at the page.
+    if (step.passwordless) {
+      log.info('authn: ' + what + ' was posted against a passwordless ' +
+               'step of "' + step.username + '". Refused.');
+      errorCodes.mark(res, 'STS-AUTHN-0638');
+      this.stepRefused(res,
+        Sentence.say('refusals.authn.codeNotAfterPasskey'));
+      log.debug("Leaving Authn.codeStepOf(). A passwordless step.");
       return null;
     }
     log.debug("Leaving Authn.codeStepOf().");
@@ -20782,10 +21001,15 @@ class Authn {
       // as given rather than guessing which happened.
       log.debug("Leaving Authn.mfaWebauthnAct(). The browser refused: " +
                 credential.error);
-      errorCodes.mark(res, 'STS-AUTHN-0022');
+      // A DECOY STEP (ASVS 5.0.0 6.3.8) ends here as a rule — no
+      // authenticator holds its ids, so the browser answers that it found
+      // none — and is answered exactly as a holder's declined ceremony is;
+      // only the code recorded says it was a name holding no passkey.
+      const declined = step.decoy ? 'STS-AUTHN-0206' : 'STS-AUTHN-0022';
+      errorCodes.mark(res, declined);
       // THE BROWSER'S ERROR NAME ON THE CEREMONY'S ROW (#943), as the
       // page's script reported it; never its message.
-      this.noteStepCeremony(req, body, step, 'STS-AUTHN-0022');
+      this.noteStepCeremony(req, body, step, declined);
       // A POST-LOGIN STEP'S CEREMONY THAT DID NOT COMPLETE (#1105): recorded
       // with the platform, and — unless #1103's classical retry is the next
       // thing the page offers — the person goes back to the step's own page,
@@ -20829,6 +21053,23 @@ class Authn {
     // `webauthn.allowedOrigins` where it is set — see expectedOriginFor().
     const expectedOrigin = this.expectedOriginFor(base, credential);
     const expectedRpId = this.rpIdOf(base);
+    // AN ASSERTION AGAINST A DECOY STEP (ASVS 5.0.0 6.3.8,
+    // `decoyPasskeys()`): the name holds no passkey, so nothing it could
+    // carry signs anybody in. Refused with the sentence and status a
+    // holder's assertion that did not verify gets (`genericPasskeyRefusal()`),
+    // and recorded — on the ceremony's row, as a refused authentication and
+    // on the response — as STS-AUTHN-0206.
+    if (step.decoy) {
+      log.info(errorCodes.tag('STS-AUTHN-0206') + 'authn: an assertion ' +
+               'answered the decoy passkey step of "' + step.username +
+               '", who holds no passkey; refused.');
+      errorCodes.mark(res, 'STS-AUTHN-0206');
+      this.noteStepCeremony(req, body, step, 'STS-AUTHN-0206');
+      this.noteRefusedAuthentication(step, step.username, 'webauthn',
+        'STS-AUTHN-0206', 'no-passkey-held');
+      log.debug("Leaving Authn.mfaWebauthnAct(). A decoy step.");
+      return this.genericPasskeyRefusal(res);
+    }
     // A POST-LOGIN UPGRADE (#1100): its two ceremonies are the upgrade's.
     if (step.upgradeId) {
       log.debug("Leaving Authn.mfaWebauthnAct(). To the upgrade.");
@@ -21098,6 +21339,13 @@ class Authn {
           expectedAppId: legacy.expectedAppId,
           appidUsed: legacy.appidUsed
         });
+        // ONE SENTENCE FOR AN ASSERTION THAT DID NOT VERIFY at a named
+        // passwordless step in product (ASVS 5.0.0 6.3.8): a decoy step's is
+        // refused in it, so a holder's must be too. `finishWebauthn()` reads
+        // the flag; the checks still go to the log and the ceremony's row.
+        if (!verdict.ok && this.passkeyFailureIsGeneric(step)) {
+          verdict.generic = true;
+        }
         // A CLONE, BY THE ENTRY'S COUNTER (#231): everything else verified
         // and the counter did not go up. Refused below like any failed
         // check; `noteKeyCloned()` tells RISC and risk scoring.
@@ -21144,6 +21392,19 @@ class Authn {
       errorCodes.mark(res, errorCodes.codeOf(e) || 'STS-AUTHN-0027');
       this.noteStepCeremony(req, body, step,
                             errorCodes.codeOf(e) || 'STS-AUTHN-0027');
+      // The named passwordless sign-in in product (ASVS 5.0.0 6.3.8): a
+      // key that is not one of theirs ("not one of the 2 passkeys enrolled")
+      // or a refused user handle says what a decoy's refusal cannot, so
+      // both are answered in the one sentence; the reason is logged above.
+      if (String(body.mode || '') !== 'create' &&
+          this.passkeyFailureIsGeneric(step)) {
+        log.info('authn: the passkey assertion for "' + step.username +
+                 '" was refused: ' + String(e.message));
+        this.noteRefusedAuthentication(step, step.username, 'webauthn',
+          errorCodes.codeOf(e) || 'STS-AUTHN-0027',
+          'assertion-did-not-verify');
+        return this.genericPasskeyRefusal(res);
+      }
       return this.stepRefused(res,
                Sentence.say('refusals.authn.secondFactorUnchecked',
                             { detail: String(e.message) }));

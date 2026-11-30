@@ -25,15 +25,26 @@
 //      is the enrol ceremony, and a real registration signs them in — so the
 //      harness can drive the path the refusals below close;
 //   2. PRODUCT: the same sign-in for a person who EXISTS, holds a password
-//      and no key is refused with STS-AUTHN-0206 — no ceremony drawn, no key
-//      written, no session;
-//   3. PRODUCT: a name that does not exist gets the SAME sentence, so the
-//      refusal is not a way to learn which usernames do;
-//   4. PRODUCT: a person who HOLDS a primary key still gets the ceremony,
-//      as an assertion — the refusal is about enrolling, not signing in;
+//      and no key is a DECOY ASSERTION ceremony (ASVS 5.0.0 6.3.8,
+//      2026-11-30), never the enrolment: one or two credential ids shaped
+//      like real ones, the same on every request for the name; no key
+//      written, no session; an assertion against it and a declined ceremony
+//      are each refused exactly as a holder's are, with STS-AUTHN-0206
+//      recorded;
+//   3. PRODUCT: a name that does not exist gets the same shape of ceremony
+//      and the same answers;
+//   4. PRODUCT: a person who HOLDS a passkey still gets the ceremony with
+//      their own key, and an assertion of theirs that does not verify — a
+//      bad signature, or a credential that is not theirs — and a declined
+//      ceremony are each told what the decoy's are;
 //   5. PRODUCT: a step minted in development and completed after the switch
 //      is refused at the registration too, and the key is not written;
-//   6. PRODUCT: the sign-in screen no longer says no password is checked.
+//   6. PRODUCT: the sign-in screen no longer says no password is checked,
+//      leads with the passkey that names nobody, and says "No passkey? Sign
+//      in with your password." for everybody;
+//   7. PRODUCT: a holder who ALSO holds an authenticator app is offered no
+//      code on the passwordless step, and their right code posted against
+//      it is refused (STS-AUTHN-0638) — a code is never a first factor.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -182,6 +193,8 @@ function childMain() {
     const credentials = require(ROOT + '/common/credentials');
     const ldap = require(ROOT + '/ldap/ldap_server');
     const audit = require(ROOT + '/common/audit');
+    const totp = require(ROOT + '/common/totp');
+    const WebAuthnLogin = require(ROOT + '/authn/web_authn_login');
 
     const server = http.createServer(app);
     await new Promise(function (r) { server.listen(0, '127.0.0.1', r); });
@@ -189,8 +202,9 @@ function childMain() {
     const ORIGIN = 'http://127.0.0.1:' + port;
     const REDIRECT = 'https://rp.pfu.example/cb';
     const PASSWORD = 'correct-horse-battery-staple-pfu-7!';
-    const REFUSAL = 'There is no passkey registered for signing in to ' +
-                    'this account';
+    // The one sentence a refused passkey gets at the named passwordless
+    // sign-in in product (ASVS 5.0.0 6.3.8).
+    const GENERIC = 'That passkey did not sign you in.';
     config.setOverride('oauth2.consentRequired', false);
 
     // Made in DEVELOPMENT: product mode creates nothing because it was named.
@@ -200,7 +214,7 @@ function childMain() {
                 oauthRedirectUri: [REDIRECT],
                 oauthTokenEndpointAuthMethod: 'none',
                 oauthGrantType: ['authorization_code'] } });
-    ['pfu-dev', 'pfu-victim', 'pfu-holder', 'pfu-late'].forEach(
+    ['pfu-dev', 'pfu-victim', 'pfu-holder', 'pfu-late', 'pfu-both'].forEach(
       function (name) {
         ldap.createUser(name, { invent: false });
         credentials.setPassword(name, PASSWORD);
@@ -208,11 +222,19 @@ function childMain() {
     credentials.addKey('pfu-holder', { credentialId: 'pfu-holder-key',
       publicKeyJwk: { kty: 'EC', crv: 'P-256', x: 'x', y: 'y' },
       label: 'holder key' });
+    // A passkey AND an authenticator app (7).
+    credentials.addKey('pfu-both', { credentialId: 'pfu-both-key',
+      publicKeyJwk: { kty: 'EC', crv: 'P-256', x: 'x', y: 'y' },
+      label: 'both key' });
+    const bothSecret = credentials.beginTotpEnrolment('pfu-both',
+      { base: 'https://localhost' });
+    credentials.confirmTotpEnrolment('pfu-both',
+      totp.codeAt(bothSecret.secret, Date.now(), bothSecret));
 
-    const codeRecorded = function (code) {
-      return audit.list().some(function (row) {
+    const codeCount = function (code) {
+      return audit.list().filter(function (row) {
         return row.errorCode === code;
-      });
+      }).length;
     };
     // The sign-in screen, reached the way a person reaches it, and the
     // passwordless box ticked.
@@ -249,6 +271,80 @@ function childMain() {
                text: (a.errors || []).length ? a.errors.join(' ')
                                              : String(a.text || '') };
     };
+    // THE PASSKEY STEP'S CEREMONY ARMED, as the page arms it.
+    const arm = async function (step) {
+      return authnScreen.stepAct({ port: port, jar: step.b.jar,
+        opened: step.posted, op: 'webauthn/options', body: {} });
+    };
+    // An ASSERTION naming `id`, as an authenticator would send one — over
+    // this ceremony's challenge and origin, signed by nothing that holds
+    // the key. What a holder's step and a decoy's answer it is the point.
+    const assertWith = async function (step, id) {
+      const done = await authnScreen.passkeyStep({ port: port,
+        jar: step.b.jar, opened: step.posted }, function (c) {
+        const data = Buffer.concat([
+          sha256(Buffer.from(c.rpId, 'utf8')), Buffer.from([0x05]),
+          Buffer.from([0, 0, 0, 7])]);
+        return { id: id, rawId: id, type: 'public-key',
+                 response: {
+                   authenticatorData: data.toString('base64url'),
+                   clientDataJSON: Buffer.from(JSON.stringify({
+                     type: 'webauthn.get', challenge: c.challenge,
+                     origin: ORIGIN, crossOrigin: false }), 'utf8')
+                     .toString('base64url'),
+                   signature: nodeCrypto.randomBytes(72)
+                     .toString('base64url'),
+                   userHandle: '' } };
+      });
+      return done.answer;
+    };
+    // The browser's answer where no authenticator held any id it was given.
+    const declineWith = async function (step) {
+      const done = await authnScreen.passkeyStep({ port: port,
+        jar: step.b.jar, opened: step.posted }, function () {
+        return { error: 'NotAllowedError',
+                 message: 'The operation either timed out or was not ' +
+                          'allowed.' };
+      });
+      return done.answer;
+    };
+    // What the browser is told: the status and the whole body.
+    const answerOf = function (a) {
+      return { status: a.apiStatus, json: a.json };
+    };
+    // A decoy's options: one or two ids, each a length a credential manager
+    // or a security key produces, nothing excluded.
+    const decoyShaped = function (j) {
+      return !!j && Array.isArray(j.allow) && j.allow.length >= 1 &&
+        j.allow.length <= 2 && j.allow.every(function (id) {
+          return [16, 20, 32, 64].indexOf(
+            Buffer.from(String(id), 'base64url').length) >= 0;
+        }) && Array.isArray(j.exclude) && j.exclude.length === 0;
+    };
+    // Two armed ceremonies' shape: every member but the challenge and the
+    // ids, and the user named only by the name typed.
+    const sameShape = function (a, b) {
+      const strip = function (j) {
+        const out = JSON.parse(JSON.stringify(j || {}));
+        delete out.challenge;
+        delete out.allow;
+        out.user = out.user ? { id: out.user.id,
+          shown: out.user.displayName === out.user.name } : null;
+        return out;
+      };
+      return JSON.stringify(strip(a)) === JSON.stringify(strip(b));
+    };
+    // A passkey step's page as drawn, less what names the person or the
+    // ceremony.
+    const stepViewOf = function (page) {
+      const v = JSON.parse(JSON.stringify((page && page.view) || {}));
+      delete v.id;
+      delete v.username;
+      if (v.webauthn) {
+        delete v.webauthn.challenge;
+      }
+      return v;
+    };
     // Every key the person holds (#1135: a key has no role, so this counted
     // `primary` keys only until then).
     const primaryKeys = function (name) {
@@ -274,33 +370,121 @@ function childMain() {
     config.setOverride('global.mode', 'product');
     config.setOverride('authn.allowOptionalSecondFactor', 'true');
     try {
-      // 2. The attack.
-      s = await passwordless('pfu-victim');
-      note(s.posted.apiStatus === 400 &&
-           s.posted.text.indexOf(REFUSAL) >= 0 &&
-           !modeOf(s.posted) && !s.posted.id,
+      // 2. The attack: a decoy assertion ceremony, never an enrolment.
+      const victimSteps = [await passwordless('pfu-victim'),
+                           await passwordless('pfu-victim')];
+      s = victimSteps[0];
+      const victimArmed = await arm(s);
+      const victimAgain = await arm(victimSteps[1]);
+      note(s.posted.answer && s.posted.answer.next === 'mfa' &&
+           modeOf(s.posted) === 'get' && victimArmed.json &&
+           victimArmed.json.mode === 'get',
            '2a. PRODUCT: a passwordless sign-in for somebody who exists and ' +
-           'holds no key is REFUSED before any ceremony — it was the enrol ' +
-           'ceremony, which gave the account to whoever asked',
-           s.posted.status + ' ' + s.posted.text.slice(0, 200));
+           'holds no key is an ASSERTION ceremony — never the enrolment, ' +
+           'which gave the account to whoever asked, nor a refusal saying ' +
+           'they hold none', JSON.stringify(s.posted.view || s.posted)
+             .slice(0, 300));
+      note(decoyShaped(victimArmed.json),
+           '2b. its credential ids are one or two, each 16, 20, 32 or 64 ' +
+           'bytes, and nothing is excluded',
+           JSON.stringify(victimArmed.json).slice(0, 400));
+      note(JSON.stringify(victimArmed.json.allow) ===
+           JSON.stringify(victimAgain.json.allow),
+           '2c. and they are the SAME on a second request for the name, as ' +
+           'a holder\'s are', JSON.stringify(victimArmed.json.allow) + ' / ' +
+           JSON.stringify(victimAgain.json.allow));
+      let before = codeCount('STS-AUTHN-0206');
+      const victimAsserted = await assertWith(victimSteps[0],
+        victimArmed.json.allow[0]);
+      note(victimAsserted.apiStatus === 400 &&
+           victimAsserted.next === 'refused' &&
+           victimAsserted.errors.join(' ').indexOf(GENERIC) >= 0 &&
+           codeCount('STS-AUTHN-0206') > before,
+           '2d. an assertion against the decoy is refused in the one ' +
+           'sentence, with STS-AUTHN-0206 recorded',
+           victimAsserted.apiStatus + ' ' +
+           JSON.stringify(victimAsserted.json).slice(0, 300));
+      before = codeCount('STS-AUTHN-0206');
+      const victimDeclined = await declineWith(victimSteps[1]);
+      note(victimDeclined.apiStatus === 400 &&
+           codeCount('STS-AUTHN-0206') > before,
+           '2e. a declined ceremony at the decoy is refused, with ' +
+           'STS-AUTHN-0206 recorded', victimDeclined.apiStatus + ' ' +
+           JSON.stringify(victimDeclined.json).slice(0, 300));
       note(primaryKeys('pfu-victim') === 0,
-           '2b. and no key is on the victim\'s entry');
-      note(codeRecorded('STS-AUTHN-0206'), '2c. with STS-AUTHN-0206');
+           '2f. and no key is on the victim\'s entry');
 
-      // 3. No enumeration.
-      s = await passwordless('pfu-nobody-' + Date.now().toString(36));
-      note(s.posted.apiStatus === 400 &&
-           s.posted.text.indexOf(REFUSAL) >= 0,
-           '3. PRODUCT: a name that does not exist gets the SAME sentence',
-           s.posted.status + ' ' + s.posted.text.slice(0, 200));
+      // 3. No enumeration: a name nobody has.
+      const nobody = 'pfu-nobody-' + Date.now().toString(36);
+      s = await passwordless(nobody);
+      const nobodyArmed = await arm(s);
+      const nobodyAgain = await arm(await passwordless(nobody));
+      note(modeOf(s.posted) === 'get' && decoyShaped(nobodyArmed.json) &&
+           sameShape(nobodyArmed.json, victimArmed.json) &&
+           JSON.stringify(nobodyArmed.json.allow) ===
+             JSON.stringify(nobodyAgain.json.allow) &&
+           JSON.stringify(nobodyArmed.json.allow) !==
+             JSON.stringify(victimArmed.json.allow),
+           '3a. PRODUCT: a name that does not exist gets an assertion of the ' +
+           'same shape, with ids of its own, stable',
+           JSON.stringify(nobodyArmed.json).slice(0, 300));
+      const nobodyAsserted = await assertWith(s, nobodyArmed.json.allow[0]);
+      note(JSON.stringify(answerOf(nobodyAsserted)) ===
+           JSON.stringify(answerOf(victimAsserted)),
+           '3b. and the same answer to an assertion',
+           JSON.stringify(answerOf(nobodyAsserted)));
 
-      // 4. A key holder is not refused.
+      // 4. A key holder is not refused, and is refused the same way.
       s = await passwordless('pfu-holder');
-      note(s.posted.status === 200 && modeOf(s.posted) === 'get' &&
-           s.posted.text.indexOf(REFUSAL) < 0,
-           '4. PRODUCT: a person who HOLDS a passkey still gets the ' +
-           'ceremony, as an assertion — the refusal is about enrolling',
-           s.posted.status + ' ' + s.posted.text.slice(0, 200));
+      const holderArmed = await arm(s);
+      note(s.posted.answer && s.posted.answer.next === 'mfa' &&
+           modeOf(s.posted) === 'get' &&
+           JSON.stringify(holderArmed.json.allow) ===
+             JSON.stringify(['pfu-holder-key']) &&
+           sameShape(holderArmed.json, victimArmed.json) &&
+           JSON.stringify(stepViewOf(s.posted)) ===
+             JSON.stringify(stepViewOf(victimSteps[0].posted)),
+           '4a. PRODUCT: a person who HOLDS a passkey gets the ceremony with ' +
+           'their own key, its options and its page the same shape as a ' +
+           'decoy\'s', JSON.stringify(holderArmed.json).slice(0, 300) +
+           ' | ' + JSON.stringify(stepViewOf(s.posted)) + ' | ' +
+           JSON.stringify(stepViewOf(victimSteps[0].posted)));
+      const holderAsserted = await assertWith(s, 'pfu-holder-key');
+      note(JSON.stringify(answerOf(holderAsserted)) ===
+           JSON.stringify(answerOf(victimAsserted)),
+           '4b. and an assertion of theirs that does not verify is answered ' +
+           'exactly as the decoy\'s', JSON.stringify(answerOf(holderAsserted)));
+      const holderStranger = await assertWith(s, victimArmed.json.allow[0]);
+      note(JSON.stringify(answerOf(holderStranger)) ===
+           JSON.stringify(answerOf(victimAsserted)),
+           '4c. as is one naming a credential that is not theirs',
+           JSON.stringify(answerOf(holderStranger)));
+      const holderDeclined = await declineWith(s);
+      note(JSON.stringify(answerOf(holderDeclined)) ===
+           JSON.stringify(answerOf(victimDeclined)),
+           '4d. and a declined ceremony as the decoy\'s declined one',
+           JSON.stringify(answerOf(holderDeclined)) + ' / ' +
+           JSON.stringify(answerOf(victimDeclined)));
+      note(primaryKeys('pfu-holder') === 1,
+           '4e. and the holder still holds exactly the one key');
+
+      // 7. A code never follows a passkey used alone.
+      const both = await passwordless('pfu-both');
+      const links = ((both.posted && both.posted.view) || {}).links || {};
+      note(modeOf(both.posted) === 'get' && !links.totp && !links.backup &&
+           !links.email && !links.webauthn,
+           '7a. PRODUCT: a holder who also holds an authenticator app is ' +
+           'offered no code on the passwordless step', JSON.stringify(links));
+      before = codeCount('STS-AUTHN-0638');
+      const coded = await authnScreen.stepAct({ port: port, jar: both.b.jar,
+        opened: both.posted, op: 'totp',
+        body: { code: totp.codeAt(bothSecret.secret, Date.now(),
+                                  bothSecret) } });
+      note(coded.next === 'refused' && coded.apiStatus === 400 &&
+           codeCount('STS-AUTHN-0638') > before,
+           '7b. and their right code posted against it is refused ' +
+           '(STS-AUTHN-0638) — it was a sign-in on the code alone',
+           coded.apiStatus + ' ' + JSON.stringify(coded.json).slice(0, 300));
 
       // 5. A development step completed in product.
       note(modeOf(late.posted) === 'create',
@@ -319,9 +503,23 @@ function childMain() {
       // fact of the view: the checked ones, never "no password is checked"
       // or "a key is enrolled on first use".
       note(s.view.verifiesCredentials === true,
-           '6. PRODUCT: the sign-in screen no longer says no password is ' +
+           '6a. PRODUCT: the sign-in screen no longer says no password is ' +
            'checked, or that a key is enrolled on first use',
            JSON.stringify(s.view.verifiesCredentials));
+      const t = { html: function (key) { return '[' + key + ']'; },
+                  text: function (key) { return key; } };
+      const shown = Object.assign({}, s.view, { screen: true,
+        passkey: true, usernameless: false, password: true,
+        keys: { enabled: true, mfaAllowed: true, primaryAllowed: true },
+        demands: {} });
+      const drawn = WebAuthnLogin.form(shown, t, {});
+      note(drawn.indexOf('id="wa-passkey-go"') >= 0 &&
+           drawn.indexOf('id="wa-passkey-go"') <
+             drawn.indexOf('id="username"') &&
+           drawn.indexOf('[authn.login.noPasskeyUsePassword]') >= 0,
+           '6b. and it leads with the passkey that names nobody, and says ' +
+           '"No passkey? Sign in with your password." for everybody',
+           drawn.slice(0, 900));
     } finally {
       config.clearOverride('global.mode');
       config.clearOverride('authn.allowOptionalSecondFactor');

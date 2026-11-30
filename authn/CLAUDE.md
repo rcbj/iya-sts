@@ -3801,6 +3801,54 @@ refusal AND the older one beside it (`STS-AUTHN-0024`, product enrolling for
 somebody who does not exist) had always answered 500. It falls back to the
 `why` now.
 
+### The refusal no longer says so: the decoy step (ASVS 5.0.0 6.3.8, 2026-11-30)
+
+**rcbj approved the design.** The refusal before any ceremony told a
+stranger which names hold a passkey, since a holder got the assertion. The
+takeover protection is unchanged — nothing is enrolled there in product —
+but what the browser sees is now an ASSERTION for every name:
+
+* **`beginDecoyPasskeyStep()`** mints, for a name holding no passkey (or
+  nobody's), a passwordless step like a holder's, `decoy: true`, after the
+  same directory reads (their answers dropped); `STS-AUTHN-0206` is logged.
+  The holder's risk assessment and issuance policy are not asked for it —
+  that timing difference, and the holder-only refusals before the ceremony
+  (disabled, a second factor required, no post-quantum or `phrh` key), are
+  what the step still tells apart.
+* **`decoyPasskeys()`** gives the step's `allowCredentials`: one, or two in
+  one name of four (always one where `aggregateDevices` is off, since two
+  would be a choice by name), each 16, 20, 32 or 64 bytes, from
+  `keystore.keyedDigest('passkey-decoy', realm \n name \n …)` — the
+  never-rotated blind-index key, so the list is stable for the name — or,
+  with no digest key, an HMAC through `common/crypto.js` under a key the
+  process drew. `webauthnFacts()` draws them and never refuses a decoy on
+  post-quantum or `phrh` grounds.
+* **`mfaWebauthnAct()` refuses whatever comes back**: a declined ceremony
+  as a holder's is refused (`webauthnError`, code `0206` instead of
+  `0022`), an assertion with `genericPasskeyRefusal()`, code `0206`.
+* **A holder's assertion that does not verify gets that same sentence**
+  (`passkeyFailureIsGeneric()`: the named passwordless step in product) —
+  a credential that is not theirs, a refused user handle, a failed
+  signature; the real check goes to the log, the ceremony row and the code.
+  A failure after a verified signature (counter, attestation rules) still
+  names itself: a decoy cannot reach it.
+* **A passwordless assertion's options name only the name typed** (no
+  display name off the entry) and exclude nothing, so a holder's options
+  and a decoy's have the same members.
+* **The screen** leads with the usernameless *Sign in with a passkey*, a
+  form of its own above the main one (Enter in the username field is still
+  Sign In), and draws `authn.login.noPasskeyUsePassword` under the
+  passwordless box in product.
+
+**AND A CODE NEVER FOLLOWS A PASSWORDLESS STEP.** The step used to carry
+`alternate`, `email` and `backup` like a second-factor step, so a holder
+who also held an app was offered *use a code instead* — whose finisher
+builds `amr` on a `pwd` nobody typed, a sign-in on the code alone — and the
+links told a stranger what else the person held. They are not minted for a
+passwordless step in any mode, and `stepProblem()` refuses a `totp` or
+`backup-code` page for one (`STS-AUTHN-0638`).
+`tests/passkey_first_use_product.js` holds all of it.
+
 ## AFTER AN ACCOUNT RECOVERY, A PASSKEY FIRST (#724, 2026-10-19)
 
 **A SECURITY KEY REPORTED LOST IS A RECOVERY OWED (#1955 P1).** The lost-key

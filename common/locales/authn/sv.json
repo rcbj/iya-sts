@@ -27,6 +27,7 @@
   "login.anonymousTitle": "Fortsätt som anonym huvudman. Flödet fortsätter och token kan utfärdas, men sessionen registrerar att ingen autentiserades — så ett program som kräver ALL_AUTHENTICATED_USERS avvisar den. Allt som skrivits ovan ignoreras.",
   "login.cancel": "Avbryt",
   "login.passkey": "Logga in med en nyckel",
+  "login.noPasskeyUsePassword": "Ingen nyckel? Logga in med ditt lösenord.",
   "login.emailCode": "Skicka en inloggningskod till min e-post",
   "login.emailLink": "Skicka en inloggningslänk till min e-post",
   "login.noScreen": "Det här programmet loggas inte in på den här skärmen. Använd något av sätten det tillåter, nedan.",
