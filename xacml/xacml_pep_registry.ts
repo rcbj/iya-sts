@@ -188,6 +188,10 @@ interface PepRow {
   lastSeen: string;
   syncToken: string;
   policyCount: number;
+  // The repository revision the PEP last reported holding (#2352), or null
+  // when it never reported one (every PEP built before), which is current
+  // by its token alone.
+  policyRevision: number | null;
   decisions: number;
   allowed: number;
   refused: number;
@@ -359,7 +363,12 @@ interface PolicyRepository {
                  // document.
                  id?: string | null; kind?: string; version?: string;
                  combiningAlgId?: string; description?: string;
-                 orphanedAt?: string | null }>;
+                 orphanedAt?: string | null;
+                 // #2352: the revision of its last change, null until
+                 // numbered.
+                 revision?: number | null }>;
+  // #2352: the repository's revision. Optional for a test's double.
+  revision?(): number;
 }
 
 // WHAT A PULL SCOPED TO THE BOUND APPLICATION SENDS (#2027): the rows in
@@ -980,7 +989,10 @@ class PepRegistry {
       return { name: row.name, policyId: row.id, kind: row.kind,
                version: row.version, combiningAlgId: row.combiningAlgId,
                isRoot: row === entry, description: row.description,
-               document: row.document };
+               document: row.document,
+               // #2352: not in the token below, which is what is SENT;
+               // absent until numbered.
+               revision: row.revision || undefined };
     });
     const source: 'application' | 'root' | 'none' =
       own ? 'application' : (entry ? 'root' : 'none');
@@ -995,6 +1007,19 @@ class PepRegistry {
     return { scope: 'bound-application', application: application,
              source: source, root: entry ? entry.name : null,
              policies: policies, withheld: internal.slice(), token: token };
+  }
+
+  // THE REVISION A REPORTING PEP'S ROW IS COMPARED WITH (#2352): the
+  // repository's, read once per listing beside the tokens.
+  private repositoryRevision(cache: Record<string, string>): number {
+    const { log, store } = this.deps;
+    log.debug('Entering PepRegistry.repositoryRevision().');
+    if (!Object.prototype.hasOwnProperty.call(cache, ' revision')) {
+      cache[' revision'] = String(typeof store.revision === 'function'
+        ? store.revision() : 0);
+    }
+    log.debug('Leaving PepRegistry.repositoryRevision().');
+    return Number(cache[' revision']);
   }
 
   // THE TOKEN A PEP'S ROW IS COMPARED WITH (#2027): a `local` embedded
@@ -1402,6 +1427,15 @@ class PepRegistry {
     log.debug('Entering PepRegistry.reportProblem().');
     const said: any = report && typeof report === 'object' ? report : {};
     const problems: string[] = [];
+    // `policyRevision` (#2352) is a counter's shape too, and null clears
+    // it, as it does a text member.
+    if (said.policyRevision !== undefined && said.policyRevision !== null &&
+        !(typeof said.policyRevision === 'number' &&
+          Number.isSafeInteger(said.policyRevision) &&
+          said.policyRevision >= 0)) {
+      problems.push('`policyRevision` is not a non-negative integer of at ' +
+                    'most ' + Number.MAX_SAFE_INTEGER + ', or null.');
+    }
     ['policyCount', 'decisions', 'allowed', 'refused',
      'undischargeable'].forEach(function (key) {
       const value = said[key];
@@ -1650,6 +1684,8 @@ class PepRegistry {
         lastSeen: lastSeen,
         syncToken: token,
         policyCount: pep.policyCount || 0,
+        policyRevision: typeof pep.policyRevision === 'number'
+          ? pep.policyRevision : null,
         decisions: pep.decisions || 0,
         allowed: pep.allowed || 0,
         refused: pep.refused || 0,
@@ -1674,9 +1710,18 @@ class PepRegistry {
         // stored "current" would be a second copy of a comparison, and it
         // would be wrong the moment somebody edited a policy without this row
         // being rewritten.
+        //
+        // AND, FROM A PEP THAT REPORTS ONE, ITS REVISION (#2352): the
+        // token says it holds what would be sent; the revision says it
+        // holds the newest the repository has numbered — the same in every
+        // scope, and told on a 304 (`Policy-Revision`) as on a 200, so a
+        // PEP whose set did not move still learns it. A PEP that never
+        // reported one is current by its token alone, as it always was.
         current: !!token && token === self.expectedToken(
           pep.kind === 'embedded' ? 'embedded' : 'container',
-          pep.mode || '', pep.application || '', tokens),
+          pep.mode || '', pep.application || '', tokens) &&
+          (typeof pep.policyRevision !== 'number' ||
+           pep.policyRevision === self.repositoryRevision(tokens)),
         stale: !(seenAt > 0) || (now - seenAt) > stale
       };
     });
@@ -1816,6 +1861,11 @@ class PepRegistry {
     // disabled flag's argument above.
     if (existing && existing.proxy) {
       attributes.xacmlPepProxy = existing.proxy;
+    }
+    // THE REVISION IT HELD IS KEPT (#2352), with the sync token beside it
+    // and for its reason: what a PEP holds is compared, not reset.
+    if (existing && typeof existing.policyRevision === 'number') {
+      attributes.xacmlPepPolicyRevision = String(existing.policyRevision);
     }
     // THE MANAGED SETTINGS ARE KEPT TOO (#1760), for the same reason; what
     // the PEP reported having in force is NOT, as the signal health is not:
@@ -2009,6 +2059,18 @@ class PepRegistry {
       xacmlPepUndischargeable: String(said.undischargeable === undefined
         ? existing.undischargeable : this.number(said.undischargeable))
     });
+    // THE REVISION IT HOLDS (#2352): absent keeps, null clears, a number
+    // replaces — `reportProblem()` has refused anything else. Durable, as
+    // the sync token is: it moves only when the repository does.
+    const heldRevision = said.policyRevision === undefined
+      ? existing.policyRevision
+      : (said.policyRevision === null ? null : Number(said.policyRevision));
+    if (typeof heldRevision === 'number') {
+      (attributes as Record<string, unknown>).xacmlPepPolicyRevision =
+        String(heldRevision);
+    } else {
+      delete (attributes as Record<string, unknown>).xacmlPepPolicyRevision;
+    }
     // AN EMBEDDED PEP'S IDENTITY AND ITS STREAM'S REPORT (#2026): an absent
     // member keeps the row's, as every member here does (the pull's own
     // `heartbeat(name, {})` sends none). The handler has already refused
@@ -2407,6 +2469,11 @@ class PepRegistry {
       xacmlPepUndischargeable: String(row.undischargeable),
       xacmlPepLastNotify: row.lastNotify
     };
+    // Only when reported (#2352), so an older PEP's entry is written as it
+    // always was.
+    if (typeof row.policyRevision === 'number') {
+      attributes.xacmlPepPolicyRevision = String(row.policyRevision);
+    }
     if (row.description) {
       attributes.description = row.description;
     }

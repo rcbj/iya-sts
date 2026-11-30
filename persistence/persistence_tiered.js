@@ -634,6 +634,16 @@ function create(options) {
       return target[key].apply(target, arguments);
     };
   });
+  // A COUNTER GOES WHERE ITS SCOPE SAYS (`tiers.counterTierOf()`, #2352):
+  // the policy repository's revision is the global tier's, every
+  // credential's counter its cell's.
+  driver.advanceCounter = function (scope) {
+    log.debug("Entering tiered advanceCounter().");
+    const target = tiers.counterTierOf(scope) === 'global' ? globalDriver
+                                                           : cellDriver;
+    log.debug("Leaving tiered advanceCounter().");
+    return target.advanceCounter.apply(target, arguments);
+  };
   // SEVERAL CLAIMS, AND SEVERAL RELEASES, IN ONE STATEMENT (#628): a claim
   // set goes to the tier of its FIRST row's scope — a caller claims one kind
   // of thing at a time, and a directory create's DN and username are both

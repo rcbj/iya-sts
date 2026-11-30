@@ -254,6 +254,9 @@ pub mod components {
         /// The repository's current token, not the PEP's.
         #[serde(rename = "syncToken")]
         pub sync_token: String,
+        /// The repository's current revision (#2352), not the PEP's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub revision: Option<i64>,
         /// Whether the PEP holds the current policy set: the one member the PEP
         /// reads; false makes it pull.
         pub current: bool,
@@ -321,6 +324,14 @@ pub mod components {
         pub sync_token: Option<String>,
         #[serde(rename = "policyCount", default, skip_serializing_if = "Option::is_none")]
         pub policy_count: Option<i64>,
+        /// The repository revision of the set the PEP holds (#2352), the revision
+        /// it last installed or was told on a 304. Optional: a PEP that never sends
+        /// it is current by its sync token alone; one that does is current only
+        /// while it equals the repository's revision as well. Null clears it;
+        /// anything but a non-negative integer of at most 2^53 - 1 is 400
+        /// STS-XACML-0331.
+        #[serde(rename = "policyRevision", default, skip_serializing_if = "Option::is_none", with = "crate::double_option")]
+        pub policy_revision: Option<Option<i64>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub decisions: Option<i64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -889,6 +900,13 @@ pub mod components {
         pub description: String,
         /// The XACML 3.0 Policy or PolicySet, as XML.
         pub document: String,
+        /// The repository revision at which this policy last changed (#2352): a
+        /// positive integer the service assigns from the realm's monotonic policy
+        /// counter, never an author. Absent only for a change another process is
+        /// still numbering. A PEP keeps the highest revision of each document it
+        /// holds.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub revision: Option<i64>,
     }
 
     /// With scope=bound-application: where the root row came from. application: the
@@ -912,6 +930,14 @@ pub mod components {
         /// application's policies does not move.
         #[serde(rename = "syncToken")]
         pub sync_token: String,
+        /// The repository's revision as this set was read (#2352): the highest
+        /// revision the service has assigned to any change of the realm's policies,
+        /// a deletion and a change outside this scope included, so it is the same
+        /// in every scope. Also in the Policy-Revision header, on a 304 as on a
+        /// 200. A PEP must never install a set whose revision is lower than the one
+        /// it holds.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub revision: Option<i64>,
         /// Present with scope=bound-application (#2027): the scope answered.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub scope: Option<String>,
