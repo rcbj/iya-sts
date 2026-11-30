@@ -812,8 +812,16 @@
     "text": "partial: multipart/encrypted na may application/pgp-encrypted na version part at ang armored na mensahe, ang tunay na mga header ay protektado sa loob. Kulang: multipart/signed — pinipirmahan ng serbisyong ito ang mail gamit ang DKIM, hindi OpenPGP."
   },
   "stsmetadata.specs.rfc8551.coverage": {
-    "en": "5c1b77d839bd8cc2",
-    "text": "partial: application/pkcs7-mime enveloped-data, isang CMS EnvelopedData na may AES-256-CBC na content encryption. Ang classical na sertipiko ay gumagamit ng RSAES-OAEP (SHA-256) o ECDH. Ang sertipiko ng ML-KEM (RFC 9935) ay gumagamit ng KEMRecipientInfo (RFC 9629): HKDF-SHA-256 at AES-Wrap. Ang runtime na hindi makapag-encapsulate ay hindi nagpapadala ng mensahe sa ilalim ng classical na algorithm. Kulang: signed-data, AuthEnvelopedData (AES-GCM), decryption."
+    "en": "fb188e09728021ab",
+    "text": "partial: pagpapadala lamang. application/pkcs7-mime na may smime-type authEnveloped-data, isang CMS AuthEnvelopedData (RFC 5083) sa ilalim ng AES-256-GCM (RFC 5084, id-aes256-GCM), bilang default (mail.smimeContentEncryption aes256-gcm): isang 12-octet na nonce at isang 16-octet na ICV, at walang authenticated attributes. Ang nilalaman ay sinelyohan ng aes-256-gcm ng node, dahil walang AuthEnvelopedData ang pkijs. Ang classical na sertipiko ay gumagamit ng RSAES-OAEP (SHA-256) o ECDH na may AES-256 key wrap. Ang sertipiko ng ML-KEM (RFC 9935) ay gumagamit ng KEMRecipientInfo (RFC 9629). Ang mail.smimeContentEncryption aes256-cbc ay nagpapadala pa rin ng CMS EnvelopedData sa ilalim ng AES-256-CBC (RFC 3565), na walang integrity protection. Ang runtime na hindi makapag-encapsulate ay hindi nagpapadala sa isang ML-KEM na tatanggap sa ilalim ng classical na algorithm. Kulang: signed-data, at decryption (hindi kailanman tumatanggap ng naka-encrypt na mail ang serbisyong ito)."
+  },
+  "stsmetadata.specs.rfc5083.coverage": {
+    "en": "06d0057987004aa8",
+    "text": "partial, pagpapadala lamang: id-ct-authEnvelopedData bilang nilalaman ng S/MIME (rfc8551), na may AES-256-GCM na content encryption (rfc5084), walang authenticated attributes, at ang nilalaman ay sinelyohan ng aes-256-gcm ng node dahil walang AuthEnvelopedData ang pkijs. Ang recipient info ay RSAES-OAEP (SHA-256), ECDH na may AES-256 key wrap, o isang KEMRecipientInfo (rfc9629). mail.smimeContentEncryption aes256-cbc ay nagpapadala ng EnvelopedData sa halip. Kulang: pagtanggap at decryption ng AuthEnvelopedData, at authenticated attributes."
+  },
+  "stsmetadata.specs.rfc5084.coverage": {
+    "en": "38cf78607ffc02c0",
+    "text": "partial, pagpapadala lamang: id-aes256-GCM bilang content-encryption algorithm ng isang AuthEnvelopedData (rfc5083), isang 12-octet na nonce at isang 16-octet na ICV, na may walang laman na additional authenticated data. Kulang: AES-128-GCM, AES-192-GCM, AES-CCM, at decryption."
   },
   "stsmetadata.specs.rfc9629.coverage": {
     "en": "483e5a172a46c6c4",

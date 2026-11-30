@@ -812,8 +812,16 @@
     "text": "partial: multipart/encrypted med en versionsdel application/pgp-encrypted och det armerade meddelandet, med de verkliga rubrikerna skyddade inuti. Saknas: multipart/signed — tjänsten signerar e-post med DKIM, inte OpenPGP."
   },
   "stsmetadata.specs.rfc8551.coverage": {
-    "en": "5c1b77d839bd8cc2",
-    "text": "partial: application/pkcs7-mime enveloped-data, en CMS EnvelopedData med AES-256-CBC för innehållskryptering. Ett klassiskt certifikat använder RSAES-OAEP (SHA-256) eller ECDH. Ett ML-KEM-certifikat (RFC 9935) använder KEMRecipientInfo (RFC 9629): HKDF-SHA-256 och AES-Wrap. En körning som inte kan kapsla in skickar inte meddelandet under en klassisk algoritm. Saknas: signed-data, AuthEnvelopedData (AES-GCM), dekryptering."
+    "en": "fb188e09728021ab",
+    "text": "partial: endast sändning. application/pkcs7-mime med smime-type authEnveloped-data, en CMS AuthEnvelopedData (RFC 5083) under AES-256-GCM (RFC 5084, id-aes256-GCM), som standard (mail.smimeContentEncryption aes256-gcm): en nonce på 12 oktetter och en ICV på 16 oktetter, och inga autentiserade attribut. Innehållet förseglas med nodes aes-256-gcm, eftersom pkijs inte har AuthEnvelopedData. Ett klassiskt certifikat använder RSAES-OAEP (SHA-256) eller ECDH med AES-256-nyckelomslutning. Ett ML-KEM-certifikat (RFC 9935) använder KEMRecipientInfo (RFC 9629). mail.smimeContentEncryption aes256-cbc skickar fortfarande en CMS EnvelopedData under AES-256-CBC (RFC 3565), utan integritetsskydd. En körning som inte kan kapsla in skickar inte en ML-KEM-mottagare under en klassisk algoritm. Saknas: signed-data, och dekryptering (denna tjänst tar aldrig emot krypterad post)."
+  },
+  "stsmetadata.specs.rfc5083.coverage": {
+    "en": "06d0057987004aa8",
+    "text": "partial, endast sändning: id-ct-authEnvelopedData som S/MIME-innehåll (rfc8551), med AES-256-GCM-innehållskryptering (rfc5084), inga autentiserade attribut, och innehållet förseglat med nodes aes-256-gcm eftersom pkijs inte har AuthEnvelopedData. Mottagarinformationen är RSAES-OAEP (SHA-256), ECDH med AES-256-nyckelomslutning, eller en KEMRecipientInfo (rfc9629). mail.smimeContentEncryption aes256-cbc skickar EnvelopedData i stället. Saknas: att ta emot och dekryptera AuthEnvelopedData, och autentiserade attribut."
+  },
+  "stsmetadata.specs.rfc5084.coverage": {
+    "en": "38cf78607ffc02c0",
+    "text": "partial, endast sändning: id-aes256-GCM som innehållskrypteringsalgoritm för en AuthEnvelopedData (rfc5083), en nonce på 12 oktetter och en ICV på 16 oktetter, med tomma ytterligare autentiserade data. Saknas: AES-128-GCM, AES-192-GCM, AES-CCM och dekryptering."
   },
   "stsmetadata.specs.rfc9629.coverage": {
     "en": "483e5a172a46c6c4",

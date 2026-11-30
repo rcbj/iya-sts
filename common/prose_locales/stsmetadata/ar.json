@@ -812,8 +812,16 @@
     "text": "partial: multipart/encrypted مع جزء إصدار application/pgp-encrypted والرسالة المدرّعة، والترويسات الحقيقية محمية في الداخل. الناقص: multipart/signed — تُوقّع هذه الخدمة البريد بـ DKIM لا بـ OpenPGP."
   },
   "stsmetadata.specs.rfc8551.coverage": {
-    "en": "5c1b77d839bd8cc2",
-    "text": "partial: application/pkcs7-mime enveloped-data، وهي CMS EnvelopedData بتشفير محتوى AES-256-CBC. تستخدم الشهادة التقليدية RSAES-OAEP (SHA-256) أو ECDH. وتستخدم شهادة ML-KEM (RFC 9935)‏ KEMRecipientInfo (RFC 9629): HKDF-SHA-256 وAES-Wrap. وبيئة التشغيل التي لا تستطيع التغليف لا ترسل الرسالة بخوارزمية تقليدية. الناقص: signed-data، وAuthEnvelopedData (AES-GCM)، وفك التشفير."
+    "en": "fb188e09728021ab",
+    "text": "partial: الإرسال فقط. application/pkcs7-mime مع smime-type authEnveloped-data، وهي CMS AuthEnvelopedData (RFC 5083) تحت AES-256-GCM (RFC 5084، id-aes256-GCM)، افتراضيًا (mail.smimeContentEncryption aes256-gcm): nonce من 12 ثُمانيًا وICV من 16 ثُمانيًا، ومن دون سمات مُصادَق عليها. يُختم المحتوى بـ aes-256-gcm في node لأن pkijs لا يملك AuthEnvelopedData. تستخدم الشهادة التقليدية RSAES-OAEP (SHA-256) أو ECDH مع تغليف مفتاح AES-256. وتستخدم شهادة ML-KEM (RFC 9935)‏ KEMRecipientInfo (RFC 9629). وما زال mail.smimeContentEncryption aes256-cbc يرسل CMS EnvelopedData تحت AES-256-CBC (RFC 3565) من دون حماية سلامة. وبيئة التشغيل التي لا تستطيع التغليف لا ترسل مستلم ML-KEM بخوارزمية تقليدية. الناقص: signed-data، وفك التشفير (هذه الخدمة لا تستقبل بريدًا مشفرًا أبدًا)."
+  },
+  "stsmetadata.specs.rfc5083.coverage": {
+    "en": "06d0057987004aa8",
+    "text": "partial، الإرسال فقط: id-ct-authEnvelopedData بوصفه محتوى S/MIME (rfc8551)، مع تشفير محتوى AES-256-GCM (rfc5084)، ومن دون سمات مُصادَق عليها، والمحتوى مختوم بـ aes-256-gcm في node لأن pkijs لا يملك AuthEnvelopedData. معلومات المستلم هي RSAES-OAEP (SHA-256) أو ECDH مع تغليف مفتاح AES-256 أو KEMRecipientInfo (rfc9629). ويرسل mail.smimeContentEncryption aes256-cbc ‏EnvelopedData بدلًا من ذلك. الناقص: استقبال AuthEnvelopedData وفك تشفيره، والسمات المُصادَق عليها."
+  },
+  "stsmetadata.specs.rfc5084.coverage": {
+    "en": "38cf78607ffc02c0",
+    "text": "partial، الإرسال فقط: id-aes256-GCM بوصفه خوارزمية تشفير محتوى AuthEnvelopedData (rfc5083)، وnonce من 12 ثُمانيًا وICV من 16 ثُمانيًا، مع بيانات إضافية مُصادَق عليها فارغة. الناقص: AES-128-GCM وAES-192-GCM وAES-CCM وفك التشفير."
   },
   "stsmetadata.specs.rfc9629.coverage": {
     "en": "483e5a172a46c6c4",
