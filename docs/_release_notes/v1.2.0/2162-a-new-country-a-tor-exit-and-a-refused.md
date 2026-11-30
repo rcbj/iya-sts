@@ -20,6 +20,6 @@ answer does not change. Development mode, which checks no first factor, sends
 none.
 
 **Upgrading.** Nothing to run. Both are sent only where mail is configured and
-`mail.signInAlerts` is on; mail stays off by default. See
-[Mail](mail.md) and
+`mail.signInAlerts` is on. In product mode mail is on wherever a transport is
+configured. See [Mail](mail.md#default-in-product-mode) and
 [Risk scoring](risk-scoring.md#the-person-is-told-of-an-unusual-sign-in).

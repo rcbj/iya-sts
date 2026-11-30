@@ -2581,6 +2581,12 @@ Scope: `admin:read`.
 | `relay.host` | string, or null |  |  |
 | `relay.port` | string, or number, or boolean, or null |  |  |
 | `relay.tls` | string, or number, or boolean, or null |  |  |
+| `resolved` | object |  | Why `transport` is in force: `named` (mail.transport names it), `development` (`default` captures), `configured` (`default`, and exactly one transport's settings are configured — `settings` names them), `none` (`default`, nothing configured: off) or `ambiguous` (`default`, the `candidates` are all configured: off until mail.transport names one). |
+| `resolved.basis` | one of `named`, `development`, `configured`, `none`, `ambiguous` |  |  |
+| `resolved.candidates` | list |  |  |
+| `resolved.candidates[]` | string |  |  |
+| `resolved.settings` | list |  |  |
+| `resolved.settings[]` | string |  |  |
 | `securityNotices` | boolean |  |  |
 | `selfServiceReset` | boolean |  |  |
 | `setting` | string, or null |  |  |
