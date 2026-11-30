@@ -126,9 +126,10 @@ variable "kek_rotation_grant" {
     and nothing else — so the service's daily `keys.kek-age` job (and the
     console's *Rotate the key-encryption key*) can make new key material
     once the key is `keys.kekMaxAgeDays` old. False withdraws it: the key
-    then rotates only on KMS's own yearly schedule, and a `keys.kek-age`
-    run that finds it due logs STS-KEYS-0219 every day, so set
-    STS_KEYS_KEK_MAX_AGE_DAYS=0 in extra_environment with it (kek.tf).
+    then rotates on KMS's own schedule alone (`enable_key_rotation`, a
+    year), which the job reads with GetKeyRotationStatus and leaves
+    rotation to when it is no longer than keys.kekMaxAgeDays — the case
+    with both at their defaults.
   EOT
   type        = bool
   default     = true

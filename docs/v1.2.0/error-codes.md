@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6211** of them, in **58** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6212** of them, in **58** subsystems.
 
 ## Where a code appears
 
@@ -57,7 +57,7 @@ is an ordinary outcome.
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 36
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 90
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
-* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 210
+* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 211
 * [Certificate authority (`STS-PKI`)](#sts-pki) — 303
 * [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 57
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 74
@@ -884,6 +884,7 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0219` | The keys.kek-age job found the key-encryption key older than keys.kekMaxAgeDays, and this process cannot rotate it: the key is not in a key management service, or that service exposes no rotate. The key is unchanged. Logged once on that run (ASVS 5.0.0 13.3.4). | an error log line; the key is unchanged |
 | `STS-KEYS-0220` | The key-encryption key is an AWS KMS multi-region replica, and DescribeKey named no primary key (its ARN and region) to rotate it through or to ask its rotations. Nothing was rotated. | the rotation fails; keys.kek-age logs STS-KEYS-0219 or 0221 |
 | `STS-KEYS-0221` | The keys.kek-age job asked the key management service when the key-encryption key was last rotated (ListKeyRotations, the primary version's createTime, the current version's createdOn, Transit's latest version) and got no answer. The key is treated as due and rotated; a rotation made elsewhere may therefore be followed by a second one. | a warning log line; the rotation goes ahead |
+| `STS-KEYS-0222` | The keys.kek-age job asked the key management service whether it rotates the key-encryption key on its own schedule (AWS GetKeyRotationStatus, Key Vault's key rotation policy) and got no answer, commonly because the identity this service runs as may not read it. The schedule is treated as absent: a key that is due is rotated by this service. | a warning log line; the job goes on without the schedule |
 
 ## STS-PKI
 

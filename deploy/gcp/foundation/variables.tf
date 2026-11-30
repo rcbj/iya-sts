@@ -147,10 +147,12 @@ variable "kek_rotation_grant" {
     well as use it: a custom role of `cloudkms.cryptoKeyVersions.create` and
     `cloudkms.cryptoKeys.update`, bound on that one key (kms.tf), so the
     service's daily `keys.kek-age` job and the console's *Rotate the
-    key-encryption key* can make a new primary version. False withdraws it:
-    the key then rotates only on `kek_rotation_period`, and a `keys.kek-age`
-    run that finds it due logs STS-KEYS-0219 every day, so set
-    STS_KEYS_KEK_MAX_AGE_DAYS=0 on the environments with it.
+    key-encryption key* can make a new primary version. False withdraws
+    the binding and keeps the role defined (a deleted role id is reserved
+    for days). The key then rotates on `kek_rotation_period` alone, which
+    the job reads and leaves rotation to when it is no longer than
+    keys.kekMaxAgeDays; a longer period with the grant off logs
+    STS-KEYS-0219 once the key is due.
   EOT
   type        = bool
   default     = true
