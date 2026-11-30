@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6197** of them, in **58** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6201** of them, in **58** subsystems.
 
 ## Where a code appears
 
@@ -70,7 +70,7 @@ is an ordinary outcome.
 * [WS-Federation (`STS-WSFED`)](#sts-wsfed) — 32
 * [Federation (`STS-FED`)](#sts-fed) — 228
 * [OpenID Federation (`STS-OIDFED`)](#sts-oidfed) — 67
-* [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 263
+* [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 264
 * [LDAP directory (`STS-LDAP`)](#sts-ldap) — 182
 * [Attribute sources (`STS-ATTR`)](#sts-attr) — 15
 * [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 16
@@ -100,7 +100,7 @@ is an ordinary outcome.
 * [Admin console (`STS-ADMIN`)](#sts-admin) — 320
 * [Management API (`STS-API`)](#sts-api) — 98
 * [User portal (`STS-PORTAL`)](#sts-portal) — 123
-* [Account API (`STS-ACCOUNT`)](#sts-account) — 24
+* [Account API (`STS-ACCOUNT`)](#sts-account) — 27
 * [Sign-out (`STS-LOGOUT`)](#sts-logout) — 16
 * [Identity-provider-initiated sign-in (`STS-LAUNCH`)](#sts-launch) — 7
 * [Registries (`STS-REG`)](#sts-reg) — 193
@@ -3536,6 +3536,7 @@ Raised from: kerberos/.
 | `STS-KRB-0261` | A PKINIT PKAuthenticator carried an MS-PKCA paChecksum2 that is not the digest of the KDC-REQ-BODY under the algorithm it names (#2125). | MS-PKCA section 2.2.3: KRB_AP_ERR_MODIFIED (41) |
 | `STS-KRB-0262` | A PKINIT PKAuthenticator carried no MS-PKCA paChecksum2, which krb5.pkinitRequirePaChecksum2 requires (#2125). | MS-PKCA section 2.2.3, RFC 4556 section 3.2.3: KDC_ERR_PA_CHECKSUM_MUST_BE_INCLUDED (79) |
 | `STS-KRB-0263` | The krb5.service-key-rotate job could not rotate a service principal key that was due (#2220): it could not be sealed or written. The key goes on as it is. | an error log line; the scheduler run fails with this code |
+| `STS-KRB-0264` | A pure ML-KEM PKINIT request carried a clientDHNonce. The KEM reply has no field for it, so the request is refused KDC_ERR_PREAUTH_FAILED rather than answered as Diffie-Hellman (draft-ietf-kitten-pkinit-pqc, editor's copy). | KDC_ERR_PREAUTH_FAILED (24); draft-ietf-kitten-pkinit-pqc |
 
 ## STS-LDAP
 
@@ -6659,6 +6660,9 @@ Raised from: account-api/.
 | `STS-ACCOUNT-0022` | An /account-api request carried a custom header that its operation does not declare and no specification or known proxy, CDN or tracing family defines, and was refused before the handler ran (#1483). | HTTP 400 with {ok:false, errors} |
 | `STS-ACCOUNT-0023` | A token was refused because the person it names no longer exists. | HTTP 401 |
 | `STS-ACCOUNT-0024` | A signed-in person made more writes to their own account (profile edits, credentials enrolled or removed, consents withdrawn, device changes: every act of /account-api that is not a GET) than account.writesPerSubject allows in an account.writeWindowS window, counted by the token's subject; further writes are refused until the window passes, and reads go on (#2167, ASVS 5.0.0 2.4.2). | HTTP 429 { ok: false, errors, messages } with Retry-After |
+| `STS-ACCOUNT-0025` | A person asked the portal for the details of one of their own certificates (#2302), and the certificate on their entry could not be described (it does not parse, or its chain could not be built). | HTTP 500 { ok: false, errors }; an error log line |
+| `STS-ACCOUNT-0026` | A person asked the portal for the details of a certificate (#2302) whose serial is not one of the PIV certificates on their own entry. Nobody else's certificate is described. | HTTP 404 { ok: false, errors } |
+| `STS-ACCOUNT-0027` | A person asked the portal for the details of their S/MIME certificate, and their entry has none that can receive mail now. Nobody else's certificate is described. | HTTP 404 { ok: false, errors } |
 
 ## STS-LOGOUT
 

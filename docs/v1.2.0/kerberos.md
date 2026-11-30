@@ -755,10 +755,20 @@ and its session key includes the KDC's contribution (PA-PKINIT-KX). It is
 only a TGT for the realm, and the TGS refuses it: it armors and buys nothing.
 `krb5.anonymousPkinit` switches it off.
 
-**Post-quantum.** No post-quantum PKINIT is standardised. The key agreement is
-the quantum-exposed part. An ML-KEM encapsulation would replace it, and ML-DSA
-would replace the CMS signatures, once a client sends either
-(`common/crypto.js` section 16).
+**Post-quantum.** The reply key may be agreed with pure ML-KEM-512,
+ML-KEM-768 or ML-KEM-1024, following the editor's copy of
+draft-ietf-kitten-pkinit-pqc. `id-pkinit-KEMKeyData` is `{ id-pkinit 7 }`
+(`1.3.6.1.5.2.3.7`), and `kemInfo` is EXPLICIT `[2]`. The reply key is
+HKDF-SHA-512 over `PkinitKEMSuppPubInfo`, which is not transmitted. The KDC
+signs that reply with ML-DSA (RFC 9882, SHA-512) only when
+`krb5.pkinitKdcKeyAlgorithm` is `ml-dsa-44`, `ml-dsa-65` or `ml-dsa-87`.
+The default stays `ec-p256`, so an ML-KEM exchange under it is
+confidentiality only: a client that follows the draft's downgrade rule
+rejects it. Classical Diffie-Hellman stays, and a client that takes the
+first offered group stays on ECDH P-256. Composite KEMs are refused. The
+PA-PK-AS-REQ hint is not sent. No shipping MIT, Heimdal or Windows client
+sends this yet. An ML-KEM AuthPack needs TCP (RFC 5021). These bytes may
+move if the RFC does.
 
 ### The `krbtgt` key, and its rotation
 
@@ -815,8 +825,11 @@ ticket"). Since #169:
   strongest registered ones — aes256-cts-hmac-sha384-192 (20, RFC 8009) and
   aes256-cts-hmac-sha1-96 (18) — are symmetric, and Grover's algorithm leaves
   AES-256 at about 128-bit strength, so rotation needs no new enctype. The
-  quantum-exposed part of Kerberos is PKINIT's Diffie-Hellman key agreement
-  (#179), for which nothing post-quantum is standardised either.
+  quantum-exposed part of a classical PKINIT exchange is its Diffie-Hellman
+  key agreement. Pure ML-KEM, from the editor's copy of
+  draft-ietf-kitten-pkinit-pqc, replaces that agreement when the client
+  sends it
+  ([above](#a-certificate-as-the-pre-authentication-pkinit-179)).
 
 ### What Samba's and Heimdal's clients found (#204, #205)
 
@@ -1076,7 +1089,7 @@ Under [paranoid PKI mode](pki.md#paranoid-pki-mode), on by default in product mo
 | `krb5.pkinitRequireFreshness` | `KRB5_PKINIT_REQUIRE_FRESHNESS` | `true` | yes | Whether a PKINIT request must carry an RFC 8070 freshness token. **Warning:** off weakens PKINIT. |
 | `krb5.pkinitRequirePaChecksum2` | `KRB5_PKINIT_REQUIRE_PA_CHECKSUM2` | `false` | yes | Whether a PKINIT request must carry MS-PKCA's paChecksum2 (SHA-256 or better over the request body); off, one that is sent is still checked. On refuses MIT clients, which do not send it. |
 | `krb5.pkinitLegacyKdf` | `KRB5_PKINIT_LEGACY_KDF` | `false` | yes | Whether a client offering no RFC 8636 KDF may use RFC 4556's own key derivation; off, it is refused `KDC_ERR_NO_ACCEPTABLE_KDF`. **Warning:** on weakens PKINIT. |
-| `krb5.pkinitKdcKeyAlgorithm` | `KRB5_PKINIT_KDC_KEY_ALGORITHM` | `ec-p256` | yes | The key the KDC signs PKINIT replies with (`ec-p256`, `ec-p384`, `rsa-2048`, `rsa-3072`); takes effect when the KDC certificate is next made. |
+| `krb5.pkinitKdcKeyAlgorithm` | `KRB5_PKINIT_KDC_KEY_ALGORITHM` | `ec-p256` | yes | The key the KDC signs PKINIT replies with (`ec-p256`, `ec-p384`, `rsa-2048`, `rsa-3072`, `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87`); takes effect when the KDC certificate is next made. The default stays `ec-p256`: no shipping client verifies an ML-DSA signature yet, and an ML-KEM exchange under it is confidentiality only. |
 | `krb5.anonymousPkinit` | `KRB5_ANONYMOUS_PKINIT` | `true` | yes | Whether the KDC issues RFC 8062 anonymous tickets (`kinit -n`) for FAST armor; needs `krb5.pkinit`. |
 | `krb5.s2kparams` | `KRB5_S2KPARAMS` | `omit` | yes | Whether PA-ETYPE-INFO2 carries s2kparams; `omit` matches Windows Server, `send` exercises a client that reads it. |
 | `logout.kerberosSignOut` | `LOGOUT_KERBEROS_SIGN_OUT` | `true` | yes | Whether a sign-out stamps the instant after which an older TGT is refused `KDC_ERR_TGT_REVOKED`. |

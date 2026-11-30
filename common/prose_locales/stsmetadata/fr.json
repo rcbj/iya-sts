@@ -812,8 +812,16 @@
     "text": "partial : multipart/encrypted avec une partie de version application/pgp-encrypted et le message blindé, les véritables en-têtes protégés à l'intérieur. Manque : multipart/signed — ce service signe les messages avec DKIM, pas avec OpenPGP."
   },
   "stsmetadata.specs.rfc8551.coverage": {
-    "en": "5c1b77d839bd8cc2",
-    "text": "partial : application/pkcs7-mime enveloped-data, un CMS EnvelopedData avec chiffrement du contenu en AES-256-CBC. Un certificat classique utilise RSAES-OAEP (SHA-256) ou ECDH. Un certificat ML-KEM (RFC 9935) utilise KEMRecipientInfo (RFC 9629) : HKDF-SHA-256 et AES-Wrap. Un moteur qui ne peut pas encapsuler n’envoie pas le message sous un algorithme classique. Manquent : signed-data, AuthEnvelopedData (AES-GCM), le déchiffrement."
+    "en": "fb188e09728021ab",
+    "text": "partial : envoi uniquement. application/pkcs7-mime avec smime-type authEnveloped-data, un CMS AuthEnvelopedData (RFC 5083) sous AES-256-GCM (RFC 5084, id-aes256-GCM), par défaut (mail.smimeContentEncryption aes256-gcm) : un nonce de 12 octets et un ICV de 16 octets, sans attribut authentifié. Le contenu est scellé avec l'aes-256-gcm de node, parce que pkijs n'a pas d'AuthEnvelopedData. Un certificat classique utilise RSAES-OAEP (SHA-256) ou ECDH avec enveloppement de clé AES-256. Un certificat ML-KEM (RFC 9935) utilise KEMRecipientInfo (RFC 9629). mail.smimeContentEncryption aes256-cbc envoie encore un CMS EnvelopedData sous AES-256-CBC (RFC 3565), sans protection d'intégrité. Un moteur qui ne peut pas encapsuler n'envoie pas un destinataire ML-KEM sous un algorithme classique. Manquent : signed-data, et le déchiffrement (ce service ne reçoit jamais de courrier chiffré)."
+  },
+  "stsmetadata.specs.rfc5083.coverage": {
+    "en": "06d0057987004aa8",
+    "text": "partial, en émission uniquement : id-ct-authEnvelopedData comme contenu S/MIME (rfc8551), avec chiffrement de contenu AES-256-GCM (rfc5084), sans attribut authentifié, et le contenu scellé avec l'aes-256-gcm de node parce que pkijs n'a pas d'AuthEnvelopedData. L'information de destinataire est RSAES-OAEP (SHA-256), ECDH avec enveloppement de clé AES-256, ou un KEMRecipientInfo (rfc9629). mail.smimeContentEncryption aes256-cbc envoie EnvelopedData à la place. Manquent : la réception et le déchiffrement d'un AuthEnvelopedData, et les attributs authentifiés."
+  },
+  "stsmetadata.specs.rfc5084.coverage": {
+    "en": "38cf78607ffc02c0",
+    "text": "partial, en émission uniquement : id-aes256-GCM comme algorithme de chiffrement de contenu d'un AuthEnvelopedData (rfc5083), un nonce de 12 octets et un ICV de 16 octets, avec des données additionnelles authentifiées vides. Manquent : AES-128-GCM, AES-192-GCM, AES-CCM, et le déchiffrement."
   },
   "stsmetadata.specs.rfc9629.coverage": {
     "en": "483e5a172a46c6c4",

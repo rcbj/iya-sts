@@ -8255,97 +8255,7 @@ namespace IyaSts.Api.Management {
     `draft`?: Record<NullOrStringOrBoolean>
   }
 
-@component model `WithSubjectIssuerSerialHex` {
-    `subject`?: string;
-    `issuer`?: string;
-    `serialHex`?: string;
-    `notBefore`?: string;
-    `notAfter`?: string;
-    `expired`?: boolean;
-    `notYetValid`?: boolean;
-    `daysRemaining`?: integer;
-    `publicKey`?: string;
-    `signatureAlgorithm`?: string;
-    `selfIssued`?: boolean;
-    `ca`?: boolean;
-    `extensionCount`?: integer
-  }
-
-@component model `WithTextAttributesOid` {
-    `text`?: string;
-    `attributes`?: ({`oid`?: string; `short`?: string; `label`?: string; `value`?: string})[]
-  }
-
-@component model `WithNotBeforeNotAfterAdditionalProperties` {
-    `notBefore`?: WithIsoType;
-    `notAfter`?: WithIsoType
-  }
-
-@js(#{
-    `additionalProperties`:false,
-    `properties`:#{
-      `type`:#{`type`:"string"},
-      `modulusBits`:#{`type`:"integer"},
-      `publicExponent`:#{`type`:"string"},
-      `namedCurve`:#{`type`:"string"}
-    },
-    `$types`:#["object","null"]
-  }) @hoisted model SharedModel354_key_h1826 {}
-
-@component model `WithAlgorithmDescriptionKey` {
-    `algorithm`?: WithOidNameParameters;
-    `description`?: string;
-    `key`?: SharedModel354_key_h1826;
-    `publicKeyOctets`?: integer;
-    `publicKeyHex`?: string;
-    `spkiSha256`?: string
-  }
-
-@js(#{
-    `x-free-form`:"An X.509 extension's decoded value, on a certificate that may be anybody's: its shape is that extension's ASN.1 module's.",
-    `description`:"An X.509 extension's decoded value, on a certificate that may be anybody's: its shape is that extension's ASN.1 module's."
-  }) @component model `X` {}
-
-@component model `WithOidNameLabel` {
-    `oid`?: string;
-    `name`?: string;
-    `label`?: string;
-    `critical`?: boolean;
-    `value`?: `X`;
-    `text`?: NullableString;
-    `parseError`?: NullableString
-  }
-
-@component model `WithVersionValueEncoded` is (`WithOidNameLabel`)[];
   
-
-@component model `WithVersionValueEncoded2` {
-    `version`?: {`value`?: integer; `encoded`?: integer};
-    `serialNumber`?: {`hex`?: string; `decimal`?: string; `octets`?: numeric};
-    `signature`?: WithOidNameParameters;
-    `issuer`?: `WithTextAttributesOid`;
-    `validity`?: `WithNotBeforeNotAfterAdditionalProperties`;
-    `subject`?: `WithTextAttributesOid`;
-    `subjectPublicKeyInfo`?: `WithAlgorithmDescriptionKey`;
-    `issuerUniqueID`?: NullableString;
-    `subjectUniqueID`?: NullableString;
-    `extensions`?: `WithVersionValueEncoded`
-  }
-
-@component model `WithTbsCertificateSignatureAlgorithmSignatureAlgorithmsAgree` {
-    `tbsCertificate`?: `WithVersionValueEncoded2`;
-    `signatureAlgorithm`?: WithOidNameParameters;
-    `signatureAlgorithmsAgree`?: boolean;
-    `signatureValue`?: {`octets`?: integer; `hex`?: string}
-  }
-
-@component model `WithFingerprintPemSummary` {
-    `fingerprint`?: string;
-    `pem`?: string;
-    `summary`?: `WithSubjectIssuerSerialHex`;
-    `fingerprints`?: {`sha1`?: string; `sha256`?: string};
-    `fields`?: `WithTbsCertificateSignatureAlgorithmSignatureAlgorithmsAgree`
-  }
 
 @component model `WithFingerprint256PemKind` {
     `fingerprint256`?: string;
@@ -41473,7 +41383,7 @@ op `removePersonAttribute`(@js(#{`examples`:#[#{`name`:"employeeBadge"}]}) `requ
   #{
     `operationId`:"savePostLoginPolicy",
     `summary`:"Set the post-login activity policy profile",
-    `description`:"Writes `cn=<profile>,ou=postLoginPolicies` in this realm's directory, REPLACING what is there; a realm with no `default` of its own follows the default realm's, and named profiles are the realm's own. **Off by default** (`enabled`). On, a person the profile reaches who is due the `activity` is asked after signing in, before being sent back to the application: `pqc-passkey-migration` asks a person holding a classical passkey and no post-quantum one to register an ML-DSA passkey, and — per `noPasskey` — a person holding none to register one. A passkey has no role (#1135): `noPasskeyRole` is accepted and ignored. Skip puts it off `snoozeDays`; once `graceDays` (0 = never) have passed since the person's first invitation Skip is refused (STS-AUTHN-0474) and the sign-in is held until it is done, and a door that cannot ask for it refuses the sign-in (STS-AUTHN-0473). A named profile carries a `precedence` and nothing else: a group names it in `stsPostLoginPolicy` (`POST /admin-api/groups/set-policy`) and an application in `appPostLoginPolicy` (`POST /admin-api/applications/set`). Of the profile the application signed in to names and those the person's groups name the lowest `precedence` wins, so a named profile with `enabled` off excludes them; a started activity's mail and the progress report know no application and select by the groups alone. A profile something names is not deleted (STS-AUTHN-0543). `method` (#1100) is how a classical passkey is migrated: `upgrade` (proved once, then replaced in place on its authenticator), `alongside` (an ML-DSA passkey beside it) or `automatic` (the lanes decide). `attestation` (#1102): `post-quantum` counts an ML-DSA passkey as migrated only where its recorded attestation is post-quantum too. `noPasskeyFallback` (#1103): `classical` offers a person with no passkey a classical retry where their device cannot make ML-DSA.\n\n**The mail-encryption activity (#2009) is a block of its own**, off by default with its own switch, so a profile saved before reads it as off: `mailEnabled` asks a person whose mail is encrypted to a classical OpenPGP key or S/MIME certificate to register a post-quantum (ML-KEM) one after signing in; `mailNoKey` what a person whose mail is not encrypted is asked; `mailPrefer` what the step offers (an OpenPGP key, an uploaded S/MIME certificate, or either); `mailKeepClassical` how many days a replaced classical OpenPGP key stays on the entry and in the Web Key Directory beside the new one; and its own `mailSnoozeDays` and `mailGraceDays`.\n\n**The PIV re-issue (#2009) is a block of its own** too, off by default with its own switch: `pivEnabled` asks a person holding a PIV slot certificate this realm issued, in a slot `pivSlots` names, to enrol a new one after signing in when `pivTrigger` says it is due (`classical-issuer`: a classical CA signed it and the realm's EST Issuing CA is post-quantum; `expiring`: it expires within `pivRenewDays`); `pivTarget` `rekey` asks nobody; the old certificate is revoked when the new one is first used to sign in; and its own `pivSnoozeDays` and `pivGraceDays`.\n\n**Every field is required**, except the mail-encryption and PIV re-issue blocks, which a save may leave out to keep what the profile stored, and one left out is refused by name rather than reset to a default, because a save that quietly loosened a rule nobody mentioned is the mistake nobody sees.\n\n**Mirrors** `POST /admin/policies` on the admin console.",
+    `description`:"Writes `cn=<profile>,ou=postLoginPolicies` in this realm's directory, REPLACING what is there; a realm with no `default` of its own follows the default realm's, and named profiles are the realm's own. **Off by default** (`enabled`). On, a person the profile reaches who is due the `activity` is asked after signing in, before being sent back to the application: `pqc-passkey-migration` asks a person holding a classical passkey and no post-quantum one to register an ML-DSA passkey, and — per `noPasskey` — a person holding none to register one. A passkey has no role (#1135): `noPasskeyRole` is accepted and ignored. Skip puts it off `snoozeDays`; once `graceDays` (0 = never) have passed since the person's first invitation Skip is refused (STS-AUTHN-0474) and the sign-in is held until it is done, and a door that cannot ask for it refuses the sign-in (STS-AUTHN-0473). A named profile carries a `precedence` and nothing else: a group names it in `stsPostLoginPolicy` (`POST /admin-api/groups/set-policy`) and an application in `appPostLoginPolicy` (`POST /admin-api/applications/set`). Of the profile the application signed in to names and those the person's groups name the lowest `precedence` wins, so a named profile with `enabled` off excludes them; a started activity's mail and the progress report know no application and select by the groups alone. A profile something names is not deleted (STS-AUTHN-0543). `method` (#1100) is how a classical passkey is migrated: `upgrade` (proved once, then replaced in place on its authenticator), `alongside` (an ML-DSA passkey beside it) or `automatic` (the lanes decide). `attestation` (#1102): `post-quantum` counts an ML-DSA passkey as migrated only where its recorded attestation is post-quantum too. `noPasskeyFallback` (#1103): `classical` offers a person with no passkey a classical retry where their device cannot make ML-DSA.\n\n**The mail-encryption activity (#2009) is a block of its own**, off by default with its own switch, so a profile saved before reads it as off: `mailEnabled` asks a person whose mail is encrypted to a classical OpenPGP key or S/MIME certificate to register a post-quantum (ML-KEM) one after signing in; `mailNoKey` what a person whose mail is not encrypted is asked; `mailPrefer` what the step offers (an OpenPGP key, an uploaded S/MIME certificate, or either); `mailKeepClassical` how many days a replaced classical OpenPGP key stays on the entry and in the Web Key Directory beside the new one; and its own `mailSnoozeDays` and `mailGraceDays`.\n\n**The PIV re-issue (#2009) is a block of its own** too, off by default with its own switch: `pivEnabled` asks a person holding a PIV slot certificate this realm issued, in a slot `pivSlots` names, to enrol a new one after signing in when `pivTrigger` says it is due (`classical-issuer`: a classical CA signed it and the realm's EST Issuing CA is post-quantum; `expiring`: it expires within `pivRenewDays`); `pivTarget` `rekey` asks for a post-quantum subject key in a signature slot and does not ask for slot 9d; the old certificate is revoked when the new one is first used to sign in; and its own `pivSnoozeDays` and `pivGraceDays`.\n\n**Every field is required**, except the mail-encryption and PIV re-issue blocks, which a save may leave out to keep what the profile stored, and one left out is refused by name rather than reset to a default, because a save that quietly loosened a rule nobody mentioned is the mistake nobody sees.\n\n**Mirrors** `POST /admin/policies` on the admin console.",
     `tags`:#["Policies"],
     `responses`:#{
       `200`:#{
@@ -41543,7 +41453,7 @@ op `savePostLoginPolicy`(@js(#{
     @js(#{`description`:"The slots looked at, comma-separated: 9a, 9c, 9d, 9e. Left out, the stored value stays."}) `pivSlots`?: string;
     @js(#{`description`:"What makes a certificate due: classical-issuer, expiring or both. Left out, the stored value stays."}) `pivTrigger`?: "classical-issuer" | "expiring" | "both";
     @js(#{`description`:"Days before expiry a certificate is due. Between 1 and 365. Left out, the stored value stays."}) `pivRenewDays`?: integer | string;
-    @js(#{`description`:"reissue (a new certificate over a key the card makes again) or rekey (a post-quantum key on the card, which no card makes today, so nobody is asked). Left out, the stored value stays."}) `pivTarget`?: "reissue" | "rekey";
+    @js(#{`description`:"reissue (a new certificate over a key the card makes again) or rekey (a post-quantum subject key in a signature slot; slot 9d is not asked, because a KEM cannot sign the certificate request). Left out, the stored value stays."}) `pivTarget`?: "reissue" | "rekey";
     @js(#{
       `description`:"Ignored since #1135: a passkey has no role, so a person with none registers a passkey and nothing else is asked. Accepted so that an older body is not refused; not stored, not answered."
     }) `noPasskeyRole`?: string

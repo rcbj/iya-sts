@@ -812,8 +812,16 @@
     "text": "partial：multipart/encrypted，包含 application/pgp-encrypted 版本部分與封裝後的訊息，真正的郵件標頭受保護地置於其中。缺少：multipart/signed——本服務以 DKIM 而非 OpenPGP 簽署郵件。"
   },
   "stsmetadata.specs.rfc8551.coverage": {
-    "en": "5c1b77d839bd8cc2",
-    "text": "partial：application/pkcs7-mime enveloped-data，即採 AES-256-CBC 內容加密的 CMS EnvelopedData。經典憑證使用 RSAES-OAEP（SHA-256）或 ECDH。ML-KEM 憑證（RFC 9935）使用 KEMRecipientInfo（RFC 9629）：HKDF-SHA-256 與 AES-Wrap。無法封裝的執行環境不會改用經典演算法送出該訊息。缺少：signed-data、AuthEnvelopedData（AES-GCM）、解密。"
+    "en": "fb188e09728021ab",
+    "text": "partial：僅傳送。application/pkcs7-mime，smime-type 為 authEnveloped-data，即 CMS AuthEnvelopedData（RFC 5083），內容加密為 AES-256-GCM（RFC 5084，id-aes256-GCM），此為預設（mail.smimeContentEncryption aes256-gcm）：12 位元組 nonce 與 16 位元組 ICV，且無已驗證屬性。內容由 node 的 aes-256-gcm 密封，因為 pkijs 沒有 AuthEnvelopedData。經典憑證使用 RSAES-OAEP（SHA-256）或帶 AES-256 金鑰包裝的 ECDH。ML-KEM 憑證（RFC 9935）使用 KEMRecipientInfo（RFC 9629）。mail.smimeContentEncryption aes256-cbc 仍送出採用 AES-256-CBC（RFC 3565）的 CMS EnvelopedData，沒有完整性保護。無法封裝的執行環境不會改用經典演算法向 ML-KEM 收件者送出。缺少：signed-data，以及解密（本服務從不接收加密郵件）。"
+  },
+  "stsmetadata.specs.rfc5083.coverage": {
+    "en": "06d0057987004aa8",
+    "text": "partial，僅限傳送：id-ct-authEnvelopedData 作為 S/MIME 內容（rfc8551），內容加密為 AES-256-GCM（rfc5084），無已驗證屬性，內容由 node 的 aes-256-gcm 密封，因為 pkijs 沒有 AuthEnvelopedData。收件者資訊為 RSAES-OAEP（SHA-256）、帶 AES-256 金鑰包裝的 ECDH，或 KEMRecipientInfo（rfc9629）。mail.smimeContentEncryption aes256-cbc 改為送出 EnvelopedData。缺少：接收並解密 AuthEnvelopedData，以及已驗證屬性。"
+  },
+  "stsmetadata.specs.rfc5084.coverage": {
+    "en": "38cf78607ffc02c0",
+    "text": "partial，僅限傳送：id-aes256-GCM 作為 AuthEnvelopedData（rfc5083）的內容加密演算法，12 位元組 nonce 與 16 位元組 ICV，附加驗證資料為空。缺少：AES-128-GCM、AES-192-GCM、AES-CCM，以及解密。"
   },
   "stsmetadata.specs.rfc9629.coverage": {
     "en": "483e5a172a46c6c4",

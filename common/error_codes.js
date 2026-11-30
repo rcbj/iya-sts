@@ -16638,6 +16638,12 @@ const CODES = [
       'principal key that was due (#2220): it could not be sealed or ' +
       'written. The key goes on as it is.',
     spec: 'an error log line; the scheduler run fails with this code' },
+  { code: 'STS-KRB-0264',
+    summary: 'A pure ML-KEM PKINIT request carried a clientDHNonce. The ' +
+      'KEM reply has no field for it, so the request is refused ' +
+      'KDC_ERR_PREAUTH_FAILED rather than answered as Diffie-Hellman ' +
+      '(draft-ietf-kitten-pkinit-pqc, editor\'s copy).',
+    spec: 'KDC_ERR_PREAUTH_FAILED (24); draft-ietf-kitten-pkinit-pqc' },
   { code: 'STS-LDAP-0001',
     summary: 'An LDAP simple bind presented the reserved password this ' +
       'service refuses in every protocol.',
@@ -31007,6 +31013,21 @@ const CODES = [
       'further writes are refused until the window passes, and reads go ' +
       'on (#2167, ASVS 5.0.0 2.4.2).',
     spec: 'HTTP 429 { ok: false, errors, messages } with Retry-After' },
+  { code: 'STS-ACCOUNT-0025',
+    summary: 'A person asked the portal for the details of one of their own ' +
+      'certificates (#2302), and the certificate on their entry could not ' +
+      'be described (it does not parse, or its chain could not be built).',
+    spec: 'HTTP 500 { ok: false, errors }; an error log line' },
+  { code: 'STS-ACCOUNT-0026',
+    summary: 'A person asked the portal for the details of a certificate ' +
+      '(#2302) whose serial is not one of the PIV certificates on their own ' +
+      'entry. Nobody else\'s certificate is described.',
+    spec: 'HTTP 404 { ok: false, errors }' },
+  { code: 'STS-ACCOUNT-0027',
+    summary: 'A person asked the portal for the details of their S/MIME ' +
+      'certificate, and their entry has none that can receive mail now. ' +
+      'Nobody else\'s certificate is described.',
+    spec: 'HTTP 404 { ok: false, errors }' },
   { code: 'STS-LOGOUT-0001',
     summary: 'A sign-out named somebody other than the caller while naming ' +
       'another person is closed (logout.anyUser off, or product ' +

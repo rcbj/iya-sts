@@ -8420,6 +8420,7 @@ Scope: `account:manage`.
 | `mailEncryption.choice` | string | yes | `none`, `openpgp` or `smime`. |
 | `mailEncryption.openpgpUsable` | boolean | yes | Whether the registered OpenPGP key has an encryption key valid now. |
 | `mailEncryption.smimeCertificate` | object, or null | yes |  |
+| `mailEncryption.smimeCertificate.pem` | string |  |  |
 | `mailEncryption.smimeCertificate.serial` | string | yes |  |
 | `mailEncryption.smimeCertificate.subject` | string | yes |  |
 | `mailEncryption.smimeProblem` | string | yes | Why no S/MIME certificate on the entry can receive, in English; empty otherwise. |
@@ -8555,6 +8556,7 @@ Scope: `account:manage`.
 | `(shape 1).view.mailEncryption.choice` | string | yes | `none`, `openpgp` or `smime`. |
 | `(shape 1).view.mailEncryption.openpgpUsable` | boolean | yes | Whether the registered OpenPGP key has an encryption key valid now. |
 | `(shape 1).view.mailEncryption.smimeCertificate` | object, or null | yes |  |
+| `(shape 1).view.mailEncryption.smimeCertificate.pem` | string |  |  |
 | `(shape 1).view.mailEncryption.smimeCertificate.serial` | string | yes |  |
 | `(shape 1).view.mailEncryption.smimeCertificate.subject` | string | yes |  |
 | `(shape 1).view.mailEncryption.smimeProblem` | string | yes | Why no S/MIME certificate on the entry can receive, in English; empty otherwise. |
@@ -8612,6 +8614,7 @@ Scope: `account:manage`.
 | `view.mailEncryption.choice` | string | yes | `none`, `openpgp` or `smime`. |
 | `view.mailEncryption.openpgpUsable` | boolean | yes | Whether the registered OpenPGP key has an encryption key valid now. |
 | `view.mailEncryption.smimeCertificate` | object, or null | yes |  |
+| `view.mailEncryption.smimeCertificate.pem` | string |  |  |
 | `view.mailEncryption.smimeCertificate.serial` | string | yes |  |
 | `view.mailEncryption.smimeCertificate.subject` | string | yes |  |
 | `view.mailEncryption.smimeProblem` | string | yes | Why no S/MIME certificate on the entry can receive, in English; empty otherwise. |
@@ -8699,6 +8702,7 @@ Scope: `account:manage`.
 | `view.mailEncryption.choice` | string | yes | `none`, `openpgp` or `smime`. |
 | `view.mailEncryption.openpgpUsable` | boolean | yes | Whether the registered OpenPGP key has an encryption key valid now. |
 | `view.mailEncryption.smimeCertificate` | object, or null | yes |  |
+| `view.mailEncryption.smimeCertificate.pem` | string |  |  |
 | `view.mailEncryption.smimeCertificate.serial` | string | yes |  |
 | `view.mailEncryption.smimeCertificate.subject` | string | yes |  |
 | `view.mailEncryption.smimeProblem` | string | yes | Why no S/MIME certificate on the entry can receive, in English; empty otherwise. |
@@ -8750,6 +8754,7 @@ Scope: `account:manage`.
 | `view.mailEncryption.choice` | string | yes | `none`, `openpgp` or `smime`. |
 | `view.mailEncryption.openpgpUsable` | boolean | yes | Whether the registered OpenPGP key has an encryption key valid now. |
 | `view.mailEncryption.smimeCertificate` | object, or null | yes |  |
+| `view.mailEncryption.smimeCertificate.pem` | string |  |  |
 | `view.mailEncryption.smimeCertificate.serial` | string | yes |  |
 | `view.mailEncryption.smimeCertificate.subject` | string | yes |  |
 | `view.mailEncryption.smimeProblem` | string | yes | Why no S/MIME certificate on the entry can receive, in English; empty otherwise. |
@@ -8771,6 +8776,319 @@ Scope: `account:manage`.
 | `view.wkd.optedIn` | boolean | yes | Whether the person chose to publish their key. |
 | `view.wkd.published` | boolean | yes | Whether it is answered now: a key, the choice, the realm's switch and a domain the realm serves. |
 | `view.wkd.url` | string | yes | The advanced method's URL for the address; empty without one. |
+
+## GET /account-api/openpgp/certificate
+
+`getSmimeCertificate`
+
+**The details of your S/MIME certificate**
+
+The certificate details view the console draws (every field of the certificate, decoded, and the chain built over this realm's certificate authorities), for the S/MIME certificate on your own entry that can receive mail now. Nobody else's certificate is described.
+
+The door of the S/MIME certificate link on the OpenPGP tab of `GET /portal/tokens-and-keys`.
+
+Scope: `account:manage`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
+| `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
+
+**200**: The answer.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `appearances` | list | yes |  |
+| `appearances[].label` | string |  |  |
+| `appearances[].where` | string |  |  |
+| `certificate` | object |  |  |
+| `certificate.fields` | object |  |  |
+| `certificate.fields.signatureAlgorithm` | object |  |  |
+| `certificate.fields.signatureAlgorithm.name` | string, or null |  |  |
+| `certificate.fields.signatureAlgorithm.oid` | string |  |  |
+| `certificate.fields.signatureAlgorithm.parameters` | string, or null |  |  |
+| `certificate.fields.signatureAlgorithmsAgree` | boolean |  |  |
+| `certificate.fields.signatureValue` | object |  |  |
+| `certificate.fields.signatureValue.hex` | string |  |  |
+| `certificate.fields.signatureValue.octets` | integer |  |  |
+| `certificate.fields.tbsCertificate` | object |  |  |
+| `certificate.fields.tbsCertificate.extensions` | list |  |  |
+| `certificate.fields.tbsCertificate.extensions[].critical` | boolean |  |  |
+| `certificate.fields.tbsCertificate.extensions[].label` | string |  |  |
+| `certificate.fields.tbsCertificate.extensions[].name` | string |  |  |
+| `certificate.fields.tbsCertificate.extensions[].oid` | string |  |  |
+| `certificate.fields.tbsCertificate.extensions[].parseError` | string, or null |  |  |
+| `certificate.fields.tbsCertificate.extensions[].text` | string, or null |  |  |
+| `certificate.fields.tbsCertificate.extensions[].value` | any JSON |  | An X.509 extension's decoded value, on a certificate that may be anybody's: its shape is that extension's ASN.1 module's. An X.509 extension's decoded value, on a certificate that may be anybody's: its shape is that extension's ASN.1 module's. |
+| `certificate.fields.tbsCertificate.issuer` | object |  |  |
+| `certificate.fields.tbsCertificate.issuer.attributes` | list |  |  |
+| `certificate.fields.tbsCertificate.issuer.attributes[].label` | string |  |  |
+| `certificate.fields.tbsCertificate.issuer.attributes[].oid` | string |  |  |
+| `certificate.fields.tbsCertificate.issuer.attributes[].short` | string |  |  |
+| `certificate.fields.tbsCertificate.issuer.attributes[].value` | string |  |  |
+| `certificate.fields.tbsCertificate.issuer.text` | string |  |  |
+| `certificate.fields.tbsCertificate.issuerUniqueID` | string, or null |  |  |
+| `certificate.fields.tbsCertificate.serialNumber` | object |  |  |
+| `certificate.fields.tbsCertificate.serialNumber.decimal` | string |  |  |
+| `certificate.fields.tbsCertificate.serialNumber.hex` | string |  |  |
+| `certificate.fields.tbsCertificate.serialNumber.octets` | number |  |  |
+| `certificate.fields.tbsCertificate.signature` | object |  |  |
+| `certificate.fields.tbsCertificate.signature.name` | string, or null |  |  |
+| `certificate.fields.tbsCertificate.signature.oid` | string |  |  |
+| `certificate.fields.tbsCertificate.signature.parameters` | string, or null |  |  |
+| `certificate.fields.tbsCertificate.subject` | object |  |  |
+| `certificate.fields.tbsCertificate.subject.attributes` | list |  |  |
+| `certificate.fields.tbsCertificate.subject.attributes[].label` | string |  |  |
+| `certificate.fields.tbsCertificate.subject.attributes[].oid` | string |  |  |
+| `certificate.fields.tbsCertificate.subject.attributes[].short` | string |  |  |
+| `certificate.fields.tbsCertificate.subject.attributes[].value` | string |  |  |
+| `certificate.fields.tbsCertificate.subject.text` | string |  |  |
+| `certificate.fields.tbsCertificate.subjectPublicKeyInfo` | object |  |  |
+| `certificate.fields.tbsCertificate.subjectPublicKeyInfo.algorithm` | object |  |  |
+| `certificate.fields.tbsCertificate.subjectPublicKeyInfo.algorithm.name` | string, or null |  |  |
+| `certificate.fields.tbsCertificate.subjectPublicKeyInfo.algorithm.oid` | string |  |  |
+| `certificate.fields.tbsCertificate.subjectPublicKeyInfo.algorithm.parameters` | string, or null |  |  |
+| `certificate.fields.tbsCertificate.subjectPublicKeyInfo.description` | string |  |  |
+| `certificate.fields.tbsCertificate.subjectPublicKeyInfo.key` | object |  |  |
+| `certificate.fields.tbsCertificate.subjectPublicKeyInfo.key.modulusBits` | integer |  |  |
+| `certificate.fields.tbsCertificate.subjectPublicKeyInfo.key.namedCurve` | string |  |  |
+| `certificate.fields.tbsCertificate.subjectPublicKeyInfo.key.publicExponent` | string |  |  |
+| `certificate.fields.tbsCertificate.subjectPublicKeyInfo.key.type` | string |  |  |
+| `certificate.fields.tbsCertificate.subjectPublicKeyInfo.publicKeyHex` | string |  |  |
+| `certificate.fields.tbsCertificate.subjectPublicKeyInfo.publicKeyOctets` | integer |  |  |
+| `certificate.fields.tbsCertificate.subjectPublicKeyInfo.spkiSha256` | string |  |  |
+| `certificate.fields.tbsCertificate.subjectUniqueID` | string, or null |  |  |
+| `certificate.fields.tbsCertificate.validity` | object |  |  |
+| `certificate.fields.tbsCertificate.validity.notAfter` | object |  |  |
+| `certificate.fields.tbsCertificate.validity.notAfter.iso` | string |  |  |
+| `certificate.fields.tbsCertificate.validity.notAfter.type` | string |  |  |
+| `certificate.fields.tbsCertificate.validity.notBefore` | object |  |  |
+| `certificate.fields.tbsCertificate.validity.notBefore.iso` | string |  |  |
+| `certificate.fields.tbsCertificate.validity.notBefore.type` | string |  |  |
+| `certificate.fields.tbsCertificate.version` | object |  |  |
+| `certificate.fields.tbsCertificate.version.encoded` | integer |  |  |
+| `certificate.fields.tbsCertificate.version.value` | integer |  |  |
+| `certificate.fingerprint` | string |  |  |
+| `certificate.fingerprints` | object |  |  |
+| `certificate.fingerprints.sha1` | string |  |  |
+| `certificate.fingerprints.sha256` | string |  |  |
+| `certificate.pem` | string |  |  |
+| `certificate.summary` | object |  |  |
+| `certificate.summary.ca` | boolean |  |  |
+| `certificate.summary.daysRemaining` | integer |  |  |
+| `certificate.summary.expired` | boolean |  |  |
+| `certificate.summary.extensionCount` | integer |  |  |
+| `certificate.summary.issuer` | string |  |  |
+| `certificate.summary.notAfter` | string |  |  |
+| `certificate.summary.notBefore` | string |  |  |
+| `certificate.summary.notYetValid` | boolean |  |  |
+| `certificate.summary.publicKey` | string |  |  |
+| `certificate.summary.selfIssued` | boolean |  |  |
+| `certificate.summary.serialHex` | string |  |  |
+| `certificate.summary.signatureAlgorithm` | string |  |  |
+| `certificate.summary.subject` | string |  |  |
+| `chain` | list |  |  |
+| `chain[].anchor` | string, or null |  |  |
+| `chain[].certificate` | object |  |  |
+| `chain[].certificate.fields` | object |  |  |
+| `chain[].certificate.fields.signatureAlgorithm` | object |  |  |
+| `chain[].certificate.fields.signatureAlgorithm.name` | string, or null |  |  |
+| `chain[].certificate.fields.signatureAlgorithm.oid` | string |  |  |
+| `chain[].certificate.fields.signatureAlgorithm.parameters` | string, or null |  |  |
+| `chain[].certificate.fields.signatureAlgorithmsAgree` | boolean |  |  |
+| `chain[].certificate.fields.signatureValue` | object |  |  |
+| `chain[].certificate.fields.signatureValue.hex` | string |  |  |
+| `chain[].certificate.fields.signatureValue.octets` | integer |  |  |
+| `chain[].certificate.fields.tbsCertificate` | object |  |  |
+| `chain[].certificate.fields.tbsCertificate.extensions` | list |  |  |
+| `chain[].certificate.fields.tbsCertificate.extensions[].critical` | boolean |  |  |
+| `chain[].certificate.fields.tbsCertificate.extensions[].label` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.extensions[].name` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.extensions[].oid` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.extensions[].parseError` | string, or null |  |  |
+| `chain[].certificate.fields.tbsCertificate.extensions[].text` | string, or null |  |  |
+| `chain[].certificate.fields.tbsCertificate.extensions[].value` | any JSON |  | An X.509 extension's decoded value, on a certificate that may be anybody's: its shape is that extension's ASN.1 module's. An X.509 extension's decoded value, on a certificate that may be anybody's: its shape is that extension's ASN.1 module's. |
+| `chain[].certificate.fields.tbsCertificate.issuer` | object |  |  |
+| `chain[].certificate.fields.tbsCertificate.issuer.attributes` | list |  |  |
+| `chain[].certificate.fields.tbsCertificate.issuer.attributes[].label` | object |  | Nested deeper than this page draws. |
+| `chain[].certificate.fields.tbsCertificate.issuer.attributes[].oid` | object |  | Nested deeper than this page draws. |
+| `chain[].certificate.fields.tbsCertificate.issuer.attributes[].short` | object |  | Nested deeper than this page draws. |
+| `chain[].certificate.fields.tbsCertificate.issuer.attributes[].value` | object |  | Nested deeper than this page draws. |
+| `chain[].certificate.fields.tbsCertificate.issuer.text` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.issuerUniqueID` | string, or null |  |  |
+| `chain[].certificate.fields.tbsCertificate.serialNumber` | object |  |  |
+| `chain[].certificate.fields.tbsCertificate.serialNumber.decimal` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.serialNumber.hex` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.serialNumber.octets` | number |  |  |
+| `chain[].certificate.fields.tbsCertificate.signature` | object |  |  |
+| `chain[].certificate.fields.tbsCertificate.signature.name` | string, or null |  |  |
+| `chain[].certificate.fields.tbsCertificate.signature.oid` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.signature.parameters` | string, or null |  |  |
+| `chain[].certificate.fields.tbsCertificate.subject` | object |  |  |
+| `chain[].certificate.fields.tbsCertificate.subject.attributes` | list |  |  |
+| `chain[].certificate.fields.tbsCertificate.subject.attributes[].label` | object |  | Nested deeper than this page draws. |
+| `chain[].certificate.fields.tbsCertificate.subject.attributes[].oid` | object |  | Nested deeper than this page draws. |
+| `chain[].certificate.fields.tbsCertificate.subject.attributes[].short` | object |  | Nested deeper than this page draws. |
+| `chain[].certificate.fields.tbsCertificate.subject.attributes[].value` | object |  | Nested deeper than this page draws. |
+| `chain[].certificate.fields.tbsCertificate.subject.text` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.subjectPublicKeyInfo` | object |  |  |
+| `chain[].certificate.fields.tbsCertificate.subjectPublicKeyInfo.algorithm` | object |  |  |
+| `chain[].certificate.fields.tbsCertificate.subjectPublicKeyInfo.algorithm.name` | string, or null |  |  |
+| `chain[].certificate.fields.tbsCertificate.subjectPublicKeyInfo.algorithm.oid` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.subjectPublicKeyInfo.algorithm.parameters` | string, or null |  |  |
+| `chain[].certificate.fields.tbsCertificate.subjectPublicKeyInfo.description` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.subjectPublicKeyInfo.key` | object |  |  |
+| `chain[].certificate.fields.tbsCertificate.subjectPublicKeyInfo.key.modulusBits` | integer |  |  |
+| `chain[].certificate.fields.tbsCertificate.subjectPublicKeyInfo.key.namedCurve` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.subjectPublicKeyInfo.key.publicExponent` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.subjectPublicKeyInfo.key.type` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.subjectPublicKeyInfo.publicKeyHex` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.subjectPublicKeyInfo.publicKeyOctets` | integer |  |  |
+| `chain[].certificate.fields.tbsCertificate.subjectPublicKeyInfo.spkiSha256` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.subjectUniqueID` | string, or null |  |  |
+| `chain[].certificate.fields.tbsCertificate.validity` | object |  |  |
+| `chain[].certificate.fields.tbsCertificate.validity.notAfter` | object |  |  |
+| `chain[].certificate.fields.tbsCertificate.validity.notAfter.iso` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.validity.notAfter.type` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.validity.notBefore` | object |  |  |
+| `chain[].certificate.fields.tbsCertificate.validity.notBefore.iso` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.validity.notBefore.type` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.version` | object |  |  |
+| `chain[].certificate.fields.tbsCertificate.version.encoded` | integer |  |  |
+| `chain[].certificate.fields.tbsCertificate.version.value` | integer |  |  |
+| `chain[].certificate.fingerprint` | string |  |  |
+| `chain[].certificate.fingerprints` | object |  |  |
+| `chain[].certificate.fingerprints.sha1` | string |  |  |
+| `chain[].certificate.fingerprints.sha256` | string |  |  |
+| `chain[].certificate.pem` | string |  |  |
+| `chain[].certificate.summary` | object |  |  |
+| `chain[].certificate.summary.ca` | boolean |  |  |
+| `chain[].certificate.summary.daysRemaining` | integer |  |  |
+| `chain[].certificate.summary.expired` | boolean |  |  |
+| `chain[].certificate.summary.extensionCount` | integer |  |  |
+| `chain[].certificate.summary.issuer` | string |  |  |
+| `chain[].certificate.summary.notAfter` | string |  |  |
+| `chain[].certificate.summary.notBefore` | string |  |  |
+| `chain[].certificate.summary.notYetValid` | boolean |  |  |
+| `chain[].certificate.summary.publicKey` | string |  |  |
+| `chain[].certificate.summary.selfIssued` | boolean |  |  |
+| `chain[].certificate.summary.serialHex` | string |  |  |
+| `chain[].certificate.summary.signatureAlgorithm` | string |  |  |
+| `chain[].certificate.summary.subject` | string |  |  |
+| `chain[].expired` | boolean |  |  |
+| `chain[].fingerprint` | string |  |  |
+| `chain[].issuer` | string |  |  |
+| `chain[].issuerMayCertify` | boolean, or null |  |  |
+| `chain[].notYetValid` | boolean |  |  |
+| `chain[].position` | integer |  |  |
+| `chain[].role` | string |  |  |
+| `chain[].signatureValid` | boolean, or null |  |  |
+| `chain[].signedBy` | string, or null |  |  |
+| `chain[].subject` | string |  |  |
+| `chainReason` | string, or null |  |  |
+| `chainStatus` | string |  |  |
+| `chainTrusted` | boolean |  |  |
+| `fingerprint` | string |  |  |
+| `ok` | boolean | yes |  |
+| `pqc` | object |  |  |
+| `pqc.algorithm` | string |  |  |
+| `pqc.family` | string |  |  |
+| `pqc.kind` | string |  |  |
+| `pqc.label` | string |  |  |
+| `pqc.standard` | string |  |  |
+| `realm` | string | yes |  |
+
+**400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**401**: No access token, or one that does not verify, has expired, was revoked, outlived its sign-on session, or came without its DPoP proof. `WWW-Authenticate` says which.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**403**: The token is for another audience or does not carry `account:manage`, or the access policy refused the person.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**404**: Your entry has no S/MIME certificate that can receive mail now.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**500**: The certificate could not be described.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
 
 ## GET /account-api/overview
 
@@ -12391,7 +12709,7 @@ Scope: `account:manage`.
 
 **Lists the caller's SSH user certificates**
 
-The OpenSSH user certificates issued to the caller's token subject that have not expired, newest first, revoked ones included and marked, and the two lifetimes this realm issues (`lifetimes`). Never a key.
+One page of the OpenSSH user certificates issued to the caller's token subject that have not expired, newest first, twenty a page (`sshPage`, `paging`), revoked ones included and marked, and the two lifetimes this realm issues (`lifetimes`). Never a key.
 
 Scope: `account:manage`, `ssh:certificate`.
 
@@ -12399,6 +12717,7 @@ Scope: `account:manage`, `ssh:certificate`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `sshPage` | query |  |  | Which page of `certificates`, newest first. Clamped to the last. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -12421,6 +12740,11 @@ Scope: `account:manage`, `ssh:certificate`.
 | `lifetimes` | object | yes | The longest lifetimes, in seconds, without and with hardware evidence (pki.sshSoftwareLifetimeSeconds, pki.sshHardwareLifetimeSeconds). |
 | `lifetimes.hardwareSeconds` | integer | yes |  |
 | `lifetimes.softwareSeconds` | integer | yes |  |
+| `paging` | object | yes | Which page of `certificates` this is. |
+| `paging.page` | integer |  |  |
+| `paging.pages` | integer |  |  |
+| `paging.per` | integer |  |  |
+| `paging.total` | integer |  |  |
 
 **401**: No valid DPoP-bound account access token.
 
@@ -12749,7 +13073,7 @@ Scope: `account:manage`, `ssh:certificate`.
 
 **Your hardware tokens**
 
-Each physical security key or smart card this realm recorded you as holding, from its attestation: its vendor, serial, model and form factor, whether it is active or was reported lost, and your credentials on it.
+Each physical security key or smart card this realm recorded you as holding, from its attestation: its vendor, serial, model and form factor, whether it is active or was reported lost, and your credentials on it. `tokens` is one page of twenty, newest first, moved by `tokensPage` and described by `tokensPaging`. `tokenChoices` is every token that is not lost, for the escrow attach menu.
 
 The door of the portal's `GET /portal/tokens`.
 
@@ -12759,6 +13083,7 @@ Scope: `account:manage`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `tokensPage` | query |  |  | Which page of `tokens`, newest first. Clamped to the last. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -12800,7 +13125,12 @@ Scope: `account:manage`.
 | `recovered.chainPem[]` | string |  |  |
 | `recovered.privateKeyPem` | string | yes | The escrowed private key, PEM. Sent with Cache-Control: no-store; keep it as you would the card. |
 | `recovered.serialHex` | string | yes |  |
-| `tokens` | list | yes | Every token the caller holds or has a credential on, newest first. |
+| `tokenChoices` | list | yes | Every token that is not lost, for the escrow attach menu, which is drawn whole. Only what an option shows. |
+| `tokenChoices[].key` | string | yes | The token's register key, `<vendor>/<serial>`. |
+| `tokenChoices[].model` | string | yes |  |
+| `tokenChoices[].serial` | string | yes | The serial its attestation named. |
+| `tokenChoices[].vendor` | string | yes |  |
+| `tokens` | list | yes | One page of the tokens the caller holds or has a credential on, newest first, twenty a page (`tokensPage`). |
 | `tokens[].attested` | boolean | yes | Whether attestation evidence is recorded for it (always, today: a serial is recorded only from attestation). |
 | `tokens[].credentials` | list | yes | The caller's own credentials on it. |
 | `tokens[].credentials[].addedAt` | string | yes | When it was recorded on the token, ISO 8601. |
@@ -12816,6 +13146,11 @@ Scope: `account:manage`.
 | `tokens[].serial` | string | yes | The serial its attestation named. |
 | `tokens[].status` | string | yes | `active` or `lost`. |
 | `tokens[].vendor` | string | yes |  |
+| `tokensPaging` | object | yes | Which page of `tokens` this is. |
+| `tokensPaging.page` | integer |  |  |
+| `tokensPaging.pages` | integer |  |  |
+| `tokensPaging.per` | integer |  |  |
+| `tokensPaging.total` | integer |  |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
@@ -12946,7 +13281,12 @@ Scope: `account:manage`.
 | `(shape 1).view.recovered.chainPem[]` | string |  |  |
 | `(shape 1).view.recovered.privateKeyPem` | string | yes | The escrowed private key, PEM. Sent with Cache-Control: no-store; keep it as you would the card. |
 | `(shape 1).view.recovered.serialHex` | string | yes |  |
-| `(shape 1).view.tokens` | list | yes | Every token the caller holds or has a credential on, newest first. |
+| `(shape 1).view.tokenChoices` | list | yes | Every token that is not lost, for the escrow attach menu, which is drawn whole. Only what an option shows. |
+| `(shape 1).view.tokenChoices[].key` | string | yes | The token's register key, `<vendor>/<serial>`. |
+| `(shape 1).view.tokenChoices[].model` | string | yes |  |
+| `(shape 1).view.tokenChoices[].serial` | string | yes | The serial its attestation named. |
+| `(shape 1).view.tokenChoices[].vendor` | string | yes |  |
+| `(shape 1).view.tokens` | list | yes | One page of the tokens the caller holds or has a credential on, newest first, twenty a page (`tokensPage`). |
 | `(shape 1).view.tokens[].attested` | boolean | yes | Whether attestation evidence is recorded for it (always, today: a serial is recorded only from attestation). |
 | `(shape 1).view.tokens[].credentials` | list | yes | The caller's own credentials on it. |
 | `(shape 1).view.tokens[].credentials[].addedAt` | string | yes | When it was recorded on the token, ISO 8601. |
@@ -12962,6 +13302,11 @@ Scope: `account:manage`.
 | `(shape 1).view.tokens[].serial` | string | yes | The serial its attestation named. |
 | `(shape 1).view.tokens[].status` | string | yes | `active` or `lost`. |
 | `(shape 1).view.tokens[].vendor` | string | yes |  |
+| `(shape 1).view.tokensPaging` | object | yes | Which page of `tokens` this is. |
+| `(shape 1).view.tokensPaging.page` | integer |  |  |
+| `(shape 1).view.tokensPaging.pages` | integer |  |  |
+| `(shape 1).view.tokensPaging.per` | integer |  |  |
+| `(shape 1).view.tokensPaging.total` | integer |  |  |
 | `(shape 2)` | object |  |  |
 | `(shape 2).ok` | boolean | yes |  |
 | `(shape 2).stepUp` | object | yes |  |
@@ -13012,7 +13357,12 @@ Scope: `account:manage`.
 | `view.recovered.chainPem[]` | string |  |  |
 | `view.recovered.privateKeyPem` | string | yes | The escrowed private key, PEM. Sent with Cache-Control: no-store; keep it as you would the card. |
 | `view.recovered.serialHex` | string | yes |  |
-| `view.tokens` | list | yes | Every token the caller holds or has a credential on, newest first. |
+| `view.tokenChoices` | list | yes | Every token that is not lost, for the escrow attach menu, which is drawn whole. Only what an option shows. |
+| `view.tokenChoices[].key` | string | yes | The token's register key, `<vendor>/<serial>`. |
+| `view.tokenChoices[].model` | string | yes |  |
+| `view.tokenChoices[].serial` | string | yes | The serial its attestation named. |
+| `view.tokenChoices[].vendor` | string | yes |  |
+| `view.tokens` | list | yes | One page of the tokens the caller holds or has a credential on, newest first, twenty a page (`tokensPage`). |
 | `view.tokens[].attested` | boolean | yes | Whether attestation evidence is recorded for it (always, today: a serial is recorded only from attestation). |
 | `view.tokens[].credentials` | list | yes | The caller's own credentials on it. |
 | `view.tokens[].credentials[].addedAt` | string | yes | When it was recorded on the token, ISO 8601. |
@@ -13028,6 +13378,11 @@ Scope: `account:manage`.
 | `view.tokens[].serial` | string | yes | The serial its attestation named. |
 | `view.tokens[].status` | string | yes | `active` or `lost`. |
 | `view.tokens[].vendor` | string | yes |  |
+| `view.tokensPaging` | object | yes | Which page of `tokens` this is. |
+| `view.tokensPaging.page` | integer |  |  |
+| `view.tokensPaging.pages` | integer |  |  |
+| `view.tokensPaging.per` | integer |  |  |
+| `view.tokensPaging.total` | integer |  |  |
 
 **401**: No access token, or one that does not verify, has expired, was revoked, outlived its sign-on session, or came without its DPoP proof. `WWW-Authenticate` says which.
 
@@ -13108,7 +13463,12 @@ Scope: `account:manage`.
 | `view.recovered.chainPem[]` | string |  |  |
 | `view.recovered.privateKeyPem` | string | yes | The escrowed private key, PEM. Sent with Cache-Control: no-store; keep it as you would the card. |
 | `view.recovered.serialHex` | string | yes |  |
-| `view.tokens` | list | yes | Every token the caller holds or has a credential on, newest first. |
+| `view.tokenChoices` | list | yes | Every token that is not lost, for the escrow attach menu, which is drawn whole. Only what an option shows. |
+| `view.tokenChoices[].key` | string | yes | The token's register key, `<vendor>/<serial>`. |
+| `view.tokenChoices[].model` | string | yes |  |
+| `view.tokenChoices[].serial` | string | yes | The serial its attestation named. |
+| `view.tokenChoices[].vendor` | string | yes |  |
+| `view.tokens` | list | yes | One page of the tokens the caller holds or has a credential on, newest first, twenty a page (`tokensPage`). |
 | `view.tokens[].attested` | boolean | yes | Whether attestation evidence is recorded for it (always, today: a serial is recorded only from attestation). |
 | `view.tokens[].credentials` | list | yes | The caller's own credentials on it. |
 | `view.tokens[].credentials[].addedAt` | string | yes | When it was recorded on the token, ISO 8601. |
@@ -13124,6 +13484,11 @@ Scope: `account:manage`.
 | `view.tokens[].serial` | string | yes | The serial its attestation named. |
 | `view.tokens[].status` | string | yes | `active` or `lost`. |
 | `view.tokens[].vendor` | string | yes |  |
+| `view.tokensPaging` | object | yes | Which page of `tokens` this is. |
+| `view.tokensPaging.page` | integer |  |  |
+| `view.tokensPaging.pages` | integer |  |  |
+| `view.tokensPaging.per` | integer |  |  |
+| `view.tokensPaging.total` | integer |  |  |
 
 **409**: The token was already reported lost, or the person already holds as many certificates as the realm allows.
 
@@ -13168,7 +13533,12 @@ Scope: `account:manage`.
 | `view.recovered.chainPem[]` | string |  |  |
 | `view.recovered.privateKeyPem` | string | yes | The escrowed private key, PEM. Sent with Cache-Control: no-store; keep it as you would the card. |
 | `view.recovered.serialHex` | string | yes |  |
-| `view.tokens` | list | yes | Every token the caller holds or has a credential on, newest first. |
+| `view.tokenChoices` | list | yes | Every token that is not lost, for the escrow attach menu, which is drawn whole. Only what an option shows. |
+| `view.tokenChoices[].key` | string | yes | The token's register key, `<vendor>/<serial>`. |
+| `view.tokenChoices[].model` | string | yes |  |
+| `view.tokenChoices[].serial` | string | yes | The serial its attestation named. |
+| `view.tokenChoices[].vendor` | string | yes |  |
+| `view.tokens` | list | yes | One page of the tokens the caller holds or has a credential on, newest first, twenty a page (`tokensPage`). |
 | `view.tokens[].attested` | boolean | yes | Whether attestation evidence is recorded for it (always, today: a serial is recorded only from attestation). |
 | `view.tokens[].credentials` | list | yes | The caller's own credentials on it. |
 | `view.tokens[].credentials[].addedAt` | string | yes | When it was recorded on the token, ISO 8601. |
@@ -13184,6 +13554,11 @@ Scope: `account:manage`.
 | `view.tokens[].serial` | string | yes | The serial its attestation named. |
 | `view.tokens[].status` | string | yes | `active` or `lost`. |
 | `view.tokens[].vendor` | string | yes |  |
+| `view.tokensPaging` | object | yes | Which page of `tokens` this is. |
+| `view.tokensPaging.page` | integer |  |  |
+| `view.tokensPaging.pages` | integer |  |  |
+| `view.tokensPaging.per` | integer |  |  |
+| `view.tokensPaging.total` | integer |  |  |
 
 **503**: The certificate could not be issued or recorded, or an escrowed key could not be opened.
 
@@ -13228,7 +13603,12 @@ Scope: `account:manage`.
 | `view.recovered.chainPem[]` | string |  |  |
 | `view.recovered.privateKeyPem` | string | yes | The escrowed private key, PEM. Sent with Cache-Control: no-store; keep it as you would the card. |
 | `view.recovered.serialHex` | string | yes |  |
-| `view.tokens` | list | yes | Every token the caller holds or has a credential on, newest first. |
+| `view.tokenChoices` | list | yes | Every token that is not lost, for the escrow attach menu, which is drawn whole. Only what an option shows. |
+| `view.tokenChoices[].key` | string | yes | The token's register key, `<vendor>/<serial>`. |
+| `view.tokenChoices[].model` | string | yes |  |
+| `view.tokenChoices[].serial` | string | yes | The serial its attestation named. |
+| `view.tokenChoices[].vendor` | string | yes |  |
+| `view.tokens` | list | yes | One page of the tokens the caller holds or has a credential on, newest first, twenty a page (`tokensPage`). |
 | `view.tokens[].attested` | boolean | yes | Whether attestation evidence is recorded for it (always, today: a serial is recorded only from attestation). |
 | `view.tokens[].credentials` | list | yes | The caller's own credentials on it. |
 | `view.tokens[].credentials[].addedAt` | string | yes | When it was recorded on the token, ISO 8601. |
@@ -13244,6 +13624,11 @@ Scope: `account:manage`.
 | `view.tokens[].serial` | string | yes | The serial its attestation named. |
 | `view.tokens[].status` | string | yes | `active` or `lost`. |
 | `view.tokens[].vendor` | string | yes |  |
+| `view.tokensPaging` | object | yes | Which page of `tokens` this is. |
+| `view.tokensPaging.page` | integer |  |  |
+| `view.tokensPaging.pages` | integer |  |  |
+| `view.tokensPaging.per` | integer |  |  |
+| `view.tokensPaging.total` | integer |  |  |
 
 ## GET /account-api/tokens-and-keys
 
@@ -13251,7 +13636,7 @@ Scope: `account:manage`.
 
 **Your tokens and keys**
 
-The view of `GET /account-api/tokens` (your hardware tokens, the PIV profiles and your escrowed keys), for the portal's Tokens and keys page (#2053), whose tabs also draw `GET /account-api/mfa`, `GET /account-api/openpgp` and `GET /account-api/ssh/certificates`.
+The view of `GET /account-api/tokens` (one page of your hardware tokens, the PIV profiles and your escrowed keys), for the portal's Tokens and keys page (#2053), whose tabs also draw `GET /account-api/mfa`, `GET /account-api/openpgp` and `GET /account-api/ssh/certificates`. `tokensPage` moves the hardware-token table.
 
 Scope: `account:manage`.
 
@@ -13259,6 +13644,7 @@ Scope: `account:manage`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `tokensPage` | query |  |  | Which page of `tokens`, newest first. Clamped to the last. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -13300,7 +13686,12 @@ Scope: `account:manage`.
 | `recovered.chainPem[]` | string |  |  |
 | `recovered.privateKeyPem` | string | yes | The escrowed private key, PEM. Sent with Cache-Control: no-store; keep it as you would the card. |
 | `recovered.serialHex` | string | yes |  |
-| `tokens` | list | yes | Every token the caller holds or has a credential on, newest first. |
+| `tokenChoices` | list | yes | Every token that is not lost, for the escrow attach menu, which is drawn whole. Only what an option shows. |
+| `tokenChoices[].key` | string | yes | The token's register key, `<vendor>/<serial>`. |
+| `tokenChoices[].model` | string | yes |  |
+| `tokenChoices[].serial` | string | yes | The serial its attestation named. |
+| `tokenChoices[].vendor` | string | yes |  |
+| `tokens` | list | yes | One page of the tokens the caller holds or has a credential on, newest first, twenty a page (`tokensPage`). |
 | `tokens[].attested` | boolean | yes | Whether attestation evidence is recorded for it (always, today: a serial is recorded only from attestation). |
 | `tokens[].credentials` | list | yes | The caller's own credentials on it. |
 | `tokens[].credentials[].addedAt` | string | yes | When it was recorded on the token, ISO 8601. |
@@ -13316,6 +13707,11 @@ Scope: `account:manage`.
 | `tokens[].serial` | string | yes | The serial its attestation named. |
 | `tokens[].status` | string | yes | `active` or `lost`. |
 | `tokens[].vendor` | string | yes |  |
+| `tokensPaging` | object | yes | Which page of `tokens` this is. |
+| `tokensPaging.page` | integer |  |  |
+| `tokensPaging.pages` | integer |  |  |
+| `tokensPaging.per` | integer |  |  |
+| `tokensPaging.total` | integer |  |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
@@ -13354,6 +13750,320 @@ Scope: `account:manage`.
 | `ok` | boolean |  |  |
 
 **403**: The token is for another audience or does not carry `account:manage`, or the access policy refused the person.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+## GET /account-api/tokens/certificate
+
+`getPivCertificate`
+
+**The details of one of your PIV certificates**
+
+The certificate details view the console draws (every field of the certificate, decoded, and the chain built over this realm's certificate authorities), for the PIV certificate on your own entry whose serial is `serial`. Nobody else's certificate is described.
+
+The door of the PIV tab's certificate links on `GET /portal/tokens-and-keys` (#2302).
+
+Scope: `account:manage`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `serial` | query | string | yes |  |
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
+| `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
+
+**200**: The answer.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `appearances` | list | yes |  |
+| `appearances[].label` | string |  |  |
+| `appearances[].where` | string |  |  |
+| `certificate` | object |  |  |
+| `certificate.fields` | object |  |  |
+| `certificate.fields.signatureAlgorithm` | object |  |  |
+| `certificate.fields.signatureAlgorithm.name` | string, or null |  |  |
+| `certificate.fields.signatureAlgorithm.oid` | string |  |  |
+| `certificate.fields.signatureAlgorithm.parameters` | string, or null |  |  |
+| `certificate.fields.signatureAlgorithmsAgree` | boolean |  |  |
+| `certificate.fields.signatureValue` | object |  |  |
+| `certificate.fields.signatureValue.hex` | string |  |  |
+| `certificate.fields.signatureValue.octets` | integer |  |  |
+| `certificate.fields.tbsCertificate` | object |  |  |
+| `certificate.fields.tbsCertificate.extensions` | list |  |  |
+| `certificate.fields.tbsCertificate.extensions[].critical` | boolean |  |  |
+| `certificate.fields.tbsCertificate.extensions[].label` | string |  |  |
+| `certificate.fields.tbsCertificate.extensions[].name` | string |  |  |
+| `certificate.fields.tbsCertificate.extensions[].oid` | string |  |  |
+| `certificate.fields.tbsCertificate.extensions[].parseError` | string, or null |  |  |
+| `certificate.fields.tbsCertificate.extensions[].text` | string, or null |  |  |
+| `certificate.fields.tbsCertificate.extensions[].value` | any JSON |  | An X.509 extension's decoded value, on a certificate that may be anybody's: its shape is that extension's ASN.1 module's. An X.509 extension's decoded value, on a certificate that may be anybody's: its shape is that extension's ASN.1 module's. |
+| `certificate.fields.tbsCertificate.issuer` | object |  |  |
+| `certificate.fields.tbsCertificate.issuer.attributes` | list |  |  |
+| `certificate.fields.tbsCertificate.issuer.attributes[].label` | string |  |  |
+| `certificate.fields.tbsCertificate.issuer.attributes[].oid` | string |  |  |
+| `certificate.fields.tbsCertificate.issuer.attributes[].short` | string |  |  |
+| `certificate.fields.tbsCertificate.issuer.attributes[].value` | string |  |  |
+| `certificate.fields.tbsCertificate.issuer.text` | string |  |  |
+| `certificate.fields.tbsCertificate.issuerUniqueID` | string, or null |  |  |
+| `certificate.fields.tbsCertificate.serialNumber` | object |  |  |
+| `certificate.fields.tbsCertificate.serialNumber.decimal` | string |  |  |
+| `certificate.fields.tbsCertificate.serialNumber.hex` | string |  |  |
+| `certificate.fields.tbsCertificate.serialNumber.octets` | number |  |  |
+| `certificate.fields.tbsCertificate.signature` | object |  |  |
+| `certificate.fields.tbsCertificate.signature.name` | string, or null |  |  |
+| `certificate.fields.tbsCertificate.signature.oid` | string |  |  |
+| `certificate.fields.tbsCertificate.signature.parameters` | string, or null |  |  |
+| `certificate.fields.tbsCertificate.subject` | object |  |  |
+| `certificate.fields.tbsCertificate.subject.attributes` | list |  |  |
+| `certificate.fields.tbsCertificate.subject.attributes[].label` | string |  |  |
+| `certificate.fields.tbsCertificate.subject.attributes[].oid` | string |  |  |
+| `certificate.fields.tbsCertificate.subject.attributes[].short` | string |  |  |
+| `certificate.fields.tbsCertificate.subject.attributes[].value` | string |  |  |
+| `certificate.fields.tbsCertificate.subject.text` | string |  |  |
+| `certificate.fields.tbsCertificate.subjectPublicKeyInfo` | object |  |  |
+| `certificate.fields.tbsCertificate.subjectPublicKeyInfo.algorithm` | object |  |  |
+| `certificate.fields.tbsCertificate.subjectPublicKeyInfo.algorithm.name` | string, or null |  |  |
+| `certificate.fields.tbsCertificate.subjectPublicKeyInfo.algorithm.oid` | string |  |  |
+| `certificate.fields.tbsCertificate.subjectPublicKeyInfo.algorithm.parameters` | string, or null |  |  |
+| `certificate.fields.tbsCertificate.subjectPublicKeyInfo.description` | string |  |  |
+| `certificate.fields.tbsCertificate.subjectPublicKeyInfo.key` | object |  |  |
+| `certificate.fields.tbsCertificate.subjectPublicKeyInfo.key.modulusBits` | integer |  |  |
+| `certificate.fields.tbsCertificate.subjectPublicKeyInfo.key.namedCurve` | string |  |  |
+| `certificate.fields.tbsCertificate.subjectPublicKeyInfo.key.publicExponent` | string |  |  |
+| `certificate.fields.tbsCertificate.subjectPublicKeyInfo.key.type` | string |  |  |
+| `certificate.fields.tbsCertificate.subjectPublicKeyInfo.publicKeyHex` | string |  |  |
+| `certificate.fields.tbsCertificate.subjectPublicKeyInfo.publicKeyOctets` | integer |  |  |
+| `certificate.fields.tbsCertificate.subjectPublicKeyInfo.spkiSha256` | string |  |  |
+| `certificate.fields.tbsCertificate.subjectUniqueID` | string, or null |  |  |
+| `certificate.fields.tbsCertificate.validity` | object |  |  |
+| `certificate.fields.tbsCertificate.validity.notAfter` | object |  |  |
+| `certificate.fields.tbsCertificate.validity.notAfter.iso` | string |  |  |
+| `certificate.fields.tbsCertificate.validity.notAfter.type` | string |  |  |
+| `certificate.fields.tbsCertificate.validity.notBefore` | object |  |  |
+| `certificate.fields.tbsCertificate.validity.notBefore.iso` | string |  |  |
+| `certificate.fields.tbsCertificate.validity.notBefore.type` | string |  |  |
+| `certificate.fields.tbsCertificate.version` | object |  |  |
+| `certificate.fields.tbsCertificate.version.encoded` | integer |  |  |
+| `certificate.fields.tbsCertificate.version.value` | integer |  |  |
+| `certificate.fingerprint` | string |  |  |
+| `certificate.fingerprints` | object |  |  |
+| `certificate.fingerprints.sha1` | string |  |  |
+| `certificate.fingerprints.sha256` | string |  |  |
+| `certificate.pem` | string |  |  |
+| `certificate.summary` | object |  |  |
+| `certificate.summary.ca` | boolean |  |  |
+| `certificate.summary.daysRemaining` | integer |  |  |
+| `certificate.summary.expired` | boolean |  |  |
+| `certificate.summary.extensionCount` | integer |  |  |
+| `certificate.summary.issuer` | string |  |  |
+| `certificate.summary.notAfter` | string |  |  |
+| `certificate.summary.notBefore` | string |  |  |
+| `certificate.summary.notYetValid` | boolean |  |  |
+| `certificate.summary.publicKey` | string |  |  |
+| `certificate.summary.selfIssued` | boolean |  |  |
+| `certificate.summary.serialHex` | string |  |  |
+| `certificate.summary.signatureAlgorithm` | string |  |  |
+| `certificate.summary.subject` | string |  |  |
+| `chain` | list |  |  |
+| `chain[].anchor` | string, or null |  |  |
+| `chain[].certificate` | object |  |  |
+| `chain[].certificate.fields` | object |  |  |
+| `chain[].certificate.fields.signatureAlgorithm` | object |  |  |
+| `chain[].certificate.fields.signatureAlgorithm.name` | string, or null |  |  |
+| `chain[].certificate.fields.signatureAlgorithm.oid` | string |  |  |
+| `chain[].certificate.fields.signatureAlgorithm.parameters` | string, or null |  |  |
+| `chain[].certificate.fields.signatureAlgorithmsAgree` | boolean |  |  |
+| `chain[].certificate.fields.signatureValue` | object |  |  |
+| `chain[].certificate.fields.signatureValue.hex` | string |  |  |
+| `chain[].certificate.fields.signatureValue.octets` | integer |  |  |
+| `chain[].certificate.fields.tbsCertificate` | object |  |  |
+| `chain[].certificate.fields.tbsCertificate.extensions` | list |  |  |
+| `chain[].certificate.fields.tbsCertificate.extensions[].critical` | boolean |  |  |
+| `chain[].certificate.fields.tbsCertificate.extensions[].label` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.extensions[].name` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.extensions[].oid` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.extensions[].parseError` | string, or null |  |  |
+| `chain[].certificate.fields.tbsCertificate.extensions[].text` | string, or null |  |  |
+| `chain[].certificate.fields.tbsCertificate.extensions[].value` | any JSON |  | An X.509 extension's decoded value, on a certificate that may be anybody's: its shape is that extension's ASN.1 module's. An X.509 extension's decoded value, on a certificate that may be anybody's: its shape is that extension's ASN.1 module's. |
+| `chain[].certificate.fields.tbsCertificate.issuer` | object |  |  |
+| `chain[].certificate.fields.tbsCertificate.issuer.attributes` | list |  |  |
+| `chain[].certificate.fields.tbsCertificate.issuer.attributes[].label` | object |  | Nested deeper than this page draws. |
+| `chain[].certificate.fields.tbsCertificate.issuer.attributes[].oid` | object |  | Nested deeper than this page draws. |
+| `chain[].certificate.fields.tbsCertificate.issuer.attributes[].short` | object |  | Nested deeper than this page draws. |
+| `chain[].certificate.fields.tbsCertificate.issuer.attributes[].value` | object |  | Nested deeper than this page draws. |
+| `chain[].certificate.fields.tbsCertificate.issuer.text` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.issuerUniqueID` | string, or null |  |  |
+| `chain[].certificate.fields.tbsCertificate.serialNumber` | object |  |  |
+| `chain[].certificate.fields.tbsCertificate.serialNumber.decimal` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.serialNumber.hex` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.serialNumber.octets` | number |  |  |
+| `chain[].certificate.fields.tbsCertificate.signature` | object |  |  |
+| `chain[].certificate.fields.tbsCertificate.signature.name` | string, or null |  |  |
+| `chain[].certificate.fields.tbsCertificate.signature.oid` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.signature.parameters` | string, or null |  |  |
+| `chain[].certificate.fields.tbsCertificate.subject` | object |  |  |
+| `chain[].certificate.fields.tbsCertificate.subject.attributes` | list |  |  |
+| `chain[].certificate.fields.tbsCertificate.subject.attributes[].label` | object |  | Nested deeper than this page draws. |
+| `chain[].certificate.fields.tbsCertificate.subject.attributes[].oid` | object |  | Nested deeper than this page draws. |
+| `chain[].certificate.fields.tbsCertificate.subject.attributes[].short` | object |  | Nested deeper than this page draws. |
+| `chain[].certificate.fields.tbsCertificate.subject.attributes[].value` | object |  | Nested deeper than this page draws. |
+| `chain[].certificate.fields.tbsCertificate.subject.text` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.subjectPublicKeyInfo` | object |  |  |
+| `chain[].certificate.fields.tbsCertificate.subjectPublicKeyInfo.algorithm` | object |  |  |
+| `chain[].certificate.fields.tbsCertificate.subjectPublicKeyInfo.algorithm.name` | string, or null |  |  |
+| `chain[].certificate.fields.tbsCertificate.subjectPublicKeyInfo.algorithm.oid` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.subjectPublicKeyInfo.algorithm.parameters` | string, or null |  |  |
+| `chain[].certificate.fields.tbsCertificate.subjectPublicKeyInfo.description` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.subjectPublicKeyInfo.key` | object |  |  |
+| `chain[].certificate.fields.tbsCertificate.subjectPublicKeyInfo.key.modulusBits` | integer |  |  |
+| `chain[].certificate.fields.tbsCertificate.subjectPublicKeyInfo.key.namedCurve` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.subjectPublicKeyInfo.key.publicExponent` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.subjectPublicKeyInfo.key.type` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.subjectPublicKeyInfo.publicKeyHex` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.subjectPublicKeyInfo.publicKeyOctets` | integer |  |  |
+| `chain[].certificate.fields.tbsCertificate.subjectPublicKeyInfo.spkiSha256` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.subjectUniqueID` | string, or null |  |  |
+| `chain[].certificate.fields.tbsCertificate.validity` | object |  |  |
+| `chain[].certificate.fields.tbsCertificate.validity.notAfter` | object |  |  |
+| `chain[].certificate.fields.tbsCertificate.validity.notAfter.iso` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.validity.notAfter.type` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.validity.notBefore` | object |  |  |
+| `chain[].certificate.fields.tbsCertificate.validity.notBefore.iso` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.validity.notBefore.type` | string |  |  |
+| `chain[].certificate.fields.tbsCertificate.version` | object |  |  |
+| `chain[].certificate.fields.tbsCertificate.version.encoded` | integer |  |  |
+| `chain[].certificate.fields.tbsCertificate.version.value` | integer |  |  |
+| `chain[].certificate.fingerprint` | string |  |  |
+| `chain[].certificate.fingerprints` | object |  |  |
+| `chain[].certificate.fingerprints.sha1` | string |  |  |
+| `chain[].certificate.fingerprints.sha256` | string |  |  |
+| `chain[].certificate.pem` | string |  |  |
+| `chain[].certificate.summary` | object |  |  |
+| `chain[].certificate.summary.ca` | boolean |  |  |
+| `chain[].certificate.summary.daysRemaining` | integer |  |  |
+| `chain[].certificate.summary.expired` | boolean |  |  |
+| `chain[].certificate.summary.extensionCount` | integer |  |  |
+| `chain[].certificate.summary.issuer` | string |  |  |
+| `chain[].certificate.summary.notAfter` | string |  |  |
+| `chain[].certificate.summary.notBefore` | string |  |  |
+| `chain[].certificate.summary.notYetValid` | boolean |  |  |
+| `chain[].certificate.summary.publicKey` | string |  |  |
+| `chain[].certificate.summary.selfIssued` | boolean |  |  |
+| `chain[].certificate.summary.serialHex` | string |  |  |
+| `chain[].certificate.summary.signatureAlgorithm` | string |  |  |
+| `chain[].certificate.summary.subject` | string |  |  |
+| `chain[].expired` | boolean |  |  |
+| `chain[].fingerprint` | string |  |  |
+| `chain[].issuer` | string |  |  |
+| `chain[].issuerMayCertify` | boolean, or null |  |  |
+| `chain[].notYetValid` | boolean |  |  |
+| `chain[].position` | integer |  |  |
+| `chain[].role` | string |  |  |
+| `chain[].signatureValid` | boolean, or null |  |  |
+| `chain[].signedBy` | string, or null |  |  |
+| `chain[].subject` | string |  |  |
+| `chainReason` | string, or null |  |  |
+| `chainStatus` | string |  |  |
+| `chainTrusted` | boolean |  |  |
+| `fingerprint` | string |  |  |
+| `ok` | boolean | yes |  |
+| `pqc` | object |  |  |
+| `pqc.algorithm` | string |  |  |
+| `pqc.family` | string |  |  |
+| `pqc.kind` | string |  |  |
+| `pqc.label` | string |  |  |
+| `pqc.standard` | string |  |  |
+| `realm` | string | yes |  |
+
+**400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**401**: No access token, or one that does not verify, has expired, was revoked, outlived its sign-on session, or came without its DPoP proof. `WWW-Authenticate` says which.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**403**: The token is for another audience or does not carry `account:manage`, or the access policy refused the person.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**404**: No PIV certificate on your entry has that serial.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**500**: The certificate could not be described.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|

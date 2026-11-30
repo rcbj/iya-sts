@@ -23,8 +23,10 @@
 //      (`expiring`); the trigger rows narrowing which.
 //   C. Not due: an ML-DSA-signed certificate; a classical EST CA; no PIV
 //      certificate; a revoked or expired one; a profile left out of
-//      `est.allowedProfiles`; a slot `pivSlots` leaves out; `rekey`; the
+//      `est.allowedProfiles`; a slot `pivSlots` leaves out; the
 //      block off (and the passkey switch does not turn it on).
+//      `rekey` asks a signature slot whose subject key is still
+//      classical (`classical-subject`) and does not ask slot 9d.
 //   D. Skipped, then due again after `pivSnoozeDays`; required past
 //      `pivGraceDays` from the first invitation, when Skip is refused.
 //   E. The act: a slot the step does not ask for (STS-AUTHN-0620); a
@@ -292,8 +294,18 @@ async function run(t) {
   t.equal(slotsOf(w, 'ana'), '9c:expiring',
     'a slot pivSlots leaves out is not looked at');
   w.profile.pivSlots = '9a,9c,9d,9e';
+  w.add('eve', { serialHex: 'e1', profile: 'piv-key-management',
+                 notAfter: far, certificatePem: pems.classical });
+  w.add('eve', { serialHex: 'e2', profile: 'piv-card-auth', notAfter: far,
+                 certificatePem: pems.classical });
   w.profile.pivTarget = 'rekey';
-  t.equal(slotsOf(w, 'ana'), '', 'rekey asks nobody');
+  t.equal(slotsOf(w, 'ana'), '9a:classical-subject',
+    'rekey asks for a signature slot whose subject key is still classical, ' +
+    'and not for one that is already ML-DSA');
+  t.equal(slotsOf(w, 'eve'), '9e:classical-subject',
+    'rekey asks a card-authentication slot and not the key-management slot');
+  t.equal((w.postLogin.dueFor('ana') || {}).method, 'rekey',
+    'the due is a rekey');
   w.profile.pivTarget = 'reissue';
   w.profile.pivEnabled = false;
   w.profile.enabled = true;

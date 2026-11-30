@@ -4883,8 +4883,19 @@ op `actOnDevices`(`requestBody/content/application~1json/schema`: {
   @js(#{`description`:"Whether piv-key-management keys may be escrowed (piv.keyEscrow)."}) `keyEscrow`: boolean
 }
 
+// The escrow attach menu's option. The menu is drawn whole (#313): a
+// `<select>` is chosen from, so it is not the paged table.
+@hoisted model HardwareTokenChoice {
+  @js(#{`description`:"The token's register key, `<vendor>/<serial>`."}) `key`: string;
+  `vendor`: string;
+  @js(#{`description`:"The serial its attestation named."}) `serial`: string;
+  `model`: string
+}
+
 @hoisted model HardwareTokensPortalView {
-  @js(#{`description`:"Every token the caller holds or has a credential on, newest first."}) `tokens`: (HardwareTokenPortalRow)[];
+  @js(#{`description`:"One page of the tokens the caller holds or has a credential on, newest first, twenty a page (`tokensPage`)."}) `tokens`: (HardwareTokenPortalRow)[];
+  @js(#{`description`:"Which page of `tokens` this is."}) `tokensPaging`: WithPagePagesPerEtc4;
+  @js(#{`description`:"Every token that is not lost, for the escrow attach menu, which is drawn whole. Only what an option shows."}) `tokenChoices`: (HardwareTokenChoice)[];
   @js(#{`description`:"The caller's escrowed piv-key-management certificates (#1955 P2), newest first; never a key."}) `escrowed`: (PivEscrowedPortalRow)[];
   @js(#{`description`:"The certificates issued to the caller under a PIV profile (#2299), newest first; never a key."}) `pivCertificates`: (PivCertificatePortalRow)[];
   @js(#{`description`:"What the PIV enrolment form may issue here."}) `piv`: PivPortalRules;
@@ -4900,6 +4911,34 @@ op `actOnDevices`(`requestBody/content/application~1json/schema`: {
   @js(#{`description`:"When it expires, ISO 8601."}) `notAfter`: string;
   @js(#{`description`:"When it was issued, ISO 8601."}) `issuedAt`: string;
   @js(#{`description`:"valid, revoked or expired."}) `status`: string
+}
+
+// One of the person's PIV certificates, as the console's certificate details
+// dialog draws one (#2302): `CertificateViews.ownDetailsView()`.
+@hoisted model PivCertificateDetails {
+  `ok`: boolean;
+  `realm`: string;
+  `appearances`: (WithLabelWhere)[];
+  `pqc`?: NullableObject38;
+  `fingerprint`?: string;
+  `certificate`?: `WithFingerprintPemSummary`;
+  `chain`?: ({
+    `position`?: integer;
+    `fingerprint`?: string;
+    `subject`?: string;
+    `issuer`?: string;
+    `role`?: string;
+    `signatureValid`?: NullableBoolean;
+    `signedBy`?: NullableString;
+    `expired`?: boolean;
+    `notYetValid`?: boolean;
+    `issuerMayCertify`?: NullableBoolean;
+    `anchor`?: NullableString;
+    `certificate`?: `WithFingerprintPemSummary`
+  })[];
+  `chainStatus`?: string;
+  `chainReason`?: NullableString;
+  `chainTrusted`?: boolean
 }
 
 @hoisted model PivIssuedPortal {
@@ -4924,9 +4963,16 @@ op `actOnDevices`(`requestBody/content/application~1json/schema`: {
     `operationId`:"getTokens",
     `tags`:#["Devices"],
     `summary`:"Your hardware tokens",
-    `description`:"Each physical security key or smart card this realm recorded you as holding, from its attestation: its vendor, serial, model and form factor, whether it is active or was reported lost, and your credentials on it.\n\nThe door of the portal's `GET /portal/tokens`.",
+    `description`:"Each physical security key or smart card this realm recorded you as holding, from its attestation: its vendor, serial, model and form factor, whether it is active or was reported lost, and your credentials on it. `tokens` is one page of twenty, newest first, moved by `tokensPage` and described by `tokensPaging`. `tokenChoices` is every token that is not lost, for the escrow attach menu.\n\nThe door of the portal's `GET /portal/tokens`.",
     `parameters`:#[
-
+      #{
+        `name`:"tokensPage",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"Which page of `tokens`, newest first. Clamped to the last.",
+        `example`:1
+      }
     ],
     `responses`:#{
       `200`:#{
@@ -4954,7 +5000,8 @@ op `actOnDevices`(`requestBody/content/application~1json/schema`: {
     `x-access`:"person",
     `x-mirrors`:"GET /portal/tokens"
   })
-op `getTokens`(`responses/200/content/application~1json/schema`: HardwareTokensPortalView,
+op `getTokens`(@js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`type`:"integer",`minimum`:1,`maximum`:100000}]}}) `parameters/0/schema`: unknown,
+  `responses/200/content/application~1json/schema`: HardwareTokensPortalView,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
@@ -4975,9 +5022,16 @@ op `getTokens`(`responses/200/content/application~1json/schema`: HardwareTokensP
     `operationId`:"getTokensAndKeys",
     `tags`:#["Devices"],
     `summary`:"Your tokens and keys",
-    `description`:"The view of `GET /account-api/tokens` (your hardware tokens, the PIV profiles and your escrowed keys), for the portal's Tokens and keys page (#2053), whose tabs also draw `GET /account-api/mfa`, `GET /account-api/openpgp` and `GET /account-api/ssh/certificates`.",
+    `description`:"The view of `GET /account-api/tokens` (one page of your hardware tokens, the PIV profiles and your escrowed keys), for the portal's Tokens and keys page (#2053), whose tabs also draw `GET /account-api/mfa`, `GET /account-api/openpgp` and `GET /account-api/ssh/certificates`. `tokensPage` moves the hardware-token table.",
     `parameters`:#[
-
+      #{
+        `name`:"tokensPage",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"Which page of `tokens`, newest first. Clamped to the last.",
+        `example`:1
+      }
     ],
     `responses`:#{
       `200`:#{
@@ -5005,7 +5059,8 @@ op `getTokens`(`responses/200/content/application~1json/schema`: HardwareTokensP
     `x-access`:"person",
     `x-mirrors`:"GET /portal/tokens-and-keys"
   })
-op `getTokensAndKeys`(`responses/200/content/application~1json/schema`: HardwareTokensPortalView,
+op `getTokensAndKeys`(@js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`type`:"integer",`minimum`:1,`maximum`:100000}]}}) `parameters/0/schema`: unknown,
+  `responses/200/content/application~1json/schema`: HardwareTokensPortalView,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
@@ -5127,6 +5182,76 @@ op `actOnTokens`(`requestBody/content/application~1json/schema`: {
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
 
+@endpoint("/account-api/tokens/certificate",
+  "get",
+  #{
+    `operationId`:"getPivCertificate",
+    `tags`:#["Devices"],
+    `summary`:"The details of one of your PIV certificates",
+    `description`:"The certificate details view the console draws (every field of the certificate, decoded, and the chain built over this realm's certificate authorities), for the PIV certificate on your own entry whose serial is `serial`. Nobody else's certificate is described.\n\nThe door of the PIV tab's certificate links on `GET /portal/tokens-and-keys` (#2302).",
+    `parameters`:#[
+      #{
+        `name`:"serial",
+        `in`:"query",
+        `required`:true,
+        `schema`:null,
+        `example`:"602f8306692a853b64ffeaf6658ffb5d"
+      }
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request did not validate, or was refused: `{ ok: false, errors: [...] }`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No access token, or one that does not verify, has expired, was revoked, outlived its sign-on session, or came without its DPoP proof. `WWW-Authenticate` says which.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The token is for another audience or does not carry `account:manage`, or the access policy refused the person.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No PIV certificate on your entry has that serial.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `500`:#{
+        `description`:"The certificate could not be described.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person"
+  })
+op `getPivCertificate`(@js(#{`pattern`:"^[0-9a-fA-F:]{1,128}$"}) `parameters/0/schema`: string,
+  `responses/200/content/application~1json/schema`: PivCertificateDetails,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/500/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+
 // #1955 P3: SSH user certificates are Account API operations, not a portal
 // page. The caller's token subject owns every issued serial.
 @hoisted model SshUserCertificateAnswer {
@@ -5159,8 +5284,17 @@ op `actOnTokens`(`requestBody/content/application~1json/schema`: {
     `operationId`:"listSshCertificates",
     `tags`:#[ "SSH" ],
     `summary`:"Lists the caller's SSH user certificates",
-    `description`:"The OpenSSH user certificates issued to the caller's token subject that have not expired, newest first, revoked ones included and marked, and the two lifetimes this realm issues (`lifetimes`). Never a key.",
-    `parameters`:#[ ],
+    `description`:"One page of the OpenSSH user certificates issued to the caller's token subject that have not expired, newest first, twenty a page (`sshPage`, `paging`), revoked ones included and marked, and the two lifetimes this realm issues (`lifetimes`). Never a key.",
+    `parameters`:#[
+      #{
+        `name`:"sshPage",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"Which page of `certificates`, newest first. Clamped to the last.",
+        `example`:1
+      }
+    ],
     `responses`:#{
       `200`:#{
         `description`:"The certificates.",
@@ -5186,9 +5320,10 @@ op `actOnTokens`(`requestBody/content/application~1json/schema`: {
     `security`:#[#{`portal`:#["account:manage"]},#{`portal`:#["ssh:certificate"]}],
     `x-access`:"person"
   })
-op `listSshCertificates`(
+op `listSshCertificates`(@js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`type`:"integer",`minimum`:1,`maximum`:100000}]}}) `parameters/0/schema`: unknown,
   `responses/200/content/application~1json/schema`: {
     `certificates`: (SshUserCertificateRow)[];
+    @js(#{`description`:"Which page of `certificates` this is."}) `paging`: WithPagePagesPerEtc4;
     @js(#{`description`:"The longest lifetimes, in seconds, without and with hardware evidence (pki.sshSoftwareLifetimeSeconds, pki.sshHardwareLifetimeSeconds)."}) `lifetimes`: { `softwareSeconds`: integer; `hardwareSeconds`: integer }
   },
   @js(#{`description`:"A refusal or a failure, in English. No error code is ever in it."})
@@ -5402,6 +5537,69 @@ op `getOpenPgp`(`responses/200/content/application~1json/schema`: OpenPgpPortalV
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+
+@endpoint("/account-api/openpgp/certificate",
+  "get",
+  #{
+    `operationId`:"getSmimeCertificate",
+    `tags`:#["Devices"],
+    `summary`:"The details of your S/MIME certificate",
+    `description`:"The certificate details view the console draws (every field of the certificate, decoded, and the chain built over this realm's certificate authorities), for the S/MIME certificate on your own entry that can receive mail now. Nobody else's certificate is described.\n\nThe door of the S/MIME certificate link on the OpenPGP tab of `GET /portal/tokens-and-keys`.",
+    `parameters`:#[
+
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request did not validate, or was refused: `{ ok: false, errors: [...] }`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No access token, or one that does not verify, has expired, was revoked, outlived its sign-on session, or came without its DPoP proof. `WWW-Authenticate` says which.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The token is for another audience or does not carry `account:manage`, or the access policy refused the person.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"Your entry has no S/MIME certificate that can receive mail now.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `500`:#{
+        `description`:"The certificate could not be described.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person"
+  })
+op `getSmimeCertificate`(`responses/200/content/application~1json/schema`: PivCertificateDetails,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/500/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;

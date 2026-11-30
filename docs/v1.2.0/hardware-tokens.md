@@ -24,10 +24,10 @@ its vendor and serial number. The record holds:
 **Moving a token's credentials to post-quantum algorithms** is a
 [post-login activity](post-login-activities.md): the passkeys
 (`pqc-passkey-migration`), and the mail-encryption key (an OpenPGP key or an
-S/MIME certificate, `pqc-mail-encryption`). An OpenPGP card cannot hold an
-RFC 9980 key yet, so the post-quantum OpenPGP key is kept in software and is
-not recorded on a token here; the card's own key keeps working for signing
-elsewhere.
+S/MIME certificate, `pqc-mail-encryption`). Recording that an OpenPGP
+signature was made on a card has no draft, so a key that activity
+registers is not marked hardware-bound and is not recorded on a token
+here; the card's own key keeps working for signing elsewhere.
 
 The register is a sibling of the [device register](devices.md), not part of
 it. A device there is the computer or phone a person signs in *from*, and a
@@ -144,8 +144,9 @@ under that serial.
   [PKI](pki.md#openssh-user-certificates)). The page draws from
   `GET /account-api/tokens-and-keys` and asks `GET /account-api/mfa`,
   `GET /account-api/openpgp` and `GET /account-api/ssh/certificates` for
-  the other tabs. `/portal/tokens` opens the Hardware tokens tab, and
-  `/portal/openpgp` opens the OpenPGP and S/MIME tab.
+  the other tabs. The hardware-token table and the SSH user certificate
+  table are twenty to a page. `/portal/tokens` opens the Hardware tokens
+  tab, and `/portal/openpgp` opens the OpenPGP and S/MIME tab.
 - **Administrators** see the realm's tokens under **Directory → Hardware
   tokens** (`/admin/hardware-tokens`). The list can be filtered by status
   and searched by serial or by person. Where the store is read on demand,

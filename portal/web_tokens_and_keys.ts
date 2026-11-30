@@ -80,41 +80,97 @@ class TokensAndKeysPages {
   }
 
   /**
+   * A download of text the service just showed, as the PIV certificate's
+   * is, but an OpenSSH certificate is a line of text rather than PEM.
+   *
+   * @param id - the link's id
+   * @param filename - the name the browser saves
+   * @param text - the text
+   * @param label - the link's HTML label
+   * @returns the HTML
+   */
+  static textDownload(id: string, filename: string, text: string,
+                      label: string): string {
+    return '<p><a class="btn" id="' + id + '" download="' + filename +
+      '" href="data:text/plain;charset=utf-8,' +
+      kit.esc(encodeURIComponent(String(text || ''))) + '">' + label +
+      '</a></p>';
+  }
+
+  /**
+   * The row a serial's dialog draws, escaped for an attribute. The list
+   * does not carry the OpenSSH line, and the dialog does not ask for it.
+   *
+   * @param one - one certificate from the list
+   * @returns the attribute value
+   */
+  static sshCertAttr(one: Json): string {
+    return kit.esc(JSON.stringify({
+      serialHex: String(one.serialHex || ''),
+      keyType: String(one.keyType || ''),
+      keyFingerprint: String(one.keyFingerprint || ''),
+      principals: [].concat(one.principals || []),
+      issuedAt: String(one.issuedAt || ''),
+      notAfter: String(one.notAfter || ''),
+      authority: String(one.authority || ''),
+      hardwareBound: !!one.hardwareBound,
+      revoked: !!one.revoked,
+      revokedAt: String(one.revokedAt || '')
+    }));
+  }
+
+  /**
    * The SSH tab: what was just issued, the person's certificates with
    * Revoke, and the issue form.
    *
-   * @param v - `GET /account-api/ssh/certificates`' answer
+   * @param v - `GET /account-api/ssh/certificates`' answer; `certificates`
+   *   is one page and `paging` says which
    * @param answer - what the issue answered, once, or null
    * @param t - the translator
    * @param username - the person, the default principal
+   * @param ctx - the render context, for the pager; omitted, no pager
    * @returns the HTML
    */
-  static sshCards(v: Json, answer: Json, t: Json, username: string): string {
+  static sshCards(v: Json, answer: Json, t: Json, username: string,
+                  ctx?: Json): string {
     const refused = TokensAndKeysPages.refused(v, t);
     if (refused) {
       return refused;
     }
     const rows: Json[] = v.certificates || [];
     const limits = v.lifetimes || {};
+    const nav = ctx ? kit.pageNav(PATH, ctx.query, v.paging, 'sshPage', t,
+                                  false, 'tk-ssh') : '';
     const issued = answer && answer.certificate
       ? '<div class="card fresh" id="ssh-issued"><h2>' +
         t.html('portalTokens.tk.ssh.issuedHeading') + '</h2><p>' +
         t.html('portalTokens.tk.ssh.issuedWhat') + '</p>' +
+        TokensAndKeysPages.textDownload('ssh-issued-download',
+          'ssh-user-cert.pub', String(answer.certificate),
+          t.html('portalTokens.tk.ssh.save')) +
         '<textarea readonly rows="6" name="certificate">' +
         kit.esc(answer.certificate) + '</textarea>' +
         (answer.pqcCertificate
           ? '<p class="note">' + t.html('portalTokens.tk.ssh.pqcWhat') +
-            '</p><textarea readonly rows="6" name="pqc-certificate">' +
+            '</p>' + TokensAndKeysPages.textDownload(
+              'ssh-issued-pqc-download', 'ssh-user-cert-pqc.pub',
+              String(answer.pqcCertificate),
+              t.html('portalTokens.tk.ssh.savePqc')) +
+            '<textarea readonly rows="6" name="pqc-certificate">' +
             kit.esc(answer.pqcCertificate) + '</textarea>' : '') +
         '</div>'
       : '';
     const list = rows.length
-      ? '<table><tr><th>' + t.html('portalTokens.tk.ssh.serial') +
+      ? '<table class="sshcerts"><tr><th class="serial">' +
+        t.html('portalTokens.tk.ssh.serial') +
         '</th><th>' + t.html('portalTokens.tk.ssh.key') + '</th><th>' +
         t.html('portalTokens.tk.ssh.principals') + '</th><th>' +
         t.html('portalTokens.tk.ssh.expires') + '</th><th></th></tr>' +
         rows.map(function (one: Json): string {
-          return '<tr><td><code>' + kit.esc(one.serialHex) + '</code>' +
+          return '<tr><td class="serial"><a href="#tk-ssh" ' +
+            'class="piv-cert-open" data-ssh-cert="' +
+            TokensAndKeysPages.sshCertAttr(one) + '"><code>' +
+            kit.esc(one.serialHex) + '</code></a>' +
             (one.authority === 'ssh-mldsa-65' ? ' (ML-DSA)' : '') +
             '</td><td>' + kit.esc(one.keyType) + '<br><code>' +
             kit.esc(one.keyFingerprint) + '</code>' +
@@ -129,7 +185,7 @@ class TokensAndKeysPages {
                 kit.esc(one.serialHex) + '"><button type="submit" ' +
                 'class="danger">' + t.html('portalTokens.tk.ssh.revoke') +
                 '</button></form>') + '</td></tr>';
-        }).join('') + '</table>'
+        }).join('') + '</table>' + nav
       : '<p id="ssh-none">' + t.html('portalTokens.tk.ssh.none') + '</p>';
     return issued + '<div class="card" id="ssh"><h2>' +
       t.html('portalTokens.tk.ssh.heading') + '</h2><p class="sub">' +
@@ -141,9 +197,11 @@ class TokensAndKeysPages {
         hardware: String(limits.hardwareSeconds || '') }) + '</p>' +
       '<form method="post" action="' + SSH + '" data-array="principals" ' +
       'data-integer="lifetimeS">' +
-      '<label for="ssh-key">' + t.html('portalTokens.tk.ssh.publicKey') +
-      '</label><textarea id="ssh-key" name="publicKey" rows="3" required ' +
-      'spellcheck="false" placeholder="ssh-ed25519 AAAA..."></textarea>' +
+      TokensPages.pemField('ssh-key', 'publicKey', 'openssh-public',
+        t.html('portalTokens.tk.ssh.publicKey'), t, {
+          rows: 3, required: true, spellcheck: false,
+          placeholder: 'ssh-ed25519 AAAA...'
+        }) +
       '<div class="row"><label for="ssh-principals">' +
       t.html('portalTokens.tk.ssh.principalsLabel') + '</label>' +
       '<input type="text" id="ssh-principals" name="principals" required ' +
@@ -171,7 +229,7 @@ class TokensAndKeysPages {
     const pgp = v.openpgp || null;
     const me = (ctx.me && ctx.me.user && ctx.me.user.username) || '';
     const panels: Record<string, string> = {
-      'tk-hardware-tokens': TokensPages.heldCard(v, t),
+      'tk-hardware-tokens': TokensPages.heldCard(v, t, ctx),
       'tk-oath-tokens': TokensPages.claimCard(t) +
         (TokensAndKeysPages.refused(mfa, t) || MfaPages.hotpCard(mfa, t)),
       'tk-yubiotp': TokensAndKeysPages.refused(mfa, t) ||
@@ -179,7 +237,7 @@ class TokensAndKeysPages {
       'tk-piv': TokensPages.enrolCard(v, t) +
         TokensPages.certificatesCard(v, t) + TokensPages.escrowCard(v, t),
       'tk-ssh': TokensAndKeysPages.sshCards(v.ssh || null,
-                                            v.sshAnswer || null, t, me),
+                                            v.sshAnswer || null, t, me, ctx),
       'tk-openpgp': TokensAndKeysPages.refused(pgp, t) ||
         OpenPgpPages.render(pgp, ctx)
     };

@@ -64,20 +64,39 @@ class TokensPages {
   };
 
   /**
-   * A file chooser for one PEM box (#2294): the file is read and checked in
-   * the browser by `web_pem_file.ts` and put in the box only when it is a
-   * PEM `kind`; it has no name, so the form never sends it.
+   * The file types a chooser offers, by the kind of box.
+   *
+   * @param kind - what the box takes
+   * @returns the `accept` attribute
+   */
+  static acceptFor(kind: string): string {
+    if (kind === 'openssh-public') {
+      return '.pub,.txt';
+    }
+    if (kind === 'openpgp-public' || kind === 'openpgp-signed') {
+      return '.asc,.gpg,.txt';
+    }
+    if (kind === 'public-key') {
+      return '.pem,.pub,.txt';
+    }
+    return '.pem,.crt,.cer,.csr,.req,.txt';
+  }
+
+  /**
+   * A file chooser for one box (#2294): the file is read and checked in
+   * the browser by `web_pem_file.ts` and put in the box only when it is
+   * what `kind` takes; it has no name, so the form never sends it.
    *
    * @param box - the text box's id
-   * @param kind - `certificate` or `request`
+   * @param kind - what the box takes
    * @param t - the translator
    * @returns the HTML
    */
   static fileChooser(box: string, kind: string, t: Json): string {
     return '<span class="pem-file"><label class="file" for="' + box +
       '-file">' + t.html('portalTokens.piv.file') + '</label>' +
-      '<input type="file" id="' + box + '-file" ' +
-      'accept=".pem,.crt,.cer,.csr,.req,.txt" data-pem-file="' + box +
+      '<input type="file" id="' + box + '-file" accept="' +
+      TokensPages.acceptFor(kind) + '" data-pem-file="' + box +
       '" data-pem-kind="' + kind + '" data-pem-note="' + box +
       '-note"></span>';
   }
@@ -88,16 +107,29 @@ class TokensPages {
    *
    * @param box - the text box's id
    * @param name - the form field it sends
-   * @param kind - `certificate` or `request`
+   * @param kind - what the box takes
    * @param label - the box's label, already HTML
    * @param t - the translator
+   * @param opts - `rows`, `required`, `spellcheck`, `placeholder`
    * @returns the HTML
    */
   static pemField(box: string, name: string, kind: string, label: string,
-                  t: Json): string {
+                  t: Json, opts?: Json): string {
+    const o = opts || {};
+    let attrs = ' rows="' + String(o.rows || 6) + '"';
+    if (o.required) {
+      attrs += ' required';
+    }
+    if (o.spellcheck === false) {
+      attrs += ' spellcheck="false"';
+    }
+    if (o.placeholder) {
+      attrs += ' placeholder="' + kit.esc(String(o.placeholder)) + '"';
+    }
     return '<label for="' + box + '">' + label + '</label>' +
       '<div class="pem-row"><textarea id="' + box + '" name="' + name +
-      '" rows="6"></textarea>' + TokensPages.fileChooser(box, kind, t) +
+      '"' + attrs + '></textarea>' +
+      TokensPages.fileChooser(box, kind, t) +
       '</div><p class="note" id="' + box + '-note" role="status" ' +
       'aria-live="polite"></p>';
   }
@@ -137,9 +169,15 @@ class TokensPages {
         kit.esc(TokensPages.SLOTS[one] || '') + ')</option>';
     }).join('');
     return done + '<div class="card"><h2>' +
-      t.html('portalTokens.piv.heading') + '</h2><p class="sub">' +
+      t.html('portalTokens.piv.heading') + '</h2>' +
+      // THE HOW-TO FOLDS AWAY (#2302): the intro and the ykman commands in
+      // one <details>, shut by default, so the form is what the tab opens
+      // on; the note says the values are lower case on some systems.
+      '<details class="piv-howto"><summary>' +
+      t.html('portalTokens.piv.howTo') + '</summary><p class="sub">' +
       t.html('portalTokens.piv.intro') + '</p><pre>' +
-      t.html('portalTokens.piv.commands') + '</pre>' +
+      t.html('portalTokens.piv.commands') + '</pre><p class="note">' +
+      t.html('portalTokens.piv.commandsCase') + '</p></details>' +
       '<form method="post" action="' + PATH + '" id="piv-enrol">' +
       '<input type="hidden" name="action" value="enrol-piv">' +
       '<label for="piv-profile">' + t.html('portalTokens.piv.profile') +
@@ -173,9 +211,13 @@ class TokensPages {
     if (!rows.length && !recovered && !(view.piv && view.piv.keyEscrow)) {
       return '';
     }
-    const tokens: Json[] = (view.tokens || []).filter(function (one: Json) {
-      return one.status !== 'lost';
-    });
+    // THE ATTACH MENU IS DRAWN WHOLE (#313): a `<select>` is chosen from,
+    // so it is not the paged table. `tokenChoices` is every token that is
+    // not lost; a view from before that member falls back to `tokens`.
+    const tokens: Json[] = (view.tokenChoices || view.tokens || [])
+      .filter(function (one: Json) {
+        return one.status !== 'lost';
+      });
     const choose = tokens.map(function (one: Json): string {
       return '<option value="' + kit.esc(one.key) + '">' +
         kit.esc((one.model || one.vendor) + ' ' + one.serial) + '</option>';
@@ -239,10 +281,12 @@ class TokensPages {
     };
     const body = rows.map(function (one: Json): string {
       return '<tr' + (fresh && one.serialHex === fresh
-        ? ' class="fresh-row"' : '') + '><td>' +
+        ? ' class="fresh-row"' : '') + '><td class="slot">' +
         kit.esc(TokensPages.SLOTS[one.profile] || '') + '</td><td>' +
         kit.esc(one.profile) + (one.keyAlg ? ' (' + kit.esc(one.keyAlg) +
-        ')' : '') + '</td><td>' + kit.esc(one.subject) + '</td><td><code>' +
+        ')' : '') + '</td><td><a href="#tk-piv" class="piv-cert-open" ' +
+        'data-piv-cert="' + kit.esc(one.serialHex) + '">' +
+        kit.esc(one.subject) + '</a></td><td class="serial"><code>' +
         kit.esc(one.serialHex) + '</code></td><td>' +
         (one.notAfter ? t.date(one.notAfter) : '') + '</td><td>' +
         state(one) + '</td></tr>';
@@ -251,9 +295,10 @@ class TokensPages {
       t.html('portalTokens.piv.certs.heading') + '</h2><p class="sub">' +
       t.html('portalTokens.piv.certs.intro') + '</p>' +
       (rows.length
-        ? '<table><tr><th>' + t.html('portalTokens.piv.certs.slot') +
+        ? '<table class="pivcerts"><tr><th class="slot">' +
+          t.html('portalTokens.piv.certs.slot') +
           '</th><th>' + t.html('portalTokens.piv.profile') + '</th><th>' +
-          t.html('portalTokens.escrow.subject') + '</th><th>' +
+          t.html('portalTokens.escrow.subject') + '</th><th class="serial">' +
           t.html('portalTokens.col.serial') + '</th><th>' +
           t.html('portalTokens.escrow.expires') + '</th><th>' +
           t.html('portalTokens.col.status') + '</th></tr>' + body +
@@ -268,12 +313,16 @@ class TokensPages {
   /**
    * The person's tokens, each with "I lost this key".
    *
-   * @param view - the page's view
+   * @param view - the page's view; `tokens` is one page, `tokensPaging`
+   *   says which
    * @param t - the translator
+   * @param ctx - the render context, for the pager; omitted, no pager
    * @returns the HTML
    */
-  static heldCard(view: Json, t: Json): string {
+  static heldCard(view: Json, t: Json, ctx?: Json): string {
     const held: Json[] = view.tokens || [];
+    const nav = ctx ? kit.pageNav(kit.BASE + '/tokens-and-keys', ctx.query,
+      view.tokensPaging, 'tokensPage', t, false, 'tk-hardware-tokens') : '';
     const rows = held.map(function (one: Json): string {
       const lost = one.status === 'lost';
       return '<tr><td>' + kit.esc(one.model || one.vendor) + '</td><td>' +
@@ -296,7 +345,7 @@ class TokensPages {
           t.html('portalTokens.col.serial') + '</th><th>' +
           t.html('portalTokens.col.credentials') + '</th><th>' +
           t.html('portalTokens.col.status') + '</th><th></th></tr>' +
-          rows.join('') + '</table>' +
+          rows.join('') + '</table>' + nav +
           '<p class="note">' + t.html('portalTokens.lost.what') + '</p>'
         : '<p id="tokens-none">' + t.html('portalTokens.none') + '</p>') +
       '</div>';

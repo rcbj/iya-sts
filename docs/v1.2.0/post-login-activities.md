@@ -189,9 +189,9 @@ sign*, sign the text with their new key (`gpg --clearsign`) and paste the
 signed text and the public key. The proof of possession, the user-id rule
 and the allow list are those of the portal's [OpenPGP page](openpgp.md);
 the key's encryption subkey must also be ML-KEM, or it is refused
-(STS-OPENPGP-0033) before anything is written. An OpenPGP card cannot hold
-such a key yet, so the key is kept in software and nothing is recorded as
-hardware-bound. For S/MIME, they paste a certificate whose key is ML-KEM
+(STS-OPENPGP-0033) before anything is written. Recording that an OpenPGP
+signature was made on a card has no draft, so a key this activity
+registers is not marked hardware-bound. For S/MIME, they paste a certificate whose key is ML-KEM
 and which names their address (STS-AUTHN-0600 for any other). This
 service does not issue ML-KEM S/MIME certificates. Mail to the person is
 then encrypted with the new key.
@@ -220,7 +220,7 @@ may be left out of a save through the management API.
 | PIV re-issue: slots (`pivSlots`) | `9a,9c,9d,9e` | The slots looked at, comma-separated. |
 | PIV re-issue: what makes a certificate due (`pivTrigger`) | `both` | `classical-issuer`, `expiring` or `both`. |
 | PIV re-issue: renew this long before expiry (`pivRenewDays`) | 30 days | 1–365, for `expiring` and `both`. |
-| PIV re-issue: what is issued (`pivTarget`) | `reissue` | `reissue`, or `rekey`, which asks nobody (below). |
+| PIV re-issue: what is issued (`pivTarget`) | `reissue` | `reissue`, or `rekey`, which asks for a post-quantum subject key in a signature slot and does not ask for slot 9d (below). |
 
 **Who is asked.** Slot by slot, the person's newest valid certificate of
 that slot's profile (`piv-auth` 9a, `piv-sign` 9c, `piv-key-management`
@@ -236,9 +236,11 @@ that slot's profile (`piv-auth` 9a, `piv-sign` 9c, `piv-key-management`
 A slot whose profile is not in `est.allowedProfiles` is never asked for,
 since the enrolment would be refused, and a person who holds no PIV
 certificate is not asked: this activity re-issues, it does not hand out
-cards. **The key on the card stays classical**: a YubiKey makes no
-post-quantum key today, so `pivTarget` `rekey` asks nobody; it is there
-for when a card can.
+cards. A YubiKey 5 attests a classical key. A card that can generate an
+ML-DSA or SLH-DSA key in a signature slot is asked when `pivTarget` is
+`rekey`. Slot 9d is not asked, because a KEM cannot sign the certificate
+request. A card that cannot make that key leaves the activity due; that
+is the operator's choice.
 
 **What the person does.** For each due slot the step shows the
 certificate and why it is due, and the `ykman` commands that make a new
