@@ -368,6 +368,12 @@ is told when any of these of theirs is added or removed:
 - a certificate, including a smart card's
 - a certificate sign-in binding (`stsCertificateBinding`, `stsPivCardUuid`)
 - an S/MIME certificate or an OpenPGP key
+- the person's username, when the entry is renamed (an LDAP modify DN, or a
+  `uid` replaced or removed). The line names the old and the new name, and
+  the message goes to the address the entry holds after the rename.
+- the person's other sign-in names (`stsPseudonym`), added or removed by an
+  administrator (`POST /admin-api/users/set-pseudonyms`) or on the portal.
+  The line does not name them.
 
 The message names the kind and its label, never anything secret. It says
 when the change was made and whether the person did it (on the portal or at
