@@ -14665,16 +14665,35 @@ Rcbj's three decisions (#63):
   realm on the INSTANCE, keyed by a fingerprint of its settings, so a changed
   setting rebuilds it and re-reads its secret.
 - **Development captures unless a transport is configured.** Product's
-  `default` is `off`.
+  `default` was `off` until 2026-11-30, when rcbj decided **mail is ON if
+  configured**: it is the one transport whose own settings are set
+  (`Mail.configuredTransports()`, the rule per transport above it), `off`
+  when none is, and `off` with STS-MAIL-0248 when more than one is — refused
+  rather than ranked, so no install starts sending through a provider
+  nobody chose. `resolveTransport()` answers the transport and its `basis`
+  (`named`, `development`, `configured`, `none`, `ambiguous`), which
+  `status()` carries as `resolved` for Monitoring → Mail and
+  `GET /admin-api/mail`.
 - **Both Google routes.** The Workspace SMTP relay is a preset of the SMTP
   transport, and the Gmail API has a transport of its own.
 
 **Capture never reaches product.** A captured message keeps its body, and a
 password reset link on the console is a credential shown to whoever may read
 it. So `capture` is refused on write (`config.js`'s `modeWriteProblem()`,
-STS-MAIL-0003) and at start. More generally, a product service whose configured
+STS-MAIL-0003) and at start. More generally, a product service whose NAMED
 transport cannot be built does not start (`startupProblem()`, awaited by
-`server.js` before the workers fork, STS-MAIL-0002).
+`server.js` before the workers fork, STS-MAIL-0002). **A transport `default`
+found configured is the exception**: it is logged (STS-MAIL-0249) and the
+service starts, because yesterday that install started with mail off and an
+upgrade must not turn half a relay into an outage; its messages are dead
+letters, visible and retryable, until it can be built. **And `available()`
+answers no for it while this process has recorded a build problem for the
+same settings fingerprint** (`configuredBuilds()`), so no flow offers a
+person mail that would dead-letter; unknown (no build tried here yet, a
+changed setting) is yes with a build started, and a problem older than a
+minute is tried again at the next question. STS-MAIL-0248 is once per
+cluster through a claim on (realm, candidates), given back when the realm
+stops being ambiguous.
 
 **The outbox is back-channel logout's arrangement, for its reason** (rule
 3aq): a persisted per-realm row per message, attempted at once by the process

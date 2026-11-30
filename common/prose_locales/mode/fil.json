@@ -344,8 +344,8 @@
     "text": "Ang mail.transport na `default` ay ang CAPTURE transport: iniingatan ang bawat message kasama ang body nito at ipinapakita sa Monitoring → Mail sa halip na ipadala, maliban kung may naka-configure na tunay na transport. Ang naka-mail na link ay binubuo sa global.publicBaseUrl, o sa naka-configure na host at port ng listener kapag walang laman iyon — hindi kailanman sa request."
   },
   "mode.requirements.mail.product": {
-    "en": "497ff2ab5fad4b85",
-    "text": "Ang `default` ay `off`, at tinatanggihan ang `capture` sa pagsulat at sa pagsisimula (STS-MAIL-0003), dahil ang na-capture na password reset link ay isang credential sa console. Ang naka-configure na transport na hindi mabuo ay pumipigil sa pagsisimula ng serbisyo (STS-MAIL-0002). Nagme-mail lang ng link kapag itinakda ang global.publicBaseUrl (STS-MAIL-0015)."
+    "en": "921621279cbd2d79",
+    "text": "Ang `default` ay ang transport na naka-configure ang mga setting, at `off` kapag walang naka-configure o higit sa isa (STS-MAIL-0248). At tinatanggihan ang `capture` sa pagsulat at sa pagsisimula (STS-MAIL-0003), dahil ang na-capture na password reset link ay isang credential sa console. Ang pinangalanang transport na hindi mabuo ay pumipigil sa pagsisimula ng serbisyo (STS-MAIL-0002); ang naka-configure na nakita ng `default` ay itinatala sa halip (STS-MAIL-0249). Nagme-mail lang ng link kapag itinakda ang global.publicBaseUrl (STS-MAIL-0015)."
   },
   "mode.requirements.secret-destinations.what": {
     "en": "745eb3890b07294e",
