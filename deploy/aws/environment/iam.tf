@@ -112,6 +112,27 @@ data "aws_iam_policy_document" "task" {
     }
   }
 
+  # AND ITS ROTATION (`kek_rotation_grant`, kek.tf). The service's
+  # `keys.kek-age` job and the console's *Rotate the key-encryption key*
+  # call keystore.rotateKek(), which for `aws-kms` is ONE call,
+  # RotateKeyOnDemand on the key ID (common/secrets.js). KMS keeps every
+  # earlier backing key behind the same ID, so nothing is re-wrapped and no
+  # other action is needed. On the PRIMARY's ARN only: a multi-region key is
+  # rotated through its primary and the replicas follow, so a node in a
+  # replica region is refused by KMS whatever IAM says. Rotation is not
+  # deletion, a key-policy change or a disable: old material still decrypts,
+  # so the worst a compromised task does with it is spend the key's on-demand
+  # rotations (AWS caps them per key). The workload boundary carries the
+  # same action on the same key.
+  dynamic "statement" {
+    for_each = local.kek_in_kms && var.kek_rotation_grant ? [1] : []
+    content {
+      sid       = "RotateTheKeyEncryptionKey"
+      actions   = ["kms:RotateKeyOnDemand"]
+      resources = [local.kek_primary_arn]
+    }
+  }
+
   # cert-init, and only where there is a certificate to export. ACM encrypts
   # the key under a passphrase the caller supplies, so this action alone does
   # not hand anybody a usable key — but it is the whole of what it takes to

@@ -156,6 +156,17 @@ data "aws_iam_policy_document" "workload_boundary" {
     ]
     resources = [local.kek_key_arn_any_region]
   }
+  # AND ITS ROTATION, so the service's `keys.kek-age` job can make new key
+  # material once the key is `keys.kekMaxAgeDays` old: the one call
+  # rotateKek() makes for `aws-kms` (common/secrets.js), on the PRIMARY only
+  # — KMS rotates a multi-region key through its primary, and the replicas
+  # follow. An environment's task role carries it unless that environment
+  # sets `kek_rotation_grant = false` (environment/kek.tf).
+  statement {
+    sid       = "RotateTheKeyEncryptionKey"
+    actions   = ["kms:RotateKeyOnDemand"]
+    resources = [aws_kms_key.kek.arn]
+  }
   statement {
     sid       = "PullTheProjectImage"
     actions   = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability"]

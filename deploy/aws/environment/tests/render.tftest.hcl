@@ -268,6 +268,25 @@ run "kek_default_is_the_kms_key" {
     condition     = !contains(one([for st in data.aws_iam_policy_document.task.statement : st.resources if st.sid == "ReadTheKeyAndTheDatabasePassword"]), aws_secretsmanager_secret.main["kek"].arn)
     error_message = "the task role may not read the kek secret with a KMS KEK"
   }
+  assert {
+    condition     = one([for st in data.aws_iam_policy_document.task.statement : st.resources if st.sid == "RotateTheKeyEncryptionKey"]) == toset(["arn:aws:kms:us-west-2:111122223333:key/mrk-0123456789abcdef0123456789abcdef"]) && one([for st in data.aws_iam_policy_document.task.statement : st.actions if st.sid == "RotateTheKeyEncryptionKey"]) == toset(["kms:RotateKeyOnDemand"])
+    error_message = "the task role may rotate the KEK, on its primary's ARN only"
+  }
+}
+run "kek_rotation_grant_off_withdraws_the_rotation" {
+  command = plan
+  variables {
+    environment        = "dev"
+    public_hostname    = ""
+    cells              = {}
+    jurisdictions      = {}
+    primary_cell       = ""
+    kek_rotation_grant = false
+  }
+  assert {
+    condition     = length([for st in data.aws_iam_policy_document.task.statement : st if st.sid == "RotateTheKeyEncryptionKey"]) == 0 && length([for st in data.aws_iam_policy_document.task.statement : st if st.sid == "WrapAndUnwrapWithTheKeyEncryptionKey"]) == 1
+    error_message = "use stays, rotation goes"
+  }
 }
 run "kek_in_a_cell_names_the_same_id_and_its_own_region" {
   command = plan

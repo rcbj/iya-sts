@@ -16,7 +16,7 @@ being things this stack wrote into files of its own.
 | `generate-tls.js` | Mints the listener's certificate BEFORE the store starts, with this repository's own encoder. Runs in the image this repository builds. |
 | `generate-seal.js` | Makes the static seal's key once, at first start, on the store's own volume. Run by `openbao-tls`. |
 | `seed.js` | One shot, idempotent: initialise, write the two secrets (**the key is written once, with KV v2 check-and-set, and never replaced** — everything sealed under it would be unreadable), make the Transit key `sts-kek` once (#391), build a CA inside the store, issue this service its client certificate, bind it to the policy — and then PROVE the policy by using it. A second stack against an initialised store proves its credential instead. **The management API secret it generates when nobody pins one is 48 random bytes, base64url (#1212)** — 64 characters, `applications.mintClientSecret()`'s shape; it was 24 letters and digits, the shortest secret on the application list. A stored value is kept, so an existing stack changes only when the field is removed or a new value pinned. It runs `main()` only when executed, so `tests/seeder_admin_secret.js` can require it. |
-| `read-only.hcl` | What that identity may do: read two paths, and USE one Transit key (encrypt, decrypt, read its versions). Everything else is denied, because Vault denies by default. **Not `secret/sts-admin`** (#254), and the seeder proves the refusal. |
+| `read-only.hcl` | What that identity may do: read two paths, and USE one Transit key (encrypt, decrypt, read its versions) and ROTATE it (`update` on `transit/keys/sts-kek/rotate`, 2026-11-30) — never `…/config`. Everything else is denied, because Vault denies by default. **Not `secret/sts-admin`** (#254), and the seeder proves the refusal. |
 | `admin-secret.hcl` | #254: read on `secret/sts-admin` — the start-up secrets — and nothing else. Carried by the single-use START-UP tokens and the printed OPERATOR token, both from the `sts-admin-secret` token role. |
 | `seeder.hcl` | #254: what the seeder may do once root is revoked — issue the service's client certificate and mint `sts-admin-secret` tokens. Nothing else. |
 | `startup-secrets.js` | #254: run as ROOT by the `sts` command, before it drops to uid 10001. Takes and deletes the node's wrapping token, unwraps it (a refusal stops the node: somebody else may have it), reads `secret/sts-admin`, revokes the token, writes each value to a 0400 file of 10001's on the `/run/sts-startup` tmpfs and prints `export <ENV>_FILE=…`. The service reads each once and deletes it (`common/delivered_secrets.ts`). |
@@ -26,15 +26,26 @@ SINCE #391** (`keys.kekProvider=vault-transit`): it wraps each data encryption
 key inside the store and never leaves it, so the service holds no
 key-encryption key at all. `aes256-gcm96` (only an AEAD key takes the
 associated data each wrap is bound by), made only when absent, and checked to
-be neither exportable nor deletable. The identity can use it and **cannot
-rotate or reconfigure it** — the seeder proves both refusals as the service,
-for the reason the KV key is read-only: a compromised service must not be able
-to change the key its data is sealed under. The console's *Rotate the
-key-encryption key* therefore answers STS-KEYS-0105 here; an operator rotates
-it with a root token made for the purpose (`bao operator generate-root` from
-the recovery key, since the seeder revokes its own — #254, below; then
-`bao write -f transit/keys/sts-kek/rotate`), and the next start re-wraps every
-data key under the new version. The KV `kek` is still
+be neither exportable nor deletable. The identity can use it and **rotate it,
+and cannot reconfigure it** (2026-11-30). Until that day it could not rotate
+it either, on the KV key's argument — a compromised service must not be able
+to change the key its data is sealed under — and the console's *Rotate the
+key-encryption key* answered STS-KEYS-0105 here. Two things moved it: the
+`keys.kek-age` job (#2342's default of 365 days) logged STS-KEYS-0219 every
+day once the key was due, and **a Transit rotation is not that change**: it
+ADDS a version and every earlier one still decrypts. What could retire a
+version, export the key or let it be deleted is `…/config`
+(`min_decryption_version`, `exportable`, `deletion_allowed`), which stays
+refused, and the seeder proves that refusal as the service. It does NOT
+rotate to prove the grant — that would add a version on every `docker compose
+up` — but asks `sys/capabilities-self` and WARNS, not refuses, when `update`
+is missing: **a store seeded before the grant keeps its old policy**, because
+the seeder token declares nothing (#254, below). To grant it there, run the
+seeder once with `STS_BAO_TOKEN` set to a root token made for the purpose
+(`bao operator generate-root` from the recovery key). keystore.rotateKek()
+calls `POST transit/keys/sts-kek/rotate` and `GET transit/keys/sts-kek` (the
+new `latest_version`), and re-wraps every data key under the new version at
+once. The KV `kek` is still
 written: it is `keys.kekProvider=vault`, which the test stack
 (`docker-compose-run-tests.yml`) still uses, and the PREVIOUS key a stack
 moving to Transit names in `keys.previousKek*`. The database password has its
@@ -124,8 +135,9 @@ into a pause followed by the same mistake.
 
 `read-only.hcl` says this service may read two paths and write nothing.
 **Whether OpenBao agrees is a different question**, and one typo in a capability
-list is the difference between a service that cannot rotate its own
-key-encryption key and one that can. So `seed.js` finishes by logging in *as the
+list is the difference between a service that cannot replace its own
+key-encryption key and one that can (the KV key; the Transit key it may
+rotate, and not reconfigure). So `seed.js` finishes by logging in *as the
 service*, reading what the service reads, and attempting the write the service
 must never be able to make — and **refuses to finish if the write is accepted**,
 which fails the whole stack before anything starts.

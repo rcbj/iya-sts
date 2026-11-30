@@ -8060,8 +8060,10 @@ forms go through one `dataKeysAction()` with FOUR acts (`ACTIONS`):
   version anyway. The job is `keys.kek-rotate-now` (manual only). A KEK READ
   into the process is refused (`STS-KEYS-0104`, with the previousKek* way to
   do it): its successor is bytes an operator supplies, and this service never
-  writes a KEK. A KMS that refuses (the deployments here grant use, not
-  rotation, and rotate on the KMS's own schedule) fails the run
+  writes a KEK. A KMS that refuses (an identity granted use and not
+  rotation; the deployments here grant both since 2026-11-30 — `deploy/*`'s
+  `kek_rotation_grant`, and `openbao/read-only.hcl`'s `…/rotate` on a store
+  whose policy was declared since) fails the run
   (`STS-KEYS-0105`), audited `keys.kek-rotate`. The daily `keys.kek-age` job
   does that rotation once `keys.kekMaxAgeDays` has passed since this process
   first saw the current key. The default is 0, so the job is off and the

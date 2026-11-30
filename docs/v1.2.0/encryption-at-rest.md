@@ -240,6 +240,16 @@ managed identity):
   the encrypter role alone cannot.
 * **Azure**: the *Key Vault Crypto User* role on the key.
 
+To let the service **rotate** the key as well (*Rotating the key-encryption
+key*, below), grant these too, on the same key and nothing wider:
+
+| Provider | What a rotation calls | Grant |
+|---|---|---|
+| Vault Transit | `POST <mount>/keys/<name>/rotate`, then `GET <mount>/keys/<name>` | `update` on `<mount>/keys/<name>/rotate`. Never `<mount>/keys/<name>/config`, which can retire versions or make the key exportable or deletable |
+| AWS KMS | `RotateKeyOnDemand` | `kms:RotateKeyOnDemand` on the key. For a multi-region key, on the primary: KMS rotates it there and the replicas follow, so a node in a replica's region is refused |
+| Cloud KMS | `createCryptoKeyVersion`, then `updateCryptoKeyPrimaryVersion` | `cloudkms.cryptoKeyVersions.create` and `cloudkms.cryptoKeys.update`, in a custom role bound on the key. No predefined role is narrower than `roles/cloudkms.admin`, which can also destroy versions |
+| Azure Key Vault | `rotateKey` | the data action `Microsoft.KeyVault/vaults/keys/rotate/action`, in a custom role assigned on the key. *Key Vault Crypto User* does not carry it; *Crypto Officer* does, with delete and purge |
+
 > **Azure RSA keys.** RSA-OAEP takes no associated data, so for an RSA key the
 > service wraps each data key with a SHA-256 digest of its binding to its
 > realm and kind of data. The service, not the vault, refuses a key moved to
@@ -344,11 +354,15 @@ Encryption** (**Rotate the key-encryption key**, Admin Write) or with
 `POST /admin-api/encryption/rotate-kek`. The key service makes a new version,
 and every data key is re-wrapped under it at once, with no restart. AWS KMS
 rotates on demand behind the same key ID, so nothing is re-wrapped. The
-identity the service runs as needs permission to rotate the key (for example
-`kms:RotateKeyOnDemand`, or Key Vault Crypto Officer). The AWS, GCP and Azure
-deployments in this repository grant only use of the key, and rotate it on
-the key service's own schedule. A key read into the process cannot be
-rotated this way: its successor has to be supplied, as above.
+identity the service runs as needs permission to rotate the key, and no
+more than that (the table under *The key-encryption key in a key management
+service*, above). The Terraform for AWS, GCP and Azure in this repository
+grants it on the one key (`kek_rotation_grant`, on by default), and so does
+the stack's OpenBao policy on `transit/keys/sts-kek/rotate` (a store seeded
+before 1.2.0 keeps its old policy until it is declared again: *The stack
+ships with a secret store*, below). The key service's own schedule rotates
+the key as well. A key read into the process cannot be rotated this way:
+its successor has to be supplied, as above.
 
 When `keys.kekMaxAgeDays` is above 0, the daily `keys.kek-age` job does that
 key-management rotation once this process has seen the current key for that
@@ -402,8 +416,11 @@ What the bootstrap builds, in three one-shot steps you can watch in the log:
 3. the Transit key and the database password, a certificate authority
    **inside** the store, a client certificate issued from it for this
    service, and a policy binding that certificate to **use the Transit key,
-   read the database password, and write nothing** — it cannot rotate or
-   reconfigure the key either.
+   read the database password, and write nothing** — except a rotation of
+   the Transit key, so the `keys.kek-age` job and **Rotate the
+   key-encryption key** work here. A rotation adds a version and every
+   earlier one still decrypts. The key's configuration, which could retire
+   a version or make the key exportable or deletable, is refused.
 
 The service then authenticates with that certificate rather than a token — the
 store issued the identity, can revoke it, and no bearer credential sits in a
@@ -441,14 +458,22 @@ the operator token.
 **The policy is verified rather than asserted.** The seeder finishes by logging
 in as the service, reading what it reads, and attempting the write it must never
 be able to make; if that write is accepted the stack does not start. A widened
-capability list therefore fails at boot rather than in an audit.
+capability list therefore fails at boot rather than in an audit. The rotation
+is asked about rather than done (doing it would add a version on every start):
 
 ```
 sts-bao-seed: proved it with the certificate itself: policies [default, sts-read],
               the two secrets readable, a write to them refused 403, no other
               path reachable (secret/sts-admin among them), and the Transit key
-              sts-kek usable but neither rotatable nor reconfigurable.
+              sts-kek usable, rotatable and not reconfigurable.
 ```
+
+**A store seeded before 1.2.0 keeps its old policy**, which does not let the
+service rotate the key: the seeder's own token declares no policy. The seeder
+says so in a warning, and `keys.kek-age` logs `STS-KEYS-0219` once the key is
+due. To grant it, make a root token from the recovery key
+(`bao operator generate-root`) and run the seeder once with it in
+`STS_BAO_TOKEN`; it declares the current policy again.
 
 **What it does not protect you from, said plainly:** the unseal key travels in
 the stack's environment, so the store protects its contents from a reader of the

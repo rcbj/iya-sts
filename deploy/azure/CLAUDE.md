@@ -166,6 +166,17 @@ start. `foundation/kek.tf` and `environment/kek.tf` argue it in full.
   `keyrotationpolicies/read`**, so `/admin/secrets` shows an error where the
   rotation policy would be; the key itself is reported. A custom role (read,
   wrap, unwrap, rotation-policy read) would be exact.
+* **And rotation, since 2026-11-30** (`foundation/`'s `kek_rotation_grant`,
+  default true): a custom role, `<name> key-encryption key rotator`, of the
+  ONE data action `Microsoft.KeyVault/vaults/keys/rotate/action`, assigned to
+  each unit's node identity on the key, beside Crypto User
+  (`nodes_kek_rotate`). `keystore.rotateKek()` makes one call for
+  `azure-keys` (`common/secrets.js`), `KeyClient.rotateKey` (`POST
+  {vault}/keys/{name}/rotate`), and re-wraps every data key under the new
+  version at once. Crypto User lacks the action; Crypto Officer has it with
+  delete and purge. Without it the daily `keys.kek-age` job (on by default
+  once #2342's 365 days lands) logged STS-KEYS-0219 every day once the key
+  was due. `false` withdraws it; set `STS_KEYS_KEK_MAX_AGE_DAYS=0` with it.
 * **Rotation is a policy:** a new version a year after the last, each
   version expiring after two years, with notice 30 days before. The service
   re-wraps, at its next start, any data key wrapped under a version that is

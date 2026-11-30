@@ -196,6 +196,18 @@ renewed in both modes.
 | **DKIM signing key** | **Manual, with a selector overlap:** put the new key in the DKIM key's secret under `mail.dkimNextKeyField`, set `mail.dkimNextSelector`, publish the record the log gives you, and set `mail.dkimSwitchAt`. Signing moves to the new selector at that time, and only once DNS publishes its key. See [Rotating the DKIM key](mail.md#rotating-the-dkim-key). **The DNS records are yours** to publish and withdraw | Keep the old selector's record for at least a week after the switch, so mail already sent still verifies | `mail.dkimNextSelector`, `mail.dkimNextKeyField`, `mail.dkimSwitchAt` |
 | Mail transport secrets, audit export tokens, secret-destination credentials, the secret store's client certificate | Read from your secret store. **Rotating them is your job**, in the store and at the system they open. This service reads them again: the mail transport's secrets at least once an hour, and the others each time they are used | Keep the old credential valid at the other system until the new one has been read | Each feature's own settings |
 
+**The deployments in this repository let the service rotate its
+key-encryption key**, so the `keys.kek-age` job and **Rotate the
+key-encryption key** are not refused there. The AWS, GCP and Azure Terraform
+grants the rotation on the one key and nothing wider (`kek_rotation_grant`,
+on by default), and the Docker Compose stack's OpenBao policy grants `update`
+on `transit/keys/sts-kek/rotate` and never the key's configuration. What each
+key service needs is in
+[Encryption at rest](encryption-at-rest.md#the-key-encryption-key-in-a-key-management-service).
+Turning the grant off leaves the key to the key service's own schedule; set
+`keys.kekMaxAgeDays` to 0 with it, or the job logs `STS-KEYS-0219` every day
+once the key is due.
+
 ### Known gaps
 
 None. Every key and secret above has a rotation: a scheduler job, a re-read

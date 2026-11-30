@@ -141,6 +141,21 @@ variable "kek_rotation_period" {
   }
 }
 
+variable "kek_rotation_grant" {
+  description = <<-EOT
+    Let every environment's node account ROTATE the key-encryption key as
+    well as use it: a custom role of `cloudkms.cryptoKeyVersions.create` and
+    `cloudkms.cryptoKeys.update`, bound on that one key (kms.tf), so the
+    service's daily `keys.kek-age` job and the console's *Rotate the
+    key-encryption key* can make a new primary version. False withdraws it:
+    the key then rotates only on `kek_rotation_period`, and a `keys.kek-age`
+    run that finds it due logs STS-KEYS-0219 every day, so set
+    STS_KEYS_KEK_MAX_AGE_DAYS=0 on the environments with it.
+  EOT
+  type        = bool
+  default     = true
+}
+
 variable "multicell_environments" {
   description = <<-EOT
     THE MULTI-CELL, MULTI-CLOUD ENVIRONMENTS (#97), by name. Each is read from

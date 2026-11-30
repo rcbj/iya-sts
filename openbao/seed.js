@@ -1159,9 +1159,9 @@ async function proveReadOnly() {
                     'start-up secrets it must read only through a start-up ' +
                     'token. ' + POLICY_FILE + ' names a path it must not.');
   }
-  // THE TRANSIT KEY: used, and not changed (#391). A wrap and an unwrap with
-  // associated data must work; a rotation, a configuration change and a read
-  // of another key must be refused.
+  // THE TRANSIT KEY: used and rotated, and never reconfigured (#391,
+  // 2026-11-30). A wrap and an unwrap with associated data must work, and a
+  // configuration change must be refused.
   const ad = Buffer.from('sts seed proof', 'utf8').toString('base64');
   const sealed = await call('POST', '/v1/transit/encrypt/' + TRANSIT_KEY,
     { plaintext: stsCrypto.randomBytes(32).toString('base64'),
@@ -1173,22 +1173,50 @@ async function proveReadOnly() {
     refuse(opened || sealed, 'the service\'s identity cannot wrap and ' +
                              'unwrap with the Transit key ' + TRANSIT_KEY);
   }
-  const rotated = await call('POST', '/v1/transit/keys/' + TRANSIT_KEY +
-                             '/rotate', {}, asService);
+  // THE ONE THAT MATTERS FOR THE KEY. `…/config` is what could retire a
+  // version (min_decryption_version), make the key exportable or let it be
+  // deleted; a 403 is the pass, and anything else stops the stack.
   const configured = await call('POST', '/v1/transit/keys/' + TRANSIT_KEY +
                                 '/config', { exportable: true }, asService);
-  if (rotated.status !== 403 || configured.status !== 403) {
-    throw new Error('the service\'s identity was allowed to rotate (' +
-                    rotated.status + ') or reconfigure (' +
+  if (configured.status !== 403) {
+    throw new Error('the service\'s identity was allowed to reconfigure (' +
                     configured.status + ') the Transit key its data keys ' +
-                    'are wrapped under, where 403 was expected for both. ' +
-                    POLICY_FILE + ' grants its use and nothing else.');
+                    'are wrapped under, where 403 was expected. ' +
+                    POLICY_FILE + ' grants its use and its rotation, and ' +
+                    'nothing else.');
+  }
+  // ROTATION IS ASKED, NOT DONE. The policy grants `update` on
+  // `…/rotate` so the service's keys.kek-age job can rotate the key; doing
+  // it here would add a version on every `docker compose up`. So the store
+  // is asked what the identity MAY do there. A store whose policy was
+  // declared before the grant answers without `update`: that is not a
+  // refusal — the policy is declared only by a run holding a root token
+  // (the first, or `STS_BAO_TOKEN`), and until one re-declares it the
+  // service cannot rotate and keys.kek-age logs STS-KEYS-0219 once the key
+  // is due. Said, and the stack still starts.
+  const asked = await call('POST', '/v1/sys/capabilities-self',
+    { paths: ['transit/keys/' + TRANSIT_KEY + '/rotate'] }, asService);
+  const rotateCaps = (asked.body &&
+    (asked.body['transit/keys/' + TRANSIT_KEY + '/rotate'] ||
+     asked.body.capabilities)) || [];
+  const canRotate = asked.status === 200 &&
+                    rotateCaps.indexOf('update') >= 0;
+  if (!canRotate) {
+    log.warn('the service\'s identity may not rotate the Transit key ' +
+             TRANSIT_KEY + ' (' + asked.status + ', [' +
+             rotateCaps.join(', ') + ']): this store\'s policy predates ' +
+             'the grant in ' + POLICY_FILE + '. Run the seeder once with ' +
+             'STS_BAO_TOKEN set to a root token made for the purpose ' +
+             '(bao operator generate-root) to declare it again, ' +
+             'or the keys.kek-age job logs STS-KEYS-0219 once the key is ' +
+             'keys.kekMaxAgeDays old.');
   }
   say('proved it with the certificate itself: policies [' + policies + '], ' +
       'the two secrets readable, a write to them refused 403, no other ' +
       'path reachable (secret/' + ADMIN_SECRET_PATH + ' among them), and ' +
-      'the Transit key ' + TRANSIT_KEY + ' usable but neither rotatable nor ' +
-      'reconfigurable.');
+      'the Transit key ' + TRANSIT_KEY + ' usable, ' +
+      (canRotate ? 'rotatable' : 'NOT rotatable (see above)') +
+      ' and not reconfigurable.');
   log.debug("Leaving proveReadOnly().");
 }
 
