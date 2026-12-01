@@ -4338,6 +4338,12 @@ const CODES = [
       'needed it fails as a signing failure.',
     spec: 'an error log line; the signing fails as it would for any ' +
       'unusable key' },
+  { code: 'STS-KEYS-0258',
+    summary: 'A caller asked the shared JWT verifier (`verifyJws()` or ' +
+      '`verifyJwsAsync()`) to verify a token without naming the algorithms ' +
+      'it accepts. Nothing was verified: the list may never come from the ' +
+      'token itself (RFC 8725 section 3.1). A defect in the caller.',
+    spec: 'the verification fails as an invalid token would' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +
@@ -9007,8 +9013,11 @@ const CODES = [
   { code: 'STS-AUTHN-0544',
     summary: 'A sign-in appearance colour was not saved: with it, the ' +
       'realm\'s text or its links would fall below WCAG 2.2 AA contrast ' +
-      '(4.5:1) against the card (branding.textColor, branding.accentColor ' +
-      'against branding.cardColor) (#717).',
+      '(4.5:1) against the card of the same palette ' +
+      '(branding.textColor and branding.accentColor against ' +
+      'branding.cardColor, or branding.darkTextColor and ' +
+      'branding.darkAccentColor against branding.darkCardColor) ' +
+      '(#717, #1324).',
     spec: 'none (a console or management API refusal, HTTP 400)' },
   { code: 'STS-AUTHN-0545',
     summary: 'A sign-in logo was not saved: its bytes are not a PNG, a ' +
@@ -12962,6 +12971,18 @@ const CODES = [
       'for the next run; until then the tokens it would reach are decided ' +
       'again only when presented.',
     spec: 'none (recorded only)' },
+  { code: 'STS-OAUTH-1030',
+    summary: 'UserInfo refused an access token whose subject names nobody ' +
+      'now: the person it was issued for was deleted. Its username is not ' +
+      'used instead, because a new person may hold that name (product ' +
+      'mode, `mode.refusesTokenForGoneSubject()`).',
+    spec: '401 invalid_token with a WWW-Authenticate challenge (RFC 6750 ' +
+      'section 3.1)' },
+  { code: 'STS-OAUTH-1031',
+    summary: 'The groups endpoint refused an access token whose subject ' +
+      'names nobody now: the person it was issued for was deleted (product ' +
+      'mode, `mode.refusesTokenForGoneSubject()`).',
+    spec: '401 invalid_token with a WWW-Authenticate challenge' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +
@@ -22966,8 +22987,8 @@ const CODES = [
       '(WWW-Authenticate: GNAP)' },
   { code: 'STS-GNAP-0310',
     summary: 'A GNAP macaroon could not be minted or checked: the model ' +
-      'does not round-trip as caveats, the root key is too short, or the ' +
-      'macaroon library refused.',
+      'does not round-trip as caveats, the root key is too short, or ' +
+      'common/crypto.js could not compute the chain.',
     spec: '' },
   { code: 'STS-GNAP-0311',
     summary: 'A presented macaroon is not unpadded base64url, or not a ' +
@@ -23002,7 +23023,7 @@ const CODES = [
       'resource server (WWW-Authenticate: GNAP)' },
   { code: 'STS-GNAP-0317',
     summary: 'A macaroon attenuation was refused: empty, outside the ' +
-      'exp/nbf/aud/access grammar, or refused by the library.',
+      'exp/nbf/aud/access grammar, or the bytes are not a macaroon.',
     spec: '' },
   { code: 'STS-GNAP-0320',
     summary: 'A biscuit could not be minted or verified with the keys ' +

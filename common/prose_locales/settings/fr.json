@@ -1195,6 +1195,38 @@
     "en": "86f81fcb12b03b41",
     "text": "La couleur du texte sur la carte. S’écrit #rgb ou #rrggbb. Le texte plus discret (notes, indications) est mélangé à partir d’elle et de la couleur de la carte, jamais sous le contraste WCAG 2.2 AA. Une couleur sous 4.5:1 par rapport à la carte est refusée (STS-AUTHN-0544)."
   },
+  "branding.darkAccentColor|label": {
+    "en": "c587848f536f6c50",
+    "text": "Couleur d’accent sombre"
+  },
+  "branding.darkAccentColor|description": {
+    "en": "a2ea767ff18bbf05",
+    "text": "La couleur des boutons, des liens et des contours de focus sur les pages publiques de ce domaine lorsque le navigateur demande un schéma de couleurs sombre, ainsi que du panneau partagé et de la bannière. S’écrit #rgb ou #rrggbb. Le texte d’un bouton est noir ou blanc, selon ce qui se lit le mieux. Une couleur dont les liens tomberaient sous le contraste WCAG 2.2 AA (4.5:1) par rapport à la couleur de carte sombre est refusée (STS-AUTHN-0544). La palette claire est inchangée."
+  },
+  "branding.darkPageColor|label": {
+    "en": "74c5a89a4f332464",
+    "text": "Couleur de fond de page sombre"
+  },
+  "branding.darkPageColor|description": {
+    "en": "ca52b8486b56254a",
+    "text": "Le fond derrière la carte sur les pages publiques de ce domaine lorsque le navigateur demande un schéma de couleurs sombre. S’écrit #rgb ou #rrggbb. La palette claire est inchangée."
+  },
+  "branding.darkCardColor|label": {
+    "en": "6f36a646b477e676",
+    "text": "Couleur de carte sombre"
+  },
+  "branding.darkCardColor|description": {
+    "en": "60a16ce0124d377a",
+    "text": "Le fond de la carte sur laquelle le formulaire de connexion est dessiné lorsque le navigateur demande un schéma de couleurs sombre. S’écrit #rgb ou #rrggbb. Les couleurs du texte sombre et de l’accent sombre doivent chacune garder un contraste WCAG 2.2 AA (4.5:1) par rapport à elle, sinon la modification est refusée (STS-AUTHN-0544). La palette claire est inchangée."
+  },
+  "branding.darkTextColor|label": {
+    "en": "4a33bae396b0b550",
+    "text": "Couleur de texte sombre"
+  },
+  "branding.darkTextColor|description": {
+    "en": "d68f8c0ef0d58979",
+    "text": "La couleur du texte sur la carte lorsque le navigateur demande un schéma de couleurs sombre. S’écrit #rgb ou #rrggbb. Le texte plus discret est mélangé à partir d’elle et de la couleur de carte sombre, jamais sous le contraste WCAG 2.2 AA. Une couleur sous 4.5:1 par rapport à la carte sombre est refusée (STS-AUTHN-0544). La palette claire est inchangée."
+  },
   "branding.displayName|label": {
     "en": "2b7f6a84de917e38",
     "text": "Nom affiché"
@@ -3456,16 +3488,16 @@
     "text": "Durée de vie d’un code d’autorisation (s)"
   },
   "oauth2.authorizationCodeTtlS|description": {
-    "en": "396e7864ebd44274",
-    "text": "Combien de temps un code d’autorisation peut attendre d’être échangé : au plus cinq minutes (la valeur par défaut), et moins si cela est défini. RFC 6749 section 4.1.2 recommande au plus dix minutes ; ce service en autorise la moitié. FAPI 2.0 le limite à 60 secondes. Un code n’est aussi présenté qu’UNE SEULE FOIS : sa première Token Request le consomme, quelle qu’en soit l’issue (oauth2.codeReplayIdempotent assouplit cela). C’est AUSSI la base de mesure de la mémoire des transactions du mode RFC 9700 — un challenge PKCE ou un nonce est mémorisé pendant le double de cette durée — si bien que les deux ne peuvent pas diverger. Un code déjà émis conserve l’expiration avec laquelle il a été créé."
+    "en": "3057b3611351b2f6",
+    "text": "Combien de temps un code d’autorisation peut attendre d’être échangé : au plus cinq minutes, et moins si cela est défini. La valeur par défaut est de 60 secondes en mode produit (ASVS 5.0.0 10.4.3) et de 300 en développement ; une valeur définie ici est conservée dans les deux modes. RFC 6749 section 4.1.2 recommande au plus dix minutes ; ce service en autorise la moitié. FAPI 2.0 le limite à 60 secondes. Un code n’est aussi présenté qu’UNE SEULE FOIS : sa première Token Request le consomme, quelle qu’en soit l’issue (oauth2.codeReplayIdempotent assouplit cela). C’est AUSSI la base de mesure de la mémoire des transactions du mode RFC 9700 — un challenge PKCE ou un nonce est mémorisé pendant le double de cette durée — si bien que les deux ne peuvent pas diverger. Un code déjà émis conserve l’expiration avec laquelle il a été créé."
   },
   "oauth2.redeemedCodeCacheSize|label": {
     "en": "8abe4f2284bb77da",
     "text": "Codes d’autorisation échangés mémorisés (par domaine)"
   },
   "oauth2.redeemedCodeCacheSize|description": {
-    "en": "c0f52e807a0302de",
-    "text": "Combien de codes d’autorisation échangés un domaine de confiance mémorise. La répétition d’un code mémorisé est refusée dans tous les modes, en indiquant quand et par quel client il a été échangé (ou le champ qui diffère), et les jetons qu’il a permis d’obtenir sont révoqués (RFC 6749 section 10.5) ; ce n’est qu’avec oauth2.codeReplayIdempotent activé qu’une répétition identique reçoit les jetons déjà obtenus. Au-delà de la limite, le PLUS ANCIEN est oublié : le code lui-même a été supprimé lors de son échange ; le rejeu d’un code oublié est donc toujours refusé, comme code inconnu, mais ce qu’il a permis d’obtenir n’est plus révoqué."
+    "en": "f161f49a13a2d2eb",
+    "text": "Combien de codes d’autorisation échangés un domaine de confiance mémorise. La répétition d’un code mémorisé est refusée dans tous les modes, en indiquant quand et par quel client il a été échangé (ou le champ qui diffère), et les jetons qu’il a permis d’obtenir sont révoqués (RFC 6749 section 10.5) ; ce n’est qu’avec oauth2.codeReplayIdempotent activé qu’une répétition identique reçoit les jetons déjà obtenus. Au-delà de la limite, le PLUS ANCIEN est oublié : le code lui-même a été supprimé lors de son échange ; le rejeu d’un code oublié est donc toujours refusé, comme code inconnu, mais ce qu’il a permis d’obtenir n’est plus révoqué. Un échange est mémorisé jusqu’au double de oauth2.authorizationCodeTtlS (le reste de la vie du code et une durée de vie de plus), donc aucun n’est oublié trop tôt tant qu’un domaine échange moins de codes que ce nombre dans ce délai : la valeur par défaut 10000 couvre environ 83 par seconde avec les codes de 60 secondes du mode produit et environ 16 par seconde avec 300. Augmentez-la au moins au pic d’échanges par seconde multiplié par le double de la durée de vie du code."
   },
   "oauth2.codeReplayIdempotent|label": {
     "en": "e431044fedd1e173",

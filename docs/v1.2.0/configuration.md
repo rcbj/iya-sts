@@ -1808,11 +1808,13 @@ passwords.
 ### Sign-in appearance
 
 A realm's colours, layout, display name and logo on the sign-in screen and
-the other public pages, the front door and the user portal. Every default is
-the look the service always had. Set them per realm, on the console's
-*Sign-in appearance* page or through `/admin-api/branding`; the logo itself
-is uploaded rather than set. [Sign-in appearance](sign-in-appearance.md) is
-the whole story.
+the other public pages, the front door and the user portal. There are two
+palettes: the light one, and the dark one a browser asks for with
+`prefers-color-scheme: dark`. Every default is the look the service always
+had, and a realm that sets nothing still follows a dark colour scheme with
+the dark defaults. Set them per realm, on the console's *Sign-in appearance*
+page or through `/admin-api/branding`; the logo itself is uploaded rather
+than set. [Sign-in appearance](sign-in-appearance.md) is the whole story.
 
 | Appconfig key | Environment variable | Default | Change while running? | What it does |
 |---|---|---|---|---|
@@ -1821,6 +1823,10 @@ the whole story.
 | `branding.pageColor` | `STS_BRANDING_PAGE_COLOR` | `#f4f4f7` | yes | The background behind the card. |
 | `branding.cardColor` | `STS_BRANDING_CARD_COLOR` | `#ffffff` | yes | The card's background. The text and accent must each keep 4.5:1 against it (`STS-AUTHN-0544`). |
 | `branding.textColor` | `STS_BRANDING_TEXT_COLOR` | `#222222` | yes | The text on the card; the quieter text is mixed from it and the card. Refused below 4.5:1 against the card (`STS-AUTHN-0544`). |
+| `branding.darkAccentColor` | `STS_BRANDING_DARK_ACCENT_COLOR` | `#8b93e6` | yes | Buttons, links, focus rings, the split panel and the banner when the browser asks for a dark colour scheme. `#rgb` or `#rrggbb`. Refused below 4.5:1 against the dark card (`STS-AUTHN-0544`). The light palette is unchanged. |
+| `branding.darkPageColor` | `STS_BRANDING_DARK_PAGE_COLOR` | `#121218` | yes | The background behind the card when the browser asks for a dark colour scheme. |
+| `branding.darkCardColor` | `STS_BRANDING_DARK_CARD_COLOR` | `#1e1e2a` | yes | The card's background in a dark colour scheme. The dark text and dark accent must each keep 4.5:1 against it (`STS-AUTHN-0544`). |
+| `branding.darkTextColor` | `STS_BRANDING_DARK_TEXT_COLOR` | `#e8e8f2` | yes | The text on the card in a dark colour scheme; the quieter text is mixed from it and the dark card. Refused below 4.5:1 against the dark card (`STS-AUTHN-0544`). |
 | `branding.displayName` | `STS_BRANDING_DISPLAY_NAME` | *(empty)* | yes | A name shown beside the logo and at the end of the browser tab's title, as plain text and never translated. At most 80 characters. |
 | `branding.logoAlt` | `STS_BRANDING_LOGO_ALT` | *(empty)* | yes | What a screen reader reads in place of the logo. Required while the realm has a logo (`STS-AUTHN-0548`). At most 160 characters. |
 | `branding.logoLinkUrl` | `STS_BRANDING_LOGO_LINK_URL` | *(empty)* | yes | Where the logo leads, an absolute https URL (`STS-AUTHN-0551` otherwise). Empty, the default, the logo is not a link. |
@@ -1956,7 +1962,7 @@ card, and each of these applies per realm. Directory → **Users**
 | `oauth2.registeredClientIdPrefix` | `STS_OAUTH2_REGISTERED_CLIENT_ID_PREFIX` | `sts-client-` | yes | What a client_id minted by POST /oauth2/register starts with, before its random part. RFC 7591 leaves the shape to the server; a prefix is how an operator tells a dynamically registered client from one created by hand in a list. |
 | `oauth2.registeredClientIdBytes` | `STS_OAUTH2_REGISTERED_CLIENT_ID_BYTES` | `8` | yes | How many random bytes follow the prefix in a registered client_id, base64url-encoded. A client_id is not a secret, so this is about collisions and not about guessing. |
 | `oauth2.registeredSecretBytes` | `STS_OAUTH2_REGISTERED_SECRET_BYTES` | `48` | yes | How many random bytes make a registered client's `client_secret` and its RFC 7592 `registration_access_token`. Both ARE secrets, which is why the floor is 16 bytes (128 bits). 48 by default (#202): a `client_secret_jwt` client signs with the UTF-8 octets of its base64url secret, and RFC 7518 section 3.2 requires at least the hash output, which product mode enforces — 48 bytes are 64 characters, enough for HS512. **Warning: below 24 even HS256 is refused in product mode, and below 48 HS512 is.** |
-| `oauth2.authorizationCodeTtlS` | `STS_OAUTH2_AUTHORIZATION_CODE_TTL_S` | `300` | yes | How long an authorization code may wait to be redeemed. RFC 6749 section 4.1.2 recommends at most ten minutes. It is ALSO what RFC 9700 mode's transaction memory is measured from — a PKCE challenge or nonce is remembered for twice this — so the two cannot drift apart. A code already issued keeps the expiry it was minted with. |
+| `oauth2.authorizationCodeTtlS` | `STS_OAUTH2_AUTHORIZATION_CODE_TTL_S` | *(300; 60 in product)* | yes | How long an authorization code may wait to be redeemed: at most 300 seconds. A value you set is kept in either mode. RFC 6749 section 4.1.2 recommends at most ten minutes. It is ALSO what RFC 9700 mode's transaction memory is measured from — a PKCE challenge or nonce is remembered for twice this — so the two cannot drift apart. A code already issued keeps the expiry it was minted with. |
 | `oauth2.maxPendingTransactions` | `STS_OAUTH2_MAX_PENDING_TRANSACTIONS` | `500` | yes | How many authorization transactions RFC 9700 mode remembers to refuse a reused PKCE challenge or nonce. Past it the oldest is forgotten, and a forgotten one is a reuse check NOT made rather than a false refusal — which is the safe direction for this cache, because what it protects against is a client bug and not a captured credential. |
 | `oauth2.maxRefreshTokenFamilies` | `STS_OAUTH2_MAX_REFRESH_TOKEN_FAMILIES` | `2000` | yes | How many refresh tokens are tracked for rotation and replay detection wherever rotation is required — RFC 9700 mode, OAuth 2.1 mode or `oauth2.refreshTokenRotation`. When it is full, EXPIRED ones are forgotten first, then ROTATED ones (already revoked, so a replay of one is still refused — what is lost is the whole-family revocation that replay would trigger), and only then the oldest live one, with a warning. A live one forgotten still works; its next rotation starts a new family. Raise it for a deployment with more concurrently live refresh tokens than this. |
 | `oauth2.allowUndeclaredGrants` | `STS_OAUTH2_ALLOW_UNDECLARED_GRANTS` | `false` | yes | Product mode only. Off, the default, a client that declares no grant types may use `authorization_code` and `refresh_token` alone, and one that declares no response types (and not the implicit grant) may use `response_type=code` alone. On, it may use any grant this service offers and ask for any response type; it is still answered only in the response modes its declared response types need (`code`'s where it declares none), so an implicit or hybrid response is refused unless `oauth2.emptyResponseModesMeanAny` is on as well. WARNING: ASVS 5.0.0 requirement 10.4.4 limits a client to the grants it needs, so leave this off outside a test stack. |

@@ -243,6 +243,25 @@ function sectionC(t, rows) {
           call(rows[0], {}).body.colours.text === '#222222',
           'C2. text below AA is refused with the core\'s code, and kept',
           low.code + ' ' + JSON.stringify(low.body));
+  const darkLow = call(rows[2], { params: { action: 'save' }, body:
+    JSON.stringify({ 'branding.darkTextColor': '#222222' }) });
+  const darkSaid = JSON.stringify(darkLow.body);
+  const kept = call(rows[0], {}).body;
+  t.check(darkLow.status === 400 && darkLow.code === 'STS-AUTHN-0544' &&
+          /branding\.darkTextColor/.test(darkSaid) &&
+          /branding\.darkCardColor/.test(darkSaid) &&
+          kept.colours.text === '#222222' &&
+          kept.dark.colours.text === '#e8e8f2' &&
+          kept.dark.colours.card === '#1e1e2a',
+          'C2b. dark text below AA is refused, and both palettes are kept',
+          darkLow.code + ' ' + darkSaid);
+  const darkOk = call(rows[2], { params: { action: 'save' }, body:
+    JSON.stringify({ 'branding.darkAccentColor': '#ffffff' }) });
+  const both = call(rows[0], {}).body;
+  t.check(darkOk.status === 200 && both.dark.colours.accent === '#ffffff' &&
+          both.colours.accent === '#0b5394' && both.colours.text === '#222222',
+          'C2c. a legal dark accent is saved, and the light palette is ' +
+          'unchanged', JSON.stringify(both.dark));
   const other = call(rows[2], { params: { action: 'save' }, body:
     JSON.stringify({ 'oauth2.issuer': 'x' }) });
   t.check(other.status === 400 && other.code === 'STS-CORE-0004',
@@ -349,6 +368,15 @@ function sectionG(t) {
       return new RegExp('type="color" id="sia-[a-z]+" name="branding\\.' +
                         name + '"').test(html);
     }), 'G2. a colour input per setting');
+  t.check(['darkAccentColor', 'darkPageColor', 'darkCardColor',
+           'darkTextColor'].every(function (name) {
+    return new RegExp('type="color" id="sia-[a-z]+" name="branding\\.' +
+                      name + '"').test(html);
+  }) && /id="sia-pv-scheme" name="scheme"/.test(html) &&
+          /<option value="dark">/.test(html) &&
+          /<option value="">/.test(html),
+          'G2b. the dark palette and a colour scheme share the existing ' +
+          'forms');
   t.check(/3\.10:1<\/td><td><span class="state-invalid">Fails/.test(html) &&
           /15\.90:1<\/td><td><span class="state-valid">Passes/.test(html),
           'G3. each contrast drawn against AA');

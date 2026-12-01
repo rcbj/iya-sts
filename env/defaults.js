@@ -187,7 +187,6 @@ var config = {
     registeredClientIdPrefix: "sts-client-",       // Dynamically registered client_id prefix
     registeredClientIdBytes: 8,                    // Dynamically registered client_id random bytes
     registeredSecretBytes: 48,                     // Dynamically registered secret random bytes
-    authorizationCodeTtlS: 300,                    // Authorization code lifetime (s)
     redeemedCodeCacheSize: 10000,                  // Redeemed authorization codes remembered (per realm)
     codeReplayIdempotent: false,                   // Answer a repeated code redemption with the same tokens
     maxPendingTransactions: 500,                   // RFC 9700: remembered transactions (per realm)
@@ -523,15 +522,19 @@ var config = {
 
   // --- Sign-in appearance ----------------------------------------------
   branding: {
-    layout: "centered",     // Sign-in layout
-    accentColor: "#12107c", // Accent colour
-    pageColor: "#f4f4f7",   // Page background colour
-    cardColor: "#ffffff",   // Card colour
-    textColor: "#222222",   // Text colour
-    displayName: "",        // Display name
-    logoAlt: "",            // Logo alternative text
-    logoLinkUrl: "",        // Logo link
-    logoMaxBytes: 262144    // Largest logo (bytes)
+    layout: "centered",         // Sign-in layout
+    accentColor: "#12107c",     // Accent colour
+    pageColor: "#f4f4f7",       // Page background colour
+    cardColor: "#ffffff",       // Card colour
+    textColor: "#222222",       // Text colour
+    darkAccentColor: "#8b93e6", // Dark accent colour
+    darkPageColor: "#121218",   // Dark page background colour
+    darkCardColor: "#1e1e2a",   // Dark card colour
+    darkTextColor: "#e8e8f2",   // Dark text colour
+    displayName: "",            // Display name
+    logoAlt: "",                // Logo alternative text
+    logoLinkUrl: "",            // Logo link
+    logoMaxBytes: 262144        // Largest logo (bytes)
   },
 
   // --- Profile photos --------------------------------------------------

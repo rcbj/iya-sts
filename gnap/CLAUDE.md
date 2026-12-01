@@ -41,26 +41,43 @@ node's `crypto`. HTTP message signatures, the detached-JWS check
 needs a cryptographic operation adds it to `common/crypto.js` (or `pki.js`)
 and calls it from here.
 
-**The three token libraries are `common/crypto.js`'s too (#453, rcbj's
-decision of 2026-10-05)**: `macaroon`, `jsonld-signatures` with the Digital
-Bazaar ZCAP and Ed25519 packages, and `@biscuit-auth/biscuit-wasm` are
+**The token formats' cryptography is `common/crypto.js`'s too (#453,
+rcbj's decision of 2026-10-05)**: `jsonld-signatures` with the Digital
+Bazaar ZCAP and Ed25519 packages, and `@biscuit-auth/biscuit-wasm`, are
 required by `crypto.js` and by nothing in `gnap/`. `crypto.js` loads each
 lazily, turns the realm's keys into the library's key objects, decides the
 algorithms and key sizes (`MACAROON_MIN_ROOT_KEY_BYTES`, Ed25519 for a
-biscuit), and runs the library: `macaroonMint()` / `macaroonImport()` /
+biscuit), and runs it: `macaroonMint()` / `macaroonImport()` /
 `macaroonVerify()` / `macaroonAttenuate()`, `zcapDelegate()` /
 `zcapVerifyDelegation()` / `zcapVerificationMethod()`, and `biscuitMint()` /
 `biscuitAuthorize()` / `biscuitAttenuate()`. The token modules keep the
 formats' grammar — the caveat grammar and access model, the capability
 document and its controller documents, the Datalog and the model queries —
 and hand it over as data or a callback. **What wrapping does not change**:
-the macaroon HMAC chain and the biscuit block signatures are still computed
-inside those libraries, which have no hook for an external MAC or signer.
-`Ed25519Signature2020` does have one, so that suite is handed a signer and a
-verifier backed by `signRawSignature()` / `verifyRawSignature()` and the
-library only canonicalises; the three JCS zcap suites stay on
+the biscuit block signatures are still computed inside that library, which
+has no hook for an external signer. `Ed25519Signature2020` does have one,
+so that suite is handed a signer and a verifier backed by
+`signRawSignature()` / `verifyRawSignature()` and the library only
+canonicalises; the three JCS zcap suites stay on
 `oid4vc/vc_data_integrity.ts`, which already signs through `crypto.js`.
 `crypto.js`'s group A header argues the split.
+
+**THE MACAROON CHAIN IS NODE'S OPENSSL SINCE 2026-12-01 (ASVS 5.0.0 11.2.1,
+#2414, rcbj's decision).** The npm `macaroon` package computed it in sjcl's
+JavaScript (and would have sealed third-party caveats with tweetnacl).
+`crypto.js`'s MACAROONS section is libmacaroons' algorithm through its
+`hmac()` — the key `HMAC("macaroons-key-generator", rootKey)`, then the
+identifier, then each first-party caveat, each keyed by the signature
+before it — and its own reader of the V2 binary layout, because it takes
+the serialised bytes; `token_macaroon.ts` keeps the writer. Verification
+compares through `bytesEqualConstantTime()`. No discharge binding: a
+third-party caveat is refused here (STS-GNAP-0313) and by
+`macaroonVerify()`. **The package is a test-only oracle in
+`tests/package.json`, pinned at 3.0.4**, and `tests/macaroon_openssl.js`
+holds the two to each other in both directions (minting, verifying,
+attenuating, reading, every refusal), so a macaroon a resource server
+already holds verifies unchanged. Its reader is stricter in one place: a
+length varint above 2^32 - 1, which the package wrapped, is refused.
 
 ## The modules
 
@@ -113,7 +130,9 @@ is ONE require in the require order — and three `register()` calls, `gnap`,
 
 * **`macaroon@3`'s `exportBinary()` is broken for V2.** `token_macaroon.ts`
   writes the V2 binary encoding itself (`encodeBinaryV2()`), and
-  `tests/protocol/sts_gnap_rs.js` decodes it with a decoder of its own.
+  `tests/protocol/sts_gnap_rs.js` decodes it with a decoder of its own. The
+  package is a test oracle only since #2414, and `crypto.js` reads V2
+  itself (`macaroonDecodeV2()`).
 * **`@biscuit-auth/biscuit-wasm` needs a custom WebAssembly loader** (in
   `common/crypto.js` since #453) that walks `Module.imports`, and every
   authorization must go through
