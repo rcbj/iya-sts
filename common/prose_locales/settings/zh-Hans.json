@@ -1195,6 +1195,38 @@
     "en": "86f81fcb12b03b41",
     "text": "卡片上文字的颜色。写作 #rgb 或 #rrggbb。较弱的文字（注释、提示）由它与卡片颜色混合而成，绝不低于 WCAG 2.2 AA 对比度。相对于卡片低于 4.5:1 的颜色会被拒绝（STS-AUTHN-0544）。"
   },
+  "branding.darkAccentColor|label": {
+    "en": "c587848f536f6c50",
+    "text": "深色强调色"
+  },
+  "branding.darkAccentColor|description": {
+    "en": "a2ea767ff18bbf05",
+    "text": "当浏览器请求深色方案时，此域公共页面上按钮、链接和焦点环的颜色，以及分栏面板和横幅的颜色。写作 #rgb 或 #rrggbb。按钮上的文字是黑色或白色，取更易读的一种。链接相对于深色卡片颜色会低于 WCAG 2.2 AA 对比度（4.5:1）的颜色会被拒绝（STS-AUTHN-0544）。浅色调色板不变。"
+  },
+  "branding.darkPageColor|label": {
+    "en": "74c5a89a4f332464",
+    "text": "深色页面背景色"
+  },
+  "branding.darkPageColor|description": {
+    "en": "ca52b8486b56254a",
+    "text": "当浏览器请求深色方案时，此域公共页面上卡片背后的背景。写作 #rgb 或 #rrggbb。浅色调色板不变。"
+  },
+  "branding.darkCardColor|label": {
+    "en": "6f36a646b477e676",
+    "text": "深色卡片颜色"
+  },
+  "branding.darkCardColor|description": {
+    "en": "60a16ce0124d377a",
+    "text": "当浏览器请求深色方案时，登录表单所在卡片的背景。写作 #rgb 或 #rrggbb。深色文本和深色强调色都必须相对它保持 WCAG 2.2 AA 对比度（4.5:1），否则更改会被拒绝（STS-AUTHN-0544）。浅色调色板不变。"
+  },
+  "branding.darkTextColor|label": {
+    "en": "4a33bae396b0b550",
+    "text": "深色文本颜色"
+  },
+  "branding.darkTextColor|description": {
+    "en": "d68f8c0ef0d58979",
+    "text": "当浏览器请求深色方案时，卡片上文本的颜色。写作 #rgb 或 #rrggbb。较淡的文本由它和深色卡片颜色混合而成，从不低于 WCAG 2.2 AA 对比度。低于 4.5:1（相对于深色卡片）的颜色会被拒绝（STS-AUTHN-0544）。浅色调色板不变。"
+  },
   "branding.displayName|label": {
     "en": "2b7f6a84de917e38",
     "text": "显示名称"
@@ -3456,16 +3488,16 @@
     "text": "授权码有效期（秒）"
   },
   "oauth2.authorizationCodeTtlS|description": {
-    "en": "396e7864ebd44274",
-    "text": "授权码等待兑换的最长时间：最多五分钟（默认），设置后可更短。RFC 6749 第 4.1.2 节建议最多十分钟；本服务只允许一半。FAPI 2.0 将其限制为 60 秒。授权码也只能出示一次：它的第一个令牌请求即会将其用掉，无论该请求的结果如何（oauth2.codeReplayIdempotent 会放宽这一点）。它同时也是 RFC 9700 模式交易记忆的度量基准——PKCE 质询或 nonce 会被记住此值的两倍时长——因此两者不会脱节。已签发的授权码保留其生成时的到期时间。"
+    "en": "3057b3611351b2f6",
+    "text": "授权码等待兑换的最长时间：最多五分钟，设置后可更短。默认值在产品模式下为 60 秒（ASVS 5.0.0 10.4.3），在开发模式下为 300 秒；在此设置的值在两种模式下都会保留。RFC 6749 第 4.1.2 节建议最多十分钟；本服务只允许一半。FAPI 2.0 将其限制为 60 秒。授权码也只能出示一次：它的第一个令牌请求即会将其用掉，无论该请求的结果如何（oauth2.codeReplayIdempotent 会放宽这一点）。它同时也是 RFC 9700 模式交易记忆的度量基准——PKCE 质询或 nonce 会被记住此值的两倍时长——因此两者不会脱节。已签发的授权码保留其生成时的到期时间。"
   },
   "oauth2.redeemedCodeCacheSize|label": {
     "en": "8abe4f2284bb77da",
     "text": "记住的已兑换授权码数（每领域）"
   },
   "oauth2.redeemedCodeCacheSize|description": {
-    "en": "c0f52e807a0302de",
-    "text": "信任领域记住的已兑换授权码的数量。重复出示被记住的授权码在所有模式下都会被拒绝，并指明其兑换时间和兑换它的客户端（或不同的字段），用它换得的令牌也会被吊销（RFC 6749 第 10.5 节）；只有在 oauth2.codeReplayIdempotent 开启时，完全相同的重复才会以已获得的令牌应答。超出上限时最旧的会被遗忘：授权码本身在兑换时已被移除，因此对被遗忘授权码的重放仍会作为未知授权码被拒绝，但它换得的令牌不再被吊销。"
+    "en": "f161f49a13a2d2eb",
+    "text": "信任领域记住的已兑换授权码的数量。重复出示被记住的授权码在所有模式下都会被拒绝，并指明其兑换时间和兑换它的客户端（或不同的字段），用它换得的令牌也会被吊销（RFC 6749 第 10.5 节）；只有在 oauth2.codeReplayIdempotent 开启时，完全相同的重复才会以已获得的令牌应答。超出上限时最旧的会被遗忘：授权码本身在兑换时已被移除，因此对被遗忘授权码的重放仍会作为未知授权码被拒绝，但它换得的令牌不再被吊销。兑换记录最多保留 oauth2.authorizationCodeTtlS 的两倍时间（授权码剩余的寿命再加一个寿命），因此只要一个信任领域在这段时间内兑换的授权码少于此数量，就不会有记录被提前遗忘：默认值 10000 在产品模式 60 秒授权码下约可覆盖每秒 83 个，在 300 秒下约每秒 16 个。请将其至少提高到每秒峰值兑换数乘以授权码寿命的两倍。"
   },
   "oauth2.codeReplayIdempotent|label": {
     "en": "e431044fedd1e173",
@@ -5590,6 +5622,14 @@
   "oauth2.didClaim|description": {
     "en": "473d9916a85b21bb",
     "text": "在 `did` 范围之后，将某人的首选 DID 作为 `did` 声明放入 ID Token 和 UserInfo 响应中（#693）。开启时，仅在以下条件全部满足时才提供该声明：客户端在其 oauthAllowedScope 上声明了 `did`（两种模式均如此；它不在任何默认集合中），请求要求了该范围，此人亲自为该客户端同意了它（全局同意不算），此人将一个用钱包证明过的 DID 标记为首选（绝不是管理员输入的 DID），并且账户未被禁用。使用成对或临时主体标识符的客户端永远不会被告知，除非其 oauthDidClaimWithPairwise 为 TRUE，因为稳定的 DID 会破坏它们存在所要保障的不可关联性。来自任何其他层的名为 `did` 的声明会被移除。关闭：不公布该范围，也从不提供该声明。"
+  },
+  "oauth2.claimsLocales|label": {
+    "en": "c5b2f2504eba7022",
+    "text": "声明语言"
+  },
+  "oauth2.claimsLocales|description": {
+    "en": "947b4bd71fffbe55",
+    "text": "发现文档在 claims_locales_supported 中列出的语言标签，位于仅存储在某个人身上的标签之前（#1328，OpenID Connect Core 1.0 第 5.2 节）。授权参数 claims_locales 为 name、given_name、family_name、middle_name、nickname、address、profile 和 website 选择一种已存储的语言：一种语言替换不带标签的声明，多种语言还会返回 claim#tag。格式不正确或未存储的标签会被跳过，绝不是错误。标签为 BCP 47，以逗号分隔。空列表视为 en-US。已存储的标签无论是否列在此处都会加入发现文档。"
   },
   "oauth2.sessionManagement|label": {
     "en": "9b2a882aa3250c63",

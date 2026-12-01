@@ -326,8 +326,23 @@ function childMain() {
 
     // --- 8. the lifetime --------------------------------------------------
     note(Number(config.value('oauth2.authorizationCodeTtlS')) === 300,
-         '8a. the default lifetime is 300 seconds',
+         '8a. the default lifetime is 300 seconds in development',
          config.value('oauth2.authorizationCodeTtlS'));
+    // ASVS 5.0.0 10.4.3 (#2402): 60 seconds in product, where nobody set
+    // one, and an operator's explicit value is kept in either mode.
+    config.setOverride('global.mode', 'product');
+    try {
+      note(Number(config.value('oauth2.authorizationCodeTtlS')) === 60,
+           '8a-ii. and 60 seconds in product',
+           config.value('oauth2.authorizationCodeTtlS'));
+      config.setOverride('oauth2.authorizationCodeTtlS', 240);
+      note(Number(config.value('oauth2.authorizationCodeTtlS')) === 240,
+           '8a-iii. an operator\'s explicit value is kept in product',
+           config.value('oauth2.authorizationCodeTtlS'));
+    } finally {
+      config.clearOverride('oauth2.authorizationCodeTtlS');
+      config.clearOverride('global.mode');
+    }
     note(config.checkOverride('oauth2.authorizationCodeTtlS', '300') === null,
          '8b. 300 may be set');
     note(config.checkOverride('oauth2.authorizationCodeTtlS', '301') !== null,

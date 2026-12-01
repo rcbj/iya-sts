@@ -1230,6 +1230,9 @@ function seedsDemoData() {
 // (#753): its *What it deliberately does not do* is almost all about what
 // development mode does not check, so it is drawn only where this answers
 // yes.
+// And the three documents the authorization server's metadata links to
+// (`/docs`, `/policy`, `/tos`, #2402): development's text says no
+// credential is verified and the data is test data; product's does not.
 /**
  * Tells whether the service describes itself as a test double, one that
  * checks no password and validates no access token: the service metadata

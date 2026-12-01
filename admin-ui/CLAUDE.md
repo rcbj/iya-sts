@@ -9022,13 +9022,16 @@ the portal, never the page it is drawn on.
 
 Four tabs (`PROTOCOL_TABS`: `colours`, `layout`, `preview`, `settings`):
 
-* **Colours.** One form, `action=save`, the four colours as
+* **Colours.** One form, `action=save`, eight colours as
   `<input type="color">` named for their settings (`branding.accentColor`
-  …), so the runtime's `shapeFields()` maps them onto the save schema with
-  no renaming. The four are judged together by the core (a text and card
-  colour legal only as a pair). The contrast table and the derived tones
-  are drawn from the view. A SWATCH IS A DISABLED COLOUR INPUT: the console
-  is sent with no inline style, so a tone cannot be painted with `style=""`.
+  … and `branding.darkAccentColor` …, #1324), so the runtime's
+  `shapeFields()` maps them onto the save schema with no renaming. One
+  Save sends both palettes; the core judges each against its own card (a
+  text and card colour legal only as a pair). Each palette has its contrast
+  table and its derived tones, drawn from the view (`dark` is the dark
+  one; `colours` stays the light one). A SWATCH IS A DISABLED COLOUR
+  INPUT: the console is sent with no inline style, so a tone cannot be
+  painted with `style=""`.
 * **Layout and logo.** The layout radios, display name, alternative text and
   link (a second `action=save` form); the stored logo, drawn with `width`
   and `height` ATTRIBUTES at most 64 high (a style would be refused); the
@@ -9039,7 +9042,10 @@ Four tabs (`PROTOCOL_TABS`: `colours`, `layout`, `preview`, `settings`):
   logo*, `action=remove-logo`, drawn only while a logo is held.
 * **Preview (D5).** A `method="get"` form whose action is the view's
   `preview`, the ROOT-RELATIVE `/web/branding/preview`, and
-  `target="_blank"`. **Never the view's `previewUrl` or `logo.src`**: the
+  `target="_blank"`. The form carries the eight colours, the layout and a
+  colour scheme (`scheme` empty, `light` or `dark`; empty follows the
+  browser). **Never
+  the view's `previewUrl` or `logo.src`**: the
   runtime puts every drawing through `realmLinks()`, which prefixes it, so
   an address the API had already prefixed came out
   `/realm/x/realm/x/web/...` — a realm's logo broken and its preview a 404,

@@ -1195,6 +1195,38 @@
     "en": "86f81fcb12b03b41",
     "text": "El color del texto sobre la tarjeta. Se escribe #rgb o #rrggbb. El texto más discreto (notas, sugerencias) se mezcla a partir de él y del color de la tarjeta, nunca por debajo del contraste WCAG 2.2 AA. Se rechaza un color por debajo de 4.5:1 frente a la tarjeta (STS-AUTHN-0544)."
   },
+  "branding.darkAccentColor|label": {
+    "en": "c587848f536f6c50",
+    "text": "Color de acento oscuro"
+  },
+  "branding.darkAccentColor|description": {
+    "en": "a2ea767ff18bbf05",
+    "text": "El color de los botones, los enlaces y los anillos de foco en las páginas públicas de este dominio cuando el navegador pide un esquema de color oscuro, y del panel dividido y de la banda. Se escribe #rgb o #rrggbb. El texto de un botón es negro o blanco, el que se lea mejor. Un color cuyos enlaces quedarían por debajo del contraste WCAG 2.2 AA (4.5:1) frente al color de tarjeta oscuro se rechaza (STS-AUTHN-0544). La paleta clara no cambia."
+  },
+  "branding.darkPageColor|label": {
+    "en": "74c5a89a4f332464",
+    "text": "Color de fondo de página oscuro"
+  },
+  "branding.darkPageColor|description": {
+    "en": "ca52b8486b56254a",
+    "text": "El fondo detrás de la tarjeta en las páginas públicas de este dominio cuando el navegador pide un esquema de color oscuro. Se escribe #rgb o #rrggbb. La paleta clara no cambia."
+  },
+  "branding.darkCardColor|label": {
+    "en": "6f36a646b477e676",
+    "text": "Color de tarjeta oscuro"
+  },
+  "branding.darkCardColor|description": {
+    "en": "60a16ce0124d377a",
+    "text": "El fondo de la tarjeta sobre la que se dibuja el formulario de inicio de sesión cuando el navegador pide un esquema de color oscuro. Se escribe #rgb o #rrggbb. Los colores del texto oscuro y del acento oscuro deben mantener cada uno un contraste WCAG 2.2 AA (4.5:1) frente a él, o el cambio se rechaza (STS-AUTHN-0544). La paleta clara no cambia."
+  },
+  "branding.darkTextColor|label": {
+    "en": "4a33bae396b0b550",
+    "text": "Color de texto oscuro"
+  },
+  "branding.darkTextColor|description": {
+    "en": "d68f8c0ef0d58979",
+    "text": "El color del texto de la tarjeta cuando el navegador pide un esquema de color oscuro. Se escribe #rgb o #rrggbb. El texto más discreto se mezcla a partir de él y del color de tarjeta oscuro, nunca por debajo del contraste WCAG 2.2 AA. Un color por debajo de 4.5:1 frente a la tarjeta oscura se rechaza (STS-AUTHN-0544). La paleta clara no cambia."
+  },
   "branding.displayName|label": {
     "en": "2b7f6a84de917e38",
     "text": "Nombre visible"
@@ -3456,16 +3488,16 @@
     "text": "Vigencia del código de autorización (s)"
   },
   "oauth2.authorizationCodeTtlS|description": {
-    "en": "396e7864ebd44274",
-    "text": "Cuánto puede esperar un código de autorización a canjearse: como máximo cinco minutos (el valor predeterminado), y menos si se define. La sección 4.1.2 de RFC 6749 recomienda como máximo diez minutos; este servicio permite la mitad. FAPI 2.0 lo limita a 60 segundos. Un código también se presenta UNA SOLA VEZ: su primera solicitud de token lo consume, sea cual sea el resultado de esa solicitud (oauth2.codeReplayIdempotent relaja esto). Es TAMBIÉN desde donde se mide la memoria de transacciones del modo RFC 9700 — un desafío PKCE o un nonce se recuerda durante el doble de esto — así que ambos no pueden desalinearse. Un código ya emitido conserva el vencimiento con el que se generó."
+    "en": "3057b3611351b2f6",
+    "text": "Cuánto puede esperar un código de autorización a canjearse: como máximo cinco minutos, y menos si se define. El valor predeterminado es de 60 segundos en modo producto (ASVS 5.0.0 10.4.3) y de 300 en desarrollo; un valor definido aquí se conserva en ambos modos. La sección 4.1.2 de RFC 6749 recomienda como máximo diez minutos; este servicio permite la mitad. FAPI 2.0 lo limita a 60 segundos. Un código también se presenta UNA SOLA VEZ: su primera solicitud de token lo consume, sea cual sea el resultado de esa solicitud (oauth2.codeReplayIdempotent relaja esto). Es TAMBIÉN desde donde se mide la memoria de transacciones del modo RFC 9700 — un desafío PKCE o un nonce se recuerda durante el doble de esto — así que ambos no pueden desalinearse. Un código ya emitido conserva el vencimiento con el que se generó."
   },
   "oauth2.redeemedCodeCacheSize|label": {
     "en": "8abe4f2284bb77da",
     "text": "Códigos de autorización canjeados recordados (por dominio)"
   },
   "oauth2.redeemedCodeCacheSize|description": {
-    "en": "c0f52e807a0302de",
-    "text": "Cuántos códigos de autorización canjeados recuerda un dominio de confianza. Una repetición de un código recordado se rechaza en todos los modos, indicando cuándo y por qué cliente se canjeó (o el campo que difiere), y los tokens que obtuvo se revocan (RFC 6749 sección 10.5); solo con oauth2.codeReplayIdempotent activado se responde a una repetición idéntica con los tokens que ya obtuvo. Pasado el límite se olvida el MÁS ANTIGUO: el propio código se eliminó cuando se canjeó, así que una repetición de uno olvidado se sigue rechazando, como código desconocido, pero lo que obtuvo ya no se revoca."
+    "en": "f161f49a13a2d2eb",
+    "text": "Cuántos códigos de autorización canjeados recuerda un dominio de confianza. Una repetición de un código recordado se rechaza en todos los modos, indicando cuándo y por qué cliente se canjeó (o el campo que difiere), y los tokens que obtuvo se revocan (RFC 6749 sección 10.5); solo con oauth2.codeReplayIdempotent activado se responde a una repetición idéntica con los tokens que ya obtuvo. Pasado el límite se olvida el MÁS ANTIGUO: el propio código se eliminó cuando se canjeó, así que una repetición de uno olvidado se sigue rechazando, como código desconocido, pero lo que obtuvo ya no se revoca. Un canje se recuerda hasta el doble de oauth2.authorizationCodeTtlS (el resto de la vida del código y una vida más), de modo que ninguno se olvida antes de tiempo mientras un dominio canjee menos códigos que este número en ese tiempo: el valor predeterminado 10000 cubre unos 83 por segundo con los códigos de 60 segundos del modo producto y unos 16 por segundo con 300. Auméntelo al menos al máximo de canjes por segundo multiplicado por el doble de la vida del código."
   },
   "oauth2.codeReplayIdempotent|label": {
     "en": "e431044fedd1e173",
@@ -5590,6 +5622,14 @@
   "oauth2.didClaim|description": {
     "en": "473d9916a85b21bb",
     "text": "Comunica el DID preferido de una persona como la afirmación `did`, en el ID Token y en la respuesta de UserInfo, tras el ámbito `did` (#693). Activado, la afirmación se comunica solo cuando el cliente declara `did` en su oauthAllowedScope (en ambos modos; no está en ningún conjunto predeterminado), la solicitud pidió el ámbito, la persona consintió en él para ese cliente ella misma (un consentimiento global no cuenta), la persona marcó como preferido un DID que DEMOSTRÓ con su cartera (nunca uno que escribió un administrador) y la cuenta no está deshabilitada. A un cliente que usa identificadores de sujeto por pares o efímeros nunca se le comunica salvo que su oauthDidClaimWithPairwise sea TRUE, porque un DID estable anula la imposibilidad de vincular para la que existen. Una afirmación llamada `did` procedente de cualquier otra capa se elimina. Desactivado: el ámbito no se anuncia y la afirmación nunca se comunica."
+  },
+  "oauth2.claimsLocales|label": {
+    "en": "c5b2f2504eba7022",
+    "text": "Idiomas de las reivindicaciones"
+  },
+  "oauth2.claimsLocales|description": {
+    "en": "947b4bd71fffbe55",
+    "text": "Las etiquetas de idioma que el descubrimiento lista en claims_locales_supported, antes de cualquier etiqueta que solo está almacenada en una persona (#1328, OpenID Connect Core 1.0 sección 5.2). Un parámetro de autorización claims_locales selecciona un idioma almacenado de name, given_name, family_name, middle_name, nickname, address, profile y website: un idioma sustituye la reivindicación sin etiqueta, y varios también devuelven claim#tag. Una etiqueta mal formada o no almacenada se omite, nunca es un error. Las etiquetas son BCP 47, separadas por comas. Una lista vacía se trata como en-US. Las etiquetas almacenadas se añaden al descubrimiento estén o no listadas aquí."
   },
   "oauth2.sessionManagement|label": {
     "en": "9b2a882aa3250c63",
