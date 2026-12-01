@@ -411,6 +411,38 @@
     "en": "ee9334d5a57de03e",
     "text": "Lägger till preload i Strict-Transport-Security, som bara produktläget skickar, så att värdnamnet kan skickas in till webbläsarnas förladdningslista på hstspreload.org. Förladdning binder hela den registrerbara domänen och varje underdomän till HTTPS i alla webbläsare, och att lämna listan tar månader. Skickas bara medan Tillämpa HSTS på underdomäner är på."
   },
+  "account.dormantAfterDays|label": {
+    "en": "a21ed6156e1ab65c",
+    "text": "Ett konto är vilande efter (dagar utan inloggning)"
+  },
+  "account.dormantAfterDays|description": {
+    "en": "76ca8578cde52fee",
+    "text": "Directory > Account review listar en person som inte har loggat in, löst in en uppdateringstoken eller återvänt till en session för enkel inloggning på så här många dagar. En person som tjänsten inte har sett aktiv sedan den började registrera det räknas från den senaste multifaktorinloggningen eller när kontot skapades, och listan anger vilket. Att lista tar inte bort något."
+  },
+  "account.disabledReviewAfterDays|label": {
+    "en": "638fcd21cc44399f",
+    "text": "Ett inaktiverat konto granskas efter (dagar)"
+  },
+  "account.disabledReviewAfterDays|description": {
+    "en": "40deed9aa32dddce",
+    "text": "Directory > Account review listar ett konto som har varit inaktiverat i mer än så många dagar. Ett konto som inaktiverades innan tjänsten registrerade när räknas från när den började göra det. Att lista tar inte bort något."
+  },
+  "account.deleteDormantAfterDays|label": {
+    "en": "0bd005d4f1e2c17a",
+    "text": "Ta bort ett listat konto efter ytterligare (dagar)"
+  },
+  "account.deleteDormantAfterDays|description": {
+    "en": "cb3b437db109a544",
+    "text": "0, standardvärdet, tar aldrig bort någon. Över 0 tar ett dagligt jobb bort ett konto som har stått på listan över vilande eller inaktiverade konton så här många dagar till, genom samma borttagning som en administratör använder (dess grupper, roller och sessioner följer med), aldrig ett tjänstekonto, någon som fortfarande har en session eller en token, bootstrap-administratören eller den sista innehavaren av en konsolroll, inte heller (om inte account.deleteIncludes nämner dem) en administratör eller en person som etablerats via SCIM eller av en partner, och granskar varje. Tid innan tjänsten registrerade aktivitet räknas inte."
+  },
+  "account.deleteIncludes|label": {
+    "en": "caaea1ab97b5a78b",
+    "text": "Borttagningsjobbet får också ta bort"
+  },
+  "account.deleteIncludes|description": {
+    "en": "3a7e6069f94ecfd2",
+    "text": "Tomt, standardvärdet: borttagningsjobbet tar aldrig bort en konsoladministratör (medlem i en konsolrolls grupp), en person som en SCIM-klient etablerat eller en person som en federationspartner etablerat; de listas fortfarande. Ange administrators, scim eller federated, kommaseparerade, för att låta det ta bort även dem. Ingen som har en session för enkel inloggning eller en token, och inget tjänstekonto, tas någonsin bort."
+  },
   "cspReports.forwardUrl|label": {
     "en": "74e7e76b0277e92e",
     "text": "Vidarebefordra rapporter om CSP-överträdelser till"
@@ -3456,8 +3488,16 @@
     "text": "Låt en klient utan lista använda valfri behörighetstyp"
   },
   "oauth2.allowUndeclaredGrants|description": {
-    "en": "dad6e01199413088",
-    "text": "Endast produktläge. Av, standardvärdet, får en klient som inte deklarerar några behörighetstyper bara använda authorization_code och refresh_token, och en som inte deklarerar några svarstyper (och inte den implicita behörighetstypen) bara response_type=code. På får den använda alla behörighetstyper och svarstyper tjänsten erbjuder. VARNING: krav 10.4.4 i ASVS 5.0.0 begränsar en klient till de behörighetstyper den behöver, så låt detta vara av utanför en testmiljö."
+    "en": "715ff26db82a599d",
+    "text": "Endast produktläge. Av, standardvärdet, får en klient som inte deklarerar några behörighetstyper bara använda authorization_code och refresh_token, och en som inte deklarerar några svarstyper (och inte den implicita behörighetstypen) bara response_type=code. På får den använda alla behörighetstyper tjänsten erbjuder och begära vilken svarstyp som helst; den besvaras ändå bara i de svarslägen som dess deklarerade svarstyper behöver (code:s där den inte deklarerar någon), så ett implicit eller hybrid svar avvisas om inte oauth2.emptyResponseModesMeanAny också är på. VARNING: krav 10.4.4 i ASVS 5.0.0 begränsar en klient till de behörighetstyper den behöver, så låt detta vara av utanför en testmiljö."
+  },
+  "oauth2.emptyResponseModesMeanAny|label": {
+    "en": "61c1231b927d258b",
+    "text": "Låt en klient utan lista över svarslägen använda valfritt läge"
+  },
+  "oauth2.emptyResponseModesMeanAny|description": {
+    "en": "c2ea7fc47c4d3079",
+    "text": "Endast produktläge. Av, standardvärdet, hålls en klient vars oauthResponseMode inte listar något vid auktoriseringsslutpunkten till de svarslägen dess svarstyper behöver (code där den inte deklarerar någon), härlett när den frågar; inget lagrat ändras. På får den använda alla svarslägen tjänsten erbjuder, som före 1.2.0. VARNING: krav 10.4.12 i ASVS 5.0.0 begränsar en klient till de svarslägen den behöver, så slå bara på detta medan en klients lista skrivs."
   },
   "oauth2.signedMetadataAlgorithm|label": {
     "en": "71fb31f9a62ec657",
@@ -4218,6 +4258,14 @@
   "oauth2.idaAutomaticVerifications|description": {
     "en": "6381e314e34a5240",
     "text": "PÅSLAGET, standardvärdet: en plånboksinloggning med en autentiseringsuppgift som den här sfären utfärdat registrerar en electronic_record-verifiering av de röjda anspråk som personens post överensstämmer med, och en inloggning med klientcertifikat en electronic_signature-verifiering av subjektets, var och en ersätter sin föregående, under det första av oauth2.idaTrustFrameworks. AVSTÄNGT släpps endast det som en administratör registrerar som verified_claims."
+  },
+  "oauth2.idaEvidenceRetentionDays|label": {
+    "en": "cbbaf32020b58297",
+    "text": "Behåll bevis för identitetsverifiering i (dagar)"
+  },
+  "oauth2.idaEvidenceRetentionDays|description": {
+    "en": "b9bb6f680ffd7aa3",
+    "text": "Hur länge beviset för en persons identitetsverifiering behålls efter verifieringens tidpunkt: uppgifterna om dokument, post, borgensman eller signatur, däribland dokument- och serienummer. Ett dagligt jobb tar sedan bort det och behåller förtroenderamverk, tillitsnivå, tidpunkt, process och de verifierade anspråken, så att det som en förlitande part får inte ändras, och granskar varje person. 0 behåller beviset lika länge som posten."
   },
   "pki.crlLifetimeMinutes|label": {
     "en": "d97fab4aaf495d26",

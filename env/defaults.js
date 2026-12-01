@@ -193,6 +193,7 @@ var config = {
     maxRefreshTokenFamilies: 2000,                 // RFC 9700: remembered refresh tokens (per realm)
     maxOpaqueAccessTokens: 100000,                 // Opaque access tokens remembered (per realm)
     allowUndeclaredGrants: false,                  // Let a client with no grant list use any grant
+    emptyResponseModesMeanAny: false,              // Let a client with no response mode list use any mode
     signedMetadataAlgorithm: "RS256",              // Algorithm signed_metadata is signed with
     accessTokenCertificateHeader: "x5u",           // Access token certificate header
     idTokenCertificateHeader: "x5u",               // ID Token certificate header
@@ -240,6 +241,7 @@ var config = {
     maxRequestedClaims: 64,                        // Claims one claims request may name
     idaTrustFrameworks: "urn:sts:local",           // Identity Assurance trust frameworks
     idaAutomaticVerifications: true,               // Sign-ins record an identity verification
+    idaEvidenceRetentionDays: 730,                 // Keep identity-verification evidence for (days)
     accessTokenTtlS: 3600,                         // Access token lifetime (s)
     idTokenTtlS: 3600,                             // ID Token lifetime (s)
     refreshTokenTtlS: 86400,                       // Refresh token lifetime (s)
@@ -335,8 +337,12 @@ var config = {
 
   // --- Web security ----------------------------------------------------
   account: {
-    writeWindowS: 600, // Account write window (seconds)
-    burstWindowS: 10   // Account burst window (seconds)
+    writeWindowS: 600,           // Account write window (seconds)
+    burstWindowS: 10,            // Account burst window (seconds)
+    dormantAfterDays: 365,       // An account is dormant after (days without a sign-in)
+    disabledReviewAfterDays: 90, // A disabled account is reviewed after (days)
+    deleteDormantAfterDays: 0,   // Delete a listed account after a further (days)
+    deleteIncludes: ""           // The delete job may also delete
   },
 
   // --- Persistence -----------------------------------------------------

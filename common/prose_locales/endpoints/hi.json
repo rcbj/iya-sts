@@ -1451,6 +1451,10 @@
     "en": "ff0444716f951c5e",
     "text": "CSP उल्लंघन रिपोर्टें"
   },
+  "endpoints.route./admin-api/account-review.name": {
+    "en": "b543a0bd4da1ee5b",
+    "text": "खाता समीक्षा"
+  },
   "endpoints.route./admin-api/malware-scanning.name": {
     "en": "48adceb89b5e59c8",
     "text": "मैलवेयर स्कैनिंग"

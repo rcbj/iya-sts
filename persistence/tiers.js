@@ -481,6 +481,10 @@ const CELL_MINTED = [
   // A signing key pair's issuance in flight, for crash recovery (#2373's
   // review): somebody's, beside their entry in this cell.
   'person_assertions.pending',
+  // When a person's oldest identity-verification evidence was verified,
+  // and when they last signed in or were disabled (ASVS 5.0.0 14.2.7):
+  // somebody's, beside their entry in this cell.
+  'identity_assurance.evidenceDue', 'account_review.activity',
   'gnap.approvers', 'gnap.continuations', 'gnap.grants', 'gnap.instances',
   'gnap.interactions', 'gnap.manageHandles', 'gnap.manageValues',
   'gnap.movedGrants', 'gnap_monitor.counters', 'gnap.spend', 'gnap.tokens',

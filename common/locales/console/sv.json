@@ -123,6 +123,7 @@
   "nav.tls": "TLS / ömsesidig TLS",
   "nav.tls-connection": "TLS-anslutning",
   "nav.csp-reports": "CSP-rapporter",
+  "nav.account-review": "Kontogranskning",
   "nav.pki-trust": "PKI-förtroende",
   "nav.tls-trust": "Förtroendelager för klientcertifikat",
   "nav.users": "Användare",

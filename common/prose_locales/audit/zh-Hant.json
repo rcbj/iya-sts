@@ -2427,6 +2427,18 @@
     "en": "8e93f6c58f12f275",
     "text": "某人的帳戶已啟用"
   },
+  "audit.actions.account.dormant-delete.label": {
+    "en": "8156e95890dbbd27",
+    "text": "選用作業刪除了休眠和停用帳戶"
+  },
+  "audit.actions.identity-assurance.evidence-expired.label": {
+    "en": "1d2bd59448933531",
+    "text": "某人的身分驗證證據在保留期滿後被刪除"
+  },
+  "audit.actions.identity-assurance.evidence-retention.label": {
+    "en": "7c650ddb7328b0ab",
+    "text": "身分驗證證據保留作業已執行"
+  },
   "audit.actions.enrollment.hostname.add.label": {
     "en": "d87645d47198c4be",
     "text": "已在某個項目上登記用於憑證註冊的主機名稱"

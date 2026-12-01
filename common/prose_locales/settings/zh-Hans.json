@@ -411,6 +411,38 @@
     "en": "ee9334d5a57de03e",
     "text": "在 Strict-Transport-Security 中添加 preload(仅产品模式发送该标头),以便可以在 hstspreload.org 将主机名提交到浏览器的预加载列表。预加载会使整个可注册域及其每个子域在所有浏览器中都只能使用 HTTPS,而退出该列表需要数月。仅在“对子域应用 HSTS”开启时发送。"
   },
+  "account.dormantAfterDays|label": {
+    "en": "a21ed6156e1ab65c",
+    "text": "帐户在多少天未登录后变为休眠"
+  },
+  "account.dormantAfterDays|description": {
+    "en": "76ca8578cde52fee",
+    "text": "Directory > Account review 列出在这么多天内未登录、未兑换刷新令牌、也未回到单点登录会话的人员。自本服务开始记录以来未见其活动的人员，从其最后一次多因素登录或其创建时起计算，列表会注明是哪一种。列出不会删除任何内容。"
+  },
+  "account.disabledReviewAfterDays|label": {
+    "en": "638fcd21cc44399f",
+    "text": "已停用帐户在多少天后复核"
+  },
+  "account.disabledReviewAfterDays|description": {
+    "en": "40deed9aa32dddce",
+    "text": "Directory > Account review 列出停用超过这么多天的帐户。在本服务记录停用时间之前就已停用的帐户，从开始记录时起计算。列出不会删除任何内容。"
+  },
+  "account.deleteDormantAfterDays|label": {
+    "en": "0bd005d4f1e2c17a",
+    "text": "再过多少天后删除列出的帐户"
+  },
+  "account.deleteDormantAfterDays|description": {
+    "en": "cb3b437db109a544",
+    "text": "0（默认值）从不删除任何人。大于 0 时，每日作业会删除在休眠或停用列表上又停留了这么多天的帐户，使用与管理员相同的删除（其组、角色和会话随之删除），从不删除服务帐户、仍持有会话或令牌的人员、引导管理员或控制台角色的最后一位持有者，也不删除（除非 account.deleteIncludes 指明）管理员或由 SCIM 或合作方预配的人员，并审计每一次删除。本服务开始记录活动之前的时间不计入。"
+  },
+  "account.deleteIncludes|label": {
+    "en": "caaea1ab97b5a78b",
+    "text": "删除作业还可以删除"
+  },
+  "account.deleteIncludes|description": {
+    "en": "3a7e6069f94ecfd2",
+    "text": "为空（默认值）：删除作业从不删除控制台管理员（某个控制台角色组的成员）、由 SCIM 客户端预配的人员或由联合合作方预配的人员；他们仍会被列出。填写 administrators、scim 或 federated（以逗号分隔），即可让作业也删除他们。持有单点登录会话或令牌的人员以及服务帐户永远不会被删除。"
+  },
   "cspReports.forwardUrl|label": {
     "en": "74e7e76b0277e92e",
     "text": "将 CSP 违规报告转发到"
@@ -3456,8 +3488,16 @@
     "text": "允许未列出授权类型的客户端使用任何授权"
   },
   "oauth2.allowUndeclaredGrants|description": {
-    "en": "dad6e01199413088",
-    "text": "仅限产品模式。默认关闭时，未声明授权类型的客户端只能使用 authorization_code 和 refresh_token，未声明响应类型（且未声明隐式授权）的客户端只能使用 response_type=code。开启时，可使用本服务提供的任何授权和响应类型。警告：ASVS 5.0.0 要求 10.4.4 将客户端限制为其所需的授权，因此除测试环境外请保持关闭。"
+    "en": "715ff26db82a599d",
+    "text": "仅限产品模式。默认关闭时，未声明授权类型的客户端只能使用 authorization_code 和 refresh_token，未声明响应类型（且未声明隐式授权）的客户端只能使用 response_type=code。开启时，可使用本服务提供的任何授权并请求任何响应类型；但仍只以其已声明响应类型所需的响应模式应答（未声明时为 code 的模式），因此除非同时开启 oauth2.emptyResponseModesMeanAny，隐式或混合响应会被拒绝。警告：ASVS 5.0.0 要求 10.4.4 将客户端限制为其所需的授权，因此除测试环境外请保持关闭。"
+  },
+  "oauth2.emptyResponseModesMeanAny|label": {
+    "en": "61c1231b927d258b",
+    "text": "允许没有响应模式列表的客户端使用任何模式"
+  },
+  "oauth2.emptyResponseModesMeanAny|description": {
+    "en": "c2ea7fc47c4d3079",
+    "text": "仅限生产模式。关闭（默认）时，oauthResponseMode 未列出任何内容的客户端在授权端点仅限于其响应类型所需的响应模式（未声明任何响应类型时为 code），在其请求时派生；存储的内容不变。开启时，它可以使用本服务提供的任何响应模式，与 1.2.0 之前相同。警告：ASVS 5.0.0 要求 10.4.12 将客户端限制为其所需的响应模式，因此仅在编写客户端列表期间开启此项。"
   },
   "oauth2.signedMetadataAlgorithm|label": {
     "en": "71fb31f9a62ec657",
@@ -4218,6 +4258,14 @@
   "oauth2.idaAutomaticVerifications|description": {
     "en": "6381e314e34a5240",
     "text": "打开（默认值）：使用此领域签发的凭证进行的钱包登录，会为此人条目所认同的已披露声明记录一项 electronic_record 验证；客户端证书登录则为主体的声明记录一项 electronic_signature 验证；每项都替换其上一项，并依据 oauth2.idaTrustFrameworks 中的第一个框架记录。关闭时，只有管理员记录的内容才会作为 verified_claims 发布。"
+  },
+  "oauth2.idaEvidenceRetentionDays|label": {
+    "en": "cbbaf32020b58297",
+    "text": "身份验证证据保留天数"
+  },
+  "oauth2.idaEvidenceRetentionDays|description": {
+    "en": "b9bb6f680ffd7aa3",
+    "text": "个人身份验证的证据在验证时间之后保留多久：文件、记录、担保人或签名的详细信息，包括文件编号和序列号。之后每日作业将其删除，保留信任框架、保证级别、时间、过程和已验证的声明，因此依赖方获得的内容不变，并对每个人进行审计。0 表示证据与记录保留同样长的时间。"
   },
   "pki.crlLifetimeMinutes|label": {
     "en": "d97fab4aaf495d26",

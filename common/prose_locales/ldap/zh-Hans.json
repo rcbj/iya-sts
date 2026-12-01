@@ -560,8 +560,8 @@
     "text": "此客户端可以请求的 response_type 值——RFC 7591 第 2 节的 response_types，来自注册或由管理员写入，每个值一个响应类型（\"code\"、\"code id_token\"）。授权端点在所有模式下都会拒绝其他任何值（unauthorized_client）；空列表不限制任何东西。客户端实际请求过的是 oauthResponseTypeObserved。"
   },
   "applications.schema.attributes.oauthResponseMode.what": {
-    "en": "659ffdc668be5a6b",
-    "text": "此客户端可以请求的 response_mode 值——query、fragment、form_post 以及 JARM 的 jwt、query.jwt、fragment.jwt 和 form_post.jwt。以响应类型注册、预置或创建的客户端会获得这些响应类型所需的模式：它们的默认模式（code 和 none 为 query，其余为 fragment）、form_post，以及每个模式对应的 JARM 模式和 jwt；管理员可以更改该列表。授权端点拒绝任何其他模式（unauthorized_client），未指定模式的请求在任何模式下都按其响应类型的默认模式处理；空列表（在该推导之前存储的每个客户端都保留空列表）不会在服务器的 response_modes_supported 之外施加任何限制。"
+    "en": "2fd53ea6eede875c",
+    "text": "此客户端可以请求的 response_mode 值——query、fragment、form_post 以及 JARM 的 jwt、query.jwt、fragment.jwt 和 form_post.jwt。以响应类型注册、预置或创建的客户端会获得这些响应类型所需的模式：它们的默认模式（code 和 none 为 query，其余为 fragment）、form_post，以及每个模式对应的 JARM 模式和 jwt；管理员可以更改该列表。授权端点拒绝任何其他模式（unauthorized_client），未指定模式的请求在任何模式下都按其响应类型的默认模式处理；空列表（在该推导之前存储的每个客户端都保留空列表）在生产模式下仅限于其响应类型派生的模式（未声明任何响应类型时为 code），除非开启 oauth2.emptyResponseModesMeanAny；否则不会在服务器的 response_modes_supported 之外施加任何限制。"
   },
   "applications.schema.attributes.oauthAllowedTokenResponseTypes.what": {
     "en": "6cd0b6407f668091",

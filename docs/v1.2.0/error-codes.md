@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6242** of them, in **58** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6251** of them, in **59** subsystems.
 
 ## Where a code appears
 
@@ -107,6 +107,7 @@ is an ordinary outcome.
 * [Protocol debugger (`STS-DBG`)](#sts-dbg) — 29
 * [Reporting (`STS-REPORT`)](#sts-report) — 62
 * [Audit export (`STS-AUDIT`)](#sts-audit) — 22
+* [Data retention (`STS-RETAIN`)](#sts-retain) — 9
 
 ## STS-HTTP
 
@@ -2704,7 +2705,7 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-1013` | The token endpoint refused to issue an access token that nothing would bind: oauth2.accessTokenRequireSenderConstraint is on and the request carried neither a DPoP proof nor a client certificate (#2183, ASVS 5.0.0 10.3.5, 10.4.14). | RFC 9449 section 7.1: HTTP 400 invalid_dpop_proof |
 | `STS-OAUTH-1014` | The authorization endpoint refused a response_type that would mint an access token in the browser, which could never be bound, while oauth2.accessTokenRequireSenderConstraint is on (#2183). | RFC 6749 section 4.1.2.1: the redirect carries unsupported_response_type |
 | `STS-OAUTH-1015` | The authorization endpoint refused a request that carried RFC 9396 authorization_details and was not pushed, while oauth2.authorizationDetailsRequirePar is on (#2185, ASVS 5.0.0 10.4.15). | RFC 9126 section 4: HTTP 400 invalid_request, answered on this server |
-| `STS-OAUTH-1016` | The authorization endpoint refused a request whose response_mode (the one asked for, or the response type's default when none was) is not in the client's oauthResponseMode list (#2247, ASVS 5.0.0 10.4.12). A client with no list is held to the server's response_modes_supported alone, as before. | RFC 6749 section 4.1.2.1: the redirect carries unauthorized_client |
+| `STS-OAUTH-1016` | The authorization endpoint refused a request whose response_mode (the one asked for, or the response type's default when none was) is not in the client's oauthResponseMode list (#2247, ASVS 5.0.0 10.4.12). In product mode a client with no list is held to the modes its declared response types derive (code's where it declares none), unless oauth2.emptyResponseModesMeanAny is on (#2374); in development, and with that setting, to the server's response_modes_supported alone. | RFC 6749 section 4.1.2.1: the redirect carries unauthorized_client |
 | `STS-OAUTH-1017` | The groups endpoint (/oauth2/groups, the distributed source of a groups claim past groups.claimMaxBytes) was presented an access token this service cannot verify (#2247). | RFC 6750 section 3.1: HTTP 401 invalid_token |
 | `STS-OAUTH-1018` | The groups endpoint was presented a token that is not a live access token: another kind of token, or one revoked (#2247). | RFC 6750 section 3.1: HTTP 401 invalid_token |
 | `STS-OAUTH-1019` | The groups endpoint was presented an access token with no person behind it (a client_credentials token), which has no groups (#2247). | RFC 6750 section 3.1: HTTP 401 invalid_token |
@@ -7086,6 +7087,24 @@ Raised from: common/audit_export.ts, mgmt-api/audit_export_api.ts.
 | `STS-AUDIT-0021` | The append-only audit log's start (this process's events read back, the old ring copied) or its retention run failed; the service runs and retention is asked again on the next run (#1616). | — |
 | `STS-AUDIT-0022` | sts_audit is there and the two functions rows leave it through are not, so retention cannot remove old rows: the schema script was not run as the table owner (#1616). | — |
 | `STS-AUDIT-0023` | An audit-export file could not be rotated: no destination name could be claimed with an exclusive create. | — |
+
+## STS-RETAIN
+
+**Data retention.** Identity-verification evidence removed after its retention, and dormant and disabled accounts listed for review and, only when an operator turns it on, deleted (ASVS 5.0.0 14.2.7).
+
+Raised from: common/ida_evidence_retention.ts, common/account_review.ts.
+
+| Code | What failed | Client sees |
+|---|---|---|
+| `STS-RETAIN-0001` | The identity-verification evidence index was not kept in step with a write of a person's verifications or entry; that person's evidence is not removed on time until their verifications are next written (ASVS 5.0.0 14.2.7). | — |
+| `STS-RETAIN-0002` | The identity-verification evidence retention job failed in a realm: the index or the directory could not be read. Nothing was removed that run; the next run tries again. | — |
+| `STS-RETAIN-0003` | The evidence of one person's identity verifications older than oauth2.idaEvidenceRetentionDays could not be removed: the directory did not store the change. It is tried again at the next run. | — |
+| `STS-RETAIN-0004` | The account review index was not kept in step with a person's activity or a write of their entry. The write is kept by this process and made at the next account.review-backfill run; until then the person may be listed from an older time. The optional delete never acts on the row alone: it resolves the person by subject and skips anybody still holding a session. | — |
+| `STS-RETAIN-0005` | An account review job failed in a realm (the backfill of people from before the index, or the optional delete of dormant and disabled accounts); the next run tries again. | — |
+| `STS-RETAIN-0006` | The optional delete job did not delete a dormant or disabled account: the administrator's delete refused it (the bootstrap administrator, the last holder of a console role, an entry with children) or failed. The account stays listed. | — |
+| `STS-RETAIN-0007` | The account review list could not be read: the store refused a question of the index. | HTTP 503 { ok: false, errors } from /admin-api/account-review |
+| `STS-RETAIN-0008` | A request for the account review list named a list other than dormant or disabled, or a cursor no page handed back. | HTTP 400 { ok: false, errors } from /admin-api/account-review |
+| `STS-RETAIN-0009` | A delete that named the subject it expected found another person under the name (renamed, or deleted and made again): nothing was deleted. The optional delete of dormant and disabled accounts names its subject so a name that changed hands is never deleted in its former holder's place. | — |
 
 ## Adding a code
 

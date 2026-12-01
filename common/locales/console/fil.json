@@ -123,6 +123,7 @@
   "nav.tls": "TLS / mutual TLS",
   "nav.tls-connection": "TLS connection",
   "nav.csp-reports": "Mga ulat ng CSP",
+  "nav.account-review": "Pagsusuri ng account",
   "nav.pki-trust": "PKI trust",
   "nav.tls-trust": "Truststore ng client certificate",
   "nav.users": "Mga user",

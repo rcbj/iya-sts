@@ -554,7 +554,10 @@ class IdentityAssurance {
              IdentityAssurance.isObject(one.claims);
     }).map(function (one: Json) {
       const kept: Json = { verification: one.verification, claims: one.claims };
-      ['id', 'recorded', 'source', 'by'].forEach(function (name: string) {
+      // `evidenceRemoved` (ASVS 5.0.0 14.2.7): when the evidence was taken
+      // off by the retention job, kept on the record so the gap says why.
+      ['id', 'recorded', 'source', 'by', 'evidenceRemoved']
+        .forEach(function (name: string) {
         if (typeof one[name] === 'string') {
           kept[name] = one[name];
         }
@@ -576,9 +579,139 @@ class IdentityAssurance {
       records.length ? JSON.stringify(records) : '');
     if (written) {
       this.announce(username, before, records, how || 'admin');
+      this.tellRetention(username, records);
     }
     log.debug("Leaving IdentityAssurance.store(). " + written);
     return written;
+  }
+
+  // THE EVIDENCE RETENTION INDEX IS TOLD OF EVERY WRITE (ASVS 5.0.0 14.2.7).
+  // `writeIdaVerifications()` is a credential hook that does not reach
+  // `ldap_server.js`'s `noteAccountChange()`, so the entry observer's
+  // watcher never hears of this door; this is the one write, so it is told
+  // here. Read out of `require.cache` and never required: that module
+  // requires this one, and a process that never loaded it (an in-process
+  // test) has no index to keep. Never throws.
+  private tellRetention(username: string, records: Json[]): void {
+    const { log } = this.deps;
+    log.debug("Entering IdentityAssurance.tellRetention().");
+    try {
+      const loaded = require.cache[require.resolve('./ida_evidence_retention')];
+      const retention = loaded && loaded.exports;
+      if (retention && typeof retention.noteRecords === 'function') {
+        retention.noteRecords(username, records);
+      }
+    } catch (e) {
+      log.debug("Caught in IdentityAssurance.tellRetention(): " +
+                ((e && e.message) || e));
+    }
+    log.debug("Leaving IdentityAssurance.tellRetention().");
+  }
+
+  // -------------------------------------------------------------------------
+  // EVIDENCE RETENTION (ASVS 5.0.0 14.2.7; rcbj, 2026-11-30: "Evidence
+  // expires, accounts flagged").
+  //
+  // **WHAT GOES IS `evidence`, AND ONLY IT.** Identity Assurance section 5.1
+  // makes `evidence` OPTIONAL on a `verification` element: an OP may answer
+  // `verified_claims` without it, and every member that describes the
+  // document, record, voucher or signature looked at (a document number,
+  // an issuer and a serial, a check's `txn`) lives inside it. So the
+  // element is taken off whole: what is left is still a verification the
+  // specification describes, and nothing half-described is kept.
+  //
+  // **WHAT STAYS IS WHAT A RELEASED CLAIM STANDS ON**: `trust_framework`
+  // (REQUIRED by section 5.1), `assurance_level`, `assurance_process`,
+  // `time` and `verification_process` — the reference to the OP's own
+  // record of the process, which is how a later inquiry finds it — and the
+  // `claims` with the values that were verified, which are what the
+  // staleness rule compares with the entry and which the entry holds
+  // anyway. So `assuranceOf()` and `releasable()` answer exactly what they
+  // answered before: the person's identity assurance level does not move,
+  // no CAEP event is due (`announce()` compares framework, level and
+  // claims), and an ordinary `verified_claims` request is answered as it
+  // was. A request that ASKS for evidence is no longer satisfied by the
+  // record, and section 6 has that element omitted rather than answered
+  // with less, which is the honest answer once the evidence is gone.
+  //
+  // **NOT SILENT**: the record carries `evidenceRemoved` (when), and the
+  // retention job writes an audit row per entry (the record ids and how
+  // many, never a value) and one per run.
+  // -------------------------------------------------------------------------
+  /**
+   * When a record was verified: its `verification.time`, else when it was
+   * recorded; 0 when neither reads.
+   *
+   * @param record - a record as `list()` answers it
+   * @returns milliseconds since the epoch, or 0
+   */
+  static verifiedAt(record: Json): number {
+    helpers.log.debug("Entering IdentityAssurance.verifiedAt().");
+    const v = record && record.verification;
+    const at = Date.parse(String((v && v.time) || ''));
+    const recorded = Date.parse(String((record && record.recorded) || ''));
+    helpers.log.debug("Leaving IdentityAssurance.verifiedAt().");
+    return at > 0 ? at : (recorded > 0 ? recorded : 0);
+  }
+
+  /**
+   * Whether a record still holds evidence.
+   *
+   * @param record - a record as `list()` answers it
+   * @returns true when its verification carries a non-empty `evidence`
+   */
+  static holdsEvidence(record: Json): boolean {
+    helpers.log.debug("Entering IdentityAssurance.holdsEvidence().");
+    const v = record && record.verification;
+    helpers.log.debug("Leaving IdentityAssurance.holdsEvidence().");
+    return !!(v && Array.isArray(v.evidence) && v.evidence.length);
+  }
+
+  /**
+   * Takes the evidence off every record of a person verified at or before
+   * `cutoffMs` (header). The rest of each record stays, with
+   * `evidenceRemoved` set to now.
+   *
+   * @param username - the person
+   * @param cutoffMs - the newest verification time that is removed
+   * @returns `{ ok, removed: [record ids], records }`, or `{ ok: false,
+   *   error }` when the write failed
+   */
+  expireEvidence(username: Json, cutoffMs: number): Json {
+    const { log } = this.deps;
+    log.debug("Entering IdentityAssurance.expireEvidence(). user=" +
+              username);
+    const name = String(username || '').trim();
+    const records = this.list(name);
+    const removed: string[] = [];
+    const stamp = new Date(this.deps.now()).toISOString()
+      .replace(/\.\d+Z$/, 'Z');
+    const out = records.map(function (one: Json): Json {
+      if (!IdentityAssurance.holdsEvidence(one)) {
+        return one;
+      }
+      const at = IdentityAssurance.verifiedAt(one);
+      if (!(at > 0) || at > cutoffMs) {
+        return one;
+      }
+      const verification = Object.assign({}, one.verification);
+      delete verification.evidence;
+      removed.push(String(one.id || ''));
+      return Object.assign({}, one, { verification: verification,
+                                      evidenceRemoved: stamp });
+    });
+    if (!removed.length) {
+      log.debug("Leaving IdentityAssurance.expireEvidence(). Nothing due.");
+      return { ok: true, removed: [], records: records };
+    }
+    if (!this.store(name, out, 'policy')) {
+      log.debug("Leaving IdentityAssurance.expireEvidence(). Not stored.");
+      return { ok: false, removed: [], records: records,
+               error: 'the directory did not store the change.' };
+    }
+    log.debug("Leaving IdentityAssurance.expireEvidence(). " +
+              removed.length);
+    return { ok: true, removed: removed, records: out };
   }
 
   // -------------------------------------------------------------------------
@@ -1848,6 +1981,9 @@ export = {
   record: slot.forward('record'),
   remove: slot.forward('remove'),
   recordAutomatic: slot.forward('recordAutomatic'),
+  expireEvidence: slot.forward('expireEvidence'),
+  verifiedAt: IdentityAssurance.verifiedAt,
+  holdsEvidence: IdentityAssurance.holdsEvidence,
   parseRequest: slot.forward('parseRequest'),
   respond: slot.forward('respond')
 };

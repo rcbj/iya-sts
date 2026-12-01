@@ -491,6 +491,18 @@
     "en": "636b38aec05ad6d5",
     "text": "जो क्लाइंट कोई ग्रांट प्रकार घोषित नहीं करता, वह केवल authorization_code और refresh_token उपयोग कर सकता है, जब तक oauth2.allowUndeclaredGrants चालू न हो (STS-OAUTH-0598)।"
   },
+  "mode.requirements.derived-response-modes.what": {
+    "en": "28762a0ce63cc55a",
+    "text": "जो क्लाइंट कोई रिस्पॉन्स मोड सूचीबद्ध नहीं करता वह केवल वही उपयोग करता है जिनकी उसके रिस्पॉन्स प्रकारों को ज़रूरत है"
+  },
+  "mode.requirements.derived-response-modes.development": {
+    "en": "714c8359e14d5dc1",
+    "text": "जिस क्लाइंट का oauthResponseMode कुछ सूचीबद्ध नहीं करता वह सर्वर द्वारा दिया गया कोई भी रिस्पॉन्स मोड उपयोग कर सकता है।"
+  },
+  "mode.requirements.derived-response-modes.product": {
+    "en": "b09a04fbf9716182",
+    "text": "जिस क्लाइंट का oauthResponseMode कुछ सूचीबद्ध नहीं करता वह ऑथराइज़ेशन एंडपॉइंट पर उन मोड तक सीमित रहता है जो उसके रिस्पॉन्स प्रकारों से व्युत्पन्न होते हैं (कोई घोषित न हो तो code), जैसे किसी नए क्लाइंट की सूची लिखी जाती है, जब तक oauth2.emptyResponseModesMeanAny चालू न हो (STS-OAUTH-1016)। संग्रहीत कुछ नहीं बदलता।"
+  },
   "mode.requirements.no-default-admin-name.what": {
     "en": "be402fb23aecd2d4",
     "text": "कोई खाता डिफ़ॉल्ट व्यवस्थापक नाम नहीं रखता"
