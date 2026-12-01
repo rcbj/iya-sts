@@ -118,11 +118,13 @@ function keysAndInterop(t) {
             'D. ' + name + ': a context that does not match does not verify');
     const L = pq[name].lengths;
     t.check(ours.publicKey.length === L.publicKey &&
-            theirs.secretKey.length === L.secretKey &&
-            ours.secretKey.length === L.seed &&
+            theirs.secretKey.length === L.expandedSecretKey &&
+            ours.secretKey.length === L.secretKey &&
+            L.secretKey === L.seed &&
             plain.length === L.signature,
-            'C. ' + name + ': public ' + L.publicKey + ', secret ' +
-            L.secretKey + ', signature ' + L.signature + ' octets');
+            'C. ' + name + ': public ' + L.publicKey + ', secret (the ' +
+            'seed) ' + L.secretKey + ', expanded ' + L.expandedSecretKey +
+            ', signature ' + L.signature + ' octets');
     t.check(pq[name].verify(ours.publicKey, msg, plain.subarray(1)) === false,
             'D. ' + name + ': a short signature is false, not a throw');
   });
@@ -167,11 +169,13 @@ function keysAndInterop(t) {
             'from the expanded key and from the seed');
     const L = pq[name].lengths;
     t.check(ours.publicKey.length === L.publicKey &&
-            theirs.secretKey.length === L.secretKey &&
-            ours.secretKey.length === L.seed &&
+            theirs.secretKey.length === L.expandedSecretKey &&
+            ours.secretKey.length === L.secretKey &&
+            L.secretKey === L.seed &&
             toThem.cipherText.length === L.cipherText &&
             toThem.sharedSecret.length === 32,
-            'C. ' + name + ': ek ' + L.publicKey + ', dk ' + L.secretKey +
+            'C. ' + name + ': ek ' + L.publicKey + ', dk ' +
+            L.expandedSecretKey + ' (seed ' + L.secretKey + ')' +
             ', ciphertext ' + L.cipherText + ' octets');
   });
   log.debug('Leaving keysAndInterop().');

@@ -260,12 +260,27 @@ seed is node's too, the ML-KEM half takes its seed, and the composite
 signatures' and composite KEMs' classical halves (key generation, public
 keys, ECDSA/EdDSA signing, ECDH and X25519/X448 agreement) and the KEM
 combiner are OpenSSL's (`pqc.js`, *SECRETS ON OPENSSL*). The stored forms
-are the bytes they were; an ECDSA half is written with the low `s`,
-because noble's verify refuses a high one. `@noble/curves` is left for
-verifying, `@noble/hashes` for the pre-hash of the message, and
-`crypto_inventory.js`'s `IN_JAVASCRIPT` lists every operation still
-computed in JavaScript and why. `openpgp_pqc.js`'s ephemeral X25519/X448
-is OpenSSL's too (`ephemeralShare()`). `tests/secret_ops_openssl.js`.
+are the bytes they were; an ECDSA half is written with the low `s` (not
+because noble asks for it: 1.4.0 sets `lowS: false` for P-256 and P-384,
+so it neither wrote nor refused a high one), and it is no longer
+deterministic (OpenSSL's random k where noble used RFC 6979).
+`@noble/curves` is left for verifying, `@noble/hashes` for the pre-hash
+of the message, and `crypto_inventory.js`'s `IN_JAVASCRIPT` lists every
+operation still computed in JavaScript and why. `openpgp_pqc.js`'s
+ephemeral X25519/X448 is OpenSSL's too (`ephemeralShare()`).
+`tests/secret_ops_openssl.js`.
+
+**MAIL TO A CLASSICAL X448 KEY (RFC 9580 algorithm 26) IS OPENSSL'S TOO
+(rcbj, 2026-11-30).** openpgp.js 6.3.2 makes that ephemeral key with its
+bundled `@noble/curves` x448 (its X25519 and NIST ECDH are Web Crypto), so
+`openpgp_engine.js`'s `encryptTo()` asks the library which key it would
+encrypt to and, for an X448 one, writes the PKESK itself
+(`encryptToX448()`, the key agreement and wrap `openpgp_pqc.js`'s
+`x448SessionKey()`) while the library still chooses the session key and
+cipher suite (`generateSessionKey()`) and writes the encrypted data packet
+under it. v3 PKESK beside SEIPD v1, v6 beside SEIPD v2, as the library
+pairs them; the message is read back before it is armored, and
+`tests/secret_ops_openssl.js` H decrypts it with openpgp.js.
 
 ## `xmldsig.js` READS AND SIGNS HMAC SINCE #658 (2026-11-03)
 

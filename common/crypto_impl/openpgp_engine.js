@@ -428,12 +428,122 @@ async function advertisesSeipdV2(key, at) {
 async function encryptTo(data, key, at) {
   log.debug("Entering encryptTo().");
   const lib = openpgp();
+  const date = at instanceof Date ? at : new Date();
+  // The key openpgp.js would encrypt to. A key it would refuse is left to
+  // `encrypt()` below, which refuses it with the library's own sentence.
+  const chosen = await quietly(function () {
+    return key.getEncryptionKey(undefined, date);
+  });
+  if (chosen && chosen.keyPacket &&
+      chosen.keyPacket.algorithm === lib.enums.publicKey.x448) {
+    const own = await encryptToX448(data, key, chosen, date);
+    log.debug("Leaving encryptTo(). X448 on OpenSSL.");
+    return own;
+  }
   const message = await lib.createMessage({ binary: new Uint8Array(data) });
   const out = await lib.encrypt({
-    message: message, encryptionKeys: key,
-    date: at instanceof Date ? at : new Date(), format: 'armored' });
+    message: message, encryptionKeys: key, date: date, format: 'armored' });
   log.debug("Leaving encryptTo().");
   return String(out);
+}
+
+/**
+ * An OpenPGP packet header in the new format (RFC 9580 section 4.2.1).
+ *
+ * @param tag - the packet tag
+ * @param length - the body's length
+ * @returns the header
+ */
+function packetHeader(tag, length) {
+  log.debug("Entering packetHeader(). " + tag);
+  const first = Buffer.from([0xc0 | tag]);
+  let len;
+  if (length < 192) {
+    len = Buffer.from([length]);
+  } else if (length < 8384) {
+    const v = length - 192;
+    len = Buffer.from([(v >> 8) + 192, v & 0xff]);
+  } else {
+    len = Buffer.alloc(5);
+    len[0] = 0xff;
+    len.writeUInt32BE(length, 1);
+  }
+  log.debug("Leaving packetHeader().");
+  return Buffer.concat([first, len]);
+}
+
+/**
+ * A message to a CLASSICAL X448 encryption key (RFC 9580 algorithm 26),
+ * with the ephemeral key and the key agreement on node's OpenSSL (ASVS
+ * 5.0.0 11.2.4, rcbj's decision of 2026-11-30): openpgp.js 6.3.2 makes
+ * that key with its bundled `@noble/curves` x448, whose arithmetic is not
+ * constant time (its X25519 and NIST-curve ECDH are Web Crypto already).
+ *
+ * **Every choice is still openpgp.js's, so the message is the one it would
+ * have written**: the session key and its cipher suite are its
+ * `generateSessionKey()` for this key (SEIPD v2 with an AEAD only when the
+ * key advertises it, `getPreferredCipherSuite()`), the encrypted data
+ * packet is its `encrypt()` under that session key, and the PKESK is the
+ * version it pairs with the data packet — v6 with the key's version and
+ * fingerprint beside SEIPD v2, v3 with the key ID and the cleartext
+ * symmetric algorithm octet beside SEIPD v1 (sections 5.1.2, 5.1.6). Only
+ * the PKESK's ephemeral key and wrapped session key are made here
+ * (`openpgp_pqc.js`'s `x448SessionKey()`). The whole message is read back
+ * by openpgp.js before it is armored, so a layout it would not read is
+ * refused here rather than sent.
+ *
+ * @param data - the bytes
+ * @param key - the public key
+ * @param chosen - the encryption key openpgp.js chose of it
+ * @param date - the instant the key is judged at
+ * @returns the armored message
+ */
+async function encryptToX448(data, key, chosen, date) {
+  log.debug("Entering encryptToX448().");
+  const lib = openpgp();
+  const sessionKey = await lib.generateSessionKey({ encryptionKeys: key,
+                                                    date: date });
+  const message = await lib.createMessage({ binary: new Uint8Array(data) });
+  const sealed = await lib.encrypt({ message: message,
+                                     sessionKey: sessionKey, date: date,
+                                     format: 'binary' });
+  const packet = chosen.keyPacket;
+  const wrapped = require('./openpgp_pqc').x448SessionKey(
+    packet.publicParams.A, sessionKey.data);
+  let body;
+  if (sessionKey.aeadAlgorithm) {
+    const fp = Buffer.from(packet.getFingerprintBytes());
+    body = Buffer.concat([
+      Buffer.from([6, fp.length + 1, packet.version]), fp,
+      Buffer.from([lib.enums.publicKey.x448]), wrapped.ephemeral,
+      Buffer.from([wrapped.wrapped.length]), wrapped.wrapped]);
+  } else {
+    const symmetric = lib.enums.write(lib.enums.symmetric,
+                                      sessionKey.algorithm);
+    body = Buffer.concat([
+      Buffer.from([3]), Buffer.from(packet.getKeyID().write()),
+      Buffer.from([lib.enums.publicKey.x448]), wrapped.ephemeral,
+      Buffer.from([wrapped.wrapped.length + 1, symmetric]),
+      wrapped.wrapped]);
+  }
+  sessionKey.data.fill(0);
+  const binary = Buffer.concat([
+    packetHeader(lib.enums.packet.publicKeyEncryptedSessionKey,
+                 body.length), body, Buffer.from(sealed)]);
+  // Read back, so a layout openpgp.js would not read is refused here.
+  const read = await lib.readMessage({ binaryMessage: new Uint8Array(binary) });
+  if (!read || read.packets.length !== 2) {
+    log.debug("Leaving encryptToX448(). Did not read back.");
+    // error-code: none — the caller (crypto.js) records its own code
+    throw new Error('the X448 message did not read back as two packets');
+  }
+  // Armored as `Message.armor()` armors it: a CRC-24 checksum except
+  // after a v2 SEIPD (RFC 9580 section 6.1).
+  const armored = lib.armor(lib.enums.armor.message, new Uint8Array(binary),
+                            undefined, undefined, undefined,
+                            !sessionKey.aeadAlgorithm);
+  log.debug("Leaving encryptToX448().");
+  return String(armored);
 }
 
 module.exports = {

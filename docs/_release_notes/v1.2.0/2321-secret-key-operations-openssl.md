@@ -3,13 +3,17 @@ title: "Every post-quantum and X25519/X448 secret-key operation runs on OpenSSL"
 kind: security
 issue: 2321
 ---
-Four operations on a private key still ran in a JavaScript library whose
+Five operations on a private key still ran in a JavaScript library whose
 arithmetic is not constant time, and now run on Node.js's OpenSSL (ASVS
 5.0.0 11.2.4):
 
 * **OpenPGP mail to a post-quantum key** (ML-KEM-768+X25519 or
   ML-KEM-1024+X448): the message's ephemeral X25519 or X448 key and its
   shared secret.
+* **OpenPGP mail to a classical X448 key** (RFC 9580 algorithm 26): the
+  ephemeral X448 key and the wrapped session key. OpenPGP.js still chooses
+  the cipher suite and writes the encrypted data, so the message is the one
+  it wrote before; mail to X25519, ECDH and RSA keys is unchanged.
 * **ML-DSA and ML-KEM key generation from a seed**: the expanded private
   key is no longer computed. Signing and decapsulation hand OpenSSL the
   seed, which is how these keys are stored, and a key stored in the
@@ -23,8 +27,11 @@ arithmetic is not constant time, and now run on Node.js's OpenSSL (ASVS
 
 Keys, ciphertexts, signatures and encrypted messages are in the same
 formats as before, so recipients' existing keys and everything already
-issued or stored keep working; a composite ECDSA half is now always
-written with the low `s` value. What is still computed in JavaScript,
+issued or stored keep working. The ECDSA half of a composite signature
+made by that engine is now always written with the low `s` value, and is
+no longer deterministic: signing the same message twice with the same key
+gives two different signatures, both valid, where the JavaScript library
+used RFC 6979's deterministic nonce. What is still computed in JavaScript,
 and why, is a new table on the
 [Cryptographic inventory](crypto-inventory.md) page.
 

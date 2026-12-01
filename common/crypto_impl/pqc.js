@@ -479,6 +479,21 @@ function slhSizesFor(name) {
   return found;
 }
 
+// An ML-DSA or ML-KEM entry's `lengths`: `secretKey` is what its
+// keygen() answers since 2026-11-30, the seed (`pq_native.js` says why),
+// and the FIPS expanded size, which sign() and decapsulate() also take, is
+// `expandedSecretKey`. The size tables keep the FIPS sizes: the composite
+// KEMs' stored layout holds the expanded key.
+function seedLengths(sizes, seed) {
+  log.debug("Entering seedLengths().");
+  var out = Object.assign({}, sizes, {
+    secretKey: seed || sizes.seed,
+    expandedSecretKey: sizes.secretKey
+  });
+  log.debug("Leaving seedLengths().");
+  return out;
+}
+
 function mldsaEntry(name, prim) {
   return {
     name: name,
@@ -519,7 +534,7 @@ function mldsaEntry(name, prim) {
       log.debug("Leaving ML-DSA verify().");
       return ok;
     },
-    lengths: ML_DSA_SIZES[name]
+    lengths: seedLengths(ML_DSA_SIZES[name])
   };
 }
 
@@ -754,11 +769,16 @@ function tradPublicKey(t, priv) {
 }
 
 // ECDSA as r || s at the curve's length (what noble's
-// toCompactRawBytes() wrote), with s brought into the lower half: OpenSSL
-// signs with either, and @noble/curves' verify — `tradVerify()` below, and
-// the parent project's reader — refuses a high s by default, as noble's own
-// signer never produced one. The arithmetic is on the signature, which is
-// public. EdDSA is deterministic, so its bytes are the ones noble wrote.
+// toCompactRawBytes() wrote), with s brought into the lower half. Nothing
+// here REQUIRES it: @noble/curves 1.4.0 sets `lowS: false` for P-256 and
+// P-384, so its signer wrote either half and its verify (`tradVerify()`
+// below) accepts either. It is kept because a low s is the one form of a
+// signature (no second, malleated encoding of the same one) and a strict
+// verifier elsewhere may ask for it. The arithmetic is on the signature,
+// which is public. An ECDSA half is no longer reproducible: noble signed
+// with RFC 6979's deterministic k, OpenSSL draws k at random, so the same
+// key and message sign to different bytes (each verifies). EdDSA is
+// deterministic, so its bytes are the ones noble wrote.
 function tradSign(t, priv, mPrime) {
   log.debug("Entering tradSign().");
   var key = tradPrivateKeyObject(t, priv);
@@ -1521,7 +1541,7 @@ var KEM_ALGS = {};
     decapsulate: function (ct, sk) {
       return mlkem.ml_kem512.decapsulate(asBytes(ct), asBytes(sk));
     },
-    lengths: ML_KEM_SIZES['ML-KEM-512']
+    lengths: seedLengths(ML_KEM_SIZES['ML-KEM-512'], 64)
   };
   KEM_ALGS['ML-KEM-768'] = {
     name: 'ML-KEM-768', family: 'ML-KEM', spec: 'FIPS.203', hybrid: false,
@@ -1530,7 +1550,7 @@ var KEM_ALGS = {};
     decapsulate: function (ct, sk) {
       return mlkem.ml_kem768.decapsulate(asBytes(ct), asBytes(sk));
     },
-    lengths: ML_KEM_SIZES['ML-KEM-768']
+    lengths: seedLengths(ML_KEM_SIZES['ML-KEM-768'], 64)
   };
   KEM_ALGS['ML-KEM-1024'] = {
     name: 'ML-KEM-1024', family: 'ML-KEM', spec: 'FIPS.203', hybrid: false,
@@ -1539,7 +1559,7 @@ var KEM_ALGS = {};
     decapsulate: function (ct, sk) {
       return mlkem.ml_kem1024.decapsulate(asBytes(ct), asBytes(sk));
     },
-    lengths: ML_KEM_SIZES['ML-KEM-1024']
+    lengths: seedLengths(ML_KEM_SIZES['ML-KEM-1024'], 64)
   };
 
   KEM_ALGS['X-Wing'] = xwing;
