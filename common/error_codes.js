@@ -2312,16 +2312,18 @@ const CODES = [
     summary: 'A directory flush dropped one row whose value the database ' +
       'can never store (a NUL byte, or another permanent data error) and ' +
       'committed every other row of the batch (#1391). The entry stays in ' +
-      'this process\'s memory and is absent from the store until the ' +
-      'process restarts; the next flush does not send the same value again.',
+      'this process\'s memory and is absent from the store; the dropped ' +
+      'row is kept out of the shadow, so an identical retry is sent again ' +
+      'and refused again (STS-STORE-0183). Nothing in memory is rolled back.',
     spec: 'none — logged; a request waiting for the commit is refused ' +
       '(STS-STORE-0183)' },
   { code: 'STS-STORE-0169',
     summary: 'A realm or settings save dropped one value the database can ' +
       'never store (a NUL, half of a surrogate pair, or another permanent ' +
       'data error) and committed everything else in the flush (#1463). The ' +
-      'value stays in this process\'s memory and is absent from the store ' +
-      'until the process restarts; the next flush does not send it again.',
+      'value stays in this process\'s memory and is absent from the store; ' +
+      'it is kept out of the shadow, so an identical retry is sent again ' +
+      'and refused again (STS-STORE-0183). Nothing in memory is rolled back.',
     spec: 'none — logged; a request waiting for the commit is refused ' +
       '(STS-STORE-0183)' },
   // ===== CLUSTER ===========================================================
@@ -2420,12 +2422,12 @@ const CODES = [
     summary: 'A request that waited for its commit wrote a value the store ' +
       'can never hold, and the flush\'s isolation dropped it while the ' +
       'rest committed (STS-STORE-0092, 0168, 0169). The request is ' +
-      'answered as failed instead of its success (ASVS 5.0.0 2.3.3, #1590), ' +
-      'as a PERMANENT failure: the value stays in memory and a retry of the ' +
-      'same change would be told it succeeded. Only the request whose own ' +
-      'keys were dropped is refused. The log line names the request and ' +
-      'the store and realm of what was lost. Nothing in memory is rolled ' +
-      'back.',
+      'answered as a PERMANENT failure (ASVS 5.0.0 2.3.3, #1590): no ' +
+      'Retry-After, and an identical retry is refused again because the ' +
+      'dropped value stays out of the shadow. Only the request whose own ' +
+      'keys were dropped is refused, and only when that request\'s latest ' +
+      'write of the key is the one the flush took. Nothing in memory is ' +
+      'rolled back.',
     spec: 'HTTP 500 server_error with no Retry-After; LDAP ' +
       'unwillingToPerform (53); Kerberos KRB_ERR_GENERIC (60)' },
   { code: 'STS-CLUSTER-0001',

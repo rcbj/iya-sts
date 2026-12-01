@@ -830,6 +830,45 @@ async function theDirectory(t, state) {
             'C: and a failed commit is sent as unavailable (52) through ' +
             'next(), never the success', JSON.stringify({
               ended: out.ended, code: out.failure && out.failure.code }));
+
+    state.commits.length = 0;
+    const outLost = { ended: 0, failure: null, nexts: 0 };
+    const resLost = {
+      messageId: 10,
+      end: function () {
+        log.debug("Entering the lost end().");
+        outLost.ended += 1;
+        log.debug("Leaving the lost end().");
+      },
+      send: function () {
+        log.debug("Entering the lost send().");
+        log.debug("Leaving the lost send().");
+      }
+    };
+    handler(socketRequest('uid=aac-lost,' + USERS, person('aac-lost')),
+            resLost, function (err) {
+      outLost.nexts += 1;
+      if (err) {
+        outLost.failure = err;
+      }
+    });
+    for (let i = 0; i < 50 && !state.commits.length; i += 1) {
+      await settle();
+    }
+    if (state.commits[0]) {
+      state.commits[0].resolve([{ written: true, lost: ['x'] }]);
+    }
+    for (let i = 0; i < 20; i += 1) {
+      await settle();
+    }
+    t.check(outLost.ended === 0 && !!outLost.failure &&
+            outLost.failure.code === 53,
+            'C: a dropped value is unwillingToPerform (53) through next(), ' +
+            'not a success and not a retryable unavailable',
+            JSON.stringify({
+              ended: outLost.ended,
+              name: outLost.failure && outLost.failure.name,
+              code: outLost.failure && outLost.failure.code }));
   } finally {
     persistence.directoryChanged = directoryChanged;
     state.autoAnswer = null;

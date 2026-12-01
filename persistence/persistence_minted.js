@@ -1955,13 +1955,6 @@ function dirty() {
 // `tests/cluster_barrier_throughput.js` the prefix, with a store that
 // commits when told to.
 // ---------------------------------------------------------------------------
-// #1347: builds the post-mortem descriptor for a batch dropped on a permanent
-// data error, records it in the bounded ring `/admin/persistence` shows, and
-// returns it. It carries ENOUGH to post-mortem and no credential: the error's
-// SQLSTATE/errno and message (which names the offending VALUE, e.g. the
-// out-of-range bigint, not a secret), the row count, and the per-store counts
-// by handle and realm — never a journal key, which for several stores IS the
-// credential (a session id, an artifact handle).
 // The sentence a request refused for a dropped row is told: the store and
 // the realm, never the key (#1590's smaller option).
 function lostRowSentence(handle, realmId) {
@@ -1971,6 +1964,13 @@ function lostRowSentence(handle, realmId) {
          String(realmId || '') + '"';
 }
 
+// #1347: builds the post-mortem descriptor for a batch dropped on a permanent
+// data error, records it in the bounded ring `/admin/persistence` shows, and
+// returns it. It carries ENOUGH to post-mortem and no credential: the error's
+// SQLSTATE/errno and message (which names the offending VALUE, e.g. the
+// out-of-range bigint, not a secret), the row count, and the per-store counts
+// by handle and realm — never a journal key, which for several stores IS the
+// credential (a session id, an artifact handle).
 function recordPoisonDrop(upserts, deletes, err) {
   log.debug("Entering recordPoisonDrop().");
   const rows = upserts.concat(deletes);
@@ -2004,7 +2004,7 @@ function recordPoisonDrop(upserts, deletes, err) {
   poisonDrops.push(drop);
   rows.forEach(function (row) {
     writeScope.dropped('m', demandId(row.handle, row.realm, row.journalKey),
-                       lostRowSentence(row.handle, row.realm));
+                       lostRowSentence(row.handle, row.realm), row.takenAt);
   });
   while (poisonDrops.length > POISON_DROP_HISTORY) {
     poisonDrops.shift();
@@ -2184,6 +2184,10 @@ function idsOf(entries) {
  */
 function rowsFrom(entries) {
   log.debug("Entering rowsFrom().");
+  // Read now, committed later. The drop of a row from this take carries
+  // this position, so a write of the same key made after the read is not
+  // refused for it (#1590).
+  const writeTaken = writeScope.takePosition();
   const upserts = [];
   const deletes = [];
   let unsealable = 0;
@@ -2238,6 +2242,7 @@ function rowsFrom(entries) {
       }
       deletes.push({ handle: handle, realm: realmId,
                      key: gone.key, keySealed: gone.keySealed,
+                     takenAt: writeTaken,
                      // The key as the STORE knows it, for the retry — see
                      // the catch below.
                      journalKey: key,
@@ -2281,7 +2286,7 @@ function rowsFrom(entries) {
       // the failure of the request that wrote it (#1590's smaller option).
       unsealable++;
       writeScope.dropped('m', demandId(handle, realmId, key),
-                         lostRowSentence(handle, realmId));
+                         lostRowSentence(handle, realmId), writeTaken);
       return;
     }
     // Built first and merged into after: the merger writes the merged
@@ -2296,7 +2301,7 @@ function rowsFrom(entries) {
     }
     const upsert = /** @type {any} */ ({ handle: handle, realm: realmId,
                    key: columns.key, keySealed: columns.keySealed,
-                   journalKey: key, body: body,
+                   journalKey: key, body: body, takenAt: writeTaken,
                    // WHEN THE RECORD IS DEAD (#333), or null: what the
                    // restore and the expiry purge read. See expiryOf().
                    expiresAt: expiryOf(row, present.value, key, realmId),

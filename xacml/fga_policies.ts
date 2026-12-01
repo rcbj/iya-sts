@@ -641,18 +641,21 @@ class FgaPolicies {
   // governs nothing, so it is REMOVED rather than retired — a retired one
   // would count toward `xacml.maxApplicationPolicies` and make the next
   // import of the same file name its policy afresh. Only the application's
-  // own, and only one not already orphaned. No audit row: the act it undoes
-  // never stood, and the application's own delete row says so.
+  // own, and only one not already orphaned. A successful removal is
+  // audited as the compensation of the `xacml.policy.write` that created
+  // it (#1590). A removal the store refuses falls back to `retire()`,
+  // which writes its own row; this method does not add a second one.
   // -------------------------------------------------------------------------
   /**
    * Removes the policy an application that was created and undone owned.
+   * If the store will not remove it, retires it instead.
    *
    * @param identifier - the application's identifier
-   * @param options - `policy`: its appFgaPolicy
-   * @returns `{ ok, policy, changed }`
+   * @param options - `actor`, and `policy`: its appFgaPolicy
+   * @returns `{ ok, policy, changed }`, or `retire()`'s refusal
    */
   discard(identifier: string, options?: ActOptions): FgaResult {
-    const { log, store } = this.deps;
+    const { log, store, audit } = this.deps;
     const id = String(identifier);
     const opts = options || {};
     log.debug("Entering FgaPolicies.discard(). identifier=" + id);
@@ -663,11 +666,27 @@ class FgaPolicies {
       return { ok: true, changed: false };
     }
     const removed = store.remove(row.name);
-    log.debug("Leaving FgaPolicies.discard(). " + row.name + " " + removed);
-    return removed ? { ok: true, policy: row.name, changed: true }
-      : this.refused('STS-FGA-0013', 'not-retired',
-                     'The fine-grained policy "' + row.name + '" of "' + id +
-                     '", whose create was undone, could not be removed.');
+    if (!removed) {
+      log.warn('fga: the policy "' + row.name + '" of "' + id + '" could ' +
+               'not be removed when its create was undone, so it is ' +
+               'retired instead.');
+      log.debug("Leaving FgaPolicies.discard(). Removal failed; retiring.");
+      return this.retire(identifier, options);
+    }
+    audit.audit({
+      action: 'xacml.policy.write', actor: opts.actor || '',
+      protocol: 'XACML',
+      detail: {
+        compensation: true,
+        undoes: 'xacml.policy.write',
+        policy: row.name,
+        application: id,
+        why: 'the application\'s create was undone, so the policy made ' +
+             'for it was removed'
+      }
+    });
+    log.debug("Leaving FgaPolicies.discard(). " + row.name);
+    return { ok: true, policy: row.name, changed: true };
   }
 
   // -------------------------------------------------------------------------
@@ -1017,7 +1036,8 @@ class FgaPolicies {
 
   /**
    * Fills `applications.setFgaLifecycle()`: `created` ensures the new
-   * application's policy, `deleted` retires the deleted one's.
+   * application's policy, `deleted` retires the deleted one's, and
+   * `undone` discards the policy of a create that did not stand.
    */
   installLifecycle(): void {
     const self = this;

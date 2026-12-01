@@ -234,6 +234,54 @@ async function theLostWindow(t) {
   });
   t.check(writeScope.lostFor(later).length === 0,
           'a request that began after the drop lost nothing by it');
+  // A later good write of the same key is not the value the flush took.
+  const poisonReq = writeScope.record();
+  const goodReq = writeScope.record();
+  writeScope.run(poisonReq, function () {
+    writeScope.wrote('s', 'k');
+  });
+  const takenK = writeScope.takePosition();
+  writeScope.run(goodReq, function () {
+    writeScope.wrote('s', 'k');
+  });
+  writeScope.dropped('s', 'k', 'the setting "k"', takenK);
+  t.check(writeScope.lostFor(poisonReq).length === 1,
+          'the request whose value of K was taken is refused');
+  t.check(writeScope.lostFor(goodReq).length === 0,
+          'a later good write of K is not refused for the earlier poison');
+  writeScope.run(poisonReq, function () {
+    writeScope.wrote('s', 'k');
+  });
+  t.check(writeScope.lostFor(poisonReq).length === 0,
+          'that request writing K again after the take is not refused');
+  const adminA = writeScope.record();
+  const adminB = writeScope.record();
+  writeScope.run(adminA, function () {
+    writeScope.wrote('s', 'x');
+  });
+  writeScope.run(adminB, function () {
+    writeScope.wrote('s', 'y');
+  });
+  const takenXY = writeScope.takePosition();
+  writeScope.dropped('s', 'y', 'the setting "y"', takenXY);
+  t.check(writeScope.lostFor(adminA).length === 0,
+          'admin A saving X is not refused for admin B\'s poisoned Y');
+  t.check(writeScope.lostFor(adminB).length === 1,
+          'admin B is refused for the setting it wrote');
+  const realmA = writeScope.record();
+  const realmB = writeScope.record();
+  writeScope.run(realmA, function () {
+    writeScope.wrote('r', 'realm\0x');
+  });
+  writeScope.run(realmB, function () {
+    writeScope.wrote('r', 'realm\0y');
+  });
+  const takenRealm = writeScope.takePosition();
+  writeScope.dropped('r', 'realm\0y', '"y" of the realm "realm"',
+                     takenRealm);
+  t.check(writeScope.lostFor(realmA).length === 0 &&
+          writeScope.lostFor(realmB).length === 1,
+          'a realm field drop refuses only the writer of that field');
   log.debug("Leaving theLostWindow().");
 }
 

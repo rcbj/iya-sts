@@ -24701,14 +24701,16 @@ function setOverrideStore(fn) {
 // layer that throws must not turn a successful configuration change into a
 // failed one: the value IS set, the caller was right, and the only thing that
 // went wrong is that it will not survive a restart.
-function overridesChanged(realmId) {
+function overridesChanged(realmId, keys) {
   log.debug("Entering overridesChanged().");
   if (!overrideStore) {
     log.debug("Leaving overridesChanged().");
     return;
   }
   try {
-    overrideStore(realmId || null);
+    // The settings that changed, so a drop of one does not refuse a
+    // request that wrote another (#1590).
+    overrideStore(realmId || null, keys || null);
   } catch (err) {
     log.error(errorCodes.tag('STS-CORE-0003') +
               'config: the override could not be handed to persistence: ' +
@@ -25738,7 +25740,7 @@ function setOverride(key, raw) {
             ' (runtime override).'));
   // After the write and after the log line, so that a store which reads the
   // value back reads the new one. See setOverrideStore() above.
-  overridesChanged(realm ? realm.id : null);
+  overridesChanged(realm ? realm.id : null, [key]);
   announceClaimShape(key, shape);
   tellOverrideObservers([key]);
   log.debug("Leaving setOverride().");
@@ -25804,7 +25806,7 @@ function clearOverride(key) {
   // configuration: the override is gone from memory, and a store that was only
   // told about writes would still hold it and would put it back on the next
   // start. A reset that does not survive a restart is worse than no reset.
-  overridesChanged(realm ? realm.id : null);
+  overridesChanged(realm ? realm.id : null, [key]);
   announceClaimShape(key, shape);
   tellOverrideObservers([key]);
   log.debug("Leaving clearOverride().");
@@ -25847,7 +25849,7 @@ function clearAllOverrides() {
   // Unconditionally, even when `keys` is empty: the store's copy is the thing
   // being brought into line, and "nothing was cleared here" is not evidence
   // that nothing is written down over there.
-  overridesChanged(realm ? realm.id : null);
+  overridesChanged(realm ? realm.id : null, keys);
   tellOverrideObservers(keys);
   log.debug("Leaving clearAllOverrides(). " + keys.length + " cleared.");
   return { ok: true, errors: [], cleared: keys,

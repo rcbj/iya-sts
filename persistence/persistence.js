@@ -767,21 +767,25 @@ function retryAfterFailure(why) {
                          RETRY_FIRST_MS * Math.pow(2, Math.min(retryFailures,
                                                                5)));
   retryFailures += 1;
-  // Outside any request's directory budget, as `schedule()`'s timer.
-  retryTimer = outsideBudget(function () {
-    return setTimeout(function () {
-      retryTimer = null;
-      // A keystore row whose write failed has no generation and no
-      // journal: it is queued again here, whole, with what it held when it
-      // failed.
-      if (typeof keystore.retryFailed === 'function') {
-        keystore.retryFailed();
-      }
-      flush().catch(function (err) {
-        log.error(errorCodes.tag('STS-STORE-0001') +
-                  'persistence: a retried flush failed: ' + err.message);
-      });
-    }, delay);
+  // Outside any request's directory budget AND its write record, as
+  // `schedule()`'s timer: a flush that ran as the request that armed it
+  // would note that request's keys for work the flush itself did (#1590).
+  retryTimer = writeScope.exit(function () {
+    return outsideBudget(function () {
+      return setTimeout(function () {
+        retryTimer = null;
+        // A keystore row whose write failed has no generation and no
+        // journal: it is queued again here, whole, with what it held when
+        // it failed.
+        if (typeof keystore.retryFailed === 'function') {
+          keystore.retryFailed();
+        }
+        flush().catch(function (err) {
+          log.error(errorCodes.tag('STS-STORE-0001') +
+                    'persistence: a retried flush failed: ' + err.message);
+        });
+      }, delay);
+    });
   });
   if (retryTimer.unref) {
     retryTimer.unref();
@@ -984,6 +988,12 @@ function directoryChanged(dn, how) {
   }
   const named = !(dn === undefined || dn === null || dn === '');
   const key = named ? String(dn) : '';
+  // Noted BEFORE the observation return (#1590): a counter is still a write
+  // of that DN, and a poison row of it must refuse the request that wrote
+  // it. It still does not move the generation, below.
+  if (named) {
+    writeScope.wrote('d', key);
+  }
   // A counter on a DN this flush does not already owe a durable write. An
   // empty DN is the whole directory and is never a counter.
   if (how && how.observation && named && !dirtyEverything &&
@@ -995,9 +1005,6 @@ function directoryChanged(dn, how) {
   }
   directoryDirty = true;
   dirGeneration += 1;
-  if (named) {
-    writeScope.wrote('d', key);
-  }
   if (!named || dirtyEverything) {
     dirtyEverything = true;
     observationDns.clear();
@@ -1161,15 +1168,27 @@ function realmsChanged() {
  * Reports that a runtime appconfig override changed, and schedules a flush.
  * @param realmId - the realm the override landed in (written on the realm's
  * row), or null for a process-wide one
+ * @param keys - the settings that changed; a drop is per setting, so the
+ *   record is too (#1590). Empty notes the whole row, which matches only a
+ *   drop that named no field.
  */
-function configChanged(realmId) {
+function configChanged(realmId, keys) {
   log.debug("Entering configChanged().");
   if (!enabled() || restoring) {
     log.debug("Leaving configChanged().");
     return;
   }
+  const named = Array.isArray(keys) ? keys.filter(function (key) {
+    return key !== undefined && key !== null && String(key) !== '';
+  }) : [];
   if (realmId) {
-    writeScope.wrote('r', String(realmId));
+    if (named.length) {
+      named.forEach(function (key) {
+        writeScope.wrote('r', String(realmId) + '\0' + String(key));
+      });
+    } else {
+      writeScope.wrote('r', String(realmId));
+    }
     realmsChanged();
     log.debug("Leaving configChanged().");
     return;
@@ -1179,7 +1198,13 @@ function configChanged(realmId) {
     return;
   }
   configDirty = true;
-  writeScope.wrote('s', '*');
+  if (named.length) {
+    named.forEach(function (key) {
+      writeScope.wrote('s', String(key));
+    });
+  } else {
+    writeScope.wrote('s', '*');
+  }
   dirGeneration += 1;
   settingsGen += 1;
   schedule();
@@ -1211,21 +1236,24 @@ function schedule() {
   }
   // 0 for a database, `writeDelay` for a file. The header argues both.
   const delay = storeModes.isDatabase(activeMode) ? 0 : writeDelay();
-  // ARMED OUTSIDE ANY REQUEST'S DIRECTORY BUDGET (#359): the change that
-  // schedules a flush is often a console request's, and the flush is
-  // background work that must not inherit that request's slot.
-  timer = outsideBudget(function () {
-    return setTimeout(function () {
-      timer = null;
-      flush().catch(function (err) {
-        // flush() records its own failure; this catch exists so that an
-        // unhandled rejection from a timer cannot take the process down. A
-        // mock that exits because a database blinked would be worse than
-        // one that stopped persisting.
-        log.error(errorCodes.tag('STS-STORE-0001') +
-                  'persistence: a scheduled flush failed: ' + err.message);
-      });
-    }, delay);
+  // ARMED OUTSIDE ANY REQUEST'S DIRECTORY BUDGET (#359) AND ITS WRITE
+  // RECORD (#1590): the change that schedules a flush is often a console
+  // request's, and the flush is background work that must not inherit that
+  // request's slot or be recorded as that request's write.
+  timer = writeScope.exit(function () {
+    return outsideBudget(function () {
+      return setTimeout(function () {
+        timer = null;
+        flush().catch(function (err) {
+          // flush() records its own failure; this catch exists so that an
+          // unhandled rejection from a timer cannot take the process down.
+          // A mock that exits because a database blinked would be worse
+          // than one that stopped persisting.
+          log.error(errorCodes.tag('STS-STORE-0001') +
+                    'persistence: a scheduled flush failed: ' + err.message);
+        });
+      }, delay);
+    });
   });
   // The timer must not hold the process open on its own — a service with
   // nothing else to do should still be able to exit.
@@ -1432,10 +1460,16 @@ function diff(live, wanted, removals) {
 // written for it. That makes the full and partial paths identical here, so
 // `wanted` is no longer needed.
 // ---------------------------------------------------------------------------
-function advanceShadow(changes, removedRealms) {
+function advanceShadow(changes, removedRealms, skipped) {
   log.debug('Entering advanceShadow().');
   removedRealms.forEach(function (realmId) { shadow.delete(realmId); });
+  // A dropped row stays OUT of the shadow (#1590, SF8): the live entry and
+  // the shadow then still differ, so an identical retry is sent again and
+  // refused again. Nothing in memory is rolled back.
   changes.upserts.forEach(function (row) {
+    if (skipped && skipped.has(row.realm + '\n' + row.key)) {
+      return;
+    }
     let held = shadow.get(row.realm);
     if (!held) {
       held = new Map();
@@ -1444,6 +1478,9 @@ function advanceShadow(changes, removedRealms) {
     held.set(row.key, row.json);
   });
   changes.deletes.forEach(function (row) {
+    if (skipped && skipped.has(row.realm + '\n' + row.key)) {
+      return;
+    }
     const held = shadow.get(row.realm);
     if (held) {
       held.delete(row.key);
@@ -1662,8 +1699,49 @@ function reportDropped(what, err) {
   log.debug("Leaving reportDropped().");
 }
 
-function saveRealmsIsolated(delta, save, cause, lost) {
+// The fields one realm change names, each a key `wrote('r', id + NUL +
+// field)` used. A whole-change drop notes every one of them, not the bare
+// realm id: another administrator's field of the same realm is not this
+// change (#1590).
+function realmChangeFields(change) {
+  log.debug("Entering realmChangeFields().");
+  const fields = [];
+  if (change.name) {
+    fields.push('name');
+  }
+  if (change.description) {
+    fields.push('description');
+  }
+  if (change.retiring) {
+    fields.push('retiring');
+  }
+  Object.keys(change.set || {}).forEach(function (key) {
+    fields.push(key);
+  });
+  (change.cleared || []).forEach(function (key) {
+    fields.push(key);
+  });
+  log.debug("Leaving realmChangeFields(). " + fields.length);
+  return fields;
+}
+
+function noteRealmDrop(id, field, what, takenAt, lost) {
+  log.debug("Entering noteRealmDrop().");
+  writeScope.dropped('r', String(id) + '\0' + String(field), what, takenAt);
+  if (lost && lost.indexOf(what) < 0) {
+    lost.push(what);
+  }
+  log.debug("Leaving noteRealmDrop().");
+}
+
+function saveRealmsIsolated(delta, save, cause, lost, takenAt) {
   log.debug("Entering saveRealmsIsolated().");
+  // Only what committed. A dropped field's clean change is included (its
+  // poison is already stripped, and `clean.name` is false so the shadow
+  // does not record the sanitised name as if it were the live poison). A
+  // change whose own save fails permanently is left out, so the shadow
+  // does not move past it and the next flush sends it again (#1590).
+  const saved = [];
   let chain = delta.removed.length
     ? save({ upserts: [], removed: delta.removed }) : Promise.resolve();
   delta.upserts.forEach(function (change) {
@@ -1672,31 +1750,40 @@ function saveRealmsIsolated(delta, save, cause, lost) {
       part.dropped.forEach(function (field) {
         const what = '"' + field + '" of the realm "' + change.row.id + '"';
         reportDropped(what, cause);
-        writeScope.dropped('r', String(change.row.id), what);
-        if (lost) {
-          lost.push(what);
-        }
+        noteRealmDrop(change.row.id, field, what, takenAt, lost);
       });
-      return save({ upserts: [part.change], removed: [] })
-        .catch(function (err) {
-          if (!sqlDialect.isPermanentDataError(err)) {
-            throw err;
-          }
-          const what = 'the change to the realm "' + change.row.id + '"';
-          reportDropped(what, err);
-          writeScope.dropped('r', String(change.row.id), what);
-          if (lost) {
+      return save({ upserts: [part.change], removed: [] }).then(function () {
+        saved.push(part.change);
+      }, function (err) {
+        if (!sqlDialect.isPermanentDataError(err)) {
+          throw err;
+        }
+        const what = 'the change to the realm "' + change.row.id + '"';
+        reportDropped(what, err);
+        const fields = realmChangeFields(change);
+        fields.forEach(function (field) {
+          noteRealmDrop(change.row.id, field, what, takenAt, lost);
+        });
+        if (!fields.length) {
+          writeScope.dropped('r', String(change.row.id), what, takenAt);
+          if (lost && lost.indexOf(what) < 0) {
             lost.push(what);
           }
-        });
+        }
+      });
     });
   });
   log.debug("Leaving saveRealmsIsolated().");
-  return chain;
+  return chain.then(function () {
+    return { upserts: saved, removed: delta.removed };
+  });
 }
 
-function saveOverridesIsolated(delta, save, cause, lost) {
+function saveOverridesIsolated(delta, save, cause, lost, takenAt) {
   log.debug("Entering saveOverridesIsolated(). " + cause.code);
+  // Keys whose save committed. A dropped setting is absent, so the shadow
+  // does not record it and an identical retry is sent again (#1590).
+  const kept = {};
   let chain = delta.cleared.length
     ? save({ set: {}, cleared: delta.cleared, live: delta.live })
     : Promise.resolve();
@@ -1705,20 +1792,25 @@ function saveOverridesIsolated(delta, save, cause, lost) {
       const one = {};
       one[key] = delta.set[key];
       return save({ set: one, cleared: [], live: delta.live })
-        .catch(function (err) {
+        .then(function () {
+          kept[key] = delta.set[key];
+        }, function (err) {
           if (!sqlDialect.isPermanentDataError(err)) {
             throw err;
           }
-          reportDropped('the setting "' + key + '"', err);
-          writeScope.dropped('s', '*', 'the setting "' + key + '"');
+          const what = 'the setting "' + key + '"';
+          reportDropped(what, err);
+          writeScope.dropped('s', String(key), what, takenAt);
           if (lost) {
-            lost.push('the setting "' + key + '"');
+            lost.push(what);
           }
         });
     });
   });
   log.debug("Leaving saveOverridesIsolated().");
-  return chain;
+  return chain.then(function () {
+    return { set: kept, cleared: delta.cleared, live: delta.live };
+  });
 }
 
 function appconfigDelta() {
@@ -2085,6 +2177,11 @@ function flush() {
   // reason: what is sent is what the shadows are advanced by.
   const realmChanges = wantRealms ? realmsDelta(removals) : null;
   const configChanges = wantConfig ? appconfigDelta() : null;
+  // WHEN THESE VALUES WERE READ (#1590). A drop carries this, not the clock
+  // at which the refusal is recorded later: a good write of the same key
+  // made after the read committed, and must not be refused for the poison
+  // this flush took. Not `takenAt` below, which is the directory generation.
+  const writeTaken = writeScope.takePosition();
 
   // The claims this flush's directory transaction gives back (#628): taken
   // when the transaction is sent, and answered when it settles.
@@ -2153,17 +2250,20 @@ function flush() {
     }
     // The whole list AND the delta: a snapshot driver writes the first, a
     // database the second. See `realmShadow` above.
-    return driver.saveRealms(realmRows(), realmChanges).catch(function (err) {
+    return driver.saveRealms(realmRows(), realmChanges).then(function () {
+      return realmChanges;
+    }, function (err) {
       if (!sqlDialect.isPermanentDataError(err)) {
         throw err;
       }
       return saveRealmsIsolated(realmChanges, function (part) {
         return driver.saveRealms(realmRows(), part);
-      }, err);
-    }).then(function () {
-      // The whole delta, a dropped value included, so that the next flush
-      // does not send it again: `isolateDirectory()`'s rule.
-      advanceRealmShadow(realmChanges);
+      }, err, null, writeTaken);
+    }).then(function (saved) {
+      // What committed, not the poison: a dropped field stays out of the
+      // shadow, so an identical retry is sent again and refused again
+      // (#1590). The entry in memory is not rolled back.
+      advanceRealmShadow(saved || realmChanges);
       announceSettingsCommitted();
     });
   }).then(function () {
@@ -2171,16 +2271,18 @@ function flush() {
       return null;
     }
     return driver.saveOverrides(configChanges.live, configChanges)
-      .catch(function (err) {
+      .then(function () {
+        return configChanges;
+      }, function (err) {
         if (!sqlDialect.isPermanentDataError(err)) {
           throw err;
         }
         return saveOverridesIsolated(configChanges, function (part) {
           return driver.saveOverrides(configChanges.live, part);
-        }, err);
+        }, err, null, writeTaken);
       })
-      .then(function () {
-        advanceAppconfigShadow(configChanges);
+      .then(function (saved) {
+        advanceAppconfigShadow(saved || configChanges);
         announceSettingsCommitted();
       });
   }).then(function () {
@@ -2248,9 +2350,9 @@ function flush() {
     // The directory flush did not, so one NUL from `POST /admin-api/groups/
     // create` stopped every later store write. A permanent data error is
     // split into its own transactions down to the single row that cannot
-    // commit. That row is dropped: the shadow records the json that was
-    // refused, so the next flush does not send it again, and the entry
-    // stays in memory until this process restarts. Every other row commits.
+    // commit. That row is dropped and kept OUT of the shadow, so an
+    // identical retry is sent again and refused again (#1590); the entry
+    // stays in memory and nothing is rolled back. Every other row commits.
     // A deadlock or any other non-permanent error during the split throws,
     // and the catch below re-journals the batch; rows a slice already
     // committed are written again, which an upsert allows.
@@ -2308,7 +2410,7 @@ function flush() {
           if (row) {
             writeScope.dropped('d', String(row.key),
                                'a directory entry of the realm "' +
-                               String(row.realm || '') + '"');
+                               String(row.realm || '') + '"', writeTaken);
           }
           const where = row
             ? (row.realm + ' ' + String(row.key)
@@ -2386,19 +2488,19 @@ function flush() {
         });
       });
     };
-    const directoryWritten = function (result) {
+    const directoryWritten = function (result, skipped) {
       log.debug('Entering directoryWritten().');
       settleClaimReleases(carriedReleases, { released: true });
       carriedReleases = [];
-      advanceShadow(changes, changes.removedRealms);
+      advanceShadow(changes, changes.removedRealms, skipped || null);
       if (windowWrites) {
-        win.committed(windowed, result && result.outcomes);
+        win.committed(windowed, result && result.outcomes, skipped || null);
       }
       applyDirectoryOutcomes(changes, result && result.outcomes);
       log.debug('Leaving directoryWritten().');
     };
     return commitDirectory(directoryPayload).then(function (result) {
-      directoryWritten(result);
+      directoryWritten(result, null);
     }, function (err) {
       if (!sqlDialect.isPermanentDataError(err)) {
         throw err;
@@ -2407,7 +2509,13 @@ function flush() {
         if (!outcome.done) {
           throw outcome.err;
         }
-        directoryWritten(null);
+        const skipped = new Set();
+        (outcome.dropped || []).forEach(function (row) {
+          if (row && row.key !== undefined && row.key !== null) {
+            skipped.add(String(row.realm || '') + '\n' + String(row.key));
+          }
+        });
+        directoryWritten(null, skipped);
       });
     });
   }).then(function () {
@@ -6755,19 +6863,29 @@ function databaseCredential() {
 // clearOverride() and clearAllOverrides(), with the realm the write landed in
 // or null. See rule 3e in the root CLAUDE.md, 3q in persistence/CLAUDE.md,
 // and the header above.
-config.setOverrideStore(function (realmId) {
-  configChanged(realmId);
+config.setOverrideStore(function (realmId, keys) {
+  configChanged(realmId, keys);
 });
 
 // realms.js's event. Fired by create(), update(), remove(), setOverride() and
 // clearOverride() — every door through which a realm row can change.
-realms.onChange(function (id, what) {
+realms.onChange(function (id, what, info) {
   // A REMOVAL MADE HERE, remembered until it is written — the only kind of
   // realm this module will ever delete from the store (#46; see `removedHere`
   // above). Not while restoring: a removal applied from another node's write
   // is that node's to record, and it already has.
+  // Per FIELD (#1590): admin A's save of X is not refused because admin B's
+  // Y of the same realm was dropped. A change that names no field notes the
+  // bare id, which matches only a drop that named none.
   if (!restoring) {
-    writeScope.wrote('r', String(id));
+    const fields = info && Array.isArray(info.fields) ? info.fields : [];
+    if (fields.length) {
+      fields.forEach(function (field) {
+        writeScope.wrote('r', String(id) + '\0' + String(field));
+      });
+    } else {
+      writeScope.wrote('r', String(id));
+    }
   }
   if (what === 'remove' && enabled() && !restoring) {
     removedHere.add(String(id));

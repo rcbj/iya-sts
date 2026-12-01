@@ -6199,7 +6199,10 @@ async function handleMessage(bytes, options) {
         const barrier = clusterBarrier();
         const arrival = barrier ? barrier.writePosition() : null;
         const answer = function () {
-          return isAs ? handleAsReq(request) : handleTgsReq(request);
+          log.debug("Entering answer().");
+          const out = isAs ? handleAsReq(request) : handleTgsReq(request);
+          log.debug("Leaving answer().");
+          return out;
         };
         const reply = await (barrier && typeof barrier.tracked === 'function'
           ? barrier.tracked(arrival, answer) : answer());

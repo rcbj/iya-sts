@@ -223,6 +223,7 @@ function childMain() {
       // node follows (keystore.js's realm purge, change rows since #46).
       const keystoreMod = require(ROOT_DIR + '/common/keystore');
       const deletedKeyRows = [];
+      const previousStore = keystoreMod.installedStore();
       keystoreMod.setStore({
         loadKeys: function () { return Promise.resolve([]); },
         saveKeys: function () { return Promise.resolve(); },
@@ -239,8 +240,12 @@ function childMain() {
       try {
         realmMade = actions.realmsAction({ action: 'create', id: REALM,
                                            name: REALM }, context);
+        await new Promise(function (resolve) {
+          setTimeout(resolve, 50);
+        });
       } finally {
         credentials.setPassword = realSetPassword;
+        keystoreMod.setStore(previousStore);
       }
       note(!!realmMade && realmMade.ok === false &&
            errorCodes.codeOf(realmMade) === 'STS-ADMIN-0998' &&
@@ -253,9 +258,6 @@ function childMain() {
       if (realmsMod.get(REALM)) {
         realmsMod.remove(REALM);
       }
-      await new Promise(function (resolve) {
-        setTimeout(resolve, 50);
-      });
       note(deletedKeyRows.indexOf(REALM) >= 0 &&
            deletedKeyRows.indexOf('pki:' + REALM) >= 0,
            'D5b. and its signing-key and certificate-authority rows are ' +

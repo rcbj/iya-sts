@@ -11340,12 +11340,14 @@ class AdminActions {
       });
       // A PRODUCT REALM WHOSE BOOTSTRAP ADMINISTRATOR WAS NOT MADE has a
       // console nobody can enter, the same harm as one with no password
-      // (below). `ran: false` because the directory offers no seed is a
-      // process with no directory at all, where a realm has no console to
-      // close, and "already signed in" cannot be a realm this call made;
-      // anything else is undone.
-      if (productRealm && (seeded.threw || (seeded.ran === false &&
-          !/no directory|already signed in/.test(String(seeded.why || ''))))) {
+      // (below). `reason: 'no-directory'` is a process with no directory
+      // at all, where a realm has no console to close, and
+      // `'already-signed-in'` cannot be a realm this call made; anything
+      // else, including a seed that names no reason, is undone.
+      const seedExempt = seeded.reason === 'no-directory' ||
+        seeded.reason === 'already-signed-in';
+      if (productRealm && (seeded.threw ||
+          (seeded.ran === false && !seedExempt))) {
         seedFailure = 'its bootstrap administrator could not be made (' +
           String(seeded.why || 'no reason given') + ')';
       }

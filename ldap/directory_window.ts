@@ -49,6 +49,15 @@
 // collected and never edited is simply gone, and read again from the store
 // the next time.
 //
+// **AN IN-PLACE EDIT IS THE REQUEST'S WRITE (#1590).** A handed-out entry
+// and its `attributes` object are proxies: a property set, delete or define
+// notes the DN through `write_scope.wrote('d')`, so a poison value edited
+// in place fails the request that wrote it. `write()`, `setIn()` and
+// `deleteIn()` note the DN as well. A nested mutation of an attribute array
+// (`attributes.cn.push`) fires neither proxy and is invisible to that
+// record until `touchDirectory(dn)` or `write()` also ran; a flush that
+// only then sees the edit notes it outside the request.
+//
 // **WHAT ANOTHER PROCESS WROTE** reaches `forget()`: a held, clean entry is
 // dropped and read again when next asked for. A changed one is written first
 // (the store merges it), then dropped. `persistence.js` does the waiting.
@@ -64,6 +73,7 @@
 
 import bunyan = require('bunyan');
 import BoundedLru = require('../common/bounded_lru');
+import writeScope = require('../persistence/write_scope');
 
 const log = bunyan.createLogger({ name: 'sts-directory-window' });
 
@@ -71,10 +81,13 @@ const log = bunyan.createLogger({ name: 'sts-directory-window' });
 type Entry = Record<string, any>;
 
 // What the window holds for one key: the entry (null for "the store has
-// none"), and the JSON the store last held for it (null for none).
+// none"), the JSON the store last held for it (null for none), and — when
+// a flush dropped the value the store can never hold — that sent JSON, so
+// the next flush does not record it as committed (#1590).
 interface Slot {
   entry: Entry | null;
   base: string | null;
+  poison?: string;
 }
 
 // The bridge: a synchronous question to the store — and, where the store
@@ -130,6 +143,68 @@ const PAGES_AT_ONCE = 4;
 // The composite key the window holds a realm's entry under.
 function slotKey(realmId: string, key: string): string {
   return realmId + '\n' + key;
+}
+
+// Hot path (every windowed entry handed out or written): no
+// Entering/Leaving pair, the exception the code style allows, stated as
+// it requires. A property write notes the DN inside the request that is
+// in progress (#1590). Building the proxy does not, and a second arm of
+// the same object only retargets the DN. A nested mutation of an
+// attribute array fires neither proxy; the header says so.
+const notedDn = new WeakMap<object, { dn: string }>();
+const armedAs = new WeakMap<object, object>();
+
+function armObject(value: any, dn: string): any {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return value;
+  }
+  const box = notedDn.get(value);
+  if (box) {
+    box.dn = dn;
+    return armedAs.get(value);
+  }
+  const held = { dn: dn };
+  const proxy = new Proxy(value, {
+    set: function (target, prop, val, receiver) {
+      let next = val;
+      if (prop === 'attributes' && val && typeof val === 'object' &&
+          !Array.isArray(val)) {
+        next = armObject(val, held.dn);
+      }
+      const ok = Reflect.set(target, prop, next, receiver);
+      writeScope.wrote('d', held.dn);
+      return ok;
+    },
+    deleteProperty: function (target, prop) {
+      const ok = Reflect.deleteProperty(target, prop);
+      writeScope.wrote('d', held.dn);
+      return ok;
+    },
+    defineProperty: function (target, prop, descriptor) {
+      const ok = Reflect.defineProperty(target, prop, descriptor);
+      writeScope.wrote('d', held.dn);
+      return ok;
+    }
+  });
+  notedDn.set(value, held);
+  notedDn.set(proxy, held);
+  armedAs.set(value, proxy);
+  armedAs.set(proxy, proxy);
+  return proxy;
+}
+
+function armEntry(entry: Entry | null, dn: string): Entry | null {
+  if (!entry || typeof entry !== 'object') {
+    return entry;
+  }
+  if (notedDn.has(entry)) {
+    return armObject(entry, dn) as Entry;
+  }
+  const attrs = entry.attributes;
+  if (attrs && typeof attrs === 'object' && !Array.isArray(attrs)) {
+    entry.attributes = armObject(attrs, dn);
+  }
+  return armObject(entry, dn) as Entry;
 }
 
 // THE PAGING OF `keysUnder()` AND `keysUnderAsync()` (#616), once for both:
@@ -233,7 +308,8 @@ class DirectoryWindow {
   private readonly touched: Map<string, Slot> = new Map();
   // Evicted and possibly still held by a caller.
   private readonly ghosts: Map<string, { ref: WeakRef<Entry>;
-                                         base: string | null }> = new Map();
+                                         base: string | null;
+                                         poison?: string }> = new Map();
   private readonly finalizer: FinalizationRegistry<string>;
   // EVERY REALM WITH A KEY IN THE LRU OR THE GHOSTS (#612): what lets
   // `collect(named)` look a journal's keys UP rather than scan for them. A
@@ -294,8 +370,15 @@ class DirectoryWindow {
       onEvict: (key: string, value: unknown) => {
         const slot = value as Slot;
         if (slot && slot.entry) {
-          this.ghosts.set(key, { ref: new WeakRef(slot.entry),
-                                 base: slot.base });
+          const ghost: { ref: WeakRef<Entry>; base: string | null;
+                         poison?: string } = {
+            ref: new WeakRef(slot.entry),
+            base: slot.base
+          };
+          if (slot.poison !== undefined) {
+            ghost.poison = slot.poison;
+          }
+          this.ghosts.set(key, ghost);
           this.finalizer.register(slot.entry, key, slot.entry);
         }
       }
@@ -398,13 +481,24 @@ class DirectoryWindow {
       this.ghosts.delete(ck);
       return null;
     }
-    return { entry: alive, base: ghost.base };
+    const back: Slot = { entry: alive, base: ghost.base };
+    if (ghost.poison !== undefined) {
+      back.poison = ghost.poison;
+    }
+    return back;
   }
 
   // Hands an entry out: remembered until the next flush, which is scheduled.
   // Hot path (every read or write of the directory): no Entering/Leaving
   // pair, the exception the code style allows, stated as it requires.
   private touch(ck: string, slot: Slot): void {
+    if (slot && slot.entry) {
+      const dn = ck.slice(ck.indexOf('\n') + 1);
+      const armed = armEntry(slot.entry, dn);
+      if (armed !== slot.entry) {
+        slot.entry = armed;
+      }
+    }
     this.touched.set(ck, slot);
     this.askForFlush();
   }
@@ -454,7 +548,7 @@ class DirectoryWindow {
   // Hot path (every read or write of the directory): no Entering/Leaving
   // pair, the exception the code style allows, stated as it requires.
   private slotFromRow(realmId: string, row: Row): Slot {
-    const entry = this.deps.fromRow(realmId, row.entry);
+    const entry = armEntry(this.deps.fromRow(realmId, row.entry), row.key);
     return { entry: entry, base: JSON.stringify(entry) };
   }
 
@@ -503,8 +597,15 @@ class DirectoryWindow {
     this.moved(ck);
     const before = this.slotFor(realmId, key);
     const existed = !!(before && before.entry);
-    const slot: Slot = { entry: entry,
-                         base: before ? before.base : null };
+    // A whole-entry write, a delete included, is this request's write of
+    // the DN even when the new object is not edited through the proxy
+    // (#1590). The new slot does not keep a poison mark: this value is a
+    // new write and the flush must send it.
+    writeScope.wrote('d', key);
+    const slot: Slot = {
+      entry: entry ? armEntry(entry, key) : null,
+      base: before ? before.base : null
+    };
     if (!this.dirty.has(ck)) {
       this.dirty.add(ck);
       this.lru.pin(ck);
@@ -592,9 +693,16 @@ class DirectoryWindow {
       // A change made here stands; the flush writes it against this base.
       const held = this.lru.peek(ck) as Slot;
       held.base = JSON.stringify(entry);
+      if (held.entry) {
+        const armed = armEntry(held.entry, key);
+        if (armed !== held.entry) {
+          held.entry = armed;
+        }
+      }
       return;
     }
-    this.put(ck, { entry: entry, base: JSON.stringify(entry) });
+    const adopted = armEntry(entry, key) as Entry;
+    this.put(ck, { entry: adopted, base: JSON.stringify(adopted) });
     this.ghosts.delete(ck);
     this.touched.delete(ck);
   }
@@ -2542,7 +2650,15 @@ class DirectoryWindow {
       const cut = ck.indexOf('\n');
       const realm = ck.slice(0, cut);
       const key = ck.slice(cut + 1);
+      // A dropped value stays in memory and out of the shadow. It is sent
+      // again only when this process wrote the DN (dirty), the journal
+      // names it (a retry), or the flush is walking everything (#1590).
+      const resendPoison = this.dirty.has(ck) || named === null ||
+        named.has(key);
       if (!slot.entry) {
+        if (slot.poison === '' && !resendPoison) {
+          return;
+        }
         if (slot.base !== null) {
           deletes.push({ realm: realm, key: key, base: slot.base });
           this.inFlight.set(ck, '');
@@ -2555,6 +2671,10 @@ class DirectoryWindow {
       const json = JSON.stringify(slot.entry);
       if (json === slot.base) {
         this.release(ck);
+        return;
+      }
+      if (slot.poison !== undefined && json === slot.poison &&
+          !resendPoison) {
         return;
       }
       upserts.push({ realm: realm, key: key, entry: slot.entry, json: json,
@@ -2605,10 +2725,14 @@ class DirectoryWindow {
    *
    * @param changes - what `collect()` answered
    * @param outcomes - the driver's `{ realm, key, outcome, entry }` rows
+   * @param skipped - composite keys whose value the store dropped; their
+   *   base stays what the store holds and `poison` is the JSON that was
+   *   sent (#1590)
    */
   committed(changes: { upserts: Change[]; deletes: Change[] },
             outcomes?: Array<{ realm: string; key: string; outcome: string;
-                               entry?: Entry | null }>): void {
+                               entry?: Entry | null }>,
+            skipped?: Set<string> | null): void {
     log.debug("Entering DirectoryWindow.committed().");
     const decided = new Map<string, { outcome: string;
                                       entry?: Entry | null }>();
@@ -2626,6 +2750,15 @@ class DirectoryWindow {
         return;
       }
       const now = slot.entry ? JSON.stringify(slot.entry) : '';
+      if (skipped && skipped.has(ck)) {
+        // The value was not stored. Remember what was sent so a later
+        // collect does not treat it as committed, and do not move the base.
+        slot.poison = change.entry ? (sent as string) : '';
+        if (now === sent || (slot.poison === '' && !slot.entry)) {
+          this.release(ck);
+        }
+        return;
+      }
       const other = decided.get(ck);
       if (other) {
         if (now === sent) {
@@ -2633,9 +2766,11 @@ class DirectoryWindow {
           this.lru.delete(ck);
         } else {
           slot.base = other.entry ? JSON.stringify(other.entry) : null;
+          delete slot.poison;
         }
         return;
       }
+      delete slot.poison;
       slot.base = change.entry ? (sent as string) : null;
       if (now === sent) {
         this.release(ck);

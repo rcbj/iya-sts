@@ -14688,7 +14688,8 @@ function deleteApplication(identifier, options) {
     detail: Object.assign({ identifier: String(identifier),
               authentications: loaded.record.authentications,
               registered: loaded.record.registered },
-            opts.undo ? { compensation: true, undoes: 'application.import',
+            opts.undo ? { compensation: true,
+                          undoes: String(opts.undoes || ''),
                           why: String(opts.undo) } : {})
   });
   log.info('applications: "' + identifier + '" was deleted. ' + count() + ' ' +
@@ -15299,7 +15300,8 @@ function importApplicationLdif(text, options) {
       const undone = deleteApplication(identifier, {
         actor: opts.actor || '',
         undo: 'its client secrets could not be written, so the import ' +
-              'that created it was undone' });
+              'that created it was undone',
+        undoes: 'application.import' });
       log.debug("Leaving importApplicationLdif(). Secrets not written; " +
                 (undone.ok ? "the create was undone." : "the undo failed."));
       return errorCodes.mark({ ok: false, errors: [undone.ok
@@ -19622,7 +19624,9 @@ function seedInternalApplications(options) {
 // and so does an application created before the slot was filled.
 //
 // VALIDATED WHOLE: `created` without `deleted` would make policies that are
-// never retired, which is the half of decision 3 an audit depends on.
+// never retired, and without `undone` an import's undo would retire a
+// policy whose create did not stand (#1590). That is the half of decision
+// 3 an audit depends on.
 // Nothing a hook does may fail the create or the delete it follows — the
 // application is already written or gone — so a throw is logged under
 // STS-FGA-0010 and the act stands.
@@ -19633,20 +19637,22 @@ let fgaLifecycle = null;
  * Installs the fine-grained authorization lifecycle hooks; filled by
  * `xacml/fga_policies.ts` when it is wired at 23c.
  *
- * @param hooks - `created(identifier, actor)` and `deleted(identifier,
- *   actor, policy)` — `policy` the deleted entry's appFgaPolicy, read
- *   before the entry went — both or neither; null removes them
+ * @param hooks - `created(identifier, actor)`, `deleted(identifier, actor,
+ *   policy)` and `undone(identifier, actor, policy)` — `policy` the
+ *   deleted entry's appFgaPolicy, read before the entry went — all three
+ *   or none; null removes them
  */
 function setFgaLifecycle(hooks) {
   log.debug("Entering setFgaLifecycle().");
   const whole = !!hooks && typeof hooks.created === 'function' &&
-                typeof hooks.deleted === 'function';
+                typeof hooks.deleted === 'function' &&
+                typeof hooks.undone === 'function';
   if (hooks && !whole) {
     log.warn(errorCodes.tag('STS-FGA-0011') +
              'applications: the fine-grained authorization lifecycle slot ' +
-             'was offered without both created and deleted, and was not ' +
-             'installed. Applications created now get their policy when ' +
-             'fine-grained authorization is first enabled on them.');
+             'was offered without created, deleted and undone, and was ' +
+             'not installed. Applications created now get their policy ' +
+             'when fine-grained authorization is first enabled on them.');
   }
   fgaLifecycle = whole ? hooks : null;
   log.debug("Leaving setFgaLifecycle(). " +

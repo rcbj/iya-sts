@@ -1390,11 +1390,13 @@ header the argument:
 * **A REQUEST CARRIES A RECORD OF ITS OWN KEYS.** The barrier makes one per
   held HTTP request, LDAP operation and KDC exchange and runs the work inside
   it (an AsyncLocalStorage context). `persistence_minted.js`'s `note()` adds
-  the minted key (`demandId()`), `directoryChanged()` the DN,
-  `configChanged()` and the realm watcher the realm or `s *` for a
-  process-wide setting. A write made by another request or a job is in no
-  record but its own, so a concurrent writer whose own rows committed is
-  never refused — the generation windows first tried here did refuse it,
+  the minted key (`demandId()`), `directoryChanged()` the DN (and a
+  windowed entry's in-place edit, through the proxy `directory_window.ts`
+  arms), `configChanged()` one process-wide setting by name and the realm
+  watcher each field (`id` + NUL + field). A write made by another request
+  or a job is in no record but its own, so a concurrent writer whose own
+  rows committed is never refused — the generation windows first tried
+  here did refuse it,
   because the generation is per process. A put-back (`requeuing`) records
   nothing.
 * **A DROP IS NOTED BY KEY**, with a sentence naming the store and realm and
@@ -1409,12 +1411,15 @@ header the argument:
   `cluster/cluster_barrier.js` answers it as a PERMANENT failure (rcbj's
   decision of 2026-12-01), ahead of any transient one beside it, and never
   with `Retry-After`: HTTP 500 `server_error`, LDAP `unwillingToPerform`
-  (53), the KDC `KRB_ERR_GENERIC` (60) — none of which a client retries,
-  because a retry would find the value in this process's memory and be told
-  it succeeded, and MIT's and Heimdal's clients loop on
-  `KDC_ERR_SVC_UNAVAILABLE`. Logged and marked `STS-STORE-0183`. A transient
-  store failure is still 503 with `Retry-After`, LDAP 52 (`STS-STORE-0067`),
-  KDC 29 (`STS-KRB-0259`).
+  (53), the KDC `KRB_ERR_GENERIC` (60). The drop carries the flush's take
+  position, and only the request whose latest write of that key is the one
+  taken is refused. The dropped row is kept OUT of the shadow, so an
+  identical retry is sent again and refused again — a 500 is what a SCIM
+  provisioner retries, and telling it the value was stored would be the
+  lie. MIT's and Heimdal's clients loop on `KDC_ERR_SVC_UNAVAILABLE`, which
+  is why the permanent case is not 29. Logged and marked `STS-STORE-0183`.
+  A transient store failure is still 503 with `Retry-After`, LDAP 52
+  (`STS-STORE-0067`), KDC 29 (`STS-KRB-0259`).
 
 **What it is not.** Nothing in memory is rolled back (rcbj: not attempted).
 A write no request waits for — a scheduler job's, a background sweep's —
@@ -1451,9 +1456,11 @@ gate allows, so the outage passed as a clean cell.
 `checkOverride()` and `realmTextErrors()` refuse such text at the door
 (STS-CORE-0167). `saveRealmsIsolated()` and `saveOverridesIsolated()` are the
 backstop: each part its own transaction, the value that cannot commit dropped
-(STS-STORE-0169), the shadow advanced past it, and a non-permanent error thrown
-to the flush's retry. The fuzz kit now reads `/admin-api/persistence` when a
-cell ends, and a store still failing fails the cell.
+(STS-STORE-0169) and kept out of the shadow, so the next flush sends it again,
+and a non-permanent error thrown to the flush's retry. A realm drop is per
+field and a settings drop per key. The fuzz kit now reads
+`/admin-api/persistence` when a cell ends, and a store still failing fails
+the cell.
 `tests/unstorable_text.js` holds it.
 
 ### ONE MINTED FLUSH PER KEY, OR THE OLDER VALUE CAN WIN (2026-09-13; #877)
