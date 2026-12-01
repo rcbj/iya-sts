@@ -49648,7 +49648,7 @@ op `testAuditExportDestination`(@js(#{`examples`:#[#{`id`:"siem"}]}) `requestBod
   #{
     `operationId`:"getBranding",
     `summary`:"This realm's sign-in appearance (#717)",
-    `description`:"Everything Server configuration → Sign-in appearance draws: the layout and the layouts there are, the four colours and the tones derived from them, the contrast of the text, the links and the button text against WCAG 2.2 AA (4.5:1), the display name, the logo's alternative text and link, the stored logo (its type, sides, size and digest, never its bytes), and the page's settings. `previewUrl` and `logo.src` are in this realm.\n\n**Mirrors** `GET /admin/sign-in-appearance` on the admin console.",
+    `description`:"Everything Server configuration → Sign-in appearance draws: the layout and the layouts there are, the light palette and the dark palette (each its four colours, the tones derived from them, and the contrast of the text, the links and the button text against WCAG 2.2 AA (4.5:1)), the display name, the logo's alternative text and link, the stored logo (its type, sides, size and digest, never its bytes), and the page's settings. `previewUrl` and `logo.src` are in this realm. The dark palette is `dark`; `colours` stays the light one.\n\n**Mirrors** `GET /admin/sign-in-appearance` on the admin console.",
     `tags`:#["Configuration"],
     `responses`:#{
       `200`:#{
@@ -49679,6 +49679,23 @@ op `getBranding`(`responses/200/content/application~1json/schema`: {
       `accent`?: numeric;
       `buttonText`?: numeric;
       `required`?: numeric
+    };
+    `dark`?: {
+      `colours`?: {`accent`?: string; `page`?: string; `card`?: string; `text`?: string};
+      `derived`?: {
+        `onAccent`?: string;
+        `muted`?: string;
+        `faint`?: string;
+        `dim`?: string;
+        `border`?: string;
+        `rule`?: string
+      };
+      `contrast`?: {
+        `text`?: numeric;
+        `accent`?: numeric;
+        `buttonText`?: numeric;
+        `required`?: numeric
+      }
     };
     `displayName`?: string;
     `logoAlt`?: string;
@@ -49760,7 +49777,7 @@ op `uploadBrandingLogo`(@js(#{`maxLength`:160,`examples`:#["Our company logo"]})
   #{
     `operationId`:"saveBranding",
     `summary`:"Change this realm's sign-in appearance",
-    `description`:"Writes the `branding.*` settings named, in this realm: the default realm's are the process's overrides, a realm's are its own, as `POST /admin-api/config/set` would write them. They are judged TOGETHER, so a text colour and a card colour that pass only as a pair are taken as a pair, and nothing is written when any is refused: a colour that is not one, text or links below WCAG 2.2 AA (4.5:1) against the card, a link that is not https, an empty alternative text while a logo is set. A key that is not one of these eight is refused by name. branding.logoMaxBytes is the process's, set with `/config/set`.\n\n**Mirrors** `POST /admin/sign-in-appearance` on the admin console.",
+    `description`:"Writes the `branding.*` settings named, in this realm: the default realm's are the process's overrides, a realm's are its own, as `POST /admin-api/config/set` would write them. They are judged TOGETHER, so a text colour and a card colour that pass only as a pair are taken as a pair, and nothing is written when any is refused: a colour that is not one, text or links below WCAG 2.2 AA (4.5:1) against the card of the same palette, a link that is not https, an empty alternative text while a logo is set. The light palette is judged against the light card and the dark palette against the dark card. A key that is not one of these twelve is refused by name. branding.logoMaxBytes is the process's, set with `/config/set`.\n\n**Mirrors** `POST /admin/sign-in-appearance` on the admin console.",
     `tags`:#["Configuration"],
     `responses`:#{
       `200`:#{
@@ -49807,6 +49824,22 @@ op `saveBranding`(@js(#{
       `maxLength`:7,
       `description`:"The text on the card, `#rgb` or `#rrggbb`; stored as six lower-case digits."
     }) `branding.textColor`?: string;
+    @js(#{
+      `maxLength`:7,
+      `description`:"Buttons, links and focus rings when the browser asks for a dark colour scheme, `#rgb` or `#rrggbb`; stored as six lower-case digits."
+    }) `branding.darkAccentColor`?: string;
+    @js(#{
+      `maxLength`:7,
+      `description`:"The page behind the card in a dark colour scheme, `#rgb` or `#rrggbb`; stored as six lower-case digits."
+    }) `branding.darkPageColor`?: string;
+    @js(#{
+      `maxLength`:7,
+      `description`:"The card in a dark colour scheme, `#rgb` or `#rrggbb`; stored as six lower-case digits."
+    }) `branding.darkCardColor`?: string;
+    @js(#{
+      `maxLength`:7,
+      `description`:"The text on the card in a dark colour scheme, `#rgb` or `#rrggbb`; stored as six lower-case digits."
+    }) `branding.darkTextColor`?: string;
     @js(#{
       `maxLength`:80,
       `description`:"Shown beside the logo and in the document title. Text, never markup, and never translated. Empty for none."

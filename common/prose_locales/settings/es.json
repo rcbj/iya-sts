@@ -1195,6 +1195,38 @@
     "en": "86f81fcb12b03b41",
     "text": "El color del texto sobre la tarjeta. Se escribe #rgb o #rrggbb. El texto más discreto (notas, sugerencias) se mezcla a partir de él y del color de la tarjeta, nunca por debajo del contraste WCAG 2.2 AA. Se rechaza un color por debajo de 4.5:1 frente a la tarjeta (STS-AUTHN-0544)."
   },
+  "branding.darkAccentColor|label": {
+    "en": "c587848f536f6c50",
+    "text": "Color de acento oscuro"
+  },
+  "branding.darkAccentColor|description": {
+    "en": "a2ea767ff18bbf05",
+    "text": "El color de los botones, los enlaces y los anillos de foco en las páginas públicas de este dominio cuando el navegador pide un esquema de color oscuro, y del panel dividido y de la banda. Se escribe #rgb o #rrggbb. El texto de un botón es negro o blanco, el que se lea mejor. Un color cuyos enlaces quedarían por debajo del contraste WCAG 2.2 AA (4.5:1) frente al color de tarjeta oscuro se rechaza (STS-AUTHN-0544). La paleta clara no cambia."
+  },
+  "branding.darkPageColor|label": {
+    "en": "74c5a89a4f332464",
+    "text": "Color de fondo de página oscuro"
+  },
+  "branding.darkPageColor|description": {
+    "en": "ca52b8486b56254a",
+    "text": "El fondo detrás de la tarjeta en las páginas públicas de este dominio cuando el navegador pide un esquema de color oscuro. Se escribe #rgb o #rrggbb. La paleta clara no cambia."
+  },
+  "branding.darkCardColor|label": {
+    "en": "6f36a646b477e676",
+    "text": "Color de tarjeta oscuro"
+  },
+  "branding.darkCardColor|description": {
+    "en": "60a16ce0124d377a",
+    "text": "El fondo de la tarjeta sobre la que se dibuja el formulario de inicio de sesión cuando el navegador pide un esquema de color oscuro. Se escribe #rgb o #rrggbb. Los colores del texto oscuro y del acento oscuro deben mantener cada uno un contraste WCAG 2.2 AA (4.5:1) frente a él, o el cambio se rechaza (STS-AUTHN-0544). La paleta clara no cambia."
+  },
+  "branding.darkTextColor|label": {
+    "en": "4a33bae396b0b550",
+    "text": "Color de texto oscuro"
+  },
+  "branding.darkTextColor|description": {
+    "en": "d68f8c0ef0d58979",
+    "text": "El color del texto de la tarjeta cuando el navegador pide un esquema de color oscuro. Se escribe #rgb o #rrggbb. El texto más discreto se mezcla a partir de él y del color de tarjeta oscuro, nunca por debajo del contraste WCAG 2.2 AA. Un color por debajo de 4.5:1 frente a la tarjeta oscura se rechaza (STS-AUTHN-0544). La paleta clara no cambia."
+  },
   "branding.displayName|label": {
     "en": "2b7f6a84de917e38",
     "text": "Nombre visible"
