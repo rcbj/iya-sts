@@ -971,6 +971,11 @@ const ACTIONS = [
   // Sign-in names (#644). The address is absent from the detail.
   { action: 'admin.pseudonym.set', category: 'admin',
     label: 'A person\'s sign-in names were changed by an administrator' },
+  // A language of a name, address, profile or website (#1328). The value
+  // is absent from the detail.
+  { action: 'admin.localized-claims.set', category: 'admin',
+    label: 'A person\'s language of a claim was changed by an ' +
+           'administrator' },
   { action: 'admin.mfa.totp.cleared', category: 'admin',
     label: 'An operator cleared somebody\'s authenticator app' },
   { action: 'admin.mfa.hotp.cleared', category: 'admin',

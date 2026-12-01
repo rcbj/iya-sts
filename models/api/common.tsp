@@ -756,8 +756,7 @@ namespace IyaSts.Api.Common;
 @js(#{`maxLength`:8}) @hoisted scalar LocalizedClaimsRemoveText extends string;
 
 @js(#{
-  `description`:"True removes that language of the claim.",
-  `$comb`:"oneOf"
+  `description`:"True removes that language of the claim."
 }) @hoisted union LocalizedClaimsRemove {boolean, LocalizedClaimsRemoveText}
 
 @hoisted model WithHashWhereWhy {`hash`?: string; `where`?: string; `why`?: string}
