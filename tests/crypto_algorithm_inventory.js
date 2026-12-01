@@ -226,6 +226,8 @@ function allowlist() {
   const out = {
     'pkcs11.js': { createHash: ['s.hash'] },
     'openpgp_pqc.js': { createHash: ['name', 'hash.name'] },
+    // X-Wing's SHAKE256 expansion of the seed (ASVS 11.2.4, 2026-11-30).
+    'pqc.js': { createHash: ['XWING_XOF'] },
     'xmldsig.js': {
       createHash: ['hash', 'hash', 'hash'],
       createCipheriv: ['nodeCipherName(spec)'],

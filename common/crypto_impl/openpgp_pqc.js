@@ -47,7 +47,9 @@
 // 5.13.2, AES-256 with OCB). The obsolete SEIPD type 9 is never written.
 //
 // A leaf: node `crypto`, and `@noble/curves` plus `pqc.js` only when a
-// signature or an encapsulation is actually checked.
+// signature or an encapsulation is actually checked. `@noble/curves`
+// VERIFIES (public values only); the encryption's X25519/X448 is node's
+// OpenSSL since 2026-11-30 (`ephemeralShare()`).
 // ---------------------------------------------------------------------------
 
 'use strict';
@@ -1474,6 +1476,49 @@ function encryptionSubkeyOf(key) {
   return sub;
 }
 
+// The SubjectPublicKeyInfo prefix around a raw X25519 or X448 public key
+// (RFC 8410), so node can read the recipient's.
+const MONTGOMERY_SPKI = {
+  x25519: Buffer.from('302a300506032b656e032100', 'hex'),
+  x448: Buffer.from('3042300506032b656f033900', 'hex')
+};
+
+/**
+ * The ephemeral half of RFC 9980's composite KEM: a fresh X25519 or X448
+ * key pair and its RFC 7748 shared secret with the recipient's key. On
+ * node's OpenSSL (ASVS 5.0.0 11.2.4, 2026-11-30), where the scalar
+ * multiplication was @noble/curves' BigInt arithmetic, which is not
+ * constant time. The bytes are the ones noble wrote: the ephemeral public
+ * key raw (the ECDH ciphertext) and the raw shared secret. OpenSSL refuses
+ * an all-zero output (a small-order recipient key), as noble threw on one.
+ *
+ * @param spec - the subkey's algorithm row (`ecc`, `eccPub`)
+ * @param recipient - the recipient's raw ECDH public key
+ * @returns `{ cipherText, share }`, both Buffers
+ */
+function ephemeralShare(spec, recipient) {
+  log.debug("Entering ephemeralShare(). " + spec.ecc);
+  const type = spec.ecc === 'x448' ? 'x448' : 'x25519';
+  const raw = Buffer.from(recipient);
+  if (raw.length !== spec.eccPub) {
+    log.debug("Leaving ephemeralShare(). Wrong length.");
+    // error-code: none — the caller (crypto.js) records its own code
+    throw new Error('the ' + type + ' public key is ' + raw.length +
+                    ' octets, not ' + spec.eccPub);
+  }
+  const pair = crypto.generateKeyPairSync(type);
+  const spki = pair.publicKey.export({ type: 'spki', format: 'der' });
+  const cipherText = Buffer.from(spki.subarray(spki.length - spec.eccPub));
+  const share = crypto.diffieHellman({
+    privateKey: pair.privateKey,
+    publicKey: crypto.createPublicKey({
+      key: Buffer.concat([MONTGOMERY_SPKI[type], raw]),
+      format: 'der', type: 'spki' })
+  });
+  log.debug("Leaving ephemeralShare().");
+  return { cipherText: cipherText, share: Buffer.from(share) };
+}
+
 /**
  * Encrypts bytes to a composite encryption subkey. ML-KEM encapsulation
  * needs node's OpenSSL 3.5; when it is absent this throws, and the
@@ -1492,12 +1537,9 @@ function encryptTo(data, key) {
                     'encryption subkey');
   }
   const pubs = splitPublic(sub.material, sub.spec);
-  const x = sub.spec.ecc === 'x448'
-    ? require('@noble/curves/ed448').x448
-    : require('@noble/curves/ed25519').x25519;
-  const eph = crypto.randomBytes(sub.spec.eccPub);
-  const ecdhCipherText = Buffer.from(x.getPublicKey(eph));
-  const ecdhShare = Buffer.from(x.getSharedSecret(eph, pubs.ecc));
+  const ecdh = ephemeralShare(sub.spec, pubs.ecc);
+  const ecdhCipherText = ecdh.cipherText;
+  const ecdhShare = ecdh.share;
   let kem;
   try {
     kem = require('./pqc').kemAlg(sub.spec.pq).encapsulate(pubs.pq);
@@ -1548,6 +1590,7 @@ module.exports = {
   decryptWithShares: decryptWithShares,
   encryptSeipd: encryptSeipd,
   encryptTo: encryptTo,
+  ephemeralShare: ephemeralShare,
   encryptionSubkeyOf: encryptionSubkeyOf,
   toSign: toSign,
   armorPublic: armorPublic
