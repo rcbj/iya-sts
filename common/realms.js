@@ -3505,6 +3505,8 @@ class IndexedMap extends Map {
  *   scan: (fn: (value: any, key: any) => void) => void,
  *   scanAsync: (fn: (value: any, key: any) => void | boolean) =>
  *     Promise<void>,
+ *   pageFrom: (after: string) =>
+ *     { rows: { key: any, value: any }[], next: string },
  *   warm: (keys: any[]) => Promise<void>, peek: (k: any) => any,
  *   lookupEntriesAsync: (indexKey: string) =>
  *     Promise<{ key: any, origin?: string, own?: boolean, value: any }[]>,
@@ -3513,6 +3515,10 @@ class IndexedMap extends Map {
  *   countAsync: () => Promise<number | null>,
  *   countEstimateAsync: () => Promise<{ count: number, exact: boolean }> }}
  */
+// The rows `pageFrom()` answers per page of a map held whole: a durable
+// job's slice, the size of an on-demand store's page.
+const PAGE_FROM_ROWS = 500;
+
 function map(options) {
   log.debug("Entering map().");
   const indexBy = options && typeof options.indexBy === 'function'
@@ -4086,6 +4092,59 @@ function map(options) {
       } while (after);
       log.debug("Leaving scan(). " + seen.size + " row(s) in " + pages +
                 " page(s).");
+    },
+    // ONE PAGE AFTER A CURSOR (ASVS 5.0.0 8.3.2, #2321's policy half): a
+    // walk a durable job makes a page per slice, keeping the cursor in a row
+    // of its own, so no one turn and no one run reads the whole store. On
+    // demand the page is the store's (`minted.page`, keyed by the stored
+    // key, the same on every node), each row as this process holds it where
+    // it holds it; the FIRST page also carries the held rows the store has
+    // not been written yet (journalled), which a later page could not.
+    // Held whole, the realm's keys in order, `PAGE_FROM_ROWS` at a time.
+    // A synchronous read of one page, like `scan()`'s.
+    pageFrom: function (after) {
+      log.debug("Entering pageFrom().");
+      const target = per();
+      const cursor = String(after || '');
+      const rows = [];
+      if (!demandOn() || typeof onDemandReader.page !== 'function') {
+        const keys = Array.from(target.keys()).map(String).sort();
+        let i = 0;
+        while (i < keys.length && cursor && keys[i] <= cursor) {
+          i++;
+        }
+        const slice = keys.slice(i, i + PAGE_FROM_ROWS);
+        slice.forEach(function (key) {
+          rows.push({ key: key, value: target.get(key) });
+        });
+        const next = i + PAGE_FROM_ROWS < keys.length
+          ? slice[slice.length - 1] : '';
+        log.debug("Leaving pageFrom(). Held whole: " + rows.length +
+                  " row(s).");
+        return { rows: rows, next: next };
+      }
+      const realmId = partitionId(currentId());
+      const seen = new Set();
+      if (!cursor) {
+        Array.from(target.entries()).forEach(function (entry) {
+          if (onDemandReader.journalled(handleName, realmId, entry[0])) {
+            seen.add(entry[0]);
+            rows.push({ key: entry[0], value: entry[1] });
+          }
+        });
+      }
+      const page = onDemandReader.page(handleName, realmId, cursor);
+      (page.rows || []).forEach(function (row) {
+        if (seen.has(row.key)) {
+          return;
+        }
+        seen.add(row.key);
+        rows.push({ key: row.key,
+                    value: target.has(row.key) ? target.get(row.key)
+                                               : row.value });
+      });
+      log.debug("Leaving pageFrom(). " + rows.length + " row(s).");
+      return { rows: rows, next: String(page.next || '') };
     },
     // `scan()` that gives the event loop back between pages (#820): for a
     // walk of the whole store a request is waiting on — an administrator's

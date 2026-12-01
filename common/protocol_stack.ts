@@ -2097,6 +2097,15 @@ class ProtocolStack {
     this.build('oauth-oidc/authorization_revocation',
                require('../oauth-oidc/authorization_revocation'),
                'AuthorizationRevocation');
+    // 23b-vi-c. A POLICY OR AN ATTRIBUTE THAT NARROWS WHAT IS GRANTED
+    // RE-DECIDES THE LIVE TOKENS IT GOVERNS (ASVS 5.0.0 8.3.2, #2321): a
+    // library with no route, no slot and no job of its own — it hands its
+    // work to the job above. The directory (21) and the doors call it
+    // lazily, and nothing writes a policy that narrows while the stack
+    // loads, so this place is for a reader: beside the revocation it feeds.
+    this.build('oauth-oidc/token_redecision',
+               require('../oauth-oidc/token_redecision'),
+               'TokenRedecision');
     // 23b-vii. A SESSION HELD AWAY FROM ITS PERSON'S HOME (#98): a library,
     // loaded by `app.js` for its middleware long before this line, whose
     // install() registers its operations on the inter-cell channel and no
