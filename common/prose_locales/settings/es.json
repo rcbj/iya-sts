@@ -2995,6 +2995,14 @@
     "en": "42aec2a5fc3b3ef7",
     "text": "RECHAZAR una solicitud de autorización o de token que pide un permiso que no se ha concedido al cliente, EN MODO DE DESARROLLO — el modo producto siempre la rechaza, diga lo que diga esto. Un permiso se define en una aplicación de recurso — un URI base y un nombre, unidos en `https://example.com/write` — y se concede a una aplicación cliente en su propia entrada; /admin/delegation es el registro y define ambos. Con esto DESACTIVADO (el valor predeterminado) en desarrollo, un permiso no concedido se sigue respetando: el token se dirige al URI base y lleva el nombre del permiso en su claim de ámbito exactamente como lo haría uno concedido, la solicitud se registra como no concedida y la consola la marca. Con esto ACTIVADO la misma solicitud se rechaza con `invalid_scope` en el endpoint de AUTORIZACIÓN — donde aún se puede avisar al cliente — y en el endpoint de token para las concesiones que nunca llegan a él. Un ámbito que no nombra ningún permiso definido no se ve afectado en ningún modo: es un ámbito corriente, concedido como todo lo demás aquí. NO vuelve a evaluar una concesión ya emitida, así que una actualización de un código obtenido antes de activar el ajuste sigue funcionando. No se pregunta en client_credentials (#551): sin una persona detrás del token, una concesión delegada no cuenta, y decide un rol que tenga el cliente, en todos los modos."
   },
+  "oauth2.revokeOnAuthorizationChange|label": {
+    "en": "4cbf4ee378c18c80",
+    "text": "Revocar los tokens cuando se retira una autorización"
+  },
+  "oauth2.revokeOnAuthorizationChange|description": {
+    "en": "2464d72d6a359cfa",
+    "text": "Si retirar una autorización revoca de inmediato los tokens OAuth pendientes que la llevan: un rol eliminado, una persona o un grupo quitados de un rol, una persona que sale de un grupo, un permiso quitado de un rol, un cliente que ya no confiere un rol, una aplicación quitada de un rol, un permiso delegado revocado a un cliente, un permiso eliminado de su recurso o un ámbito permitido eliminado que la política de ámbitos ahora rechaza. Los tokens de acceso y de actualización afectados se encuentran mediante el índice del registro de tokens (la persona, el cliente), nunca recorriéndolo, y se revocan como /oauth2/revoke revoca uno, de modo que la introspección responde inactivo, la actualización se rechaza y /admin-api, /account-api, /report-api y UserInfo los rechazan; cada cambio se audita con su recuento (oauth2.authorization-change-revoked). Un token de acceso JWT que un tercero valida solo por su firma no se alcanza, y el token-claims-change de CAEP se envía como antes. **`auto` está activado en modo producto y desactivado en desarrollo** (mode.revokesTokensOnAuthorizationChange()); `on` y `off` lo imponen en cualquier modo."
+  },
   "oauth2.tokenExchangeAudience|label": {
     "en": "c46816bd0124e69f",
     "text": "Audiencia de una aserción intercambiada"
@@ -5276,8 +5284,8 @@
     "text": "Máximo de id de tokens revocados conservados por dominio"
   },
   "oauth2.maxRevokedJtis|description": {
-    "en": "29a796836e31f79b",
-    "text": "El máximo de revocaciones de tokens (por jti) que conserva un dominio de confianza, en cada proceso. Una revocación se descarta de todos modos cuando su token ha caducado (el oauth2.expired-token-purge horario), así que esto acota solo las revocaciones de tokens aún no caducados y de tokens cuya caducidad no se conoce. Al llegar al límite se descarta primero una revocación caducada; solo cuando no hay ninguna se olvida la revocación del token que caduca ANTES — **y ese token vuelve a aceptarse en toda comprobación que solo consulta este registro** (introspección, UserInfo, el grant de actualización), hasta que caduque. Cada pérdida así se registra como STS-OAUTH-0787. Auméntelo en lugar de reducirlo: una revocación ocupa unos cien bytes."
+    "en": "24398e8b4931bb7b",
+    "text": "El número máximo de revocaciones de tokens (por jti) que conserva un dominio de confianza, en cada proceso. Una revocación se descarta de todos modos en cuanto su token ha caducado (la tarea horaria oauth2.expired-token-purge), por lo que esto limita solo las revocaciones de tokens aún no caducados y de tokens cuya caducidad se desconoce. Al llegar al límite se descartan las revocaciones caducadas (como mucho una vez por minuto); **una revocación no caducada nunca se olvida**: si no hay ninguna caducada, el registro crece por encima del límite, lo que se registra como STS-OAUTH-1024, y cada revocación desaparece cuando caduca su token. Auméntelo en lugar de reducirlo: una revocación ocupa unos cien bytes."
   },
   "oauth2.clockSkewS|label": {
     "en": "6f51034832d25890",

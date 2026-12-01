@@ -1719,7 +1719,9 @@ with `oauth2.delegatedPermissionsEnforced` off, an ungranted permission is
 honoured, logged as ungranted and marked on the console. With it on, the request
 is refused `invalid_scope` at the authorization endpoint, and at the token
 endpoint for grants that never reach it. A grant already issued is not
-re-judged.
+re-judged. A grant you REVOKE does revoke, in product mode, the outstanding
+tokens that carry the permission (see [When an authorization is taken
+away](authorization.md#when-an-authorization-is-taken-away)).
 
 One-to-many and many-to-one need no store of their own: three permissions
 granted to one client are three values on its entry; one permission granted to

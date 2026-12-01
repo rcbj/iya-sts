@@ -1811,6 +1811,10 @@
     "en": "822d13c8d94685a0",
     "text": "Grant Management 授权被吊销"
   },
+  "audit.actions.oauth2.authorization-change-revoked.label": {
+    "en": "1527a1b2ab8587e1",
+    "text": "已吊销携带已撤销授权的令牌"
+  },
   "audit.actions.oauth2.par.withdraw.label": {
     "en": "f3413ee65719b6eb",
     "text": "推送授权请求被撤回"

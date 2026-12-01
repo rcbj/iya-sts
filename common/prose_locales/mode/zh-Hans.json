@@ -1343,6 +1343,18 @@
     "en": "b0228891759cb8fd",
     "text": "开启（devices.requireCompliantDeviceForAdmin=auto）：签发策略的 device-required-admin 规则在令牌端点拒绝每一个并非来自本人合规已注册设备的控制台令牌和个人 admin:* 令牌（STS-DEVICE-0054）。当某位控制台管理员首次从合规设备获得此类令牌时，它按领域启用；在此之前每位管理员都会被放行，因此没有合规设备的安装永远不会被锁死；一旦启用便保持启用，而程序（部署的管理凭据）是重新进入的途径。目录 > 设备 会显示此领域是否已启用。"
   },
+  "mode.requirements.authorization-change-revocation.what": {
+    "en": "1204ab2eedd505e1",
+    "text": "撤销角色、成员资格或权限会吊销携带它的未过期令牌"
+  },
+  "mode.requirements.authorization-change-revocation.development": {
+    "en": "bedf91dcc090bfdd",
+    "text": "关闭（oauth2.revokeOnAuthorizationChange=auto）：令牌在过期前保留签发时的内容，CAEP token-claims-change 是唯一的反应。设置 oauth2.revokeOnAuthorizationChange=on 以在此吊销。"
+  },
+  "mode.requirements.authorization-change-revocation.product": {
+    "en": "4615537a934343b9",
+    "text": "开启（oauth2.revokeOnAuthorizationChange=auto）：从某人处撤销角色或角色成员资格、某人离开组、撤销委托权限、从资源中移除权限或移除允许范围，都会立即吊销受影响的访问令牌和刷新令牌，这些令牌通过令牌登记册的索引查找，因此内省、刷新授权以及本服务自己的资源服务器都会拒绝它们。第三方仅凭签名验证的 JWT 访问令牌无法触及；CAEP 信号仍会发送。"
+  },
   "mode.requirements.ocsp-stapling.what": {
     "en": "f035976359152279",
     "text": "每个 TLS 监听器都为其出示的证书装订 OCSP 响应"
