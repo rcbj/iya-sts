@@ -247,7 +247,11 @@ model TokenRequest {
             cite: "RFC 6749 section 4.1.3" })
   redirect_uri?: string;
 
-  @param(#{ kind: "opaque", empty: true, cite: "RFC 6749 section 6" })
+  // A refresh token here is a nested JWE that carries the whole grant,
+  // RFC 9396 details included, so it is bounded as introspection's `token`
+  // is (TEXT): at TOKEN's 4096 a grant with more than about 1.3 KiB of
+  // details could never be refreshed, and so never decided again (#2393).
+  @param(#{ cap: "TEXT", empty: true, cite: "RFC 6749 section 6" })
   refresh_token?: string;
 
   @param(#{ kind: "scope", empty: true, cite: "RFC 6749 section 3.3" })

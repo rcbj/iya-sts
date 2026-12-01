@@ -190,8 +190,11 @@
 //     WALK** (`drainScans()`): every change writes a row of its own — so two
 //     nodes writing at once cannot lose one — and before a walk's first page
 //     the run FOLDS every scan row waiting into the walk (`covers`, the
-//     latest change's instant as `coveredAt`), by compare and set on the
-//     walker's cursor. A change that arrives once the walk has begun waits
+//     latest change's instant as `coveredAt`) — and only the drainer that
+//     holds the walk's FIRST PAGE CLAIM (`<row>|scan|`, `cluster_claims`,
+//     the store's atomic claim) folds, so two drainers can never write
+//     `covers` over each other (#2393); it then walks that page without
+//     claiming it again. A change that arrives once the walk has begun waits
 //     for the next walk, which the run after the walk ends starts. So ten
 //     policy saves are one walk, or two when they straddle the first page,
 //     and a row is deleted only by the walk that covered it.
@@ -740,7 +743,29 @@ class AuthorizationRevocation {
       return String(row.after || '') !== '' || Array.isArray(row.covers);
     })[0];
     const walker = walking || scans[0];
+    let preclaimed = false;
     if (String(walker.after || '') === '') {
+      // THE FOLD IS THE FIRST PAGE CLAIM'S HOLDER'S ALONE (#2393): the
+      // claim is the store's compare and set, so a second drainer meeting
+      // it is told `used` and leaves the walk to the first.
+      const claimed = await this.deps.claims().claim({
+        scope: SLICE_SCOPE, value: walker.id + '|scan|',
+        ttlMs: SLICE_CLAIM_MS, realm: realm });
+      if (!claimed || !claimed.ok) {
+        if (claimed && claimed.reason === 'used') {
+          out.waiting++;
+        } else {
+          out.failed++;
+          log.error(this.deps.errorCodes.tag('STS-OAUTH-1023') + 'oauth2: ' +
+                    'the first page of a realm-wide re-decision could not ' +
+                    'be claimed; it stays for the next run: ' +
+                    String((claimed && claimed.why) || 'no answer'));
+        }
+        log.debug("Leaving AuthorizationRevocation.drainScans(). The " +
+                  "first page is not this drainer's.");
+        return true;
+      }
+      preclaimed = true;
       const covers = scans.map(function (row) {
         return String(row.id);
       });
@@ -762,7 +787,8 @@ class AuthorizationRevocation {
           covers: covers, coveredAt: at }));
       }
     }
-    const going = await this.drainScan(realm, String(walker.id), ctx, out);
+    const going = await this.drainScan(realm, String(walker.id), ctx, out,
+                                       preclaimed);
     log.debug("Leaving AuthorizationRevocation.drainScans(). " + going);
     return going;
   }
@@ -773,7 +799,8 @@ class AuthorizationRevocation {
   // deleted, each change audited. Answers false when the run is no longer
   // the owner's.
   private async drainScan(realm: string, id: string, ctx: Json,
-                          out: Json): Promise<boolean> {
+                          out: Json, preclaimed?: boolean):
+      Promise<boolean> {
     const { log, errorCodes: codes, realms: realmTable } = this.deps;
     log.debug("Entering AuthorizationRevocation.drainScan(). " + id);
     const self = this;
@@ -796,9 +823,12 @@ class AuthorizationRevocation {
         break;
       }
       const after = String(row.after || '');
-      const claimed = await this.deps.claims().claim({
-        scope: SLICE_SCOPE, value: id + '|scan|' + after,
-        ttlMs: SLICE_CLAIM_MS, realm: realm });
+      // The first page is claimed already when this drainer folded.
+      const claimed = preclaimed && after === '' && pages === 0
+        ? { ok: true }
+        : await this.deps.claims().claim({
+          scope: SLICE_SCOPE, value: id + '|scan|' + after,
+          ttlMs: SLICE_CLAIM_MS, realm: realm });
       if (!claimed || !claimed.ok) {
         if (claimed && claimed.reason === 'used') {
           out.waiting++;

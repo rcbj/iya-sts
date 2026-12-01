@@ -56,12 +56,14 @@
 //     the stage `refresh` — the stage the next refresh would decide it at —
 //     as a DRY RUN (no `fga.decision` row per token); revoked on `deny`, never
 //     on a `failure`. A record whose details were too large to keep (over
-//     2 KiB, `detailsUnknown`) keeps their TYPES, and is revoked when one of
-//     them belongs to an application that ENFORCES fine-grained
-//     authorization: the details cannot be decided again, so the token is
-//     treated as refused — the safe direction, since the client asks again
-//     and is decided whole, where keeping it would let a narrowed policy go
-//     unenforced until the token expired.
+//     2 KiB, `detailsUnknown`; it keeps their TYPES and their DIGEST) is
+//     NOT decided here (#2393): revoking it blind revoked a legitimately
+//     large grant on every walk and every FGA write, whatever changed, and
+//     a revoked refresh token cannot recover. Its NEXT REFRESH decides it —
+//     the refresh token carries the whole details, and `tokenSet()` asks
+//     each detail of the current FGA policy at the stage `refresh` and
+//     refuses `invalid_authorization_details` — and an access token of
+//     such a grant lives out its lifetime (an hour by default).
 //   * THE ELIGIBILITY POLICY of each dynamic role the token carries:
 //     `role_eligibility.decide()` at the stage `issue`, with the token's own
 //     `acr` and `amr`; revoked ONLY on an affirmative Deny from the role's
@@ -217,8 +219,6 @@ interface TokenRedecisionDeps {
   revocation(): Json;
   authn(): Json;
   details(): Json;
-  // Whether an application enforces fine-grained authorization.
-  fgaEnforced(identifier: string): boolean;
   eligibility(): Json;
   policies(): Json;
 }
@@ -252,6 +252,7 @@ class TokenRedecision {
       String(record.scope || ''), String(record.grant || ''),
       String(record.sessionId || ''), record.sessionAuthenticated !== false,
       record.roles || [], record.authorizationDetails || null,
+      String(record.detailsDigest || ''),
       String(record.acr || ''), record.amr || []]);
   }
 
@@ -370,10 +371,10 @@ class TokenRedecision {
     log.debug("Entering TokenRedecision.fgaRefusal().");
     const details = record.authorizationDetails;
     if (record.detailsUnknown === true) {
-      const why = this.unknownDetailsRefusal(record);
+      // Too large to keep: the next refresh decides them, whole (#2393).
       log.debug("Leaving TokenRedecision.fgaRefusal(). Details unknown: " +
-                (why || 'no enforcing type.'));
-      return why;
+                "left to the next refresh.");
+      return '';
     }
     if (!Array.isArray(details) || !details.length) {
       log.debug("Leaving TokenRedecision.fgaRefusal(). No details.");
@@ -390,27 +391,6 @@ class TokenRedecision {
     const why = refused && refused.outcome === 'deny' ? 'fga' : '';
     log.debug("Leaving TokenRedecision.fgaRefusal(). " + (why || 'None.'));
     return why;
-  }
-
-  // A record whose details were too large to keep: refused when a type it
-  // carries belongs to an application that enforces fine-grained
-  // authorization, because those details cannot be decided again (the
-  // header: the safe direction).
-  private unknownDetailsRefusal(record: Json): string {
-    const { log } = this.deps;
-    log.debug("Entering TokenRedecision.unknownDetailsRefusal().");
-    const types = Array.isArray(record.detailTypes) ? record.detailTypes : [];
-    const declared = this.deps.details().declaredTypes() || {};
-    const self = this;
-    const enforcing = types.some(function (type: string) {
-      const own = Object.prototype.hasOwnProperty.call(declared, type)
-        ? declared[type] : null;
-      return !!own && !!own.identifier &&
-        self.deps.fgaEnforced(String(own.identifier));
-    });
-    log.debug("Leaving TokenRedecision.unknownDetailsRefusal(). " +
-              enforcing);
-    return enforcing ? 'fga' : '';
   }
 
   // Each dynamic role the token carries, decided again for its person.
@@ -703,10 +683,6 @@ class TokenRedecision {
       },
       details: function (): Json {
         return require('./authorization_details');
-      },
-      fgaEnforced: function (identifier: string): boolean {
-        return !!require('../common/applications').fgaStateOf(identifier)
-          .enforced;
       },
       eligibility: function (): Json {
         try {

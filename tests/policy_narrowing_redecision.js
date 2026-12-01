@@ -21,8 +21,9 @@
 //      policy not in ou=policies (0314), not the role's own (0315), a fault
 //      (0318) and a static role not; the issuance question asked with the
 //      refresh grant's claims, `risk: null` and the session without its
-//      device-bound binding; details too large to keep revoked only when a
-//      type they carry belongs to an application that enforces FGA; no
+//      device-bound binding; details too large to keep never decided here
+//      (#2393: their next refresh decides them, whole), and their digest
+//      part of the memo's question; no
 //      door re-decision (`refusesNow` is gone); a policy
 //      write classified — a role's eligibility policy to `r:<role>`, an
 //      application's FGA policy to `ad:<type>` for each type it declares,
@@ -40,8 +41,10 @@
 //      run continuing from the cursor; three scan rows folded into ONE
 //      walk; and two nodes with overlapping edits — two written before the
 //      walk, one during it — walking the register exactly twice, every row
-//      covered and audited once, none lost; an attribute change revoking
-//      nothing audits nothing.
+//      covered and audited once, none lost; two drainers on two copies of
+//      the rows at the fold, only the one holding the first page's claim
+//      writing `covers` (#2393); an attribute change revoking nothing audits
+//      nothing.
 //   3. THE SERVICE, in a child process on an ephemeral loopback port, with
 //      `oauth2.revokeOnAuthorizationChange` on and the realm's issuance
 //      policy overridden by one that reads `departmentNumber`:
@@ -64,8 +67,9 @@
 // attribute write, 3a1, 3a4 and 3a5; any 0314/0315 revoking again (the
 // old list), 1j-ii; the decision not asked to be Deny, 1j-iii; risk left
 // to the live standing, 1b-ii; the session's binding handed over, 1b-ii;
-// unknown details never revoking, 1h-iii; no page cap, 2k; no fold, 2l
-// and 2m.
+// unknown details revoked blind (the #2387 behaviour), 1h-iii; the digest
+// left out of the memo, 1h-iv; no page cap, 2k; no fold, 2l and 2m; the
+// fold not gated on the first page's claim, 2n.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -334,13 +338,30 @@ function redecision(t) {
   f = redecisionFakes({ declared: { payment: { identifier: 'bank' },
                                     other: { identifier: 'shop' } },
                         enforcing: ['bank'] });
+  f = redecisionFakes({ declared: { payment: { identifier: 'bank' } },
+                        fga: function () {
+                          return { outcome: 'deny' };
+                        } });
   t.check(new Cls(f.deps).refusal(record({ detailsUnknown: true,
-    detailTypes: ['payment'] })) === 'fga' && !f.calls.fga.length,
-          '1h-iii. DETAILS TOO LARGE TO KEEP, of a type an enforcing ' +
-          'application declares: revoked, the safe direction');
-  t.equal(new Cls(f.deps).refusal(record({ detailsUnknown: true,
-    detailTypes: ['other', 'unknown'] })), '',
-          '1h-iv. of types no enforcing application declares: kept');
+    detailTypes: ['payment'], detailsDigest: 'd1' })) === '' &&
+          !f.calls.fga.length,
+          '1h-iii. DETAILS TOO LARGE TO KEEP are not decided here, even of ' +
+          'an enforcing application\'s type under a denying policy: their ' +
+          'next refresh decides them whole (#2393)');
+  f = redecisionFakes({ gate: function () {
+    return { allowed: true, decision: 'Permit' };
+  } });
+  lib = new Cls(f.deps);
+  const memo2 = new Map();
+  lib.refusal(record({ jti: 'u1', detailsUnknown: true,
+                       detailsDigest: 'd1' }), memo2);
+  lib.refusal(record({ jti: 'u2', detailsUnknown: true,
+                       detailsDigest: 'd2' }), memo2);
+  lib.refusal(record({ jti: 'u3', detailsUnknown: true,
+                       detailsDigest: 'd1' }), memo2);
+  t.equal(f.calls.gate.length, 2,
+          '1h-iv. the details\' digest is part of the question: two large ' +
+          'grants are two questions, one grant twice is one');
 
   // 1i-1k. Eligibility.
   f = redecisionFakes({ dynamic: ['approver'], eligible: function () {
@@ -831,6 +852,68 @@ async function job(t) {
           'per walk by one node, no row left and every change audited once',
           JSON.stringify({ walked: walked, audits: audits.length,
                            left: shared2.realmMap('r832b').size }));
+
+  // 2n. Two drainers at the fold, each on its own copy of the rows (two
+  // nodes, the third change replicated to one of them only), sharing the
+  // claim store: only the one holding the first page's claim folds.
+  const coversWrites = [];
+  const copyOf = function (label) {
+    const rows = fakeRows();
+    const held = rows.realmMap('r832b');
+    const plainSet = held.set.bind(held);
+    held.set = function (key, value) {
+      if (value && Array.isArray(value.covers) &&
+          JSON.stringify((held.get(key) || {}).covers) !==
+          JSON.stringify(value.covers)) {
+        coversWrites.push(label + ':' + value.covers.join('+'));
+      }
+      return plainSet(key, value);
+    };
+    return rows;
+  };
+  const rowsC = copyOf('c');
+  const rowsD = copyOf('d');
+  const sharedClaims = fakeClaims();
+  const walkedN = [];
+  let g = 0;
+  const gId = function () {
+    g++;
+    return 'scan-' + g;
+  };
+  const nodeC = jobFakes({ n: 4, page: 2, claims: sharedClaims,
+                           rows: rowsC, refused: ['t0002'], newId: gId,
+                           onPage: function (after) {
+                             walkedN.push('c:' + after);
+                           } });
+  const nodeD = jobFakes({ n: 4, page: 2, claims: sharedClaims,
+                           rows: rowsD, refused: ['t0002'], newId: gId,
+                           onPage: function (after) {
+                             walkedN.push('d:' + after);
+                           } });
+  // The same two changes on both copies, and a third on D's alone.
+  [rowsC, rowsD].forEach(function (rows) {
+    g = 0;
+    const copy = new Cls(Object.assign({}, nodeC.deps, { rows: rows }));
+    copy.scanStarted({ change: 'policy-changed', target: 'p1', at: AT });
+    copy.scanStarted({ change: 'policy-changed', target: 'p2',
+                       at: AT + 1 });
+  });
+  new Cls(nodeD.deps).scanStarted({ change: 'policy-changed', target: 'p3',
+                                    at: AT + 2 });
+  coversWrites.length = 0;
+  await Promise.all([new Cls(nodeC.deps).drain('r832b'),
+                     new Cls(nodeD.deps).drain('r832b')]);
+  const firsts = walkedN.filter(function (one) {
+    return /:$/.test(one);
+  });
+  t.check(coversWrites.length === 1 && firsts.length === 1 &&
+          !coversWrites.some(function (one) {
+            return /^d:/.test(one);
+          }),
+          '2n. TWO DRAINERS AT THE FOLD, ON TWO COPIES OF THE ROWS: only ' +
+          'the one holding the first page\'s claim writes `covers` and ' +
+          'walks the first page; the other leaves the walk to it',
+          JSON.stringify({ coversWrites: coversWrites, walked: walkedN }));
 
   // 2j. An attribute change that revoked nothing is not audited.
   claims = fakeClaims();
