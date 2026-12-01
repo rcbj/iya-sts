@@ -6,24 +6,27 @@
 // File: token_biscuit.ts
 //
 // ===========================================================================
-// THE `biscuit` GNAP TOKEN FORMAT (RFC 9767 SECTION 5.3.2), BISCUIT V3 ON
-// `@biscuit-auth/biscuit-wasm` (2026-09-12).
+// THE `biscuit` GNAP TOKEN FORMAT (RFC 9767 SECTION 5.3.2), BISCUIT V3
+// (2026-09-12), ON THIS SERVICE'S OWN ENGINE SINCE #2413 (2026-12-01).
 //
 // A route-free library: it registers nothing and requires `common/helpers.js`,
 // `common/error_codes.js`, `common/crypto.js` and `gnap/gnap_access.ts`. The
-// WASM library is loaded LAZILY, once, by the first mint or verify, and never
-// at require time — requiring this file costs nothing a process that never
-// sees a biscuit pays.
+// engine is loaded LAZILY, once, by the first mint or verify, and never at
+// require time — requiring this file costs nothing a process that never sees
+// a biscuit pays.
 //
-// **IT NEVER HOLDS THE WASM LIBRARY (#453, rcbj's decision of 2026-10-05).**
-// `common/crypto.js` loads it (the loader below is described there), turns
-// the realm's Ed25519 KeyObject into the library's key object, and runs it:
-// `biscuitMint()`, `biscuitAuthorize()` and `biscuitAttenuate()`. What stays
-// here is the Datalog — the authority block's facts and checks, the
-// authorizer's facts, the queries the model is read back with — handed over
-// as source, parameters and rule text, and the reading of what comes back.
-// The Ed25519 block signatures are still made inside the WebAssembly engine,
-// which has no hook for an external signer.
+// **IT NEVER HOLDS THE ENGINE (#453, rcbj's decision of 2026-10-05).**
+// `common/crypto.js` loads it, takes the realm's Ed25519 KeyObject apart for
+// it, and runs it: `biscuitMint()`, `biscuitAuthorize()` and
+// `biscuitAttenuate()`. What stays here is the Datalog — the authority
+// block's facts and checks, the authorizer's facts, the queries the model is
+// read back with — handed over as source, parameters and rule text, and the
+// reading of what comes back. Since #2413 (ASVS 5.0.0 11.2.1) the engine is
+// `common/crypto_impl/biscuit/`, this service's own Biscuit v3 in C, whose
+// block signatures are OpenSSL's; until then it was `@biscuit-auth/
+// biscuit-wasm`, which signed inside WebAssembly with no hook for an
+// external signer. THIS FILE'S DATALOG DID NOT CHANGE with the engine, and
+// tokens either engine minted are read by the other.
 //
 // ---------------------------------------------------------------------------
 // WHAT A BISCUIT IS, AND WHY IT IS THE MACAROON'S OPPOSITE IN ONE RESPECT.
@@ -38,35 +41,15 @@
 // Datalog engine for.
 //
 // ---------------------------------------------------------------------------
-// THE LOADER, AND WHY IT IS NOT `require()`, is `common/crypto.js`'s since
-// #453 (its group A, "BISCUITS"): the package is built for a bundler, so it
-// is compiled and instantiated by hand, and found by walking `module.paths`
-// because its exports map hides `package.json`.
-//
-// ---------------------------------------------------------------------------
-// THREE THINGS ABOUT THIS LIBRARY VERSION THAT COST TIME AND ARE WORTH KNOWING.
-//
-//   * `authorize()` WITH DEFAULT LIMITS ANSWERS `RunLimit: Timeout`. Its
-//     default time budget reads the clock in a way this build cannot, so every
-//     call is `authorizeWithLimits()` / `queryWithLimits()` with `LIMITS`
-//     below. A timeout is a REFUSAL (STS-GNAP-0325), never a pass. **AND THE
-//     FIRST RULE-APPLYING EVALUATION AFTER LOAD CAN BE REFUSED ON ITS RUN
-//     LIMITS WHATEVER THE BUDGET** (#432), so the load primes it with a
-//     throwaway evaluation (`crypto.js`'s `biscuitPrime()`).
-//   * A PARAMETER THAT IS NOT A DATALOG TERM PANICS THE WASM MODULE. A JS
-//     `Date` handed to `addCodeWithParameters()` aborts inside Rust with
-//     `unreachable`; the term must be `{ date: <ISO string> }`, which is what
-//     the package's own `prepareTerm()` does and what `dateTerm()` here does.
-//     The panic is caught and the instance kept working in every probe, but a
-//     panic is not a control-flow mechanism, so values are prepared rather
-//     than trusted.
-//   * A BUILDER THAT HAS THROWN IS CONSUMED. `addCode()` with a parse error
-//     moves the builder's contents out, and the NEXT call on it panics with
-//     "empty BiscuitBuilder". Every attempt here builds a fresh builder.
-//
-// And one that makes the design possible: `getBlockSource()` prints strings
-// UNESCAPED (`"a"b"`), so the printed source cannot be parsed back. The model
-// is read with Datalog QUERIES instead, which return typed terms.
+// THE ENGINE AND ITS LIMITS are `common/crypto.js`'s (its group A,
+// "BISCUITS"). Every authorization runs under `LIMITS` below — the facts the
+// rules may make, the fixpoint's iterations and a wall-clock budget the
+// engine checks inside rule matching — and a limit reached is a REFUSAL
+// (STS-GNAP-0325), never a pass. Three habits this file kept from the
+// reference engine still hold and cost nothing: a date parameter is
+// `{ date: <ISO string> }` (`dateTerm()`), each call builds its program
+// afresh, and the model is read back with Datalog QUERIES, which return
+// typed terms, rather than by parsing a block's printed source.
 //
 // ---------------------------------------------------------------------------
 // THE FACT VOCABULARY OF THE AUTHORITY BLOCK.
@@ -164,7 +147,7 @@
 // TYPESCRIPT, AS A CLASS (#50, 2026-09-16) — `common/realm_chooser.ts`'s
 // shape: `TokenBiscuit` takes the logger, the clock, the error-code table, the
 // access model (`gnap_access`) and `common/crypto.js` (which loads and holds
-// the WASM library, #453) through its constructor. The module still exports
+// the biscuit engine, #453) through its constructor. The module still exports
 // its old names as FACADES forwarding to
 // the instance the composition root builds (#50, R2), for the unconverted
 // modules and the tests that require it. A process that loads this module
@@ -192,6 +175,8 @@ interface TokenBiscuitDeps {
   // `common/crypto.js`: the only holder of the biscuit library (#453).
   stsCrypto: {
     biscuitReady(): Promise<void>;
+    biscuitEngineInfo(): { name: string; version: string | null;
+                           license: string };
     biscuitMint(privateKey: any, prepare: () => any): Promise<any>;
     biscuitAuthorize(value: string, publicKey: any, run: any): Promise<any>;
     biscuitAttenuate(value: string, publicKey: any,
@@ -207,8 +192,6 @@ interface Program {
 }
 
 const FORMAT = 'biscuit';
-// The package's name, for `describe()`; `common/crypto.js` loads it.
-const PACKAGE = '@biscuit-auth/biscuit-wasm';
 
 // Generous against this service's own tokens (a model of fifty rights with
 // every dimension populated is a few hundred facts, evaluated in well under a
@@ -247,7 +230,8 @@ const MODEL_QUERIES = [
 
 /**
  * The `biscuit` GNAP token format (RFC 9767 section 5.3.2): Biscuit v3 on
- * `@biscuit-auth/biscuit-wasm`, loaded lazily on the first mint or verify.
+ * this service's own engine (`common/crypto.js`), loaded lazily on the
+ * first mint or verify.
  *
  * A route-free library; a biscuit is verified with a public key, so a resource
  * server can verify and attenuate one without a shared secret.
@@ -287,7 +271,7 @@ class TokenBiscuit {
   private loadRefusal(e: any): any {
     const { log, errorCodes } = this.deps;
     log.debug("Entering TokenBiscuit.loadRefusal().");
-    log.error(errorCodes.tag('STS-GNAP-0321') + 'the biscuit WASM ' +
+    log.error(errorCodes.tag('STS-GNAP-0321') + 'the biscuit engine ' +
               'library could not be loaded: ' +
               e.message);
     log.debug("Leaving TokenBiscuit.loadRefusal().");
@@ -1040,14 +1024,17 @@ class TokenBiscuit {
    * @returns the format's description
    */
   describe() {
-    const { log, access } = this.deps;
+    const { log, stsCrypto } = this.deps;
     log.debug("Entering TokenBiscuit.describe().");
     const out = {
       name: FORMAT,
-      libraries: [access.libraryInfo(PACKAGE)],
+      libraries: [stsCrypto.biscuitEngineInfo()],
       algorithms: [
         ['Root signature', ['Ed25519']],
-        ['Block chaining', ['Ed25519, an ephemeral key per block']],
+        ['Block chaining', ['Ed25519, an ephemeral key per block (ECDSA ' +
+                            'P-256 read too)']],
+        ['Signatures made and checked by', ['OpenSSL (node\'s libcrypto, ' +
+                                           'EVP), not the format engine']],
         ['Serialisation', ['Protobuf, URL-safe base64']],
         ['Authorization logic', ['Datalog (Biscuit v3), bounded by run ' +
                                  'limits']]

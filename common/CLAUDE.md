@@ -1352,7 +1352,14 @@ native threads, no second V8 heap, no process hop, no key or signature
 serialised across a channel. A 662 ms SLH-DSA signature let the event loop
 tick 65 times while it ran. libuv's pool has four threads unless
 `UV_THREADPOOL_SIZE` says otherwise, and it is shared with node's own file
-and DNS work.
+and DNS work. **The Biscuit engine (#2413) runs there too**, an
+authorization holding a thread for up to its 250 ms budget, so `crypto.js`
+caps its jobs per node thread at `floor((UV_THREADPOOL_SIZE - 1) /
+threads)` (at least one; threads are the front process and every request
+and surface worker) and queues the rest in order (`biscuitPoolStatus()`
+reports the cap, the queue and the peak). Nothing is refused: a waiting
+authorization waits, and the threads together leave a pool thread for
+scrypt and the rest.
 
 **Five things to know before touching it:**
 
