@@ -450,8 +450,11 @@ default. When it is on, product mode reaches the scanner over TLS only. See
 
 In product mode, as in development, the service starts with OpenSSL's secure
 heap (`keys.secureHeapBytes`, 64 MiB) and with core dumps off, holds its
-key-encryption key, data keys and decrypted signing keys as `KeyObject`s (not
-yet the certificate authority's keys), and drops a data key unused for `keys.dataKeyIdleS`. The
+key-encryption key, data keys and decrypted signing keys as `KeyObject`s, holds
+the certificate authority's keys sealed in memory and unseals one only for the
+certificate, CRL or OCSP answer that needs it (kept unsealed for
+`keys.caKeyIdleS`, 60 seconds), and drops a data key unused for
+`keys.dataKeyIdleS`. The
 secure heap is `locked` only when the container's locked-memory limit
 (`RLIMIT_MEMLOCK`) is at least its size; the shipped compose files and
 GCP and Azure deployments set 128 MiB (AWS Fargate cannot, so there it is

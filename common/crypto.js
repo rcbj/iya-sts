@@ -10387,6 +10387,79 @@ function dekKeyObject(key) {
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// A PRIVATE KEY SEALED IN MEMORY (#2361's follow-up, ASVS 5.0.0 11.7.2).
+//
+// The certificate authority's tier keys are held SEALED between uses:
+// AES-256-GCM under a key made at random for this process (each request
+// worker thread makes its own) and held as a secret KeyObject, never
+// written anywhere and never sent. `keystore.js` unseals one into a
+// KeyObject or a Buffer for the signature that needs it and drops it after
+// (`keys.caKeyIdleS`). The additional data names the key, so a sealed value
+// cannot be opened as another's.
+// ---------------------------------------------------------------------------
+
+/**
+ * A fresh key to seal private keys in memory under: 32 random bytes as a
+ * secret KeyObject, the bytes zeroed.
+ *
+ * @returns the KeyObject
+ */
+function memorySealKey() {
+  log.debug('Entering memorySealKey().');
+  const raw = nodeCrypto.randomBytes(KEK_KEY_BYTES);
+  const key = nodeCrypto.createSecretKey(raw);
+  raw.fill(0);
+  log.debug('Leaving memorySealKey().');
+  return key;
+}
+
+/**
+ * Seals bytes in memory: IV, tag and ciphertext in one Buffer.
+ *
+ * @param key - `memorySealKey()`'s KeyObject
+ * @param plain - the bytes (the caller zeroes them)
+ * @param aad - what the value is, bound to it
+ * @returns the sealed Buffer
+ */
+function sealInMemory(key, plain, aad) {
+  log.debug('Entering sealInMemory().');
+  const iv = nodeCrypto.randomBytes(KEK_IV_BYTES);
+  const cipher = nodeCrypto.createCipheriv('aes-256-gcm', key, iv);
+  cipher.setAAD(aad);
+  const body = Buffer.concat([cipher.update(plain), cipher.final()]);
+  const out = Buffer.concat([iv, cipher.getAuthTag(), body]);
+  log.debug('Leaving sealInMemory().');
+  return out;
+}
+
+/**
+ * Opens what `sealInMemory()` sealed, into a Buffer of its own that the
+ * caller zeroes when it is done with it.
+ *
+ * @param key - the KeyObject it was sealed under
+ * @param sealed - `sealInMemory()`'s Buffer
+ * @param aad - the additional data it was sealed with
+ * @returns the bytes
+ * @throws Error when the value does not open (another key, another aad)
+ */
+function openFromMemory(key, sealed, aad) {
+  log.debug('Entering openFromMemory().');
+  const decipher = nodeCrypto.createDecipheriv('aes-256-gcm', key,
+    sealed.subarray(0, KEK_IV_BYTES));
+  decipher.setAAD(aad);
+  decipher.setAuthTag(sealed.subarray(KEK_IV_BYTES, KEK_IV_BYTES + BLOCK));
+  const parts = [decipher.update(sealed.subarray(KEK_IV_BYTES + BLOCK)),
+                 decipher.final()];
+  const out = Buffer.alloc(parts[0].length + parts[1].length);
+  parts[0].copy(out, 0);
+  parts[1].copy(out, parts[0].length);
+  parts[0].fill(0);
+  parts[1].fill(0);
+  log.debug('Leaving openFromMemory().');
+  return out;
+}
+
 // A DEK's length in bytes, from a Buffer or a KeyObject; refused as
 // `dekBytes()` refuses. HOT PATH: every seal and open asks it, so no
 // Entering/Leaving pair.
@@ -10791,6 +10864,17 @@ function envelopeAad(dekId) {
                      'utf8');
 }
 
+// A value to seal as bytes: a Buffer as it is (the caller's, which it may
+// zero once sealed: a CA hierarchy's row is built into one so that no
+// private key's PEM is a string, #2361's follow-up), anything else as the
+// UTF-8 of its text.
+function plaintextBytes(plaintext) {
+  log.debug('Entering plaintextBytes().');
+  log.debug('Leaving plaintextBytes().');
+  return Buffer.isBuffer(plaintext) ? plaintext
+    : Buffer.from(String(plaintext), 'utf8');
+}
+
 /**
  * Encrypts a value under a data encryption key: AES-256-GCM, as
  * `$aesgcm$2$<dek id>$<iv>$<tag>$<ciphertext>`, and counted.
@@ -10811,7 +10895,7 @@ function encryptWithDek(dekId, key, plaintext, label) {
   // nonce its two associated data components.
   if (dekLength(key) === SIV_KEY_BYTES) {
     const nonce = nodeCrypto.randomBytes(SIV_NONCE_BYTES);
-    const plain = Buffer.from(String(plaintext), 'utf8');
+    const plain = plaintextBytes(plaintext);
     const sealedBytes = aesSivEncrypt(key, plain,
                                       [envelopeAad(dekId), nonce]);
     countKek(label, 'encryptions', plain.length, sealedBytes.length);
@@ -10824,14 +10908,13 @@ function encryptWithDek(dekId, key, plaintext, label) {
   const iv = nodeCrypto.randomBytes(KEK_IV_BYTES);
   const cipher = nodeCrypto.createCipheriv('aes-256-gcm', key, iv);
   cipher.setAAD(envelopeAad(dekId));
-  const body = Buffer.concat([cipher.update(Buffer.from(String(plaintext),
-                                                        'utf8')),
-                              cipher.final()]);
+  const plainBytes = plaintextBytes(plaintext);
+  const body = Buffer.concat([cipher.update(plainBytes), cipher.final()]);
   const tag = cipher.getAuthTag();
   const out = '$aesgcm$' + DEK_ENVELOPE_VERSION + '$' + dekId + '$' +
               iv.toString('base64') + '$' + tag.toString('base64') + '$' +
               body.toString('base64');
-  countKek(label, 'encryptions', Buffer.byteLength(String(plaintext), 'utf8'),
+  countKek(label, 'encryptions', plainBytes.length,
            body.length);
   log.debug('Leaving encryptWithDek(). ' + body.length + ' byte(s) of ' +
       'ciphertext.');
@@ -24061,6 +24144,10 @@ module.exports = {
   secretKeyObject: secretKeyObject,
   secureHeapUsed: secureHeapUsed,
   dekKeyObject: dekKeyObject,
+  // CA keys sealed in memory between uses (#2361's follow-up).
+  memorySealKey: memorySealKey,
+  sealInMemory: sealInMemory,
+  openFromMemory: openFromMemory,
   verifySecret: verifySecret,
   verifySecretAsync: verifySecretAsync,
   // A hash no password matches, for a refusal that needed no comparison.

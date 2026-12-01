@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6258** of them, in **59** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6259** of them, in **59** subsystems.
 
 ## Where a code appears
 
@@ -57,7 +57,7 @@ is an ordinary outcome.
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 36
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 90
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
-* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 219
+* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 220
 * [Certificate authority (`STS-PKI`)](#sts-pki) — 312
 * [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 58
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 74
@@ -894,6 +894,7 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0250` | OpenSSL's secure heap is at least 80 % used. When it is full a private key does not parse and the signature or decryption that needed it fails; raise keys.secureHeapBytes and restart (ASVS 5.0.0 11.7.2). Said once until the use falls below 80 %. | a warning log line from the keys.memory-residency job |
 | `STS-KEYS-0251` | Core dumps are not off for the service process (RLIMIT_CORE is not 0): the front process could not restart itself through /bin/sh with `ulimit -c 0`, and the container was not started with ulimits core 0. A crash would write the process's memory, keys included, to disk (ASVS 5.0.0 11.7.2). | a warning log line at start |
 | `STS-KEYS-0252` | OpenSSL's secure heap is on but NOT locked in memory: mlock(2) was refused, because RLIMIT_MEMLOCK is below keys.secureHeapBytes (Docker's default is 8 MiB). The arena still keeps private keys apart, guard-paged, out of a core dump and zeroed when freed, but its pages may be swapped. Raise the locked-memory limit to at least the arena's size, or lower keys.secureHeapBytes (ASVS 5.0.0 11.7.2). | a warning log line at start |
+| `STS-KEYS-0253` | A certificate authority key held sealed in this process's memory did not open when a certificate, CRL or OCSP answer needed it (ASVS 5.0.0 11.7.2). Nothing was signed with it; the request that needed it fails as a signing failure. | an error log line; the signing fails as it would for any unusable key |
 
 ## STS-PKI
 

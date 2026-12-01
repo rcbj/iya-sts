@@ -7497,6 +7497,28 @@ first two and `keystore.js`'s blocks the rest. What a maintainer needs:
   `tests/ca_key_memory.js`. `keystore.deserialise()` and the sets
   `helpers.plainKeySet()` and development mode's generation build hold their
   main and XML keys the same way (`pemOnRead()`, exported).
+* **And since #2361's follow-up the tier keys are SEALED between uses.**
+  `keystore.js`'s `heldTier()` seals each key's DER (`crypto.sealInMemory()`,
+  AES-256-GCM under a per-process random key held as a secret KeyObject; each
+  worker thread makes its own) and keeps the PEM's shape so the getter still
+  answers the stored text byte for byte. **A signer takes a LEASE, never the
+  getter**: `leaseTierKey(tier, name)` answers a KeyObject (classical) or a
+  DER Buffer the caller zeroes with `release()` (post-quantum, composite),
+  or the value as it is (an HSM reference); `x509.js` and `key_material.js`
+  take either, `pki.js`'s `issueSigned()` leases for every certificate, and
+  `pki_revocation.js`'s `signingKeyOf()` for every CRL and OCSP answer. An
+  unsealed key is kept `keys.caKeyIdleS` (60 s, 0 = every use) and dropped at
+  use or by `keys.memory-residency` (`evictIdleCaKeys()`); a DER lease is
+  always a COPY, so an eviction never zeroes bytes a signature holds. Asking
+  whether a key is there is `tierKeyPresent()` / `tierKeySealed()`, which
+  unseal nothing; a renewed tier carries the sealed record
+  (`carryTierKey()`). **Where a PEM is still made**: the store row is built
+  as bytes (`pkiJsonBytes()`, zeroed once sealed) except on a merge with
+  another node's row, which reads it back as text; a channel message carries
+  PEM BYTES (`pkiPlain(row, { bytes: true })`) that both ends zero
+  (`wipePkiPlain()`); the getter itself (the Workbench, an export, an old
+  reader); and a row read from the store at start. `caKeyResidency()` and
+  `pkiKeyHolding()` (`sealed`, `unsealed`) report it.
 
 **What is NOT converted**: the workbench's authored objects, a pinned
 signer's key and the SSH certificate authorities in the same `pki.js` row
