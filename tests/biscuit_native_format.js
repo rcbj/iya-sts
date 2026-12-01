@@ -37,9 +37,10 @@
 //      signed with node's own Ed25519 (payload v0), so each differs from a
 //      good token in one thing: a block declaring a default symbol, or one
 //      an earlier block declared; an expression leaving two values on the
-//      stack; Datalog versions 2 and 7; a `reject if` in a block declaring
-//      3.0; a variable in a fact; a symbol index past the table. The good
-//      token beside them (the control) verifies.
+//      stack; Datalog versions 2 and 7, and none; a variable in a fact; a
+//      symbol index past the table. The good token beside them (the
+//      control) verifies, and so does a `reject if` in a block declaring
+//      3.0, which the reference implementation writes and reads too.
 // ---------------------------------------------------------------------------
 
 const fs = require('fs');
@@ -485,8 +486,11 @@ async function sectionE(t, B) {
     ['Datalog version 2', [block([], 2, [])], 'Version'],
     ['Datalog version 7', [block([], 7, [])], 'Version'],
     ['no Datalog version', [block([], null, [])], 'Version'],
+    // Accepted, not refused: the reference implementation declares 3.0
+    // for blocks holding 3.3's arrays, maps and get(), and its tokens
+    // verify here (bsc_format.c, decode_block_bytes()).
     ['a reject if in a block declaring 3.0',
-     [block([], 3, [check(2, [opBool(true)])])], 'Version'],
+     [block([], 3, [check(2, [opBool(true)])])], null],
     ['a variable in a fact',
      [block(['v'], 3, [fact(1024, [pbUint(1, 1024)])])],
      'DeserializationError'],

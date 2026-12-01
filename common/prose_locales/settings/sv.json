@@ -5615,6 +5615,14 @@
     "en": "473d9916a85b21bb",
     "text": "Lämnar ut en persons föredragna DID som anspråket `did`, i ID Token och i UserInfo-svaret, bakom scopet `did` (#693). När det är på lämnas anspråket ut endast när klienten deklarerar `did` i sitt oauthAllowedScope (i båda lägena; det finns i ingen standarduppsättning), begäran bad om scopet, personen själv samtyckte till det för den klienten (ett globalt samtycke räknas inte), personen markerade ett DID som hen BEVISADE med sin plånbok som föredraget (aldrig ett som en administratör skrev in) och kontot inte är inaktiverat. En klient som använder parvisa eller efemära subjektidentifierare får det aldrig om inte dess oauthDidClaimWithPairwise är TRUE, eftersom ett stabilt DID upphäver den olänkbarhet de finns för. Ett anspråk som heter `did` från något annat lager tas bort. Av: scopet annonseras inte och anspråket lämnas aldrig ut."
   },
+  "oauth2.claimsLocales|label": {
+    "en": "c5b2f2504eba7022",
+    "text": "Anspråksspråk"
+  },
+  "oauth2.claimsLocales|description": {
+    "en": "947b4bd71fffbe55",
+    "text": "Språktaggarna som discovery listar i claims_locales_supported, före varje tagg som bara är lagrad på en person (#1328, OpenID Connect Core 1.0 avsnitt 5.2). En claims_locales-parameter i auktoriseringen väljer ett lagrat språk för name, given_name, family_name, middle_name, nickname, address, profile och website: ett språk ersätter anspråket utan tagg, och flera returnerar också claim#tag. En tagg som inte är välformad eller inte lagrad hoppas över, aldrig ett fel. Taggarna är BCP 47, kommaseparerade. En tom lista behandlas som en-US. Lagrade taggar läggs till i discovery vare sig de står här eller inte."
+  },
   "oauth2.sessionManagement|label": {
     "en": "9b2a882aa3250c63",
     "text": "OpenID Connect Session Management"

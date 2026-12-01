@@ -1256,7 +1256,8 @@ class UsersPage {
         { id: 'utab-attributes',
           label: t.text('consoleUsers.detail.tabAttributes'), html:
           UsersPage.personFieldsSection(t, key, json.attributeEditor, gate,
-                                   back, json.state, page.fieldGroups) },
+                                   back, json.state, page.fieldGroups,
+                                   UsersPage.claimsDocument(json)) },
         { id: 'utab-credentials',
           label: t.text('consoleUsers.detail.tabCredentials'), html:
           kit.subTabbedPanels(t.text('consoleUsers.detail.tabCredentials'), [
@@ -4508,6 +4509,161 @@ class UsersPage {
     return kit.frame(heading + state + why + kit.frame(form));
   }
 
+  /**
+   * The person's language document, parsed from the directory dump.
+   * A browser module has no logger: an unreadable document is drawn as
+   * unreadable so the page still opens.
+   *
+   * @param json - `GET /admin-api/users`'s answer for one person
+   * @returns the document, `{ unreadable: true }`, or null
+   */
+  static claimsDocument(json) {
+    const attrs = json && json.ldap && json.ldap.entry &&
+      json.ldap.entry.attributes;
+    const raw = attrs && attrs.stslocalizedclaims;
+    if (raw == null || raw === '') {
+      return null;
+    }
+    const text = Array.isArray(raw) ? raw[0] : raw;
+    if (!text) {
+      return null;
+    }
+    try {
+      const parsed = JSON.parse(String(text));
+      if (parsed && typeof parsed === 'object' &&
+          !Array.isArray(parsed)) {
+        return parsed;
+      }
+      return { unreadable: true };
+    } catch (e) {
+      // A browser module has no logger. The card draws the sentence.
+      return { unreadable: true };
+    }
+  }
+
+  /**
+   * The claim-language card on a person's Contact tab (#1328). One cell
+   * at a time. The fields are flat, so an address's six members are
+   * always shown and the note says when they apply.
+   *
+   * @param t - the page's translator
+   * @param key - the person's key
+   * @param gate - the gate state; `write` draws the forms
+   * @param back - the list to return to after an action
+   * @param localized - `claimsDocument()`'s answer
+   * @returns the card as HTML
+   */
+  static localizedClaimsCard(t, key, gate, back, localized) {
+    const names = ['name', 'given_name', 'family_name', 'middle_name',
+      'nickname', 'address', 'profile', 'website'];
+    const members = ['formatted', 'street_address', 'locality', 'region',
+      'postal_code', 'country'];
+    const hidden = '<input type="hidden" name="action" ' +
+      'value="set-localized-claims">' +
+      '<input type="hidden" name="user" value="' + kit.esc(key) + '">' +
+      '<input type="hidden" name="from" value="user">' +
+      '<input type="hidden" name="back" value="' + kit.esc(back) + '">';
+    let rows = '';
+    if (localized && localized.unreadable) {
+      rows = '<p class="sub">' +
+        t.html('consoleUsers.personFieldsSection.claimLocalesUnreadable') +
+        '</p>';
+    } else if (localized) {
+      names.forEach(function (claim) {
+        const bag = localized[claim];
+        if (!bag || typeof bag !== 'object') {
+          return;
+        }
+        Object.keys(bag).forEach(function (tag) {
+          const value = bag[tag];
+          let shown = '';
+          if (claim === 'address' && value && typeof value === 'object') {
+            shown = members.map(function (member) {
+              return value[member]
+                ? kit.esc(member) + ': ' + kit.esc(String(value[member]))
+                : '';
+            }).filter(Boolean).join('<br>');
+          } else if (typeof value === 'string') {
+            shown = kit.esc(value);
+          }
+          if (!shown) {
+            return;
+          }
+          rows += '<tr><td><code>' + kit.esc(claim) + '</code></td>' +
+            '<td><code>' + kit.esc(tag) + '</code></td><td>' + shown +
+            '</td><td>' + (gate.write
+              ? '<form method="post" action="/admin/users">' + hidden +
+                '<input type="hidden" name="claim" value="' +
+                kit.esc(claim) + '">' +
+                '<input type="hidden" name="locale" value="' +
+                kit.esc(tag) + '">' +
+                '<input type="hidden" name="remove" value="true">' +
+                '<button type="submit">' +
+                t.html('consoleUsers.personFieldsSection.' +
+                       'claimLocalesRemove') +
+                '</button></form>'
+              : '') + '</td></tr>';
+        });
+      });
+    }
+    const options = names.map(function (claim) {
+      return '<option value="' + claim + '">' + claim + '</option>';
+    }).join('');
+    const addressLabels = {
+      formatted: 'claimLocalesFormatted',
+      street_address: 'claimLocalesStreet',
+      locality: 'claimLocalesLocality',
+      region: 'claimLocalesRegion',
+      postal_code: 'claimLocalesPostal',
+      country: 'claimLocalesCountry'
+    };
+    const address = members.map(function (member) {
+      return '<label for="clc-' + member + '">' +
+        t.html('consoleUsers.personFieldsSection.' +
+               addressLabels[member]) +
+        '</label><input type="text" id="clc-' + member + '" name="' +
+        member + '" maxlength="4000" autocomplete="off">';
+    }).join('');
+    const table = rows && rows.charAt(0) === '<' &&
+      rows.indexOf('<tr>') === 0
+      ? '<table><tr><th>' +
+        t.html('consoleUsers.personFieldsSection.claimLocalesClaim') +
+        '</th><th>' +
+        t.html('consoleUsers.personFieldsSection.claimLocalesLocale') +
+        '</th><th>' +
+        t.html('consoleUsers.personFieldsSection.claimLocalesValue') +
+        '</th><th></th></tr>' + rows + '</table>'
+      : (rows || '<p class="sub">' +
+         t.html('consoleUsers.personFieldsSection.claimLocalesNone') +
+         '</p>');
+    const form = gate.write
+      ? '<form method="post" action="/admin/users">' + hidden +
+        '<div class="formrow"><label for="clc-claim">' +
+        t.html('consoleUsers.personFieldsSection.claimLocalesClaim') +
+        '</label><select id="clc-claim" name="claim" required>' +
+        options + '</select></div>' +
+        '<div class="formrow"><label for="clc-locale">' +
+        t.html('consoleUsers.personFieldsSection.claimLocalesLocale') +
+        '</label><input type="text" id="clc-locale" name="locale" ' +
+        'size="16" maxlength="64" required autocomplete="off"></div>' +
+        '<div class="formrow"><label for="clc-value">' +
+        t.html('consoleUsers.personFieldsSection.claimLocalesValue') +
+        '</label><input type="text" id="clc-value" name="value" ' +
+        'size="34" maxlength="4000" autocomplete="off"></div>' +
+        '<p class="note">' +
+        t.html('consoleUsers.personFieldsSection.claimLocalesAddressNote') +
+        '</p>' + address +
+        '<p><button type="submit">' +
+        t.html('consoleUsers.personFieldsSection.claimLocalesSave') +
+        '</button></p></form>'
+      : '';
+    return '<h3 id="claim-languages">' +
+      t.html('consoleUsers.personFieldsSection.claimLocalesHeading') +
+      '</h3><p class="sub">' +
+      t.html('consoleUsers.personFieldsSection.claimLocalesIntro') +
+      '</p>' + table + form;
+  }
+
   // ---------------------------------------------------------------------------
   // A PERSON'S ATTRIBUTES AS A TYPED FIELD GRID (rcbj, 2026-10-01), the
   // application page's model: one sub-tab per group of
@@ -4539,9 +4695,13 @@ class UsersPage {
    * @param state - a redraw: `draft` (the posted form) and `error`; null
    *   for none
    * @param groups - `personEditor.FIELD_GROUPS`, the sub-tabs in order
+   * @param localized - the parsed `stsLocalizedClaims` document, or
+   *   `{ unreadable: true }` when the attribute is not JSON; null when
+   *   the person has none
    * @returns the section as HTML
    */
-  static personFieldsSection(t, key, editor, gate, back, state, groups) {
+  static personFieldsSection(t, key, editor, gate, back, state, groups,
+                             localized) {
     const heading = '<h2 id="person-fields">' +
       t.html('consoleUsers.personFieldsSection.heading') + '</h2>';
     if (!editor) {
@@ -4686,9 +4846,13 @@ class UsersPage {
           t.html('consoleUsers.personFieldsSection.pseudonymCap') +
           '</span></div></form>'
         : '');
+    const localeCard = UsersPage.localizedClaimsCard(t, key, gate, back,
+                                                     localized);
     // EACH BLOCK A FRAME (`secframe`, rcbj 2026-11-16): the address, the
-    // sign-in names and each group's form, as Key pairs' blocks are.
-    const contactHead = kit.frame(mailForm) + kit.frame(aliasCard);
+    // sign-in names, the claim languages and each group's form, as Key
+    // pairs' blocks are.
+    const contactHead = kit.frame(mailForm) + kit.frame(aliasCard) +
+      kit.frame(localeCard);
     // The Policies tab (#1235) only where some kind a person selects has
     // declared its reference: an empty tab would offer nothing to set.
     const panels = groups.filter(function (group) {
