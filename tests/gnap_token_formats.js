@@ -813,6 +813,8 @@ async function engineShapesCase(t, keys) {
     return { source: 'a(1);', params: {} };
   });
   const run = function (authorizer) {
+    log.debug("Entering run().");
+    log.debug("Leaving run().");
     return stsCrypto.biscuitAuthorize(minted.value, keys.publicKey, {
       authorizer: authorizer, queries: [],
       limits: { max_facts: 100, max_iterations: 10, max_time_micro: 250000 }

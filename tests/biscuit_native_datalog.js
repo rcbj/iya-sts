@@ -485,6 +485,8 @@ async function sectionC(t, B, bg) {
   const wtoken = bg.Biscuit.fromBase64(m.value, wpk);
   const mine = JSON.parse(await B.inspect(m.value, 0, k.x));
   const lines = function (text) {
+    log.debug("Entering lines().");
+    log.debug("Leaving lines().");
     return String(text).split('\n').filter(Boolean).length;
   };
   t.check(mine.ok && lines(wtoken.getBlockSource(0)) > 10 &&
