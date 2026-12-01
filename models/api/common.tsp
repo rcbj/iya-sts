@@ -2562,21 +2562,22 @@ model XacmlPepListenerTuningFields {
     `description`:"An X.509 extension's decoded value, on a certificate that may be anybody's: its shape is that extension's ASN.1 module's."
   }) @component model `X` {}
 
-@js(#{`description`:"The RSA keys under saml.xmlSignatureMinRsaBits that were registered in this realm before 1.2.0 and keep verifying XML signatures through 1.2.x (#2404): when they were recorded (empty until the upgrade step ran), whether saml.xmlSignatureRsaHonourGrandfathered is on, and each key with the partners that registered it and `exemptValue`, the entry to add to saml.xmlSignatureRsaExemptKeys to keep it after 1.2.x."}) @hoisted model XmlRsaGrandfathered {
+@js(#{`description`:"The RSA keys under saml.xmlSignatureMinRsaBits that were registered in this realm before 1.2.0 and keep verifying XML signatures through 1.2.x (#2404): when they were recorded (empty until the upgrade step ran), whether saml.xmlSignatureRsaHonourGrandfathered is on, and each configured key (an application, a federation relationship or a SAML metadata trust anchor) with the partners that registered it and `exemptValue`, the entry to add to saml.xmlSignatureRsaExemptKeys to keep it after 1.2.x; `people` counts the people whose stored certificates were grandfathered in this cell, who are not named here."}) @hoisted model XmlRsaGrandfathered {
   `recordedAt`: string;
   `honoured`: boolean;
   `keys`: {
     `thumbprint`: string;
     `bits`: numeric;
-    `partners`: { `kind`: "application" | "federation" | "person"; `name`: string }[];
+    `partners`: { `kind`: "application" | "federation" | "anchor" | "person"; `name`: string }[];
     `exemptValue`: string
-  }[]
+  }[];
+  `people`: numeric
 }
 
-@js(#{`description`:"A keytab the person exported (#59), set when one was: the key version it holds, when it was made, the key version the KDC holds now, and its state — `current`; `will-expire` (the stored keys are below the iteration count a new key gets, so the next sign-in with the password derives them again and the keytab stops working: export a new one afterwards); or `out-of-date` (a newer key version superseded it: export a new one)."}) @hoisted model KerberosKeytabExport {
-  `exportedKvno`: numeric;
+@js(#{`description`:"A keytab the person exported (#59), set when one was: the key version it holds, when it was made, the key version the KDC holds now, and its state — `current`; `will-expire` (the stored keys are below the iteration count a new key gets, so the next sign-in with the password derives them again and the keytab stops working: export a new one afterwards); or `out-of-date` (a newer key version superseded it: export a new one); or `may-expire`, with no `exportedKvno`, for a person who may have exported one before 1.2.0 recorded exports (the audit log no longer reaches back to their key derivation) and whose next sign-in derives the keys again."}) @hoisted model KerberosKeytabExport {
+  `exportedKvno`: NullableNumber;
   `exportedAt`: string;
   `currentKvno`: NullableNumber;
-  `status`: "current" | "will-expire" | "out-of-date"
+  `status`: "current" | "will-expire" | "out-of-date" | "may-expire"
 }
 

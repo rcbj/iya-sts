@@ -1029,5 +1029,6 @@
   "userKerberosSection.keytab": "Keytab exporté",
   "userKerberosSection.keytabCurrent": "kvno {kvno}, exporté le {at} ; il connecte toujours",
   "userKerberosSection.keytabWillExpire": "kvno {kvno}, exporté le {at} ; il cesse de fonctionner après sa prochaine connexion avec son mot de passe, qui dérive de nouveau ses clés. Il en exporte un nouveau ensuite.",
-  "userKerberosSection.keytabOutOfDate": "périmé : il contient le kvno {kvno} et la version actuelle est {current}, il ne connecte donc plus. Il en exporte un nouveau."
+  "userKerberosSection.keytabOutOfDate": "périmé : il contient le kvno {kvno} et la version actuelle est {current}, il ne connecte donc plus. Il en exporte un nouveau.",
+  "userKerberosSection.keytabMayExpire": "inconnu : un keytab exporté avant l’enregistrement des exportations cesserait de fonctionner après sa prochaine connexion avec son mot de passe, qui dérive de nouveau ses clés. Il en exporte un nouveau ensuite."
 }

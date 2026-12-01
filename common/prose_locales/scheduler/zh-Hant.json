@@ -950,5 +950,13 @@
   "sched.jobs.saml.xml-rsa-grandfather.describe": {
     "en": "242fec32a53aadc0",
     "text": "每個領域執行一次，記錄其 SAML 應用、聯合合作方和已儲存憑證所持有的小於 2048 位元的 RSA 金鑰，使它們在 saml.xmlSignatureRsaHonourGrandfathered 開啟時於 1.2.x 期間仍可驗證 XML 簽章；領域記錄完成後即關閉（#2404）。"
+  },
+  "sched.jobs.krb5.keytab-export-backfill.title": {
+    "en": "24d1ceb8c63a942c",
+    "text": "從稽核日誌讀取 keytab 匯出"
+  },
+  "sched.jobs.krb5.keytab-export-backfill.describe": {
+    "en": "9bc979025eab2d4e",
+    "text": "每個領域執行一次，根據稽核日誌中的 krb5.keytab.person 記錄，標記在 1.2.0 之前匯出的 keytab 仍包含目前金鑰版本的每個人，以便在其下次登入取代之前發出警告；領域完成後即關閉（#2404）。"
   }
 }

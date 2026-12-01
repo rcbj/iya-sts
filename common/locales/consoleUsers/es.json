@@ -1029,5 +1029,6 @@
   "userKerberosSection.keytab": "Keytab exportado",
   "userKerberosSection.keytabCurrent": "kvno {kvno}, exportado {at}; todavía inicia sesión",
   "userKerberosSection.keytabWillExpire": "kvno {kvno}, exportado {at}; deja de funcionar después de su próximo inicio de sesión con contraseña, que vuelve a derivar sus claves. Después exportan uno nuevo.",
-  "userKerberosSection.keytabOutOfDate": "desactualizado: contiene el kvno {kvno} y la versión actual es {current}, así que ya no inicia sesión. Exportan uno nuevo."
+  "userKerberosSection.keytabOutOfDate": "desactualizado: contiene el kvno {kvno} y la versión actual es {current}, así que ya no inicia sesión. Exportan uno nuevo.",
+  "userKerberosSection.keytabMayExpire": "desconocido: un keytab exportado antes de que se registraran las exportaciones dejaría de funcionar después de su próximo inicio de sesión con contraseña, que vuelve a derivar sus claves. Después exportan uno nuevo."
 }

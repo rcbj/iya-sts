@@ -1029,5 +1029,6 @@
   "userKerberosSection.keytab": "Exporterad keytab",
   "userKerberosSection.keytabCurrent": "kvno {kvno}, exporterad {at}; den loggar fortfarande in",
   "userKerberosSection.keytabWillExpire": "kvno {kvno}, exporterad {at}; den slutar fungera efter nästa inloggning med lösenordet, som härleder nycklarna på nytt. De exporterar en ny efteråt.",
-  "userKerberosSection.keytabOutOfDate": "inaktuell: den innehåller kvno {kvno} och den aktuella versionen är {current}, så den loggar inte längre in. De exporterar en ny."
+  "userKerberosSection.keytabOutOfDate": "inaktuell: den innehåller kvno {kvno} och den aktuella versionen är {current}, så den loggar inte längre in. De exporterar en ny.",
+  "userKerberosSection.keytabMayExpire": "okänt: en keytab som exporterades innan exporter registrerades slutar fungera efter nästa inloggning med lösenordet, som härleder nycklarna på nytt. De exporterar en ny efteråt."
 }

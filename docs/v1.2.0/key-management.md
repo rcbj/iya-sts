@@ -117,12 +117,18 @@ openssl x509 -in partner.pem -pubkey -noout \
 
 **A key registered before 1.2.0 is grandfathered.** The first time 1.2.0 runs
 in a realm, the job `saml.xml-rsa-grandfather` records the RSA keys under 2048
-bits that its SAML applications, federation partners and stored certificates
-hold. Those keys keep verifying through 1.2.x while
+bits that its SAML applications, RFC 7522 issuers, federation partners, SAML
+metadata trust anchors and people's stored certificates hold. It records
+only where minted state persists (product on a database store), and a realm
+created on 1.2.0 is recorded empty. Those keys keep verifying through 1.2.x
+while
 `saml.xmlSignatureRsaHonourGrandfathered` is on (the default), with a warning
 (`STS-SAML-0122`). `/admin/saml2`, `/admin/federation` and the mode page list
 each one and the value to add to `saml.xmlSignatureRsaExemptKeys` to keep it.
-A key registered after the job ran is refused (`STS-KEYS-0256`). 1.3.0 turns
+A key registered after the job ran is refused (`STS-KEYS-0256`), and so is a
+grandfathered key registered on another partner. A metadata trust anchor
+under the floor that is not grandfathered is not used, and the log says so
+once (`STS-SAML-0124`). 1.3.0 turns
 `saml.xmlSignatureRsaHonourGrandfathered` off, so a grandfathered key stops
 verifying then unless it is in the exempt list.
 
@@ -152,7 +158,11 @@ Two consequences of the new key version:
   will stop working after their next sign-in with their password, and once
   it has, that it is out of date (kvno N, current M). Export a new one from
   `/portal/kerberos` and the warning clears. The re-derivation writes an
-  audit row, `krb5.keytab.superseded` (`STS-KRB-0265`).
+  audit row, `krb5.keytab.superseded` (`STS-KRB-0265`). A keytab exported
+  before 1.2.0 is found in the audit log by the job
+  `krb5.keytab-export-backfill`. Where the audit log no longer reaches back
+  to a person's key derivation, the warning says their keytab *may* stop
+  working, since whether they exported one cannot be known.
 * **A person who signs in only with Kerberos is never moved.** An AS
   exchange does not carry the password, so nothing derives the key again
   until the password is set or verified elsewhere.

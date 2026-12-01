@@ -26,5 +26,6 @@
   "keytab": "Exporterad keytab",
   "keytabCurrent": "kvno {kvno}, skapad {at}; den loggar fortfarande in dig.",
   "keytabWillExpire": "kvno {kvno}, skapad {at}. Din exporterade keytab slutar fungera efter din nästa inloggning med ditt lösenord, när dina Kerberos-nycklar härleds på nytt. Exportera en ny efteråt.",
-  "keytabOutOfDate": "Din keytab är inaktuell (kvno {kvno}, aktuell {current}); den loggar inte längre in dig. Exportera en ny."
+  "keytabOutOfDate": "Din keytab är inaktuell (kvno {kvno}, aktuell {current}); den loggar inte längre in dig. Exportera en ny.",
+  "keytabMayExpire": "Om du exporterade en keytab innan den här tjänsten registrerade exporter slutar den fungera efter din nästa inloggning med ditt lösenord, när dina Kerberos-nycklar härleds på nytt. Exportera en ny efteråt."
 }

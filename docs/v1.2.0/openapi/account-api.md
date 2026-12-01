@@ -6526,11 +6526,11 @@ Scope: `account:manage`.
 | `keys.etypes` | list |  |  |
 | `keys.etypes[].name` | string |  |  |
 | `keys.kvno` | number, or null |  |  |
-| `keytab` | object, or null |  | A keytab the person exported (#59), set when one was: the key version it holds, when it was made, the key version the KDC holds now, and its state — `current`; `will-expire` (the stored keys are below the iteration count a new key gets, so the next sign-in with the password derives them again and the keytab stops working: export a new one afterwards); or `out-of-date` (a newer key version superseded it: export a new one). |
+| `keytab` | object, or null |  | A keytab the person exported (#59), set when one was: the key version it holds, when it was made, the key version the KDC holds now, and its state — `current`; `will-expire` (the stored keys are below the iteration count a new key gets, so the next sign-in with the password derives them again and the keytab stops working: export a new one afterwards); or `out-of-date` (a newer key version superseded it: export a new one); or `may-expire`, with no `exportedKvno`, for a person who may have exported one before 1.2.0 recorded exports (the audit log no longer reaches back to their key derivation) and whose next sign-in derives the keys again. |
 | `keytab.currentKvno` | number, or null | yes |  |
 | `keytab.exportedAt` | string | yes |  |
-| `keytab.exportedKvno` | number | yes |  |
-| `keytab.status` | one of `current`, `will-expire`, `out-of-date` | yes |  |
+| `keytab.exportedKvno` | number, or null | yes |  |
+| `keytab.status` | one of `current`, `will-expire`, `out-of-date`, `may-expire` | yes |  |
 | `made` | object |  |  |
 | `made.etypes` | list |  |  |
 | `made.etypes[]` | string |  |  |
@@ -6638,11 +6638,11 @@ Scope: `account:manage`.
 | `view.keys.etypes` | list |  |  |
 | `view.keys.etypes[].name` | string |  |  |
 | `view.keys.kvno` | number, or null |  |  |
-| `view.keytab` | object, or null |  | A keytab the person exported (#59), set when one was: the key version it holds, when it was made, the key version the KDC holds now, and its state — `current`; `will-expire` (the stored keys are below the iteration count a new key gets, so the next sign-in with the password derives them again and the keytab stops working: export a new one afterwards); or `out-of-date` (a newer key version superseded it: export a new one). |
+| `view.keytab` | object, or null |  | A keytab the person exported (#59), set when one was: the key version it holds, when it was made, the key version the KDC holds now, and its state — `current`; `will-expire` (the stored keys are below the iteration count a new key gets, so the next sign-in with the password derives them again and the keytab stops working: export a new one afterwards); or `out-of-date` (a newer key version superseded it: export a new one); or `may-expire`, with no `exportedKvno`, for a person who may have exported one before 1.2.0 recorded exports (the audit log no longer reaches back to their key derivation) and whose next sign-in derives the keys again. |
 | `view.keytab.currentKvno` | number, or null | yes |  |
 | `view.keytab.exportedAt` | string | yes |  |
-| `view.keytab.exportedKvno` | number | yes |  |
-| `view.keytab.status` | one of `current`, `will-expire`, `out-of-date` | yes |  |
+| `view.keytab.exportedKvno` | number, or null | yes |  |
+| `view.keytab.status` | one of `current`, `will-expire`, `out-of-date`, `may-expire` | yes |  |
 | `view.made` | object |  |  |
 | `view.made.etypes` | list |  |  |
 | `view.made.etypes[]` | string |  |  |
@@ -6671,11 +6671,11 @@ Scope: `account:manage`.
 | `view.keys.etypes` | list |  |  |
 | `view.keys.etypes[].name` | string |  |  |
 | `view.keys.kvno` | number, or null |  |  |
-| `view.keytab` | object, or null |  | A keytab the person exported (#59), set when one was: the key version it holds, when it was made, the key version the KDC holds now, and its state — `current`; `will-expire` (the stored keys are below the iteration count a new key gets, so the next sign-in with the password derives them again and the keytab stops working: export a new one afterwards); or `out-of-date` (a newer key version superseded it: export a new one). |
+| `view.keytab` | object, or null |  | A keytab the person exported (#59), set when one was: the key version it holds, when it was made, the key version the KDC holds now, and its state — `current`; `will-expire` (the stored keys are below the iteration count a new key gets, so the next sign-in with the password derives them again and the keytab stops working: export a new one afterwards); or `out-of-date` (a newer key version superseded it: export a new one); or `may-expire`, with no `exportedKvno`, for a person who may have exported one before 1.2.0 recorded exports (the audit log no longer reaches back to their key derivation) and whose next sign-in derives the keys again. |
 | `view.keytab.currentKvno` | number, or null | yes |  |
 | `view.keytab.exportedAt` | string | yes |  |
-| `view.keytab.exportedKvno` | number | yes |  |
-| `view.keytab.status` | one of `current`, `will-expire`, `out-of-date` | yes |  |
+| `view.keytab.exportedKvno` | number, or null | yes |  |
+| `view.keytab.status` | one of `current`, `will-expire`, `out-of-date`, `may-expire` | yes |  |
 | `view.made` | object |  |  |
 | `view.made.etypes` | list |  |  |
 | `view.made.etypes[]` | string |  |  |
@@ -6740,11 +6740,11 @@ Scope: `account:manage`.
 | `view.keys.etypes` | list |  |  |
 | `view.keys.etypes[].name` | string |  |  |
 | `view.keys.kvno` | number, or null |  |  |
-| `view.keytab` | object, or null |  | A keytab the person exported (#59), set when one was: the key version it holds, when it was made, the key version the KDC holds now, and its state — `current`; `will-expire` (the stored keys are below the iteration count a new key gets, so the next sign-in with the password derives them again and the keytab stops working: export a new one afterwards); or `out-of-date` (a newer key version superseded it: export a new one). |
+| `view.keytab` | object, or null |  | A keytab the person exported (#59), set when one was: the key version it holds, when it was made, the key version the KDC holds now, and its state — `current`; `will-expire` (the stored keys are below the iteration count a new key gets, so the next sign-in with the password derives them again and the keytab stops working: export a new one afterwards); or `out-of-date` (a newer key version superseded it: export a new one); or `may-expire`, with no `exportedKvno`, for a person who may have exported one before 1.2.0 recorded exports (the audit log no longer reaches back to their key derivation) and whose next sign-in derives the keys again. |
 | `view.keytab.currentKvno` | number, or null | yes |  |
 | `view.keytab.exportedAt` | string | yes |  |
-| `view.keytab.exportedKvno` | number | yes |  |
-| `view.keytab.status` | one of `current`, `will-expire`, `out-of-date` | yes |  |
+| `view.keytab.exportedKvno` | number, or null | yes |  |
+| `view.keytab.status` | one of `current`, `will-expire`, `out-of-date`, `may-expire` | yes |  |
 | `view.made` | object |  |  |
 | `view.made.etypes` | list |  |  |
 | `view.made.etypes[]` | string |  |  |

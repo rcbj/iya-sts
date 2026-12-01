@@ -5,23 +5,32 @@
 //
 // tests/xml_rsa_grandfathered.js — PARTNER KEYS UNDER THE XML RSA FLOOR
 // REGISTERED BEFORE 1.2.0 KEEP VERIFYING (#2404, rcbj's decision on the
-// review of #2408).
+// review of #2408, and that review's B2, B3, S3 and S4).
 //
-// What is held, in product mode and in the default realm (cleaned up after):
-//   A. a 1024-bit service provider certificate, a federation partner's and a
-//      person's stored certificate registered before the upgrade step are
-//      refused STS-KEYS-0255 until the step runs, and verify after it, with
-//      one STS-SAML-0122 warning per key;
-//   B. a new registration under the floor is still refused STS-KEYS-0256;
-//   C. a key registered after the step is not grandfathered;
+// What is held, in product mode, in the default realm (cleaned up after):
+//   A. a 1024-bit service provider certificate, RFC 7522 issuer
+//      certificate, federation partner's certificate, metadata trust anchor
+//      and person's stored certificate registered before the upgrade step
+//      are refused STS-KEYS-0255 until the step runs and verify after it,
+//      warned once (STS-SAML-0122); the anchor is used by
+//      `sp_metadata.trustAnchorsFor()`; the step runs once;
+//   B. a new registration under the floor is still refused STS-KEYS-0256,
+//      an RFC 7522 certificate included, and a grandfathered digest is
+//      refused on a NEW partner while its own partner may register it again;
+//   C. a key added after the step is not grandfathered;
 //   D. the record survives a restart: the persisted rows put back through
-//      the store's restore accessor (what a start does) answer again;
-//   E. two processes running the step at once write one record;
-//   F. saml.xmlSignatureRsaHonourGrandfathered off refuses them, and the
-//      view names each key with the value to paste.
+//      each store's restore accessor (what a start does) answer again;
+//   E. two steps at once write one record;
+//   F. the honour setting off refuses them; the views name the configured
+//      partners and only count people;
+//   G. the tiers: configuration global, people a cell's, and one store's
+//      mark does not stop the other's scan (a cell's own people);
+//   H. a realm created now is marked empty and grandfathers nothing; a
+//      process whose minted state does not persist records nothing.
 //
-// Mutants run against it: grandfathering ignored in crypto.js (A2, D2 red),
-// every key read as grandfathered (C1 red).
+// Mutants: grandfathering ignored in crypto.js (A3, D1, E2), every key read
+// as grandfathered (C1, B1), the partner ignored at registration (B3), the
+// people scan stopped by the global mark (G2), the realm mark removed (H1).
 
 const config = require('../common/config');
 const stsCrypto = require('../common/crypto');
@@ -34,7 +43,7 @@ const log = require('bunyan').createLogger({
   level: process.env.LOG_LEVEL || 'info' });
 
 const RSA_SHA256 = 'http://www.w3.org/2001/04/xmldsig-more#rsa-sha256';
-const HANDLE = 'saml.xmlRsaGrandfathered';
+const HANDLES = ['saml.xmlRsaGrandfathered', 'saml.xmlRsaGrandfatheredPeople'];
 
 function rsaKey(bits, name) {
   log.debug("Entering rsaKey(). " + bits);
@@ -43,8 +52,8 @@ function rsaKey(bits, name) {
                      { hash: 'sha256' }]);
 }
 
-// One enveloped signature by `key`, verified against its certificate, in
-// product mode: `{ ok, code }`.
+// One enveloped signature by `key`, verified against its certificate:
+// `{ ok, code }`.
 function verifyIn(mode, key) {
   log.debug("Entering verifyIn(). " + key.name);
   const xml = '<samlp:AuthnRequest ' +
@@ -62,25 +71,39 @@ function verifyIn(mode, key) {
   return { ok: !!answer.ok, code: errorCodes.codeOf(answer) || '' };
 }
 
-// The persisted store's handle, to read and restore its rows.
-function handle() {
+// The persisted stores' handles, to read and restore their rows.
+function handle(name) {
   log.debug("Entering handle().");
   log.debug("Leaving handle().");
   return realms.handles().find(function (row) {
-    return row.handle === HANDLE;
+    return row.handle === name;
   });
 }
 
-// Every row of the default realm's record, then the record emptied.
+// Every row of the default realm's two records, then both emptied.
 function takeRecord() {
   log.debug("Entering takeRecord().");
-  const h = handle();
-  const rows = h.dump('');
-  rows.forEach(function (row) {
-    h.remove('', row.key);
+  const out = {};
+  HANDLES.forEach(function (name) {
+    const h = handle(name);
+    out[name] = h.dump('');
+    out[name].forEach(function (row) {
+      h.remove('', row.key);
+    });
   });
-  log.debug("Leaving takeRecord(). " + rows.length);
-  return rows;
+  log.debug("Leaving takeRecord().");
+  return out;
+}
+
+// Puts rows taken by takeRecord() back, as a start's restore does.
+function putBack(taken) {
+  log.debug("Entering putBack().");
+  HANDLES.forEach(function (name) {
+    (taken[name] || []).forEach(function (row) {
+      handle(name).restore('', row.key, row.value);
+    });
+  });
+  log.debug("Leaving putBack().");
 }
 
 // Counts the STS-SAML-0122 warning lines naming a digest while `fn` runs.
@@ -112,152 +135,265 @@ async function run(t) {
   const applications = require('../common/applications');
   const federation = require('../federation/federation');
   const adminActions = require('../admin-core/admin_actions');
+  const spMetadata = require('../saml/sp_metadata');
+  const tiers = require('../persistence/tiers');
   const grandfathered = require('../common/xml_rsa_grandfathered');
   const before = takeRecord();
   const stamp = String(Date.now());
-  const spKey = rsaKey(1024, 'gf-sp');
-  const fedKey = rsaKey(1024, 'gf-fed');
-  const personKey = rsaKey(1024, 'gf-person');
-  const lateKey = rsaKey(1024, 'gf-late');
-  const freshKey = rsaKey(1024, 'gf-fresh');
+  const keys = {};
+  ['sp', 'rfc7522', 'fed', 'anchor', 'person', 'late', 'fresh',
+   'freshAnchor'].forEach(function (name) {
+    keys[name] = rsaKey(1024, 'gf-' + name);
+  });
   const digest = function (key) {
     log.debug("Entering digest().");
     log.debug("Leaving digest().");
     return stsCrypto.xmlRsaKeyFacts(key.cert.b64).thumbprint;
   };
   const sp = 'https://gf-' + stamp + '.sp.test/saml';
+  const other = 'https://gf-other-' + stamp + '.sp.test/saml';
   const fedId = 'gf-' + stamp;
   const person = 'gf' + stamp.slice(-8);
+  const ANCHORS = 'saml2.metadataTrustAnchors';
+  config.setOverride(ANCHORS, keys.anchor.cert.b64);
   try {
     // Registered before the upgrade step: development mode has no floor.
     await kit.withSettings(config, { 'global.mode': 'development' },
       async function () {
-      applications.createApplication({ identifier: sp,
-        kind: 'saml2-service-provider', protocol: 'SAML 2.0',
-        fields: { samlEntityId: sp } });
-      applications.updateApplication(sp, {
-        attribute: 'samlSigningCertificate', mode: 'add',
-        value: spKey.cert.b64 });
-      federation.create({ fedId: fedId, fedRole: 'service-provider',
-                          fedProtocol: 'saml2' });
-      federation.update(fedId, { field: 'fedSigningCertificate',
-                                 value: fedKey.cert.b64 });
-      ldap.createUser(person, { invent: false });
-      await adminActions.usersAction({ action: 'add-certificate',
-        user: person, certificate: personKey.cert.pem },
-        { actor: 'test', via: 'test' });
-    });
+        applications.createApplication({ identifier: sp,
+          kind: 'saml2-service-provider', protocol: 'SAML 2.0',
+          fields: { samlEntityId: sp } });
+        applications.createApplication({ identifier: other,
+          kind: 'saml2-service-provider', protocol: 'SAML 2.0',
+          fields: { samlEntityId: other } });
+        applications.updateApplication(sp, {
+          attribute: 'samlSigningCertificate', mode: 'add',
+          value: keys.sp.cert.b64 });
+        applications.updateApplication(sp, {
+          attribute: 'oauthSamlAssertionSigningCertificate', mode: 'set',
+          value: keys.rfc7522.cert.pem });
+        federation.create({ fedId: fedId, fedRole: 'service-provider',
+                            fedProtocol: 'saml2' });
+        federation.update(fedId, { field: 'fedSigningCertificate',
+                                   value: keys.fed.cert.b64 });
+        ldap.createUser(person, { invent: false });
+        await adminActions.usersAction({ action: 'add-certificate',
+          user: person, certificate: keys.person.cert.pem },
+          { actor: 'test', via: 'test' });
+      });
+
+    t.log.info('=== H2. not durable here: nothing is recorded ===');
+    const off = await grandfathered.recordOnce();
+    t.check(off.off === true && !grandfathered.recorded(),
+            'H2. a process whose minted state does not persist records ' +
+            'nothing', JSON.stringify(off));
 
     t.log.info('=== A. registered before the step: refused, then ' +
                'grandfathered ===');
-    const beforeStep = verifyIn('product', spKey);
+    const beforeStep = verifyIn('product', keys.sp);
     t.check(!beforeStep.ok && beforeStep.code === 'STS-KEYS-0255',
             'A1. before the upgrade step a registered 1024-bit key is ' +
             'refused STS-KEYS-0255', JSON.stringify(beforeStep));
-    const done = await grandfathered.recordOnce();
-    t.check(done.recorded === true && done.count >= 3,
-            'A2. the step records the service provider\'s, the ' +
-            'partner\'s and the stored certificate\'s keys',
-            JSON.stringify({ done: done,
-                             keys: grandfathered.view('').keys }));
+    const done = await grandfathered.recordOnce({ anywhere: true });
+    t.check(done.recorded === true && done.configured.count >= 4 &&
+            done.people.count >= 1,
+            'A2. the step records the service provider\'s, the RFC 7522 ' +
+            'issuer\'s, the partner\'s and the anchor\'s keys (global) and ' +
+            'the stored certificate\'s (people)', JSON.stringify(done));
     let after = null;
-    const warned = warningsDuring(digest(spKey), function () {
-      after = verifyIn('product', spKey);
-      verifyIn('product', spKey);
+    const warned = warningsDuring(digest(keys.sp), function () {
+      after = verifyIn('product', keys.sp);
+      verifyIn('product', keys.sp);
     });
     t.check(after.ok, 'A3. after the step the service provider\'s key ' +
             'verifies in product', JSON.stringify(after));
     t.equal(warned, 1, 'A4. and is warned about once (STS-SAML-0122)');
-    t.check(verifyIn('product', fedKey).ok &&
-            verifyIn('product', personKey).ok,
-            'A5. the partner\'s and the stored certificate\'s keys verify too');
-    const again = await grandfathered.recordOnce();
-    t.check(again.already === true, 'A6. the step runs once per realm',
+    t.check(['rfc7522', 'fed', 'person', 'anchor'].every(function (name) {
+      return verifyIn('product', keys[name]).ok;
+    }), 'A5. the RFC 7522, partner, stored and anchor keys verify too');
+    const anchors = kit.withSettings(config, { 'global.mode': 'product' },
+      function () {
+        return spMetadata.trustAnchorsFor({});
+      });
+    t.check(anchors.indexOf(keys.anchor.cert.b64) >= 0,
+            'A6. the grandfathered metadata trust anchor is used in product',
+            JSON.stringify(anchors.length));
+    const again = await grandfathered.recordOnce({ anywhere: true });
+    t.check(again.already === true, 'A7. the step runs once per realm',
             JSON.stringify(again));
 
     t.log.info('=== B. a new registration is still refused ===');
-    const newSp = await kit.withSettings(config, { 'global.mode': 'product' },
-      function () {
-        return applications.updateApplication(sp, {
-          attribute: 'samlSigningCertificate', mode: 'add',
-          value: freshKey.cert.b64 });
-      });
+    const prod = function (fn) {
+      log.debug("Entering prod().");
+      log.debug("Leaving prod().");
+      return kit.withSettings(config, { 'global.mode': 'product' }, fn);
+    };
+    const newSp = prod(function () {
+      return applications.updateApplication(sp, {
+        attribute: 'samlSigningCertificate', mode: 'add',
+        value: keys.fresh.cert.b64 });
+    });
     t.check(!newSp.ok && errorCodes.codeOf(newSp) === 'STS-KEYS-0256',
             'B1. a 1024-bit certificate registered after the upgrade is ' +
             'refused STS-KEYS-0256', JSON.stringify(newSp));
+    const new7522 = prod(function () {
+      return applications.updateApplication(other, {
+        attribute: 'oauthSamlAssertionSigningCertificate', mode: 'set',
+        value: keys.fresh.cert.pem });
+    });
+    t.check(!new7522.ok && errorCodes.codeOf(new7522) === 'STS-KEYS-0256',
+            'B2. a 1024-bit RFC 7522 issuer certificate is refused ' +
+            'STS-KEYS-0256', JSON.stringify(new7522));
+    const onOther = prod(function () {
+      return applications.updateApplication(other, {
+        attribute: 'samlSigningCertificate', mode: 'add',
+        value: keys.sp.cert.b64 });
+    });
+    t.check(!onOther.ok && errorCodes.codeOf(onOther) === 'STS-KEYS-0256',
+            'B3. a grandfathered digest is refused on a NEW partner',
+            JSON.stringify(onOther));
+    // The floor's own answer: its own partner may register it again (a
+    // metadata consumed again). In product the certificate door's
+    // paranoid check (`certificate_trust.registrationProblem()`) refuses a
+    // 1024-bit certificate anyway, so this is asked of the floor itself.
+    const onOwn = prod(function () {
+      return stsCrypto.xmlRsaFloorRegistrationProblem(keys.sp.cert.b64,
+        { kind: 'application', name: sp });
+    });
+    const onNew = prod(function () {
+      return stsCrypto.xmlRsaFloorRegistrationProblem(keys.sp.cert.b64,
+        { kind: 'application', name: other });
+    });
+    t.check(onOwn === '' && onNew !== '',
+            'B4. the floor admits a grandfathered key on its own partner and ' +
+            'not on another', JSON.stringify([onOwn, onNew]));
 
     t.log.info('=== C. a key added after the step is not grandfathered ===');
     kit.withSettings(config, { 'global.mode': 'development' }, function () {
       applications.updateApplication(sp, {
         attribute: 'samlSigningCertificate', mode: 'add',
-        value: lateKey.cert.b64 });
+        value: keys.late.cert.b64 });
     });
-    const late = verifyIn('product', lateKey);
+    const late = verifyIn('product', keys.late);
     t.check(!late.ok && late.code === 'STS-KEYS-0255',
             'C1. a key registered after the step (in development) is refused ' +
             'in product', JSON.stringify(late));
+    config.setOverride(ANCHORS, keys.anchor.cert.b64 + ',' +
+                       keys.freshAnchor.cert.b64);
+    const anchorsLate = prod(function () {
+      return spMetadata.trustAnchorsFor({});
+    });
+    t.check(anchorsLate.indexOf(keys.freshAnchor.cert.b64) < 0 &&
+            anchorsLate.indexOf(keys.anchor.cert.b64) >= 0,
+            'C2. an anchor added after the step is not used; the old one is');
 
     t.log.info('=== D. the record survives a restart ===');
     const kept = takeRecord();
-    const gone = verifyIn('product', spKey);
-    kept.forEach(function (row) {
-      handle().restore('', row.key, row.value);
-    });
-    const back = verifyIn('product', spKey);
-    t.check(!gone.ok && back.ok && kept.length >= 4,
-            'D1. emptied the key is refused; the persisted rows restored ' +
-            'it verifies again', JSON.stringify({ gone: gone, back: back,
-                                                 rows: kept.length }));
-    t.check(grandfathered.recorded() !== null,
-            'D2. the mark is restored with the rows, so the step stays off');
+    const gone = verifyIn('product', keys.sp);
+    const goneP = verifyIn('product', keys.person);
+    putBack(kept);
+    t.check(!gone.ok && !goneP.ok && verifyIn('product', keys.sp).ok &&
+            verifyIn('product', keys.person).ok,
+            'D1. emptied the keys are refused; the persisted rows restored ' +
+            'they verify again', JSON.stringify({ gone: gone, goneP: goneP }));
+    t.check(grandfathered.recorded() !== null &&
+            grandfathered.recordedPeople() !== null,
+            'D2. both marks are restored with the rows');
 
-    t.log.info('=== E. two processes at once write one record ===');
+    t.log.info('=== E. two steps at once write one record ===');
     takeRecord();
-    const both = await Promise.all([grandfathered.recordOnce(),
-                                    grandfathered.recordOnce()]);
-    const wrote = both.filter(function (one) {
-      return one.recorded;
+    const both = await Promise.all([
+      grandfathered.recordOnce({ anywhere: true }),
+      grandfathered.recordOnce({ anywhere: true })]);
+    const wroteConfigured = both.filter(function (one) {
+      return one.configured && one.configured.recorded;
     });
-    const marks = handle().dump('').filter(function (row) {
+    const marks = handle(HANDLES[0]).dump('').filter(function (row) {
       return row.key === '@recorded';
     });
-    t.check(wrote.length === 1 && marks.length === 1,
+    t.check(wroteConfigured.length === 1 && marks.length === 1,
             'E1. one of two concurrent steps records, the other stands back',
-            JSON.stringify(both));
-    t.check(verifyIn('product', spKey).ok,
-            'E2. and the one record grandfathers the key');
+            JSON.stringify(both.map(function (one) {
+              return one.configured;
+            })));
+    if (!grandfathered.recordedPeople()) {
+      await grandfathered.recordOnce({ anywhere: true });
+    }
+    t.check(verifyIn('product', keys.sp).ok &&
+            verifyIn('product', keys.person).ok,
+            'E2. and the one record grandfathers the keys');
 
-    t.log.info('=== F. switched off, and the view ===');
-    const off = kit.withSettings(config, { 'global.mode': 'product',
-      'saml.xmlSignatureRsaHonourGrandfathered': false }, function () {
-      return verifyIn('product', spKey);
-    });
-    t.check(!off.ok && off.code === 'STS-KEYS-0255',
+    t.log.info('=== F. switched off, and the views ===');
+    const offed = kit.withSettings(config,
+      { 'saml.xmlSignatureRsaHonourGrandfathered': false }, function () {
+        return verifyIn('product', keys.sp);
+      });
+    t.check(!offed.ok && offed.code === 'STS-KEYS-0255',
             'F1. with saml.xmlSignatureRsaHonourGrandfathered off the key is ' +
-            'refused', JSON.stringify(off));
+            'refused', JSON.stringify(offed));
     const view = grandfathered.view('application');
     const row = view.keys.find(function (one) {
-      return one.thumbprint === digest(spKey);
+      return one.thumbprint === digest(keys.sp);
     });
-    t.check(!!row && row.exemptValue === digest(spKey) &&
+    t.check(!!row && row.exemptValue === digest(keys.sp) &&
             row.partners.some(function (one) {
               return one.name === sp;
             }) && view.recordedAt !== '' && view.honoured === true,
             'F2. the view names the service provider and the value to paste',
             JSON.stringify(view));
-    const fedView = grandfathered.view('federation');
-    t.check(fedView.keys.some(function (one) {
-      return one.thumbprint === digest(fedKey);
-    }) && !fedView.keys.some(function (one) {
-      return one.thumbprint === digest(spKey);
-    }), 'F3. the federation view holds the partner\'s key and not the ' +
-            'service provider\'s');
-  } finally {
-    takeRecord();
-    before.forEach(function (row) {
-      handle().restore('', row.key, row.value);
+    const all = grandfathered.view('');
+    t.check(all.people >= 1 && !all.keys.some(function (one) {
+      return one.partners.some(function (p) {
+        return p.kind === 'person';
+      });
+    }), 'F3. people are counted, never named, in the configured view',
+            JSON.stringify(all));
+    const row2 = require('../common/mode').report().requirements
+      .find(function (one) {
+        return one.id === 'xml-rsa-floor';
+      });
+    const waived = JSON.stringify((row2 && row2.waived) || []);
+    t.check(waived.includes(sp) && waived.includes('on people') &&
+            !waived.includes(person),
+            'F4. the mode page names the application and counts the person ' +
+            'without naming them', waived);
+
+    t.log.info('=== G. the tiers ===');
+    t.check(tiers.mintedTierOf(HANDLES[0]) === 'global' &&
+            tiers.mintedTierOf(HANDLES[1]) === 'cell',
+            'G1. configuration is global-tier, people cell-tier',
+            JSON.stringify(HANDLES.map(tiers.mintedTierOf)));
+    // Another cell: the global record is there, its own people store empty.
+    handle(HANDLES[1]).dump('').forEach(function (r) {
+      handle(HANDLES[1]).remove('', r.key);
     });
+    const cell = await grandfathered.recordOnce({ anywhere: true });
+    t.check(cell.configured.already === true &&
+            cell.people.recorded === true && cell.people.count >= 1,
+            'G2. a cell with no people mark scans its people though the ' +
+            'global mark is there', JSON.stringify(cell));
+
+    t.log.info('=== H. a realm made now grandfathers nothing ===');
+    const realmId = 'gf' + stamp.slice(-6);
+    realms.create({ id: realmId, name: realmId });
+    try {
+      const marked = realms.run(realms.get(realmId), function () {
+        return { configured: grandfathered.recorded(),
+                 people: grandfathered.recordedPeople() };
+      });
+      t.check(!!marked.configured && marked.configured.count === 0 &&
+              !!marked.people,
+              'H1. a realm created now is marked empty at its creation',
+              JSON.stringify(marked));
+    } finally {
+      realms.remove(realmId);
+    }
+  } finally {
+    config.clearOverride(ANCHORS);
+    takeRecord();
+    putBack(before);
     applications.deleteApplication(sp);
+    applications.deleteApplication(other);
     federation.remove(fedId);
   }
   log.debug("Leaving run().");
@@ -266,8 +402,9 @@ async function run(t) {
 module.exports = {
   name: 'xml_rsa_grandfathered',
   describe: 'Partner RSA keys under the XML floor registered before 1.2.0 ' +
-            'keep verifying (STS-SAML-0122) once the per-realm upgrade step ' +
-            'records them, survive a restart, are recorded once by two ' +
-            'concurrent steps, and a later or new key is still refused',
+            '(SAML, RFC 7522, federation, metadata anchors, stored ' +
+            'certificates) keep verifying once the per-realm upgrade step ' +
+            'records them, in a global and a per-cell store; a new key or a ' +
+            'new partner is refused; a new realm grandfathers nothing',
   run: run
 };

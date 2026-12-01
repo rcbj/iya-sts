@@ -4019,31 +4019,6 @@ function s2kparamsMode() {
     ? 'send' : 'omit';
 }
 
-// The ETYPE-INFO2 entries for a principal, each with the salt the client must
-// use. arcfour carries NO salt, and that absence is meaningful — its
-// string-to-key ignores the salt entirely.
-//
-// WITH `requested` — the etype list of the AS-REQ being answered — ONLY THE
-// ENCTYPES THAT REQUEST ASKED FOR, IN ITS ORDER (#204, 2026-09-26). A client
-// reads ETYPE-INFO2 to choose the key it pre-authenticates with, and every
-// client there is takes the FIRST entry (Samba's raw tests, MIT, Heimdal);
-// RFC 4120 section 3.1.3 has the KDC answer with the first etype of the
-// client's list it holds a key for. This used to list every enctype the
-// principal holds in the KDC's order, so a client that asked for rc4-hmac
-// alone, or aes128 first, was told to use aes256 — derived a key the KDC then
-// refused against the enctype it had negotiated, KDC_ERR_PREAUTH_FAILED for a
-// right password. Samba's kdc_tests.test_arc4_hmac_md5 found it. So the first
-// entry here is always what chooseEtype() picked. Without `requested` (a
-// caller with no request in hand) it is every supported etype, as before.
-/**
- * Returns the ETYPE-INFO2 entries for a principal, each with its salt and
- * s2kparams; with `requested`, only the enctypes the request asked for, in its
- * order.
- *
- * @param principal - the principal
- * @param requested - the AS-REQ's enctypes, if in hand
- * @returns the entries: `etype`, `salt` and `s2kparams`
- */
 // THE s2kparams A PRINCIPAL'S KEY OF ONE ENCTYPE WAS DERIVED WITH (ASVS 5.0.0
 // 11.4.2): the four-octet count a person's record carries
 // (`krb5_person_keys.ts`, `krb5.s2kIterations`), or null where the key was
@@ -4077,6 +4052,31 @@ function keyS2kparams(principal, etype) {
                          (stored >>> 8) & 255, stored & 255]);
 }
 
+// The ETYPE-INFO2 entries for a principal, each with the salt the client must
+// use. arcfour carries NO salt, and that absence is meaningful — its
+// string-to-key ignores the salt entirely.
+//
+// WITH `requested` — the etype list of the AS-REQ being answered — ONLY THE
+// ENCTYPES THAT REQUEST ASKED FOR, IN ITS ORDER (#204, 2026-09-26). A client
+// reads ETYPE-INFO2 to choose the key it pre-authenticates with, and every
+// client there is takes the FIRST entry (Samba's raw tests, MIT, Heimdal);
+// RFC 4120 section 3.1.3 has the KDC answer with the first etype of the
+// client's list it holds a key for. This used to list every enctype the
+// principal holds in the KDC's order, so a client that asked for rc4-hmac
+// alone, or aes128 first, was told to use aes256 — derived a key the KDC then
+// refused against the enctype it had negotiated, KDC_ERR_PREAUTH_FAILED for a
+// right password. Samba's kdc_tests.test_arc4_hmac_md5 found it. So the first
+// entry here is always what chooseEtype() picked. Without `requested` (a
+// caller with no request in hand) it is every supported etype, as before.
+/**
+ * Returns the ETYPE-INFO2 entries for a principal, each with its salt and
+ * s2kparams; with `requested`, only the enctypes the request asked for, in its
+ * order.
+ *
+ * @param principal - the principal
+ * @param requested - the AS-REQ's enctypes, if in hand
+ * @returns the entries: `etype`, `salt` and `s2kparams`
+ */
 function etypeInfo2For(principal, requested) {
   log.debug("Entering etypeInfo2For().");
   const supported = supportedEtypes(principal);

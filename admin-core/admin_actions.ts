@@ -2875,18 +2875,13 @@ class AdminActions {
                    'leaf: the authority that issued it goes in the Client ' +
                    'Truststores.'] });
       }
-      // A STORED CERTIFICATE SIGNS WS-TRUST REQUESTS (#521), so one whose
-      // RSA key is under the realm's XML signature floor is refused here
-      // (ASVS 5.0.0 11.2.3) rather than stored to have every request it
-      // signs refused. In development the floor is 0 and nothing is.
-      const weak = stsCrypto.xmlRsaFloorRegistrationProblem(
-        Buffer.from(der).toString('base64'));
-      if (weak) {
-        log.debug("Leaving AdminActions.storedCertificateAction(). Under " +
-                  "the RSA floor.");
-        return this.refused('STS-KEYS-0256', { ok: false,
-          errors: ['That certificate is refused: ' + weak + '.'] });
-      }
+      // NO RSA FLOOR HERE (#2404, the review of #2408). A stored
+      // certificate is also the TLS sign-in binding (#1061), so refusing a
+      // small key here would be a new TLS restriction nobody decided, and
+      // LDAP, SCIM and the portal write `userCertificate` with no floor
+      // anyway. A WS-Trust request it signs still meets the floor where it
+      // is verified (STS-KEYS-0255), and one registered before 1.2.0 is
+      // grandfathered there (`common/xml_rsa_grandfathered.js`).
       sha256 = stsCrypto.digest('sha256', der, 'hex');
       const elsewhere = (ldap.certificateHolders(sha256) || [])
         .filter(function (one) {

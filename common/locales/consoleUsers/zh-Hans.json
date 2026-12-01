@@ -1029,5 +1029,6 @@
   "userKerberosSection.keytab": "已导出的 keytab",
   "userKerberosSection.keytabCurrent": "kvno {kvno}，导出于 {at}；仍可登录",
   "userKerberosSection.keytabWillExpire": "kvno {kvno}，导出于 {at}；其下次用密码登录会重新派生密钥，之后此 keytab 将失效，需要导出新的。",
-  "userKerberosSection.keytabOutOfDate": "已过期：其中为 kvno {kvno}，当前版本为 {current}，已无法登录。需要导出新的。"
+  "userKerberosSection.keytabOutOfDate": "已过期：其中为 kvno {kvno}，当前版本为 {current}，已无法登录。需要导出新的。",
+  "userKerberosSection.keytabMayExpire": "未知：在开始记录导出之前导出的 keytab，将在其下次用密码登录并重新派生密钥后失效。之后需要导出新的。"
 }

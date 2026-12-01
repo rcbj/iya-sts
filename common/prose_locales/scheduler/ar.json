@@ -950,5 +950,13 @@
   "sched.jobs.saml.xml-rsa-grandfather.describe": {
     "en": "242fec32a53aadc0",
     "text": "مرة واحدة لكل نطاق، يسجل مفاتيح RSA الأقل من 2048 بت التي تحملها تطبيقات SAML وشركاء الاتحاد والشهادات المخزنة فيه، لتظل تتحقق من توقيعات XML خلال 1.2.x ما دام saml.xmlSignatureRsaHonourGrandfathered مفعّلًا؛ ويتوقف بعد تسجيل النطاق (#2404)."
+  },
+  "sched.jobs.krb5.keytab-export-backfill.title": {
+    "en": "24d1ceb8c63a942c",
+    "text": "قراءة عمليات تصدير keytab من سجل التدقيق"
+  },
+  "sched.jobs.krb5.keytab-export-backfill.describe": {
+    "en": "9bc979025eab2d4e",
+    "text": "مرة واحدة لكل نطاق، يضع علامة على كل شخص ما زال ملف keytab الذي صدّره قبل 1.2.0 يحمل إصدار مفتاحه الحالي، من صفوف krb5.keytab.person التي يحتفظ بها سجل التدقيق، ليُنبَّه قبل أن يستبدله تسجيل دخوله التالي؛ ويتوقف بعد إتمام النطاق (#2404)."
   }
 }

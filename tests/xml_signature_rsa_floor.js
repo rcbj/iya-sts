@@ -118,10 +118,10 @@ function spkiDigest(key) {
 
 // ---------------------------------------------------------------------------
 // F. A CERTIFICATE UNDER THE FLOOR IS REFUSED WHERE IT IS REGISTERED
-// (STS-KEYS-0256): a service provider's signing certificate, a federation
-// relationship's fedSigningCertificate, a stored certificate (which signs
-// WS-Trust requests). Each door writes nothing; the exempted key and a
-// 2048-bit key register; development refuses none.
+// (STS-KEYS-0256): a service provider's signing certificate and a
+// federation relationship's fedSigningCertificate. Each door writes nothing;
+// the exempted key and a 2048-bit key register; development refuses none. A
+// person's stored certificate is NOT refused (the review of #2408, S5).
 // ---------------------------------------------------------------------------
 async function registration(t, small, large) {
   log.debug("Entering registration().");
@@ -228,11 +228,14 @@ async function registration(t, small, large) {
     { 'global.mode': 'product' }, function () {
       return store(small.cert.pem);
     });
-  t.check(!prodStored.ok && errorCodes.codeOf(prodStored) === REG &&
-          ((ldap.storedCertificatesOf('person', person) || {})
-            .certificates || []).length === 0,
-          'F8. in product a 1024-bit stored certificate is refused ' +
-          'STS-KEYS-0256 and not stored', JSON.stringify(prodStored));
+  // NOT REFUSED (the review of #2408, S5): a stored certificate is also
+  // the TLS sign-in binding, so the floor stays at the SAML and federation
+  // signing doors; a WS-Trust request it signs still meets the floor where
+  // it is verified.
+  t.check(prodStored.ok && ((ldap.storedCertificatesOf('person', person) ||
+                             {}).certificates || []).length === 1,
+          'F8. in product a 1024-bit stored certificate is stored: the ' +
+          'floor is not applied at add-certificate', JSON.stringify(prodStored));
   const largeStored = await kit.withSettings(config,
     { 'global.mode': 'product' }, function () {
       return store(large.cert.pem);

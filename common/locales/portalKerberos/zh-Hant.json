@@ -26,5 +26,6 @@
   "keytab": "已匯出的 keytab",
   "keytabCurrent": "kvno {kvno}，建立於 {at}；仍可用於登入。",
   "keytabWillExpire": "kvno {kvno}，建立於 {at}。你下次用密碼登入後，Kerberos 金鑰會重新衍生，已匯出的 keytab 將失效。之後請匯出新的 keytab。",
-  "keytabOutOfDate": "你的 keytab 已過期（kvno {kvno}，目前 {current}），已無法登入。請匯出新的 keytab。"
+  "keytabOutOfDate": "你的 keytab 已過期（kvno {kvno}，目前 {current}），已無法登入。請匯出新的 keytab。",
+  "keytabMayExpire": "如果你在本服務開始記錄匯出之前匯出過 keytab，那麼你下次用密碼登入後，Kerberos 金鑰會重新衍生，該 keytab 將失效。之後請匯出新的 keytab。"
 }

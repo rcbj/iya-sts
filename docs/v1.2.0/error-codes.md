@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6278** of them, in **59** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6280** of them, in **59** subsystems.
 
 ## Where a code appears
 
@@ -65,12 +65,12 @@ is an ordinary outcome.
 * [SCEP (RFC 8894) (`STS-SCEP`)](#sts-scep) — 48
 * [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 465
 * [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 777
-* [SAML 2.0 and SAML 1.1 (`STS-SAML`)](#sts-saml) — 123
+* [SAML 2.0 and SAML 1.1 (`STS-SAML`)](#sts-saml) — 124
 * [WS-Trust (`STS-WSTRUST`)](#sts-wstrust) — 87
 * [WS-Federation (`STS-WSFED`)](#sts-wsfed) — 32
 * [Federation (`STS-FED`)](#sts-fed) — 228
 * [OpenID Federation (`STS-OIDFED`)](#sts-oidfed) — 67
-* [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 265
+* [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 266
 * [LDAP directory (`STS-LDAP`)](#sts-ldap) — 182
 * [Attribute sources (`STS-ATTR`)](#sts-attr) — 15
 * [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 16
@@ -897,7 +897,7 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0253` | A certificate authority key held sealed in this process's memory did not open when a certificate, CRL or OCSP answer needed it (ASVS 5.0.0 11.7.2). Nothing was signed with it; the request that needed it fails as a signing failure. | an error log line; the signing fails as it would for any unusable key |
 | `STS-KEYS-0254` | A value stored sealed under a data encryption key, or a data encryption key wrapped under the key-encryption key, carries an AES-GCM authentication tag that is not 128 bits, and was refused before it was deciphered (ASVS 5.0.0 11.3.3). This service writes only 128-bit tags, so the stored value was altered or was not written here. | a warning log line; the read fails as it would for a value that does not open |
 | `STS-KEYS-0255` | An XML signature (SAML, WS-Federation, WS-Trust, the Redirect binding, an RFC 7522 assertion) was made with an RSA key smaller than saml.xmlSignatureMinRsaBits (2048 in product), and the key is not listed in saml.xmlSignatureRsaExemptKeys. It was refused before any cryptography (ASVS 5.0.0 11.2.3). Logged once per key with the certificate's subject and the key digest that exempts it. | the caller's refusal of a signature it cannot check; a warning log line, once per key |
-| `STS-KEYS-0256` | A certificate registered to verify XML signatures (a service provider's signing or metadata certificate, a federation relationship's fedSigningCertificate, a stored certificate that signs WS-Trust requests) has an RSA key smaller than saml.xmlSignatureMinRsaBits and is not listed in saml.xmlSignatureRsaExemptKeys, so every signature it made would be refused (STS-KEYS-0255). Nothing was written (ASVS 5.0.0 11.2.3). | a refusal on the console and in the /admin-api answer, naming both settings and the key digest that exempts it |
+| `STS-KEYS-0256` | A certificate registered to verify XML signatures (a service provider's signing or metadata certificate, an RFC 7522 issuer's oauthSamlAssertionSigningCertificate, a federation relationship's fedSigningCertificate) has an RSA key smaller than saml.xmlSignatureMinRsaBits and is not listed in saml.xmlSignatureRsaExemptKeys (or grandfathered for that same entry), so every signature it made would be refused (STS-KEYS-0255). Nothing was written (ASVS 5.0.0 11.2.3). | a refusal on the console and in the /admin-api answer, naming both settings and the key digest that exempts it |
 | `STS-KEYS-0257` | A value written to saml.xmlSignatureRsaExemptKeys has an entry that is not the hex SHA-256 of a SubjectPublicKeyInfo (64 hexadecimal characters once colons are removed). The setting was not changed. | the settings write refused with a sentence |
 
 ## STS-PKI
@@ -2858,6 +2858,7 @@ Raised from: saml/.
 | `STS-SAML-0121` | A SAML message or metadata document this service built does not match its model in models/saml/ (#1579): its root, an attribute, a fixed value, or a child element or its order. The document is sent as it was built: the model describes the wire and does not reshape it, so this is a model gap to close. | none (recorded only; the document is unchanged) |
 | `STS-SAML-0122` | An XML signature by an RSA key under saml.xmlSignatureMinRsaBits was ACCEPTED because the key was registered in this realm before 1.2.0 (grandfathered, #2404) and saml.xmlSignatureRsaHonourGrandfathered is on. Logged once per key per process, and once when a realm's keys are recorded. The key stops verifying in 1.3.0 unless its digest is added to saml.xmlSignatureRsaExemptKeys. | none (a warning; the signature verifies) |
 | `STS-SAML-0123` | The one-time record of the RSA keys under 2048 bits a realm had registered when 1.2.0 first ran (the saml.xml-rsa-grandfather job) could not be made: a directory read failed. Nothing was recorded, so those keys are refused until a later run records them. | none (the job fails and runs again) |
+| `STS-SAML-0124` | A configured SAML metadata trust anchor (saml2.metadataTrustAnchors, or the saml-metadata-signer truststore) is not used: its key makes no XML signature this service verifies, or is an RSA key under saml.xmlSignatureMinRsaBits that is neither exempted nor grandfathered. A document that only it could verify is refused. Logged once per anchor per process. | none (a log line; the anchor is left out) |
 
 ## STS-WSTRUST
 
@@ -3582,6 +3583,7 @@ Raised from: kerberos/.
 | `STS-KRB-0263` | The krb5.service-key-rotate job could not rotate a service principal key that was due (#2220): it could not be sealed or written. The key goes on as it is. | an error log line; the scheduler run fails with this code |
 | `STS-KRB-0264` | A pure ML-KEM PKINIT request carried a clientDHNonce. The KEM reply has no field for it, so the request is refused KDC_ERR_PREAUTH_FAILED rather than answered as Diffie-Hellman (draft-ietf-kitten-pkinit-pqc, editor's copy). | KDC_ERR_PREAUTH_FAILED (24); draft-ietf-kitten-pkinit-pqc |
 | `STS-KRB-0265` | A person's Kerberos keys were derived again (a password set, or a verified sign-in at a raised krb5.s2kIterations) and the new key version supersedes the one in a keytab they exported (#59). kinit -k with that keytab is refused from now on; the person (or an administrator) exports a new one. Recorded on the audit row and logged once, when it happens. | none (an audit row; the derivation succeeded) |
+| `STS-KRB-0266` | The one-time backfill of exported person keytabs from the audit log (the krb5.keytab-export-backfill job) could not be made in a realm: the audit rows or a person's key information could not be read or written. Until it is made, a person whose keys are below the wanted count is warned that a keytab they may have exported will stop working. | none (the job fails and runs again) |
 
 ## STS-LDAP
 

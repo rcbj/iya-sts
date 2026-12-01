@@ -868,11 +868,11 @@ Scope: `admin:read`.
 | `(shape 2).kerberos.keys.retained[].kvno` | number, or null |  |  |
 | `(shape 2).kerberos.keys.retained[].retiredAt` | string |  |  |
 | `(shape 2).kerberos.keys.sealed` | boolean |  |  |
-| `(shape 2).kerberos.keytab` | object, or null |  | A keytab the person exported (#59), set when one was: the key version it holds, when it was made, the key version the KDC holds now, and its state — `current`; `will-expire` (the stored keys are below the iteration count a new key gets, so the next sign-in with the password derives them again and the keytab stops working: export a new one afterwards); or `out-of-date` (a newer key version superseded it: export a new one). |
+| `(shape 2).kerberos.keytab` | object, or null |  | A keytab the person exported (#59), set when one was: the key version it holds, when it was made, the key version the KDC holds now, and its state — `current`; `will-expire` (the stored keys are below the iteration count a new key gets, so the next sign-in with the password derives them again and the keytab stops working: export a new one afterwards); or `out-of-date` (a newer key version superseded it: export a new one); or `may-expire`, with no `exportedKvno`, for a person who may have exported one before 1.2.0 recorded exports (the audit log no longer reaches back to their key derivation) and whose next sign-in derives the keys again. |
 | `(shape 2).kerberos.keytab.currentKvno` | number, or null | yes |  |
 | `(shape 2).kerberos.keytab.exportedAt` | string | yes |  |
-| `(shape 2).kerberos.keytab.exportedKvno` | number | yes |  |
-| `(shape 2).kerberos.keytab.status` | one of `current`, `will-expire`, `out-of-date` | yes |  |
+| `(shape 2).kerberos.keytab.exportedKvno` | number, or null | yes |  |
+| `(shape 2).kerberos.keytab.status` | one of `current`, `will-expire`, `out-of-date`, `may-expire` | yes |  |
 | `(shape 2).kerberos.nameUsable` | boolean |  |  |
 | `(shape 2).kerberos.person` | boolean |  |  |
 | `(shape 2).kerberos.personKeys` | boolean |  |  |

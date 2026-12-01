@@ -750,9 +750,12 @@ function xmlSignatureKeyTypeUsable(type) {
  * verifies.
  *
  * @param certificate - the certificate
+ * @param options - `{ partner }` for a registration on an existing entry,
+ *   or `{ verifying: true }` for a key held to verify with now (a trust
+ *   anchor), which the grandfather record admits as a signature is
  * @returns the problem, or empty when it can
  */
-function xmlSignatureKeyProblem(certificate) {
+function xmlSignatureKeyProblem(certificate, options) {
   log.debug("Entering xmlSignatureKeyProblem().");
   const found = verificationKeyFrom(certificate, null);
   if (found.problem) {
@@ -767,9 +770,11 @@ function xmlSignatureKeyProblem(certificate) {
   }
   // UNDER THE REALM'S RSA FLOOR (ASVS 5.0.0 11.2.3): a certificate every
   // signature of which would be refused is refused where it is registered.
-  if (xmlRsaFloorVerdict(found.key)) {
+  const opts = options || {};
+  if (xmlRsaFloorVerdict(found.key, opts.verifying ? {}
+    : { registration: true, partner: opts.partner || null })) {
     log.debug("Leaving xmlSignatureKeyProblem(). Under the RSA floor.");
-    return xmlRsaFloorRegistrationProblem(certificate);
+    return xmlRsaFloorRegistrationProblem(certificate, opts.partner);
   }
   const usable = xmlSignatureKeyTypeUsable(type);
   log.debug("Leaving xmlSignatureKeyProblem(). " + type + " usable=" + usable);
@@ -920,8 +925,10 @@ const XML_RSA_EXEMPT_KEY = /^[0-9a-f]{64}$/;
 // first ran, and they keep verifying through the 1.2.x line while
 // `saml.xmlSignatureRsaHonourGrandfathered` is on. That record is a
 // per-realm store this LEAF may not require (rule 3r), so the module hands
-// in how a digest is asked: `(thumbprint) => boolean`, in the ambient realm.
-// Empty is nobody grandfathered.
+// in how a digest is asked: `(thumbprint, partner) => boolean`, in the
+// ambient realm, `partner` naming the one entry a REGISTRATION is for (a
+// key grandfathered for one partner is not thereby registrable on another,
+// the review of #2408's S4). Empty is nobody grandfathered.
 let xmlRsaGrandfathered = null;
 // The keys whose verification under grandfathering was logged, a bounded
 // LRU as the refusal's is: one line per key per process, a state change.
@@ -931,7 +938,7 @@ const xmlRsaGrandfatheredLogged = new Map();
  * Hands in how a key digest is asked whether it was grandfathered: filled
  * by `common/xml_rsa_grandfathered.js` when it loads.
  *
- * @param fn - `(thumbprint) => boolean`, or null
+ * @param fn - `(thumbprint, partner) => boolean`, or null
  */
 function setXmlRsaGrandfathered(fn) {
   log.debug("Entering setXmlRsaGrandfathered().");
@@ -984,13 +991,17 @@ function xmlRsaKeyFacts(certificate) {
  * @param thumbprint - the key's digest
  * @param bits - its size
  * @param floor - the floor it is under
+ * @param options - `{ partner, quiet }`: the one entry a registration is
+ *   for, and no log line (a registration is not a signature accepted)
  * @returns true when it may verify
  */
-function xmlRsaGrandfatheredUse(thumbprint, bits, floor) {
+function xmlRsaGrandfatheredUse(thumbprint, bits, floor, options) {
   log.debug("Entering xmlRsaGrandfatheredUse().");
+  const opts = options || {};
   let held = false;
   try {
-    held = !!(xmlRsaGrandfathered && xmlRsaGrandfathered(thumbprint));
+    held = !!(xmlRsaGrandfathered &&
+              xmlRsaGrandfathered(thumbprint, opts.partner || null));
   } catch (e) {
     log.debug("Caught in xmlRsaGrandfatheredUse(): " +
               ((e && e.message) || e));
@@ -1001,7 +1012,7 @@ function xmlRsaGrandfatheredUse(thumbprint, bits, floor) {
     log.debug("Leaving xmlRsaGrandfatheredUse(). Not honoured.");
     return false;
   }
-  if (!xmlRsaGrandfatheredLogged.has(thumbprint)) {
+  if (!opts.quiet && !xmlRsaGrandfatheredLogged.has(thumbprint)) {
     if (xmlRsaGrandfatheredLogged.size >= XML_RSA_FLOOR_LOG_LIMIT) {
       xmlRsaGrandfatheredLogged.delete(
         xmlRsaGrandfatheredLogged.keys().next().value);
@@ -1022,10 +1033,19 @@ function xmlRsaGrandfatheredUse(thumbprint, bits, floor) {
  * Answers whether an RSA key is under the realm's XML signature floor and
  * not exempted by its key digest, with the facts a sentence needs.
  *
+ * WHAT A REGISTRATION ASKS IS NOT WHAT A VERIFICATION ASKS (the review of
+ * #2408, S4). A signature is accepted by the exempt list or by the
+ * grandfather record. A REGISTRATION (`{ registration: true }`) is accepted
+ * by the exempt list, or by the grandfather record only for the entry the
+ * key was grandfathered on (`partner`): re-registering a partner's own
+ * grandfathered key (its metadata consumed again) keeps working, and the
+ * same digest on a NEW partner is refused. Neither logs STS-SAML-0122.
+ *
  * @param key - the public key
+ * @param options - `{ registration, partner }`
  * @returns null when the key may sign, else `{ bits, floor, thumbprint }`
  */
-function xmlRsaFloorVerdict(key) {
+function xmlRsaFloorVerdict(key, options) {
   log.debug("Entering xmlRsaFloorVerdict().");
   const type = String((key && key.asymmetricKeyType) || '');
   if (type !== 'rsa' && type !== 'rsa-pss') {
@@ -1047,7 +1067,11 @@ function xmlRsaFloorVerdict(key) {
     log.debug("Leaving xmlRsaFloorVerdict(). Exempted by its key.");
     return null;
   }
-  if (xmlRsaGrandfatheredUse(thumbprint, bits, floor)) {
+  const registration = !!(options && options.registration);
+  const asked = registration
+    ? (options.partner ? { partner: options.partner, quiet: true } : null)
+    : {};
+  if (asked && xmlRsaGrandfatheredUse(thumbprint, bits, floor, asked)) {
     log.debug("Leaving xmlRsaFloorVerdict(). Grandfathered.");
     return null;
   }
@@ -1098,12 +1122,15 @@ function xmlRsaFloorProblem(found) {
  * show, naming the two settings, or '' for a certificate it does not refuse.
  *
  * @param certificate - the certificate, PEM or base64 DER
+ * @param partner - `{ kind, name }`, the entry it is registered on, or
+ *   nothing for a new one
  * @returns the sentence, or ''
  */
-function xmlRsaFloorRegistrationProblem(certificate) {
+function xmlRsaFloorRegistrationProblem(certificate, partner) {
   log.debug("Entering xmlRsaFloorRegistrationProblem().");
   const found = verificationKeyFrom(certificate, null);
-  const verdict = found.problem ? null : xmlRsaFloorVerdict(found.key);
+  const verdict = found.problem ? null : xmlRsaFloorVerdict(found.key,
+    { registration: true, partner: partner || null });
   if (!verdict) {
     log.debug("Leaving xmlRsaFloorRegistrationProblem(). Not refused.");
     return '';
@@ -1153,6 +1180,29 @@ function xmlRsaExemptKeysWriteRule(key, value) {
   return null;
 }
 config.addWriteRule(xmlRsaExemptKeysWriteRule);
+
+/**
+ * The entries of `saml.xmlSignatureRsaExemptKeys` as it stands that are not
+ * a key digest. The write rule refuses one written through a door; a value
+ * from the appconfig file or the environment reaches no door, so a start
+ * asks this and says so (STS-KEYS-0257, the review of #2408's N4): such an
+ * entry exempts nothing, and the operator meant it to.
+ *
+ * @returns the malformed entries, as written
+ */
+function xmlRsaExemptKeysMalformed() {
+  log.debug("Entering xmlRsaExemptKeysMalformed().");
+  const raw = config.value('saml.xmlSignatureRsaExemptKeys');
+  const bad = (Array.isArray(raw) ? raw : String(raw || '').split(','))
+    .map(function (one) {
+      return String(one).trim();
+    }).filter(function (one) {
+      return one !== '' &&
+        !XML_RSA_EXEMPT_KEY.test(one.toLowerCase().replace(/:/g, ''));
+    });
+  log.debug("Leaving xmlRsaExemptKeysMalformed(). " + bad.length);
+  return bad;
+}
 
 // THE ONE PRIMITIVE: does `signature` verify over `octets` under
 // `signatureMethod` with `key`? A key of the wrong type for the method is
@@ -24285,6 +24335,7 @@ module.exports = {
   xmlRsaFloorRegistrationProblem: xmlRsaFloorRegistrationProblem,
   xmlRsaKeyFacts: xmlRsaKeyFacts,
   setXmlRsaGrandfathered: setXmlRsaGrandfathered,
+  xmlRsaExemptKeysMalformed: xmlRsaExemptKeysMalformed,
   xmlSignatureKeyTypeUsable: xmlSignatureKeyTypeUsable,
   verifyXmlSignatureValue: verifyXmlSignatureValue,
   sha1SignaturesAllowed: sha1Allowed,

@@ -45,7 +45,8 @@ class KerberosPages {
                    at: String(keytab.exportedAt || '') };
     const key = keytab.status === 'out-of-date' ? 'portalKerberos.keytabOutOfDate'
       : (keytab.status === 'will-expire' ? 'portalKerberos.keytabWillExpire'
-        : 'portalKerberos.keytabCurrent');
+        : (keytab.status === 'may-expire' ? 'portalKerberos.keytabMayExpire'
+          : 'portalKerberos.keytabCurrent'));
     return '<tr id="keytab-state" data-status="' + kit.esc(keytab.status) +
       '"><th>' + t.html('portalKerberos.keytab') + '</th><td' +
       (keytab.status === 'current' ? '' : ' class="err"') + '>' +

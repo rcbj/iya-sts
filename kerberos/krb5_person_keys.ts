@@ -866,15 +866,45 @@ class Krb5PersonKeys {
                            (n >>> 8) & 255, n & 255]);
   }
 
+  /**
+   * Says whether a key derived with `had` iterations is current for its
+   * enctype: what a new key would get, or MORE while the cluster gate holds
+   * the count down (the review of #2408, S1). A key at the raised count is
+   * never derived back down because a membership read came back empty for a
+   * moment, or because a request worker asked before it attached: the gate
+   * stops a key going UP, and a lowered count is an operator's change, which
+   * still derives down with the gate open.
+   *
+   * @param had - the count the key was derived with, or null
+   * @param etype - the enctype
+   * @returns true when nothing is derived again for the count
+   */
+  countIsCurrent(had: number | null, etype: number): boolean {
+    const { log, kcrypto, config } = this.deps;
+    log.debug("Entering Krb5PersonKeys.countIsCurrent(). etype=" + etype);
+    const wanted = this.wantedIterations(etype);
+    if (had === wanted) {
+      log.debug("Leaving Krb5PersonKeys.countIsCurrent(). Equal.");
+      return true;
+    }
+    const profile = kcrypto.etypeById(etype) as Json;
+    const setting = Math.floor(Number(config.value('krb5.s2kIterations')));
+    const held = !!profile && profile.rfc === 'RFC 8009' && setting > 0 &&
+      had != null && wanted != null &&
+      wanted === Number(profile.defaultIterations) && had > wanted &&
+      !this.clusterReadsIterations();
+    log.debug("Leaving Krb5PersonKeys.countIsCurrent(). held=" + held);
+    return held;
+  }
+
   // Whether every wanted enctype's key in a record was made with the count a
-  // new one would be.
+  // new one would be (or more, while the cluster gate is closed).
   private iterationsCurrent(record: Json, wanted: number[]): boolean {
     const { log } = this.deps;
     log.debug("Entering Krb5PersonKeys.iterationsCurrent().");
     const self = this;
     const current = wanted.every(function (etype) {
-      return self.recordIterations(record, etype) ===
-        self.wantedIterations(etype);
+      return self.countIsCurrent(self.recordIterations(record, etype), etype);
     });
     log.debug("Leaving Krb5PersonKeys.iterationsCurrent(). " + current);
     return current;
@@ -1780,7 +1810,8 @@ class Krb5PersonKeys {
     // THE EXPORTED KEYTAB IS SUPERSEDED NOW, AND ONLY NOW: the version it
     // holds was the current one until this write (#2404). Said once, here,
     // because this is the state change; the pages say it from the mark.
-    if (exported && outgoing && Number(exported.kvno) === Number(outgoing.kvno) &&
+    if (exported && outgoing &&
+        Number(exported.kvno) === Number(outgoing.kvno) &&
         Number(exported.kvno) < kvno) {
       log.warn(errorCodes.tag('STS-KRB-0265') + 'krb5-keys: ' + name +
                '\'s Kerberos keys moved to kvno ' + kvno + ', so the keytab ' +
@@ -3654,7 +3685,7 @@ class Krb5PersonKeys {
              made.kvno + ' was made through the ' + via + ' and handed to ' +
              'the caller; it is not kept.');
     if (made.source === 'password') {
-      this.recordKeytabExport(who, Number(made.kvno), now);
+      await this.recordKeytabExport(who, Number(made.kvno), now);
     }
     log.debug('Leaving Krb5PersonKeys.personKeytab(). kvno ' + made.kvno +
               '.');
@@ -3786,33 +3817,96 @@ class Krb5PersonKeys {
   /**
    * Notes on a person's public key info that they exported a keytab at a
    * key version (#2404), so the pages can warn them when a derivation is
-   * about to supersede it and after it has. Read and written with no await
-   * between, as `derive()` writes; the keys are written back as they are.
-   * An export at an older version than one already noted changes nothing.
+   * about to supersede it and after it has. Caught up with the cluster
+   * first and queued behind this person's derivations, then written by
+   * `writeKeytabMark()`. Also the backfill's door (`options.backfill`).
    *
    * @param name - the username
    * @param kvno - the key version the keytab holds
    * @param at - when it was made
+   * @param options - `{ backfill }`
+   * @returns a promise of true when the mark was written
+   */
+  async recordKeytabExport(name: string, kvno: number, at: Date,
+                           options?: Json): Promise<boolean> {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.recordKeytabExport(). name=' + name);
+    const self = this;
+    // CAUGHT UP FIRST (the review of #2408, S2): another node may have
+    // derived new keys a moment ago, and this process's copy of the entry
+    // is then older than the store's. The write below carries the keys it
+    // reads, so it must read the current ones.
+    try {
+      const barrier = require('../cluster/cluster_barrier');
+      if (barrier && typeof barrier.catchUp === 'function') {
+        await barrier.catchUp('a keytab export mark');
+      }
+    } catch (e) {
+      log.debug('Caught in Krb5PersonKeys.recordKeytabExport(): ' +
+                ((e && e.message) || e));
+    }
+    // IN THE PERSON'S QUEUE, behind any derivation of theirs already queued
+    // here, so this process never writes a mark beside keys it is replacing.
+    const queue = this.inFlightKey(name);
+    const previous = inFlight.get(queue) || Promise.resolve();
+    const next = previous.then(function () {
+      return self.writeKeytabMark(name, kvno, at, options || {});
+    });
+    inFlight.set(queue, next.catch(function (e) {
+      log.debug('Caught in Krb5PersonKeys.recordKeytabExport(): ' +
+                ((e && e.message) || e));
+    }));
+    let written = false;
+    try {
+      written = !!(await next);
+    } catch (e) {
+      log.debug('Caught in Krb5PersonKeys.recordKeytabExport(): ' +
+                ((e && e.message) || e));
+      written = false;
+    }
+    const settled = inFlight.get(queue);
+    Promise.resolve(settled).then(function () {
+      if (inFlight.get(queue) === settled) {
+        inFlight.delete(queue);
+      }
+    });
+    log.debug('Leaving Krb5PersonKeys.recordKeytabExport(). ' + written);
+    return written;
+  }
+
+  /**
+   * Writes the export mark onto a person's key information as the entry is
+   * NOW, read and written with no await between (a compare-and-set within
+   * this process): the keys go back exactly as they are read, so a mark
+   * never carries an older key generation back over a newer one. A mark at
+   * a lower kvno than the one held is never written over it.
+   *
+   * @param name - the username
+   * @param kvno - the version the keytab holds
+   * @param at - when it was made
+   * @param options - `{ backfill }`: only where nothing is marked yet
    * @returns true when the mark was written
    */
-  private recordKeytabExport(name: string, kvno: number, at: Date): boolean {
+  private writeKeytabMark(name: string, kvno: number, at: Date,
+                          options: Json): boolean {
     const { log } = this.deps;
     const directory = this.directory;
-    log.debug('Entering Krb5PersonKeys.recordKeytabExport(). name=' + name);
+    log.debug('Entering Krb5PersonKeys.writeKeytabMark(). name=' + name);
     const current = directory ? directory.readPerson(name) : null;
     const info = current ? this.parseInfo(current.info) : null;
     if (!current || !info) {
-      log.debug('Leaving Krb5PersonKeys.recordKeytabExport(). No keys.');
+      log.debug('Leaving Krb5PersonKeys.writeKeytabMark(). No keys.');
       return false;
     }
-    if (info.keytab && Number(info.keytab.kvno) > kvno) {
-      log.debug('Leaving Krb5PersonKeys.recordKeytabExport(). A newer one.');
+    if (info.keytab && (options.backfill ||
+                        Number(info.keytab.kvno) > kvno)) {
+      log.debug('Leaving Krb5PersonKeys.writeKeytabMark(). Marked already.');
       return false;
     }
     info.keytab = { kvno: kvno, exportedAt: at.toISOString() };
     const written = directory.writePerson(name, current.keys || null,
                                           JSON.stringify(info));
-    log.debug('Leaving Krb5PersonKeys.recordKeytabExport(). ' + written);
+    log.debug('Leaving Krb5PersonKeys.writeKeytabMark(). ' + written);
     return written;
   }
 
@@ -3837,7 +3931,7 @@ class Krb5PersonKeys {
       const had = recorded[String(etype)] != null
         ? Number(recorded[String(etype)])
         : self.recordIterations({}, Number(etype));
-      return had === wanted;
+      return self.countIsCurrent(had, Number(etype));
     });
     log.debug('Leaving Krb5PersonKeys.infoCountsCurrent(). ' + current);
     return current;
@@ -3853,13 +3947,60 @@ class Krb5PersonKeys {
    * @param info - the public key info
    * @returns the state, or null
    */
+  /**
+   * Says whether a person with no export mark may still hold a keytab that
+   * their next sign-in will supersede (the review of #2408, B1). Exports
+   * made before 1.2.0 left no mark, only a `krb5.keytab.person` audit row;
+   * `krb5_keytab_backfill.js` turns those into marks. THE RULE: the keys are
+   * below the wanted count (so the next verified sign-in derives again),
+   * and either the backfill has not been made in this realm yet, or the
+   * keys were derived BEFORE the earliest audit row the realm still holds —
+   * an export after that derivation could then have been pruned from the
+   * log, so whether one was made cannot be known, and the person is warned.
+   * A derivation at or after the earliest retained row has every export
+   * since it in the log, so a missing mark there means none was made.
+   *
+   * @param info - the public key info
+   * @returns true when the person is warned that a keytab may expire
+   */
+  mayHaveExported(info: Json): boolean {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.mayHaveExported().');
+    if (!info || info.kvno == null || this.infoCountsCurrent(info)) {
+      log.debug('Leaving Krb5PersonKeys.mayHaveExported(). Current keys.');
+      return false;
+    }
+    let backfill: Json = null;
+    try {
+      backfill = require('./krb5_keytab_backfill').state();
+    } catch (e) {
+      log.debug('Caught in Krb5PersonKeys.mayHaveExported(): ' +
+                ((e && e.message) || e));
+      backfill = null;
+    }
+    if (!backfill || !backfill.complete) {
+      log.debug('Leaving Krb5PersonKeys.mayHaveExported(). Not backfilled.');
+      return true;
+    }
+    const derived = Date.parse(String(info.derivedAt || ''));
+    const horizon = Date.parse(String(backfill.horizon || ''));
+    const unknown = !(derived >= horizon);
+    log.debug('Leaving Krb5PersonKeys.mayHaveExported(). ' + unknown);
+    return unknown;
+  }
+
   keytabExportState(info: Json): Json {
     const { log } = this.deps;
     log.debug('Entering Krb5PersonKeys.keytabExportState().');
     const mark = info && info.keytab;
     if (!mark || mark.kvno == null) {
-      log.debug('Leaving Krb5PersonKeys.keytabExportState(). None.');
-      return null;
+      const unknown = this.mayHaveExported(info);
+      log.debug('Leaving Krb5PersonKeys.keytabExportState(). ' +
+                (unknown ? 'May have exported.' : 'None.'));
+      return unknown ? { exportedKvno: null, exportedAt: '',
+                         currentKvno: info.kvno == null ? null
+                           : Number(info.kvno),
+                         status: 'may-expire' } : null;
     }
     const exported = Number(mark.kvno);
     const current = info.kvno == null ? null : Number(info.kvno);
@@ -4252,6 +4393,7 @@ export = {
   personKeytabRefusal: slot.forward('personKeytabRefusal'),
   personKeytab: slot.forward('personKeytab'),
   personKerberosState: slot.forward('personKerberosState'),
+  recordKeytabExport: slot.forward('recordKeytabExport'),
   retainedVersionsLimit: slot.forward('retainedVersionsLimit'),
   retainedTtlSeconds: slot.forward('retainedTtlSeconds'),
   listPeople: slot.forward('listPeople'),

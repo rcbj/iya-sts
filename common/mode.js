@@ -5257,8 +5257,18 @@ function xmlRsaGrandfatheredWaivers() {
     log.debug("Leaving xmlRsaGrandfatheredWaivers(). None.");
     return [];
   }
+  // People are COUNTED here and never named (the review of #2408, B3): a
+  // username on the mode page is a person's data on a service page; the
+  // console's user page shows each person's own.
+  const people = Number(view.people) > 0 ? [{
+    requirement: view.people + ' stored certificate(s) on people: RSA ' +
+      'keys under 2048 bits, kept after 1.2.x only through ' +
+      'saml.xmlSignatureRsaExemptKeys',
+    section: 'ASVS 5.0.0 11.2.3',
+    setting: 'saml.xmlSignatureRsaHonourGrandfathered'
+  }] : [];
   log.debug("Leaving xmlRsaGrandfatheredWaivers().");
-  return view.keys.map(function (one) {
+  return people.concat(view.keys.map(function (one) {
     return {
       requirement: one.partners.map(function (partner) {
         return partner.kind + ' ' + partner.name;
@@ -5268,7 +5278,7 @@ function xmlRsaGrandfatheredWaivers() {
       section: 'ASVS 5.0.0 11.2.3',
       setting: 'saml.xmlSignatureRsaHonourGrandfathered'
     };
-  });
+  }));
 }
 
 // The whole answer, for the console page (`GET /admin/mode`), the management

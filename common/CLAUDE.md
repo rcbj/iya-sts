@@ -498,7 +498,25 @@ octets, and no compact serialization can carry them. `aesKeyWrap()` and
    is on, logging `STS-SAML-0122` once per key per process; 1.3.0 turns it
    off. A registration under the floor is refused at its door
    (`STS-KEYS-0256`), and the exempt list's entries are held to 64 hex
-   characters (`STS-KEYS-0257`).
+   characters (`STS-KEYS-0257`, also said at a start for a value from the
+   file or the environment). The review of #2408 settled six things:
+   **a registration asks only the exempt list, or the grandfather record
+   for that same entry** (`{ registration, partner }`, so a partner's
+   metadata consumed again keeps its key and the digest cannot go onto a
+   new partner, and nothing is logged); **the RFC 7522 issuer's
+   `oauthSamlAssertionSigningCertificate` and the SAML metadata trust
+   anchors are XML signers too** — recorded, and the first held to 0256 at
+   its door; an anchor under the floor that is not grandfathered is left
+   out of `trustAnchorsFor()` with `STS-SAML-0124`, never silently;
+   **the record is two stores** — configuration in the global tier,
+   people's keys in a cell-tier store with a mark per cell, so no username
+   enters the global tier and each cell scans its own people (paged, under
+   a budget, from a cursor); **a realm created on 1.2.0 is marked empty**
+   at its creation; **the record is made only where minted state persists**
+   (product on a database), since a mark lost at a restart would grandfather
+   keys registered since; and **the floor is not applied at
+   `add-certificate`**: a stored certificate is also the TLS sign-in binding
+   (#1061), so it is held to the floor only where it signs XML.
 9. **An empty HMAC key verified, and so did one shorter than the hash
    output.** Empty is refused in both modes; shorter than the hash output
    (RFC 7518 section 3.2, MUST) in PRODUCT, by the same predicate and row as

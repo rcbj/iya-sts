@@ -26,5 +26,6 @@
   "keytab": "Exportierte Keytab",
   "keytabCurrent": "kvno {kvno}, erstellt {at}; sie meldet Sie weiterhin an.",
   "keytabWillExpire": "kvno {kvno}, erstellt {at}. Ihre exportierte Keytab funktioniert nach Ihrer nächsten Anmeldung mit Ihrem Passwort nicht mehr, weil Ihre Kerberos-Schlüssel dann neu abgeleitet werden. Exportieren Sie danach eine neue.",
-  "keytabOutOfDate": "Ihre Keytab ist veraltet (kvno {kvno}, aktuell {current}); sie meldet Sie nicht mehr an. Exportieren Sie eine neue."
+  "keytabOutOfDate": "Ihre Keytab ist veraltet (kvno {kvno}, aktuell {current}); sie meldet Sie nicht mehr an. Exportieren Sie eine neue.",
+  "keytabMayExpire": "Wenn Sie eine Keytab exportiert haben, bevor dieser Dienst Exporte erfasste, funktioniert sie nach Ihrer nächsten Anmeldung mit Ihrem Passwort nicht mehr, weil Ihre Kerberos-Schlüssel dann neu abgeleitet werden. Exportieren Sie danach eine neue."
 }

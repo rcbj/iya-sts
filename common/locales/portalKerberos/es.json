@@ -26,5 +26,6 @@
   "keytab": "Keytab exportado",
   "keytabCurrent": "kvno {kvno}, creado {at}; todavía le permite iniciar sesión.",
   "keytabWillExpire": "kvno {kvno}, creado {at}. Su keytab exportado dejará de funcionar después de su próximo inicio de sesión con su contraseña, cuando sus claves Kerberos se deriven de nuevo. Exporte uno nuevo después.",
-  "keytabOutOfDate": "Su keytab está desactualizado (kvno {kvno}, actual {current}); ya no le permite iniciar sesión. Exporte uno nuevo."
+  "keytabOutOfDate": "Su keytab está desactualizado (kvno {kvno}, actual {current}); ya no le permite iniciar sesión. Exporte uno nuevo.",
+  "keytabMayExpire": "Si exportó un keytab antes de que este servicio registrara las exportaciones, dejará de funcionar después de su próximo inicio de sesión con su contraseña, cuando sus claves Kerberos se deriven de nuevo. Exporte uno nuevo después."
 }

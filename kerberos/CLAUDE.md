@@ -1733,6 +1733,21 @@ derived with: 210,000 in product, 0 (RFC 8009's 32,768) in development.
   the next verify derives again) or `out-of-date` (the exported kvno is below
   the current). `personKerberosState()` carries it as `keytab`, which the
   console's user page and `/portal/kerberos` draw; a new export clears it.
+  **The mark is written after a catch-up** (the review's S2): `recordKeytabExport()`
+  waits for `cluster_barrier.catchUp()`, queues behind the person's
+  derivations here, and `writeKeytabMark()` reads the entry and writes it
+  in one turn, so a stale copy cannot carry an older key generation back.
+  **Exports made on 1.1.0 left no mark** (the review's B1), only their
+  `krb5.keytab.person` audit row: `krb5_keytab_backfill.js`'s job
+  (`krb5.keytab-export-backfill`, cluster, realm, once) reads the realm's
+  retained audit rows and marks each person whose newest password export
+  holds their current kvno, then records `horizon`, the oldest retained
+  row's time (cell-tier `krb5.keytabBackfill`). `mayHaveExported()` answers
+  `may-expire` for a person with no mark whose keys are below the wanted
+  count and either the realm is not backfilled yet or the keys were
+  derived before `horizon` (an export after them could have been pruned).
+  At or after the horizon every export since is in the log, so no mark
+  means none was made.
 * **A RAISED COUNT WAITS FOR EVERY CLUSTER NODE** (the same review).
   `wantedIterations()` answers the default count unless
   `clusterReadsIterations()` finds every live member of the cluster (a row
@@ -1746,9 +1761,12 @@ derived with: 210,000 in product, 0 (RFC 8009's 32,768) in development.
   old, so a 1.1.x node joining inside that heartbeat is seen one derivation
   late, and a 1.1.x node that joins after keys have moved is not held off by
   anything. The release note says to upgrade every node first and never to
-  add an older one. While the gate is closed a key at the raised count reads
-  as not current and is derived back down at the next verify, which is the
-  key the older node can serve.
+  add an older one. **A key is never derived DOWN** (the review's S1):
+  while the gate is closed a key at or above the raised count still reads
+  as current (`countIsCurrent()`), so a membership read that came back
+  empty for a moment, or a worker that has not attached, costs no
+  re-derivation. A lowered setting with the gate open still derives down;
+  that is an operator's change.
 
 `tests/kerberos_s2k_iterations.js` holds it (section D, the gate, over a
 cluster double whose membership changes between asks).

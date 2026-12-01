@@ -3887,7 +3887,7 @@ function update(id, change) {
     // refused here, naming the two settings that would admit it.
     const weak = record[field] &&
       require('../common/crypto').xmlRsaFloorRegistrationProblem(
-        record[field]);
+        record[field], { kind: 'federation', name: String(id) });
     if (weak) {
       log.debug('Leaving update(). Under the RSA floor.');
       return errorCodes.mark({ ok: false, errors: ['fedSigningCertificate is ' +

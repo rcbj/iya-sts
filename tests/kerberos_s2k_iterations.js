@@ -234,6 +234,27 @@ function clusterGate(t) {
           !Krb5PersonKeys.versionAtLeast('1.2.x', [1, 2, 0]) &&
           !Krb5PersonKeys.versionAtLeast('0.9.9', [1, 2, 0]),
           'D10. versions compared by number, an unreadable one is older');
+  // S1 (the review of #2408): never derive DOWNWARD. With the gate closed
+  // the wanted count is the default, and a key already at the raised count
+  // is still current; with it open, a key above the setting (an operator
+  // who lowered it) is not.
+  const current = function (state, had) {
+    log.debug("Entering current().");
+    membership = { mode: state === 'open' ? 'off' : 'active-active',
+                   state: null };
+    log.debug("Leaving current().");
+    return kit.withSettings(config, { 'global.mode': 'product' }, function () {
+      return keys.countIsCurrent(had, 20);
+    });
+  };
+  t.check(current('closed', RAISED) && !current('closed', 4096) &&
+          current('closed', 32768),
+          'D11. the gate closed: a key at the raised count stays current, ' +
+          'the default is current, nothing is derived down');
+  t.check(current('open', RAISED) && !current('open', 32768) &&
+          !current('open', RAISED * 2),
+          'D12. the gate open: the setting is current, the default and a ' +
+          'count above the setting are not');
   log.debug("Leaving clusterGate().");
 }
 
@@ -356,33 +377,95 @@ async function productChild() {
   // AN EXPORTED KEYTAB (#2404, rcbj's option B): the holder is warned
   // before the re-derivation and after it, and a re-export clears it.
   const audit = require(R + '/common/audit');
-  out.keytabNone = personKeys.personKerberosState(NAME).keytab;
+  const backfill = require(R + '/kerberos/krb5_keytab_backfill');
+  const makePerson = async function (who) {
+    directory.createUser(who, { invent: false, attributes: {
+      givenName: 'Ks', sn: who, mail: who + '@example.test' } });
+    config.setOverride('krb5.s2kIterations', '0');
+    credentials.setPassword(who, PW);
+    await personKeys.idle();
+    config.clearOverride('krb5.s2kIterations');
+  };
+  const stateOf = function (who) {
+    return personKeys.personKerberosState(who).keytab;
+  };
+  // B1: before the backfill a person below the count may have exported.
+  out.keytabBeforeBackfill = stateOf(NAME);
+  // A keytab exported on 1.1.0: only its audit row, no mark.
+  await makePerson('ksbob');
+  const bobKvno = hooks.readPerson('ksbob') &&
+    JSON.parse(hooks.readPerson('ksbob').info).kvno;
+  audit.audit({ action: 'krb5.keytab.person', actor: 'ksbob',
+    protocol: 'Kerberos', channel: 'internal',
+    target: 'ksbob@' + principals.REALM, summary: 'a 1.1.0 export',
+    detail: { kvno: bobKvno, source: 'password', via: 'portal' } });
+  out.bobBeforeBackfill = stateOf('ksbob');
+  out.backfilled = await backfill.backfillOnce();
+  out.backfillState = backfill.state();
+  out.bobAfterBackfill = stateOf('ksbob');
+  out.backfillAgain = await backfill.backfillOnce();
+  // The rule past the audit horizon: a derivation older than the oldest row
+  // the realm keeps may have had an export the log no longer holds.
+  await makePerson('kseve');
+  const eve = hooks.readPerson('kseve');
+  const eveInfo = JSON.parse(eve.info);
+  out.eveAfterHorizon = stateOf('kseve');
+  hooks.writePerson('kseve', eve.keys, JSON.stringify(Object.assign({},
+    eveInfo, { derivedAt: '2001-01-01T00:00:00.000Z' })));
+  out.eveBeforeHorizon = stateOf('kseve');
+  await makePerson('ksdave');
+  out.keytabOther = stateOf('ksdave');
+
   const made1 = await personKeys.personKeytab(NAME, PW, { via: 'test' });
   out.exportOk = !!made1.ok;
   out.exportKvno = made1.kvno;
-  out.keytabBefore = personKeys.personKerberosState(NAME).keytab;
-  directory.createUser('ksdave', { invent: false, attributes: {
-    givenName: 'Ks', sn: 'ksdave', mail: 'ksdave@example.test' } });
-  config.setOverride('krb5.s2kIterations', '0');
-  credentials.setPassword('ksdave', PW);
-  await personKeys.idle();
-  config.clearOverride('krb5.s2kIterations');
-  out.keytabOther = personKeys.personKerberosState('ksdave').keytab;
+  out.keytabBefore = stateOf(NAME);
 
   // THE UPGRADE: a verified sign-in holds the password, and the record's
   // counts are not what a new key gets, so it derives again.
   out.verified = (await credentials.verifyAsync(NAME, PW,
                                                 { via: 'test' })).ok;
   await personKeys.idle();
-  out.keytabAfter = personKeys.personKerberosState(NAME).keytab;
+  out.keytabAfter = stateOf(NAME);
+  out.bobVerified = (await credentials.verifyAsync('ksbob', PW,
+                                                   { via: 'test' })).ok;
+  await personKeys.idle();
+  out.bobAfterSupersede = stateOf('ksbob');
   out.supersededRows = audit.localEvents().filter(function (row) {
     return row.action === 'krb5.keytab.superseded';
   }).map(function (row) {
-    return { code: row.errorCode || '', detail: row.detail || null };
+    return { target: row.target, code: row.errorCode || '',
+             detail: row.detail || null };
   });
+
+  // S2: a mark written from a STALE copy of the entry must not carry the
+  // older keys back. The copy here is made stale by hand; the catch-up is
+  // what a cluster node does before the write, and here it brings the
+  // newer record back, as the change log would.
+  const newer = hooks.readPerson(NAME);
+  const newerKvno = JSON.parse(newer.info).kvno;
+  hooks.writePerson(NAME, keystore.seal(JSON.stringify(old), 'kerberos-keys'),
+                    JSON.stringify(Object.assign({}, JSON.parse(newer.info),
+                                                 { kvno: old.kvno })));
+  const barrier = require(R + '/cluster/cluster_barrier');
+  const catchUp = barrier.catchUp;
+  barrier.catchUp = function () {
+    hooks.writePerson(NAME, newer.keys, newer.info);
+    return Promise.resolve({ caughtUp: true });
+  };
+  try {
+    out.staleMark = await personKeys.recordKeytabExport(NAME, old.kvno,
+                                                        new Date());
+  } finally {
+    barrier.catchUp = catchUp;
+  }
+  out.afterStaleMark = { kvno: recordOf().kvno, fresh: newerKvno,
+                         mark: (JSON.parse(hooks.readPerson(NAME).info)
+                           .keytab || {}).kvno };
+
   const made2 = await personKeys.personKeytab(NAME, PW, { via: 'test' });
   out.reexportKvno = made2.kvno;
-  out.keytabReexported = personKeys.personKerberosState(NAME).keytab;
+  out.keytabReexported = stateOf(NAME);
   const upgraded = recordOf();
   out.newCounts = upgraded ? upgraded.iterations || null : null;
   out.newKvno = upgraded ? upgraded.kvno : null;
@@ -505,9 +588,30 @@ function productKdc(t, r) {
           'C10. and one derived at the default no longer does',
           JSON.stringify(r.newAsDefault));
   t.log.info('=== E. an exported keytab warns its holder ===');
-  t.check(r.keytabNone === null && r.keytabOther === null,
+  t.check(!!r.keytabBeforeBackfill &&
+          r.keytabBeforeBackfill.status === 'may-expire' &&
+          !!r.bobBeforeBackfill && r.bobBeforeBackfill.status === 'may-expire',
+          'E0. before the audit backfill a person below the count is warned ' +
+          'that a keytab may expire', JSON.stringify([r.keytabBeforeBackfill,
+                                                      r.bobBeforeBackfill]));
+  t.check(!!r.backfilled && r.backfilled.marked === 1 &&
+          !!r.backfillState && r.backfillState.complete === true &&
+          !!r.backfillAgain && r.backfillAgain.already === true,
+          'E0b. the backfill marks the person a 1.1.0 audit row names, once',
+          JSON.stringify([r.backfilled, r.backfillState, r.backfillAgain]));
+  t.check(!!r.bobAfterBackfill && r.bobAfterBackfill.status === 'will-expire' &&
+          r.bobAfterBackfill.exportedKvno !== null,
+          'E0c. a keytab exported on 1.1.0 is will-expire after the backfill',
+          JSON.stringify(r.bobAfterBackfill));
+  t.check(r.eveAfterHorizon === null && !!r.eveBeforeHorizon &&
+          r.eveBeforeHorizon.status === 'may-expire',
+          'E0d. no mark: no warning for keys derived after the audit ' +
+          'horizon, ' +
+          'may-expire for keys derived before it',
+          JSON.stringify([r.eveAfterHorizon, r.eveBeforeHorizon]));
+  t.check(r.keytabOther === null,
           'E1. a person who exported no keytab has no keytab warning',
-          JSON.stringify([r.keytabNone, r.keytabOther]));
+          JSON.stringify(r.keytabOther));
   t.check(r.exportOk && !!r.keytabBefore &&
           r.keytabBefore.status === 'will-expire' &&
           r.keytabBefore.exportedKvno === r.oldKvno,
@@ -518,10 +622,26 @@ function productKdc(t, r) {
           r.keytabAfter.currentKvno === r.newKvno,
           'E3. after it the keytab is out-of-date, naming both kvnos',
           JSON.stringify(r.keytabAfter));
-  t.check(r.supersededRows.length === 1 &&
-          r.supersededRows[0].code === 'STS-KRB-0265',
+  const rowsFor = function (who) {
+    return (r.supersededRows || []).filter(function (row) {
+      return String(row.target).indexOf(who + '@') === 0;
+    });
+  };
+  t.check(rowsFor('kscarol').length === 1 &&
+          rowsFor('kscarol')[0].code === 'STS-KRB-0265',
           'E4. one audit row krb5.keytab.superseded, STS-KRB-0265',
           JSON.stringify(r.supersededRows));
+  t.check(r.bobVerified && rowsFor('ksbob').length === 1 &&
+          !!r.bobAfterSupersede &&
+          r.bobAfterSupersede.status === 'out-of-date',
+          'E4b. the 1.1.0 export is superseded with its audit row, and is ' +
+          'out-of-date', JSON.stringify([rowsFor('ksbob'),
+                                         r.bobAfterSupersede]));
+  t.check(r.staleMark === true && !!r.afterStaleMark &&
+          r.afterStaleMark.kvno === r.afterStaleMark.fresh &&
+          r.afterStaleMark.mark === r.oldKvno,
+          'E4c. a mark written after the catch-up keeps the newer keys',
+          JSON.stringify(r.afterStaleMark));
   t.check(!!r.keytabReexported && r.keytabReexported.status === 'current' &&
           r.reexportKvno === r.newKvno,
           'E5. a new export clears the warning',

@@ -1029,5 +1029,6 @@
   "userKerberosSection.keytab": "ملف keytab المُصدَّر",
   "userKerberosSection.keytabCurrent": "kvno {kvno}، صُدِّر في {at}؛ ما زال يتيح تسجيل الدخول",
   "userKerberosSection.keytabWillExpire": "kvno {kvno}، صُدِّر في {at}؛ يتوقف عن العمل بعد تسجيل دخولهم التالي بكلمة المرور، الذي يشتق مفاتيحهم من جديد. يُصدِّرون ملفًا جديدًا بعد ذلك.",
-  "userKerberosSection.keytabOutOfDate": "قديم: يحمل kvno {kvno} والإصدار الحالي {current}، لذا لم يعد يتيح تسجيل الدخول. يُصدِّرون ملفًا جديدًا."
+  "userKerberosSection.keytabOutOfDate": "قديم: يحمل kvno {kvno} والإصدار الحالي {current}، لذا لم يعد يتيح تسجيل الدخول. يُصدِّرون ملفًا جديدًا.",
+  "userKerberosSection.keytabMayExpire": "غير معروف: أي ملف keytab صُدِّر قبل تسجيل عمليات التصدير سيتوقف عن العمل بعد تسجيل دخولهم التالي بكلمة المرور، الذي يشتق مفاتيحهم من جديد. يُصدِّرون ملفًا جديدًا بعد ذلك."
 }

@@ -4471,7 +4471,9 @@ class UsersPage {
             ? 'consoleUsers.userKerberosSection.keytabOutOfDate'
             : (kerberos.keytab.status === 'will-expire'
               ? 'consoleUsers.userKerberosSection.keytabWillExpire'
-              : 'consoleUsers.userKerberosSection.keytabCurrent'), {
+              : (kerberos.keytab.status === 'may-expire'
+                ? 'consoleUsers.userKerberosSection.keytabMayExpire'
+                : 'consoleUsers.userKerberosSection.keytabCurrent')), {
             kvno: String(kerberos.keytab.exportedKvno),
             current: String(kerberos.keytab.currentKvno),
             at: String(kerberos.keytab.exportedAt || '') }) +

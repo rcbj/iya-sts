@@ -4340,12 +4340,13 @@ const CODES = [
       'warning log line, once per key' },
   { code: 'STS-KEYS-0256',
     summary: 'A certificate registered to verify XML signatures (a service ' +
-      'provider\'s signing or metadata certificate, a federation ' +
-      'relationship\'s fedSigningCertificate, a stored certificate that ' +
-      'signs WS-Trust requests) has an RSA key smaller than ' +
+      'provider\'s signing or metadata certificate, an RFC 7522 issuer\'s ' +
+      'oauthSamlAssertionSigningCertificate, a federation relationship\'s ' +
+      'fedSigningCertificate) has an RSA key smaller than ' +
       'saml.xmlSignatureMinRsaBits and is not listed in ' +
-      'saml.xmlSignatureRsaExemptKeys, so every signature it made would be ' +
-      'refused (STS-KEYS-0255). Nothing was written (ASVS 5.0.0 11.2.3).',
+      'saml.xmlSignatureRsaExemptKeys (or grandfathered for that same ' +
+      'entry), so every signature it made would be refused ' +
+      '(STS-KEYS-0255). Nothing was written (ASVS 5.0.0 11.2.3).',
     spec: 'a refusal on the console and in the /admin-api answer, naming ' +
       'both settings and the key digest that exempts it' },
   { code: 'STS-KEYS-0257',
@@ -13637,6 +13638,15 @@ const CODES = [
       'job) could not be made: a directory read failed. Nothing was ' +
       'recorded, so those keys are refused until a later run records them.',
     spec: 'none (the job fails and runs again)' },
+  { code: 'STS-SAML-0124',
+    summary: 'A configured SAML metadata trust anchor ' +
+      '(saml2.metadataTrustAnchors, or the saml-metadata-signer ' +
+      'truststore) is not used: its key makes ' +
+      'no XML signature this service verifies, or is an RSA key under ' +
+      'saml.xmlSignatureMinRsaBits that is neither exempted nor ' +
+      'grandfathered. A document that only it could verify is refused. ' +
+      'Logged once per anchor per process.',
+    spec: 'none (a log line; the anchor is left out)' },
   { code: 'STS-WSTRUST-0001',
     summary: 'The RequestSecurityToken body is not well-formed XML (or is ' +
       'empty), so no operation could be read from it.',
@@ -16998,6 +17008,14 @@ const CODES = [
       'an administrator) exports a new one. Recorded on the audit row and ' +
       'logged once, when it happens.',
     spec: 'none (an audit row; the derivation succeeded)' },
+  { code: 'STS-KRB-0266',
+    summary: 'The one-time backfill of exported person keytabs from the ' +
+      'audit log (the krb5.keytab-export-backfill job) could not be made ' +
+      'in a realm: the audit rows or a person\'s key information could not ' +
+      'be read or written. Until it is made, a person whose keys are below ' +
+      'the wanted count is warned that a keytab they may have exported ' +
+      'will stop working.',
+    spec: 'none (the job fails and runs again)' },
   { code: 'STS-LDAP-0001',
     summary: 'An LDAP simple bind presented the reserved password this ' +
       'service refuses in every protocol.',

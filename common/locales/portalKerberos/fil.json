@@ -26,5 +26,6 @@
   "keytab": "Na-export na keytab",
   "keytabCurrent": "kvno {kvno}, ginawa noong {at}; nakakapag-sign in ka pa rin dito.",
   "keytabWillExpire": "kvno {kvno}, ginawa noong {at}. Hihinto sa paggana ang na-export mong keytab pagkatapos ng susunod mong pag-sign in gamit ang password mo, kapag muling hinango ang mga Kerberos key mo. Mag-export ng bago pagkatapos.",
-  "keytabOutOfDate": "Luma na ang keytab mo (kvno {kvno}, kasalukuyan {current}); hindi ka na nito naisa-sign in. Mag-export ng bago."
+  "keytabOutOfDate": "Luma na ang keytab mo (kvno {kvno}, kasalukuyan {current}); hindi ka na nito naisa-sign in. Mag-export ng bago.",
+  "keytabMayExpire": "Kung nag-export ka ng keytab bago nagsimulang magtala ng mga export ang serbisyong ito, hihinto ito pagkatapos ng susunod mong pag-sign in gamit ang password mo, kapag muling hinango ang mga Kerberos key mo. Mag-export ng bago pagkatapos."
 }

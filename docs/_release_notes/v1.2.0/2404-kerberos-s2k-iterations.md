@@ -25,7 +25,11 @@ only to open tickets already issued with it, for one ticket lifetime. So:
   after their next sign-in with their password, and afterwards that it is
   out of date (kvno N, current M). Exporting a new one from
   `/portal/kerberos` clears the warning. The re-derivation is recorded as
-  `krb5.keytab.superseded` (`STS-KRB-0265`).
+  `krb5.keytab.superseded` (`STS-KRB-0265`). Keytabs exported before 1.2.0
+  are found in the audit log (`krb5.keytab-export-backfill`); where the
+  audit log no longer reaches back to a person's last key derivation, the
+  person is told their keytab *may* stop working, so nobody who exported
+  one goes unwarned. A key is never derived back down to a lower count.
 * **A person who signs in only with Kerberos is never moved to the new
   count.** A Kerberos AS exchange does not carry the password, so nothing
   derives the key again. That person keeps the old count until their
