@@ -1661,6 +1661,17 @@ written by the SAME operation — a create asks it, is told no, and then adds to
 it — so a rebuild-on-write cache would rebuild once per create and leave the
 quadratic exactly where it was.
 
+**A WRITER OF ONE ENTRY NAMES IT (#2376).** `touchDirectory(dn)` moves only
+that entry's ancestors' clocks (`subtreeClocks()`) and journals only that
+DN; `touchDirectory()` with none moves every container's clock and makes the
+flush diff everything. The in-place credential and person writers a sign-in
+makes (`writeStoredPassword()`, `writeTotp()`, `writeHotp()`,
+`writeBackupCodes()`, `writeAppPasswords()` and their siblings, each writing
+one `stored` entry) passed none until #2376, so every sign-in invalidated the
+policy listing and the XACML revision cache (`xacml/CLAUDE.md`). A new
+writer of one entry passes its DN; a writer that touches several, or cannot
+say, passes none, which is slower and never stale.
+
 **AND A STALE ANSWER IS STILL IMPOSSIBLE, BY THE MECHANISM THAT WAS ALREADY
 THERE.** The cache carries the `directoryVersion` it is current for, and the
 section below is the reason that is enough: every writer in this service is

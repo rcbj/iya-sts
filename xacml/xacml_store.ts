@@ -1336,40 +1336,106 @@ class XacmlStore {
 
   /**
    * Numbers every change of the ambient realm's repository not yet numbered
-   * (#2352), queued behind any reconcile of the realm already running in
-   * this process, and resolves `{ revision, settled }`. `settled` is false
-   * when the revision could not be made to describe the repository —
-   * another process held the change past REVISION_WAIT_MS, or the counter
-   * could not be asked (STS-XACML-0349) — and an answer must then not carry
+   * (#2352) and resolves `{ revision, settled }`. `settled` is false when
+   * the revision could not be made to describe the repository — another
+   * process holds the change, or the counter could not be asked and a
+   * change is pending (STS-XACML-0349) — and an answer must then not carry
    * `revision` with this content. Never rejects. A poll that changes
    * nothing resolves at once, with no store round trip.
    *
+   * **ONE FLIGHT PER REALM (#2376).** Every caller while a reconcile of the
+   * realm runs shares it, rather than queueing one more behind it: under a
+   * dead claim holder a queue made every pull in the process wait out every
+   * pull before it. The flight runs again, at most FLIGHT_ROUNDS times, while
+   * something it did not number is pending — a write made while it ran.
+   *
+   * **A CALLER MAY BOUND ITS OWN WAIT** (`waitMs`): past it the call resolves
+   * unsettled at once and the flight goes on in the background — the claim
+   * takeover included — for the next caller to find finished.
+   *
+   * @param waitMs - the longest this caller waits; none waits for the flight
    * @returns the revision and whether it describes the repository
    */
-  settle(): Promise<{ revision: number; settled: boolean }> {
-    const self = this;
-    const { log, errorCodes } = this.deps;
+  settle(waitMs?: number): Promise<{ revision: number; settled: boolean }> {
+    const { log } = this.deps;
     log.debug('Entering XacmlStore.settle().');
     const realmId = realms.currentId();
-    const running = reconciling.get(realmId);
-    const state = this.revisionState();
-    if (!running && !state.pending &&
-        (!state.key || checkedAt.get(realmId) === state.key)) {
-      log.debug('Leaving XacmlStore.settle(). Nothing to number.');
-      return Promise.resolve({ revision: state.revision, settled: true });
+    let flight = reconciling.get(realmId);
+    if (!flight) {
+      const state = this.revisionState();
+      if (!state.pending &&
+          (!state.key || checkedAt.get(realmId) === state.key)) {
+        log.debug('Leaving XacmlStore.settle(). Nothing to number.');
+        return Promise.resolve({ revision: state.revision, settled: true });
+      }
+      flight = this.startFlight(realmId);
     }
-    const queued = (running || Promise.resolve(null)).then(function () {
+    if (!(Number(waitMs) > 0)) {
+      log.debug('Leaving XacmlStore.settle(). Joined the flight.');
+      return flight;
+    }
+    const self = this;
+    log.debug('Leaving XacmlStore.settle(). Joined the flight, bounded.');
+    return new Promise(function (resolve) {
+      // A per-request bound on one wait, cleared when the flight lands: not
+      // periodic work (`tests/no_periodic_timers.js`).
+      const timer = setTimeout(function () {
+        realms.run(realmId, function () {
+          resolve({ revision: self.revisionState().revision,
+                    settled: false });
+        });
+      }, Number(waitMs));
+      if (timer && typeof timer.unref === 'function') {
+        timer.unref();
+      }
+      flight.then(function (settled) {
+        clearTimeout(timer);
+        resolve(settled);
+      });
+    });
+  }
+
+  /**
+   * `settle()` with the wait an answer may spend, REQUEST_WAIT_MS (#2376).
+   *
+   * @returns the revision and whether it describes the repository
+   */
+  settleForAnswer(): Promise<{ revision: number; settled: boolean }> {
+    const { log } = this.deps;
+    log.debug('Entering XacmlStore.settleForAnswer().');
+    log.debug('Leaving XacmlStore.settleForAnswer().');
+    return this.settle(REQUEST_WAIT_MS);
+  }
+
+  // The one flight of a realm: rounds of `reconcileNow()` while something is
+  // pending that the last round did not number, then the answer.
+  private startFlight(realmId: string):
+      Promise<{ revision: number; settled: boolean }> {
+    const self = this;
+    const { log, errorCodes } = this.deps;
+    log.debug('Entering XacmlStore.startFlight(). realm=' + realmId);
+    let rounds = 0;
+    const round = function (): Promise<boolean> {
+      rounds += 1;
       return realms.run(realmId, function () {
         return self.reconcileNow(realmId);
+      }).then(function (done: boolean) {
+        const again = done !== false && rounds < FLIGHT_ROUNDS &&
+          realms.run(realmId, function () {
+            return self.revisionState().pending;
+          });
+        return again ? round() : done;
       });
-    }).then(null, function (e) {
-      log.debug('Caught in XacmlStore.settle(): ' + ((e && e.message) || e));
+    };
+    const flight = round().then(null, function (e) {
+      log.debug('Caught in XacmlStore.startFlight(): ' +
+                ((e && e.message) || e));
       log.warn(errorCodes.tag('STS-XACML-0349') + 'xacml: the policy ' +
                'repository\'s revisions could not be reconciled: ' +
                ((e && e.message) || e));
       return false;
     }).then(function (done) {
-      if (reconciling.get(realmId) === queued) {
+      if (reconciling.get(realmId) === flight) {
         reconciling.delete(realmId);
       }
       return realms.run(realmId, function () {
@@ -1378,14 +1444,15 @@ class XacmlStore {
                  settled: done !== false && !now.pending };
       });
     });
-    reconciling.set(realmId, queued);
-    log.debug('Leaving XacmlStore.settle(). Queued.');
-    return queued;
+    reconciling.set(realmId, flight);
+    log.debug('Leaving XacmlStore.startFlight().');
+    return flight;
   }
 
   // THE COUNTER'S HIGH-WATER MARK, read once per move of the realm's clock:
   // what a recorded revision is checked against for a rollback or a forgery.
   private checkHighWater(realmId: string): Promise<boolean> {
+    const self = this;
     const { log, errorCodes } = this.deps;
     log.debug('Entering XacmlStore.checkHighWater(). realm=' + realmId);
     const key = this.revisionState().key;
@@ -1399,11 +1466,22 @@ class XacmlStore {
     return counters.highest({ scope: REVISION_SCOPE, key: 'repository',
                               realm: realmId }).then(function (read: any) {
       if (!read || !read.ok) {
+        // A STORE OUTAGE IS NOT A POLICY CHANGE (#2376). The clock moves
+        // for many reasons; when nothing in ou=policies is pending and a
+        // mark was read here before, the state it was read for still
+        // stands, and is served. The next move of the clock asks again.
+        // With a change pending, or no mark ever read, nothing can be
+        // promised, and the answer is unsettled.
+        const state = self.revisionState();
+        const served = !state.pending && checkedAt.has(realmId);
         log.warn(errorCodes.tag('STS-XACML-0349') + 'xacml: the policy ' +
-                 'revision counter could not be read, so a rollback of ' +
-                 'ou=policies could not be ruled out: ' +
-                 ((read && read.why) || 'no answer'));
-        return false;
+                 'revision counter could not be read (' +
+                 ((read && read.why) || 'no answer') + '); ' +
+                 (served ? 'no policy change is pending, so the revision ' +
+                           'recorded is served.'
+                         : 'a rollback of ou=policies could not be ruled ' +
+                           'out, so the answer is unsettled.'));
+        return served;
       }
       noteHighWater(realmId, Number(read.highest) || 0);
       checkedAt.set(realmId, key);
@@ -1593,8 +1671,21 @@ const REVISION_POLL_MS = 100;
 // Set while `seed()` writes (#2352): the seed starts no reconcile.
 let seeding = false;
 
-// The reconcile running in this process, per realm (#2352): a queue, so two
-// in one process never take two numbers for one change.
+// HOW LONG AN ANSWER WAITS FOR THE REVISIONS (#2376): three seconds. A
+// claim holder's stamp reaches another process in one change-log pull — a
+// NOTIFY on PostgreSQL (tens of milliseconds), a poll every second on MariaDB
+// — so three seconds covers the slowest ordinary arrival with margin, and is
+// well inside a PEP's own pull timeout and its fifteen-second interval. Past
+// it the pull is 503 with Retry-After and the flight finishes in the
+// background, rather than holding the request for a dead holder's thirty.
+const REQUEST_WAIT_MS = 3000;
+
+// How many rounds one flight runs while something it did not number is
+// still pending (a write made during it); the next read starts another.
+const FLIGHT_ROUNDS = 3;
+
+// The ONE reconcile flight of a realm in this process (#2352, #2376): every
+// caller during it shares it.
 const reconciling: Map<string, Promise<any>> = new Map();
 
 // THE STATE, CACHED PER REALM on the directory's clock and the counter's
@@ -1686,6 +1777,7 @@ export = {
   revisionState: slot.forward('revisionState'),
   settleRevisions: slot.forward('settleRevisions'),
   settle: slot.forward('settle'),
+  settleForAnswer: slot.forward('settleForAnswer'),
   contentDigestOf: slot.forward('contentDigestOf'),
   repository: slot.forward('repository'),
   write: slot.forward('write'),
