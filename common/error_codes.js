@@ -4320,7 +4320,7 @@ const CODES = [
       'needed it fails as a signing failure.',
     spec: 'an error log line; the signing fails as it would for any ' +
       'unusable key' },
-  { code: 'STS-KEYS-0254',
+  { code: 'STS-KEYS-0258',
     summary: 'A caller asked the shared JWT verifier (`verifyJws()` or ' +
       '`verifyJwsAsync()`) to verify a token without naming the algorithms ' +
       'it accepts. Nothing was verified: the list may never come from the ' +

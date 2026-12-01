@@ -4954,7 +4954,7 @@ function verifyJws(token, key, opts) {
   const listProblem = algorithmListProblem(options.algorithms);
   if (listProblem) {
     log.debug('Leaving verifyJws(). ' + listProblem);
-    throw errorCodes.mark(new Error(listProblem), 'STS-KEYS-0254');
+    throw errorCodes.mark(new Error(listProblem), 'STS-KEYS-0258');
   }
   // THE TWO ALGORITHMS `jsonwebtoken` CANNOT VERIFY GO THE OTHER WAY, and they
   // are held to the same claim rules — see checkJwtClaims(). This keeps ONE
@@ -5050,7 +5050,7 @@ function verifyJwsAsync(token, key, opts) {
   if (listProblem) {
     log.debug('Leaving verifyJwsAsync(). ' + listProblem);
     return Promise.reject(errorCodes.mark(new Error(listProblem),
-                                          'STS-KEYS-0254'));
+                                          'STS-KEYS-0258'));
   }
   let peeked = null;
   try {

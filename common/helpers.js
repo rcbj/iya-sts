@@ -5995,7 +5995,7 @@ function ownVerifyOptions(header, opts) {
   // holds a key of that algorithm, which is what decides the candidates. A
   // token naming any other is tried against the realm's RSA certificates,
   // under RS256 — the list `verifyJws()` used to supply itself when given
-  // none, and which it now refuses to supply (STS-KEYS-0254).
+  // none, and which it now refuses to supply (STS-KEYS-0258).
   if (out.algorithms === undefined) {
     out.algorithms = header && header.alg &&
         ownCandidatesFor(String(header.alg)).length

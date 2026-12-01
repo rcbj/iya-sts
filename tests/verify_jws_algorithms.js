@@ -16,7 +16,7 @@
 // "verify a JWT" took its list from the token for two families of algorithm.
 //
 // What is held: each branch, sync and async, refuses a call naming no list
-// with STS-KEYS-0254 even for a token that WOULD verify; a list of the wrong
+// with STS-KEYS-0258 even for a token that WOULD verify; a list of the wrong
 // shape is refused the same way; a token whose alg is not in the caller's
 // list is refused; the same token verifies once its alg is named; and
 // `helpers.verifyOwnJws()` — whose callers name no list — still verifies the
@@ -52,7 +52,7 @@ module.exports = {
       }
     };
     const isListRefusal = function (e) {
-      return !!e && errorCodes.codeOf(e) === 'STS-KEYS-0254' &&
+      return !!e && errorCodes.codeOf(e) === 'STS-KEYS-0258' &&
         /must name the acceptable algorithms/.test(e.message);
     };
 
