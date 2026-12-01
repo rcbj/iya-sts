@@ -5308,8 +5308,8 @@
     "text": "Zeitlimit für den Abruf von request_uri (ms)"
   },
   "oauth2.requestUriTimeoutMs|description": {
-    "en": "531a29aadff6926f",
-    "text": "Wie lange der Autorisierungsendpunkt auf die Antwort einer registrierten request_uri wartet (RFC 9101 Abschnitt 5.2), bevor er die Anfrage mit invalid_request_uri ablehnt. Ein Browser wartet darauf, deshalb ist es kurz; Abschnitt 10.4 verlangt ein Zeitlimit namentlich."
+    "en": "3bde46bf931f3aca",
+    "text": "Wie lange der Autorisierungsendpunkt auf eine registrierte request_uri (RFC 9101 Abschnitt 5.2) wartet, bevor er die Anfrage mit invalid_request_uri ablehnt. Die Frist begrenzt den gesamten Abruf, vom Warten auf eine Verbindung über den Handshake bis zum letzten Byte der Antwort, ebenso jede Pause, während die Antwort eintrifft. Ein Browser wartet darauf, deshalb ist sie kurz; Abschnitt 10.4 verlangt ausdrücklich eine Zeitbegrenzung."
   },
   "oauth2.requestUriMaxBytes|label": {
     "en": "2f2a526c7179c33b",

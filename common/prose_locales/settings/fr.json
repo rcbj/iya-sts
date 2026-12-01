@@ -5308,8 +5308,8 @@
     "text": "Délai d’expiration de la récupération de request_uri (ms)"
   },
   "oauth2.requestUriTimeoutMs|description": {
-    "en": "531a29aadff6926f",
-    "text": "Durée pendant laquelle le point de terminaison d’autorisation attend la réponse d’une request_uri enregistrée (RFC 9101 section 5.2) avant de refuser la requête avec invalid_request_uri. Un navigateur attend : c’est pourquoi ce délai est court ; la section 10.4 demande expressément un délai d’expiration."
+    "en": "3bde46bf931f3aca",
+    "text": "Durée pendant laquelle le point de terminaison d’autorisation attend une request_uri enregistrée (RFC 9101 section 5.2) avant de refuser la requête avec invalid_request_uri. Elle borne toute la récupération, de l’attente d’une connexion à la poignée de main et jusqu’au dernier octet de la réponse, ainsi que toute pause pendant l’arrivée de la réponse. Un navigateur attend : c’est pourquoi ce délai est court ; la section 10.4 demande expressément un délai d’expiration."
   },
   "oauth2.requestUriMaxBytes|label": {
     "en": "2f2a526c7179c33b",
