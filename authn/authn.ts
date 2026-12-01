@@ -771,6 +771,13 @@ const pendingMfa = realms.map({ persist: 'authn.pendingMfa', retain: 'age',
 // bytes) and security keys holding a non-resident credential (64) produce —
 // and the HMAC key used only where no keyed-digest key is held, drawn once
 // per process.
+//
+// THE DRAW IS A KEYED DIGEST, NOT A RANDOM VALUE: a decoy must be the same
+// for one name every time it is asked (a decoy that changed per attempt
+// would tell a name holding no passkey from one that does), so node's
+// CSPRNG cannot be used for it. The index is the digest byte MASKED by the
+// list's length less one, which is uniform because the length is a power of
+// two that divides 256: a member added here must keep it one (2, 4, 8 ...).
 const DECOY_ID_LENGTHS = [16, 20, 32, 64];
 let decoyProcessKey: Buffer | null = null;
 // A hash of a recovery code nobody holds, for `recoveryCodeCost()`.
@@ -17828,7 +17835,8 @@ class Authn {
                   seed[0] % 4 === 0 ? 2 : 1;
     const out: Array<{ credentialId: string }> = [];
     for (let i = 0; i < count; i += 1) {
-      const length = DECOY_ID_LENGTHS[seed[1 + i] % DECOY_ID_LENGTHS.length];
+      const length = DECOY_ID_LENGTHS[seed[1 + i] &
+                                      (DECOY_ID_LENGTHS.length - 1)];
       const parts: Buffer[] = [];
       let have = 0;
       for (let j = 0; have < length; j += 1) {

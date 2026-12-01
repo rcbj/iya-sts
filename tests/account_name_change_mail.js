@@ -18,11 +18,16 @@
 //      the old and the new name, for the person under the new name.
 //   2. A rename keeping the old uid is told too (`added`).
 //   3. A modify of anything else, and a modify that only ADDS a uid (a
-//      sign-in folding a name onto an entry), tell nothing of a username.
+//      sign-in folding a name onto an entry), tell nothing of a username;
+//      a uid only REMOVED is labelled with the name alone. A rename by the
+//      person — the actor their former username or DN — is by them; by
+//      anybody else, by an administrator.
 //   4. `set-pseudonyms` adding and removing a sign-in name: one
 //      `sign-in-names` line each, naming no name.
-//   5. Through the real channel: the notice is queued to the address the
-//      entry holds after the rename, and nothing at all with no transport.
+//   5. Through the real channel, on a capturing transport the test sets:
+//      the notice is queued to the address the entry holds after the
+//      rename, captured, and names the old and new name; and nothing at
+//      all with no transport.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -128,9 +133,58 @@ function childMain() {
         changes: [{ operation: 'delete', modification: {
           type: 'uid', values: ['nc-another'] } }] });
       lines = tell('username');
-      note(lines.length === 1 && lines[0].change === 'removed',
-           '3a. a uid taken away by a modify is told (removed)',
+      note(lines.length === 1 && lines[0].change === 'removed' &&
+           lines[0].label === 'nc-another',
+           '3a. a uid taken away by a modify is told (removed), the label ' +
+           'the name alone with no arrow', JSON.stringify(told));
+
+      // 3b. A person who renames themselves is told it was them: the actor
+      // is their former bare username (a door that names its writer so; no
+      // LDAP operation does, so the notice is asked directly), or the DN
+      // they bound with (3c, over the operation).
+      const robEntry = ldap.entries.get(ldap.normalizeDn(robDn));
+      const snapshot = JSON.parse(JSON.stringify(robEntry.attributes));
+      const renamedTo = Object.assign({}, snapshot, { uid: ['nc-rob-new'] });
+      told.length = 0;
+      ldap.noteCredentialAttributes(robDn.replace(/^uid=nc-rob,/,
+                                                  'uid=nc-rob-new,'),
+        snapshot, renamedTo,
+        { renamed: true, oldDn: robDn, actor: 'nc-rob' });
+      lines = tell('username');
+      note(lines.length === 1 && lines[0].by === 'user',
+           '3b. a rename by the person, named by their former username, is ' +
+           'by you', JSON.stringify(told));
+      told.length = 0;
+      ldap.performOperation('modifyDN', {
+        dn: robDn, boundDn: '', channel: 'ldaps', newRdn: 'uid=nc-self',
+        newSuperior: '', deleteOldRdn: true });
+      const selfDn = ldap.objectFor('nc-self').entry.dn;
+      // Over LDAP the writer is the DN the connection bound as, which is
+      // the entry's DN before the rename.
+      told.length = 0;
+      ldap.performOperation('modifyDN', {
+        dn: selfDn, boundDn: selfDn, channel: 'ldaps', newRdn: 'uid=nc-rob',
+        newSuperior: '', deleteOldRdn: true });
+      lines = tell('username');
+      note(lines.length === 1 && lines[0].by === 'user',
+           '3c. and by the DN they had before the rename',
            JSON.stringify(told));
+      told.length = 0;
+      ldap.performOperation('modifyDN', {
+        dn: ldap.objectFor('nc-rob').entry.dn,
+        boundDn: 'uid=nc-somebody-else,' + ldap.usersDn(),
+        channel: 'ldaps', newRdn: 'uid=nc-rob2', newSuperior: '',
+        deleteOldRdn: true });
+      lines = tell('username');
+      note(lines.length === 1 && lines[0].by === 'admin',
+           '3d. a rename by anybody else (bound as another DN) is by an ' +
+           'administrator',
+           JSON.stringify(told));
+      told.length = 0;
+      ldap.performOperation('modifyDN', {
+        dn: ldap.objectFor('nc-rob2').entry.dn, boundDn: '',
+        channel: 'ldaps', newRdn: 'uid=nc-rob', newSuperior: '',
+        deleteOldRdn: true });
 
       // 4. set-pseudonyms, through the directory function it calls.
       told.length = 0;
@@ -150,41 +204,39 @@ function childMain() {
            lines[0].change === 'removed',
            '4a. and removing it is one more, removed', JSON.stringify(told));
 
-      // 5. The real channel.
+      // 5. The real channel, on a capturing transport this test sets, so
+      // it can always check: the row queued, delivered to the capture by
+      // an attempt made here (the mail.deliver job does not run in this
+      // process), and its body read back.
       config.setOverride('mail.securityNotices', 'true');
+      config.setOverride('mail.transport', 'capture');
       try {
+        const available = mail.available();
+        note(available, '5. the capturing transport is available');
         ldap.performOperation('modifyDN', {
           dn: robDn, boundDn: '', channel: 'ldaps', newRdn: 'uid=nc-roberta',
           newSuperior: '', deleteOldRdn: true });
-        const available = mail.available();
-        let ours = [];
-        let text = '';
-        // A captured message's body is shown once the channel has delivered
-        // it to the capture, which is after the queue and needs the
-        // delivery's claim: wait a little for it, and hold the body to the
-        // line only where it was delivered. The queued row is the claim.
-        for (let i = 0; i < 20 && !text; i++) {
-          await new Promise(function (resolve) {
-            setTimeout(resolve, 50);
-          });
-          ours = mail.list().filter(function (row) {
-            return row.template === 'credential-changed' &&
-                   row.username === 'nc-roberta';
-          });
-          text = ours.length
-            ? String((mail.message(ours[0].id) || {}).text || '') : '';
+        const ours = mail.list().filter(function (row) {
+          return row.template === 'credential-changed' &&
+                 row.username === 'nc-roberta';
+        });
+        let outcome = '';
+        if (ours.length === 1) {
+          outcome = await mail.attempt(ours[0].realm ||
+                                       realms.currentId(), ours[0].id);
         }
-        note(!available || (ours.length >= 1 &&
+        const shown = ours.length === 1 ? mail.message(ours[0].id) : null;
+        const text = String((shown && shown.text) || '');
+        note(ours.length === 1 &&
              String(ours[0].to).indexOf('nc-person@example.com') >= 0 &&
-             (!text || (/username/.test(text) &&
-                        /nc-rob → nc-roberta/.test(text)))),
-             '5. through the real channel, the notice goes to the address ' +
-             'the entry holds after the rename (transport ' +
-             (available ? 'available' : 'not available') + ')',
+             outcome === 'captured' && /username/.test(text) &&
+             /nc-rob \u2192 nc-roberta/.test(text),
+             '5a. the notice is queued to the address the entry holds ' +
+             'after the rename, captured, and names the old and new name',
              JSON.stringify(ours.map(function (row) {
                return { to: row.to, username: row.username,
                         state: row.state };
-             })) + ' ' + text.slice(0, 300));
+             })) + ' ' + outcome + ' ' + text.slice(0, 300));
         // No transport: nothing queued.
         const realAvailable = mail.available;
         mail.available = function () {
@@ -200,9 +252,10 @@ function childMain() {
           mail.available = realAvailable;
         }
         note(mail.list().length === queued,
-             '5a. with no transport nothing is queued',
+             '5b. with no transport nothing is queued',
              queued + ' then ' + mail.list().length);
       } finally {
+        config.clearOverride('mail.transport');
         config.clearOverride('mail.securityNotices');
       }
     });
