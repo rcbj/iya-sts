@@ -23008,7 +23008,8 @@ const CODES = [
       'emitted a value that is not token68.',
     spec: '' },
   { code: 'STS-GNAP-0321',
-    summary: 'The biscuit WASM library could not be loaded.',
+    summary: 'The biscuit engine (the native addon common/crypto_impl/' +
+      'biscuit/ builds, #2413) could not be loaded.',
     spec: 'HTTP 401 invalid_token at a resource server; at issuance the ' +
       'token is left out' },
   { code: 'STS-GNAP-0322',

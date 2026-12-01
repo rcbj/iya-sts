@@ -13,7 +13,6 @@
     "coverage": "./run-coverage.sh"
   },
   "dependencies": {
-    "@biscuit-auth/biscuit-wasm": "^0.6.0",
     "@dagrejs/dagre": "^3.1.1",
     "@digitalbazaar/bbs-signatures": "^3.1.0",
     "@digitalbazaar/ed25519-signature-2020": "^5.4.0",

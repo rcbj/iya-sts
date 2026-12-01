@@ -105,7 +105,7 @@ All five formats RFC 9767 registers are minted and verified.
 | `jwt-signed` | a JWT whose protected header carries `typ` `gnap-at+jwt`, signed with the realm key | `/oauth2/jwks`, and refuse any other header `typ` (see below) |
 | `jwt-encrypted` | that JWT inside a JWE | to the resource server's own `gnapJweKey` (RSA-OAEP-256 or ECDH-ES+A256KW), else `dir` A256GCM that only introspection can open |
 | `macaroon` | the libmacaroons V2 binary format, HMAC-SHA256 computed by node's OpenSSL, first-party caveats only | the root key written onto the resource server's application entry as `gnapMacaroonKey`, with any libmacaroons implementation |
-| `biscuit` | Ed25519, Datalog facts and checks | the root public key in `/gnap/keys` |
+| `biscuit` | Biscuit v3, Ed25519, Datalog facts and checks | the root public key in `/gnap/keys` |
 | `zcap` | a ZCAP-LD capability with a Data Integrity `eddsa-jcs-2022` proof (see [below](#zcap-proof-suites)) | the controller document at `/gnap/zcap/controller` |
 
 Which format a token gets is decided in this order: a registered resource set
@@ -993,9 +993,13 @@ changed — the console page, or `POST /admin-api/config/set`.
 * **All five RFC 9767 token formats, and nothing fetched to verify them.** The
   two JWT formats go through the same JOSE code as every other token; a
   macaroon's HMAC-SHA256 chain is computed by node's OpenSSL (1.2.0), and
-  biscuits and ZCAP-LD capabilities go through libraries. The JSON-LD contexts a
-  ZCAP needs are vendored, and a biscuit's Datalog is evaluated with limits,
-  because Datalog carried in a token is code its holder wrote.
+  ZCAP-LD capabilities go through libraries. The JSON-LD contexts a ZCAP
+  needs are vendored. Biscuits run on this service's own Biscuit v3
+  engine, written in C, whose signatures are OpenSSL's (the same library as
+  every other signature here); a biscuit's Datalog is evaluated with a limit
+  on facts, iterations and time, because Datalog carried in a token is code
+  its holder wrote. Any Biscuit v3 implementation reads the tokens it mints,
+  and it reads theirs.
 * **Every body is held to a JSON Schema before the RFC's own rules.** Types,
   bounds, URI formats and control characters are refused first, and what RFC
   9635 or RFC 9767 requires is checked after, so a refusal names the section

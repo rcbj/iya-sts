@@ -30,7 +30,7 @@
 # THE BISCUIT ENGINE IS BUILT HARDENED (#2413): -Wall -Wextra -Werror, the
 # stack protector, _FORTIFY_SOURCE=2, -Wformat=2, -Wshadow, -Wconversion.
 # Its tests build it again under AddressSanitizer and UBSan, with its
-# fuzzers (tests/tools/biscuit-native-check.sh), in the tests image only.
+# fuzzers (tests/biscuit_native_sanitized.js), in the tests image only.
 set -euo pipefail
 cd "$(dirname "$0")"
 
