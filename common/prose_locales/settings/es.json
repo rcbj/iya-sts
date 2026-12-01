@@ -5300,8 +5300,8 @@
     "text": "Tiempo de espera de obtención de request_uri (ms)"
   },
   "oauth2.requestUriTimeoutMs|description": {
-    "en": "531a29aadff6926f",
-    "text": "Cuánto espera el endpoint de autorización a que responda un request_uri registrado (RFC 9101 sección 5.2) antes de rechazar la solicitud con invalid_request_uri. Hay un navegador esperando, por eso es corto; la sección 10.4 pide expresamente un tiempo de espera."
+    "en": "3bde46bf931f3aca",
+    "text": "Cuánto espera el endpoint de autorización a una request_uri registrada (RFC 9101 sección 5.2) antes de rechazar la solicitud con invalid_request_uri. Limita toda la obtención, desde la espera de una conexión y el handshake hasta el último byte de la respuesta, así como cualquier pausa mientras llega la respuesta. Un navegador está esperando, por eso es breve; la sección 10.4 pide expresamente un tiempo de espera."
   },
   "oauth2.requestUriMaxBytes|label": {
     "en": "2f2a526c7179c33b",

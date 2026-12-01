@@ -5300,8 +5300,8 @@
     "text": "request_uri 擷取逾時（毫秒）"
   },
   "oauth2.requestUriTimeoutMs|description": {
-    "en": "531a29aadff6926f",
-    "text": "授權端點等待已註冊的 request_uri（RFC 9101 section 5.2）回應多久，之後即以 invalid_request_uri 拒絕要求。有瀏覽器在等待，所以設得很短；section 10.4 明確要求設定逾時。"
+    "en": "3bde46bf931f3aca",
+    "text": "授權端點等待已註冊的 request_uri（RFC 9101 第 5.2 節）的時長，逾時後以 invalid_request_uri 拒絕請求。它限制整個取得過程，從等待連線、交握直到回應的最後一個位元組，也包括回應抵達期間的任何停頓。有瀏覽器在等待，因此時間較短；第 10.4 節明確要求設定逾時。"
   },
   "oauth2.requestUriMaxBytes|label": {
     "en": "2f2a526c7179c33b",

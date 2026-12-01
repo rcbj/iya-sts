@@ -26383,6 +26383,36 @@ const CODES = [
       'nothing else: the change itself stands, and the PEP converges on its ' +
       'fallback poll.',
     spec: 'none (a log line)' },
+  { code: 'STS-XACML-0349',
+    summary: 'A change to the XACML policy repository could not be given ' +
+      'its revision (#2352): the shared counter or the claim that decides ' +
+      'which process numbers the change could not be asked, or the ' +
+      'counter lost every race for the next number. Logged and nothing ' +
+      'else: the change itself stands, the answer reports the revision ' +
+      'the directory records, and the next reconcile — the next policy ' +
+      'write, or the next pull or listing — numbers it.',
+    spec: 'none (a log line)' },
+  { code: 'STS-XACML-0350',
+    summary: 'The embedded directory refused a revision stamp on a policy ' +
+      'entry or on the ou=policies container (#2352). Logged; the next ' +
+      'reconcile assigns the change a revision again, higher than the one ' +
+      'refused, so no revision is ever reused.',
+    spec: 'none (a log line)' },
+  { code: 'STS-XACML-0351',
+    summary: 'A policy pull or GET /xacml/policies failed after the ' +
+      'repository\'s revisions were settled (#2352), so it was answered ' +
+      '500 server_error rather than left unanswered. The cause is in the ' +
+      'same line; nothing was written.',
+    spec: 'none (HTTP 500)' },
+  { code: 'STS-XACML-0352',
+    summary: 'A policy pull or GET /xacml/policies was answered 503 ' +
+      'temporarily_unavailable with Retry-After because the repository\'s ' +
+      'revision could not be settled (#2352): another process held the ' +
+      'change being numbered for longer than its claim and a margin without ' +
+      'its stamp arriving here, or the revision counter could not be asked ' +
+      '(STS-XACML-0349 beside it). A revision is never answered with content ' +
+      'it does not describe; the PEP polls again.',
+    spec: 'none (HTTP 503)' },
   // ===== XPEP ==============================================================
   { code: 'STS-XPEP-0001',
     summary: 'The error-code registry could not be loaded from ./error_codes ' +

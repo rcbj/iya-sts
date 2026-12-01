@@ -1508,7 +1508,10 @@ would be a second person answering to somebody else's subject. `locateEntry()` l
 **`deleteOldRdn` IS HONOURED SINCE THE SAME DAY** (RFC 4511 section 4.9), on the socket
 and through a dispatched operation (`operationRequest()` carries it). It was ignored, so
 renaming `uid=alice` to `uid=alicia` left `uid: alice` resolving to the renamed person. A
-rename of a person also calls `noteAccountChange('updated', …)` now.
+rename of a person also calls `noteAccountChange('updated', …)` now, with
+`{ renamed: true }` since 2026-11-30, so the person is mailed the
+`credential-changed` notice (`common/CLAUDE.md`, the mail uses; ASVS 5.0.0
+6.3.7).
 
 **SCIM's four entry points take either an id or a DN**: `readPerson()`,
 `readGroupEntry()`, `deletePerson()` and `deleteGroupEntry()` begin with

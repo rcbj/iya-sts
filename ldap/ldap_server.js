@@ -11564,7 +11564,12 @@ if (typeof serviceAccounts.setDirectory === 'function') {
 if (typeof xacmlStore.setDirectory === 'function') {
   xacmlStore.setDirectory({ allPolicies: allPolicies,
                             writePolicy: writePolicy,
-                            deletePolicy: deletePolicy });
+                            deletePolicy: deletePolicy,
+                            // #2352: the revision stamps.
+                            stampPolicy: stampPolicy,
+                            policyRepository: policyRepository,
+                            stampPolicyRepository: stampPolicyRepository,
+                            policyGeneration: policyGeneration });
   // THE SEEDED POLICY IS WRITTEN HERE AND NOT IN seed() ABOVE, and the reason
   // is an ordering that cost a boot: `seed()` runs at require time, and the
   // slot it needs is filled by the line above it — so a seed written up there
@@ -23231,7 +23236,11 @@ server.modifyDN('', function (req, res, next) {
     if (nameBefore && nameAfter && nameBefore !== nameAfter) {
       stats.renameIdentity(nameBefore, nameAfter);
     }
-    noteAccountChange('updated', stored.dn, before, attributeSnapshot(stored));
+    // `renamed`: the person is told their sign-in name moved (ASVS 5.0.0
+    // 6.3.7, `noteCredentialAttributes()`), at the entry's address after
+    // the rename, even where the old `uid` was kept beside the new one.
+    noteAccountChange('updated', stored.dn, before, attributeSnapshot(stored),
+                      { renamed: true });
   } else if (groupRuleFor(stored)) {
     // A group renamed: every member's claim names it by the name that moved.
     noteMembershipChange(stored.dn, before, stored.attributes,
@@ -25359,6 +25368,109 @@ function writePolicy(name, attributes) {
   log.debug('Leaving writePolicy(). The entry was ' +
             (existing ? 'updated.' : 'created.'));
   return true;
+}
+
+// ---------------------------------------------------------------------------
+// THE REVISION STAMPS (#2352). `xacml_store.ts` assigns a policy its
+// revision, and the repository its own, AFTER the change they describe —
+// the number comes from a counter every node shares, which is asynchronous,
+// and the write that made the change is not. So the stamp is a write of its
+// own: the entry as it is held, with the revision attributes set over it.
+//
+// **NOT `writePolicy()`**, for two reasons. That door is the author's: it
+// audits an `entry.update` and the store's own write path tells the change
+// observer, and a stamp is neither — it is the service writing down which
+// change it saw, and a row per stamp would double the audit trail of every
+// policy edit. And it REPLACES the entry from what the caller hands it,
+// where a stamp must keep everything an author put there. The timestamps are
+// kept too: `modifyTimestamp` says when somebody changed the policy, which a
+// stamp does not.
+// ---------------------------------------------------------------------------
+function stampEntry(stored, extra) {
+  log.debug('Entering stampEntry(). dn=' + stored.dn);
+  const attributes = {};
+  Object.keys(stored.attributes).forEach(function (name) {
+    attributes[name] = stored.attributes[name].slice(0);
+  });
+  Object.keys(extra || {}).forEach(function (name) {
+    const key = String(name).toLowerCase();
+    if (extra[name] === null || extra[name] === undefined) {
+      delete attributes[key];
+    } else {
+      attributes[key] = valuesOf(extra[name]);
+    }
+  });
+  const createdAt = stored.createdAt;
+  const created = attributes.createtimestamp;
+  const modified = attributes.modifytimestamp;
+  const put = putEntry(stored.dn, attributes, { origin: stored.origin });
+  if (!put || put.ok === false) {
+    log.debug('Leaving stampEntry(). Refused.');
+    return false;
+  }
+  put.createdAt = createdAt;
+  if (created) {
+    put.attributes.createtimestamp = created;
+  }
+  if (modified) {
+    put.attributes.modifytimestamp = modified;
+  }
+  log.debug('Leaving stampEntry(). Stamped.');
+  return true;
+}
+
+// A policy entry's revision and the digest it was assigned for.
+function stampPolicy(name, extra) {
+  log.debug('Entering stampPolicy(). name=' + name);
+  const stored = policyEntry(name);
+  if (!stored) {
+    log.debug('Leaving stampPolicy(). It is not here.');
+    return false;
+  }
+  const done = stampEntry(stored, extra);
+  log.debug('Leaving stampPolicy(). ' + done);
+  return done;
+}
+
+// The ou=policies container, which carries the repository's own revision.
+function policyRepository() {
+  log.debug('Entering policyRepository().');
+  const stored = getEntry(policiesDn());
+  log.debug('Leaving policyRepository(). ' + (stored ? 'Held.' : 'None.'));
+  return stored ? entryObject(stored) : null;
+}
+
+// The clock of ou=policies (#2352): `subtreeVersion()`, which every write
+// UNDER the container moves — the one `entriesUnder()` keys the policy
+// listing on. `xacml_store.ts` caches its revision state on it, with the
+// container's own two attributes beside it, so a poll that changed nothing
+// reads this and nothing else.
+function policyGeneration() {
+  log.debug('Entering policyGeneration().');
+  const version = subtreeVersion(policiesDn());
+  log.debug('Leaving policyGeneration(). ' + version);
+  return version;
+}
+
+function stampPolicyRepository(extra) {
+  log.debug('Entering stampPolicyRepository().');
+  const stored = getEntry(policiesDn());
+  if (!stored) {
+    log.debug('Leaving stampPolicyRepository(). No container.');
+    return false;
+  }
+  // The auxiliary class that says what the two attributes are, added the
+  // first time; every container seeded before #2352 lacks it.
+  const classes = (stored.attributes.objectclass || []).slice(0);
+  if (!classes.some(function (one) {
+    return String(one).toLowerCase() === 'xacmlpolicyrepository';
+  })) {
+    classes.push('xacmlPolicyRepository');
+  }
+  const done = stampEntry(stored, Object.assign({ objectClass: classes },
+                                                extra));
+  log.debug('Leaving stampPolicyRepository(). ' + done);
+  return done;
 }
 
 function deletePolicy(name) {
@@ -29134,7 +29246,21 @@ const CREDENTIAL_ATTRIBUTES = [
     names: ['stscertificatebinding', 'stspivcarduuid'] },
   { kind: 'smime',
     names: ['usersmimecertificate', 'usersmimecertificate;binary'] },
-  { kind: 'openpgp', names: ['stsopenpgpfingerprint'], replaces: true }
+  { kind: 'openpgp', names: ['stsopenpgpfingerprint'], replaces: true },
+  // THE NAMES A PERSON SIGNS IN WITH (ASVS 5.0.0 6.3.7, 2026-11-30): a
+  // username changed — a rename (modifyDN) or a `uid` replaced — and the
+  // other sign-in names (`stsPseudonym`, #644, which the portal and
+  // `set-pseudonyms` write through `writePseudonyms()`). Not credentials,
+  // and the same notice, because a person whose sign-in name moved without
+  // them must hear of it as they would of a key. A `uid` only ADDED is no
+  // rename (a sign-in folding a name onto a certificate's entry adds one),
+  // so it is told only where a value went (`needsRemoval`) or the write was
+  // a rename (`options.renamed`). The username line names the old and the
+  // new names, which the person knows; a sign-in name is never named, since
+  // the line goes to whatever address the entry holds.
+  { kind: 'username', names: ['uid'], replaces: true, needsRemoval: true,
+    labelled: true },
+  { kind: 'sign-in-names', names: ['stspseudonym'] }
 ];
 
 /**
@@ -29173,15 +29299,23 @@ function noteCredentialAttributes(dn, before, after, options) {
     const removed = was.filter(function (v) {
       return now.indexOf(v) < 0;
     });
+    if (held.needsRemoval && !removed.length &&
+        !(options && options.renamed && added.length)) {
+      return;
+    }
+    const label = held.labelled
+      ? (removed.length ? removed.join(', ') + ' \u2192 ' : '') +
+        added.join(', ')
+      : '';
     if (held.replaces && added.length && removed.length) {
-      lines.push({ kind: held.kind, change: 'changed' });
+      lines.push({ kind: held.kind, change: 'changed', label: label });
       return;
     }
     added.forEach(function () {
-      lines.push({ kind: held.kind, change: 'added' });
+      lines.push({ kind: held.kind, change: 'added', label: label });
     });
     removed.forEach(function () {
-      lines.push({ kind: held.kind, change: 'removed' });
+      lines.push({ kind: held.kind, change: 'removed', label: label });
     });
   });
   if (!lines.length) {
@@ -29210,7 +29344,8 @@ function noteCredentialAttributes(dn, before, after, options) {
       uses.batch(function () {
         lines.forEach(function (line) {
           uses.credentialChanged({ username: username, kind: line.kind,
-                                   change: line.change, label: '',
+                                   change: line.change,
+                                   label: line.label || '',
                                    by: self ? 'user' : 'admin' });
         });
       });

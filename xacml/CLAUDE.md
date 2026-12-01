@@ -1687,6 +1687,131 @@ token that moves when nothing sent moved costs a re-pull and no more.)
 `current` is therefore a COMPARISON this service performs rather than a claim
 the PEP makes about itself.
 
+## Every policy has a revision, and so does the repository (#2352)
+
+**rcbj, 2026-11-30: "Every policy document should have a version # attached
+to it. Make sure we're dealing with the most recent version of each."** He
+chose a SERVER-ASSIGNED monotonic revision over the XACML `Version`
+attribute, which an author writes and nothing makes rise.
+`xacml_store.ts`'s *REVISIONS* block is the design; the facts:
+
+* **ONE COUNTER PER REALM, SHARED.** `cluster_counters.next()` — built on
+  `advance()`'s conditional upsert, so no statement and no schema version
+  of its own — scope `xacml.policy-revision`, which `persistence/tiers.js`
+  keeps in the GLOBAL tier (the repository is global; a counter per cell
+  would hand two cells' changes one number). A number is handed out once
+  and above every number handed out before it was asked for. Where the store
+  keeps no counter (memory, ldif) the directory's record is the floor, so a
+  restart never answers lower.
+* **WHERE IT IS WRITTEN.** `xacmlRevision` and `xacmlRevisionDigest` on each
+  entry (the revision of its last change, and the digest of the name,
+  document, enabled and root flags and owners — application, route, role —
+  it was assigned for; NOT the description or the orphan mark, which change
+  no decision and so number nothing); `xacmlRepositoryRevision` and `xacmlRepositoryDigest` on
+  `ou=policies` itself (auxiliary class `xacmlPolicyRepository`), the highest
+  assigned and a digest over every entry's name and content digest — which
+  is how a DELETION, leaving no entry to say so, still raises it. Written by
+  `ldap_server.js`'s `stampPolicy()` / `stampPolicyRepository()`, which keep
+  everything an author wrote and the timestamps and audit nothing, never by
+  `writePolicy()`. `write()` carries an entry's revision forward, so a
+  rewrite that changes nothing is no revision.
+* **A CHANGE IS FOUND BY ITS DIGEST, NOT BY ITS DOOR** — the sync token's
+  argument, below: the reconcile (`settleRevisions()`) numbers every entry
+  whose content left its digest, and the container whose fingerprint did,
+  with ONE new revision. It runs after every write and removal through the
+  store (`changed()`, after the turn, so set-root's two writes are one
+  revision) and BEFORE every answer that reports a revision — the pull in
+  every scope and `GET /xacml/policies` wait for it (`afterRevisions()`;
+  a resolved promise when nothing is pending, so a 304 costs no round
+  trip). So an `ldapmodify`, an LDIF restore and an entry from before #2352
+  (THE BACKFILL) are numbered before any PEP is told a number. **No timer**:
+  a revision nobody reads needs no number yet. The console's and
+  `/admin-api`'s listings are synchronous views
+  (`admin-core/admin_views.ts`): they report what the directory records and
+  START a reconcile, so an out-of-band change shows at the next listing.
+* **THE SEED STARTS NO RECONCILE.** A realm being built is numbered by the
+  first answer that reports a revision, as an entry from before revisions
+  is: a stamp started from `seed()` landed in the middle of whatever the
+  process did next — a directory write, and the store queries its checks
+  make, that nobody asked for — which `tests/sustained_load_costs.js` A6,
+  `directory_window_requests.js` B3 and `users_page_subjects_async.js`
+  S2/S8 counted in CI (run 46431667723).
+* **A POLL THAT CHANGES NOTHING IS O(1)** (rcbj's constant-cost rule; the
+  merger's review of f661aeeed found every 304 digesting every entry twice).
+  The state is cached per realm on `policyGeneration()` — `ldap_server.js`'s
+  `subtreeVersion()` for `ou=policies`, the clock `entriesUnder()` keys the
+  listing on, which every write UNDER the container moves — plus the
+  container's two attributes (a write of the container itself moves no
+  clock). A hit lists nothing and digests nothing; `tests/
+  xacml_policy_revisions.js` C1 counts both.
+* **THE ANSWERED REVISION NEVER DECREASES.** A restore of an older
+  `ou=policies` comes back with digests that match themselves; an
+  `ldapmodify` can lower the container's revision or raise an entry's.
+  Whenever the clock moves, the realm counter's HIGH-WATER MARK is read once
+  (`cluster_counters.highest()`: one statement per directory change, never
+  per poll). A container below it is a ROLLBACK and every entry is
+  re-stamped above it, so restored content is the newest a PEP can hold; an
+  entry above it is a forgery and is re-stamped. B1 and B2 hold both.
+  (A digest an LDAP writer recomputes by hand is not detected; such a
+  writer can change the policy itself anyway.)
+* **ONE NUMBER IS NEVER ANSWERED FOR TWO SETS.** A claim (`cluster_claims`,
+  30 s, the global tier) on the realm, the repository fingerprint and the
+  recorded revision decides which process numbers a change. **The loser
+  WAITS** for the holder's stamp to reach it through replication,
+  re-reading every 100 ms (a retry delay inside one operation, not periodic
+  work) and taking the claim over when it lapses — a holder that died — for
+  at most the claim's lifetime and five seconds. Past that, or when the
+  counter cannot be asked, the answer is UNSETTLED and the pull (and
+  `GET /xacml/policies`) is 503 `temporarily_unavailable`, Retry-After
+  (STS-XACML-0352) — never changed content under the previous number. In
+  one process a realm's reconciles are a queue. Other failures are logged
+  and retried by the next reconcile: STS-XACML-0349 (the counter or the
+  claim), STS-XACML-0350 (a stamp refused); a throw in an answer after the
+  settle is 500 STS-XACML-0351. W1 and W2 are two nodes in one process: the
+  test is node A, through the same claim and counter primitives.
+* **A STAMP IS A DIRECTORY ROW LIKE ANY OTHER.** Made in a request worker,
+  `putEntry()` → `touchDirectory()` journals it, the barrier holds the
+  pull's answer until it commits (`cluster/CLAUDE.md`, rule 2), and the
+  change log carries it to the front process and every other worker and
+  node, as it carries a policy write. The LDAP connection's mirror is about
+  a socket, and does not apply. **A stamp tells nobody**: it bypasses
+  `changed()`, so no nudge and no `pep-policies-changed` (whose tokens do
+  not include revisions either); R1 holds that.
+* **ON THE WIRE.** `GET /xacml/pep/policies`, every scope: `revision` on
+  each row (absent only while another process is numbering it), a top-level
+  `revision` — the REPOSITORY's, the same in every scope, raised by a
+  deletion and by a change the scope does not send — and the
+  `Policy-Revision` header on the 200 AND THE 304. The header is not
+  decoration: the token, `ETag`, `?since=` and 304 are unchanged, so a PEP
+  whose set did not move is answered 304 with no body, and without the
+  header a PEP that reports a revision would never be current again after
+  an unrelated change. `GET /xacml/policies`, `/admin-api/xacml/policies`
+  (`revision` per row and at the top), `/admin-api/xacml/peps` (`revision`,
+  and `policyRevision` per row) and the heartbeat answer (`revision`) carry
+  it too; `models/pep/pep_control_plane.tsp` and `models/api/*.tsp` say so,
+  every member OPTIONAL so a PEP built before reads the answer it always
+  did (`sync.rs` reads `serde_json::Value`).
+* **THE HEARTBEAT.** `policyRevision`, optional: a non-negative safe integer,
+  or null to clear it; anything else is `reportProblem()`'s 400
+  STS-XACML-0331. Durable on the entry (`xacmlPepPolicyRevision`), as the
+  sync token is, kept by a re-registration. **A PEP that reports one is
+  CURRENT only when its token matches AND its revision equals the
+  repository's**; one that never reported one is current by token alone, as
+  before. The PEP's page draws it beside the repository's.
+
+**THE RULE FOR A PEP, AND ANY CLIENT OF THE PULL: never install a set whose
+`revision` is lower than the one you hold, and keep the highest revision of
+each document.** Two pulls can be answered by two nodes a moment apart, and
+the older answer can arrive second; the revision is how a PEP tells them
+apart. The xacml-pep binary does not yet report `policyRevision` or apply
+the rule — it is current by its token, which is correct — and teaching it
+both is a change to `rust/bins/xacml-pep/src/sync.rs` of its own.
+
+`tests/xacml_policy_revisions.js` holds the backfill, every kind of change,
+an out-of-band edit, a restart with no shared counter, concurrent changes,
+`next()` against a shared store double, the tiers, the scoped pull's rows and
+the heartbeat.
+
 ## What modelling the control plane corrected (#1830, 2026-11-16)
 
 `models/pep/pep_control_plane.tsp` describes every `/xacml/pep/*` answer and
