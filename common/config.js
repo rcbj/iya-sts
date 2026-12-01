@@ -14332,6 +14332,65 @@ const SETTINGS = [
     description: 'The O= of the self-signed listener certificate\'s subject. ' +
                  'The CN is the first of tls.hostnames.' },
 
+  // ---------------------------------------------------------------------
+  // OUTBOUND TLS PROFILES (ASVS 5.0.0 12.1.2, rcbj's decision of
+  // 2026-12-01). What every TLS client in this process offers — the suites,
+  // the versions, the groups and the signature algorithms, with the
+  // listeners' own names — as named profiles, and which target uses which.
+  // `common/outbound_tls_profiles.ts` reads them at every connection, from a
+  // table compiled when one of them changes, and holds every write to the
+  // whole state it would leave (STS-TLS-0081 to 0085). Per process: the
+  // dialers that share connections (the database, the secret store, the
+  // pooled agents) are the process's, and a connection opened in one realm's
+  // request is lent to the next realm's, so a per-realm profile would depend
+  // on which realm happened to dial first.
+  // ---------------------------------------------------------------------
+  { key: 'outboundTls.defaultProfile', group: 'Outbound TLS',
+    label: 'Default outbound TLS profile',
+    env: 'STS_OUTBOUND_TLS_DEFAULT_PROFILE', type: 'string', dflt: 'auto',
+    maxLength: 32, runtime: true, perProcess: true,
+    description: 'The profile an outbound TLS connection gets when no rule ' +
+                 'in outboundTls.rules names its target. auto, the ' +
+                 'default, is forward-secret in product mode and ' +
+                 'node-default in development. forward-secret offers TLS ' +
+                 '1.2 and 1.3 with the TLS 1.3 suites and the four ECDHE ' +
+                 'AES-GCM TLS 1.2 suites only (BCP 195), hybrid ML-KEM key ' +
+                 'exchange first, and refuses renegotiation; node-default ' +
+                 'sets nothing, so a connection offers Node.js\'s own list, ' +
+                 'which includes RSA key exchange and CBC suites. Any ' +
+                 'profile in outboundTls.profiles may be named too.' },
+  { key: 'outboundTls.profiles', group: 'Outbound TLS',
+    label: 'Outbound TLS profiles',
+    env: 'STS_OUTBOUND_TLS_PROFILES', type: 'string', dflt: '',
+    maxLength: 65536, runtime: true, perProcess: true,
+    description: 'Named TLS client profiles, as a JSON array of objects. ' +
+                 'Each has an id and may set: base (forward-secret, the ' +
+                 'default, or node-default), label, minVersion, maxVersion, ' +
+                 'disableTls12, ciphers (the TLS 1.2 list), ' +
+                 'tls13CipherSuites, pqcOnly, groups and ' +
+                 'signatureAlgorithms — each taking what the listener ' +
+                 'setting of the same name takes — and sessionResumption, ' +
+                 'renegotiation, servername (the name sent and verified), ' +
+                 'alpn, truststore (a named truststore added to the ' +
+                 'anchors) and a client certificate as certificateFile and ' +
+                 'privateKeyFile. A setting only a server has, such as ' +
+                 'honorCipherOrder, is refused. Example: [{"id":"legacy",' +
+                 '"base":"node-default"}] for a partner that speaks no ' +
+                 'forward-secret suite.' },
+  { key: 'outboundTls.rules', group: 'Outbound TLS',
+    label: 'Outbound TLS profile rules',
+    env: 'STS_OUTBOUND_TLS_RULES', type: 'string', dflt: '',
+    maxLength: 65536, runtime: true, perProcess: true,
+    description: 'Which outbound target uses which profile, as a JSON array ' +
+                 'of {"target": ..., "profile": ...}. A target is an https ' +
+                 'URL prefix, a host name or IP address, a domain suffix ' +
+                 'with a leading dot (.example.com: every name under it), ' +
+                 'or an IP CIDR (192.0.2.0/24, 2001:db8::/32). The most ' +
+                 'specific wins: a URL prefix (the longest), then a host, ' +
+                 'then a domain suffix (the longest), then a CIDR (the ' +
+                 'longest prefix), then outboundTls.defaultProfile. Names ' +
+                 'are compared as A-labels and addresses as addresses.' },
+
   // --- OID4VCI -------------------------------------------------------------
   // A WALLET IS INVOKED BY ITS SCHEME, NOT BY AN ADDRESS (2026-10-12, rcbj:
   // "the goal is to actually have this button be usable"). Until then the

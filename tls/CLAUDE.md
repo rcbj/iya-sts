@@ -1672,6 +1672,20 @@ Pooling settings on each HTTP/HTTPS listener tab."
   an environment variable, and `deploy/aws/` passes
   `STS_TLS_SESSION_TIMEOUT_S` instead.
 
+## AND WHAT THIS SERVICE OFFERS WHEN IT DIALS (#2406, 2026-12-01)
+
+The outbound side mirrors this section's names: an outbound TLS profile
+carries `minVersion`, `disableTls12`, `ciphers`, `tls13CipherSuites`,
+`pqcOnly`, `groups` and `signatureAlgorithms`, each held to the listener row
+of the same name, and the built-in `forward-secret` profile takes the
+DEFAULTS of `tls.ciphers` and `tls.signatureAlgorithms`, never their values.
+**A change to one of those rows' defaults therefore changes what every
+product process offers outbound too** — that is intended (one BCP 195 list),
+and the outbound guard's A6 holds the TLS 1.2 list to four ECDHE AES-GCM
+suites. A listener-only parameter in a profile is refused (`STS-TLS-0083`).
+The profiles, the rules and the gate are `common/CLAUDE.md`'s
+*`outbound_tls_profiles.ts`*; the tab is Listeners → Outbound TLS.
+
 ## THE LISTENERS' POLICY (#423, 2026-10-02)
 
 rcbj asked for:

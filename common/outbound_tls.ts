@@ -77,11 +77,13 @@
 // A LIBRARY (rule 3), and a UTILITY CLASS OF STATIC METHODS (`common/html.ts`'s
 // shape): it holds no state worth an instance and registers nothing. It
 // requires `helpers`, `config`, `mode` and `error_codes`, all libraries every
-// caller has already loaded, and node's own `fs` and `tls`, so it cannot close
-// a cycle.
+// caller has already loaded, and node's own `fs`, `https` and `tls`, so it
+// cannot close a cycle. `outbound_tls_profiles.ts` (ASVS 5.0.0 12.1.2), which
+// the gate below asks what every connection offers, is required lazily.
 // ===========================================================================
 
 import fs = require('fs');
+import https = require('https');
 import net = require('net');
 import tls = require('tls');
 import helpers = require('./helpers');
@@ -550,12 +552,36 @@ class OutboundTls {
       if (args[0] && args[0].ca) {
         OutboundTls.contextAnchors.set(context, args[0].ca);
       }
+      // And everything it was built from, so an outbound TLS profile can
+      // build it again with its own suites (ASVS 5.0.0 12.1.2).
+      OutboundTls.profiles().rememberContext(context, args[0]);
       return context;
     };
     (tls as any).connect = function (...args: any[]) {
-      const options = args.filter(function (one) {
+      // `tls.connect(port, host, options)` and `(port, options)` as well as
+      // `(options)`: the options object is the one node reads. One is added
+      // where a caller passed none, so the profile has somewhere to go.
+      let options = args.filter(function (one) {
         return one && typeof one === 'object';
-      })[0] || {};
+      })[0];
+      if (!options) {
+        options = {};
+        args.splice(typeof args[args.length - 1] === 'function' ?
+          args.length - 1 : args.length, 0, options);
+      }
+      // THE OUTBOUND TLS PROFILE (ASVS 5.0.0 12.1.2): the suites, versions,
+      // groups and signature algorithms of the profile the target maps to,
+      // on every connection, before node builds a context from them. A
+      // profile whose truststore or client certificate cannot be used
+      // refuses the connection, below, before a byte is sent.
+      let refused: string | null = null;
+      try {
+        refused = OutboundTls.profiles().applyTo(options).problem;
+      } catch (e) {
+        helpers.log.debug("Caught in the outbound gate's profile: " +
+                          ((e && e.message) || e));
+        refused = 'its outbound TLS profile could not be resolved';
+      }
       let trust: any = null;
       let inForce = false;
       if (options.stsOutboundGate !== false) {
@@ -579,11 +605,44 @@ class OutboundTls {
         delete options.session;
       }
       const socket = (original as any).apply(tls, args);
+      if (refused) {
+        // Held, and destroyed on the next tick: the caller has its socket and
+        // its own `error` path, and nothing it writes leaves this side.
+        socket.cork();
+        helpers.log.warn(errorCodes.tag('STS-TLS-0086') + 'outbound: ' +
+          String(options.servername || options.host || 'a peer') +
+          ' was not dialled: ' + refused + '.');
+        const why = refused;
+        process.nextTick(function () {
+          socket.destroy(Object.assign(new Error('the outbound TLS profile ' +
+            'for ' + String(options.servername || options.host ||
+            'the peer') + ' could not be used: ' + why),
+          { code: 'ERR_STS_TLS_PROFILE' }));
+        });
+        return socket;
+      }
       if (inForce) {
         OutboundTls.holdSocket(socket, trust, options);
       }
       return socket;
     };
+    // AN HTTPS AGENT KEEPS A SOCKET UNDER A NAME, and reuses it for the next
+    // request with the same name. The profile is part of the name, so a
+    // socket made under one profile (one URL prefix's) is never lent to a
+    // request another profile governs. `outbound_limits.ts`'s agents reach
+    // this through `super.getName()`.
+    const originalName = https.Agent.prototype.getName;
+    (https.Agent.prototype as any).getName = function (options?: any) {
+      return (originalName as any).call(this, options) + ':' +
+        OutboundTls.profiles().poolKeyOf(options);
+    };
+  }
+
+  // The outbound TLS profiles (ASVS 5.0.0 12.1.2), required lazily: that
+  // module requires this one's file reader at call time. A hot path, so no
+  // Entering/Leaving pair: on every outbound connection.
+  private static profiles(): any {
+    return require('./outbound_tls_profiles');
   }
 
   // Holds a socket until the door has answered about what it reached.

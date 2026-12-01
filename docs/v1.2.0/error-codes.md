@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6266** of them, in **59** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6273** of them, in **59** subsystems.
 
 ## Where a code appears
 
@@ -77,7 +77,7 @@ is an ordinary outcome.
 * [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 35
 * [SCIM 2.0 (`STS-SCIM`)](#sts-scim) — 85
 * [SPIFFE (`STS-SPIFFE`)](#sts-spiffe) — 156
-* [TLS and client certificates (`STS-TLS`)](#sts-tls) — 80
+* [TLS and client certificates (`STS-TLS`)](#sts-tls) — 87
 * [OpenID4VCI, OpenID4VP and DID (`STS-VC`)](#sts-vc) — 174
 * [Shared Signals, CAEP and RISC (`STS-SSF`)](#sts-ssf) — 145
 * [Risk scoring (`STS-RISK`)](#sts-risk) — 58
@@ -4207,6 +4207,13 @@ Raised from: tls/.
 | `STS-TLS-0078` | The listener certificate was due for renewal (less than a third of its validity left, or inside tls.serverCertificateRenewLeadDays) and the tls.server-certificate-renew job could not re-issue it (#2220). The socket goes on presenting the certificate it has. | a warning or error log line and a failure audit row |
 | `STS-TLS-0079` | No current OCSP response could be made for the certificate a listener presents (#2254, tls.ocspStapling): this service's own responder refused or failed, or the signature could not be made. Handshakes go on without a staple (or with the previous one while it is still current); none is failed. Logged when it starts, not per handshake. | a warning log line |
 | `STS-TLS-0080` | The OCSP response a listener staples says its certificate is REVOKED (#2254): the certificate was revoked at this service's own certificate authority and is still being presented. The staple says so to every client that asks; replace the certificate (Renew on /admin/pki, or the listener's own files). | a warning log line |
+| `STS-TLS-0081` | A write of outboundTls.profiles was refused because a profile is not well formed: not a JSON array of objects, more than 64 profiles, an id that is malformed, reserved (auto, forward-secret, node-default) or used twice, a member no profile takes, or a base that is not built in (ASVS 5.0.0 12.1.2). | 400; nothing is written |
+| `STS-TLS-0082` | A write of outboundTls.profiles was refused because a profile's value cannot be used: one the listener setting of the same name would refuse, a maxVersion below the minVersion, no TLS 1.3 suite, a TLS 1.3 suite in ciphers, post-quantum only with nothing post-quantum to offer, a servername that is not a DNS name, an ALPN list out of bounds, half a client certificate, a list this runtime's OpenSSL builds no client context from, or a truststore or client certificate that cannot be read. | 400; nothing is written |
+| `STS-TLS-0083` | A write of outboundTls.profiles was refused because a profile sets a parameter only a TLS server has — honorCipherOrder, clientAuth, the session cache, the client truststore of a listener, OCSP stapling or HTTP pooling. | 400; nothing is written |
+| `STS-TLS-0084` | A write of outboundTls.rules (or of outboundTls.profiles that would leave a rule behind) was refused: not a JSON array of { target, profile }, more than 1024 rules, a target that is not an https URL prefix, a host, a domain suffix, an IP address or a CIDR, a target named twice, or a profile that does not exist. | 400; nothing is written |
+| `STS-TLS-0085` | A write of outboundTls.defaultProfile (or of outboundTls.profiles that would take its profile away) was refused: it names neither auto, a built-in profile nor a configured one. | 400; nothing is written |
+| `STS-TLS-0086` | An outbound TLS connection was not made because the truststore or the client certificate its outbound TLS profile names could not be used when it was dialled: the socket was destroyed before anything was sent, and the caller sees a connection error. | a warning log line; the dialer's own failure |
+| `STS-TLS-0087` | The outbound TLS profiles, rules or default this process was started with (from the environment or an appconfig file, which no write rule sees) do not compile, so the table compiled before them stays in force, or only the built-in profiles and auto. Logged once per value. | an error log line |
 
 ## STS-VC
 

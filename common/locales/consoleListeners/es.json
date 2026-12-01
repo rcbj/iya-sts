@@ -81,5 +81,21 @@
   "defaultsNote": "Lo que hereda cada escucha TLS salvo que su propia pestaña o definición diga otra cosa.",
   "tabCertSignIn": "Inicio de sesión con certificado",
   "certSignInNote": "Los perfiles de inicio de sesión con certificado, la revocación que exige un inicio de sesión, el traspaso a un agente de escucha personalizado que pide un certificado y un proxy que termina TLS delante de él. Los mismos ajustes están en Protocolos → PIV.",
-  "customTabNote": "Se fija en la definición de la escucha, en la pestaña Escuchas personalizadas."
+  "customTabNote": "Se fija en la definición de la escucha, en la pestaña Escuchas personalizadas.",
+  "tabOutbound": "TLS saliente",
+  "outboundNote": "Lo que este servicio ofrece cuando abre una conexión TLS — con un socio, una base de datos, un almacén de secretos, un relé de correo o cualquier otro destino —, como perfiles con nombre en los términos de los escuchas, y qué destino usa cuál. Gana la regla más específica: un prefijo de URL, luego un host, luego un sufijo de dominio, luego un CIDR y luego el predeterminado.",
+  "outboundDefault": "Perfil predeterminado: <code>{setting}</code>, en vigor aquí como <code>{profile}</code>.",
+  "thProfile": "Perfil",
+  "thVersions": "Versiones",
+  "thProfileMore": "Además",
+  "nodeOwn": "predeterminado de Node.js",
+  "noResumption": "sin reanudación de sesión",
+  "noRenegotiation": "sin renegociación",
+  "plusTruststore": "más el almacén de confianza {name}",
+  "clientCertificate": "certificado de cliente",
+  "builtIn": "integrado",
+  "headRules": "Reglas",
+  "thTarget": "Destino",
+  "thKind": "Tipo",
+  "noRules": "Sin reglas: cada conexión recibe el perfil predeterminado."
 }

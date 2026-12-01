@@ -2686,6 +2686,24 @@ function skipsOutboundTlsVerification() {
   return !isProduct();
 }
 
+// WHICH SUITES AN OUTBOUND TLS CONNECTION OFFERS BY DEFAULT (ASVS 5.0.0
+// 12.1.2, 2026-12-01). `outboundTls.defaultProfile`'s `auto` is the built-in
+// `forward-secret` profile in product — the TLS 1.3 suites and the four ECDHE
+// AES-GCM TLS 1.2 suites, hybrid ML-KEM groups first — and `node-default` in
+// development, which sets nothing and so offers node's own list, as every
+// outbound connection did before. `common/outbound_tls_profiles.ts` asks.
+/**
+ * Tells whether `auto`, the default outbound TLS profile, restricts the
+ * suites to the forward-secret AEAD ones.
+ *
+ * @returns true in product mode
+ */
+function restrictsOutboundTlsSuites() {
+  log.debug("Entering restrictsOutboundTlsSuites().");
+  log.debug("Leaving restrictsOutboundTlsSuites().");
+  return isProduct();
+}
+
 // May an outbound request go out over PLAIN HTTP to an address that is not
 // this host (#171)? The same four families, each with a `…AllowHttp` setting.
 // Development answers yes where that setting is on. Product answers no, and
@@ -3614,6 +3632,19 @@ const REQUIREMENTS = [
              '4556 defines.',
     where: 'common/crypto.js, kerberos/krb5_pkinit.ts, kerberos/krb5_kdc.js' },
   // #1481 (ASVS 5.0.0 5.3.2).
+  // ASVS 5.0.0 12.1.2.
+  { id: 'outbound-tls-suites',
+    what: 'An outbound TLS connection offers only forward-secret suites',
+    development: 'With outboundTls.defaultProfile at auto, a connection no ' +
+                 'rule maps offers Node.js\'s own list, which includes RSA ' +
+                 'key exchange and CBC suites for TLS 1.2.',
+    product: 'With outboundTls.defaultProfile at auto, a connection no rule ' +
+             'maps uses the built-in forward-secret profile: TLS 1.2 or ' +
+             '1.3, the TLS 1.3 suites and the four ECDHE AES-GCM TLS 1.2 ' +
+             'suites, hybrid ML-KEM groups first. A partner that speaks ' +
+             'nothing else is reached by mapping it to a wider profile in ' +
+             'outboundTls.rules.',
+    where: 'common/outbound_tls_profiles.ts' },
   { id: 'named-file-roots',
     what: 'A named file must be in an allowed directory',
     development: 'A file an administrator names is read from wherever it says.',
@@ -5419,6 +5450,7 @@ module.exports = {
   limitsDebuggerDestinations: limitsDebuggerDestinations,
   dialsInternalAddresses: dialsInternalAddresses,
   skipsOutboundTlsVerification: skipsOutboundTlsVerification,
+  restrictsOutboundTlsSuites: restrictsOutboundTlsSuites,
   dialsPlainHttpOutbound: dialsPlainHttpOutbound,
   capturesMail: capturesMail,
   acceptsFileSecretDestinations: acceptsFileSecretDestinations,

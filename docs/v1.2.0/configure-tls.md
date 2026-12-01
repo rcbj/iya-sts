@@ -1219,6 +1219,135 @@ stand in for them. What follows from these two calls, as the job checks:
 every client and token names the issuer. `oidfed` has to be on the listener
 `oauth-oidc` is advertised on. The main port is refused as a realm's listener.
 
+## Outbound TLS profiles
+
+Everything above is about what this service ACCEPTS. This section is about
+what it OFFERS when it dials a TLS server: a federation partner, the
+database, the secret store, a mail relay, a SCIM or Shared Signals receiver,
+an audit destination, a CRL or OCSP responder, a cloud provider's API. Every
+one of those connections takes its protocol parameters from an **outbound
+TLS profile**, chosen per target.
+
+### The default
+
+`outboundTls.defaultProfile` is `auto`, which means:
+
+* **In product mode, `forward-secret`**: TLS 1.2 or 1.3; the three TLS 1.3
+  suites; for TLS 1.2 only the four ECDHE AES-GCM suites the listeners use
+  (BCP 195, RFC 9325 section 4.2); the hybrid ML-KEM groups first, with a key
+  share for X25519MLKEM768 and X25519, then the classical curves; the
+  listeners' signature algorithms; and no renegotiation. No suite without
+  forward secrecy, and no CBC suite, is offered.
+* **In development mode, `node-default`**: nothing is set, so a connection
+  offers Node.js's own list, as every outbound connection did before 1.2.0.
+
+### Defining a profile
+
+`outboundTls.profiles` is a JSON array. Each profile has an `id` and starts
+from a `base` (`forward-secret` unless it says `node-default`); every other
+member overrides the base. The names and their values are the listeners'
+own, held to the same rules as the listener setting of the same name:
+
+| Member | What it sets |
+|---|---|
+| `minVersion`, `maxVersion` | The protocol versions offered (`TLSv1` to `TLSv1.3`) |
+| `disableTls12` | TLS 1.3 only |
+| `tls13CipherSuites` | The TLS 1.3 suites, as `tls.tls13CipherSuites` takes them |
+| `ciphers` | The TLS 1.2 suites, an OpenSSL cipher list, as `tls.ciphers` |
+| `pqcOnly` | TLS 1.3, the 256-bit suites and the ML-KEM groups only, as `tls.pqcOnly` |
+| `groups` | The key-exchange groups, an OpenSSL groups list, as `tls.groups` |
+| `signatureAlgorithms` | The signature schemes accepted from the server, as `tls.signatureAlgorithms` |
+| `sessionResumption` | `false` never resumes a TLS session |
+| `renegotiation` | `false` refuses a server's renegotiation request |
+| `servername` | The name sent in SNI and checked against the certificate, in place of the host dialled |
+| `alpn` | The ALPN protocol ids offered, where the dialer offers none of its own |
+| `truststore` | A named truststore (Protocols → PKI trust) whose certificates are ADDED to the anchors the connection already trusts |
+| `certificateFile`, `privateKeyFile` | A client certificate, presented where the dialer presents none of its own; in product mode the files must be under `security.fileRoots` |
+
+A listener setting a client does not have — `honorCipherOrder`,
+`clientAuth`, the session cache, `trustAnchorsFile` — is refused by name
+(`STS-TLS-0083`), and so is a value this runtime's OpenSSL cannot build a
+client context from (`STS-TLS-0082`).
+
+### Mapping a target to a profile
+
+`outboundTls.rules` is a JSON array of `{ "target", "profile" }`:
+
+| Target | Example | Matches |
+|---|---|---|
+| A URL prefix | `https://idp.partner.example/legacy/` | A request whose origin is that and whose path starts with that path |
+| A host | `idp.partner.example`, `192.0.2.10`, `2001:db8::10` | That host, or that address |
+| A domain suffix | `.partner.example` | Every name under it, not `partner.example` itself |
+| A CIDR | `192.0.2.0/24`, `2001:db8::/32` | A target dialled by an address in it |
+
+**The most specific rule wins**: a URL prefix (the longest), then a host,
+then a domain suffix (the longest), then a CIDR (the longest prefix), then
+the default.
+
+* **Names** are compared in lower case as A-labels, so
+  `bücher.example` and `xn--bcher-kva.example` are one rule. A trailing dot
+  is ignored.
+* **Addresses** are compared as addresses: an IPv6 address in any spelling,
+  with a zone index ignored, and an IPv4-mapped IPv6 address
+  (`::ffff:192.0.2.1`) as the IPv4 address it maps.
+* **A URL prefix needs the path**, which an HTTPS request made by this
+  service carries. A database, mail, gRPC or HTTP/2 connection dials a host,
+  so for those only a URL rule whose path is `/` applies, beside the host,
+  domain and CIDR rules.
+* **A CIDR needs an address**: the host when it is one, the address a
+  federation-family request vetted and pinned before dialling, or the peer
+  of a connection upgraded with STARTTLS. A host name dialled any other way
+  is matched by its host and domain rules only, because the suites are fixed
+  before the name is resolved.
+
+Rules are compiled when a setting changes; a connection costs a few map
+lookups whatever the number of rules.
+
+### A partner that speaks no forward-secret suite
+
+Product mode's default refuses a TLS 1.2 server that offers only RSA key
+exchange or CBC suites: the handshake fails with `no shared cipher` or a
+handshake failure alert. Give that partner a wider profile, and nobody else:
+
+```json
+[{ "id": "legacy-partner", "base": "node-default",
+   "label": "Partner X until it upgrades" }]
+```
+
+```json
+[{ "target": "idp.partner-x.example", "profile": "legacy-partner" }]
+```
+
+or narrower still, `"ciphers": "ECDHE-RSA-AES128-GCM-SHA256:AES128-GCM-SHA256"`
+on a `forward-secret` base.
+
+### What a dialer keeps
+
+A profile is applied to every TLS connection this process makes, at the one
+function they all end in. What a dialer set is kept where it is stricter or
+its own: a `minVersion` the dialer asks for is a floor (the channel between
+cells stays TLS 1.3, mail stays at least TLS 1.2), its ALPN list and its
+client certificate stay, and a profile's truststore is added to the anchors
+it already trusts. A profile whose truststore or client certificate cannot
+be used when a connection is made refuses that connection before anything
+is sent (`STS-TLS-0086`).
+
+### Where to see and change them
+
+Server configuration → **Listeners** → *Outbound TLS* draws every profile as
+it is in force, the rules and the default, and the three settings.
+`GET /admin-api/listeners` answers the same as `outboundTls`, and the
+settings are written with `POST /admin-api/config/set`. A write that would
+leave a rule or the default naming a profile that does not exist is refused
+(`STS-TLS-0084`, `STS-TLS-0085`).
+
+### Limit where this service dials
+
+The profiles decide HOW a connection is made. Which hosts a partner, a client
+or a caller can make this service dial is `security.outboundAllowedHosts`,
+empty by default. Filling it is a hardening step:
+[Communication inventory](communications.md#limit-the-hosts-this-service-dials).
+
 ## Related
 
 * [TLS and mutual TLS](tls.md): every TLS setting, the certificate, the

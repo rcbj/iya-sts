@@ -7087,6 +7087,30 @@
     "en": "f0ccc99bfa33469e",
     "text": "certifikatet genereras när processen startar"
   },
+  "outboundTls.defaultProfile|label": {
+    "en": "93cc460b85c12e2d",
+    "text": "Standardprofil för utgående TLS"
+  },
+  "outboundTls.defaultProfile|description": {
+    "en": "56a726bdd6cb358a",
+    "text": "Profilen som en utgående TLS-anslutning får när ingen regel i outboundTls.rules nämner dess mål. auto, standardvärdet, är forward-secret i produktläge och node-default i utveckling. forward-secret erbjuder TLS 1.2 och 1.3 med TLS 1.3-sviterna och endast de fyra ECDHE AES-GCM-sviterna för TLS 1.2 (BCP 195), hybrid ML-KEM-nyckelutbyte först, och vägrar omförhandling; node-default sätter ingenting, så en anslutning erbjuder Node.js egen lista, som innehåller RSA-nyckelutbyte och CBC-sviter. Vilken profil som helst i outboundTls.profiles kan också anges."
+  },
+  "outboundTls.profiles|label": {
+    "en": "4c42d4ba825db66d",
+    "text": "Profiler för utgående TLS"
+  },
+  "outboundTls.profiles|description": {
+    "en": "130bc2dca5a9466c",
+    "text": "Namngivna TLS-klientprofiler, som en JSON-array av objekt. Var och en har ett id och kan sätta: base (forward-secret, standard, eller node-default), label, minVersion, maxVersion, disableTls12, ciphers (TLS 1.2-listan), tls13CipherSuites, pqcOnly, groups och signatureAlgorithms — var och en tar det som lyssnarinställningen med samma namn tar — samt sessionResumption, renegotiation, servername (namnet som skickas och kontrolleras), alpn, truststore (ett namngivet förtroendelager som läggs till förtroendeankarna) och ett klientcertifikat som certificateFile och privateKeyFile. En inställning som bara en server har, till exempel honorCipherOrder, vägras. Exempel: [{\"id\":\"legacy\",\"base\":\"node-default\"}] för en partner som inte talar någon svit med framåtsekretess."
+  },
+  "outboundTls.rules|label": {
+    "en": "5d7228af57c0c756",
+    "text": "Regler för profiler för utgående TLS"
+  },
+  "outboundTls.rules|description": {
+    "en": "0f354ed2c3a26800",
+    "text": "Vilket utgående mål som använder vilken profil, som en JSON-array av {\"target\": ..., \"profile\": ...}. Ett mål är ett https-URL-prefix, ett värdnamn eller en IP-adress, ett domänsuffix med inledande punkt (.example.com: varje namn under det) eller en IP-CIDR (192.0.2.0/24, 2001:db8::/32). Det mest specifika vinner: ett URL-prefix (det längsta), sedan en värd, sedan ett domänsuffix (det längsta), sedan en CIDR (det längsta prefixet), sedan outboundTls.defaultProfile. Namn jämförs som A-labels och adresser som adresser."
+  },
   "oid4vci.walletUrl|label": {
     "en": "3108901753a760b2",
     "text": "Webbplånbokens URL"

@@ -7087,6 +7087,30 @@
     "en": "f0ccc99bfa33469e",
     "text": "证书在进程启动时生成"
   },
+  "outboundTls.defaultProfile|label": {
+    "en": "93cc460b85c12e2d",
+    "text": "默认出站 TLS 配置文件"
+  },
+  "outboundTls.defaultProfile|description": {
+    "en": "56a726bdd6cb358a",
+    "text": "当 outboundTls.rules 中没有规则指明某个出站 TLS 连接的目标时，该连接使用的配置文件。auto（默认值）在产品模式下为 forward-secret，在开发模式下为 node-default。forward-secret 提供 TLS 1.2 和 1.3，使用 TLS 1.3 套件，TLS 1.2 仅使用四个 ECDHE AES-GCM 套件（BCP 195），优先采用混合 ML-KEM 密钥交换，并拒绝重新协商；node-default 不做任何设置，因此连接提供 Node.js 自身的列表，其中包括 RSA 密钥交换和 CBC 套件。也可以指定 outboundTls.profiles 中的任何配置文件。"
+  },
+  "outboundTls.profiles|label": {
+    "en": "4c42d4ba825db66d",
+    "text": "出站 TLS 配置文件"
+  },
+  "outboundTls.profiles|description": {
+    "en": "130bc2dca5a9466c",
+    "text": "命名的 TLS 客户端配置文件，以对象的 JSON 数组表示。每个配置文件都有 id，并可设置：base（forward-secret，默认值，或 node-default）、label、minVersion、maxVersion、disableTls12、ciphers（TLS 1.2 列表）、tls13CipherSuites、pqcOnly、groups 和 signatureAlgorithms——每项接受与同名监听器设置相同的取值——以及 sessionResumption、renegotiation、servername（发送并校验的名称）、alpn、truststore（添加到信任锚的命名信任库）和以 certificateFile 与 privateKeyFile 给出的客户端证书。只有服务器才有的设置（例如 honorCipherOrder）会被拒绝。示例：[{\"id\":\"legacy\",\"base\":\"node-default\"}]，用于不支持任何前向保密套件的合作方。"
+  },
+  "outboundTls.rules|label": {
+    "en": "5d7228af57c0c756",
+    "text": "出站 TLS 配置文件规则"
+  },
+  "outboundTls.rules|description": {
+    "en": "0f354ed2c3a26800",
+    "text": "哪个出站目标使用哪个配置文件，以 {\"target\": ..., \"profile\": ...} 的 JSON 数组表示。目标可以是 https URL 前缀、主机名或 IP 地址、以点开头的域名后缀（.example.com：其下的每个名称），或 IP CIDR（192.0.2.0/24、2001:db8::/32）。最具体的优先：URL 前缀（最长者），然后是主机，然后是域名后缀（最长者），然后是 CIDR（最长前缀），最后是 outboundTls.defaultProfile。名称按 A-label 比较，地址按地址比较。"
+  },
   "oid4vci.walletUrl|label": {
     "en": "3108901753a760b2",
     "text": "网页钱包 URL"

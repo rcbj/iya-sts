@@ -527,6 +527,18 @@
     "en": "eb55e63c70e4152c",
     "text": "هي متوقفة ما لم يكن crypto.allowLegacyHashes مفعّلًا. يبقى TOTP على HMAC-SHA-1 افتراضيًا لتوافق تطبيق المصادقة، ويُبقي PKINIT قيمة paChecksum عبر SHA-1 التي يعرّفها RFC 4556."
   },
+  "mode.requirements.outbound-tls-suites.what": {
+    "en": "48bfbd3076760fb4",
+    "text": "اتصال TLS الصادر لا يقدّم إلا مجموعات ذات سرية أمامية"
+  },
+  "mode.requirements.outbound-tls-suites.development": {
+    "en": "b92916974522fae9",
+    "text": "عندما تكون قيمة outboundTls.defaultProfile هي auto، يقدّم الاتصال الذي لا تطابقه أي قاعدة قائمة Node.js الخاصة، التي تتضمن تبادل مفاتيح RSA ومجموعات CBC لـ TLS 1.2."
+  },
+  "mode.requirements.outbound-tls-suites.product": {
+    "en": "d62e4521f511cb46",
+    "text": "عندما تكون قيمة outboundTls.defaultProfile هي auto، يستخدم الاتصال الذي لا تطابقه أي قاعدة ملف التعريف المدمج forward-secret: TLS 1.2 أو 1.3، ومجموعات TLS 1.3 والمجموعات الأربع ECDHE AES-GCM لـ TLS 1.2، مع مجموعات ML-KEM الهجينة أولًا. يُصل إلى الشريك الذي لا يتحدث غير ذلك بمطابقته مع ملف تعريف أوسع في outboundTls.rules."
+  },
   "mode.requirements.named-file-roots.what": {
     "en": "947df8a88522b407",
     "text": "يجب أن يكون الملف المسمّى في دليل مسموح به"
