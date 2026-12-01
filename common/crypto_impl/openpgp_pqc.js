@@ -1520,6 +1520,41 @@ function ephemeralShare(spec, recipient) {
 }
 
 /**
+ * A session key wrapped to a CLASSICAL X448 encryption key (RFC 9580
+ * algorithm 26, section 5.1.7), on node's OpenSSL (ASVS 5.0.0 11.2.4,
+ * 2026-11-30). openpgp.js 6.3.2 makes this ephemeral key with its bundled
+ * `@noble/curves` x448, whose arithmetic is not constant time, so
+ * `openpgp_engine.js`'s `encryptTo()` writes the PKESK of an X448 key with
+ * this and leaves the rest of the message to openpgp.js. The derivation is
+ * the RFC's, which is openpgp.js's `encrypt$3()`: HKDF-SHA512 with no salt
+ * over the ephemeral public key, the recipient's and the shared secret,
+ * info "OpenPGP X448", 32 octets, then AES-256 key wrap (RFC 3394) of the
+ * session key as it is (no algorithm octet, no checksum: section 5.1.6).
+ *
+ * @param recipient - the recipient's raw X448 public key (56 octets)
+ * @param sessionKey - the session key's octets
+ * @returns `{ ephemeral, wrapped }`, both Buffers
+ */
+function x448SessionKey(recipient, sessionKey) {
+  log.debug("Entering x448SessionKey().");
+  const share = ephemeralShare({ ecc: 'x448', eccPub: 56 }, recipient);
+  const ikm = Buffer.concat([share.cipherText, Buffer.from(recipient),
+                             share.share]);
+  const kek = Buffer.from(crypto.hkdfSync('sha512', ikm, Buffer.alloc(0),
+                                          Buffer.from('OpenPGP X448'), 32));
+  const wrap = crypto.createCipheriv('id-aes256-wrap', kek,
+                                     Buffer.alloc(8, 0xa6));
+  const wrapped = Buffer.concat([wrap.update(Buffer.from(sessionKey)),
+                                 wrap.final()]);
+  // The shared secret and the key-encryption key are done with.
+  share.share.fill(0);
+  ikm.fill(0);
+  kek.fill(0);
+  log.debug("Leaving x448SessionKey().");
+  return { ephemeral: share.cipherText, wrapped: wrapped };
+}
+
+/**
  * Encrypts bytes to a composite encryption subkey. ML-KEM encapsulation
  * needs node's OpenSSL 3.5; when it is absent this throws, and the
  * caller records its own code.
@@ -1591,6 +1626,7 @@ module.exports = {
   encryptSeipd: encryptSeipd,
   encryptTo: encryptTo,
   ephemeralShare: ephemeralShare,
+  x448SessionKey: x448SessionKey,
   encryptionSubkeyOf: encryptionSubkeyOf,
   toSign: toSign,
   armorPublic: armorPublic

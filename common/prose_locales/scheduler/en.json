@@ -70,7 +70,7 @@
   "sched.jobs.keys.kek-rotate-now.title": "Key-encryption key rotation, by hand",
   "sched.jobs.keys.kek-rotate-now.describe": "Makes a new version of the key-encryption key in its key management service and re-wraps every data encryption key under it. Only for a key in a KMS.",
   "sched.jobs.keys.memory-residency.title": "Key residency",
-  "sched.jobs.keys.memory-residency.describe": "Drops from this process's memory every data encryption key unused for keys.dataKeyIdleS (each is unwrapped again at its next use), and warns once OpenSSL's secure heap is 80 % used (ASVS 5.0.0 11.7.2).",
+  "sched.jobs.keys.memory-residency.describe": "Drops from this process's memory every data encryption key unused for keys.dataKeyIdleS (each is unwrapped again at its next use), seals again every certificate authority key unsealed and unused for keys.caKeyIdleS, and warns once OpenSSL's secure heap is 80 % used (ASVS 5.0.0 11.7.2).",
   "sched.jobs.krb5.krbtgt-rotate.title": "krbtgt key rotation",
   "sched.jobs.krb5.krbtgt-rotate.describe": "Replaces each realm's krbtgt key — the key every TGT is sealed under — with a new random one at the next kvno once it is krb5.krbtgtRotationIntervalDays old, keeping the one it replaces for the longest a TGT under it can live, and never while the version the last rotation kept is still in its window. Gives a product realm with none its first key. Each run's result names the kvno, the last rotation and when the next is due.",
   "sched.jobs.krb5.krbtgt-rotate-now.title": "krbtgt key rotation, by hand",

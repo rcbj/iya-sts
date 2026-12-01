@@ -4466,6 +4466,22 @@ const SETTINGS = [
                  'management service or an HSM stays held. Zero keeps ' +
                  'every data key for the life of the process. The ' +
                  'key-encryption key itself is never dropped.' },
+  // The certificate authority's keys, held sealed in memory and unsealed
+  // per use (#2361's follow-up): `common/keystore.js` argues it.
+  { key: 'keys.caKeyIdleS', group: 'Key material',
+    label: 'Unsealed certificate authority key kept for (seconds)',
+    path: 'keys.caKeyIdleS', env: 'STS_KEYS_CA_KEY_IDLE_S',
+    type: 'int', dflt: 60, min: 0, max: 3600, step: 1, runtime: true,
+    perProcess: true,
+    description: 'The private keys of the certificate authority (the ' +
+                 'Root, each Intermediate and Issuing CA) are held sealed ' +
+                 'in each process\'s memory, under a key made at random ' +
+                 'for that process, and unsealed for the certificate, CRL ' +
+                 'or OCSP answer that needs one. An unsealed key is kept ' +
+                 'this long after its last use, so a responder answering ' +
+                 'many requests unseals it once, and is then sealed again ' +
+                 '(its bytes zeroed). Zero unseals the key for every ' +
+                 'signature. A key in an HSM is never in memory at all.' },
 
   { key: 'keys.secureHeapBytes', group: 'Key material',
     label: 'OpenSSL secure heap (bytes)',

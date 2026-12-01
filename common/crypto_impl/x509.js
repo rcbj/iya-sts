@@ -1962,7 +1962,10 @@ async function signBytes(sig, privatePem, keyDesc, data) {
     return sig.kind === 'ec' ? ecdsaRawToDer(held) : held;
   }
   if (sig.kind === 'pqc') {
-    var priv = pqx.decodePkcs8(new Uint8Array(pemToDer(privatePem)));
+    // A post-quantum CA key unsealed into its DER (#2361's follow-up) is
+    // read as it is, with no PEM and no copy; the caller zeroes it.
+    var priv = pqx.decodePkcs8(privatePem instanceof Uint8Array ? privatePem
+        : new Uint8Array(pemToDer(privatePem)));
     if (!priv) {
       log.debug("Leaving signBytes(). Not a post-quantum private key.");
       throw new Error('This private key is not a post-quantum key, and ' +

@@ -849,8 +849,9 @@ async function childBody() {
   const realCertificatesFor = pki.certificatesFor;
   const bigCerts = {};
   for (let i = 0; i < 260; i++) {
-    bigCerts['tls-client:person:big' + i + ':aa'] = {
-      slot: 'person:big' + i + ':aa', serialHex: (1000 + i).toString(16),
+    bigCerts['tls-client:person:big' + i + ':aaaaaaaaaaaa'] = {
+      slot: 'person:big' + i + ':aaaaaaaaaaaa',
+      serialHex: (1000 + i).toString(16),
       notAfter: new Date(Date.now() + 86400000).toISOString() };
   }
   let walks = 0;
@@ -862,21 +863,42 @@ async function childBody() {
     return realCertificatesFor(id, useCase);
   };
   let big = null;
-  let filledLater = -1;
+  let countedBefore = 0;
+  let filledLater = null;
+  const persistenceModule = require('../persistence/persistence');
+  const realCommitThrough = persistenceModule.commitThrough;
+  let commitWaits = 0;
+  persistenceModule.commitThrough = function () {
+    commitWaits += 1;
+    return typeof realCommitThrough === 'function'
+      ? realCommitThrough.apply(persistenceModule, arguments)
+      : Promise.resolve([]);
+  };
   try {
     big = await realms.run(realms.get(BIG), function () {
       return tlsClient.issue(undefined, { username: 'tlserin' });
     });
-    for (let i = 0; i < 50 && filledLater < 0; i++) {
+    countedBefore = tlsClient.heldCount(BIG, 'tlserin');
+    for (let i = 0; i < 50 && filledLater === null; i++) {
       await new Promise(function (ok) {
         setTimeout(ok, 20);
       });
       filledLater = tlsClient.heldCount(BIG, 'tlserin');
     }
+    // The walk again, alone, so only its own commits are counted.
+    commitWaits = 0;
+    await tlsClient.refill(BIG, 'tls-client');
   } finally {
     pki.rawRowFor = realRawRow;
     pki.certificatesFor = realCertificatesFor;
+    persistenceModule.commitThrough = realCommitThrough;
   }
+  t.check(countedBefore === null,
+          'O8a. while the index is being filled the count is not known: ' +
+          'null, never a number standing in for one', String(countedBefore));
+  t.check(commitWaits >= 2,
+          'O8b. the walk writes its 260 holders a slice at a time, each ' +
+          'committed before the next, not in one flush', String(commitWaits));
   t.check(!big.ok && big.status === 503 &&
           errorCodes.codeOf(big) === 'STS-PKI-0324' && walks === 0,
           'O8. a large register not yet counted refuses the issuance 503 ' +
@@ -938,6 +960,95 @@ async function childBody() {
           'without a register-wide listing',
           JSON.stringify([fayRotated && fayRotated.ok,
                           fayRotated && fayRotated.replaced, rotateReads]));
+  // O13-O14: AN ISSUANCE THAT STOPPED AFTER ITS CERTIFICATION is settled
+  // from the one record its mark names (#2382's follow-up): no register
+  // walk, and the certificate it made is revoked by the job.
+  const realCertify = pki.certify;
+  let crashedSerial = '';
+  pki.certify = async function () {
+    const out = await realCertify.apply(pki, arguments);
+    crashedSerial = out && out.record ? out.record.serialHex : '';
+    throw new Error('the process stopped (the test)');
+  };
+  try {
+    await inRealm(function () {
+      return tlsClient.issue(undefined, { username: 'tlsgus' });
+    });
+  } catch (e) {
+    log.debug('Caught in childBody(): ' + ((e && e.message) || e));
+  } finally {
+    pki.certify = realCertify;
+  }
+  const settleNow = Date.now;
+  let settleReads = 0;
+  pki.certificatesFor = function (id, useCase) {
+    settleReads += 1;
+    return realCertificatesFor(id, useCase);
+  };
+  let settled = null;
+  try {
+    Date.now = function () {
+      return settleNow() + 10 * 60 * 1000;
+    };
+    settled = await runOwed();
+  } finally {
+    Date.now = settleNow;
+    pki.certificatesFor = realCertificatesFor;
+  }
+  t.check(!!crashedSerial && stateOf('tlsgus', crashedSerial) === 'revoked' &&
+          / 1 settled/.test(String(settled && settled.summary)) &&
+          settleReads === 0,
+          'O13. the job settles an issuance that stopped after its ' +
+          'certification: the one certificate its mark names is revoked, ' +
+          'with no register-wide read',
+          JSON.stringify([crashedSerial, stateOf('tlsgus', crashedSerial),
+                          settled, settleReads]));
+  t.check(!owedNow(), 'O14. and nothing is owed after it');
+  // O15: a row's slot whose register record now carries another serial is
+  // not forgotten when the row's serial expires.
+  const hal = await inRealm(function () {
+    return tlsClient.issue(undefined, { username: 'tlshal', days: 1 });
+  });
+  const halSlot = hal.ok
+    ? (Object.keys(realRawRow(REALM).certs || {}).filter(function (key) {
+      return (realRawRow(REALM).certs[key] || {}).serialHex ===
+             hal.issued.serialHex;
+    })[0] || '') : '';
+  const realForget = pki.forgetCertificate;
+  const forgotten = [];
+  pki.forgetCertificate = function (scopeId, useCase, slot) {
+    forgotten.push(String(slot));
+    return realForget.apply(pki, arguments);
+  };
+  pki.rawRowFor = function (id) {
+    const row = realRawRow(id);
+    if (String(id) !== REALM || !row || !halSlot) {
+      return row;
+    }
+    const certs = Object.assign({}, row.certs);
+    certs[halSlot] = Object.assign({}, certs[halSlot],
+                                   { serialHex: 'ab' + hal.issued.serialHex });
+    return Object.assign({}, row, { certs: certs });
+  };
+  const halNow = Date.now;
+  let halAgain = null;
+  try {
+    Date.now = function () {
+      return halNow() + 2 * 86400 * 1000;
+    };
+    halAgain = await inRealm(function () {
+      return tlsClient.issue(undefined, { username: 'tlshal' });
+    });
+  } finally {
+    Date.now = halNow;
+    pki.rawRowFor = realRawRow;
+    pki.forgetCertificate = realForget;
+  }
+  t.check(!!halSlot && halAgain && halAgain.ok &&
+          forgotten.indexOf(halSlot.replace(/^[^:]+:/, '')) < 0,
+          'O15. a slot whose record carries another serial is not forgotten ' +
+          'when the row\'s serial expires',
+          JSON.stringify([halSlot, forgotten]));
   await new Promise(function (ok) {
     listener.close(ok);
   });

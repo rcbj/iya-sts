@@ -284,8 +284,8 @@
     "text": "金鑰駐留"
   },
   "sched.jobs.keys.memory-residency.describe": {
-    "en": "cd41d96d3e825e90",
-    "text": "從此行程的記憶體中捨棄每個閒置 keys.dataKeyIdleS 的資料加密金鑰（每個都會在下次使用時重新解包），並在 OpenSSL 安全堆積使用率達到 80 % 時警告一次（ASVS 5.0.0 11.7.2）。"
+    "en": "6727b261f95f5eb1",
+    "text": "從此行程的記憶體中捨棄每個閒置 keys.dataKeyIdleS 的資料加密金鑰（每個都會在下次使用時重新解包），重新密封每個已解封且閒置 keys.caKeyIdleS 的憑證授權單位金鑰，並在 OpenSSL 安全堆積使用率達到 80 % 時警告一次（ASVS 5.0.0 11.7.2）。"
   },
   "sched.jobs.krb5.krbtgt-rotate.title": {
     "en": "fa4e83114be4d14c",

@@ -1887,6 +1887,14 @@
     "en": "85c264bc53ee05a3",
     "text": "Gaano katagal maaaring hindi magamit ang isang data encryption key sa isang proseso bago ito alisin sa memorya ng prosesong iyon; ina-unwrap itong muli sa ilalim ng key-encryption key sa susunod na gamit nito. Hindi kailanman inaalis ang key na palaging ginagamit. Ang key lang na kayang i-unwrap muli ng prosesong ito nang walang tawag sa network ang inaalis: nananatili ang key na binalot ng isang key management service o HSM. Pinananatili ng zero ang bawat data key habang buhay ang proseso. Hindi kailanman inaalis ang key-encryption key mismo."
   },
+  "keys.caKeyIdleS|label": {
+    "en": "77a2205176156822",
+    "text": "Na-unseal na susi ng awtoridad ng sertipiko na itinatago nang (segundo)"
+  },
+  "keys.caKeyIdleS|description": {
+    "en": "aaf4d3ade032c66e",
+    "text": "Ang mga pribadong susi ng awtoridad ng sertipiko (ang Root, bawat Intermediate at bawat Issuing CA) ay itinatagong naka-seal sa memorya ng bawat proseso, sa ilalim ng susing random na ginawa para sa prosesong iyon, at ina-unseal para sa sertipiko, CRL o sagot ng OCSP na nangangailangan nito. Ang na-unseal na susi ay itinatago nang ganito katagal matapos ang huling paggamit nito, kaya isang beses lang ito ina-unseal ng responder na sumasagot sa maraming kahilingan, at pagkatapos ay muling sine-seal (ginagawang zero ang mga byte nito). Ang zero ay nag-a-unseal ng susi sa bawat lagda. Ang susi sa isang HSM ay hindi kailanman nasa memorya."
+  },
   "keys.secureHeapBytes|label": {
     "en": "f3735d2f21ba8443",
     "text": "Secure heap ng OpenSSL (byte)"

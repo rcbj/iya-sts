@@ -40,10 +40,14 @@
 // against @noble/post-quantum before that library left the signing path:
 // from the same 32-byte ML-DSA seed, 64-byte ML-KEM seed (d || z) or
 // SLH-DSA secret key, OpenSSL derives the same public key, and each
-// verifies the other's signatures. `secretKey` is the EXPANDED key for
-// ML-DSA (FIPS 204's sk) and ML-KEM (FIPS 203's dk), exactly as noble
-// returned it, and SLH-DSA's own secret key; the seeds stay the stored
-// form (RFC 9964 section 3.2, pqc-kem section 8), expanded on each use.
+// verifies the other's signatures. The seeds are the stored form (RFC
+// 9964 section 3.2, pqc-kem section 8), and since 2026-11-30 `secretKey`
+// from `keygen()` IS the seed for ML-DSA and ML-KEM (below), where it was
+// the expanded key noble returned; `sign()` and `decapsulate()` take
+// either, so a key stored expanded keeps working. SLH-DSA's `secretKey` is
+// its own secret key, as it always was. `lengths.secretKey` is what
+// `keygen()` answers (the seed's 32 or 64 octets); the FIPS expanded size
+// is `lengths.expandedSecretKey`.
 //
 // **EVERY OPERATION ON A PRIVATE KEY IS OPENSSL'S (ASVS 5.0.0 11.2.4,
 // 2026-11-30).** Key generation from a seed, signing and decapsulation
@@ -345,7 +349,10 @@ function mlDsa(name) {
   };
   return {
     name: name,
-    lengths: { publicKey: set.publicKey, secretKey: set.secretKey,
+    // `secretKey` is what keygen() answers, the seed; the FIPS 204 sk is
+    // `expandedSecretKey`, which sign() also takes.
+    lengths: { publicKey: set.publicKey, secretKey: 32,
+               expandedSecretKey: set.secretKey,
                signature: set.signature, seed: 32 },
     // With a seed, FIPS 204 KeyGen_internal from it; without, a fresh seed.
     // OpenSSL derives the public key; `secretKey` is the seed (the header
@@ -590,7 +597,10 @@ function mlKem(name) {
   };
   return {
     name: name,
-    lengths: { publicKey: set.publicKey, secretKey: set.secretKey,
+    // `secretKey` is what keygen() answers, the seed d || z; the FIPS 203
+    // dk is `expandedSecretKey`, which decapsulate() also takes.
+    lengths: { publicKey: set.publicKey, secretKey: 64,
+               expandedSecretKey: set.secretKey,
                cipherText: set.cipherText, sharedSecret: 32, seed: 64 },
     // FIPS 203 KeyGen_internal from d || z, or from a fresh pair. OpenSSL
     // derives the encapsulation key; `secretKey` is the seed (the header

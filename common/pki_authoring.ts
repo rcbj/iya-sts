@@ -2207,7 +2207,10 @@ class PkiAuthoring {
       issuers: pki.issuers(realmId).map(function (one) {
         return { id: one.id, label: one.label, subject: one.subject,
                  keyAlg: one.keyAlg, notAfter: one.notAfter,
-                 hasAlternativeKey: !!one.altPrivateKeyPem };
+                 // Asked without unsealing a CA tier's key (#2361's
+                 // follow-up): reading the member made its PEM per draw.
+                 hasAlternativeKey: pki.issuerHoldsKey(one,
+                                                       'altPrivateKeyPem') };
       }),
       objects: pki.objects(realmId).map(function (one) {
         return self.describeObject(one);

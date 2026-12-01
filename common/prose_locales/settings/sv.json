@@ -1887,6 +1887,14 @@
     "en": "85c264bc53ee05a3",
     "text": "Hur länge en datakrypteringsnyckel får vara oanvänd i en process innan den släpps ur processens minne; den packas upp igen under nyckelkrypteringsnyckeln vid nästa användning. En nyckel som används hela tiden släpps aldrig. Bara en nyckel som processen kan packa upp igen utan ett nätverksanrop släpps: en som packats av en nyckelhanteringstjänst eller en HSM behålls. Noll behåller varje datanyckel under hela processens livstid. Nyckelkrypteringsnyckeln själv släpps aldrig."
   },
+  "keys.caKeyIdleS|label": {
+    "en": "77a2205176156822",
+    "text": "Upplåst nyckel för certifikatutfärdaren behålls i (sekunder)"
+  },
+  "keys.caKeyIdleS|description": {
+    "en": "aaf4d3ade032c66e",
+    "text": "Certifikatutfärdarens privata nycklar (roten, varje mellanliggande och varje utfärdande CA) hålls förseglade i varje process minne, under en nyckel som skapats slumpmässigt för den processen, och låses upp för det certifikat, den CRL eller det OCSP-svar som behöver en. En upplåst nyckel behålls så här länge efter senaste användning, så att en svarstjänst som besvarar många förfrågningar låser upp den en gång, och förseglas sedan igen (dess byte nollställs). Noll låser upp nyckeln för varje signatur. En nyckel i en HSM finns aldrig i minnet."
+  },
   "keys.secureHeapBytes|label": {
     "en": "f3735d2f21ba8443",
     "text": "OpenSSL:s säkra heap (byte)"
