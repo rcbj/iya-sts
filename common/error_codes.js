@@ -2214,7 +2214,8 @@ const CODES = [
       'long, a MariaDB strict-mode refusal) that would wedge the realm\'s ' +
       'every later write if re-journalled; every other row in the batch ' +
       'committed, the realm keeps flushing, and a post-mortem audit row ' +
-      'records what was dropped.',
+      'records what was dropped. A request waiting for that commit is ' +
+      'answered as failed (STS-STORE-0183).',
     spec: '' },
   { code: 'STS-STORE-0100',
     summary: 'A value was refused on MariaDB because it is longer than its ' +
@@ -2312,14 +2313,16 @@ const CODES = [
       'committed every other row of the batch (#1391). The entry stays in ' +
       'this process\'s memory and is absent from the store until the ' +
       'process restarts; the next flush does not send the same value again.',
-    spec: 'none — logged; the request that wrote it was already answered' },
+    spec: 'none — logged; a request waiting for the commit is refused ' +
+      '(STS-STORE-0183)' },
   { code: 'STS-STORE-0169',
     summary: 'A realm or settings save dropped one value the database can ' +
       'never store (a NUL, half of a surrogate pair, or another permanent ' +
       'data error) and committed everything else in the flush (#1463). The ' +
       'value stays in this process\'s memory and is absent from the store ' +
       'until the process restarts; the next flush does not send it again.',
-    spec: 'none — logged; the request that wrote it was already answered' },
+    spec: 'none — logged; a request waiting for the commit is refused ' +
+      '(STS-STORE-0183)' },
   // ===== CLUSTER ===========================================================
   { code: 'STS-STORE-0170',
     summary: 'The service did not start because the database password is a well-known default.' },
@@ -2412,6 +2415,14 @@ const CODES = [
       'whose row this process wrote meanwhile; a value written here in that ' +
       'moment may read as the stored one until the next change.',
     spec: 'Log line' },
+  { code: 'STS-STORE-0183',
+    summary: 'A request that waited for its commit wrote a value the store ' +
+      'can never hold, and the flush\'s isolation dropped it while the ' +
+      'rest committed (STS-STORE-0092, 0168, 0169). The request is ' +
+      'answered as failed instead of its success (ASVS 5.0.0 2.3.3, #1590); ' +
+      'the log line names the request and the store and realm of what was ' +
+      'lost. Nothing in memory is rolled back.',
+    spec: '503 with Retry-After over HTTP; LDAP unavailable (52)' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +
@@ -25204,6 +25215,13 @@ const CODES = [
       '2026-11-15).',
     spec: 'none — a warning in the log' },
   // ===== XACML =============================================================
+  { code: 'STS-SVCACCT-0069',
+    summary: 'A person created as a service account was written and the ' +
+      'service-account attributes could not be (the directory refused ' +
+      'them after the precheck passed), so the entry is deleted again, ' +
+      'before any credential is set, and the create refused (ASVS 5.0.0 ' +
+      '2.3.3, #1590). Kept, it would be an ordinary person under the name.',
+    spec: 'HTTP 400 { ok: false, errors }' },
   { code: 'STS-XACML-0001',
     summary: 'A request reached an XACML endpoint while the family is ' +
       'switched off (xacml.enabled).',
@@ -30334,6 +30352,13 @@ const CODES = [
     summary: 'A request to reveal a masked value named an entry this ' +
       'realm\'s directory does not hold; nothing was recorded.',
     spec: 'HTTP 404 { ok: false, errors }' },
+  { code: 'STS-ADMIN-0998',
+    summary: 'A trust realm was created in product mode and its bootstrap ' +
+      'administrator could not be given its generated password ' +
+      '(STS-ADMIN-0789), so the realm is removed again and the create ' +
+      'refused (ASVS 5.0.0 2.3.3, #1590): kept, it would have a console ' +
+      'nobody can enter under an id a second create refuses as taken.',
+    spec: 'HTTP 400 { ok: false, errors }' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',
@@ -32453,7 +32478,9 @@ const CODES = [
   { code: 'STS-REG-0352',
     summary: 'An application import created the entry but could not write ' +
       'its client secrets (they would not seal, or the directory refused ' +
-      'the write). The application is there without them.',
+      'the write). The entry is deleted again, so nothing is imported ' +
+      '(ASVS 5.0.0 2.3.3, #1590); only if that delete fails is the ' +
+      'application left without them, and the refusal says so.',
     spec: 'none (a console or management API refusal, HTTP 400)' },
   { code: 'STS-REG-0353',
     summary: 'An owner could not be added to or taken off an application: ' +

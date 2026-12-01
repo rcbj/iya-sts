@@ -698,6 +698,26 @@ async function theApp(t, state) {
                              commits: state.commits.length }));
     state.backlog = false;
     state.autoAnswer = null;
+
+    // 5. A WRITE THE STORE COMMITTED WITHOUT ONE OF ITS VALUES (#1590's
+    // smaller option): the isolation dropped what can never be stored, so
+    // the request is answered as failed, not as its success.
+    state.commits.length = 0;
+    const lostP = request(port, 'POST', '/test/aac/write');
+    for (let i = 0; i < 50 && !state.commits.length; i += 1) {
+      await sleep(10);
+    }
+    state.commits[0].resolve([{ written: true }, { written: true },
+                              { written: true,
+                                lost: ['the setting "b"'] }]);
+    const lostAnswer = await lostP;
+    t.check(lostAnswer.status === 503 && !lostAnswer.headers.location &&
+            !lostAnswer.headers['set-cookie'] &&
+            !/STS-/.test(lostAnswer.text),
+            'B: A WRITE WHOSE VALUE THE STORE DROPPED IS ANSWERED AS FAILED ' +
+            '(503, no redirect, no cookie, no code), not as its success',
+            JSON.stringify({ status: lostAnswer.status,
+                             headers: lostAnswer.headers }));
   } finally {
     server.close();
   }

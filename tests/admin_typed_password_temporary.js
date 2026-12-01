@@ -169,6 +169,65 @@ function childMain() {
            'temporary (its password is a program\'s)',
            JSON.stringify({ flagged: flagged && flagged.ok, set: svcSet }));
 
+      // --- D2. a service account the directory will not flag ----------
+      // ASVS 5.0.0 2.3.3, #1590's smaller option: the entry is written, the
+      // service-account write after it is refused, and the create is undone
+      // rather than leaving an ordinary person under the name.
+      const HALF = 'atp-half-' + stamp;
+      const realSet = serviceAccounts.set;
+      serviceAccounts.set = function () {
+        return { ok: false, errors: ['the directory refused the write'] };
+      };
+      let half = null;
+      try {
+        half = actions.usersAction({ action: 'create', username: HALF,
+          invent: false, serviceAccount: 'on', owners: [adminDn],
+          credential: 'generate',
+          attributes: { cn: 'atp', sn: 'half' } }, context);
+      } finally {
+        serviceAccounts.set = realSet;
+      }
+      const leftOver = ldap.objectFor(HALF);
+      note(!!half && half.ok === false && half.password === undefined &&
+           /Nobody was created/.test((half.errors || []).join(' ')),
+           'D2. a service account the directory will not flag is refused, ' +
+           'and no password is handed back', JSON.stringify(half));
+      note(!(leftOver && leftOver.entry),
+           'D3. AND THE ENTRY IS GONE — no ordinary person is left under ' +
+           'the name', JSON.stringify(leftOver && leftOver.entry &&
+                                      leftOver.entry.dn));
+
+      // --- D4. a product realm whose administrator gets no password ----
+      // ASVS 5.0.0 2.3.3, #1590's smaller option: the realm is created, its
+      // bootstrap administrator's generated password cannot be set, and the
+      // realm is removed again rather than left with a console nobody can
+      // enter.
+      const realmsMod = require(ROOT_DIR + '/common/realms');
+      const errorCodes = require(ROOT_DIR + '/common/error_codes');
+      const REALM = 'atphalf' + stamp;
+      const realSetPassword = credentials.setPassword;
+      credentials.setPassword = function () {
+        return { ok: false, errors: ['refused by the test'] };
+      };
+      let realmMade = null;
+      try {
+        realmMade = actions.realmsAction({ action: 'create', id: REALM,
+                                           name: REALM }, context);
+      } finally {
+        credentials.setPassword = realSetPassword;
+      }
+      note(!!realmMade && realmMade.ok === false &&
+           errorCodes.codeOf(realmMade) === 'STS-ADMIN-0998' &&
+           realmMade.password === undefined,
+           'D4. a product realm whose administrator cannot be given a ' +
+           'password is refused (STS-ADMIN-0998)', JSON.stringify(realmMade));
+      note(!realmsMod.get(REALM),
+           'D5. AND THE REALM IS GONE — no realm is left with a console ' +
+           'nobody can enter');
+      if (realmsMod.get(REALM)) {
+        realmsMod.remove(REALM);
+      }
+
       // --- G. a person who BECOMES a service account (#2236) -----------
       const LATER = 'atp-later-' + stamp;
       person(LATER);

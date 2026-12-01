@@ -6197,8 +6197,34 @@ class AdminActions {
           destination: body.destination, secretName: body.secretName });
         answer.serviceAccount = !!flagged.ok;
         if (!flagged.ok) {
-          answer.serviceAccountError = ((flagged as any).errors || [])
-            .join(' ');
+          // THE CREATE IS UNDONE (ASVS 5.0.0 2.3.3, #1590's smaller option).
+          // The precheck above passed, so this is the directory refusing the
+          // write. Kept, the entry would be an ORDINARY person under the
+          // name a service account was asked for: no owner, and the
+          // password policy and sign-in rules of a person. It is deleted
+          // through the same door a person's delete takes, before any
+          // credential is given to it, and the create is refused.
+          const why = ((flagged as any).errors || []).join(' ');
+          const ldap = require('../ldap/ldap_server');
+          const undone = ldap.deletePerson(result.dn, { door: ctx.via === 'api'
+            ? 'POST /admin-api/users/create' : 'the admin console' });
+          log.error(this.deps.errorCodes.tag('STS-SVCACCT-0069') +
+                    'admin: "' +
+                    result.username + '" was created and could not be made ' +
+                    'a service account (' + why + '); ' +
+                    (undone && undone.ok ? 'the entry was deleted again.'
+                      : 'the entry could NOT be deleted again.'));
+          log.debug("Leaving AdminActions.usersAction(). Service account " +
+                    "refused after the create; undone.");
+          return this.refused('STS-SVCACCT-0069', { ok: false, errors: [
+            (undone && undone.ok
+              ? 'Nobody was created: "' + result.username + '" could not be ' +
+                'made a service account (' + why + '), so the entry was ' +
+                'removed again.'
+              : '"' + result.username + '" was created and could not be ' +
+                'made a service account (' + why + '), and the entry could ' +
+                'not be removed again: delete it before creating it once ' +
+                'more.')] });
         } else {
           auditLog.record({
             category: 'admin', action: 'admin.service-account.set',
@@ -11290,6 +11316,7 @@ class AdminActions {
         log.debug("Leaving realmsAction()'s designateRemotePeps().");
       });
       let password = '';
+      let seedFailure = '';
       // THE MODE IS THE NEW REALM'S, NOT THIS REQUEST'S (2026-11-14, #444's
       // D12): a realm created with `global.mode=product` from a development
       // realm is product, so its seeded administrator is given a generated
@@ -11316,8 +11343,34 @@ class AdminActions {
                       result.realm.id + '" realm\'s bootstrap administrator ' +
                       'could not be given a password: ' +
                       (set.errors || []).join(' '));
+            seedFailure = (set.errors || []).join(' ') ||
+              'the password could not be set';
           }
         });
+      }
+      // A PRODUCT REALM WHOSE ADMINISTRATOR HAS NO PASSWORD IS UNDONE (ASVS
+      // 5.0.0 2.3.3, #1590's smaller option). Product accepts no password
+      // unchecked, so such a realm has a console nobody can enter
+      // (STS-ADMIN-0798) and an administrator who can never sign in, under
+      // an id that a second create would then refuse as taken. It is removed
+      // again, with everything its creation seeded, and the create refused.
+      if (seedFailure) {
+        const undone = realms.remove(result.realm.id);
+        log.error(errorCodes.tag('STS-ADMIN-0998') + 'admin: the "' +
+                  result.realm.id + '" realm was created and its bootstrap ' +
+                  'administrator could not be given a password; ' +
+                  (undone && undone.ok ? 'the realm was removed again.'
+                    : 'the realm could NOT be removed again.'));
+        log.debug("Leaving AdminActions.realmsAction(). create undone.");
+        return this.refused('STS-ADMIN-0998', { ok: false, errors: [
+          undone && undone.ok
+            ? 'Nothing was created: the realm\'s administrator could not be ' +
+              'given a password (' + seedFailure + '), so the realm "' +
+              result.realm.id + '" was removed again.'
+            : 'The realm "' + result.realm.id + '" was created, its ' +
+              'administrator could not be given a password (' + seedFailure +
+              '), and it could not be removed again: remove it before ' +
+              'creating it once more.'] });
       }
       log.debug("Leaving AdminActions.realmsAction(). create ok, " +
                 Object.keys(result.realm.overrides).length + " setting(s).");

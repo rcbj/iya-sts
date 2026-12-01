@@ -342,6 +342,22 @@ function indexColumns(row, value) {
 // anything.
 const journal = new Map();
 
+// THE GENERATION EACH JOURNALLED KEY WAS LAST NOTED AT (ASVS 5.0.0 2.3.3,
+// rcbj's "smaller option" on #1590, 2026-12-01), keyed by `demandId()`. It is
+// what ties a row the #1347 bisect drops to the requests whose writes it
+// carried: a request that waits for its commit (#351) and whose window,
+// (arrival, answer], holds the row's generation is answered as failed
+// (`lostBetween()`), where until then it was answered as a success. Taken
+// out with the key at the take; a key that comes back on the journal without
+// a note (a restore's put-back) has none and is attributed to nobody.
+const notedAt = new Map();
+
+// The dropped rows' generations, newest last, for `lostBetween()`. Bounded:
+// a request answers within seconds of its rows' flush, and the ring only has
+// to outlive that.
+const LOST_ROW_HISTORY = 64;
+const lostRows = [];
+
 // A copy of the journal, emptied (#357): what `restore()` keeps aside.
 function takePendingJournal() {
   log.debug("Entering takePendingJournal().");
@@ -354,6 +370,7 @@ function takePendingJournal() {
     copy.set(handle, realmsCopy);
   });
   journal.clear();
+  notedAt.clear();
   log.debug("Leaving takePendingJournal(). " + copy.size + " handle(s).");
   return copy;
 }
@@ -423,6 +440,9 @@ realms.onRemove(function (id) {
     const keys = byRealm ? byRealm.get(realmId) : null;
     if (keys) {
       dropped += keys.size;
+      keys.forEach(function (key) {
+        notedAt.delete(demandId(handle, realmId, key));
+      });
       byRealm.delete(realmId);
     }
     if (byRealm && byRealm.size === 0) {
@@ -947,6 +967,7 @@ function note(handle, realmId, key) {
   const noted = key === null || key === undefined ? '' : String(key);
   keys.add(noted);
   generation += 1;
+  notedAt.set(demandId(handle, id, noted), generation);
   if (handle === 'authn.sessions') {
     const sessionWindow = sessionWindowIfOn();
     if (sessionWindow) {
@@ -1983,6 +2004,15 @@ function recordPoisonDrop(upserts, deletes, err) {
   };
   droppedPoison += rows.length;
   poisonDrops.push(drop);
+  rows.forEach(function (row) {
+    lostRows.push({ gen: Number((row && row.notedAt) || 0),
+                    what: 'a row of "' + String((row && row.handle) || '') +
+                      '" in the realm "' + String((row && row.realm) || '') +
+                      '"' });
+  });
+  while (lostRows.length > LOST_ROW_HISTORY) {
+    lostRows.shift();
+  }
   while (poisonDrops.length > POISON_DROP_HISTORY) {
     poisonDrops.shift();
   }
@@ -2107,7 +2137,9 @@ function takeDisjoint() {
         if (held.has(id)) {
           keep.add(key);
         } else {
-          entries.push({ handle: handle, realmId: realmId, key: key });
+          entries.push({ handle: handle, realmId: realmId, key: key,
+                         notedAt: notedAt.get(id) || 0 });
+          notedAt.delete(id);
         }
       });
       if (keep.size === 0) {
@@ -2140,7 +2172,8 @@ function takeDisjoint() {
 
 /**
  * The demand ids of a take, in the journal's own key order.
- * @param {Array<{handle: string, realmId: string, key: string}>} entries
+ * @param {Array<{handle: string, realmId: string, key: string,
+ *   notedAt?: number}>} entries
  * @returns the ids
  */
 function idsOf(entries) {
@@ -2156,7 +2189,8 @@ function idsOf(entries) {
 /**
  * Reads and seals a snapshotted take. A NUL key and a value that will not
  * serialise are left out, as they were when this lived inside `flush()`.
- * @param {Array<{handle: string, realmId: string, key: string}>} entries
+ * @param {Array<{handle: string, realmId: string, key: string,
+ *   notedAt?: number}>} entries
  * @returns `{ upserts, deletes, unsealable }`
  */
 function rowsFrom(entries) {
@@ -2215,6 +2249,8 @@ function rowsFrom(entries) {
       }
       deletes.push({ handle: handle, realm: realmId,
                      key: gone.key, keySealed: gone.keySealed,
+                     // Whose write this was (#1590's smaller option).
+                     notedAt: entry.notedAt || 0,
                      // The key as the STORE knows it, for the retry — see
                      // the catch below.
                      journalKey: key,
@@ -2270,6 +2306,8 @@ function rowsFrom(entries) {
     const upsert = /** @type {any} */ ({ handle: handle, realm: realmId,
                    key: columns.key, keySealed: columns.keySealed,
                    journalKey: key, body: body,
+                   // Whose write this was (#1590's smaller option).
+                   notedAt: entry.notedAt || 0,
                    // WHEN THE RECORD IS DEAD (#333), or null: what the
                    // restore and the expiry purge read. See expiryOf().
                    expiresAt: expiryOf(row, present.value, key, realmId),
@@ -2314,7 +2352,8 @@ function rowsFrom(entries) {
  * batch. Coverage only ever moves forward, and only from the take's own
  * answer — a key noted during the seal is not part of this batch.
  * @param {any} batch - the unsent batch
- * @param {Array<{handle: string, realmId: string, key: string}>} entries
+ * @param {Array<{handle: string, realmId: string, key: string,
+ *   notedAt?: number}>} entries
  * @param {{covers: boolean, takenAt: number, readAt: number}} taken
  */
 function sealInto(batch, entries, taken) {
@@ -2349,7 +2388,8 @@ function sealInto(batch, entries, taken) {
  * it would let a same-key sign-in join a batch that already sealed the
  * arrival. Callers in the same turn, of keys the first flush does not hold,
  * share this promise, so five of them are one save rather than five.
- * @param {{entries: Array<{handle: string, realmId: string, key: string}>,
+ * @param {{entries: Array<{handle: string, realmId: string, key: string,
+ *   notedAt?: number}>,
  *   covers: boolean, takenAt: number, readAt: number}} taken
  * @param {number} startedAt - when the take began, for `FLUSH minted`
  * @returns the batch
@@ -2899,6 +2939,7 @@ function flush() {
     // it has ever held — which is a memory leak whose size is the service's
     // whole traffic.
     journal.clear();
+    notedAt.clear();
     flushAsked = false;
     committedAt = generation;
     log.debug('Leaving flush(). Not persisting minted state.');
@@ -2920,6 +2961,7 @@ function flush() {
   }
   if (!keystore.sealed()) {
     journal.clear();
+    notedAt.clear();
     flushAsked = false;
     committedAt = generation;
     lastError = 'no key-encryption key is available, so nothing minted can ' +
@@ -3152,6 +3194,29 @@ function committedGeneration() {
 // without it every older save still out is waited for, which is correct and
 // only slower.
 // ---------------------------------------------------------------------------
+/**
+ * The rows the #1347 bisect dropped whose last write falls in a request's
+ * window, as sentences naming the store and the realm (never a key, which
+ * for several stores IS the credential). ASVS 5.0.0 2.3.3, #1590's smaller
+ * option: such a request is answered as failed, not as a success.
+ * @param {number} since - the generation when the request arrived
+ * @param {number} through - the generation when it answered
+ * @returns {string[]} what was lost, empty when nothing was
+ */
+function lostBetween(since, through) {
+  log.debug("Entering lostBetween().");
+  const from = Number(since) || 0;
+  const to = Number(through) || 0;
+  const out = [];
+  lostRows.forEach(function (row) {
+    if (row.gen > from && row.gen <= to && out.indexOf(row.what) < 0) {
+      out.push(row.what);
+    }
+  });
+  log.debug("Leaving lostBetween(). " + out.length);
+  return out;
+}
+
 /**
  * Makes sure the writes up to a generation are in the store.
  *
@@ -5537,6 +5602,7 @@ function restore() {
       // seeds something writes — and those writes are already in the store.
       // What anything else wrote between slices is in `aside`, put back.
       journal.clear();
+      notedAt.clear();
       flushAsked = false;
       let putBack = putBackJournal(pending);
       aside.forEach(function (one) {
@@ -5705,6 +5771,7 @@ function reset() {
   reserving = null;
   inFlightDemand.clear();
   journal.clear();
+  notedAt.clear();
   scheduler = null;
   flushAsked = false;
   requeuing = false;
@@ -5994,6 +6061,7 @@ module.exports = {
   dirty: dirty,
   flush: flush,
   flushThrough: flushThrough,
+  lostBetween: lostBetween,
   failing: failing,
   generation: generationNow,
   observedGeneration: observedGenerationNow,

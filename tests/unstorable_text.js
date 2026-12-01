@@ -96,6 +96,7 @@ function refusing(sent) {
 async function theRealmBackstop(t) {
   log.debug("Entering theRealmBackstop().");
   const sent = [];
+  const lost = [];
   const cause = Object.assign(new Error('x'), { code: '22P05' });
   const row = { id: 'r1', name: 'ok', description: NUL,
                 overrides: { good: 'y', bad: NUL } };
@@ -107,8 +108,16 @@ async function theRealmBackstop(t) {
       { row: { id: 'r2', name: 'two', description: '', overrides: { k: 'v' } },
         name: true, description: false, set: { k: 'v' }, cleared: [] }
     ]
-  }, refusing(sent), cause);
+  }, refusing(sent), cause, lost);
   t.check(sent.length === 3, 'the removal and both realms were each written');
+  t.check(lost.length === 2 && lost.every(function (one) {
+    return /realm "r1"/.test(one);
+  }) && !lost.some(function (one) {
+    return one.indexOf(NUL) >= 0;
+  }),
+          'WHAT WAS DROPPED IS RECORDED FOR THE REQUEST THAT WROTE IT ' +
+          '(#1590) — the two fields of r1, not their values',
+          JSON.stringify(lost));
   t.check(sent[0].removed[0] === 'gone', 'the removal is not lost');
   const first = sent[1].upserts[0];
   t.check(first.set.good === 'y' && !('bad' in first.set),
@@ -156,9 +165,13 @@ async function theSettingsBackstop(t) {
   log.debug("Entering theSettingsBackstop().");
   const sent = [];
   const cause = Object.assign(new Error('x'), { code: '22P05' });
+  const lost = [];
   await persistence.saveOverridesIsolated(
     { set: { a: '1', b: NUL, c: '3' }, cleared: ['z'], live: {} },
-    refusing(sent), cause);
+    refusing(sent), cause, lost);
+  t.check(lost.length === 1 && lost[0] === 'the setting "b"',
+          'the dropped setting is recorded by its key (#1590)',
+          JSON.stringify(lost));
   t.check(sent.length === 3, 'the clear and the two good keys are written');
   t.check(sent[0].cleared[0] === 'z', 'the clear is not lost');
   t.check(sent[1].set.a === '1' && sent[2].set.c === '3',
@@ -176,6 +189,33 @@ async function theSettingsBackstop(t) {
   log.debug("Leaving theSettingsBackstop().");
 }
 
+// #1590's smaller option: a lossy flush's window, as `commitThrough()`
+// reads it for a request — its arrival and its answer.
+async function theLostWindow(t) {
+  log.debug("Entering theLostWindow().");
+  persistence.noteLostFlush(10, 14, ['the setting "b"']);
+  t.check(persistence.lostDirectoryBetween(11, 12).length === 1,
+          'a request whose writes the lossy flush took is told what it lost');
+  t.check(persistence.lostDirectoryBetween(9, 11).length === 1,
+          'and so is one whose window only overlaps the flush\'s');
+  t.check(persistence.lostDirectoryBetween(14, 20).length === 0 &&
+          persistence.lostDirectoryBetween(2, 10).length === 0,
+          'a request entirely after or before it lost nothing');
+  const answers = await persistence.commitThrough(
+    { directory: 12, minted: 0 }, { directory: 11, minted: 0 });
+  t.check(answers.some(function (one) {
+    return one && one.lost && one.lost[0] === 'the setting "b"' && !one.error;
+  }), 'commitThrough() answers it as lost, with no error to retry',
+          JSON.stringify(answers));
+  const clean = await persistence.commitThrough(
+    { directory: 30, minted: 0 }, { directory: 20, minted: 0 });
+  t.check(!clean.some(function (one) {
+    return one && one.lost;
+  }), 'and a window that met no lossy flush is answered as before',
+          JSON.stringify(clean));
+  log.debug("Leaving theLostWindow().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   try {
@@ -183,6 +223,7 @@ async function run(t) {
     theRealmDoors(t);
     await theRealmBackstop(t);
     await theSettingsBackstop(t);
+    await theLostWindow(t);
   } finally {
     if (realms.get(ID)) {
       realms.remove(ID);

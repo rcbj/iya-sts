@@ -681,6 +681,65 @@ let flushingTakenAt = 0;
 // `dirCommittedAt` the store is behind this process's memory by a write that
 // was tried and refused — `commitBacklog()` below.
 let dirFailedAt = 0;
+// ---------------------------------------------------------------------------
+// A DROPPED VALUE IS THE FAILURE OF THE REQUEST THAT WROTE IT (ASVS 5.0.0
+// 2.3.3; rcbj's "smaller option" on #1590, 2026-12-01).
+//
+// The #1347 / #1391 / #1463 isolation drops a row or value the store can
+// never hold and commits the rest, so one bad value cannot wedge every later
+// write. Until this change the request that wrote it was answered as a
+// success all the same. Now each flush that dropped something records the
+// generations its take covered — (the previous committed position, this
+// take] — with a sentence per dropped value, and `commitThrough()` answers a
+// request whose window (arrival, answer] meets one with `lost`, which the
+// barrier turns into a refusal (STS-STORE-0183). The window is the flush's,
+// not the row's: the directory's journal has no per-row generation, so a
+// request whose other writes rode the same flush is refused too. That is
+// rare (a flush is one synchronous run in postgres mode) and errs towards
+// saying "not done". Nothing in memory is rolled back. A write no request
+// waits for (a scheduler job's, a background sweep's) is still isolated
+// exactly as before: nobody is there to refuse.
+// ---------------------------------------------------------------------------
+const LOST_FLUSH_HISTORY = 64;
+const lostFlushes = [];
+
+/**
+ * Records a flush that dropped values, for `lostDirectoryBetween()`.
+ * @param {number} from - the committed position before the flush
+ * @param {number} to - the position the flush took
+ * @param {string[]} what - one sentence per dropped value
+ */
+function noteLostFlush(from, to, what) {
+  log.debug("Entering noteLostFlush(). " + what.length);
+  lostFlushes.push({ from: from, to: to, what: what.slice() });
+  while (lostFlushes.length > LOST_FLUSH_HISTORY) {
+    lostFlushes.shift();
+  }
+  log.debug("Leaving noteLostFlush().");
+}
+
+/**
+ * What a lossy directory, realm or settings flush dropped inside a request's
+ * window.
+ * @param {number} since - the directory position when the request arrived
+ * @param {number} through - the position when it answered
+ * @returns {string[]} the sentences, empty when nothing was dropped
+ */
+function lostDirectoryBetween(since, through) {
+  log.debug("Entering lostDirectoryBetween().");
+  const out = [];
+  lostFlushes.forEach(function (one) {
+    if (one.to > since && one.from < through) {
+      one.what.forEach(function (what) {
+        if (out.indexOf(what) < 0) {
+          out.push(what);
+        }
+      });
+    }
+  });
+  log.debug("Leaving lostDirectoryBetween(). " + out.length);
+  return out;
+}
 
 // ---------------------------------------------------------------------------
 // A FAILED WRITE IS RETRIED ON ITS OWN, NOT BY "THE NEXT CHANGE" (2026-09-29,
@@ -1654,7 +1713,7 @@ function reportDropped(what, err) {
   log.debug("Leaving reportDropped().");
 }
 
-function saveRealmsIsolated(delta, save, cause) {
+function saveRealmsIsolated(delta, save, cause, lost) {
   log.debug("Entering saveRealmsIsolated().");
   let chain = delta.removed.length
     ? save({ upserts: [], removed: delta.removed }) : Promise.resolve();
@@ -1662,16 +1721,22 @@ function saveRealmsIsolated(delta, save, cause) {
     chain = chain.then(function () {
       const part = storableRealmChange(change);
       part.dropped.forEach(function (field) {
-        reportDropped('"' + field + '" of the realm "' + change.row.id + '"',
-                      cause);
+        const what = '"' + field + '" of the realm "' + change.row.id + '"';
+        reportDropped(what, cause);
+        if (lost) {
+          lost.push(what);
+        }
       });
       return save({ upserts: [part.change], removed: [] })
         .catch(function (err) {
           if (!sqlDialect.isPermanentDataError(err)) {
             throw err;
           }
-          reportDropped('the change to the realm "' + change.row.id + '"',
-                        err);
+          const what = 'the change to the realm "' + change.row.id + '"';
+          reportDropped(what, err);
+          if (lost) {
+            lost.push(what);
+          }
         });
     });
   });
@@ -1679,7 +1744,7 @@ function saveRealmsIsolated(delta, save, cause) {
   return chain;
 }
 
-function saveOverridesIsolated(delta, save, cause) {
+function saveOverridesIsolated(delta, save, cause, lost) {
   log.debug("Entering saveOverridesIsolated(). " + cause.code);
   let chain = delta.cleared.length
     ? save({ set: {}, cleared: delta.cleared, live: delta.live })
@@ -1694,6 +1759,9 @@ function saveOverridesIsolated(delta, save, cause) {
             throw err;
           }
           reportDropped('the setting "' + key + '"', err);
+          if (lost) {
+            lost.push('the setting "' + key + '"');
+          }
         });
     });
   });
@@ -2015,6 +2083,8 @@ function flush() {
   const wantRealms = realmsDirty;
   const wantConfig = configDirty;
   const takenAt = dirGeneration;
+  // What this flush's isolation drops, for the requests that wrote it.
+  const lostHere = [];
   // COUNTER SIGHTINGS (#878), taken now for the journal's reason: one that
   // lands while this flush is out starts the next flush. A batch that also
   // has a durable directory write carries them in that write — one
@@ -2139,7 +2209,7 @@ function flush() {
       }
       return saveRealmsIsolated(realmChanges, function (part) {
         return driver.saveRealms(realmRows(), part);
-      }, err);
+      }, err, lostHere);
     }).then(function () {
       // The whole delta, a dropped value included, so that the next flush
       // does not send it again: `isolateDirectory()`'s rule.
@@ -2157,7 +2227,7 @@ function flush() {
         }
         return saveOverridesIsolated(configChanges, function (part) {
           return driver.saveOverrides(configChanges.live, part);
-        }, err);
+        }, err, lostHere);
       })
       .then(function () {
         advanceAppconfigShadow(configChanges);
@@ -2283,6 +2353,8 @@ function flush() {
         if (slice.length <= 1) {
           const row = slice.length ? (slice[0].up || slice[0].del) : null;
           dropped.push(row);
+          lostHere.push('a directory entry of the realm "' +
+                        String((row && row.realm) || '') + '"');
           const where = row
             ? (row.realm + ' ' + String(row.key)
               .replace(/\u0000/g, '\\0').slice(0, 80))
@@ -2393,6 +2465,9 @@ function flush() {
   }).then(function () {
     // THE DIRECTORY, THE REALMS AND THE SETTINGS HAVE COMMITTED; the minted
     // write below is a separate transaction with generations of its own.
+    if (lostHere.length) {
+      noteLostFlush(dirCommittedAt, takenAt, lostHere);
+    }
     dirCommittedAt = Math.max(dirCommittedAt, takenAt);
     settleDirWaiters(null);
     removals.forEach(function (id) {
@@ -7097,6 +7172,10 @@ function claimFenceDropped(handle, realm, key) {
 module.exports = {
   // For tests/unstorable_text.js, which hands them a save that fails (#1463).
   saveRealmsIsolated: saveRealmsIsolated,
+  // #1590's smaller option: the record a lossy flush leaves, and the read
+  // `commitThrough()` makes of it; exported for `tests/unstorable_text.js`.
+  noteLostFlush: noteLostFlush,
+  lostDirectoryBetween: lostDirectoryBetween,
   saveOverridesIsolated: saveOverridesIsolated,
   directoryWindowWanted: directoryWindowWanted,
   PROSE_ROUTES: PROSE_ROUTES,
@@ -7346,6 +7425,19 @@ module.exports = {
       requestPhases.record('COMMIT through', {
         directory: parts.directory, minted: parts.minted, keys: parts.keys,
         total: Date.now() - began });
+      // WHAT THE ISOLATION DROPPED OF THIS WORK'S WRITES (#1590's smaller
+      // option): known only with `since`, the arrival. An answer carrying
+      // `lost` and no `error` is not retried — the value can never commit.
+      if (since) {
+        const lost = lostDirectoryBetween(Number(since.directory) || 0,
+                                          Number(wanted.directory) || 0)
+          .concat(typeof minted.lostBetween === 'function'
+            ? minted.lostBetween(Number(since.minted) || 0,
+                                 Number(wanted.minted) || 0) : []);
+        if (lost.length) {
+          answers.push({ written: true, lost: lost });
+        }
+      }
       return answers;
     });
   },

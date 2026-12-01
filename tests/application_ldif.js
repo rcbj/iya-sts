@@ -189,6 +189,35 @@ function childMain() {
              codeOf(person) === 'STS-REG-0348',
              'B10. and an entry that is not an application',
              JSON.stringify(person));
+        // B11 (ASVS 5.0.0 2.3.3, #1590's smaller option): the directory
+        // refuses the write of the client secrets, after the create. The
+        // create is undone, so no application is left without them.
+        const HALF = APP + '-half';
+        const real = applications.directoryInstalled();
+        const refusing = Object.assign({}, real, {
+          writeApplication: function (identifier, attributes, how) {
+            if (identifier === HALF && attributes &&
+                [].concat(attributes.oauthClientSecret || []).length) {
+              return false;
+            }
+            return real.writeApplication(identifier, attributes, how);
+          }
+        });
+        applications.setDirectory(refusing);
+        let half = null;
+        try {
+          half = await act({ action: 'import-ldif',
+                             ldif: fullText.split(APP).join(HALF) });
+        } finally {
+          applications.setDirectory(real);
+        }
+        note(half && half.ok === false && codeOf(half) === 'STS-REG-0352' &&
+             /Nothing was imported/.test((half.errors || []).join(' ')),
+             'B11. a file whose secrets cannot be written is refused as ' +
+             'imported nothing', JSON.stringify(half));
+        note(!applications.get(HALF),
+             'B12. AND NO APPLICATION IS LEFT WITHOUT ITS SECRETS — the ' +
+             'create was undone');
         const importRows = audit.list().filter(function (row) {
           return row.action === 'application.import' && row.target === APP;
         });

@@ -769,11 +769,26 @@ async function body(t, dir) {
           'the delete and tombstone targets are committed first');
   // The poison batch: a revocation upsert, the poison upsert, a delete and a
   // tombstone, in one flush.
+  const genBefore = minted.generation();
   revStore.set('rev', { jti: 'r1' });
+  const genAfterRev = minted.generation();
   poisonStore.set('wedge', { ttl: 9.223372038648674e+21 });
   delStore.delete('del-key');
   tombStore.delete('tomb-key');
+  const genAfter = minted.generation();
   const bisectResult = await minted.flush();
+  // ASVS 5.0.0 2.3.3, #1590's smaller option: the dropped row is the
+  // failure of the request whose window held its write, and of no other.
+  const lostHere = minted.lostBetween(genBefore, genAfter);
+  t.check(lostHere.length === 1 && /"test\.poison"/.test(lostHere[0]) &&
+          !/wedge/.test(lostHere[0]),
+          'THE DROPPED ROW IS NAMED FOR THE WINDOW THAT WROTE IT — its store ' +
+          'and realm, never its key', JSON.stringify(lostHere));
+  t.check(minted.lostBetween(genBefore, genAfterRev).length === 0,
+          'a request whose window held only the revocation lost nothing',
+          JSON.stringify(minted.lostBetween(genBefore, genAfterRev)));
+  t.check(minted.lostBetween(genAfter, genAfter + 5).length === 0,
+          'nor did a request that arrived after the poison was written');
   t.check(!!bisectResult && bisectResult.written === true &&
           bisectResult.permanent === true,
           'the flush is written (the good rows committed) and marked permanent',

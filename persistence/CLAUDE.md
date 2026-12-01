@@ -1352,7 +1352,9 @@ poison gone and the rest committed or re-journalled, bounded by the batch size.
   slice, and the residual 40P01 is re-journalled.
 * **The result is `written: true` with `permanent: true`** and
   `poisonDropped` the LIST of dropped descriptors (one per poison row), so the
-  good-row requests are not answered 503. `expiryOf()`/`sortAtFor()` still cap
+  good-row requests are not answered 503 — and **the request that wrote the
+  poison IS (#1590's smaller option, 2026-12-01)**: see *A DROPPED VALUE
+  FAILS THE REQUEST THAT WROTE IT*, below. `expiryOf()`/`sortAtFor()` still cap
   the one known bigint column to null before any engine sees it (*A FAILED WRITE
   IS LOGGED*, the expiry guard), so the bisect is the backstop for any other
   permanent error, not the first line.
@@ -1374,6 +1376,51 @@ poison gone and the rest committed or re-journalled, bounded by the batch size.
 time**: `STS-STORE-0092` with a store name and a SQLSTATE, and the audit log's
 `persistence.minted-drop` row — a realm dropped a write it can never commit, and
 kept going.
+
+### A DROPPED VALUE FAILS THE REQUEST THAT WROTE IT (ASVS 5.0.0 2.3.3; #1590's smaller option, rcbj 2026-12-01)
+
+**Until then the bisect above, `isolateDirectory()` (#1391) and the realm and
+settings backstop below (#1463) dropped the value and the request that wrote
+it was answered 200**, partly applied by design. #1590 offered a transaction
+per request with in-memory rollback; rcbj chose the smaller option: keep the
+isolation, refuse the request. Three pieces:
+
+* **Which request wrote a minted row: the generation it was noted at.**
+  `note()` records `notedAt` per journalled key (`demandId()`); the take moves
+  it onto the entry and `rowsFrom()` onto the row; `recordPoisonDrop()` puts
+  each dropped row's generation and a sentence (store and realm, NEVER the
+  key, which for several stores is the credential) in a bounded ring,
+  `lostRows`, that `lostBetween(since, through)` reads. Precise per row: a
+  request whose window (arrival, answer] holds the generation lost it.
+* **The directory, realm and settings rows have no per-row generation**, so a
+  lossy flush records its WINDOW — (the committed position before it, the
+  position it took] — with one sentence per dropped value (`noteLostFlush()`,
+  `lostFlushes`, read by `lostDirectoryBetween()`), before it settles its
+  waiters. A request whose window overlaps it is refused, so one whose other
+  writes rode the same flush is refused too. Rare (a postgres flush is one
+  synchronous run) and errs towards "not done".
+* **`commitThrough(target, since)` adds `{ written: true, lost: [...] }`** when
+  either ring meets the window — only with `since`, the arrival, which the
+  barrier always passes. No `error`, so nothing arms the retry (the value can
+  never commit). `cluster/cluster_barrier.js` turns `lost` into the #351
+  refusal — 503 with `Retry-After`, or LDAP 52 — marked and logged
+  `STS-STORE-0183` naming the request and what it lost.
+
+**What it is not.** Nothing in memory is rolled back (rcbj: not attempted), so
+the value stays held until the process restarts and a client's identical
+retry may write nothing and succeed; the log line is the record. A write no
+request waits for — a scheduler job's, a background sweep's — is isolated
+exactly as before and refuses nobody, which keeps *No lost revocations*: only
+the row that fails alone is lost. Both rings are bounded (64): a request
+answers within seconds of its flush. `tests/minted_persistence.js` 5c-i,
+`tests/unstorable_text.js` and `tests/answer_after_commit.js` B5.
+
+**The per-operation compensations** (an earlier step undone when a later one
+fails) are the operations' own, not this file's: SCIM's create, the dynamic
+registration, a reused realm id, and since this change the LDIF application
+import (`STS-REG-0352`), a service account's create (`STS-SVCACCT-0069`) and a
+product realm's create whose administrator gets no password
+(`STS-ADMIN-0998`). There is still no shared mechanism.
 
 ### A REALM OR SETTINGS VALUE THE COLUMN CAN NEVER HOLD (#1463, 2026-11-09)
 

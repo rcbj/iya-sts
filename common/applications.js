@@ -15279,13 +15279,23 @@ function importApplicationLdif(text, options) {
       written = false;
     }
     if (!written) {
-      log.debug("Leaving importApplicationLdif(). Secrets not written.");
-      return errorCodes.mark({ ok: false, errors: ['"' + identifier + '" ' +
-                                   'was created, but its client secrets ' +
-                                   'could not be written (they would not ' +
-                                   'seal, or the directory refused the ' +
-                                   'write). Add one on its Credentials ' +
-                                   'tab.'] }, 'STS-REG-0352');
+      // THE CREATE IS UNDONE (ASVS 5.0.0 2.3.3, #1590's smaller option). An
+      // application left without the secrets the file gave it is not the
+      // application that was imported: a client configured from the same
+      // file would fail to authenticate against it, and a second import of
+      // the file would be refused as a duplicate (STS-REG-0349). So the
+      // entry goes again, and the refusal says nothing was imported.
+      const undone = deleteApplication(identifier, {
+        actor: opts.actor || '' });
+      log.debug("Leaving importApplicationLdif(). Secrets not written; " +
+                (undone.ok ? "the create was undone." : "the undo failed."));
+      return errorCodes.mark({ ok: false, errors: [undone.ok
+        ? 'Nothing was imported: the client secrets in the file could not ' +
+          'be written (they would not seal, or the directory refused the ' +
+          'write), so "' + identifier + '" was not kept without them.'
+        : '"' + identifier + '" was created, but its client secrets could ' +
+          'not be written, and it could not be removed again: delete it ' +
+          'and import the file once more.'] }, 'STS-REG-0352');
     }
   }
   audit.audit({

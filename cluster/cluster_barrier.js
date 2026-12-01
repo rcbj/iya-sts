@@ -207,8 +207,11 @@ function failuresOf(results) {
   });
 }
 
-// The commit a held answer waits for, as a promise of its failures' texts —
-// never a rejection. `now` is the position to commit through, or null for a
+// The commit a held answer waits for, as a promise of `{ failed, lost }` —
+// the failures' texts, and what the store's isolation of a value it can never
+// hold DROPPED of this work's writes (ASVS 5.0.0 2.3.3, #1590's smaller
+// option; `persistence.commitThrough()`) — never a rejection. `now` is the
+// position to commit through, or null for a
 // persistence module without positions (a test double). `arrival`, where the
 // caller has it, is the position when the work arrived: a minted save taken
 // at or below it holds nothing this work wrote and is not waited for, while
@@ -225,12 +228,23 @@ function commitFailures(store, now, arrival) {
     ]);
   log.debug("Leaving commitFailures().");
   return committing.then(function (results) {
-    return failuresOf(results).map(function (one) {
-      return String(one.error);
+    const lost = [];
+    (results || []).forEach(function (one) {
+      ((one && one.lost) || []).forEach(function (what) {
+        if (lost.indexOf(what) < 0) {
+          lost.push(String(what));
+        }
+      });
     });
+    return {
+      failed: failuresOf(results).map(function (one) {
+        return String(one.error);
+      }),
+      lost: lost
+    };
   }, function (e) {
     log.debug("Caught in commitFailures(): " + ((e && e.message) || e));
-    return [String((e && e.message) || e)];
+    return { failed: [String((e && e.message) || e)], lost: [] };
   });
 }
 
@@ -240,11 +254,12 @@ function commitFailures(store, now, arrival) {
  *
  * @param res - the response
  * @param end - the response's own `end()`
+ * @param code - the code to mark; STS-STORE-0066 when omitted
  * @returns the response
  */
-function refuseForCommit(res, end) {
+function refuseForCommit(res, end, code) {
   log.debug("Entering refuseForCommit().");
-  errorCodes.mark(res, 'STS-STORE-0066');
+  errorCodes.mark(res, code || 'STS-STORE-0066');
   stats.refusedForCommit += 1;
   if (res.headersSent) {
     log.debug("Leaving refuseForCommit(). Headers gone; destroyed.");
@@ -617,16 +632,36 @@ function holdUntilCommitted(res, arrival, req) {
     if (backlog) {
       stats.heldForBacklog += 1;
     }
-    commitFailures(store, now, arrival).then(function (failed) {
-      return runChecks(res, !failed.length).then(function (refusals) {
-        return { failed: failed, refusals: refusals };
-      });
+    commitFailures(store, now, arrival).then(function (committed) {
+      const failed = committed.failed;
+      return runChecks(res, !failed.length && !committed.lost.length)
+        .then(function (refusals) {
+          return { failed: failed, lost: committed.lost,
+                   refusals: refusals };
+        });
     }).then(function (outcome) {
       const failed = outcome.failed;
       stats.totalHoldMs += Date.now() - began;
-      if (!failed.length && !outcome.refusals.length) {
+      if (!failed.length && !outcome.lost.length &&
+          !outcome.refusals.length) {
         reportPhases(res, handledAt);
         end.apply(res, args);
+        return;
+      }
+      if (!failed.length && outcome.lost.length) {
+        // ITS WRITE WAS DROPPED, NOT DELAYED (#1590's smaller option): the
+        // store can never hold a value it wrote, the rest committed, and
+        // nothing will retry it. Said with the request and what it lost.
+        const which = res.req ? res.req.method + ' ' +
+          String(res.req.originalUrl || res.req.url || '').split('?')[0]
+          : '';
+        log.error(errorCodes.tag('STS-STORE-0183') + 'persistence: ' +
+                  (which || 'a response') + ' wrote a value the store can ' +
+                  'never hold, which was dropped (' +
+                  outcome.lost.join('; ') + '); it is answered 503 ' +
+                  'instead of its success. The value stays in this ' +
+                  'process\'s memory and is not retried.');
+        refuseForCommit(res, end, 'STS-STORE-0183');
         return;
       }
       if (!failed.length) {
@@ -744,13 +779,25 @@ function answerAfterCommit(operation, handler, refusal) {
       if (backlog) {
         stats.heldForBacklog += 1;
       }
-      commitFailures(store, now, arrival).then(function (failed) {
-        if (!failed.length) {
+      commitFailures(store, now, arrival).then(function (committed) {
+        const failed = committed.failed;
+        if (!failed.length && !committed.lost.length) {
           end.apply(res, args);
           next.apply(null, nextArgs || []);
           return;
         }
         stats.ldapRefusedForCommit += 1;
+        if (!failed.length) {
+          // A dropped value (#1590's smaller option): see the HTTP half.
+          log.error(errorCodes.tag('STS-STORE-0183') + 'persistence: an ' +
+                    'LDAP ' + operation + ' wrote a value the store can ' +
+                    'never hold, which was dropped (' +
+                    committed.lost.join('; ') + '); it is answered ' +
+                    'unavailable (52) instead of its result.');
+          next(refusal('The change could not be stored. Nothing was ' +
+                       'confirmed.'));
+          return;
+        }
         stats.commitFailures += 1;
         log.error(errorCodes.tag('STS-STORE-0067') + 'persistence: an LDAP ' +
                   operation + ' changed the store and the commit of that ' +
@@ -904,10 +951,22 @@ function commitAnswered(arrival) {
   stats.heldForCommit += 1;
   const began = Date.now();
   log.debug("Leaving commitAnswered(). Held for the commit.");
-  return commitFailures(store, now, arrival).then(function (failed) {
+  return commitFailures(store, now, arrival).then(function (committed) {
     stats.totalHoldMs += Date.now() - began;
-    if (failed.length) {
+    // A value the store dropped (#1590's smaller option) fails the answer
+    // as a failed commit does; the caller's texts say which it was.
+    const failed = committed.failed.concat(committed.lost.map(function (what) {
+      return 'dropped as a value the store can never hold (STS-STORE-0183): ' +
+             what;
+    }));
+    if (committed.failed.length) {
       stats.commitFailures += 1;
+    }
+    if (committed.lost.length) {
+      log.error(errorCodes.tag('STS-STORE-0183') + 'persistence: an ' +
+                'answer wrote a value the store can never hold, which was ' +
+                'dropped (' + committed.lost.join('; ') + '); it is ' +
+                'answered as failed.');
     }
     return failed;
   });
