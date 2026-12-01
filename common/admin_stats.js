@@ -750,6 +750,28 @@ function claimsInstantOf(payload) {
   return iat > 0 ? Math.min(iat * 1000, now) : now;
 }
 
+// WHAT A TOKEN RECORD HOLDS ONLY TO BE MATCHED AGAINST (#2372): the roles
+// and groups it carries, whether they overflowed, and when its claims were
+// resolved. `oauth-oidc/authorization_revocation.ts` reads them off the
+// register's own records; no page and no API answer draws them, and the
+// Management API's model of a token row (`/admin-api/users`' session
+// tokens, `/admin-api/issued`) has no member for them — copied into an
+// answer they made every person's page and the issued list a 500
+// (STS-API-0139). So the two copies this module hands a view are made
+// without them (`viewOfTokenRecord()`), and the record keeps them.
+const MATCHING_ONLY_MEMBERS = ['roles', 'groups', 'rolesUnknown',
+  'groupsUnknown', 'claimsAt'];
+
+// A token record as a view may show it: a copy without
+// MATCHING_ONLY_MEMBERS. Per row of a list, so no Entering/Leaving pair.
+function viewOfTokenRecord(record) {
+  const out = Object.assign({}, record);
+  MATCHING_ONLY_MEMBERS.forEach(function (name) {
+    delete out[name];
+  });
+  return out;
+}
+
 function recordJwt(payload, signed, context) {
   log.debug("Entering recordJwt(). typ=" + (payload.typ || '(none)'));
   const rolesClaim = String(config.value('roles.claimName') || 'roles');
@@ -7223,7 +7245,7 @@ function issuedList(onlyTokens, withArtifacts) {
   const artifactRows = withArtifacts !== undefined ? withArtifacts
     : (onlyTokens ? [] : allArtifacts());
   (onlyTokens || tokens).forEach(function (record) {
-    out.push(Object.assign({}, record, {
+    out.push(Object.assign(viewOfTokenRecord(record), {
       family: 'token',
       state: tokenStateOf(record, nowMs),
       expiresAtMs: record.exp ? record.exp * 1000 : 0,
@@ -8194,7 +8216,7 @@ function fileHoldings(out) {
     const held = out.get(holderKeyOf(record.username, record.sub));
     if (!held) return;
     held.tokens.push(Object.assign({ state: tokenStateOf(record, nowMs) },
-                                   record));
+                                   viewOfTokenRecord(record)));
   };
   // ON DEMAND (#820 part 3), each person's records through the index: what
   // a sign-out ends and the person's page lists has to be everything.

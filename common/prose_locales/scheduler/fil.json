@@ -535,6 +535,14 @@
     "en": "9f554107fb7b0ba2",
     "text": "Inilalagay sa CRL ng kanilang awtoridad ang mga signing key pair na pinalitan ng rotation na nabigo ang paglista noon, para malaman ng relying party na nagbabasa ng CRL o nagtatanong sa OCSP responder na binawi na ang mga ito nang hindi na kumikilos muli ang tao."
   },
+  "sched.jobs.pki.tls-owed-revocations.title": {
+    "en": "f3cdad94d1310f3d",
+    "text": "Mga nakabinbing pagbawi ng TLS certificate"
+  },
+  "sched.jobs.pki.tls-owed-revocations.describe": {
+    "en": "28d0d593bb87e70f",
+    "text": "Binabawi ang mga TLS client at message-signing certificate na pinalitan ng rotation, o ginawa ng isang issuance at hindi nito naitago, na hindi nabawi noon, at inaayos ang issuance na huminto ang proseso, para walang manatiling valid nang hindi kumikilos muli ang may-hawak."
+  },
   "sched.jobs.post-login.activity-mail.title": {
     "en": "ae44cc986739ab6b",
     "text": "Mail ng aktibidad pagkatapos mag-sign in"

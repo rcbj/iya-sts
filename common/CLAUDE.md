@@ -47,7 +47,7 @@ more than one family needs it, not because it felt general.
 | `credential_signer.js` | **THE KEY CREDENTIALS ARE SIGNED WITH, AND THE CERTIFICATE THAT NAMES THEIR ISSUER (#1880)** — `keys.credentialSigner` (`dedicated` by default; `realm-key` is 1.0.0's general JOSE key). One key per key family (RSA, each curve, each post-quantum algorithm), made on first use under a cluster claim, a `credentialSigners` member of the key set joined BY SLOT (`keystore.decideKeys()`), carried over a rotation. Its certificate (`pki.certifyCredentialSigner()`, slot `vc-issuer:<family>` under `jose`) has URI subjectAltNames only — every issuer identifier the realm answers to and its `did:web` — `id-kp-documentSigning` alone and `digitalSignature` alone; it is checked before every credential and re-issued when the identifiers, the key or the branch change, the replaced one kept in the register and NOT revoked. A Host header never joins the names (`STS-PKI-0283` when `iss` is unnamed). **A revoked live certificate is never current or published**. `superseded`, `affiliationChanged` and `cessationOfOperation` re-certify the same key. Every other reason, `certificateHold` included, DISTRUSTS the key: the next credential is signed by a new generation (`<family>~<n>`, the highest signs, rows never mutated), and the distrusted key is neither published nor accepted (`STS-PKI-0287`, `trustOf()`). Signs the `vci-credential` use case — SD-JWT VC, `jwt_vc_json`, the Token Status List — through `vc_status.ts`'s `signerAsync()`; NOT the trusted list (its scheme operator's) or any token. Published in `/oauth2/jwks` and the DID document; accepted only by the OpenID4VP Verifier's issuer check, never by `allVerificationKeys()`. A LEAF below `helpers.js`: `pki` and `cluster_claims` lazily. **Owed**: no SCHEDULED rotation yet; a revocation is what replaces a key. |
 | `jose_certificate_header.js` | **WHICH `x5c` OR `x5u` A SIGNED TOKEN CARRIES (2026-09-13)** — twelve use cases, one setting each in its protocol's group (`none`/`x5c`/`x5u`/`both`, `x5u` by default, per realm), the chain of the certified key that signed (leaf to service Root), and the `x5u` resource behind `GET /pki/chain/{scope}/{sha256}.pem`. A LIBRARY over `config`, `realms` and `error_codes`; `pki` and `helpers` lazily. See *3af* below. **`awaitsCertificate()` (2026-11-04)** says a signature wants a header its key has no certificate for HERE; `helpers.certificateHeaderForAsync()` then reads the store and asks for one (`pki.certifyKeySetWhenBranched()`, which also lets `certifyLater()` certify keys made before their realm's branch — the cluster case where a credential went out without the `x5c` its setting asks for) and logs `STS-PKI-0227` if it still has none. |
 | `jose_kid.js` | **WHICH `kid` A SIGNED TOKEN CARRIES (2026-09-13)** — `keys.kidFormat`, per realm: `internal` (the default, `sts-…`) or `jwk-thumbprint-uri`, the signing key's RFC 9278 JWK Thumbprint URI. A TRANSLATION at the edges — the header a signer writes, the JWKS, a lookup of one of this service's own tokens — while the key set, the keystore, the certificate register and `certificateHeaderFor()` go on naming a key by its internal kid. A LIBRARY over `config`, `crypto` and `error_codes`. See *3af, continued* below. |
-| `tls_client_certificates.js` | **A PERSON'S — AND SINCE 2026-09-13 AN APPLICATION'S — TLS CLIENT CERTIFICATE, AND THE GATE THAT MAKES TRUSTING THE SERVICE ROOT SAFE (2026-09-13).** Issues a `clientAuth` leaf from the realm's `tls-client` Issuing CA through `pki.certify()` (so OCSP, the CRL and `/admin/pki`'s revocation pane know it), packages it as a password-protected PKCS#12 and PEM files through the vendored exporter, and revokes one only among the holder's own. **And `identityOf()`**, which every door that turns a verified client certificate into an identity asks — see *3ag* below. **The cap counts every unexpired certificate a holder was issued, revoked ones included (#2373)**, from `tls_client_certificates.held` (a row per holder and purpose, filled from the register once per realm by a sliced walk off the request path, a cell filing only its own people; until it is filled a holder is counted from the register), and one issuance per holder runs at a time across nodes (`holder_lock.js`; a second is `STS-PKI-0317`). An issue naming in `replaces` valid certificates of the holder's revokes them in the same act and they leave the index (`STS-PKI-0320` for a serial that is not one); a `pending` mark on the row lets the next issuance revoke what a crashed one certified (`STS-PKI-0322`). A LIBRARY: it registers nothing. |
+| `tls_client_certificates.js` | **A PERSON'S — AND SINCE 2026-09-13 AN APPLICATION'S — TLS CLIENT CERTIFICATE, AND THE GATE THAT MAKES TRUSTING THE SERVICE ROOT SAFE (2026-09-13).** Issues a `clientAuth` leaf from the realm's `tls-client` Issuing CA through `pki.certify()` (so OCSP, the CRL and `/admin/pki`'s revocation pane know it), packages it as a password-protected PKCS#12 and PEM files through the vendored exporter, and revokes one only among the holder's own. **And `identityOf()`**, which every door that turns a verified client certificate into an identity asks — see *3ag* below. **The cap counts every unexpired certificate a holder was issued, revoked ones included (#2373)**, from `tls_client_certificates.held` (a row per holder and purpose, filled from the register once per realm by a sliced walk off the request path, a cell filing only its own people; until it is filled a holder is counted from the register), and one issuance per holder runs at a time across nodes (`holder_lock.js`; a second is `STS-PKI-0317`). An issue naming in `replaces` valid certificates of the holder's revokes them in the same act and they leave the index (`STS-PKI-0320` for a serial that is not one); a `pending` mark on the row lets the next issuance revoke what a crashed one certified (`STS-PKI-0322`). **Since #2373's follow-up** no issuance walks the register (a register over 200 records not yet indexed refuses, `STS-PKI-0324`, 503, while a sliced walk fills it; a holder's rows keep each serial's expiry and register slot, so an issuance prunes the holder's expired certificates from the register through its own rows and checks `replaces` against them, reaching a replaced record by its slot), a replaced certificate's revocation carries `REPLACED_NOTE` so a walk made again skips it, and every revocation it owes (a rotation's replaced certificates, written in the turn the new one is noted; one made past the lock or by a crashed issuance) is written to `tls_client_certificates.owed` first and made by the job `pki.tls-owed-revocations` when it fails (`STS-PKI-0325`). A LIBRARY: it registers no route. |
 | `holder_lock.js` | **ONE ISSUANCE PER HOLDER AT A TIME, ON EVERY NODE (#2373).** The lock every door that adds a capped credential takes: TLS client and message-signing certificates, RFC 7523 / 7522 key pairs (issued, certified from a request, uploaded, rotated), SSH user certificates. A `cluster_claims` claim keyed by kind, purpose and the case-folded holder; a second issuance meanwhile is `STS-PKI-0317` (429), no store `STS-PKI-0318`. Given back only once everything the issuance wrote has COMMITTED (`persistence.commitThrough()`, minted rows included), and given back after a failed commit too (`STS-PKI-0323`). A write past `TTL_MS - SAFETY_MS` is refused and what it made revoked (`stillHeld()`, `STS-PKI-0319`). A library over `config` and `error_codes`; the claims and persistence lazily. `tests/holder_lock_cluster.js`. |
 | `certificate_subject.js` | **RFC 8705 SECTION 2.1.2's FIVE CERTIFICATE SUBJECT PARAMETERS, READ AND COMPARED (2026-09-13)** — an RFC 4514 DN compared as a name (types, OIDs, escapes, caseIgnoreMatch, a multi-valued RDN in any order), the four subjectAltName kinds off node's `X509Certificate` (a host name without case, an IP by value, an email's domain without case, a URI exactly), and the grammar a registration may hold. `applications.js` asks it what may be written and `oauth-oidc/client_auth.js` whether a certificate matches. A LEAF over `helpers.js`. |
 | `realm_chooser.ts` | **WHICH REALM TO SIGN IN THROUGH (2026-09-14, #32).** A GET of exactly `/admin` or `/portal`, in the default realm, with no session and realms defined, asks which realm first — a list of every realm, in both modes (2026-10-18), remembered on the `sts_realm` cookie — and `?realm=<id>` redirects to that realm's surface, BUILT from the registry and never echoed. A LIBRARY both surfaces call from their own gate, so they cannot ask differently; `admin-ui/CLAUDE.md` 8d. |
@@ -1385,18 +1385,25 @@ and DNS work.
    specifications — and since #363 its lattice primitive is OpenSSL where the
    debugger's is `@noble/post-quantum`, so the cross-check now covers ML-DSA
    itself too.
-6. **A SEED-ONLY EXPORT IS EXPANDED, NOT RETURNED.** Node 24.22.1 (OpenSSL
-   3.5.9) writes an ML-DSA or ML-KEM PKCS#8 as the seed alone (context tag
-   `0x80`). OpenSSL 3.5.6 wrote the expanded key or the "both" form, and
-   those two are still read. There is no node API for the expanded key, and
-   `OPENSSL_CONF` does not override the formats `InitCryptoOnce` sets
-   (`ml-dsa.output_formats` and `ml-kem.output_formats` are
-   `seed-only,priv-only`). `expandedFrom()` expands that seed with
-   `@noble/post-quantum` 0.4.1 `keygen` and returns the FIPS expanded key,
-   the same bytes noble and the older OpenSSL export agreed on. The library
-   is used for that expansion only; every signature, verification,
-   encapsulation and decapsulation stays on OpenSSL. SLH-DSA never takes
-   this path. Node still imports the expanded key as PKCS#8 tag `0x04`.
+6. **`secretKey` IS THE SEED, AND NOTHING ON A PATH EXPANDS ONE (ASVS
+   5.0.0 11.2.4, 2026-11-30).** Node 24.22.1 (OpenSSL 3.5.9) writes an
+   ML-DSA or ML-KEM PKCS#8 as the seed alone, has no call for the expanded
+   key, and `OPENSSL_CONF` cannot change that (`InitCryptoOnce` sets
+   `ml-dsa.output_formats` and `ml-kem.output_formats` to
+   `seed-only,priv-only`). Until that day `keygen()` filled `secretKey`
+   by expanding the seed with `@noble/post-quantum`, which is JavaScript
+   arithmetic on the secret. Now `keygen(seed)` answers the seed as
+   `secretKey` (`lengths.secretKey` is still the expanded size), and
+   `sign()` and `decapsulate()` take either form: the seed as a seed-only
+   PKCS#8 (ML-DSA) or `raw-seed` (ML-KEM), a stored expanded key as PKCS#8
+   tag `0x04`. **Every caller in the service passes the seed**: `crypto.js`'s
+   `mlkemDecaps()`, X-Wing, the composite signers in `pqc.js` and
+   `pqc_x509.js`, `signWithPriv()`. **`expandSecretKey()` is the one call
+   of the library left**, for a document whose FORMAT is the expanded key
+   — `pqc_x509.js`'s `expandedKey` and `both` PKCS#8 arms (no service
+   caller names a form) and `pqc.js`'s composite ML-KEM layout (generated
+   only by tests). `tests/secret_ops_openssl.js` holds the bytes to
+   noble's and counts the library's references.
 
 ### scrypt is the other slow thing, and it is on libuv's thread pool too
 
@@ -7460,10 +7467,38 @@ first two and `keystore.js`'s blocks the rest. What a maintainer needs:
   The per-process job `keys.memory-residency` and `noteDekUse()` at use run
   the sweep.
 
-**What is NOT converted (the review of #2350, a follow-up ticket)**: the
-certificate authority's tier keys in `pki.js` (`privateKeyPem`,
-`altPrivateKeyPem`), `keystore.deserialise()`'s key sets, and
-`helpers.plainKeySet()` — all still PEM text. `key-management.md` names them.
+* **The certificate authority's tier keys hold no PEM text either (#2361).**
+  Every hierarchy this process holds passes `ObservedPkiMap.set()` in
+  `keystore.js`, which keeps a COPY whose tiers (the Root, each
+  Intermediate, each Issuing CA) carry `privateKeyPem` and
+  `altPrivateKeyPem` as non-enumerable getters over a KeyObject — or, where
+  exporting it would not give back the stored text exactly (an ML-DSA
+  alternative key OpenSSL writes in another form, every composite, which no
+  OpenSSL reads), over the DER bytes with everything around the base64 kept
+  verbatim — the final "\n" included, which the first cut lost so that no
+  such key rebuilt (#2369's review); an HSM reference (#2351) is kept as it
+  is. Every arm is checked against the stored text before it is trusted,
+  in `heldKeyText()`, which `pemOnRead()` uses too. A held tier carries its
+  KeyObject as non-enumerable `privateKeyObject`, and `pki_revocation.js`
+  signs a CRL or an OCSP answer from it without making a PEM. `pki.js`'s
+  `saveRow()` drops the composed `tiers` view before it stores a row (an old
+  row's `tiers` are held like the others until then).
+  **KeyObjects, not decryption per use**: every reader is a library taking
+  a PEM, so unsealing per certificate, CRL and OCSP answer would make MORE
+  strings, and development mode has nothing to seal under. **The cost is
+  that a copy of a held tier carries no key**: a copy that needs one names
+  the members (`pki.js`'s `withTierKeys()` for a renewed tier,
+  `lendTierKeys()` for `issuers()`), and the store's seal, the pki channel
+  and the fork-time seed are handed `keystore.pkiPlain()`, made for that
+  write. `pkiKeyHolding()` reports each tier key's holding for
+  `tests/ca_key_memory.js`. `keystore.deserialise()` and the sets
+  `helpers.plainKeySet()` and development mode's generation build hold their
+  main and XML keys the same way (`pemOnRead()`, exported).
+
+**What is NOT converted**: the workbench's authored objects, a pinned
+signer's key and the SSH certificate authorities in the same `pki.js` row
+(not tiers of the hierarchy), and the PEM text the channels carry for their
+one message — still strings, named in `key-management.md`.
 
 **What is still resident, and is said on every surface**: the KEK (unless
 it is in a KMS or an HSM — opt-in, so 11.7.2 is Partial for it, rcbj's

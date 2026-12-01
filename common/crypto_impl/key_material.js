@@ -516,6 +516,14 @@ function signingParams(desc) {
 
 function importPrivateKey(privPem, desc, extractable) {
   log.debug("Entering importPrivateKey().");
+  // A node KeyObject (a CA tier's key as the keystore holds it, #2361) goes
+  // to Web Crypto as it is: no PEM is made of it to be parsed again.
+  if (privPem && typeof privPem === 'object' &&
+      typeof privPem.toCryptoKey === 'function') {
+    log.debug("Leaving importPrivateKey(). From a KeyObject.");
+    return Promise.resolve(privPem.toCryptoKey(signingParams(desc),
+        extractable === true, ['sign']));
+  }
   log.debug("Leaving importPrivateKey().");
   return crypto.subtle.importKey('pkcs8', pemToDer(privPem),
       signingParams(desc), extractable === true, ['sign']);

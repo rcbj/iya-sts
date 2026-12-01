@@ -535,6 +535,14 @@
     "en": "9f554107fb7b0ba2",
     "text": "將輪替所替換、當時列入失敗的簽章金鑰組列入其簽發機構的 CRL，使讀取 CRL 或詢問 OCSP 回應器的信賴方無需此人再次操作即可得知它們已被撤銷。"
   },
+  "sched.jobs.pki.tls-owed-revocations.title": {
+    "en": "f3cdad94d1310f3d",
+    "text": "待完成的 TLS 憑證撤銷"
+  },
+  "sched.jobs.pki.tls-owed-revocations.describe": {
+    "en": "28d0d593bb87e70f",
+    "text": "撤銷輪替所替換的、或某次簽發產生卻未能保留的、當時未能撤銷的 TLS 用戶端憑證與訊息簽章憑證，並處理處理程序中途停止的簽發，使任何憑證都不會在持有者未再次操作的情況下保持有效。"
+  },
   "sched.jobs.post-login.activity-mail.title": {
     "en": "ae44cc986739ab6b",
     "text": "登入後活動郵件"

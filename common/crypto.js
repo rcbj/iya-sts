@@ -5221,10 +5221,11 @@ function mlkemCheckEncapsulationKey(set, ek) {
   log.debug('Leaving mlkemCheckEncapsulationKey().');
 }
 
-// The key pair from the 64-octet seed d || z (FIPS 203 KeyGen_internal).
-// `dk` is the EXPANDED decapsulation key, which never leaves this section:
-// the seed is the key's only stored form (pqc-kem-06 section 8, HPKE-PQ
-// section 3).
+// The encapsulation key of the 64-octet seed d || z (FIPS 203
+// KeyGen_internal), derived by OpenSSL. The seed is the key's only stored
+// form (pqc-kem-06 section 8, HPKE-PQ section 3), and decapsulation hands
+// OpenSSL the seed too: no expanded dk is made here (ASVS 5.0.0 11.2.4,
+// 2026-11-30; it was @noble/post-quantum's keygen until then).
 function mlkemFromSeed(set, seed) {
   log.debug('Entering mlkemFromSeed(). ' + set);
   const spec = MLKEM_SETS[set];
@@ -5235,9 +5236,9 @@ function mlkemFromSeed(set, seed) {
                     '(FIPS 203 KeyGen_internal); this one is ' +
                     bytes.length + ' octets');
   }
-  const pair = spec.impl.keygen(new Uint8Array(bytes));
+  const ek = spec.impl.publicFromSeed(new Uint8Array(bytes));
   log.debug('Leaving mlkemFromSeed().');
-  return { ek: Buffer.from(pair.publicKey), dk: pair.secretKey };
+  return { ek: Buffer.from(ek) };
 }
 
 // `randomness`, when given, is FIPS 203's 32-octet m (Encaps_internal) —
@@ -5263,9 +5264,15 @@ function mlkemDecaps(set, seed, ct) {
     throw new Error('an ' + set + ' ciphertext is ' + spec.Nct +
                     ' octets; this one is ' + bytes.length);
   }
-  const keys = mlkemFromSeed(set, seed);
+  const sk = Buffer.from(seed);
+  if (sk.length !== 64) {
+    log.debug('Leaving mlkemDecaps(). Wrong seed size.');
+    throw new Error('an ML-KEM private key is the 64-octet seed d || z ' +
+                    '(FIPS 203 KeyGen_internal); this one is ' +
+                    sk.length + ' octets');
+  }
   const ss = Buffer.from(spec.impl.decapsulate(new Uint8Array(bytes),
-                                               keys.dk));
+                                               new Uint8Array(sk)));
   log.debug('Leaving mlkemDecaps().');
   return ss;
 }
@@ -18427,7 +18434,8 @@ const PKCS8_SIGNING_ALGORITHMS = ['ECDSA', 'Ed25519', 'RSA-PSS',
  * Imports a PKCS#8 private key as a non-extractable Web Crypto signing key,
  * for pkijs to sign a CRL or an OCSP response with.
  *
- * @param pkcs8 - the DER (an ArrayBuffer or a Buffer)
+ * @param pkcs8 - the DER (an ArrayBuffer or a Buffer), or the private key
+ *   as a KeyObject
  * @param algorithm - the Web Crypto import parameters; `name` is one of
  *   PKCS8_SIGNING_ALGORITHMS
  * @returns {Promise<any>} a promise of the CryptoKey
@@ -18444,6 +18452,13 @@ function importPkcs8SigningKey(pkcs8, algorithm) {
     throw new Error('crypto: a PKCS#8 signing key is imported for ' +
                     PKCS8_SIGNING_ALGORITHMS.join(', ') + ', not "' +
                     (algorithm && algorithm.name) + '"');
+  }
+  // A KeyObject (#2361's review: a CA tier's key as `keystore.js` holds it)
+  // is handed to Web Crypto as it is, so no PEM and no DER is made of it.
+  if (pkcs8 instanceof nodeCrypto.KeyObject) {
+    log.debug("Leaving importPkcs8SigningKey(). From a KeyObject.");
+    return Promise.resolve(/** @type {any} */ (pkcs8).toCryptoKey(
+      algorithm, false, ['sign']));
   }
   log.debug("Leaving importPkcs8SigningKey().");
   return /** @type {any} */ (nodeCrypto.webcrypto).subtle.importKey(

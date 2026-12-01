@@ -535,6 +535,14 @@
     "en": "9f554107fb7b0ba2",
     "text": "Inscrit sur la CRL de leur autorité les paires de clés de signature qu’une rotation a remplacées et dont l’inscription avait échoué, afin qu’une partie de confiance qui lit la CRL ou interroge le répondeur OCSP apprenne qu’elles sont révoquées sans que la personne agisse de nouveau."
   },
+  "sched.jobs.pki.tls-owed-revocations.title": {
+    "en": "f3cdad94d1310f3d",
+    "text": "Révocations de certificats TLS dues"
+  },
+  "sched.jobs.pki.tls-owed-revocations.describe": {
+    "en": "28d0d593bb87e70f",
+    "text": "Révoque les certificats client TLS et de signature de messages qu’une rotation a remplacés, ou qu’une émission a créés sans pouvoir les garder, dont la révocation n’a pas eu lieu à ce moment, et règle une émission dont le processus s’est arrêté, afin qu’aucun ne reste valide sans que le titulaire agisse de nouveau."
+  },
   "sched.jobs.post-login.activity-mail.title": {
     "en": "ae44cc986739ab6b",
     "text": "Courrier des activités après connexion"

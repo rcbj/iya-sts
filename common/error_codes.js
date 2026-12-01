@@ -6019,6 +6019,19 @@ const CODES = [
       'lifetime blocked the holder for a write that did not happen. The ' +
       'next issuance counts what the store holds.',
     spec: 'recorded only: a warning log line' },
+  { code: 'STS-PKI-0324',
+    summary: 'A TLS client or message-signing certificate was not issued ' +
+      'because the realm\'s count of what each holder holds is being filled ' +
+      'from its certificate register for the first time, and that register ' +
+      'is too large to read during a request (#2373\'s follow-up). The ' +
+      'count is filled in the background; the next attempt is issued.',
+    spec: 'HTTP 503' },
+  { code: 'STS-PKI-0325',
+    summary: 'A revocation this service owes could not be made: a ' +
+      'certificate a rotation replaced, or one an issuance made and could ' +
+      'not keep (#2373\'s follow-up). It stays owed, and the ' +
+      'pki.tls-owed-revocations job makes it.',
+    spec: 'recorded only: an error log line' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },
