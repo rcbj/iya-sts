@@ -32,7 +32,7 @@ Unless an operation below says otherwise, any status it does not list answers th
 
 **Where this realm's audit events are delivered (#641)**
 
-Everything Monitoring → Audit export draws: each destination without its secrets, this process's queue and delivery counters, and the page's settings. Figures are this process. Each process delivers its own events.
+Everything Monitoring → Audit export draws: each destination without its secrets, this process's queue and delivery counters, and the page's settings. `withoutDestination` is true in product mode when this realm sends its audit log nowhere (export off, or no destination enabled; ASVS 5.0.0 16.4.3): a warning, not a refusal. Figures are this process. Each process delivers its own events.
 
 **Mirrors** `GET /admin/audit-export` on the admin console.
 
@@ -170,6 +170,7 @@ Scope: `admin:read`.
 | `stats.permanentlyFailed` | number |  |  |
 | `stats.retrying` | number |  |  |
 | `thisProcess` | boolean |  |  |
+| `withoutDestination` | boolean |  |  |
 
 ## POST /admin-api/audit-export/add
 

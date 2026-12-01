@@ -17,7 +17,10 @@
 --     it through, the application role's INSERT and SELECT on it and
 --     nothing more, and the version row — THE AUDIT LOG, at the end. The
 --     rows already held move into it when the 1.2.0 service first starts:
---     they are sealed, and this file cannot open them.
+--     they are sealed, and this file cannot open them. Neither function
+--     deletes a row younger than `sts_audit_floor_age_ms()`, thirty days
+--     (#2403), so a store that ran an earlier copy of this file takes the
+--     floor by running it again.
 --
 -- THIS FILE IS HAND-WRITTEN. regenerate-model-docs.sh does not emit it.
 -- tests/postgres_schema.js holds it to the step below.
@@ -174,10 +177,25 @@ CREATE TABLE IF NOT EXISTS sts_audit (
 );
 CREATE INDEX IF NOT EXISTS sts_audit_at ON sts_audit (realm, at, origin, seq);
 
+-- THE AGE BELOW WHICH NO AUDIT ROW LEAVES (#2403): thirty days, in
+-- milliseconds. Both functions below delete only rows older than this,
+-- whatever they are asked and whatever `sts_realms` says, because the role
+-- that calls them is the role the table is protected FROM: it can mark a
+-- realm retiring or delete its row, and it can pass any `p_keep`, so
+-- without this floor it could empty a realm's log, or cut a live realm's to
+-- its newest 1000 rows. With it, the last thirty days stay whatever that
+-- role does, which is the window audit export has to copy them out. An
+-- owner who wants another age replaces this one function, and does so
+-- again after running this file.
+CREATE OR REPLACE FUNCTION sts_audit_floor_age_ms()
+  RETURNS bigint LANGUAGE sql STABLE AS $$ SELECT 2592000000::bigint $$;
+
 CREATE OR REPLACE FUNCTION sts_audit_retain(p_realm text, p_keep bigint)
   RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
 DECLARE
   keep bigint := GREATEST(COALESCE(p_keep, 0), 1000);
+  cutoff bigint := (extract(epoch FROM clock_timestamp()) * 1000)::bigint
+                   - sts_audit_floor_age_ms();
   edge record;
   gone bigint;
 BEGIN
@@ -188,7 +206,8 @@ BEGIN
     RETURN 0;
   END IF;
   DELETE FROM sts_audit a
-   WHERE a.realm = p_realm AND (a.at, a.origin, a.seq) < (edge.at, edge.origin, edge.seq);
+   WHERE a.realm = p_realm AND (a.at, a.origin, a.seq) < (edge.at, edge.origin, edge.seq)
+     AND a.at < cutoff;
   GET DIAGNOSTICS gone = ROW_COUNT;
   RETURN gone;
 END $$;
@@ -196,6 +215,8 @@ END $$;
 CREATE OR REPLACE FUNCTION sts_audit_purge_realm(p_realm text)
   RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
 DECLARE
+  cutoff bigint := (extract(epoch FROM clock_timestamp()) * 1000)::bigint
+                   - sts_audit_floor_age_ms();
   gone bigint;
 BEGIN
   IF p_realm IS NULL OR p_realm = '' OR p_realm = 'default' THEN
@@ -205,11 +226,12 @@ BEGIN
               WHERE r.id = p_realm AND r.retiring_at IS NULL) THEN
     RETURN 0;
   END IF;
-  DELETE FROM sts_audit a WHERE a.realm = p_realm;
+  DELETE FROM sts_audit a WHERE a.realm = p_realm AND a.at < cutoff;
   GET DIAGNOSTICS gone = ROW_COUNT;
   RETURN gone;
 END $$;
 
+REVOKE ALL ON FUNCTION sts_audit_floor_age_ms() FROM PUBLIC;
 REVOKE ALL ON FUNCTION sts_audit_retain(text, bigint) FROM PUBLIC;
 REVOKE ALL ON FUNCTION sts_audit_purge_realm(text) FROM PUBLIC;
 

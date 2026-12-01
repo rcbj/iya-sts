@@ -4707,6 +4707,14 @@
     "en": "3cfca481b7792db4",
     "text": "Ob eine Adresse ldap: oder ldaps: eines CRL-Verteilungspunkts oder von caIssuers angewählt wird. `ldaps` (der Standard) öffnet nur LDAP über TLS, wobei das Zertifikat des Verzeichnisses gegen den CA-Speicher von node und gegen pki.revocationLdapCaFile VERIFIZIERT wird; `ldaps-and-ldap` öffnet außerdem LDAP im Klartext; `off` wählt keines von beiden an. Eine nicht angewählte Adresse ist NICHT dasselbe wie keine Adresse: Der Aussteller hat eine Liste veröffentlicht, und diese Einstellung verhindert, dass sie gelesen wird; unter hard-fail wird daher ein Zertifikat, dessen einzige Liste an einer solchen Adresse liegt, ABGEWIESEN (STS-PKI-0188) — sein Status ließ sich nicht feststellen."
   },
+  "pki.revocationInternalHosts|label": {
+    "en": "77b3b9d84c318e39",
+    "text": "Interne Hosts, von denen Sperrinformationen abgerufen werden dürfen"
+  },
+  "pki.revocationInternalHosts|description": {
+    "en": "6e740ba59a3d1db6",
+    "text": "Im Produktmodus wird ein CRL-Verteilungspunkt, ein OCSP-Responder oder ein LDAP-Verzeichnis, das ein Zertifikat nennt, nicht angewählt, wenn sein Host zu einer Loopback-, privaten, Link-Local- oder reservierten Adresse aufgelöst wird (STS-PKI-0326). Hier aufgeführte Hosts werden trotzdem angewählt: durch Kommas getrennt, ein exakter Name oder ein führender Punkt für eine ganze Domäne, etwa .pki.example.internal. Verwenden Sie dies für eine Zertifizierungsstelle, die ihre Sperrinformationen auf einem internen Host veröffentlicht. Leer, der Standard, nennt keinen. Der Entwicklungsmodus wählt interne Adressen an, gleich was hier steht, und security.outboundAllowedHosts gilt weiterhin."
+  },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
     "text": "CA-Zertifikate für ldaps-Widerrufsverzeichnisse"

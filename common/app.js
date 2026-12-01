@@ -1509,13 +1509,14 @@ app.use(function (err, req, res, next) {
 app.use(function (req, res, next) {
   log.debug("Entering the call-log middleware.");
   const started = Date.now();
-  // A capability in the path (#571's `/authn-api` ids) is not logged.
+  // A capability in the path (#571's `/authn-api` ids) is not logged, and
+  // in product nor is a credential in its query (#2403, `loggedPath()`).
   const request = {
-    path: audit.redactedPath(String(req.originalUrl || '')),
+    path: audit.loggedPath(String(req.originalUrl || '')),
     method: req.method,
     // And the capabilities in its query (#574): the pending sign-in, the
-    // step, the wallet's transaction.
-    query: audit.redactedQuery(req.query),
+    // step, the wallet's transaction; in product the credentials too.
+    query: audit.loggedQuery(req.query),
     headers: headersOf(req.headers),
     body: bodyOf(req.body)
   };

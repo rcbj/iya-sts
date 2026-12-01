@@ -8082,7 +8082,9 @@ const SETTINGS = [
   { key: 'piv.attestationAnchors', group: 'PIV',
     label: 'PIV attestation roots (PEM)',
     env: 'STS_PIV_ATTESTATION_ANCHORS', type: 'string', dflt: '',
-    runtime: true,
+    // A PEM list, bounded as the console's inspect helper bounds one
+    // read from a file (#2403).
+    maxLength: 262144, runtime: true,
     description: 'The roots a YubiKey PIV key attestation must chain to, ' +
                  'as a PEM bundle. Empty uses the two Yubico publishes ' +
                  '(Yubico PIV Root CA Serial 263751, and Yubico Attestation ' +
@@ -8145,7 +8147,9 @@ const SETTINGS = [
   { key: 'piv.externalIssuers', group: 'PIV',
     label: 'Outside PIV or CAC issuing CAs mapped by card UUID (PEM)',
     env: 'STS_PIV_EXTERNAL_ISSUERS', type: 'string', dflt: '',
-    runtime: true,
+    // A PEM list, bounded as the console's inspect helper bounds one
+    // read from a file (#2403).
+    maxLength: 262144, runtime: true,
     description: 'The issuing CAs whose PIV or CAC card certificates sign a ' +
                  'person in by the FIPS 201 card UUID: a client certificate ' +
                  'one of these issued directly, asserting a policy in ' +
@@ -9778,6 +9782,27 @@ const SETTINGS = [
                  'under hard-fail a certificate whose only list is at such ' +
                  'an address is REFUSED (STS-PKI-0188) — its status could ' +
                  'not be established.' },
+  // THE INTERNAL HOSTS A REVOCATION FETCH MAY REACH IN PRODUCT (#2403, ASVS
+  // 5.0.0 1.3.6). A certificate names its CRL and OCSP addresses, so in
+  // product they are vetted and pinned like every other outbound request
+  // and an internal address is refused. An enterprise CA publishing its CRL
+  // on an internal host is the case this list exists for, so upgrading such
+  // a deployment is one setting rather than revocation no longer checked.
+  { key: 'pki.revocationInternalHosts', group: 'PKI',
+    label: 'Internal hosts revocation may be fetched from',
+    env: 'STS_PKI_REVOCATION_INTERNAL_HOSTS', type: 'csv', dflt: '',
+    runtime: true,
+    description: 'In product mode a CRL distribution point, OCSP responder ' +
+                 'or LDAP directory a certificate names is not dialled ' +
+                 'when its host resolves to a loopback, private, ' +
+                 'link-local or reserved address (STS-PKI-0326). Hosts ' +
+                 'listed here are dialled anyway: comma separated, an ' +
+                 'exact name or a leading dot for a whole domain, such as ' +
+                 '.pki.example.internal. Use it for a certificate authority ' +
+                 'that publishes its revocation on an internal host. ' +
+                 'Empty, the default, lists none. Development mode dials ' +
+                 'internal addresses whatever this says, and ' +
+                 'security.outboundAllowedHosts still applies.' },
   { key: 'pki.revocationLdapCaFile', group: 'PKI',
     label: 'CA certificates for ldaps revocation directories',
     env: 'STS_PKI_REVOCATION_LDAP_CA_FILE', type: 'string', dflt: '',

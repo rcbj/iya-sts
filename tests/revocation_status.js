@@ -272,8 +272,13 @@ function crlServer() {
 // Product mode as #174 wrote it. Paranoid PKI mode, on there by default, has the
 // sharper rule: where a certificate names no source there is no check to perform
 // (rcbj, #1360), which `tests/certificate_trust.js` holds.
+// The lists and responders here are this file's own servers on 127.0.0.1,
+// which product refuses to dial since #2403 unless the operator names the
+// host — the setting a deployment with an internal CA uses for the same.
 const PRODUCT_NOT_PARANOID = { 'global.mode': 'product',
-                               'pki.paranoid': 'off' };
+                               'pki.paranoid': 'off',
+                               'pki.revocationInternalHosts':
+                                 '127.0.0.1,localhost' };
 
 async function withSettings(pairs, fn) {
   log.debug("Entering withSettings().");

@@ -4707,6 +4707,14 @@
     "en": "3cfca481b7792db4",
     "text": "Indique si un point de distribution de CRL ou une adresse caIssuers ldap: ou ldaps: est appelé. `ldaps` (la valeur par défaut) n’ouvre que LDAP sur TLS, avec le certificat de l’annuaire VÉRIFIÉ contre le magasin d’autorités de certification de node et pki.revocationLdapCaFile ; `ldaps-and-ldap` ouvre aussi LDAP en clair ; `off` n’appelle ni l’un ni l’autre. Une adresse non appelée n’équivaut PAS à une absence d’adresse : l’émetteur a publié une liste et c’est ce paramètre qui empêche de la lire ; en hard-fail, un certificat dont la seule liste se trouve à une telle adresse est donc REFUSÉ (STS-PKI-0188) — son état n’a pas pu être établi."
   },
+  "pki.revocationInternalHosts|label": {
+    "en": "77b3b9d84c318e39",
+    "text": "Hôtes internes depuis lesquels la révocation peut être récupérée"
+  },
+  "pki.revocationInternalHosts|description": {
+    "en": "6e740ba59a3d1db6",
+    "text": "En mode produit, un point de distribution de CRL, un répondeur OCSP ou un annuaire LDAP nommé par un certificat n'est pas appelé lorsque son hôte se résout en une adresse de bouclage, privée, link-local ou réservée (STS-PKI-0326). Les hôtes listés ici sont appelés malgré tout : séparés par des virgules, un nom exact ou un point initial pour tout un domaine, par exemple .pki.example.internal. À utiliser pour une autorité de certification qui publie sa révocation sur un hôte interne. Vide, la valeur par défaut, n'en liste aucun. Le mode développement appelle les adresses internes quoi que dise ce paramètre, et security.outboundAllowedHosts s'applique toujours."
+  },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
     "text": "Certificats d’autorité de certification pour les annuaires de révocation ldaps"

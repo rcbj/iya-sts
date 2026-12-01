@@ -4707,6 +4707,14 @@
     "en": "3cfca481b7792db4",
     "text": "是否連線 ldap: 或 ldaps: 的 CRL 發佈點或 caIssuers 位址。`ldaps`（預設值）只開啟 LDAP over TLS，並以 node 的 CA 儲存區與 pki.revocationLdapCaFile「驗證」目錄的憑證；`ldaps-and-ldap` 也開啟純 LDAP；`off` 兩者皆不連線。不連線的位址「不等於」沒有位址：簽發者發佈了清單，而此設定阻止了讀取它，因此在 hard-fail 下，唯一清單位於這類位址的憑證會被「拒絕」（STS-PKI-0188）——其狀態無法確定。"
   },
+  "pki.revocationInternalHosts|label": {
+    "en": "77b3b9d84c318e39",
+    "text": "可從中取得撤銷資訊的內部主機"
+  },
+  "pki.revocationInternalHosts|description": {
+    "en": "6e740ba59a3d1db6",
+    "text": "在產品模式下，當憑證所指的 CRL 發佈點、OCSP 回應器或 LDAP 目錄的主機解析為迴路、私有、鏈路本地或保留位址時，不會連線（STS-PKI-0326）。此處列出的主機仍會被連線：以逗號分隔，填寫確切名稱，或以點開頭表示整個網域，例如 .pki.example.internal。適用於在內部主機上發佈撤銷資訊的憑證授權單位。預設值為空，即不列出任何主機。無論此項如何設定，開發模式都會連線內部位址，且 security.outboundAllowedHosts 仍然適用。"
+  },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
     "text": "ldaps 撤銷目錄的 CA 憑證"

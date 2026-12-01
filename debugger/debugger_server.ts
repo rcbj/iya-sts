@@ -676,7 +676,8 @@ class DebuggerServer {
     // `debugger.proxyTimeoutS`; the request body is not read until the call
     // is relayed, so nothing is lost while it waits.
     const started = Date.now();
-    log.info('debugger: ' + req.method + ' ' + req.originalUrl + ' waits ' +
+    log.info('debugger: ' + req.method + ' ' +
+             audit.loggedPath(String(req.originalUrl || '')) + ' waits ' +
              'for the api process, which is ' + apiProcess.status().state +
              '.');
     apiProcess.whenListening(budgetMs).then(function (ok) {

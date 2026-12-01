@@ -865,8 +865,10 @@ internal-address check and the pin after the list, so a listed internal host is
 dialled. The refusal keeps `kind: 'internal'`, so each caller marks it with its
 internal-address code, as product always did.
 `common/revocation_status.js` reads the same list for the CRL and OCSP addresses
-a certificate names (#1550), in either mode, because those fetches never pass
-through `vetHost()`. Everything else above holds for `deliverForm()` too:
+a certificate names (#1550), in either mode, and since #2403 its fetches pass
+through `vetHost()` as well — vetted, and pinned through `pinnedLookup()` — so
+product refuses an internal address there too, except a host the operator
+names in `pki.revocationInternalHosts`. Everything else above holds for `deliverForm()` too:
 the kill switch, the transport policy, no redirect,
 the cap, a timeout (the caller's, `oauth2.backchannelLogoutTimeoutMs`). **Its
 URL comes off a record by an attribute name from its OWN list, `SENDABLE`**

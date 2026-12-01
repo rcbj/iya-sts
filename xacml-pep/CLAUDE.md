@@ -874,6 +874,21 @@ carries and cannot wait a minute; and `PEP_NOTIFY_URL` defaults EMPTY
 the realm issued it — the SAN equal to the hostname, `xacml-pep` — which the
 PDP verifies against the realm's `pep-tls` chain.
 
+**THE SHIPPED COMPOSE PEP VERIFIES THE PDP SINCE #2403 (rcbj, 2026-12-01).**
+It set `PEP_TLS_INSECURE=true` literally, so a user's `--profile xacml`
+stack trusted whoever answered `sts:8081`. It is
+`${XACML_PEP_TLS_INSECURE:-false}` now (the file's `XACML_PEP_` prefix,
+like every other PEP substitution), with
+`PEP_TLS_CA=${XACML_PEP_TLS_CA:-/certs/service-ca.pem}` — the anchor
+`utilities/register-remote-pep.js --ca` writes into the mounted
+`XACML_PEP_CERT_DIR`, which a user runs anyway for the assertion key. A
+missing file is `STS-XPEP-0003` and a PEP that cannot reach the PDP,
+which is the honest failure. **The test stack is unchanged**:
+`docker-compose-run-tests.yml` keeps `PEP_TLS_INSECURE=true`, because
+development mode makes a new Root at every start and the launchers mint
+nothing for it, and it does not read `docker-compose.yml`, so no
+`COMPOSE_ENV` row is owed.
+
 **The compose service ships with no certificate**, so out of the box it
 registers unauthenticated and the mock refuses it — which is the honest default
 rather than a broken one. **SINCE 2026-09-06 THAT REFUSAL IS THE ACCESS POLICY'S

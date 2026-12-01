@@ -54,5 +54,6 @@
   "stats.failed": "永久失败",
   "stats.dropped": "已丢弃",
   "stats.latency": "延迟（毫秒）",
-  "stats.availability": "可用性"
+  "stats.availability": "可用性",
+  "body.noDestination": "此领域处于产品模式，其审计日志未发送到任何地方：审计导出已关闭或未启用任何目标。保存在本服务之外的副本，才能揭示入侵者所做的更改。请在下方添加并启用一个目标。"
 }

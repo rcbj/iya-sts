@@ -7626,7 +7626,8 @@ function middleware(options) {
           if (!body) {
             // The client went away, or its request failed, before the body
             // was in. Nothing was dispatched and no ticket was taken.
-            log.debug('request_pool: ' + req.method + ' ' + req.url +
+            log.debug('request_pool: ' + req.method + ' ' +
+                      String(req.url || '').split('?')[0] +
                       ' was not sent to a worker: its body did not arrive.');
             if (!res.destroyed && !res.writableEnded) {
               res.destroy();
@@ -7824,7 +7825,8 @@ function proxy(entry, req, res, atGeneration, ticket, timing, body) {
     if (ticket) {
       ticketAbandoned(entry, ticket);
     }
-    log.debug('request_pool: ' + req.method + ' ' + req.url + ' was not ' +
+    log.debug('request_pool: ' + req.method + ' ' +
+              String(req.url || '').split('?')[0] + ' was not ' +
               'sent to worker ' + entry.pid + ': its client went away while ' +
               'it waited for the read barrier.');
     log.debug('Leaving proxy(). The client had gone.');
@@ -8533,7 +8535,8 @@ function proxy(entry, req, res, atGeneration, ticket, timing, body) {
       // THIS PROCESS DESTROYED IT, because the client had already gone — see
       // the `close` handler below. Nobody is waiting for a 502 and the worker
       // did nothing wrong, so it is not an error line.
-      log.debug('request_pool: ' + req.method + ' ' + req.url + ' was ' +
+      log.debug('request_pool: ' + req.method + ' ' +
+                String(req.url || '').split('?')[0] + ' was ' +
                 'abandoned on worker ' + entry.pid + ' after its client ' +
                 'went away: ' + err.message);
       log.debug("Leaving gaveUp(). The client had gone.");

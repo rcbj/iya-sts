@@ -907,6 +907,13 @@ XACML**, with a guided editor on the **Policy editor** tab.
 docker compose --profile xacml up --build      # with the volume above
 ```
 
+The compose file's PEP verifies the service's certificate (since 1.2.0): it
+reads the anchor from `/certs/service-ca.pem`, which `register-remote-pep.js
+--ca <the service Root>` writes there. `XACML_PEP_TLS_CA` names another
+file, and `XACML_PEP_TLS_INSECURE=true` turns verification off for a
+development stack whose Root changes at every start
+([Docker Compose](docker-compose.md)).
+
 or, against a checkout, with no container at all (the PEP is a Rust binary
 since 2026-10-05; `cargo` builds it from the `rust/` workspace):
 

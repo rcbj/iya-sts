@@ -54,5 +54,6 @@
   "stats.failed": "Permanently failed",
   "stats.dropped": "Dropped",
   "stats.latency": "Latency (ms)",
-  "stats.availability": "Availability"
+  "stats.availability": "Availability",
+  "body.noDestination": "This realm is in product mode and sends its audit log nowhere: audit export is off or no destination is enabled. A copy kept outside this service is what shows a change made by somebody who compromised it. Add and enable a destination below."
 }

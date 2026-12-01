@@ -944,6 +944,25 @@ function auditAppendOnlyWaivers() {
       level: 'MUST', setting: 'persistence.databaseUrl' }] : [];
 }
 
+// NO AUDIT EXPORT DESTINATION (#2403, ASVS 5.0.0 16.4.3): carried on the
+// `audit-export-destination` row as not met in a product realm whose audit
+// export is off or has no enabled destination. Lazily: `audit_export.ts`
+// requires this file. A module that cannot answer reports nothing.
+function auditExportWaivers() {
+  log.debug("Entering auditExportWaivers().");
+  let without = false;
+  try {
+    without = !!require('./audit_export').withoutDestination();
+  } catch (e) {
+    log.debug("Caught in auditExportWaivers(): " + ((e && e.message) || e));
+    without = false;
+  }
+  log.debug("Leaving auditExportWaivers(). " + without);
+  return without ? [
+    { requirement: 'audit-export-destination', section: 'ASVS 5.0.0 16.4.3',
+      level: 'SHOULD', setting: 'auditExport.enabled' }] : [];
+}
+
 // AN ACCESS TYPE STORED BEFORE A STRICTER WRITE RULE (#2220, ASVS 5.0.0
 // 1.3.12): a definition whose JSON Schema uses a keyword outside the subset,
 // or a `pattern` of the exponential shape, is still used as stored, and
@@ -3741,6 +3760,17 @@ const REQUIREMENTS = [
              'met (STS-AUDIT-0019) and the service runs.',
     where: 'persistence/audit_store.js, postgres/schema.sql, ' +
            'mariadb/schema.sql' },
+  // #2403 (ASVS 5.0.0 16.4.3): reported, never refused.
+  { id: 'audit-export-destination',
+    what: 'A copy of the audit log is sent outside the service',
+    development: 'Nothing is said when no audit export destination is ' +
+                 'enabled.',
+    product: 'A realm whose audit export is off, or that has no enabled ' +
+             'destination, is reported as not met here, on the Audit ' +
+             'export page and in GET /admin-api/audit-export ' +
+             '(withoutDestination), and logged once per process ' +
+             '(STS-AUDIT-0017). The service runs.',
+    where: 'common/audit_export.ts' },
   // #1501 (ASVS 5.0.0 12.3.1).
   { id: 'malware-scan-tls',
     what: 'Files reach the malware scanner encrypted',
@@ -5245,6 +5275,7 @@ function report() {
   const certificate = product ? certificateWaivers() : [];
   const scopes = product ? undeclaredScopeWaivers() : [];
   const auditLog = auditAppendOnlyWaivers();
+  const auditExport = product ? auditExportWaivers() : [];
   const smime = product ? smimeCbcWaivers() : [];
   const preload = product ? hstsPreloadWaivers() : [];
   const accessTypes = accessTypeSchemaWaivers();
@@ -5270,7 +5301,10 @@ function report() {
                     ? { waived: preload }
                     : row.id === 'access-type-schemas' &&
                         accessTypes.length
-                      ? { waived: accessTypes } : {};
+                      ? { waived: accessTypes }
+                      : row.id === 'audit-export-destination' &&
+                          auditExport.length
+                        ? { waived: auditExport } : {};
       return Object.assign({ inForce: product ? row.product :
                                       row.development },
                            row, extra);

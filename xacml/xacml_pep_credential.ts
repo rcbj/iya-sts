@@ -285,6 +285,14 @@ class PepCredential {
     log.debug('Entering PepCredential.issue(). name=' + (body || {}).name);
     const b = body || {};
     const name = String(b.name || '').trim();
+    // A PKCS #10 request is a few kilobytes; the bound is the PIV
+    // enrolment's, read before the request is parsed (#2403).
+    if (typeof b.csr === 'string' && b.csr.length > 32768) {
+      log.debug('Leaving PepCredential.issue(). The request is too long.');
+      return self.refuse('STS-XACML-0353', 'The certificate request is ' +
+                         'longer than 32768 characters, which no PKCS #10 ' +
+                         'request for one key is.');
+    }
     if (!name) {
       log.debug('Leaving PepCredential.issue(). No name.');
       return self.refuse('STS-XACML-0298', 'Which remote PEP? Send `name` ' +

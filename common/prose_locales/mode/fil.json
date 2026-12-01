@@ -671,6 +671,18 @@
     "en": "421ebab018244a91",
     "text": "Ang bawat event ay isang selyadong row ng sts_audit, kung saan ang database role ng serbisyo ay maaaring magdagdag at magbasa ng mga row at wala nang iba; ang mga lumang row ay umaalis lamang sa pamamagitan ng retention function ng may-ari ng table, na nag-iiwan ng hindi bababa sa 1000 sa bawat realm. Kung saan kayang baguhin ng role ang table — pag-aari nito ito, o may UPDATE, DELETE o TRUNCATE dito — iuulat itong hindi natutugunan (STS-AUDIT-0019) at patuloy na tumatakbo ang serbisyo."
   },
+  "mode.requirements.audit-export-destination.what": {
+    "en": "5ed799a586067758",
+    "text": "Ipinapadala ang isang kopya ng audit log sa labas ng serbisyo"
+  },
+  "mode.requirements.audit-export-destination.development": {
+    "en": "e1f70f500f02611e",
+    "text": "Walang sinasabi kapag walang naka-enable na destinasyon ng audit export."
+  },
+  "mode.requirements.audit-export-destination.product": {
+    "en": "91123d75b84d4239",
+    "text": "Ang isang realm na naka-off ang audit export, o walang naka-enable na destinasyon, ay iniuulat na hindi natutugunan dito, sa pahinang Audit export at sa GET /admin-api/audit-export (withoutDestination), at itinatala nang isang beses bawat proseso (STS-AUDIT-0017). Tumatakbo ang serbisyo."
+  },
   "mode.requirements.malware-scan-tls.what": {
     "en": "926957ee32cf2309",
     "text": "Naka-encrypt ang mga file patungo sa malware scanner"

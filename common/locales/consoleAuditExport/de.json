@@ -54,5 +54,6 @@
   "stats.failed": "Dauerhaft fehlgeschlagen",
   "stats.dropped": "Verworfen",
   "stats.latency": "Latenz (ms)",
-  "stats.availability": "Verfügbarkeit"
+  "stats.availability": "Verfügbarkeit",
+  "body.noDestination": "Dieser Bereich ist im Produktmodus und sendet sein Prüfprotokoll nirgendwohin: Der Auditexport ist aus oder kein Ziel ist aktiviert. Eine außerhalb dieses Dienstes aufbewahrte Kopie zeigt eine Änderung durch jemanden, der ihn kompromittiert hat. Fügen Sie unten ein Ziel hinzu und aktivieren Sie es."
 }

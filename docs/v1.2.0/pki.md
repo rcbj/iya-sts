@@ -1208,6 +1208,18 @@ soft-fail accepts it and reports it. The verdict lists every such address
 (`notDialled`), and the policy report on this page lists them apart from what
 names none.
 
+**In product mode an address is also vetted like every other outbound request
+(1.2.0).** The host of a CRL distribution point, an OCSP responder or an LDAP
+directory is resolved once; an address that is loopback, private, link-local
+or reserved is not dialled (`STS-PKI-0326`), and the connection goes to the
+address that was checked, so a name cannot answer differently the second
+time. The host list `security.outboundAllowedHosts` applies to `ldap:` and
+`ldaps:` addresses too. A certificate authority that publishes its revocation
+on an internal host keeps working when that host is named in
+`pki.revocationInternalHosts`. Development mode dials internal addresses as
+before. These fetches also share the outbound connection caps
+(`federation.outboundMaxSockets`, `federation.outboundMaxTotalSockets`).
+
 **A certificate that names NOTHING — no CRL, no OCSP responder — can never be
 revoked (#174).** `pki.revocationRequireDistributionPoint` decides it: `auto`
 (the default) is `mode.refusesUnrevocableCertificates()`, which refuses one
@@ -2146,6 +2158,7 @@ is checked — see
 | `pki.revocationClockSkewS` | `STS_PKI_REVOCATION_CLOCK_SKEW_S` | `300` | yes | How far a CRL's or OCSP response's `nextUpdate` may be past, or an OCSP `thisUpdate` in the future, before it is refused. |
 | `pki.revocationCrlIssuersFile` | `STS_PKI_REVOCATION_CRL_ISSUERS_FILE` | *(empty)* | yes | A PEM file of indirect CRL issuers a distribution point may name in `cRLIssuer`; read again when it changes. |
 | `pki.revocationLdap` | `STS_PKI_REVOCATION_LDAP` | `ldaps` | yes | Whether `ldaps:` (verified), also plain `ldap:` (`ldaps-and-ldap`), or no directory address (`off`) is dialled for a CRL or issuer. An address not dialled is not "no address": under hard-fail a certificate whose only list is there is refused (`STS-PKI-0188`). |
+| `pki.revocationInternalHosts` | `STS_PKI_REVOCATION_INTERNAL_HOSTS` | *(empty)* | yes | Hosts whose CRL, OCSP or LDAP revocation addresses may resolve to an internal address in product mode: an exact name, or a leading dot for a domain. Other internal addresses are not dialled (`STS-PKI-0326`). |
 | `pki.revocationLdapCaFile` | `STS_PKI_REVOCATION_LDAP_CA_FILE` | *(empty)* | yes | A PEM file of CA certificates an `ldaps` directory's certificate may chain to, beside node's own CA store. |
 | `pki.revocationHttpsCaFile` | `STS_PKI_REVOCATION_HTTPS_CA_FILE` | *(empty)* | yes | A PEM file of CA certificates an https CRL distribution point's or OCSP responder's certificate may chain to, beside node's own CA store (#201). |
 | `pki.revocationLdapDirectory` | `STS_PKI_REVOCATION_LDAP_DIRECTORY` | *(empty)* | yes | The directory (scheme, host, port) a distribution point named relative to its CRL issuer is looked up in; without it such a name is not dialled. |

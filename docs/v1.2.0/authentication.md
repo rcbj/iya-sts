@@ -208,7 +208,9 @@ cluster (`security.rateLimit*`).
 * **Password policy.** A realm's policy is a directory entry drawn at
   *Directory → Policies* (`/admin/policies`): minimum length (12) and none of the
   last five passwords. A policy may not ask for symbols, an uppercase letter or
-  a number, because a password of any composition is accepted. It is
+  a number, because a password of any composition is accepted. A minimum
+  length below 8 is refused (`STS-AUTHN-0641`); a stored policy below 8 is
+  read as the default of 12 and its problem is shown on that page. It is
   enforced in product mode wherever a password is set, and it shapes every
   password the service generates. See
   [Different password rules for different applications or

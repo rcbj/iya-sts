@@ -4707,6 +4707,14 @@
     "en": "3cfca481b7792db4",
     "text": "是否连接 ldap: 或 ldaps: CRL 分发点或 caIssuers 地址。`ldaps`（默认值）只打开基于 TLS 的 LDAP，目录的证书会对照 node 的 CA 存储和 pki.revocationLdapCaFile 进行验证；`ldaps-and-ldap` 还会打开纯 LDAP；`off` 两者都不连接。不连接的地址并不等同于没有地址：颁发者发布了列表，而正是此设置阻止了读取它，因此在 hard-fail 下，唯一的列表位于此类地址的证书会被拒绝（STS-PKI-0188）——其状态无法确定。"
   },
+  "pki.revocationInternalHosts|label": {
+    "en": "77b3b9d84c318e39",
+    "text": "可从中获取吊销信息的内部主机"
+  },
+  "pki.revocationInternalHosts|description": {
+    "en": "6e740ba59a3d1db6",
+    "text": "在产品模式下，当证书所指的 CRL 分发点、OCSP 响应器或 LDAP 目录的主机解析为环回、私有、链路本地或保留地址时，不会连接它（STS-PKI-0326）。此处列出的主机仍会被连接：以逗号分隔，填写确切名称，或以点开头表示整个域，例如 .pki.example.internal。适用于在内部主机上发布吊销信息的证书颁发机构。默认值为空，即不列出任何主机。无论此项如何设置，开发模式都会连接内部地址，且 security.outboundAllowedHosts 仍然适用。"
+  },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
     "text": "ldaps 吊销目录的 CA 证书"

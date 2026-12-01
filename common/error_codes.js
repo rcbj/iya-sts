@@ -6039,6 +6039,15 @@ const CODES = [
       'not keep (#2373\'s follow-up). It stays owed, and the ' +
       'pki.tls-owed-revocations job makes it.',
     spec: 'recorded only: an error log line' },
+  { code: 'STS-PKI-0326',
+    summary: 'A CRL distribution point, OCSP responder or LDAP directory a ' +
+      'presented certificate names was not dialled: its host is not in ' +
+      'security.outboundAllowedHosts, or, in product mode, it resolves to ' +
+      'a loopback, private, link-local or reserved address and is not ' +
+      'named in pki.revocationInternalHosts (#2403). Its status is one ' +
+      'this service could not establish, which hard-fail refuses.',
+    spec: 'recorded only: a warning log line; the revocation verdict is ' +
+      'the policy\'s answer for a status not established' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },
@@ -9240,6 +9249,12 @@ const CODES = [
       'only one, and a decoy step never signs anybody in. Refused in the ' +
       'words any refused passkey gets, before anything else is asked.',
     spec: 'none (the wallet surface\'s refusal, HTTP 403)' },
+  { code: 'STS-AUTHN-0641',
+    summary: 'A password policy save was refused because its minimum ' +
+      'length is below 8 characters (ASVS 5.0.0 6.2.1, #2403). A stored ' +
+      'policy below 8 is read as the built-in default of 12 and its ' +
+      'problem shown on Directory → Policies until it is saved again.',
+    spec: 'action result with the reason' },
   { code: 'STS-OAUTH-0001',
     summary: 'A JWT client assertion could not be read as a JWT (its header ' +
       'is not base64url JSON).',
@@ -17904,6 +17919,10 @@ const CODES = [
       'ldap.maxCertificatesPerEntry values of userCertificate (either ' +
       'RFC 4522 spelling). The entry is unchanged.',
     spec: 'Console and /admin-api: HTTP 400 {ok:false, errors}' },
+  { code: 'STS-LDAP-0229',
+    summary: 'A person LDIF import was refused because the file is larger ' +
+      'than 1 MiB, more than any one person\'s record (#2403).',
+    spec: 'action result with the reason (HTTP 400)' },
   { code: 'STS-ATTR-0001',
     summary: 'An attribute source\'s driver (or Knex) is not installed: the ' +
       'dialect\'s package is an optional one, installed into the image with ' +
@@ -26610,6 +26629,14 @@ const CODES = [
       'it does not describe; the PEP polls again.',
     spec: 'none (HTTP 503)' },
   // ===== XPEP ==============================================================
+  { code: 'STS-XACML-0353',
+    summary: 'A remote PEP credential request was refused because its ' +
+      'PKCS #10 request is longer than 32768 characters (#2403).',
+    spec: 'action result with the reason (HTTP 400)' },
+  { code: 'STS-XACML-0354',
+    summary: 'A remote PEP reverse-proxy configuration was refused because ' +
+      'its JSON text is longer than 1 MiB, before it was parsed (#2403).',
+    spec: 'action result with the reason (HTTP 400)' },
   { code: 'STS-XPEP-0001',
     summary: 'The error-code registry could not be loaded from ./error_codes ' +
       'or ../common/error_codes; the container starts anyway and ' +

@@ -671,6 +671,18 @@
     "en": "421ebab018244a91",
     "text": "每个事件是 sts_audit 中的一个密封行，服务的数据库角色可以添加和读取行，除此之外什么也不能做；旧行只能通过表所有者的保留函数离开，该函数在每个领域中至少保留 1000 行。若该角色能够修改此表——它拥有该表，或对其持有 UPDATE、DELETE 或 TRUNCATE——则报告为未满足（STS-AUDIT-0019），服务仍继续运行。"
   },
+  "mode.requirements.audit-export-destination.what": {
+    "en": "5ed799a586067758",
+    "text": "审计日志的副本会发送到服务之外"
+  },
+  "mode.requirements.audit-export-destination.development": {
+    "en": "e1f70f500f02611e",
+    "text": "未启用任何审计导出目标时不作提示。"
+  },
+  "mode.requirements.audit-export-destination.product": {
+    "en": "91123d75b84d4239",
+    "text": "审计导出已关闭或没有已启用目标的领域，会在此处、审计导出页面以及 GET /admin-api/audit-export（withoutDestination）中报告为未满足，并且每个进程记录一次日志（STS-AUDIT-0017）。服务照常运行。"
+  },
   "mode.requirements.malware-scan-tls.what": {
     "en": "926957ee32cf2309",
     "text": "文件以加密方式到达恶意软件扫描器"

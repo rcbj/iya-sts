@@ -3216,7 +3216,8 @@ function isQuietProbe(req, res, path) {
  * @returns the row written, or null when nothing was recorded
  */
 function recordHttp(req, res, detail) {
-  log.debug("Entering recordHttp(). " + req.method + " " + req.originalUrl);
+  log.debug("Entering recordHttp(). " + req.method + " " +
+            loggedPath(String(req.originalUrl || "")));
   const info = detail || {};
   // The URL WITHOUT its query string. The query is on the row as a detail where
   // it is interesting, and a path that carried it would make every distinct
@@ -3363,10 +3364,76 @@ function redactedQuery(query) {
   return out;
 }
 
+// The query names whose value is a credential or a bearer of one. Since
+// #2403 the debug call log redacts them too, in product, so the last six
+// (each a credential some URL in a protocol this service speaks may carry)
+// were added beside the ten the audit row always redacted.
 const REDACTED_QUERY_KEYS = ['code', 'id_token_hint', 'access_token', 'token',
                              'assertion', 'client_secret', 'password',
-                             'credential', 'vp_token', 'response']
+                             'credential', 'vp_token', 'response',
+                             'id_token', 'refresh_token', 'client_assertion',
+                             'samlresponse', 'samlart', 'wresult']
   .concat(REDACTED_CAPABILITIES);
+
+const CREDENTIAL_URL_VALUES = new RegExp('([?&#](?:' +
+  REDACTED_QUERY_KEYS.join('|') + ')=)[^&#]*', 'gi');
+
+// ---------------------------------------------------------------------------
+// WHAT THE DEBUG CALL LOG WRITES OF A URL (#2403, ASVS 5.0.0 16.2.5). The
+// capabilities are always replaced (`redactedPath()`, `redactedQuery()`); in
+// product (`mode.redactsRequestLog()`, the rule the headers and bodies of
+// the same lines already follow) so is every value `REDACTED_QUERY_KEYS`
+// names, in the query AND the fragment — an authorization code, a token, an
+// assertion — because raising the level must not write a credential.
+// Development keeps them: there the log is how an exchange is read.
+// Required lazily: `mode.js` reaches this module through `helpers.js`.
+// ---------------------------------------------------------------------------
+function redactsCredentials() {
+  log.debug("Entering redactsCredentials().");
+  log.debug("Leaving redactsCredentials().");
+  return require('./mode').redactsRequestLog();
+}
+
+/**
+ * A URL or path as the debug call log may write it: its capabilities
+ * replaced, and in product every credential in its query or fragment too.
+ *
+ * @param text - the URL, path or `Location` value
+ * @returns the text a log line may carry
+ */
+function loggedPath(text) {
+  log.debug("Entering loggedPath().");
+  const capabilitiesOut = redactedPath(text);
+  if (!redactsCredentials()) {
+    log.debug("Leaving loggedPath(). Development.");
+    return capabilitiesOut;
+  }
+  log.debug("Leaving loggedPath(). Credentials redacted.");
+  return capabilitiesOut.replace(CREDENTIAL_URL_VALUES, '$1(redacted)');
+}
+
+/**
+ * A parsed query as the debug call log may write it: `redactedQuery()`, and
+ * in product every credential `REDACTED_QUERY_KEYS` names too.
+ *
+ * @param query - the query, name → value
+ * @returns a copy a log line may carry
+ */
+function loggedQuery(query) {
+  log.debug("Entering loggedQuery().");
+  const out = redactedQuery(query);
+  if (!redactsCredentials()) {
+    log.debug("Leaving loggedQuery(). Development.");
+    return out;
+  }
+  Object.keys(out).forEach(function (key) {
+    if (REDACTED_QUERY_KEYS.indexOf(String(key).toLowerCase()) >= 0) {
+      out[key] = '(redacted)';
+    }
+  });
+  log.debug("Leaving loggedQuery(). Credentials redacted.");
+  return out;
+}
 
 function queryText(query) {
   log.debug("Entering queryText().");
@@ -3985,6 +4052,9 @@ module.exports = {
   CATEGORIES: CATEGORIES,
   redactedPath: redactedPath,
   redactedQuery: redactedQuery,
+  loggedPath: loggedPath,
+  loggedQuery: loggedQuery,
+  REDACTED_QUERY_KEYS: REDACTED_QUERY_KEYS,
   ACTIONS: ACTIONS,
   OUTCOMES: OUTCOMES,
   audit: audit,

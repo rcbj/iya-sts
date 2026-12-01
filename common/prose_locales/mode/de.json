@@ -671,6 +671,18 @@
     "en": "421ebab018244a91",
     "text": "Jedes Ereignis ist eine versiegelte Zeile von sts_audit, in der die Datenbankrolle des Dienstes Zeilen hinzufügen und lesen darf und sonst nichts; alte Zeilen verlassen die Tabelle nur über die Aufbewahrungsfunktion des Tabelleneigentümers, die in jedem Bereich mindestens 1000 behält. Wo die Rolle die Tabelle ändern kann — sie besitzt sie oder hält UPDATE, DELETE oder TRUNCATE darauf —, wird dies als nicht erfüllt gemeldet (STS-AUDIT-0019), und der Dienst läuft weiter."
   },
+  "mode.requirements.audit-export-destination.what": {
+    "en": "5ed799a586067758",
+    "text": "Eine Kopie des Prüfprotokolls wird außerhalb des Dienstes gesendet"
+  },
+  "mode.requirements.audit-export-destination.development": {
+    "en": "e1f70f500f02611e",
+    "text": "Es wird nichts gemeldet, wenn kein Ziel für den Auditexport aktiviert ist."
+  },
+  "mode.requirements.audit-export-destination.product": {
+    "en": "91123d75b84d4239",
+    "text": "Ein Bereich, dessen Auditexport aus ist oder der kein aktiviertes Ziel hat, wird hier, auf der Seite Auditexport und in GET /admin-api/audit-export (withoutDestination) als nicht erfüllt gemeldet und einmal pro Prozess protokolliert (STS-AUDIT-0017). Der Dienst läuft weiter."
+  },
   "mode.requirements.malware-scan-tls.what": {
     "en": "926957ee32cf2309",
     "text": "Dateien erreichen den Malware-Scanner verschlüsselt"

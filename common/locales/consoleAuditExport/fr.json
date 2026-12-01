@@ -54,5 +54,6 @@
   "stats.failed": "Échec définitif",
   "stats.dropped": "Abandonnés",
   "stats.latency": "Latence (ms)",
-  "stats.availability": "Disponibilité"
+  "stats.availability": "Disponibilité",
+  "body.noDestination": "Ce domaine est en mode produit et n’envoie son journal d’audit nulle part : l’export d’audit est désactivé ou aucune destination n’est activée. Une copie conservée hors de ce service est ce qui révèle une modification faite par quelqu’un qui l’aurait compromis. Ajoutez et activez une destination ci-dessous."
 }

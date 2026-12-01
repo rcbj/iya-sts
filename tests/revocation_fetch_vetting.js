@@ -1,0 +1,176 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: tests/revocation_fetch_vetting.js
+//
+// ===========================================================================
+// A CRL, OCSP OR LDAP ADDRESS A CERTIFICATE NAMES IS VETTED AND PINNED LIKE
+// EVERY OTHER OUTBOUND REQUEST (#2403, ASVS 5.0.0 1.3.6).
+//
+// `common/revocation_status.js` dialled those addresses with node's own
+// resolver and no address check, so in product a certificate could have this
+// service fetch from a loopback or private address that every other outbound
+// request refuses. In process, against a server this file runs on 127.0.0.1
+// and counts:
+//
+//   1. DEVELOPMENT dials 127.0.0.1 and gets the bytes, as before.
+//   2. PRODUCT refuses 127.0.0.1, 10.0.0.1 and ::1 for a CRL and an OCSP
+//      POST, the server sees no request, and the reason names the address.
+//   3. PRODUCT dials a host named in `pki.revocationInternalHosts`.
+//   4. PRODUCT, A PUBLIC NAME, A STUBBED RESOLVER: the request is made to the
+//      NAME with a lookup that answers the address the check saw (pinned),
+//      whatever the resolver answers afterwards.
+//   5. LDAP: an internal directory is refused in product before a client is
+//      built, and `security.outboundAllowedHosts` now holds for ldap too.
+// ===========================================================================
+
+const path = require('path');
+const http = require('http');
+const dns = require('dns');
+
+delete process.env.CONFIG_FILE;
+
+const ROOT = path.join(__dirname, '..');
+
+async function run(t) {
+  const config = require(ROOT + '/common/config');
+  const revocation = require(ROOT + '/common/revocation_status');
+  let hits = 0;
+  const server = http.createServer(function (req, res) {
+    hits++;
+    req.resume();
+    req.on('end', function () {
+      res.writeHead(200, { 'Content-Type': 'application/pkix-crl' });
+      res.end(Buffer.from('a-crl'));
+    });
+  });
+  await new Promise(function (r) {
+    server.listen(0, '127.0.0.1', r);
+  });
+  const port = server.address().port;
+  const inProduct = async function (fn) {
+    config.setOverride('global.mode', 'product');
+    try {
+      return await fn();
+    } finally {
+      config.clearOverride('global.mode');
+    }
+  };
+  const realLookup = dns.lookup;
+  const realRequest = http.request;
+  try {
+    // 1. Development, unchanged.
+    const dev = await revocation.fetchBytes('http://127.0.0.1:' + port +
+                                            '/ca.crl');
+    t.equal(dev.ok && String(dev.der), 'a-crl',
+            '1: development dials 127.0.0.1 and reads the list');
+    t.equal(hits, 1, '1: the server saw that request');
+
+    // 2. Product refuses internal addresses, for a GET and a POST.
+    const before = hits;
+    for (const url of ['http://127.0.0.1:' + port + '/ca.crl',
+                       'http://10.0.0.1:' + port + '/ca.crl',
+                       'http://[::1]:' + port + '/ca.crl']) {
+      const got = await inProduct(function () {
+        return revocation.fetchBytes(url);
+      });
+      t.equal(got.ok, false, '2: product refuses ' + url);
+      t.equal(/loopback, private, link-local or reserved/.test(got.why || ''),
+              true, '2: and says why (' + got.why + ')');
+    }
+    const ocsp = await inProduct(function () {
+      return revocation.fetchBytes('http://127.0.0.1:' + port + '/ocsp',
+        { body: Buffer.from([0x30, 0x00]),
+          contentType: 'application/ocsp-request' });
+    });
+    t.equal(ocsp.ok, false, '2: product refuses an OCSP POST to 127.0.0.1');
+    t.equal(hits, before, '2: and nothing reached the server');
+
+    // 3. The operator's internal hosts.
+    config.setOverride('pki.revocationInternalHosts', '127.0.0.1');
+    const listed = await inProduct(function () {
+      return revocation.fetchBytes('http://127.0.0.1:' + port + '/ca.crl');
+    });
+    config.clearOverride('pki.revocationInternalHosts');
+    t.equal(listed.ok && String(listed.der), 'a-crl',
+            '3: a host in pki.revocationInternalHosts is dialled in product');
+
+    // 4. A public name through a stubbed resolver: vetted once, pinned.
+    let lookups = 0;
+    dns.lookup = function (host, options, callback) {
+      lookups++;
+      const cb = typeof options === 'function' ? options : callback;
+      const answer = lookups === 1 ? '93.184.216.34' : '127.0.0.1';
+      if (options && options.all) {
+        cb(null, [{ address: answer, family: 4 }]);
+        return;
+      }
+      cb(null, answer, 4);
+    };
+    let captured = null;
+    http.request = function (options) {
+      captured = options;
+      throw new Error('captured by the test');
+    };
+    const pub = await inProduct(function () {
+      return revocation.fetchBytes('http://crl.public.example/ca.crl');
+    });
+    http.request = realRequest;
+    t.equal(/captured by the test/.test(pub.why || ''), true,
+            '4: a public address is dialled in product');
+    t.equal(captured && captured.hostname, 'crl.public.example',
+            '4: by its name');
+    const pinned = await new Promise(function (resolve) {
+      if (!captured || typeof captured.lookup !== 'function') {
+        resolve(null);
+        return;
+      }
+      captured.lookup('crl.public.example', {}, function (e, address) {
+        resolve(address);
+      });
+    });
+    t.equal(pinned, '93.184.216.34',
+            '4: with a lookup pinned to the address the check saw');
+    t.equal(lookups, 1, '4: the name was resolved once');
+    dns.lookup = realLookup;
+
+    // 5. LDAP.
+    const want = { allowed: ['certificaterevocationlist'],
+                   defaults: ['certificateRevocationList;binary'],
+                   what: 'a revocation list' };
+    const ldap = await inProduct(function () {
+      return revocation.fetchLdap('ldaps://127.0.0.1:636/cn=ca?' +
+                                  'certificateRevocationList;binary?base',
+                                  want);
+    });
+    t.equal(ldap.ok, false, '5: product refuses an internal LDAP directory');
+    t.equal(/loopback, private, link-local or reserved/.test(ldap.why || ''),
+            true, '5: for its address (' + ldap.why + ')');
+    config.setOverride('security.outboundAllowedHosts', 'crl.example');
+    const listedOut = await revocation.fetchLdap(
+      'ldaps://elsewhere.example:636/cn=ca', want);
+    config.clearOverride('security.outboundAllowedHosts');
+    t.equal(/outboundAllowedHosts/.test(listedOut.why || ''), true,
+            '5: security.outboundAllowedHosts holds for an LDAP address');
+  } finally {
+    dns.lookup = realLookup;
+    http.request = realRequest;
+    config.clearOverride('global.mode');
+    config.clearOverride('pki.revocationInternalHosts');
+    config.clearOverride('security.outboundAllowedHosts');
+    // The shared agent keeps a socket alive; close it with the server.
+    server.closeAllConnections();
+    await new Promise(function (r) {
+      server.close(r);
+    });
+  }
+}
+
+module.exports = {
+  name: 'revocation_fetch_vetting',
+  describe: 'CRL, OCSP and LDAP revocation addresses are vetted and pinned ' +
+            'in product (#2403)',
+  run: run
+};

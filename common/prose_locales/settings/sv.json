@@ -4707,6 +4707,14 @@
     "en": "3cfca481b7792db4",
     "text": "Om en ldap:- eller ldaps:-CRL-distributionspunkt eller caIssuers-adress anropas. `ldaps` (standardvärdet) öppnar endast LDAP över TLS, med katalogens certifikat VERIFIERAT mot nodes CA-lager och pki.revocationLdapCaFile; `ldaps-and-ldap` öppnar även vanlig LDAP; `off` anropar ingen av dem. En adress som inte anropas är INTE detsamma som ingen adress: utfärdaren publicerade en lista och den här inställningen är det som hindrar att den läses, så under hard-fail AVVISAS ett certifikat vars enda lista finns på en sådan adress (STS-PKI-0188) — dess status kunde inte fastställas."
   },
+  "pki.revocationInternalHosts|label": {
+    "en": "77b3b9d84c318e39",
+    "text": "Interna värdar som återkallelse får hämtas från"
+  },
+  "pki.revocationInternalHosts|description": {
+    "en": "6e740ba59a3d1db6",
+    "text": "I produktläge anropas inte en CRL-distributionspunkt, en OCSP-svarare eller en LDAP-katalog som ett certifikat namnger när dess värd slås upp till en loopback-, privat, länklokal eller reserverad adress (STS-PKI-0326). Värdar som listas här anropas ändå: kommaseparerade, ett exakt namn eller en inledande punkt för en hel domän, till exempel .pki.example.internal. Använd det för en certifikatutfärdare som publicerar sin återkallelse på en intern värd. Tomt, standardvärdet, listar ingen. Utvecklingsläget anropar interna adresser oavsett vad detta anger, och security.outboundAllowedHosts gäller fortfarande."
+  },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
     "text": "CA-certifikat för ldaps-kataloger för återkallelse"

@@ -671,6 +671,18 @@
     "en": "421ebab018244a91",
     "text": "每個事件是 sts_audit 中的一個密封列，服務的資料庫角色可以新增和讀取列，除此之外什麼也不能做；舊列只能透過資料表擁有者的保留函式離開，該函式在每個領域中至少保留 1000 列。若該角色能夠修改此資料表——它擁有該表，或對其持有 UPDATE、DELETE 或 TRUNCATE——則報告為未滿足（STS-AUDIT-0019），服務仍繼續運行。"
   },
+  "mode.requirements.audit-export-destination.what": {
+    "en": "5ed799a586067758",
+    "text": "稽核日誌的副本會傳送到服務之外"
+  },
+  "mode.requirements.audit-export-destination.development": {
+    "en": "e1f70f500f02611e",
+    "text": "未啟用任何稽核匯出目標時不作提示。"
+  },
+  "mode.requirements.audit-export-destination.product": {
+    "en": "91123d75b84d4239",
+    "text": "稽核匯出已關閉或沒有已啟用目標的領域，會在此處、稽核匯出頁面以及 GET /admin-api/audit-export（withoutDestination）中報告為未符合，並且每個程序記錄一次日誌（STS-AUDIT-0017）。服務照常執行。"
+  },
   "mode.requirements.malware-scan-tls.what": {
     "en": "926957ee32cf2309",
     "text": "檔案以加密方式到達惡意軟體掃描器"

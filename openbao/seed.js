@@ -161,7 +161,11 @@ const CA_FILE = process.env.STS_BAO_CA_FILE || '/openbao/file/tls/server.crt';
 const SEED_DIR = process.env.STS_BAO_SEED_DIR || '/openbao/file/seed';
 const CLIENT_DIR = process.env.STS_BAO_CLIENT_DIR || '/openbao/client';
 const SECRET_PATH = process.env.STS_BAO_SECRET || 'sts';
-const DB_PASSWORD = process.env.STS_DB_APP_PASSWORD || 'sts_app';
+// No fallback (#2403): it was the well-known 'sts_app' when the variable
+// was unset, and the seeder wrote that into the store as the database
+// password. Every stack sets it (seed-start.sh generates one, the test
+// stacks name theirs), so an unset one is refused in main().
+const DB_PASSWORD = String(process.env.STS_DB_APP_PASSWORD || '');
 const COMMON_NAME = process.env.STS_BAO_CLIENT_CN || 'sts';
 const POLICY_FILE = process.env.STS_BAO_POLICY_FILE ||
                     '/openbao/config/read-only.hcl';
@@ -1222,6 +1226,13 @@ async function proveReadOnly() {
 
 async function main() {
   log.debug("Entering main().");
+  if (!DB_PASSWORD) {
+    log.debug("Leaving main(). No database password.");
+    throw new Error('STS_DB_APP_PASSWORD is not set, so there is no database ' +
+                    'password to keep in the store. openbao/seed-start.sh ' +
+                    'generates one on the sts-db-secrets volume; a seeder ' +
+                    'run some other way must be given it.');
+  }
   if (fs.existsSync(CA_FILE)) {
     ca = fs.readFileSync(CA_FILE);
   } else {

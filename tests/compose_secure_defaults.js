@@ -1,0 +1,66 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: tests/compose_secure_defaults.js
+//
+// ===========================================================================
+// THE SHIPPED COMPOSE FILES' SECURITY DEFAULTS (#2403).
+//
+// A comparison of files, so in process. `docker-compose.yml` and
+// `docker-compose-quick.yml` are what a user runs, and two of their values
+// were weaker than the service's own defaults:
+//
+//   1. The remote PEP verifies the PDP: `PEP_TLS_INSECURE` is a
+//      substitution defaulting to `false`, never the literal `true`, and
+//      `PEP_TLS_CA` names the anchor `register-remote-pep.js --ca` writes.
+//   2. The embedded debugger follows `debugger.enabled`'s own `auto` (off in
+//      product, which both files run) rather than `on`.
+//   3. The test stack, which is not shipped, is left as it was.
+// ===========================================================================
+
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.join(__dirname, '..');
+
+function read(rel) {
+  return fs.readFileSync(path.join(ROOT, rel), 'utf8');
+}
+
+function run(t) {
+  const main = read('docker-compose.yml');
+  const quick = read('docker-compose-quick.yml');
+  const tests = read('docker-compose-run-tests.yml');
+  t.check(/^\s+- PEP_TLS_INSECURE=\$\{XACML_PEP_TLS_INSECURE:-false\}$/m
+            .test(main) && !/PEP_TLS_INSECURE=true/.test(main),
+          '1: docker-compose.yml\'s PEP verifies the PDP by default');
+  t.check(/^\s+- PEP_TLS_CA=\$\{XACML_PEP_TLS_CA:-\/certs\/service-ca\.pem\}$/m
+            .test(main),
+          '1: and reads its anchor where register-remote-pep.js writes it');
+  t.check(/^\s+- STS_DEBUGGER_ENABLED=\$\{STS_DEBUGGER_ENABLED:-auto\}$/m
+            .test(main),
+          '2: docker-compose.yml leaves the debugger to auto');
+  t.check(/^\s+STS_DEBUGGER_ENABLED: "\$\{STS_DEBUGGER_ENABLED:-auto\}"$/m
+            .test(quick),
+          '2: and so does docker-compose-quick.yml');
+  t.check(!/STS_DEBUGGER_ENABLED:-on/.test(main + quick),
+          '2: neither turns it on by default');
+  t.check(/PEP_TLS_INSECURE=true/.test(tests),
+          '3: the test stack keeps its unverified PEP (a new Root each ' +
+          'start in development)');
+  const commentLines = main.split('\n').filter(function (line) {
+    return /^\s*#/.test(line);
+  });
+  t.check(commentLines.length === 2,
+          'docker-compose.yml still carries only its two SPDX lines',
+          commentLines.join(' | '));
+}
+
+module.exports = {
+  name: 'compose_secure_defaults',
+  describe: 'the shipped compose files verify the remote PEP\'s PDP and ' +
+            'leave the debugger to auto (#2403)',
+  run: run
+};

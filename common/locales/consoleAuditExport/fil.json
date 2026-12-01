@@ -54,5 +54,6 @@
   "stats.failed": "Permanently failed",
   "stats.dropped": "Dropped",
   "stats.latency": "Latency (ms)",
-  "stats.availability": "Availability"
+  "stats.availability": "Availability",
+  "body.noDestination": "Ang realm na ito ay nasa product mode at hindi ipinapadala kahit saan ang audit log nito: naka-off ang audit export o walang destinasyong naka-enable. Ang kopyang itinatago sa labas ng serbisyong ito ang nagpapakita ng pagbabagong ginawa ng sinumang nakapasok dito. Magdagdag at mag-enable ng destinasyon sa ibaba."
 }
