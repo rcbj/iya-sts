@@ -475,6 +475,15 @@ const CELL_MINTED = [
   // When each certificate a person holds expires, and which reminder steps
   // they were told at (#2247): somebody's, beside their entry in this cell.
   'credential_expiry.due',
+  // The TLS client and message-signing certificates each holder holds, by
+  // serial and expiry (#2373): the cap's count, somebody's, beside the entry.
+  'tls_client_certificates.held',
+  // A signing key pair's issuance in flight, for crash recovery (#2373's
+  // review): somebody's, beside their entry in this cell.
+  'person_assertions.pending',
+  // Who still has a replaced key pair waiting to be put on a CRL (#2373's
+  // review): somebody's, beside their entry in this cell.
+  'person_assertions.listPending',
   // When a person's oldest identity-verification evidence was verified,
   // and when they last signed in or were disabled (ASVS 5.0.0 14.2.7):
   // somebody's, beside their entry in this cell.

@@ -4536,32 +4536,40 @@
     "text": "每人可持有的 TLS 用戶端憑證數"
   },
   "pki.personTlsClientCertificateMax|description": {
-    "en": "7fd3b5724d944994",
-    "text": "一個人可在使用者入口網站上自行簽發多少張仍有效的 TLS 用戶端憑證——每個瀏覽器或裝置一張。已撤銷或已過期的憑證不計入。超過此數時入口網站會拒絕（STS-PKI-0170），而不是撤銷某人可能仍在使用的舊憑證。簽發也受 pki.personSelfService 與上方兩項自助速率限制的約束。"
+    "en": "7176310ac2ba891e",
+    "text": "一個人可透過使用者入口網站持有的未過期 TLS 用戶端憑證數量——每個瀏覽器或裝置一個。已撤銷的憑證在過期前仍計入，因此撤銷一個並不能為另一個騰出位置；已持有更多的人可保留它們。超過此數後，入口網站將拒絕（STS-PKI-0170）。簽發還受 pki.personSelfService 和上面兩項自助服務速率限制的約束。"
+  },
+  "pki.personSshCertificateMax|label": {
+    "en": "965110ab182911dd",
+    "text": "每人可持有的 SSH 使用者憑證數"
+  },
+  "pki.personSshCertificateMax|description": {
+    "en": "6563db4f548d86d0",
+    "text": "一個人可持有的未過期 SSH 使用者憑證數量，無論是本人在使用者入口網站簽發的，還是管理員簽發的。已撤銷的憑證在過期前仍計入，因為在此之前它會被保留；同時產生 ML-DSA 憑證的一次簽發計為兩個。超過此數後，簽發將被拒絕（STS-SSHCA-0012，HTTP 429），直到有憑證過期。"
   },
   "pki.personSigningKeyMax|label": {
     "en": "c0e7cbdfb8a79e59",
     "text": "每人每個設定檔可持有的簽章金鑰組"
   },
   "pki.personSigningKeyMax|description": {
-    "en": "1d80e5c622370c1b",
-    "text": "一個人對每個設定檔（RFC 7523 JWT 與 RFC 7522 SAML 2.0 分別計算）最多可持有多少組仍然有效的斷言簽章金鑰組——無論是在使用者入口網站上簽發、由管理員簽發或是上傳的。已撤銷或已過期的金鑰組不計入。超過上限時，入口網站會將「產生」按鈕換成一則說明，每個入口都會拒絕（STS-PKI-0223），而不是撤銷某人可能仍在使用的較舊金鑰組。"
+    "en": "755b3cf1412e2d5a",
+    "text": "一個人可為每個設定檔持有的未過期斷言簽章金鑰組數量——RFC 7523（JWT）和 RFC 7522（SAML 2.0）分別計數——無論是在使用者入口網站簽發、由管理員簽發還是上傳的。已撤銷的金鑰組在過期前仍計入，但在簽發其替代者的同一操作中被撤銷的金鑰組（以 revokePrevious 輪替的遠端 PEP 金鑰）立即不再計入；單獨撤銷、之後再替換的金鑰組仍然計入。超過此數後，入口網站會以一則說明取代其「產生」按鈕，並且每個入口都會拒絕（STS-PKI-0223）。"
   },
   "pki.applicationTlsClientCertificateMax|label": {
     "en": "e59c9133f8c60a2e",
     "text": "每個應用程式可持有的 TLS 用戶端憑證數"
   },
   "pki.applicationTlsClientCertificateMax|description": {
-    "en": "286a6641dd93e940",
-    "text": "管理員可從 /admin/applications 上應用程式的 Credentials 區段或 POST /admin-api/applications/issue-tls-client-certificate，為一個應用程式簽發多少張仍有效的 TLS 用戶端憑證——每個執行個體一張，或在輪替憑證期間兩張。已撤銷或已過期的憑證不計入。超過此數時簽發會被拒絕（STS-PKI-0180），而不是撤銷執行中的執行個體可能仍在出示的憑證。"
+    "en": "d60cf66d5bd72403",
+    "text": "管理員可透過 /admin/applications 上應用程式的 Credentials 部分或 POST /admin-api/applications/issue-tls-client-certificate 為一個應用程式簽發的未過期 TLS 用戶端憑證數量——每個執行個體一個，或在輪替憑證期間兩個。已撤銷的憑證在過期前仍計入。超過此數後，簽發將被拒絕（STS-PKI-0180）。"
   },
   "pki.messageSigningCertificateMax|label": {
     "en": "2078d7e204e3c515",
     "text": "一個持有者可持有的訊息簽章憑證數"
   },
   "pki.messageSigningCertificateMax|description": {
-    "en": "678ad23609f721b2",
-    "text": "管理員可從 /admin/users、/admin/applications 或 /admin-api 為一個人或一個應用程式簽發的仍然有效的訊息簽章憑證（WS-Trust 請求者用來簽署其請求的憑證）數量。已撤銷或已過期的憑證不計入。超過此數時簽發會被拒絕（STS-PKI-0220），而不是撤銷某人可能仍在用來簽署的憑證。"
+    "en": "3ace2d5f62e73554",
+    "text": "管理員可透過 /admin/users、/admin/applications 或 /admin-api 為一個人或一個應用程式簽發的未過期訊息簽章憑證（WS-Trust 請求方用來簽署其請求的憑證）數量。已撤銷的憑證在過期前仍計入。超過此數後，簽發將被拒絕（STS-PKI-0220）。"
   },
   "pki.pinnedSigners|label": {
     "en": "61f6416af5f10e1b",
@@ -10007,6 +10015,38 @@
     "en": "66b5d1a088266f41",
     "text": "每個處理程序多久更新一次其正在匯入的上傳檔案和正在建構的報告，並刪除已停止處理程序留下的殘留檔案（risk.upload-cleanup、report.build-cleanup），以及 risk.stalled-imports 作業多久尋找一次被放棄的版本。請將其保持在遠低於 risk.importStallMinutes 的值。"
   },
+  "risk.uploadsInProgressPerPerson|label": {
+    "en": "7be81233de5016bd",
+    "text": "每人進行中的資料集上傳數"
+  },
+  "risk.uploadsInProgressPerPerson|description": {
+    "en": "06a8fec6514eb0ef",
+    "text": "一名管理員在其上傳所經的領域中可同時進行的資料集上傳數量，按所有節點合計。上傳從其檔案開始傳輸起，到其匯入結束（無論以何種方式結束）為止，都算作進行中。再多一個上傳會在儲存任何位元組之前被拒絕（STS-RISK-0059，HTTP 429）。"
+  },
+  "risk.uploadBytesInProgressPerPerson|label": {
+    "en": "a5f77d5eb7ee3b94",
+    "text": "每人進行中上傳的位元組數"
+  },
+  "risk.uploadBytesInProgressPerPerson|description": {
+    "en": "7f9e6bbdc1bab0c0",
+    "text": "一名管理員進行中的上傳合計可計入的最大位元組數，按所有節點合計。每個上傳計入其宣告的長度；未宣告時計入 risk.uploadMaxBytes。預設值相當於兩個預設最大大小的上傳。"
+  },
+  "risk.uploadsInProgressPerRealm|label": {
+    "en": "a72cf0345fd35b13",
+    "text": "每個領域進行中的資料集上傳數"
+  },
+  "risk.uploadsInProgressPerRealm|description": {
+    "en": "de6ec2195a5acbfd",
+    "text": "經由同一領域上傳的所有人可同時進行的資料集上傳數量，按所有節點合計。再多一個上傳會在儲存任何位元組之前被拒絕（STS-RISK-0059，HTTP 429）。"
+  },
+  "risk.uploadBytesInProgressPerRealm|label": {
+    "en": "c0198fcf7bad60d4",
+    "text": "每個領域進行中上傳的位元組數"
+  },
+  "risk.uploadBytesInProgressPerRealm|description": {
+    "en": "fb07c624620028f9",
+    "text": "經由同一領域進行中的上傳合計可計入的最大位元組數，按所有節點合計。請據此為每個進行上傳的領域規劃上傳目錄（risk.uploadDirectory）的容量。"
+  },
   "risk.datasetShrinkLimitPercent|label": {
     "en": "46aea694920bebd6",
     "text": "接受的最大縮減比例（百分比）"
@@ -13278,6 +13318,22 @@
   "report.burstWindowS|description": {
     "en": "a2c810d0b543ac0b",
     "text": "計數 report.burstActsPerSubject 的時間窗口，單位為秒。與這裡的每個速率限制一樣，是固定窗口。長於 report.actWindowS 的值按該窗口計數。"
+  },
+  "report.artifactsPerPerson|label": {
+    "en": "1f6a70c2f58c8087",
+    "text": "每人保留的報表結果數"
+  },
+  "report.artifactsPerPerson|description": {
+    "en": "79782cf36c67fda6",
+    "text": "一個人可同時持有的已完成報表結果數量。超過此數後，新工作將被拒絕（STS-REPORT-0063，HTTP 429），直到有結果過期（report.artifactRetentionS）。"
+  },
+  "report.artifactBytesPerPerson|label": {
+    "en": "3e01a3a2dd8c27b5",
+    "text": "每人保留的報表結果位元組數"
+  },
+  "report.artifactBytesPerPerson|description": {
+    "en": "17587c49edd53358",
+    "text": "一個人已完成的報表結果合計可佔用的最大位元組數。當此人已持有這麼多時，工作將被拒絕；會超出此限制的結果不會被儲存，其工作失敗（STS-REPORT-0063）。"
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",

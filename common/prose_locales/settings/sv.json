@@ -4536,32 +4536,40 @@
     "text": "TLS-klientcertifikat som en person får ha"
   },
   "pki.personTlsClientCertificateMax|description": {
-    "en": "7fd3b5724d944994",
-    "text": "Hur många fortfarande giltiga TLS-klientcertifikat en person får utfärda till sig själv i användarportalen — ett per webbläsare eller enhet. Ett återkallat eller utgånget certifikat räknas inte. Därutöver avvisar portalen (STS-PKI-0170) i stället för att återkalla ett äldre certifikat som någon kanske fortfarande använder. Utfärdandet omfattas också av pki.personSelfService och av de två hastighetsgränserna för självbetjäning ovan."
+    "en": "7176310ac2ba891e",
+    "text": "Hur många ej utgångna TLS-klientcertifikat en person får inneha från användarportalen – ett per webbläsare eller enhet. Ett återkallat certifikat räknas tills det går ut, så att återkalla ett ger inte plats för ett nytt; en person som redan har fler behåller dem. Därutöver nekar portalen (STS-PKI-0170). Utfärdandet omfattas också av pki.personSelfService och de två hastighetsgränserna för självbetjäning ovan."
+  },
+  "pki.personSshCertificateMax|label": {
+    "en": "965110ab182911dd",
+    "text": "SSH-användarcertifikat som en person får inneha"
+  },
+  "pki.personSshCertificateMax|description": {
+    "en": "6563db4f548d86d0",
+    "text": "Hur många ej utgångna SSH-användarcertifikat en person får inneha, oavsett om personen utfärdade dem i användarportalen eller en administratör gjorde det. Ett återkallat certifikat räknas tills det går ut, eftersom det sparas till dess; en utfärdande som också skapar ett ML-DSA-certifikat räknas som två. Därutöver nekas utfärdandet (STS-SSHCA-0012, HTTP 429) tills ett går ut."
   },
   "pki.personSigningKeyMax|label": {
     "en": "c0e7cbdfb8a79e59",
     "text": "Signeringsnyckelpar som en person får ha per profil"
   },
   "pki.personSigningKeyMax|description": {
-    "en": "1d80e5c622370c1b",
-    "text": "Hur många fortfarande giltiga nyckelpar för signering av intyganden en person får ha för VARJE profil — RFC 7523 (JWT) och RFC 7522 (SAML 2.0) räknas var för sig — oavsett om de utfärdats på användarportalen, av en administratör eller laddats upp. Ett återkallat eller utgånget nyckelpar räknas inte. Därutöver ersätter portalen sin Skapa-knapp med en notis och varje dörr nekar (STS-PKI-0223) i stället för att återkalla ett äldre nyckelpar som någon kanske fortfarande använder."
+    "en": "755b3cf1412e2d5a",
+    "text": "Hur många ej utgångna nyckelpar för signering av intyg en person får inneha för VARJE profil – RFC 7523 (JWT) och RFC 7522 (SAML 2.0) räknas var för sig – oavsett om de utfärdats i användarportalen, av en administratör eller laddats upp. Ett återkallat nyckelpar räknas tills det går ut, utom ett som återkallas i samma handling som utfärdar dess ersättare (en fjärr-PEP:s nyckel roterad med revokePrevious), som slutar räknas genast; ett som återkallas för sig och ersätts efteråt räknas fortfarande. Därutöver ersätter portalen sin knapp Generera med en notering och varje dörr nekar (STS-PKI-0223)."
   },
   "pki.applicationTlsClientCertificateMax|label": {
     "en": "e59c9133f8c60a2e",
     "text": "TLS-klientcertifikat som en applikation får ha"
   },
   "pki.applicationTlsClientCertificateMax|description": {
-    "en": "286a6641dd93e940",
-    "text": "Hur många fortfarande giltiga TLS-klientcertifikat en administratör får utfärda till en applikation från dess avsnitt Autentiseringsuppgifter på /admin/applications eller via POST /admin-api/applications/issue-tls-client-certificate — ett per instans, eller två medan ett certifikat roteras. Ett återkallat eller utgånget certifikat räknas inte. Därutöver avvisas utfärdandet (STS-PKI-0180) i stället för att återkalla ett certifikat som en körande instans kanske fortfarande presenterar."
+    "en": "d60cf66d5bd72403",
+    "text": "Hur många ej utgångna TLS-klientcertifikat en administratör får utfärda till ett program från dess avsnitt Credentials på /admin/applications eller POST /admin-api/applications/issue-tls-client-certificate – ett per instans, eller två medan ett certifikat roteras. Ett återkallat certifikat räknas tills det går ut. Därutöver nekas utfärdandet (STS-PKI-0180)."
   },
   "pki.messageSigningCertificateMax|label": {
     "en": "2078d7e204e3c515",
     "text": "Certifikat för meddelandesignering som en innehavare får ha"
   },
   "pki.messageSigningCertificateMax|description": {
-    "en": "678ad23609f721b2",
-    "text": "Hur många fortfarande giltiga certifikat för meddelandesignering (de som en WS-Trust-begärare signerar sin begäran med) en administratör får utfärda till en person eller en applikation, från /admin/users, /admin/applications eller /admin-api. Ett återkallat eller utgånget certifikat räknas inte. Därutöver vägras utfärdandet (STS-PKI-0220) i stället för att återkalla ett certifikat som någon kanske fortfarande signerar med."
+    "en": "3ace2d5f62e73554",
+    "text": "Hur många ej utgångna certifikat för meddelandesignering (de som en WS-Trust-begärare signerar sin begäran med) en administratör får utfärda till en person eller ett program, från /admin/users, /admin/applications eller /admin-api. Ett återkallat certifikat räknas tills det går ut. Därutöver nekas utfärdandet (STS-PKI-0220)."
   },
   "pki.pinnedSigners|label": {
     "en": "61f6416af5f10e1b",
@@ -10007,6 +10015,38 @@
     "en": "66b5d1a088266f41",
     "text": "Hur ofta varje process håller de uppladdade filer den importerar och de rapporter den bygger färska och tar bort det som en stoppad process lämnat kvar (risk.upload-cleanup, report.build-cleanup), och hur ofta jobbet risk.stalled-imports letar efter en övergiven version. Håll den långt under risk.importStallMinutes."
   },
+  "risk.uploadsInProgressPerPerson|label": {
+    "en": "7be81233de5016bd",
+    "text": "Pågående uppladdningar av datamängder per person"
+  },
+  "risk.uploadsInProgressPerPerson|description": {
+    "en": "06a8fec6514eb0ef",
+    "text": "Hur många uppladdningar av datamängder en administratör får ha pågående samtidigt, i den sfär hen laddar upp genom, för alla noder tillsammans. En uppladdning pågår från det att dess fil börjar tills dess import slutar, hur den än slutar. Ytterligare en uppladdning nekas (STS-RISK-0059, HTTP 429) innan en enda byte av den lagras."
+  },
+  "risk.uploadBytesInProgressPerPerson|label": {
+    "en": "a5f77d5eb7ee3b94",
+    "text": "Byte i pågående uppladdningar per person"
+  },
+  "risk.uploadBytesInProgressPerPerson|description": {
+    "en": "7f9e6bbdc1bab0c0",
+    "text": "Det högsta antal byte som en administratörs pågående uppladdningar får räkna tillsammans, för alla noder tillsammans. Varje uppladdning räknar den längd den anger, eller risk.uploadMaxBytes när den inte anger någon. Standardvärdet motsvarar två uppladdningar av den förvalda största storleken."
+  },
+  "risk.uploadsInProgressPerRealm|label": {
+    "en": "a72cf0345fd35b13",
+    "text": "Pågående uppladdningar av datamängder per sfär"
+  },
+  "risk.uploadsInProgressPerRealm|description": {
+    "en": "de6ec2195a5acbfd",
+    "text": "Hur många uppladdningar av datamängder alla som laddar upp genom en sfär får ha pågående samtidigt, för alla noder tillsammans. Ytterligare en uppladdning nekas (STS-RISK-0059, HTTP 429) innan en enda byte av den lagras."
+  },
+  "risk.uploadBytesInProgressPerRealm|label": {
+    "en": "c0198fcf7bad60d4",
+    "text": "Byte i pågående uppladdningar per sfär"
+  },
+  "risk.uploadBytesInProgressPerRealm|description": {
+    "en": "fb07c624620028f9",
+    "text": "Det högsta antal byte som de pågående uppladdningarna genom en sfär får räkna tillsammans, för alla noder tillsammans. Dimensionera uppladdningskatalogen (risk.uploadDirectory) för detta, per sfär som laddar upp."
+  },
   "risk.datasetShrinkLimitPercent|label": {
     "en": "46aea694920bebd6",
     "text": "Största accepterade krympning (procent)"
@@ -13278,6 +13318,22 @@
   "report.burstWindowS|description": {
     "en": "a2c810d0b543ac0b",
     "text": "Fönstret som report.burstActsPerSubject räknas i, i sekunder. Ett fast fönster, som varje hastighetsgräns här. Ett värde längre än report.actWindowS räknas som det fönstret."
+  },
+  "report.artifactsPerPerson|label": {
+    "en": "1f6a70c2f58c8087",
+    "text": "Sparade rapportresultat per person"
+  },
+  "report.artifactsPerPerson|description": {
+    "en": "79782cf36c67fda6",
+    "text": "Hur många färdiga rapportresultat en person får inneha samtidigt. Därutöver nekas ett nytt jobb (STS-REPORT-0063, HTTP 429) tills ett resultat går ut (report.artifactRetentionS)."
+  },
+  "report.artifactBytesPerPerson|label": {
+    "en": "3e01a3a2dd8c27b5",
+    "text": "Byte i sparade rapportresultat per person"
+  },
+  "report.artifactBytesPerPerson|description": {
+    "en": "17587c49edd53358",
+    "text": "Det högsta antal byte som en persons färdiga rapportresultat får uppta tillsammans. Ett jobb nekas när personen redan innehar så mycket, och ett resultat som skulle överskrida gränsen lagras inte och dess jobb misslyckas (STS-REPORT-0063)."
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",

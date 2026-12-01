@@ -12294,6 +12294,8 @@ Scope: `account:manage`.
 | `label` | string |  | For `generate`: what you call the key pair. For `generate-tls-client`: what you call the device. |
 | `purpose` | empty, or one of `jwt`, `saml` |  | For `generate` and `revoke`: RFC 7523's `jwt` key pairs (the default) or RFC 7522's `saml` ones. |
 | `reason` | empty, or one of `cessationOfOperation`, `keyCompromise` |  | For `revoke` and `revoke-tls-client`: why. |
+| `replaces` | list |  | For `generate-tls-client`: the serials of your valid TLS client certificates this one replaces. Each is revoked in the same act and stops counting toward your cap at once (#2373). |
+| `replaces[]` | string |  |  |
 | `serial` | string |  | For `revoke-tls-client`: the certificate's serial, one of yours. |
 
 **200**: The answer.
@@ -12912,7 +12914,7 @@ Scope: `account:manage`, `ssh:certificate`.
 | `messages[].params.{key}.params.{key}` | string, or number |  |  |
 | `ok` | boolean |  |  |
 
-**429**: The caller exceeded the certificate issuance rate limit.
+**429**: The caller exceeded the certificate issuance rate limit, or already holds pki.personSshCertificateMax unexpired SSH certificates (#2321).
 
 | Member | Type | Required | What it is |
 |---|---|---|---|

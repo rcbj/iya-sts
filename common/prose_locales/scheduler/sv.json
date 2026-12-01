@@ -527,6 +527,14 @@
     "en": "e5cc243756f71f7e",
     "text": "Underkastar varje fäst certifikat och varje post i sfärens förtroendelager för signerare kontrollerna i paranoid PKI-läge, behåller resultatet som /admin/pki/trust ritar, och loggar och mejlar det som ändrats."
   },
+  "sched.jobs.pki.replaced-key-listing.title": {
+    "en": "50eee89588ef4db6",
+    "text": "CRL-listning av ersatta nyckelpar"
+  },
+  "sched.jobs.pki.replaced-key-listing.describe": {
+    "en": "9f554107fb7b0ba2",
+    "text": "Lägger på sin utfärdares CRL de signeringsnyckelpar som en rotation ersatte och vars listning misslyckades då, så att en förlitande part som läser CRL:en eller frågar OCSP-svararen får veta att de är återkallade utan att personen agerar igen."
+  },
   "sched.jobs.post-login.activity-mail.title": {
     "en": "ae44cc986739ab6b",
     "text": "E-post för aktiviteter efter inloggning"
