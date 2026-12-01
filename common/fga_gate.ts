@@ -96,6 +96,10 @@ interface FgaQuestion {
   clientId?: string;
   subject?: { id?: string; kind?: string };
   grantType?: string;
+  // A question asked again of a token already issued (ASVS 5.0.0 8.3.2,
+  // `oauth-oidc/token_redecision.ts`): decided as ever, and not audited per
+  // token.
+  dryRun?: boolean;
 }
 
 // What the gate answers.

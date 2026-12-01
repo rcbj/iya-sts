@@ -4995,6 +4995,13 @@ function putEntry(dn, attributes, options) {
     noteRoleChange(stored.dn, previous ? previous.attributes : {},
                    stored.attributes);
   }
+  // A policy's document or its owner changed (#2321): the live tokens it
+  // governs are decided again. `xacml_store.ts`, a stamp and an `ldapadd`
+  // all arrive here.
+  if (moduleLoaded && isPolicyEntryDn(stored.dn)) {
+    notePolicyWrite(stored.dn, previous ? previous.attributes : {},
+                    stored.attributes);
+  }
   log.debug('Leaving putEntry(). The directory now holds ' + entries.size +
             ' entry/entries.');
   return stored;
@@ -22678,6 +22685,9 @@ server.del('', function (req, res, next) {
     forgetOwnerReferences(stored.dn, 'an LDAP delete');
   } else if (!deletedPerson && isRoleEntry(stored)) {
     noteRoleChange(stored.dn, deletedAttributes, {});
+  } else if (!deletedPerson && isPolicyEntryDn(stored.dn)) {
+    notePolicyWrite(stored.dn, deletedAttributes, {},
+                    { actor: 'ldap:' + boundDnOf(req) });
   } else if (!deletedPerson && isUnder(stored.dn, applicationsDn()) &&
              normalizeDn(stored.dn) !== normalizeDn(applicationsDn())) {
     noteApplicationRemoved(stored, 'an LDAP delete');
@@ -23041,6 +23051,9 @@ function ldapModifyNow(req, res, next) {
     noteMembershipChange(stored.dn, beforeModify, stored.attributes);
   } else if (isRoleEntry(stored)) {
     noteRoleChange(stored.dn, beforeModify, stored.attributes);
+  } else if (isPolicyEntryDn(stored.dn)) {
+    notePolicyWrite(stored.dn, beforeModify, stored.attributes,
+                    { actor: 'ldap:' + boundDnOf(req) });
   }
   log.info('ldap: modified ' + dn + '.');
   // Recorded AFTER the working copy has replaced the stored one, and that is
@@ -25485,6 +25498,8 @@ function deletePolicy(name) {
   entries.delete(normalizeDn(stored.dn));
   touchDirectory();
   auditPolicyDirectory('entry.delete', stored.dn, stored.attributes, false);
+  // A policy deleted decides nothing any more (#2321).
+  notePolicyWrite(stored.dn, stored.attributes, {});
   log.debug('Leaving deletePolicy(). ' + entries.size + ' entry/entries left.');
   return true;
 }
@@ -29539,6 +29554,10 @@ function noteAccountChange(kind, dn, before, after, options) {
   // SCIM, an LDAP modify — so this is where they are told.
   if (String(kind) === 'updated') {
     noteCredentialAttributes(dn, before, after, options);
+    // AN ATTRIBUTE A POLICY READS (#2321): the person's live tokens are
+    // decided again against the policies as they stand. The module asks
+    // whether the realm revokes and which attributes its policies read.
+    notePersonAttributesWrite(dn, before, after, options);
   }
   if (!accountObserver && !accountListeners.length) {
     log.debug('Leaving noteAccountChange(). Nobody is observing.');
@@ -29739,6 +29758,123 @@ function tellAuthorizationNarrowed(notice) {
               'stands: ' + ((e && e.message) || e));
   }
   log.debug('Leaving tellAuthorizationNarrowed().');
+}
+
+// ---------------------------------------------------------------------------
+// A POLICY THAT CHANGED, AND A PERSON'S ATTRIBUTE A POLICY READS (ASVS 5.0.0
+// 8.3.2, #2321's policy half). Every write under `ou=policies` — the XACML
+// store's, a revision stamp's, an `ldapmodify`, a delete — passes
+// `putEntry()`, the LDAP modify handler or one of the two deletes, and each
+// hands its before and after here. Only a write that changed what a policy
+// DECIDES is passed on: the document, its enabled and root flags, the
+// application or role it belongs to. A revision stamp (#2352) changes none
+// of them and is dropped here, so a stamp cannot start a re-decision.
+// `oauth-oidc/token_redecision.ts` decides whether the realm revokes and
+// which tokens the policy governs, LAZILY required for
+// `tellAuthorizationNarrowed()`'s reason; a failure is logged and the write
+// stands.
+// ---------------------------------------------------------------------------
+// `token_redecision.ts` as the composition root built it, or null while the
+// stack is still loading: it is built at 23b-vi-c, long after this file
+// seeds `ou=policies` and its people, and a require from here would build
+// its default instance (and `authorization_revocation.ts`'s) before the root
+// could install its own. A write made before then narrows nobody — it is the
+// seed — so nothing is lost by asking `require.cache` instead.
+function redecisionModule() {
+  log.debug('Entering redecisionModule().');
+  let held = null;
+  try {
+    const cached = require.cache[require.resolve(
+      '../oauth-oidc/token_redecision')];
+    held = cached && cached.loaded ? cached.exports : null;
+  } catch (e) {
+    log.debug('Caught in redecisionModule(): ' + ((e && e.message) || e));
+    // Not resolvable in this process (a copy without the module): there is
+    // nothing to tell.
+    held = null;
+  }
+  log.debug('Leaving redecisionModule(). ' + (held ? 'Loaded.' : 'None.'));
+  return held;
+}
+
+const POLICY_DECIDING_ATTRIBUTES = ['xacmlpolicydocument', 'xacmlenabled',
+                                    'xacmlisroot', 'xacmlapplication',
+                                    'xacmlrole'];
+
+function isPolicyEntryDn(dn) {
+  log.debug('Entering isPolicyEntryDn().');
+  const yes = isUnder(dn, policiesDn()) &&
+    normalizeDn(dn) !== normalizeDn(policiesDn());
+  log.debug('Leaving isPolicyEntryDn(). ' + yes);
+  return yes;
+}
+
+function notePolicyWrite(dn, before, after, options) {
+  log.debug('Entering notePolicyWrite(). ' + dn);
+  const was = before || {};
+  const now = after || {};
+  const read = function (attributes, name) {
+    const value = attributes[name] === undefined
+      ? attributes[Object.keys(attributes).filter(function (one) {
+        return one.toLowerCase() === name;
+      })[0]] : attributes[name];
+    return JSON.stringify((Array.isArray(value) ? value
+      : (value === undefined || value === null ? [] : [value])).map(String));
+  };
+  const changed = POLICY_DECIDING_ATTRIBUTES.some(function (name) {
+    return read(was, name) !== read(now, name);
+  });
+  if (!changed) {
+    log.debug('Leaving notePolicyWrite(). Nothing a policy decides moved.');
+    return;
+  }
+  const first = function (name) {
+    const values = JSON.parse(read(now, name)).concat(
+      JSON.parse(read(was, name)));
+    return String(values[0] || '');
+  };
+  const redecision = redecisionModule();
+  if (!redecision) {
+    log.debug('Leaving notePolicyWrite(). The stack is still loading.');
+    return;
+  }
+  try {
+    redecision.policyChanged({
+      realm: realmFor(dn), dn: String(dn), at: Date.now(),
+      name: first('cn') || String(dn),
+      application: first('xacmlapplication'), role: first('xacmlrole'),
+      pepRoute: first('xacmlpeproute'),
+      actor: String((options && options.actor) || '') });
+  } catch (e) {
+    log.debug('Caught in notePolicyWrite(): ' + ((e && e.message) || e));
+    log.error(errorCodes.tag('STS-OAUTH-1028') + 'ldap: the policy ' + dn +
+              ' changed and the live tokens it governs could not be ' +
+              'decided again; the write stands: ' + ((e && e.message) || e));
+  }
+  log.debug('Leaving notePolicyWrite().');
+}
+
+function notePersonAttributesWrite(dn, before, after, options) {
+  log.debug('Entering notePersonAttributesWrite(). ' + dn);
+  const redecision = redecisionModule();
+  if (!redecision) {
+    log.debug('Leaving notePersonAttributesWrite(). The stack is still ' +
+              'loading.');
+    return;
+  }
+  try {
+    redecision.personAttributesChanged({
+      realm: realmFor(dn), username: canonicalUsernameOfDn(dn),
+      before: before || {}, after: after || {}, at: Date.now(),
+      actor: String((options && options.actor) || '') });
+  } catch (e) {
+    log.debug('Caught in notePersonAttributesWrite(): ' +
+              ((e && e.message) || e));
+    log.error(errorCodes.tag('STS-OAUTH-1028') + 'ldap: an attribute of ' +
+              dn + ' changed and the person\'s live tokens could not be ' +
+              'decided again; the write stands: ' + ((e && e.message) || e));
+  }
+  log.debug('Leaving notePersonAttributesWrite().');
 }
 
 // The persons who LEFT a group: in it before and not after, or every member

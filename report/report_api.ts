@@ -768,7 +768,13 @@ function reportAuthenticateToken(req: any, res: any, presentation: any):
   // `sub` first: it cannot be reassigned and a username can (ASVS 5.0.0 10.3.3).
   const person = String(deps.helpers.nameForSubject(claims.sub) ||
     claims.username || '');
-  if ((claims.jti && deps.stats.isRevoked(String(claims.jti))) ||
+  // DECIDED AGAIN (ASVS 5.0.0 8.3.2, #2321): a token a policy or an
+  // attribute now refuses is revoked first, so it is answered as revoked
+  // (`oauth-oidc/token_redecision.ts`; lazily, it is built after this).
+  if ((claims.jti &&
+       (require('../oauth-oidc/token_redecision')
+         .refusesNow(String(claims.jti)) ||
+        deps.stats.isRevoked(String(claims.jti)))) ||
       (person && deps.accountState.isDisabled(person))) {
     reportUnauthenticated(res, 'STS-REPORT-0012', 'invalid_token',
       'That access token has been revoked, or the account it was ' +

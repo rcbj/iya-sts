@@ -12843,6 +12843,21 @@ const CODES = [
       'follow-up): narrowed, nothing would be left, and an empty scope ' +
       'would read as everything asked for.',
     spec: 'invalid_scope (RFC 6749 section 5.2), HTTP 400' },
+  { code: 'STS-OAUTH-1028',
+    summary: 'A live token could not be decided again against the policy ' +
+      'as it stands after a policy or a person attribute changed, or when ' +
+      'it was presented (oauth2.revokeOnAuthorizationChange, ASVS 5.0.0 ' +
+      '8.3.2, #2321): the re-decision threw. The token stands and is ' +
+      'answered as before; the change that asked stands, and its audit row ' +
+      'carries this code.',
+    spec: 'none (recorded only)' },
+  { code: 'STS-OAUTH-1029',
+    summary: 'A page of the token register could not be read while the ' +
+      'oauth2.authorization-revocation job decided a realm\'s live tokens ' +
+      'again after a realm-wide policy changed (#2321). The change waits ' +
+      'for the next run; until then the tokens it would reach are decided ' +
+      'again only when presented.',
+    spec: 'none (recorded only)' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +

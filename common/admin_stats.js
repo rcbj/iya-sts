@@ -545,6 +545,25 @@ const tokens = realms.map({
           out.push(carriedKey('scope', client, one));
         });
     }
+    // WHAT A POLICY WRITE GOVERNS (ASVS 5.0.0 8.3.2, #2321's policy half):
+    // a role's eligibility policy finds the tokens carrying the role, an
+    // application's fine-grained policy the tokens carrying a detail of a
+    // type it declares — `r:<role>`, `ad:<type>`, at most CARRIED_MAX of
+    // each. Neither changes on a record once written.
+    (Array.isArray(record && record.roles) ? record.roles : [])
+      .slice(0, CARRIED_MAX).forEach(function (role) {
+        out.push(governedKey('role', role));
+      });
+    (Array.isArray(record && record.authorizationDetails)
+      ? record.authorizationDetails : []).slice(0, CARRIED_MAX)
+      .forEach(function (detail) {
+        if (detail && typeof detail.type === 'string' && detail.type) {
+          const key = governedKey('type', detail.type);
+          if (out.indexOf(key) < 0) {
+            out.push(key);
+          }
+        }
+      });
     return out;
   },
   // NEWEST FIRST BY WHEN IT WAS ISSUED (2026-10-22, #820): Monitoring →
@@ -656,6 +675,42 @@ function carriedKey(kind, client, value) {
   return kind === 'role'
     ? 'cr:' + String(client) + ' ' + text.toLowerCase()
     : 'cs:' + String(client) + ' ' + text;
+}
+
+// THE ONE SPELLING OF THE TWO KEYS A POLICY WRITE LOOKS TOKENS UP BY (ASVS
+// 5.0.0 8.3.2, #2321's policy half): `r:<role>`, every token carrying a role
+// whatever its client — what a role's eligibility policy governs — and
+// `ad:<type>`, every token carrying an RFC 9396 detail of a type — what the
+// fine-grained policy of the application declaring the type governs. A role
+// lower-cased as in `carriedKey()`; a type as written (RFC 9396 section 2
+// compares it exactly). Per index key of every token record: no
+// Entering/Leaving pair.
+function governedKey(kind, value) {
+  const text = String(value == null ? '' : value).trim();
+  return kind === 'role' ? 'r:' + text.toLowerCase() : 'ad:' + text;
+}
+
+// The largest `authorization_details` a record keeps for the re-decision,
+// as JSON. A token carrying more is marked `detailsUnknown` and is re-decided
+// on nothing it carries (`token_redecision.ts`'s header says so).
+const DETAILS_MAX_BYTES = 8192;
+
+// What a record keeps of a token's `authorization_details`: the array where
+// it is small enough to keep, else null. Per token issued: no
+// Entering/Leaving pair.
+function detailsKept(value) {
+  if (!Array.isArray(value) || !value.length) {
+    return null;
+  }
+  let text = '';
+  try {
+    text = JSON.stringify(value);
+  } catch (e) {
+    // A value that will not serialise cannot be kept, and is said so by
+    // `detailsUnknown` on the record; no logger line on this hot path.
+    text = '';
+  }
+  return text && text.length <= DETAILS_MAX_BYTES ? JSON.parse(text) : null;
 }
 
 // A claim's values as a bounded list of strings, for `recordJwt()`: an
@@ -860,6 +915,19 @@ function recordJwt(payload, signed, context) {
     // a revocation should err on. `issuedAt` below is when it was RECORDED,
     // after signing, and is not what a change is compared with.
     claimsAt: claimsInstantOf(payload),
+    // WHAT A POLICY IS ASKED ABOUT AGAIN (ASVS 5.0.0 8.3.2, #2321's policy
+    // half): the RFC 9396 details the token carries, which an application's
+    // fine-grained policy decides, and the authentication its claims state,
+    // which a dynamic role's eligibility policy reads. `token_redecision.ts`
+    // re-decides the token on them when a policy or a person's attribute
+    // changes. Details too large to keep are said to be unknown, and are
+    // re-decided on nothing.
+    authorizationDetails: detailsKept(payload.authorization_details),
+    detailsUnknown: Array.isArray(payload.authorization_details) &&
+      payload.authorization_details.length > 0 &&
+      !detailsKept(payload.authorization_details),
+    acr: typeof payload.acr === 'string' ? payload.acr.slice(0, 512) : '',
+    amr: claimNames(payload.amr),
     issuedAt: Date.now(),
     revoked: false,
     revokedAt: 0,
@@ -8458,6 +8526,57 @@ function revokeFiledUnder(indexKeys, predicate, via, how) {
   return count;
 }
 
+// ---------------------------------------------------------------------------
+// ONE RECORD, AND ONE PAGE OF THE REGISTER (ASVS 5.0.0 8.3.2, #2321's policy
+// half). `oauth-oidc/token_redecision.ts` reads a token's record by its jti
+// at a door (introspection, UserInfo, the API gates) to decide it again
+// against the policy as it stands — one keyed read — and a realm-wide
+// policy write re-decides the whole register through the
+// `oauth2.authorization-revocation` job a PAGE at a time, with a cursor the
+// job keeps: never one walk.
+// ---------------------------------------------------------------------------
+/**
+ * Returns a token's record in the ambient realm, or null.
+ *
+ * @param jti - the token's jti
+ * @returns the record, or null
+ */
+function tokenRecordOf(jti) {
+  log.debug("Entering tokenRecordOf().");
+  const record = jti ? tokens.get(String(jti)) : null;
+  log.debug("Leaving tokenRecordOf(). " + (record ? 'Held.' : 'None.'));
+  return record || null;
+}
+
+/**
+ * Reads one page of the ambient realm's token register after a cursor.
+ *
+ * @param after - the cursor a previous page answered, or '' for the first
+ * @returns `{ rows: [{ key, value }], next }`, `next` '' after the last
+ */
+function tokensPage(after) {
+  log.debug("Entering tokensPage().");
+  const page = tokens.pageFrom(String(after || ''));
+  log.debug("Leaving tokensPage(). " + page.rows.length + " row(s).");
+  return page;
+}
+
+/**
+ * Whether a token record is still one a verifier would accept by its dates:
+ * valid, with no expiry, or not yet valid.
+ *
+ * @param record - the record
+ * @returns true when it is live
+ */
+function tokenLive(record) {
+  log.debug("Entering tokenLive().");
+  const state = tokenStateOf(record, Date.now());
+  const live = state === 'valid' || state === 'no expiry stated' ||
+    state === 'not yet valid';
+  log.debug("Leaving tokenLive(). " + live);
+  return live;
+}
+
 /**
  * Whether the token register is read on demand here (#820), so a walk of
  * it is a walk of the store: what decides whether a revoke-all answers now
@@ -8950,6 +9069,10 @@ module.exports = {
   revokeHeldBy: revokeHeldBy,
   revokeFiledUnder: revokeFiledUnder,
   carriedKey: carriedKey,
+  governedKey: governedKey,
+  tokenRecordOf: tokenRecordOf,
+  tokensPage: tokensPage,
+  tokenLive: tokenLive,
   revocationReclaims: revocationReclaims,
   revokeArtifact: revokeArtifact,
   restoreArtifact: restoreArtifact,
