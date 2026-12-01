@@ -707,10 +707,14 @@ class GnapSubject {
    * resolution asks it wherever the grant is served. The audiences are
    * returned for it.
    *
+   * The signature is verified once per REQUEST when the caller passes
+   * `ctx.memo` (`signedReadOf()`); every other check runs on each call.
+   *
    * @param assertion - `{ format, value }`, one of the `user` member's
    *   assertions (RFC 9635 section 2.4)
-   * @param ctx - `{ oauthIssuer }` when the ID Token's issuer is to be held
-   *   to it; anything else is ignored
+   * @param ctx - `{ oauthIssuer, memo }`: the issuer an ID Token is held to,
+   *   when given, and the request's memo of verified signatures; anything
+   *   else is ignored
    * @returns `{ ok: true, format, name, sub, audiences, mayAct }` — `name`
    *   an ID Token's `preferred_username` or a SAML NameID (null when
    *   absent), `sub` an ID Token's subject — or `{ ok: false }`
@@ -725,115 +729,173 @@ class GnapSubject {
     const context = ctx || {};
     const format = assertion && assertion.format;
     log.debug("Entering GnapSubject.verifiedAssertion(). format=" + format);
+    if (format !== 'id_token' && format !== 'saml2') {
+      log.debug("Leaving GnapSubject.verifiedAssertion(). Unsupported " +
+                "format.");
+      return { ok: false };
+    }
+    const signed = this.signedReadOf(assertion, context.memo);
+    if (!signed.ok) {
+      log.debug("Leaving GnapSubject.verifiedAssertion(). Does not " +
+                "verify.");
+      return { ok: false };
+    }
+    if (format === 'saml2') {
+      log.debug("Leaving GnapSubject.verifiedAssertion(). A SAML " +
+                "assertion.");
+      return { ok: true, format: format, name: signed.name, sub: null,
+               audiences: signed.audiences.slice(), mayAct: null };
+    }
+    const claims = signed.claims;
+    const grace = require('../common/mode').expiredAssertionGraceS();
+    // WHAT MAKES IT AN ID TOKEN. Every JWT this service signs is signed
+    // with the same key; an access token carries `typ: 'Bearer'` and a
+    // refresh token `typ: 'Refresh'`, and an ID Token carries NO `typ`
+    // member since #118 (2026-09-22) — it said `typ: 'ID'`, which no
+    // specification defines. So a payload with any `typ`, or without the
+    // `sub` and `aud` OIDC Core section 2 requires, is not one.
+    if (!claims || claims.typ !== undefined || !claims.sub ||
+        !claims.aud ||
+        (context.oauthIssuer && claims.iss !== context.oauthIssuer) ||
+        (claims.exp && claims.exp + grace < helpers.nowSec())) {
+      log.debug("Leaving GnapSubject.verifiedAssertion(). Not a " +
+                "current ID Token from this issuer.");
+      return { ok: false };
+    }
+    // OIDC Core section 5.1 makes `preferred_username` a string. Anything
+    // else is refused rather than read: `String()` of an object is a name
+    // ("[object Object]") nobody chose.
+    if (claims.preferred_username !== undefined &&
+        claims.preferred_username !== null &&
+        typeof claims.preferred_username !== 'string') {
+      log.debug("Leaving GnapSubject.verifiedAssertion(). A " +
+                "preferred_username that is not a string.");
+      return { ok: false };
+    }
+    // RFC 8693 section 4.4's `may_act`, where this signed token carries
+    // one — read only here, after the signature verified (#432). A SAML
+    // assertion has no such claim (#186's WS-Trust decision).
+    const mayAct = claims.may_act && typeof claims.may_act === 'object' &&
+      !Array.isArray(claims.may_act) ? claims.may_act : null;
+    const audiences = (Array.isArray(claims.aud) ? claims.aud
+                                                 : [claims.aud]).map(String);
+    log.debug("Leaving GnapSubject.verifiedAssertion(). An ID Token.");
+    return { ok: true, format: format,
+             name: claims.preferred_username || null,
+             sub: String(claims.sub), audiences: audiences,
+             mayAct: mayAct };
+  }
+
+  // THE EXPENSIVE HALF: the signature, and what is read from the element it
+  // covers. A SAML assertion is tried against every XML signing certificate
+  // the realm holds, synchronously, before anybody is authenticated, so a
+  // request is not made to pay for one twice: the cell routing hint and the
+  // grant's resolution share it through `memo`, a Map the REQUEST owns
+  // (`gnap_cells.ts` puts it on `req`, `createGrant()` passes it on). Never
+  // a cache shared between requests: what verified depends on the realm and
+  // the keys at that moment, and a request is one realm and one moment. The
+  // key is the format and the exact value, so a different value is verified
+  // afresh. What is kept is read and never written by the callers.
+  private signedReadOf(assertion: any, memo: any): any {
+    const { log } = this;
+    const { helpers } = this.deps;
+    log.debug("Entering GnapSubject.signedReadOf().");
+    const format = String(assertion.format);
+    const value = String(assertion.value || '');
+    const key = format + ' ' + value;
+    const kept = memo instanceof Map ? memo.get(key) : undefined;
+    if (kept) {
+      log.debug("Leaving GnapSubject.signedReadOf(). Verified already in " +
+                "this request.");
+      return kept;
+    }
+    let out: any = { ok: false };
     if (format === 'id_token') {
-      let claims;
       try {
         // Signature only: section 2.4 lets an AS "accept a recently expired
         // assertion in order to help bootstrap a new session", and this AS
         // does, within `gnap.assertionMaxAgeS` of its expiry.
-        claims = helpers.verifyOwnCompactJws(String(assertion.value || ''),
-                                             { algorithms: ['RS256'] }).claims;
+        out = { ok: true,
+                claims: helpers.verifyOwnCompactJws(value,
+                  { algorithms: ['RS256'] }).claims };
       } catch (e) {
-        log.debug("Caught in GnapSubject.verifiedAssertion(): " +
+        log.debug("Caught in GnapSubject.signedReadOf(): " +
                   ((e && e.message) || e));
-        log.debug("Leaving GnapSubject.verifiedAssertion(). ID Token " +
-                  "does not verify.");
-        return { ok: false };
+        out = { ok: false };
       }
-      const grace = require('../common/mode').expiredAssertionGraceS();
-      // WHAT MAKES IT AN ID TOKEN. Every JWT this service signs is signed
-      // with the same key; an access token carries `typ: 'Bearer'` and a
-      // refresh token `typ: 'Refresh'`, and an ID Token carries NO `typ`
-      // member since #118 (2026-09-22) — it said `typ: 'ID'`, which no
-      // specification defines. So a payload with any `typ`, or without the
-      // `sub` and `aud` OIDC Core section 2 requires, is not one.
-      if (!claims || claims.typ !== undefined || !claims.sub ||
-          !claims.aud ||
-          (context.oauthIssuer && claims.iss !== context.oauthIssuer) ||
-          (claims.exp && claims.exp + grace < helpers.nowSec())) {
-        log.debug("Leaving GnapSubject.verifiedAssertion(). Not a " +
-                  "current ID Token from this issuer.");
-        return { ok: false };
-      }
-      // RFC 8693 section 4.4's `may_act`, where this signed token carries
-      // one — read only here, after the signature verified (#432). A SAML
-      // assertion has no such claim (#186's WS-Trust decision).
-      const mayAct = claims.may_act && typeof claims.may_act === 'object' &&
-        !Array.isArray(claims.may_act) ? claims.may_act : null;
-      const audiences = (Array.isArray(claims.aud) ? claims.aud
-                                                   : [claims.aud]).map(String);
-      log.debug("Leaving GnapSubject.verifiedAssertion(). An ID Token.");
-      return { ok: true, format: format,
-               name: claims.preferred_username
-                 ? String(claims.preferred_username) : null,
-               sub: String(claims.sub), audiences: audiences,
-               mayAct: mayAct };
+    } else {
+      out = this.signedSamlReadOf(value);
     }
-    if (format === 'saml2') {
-      const xml = Buffer.from(String(assertion.value || ''), 'base64url')
-                        .toString('utf8');
-      // Any generation of this realm's XML key (#42).
-      const result = helpers.verifyOwnXml(xml, { element: 'Assertion' });
-      if (!result.ok) {
-        log.debug("Leaving GnapSubject.verifiedAssertion(). SAML " +
-                  "assertion does not verify.");
-        return { ok: false };
-      }
-      // **READ FROM THE ELEMENT THAT VERIFIED, NEVER FROM THE TEXT (2026-11-30,
-      // ASVS 5.0.0 1.5.3).** These two values were regular expressions over
-      // the raw document, which matched an <Audience> or a <NameID> placed
-      // outside the signed <Assertion> (the shared verifier accepted the
-      // first signed one anywhere), or cut a NameID short at a comment that
-      // exclusive canonicalization drops from what was signed. The verifier
-      // now requires the ROOT to be the signed <Assertion>, and both are read
-      // from that root's own <Conditions> and <Subject> through the DOM,
-      // whose text is the text that was signed.
-      let root: any = null;
-      try {
-        root = new xmldom.DOMParser().parseFromString(xml, 'text/xml')
-          .documentElement;
-      } catch (e) {
-        log.debug("Caught in GnapSubject.verifiedAssertion(): " +
-                  ((e && e.message) || e));
-        root = null;
-      }
-      const childOf = function (parent: any, local: string): any {
-        log.debug("Entering childOf(). local=" + local);
-        const kids = parent ? parent.childNodes : null;
-        for (let i = 0; kids && i < kids.length; i++) {
-          if (kids[i].nodeType === 1 && kids[i].localName === local) {
-            log.debug("Leaving childOf(). Found.");
-            return kids[i];
-          }
-        }
-        log.debug("Leaving childOf(). None.");
-        return null;
-      };
-      const audiences: string[] = [];
-      const conditions = childOf(root, 'Conditions');
-      const restrictions = conditions ? conditions.childNodes : null;
-      for (let i = 0; restrictions && i < restrictions.length; i++) {
-        if (restrictions[i].nodeType !== 1 ||
-            restrictions[i].localName !== 'AudienceRestriction') {
-          continue;
-        }
-        const each = restrictions[i].childNodes;
-        for (let j = 0; j < each.length; j++) {
-          if (each[j].nodeType === 1 && each[j].localName === 'Audience') {
-            audiences.push(String(each[j].textContent || '').trim());
-          }
-        }
-      }
-      const nameId = childOf(childOf(root, 'Subject'), 'NameID');
-      const named = nameId ? String(nameId.textContent || '').trim() : '';
-      log.debug("Leaving GnapSubject.verifiedAssertion(). A SAML " +
-                "assertion.");
-      return { ok: true, format: format, name: named || null, sub: null,
-               audiences: audiences, mayAct: null };
+    if (memo instanceof Map) {
+      memo.set(key, out);
     }
-    log.debug("Leaving GnapSubject.verifiedAssertion(). Unsupported " +
-              "format.");
-    return { ok: false };
+    log.debug("Leaving GnapSubject.signedReadOf(). ok=" + out.ok);
+    return out;
+  }
+
+  // A SAML assertion's signature, then its NameID and Audiences from the
+  // element that verified.
+  private signedSamlReadOf(value: string): any {
+    const { log } = this;
+    const { helpers } = this.deps;
+    log.debug("Entering GnapSubject.signedSamlReadOf().");
+    const xml = Buffer.from(value, 'base64url').toString('utf8');
+    // Any generation of this realm's XML key (#42).
+    const result = helpers.verifyOwnXml(xml, { element: 'Assertion' });
+    if (!result.ok) {
+      log.debug("Leaving GnapSubject.signedSamlReadOf(). Does not " +
+                "verify.");
+      return { ok: false };
+    }
+    // **READ FROM THE ELEMENT THAT VERIFIED, NEVER FROM THE TEXT (2026-11-30,
+    // ASVS 5.0.0 1.5.3).** These two values were regular expressions over
+    // the raw document, which matched an <Audience> or a <NameID> placed
+    // outside the signed <Assertion> (the shared verifier accepted the
+    // first signed one anywhere), or cut a NameID short at a comment that
+    // exclusive canonicalization drops from what was signed. The verifier
+    // now requires the ROOT to be the signed <Assertion>, and both are read
+    // from that root's own <Conditions> and <Subject> through the DOM,
+    // whose text is the text that was signed.
+    let root: any = null;
+    try {
+      root = new xmldom.DOMParser().parseFromString(xml, 'text/xml')
+        .documentElement;
+    } catch (e) {
+      log.debug("Caught in GnapSubject.signedSamlReadOf(): " +
+                ((e && e.message) || e));
+      root = null;
+    }
+    const childOf = function (parent: any, local: string): any {
+      log.debug("Entering childOf(). local=" + local);
+      const kids = parent ? parent.childNodes : null;
+      for (let i = 0; kids && i < kids.length; i++) {
+        if (kids[i].nodeType === 1 && kids[i].localName === local) {
+          log.debug("Leaving childOf(). Found.");
+          return kids[i];
+        }
+      }
+      log.debug("Leaving childOf(). None.");
+      return null;
+    };
+    const audiences: string[] = [];
+    const conditions = childOf(root, 'Conditions');
+    const restrictions = conditions ? conditions.childNodes : null;
+    for (let i = 0; restrictions && i < restrictions.length; i++) {
+      if (restrictions[i].nodeType !== 1 ||
+          restrictions[i].localName !== 'AudienceRestriction') {
+        continue;
+      }
+      const each = restrictions[i].childNodes;
+      for (let j = 0; j < each.length; j++) {
+        if (each[j].nodeType === 1 && each[j].localName === 'Audience') {
+          audiences.push(String(each[j].textContent || '').trim());
+        }
+      }
+    }
+    const nameId = childOf(childOf(root, 'Subject'), 'NameID');
+    const named = nameId ? String(nameId.textContent || '').trim() : '';
+    log.debug("Leaving GnapSubject.signedSamlReadOf().");
+    return { ok: true, name: named || null, audiences: audiences };
   }
 
   // Who an inbound assertion names, for the grant it is presented with: the

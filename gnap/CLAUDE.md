@@ -1370,26 +1370,38 @@ its reference is written into grant requests that may reach any cell.
   names, relayed to their home. Nothing named: served where it arrives (the
   person is found at the interaction and the grant moves, below). The first
   rule that names a cell wins.
-* **An assertion names a person for routing ONLY ONCE IT VERIFIES
-  (2026-12-01).** `hintOfAssertion()` reads it through `gnap_subject.ts`'s
-  `verifiedAssertion()` — the one verify-then-read that
-  `usernameFromAssertion()` uses too, factored out of it rather than copied:
-  the ID Token's JWS, the SAML assertion's signature with the signed
-  `<Assertion>` as the ROOT, and the NameID read through the DOM from that
-  root's own `<Subject>` (#2329's reasons). The hint had read an ID Token's
-  payload and a NameID by regular expression without verifying either, so an
-  assertion nobody signed could pick the cell. **Every cell of a realm can
-  verify**: the realm's signing keys are `sts_keys`, the GLOBAL tier
-  (`persistence/tiers.js`). An assertion that does not verify gives no hint
-  (the next one is tried, then nothing), so the request is served where it
-  arrives and refused there by the grant's own resolution. The hint does not
-  ask whether the presenter is the audience; the owning cell's
-  `resolveUser()` asks it in `createGrant()`, which every placement reaches.
-  A sub_id is still read as written: section 2.4 makes it a hint, and the
-  owning cell compares it with whoever signs in. `gnap_cells.ts` requires
-  `gnap_subject.ts` at load: it reaches nothing that requires `gnap_cells.ts`
-  and registers no route, and `gnap.ts` has loaded it (through
-  `gnap_grants.ts`) first. `tests/gnap_cells.js` 3b.
+* **Routing is not an authorization, and an assertion routes only once it
+  VERIFIES (2026-12-01).** A sub_id is read as written: section 2.4 makes it
+  a hint, so a client can still steer its request to any person's home cell
+  by naming them there, BY DESIGN — that cell authenticates and decides as
+  any cell would, and compares the hint with whoever signs in. What changed
+  is the assertion: `hintOfAssertion()` reads it through `gnap_subject.ts`'s
+  `verifiedAssertion()`, the one verify-then-read that
+  `usernameFromAssertion()` uses too, factored out of it rather than copied
+  (the JWS; the SAML signature with the signed `<Assertion>` as the ROOT and
+  the NameID read through the DOM from that root's `<Subject>`, #2329's
+  reasons). It had read an ID Token's payload and a NameID by regular
+  expression without verifying either, so an unsigned assertion could pick
+  the cell; it no longer can. **Every cell of a realm can verify**: the
+  realm's signing keys are `sts_keys`, the GLOBAL tier
+  (`persistence/tiers.js`). An assertion that does not verify gives no hint,
+  and the request is served where it arrives and refused there by the
+  grant's own resolution. The hint does not ask whether the presenter is the
+  audience; `resolveUser()` asks it in `createGrant()` wherever the grant is
+  served (`STS-GNAP-0073`).
+* **What the hint costs before authentication.** A SAML verification tries
+  every XML signing certificate the realm holds, on the event loop. So only
+  the FIRST assertion is tried for a hint, and its signature read
+  (`signedReadOf()`) is kept in a Map on the REQUEST
+  (`req.stsGnapAssertionReads`), which `createGrant()` passes to
+  `resolveUser()` as `ctx.memo`: N assertions cost N verifications in a
+  request, as before cells, never N + 1. The memo is never shared between
+  requests (a request is one realm and one moment); a relayed request is a
+  new request at the cell it reaches. The checks other than the signature —
+  `typ`, issuer, expiry, the audience — run on every call.
+  `gnap_cells.ts` requires `gnap_subject.ts` at load: it reaches nothing
+  that requires `gnap_cells.ts` and registers no route, and `gnap.ts` has
+  loaded it (through `gnap_grants.ts`) first. `tests/gnap_cells.js` 3b.
 * **Tokens hidden by their format.** A `jwt-signed` token's `jti` is read at
   the edge or in the handler; `jwt-encrypted`, macaroon, biscuit and ZCAP
   hide theirs, so a token this cell does not hold is ASKED of the other cells
