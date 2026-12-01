@@ -242,7 +242,7 @@ function checkTheAuditLog(t, sql) {
   // THE AGE FLOOR (#2403): neither procedure deletes a row younger than
   // thirty days, whatever it is asked.
   t.check(['sts_audit_retain', 'sts_audit_purge_realm'].every(function (n) {
-    return /AND (a\.)?at < FLOOR\(UNIX_TIMESTAMP\(NOW\(3\)\) \* 1000\) - 2592000000;$/
+    return /AND (a\.)?at < UNIX_TIMESTAMP\(\) \* 1000 - 2592000000;$/
       .test(proc(sql, n));
   }), 'H6. both delete only rows older than thirty days (#2403)',
           proc(sql, 'sts_audit_purge_realm'));

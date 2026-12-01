@@ -673,8 +673,9 @@ class PersonLdif {
     const opts = options || {};
     log.debug("Entering PersonLdif.importPerson().");
     // One person's record, credentials included, is kilobytes; the bound
-    // is read before the file is parsed (#2403).
-    if (String(text == null ? '' : text).length > 1048576) {
+    // is read before the file is parsed (#2403), in bytes as the file is.
+    if (Buffer.byteLength(String(text == null ? '' : text), 'utf8') >
+        1048576) {
       log.debug("Leaving PersonLdif.importPerson(). Too large.");
       return this.refused('STS-LDAP-0229', 'An import reads one person\'s ' +
                           'record, and this file is larger than 1 MiB.');

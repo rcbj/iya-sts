@@ -34,10 +34,14 @@ const os = require('os');
 
 const ROOT = path.join(__dirname, '..');
 
+const log = require('bunyan').createLogger({ name: 'debug_log_credentials',
+  level: process.env.LOG_LEVEL || 'info' });
+
 const SECRETS = ['QCODE2403', 'QTOKEN2403', 'HINT2403', 'LCODE2403',
                  'LTOKEN2403'];
 
 function childMain() {
+  log.debug("Entering childMain().");
   const ROOT_DIR = process.env.DLC_ROOT;
   const http = require('http');
   (async function () {
@@ -82,7 +86,13 @@ function childMain() {
     const library = {
       fragment: audit.loggedPath('/cb#id_token=ID2403&x=1'),
       capability: audit.loggedPath('/authn/login?authn=CAP2403'),
-      mixed: audit.loggedPath('/r?SAMLResponse=SR2403&RelayState=rs')
+      mixed: audit.loggedPath('/r?SAMLResponse=SR2403&RelayState=rs'),
+      ykval: audit.loggedPath('/wsapi/2.0/verify?id=1&otp=OTP2403&h=H2403' +
+                              '&nonce=n1'),
+      grants: audit.loggedPath('/t?pre-authorized_code=P2403&tx_code=X' +
+                               '&subject_token=S&device_code=D' +
+                               '&code_verifier=V&logout_token=L' +
+                               '&actor_token=A')
     };
     require('fs').writeFileSync(process.env.DLC_OUT,
       JSON.stringify({ log: records.join('\n'), library: library }));
@@ -92,9 +102,11 @@ function childMain() {
       JSON.stringify({ error: String(e && e.stack) }));
     process.exit(1);
   });
+  log.debug("Leaving childMain(). The child runs.");
 }
 
 function inChild(modeName) {
+  log.debug("Entering inChild(). " + modeName);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dlc-'));
   const file = path.join(dir, 'out.json');
   const env = Object.assign({}, process.env, { DLC_CHILD: '1',
@@ -104,8 +116,11 @@ function inChild(modeName) {
     { env: env, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024,
       timeout: 120000 });
   try {
+    log.debug("Leaving inChild().");
     return JSON.parse(fs.readFileSync(file, 'utf8'));
   } catch (e) {
+    log.debug("Caught in inChild(): " + ((e && e.message) || e));
+    log.debug("Leaving inChild(). No answer.");
     return { error: 'the child said: ' + String(out.stderr).slice(-2000) +
                     ' (' + e.message + ')' };
   } finally {
@@ -114,6 +129,7 @@ function inChild(modeName) {
 }
 
 async function run(t) {
+  log.debug("Entering run().");
   const product = inChild('product');
   t.equal(product.error, undefined, 'the product child ran');
   const plog = String(product.log || '');
@@ -137,6 +153,13 @@ async function run(t) {
           '3: a key is matched without case');
   t.equal(lib.capability, '/authn/login?authn=(redacted)',
           '3: a capability is replaced in product');
+  t.equal(lib.ykval, '/wsapi/2.0/verify?id=1&otp=(redacted)&h=(redacted)' +
+          '&nonce=n1', '3: YK-VAL\'s otp and h are replaced in product');
+  t.equal(lib.grants, '/t?pre-authorized_code=(redacted)&tx_code=(redacted)' +
+          '&subject_token=(redacted)&device_code=(redacted)' +
+          '&code_verifier=(redacted)&logout_token=(redacted)' +
+          '&actor_token=(redacted)',
+          '3: the grants\' codes, tokens and verifier are replaced');
 
   const dev = inChild('development');
   t.equal(dev.error, undefined, 'the development child ran');
@@ -150,6 +173,7 @@ async function run(t) {
           '3: development keeps a fragment\'s id_token');
   t.equal(dlib.capability, '/authn/login?authn=(redacted)',
           '3: and still replaces a capability');
+  log.debug("Leaving run().");
 }
 
 if (process.env.DLC_CHILD === '1') {

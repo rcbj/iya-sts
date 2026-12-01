@@ -6048,6 +6048,12 @@ const CODES = [
       'this service could not establish, which hard-fail refuses.',
     spec: 'recorded only: a warning log line; the revocation verdict is ' +
       'the policy\'s answer for a status not established' },
+  { code: 'STS-PKI-0327',
+    summary: 'A write of pki.revocationInternalHosts was refused because an ' +
+      'entry is a leading dot and one label (.com, .internal), which would ' +
+      'exempt every host of a top-level domain from the internal-address ' +
+      'check (#2403). Such an entry set elsewhere is ignored.',
+    spec: 'the setting write\'s refusal' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },
@@ -9252,7 +9258,7 @@ const CODES = [
   { code: 'STS-AUTHN-0641',
     summary: 'A password policy save was refused because its minimum ' +
       'length is below 8 characters (ASVS 5.0.0 6.2.1, #2403). A stored ' +
-      'policy below 8 is read as the built-in default of 12 and its ' +
+      'policy below 8 is read at the floor of 8 and its ' +
       'problem shown on Directory → Policies until it is saved again.',
     spec: 'action result with the reason' },
   { code: 'STS-OAUTH-0001',
@@ -33151,6 +33157,13 @@ const CODES = [
   { code: 'STS-AUDIT-0023',
     summary: 'An audit-export file could not be rotated: no destination ' +
       'name could be claimed with an exclusive create.' },
+  { code: 'STS-AUDIT-0024',
+    summary: 'The two functions rows leave sts_audit through have no ' +
+      'thirty-day floor, so this service\'s database role could remove ' +
+      'recent audit rows: the store ran an earlier copy of ' +
+      'upgrade-1.1.0.sql (#2403). /admin/mode reports the append-only ' +
+      'requirement as not met; run the upgrade script again as the table ' +
+      'owner. The service runs.' },
   // ===== RETAIN ============================================================
   { code: 'STS-RETAIN-0001',
     summary: 'The identity-verification evidence index was not kept in ' +

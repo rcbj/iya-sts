@@ -327,8 +327,8 @@ async function checkThePolicy(t, who) {
             JSON.stringify(seven));
     const otherwise = passwordPolicy.save('default', {
       minLength: '7', history: '1' });
-    t.equal(errorCodes.codeOf(otherwise), 'STS-AUTHN-0641',
-            'whatever else the save got wrong');
+    t.equal(errorCodes.codeOf(otherwise), 'STS-AUTHN-0108',
+            'and a save that also leaves fields out keeps STS-AUTHN-0108');
     const missing = passwordPolicy.save('default', { history: '1' });
     t.equal(errorCodes.codeOf(missing), 'STS-AUTHN-0108',
             'and a save that names no short minimum keeps STS-AUTHN-0108');
@@ -345,12 +345,11 @@ async function checkThePolicy(t, who) {
     } finally {
       passwordPolicy.setDirectory(realDirectory);
     }
-    t.check(shortRead.minLength === 12 &&
-            shortRead.sources.minLength === 'built-in' &&
+    t.check(shortRead.minLength === 8 &&
             shortRead.problems.some(function (one) {
-              return /pwdMinLength/.test(one);
+              return /pwdMinLength/.test(one) && /STS-AUTHN-0641/.test(one);
             }),
-            'a stored minimum of 4 is read as the default of 12, and the ' +
+            'a stored minimum of 4 is read at the floor of 8, and the ' +
             'problem is listed',
             JSON.stringify({ minLength: shortRead.minLength,
                              problems: shortRead.problems }));

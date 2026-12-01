@@ -10700,8 +10700,8 @@
     "text": "Pinakamaraming event na hawak"
   },
   "audit.maxEvents|description": {
-    "en": "d445bf950215444f",
-    "text": "Ilang audit event ang iniingatan ng /admin/audit bago tanggalin ang pinakaluma. BINIBILANG at ipinapakita ang mga natanggal, kaya sinasabi ng pinutol na log na pinutol ito sa halip na ipahiwatig na ang limitasyon na ang lahat ng naroon kailanman. Nagkakabisa ang pagbaba nito sa susunod na event at agad na itinatapon ang sobra."
+    "en": "b782ff490e6009af",
+    "text": "Ilang audit event ang pinananatili ng /admin/audit bago itapon ang pinakaluma. Ang naitapon ay BINIBILANG at ipinapakita, kaya sinasabi ng isang pinutol na log na ito ay pinutol sa halip na ipahiwatig na ang limitasyon na ang lahat ng naging laman. Ang pagbaba nito ay may bisa sa susunod na event para sa ipinapakita ng pahina. Kung naka-imbak ang log sa isang database, inaalis ng retention ang labis, ngunit pinananatili ng store ang hindi bababa sa 1000 pinakabagong event at bawat event ng huling tatlumpung araw sa bawat realm."
   },
   "audit.protocolCalls|label": {
     "en": "2651b3c5c2096687",

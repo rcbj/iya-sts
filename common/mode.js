@@ -939,9 +939,18 @@ function auditAppendOnlyWaivers() {
     probe = null;
   }
   log.debug("Leaving auditAppendOnlyWaivers().");
-  return probe && probe.present && probe.writable ? [
+  const out = probe && probe.present && probe.writable ? [
     { requirement: 'audit-append-only', section: 'ASVS 5.0.0 16.4.2',
       level: 'MUST', setting: 'persistence.databaseUrl' }] : [];
+  // #2403: the functions without their thirty-day floor — a store that ran
+  // an earlier copy of the upgrade script. `false` only: null is a MariaDB
+  // body this role cannot read, which is not evidence of anything.
+  if (probe && probe.present && probe.functions && probe.floor === false) {
+    out.push({ requirement: 'audit-retention-floor',
+               section: 'ASVS 5.0.0 16.4.2', level: 'MUST',
+               setting: 'persistence.databaseUrl' });
+  }
+  return out;
 }
 
 // NO AUDIT EXPORT DESTINATION (#2403, ASVS 5.0.0 16.4.3): carried on the

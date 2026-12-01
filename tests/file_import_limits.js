@@ -25,10 +25,11 @@ delete process.env.CONFIG_FILE;
 const ROOT = path.join(__dirname, '..');
 
 async function run(t) {
-  const errorCodes = require(ROOT + '/common/error_codes');
-  const config = require(ROOT + '/common/config');
   const log = require('bunyan').createLogger({ name: 'file_import_limits',
     level: process.env.LOG_LEVEL || 'fatal' });
+  log.debug("Entering run().");
+  const errorCodes = require(ROOT + '/common/error_codes');
+  const config = require(ROOT + '/common/config');
 
   // 1. The person LDIF, through an instance with no directory at all: the
   // size is asked first, so the refusal is the size's.
@@ -75,6 +76,12 @@ async function run(t) {
             'characters is refused', JSON.stringify(refused).slice(0, 200));
     config.clearOverride(key);
   }
+  // A file over 1 MiB in BYTES, under it in characters.
+  const wide = ldif.importPerson('dn: uid=x,ou=users,dc=example,dc=com\n' +
+                                 'description: ' + '\u00e9'.repeat(600000));
+  t.equal(errorCodes.codeOf(wide), 'STS-LDAP-0229',
+          '1: the LDIF bound counts bytes, not characters');
+  log.debug("Leaving run().");
 }
 
 module.exports = {

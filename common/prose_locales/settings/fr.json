@@ -10700,8 +10700,8 @@
     "text": "Nombre maximal d’événements conservés"
   },
   "audit.maxEvents|description": {
-    "en": "d445bf950215444f",
-    "text": "Le nombre d’événements d’audit que /admin/audit conserve avant que les plus anciens ne soient abandonnés. Ce qui a été abandonné est COMPTÉ et affiché, afin qu’un journal tronqué indique qu’il l’a été plutôt que de laisser croire que le plafond représente tout ce qui a jamais existé. L’abaisser prend effet au prochain événement et supprime immédiatement l’excédent."
+    "en": "b782ff490e6009af",
+    "text": "Nombre d'événements d'audit que /admin/audit conserve avant de supprimer les plus anciens. Ce qui a été supprimé est COMPTÉ et affiché, de sorte qu'un journal tronqué dit qu'il a été tronqué au lieu de laisser croire que la limite est tout ce qu'il y a jamais eu. Une baisse prend effet au prochain événement pour ce que la page affiche. Lorsque le journal est stocké dans une base de données, la rétention supprime l'excédent, mais le stockage conserve au moins les 1000 événements les plus récents et tous les événements des trente derniers jours dans chaque domaine."
   },
   "audit.protocolCalls|label": {
     "en": "2651b3c5c2096687",

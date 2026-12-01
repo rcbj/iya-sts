@@ -10700,8 +10700,8 @@
     "text": "Maximal gehaltene Ereignisse"
   },
   "audit.maxEvents|description": {
-    "en": "d445bf950215444f",
-    "text": "Wie viele Audit-Ereignisse /admin/audit behält, bevor die ältesten verworfen werden. Was verworfen wurde, wird GEZÄHLT und angezeigt, damit ein abgeschnittenes Protokoll sagt, dass es abgeschnitten wurde, statt nahezulegen, die Obergrenze sei alles, was es je gab. Eine Senkung wirkt beim nächsten Ereignis und verwirft den Überschuss sofort."
+    "en": "b782ff490e6009af",
+    "text": "Wie viele Audit-Ereignisse /admin/audit behält, bevor die ältesten verworfen werden. Was verworfen wurde, wird GEZÄHLT und angezeigt, sodass ein gekürztes Protokoll sagt, dass es gekürzt ist, statt den Eindruck zu erwecken, die Obergrenze sei alles, was es je gab. Eine Senkung wirkt ab dem nächsten Ereignis für das, was die Seite zeigt. Wird das Protokoll in einer Datenbank gespeichert, entfernt die Aufbewahrung den Überschuss, doch der Speicher behält in jedem Bereich mindestens die neuesten 1000 Ereignisse und alle Ereignisse der letzten dreißig Tage."
   },
   "audit.protocolCalls|label": {
     "en": "2651b3c5c2096687",

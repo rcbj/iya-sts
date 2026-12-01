@@ -10700,8 +10700,8 @@
     "text": "Högsta antal lagrade händelser"
   },
   "audit.maxEvents|description": {
-    "en": "d445bf950215444f",
-    "text": "Hur många granskningshändelser /admin/audit behåller innan de äldsta tas bort. Det som togs bort RÄKNAS och visas, så att en avkortad logg säger att den avkortats i stället för att antyda att taket är allt som någonsin funnits. Att sänka det träder i kraft vid nästa händelse och kastar överskottet omedelbart."
+    "en": "b782ff490e6009af",
+    "text": "Hur många granskningshändelser /admin/audit behåller innan de äldsta tas bort. Det som tagits bort RÄKNAS och visas, så att en avkortad logg säger att den är avkortad i stället för att antyda att gränsen är allt som någonsin funnits. En sänkning gäller från nästa händelse för det sidan visar. Där loggen lagras i en databas tar lagringstiden bort överskottet, men lagret behåller minst de 1000 senaste händelserna och alla händelser från de senaste trettio dagarna i varje sfär."
   },
   "audit.protocolCalls|label": {
     "en": "2651b3c5c2096687",

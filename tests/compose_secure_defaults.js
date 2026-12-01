@@ -24,12 +24,17 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
+const log = require('bunyan').createLogger({ name: 'compose_secure_defaults',
+  level: process.env.LOG_LEVEL || 'info' });
 
 function read(rel) {
+  log.debug("Entering read(). " + rel);
+  log.debug("Leaving read().");
   return fs.readFileSync(path.join(ROOT, rel), 'utf8');
 }
 
 function run(t) {
+  log.debug("Entering run().");
   const main = read('docker-compose.yml');
   const quick = read('docker-compose-quick.yml');
   const tests = read('docker-compose-run-tests.yml');
@@ -56,6 +61,10 @@ function run(t) {
   t.check(commentLines.length === 2,
           'docker-compose.yml still carries only its two SPDX lines',
           commentLines.join(' | '));
+  t.check(/STS_PKI_REVOCATION_INTERNAL_HOSTS=\$\{STS_PKI_REVOCATION_INTERNAL_HOSTS:-tests,xacml-pep,/
+            .test(tests),
+          '3: the test stack names its own CRL hosts for product mode');
+  log.debug("Leaving run().");
 }
 
 module.exports = {

@@ -10162,11 +10162,19 @@ function create(options) {
         'AS functions, CASE WHEN to_regclass(\'sts_audit\') IS NULL THEN ' +
         'false ELSE has_table_privilege(\'sts_audit\', \'UPDATE\') OR ' +
         'has_table_privilege(\'sts_audit\', \'DELETE\') OR ' +
-        'has_table_privilege(\'sts_audit\', \'TRUNCATE\') END AS writable'
+        'has_table_privilege(\'sts_audit\', \'TRUNCATE\') END AS writable, ' +
+        // #2403: the thirty-day floor both functions read. A store that ran
+        // an earlier copy of upgrade-1.1.0.sql has the functions without it.
+        // `prosrc` is readable by any role.
+        '(to_regprocedure(\'sts_audit_floor_age_ms()\') IS NOT NULL AND ' +
+        '(SELECT count(*) FROM pg_proc WHERE oid IN ' +
+        '(to_regprocedure(\'sts_audit_retain(text,bigint)\'), ' +
+        'to_regprocedure(\'sts_audit_purge_realm(text)\')) AND prosrc LIKE ' +
+        '\'%sts_audit_floor_age_ms%\') = 2) AS floor'
       ).then(function (r) {
         const row = r.rows[0] || {};
         return { present: !!row.present, functions: !!row.functions,
-                 writable: !!row.writable };
+                 writable: !!row.writable, floor: !!row.floor };
       });
     },
 

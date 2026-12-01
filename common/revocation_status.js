@@ -1461,13 +1461,44 @@ function hostAllowed(text) {
 // (the outbound list still applies, through `hostAllowed()`). Required
 // lazily: `federation_http.ts` requires `helpers`, which reaches this module.
 // ---------------------------------------------------------------------------
+// A LEADING-DOT ENTRY OF ONE LABEL (`.com`, `.internal`) would unpin a whole
+// top-level domain, so it is refused at the write (the rule below) and
+// ignored if a value set elsewhere still holds one.
+function wholeTopLevelDomain(entry) {
+  log.debug("Entering wholeTopLevelDomain().");
+  log.debug("Leaving wholeTopLevelDomain().");
+  return /^\.[^.]*$/.test(String(entry || ''));
+}
+
+function internalHostsWriteRule(key, parsed) {
+  log.debug("Entering internalHostsWriteRule(). " + key);
+  if (key !== 'pki.revocationInternalHosts') {
+    log.debug("Leaving internalHostsWriteRule(). Not ours.");
+    return null;
+  }
+  const bare = [].concat(parsed || []).join(',').split(',')
+    .map(function (one) {
+      return one.trim().toLowerCase();
+    }).filter(wholeTopLevelDomain);
+  log.debug("Leaving internalHostsWriteRule(). " + bare.length);
+  return bare.length
+    ? { problem: 'pki.revocationInternalHosts is refused: ' + bare[0] +
+        ' would name every host of a top-level domain. Name the hosts, or ' +
+        'a domain of at least two labels (.pki.example.internal).',
+        code: 'STS-PKI-0327' }
+    : null;
+}
+config.addWriteRule(internalHostsWriteRule);
+
 function internalHostListed(host) {
   log.debug("Entering internalHostListed().");
   const named = String(host || '').replace(/^\[|\]$/g, '').toLowerCase();
   const listed = [].concat(config.value('pki.revocationInternalHosts') || [])
     .join(',').split(',').map(function (one) {
       return one.trim().toLowerCase();
-    }).filter(Boolean);
+    }).filter(function (one) {
+      return !!one && !wholeTopLevelDomain(one);
+    });
   log.debug("Leaving internalHostListed().");
   return !!named && listed.some(function (one) {
     return one.charAt(0) === '.' ? named.endsWith(one) : named === one;
@@ -1494,10 +1525,7 @@ function vetRevocationHost(host) {
       return require('../federation/federation_http').vetHost(host);
     })
     .then(function (vetted) {
-      if (!vetted.ok) {
-        log.warn(errorCodes.tag('STS-PKI-0326') + 'revocation: "' + host +
-                 '" is not dialled: ' + vetted.why);
-      }
+      noteRefusedHost(host, vetted);
       return vetted;
     }, function (e) {
       // vetHost() never rejects, so a throw is a defect; it refuses the
@@ -1509,6 +1537,36 @@ function vetRevocationHost(host) {
                why: 'its address could not be checked: ' +
                     ((e && e.message) || e) };
     });
+}
+
+// A HOST REFUSED IS SAID ONCE, AS A STATE (no per-event failure lines):
+// warned the first time, debug while it stays refused, and forgotten — so a
+// later refusal is said again — once it is dialled. Bounded; past the bound
+// the oldest is forgotten and may be said again.
+const refusedHosts = new Set();
+const REFUSED_HOSTS_HELD = 256;
+
+function noteRefusedHost(host, vetted) {
+  log.debug("Entering noteRefusedHost().");
+  const key = String(host || '').toLowerCase();
+  if (vetted && vetted.ok) {
+    refusedHosts.delete(key);
+    log.debug("Leaving noteRefusedHost(). Dialled.");
+    return;
+  }
+  if (refusedHosts.has(key)) {
+    log.debug("Leaving noteRefusedHost(). Still refused: " +
+              ((vetted && vetted.why) || ''));
+    return;
+  }
+  refusedHosts.add(key);
+  while (refusedHosts.size > REFUSED_HOSTS_HELD) {
+    refusedHosts.delete(refusedHosts.values().next().value);
+  }
+  log.warn(errorCodes.tag('STS-PKI-0326') + 'revocation: "' + host +
+           '" is not dialled: ' + ((vetted && vetted.why) || '') +
+           ' Said once while it stays refused.');
+  log.debug("Leaving noteRefusedHost(). Said.");
 }
 
 // A `lookup` answering the vetted address, or undefined when nothing was

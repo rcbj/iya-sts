@@ -3365,14 +3365,21 @@ function redactedQuery(query) {
 }
 
 // The query names whose value is a credential or a bearer of one. Since
-// #2403 the debug call log redacts them too, in product, so the last six
+// #2403 the debug call log redacts them too, in product, so the rest
 // (each a credential some URL in a protocol this service speaks may carry)
 // were added beside the ten the audit row always redacted.
 const REDACTED_QUERY_KEYS = ['code', 'id_token_hint', 'access_token', 'token',
                              'assertion', 'client_secret', 'password',
                              'credential', 'vp_token', 'response',
                              'id_token', 'refresh_token', 'client_assertion',
-                             'samlresponse', 'samlart', 'wresult']
+                             'samlresponse', 'samlart', 'wresult',
+                             // YK-VAL's one-time password and signature,
+                             // OpenID4VCI's codes, RFC 8693's tokens, RFC
+                             // 8628's device code, PKCE's verifier and a
+                             // back-channel Logout Token (#2403's review).
+                             'otp', 'h', 'pre-authorized_code', 'tx_code',
+                             'subject_token', 'actor_token', 'device_code',
+                             'code_verifier', 'logout_token']
   .concat(REDACTED_CAPABILITIES);
 
 const CREDENTIAL_URL_VALUES = new RegExp('([?&#](?:' +
@@ -3771,14 +3778,43 @@ function fresh() {
   });
 }
 
+// ---------------------------------------------------------------------------
+// A REALM'S ROWS ARE ITS OWN INSTANCE'S (#2403). The table keys a row by the
+// realm's ID, and an ID can be removed and defined again; the purge removes
+// only rows older than thirty days (`sts_audit_floor_age_ms()`), so a realm
+// re-created within that time would read the rows of the one that went —
+// rows its own administrators, confined to it (#32), have no business with
+// ("deleted objects inherit nothing", rcbj 2026-11-10). So a read keeps only
+// the rows recorded since THIS realm was defined. `createdAt` is the
+// registry's own name for which realm of an ID this is (#137's remove
+// carries it for the same question); the default realm has none and is
+// never removed, so it keeps everything. Reading rather than writing an
+// instance into each row keeps the row, its chain checksums and the API's
+// closed model as they are, and covers the rows already stored.
+// ---------------------------------------------------------------------------
+/**
+ * Whether a row was recorded in the ambient realm's present instance.
+ *
+ * @param row - an audit row
+ * @returns false for a row recorded before this realm was defined
+ */
+function ofCurrentInstance(row) {
+  log.debug("Entering ofCurrentInstance().");
+  const realm = realms.current() || {};
+  const since = Number(realm.createdAt);
+  log.debug("Leaving ofCurrentInstance().");
+  return realm.builtin || !(since > 0) || Number((row || {}).at) >= since;
+}
+
 function merged() {
   log.debug("Entering merged().");
-  const mine = events.slice(0);
+  const mine = events.slice(0).filter(ofCurrentInstance);
   const cap = Math.max(1, parseInt(maxEvents(), 10) || 1);
   // THE TABLE'S ROWS (#1616), as `fresh()` last read them, with this
   // process's own events beside them — those not yet written, and those
   // written since — each event once, by its origin and seq.
-  const fromStore = Array.isArray(stored.rows) ? stored.rows : null;
+  const fromStore = Array.isArray(stored.rows)
+    ? stored.rows.filter(ofCurrentInstance) : null;
   if (!fromStore || !fromStore.length) {
     log.debug("Leaving merged().");
     // ONE PROCESS AND NO TABLE — memory, an LDIF store, development — or a
@@ -3857,7 +3893,7 @@ function restoreFromStore(opts) {
             return String(row.seq);
           }));
           const back = (rows || []).slice().reverse().filter(function (row) {
-            return !have.has(String(row.seq));
+            return !have.has(String(row.seq)) && ofCurrentInstance(row);
           });
           if (back.length) {
             const now = events.splice(0, events.length);
@@ -4074,6 +4110,7 @@ module.exports = {
   currentActor: ambientActor,
   list: list,
   localEvents: localEvents,
+  ofCurrentInstance: ofCurrentInstance,
   authenticationEventsFor: authenticationEventsFor,
   authenticationEventsForPerson: authenticationEventsForPerson,
   summary: summary,

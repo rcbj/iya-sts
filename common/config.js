@@ -20303,7 +20303,10 @@ const SETTINGS = [
                  'are dropped. What was dropped is COUNTED and shown, so a ' +
                  'truncated log says it was truncated rather than implying ' +
                  'the cap is all there ever was. Lowering it takes effect on ' +
-                 'the next event and discards the excess immediately.' },
+                 'the next event for what the page shows. Where the log is ' +
+                 'stored in a database, retention removes the excess, but the ' +
+                 'store keeps at least the newest 1000 events and every event ' +
+                 'of the last thirty days in each realm.' },
 
   { key: 'audit.protocolCalls', group: 'Audit log',
     label: 'Record protocol endpoint calls',

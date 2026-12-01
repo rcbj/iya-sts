@@ -1741,7 +1741,24 @@ ticket; what a reader of this directory needs:
   another age replaces the function (both procedures on MariaDB), again
   after any run of `schema.sql`. `upgrade-1.1.0.sql` carries the same
   statements, so a store already at version 33 takes it by running that
-  file again; no schema version moves.
+  file again; no schema version moves. **A store that ran the earlier copy
+  is detected**: `auditPrivileges()` answers `floor` (PostgreSQL: the
+  function exists and both bodies name it; MariaDB: both bodies carry the
+  constant, `null` where this role cannot read a body), the front process
+  logs `STS-AUDIT-0024` once, and `/admin/mode`'s `audit-append-only` row
+  carries `audit-retention-floor` as not met. MariaDB reads the clock with
+  `UNIX_TIMESTAMP()` and no argument, the epoch whatever the session's
+  time zone.
+* **A REALM DEFINED AGAIN READS NONE OF ITS PREDECESSOR'S ROWS (#2403).**
+  The floor keeps a removed realm's last thirty days, and a realm removed
+  and defined again under the same id would read them. `audit.js`'s
+  `ofCurrentInstance()` keeps only the rows recorded since the realm's
+  `createdAt` (the registry's own name for which realm of an id this is);
+  `merged()` and `restoreFromStore()` read through it, and the default
+  realm, never removed, keeps everything. A read filter rather than an
+  instance written into each row, so the row, its chain checksums and the
+  API's closed model are unchanged and the rows already stored are covered.
+  rcbj approved keying by the realm instance. `tests/audit_realm_instance.js`.
 * **A ROW IS NEVER RE-SEALED.** `sts_audit` is in `EXTRA_SEALED` marked
   `countOnly`: counted against its data key and skipped by the re-seal pass.
   A key is destroyed only on a count of zero (`common/data_key_rotation.ts`),

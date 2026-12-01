@@ -24,6 +24,7 @@
 //      whatever the resolver answers afterwards.
 //   5. LDAP: an internal directory is refused in product before a client is
 //      built, and `security.outboundAllowedHosts` now holds for ldap too.
+//   6. `pki.revocationInternalHosts` refuses a whole top-level domain.
 // ===========================================================================
 
 const path = require('path');
@@ -33,8 +34,11 @@ const dns = require('dns');
 delete process.env.CONFIG_FILE;
 
 const ROOT = path.join(__dirname, '..');
+const log = require('bunyan').createLogger({ name: 'revocation_fetch_vetting',
+  level: process.env.LOG_LEVEL || 'info' });
 
 async function run(t) {
+  log.debug("Entering run().");
   const config = require(ROOT + '/common/config');
   const revocation = require(ROOT + '/common/revocation_status');
   let hits = 0;
@@ -51,8 +55,10 @@ async function run(t) {
   });
   const port = server.address().port;
   const inProduct = async function (fn) {
+    log.debug("Entering inProduct().");
     config.setOverride('global.mode', 'product');
     try {
+      log.debug("Leaving inProduct().");
       return await fn();
     } finally {
       config.clearOverride('global.mode');
@@ -154,6 +160,18 @@ async function run(t) {
     config.clearOverride('security.outboundAllowedHosts');
     t.equal(/outboundAllowedHosts/.test(listedOut.why || ''), true,
             '5: security.outboundAllowedHosts holds for an LDAP address');
+
+    // 6. A whole top-level domain cannot be exempted.
+    const bare = config.setOverride('pki.revocationInternalHosts',
+                                    'ok.example,.internal');
+    t.check(bare && bare.ok === false,
+            '6: a leading-dot entry of one label is refused',
+            JSON.stringify(bare));
+    const twoLabels = config.setOverride('pki.revocationInternalHosts',
+                                         '.pki.example.internal');
+    t.check(!twoLabels || twoLabels.ok !== false,
+            '6: a domain of two labels is taken', JSON.stringify(twoLabels));
+    config.clearOverride('pki.revocationInternalHosts');
   } finally {
     dns.lookup = realLookup;
     http.request = realRequest;
@@ -166,6 +184,7 @@ async function run(t) {
       server.close(r);
     });
   }
+  log.debug("Leaving run().");
 }
 
 module.exports = {

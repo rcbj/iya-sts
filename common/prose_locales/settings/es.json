@@ -10700,8 +10700,8 @@
     "text": "Máximo de eventos retenidos"
   },
   "audit.maxEvents|description": {
-    "en": "d445bf950215444f",
-    "text": "Cuántos eventos de auditoría conserva /admin/audit antes de descartar los más antiguos. Lo descartado se CUENTA y se muestra, para que un registro truncado diga que se truncó en lugar de dar a entender que el límite es todo lo que hubo. Bajarlo surte efecto en el siguiente evento y descarta el exceso de inmediato."
+    "en": "b782ff490e6009af",
+    "text": "Cuántos eventos de auditoría conserva /admin/audit antes de descartar los más antiguos. Lo descartado se CUENTA y se muestra, de modo que un registro truncado dice que lo está en lugar de dar a entender que el límite es todo lo que hubo. Reducirlo surte efecto en el siguiente evento para lo que muestra la página. Cuando el registro se guarda en una base de datos, la retención elimina el exceso, pero el almacén conserva al menos los 1000 eventos más recientes y todos los eventos de los últimos treinta días en cada dominio."
   },
   "audit.protocolCalls|label": {
     "en": "2651b3c5c2096687",

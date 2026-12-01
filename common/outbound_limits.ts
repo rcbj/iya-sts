@@ -169,11 +169,6 @@ let waitingNoted = false;
 
 class OutboundLimits {
   /**
-   * The connection caps, from the settings.
-   *
-   * @returns `{ perHost, total }`
-   */
-  /**
    * A setting or argument read as a number, the fallback only where it is
    * not one.
    *
@@ -189,6 +184,11 @@ class OutboundLimits {
       !Number.isFinite(n) ? fallback : n;
   }
 
+  /**
+   * The connection caps, from the settings.
+   *
+   * @returns `{ perHost, total }`
+   */
   static caps(): { perHost: number; total: number } {
     log.debug("Entering OutboundLimits.caps().");
     // Read as given, with the default only for a value that is not a

@@ -68,7 +68,9 @@ run time.
 > `(redacted)` the value of every URL parameter that carries a credential —
 > `code`, `id_token_hint`, `id_token`, `access_token`, `refresh_token`, `token`,
 > `assertion`, `client_assertion`, `client_secret`, `password`, `credential`,
-> `vp_token`, `response`, `SAMLResponse`, `SAMLart` and `wresult` — in a
+> `vp_token`, `response`, `SAMLResponse`, `SAMLart`, `wresult`, `otp` and `h`
+> (YK-VAL), `pre-authorized_code`, `tx_code`, `subject_token`, `actor_token`,
+> `device_code`, `code_verifier` and `logout_token` — in a
 > request's path and query, and in the query and fragment of the `Location`,
 > `Content-Location` and `Referer` headers, keeping the rest of the URL. In both
 > modes the sign-in capabilities (`authn`, `mfa`, `state`, `response_code`,
