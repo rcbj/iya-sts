@@ -491,6 +491,18 @@
     "en": "636b38aec05ad6d5",
     "text": "जो क्लाइंट कोई ग्रांट प्रकार घोषित नहीं करता, वह केवल authorization_code और refresh_token उपयोग कर सकता है, जब तक oauth2.allowUndeclaredGrants चालू न हो (STS-OAUTH-0598)।"
   },
+  "mode.requirements.derived-response-modes.what": {
+    "en": "28762a0ce63cc55a",
+    "text": "जो क्लाइंट कोई रिस्पॉन्स मोड सूचीबद्ध नहीं करता वह केवल वही उपयोग करता है जिनकी उसके रिस्पॉन्स प्रकारों को ज़रूरत है"
+  },
+  "mode.requirements.derived-response-modes.development": {
+    "en": "714c8359e14d5dc1",
+    "text": "जिस क्लाइंट का oauthResponseMode कुछ सूचीबद्ध नहीं करता वह सर्वर द्वारा दिया गया कोई भी रिस्पॉन्स मोड उपयोग कर सकता है।"
+  },
+  "mode.requirements.derived-response-modes.product": {
+    "en": "b09a04fbf9716182",
+    "text": "जिस क्लाइंट का oauthResponseMode कुछ सूचीबद्ध नहीं करता वह ऑथराइज़ेशन एंडपॉइंट पर उन मोड तक सीमित रहता है जो उसके रिस्पॉन्स प्रकारों से व्युत्पन्न होते हैं (कोई घोषित न हो तो code), जैसे किसी नए क्लाइंट की सूची लिखी जाती है, जब तक oauth2.emptyResponseModesMeanAny चालू न हो (STS-OAUTH-1016)। संग्रहीत कुछ नहीं बदलता।"
+  },
   "mode.requirements.no-default-admin-name.what": {
     "en": "be402fb23aecd2d4",
     "text": "कोई खाता डिफ़ॉल्ट व्यवस्थापक नाम नहीं रखता"
@@ -1330,6 +1342,18 @@
   "mode.requirements.admin-compliant-device.product": {
     "en": "b0228891759cb8fd",
     "text": "चालू (devices.requireCompliantDeviceForAdmin=auto): जारी नीति का device-required-admin नियम टोकन एंडपॉइंट पर हर कंसोल टोकन और किसी व्यक्ति के हर admin:* टोकन को अस्वीकार करता है जो उसके अपने अनुपालक पंजीकृत डिवाइस से नहीं आया (STS-DEVICE-0054)। यह प्रति विश्वास क्षेत्र तब सक्रिय होता है जब पहली बार किसी कंसोल व्यवस्थापक को अनुपालक डिवाइस से ऐसा टोकन मिलता है, और तब तक हर व्यवस्थापक को प्रवेश मिलता है, इसलिए बिना अनुपालक डिवाइस वाला इंस्टॉल कभी लॉक आउट नहीं होता; एक बार सक्रिय होने पर यह सक्रिय रहता है, और एक प्रोग्राम (परिनियोजन का प्रबंधन क्रेडेंशियल) वापसी का रास्ता है। निर्देशिका > डिवाइस बताता है कि यह विश्वास क्षेत्र सक्रिय है या नहीं।"
+  },
+  "mode.requirements.authorization-change-revocation.what": {
+    "en": "1204ab2eedd505e1",
+    "text": "कोई भूमिका, सदस्यता या अनुमति हटाना उसे धारण करने वाले बकाया टोकन निरस्त करता है"
+  },
+  "mode.requirements.authorization-change-revocation.development": {
+    "en": "bedf91dcc090bfdd",
+    "text": "बंद (oauth2.revokeOnAuthorizationChange=auto): टोकन समाप्त होने तक वही रखता है जिसके साथ वह जारी हुआ था, और CAEP token-claims-change एकमात्र प्रतिक्रिया है। यहाँ निरस्त करने के लिए oauth2.revokeOnAuthorizationChange=on सेट करें।"
+  },
+  "mode.requirements.authorization-change-revocation.product": {
+    "en": "4615537a934343b9",
+    "text": "चालू (oauth2.revokeOnAuthorizationChange=auto): किसी व्यक्ति से हटाई गई भूमिका या भूमिका सदस्यता, समूह छोड़ने वाला व्यक्ति, निरस्त की गई प्रत्यायोजित अनुमति, अपने संसाधन से हटाई गई अनुमति या हटाया गया अनुमत स्कोप प्रभावित एक्सेस और रिफ़्रेश टोकन तुरंत निरस्त करता है, जो टोकन रजिस्टर के इंडेक्स से ढूँढे जाते हैं, इसलिए इंट्रोस्पेक्शन, रिफ़्रेश ग्रांट और इस सेवा के अपने संसाधन सर्वर उन्हें अस्वीकार करते हैं। कोई JWT एक्सेस टोकन जिसे तीसरा पक्ष केवल उसके हस्ताक्षर से सत्यापित करता है, उस तक नहीं पहुँचा जाता; CAEP संकेत अब भी भेजा जाता है।"
   },
   "mode.requirements.ocsp-stapling.what": {
     "en": "f035976359152279",

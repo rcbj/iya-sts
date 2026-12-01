@@ -118,6 +118,7 @@
   "title.ssf-transmitters": "Signaler från partner",
   "title.tls-connection": "TLS-anslutning",
   "title.csp-reports": "CSP-rapporter",
+  "title.account-review": "Kontogranskning",
   "title.pki-trust": "PKI-förtroende",
   "title.tls-trust": "Förtroendelager för klientcertifikat",
   "title.token-lifetimes": "Tokenlivslängder",

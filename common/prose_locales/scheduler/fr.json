@@ -1,4 +1,20 @@
 {
+  "sched.jobs.account.delete-dormant.title": {
+    "en": "42ea88cdcdb6e055",
+    "text": "Comptes inactifs et désactivés supprimés"
+  },
+  "sched.jobs.account.delete-dormant.describe": {
+    "en": "dd56e9d893146c21",
+    "text": "Inactive sauf si account.deleteDormantAfterDays est supérieur à 0 (0 par défaut). Supprime chaque compte listé comme inactif ou désactivé resté listé ce nombre de jours de plus, par la suppression de l’administrateur en nommant le sujet attendu, jamais un compte de service ni une personne détenant une session ou un jeton, ni un administrateur, une personne provisionnée par SCIM ou fédérée sauf si account.deleteIncludes les nomme, et audite l’exécution. Ne lit que les lignes de l’index d’examen, jamais l’annuaire."
+  },
+  "sched.jobs.account.review-backfill.title": {
+    "en": "3c849ac348ae333b",
+    "text": "Examen des comptes : personnes antérieures à 1.2.0"
+  },
+  "sched.jobs.account.review-backfill.describe": {
+    "en": "2acb305e7f910b58",
+    "text": "Enregistre les personnes qui existaient avant l’index d’examen des comptes, une tranche par exécution dans l’ordre des clés, à leur dernière connexion multifacteur ou à leur création, pour que les listes des inactifs et des désactivés puissent les nommer, et réessaie toute écriture d’index qui a échoué. Ne fait plus rien une fois chaque personne lue."
+  },
   "sched.jobs.admin.dual-control.title": {
     "en": "4a848357fc83f6c6",
     "text": "Expiration des approbations à deux personnes"
@@ -183,6 +199,14 @@
     "en": "bbcb6fbdb123f2c7",
     "text": "Réécrit le registre des jetons matériels et les inventaires OATH et YubiKey OTP à partir des jetons des entrées des personnes, qui font foi : à lancer à la main après une restauration ou quand un index contredit une entrée."
   },
+  "sched.jobs.identity-assurance.evidence-retention.title": {
+    "en": "001f9c55779b5729",
+    "text": "Conservation des preuves de vérification d’identité"
+  },
+  "sched.jobs.identity-assurance.evidence-retention.describe": {
+    "en": "a3f4501f7515c6ab",
+    "text": "Supprime les preuves (numéros de document, émetteurs, numéros de série, détails d’un enregistrement ou d’un garant) de chaque vérification d’identité plus ancienne que oauth2.idaEvidenceRetentionDays, en conservant son cadre de confiance, son niveau d’assurance, son heure, son processus et les claims vérifiés, et audite chaque personne. Ne lit que les lignes dues de l’index des preuves, jamais l’annuaire, sauf une tranche de détenteurs de vérifications par exécution tant que celles enregistrées avant l’index n’ont pas été classées."
+  },
   "sched.jobs.keys.credential-signer-rotate.title": {
     "en": "1b6cffa22d5fa379",
     "text": "Rotation du signataire d’attestations"
@@ -310,6 +334,14 @@
   "sched.jobs.mail.deliver.describe": {
     "en": "b1ea77995ea52a10",
     "text": "Envoie chaque message en file d’attente qui est échu — une nouvelle tentative dont le délai d’attente est écoulé, un bail expiré, une ligne restaurée après un redémarrage —, place en lettres mortes tout message encore en attente au-delà de mail.retentionS, et supprime les lignes terminées au-delà de ce délai."
+  },
+  "sched.jobs.oauth2.authorization-revocation.title": {
+    "en": "8e2a25c83653ab20",
+    "text": "Révocation des jetons après un changement d'autorisation"
+  },
+  "sched.jobs.oauth2.authorization-revocation.describe": {
+    "en": "697ea46953681d4a",
+    "text": "Révoque les jetons en cours des personnes et des clients à qui un changement d'autorisation important a retiré quelque chose, une tranche à la fois, après que l'écriture a révoqué elle-même la première tranche (oauth2.revokeOnAuthorizationChange). Chaque tranche est réclamée et le curseur déplacé par comparaison et échange, de sorte qu'un changement qu'un nœud n'a pas terminé l'est par l'exécution suivante sur n'importe quel nœud. Désactivé dans un domaine où rien n'attend."
   },
   "sched.jobs.oauth2.backchannel-logout-sweep.title": {
     "en": "4cbeb4551a77fd01",

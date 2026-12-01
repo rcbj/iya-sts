@@ -1,4 +1,20 @@
 {
+  "sched.jobs.account.delete-dormant.title": {
+    "en": "42ea88cdcdb6e055",
+    "text": "已删除的休眠和停用帐户"
+  },
+  "sched.jobs.account.delete-dormant.describe": {
+    "en": "dd56e9d893146c21",
+    "text": "除非 account.deleteDormantAfterDays 大于 0（默认为 0），否则关闭。删除每个被列为休眠或停用且又在列表上停留了这么多天的帐户，通过管理员自己的删除并指明其预期的主体，从不删除服务帐户或持有会话或令牌的人员，也不删除管理员、由 SCIM 预配或联合的人员（除非 account.deleteIncludes 指明），并审计本次运行。只读取复核索引的行，从不读取目录。"
+  },
+  "sched.jobs.account.review-backfill.title": {
+    "en": "3c849ac348ae333b",
+    "text": "帐户复核：1.2.0 之前的人员"
+  },
+  "sched.jobs.account.review-backfill.describe": {
+    "en": "2acb305e7f910b58",
+    "text": "按键顺序每次运行处理一部分，记录在帐户复核索引之前就已存在的人员，以其最后一次多因素登录或创建时间为准，使休眠和停用列表能够列出他们，并重试任何失败的索引写入。读完每个人后不再执行任何操作。"
+  },
   "sched.jobs.admin.dual-control.title": {
     "en": "4a848357fc83f6c6",
     "text": "双人审批的过期"
@@ -183,6 +199,14 @@
     "en": "bbcb6fbdb123f2c7",
     "text": "根据人员条目上的令牌（它们是主数据）重写硬件令牌登记簿以及 OATH 和 YubiKey OTP 清单：在恢复之后或某个索引与条目不一致时手动运行。"
   },
+  "sched.jobs.identity-assurance.evidence-retention.title": {
+    "en": "001f9c55779b5729",
+    "text": "身份验证证据保留"
+  },
+  "sched.jobs.identity-assurance.evidence-retention.describe": {
+    "en": "a3f4501f7515c6ab",
+    "text": "从每条早于 oauth2.idaEvidenceRetentionDays 的身份验证中删除证据（文件编号、签发者、序列号、记录或担保人的详细信息），保留其信任框架、保证级别、时间、过程和已验证的声明，并审计每个人。只读取证据索引中到期的行，从不读取目录，但在索引之前记录的验证归档完成之前，每次运行会读取一部分持有人。"
+  },
   "sched.jobs.keys.credential-signer-rotate.title": {
     "en": "1b6cffa22d5fa379",
     "text": "凭证签名者轮换"
@@ -310,6 +334,14 @@
   "sched.jobs.mail.deliver.describe": {
     "en": "b1ea77995ea52a10",
     "text": "发送所有到期的排队邮件——退避时间已过的重试、已失效的租约、重启后恢复的行——将超过 mail.retentionS 仍未完成的邮件转入死信，并移除超过该时间的已完成行。"
+  },
+  "sched.jobs.oauth2.authorization-revocation.title": {
+    "en": "8e2a25c83653ab20",
+    "text": "授权变更后的令牌吊销"
+  },
+  "sched.jobs.oauth2.authorization-revocation.describe": {
+    "en": "697ea46953681d4a",
+    "text": "在写入本身已吊销第一批之后，逐批吊销被一次大规模授权变更拿走某项内容的人员和客户端的未过期令牌（oauth2.revokeOnAuthorizationChange）。每一批先被认领，游标以比较并交换的方式移动，因此某个节点未完成的变更会由任意节点上的下一次运行完成。在没有待处理内容的领域中关闭。"
   },
   "sched.jobs.oauth2.backchannel-logout-sweep.title": {
     "en": "4cbeb4551a77fd01",

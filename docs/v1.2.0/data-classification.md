@@ -71,7 +71,7 @@ An app password or recovery code is shown once.
 | Encryption | Sealed. `stsIdaVerification` is sealed under the home cell's key where there is one. A risk assessment's address is sealed, and also kept as its /24 or /48 network. |
 | Integrity | Authenticated encryption. |
 | Transit | TLS. |
-| Retention | Identity verification evidence stays until the entry is deleted. Risk data follows `risk.assessmentRetentionDays` (90), `risk.historyRetentionDays` (180) and `risk.failureRetentionDays` (30). |
+| Retention | Identity verification evidence is removed `oauth2.idaEvidenceRetentionDays` (730) after the verification's time by a daily job; the record keeps its trust framework, level, time, process and verified claims, and says when the evidence went. 0 keeps it until the entry is deleted. See [Retention](#retention). Risk data follows `risk.assessmentRetentionDays` (90), `risk.historyRetentionDays` (180) and `risk.failureRetentionDays` (30). |
 | Logging | Never in the audit log. |
 | Access | `stsIdaVerification` is withheld from every LDAP read. |
 | Database encryption | Application-level sealing. |
@@ -84,7 +84,7 @@ An app password or recovery code is shown once.
 | Encryption | On PostgreSQL every entry's attributes are sealed as one blob. The DN and the attribute names stay readable, and lookup values are stored as keyed digests. |
 | Integrity | Authenticated encryption in the store. Signatures in a token or assertion. |
 | Transit | TLS. Encrypting a token is optional per client; see below. |
-| Retention | Until the entry is deleted. Sign-in history follows `audit.authenticationHistoryDays` on the portal and the audit log's own cap. |
+| Retention | Until the entry is deleted. Dormant and disabled accounts are listed for review (`account.dormantAfterDays`, 365; `account.disabledReviewAfterDays`, 90) and deleted only where `account.deleteDormantAfterDays` is set; see [Retention](#retention). Sign-in history follows `audit.authenticationHistoryDays` on the portal and the audit log's own cap. |
 | Logging | Named in the audit log only as far as needed: an actor, a target, a DN. A modify names the attributes changed and never their values. |
 | Access | A person reads their own entry. Another person's entry is not readable over LDAP by default. See [Field-level access](field-access.md). |
 | Database encryption | Sealing of the entry. Use storage-level encryption underneath. |
@@ -106,6 +106,55 @@ An app password or recovery code is shown once.
 
 No confidentiality requirement. Key documents are served with
 `Cache-Control: no-store` so that a client never holds a stale key.
+
+## Retention
+
+Each class's retention is enforced by the service, not left to an operator's
+script (ASVS 5.0.0 14.2.7).
+
+**Identity-verification evidence expires.** The evidence on a person's
+identity verifications (document numbers, an issuer and a serial, the details
+of a record or a voucher) is removed `oauth2.idaEvidenceRetentionDays` after
+the verification's `time`: 730 days by default, set per realm on Protocols →
+OAuth 2.0 / OIDC, 0 to keep it. A daily job,
+`identity-assurance.evidence-retention`, does it. What stays is what a released
+claim stands on: the trust framework, the assurance level, the time, the
+verification process and the claims with the values that were verified.
+OpenID Connect for Identity Assurance makes `evidence` optional on a
+verification, so the record is still a whole one, and the person's identity
+assurance level and their ordinary `verified_claims` do not change. A request
+that asks for evidence is no longer satisfied by that record and its element is
+omitted, as the specification says. Each record carries `evidenceRemoved` with
+the time, and each person is audited
+(`identity-assurance.evidence-expired`, naming the records, never a value),
+with one row per run (`identity-assurance.evidence-retention`). The job reads
+an index of when each person's oldest evidence was verified, never the whole
+directory.
+
+**Dormant and disabled accounts are flagged, not deleted.** Directory →
+Account review (and `GET /admin-api/account-review`) lists, a page at a time,
+the people who have not been active for `account.dormantAfterDays` (365) and
+the accounts disabled for more than `account.disabledReviewAfterDays` (90).
+Active means a sign-in, a refresh token redeemed, a sign-on session used
+again, a GNAP grant continued or a Kerberos ticket renewed, so somebody using
+only a mobile app's refresh token is not dormant. The
+service records each person's last activity from 1.2.0; a person not seen since
+is counted from their last multi-factor sign-in or their creation, and the list
+says which. An optional daily job, `account.delete-dormant`, is off until
+`account.deleteDormantAfterDays` is set above 0; then it deletes an account
+that has stayed listed that many days more, through the same delete an
+administrator uses and only if the name still belongs to the person who was
+listed. It never deletes a service account, anybody still holding a sign-on
+session or a token, the bootstrap administrator or the last holder of a
+console role, and it leaves console administrators and people a SCIM client or
+a federation partner provisioned listed but not deleted unless
+`account.deleteIncludes` names them. A person whose entry cannot be read at
+that moment is skipped and asked again the next day. Two SCIM cases are not
+recognised as SCIM: a person moved to another cell, and a person created by
+hand whom a SCIM client manages later. A realm with such people leaves the
+delete off. Time before the service began recording
+activity is not counted, so an upgrade never makes anybody due for deletion.
+With the defaults nothing about people is deleted automatically.
 
 ## Masked in the user interface
 

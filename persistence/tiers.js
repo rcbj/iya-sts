@@ -475,6 +475,10 @@ const CELL_MINTED = [
   // When each certificate a person holds expires, and which reminder steps
   // they were told at (#2247): somebody's, beside their entry in this cell.
   'credential_expiry.due',
+  // When a person's oldest identity-verification evidence was verified,
+  // and when they last signed in or were disabled (ASVS 5.0.0 14.2.7):
+  // somebody's, beside their entry in this cell.
+  'identity_assurance.evidenceDue', 'account_review.activity',
   'gnap.approvers', 'gnap.continuations', 'gnap.grants', 'gnap.instances',
   'gnap.interactions', 'gnap.manageHandles', 'gnap.manageValues',
   'gnap.movedGrants', 'gnap_monitor.counters', 'gnap.spend', 'gnap.tokens',
@@ -504,6 +508,9 @@ const CELL_MINTED = [
   'oauth2.opaqueAccessTokens',
   'oauth2.grantIssued', 'oauth2.grants', 'oauth2_monitor.counters',
   'oauth2.pushedRequests', 'oauth2.redeemedCodes', 'oauth2.tenantCommandRuns',
+  // The rest of a large authorization change's revocations (ASVS 5.0.0
+  // 8.3.2): names this cell's people and clients, whose tokens are here.
+  'oauth2.authorizationRevocations', 'oauth2.authorizationRevocationChunks',
   'oidc_rp.flows',
   // When a person was first asked a post-login activity, until when they put
   // it off, and when they did it (#1096): somebody's, minted at their sign-in.

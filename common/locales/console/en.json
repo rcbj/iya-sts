@@ -123,6 +123,7 @@
   "nav.tls": "TLS / mutual TLS",
   "nav.tls-connection": "TLS connection",
   "nav.csp-reports": "CSP reports",
+  "nav.account-review": "Account review",
   "nav.pki-trust": "PKI trust",
   "nav.tls-trust": "Client-certificate truststore",
   "nav.users": "Users",

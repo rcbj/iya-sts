@@ -1719,6 +1719,11 @@ const ACTIONS = [
     label: 'An OpenID Provider tenant command was carried out' },
   { action: 'oauth2.grant-revoked', category: 'protocol',
     label: 'A Grant Management grant was revoked' },
+  // ASVS 5.0.0 8.3.2: one row per change, with the count of tokens revoked
+  // (oauth-oidc/authorization_revocation.ts).
+  { action: 'oauth2.authorization-change-revoked', category: 'admin',
+    label: 'Tokens carrying an authorization that was taken away were ' +
+           'revoked' },
   { action: 'oauth2.par.withdraw', category: 'admin',
     label: 'A pushed authorization request was withdrawn' },
   { action: 'password.set', category: 'authentication',
@@ -2106,6 +2111,16 @@ const ACTIONS = [
     label: 'A person\'s account was disabled' },
   { action: 'account.enable', category: 'directory',
     label: 'A person\'s account was enabled' },
+  // common/account_review.ts (ASVS 5.0.0 14.2.7): the optional delete job's
+  // run; each account it deletes is its own `user.delete` row.
+  { action: 'account.dormant-delete', category: 'directory',
+    label: 'Dormant and disabled accounts were deleted by the optional job' },
+  // common/ida_evidence_retention.ts (ASVS 5.0.0 14.2.7)
+  { action: 'identity-assurance.evidence-expired', category: 'directory',
+    label: 'A person\'s identity-verification evidence was removed after ' +
+           'its retention' },
+  { action: 'identity-assurance.evidence-retention', category: 'directory',
+    label: 'The identity-verification evidence retention job ran' },
   // common/cert_enrollment.ts, whose site names `configuration`, which is
   // not a category.
   { action: 'enrollment.hostname.add', category: 'admin',

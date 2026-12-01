@@ -12755,6 +12755,14 @@ function announceScopeRemoval(identifier, record, attribute, value) {
   };
   let match = null;
   let removed = '';
+  // THE SAME REMOVAL, AS THE TOKEN RECORDS IT REVOKES (ASVS 5.0.0 8.3.2):
+  // the clients whose tokens may carry it and what they carry, for
+  // `oauth-oidc/authorization_revocation.ts`, which reads each client's
+  // `cs:<client> <scope value>` index rows for exactly that — never every
+  // token the client was issued. Plain JSON, because a large change keeps
+  // it in a pending row.
+  let clients = [];
+  let carried = null;
   try {
     if (attribute === 'oauthDelegatedPermission') {
       const enforced = !mode.honoursUngrantedPermissions() ||
@@ -12767,6 +12775,9 @@ function announceScopeRemoval(identifier, record, attribute, value) {
                  token.client_id === identifier &&
                  audiences(token, defined.baseUri) && has(token.scope, removed);
         };
+        clients = [identifier];
+        carried = { scopes: [removed, String(value)],
+                    audience: defined.baseUri };
       }
     } else if (attribute === 'oauthPermission') {
       const base = permissionBaseOf((record.fields || {})
@@ -12777,6 +12788,13 @@ function announceScopeRemoval(identifier, record, attribute, value) {
           return token.claimSet === 'access_token' &&
                  audiences(token, base) && has(token.scope, removed);
         };
+        const id = permissionIdOf(base, removed);
+        const kept = listing();
+        clients = kept ? (kept.byDelegatedPermission.get(id) || [])
+          .map(function (item) {
+            return String(item.record.identifier || '');
+          }).filter(Boolean) : [];
+        carried = { scopes: [removed, id], audience: base };
       }
     } else if (attribute === 'oauthAllowedScope') {
       const judged = require('./scope_policy').judge(value, identifier);
@@ -12786,11 +12804,20 @@ function announceScopeRemoval(identifier, record, attribute, value) {
           return token.claimSet === 'access_token' &&
                  token.client_id === identifier && has(token.scope, removed);
         };
+        clients = [identifier];
+        carried = { scopes: [removed] };
       }
     }
     if (!match) {
       log.debug("Leaving announceScopeRemoval(). No issued claim moved.");
       return;
+    }
+    if (carried && clients.length) {
+      require('../oauth-oidc/authorization_revocation').clientTokensNarrowed({
+        clients: clients, carried: carried,
+        change: attribute + ' remove', target: String(identifier),
+        why: '"' + removed + '" is no longer granted through ' + attribute +
+             ' on "' + identifier + '"' });
     }
     require('../ssf/account_signals').claimsFanOut({
       protocol: 'Applications', initiatingEntity: 'admin', match: match,
@@ -15437,8 +15464,9 @@ function fieldsWithDescription(fields, record) {
 // ---------------------------------------------------------------------------
 // THE RESPONSE MODES A CLIENT MAY ASK FOR (#2247, ASVS 5.0.0 10.4.12), held
 // by the authorization endpoint in every mode beside the server's own
-// `response_modes_supported`. An EMPTY list restricts nothing, the rule of
-// `oauthResponseType`, so no client that exists today is changed by it.
+// `response_modes_supported`. This answers the STORED list: an EMPTY one is
+// null here, and what it stands for is the endpoint's question — in product
+// the derivation (derivedResponseModesOf(), below), in development any mode.
 // Read by stored name: this module is the application register's codec.
 // ---------------------------------------------------------------------------
 /**
@@ -15595,6 +15623,104 @@ function followDerivedResponseModes(record, typesBefore) {
   log.debug("Leaving followDerivedResponseModes(). " +
             (after.join(' ') || "Cleared") + ".");
   return true;
+}
+
+// ---------------------------------------------------------------------------
+// AN EMPTY LIST, DERIVED AT REQUEST TIME (rcbj's decision on ASVS 5.0.0
+// 10.4.12, 2026-11-30: "Derive at request time"). Where `mode.js`'s
+// derivesEmptyResponseModes() says so — product, unless
+// `oauth2.emptyResponseModesMeanAny` is on — a client whose
+// `oauthResponseMode` lists nothing is held at the authorization endpoint
+// (and PAR, which vets the same request) to what responseModesFor() would
+// have written for it: the derivation of its declared response types.
+// NOTHING STORED CHANGES — the list stays empty, and writing one is still
+// the administrator's. A client that declares NO response type is given RFC
+// 7591 section 2's default, `code`, as registration defaults it
+// (grantsAndResponseTypesOf()) and as the endpoint already holds it in
+// product (#1479, narrowsUndeclaredGrants()) — and from `code` alone even
+// where that check would let it ask for the implicit types (rcbj on #2374:
+// the restriction wins). A client nobody knows
+// is not held here: the endpoint's earlier checks decide it.
+//
+// NO CLIENT IS AN EXCEPTION HERE (rcbj on #2374). The three static surfaces
+// sign in with `code` and ask for `fragment` (#1454), which `code`'s
+// derivation does not hold; an entry of theirs seeded before its list
+// existed is given the list at start instead
+// (fillStaticSurfaceResponseModes(), run by the seed before anything
+// binds), so this reading never meets one with an empty list.
+// ---------------------------------------------------------------------------
+/**
+ * Returns the response modes an EMPTY `oauthResponseMode` list stands for,
+ * derived from the client's declared response types (RFC 7591's `code`
+ * where it declares none).
+ *
+ * @param clientId - the client id
+ * @returns the derived modes, or null when the client is unknown
+ */
+function derivedResponseModesOf(clientId) {
+  log.debug("Entering derivedResponseModesOf().");
+  const loaded = load(String(clientId || ''));
+  if (!loaded.known) {
+    log.debug("Leaving derivedResponseModesOf(). Not known.");
+    return null;
+  }
+  const modes = responseModesForFields(loaded.record.fields || {});
+  log.debug("Leaving derivedResponseModesOf(). " + modes.join(' ') + ".");
+  return modes;
+}
+
+/**
+ * Says what an application's EMPTY `oauthResponseMode` stands for, for the
+ * console's OAuth block and `/admin-api`'s application view: null where the
+ * list names any mode; otherwise whether this realm derives it
+ * (mode.derivesEmptyResponseModes()) and, if so, the modes.
+ *
+ * @param fields - the application's stored fields
+ * @returns null, or `{ derived, modes }`
+ */
+function emptyResponseModesOf(fields) {
+  log.debug("Entering emptyResponseModesOf().");
+  const held = valuesOf((fields || {}).oauthResponseMode)
+    .map(function (one) {
+      return String(one).trim();
+    })
+    .filter(Boolean);
+  if (held.length) {
+    log.debug("Leaving emptyResponseModesOf(). A list is held.");
+    return null;
+  }
+  const derived = !!mode.derivesEmptyResponseModes();
+  log.debug("Leaving emptyResponseModesOf(). derived=" + derived + ".");
+  return { derived: derived,
+           modes: derived ? responseModesForFields(fields || {}) : [] };
+}
+
+/**
+ * Returns the response modes an empty `oauthResponseMode` stands for, from
+ * an application's stored fields (derivedResponseModesOf()'s reading, for a
+ * view that already holds the entry).
+ *
+ * @param fields - the application's stored fields
+ * @returns the derived modes
+ */
+function responseModesForFields(fields) {
+  log.debug("Entering responseModesForFields().");
+  const declared = valuesOf((fields || {}).oauthResponseType)
+    .map(canonicalResponseType).filter(Boolean);
+  let types = declared;
+  if (!types.length) {
+    // RFC 7591's default, `code`, ONLY (rcbj on #2374, 2026-11-30: properly
+    // restricted) — even where #1479's check lets such a client ask for the
+    // implicit types (the `implicit` grant declared, or
+    // `oauth2.allowUndeclaredGrants` on). The restriction wins: such a
+    // client asking for a fragment is refused here, and an operator declares
+    // its response types or an explicit list, or turns on
+    // `oauth2.emptyResponseModesMeanAny`.
+    types = ['code'];
+  }
+  const modes = responseModesFor(types);
+  log.debug("Leaving responseModesForFields(). " + modes.length + ".");
+  return modes;
 }
 
 /**
@@ -15871,6 +15997,10 @@ function buildListing(backing) {
     byDecryptionKey: new Map(),
     byPermission: new Map(),
     byPermissionBase: new Map(),
+    // ASVS 5.0.0 8.3.2: the clients HOLDING each delegated permission, so a
+    // permission removed from its resource finds the clients whose tokens
+    // carry it without a walk of the listing.
+    byDelegatedPermission: new Map(),
     // #1235: the applications naming each policy, by reference attribute
     // and the name lower-case — what refuses a policy's delete and lists
     // its applications, without a walk of the listing per question.
@@ -15915,6 +16045,9 @@ function buildListing(backing) {
     if (base) {
       indexInto(listing.byPermissionBase, base, item);
     }
+    valuesOf(fields.oauthDelegatedPermission).forEach(function (value) {
+      indexInto(listing.byDelegatedPermission, String(value), item);
+    });
     POLICY_REFERENCES.forEach(function (attribute) {
       const named = String(valuesOf(fields[attribute])[0] || '').trim()
         .toLowerCase();
@@ -18126,6 +18259,10 @@ function debuggerBaseUrl() {
 // entry seeded before this keeps the empty list it was seeded with.
 const STATIC_SURFACE_RESPONSE_MODES = Object.freeze(['query', 'fragment',
   'jwt', 'query.jwt']);
+// The clients seeded with them; an entry of theirs seeded before the list
+// existed is given it at start (fillStaticSurfaceResponseModes()).
+const STATIC_SURFACE_CLIENT_IDS = Object.freeze(['sts-admin-console',
+  'sts-user-portal', 'sts-report']);
 
 function debuggerApplications() {
   log.debug("Entering debuggerApplications().");
@@ -19164,6 +19301,84 @@ function fillRetiredClientFlags() {
   return wrote;
 }
 
+// THE RESPONSE MODES THE THREE STATIC SURFACES ASK FOR, WRITTEN ONCE INTO
+// AN ENTRY SEEDED BEFORE THEY WERE (rcbj on #2374, ASVS 5.0.0 10.4.12). The
+// console, the portal and the reports application are seeded with
+// STATIC_SURFACE_RESPONSE_MODES since #2340, and an entry seeded before
+// that holds an EMPTY `oauthResponseMode` — which product mode now derives
+// at request time from `code`, a list with no `fragment`, the mode their
+// runtime asks for (#1454). Unfilled, every administrator of a product
+// deployment would be locked out of the console on its first start after
+// the upgrade. So an EMPTY list is given the seeded one here; a list with
+// anything in it is an administrator's choice and is never touched.
+//
+// WHEN, AND WHY THAT IS SOON ENOUGH: this runs inside
+// seedInternalApplications() — AHEAD of its `applications.seedInternal`
+// return, because a deployment that turned seeding off after an older seed
+// still holds these three entries with an empty list, and would otherwise
+// be refused 1016 at every console, portal and reports sign-in — which `ldap_server.js` calls at load, every
+// realm's builder calls when a realm is made, and
+// `service_state.ts`'s reseedAfterRestore() calls in every realm once the
+// store has restored the directory — a step of the start chain, after
+// coordination and before the signing keys settle, and so before the front
+// process binds any listener and before a request worker answers (each
+// worker runs the same chain). No sign-in can reach the request check
+// first.
+//
+// SEVERAL NODES AT ONCE: the write is conditional on the list being empty
+// and writes the same value wherever it runs, so two nodes filling one
+// entry write the same list, and a second run finds it filled and writes
+// nothing. Quiet, audited and logged as the other fills are.
+function fillStaticSurfaceResponseModes() {
+  log.debug("Entering fillStaticSurfaceResponseModes().");
+  let wrote = 0;
+  STATIC_SURFACE_CLIENT_IDS.forEach(function (identifier) {
+    const loaded = load(identifier);
+    if (!loaded.known) {
+      return;
+    }
+    const record = loaded.record;
+    const held = valuesOf(record.fields.oauthResponseMode)
+      .map(function (one) {
+        return String(one).trim();
+      })
+      .filter(Boolean);
+    if (held.length) {
+      return;
+    }
+    const modes = STATIC_SURFACE_RESPONSE_MODES.slice(0);
+    delete record.fields.oauthResponseMode;
+    // The start wrote this, as it wrote the entry: an entry seeded before
+    // `appRegisteredBy` existed is marked as the seed's; one somebody else
+    // registered keeps its mark.
+    if (!valuesOf(record.fields.appRegisteredBy).length) {
+      setField(record, 'appRegisteredBy', 'startup');
+    }
+    if (!setField(record, 'oauthResponseMode', modes) ||
+        !save(record, { quiet: true })) {
+      log.warn(errorCodes.tag('STS-REG-0020') +
+               'applications: "' + identifier + '" was not given the ' +
+               'response modes ' + modes.join(', ') + ' — the directory ' +
+               'would not take the write. In product mode its empty list ' +
+               'is derived from code, which holds no fragment, so its ' +
+               'sign-in is refused (STS-OAUTH-1016) until it holds them.');
+      return;
+    }
+    audit.audit({
+      action: 'application.update', actor: '', protocol: 'internal',
+      channel: 'internal', target: identifier,
+      summary: 'Application "' + identifier + '" was given the response ' +
+               'modes ' + modes.join(', ') + ' this release seeds it with',
+      detail: { identifier: identifier, attribute: 'oauthResponseMode',
+                added: modes.join(', '), seeded: true }
+    });
+    wrote++;
+  });
+  log.debug("Leaving fillStaticSurfaceResponseModes(). " + wrote +
+            " written.");
+  return wrote;
+}
+
 function fillApiPermissions() {
   log.debug("Entering fillApiPermissions().");
   let wrote = 0;
@@ -19281,6 +19496,12 @@ function seedInternalApplications(options) {
   log.debug("Entering seedInternalApplications(). scope=" +
             String((options || {}).scope || 'default'));
   if (!config.value('applications.seedInternal')) {
+    // #2374: the static surfaces' empty response-mode lists are filled even
+    // with seeding off — an entry an older seed wrote is still here, and in
+    // product an empty list would refuse its sign-in (STS-OAUTH-1016).
+    if (store()) {
+      fillStaticSurfaceResponseModes();
+    }
     log.info('applications: the console and the management API were not ' +
              'seeded as applications; applications.seedInternal is off.');
     log.debug("Leaving seedInternalApplications(). The setting is off.");
@@ -19326,6 +19547,9 @@ function seedInternalApplications(options) {
   // #1827's follow-up, phase 4: a flag this release no longer seeds a
   // client with, where an earlier build set it.
   fillRetiredClientFlags();
+  // #2374: the static surfaces' response modes, where an entry seeded
+  // before them holds none (ASVS 5.0.0 10.4.12).
+  fillStaticSurfaceResponseModes();
   log.info('applications: ' + made + ' of this service\'s own ' + rows.length +
            ' application(s) were seeded' +
            (wanted === 'default' ? '' : ' into this realm') +
@@ -19802,6 +20026,11 @@ module.exports = {
   revokeRegistrationAccessToken: revokeRegistrationAccessToken,
   declaredFlowsOf: declaredFlowsOf,
   allowedResponseModesOf: allowedResponseModesOf,
+  // ASVS 5.0.0 10.4.12, derived at request time: what an empty list means.
+  derivedResponseModesOf: derivedResponseModesOf,
+  responseModesForFields: responseModesForFields,
+  emptyResponseModesOf: emptyResponseModesOf,
+  fillStaticSurfaceResponseModes: fillStaticSurfaceResponseModes,
   FLOW_RESPONSE_MODES: FLOW_RESPONSE_MODES,
   // ASVS 5.0.0 10.4.12: the one derivation every door writes the list with.
   responseModesFor: responseModesFor,

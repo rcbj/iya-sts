@@ -555,7 +555,12 @@ const SUBSYSTEMS = [
     where: 'common/audit_export.ts, mgmt-api/audit_export_api.ts',
     what: 'Delivery of this process\'s audit events to operator-configured ' +
           'destinations: syslog, a file, a webhook, Splunk HEC and ' +
-          'LogRhythm (#641).' }
+          'LogRhythm (#641).' },
+  { id: 'RETAIN', label: 'Data retention',
+    where: 'common/ida_evidence_retention.ts, common/account_review.ts',
+    what: 'Identity-verification evidence removed after its retention, ' +
+          'and dormant and disabled accounts listed for review and, only ' +
+          'when an operator turns it on, deleted (ASVS 5.0.0 14.2.7).' }
 ];
 
 // ---------------------------------------------------------------------------
@@ -12225,8 +12230,10 @@ const CODES = [
       'oauth2.maxRevokedJtis and none of its entries had expired, so the ' +
       'revocation whose token expires soonest was forgotten to make room ' +
       '(#345): that token, if it is still unexpired, is accepted again by ' +
-      'a check that asks only this register.',
-    spec: 'none — logged, at most once a minute per process' },
+      'a check that asks only this register. Retired by #2321: an ' +
+      'unexpired revocation is never forgotten now (STS-OAUTH-1024).',
+    spec: 'none — logged, at most once a minute per process',
+    retired: true },
   { code: 'STS-OAUTH-0788',
     summary: 'A person\'s identity verifications could not be sealed under a ' +
       'durable key-encryption key, so they were not written; or the sealed ' +
@@ -12763,8 +12770,11 @@ const CODES = [
     summary: 'The authorization endpoint refused a request whose ' +
       'response_mode (the one asked for, or the response type\'s default ' +
       'when none was) is not in the client\'s oauthResponseMode list ' +
-      '(#2247, ASVS 5.0.0 10.4.12). A client with no list is held to the ' +
-      'server\'s response_modes_supported alone, as before.',
+      '(#2247, ASVS 5.0.0 10.4.12). In product mode a client with no ' +
+      'list is held to the modes its declared response types derive ' +
+      '(code\'s where it declares none), unless ' +
+      'oauth2.emptyResponseModesMeanAny is on (#2374); in development, and ' +
+      'with that setting, to the server\'s response_modes_supported alone.',
     spec: 'RFC 6749 section 4.1.2.1: the redirect carries ' +
       'unauthorized_client' },
   { code: 'STS-OAUTH-1017',
@@ -12793,6 +12803,46 @@ const CODES = [
       '/oauth2/groups): only a token issued with a groups claim over ' +
       'groups.claimMaxBytes may redeem one (#2247).',
     spec: 'RFC 6750 section 3.1: HTTP 401 invalid_token' },
+  { code: 'STS-OAUTH-1022',
+    summary: 'The outstanding tokens carrying an authorization that was ' +
+      'taken away (a role, a role or group membership, a delegated ' +
+      'permission, an allowed scope) could not all be revoked ' +
+      '(oauth2.revokeOnAuthorizationChange, ASVS 5.0.0 8.3.2). The change ' +
+      'stands; the tokens not revoked are accepted until they expire.',
+    spec: 'none (recorded only)' },
+  { code: 'STS-OAUTH-1023',
+    summary: 'A slice of the tokens to revoke after a large authorization ' +
+      'change could not be claimed, because the claim store could not be ' +
+      'asked (the oauth2.authorization-revocation job, ASVS 5.0.0 8.3.2). ' +
+      'The pending change stays where it was, and the next run of the job ' +
+      'asks again.',
+    spec: 'none (recorded only)' },
+  { code: 'STS-OAUTH-1024',
+    summary: 'A realm\'s register of revoked token ids is over ' +
+      'oauth2.maxRevokedJtis with no expired revocation to drop (#2321). ' +
+      'Nothing is forgotten: the register grows past the cap, and each ' +
+      'revocation goes when its token expires. Raise the setting.',
+    spec: 'none — logged, at most once a minute per process' },
+  { code: 'STS-OAUTH-1025',
+    summary: 'The subjects left after the first slice of a large ' +
+      'authorization change could not be written down for the ' +
+      'oauth2.authorization-revocation job (#2321): their tokens are not ' +
+      'revoked and are accepted until they expire. The change stands; ' +
+      'the audit row of the change carries this code.',
+    spec: 'none (recorded only)' },
+  { code: 'STS-OAUTH-1026',
+    summary: 'A chunk of subjects a pending authorization change names was ' +
+      'missing from oauth2.authorizationRevocationChunks when the ' +
+      'oauth2.authorization-revocation job reached it (#2321): those ' +
+      'subjects keep their tokens until they expire. The job goes on with ' +
+      'the next chunk, and the change\'s audit row carries this code.',
+    spec: 'none (recorded only)' },
+  { code: 'STS-OAUTH-1027',
+    summary: 'A refresh was refused because every scope its grant carried ' +
+      'is a delegated permission the client no longer holds (#2372 ' +
+      'follow-up): narrowed, nothing would be left, and an empty scope ' +
+      'would read as everything asked for.',
+    spec: 'invalid_scope (RFC 6749 section 5.2), HTTP 400' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +
@@ -32839,7 +32889,59 @@ const CODES = [
       'script was not run as the table owner (#1616).' },
   { code: 'STS-AUDIT-0023',
     summary: 'An audit-export file could not be rotated: no destination ' +
-      'name could be claimed with an exclusive create.' }
+      'name could be claimed with an exclusive create.' },
+  // ===== RETAIN ============================================================
+  { code: 'STS-RETAIN-0001',
+    summary: 'The identity-verification evidence index was not kept in ' +
+      'step with a write of a person\'s verifications or entry; that ' +
+      'person\'s evidence is not removed on time until their ' +
+      'verifications are next written (ASVS 5.0.0 14.2.7).',
+    spec: '' },
+  { code: 'STS-RETAIN-0002',
+    summary: 'The identity-verification evidence retention job failed in a ' +
+      'realm: the index or the directory could not be read. Nothing was ' +
+      'removed that run; the next run tries again.',
+    spec: '' },
+  { code: 'STS-RETAIN-0003',
+    summary: 'The evidence of one person\'s identity verifications older ' +
+      'than oauth2.idaEvidenceRetentionDays could not be removed: the ' +
+      'directory did not store the change. It is tried again at the next ' +
+      'run.',
+    spec: '' },
+  { code: 'STS-RETAIN-0004',
+    summary: 'The account review index was not kept in step with a ' +
+      'person\'s activity or a write of their entry. The write is kept by ' +
+      'this process and made at the next account.review-backfill run; ' +
+      'until then the person may be listed from an older time. The ' +
+      'optional delete never acts on the row alone: it resolves the ' +
+      'person by subject and skips anybody still holding a session.',
+    spec: '' },
+  { code: 'STS-RETAIN-0005',
+    summary: 'An account review job failed in a realm (the backfill of ' +
+      'people from before the index, or the optional delete of dormant ' +
+      'and disabled accounts); the next run tries again.',
+    spec: '' },
+  { code: 'STS-RETAIN-0006',
+    summary: 'The optional delete job did not delete a dormant or disabled ' +
+      'account: the administrator\'s delete refused it (the bootstrap ' +
+      'administrator, the last holder of a console role, an entry with ' +
+      'children) or failed. The account stays listed.',
+    spec: '' },
+  { code: 'STS-RETAIN-0007',
+    summary: 'The account review list could not be read: the store ' +
+      'refused a question of the index.',
+    spec: 'HTTP 503 { ok: false, errors } from /admin-api/account-review' },
+  { code: 'STS-RETAIN-0008',
+    summary: 'A request for the account review list named a list other ' +
+      'than dormant or disabled, or a cursor no page handed back.',
+    spec: 'HTTP 400 { ok: false, errors } from /admin-api/account-review' },
+  { code: 'STS-RETAIN-0009',
+    summary: 'A delete that named the subject it expected found another ' +
+      'person under the name (renamed, or deleted and made again): nothing ' +
+      'was deleted. The optional delete of dormant and disabled accounts ' +
+      'names its subject so a name that changed hands is never deleted ' +
+      'in its former holder\'s place.',
+    spec: '' }
   // ===== END ===============================================================
 ];
 

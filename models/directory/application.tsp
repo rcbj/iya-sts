@@ -500,14 +500,17 @@ model Application {
   // with response types is given the list they derive
   // (`common/applications.js`'s responseModesFor()), and a derived list
   // follows a change of its response types; nothing in a registration
-  // document names it. EMPTY RESTRICTS NOTHING, oauthResponseType's rule,
-  // and every client stored before the derivation keeps its empty list
-  // until somebody lists its modes; the server's list still applies first.
+  // document names it. Every client stored before the derivation keeps its
+  // empty list until somebody lists its modes; in product an empty list is
+  // DERIVED when the client asks (rcbj, 2026-11-30, "Derive at request
+  // time"; derivedResponseModesOf()) unless
+  // oauth2.emptyResponseModesMeanAny is on, and in development it restricts
+  // nothing. The server's list still applies first.
   @attr(#{
     editable: "multi",
     kind: "multi",
     from: "OAuth 2.0 / OIDC",
-    what: "The response_mode values this client may ask for — query, fragment, form_post and JARM's jwt, query.jwt, fragment.jwt and form_post.jwt. A client registered, seeded or created with response types is given the modes they need: their default mode (query for code and none, fragment for the rest), form_post, and the JARM mode of each with jwt; an administrator may change the list. The authorization endpoint refuses any other (unauthorized_client), and a request that names none is held to its response type's default mode, in every mode; an empty list, which every client stored before that derivation keeps, restricts nothing beyond the server's response_modes_supported."
+    what: "The response_mode values this client may ask for — query, fragment, form_post and JARM's jwt, query.jwt, fragment.jwt and form_post.jwt. A client registered, seeded or created with response types is given the modes they need: their default mode (query for code and none, fragment for the rest), form_post, and the JARM mode of each with jwt; an administrator may change the list. The authorization endpoint refuses any other (unauthorized_client), and a request that names none is held to its response type's default mode, in every mode; an empty list, which every client stored before that derivation keeps, is held in product mode to the modes its response types derive (code where it declares none) unless oauth2.emptyResponseModesMeanAny is on, and otherwise restricts nothing beyond the server's response_modes_supported."
   })
   oauthResponseMode?: string[];
   // ---------------------------------------------------------------------

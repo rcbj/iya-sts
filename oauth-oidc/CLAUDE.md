@@ -35,6 +35,7 @@ libraries that decide things on its behalf.
 | `jarm.ts` | **JARM, the JWT-secured authorization response (#143, built in #139).** The four response modes, the signed (and optionally encrypted) response JWT, the section 2.3.1 refusal, and the registration key check. `redirectBack()` in `oauth2.ts` is the one place that sends one. See 3aw. |
 | `access_token_status.ts` | **The access-token Token Status List (#432 phase 2, rcbj's decision 4, 2026-10-03)** — one list per realm for every RFC 9068 access token AND GNAP's two JWT formats, at `/status-lists/access-tokens` with its aggregation at `/status-lists`; indexes handed out from blocks each process leases across the cluster (#820); the bit computed from the revocation register. A ROUTE MODULE AND A LIBRARY (`oid4vc/vc_status.ts`'s shape), built and registered just after `oauth2` and `grant_management`. See *The access-token status list*, below. |
 | `oauth_grant_signals.ts` | **An OAuth grant revoked is CAEP's `session-revoked` about the grant (#239, 2026-09-26).** Fills `common/admin_stats.js`'s `setRevocationObserver()` slot: one event per grant, subject `oauth-grant:<id>` beside the person, the door's own `initiating_entity`, and a replay also a `risk-level-change`. Built at 23b-vi; registers nothing. See *OAuth grants on CAEP*, below. |
+| `authorization_revocation.ts` | **An authorization taken away revokes the tokens that carry it (ASVS 5.0.0 8.3.2, 2026-11-30).** `ldap/ldap_server.js`'s `noteRoleChange()` / `noteMembershipChange()` (every role write and every group membership write, whatever the door) and `common/applications.js`'s `announceScopeRemoval()` (a delegated permission, a permission or an allowed scope removed) hand it who LOST what (`carried`: role names, group names, scope values); it revokes ONLY the outstanding access, refresh and GNAP JWT tokens that carry it and whose claims were read (`claimsAt`, the token's `iat`) before the change plus `CHANGE_MARGIN_MS` (60 s, twice the read barrier's 30 s, for a node whose directory copy lagged) (rcbj on #2372: a role or group in the claims `recordJwt()` keeps on the register's row, a permission in the scope; a rename takes the old name away; a refresh token records no roles or groups, so it is kept for those and its next access token carries what is held now) through `admin_stats.revokeHeldBy()` (the person's `u:`/`s:` index rows, with a predicate) and `revokeFiledUnder()` (a client's `cr:<client> <role>` and `cs:<client> <scope>` rows, spelt once by `admin_stats.carriedKey()` — a role lower-cased, a scope as written — and also asked under a role's own spelling for rows filed before; never its `c:` row), never a walk, so `stats.revoke()`'s one set makes introspection, the refresh grant, UserInfo and the `/admin-api`, `/account-api` and `/report-api` gates refuse them. A narrowing only; a seed narrows nobody. Both choke points ask `enabledIn()` first. The first 100 subjects of a change inside the write; the rest a header row of `oauth2.authorizationRevocations` and a chunk per 100 subjects in `oauth2.authorizationRevocationChunks` (cell tier; a slice writes only the cursor; a header that cannot be written is audited `STS-OAUTH-1025` and its chunks taken back; the job removes a headerless chunk older than two minutes, and a missing chunk is `STS-OAUTH-1026` on the change's audit row) drained by the cluster job `oauth2.authorization-revocation` (realm scope, every 5 s, off with nothing pending; rcbj on #2372): each slice claimed (`cluster_claims`, `<row>|<cursor>`, two minutes, so a dead node's slice is redone once it lapses) and the cursor moved by compare and set, revoking twice harmless, `STS-OAUTH-1023` when the claim store cannot be asked; one `oauth2.authorization-change-revoked` audit row per change with its count; a failure `STS-OAUTH-1022`, the write standing. `oauth2.revokeOnAuthorizationChange`, `auto` = `mode.revokesTokensOnAuthorizationChange()` (product on). A JWT a third party validates by signature alone is not reached; nor are GNAP's macaroon, biscuit and zcap tokens (not on the register) or a token minted in another cell; the CAEP signal stays. `oauth2.maxRevokedJtis` never forgets an unexpired revocation since this change (`STS-OAUTH-1024`). And `tokenSet()` narrows a REFRESH by the delegated permissions the client no longer holds (`refusedPermissions()`, the decision `permissionRefusal()` words), off the access token, the rotated refresh token's grant and the response's `scope` — RFC 6749 section 6 — so a refresh token the revocation did not reach cannot carry a withdrawn permission forward; narrowed to nothing it is `invalid_scope` (`STS-OAUTH-1027`, #88 decision 2's rule). Built at 23b-vi-b; registers nothing. `tests/authorization_change_revocation.js`. |
 | `opaque_access_token.ts` | **Opaque OAuth access tokens (#501), off by default.** A 256-bit handle in place of the RFC 9068 JWT when `oauth2.accessTokenFormat` is `opaque`; the claims stay in the realm. A library: no route. See 3cw. |
 | `oauth_model.ts` | **The OAuth 2.0 and OpenID Connect model, as the endpoints read it (#1579).** Builds every endpoint's request validator from `models/generated/oauth.json` and holds the discovery documents, the token response and every error code to it. A leaf. See *THE REQUEST SHAPES ARE THE MODEL'S*, below. |
 
@@ -3200,8 +3201,33 @@ Three ASVS 5.0.0 Level 3 items, each small, each argued where it sits.
   client listed for `form_post` cannot be answered in a query string by
   leaving the parameter out. Refused `unauthorized_client` at the redirect
   (STS-OAUTH-1016), the word the per-client `response_type` check uses.
-  **Empty restricts nothing**, `oauthResponseType`'s rule, so no existing
-  client changes.
+  **An empty list is DERIVED AT REQUEST TIME IN PRODUCT (rcbj's decision on
+  10.4.12, 2026-11-30, "Derive at request time")**: where
+  `mode.derivesEmptyResponseModes()` says so — product, unless the realm's
+  `oauth2.emptyResponseModesMeanAny` is on — the check reads
+  `applications.derivedResponseModesOf()`, what `responseModesFor()` would
+  have written from the declared response types. Nothing stored changes, so
+  there is no migration. A client declaring NO response type is derived
+  from RFC 7591's `code` ONLY (as registration defaults it), **even where
+  #1479's 0597 check lets it ask for the implicit types** (the `implicit`
+  grant declared, or `oauth2.allowUndeclaredGrants` on): rcbj on #2374,
+  "properly restricted" — the restriction wins, so such a client asking for
+  `id_token` is refused 1016 here, and `tests/asvs_product_limits.js` says
+  so. Its operator declares the response types or a list, or turns on
+  `oauth2.emptyResponseModesMeanAny`. **No client is an exception in the check (rcbj on #2374)**: the three
+  static surfaces ask `fragment` with `code` (#1454), and an entry of theirs
+  seeded before its list existed is given `STATIC_SURFACE_RESPONSE_MODES`
+  at start by `applications.js`'s `fillStaticSurfaceResponseModes()` — only
+  where the list is EMPTY, never over a list an administrator wrote. It runs
+  in `seedInternalApplications()`, which `service_state.ts`'s
+  `reseedAfterRestore()` calls in every realm once the store has restored
+  the directory: a step of the start chain before any listener binds, in
+  the front process and in each request worker, so no sign-in reaches this
+  check before it. Conditional and the same value everywhere, so several
+  nodes starting at once write the same list or nothing. Development and the
+  setting keep "empty means any". Same place, same code; only the
+  description says "derived from its response types". The REQUIREMENTS row
+  is `derived-response-modes`.
 * **And a new client's list is DERIVED from its response types (rcbj's
   decision on 10.4.12, 2026-11-30)** by `applications.js`'s
   `responseModesFor()`, the one function every door uses: the default mode
@@ -3227,9 +3253,12 @@ Three ASVS 5.0.0 Level 3 items, each small, each argued where it sits.
   (`STATIC_SURFACE_RESPONSE_MODES`: `query`, `fragment`, `jwt`,
   `query.jwt` — `fragment` with `code`, #1454) and the debugger with
   `query` and `jwt`; an entry seeded before keeps its empty list. The
-  console's OAuth block says "not restricted" for an empty list
-  (`unrestrictedResponseModesLine()`), read off the entry's values that
-  `/admin-api` answers too. `tests/derived_response_modes.js`.
+  console's OAuth block says what an empty list stands for
+  (`unrestrictedResponseModesLine()`): "derived from the response types" with
+  the modes, or "any" in development and under the setting — read off the
+  application view's `observed.emptyResponseModes` (`{ derived, modes }`,
+  null for a client with a list), which `/admin-api` answers too.
+  `tests/derived_response_modes.js` (section F is the request-time rule).
 * **The PKCE verifier is compared with `stsCrypto.constantTimeEquals()`
   (11.2.4).** The challenge is no secret once it has crossed the front
   channel, but the comparison is the one place a verifier is judged, and

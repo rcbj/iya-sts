@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6229** of them, in **58** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6243** of them, in **59** subsystems.
 
 ## Where a code appears
 
@@ -64,7 +64,7 @@ is an ordinary outcome.
 * [EST (RFC 7030) (`STS-EST`)](#sts-est) — 30
 * [SCEP (RFC 8894) (`STS-SCEP`)](#sts-scep) — 48
 * [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 465
-* [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 769
+* [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 775
 * [SAML 2.0 and SAML 1.1 (`STS-SAML`)](#sts-saml) — 121
 * [WS-Trust (`STS-WSTRUST`)](#sts-wstrust) — 87
 * [WS-Federation (`STS-WSFED`)](#sts-wsfed) — 32
@@ -107,6 +107,7 @@ is an ordinary outcome.
 * [Protocol debugger (`STS-DBG`)](#sts-dbg) — 29
 * [Reporting (`STS-REPORT`)](#sts-report) — 61
 * [Audit export (`STS-AUDIT`)](#sts-audit) — 22
+* [Data retention (`STS-RETAIN`)](#sts-retain) — 9
 
 ## STS-HTTP
 
@@ -2601,7 +2602,7 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-0784` | Under FAPI 1.0 Advanced, an authorization request (its signed request object) named no scope; RFC 6749 section 3.3's refusal rather than a default (#187). | invalid_request |
 | `STS-OAUTH-0785` | An RP-Initiated Logout request carried a post_logout_redirect_uri with neither an id_token_hint nor a client_id, so it was not followed (section 2: nothing confirms the address, #187). | none (the sign-out page says so; no redirect) |
 | `STS-OAUTH-0786` | A CAEP session-revoked (or, for a replay, risk-level-change) about a revoked OAuth grant could not be delivered; the revocation stands (#239). | none (a log line) |
-| `STS-OAUTH-0787` | A realm's register of revoked token ids reached oauth2.maxRevokedJtis and none of its entries had expired, so the revocation whose token expires soonest was forgotten to make room (#345): that token, if it is still unexpired, is accepted again by a check that asks only this register. | none — logged, at most once a minute per process |
+| `STS-OAUTH-0787` *(retired)* | A realm's register of revoked token ids reached oauth2.maxRevokedJtis and none of its entries had expired, so the revocation whose token expires soonest was forgotten to make room (#345): that token, if it is still unexpired, is accepted again by a check that asks only this register. Retired by #2321: an unexpired revocation is never forgotten now (STS-OAUTH-1024). | none — logged, at most once a minute per process |
 | `STS-OAUTH-0788` | A person's identity verifications could not be sealed under a durable key-encryption key, so they were not written; or the sealed value on the entry will not open under this process's key and is read as none. | none (a refusal of the console or API write; verified_claims is omitted on a read) |
 | `STS-OAUTH-0789` | An authorization code was presented at the token endpoint a second time, and its first presentation redeemed nothing (it was refused, or is still being answered). A code is presented once whatever the outcome (#424) unless oauth2.codeReplayIdempotent relaxes it outside RFC 9700 mode. | 400 invalid_grant (RFC 6749 section 4.1.2); the flow starts over |
 | `STS-OAUTH-0790` | A token exchange was refused because the semantics chosen (delegation or impersonation) are not allowed by the actor's or the subject's entry (#186). | 400 invalid_request (RFC 8693 section 2.2.2) |
@@ -2696,12 +2697,18 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-1013` | The token endpoint refused to issue an access token that nothing would bind: oauth2.accessTokenRequireSenderConstraint is on and the request carried neither a DPoP proof nor a client certificate (#2183, ASVS 5.0.0 10.3.5, 10.4.14). | RFC 9449 section 7.1: HTTP 400 invalid_dpop_proof |
 | `STS-OAUTH-1014` | The authorization endpoint refused a response_type that would mint an access token in the browser, which could never be bound, while oauth2.accessTokenRequireSenderConstraint is on (#2183). | RFC 6749 section 4.1.2.1: the redirect carries unsupported_response_type |
 | `STS-OAUTH-1015` | The authorization endpoint refused a request that carried RFC 9396 authorization_details and was not pushed, while oauth2.authorizationDetailsRequirePar is on (#2185, ASVS 5.0.0 10.4.15). | RFC 9126 section 4: HTTP 400 invalid_request, answered on this server |
-| `STS-OAUTH-1016` | The authorization endpoint refused a request whose response_mode (the one asked for, or the response type's default when none was) is not in the client's oauthResponseMode list (#2247, ASVS 5.0.0 10.4.12). A client with no list is held to the server's response_modes_supported alone, as before. | RFC 6749 section 4.1.2.1: the redirect carries unauthorized_client |
+| `STS-OAUTH-1016` | The authorization endpoint refused a request whose response_mode (the one asked for, or the response type's default when none was) is not in the client's oauthResponseMode list (#2247, ASVS 5.0.0 10.4.12). In product mode a client with no list is held to the modes its declared response types derive (code's where it declares none), unless oauth2.emptyResponseModesMeanAny is on (#2374); in development, and with that setting, to the server's response_modes_supported alone. | RFC 6749 section 4.1.2.1: the redirect carries unauthorized_client |
 | `STS-OAUTH-1017` | The groups endpoint (/oauth2/groups, the distributed source of a groups claim past groups.claimMaxBytes) was presented an access token this service cannot verify (#2247). | RFC 6750 section 3.1: HTTP 401 invalid_token |
 | `STS-OAUTH-1018` | The groups endpoint was presented a token that is not a live access token: another kind of token, or one revoked (#2247). | RFC 6750 section 3.1: HTTP 401 invalid_token |
 | `STS-OAUTH-1019` | The groups endpoint was presented an access token with no person behind it (a client_credentials token), which has no groups (#2247). | RFC 6750 section 3.1: HTTP 401 invalid_token |
 | `STS-OAUTH-1020` | The groups endpoint could not sign the JWT it answers with, under the algorithm the client registered for its ID Tokens or the realm's default (#2247). | HTTP 500 server_error |
 | `STS-OAUTH-1021` | The groups endpoint was presented an access token that carries no overage reference to it (_claim_names mapping a claim to sts-groups, whose _claim_sources endpoint is this realm's /oauth2/groups): only a token issued with a groups claim over groups.claimMaxBytes may redeem one (#2247). | RFC 6750 section 3.1: HTTP 401 invalid_token |
+| `STS-OAUTH-1022` | The outstanding tokens carrying an authorization that was taken away (a role, a role or group membership, a delegated permission, an allowed scope) could not all be revoked (oauth2.revokeOnAuthorizationChange, ASVS 5.0.0 8.3.2). The change stands; the tokens not revoked are accepted until they expire. | none (recorded only) |
+| `STS-OAUTH-1023` | A slice of the tokens to revoke after a large authorization change could not be claimed, because the claim store could not be asked (the oauth2.authorization-revocation job, ASVS 5.0.0 8.3.2). The pending change stays where it was, and the next run of the job asks again. | none (recorded only) |
+| `STS-OAUTH-1024` | A realm's register of revoked token ids is over oauth2.maxRevokedJtis with no expired revocation to drop (#2321). Nothing is forgotten: the register grows past the cap, and each revocation goes when its token expires. Raise the setting. | none — logged, at most once a minute per process |
+| `STS-OAUTH-1025` | The subjects left after the first slice of a large authorization change could not be written down for the oauth2.authorization-revocation job (#2321): their tokens are not revoked and are accepted until they expire. The change stands; the audit row of the change carries this code. | none (recorded only) |
+| `STS-OAUTH-1026` | A chunk of subjects a pending authorization change names was missing from oauth2.authorizationRevocationChunks when the oauth2.authorization-revocation job reached it (#2321): those subjects keep their tokens until they expire. The job goes on with the next chunk, and the change's audit row carries this code. | none (recorded only) |
+| `STS-OAUTH-1027` | A refresh was refused because every scope its grant carried is a delegated permission the client no longer holds (#2372 follow-up): narrowed, nothing would be left, and an empty scope would read as everything asked for. | invalid_scope (RFC 6749 section 5.2), HTTP 400 |
 
 ## STS-SAML
 
@@ -7073,6 +7080,24 @@ Raised from: common/audit_export.ts, mgmt-api/audit_export_api.ts.
 | `STS-AUDIT-0021` | The append-only audit log's start (this process's events read back, the old ring copied) or its retention run failed; the service runs and retention is asked again on the next run (#1616). | — |
 | `STS-AUDIT-0022` | sts_audit is there and the two functions rows leave it through are not, so retention cannot remove old rows: the schema script was not run as the table owner (#1616). | — |
 | `STS-AUDIT-0023` | An audit-export file could not be rotated: no destination name could be claimed with an exclusive create. | — |
+
+## STS-RETAIN
+
+**Data retention.** Identity-verification evidence removed after its retention, and dormant and disabled accounts listed for review and, only when an operator turns it on, deleted (ASVS 5.0.0 14.2.7).
+
+Raised from: common/ida_evidence_retention.ts, common/account_review.ts.
+
+| Code | What failed | Client sees |
+|---|---|---|
+| `STS-RETAIN-0001` | The identity-verification evidence index was not kept in step with a write of a person's verifications or entry; that person's evidence is not removed on time until their verifications are next written (ASVS 5.0.0 14.2.7). | — |
+| `STS-RETAIN-0002` | The identity-verification evidence retention job failed in a realm: the index or the directory could not be read. Nothing was removed that run; the next run tries again. | — |
+| `STS-RETAIN-0003` | The evidence of one person's identity verifications older than oauth2.idaEvidenceRetentionDays could not be removed: the directory did not store the change. It is tried again at the next run. | — |
+| `STS-RETAIN-0004` | The account review index was not kept in step with a person's activity or a write of their entry. The write is kept by this process and made at the next account.review-backfill run; until then the person may be listed from an older time. The optional delete never acts on the row alone: it resolves the person by subject and skips anybody still holding a session. | — |
+| `STS-RETAIN-0005` | An account review job failed in a realm (the backfill of people from before the index, or the optional delete of dormant and disabled accounts); the next run tries again. | — |
+| `STS-RETAIN-0006` | The optional delete job did not delete a dormant or disabled account: the administrator's delete refused it (the bootstrap administrator, the last holder of a console role, an entry with children) or failed. The account stays listed. | — |
+| `STS-RETAIN-0007` | The account review list could not be read: the store refused a question of the index. | HTTP 503 { ok: false, errors } from /admin-api/account-review |
+| `STS-RETAIN-0008` | A request for the account review list named a list other than dormant or disabled, or a cursor no page handed back. | HTTP 400 { ok: false, errors } from /admin-api/account-review |
+| `STS-RETAIN-0009` | A delete that named the subject it expected found another person under the name (renamed, or deleted and made again): nothing was deleted. The optional delete of dormant and disabled accounts names its subject so a name that changed hands is never deleted in its former holder's place. | — |
 
 ## Adding a code
 

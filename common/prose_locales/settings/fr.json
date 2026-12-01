@@ -411,6 +411,38 @@
     "en": "ee9334d5a57de03e",
     "text": "Ajoute preload à Strict-Transport-Security, que seul le mode produit envoie, afin que le nom d'hôte puisse être soumis à la liste de préchargement des navigateurs sur hstspreload.org. Le préchargement engage tout le domaine enregistrable et chaque sous-domaine à utiliser HTTPS dans tous les navigateurs, et quitter la liste prend des mois. Envoyé seulement tant que Appliquer HSTS aux sous-domaines est activé."
   },
+  "account.dormantAfterDays|label": {
+    "en": "736a3224376379e5",
+    "text": "Un compte est inactif après (jours sans activité)"
+  },
+  "account.dormantAfterDays|description": {
+    "en": "35eda736831a72bf",
+    "text": "Directory > Account review liste une personne qui, depuis ce nombre de jours, ne s’est pas connectée, n’a pas utilisé de jeton d’actualisation, n’est pas revenue à une session d’authentification unique, n’a pas poursuivi d’autorisation GNAP et n’a pas renouvelé de ticket Kerberos. Une personne que ce service n’a pas vue active depuis qu’il l’enregistre est comptée depuis sa dernière connexion multifacteur ou sa création, et la liste indique laquelle. Lister ne supprime rien."
+  },
+  "account.disabledReviewAfterDays|label": {
+    "en": "638fcd21cc44399f",
+    "text": "Un compte désactivé est examiné après (jours)"
+  },
+  "account.disabledReviewAfterDays|description": {
+    "en": "40deed9aa32dddce",
+    "text": "Directory > Account review liste un compte désactivé depuis plus de ce nombre de jours. Un compte désactivé avant que ce service n’enregistre la date est compté à partir du moment où il a commencé à le faire. Lister ne supprime rien."
+  },
+  "account.deleteDormantAfterDays|label": {
+    "en": "0bd005d4f1e2c17a",
+    "text": "Supprimer un compte listé après (jours supplémentaires)"
+  },
+  "account.deleteDormantAfterDays|description": {
+    "en": "cb3b437db109a544",
+    "text": "0, la valeur par défaut, ne supprime jamais personne. Au-dessus de 0, une tâche quotidienne supprime un compte resté sur la liste des inactifs ou des désactivés ce nombre de jours de plus, par la même suppression qu’un administrateur (ses groupes, rôles et sessions partent avec lui), jamais un compte de service, une personne détenant encore une session ou un jeton, l’administrateur d’amorçage ni le dernier détenteur d’un rôle de console, ni (sauf si account.deleteIncludes les nomme) un administrateur ou une personne provisionnée par SCIM ou par un partenaire, et audite chacune. Le temps antérieur à l’enregistrement de l’activité par ce service n’est pas compté."
+  },
+  "account.deleteIncludes|label": {
+    "en": "caaea1ab97b5a78b",
+    "text": "La tâche de suppression peut aussi supprimer"
+  },
+  "account.deleteIncludes|description": {
+    "en": "3a7e6069f94ecfd2",
+    "text": "Vide, la valeur par défaut : la tâche de suppression ne supprime jamais un administrateur de la console (membre du groupe d’un rôle de console), une personne provisionnée par un client SCIM ni une personne provisionnée par un partenaire de fédération ; ils restent listés. Nommez administrators, scim ou federated, séparés par des virgules, pour qu’elle les supprime aussi. Personne détenant une session d’authentification unique ou un jeton, et aucun compte de service, n’est jamais supprimé."
+  },
   "cspReports.forwardUrl|label": {
     "en": "74e7e76b0277e92e",
     "text": "Transférer les rapports de violation CSP à"
@@ -2963,6 +2995,14 @@
     "en": "42aec2a5fc3b3ef7",
     "text": "REFUSER une requête d’autorisation ou de jeton qui demande une permission non accordée au client, EN MODE DÉVELOPPEMENT — le mode produit en refuse toujours une, quoi qu’indique ce paramètre. Une permission est définie sur une application ressource — un URI de base et un nom, réunis en `https://example.com/write` — et accordée à une application cliente sur sa propre entrée ; /admin/delegation est le registre et définit les deux. Avec ce paramètre DÉSACTIVÉ (la valeur par défaut) en développement, une permission non accordée est tout de même honorée : le jeton a pour audience l’URI de base et porte le nom de la permission dans sa revendication de portée, exactement comme une permission accordée, la requête est journalisée comme non accordée et la console la signale. ACTIVÉ, la même requête est refusée avec `invalid_scope` au point de terminaison d’AUTORISATION — là où le client peut encore en être informé — et au point de terminaison de jeton pour les grants qui n’y passent jamais. Une portée qui ne nomme aucune permission définie n’est affectée dans aucun des deux modes : c’est une portée ordinaire, accordée comme tout le reste ici. Il NE réévalue PAS une autorisation déjà émise ; l’actualisation d’un code obtenu avant l’activation du paramètre fonctionne donc toujours. Non demandé pour client_credentials (#551) : sans personne derrière le jeton, une autorisation déléguée ne compte pas, et c’est un rôle que détient le client qui décide, dans tous les modes."
   },
+  "oauth2.revokeOnAuthorizationChange|label": {
+    "en": "4cbf4ee378c18c80",
+    "text": "Révoquer les jetons quand une autorisation est retirée"
+  },
+  "oauth2.revokeOnAuthorizationChange|description": {
+    "en": "2464d72d6a359cfa",
+    "text": "Indique si le retrait d'une autorisation révoque aussitôt les jetons OAuth en cours qui la portent : un rôle supprimé, une personne ou un groupe retiré d'un rôle, une personne qui quitte un groupe, une permission retirée d'un rôle, un client qui ne confère plus un rôle, une application retirée d'un rôle, une permission déléguée révoquée à un client, une permission retirée de sa ressource, ou un scope autorisé retiré que la politique de scopes refuse désormais. Les jetons d'accès et de rafraîchissement concernés sont trouvés par l'index du registre des jetons (la personne, le client), jamais par un parcours, et révoqués comme /oauth2/revoke en révoque un : l'introspection répond inactif, le rafraîchissement est refusé et /admin-api, /account-api, /report-api et UserInfo les refusent ; chaque changement est journalisé avec son nombre (oauth2.authorization-change-revoked). Un jeton d'accès JWT qu'un tiers valide par sa seule signature n'est pas atteint, et le token-claims-change CAEP est envoyé comme avant. **`auto` est activé en mode produit et désactivé en développement** (mode.revokesTokensOnAuthorizationChange()) ; `on` et `off` l'imposent dans l'un ou l'autre mode."
+  },
   "oauth2.tokenExchangeAudience|label": {
     "en": "c46816bd0124e69f",
     "text": "Audience d’une assertion échangée"
@@ -3456,8 +3496,16 @@
     "text": "Laisser un client sans liste utiliser tout type d’autorisation"
   },
   "oauth2.allowUndeclaredGrants|description": {
-    "en": "dad6e01199413088",
-    "text": "Mode produit uniquement. Désactivé, par défaut, un client qui ne déclare aucun type d’autorisation ne peut utiliser que authorization_code et refresh_token, et un client qui ne déclare aucun type de réponse (ni l’autorisation implicite) ne peut utiliser que response_type=code. Activé, il peut utiliser tout type d’autorisation et de réponse proposé par ce service. AVERTISSEMENT : l’exigence 10.4.4 d’ASVS 5.0.0 limite un client aux types dont il a besoin ; laissez ce réglage désactivé hors d’une pile de test."
+    "en": "715ff26db82a599d",
+    "text": "Mode produit uniquement. Désactivé, par défaut, un client qui ne déclare aucun type d’autorisation ne peut utiliser que authorization_code et refresh_token, et un client qui ne déclare aucun type de réponse (ni l’autorisation implicite) ne peut utiliser que response_type=code. Activé, il peut utiliser tout type d’autorisation proposé par ce service et demander tout type de réponse ; il ne reçoit pourtant de réponse que dans les modes de réponse dont ses types de réponse déclarés ont besoin (ceux de code s’il n’en déclare aucun), si bien qu’une réponse implicite ou hybride est refusée sauf si oauth2.emptyResponseModesMeanAny est aussi activé. AVERTISSEMENT : l’exigence 10.4.4 d’ASVS 5.0.0 limite un client aux types dont il a besoin ; laissez ce réglage désactivé hors d’une pile de test."
+  },
+  "oauth2.emptyResponseModesMeanAny|label": {
+    "en": "61c1231b927d258b",
+    "text": "Laisser un client sans liste de modes de réponse utiliser n’importe quel mode"
+  },
+  "oauth2.emptyResponseModesMeanAny|description": {
+    "en": "c2ea7fc47c4d3079",
+    "text": "Mode production uniquement. Désactivé, la valeur par défaut, un client dont oauthResponseMode ne liste rien est limité, au point de terminaison d’autorisation, aux modes de réponse dont ses types de réponse ont besoin (code s’il n’en déclare aucun), dérivés lorsqu’il le demande ; rien de ce qui est stocké ne change. Activé, il peut utiliser tout mode de réponse proposé par ce service, comme avant 1.2.0. AVERTISSEMENT : l’exigence 10.4.12 d’ASVS 5.0.0 limite un client aux modes de réponse dont il a besoin ; ne l’activez donc que pendant que la liste d’un client est rédigée."
   },
   "oauth2.signedMetadataAlgorithm|label": {
     "en": "71fb31f9a62ec657",
@@ -4218,6 +4266,14 @@
   "oauth2.idaAutomaticVerifications|description": {
     "en": "6381e314e34a5240",
     "text": "ACTIVÉ, la valeur par défaut : une connexion par portefeuille avec un justificatif émis par ce domaine enregistre une vérification electronic_record des revendications divulguées avec lesquelles l’entrée de la personne concorde, et une connexion par certificat client une vérification electronic_signature de celles du sujet, chacune remplaçant la précédente, sous le premier de oauth2.idaTrustFrameworks. DÉSACTIVÉ, seul ce qu’un administrateur enregistre est publié comme verified_claims."
+  },
+  "oauth2.idaEvidenceRetentionDays|label": {
+    "en": "cbbaf32020b58297",
+    "text": "Conserver les preuves de vérification d’identité pendant (jours)"
+  },
+  "oauth2.idaEvidenceRetentionDays|description": {
+    "en": "b9bb6f680ffd7aa3",
+    "text": "Durée de conservation des preuves de la vérification d’identité d’une personne après l’heure de la vérification : les détails du document, de l’enregistrement, du garant ou de la signature, dont les numéros de document et de série. Une tâche quotidienne les supprime ensuite, en conservant le cadre de confiance, le niveau d’assurance, l’heure, le processus et les claims vérifiés, de sorte que ce qui est remis à une partie de confiance ne change pas, et audite chaque personne. 0 conserve les preuves aussi longtemps que l’enregistrement."
   },
   "pki.crlLifetimeMinutes|label": {
     "en": "d97fab4aaf495d26",
@@ -5220,8 +5276,8 @@
     "text": "Nombre maximal d’identifiants de jetons révoqués conservés par domaine"
   },
   "oauth2.maxRevokedJtis|description": {
-    "en": "29a796836e31f79b",
-    "text": "Nombre maximal de révocations de jetons (par jti) qu’un domaine de confiance conserve, dans chaque processus. Une révocation est de toute façon supprimée dès que son jeton a expiré (la tâche horaire oauth2.expired-token-purge) : cette limite ne borne donc que les révocations de jetons pas encore expirés et de jetons dont l’expiration est inconnue. À la limite, une révocation expirée est supprimée en premier ; ce n’est qu’en l’absence de telles révocations que celle du jeton qui expire LE PLUS TÔT est oubliée — **et ce jeton est alors de nouveau accepté par chaque contrôle qui n’interroge que ce registre** (introspection, UserInfo, l’octroi d’actualisation), jusqu’à son expiration. Chacune de ces pertes est journalisée sous STS-OAUTH-0787. Augmentez cette valeur plutôt que de la diminuer : une révocation représente environ cent octets."
+    "en": "24398e8b4931bb7b",
+    "text": "Nombre maximal de révocations de jetons (par jti) qu’un domaine de confiance conserve, dans chaque processus. Une révocation est de toute façon supprimée dès que son jeton a expiré (la tâche horaire oauth2.expired-token-purge) : cette limite ne borne donc que les révocations de jetons pas encore expirés et de jetons dont l’expiration est inconnue. À la limite, les révocations expirées sont supprimées (au plus une fois par minute) ; **une révocation non expirée n’est jamais oubliée** : s’il n’y en a aucune d’expirée, le registre dépasse la limite, ce qui est journalisé sous STS-OAUTH-1024, et chaque révocation disparaît à l’expiration de son jeton. Augmentez cette valeur plutôt que de la diminuer : une révocation représente environ cent octets."
   },
   "oauth2.clockSkewS|label": {
     "en": "6f51034832d25890",

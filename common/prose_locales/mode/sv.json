@@ -491,6 +491,18 @@
     "en": "636b38aec05ad6d5",
     "text": "En klient som inte deklarerar några behörighetstyper får bara använda authorization_code och refresh_token, om inte oauth2.allowUndeclaredGrants är på (STS-OAUTH-0598)."
   },
+  "mode.requirements.derived-response-modes.what": {
+    "en": "28762a0ce63cc55a",
+    "text": "En klient som inte listar några svarslägen använder bara de som dess svarstyper behöver"
+  },
+  "mode.requirements.derived-response-modes.development": {
+    "en": "714c8359e14d5dc1",
+    "text": "En klient vars oauthResponseMode inte listar något får använda alla svarslägen servern erbjuder."
+  },
+  "mode.requirements.derived-response-modes.product": {
+    "en": "b09a04fbf9716182",
+    "text": "En klient vars oauthResponseMode inte listar något hålls vid auktoriseringsslutpunkten till de lägen dess svarstyper härleder (code där den inte deklarerar någon), så som en ny klients lista skrivs, om inte oauth2.emptyResponseModesMeanAny är på (STS-OAUTH-1016). Inget lagrat ändras."
+  },
   "mode.requirements.no-default-admin-name.what": {
     "en": "be402fb23aecd2d4",
     "text": "Inget konto har ett administratörsnamn som är standard"
@@ -1330,6 +1342,18 @@
   "mode.requirements.admin-compliant-device.product": {
     "en": "b0228891759cb8fd",
     "text": "PÅ (devices.requireCompliantDeviceForAdmin=auto): utfärdandepolicyns regel device-required-admin avvisar vid tokenslutpunkten varje konsoltoken och varje persons admin:*-token som inte kom från en egen kompatibel registrerad enhet (STS-DEVICE-0054). Den AKTIVERAS per sfär första gången en konsoladministratör får en från en kompatibel enhet, och fram till dess släpps varje administratör in, så en installation utan kompatibel enhet låses aldrig ute; när den väl är aktiverad förblir den aktiverad, och ett program (driftsättningens hanteringsbehörighet) är vägen tillbaka. Katalog > Enheter visar om den här sfären är aktiverad."
+  },
+  "mode.requirements.authorization-change-revocation.what": {
+    "en": "1204ab2eedd505e1",
+    "text": "Att ta bort en roll, ett medlemskap eller en behörighet återkallar de utestående token som bär den"
+  },
+  "mode.requirements.authorization-change-revocation.development": {
+    "en": "bedf91dcc090bfdd",
+    "text": "AV (oauth2.revokeOnAuthorizationChange=auto): en token behåller det den utfärdades med tills den löper ut, och CAEP:s token-claims-change är den enda reaktionen. Ange oauth2.revokeOnAuthorizationChange=on för att återkalla här."
+  },
+  "mode.requirements.authorization-change-revocation.product": {
+    "en": "4615537a934343b9",
+    "text": "PÅ (oauth2.revokeOnAuthorizationChange=auto): en roll eller ett rollmedlemskap som tas från en person, en person som lämnar en grupp, en återkallad delegerad behörighet, en behörighet som tas bort från sin resurs eller ett borttaget tillåtet omfång återkallar de berörda åtkomst- och uppdateringstoken omedelbart, hittade via tokenregistrets index, så att introspektion, uppdateringen och tjänstens egna resursservrar nekar dem. En JWT-åtkomsttoken som en tredje part validerar enbart genom sin signatur nås inte; CAEP-signalen skickas fortfarande."
   },
   "mode.requirements.ocsp-stapling.what": {
     "en": "f035976359152279",

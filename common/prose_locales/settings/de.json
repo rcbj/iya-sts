@@ -411,6 +411,38 @@
     "en": "ee9334d5a57de03e",
     "text": "Fügt preload zu Strict-Transport-Security hinzu, das nur der Produktmodus sendet, sodass der Hostname bei hstspreload.org für die Preload-Liste der Browser eingereicht werden kann. Das Preloading verpflichtet die gesamte registrierbare Domäne und jede Subdomäne in jedem Browser auf HTTPS, und das Verlassen der Liste dauert Monate. Wird nur gesendet, solange HSTS auf Subdomänen anwenden eingeschaltet ist."
   },
+  "account.dormantAfterDays|label": {
+    "en": "736a3224376379e5",
+    "text": "Ein Konto ist ruhend nach (Tagen ohne Aktivität)"
+  },
+  "account.dormantAfterDays|description": {
+    "en": "35eda736831a72bf",
+    "text": "Directory > Account review listet eine Person, die sich so viele Tage nicht angemeldet, kein Aktualisierungstoken eingelöst, keine Single-Sign-on-Sitzung wieder genutzt, keine GNAP-Berechtigung fortgesetzt und kein Kerberos-Ticket erneuert hat. Eine Person, die dieser Dienst seit Beginn der Aufzeichnung nicht aktiv sah, wird ab ihrer letzten Mehrfaktor-Anmeldung oder ihrer Erstellung gezählt, und die Liste sagt, wovon. Das Auflisten löscht nichts."
+  },
+  "account.disabledReviewAfterDays|label": {
+    "en": "638fcd21cc44399f",
+    "text": "Ein deaktiviertes Konto wird geprüft nach (Tagen)"
+  },
+  "account.disabledReviewAfterDays|description": {
+    "en": "40deed9aa32dddce",
+    "text": "Directory > Account review listet ein Konto, das länger als so viele Tage deaktiviert ist. Ein Konto, das deaktiviert wurde, bevor dieser Dienst den Zeitpunkt aufzeichnete, wird ab dem Beginn der Aufzeichnung gezählt. Das Auflisten löscht nichts."
+  },
+  "account.deleteDormantAfterDays|label": {
+    "en": "0bd005d4f1e2c17a",
+    "text": "Ein gelistetes Konto löschen nach weiteren (Tagen)"
+  },
+  "account.deleteDormantAfterDays|description": {
+    "en": "cb3b437db109a544",
+    "text": "0, der Standard, löscht nie jemanden. Über 0 löscht ein täglicher Auftrag ein Konto, das so viele Tage länger auf der Liste der ruhenden oder deaktivierten Konten stand, über dasselbe Löschen wie ein Administrator (seine Gruppen, Rollen und Sitzungen gehen mit), nie ein Dienstkonto, niemanden, der noch eine Sitzung oder ein Token hält, nicht den Bootstrap-Administrator oder den letzten Inhaber einer Konsolenrolle und (sofern account.deleteIncludes sie nicht nennt) keinen Administrator und keine per SCIM oder von einem Partner bereitgestellte Person, und protokolliert jedes. Zeit, bevor dieser Dienst Aktivität aufzeichnete, wird nicht gezählt."
+  },
+  "account.deleteIncludes|label": {
+    "en": "caaea1ab97b5a78b",
+    "text": "Der Löschauftrag darf außerdem löschen"
+  },
+  "account.deleteIncludes|description": {
+    "en": "3a7e6069f94ecfd2",
+    "text": "Leer, der Standard: Der Löschauftrag löscht nie einen Konsolenadministrator (Mitglied der Gruppe einer Konsolenrolle), eine von einem SCIM-Client bereitgestellte Person oder eine von einem Föderationspartner bereitgestellte Person; sie bleiben gelistet. Nennen Sie administrators, scim oder federated, durch Kommas getrennt, damit er auch sie löscht. Niemand, der eine Single-Sign-on-Sitzung oder ein Token hält, und kein Dienstkonto wird je gelöscht."
+  },
   "cspReports.forwardUrl|label": {
     "en": "74e7e76b0277e92e",
     "text": "CSP-Verstoßberichte weiterleiten an"
@@ -2963,6 +2995,14 @@
     "en": "42aec2a5fc3b3ef7",
     "text": "LEHNEN SIE eine Autorisierungs- oder Token-Anfrage AB, die eine Berechtigung verlangt, die dem Client nicht gewährt wurde, IM ENTWICKLUNGSMODUS — der Produktmodus lehnt eine immer ab, ganz gleich, was dies sagt. Eine Berechtigung ist auf einer Ressourcenanwendung definiert — eine Basis-URI und ein Name, zusammengefügt zu `https://example.com/write` — und einer Client-Anwendung auf ihrem eigenen Eintrag gewährt; /admin/delegation ist das Register und definiert beides. Bei AUS (der Standard) wird in der Entwicklung eine nicht gewährte Berechtigung trotzdem erfüllt: Das Token ist an die Basis-URI adressiert und trägt den Berechtigungsnamen in seinem Scope-Claim genau so, wie es eine gewährte täte, die Anfrage wird als nicht gewährt protokolliert und die Konsole markiert sie. Bei EIN wird dieselbe Anfrage mit `invalid_scope` am AUTORISIERUNGSENDPUNKT abgelehnt — wo dem Client noch Bescheid gegeben werden kann — und am Token-Endpunkt für die Grants, die ihn nie erreichen. Ein Scope, der keine definierte Berechtigung nennt, bleibt in beiden Modi unberührt: Es ist ein gewöhnlicher Scope, gewährt, wie hier alles andere gewährt wird. Es beurteilt einen bereits ausgestellten Grant NICHT neu, sodass ein Refresh eines Codes, der erlangt wurde, bevor die Einstellung eingeschaltet wurde, weiterhin funktioniert. Nicht gefragt bei client_credentials (#551): Ohne eine Person hinter dem Token zählt ein delegierter Grant nicht, und eine Rolle, die der Client hält, entscheidet, in jedem Modus."
   },
+  "oauth2.revokeOnAuthorizationChange|label": {
+    "en": "4cbf4ee378c18c80",
+    "text": "Token widerrufen, wenn eine Berechtigung entzogen wird"
+  },
+  "oauth2.revokeOnAuthorizationChange|description": {
+    "en": "2464d72d6a359cfa",
+    "text": "Ob das Entziehen einer Berechtigung die ausstehenden OAuth-Token, die sie tragen, sofort widerruft: eine gelöschte Rolle, eine Person oder Gruppe, die aus einer Rolle entfernt wird, eine Person, die eine Gruppe verlässt, eine einer Rolle entzogene Berechtigung, ein Client, der eine Rolle nicht mehr verleiht, eine aus einer Rolle entfernte Anwendung, eine einem Client entzogene delegierte Berechtigung, eine von ihrer Ressource entfernte Berechtigung oder ein entfernter erlaubter Scope, den die Scope-Richtlinie nun ablehnt. Die betroffenen Zugriffs- und Aktualisierungstoken werden über den Index des Token-Registers gefunden (die Person, der Client), nie durch einen Durchlauf, und so widerrufen, wie /oauth2/revoke eines widerruft, sodass die Introspektion inaktiv antwortet, die Aktualisierung abgelehnt wird und /admin-api, /account-api, /report-api und UserInfo sie ablehnen; jede Änderung wird mit ihrer Anzahl protokolliert (oauth2.authorization-change-revoked). Ein JWT-Zugriffstoken, das ein Dritter nur anhand seiner Signatur prüft, wird nicht erreicht, und das CAEP-token-claims-change wird wie bisher gesendet. **`auto` ist im Produktmodus an und in der Entwicklung aus** (mode.revokesTokensOnAuthorizationChange()); `on` und `off` erzwingen es in jedem Modus."
+  },
   "oauth2.tokenExchangeAudience|label": {
     "en": "c46816bd0124e69f",
     "text": "Audience einer getauschten Assertion"
@@ -3456,8 +3496,16 @@
     "text": "Einem Client ohne Grant-Liste jeden Grant erlauben"
   },
   "oauth2.allowUndeclaredGrants|description": {
-    "en": "dad6e01199413088",
-    "text": "Nur im Produktmodus. Aus, der Standard: Ein Client, der keine Grant-Typen deklariert, darf allein authorization_code und refresh_token verwenden, und einer, der keine Response-Typen deklariert (und nicht den Implicit Grant), allein response_type=code. Ein darf er jeden Grant und jeden Response-Typ verwenden, den dieser Dienst anbietet. WARNUNG: ASVS 5.0.0 Anforderung 10.4.4 beschränkt einen Client auf die Grants, die er braucht; lassen Sie dies außerhalb eines Test-Stacks aus."
+    "en": "715ff26db82a599d",
+    "text": "Nur im Produktmodus. Aus, der Standard: Ein Client, der keine Grant-Typen deklariert, darf allein authorization_code und refresh_token verwenden, und einer, der keine Response-Typen deklariert (und nicht den Implicit Grant), allein response_type=code. Ein darf er jeden Grant verwenden, den dieser Dienst anbietet, und jeden Response-Typ anfragen; beantwortet wird er dennoch nur in den Antwortmodi, die seine deklarierten Response-Typen brauchen (denen von code, wo er keinen deklariert), sodass eine implizite oder hybride Antwort abgelehnt wird, sofern nicht auch oauth2.emptyResponseModesMeanAny aktiviert ist. WARNUNG: ASVS 5.0.0 Anforderung 10.4.4 beschränkt einen Client auf die Grants, die er braucht; lassen Sie dies außerhalb eines Test-Stacks aus."
+  },
+  "oauth2.emptyResponseModesMeanAny|label": {
+    "en": "61c1231b927d258b",
+    "text": "Einen Client ohne Liste der Antwortmodi jeden Modus verwenden lassen"
+  },
+  "oauth2.emptyResponseModesMeanAny|description": {
+    "en": "c2ea7fc47c4d3079",
+    "text": "Nur im Produktmodus. Aus, die Voreinstellung, wird ein Client, dessen oauthResponseMode nichts listet, am Autorisierungsendpunkt auf die Antwortmodi beschränkt, die seine Antworttypen benötigen (code, wo er keinen erklärt), abgeleitet, wenn er anfragt; nichts Gespeichertes ändert sich. An darf er jeden Antwortmodus verwenden, den dieser Dienst anbietet, wie vor 1.2.0. WARNUNG: Anforderung 10.4.12 von ASVS 5.0.0 beschränkt einen Client auf die Antwortmodi, die er benötigt; schalten Sie dies daher nur ein, solange die Liste eines Clients geschrieben wird."
   },
   "oauth2.signedMetadataAlgorithm|label": {
     "en": "71fb31f9a62ec657",
@@ -4218,6 +4266,14 @@
   "oauth2.idaAutomaticVerifications|description": {
     "en": "6381e314e34a5240",
     "text": "EIN, der Standard: Eine Wallet-Anmeldung mit Anmeldedaten, die dieser Vertrauensbereich ausgestellt hat, verzeichnet eine electronic_record-Prüfung der offengelegten Claims, mit denen der Eintrag der Person übereinstimmt, und eine Anmeldung per Client-Zertifikat eine electronic_signature-Prüfung derjenigen des Subjekts; jede ersetzt ihre vorherige, unter dem ersten von oauth2.idaTrustFrameworks. AUS wird als verified_claims nur herausgegeben, was ein Administrator verzeichnet."
+  },
+  "oauth2.idaEvidenceRetentionDays|label": {
+    "en": "cbbaf32020b58297",
+    "text": "Nachweise der Identitätsprüfung aufbewahren für (Tage)"
+  },
+  "oauth2.idaEvidenceRetentionDays|description": {
+    "en": "b9bb6f680ffd7aa3",
+    "text": "Wie lange die Nachweise der Identitätsprüfung einer Person nach dem Zeitpunkt der Prüfung aufbewahrt werden: die Angaben zu Dokument, Datensatz, Bürgen oder Signatur, darunter Dokument- und Seriennummern. Ein täglicher Auftrag entfernt sie danach und behält Vertrauensrahmen, Vertrauensniveau, Zeitpunkt, Prozess und die geprüften Claims, sodass sich nicht ändert, was eine vertrauende Partei erhält, und protokolliert jede Person. 0 bewahrt Nachweise so lange auf wie den Eintrag."
   },
   "pki.crlLifetimeMinutes|label": {
     "en": "d97fab4aaf495d26",
@@ -5220,8 +5276,8 @@
     "text": "Meiste behaltene widerrufene Token-Kennungen je Bereich"
   },
   "oauth2.maxRevokedJtis|description": {
-    "en": "29a796836e31f79b",
-    "text": "Die meisten Widerrufe von Tokens (nach jti), die ein Vertrauensbereich behält, in jedem Prozess. Ein Widerruf wird ohnehin verworfen, sobald sein Token abgelaufen ist (der stündliche oauth2.expired-token-purge), daher begrenzt dies nur die Widerrufe von Tokens, die noch nicht abgelaufen sind, und von Tokens, deren Ablauf nicht bekannt ist. An der Obergrenze wird zuerst ein abgelaufener Widerruf verworfen; nur wenn keiner da ist, wird der Widerruf des Tokens vergessen, das AM FRÜHESTEN abläuft — **und dieses Token wird dann von jeder Prüfung wieder akzeptiert, die nur dieses Register fragt** (Introspection, UserInfo, der Refresh-Grant), bis es abläuft. Jeder solche Verlust wird als STS-OAUTH-0787 protokolliert. Heben Sie ihn an, statt ihn zu senken: ein Widerruf ist etwa hundert Bytes."
+    "en": "24398e8b4931bb7b",
+    "text": "Die meisten Widerrufe von Tokens (nach jti), die ein Vertrauensbereich behält, in jedem Prozess. Ein Widerruf wird ohnehin verworfen, sobald sein Token abgelaufen ist (der stündliche oauth2.expired-token-purge), daher begrenzt dies nur die Widerrufe noch nicht abgelaufener Tokens und von Tokens, deren Ablauf unbekannt ist. An der Grenze werden die abgelaufenen Widerrufe verworfen (höchstens einmal pro Minute); **ein nicht abgelaufener Widerruf wird nie vergessen**: Ist keiner abgelaufen, wächst das Register über die Grenze hinaus, protokolliert als STS-OAUTH-1024, und jeder Widerruf verschwindet, wenn sein Token abläuft. Erhöhen Sie den Wert, statt ihn zu senken: Ein Widerruf belegt etwa hundert Bytes."
   },
   "oauth2.clockSkewS|label": {
     "en": "6f51034832d25890",

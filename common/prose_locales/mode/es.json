@@ -491,6 +491,18 @@
     "en": "636b38aec05ad6d5",
     "text": "Un cliente que no declara tipos de concesión solo puede usar authorization_code y refresh_token, salvo que oauth2.allowUndeclaredGrants esté activado (STS-OAUTH-0598)."
   },
+  "mode.requirements.derived-response-modes.what": {
+    "en": "28762a0ce63cc55a",
+    "text": "Un cliente que no enumera modos de respuesta usa solo los que necesitan sus tipos de respuesta"
+  },
+  "mode.requirements.derived-response-modes.development": {
+    "en": "714c8359e14d5dc1",
+    "text": "Un cliente cuyo oauthResponseMode no enumera nada puede usar cualquier modo de respuesta que ofrezca el servidor."
+  },
+  "mode.requirements.derived-response-modes.product": {
+    "en": "b09a04fbf9716182",
+    "text": "Un cliente cuyo oauthResponseMode no enumera nada queda limitado en el endpoint de autorización a los modos que derivan sus tipos de respuesta (code si no declara ninguno), como se escribe la lista de un cliente nuevo, salvo que oauth2.emptyResponseModesMeanAny esté activado (STS-OAUTH-1016). Nada de lo almacenado cambia."
+  },
   "mode.requirements.no-default-admin-name.what": {
     "en": "be402fb23aecd2d4",
     "text": "Ninguna cuenta lleva un nombre de administrador predeterminado"
@@ -1330,6 +1342,18 @@
   "mode.requirements.admin-compliant-device.product": {
     "en": "b0228891759cb8fd",
     "text": "ACTIVADO (devices.requireCompliantDeviceForAdmin=auto): la regla device-required-admin de la política de emisión rechaza, en el endpoint de tokens, todo token de la consola y todo token admin:* de una persona que no provenga de un dispositivo registrado conforme propio (STS-DEVICE-0054). Se ACTIVA por dominio la primera vez que un administrador de la consola recibe uno desde un dispositivo conforme, y hasta entonces se admite a todo administrador, así que una instalación sin dispositivo conforme nunca queda bloqueada; una vez activado sigue activado, y un programa (la credencial de gestión del despliegue) es el camino de vuelta. Directorio > Dispositivos indica si este dominio está activado."
+  },
+  "mode.requirements.authorization-change-revocation.what": {
+    "en": "1204ab2eedd505e1",
+    "text": "Retirar un rol, una pertenencia o un permiso revoca los tokens pendientes que lo llevan"
+  },
+  "mode.requirements.authorization-change-revocation.development": {
+    "en": "bedf91dcc090bfdd",
+    "text": "DESACTIVADO (oauth2.revokeOnAuthorizationChange=auto): un token conserva aquello con lo que se emitió hasta que caduca, y el token-claims-change de CAEP es la única reacción. Establezca oauth2.revokeOnAuthorizationChange=on para revocar aquí."
+  },
+  "mode.requirements.authorization-change-revocation.product": {
+    "en": "4615537a934343b9",
+    "text": "ACTIVADO (oauth2.revokeOnAuthorizationChange=auto): un rol o una pertenencia a un rol retirados a una persona, una persona que sale de un grupo, un permiso delegado revocado, un permiso eliminado de su recurso o un ámbito permitido eliminado revocan de inmediato los tokens de acceso y de actualización afectados, encontrados mediante el índice del registro de tokens, de modo que la introspección, la actualización y los propios servidores de recursos de este servicio los rechazan. Un token de acceso JWT que un tercero valida solo por su firma no se alcanza; la señal CAEP se sigue enviando."
   },
   "mode.requirements.ocsp-stapling.what": {
     "en": "f035976359152279",

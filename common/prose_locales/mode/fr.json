@@ -491,6 +491,18 @@
     "en": "636b38aec05ad6d5",
     "text": "Un client qui ne déclare aucun type d’autorisation ne peut utiliser que authorization_code et refresh_token, sauf si oauth2.allowUndeclaredGrants est activé (STS-OAUTH-0598)."
   },
+  "mode.requirements.derived-response-modes.what": {
+    "en": "28762a0ce63cc55a",
+    "text": "Un client qui ne liste aucun mode de réponse n’utilise que ceux dont ses types de réponse ont besoin"
+  },
+  "mode.requirements.derived-response-modes.development": {
+    "en": "714c8359e14d5dc1",
+    "text": "Un client dont oauthResponseMode ne liste rien peut utiliser tout mode de réponse proposé par le serveur."
+  },
+  "mode.requirements.derived-response-modes.product": {
+    "en": "b09a04fbf9716182",
+    "text": "Un client dont oauthResponseMode ne liste rien est limité, au point de terminaison d’autorisation, aux modes que dérivent ses types de réponse (code s’il n’en déclare aucun), comme la liste d’un nouveau client est rédigée, sauf si oauth2.emptyResponseModesMeanAny est activé (STS-OAUTH-1016). Rien de ce qui est stocké ne change."
+  },
   "mode.requirements.no-default-admin-name.what": {
     "en": "be402fb23aecd2d4",
     "text": "Aucun compte ne porte un nom d’administrateur par défaut"
@@ -1330,6 +1342,18 @@
   "mode.requirements.admin-compliant-device.product": {
     "en": "b0228891759cb8fd",
     "text": "ACTIVÉ (devices.requireCompliantDeviceForAdmin=auto) : la règle device-required-admin de la politique d'émission refuse, au point de terminaison de jetons, tout jeton de la console et tout jeton admin:* d'une personne qui ne vient pas d'un appareil enregistré conforme qui lui appartient (STS-DEVICE-0054). Elle est ARMÉE par domaine la première fois qu'un administrateur de la console en reçoit un depuis un appareil conforme, et jusque-là tout administrateur est admis, si bien qu'une installation sans appareil conforme n'est jamais verrouillée ; une fois armée elle reste armée, et un programme (le justificatif de gestion du déploiement) est le chemin du retour. Annuaire > Appareils indique si ce domaine est armé."
+  },
+  "mode.requirements.authorization-change-revocation.what": {
+    "en": "1204ab2eedd505e1",
+    "text": "Retirer un rôle, une appartenance ou une permission révoque les jetons en cours qui le portent"
+  },
+  "mode.requirements.authorization-change-revocation.development": {
+    "en": "bedf91dcc090bfdd",
+    "text": "DÉSACTIVÉ (oauth2.revokeOnAuthorizationChange=auto) : un jeton garde ce avec quoi il a été émis jusqu'à son expiration, et le token-claims-change CAEP est la seule réaction. Définissez oauth2.revokeOnAuthorizationChange=on pour révoquer ici."
+  },
+  "mode.requirements.authorization-change-revocation.product": {
+    "en": "4615537a934343b9",
+    "text": "ACTIVÉ (oauth2.revokeOnAuthorizationChange=auto) : un rôle ou une appartenance à un rôle retiré à une personne, une personne qui quitte un groupe, une permission déléguée révoquée, une permission retirée de sa ressource ou un scope autorisé retiré révoque aussitôt les jetons d'accès et de rafraîchissement concernés, trouvés par l'index du registre des jetons, de sorte que l'introspection, le rafraîchissement et les serveurs de ressources de ce service les refusent. Un jeton d'accès JWT qu'un tiers valide par sa seule signature n'est pas atteint ; le signal CAEP est toujours envoyé."
   },
   "mode.requirements.ocsp-stapling.what": {
     "en": "f035976359152279",

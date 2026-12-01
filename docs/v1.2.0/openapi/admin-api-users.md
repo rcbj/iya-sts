@@ -5164,6 +5164,7 @@ Scope: `admin:write`.
 | `verification` | object |  |  |
 | `verification.by` | string |  |  |
 | `verification.claims` | any JSON |  | The verified claims and their values, as the OpenID Connect claim each is: a string for most, an object for `address`, a list for `nationalities`. The verified claims and their values, as the OpenID Connect claim each is: a string for most, an object for `address`, a list for `nationalities`. |
+| `verification.evidenceRemoved` | string |  | When the retention job took this record's evidence off (`oauth2.idaEvidenceRetentionDays`, ASVS 5.0.0 14.2.7). The verification's framework, level, time, process and the verified claims stay. |
 | `verification.id` | string |  |  |
 | `verification.recorded` | string, or number, or null |  |  |
 | `verification.source` | string |  |  |
@@ -5185,6 +5186,7 @@ Scope: `admin:write`.
 | `verification` | object |  |  |
 | `verification.by` | string |  |  |
 | `verification.claims` | any JSON |  | The verified claims and their values, as the OpenID Connect claim each is: a string for most, an object for `address`, a list for `nationalities`. The verified claims and their values, as the OpenID Connect claim each is: a string for most, an object for `address`, a list for `nationalities`. |
+| `verification.evidenceRemoved` | string |  | When the retention job took this record's evidence off (`oauth2.idaEvidenceRetentionDays`, ASVS 5.0.0 14.2.7). The verification's framework, level, time, process and the verified claims stay. |
 | `verification.id` | string |  |  |
 | `verification.recorded` | string, or number, or null |  |  |
 | `verification.source` | string |  |  |
@@ -7215,6 +7217,7 @@ Scope: `admin:read`.
 | `verifications` | list |  |  |
 | `verifications[].by` | string |  |  |
 | `verifications[].claims` | any JSON |  | The verified claims and their values, as the OpenID Connect claim each is: a string for most, an object for `address`, a list for `nationalities`. The verified claims and their values, as the OpenID Connect claim each is: a string for most, an object for `address`, a list for `nationalities`. |
+| `verifications[].evidenceRemoved` | string |  | When the retention job took this record's evidence off (`oauth2.idaEvidenceRetentionDays`, ASVS 5.0.0 14.2.7). The verification's framework, level, time, process and the verified claims stay. |
 | `verifications[].id` | string |  |  |
 | `verifications[].recorded` | string, or number, or null |  |  |
 | `verifications[].source` | string |  |  |

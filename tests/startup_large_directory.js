@@ -297,7 +297,21 @@ async function restoreMinted(count) {
   for (let i = 0; i < count; i++) {
     store.set('row-' + i, { n: i, who: 'p' + (i % 1000) });
   }
-  await minted.flush();
+  // A FLUSH SEALS AT MOST WHAT THIS PROCESS HOLDS UNDER THE DATA KEY (ASVS
+  // 5.0.0 11.3.4, keystore.js: a block of `keys.dataKeyEncryptionBlock`, 16384,
+  // and an advance of 64): the rest are requeued and the service's scheduler
+  // flushes them once the next reservation lands. No scheduler is set here,
+  // so the journal is drained as it would be, one flush per reservation, the
+  // event loop turned between so the reservation's write lands.
+  for (let round = 0; round < 64; round++) {
+    await minted.flush();
+    if (!minted.dirty()) {
+      break;
+    }
+    await new Promise(function (resolve) {
+      setImmediate(resolve);
+    });
+  }
   store.clear();
   const held = await heldWhile(function () {
     return minted.restore();

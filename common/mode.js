@@ -483,6 +483,26 @@ function narrowsUndeclaredGrants() {
   return isProduct() && config.value('oauth2.allowUndeclaredGrants') !== true;
 }
 
+// Does an EMPTY `oauthResponseMode` list stand for the modes the client's
+// response types derive (ASVS 5.0.0 10.4.12; rcbj, 2026-11-30: "Derive at
+// request time")? Product says yes, unless the realm's
+// `oauth2.emptyResponseModesMeanAny` restores "empty means any" for a
+// deployment that needs it; development says no — a client is exercised in
+// every mode there. `oauth2.ts`'s vetAuthorizationRequest() asks it, and the
+// console's OAuth block says which answer applies.
+/**
+ * Tells whether a client listing no response modes is held to the ones its
+ * response types derive.
+ *
+ * @returns true in product mode unless an operator opted out
+ */
+function derivesEmptyResponseModes() {
+  log.debug("Entering derivesEmptyResponseModes().");
+  log.debug("Leaving derivesEmptyResponseModes().");
+  return isProduct() &&
+    config.value('oauth2.emptyResponseModesMeanAny') !== true;
+}
+
 // Does SCEP answer here (#1455, ASVS 5.0.0 11.3.1)? RFC 8894 needs ciphers
 // product otherwise refuses.
 /**
@@ -1678,6 +1698,28 @@ function refusesUnrevocableCertificates() {
 function enforcesParanoidPki() {
   log.debug("Entering enforcesParanoidPki().");
   log.debug("Leaving enforcesParanoidPki().");
+  return isProduct();
+}
+
+// Are a person's or an application's outstanding OAuth tokens REVOKED the
+// moment an authorization they carry is taken away: a role, a role or group
+// membership, a delegated permission, an application's permission or allowed
+// scope (ASVS 5.0.0 8.3.2, 2026-11-30)? This is what
+// `oauth2.revokeOnAuthorizationChange=auto` resolves to: product answers yes,
+// development no. Development keeps what a client author met before: a
+// token carries what it was issued with until it expires, and the CAEP
+// token-claims-change is the only reaction. `on` revokes there too.
+// `oauth-oidc/authorization_revocation.ts` is the door and argues the rest.
+/**
+ * Tells whether an authorization taken away revokes the tokens carrying it:
+ * what `oauth2.revokeOnAuthorizationChange=auto` resolves to (on in product,
+ * off in development).
+ *
+ * @returns true in product mode
+ */
+function revokesTokensOnAuthorizationChange() {
+  log.debug("Entering revokesTokensOnAuthorizationChange().");
+  log.debug("Leaving revokesTokensOnAuthorizationChange().");
   return isProduct();
 }
 
@@ -3539,6 +3581,18 @@ const REQUIREMENTS = [
              'authorization_code and refresh_token alone, unless ' +
              'oauth2.allowUndeclaredGrants is on (STS-OAUTH-0598).',
     where: 'oauth-oidc/oauth2.ts' },
+  // ASVS 5.0.0 10.4.12 (rcbj, 2026-11-30).
+  { id: 'derived-response-modes',
+    what: 'A client listing no response modes uses only the ones its ' +
+          'response types need',
+    development: 'A client whose oauthResponseMode lists nothing may use ' +
+                 'any response mode the server offers.',
+    product: 'A client whose oauthResponseMode lists nothing is held at the ' +
+             'authorization endpoint to the modes its response types ' +
+             'derive (code where it declares none), as a new client\'s list ' +
+             'is written, unless oauth2.emptyResponseModesMeanAny is on ' +
+             '(STS-OAUTH-1016). Nothing stored changes.',
+    where: 'oauth-oidc/oauth2.ts, common/applications.js' },
   // #1447 (ASVS 5.0.0 6.3.2).
   { id: 'no-default-admin-name',
     what: 'No account carries a default administrator name',
@@ -4532,6 +4586,26 @@ const REQUIREMENTS = [
              'Directory > Devices says whether this realm is armed.',
     where: 'common/admin_device_requirement.ts, common/issuance_gate.js, ' +
            'xacml/xacml_templates.ts' },
+  // ASVS 5.0.0 8.3.2, 2026-11-30. An authorization taken away revokes the
+  // tokens that carry it.
+  { id: 'authorization-change-revocation',
+    what: 'Taking a role, a membership or a permission away revokes the ' +
+          'outstanding tokens that carry it',
+    development: 'OFF (oauth2.revokeOnAuthorizationChange=auto): a token ' +
+                 'keeps what it was issued with until it expires, and the ' +
+                 'CAEP token-claims-change is the only reaction. Set ' +
+                 'oauth2.revokeOnAuthorizationChange=on to revoke here.',
+    product: 'ON (oauth2.revokeOnAuthorizationChange=auto): a role or a ' +
+             'role membership taken from a person, a person leaving a ' +
+             'group, a delegated permission revoked, a permission removed ' +
+             'from its resource or an allowed scope removed revokes the ' +
+             'affected access and refresh tokens at once, found through ' +
+             'the token register\'s index, so introspection, the refresh ' +
+             'grant and this service\'s own resource servers refuse them. ' +
+             'A JWT access token a third party validates by its signature ' +
+             'alone is not reached; the CAEP signal is still sent.',
+    where: 'oauth-oidc/authorization_revocation.ts, common/admin_stats.js, ' +
+           'ldap/ldap_server.js, common/applications.js' },
   // #2254, 2026-11-25. OCSP stapling on this service's own listeners.
   { id: 'ocsp-stapling',
     what: 'Every TLS listener staples an OCSP response for the certificate ' +
@@ -5300,6 +5374,8 @@ module.exports = {
   refusesUnrevocableCertificates: refusesUnrevocableCertificates,
   enforcesParanoidPki: enforcesParanoidPki,
   staplesOcsp: staplesOcsp,
+  revokesTokensOnAuthorizationChange:
+    revokesTokensOnAuthorizationChange,
   requiresCompliantDeviceForAdmin: requiresCompliantDeviceForAdmin,
   requiresPkiForGnapMtls: requiresPkiForGnapMtls,
   requiresEnrollmentTls: requiresEnrollmentTls,
@@ -5390,6 +5466,7 @@ module.exports = {
   revokesAccessTokensAtSignOut: revokesAccessTokensAtSignOut,
   cleartextStartupProblem: cleartextStartupProblem,
   narrowsUndeclaredGrants: narrowsUndeclaredGrants,
+  derivesEmptyResponseModes: derivesEmptyResponseModes,
   answersScep: answersScep,
   certificateWaivers: certificateWaivers,
   prefixesCookies: prefixesCookies,

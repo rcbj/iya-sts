@@ -411,6 +411,38 @@
     "en": "ee9334d5a57de03e",
     "text": "Añade preload a Strict-Transport-Security, que solo envía el modo producto, para que el nombre de host pueda enviarse a la lista de precarga de los navegadores en hstspreload.org. La precarga compromete todo el dominio registrable y cada subdominio a usar HTTPS en todos los navegadores, y salir de la lista lleva meses. Solo se envía mientras Aplicar HSTS a los subdominios está activado."
   },
+  "account.dormantAfterDays|label": {
+    "en": "736a3224376379e5",
+    "text": "Una cuenta está inactiva tras (días sin actividad)"
+  },
+  "account.dormantAfterDays|description": {
+    "en": "35eda736831a72bf",
+    "text": "Directory > Account review lista a una persona que durante este número de días no ha iniciado sesión, canjeado un token de actualización, vuelto a una sesión de inicio de sesión único, continuado una concesión GNAP ni renovado un ticket Kerberos. Una persona a la que este servicio no ha visto activa desde que empezó a registrarlo se cuenta desde su último inicio de sesión multifactor o su creación, y la lista indica cuál. Listar no elimina nada."
+  },
+  "account.disabledReviewAfterDays|label": {
+    "en": "638fcd21cc44399f",
+    "text": "Una cuenta desactivada se revisa tras (días)"
+  },
+  "account.disabledReviewAfterDays|description": {
+    "en": "40deed9aa32dddce",
+    "text": "Directory > Account review lista una cuenta desactivada durante más de este número de días. Una cuenta desactivada antes de que este servicio registrara cuándo se cuenta desde que empezó a hacerlo. Listar no elimina nada."
+  },
+  "account.deleteDormantAfterDays|label": {
+    "en": "0bd005d4f1e2c17a",
+    "text": "Eliminar una cuenta listada tras (días adicionales)"
+  },
+  "account.deleteDormantAfterDays|description": {
+    "en": "cb3b437db109a544",
+    "text": "0, el valor predeterminado, nunca elimina a nadie. Por encima de 0, un trabajo diario elimina una cuenta que ha permanecido en la lista de inactivas o deshabilitadas este número de días más, mediante la misma eliminación que usa un administrador (sus grupos, roles y sesiones se van con ella), nunca una cuenta de servicio, a nadie que aún tenga una sesión o un token, al administrador de arranque ni al último titular de un rol de consola, ni (salvo que account.deleteIncludes los nombre) a un administrador o a una persona aprovisionada por SCIM o por un socio, y audita cada una. No se cuenta el tiempo anterior a que este servicio registrara la actividad."
+  },
+  "account.deleteIncludes|label": {
+    "en": "caaea1ab97b5a78b",
+    "text": "El trabajo de eliminación también puede eliminar"
+  },
+  "account.deleteIncludes|description": {
+    "en": "3a7e6069f94ecfd2",
+    "text": "Vacío, el valor predeterminado: el trabajo de eliminación nunca elimina a un administrador de la consola (miembro del grupo de un rol de consola), a una persona aprovisionada por un cliente SCIM ni a una persona aprovisionada por un socio de federación; siguen en la lista. Nombre administrators, scim o federated, separados por comas, para que también los elimine. Nunca se elimina a nadie que tenga una sesión de inicio de sesión único o un token, ni ninguna cuenta de servicio."
+  },
   "cspReports.forwardUrl|label": {
     "en": "74e7e76b0277e92e",
     "text": "Reenviar los informes de infracciones de CSP a"
@@ -2963,6 +2995,14 @@
     "en": "42aec2a5fc3b3ef7",
     "text": "RECHAZAR una solicitud de autorización o de token que pide un permiso que no se ha concedido al cliente, EN MODO DE DESARROLLO — el modo producto siempre la rechaza, diga lo que diga esto. Un permiso se define en una aplicación de recurso — un URI base y un nombre, unidos en `https://example.com/write` — y se concede a una aplicación cliente en su propia entrada; /admin/delegation es el registro y define ambos. Con esto DESACTIVADO (el valor predeterminado) en desarrollo, un permiso no concedido se sigue respetando: el token se dirige al URI base y lleva el nombre del permiso en su claim de ámbito exactamente como lo haría uno concedido, la solicitud se registra como no concedida y la consola la marca. Con esto ACTIVADO la misma solicitud se rechaza con `invalid_scope` en el endpoint de AUTORIZACIÓN — donde aún se puede avisar al cliente — y en el endpoint de token para las concesiones que nunca llegan a él. Un ámbito que no nombra ningún permiso definido no se ve afectado en ningún modo: es un ámbito corriente, concedido como todo lo demás aquí. NO vuelve a evaluar una concesión ya emitida, así que una actualización de un código obtenido antes de activar el ajuste sigue funcionando. No se pregunta en client_credentials (#551): sin una persona detrás del token, una concesión delegada no cuenta, y decide un rol que tenga el cliente, en todos los modos."
   },
+  "oauth2.revokeOnAuthorizationChange|label": {
+    "en": "4cbf4ee378c18c80",
+    "text": "Revocar los tokens cuando se retira una autorización"
+  },
+  "oauth2.revokeOnAuthorizationChange|description": {
+    "en": "2464d72d6a359cfa",
+    "text": "Si retirar una autorización revoca de inmediato los tokens OAuth pendientes que la llevan: un rol eliminado, una persona o un grupo quitados de un rol, una persona que sale de un grupo, un permiso quitado de un rol, un cliente que ya no confiere un rol, una aplicación quitada de un rol, un permiso delegado revocado a un cliente, un permiso eliminado de su recurso o un ámbito permitido eliminado que la política de ámbitos ahora rechaza. Los tokens de acceso y de actualización afectados se encuentran mediante el índice del registro de tokens (la persona, el cliente), nunca recorriéndolo, y se revocan como /oauth2/revoke revoca uno, de modo que la introspección responde inactivo, la actualización se rechaza y /admin-api, /account-api, /report-api y UserInfo los rechazan; cada cambio se audita con su recuento (oauth2.authorization-change-revoked). Un token de acceso JWT que un tercero valida solo por su firma no se alcanza, y el token-claims-change de CAEP se envía como antes. **`auto` está activado en modo producto y desactivado en desarrollo** (mode.revokesTokensOnAuthorizationChange()); `on` y `off` lo imponen en cualquier modo."
+  },
   "oauth2.tokenExchangeAudience|label": {
     "en": "c46816bd0124e69f",
     "text": "Audiencia de una aserción intercambiada"
@@ -3456,8 +3496,16 @@
     "text": "Permitir cualquier concesión a un cliente sin lista"
   },
   "oauth2.allowUndeclaredGrants|description": {
-    "en": "dad6e01199413088",
-    "text": "Solo en modo producto. Desactivado, el valor predeterminado, un cliente que no declara tipos de concesión solo puede usar authorization_code y refresh_token, y uno que no declara tipos de respuesta (ni la concesión implícita) solo puede usar response_type=code. Activado, puede usar cualquier concesión y tipo de respuesta que ofrezca este servicio. ADVERTENCIA: el requisito 10.4.4 de ASVS 5.0.0 limita un cliente a las concesiones que necesita, así que déjelo desactivado fuera de un entorno de pruebas."
+    "en": "715ff26db82a599d",
+    "text": "Solo en modo producto. Desactivado, el valor predeterminado, un cliente que no declara tipos de concesión solo puede usar authorization_code y refresh_token, y uno que no declara tipos de respuesta (ni la concesión implícita) solo puede usar response_type=code. Activado, puede usar cualquier concesión que ofrezca este servicio y pedir cualquier tipo de respuesta; aun así solo se le responde en los modos de respuesta que necesitan sus tipos de respuesta declarados (los de code si no declara ninguno), de modo que una respuesta implícita o híbrida se rechaza salvo que oauth2.emptyResponseModesMeanAny también esté activado. ADVERTENCIA: el requisito 10.4.4 de ASVS 5.0.0 limita un cliente a las concesiones que necesita, así que déjelo desactivado fuera de un entorno de pruebas."
+  },
+  "oauth2.emptyResponseModesMeanAny|label": {
+    "en": "61c1231b927d258b",
+    "text": "Permitir que un cliente sin lista de modos de respuesta use cualquier modo"
+  },
+  "oauth2.emptyResponseModesMeanAny|description": {
+    "en": "c2ea7fc47c4d3079",
+    "text": "Solo en modo de producción. Desactivado, el valor predeterminado, un cliente cuyo oauthResponseMode no enumera nada queda limitado en el endpoint de autorización a los modos de respuesta que necesitan sus tipos de respuesta (code si no declara ninguno), derivados cuando lo solicita; nada de lo almacenado cambia. Activado, puede usar cualquier modo de respuesta que ofrezca este servicio, como antes de 1.2.0. ADVERTENCIA: el requisito 10.4.12 de ASVS 5.0.0 limita un cliente a los modos de respuesta que necesita, así que actívelo solo mientras se escribe la lista de un cliente."
   },
   "oauth2.signedMetadataAlgorithm|label": {
     "en": "71fb31f9a62ec657",
@@ -4218,6 +4266,14 @@
   "oauth2.idaAutomaticVerifications|description": {
     "en": "6381e314e34a5240",
     "text": "ACTIVADO, el predeterminado: un inicio de sesión con billetera usando una credencial emitida por este dominio registra una verificación electronic_record de los claims divulgados con los que coincide la entrada de la persona, y un inicio de sesión con certificado de cliente una verificación electronic_signature de los del sujeto, cada una reemplazando a la anterior, bajo el primero de oauth2.idaTrustFrameworks. DESACTIVADO, solo lo que registra un administrador se publica como verified_claims."
+  },
+  "oauth2.idaEvidenceRetentionDays|label": {
+    "en": "cbbaf32020b58297",
+    "text": "Conservar las pruebas de verificación de identidad durante (días)"
+  },
+  "oauth2.idaEvidenceRetentionDays|description": {
+    "en": "b9bb6f680ffd7aa3",
+    "text": "Cuánto tiempo se conservan las pruebas de la verificación de identidad de una persona tras la hora de la verificación: los datos del documento, registro, avalista o firma, incluidos los números de documento y de serie. Después una tarea diaria las elimina, conservando el marco de confianza, el nivel de garantía, la hora, el proceso y los claims verificados, de modo que lo que recibe una parte de confianza no cambia, y audita a cada persona. 0 conserva las pruebas tanto como el registro."
   },
   "pki.crlLifetimeMinutes|label": {
     "en": "d97fab4aaf495d26",
@@ -5220,8 +5276,8 @@
     "text": "Máximo de id de tokens revocados conservados por dominio"
   },
   "oauth2.maxRevokedJtis|description": {
-    "en": "29a796836e31f79b",
-    "text": "El máximo de revocaciones de tokens (por jti) que conserva un dominio de confianza, en cada proceso. Una revocación se descarta de todos modos cuando su token ha caducado (el oauth2.expired-token-purge horario), así que esto acota solo las revocaciones de tokens aún no caducados y de tokens cuya caducidad no se conoce. Al llegar al límite se descarta primero una revocación caducada; solo cuando no hay ninguna se olvida la revocación del token que caduca ANTES — **y ese token vuelve a aceptarse en toda comprobación que solo consulta este registro** (introspección, UserInfo, el grant de actualización), hasta que caduque. Cada pérdida así se registra como STS-OAUTH-0787. Auméntelo en lugar de reducirlo: una revocación ocupa unos cien bytes."
+    "en": "24398e8b4931bb7b",
+    "text": "El número máximo de revocaciones de tokens (por jti) que conserva un dominio de confianza, en cada proceso. Una revocación se descarta de todos modos en cuanto su token ha caducado (la tarea horaria oauth2.expired-token-purge), por lo que esto limita solo las revocaciones de tokens aún no caducados y de tokens cuya caducidad se desconoce. Al llegar al límite se descartan las revocaciones caducadas (como mucho una vez por minuto); **una revocación no caducada nunca se olvida**: si no hay ninguna caducada, el registro crece por encima del límite, lo que se registra como STS-OAUTH-1024, y cada revocación desaparece cuando caduca su token. Auméntelo en lugar de reducirlo: una revocación ocupa unos cien bytes."
   },
   "oauth2.clockSkewS|label": {
     "en": "6f51034832d25890",

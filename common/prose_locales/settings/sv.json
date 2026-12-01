@@ -411,6 +411,38 @@
     "en": "ee9334d5a57de03e",
     "text": "Lägger till preload i Strict-Transport-Security, som bara produktläget skickar, så att värdnamnet kan skickas in till webbläsarnas förladdningslista på hstspreload.org. Förladdning binder hela den registrerbara domänen och varje underdomän till HTTPS i alla webbläsare, och att lämna listan tar månader. Skickas bara medan Tillämpa HSTS på underdomäner är på."
   },
+  "account.dormantAfterDays|label": {
+    "en": "736a3224376379e5",
+    "text": "Ett konto är vilande efter (dagar utan aktivitet)"
+  },
+  "account.dormantAfterDays|description": {
+    "en": "35eda736831a72bf",
+    "text": "Directory > Account review listar en person som på så här många dagar inte har loggat in, löst in en uppdateringstoken, återvänt till en session för enkel inloggning, fortsatt en GNAP-behörighet eller förnyat en Kerberos-biljett. En person som tjänsten inte har sett aktiv sedan den började registrera det räknas från den senaste multifaktorinloggningen eller när kontot skapades, och listan anger vilket. Att lista tar inte bort något."
+  },
+  "account.disabledReviewAfterDays|label": {
+    "en": "638fcd21cc44399f",
+    "text": "Ett inaktiverat konto granskas efter (dagar)"
+  },
+  "account.disabledReviewAfterDays|description": {
+    "en": "40deed9aa32dddce",
+    "text": "Directory > Account review listar ett konto som har varit inaktiverat i mer än så många dagar. Ett konto som inaktiverades innan tjänsten registrerade när räknas från när den började göra det. Att lista tar inte bort något."
+  },
+  "account.deleteDormantAfterDays|label": {
+    "en": "0bd005d4f1e2c17a",
+    "text": "Ta bort ett listat konto efter ytterligare (dagar)"
+  },
+  "account.deleteDormantAfterDays|description": {
+    "en": "cb3b437db109a544",
+    "text": "0, standardvärdet, tar aldrig bort någon. Över 0 tar ett dagligt jobb bort ett konto som har stått på listan över vilande eller inaktiverade konton så här många dagar till, genom samma borttagning som en administratör använder (dess grupper, roller och sessioner följer med), aldrig ett tjänstekonto, någon som fortfarande har en session eller en token, bootstrap-administratören eller den sista innehavaren av en konsolroll, inte heller (om inte account.deleteIncludes nämner dem) en administratör eller en person som etablerats via SCIM eller av en partner, och granskar varje. Tid innan tjänsten registrerade aktivitet räknas inte."
+  },
+  "account.deleteIncludes|label": {
+    "en": "caaea1ab97b5a78b",
+    "text": "Borttagningsjobbet får också ta bort"
+  },
+  "account.deleteIncludes|description": {
+    "en": "3a7e6069f94ecfd2",
+    "text": "Tomt, standardvärdet: borttagningsjobbet tar aldrig bort en konsoladministratör (medlem i en konsolrolls grupp), en person som en SCIM-klient etablerat eller en person som en federationspartner etablerat; de listas fortfarande. Ange administrators, scim eller federated, kommaseparerade, för att låta det ta bort även dem. Ingen som har en session för enkel inloggning eller en token, och inget tjänstekonto, tas någonsin bort."
+  },
   "cspReports.forwardUrl|label": {
     "en": "74e7e76b0277e92e",
     "text": "Vidarebefordra rapporter om CSP-överträdelser till"
@@ -2963,6 +2995,14 @@
     "en": "42aec2a5fc3b3ef7",
     "text": "VÄGRA en auktoriserings- eller tokenbegäran som ber om en behörighet som klienten inte har beviljats, I UTVECKLINGSLÄGE — produktionsläget vägrar alltid en sådan, vad detta än säger. En behörighet definieras på en resursapplikation — en bas-URI och ett namn, sammanfogade till `https://example.com/write` — och beviljas en klientapplikation på dess egen post; /admin/delegation är registret och definierar båda. Med detta AV (standard) i utvecklingsläge respekteras fortfarande en icke beviljad behörighet: token får bas-URI:n som målgrupp och bär behörighetsnamnet i sitt scope-anspråk exakt som en beviljad skulle, begäran loggas som icke beviljad och konsolen markerar den. Med det PÅ vägras samma begäran med `invalid_scope` vid AUKTORISERINGSslutpunkten — där klienten fortfarande kan få veta — och vid tokenslutpunkten för de beviljanden som aldrig når den. Ett omfång som inte namnger någon definierad behörighet påverkas inte i något läge: det är ett vanligt omfång, beviljat som allt annat här. Det bedömer INTE på nytt ett beviljande som redan utfärdats, så en uppdatering av en kod som erhölls innan inställningen slogs på fungerar fortfarande. Frågas inte vid client_credentials (#551): utan en person bakom token räknas inte ett delegerat beviljande, och en roll som klienten har avgör, i alla lägen."
   },
+  "oauth2.revokeOnAuthorizationChange|label": {
+    "en": "4cbf4ee378c18c80",
+    "text": "Återkalla token när en behörighet tas bort"
+  },
+  "oauth2.revokeOnAuthorizationChange|description": {
+    "en": "2464d72d6a359cfa",
+    "text": "Om det att ta bort en behörighet omedelbart återkallar de utestående OAuth-token som bär den: en raderad roll, en person eller grupp som tas bort från en roll, en person som lämnar en grupp, en behörighet som tas bort från en roll, en klient som inte längre tilldelar en roll, ett program som tas bort från en roll, en delegerad behörighet som återkallas från en klient, en behörighet som tas bort från sin resurs, eller ett tillåtet omfång som tas bort och som omfångspolicyn nu nekar. De berörda åtkomst- och uppdateringstoken hittas via tokenregistrets index (personen, klienten), aldrig genom en genomgång, och återkallas så som /oauth2/revoke återkallar ett, så att introspektion svarar inaktiv, uppdateringen nekas och /admin-api, /account-api, /report-api och UserInfo nekar dem; varje ändring granskningsloggas med sitt antal (oauth2.authorization-change-revoked). En JWT-åtkomsttoken som en tredje part validerar enbart genom sin signatur nås inte, och CAEP:s token-claims-change skickas som tidigare. **`auto` är på i produktläge och av i utveckling** (mode.revokesTokensOnAuthorizationChange()); `on` och `off` tvingar det i båda lägena."
+  },
   "oauth2.tokenExchangeAudience|label": {
     "en": "c46816bd0124e69f",
     "text": "Målgrupp för ett utväxlat intyg"
@@ -3456,8 +3496,16 @@
     "text": "Låt en klient utan lista använda valfri behörighetstyp"
   },
   "oauth2.allowUndeclaredGrants|description": {
-    "en": "dad6e01199413088",
-    "text": "Endast produktläge. Av, standardvärdet, får en klient som inte deklarerar några behörighetstyper bara använda authorization_code och refresh_token, och en som inte deklarerar några svarstyper (och inte den implicita behörighetstypen) bara response_type=code. På får den använda alla behörighetstyper och svarstyper tjänsten erbjuder. VARNING: krav 10.4.4 i ASVS 5.0.0 begränsar en klient till de behörighetstyper den behöver, så låt detta vara av utanför en testmiljö."
+    "en": "715ff26db82a599d",
+    "text": "Endast produktläge. Av, standardvärdet, får en klient som inte deklarerar några behörighetstyper bara använda authorization_code och refresh_token, och en som inte deklarerar några svarstyper (och inte den implicita behörighetstypen) bara response_type=code. På får den använda alla behörighetstyper tjänsten erbjuder och begära vilken svarstyp som helst; den besvaras ändå bara i de svarslägen som dess deklarerade svarstyper behöver (code:s där den inte deklarerar någon), så ett implicit eller hybrid svar avvisas om inte oauth2.emptyResponseModesMeanAny också är på. VARNING: krav 10.4.4 i ASVS 5.0.0 begränsar en klient till de behörighetstyper den behöver, så låt detta vara av utanför en testmiljö."
+  },
+  "oauth2.emptyResponseModesMeanAny|label": {
+    "en": "61c1231b927d258b",
+    "text": "Låt en klient utan lista över svarslägen använda valfritt läge"
+  },
+  "oauth2.emptyResponseModesMeanAny|description": {
+    "en": "c2ea7fc47c4d3079",
+    "text": "Endast produktläge. Av, standardvärdet, hålls en klient vars oauthResponseMode inte listar något vid auktoriseringsslutpunkten till de svarslägen dess svarstyper behöver (code där den inte deklarerar någon), härlett när den frågar; inget lagrat ändras. På får den använda alla svarslägen tjänsten erbjuder, som före 1.2.0. VARNING: krav 10.4.12 i ASVS 5.0.0 begränsar en klient till de svarslägen den behöver, så slå bara på detta medan en klients lista skrivs."
   },
   "oauth2.signedMetadataAlgorithm|label": {
     "en": "71fb31f9a62ec657",
@@ -4218,6 +4266,14 @@
   "oauth2.idaAutomaticVerifications|description": {
     "en": "6381e314e34a5240",
     "text": "PÅSLAGET, standardvärdet: en plånboksinloggning med en autentiseringsuppgift som den här sfären utfärdat registrerar en electronic_record-verifiering av de röjda anspråk som personens post överensstämmer med, och en inloggning med klientcertifikat en electronic_signature-verifiering av subjektets, var och en ersätter sin föregående, under det första av oauth2.idaTrustFrameworks. AVSTÄNGT släpps endast det som en administratör registrerar som verified_claims."
+  },
+  "oauth2.idaEvidenceRetentionDays|label": {
+    "en": "cbbaf32020b58297",
+    "text": "Behåll bevis för identitetsverifiering i (dagar)"
+  },
+  "oauth2.idaEvidenceRetentionDays|description": {
+    "en": "b9bb6f680ffd7aa3",
+    "text": "Hur länge beviset för en persons identitetsverifiering behålls efter verifieringens tidpunkt: uppgifterna om dokument, post, borgensman eller signatur, däribland dokument- och serienummer. Ett dagligt jobb tar sedan bort det och behåller förtroenderamverk, tillitsnivå, tidpunkt, process och de verifierade anspråken, så att det som en förlitande part får inte ändras, och granskar varje person. 0 behåller beviset lika länge som posten."
   },
   "pki.crlLifetimeMinutes|label": {
     "en": "d97fab4aaf495d26",
@@ -5220,8 +5276,8 @@
     "text": "Största antal återkallade token-id:n som sparas per sfär"
   },
   "oauth2.maxRevokedJtis|description": {
-    "en": "29a796836e31f79b",
-    "text": "Det största antalet återkallelser av tokens (per jti) som en förtroendesfär sparar, i varje process. En återkallelse tas ändå bort när dess token har gått ut (det timvisa oauth2.expired-token-purge), så detta begränsar bara återkallelserna av tokens som ännu inte gått ut och av tokens vars utgång inte är känd. Vid taket tas en utgången återkallelse bort först; bara när det inte finns någon glöms återkallelsen av den token som går ut SNARAST — **och den token godtas då igen av varje kontroll som bara frågar det här registret** (introspektion, UserInfo, refresh-grantet), tills den går ut. Varje sådan förlust loggas som STS-OAUTH-0787. Höj det hellre än sänk det: en återkallelse är ungefär hundra byte."
+    "en": "24398e8b4931bb7b",
+    "text": "Det högsta antalet återkallelser av token (efter jti) som en förtroendedomän behåller, i varje process. En återkallelse tas ändå bort så snart dess token har gått ut (det timvisa oauth2.expired-token-purge), så detta begränsar bara återkallelser av token som ännu inte gått ut och av token vars utgång är okänd. Vid gränsen tas de utgångna återkallelserna bort (högst en gång per minut); **en återkallelse som inte gått ut glöms aldrig**: finns ingen utgången växer registret över gränsen, loggat som STS-OAUTH-1024, och varje återkallelse försvinner när dess token går ut. Höj värdet hellre än att sänka det: en återkallelse är ungefär hundra byte."
   },
   "oauth2.clockSkewS|label": {
     "en": "6f51034832d25890",
