@@ -21,16 +21,26 @@
 # node-gyp or Python — each module is C against Node's own `node_api.h`,
 # compiled with the system compiler.
 #
-# A build with no C compiler, or no Node headers, SKIPS rather than failing:
-# the service still starts. The Workload API socket then reports workload
-# attestation as unavailable (and, in product mode, is not served at all —
-# `spiffe/spiffe_peer.ts`); the biscuit format refuses every mint and verify
-# with STS-GNAP-0321, naming the missing engine.
+# A BUILD THAT CANNOT MAKE BOTH MODULES FAILS (#2413's integration review,
+# 2026-12-01). It used to skip when there was no compiler, no Node headers or
+# no OpenSSL headers, so an image could ship without `biscuit.node` while the
+# `biscuit` format is on by default (`gnap.tokenFormats`), and every biscuit
+# would then be refused with STS-GNAP-0321 at run time. Both stages that run
+# this script install a compiler, so a skip could only ever hide a broken
+# build.
 #
-# THE BISCUIT ENGINE IS BUILT HARDENED (#2413): -Wall -Wextra -Werror, the
-# stack protector, _FORTIFY_SOURCE=2, -Wformat=2, -Wshadow, -Wconversion.
-# Its tests build it again under AddressSanitizer and UBSan, with its
-# fuzzers (tests/biscuit_native_sanitized.js), in the tests image only.
+# THE BISCUIT ENGINE IS BUILT HARDENED (#2413, and its security review):
+# -Wall -Wextra -Werror -Wshadow -Wformat=2 -Wconversion; the stack
+# protector, stack-clash protection and control-flow protection (CET on
+# x86-64, branch protection on arm64); _FORTIFY_SOURCE=3; linked with full
+# RELRO and BIND_NOW and a non-executable stack, stripped, every symbol
+# hidden but the N-API entry point. BIND_NOW is what makes the load check at
+# the end of this file true: every OpenSSL symbol the addon names is
+# resolved when node loads it, here, so a symbol node's binary does not
+# export fails the image build instead of killing the process at the first
+# call that needs it (lazy binding would defer it to that call). Its tests
+# build it again under AddressSanitizer and UBSan, with its fuzzers
+# (tests/biscuit_native_sanitized.js), in the tests image only.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -45,15 +55,14 @@ NODE_BIN="$(command -v node)"
 INCLUDE="$(dirname "$(dirname "$NODE_BIN")")/include/node"
 
 if ! command -v "$CC" >/dev/null 2>&1; then
-  echo "build-native.sh: no C compiler ($CC); no native module is built." \
-       "SPIFFE workload attestation will report itself unavailable and" \
-       "the biscuit token format will refuse." >&2
-  exit 0
+  echo "build-native.sh: no C compiler ($CC). The native modules are" \
+       "required: install gcc and libc6-dev in this stage." >&2
+  exit 1
 fi
 if [ ! -f "$INCLUDE/node_api.h" ]; then
-  echo "build-native.sh: no Node headers at $INCLUDE; no native module" \
-       "is built." >&2
-  exit 0
+  echo "build-native.sh: no Node headers at $INCLUDE. The native modules" \
+       "are required." >&2
+  exit 1
 fi
 
 # ---- spiffe/native/peercred.node ------------------------------------------
@@ -72,19 +81,49 @@ BSC=common/crypto_impl/biscuit
 BOUT="$BSC/biscuit.node"
 if [ ! -f "$INCLUDE/openssl/evp.h" ]; then
   echo "build-native.sh: node ships no OpenSSL headers at $INCLUDE/openssl;" \
-       "$BOUT is NOT built, and the biscuit format will refuse." >&2
-  exit 0
+       "$BOUT cannot be built, and the biscuit format would refuse every" \
+       "token." >&2
+  exit 1
 fi
+case "$(uname -m)" in
+  x86_64) CFI="-fcf-protection=full" ;;
+  aarch64|arm64) CFI="-mbranch-protection=standard" ;;
+  *) CFI="" ;;
+esac
 echo "build-native.sh: compiling $BSC against $INCLUDE (node's OpenSSL)"
-# shellcheck disable=SC2046
+# shellcheck disable=SC2046,SC2086
 "$CC" -O2 -std=c11 -fPIC -shared \
       -Wall -Wextra -Werror -Wshadow -Wformat=2 -Wconversion \
       -Wno-sign-conversion \
-      -fstack-protector-strong -D_FORTIFY_SOURCE=2 \
+      -fstack-protector-strong -fstack-clash-protection $CFI \
+      -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3 \
+      -fvisibility=hidden \
+      -Wl,-z,relro,-z,now,-z,noexecstack -s \
       -DNODE_GYP_MODULE_NAME=biscuit -I"$INCLUDE" \
       -o "$BOUT" $(ls "$BSC"/*.c)
+# The link flags are checked, not assumed: BIND_NOW (every symbol resolved
+# at load), GNU_RELRO, a stack that is not executable, and no symbol of the
+# engine's own exported (-fvisibility=hidden leaves the N-API entry point,
+# which node_api.h marks visible).
+if command -v readelf >/dev/null 2>&1; then
+  readelf -d "$BOUT" | grep -Eq 'FLAGS.*BIND_NOW|BIND_NOW' || {
+    echo "build-native.sh: $BOUT is not linked BIND_NOW." >&2; exit 1; }
+  readelf -lW "$BOUT" | grep -q 'GNU_RELRO' || {
+    echo "build-native.sh: $BOUT has no RELRO segment." >&2; exit 1; }
+  readelf -lW "$BOUT" | grep 'GNU_STACK' | grep -q 'RWE' && {
+    echo "build-native.sh: $BOUT asks for an executable stack." >&2; exit 1; }
+  if readelf --dyn-syms -W "$BOUT" | awk '$5 == "GLOBAL" && $7 != "UND"' \
+       | grep -q ' bsc_'; then
+    echo "build-native.sh: $BOUT exports engine symbols." >&2
+    exit 1
+  fi
+else
+  echo "build-native.sh: no readelf; the link flags are not checked." >&2
+  exit 1
+fi
 # Loading it proves every OpenSSL symbol it names resolves against this
-# node binary: a missing export is a load error here, not a first request.
+# node binary, eagerly (BIND_NOW): a missing export is a load error here,
+# not a first request.
 node -e "const m = require('./$BOUT'); \
   if (typeof m.inspect !== 'function') { process.exit(1); } \
   console.log('build-native.sh: $BOUT loads:', Object.keys(m).join(', '));"

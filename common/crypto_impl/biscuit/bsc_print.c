@@ -180,6 +180,22 @@ static const char *const METHOD[] = {
 static int print_ops(bsc_buf *out, const bsc_tables *t, const bsc_op *ops,
                      uint32_t nops, unsigned depth);
 
+/* An operand's text, at most OPERAND_CAP bytes of it. Each operation's
+ * text is built from its operands', so an expression of n operations
+ * copied O(n^2) bytes into the arena; with every operand capped it is
+ * O(n). A refusal names the check; a check whose expression is longer
+ * than that is named by its beginning (#2413's security review). */
+#define OPERAND_CAP 512u
+
+static void put_operand(bsc_buf *b, const bsc_buf *a) {
+  if (a->len <= OPERAND_CAP) {
+    bsc_buf_put(b, a->p, a->len);
+    return;
+  }
+  bsc_buf_put(b, a->p, OPERAND_CAP);
+  bsc_buf_str(b, "...");
+}
+
 static int print_closure(bsc_buf *b, const bsc_tables *t,
                          const bsc_closure *c, unsigned depth) {
   for (uint32_t i = 0; i < c->nparams; i++) {
@@ -220,24 +236,24 @@ static int print_ops(bsc_buf *out, const bsc_tables *t, const bsc_op *ops,
       switch (op->code) {
       case BSC_U_NEGATE:
         bsc_buf_byte(&next, '!');
-        bsc_buf_put(&next, a->p, a->len);
+        put_operand(&next, a);
         break;
       case BSC_U_PARENS:
         bsc_buf_byte(&next, '(');
-        bsc_buf_put(&next, a->p, a->len);
+        put_operand(&next, a);
         bsc_buf_byte(&next, ')');
         break;
       case BSC_U_LENGTH:
-        bsc_buf_put(&next, a->p, a->len);
+        put_operand(&next, a);
         bsc_buf_str(&next, ".length()");
         break;
       case BSC_U_TYPEOF:
-        bsc_buf_put(&next, a->p, a->len);
+        put_operand(&next, a);
         bsc_buf_str(&next, ".type()");
         break;
       default:
         f = bsc_intern_get(t->in, op->ffi);
-        bsc_buf_put(&next, a->p, a->len);
+        put_operand(&next, a);
         bsc_buf_str(&next, ".extern::");
         if (f) {
           bsc_buf_put(&next, f->p, f->len);
@@ -251,27 +267,27 @@ static int print_ops(bsc_buf *out, const bsc_tables *t, const bsc_op *ops,
       bsc_buf *bb = &stack[--top];
       bsc_buf *a = &stack[--top];
       if (op->code < sizeof(INFIX) / sizeof(INFIX[0]) && INFIX[op->code]) {
-        bsc_buf_put(&next, a->p, a->len);
+        put_operand(&next, a);
         bsc_buf_str(&next, INFIX[op->code]);
-        bsc_buf_put(&next, bb->p, bb->len);
+        put_operand(&next, bb);
       } else if (op->code == BSC_B_FFI) {
         const bsc_str *f = bsc_intern_get(t->in, op->ffi);
-        bsc_buf_put(&next, a->p, a->len);
+        put_operand(&next, a);
         bsc_buf_str(&next, ".extern::");
         if (f) {
           bsc_buf_put(&next, f->p, f->len);
         }
         bsc_buf_byte(&next, '(');
-        bsc_buf_put(&next, bb->p, bb->len);
+        put_operand(&next, bb);
         bsc_buf_byte(&next, ')');
       } else {
         const char *m = op->code < sizeof(METHOD) / sizeof(METHOD[0]) &&
                         METHOD[op->code] ? METHOD[op->code] : "?";
-        bsc_buf_put(&next, a->p, a->len);
+        put_operand(&next, a);
         bsc_buf_byte(&next, '.');
         bsc_buf_str(&next, m);
         bsc_buf_byte(&next, '(');
-        bsc_buf_put(&next, bb->p, bb->len);
+        put_operand(&next, bb);
         bsc_buf_byte(&next, ')');
       }
     }

@@ -49,6 +49,7 @@
 #include <openssl/evp.h>
 #include <openssl/obj_mac.h>
 #include <openssl/param_build.h>
+#include <openssl/rand.h>
 
 struct bsc_secret {
   uint32_t alg;
@@ -120,6 +121,75 @@ static EVP_PKEY *public_pkey(bsc_ctx *ctx, const bsc_pubkey *k) {
   bsc_fail(ctx, BSC_E_FORMAT, "UnknownSignatureAlgorithm",
            "an unknown signature algorithm");
   return NULL;
+}
+
+/* An ECDSA P-256 signature's s, from its DER Ecdsa-Sig-Value, is in the
+ * lower half of the group order: 1, 0 when s > n/2 or the encoding is not
+ * one SEQUENCE of two short-form INTEGERs.
+ *
+ * (r, s) and (r, n - s) are both valid signatures of one message, and a
+ * block's revocation identifier IS its signature, so a P-256 block's
+ * identifier is malleable: whoever holds the token can write the other one.
+ * THE VERIFIER STILL ACCEPTS A HIGH s (#2413's security review, 2026-12-01),
+ * because the specification names SEC1 and RFC 6979 and says nothing of s,
+ * the reference implementation (RustCrypto `p256` through `ecdsa` 0.16)
+ * neither normalises when it signs nor refuses when it verifies (30 of 64
+ * tokens it minted under a P-256 root carried a high s), and both official
+ * P-256 samples, test036 and test037, carry one: refusing would refuse the
+ * specification's own examples. What this costs the service is nothing it
+ * relies on: its tokens are minted under an Ed25519 root, and a revocation
+ * it publishes names the authority block's identifier, which every token
+ * derived from it carries and Ed25519 does not let anybody rewrite.
+ *
+ * What this engine WRITES is a low s only (bsc_sign_block(), for a block
+ * appended after a P-256 next key), so its own identifiers are the
+ * canonical ones. */
+static const uint8_t P256_HALF_N[32] = {
+  0x7f, 0xff, 0xff, 0xff, 0x80, 0x00, 0x00, 0x00,
+  0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+  0xde, 0x73, 0x7d, 0x56, 0xd3, 0x8b, 0xcf, 0x42,
+  0x79, 0xdc, 0xe5, 0x61, 0x7e, 0x31, 0x92, 0xa8
+};
+
+static int der_int(const uint8_t *p, size_t len, size_t *at,
+                   const uint8_t **v, size_t *vlen) {
+  if (*at + 2u > len || p[*at] != 0x02u || (p[*at + 1u] & 0x80u)) {
+    return -1;
+  }
+  size_t n = p[*at + 1u];
+  if (n == 0u || *at + 2u + n > len) {
+    return -1;
+  }
+  *v = p + *at + 2u;
+  *vlen = n;
+  *at += 2u + n;
+  return 0;
+}
+
+static int p256_low_s(const uint8_t *sig, size_t siglen) {
+  if (siglen < 2u || sig[0] != 0x30u || (sig[1] & 0x80u) ||
+      (size_t)sig[1] + 2u != siglen) {
+    return 0;
+  }
+  size_t at = 2u;
+  const uint8_t *r, *s;
+  size_t rlen, slen;
+  if (der_int(sig, siglen, &at, &r, &rlen) < 0 ||
+      der_int(sig, siglen, &at, &s, &slen) < 0 || at != siglen) {
+    return 0;
+  }
+  (void)r;
+  (void)rlen;
+  while (slen > 0u && s[0] == 0u) {
+    s++;
+    slen--;
+  }
+  if (slen > 32u) {
+    return 0;
+  }
+  uint8_t padded[32] = { 0 };
+  memcpy(padded + (32u - slen), s, slen);
+  return memcmp(padded, P256_HALF_N, sizeof(padded)) <= 0;
 }
 
 /* 1 verifies, 0 does not, -1 the signature could not even be read. */
@@ -344,9 +414,23 @@ bsc_secret *bsc_secret_from_raw(bsc_ctx *ctx, uint32_t alg,
 }
 
 bsc_secret *bsc_secret_generate(bsc_ctx *ctx, uint32_t alg) {
+  if (alg == BSC_ALG_P256) {
+    /* A P-256 secret is 32 random bytes below the group order:
+     * bsc_secret_from_raw() refuses zero and anything at or above n, which
+     * a uniform draw meets with probability about 2^-32. */
+    uint8_t raw[32];
+    bsc_secret *p = NULL;
+    if (RAND_priv_bytes(raw, (int)sizeof(raw)) == 1) {
+      p = bsc_secret_from_raw(ctx, BSC_ALG_P256, raw, sizeof(raw));
+    } else {
+      bsc_fail(ctx, BSC_E_INTERNAL, NULL, "OpenSSL could not draw a key");
+    }
+    OPENSSL_cleanse(raw, sizeof(raw));
+    return p;
+  }
   if (alg != BSC_ALG_ED25519) {
     bsc_fail(ctx, BSC_E_INTERNAL, NULL,
-             "only Ed25519 keys are generated");
+             "only Ed25519 and P-256 keys are generated");
     return NULL;
   }
   bsc_secret *s = bsc_alloc(ctx, sizeof(*s));
@@ -429,16 +513,32 @@ int bsc_sign_block(bsc_ctx *ctx, bsc_secret *signer, bsc_token *tok,
                     NULL) < 0) {
     return -1;
   }
-  EVP_MD_CTX *md = EVP_MD_CTX_new();
+  /* A P-256 signature is made again until its s is in the lower half (a
+   * fresh random k each time, so one in two tries on average), so the
+   * revocation identifier this engine writes is the canonical one of the
+   * two a P-256 signature has (p256_low_s() says why the verifier still
+   * accepts the other). 64 tries all high is a 2^-64 event, and is refused
+   * rather than written. */
   size_t siglen = 0;
   uint8_t *sig = NULL;
-  int ok = md && EVP_DigestSignInit(md, NULL, signer->alg == BSC_ALG_P256 ?
-                                    EVP_sha256() : NULL, NULL,
-                                    signer->pkey) == 1 &&
-           EVP_DigestSign(md, NULL, &siglen, payload.p, payload.len) == 1 &&
-           siglen <= 80u && (sig = bsc_alloc(ctx, siglen)) != NULL &&
-           EVP_DigestSign(md, sig, &siglen, payload.p, payload.len) == 1;
-  EVP_MD_CTX_free(md);
+  int ok = 0;
+  for (unsigned tries = 0; tries < 64u && !ok; tries++) {
+    EVP_MD_CTX *md = EVP_MD_CTX_new();
+    siglen = 0;
+    ok = md && EVP_DigestSignInit(md, NULL, signer->alg == BSC_ALG_P256 ?
+                                  EVP_sha256() : NULL, NULL,
+                                  signer->pkey) == 1 &&
+         EVP_DigestSign(md, NULL, &siglen, payload.p, payload.len) == 1 &&
+         siglen <= 80u && (sig = bsc_alloc(ctx, siglen)) != NULL &&
+         EVP_DigestSign(md, sig, &siglen, payload.p, payload.len) == 1;
+    EVP_MD_CTX_free(md);
+    if (ok && signer->alg == BSC_ALG_P256 && !p256_low_s(sig, siglen)) {
+      ok = 0;
+    }
+    if (!sig) {
+      break;
+    }
+  }
   if (!ok) {
     return bsc_fail(ctx, BSC_E_INTERNAL, NULL, "OpenSSL could not sign");
   }
