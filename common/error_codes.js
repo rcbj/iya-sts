@@ -24976,6 +24976,24 @@ const CODES = [
       'pki.enrollmentMaxCertificatesPerEntry certificates, or the ' +
       'authority refused. The refusal\'s own sentence says which.',
     spec: 'none (HTTP 400 from /account-api)' },
+  { code: 'STS-OPENPGP-0040',
+    summary: 'Mail to an OpenPGP key whose cipher suite is OCB was not ' +
+      'encrypted: openpgp.js is configured to compress ' +
+      '(`preferredCompressionAlgorithm`), and the OCB data packet this ' +
+      'service seals on OpenSSL (ASVS 5.0.0 11.2.4) carries the literal ' +
+      'data uncompressed, so it would not be the message openpgp.js ' +
+      'writes. Nothing in the service sets compression; the mail send ' +
+      'records STS-MAIL-0243 with the sentence.',
+    spec: 'none — the mail is not sent' },
+  { code: 'STS-OPENPGP-0041',
+    summary: 'An OpenPGP message sealed with AES-OCB (a SEIPD v2 to a key ' +
+      'whose suite is OCB, or an RFC 9980 composite key) was not written: ' +
+      'this runtime\'s OpenSSL does not offer aes-*-ocb. OCB is not in ' +
+      'OpenSSL\'s FIPS provider, so a node in FIPS mode refuses it. The ' +
+      'service does not fall back to openpgp.js\'s JavaScript OCB, whose ' +
+      'AES is table-driven; the mail send records STS-MAIL-0243 with the ' +
+      'sentence.',
+    spec: 'none — the mail is not sent' },
   // ===== SVCACCT ===========================================================
   { code: 'STS-SVCACCT-0001',
     summary: 'A service-account policy profile was named with something ' +

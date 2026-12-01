@@ -36,6 +36,23 @@ const log = bunyan.createLogger({
   level: process.env.STS_LOG_LEVEL || 'info'
 });
 
+// The error-code table, a leaf, loaded at the first refusal that needs it.
+let codes = null;
+
+/**
+ * The error-code table, loaded at first use.
+ *
+ * @returns the module
+ */
+function errorCodes() {
+  log.debug("Entering errorCodes().");
+  if (!codes) {
+    codes = require('../error_codes');
+  }
+  log.debug("Leaving errorCodes().");
+  return codes;
+}
+
 // openpgp.js is about a megabyte of JavaScript, and a request worker that
 // never sees an OpenPGP key has no use for it: loaded at the first call.
 let library = null;
@@ -463,6 +480,11 @@ async function encryptTo(data, key, at) {
                   chosen.keyPacket.algorithm === lib.enums.publicKey.x448);
   const ocb = !!(sessionKey && sessionKey.aeadAlgorithm === 'ocb');
   if (!sessionKey || (!x448 && !ocb)) {
+    // The session key asked for only to see the suite is not used: the
+    // library makes its own. Zeroed before it goes.
+    if (sessionKey && sessionKey.data) {
+      sessionKey.data.fill(0);
+    }
     const message = await lib.createMessage({ binary: new Uint8Array(data) });
     const out = await lib.encrypt({
       message: message, encryptionKeys: key, date: date, format: 'armored' });
@@ -581,6 +603,21 @@ function x448Pkesk(lib, packet, sessionKey) {
  */
 async function ocbSeipd(lib, data, sessionKey) {
   log.debug("Entering ocbSeipd().");
+  // openpgp.js compresses before it encrypts when its configuration asks
+  // and the key allows it; this path seals the literal data packet as it
+  // is, so a configuration that asks is refused rather than answered with
+  // a message the library would not have written. Nothing here sets it.
+  const compression = lib.config.preferredCompressionAlgorithm;
+  if (compression !== lib.enums.compression.uncompressed) {
+    const why = 'openpgp.js is configured to compress (algorithm ' +
+      compression + '), and a message sealed with OCB on OpenSSL is ' +
+      'written uncompressed, so none is written';
+    log.error(errorCodes().tag('STS-OPENPGP-0040') + why);
+    const refused = new Error(why);
+    errorCodes().mark(refused, 'STS-OPENPGP-0040');
+    log.debug("Leaving ocbSeipd(). Compression configured.");
+    throw refused;
+  }
   const message = await lib.createMessage({ binary: new Uint8Array(data) });
   const literal = Buffer.from(message.packets.write());
   const body = require('./openpgp_pqc').encryptSeipd(literal,
