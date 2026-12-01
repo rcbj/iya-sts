@@ -61,6 +61,12 @@
 //      the file, and every run of the per-process job touches the ones it
 //      holds — so only a stopped process's file ever grows old.
 //   6. **EVERY REFUSAL HAS A CODE**, and the partial file is deleted with it.
+//   7. **A PERSON'S AND A REALM'S UPLOADS IN PROGRESS ARE BOUNDED** (ASVS
+//      5.0.0 5.2.4, #2321): once the fields have passed and before the file
+//      is opened, the upload takes a lease from `risk_upload_quota.ts` —
+//      counted where every process and node agrees — and gives it back
+//      whenever this file forgets the file (`forget()`), however the upload
+//      or its import ended. Past a limit it is refused, STS-RISK-0059.
 //
 // A LIBRARY (rule 3): it registers no route. The console's route is
 // `admin-ui/risk_admin.ts`'s and the API's is `mgmt-api/admin_api.ts`'s;
@@ -80,6 +86,7 @@ import InstanceSlot = require('../common/instance_slot');
 import StagingDirectory = require('../common/staging_directory');
 import riskDatasets = require('./risk_datasets');
 import RiskExpand = require('./risk_expand');
+import RiskUploadQuota = require('./risk_upload_quota');
 
 // busboy (MIT) parses multipart/form-data as a stream. It ships no
 // declarations, so it is `any` here.
@@ -140,6 +147,11 @@ const FILE_NAME = /^risk-upload-([a-z0-9]+)-[0-9a-f-]{36}\.part$/;
 /** The id of the per-process upload clean-up job. */
 const CLEANUP_JOB = 'risk.upload-cleanup';
 
+// THIS PROCESS'S QUOTA (rule 7), one for every uploader the process builds:
+// where no store is shared its ledger is this process's memory, and two
+// ledgers in one process would each admit their own share.
+const PROCESS_QUOTA = new RiskUploadQuota(RiskUploadQuota.defaultDeps());
+
 // Who is uploading, and the checks a gate could not make on headers alone.
 interface UploadDoor {
   // The audit channel and the importer's `source` (the console, the API).
@@ -178,6 +190,9 @@ interface RiskUploadDeps {
   // A dependency so a test can say the disk is full.
   freeBytes(dir: string): Promise<number>;
   scheduler(): Json;
+  // The uploads in progress per person and per realm (rule 7). A test hands
+  // two uploaders one quota over one budget store to be two processes.
+  quota: RiskUploadQuota;
 }
 
 /**
@@ -199,6 +214,8 @@ class RiskUpload {
 
   // The files this process is writing or importing now.
   private readonly held = new Set<string>();
+  // The quota lease each held file was admitted under (rule 7).
+  private readonly leases = new Map<string, Json>();
 
   /**
    * Builds the uploader over the given dependencies.
@@ -233,7 +250,8 @@ class RiskUpload {
       },
       scheduler: function (): Json {
         return require('../cluster/scheduler');
-      }
+      },
+      quota: PROCESS_QUOTA
     };
   }
 
@@ -563,6 +581,52 @@ class RiskUpload {
   }
 
   // -------------------------------------------------------------------------
+  // THE QUOTA (rule 7): a lease taken once the fields have passed and before
+  // the file is opened, counted as the request's declared length — or the
+  // most an upload may be, when it declared none. Null when admitted (the
+  // lease is then held under `target`); the refusal otherwise.
+  // -------------------------------------------------------------------------
+  private async admit(req: Json, door: UploadDoor,
+                      target: string): Promise<UploadAnswer | null> {
+    const { log, config, quota } = this.deps;
+    log.debug("Entering RiskUpload.admit().");
+    const declared = RiskUpload.declaredLength(req);
+    const bytes = declared >= 0 ? declared
+      : Number(config.value('risk.uploadMaxBytes'));
+    let taken: Json = null;
+    try {
+      taken = await quota.acquire(door.actor, bytes);
+    } catch (e) {
+      log.error(errorCodes.tag('STS-RISK-0060') + 'risk: an upload\'s ' +
+                'quota could not be counted: ' + ((e && e.stack) || e));
+      taken = { ok: false, status: 503, code: 'STS-RISK-0060',
+                why: 'The uploads in progress could not be counted, so ' +
+                     'this one cannot be admitted. Nothing was stored.' };
+    }
+    if (!taken || !taken.ok) {
+      log.debug("Leaving RiskUpload.admit(). Refused.");
+      // error-code: none — the quota's own, STS-RISK-0059 or STS-RISK-0060
+      return RiskUpload.refusal(taken.status, taken.code, taken.why, true);
+    }
+    this.held.add(target);
+    this.leases.set(target, taken.lease);
+    log.debug("Leaving RiskUpload.admit().");
+    return null;
+  }
+
+  // A file this process no longer holds: out of the set, and its quota lease
+  // given back (rule 7). Every place that lets go of a file comes here.
+  private forget(target: string): Promise<void> {
+    const { log, quota } = this.deps;
+    log.debug("Entering RiskUpload.forget().");
+    this.held.delete(target);
+    const lease = this.leases.get(target);
+    this.leases.delete(target);
+    log.debug("Leaving RiskUpload.forget().");
+    return quota.release(lease);
+  }
+
+  // -------------------------------------------------------------------------
   // THE MALWARE SCAN, BEFORE ANYTHING READS THE FILE (ASVS 5.0.0 5.4.3, #1501).
   // A refused file is removed here, for both doors.
   // -------------------------------------------------------------------------
@@ -576,7 +640,7 @@ class RiskUpload {
       log.debug("Leaving RiskUpload.scannedImport(). On to the import.");
       return this.importStored(target, stored, fields, door);
     }
-    this.held.delete(target);
+    await this.forget(target);
     await fs.promises.rm(target, { force: true }).catch(function (e: Json) {
       log.debug("Caught removing a refused upload: " +
                 ((e && e.message) || e));
@@ -680,17 +744,17 @@ class RiskUpload {
   // A file this process is done with: forgotten and deleted.
   private release(target: string): Promise<void> {
     const { log } = this.deps;
-    const held = this.held;
+    const self = this;
     log.debug("Entering RiskUpload.release().");
     log.debug("Leaving RiskUpload.release().");
-    return fs.promises.rm(target, { force: true }).then(function (): void {
-      held.delete(target);
-    }, function (e: Json): void {
+    return fs.promises.rm(target, { force: true }).then(function () {
+      return self.forget(target);
+    }, function (e: Json) {
       log.warn(errorCodes.tag('STS-RISK-0036') + 'risk: an uploaded file ' +
                'could not be deleted after its import (' +
                ((e && e.message) || e) + '); the ' + CLEANUP_JOB + ' job ' +
                'will remove it.');
-      held.delete(target);
+      return self.forget(target);
     });
   }
 
@@ -744,12 +808,16 @@ class RiskUpload {
       log.debug("Leaving RiskUpload.receiveRaw(). Fields.");
       return fieldsWrong;
     }
-    this.held.add(target);
+    const over = await this.admit(req, door, target);
+    if (over) {
+      log.debug("Leaving RiskUpload.receiveRaw(). Quota.");
+      return over;
+    }
     const stored = await this.store(req, target, function (): boolean {
       return false;
     });
     if (!stored.ok) {
-      this.held.delete(target);
+      await this.forget(target);
       log.debug("Leaving RiskUpload.receiveRaw(). Not stored.");
       return stored;
     }
@@ -830,7 +898,7 @@ class RiskUpload {
             req.unpipe(parser);
             req.resume();
             if (target) {
-              self.held.delete(target);
+              self.forget(target);
               fs.promises.rm(target, { force: true }).catch(function (e: Json) {
                 log.debug("Caught removing a refused upload: " +
                           ((e && e.message) || e));
@@ -932,17 +1000,29 @@ class RiskUpload {
             refuseLate();
             return;
           }
-          self.held.add(target);
-          stored = self.store(file, target, function (): boolean {
-            return !!(file as Json).truncated;
-          });
-          stored.then(function (s: Json): void {
-            if (!s.ok) {
-              finish(s);
+          return self.admit(req, door, target).then(function (over: Json) {
+            if (over) {
+              file.resume();
+              finish(over);
+              return;
             }
+            if (done) {
+              // Refused while the quota was asked: the lease goes back.
+              file.resume();
+              self.forget(target);
+              return;
+            }
+            stored = self.store(file, target, function (): boolean {
+              return !!(file as Json).truncated;
+            });
+            stored.then(function (s: Json): void {
+              if (!s.ok) {
+                finish(s);
+              }
+            });
+            proceed();
           });
-          proceed();
-        }, function (e: Json): void {
+        }).then(null, function (e: Json): void {
           log.error(errorCodes.tag('STS-RISK-0037') + 'risk: an upload\'s ' +
                     'fields could not be checked: ' + ((e && e.stack) || e));
           file.resume();
@@ -1038,6 +1118,8 @@ class RiskUpload {
       const file = path.join(dir, name);
       if (this.held.has(file)) {
         out.held += 1;
+        // Its quota lease kept alive too (rule 7), on the same beat.
+        await this.deps.quota.renew(this.leases.get(file));
         await fs.promises.utimes(file, at / 1000, at / 1000)
           .catch(function (e: Json): void {
             log.debug("Caught touching a held upload: " +

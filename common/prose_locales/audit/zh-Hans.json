@@ -735,6 +735,10 @@
     "en": "9afa273a898e8879",
     "text": "已从 LDIF 文件导入用户"
   },
+  "audit.actions.directory.value-revealed.label": {
+    "en": "29f3b9d2c11ba8ab",
+    "text": "在控制台中对某人条目的遮蔽值按下了“显示”"
+  },
   "audit.actions.cells.rehome.label": {
     "en": "5d1b93eaa6c979c6",
     "text": "某人被迁移到另一个单元"
@@ -1807,6 +1811,10 @@
     "en": "822d13c8d94685a0",
     "text": "Grant Management 授权被吊销"
   },
+  "audit.actions.oauth2.authorization-change-revoked.label": {
+    "en": "1527a1b2ab8587e1",
+    "text": "已吊销携带已撤销授权的令牌"
+  },
   "audit.actions.oauth2.par.withdraw.label": {
     "en": "f3413ee65719b6eb",
     "text": "推送授权请求被撤回"
@@ -2422,6 +2430,18 @@
   "audit.actions.account.enable.label": {
     "en": "8e93f6c58f12f275",
     "text": "某人的账户已被启用"
+  },
+  "audit.actions.account.dormant-delete.label": {
+    "en": "8156e95890dbbd27",
+    "text": "可选作业删除了休眠和停用帐户"
+  },
+  "audit.actions.identity-assurance.evidence-expired.label": {
+    "en": "1d2bd59448933531",
+    "text": "某人的身份验证证据在保留期满后被删除"
+  },
+  "audit.actions.identity-assurance.evidence-retention.label": {
+    "en": "7c650ddb7328b0ab",
+    "text": "身份验证证据保留作业已运行"
   },
   "audit.actions.enrollment.hostname.add.label": {
     "en": "d87645d47198c4be",

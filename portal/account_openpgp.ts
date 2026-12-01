@@ -59,6 +59,7 @@ const ACTIONS = ['challenge', 'register', 'remove', 'publish', 'withdraw',
 interface AccountOpenPgpDeps {
   log: typeof helpers.log;
   openpgpKeys: typeof openpgpKeys;
+  ownDetailsView: (pem: string) => Promise<Json>;
 }
 
 /**
@@ -85,7 +86,11 @@ class AccountOpenPgp {
   static defaultDeps(): AccountOpenPgpDeps {
     helpers.log.debug("Entering AccountOpenPgp.defaultDeps().");
     helpers.log.debug("Leaving AccountOpenPgp.defaultDeps().");
-    return { log: helpers.log, openpgpKeys: openpgpKeys };
+    return { log: helpers.log, openpgpKeys: openpgpKeys,
+             ownDetailsView: function (pem: string): Promise<Json> {
+               return require('../admin-core/certificate_views')
+                 .ownDetailsView(pem);
+             } };
   }
 
   /**
@@ -95,10 +100,10 @@ class AccountOpenPgp {
    * @param caller - the signed-in person
    * @returns the view
    */
-  view(caller: AccountCaller): Json {
+  async view(caller: AccountCaller): Promise<Json> {
     const { log } = this.deps;
     log.debug("Entering AccountOpenPgp.view().");
-    const out = AccountOpenPgp.shape(this.deps.openpgpKeys.view(
+    const out = AccountOpenPgp.shape(await this.deps.openpgpKeys.view(
       caller.username));
     // The ML-KEM S/MIME challenge (#2220), the portal's alone.
     out.smimeKemChallenge = this.deps.openpgpKeys.smimeKemChallengeOf(
@@ -156,7 +161,7 @@ class AccountOpenPgp {
       return ctx.refuse(res, 400, 'STS-OPENPGP-0014',
                         'Unknown action "' + action.slice(0, 64) + '". The ' +
                         'actions are: ' + ACTIONS.join(', ') + '.',
-                        { view: this.view(caller) });
+                        { view: await this.view(caller) });
     }
     let done: Json = null;
     try {
@@ -202,7 +207,8 @@ class AccountOpenPgp {
                 ((e && e.message) || e));
       log.debug("Leaving AccountOpenPgp.act(). Threw.");
       return ctx.refuse(res, 500, 'STS-OPENPGP-0025', 'The ' + action +
-                        ' could not be done.', { view: this.view(caller) });
+                        ' could not be done.',
+                        { view: await this.view(caller) });
     }
     if (!done || !done.ok) {
       const code = ctx.errorCodes.codeOf(done) || 'STS-OPENPGP-0025';
@@ -212,13 +218,13 @@ class AccountOpenPgp {
       log.debug("Leaving AccountOpenPgp.act(). Refused " + code + ".");
       return ctx.refuse(res, status, code,
                         (done && (done.errors || [done.error])) ||
-                        ['Refused.'], { view: this.view(caller) });
+                        ['Refused.'], { view: await this.view(caller) });
     }
     const message = AccountOpenPgp.sentence(t, action, done);
     log.debug("Leaving AccountOpenPgp.act(). " + action);
     // `account-api/CLAUDE.md`'s members (*What an answer is*): the
     // sentence, and the page as it now is.
-    const view: Json = this.view(caller);
+    const view: Json = await this.view(caller);
     // The certificate just issued, in this answer's view only (#2220), as
     // `/portal/kerberos` draws a keytab it just made: once.
     if (action === 'smime-kem-issue') {
@@ -286,6 +292,43 @@ class AccountOpenPgp {
   }
 
   /**
+   * Answers the details view of the caller's S/MIME certificate.
+   *
+   * @param ctx - the account API's context
+   * @param res - the response
+   * @param caller - the signed-in person
+   * @returns what was sent
+   */
+  async certificateDetails(ctx: AccountContext, res: Json,
+                           caller: AccountCaller): Promise<unknown> {
+    const { log } = this.deps;
+    log.debug("Entering AccountOpenPgp.certificateDetails().");
+    let pem = '';
+    try {
+      pem = String(this.deps.openpgpKeys.smimePemOf(caller.username) || '');
+    } catch (e) {
+      log.debug("Caught in AccountOpenPgp.certificateDetails(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving AccountOpenPgp.certificateDetails(). Failed.");
+      return ctx.refuse(res, 500, 'STS-ACCOUNT-0025',
+        'The certificate could not be described.');
+    }
+    if (!pem) {
+      log.debug("Leaving AccountOpenPgp.certificateDetails(). None.");
+      return ctx.refuse(res, 404, 'STS-ACCOUNT-0027',
+        'You have no S/MIME certificate.');
+    }
+    const view = await this.deps.ownDetailsView(pem);
+    if (!view || !view.ok) {
+      log.debug("Leaving AccountOpenPgp.certificateDetails(). Failed.");
+      return ctx.refuse(res, 500, 'STS-ACCOUNT-0025',
+        'The certificate could not be described.');
+    }
+    log.debug("Leaving AccountOpenPgp.certificateDetails().");
+    return ctx.json(res, 200, view);
+  }
+
+  /**
    * The operations, for `account-api/account_api.ts`.
    *
    * @param ctx - the account API's helpers
@@ -300,7 +343,17 @@ class AccountOpenPgp {
         access: 'person', query: OPENPGP_QUERY,
         handler: async function (req, res,
                                  caller: AccountCaller): Promise<unknown> {
-          return ctx.json(res, 200, self.view(caller));
+          return ctx.json(res, 200, await self.view(caller));
+        } },
+      // THE CALLER'S S/MIME CERTIFICATE, DESCRIBED. The same details view
+      // the PIV tab opens, for the certificate on their own entry that mail
+      // is encrypted to. Nobody else's is described.
+      { method: 'GET', path: ctx.BASE + '/openpgp/certificate',
+        operationId: 'getSmimeCertificate', access: 'person',
+        query: ModelZod.query('account', 'getSmimeCertificate'),
+        handler: async function (req, res,
+                                 caller: AccountCaller): Promise<unknown> {
+          return self.certificateDetails(ctx, res, caller);
         } },
       { method: 'POST', path: ctx.BASE + '/openpgp',
         operationId: 'actOnOpenPgp', access: 'person', recentAuth: true,

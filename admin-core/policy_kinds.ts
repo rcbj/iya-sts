@@ -717,7 +717,13 @@ PolicyKinds.register({
                                          '(`POST /account-api/attributes`). ' +
                                          'Implies `portalVisible`, which is ' +
                                          'stored true with it. Default ' +
-                                         'false.' }
+                                         'false.' },
+          masked: { type: 'boolean',
+                    description: 'Whether the console and the user ' +
+                                 'portal draw its values masked, with a ' +
+                                 'Show control (ASVS 5.0.0 14.2.6). ' +
+                                 'Presentation only: every API answers ' +
+                                 'the whole value. Default false.' }
         },
         required: ['name', 'label'],
         examples: [{ name: 'employeeBadge', label: 'Badge number',
@@ -767,6 +773,11 @@ PolicyKinds.register({
                                          'own values on the user portal. ' +
                                          'Kept when not sent; true turns ' +
                                          '`portalVisible` on.' },
+          masked: { type: 'boolean',
+                    description: 'Whether the console and the user ' +
+                                 'portal draw its values masked, with a ' +
+                                 'Show control (ASVS 5.0.0 14.2.6). Kept ' +
+                                 'when not sent.' },
           syntax: { type: 'string',
                     description: 'Accepted only as the definition\'s own ' +
                                  'syntax; any other is refused.' },

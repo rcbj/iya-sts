@@ -1763,6 +1763,10 @@
     "en": "2956cd8c671bb4fe",
     "text": "NO ESTÁNDAR. Propio de la consola (#2080): inspect lee los certificados PEM entregados — sujeto, SHA-256, SHA-256 de la SubjectPublicKeyInfo — para el editor de perfiles de inicio de sesión con certificado, las listas PEM de PIV y el editor de vínculos de una persona, y con bindings responde los valores de stsCertificateBinding por los que se encuentra el primero. No escribe ni guarda nada; aquello a lo que lleva es POST /admin-api/config/set o /admin-api/users/add-attribute."
   },
+  "stsmetadata.endpoints./admin-api/console/directory/:action.what": {
+    "en": "e10cc6a452dde383",
+    "text": "NON-SPEC. La operación propia de la consola (ASVS 5.0.0 14.2.6): reveal-value registra que un administrador pulsó Mostrar en un valor que la consola muestra enmascarado (un número de teléfono, una fecha de nacimiento, un atributo personalizado marcado como enmascarado) — quién, qué entrada, qué atributo, nunca el valor — y no devuelve ningún valor. Basta con Admin Read; la propia entrada del administrador no se registra."
+  },
   "stsmetadata.endpoints./admin-api/console/applications/:action.what": {
     "en": "4c43b5b63d2a5381",
     "text": "NO ESTÁNDAR. Propio de la consola (#454): generate-secret genera un secreto de cliente para un formulario a punto de enviarse y no escribe nada. La creación es POST /admin-api/applications/create."
@@ -2506,6 +2510,10 @@
   "stsmetadata.endpoints./admin-api/csp-reports.what": {
     "en": "f7253840480f3165",
     "text": "NON-SPEC (#2164). GET /admin/csp-reports en JSON: las infracciones de la Content Security Policy que los navegadores informaron para este reino, contadas por directiva por el proceso frontal de este nodo, y el ajuste de reenvío. No cambia nada."
+  },
+  "stsmetadata.endpoints./admin-api/account-review.what": {
+    "en": "13d1d0c73fbc0a9c",
+    "text": "NON-SPEC (ASVS 5.0.0 14.2.7). GET /admin/account-review en JSON: una página de las cuentas inactivas o desactivadas del dominio, leída de un índice y no del directorio, y los ajustes que las determinan. No cambia nada."
   },
   "stsmetadata.endpoints./admin-api/malware-scanning.what": {
     "en": "14ed85bab8488344",

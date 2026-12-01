@@ -83,8 +83,12 @@ defines it.
 * Card management: the CHUID, the FASC-N, the card's PIN and PUK, and the
   card's other data objects are never read or written. The certificate's
   subjectAltName is the only place the card UUID is read from.
-* A post-quantum key in a slot. A YubiKey 5 attests a classical key, so
-  `pivTarget` `rekey` in the re-issue asks nobody.
+* A YubiKey 5 attests a classical key. A card that can generate an ML-DSA
+  or SLH-DSA key in a signature slot is asked when `pivTarget` is `rekey`.
+  Slot 9d is not asked, because a KEM cannot sign the certificate request.
+  A card that cannot make that key leaves the activity due. A browser, an
+  operating-system stack, or PKCS #11 middleware that does not offer the
+  key is outside this service.
 
 ## Where it is configured
 

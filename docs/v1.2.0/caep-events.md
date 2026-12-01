@@ -502,6 +502,11 @@ somebody left the group that authorises them.
   `revoked` is a warning: nothing is wrong with saying so and there is nothing
   left to apply it to, which is what makes it worth noticing.
 - **Default payload:** `{"groups": ["everyone"]}`.
+- **And in product mode the tokens are revoked too** when the change takes
+  an authorization away (a role, a membership, a permission, a scope):
+  the event tells a receiver that validates tokens by signature alone,
+  and introspection and the refresh grant refuse them at once (see
+  [When an authorization is taken away](authorization.md#when-an-authorization-is-taken-away)).
 - **Sent by itself** when a directory write moves a claim of
   a person who **holds something live** — a valid access, ID or refresh token,
   or an unexpired SAML assertion — and a stream takes the type:

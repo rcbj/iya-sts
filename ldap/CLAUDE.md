@@ -1508,7 +1508,10 @@ would be a second person answering to somebody else's subject. `locateEntry()` l
 **`deleteOldRdn` IS HONOURED SINCE THE SAME DAY** (RFC 4511 section 4.9), on the socket
 and through a dispatched operation (`operationRequest()` carries it). It was ignored, so
 renaming `uid=alice` to `uid=alicia` left `uid: alice` resolving to the renamed person. A
-rename of a person also calls `noteAccountChange('updated', …)` now.
+rename of a person also calls `noteAccountChange('updated', …)` now, with
+`{ renamed: true }` since 2026-11-30, so the person is mailed the
+`credential-changed` notice (`common/CLAUDE.md`, the mail uses; ASVS 5.0.0
+6.3.7).
 
 **SCIM's four entry points take either an id or a DN**: `readPerson()`,
 `readGroupEntry()`, `deletePerson()` and `deleteGroupEntry()` begin with
@@ -1657,6 +1660,17 @@ it on the first read after any write costs nothing. A username index is read and
 written by the SAME operation — a create asks it, is told no, and then adds to
 it — so a rebuild-on-write cache would rebuild once per create and leave the
 quadratic exactly where it was.
+
+**A WRITER OF ONE ENTRY NAMES IT (#2376).** `touchDirectory(dn)` moves only
+that entry's ancestors' clocks (`subtreeClocks()`) and journals only that
+DN; `touchDirectory()` with none moves every container's clock and makes the
+flush diff everything. The in-place credential and person writers a sign-in
+makes (`writeStoredPassword()`, `writeTotp()`, `writeHotp()`,
+`writeBackupCodes()`, `writeAppPasswords()` and their siblings, each writing
+one `stored` entry) passed none until #2376, so every sign-in invalidated the
+policy listing and the XACML revision cache (`xacml/CLAUDE.md`). A new
+writer of one entry passes its DN; a writer that touches several, or cannot
+say, passes none, which is slower and never stale.
 
 **AND A STALE ANSWER IS STILL IMPOSSIBLE, BY THE MECHANISM THAT WAS ALREADY
 THERE.** The cache carries the `directoryVersion` it is current for, and the
@@ -4655,7 +4669,9 @@ and how a presented one finds it:
   `ldapsearch` reads back as a certificate. The bare type is read too (base64
   or PEM), so a hand-written entry is not silently unlike one written here.
   `changeStoredCertificate()` is the one writer the console and `/admin-api`
-  use (never creates an entry, touches the DN it wrote);
+  use (never creates an entry, touches the DN it wrote, and refuses the
+  next certificate once the entry holds `ldap.maxCertificatesPerEntry`,
+  STS-LDAP-0228, without dropping one already stored);
   `storedCertificatesOf()` reads; an LDAP modify writes the same attribute
   under product mode's write authorization. **It is deliberately NOT in
   `CREDENTIAL_ATTRIBUTE_DOORS`** — rcbj named LDAP as a door for it, and

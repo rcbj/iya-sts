@@ -10334,6 +10334,18 @@ class AdminViews {
         defaultScopes = null;
       }
     }
+    // WHAT AN EMPTY RESPONSE-MODE LIST STANDS FOR (ASVS 5.0.0 10.4.12, rcbj
+    // 2026-11-30, "Derive at request time"): null where `oauthResponseMode`
+    // lists any mode, so a page draws it only for the client it governs.
+    // `derived` is whether this realm holds such a client to the modes its
+    // response types derive (product, unless
+    // `oauth2.emptyResponseModesMeanAny` is on: mode.js's
+    // derivesEmptyResponseModes()), and `modes` what it is held to then —
+    // the authorization endpoint's own reading (responseModesForFields());
+    // empty where any mode is let through. The register reads the stored
+    // list, as it is the codec (applications.js's emptyResponseModesOf()).
+    const emptyResponseModes = applications.emptyResponseModesOf(
+      fields || {});
     const signed = String(fields.samlAuthnRequestSigned || '');
     const out = {
       oauthGrantTypeObserved: marked('oauthGrantTypeObserved',
@@ -10355,7 +10367,8 @@ class AdminViews {
         : null,
       samlObservedSigningCertificate: certificate,
       oauthAllowedTokenResponseTypes: tokenResponseTypes,
-      undeclaredClientScopes: undeclaredClientScopes
+      undeclaredClientScopes: undeclaredClientScopes,
+      emptyResponseModes: emptyResponseModes
     };
     log.debug("Leaving AdminViews.applicationObservedState().");
     return out;
@@ -13686,6 +13699,15 @@ class AdminViews {
       const valid = keys.filter(function (one) {
         return one.state === 'valid';
       }).length;
+      // WHAT THE CAP COUNTS (#2373): every key pair unexpired by its date,
+      // revoked ones included, except one replaced in the act that issued
+      // its successor — `person_assertions.js`'s `countsTowardCap()`.
+      const counted = ((record && record.keys && record.keys[id]) || [])
+        .filter(function (one) {
+          // Expired by its date, whatever its state: a revoked key pair
+          // reads `revoked` after it expires too (#2373's review).
+          return !personAssertions.expiredByDate(one) && !one.replacedBy;
+        }).length;
       const declared = record
         ? (id === 'saml' ? record.samlIssuers : record.issuers) : [];
       return {
@@ -13696,7 +13718,7 @@ class AdminViews {
         held: valid > 0,
         keys: keys,
         valid: valid,
-        atCap: max > 0 && valid >= max,
+        atCap: max > 0 && counted >= max,
         handleLabel: names.handleLabel,
         issuers: declared.slice(),
         effectiveIssuers: record

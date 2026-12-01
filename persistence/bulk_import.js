@@ -930,6 +930,11 @@ async function importFile(options) {
       const looked = await sortOut(client, fresh);
       await client.query('COMMIT');
       if (looked.length) {
+        // The encryptions the batch makes, reserved under the realm's
+        // directory data key first (ASVS 5.0.0 11.3.4).
+        if (typeof o.codec.reserve === 'function') {
+          await o.codec.reserve(realmId, looked.length);
+        }
         sealAll(looked);
         // A DATA KEY MADE BY THAT SEAL IS WRITTEN BEFORE ANYTHING SEALED
         // UNDER IT (the keystore's order rule) — `sts_keys`, on the

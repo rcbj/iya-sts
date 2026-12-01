@@ -65,6 +65,9 @@ import mode = require('../common/mode');
 import AccountApiSpec = require('./account_api_spec');
 import responseChecks = require('../common/response_models');
 import ProfilePhoto = require('../common/profile_photo');
+// Which directory values the portal draws masked (ASVS 5.0.0 14.2.6). A
+// library: the attribute register is reached lazily, at a request.
+import SensitiveValues = require('../common/sensitive_values');
 // What a request may name and hold (#1483): a leaf that registers nothing.
 import RequestHeaders = require('../common/request_headers');
 import ModelZod = require('../common/model_zod');
@@ -569,6 +572,11 @@ class AccountApi {
     const t = this.translatorFor(username);
     const portal = i18n.catalogData(t.negotiated, 'portal');
     const chooser = i18n.catalogData(t.negotiated, 'chooser');
+    // THE CERTIFICATE DETAILS DIALOG'S WORDS (#2302): the PIV tab opens the
+    // console's dialog (`admin-ui/web_certificate_dialog.ts`), which draws
+    // from these two catalogs and nothing else of the console's.
+    const dialog = i18n.catalogData(t.negotiated, 'consoleCertificateDialog');
+    const badge = i18n.catalogData(t.negotiated, 'consolePqcBadge');
     // THE REFUSALS THIS API WORDS AS CATALOG SENTENCES (#2167): only the
     // rate limits' area, not the whole namespace — the portal's other
     // refusals are English (#2006 lists them), and the sign-in screen's
@@ -584,7 +592,9 @@ class AccountApi {
         }
       });
       catalogs[tag] = Object.assign({}, portal.catalogs[tag],
-                                    chooser.catalogs[tag] || {}, limits);
+                                    chooser.catalogs[tag] || {},
+                                    dialog.catalogs[tag] || {},
+                                    badge.catalogs[tag] || {}, limits);
     });
     log.debug("Leaving AccountApi.localeData(). " + t.locale);
     return { negotiated: portal.negotiated, catalogs: catalogs,
@@ -658,7 +668,12 @@ class AccountApi {
             client: who.clientId, expiresAt: who.expiresAt,
             mode: mode.current(),
             locale: self.localeData(who.username),
-            version: self.versionData() });
+            version: self.versionData(),
+            // WHICH VALUES THE PORTAL DRAWS MASKED (ASVS 5.0.0 14.2.6), in
+            // this realm: read once, before any page is drawn, by
+            // `common/web_mask.ts`. Every page's answer still carries the
+            // whole value; the person sees their own on Show.
+            masking: SensitiveValues.policy() });
         } },
       // AN ANNOUNCEMENT (#1086), collected by every open portal tab. NOT A
       // PAGE'S DOOR either: the banner it feeds is drawn over every page.
@@ -1233,7 +1248,10 @@ class AccountApi {
   // on one ADDRESS (`common/request_budget.ts`). So they count, after the
   // gate has proved who is calling, in a bucket keyed by the token's
   // subject in this realm (`websecurity.subjectActShared()`), of
-  // `account.writesPerSubject` in `account.writeWindowS`. A GET is not
+  // `account.writesPerSubject` in `account.writeWindowS`, and no more than
+  // `account.burstWritesPerSubject` in `account.burstWindowS` (ASVS 5.0.0
+  // 2.4.2's human timing: the window budget alone could be spent in one
+  // burst). A GET is not
   // counted: reading one's own account stays under the address ceiling
   // only, and a person over the write budget can still see their account.
   // The refusal is a 429 with Retry-After, and its sentence is a catalog
@@ -1254,7 +1272,9 @@ class AccountApi {
     const counted = await websecurity.subjectActShared('account-write', req,
       String(caller.realm || '') + '|' + String(caller.sub || ''),
       Number(config.value('account.writesPerSubject')),
-      Number(config.value('account.writeWindowS')), 'STS-ACCOUNT-0024');
+      Number(config.value('account.writeWindowS')), 'STS-ACCOUNT-0024',
+      { most: Number(config.value('account.burstWritesPerSubject')),
+        windowS: Number(config.value('account.burstWindowS')) });
     if (counted.ok) {
       log.debug("Leaving AccountApi.overWriteBudget(). Within it.");
       return false;

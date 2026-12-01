@@ -47,6 +47,7 @@ using IyaSts.Api.Common;
       `description`:"What this API is, its document, and the explorer that calls it."
     },
     #{`name`:"PKI",`description`:""},
+    #{`name`:"Directory",`description`:""},
     #{`name`:"Delegation",`description`:""},
     #{`name`:"Federation",`description`:""},
     #{`name`:"Applications",`description`:""}
@@ -845,6 +846,61 @@ op `inspectCertificates`(@js(#{
   `responses/400/content/application~1json/schema`: `InspectedCertificates`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
+
+@component model `MaskedValueRevealed` {
+    `ok`: boolean;
+    `errors`?: (string)[];
+    @js(#{
+      `description`:"Whether an audit row was written: false for the administrator's own entry."
+    }) `audited`?: boolean;
+    @js(#{`description`:"Whether the entry is the caller's own."}) `own`?: boolean
+  }
+
+@endpoint("/admin-api/console/directory/reveal-value",
+  "post",
+  #{
+    `operationId`:"revealMaskedValue",
+    `summary`:"Record that an administrator showed a masked value",
+    `description`:"A form helper the console posts when an administrator presses Show on a value it draws masked (ASVS 5.0.0 14.2.6): a telephone number, a date or place of birth, a home address, identity evidence, or a custom attribute marked masked. It changes nothing in the directory and returns no value — the page already holds it, because every answer of this API carries the whole value — and records `directory.value-revealed` in the audit log: who, which entry and which attribute, never the value. The row records a Show pressed in the console, not access to the data: masking keeps a value off the screen and does not withhold it from the browser, and every answer of the APIs, the exports and the reports carries it, so a missing row does not mean nobody saw it. The caller's own entry records nothing (`audited: false`). Admin Read is enough: whoever may read the page may see what it holds.\n\nRefused for a body naming no entry or no attribute (400, STS-ADMIN-0995), an attribute this realm does not draw masked (400, STS-ADMIN-0996) and an entry this realm's directory does not hold (404, STS-ADMIN-0997).\n\n**Mirrors** `GET /admin/users` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"Recorded, or the caller's own entry.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request was refused; `errors` says why.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No such entry in this realm.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:console"]},#{`bearerAuth`:#[]}]
+  })
+op `revealMaskedValue`(@js(#{
+    `examples`:#[#{`entry`:"uid=nobody-here,ou=users,dc=example,dc=com",`attribute`:"telephoneNumber"}]
+  }) `requestBody/content/application~1json/schema`: {
+    @js(#{
+      `maxLength`:1024,
+      `description`:"The entry whose value was shown: its DN, a username or a `urn:uuid:` subject."
+    }) `entry`: string;
+    @js(#{
+      `maxLength`:128,
+      `description`:"The attribute whose value was shown."
+    }) `attribute`: string
+  },
+  `responses/200/content/application~1json/schema`: `MaskedValueRevealed`,
+  `responses/400/content/application~1json/schema`: `MaskedValueRevealed`,
+  `responses/404/content/application~1json/schema`: `MaskedValueRevealed`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
 
 @endpoint("/admin-api/console/delegation/map",
   "get",

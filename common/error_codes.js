@@ -555,7 +555,12 @@ const SUBSYSTEMS = [
     where: 'common/audit_export.ts, mgmt-api/audit_export_api.ts',
     what: 'Delivery of this process\'s audit events to operator-configured ' +
           'destinations: syslog, a file, a webhook, Splunk HEC and ' +
-          'LogRhythm (#641).' }
+          'LogRhythm (#641).' },
+  { id: 'RETAIN', label: 'Data retention',
+    where: 'common/ida_evidence_retention.ts, common/account_review.ts',
+    what: 'Identity-verification evidence removed after its retention, ' +
+          'and dormant and disabled accounts listed for review and, only ' +
+          'when an operator turns it on, deleted (ASVS 5.0.0 14.2.7).' }
 ];
 
 // ---------------------------------------------------------------------------
@@ -766,6 +771,13 @@ const CODES = [
       'headers. It was destroyed before it was sent, and the caller\'s own ' +
       'failure path ran (#2247, ASVS 5.0.0 4.2.5).',
     spec: 'the caller\'s own refusal for a failed request' },
+  { code: 'STS-HTTP-0037',
+    summary: 'TRACE, or a method the matched route does not implement ' +
+      '(ASVS 5.0.0 4.1.4, RFC 9110 sections 9.3.8 and 15.5.6). The answer ' +
+      'is 405 text/plain with Allow. A path no route matches is still ' +
+      'Express\'s own 404.',
+    spec: 'HTTP 405 text/plain, with Allow. The code is recorded, never ' +
+      'sent.' },
   // ===== PROXY =============================================================
   { code: 'STS-PROXY-0001',
     summary: 'A connection from an address outside global.trustedProxies ' +
@@ -4212,6 +4224,102 @@ const CODES = [
       'as written; what the observer keeps in step with it (the TLS ' +
       'listeners\' client CA names) may be behind until the next change.',
     spec: 'a warning log line' },
+  { code: 'STS-KEYS-0219',
+    summary: 'The keys.kek-age job found the key-encryption key older than ' +
+      'keys.kekMaxAgeDays, and this process cannot rotate it: the key is ' +
+      'not in a key management service, or that service exposes no ' +
+      'rotate. The key is unchanged. Logged once on that run ' +
+      '(ASVS 5.0.0 13.3.4).',
+    spec: 'an error log line; the key is unchanged' },
+  { code: 'STS-KEYS-0220',
+    summary: 'The key-encryption key is an AWS KMS multi-region replica, ' +
+      'and DescribeKey named no primary key (its ARN and region) to rotate ' +
+      'it through or to ask its rotations. Nothing was rotated.',
+    spec: 'the rotation fails; keys.kek-age logs STS-KEYS-0219 or 0221' },
+  { code: 'STS-KEYS-0221',
+    summary: 'The keys.kek-age job asked the key management service when ' +
+      'the key-encryption key was last rotated (ListKeyRotations, the ' +
+      'primary version\'s createTime, the current version\'s createdOn, ' +
+      'Transit\'s latest version) and got no answer. The key is treated as ' +
+      'due and rotated; a rotation made elsewhere may therefore be ' +
+      'followed by a second one.',
+    spec: 'a warning log line; the rotation goes ahead' },
+  { code: 'STS-KEYS-0222',
+    summary: 'The keys.kek-age job asked the key management service ' +
+      'whether it rotates the key-encryption key on its own schedule ' +
+      '(AWS GetKeyRotationStatus, Key Vault\'s key rotation policy) and got ' +
+      'no answer, commonly because the identity this service runs as may ' +
+      'not read it. The schedule is treated as absent: a key that is due is ' +
+      'rotated by this service.',
+    spec: 'a warning log line; the job goes on without the schedule' },
+  { code: 'STS-KEYS-0245',
+    summary: 'A value was not sealed: the AES-GCM data encryption key it ' +
+      'would be sealed under has no encryptions left for this process ' +
+      '(ASVS 5.0.0 11.3.4). Either its keys.dataKeyMaxEncryptions are ' +
+      'spent and its successor is not current yet, or this process holds ' +
+      'no reserved block and the store has not answered its reservation. ' +
+      'The seal fails closed: a minted row stays journalled for the next ' +
+      'flush, a directory write fails whole and is retried, and anything ' +
+      'else that seals treats it as a value that could not be sealed. ' +
+      'Logged once per key until a block arrives.',
+    spec: 'an error log line; the value is not sealed' },
+  { code: 'STS-KEYS-0246',
+    summary: 'A reservation of encryptions under a data encryption key ' +
+      'could not be written to its data-key row (ASVS 5.0.0 11.3.4). ' +
+      'This process seals under that key only what it already holds, ' +
+      'and asks again at its next seal. Said once when the store starts ' +
+      'refusing (with STS-KEYS-0093), then as one summary at most every ' +
+      'five minutes while it goes on; the recovery is an info line.',
+    spec: 'an error log line' },
+  { code: 'STS-KEYS-0247',
+    summary: 'A data encryption key has three quarters of ' +
+      'keys.dataKeyMaxEncryptions reserved, and the run of ' +
+      'keys.data-key-usage-rotate that rotates it could not be queued ' +
+      '(ASVS 5.0.0 11.3.4). The job\'s hourly run rotates it; until its ' +
+      'successor is current, seals past the bound are refused ' +
+      '(STS-KEYS-0245). Logged once per key.',
+    spec: 'a warning log line' },
+  { code: 'STS-KEYS-0248',
+    summary: 'A data encryption key dropped from memory after ' +
+      'keys.dataKeyIdleS unused did not unwrap again at its next use ' +
+      '(ASVS 5.0.0 11.7.2). The value that needed it is not sealed or ' +
+      'opened under it; a seal makes a new data key.',
+    spec: 'an error log line' },
+  { code: 'STS-KEYS-0249',
+    summary: 'A secure heap was asked for (keys.secureHeapBytes) and this ' +
+      'process has none: it was not restarted with --secure-heap, or the ' +
+      'platform could not provide one. Private keys are held on the ' +
+      'ordinary heap and the service starts (ASVS 5.0.0 11.7.2).',
+    spec: 'a warning log line at start' },
+  { code: 'STS-KEYS-0250',
+    summary: 'OpenSSL\'s secure heap is at least 80 % used. When it is full ' +
+      'a private key does not parse and the signature or decryption that ' +
+      'needed it fails; raise keys.secureHeapBytes and restart (ASVS ' +
+      '5.0.0 11.7.2). Said once until the use falls below 80 %.',
+    spec: 'a warning log line from the keys.memory-residency job' },
+  { code: 'STS-KEYS-0251',
+    summary: 'Core dumps are not off for the service process (RLIMIT_CORE ' +
+      'is not 0): the front process could not restart itself through ' +
+      '/bin/sh with `ulimit -c 0`, and the container was not started with ' +
+      'ulimits core 0. A crash would write the process\'s memory, keys ' +
+      'included, to disk (ASVS 5.0.0 11.7.2).',
+    spec: 'a warning log line at start' },
+  { code: 'STS-KEYS-0252',
+    summary: 'OpenSSL\'s secure heap is on but NOT locked in memory: ' +
+      'mlock(2) was refused, because RLIMIT_MEMLOCK is below ' +
+      'keys.secureHeapBytes (Docker\'s default is 8 MiB). The arena still ' +
+      'keeps private keys apart, guard-paged, out of a core dump and zeroed ' +
+      'when freed, but its pages may be swapped. Raise the locked-memory ' +
+      'limit to at least the arena\'s size, or lower keys.secureHeapBytes ' +
+      '(ASVS 5.0.0 11.7.2).',
+    spec: 'a warning log line at start' },
+  { code: 'STS-KEYS-0253',
+    summary: 'A certificate authority key held sealed in this process\'s ' +
+      'memory did not open when a certificate, CRL or OCSP answer needed it ' +
+      '(ASVS 5.0.0 11.7.2). Nothing was signed with it; the request that ' +
+      'needed it fails as a signing failure.',
+    spec: 'an error log line; the signing fails as it would for any ' +
+      'unusable key' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +
@@ -5033,8 +5141,9 @@ const CODES = [
       'with a name that is not a short label.',
     spec: 'the caller\'s refusal: /portal/signing-key HTTP 400 page' },
   { code: 'STS-PKI-0170',
-    summary: 'A person already holds pki.personTlsClientCertificateMax valid ' +
-      'TLS client certificates, so another was not issued.',
+    summary: 'A person already holds pki.personTlsClientCertificateMax ' +
+      'unexpired TLS client certificates, revoked ones included (#2373), ' +
+      'so another was not issued.',
     spec: 'the caller\'s refusal: /portal/signing-key HTTP 400 page' },
   { code: 'STS-PKI-0171',
     summary: 'A TLS client certificate revocation named a serial the signed-in ' +
@@ -5042,8 +5151,9 @@ const CODES = [
     spec: 'the caller\'s refusal: /portal/signing-key HTTP 400 page' },
   { code: 'STS-PKI-0180',
     summary: 'An application already holds ' +
-      'pki.applicationTlsClientCertificateMax valid TLS client certificates, ' +
-      'so another was not issued.',
+      'pki.applicationTlsClientCertificateMax unexpired TLS client ' +
+      'certificates, revoked ones included (#2373), so another was not ' +
+      'issued.',
     spec: 'the caller\'s refusal (errors on a console or /admin-api reply)' },
   { code: 'STS-PKI-0181',
     summary: 'A TLS client certificate revocation named a serial the ' +
@@ -5283,8 +5393,9 @@ const CODES = [
     spec: 'none (the KDC refuses PKINIT, STS-KRB-0197)' },
   { code: 'STS-PKI-0220',
     summary: 'A person or an application already holds ' +
-      'pki.messageSigningCertificateMax valid message-signing ' +
-      'certificates, so another was not issued (#521).',
+      'pki.messageSigningCertificateMax unexpired message-signing ' +
+      'certificates, revoked ones included (#2373), so another was not ' +
+      'issued (#521).',
     spec: 'the caller\'s refusal (errors on a console or /admin-api reply)' },
   { code: 'STS-PKI-0221',
     summary: 'A message-signing certificate revocation named a serial the ' +
@@ -5296,9 +5407,12 @@ const CODES = [
       'key operations fall back to PKI.js\'s default engine (#1280).',
     spec: 'none (logged at load)' },
   { code: 'STS-PKI-0223',
-    summary: 'A person already holds pki.personSigningKeyMax valid RFC 7523 ' +
-      '(or RFC 7522) signing key pairs, so another was not issued or ' +
-      'uploaded (#1290).',
+    summary: 'A person already holds pki.personSigningKeyMax unexpired RFC ' +
+      '7523 (or RFC 7522) signing key pairs, revoked ones included ' +
+      '(#2373), so another was not issued or uploaded (#1290). A key pair ' +
+      'replaced in the act that issued its successor (a remote PEP\'s ' +
+      'revokePrevious) does not count; one revoked by itself does until it ' +
+      'expires.',
     spec: 'the caller\'s refusal: /account-api/signing-key HTTP 400, a ' +
       'console refusal banner, /admin-api HTTP 400 with {ok:false, errors}' },
   { code: 'STS-PKI-0224',
@@ -5826,6 +5940,105 @@ const CODES = [
       '(#2220). The current key goes on signing.',
     spec: 'an error log line and a failure audit row; the scheduler run ' +
       'fails with this code' },
+  { code: 'STS-PKI-0313',
+    summary: 'A certificate authority key could not be made in the HSM ' +
+      'although pki.caKeysInHsm is `on` (ASVS 5.0.0 13.3.3): no PKCS#11 ' +
+      'token is open in this process (keys.signingKeyToken), or the ' +
+      'keystore does not persist, so every start would leave a new key ' +
+      'in the token. Nothing is built.',
+    spec: 'an error log line; the CA build fails and nothing is stored' },
+  { code: 'STS-PKI-0314',
+    summary: 'A certificate authority key that would be made in the HSM ' +
+      'was made in software instead (ASVS 5.0.0 13.3.3): it is a ' +
+      'post-quantum or composite key, or the module offers no mechanism ' +
+      'for its kind; or, once per process, a process with an HSM ' +
+      'configured (keys.signingKeyToken) makes CA keys in software under ' +
+      '`auto`, its ' +
+      'token not open or its keystore not persisting. The PKI view shows ' +
+      'where each CA key lives.',
+    spec: 'a warning log line; the CA is built with a software key' },
+  { code: 'STS-PKI-0315',
+    summary: 'A re-key of a certificate authority into the HSM was ' +
+      'refused (ASVS 5.0.0 13.3.3): pki.caKeysInHsm does not resolve on ' +
+      'in this process (no HSM is configured, the keystore does not ' +
+      'persist, or the setting is off), so a new key would be made in ' +
+      'software.',
+    spec: 'the caller\'s refusal: /admin-api HTTP 400 with {ok:false, ' +
+      'errors}' },
+  { code: 'STS-PKI-0316',
+    summary: 'A re-key of a certificate authority into the HSM named no ' +
+      'CA that can be re-keyed (ASVS 5.0.0 13.3.3): the tier is not ' +
+      'root, intermediate or issuing, the CA is not built, it was ' +
+      'imported (its key is the operator\'s), its key is already in the ' +
+      'HSM, or its algorithm is one the HSM cannot hold.',
+    spec: 'the caller\'s refusal: /admin-api HTTP 400 with {ok:false, ' +
+      'errors}' },
+  { code: 'STS-PKI-0317',
+    summary: 'A TLS client or message-signing certificate, an RFC 7523 ' +
+      'or RFC 7522 signing key pair, or an SSH user certificate, was ' +
+      'refused because another is being issued to the same holder at this ' +
+      'moment, on this node or another (#2373): one issuance per holder at ' +
+      'a time (common/holder_lock.js), so the cap is counted once per ' +
+      'certificate. Try again when it is done.',
+    spec: 'HTTP 429 on /account-api; the refusal on a console or ' +
+      '/admin-api reply' },
+  { code: 'STS-PKI-0318',
+    summary: 'A TLS client or message-signing certificate, an RFC 7523 ' +
+      'or RFC 7522 signing key pair, or an SSH user certificate, was ' +
+      'refused because the store every node shares could not be asked for ' +
+      'the holder\'s issuance lock (#2373); a cap this service cannot ' +
+      'count is not one it may pass.',
+    spec: 'HTTP 503 on /account-api; the refusal on a console or ' +
+      '/admin-api reply' },
+  { code: 'STS-PKI-0319',
+    summary: 'An issuance of a capped credential outlasted its holder\'s ' +
+      'issuance lock (common/holder_lock.js; five minutes, the last one ' +
+      'kept in hand) before its write, so it was not kept and what it made ' +
+      'was revoked (#2373): a second issuance that took the lapsed lock ' +
+      'could otherwise be counted beside it. Try again.',
+    spec: 'the caller\'s refusal: HTTP 503 on /account-api, a console ' +
+      'refusal banner, /admin-api HTTP 400 with {ok:false, errors}' },
+  { code: 'STS-PKI-0320',
+    summary: 'A TLS client or message-signing certificate was asked to ' +
+      'replace a serial that is not a valid certificate of the same holder ' +
+      'and purpose (`replaces`, #2373). The replaced certificates are named, ' +
+      'never inferred, so nothing was issued.',
+    spec: 'the caller\'s refusal: /account-api/signing-key HTTP 400, a ' +
+      'console refusal banner, /admin-api HTTP 400 with {ok:false, errors}' },
+  { code: 'STS-PKI-0321',
+    summary: 'An RFC 7523 or RFC 7522 key pair replaced in the act that ' +
+      'issued its successor is revoked on the person\'s entry, and putting ' +
+      'its certificate on its authority\'s CRL failed (#2373). Every door ' +
+      'here refuses it already; it is listed by the pki.replaced-key-' +
+      'listing job within minutes, at the next issuance or revocation for ' +
+      'that person, or by revoking it on /admin/pki.',
+    spec: 'recorded only: an error log line; the issuance succeeded' },
+  { code: 'STS-PKI-0322',
+    summary: 'A certificate was issued to a holder and never written onto ' +
+      'their entry or count — the write refused, the issuance stopped by a ' +
+      'crash — so it was revoked rather than left valid with nobody holding ' +
+      'it (#2373). A crash\'s certificates are revoked by the holder\'s ' +
+      'next issuance.',
+    spec: 'recorded only: a warning log line' },
+  { code: 'STS-PKI-0323',
+    summary: 'The writes of an issuance did not commit, and the holder\'s ' +
+      'issuance lock was given back anyway (#2373): holding it for its ' +
+      'lifetime blocked the holder for a write that did not happen. The ' +
+      'next issuance counts what the store holds.',
+    spec: 'recorded only: a warning log line' },
+  { code: 'STS-PKI-0324',
+    summary: 'A TLS client or message-signing certificate was not issued ' +
+      'because the realm\'s count of what each holder holds is being filled ' +
+      'from its certificate register for the first time, and that register ' +
+      'is too large to read during a request (#2373\'s follow-up). The ' +
+      'count is filled in the background; the next attempt is issued.',
+    spec: 'HTTP 503' },
+  { code: 'STS-PKI-0325',
+    summary: 'A revocation this service owes could not be made: a ' +
+      'certificate a rotation replaced, or one an issuance made and could ' +
+      'not keep (#2373\'s follow-up). It stays owed, and the ' +
+      'pki.tls-owed-revocations job makes it.',
+    spec: 'recorded only: an error log line' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },
@@ -6014,6 +6227,13 @@ const CODES = [
       're-enroll, names a person as a service account (urn:sts:sa:<name>, ' +
       '#1827), and in this realm that entry is not one.',
     spec: 'ACME rejectedIdentifier, EST HTTP 403, SCEP badRequest' },
+  { code: 'STS-ENROLL-0098',
+    summary: 'An ACME External Account Binding key was not made because ' +
+      'the entry already keeps 50 EAB keys, bound and unused together ' +
+      '(ASVS 5.0.0 5.2.4, #2373). A bound key is kept for the account it ' +
+      'describes, so binding each and making another grew the entry ' +
+      'without bound. Delete one first.',
+    spec: 'HTTP 429 on the portal, the console or /admin-api' },
   { code: 'STS-ACME-0001',
     summary: 'ACME is turned off in this realm (acme.enabled is false).',
     spec: 'HTTP 503, ACME serverInternal problem' },
@@ -7341,12 +7561,19 @@ const CODES = [
     spec: 'none — logged, and the service starts with nobody able to sign in' },
   { code: 'STS-AUTHN-0206',
     summary: 'Product mode: a passwordless sign-in named a person who holds ' +
-      'no passkey (until #1135, none in the primary role), and the ' +
-      'sign-in screen does not enrol one — enrolling there would give the ' +
-      'account to whoever claimed the name first. A passkey is added on ' +
-      '/portal/keys, by an activation link or by an operator. Development ' +
-      'enrols on first use (mode.enrolsKeysOnFirstUse()).',
-    spec: 'none — the sign-in screen is drawn again with the reason' },
+      'no passkey (until #1135, none in the primary role), or a name ' +
+      'nobody has, and the sign-in screen does not enrol one — enrolling ' +
+      'there would give the account to whoever claimed the name first. ' +
+      'Since 2026-11-30 (ASVS 5.0.0 6.3.8) the browser is not told: it is ' +
+      'shown a decoy assertion ceremony (credential ids derived from the ' +
+      'name), and this code is recorded when the decoy step is answered — ' +
+      'a declined ceremony, an assertion or a recovery code, refused as a ' +
+      'holder\'s failed passkey is. A passkey is added on /portal/keys, by ' +
+      'an activation link ' +
+      'or by an operator. Development enrols on first use ' +
+      '(mode.enrolsKeysOnFirstUse()).',
+    spec: 'none — the passkey step\'s page again (HTTP 400 from ' +
+      '/authn-api), in the sentence any refused passkey gets' },
   // ===== OAUTH =============================================================
   { code: 'STS-AUTHN-0207',
     summary: 'A hosted surface (the console, the portal or the embedded ' +
@@ -8989,6 +9216,30 @@ const CODES = [
       'removed. A logo is served to everybody and is kept only cleaned ' +
       '(#2140).',
     spec: 'none (a management API refusal, HTTP 400)' },
+  { code: 'STS-AUTHN-0638',
+    summary: 'A one-time code page or act was asked for a passwordless ' +
+      '(passkey alone) sign-in step. A one-time code is never a first ' +
+      'factor, so it never follows a passkey used in place of a password: ' +
+      'the step draws no link to one, and this is the refusal for a hand-' +
+      'made request. (A recovery code may follow one, for a person who ' +
+      'holds no password; see STS-AUTHN-0639.)',
+    spec: 'none (HTTP 400 from /authn-api)' },
+  { code: 'STS-AUTHN-0639',
+    summary: 'A recovery code was posted at a passwordless (passkey alone) ' +
+      'sign-in step for a person who holds a password. There a recovery ' +
+      'code signs in only a person with no password, on the code alone; ' +
+      'somebody with a password gives the code after it. Refused in the ' +
+      'words any refused passkey gets, so the answer does not say who holds ' +
+      'a password, and no code is compared or spent.',
+    spec: 'none (HTTP 400 from /authn-api)' },
+  { code: 'STS-AUTHN-0640',
+    summary: 'A wallet presentation answered a passwordless (passkey ' +
+      'alone) sign-in step, a decoy one included (ASVS 5.0.0 6.3.8). A ' +
+      'wallet is a second factor only after a first factor somebody gave; ' +
+      'after a passkey that stood in for the password it would be the ' +
+      'only one, and a decoy step never signs anybody in. Refused in the ' +
+      'words any refused passkey gets, before anything else is asked.',
+    spec: 'none (the wallet surface\'s refusal, HTTP 403)' },
   { code: 'STS-OAUTH-0001',
     summary: 'A JWT client assertion could not be read as a JWT (its header ' +
       'is not base64url JSON).',
@@ -12065,8 +12316,10 @@ const CODES = [
       'oauth2.maxRevokedJtis and none of its entries had expired, so the ' +
       'revocation whose token expires soonest was forgotten to make room ' +
       '(#345): that token, if it is still unexpired, is accepted again by ' +
-      'a check that asks only this register.',
-    spec: 'none — logged, at most once a minute per process' },
+      'a check that asks only this register. Retired by #2321: an ' +
+      'unexpired revocation is never forgotten now (STS-OAUTH-1024).',
+    spec: 'none — logged, at most once a minute per process',
+    retired: true },
   { code: 'STS-OAUTH-0788',
     summary: 'A person\'s identity verifications could not be sealed under a ' +
       'durable key-encryption key, so they were not written; or the sealed ' +
@@ -12603,8 +12856,11 @@ const CODES = [
     summary: 'The authorization endpoint refused a request whose ' +
       'response_mode (the one asked for, or the response type\'s default ' +
       'when none was) is not in the client\'s oauthResponseMode list ' +
-      '(#2247, ASVS 5.0.0 10.4.12). A client with no list is held to the ' +
-      'server\'s response_modes_supported alone, as before.',
+      '(#2247, ASVS 5.0.0 10.4.12). In product mode a client with no ' +
+      'list is held to the modes its declared response types derive ' +
+      '(code\'s where it declares none), unless ' +
+      'oauth2.emptyResponseModesMeanAny is on (#2374); in development, and ' +
+      'with that setting, to the server\'s response_modes_supported alone.',
     spec: 'RFC 6749 section 4.1.2.1: the redirect carries ' +
       'unauthorized_client' },
   { code: 'STS-OAUTH-1017',
@@ -12633,6 +12889,61 @@ const CODES = [
       '/oauth2/groups): only a token issued with a groups claim over ' +
       'groups.claimMaxBytes may redeem one (#2247).',
     spec: 'RFC 6750 section 3.1: HTTP 401 invalid_token' },
+  { code: 'STS-OAUTH-1022',
+    summary: 'The outstanding tokens carrying an authorization that was ' +
+      'taken away (a role, a role or group membership, a delegated ' +
+      'permission, an allowed scope) could not all be revoked ' +
+      '(oauth2.revokeOnAuthorizationChange, ASVS 5.0.0 8.3.2). The change ' +
+      'stands; the tokens not revoked are accepted until they expire.',
+    spec: 'none (recorded only)' },
+  { code: 'STS-OAUTH-1023',
+    summary: 'A slice of the tokens to revoke after a large authorization ' +
+      'change could not be claimed, because the claim store could not be ' +
+      'asked (the oauth2.authorization-revocation job, ASVS 5.0.0 8.3.2). ' +
+      'The pending change stays where it was, and the next run of the job ' +
+      'asks again.',
+    spec: 'none (recorded only)' },
+  { code: 'STS-OAUTH-1024',
+    summary: 'A realm\'s register of revoked token ids is over ' +
+      'oauth2.maxRevokedJtis with no expired revocation to drop (#2321). ' +
+      'Nothing is forgotten: the register grows past the cap, and each ' +
+      'revocation goes when its token expires. Raise the setting.',
+    spec: 'none — logged, at most once a minute per process' },
+  { code: 'STS-OAUTH-1025',
+    summary: 'The subjects left after the first slice of a large ' +
+      'authorization change could not be written down for the ' +
+      'oauth2.authorization-revocation job (#2321): their tokens are not ' +
+      'revoked and are accepted until they expire. The change stands; ' +
+      'the audit row of the change carries this code.',
+    spec: 'none (recorded only)' },
+  { code: 'STS-OAUTH-1026',
+    summary: 'A chunk of subjects a pending authorization change names was ' +
+      'missing from oauth2.authorizationRevocationChunks when the ' +
+      'oauth2.authorization-revocation job reached it (#2321): those ' +
+      'subjects keep their tokens until they expire. The job goes on with ' +
+      'the next chunk, and the change\'s audit row carries this code.',
+    spec: 'none (recorded only)' },
+  { code: 'STS-OAUTH-1027',
+    summary: 'A refresh was refused because every scope its grant carried ' +
+      'is a delegated permission the client no longer holds (#2372 ' +
+      'follow-up): narrowed, nothing would be left, and an empty scope ' +
+      'would read as everything asked for.',
+    spec: 'invalid_scope (RFC 6749 section 5.2), HTTP 400' },
+  { code: 'STS-OAUTH-1028',
+    summary: 'A live token could not be decided again against the policy ' +
+      'as it stands after a policy or a person attribute changed ' +
+      '(oauth2.revokeOnAuthorizationChange, ASVS 5.0.0 ' +
+      '8.3.2, #2321): the re-decision threw. The token stands and is ' +
+      'answered as before; the change that asked stands, and its audit row ' +
+      'carries this code.',
+    spec: 'none (recorded only)' },
+  { code: 'STS-OAUTH-1029',
+    summary: 'A page of the token register could not be read while the ' +
+      'oauth2.authorization-revocation job decided a realm\'s live tokens ' +
+      'again after a realm-wide policy changed (#2321). The change waits ' +
+      'for the next run; until then the tokens it would reach are decided ' +
+      'again only when presented.',
+    spec: 'none (recorded only)' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +
@@ -16624,6 +16935,12 @@ const CODES = [
       'principal key that was due (#2220): it could not be sealed or ' +
       'written. The key goes on as it is.',
     spec: 'an error log line; the scheduler run fails with this code' },
+  { code: 'STS-KRB-0264',
+    summary: 'A pure ML-KEM PKINIT request carried a clientDHNonce. The ' +
+      'KEM reply has no field for it, so the request is refused ' +
+      'KDC_ERR_PREAUTH_FAILED rather than answered as Diffie-Hellman ' +
+      '(draft-ietf-kitten-pkinit-pqc, editor\'s copy).',
+    spec: 'KDC_ERR_PREAUTH_FAILED (24); draft-ietf-kitten-pkinit-pqc' },
   { code: 'STS-LDAP-0001',
     summary: 'An LDAP simple bind presented the reserved password this ' +
       'service refuses in every protocol.',
@@ -17582,6 +17899,11 @@ const CODES = [
       'LDAP does not allow. None of the message was buffered (#2220). ' +
       'Logged at most once a minute, with a count of the rest.',
     spec: 'RFC 4511 section 5.1 — the connection is closed with no result' },
+  { code: 'STS-LDAP-0228',
+    summary: 'A certificate was not stored: the entry already holds ' +
+      'ldap.maxCertificatesPerEntry values of userCertificate (either ' +
+      'RFC 4522 spelling). The entry is unchanged.',
+    spec: 'Console and /admin-api: HTTP 400 {ok:false, errors}' },
   { code: 'STS-ATTR-0001',
     summary: 'An attribute source\'s driver (or Knex) is not installed: the ' +
       'dialect\'s package is an optional one, installed into the image with ' +
@@ -18917,6 +19239,10 @@ const CODES = [
       'in models/spiffe/*.tsp do not declare (#1579). The status is sent ' +
       'as it was: this is a model gap to close.',
     spec: 'none (recorded only; the status is unchanged)' },
+  { code: 'STS-SPIFFE-0156',
+    summary: 'spiffe.gcpIitServiceAccountFile is not a JSON service-account ' +
+      'key. The file is not opened again by path.',
+    spec: 'gRPC INTERNAL' },
   { code: 'STS-TLS-0001',
     summary: 'The service did not start: tls.minVersion, tls.ciphers, ' +
       'tls.groups or tls.signatureAlgorithms cannot build a TLS context.',
@@ -21185,9 +21511,10 @@ const CODES = [
       'nothing of it is kept.' },
   { code: 'STS-RISK-0033',
     summary: 'A zip risk dataset file holds no data entry or more than one ' +
-      '(directories and __MACOSX/ aside), or its entry is encrypted or ' +
-      'compressed with a method other than stored or deflate. Refused as ' +
-      'ambiguous or unreadable.' },
+      '(directories and __MACOSX/ aside), or its one data entry is a ' +
+      'symbolic link (Unix mode S_IFLNK in externalFileAttributes), or its ' +
+      'entry is encrypted or compressed with a method other than stored or ' +
+      'deflate. Refused as ambiguous or unreadable.' },
   { code: 'STS-RISK-0034',
     summary: 'A compressed risk dataset file could not be expanded: a ' +
       'truncated or corrupt gzip stream, or a zip whose directory or entry ' +
@@ -21321,15 +21648,42 @@ const CODES = [
       'SHA-256 an import names holds a NUL or half of a surrogate pair. ' +
       'Refused before the store is asked (fuzz run #500).',
     spec: 'HTTP 400' },
+  { code: 'STS-RISK-0058',
+    summary: 'An authentication at HIGH risk was REFUSED for an ' +
+      'application the issuance policy says risk may never lock out (the ' +
+      'role-issuance template\'s neverLockOut, the console by default), ' +
+      'because the person holds no second factor to step up with and ' +
+      'risk.refuseProtectedHighWithoutStepUp is on (ASVS 5.0.0 8.4.2). ' +
+      'With it off this is permitted with the alarm, STS-RISK-0038. Enrol ' +
+      'a second factor for this person; the deployment\'s management ' +
+      'credential reaches /admin-api meanwhile.',
+    spec: 'the issuance is refused as a failed authentication; recorded ' +
+      'on the audit row' },
+  { code: 'STS-RISK-0059',
+    summary: 'A risk dataset upload was refused on the upload quota (ASVS ' +
+      '5.0.0 5.2.4, #2321): the administrator\'s, or the realm\'s, uploads ' +
+      'in progress already reach risk.uploadsInProgressPerPerson / ' +
+      'PerRealm, or this one would take their bytes past ' +
+      'risk.uploadBytesInProgressPerPerson / PerRealm. Counted on every ' +
+      'node together; an upload stops counting when its import ends. ' +
+      'Nothing of it is stored.',
+    spec: 'HTTP 429; nothing stored' },
+  { code: 'STS-RISK-0060',
+    summary: 'A risk dataset upload was refused because the store every ' +
+      'node shares could not count it against the upload quota (#2321). ' +
+      'A quota that cannot be proven is not granted; nothing is stored.',
+    spec: 'HTTP 503; nothing stored' },
   // ===== MAIL ==============================================================
   { code: 'STS-MAIL-0001',
     summary: 'A message was not queued because no mail transport is ' +
       'configured in the realm (mail.transport is off, or default in ' +
-      'product mode).',
+      'product mode with no transport\'s settings configured or with ' +
+      'more than one).',
     spec: '' },
   { code: 'STS-MAIL-0002',
-    summary: 'Product mode: a configured mail transport cannot be built, ' +
-      'and the service does not start.',
+    summary: 'Product mode: the mail transport mail.transport names ' +
+      'cannot be built, and the service does not start. A transport ' +
+      'that default found configured is STS-MAIL-0249 instead.',
     spec: 'the service does not start' },
   { code: 'STS-MAIL-0003',
     summary: 'The capture mail transport was asked for in product mode, ' +
@@ -21539,6 +21893,20 @@ const CODES = [
       'could not be written. That person is not reminded of what changed ' +
       'until their entry is next written (#2247).',
     spec: 'none — logged' },
+  { code: 'STS-MAIL-0248',
+    summary: 'Product mode: mail.transport is default and more than one ' +
+      'transport\'s settings are configured in the realm, so default ' +
+      'resolves to off and nothing is sent until mail.transport names ' +
+      'one. Logged when the state changes; Monitoring → Mail names the ' +
+      'candidates and the settings that made each one.',
+    spec: 'none — logged; a message is refused STS-MAIL-0001' },
+  { code: 'STS-MAIL-0249',
+    summary: 'Product mode: mail.transport is default, one transport\'s ' +
+      'settings are configured, and it cannot be built at start. The ' +
+      'service starts (a transport nobody named does not stop it, as ' +
+      'STS-MAIL-0002 does a named one); each message becomes a dead ' +
+      'letter until the transport can be built.',
+    spec: 'none — logged at every start' },
   // ===== I18N ==============================================================
   { code: 'STS-I18N-0001',
     summary: 'A catalog file under common/locales or a built-in mail ' +
@@ -24384,7 +24752,19 @@ const CODES = [
       'rather than issuing or refusing; nothing was answered as issued ' +
       '(#2071).',
     spec: 'HTTP 500' },
+  { code: 'STS-SSHCA-0012',
+    summary: 'An SSH user certificate was refused because its owner ' +
+      'already holds pki.personSshCertificateMax unexpired SSH user ' +
+      'certificates, revoked ones included (ASVS 5.0.0 5.2.4, #2321). A ' +
+      'certificate stops counting when it expires.',
+    spec: 'HTTP 429 on /account-api and /admin-api' },
   // ===== OPENPGP ===========================================================
+  { code: 'STS-SSHCA-0013',
+    summary: 'An SSH user certificate was asked for with no subject to ' +
+      'issue it to, so the per-person cap could not be counted and nothing ' +
+      'was issued (#2373).',
+    spec: 'the caller\'s refusal: HTTP 400 on /account-api, /admin-api ' +
+      'HTTP 400 with {ok:false, errors}' },
   { code: 'STS-OPENPGP-0001',
     summary: 'An OpenPGP public key offered for registration did not ' +
       'read: it was empty, larger than the 64 KiB this service ' +
@@ -24596,6 +24976,24 @@ const CODES = [
       'pki.enrollmentMaxCertificatesPerEntry certificates, or the ' +
       'authority refused. The refusal\'s own sentence says which.',
     spec: 'none (HTTP 400 from /account-api)' },
+  { code: 'STS-OPENPGP-0040',
+    summary: 'Mail to an OpenPGP key whose cipher suite is OCB was not ' +
+      'encrypted: openpgp.js is configured to compress ' +
+      '(`preferredCompressionAlgorithm`), and the OCB data packet this ' +
+      'service seals on OpenSSL (ASVS 5.0.0 11.2.4) carries the literal ' +
+      'data uncompressed, so it would not be the message openpgp.js ' +
+      'writes. Nothing in the service sets compression; the mail send ' +
+      'records STS-MAIL-0243 with the sentence.',
+    spec: 'none — the mail is not sent' },
+  { code: 'STS-OPENPGP-0041',
+    summary: 'An OpenPGP message sealed with AES-OCB (a SEIPD v2 to a key ' +
+      'whose suite is OCB, or an RFC 9980 composite key) was not written: ' +
+      'this runtime\'s OpenSSL does not offer aes-*-ocb. OCB is not in ' +
+      'OpenSSL\'s FIPS provider, so a node in FIPS mode refuses it. The ' +
+      'service does not fall back to openpgp.js\'s JavaScript OCB, whose ' +
+      'AES is table-driven; the mail send records STS-MAIL-0243 with the ' +
+      'sentence.',
+    spec: 'none — the mail is not sent' },
   // ===== SVCACCT ===========================================================
   { code: 'STS-SVCACCT-0001',
     summary: 'A service-account policy profile was named with something ' +
@@ -25932,7 +26330,8 @@ const CODES = [
     summary: 'issue-pep-credential certified and registered the new key, ' +
       'and revokePrevious could not revoke one of the entry\'s other RFC ' +
       '7523 keys; the new key works, and the old one still does too ' +
-      '(#1827, phase 3).',
+      '(#1827, phase 3), and still counts toward pki.personSigningKeyMax ' +
+      '(#2373).',
     spec: 'Console refusal banner; /admin-api HTTP 400 with {ok:false, ' +
       'errors}' },
   { code: 'STS-XACML-0303',
@@ -26180,6 +26579,36 @@ const CODES = [
       'nothing else: the change itself stands, and the PEP converges on its ' +
       'fallback poll.',
     spec: 'none (a log line)' },
+  { code: 'STS-XACML-0349',
+    summary: 'A change to the XACML policy repository could not be given ' +
+      'its revision (#2352): the shared counter or the claim that decides ' +
+      'which process numbers the change could not be asked, or the ' +
+      'counter lost every race for the next number. Logged and nothing ' +
+      'else: the change itself stands, the answer reports the revision ' +
+      'the directory records, and the next reconcile — the next policy ' +
+      'write, or the next pull or listing — numbers it.',
+    spec: 'none (a log line)' },
+  { code: 'STS-XACML-0350',
+    summary: 'The embedded directory refused a revision stamp on a policy ' +
+      'entry or on the ou=policies container (#2352). Logged; the next ' +
+      'reconcile assigns the change a revision again, higher than the one ' +
+      'refused, so no revision is ever reused.',
+    spec: 'none (a log line)' },
+  { code: 'STS-XACML-0351',
+    summary: 'A policy pull or GET /xacml/policies failed after the ' +
+      'repository\'s revisions were settled (#2352), so it was answered ' +
+      '500 server_error rather than left unanswered. The cause is in the ' +
+      'same line; nothing was written.',
+    spec: 'none (HTTP 500)' },
+  { code: 'STS-XACML-0352',
+    summary: 'A policy pull or GET /xacml/policies was answered 503 ' +
+      'temporarily_unavailable with Retry-After because the repository\'s ' +
+      'revision could not be settled (#2352): another process held the ' +
+      'change being numbered for longer than its claim and a margin without ' +
+      'its stamp arriving here, or the revision counter could not be asked ' +
+      '(STS-XACML-0349 beside it). A revision is never answered with content ' +
+      'it does not describe; the PEP polls again.',
+    spec: 'none (HTTP 503)' },
   // ===== XPEP ==============================================================
   { code: 'STS-XPEP-0001',
     summary: 'The error-code registry could not be loaded from ./error_codes ' +
@@ -27042,6 +27471,44 @@ const CODES = [
       'member the binding reads, on a tuple that is not the binding\'s, ' +
       'is 400 STS-AUTHZEN-0101.',
     spec: 'AuthZEN OAuth token-exchange binding; HTTP 403' },
+  { code: 'STS-XPEP-0141',
+    summary: 'A policy pull was answered with a set older than the one ' +
+      'this remote PEP holds (#2360): its revision is lower than the ' +
+      'revision held, or it sends a policy at a lower revision than the ' +
+      'copy held; or a 304 named a Policy-Revision lower than the one ' +
+      'held. Expected for a moment while two nodes of the service ' +
+      'disagree, and not a failure of the pull: the set held is kept and ' +
+      'enforced, and GET / counts a refused set as ' +
+      'holding.olderSetsRefused. An equal revision under a new sync token ' +
+      'is installed. Logged once when a run of answers naming one lower ' +
+      'revision and token begins, not on every poll. The service\'s ' +
+      'repository can also go back for good — a postgres or MariaDB ' +
+      'restore from a backup, or a restart of a memory store — and then ' +
+      'every poll answers the same: after three consecutive agreeing ' +
+      'answers the PEP adopts the lower revision (STS-XPEP-0143). A Sync ' +
+      'from the console (a full pull) counts as one agreeing answer; the ' +
+      'lower set is adopted when the following polls agree, three in all.',
+    spec: 'none — logged at warn, once a run; the set held is kept' },
+  { code: 'STS-XPEP-0142',
+    summary: 'The policy pull was answered 503 temporarily_unavailable ' +
+      'twice (#2360): the service is still assigning a revision to a ' +
+      'change to its policy repository (STS-XACML-0352). The remote PEP ' +
+      'asked once more after the shorter of Retry-After and its poll ' +
+      'interval (at most ten seconds), keeps the set it holds, does not ' +
+      'count the pull as failed, and asks again at the next poll.',
+    spec: 'none — logged at info; the set held is kept' },
+  { code: 'STS-XPEP-0143',
+    summary: 'The remote PEP installed a policy set, or a 304\'s ' +
+      'Policy-Revision, LOWER than the revision it held (#2360): the ' +
+      'service\'s policy repository went back — a postgres or MariaDB ' +
+      'restore from a backup rolls the counter back with ou=policies, and ' +
+      'a memory store numbers from near 1 again after a restart. Adopted ' +
+      'after three consecutive answers agreed on the revision and token ' +
+      '(a node a moment behind answers at most once); a full pull (a Sync ' +
+      'from the console) counts as one of them, never as all three. The ' +
+      'answer\'s revision is the new floor and its policies\' revisions ' +
+      'replace those held. Logged once each time.',
+    spec: 'none — logged at warn; the lower set is enforced' },
   { code: 'STS-AUTHZEN-0001',
     summary: 'An AuthZEN access evaluation request was not a JSON object.',
     spec: 'HTTP 400, an error message' },
@@ -29811,6 +30278,22 @@ const CODES = [
       'in a realm; the job reports the run failed and a read still ' +
       'applies each deadline (#2166).',
     spec: 'none (logged; the scheduler\'s run row)' },
+  // ASVS 5.0.0 14.2.6: the console's Show on a masked value
+  // (`common/sensitive_values.ts`). Numbered clear of the next free code,
+  // because other branches take that in parallel.
+  { code: 'STS-ADMIN-0995',
+    summary: 'A request to reveal a masked value named no entry or no ' +
+      'attribute; nothing was revealed or recorded.',
+    spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-ADMIN-0996',
+    summary: 'A request to reveal a masked value named an attribute this ' +
+      'realm does not draw masked (it is not in the model\'s masked list ' +
+      'nor a custom attribute marked masked); nothing was recorded.',
+    spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-ADMIN-0997',
+    summary: 'A request to reveal a masked value named an entry this ' +
+      'realm\'s directory does not hold; nothing was recorded.',
+    spec: 'HTTP 404 { ok: false, errors }' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',
@@ -30303,7 +30786,10 @@ const CODES = [
       'token\'s subject: adminApi.writesPerSubject for a person\'s token, ' +
       'adminApi.programWritesPerSubject for a client_credentials or ' +
       'service account\'s. Further changes are refused until the window ' +
-      'passes; reads go on (#2247, ASVS 5.0.0 2.4.2).',
+      'passes; reads go on (#2247, ASVS 5.0.0 2.4.2). Also a person\'s ' +
+      'token making more than adminApi.burstWritesPerSubject changes in ' +
+      'an adminApi.burstWindowS window, refused for the seconds left of ' +
+      'it; a program\'s token has no burst bound.',
     spec: 'HTTP 429 {ok:false, errors} with Retry-After' },
   { code: 'STS-PORTAL-0001',
     summary: 'A user portal request\'s query string or form body did not ' +
@@ -30981,8 +31467,25 @@ const CODES = [
       'a GET) than account.writesPerSubject allows in an ' +
       'account.writeWindowS window, counted by the token\'s subject; ' +
       'further writes are refused until the window passes, and reads go ' +
-      'on (#2167, ASVS 5.0.0 2.4.2).',
+      'on (#2167, ASVS 5.0.0 2.4.2). Also more than ' +
+      'account.burstWritesPerSubject writes in an account.burstWindowS ' +
+      'window, refused for the seconds left of it.',
     spec: 'HTTP 429 { ok: false, errors, messages } with Retry-After' },
+  { code: 'STS-ACCOUNT-0025',
+    summary: 'A person asked the portal for the details of one of their own ' +
+      'certificates (#2302), and the certificate on their entry could not ' +
+      'be described (it does not parse, or its chain could not be built).',
+    spec: 'HTTP 500 { ok: false, errors }; an error log line' },
+  { code: 'STS-ACCOUNT-0026',
+    summary: 'A person asked the portal for the details of a certificate ' +
+      '(#2302) whose serial is not one of the PIV certificates on their own ' +
+      'entry. Nobody else\'s certificate is described.',
+    spec: 'HTTP 404 { ok: false, errors }' },
+  { code: 'STS-ACCOUNT-0027',
+    summary: 'A person asked the portal for the details of their S/MIME ' +
+      'certificate, and their entry has none that can receive mail now. ' +
+      'Nobody else\'s certificate is described.',
+    spec: 'HTTP 404 { ok: false, errors }' },
   { code: 'STS-LOGOUT-0001',
     summary: 'A sign-out named somebody other than the caller while naming ' +
       'another person is closed (logout.anyUser off, or product ' +
@@ -32461,8 +32964,20 @@ const CODES = [
       'result downloaded) than report.actsPerSubject allows in a ' +
       'report.actWindowS window, counted by the token\'s subject; further ' +
       'acts are refused until the window passes, and the other ' +
-      'operations go on (#2167, ASVS 5.0.0 2.4.2).',
+      'operations go on (#2167, ASVS 5.0.0 2.4.2). Also more than ' +
+      'report.burstActsPerSubject such acts in a report.burstWindowS ' +
+      'window, refused for the seconds left of it.',
     spec: 'too_many_requests (HTTP 429) with Retry-After' },
+  { code: 'STS-REPORT-0063',
+    summary: 'A report job was refused, or failed, on its owner\'s quota ' +
+      '(ASVS 5.0.0 5.2.4, #2321): the finished results they hold, with ' +
+      'their jobs queued and running, already reach ' +
+      'report.artifactsPerPerson, or the bytes those results hold reach ' +
+      'report.artifactBytesPerPerson — or, before a result is stored, ' +
+      'that result would pass it. A result is released when it expires ' +
+      '(report.artifactRetentionS).',
+    spec: 'quota_exceeded (HTTP 429) at the submission; the job fails with ' +
+      'quota_exceeded otherwise' },
   { code: 'STS-AUDIT-0001',
     summary: 'An audit export destination was refused because its ' +
       'configuration is not usable: an unknown action or type, a missing ' +
@@ -32565,7 +33080,62 @@ const CODES = [
   { code: 'STS-AUDIT-0022',
     summary: 'sts_audit is there and the two functions rows leave it ' +
       'through are not, so retention cannot remove old rows: the schema ' +
-      'script was not run as the table owner (#1616).' }
+      'script was not run as the table owner (#1616).' },
+  { code: 'STS-AUDIT-0023',
+    summary: 'An audit-export file could not be rotated: no destination ' +
+      'name could be claimed with an exclusive create.' },
+  // ===== RETAIN ============================================================
+  { code: 'STS-RETAIN-0001',
+    summary: 'The identity-verification evidence index was not kept in ' +
+      'step with a write of a person\'s verifications or entry; that ' +
+      'person\'s evidence is not removed on time until their ' +
+      'verifications are next written (ASVS 5.0.0 14.2.7).',
+    spec: '' },
+  { code: 'STS-RETAIN-0002',
+    summary: 'The identity-verification evidence retention job failed in a ' +
+      'realm: the index or the directory could not be read. Nothing was ' +
+      'removed that run; the next run tries again.',
+    spec: '' },
+  { code: 'STS-RETAIN-0003',
+    summary: 'The evidence of one person\'s identity verifications older ' +
+      'than oauth2.idaEvidenceRetentionDays could not be removed: the ' +
+      'directory did not store the change. It is tried again at the next ' +
+      'run.',
+    spec: '' },
+  { code: 'STS-RETAIN-0004',
+    summary: 'The account review index was not kept in step with a ' +
+      'person\'s activity or a write of their entry. The write is kept by ' +
+      'this process and made at the next account.review-backfill run; ' +
+      'until then the person may be listed from an older time. The ' +
+      'optional delete never acts on the row alone: it resolves the ' +
+      'person by subject and skips anybody still holding a session.',
+    spec: '' },
+  { code: 'STS-RETAIN-0005',
+    summary: 'An account review job failed in a realm (the backfill of ' +
+      'people from before the index, or the optional delete of dormant ' +
+      'and disabled accounts); the next run tries again.',
+    spec: '' },
+  { code: 'STS-RETAIN-0006',
+    summary: 'The optional delete job did not delete a dormant or disabled ' +
+      'account: the administrator\'s delete refused it (the bootstrap ' +
+      'administrator, the last holder of a console role, an entry with ' +
+      'children) or failed. The account stays listed.',
+    spec: '' },
+  { code: 'STS-RETAIN-0007',
+    summary: 'The account review list could not be read: the store ' +
+      'refused a question of the index.',
+    spec: 'HTTP 503 { ok: false, errors } from /admin-api/account-review' },
+  { code: 'STS-RETAIN-0008',
+    summary: 'A request for the account review list named a list other ' +
+      'than dormant or disabled, or a cursor no page handed back.',
+    spec: 'HTTP 400 { ok: false, errors } from /admin-api/account-review' },
+  { code: 'STS-RETAIN-0009',
+    summary: 'A delete that named the subject it expected found another ' +
+      'person under the name (renamed, or deleted and made again): nothing ' +
+      'was deleted. The optional delete of dormant and disabled accounts ' +
+      'names its subject so a name that changed hands is never deleted ' +
+      'in its former holder\'s place.',
+    spec: '' }
   // ===== END ===============================================================
 ];
 

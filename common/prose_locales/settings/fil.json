@@ -291,6 +291,22 @@
     "en": "738a3bd11ca86499",
     "text": "Ang window kung saan binibilang ang account.writesPerSubject, sa segundo. Isang nakapirming window, gaya ng bawat rate limit dito."
   },
+  "account.burstWritesPerSubject|label": {
+    "en": "cceee16825f478bd",
+    "text": "Mga pagbabago sa account bawat tao sa isang bugso"
+  },
+  "account.burstWritesPerSubject|description": {
+    "en": "8d9c0d54a690e3c7",
+    "text": "Ilang pagbabago ang maaaring gawin ng isang naka-sign in na tao sa sarili niyang account sa /account-api sa isang window ng account.burstWindowS, bukod sa account.writesPerSubject: ang hangganan kung gaano kabilis, samantalang iyon ang hangganan kung ilan. Lampas dito, tinatanggihan ang isang pagbabago na may 429 at Retry-After sa natitirang mga segundo. Umiiral lamang ito habang naka-on ang account.writesPerSubject. Ang 0 ay walang hangganan sa bugso, ang default sa development. Ang default ng product mode ay 20."
+  },
+  "account.burstWindowS|label": {
+    "en": "9679f9a3ac3d036c",
+    "text": "Window ng bugso ng mga pagbabago sa account (segundo)"
+  },
+  "account.burstWindowS|description": {
+    "en": "bf2f00b6b8959008",
+    "text": "Ang window kung saan binibilang ang account.burstWritesPerSubject, sa segundo. Isang nakapirming window, gaya ng bawat rate limit dito. Ang halagang mas mahaba sa account.writeWindowS ay binibilang bilang ang window na iyon."
+  },
   "persistence.allowDefaultDatabasePassword|label": {
     "en": "24634837693652d6",
     "text": "Payagan ang default na database password sa product mode"
@@ -355,6 +371,22 @@
     "en": "f1d0447a0b56f74e",
     "text": "Kung nakatakda, ang outbound request na maiimpluwensyahan ng partner, client o tumatawag ay makakarating lamang sa mga host na ito. Pinaghihiwalay ng kuwit: eksaktong pangalan, o tuldok sa unahan para sa buong domain, gaya ng .example.com. Ang walang laman, ang default, ay nagpapahintulot ng anumang public host. Laging tinatanggihan ang mga internal address sa product mode."
   },
+  "security.leavingNoticeTrustsOutboundHosts|label": {
+    "en": "0edf443619ca0920",
+    "text": "Laktawan ang abiso sa pag-alis para sa mga host na maaaring tawagan ng serbisyong ito"
+  },
+  "security.leavingNoticeTrustsOutboundHosts|description": {
+    "en": "7d20bbdadf87a668",
+    "text": "Ang isang link sa portal, sa front page, sa reports application o sa console na papunta sa isang site sa labas ng serbisyong ito ay unang nagpapakita kung saan ito pupunta, na may Magpatuloy at Kanselahin. Kapag naka-on, ang link sa isang host na nakapangalan sa Mga host na maaaring tawagan ng serbisyong ito ay nagbubukas nang walang abiso, at ang listahang iyon ay isinusulat sa mga pahinang iyon para mabasa ng browser. Kapag naka-off, ang default, nagtatanong muna ang bawat site sa labas."
+  },
+  "security.maskSensitiveValues|label": {
+    "en": "b348c1e0e4552861",
+    "text": "I-mask ang mga sensitibong halaga sa console at sa portal"
+  },
+  "security.maskSensitiveValues|description": {
+    "en": "3cdccc9f4fd84f21",
+    "text": "Naka-on, ang default, ipinapakita ng console at ng user portal ang numero ng telepono, petsa o lugar ng kapanganakan, address ng tahanan, katibayan ng pagkakakilanlan at anumang custom attribute na minarkahang naka-mask bilang mga tuldok na may buton na Ipakita na naglalantad sa iisang halagang iyon. Pinananatili ng pag-mask na wala sa screen ang halaga; hindi nito ito itinatago sa browser, na hawak na ito. Naitatala sa audit log bilang kahilingan, hindi bilang pag-access sa data, ang pagpindot sa Ipakita sa console para sa halaga sa entry ng ibang tao. Naka-off, ipinapakita ang bawat halaga gaya ng dati. Buong halaga ang ibinabalik ng mga API at ng mga export sa alinmang kaso."
+  },
   "security.hstsIncludeSubDomains|label": {
     "en": "1ac0e6ab8c38092f",
     "text": "Ilapat ang HSTS sa mga subdomain"
@@ -378,6 +410,38 @@
   "security.hstsPreload|description": {
     "en": "ee9334d5a57de03e",
     "text": "Idinadagdag ang preload sa Strict-Transport-Security, na ipinapadala lamang ng product mode, upang maisumite ang host name sa preload list ng mga browser sa hstspreload.org. Itinatali ng preloading ang buong registrable domain at bawat subdomain sa HTTPS sa bawat browser, at buwan ang inaabot ng pag-alis sa listahan. Ipinapadala lamang habang naka-on ang Ilapat ang HSTS sa mga subdomain."
+  },
+  "account.dormantAfterDays|label": {
+    "en": "736a3224376379e5",
+    "text": "Dormant ang isang account pagkatapos ng (mga araw na walang aktibidad)"
+  },
+  "account.dormantAfterDays|description": {
+    "en": "35eda736831a72bf",
+    "text": "Inililista ng Directory > Account review ang isang tao na sa ganitong dami ng araw ay hindi nag-sign in, hindi nag-redeem ng refresh token, hindi bumalik sa isang single sign-on session, hindi nagpatuloy ng isang GNAP grant at hindi nag-renew ng Kerberos ticket. Ang isang taong hindi nakitang aktibo ng serbisyong ito mula nang simulan nitong itala ito ay binibilang mula sa huli nilang multi-factor na pag-sign in o sa paggawa ng account, at sinasabi ng listahan kung alin. Walang binubura ang paglilista."
+  },
+  "account.disabledReviewAfterDays|label": {
+    "en": "638fcd21cc44399f",
+    "text": "Sinusuri ang naka-disable na account pagkalipas ng (mga araw)"
+  },
+  "account.disabledReviewAfterDays|description": {
+    "en": "40deed9aa32dddce",
+    "text": "Inililista ng Directory > Account review ang account na naka-disable nang higit sa ganitong dami ng araw. Ang account na na-disable bago itala ng serbisyong ito kung kailan ay binibilang mula nang magsimula itong magtala. Walang binubura ang paglista."
+  },
+  "account.deleteDormantAfterDays|label": {
+    "en": "0bd005d4f1e2c17a",
+    "text": "Burahin ang nakalistang account pagkalipas ng karagdagang (mga araw)"
+  },
+  "account.deleteDormantAfterDays|description": {
+    "en": "cb3b437db109a544",
+    "text": "0, ang default, ay hindi kailanman nagbubura ng sinuman. Kung higit sa 0, binubura ng isang pang-araw-araw na job ang account na nanatili sa listahan ng dormant o disabled nang ganitong dami pang araw, sa parehong pagbura na ginagamit ng administrator (kasama ang mga grupo, role at session nito), hindi kailanman ang isang service account, sinumang may hawak pang session o token, ang bootstrap administrator o ang huling may hawak ng isang console role, at (maliban kung pinangalanan sila ng account.deleteIncludes) hindi ang isang administrator o taong na-provision ng SCIM o ng isang partner, at ina-audit ang bawat isa. Hindi binibilang ang panahon bago itinala ng serbisyong ito ang aktibidad."
+  },
+  "account.deleteIncludes|label": {
+    "en": "caaea1ab97b5a78b",
+    "text": "Maaari ring burahin ng delete job"
+  },
+  "account.deleteIncludes|description": {
+    "en": "3a7e6069f94ecfd2",
+    "text": "Walang laman, ang default: hindi kailanman binubura ng delete job ang isang console administrator (miyembro ng grupo ng isang console role), isang taong na-provision ng isang SCIM client o isang taong na-provision ng isang federation partner; nananatili silang nakalista. Pangalanan ang administrators, scim o federated, pinaghihiwalay ng kuwit, para burahin din sila. Hindi kailanman binubura ang sinumang may hawak na single sign-on session o token, at walang service account."
   },
   "cspReports.forwardUrl|label": {
     "en": "74e7e76b0277e92e",
@@ -1815,6 +1879,34 @@
     "en": "3720ea42acafeead",
     "text": "Sa ilalim ng `keys.plaintextRetention: timed`, gaano katagal puwedeng hindi magamit ang decrypted na signing key bago ito alisin. Nagre-restart ang orasan sa bawat paggamit, kaya iniingatan ng abalang realm ang key nito at binibitawan ito ng idle na realm. Ang zero ay kumikilos bilang `per-use`. Kapag binasa sa ilalim ng anumang ibang retention word, wala itong kahulugan at sinasabi iyon ng console."
   },
+  "keys.dataKeyIdleS|label": {
+    "en": "d778449f269bdbee",
+    "text": "Inaalis sa memorya ang hindi nagamit na data encryption key pagkalipas ng (segundo)"
+  },
+  "keys.dataKeyIdleS|description": {
+    "en": "85c264bc53ee05a3",
+    "text": "Gaano katagal maaaring hindi magamit ang isang data encryption key sa isang proseso bago ito alisin sa memorya ng prosesong iyon; ina-unwrap itong muli sa ilalim ng key-encryption key sa susunod na gamit nito. Hindi kailanman inaalis ang key na palaging ginagamit. Ang key lang na kayang i-unwrap muli ng prosesong ito nang walang tawag sa network ang inaalis: nananatili ang key na binalot ng isang key management service o HSM. Pinananatili ng zero ang bawat data key habang buhay ang proseso. Hindi kailanman inaalis ang key-encryption key mismo."
+  },
+  "keys.caKeyIdleS|label": {
+    "en": "77a2205176156822",
+    "text": "Na-unseal na susi ng awtoridad ng sertipiko na itinatago nang (segundo)"
+  },
+  "keys.caKeyIdleS|description": {
+    "en": "aaf4d3ade032c66e",
+    "text": "Ang mga pribadong susi ng awtoridad ng sertipiko (ang Root, bawat Intermediate at bawat Issuing CA) ay itinatagong naka-seal sa memorya ng bawat proseso, sa ilalim ng susing random na ginawa para sa prosesong iyon, at ina-unseal para sa sertipiko, CRL o sagot ng OCSP na nangangailangan nito. Ang na-unseal na susi ay itinatago nang ganito katagal matapos ang huling paggamit nito, kaya isang beses lang ito ina-unseal ng responder na sumasagot sa maraming kahilingan, at pagkatapos ay muling sine-seal (ginagawang zero ang mga byte nito). Ang zero ay nag-a-unseal ng susi sa bawat lagda. Ang susi sa isang HSM ay hindi kailanman nasa memorya."
+  },
+  "keys.secureHeapBytes|label": {
+    "en": "f3735d2f21ba8443",
+    "text": "Secure heap ng OpenSSL (byte)"
+  },
+  "keys.secureHeapBytes|description": {
+    "en": "cf9da9c00370523d",
+    "text": "Ang laki ng lugar kung saan iniingatan ng OpenSSL ang mga private key na binabasa nito (--secure-heap ng node): may mga guard page, hindi kasama sa core dump, ginagawang zero kapag pinakawalan, at naka-lock sa memorya kung saan pinapayagan ng RLIMIT_MEMLOCK. Ibinababa sa pinakamalapit na power of two. Kapag puno ito, hindi nababasa ang isang private key, kaya sukatin ito para sa bawat key na hawak ng bawat thread nang sabay; may babalang itinatala sa 80 %. Walang gastos ang mga page na hindi nagalaw. Pinapatay ito ng zero. Hindi ginagalaw ang --secure-heap sa command line o sa NODE_OPTIONS. Binabasa bago buksan ang store."
+  },
+  "keys.secureHeapBytes|restartReason": {
+    "en": "37fda7233174fa4f",
+    "text": "kinukuha ng node ang --secure-heap kapag nagsisimula ang isang proseso: nire-restart ng front process ang sarili nito kasama nito bago ito mag-load ng anuman, at hinahati ito ng bawat request worker thread"
+  },
   "keys.signerModel|label": {
     "en": "17137ba3db73fa6c",
     "text": "Signer model"
@@ -2010,6 +2102,14 @@
   "keys.kekProvider|restartReason": {
     "en": "0956d2f97d1df86a",
     "text": "isang beses binabasa ang key-encryption key, sa startup, bago i-decrypt ang mga signing key"
+  },
+  "keys.kekMaxAgeDays|label": {
+    "en": "70e28f648e70a379",
+    "text": "I-rotate ang key-encryption key ng isang key management service pagkatapos ng (mga araw)"
+  },
+  "keys.kekMaxAgeDays|description": {
+    "en": "ae0970ce6e395d8d",
+    "text": "Gaano katagal maaaring gamitin ang kasalukuyang key-encryption key bago ito i-rotate ng araw-araw na trabahong keys.kek-age (365 bilang default). Ang 0 ay iniiwan sa iyo ang rotasyong iyon: ang trabahong keys.kek-rotate-now, o isang bagong key sa keys.kek* at ang luma sa keys.previousKek*. Kapag higit sa 0, ang isang key sa isang key management service na naglalantad ng rotate ay ini-rotate kapag nakita na ito ng prosesong ito nang ganoon karaming araw. Ang key na binasa sa proseso, at ang PKCS#11 key, ay hindi ini-rotate; itinala ng trabaho ang STS-KEYS-0219 at iniiwan ang key. Ang unang pagkakita sa isang key ang nagsisimula ng orasan, at ang matagumpay na rotasyon ay nagsisimula nito muli."
   },
   "secrets.allowLocalSecrets|label": {
     "en": "b746acd0225ed6a2",
@@ -2410,6 +2510,22 @@
   "keys.dataKeyActivationLeadSeconds|description": {
     "en": "d27fba1d0f0e1c96",
     "text": "Gaano katagal inilalathala ang na-rotate na data encryption key bago mag-seal ng mga value sa ilalim nito, para hawak na ito ng bawat process at bawat node bago basahin ang anumang sinelyuhan sa ilalim nito. Ibaba lang ito kung saan mas mabilis na umaabot sa bawat process ang change log ng store."
+  },
+  "keys.dataKeyMaxEncryptions|label": {
+    "en": "2f91dab18ffaac76",
+    "text": "Pinakamaraming encryption sa ilalim ng isang AES-GCM data encryption key"
+  },
+  "keys.dataKeyMaxEncryptions|description": {
+    "en": "74ad57cc793b8211",
+    "text": "Ilang value ang maaaring i-seal ng isang AES-GCM data encryption key. Ligtas ang random na 96-bit IV para sa hindi hihigit sa 2^32 encryption sa ilalim ng isang key (NIST SP 800-38D section 8.3), kaya ang default ay kalahati niyon, 2^31, at hindi maitataas ang setting na ito lampas sa 2^32 bawas 2^24, ang puwang para sa ilang value na maaaring i-seal ng isang proseso habang parating pa ang susunod nitong reserbasyon. Bawat proseso ay nagbibilang mula sa mga block ng encryption na inirereserba nito sa store, kaya tama ang bilang sa lahat ng proseso at node. Hinihiling ang rotation kapag nakareserba na ang tatlong-kapat ng hangganan, at lampas sa hangganan ay tinatanggihan ang pag-seal (STS-KEYS-0245) sa halip na gawin ito. Walang walang-limitasyong value. Kapag ibinaba sa ilalim ng nai-seal na ng isang key, tinatanggihan ang bawat pag-seal sa key na iyon hanggang maging aktibo ang kahalili nito, keys.dataKeyActivationLeadSeconds pagkatapos (300 segundo bilang default). Hindi nililimitahan dito ang mga AES-SIV key: matibay ang SIV laban sa maling paggamit."
+  },
+  "keys.dataKeyEncryptionBlock|label": {
+    "en": "0d8d43c5171db28d",
+    "text": "Mga encryption na inirereserba ng isang proseso sa bawat pagkakataon"
+  },
+  "keys.dataKeyEncryptionBlock|description": {
+    "en": "bf38349e62256a79",
+    "text": "Ilang encryption sa ilalim ng isang data encryption key ang inirereserba ng isang proseso sa store nang sabay-sabay, laban sa keys.dataKeyMaxEncryptions. Mas kaunting pagsulat sa row ng data key ang mas malaking block; ang inireserba ng isang proseso at hindi ginamit ay binibilang na nagamit. Hindi kailanman nagrereserba nang sabay-sabay ng higit sa isang ika-animnapu't apat ng hangganan."
   },
   "keys.dataKeyRetireAfterDays|label": {
     "en": "06889c14ac9aa128",
@@ -2886,6 +3002,14 @@
   "oauth2.delegatedPermissionsEnforced|description": {
     "en": "42aec2a5fc3b3ef7",
     "text": "TANGGIHAN ang authorization o token request na humihingi ng permission na hindi naibigay sa client, SA DEVELOPMENT MODE — palaging tumatanggi ang product mode, anuman ang sinasabi nito. Ang permission ay tinutukoy sa isang resource application — isang base URI at isang pangalan, pinagsama bilang `https://example.com/write` — at ibinibigay sa isang client application sa sarili nitong entry; ang /admin/delegation ang register at tumutukoy sa pareho. Kapag NAKA-OFF ito (ang default) sa development, iginagalang pa rin ang hindi naibigay na permission: naka-audience ang token sa base URI at dala ang pangalan ng permission sa scope claim nito eksakto gaya ng naibigay, nilo-log ang request bilang hindi naibigay at minamarkahan ito ng console. Kapag NAKA-ON, ang parehong request ay tinatanggihan ng `invalid_scope` sa AUTHORIZATION endpoint — kung saan masasabihan pa ang client — at sa token endpoint para sa mga grant na hindi kailanman umaabot doon. Ang scope na walang pinangangalanang tinukoy na permission ay hindi apektado sa parehong mode: ordinaryong scope ito, ibinibigay gaya ng lahat ng iba pa rito. HINDI nito muling hinuhusgahan ang grant na na-issue na, kaya gumagana pa rin ang refresh ng code na nakuha bago na-on ang setting. Hindi itinatanong sa client_credentials (#551): kapag walang tao sa likod ng token, hindi binibilang ang delegated grant, at ang role na hawak ng client ang nagpapasya, sa bawat mode."
+  },
+  "oauth2.revokeOnAuthorizationChange|label": {
+    "en": "4cbf4ee378c18c80",
+    "text": "Bawiin ang mga token kapag inalis ang isang awtorisasyon"
+  },
+  "oauth2.revokeOnAuthorizationChange|description": {
+    "en": "2464d72d6a359cfa",
+    "text": "Kung ang pag-alis ng isang awtorisasyon ay agad na bumabawi sa mga nakabinbing OAuth token na nagdadala nito: isang role na binura, isang tao o grupo na inalis sa isang role, isang taong umalis sa isang grupo, isang permiso na inalis sa isang role, isang client na hindi na nagbibigay ng role, isang application na inalis sa isang role, isang delegadong permiso na binawi sa isang client, isang permiso na inalis sa resource nito, o isang pinapayagang scope na inalis na tinatanggihan na ngayon ng scope policy. Ang mga apektadong access at refresh token ay hinahanap sa index ng token register (ang tao, ang client), hindi kailanman sa pag-iikot, at binabawi gaya ng pagbawi ng /oauth2/revoke, kaya inactive ang sagot ng introspection, tinatanggihan ang refresh grant at tinatanggihan sila ng /admin-api, /account-api, /report-api at UserInfo; bawat pagbabago ay inaawdit kasama ang bilang nito (oauth2.authorization-change-revoked). Ang JWT access token na sinusuri ng ikatlong partido sa lagda lamang nito ay hindi naaabot, at ipinapadala pa rin gaya ng dati ang CAEP token-claims-change. **Naka-on ang `auto` sa product mode at naka-off sa development** (mode.revokesTokensOnAuthorizationChange()); pinipilit ito ng `on` at `off` sa alinmang mode."
   },
   "oauth2.tokenExchangeAudience|label": {
     "en": "c46816bd0124e69f",
@@ -3380,8 +3504,16 @@
     "text": "Hayaang gumamit ng anumang grant ang client na walang listahan"
   },
   "oauth2.allowUndeclaredGrants|description": {
-    "en": "dad6e01199413088",
-    "text": "Sa product mode lang. Kapag naka-off, ang default, authorization_code at refresh_token lang ang magagamit ng client na walang idineklarang grant type, at response_type=code lang ang magagamit ng client na walang idineklarang response type (at hindi ang implicit grant). Kapag naka-on, magagamit nito ang anumang grant at response type ng serbisyong ito. BABALA: nililimitahan ng requirement 10.4.4 ng ASVS 5.0.0 ang client sa mga grant na kailangan nito, kaya iwanang naka-off ito sa labas ng test stack."
+    "en": "715ff26db82a599d",
+    "text": "Sa product mode lang. Kapag naka-off, ang default, authorization_code at refresh_token lang ang magagamit ng client na walang idineklarang grant type, at response_type=code lang ang magagamit ng client na walang idineklarang response type (at hindi ang implicit grant). Kapag naka-on, magagamit nito ang anumang grant ng serbisyong ito at makahihiling ng anumang response type; sinasagot pa rin ito sa mga response mode lamang na kailangan ng mga idineklara nitong response type (sa code kung wala itong idineklara), kaya tinatanggihan ang implicit o hybrid na response maliban kung naka-on din ang oauth2.emptyResponseModesMeanAny. BABALA: nililimitahan ng requirement 10.4.4 ng ASVS 5.0.0 ang client sa mga grant na kailangan nito, kaya iwanang naka-off ito sa labas ng test stack."
+  },
+  "oauth2.emptyResponseModesMeanAny|label": {
+    "en": "61c1231b927d258b",
+    "text": "Hayaang gumamit ng anumang mode ang client na walang listahan ng response mode"
+  },
+  "oauth2.emptyResponseModesMeanAny|description": {
+    "en": "c2ea7fc47c4d3079",
+    "text": "Product mode lamang. Kapag naka-off, ang default, ang client na walang nakalista sa oauthResponseMode ay limitado sa authorization endpoint sa mga response mode na kailangan ng mga response type nito (code kung wala itong idineklara), na hinahango kapag humiling ito; walang nakaimbak na nagbabago. Kapag naka-on, magagamit nito ang anumang response mode na iniaalok ng serbisyong ito, gaya bago ang 1.2.0. BABALA: nililimitahan ng requirement 10.4.12 ng ASVS 5.0.0 ang client sa mga response mode na kailangan nito, kaya i-on lamang ito habang isinusulat ang listahan ng isang client."
   },
   "oauth2.signedMetadataAlgorithm|label": {
     "en": "71fb31f9a62ec657",
@@ -3799,6 +3931,14 @@
     "en": "de625836b2a5c41f",
     "text": "Kung ang isang TAO ay bibigyan ng credential para sa administrative surface — token para sa admin console, o isang may admin:* scope para sa /admin-api — mula lamang sa sarili niyang (o sa isang application na) compliant na nakarehistrong device, attested din kung saan iyon ang sinasabi ng devices.compliantDeviceAttested (STS-DEVICE-0054). **Naka-on ang `auto` sa product mode at naka-off sa development**; pinipilit ito ng `on` at `off`. Tinatanong sa token endpoint, sa bawat grant at bawat refresh. Hindi kailanman tinatanong ang mga program (client credentials, service account). WALANG LOCKOUT: na-ARM ang kinakailangan sa isang realm sa unang beses na ang isang console administrator ay mabigyan ng ganitong credential mula sa compliant na device; hanggang doon, pinapapasok ang bawat administrator gaya ng dati, at kapag na-arm na ay mananatili itong naka-arm. Magrehistro ng device sa pahinang Devices ng user portal, ipamarka itong compliant sa Directory > Devices o sa iyong device management, at mag-sign in gamit ang passkey o certificate nito. Bawat realm, gaya ng bawat setting."
   },
+  "devices.adminRequirementArmAfterDays|label": {
+    "en": "dd76fa3c24314f95",
+    "text": "I-arm ang kinakailangang device ng mga administrator pagkatapos ng (araw)"
+  },
+  "devices.adminRequirementArmAfterDays|description": {
+    "en": "39b40e774c0fff37",
+    "text": "0 (ANG DEFAULT) AY OFF: ang kinakailangang compliant na device para sa mga administrator (devices.requireCompliantDeviceForAdmin) ay naa-arm lamang kapag unang nag-sign in ang isang administrator ng console mula sa compliant na device, kaya hindi ito kailanman ipinapatupad sa isang realm kung saan walang gumagawa nito. Kapag higit sa 0, habang ipinapatupad ang kinakailangan at hindi pa naka-arm, sinisimulan ng unang administrator ng console na pinapasok ang isang window ng ganoong karaming araw, at pagsara nito ay naa-arm ang kinakailangan, may nagpatunay man o wala ng compliant na device; ipinapakita ng Directory > Devices ang natitirang oras. Magrehistro at magmarka muna ng compliant na device para sa bawat administrator: ang daan pabalik para sa realm na na-lock out ay ang management credential ng deployment (isang programa, na hindi kailanman tinatanong ng panuntunan) sa pamamagitan ng /admin-api, na nagmamarka ng device na compliant o nagtatakda ng devices.requireCompliantDeviceForAdmin sa off. Kapag ibinalik sa 0 bago magsara ang window, walang naa-arm; kapag naka-arm na, nananatili itong naka-arm. Bawat realm, gaya ng bawat setting."
+  },
   "devices.compliantDeviceAttested|label": {
     "en": "90baceaf602a2650",
     "text": "Dapat ding attested ang compliant na device"
@@ -4135,6 +4275,14 @@
     "en": "6381e314e34a5240",
     "text": "NAKA-ON, ang default: ang wallet sign-in gamit ang credential na iniisyu ng realm na ito ay nagre-record ng electronic_record verification ng mga ibinunyag na claim na sinasang-ayunan ng entry ng tao, at ang client certificate sign-in ay nagre-record ng electronic_signature verification ng sa subject, bawat isa ay pinapalitan ang nauna, sa ilalim ng una sa oauth2.idaTrustFrameworks. NAKA-OFF, ang nire-record lang ng administrator ang inilalabas bilang verified_claims."
   },
+  "oauth2.idaEvidenceRetentionDays|label": {
+    "en": "cbbaf32020b58297",
+    "text": "Panatilihin ang ebidensya ng beripikasyon ng pagkakakilanlan nang (mga araw)"
+  },
+  "oauth2.idaEvidenceRetentionDays|description": {
+    "en": "b9bb6f680ffd7aa3",
+    "text": "Gaano katagal pinananatili ang ebidensya ng beripikasyon ng pagkakakilanlan ng isang tao pagkatapos ng oras ng beripikasyon: ang detalye ng dokumento, rekord, nanunumpa o lagda, kasama ang mga numero ng dokumento at serial. Pagkatapos, binubura ito ng pang-araw-araw na job, pinananatili ang trust framework, antas ng katiyakan, oras, proseso at mga na-beripikang claim, kaya hindi nagbabago ang ibinibigay sa isang relying party, at ina-audit ang bawat tao. Pinananatili ng 0 ang ebidensya habang may rekord."
+  },
   "pki.crlLifetimeMinutes|label": {
     "en": "d97fab4aaf495d26",
     "text": "Gaano katagal sinasabi ng CRL na sariwa ito"
@@ -4359,6 +4507,14 @@
     "en": "6c9a0f3c0a948b49",
     "text": "Gaano katagal bago mag-expire ang isang Intermediate o Issuing CA ito nire-renew ng pki.ca-renew, hindi lalampas sa kalahati ng buhay nito. Hindi maaaring tumagal ang CA nang lampas sa parent nito, kaya ang CA na unang mag-e-expire ang parent ay naghihintay sa pag-renew ng parent."
   },
+  "pki.caKeysInHsm|label": {
+    "en": "8c1cc0ae40564df8",
+    "text": "Gawin ang mga susi ng CA sa HSM"
+  },
+  "pki.caKeysInHsm|description": {
+    "en": "11d8e3956e8375bb",
+    "text": "Kung saan ginagawa ang BAGONG susi ng certificate authority: ang Root, bawat Intermediate at bawat Issuing CA, ang mga susing pumipirma rin sa mga CRL at sagot sa OCSP ng serbisyong ito. **Ang `auto` ay gumagawa ng mga ito sa HSM kapag may naka-configure** (pinangangalanan ng keys.signingKeyToken ang token na binuksan ng prosesong ito, at nananatili ang keystore, gaya sa product mode) at sa software kung hindi; hinihingi ng `on` ang HSM at tumatangging bumuo ng CA kung wala ito (STS-PKI-0313); pinananatili ng `off` ang mga ito sa software. Sa HSM, sensitibo ang susi ng CA, hindi mailalabas, pumipirma lamang, at pumipirma sa labas ng event loop. Ang post-quantum o hybrid na susi ng CA, at ang susing hindi kayang gawin ng module, ay nananatili sa software (STS-PKI-0314). HINDI inililipat ang susi ng CA na hawak na kapag binago ito: palitan ang susi nito sa HSM sa /admin/pki (POST /admin-api/pki/rekey-ca-into-hsm). Kailangan ng bawat proseso at bawat node ng cluster ang parehong token. Hindi apektado ang mga susi sa pagpirma ng token, TLS, Kerberos at data (ang keys.signingKeyStore ang setting ng mga susi sa pagpirma ng token)."
+  },
   "pki.maxStoredObjects|label": {
     "en": "acb13f6d8764a59e",
     "text": "Mga certificate at key na itinatago ng workbench store, bawat realm"
@@ -4388,32 +4544,40 @@
     "text": "Mga TLS client certificate na puwedeng hawakan ng isang tao"
   },
   "pki.personTlsClientCertificateMax|description": {
-    "en": "7fd3b5724d944994",
-    "text": "Ilang valid pang TLS client certificate ang puwedeng iisyu ng isang tao para sa sarili nila sa user portal — isa bawat browser o device. Hindi binibilang ang revoked o expired na certificate. Lampas dito, tumatanggi ang portal (STS-PKI-0170) sa halip na i-revoke ang mas lumang certificate na baka ginagamit pa ng isang tao. Sakop din ng pki.personSelfService at ng dalawang self-service rate limit sa itaas ang pag-isyu ng isa."
+    "en": "7176310ac2ba891e",
+    "text": "Ilang hindi pa nag-e-expire na TLS client certificate ang maaaring hawakan ng isang tao mula sa user portal — isa bawat browser o device. Ang binawing certificate ay binibilang hanggang mag-expire ito, kaya ang pagbawi ng isa ay hindi nagbibigay-puwang sa iba; ang taong may hawak nang higit ay pinananatili ang mga ito. Lampas dito, tumatanggi ang portal (STS-PKI-0170). Ang paglalabas ay napapailalim din sa pki.personSelfService at sa dalawang self-service rate limit sa itaas."
+  },
+  "pki.personSshCertificateMax|label": {
+    "en": "965110ab182911dd",
+    "text": "Mga SSH user certificate na maaaring hawakan ng isang tao"
+  },
+  "pki.personSshCertificateMax|description": {
+    "en": "6563db4f548d86d0",
+    "text": "Ilang hindi pa nag-e-expire na SSH user certificate ang maaaring hawakan ng isang tao, inilabas man niya ang mga ito sa user portal o ng isang administrator. Ang isang binawing certificate ay binibilang hanggang mag-expire ito, dahil iniingatan ito hanggang noon; ang paglalabas na gumagawa rin ng ML-DSA certificate ay binibilang na dalawa. Lampas dito, tinatanggihan ang paglalabas (STS-SSHCA-0012, HTTP 429) hanggang may mag-expire."
   },
   "pki.personSigningKeyMax|label": {
     "en": "c0e7cbdfb8a79e59",
     "text": "Mga signing key pair na puwedeng hawakan ng isang tao bawat profile"
   },
   "pki.personSigningKeyMax|description": {
-    "en": "1d80e5c622370c1b",
-    "text": "Ilang valid pa na assertion signing key pair ang puwedeng hawakan ng isang tao para sa BAWAT profile — hiwalay na binibilang ang RFC 7523 (JWT) at RFC 7522 (SAML 2.0) — na-issue man sa user portal, na-issue ng isang administrator o na-upload. Hindi binibilang ang key pair na na-revoke o nag-expire. Kapag nalampasan ito, papalitan ng portal ng isang tala ang Generate button nito at tatanggi ang bawat pinto (STS-PKI-0223) sa halip na i-revoke ang mas lumang key pair na baka ginagamit pa ng isang tao."
+    "en": "755b3cf1412e2d5a",
+    "text": "Ilang hindi pa nag-e-expire na assertion signing key pair ang maaaring hawakan ng isang tao para sa BAWAT profile — magkahiwalay na binibilang ang RFC 7523 (JWT) at RFC 7522 (SAML 2.0) — inilabas man sa user portal, ng isang administrator o in-upload. Ang binawing key pair ay binibilang hanggang mag-expire ito, maliban sa binawi sa parehong aksyon na naglalabas ng kapalit nito (ang key ng isang remote PEP na ni-rotate gamit ang revokePrevious), na agad na hindi na binibilang; ang binawi nang mag-isa at pinalitan pagkatapos ay binibilang pa rin. Lampas dito, pinapalitan ng portal ang Generate button nito ng isang tala at tumatanggi ang bawat pinto (STS-PKI-0223)."
   },
   "pki.applicationTlsClientCertificateMax|label": {
     "en": "e59c9133f8c60a2e",
     "text": "Mga TLS client certificate na puwedeng hawakan ng isang application"
   },
   "pki.applicationTlsClientCertificateMax|description": {
-    "en": "286a6641dd93e940",
-    "text": "Ilang valid pang TLS client certificate ang puwedeng iisyu ng administrator sa isang application mula sa seksyong Credentials nito sa /admin/applications o POST /admin-api/applications/issue-tls-client-certificate — isa bawat instance, o dalawa habang nire-rotate ang isang certificate. Hindi binibilang ang revoked o expired na certificate. Lampas dito, tinatanggihan ang pag-isyu (STS-PKI-0180) sa halip na i-revoke ang certificate na baka ipinapakita pa ng isang tumatakbong instance."
+    "en": "d60cf66d5bd72403",
+    "text": "Ilang hindi pa nag-e-expire na TLS client certificate ang maaaring ilabas ng isang administrator para sa isang application mula sa seksyong Credentials nito sa /admin/applications o POST /admin-api/applications/issue-tls-client-certificate — isa bawat instance, o dalawa habang nirorotate ang isang certificate. Ang binawing certificate ay binibilang hanggang mag-expire ito. Lampas dito, tinatanggihan ang paglalabas (STS-PKI-0180)."
   },
   "pki.messageSigningCertificateMax|label": {
     "en": "2078d7e204e3c515",
     "text": "Mga message-signing certificate na maaaring hawakan ng isang may-hawak"
   },
   "pki.messageSigningCertificateMax|description": {
-    "en": "678ad23609f721b2",
-    "text": "Ilang valid pa na message-signing certificate (ang ipinapanlagda ng isang WS-Trust requester sa request nito) ang maaaring ilabas ng isang administrator para sa isang tao o isang application, mula sa /admin/users, /admin/applications o /admin-api. Hindi binibilang ang binawi o nag-expire na certificate. Lampas dito, tinatanggihan ang paglabas (STS-PKI-0220) sa halip na bawiin ang certificate na maaaring ginagamit pa ng isang tao sa paglagda."
+    "en": "3ace2d5f62e73554",
+    "text": "Ilang hindi pa nag-e-expire na message-signing certificate (ang ginagamit ng isang WS-Trust requester sa pagpirma ng kahilingan nito) ang maaaring ilabas ng isang administrator para sa isang tao o isang application, mula sa /admin/users, /admin/applications o /admin-api. Ang binawing certificate ay binibilang hanggang mag-expire ito. Lampas dito, tinatanggihan ang paglalabas (STS-PKI-0220)."
   },
   "pki.pinnedSigners|label": {
     "en": "61f6416af5f10e1b",
@@ -5128,8 +5292,8 @@
     "text": "Pinakamaraming revoked token id na itinatago bawat realm"
   },
   "oauth2.maxRevokedJtis|description": {
-    "en": "29a796836e31f79b",
-    "text": "Ang pinakamaraming revocation ng mga token (ayon sa jti) na itinatago ng isang trust realm, sa bawat process. Inaalis pa rin ang revocation kapag nag-expire na ang token nito (ang oras-orasang oauth2.expired-token-purge), kaya ang nililimitahan lang nito ay ang mga revocation ng mga token na hindi pa expired at ng mga token na hindi alam ang expiry. Sa cap, unang inaalis ang expired na revocation; kapag wala lang nito saka kinakalimutan ang revocation ng token na PINAKAMAAGANG mag-e-expire — **at tinatanggap ulit ang token na iyon ng bawat check na ang register lang na ito ang tinatanong** (introspection, UserInfo, ang refresh grant), hanggang mag-expire ito. Nilo-log ang bawat ganoong pagkawala bilang STS-OAUTH-0787. Taasan ito sa halip na babaan: mga isandaang byte lang ang isang revocation."
+    "en": "24398e8b4931bb7b",
+    "text": "Ang pinakamaraming pagbawi ng mga token (ayon sa jti) na iniingatan ng isang trust realm, sa bawat proseso. Inaalis pa rin ang isang pagbawi kapag nag-expire na ang token nito (ang oras-oras na oauth2.expired-token-purge), kaya nililimitahan lamang nito ang mga pagbawi ng mga token na hindi pa nag-e-expire at ng mga token na hindi alam ang pag-expire. Sa limitasyon, inaalis ang mga pagbawing nag-expire na (hindi hihigit sa isang beses bawat minuto); **hindi kailanman nakakalimutan ang pagbawing hindi pa nag-e-expire**: kapag walang nag-expire, lumalaki ang talaan lampas sa limitasyon, na itinatala bilang STS-OAUTH-1024, at nawawala ang bawat pagbawi kapag nag-expire ang token nito. Taasan ito sa halip na babaan: humigit-kumulang isandaang byte ang isang pagbawi."
   },
   "oauth2.clockSkewS|label": {
     "en": "6f51034832d25890",
@@ -5208,8 +5372,8 @@
     "text": "Timeout ng pag-fetch ng request_uri (ms)"
   },
   "oauth2.requestUriTimeoutMs|description": {
-    "en": "531a29aadff6926f",
-    "text": "Gaano katagal naghihintay ang authorization endpoint na sumagot ang isang naka-register na request_uri (RFC 9101 section 5.2) bago tanggihan ang request ng invalid_request_uri. May browser na naghihintay rito, kaya maikli ito; humihingi ang section 10.4 ng timeout sa pangalan."
+    "en": "3bde46bf931f3aca",
+    "text": "Gaano katagal maghihintay ang authorization endpoint sa isang nakarehistrong request_uri (RFC 9101 seksyon 5.2) bago tanggihan ang request gamit ang invalid_request_uri. Nililimitahan nito ang buong pagkuha, mula sa paghihintay ng koneksyon at sa handshake hanggang sa huling byte ng sagot, pati ang anumang paghinto habang dumarating ang sagot. May browser na naghihintay dito, kaya ito maikli; tahasang humihingi ng timeout ang seksyon 10.4."
   },
   "oauth2.requestUriMaxBytes|label": {
     "en": "2f2a526c7179c33b",
@@ -5630,6 +5794,22 @@
   "adminApi.writeWindowS|description": {
     "en": "fac34881657f2e55",
     "text": "Ang window kung saan binibilang ang adminApi.writesPerSubject at adminApi.programWritesPerSubject, sa segundo. Isang nakapirming window, gaya ng bawat rate limit dito."
+  },
+  "adminApi.burstWritesPerSubject|label": {
+    "en": "2ee9cdc4c2a0a1bf",
+    "text": "Mga pagbabago sa management API bawat tao sa isang bugso"
+  },
+  "adminApi.burstWritesPerSubject|description": {
+    "en": "c4009616880f21cb",
+    "text": "Ilang pagbabago ang maaaring gawin ng isang naka-sign in na administrator sa /admin-api (kasama ang admin console) sa isang window ng adminApi.burstWindowS, bukod sa adminApi.writesPerSubject: ang hangganan kung gaano kabilis, samantalang iyon ang hangganan kung ilan. Lampas dito, tinatanggihan ang isang pagbabago na may 429 at Retry-After sa natitirang mga segundo. Umiiral lamang ito habang naka-on ang adminApi.writesPerSubject, at hindi kailanman sa token ng isang programa. Ang 0 ay walang hangganan sa bugso, ang default sa development. Ang default ng product mode ay 40."
+  },
+  "adminApi.burstWindowS|label": {
+    "en": "6da5e8ebc1ad2a4a",
+    "text": "Window ng bugso ng management API (segundo)"
+  },
+  "adminApi.burstWindowS|description": {
+    "en": "cfb723960118847d",
+    "text": "Ang window kung saan binibilang ang adminApi.burstWritesPerSubject, sa segundo. Isang nakapirming window, gaya ng bawat rate limit dito. Ang halagang mas mahaba sa adminApi.writeWindowS ay binibilang bilang ang window na iyon."
   },
   "admin.openWhenEmpty|label": {
     "en": "942c3548bf198f33",
@@ -8228,8 +8408,8 @@
     "text": "Key algorithm ng PKINIT KDC"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "fef17523c8355749",
-    "text": "Ang key na ipinapampirma ng KDC sa mga PKINIT reply nito, sine-certify ng Kerberos KDC Issuing CA ng realm. Nagkakabisa ang pagbabago sa susunod na paggawa ng process ng KDC certificate nito — sa susunod na start nito, o isang araw bago mag-expire ang kasalukuyan. Walang inaalok na post-quantum algorithm: wala pang PKINIT client na nagve-verify nito."
+    "en": "53bfebe41d984e57",
+    "text": "Ang key na ipinapampirma ng KDC sa mga PKINIT reply nito, sine-certify ng Kerberos KDC Issuing CA ng realm. Nagkakabisa ang pagbabago sa susunod na paggawa ng process ng KDC certificate nito — sa susunod na start nito, o isang araw bago mag-expire ang kasalukuyan. Nananatiling ec-p256 ang default: wala pang inilalabas na PKINIT client na nagve-verify ng ML-DSA signature, at ang ML-KEM exchange sa ilalim ng default na iyon ay para lamang sa confidentiality."
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",
@@ -8294,6 +8474,14 @@
   "ldap.maxEntries|description": {
     "en": "e84f5b7fb37b2727",
     "text": "Gaano kalaki ang maaaring paglaki ng directory. Isang kisame sa halip na target: lumilitaw ang mga entry para sa sinumang nag-a-authenticate sa anumang protocol dito. Binibilang sa bawat realm na hawak ng process na ito; sa request worker na may ldap.workerDirectory=postgres-lru, sa mga row ng realm sa store sa halip."
+  },
+  "ldap.maxCertificatesPerEntry|label": {
+    "en": "8484a8c80a0e9ce0",
+    "text": "Mga sertipikong nakaimbak sa isang entry"
+  },
+  "ldap.maxCertificatesPerEntry|description": {
+    "en": "2325dddbc2fbbfc7",
+    "text": "Ilang userCertificate value ang maaaring hawakan ng isang entry, kasama ang dalawang baybay ng RFC 4522. Ang susunod na sertipiko ay tinatanggihan (STS-LDAP-0228) at ang entry ay hindi nagbabago; walang nakaimbak na ang itinatapon. Ang digest na nakaimbak na ay no-op pa rin. Ang 8 ay higit sa isa o dalawa na hawak ng isang karaniwang tao o application."
   },
   "ldap.workerDirectory|label": {
     "en": "d0f2a4d1725d58e0",
@@ -9835,6 +10023,38 @@
     "en": "66b5d1a088266f41",
     "text": "Gaano kadalas pinapanatiling bago ng bawat proseso ang mga na-upload na file na ini-import nito at ang mga report na binubuo nito, at binubura ang mga naiwan ng prosesong huminto (risk.upload-cleanup, report.build-cleanup), at gaano kadalas naghahanap ang job na risk.stalled-imports ng inabandonang bersyon. Panatilihin itong mas mababa nang malaki sa risk.importStallMinutes."
   },
+  "risk.uploadsInProgressPerPerson|label": {
+    "en": "7be81233de5016bd",
+    "text": "Mga upload ng dataset na kasalukuyang tumatakbo bawat tao"
+  },
+  "risk.uploadsInProgressPerPerson|description": {
+    "en": "06a8fec6514eb0ef",
+    "text": "Ilang upload ng dataset ang maaaring sabay na tumatakbo para sa isang administrator, sa realm na dinaraanan ng kanyang upload, sa lahat ng node nang magkakasama. Tumatakbo ang isang upload mula sa pagsisimula ng file nito hanggang matapos ang import nito, paano man ito matapos. Ang isa pang upload ay tinatanggihan (STS-RISK-0059, HTTP 429) bago maimbak ang kahit isang byte nito."
+  },
+  "risk.uploadBytesInProgressPerPerson|label": {
+    "en": "a5f77d5eb7ee3b94",
+    "text": "Mga byte ng tumatakbong upload bawat tao"
+  },
+  "risk.uploadBytesInProgressPerPerson|description": {
+    "en": "7f9e6bbdc1bab0c0",
+    "text": "Ang pinakamaraming byte na maaaring bilangin nang magkakasama ng mga tumatakbong upload ng isang administrator, sa lahat ng node nang magkakasama. Binibilang ng bawat upload ang habang idinedeklara nito, o risk.uploadMaxBytes kapag wala itong idinedeklara. Ang default ay katumbas ng dalawang upload na may default na pinakamalaking laki."
+  },
+  "risk.uploadsInProgressPerRealm|label": {
+    "en": "a72cf0345fd35b13",
+    "text": "Mga upload ng dataset na kasalukuyang tumatakbo bawat realm"
+  },
+  "risk.uploadsInProgressPerRealm|description": {
+    "en": "de6ec2195a5acbfd",
+    "text": "Ilang upload ng dataset ang maaaring sabay na tumatakbo para sa lahat ng nag-a-upload sa pamamagitan ng isang realm, sa lahat ng node nang magkakasama. Ang isa pang upload ay tinatanggihan (STS-RISK-0059, HTTP 429) bago maimbak ang kahit isang byte nito."
+  },
+  "risk.uploadBytesInProgressPerRealm|label": {
+    "en": "c0198fcf7bad60d4",
+    "text": "Mga byte ng tumatakbong upload bawat realm"
+  },
+  "risk.uploadBytesInProgressPerRealm|description": {
+    "en": "fb07c624620028f9",
+    "text": "Ang pinakamaraming byte na maaaring bilangin nang magkakasama ng mga tumatakbong upload sa pamamagitan ng isang realm, sa lahat ng node nang magkakasama. Iakma ang laki ng upload directory (risk.uploadDirectory) para dito, bawat realm na nag-a-upload."
+  },
   "risk.datasetShrinkLimitPercent|label": {
     "en": "46aea694920bebd6",
     "text": "Pinakamalaking pagliit na tinatanggap (porsyento)"
@@ -9850,6 +10070,14 @@
   "risk.supersededRetentionDays|description": {
     "en": "eb3e5a808a213bc0",
     "text": "Gaano katagal iniingatan ang mga row ng napalitang dataset version para sa rollback bago ito i-delete ng risk.retention job; nananatili ang sariling row ng version bilang record. Ang 30 ay limitasyon ng lisensya ng GeoLite2 — hinihingi ng EULA nito na i-delete ang database sa loob ng 30 araw mula sa mas bagong release — at walang provider na kilala ng serbisyong ito ang humihingi ng mas maikli."
+  },
+  "risk.maxVersionsKept|label": {
+    "en": "492c4422c72a86c7",
+    "text": "Mga dataset version na iniingatan"
+  },
+  "risk.maxVersionsKept|description": {
+    "en": "0bca658dbb8594b7",
+    "text": "Ilang version ng isang dataset ang iniingatan bukod sa araw-araw na trabaho: ang aktibo, ang mga napalitan (ang nauna ng rollback) at ang mga handa nang i-activate. Ang pinakamatandang napalitang version ang unang inaalis, saka ang pinakamatandang handa, hanggang ang bilang ay nasa loob nito. Tinatanggap pa rin ang isang upload — ang pagtanggi dito ay hahadlang sa update. Ang mga row na naglo-load, tinanggihan at binura ay wala sa bilang. Ang 2 ay iniingatan ang aktibong version at ang binabalikan ng rollback. Ang 8 ay sumasaklaw sa buwanang geolocation update sa loob ng 30-araw na lisensya at mga isang linggo ng isang araw-araw na listahan."
   },
   "risk.geoStaleAfterDays|label": {
     "en": "b787142cb5f3f4db",
@@ -9898,6 +10126,14 @@
   "risk.enforceInDevelopment|description": {
     "en": "e713922edb22033f",
     "text": "Laging IPINAPATUPAD ng product mode ang pinapasya ng issuance policy tungkol sa risk (#62 P3): tinatanggihan ang HIGH na authentication at hinihingan ng step-up ang MEDIUM. NAGMAMASID ang development mode: ginagawa at nire-record ang desisyon, at ang mga role lang ang nagpapasya sa issuance, kaya hindi tinatanggihan ang client na sinusubok dahil tumatakbo ang test nito mula sa bagong address. Ino-on ng On ang pagpapatupad sa development din. Ang mga RULE ay sa issuance policy, sa ou=policies — ang binabago lang nito ay kung pinapanatili ang isang risk Deny."
+  },
+  "risk.refuseProtectedHighWithoutStepUp|label": {
+    "en": "a99e95d31dc92775",
+    "text": "Tanggihan ang administrator na may MATAAS na panganib na walang ikalawang factor"
+  },
+  "risk.refuseProtectedHighWithoutStepUp|description": {
+    "en": "709e3447fed00bc1",
+    "text": "NAKA-OFF BILANG DEFAULT. Ang mga application na sinasabi ng issuance policy na hindi kailanman mala-lock out dahil sa panganib (ang neverLockOut ng role-issuance template, ang admin console bilang default) ay hinihingan ng step-up sa halip na tanggihan sa MATAAS o KATAMTAMANG panganib, at ang taong walang ikalawang factor na magagamit sa step-up ay PINAPAYAGAN nang may alarma (STS-RISK-0038). Kapag naka-on, ang authentication na may MATAAS na panganib para sa isa sa mga application na iyon ng taong walang ikalawang factor ay TINATANGGIHAN sa halip (STS-RISK-0058); pinananatili ng KATAMTAMAN ang alarma. Mag-enroll ng ikalawang factor para sa bawat administrator bago ito i-on: ang daan pabalik para sa tinanggihang administrator ay ang management credential ng deployment (isang programa, na hindi tinatanong ng anumang panuntunan sa panganib) sa pamamagitan ng /admin-api. Ipinapatupad kung saan ipinapatupad ang panganib (product, o risk.enforceInDevelopment). Ang sariling issuance policy ng operator ay dapat magsaad mismo ng panuntunan. Bawat realm, gaya ng bawat setting."
   },
   "risk.standingValidMinutes|label": {
     "en": "3e87d4939f1fec80",
@@ -12472,8 +12708,8 @@
     "text": "Mail transport"
   },
   "mail.transport|description": {
-    "en": "fffcfde3a631945a",
-    "text": "Kung paano lumalabas ang mensaheng ipinapadala ng serbisyong ito. Ang `default` ay ang sa mode: sa DEVELOPMENT, ang capture transport, na nagtatago ng mensahe at ipinapakita ito sa Monitoring → Mail sa halip na ipadala; sa PRODUCT, wala (`off`). Ang `smtp` ay self-hosted na relay (o ang Google Workspace SMTP relay, o ang Amazon SES SMTP interface — tingnan ang mail.smtpPreset), ang `ses` ay Amazon SES v2, ang `acs` ay Azure Communication Services Email, ang `gmail` ay ang Gmail API bilang isang Workspace mailbox. Kailangang naka-install ang SDK ng tatlong cloud transport (isang opsyonal na peer, gaya ng mga secret-store SDK).\n\n**TINATANGGIHAN ang `capture` sa product mode**: dala ng na-capture na mensahe ang body nito, at ang password reset link sa console ay isang credential na ipinapakita sa sinumang makakabasa nito. Hindi nagsisimula ang product service na hindi mabuo ang naka-configure nitong transport (STS-MAIL-0002)."
+    "en": "d873980c0798f671",
+    "text": "Kung paano lumalabas ang mensaheng ipinapadala ng serbisyong ito. Ang `default` ay ang sa mode: sa DEVELOPMENT, ang capture transport, na nagtatago ng mensahe at ipinapakita ito sa Monitoring → Mail sa halip na ipadala; sa PRODUCT, ang transport na naka-configure ang mga setting — `smtp` sa mail.smtpHost o isang mail.smtpPreset, `ses` sa mail.sesRegion o mail.sesConfigurationSet, `acs` sa mail.acsEndpoint o mail.acsConnectionStringProvider, `gmail` sa mail.gmailKeyProvider — at wala (`off`) kapag walang naka-configure, o kapag higit sa isa (STS-MAIL-0248: pangalanan dito ang gagamitin). Ang `smtp` ay self-hosted na relay (o ang Google Workspace SMTP relay, o ang Amazon SES SMTP interface — tingnan ang mail.smtpPreset), ang `ses` ay Amazon SES v2, ang `acs` ay Azure Communication Services Email, ang `gmail` ay ang Gmail API bilang isang Workspace mailbox. Kailangang naka-install ang SDK ng tatlong cloud transport (isang opsyonal na peer, gaya ng mga secret-store SDK).\n\n**TINATANGGIHAN ang `capture` sa product mode**: dala ng na-capture na mensahe ang body nito, at ang password reset link sa console ay isang credential na ipinapakita sa sinumang makakabasa nito. Hindi nagsisimula ang product service na hindi mabuo ang pinangalanang transport nito (STS-MAIL-0002); ang transport na nakitang naka-configure ng `default` na hindi mabuo ay itinatala (STS-MAIL-0249), at nagiging dead letter ang mga mensahe nito hanggang sa mabuo ito."
   },
   "mail.from|label": {
     "en": "d465bcfa36956a36",
@@ -12928,16 +13164,16 @@
     "text": "Mga alerto sa pag-sign in"
   },
   "mail.signInAlerts|description": {
-    "en": "2b1f4ddc3568a493",
-    "text": "Abisuhan ang isang tao kapag nagtagumpay ang isang pag-sign in sa kanyang account na mukhang kakaiba — isang device o browser, o isang bansa, na hindi pa niya pinag-sign in-an, isang network na nagtatago ng pagkakakilanlan gaya ng Tor, mga password na tinanggihan bago nito, o antas ng panganib na katumbas o higit sa mail.signInAlertLevel — kasama kung kailan, humigit-kumulang saan, gamit ang ano at paano, at isang link sa kanyang mga kamakailang pag-sign in; at kapag tinanggihan ang mga password para sa kanyang account nang kasindami ng pinapayagan ng limitasyon sa pag-sign in (security.rateLimitPerIdentity sa loob ng security.rateLimitWindowS), may mag-sign in man pagkatapos o wala. Walang ipinapadala habang naka-off ang mga abiso sa seguridad o walang naka-configure na transport."
+    "en": "3001eba0708b1817",
+    "text": "Abisuhan ang isang tao kapag nagtagumpay ang pag-sign in sa kanilang account pero mukhang kakaiba — mula sa bansang hindi pa nila napag-sign-in-an o mula sa Tor exit, anuman ang antas ng panganib; mula sa device o browser na hindi pa nila nagamit, ibang anonymising network, pagkatapos ng mga tinanggihang password, o sa antas ng panganib na kakaiba para sa account, mula mail.signInAlertLevel pataas — kasama kung kailan, humigit-kumulang saan, gamit ang ano at paano, at link sa kanilang mga kamakailang pag-sign in; kapag tinanggihan ang mga password para sa kanilang account nang kasindami ng pinapayagan ng limitasyon sa pag-sign in (security.rateLimitPerIdentity sa loob ng security.rateLimitWindowS), may mag-sign in man pagkatapos o wala; at kapag nalampasan ng isang pag-sign in ang unang factor nito at tinanggihan ang ikalawang factor, hindi hihigit sa isang beses sa mail.secondFactorAlertWindowS. Walang ipinapadala habang naka-off ang mga abiso sa seguridad o walang naka-configure na transport."
   },
   "mail.signInAlertLevel|label": {
     "en": "68c0f4fbb242ea3a",
     "text": "Antas ng alerto sa pag-sign in"
   },
   "mail.signInAlertLevel|description": {
-    "en": "edc21510e7997c0d",
-    "text": "Ang pinakamababang antas ng panganib na dapat maabot ng isang matagumpay na pag-sign in para maabisuhan ang tao. Sa LOW, inaabiso ang bagong device o bansa anuman ang marka nito; sa MEDIUM, ang default, ang pag-sign in na itinuturing ng risk engine na kakaiba; sa HIGH, iyon lamang na itinuturing nitong malamang na hindi sa tao. Ang pag-sign in na walang sapat na kasaysayan para markahan ay inaabiso lamang dahil sa ipinapakita nito: isang network na nagtatago ng pagkakakilanlan o mga tinanggihang password."
+    "en": "ce157d34bc43daae",
+    "text": "Ang pinakamababang antas ng panganib na dapat maabot ng matagumpay na pag-sign in para maabisuhan ang tao tungkol sa bagong device, anonymising network na hindi Tor, mga password na tinanggihan bago nito, o kakaibang panganib. Sa LOW, inaabisuhan ang mga ito anuman ang iskor; sa MEDIUM, ang default, kapag itinuring ng risk engine na kakaiba ang pag-sign in; sa HIGH, kapag itinuring lang nito na malamang na hindi ito ang tao. Ang bansang hindi pa napag-sign-in-an ng tao at ang Tor exit ay inaabisuhan sa anumang antas, kasama ang pag-sign in na walang iskor; bago lang ang isang bansa kapag may risk.minimumHistory na pag-sign in na ang tao."
   },
   "mail.signInAlertWindowS|label": {
     "en": "4c8ef34d536096a7",
@@ -12946,6 +13182,14 @@
   "mail.signInAlertWindowS|description": {
     "en": "29547122992cacaf",
     "text": "Gaano katagal inaabiso nang hindi hihigit sa isang beses sa isang tao ang isang uri ng alerto sa pag-sign in — bagong device, bagong bansa, network na nagtatago ng pagkakakilanlan, mga tinanggihang password. Ang outbox ang talaan, kaya ang window na mas mahaba sa mail.retentionS ay tumatagal lamang nang ganoon."
+  },
+  "mail.secondFactorAlertWindowS|label": {
+    "en": "650e98aa0dec11d0",
+    "text": "Window ng alerto sa tinanggihang ikalawang factor (segundo)"
+  },
+  "mail.secondFactorAlertWindowS|description": {
+    "en": "d82cc19b62015c92",
+    "text": "Gaano katagal matapos maabisuhan ang isang tao na nalampasan ng isang pag-sign in ang unang factor nito at tinanggihan sa ikalawa bago maabisuhan ang isa pang ganoong pagtanggi: hindi hihigit sa isang mensahe sa window na ito, gaano man karaming ikalawang factor ang tanggihan, para hindi mapuno ng taong nakakaalam ng password ang mailbox ng may-ari. Ang outbox ang tala, kaya ang window na mas mahaba sa mail.retentionS ay ganoon lang katagal. Ipinapadala lang habang naka-on ang mail.signInAlerts."
   },
   "mail.expiryReminders|label": {
     "en": "a20d0db8172e755d",
@@ -13066,6 +13310,38 @@
   "report.actWindowS|description": {
     "en": "03466784e84b1e2b",
     "text": "Ang window kung saan binibilang ang report.actsPerSubject, sa segundo. Isang nakapirming window, gaya ng bawat rate limit dito."
+  },
+  "report.burstActsPerSubject|label": {
+    "en": "9a00a2a35540c1d8",
+    "text": "Mga pagpapatakbo at pag-download ng ulat bawat tao sa isang bugso"
+  },
+  "report.burstActsPerSubject|description": {
+    "en": "68b401a7357ac3d5",
+    "text": "Ilang magastos na gawain ang maaaring gawin ng isang tumatawag sa Reports API sa isang window ng report.burstWindowS, bukod sa report.actsPerSubject: ang hangganan kung gaano kabilis, samantalang iyon ang hangganan kung ilan. Lampas dito, tinatanggihan ang ganoong gawain na may 429 at Retry-After sa natitirang mga segundo. Umiiral lamang ito habang naka-on ang report.actsPerSubject. Ang 0 ay walang hangganan sa bugso, ang default sa development. Ang default ng product mode ay 10."
+  },
+  "report.burstWindowS|label": {
+    "en": "4a0d8bf9960af13e",
+    "text": "Window ng bugso ng mga ulat (segundo)"
+  },
+  "report.burstWindowS|description": {
+    "en": "a2c810d0b543ac0b",
+    "text": "Ang window kung saan binibilang ang report.burstActsPerSubject, sa segundo. Isang nakapirming window, gaya ng bawat rate limit dito. Ang halagang mas mahaba sa report.actWindowS ay binibilang bilang ang window na iyon."
+  },
+  "report.artifactsPerPerson|label": {
+    "en": "1f6a70c2f58c8087",
+    "text": "Mga resulta ng ulat na iniingatan bawat tao"
+  },
+  "report.artifactsPerPerson|description": {
+    "en": "79782cf36c67fda6",
+    "text": "Ilang tapos na resulta ng ulat ang maaaring sabay na hawakan ng isang tao. Lampas dito, ang bagong job ay tinatanggihan (STS-REPORT-0063, HTTP 429) hanggang mag-expire ang isang resulta (report.artifactRetentionS)."
+  },
+  "report.artifactBytesPerPerson|label": {
+    "en": "3e01a3a2dd8c27b5",
+    "text": "Mga byte ng resulta ng ulat na iniingatan bawat tao"
+  },
+  "report.artifactBytesPerPerson|description": {
+    "en": "17587c49edd53358",
+    "text": "Ang pinakamaraming byte na maaaring sakupin nang magkakasama ng mga tapos na resulta ng ulat ng isang tao. Tinatanggihan ang isang job kapag ganito na karami ang hawak ng tao, at ang resultang lalampas dito ay hindi iniimbak at nabibigo ang job nito (STS-REPORT-0063)."
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",

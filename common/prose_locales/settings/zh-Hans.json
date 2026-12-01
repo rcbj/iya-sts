@@ -291,6 +291,22 @@
     "en": "738a3bd11ca86499",
     "text": "计数 account.writesPerSubject 的时间窗口，单位为秒。与这里的每个速率限制一样，是固定窗口。"
   },
+  "account.burstWritesPerSubject|label": {
+    "en": "cceee16825f478bd",
+    "text": "每人突发账户更改次数"
+  },
+  "account.burstWritesPerSubject|description": {
+    "en": "8d9c0d54a690e3c7",
+    "text": "已登录的个人在 account.burstWindowS 时间窗口内可通过 /account-api 对自己的账户进行多少次更改，与 account.writesPerSubject 并行：这是速度的上限，而后者是次数的上限。超过后，更改会在剩余的秒数内以 429 和 Retry-After 被拒绝。仅在 account.writesPerSubject 开启时生效。0 表示不限制突发，这是开发模式的默认值。产品模式默认为 20。"
+  },
+  "account.burstWindowS|label": {
+    "en": "9679f9a3ac3d036c",
+    "text": "账户更改突发时间窗口（秒）"
+  },
+  "account.burstWindowS|description": {
+    "en": "bf2f00b6b8959008",
+    "text": "计数 account.burstWritesPerSubject 的时间窗口，单位为秒。与这里的每个速率限制一样，是固定窗口。长于 account.writeWindowS 的值按该窗口计数。"
+  },
   "persistence.allowDefaultDatabasePassword|label": {
     "en": "24634837693652d6",
     "text": "在产品模式下允许默认数据库密码"
@@ -355,6 +371,22 @@
     "en": "f1d0447a0b56f74e",
     "text": "如果设置，合作方、客户端或调用方可影响的出站请求只能访问这些主机。以逗号分隔：精确名称，或以点开头表示整个域，如 .example.com。默认为空，允许任何公共主机。产品模式下始终拒绝内部地址。"
   },
+  "security.leavingNoticeTrustsOutboundHosts|label": {
+    "en": "0edf443619ca0920",
+    "text": "对本服务可连接的主机跳过离开提示"
+  },
+  "security.leavingNoticeTrustsOutboundHosts|description": {
+    "en": "7d20bbdadf87a668",
+    "text": "门户、首页、报表应用或控制台上指向本服务之外站点的链接，会先显示其去向，并提供继续和取消。开启后，指向“本服务可连接的主机”中所列主机的链接将不显示提示直接打开，且该列表会写入这些页面供浏览器读取。关闭（默认）时，每个外部站点都会先询问。"
+  },
+  "security.maskSensitiveValues|label": {
+    "en": "b348c1e0e4552861",
+    "text": "在控制台和门户中遮蔽敏感值"
+  },
+  "security.maskSensitiveValues|description": {
+    "en": "3cdccc9f4fd84f21",
+    "text": "开启（默认）时，控制台和用户门户将电话号码、出生日期或出生地、家庭住址、身份证明以及任何标记为遮蔽的自定义属性显示为圆点，并附有一个“显示”按钮，仅揭示该值。遮蔽只是让值不出现在屏幕上；它不会对浏览器隐瞒该值，浏览器已经持有它。在控制台中对他人条目的值按下“显示”会作为一次请求记入审计日志，而不是作为对数据的访问。关闭时，每个值按原样显示。无论哪种情况，API 和导出都返回完整的值。"
+  },
   "security.hstsIncludeSubDomains|label": {
     "en": "1ac0e6ab8c38092f",
     "text": "将 HSTS 应用于子域"
@@ -378,6 +410,38 @@
   "security.hstsPreload|description": {
     "en": "ee9334d5a57de03e",
     "text": "在 Strict-Transport-Security 中添加 preload(仅产品模式发送该标头),以便可以在 hstspreload.org 将主机名提交到浏览器的预加载列表。预加载会使整个可注册域及其每个子域在所有浏览器中都只能使用 HTTPS,而退出该列表需要数月。仅在“对子域应用 HSTS”开启时发送。"
+  },
+  "account.dormantAfterDays|label": {
+    "en": "736a3224376379e5",
+    "text": "帐户在以下天数后视为休眠（无活动天数）"
+  },
+  "account.dormantAfterDays|description": {
+    "en": "35eda736831a72bf",
+    "text": "Directory > Account review 列出在这么多天内未登录、未兑换刷新令牌、未回到单点登录会话、未继续 GNAP 授权、也未续订 Kerberos 票据的人员。自本服务开始记录以来未见其活动的人员，从其最后一次多因素登录或其创建时起计算，列表会注明是哪一种。列出不会删除任何内容。"
+  },
+  "account.disabledReviewAfterDays|label": {
+    "en": "638fcd21cc44399f",
+    "text": "已停用帐户在多少天后复核"
+  },
+  "account.disabledReviewAfterDays|description": {
+    "en": "40deed9aa32dddce",
+    "text": "Directory > Account review 列出停用超过这么多天的帐户。在本服务记录停用时间之前就已停用的帐户，从开始记录时起计算。列出不会删除任何内容。"
+  },
+  "account.deleteDormantAfterDays|label": {
+    "en": "0bd005d4f1e2c17a",
+    "text": "再过多少天后删除列出的帐户"
+  },
+  "account.deleteDormantAfterDays|description": {
+    "en": "cb3b437db109a544",
+    "text": "0（默认值）从不删除任何人。大于 0 时，每日作业会删除在休眠或停用列表上又停留了这么多天的帐户，使用与管理员相同的删除（其组、角色和会话随之删除），从不删除服务帐户、仍持有会话或令牌的人员、引导管理员或控制台角色的最后一位持有者，也不删除（除非 account.deleteIncludes 指明）管理员或由 SCIM 或合作方预配的人员，并审计每一次删除。本服务开始记录活动之前的时间不计入。"
+  },
+  "account.deleteIncludes|label": {
+    "en": "caaea1ab97b5a78b",
+    "text": "删除作业还可以删除"
+  },
+  "account.deleteIncludes|description": {
+    "en": "3a7e6069f94ecfd2",
+    "text": "为空（默认值）：删除作业从不删除控制台管理员（某个控制台角色组的成员）、由 SCIM 客户端预配的人员或由联合合作方预配的人员；他们仍会被列出。填写 administrators、scim 或 federated（以逗号分隔），即可让作业也删除他们。持有单点登录会话或令牌的人员以及服务帐户永远不会被删除。"
   },
   "cspReports.forwardUrl|label": {
     "en": "74e7e76b0277e92e",
@@ -1815,6 +1879,34 @@
     "en": "3720ea42acafeead",
     "text": "在 `keys.plaintextRetention: timed` 下，解密后的签名密钥在被丢弃前可以闲置的时长。每次使用都会重新计时，因此繁忙的领域会保留其密钥，空闲的领域则会将其释放。零的行为与 `per-use` 相同。在其他任何保留方式下读取时，它没有意义，控制台会说明这一点。"
   },
+  "keys.dataKeyIdleS|label": {
+    "en": "d778449f269bdbee",
+    "text": "未使用的数据加密密钥从内存中丢弃的时间（秒）"
+  },
+  "keys.dataKeyIdleS|description": {
+    "en": "85c264bc53ee05a3",
+    "text": "数据加密密钥在一个进程中可以闲置多久，然后才会从该进程的内存中丢弃；下次使用时会在密钥加密密钥下重新解包。持续使用的密钥永远不会被丢弃。只有此进程无需网络调用即可重新解包的密钥才会被丢弃：由密钥管理服务或 HSM 包装的密钥会一直保留。零表示在进程的整个生命周期内保留每个数据密钥。密钥加密密钥本身永远不会被丢弃。"
+  },
+  "keys.caKeyIdleS|label": {
+    "en": "77a2205176156822",
+    "text": "解封的证书颁发机构密钥保留时长（秒）"
+  },
+  "keys.caKeyIdleS|description": {
+    "en": "aaf4d3ade032c66e",
+    "text": "证书颁发机构的私钥（根 CA、每个中间 CA 和每个签发 CA）在每个进程的内存中以密封形式保存，使用为该进程随机生成的密钥加密，并在需要它的证书、CRL 或 OCSP 应答时解封。解封后的密钥在最后一次使用后保留这么长时间，因此应答大量请求的响应程序只解封一次，之后会重新密封（其字节被清零）。设为零表示每次签名都解封密钥。HSM 中的密钥从不进入内存。"
+  },
+  "keys.secureHeapBytes|label": {
+    "en": "f3735d2f21ba8443",
+    "text": "OpenSSL 安全堆（字节）"
+  },
+  "keys.secureHeapBytes|description": {
+    "en": "cf9da9c00370523d",
+    "text": "OpenSSL 保存其解析的私钥的区域大小（node 的 --secure-heap）：带保护页、不包含在核心转储中、释放时清零，并在 RLIMIT_MEMLOCK 允许时锁定在内存中。向下取整为 2 的幂。区域满时私钥无法解析，因此请按每个线程同时持有的所有密钥来确定大小；使用率达到 80 % 时会记录警告。从未触及的页面不占用任何内存。零表示关闭。命令行或 NODE_OPTIONS 中的 --secure-heap 保持不变。在打开存储之前读取。"
+  },
+  "keys.secureHeapBytes|restartReason": {
+    "en": "37fda7233174fa4f",
+    "text": "node 在进程启动时接受 --secure-heap：前端进程在加载任何内容之前带着它重新启动自身，每个请求工作线程都共享它"
+  },
   "keys.signerModel|label": {
     "en": "17137ba3db73fa6c",
     "text": "签名者模型"
@@ -2010,6 +2102,14 @@
   "keys.kekProvider|restartReason": {
     "en": "0956d2f97d1df86a",
     "text": "密钥加密密钥在启动时、签名密钥解密之前读取一次"
+  },
+  "keys.kekMaxAgeDays|label": {
+    "en": "70e28f648e70a379",
+    "text": "在（天）后轮换密钥管理服务中的密钥加密密钥"
+  },
+  "keys.kekMaxAgeDays|description": {
+    "en": "ae0970ce6e395d8d",
+    "text": "当前密钥加密密钥可以使用多久，之后每日的 keys.kek-age 作业才轮换它（默认 365）。0 把这次轮换留给你：keys.kek-rotate-now 作业，或者 keys.kek* 中的新密钥和 keys.previousKek* 中的旧密钥。大于 0 时，提供 rotate 的密钥管理服务中的密钥，在本进程见到它达到这么多天之后轮换一次。读入本进程的密钥和 PKCS#11 密钥不轮换；作业记录 STS-KEYS-0219 并留下该密钥。第一次见到一把密钥时开始计时，一次成功的轮换重新开始计时。"
   },
   "secrets.allowLocalSecrets|label": {
     "en": "b746acd0225ed6a2",
@@ -2410,6 +2510,22 @@
   "keys.dataKeyActivationLeadSeconds|description": {
     "en": "d27fba1d0f0e1c96",
     "text": "轮换后的数据加密密钥在用于密封值之前先发布的时长，使每个进程和每个节点在读取任何由它密封的内容之前都已持有它。只有在存储的变更日志能更快到达每个进程时才调低此值。"
+  },
+  "keys.dataKeyMaxEncryptions|label": {
+    "en": "2f91dab18ffaac76",
+    "text": "一个 AES-GCM 数据加密密钥下的最多加密次数"
+  },
+  "keys.dataKeyMaxEncryptions|description": {
+    "en": "74ad57cc793b8211",
+    "text": "一个 AES-GCM 数据加密密钥可以封装多少个值。随机 96 位 IV 在一个密钥下最多可安全用于 2^32 次加密（NIST SP 800-38D 第 8.3 节），因此默认值是其一半 2^31，且此设置不能超过 2^32 减 2^24，这是为进程在下一次预留到达前可封装的少量值留出的余量。每个进程从其在存储中预留的加密块中计数，因此计数在所有进程和节点之间都成立。一旦预留达到上限的四分之三就会请求轮换，超过上限的封装会被拒绝（STS-KEYS-0245）而不会执行。没有无限制的值。若降低到某个密钥已封装的数量以下，该密钥下的每次封装都会被拒绝，直到其后继密钥生效，即 keys.dataKeyActivationLeadSeconds 之后（默认 300 秒）。AES-SIV 密钥在此不受限：SIV 能抵御误用。"
+  },
+  "keys.dataKeyEncryptionBlock|label": {
+    "en": "0d8d43c5171db28d",
+    "text": "进程每次预留的加密次数"
+  },
+  "keys.dataKeyEncryptionBlock|description": {
+    "en": "bf38349e62256a79",
+    "text": "进程每次在存储中为一个数据加密密钥预留多少次加密，计入 keys.dataKeyMaxEncryptions。块越大，写入数据密钥行的次数越少；进程预留而未使用的次数按已使用计算。每次预留绝不超过上限的六十四分之一。"
   },
   "keys.dataKeyRetireAfterDays|label": {
     "en": "06889c14ac9aa128",
@@ -2886,6 +3002,14 @@
   "oauth2.delegatedPermissionsEnforced|description": {
     "en": "42aec2a5fc3b3ef7",
     "text": "在开发模式下，拒绝请求客户端未被授予的权限的授权或令牌请求——产品模式无论此项如何设置都会拒绝。权限定义在资源应用上——一个基础 URI 和一个名称，组合为 `https://example.com/write`——并在客户端应用自身的条目上授予它；/admin/delegation 是其登记处，并定义两者。此项关闭时（默认），在开发模式下未授予的权限仍会被采纳：令牌以基础 URI 为受众，并在其 scope 声明中携带权限名称，与已授予的权限完全相同，请求会被记录为未授予，控制台也会标记它。开启后，同样的请求会在授权端点——此时仍可告知客户端——以 `invalid_scope` 被拒绝，对于从不经过授权端点的授权类型则在令牌端点被拒绝。未指向任何已定义权限的范围在两种模式下都不受影响：它是普通范围，与此处的其他一切一样被授予。它不会重新判定已签发的授权，因此在开启此设置之前获得的授权码的刷新仍然有效。在 client_credentials 上不询问（#551）：令牌背后没有人时，委托授予不算数，由客户端持有的角色决定，在所有模式下都是如此。"
+  },
+  "oauth2.revokeOnAuthorizationChange|label": {
+    "en": "4cbf4ee378c18c80",
+    "text": "撤销授权时吊销令牌"
+  },
+  "oauth2.revokeOnAuthorizationChange|description": {
+    "en": "2464d72d6a359cfa",
+    "text": "撤销某项授权时，是否立即吊销携带该授权的未过期 OAuth 令牌：删除角色、将某人或某组从角色中移除、某人离开组、从角色中移除权限、客户端不再授予角色、将应用从角色中移除、撤销客户端的委托权限、从资源中移除权限，或移除一个范围策略现在会拒绝的允许范围。受影响的访问令牌和刷新令牌通过令牌登记册的索引（个人、客户端）查找，绝不通过遍历，并按 /oauth2/revoke 吊销令牌的方式吊销，因此内省返回非活动，刷新授权被拒绝，/admin-api、/account-api、/report-api 和 UserInfo 拒绝它们；每次变更都连同其数量记入审计（oauth2.authorization-change-revoked）。第三方仅凭签名验证的 JWT 访问令牌无法触及，CAEP token-claims-change 照常发送。**`auto` 在产品模式下开启，在开发模式下关闭**（mode.revokesTokensOnAuthorizationChange()）；`on` 和 `off` 在任一模式下强制设定。"
   },
   "oauth2.tokenExchangeAudience|label": {
     "en": "c46816bd0124e69f",
@@ -3380,8 +3504,16 @@
     "text": "允许未列出授权类型的客户端使用任何授权"
   },
   "oauth2.allowUndeclaredGrants|description": {
-    "en": "dad6e01199413088",
-    "text": "仅限产品模式。默认关闭时，未声明授权类型的客户端只能使用 authorization_code 和 refresh_token，未声明响应类型（且未声明隐式授权）的客户端只能使用 response_type=code。开启时，可使用本服务提供的任何授权和响应类型。警告：ASVS 5.0.0 要求 10.4.4 将客户端限制为其所需的授权，因此除测试环境外请保持关闭。"
+    "en": "715ff26db82a599d",
+    "text": "仅限产品模式。默认关闭时，未声明授权类型的客户端只能使用 authorization_code 和 refresh_token，未声明响应类型（且未声明隐式授权）的客户端只能使用 response_type=code。开启时，可使用本服务提供的任何授权并请求任何响应类型；但仍只以其已声明响应类型所需的响应模式应答（未声明时为 code 的模式），因此除非同时开启 oauth2.emptyResponseModesMeanAny，隐式或混合响应会被拒绝。警告：ASVS 5.0.0 要求 10.4.4 将客户端限制为其所需的授权，因此除测试环境外请保持关闭。"
+  },
+  "oauth2.emptyResponseModesMeanAny|label": {
+    "en": "61c1231b927d258b",
+    "text": "允许没有响应模式列表的客户端使用任何模式"
+  },
+  "oauth2.emptyResponseModesMeanAny|description": {
+    "en": "c2ea7fc47c4d3079",
+    "text": "仅限生产模式。关闭（默认）时，oauthResponseMode 未列出任何内容的客户端在授权端点仅限于其响应类型所需的响应模式（未声明任何响应类型时为 code），在其请求时派生；存储的内容不变。开启时，它可以使用本服务提供的任何响应模式，与 1.2.0 之前相同。警告：ASVS 5.0.0 要求 10.4.12 将客户端限制为其所需的响应模式，因此仅在编写客户端列表期间开启此项。"
   },
   "oauth2.signedMetadataAlgorithm|label": {
     "en": "71fb31f9a62ec657",
@@ -3799,6 +3931,14 @@
     "en": "de625836b2a5c41f",
     "text": "某个人获得管理界面的凭据（管理控制台的令牌，或为 /admin-api 携带 admin:* 范围的令牌）时，是否只能来自其本人（或某个应用）的合规已注册设备；在 devices.compliantDeviceAttested 要求时还须经过证明（STS-DEVICE-0054）。**`auto` 在产品模式下开启，在开发模式下关闭**；`on` 和 `off` 强制设定。在令牌端点询问，每次授权和每次刷新都会询问。程序（客户端凭据、服务账户）从不被询问。不会锁死：当某位控制台管理员首次从合规设备获得此类凭据时，该要求在领域中启用；在此之前每位管理员照旧被放行，一旦启用便保持启用。请在用户门户的“设备”页面注册设备，在 目录 > 设备 中或由您的设备管理系统将其标记为合规，然后使用其上的通行密钥或证书登录。与每项设置一样，按领域设置。"
   },
+  "devices.adminRequirementArmAfterDays|label": {
+    "en": "dd76fa3c24314f95",
+    "text": "在以下天数后启用管理员设备要求"
+  },
+  "devices.adminRequirementArmAfterDays|description": {
+    "en": "39b40e774c0fff37",
+    "text": "0（默认值）表示关闭：管理员的合规设备要求（devices.requireCompliantDeviceForAdmin）仅在某位控制台管理员首次从合规设备登录时启用，因此在没有人这样做的领域中永远不会执行。大于 0 时，只要该要求有效且尚未启用，第一位获准进入的控制台管理员就会开始一个这么多天的窗口，窗口结束时，无论是否有人证明了合规设备，该要求都会启用；目录 > 设备会显示剩余时间。请先为每位管理员注册并标记一台合规设备：被锁定的领域的恢复途径是部署的管理凭据（一个程序，该规则从不询问它），通过 /admin-api 将设备标记为合规或将 devices.requireCompliantDeviceForAdmin 设为 off。在窗口结束前改回 0，则不会启用；一旦启用便保持启用。按领域设置，与每项设置一样。"
+  },
   "devices.compliantDeviceAttested|label": {
     "en": "90baceaf602a2650",
     "text": "合规设备还必须经过证明"
@@ -4135,6 +4275,14 @@
     "en": "6381e314e34a5240",
     "text": "打开（默认值）：使用此领域签发的凭证进行的钱包登录，会为此人条目所认同的已披露声明记录一项 electronic_record 验证；客户端证书登录则为主体的声明记录一项 electronic_signature 验证；每项都替换其上一项，并依据 oauth2.idaTrustFrameworks 中的第一个框架记录。关闭时，只有管理员记录的内容才会作为 verified_claims 发布。"
   },
+  "oauth2.idaEvidenceRetentionDays|label": {
+    "en": "cbbaf32020b58297",
+    "text": "身份验证证据保留天数"
+  },
+  "oauth2.idaEvidenceRetentionDays|description": {
+    "en": "b9bb6f680ffd7aa3",
+    "text": "个人身份验证的证据在验证时间之后保留多久：文件、记录、担保人或签名的详细信息，包括文件编号和序列号。之后每日作业将其删除，保留信任框架、保证级别、时间、过程和已验证的声明，因此依赖方获得的内容不变，并对每个人进行审计。0 表示证据与记录保留同样长的时间。"
+  },
   "pki.crlLifetimeMinutes|label": {
     "en": "d97fab4aaf495d26",
     "text": "CRL 声称的新鲜时长"
@@ -4359,6 +4507,14 @@
     "en": "6c9a0f3c0a948b49",
     "text": "pki.ca-renew 在中间 CA 或签发 CA 到期前多久续期它，最多为其有效期的一半。CA 不能比其上级 CA 存活更久，因此上级先到期的 CA 会等待上级续期。"
   },
+  "pki.caKeysInHsm|label": {
+    "en": "8c1cc0ae40564df8",
+    "text": "在 HSM 中生成 CA 密钥"
+  },
+  "pki.caKeysInHsm|description": {
+    "en": "11d8e3956e8375bb",
+    "text": "新的证书颁发机构密钥在何处生成：Root、每个 Intermediate 和每个 Issuing CA，它们的密钥也签署本服务的 CRL 和 OCSP 应答。**`auto` 在配置了 HSM 时在其中生成**（keys.signingKeyToken 指定本进程已打开的令牌，且密钥库是持久的，如产品模式），否则在软件中生成；`on` 要求 HSM，没有它则拒绝构建 CA（STS-PKI-0313）；`off` 将其保留在软件中。在 HSM 中，CA 密钥是敏感的、不可导出、只能签名，并在事件循环之外签名。后量子或混合 CA 密钥，以及模块无法生成的密钥，保留在软件中（STS-PKI-0314）。更改此设置时，已有的 CA 密钥不会被移动：请在 /admin/pki（POST /admin-api/pki/rekey-ca-into-hsm）为其在 HSM 中更换密钥。每个进程和每个集群节点都需要同一个令牌。令牌签名、TLS、Kerberos 和数据密钥不受影响（keys.signingKeyStore 是令牌签名密钥的设置）。"
+  },
   "pki.maxStoredObjects|label": {
     "en": "acb13f6d8764a59e",
     "text": "工作台存储保留的证书和密钥数（每个领域）"
@@ -4388,32 +4544,40 @@
     "text": "每人可持有的 TLS 客户端证书数"
   },
   "pki.personTlsClientCertificateMax|description": {
-    "en": "7fd3b5724d944994",
-    "text": "一个人可以在用户门户上为自己签发多少个仍然有效的 TLS 客户端证书——每个浏览器或设备一个。已吊销或已过期的证书不计入。超出后门户会拒绝（STS-PKI-0170），而不是吊销某人可能仍在使用的较旧证书。签发证书还受 pki.personSelfService 以及上面两项自助服务速率限制的约束。"
+    "en": "7176310ac2ba891e",
+    "text": "一个人可通过用户门户持有的未过期 TLS 客户端证书数量——每个浏览器或设备一个。已吊销的证书在过期前仍计入，因此吊销一个并不能为另一个腾出位置；已持有更多的人可保留它们。超过此数后，门户将拒绝（STS-PKI-0170）。签发还受 pki.personSelfService 和上面两项自助服务速率限制的约束。"
+  },
+  "pki.personSshCertificateMax|label": {
+    "en": "965110ab182911dd",
+    "text": "每人可持有的 SSH 用户证书数"
+  },
+  "pki.personSshCertificateMax|description": {
+    "en": "6563db4f548d86d0",
+    "text": "一个人可持有的未过期 SSH 用户证书数量，无论是本人在用户门户签发的，还是管理员签发的。已吊销的证书在过期前仍计入，因为在此之前它会被保留；同时生成 ML-DSA 证书的一次签发计为两个。超过此数后，签发将被拒绝（STS-SSHCA-0012，HTTP 429），直到有证书过期。"
   },
   "pki.personSigningKeyMax|label": {
     "en": "c0e7cbdfb8a79e59",
     "text": "每人每个配置文件可持有的签名密钥对"
   },
   "pki.personSigningKeyMax|description": {
-    "en": "1d80e5c622370c1b",
-    "text": "一个人对每个配置文件（RFC 7523 JWT 与 RFC 7522 SAML 2.0 分别计算）最多可持有多少个仍然有效的断言签名密钥对——无论是在用户门户上签发、由管理员签发还是上传的。已吊销或已过期的密钥对不计入。超过上限时，门户会把“生成”按钮换成一条说明，每个入口都会拒绝（STS-PKI-0223），而不是吊销某人可能仍在使用的较旧密钥对。"
+    "en": "755b3cf1412e2d5a",
+    "text": "一个人可为每个配置文件持有的未过期断言签名密钥对数量——RFC 7523（JWT）和 RFC 7522（SAML 2.0）分别计数——无论是在用户门户签发、由管理员签发还是上传的。已吊销的密钥对在过期前仍计入，但在签发其替代者的同一操作中被吊销的密钥对（以 revokePrevious 轮换的远程 PEP 密钥）立即不再计入；单独吊销、之后再替换的密钥对仍然计入。超过此数后，门户会用一条说明替换其“生成”按钮，并且每个入口都会拒绝（STS-PKI-0223）。"
   },
   "pki.applicationTlsClientCertificateMax|label": {
     "en": "e59c9133f8c60a2e",
     "text": "每个应用可持有的 TLS 客户端证书数"
   },
   "pki.applicationTlsClientCertificateMax|description": {
-    "en": "286a6641dd93e940",
-    "text": "管理员可以从 /admin/applications 上应用的“凭据”部分或通过 POST /admin-api/applications/issue-tls-client-certificate 为一个应用签发多少个仍然有效的 TLS 客户端证书——每个实例一个，或在证书轮换期间两个。已吊销或已过期的证书不计入。超出后签发会被拒绝（STS-PKI-0180），而不是吊销正在运行的实例可能仍在出示的证书。"
+    "en": "d60cf66d5bd72403",
+    "text": "管理员可通过 /admin/applications 上应用的 Credentials 部分或 POST /admin-api/applications/issue-tls-client-certificate 为一个应用签发的未过期 TLS 客户端证书数量——每个实例一个，或在轮换证书期间两个。已吊销的证书在过期前仍计入。超过此数后，签发将被拒绝（STS-PKI-0180）。"
   },
   "pki.messageSigningCertificateMax|label": {
     "en": "2078d7e204e3c515",
     "text": "一个持有者可持有的消息签名证书数"
   },
   "pki.messageSigningCertificateMax|description": {
-    "en": "678ad23609f721b2",
-    "text": "管理员可从 /admin/users、/admin/applications 或 /admin-api 为一个人或一个应用签发的仍然有效的消息签名证书（WS-Trust 请求者用来签名其请求的证书）数量。已吊销或已过期的证书不计入。超过此数时签发会被拒绝（STS-PKI-0220），而不是吊销某人可能仍在用来签名的证书。"
+    "en": "3ace2d5f62e73554",
+    "text": "管理员可通过 /admin/users、/admin/applications 或 /admin-api 为一个人或一个应用签发的未过期消息签名证书（WS-Trust 请求方用来签名其请求的证书）数量。已吊销的证书在过期前仍计入。超过此数后，签发将被拒绝（STS-PKI-0220）。"
   },
   "pki.pinnedSigners|label": {
     "en": "61f6416af5f10e1b",
@@ -5128,8 +5292,8 @@
     "text": "每个领域保留的最多已吊销令牌 id 数"
   },
   "oauth2.maxRevokedJtis|description": {
-    "en": "29a796836e31f79b",
-    "text": "一个信任领域在每个进程中保留的令牌吊销记录（按 jti）的最大数量。一旦令牌过期，其吊销记录无论如何都会被丢弃（每小时运行的 oauth2.expired-token-purge），因此此值只限制尚未过期的令牌以及到期时间未知的令牌的吊销记录。达到上限时，首先丢弃已过期的吊销记录；只有在没有过期记录时，才会遗忘最快到期的令牌的吊销记录——**此后该令牌会再次被每一项只查询此登记簿的检查所接受**（内省、UserInfo、刷新许可），直到其过期。每次此类丢失都会记录为 STS-OAUTH-0787。宁可调高也不要调低：一条吊销记录约一百字节。"
+    "en": "24398e8b4931bb7b",
+    "text": "一个信任领域在每个进程中保留的令牌吊销记录（按 jti）的最大数量。令牌过期后其吊销记录无论如何都会被删除（每小时运行的 oauth2.expired-token-purge），因此此限制只约束尚未过期的令牌以及过期时间未知的令牌的吊销记录。达到上限时会删除已过期的吊销记录（每分钟至多一次）；**未过期的吊销记录永远不会被遗忘**：若没有已过期的记录，登记表会超出上限并记录为 STS-OAUTH-1024，每条吊销记录在其令牌过期时才会删除。宜调高而非调低：一条吊销记录约占一百字节。"
   },
   "oauth2.clockSkewS|label": {
     "en": "6f51034832d25890",
@@ -5208,8 +5372,8 @@
     "text": "request_uri 获取超时（毫秒）"
   },
   "oauth2.requestUriTimeoutMs|description": {
-    "en": "531a29aadff6926f",
-    "text": "授权端点等待已注册的 request_uri（RFC 9101 第 5.2 节）答复的时长，超时后以 invalid_request_uri 拒绝请求。有浏览器在等待它，这就是设得较短的原因；第 10.4 节明确要求设置超时。"
+    "en": "3bde46bf931f3aca",
+    "text": "授权端点等待已注册的 request_uri（RFC 9101 第 5.2 节）的时长，超时后以 invalid_request_uri 拒绝请求。它限制整个获取过程，从等待连接、握手直到响应的最后一个字节，也包括响应到达期间的任何停顿。有浏览器在等待，因此时间较短；第 10.4 节明确要求设置超时。"
   },
   "oauth2.requestUriMaxBytes|label": {
     "en": "2f2a526c7179c33b",
@@ -5630,6 +5794,22 @@
   "adminApi.writeWindowS|description": {
     "en": "fac34881657f2e55",
     "text": "adminApi.writesPerSubject 和 adminApi.programWritesPerSubject 计数所用的窗口，以秒为单位。固定窗口，与这里的每个速率限制一样。"
+  },
+  "adminApi.burstWritesPerSubject|label": {
+    "en": "2ee9cdc4c2a0a1bf",
+    "text": "管理 API 每人突发更改次数"
+  },
+  "adminApi.burstWritesPerSubject|description": {
+    "en": "c4009616880f21cb",
+    "text": "已登录的管理员在 adminApi.burstWindowS 时间窗口内可通过 /admin-api（包括管理控制台）进行多少次更改，与 adminApi.writesPerSubject 并行：这是速度的上限，而后者是次数的上限。超过后，更改会在剩余的秒数内以 429 和 Retry-After 被拒绝。仅在 adminApi.writesPerSubject 开启时生效，且从不适用于程序的令牌。0 表示不限制突发，这是开发模式的默认值。产品模式默认为 40。"
+  },
+  "adminApi.burstWindowS|label": {
+    "en": "6da5e8ebc1ad2a4a",
+    "text": "管理 API 突发时间窗口（秒）"
+  },
+  "adminApi.burstWindowS|description": {
+    "en": "cfb723960118847d",
+    "text": "计数 adminApi.burstWritesPerSubject 的时间窗口，单位为秒。与这里的每个速率限制一样，是固定窗口。长于 adminApi.writeWindowS 的值按该窗口计数。"
   },
   "admin.openWhenEmpty|label": {
     "en": "942c3548bf198f33",
@@ -8228,8 +8408,8 @@
     "text": "PKINIT KDC 密钥算法"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "fef17523c8355749",
-    "text": "KDC 签署其 PKINIT 应答所用的密钥，由领域的 Kerberos KDC 签发 CA 认证。更改在进程下次生成其 KDC 证书时生效——即下次启动时，或当前证书过期前一天。不提供后量子算法：目前还没有 PKINIT 客户端能验证它。"
+    "en": "53bfebe41d984e57",
+    "text": "KDC 签署其 PKINIT 应答所用的密钥，由领域的 Kerberos KDC 签发 CA 认证。更改在进程下次生成其 KDC 证书时生效——即下次启动时，或当前证书过期前一天。默认值仍为 ec-p256：目前还没有已发布的 PKINIT 客户端能验证 ML-DSA 签名，而在该默认值下进行的 ML-KEM 交换仅提供机密性。"
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",
@@ -8294,6 +8474,14 @@
   "ldap.maxEntries|description": {
     "en": "e84f5b7fb37b2727",
     "text": "目录最多可以增长到多大。这是上限而不是目标：任何通过此处任何协议进行身份验证的人都会出现条目。按此进程持有的所有领域计数；在 ldap.workerDirectory=postgres-lru 的请求工作线程中，则改为按存储中该领域的行计数。"
+  },
+  "ldap.maxCertificatesPerEntry|label": {
+    "en": "8484a8c80a0e9ce0",
+    "text": "一个条目上存放的证书"
+  },
+  "ldap.maxCertificatesPerEntry|description": {
+    "en": "2325dddbc2fbbfc7",
+    "text": "一个条目可以持有多少个 userCertificate 值，两种 RFC 4522 写法都计算在内。下一张证书被拒绝（STS-LDAP-0228），条目不变；已经存放的不会被丢掉。已经存放的摘要仍然是空操作。8 高于一个普通的人或应用所持有的一两张。"
   },
   "ldap.workerDirectory|label": {
     "en": "d0f2a4d1725d58e0",
@@ -9835,6 +10023,38 @@
     "en": "66b5d1a088266f41",
     "text": "每个进程多久刷新一次其正在导入的上传文件和正在构建的报告，并删除已停止进程留下的残留文件（risk.upload-cleanup、report.build-cleanup），以及 risk.stalled-imports 作业多久查找一次被放弃的版本。请将其保持在远低于 risk.importStallMinutes 的值。"
   },
+  "risk.uploadsInProgressPerPerson|label": {
+    "en": "7be81233de5016bd",
+    "text": "每人进行中的数据集上传数"
+  },
+  "risk.uploadsInProgressPerPerson|description": {
+    "en": "06a8fec6514eb0ef",
+    "text": "一名管理员在其上传所经的领域中可同时进行的数据集上传数量，按所有节点合计。上传从其文件开始传输起，到其导入结束（无论以何种方式结束）为止，都算作进行中。再多一个上传会在存储任何字节之前被拒绝（STS-RISK-0059，HTTP 429）。"
+  },
+  "risk.uploadBytesInProgressPerPerson|label": {
+    "en": "a5f77d5eb7ee3b94",
+    "text": "每人进行中上传的字节数"
+  },
+  "risk.uploadBytesInProgressPerPerson|description": {
+    "en": "7f9e6bbdc1bab0c0",
+    "text": "一名管理员进行中的上传合计可计入的最大字节数，按所有节点合计。每个上传计入其声明的长度；未声明时计入 risk.uploadMaxBytes。默认值相当于两个默认最大大小的上传。"
+  },
+  "risk.uploadsInProgressPerRealm|label": {
+    "en": "a72cf0345fd35b13",
+    "text": "每个领域进行中的数据集上传数"
+  },
+  "risk.uploadsInProgressPerRealm|description": {
+    "en": "de6ec2195a5acbfd",
+    "text": "经由同一领域上传的所有人可同时进行的数据集上传数量，按所有节点合计。再多一个上传会在存储任何字节之前被拒绝（STS-RISK-0059，HTTP 429）。"
+  },
+  "risk.uploadBytesInProgressPerRealm|label": {
+    "en": "c0198fcf7bad60d4",
+    "text": "每个领域进行中上传的字节数"
+  },
+  "risk.uploadBytesInProgressPerRealm|description": {
+    "en": "fb07c624620028f9",
+    "text": "经由同一领域进行中的上传合计可计入的最大字节数，按所有节点合计。请据此为每个进行上传的领域规划上传目录（risk.uploadDirectory）的容量。"
+  },
   "risk.datasetShrinkLimitPercent|label": {
     "en": "46aea694920bebd6",
     "text": "接受的最大缩减（百分比）"
@@ -9850,6 +10070,14 @@
   "risk.supersededRetentionDays|description": {
     "en": "eb3e5a808a213bc0",
     "text": "被取代的数据集版本的行在被 risk.retention 作业删除之前为回滚保留的时长；版本本身的行作为记录保留。30 是 GeoLite2 许可证的限制——其 EULA 要求在更新版本发布后 30 天内删除数据库——本服务所知的提供方都没有要求更短的时间。"
+  },
+  "risk.maxVersionsKept|label": {
+    "en": "492c4422c72a86c7",
+    "text": "保留的数据集版本数"
+  },
+  "risk.maxVersionsKept|description": {
+    "en": "0bca658dbb8594b7",
+    "text": "一个数据集在每日作业之外保留多少个版本：当前的、已被取代的（回滚的上一个）和准备激活的。最旧的已被取代版本先丢掉，然后是最旧的就绪版本，直到数量落在这个上限之内。上传仍然接受——拒绝它会挡住更新。正在加载、已拒绝和已删除的行不计入。2 保留当前版本和回滚所回到的那一个。8 覆盖 30 天许可窗口内的每月一次地理位置更新，以及大约一周的每日名单。"
   },
   "risk.geoStaleAfterDays|label": {
     "en": "b787142cb5f3f4db",
@@ -9898,6 +10126,14 @@
   "risk.enforceInDevelopment|description": {
     "en": "e713922edb22033f",
     "text": "产品模式始终强制执行签发策略基于风险作出的决策（#62 P3）：高风险的认证会被拒绝，中风险的认证会被要求升级认证。开发模式只观察：决策会被作出并记录，但仅由角色决定签发，因此被测客户端不会因为其测试从新地址运行而被拒绝。开启后在开发模式下也会强制执行。规则属于签发策略，位于 ou=policies 中——此项只切换是否保留风险导致的 Deny。"
+  },
+  "risk.refuseProtectedHighWithoutStepUp|label": {
+    "en": "a99e95d31dc92775",
+    "text": "拒绝没有第二因素的高风险管理员"
+  },
+  "risk.refuseProtectedHighWithoutStepUp|description": {
+    "en": "709e3447fed00bc1",
+    "text": "默认关闭。签发策略规定风险永远不能锁定的应用（role-issuance 模板的 neverLockOut，默认是管理控制台）在高或中风险时要求升级验证而不是拒绝，而没有第二因素可用于升级的人会被允许并发出警报（STS-RISK-0038）。开启后，没有第二因素的人对这些应用之一进行的高风险身份验证将被拒绝（STS-RISK-0058）；中风险仍保留警报。开启前请为每位管理员注册第二因素：被拒绝的管理员的恢复途径是通过 /admin-api 使用部署的管理凭据（一个程序，任何风险规则都不会询问它）。在执行风险的地方执行（产品模式，或 risk.enforceInDevelopment）。运营方自己的签发策略必须自行声明该规则。按领域设置，与每项设置一样。"
   },
   "risk.standingValidMinutes|label": {
     "en": "3e87d4939f1fec80",
@@ -12472,8 +12708,8 @@
     "text": "邮件传输方式"
   },
   "mail.transport|description": {
-    "en": "fffcfde3a631945a",
-    "text": "本服务发送的消息如何离开本服务。`default` 取决于模式：在开发模式下为捕获传输，它会保留消息并在 监控 → 邮件 上显示，而不是发送；在产品模式下不发送（`off`）。`smtp` 是自托管的中继（或 Google Workspace SMTP 中继，或 Amazon SES SMTP 接口——请参阅 mail.smtpPreset），`ses` 是 Amazon SES v2，`acs` 是 Azure Communication Services Email，`gmail` 是作为 Workspace 邮箱使用的 Gmail API。三种云传输需要安装其 SDK（可选的对等依赖，与机密存储 SDK 一样）。\n\n**`capture` 在产品模式下被拒绝**：捕获的消息包含其正文，而控制台上的密码重置链接是一份展示给任何可能阅读它的人的凭据。若产品服务所配置的传输无法构建，服务将不会启动（STS-MAIL-0002）。"
+    "en": "d873980c0798f671",
+    "text": "本服务发送的消息如何离开本服务。`default` 取决于模式：在开发模式下为捕获传输，它会保留消息并在 监控 → 邮件 上显示，而不是发送；在产品模式下为其设置已配置的传输——`smtp` 由 mail.smtpHost 或 mail.smtpPreset 配置，`ses` 由 mail.sesRegion 或 mail.sesConfigurationSet 配置，`acs` 由 mail.acsEndpoint 或 mail.acsConnectionStringProvider 配置，`gmail` 由 mail.gmailKeyProvider 配置——若一个都未配置或配置了不止一个，则不发送（`off`）（STS-MAIL-0248：请在此指定要使用的传输）。`smtp` 是自托管的中继（或 Google Workspace SMTP 中继，或 Amazon SES SMTP 接口——请参阅 mail.smtpPreset），`ses` 是 Amazon SES v2，`acs` 是 Azure Communication Services Email，`gmail` 是作为 Workspace 邮箱使用的 Gmail API。三种云传输需要安装其 SDK（可选的对等依赖，与机密存储 SDK 一样）。\n\n**`capture` 在产品模式下被拒绝**：捕获的消息包含其正文，而控制台上的密码重置链接是一份展示给任何可能阅读它的人的凭据。若产品服务指定的传输无法构建，服务将不会启动（STS-MAIL-0002）；`default` 发现已配置但无法构建的传输会被记录（STS-MAIL-0249），其消息在能够构建之前都成为无法投递的消息。"
   },
   "mail.from|label": {
     "en": "d465bcfa36956a36",
@@ -12928,16 +13164,16 @@
     "text": "登录提醒"
   },
   "mail.signInAlerts|description": {
-    "en": "2b1f4ddc3568a493",
-    "text": "当某人账户的一次登录成功但看起来异常时通知此人——此人从未用过的设备或浏览器、从未登录过的国家、Tor 等匿名网络、此前刚被拒绝的密码，或风险级别达到或超过 mail.signInAlertLevel——并说明时间、大致地点、使用的设备和方式，附上其最近登录记录的链接；当其账户的密码被拒绝的次数达到登录限制（security.rateLimitWindowS 内 security.rateLimitPerIdentity 次）时也会通知，无论之后是否有人登录。在安全通知关闭或未配置传输方式时不发送任何邮件。"
+    "en": "3001eba0708b1817",
+    "text": "当某人的账户登录成功但看起来异常时通知此人——来自其从未登录过的国家或 Tor 出口节点，无论风险级别如何；来自其从未使用过的设备或浏览器、其他匿名网络、在密码被拒绝之后，或风险级别对该账户而言异常，达到或高于 mail.signInAlertLevel——并附上时间、大致地点、使用什么以及如何登录，以及指向其最近登录的链接；当其账户的密码被拒绝的次数达到登录限制所允许的次数时（security.rateLimitWindowS 内的 security.rateLimitPerIdentity），无论之后是否有人登录；以及当某次登录通过了第一个因素而其第二个因素被拒绝时，每个 mail.secondFactorAlertWindowS 内最多一次。安全通知关闭或未配置传输方式时不发送任何内容。"
   },
   "mail.signInAlertLevel|label": {
     "en": "68c0f4fbb242ea3a",
     "text": "登录提醒级别"
   },
   "mail.signInAlertLevel|description": {
-    "en": "edc21510e7997c0d",
-    "text": "成功登录需达到的最低风险级别，才会通知此人。LOW 时，新设备或新国家无论评分都会通知；MEDIUM（默认）时，通知风险引擎认为异常的登录；HIGH 时，仅通知它认为极可能不是本人的登录。历史不足以评分的登录只会因其表现出的情况而通知：匿名网络或被拒绝的密码。"
+    "en": "ce157d34bc43daae",
+    "text": "成功登录必须达到的最低风险级别，达到后才会就新设备、Tor 以外的匿名网络、刚刚被拒绝的密码或异常风险通知此人。为 LOW 时，无论分数如何都会通知；为 MEDIUM（默认值）时，在风险引擎认为登录异常时通知；为 HIGH 时，仅在其认为很可能不是此人时通知。此人从未登录过的国家和 Tor 出口节点在任何级别都会通知，包括未评分的登录；只有当此人已有 risk.minimumHistory 次登录时，国家才算新的。"
   },
   "mail.signInAlertWindowS|label": {
     "en": "4c8ef34d536096a7",
@@ -12946,6 +13182,14 @@
   "mail.signInAlertWindowS|description": {
     "en": "29547122992cacaf",
     "text": "同一类登录提醒——新设备、新国家、匿名网络、被拒绝的密码——在多长时间内最多通知此人一次。发件箱即为记录，因此长于 mail.retentionS 的窗口实际只持续那么久。"
+  },
+  "mail.secondFactorAlertWindowS|label": {
+    "en": "650e98aa0dec11d0",
+    "text": "第二因素被拒警报窗口（秒）"
+  },
+  "mail.secondFactorAlertWindowS|description": {
+    "en": "d82cc19b62015c92",
+    "text": "在通知某人某次登录通过了第一个因素但在第二个因素处被拒绝之后，要过多久才会再通知此类拒绝：此窗口内最多一封邮件，无论有多少第二因素被拒绝，以免知道密码的人塞满账户所有者的邮箱。发件箱即为记录，因此长于 mail.retentionS 的窗口也只持续那么久。仅在 mail.signInAlerts 开启时发送。"
   },
   "mail.expiryReminders|label": {
     "en": "a20d0db8172e755d",
@@ -13066,6 +13310,38 @@
   "report.actWindowS|description": {
     "en": "03466784e84b1e2b",
     "text": "计数 report.actsPerSubject 的时间窗口，单位为秒。与这里的每个速率限制一样，是固定窗口。"
+  },
+  "report.burstActsPerSubject|label": {
+    "en": "9a00a2a35540c1d8",
+    "text": "每人突发报表运行和下载次数"
+  },
+  "report.burstActsPerSubject|description": {
+    "en": "68b401a7357ac3d5",
+    "text": "Reports API 的调用者在 report.burstWindowS 时间窗口内可执行多少次高开销操作，与 report.actsPerSubject 并行：这是速度的上限，而后者是次数的上限。超过后，此类操作会在剩余的秒数内以 429 和 Retry-After 被拒绝。仅在 report.actsPerSubject 开启时生效。0 表示不限制突发，这是开发模式的默认值。产品模式默认为 10。"
+  },
+  "report.burstWindowS|label": {
+    "en": "4a0d8bf9960af13e",
+    "text": "报表突发时间窗口（秒）"
+  },
+  "report.burstWindowS|description": {
+    "en": "a2c810d0b543ac0b",
+    "text": "计数 report.burstActsPerSubject 的时间窗口，单位为秒。与这里的每个速率限制一样，是固定窗口。长于 report.actWindowS 的值按该窗口计数。"
+  },
+  "report.artifactsPerPerson|label": {
+    "en": "1f6a70c2f58c8087",
+    "text": "每人保留的报表结果数"
+  },
+  "report.artifactsPerPerson|description": {
+    "en": "79782cf36c67fda6",
+    "text": "一个人可同时持有的已完成报表结果数量。超过此数后，新作业将被拒绝（STS-REPORT-0063，HTTP 429），直到有结果过期（report.artifactRetentionS）。"
+  },
+  "report.artifactBytesPerPerson|label": {
+    "en": "3e01a3a2dd8c27b5",
+    "text": "每人保留的报表结果字节数"
+  },
+  "report.artifactBytesPerPerson|description": {
+    "en": "17587c49edd53358",
+    "text": "一个人已完成的报表结果合计可占用的最大字节数。当此人已持有这么多时，作业将被拒绝；会超出此限制的结果不会被存储，其作业失败（STS-REPORT-0063）。"
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",

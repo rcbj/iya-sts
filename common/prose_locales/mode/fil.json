@@ -215,6 +215,18 @@
     "en": "b2a73f5e48d6f2c4",
     "text": "Tinatanggihan ito. Ang passkey ay idinadagdag sa /portal/keys sa likod ng session, sa pamamagitan ng activation link, o ng isang operator."
   },
+  "mode.requirements.passkey-holders-hidden.what": {
+    "en": "35fca5e9b924663d",
+    "text": "Hindi sinasabi ng pag-sign in nang walang password kung may passkey ang na-type na pangalan"
+  },
+  "mode.requirements.passkey-holders-hidden.development": {
+    "en": "75020aade9ce8480",
+    "text": "Inaalok ng seremonya ng pagpaparehistro ang pangalang walang passkey, kaya ipinapakita ng screen kung aling mga pangalan ang may passkey, at tinatanggihan ang nabigong passkey nang binabanggit ang pagsusuring nabigo."
+  },
+  "mode.requirements.passkey-holders-hidden.product": {
+    "en": "b105437a74e32de0",
+    "text": "Bawat pangalan ay binibigyan ng seremonya ng assertion: ang mga passkey ng may-hawak, o mga credential id na hinango mula sa pangalan na walang authenticator na may hawak. Tinatanggihan ang nabigong sagot sa iisang pangungusap alinman man ang kaso, at itinatala ang pagsusuring nabigo sa log at sa audit log."
+  },
   "mode.requirements.siop-did-web-pin.what": {
     "en": "a8f5db1a7e30f55d",
     "text": "Nagsa-sign in lang ang isang did:web na self-issued subject gamit ang key na na-pin noong na-enroll ito"
@@ -332,8 +344,8 @@
     "text": "Ang mail.transport na `default` ay ang CAPTURE transport: iniingatan ang bawat message kasama ang body nito at ipinapakita sa Monitoring → Mail sa halip na ipadala, maliban kung may naka-configure na tunay na transport. Ang naka-mail na link ay binubuo sa global.publicBaseUrl, o sa naka-configure na host at port ng listener kapag walang laman iyon — hindi kailanman sa request."
   },
   "mode.requirements.mail.product": {
-    "en": "497ff2ab5fad4b85",
-    "text": "Ang `default` ay `off`, at tinatanggihan ang `capture` sa pagsulat at sa pagsisimula (STS-MAIL-0003), dahil ang na-capture na password reset link ay isang credential sa console. Ang naka-configure na transport na hindi mabuo ay pumipigil sa pagsisimula ng serbisyo (STS-MAIL-0002). Nagme-mail lang ng link kapag itinakda ang global.publicBaseUrl (STS-MAIL-0015)."
+    "en": "921621279cbd2d79",
+    "text": "Ang `default` ay ang transport na naka-configure ang mga setting, at `off` kapag walang naka-configure o higit sa isa (STS-MAIL-0248). At tinatanggihan ang `capture` sa pagsulat at sa pagsisimula (STS-MAIL-0003), dahil ang na-capture na password reset link ay isang credential sa console. Ang pinangalanang transport na hindi mabuo ay pumipigil sa pagsisimula ng serbisyo (STS-MAIL-0002); ang naka-configure na nakita ng `default` ay itinatala sa halip (STS-MAIL-0249). Nagme-mail lang ng link kapag itinakda ang global.publicBaseUrl (STS-MAIL-0015)."
   },
   "mode.requirements.secret-destinations.what": {
     "en": "745eb3890b07294e",
@@ -478,6 +490,18 @@
   "mode.requirements.declared-grants.product": {
     "en": "636b38aec05ad6d5",
     "text": "authorization_code at refresh_token lang ang magagamit ng client na walang idineklarang grant type, maliban kung naka-on ang oauth2.allowUndeclaredGrants (STS-OAUTH-0598)."
+  },
+  "mode.requirements.derived-response-modes.what": {
+    "en": "28762a0ce63cc55a",
+    "text": "Ang client na walang nakalistang response mode ay gumagamit lamang ng mga kailangan ng mga response type nito"
+  },
+  "mode.requirements.derived-response-modes.development": {
+    "en": "714c8359e14d5dc1",
+    "text": "Magagamit ng client na walang nakalista sa oauthResponseMode ang anumang response mode na iniaalok ng server."
+  },
+  "mode.requirements.derived-response-modes.product": {
+    "en": "b09a04fbf9716182",
+    "text": "Ang client na walang nakalista sa oauthResponseMode ay limitado sa authorization endpoint sa mga mode na hinahango ng mga response type nito (code kung wala itong idineklara), gaya ng pagsulat sa listahan ng bagong client, maliban kung naka-on ang oauth2.emptyResponseModesMeanAny (STS-OAUTH-1016). Walang nakaimbak na nagbabago."
   },
   "mode.requirements.no-default-admin-name.what": {
     "en": "be402fb23aecd2d4",
@@ -1318,6 +1342,18 @@
   "mode.requirements.admin-compliant-device.product": {
     "en": "b0228891759cb8fd",
     "text": "ON (devices.requireCompliantDeviceForAdmin=auto): tinatanggihan ng rule na device-required-admin ng issuance policy, sa token endpoint, ang bawat console token at bawat admin:* token ng isang tao na hindi nagmula sa sarili niyang compliant na nakarehistrong device (STS-DEVICE-0054). Na-ARM ito bawat realm sa unang beses na mabigyan ng isa ang isang console administrator mula sa compliant na device, at hanggang doon ay pinapapasok ang bawat administrator, kaya hindi kailanman nala-lockout ang isang install na walang compliant na device; kapag na-arm na ay mananatili itong naka-arm, at ang isang program (ang management credential ng deployment) ang daan pabalik. Sinasabi ng Directory > Devices kung naka-arm ang realm na ito."
+  },
+  "mode.requirements.authorization-change-revocation.what": {
+    "en": "1204ab2eedd505e1",
+    "text": "Ang pag-alis ng role, pagiging miyembro o permiso ay bumabawi sa mga nakabinbing token na nagdadala nito"
+  },
+  "mode.requirements.authorization-change-revocation.development": {
+    "en": "bedf91dcc090bfdd",
+    "text": "OFF (oauth2.revokeOnAuthorizationChange=auto): pinananatili ng token ang inilabas dito hanggang mag-expire ito, at ang CAEP token-claims-change ang tanging tugon. Itakda ang oauth2.revokeOnAuthorizationChange=on upang bumawi rito."
+  },
+  "mode.requirements.authorization-change-revocation.product": {
+    "en": "4615537a934343b9",
+    "text": "ON (oauth2.revokeOnAuthorizationChange=auto): ang role o pagiging miyembro sa role na inalis sa isang tao, isang taong umalis sa grupo, isang delegadong permiso na binawi, isang permiso na inalis sa resource nito o isang pinapayagang scope na inalis ay agad na bumabawi sa mga apektadong access at refresh token, na hinanap sa index ng token register, kaya tinatanggihan sila ng introspection, ng refresh grant at ng sariling mga resource server ng serbisyong ito. Ang JWT access token na sinusuri ng ikatlong partido sa lagda lamang nito ay hindi naaabot; ipinapadala pa rin ang CAEP signal."
   },
   "mode.requirements.ocsp-stapling.what": {
     "en": "f035976359152279",

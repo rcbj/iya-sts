@@ -103,7 +103,7 @@ function reportHttpStatus(code: string): number {
     status = 409;
   } else if (code === 'STS-REPORT-0022' || code === 'STS-REPORT-0029') {
     status = 410;
-  } else if (code === 'STS-REPORT-0023') {
+  } else if (code === 'STS-REPORT-0023' || code === 'STS-REPORT-0063') {
     status = 429;
   } else if (code === 'STS-REPORT-0011' || code === 'STS-REPORT-0016' ||
       code === 'STS-REPORT-0017' || code === 'STS-REPORT-0018' ||
@@ -2139,7 +2139,10 @@ function reportShapeRefused(req: any, res: any, method: string,
 // for a job, by how many may RUN at once (`report.maxConcurrentPerSubject`,
 // which a run that finishes quickly never meets). So each counts in a bucket
 // keyed by the token's subject (`websecurity.subjectActShared()`), of
-// `report.actsPerSubject` in `report.actWindowS`. The lists, a definition
+// `report.actsPerSubject` in `report.actWindowS`, and no more than
+// `report.burstActsPerSubject` in `report.burstWindowS` (ASVS 5.0.0 2.4.2's
+// human timing: the window budget alone could be spent in one burst). The
+// lists, a definition
 // read, a job's status and every write that is not one of the four stay
 // under the address ceiling only: polling a job's status is what the page
 // does while it waits, and it must not spend the budget the download needs.
@@ -2167,7 +2170,9 @@ async function reportOverActBudget(req: any, res: any,
   const counted = await websecurity.subjectActShared('report-act', req,
     String(who.realm || realms.currentId()) + '|' + String(who.subject || ''),
     Number(config.value('report.actsPerSubject')),
-    Number(config.value('report.actWindowS')), 'STS-REPORT-0062');
+    Number(config.value('report.actWindowS')), 'STS-REPORT-0062',
+    { most: Number(config.value('report.burstActsPerSubject')),
+      windowS: Number(config.value('report.burstWindowS')) });
   if (counted.ok) {
     log.debug("Leaving reportOverActBudget(). Within it.");
     return false;

@@ -61,6 +61,7 @@ import DomainMap = require('../common/domain_map');
 import stores = require('./stores');
 import Catalog = require('./catalog');
 import Limits = require('./limits');
+import Holdings = require('./holdings');
 import Rows = require('./rows');
 import executor = require('./executor');
 // The passkey history source's projection (#1109): a library in a file of
@@ -3637,6 +3638,14 @@ async function reportRunOne(job: any, ctx: any): Promise<void> {
     log.debug("Leaving reportRunOne(). The owner is disabled.");
     return;
   }
+  // THE OWNER'S QUOTA, BEFORE A ROW IS READ (ASVS 5.0.0 5.2.4, #2321): the
+  // results they already hold leave room for one more.
+  const full = Holdings.refusal(String(job.owner || ''), limits, 0, 0);
+  if (full) {
+    reportFailJob(job, full.error, full.code);
+    log.debug("Leaving reportRunOne(). Quota.");
+    return;
+  }
   const validated = query.validate(job.document, job.parameters || null);
   if (!validated.ok) {
     reportFailJob(job, validated.error, validated.code);
@@ -3697,6 +3706,15 @@ async function reportRunOne(job: any, ctx: any): Promise<void> {
     log.debug("Leaving reportRunOne(). Format refused.");
     return;
   }
+  // AND BEFORE THE RESULT IS STORED, with its own size (#2321).
+  const overBytes = Holdings.refusal(String(stored.owner || ''), limits, 0,
+    Number(finished.bytes) || 0);
+  if (overBytes) {
+    await finished.file.remove();
+    reportFailJob(stored, overBytes.error, overBytes.code);
+    log.debug("Leaving reportRunOne(). Quota on the result.");
+    return;
+  }
   const sha = finished.sha256;
   try {
     await stores.putArtifactFile(stored.id, finished.file, sha,
@@ -3734,6 +3752,7 @@ async function reportRunOne(job: any, ctx: any): Promise<void> {
   stored.mediaType = finished.media;
   reportFences.delete(stored.id);
   stores.putJob(stored);
+  Holdings.add(String(stored.owner || ''), stored.id, finished.bytes);
   reportAudit({
     category: 'admin',
     action: 'report.job.complete',
@@ -3855,6 +3874,7 @@ async function reportRetainWork(ctx: any): Promise<any> {
       job.status = 'expired';
       job.byteSize = null;
       stores.putJob(job);
+      Holdings.remove(String(job.owner || ''), job.id);
       expired += 1;
     }
     const ageFrom = job.completedAt || job.submittedAt || 0;
@@ -3862,9 +3882,13 @@ async function reportRetainWork(ctx: any): Promise<any> {
         now - ageFrom > jobMs) {
       await stores.deleteArtifact(job.id);
       stores.deleteJob(job.id);
+      Holdings.remove(String(job.owner || ''), job.id);
       removed += 1;
     }
   }
+  // Each owner's tally made right from the rows just walked (#2321), so a
+  // crash between a store and its tally costs one pass at most.
+  Holdings.rewriteFromJobs(stores.listJobs());
   log.debug("Leaving reportRetainWork().");
   return { expired: expired, failed: failed, removed: removed };
 }

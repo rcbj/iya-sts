@@ -68,6 +68,13 @@
 // `pq_jose.js`'s `PQ_ALGS` remain the engines' own tables, because they carry
 // what the engines run on; the same test holds them equal to these rows.
 //
+// Node cipher names the engines pass to `createCipheriv`, which are not
+// signature rows and so are not in `ROWS`. `openpgp_pqc.js` seals an OpenPGP
+// v2 SEIPD message with AES-256-OCB and wraps its session key with AES-256
+// key wrap: `aes-256-ocb` and `id-aes256-wrap`.
+// `tests/crypto_algorithm_inventory.js` reads this comment, so a new literal
+// still has to be named here or in `hashing()`.
+//
 // ---------------------------------------------------------------------------
 // WHAT THE TABLES' OWN COMMENTS SAID, KEPT WITH THE ROWS THEY WERE ABOUT.
 //
@@ -129,9 +136,19 @@ const ROWS = [
     xml: 'http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87',
     pki: 'ml-dsa-87',
     oid: '2.16.840.1.101.3.4.3.19',
+    // RFC 9882: the CMS signatureAlgorithm is the parameter set's own OID,
+    // parameters absent. digest is null because the OID names no hash; RFC
+    // 9882 Table 1 is enforced in the PKINIT verifier.
+    cms: '2.16.840.1.101.3.4.3.19',
     tls: 'mldsa87',
     spec: 'RFC 9964; FIPS 204',
     engine: {
+      cms: {
+        key: 'pq',
+        digest: null,
+        label: 'ML-DSA-87',
+        alg: 'ML-DSA-87'
+      },
       jose: {
         family: 'pq',
         hash: null,
@@ -156,9 +173,16 @@ const ROWS = [
     xml: 'http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65',
     pki: 'ml-dsa-65',
     oid: '2.16.840.1.101.3.4.3.18',
+    cms: '2.16.840.1.101.3.4.3.18',
     tls: 'mldsa65',
     spec: 'RFC 9964; FIPS 204',
     engine: {
+      cms: {
+        key: 'pq',
+        digest: null,
+        label: 'ML-DSA-65',
+        alg: 'ML-DSA-65'
+      },
       jose: {
         family: 'pq',
         hash: null,
@@ -183,9 +207,16 @@ const ROWS = [
     xml: 'http://www.w3.org/2026/08/xmldsig-more#ml-dsa-44',
     pki: 'ml-dsa-44',
     oid: '2.16.840.1.101.3.4.3.17',
+    cms: '2.16.840.1.101.3.4.3.17',
     tls: 'mldsa44',
     spec: 'RFC 9964; FIPS 204',
     engine: {
+      cms: {
+        key: 'pq',
+        digest: null,
+        label: 'ML-DSA-44',
+        alg: 'ML-DSA-44'
+      },
       jose: {
         family: 'pq',
         hash: null,
@@ -1469,7 +1500,9 @@ const RECORDED = {
             'ecdsa-p256-sha256', 'ecdsa-p384-sha384', 'ed25519'],
   cms: ['1.2.840.113549.1.1.1', '1.2.840.113549.1.1.11',
         '1.2.840.113549.1.1.12', '1.2.840.113549.1.1.13', '1.2.840.10045.4.3.2',
-        '1.2.840.10045.4.3.3', '1.2.840.10045.4.3.4'],
+        '1.2.840.10045.4.3.3', '1.2.840.10045.4.3.4',
+        '2.16.840.1.101.3.4.3.19', '2.16.840.1.101.3.4.3.18',
+        '2.16.840.1.101.3.4.3.17'],
   dkim: ['rsa-sha256', 'ed25519-sha256'],
   tls: ['mldsa65', 'mldsa87', 'mldsa44', 'ecdsa_secp256r1_sha256',
         'ecdsa_secp384r1_sha384', 'ecdsa_secp521r1_sha512', 'ed25519', 'ed448',

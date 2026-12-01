@@ -6142,6 +6142,17 @@ const ENDPOINTS: EndpointEntry[] = [
           'answers the stsCertificateBinding values the first one is found ' +
           'by. It writes and keeps nothing; what it leads to is POST ' +
           '/admin-api/config/set or /admin-api/users/add-attribute.' },
+  { path: '/admin-api/console/directory/:action',
+    group: 'Admin console API',
+    name: 'A masked value shown',
+    specs: [],
+    what: 'NON-SPEC. The console\'s own (ASVS 5.0.0 14.2.6): ' +
+          'reveal-value records that an administrator pressed Show on a ' +
+          'value the console draws masked (a telephone number, a date of ' +
+          'birth, a custom attribute marked masked) — who, which entry, ' +
+          'which attribute, never the value — and returns no value. Admin ' +
+          'Read reaches it; the administrator\'s own entry records ' +
+          'nothing.' },
   { path: '/admin-api/console/applications/:action',
     group: 'Admin console API',
     name: 'The new application form\'s helper',
@@ -7965,6 +7976,13 @@ const ENDPOINTS: EndpointEntry[] = [
           'Security Policy violations browsers reported for this realm, ' +
           'counted by directive by this node\'s front process, and the ' +
           'forward setting. It changes nothing.' },
+  { path: '/admin-api/account-review', group: 'Management API',
+    name: 'Account review',
+    specs: ['openapi'],
+    what: 'NON-SPEC (ASVS 5.0.0 14.2.7). GET /admin/account-review over ' +
+          'JSON: a page of the realm\'s dormant or disabled accounts, ' +
+          'read from an index rather than the directory, and the settings ' +
+          'that decide them. It changes nothing.' },
   { path: '/admin-api/malware-scanning', group: 'Management API',
     name: 'Malware scanning',
     specs: ['openapi'],

@@ -45,6 +45,8 @@ const { SignedXml } = require('xml-crypto');
 const { DOMParser } = require('@xmldom/xmldom');
 const forge = require('node-forge');
 const nodeCrypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 
 // This file's own logger, for the Entering/Leaving lines and the handled
 // exceptions the code style asks for. Its level is LOG_LEVEL, which is also
@@ -273,7 +275,8 @@ module.exports = {
                                                certPem: keys.certPem });
     t.check(!absent.ok && !absent.present, 'an element that is not in the ' +
                                            'document is refused');
-    t.check(/no <LogoutRequest> at all/.test(absent.why || ''),
+    t.check(/no <LogoutRequest> at all|root element is not a <LogoutRequest>/
+              .test(absent.why || ''),
             '  and says the element is absent rather than that it is unsigned',
             absent.why);
 
@@ -305,8 +308,12 @@ module.exports = {
     const outer = crypto.verifyXmlSignature(bothSigned,
                                             { element: 'Response',
                                               certPem: keys.certPem });
+    // `nested: true`: the assertion is not the document's root, and since
+    // 2026-11-30 only the root is verified unless a nested element is asked
+    // for (section D2).
     const inner = crypto.verifyXmlSignature(bothSigned,
                                             { element: 'Assertion',
+                                              nested: true,
                                               certPem: keys.certPem });
     t.check(outer.ok, 'the RESPONSE signature verifies', outer.why);
     t.equal(outer.referenceUri, '#_outer', '  and it is the one referencing ' +
@@ -355,6 +362,79 @@ module.exports = {
     t.check(/references "#_inner"/.test(wrapVerdict.why || ''),
             '  and the refusal names what it referenced instead',
             wrapVerdict.why);
+
+    // -----------------------------------------------------------------------
+    t.log.info('D2. THE ELEMENT VERIFIED IS THE ELEMENT READ (ASVS 5.0.0 ' +
+               '1.5.3, 2026-11-30)');
+    // -----------------------------------------------------------------------
+    // "The first signed element of that name anywhere" let a caller verify one
+    // assertion and read another. By default only the ROOT is a candidate now,
+    // and a caller verifying a nested element hands in the node it reads.
+    const signedOne = crypto.signXml(
+      '<saml:Assertion xmlns:saml="' + NS_SAML2 + '" ID="_good">' +
+      '<saml:Issuer>sts</saml:Issuer><saml:Subject><saml:NameID>alice' +
+      '</saml:NameID></saml:Subject></saml:Assertion>',
+      { privateKeyPem: keys.privateKeyPem, certPem: keys.certPem,
+        placement: crypto.PLACEMENT.AFTER_ISSUER })
+      .replace(/^<\?xml[^>]*\?>/, '');
+
+    const nestedDefault = crypto.verifyXmlSignature(bothSigned,
+      { element: 'Assertion', certPem: keys.certPem });
+    t.check(!nestedDefault.ok && !nestedDefault.present,
+            'a signed assertion that is NOT the root does not satisfy a ' +
+            'verification of the document by default',
+            nestedDefault.why);
+
+    // An unsigned root <Assertion> wrapping a genuinely signed one (in
+    // <Advice>, where SAML allows one): the root is what every reader reads.
+    const wrappedRoot = '<saml:Assertion xmlns:saml="' + NS_SAML2 + '" ' +
+      'ID="_evil"><saml:Issuer>sts</saml:Issuer><saml:Subject><saml:NameID>' +
+      'mallory</saml:NameID></saml:Subject><saml:Advice>' + signedOne +
+      '</saml:Advice></saml:Assertion>';
+    const rootVerdict = crypto.verifyXmlSignature(wrappedRoot,
+      { element: 'Assertion', certPem: keys.certPem });
+    t.check(!rootVerdict.ok,
+            'AN UNSIGNED ROOT ASSERTION WRAPPING A SIGNED ONE IS REFUSED',
+            rootVerdict.why);
+    const oldSearch = crypto.verifyXmlSignature(wrappedRoot,
+      { element: 'Assertion', nested: true, certPem: keys.certPem });
+    t.check(oldSearch.ok, '  (the old search, still reachable as nested: ' +
+            'true, would have answered yes — which is the defect)',
+            oldSearch.why);
+
+    // An unsigned assertion AHEAD of a signed one inside a Response: the
+    // reader takes the first child, so that child must be what verifies.
+    const twoInResponse = '<samlp:Response xmlns:samlp="urn:oasis:names:tc:' +
+      'SAML:2.0:protocol" ID="_r"><saml:Assertion xmlns:saml="' + NS_SAML2 +
+      '" ID="_evil2"><saml:Subject><saml:NameID>mallory</saml:NameID>' +
+      '</saml:Subject></saml:Assertion>' + signedOne + '</samlp:Response>';
+    const parsed = new DOMParser()
+      .parseFromString(twoInResponse, 'text/xml');
+    const kids = [];
+    for (let i = 0; i < parsed.documentElement.childNodes.length; i++) {
+      if (parsed.documentElement.childNodes[i].nodeType === 1) {
+        kids.push(parsed.documentElement.childNodes[i]);
+      }
+    }
+    const firstChild = crypto.verifyXmlElementSignature(kids[0],
+      { certPem: keys.certPem });
+    t.check(!firstChild.ok,
+            'THE UNSIGNED FIRST ASSERTION, VERIFIED AS ITSELF, IS REFUSED',
+            firstChild.why);
+    const secondChild = crypto.verifyXmlElementSignature(kids[1],
+      { certPem: keys.certPem });
+    t.check(secondChild.ok,
+            'the signed second assertion, verified as itself and with the ' +
+            'Response\'s namespaces in scope, verifies', secondChild.why);
+
+    // A comment inside the NameID: exclusive c14n drops it from what was
+    // signed, so a reader of the DOM's text sees what was signed.
+    const commented = signedOne.replace('alice</saml:NameID>',
+                                        'alice<!-- x --></saml:NameID>');
+    t.check(crypto.verifyXmlSignature(commented,
+      { element: 'Assertion', certPem: keys.certPem }).ok,
+      'a comment inside the NameID does not break the signature, so a ' +
+      'reader must read the DOM text, never the raw characters');
 
     // -----------------------------------------------------------------------
     t.log.info('E. XML encryption round-trips over every algorithm offered');
@@ -567,20 +647,53 @@ module.exports = {
                             'algorithm list');
 
     // -----------------------------------------------------------------------
-    t.log.info('I. constant-time comparison, including the length case that ' +
-               'throws');
+    t.log.info('I. constant-time comparison, including unequal lengths');
     // -----------------------------------------------------------------------
     t.check(crypto.constantTimeEquals('s3cret', 's3cret'),
             'equal secrets match');
     t.check(!crypto.constantTimeEquals('s3cret', 's3cres'), 'unequal secrets ' +
         'of one length do not');
-    // `crypto.timingSafeEqual()` THROWS on different lengths, which is the trap
-    // both previous copies had to write a guard around — and the reason there
-    // were two copies at all.
+    // Unequal lengths used to return before timingSafeEqual. The compare
+    // now always runs, and a length difference still answers false.
     t.check(!crypto.constantTimeEquals('short', 'a much longer secret'),
             'and different lengths ANSWER FALSE rather than throwing');
     t.check(!crypto.constantTimeEquals(undefined, 'x'), 'a missing secret ' +
                                                         'answers false');
+    // HMAC-then-compare since 2026-11-30 (ASVS 5.0.0 11.2.4): the compare
+    // is two 32-byte digests, and the contract is still "the same bytes,
+    // length included".
+    t.check(crypto.constantTimeEquals('', ''), 'two empty values match');
+    t.check(!crypto.constantTimeEquals('', 'a') &&
+            !crypto.constantTimeEquals('a', ''),
+            'an empty value does not match a non-empty one, either way');
+    t.check(!crypto.constantTimeEquals('abc', 'abc\u0000'),
+            'a value and itself with a NUL appended do not match ' +
+            '(no zero padding)');
+    t.check(!crypto.constantTimeEquals('abcd', 'abc'),
+            'a prefix does not match');
+    t.check(crypto.bytesEqualConstantTime(Buffer.from([1, 2, 3]),
+                                          new Uint8Array([1, 2, 3])),
+            'equal bytes match, Buffer against typed array');
+    t.check(!crypto.bytesEqualConstantTime(Buffer.from([1, 2, 3]),
+                                           Buffer.from([1, 2, 4])) &&
+            !crypto.bytesEqualConstantTime(Buffer.from([1, 2]),
+                                           Buffer.from([1, 2, 0])) &&
+            !crypto.bytesEqualConstantTime(Buffer.alloc(0),
+                                           Buffer.from([0])),
+            'unequal bytes, a trailing zero and an empty buffer do not');
+    t.check(crypto.bytesEqualConstantTime(Buffer.alloc(0), Buffer.alloc(0)),
+            'two empty byte strings match');
+    const cryptoSource = fs.readFileSync(
+      path.join(__dirname, '..', 'common', 'crypto.js'), 'utf8');
+    const compareBody = (/function paddedTimingSafeEqual\([\s\S]*?\n\}/
+      .exec(cryptoSource) || [''])[0];
+    t.check(/createHmac\('sha256', PROCESS_COMPARE_KEY\)/.test(compareBody) &&
+            !/Buffer\.alloc\(/.test(compareBody) &&
+            /PROCESS_COMPARE_KEY = nodeCrypto\.randomBytes\(32\)/
+              .test(cryptoSource) &&
+            crypto.PROCESS_COMPARE_KEY === undefined,
+            'the compare HMACs each side under a per-process random key ' +
+            'that is not exported, and pads nothing');
     log.debug("Leaving run().");
   }
 };

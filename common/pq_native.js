@@ -40,16 +40,37 @@
 // against @noble/post-quantum before that library left the signing path:
 // from the same 32-byte ML-DSA seed, 64-byte ML-KEM seed (d || z) or
 // SLH-DSA secret key, OpenSSL derives the same public key, and each
-// verifies the other's signatures. `secretKey` is the EXPANDED key for
-// ML-DSA (FIPS 204's sk) and ML-KEM (FIPS 203's dk), exactly as noble
-// returned it, and SLH-DSA's own secret key; the seeds stay the stored
-// form (RFC 9964 section 3.2, pqc-kem section 8), expanded on each use.
+// verifies the other's signatures. The seeds are the stored form (RFC
+// 9964 section 3.2, pqc-kem section 8), and since 2026-11-30 `secretKey`
+// from `keygen()` IS the seed for ML-DSA and ML-KEM (below), where it was
+// the expanded key noble returned; `sign()` and `decapsulate()` take
+// either, so a key stored expanded keeps working. SLH-DSA's `secretKey` is
+// its own secret key, as it always was. `lengths.secretKey` is what
+// `keygen()` answers (the seed's 32 or 64 octets); the FIPS expanded size
+// is `lengths.expandedSecretKey`.
 //
-// Node 24.22.1's OpenSSL exports an ML-DSA or ML-KEM private key as the
-// seed alone. `expandedFrom()` turns that seed back into the expanded
-// key with @noble/post-quantum 0.4.1's `keygen` — the same bytes the
-// older "both" and expanded exports carried. Nothing else here calls
-// that library. Signing stays hedged OpenSSL.
+// **EVERY OPERATION ON A PRIVATE KEY IS OPENSSL'S (ASVS 5.0.0 11.2.4,
+// 2026-11-30).** Key generation from a seed, signing and decapsulation
+// import the seed (ML-DSA as a seed-only PKCS#8, ML-KEM as `raw-seed`) or
+// a stored expanded key (PKCS#8 tag 0x04) into OpenSSL, which does the
+// lattice arithmetic in C. `keygen(seed)` answers the SEED as `secretKey`
+// since then, where it answered the FIPS expanded key: node 24.22.1's
+// OpenSSL exports an ML-DSA or ML-KEM private key as the seed alone and
+// has no call for the expanded form, and the expansion this module made
+// with @noble/post-quantum to fill that member was JavaScript arithmetic
+// on the secret. Every `sign()` and `decapsulate()` here takes either
+// form, so a key stored expanded keeps working, and every caller in the
+// service passes the seed.
+//
+// **ONE OPERATION IS STILL @noble/post-quantum, AND THE SERVICE NEVER
+// REACHES IT**: `expandSecretKey()`, the FIPS 204 / FIPS 203 expanded key
+// from a seed, for a document whose FORMAT is the expanded key — the
+// `expandedKey` and `both` arms of an RFC 9881 / RFC 9935 PKCS#8
+// (`pqc_x509.js`'s `encodePkcs8()` with a `form` no service caller names)
+// and a composite ML-KEM private key in the draft layout `pqc.js`'s
+// `COMPOSITE_KEMS` keeps (generated only by tests). OpenSSL holds that key
+// and node cannot export it. Nothing that signs, verifies, encapsulates or
+// decapsulates calls it.
 //
 // THREE THINGS NOBLE HAD AND THIS DOES NOT, each refused loudly rather than
 // approximated:
@@ -66,7 +87,7 @@
 //      signs the pure variants only. Nothing in the service asks for them.
 //
 // A LEAF: it requires node's crypto, bunyan, config and
-// `@noble/post-quantum` (seed expansion only), and nothing of this
+// `@noble/post-quantum` (`expandSecretKey()` only), and nothing of this
 // service, because `crypto.js` and the PKI modules all reach it.
 // ---------------------------------------------------------------------------
 
@@ -77,12 +98,12 @@
 const nodeCrypto = /** @type {any} */ (require('crypto'));
 const bunyan = require('bunyan');
 const config = require('./config');
-// @noble/post-quantum 0.4.1, and only to EXPAND a seed. Node 24.22.1's
-// OpenSSL exports an ML-DSA or ML-KEM private key as the seed alone;
-// keygen below turns that seed back into the FIPS expanded key this
-// module has always returned. Signing, verification, encapsulation and
-// decapsulation stay on OpenSSL. The library's own @noble/hashes 1.8.0
-// stays nested under it; the service's @noble/hashes stays 1.4.0.
+// @noble/post-quantum 0.4.1, for `expandSecretKey()` and nothing else: a
+// FIPS expanded key for a document whose format is one, which node cannot
+// export (see the header). No service path calls it. Key generation,
+// signing, verification, encapsulation and decapsulation are OpenSSL's.
+// The library's own @noble/hashes 1.8.0 stays nested under it; the
+// service's @noble/hashes stays 1.4.0.
 const nobleDsa = require('@noble/post-quantum/ml-dsa.js');
 const nobleKem = require('@noble/post-quantum/ml-kem.js');
 
@@ -105,9 +126,9 @@ if (logLevelProblem) {
 
 // ---------------------------------------------------------------------------
 // DER, just enough of it. A PKCS#8 PrivateKeyInfo is built around the key
-// bytes, because OpenSSL reads an EXPANDED ML-DSA or ML-KEM private key only
-// through PKCS#8 (node's `raw-private` form refuses them), and one is parsed
-// back to find the expanded key inside a PKCS#8 that OpenSSL exported.
+// bytes, because OpenSSL reads an EXPANDED ML-DSA or ML-KEM private key, and
+// an ML-DSA seed, only through PKCS#8 (node's `raw-private` form refuses
+// them).
 // ---------------------------------------------------------------------------
 function derLength(n) {
   log.debug('Entering derLength().');
@@ -133,29 +154,6 @@ function der(tag, contents) {
   const body = Buffer.from(contents);
   log.debug('Leaving der().');
   return Buffer.concat([Buffer.from([tag]), derLength(body.length), body]);
-}
-
-// Reads one TLV at `at` and returns its tag, where its contents start and
-// where it ends.
-function derRead(buf, at) {
-  log.debug('Entering derRead().');
-  const tag = buf[at];
-  let len = buf[at + 1];
-  let start = at + 2;
-  if (len & 0x80) {
-    const octets = len & 0x7f;
-    len = 0;
-    for (let i = 0; i < octets; i++) {
-      len = (len * 256) + buf[start + i];
-    }
-    start += octets;
-  }
-  if (start + len > buf.length) {
-    log.debug('Leaving derRead(). Truncated.');
-    throw new Error('pq_native: a DER element runs past its buffer');
-  }
-  log.debug('Leaving derRead().');
-  return { tag: tag, start: start, end: start + len };
 }
 
 // ---------------------------------------------------------------------------
@@ -214,20 +212,6 @@ const ML_KEM = {
                    publicKey: 1568, secretKey: 3168, cipherText: 1568 }
 };
 
-// The same parameter sets, as @noble/post-quantum 0.4.1 names them.
-// expandSeed() is their only caller.
-const NOBLE_DSA = {
-  'ML-DSA-44': nobleDsa.ml_dsa44,
-  'ML-DSA-65': nobleDsa.ml_dsa65,
-  'ML-DSA-87': nobleDsa.ml_dsa87
-};
-
-const NOBLE_KEM = {
-  'ML-KEM-512': nobleKem.ml_kem512,
-  'ML-KEM-768': nobleKem.ml_kem768,
-  'ML-KEM-1024': nobleKem.ml_kem1024
-};
-
 function bytes(value) {
   log.debug('Entering bytes().');
   if (value == null) {
@@ -260,113 +244,48 @@ function pkcs8(oidHex, inner) {
                                        type: 'pkcs8' });
 }
 
-// Which ML-DSA or ML-KEM set a PKCS#8 AlgorithmIdentifier names, and the
-// noble implementation that expands its seed.
-function parameterOf(algId) {
-  log.debug('Entering parameterOf().');
-  const hex = Buffer.from(algId).toString('hex');
-  const families = [
-    { seed: 32, table: ML_DSA, noble: NOBLE_DSA },
-    { seed: 64, table: ML_KEM, noble: NOBLE_KEM }
-  ];
-  for (let f = 0; f < families.length; f++) {
-    const family = families[f];
-    const names = Object.keys(family.table);
-    for (let i = 0; i < names.length; i++) {
-      const name = names[i];
-      if (hex.indexOf(family.table[name].oid) >= 0) {
-        log.debug('Leaving parameterOf(). ' + name);
-        return { name: name, set: family.table[name],
-                 seed: family.seed, impl: family.noble[name] };
-      }
-    }
-  }
-  log.debug('Leaving parameterOf(). None.');
-  return null;
-}
+// The same parameter sets, as @noble/post-quantum 0.4.1 names them, for
+// expandSecretKey() alone.
+const NOBLE = {
+  'ML-DSA-44': { impl: nobleDsa.ml_dsa44, seed: 32,
+                 set: ML_DSA['ML-DSA-44'] },
+  'ML-DSA-65': { impl: nobleDsa.ml_dsa65, seed: 32,
+                 set: ML_DSA['ML-DSA-65'] },
+  'ML-DSA-87': { impl: nobleDsa.ml_dsa87, seed: 32,
+                 set: ML_DSA['ML-DSA-87'] },
+  'ML-KEM-512': { impl: nobleKem.ml_kem512, seed: 64,
+                  set: ML_KEM['ML-KEM-512'] },
+  'ML-KEM-768': { impl: nobleKem.ml_kem768, seed: 64,
+                  set: ML_KEM['ML-KEM-768'] },
+  'ML-KEM-1024': { impl: nobleKem.ml_kem1024, seed: 64,
+                   set: ML_KEM['ML-KEM-1024'] }
+};
 
-// A seed-only export (context tag 0x80) expanded to the FIPS secret key.
-// The seed is copied first: noble's keygen wipes the buffer it is handed.
-function expandSeed(info, algId, choice) {
-  log.debug('Entering expandSeed().');
-  const found = parameterOf(info.subarray(algId.start, algId.end));
-  if (!found || !found.impl) {
-    log.debug('Leaving expandSeed(). Unknown algorithm.');
-    throw new Error('pq_native: a seed-only PKCS#8 names no ML-DSA or ' +
-                    'ML-KEM set this module expands');
+// THE ONE CALL OF @noble/post-quantum, AND NO SERVICE PATH MAKES IT. The
+// FIPS 204 sk or FIPS 203 dk a seed defines, for a document whose format
+// is that key (the header names the two). Node 24.22.1's OpenSSL exports
+// these keys as the seed alone and has no call for the expanded form, so
+// this is JavaScript arithmetic on the secret; it is kept for those
+// formats and never used to sign or decapsulate. The seed is copied
+// first: noble's keygen wipes the buffer it is handed.
+function expandSecretKey(name, seed) {
+  log.debug('Entering expandSecretKey(). ' + name);
+  const found = NOBLE[name];
+  const s = Buffer.from(bytes(seed));
+  if (s.length !== found.seed) {
+    log.debug('Leaving expandSecretKey(). Wrong seed size.');
+    throw new Error('an ' + name + ' seed is ' + found.seed +
+                    ' octets; this one is ' + s.length);
   }
-  const seed = Buffer.from(info.subarray(choice.start, choice.end));
-  if (seed.length !== found.seed) {
-    log.debug('Leaving expandSeed(). Wrong seed size.');
-    throw new Error('pq_native: a ' + found.name + ' seed is ' +
-                    found.seed + ' octets; OpenSSL exported ' +
-                    seed.length);
-  }
-  let expanded;
-  try {
-    expanded = found.impl.keygen(new Uint8Array(seed)).secretKey;
-  } catch (e) {
-    // The seed is already checked. A throw here is noble refusing it,
-    // and the caller needs the set's name beside noble's own sentence.
-    log.debug('Caught in expandSeed(): ' + ((e && e.message) || e));
-    log.debug('Leaving expandSeed().');
-    throw new Error('pq_native: expanding a ' + found.name +
-                    ' seed failed: ' + ((e && e.message) || e));
-  }
+  const expanded = found.impl.keygen(new Uint8Array(s)).secretKey;
   if (!expanded || expanded.length !== found.set.secretKey) {
-    log.debug('Leaving expandSeed(). Wrong expanded size.');
-    throw new Error('pq_native: expanding a ' + found.name +
-                    ' seed produced ' +
-                    (expanded ? expanded.length : 0) +
-                    ' octets, not ' + found.set.secretKey);
+    log.debug('Leaving expandSecretKey(). Wrong expanded size.');
+    throw new Error('expanding an ' + name + ' seed produced ' +
+                    (expanded ? expanded.length : 0) + ' octets, not ' +
+                    found.set.secretKey);
   }
-  log.debug('Leaving expandSeed().');
-  return Buffer.from(expanded);
-}
-
-// The expanded key out of an OpenSSL-exported PKCS#8. The privateKey
-// OCTET STRING holds one of the three CHOICE forms the LAMPS drafts
-// define:
-//
-//   * tag 0x04 — an expanded key, read as it stands;
-//   * tag 0x30 — the "both" form OpenSSL 3.5.6 wrote, SEQUENCE { seed
-//     OCTET STRING, expandedKey OCTET STRING }, and the expanded key is
-//     the second element;
-//   * tag 0x80 — a seed only. Node 24.22.1 (OpenSSL 3.5.9, nodejs PR
-//     62178) sets ml-dsa.output_formats and ml-kem.output_formats to
-//     seed-only,priv-only in InitCryptoOnce, and OPENSSL_CONF cannot
-//     put the expanded key back. Node keeps no API for the expanded
-//     form it still holds. expandSeed() derives it with
-//     @noble/post-quantum 0.4.1's keygen, the same bytes the older
-//     export carried. sign() and decapsulate() import that expanded
-//     key as PKCS#8 tag 0x04, which node still accepts.
-function expandedFrom(keyObject) {
-  log.debug('Entering expandedFrom().');
-  const info = keyObject.export({ format: 'der', type: 'pkcs8' });
-  const top = derRead(info, 0);
-  const version = derRead(info, top.start);
-  const algId = derRead(info, version.end);
-  const privateKey = derRead(info, algId.end);
-  const choice = derRead(info, privateKey.start);
-  if (choice.tag === 0x04) {
-    log.debug('Leaving expandedFrom(). Expanded form.');
-    return info.subarray(choice.start, choice.end);
-  }
-  if (choice.tag === 0x30) {
-    const seed = derRead(info, choice.start);
-    const expanded = derRead(info, seed.end);
-    log.debug('Leaving expandedFrom(). Both form.');
-    return info.subarray(expanded.start, expanded.end);
-  }
-  if (choice.tag === 0x80) {
-    const expanded = expandSeed(info, algId, choice);
-    log.debug('Leaving expandedFrom(). Seed expanded.');
-    return expanded;
-  }
-  log.debug('Leaving expandedFrom(). Unrecognised form.');
-  throw new Error('pq_native: OpenSSL exported this key in a form with ' +
-                  'no expanded key to read (tag 0x' +
-                  choice.tag.toString(16) + ')');
+  log.debug('Leaving expandSecretKey().');
+  return out(expanded);
 }
 
 function signOptions(key, ctx) {
@@ -428,25 +347,30 @@ function mlDsa(name) {
     return nodeCrypto.createPublicKey({ key: bytes(publicKey),
       format: 'raw-public', asymmetricKeyType: set.node });
   };
-  const pairOf = function (privateKey) {
-    log.debug('Entering ' + name + ' pairOf().');
-    const pub = nodeCrypto.createPublicKey(privateKey)
-      .export({ format: 'raw-public' });
-    log.debug('Leaving ' + name + ' pairOf().');
-    return { publicKey: out(pub), secretKey: out(expandedFrom(privateKey)) };
-  };
   return {
     name: name,
-    lengths: { publicKey: set.publicKey, secretKey: set.secretKey,
+    // `secretKey` is what keygen() answers, the seed; the FIPS 204 sk is
+    // `expandedSecretKey`, which sign() also takes.
+    lengths: { publicKey: set.publicKey, secretKey: 32,
+               expandedSecretKey: set.secretKey,
                signature: set.signature, seed: 32 },
     // With a seed, FIPS 204 KeyGen_internal from it; without, a fresh seed.
+    // OpenSSL derives the public key; `secretKey` is the seed (the header
+    // says why), which sign() takes.
     keygen: function (seed) {
       log.debug('Entering ' + name + ' keygen().');
       const s = seed ? bytes(seed) : nodeCrypto.randomBytes(32);
-      const pair = pairOf(fromSeed(s));
+      const pub = nodeCrypto.createPublicKey(fromSeed(s))
+        .export({ format: 'raw-public' });
       log.debug('Leaving ' + name + ' keygen().');
-      return { publicKey: pair.publicKey, secretKey: pair.secretKey,
-               seed: out(s) };
+      return { publicKey: out(pub), secretKey: out(s), seed: out(s) };
+    },
+    // The FIPS 204 expanded key, for a format that is one. Not OpenSSL's:
+    // see expandSecretKey().
+    expandSecretKey: function (seed) {
+      log.debug('Entering ' + name + ' expandSecretKey().');
+      log.debug('Leaving ' + name + ' expandSecretKey().');
+      return expandSecretKey(name, seed);
     },
     publicFromSeed: function (seed) {
       log.debug('Entering ' + name + ' publicFromSeed().');
@@ -673,17 +597,28 @@ function mlKem(name) {
   };
   return {
     name: name,
-    lengths: { publicKey: set.publicKey, secretKey: set.secretKey,
+    // `secretKey` is what keygen() answers, the seed d || z; the FIPS 203
+    // dk is `expandedSecretKey`, which decapsulate() also takes.
+    lengths: { publicKey: set.publicKey, secretKey: 64,
+               expandedSecretKey: set.secretKey,
                cipherText: set.cipherText, sharedSecret: 32, seed: 64 },
+    // FIPS 203 KeyGen_internal from d || z, or from a fresh pair. OpenSSL
+    // derives the encapsulation key; `secretKey` is the seed (the header
+    // says why), which decapsulate() takes.
     keygen: function (seed) {
       log.debug('Entering ' + name + ' keygen().');
       const s = seed ? bytes(seed) : nodeCrypto.randomBytes(64);
-      const key = fromSeed(s);
-      const pub = nodeCrypto.createPublicKey(key)
+      const pub = nodeCrypto.createPublicKey(fromSeed(s))
         .export({ format: 'raw-public' });
       log.debug('Leaving ' + name + ' keygen().');
-      return { publicKey: out(pub), secretKey: out(expandedFrom(key)),
-               seed: out(s) };
+      return { publicKey: out(pub), secretKey: out(s), seed: out(s) };
+    },
+    // The FIPS 203 expanded dk, for a format that is one. Not OpenSSL's:
+    // see expandSecretKey().
+    expandSecretKey: function (seed) {
+      log.debug('Entering ' + name + ' expandSecretKey().');
+      log.debug('Leaving ' + name + ' expandSecretKey().');
+      return expandSecretKey(name, seed);
     },
     publicFromSeed: function (seed) {
       log.debug('Entering ' + name + ' publicFromSeed().');

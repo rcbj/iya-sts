@@ -30,7 +30,7 @@ configuration → **Mail** (`/admin/mail`) shows and edits them.
 
 | `mail.transport` | What it is | Needs |
 |---|---|---|
-| `default` | Development: the **capture** transport. Product: **off**. | nothing |
+| `default` | Development: the **capture** transport. Product: **the transport you configured**, and **off** when none is, or more than one is ([below](#default-in-product-mode)). | nothing |
 | `capture` | Keeps each message, body included, and shows it on Monitoring → **Mail outbox**. Sends nothing. **Refused in product mode.** | development mode |
 | `smtp` | A relay you run, the Google Workspace SMTP relay, or the Amazon SES SMTP interface | `mail.smtpHost` (or a preset) |
 | `ses` | Amazon SES v2 | the `@aws-sdk/client-sesv2` package |
@@ -45,10 +45,65 @@ with the ones you use:
 docker build --build-arg STS_CLOUD_SDKS="@aws-sdk/client-sesv2" -t iya-sts .
 ```
 
-**In product mode a configured transport that cannot be built stops the
-service** (`STS-MAIL-0002`). The causes are a missing SDK, an unreadable secret
-and a half-configured option. The check runs at startup, so a broken transport
-is found then rather than by a person who never receives their reset link.
+### `default` in product mode
+
+In product mode `default` sends through **the one transport whose settings
+you configured**, so configuring a relay is enough: you do not also have to
+name it in `mail.transport`. A transport counts as configured by the settings
+it cannot work without, set away from their defaults:
+
+| Transport | Configured by |
+|---|---|
+| `smtp` | `mail.smtpHost`, or a `mail.smtpPreset` other than `custom` |
+| `ses` | `mail.sesRegion` (unless `mail.smtpPreset` is `aws-ses-smtp`, which reads the region for the SMTP interface instead), or `mail.sesConfigurationSet` |
+| `acs` | `mail.acsEndpoint`, or a `mail.acsConnectionStringProvider` other than `none` |
+| `gmail` | a `mail.gmailKeyProvider` other than `none` |
+
+Nothing else is read: not `mail.from`, not the DKIM settings, and not the
+environment (`AWS_REGION` is set on every ECS task). With none of them set,
+`default` is **off**, as it always was in product.
+
+A preset is enough on its own: `mail.smtpPreset=google-workspace-relay` with
+nothing else configures the Google Workspace relay, and **mail is really
+sent** if that relay accepts this host's address through the Workspace IP
+allowlist. Set `mail.transport=off` if a preset is there for later.
+
+**When more than one transport is configured, `default` is off** and the log
+says which (`STS-MAIL-0248`, once for the cluster where the store is shared,
+and again if a transport is named and then `default` comes back with the same
+candidates). It does not pick one: an order you never chose
+would decide which provider carries your password reset links, and the
+half-configured one is as likely as the one you meant. Name the one to use in
+`mail.transport`.
+
+Server configuration → **Mail** says which transport is in force and why: the
+settings that configured it, that nothing is configured, or the transports
+that are. `GET /admin-api/mail` answers the same in `resolved`.
+
+### When a transport cannot be built
+
+**In product mode a transport you NAMED in `mail.transport` that cannot be
+built stops the service** (`STS-MAIL-0002`). The causes are a missing SDK, an
+unreadable secret and a half-configured option. The check runs at startup, so a
+broken transport is found then rather than by a person who never receives their
+reset link.
+
+**A transport `default` found configured that cannot be built does not stop
+the service.** Until 1.2.0, `default` was off in product whatever was
+configured, so a service with half a relay configured started and sent nothing;
+stopping it now would turn an upgrade into an outage for mail nobody switched
+on. Instead it is logged at every start (`STS-MAIL-0249`), Server configuration
+→ Mail shows the build problem, and each message is kept as a **dead letter**
+on Monitoring → Mail outbox, where it can be retried once the settings are
+right. Nothing is dropped unrecorded. Name the transport in `mail.transport` if
+you want a broken one to stop the start.
+
+**While it cannot be built, nothing that mails is offered.** Forgot password,
+address and sign-in-name verification, the emailed factor, post-login
+reminders and the security notices all ask whether mail can be sent, and the
+answer is no while a build of those settings has failed. They come back on
+their own once it builds: the build is tried again a minute after a failure,
+when they are next asked, and at once when a mail setting changes.
 
 ### Development captures
 
@@ -368,6 +423,12 @@ is told when any of these of theirs is added or removed:
 - a certificate, including a smart card's
 - a certificate sign-in binding (`stsCertificateBinding`, `stsPivCardUuid`)
 - an S/MIME certificate or an OpenPGP key
+- the person's username, when the entry is renamed (an LDAP modify DN, or a
+  `uid` replaced or removed). The line names the old and the new name, and
+  the message goes to the address the entry holds after the rename.
+- the person's other sign-in names (`stsPseudonym`), added or removed by an
+  administrator (`POST /admin-api/users/set-pseudonyms`) or on the portal.
+  The line does not name them.
 
 The message names the kind and its label, never anything secret. It says
 when the change was made and whether the person did it (on the portal or at
@@ -389,12 +450,24 @@ configured.
 **An unusual sign-in, and a run of refused passwords** (#2162), are security
 notices too, `mail.signInAlerts`. A sign-in that succeeds looking unusual is
 told with when, roughly where, with what and how, and a link to the person's
-recent sign-ins. Unusual means a new device, a new country, an anonymising
-network, refused passwords just before, or a risk level at or above
-`mail.signInAlertLevel`. As many refused passwords as the sign-in limit allows
-are told whether or not anybody signs in. Each kind is told at most once in
-`mail.signInAlertWindowS`. See
+recent sign-ins. A new country or a Tor exit is told at any risk level. A new
+device, another anonymising network, refused passwords just before, or an
+unusual risk is told when the sign-in reaches `mail.signInAlertLevel`. As many
+refused passwords as the sign-in limit allows are told whether or not anybody
+signs in. Each kind is told at most once in `mail.signInAlertWindowS`. See
 [Risk scoring](risk-scoring.md#the-person-is-told-of-an-unusual-sign-in).
+
+**A refused second factor** is a security notice too, under the same switch.
+When a sign-in gets past its first factor and its second is refused (a wrong
+one-time code or recovery code, a passkey that did not verify, a wrong
+password after a wallet, a wrong emailed code or link, or a wallet holding
+somebody else's credential), the person is told when and which factor, and
+advised to secure what they use for the first step (their password, where that
+was it). At most one such message goes in `mail.secondFactorAlertWindowS` (an
+hour by default, per realm), however many are refused, so somebody who knows
+the password cannot fill the mailbox. The sign-in's answer is the same whether
+a message was sent or not. In development mode, where the first factor is not
+checked, nothing is sent: anybody could otherwise alarm anybody.
 
 **A credential that expires soon** (#2247) is a security notice too,
 `mail.expiryReminders` (on by default, per realm). A person is reminded

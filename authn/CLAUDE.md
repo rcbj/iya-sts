@@ -1543,6 +1543,31 @@ reason token and the error code. The password stays off the row.
 accepted, is a different act and is not written again here.
 `common/CLAUDE.md` (3c) argues the line; the application's tab reads it.
 
+**A SECOND FACTOR REFUSED AFTER A FIRST ONE WAS ACCEPTED IS TOLD TO THE
+PERSON** (ASVS 5.0.0 6.3.5, rcbj 2026-11-30: "notify on a failed second
+factor"). `noteSecondFactorRefused(step, method)` is called where each door
+refuses the factor itself: `finishTotp()` (a one-time code, HOTP and YubiKey
+OTP included), `finishBackupCode()`, `finishWebauthn()` for an ASSERTION
+(a failed registration proves nothing about who holds the first factor),
+`mfaPasswordAct()`, `finishWithWallet()`'s other-person refusal, and
+`email_factor.ts`'s `countWrong()`. Never for a rate limit or an expired
+step, and never for a first factor: a passwordless step, an emailed FIRST
+factor (`primary`) and a decoy are left out by the function itself, and so
+is EVERY refusal in development (`mode.verifiesCredentials()` false): no
+first factor was checked there, so anybody typing a name could otherwise
+mail its owner that somebody may know their password. The advice names the
+password only where the step's first factor was one (`firstAmrOf()` holds
+`pwd`; a wallet, a certificate or a federated first step gets the neutral
+sentence). It requires `common/mail_uses.ts` lazily, as `offersPasswordReset()` does, and
+never throws (`STS-MAIL-0031` where the use does). **The bound is the mail
+outbox's**: at most one message per person in
+`mail.secondFactorAlertWindowS` (an hour, per realm), whatever the factor
+and whichever node, so a person who knows the password cannot fill its
+owner's mailbox; and it is sent only where `mail.signInAlerts`, security
+notices and a transport are, so with mail off (product's default) nothing
+changes. The refusal the requester gets is the one it got before.
+`tests/second_factor_alert_mail.js`.
+
 **`startSession()` writes the authentication's row, and a door that already
 wrote it says `recorded: true`** (rcbj, 2026-11-16). A WS-Trust UsernameToken
 is recorded by `WsTrust.authenticate()` as WS-Trust and its method, and its
@@ -3800,6 +3825,92 @@ ceremony — and its first run found that `finishWebauthn()` read
 refusal AND the older one beside it (`STS-AUTHN-0024`, product enrolling for
 somebody who does not exist) had always answered 500. It falls back to the
 `why` now.
+
+### The refusal no longer says so: the decoy step (ASVS 5.0.0 6.3.8, 2026-11-30)
+
+**rcbj approved the design.** The refusal before any ceremony told a
+stranger which names hold a passkey, since a holder got the assertion. The
+takeover protection is unchanged — nothing is enrolled there in product —
+but what the browser sees is now an ASSERTION for every name:
+
+* **`beginDecoyPasskeyStep()`** mints, for a name holding no passkey (or
+  nobody's), a passwordless step like a holder's, `decoy: true`, after the
+  same directory reads (their answers dropped); `STS-AUTHN-0206` is logged.
+  The holder's risk assessment and issuance policy are not asked for it.
+  **WHAT THE STEP STILL TELLS APART**, and it is the ANSWER, not only the
+  time: a holder refused before the ceremony (disabled, a second factor
+  required, no post-quantum or `phrh` key); a holder's sign-in that risk
+  refuses or steps up, the issuance policy refuses (a role), or a demand
+  for a security key reroutes, where a decoy goes to the ceremony; and,
+  with `aggregateDevices` off, a holder of two or more passkeys is shown a
+  choice naming them where a decoy lists one id.
+* **`decoyPasskeys()`** gives the step's `allowCredentials`: one, or two in
+  one name of four (always one where `aggregateDevices` is off, since two
+  would be a choice by name), each 16, 20, 32 or 64 bytes, from
+  `keystore.keyedDigest('passkey-decoy', realm \n name \n …)` — the
+  never-rotated blind-index key, so the list is stable for the name — or,
+  with no digest key, an HMAC through `common/crypto.js` under a key the
+  process drew. `webauthnFacts()` draws them and never refuses a decoy on
+  post-quantum or `phrh` grounds.
+* **`mfaWebauthnAct()` refuses whatever comes back**: a declined ceremony
+  as a holder's is refused (`webauthnError`, code `0206` instead of
+  `0022`), an assertion with `genericPasskeyRefusal()`, code `0206`.
+* **A holder's assertion that does not verify gets that same sentence**
+  (`passkeyFailureIsGeneric()`: the named passwordless step in product) —
+  a credential that is not theirs, a refused user handle, a failed
+  signature; the real check goes to the log, the ceremony row and the code.
+  A failure after a verified signature (counter, attestation rules) still
+  names itself: a decoy cannot reach it.
+* **A passwordless assertion's options name only the name typed** (no
+  display name off the entry) and exclude nothing, so a holder's options
+  and a decoy's have the same members.
+* **The screen** leads with the usernameless *Sign in with a passkey*, a
+  form of its own above the main one (Enter in the username field is still
+  Sign In), and draws `authn.login.noPasskeyUsePassword` under the
+  passwordless box in product.
+
+**AND A ONE-TIME CODE NEVER FOLLOWS A PASSWORDLESS STEP.** The step used
+to carry `alternate`, `email` and `backup` like a second-factor step, so a
+holder who also held an app was offered *use a code instead* — whose
+finisher builds `amr` on a `pwd` nobody typed, a sign-in on the code alone —
+and the links told a stranger what else the person held. `alternate` and
+`email` are not minted for a passwordless step in any mode, and
+`stepProblem()` and `codeStepOf()` refuse the `totp` page and act for one
+(`STS-AUTHN-0638`).
+
+**NOTHING ELSE ANSWERS A PASSWORDLESS STEP DIFFERENTLY (the merger's review
+of #2331).** A step in product that would draw a registration — a holder
+whose keys cannot answer it, a legacy U2F key alone — is offered decoy ids
+(`webauthnFacts()`), and a registration posted against any passwordless
+step in product is refused before a verifier runs (`mfaWebauthnAct()`,
+`0206`). A wallet never answers one, a holder's or a decoy's
+(`finishWithWallet()`, `STS-AUTHN-0640`, before anything else is asked):
+it would be the only factor, claimed as a second. `hidesPasskeyHolders()`
+in `common/mode.js` is the question the one-sentence refusal asks.
+
+**A RECOVERY CODE MAY, FOR A PERSON WITH NO PASSWORD (rcbj on #2331).**
+`backup` is `passwordlessRecoveryOffered()` on every passwordless step —
+the realm's answer only, set after `narrowStep()` (whose per-person
+narrowing a decoy could not copy) and on the decoy alike — and the
+`backup-code` page is drawn for every such step with no counts.
+`mfaBackupCodeAct()` refuses a decoy step (`0206`), a person who holds a
+password (`STS-AUTHN-0639`: they give the code after it) and a person the
+passkey policy refuses the recovery-code door, before any code is compared
+(`recoveryCodeCost()` pays a set's scrypt comparisons anyway), each with
+`genericPasskeyRefusal()`; a wrong code is refused the same way at a
+passwordless step. **The same work whatever is typed**: a refusal before
+any comparison, a malformed code and a person with no set each pay a set's
+scrypt comparisons (`recoveryCodeCost()`, a code of the right shape against
+a hash nobody holds). **Its own budget**: attempts there are counted under
+`recoveryBucketOf()`, a name of their own, so a stranger minting steps for a
+name cannot lock that person's codes after their password; the person's own
+browser goes past a full identity bucket there as at the sign-in screen
+(#1448). A right one from a person with no password is spent and
+`finishBackupCode()` starts the session on it ALONE: `amr ["otp"]`,
+`acr "1"` — no `pwd`, no `mfa`. It is still a recovery door, so #724's
+question decides the session: under `not-weaker` it is the passkey
+enrolment step. `tests/passkey_first_use_product.js` holds all of it
+(section 8 the recovery code).
 
 ## AFTER AN ACCOUNT RECOVERY, A PASSKEY FIRST (#724, 2026-10-19)
 

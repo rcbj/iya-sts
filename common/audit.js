@@ -95,6 +95,10 @@ const errorCodes = require('./error_codes');
 // WHO A REQUEST CAME FROM (2026-09-18). A LEAF (rule 3) that `helpers.js`
 // already requires, so it adds nothing to what this file loads.
 const clientAddress = require('./client_address');
+// THE ONE CRYPTO MODULE (rule 3r), for its constant-time compare of the
+// checksums below (ASVS 5.0.0 11.2.4). A LEAF that requires nothing here and
+// that `helpers.js` has already loaded, so this is a cache hit.
+const { constantTimeEquals } = require('./crypto');
 const { AsyncLocalStorage } = require('async_hooks');
 
 // ---------------------------------------------------------------------------
@@ -816,6 +820,14 @@ const ACTIONS = [
     label: 'A user was exported to an LDIF file' },
   { action: 'user.import', category: 'directory',
     label: 'A user was imported from an LDIF file' },
+  // A MASKED VALUE SHOWN ON THE CONSOLE (ASVS 5.0.0 14.2.6,
+  // `common/sensitive_values.ts`): who pressed Show, on which entry, for
+  // which attribute — never the value. Not written for the administrator's
+  // own entry, nor for anything the portal reveals: a person reading their
+  // own data is not an access to somebody else's.
+  { action: 'directory.value-revealed', category: 'directory',
+    label: 'Show was pressed on a masked value of somebody\'s entry in ' +
+           'the console' },
   // A PERSON'S HOME MOVED TO ANOTHER CELL (#98): an administrator's act, one
   // row at the cell that held them, naming the cell they went to.
   { action: 'cells.rehome', category: 'directory',
@@ -1707,6 +1719,11 @@ const ACTIONS = [
     label: 'An OpenID Provider tenant command was carried out' },
   { action: 'oauth2.grant-revoked', category: 'protocol',
     label: 'A Grant Management grant was revoked' },
+  // ASVS 5.0.0 8.3.2: one row per change, with the count of tokens revoked
+  // (oauth-oidc/authorization_revocation.ts).
+  { action: 'oauth2.authorization-change-revoked', category: 'admin',
+    label: 'Tokens carrying an authorization that was taken away were ' +
+           'revoked' },
   { action: 'oauth2.par.withdraw', category: 'admin',
     label: 'A pushed authorization request was withdrawn' },
   { action: 'password.set', category: 'authentication',
@@ -2094,6 +2111,16 @@ const ACTIONS = [
     label: 'A person\'s account was disabled' },
   { action: 'account.enable', category: 'directory',
     label: 'A person\'s account was enabled' },
+  // common/account_review.ts (ASVS 5.0.0 14.2.7): the optional delete job's
+  // run; each account it deletes is its own `user.delete` row.
+  { action: 'account.dormant-delete', category: 'directory',
+    label: 'Dormant and disabled accounts were deleted by the optional job' },
+  // common/ida_evidence_retention.ts (ASVS 5.0.0 14.2.7)
+  { action: 'identity-assurance.evidence-expired', category: 'directory',
+    label: 'A person\'s identity-verification evidence was removed after ' +
+           'its retention' },
+  { action: 'identity-assurance.evidence-retention', category: 'directory',
+    label: 'The identity-verification evidence retention job ran' },
   // common/cert_enrollment.ts, whose site names `configuration`, which is
   // not a category.
   { action: 'enrollment.hostname.add', category: 'admin',
@@ -2964,7 +2991,7 @@ function verifyIntegrity(held) {
     }
     out.checked += 1;
     const again = rowMac(row);
-    if (again && again !== row.mac) {
+    if (again && !constantTimeEquals(again, row.mac)) {
       out.altered.push(row.seq);
     }
     const origin = String(row.origin || '');
@@ -2980,7 +3007,8 @@ function verifyIntegrity(held) {
       return (a.seq || 0) - (b.seq || 0);
     });
     for (let i = 1; i < rows.length; i++) {
-      if (rows[i].prev !== undefined && rows[i].prev !== rows[i - 1].mac) {
+      if (rows[i].prev !== undefined &&
+          !constantTimeEquals(rows[i].prev, rows[i - 1].mac)) {
         out.missing.push({ origin: origin, after: rows[i - 1].seq,
                            before: rows[i].seq });
       }
@@ -2989,9 +3017,12 @@ function verifyIntegrity(held) {
   if (nums.head) {
     const own = byOrigin.get(String(processOrigin())) || [];
     const newest = own.length ? own[own.length - 1] : null;
-    if (headMac(processOrigin(), nums.headSeq, nums.head) !== nums.headMac) {
+    // Every checksum here is compared in constant time (ASVS 5.0.0
+    // 11.2.4): a `!==` returns at the first differing character.
+    if (!constantTimeEquals(headMac(processOrigin(), nums.headSeq, nums.head),
+                            nums.headMac)) {
       out.head = 'altered';
-    } else if (!newest || newest.mac !== nums.head) {
+    } else if (!newest || !constantTimeEquals(newest.mac, nums.head)) {
       out.head = 'truncated';
     } else {
       out.head = 'intact';

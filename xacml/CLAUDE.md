@@ -279,10 +279,17 @@ person's RFC 7523 key (`common/CLAUDE.md` 3ab).
   (`STS-PKI-0281`); a request that does not prove possession is the
   enrollment reader's `STS-ENROLL-0033`.
 * **ROTATION ADDS** (#1290's rule for a person's keys): the old key keeps
-  working until the PEP is moved; `revokePrevious: true` revokes the entry's
-  other valid RFC 7523 keys after the new one is written, or before it when
-  the entry is at `pki.personSigningKeyMax`. A failed revocation is `0302`
-  with the new key registered.
+  working until the PEP is moved; `revokePrevious: true` names the entry's
+  other valid RFC 7523 keys as `replaces` to `certifyRequest()`, which,
+  under the holder's lock (`common/holder_lock.js`), counts as if they were
+  gone, certifies, and in ONE write of the entry adds the new key and marks
+  each replaced one revoked and `replacedBy` the new `kid` — then puts them
+  on the CRL (a listing that fails is retried at the next act on the
+  person, `STS-PKI-0321`). **A marked key stops counting toward
+  `pki.personSigningKeyMax`** (rcbj on #2373), so rotation runs for ever; a
+  key revoked by hand counts until it expires. A write that is refused
+  revokes what was certified (`STS-PKI-0322`), and a crash's is revoked by
+  the next issuance.
 * **THE ANSWER** is public material and the environment (`PEP_NAME`,
   `PEP_CLIENT_ID`, `PEP_ASSERTION_KEY` as a reminder, not a path); audited as
   `xacml.pep.credential` without the certificate. On the console: a form on
@@ -1686,6 +1693,201 @@ token that moves when nothing sent moved costs a re-pull and no more.)
 
 `current` is therefore a COMPARISON this service performs rather than a claim
 the PEP makes about itself.
+
+## A policy write re-decides the live tokens it governs (#2321)
+
+**ASVS 5.0.0 8.3.2, in product mode** (`oauth2.revokeOnAuthorizationChange`).
+Every write under `ou=policies` that moves what a policy DECIDES — the
+document, `xacmlEnabled`, `xacmlIsRoot`, `xacmlApplication`, `xacmlRole` —
+reaches `oauth-oidc/token_redecision.ts`'s `policyChanged()` from
+`ldap_server.js`'s `notePolicyWrite()`, whatever the door (this store, the
+editor, ALFA, an `ldapmodify`, a delete). A revision stamp moves none of them
+and starts nothing, which is what keeps a stamp from starting a re-decision
+of its own. An FGA policy (`xacmlApplication`) re-decides the tokens filed
+under `ad:<type>` for the types its application declares, a role's
+eligibility policy (`xacmlRole`) those under `r:<role>`, anything else —
+the issuance policy, the root and what it references, the delegation rules
+in it — the whole realm's token register, a page at a time by
+`oauth2.authorization-revocation`. **The attributes a person's write is
+compared against are read from these documents** (`attributesRead()`: the
+access-subject designators, as `xacml_pip.ts`'s `directoryAttributeFor()`
+resolves them). The re-decision asks the issuance PEP with `preview: true`
+(nothing audited or counted per token) and the FGA PEP with `dryRun: true`
+(`fga_pep.ts` writes no `fga.decision` row), so a page of thousands of
+tokens is one audit row, the change's. `oauth-oidc/CLAUDE.md` has the rest.
+
+## Every policy has a revision, and so does the repository (#2352)
+
+**rcbj, 2026-11-30: "Every policy document should have a version # attached
+to it. Make sure we're dealing with the most recent version of each."** He
+chose a SERVER-ASSIGNED monotonic revision over the XACML `Version`
+attribute, which an author writes and nothing makes rise.
+`xacml_store.ts`'s *REVISIONS* block is the design; the facts:
+
+* **ONE COUNTER PER REALM, SHARED.** `cluster_counters.next()` — built on
+  `advance()`'s conditional upsert, so no statement and no schema version
+  of its own — scope `xacml.policy-revision`, which `persistence/tiers.js`
+  keeps in the GLOBAL tier (the repository is global; a counter per cell
+  would hand two cells' changes one number). A number is handed out once
+  and above every number handed out before it was asked for. Where the store
+  keeps no counter (memory, ldif) the directory's record is the floor, so a
+  restart never answers lower.
+* **WHERE IT IS WRITTEN.** `xacmlRevision` and `xacmlRevisionDigest` on each
+  entry (the revision of its last change, and the digest of the name,
+  document, enabled and root flags and owners — application, route, role —
+  it was assigned for; NOT the description or the orphan mark, which change
+  no decision and so number nothing); `xacmlRepositoryRevision` and `xacmlRepositoryDigest` on
+  `ou=policies` itself (auxiliary class `xacmlPolicyRepository`), the highest
+  assigned and a digest over every entry's name and content digest — which
+  is how a DELETION, leaving no entry to say so, still raises it. Written by
+  `ldap_server.js`'s `stampPolicy()` / `stampPolicyRepository()`, which keep
+  everything an author wrote and the timestamps and audit nothing, never by
+  `writePolicy()`. `write()` carries an entry's revision forward, so a
+  rewrite that changes nothing is no revision.
+* **A CHANGE IS FOUND BY ITS DIGEST, NOT BY ITS DOOR** — the sync token's
+  argument, below: the reconcile (`settleRevisions()`) numbers every entry
+  whose content left its digest, and the container whose fingerprint did,
+  with ONE new revision. It runs after every write and removal through the
+  store (`changed()`, after the turn, so set-root's two writes are one
+  revision) and BEFORE every answer that reports a revision — the pull in
+  every scope and `GET /xacml/policies` wait for it (`afterRevisions()`;
+  a resolved promise when nothing is pending, so a 304 costs no round
+  trip). So an `ldapmodify`, an LDIF restore and an entry from before #2352
+  (THE BACKFILL) are numbered before any PEP is told a number. **No timer**:
+  a revision nobody reads needs no number yet. The console's and
+  `/admin-api`'s listings are synchronous views
+  (`admin-core/admin_views.ts`): they report what the directory records and
+  START a reconcile, so an out-of-band change shows at the next listing.
+* **THE SEED STARTS NO RECONCILE.** A realm being built is numbered by the
+  first answer that reports a revision, as an entry from before revisions
+  is: a stamp started from `seed()` landed in the middle of whatever the
+  process did next — a directory write, and the store queries its checks
+  make, that nobody asked for — which `tests/sustained_load_costs.js` A6,
+  `directory_window_requests.js` B3 and `users_page_subjects_async.js`
+  S2/S8 counted in CI (run 46431667723).
+* **A POLL THAT CHANGES NOTHING IS O(1)** (rcbj's constant-cost rule; the
+  merger's review of f661aeeed found every 304 digesting every entry twice).
+  The state is cached per realm on `policyGeneration()` — `ldap_server.js`'s
+  `subtreeVersion()` for `ou=policies`, the clock `entriesUnder()` keys the
+  listing on, which every write UNDER the container moves — plus the
+  container's two attributes (a write of the container itself moves no
+  clock). A hit lists nothing and digests nothing; `tests/
+  xacml_policy_revisions.js` C1 counts both. **It stays warm under sign-in
+  load (#2376)**: a writer that names no DN moves every container's clock,
+  and the credential writers a sign-in makes (`writeStoredPassword()`,
+  `writeTotp()`, `writeHotp()`, `writeBackupCodes()` and the other in-place
+  writers of one entry) named none, so every sign-in sent the next pull
+  back to re-hashing every policy and asking the mark. They pass the DN they
+  wrote now; what still names none (the seed, an LDAP modify, an admin's
+  deletes) is rare and moves every clock, which is never stale.
+  `tests/xacml_policy_revisions_load.js` holds it over the real directory:
+  125 sign-in writes between two polls, 0 digests, 0 mark reads.
+* **THE ANSWERED REVISION NEVER DECREASES.** A restore of an older
+  `ou=policies` comes back with digests that match themselves; an
+  `ldapmodify` can lower the container's revision or raise an entry's.
+  Whenever the clock moves, the realm counter's HIGH-WATER MARK is read once
+  (`cluster_counters.highest()`: one statement per directory change, never
+  per poll). A container below it is a ROLLBACK and every entry is
+  re-stamped above it, so restored content is the newest a PEP can hold; an
+  entry above it is a forgery and is re-stamped. B1 and B2 hold both.
+  (A digest an LDAP writer recomputes by hand is not detected; such a
+  writer can change the policy itself anyway.) **While the mark cannot be
+  read (#2376)** — the store is down — a move of the clock with no policy
+  change pending serves the revision recorded, since a password write is
+  not a policy change; a pending change, or a realm whose mark this
+  process never read, is unsettled (503). O1–O3 hold the three cases.
+  After a failure the record is served without asking again for five
+  seconds (OUTAGE_RETRY_MS), so an outage costs one read per realm per
+  interval, not one per poll (OB); and the read is given one second
+  (HIGHEST_TIMEOUT_MS) inside an answer, so a store that HANGS is treated
+  as failed and the record served within the three-second answer wait
+  rather than a 503 (OH).
+  **THE MARK IS THE COUNTER'S, AND ONLY A SHARED STORE KEEPS IT ACROSS A
+  RESTART (#2376).** On postgres and MariaDB the counter row outlives the
+  process. On memory and ldif the counter is this process's map: after a
+  restart the mark is empty until the first change is numbered. Under ldif
+  the revisions stay monotonic, because the directory file is the floor the
+  next number is taken above; what is lost is the rollback check, so an
+  OLDER ldif file put back while the service was stopped is answered at its
+  own, lower revision. Restoring the mark at start from the highest stamped
+  revision would not help: that file IS the restored one, and its stamps
+  are the old numbers. Under memory everything starts again, the
+  revisions at 1, and a PEP still holding a revision from the previous
+  process must be restarted with it (or it would refuse every lower set).
+  A deployment that needs the guarantee across restarts runs on a database
+  store, which product mode requires anyway.
+* **ONE NUMBER IS NEVER ANSWERED FOR TWO SETS.** A claim (`cluster_claims`,
+  30 s, the global tier) on the realm, the repository fingerprint and the
+  recorded revision decides which process numbers a change. **The loser
+  WAITS** for the holder's stamp to reach it through replication,
+  re-reading every 100 ms (a retry delay inside one operation, not periodic
+  work) and taking the claim over when it lapses — a holder that died — for
+  at most the claim's lifetime and five seconds. **That wait is the
+  realm's ONE FLIGHT, not each request's (#2376)**: every caller while a
+  reconcile runs shares it (a queue made every pull in the process wait out
+  every pull before it), and an ANSWER waits at most three seconds
+  (`settleForAnswer()`, REQUEST_WAIT_MS: a stamp arrives in one change-log
+  pull — a NOTIFY on PostgreSQL, a one-second poll on MariaDB — and three
+  seconds is well inside a PEP's own pull timeout) before it is UNSETTLED;
+  the flight and the takeover go on in the background. An unsettled answer,
+  or one while the counter cannot be asked and a change is pending, is a
+  pull (and `GET /xacml/policies`) answered 503 `temporarily_unavailable`,
+  Retry-After (STS-XACML-0352) — never changed content under the previous
+  number. F1 and F2 hold twelve concurrent pulls under a dead holder. Other failures are logged
+  and retried by the next reconcile: STS-XACML-0349 (the counter or the
+  claim), STS-XACML-0350 (a stamp refused); a throw in an answer after the
+  settle is 500 STS-XACML-0351. W1 and W2 are two nodes in one process: the
+  test is node A, through the same claim and counter primitives.
+* **A STAMP IS A DIRECTORY ROW LIKE ANY OTHER.** Made in a request worker,
+  `putEntry()` → `touchDirectory()` journals it, the barrier holds the
+  pull's answer until it commits (`cluster/CLAUDE.md`, rule 2), and the
+  change log carries it to the front process and every other worker and
+  node, as it carries a policy write. The LDAP connection's mirror is about
+  a socket, and does not apply. **A stamp tells nobody**: it bypasses
+  `changed()`, so no nudge and no `pep-policies-changed` (whose tokens do
+  not include revisions either); R1 holds that.
+* **ON THE WIRE.** `GET /xacml/pep/policies`, every scope: `revision` on
+  each row (absent only while another process is numbering it), a top-level
+  `revision` — the REPOSITORY's, the same in every scope, raised by a
+  deletion and by a change the scope does not send — and the
+  `Policy-Revision` header on the 200 AND THE 304. The header is not
+  decoration: the token, `ETag`, `?since=` and 304 are unchanged, so a PEP
+  whose set did not move is answered 304 with no body, and without the
+  header a PEP that reports a revision would never be current again after
+  an unrelated change. `GET /xacml/policies`, `/admin-api/xacml/policies`
+  (`revision` per row and at the top), `/admin-api/xacml/peps` (`revision`,
+  and `policyRevision` per row) and the heartbeat answer (`revision`) carry
+  it too; `models/pep/pep_control_plane.tsp` and `models/api/*.tsp` say so,
+  every member OPTIONAL so a PEP built before reads the answer it always
+  did (`sync.rs` reads `serde_json::Value`).
+* **THE HEARTBEAT.** `policyRevision`, optional: a non-negative safe integer,
+  or null to clear it; anything else is `reportProblem()`'s 400
+  STS-XACML-0331. Durable on the entry (`xacmlPepPolicyRevision`), as the
+  sync token is, kept by a re-registration. **A PEP that reports one is
+  CURRENT only when its token matches AND its revision equals the
+  repository's**; one that never reported one is current by token alone, as
+  before. The PEP's page draws it beside the repository's.
+
+**THE RULE FOR A PEP, AND ANY CLIENT OF THE PULL: never install a set whose
+`revision` is lower than the one you hold, and keep the highest revision of
+each document.** Two pulls can be answered by two nodes a moment apart, and
+the older answer can arrive second; the revision is how a PEP tells them
+apart. **The xacml-pep binary applies the rule and reports
+`policyRevision` since #2360** (`rust/bins/xacml-pep/src/sync.rs`;
+`xacml-pep/CLAUDE.md`, *The policy revision held*); only a STRICTLY lower
+revision is refused, so a token change at the same revision is adopted.
+**The rule holds for an ORDINARY pull only: the repository can go back** — a
+postgres or MariaDB restore rolls the counter back with `ou=policies`, and a
+memory store numbers from near 1 after a restart — so the binary adopts a
+lower revision after three consecutive answers agree on it
+(`STS-XPEP-0143`). A pull asked with no token (a full pull, the console's
+Sync, started by an unauthenticated nudge) counts as one of them and is never
+adopted alone.
+
+`tests/xacml_policy_revisions.js` holds the backfill, every kind of change,
+an out-of-band edit, a restart with no shared counter, concurrent changes,
+`next()` against a shared store double, the tiers, the scoped pull's rows and
+the heartbeat.
 
 ## What modelling the control plane corrected (#1830, 2026-11-16)
 
@@ -3202,7 +3404,9 @@ decides on them. There is no `if` at an issuance site.
     `attested` beside it.
   * `device-required-admin` (#2179): applies while `compliant-admin` is
     required (`devices.requireCompliantDeviceForAdmin` in force, on in
-    product, AND the realm armed on first proof:
+    product, AND the realm armed on first proof or, where
+    `devices.adminRequirementArmAfterDays` is above 0, at its window's
+    deadline:
     `../common/admin_device_requirement.ts`) to a request whose
     `device-admin-surface` is true: a person's console or `admin:*` token
     at the token endpoint. It asks the same compliant-device test, is not

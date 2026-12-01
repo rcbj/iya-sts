@@ -1204,6 +1204,8 @@ NO CIPHERTEXT AND NO PLAINTEXT IS IN THE REPLY, and there is no operation anywhe
 
 **`boundaries` IS THE PART TO READ BEFORE ACTING ON THE REST**, and it is in this reply rather than in a document because a machine reader has no page to have read it on. Two limits and one deployment mistake: there is ONE key-encryption key for the service and NOT one per trust realm (`perRealmKey: false`) — it wraps every realm's data encryption keys, one per realm per class — so a realm is not an independent boundary at rest and rotating the key re-wraps every realm's data keys; everything NOT in `classes` is plaintext in the store, because the layer that covers a whole database belongs under it rather than inside it (a column-level answer leaves plaintext in the WAL, in spilled sorts, in a pg_dump, on replicas and in query logs) — that layer is the operator's and docs/v1.2.0/encryption-at-rest.md is the write-up; and the key must not live on the volume it protects, which is what the `file` provider invites and why every other provider exists.
 
+**EVERY AES-GCM DATA KEY CARRIES ITS ENCRYPTIONS (ASVS 5.0.0 11.3.4).** `dataKeys.keys[].encryptions` is how many encryptions every process and node has reserved under the key, in blocks, and `maxEncryptions` its bound (`keys.dataKeyMaxEncryptions`, 2^31 by default; NIST SP 800-38D bounds random 96-bit IVs at 2^32); both are null for an AES-SIV key, which is not bound. `dataKeys.lifecycle.usageRotationAt` is the count at which `keys.data-key-usage-rotate` gives the key a successor, and a seal past the bound is refused (STS-KEYS-0245).
+
 **Mirrors** `GET /admin/encryption` on the admin console.
 
 Scope: `admin:read`.
@@ -1285,7 +1287,9 @@ Scope: `admin:read`.
 | `dataKeys.keys[].cls` | string, or null |  |  |
 | `dataKeys.keys[].countedAt` | string, or null |  |  |
 | `dataKeys.keys[].createdAt` | string, or null |  |  |
+| `dataKeys.keys[].encryptions` | number, or null |  |  |
 | `dataKeys.keys[].id` | string |  |  |
+| `dataKeys.keys[].maxEncryptions` | number, or null |  |  |
 | `dataKeys.keys[].realm` | string, or null |  |  |
 | `dataKeys.keys[].scope` | string, or null |  |  |
 | `dataKeys.keys[].state` | string |  |  |
@@ -1296,16 +1300,19 @@ Scope: `admin:read`.
 | `dataKeys.lifecycle.countOffReason` | string |  |  |
 | `dataKeys.lifecycle.counting` | boolean |  |  |
 | `dataKeys.lifecycle.directoryCipher` | string |  |  |
+| `dataKeys.lifecycle.encryptionBlock` | number |  |  |
 | `dataKeys.lifecycle.jobs` | list |  |  |
 | `dataKeys.lifecycle.jobs[]` | string |  |  |
 | `dataKeys.lifecycle.kekRotation` | boolean |  |  |
 | `dataKeys.lifecycle.kekRotationOffReason` | string |  |  |
+| `dataKeys.lifecycle.maxEncryptions` | number |  |  |
 | `dataKeys.lifecycle.offReason` | string |  |  |
 | `dataKeys.lifecycle.on` | boolean |  |  |
 | `dataKeys.lifecycle.retireAfterDays` | number |  |  |
 | `dataKeys.lifecycle.rotationDays` | number |  |  |
 | `dataKeys.lifecycle.scheduleOffReason` | string |  |  |
 | `dataKeys.lifecycle.scheduled` | boolean |  |  |
+| `dataKeys.lifecycle.usageRotationAt` | number |  |  |
 | `dataKeys.note` | string |  |  |
 | `dataKeys.paging` | object |  | Which page of how many, and the query parameter that moves it. |
 | `dataKeys.paging.firstRow` | integer |  |  |
@@ -1340,6 +1347,25 @@ Scope: `admin:read`.
 | `key.where.shared` | boolean |  |  |
 | `key.where.vault` | string |  |  |
 | `key.where.wraps` | string |  |  |
+| `memory` | object |  |  |
+| `memory.coreDumps` | object |  |  |
+| `memory.coreDumps.disabled` | boolean |  |  |
+| `memory.coreDumps.known` | boolean |  |  |
+| `memory.dataKeys` | object |  |  |
+| `memory.dataKeys.evicted` | integer |  |  |
+| `memory.dataKeys.evictions` | integer |  |  |
+| `memory.dataKeys.held` | integer |  |  |
+| `memory.dataKeys.idleS` | integer |  |  |
+| `memory.dataKeys.rehydrations` | integer |  |  |
+| `memory.dataKeys.resident` | integer |  |  |
+| `memory.kekInProcess` | boolean |  |  |
+| `memory.note` | string |  |  |
+| `memory.secureHeap` | object |  |  |
+| `memory.secureHeap.configuredBytes` | integer |  |  |
+| `memory.secureHeap.enabled` | boolean |  |  |
+| `memory.secureHeap.state` | one of `locked`, `unlocked`, `off` |  |  |
+| `memory.secureHeap.totalBytes` | integer |  |  |
+| `memory.secureHeap.usedBytes` | integer |  |  |
 | `mode` | string |  |  |
 | `noSamples` | string |  |  |
 | `signingKeys` | object |  |  |
@@ -2519,7 +2545,7 @@ Scope: `admin:read`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
-| `template` | query | one of `password-reset`, `account-activation`, `address-verification`, `pseudonym-verification`, `password-changed`, `credential-changed`, `account-disabled`, `sessions-ended`, `credential-compromised`, `recovery-started`, `sign-in-alert`, `sign-in-refusals`, `address-changed`, `account-connected`, `access-request`, `uma-approval`, `authzen-access-request`, `authzen-emergency-access`, `authzen-access-revoked`, `pki-pin-status`, `administrator-alert`, `sign-in-code`, `sign-in-link`, `report-ready`, `post-login-reminder`, `post-login-reminder-mail-encryption`, `post-login-reminder-piv-reissue`, `reset-refused-attempt`, `credential-expiring`, `layout`, `test-message` |  | A message id, to answer its wording. |
+| `template` | query | one of `password-reset`, `account-activation`, `address-verification`, `pseudonym-verification`, `password-changed`, `credential-changed`, `account-disabled`, `sessions-ended`, `credential-compromised`, `recovery-started`, `sign-in-alert`, `sign-in-refusals`, `second-factor-refused`, `address-changed`, `account-connected`, `access-request`, `uma-approval`, `authzen-access-request`, `authzen-emergency-access`, `authzen-access-revoked`, `pki-pin-status`, `administrator-alert`, `sign-in-code`, `sign-in-link`, `report-ready`, `post-login-reminder`, `post-login-reminder-mail-encryption`, `post-login-reminder-piv-reissue`, `reset-refused-attempt`, `credential-expiring`, `layout`, `test-message` |  | A message id, to answer its wording. |
 | `lang` | query | string |  | The language of `template`; `en` by default. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
 | `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
@@ -2555,6 +2581,12 @@ Scope: `admin:read`.
 | `relay.host` | string, or null |  |  |
 | `relay.port` | string, or number, or boolean, or null |  |  |
 | `relay.tls` | string, or number, or boolean, or null |  |  |
+| `resolved` | object |  | Why `transport` is in force: `named` (mail.transport names it), `development` (`default` captures), `configured` (`default`, and exactly one transport's settings are configured — `settings` names them), `none` (`default`, nothing configured: off) or `ambiguous` (`default`, the `candidates` are all configured: off until mail.transport names one). |
+| `resolved.basis` | one of `named`, `development`, `configured`, `none`, `ambiguous` |  |  |
+| `resolved.candidates` | list |  |  |
+| `resolved.candidates[]` | string |  |  |
+| `resolved.settings` | list |  |  |
+| `resolved.settings[]` | string |  |  |
 | `securityNotices` | boolean |  |  |
 | `selfServiceReset` | boolean |  |  |
 | `setting` | string, or null |  |  |
@@ -2907,7 +2939,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `lang` | string | yes | A BCP 47 tag. |
-| `template` | one of `password-reset`, `account-activation`, `address-verification`, `pseudonym-verification`, `password-changed`, `credential-changed`, `account-disabled`, `sessions-ended`, `credential-compromised`, `recovery-started`, `sign-in-alert`, `sign-in-refusals`, `address-changed`, `account-connected`, `access-request`, `uma-approval`, `authzen-access-request`, `authzen-emergency-access`, `authzen-access-revoked`, `pki-pin-status`, `administrator-alert`, `sign-in-code`, `sign-in-link`, `report-ready`, `post-login-reminder`, `post-login-reminder-mail-encryption`, `post-login-reminder-piv-reissue`, `reset-refused-attempt`, `credential-expiring`, `layout`, `test-message` | yes | The message id. |
+| `template` | one of `password-reset`, `account-activation`, `address-verification`, `pseudonym-verification`, `password-changed`, `credential-changed`, `account-disabled`, `sessions-ended`, `credential-compromised`, `recovery-started`, `sign-in-alert`, `sign-in-refusals`, `second-factor-refused`, `address-changed`, `account-connected`, `access-request`, `uma-approval`, `authzen-access-request`, `authzen-emergency-access`, `authzen-access-revoked`, `pki-pin-status`, `administrator-alert`, `sign-in-code`, `sign-in-link`, `report-ready`, `post-login-reminder`, `post-login-reminder-mail-encryption`, `post-login-reminder-piv-reissue`, `reset-refused-attempt`, `credential-expiring`, `layout`, `test-message` | yes | The message id. |
 
 **200**: Whether it was reset.
 
@@ -3017,7 +3049,7 @@ Scope: `admin:write`.
 | `html` | string | yes | The HTML part. |
 | `lang` | string | yes | A BCP 47 tag. |
 | `subject` | string | yes | One line. |
-| `template` | one of `password-reset`, `account-activation`, `address-verification`, `pseudonym-verification`, `password-changed`, `credential-changed`, `account-disabled`, `sessions-ended`, `credential-compromised`, `recovery-started`, `sign-in-alert`, `sign-in-refusals`, `address-changed`, `account-connected`, `access-request`, `uma-approval`, `authzen-access-request`, `authzen-emergency-access`, `authzen-access-revoked`, `pki-pin-status`, `administrator-alert`, `sign-in-code`, `sign-in-link`, `report-ready`, `post-login-reminder`, `post-login-reminder-mail-encryption`, `post-login-reminder-piv-reissue`, `reset-refused-attempt`, `credential-expiring`, `layout`, `test-message` | yes | The message id. |
+| `template` | one of `password-reset`, `account-activation`, `address-verification`, `pseudonym-verification`, `password-changed`, `credential-changed`, `account-disabled`, `sessions-ended`, `credential-compromised`, `recovery-started`, `sign-in-alert`, `sign-in-refusals`, `second-factor-refused`, `address-changed`, `account-connected`, `access-request`, `uma-approval`, `authzen-access-request`, `authzen-emergency-access`, `authzen-access-revoked`, `pki-pin-status`, `administrator-alert`, `sign-in-code`, `sign-in-link`, `report-ready`, `post-login-reminder`, `post-login-reminder-mail-encryption`, `post-login-reminder-piv-reissue`, `reset-refused-attempt`, `credential-expiring`, `layout`, `test-message` | yes | The message id. |
 | `text` | string | yes | The text part. |
 
 **200**: Whether it was saved.
@@ -3487,6 +3519,10 @@ Scope: `admin:read`.
 | `expiresAt` | number, or null |  |  |
 | `holds` | list |  | The roles the caller holds now whose permission its client may still be issued, whatever this token carries: what a second authorization could add. A console that signed in with read scopes draws its forms from this, and asks for `admin:write` or `admin:security` when a write needs it (#2168). |
 | `holds[]` | string |  |  |
+| `masking` | object |  | Which directory values the console draws masked in the realm this request was read in (ASVS 5.0.0 14.2.6): `on` is `security.maskSensitiveValues`, and `attributes` the lower-cased names — the model's defaults and the custom attributes marked masked. Presentation only: every answer of this API carries the whole value. |
+| `masking.attributes` | list | yes |  |
+| `masking.attributes[]` | string |  |  |
+| `masking.on` | boolean | yes |  |
 | `mode` | string |  |  |
 | `pages` | list |  |  |
 | `pages[]` | string |  |  |

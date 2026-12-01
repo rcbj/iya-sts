@@ -560,8 +560,8 @@
     "text": "De response_type-värden som den här klienten får be om — RFC 7591 avsnitt 2:s response_types, från en registrering eller skrivna av en administratör, varje värde en svarstyp (\"code\", \"code id_token\"). Auktoriseringsslutpunkten avvisar varje annan (unauthorized_client), i varje läge; en tom lista begränsar ingenting. Vad klienten faktiskt har bett om är oauthResponseTypeObserved."
   },
   "applications.schema.attributes.oauthResponseMode.what": {
-    "en": "da78c92ade8f3875",
-    "text": "De response_mode-värden som denna klient får begära — query, fragment, form_post och JARM:s jwt, query.jwt, fragment.jwt och form_post.jwt — skrivna av en administratör. Auktoriseringsslutpunkten avvisar alla andra (unauthorized_client), och en begäran som inte nämner något hålls till sin svarstyps standardläge (query för code, fragment för resten), i varje läge; en tom lista begränsar inget utöver serverns response_modes_supported. Ingen RFC 7591-medlem bär det, så en registrering skriver det inte."
+    "en": "2fd53ea6eede875c",
+    "text": "De response_mode-värden som den här klienten får begära — query, fragment, form_post och JARM:s jwt, query.jwt, fragment.jwt och form_post.jwt. En klient som registreras, förinstalleras eller skapas med svarstyper får de lägen de behöver: deras standardläge (query för code och none, fragment för resten), form_post och JARM-läget för vart och ett med jwt; en administratör får ändra listan. Auktoriseringsslutpunkten avvisar alla andra (unauthorized_client), och en begäran som inte namnger något hålls till sin svarstyps standardläge, i alla lägen; en tom lista, som varje klient som lagrats före den härledningen behåller, hålls i produktionsläge till de lägen dess svarstyper härleder (code där den inte deklarerar någon) om inte oauth2.emptyResponseModesMeanAny är på, och begränsar annars ingenting utöver serverns response_modes_supported."
   },
   "applications.schema.attributes.oauthAllowedTokenResponseTypes.what": {
     "en": "6cd0b6407f668091",
@@ -2047,6 +2047,14 @@
     "en": "665602e5460193b1",
     "text": "Rollen (med sitt namn i ou=roles) som ÄGER den här policyn som sin behörighetspolicy (#1072): PDP:n beslutar den ensam, för en person, för att säga om den dynamiskt valbara rollen får erbjudas personen vid inloggning. En sådan policy är aldrig roten, nås aldrig via en PolicyIdReference från roten och skickas aldrig till en fjärr-PEP."
   },
+  "xacmlPolicies.schema.attributes.xacmlRevision.what": {
+    "en": "572f9b0c6b06c3f3",
+    "text": "Den revision av arkivet då denna policy senast ändrades (#2352): ett positivt heltal som tjänsten tilldelar från realmens monotona policyräknare varje gång postens dokument, dess aktiverings- eller rotflagga eller dess ägare (applikation, väg eller roll) ändras, genom vilken dörr som helst; beskrivningen och föräldralös-markeringen ändrar inget beslut och är inga ändringar. Skrivs aldrig av en författare; en ldapmodify av den skrivs över vid nästa avstämning. En fjärr-PEP behåller den högsta revisionen av varje dokument den har."
+  },
+  "xacmlPolicies.schema.attributes.xacmlRevisionDigest.what": {
+    "en": "ee8229c67e473b83",
+    "text": "Sammandraget av det som xacmlRevision tilldelades för (#2352): namnet, dokumentet, aktiverings- och rotflaggorna och ägaren (applikation, väg, roll), inte beskrivningen eller föräldralös-markeringen. En ändring som lämnar detta sammandrag bakom sig — en ldapmodify, en LDIF-återställning, en skrivning genom lagret — får en ny revision vid nästa avstämning."
+  },
   "xacmlPeps.schema.objectClasses.xacmlPep.what": {
     "en": "2b063c0577e29981",
     "text": "En fjärransluten Policy Enforcement Point som har registrerat sig hos den här Policy Decision Point. RADEN ÄR EN REGISTRERING OCH INTE EN BEHÖRIGHET — en PEP som aldrig registrerar sig kan ändå hämta repositoriet och upprätthålla. Det en rad ger är en plats i konsolen och en adress för ändringsknuffen."
@@ -2098,6 +2106,10 @@
   "xacmlPeps.schema.attributes.xacmlPepPolicyCount.what": {
     "en": "f985e1174e1c1b66",
     "text": "Hur många policyer PEP:en säger att den läste in från den hämtningen. Ett antal som inte stämmer med det här repositoriets är kännetecknet för en PEP som hämtade framgångsrikt och sedan avvisade ett dokument."
+  },
+  "xacmlPeps.schema.attributes.xacmlPepPolicyRevision.what": {
+    "en": "873fd3d6df6b9526",
+    "text": "Den revision av policyarkivet som PEP senast rapporterade att den har (#2352), från revisionen av den uppsättning den installerade. Valfri: en PEP som aldrig rapporterar någon är aktuell enbart genom sin synkroniseringstoken; en som gör det är aktuell bara så länge den också är lika med arkivets revision."
   },
   "xacmlPeps.schema.attributes.xacmlPepDecisions.what": {
     "en": "ca35f28698ce6c91",

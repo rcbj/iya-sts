@@ -247,7 +247,8 @@ each.
 ## A person can be the issuer too
 
 A person may hold RFC 7522 key pairs on their own directory entry — several,
-up to `pki.personSigningKeyMax` (5) valid ones, each a `stsSamlAssertionKeyPair`
+up to `pki.personSigningKeyMax` (5) unexpired ones (revoked ones count until
+they expire), each a `stsSamlAssertionKeyPair`
 record (the certificate, its chain, its thumbprint, its expiry, where it came
 from and an optional label) with a sealed `stsSamlAssertionPrivateKey` value for
 one issued here, a set sharing no name with the JWT one — and sign a SAML

@@ -174,6 +174,17 @@ action of its own at all — see `common/access_gate.ts`'s `ACTION` — and a
 deployment that later lets a helpdesk role READ an account without changing it
 needs the two to have been kept apart from the beginning.
 
+## SENSITIVE VALUES ON THE OVERVIEW ARE MASKED, AND SHOW RECORDS NOTHING (ASVS 5.0.0 14.2.6)
+
+The runtime reads `masking` off `GET /account-api/me` into
+`common/web_mask.ts`, and `web_overview.ts` draws the directory block and
+the *More about you* card through `WebMask.cell()`: a telephone number, a
+home address, a date or place of birth, or a custom attribute marked
+masked is dots and a Show button, which shows the person their own value at
+once. Nothing is recorded: it is their own data (`common/CLAUDE.md`,
+`sensitive_values.ts`). An editable masked box is behind Show too and is
+posted unchanged while hidden.
+
 ## THE REALM'S CUSTOM ATTRIBUTES ON THE OVERVIEW (#700, 2026-11-04)
 
 rcbj's ticket: the portal's account page shows a realm's custom attributes,
@@ -2108,6 +2119,37 @@ which take `account:manage` beside `ssh:certificate`; their POSTs mirror
 `/portal/ssh` and `/portal/ssh/revoke`, which are form targets and no
 page. `tests/portal_tokens_and_keys.js` holds it.
 
+**#2302 folds the PIV how-to and opens each certificate.** The intro, the
+`ykman` commands and the note that their option values are lower case on
+some systems are one `<details class="piv-howto">`, shut by default. The
+slot column takes only its width and the serial the rest
+(`table.pivcerts`). Each certificate's subject is a link
+(`data-piv-cert`) that asks `GET /account-api/tokens/certificate?serial=`
+for a PIV certificate on the caller's own entry and draws the console's
+details dialog (`web_piv_certificate.ts`,
+`CertificateViews.ownDetailsView()`). The runtime's `apiJson` answers
+`{ status, json }`; the dialog reads the view inside it. A certificate in
+the chain is text: it is not on the person's entry, so the door would
+answer it 404. `STS-ACCOUNT-0026` is a serial they do not hold,
+`STS-ACCOUNT-0025` a certificate that cannot be described.
+
+The SSH and OpenPGP tabs use that chooser for every box a person fills.
+An OpenSSH public key file becomes one authorized-key line in the
+browser, because the issuer takes a line and refuses PEM; an OpenPGP
+public key and a clearsign go back into the box as the file wrote them,
+checksum included; an ML-KEM public key is a subject public key. A
+certificate the service already holds is a download: the SSH certificate
+just issued (`ssh-user-cert.pub`, and `ssh-user-cert-pqc.pub` when a
+post-quantum sibling was issued) and the S/MIME certificate
+(`smime.pem`). The SSH list opens a dialog from the row
+(`web_ssh_certificate.ts`); that list does not carry the OpenSSH line.
+The S/MIME subject asks `GET /account-api/openpgp/certificate` for the
+same details view. `STS-ACCOUNT-0027` is an entry with no S/MIME
+certificate that can receive now, and `STS-ACCOUNT-0025` one that cannot
+be described. The `gpg` and `openssl` recipes fold into
+`<details class="piv-howto">`, shut by default. The challenge and the
+ciphertext stay on the page.
+
 ## `/portal/tokens`: A PERSON'S SECURITY KEYS AND SMART CARDS (#1955 P1, 2026-11-20)
 
 **#2308 took this page out of the column.** The cards are the Hardware
@@ -2358,12 +2400,16 @@ page, each answer carrying the slice and a paging member beside it
 | `/portal/claim-sources` | `providers`, the realm's Claims Providers (`ou=claimproviders` grows with what an operator registers) | `page`; `linked` counts the person's links over every page | the whole register |
 | `/portal/sign-ins` | `rows`, the person's assessed sign-ins of the configured window (`audit.authenticationHistoryDays`, thirty by default), each with the application the sign-in named | `page`; paged IN THE STORE (`limit`/`offset`, `total` from the count), so a page reads twenty rows | the risk engine's default fifty, silently truncated |
 | `/portal/email` | `sent`, the outbox's messages to the person | `sentPage`, beside `sentPaging` — named because the page holds other things than the list | the newest twenty, silently truncated |
+| `/portal/tokens-and-keys` | `tokens`, the hardware tokens the person holds (a lost token stays, and nothing caps how many) | `tokensPage`, beside `tokensPaging`; the same parameter on `GET /account-api/tokens` | the whole holder index |
+| `/portal/tokens-and-keys` | the SSH tab's `certificates`, the person's non-expired SSH user certificates (a revoked one stays until it expires; the lifetime settings have no count cap) | `sshPage`, beside `paging` | every certificate `certificatesOf` returns |
 
 `PortalKit.pageNav()` (`web_portal_kit.ts`) draws the control for a list that
 moves on a parameter of its own and carries the reader's other parameters,
 less `notice`, `problem` and `done`, which belong to the moment they were
-said. The three older lists (consents, GNAP grants, the overview's
-applications and signals) still draw their own `?page=` controls.
+said. A tabbed page passes the tab's fragment, written after the query, so
+moving a page leaves the tab open. The three older lists (consents, GNAP
+grants, the overview's applications and signals) still draw their own
+`?page=` controls.
 
 **Left unpaged, each with its bound**: devices (`devices.maxPerPerson`),
 app passwords (`appPasswords.maxPerPerson`), passkeys
@@ -2372,9 +2418,11 @@ app passwords (`appPasswords.maxPerPerson`), passkeys
 (`pki.personTlsClientCertificateMax`), EAB keys and SCEP challenges (10 a
 person), self-issued subjects (10), CIBA and GNAP requests waiting (each
 expires with its request), administrative consents (`portal_consents.ts`
-argues it), and `/portal/wallet`'s credential configurations — a `<select>`
-over the realm's configurations, not a table, and a menu is drawn whole so it
-can be chosen from.
+argues it), the PIV certificate table and the escrowed-key table (both are
+the enrolment cap, `pki.enrollmentMaxCertificatesPerEntry`), and two menus
+that are drawn whole so they can be chosen from: `/portal/wallet`'s
+credential configurations, and the escrow attach menu on Tokens and keys
+(`tokenChoices`, every token that is not lost).
 
 ## `/portal/reset-password`: THE SECOND UNAUTHENTICATED PAGE (2026-09-13)
 

@@ -247,6 +247,9 @@ model SpellingOptions {
   standard: string[];
   own: string[];
   secret: string[];
+  // Drawn masked in a user interface until somebody asks to see it
+  // (ASVS 5.0.0 14.2.6). Optional, so a list written before it still reads.
+  masked?: string[];
 }
 
 /** One index on a table. */

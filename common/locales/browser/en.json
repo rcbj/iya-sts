@@ -26,5 +26,17 @@
   "copyFailed": "Copy failed",
   "copyFailed.hint": "This browser could not copy the text. Select it and copy it yourself.",
   "stateRestored": "You are signed in again. The choices on this page were put back, and nothing was sent: make the change again to send it.",
-  "stateOtherPerson": "A different person signed in, so the choices on this page were not put back."
+  "stateOtherPerson": "A different person signed in, so the choices on this page were not put back.",
+  "leaving.title": "You are leaving this service",
+  "leaving.text": "This link goes to a site this service does not control. Check the address before you go on.",
+  "leaving.address": "Address",
+  "leaving.newTab": "It opens in a new tab.",
+  "leaving.continue": "Continue",
+  "leaving.cancel": "Cancel",
+  "mask.show": "Show",
+  "mask.hide": "Hide",
+  "mask.showLabel": "Show the value of {name}",
+  "mask.hideLabel": "Hide the value of {name}",
+  "mask.masked": "Hidden. Press Show to see it.",
+  "mask.refused": "The value could not be shown: the reveal was not recorded."
 }

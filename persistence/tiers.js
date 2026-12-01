@@ -325,6 +325,11 @@ const GLOBAL_MINTED = {
   // (#2220): the age the scheduled rotations count, of keys every cell holds
   // alike. A kid and an instant; nobody's data.
   'keys.renewalClock': 'when each rotated key was first seen',
+  // When the service's key-encryption key was first seen (#2320, the daily
+  // keys.kek-age job, ASVS 5.0.0 13.3.4): the key every cell's data keys are
+  // wrapped under, so one clock for all of them. A fingerprint of the key's
+  // name and an instant; nobody's data.
+  'keys.kekAge': 'when the service\'s key-encryption key was first seen',
   'spiffe.authorities': 'the SPIFFE trust domain authorities',
   'spiffe.federatedBundles': 'the SPIFFE federated bundles',
   'spiffe.sigstoreTuf': 'the Sigstore TUF trust root',
@@ -470,6 +475,22 @@ const CELL_MINTED = [
   // When each certificate a person holds expires, and which reminder steps
   // they were told at (#2247): somebody's, beside their entry in this cell.
   'credential_expiry.due',
+  // The TLS client and message-signing certificates each holder holds, by
+  // serial and expiry (#2373): the cap's count, somebody's, beside the entry.
+  'tls_client_certificates.held',
+  // A signing key pair's issuance in flight, for crash recovery (#2373's
+  // review): somebody's, beside their entry in this cell.
+  'person_assertions.pending',
+  // Who still has a replaced key pair waiting to be put on a CRL (#2373's
+  // review): somebody's, beside their entry in this cell.
+  'person_assertions.listPending',
+  // The TLS certificate revocations owed (#2373's follow-up): somebody's,
+  // beside their certificates' index in this cell.
+  'tls_client_certificates.owed',
+  // When a person's oldest identity-verification evidence was verified,
+  // and when they last signed in or were disabled (ASVS 5.0.0 14.2.7):
+  // somebody's, beside their entry in this cell.
+  'identity_assurance.evidenceDue', 'account_review.activity',
   'gnap.approvers', 'gnap.continuations', 'gnap.grants', 'gnap.instances',
   'gnap.interactions', 'gnap.manageHandles', 'gnap.manageValues',
   'gnap.movedGrants', 'gnap_monitor.counters', 'gnap.spend', 'gnap.tokens',
@@ -499,6 +520,9 @@ const CELL_MINTED = [
   'oauth2.opaqueAccessTokens',
   'oauth2.grantIssued', 'oauth2.grants', 'oauth2_monitor.counters',
   'oauth2.pushedRequests', 'oauth2.redeemedCodes', 'oauth2.tenantCommandRuns',
+  // The rest of a large authorization change's revocations (ASVS 5.0.0
+  // 8.3.2): names this cell's people and clients, whose tokens are here.
+  'oauth2.authorizationRevocations', 'oauth2.authorizationRevocationChunks',
   'oidc_rp.flows',
   // When a person was first asked a post-login activity, until when they put
   // it off, and when they did it (#1096): somebody's, minted at their sign-in.
@@ -630,8 +654,19 @@ const PKI_BUILD_SCOPE = 'pki.build';
 // claim that spends it is the whole service's, `yubiotp.nonces`' reason.
 const YKVAL_NONCE_SCOPE = 'yubiotp.ykval-nonce';
 // The claim scopes kept in the global tier.
+// The XACML policy repository's revision (#2352): its claim and its
+// counter. The repository is `ou=policies`, which is GLOBAL (above), so the
+// number every cell's PEPs compare against is the global tier's — a
+// counter per cell would hand two cells' changes one number.
+const POLICY_REVISION_SCOPE = 'xacml.policy-revision';
+
 const GLOBAL_CLAIM_SCOPES = [GLOBAL_RUN_SCOPE, PKI_BUILD_SCOPE,
-                             YKVAL_NONCE_SCOPE];
+                             YKVAL_NONCE_SCOPE, POLICY_REVISION_SCOPE];
+
+// THE COUNTERS KEPT IN THE GLOBAL TIER (#2352). Every other counter — a
+// WebAuthn signature count, a TOTP step, an HOTP counter — is a credential's,
+// homed with its person in the cell.
+const GLOBAL_COUNTER_SCOPES = [POLICY_REVISION_SCOPE];
 
 /**
  * Tells whether a scheduler job's work is the global tier's.
@@ -651,6 +686,19 @@ function isGlobalJob(id) {
  * @param scope - the claim's scope
  * @returns 'global' or 'cell'
  */
+/**
+ * Decides which tier a counter (`cluster_counters.js`) is kept in (#2352).
+ *
+ * @param scope - the counter's scope
+ * @returns 'global' or 'cell'
+ */
+function counterTierOf(scope) {
+  log.debug("Entering counterTierOf().");
+  log.debug("Leaving counterTierOf().");
+  return GLOBAL_COUNTER_SCOPES.indexOf(String(scope || '')) >= 0 ? 'global'
+                                                                  : 'cell';
+}
+
 function claimTierOf(scope) {
   log.debug("Entering claimTierOf().");
   log.debug("Leaving claimTierOf().");
@@ -726,5 +774,7 @@ module.exports = {
   GLOBAL_RUN_SCOPE: GLOBAL_RUN_SCOPE,
   PKI_BUILD_SCOPE: PKI_BUILD_SCOPE,
   isGlobalJob: isGlobalJob,
-  claimTierOf: claimTierOf
+  claimTierOf: claimTierOf,
+  counterTierOf: counterTierOf,
+  POLICY_REVISION_SCOPE: POLICY_REVISION_SCOPE
 };

@@ -291,6 +291,22 @@
     "en": "738a3bd11ca86499",
     "text": "La fenêtre dans laquelle account.writesPerSubject est compté, en secondes. Une fenêtre fixe, comme toute limite de débit ici."
   },
+  "account.burstWritesPerSubject|label": {
+    "en": "cceee16825f478bd",
+    "text": "Modifications du compte par personne en rafale"
+  },
+  "account.burstWritesPerSubject|description": {
+    "en": "8d9c0d54a690e3c7",
+    "text": "Combien de modifications une personne connectée peut apporter à son propre compte via /account-api dans une fenêtre de account.burstWindowS, en plus de account.writesPerSubject : la limite de vitesse, là où celle-ci est la limite de nombre. Au-delà, une modification est refusée avec 429 et Retry-After pendant les secondes restantes. Elle ne s'applique que tant que account.writesPerSubject est activé. 0 signifie aucune limite de rafale, la valeur par défaut en développement. Le mode produit vaut 20 par défaut."
+  },
+  "account.burstWindowS|label": {
+    "en": "9679f9a3ac3d036c",
+    "text": "Fenêtre de rafale des modifications du compte (secondes)"
+  },
+  "account.burstWindowS|description": {
+    "en": "bf2f00b6b8959008",
+    "text": "La fenêtre dans laquelle account.burstWritesPerSubject est compté, en secondes. Une fenêtre fixe, comme toute limite de débit ici. Une valeur plus longue que account.writeWindowS est comptée comme cette fenêtre."
+  },
   "persistence.allowDefaultDatabasePassword|label": {
     "en": "24634837693652d6",
     "text": "Autoriser un mot de passe de base par défaut en mode produit"
@@ -355,6 +371,22 @@
     "en": "f1d0447a0b56f74e",
     "text": "Si défini, une requête sortante qu’un partenaire, un client ou un appelant peut influencer ne peut atteindre que ces hôtes. Séparés par des virgules : un nom exact, ou un point initial pour tout un domaine, comme .example.com. Vide, par défaut, autorise tout hôte public. Les adresses internes sont refusées dans tous les cas en mode produit."
   },
+  "security.leavingNoticeTrustsOutboundHosts|label": {
+    "en": "0edf443619ca0920",
+    "text": "Ignorer l’avis de sortie pour les hôtes que ce service peut contacter"
+  },
+  "security.leavingNoticeTrustsOutboundHosts|description": {
+    "en": "7d20bbdadf87a668",
+    "text": "Un lien du portail, de la page d’accueil, de l’application de rapports ou de la console qui mène à un site extérieur à ce service indique d’abord où il mène, avec Continuer et Annuler. Activé, un lien vers un hôte nommé dans Hôtes que ce service peut contacter s’ouvre sans l’avis, et cette liste est écrite dans ces pages pour que le navigateur la lise. Désactivé, par défaut, tout site extérieur demande d’abord."
+  },
+  "security.maskSensitiveValues|label": {
+    "en": "b348c1e0e4552861",
+    "text": "Masquer les valeurs sensibles dans la console et le portail"
+  },
+  "security.maskSensitiveValues|description": {
+    "en": "3cdccc9f4fd84f21",
+    "text": "Activé, la valeur par défaut, la console et le portail utilisateur affichent un numéro de téléphone, une date ou un lieu de naissance, une adresse personnelle, des preuves d’identité et tout attribut personnalisé marqué masqué sous forme de points, avec un bouton Afficher qui révèle cette seule valeur. Le masquage garde une valeur hors de l’écran ; il ne la soustrait pas au navigateur, qui la détient déjà. Appuyer sur Afficher pour une valeur de l’entrée d’une autre personne dans la console est consigné dans le journal d’audit comme une demande, et non comme un accès aux données. Désactivé, chaque valeur est affichée telle quelle. Les API et les exportations renvoient la valeur entière dans les deux cas."
+  },
   "security.hstsIncludeSubDomains|label": {
     "en": "1ac0e6ab8c38092f",
     "text": "Appliquer HSTS aux sous-domaines"
@@ -378,6 +410,38 @@
   "security.hstsPreload|description": {
     "en": "ee9334d5a57de03e",
     "text": "Ajoute preload à Strict-Transport-Security, que seul le mode produit envoie, afin que le nom d'hôte puisse être soumis à la liste de préchargement des navigateurs sur hstspreload.org. Le préchargement engage tout le domaine enregistrable et chaque sous-domaine à utiliser HTTPS dans tous les navigateurs, et quitter la liste prend des mois. Envoyé seulement tant que Appliquer HSTS aux sous-domaines est activé."
+  },
+  "account.dormantAfterDays|label": {
+    "en": "736a3224376379e5",
+    "text": "Un compte est inactif après (jours sans activité)"
+  },
+  "account.dormantAfterDays|description": {
+    "en": "35eda736831a72bf",
+    "text": "Directory > Account review liste une personne qui, depuis ce nombre de jours, ne s’est pas connectée, n’a pas utilisé de jeton d’actualisation, n’est pas revenue à une session d’authentification unique, n’a pas poursuivi d’autorisation GNAP et n’a pas renouvelé de ticket Kerberos. Une personne que ce service n’a pas vue active depuis qu’il l’enregistre est comptée depuis sa dernière connexion multifacteur ou sa création, et la liste indique laquelle. Lister ne supprime rien."
+  },
+  "account.disabledReviewAfterDays|label": {
+    "en": "638fcd21cc44399f",
+    "text": "Un compte désactivé est examiné après (jours)"
+  },
+  "account.disabledReviewAfterDays|description": {
+    "en": "40deed9aa32dddce",
+    "text": "Directory > Account review liste un compte désactivé depuis plus de ce nombre de jours. Un compte désactivé avant que ce service n’enregistre la date est compté à partir du moment où il a commencé à le faire. Lister ne supprime rien."
+  },
+  "account.deleteDormantAfterDays|label": {
+    "en": "0bd005d4f1e2c17a",
+    "text": "Supprimer un compte listé après (jours supplémentaires)"
+  },
+  "account.deleteDormantAfterDays|description": {
+    "en": "cb3b437db109a544",
+    "text": "0, la valeur par défaut, ne supprime jamais personne. Au-dessus de 0, une tâche quotidienne supprime un compte resté sur la liste des inactifs ou des désactivés ce nombre de jours de plus, par la même suppression qu’un administrateur (ses groupes, rôles et sessions partent avec lui), jamais un compte de service, une personne détenant encore une session ou un jeton, l’administrateur d’amorçage ni le dernier détenteur d’un rôle de console, ni (sauf si account.deleteIncludes les nomme) un administrateur ou une personne provisionnée par SCIM ou par un partenaire, et audite chacune. Le temps antérieur à l’enregistrement de l’activité par ce service n’est pas compté."
+  },
+  "account.deleteIncludes|label": {
+    "en": "caaea1ab97b5a78b",
+    "text": "La tâche de suppression peut aussi supprimer"
+  },
+  "account.deleteIncludes|description": {
+    "en": "3a7e6069f94ecfd2",
+    "text": "Vide, la valeur par défaut : la tâche de suppression ne supprime jamais un administrateur de la console (membre du groupe d’un rôle de console), une personne provisionnée par un client SCIM ni une personne provisionnée par un partenaire de fédération ; ils restent listés. Nommez administrators, scim ou federated, séparés par des virgules, pour qu’elle les supprime aussi. Personne détenant une session d’authentification unique ou un jeton, et aucun compte de service, n’est jamais supprimé."
   },
   "cspReports.forwardUrl|label": {
     "en": "74e7e76b0277e92e",
@@ -1815,6 +1879,34 @@
     "en": "3720ea42acafeead",
     "text": "Avec `keys.plaintextRetention: timed`, combien de temps une clé de signature déchiffrée peut rester inutilisée avant d’être abandonnée. L’horloge repart à chaque utilisation ; un domaine actif conserve donc sa clé et un domaine inactif la laisse partir. Zéro se comporte comme `per-use`. Avec toute autre valeur de rétention, il n’a aucun sens et la console l’indique."
   },
+  "keys.dataKeyIdleS|label": {
+    "en": "d778449f269bdbee",
+    "text": "Clé de chiffrement de données inutilisée retirée de la mémoire après (secondes)"
+  },
+  "keys.dataKeyIdleS|description": {
+    "en": "85c264bc53ee05a3",
+    "text": "Durée pendant laquelle une clé de chiffrement de données peut rester inutilisée dans un processus avant d'être retirée de la mémoire de ce processus ; elle est désencapsulée à nouveau sous la clé de chiffrement de clés à sa prochaine utilisation. Une clé utilisée en continu n'est jamais retirée. Seule une clé que ce processus peut désencapsuler à nouveau sans appel réseau est retirée : une clé encapsulée par un service de gestion de clés ou un HSM reste conservée. Zéro conserve chaque clé de données pendant toute la vie du processus. La clé de chiffrement de clés elle-même n'est jamais retirée."
+  },
+  "keys.caKeyIdleS|label": {
+    "en": "77a2205176156822",
+    "text": "Clé d'autorité de certification descellée conservée pendant (secondes)"
+  },
+  "keys.caKeyIdleS|description": {
+    "en": "aaf4d3ade032c66e",
+    "text": "Les clés privées de l'autorité de certification (la racine, chaque autorité intermédiaire et chaque autorité émettrice) sont conservées scellées dans la mémoire de chaque processus, sous une clé générée aléatoirement pour ce processus, et descellées pour le certificat, la CRL ou la réponse OCSP qui en a besoin. Une clé descellée est conservée ce délai après sa dernière utilisation, de sorte qu'un répondeur traitant de nombreuses requêtes ne la descelle qu'une fois, puis elle est scellée de nouveau (ses octets mis à zéro). Zéro descelle la clé pour chaque signature. Une clé dans un HSM n'est jamais en mémoire."
+  },
+  "keys.secureHeapBytes|label": {
+    "en": "f3735d2f21ba8443",
+    "text": "Tas sécurisé d'OpenSSL (octets)"
+  },
+  "keys.secureHeapBytes|description": {
+    "en": "cf9da9c00370523d",
+    "text": "La taille de la zone où OpenSSL conserve les clés privées qu'il analyse (--secure-heap de node) : pages de garde, exclue d'un vidage mémoire, mise à zéro à la libération et verrouillée en mémoire là où RLIMIT_MEMLOCK le permet. Arrondie à la puissance de deux inférieure. Lorsqu'elle est pleine, une clé privée ne s'analyse pas : dimensionnez-la pour toutes les clés que chaque fil détient à la fois ; un avertissement est journalisé à 80 %. Les pages jamais touchées ne coûtent rien. Zéro la désactive. Un --secure-heap sur la ligne de commande ou dans NODE_OPTIONS est laissé tel quel. Lu avant l'ouverture du stockage."
+  },
+  "keys.secureHeapBytes|restartReason": {
+    "en": "37fda7233174fa4f",
+    "text": "node prend --secure-heap au démarrage d'un processus : le processus frontal redémarre avec lui avant de charger quoi que ce soit, et chaque fil de travail des requêtes le partage"
+  },
   "keys.signerModel|label": {
     "en": "17137ba3db73fa6c",
     "text": "Modèle de signataire"
@@ -2010,6 +2102,14 @@
   "keys.kekProvider|restartReason": {
     "en": "0956d2f97d1df86a",
     "text": "la clé de chiffrement de clés est lue une seule fois, au démarrage, avant le déchiffrement des clés de signature"
+  },
+  "keys.kekMaxAgeDays|label": {
+    "en": "70e28f648e70a379",
+    "text": "Faire tourner une clé de chiffrement de clés d’un service de gestion de clés après (jours)"
+  },
+  "keys.kekMaxAgeDays|description": {
+    "en": "ae0970ce6e395d8d",
+    "text": "Combien de temps la clé de chiffrement de clés en cours peut rester en service avant que le travail quotidien keys.kek-age la fasse tourner (365 par défaut). 0 vous laisse cette rotation : le travail keys.kek-rotate-now, ou une nouvelle clé dans keys.kek* et l’ancienne dans keys.previousKek*. Au-dessus de 0, une clé d’un service de gestion de clés qui expose rotate est tournée une fois que ce processus l’a vue pendant ce nombre de jours. Une clé lue dans le processus, et une clé PKCS#11, ne sont pas tournées ; le travail journalise STS-KEYS-0219 et laisse la clé. La première fois qu’une clé est vue démarre l’horloge, et une rotation réussie la redémarre."
   },
   "secrets.allowLocalSecrets|label": {
     "en": "b746acd0225ed6a2",
@@ -2410,6 +2510,22 @@
   "keys.dataKeyActivationLeadSeconds|description": {
     "en": "d27fba1d0f0e1c96",
     "text": "Pendant combien de temps une clé de chiffrement de données issue d’une rotation est publiée avant que des valeurs soient scellées sous elle, afin que chaque processus et chaque nœud la détienne avant que quoi que ce soit scellé sous elle soit lu. Ne l’abaissez que là où le journal des modifications du stockage atteint chaque processus plus rapidement."
+  },
+  "keys.dataKeyMaxEncryptions|label": {
+    "en": "2f91dab18ffaac76",
+    "text": "Nombre maximal de chiffrements sous une clé de chiffrement de données AES-GCM"
+  },
+  "keys.dataKeyMaxEncryptions|description": {
+    "en": "74ad57cc793b8211",
+    "text": "Combien de valeurs une clé de chiffrement de données AES-GCM peut sceller. Des IV aléatoires de 96 bits sont sûrs pour au plus 2^32 chiffrements sous une clé (NIST SP 800-38D, section 8.3) ; la valeur par défaut en est donc la moitié, 2^31, et ce réglage ne peut pas dépasser 2^32 moins 2^24, la marge laissée aux quelques valeurs qu’un processus peut sceller pendant que sa réservation suivante est en route. Chaque processus compte à partir de blocs de chiffrements qu'il réserve dans le stockage, si bien que le décompte vaut pour tous les processus et tous les nœuds. Une rotation est demandée dès que les trois quarts de la limite sont réservés, et au-delà de la limite un scellement est refusé (STS-KEYS-0245) au lieu d'être fait. Il n'existe pas de valeur illimitée. Abaissé sous ce qu'une clé a déjà scellé, tout scellement sous cette clé est refusé jusqu'à ce que sa remplaçante devienne active, keys.dataKeyActivationLeadSeconds plus tard (300 secondes par défaut). Les clés AES-SIV ne sont pas limitées ici : SIV résiste aux mauvais usages."
+  },
+  "keys.dataKeyEncryptionBlock|label": {
+    "en": "0d8d43c5171db28d",
+    "text": "Chiffrements qu'un processus réserve à la fois"
+  },
+  "keys.dataKeyEncryptionBlock|description": {
+    "en": "bf38349e62256a79",
+    "text": "Combien de chiffrements sous une clé de chiffrement de données un processus réserve à la fois dans le stockage, sur keys.dataKeyMaxEncryptions. Un bloc plus grand réduit les écritures de la ligne de la clé de données ; ce qu'un processus a réservé sans l'utiliser est compté comme utilisé. Jamais plus d'un soixante-quatrième de la limite n'est réservé à la fois."
   },
   "keys.dataKeyRetireAfterDays|label": {
     "en": "06889c14ac9aa128",
@@ -2886,6 +3002,14 @@
   "oauth2.delegatedPermissionsEnforced|description": {
     "en": "42aec2a5fc3b3ef7",
     "text": "REFUSER une requête d’autorisation ou de jeton qui demande une permission non accordée au client, EN MODE DÉVELOPPEMENT — le mode produit en refuse toujours une, quoi qu’indique ce paramètre. Une permission est définie sur une application ressource — un URI de base et un nom, réunis en `https://example.com/write` — et accordée à une application cliente sur sa propre entrée ; /admin/delegation est le registre et définit les deux. Avec ce paramètre DÉSACTIVÉ (la valeur par défaut) en développement, une permission non accordée est tout de même honorée : le jeton a pour audience l’URI de base et porte le nom de la permission dans sa revendication de portée, exactement comme une permission accordée, la requête est journalisée comme non accordée et la console la signale. ACTIVÉ, la même requête est refusée avec `invalid_scope` au point de terminaison d’AUTORISATION — là où le client peut encore en être informé — et au point de terminaison de jeton pour les grants qui n’y passent jamais. Une portée qui ne nomme aucune permission définie n’est affectée dans aucun des deux modes : c’est une portée ordinaire, accordée comme tout le reste ici. Il NE réévalue PAS une autorisation déjà émise ; l’actualisation d’un code obtenu avant l’activation du paramètre fonctionne donc toujours. Non demandé pour client_credentials (#551) : sans personne derrière le jeton, une autorisation déléguée ne compte pas, et c’est un rôle que détient le client qui décide, dans tous les modes."
+  },
+  "oauth2.revokeOnAuthorizationChange|label": {
+    "en": "4cbf4ee378c18c80",
+    "text": "Révoquer les jetons quand une autorisation est retirée"
+  },
+  "oauth2.revokeOnAuthorizationChange|description": {
+    "en": "2464d72d6a359cfa",
+    "text": "Indique si le retrait d'une autorisation révoque aussitôt les jetons OAuth en cours qui la portent : un rôle supprimé, une personne ou un groupe retiré d'un rôle, une personne qui quitte un groupe, une permission retirée d'un rôle, un client qui ne confère plus un rôle, une application retirée d'un rôle, une permission déléguée révoquée à un client, une permission retirée de sa ressource, ou un scope autorisé retiré que la politique de scopes refuse désormais. Les jetons d'accès et de rafraîchissement concernés sont trouvés par l'index du registre des jetons (la personne, le client), jamais par un parcours, et révoqués comme /oauth2/revoke en révoque un : l'introspection répond inactif, le rafraîchissement est refusé et /admin-api, /account-api, /report-api et UserInfo les refusent ; chaque changement est journalisé avec son nombre (oauth2.authorization-change-revoked). Un jeton d'accès JWT qu'un tiers valide par sa seule signature n'est pas atteint, et le token-claims-change CAEP est envoyé comme avant. **`auto` est activé en mode produit et désactivé en développement** (mode.revokesTokensOnAuthorizationChange()) ; `on` et `off` l'imposent dans l'un ou l'autre mode."
   },
   "oauth2.tokenExchangeAudience|label": {
     "en": "c46816bd0124e69f",
@@ -3380,8 +3504,16 @@
     "text": "Laisser un client sans liste utiliser tout type d’autorisation"
   },
   "oauth2.allowUndeclaredGrants|description": {
-    "en": "dad6e01199413088",
-    "text": "Mode produit uniquement. Désactivé, par défaut, un client qui ne déclare aucun type d’autorisation ne peut utiliser que authorization_code et refresh_token, et un client qui ne déclare aucun type de réponse (ni l’autorisation implicite) ne peut utiliser que response_type=code. Activé, il peut utiliser tout type d’autorisation et de réponse proposé par ce service. AVERTISSEMENT : l’exigence 10.4.4 d’ASVS 5.0.0 limite un client aux types dont il a besoin ; laissez ce réglage désactivé hors d’une pile de test."
+    "en": "715ff26db82a599d",
+    "text": "Mode produit uniquement. Désactivé, par défaut, un client qui ne déclare aucun type d’autorisation ne peut utiliser que authorization_code et refresh_token, et un client qui ne déclare aucun type de réponse (ni l’autorisation implicite) ne peut utiliser que response_type=code. Activé, il peut utiliser tout type d’autorisation proposé par ce service et demander tout type de réponse ; il ne reçoit pourtant de réponse que dans les modes de réponse dont ses types de réponse déclarés ont besoin (ceux de code s’il n’en déclare aucun), si bien qu’une réponse implicite ou hybride est refusée sauf si oauth2.emptyResponseModesMeanAny est aussi activé. AVERTISSEMENT : l’exigence 10.4.4 d’ASVS 5.0.0 limite un client aux types dont il a besoin ; laissez ce réglage désactivé hors d’une pile de test."
+  },
+  "oauth2.emptyResponseModesMeanAny|label": {
+    "en": "61c1231b927d258b",
+    "text": "Laisser un client sans liste de modes de réponse utiliser n’importe quel mode"
+  },
+  "oauth2.emptyResponseModesMeanAny|description": {
+    "en": "c2ea7fc47c4d3079",
+    "text": "Mode production uniquement. Désactivé, la valeur par défaut, un client dont oauthResponseMode ne liste rien est limité, au point de terminaison d’autorisation, aux modes de réponse dont ses types de réponse ont besoin (code s’il n’en déclare aucun), dérivés lorsqu’il le demande ; rien de ce qui est stocké ne change. Activé, il peut utiliser tout mode de réponse proposé par ce service, comme avant 1.2.0. AVERTISSEMENT : l’exigence 10.4.12 d’ASVS 5.0.0 limite un client aux modes de réponse dont il a besoin ; ne l’activez donc que pendant que la liste d’un client est rédigée."
   },
   "oauth2.signedMetadataAlgorithm|label": {
     "en": "71fb31f9a62ec657",
@@ -3799,6 +3931,14 @@
     "en": "de625836b2a5c41f",
     "text": "Si une PERSONNE reçoit un justificatif pour la surface d'administration — un jeton pour la console d'administration, ou un jeton portant une portée admin:* pour /admin-api — uniquement depuis un appareil enregistré conforme qui lui appartient (ou à une application), attesté aussi là où devices.compliantDeviceAttested l'exige (STS-DEVICE-0054). **`auto` est activé en mode produit et désactivé en développement** ; `on` et `off` l'imposent. Demandé au point de terminaison de jetons, à chaque octroi et chaque renouvellement. Les programmes (identifiants client, comptes de service) ne sont jamais concernés. AUCUN VERROUILLAGE : l'exigence est ARMÉE dans un domaine la première fois qu'un administrateur de la console reçoit un tel justificatif depuis un appareil conforme ; jusque-là tout administrateur est admis comme avant, et une fois armée elle reste armée. Enregistrez un appareil sur la page Appareils du portail utilisateur, faites-le marquer conforme dans Annuaire > Appareils ou par votre gestion des appareils, et connectez-vous avec la clé d'accès ou le certificat qu'il contient. Par domaine, comme tout paramètre."
   },
+  "devices.adminRequirementArmAfterDays|label": {
+    "en": "dd76fa3c24314f95",
+    "text": "Armer l'exigence d'appareil des administrateurs après (jours)"
+  },
+  "devices.adminRequirementArmAfterDays|description": {
+    "en": "39b40e774c0fff37",
+    "text": "0 (LA VALEUR PAR DÉFAUT) EST DÉSACTIVÉ : l'exigence d'un appareil conforme pour les administrateurs (devices.requireCompliantDeviceForAdmin) ne s'arme que lorsqu'un administrateur de la console se connecte pour la première fois depuis un appareil conforme, donc un domaine où personne ne le fait ne l'applique jamais. Au-dessus de 0, tant que l'exigence est en vigueur et pas encore armée, le premier administrateur de la console admis démarre une fenêtre d'autant de jours, et à sa fermeture l'exigence s'arme, que quelqu'un ait prouvé un appareil conforme ou non ; Annuaire > Appareils affiche le temps restant. Enregistrez et marquez d'abord un appareil conforme pour chaque administrateur : le moyen de revenir pour un domaine verrouillé est l'identifiant de gestion du déploiement (un programme, que la règle n'interroge jamais) via /admin-api, qui marque un appareil conforme ou met devices.requireCompliantDeviceForAdmin à off. Remis à 0 avant la fermeture de la fenêtre, rien ne s'arme ; une fois armée, elle reste armée. Par domaine, comme tout paramètre."
+  },
   "devices.compliantDeviceAttested|label": {
     "en": "90baceaf602a2650",
     "text": "Un appareil conforme doit aussi être attesté"
@@ -4135,6 +4275,14 @@
     "en": "6381e314e34a5240",
     "text": "ACTIVÉ, la valeur par défaut : une connexion par portefeuille avec un justificatif émis par ce domaine enregistre une vérification electronic_record des revendications divulguées avec lesquelles l’entrée de la personne concorde, et une connexion par certificat client une vérification electronic_signature de celles du sujet, chacune remplaçant la précédente, sous le premier de oauth2.idaTrustFrameworks. DÉSACTIVÉ, seul ce qu’un administrateur enregistre est publié comme verified_claims."
   },
+  "oauth2.idaEvidenceRetentionDays|label": {
+    "en": "cbbaf32020b58297",
+    "text": "Conserver les preuves de vérification d’identité pendant (jours)"
+  },
+  "oauth2.idaEvidenceRetentionDays|description": {
+    "en": "b9bb6f680ffd7aa3",
+    "text": "Durée de conservation des preuves de la vérification d’identité d’une personne après l’heure de la vérification : les détails du document, de l’enregistrement, du garant ou de la signature, dont les numéros de document et de série. Une tâche quotidienne les supprime ensuite, en conservant le cadre de confiance, le niveau d’assurance, l’heure, le processus et les claims vérifiés, de sorte que ce qui est remis à une partie de confiance ne change pas, et audite chaque personne. 0 conserve les preuves aussi longtemps que l’enregistrement."
+  },
   "pki.crlLifetimeMinutes|label": {
     "en": "d97fab4aaf495d26",
     "text": "Durée pendant laquelle une CRL se déclare à jour"
@@ -4359,6 +4507,14 @@
     "en": "6c9a0f3c0a948b49",
     "text": "Combien de temps avant l’expiration d’une AC intermédiaire ou émettrice pki.ca-renew la renouvelle, au plus la moitié de sa durée de vie. Une AC ne peut survivre à son parent ; celle dont le parent expire en premier attend donc le renouvellement du parent."
   },
+  "pki.caKeysInHsm|label": {
+    "en": "8c1cc0ae40564df8",
+    "text": "Générer les clés des AC dans le HSM"
+  },
+  "pki.caKeysInHsm|description": {
+    "en": "11d8e3956e8375bb",
+    "text": "Où une NOUVELLE clé d’autorité de certification est générée : la racine, chaque intermédiaire et chaque AC émettrice, les clés qui signent aussi les CRL et les réponses OCSP de ce service. **`auto` les génère dans le HSM quand il y en a un de configuré** (keys.signingKeyToken nomme un jeton que ce processus a ouvert, et le magasin de clés persiste, comme en mode produit) et en logiciel sinon ; `on` exige le HSM et refuse de construire une AC sans lui (STS-PKI-0313) ; `off` les garde en logiciel. Dans le HSM, une clé d’AC est sensible, ne peut pas être extraite, ne peut que signer et signe hors de la boucle d’événements. Une clé d’AC post-quantique ou hybride, et une clé que le module ne sait pas générer, reste en logiciel (STS-PKI-0314). Une clé d’AC déjà détenue n’est PAS déplacée quand ce réglage change : renouvelez sa clé dans le HSM sur /admin/pki (POST /admin-api/pki/rekey-ca-into-hsm). Chaque processus et chaque nœud de la grappe a besoin du même jeton. Les clés de signature des jetons, TLS, Kerberos et de données ne sont pas concernées (keys.signingKeyStore est le réglage des clés de signature des jetons)."
+  },
   "pki.maxStoredObjects|label": {
     "en": "acb13f6d8764a59e",
     "text": "Certificats et clés conservés par le stockage de l’atelier, par domaine"
@@ -4388,32 +4544,40 @@
     "text": "Certificats client TLS qu’une personne peut détenir"
   },
   "pki.personTlsClientCertificateMax|description": {
-    "en": "7fd3b5724d944994",
-    "text": "Nombre de certificats client TLS encore valides qu’une personne peut s’émettre elle-même sur le portail utilisateur — un par navigateur ou appareil. Un certificat révoqué ou expiré n’est pas compté. Au-delà, le portail refuse (STS-PKI-0170) plutôt que de révoquer un certificat plus ancien que quelqu’un utilise peut-être encore. L’émission est également soumise à pki.personSelfService et aux deux limites de débit en libre-service ci-dessus."
+    "en": "7176310ac2ba891e",
+    "text": "Le nombre de certificats client TLS non expirés qu'une personne peut détenir depuis le portail utilisateur — un par navigateur ou appareil. Un certificat révoqué compte jusqu'à son expiration, si bien qu'en révoquer un ne libère pas de place pour un autre ; une personne qui en détient déjà davantage les conserve. Au-delà, le portail refuse (STS-PKI-0170). L'émission est aussi soumise à pki.personSelfService et aux deux limites de débit libre-service ci-dessus."
+  },
+  "pki.personSshCertificateMax|label": {
+    "en": "965110ab182911dd",
+    "text": "Certificats utilisateur SSH qu'une personne peut détenir"
+  },
+  "pki.personSshCertificateMax|description": {
+    "en": "6563db4f548d86d0",
+    "text": "Le nombre de certificats utilisateur SSH non expirés qu'une personne peut détenir, qu'elle les ait émis sur le portail utilisateur ou qu'un administrateur l'ait fait. Un certificat révoqué compte jusqu'à son expiration, car il est conservé jusque-là ; une émission qui produit aussi un certificat ML-DSA compte pour deux. Au-delà, l'émission est refusée (STS-SSHCA-0012, HTTP 429) jusqu'à ce qu'un certificat expire."
   },
   "pki.personSigningKeyMax|label": {
     "en": "c0e7cbdfb8a79e59",
     "text": "Paires de clés de signature qu’une personne peut détenir par profil"
   },
   "pki.personSigningKeyMax|description": {
-    "en": "1d80e5c622370c1b",
-    "text": "Combien de paires de clés de signature d’assertions encore valides une personne peut détenir pour CHAQUE profil — RFC 7523 (JWT) et RFC 7522 (SAML 2.0) sont comptés séparément —, qu’elles aient été émises sur le portail utilisateur, émises par un administrateur ou téléversées. Une paire de clés révoquée ou expirée ne compte pas. Au-delà, le portail remplace son bouton Générer par une note et chaque porte refuse (STS-PKI-0223) plutôt que de révoquer une paire de clés plus ancienne que quelqu’un utilise peut-être encore."
+    "en": "755b3cf1412e2d5a",
+    "text": "Le nombre de paires de clés de signature d'assertions non expirées qu'une personne peut détenir pour CHAQUE profil — RFC 7523 (JWT) et RFC 7522 (SAML 2.0) sont comptés séparément — qu'elles soient émises sur le portail utilisateur, émises par un administrateur ou téléversées. Une paire de clés révoquée compte jusqu'à son expiration, sauf celle révoquée dans le même acte qui émet sa remplaçante (la clé d'un PEP distant renouvelée avec revokePrevious), qui cesse aussitôt de compter ; une paire révoquée seule puis remplacée ensuite compte toujours. Au-delà, le portail remplace son bouton Générer par une note et chaque porte refuse (STS-PKI-0223)."
   },
   "pki.applicationTlsClientCertificateMax|label": {
     "en": "e59c9133f8c60a2e",
     "text": "Certificats client TLS qu’une application peut détenir"
   },
   "pki.applicationTlsClientCertificateMax|description": {
-    "en": "286a6641dd93e940",
-    "text": "Nombre de certificats client TLS encore valides qu’un administrateur peut émettre pour une application depuis sa section Identifiants dans /admin/applications ou via POST /admin-api/applications/issue-tls-client-certificate — un par instance, ou deux pendant la rotation d’un certificat. Un certificat révoqué ou expiré n’est pas compté. Au-delà, l’émission est refusée (STS-PKI-0180) plutôt que de révoquer un certificat qu’une instance en cours d’exécution présente peut-être encore."
+    "en": "d60cf66d5bd72403",
+    "text": "Le nombre de certificats client TLS non expirés qu'un administrateur peut émettre pour une application depuis sa section Credentials sur /admin/applications ou POST /admin-api/applications/issue-tls-client-certificate — un par instance, ou deux pendant la rotation d'un certificat. Un certificat révoqué compte jusqu'à son expiration. Au-delà, l'émission est refusée (STS-PKI-0180)."
   },
   "pki.messageSigningCertificateMax|label": {
     "en": "2078d7e204e3c515",
     "text": "Certificats de signature de messages qu’un détenteur peut détenir"
   },
   "pki.messageSigningCertificateMax|description": {
-    "en": "678ad23609f721b2",
-    "text": "Nombre de certificats de signature de messages encore valides (ceux avec lesquels un demandeur WS-Trust signe sa requête) qu’un administrateur peut émettre pour une personne ou une application, depuis /admin/users, /admin/applications ou /admin-api. Un certificat révoqué ou expiré n’est pas compté. Au-delà, l’émission est refusée (STS-PKI-0220) plutôt que de révoquer un certificat avec lequel quelqu’un signe peut-être encore."
+    "en": "3ace2d5f62e73554",
+    "text": "Le nombre de certificats de signature de messages non expirés (ceux avec lesquels un demandeur WS-Trust signe sa requête) qu'un administrateur peut émettre pour une personne ou une application, depuis /admin/users, /admin/applications ou /admin-api. Un certificat révoqué compte jusqu'à son expiration. Au-delà, l'émission est refusée (STS-PKI-0220)."
   },
   "pki.pinnedSigners|label": {
     "en": "61f6416af5f10e1b",
@@ -5128,8 +5292,8 @@
     "text": "Nombre maximal d’identifiants de jetons révoqués conservés par domaine"
   },
   "oauth2.maxRevokedJtis|description": {
-    "en": "29a796836e31f79b",
-    "text": "Nombre maximal de révocations de jetons (par jti) qu’un domaine de confiance conserve, dans chaque processus. Une révocation est de toute façon supprimée dès que son jeton a expiré (la tâche horaire oauth2.expired-token-purge) : cette limite ne borne donc que les révocations de jetons pas encore expirés et de jetons dont l’expiration est inconnue. À la limite, une révocation expirée est supprimée en premier ; ce n’est qu’en l’absence de telles révocations que celle du jeton qui expire LE PLUS TÔT est oubliée — **et ce jeton est alors de nouveau accepté par chaque contrôle qui n’interroge que ce registre** (introspection, UserInfo, l’octroi d’actualisation), jusqu’à son expiration. Chacune de ces pertes est journalisée sous STS-OAUTH-0787. Augmentez cette valeur plutôt que de la diminuer : une révocation représente environ cent octets."
+    "en": "24398e8b4931bb7b",
+    "text": "Nombre maximal de révocations de jetons (par jti) qu’un domaine de confiance conserve, dans chaque processus. Une révocation est de toute façon supprimée dès que son jeton a expiré (la tâche horaire oauth2.expired-token-purge) : cette limite ne borne donc que les révocations de jetons pas encore expirés et de jetons dont l’expiration est inconnue. À la limite, les révocations expirées sont supprimées (au plus une fois par minute) ; **une révocation non expirée n’est jamais oubliée** : s’il n’y en a aucune d’expirée, le registre dépasse la limite, ce qui est journalisé sous STS-OAUTH-1024, et chaque révocation disparaît à l’expiration de son jeton. Augmentez cette valeur plutôt que de la diminuer : une révocation représente environ cent octets."
   },
   "oauth2.clockSkewS|label": {
     "en": "6f51034832d25890",
@@ -5208,8 +5372,8 @@
     "text": "Délai d’expiration de la récupération de request_uri (ms)"
   },
   "oauth2.requestUriTimeoutMs|description": {
-    "en": "531a29aadff6926f",
-    "text": "Durée pendant laquelle le point de terminaison d’autorisation attend la réponse d’une request_uri enregistrée (RFC 9101 section 5.2) avant de refuser la requête avec invalid_request_uri. Un navigateur attend : c’est pourquoi ce délai est court ; la section 10.4 demande expressément un délai d’expiration."
+    "en": "3bde46bf931f3aca",
+    "text": "Durée pendant laquelle le point de terminaison d’autorisation attend une request_uri enregistrée (RFC 9101 section 5.2) avant de refuser la requête avec invalid_request_uri. Elle borne toute la récupération, de l’attente d’une connexion à la poignée de main et jusqu’au dernier octet de la réponse, ainsi que toute pause pendant l’arrivée de la réponse. Un navigateur attend : c’est pourquoi ce délai est court ; la section 10.4 demande expressément un délai d’expiration."
   },
   "oauth2.requestUriMaxBytes|label": {
     "en": "2f2a526c7179c33b",
@@ -5630,6 +5794,22 @@
   "adminApi.writeWindowS|description": {
     "en": "fac34881657f2e55",
     "text": "La fenêtre dans laquelle adminApi.writesPerSubject et adminApi.programWritesPerSubject sont comptés, en secondes. Une fenêtre fixe, comme toute limite de débit ici."
+  },
+  "adminApi.burstWritesPerSubject|label": {
+    "en": "2ee9cdc4c2a0a1bf",
+    "text": "Modifications par personne en rafale dans l'API de gestion"
+  },
+  "adminApi.burstWritesPerSubject|description": {
+    "en": "c4009616880f21cb",
+    "text": "Combien de modifications un administrateur connecté peut faire via /admin-api (console d'administration comprise) dans une fenêtre de adminApi.burstWindowS, en plus de adminApi.writesPerSubject : la limite de vitesse, là où celle-ci est la limite de nombre. Au-delà, une modification est refusée avec 429 et Retry-After pendant les secondes restantes. Elle ne s'applique que tant que adminApi.writesPerSubject est activé, et jamais au jeton d'un programme. 0 signifie aucune limite de rafale, la valeur par défaut en développement. Le mode produit vaut 40 par défaut."
+  },
+  "adminApi.burstWindowS|label": {
+    "en": "6da5e8ebc1ad2a4a",
+    "text": "Fenêtre de rafale de l'API de gestion (secondes)"
+  },
+  "adminApi.burstWindowS|description": {
+    "en": "cfb723960118847d",
+    "text": "La fenêtre dans laquelle adminApi.burstWritesPerSubject est compté, en secondes. Une fenêtre fixe, comme toute limite de débit ici. Une valeur plus longue que adminApi.writeWindowS est comptée comme cette fenêtre."
   },
   "admin.openWhenEmpty|label": {
     "en": "942c3548bf198f33",
@@ -8228,8 +8408,8 @@
     "text": "Algorithme de la clé KDC pour PKINIT"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "fef17523c8355749",
-    "text": "La clé avec laquelle le KDC signe ses réponses PKINIT, certifiée par l’autorité émettrice Kerberos KDC du domaine. Une modification prend effet lorsqu’un processus crée de nouveau son certificat KDC — à son prochain démarrage, ou un jour avant l’expiration du certificat courant. Aucun algorithme post-quantique n’est proposé : aucun client PKINIT n’en vérifie encore."
+    "en": "53bfebe41d984e57",
+    "text": "La clé avec laquelle le KDC signe ses réponses PKINIT, certifiée par l’autorité émettrice Kerberos KDC du domaine. Une modification prend effet lorsqu’un processus crée de nouveau son certificat KDC — à son prochain démarrage, ou un jour avant l’expiration du certificat courant. La valeur par défaut reste ec-p256 : aucun client PKINIT distribué ne vérifie encore une signature ML-DSA, et un échange ML-KEM sous cette valeur par défaut n’assure que la confidentialité."
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",
@@ -8294,6 +8474,14 @@
   "ldap.maxEntries|description": {
     "en": "e84f5b7fb37b2727",
     "text": "La taille que l’annuaire peut atteindre. Un plafond plutôt qu’un objectif : des entrées apparaissent pour quiconque s’authentifie ici par n’importe quel protocole. Compté sur tous les domaines que détient ce processus ; dans un worker de requêtes avec ldap.workerDirectory=postgres-lru, sur les lignes du domaine dans le stockage."
+  },
+  "ldap.maxCertificatesPerEntry|label": {
+    "en": "8484a8c80a0e9ce0",
+    "text": "Certificats stockés sur une entrée"
+  },
+  "ldap.maxCertificatesPerEntry|description": {
+    "en": "2325dddbc2fbbfc7",
+    "text": "Combien de valeurs userCertificate une entrée peut porter, en comptant les deux graphies de la RFC 4522. Le certificat suivant est refusé (STS-LDAP-0228) et l’entrée est inchangée ; rien de déjà stocké n’est retiré. Un condensat déjà stocké reste sans effet. 8 dépasse le un ou deux qu’une personne ou une application ordinaire porte."
   },
   "ldap.workerDirectory|label": {
     "en": "d0f2a4d1725d58e0",
@@ -9835,6 +10023,38 @@
     "en": "66b5d1a088266f41",
     "text": "La fréquence à laquelle chaque processus maintient à jour les fichiers téléversés qu’il importe et les rapports qu’il construit, et supprime les reliquats d’un processus arrêté (risk.upload-cleanup, report.build-cleanup), et la fréquence à laquelle la tâche risk.stalled-imports recherche une version abandonnée. Maintenez-la bien en dessous de risk.importStallMinutes."
   },
+  "risk.uploadsInProgressPerPerson|label": {
+    "en": "7be81233de5016bd",
+    "text": "Téléversements de jeux de données en cours par personne"
+  },
+  "risk.uploadsInProgressPerPerson|description": {
+    "en": "06a8fec6514eb0ef",
+    "text": "Le nombre de téléversements de jeux de données qu'un administrateur peut avoir en cours à la fois, dans le domaine par lequel il téléverse, tous les nœuds ensemble. Un téléversement est en cours dès que son fichier commence et jusqu'à la fin de son importation, quelle qu'en soit l'issue. Un téléversement de plus est refusé (STS-RISK-0059, HTTP 429) avant qu'un seul octet en soit stocké."
+  },
+  "risk.uploadBytesInProgressPerPerson|label": {
+    "en": "a5f77d5eb7ee3b94",
+    "text": "Octets de téléversements en cours par personne"
+  },
+  "risk.uploadBytesInProgressPerPerson|description": {
+    "en": "7f9e6bbdc1bab0c0",
+    "text": "Le nombre maximal d'octets que les téléversements en cours d'un administrateur peuvent compter ensemble, tous les nœuds ensemble. Chaque téléversement compte la longueur qu'il déclare, ou risk.uploadMaxBytes s'il n'en déclare aucune. La valeur par défaut correspond à deux téléversements de la taille maximale par défaut."
+  },
+  "risk.uploadsInProgressPerRealm|label": {
+    "en": "a72cf0345fd35b13",
+    "text": "Téléversements de jeux de données en cours par domaine"
+  },
+  "risk.uploadsInProgressPerRealm|description": {
+    "en": "de6ec2195a5acbfd",
+    "text": "Le nombre de téléversements de jeux de données que l'ensemble des personnes téléversant par un même domaine peuvent avoir en cours à la fois, tous les nœuds ensemble. Un téléversement de plus est refusé (STS-RISK-0059, HTTP 429) avant qu'un seul octet en soit stocké."
+  },
+  "risk.uploadBytesInProgressPerRealm|label": {
+    "en": "c0198fcf7bad60d4",
+    "text": "Octets de téléversements en cours par domaine"
+  },
+  "risk.uploadBytesInProgressPerRealm|description": {
+    "en": "fb07c624620028f9",
+    "text": "Le nombre maximal d'octets que les téléversements en cours par un même domaine peuvent compter ensemble, tous les nœuds ensemble. Dimensionnez le répertoire de téléversement (risk.uploadDirectory) en conséquence, pour chaque domaine qui téléverse."
+  },
   "risk.datasetShrinkLimitPercent|label": {
     "en": "46aea694920bebd6",
     "text": "Réduction maximale acceptée (pourcentage)"
@@ -9850,6 +10070,14 @@
   "risk.supersededRetentionDays|description": {
     "en": "eb3e5a808a213bc0",
     "text": "Pendant combien de temps les lignes d’une version de jeu de données remplacée sont conservées en vue d’un retour arrière avant que la tâche risk.retention ne les supprime ; la ligne propre à la version reste comme trace. 30 est la limite de licence de GeoLite2 — son CLUF exige qu’une base soit supprimée dans les 30 jours suivant une version plus récente — et aucun fournisseur connu de ce service ne demande moins."
+  },
+  "risk.maxVersionsKept|label": {
+    "en": "492c4422c72a86c7",
+    "text": "Versions de jeu de données conservées"
+  },
+  "risk.maxVersionsKept|description": {
+    "en": "0bca658dbb8594b7",
+    "text": "Combien de versions d’un jeu de données sont conservées à côté du travail quotidien : l’active, celles remplacées (la précédente du retour arrière) et celles prêtes à activer. La plus ancienne version remplacée est retirée d’abord, puis la plus ancienne prête, jusqu’à ce que le compte soit dans cette limite. Un téléversement est encore accepté — le refuser bloquerait la mise à jour. Les lignes en chargement, refusées et supprimées sont hors du compte. 2 conserve la version active et celle vers laquelle le retour arrière revient. 8 couvre une mise à jour mensuelle de géolocalisation dans la fenêtre de licence de 30 jours et environ une semaine d’une liste quotidienne."
   },
   "risk.geoStaleAfterDays|label": {
     "en": "b787142cb5f3f4db",
@@ -9898,6 +10126,14 @@
   "risk.enforceInDevelopment|description": {
     "en": "e713922edb22033f",
     "text": "Le mode produit APPLIQUE toujours ce que la politique d’émission décide sur le risque (#62 P3) : une authentification HIGH est refusée et une MEDIUM se voit demander une élévation. Le mode développement OBSERVE : la décision est prise et enregistrée, et seuls les rôles décident de l’émission, afin qu’un client en test ne soit pas refusé parce que son test s’exécute depuis une nouvelle adresse. Activé applique aussi les décisions en développement. Les RÈGLES sont celles de la politique d’émission, dans ou=policies — ce paramètre détermine seulement si un Deny lié au risque est maintenu."
+  },
+  "risk.refuseProtectedHighWithoutStepUp|label": {
+    "en": "a99e95d31dc92775",
+    "text": "Refuser un administrateur à risque ÉLEVÉ sans second facteur"
+  },
+  "risk.refuseProtectedHighWithoutStepUp|description": {
+    "en": "709e3447fed00bc1",
+    "text": "DÉSACTIVÉ PAR DÉFAUT. Les applications que la politique d'émission dit ne jamais pouvoir être verrouillées sur le risque (neverLockOut du modèle role-issuance, la console d'administration par défaut) font l'objet d'un renforcement plutôt que d'un refus à un risque ÉLEVÉ ou MOYEN, et une personne sans second facteur pour se renforcer est AUTORISÉE avec une alarme (STS-RISK-0038). Activé, une authentification à risque ÉLEVÉ pour l'une de ces applications par une personne sans second facteur est REFUSÉE à la place (STS-RISK-0058) ; MOYEN garde l'alarme. Inscrivez un second facteur pour chaque administrateur avant de l'activer : le moyen de revenir pour un administrateur refusé est l'identifiant de gestion du déploiement (un programme, qu'aucune règle de risque n'interroge) via /admin-api. Appliqué là où le risque l'est (produit, ou risk.enforceInDevelopment). La politique d'émission propre d'un opérateur doit énoncer la règle elle-même. Par domaine, comme tout paramètre."
   },
   "risk.standingValidMinutes|label": {
     "en": "3e87d4939f1fec80",
@@ -12472,8 +12708,8 @@
     "text": "Transport du courrier"
   },
   "mail.transport|description": {
-    "en": "fffcfde3a631945a",
-    "text": "La façon dont un message envoyé par ce service le quitte. `default` est celui du mode : en DÉVELOPPEMENT, le transport de capture, qui conserve le message et l’affiche sur Monitoring → Mail au lieu de l’envoyer ; en PRODUIT, rien (`off`). `smtp` est un relais auto-hébergé (ou le relais SMTP de Google Workspace, ou l’interface SMTP d’Amazon SES — voir mail.smtpPreset), `ses` Amazon SES v2, `acs` Azure Communication Services Email, `gmail` l’API Gmail en tant que boîte aux lettres Workspace. Les trois transports cloud nécessitent l’installation de leur SDK (une dépendance homologue optionnelle, comme les SDK des magasins de secrets).\n\n**`capture` est REFUSÉ en mode produit** : un message capturé porte son corps, et un lien de réinitialisation de mot de passe affiché dans la console est un identifiant montré à quiconque peut le lire. Un service en mode produit dont le transport configuré ne peut pas être construit ne démarre pas (STS-MAIL-0002)."
+    "en": "d873980c0798f671",
+    "text": "La façon dont un message envoyé par ce service le quitte. `default` est celui du mode : en DÉVELOPPEMENT, le transport de capture, qui conserve le message et l’affiche sur Monitoring → Mail au lieu de l’envoyer ; en PRODUIT, le transport dont les paramètres sont configurés — `smtp` par mail.smtpHost ou un mail.smtpPreset, `ses` par mail.sesRegion ou mail.sesConfigurationSet, `acs` par mail.acsEndpoint ou mail.acsConnectionStringProvider, `gmail` par mail.gmailKeyProvider — et rien (`off`) quand aucun ne l’est, ou quand plusieurs le sont (STS-MAIL-0248 : nommez ici celui à utiliser). `smtp` est un relais auto-hébergé (ou le relais SMTP de Google Workspace, ou l’interface SMTP d’Amazon SES — voir mail.smtpPreset), `ses` Amazon SES v2, `acs` Azure Communication Services Email, `gmail` l’API Gmail en tant que boîte aux lettres Workspace. Les trois transports cloud nécessitent l’installation de leur SDK (une dépendance homologue optionnelle, comme les SDK des magasins de secrets).\n\n**`capture` est REFUSÉ en mode produit** : un message capturé porte son corps, et un lien de réinitialisation de mot de passe affiché dans la console est un identifiant montré à quiconque peut le lire. Un service en mode produit dont le transport nommé ne peut pas être construit ne démarre pas (STS-MAIL-0002) ; un transport que `default` a trouvé configuré et qui ne peut pas être construit est journalisé (STS-MAIL-0249), et ses messages restent en souffrance jusqu’à ce qu’il puisse l’être."
   },
   "mail.from|label": {
     "en": "d465bcfa36956a36",
@@ -12928,16 +13164,16 @@
     "text": "Alertes de connexion"
   },
   "mail.signInAlerts|description": {
-    "en": "2b1f4ddc3568a493",
-    "text": "Prévenir une personne lorsqu’une connexion à son compte réussit en paraissant inhabituelle — un appareil ou un navigateur, ou un pays, depuis lequel elle ne s’est jamais connectée, un réseau d’anonymisation tel que Tor, des mots de passe refusés juste avant, ou un niveau de risque égal ou supérieur à mail.signInAlertLevel — avec quand, à peu près où, avec quoi et comment, et un lien vers ses connexions récentes ; et lorsque des mots de passe sont refusés pour son compte autant de fois que la limite de connexion le permet (security.rateLimitPerIdentity en security.rateLimitWindowS), que quelqu’un se connecte ensuite ou non. Rien n’est envoyé tant que les avis de sécurité sont désactivés ou qu’aucun transport n’est configuré."
+    "en": "3001eba0708b1817",
+    "text": "Prévenir une personne lorsqu’une connexion à son compte réussit en paraissant inhabituelle — depuis un pays d’où elle ne s’était jamais connectée ou depuis un nœud de sortie Tor, quel que soit le niveau de risque ; depuis un appareil ou un navigateur qu’elle n’avait jamais utilisé, un autre réseau d’anonymisation, après des mots de passe refusés, ou avec un niveau de risque inhabituel pour le compte, à partir de mail.signInAlertLevel — avec quand, où approximativement, avec quoi et comment, et un lien vers ses connexions récentes ; lorsque des mots de passe sont refusés pour son compte autant de fois que la limite de connexion le permet (security.rateLimitPerIdentity dans security.rateLimitWindowS), que quelqu’un se connecte ensuite ou non ; et lorsqu’une connexion franchit son premier facteur et que son second facteur est refusé, au plus une fois par mail.secondFactorAlertWindowS. Rien n’est envoyé tant que les avis de sécurité sont désactivés ou qu’aucun transport n’est configuré."
   },
   "mail.signInAlertLevel|label": {
     "en": "68c0f4fbb242ea3a",
     "text": "Niveau des alertes de connexion"
   },
   "mail.signInAlertLevel|description": {
-    "en": "edc21510e7997c0d",
-    "text": "Le niveau de risque le plus bas qu’une connexion réussie doit atteindre pour être signalée à la personne. À LOW, un nouvel appareil ou pays est signalé quel que soit son score ; à MEDIUM, la valeur par défaut, une connexion que le moteur de risque juge inhabituelle ; à HIGH, seulement une connexion qu’il juge très probablement pas celle de la personne. Une connexion que personne n’a assez d’historique pour évaluer n’est signalée que pour ce qu’elle montre : un réseau d’anonymisation ou des mots de passe refusés."
+    "en": "ce157d34bc43daae",
+    "text": "Le niveau de risque le plus bas qu’une connexion réussie doit atteindre pour qu’un nouvel appareil, un réseau d’anonymisation autre que Tor, des mots de passe refusés juste avant ou un risque inhabituel soient signalés à la personne. À LOW, ils sont signalés quel que soit le score ; à MEDIUM, la valeur par défaut, quand le moteur de risque juge la connexion inhabituelle ; à HIGH, seulement quand il la juge très probablement étrangère à la personne. Un pays d’où la personne ne s’était jamais connectée et un nœud de sortie Tor sont signalés à tout niveau, y compris pour une connexion non évaluée ; un pays n’est nouveau qu’une fois que la personne compte risk.minimumHistory connexions."
   },
   "mail.signInAlertWindowS|label": {
     "en": "4c8ef34d536096a7",
@@ -12946,6 +13182,14 @@
   "mail.signInAlertWindowS|description": {
     "en": "29547122992cacaf",
     "text": "Pendant combien de temps un type d’alerte de connexion — un nouvel appareil, un nouveau pays, un réseau d’anonymisation, des mots de passe refusés — n’est signalé qu’une fois à une personne. La boîte d’envoi en est la trace, de sorte qu’une fenêtre plus longue que mail.retentionS ne dure que cette durée."
+  },
+  "mail.secondFactorAlertWindowS|label": {
+    "en": "650e98aa0dec11d0",
+    "text": "Fenêtre d’alerte de second facteur refusé (secondes)"
+  },
+  "mail.secondFactorAlertWindowS|description": {
+    "en": "d82cc19b62015c92",
+    "text": "Combien de temps, après qu’une personne a été prévenue qu’une connexion a franchi son premier facteur puis a été refusée au second, avant qu’un autre refus de ce type lui soit signalé : au plus un message dans cette fenêtre, quel que soit le nombre de seconds facteurs refusés, afin qu’une personne connaissant le mot de passe ne puisse pas remplir la boîte de son titulaire. La boîte d’envoi fait foi, donc une fenêtre plus longue que mail.retentionS ne dure que cela. Envoyé uniquement tant que mail.signInAlerts est activé."
   },
   "mail.expiryReminders|label": {
     "en": "a20d0db8172e755d",
@@ -13066,6 +13310,38 @@
   "report.actWindowS|description": {
     "en": "03466784e84b1e2b",
     "text": "La fenêtre dans laquelle report.actsPerSubject est compté, en secondes. Une fenêtre fixe, comme toute limite de débit ici."
+  },
+  "report.burstActsPerSubject|label": {
+    "en": "9a00a2a35540c1d8",
+    "text": "Exécutions et téléchargements de rapports par personne en rafale"
+  },
+  "report.burstActsPerSubject|description": {
+    "en": "68b401a7357ac3d5",
+    "text": "Combien d'actes coûteux un appelant de la Reports API peut effectuer dans une fenêtre de report.burstWindowS, en plus de report.actsPerSubject : la limite de vitesse, là où celle-ci est la limite de nombre. Au-delà, un tel acte est refusé avec 429 et Retry-After pendant les secondes restantes. Elle ne s'applique que tant que report.actsPerSubject est activé. 0 signifie aucune limite de rafale, la valeur par défaut en développement. Le mode produit vaut 10 par défaut."
+  },
+  "report.burstWindowS|label": {
+    "en": "4a0d8bf9960af13e",
+    "text": "Fenêtre de rafale des rapports (secondes)"
+  },
+  "report.burstWindowS|description": {
+    "en": "a2c810d0b543ac0b",
+    "text": "La fenêtre dans laquelle report.burstActsPerSubject est compté, en secondes. Une fenêtre fixe, comme toute limite de débit ici. Une valeur plus longue que report.actWindowS est comptée comme cette fenêtre."
+  },
+  "report.artifactsPerPerson|label": {
+    "en": "1f6a70c2f58c8087",
+    "text": "Résultats de rapport conservés par personne"
+  },
+  "report.artifactsPerPerson|description": {
+    "en": "79782cf36c67fda6",
+    "text": "Le nombre de résultats de rapport terminés qu'une personne peut détenir à la fois. Au-delà, une nouvelle tâche est refusée (STS-REPORT-0063, HTTP 429) jusqu'à ce qu'un résultat expire (report.artifactRetentionS)."
+  },
+  "report.artifactBytesPerPerson|label": {
+    "en": "3e01a3a2dd8c27b5",
+    "text": "Octets de résultats de rapport conservés par personne"
+  },
+  "report.artifactBytesPerPerson|description": {
+    "en": "17587c49edd53358",
+    "text": "Le nombre maximal d'octets que les résultats de rapport terminés d'une personne peuvent occuper ensemble. Une tâche est refusée lorsque la personne en détient déjà autant, et un résultat qui dépasserait cette limite n'est pas stocké et sa tâche échoue (STS-REPORT-0063)."
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",

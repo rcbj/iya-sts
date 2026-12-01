@@ -384,7 +384,8 @@ operator also needs to know:
   The reply carries the only copy of the private key — a PKCS#12, an encrypted
   PEM key and the PEM chain, all under `password`.
   `revoke-tls-client-certificate` revokes one of the application's own, and
-  `pki.applicationTlsClientCertificateMax` caps how many valid ones it holds.
+  `pki.applicationTlsClientCertificateMax` caps how many unexpired ones it
+  holds, revoked ones included.
   An application's certificate presented at `GET /tls/sign-in` signs nobody
   in: it is a client credential.
 * **The subject parameters are ordinary attributes**
@@ -2392,7 +2393,8 @@ on [What is not checked](what-is-not-checked.md).
 | Redirect URIs | any | only one registered for the client |
 | Password grant | offered; accepts any password but `invalid` | not offered (RFC 9700 section 2.4) |
 | Grants for a public client | all | authorization code and refresh only |
-| A client that declares no grant or response types | any grant and response type | `authorization_code`, `refresh_token` and `response_type=code` only (`oauth2.allowUndeclaredGrants`) |
+| A client that declares no grant or response types | any grant and response type | `authorization_code`, `refresh_token` and `response_type=code` only (`oauth2.allowUndeclaredGrants`; with it on, still `code`'s response modes unless `oauth2.emptyResponseModesMeanAny`) |
+| A client whose `oauthResponseMode` lists nothing | any response mode | the modes its response types need, derived when it asks (`oauth2.emptyResponseModesMeanAny`) |
 | PKCE for a confidential client | recommended: omitting it is logged | required (`oauth2.allowConfidentialWithoutPkce`) |
 | A repeated parameter at the authorization or token endpoint | the last value is taken, outside OAuth 2.1 mode | refused `invalid_request` |
 | A chain of refresh tokens | no absolute limit | ends 30 days after its first token (`oauth2.refreshTokenMaxChainS`) |
@@ -2404,6 +2406,7 @@ on [What is not checked](what-is-not-checked.md).
 | Expired client secret | accepted and logged | refused `invalid_client` |
 | Scopes | any; this service's protected scopes only to a client declaring them | only those the client declares, or the default set; `invalid_scope` otherwise |
 | Ungranted delegated permission (a person's token) | honoured unless `oauth2.delegatedPermissionsEnforced` | refused `invalid_scope` |
+| A role, membership, permission or scope taken away | tokens already issued keep it until they expire | the tokens carrying it are revoked (`oauth2.revokeOnAuthorizationChange`, [when an authorization is taken away](authorization.md#when-an-authorization-is-taken-away)) |
 | Permission on `client_credentials` with no role authorizing it (#551) | left off | left off |
 | `actor_token` not the client's own, or addressed elsewhere (#550) | refused `invalid_request` | refused `invalid_request` |
 | Profile claims | an invented persona fills gaps | from the directory entry or omitted; `email_verified` is `true` only for an address the person verified ([mail](mail.md)), else `false` |
@@ -2450,7 +2453,7 @@ on [OAuth security](oauth-security.md#configuration).
 | `oauth2.expiredTokenRetentionS` | `STS_OAUTH2_EXPIRED_TOKEN_RETENTION_S` | `86400` | yes | How long an expired token stays in the `/admin/tokens` register before the hourly purge job deletes its record. |
 | `oauth2.accessTokenStatusListTtlS` | `STS_OAUTH2_ACCESS_TOKEN_STATUS_LIST_TTL_S` | `60` | yes | The `ttl` (and HTTP `max-age`) of the realm's access-token status list and of the revoked-biscuit list: how long a resource server that checks access tokens on its own may keep them, and so how long a revocation can take to reach it (#432). |
 | `oauth2.accessTokenStatusListLifetimeS` | `STS_OAUTH2_ACCESS_TOKEN_STATUS_LIST_LIFETIME_S` | `3600` | yes | How long after it is signed the access-token status list says it is valid (its `exp`). |
-| `oauth2.maxRevokedJtis` | `STS_OAUTH2_MAX_REVOKED_JTIS` | `100000` | yes | The most revoked token ids a realm keeps. A revocation is dropped anyway once its token expires; at the cap the one whose token expires soonest is forgotten (`STS-OAUTH-0787`), and that token is accepted again until it expires. |
+| `oauth2.maxRevokedJtis` | `STS_OAUTH2_MAX_REVOKED_JTIS` | `100000` | yes | The most revoked token ids a realm keeps. A revocation is dropped anyway once its token expires; at the cap the expired ones are dropped. An unexpired revocation is never forgotten: with none expired the register grows past the cap (`STS-OAUTH-1024`). |
 
 ### Certificate chain headers
 
@@ -2478,6 +2481,7 @@ on [OAuth security](oauth-security.md#configuration).
 | `oauth2.consentRequired` | `STS_OAUTH2_CONSENT_REQUIRED` | `true` | yes | Ask the person, on `/oauth2/consent`, before issuing for a scope they have not agreed to for that application. |
 | `oauth2.consentAlwaysForPublicClients` | `STS_OAUTH2_CONSENT_ALWAYS_FOR_PUBLIC_CLIENTS` | `false` (`true` in product) | yes | Ask every time a public client requests access, whatever the person answered before. This service's own applications are not asked. |
 | `oauth2.delegatedPermissionsEnforced` | `STS_OAUTH2_DELEGATED_PERMISSIONS_ENFORCED` | `false` | yes | In development, refuse `invalid_scope` a request, on a person's behalf, for a delegated permission the client has not been granted; off, it is honoured and logged. Product mode always refuses one. Not asked on `client_credentials`, where a role decides (#551). |
+| `oauth2.revokeOnAuthorizationChange` | `STS_OAUTH2_REVOKE_ON_AUTHORIZATION_CHANGE` | `auto` | yes | Whether taking an authorization away (a role, a role or group membership, a permission on a role, a delegated permission, a permission removed from its resource, an allowed scope the scope policy now refuses) revokes the outstanding access and refresh tokens that carry it, at once, so introspection, the refresh grant and this service's own resource servers refuse them. Each change is audited with its count (`oauth2.authorization-change-revoked`). A JWT a third party validates by its signature alone is not reached; the CAEP `token-claims-change` is still sent. `auto` is on in product mode and off in development; `on` and `off` force it. See [When an authorization is taken away](authorization.md#when-an-authorization-is-taken-away). |
 | `oauth2.maxRequestedClaims` | `STS_OAUTH2_MAX_REQUESTED_CLAIMS` | `64` | yes | The most claims one OpenID Connect Core 5.5 claims request may name. |
 | `oauth2.didClaim` | `STS_OAUTH2_DID_CLAIM` | `false` | yes | Release a person's preferred, proved DID as the `did` claim behind the `did` scope (#693). See [A person's DID](#a-persons-did-the-did-claim). |
 
@@ -2485,7 +2489,8 @@ on [OAuth security](oauth-security.md#configuration).
 
 | Setting | Environment variable | Default | Runtime? | What it does |
 |---|---|---|---|---|
-| `oauth2.allowUndeclaredGrants` | `STS_OAUTH2_ALLOW_UNDECLARED_GRANTS` | `false` | yes | Product mode only. On, a client that declares no grant or response types may use any this service offers. Off, `authorization_code`, `refresh_token` and `response_type=code` alone. For test stacks. |
+| `oauth2.allowUndeclaredGrants` | `STS_OAUTH2_ALLOW_UNDECLARED_GRANTS` | `false` | yes | Product mode only. On, a client that declares no grant or response types may use any grant and ask for any response type, but is still answered only in `code`'s response modes unless `oauth2.emptyResponseModesMeanAny` is on too. Off, `authorization_code`, `refresh_token` and `response_type=code` alone. For test stacks. |
+| `oauth2.emptyResponseModesMeanAny` | `STS_OAUTH2_EMPTY_RESPONSE_MODES_MEAN_ANY` | `false` | yes | Product mode only. On, a client whose `oauthResponseMode` lists nothing may use any response mode this service offers. Off, the modes its response types need. While its list is written. |
 | `oauth2.tokenExchangeAudience` | `STS_OAUTH2_TOKEN_EXCHANGE_AUDIENCE` | `authorization-server` | yes | What an exchanged assertion may be addressed to: this authorization server, or also (`any-declared-relying-party`) a relying party registered here — token forwarding. See [Delegation](delegation.md#assertions-as-the-subject-or-the-actor). |
 | `oauth2.tokenExchangeRefreshToken` | `STS_OAUTH2_TOKEN_EXCHANGE_REFRESH_TOKEN` | `when-requested` | yes | Whether an RFC 8693 exchange returns a refresh token: `never`, `when-requested` or `always`. |
 | `oauth2.jwtBearerGrant` | `STS_OAUTH2_JWT_BEARER_GRANT` | `true` | yes | Offer and advertise the RFC 7523 JWT bearer grant. |
@@ -2522,7 +2527,7 @@ on [OAuth security](oauth-security.md#configuration).
 | `oauth2.requireRequestObjectIssuerAudience` | `STS_OAUTH2_REQUIRE_REQUEST_OBJECT_ISSUER_AUDIENCE` | `false` | yes | Require `iss` and `aud` in a request object (each is checked wherever present either way). |
 | `oauth2.requestObjectJtiOnce` | `STS_OAUTH2_REQUEST_OBJECT_JTI_ONCE` | `true` | yes | Accept a request object's `jti` once per client; an object with no `jti` is accepted either way. |
 | `oauth2.requestObjectJtiRetentionS` | `STS_OAUTH2_REQUEST_OBJECT_JTI_RETENTION_S` | `3600` | yes | How long a spent `jti` is remembered when its object has no `exp`. |
-| `oauth2.requestUriTimeoutMs` | `STS_OAUTH2_REQUEST_URI_TIMEOUT_MS` | `5000` | yes | How long a registered `request_uri` may take to answer. |
+| `oauth2.requestUriTimeoutMs` | `STS_OAUTH2_REQUEST_URI_TIMEOUT_MS` | `5000` | yes | How long a registered `request_uri` may take: the deadline for the whole fetch, from the wait for a connection to the last byte of the answer, and the longest pause while the answer arrives. |
 | `oauth2.requestUriMaxBytes` | `STS_OAUTH2_REQUEST_URI_MAX_BYTES` | `65536` | yes | The largest answer a `request_uri` may give. |
 | `oauth2.clientJwksCacheS` | `STS_OAUTH2_CLIENT_JWKS_CACHE_S` | `300` | yes | How long a key set fetched from a client's `jwks_uri` is reused. |
 | `oauth2.clientJwksRefetchS` | `STS_OAUTH2_CLIENT_JWKS_REFETCH_S` | `30` | yes | The least time between two fetches of one `jwks_uri` for a `kid` the cached set lacks. |

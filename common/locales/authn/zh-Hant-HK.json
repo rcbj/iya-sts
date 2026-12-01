@@ -33,7 +33,7 @@
   "postLogin.mailOpenpgpCard": "OpenPGP 卡目前還無法保存這樣的金鑰，因此它保存在軟件中。您的卡在別處仍可簽署，這裡不會把任何內容記錄為硬體綁定。",
   "postLogin.mailKeep": "您目前的金鑰會在新金鑰旁繼續發布 {days} 天，讓無法使用新金鑰的通信對象仍能找到它。本服務寄出的新電郵會立即使用新金鑰。",
   "postLogin.mailSmimeHeading": "後量子 S/MIME 證書",
-  "postLogin.mailSmimeHow": "上傳一個金鑰為 ML-KEM 且寫明您地址的 S/MIME 證書。本服務不簽發此類證書。",
+  "postLogin.mailSmimeHow": "上傳一張金鑰為 ML-KEM 且寫明您地址的 S/MIME 證書。入口網站的 OpenPGP 與 S/MIME 分頁可以簽發一張。",
   "postLogin.mailCertificate": "證書（PEM）",
   "postLogin.mailSmimeButton": "上傳證書",
   "postLogin.pivHeading": "註冊新的 PIV 證書",

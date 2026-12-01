@@ -622,12 +622,17 @@ async function personKeys() {
   const revoked = await ok(API + "/pki/revoke", { identifier: PERSON,
     target: "person", handle: first.kid, reason: "keyCompromise" },
     "revoked the person's first key pair");
-  const room = await postJson(API + "/pki/issue", { identifier: PERSON,
+  before = await codeCount("STS-PKI-0223");
+  const noRoom = await postJson(API + "/pki/issue", { identifier: PERSON,
     target: "person", label: "third" });
-  check("C4. revoking one makes room under the cap: only valid key pairs " +
-        "count", function () {
+  const noRoomRow = await codeRose("STS-PKI-0223", before);
+  check("C4. revoking one does NOT make room under the cap: a revoked key " +
+        "pair is kept on the entry until it expires, so it counts (ASVS " +
+        "5.0.0 5.2.4, #2373)", function () {
           assert.strictEqual(revoked.onList, true, JSON.stringify(revoked));
-          assert.strictEqual(room.status, 200, room.raw.slice(0, 300));
+          assert.ok(noRoom.status >= 400 || noRoom.body.ok === false,
+                    noRoom.raw.slice(0, 300));
+          assert.ok(noRoomRow, "no new STS-PKI-0223 row");
         });
   log.debug("Leaving personKeys().");
 }

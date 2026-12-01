@@ -1662,6 +1662,15 @@ function touchDirectory(dn, after, how) {
   // listing. **Never make this argument required** — about thirty callers here
   // are held to touchDirectory() by prose rather than by the compiler, and the
   // safe answer has to stay the one they get for free.
+  //
+  // **A WRITER OF ONE ENTRY NAMES IT (#2376).** The credential and person
+  // writers a sign-in makes (`writeStoredPassword()`, `writeTotp()`,
+  // `writeHotp()`, `writeBackupCodes()` and the other in-place attribute
+  // writers of one `stored` entry) pass `stored.dn`, so a burst of
+  // sign-ins leaves every other container's clock alone — the policy
+  // repository's revision cache (`xacml_store.ts`'s `policyGeneration()`)
+  // among them. What still says nothing — the seed, an LDAP modify, the
+  // deletes of an admin's acts — is rare and moves every clock: never stale.
   if (dn === undefined || dn === null || dn === '') {
     noteWriteAnywhere();
     // A writer that does not say where may have moved a UUID (#351; see the
@@ -4995,6 +5004,13 @@ function putEntry(dn, attributes, options) {
     noteRoleChange(stored.dn, previous ? previous.attributes : {},
                    stored.attributes);
   }
+  // A policy's document or its owner changed (#2321): the live tokens it
+  // governs are decided again. `xacml_store.ts`, a stamp and an `ldapadd`
+  // all arrive here.
+  if (moduleLoaded && isPolicyEntryDn(stored.dn)) {
+    notePolicyWrite(stored.dn, previous ? previous.attributes : {},
+                    stored.attributes);
+  }
   log.debug('Leaving putEntry(). The directory now holds ' + entries.size +
             ' entry/entries.');
   return stored;
@@ -8004,7 +8020,7 @@ function applySpiffeCertificate(stored, certificate) {
       'revoked, so it is being issued credentials again');
   }
   stored.attributes.modifytimestamp = [now];
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.info('ldap: ' + stored.dn + ' holds X509-SVID serial ' +
            (certificate.serialNumber || '(unreadable)') + '; ' + issued +
            ' issued to this identity so far.');
@@ -8093,7 +8109,7 @@ function applySpiffeCredentialStatus(stored, status, reason) {
     return false;
   }
   stored.attributes.modifytimestamp = [generalizedTime()];
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.info('ldap: ' + stored.dn + ' is now ' + wanted +
            ' as far as being issued a SPIFFE credential goes' +
            (text ? ' (' + text + ')' : '') + '. No certificate was revoked; ' +
@@ -11564,7 +11580,12 @@ if (typeof serviceAccounts.setDirectory === 'function') {
 if (typeof xacmlStore.setDirectory === 'function') {
   xacmlStore.setDirectory({ allPolicies: allPolicies,
                             writePolicy: writePolicy,
-                            deletePolicy: deletePolicy });
+                            deletePolicy: deletePolicy,
+                            // #2352: the revision stamps.
+                            stampPolicy: stampPolicy,
+                            policyRepository: policyRepository,
+                            stampPolicyRepository: stampPolicyRepository,
+                            policyGeneration: policyGeneration });
   // THE SEEDED POLICY IS WRITTEN HERE AND NOT IN seed() ABOVE, and the reason
   // is an ordering that cost a boot: `seed()` runs at require time, and the
   // slot it needs is filled by the line above it — so a seed written up there
@@ -11882,7 +11903,7 @@ function removeConsentValues(key, values, attribute) {
     delete stored.attributes[lower];
   }
   stored.attributes.modifytimestamp = [generalizedTime()];
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving removeConsentValues(). ' + (have.length - left.length) +
       ' ' +
       'removed.');
@@ -13117,7 +13138,7 @@ function writeStoredPassword(key, hashed, options) {
   // ONE touch for the password and its history together: one logical change,
   // one version bump, one scheduled persistence write — the rule
   // `applyVcAttributes()` learnt the expensive way.
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writeStoredPassword(). Written to ' + stored.dn + '.');
   return true;
 }
@@ -13147,7 +13168,7 @@ function clearStoredPassword(key, options) {
     }
   }
   stored.attributes.pwdchangedtime = [generalizedTime()];
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving clearStoredPassword(). Removed from ' + stored.dn + '.');
   return true;
 }
@@ -13536,6 +13557,20 @@ function storesCertificate(stored) {
   });
 }
 
+// How many certificates the entry holds, under either spelling. The cap
+// (`ldap.maxCertificatesPerEntry`) refuses the next add; a digest already
+// stored is not a new one.
+function storedCertificateCount(stored) {
+  log.debug("Entering storedCertificateCount().");
+  const attrs = (stored && stored.attributes) || {};
+  let count = 0;
+  CERTIFICATE_ATTRIBUTES.forEach(function (name) {
+    count += (attrs[name] || []).length;
+  });
+  log.debug("Leaving storedCertificateCount(). " + count + ".");
+  return count;
+}
+
 // Whether a write may have changed who stores a certificate. Hot path (every
 // write): no Entering/Leaving pair, the exception the code style allows,
 // stated as it requires — `noteUserHandlesTouched()`'s shape.
@@ -13909,7 +13944,9 @@ function storedCertificatesOf(kind, id) {
  * @param kind - 'person' or 'application'
  * @param id - the username or the application's identifier
  * @param change - `{ add: <DER Buffer> }` or `{ remove: <sha256 hex> }`
- * @returns `{ ok, dn, changed }`, or `{ ok: false }` for no such entry
+ * @returns `{ ok, dn, changed }`, `{ ok: false }` for no such entry, or
+ *   `{ ok: false, code: 'STS-LDAP-0228' }` when the entry is already at
+ *   `ldap.maxCertificatesPerEntry`
  */
 function changeStoredCertificate(kind, id, change) {
   log.debug("Entering changeStoredCertificate(). " + kind + " " + id);
@@ -13935,6 +13972,13 @@ function changeStoredCertificate(kind, id, change) {
       });
     });
     if (!already) {
+      const cap = Number(require('../common/config')
+        .value('ldap.maxCertificatesPerEntry'));
+      if (storedCertificateCount(stored) >= cap) {
+        log.debug("Leaving changeStoredCertificate(). At the cap.");
+        return { ok: false, code: 'STS-LDAP-0228',
+          error: 'the entry already holds ' + cap + ' certificates' };
+      }
       stored.attributes['usercertificate;binary'] = have.concat([base64]);
       changed = true;
     }
@@ -14022,7 +14066,7 @@ function writeTotp(key, value) {
     // secrets and a code that names neither.
     stored.attributes.ststotpcredential = [String(value)];
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writeTotp(). ' +
             (value ? 'Written to ' : 'Removed from ') + stored.dn + '.');
   return true;
@@ -14058,7 +14102,7 @@ function writeHotp(key, value) {
   } else {
     stored.attributes.stshotpcredential = [String(value)];
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writeHotp(). ' + stored.dn + '.');
   return true;
 }
@@ -14092,7 +14136,7 @@ function writeYubi(key, value) {
   } else {
     stored.attributes.stsyubiotpcredential = [String(value)];
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writeYubi(). ' + stored.dn + '.');
   return true;
 }
@@ -14158,7 +14202,7 @@ function writeBackupCodes(key, value) {
     // sets and no way to say which one a person is holding.
     stored.attributes.stsbackupcodes = [String(value)];
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writeBackupCodes(). ' +
             (value ? 'Written to ' : 'Removed from ') + stored.dn + '.');
   return true;
@@ -14199,7 +14243,7 @@ function writeAppPasswords(key, value) {
   } else {
     stored.attributes.stsapppassword = [String(value)];
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writeAppPasswords(). ' +
             (value ? 'Written to ' : 'Removed from ') + stored.dn + '.');
   return true;
@@ -14237,7 +14281,7 @@ function writeIdaVerifications(key, value) {
   } else {
     stored.attributes.stsidaverification = [String(value)];
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writeIdaVerifications(). ' +
             (value ? 'Written to ' : 'Removed from ') + stored.dn + '.');
   return true;
@@ -14276,7 +14320,7 @@ function writeClaimSourceTokens(key, value) {
   } else {
     stored.attributes.stsclaimsourcetokens = [String(value)];
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writeClaimSourceTokens(). ' +
             (value ? 'Written to ' : 'Removed from ') + stored.dn + '.');
   return true;
@@ -14757,7 +14801,7 @@ function writeAudSubs(key, values) {
   } else {
     stored.attributes.stsaudsub = values.map(String);
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writeAudSubs().');
   return true;
 }
@@ -14794,7 +14838,7 @@ function writeSelfIssuedSubjects(key, values) {
   } else {
     stored.attributes.stsselfissuedsubject = list;
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writeSelfIssuedSubjects(). ' + list.length +
             ' on ' + stored.dn + '.');
   return true;
@@ -14833,7 +14877,7 @@ function writePublishedDids(key, values) {
   } else {
     stored.attributes.stspublisheddid = list;
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writePublishedDids(). ' + list.length +
             ' on ' + stored.dn + '.');
   return true;
@@ -14874,7 +14918,7 @@ function writeProfilePhoto(key, record, pictureUrl) {
   } else {
     delete stored.attributes.pictureurl;
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writeProfilePhoto(). ' + stored.dn);
   return true;
 }
@@ -15410,7 +15454,7 @@ function writeCibaUserCode(key, value) {
   } else {
     delete stored.attributes.stscibausercode;
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writeCibaUserCode().');
   return true;
 }
@@ -15453,7 +15497,7 @@ function writeActivation(key, hash, expires) {
     stored.attributes.stsactivationtoken = [String(hash)];
     stored.attributes.stsactivationexpires = [String(expires)];
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug("Leaving writeActivation().");
   return true;
 }
@@ -16347,7 +16391,7 @@ if (typeof personAssertions.setDirectory === 'function') {
         // half is gone when the register says so.
         stored.attributes[attribute] = values;
       }
-      touchDirectory();
+      touchDirectory(stored.dn);
       log.debug('Leaving write(). ' +
                 (values.length ? 'Written to ' : 'Removed from ') +
                 stored.dn + '.');
@@ -22650,6 +22694,9 @@ server.del('', function (req, res, next) {
     forgetOwnerReferences(stored.dn, 'an LDAP delete');
   } else if (!deletedPerson && isRoleEntry(stored)) {
     noteRoleChange(stored.dn, deletedAttributes, {});
+  } else if (!deletedPerson && isPolicyEntryDn(stored.dn)) {
+    notePolicyWrite(stored.dn, deletedAttributes, {},
+                    { actor: 'ldap:' + boundDnOf(req) });
   } else if (!deletedPerson && isUnder(stored.dn, applicationsDn()) &&
              normalizeDn(stored.dn) !== normalizeDn(applicationsDn())) {
     noteApplicationRemoved(stored, 'an LDAP delete');
@@ -23013,6 +23060,9 @@ function ldapModifyNow(req, res, next) {
     noteMembershipChange(stored.dn, beforeModify, stored.attributes);
   } else if (isRoleEntry(stored)) {
     noteRoleChange(stored.dn, beforeModify, stored.attributes);
+  } else if (isPolicyEntryDn(stored.dn)) {
+    notePolicyWrite(stored.dn, beforeModify, stored.attributes,
+                    { actor: 'ldap:' + boundDnOf(req) });
   }
   log.info('ldap: modified ' + dn + '.');
   // Recorded AFTER the working copy has replaced the stored one, and that is
@@ -23208,7 +23258,13 @@ server.modifyDN('', function (req, res, next) {
     if (nameBefore && nameAfter && nameBefore !== nameAfter) {
       stats.renameIdentity(nameBefore, nameAfter);
     }
-    noteAccountChange('updated', stored.dn, before, attributeSnapshot(stored));
+    // `renamed`: the person is told their sign-in name moved (ASVS 5.0.0
+    // 6.3.7, `noteCredentialAttributes()`), at the entry's address after
+    // the rename, even where the old `uid` was kept beside the new one.
+    noteAccountChange('updated', stored.dn, before, attributeSnapshot(stored),
+                      { renamed: true, oldDn: dn, door: 'ldap modify DN',
+                        actor: boundDnOf(req) ? 'ldap:' + boundDnOf(req)
+                                              : '' });
   } else if (groupRuleFor(stored)) {
     // A group renamed: every member's claim names it by the name that moved.
     noteMembershipChange(stored.dn, before, stored.attributes,
@@ -23339,7 +23395,14 @@ server.search('', function (req, res, next) {
           // exactly what it always held.
           namingcontexts: namingContexts(),
           supportedldapversion: ['3'],
-          vendorname: ['IYA STS (ldapjs, unmodified, pinned as a submodule)'],
+          // THE LIBRARY IS NAMED ONLY WHERE THE BUILD IS (ASVS 5.0.0 13.4.6,
+          // 2026-11-30). Anybody may read the root DSE before a bind, and
+          // naming the component behind the listener tells a caller what to
+          // look up; `mode.publishesBuildDetail()` is the one question every
+          // other surface asks before it says what it is built from.
+          vendorname: [mode.publishesBuildDetail()
+            ? 'IYA STS (ldapjs, unmodified, pinned as a submodule)'
+            : 'IYA STS'],
           // supportedControl and supportedExtension are absent rather than
           // empty, and the difference is the point: an LDAP attribute always
           // has at least one value (RFC 4511 section 4.1.7), so "this server
@@ -25331,6 +25394,109 @@ function writePolicy(name, attributes) {
   return true;
 }
 
+// ---------------------------------------------------------------------------
+// THE REVISION STAMPS (#2352). `xacml_store.ts` assigns a policy its
+// revision, and the repository its own, AFTER the change they describe —
+// the number comes from a counter every node shares, which is asynchronous,
+// and the write that made the change is not. So the stamp is a write of its
+// own: the entry as it is held, with the revision attributes set over it.
+//
+// **NOT `writePolicy()`**, for two reasons. That door is the author's: it
+// audits an `entry.update` and the store's own write path tells the change
+// observer, and a stamp is neither — it is the service writing down which
+// change it saw, and a row per stamp would double the audit trail of every
+// policy edit. And it REPLACES the entry from what the caller hands it,
+// where a stamp must keep everything an author put there. The timestamps are
+// kept too: `modifyTimestamp` says when somebody changed the policy, which a
+// stamp does not.
+// ---------------------------------------------------------------------------
+function stampEntry(stored, extra) {
+  log.debug('Entering stampEntry(). dn=' + stored.dn);
+  const attributes = {};
+  Object.keys(stored.attributes).forEach(function (name) {
+    attributes[name] = stored.attributes[name].slice(0);
+  });
+  Object.keys(extra || {}).forEach(function (name) {
+    const key = String(name).toLowerCase();
+    if (extra[name] === null || extra[name] === undefined) {
+      delete attributes[key];
+    } else {
+      attributes[key] = valuesOf(extra[name]);
+    }
+  });
+  const createdAt = stored.createdAt;
+  const created = attributes.createtimestamp;
+  const modified = attributes.modifytimestamp;
+  const put = putEntry(stored.dn, attributes, { origin: stored.origin });
+  if (!put || put.ok === false) {
+    log.debug('Leaving stampEntry(). Refused.');
+    return false;
+  }
+  put.createdAt = createdAt;
+  if (created) {
+    put.attributes.createtimestamp = created;
+  }
+  if (modified) {
+    put.attributes.modifytimestamp = modified;
+  }
+  log.debug('Leaving stampEntry(). Stamped.');
+  return true;
+}
+
+// A policy entry's revision and the digest it was assigned for.
+function stampPolicy(name, extra) {
+  log.debug('Entering stampPolicy(). name=' + name);
+  const stored = policyEntry(name);
+  if (!stored) {
+    log.debug('Leaving stampPolicy(). It is not here.');
+    return false;
+  }
+  const done = stampEntry(stored, extra);
+  log.debug('Leaving stampPolicy(). ' + done);
+  return done;
+}
+
+// The ou=policies container, which carries the repository's own revision.
+function policyRepository() {
+  log.debug('Entering policyRepository().');
+  const stored = getEntry(policiesDn());
+  log.debug('Leaving policyRepository(). ' + (stored ? 'Held.' : 'None.'));
+  return stored ? entryObject(stored) : null;
+}
+
+// The clock of ou=policies (#2352): `subtreeVersion()`, which every write
+// UNDER the container moves — the one `entriesUnder()` keys the policy
+// listing on. `xacml_store.ts` caches its revision state on it, with the
+// container's own two attributes beside it, so a poll that changed nothing
+// reads this and nothing else.
+function policyGeneration() {
+  log.debug('Entering policyGeneration().');
+  const version = subtreeVersion(policiesDn());
+  log.debug('Leaving policyGeneration(). ' + version);
+  return version;
+}
+
+function stampPolicyRepository(extra) {
+  log.debug('Entering stampPolicyRepository().');
+  const stored = getEntry(policiesDn());
+  if (!stored) {
+    log.debug('Leaving stampPolicyRepository(). No container.');
+    return false;
+  }
+  // The auxiliary class that says what the two attributes are, added the
+  // first time; every container seeded before #2352 lacks it.
+  const classes = (stored.attributes.objectclass || []).slice(0);
+  if (!classes.some(function (one) {
+    return String(one).toLowerCase() === 'xacmlpolicyrepository';
+  })) {
+    classes.push('xacmlPolicyRepository');
+  }
+  const done = stampEntry(stored, Object.assign({ objectClass: classes },
+                                                extra));
+  log.debug('Leaving stampPolicyRepository(). ' + done);
+  return done;
+}
+
 function deletePolicy(name) {
   log.debug('Entering deletePolicy(). name=' + name);
   const stored = policyEntry(name);
@@ -25341,6 +25507,8 @@ function deletePolicy(name) {
   entries.delete(normalizeDn(stored.dn));
   touchDirectory();
   auditPolicyDirectory('entry.delete', stored.dn, stored.attributes, false);
+  // A policy deleted decides nothing any more (#2321).
+  notePolicyWrite(stored.dn, stored.attributes, {});
   log.debug('Leaving deletePolicy(). ' + entries.size + ' entry/entries left.');
   return true;
 }
@@ -29104,7 +29272,21 @@ const CREDENTIAL_ATTRIBUTES = [
     names: ['stscertificatebinding', 'stspivcarduuid'] },
   { kind: 'smime',
     names: ['usersmimecertificate', 'usersmimecertificate;binary'] },
-  { kind: 'openpgp', names: ['stsopenpgpfingerprint'], replaces: true }
+  { kind: 'openpgp', names: ['stsopenpgpfingerprint'], replaces: true },
+  // THE NAMES A PERSON SIGNS IN WITH (ASVS 5.0.0 6.3.7, 2026-11-30): a
+  // username changed — a rename (modifyDN) or a `uid` replaced — and the
+  // other sign-in names (`stsPseudonym`, #644, which the portal and
+  // `set-pseudonyms` write through `writePseudonyms()`). Not credentials,
+  // and the same notice, because a person whose sign-in name moved without
+  // them must hear of it as they would of a key. A `uid` only ADDED is no
+  // rename (a sign-in folding a name onto a certificate's entry adds one),
+  // so it is told only where a value went (`needsRemoval`) or the write was
+  // a rename (`options.renamed`). The username line names the old and the
+  // new names, which the person knows; a sign-in name is never named, since
+  // the line goes to whatever address the entry holds.
+  { kind: 'username', names: ['uid'], replaces: true, needsRemoval: true,
+    labelled: true },
+  { kind: 'sign-in-names', names: ['stspseudonym'] }
 ];
 
 /**
@@ -29143,15 +29325,25 @@ function noteCredentialAttributes(dn, before, after, options) {
     const removed = was.filter(function (v) {
       return now.indexOf(v) < 0;
     });
+    if (held.needsRemoval && !removed.length &&
+        !(options && options.renamed && added.length)) {
+      return;
+    }
+    // `old → new` for a rename; a name only added or only removed is
+    // itself, and the catalog's `added` or `removed` says which.
+    const label = !held.labelled ? ''
+      : (removed.length && added.length
+        ? removed.join(', ') + ' \u2192 ' + added.join(', ')
+        : (removed.length ? removed : added).join(', '));
     if (held.replaces && added.length && removed.length) {
-      lines.push({ kind: held.kind, change: 'changed' });
+      lines.push({ kind: held.kind, change: 'changed', label: label });
       return;
     }
     added.forEach(function () {
-      lines.push({ kind: held.kind, change: 'added' });
+      lines.push({ kind: held.kind, change: 'added', label: label });
     });
     removed.forEach(function () {
-      lines.push({ kind: held.kind, change: 'removed' });
+      lines.push({ kind: held.kind, change: 'removed', label: label });
     });
   });
   if (!lines.length) {
@@ -29169,18 +29361,34 @@ function noteCredentialAttributes(dn, before, after, options) {
       return 0;
     }
     // The person by name, by DN (an LDAP bind) or by subject (a token's
-    // `urn:uuid:` of their entryUUID).
+    // `urn:uuid:` of their entryUUID). AFTER A RENAME the actor still
+    // carries the name and DN they had when the write began, so those are
+    // asked too: the entry's former `uid` values and the DN it had
+    // (`options.oldDn`, the modifyDN handler's), or a person who renamed
+    // themselves is told an administrator did.
     const uuid = String(valuesOf((after || {}).entryuuid)[0] || '')
       .toLowerCase();
-    const self = actor.toLowerCase() === String(username).toLowerCase() ||
-      (actor.indexOf('=') > 0 && normalizeDn(actor) === normalizeDn(dn)) ||
-      (!!uuid && actor.toLowerCase().replace(/^urn:uuid:/, '') === uuid);
+    // An LDAP write names its writer `ldap:<bound DN>` (the modify and
+    // modifyDN handlers); the DN is what is compared.
+    const named = actor.replace(/^ldap:/i, '');
+    const lowered = named.toLowerCase();
+    const names = [String(username)].concat(valuesOf((before || {}).uid))
+      .map(function (one) {
+        return String(one).toLowerCase();
+      });
+    const dns = [dn].concat(options && options.oldDn ? [options.oldDn] : []);
+    const self = names.indexOf(lowered) >= 0 ||
+      (named.indexOf('=') > 0 && dns.some(function (one) {
+        return normalizeDn(named) === normalizeDn(one);
+      })) ||
+      (!!uuid && lowered.replace(/^urn:uuid:/, '') === uuid);
     const uses = require('../common/mail_uses');
     realms.run(realmFor(dn), function () {
       uses.batch(function () {
         lines.forEach(function (line) {
           uses.credentialChanged({ username: username, kind: line.kind,
-                                   change: line.change, label: '',
+                                   change: line.change,
+                                   label: line.label || '',
                                    by: self ? 'user' : 'admin' });
         });
       });
@@ -29355,6 +29563,10 @@ function noteAccountChange(kind, dn, before, after, options) {
   // SCIM, an LDAP modify — so this is where they are told.
   if (String(kind) === 'updated') {
     noteCredentialAttributes(dn, before, after, options);
+    // AN ATTRIBUTE A POLICY READS (#2321): the person's live tokens are
+    // decided again against the policies as they stand. The module asks
+    // whether the realm revokes and which attributes its policies read.
+    notePersonAttributesWrite(dn, before, after, options);
   }
   if (!accountObserver && !accountListeners.length) {
     log.debug('Leaving noteAccountChange(). Nobody is observing.');
@@ -29476,9 +29688,263 @@ function remotePepMemberDns() {
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// AN AUTHORIZATION TAKEN AWAY REVOKES THE TOKENS CARRYING IT (ASVS 5.0.0
+// 8.3.2, 2026-11-30). The two choke points above and below — every write of a
+// group's members, every write of a role — hand WHO LOST something to
+// `oauth-oidc/authorization_revocation.ts`, which decides whether the realm
+// revokes (`oauth2.revokeOnAuthorizationChange`) and revokes the affected
+// tokens through the token register's index. Asked before the observer check,
+// because it is no observer's business, and only for a NARROWING: somebody
+// who joined a group or was given a role holds tokens that carry less than
+// they may have, never more. A seed narrows nobody. LAZILY required, as
+// `noteApplicationRoleChange()` requires SSF's signals, and never into the
+// write: a failure is logged and the write stands.
+//
+// **THE REALM IS ASKED FIRST (#2372's review)**: `revocationWanted()` before
+// anybody's entry is read or a role's groups resolved, so a realm that does
+// not revoke (development by default, or `off`) pays nothing for the
+// narrowing. And the notice says WHAT was taken — role names, group names,
+// permissions (`carried`) — so only the tokens that carry it are revoked.
+// ---------------------------------------------------------------------------
+function revocationWanted(dn) {
+  log.debug('Entering revocationWanted().');
+  let wanted = false;
+  try {
+    wanted = !!require('../oauth-oidc/authorization_revocation')
+      .enabledIn(realmFor(dn));
+  } catch (e) {
+    log.debug('Caught in revocationWanted(): ' + ((e && e.message) || e));
+    log.error(errorCodes.tag('STS-OAUTH-1022') + 'ldap: whether the realm ' +
+              'of ' + dn + ' revokes tokens on an authorization taken away ' +
+              'could not be asked; nothing is revoked: ' +
+              ((e && e.message) || e));
+  }
+  log.debug('Leaving revocationWanted(). ' + wanted);
+  return wanted;
+}
+
+// The roles whose `roleMemberGroup` names one of these group names (a
+// group's `cn` before and after), each as `{ name, permissions }`: what a
+// member who left the group stopped carrying in the roles claim and the
+// scope. Read from the roles container (`entriesUnder()`, its own clock).
+function rolesNamingGroup(lists) {
+  log.debug('Entering rolesNamingGroup().');
+  const wanted = new Set();
+  (lists || []).forEach(function (list) {
+    (list || []).forEach(function (value) {
+      wanted.add(String(value).trim().toLowerCase());
+    });
+  });
+  const out = [];
+  if (wanted.size) {
+    entriesUnder(rolesDn()).forEach(function (role) {
+      const names = role.attributes.rolemembergroup || [];
+      if (names.some(function (value) {
+        return wanted.has(String(value).trim().toLowerCase());
+      })) {
+        out.push({ name: String((role.attributes.cn || [])[0] || ''),
+                   permissions: (role.attributes.rolepermission || [])
+                     .map(String) });
+      }
+    });
+  }
+  log.debug('Leaving rolesNamingGroup(). ' + out.length);
+  return out;
+}
+
+function tellAuthorizationNarrowed(notice) {
+  log.debug('Entering tellAuthorizationNarrowed(). ' + notice.change);
+  try {
+    require('../oauth-oidc/authorization_revocation')
+      .authorizationNarrowed(notice);
+  } catch (e) {
+    log.debug('Caught in tellAuthorizationNarrowed(): ' +
+              ((e && e.message) || e));
+    log.error(errorCodes.tag('STS-OAUTH-1022') + 'ldap: the tokens ' +
+              'carrying an authorization taken away (' + notice.change +
+              ' ' + notice.target + ') could not be revoked; the write ' +
+              'stands: ' + ((e && e.message) || e));
+  }
+  log.debug('Leaving tellAuthorizationNarrowed().');
+}
+
+// ---------------------------------------------------------------------------
+// A POLICY THAT CHANGED, AND A PERSON'S ATTRIBUTE A POLICY READS (ASVS 5.0.0
+// 8.3.2, #2321's policy half). Every write under `ou=policies` — the XACML
+// store's, a revision stamp's, an `ldapmodify`, a delete — passes
+// `putEntry()`, the LDAP modify handler or one of the two deletes, and each
+// hands its before and after here. Only a write that changed what a policy
+// DECIDES is passed on: the document, its enabled and root flags, the
+// application or role it belongs to. A revision stamp (#2352) changes none
+// of them and is dropped here, so a stamp cannot start a re-decision.
+// `oauth-oidc/token_redecision.ts` decides whether the realm revokes and
+// which tokens the policy governs, LAZILY required for
+// `tellAuthorizationNarrowed()`'s reason; a failure is logged and the write
+// stands.
+// ---------------------------------------------------------------------------
+// `token_redecision.ts` as the composition root built it, or null while the
+// stack is still loading: it is built at 23b-vi-c, long after this file
+// seeds `ou=policies` and its people, and a require from here would build
+// its default instance (and `authorization_revocation.ts`'s) before the root
+// could install its own. A write made before then narrows nobody — it is the
+// seed — so nothing is lost by asking `require.cache` instead.
+function redecisionModule() {
+  log.debug('Entering redecisionModule().');
+  let held = null;
+  try {
+    const cached = require.cache[require.resolve(
+      '../oauth-oidc/token_redecision')];
+    held = cached && cached.loaded ? cached.exports : null;
+  } catch (e) {
+    log.debug('Caught in redecisionModule(): ' + ((e && e.message) || e));
+    // Not resolvable in this process (a copy without the module): there is
+    // nothing to tell.
+    held = null;
+  }
+  log.debug('Leaving redecisionModule(). ' + (held ? 'Loaded.' : 'None.'));
+  return held;
+}
+
+const POLICY_DECIDING_ATTRIBUTES = ['xacmlpolicydocument', 'xacmlenabled',
+                                    'xacmlisroot', 'xacmlapplication',
+                                    'xacmlrole'];
+
+function isPolicyEntryDn(dn) {
+  log.debug('Entering isPolicyEntryDn().');
+  const yes = isUnder(dn, policiesDn()) &&
+    normalizeDn(dn) !== normalizeDn(policiesDn());
+  log.debug('Leaving isPolicyEntryDn(). ' + yes);
+  return yes;
+}
+
+function notePolicyWrite(dn, before, after, options) {
+  log.debug('Entering notePolicyWrite(). ' + dn);
+  const was = before || {};
+  const now = after || {};
+  const read = function (attributes, name) {
+    const value = attributes[name] === undefined
+      ? attributes[Object.keys(attributes).filter(function (one) {
+        return one.toLowerCase() === name;
+      })[0]] : attributes[name];
+    return JSON.stringify((Array.isArray(value) ? value
+      : (value === undefined || value === null ? [] : [value])).map(String));
+  };
+  const changed = POLICY_DECIDING_ATTRIBUTES.some(function (name) {
+    return read(was, name) !== read(now, name);
+  });
+  if (!changed) {
+    log.debug('Leaving notePolicyWrite(). Nothing a policy decides moved.');
+    return;
+  }
+  const first = function (name) {
+    const values = JSON.parse(read(now, name)).concat(
+      JSON.parse(read(was, name)));
+    return String(values[0] || '');
+  };
+  const redecision = redecisionModule();
+  if (!redecision) {
+    log.debug('Leaving notePolicyWrite(). The stack is still loading.');
+    return;
+  }
+  try {
+    redecision.policyChanged({
+      realm: realmFor(dn), dn: String(dn), at: Date.now(),
+      name: first('cn') || String(dn),
+      application: first('xacmlapplication'), role: first('xacmlrole'),
+      pepRoute: first('xacmlpeproute'),
+      actor: String((options && options.actor) || '') });
+  } catch (e) {
+    log.debug('Caught in notePolicyWrite(): ' + ((e && e.message) || e));
+    log.error(errorCodes.tag('STS-OAUTH-1028') + 'ldap: the policy ' + dn +
+              ' changed and the live tokens it governs could not be ' +
+              'decided again; the write stands: ' + ((e && e.message) || e));
+  }
+  log.debug('Leaving notePolicyWrite().');
+}
+
+function notePersonAttributesWrite(dn, before, after, options) {
+  log.debug('Entering notePersonAttributesWrite(). ' + dn);
+  const redecision = redecisionModule();
+  if (!redecision) {
+    log.debug('Leaving notePersonAttributesWrite(). The stack is still ' +
+              'loading.');
+    return;
+  }
+  try {
+    redecision.personAttributesChanged({
+      realm: realmFor(dn), username: canonicalUsernameOfDn(dn),
+      before: before || {}, after: after || {}, at: Date.now(),
+      actor: String((options && options.actor) || '') });
+  } catch (e) {
+    log.debug('Caught in notePersonAttributesWrite(): ' +
+              ((e && e.message) || e));
+    log.error(errorCodes.tag('STS-OAUTH-1028') + 'ldap: an attribute of ' +
+              dn + ' changed and the person\'s live tokens could not be ' +
+              'decided again; the write stands: ' + ((e && e.message) || e));
+  }
+  log.debug('Leaving notePersonAttributesWrite().');
+}
+
+// The persons who LEFT a group: in it before and not after, or every member
+// it had when it was deleted or renamed (a rename takes the old name out of
+// every member's groups claim). What they lost is the group's names — its
+// `cn` and its DN, as the groups claim may carry either — and every role
+// that named the group, with that role's permissions.
+function noteMembershipNarrowed(groupDn, before, after, options) {
+  log.debug('Entering noteMembershipNarrowed(). ' + groupDn);
+  if (seeding > 0 || !before || !Object.keys(before).length) {
+    log.debug('Leaving noteMembershipNarrowed(). A seed or a new group.');
+    return;
+  }
+  if (!revocationWanted(groupDn)) {
+    log.debug('Leaving noteMembershipNarrowed(). The realm does not ' +
+              'revoke.');
+    return;
+  }
+  const whole = !!(options && options.everyMember) ||
+                !after || !Object.keys(after).length;
+  const now = new Set(whole ? [] : memberDnsOf(after));
+  const left = memberDnsOf(before).filter(function (dn) {
+    return !now.has(dn);
+  });
+  const people = [];
+  left.forEach(function (dn) {
+    const stored = getEntry(dn);
+    if (stored && isPersonEntry(stored)) {
+      people.push({ dn: String(stored.dn),
+                    username: usernameOfEntry(stored) });
+    }
+  });
+  if (!people.length) {
+    log.debug('Leaving noteMembershipNarrowed(). Nobody left.');
+    return;
+  }
+  const roles = rolesNamingGroup([(before && before.cn) || [],
+                                  (after && after.cn) || []]);
+  const groups = ((before && before.cn) || []).map(String)
+    .concat([String(groupDn), normalizeDn(groupDn)]);
+  const scopes = [];
+  roles.forEach(function (role) {
+    role.permissions.forEach(function (one) {
+      scopes.push(one);
+    });
+  });
+  tellAuthorizationNarrowed({
+    change: 'group', target: String(groupDn), realm: realmFor(groupDn),
+    at: Date.now(), people: people,
+    carried: { groups: groups, roles: roles.map(function (role) {
+      return role.name;
+    }).filter(Boolean), scopes: scopes },
+    why: people.length + ' member(s) left the group ' + groupDn });
+  log.debug('Leaving noteMembershipNarrowed(). ' + people.length +
+            ' left.');
+}
+
 function noteMembershipChange(groupDn, before, after, options) {
   log.debug('Entering noteMembershipChange(). ' + groupDn);
   designateJoinedRemotePeps(groupDn, before, after, options);
+  noteMembershipNarrowed(groupDn, before, after, options);
   if (!accountObserver && !accountListeners.length) {
     log.debug('Leaving noteMembershipChange(). Nobody is observing.');
     return;
@@ -29587,8 +30053,112 @@ function personsInGroupNamed(name, into) {
   log.debug('Leaving personsInGroupNamed().');
 }
 
+// WHO LOST SOMETHING WHEN A ROLE WAS WRITTEN (ASVS 5.0.0 8.3.2), and WHAT,
+// for `tellAuthorizationNarrowed()` above. A role created narrows nobody.
+//
+//   * A role DELETED or RENAMED takes its old name out of every holder's
+//     roles claim, so everybody it named loses the role (its name, and the
+//     permissions it authorized). A rename is a deletion for every token
+//     carrying the old name; the next token carries the new one.
+//   * A PERMISSION taken off a role takes that permission from every
+//     holder — and only that: the role is still theirs, so a token carrying
+//     the role and not the permission is left.
+//   * Otherwise only the values taken off: a person, a group's members, an
+//     application (its own tokens), a client that conferred the role (the
+//     tokens of whoever signed in through it), each losing the role.
+//
+// Values are compared as `noteRoleChange()` compares them, and a client's
+// identifier is handed on as written, because the token register files a
+// client by its exact client_id.
+function noteRoleNarrowed(dn, before, after, options) {
+  log.debug('Entering noteRoleNarrowed(). ' + dn);
+  const was = before || {};
+  const now = after || {};
+  if (seeding > 0 || !Object.keys(was).length) {
+    log.debug('Leaving noteRoleNarrowed(). A seed or a new role.');
+    return;
+  }
+  if (!revocationWanted(dn)) {
+    log.debug('Leaving noteRoleNarrowed(). The realm does not revoke.');
+    return;
+  }
+  const valuesOf = function (map, name) {
+    return (map[name] || []).map(function (value) {
+      return String(value).trim();
+    }).filter(Boolean);
+  };
+  const lowered = function (list) {
+    return new Set(list.map(function (value) {
+      return value.toLowerCase();
+    }));
+  };
+  const oldName = String(((was.cn || [])[0]) || '');
+  const newName = String(((now.cn || [])[0]) || '');
+  const gone = !!(options && options.everyMember) ||
+               !Object.keys(now).length ||
+               oldName.toLowerCase() !== newName.toLowerCase();
+  const keptPermissions = lowered(valuesOf(now, 'rolepermission'));
+  const takenPermissions = gone ? []
+    : valuesOf(was, 'rolepermission').filter(function (value) {
+      return !keptPermissions.has(value.toLowerCase());
+    });
+  const wide = gone || takenPermissions.length > 0;
+  const lost = function (name) {
+    const to = lowered(valuesOf(now, name));
+    const out = [];
+    const seen = new Set();
+    valuesOf(was, name).concat(wide ? valuesOf(now, name) : [])
+      .forEach(function (value) {
+        const key = value.toLowerCase();
+        if (seen.has(key) || (!wide && to.has(key))) {
+          return;
+        }
+        seen.add(key);
+        out.push(value);
+      });
+    return out;
+  };
+  const held = new Map();
+  lost('rolememberuser').forEach(function (name) {
+    const located = locateEntry(name);
+    if (located.stored && isPersonEntry(located.stored)) {
+      held.set(normalizeDn(located.stored.dn), located.stored);
+    }
+  });
+  lost('rolemembergroup').forEach(function (name) {
+    personsInGroupNamed(name, held);
+  });
+  const people = Array.from(held.values()).map(function (stored) {
+    return { dn: String(stored.dn), username: usernameOfEntry(stored) };
+  });
+  const applications = lost('rolememberapplication');
+  const conferrers = lost('roleconferredby');
+  if (!people.length && !applications.length && !conferrers.length) {
+    log.debug('Leaving noteRoleNarrowed(). Nothing was taken away.');
+    return;
+  }
+  const role = oldName || newName || String(dn);
+  // A permission taken: that permission alone. The role lost (or its old
+  // name gone): the role's name and what it authorized.
+  const carried = (!gone && takenPermissions.length)
+    ? { scopes: takenPermissions }
+    : { roles: [role], scopes: valuesOf(was, 'rolepermission') };
+  tellAuthorizationNarrowed({
+    change: 'role', target: role, realm: realmFor(dn), at: Date.now(),
+    people: people, applications: applications, conferrers: conferrers,
+    carried: carried,
+    why: 'the role "' + role + '" ' +
+         (gone ? 'was deleted or renamed'
+               : (takenPermissions.length ? 'lost a permission'
+                                          : 'lost members')) });
+  log.debug('Leaving noteRoleNarrowed(). ' + people.length + ' person(s), ' +
+            applications.length + ' application(s), ' + conferrers.length +
+            ' client(s).');
+}
+
 function noteRoleChange(dn, before, after, options) {
   log.debug('Entering noteRoleChange(). ' + dn);
+  noteRoleNarrowed(dn, before, after, options);
   if (!accountObserver && !accountListeners.length) {
     log.debug('Leaving noteRoleChange(). Nobody is observing.');
     return;
@@ -33672,6 +34242,11 @@ module.exports = {
   // The search narrowing's filter analysis (#320), for
   // tests/ldap_search_narrowing.js.
   indexedLookupsOf: indexedLookupsOf,
+  // The credential and sign-in name notices (ASVS 5.0.0 6.3.7), for
+  // tests/account_name_change_mail.js: a writer that names its actor by a
+  // bare username (an HTTP door) is reached by no LDAP operation, whose
+  // audit source names the connection.
+  noteCredentialAttributes: noteCredentialAttributes,
   // THE CONSOLE'S PROSE (#543 phase 2b): the routes whose answers carry
   // this module's sentences, and the sentences by key.
   PROSE_ROUTES: PROSE_ROUTES,

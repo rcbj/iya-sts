@@ -1,4 +1,20 @@
 {
+  "sched.jobs.account.delete-dormant.title": {
+    "en": "42ea88cdcdb6e055",
+    "text": "已删除的休眠和停用帐户"
+  },
+  "sched.jobs.account.delete-dormant.describe": {
+    "en": "dd56e9d893146c21",
+    "text": "除非 account.deleteDormantAfterDays 大于 0（默认为 0），否则关闭。删除每个被列为休眠或停用且又在列表上停留了这么多天的帐户，通过管理员自己的删除并指明其预期的主体，从不删除服务帐户或持有会话或令牌的人员，也不删除管理员、由 SCIM 预配或联合的人员（除非 account.deleteIncludes 指明），并审计本次运行。只读取复核索引的行，从不读取目录。"
+  },
+  "sched.jobs.account.review-backfill.title": {
+    "en": "3c849ac348ae333b",
+    "text": "帐户复核：1.2.0 之前的人员"
+  },
+  "sched.jobs.account.review-backfill.describe": {
+    "en": "2acb305e7f910b58",
+    "text": "按键顺序每次运行处理一部分，记录在帐户复核索引之前就已存在的人员，以其最后一次多因素登录或创建时间为准，使休眠和停用列表能够列出他们，并重试任何失败的索引写入。读完每个人后不再执行任何操作。"
+  },
   "sched.jobs.admin.dual-control.title": {
     "en": "4a848357fc83f6c6",
     "text": "双人审批的过期"
@@ -183,6 +199,14 @@
     "en": "bbcb6fbdb123f2c7",
     "text": "根据人员条目上的令牌（它们是主数据）重写硬件令牌登记簿以及 OATH 和 YubiKey OTP 清单：在恢复之后或某个索引与条目不一致时手动运行。"
   },
+  "sched.jobs.identity-assurance.evidence-retention.title": {
+    "en": "001f9c55779b5729",
+    "text": "身份验证证据保留"
+  },
+  "sched.jobs.identity-assurance.evidence-retention.describe": {
+    "en": "a3f4501f7515c6ab",
+    "text": "从每条早于 oauth2.idaEvidenceRetentionDays 的身份验证中删除证据（文件编号、签发者、序列号、记录或担保人的详细信息），保留其信任框架、保证级别、时间、过程和已验证的声明，并审计每个人。只读取证据索引中到期的行，从不读取目录，但在索引之前记录的验证归档完成之前，每次运行会读取一部分持有人。"
+  },
   "sched.jobs.keys.credential-signer-rotate.title": {
     "en": "1b6cffa22d5fa379",
     "text": "凭证签名者轮换"
@@ -223,6 +247,14 @@
     "en": "a4d23163545ebff6",
     "text": "立即轮换所有已存储的数据加密密钥——或某个领域的、某个类别的；被替换的密钥在其封存的内容被重新封存之前，仍可继续打开这些内容。"
   },
+  "sched.jobs.keys.data-key-usage-rotate.title": {
+    "en": "7ecb1bd6aebb9b24",
+    "text": "按用量轮换数据加密密钥"
+  },
+  "sched.jobs.keys.data-key-usage-rotate.describe": {
+    "en": "175a22aa7755a97e",
+    "text": "在每个已预留 keys.dataKeyMaxEncryptions 四分之三的 AES-GCM 数据加密密钥的加密次数达到 NIST SP 800-38D 为随机 IV 设定的上限之前，为其生成后继密钥；一旦某次预留越过该标记即排入队列，此外每小时运行一次。"
+  },
   "sched.jobs.keys.encryption-key-rotate.title": {
     "en": "519aa9c557fa082b",
     "text": "请求解密密钥轮换"
@@ -231,6 +263,14 @@
     "en": "292c187290e7f89f",
     "text": "当请求对象加密密钥、OpenID4VCI 请求加密密钥和 KEM 解密密钥使用达到 keys.encryptionKeyRotationIntervalDays 时将其替换。新密钥立即发布；被替换的密钥在 keys.encryptionKeyOverlapDays 内仍可解密。"
   },
+  "sched.jobs.keys.kek-age.title": {
+    "en": "7b9468a8d49fc8cd",
+    "text": "密钥加密密钥的使用时长"
+  },
+  "sched.jobs.keys.kek-age.describe": {
+    "en": "c080a368ec931111",
+    "text": "本服务见到一把密钥管理服务中的密钥加密密钥达到 keys.kekMaxAgeDays 之后轮换它。零把轮换留给操作者。读入本进程的密钥和 PKCS#11 密钥被留下，并且这次运行会被记录。"
+  },
   "sched.jobs.keys.kek-rotate-now.title": {
     "en": "56ce4e44eba4fdbf",
     "text": "手动轮换密钥加密密钥"
@@ -238,6 +278,14 @@
   "sched.jobs.keys.kek-rotate-now.describe": {
     "en": "57116faef542211d",
     "text": "在密钥管理服务中为密钥加密密钥创建新版本，并在其下重新包装每个数据加密密钥。仅适用于 KMS 中的密钥。"
+  },
+  "sched.jobs.keys.memory-residency.title": {
+    "en": "1f61124c402b99a1",
+    "text": "密钥驻留"
+  },
+  "sched.jobs.keys.memory-residency.describe": {
+    "en": "6727b261f95f5eb1",
+    "text": "从此进程的内存中丢弃每个闲置 keys.dataKeyIdleS 的数据加密密钥（每个都会在下次使用时重新解包），重新密封每个已解封且闲置 keys.caKeyIdleS 的证书颁发机构密钥，并在 OpenSSL 安全堆使用率达到 80 % 时警告一次（ASVS 5.0.0 11.7.2）。"
   },
   "sched.jobs.krb5.krbtgt-rotate.title": {
     "en": "fa4e83114be4d14c",
@@ -286,6 +334,14 @@
   "sched.jobs.mail.deliver.describe": {
     "en": "b1ea77995ea52a10",
     "text": "发送所有到期的排队邮件——退避时间已过的重试、已失效的租约、重启后恢复的行——将超过 mail.retentionS 仍未完成的邮件转入死信，并移除超过该时间的已完成行。"
+  },
+  "sched.jobs.oauth2.authorization-revocation.title": {
+    "en": "8e2a25c83653ab20",
+    "text": "授权变更后的令牌吊销"
+  },
+  "sched.jobs.oauth2.authorization-revocation.describe": {
+    "en": "697ea46953681d4a",
+    "text": "在写入本身已吊销第一批之后，逐批吊销被一次大规模授权变更拿走某项内容的人员和客户端的未过期令牌（oauth2.revokeOnAuthorizationChange）。每一批先被认领，游标以比较并交换的方式移动，因此某个节点未完成的变更会由任意节点上的下一次运行完成。在没有待处理内容的领域中关闭。"
   },
   "sched.jobs.oauth2.backchannel-logout-sweep.title": {
     "en": "4cbeb4551a77fd01",
@@ -471,6 +527,22 @@
     "en": "e5cc243756f71f7e",
     "text": "对领域中每一份固定证书和签名者信任库的每一个条目执行偏执 PKI 模式的检查，保存 /admin/pki/trust 所绘制的结果，并记录和邮件通知发生的变化。"
   },
+  "sched.jobs.pki.replaced-key-listing.title": {
+    "en": "50eee89588ef4db6",
+    "text": "已替换密钥对的 CRL 列入"
+  },
+  "sched.jobs.pki.replaced-key-listing.describe": {
+    "en": "9f554107fb7b0ba2",
+    "text": "将轮换所替换、当时列入失败的签名密钥对列入其颁发机构的 CRL，使读取 CRL 或询问 OCSP 响应器的依赖方无需此人再次操作即可得知它们已被吊销。"
+  },
+  "sched.jobs.pki.tls-owed-revocations.title": {
+    "en": "f3cdad94d1310f3d",
+    "text": "待完成的 TLS 证书吊销"
+  },
+  "sched.jobs.pki.tls-owed-revocations.describe": {
+    "en": "28d0d593bb87e70f",
+    "text": "吊销轮换所替换的、或某次签发生成却未能保留的、当时未能吊销的 TLS 客户端证书和消息签名证书，并处理进程中途停止的签发，使任何证书都不会在持有者未再次操作的情况下保持有效。"
+  },
   "sched.jobs.post-login.activity-mail.title": {
     "en": "ae44cc986739ab6b",
     "text": "登录后活动邮件"
@@ -588,8 +660,8 @@
     "text": "风险数据保留"
   },
   "sched.jobs.risk.retention.describe": {
-    "en": "fbb862c0e9dfc9d1",
-    "text": "删除被取代超过 risk.supersededRetentionDays 的数据集版本和被拒绝版本的行、早于 risk.failureRetentionDays 的失败记录，以及超过 risk.assessmentRetentionDays 和 risk.historyRetentionDays 的评估记录和模型历史。"
+    "en": "85af10e4bd909eed",
+    "text": "删除被取代超过 risk.supersededRetentionDays 的数据集版本和被拒绝版本的行，将每个数据集保持在 risk.maxVersionsKept 以内（最先删除最旧的被取代版本，然后是最旧的就绪版本），删除早于 risk.failureRetentionDays 的失败记录，以及超过 risk.assessmentRetentionDays 和 risk.historyRetentionDays 的评估记录和模型历史。"
   },
   "sched.jobs.risk.stalled-imports.title": {
     "en": "752cf482464d7ae2",

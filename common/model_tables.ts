@@ -88,11 +88,14 @@ class ModelTables {
 
   /**
    * The directory's name lists: the canonical spellings and the attributes
-   * withheld from every reader.
+   * withheld from every reader, and (ASVS 5.0.0 14.2.6) the ones a user
+   * interface draws masked.
    *
-   * @returns standard, own and secret
+   * @returns standard, own, secret and masked (absent from a file generated
+   *   before the list existed)
    */
-  static names(): { standard: string[]; own: string[]; secret: string[] } {
+  static names(): { standard: string[]; own: string[]; secret: string[];
+                    masked?: string[] } {
     log.debug("Entering ModelTables.names().");
     const lists = ModelTables.file('directory.names.json');
     log.debug("Leaving ModelTables.names().");

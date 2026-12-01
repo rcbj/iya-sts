@@ -291,6 +291,22 @@
     "en": "738a3bd11ca86499",
     "text": "計數 account.writesPerSubject 的時間窗口，單位為秒。與這裡的每個速率限制一樣，是固定窗口。"
   },
+  "account.burstWritesPerSubject|label": {
+    "en": "cceee16825f478bd",
+    "text": "每人突發帳戶變更次數"
+  },
+  "account.burstWritesPerSubject|description": {
+    "en": "8d9c0d54a690e3c7",
+    "text": "已登入的個人在 account.burstWindowS 時間窗口內可透過 /account-api 對自己的帳戶進行多少次變更，與 account.writesPerSubject 並行：這是速度的上限，而後者是次數的上限。超過後，變更會在剩餘的秒數內以 429 和 Retry-After 被拒絕。僅在 account.writesPerSubject 開啟時生效。0 表示不限制突發，這是開發模式的預設值。產品模式預設為 20。"
+  },
+  "account.burstWindowS|label": {
+    "en": "9679f9a3ac3d036c",
+    "text": "帳戶變更突發時間窗口（秒）"
+  },
+  "account.burstWindowS|description": {
+    "en": "bf2f00b6b8959008",
+    "text": "計數 account.burstWritesPerSubject 的時間窗口，單位為秒。與這裡的每個速率限制一樣，是固定窗口。長於 account.writeWindowS 的值按該窗口計數。"
+  },
   "persistence.allowDefaultDatabasePassword|label": {
     "en": "24634837693652d6",
     "text": "在產品模式下允許預設資料庫密碼"
@@ -355,6 +371,22 @@
     "en": "f1d0447a0b56f74e",
     "text": "如果設定，合作夥伴、用戶端或呼叫端可影響的傳出要求只能連線至這些主機。以逗號分隔：精確名稱，或以點開頭表示整個網域，如 .example.com。預設為空，允許任何公用主機。產品模式下一律拒絕內部位址。"
   },
+  "security.leavingNoticeTrustsOutboundHosts|label": {
+    "en": "0edf443619ca0920",
+    "text": "對本服務可連線的主機略過離開提示"
+  },
+  "security.leavingNoticeTrustsOutboundHosts|description": {
+    "en": "7d20bbdadf87a668",
+    "text": "入口網站、首頁、報表應用程式或主控台上指向本服務之外網站的連結，會先顯示其去向，並提供繼續與取消。開啟後，指向「本服務可連線的主機」中所列主機的連結將不顯示提示直接開啟，且該清單會寫入這些頁面供瀏覽器讀取。關閉（預設）時，每個外部網站都會先詢問。"
+  },
+  "security.maskSensitiveValues|label": {
+    "en": "b348c1e0e4552861",
+    "text": "在主控台和入口網站中遮蔽敏感值"
+  },
+  "security.maskSensitiveValues|description": {
+    "en": "3cdccc9f4fd84f21",
+    "text": "開啟（預設）時，主控台和使用者入口網站會將電話號碼、出生日期或出生地、住家地址、身分證明以及任何標記為遮蔽的自訂屬性顯示為圓點，並附有一個「顯示」按鈕，僅揭示該值。遮蔽只是讓值不出現在螢幕上；它不會對瀏覽器隱瞞該值，瀏覽器已經持有它。在主控台中對他人項目的值按下「顯示」會作為一次請求記入稽核記錄，而不是作為對資料的存取。關閉時，每個值依原樣顯示。無論哪種情況，API 和匯出都會傳回完整的值。"
+  },
   "security.hstsIncludeSubDomains|label": {
     "en": "1ac0e6ab8c38092f",
     "text": "將 HSTS 套用至子網域"
@@ -378,6 +410,38 @@
   "security.hstsPreload|description": {
     "en": "ee9334d5a57de03e",
     "text": "在 Strict-Transport-Security 中加入 preload(僅產品模式會傳送此標頭),以便可在 hstspreload.org 將主機名稱提交至瀏覽器的預先載入清單。預先載入會使整個可註冊網域及其每個子網域在所有瀏覽器中都只能使用 HTTPS,而退出清單需要數個月。僅在「對子網域套用 HSTS」開啟時傳送。"
+  },
+  "account.dormantAfterDays|label": {
+    "en": "736a3224376379e5",
+    "text": "帳戶在以下天數後視為休眠（無活動天數）"
+  },
+  "account.dormantAfterDays|description": {
+    "en": "35eda736831a72bf",
+    "text": "Directory > Account review 列出在這麼多天內未登入、未兌換重新整理權杖、未回到單一登入工作階段、未繼續 GNAP 授權、也未續訂 Kerberos 票證的人員。自本服務開始記錄以來未見其活動的人員，從其最後一次多因素登入或其建立時起計算，清單會註明是哪一種。列出不會刪除任何內容。"
+  },
+  "account.disabledReviewAfterDays|label": {
+    "en": "638fcd21cc44399f",
+    "text": "已停用帳戶在多少天後複核"
+  },
+  "account.disabledReviewAfterDays|description": {
+    "en": "40deed9aa32dddce",
+    "text": "Directory > Account review 列出停用超過這麼多天的帳戶。在本服務記錄停用時間之前就已停用的帳戶，從開始記錄時起計算。列出不會刪除任何內容。"
+  },
+  "account.deleteDormantAfterDays|label": {
+    "en": "0bd005d4f1e2c17a",
+    "text": "再過多少天後刪除列出的帳戶"
+  },
+  "account.deleteDormantAfterDays|description": {
+    "en": "cb3b437db109a544",
+    "text": "0（預設值）從不刪除任何人。大於 0 時，每日作業會刪除在休眠或停用清單上又停留了這麼多天的帳戶，使用與管理員相同的刪除（其群組、角色和工作階段隨之刪除），從不刪除服務帳戶、仍持有工作階段或權杖的人員、啟動管理員或主控台角色的最後一位持有者，也不刪除（除非 account.deleteIncludes 指明）管理員或由 SCIM 或合作夥伴佈建的人員，並稽核每一次刪除。本服務開始記錄活動之前的時間不計入。"
+  },
+  "account.deleteIncludes|label": {
+    "en": "caaea1ab97b5a78b",
+    "text": "刪除作業還可以刪除"
+  },
+  "account.deleteIncludes|description": {
+    "en": "3a7e6069f94ecfd2",
+    "text": "為空（預設值）：刪除作業從不刪除主控台管理員（某個主控台角色群組的成員）、由 SCIM 用戶端佈建的人員或由聯合合作夥伴佈建的人員；他們仍會被列出。填寫 administrators、scim 或 federated（以逗號分隔），即可讓作業也刪除他們。持有單一登入工作階段或權杖的人員以及服務帳戶永遠不會被刪除。"
   },
   "cspReports.forwardUrl|label": {
     "en": "74e7e76b0277e92e",
@@ -1815,6 +1879,34 @@
     "en": "3720ea42acafeead",
     "text": "在 `keys.plaintextRetention: timed` 下，解密後的簽章金鑰在被丟棄之前可閒置多久。每次使用都會重新計時，因此忙碌的領域會保留其金鑰，閒置的領域則會釋放它。零的行為等同 `per-use`。在其他保留方式下讀取時沒有任何意義，主控台也會如此說明。"
   },
+  "keys.dataKeyIdleS|label": {
+    "en": "d778449f269bdbee",
+    "text": "未使用的資料加密金鑰從記憶體中捨棄的時間（秒）"
+  },
+  "keys.dataKeyIdleS|description": {
+    "en": "85c264bc53ee05a3",
+    "text": "資料加密金鑰在一個行程中可以閒置多久，然後才會從該行程的記憶體中捨棄；下次使用時會在金鑰加密金鑰下重新解包。持續使用的金鑰永遠不會被捨棄。只有此行程無需網路呼叫即可重新解包的金鑰才會被捨棄：由金鑰管理服務或 HSM 包裝的金鑰會一直保留。零表示在行程的整個生命週期內保留每個資料金鑰。金鑰加密金鑰本身永遠不會被捨棄。"
+  },
+  "keys.caKeyIdleS|label": {
+    "en": "77a2205176156822",
+    "text": "解封的憑證授權單位金鑰保留時長（秒）"
+  },
+  "keys.caKeyIdleS|description": {
+    "en": "aaf4d3ade032c66e",
+    "text": "憑證授權單位的私密金鑰（根 CA、每個中繼 CA 和每個簽發 CA）在每個處理程序的記憶體中以密封形式保存，使用為該處理程序隨機產生的金鑰加密，並在需要它的憑證、CRL 或 OCSP 回應時解封。解封後的金鑰在最後一次使用後保留這麼長時間，因此回應大量請求的回應程式只解封一次，之後會重新密封（其位元組被清零）。設為零表示每次簽章都解封金鑰。HSM 中的金鑰從不進入記憶體。"
+  },
+  "keys.secureHeapBytes|label": {
+    "en": "f3735d2f21ba8443",
+    "text": "OpenSSL 安全堆積（位元組）"
+  },
+  "keys.secureHeapBytes|description": {
+    "en": "cf9da9c00370523d",
+    "text": "OpenSSL 保存其解析的私密金鑰的區域大小（node 的 --secure-heap）：帶保護頁、不包含在核心傾印中、釋放時清零，並在 RLIMIT_MEMLOCK 允許時鎖定在記憶體中。向下取整為 2 的冪次。區域滿時私密金鑰無法解析，因此請按每個執行緒同時持有的所有金鑰來決定大小；使用率達到 80 % 時會記錄警告。從未觸及的頁面不佔用任何記憶體。零表示關閉。命令列或 NODE_OPTIONS 中的 --secure-heap 保持不變。在開啟儲存區之前讀取。"
+  },
+  "keys.secureHeapBytes|restartReason": {
+    "en": "37fda7233174fa4f",
+    "text": "node 在行程啟動時接受 --secure-heap：前端行程在載入任何內容之前帶著它重新啟動自身，每個請求工作執行緒都共用它"
+  },
   "keys.signerModel|label": {
     "en": "17137ba3db73fa6c",
     "text": "簽署者模型"
@@ -2010,6 +2102,14 @@
   "keys.kekProvider|restartReason": {
     "en": "0956d2f97d1df86a",
     "text": "金鑰加密金鑰在啟動時、解密簽章金鑰之前讀取一次"
+  },
+  "keys.kekMaxAgeDays|label": {
+    "en": "70e28f648e70a379",
+    "text": "在（天）後輪替金鑰管理服務中的金鑰加密金鑰"
+  },
+  "keys.kekMaxAgeDays|description": {
+    "en": "ae0970ce6e395d8d",
+    "text": "目前的金鑰加密金鑰可以使用多久，之後每日的 keys.kek-age 作業才輪替它（預設 365）。0 把這次輪替留給你：keys.kek-rotate-now 作業，或者 keys.kek* 中的新金鑰和 keys.previousKek* 中的舊金鑰。大於 0 時，提供 rotate 的金鑰管理服務中的金鑰，在本行程見到它達到這麼多天之後輪替一次。讀入本行程的金鑰和 PKCS#11 金鑰不輪替；作業記錄 STS-KEYS-0219 並留下該金鑰。第一次見到一把金鑰時開始計時，一次成功的輪替重新開始計時。"
   },
   "secrets.allowLocalSecrets|label": {
     "en": "b746acd0225ed6a2",
@@ -2410,6 +2510,22 @@
   "keys.dataKeyActivationLeadSeconds|description": {
     "en": "d27fba1d0f0e1c96",
     "text": "輪替後的資料加密金鑰在開始用於密封值之前先發佈多久，讓每個程序與每個節點在讀取以它密封的任何內容之前都已持有它。只有在儲存區的變更日誌能更快到達每個程序時才調低此值。"
+  },
+  "keys.dataKeyMaxEncryptions|label": {
+    "en": "2f91dab18ffaac76",
+    "text": "一把 AES-GCM 資料加密金鑰下的最多加密次數"
+  },
+  "keys.dataKeyMaxEncryptions|description": {
+    "en": "74ad57cc793b8211",
+    "text": "一把 AES-GCM 資料加密金鑰可以封裝多少個值。隨機 96 位元 IV 在一把金鑰下最多可安全用於 2^32 次加密（NIST SP 800-38D 第 8.3 節），因此預設值是其一半 2^31，且此設定不能超過 2^32 減 2^24，這是為程序在下一次預留到達前可封裝的少量值留出的餘裕。每個程序從其在儲存區中預留的加密區塊計數，因此計數在所有程序與節點之間都成立。一旦預留達到上限的四分之三就會要求輪替，超過上限的封裝會被拒絕（STS-KEYS-0245）而不會執行。沒有無限制的值。若降低到某個金鑰已封裝的數量以下，該金鑰下的每次封裝都會被拒絕，直到其後繼金鑰生效，即 keys.dataKeyActivationLeadSeconds 之後（預設 300 秒）。AES-SIV 金鑰在此不受限：SIV 能抵禦誤用。"
+  },
+  "keys.dataKeyEncryptionBlock|label": {
+    "en": "0d8d43c5171db28d",
+    "text": "程序每次預留的加密次數"
+  },
+  "keys.dataKeyEncryptionBlock|description": {
+    "en": "bf38349e62256a79",
+    "text": "程序每次在儲存區中為一把資料加密金鑰預留多少次加密，計入 keys.dataKeyMaxEncryptions。區塊越大，寫入資料金鑰列的次數越少；程序預留而未使用的次數按已使用計算。每次預留絕不超過上限的六十四分之一。"
   },
   "keys.dataKeyRetireAfterDays|label": {
     "en": "06889c14ac9aa128",
@@ -2886,6 +3002,14 @@
   "oauth2.delegatedPermissionsEnforced|description": {
     "en": "42aec2a5fc3b3ef7",
     "text": "在開發模式下，「拒絕」要求用戶端未獲授予之權限的授權或權杖請求——產品模式無論此設定為何都一律拒絕。權限定義在資源應用程式上——一個基礎 URI 加上一個名稱，合併為 `https://example.com/write`——並在用戶端應用程式自己的項目上授予它；/admin/delegation 是其登錄，並定義兩者。此設定「關閉」（預設）時，開發模式下仍會接受未獲授予的權限：權杖以該基礎 URI 為對象，並在其範圍宣告上帶有權限名稱，與已授予時完全相同，該請求會被記錄為未授予，主控台也會加以標示。「開啟」時，同樣的請求會在「授權」端點——仍能告知用戶端之處——以 `invalid_scope` 拒絕，對於從不經過授權端點的授權類型則在權杖端點拒絕。未指名任何已定義權限的範圍在兩種模式下都不受影響：它是一般範圍，與此處其他一切一樣被授予。它「不會」重新判斷已簽發的授權，因此在此設定開啟前取得之授權碼的重新整理仍可運作。在 client_credentials 上不會詢問（#551）：權杖背後沒有人時，委派授權不算數，在任何模式下都由用戶端持有的角色決定。"
+  },
+  "oauth2.revokeOnAuthorizationChange|label": {
+    "en": "4cbf4ee378c18c80",
+    "text": "撤銷授權時吊銷權杖"
+  },
+  "oauth2.revokeOnAuthorizationChange|description": {
+    "en": "2464d72d6a359cfa",
+    "text": "撤銷某項授權時，是否立即吊銷攜帶該授權的未過期 OAuth 權杖：刪除角色、將某人或某群組從角色中移除、某人離開群組、從角色中移除權限、用戶端不再授予角色、將應用程式從角色中移除、撤銷用戶端的委派權限、從資源中移除權限，或移除一個範圍原則現在會拒絕的允許範圍。受影響的存取權杖和重新整理權杖透過權杖登記簿的索引（個人、用戶端）尋找，絕不透過逐一走訪，並依 /oauth2/revoke 吊銷權杖的方式吊銷，因此內省回應非作用中，重新整理授權遭拒，/admin-api、/account-api、/report-api 和 UserInfo 拒絕它們；每次變更都連同其數量記入稽核（oauth2.authorization-change-revoked）。第三方僅憑簽章驗證的 JWT 存取權杖無法觸及，CAEP token-claims-change 照常傳送。**`auto` 在產品模式下開啟，在開發模式下關閉**（mode.revokesTokensOnAuthorizationChange()）；`on` 和 `off` 在任一模式下強制設定。"
   },
   "oauth2.tokenExchangeAudience|label": {
     "en": "c46816bd0124e69f",
@@ -3380,8 +3504,16 @@
     "text": "允許未列出授權類型的用戶端使用任何授權"
   },
   "oauth2.allowUndeclaredGrants|description": {
-    "en": "dad6e01199413088",
-    "text": "僅限產品模式。預設關閉時，未宣告授權類型的用戶端只能使用 authorization_code 與 refresh_token，未宣告回應類型（且未宣告隱含授權）的用戶端只能使用 response_type=code。開啟時，可使用本服務提供的任何授權與回應類型。警告：ASVS 5.0.0 要求 10.4.4 將用戶端限制為其所需的授權，因此除測試環境外請保持關閉。"
+    "en": "715ff26db82a599d",
+    "text": "僅限產品模式。預設關閉時，未宣告授權類型的用戶端只能使用 authorization_code 與 refresh_token，未宣告回應類型（且未宣告隱含授權）的用戶端只能使用 response_type=code。開啟時，可使用本服務提供的任何授權並請求任何回應類型；但仍只以其已宣告回應類型所需的回應模式應答（未宣告時為 code 的模式），因此除非同時開啟 oauth2.emptyResponseModesMeanAny，隱含或混合回應會被拒絕。警告：ASVS 5.0.0 要求 10.4.4 將用戶端限制為其所需的授權，因此除測試環境外請保持關閉。"
+  },
+  "oauth2.emptyResponseModesMeanAny|label": {
+    "en": "61c1231b927d258b",
+    "text": "允許沒有回應模式清單的用戶端使用任何模式"
+  },
+  "oauth2.emptyResponseModesMeanAny|description": {
+    "en": "c2ea7fc47c4d3079",
+    "text": "僅限正式環境模式。關閉（預設）時，oauthResponseMode 未列出任何內容的用戶端在授權端點僅限於其回應類型所需的回應模式（未宣告任何回應類型時為 code），在其請求時衍生；儲存的內容不變。開啟時，它可以使用本服務提供的任何回應模式，與 1.2.0 之前相同。警告：ASVS 5.0.0 要求 10.4.12 將用戶端限制為其所需的回應模式，因此僅在撰寫用戶端清單期間開啟此項。"
   },
   "oauth2.signedMetadataAlgorithm|label": {
     "en": "71fb31f9a62ec657",
@@ -3799,6 +3931,14 @@
     "en": "de625836b2a5c41f",
     "text": "某個人取得管理介面的憑證（管理主控台的權杖，或為 /admin-api 帶有 admin:* 範圍的權杖）時，是否只能來自其本人（或某個應用程式）符合規範的已註冊裝置；在 devices.compliantDeviceAttested 要求時還須經過證明（STS-DEVICE-0054）。**`auto` 在產品模式下開啟，在開發模式下關閉**；`on` 與 `off` 強制設定。在權杖端點詢問，每次授與與每次更新都會詢問。程式（用戶端憑證、服務帳戶）從不被詢問。不會鎖死：當某位主控台管理員首次從符合規範的裝置取得此類憑證時，該要求在領域中啟用；在此之前每位管理員照舊獲准進入，一旦啟用便保持啟用。請在使用者入口網站的「裝置」頁面註冊裝置，在 目錄 > 裝置 中或由您的裝置管理系統將其標示為符合規範，然後使用其上的通行金鑰或憑證登入。如同每項設定，依領域設定。"
   },
+  "devices.adminRequirementArmAfterDays|label": {
+    "en": "dd76fa3c24314f95",
+    "text": "在以下天數後啟用管理員裝置要求"
+  },
+  "devices.adminRequirementArmAfterDays|description": {
+    "en": "39b40e774c0fff37",
+    "text": "0（預設值）表示關閉：管理員的符合規範裝置要求（devices.requireCompliantDeviceForAdmin）僅在某位主控台管理員首次從符合規範的裝置登入時啟用，因此在沒有人這樣做的領域中永遠不會執行。大於 0 時，只要該要求有效且尚未啟用，第一位獲准進入的主控台管理員就會開始一個這麼多天的期間，期間結束時，無論是否有人證明了符合規範的裝置，該要求都會啟用；目錄 > 裝置會顯示剩餘時間。請先為每位管理員註冊並標示一台符合規範的裝置：被鎖定的領域的恢復途徑是部署的管理憑證（一個程式，該規則從不詢問它），透過 /admin-api 將裝置標示為符合規範或將 devices.requireCompliantDeviceForAdmin 設為 off。在期間結束前改回 0，則不會啟用；一旦啟用便保持啟用。依領域設定，與每項設定一樣。"
+  },
   "devices.compliantDeviceAttested|label": {
     "en": "90baceaf602a2650",
     "text": "合規裝置也必須經過證明"
@@ -4135,6 +4275,14 @@
     "en": "6381e314e34a5240",
     "text": "開啟（預設值）：以此領域簽發之認證進行的錢包登入，會為該人項目所吻合的已揭露聲明記錄一筆 electronic_record 驗證；用戶端憑證登入則為主體的聲明記錄一筆 electronic_signature 驗證，各自取代其先前的驗證，記錄於 oauth2.idaTrustFrameworks 的第一個框架之下。關閉時，只有管理員記錄的內容才會以 verified_claims 釋出。"
   },
+  "oauth2.idaEvidenceRetentionDays|label": {
+    "en": "cbbaf32020b58297",
+    "text": "身分驗證證據保留天數"
+  },
+  "oauth2.idaEvidenceRetentionDays|description": {
+    "en": "b9bb6f680ffd7aa3",
+    "text": "個人身分驗證的證據在驗證時間之後保留多久：文件、記錄、擔保人或簽章的詳細資訊，包括文件編號和序號。之後每日作業將其刪除，保留信任框架、保證等級、時間、流程和已驗證的宣告，因此依賴方取得的內容不變，並對每個人進行稽核。0 表示證據與記錄保留同樣長的時間。"
+  },
   "pki.crlLifetimeMinutes|label": {
     "en": "d97fab4aaf495d26",
     "text": "CRL 宣稱的有效期"
@@ -4359,6 +4507,14 @@
     "en": "6c9a0f3c0a948b49",
     "text": "pki.ca-renew 在中繼 CA 或簽發 CA 到期前多久續期它，最多為其有效期的一半。CA 不能比其上層 CA 存活更久，因此上層先到期的 CA 會等待上層續期。"
   },
+  "pki.caKeysInHsm|label": {
+    "en": "8c1cc0ae40564df8",
+    "text": "在 HSM 中產生 CA 金鑰"
+  },
+  "pki.caKeysInHsm|description": {
+    "en": "11d8e3956e8375bb",
+    "text": "新的憑證授權機構金鑰在何處產生：Root、每個 Intermediate 與每個 Issuing CA，其金鑰也簽署本服務的 CRL 與 OCSP 回應。**`auto` 在設定了 HSM 時於其中產生**（keys.signingKeyToken 指定本程序已開啟的權杖，且金鑰庫是持久的，如產品模式），否則在軟體中產生；`on` 要求 HSM，沒有則拒絕建置 CA（STS-PKI-0313）；`off` 將其保留在軟體中。在 HSM 中，CA 金鑰是敏感的、不可匯出、只能簽署，並在事件迴圈之外簽署。後量子或混合 CA 金鑰，以及模組無法產生的金鑰，保留在軟體中（STS-PKI-0314）。變更此設定時，已有的 CA 金鑰不會被移動：請在 /admin/pki（POST /admin-api/pki/rekey-ca-into-hsm）為其在 HSM 中更換金鑰。每個程序與每個叢集節點都需要同一個權杖。權杖簽署、TLS、Kerberos 與資料金鑰不受影響（keys.signingKeyStore 是權杖簽署金鑰的設定）。"
+  },
   "pki.maxStoredObjects|label": {
     "en": "acb13f6d8764a59e",
     "text": "工作台儲存區保留的憑證與金鑰數（每個領域）"
@@ -4388,32 +4544,40 @@
     "text": "每人可持有的 TLS 用戶端憑證數"
   },
   "pki.personTlsClientCertificateMax|description": {
-    "en": "7fd3b5724d944994",
-    "text": "一個人可在使用者入口網站上自行簽發多少張仍有效的 TLS 用戶端憑證——每個瀏覽器或裝置一張。已撤銷或已過期的憑證不計入。超過此數時入口網站會拒絕（STS-PKI-0170），而不是撤銷某人可能仍在使用的舊憑證。簽發也受 pki.personSelfService 與上方兩項自助速率限制的約束。"
+    "en": "7176310ac2ba891e",
+    "text": "一個人可透過使用者入口網站持有的未過期 TLS 用戶端憑證數量——每個瀏覽器或裝置一個。已撤銷的憑證在過期前仍計入，因此撤銷一個並不能為另一個騰出位置；已持有更多的人可保留它們。超過此數後，入口網站將拒絕（STS-PKI-0170）。簽發還受 pki.personSelfService 和上面兩項自助服務速率限制的約束。"
+  },
+  "pki.personSshCertificateMax|label": {
+    "en": "965110ab182911dd",
+    "text": "每人可持有的 SSH 使用者憑證數"
+  },
+  "pki.personSshCertificateMax|description": {
+    "en": "6563db4f548d86d0",
+    "text": "一個人可持有的未過期 SSH 使用者憑證數量，無論是本人在使用者入口網站簽發的，還是管理員簽發的。已撤銷的憑證在過期前仍計入，因為在此之前它會被保留；同時產生 ML-DSA 憑證的一次簽發計為兩個。超過此數後，簽發將被拒絕（STS-SSHCA-0012，HTTP 429），直到有憑證過期。"
   },
   "pki.personSigningKeyMax|label": {
     "en": "c0e7cbdfb8a79e59",
     "text": "每人每個設定檔可持有的簽章金鑰組"
   },
   "pki.personSigningKeyMax|description": {
-    "en": "1d80e5c622370c1b",
-    "text": "一個人對每個設定檔（RFC 7523 JWT 與 RFC 7522 SAML 2.0 分別計算）最多可持有多少組仍然有效的斷言簽章金鑰組——無論是在使用者入口網站上簽發、由管理員簽發或是上傳的。已撤銷或已過期的金鑰組不計入。超過上限時，入口網站會將「產生」按鈕換成一則說明，每個入口都會拒絕（STS-PKI-0223），而不是撤銷某人可能仍在使用的較舊金鑰組。"
+    "en": "755b3cf1412e2d5a",
+    "text": "一個人可為每個設定檔持有的未過期斷言簽章金鑰組數量——RFC 7523（JWT）和 RFC 7522（SAML 2.0）分別計數——無論是在使用者入口網站簽發、由管理員簽發還是上傳的。已撤銷的金鑰組在過期前仍計入，但在簽發其替代者的同一操作中被撤銷的金鑰組（以 revokePrevious 輪替的遠端 PEP 金鑰）立即不再計入；單獨撤銷、之後再替換的金鑰組仍然計入。超過此數後，入口網站會以一則說明取代其「產生」按鈕，並且每個入口都會拒絕（STS-PKI-0223）。"
   },
   "pki.applicationTlsClientCertificateMax|label": {
     "en": "e59c9133f8c60a2e",
     "text": "每個應用程式可持有的 TLS 用戶端憑證數"
   },
   "pki.applicationTlsClientCertificateMax|description": {
-    "en": "286a6641dd93e940",
-    "text": "管理員可從 /admin/applications 上應用程式的 Credentials 區段或 POST /admin-api/applications/issue-tls-client-certificate，為一個應用程式簽發多少張仍有效的 TLS 用戶端憑證——每個執行個體一張，或在輪替憑證期間兩張。已撤銷或已過期的憑證不計入。超過此數時簽發會被拒絕（STS-PKI-0180），而不是撤銷執行中的執行個體可能仍在出示的憑證。"
+    "en": "d60cf66d5bd72403",
+    "text": "管理員可透過 /admin/applications 上應用程式的 Credentials 部分或 POST /admin-api/applications/issue-tls-client-certificate 為一個應用程式簽發的未過期 TLS 用戶端憑證數量——每個執行個體一個，或在輪替憑證期間兩個。已撤銷的憑證在過期前仍計入。超過此數後，簽發將被拒絕（STS-PKI-0180）。"
   },
   "pki.messageSigningCertificateMax|label": {
     "en": "2078d7e204e3c515",
     "text": "一個持有者可持有的訊息簽章憑證數"
   },
   "pki.messageSigningCertificateMax|description": {
-    "en": "678ad23609f721b2",
-    "text": "管理員可從 /admin/users、/admin/applications 或 /admin-api 為一個人或一個應用程式簽發的仍然有效的訊息簽章憑證（WS-Trust 請求者用來簽署其請求的憑證）數量。已撤銷或已過期的憑證不計入。超過此數時簽發會被拒絕（STS-PKI-0220），而不是撤銷某人可能仍在用來簽署的憑證。"
+    "en": "3ace2d5f62e73554",
+    "text": "管理員可透過 /admin/users、/admin/applications 或 /admin-api 為一個人或一個應用程式簽發的未過期訊息簽章憑證（WS-Trust 請求方用來簽署其請求的憑證）數量。已撤銷的憑證在過期前仍計入。超過此數後，簽發將被拒絕（STS-PKI-0220）。"
   },
   "pki.pinnedSigners|label": {
     "en": "61f6416af5f10e1b",
@@ -5128,8 +5292,8 @@
     "text": "每個領域保留的撤銷權杖 ID 上限"
   },
   "oauth2.maxRevokedJtis|description": {
-    "en": "29a796836e31f79b",
-    "text": "一個信任領域在每個程序中最多保留的權杖撤銷記錄數（依 jti）。權杖過期後其撤銷記錄無論如何都會被捨棄（每小時的 oauth2.expired-token-purge），因此此值只限制尚未過期之權杖以及到期時間未知之權杖的撤銷記錄。達到上限時，會先捨棄已過期的撤銷記錄；只有在沒有已過期記錄時，才會遺忘「最快」到期之權杖的撤銷記錄——**而該權杖接著會再次被每項只查詢此登錄的檢查所接受**（內省、UserInfo、重新整理授與），直到它過期為止。每次這樣的遺失都會記錄為 STS-OAUTH-0787。請調高而非調低此值：一筆撤銷記錄約一百位元組。"
+    "en": "24398e8b4931bb7b",
+    "text": "一個信任領域在每個處理程序中保留的權杖撤銷記錄（依 jti）的最大數量。權杖過期後其撤銷記錄無論如何都會被刪除（每小時執行的 oauth2.expired-token-purge），因此此限制只約束尚未過期的權杖以及過期時間未知的權杖的撤銷記錄。達到上限時會刪除已過期的撤銷記錄（每分鐘至多一次）；**未過期的撤銷記錄永遠不會被遺忘**：若沒有已過期的記錄，登記表會超出上限並記錄為 STS-OAUTH-1024，每筆撤銷記錄在其權杖過期時才會刪除。宜調高而非調低：一筆撤銷記錄約佔一百位元組。"
   },
   "oauth2.clockSkewS|label": {
     "en": "6f51034832d25890",
@@ -5208,8 +5372,8 @@
     "text": "request_uri 擷取逾時（毫秒）"
   },
   "oauth2.requestUriTimeoutMs|description": {
-    "en": "531a29aadff6926f",
-    "text": "授權端點等待已註冊的 request_uri（RFC 9101 section 5.2）回應多久，之後即以 invalid_request_uri 拒絕要求。有瀏覽器在等待，所以設得很短；section 10.4 明確要求設定逾時。"
+    "en": "3bde46bf931f3aca",
+    "text": "授權端點等待已註冊的 request_uri（RFC 9101 第 5.2 節）的時長，逾時後以 invalid_request_uri 拒絕請求。它限制整個取得過程，從等待連線、交握直到回應的最後一個位元組，也包括回應抵達期間的任何停頓。有瀏覽器在等待，因此時間較短；第 10.4 節明確要求設定逾時。"
   },
   "oauth2.requestUriMaxBytes|label": {
     "en": "2f2a526c7179c33b",
@@ -5630,6 +5794,22 @@
   "adminApi.writeWindowS|description": {
     "en": "fac34881657f2e55",
     "text": "adminApi.writesPerSubject 與 adminApi.programWritesPerSubject 計數所用的時段，以秒為單位。固定時段，與這裡的每個速率限制一樣。"
+  },
+  "adminApi.burstWritesPerSubject|label": {
+    "en": "2ee9cdc4c2a0a1bf",
+    "text": "管理 API 每人突發變更次數"
+  },
+  "adminApi.burstWritesPerSubject|description": {
+    "en": "c4009616880f21cb",
+    "text": "已登入的管理員在 adminApi.burstWindowS 時間窗口內可透過 /admin-api（包括管理主控台）進行多少次變更，與 adminApi.writesPerSubject 並行：這是速度的上限，而後者是次數的上限。超過後，變更會在剩餘的秒數內以 429 和 Retry-After 被拒絕。僅在 adminApi.writesPerSubject 開啟時生效，且從不適用於程式的權杖。0 表示不限制突發，這是開發模式的預設值。產品模式預設為 40。"
+  },
+  "adminApi.burstWindowS|label": {
+    "en": "6da5e8ebc1ad2a4a",
+    "text": "管理 API 突發時間窗口（秒）"
+  },
+  "adminApi.burstWindowS|description": {
+    "en": "cfb723960118847d",
+    "text": "計數 adminApi.burstWritesPerSubject 的時間窗口，單位為秒。與這裡的每個速率限制一樣，是固定窗口。長於 adminApi.writeWindowS 的值按該窗口計數。"
   },
   "admin.openWhenEmpty|label": {
     "en": "942c3548bf198f33",
@@ -8228,8 +8408,8 @@
     "text": "PKINIT KDC 金鑰演算法"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "fef17523c8355749",
-    "text": "KDC 用來簽署其 PKINIT 回覆的金鑰，由領域的 Kerberos KDC Issuing CA 簽發憑證。變更會在程序下次產生其 KDC 憑證時生效——在下次啟動時，或在目前憑證到期前一天。未提供後量子演算法：目前還沒有任何 PKINIT 用戶端能驗證它。"
+    "en": "53bfebe41d984e57",
+    "text": "KDC 用來簽署其 PKINIT 回覆的金鑰，由領域的 Kerberos KDC Issuing CA 簽發憑證。變更會在程序下次產生其 KDC 憑證時生效——在下次啟動時，或在目前憑證到期前一天。預設值仍為 ec-p256：目前還沒有已發佈的 PKINIT 用戶端能驗證 ML-DSA 簽章，而在該預設值下進行的 ML-KEM 交換僅提供機密性。"
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",
@@ -8294,6 +8474,14 @@
   "ldap.maxEntries|description": {
     "en": "e84f5b7fb37b2727",
     "text": "目錄可成長到多大。這是上限而非目標：任何透過此處任一協定驗證的人都會出現項目。計算範圍為此程序所持有的每個領域；在 ldap.workerDirectory=postgres-lru 的要求工作執行緒中，則改為計算儲存區中該領域的列。"
+  },
+  "ldap.maxCertificatesPerEntry|label": {
+    "en": "8484a8c80a0e9ce0",
+    "text": "一個項目上存放的憑證"
+  },
+  "ldap.maxCertificatesPerEntry|description": {
+    "en": "2325dddbc2fbbfc7",
+    "text": "一個項目可以持有多少個 userCertificate 值，兩種 RFC 4522 寫法都計算在內。下一張憑證被拒絕（STS-LDAP-0228），項目不變；已經存放的不會被丟掉。已經存放的摘要仍然是空操作。8 高於一個普通的人或應用所持有的一兩張。"
   },
   "ldap.workerDirectory|label": {
     "en": "d0f2a4d1725d58e0",
@@ -9835,6 +10023,38 @@
     "en": "66b5d1a088266f41",
     "text": "每個處理程序多久更新一次其正在匯入的上傳檔案和正在建構的報告，並刪除已停止處理程序留下的殘留檔案（risk.upload-cleanup、report.build-cleanup），以及 risk.stalled-imports 作業多久尋找一次被放棄的版本。請將其保持在遠低於 risk.importStallMinutes 的值。"
   },
+  "risk.uploadsInProgressPerPerson|label": {
+    "en": "7be81233de5016bd",
+    "text": "每人進行中的資料集上傳數"
+  },
+  "risk.uploadsInProgressPerPerson|description": {
+    "en": "06a8fec6514eb0ef",
+    "text": "一名管理員在其上傳所經的領域中可同時進行的資料集上傳數量，按所有節點合計。上傳從其檔案開始傳輸起，到其匯入結束（無論以何種方式結束）為止，都算作進行中。再多一個上傳會在儲存任何位元組之前被拒絕（STS-RISK-0059，HTTP 429）。"
+  },
+  "risk.uploadBytesInProgressPerPerson|label": {
+    "en": "a5f77d5eb7ee3b94",
+    "text": "每人進行中上傳的位元組數"
+  },
+  "risk.uploadBytesInProgressPerPerson|description": {
+    "en": "7f9e6bbdc1bab0c0",
+    "text": "一名管理員進行中的上傳合計可計入的最大位元組數，按所有節點合計。每個上傳計入其宣告的長度；未宣告時計入 risk.uploadMaxBytes。預設值相當於兩個預設最大大小的上傳。"
+  },
+  "risk.uploadsInProgressPerRealm|label": {
+    "en": "a72cf0345fd35b13",
+    "text": "每個領域進行中的資料集上傳數"
+  },
+  "risk.uploadsInProgressPerRealm|description": {
+    "en": "de6ec2195a5acbfd",
+    "text": "經由同一領域上傳的所有人可同時進行的資料集上傳數量，按所有節點合計。再多一個上傳會在儲存任何位元組之前被拒絕（STS-RISK-0059，HTTP 429）。"
+  },
+  "risk.uploadBytesInProgressPerRealm|label": {
+    "en": "c0198fcf7bad60d4",
+    "text": "每個領域進行中上傳的位元組數"
+  },
+  "risk.uploadBytesInProgressPerRealm|description": {
+    "en": "fb07c624620028f9",
+    "text": "經由同一領域進行中的上傳合計可計入的最大位元組數，按所有節點合計。請據此為每個進行上傳的領域規劃上傳目錄（risk.uploadDirectory）的容量。"
+  },
   "risk.datasetShrinkLimitPercent|label": {
     "en": "46aea694920bebd6",
     "text": "接受的最大縮減比例（百分比）"
@@ -9850,6 +10070,14 @@
   "risk.supersededRetentionDays|description": {
     "en": "eb3e5a808a213bc0",
     "text": "被取代之資料集版本的列為了回復而保留多久，之後由 risk.retention 工作刪除；該版本本身的列會保留作為紀錄。30 是 GeoLite2 的授權上限——其 EULA 要求資料庫在較新版本發布後 30 天內刪除——而此服務所知的提供者中沒有任何一個要求更短。"
+  },
+  "risk.maxVersionsKept|label": {
+    "en": "492c4422c72a86c7",
+    "text": "保留的資料集版本數"
+  },
+  "risk.maxVersionsKept|description": {
+    "en": "0bca658dbb8594b7",
+    "text": "一個資料集在每日作業之外保留多少個版本：目前的、已被取代的（回復的上一個）和準備啟用的。最舊的已被取代版本先丟掉，然後是最舊的就緒版本，直到數量落在這個上限之內。上傳仍然接受——拒絕它會擋住更新。正在載入、已拒絕和已刪除的列不計入。2 保留目前版本和回復所回到的那一個。8 涵蓋 30 天授權窗口內的每月一次地理位置更新，以及大約一週的每日名單。"
   },
   "risk.geoStaleAfterDays|label": {
     "en": "b787142cb5f3f4db",
@@ -9898,6 +10126,14 @@
   "risk.enforceInDevelopment|description": {
     "en": "e713922edb22033f",
     "text": "產品模式一律「強制執行」簽發原則依風險所做的決定（#62 P3）：HIGH 的驗證會被拒絕，MEDIUM 的驗證會被要求升級驗證。開發模式只「觀察」：決定會做出並記錄，而簽發僅由角色決定，因此受測的用戶端不會因為其測試從新的位址執行而被拒絕。開啟時在開發模式下也強制執行。「規則」屬於簽發原則，位於 ou=policies——此開關只決定是否保留風險 Deny。"
+  },
+  "risk.refuseProtectedHighWithoutStepUp|label": {
+    "en": "a99e95d31dc92775",
+    "text": "拒絕沒有第二因素的高風險管理員"
+  },
+  "risk.refuseProtectedHighWithoutStepUp|description": {
+    "en": "709e3447fed00bc1",
+    "text": "預設關閉。簽發原則規定風險永遠不能鎖定的應用程式（role-issuance 範本的 neverLockOut，預設是管理主控台）在高或中風險時要求升級驗證而不是拒絕，而沒有第二因素可用於升級的人會被允許並發出警報（STS-RISK-0038）。開啟後，沒有第二因素的人對這些應用程式之一進行的高風險驗證將被拒絕（STS-RISK-0058）；中風險仍保留警報。開啟前請為每位管理員註冊第二因素：被拒絕的管理員的恢復途徑是透過 /admin-api 使用部署的管理憑證（一個程式，任何風險規則都不會詢問它）。在執行風險的地方執行（產品模式，或 risk.enforceInDevelopment）。營運方自己的簽發原則必須自行宣告該規則。依領域設定，與每項設定一樣。"
   },
   "risk.standingValidMinutes|label": {
     "en": "3e87d4939f1fec80",
@@ -12472,8 +12708,8 @@
     "text": "郵件傳輸方式"
   },
   "mail.transport|description": {
-    "en": "fffcfde3a631945a",
-    "text": "此服務傳送的訊息如何離開服務。`default` 依模式而定：在「開發」模式下為擷取傳輸，它會保留訊息並顯示於 Monitoring → Mail，而不實際傳送；在「產品」模式下則什麼都不做（`off`）。`smtp` 為自行架設的轉送伺服器（或 Google Workspace SMTP 轉送，或 Amazon SES SMTP 介面——請參閱 mail.smtpPreset），`ses` 為 Amazon SES v2，`acs` 為 Azure Communication Services Email，`gmail` 為以 Workspace 信箱身分使用的 Gmail API。三種雲端傳輸需要安裝其 SDK（選用的對等套件，與秘密儲存區 SDK 相同）。\n\n**`capture` 在產品模式下會被拒絕**：擷取的訊息帶有其內文，而主控台上的密碼重設連結，就是展示給任何可讀取它之人的認證。產品模式服務若無法建構其設定的傳輸，就不會啟動（STS-MAIL-0002）。"
+    "en": "d873980c0798f671",
+    "text": "此服務傳送的訊息如何離開服務。`default` 依模式而定：在「開發」模式下為擷取傳輸，它會保留訊息並顯示於 Monitoring → Mail，而不實際傳送；在「產品」模式下則為其設定已設定的傳輸——`smtp` 由 mail.smtpHost 或 mail.smtpPreset 設定，`ses` 由 mail.sesRegion 或 mail.sesConfigurationSet 設定，`acs` 由 mail.acsEndpoint 或 mail.acsConnectionStringProvider 設定，`gmail` 由 mail.gmailKeyProvider 設定——若一個都未設定或設定了不止一個，則什麼都不做（`off`）（STS-MAIL-0248：請在此指定要使用的傳輸）。`smtp` 為自行架設的轉送伺服器（或 Google Workspace SMTP 轉送，或 Amazon SES SMTP 介面——請參閱 mail.smtpPreset），`ses` 為 Amazon SES v2，`acs` 為 Azure Communication Services Email，`gmail` 為以 Workspace 信箱身分使用的 Gmail API。三種雲端傳輸需要安裝其 SDK（選用的對等套件，與秘密儲存區 SDK 相同）。\n\n**`capture` 在產品模式下會被拒絕**：擷取的訊息帶有其內文，而主控台上的密碼重設連結，就是展示給任何可讀取它之人的認證。產品模式服務若無法建構其指定的傳輸，就不會啟動（STS-MAIL-0002）；`default` 發現已設定但無法建構的傳輸會被記錄（STS-MAIL-0249），其訊息在能夠建構之前都成為無法遞送的訊息。"
   },
   "mail.from|label": {
     "en": "d465bcfa36956a36",
@@ -12928,16 +13164,16 @@
     "text": "登入提醒"
   },
   "mail.signInAlerts|description": {
-    "en": "2b1f4ddc3568a493",
-    "text": "當某人帳戶的一次登入成功但看起來異常時通知此人——此人從未用過的裝置或瀏覽器、從未登入過的國家、Tor 等匿名網路、此前剛被拒絕的密碼，或風險等級達到或超過 mail.signInAlertLevel——並說明時間、大致地點、使用的裝置與方式，附上其最近登入紀錄的連結；當其帳戶的密碼被拒絕的次數達到登入限制（security.rateLimitWindowS 內 security.rateLimitPerIdentity 次）時也會通知，無論之後是否有人登入。在安全通知關閉或未設定傳輸方式時不傳送任何郵件。"
+    "en": "3001eba0708b1817",
+    "text": "當某人的帳戶登入成功但看起來異常時通知此人——來自其從未登入過的國家或 Tor 出口節點，無論風險等級為何；來自其從未使用過的裝置或瀏覽器、其他匿名網路、在密碼遭拒之後，或風險等級對該帳戶而言異常，達到或高於 mail.signInAlertLevel——並附上時間、大致地點、使用什麼以及如何登入，以及指向其最近登入的連結；當其帳戶的密碼遭拒次數達到登入限制所允許的次數時（security.rateLimitWindowS 內的 security.rateLimitPerIdentity），無論之後是否有人登入；以及當某次登入通過了第一個因素而其第二個因素遭拒時，每個 mail.secondFactorAlertWindowS 內最多一次。安全通知關閉或未設定傳輸方式時不傳送任何內容。"
   },
   "mail.signInAlertLevel|label": {
     "en": "68c0f4fbb242ea3a",
     "text": "登入提醒等級"
   },
   "mail.signInAlertLevel|description": {
-    "en": "edc21510e7997c0d",
-    "text": "成功登入需達到的最低風險等級，才會通知此人。LOW 時，新裝置或新國家無論評分都會通知；MEDIUM（預設）時，通知風險引擎認為異常的登入；HIGH 時，僅通知它認為極可能不是本人的登入。歷史不足以評分的登入只會因其表現出的情況而通知：匿名網路或被拒絕的密碼。"
+    "en": "ce157d34bc43daae",
+    "text": "成功登入必須達到的最低風險等級，達到後才會就新裝置、Tor 以外的匿名網路、剛剛遭拒的密碼或異常風險通知此人。為 LOW 時，無論分數如何都會通知；為 MEDIUM（預設值）時，在風險引擎認為登入異常時通知；為 HIGH 時，僅在其認為很可能不是此人時通知。此人從未登入過的國家和 Tor 出口節點在任何等級都會通知，包括未評分的登入；只有當此人已有 risk.minimumHistory 次登入時，國家才算新的。"
   },
   "mail.signInAlertWindowS|label": {
     "en": "4c8ef34d536096a7",
@@ -12946,6 +13182,14 @@
   "mail.signInAlertWindowS|description": {
     "en": "29547122992cacaf",
     "text": "同一類登入提醒——新裝置、新國家、匿名網路、被拒絕的密碼——在多長時間內最多通知此人一次。寄件匣即為紀錄，因此長於 mail.retentionS 的窗口實際只持續那麼久。"
+  },
+  "mail.secondFactorAlertWindowS|label": {
+    "en": "650e98aa0dec11d0",
+    "text": "第二因素遭拒警示時間窗（秒）"
+  },
+  "mail.secondFactorAlertWindowS|description": {
+    "en": "d82cc19b62015c92",
+    "text": "在通知某人某次登入通過了第一個因素但在第二個因素處遭拒之後，要過多久才會再通知此類拒絕：此時間窗內最多一封郵件，無論有多少第二因素遭拒，以免知道密碼的人塞滿帳戶擁有者的信箱。寄件匣即為紀錄，因此長於 mail.retentionS 的時間窗也只持續那麼久。僅在 mail.signInAlerts 開啟時傳送。"
   },
   "mail.expiryReminders|label": {
     "en": "a20d0db8172e755d",
@@ -13066,6 +13310,38 @@
   "report.actWindowS|description": {
     "en": "03466784e84b1e2b",
     "text": "計數 report.actsPerSubject 的時間窗口，單位為秒。與這裡的每個速率限制一樣，是固定窗口。"
+  },
+  "report.burstActsPerSubject|label": {
+    "en": "9a00a2a35540c1d8",
+    "text": "每人突發報表執行與下載次數"
+  },
+  "report.burstActsPerSubject|description": {
+    "en": "68b401a7357ac3d5",
+    "text": "Reports API 的呼叫者在 report.burstWindowS 時間窗口內可執行多少次高成本操作，與 report.actsPerSubject 並行：這是速度的上限，而後者是次數的上限。超過後，此類操作會在剩餘的秒數內以 429 和 Retry-After 被拒絕。僅在 report.actsPerSubject 開啟時生效。0 表示不限制突發，這是開發模式的預設值。產品模式預設為 10。"
+  },
+  "report.burstWindowS|label": {
+    "en": "4a0d8bf9960af13e",
+    "text": "報表突發時間窗口（秒）"
+  },
+  "report.burstWindowS|description": {
+    "en": "a2c810d0b543ac0b",
+    "text": "計數 report.burstActsPerSubject 的時間窗口，單位為秒。與這裡的每個速率限制一樣，是固定窗口。長於 report.actWindowS 的值按該窗口計數。"
+  },
+  "report.artifactsPerPerson|label": {
+    "en": "1f6a70c2f58c8087",
+    "text": "每人保留的報表結果數"
+  },
+  "report.artifactsPerPerson|description": {
+    "en": "79782cf36c67fda6",
+    "text": "一個人可同時持有的已完成報表結果數量。超過此數後，新工作將被拒絕（STS-REPORT-0063，HTTP 429），直到有結果過期（report.artifactRetentionS）。"
+  },
+  "report.artifactBytesPerPerson|label": {
+    "en": "3e01a3a2dd8c27b5",
+    "text": "每人保留的報表結果位元組數"
+  },
+  "report.artifactBytesPerPerson|description": {
+    "en": "17587c49edd53358",
+    "text": "一個人已完成的報表結果合計可佔用的最大位元組數。當此人已持有這麼多時，工作將被拒絕；會超出此限制的結果不會被儲存，其工作失敗（STS-REPORT-0063）。"
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",

@@ -627,6 +627,103 @@ bias decides — which for the default deny-biased PEP means refusing everything
 "No policy" and "a policy that permits nothing" are indistinguishable from
 outside and want opposite fixes, which is why they are two different reports.
 
+### The policy revision held (#2360)
+
+**The service numbers every change to its policy repository** (#2352,
+`xacml/CLAUDE.md`, *Every policy has a revision*): each row of the pull
+carries the `revision` it last changed at, the set the repository's, and
+`Policy-Revision` repeats it on the 200 and the 304. Two pulls — a poll and
+a nudge, or a heartbeat's — can be answered by two nodes a moment apart and
+finish in either order, and before #2360 the one that finished LAST won,
+older or not. `sync.rs` now holds the revision it installed (`Held.revision`)
+and each document's (`Held.revisions`, by name, the PolicyId when there is
+none), and:
+
+* **refuses a set whose revision is STRICTLY lower**, or which sends a
+  document at a lower revision than the copy held — WHOLE, because the rest
+  installed beside an older copy is a set the service never answered
+  (`admit()`, `STS-XPEP-0141`; the pull is not a failure, and
+  `holding.olderSetsRefused` counts them). The document check runs whenever
+  the set sends document revisions, with or without a top-level one. **An EQUAL revision
+  under a new token is installed and its token adopted**: the service moves
+  the token without a revision for a change that decides nothing (a
+  description, an orphan mark), and refusing it would leave this PEP never
+  current, downloading the set on every poll. A row the service has not
+  numbered yet keeps the held copy's revision, so a document never goes
+  down;
+* **makes the compare and the install ONE step**, under the lock `load()`
+  already took to swap the holding. Parsing stays outside it. There is no
+  decision cache here to invalidate: every decision reads the `Arc` the
+  install swapped. `racing_pulls_always_end_on_the_newer_revision` starts
+  two pulls from a barrier, answered N and N-1 in either order, two hundred
+  rounds, on a multi-threaded runtime;
+* **raises the revision from a 304's `Policy-Revision`** at once, and only
+  while the token held is still the one that pull asked about — a 304
+  describes the token it was asked with, not a set another pull installed
+  meanwhile;
+* **THE FLOOR IS NOT ABSOLUTE, BECAUSE THE SERVICE'S REPOSITORY CAN GO BACK**
+  (the review of #2385): a postgres or MariaDB restore from a backup rolls
+  the counter back with `ou=policies`, and a memory store numbers from near 1
+  after a restart. Refusing every lower answer for ever WEDGED the PEP: a
+  changed set was never installed, an unchanged one was answered 304 with a
+  lower `Policy-Revision` on every poll and the PEP read "not current" for
+  ever, while `lastPullOk` and a fresh `lastPullAt` made it look healthy,
+  and only a container restart (documented nowhere) got it out. So:
+  * **a FULL pull (`load(…, full)`, the console's Sync, asked with no
+    token) is NOT authoritative below the floor** (the merger's review of
+    #2385): it is started by `POST /notify {"full":true}`, which is
+    unauthenticated (rate-limited to one a poll interval), and adopting
+    whatever it answered let anybody replay the race this check closes — a
+    node a moment behind answering it, or it finishing after a newer
+    ordinary pull. Below the floor it is refused and counts as ONE agreeing
+    answer through `note_lower()`; at or above it, it installs and its
+    document revisions REPLACE those held instead of being merged;
+  * **`LOWERED_AGREEMENT` (3) consecutive answers agreeing on one lower
+    revision and one token are adopted** (`STS-XPEP-0143`, at warn, once):
+    the same for 200s refused by `admit()` and for 304s naming a lower
+    `Policy-Revision` (the revision is lowered, and document revisions
+    above it dropped). A race gives at most one stale answer — any
+    agreeing answer and any install end the run (`State.lower_run`) — so
+    three is the smallest count a stale answer, and a lagging node's
+    second, cannot reach. The counting and the adopting are under the lock
+    the compare-and-install takes. `STS-XPEP-0141` is logged at warn ONCE,
+    when a run begins (`note_lower()`), not on every poll;
+  * the tests: `a_restored_lower_revision_is_adopted_after_agreeing_answers`
+    (and 0141 said once, 0143 once, read through a tracing subscriber of
+    the test's own),
+    `a_full_pull_below_the_floor_counts_as_one_agreeing_answer`,
+    `a_full_pull_at_the_floor_installs_and_replaces_revisions` (and a full
+    pull with nothing held installs whatever comes),
+    `a_lagging_full_pull_racing_a_newer_pull_ends_on_the_newer` (two
+    hundred barrier-started rounds),
+    `a_single_interleaved_stale_answer_is_still_refused`,
+    `a_304_lowers_the_revision_only_after_agreeing_answers`,
+    `documents_are_checked_without_a_top_level_revision`;
+* **what counting answers costs**: a database replica stuck behind
+  replication that the kept-alive connection reaches on three polls in a
+  row is indistinguishable from a restore, and lowers the floor until it
+  catches up; and an operator editing a restored repository faster than
+  three polls keeps starting the count again (each edit is a new token).
+  The escape is to let the edits settle; a Sync is one of the three
+  answers, not a way round them;
+* **two sets at ONE revision under different tokens cannot be ordered** (a
+  token is a digest, not a counter), so of two such pulls finishing
+  together the one installed last wins, and it may be the earlier token.
+  The next poll's `since=` repairs it: the service answers the current set
+  at the same revision, which is installed;
+* **sends `policyRevision` on every heartbeat**, `null` while it holds none
+  (nothing pulled, or a service that sends no revisions, which it then
+  follows by token alone, as before), and shows it on `GET /`
+  (`holding.revision`) and on every decision (`decidedBy.policyRevision`),
+  read with the token under one lock (`held_version()`);
+* **on `503 temporarily_unavailable`** (the service is still numbering a
+  change, `STS-XACML-0352`), asks once more after the shorter of
+  `Retry-After` and the poll interval, at most ten seconds — a retry delay
+  inside one operation, not a timer — and then keeps the set held, leaves
+  `lastPullOk` as it was so the poll does not back off, and waits for the
+  next poll (`STS-XPEP-0142`). `lastPullAt` does not move, so a deferral
+  that lasted shows as stale.
+
 ### Several instances are NOT a cluster, and must not become one (#676)
 
 **rcbj's decision on #676 (2026-11-03): no clustering concept.** The ticket
@@ -2550,7 +2647,8 @@ refused, a token grant refused, a DPoP nonce demanded twice, a resource
 refusing a new token; **0132–0134 are #1830's; 0135–0136 phase 4's**: a
 `PEP_TLS_CERT` (or an unused `PEP_TLS_KEY`) said once and ignored, and a CRL
 directory the CRL-only listener no longer binds for by default; 0060–0119
-are #1760's. `tests/error_codes.js` scans `rust/`'s
+are #1760's; **0141–0143 the policy revision's** (#2360): an older answer
+kept, a 503 while the service numbers a change, a lower revision adopted. `tests/error_codes.js` scans `rust/`'s
 `.rs` files with the rest. **Eight codes were retired with the Node container**
 (0001, 0002, 0007, 0008, 0011, 0012, 0014, 0034): a registry or a version
 module that could not be loaded, a URL that would not parse, a decision that

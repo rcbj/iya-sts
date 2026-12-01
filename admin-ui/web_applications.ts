@@ -2437,7 +2437,45 @@ class ApplicationsPage {
       ['oauthGrantTypeObserved', 'oauthResponseTypeObserved',
        'appRedirectUriObserved', 'oauthScope', 'appAuthorizationServer'],
       ApplicationsPage.undeclaredScopesLine(row, t) +
-      ApplicationsPage.tokenResponseTypesLine(row, t));
+      ApplicationsPage.tokenResponseTypesLine(row, t) +
+      ApplicationsPage.unrestrictedResponseModesLine(row, t));
+  }
+
+  // ---------------------------------------------------------------------------
+  // WHAT AN EMPTY RESPONSE-MODE LIST STANDS FOR (ASVS 5.0.0 10.4.12): a
+  // line under the observed ones, drawn only where `oauthResponseMode` lists
+  // nothing, read off the view's `observed.emptyResponseModes` (which
+  // `/admin-api` answers too). In product an empty list is DERIVED at the
+  // authorization endpoint from the client's response types (rcbj,
+  // 2026-11-30, "Derive at request time"), and the line names the modes it
+  // stands for; where development mode or `oauth2.emptyResponseModesMeanAny`
+  // lets it mean any mode, the line says so. A client registered, seeded or
+  // created with response types since #2247 gets a list and no line; one
+  // stored before keeps the empty list until an administrator writes one,
+  // and this line is how they find it.
+  // ---------------------------------------------------------------------------
+  /**
+   * Draws the line saying what a client's empty response-mode list stands
+   * for.
+   *
+   * @param row - the application's view, `page.config.observed` in it
+   * @param t - the page's translator (#539)
+   * @returns the line as HTML, or ''
+   */
+  static unrestrictedResponseModesLine(row, t) {
+    const config = row && row.page ? row.page.config : null;
+    const observed = config && config.observed ? config.observed : null;
+    const state = observed && observed.emptyResponseModes;
+    if (!state) {
+      return '';
+    }
+    const modes: string[] = [].concat(state.modes || []);
+    const sentence = state.derived
+      ? t.html('consoleApplications.a2.responseModesDerived',
+               { modes: modes.join(' ') })
+      : t.html('consoleApplications.a2.responseModesAny');
+    return '<div class="fg-observed-row sub" id="cfg-response-modes">' +
+      '<p>' + sentence + '</p></div>';
   }
 
   // ---------------------------------------------------------------------------

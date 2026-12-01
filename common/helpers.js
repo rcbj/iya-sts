@@ -1633,7 +1633,6 @@ function plainKeySet(realmId, stored) {
   const set = {
     realm: realmId,
     createdAt: stored.createdAt || 0,
-    privateKeyPem: stored.privateKeyPem,
     // Already KeyObjects — `keystore.deserialise()` parsed them on the way in.
     extraKeys: stored.extraKeys || []
   };
@@ -1646,8 +1645,13 @@ function plainKeySet(realmId, stored) {
   // the defect `sharedFor()`'s header records in its worst form.
   certifiedView(set, realmId, stored);
   // The parsed RSA key, for makeStsKeys()'s measured reason: parsing the PEM
-  // per signature was 21% of non-idle CPU.
-  set.privateKey = stsCrypto.privateKeyFrom(set.privateKeyPem);
+  // per signature was 21% of non-idle CPU. `deserialise()` parsed it already.
+  // **AND NO PEM TEXT KEPT (#2361, ASVS 11.7.2)**: `privateKeyPem` is made
+  // from the KeyObject at each read (`keystore.pemOnRead()`), for the XML
+  // signer and `serialise()`, the readers that take only a PEM.
+  const pem = stored.privateKeyPem;
+  set.privateKey = stored.privateKey || stsCrypto.privateKeyFrom(pem);
+  keystore.pemOnRead(set, pem);
   // The post-quantum half, where the sibling had already made it. Absent means
   // "not warmed yet"; this process will make and republish them.
   if (stored.pqKeys) {
@@ -2082,9 +2086,11 @@ function xmlKeyView(realmId, stored, privateOf) {
       });
     });
   } else {
-    view.privateKeyPem = stored.privateKeyPem;
-    view.privateKey = stored.privateKey ||
-                      stsCrypto.privateKeyFrom(stored.privateKeyPem);
+    // A generated or a sibling's key, held as a KeyObject with its PEM made
+    // at each read and never kept (#2361, ASVS 11.7.2).
+    const pem = stored.privateKeyPem;
+    view.privateKey = stored.privateKey || stsCrypto.privateKeyFrom(pem);
+    keystore.pemOnRead(view, pem);
   }
   log.debug("Leaving xmlKeyView(). kid=" + kid);
   return view;
@@ -2146,8 +2152,10 @@ function generationsView(realmId, stored, privateOf) {
       });
     } else {
       entry.privateKey = one.privateKey;
-      if (one.privateKeyPem) {
-        entry.privateKeyPem = one.privateKeyPem;
+      // An RSA standby key's PEM made at each read, never kept (#2361).
+      const pem = one.privateKeyPem;
+      if (pem) {
+        keystore.pemOnRead(entry, pem);
       }
     }
     return entry;
@@ -3124,15 +3132,19 @@ const stsKeysFor = realms.keyed(function (realm) {
   //
   // It lives ON the key set rather than beside it because every module that
   // signs already destructures `STS` from this file, so the eight call sites
-  // needed nothing new imported. `privateKeyPem` is KEPT and is still what the
-  // XML signer uses — `crypto.js`'s `signXml()` hands a PEM to the vendored
-  // signer (it was three xml-crypto signers when this was written) — so
+  // needed nothing new imported. `privateKeyPem` is still what the XML
+  // signer reads (made at each read since #2361, below) — `crypto.js`'s
+  // `signXml()` hands a PEM to the vendored signer (it was three xml-crypto signers when this was written) — so
   // nothing that read it before had to change.
   //
   // It is derived rather than stored: there is exactly one private key per
   // realm and this is the same one, so the two cannot drift apart.
   // ---------------------------------------------------------------------
   keys.privateKey = stsCrypto.privateKeyFrom(keys.privateKeyPem);
+  // **AND THE TEXT IS NOT KEPT (#2361, ASVS 11.7.2)**: from here
+  // `privateKeyPem` is made from that KeyObject at each read
+  // (`keystore.pemOnRead()`), so the XML signer still gets its PEM.
+  keystore.pemOnRead(keys, keys.privateKeyPem);
   keys.realm = realm.id;
   // **AND THE CERTIFICATE VIEW, WHICH THIS PATH NEEDS MOST.** The two branches
   // above build their sets through `lazyKeySet()` and `plainKeySet()` and get

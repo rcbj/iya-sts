@@ -71,6 +71,8 @@ import PortalWebAuthn = require('./web_portal_webauthn');
 import DelegatePages = require('./web_delegate');
 import PhotoPicker = require('./web_photo');
 import PemFile = require('./web_pem_file');
+import PivCertificateDialog = require('./web_piv_certificate');
+import SshCertificateDialog = require('./web_ssh_certificate');
 import WebAccounts = require('../common/web_accounts');
 import WebClipboard = require('../common/web_clipboard');
 import WebPageState = require('../common/web_page_state');
@@ -81,6 +83,8 @@ import WebAnnouncements = require('../common/web_announcements');
 // surfaces draw, read off the shell's `<html>` here as there.
 import WebSurface = require('../common/web_surface');
 import WebFooter = require('../common/web_footer');
+import WebLeaving = require('../common/web_leaving');
+import WebMask = require('../common/web_mask');
 
 type Json = any;
 
@@ -1085,6 +1089,9 @@ class PortalRuntime extends SpaClient {
       }
       this.me = me.json;
       this.applyLocale(this.me.locale);
+      // WHICH VALUES ARE DRAWN MASKED (ASVS 5.0.0 14.2.6), in this realm:
+      // the renderers ask `common/web_mask.ts`, which reads this.
+      WebMask.setPolicy(this.me.masking);
       // AN ADMINISTRATOR'S ANNOUNCEMENT (#1086): from now on, in this realm.
       this.startAnnouncements();
       // THE BROWSER'S ACCOUNTS (#561), for the account menu, and the tab's
@@ -1167,7 +1174,15 @@ class PortalRuntime extends SpaClient {
       drawn = Object.assign({}, drawn);
       const members = Object.keys(page.compose);
       for (let i = 0; i < members.length; i++) {
-        const got = await this.apiJson('GET', page.compose[members[i]]);
+        // A composed list is paged on a parameter of its own (`sshPage`).
+        // operationQuery keeps a name only when that GET declares it, so
+        // paging one tab does not move another, and a member that takes
+        // no page is asked exactly as it was.
+        const memberPath = page.compose[members[i]];
+        const memberQuery = await this.operationQuery(memberPath, query);
+        const memberQs = new URLSearchParams(memberQuery).toString();
+        const got = await this.apiJson('GET', memberPath +
+          (memberQs ? '?' + memberQs : ''));
         const body = (got && got.json) || {};
         drawn[members[i]] = got && got.status === 200
           ? (body.view || body) : { ok: false, refused: true };
@@ -1810,6 +1825,14 @@ class PortalRuntime extends SpaClient {
     // The PIV enrolment's PEM boxes (#2294): a chosen file is checked in
     // the browser and put in its box only when it is the PEM it takes.
     PemFile.wire(doc, this.t);
+    // The PIV tab's certificates (#2302) open the console's details dialog,
+    // asked through this runtime's own token.
+    PivCertificateDialog.wire(doc, function (path: string) {
+      return self.apiJson('GET', path);
+    }, this.t, String((this.env.location && this.env.location.pathname) ||
+                      '/portal/tokens-and-keys'));
+    // An SSH user certificate is not X.509. Its dialog reads the row.
+    SshCertificateDialog.wire(doc, this.t);
     // `/portal/delegate`'s search (2026-10-20): asked through this
     // runtime's own token, its answers drawn in place.
     DelegatePages.wire(doc, this.env.window || {}, function (path: string) {
@@ -1900,6 +1923,16 @@ class PortalRuntime extends SpaClient {
       return;
     }
     const self = this;
+    // THE LEAVING NOTICE (ASVS 5.0.0 3.7.3): a link to a site outside this
+    // service asks first (`common/web_leaving.ts`).
+    WebLeaving.install(this.env, function (): Json {
+      return self.t;
+    });
+    // A MASKED VALUE'S SHOW (ASVS 5.0.0 14.2.6): the person's own data, so
+    // it is shown at once and nothing is recorded.
+    WebMask.install(this.env, function (): Json {
+      return self.t;
+    });
     this.env.document.addEventListener('click', function (event: Json) {
       self.onClick(event);
     });

@@ -293,6 +293,18 @@ MEDIUM it is recorded under `STS-RISK-0039`, because whoever has the password
 could be the one enrolling. Set `neverLockOut` to `none` to put the console
 under the ordinary rules.
 
+**To refuse instead of alarming at HIGH**, turn on
+`risk.refuseProtectedHighWithoutStepUp` (off by default). An authentication
+at HIGH for one of those applications, by a person who holds no second
+factor, is then refused, recorded on the audit row as `STS-RISK-0058`. MEDIUM
+keeps the alarm, and a person who holds a factor is still asked for it. It is
+enforced where risk is: in product mode, or with `risk.enforceInDevelopment`
+on. Enrol a second factor for every administrator before you turn it on. An
+administrator it refuses can still be helped through `/admin-api` with the
+deployment's management credential, a program, which no risk rule asks. A
+realm that keeps its own `role-issuance` document must rebuild it from the
+template to get the rule.
+
 **If you are locked out anyway**, for example by an override of the policy,
 start the service with `STS_RISK_ASSESS_SIGN_INS=false`. No sign-in is
 assessed, and every authentication is then decided on roles alone.
@@ -411,8 +423,10 @@ shows one of these:
 - refused passwords for them just before (`account-failures`)
 - a level of MEDIUM or higher with none of the above
 
-It must also reach `mail.signInAlertLevel`, which is MEDIUM by default. The
-message gives the time and roughly where it came from (city and country, from
+A new country and a Tor exit are told at any level, LOW and UNSCORED
+included. The others must also reach `mail.signInAlertLevel`, which is MEDIUM
+by default. A Tor exit is "new" as every kind is: it is told at most once in
+the window below. The message gives the time and roughly where it came from (city and country, from
 the location dataset where one is loaded). It also gives the browser and
 operating system, the method, and what looked unusual. It links to **Recent
 sign-ins**, where **This wasn't me** signs every session out. Each kind is told
@@ -618,6 +632,10 @@ compressed. Several limits apply:
 | `risk.expansionMaxRatio` | 100 | A compressed file that expands more than this many times its size, past 16 MiB. Real datasets compress 5 to 20 times; a decompression bomb, a thousand. |
 | `risk.maxSkippedLinesPercent` | 10 | A file in which more than this share of its non-comment lines are not rows of the chosen format. Nothing of it is kept. |
 | (file name) | | On the console's form, a file whose extension does not fit the format chosen, after any `.gz` or `.zip` (`STS-RISK-0055`). The API's body has no name, so this is not asked of it. |
+| `risk.uploadsInProgressPerPerson` | 2 | A third upload of the same administrator while two are still in progress — from the moment the file begins until its import ends — on every node together (`STS-RISK-0059`, HTTP 429). |
+| `risk.uploadBytesInProgressPerPerson` | 4 GiB | An upload that would take that administrator's uploads in progress past this. Each counts its `Content-Length`, or `risk.uploadMaxBytes` without one. |
+| `risk.uploadsInProgressPerRealm` | 4 | The same, for everybody uploading through the realm. |
+| `risk.uploadBytesInProgressPerRealm` | 8 GiB | The same, in bytes. |
 
 The two expansion limits apply to a `.gz` or `.zip` from the watched
 directory and the loader too.
@@ -987,6 +1005,7 @@ kept in step with `common/config.js`.
 |---|---|---|---|
 | `risk.assessSignIns` | `STS_RISK_ASSESS_SIGN_INS` | `true` | Score and record every sign-in, and give the issuance policy its risk. |
 | `risk.enforceInDevelopment` | `STS_RISK_ENFORCE_IN_DEVELOPMENT` | `false` | Enforce the policy's risk decisions in development mode too. |
+| `risk.refuseProtectedHighWithoutStepUp` | `STS_RISK_REFUSE_PROTECTED_HIGH_WITHOUT_STEP_UP` | `false` | Refuse, at HIGH, an administrator of a `neverLockOut` application who holds no second factor, instead of permitting with the alarm. |
 | `risk.fingerprinting` | `STS_RISK_FINGERPRINTING` | `false` | Fingerprint the browser at the sign-in screen. Complete the privacy impact assessment first. |
 | `risk.breachCheck` | `STS_RISK_BREACH_CHECK` | `on` | Refuse a password known from a data breach (product mode). |
 | `risk.breachCheckAtSignIn` | `STS_RISK_BREACH_CHECK_AT_SIGN_IN` | `true` | Also ask for a breached password to be changed at sign-in. |

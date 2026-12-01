@@ -5804,6 +5804,51 @@ class OAuth2Server {
     if (allowedScope !== asked) {
       opts.scope = allowedScope;
     }
+    // A DELEGATED PERMISSION WITHDRAWN SINCE THE GRANT (ASVS 5.0.0 8.3.2,
+    // #2372's review). The scope policy just above re-judges an allowed
+    // scope at every refresh; a delegated permission was judged only when
+    // asked for, so a refresh token issued before the withdrawal — one the
+    // revocation could not find, such as a token minted before #2372 and
+    // filed under no `cs:` row — went on minting access tokens carrying it.
+    // RFC 6749 section 6 lets the server issue a narrower scope than the
+    // grant's; the permission is taken off the access token AND the rotated
+    // refresh token's grant, and the `scope` member reports what was issued.
+    // Where delegated permissions are not enforced nothing is refused, so
+    // nothing changes there. A permission removed from its RESOURCE no
+    // longer names a permission at all and is not seen here; the
+    // revocation finds the tokens filed under it.
+    if (opts.grant === 'refresh_token' && String(opts.scope || '')) {
+      const withdrawn = self.refusedPermissions(opts.scope, opts.client_id,
+                                                'refresh_token').refused;
+      if (withdrawn.length) {
+        const keep = function (value: Json): string {
+          return String(value || '').split(/\s+/).filter(function (one) {
+            return !!one && withdrawn.indexOf(one) < 0;
+          }).join(' ');
+        };
+        opts.scope = keep(opts.scope);
+        // NARROWED TO NOTHING IS A REFUSAL (#88 decision 2, as the role
+        // narrowing below): an empty scope would leave `scope` out of the
+        // response, which RFC 6749 section 5.1 reads as "what you asked
+        // for", so the client would never learn it got nothing.
+        if (!opts.scope) {
+          log.debug("Leaving OAuth2Server.tokenSet(). Every scope of the " +
+                    "refresh was a withdrawn delegated permission.");
+          throw new AccessTokenRefused(log, errorCodes.mark(
+            { error: 'invalid_scope',
+              description: 'The client is no longer granted the delegated ' +
+                           'permission(s) ' + withdrawn.join(', ') + ', ' +
+                           'which were all this grant carried.' },
+            'STS-OAUTH-1027'));
+        }
+        if (Object.prototype.hasOwnProperty.call(opts, 'grantScope')) {
+          opts.grantScope = keep(opts.grantScope);
+        }
+        log.info('oauth2: a refresh for "' + String(opts.client_id || '') +
+                 '" was narrowed: ' + withdrawn.join(', ') + ' is no longer ' +
+                 'a delegated permission of the client.');
+      }
+    }
     // `bound_key` IS NOT GRANTED WHILE KEY BINDING IS OFF (#315), whatever
     // the grant. The authorization endpoint drops it from the request
     // (vetAuthorizationRequest()); this is the backstop for every other door
@@ -7939,25 +7984,25 @@ class OAuth2Server {
   // on while something is running.
   // ---------------------------------------------------------------------------
   /**
-   * Refuses a request for a delegated permission the client does not hold,
-   * where the setting requires one. A grant already issued is not re-judged.
+   * The delegated permissions in a scope the client does not hold, where the
+   * setting requires one: the decision `permissionRefusal()` words, and the
+   * refresh grant's narrowing (ASVS 5.0.0 8.3.2) acts on.
    *
-   * @param scope - the requested scope
+   * @param scope - the scope
    * @param clientId - the client
-   * @param grantType - the token request's grant_type, where there is one;
-   *   an RFC 8693 exchange's delegated permissions are decided at the
-   *   exchange stage, which drops rather than refuses (#549)
-   * @returns '' to allow, or the refusal's description
+   * @param grantType - the token request's grant_type, where there is one
+   * @returns `{ found, refused }`: the permissions named, and the scope
+   *   values refused
    */
-  permissionRefusal(scope: Json, clientId: Json, grantType?: Json): Json {
+  refusedPermissions(scope: Json, clientId: Json, grantType?: Json): Json {
     const { log, config, gate, mode, scopeVerdicts } = this.deps;
     const self = this;
-    log.debug("Entering OAuth2Server.permissionRefusal().");
+    log.debug("Entering OAuth2Server.refusedPermissions().");
     const found = self.audienceScopes(scope, clientId);
     if (!found.permissions.length) {
-      log.debug("Leaving OAuth2Server.permissionRefusal(). No permission " +
-                "asked for.");
-      return '';
+      log.debug("Leaving OAuth2Server.refusedPermissions(). No permission " +
+                "named.");
+      return { found: found, refused: [] };
     }
     // THE FACTS, AND THE POLICY DECIDES (#305, part D of #88): each
     // delegated permission asked for, and whether the client holds it; the
@@ -7988,6 +8033,30 @@ class OAuth2Server {
     }).map(function (one: Json): string {
       return String(one.scope);
     });
+    log.debug("Leaving OAuth2Server.refusedPermissions(). " +
+              refused.length + " refused.");
+    return { found: found, refused: refused };
+  }
+
+  /**
+   * Refuses a request for a delegated permission the client does not hold,
+   * where the setting requires one. A grant already issued is not re-judged
+   * here: the refresh grant narrows it in `tokenSet()` instead.
+   *
+   * @param scope - the requested scope
+   * @param clientId - the client
+   * @param grantType - the token request's grant_type, where there is one;
+   *   an RFC 8693 exchange's delegated permissions are decided at the
+   *   exchange stage, which drops rather than refuses (#549)
+   * @returns '' to allow, or the refusal's description
+   */
+  permissionRefusal(scope: Json, clientId: Json, grantType?: Json): Json {
+    const { log, mode } = this.deps;
+    const self = this;
+    log.debug("Entering OAuth2Server.permissionRefusal().");
+    const decided = self.refusedPermissions(scope, clientId, grantType);
+    const found = decided.found;
+    const refused = decided.refused;
     if (!refused.length) {
       log.debug("Leaving OAuth2Server.permissionRefusal(). Nothing refused.");
       return '';
@@ -10358,6 +10427,8 @@ class OAuth2Server {
       '<div>' + t.html('oauthPages.formPost.scriptNote') +
       '</div></div><script ' +
       'src="/oauth2/autopost.js"></script></body></html>';
+    // ASVS 3.7.3: form_post auto-submits because the response mode
+    // says so. The error page is the one that waits for a click.
     // The same shape of exception the WebAuthn and WS-Federation pages take,
     // and no wider: a named resource, never 'unsafe-inline'. Through the
     // builder, so the framing clauses survive any future edit to this line.
@@ -10865,6 +10936,10 @@ class OAuth2Server {
     const usp = new URLSearchParams();
     Object.keys(fields).forEach(function (k) { usp.set(k, fields[k]); });
     const sep = fragment ? '#' : (redirectUri.indexOf('?') >= 0 ? '&' : '?');
+    // ASVS 3.7.3: RFC 6749 section 4.1.2 and form_post require this
+    // hop now. The error page already waits
+    // (oauth2.errorPageAutoRedirectS is 0). A click-wait
+    // interstitial here would not be the response.
     res.redirect(302, redirectUri + sep + usp.toString());
     log.debug("Leaving OAuth2Server.redirectBack().");
   }
@@ -11742,37 +11817,6 @@ class OAuth2Server {
             : ''));
       }
     }
-    // AND THE MODES THIS CLIENT MAY ASK FOR (#2247, ASVS 5.0.0 10.4.12): an
-    // administrator's `oauthResponseMode` list, beside the server's above.
-    // The mode judged is the one the request names or, when it names none,
-    // its response type's default (Multiple Response Type Encoding Practices
-    // section 2.1 and 5: query for `code` and `none`, fragment otherwise), so
-    // a client listed for `form_post` alone cannot be answered in a query
-    // string by leaving the parameter out. No list is no restriction, which
-    // is every client until somebody writes one.
-    const allowedModes = applications.allowedResponseModesOf(q.client_id);
-    if (allowedModes) {
-      const askedTypes = String(q.response_type || '').split(/\s+/)
-        .filter(Boolean);
-      const effectiveMode = String(q.response_mode || '') ||
-        (askedTypes.every(function (t: string): boolean {
-          return t === 'code' || t === 'none';
-        }) ? 'query' : 'fragment');
-      if (allowedModes.indexOf(effectiveMode) < 0) {
-        log.debug("Leaving OAuth2Server.vetAuthorizationRequest(). " +
-                  "response_mode " + effectiveMode + " is not one client " +
-                  q.client_id + " may use.");
-        return redirectable('STS-OAUTH-1016', 'unauthorized_client',
-          'Client "' + q.client_id + '" may use response_mode ' +
-          JSON.stringify(allowedModes) + ' (oauthResponseMode), and this ' +
-          'request ' + (q.response_mode
-            ? 'asks for "' + effectiveMode + '"'
-            : 'names none, so it would be answered in "' + effectiveMode +
-              '", the default for response_type "' + q.response_type + '"') +
-          '. Ask for one of the modes listed.');
-      }
-    }
-
     // MULTIPLE RESPONSE TYPE ENCODING PRACTICES section 2.1 (#125): a
     // response type that returns a token or an ID Token "MUST NOT use the
     // query encoding" — so an explicit `response_mode=query` for one is
@@ -12083,6 +12127,57 @@ class OAuth2Server {
         RegisteredTargets.describe(unregisteredResources));
       out.verifiedRedirect = verifiedRedirect;
       return out;
+    }
+    // AND THE MODES THIS CLIENT MAY ASK FOR (#2247, ASVS 5.0.0 10.4.12): its
+    // `oauthResponseMode` list, beside the server's `response_modes_supported`
+    // (checked further up). ASKED LAST, below every other refusal of this
+    // function, so a request any earlier check refuses keeps exactly the
+    // answer it had before the list existed — a hybrid client asking
+    // `response_mode=query` is still STS-OAUTH-0607's invalid_request (the
+    // FAPI 1.0 Advanced ensure-response-mode-query module was certified
+    // with that), and an undeclared response type is still STS-OAUTH-0597.
+    // Only a request every other check let through can meet this one.
+    // The mode judged is the one the request names or, when it names none,
+    // its response type's default (Multiple Response Type Encoding Practices
+    // section 2.1 and 5: query for `code` and `none`, fragment otherwise), so
+    // a client listed for `form_post` alone cannot be answered in a query
+    // string by leaving the parameter out.
+    //
+    // AN EMPTY LIST IS DERIVED AT REQUEST TIME IN PRODUCT (rcbj's decision on
+    // 10.4.12, 2026-11-30): a client that lists no mode — every client stored
+    // before the derivation existed — is held to what responseModesFor()
+    // would have written for it, from its declared response types (RFC
+    // 7591's `code` where it declares none; applications.js's
+    // derivedResponseModesOf()). Nothing stored changes. Development, and a
+    // realm with `oauth2.emptyResponseModesMeanAny` on, keep "empty means
+    // any" (mode.derivesEmptyResponseModes()). Same place, same refusal.
+    const storedModes = applications.allowedResponseModesOf(q.client_id);
+    const allowedModes = storedModes ||
+      (mode.derivesEmptyResponseModes()
+        ? applications.derivedResponseModesOf(q.client_id) : null);
+    if (allowedModes) {
+      const askedTypes = String(q.response_type || '').split(/\s+/)
+        .filter(Boolean);
+      const effectiveMode = String(q.response_mode || '') ||
+        (askedTypes.every(function (t: string): boolean {
+          return t === 'code' || t === 'none';
+        }) ? 'query' : 'fragment');
+      if (allowedModes.indexOf(effectiveMode) < 0) {
+        log.debug("Leaving OAuth2Server.vetAuthorizationRequest(). " +
+                  "response_mode " + effectiveMode + " is not one client " +
+                  q.client_id + " may use.");
+        return redirectable('STS-OAUTH-1016', 'unauthorized_client',
+          'Client "' + q.client_id + '" may use response_mode ' +
+          JSON.stringify(allowedModes) + (storedModes
+            ? ' (oauthResponseMode)'
+            : ' (derived from its response types; oauthResponseMode lists ' +
+              'none)') + ', and this ' +
+          'request ' + (q.response_mode
+            ? 'asks for "' + effectiveMode + '"'
+            : 'names none, so it would be answered in "' + effectiveMode +
+              '", the default for response_type "' + q.response_type + '"') +
+          '. Ask for one of the modes listed.');
+      }
     }
     log.debug("Leaving OAuth2Server.vetAuthorizationRequest(). Vetted.");
     return { ok: true, q: q, types: types, registeredClient: registeredClient,
@@ -13968,6 +14063,8 @@ class OAuth2Server {
                 " notified.");
       return;
     }
+    // ASVS 3.7.3: RP-Initiated Logout requires this 302 now. The
+    // front-channel page already waits for its own control.
     if (returnTo) {
       log.debug("Leaving OAuth2Server.logoutFinish(). Returning.");
       return res.redirect(302, returnTo);
@@ -17989,6 +18086,15 @@ class OAuth2Server {
         // Superseded, not ended: its successor carries the grant on (#239).
         stats.revoke(claims.jti, 'RFC 9700 section 2.2.2: rotated on use',
                      { superseded: true }, claims.exp);
+      }
+      // A REFRESH IS THE PERSON STILL USING THE GRANT (ASVS 5.0.0 14.2.7):
+      // an offline_access client signs in once and refreshes for months, so
+      // the dormant account list counts it as activity, at most a write a
+      // person a day (`common/account_review.ts`). A client's own grant
+      // names no person and is not counted.
+      if (claims.username) {
+        stats.noteActivityForReview(String(claims.username),
+                                    String(claims.sub || ''));
       }
       log.debug("Leaving OAuth2Server.tokenGrant().");
       return respond(refreshed);
@@ -23490,7 +23596,9 @@ class OAuth2Server {
         'be "' + record.client_id + '".');
     }
     if (metadata.client_secret !== undefined &&
-        String(metadata.client_secret) !== String(record.client_secret || '')) {
+        // ASVS 5.0.0 11.2.4: a secret is compared in constant time.
+        !stsCrypto.constantTimeEquals(String(metadata.client_secret),
+                                      String(record.client_secret || ''))) {
       log.debug("Leaving the client update endpoint. The client_secret does " +
                 "not match.");
       errorCodes.mark(res, 'STS-OAUTH-0595');

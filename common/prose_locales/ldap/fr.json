@@ -560,8 +560,8 @@
     "text": "Les valeurs de response_type que ce client peut demander — les response_types de RFC 7591 section 2, issus d’un enregistrement ou écrits par un administrateur, chaque valeur étant un type de réponse (\"code\", \"code id_token\"). Le point de terminaison d’autorisation refuse tout autre type (unauthorized_client), dans tous les modes ; une liste vide ne restreint rien. Ce que le client a effectivement demandé figure dans oauthResponseTypeObserved."
   },
   "applications.schema.attributes.oauthResponseMode.what": {
-    "en": "da78c92ade8f3875",
-    "text": "Les valeurs de response_mode que ce client peut demander — query, fragment, form_post et les jwt, query.jwt, fragment.jwt et form_post.jwt de JARM — écrites par un administrateur. Le point de terminaison d’autorisation refuse toute autre valeur (unauthorized_client), et une requête qui n’en nomme aucune est tenue au mode par défaut de son type de réponse (query pour code, fragment pour les autres), dans tous les modes ; une liste vide ne restreint rien au-delà de response_modes_supported du serveur. Aucun membre RFC 7591 ne le porte, donc un enregistrement ne l’écrit pas."
+    "en": "2fd53ea6eede875c",
+    "text": "Les valeurs de response_mode que ce client peut demander — query, fragment, form_post et les jwt, query.jwt, fragment.jwt et form_post.jwt de JARM. Un client enregistré, pré-installé ou créé avec des types de réponse reçoit les modes dont ils ont besoin : leur mode par défaut (query pour code et none, fragment pour les autres), form_post, et le mode JARM de chacun avec jwt ; un administrateur peut modifier la liste. Le point de terminaison d'autorisation refuse tout autre (unauthorized_client), et une requête qui n'en nomme aucun est tenue au mode par défaut de son type de réponse, dans tous les modes ; une liste vide, que conserve tout client stocké avant cette dérivation, est limitée en mode production aux modes que dérivent ses types de réponse (code s’il n’en déclare aucun) sauf si oauth2.emptyResponseModesMeanAny est activé, et sinon ne restreint rien au-delà du response_modes_supported du serveur."
   },
   "applications.schema.attributes.oauthAllowedTokenResponseTypes.what": {
     "en": "6cd0b6407f668091",
@@ -2047,6 +2047,14 @@
     "en": "665602e5460193b1",
     "text": "Le rôle (par son nom dans ou=roles) qui POSSÈDE cette politique comme politique d’éligibilité (#1072) : le PDP la décide seule, pour une personne, afin de dire si ce rôle dynamique sélectionnable peut lui être proposé à la connexion. Une telle politique n’est jamais la racine, n’est jamais atteinte par un PolicyIdReference depuis la racine et n’est jamais envoyée à un PEP distant."
   },
+  "xacmlPolicies.schema.attributes.xacmlRevision.what": {
+    "en": "572f9b0c6b06c3f3",
+    "text": "La révision du dépôt à laquelle cette politique a changé pour la dernière fois (#2352) : un entier positif que ce service attribue à partir du compteur monotone de politiques du domaine chaque fois que le document de l'entrée, son indicateur d'activation ou de racine, ou son propriétaire (application, route ou rôle) change, par n'importe quelle porte ; la description et la marque d'orphelin ne changent aucune décision et ne sont pas des modifications. Jamais écrite par un auteur ; un ldapmodify de celle-ci est écrasé à la réconciliation suivante. Un PEP distant conserve la révision la plus élevée de chaque document qu'il détient."
+  },
+  "xacmlPolicies.schema.attributes.xacmlRevisionDigest.what": {
+    "en": "ee8229c67e473b83",
+    "text": "Le condensé de ce pour quoi xacmlRevision a été attribuée (#2352) : le nom, le document, les indicateurs d'activation et de racine et le propriétaire (application, route, rôle), pas la description ni la marque d'orphelin. Une modification qui laisse ce condensé derrière elle — un ldapmodify, une restauration LDIF, une écriture par le magasin — reçoit une nouvelle révision à la réconciliation suivante."
+  },
   "xacmlPeps.schema.objectClasses.xacmlPep.what": {
     "en": "2b063c0577e29981",
     "text": "Un Policy Enforcement Point distant qui s’est enregistré auprès de ce Policy Decision Point. LA LIGNE EST UN ENREGISTREMENT ET NON UNE PERMISSION — un PEP qui ne s’enregistre jamais peut tout de même récupérer le référentiel et appliquer les décisions. Ce qu’une ligne apporte, c’est une place sur la console et une adresse pour la notification de changement."
@@ -2098,6 +2106,10 @@
   "xacmlPeps.schema.attributes.xacmlPepPolicyCount.what": {
     "en": "f985e1174e1c1b66",
     "text": "Le nombre de politiques que le PEP dit avoir chargées lors de cette récupération. Un nombre qui diffère de celui de ce référentiel est la signature d’un PEP qui a récupéré avec succès puis refusé un document."
+  },
+  "xacmlPeps.schema.attributes.xacmlPepPolicyRevision.what": {
+    "en": "873fd3d6df6b9526",
+    "text": "La révision du dépôt de politiques que le PEP a déclaré détenir en dernier (#2352), d'après la révision de l'ensemble qu'il a installé. Facultative : un PEP qui n'en déclare jamais est à jour par son seul jeton de synchronisation ; un PEP qui en déclare une n'est à jour que tant qu'elle est aussi égale à la révision du dépôt."
   },
   "xacmlPeps.schema.attributes.xacmlPepDecisions.what": {
     "en": "ca35f28698ce6c91",

@@ -594,8 +594,12 @@ class ProcessMemory {
 
   /**
    * Replaces the front process with itself started with the heap flag, when
-   * a limit is due and not yet in force. Called by `server.js` before it
-   * loads the service; does not return when it re-executes.
+   * a limit is due and not yet in force — and, since ASVS 11.7.2
+   * (2026-11-30), with OpenSSL's secure heap (`--secure-heap`) and with
+   * RLIMIT_CORE 0 (through `/bin/sh -c 'ulimit -c 0 && exec …'`), each when
+   * it is due; `memory_protection.ts` decides those two. Called by
+   * `server.js` before it loads the service; does not return when it
+   * re-executes.
    *
    * @returns what was done: `{ reexec: false, why }`
    */
@@ -606,46 +610,84 @@ class ProcessMemory {
       log.info('process_memory: the front process runs with a heap limit ' +
                'of ' + ProcessMemory.heapLimitMb() + ' MiB (' +
                budget.source + '); every request worker is given ' +
-               budget.mb + ' MiB.');
+               (budget.mb ? budget.mb + ' MiB.' : 'none.'));
       log.debug("Leaving ProcessMemory.reexecWithHeapLimit(). Done already.");
       return { reexec: false, why: 'already re-executed' };
     }
-    if (budget.off || !budget.mb || budget.source.indexOf(FLAG) === 0) {
+    const heapDue = !(budget.off || !budget.mb ||
+                      budget.source.indexOf(FLAG) === 0);
+    // THE SECURE HEAP AND THE CORE LIMIT RIDE ON THE SAME RESTART: one
+    // re-exec, whichever of the three is due, and none when none is.
+    const memory = ProcessMemory.memoryProtection();
+    const secureArgs = memory ? memory.heapArgs() : [];
+    const coreDue = memory ? memory.coreLimitDue() : false;
+    if (!heapDue) {
       log.info('process_memory: no heap limit is set by this service: ' +
                (budget.mb ? budget.source + ', ' + budget.mb + ' MiB'
                           : budget.source) + '.');
+    }
+    if (!heapDue && !secureArgs.length && !coreDue) {
       log.debug("Leaving ProcessMemory.reexecWithHeapLimit(). Not needed.");
       return { reexec: false, why: budget.off ? 'off'
         : (budget.mb ? 'set by the operator' : 'no limit') };
     }
+    const what = (heapDue ? 'a heap limit of ' + budget.mb + ' MiB (' +
+                            budget.source + ')' : '') +
+      (secureArgs.length ? (heapDue ? ', ' : '') + 'OpenSSL\'s secure heap'
+                         : '') +
+      (coreDue ? ((heapDue || secureArgs.length) ? ', ' : '') +
+                 'core dumps off' : '');
     const execve = (process as any).execve;
     if (typeof execve !== 'function') {
-      log.warn(errorCodes.tag('STS-WORKER-0048') + 'process_memory: a heap ' +
-               'limit of ' + budget.mb + ' MiB is due (' + budget.source +
-               ') and this node (' + process.version + ') has no ' +
+      log.warn(errorCodes.tag('STS-WORKER-0048') + 'process_memory: ' + what +
+               ' is due and this node (' + process.version + ') has no ' +
                'process.execve() to restart itself with it, so the front ' +
-               'process runs without one. The request workers still get it.');
+               'process runs without it. The request workers still get a ' +
+               'heap limit.');
       log.debug("Leaving ProcessMemory.reexecWithHeapLimit(). No execve.");
       return { reexec: false, why: 'no process.execve' };
     }
     const env = Object.assign({}, process.env);
     env[REEXEC_MARKER] = '1';
     env[BUDGET_ENV] = JSON.stringify(budget);
-    const args = [process.execPath, FLAG + '=' + budget.mb]
-      .concat(budget.youngMb ? [SEMI_FLAG + '=' + SEMI_MB] : [],
-              process.execArgv, process.argv.slice(1));
-    log.info('process_memory: restarting the front process with ' + FLAG +
-             '=' + budget.mb + ' (' + budget.source + ').');
+    const args = [process.execPath]
+      .concat(heapDue ? [FLAG + '=' + budget.mb] : [],
+              heapDue && budget.youngMb ? [SEMI_FLAG + '=' + SEMI_MB] : [],
+              secureArgs, process.execArgv, process.argv.slice(1));
+    const target = coreDue && memory ? memory.throughCoreLimit(args)
+                                     : { file: process.execPath, args: args };
+    log.info('process_memory: restarting the front process with ' + what +
+             '.');
     try {
-      execve.call(process, process.execPath, args, env);
+      execve.call(process, target.file, target.args, env);
     } catch (e) {
       log.warn(errorCodes.tag('STS-WORKER-0048') + 'process_memory: the ' +
-               'front process could not restart itself with a heap limit of ' +
-               budget.mb + ' MiB (' + ((e && e.message) || e) + '), so it ' +
-               'runs without one. The request workers still get it.');
+               'front process could not restart itself with ' + what + ' (' +
+               ((e && e.message) || e) + '), so it runs without it. The ' +
+               'request workers still get a heap limit.');
     }
     log.debug("Leaving ProcessMemory.reexecWithHeapLimit(). Not replaced.");
     return { reexec: false, why: 'process.execve failed' };
+  }
+
+  /**
+   * `memory_protection.ts`, or null where it will not load: the re-exec must
+   * never be the thing that stops a start.
+   *
+   * @returns the class, or null
+   */
+  static memoryProtection(): any {
+    log.debug("Entering ProcessMemory.memoryProtection().");
+    try {
+      const found = require('./memory_protection');
+      log.debug("Leaving ProcessMemory.memoryProtection().");
+      return found;
+    } catch (e) {
+      log.debug("Caught in ProcessMemory.memoryProtection(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving ProcessMemory.memoryProtection(). None.");
+      return null;
+    }
   }
 
 

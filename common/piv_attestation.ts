@@ -339,18 +339,16 @@ class PivAttestation {
       return this.refuse('STS-PIV-0004', 'The PIV attestation\'s slot ' +
                          'certificate is not a certificate.');
     }
-    let requestJwk: Json = null;
-    try {
-      requestJwk = c.publicKeyOf(String(s.publicKeyPem || ''))
-        .export({ format: 'jwk' });
-    } catch (e) {
-      log.debug("Caught in PivAttestation.verify(): " +
-                ((e && e.message) || e));
-      requestJwk = null;
-    }
-    if (!requestJwk || !slot.publicKeyJwk ||
-        PivAttestation.thumbprint(requestJwk) !==
-          PivAttestation.thumbprint(slot.publicKeyJwk)) {
+    // The slot certificate's key and the request's key are the same
+    // SubjectPublicKeyInfo, compared as those bytes. A JWK thumbprint is
+    // the wrong comparison: node cannot export an ML-DSA or SLH-DSA key,
+    // and a thumbprint helper that catches that and returns '' would
+    // treat two different unreadable keys as the same one (#2318).
+    const requestSpki = c.spkiFromPublicKeyPem(String(s.publicKeyPem || ''));
+    const slotSpki = statement.slotDer
+      ? p.spkiOf({ der: statement.slotDer }) : null;
+    if (!requestSpki || !slotSpki ||
+        !c.bytesEqualConstantTime(requestSpki, slotSpki)) {
       log.debug("Leaving PivAttestation.verify(). Another key.");
       return this.refuse('STS-PIV-0005', 'The PIV attestation certifies a ' +
         'different public key from the one in the request, so it says ' +
@@ -445,20 +443,6 @@ class PivAttestation {
     log.debug("Leaving PivAttestation.verify(). Verified, serial " +
               out.serial + ".");
     return { ok: true, facts: out };
-  }
-
-  // A key's RFC 7638 thumbprint, or '' for one that cannot be read.
-  private static thumbprint(jwk: Json): string {
-    helpers.log.debug("Entering PivAttestation.thumbprint().");
-    try {
-      helpers.log.debug("Leaving PivAttestation.thumbprint().");
-      return stsCrypto.jwkThumbprint(jwk);
-    } catch (e) {
-      helpers.log.debug("Caught in PivAttestation.thumbprint(): " +
-                        ((e && e.message) || e));
-      helpers.log.debug("Leaving PivAttestation.thumbprint(). Unreadable.");
-      return '';
-    }
   }
 
   /**

@@ -423,6 +423,685 @@ function maxPerHolder(kind, purpose) {
   return Number(config.value(p.settings[k]));
 }
 
+// ---------------------------------------------------------------------------
+// WHAT A HOLDER HOLDS, AS AN INDEX (ASVS 5.0.0 5.2.4, rcbj's decision on
+// #2373). The cap counted the holder's VALID certificates, read by walking
+// every certificate the realm's Issuing CA had minted. Two things were wrong
+// with that: a revoked certificate is kept in the register until it expires,
+// so revoking and issuing again grew what a holder held past the cap for as
+// long as the revoked ones lived; and the walk's cost grew with the realm.
+//
+// So the cap counts EVERY UNEXPIRED certificate a holder has been issued,
+// revoked included, and reads it from `holderIndex`: one row per holder and
+// purpose, `{ serials: { <serial>: <notAfter ms> } }`, keyed by the person's
+// `urn:uuid:` subject (by the slot's name for a record written before
+// subjects were recorded, and for an application). A row holds at most what
+// its holder may (plus what an over-cap holder held before this rule: they
+// keep it, and are refused only the next one), so reading it is a constant
+// cost; expired serials are dropped whenever a row is written.
+//
+// THE INDEX IS FILLED ONCE PER REALM AND PURPOSE from the register
+// (`backfill()`), OFF THE REQUEST PATH (#2373's review): the first issuance
+// that finds no marker starts the walk, in slices that give the event loop
+// its turn, and does not wait for it. **No issuance walks the register
+// (#2373's follow-up)**: a register of at most `BACKFILL_SLICE` records is
+// filled at once, a bounded read, and past that the issuance is REFUSED,
+// STS-PKI-0324 (503), until the walk lands — a count from a walk per
+// issuance was a cost growing with the whole realm. A marker row says the
+// walk was made; two processes making it at once write the same rows.
+// **In a service of several cells a cell files only the people whose
+// entries it holds** — the index is a cell's store — and every application
+// (an application is the whole service's). **A certificate replaced in the
+// act that issued its successor is skipped by the walk**: its revocation
+// entry's note says so (`REPLACED_NOTE`), the register's record being
+// `pki.js`'s, so a walk made again (a marker lost to a restore or a cell
+// move) does not count it again.
+//
+// ONE ISSUANCE PER HOLDER AT A TIME, ACROSS EVERY NODE: `holder_lock.js`,
+// the lock every capped door takes (its header argues the release after the
+// MINTED commit, which this index is). A second issuance for the same
+// holder while one is running is refused, STS-PKI-0317 (HTTP 429); a store
+// that cannot be asked refuses too (STS-PKI-0318).
+//
+// A ROTATION IS EXEMPT (rcbj's decision on #2373): an issuance that names,
+// in `replaces`, valid certificates of the same holder and purpose counts
+// as if they were gone, and revokes them after the new one is noted, under
+// the same lock; each one revoked leaves the index, so it stops counting at
+// once. A serial that is not a valid certificate of the holder's refuses
+// the issuance before anything is made (STS-PKI-0320). One whose revocation
+// fails keeps counting (`notReplaced`). A certificate revoked on its own
+// counts until it expires.
+//
+// A CERTIFICATE MADE AND NOT NOTED: the row carries `pending` (the instant)
+// while a certification is in flight; an issuance that finds one older than
+// the lock's life revokes what the register says was issued to the holder
+// since and the index does not hold (STS-PKI-0322), and one whose lock ran
+// out before the note revokes what it made (STS-PKI-0319).
+//
+// A REVOCATION THIS MODULE OWES IS WRITTEN DOWN BEFORE IT IS MADE (#2373's
+// follow-up), in `tls_client_certificates.owed` (cell tier): the replaced
+// certificates of a rotation, in the same turn as the new certificate's
+// note, so a process that stops between the two leaves them owed rather
+// than valid; a certificate made after its holder's lock ran out, or by an
+// issuance that stopped, whose revocation failed; and the in-flight mark
+// itself. The cluster job `pki.tls-owed-revocations` makes each one with
+// nobody acting (`drainOwed()`), and a revocation that fails is logged,
+// STS-PKI-0325, and stays owed.
+// ---------------------------------------------------------------------------
+const holderIndex = realms.map({ persist: 'tls_client_certificates.held' });
+const BACKFILLED = '\u0000backfilled|';
+const BACKFILL_SLICE = 200;
+const backfillsRunning = {};
+const holderLockModule = require('./holder_lock');
+
+// The index's work is done in the realm the certificate belongs to.
+function inScope(scope, fn) {
+  log.debug("Entering inScope().");
+  const realm = realms.get(scope);
+  log.debug("Leaving inScope().");
+  return realm ? realms.run(realm, fn) : fn();
+}
+
+function holderRowKey(purposeId, kind, id) {
+  log.debug("Entering holderRowKey().");
+  log.debug("Leaving holderRowKey().");
+  return String(purposeId) + '|' + String(kind) + '|' + String(id);
+}
+
+// A row's serials still unexpired at `now`, as a fresh object.
+function liveSerials(row, now) {
+  log.debug("Entering liveSerials().");
+  const out = {};
+  const held = (row && row.serials) || {};
+  Object.keys(held).forEach(function (serial) {
+    if (Number(held[serial]) > now) {
+      out[serial] = Number(held[serial]);
+    }
+  });
+  log.debug("Leaving liveSerials().");
+  return out;
+}
+
+// ONE HOLDER'S ROW, PRUNED (#2373's follow-up): a serial whose expiry has
+// passed leaves the row, and its record leaves the register where the row
+// knows its slot (RFC 5280 section 3.3 lets a list forget an expired
+// certificate). The work is one holder's, so it is bounded by what that
+// holder may hold; this replaced a walk of the whole register on every
+// issuance. A row filled before slots were kept drops the serial and leaves
+// the record.
+function prunedRow(scope, purposeId, row, now) {
+  log.debug("Entering prunedRow().");
+  const held = (row && row.serials) || {};
+  const known = (row && row.slots) || {};
+  const serials = {};
+  const slots = {};
+  Object.keys(held).forEach(function (serial) {
+    if (Number(held[serial]) > now) {
+      serials[serial] = Number(held[serial]);
+      if (known[serial]) {
+        slots[serial] = String(known[serial]);
+      }
+    } else if (known[serial]) {
+      // ONLY THE RECORD THE ROW MEANS (#2382's follow-up): the slot's
+      // record is forgotten when it carries this serial, as
+      // `makeOwedRevocation()` checks before it revokes through a slot.
+      const useCase = PURPOSES[purposeId].useCase;
+      const record = registerRecordsOf(scope)[useCase + ':' +
+                                              String(known[serial])];
+      try {
+        if (record && record.serialHex &&
+            revocation().normalSerial(record.serialHex) ===
+            revocation().normalSerial(serial)) {
+          pki.forgetCertificate(scope, useCase, String(known[serial]));
+        }
+      } catch (e) {
+        log.debug("Caught in prunedRow(): " + ((e && e.message) || e));
+      }
+    }
+  });
+  log.debug("Leaving prunedRow().");
+  return Object.assign({}, row || {}, { serials: serials, slots: slots });
+}
+
+// Prunes the holder's rows that hold an expired serial (above).
+function pruneHolder(scope, purposeId, kind, username) {
+  log.debug("Entering pruneHolder().");
+  const now = Date.now();
+  inScope(scope, function () {
+    holderKeysOf(scope, purposeId, kind, username).forEach(function (rowKey) {
+      const row = holderIndex.get(rowKey);
+      const held = (row && row.serials) || {};
+      if (Object.keys(held).some(function (serial) {
+        return !(Number(held[serial]) > now);
+      })) {
+        holderIndex.set(rowKey, prunedRow(scope, purposeId, row, now));
+      }
+    });
+  });
+  log.debug("Leaving pruneHolder().");
+}
+
+// One certificate written into its holder's row, with the slot its register
+// record is under; expired ones pruned.
+function noteHeldCertificate(scope, purposeId, kind, key, serialHex,
+                             notAfter, slot) {
+  log.debug("Entering noteHeldCertificate().");
+  const until = new Date(notAfter).getTime();
+  if (!key || !serialHex || !(until > Date.now())) {
+    log.debug("Leaving noteHeldCertificate(). Nothing to note.");
+    return;
+  }
+  inScope(scope, function () {
+    const rowKey = holderRowKey(purposeId, kind, key);
+    const row = prunedRow(scope, purposeId, holderIndex.get(rowKey),
+                          Date.now());
+    row.serials[String(serialHex)] = until;
+    if (slot) {
+      row.slots[String(serialHex)] = String(slot);
+    }
+    holderIndex.set(rowKey, row);
+  });
+  log.debug("Leaving noteHeldCertificate().");
+}
+
+// The holder's live serials with the slots the rows know, by normalised
+// serial: what a rotation's `replaces` is checked against.
+function heldSlotsOf(scope, purposeId, kind, username) {
+  log.debug("Entering heldSlotsOf().");
+  const now = Date.now();
+  const out = {};
+  inScope(scope, function () {
+    holderKeysOf(scope, purposeId, kind, username).forEach(function (rowKey) {
+      const row = holderIndex.get(rowKey) || {};
+      const held = row.serials || {};
+      Object.keys(held).forEach(function (serial) {
+        if (Number(held[serial]) > now) {
+          out[revocation().normalSerial(serial)] = {
+            serialHex: serial, slot: String((row.slots || {})[serial] || '') };
+        }
+      });
+    });
+  });
+  log.debug("Leaving heldSlotsOf().");
+  return out;
+}
+
+// Whether a person's entry is in THIS cell's directory: a cell files only
+// its own people (the header). One process, or one cell: everybody is.
+function homedHere(scope, kind, id) {
+  log.debug("Entering homedHere().");
+  if (kind !== 'person') {
+    log.debug("Leaving homedHere(). An application.");
+    return true;
+  }
+  let multi = false;
+  try {
+    multi = !!require('./cells').isMulti();
+  } catch (e) {
+    log.debug("Caught in homedHere(): " + ((e && e.message) || e));
+    multi = false;
+  }
+  if (!multi) {
+    log.debug("Leaving homedHere(). One cell.");
+    return true;
+  }
+  const here = inScope(scope, function () {
+    const name = /^urn:uuid:/i.test(String(id))
+      ? String(require('./helpers').nameForSubject(String(id)) || '')
+      : String(id);
+    return !!name && require('./person_assertions').entryExists(name);
+  });
+  log.debug("Leaving homedHere(). " + here);
+  return here;
+}
+
+// THE NOTE A REPLACED CERTIFICATE'S REVOCATION CARRIES: the mark the walk
+// skips by (above).
+const REPLACED_NOTE = 'replaced in the act that issued serial ';
+
+// The serials on the use case's revocation list that a rotation replaced.
+function replacedSerialsOf(scope, purposeId) {
+  log.debug("Entering replacedSerialsOf().");
+  const out = {};
+  let entries = [];
+  try {
+    entries = revocation().listFor(scope, PURPOSES[purposeId].useCase) || [];
+  } catch (e) {
+    log.debug("Caught in replacedSerialsOf(): " + ((e && e.message) || e));
+    entries = [];
+  }
+  entries.forEach(function (one) {
+    if (one && String(one.note || '').indexOf(REPLACED_NOTE) === 0) {
+      out[revocation().normalSerial(one.serialHex)] = true;
+    }
+  });
+  log.debug("Leaving replacedSerialsOf().");
+  return out;
+}
+
+// The register's records, as the row holds them: no record is copied and
+// none sorted.
+function registerRecordsOf(scope) {
+  log.debug("Entering registerRecordsOf().");
+  const row = pki.rawRowFor(scope);
+  log.debug("Leaving registerRecordsOf().");
+  return (row && row.certs) || {};
+}
+
+// Whether the realm's register holds at most `BACKFILL_SLICE` records,
+// counted no further than one past it.
+function registerIsSmall(scope) {
+  log.debug("Entering registerIsSmall().");
+  const certs = registerRecordsOf(scope);
+  let seen = 0;
+  for (const key in certs) {
+    if (Object.prototype.hasOwnProperty.call(certs, key)) {
+      seen += 1;
+      if (seen > BACKFILL_SLICE) {
+        log.debug("Leaving registerIsSmall(). No.");
+        return false;
+      }
+    }
+  }
+  log.debug("Leaving registerIsSmall(). Yes.");
+  return true;
+}
+
+// Some of the register's records read into rows, by holder.
+function fillFrom(scope, purposeId, certs, keys, now, replaced, rows) {
+  log.debug("Entering fillFrom().");
+  keys.forEach(function (key) {
+    const one = certs[key];
+    if (!one) {
+      return;
+    }
+    const holder = slotHolder(one.slot);
+    const until = new Date(one.notAfter).getTime();
+    // An EXPIRED record is filed too, with its slot, so the holder's next
+    // issuance prunes it from the register (`prunedRow()`); it is counted
+    // by nobody (`liveSerials()`).
+    if (!holder || !one.serialHex || !(until > 0)) {
+      return;
+    }
+    if (replaced[revocation().normalSerial(one.serialHex)]) {
+      return;
+    }
+    const id = holder.kind === 'person' && one.holderSubject
+      ? String(one.holderSubject) : holder.id;
+    if (!homedHere(scope, holder.kind, holder.id)) {
+      return;
+    }
+    const rowKey = holderRowKey(purposeId, holder.kind, id);
+    rows[rowKey] = rows[rowKey] || { serials: {}, slots: {} };
+    rows[rowKey].serials[String(one.serialHex)] = until;
+    rows[rowKey].slots[String(one.serialHex)] = String(one.slot);
+  });
+  log.debug("Leaving fillFrom().");
+}
+
+// Some of the filled rows merged into the index.
+function writeRows(scope, rows, rowKeys) {
+  log.debug("Entering writeRows().");
+  inScope(scope, function () {
+    rowKeys.forEach(function (rowKey) {
+      const held = holderIndex.get(rowKey) || {};
+      holderIndex.set(rowKey, Object.assign({}, held, {
+        serials: Object.assign({}, held.serials || {}, rows[rowKey].serials),
+        slots: Object.assign({}, held.slots || {}, rows[rowKey].slots) }));
+    });
+  });
+  log.debug("Leaving writeRows().");
+}
+
+// The marker that says the walk was made.
+function markFilled(scope, purposeId, now) {
+  log.debug("Entering markFilled().");
+  inScope(scope, function () {
+    holderIndex.set(BACKFILLED + purposeId, { at: now });
+  });
+  log.debug("Leaving markFilled().");
+}
+
+// The rows written and the marker set, at once: a small register's.
+function writeFilled(scope, purposeId, rows, now) {
+  log.debug("Entering writeFilled().");
+  writeRows(scope, rows, Object.keys(rows));
+  markFilled(scope, purposeId, now);
+  log.debug("Leaving writeFilled().");
+}
+
+// Everything written so far committed before the next slice is written
+// (#2382's follow-up), so a large walk is many bounded flushes rather than
+// one; a store with no commit to wait for gives the loop its turn.
+async function committedSoFar() {
+  log.debug("Entering committedSoFar().");
+  try {
+    const persistence = require('../persistence/persistence');
+    if (typeof persistence.commitThrough === 'function' &&
+        typeof persistence.writeGeneration === 'function') {
+      await persistence.commitThrough(persistence.writeGeneration());
+      log.debug("Leaving committedSoFar(). Committed.");
+      return;
+    }
+  } catch (e) {
+    log.debug("Caught in committedSoFar(): " + ((e && e.message) || e));
+  }
+  await new Promise(function (resolve) {
+    setImmediate(resolve);
+  });
+  log.debug("Leaving committedSoFar().");
+}
+
+// A large walk's rows written a slice of holders at a time, each slice
+// committed before the next, and the marker last: a walk that stops part
+// way is made again whole, and its rows written twice are the same rows.
+async function writeFilledSliced(scope, purposeId, rows, now) {
+  log.debug("Entering writeFilledSliced().");
+  const rowKeys = Object.keys(rows);
+  for (let i = 0; i < rowKeys.length; i += BACKFILL_SLICE) {
+    writeRows(scope, rows, rowKeys.slice(i, i + BACKFILL_SLICE));
+    await committedSoFar();
+  }
+  markFilled(scope, purposeId, now);
+  log.debug("Leaving writeFilledSliced().");
+}
+
+// The use case's keys in the register: names, not records.
+function registerKeysOf(certs, purposeId) {
+  log.debug("Entering registerKeysOf().");
+  const prefix = PURPOSES[purposeId].useCase + ':';
+  log.debug("Leaving registerKeysOf().");
+  return Object.keys(certs).filter(function (key) {
+    return key.indexOf(prefix) === 0;
+  });
+}
+
+// THE ONE WALK: the register read into the index, once per realm and
+// purpose, a slice of records at a time with the loop given its turn
+// between them, and never on a request's path (`heldSerials()` starts it
+// and does not wait).
+async function backfill(scope, purposeId) {
+  log.debug("Entering backfill().");
+  const marker = BACKFILLED + purposeId;
+  if (inScope(scope, function () {
+    return holderIndex.get(marker);
+  })) {
+    log.debug("Leaving backfill(). Already filled.");
+    return;
+  }
+  const now = Date.now();
+  const replaced = replacedSerialsOf(scope, purposeId);
+  const certs = registerRecordsOf(scope);
+  const keys = registerKeysOf(certs, purposeId);
+  const rows = {};
+  for (let i = 0; i < keys.length; i += BACKFILL_SLICE) {
+    fillFrom(scope, purposeId, certs, keys.slice(i, i + BACKFILL_SLICE), now,
+             replaced, rows);
+    await new Promise(function (resolve) {
+      setImmediate(resolve);
+    });
+  }
+  await writeFilledSliced(scope, purposeId, rows, now);
+  log.info('tls: the ' + purposeId + ' holder index of "' + scope + '" was ' +
+           'filled from the register (' + Object.keys(rows).length +
+           ' holder(s)).');
+  log.debug("Leaving backfill().");
+}
+
+// A register small enough to read at once is filled at once: a bounded
+// read, so the first issuance in a new realm is not refused.
+function fillNowIfSmall(scope, purposeId) {
+  log.debug("Entering fillNowIfSmall().");
+  if (!registerIsSmall(scope)) {
+    log.debug("Leaving fillNowIfSmall(). Too large.");
+    return false;
+  }
+  const now = Date.now();
+  const certs = registerRecordsOf(scope);
+  const rows = {};
+  fillFrom(scope, purposeId, certs, registerKeysOf(certs, purposeId), now,
+           replacedSerialsOf(scope, purposeId), rows);
+  writeFilled(scope, purposeId, rows, now);
+  log.debug("Leaving fillNowIfSmall(). Filled.");
+  return true;
+}
+
+/**
+ * Fills a realm's holder index again from its register, as after a restore
+ * that kept the register and lost the index: the purpose's rows and marker
+ * are dropped and the walk is made, a replaced certificate skipped.
+ *
+ * @param realmId - the realm; the ambient realm when absent
+ * @param purpose - 'tls-client' (the default) or 'message-signing'
+ * @returns a promise that settles when the walk has been made
+ */
+async function refill(realmId, purpose) {
+  log.debug("Entering refill().");
+  const scope = scopeOf(realmId);
+  const purposeId = purposeOf(purpose) || 'tls-client';
+  inScope(scope, function () {
+    Array.from(holderIndex.keys()).map(String).forEach(function (key) {
+      if (key.indexOf(purposeId + '|') === 0 ||
+          key === BACKFILLED + purposeId) {
+        holderIndex.delete(key);
+      }
+    });
+  });
+  await backfill(scope, purposeId);
+  log.debug("Leaving refill().");
+}
+
+// Starts the walk once per realm and purpose in this process, and never
+// waits for it.
+function startBackfill(scope, purposeId) {
+  log.debug("Entering startBackfill().");
+  const key = String(scope) + '|' + purposeId;
+  if (backfillsRunning[key]) {
+    log.debug("Leaving startBackfill(). Already running.");
+    return;
+  }
+  backfillsRunning[key] = true;
+  backfill(scope, purposeId).catch(function (e) {
+    log.warn('tls: the ' + purposeId + ' holder index of "' + scope + '" ' +
+             'could not be filled: ' + ((e && e.message) || e) + '. The ' +
+             'next issuance starts it again.');
+  }).then(function () {
+    delete backfillsRunning[key];
+  });
+  log.debug("Leaving startBackfill().");
+}
+
+// The holder's index row keys: by subject and by name for a person.
+function holderKeysOf(scope, purposeId, kind, username) {
+  log.debug("Entering holderKeysOf().");
+  const keys = [holderRowKey(purposeId, kind, String(username || ''))];
+  if (kind === 'person') {
+    const subject = currentSubjectOf(scope, String(username || ''));
+    if (subject) {
+      keys.unshift(holderRowKey(purposeId, kind, subject));
+    }
+  }
+  log.debug("Leaving holderKeysOf().");
+  return keys;
+}
+
+// The serials one holder's rows count now; null while the index is not
+// filled and the register is too large to read at once (the walk is
+// started, and the caller refuses, STS-PKI-0324).
+function heldSerials(scope, purposeId, kind, username) {
+  log.debug("Entering heldSerials().");
+  const now = Date.now();
+  const seen = {};
+  const filled = inScope(scope, function () {
+    return !!holderIndex.get(BACKFILLED + purposeId);
+  }) || fillNowIfSmall(scope, purposeId);
+  if (!filled) {
+    startBackfill(scope, purposeId);
+    log.debug("Leaving heldSerials(). The index is being filled.");
+    return null;
+  }
+  inScope(scope, function () {
+    holderKeysOf(scope, purposeId, kind, username).forEach(function (rowKey) {
+      Object.assign(seen, liveSerials(holderIndex.get(rowKey), now));
+    });
+  });
+  log.debug("Leaving heldSerials().");
+  return seen;
+}
+
+// A serial taken out of a holder's rows: a certificate replaced in the act
+// that issued its successor, which stops counting at once.
+function forgetHeldSerial(scope, purposeId, kind, username, serialHex) {
+  log.debug("Entering forgetHeldSerial().");
+  inScope(scope, function () {
+    holderKeysOf(scope, purposeId, kind, username).forEach(function (rowKey) {
+      const row = holderIndex.get(rowKey);
+      if (row && row.serials && row.serials[String(serialHex)] !== undefined) {
+        const kept = prunedRow(scope, purposeId, row, Date.now());
+        delete kept.serials[String(serialHex)];
+        delete kept.slots[String(serialHex)];
+        holderIndex.set(rowKey, kept);
+      }
+    });
+  });
+  log.debug("Leaving forgetHeldSerial().");
+}
+
+// The in-flight marker on the holder's first row: set before a
+// certification, with the SLOT the certificate will be recorded under
+// (#2382's follow-up), cleared after the note. The slot is chosen before
+// the certification, so a crash between the two leaves a mark that names
+// the one register record to look at.
+function markPending(scope, purposeId, kind, username, startedAt, slot) {
+  log.debug("Entering markPending().");
+  inScope(scope, function () {
+    const rowKey = holderKeysOf(scope, purposeId, kind, username)[0];
+    const row = Object.assign({}, holderIndex.get(rowKey) || { serials: {} });
+    if (startedAt) {
+      row.pending = startedAt;
+      row.pendingSlot = String(slot || '');
+      owedIndex.set(settleKey(purposeId, kind, username), {
+        what: 'settle', purposeId: purposeId, kind: kind,
+        holder: String(username || ''), since: startedAt,
+        slot: String(slot || '') });
+    } else {
+      delete row.pending;
+      delete row.pendingSlot;
+      owedIndex.delete(settleKey(purposeId, kind, username));
+    }
+    holderIndex.set(rowKey, row);
+  });
+  log.debug("Leaving markPending().");
+}
+
+// A marker older than the lock's life names an issuance whose process
+// stopped: the one register record its slot names, if the certification
+// got that far and the index does not hold it, is revoked. ONE RECORD,
+// read by its key (#2382's follow-up): this read the whole register, at an
+// issuance and once per `settle|` row in the job. A mark written before the
+// slot was kept names no record; it is cleared, and logged, because
+// finding its certificate would take the walk.
+function settleCrashedIssuance(scope, purposeId, kind, username) {
+  log.debug("Entering settleCrashedIssuance().");
+  const rowKey = holderKeysOf(scope, purposeId, kind, username)[0];
+  const row = inScope(scope, function () {
+    return holderIndex.get(rowKey);
+  });
+  const since = Number(row && row.pending);
+  if (!since || Date.now() - since < holderLockModule.TTL_MS) {
+    log.debug("Leaving settleCrashedIssuance(). Nothing crashed.");
+    return 0;
+  }
+  const indexed = {};
+  inScope(scope, function () {
+    holderKeysOf(scope, purposeId, kind, username).forEach(function (key) {
+      Object.assign(indexed, ((holderIndex.get(key) || {}).serials) || {});
+    });
+  });
+  let revoked = 0;
+  const slot = String((row && row.pendingSlot) || '');
+  const one = slot
+    ? registerRecordsOf(scope)[PURPOSES[purposeId].useCase + ':' + slot]
+    : null;
+  if (!slot) {
+    log.warn(errorCodes.tag('STS-PKI-0322') + 'tls: an issuance to ' +
+             username + ' stopped before it was recorded, and its mark ' +
+             'predates the slot it would name, so no certificate is ' +
+             'looked for; the mark is cleared.');
+  } else if (one && one.serialHex &&
+             indexed[String(one.serialHex)] === undefined) {
+    const done = makeOwedRevocation(scope, oweRevocation(scope, {
+      purposeId: purposeId, kind: kind, holder: username,
+      serialHex: one.serialHex, subject: one.subject, quiet: true,
+      note: 'issued to ' + username + ' by an issuance that stopped ' +
+            'before it was recorded' }));
+    log.warn(errorCodes.tag('STS-PKI-0322') + 'tls: a ' +
+             PURPOSES[purposeId].noun + ' issued to ' + username +
+             ' (serial ' + one.serialHex + ') by an issuance that ' +
+             'stopped was ' + (done ? 'revoked.'
+                                    : 'NOT revoked yet; it is owed.'));
+    if (done) {
+      revoked += 1;
+    }
+  }
+  markPending(scope, purposeId, kind, username, 0);
+  log.debug("Leaving settleCrashedIssuance(). " + revoked);
+  return revoked;
+}
+
+/**
+ * Counts the unexpired certificates a holder has been issued for a purpose,
+ * revoked ones included, from the holder index (ASVS 5.0.0 5.2.4, #2373).
+ *
+ * @param realmId - the realm; the ambient realm when absent
+ * @param username - the holder's username or application identifier
+ * @param kind - 'person' or 'application'; a person when absent
+ * @param purpose - 'tls-client' (the default) or 'message-signing'
+ * @returns how many the cap counts, or null while the realm's index is
+ *   being filled (STS-PKI-0324): not yet known, never a number standing in
+ *   for one
+ */
+function heldCount(realmId, username, kind, purpose) {
+  log.debug("Entering heldCount().");
+  const scope = scopeOf(realmId);
+  const purposeId = purposeOf(purpose) || 'tls-client';
+  const k = kindOf(kind) || 'person';
+  const held = heldSerials(scope, purposeId, k, String(username || ''));
+  log.debug("Leaving heldCount().");
+  return held ? Object.keys(held).length : null;
+}
+
+// The rows of a deleted holder: a holder made again under the name inherits
+// nothing (#1612), so its count starts from nothing too.
+function forgetHolderRows(scope, kind, id, subject) {
+  log.debug("Entering forgetHolderRows().");
+  inScope(scope, function () {
+    Object.keys(PURPOSES).forEach(function (purposeId) {
+      holderIndex.delete(holderRowKey(purposeId, kind, id));
+      if (subject) {
+        holderIndex.delete(holderRowKey(purposeId, kind, subject));
+      }
+    });
+  });
+  log.debug("Leaving forgetHolderRows().");
+}
+
+// One issuance per holder at a time, across every node (above): the lock
+// every capped door takes, keyed by purpose, kind and the holder's name.
+function holderLock(scope, purposeId, kind, username) {
+  log.debug("Entering holderLock().");
+  log.debug("Leaving holderLock().");
+  return holderLockModule.acquire({ realm: String(scope || ''), kind: 'tls',
+    purpose: purposeId, holderKind: kind, holder: username,
+    noun: PURPOSES[purposeId].noun });
+}
+
+function releaseHolderLock(lock) {
+  log.debug("Entering releaseHolderLock().");
+  log.debug("Leaving releaseHolderLock().");
+  return holderLockModule.release(lock);
+}
+
 // Revocation is `pki_revocation.js`'s, required lazily for the reason `pki.js`
 // requires it lazily: that module requires `pki.js`, and this one is loaded by
 // modules `pki.js`'s callers load.
@@ -430,6 +1109,246 @@ function revocation() {
   log.debug("Entering revocation().");
   log.debug("Leaving revocation().");
   return require('./pki_revocation');
+}
+
+// ---------------------------------------------------------------------------
+// THE REVOCATIONS OWED, AND THE JOB THAT MAKES THEM (#2373's follow-up; the
+// header above says what is owed). A row per serial (`revoke|…`) or per
+// holder in flight (`settle|…`), in the realm; the job takes a slice of rows
+// at a time, each slice under a claim of its own, asks `stillOwner()`
+// between slices, and is off while the realm owes nothing. Making a
+// revocation twice is harmless: an authority's list keeps the first entry
+// for a serial.
+// ---------------------------------------------------------------------------
+const owedIndex = realms.map({ persist: 'tls_client_certificates.owed' });
+const OWED_JOB = 'pki.tls-owed-revocations';
+const OWED_INTERVAL_MS = 5 * 60 * 1000;
+const OWED_SLICE = 50;
+const OWED_SLICES_PER_RUN = 20;
+let owedJobRegistered = false;
+
+function settleKey(purposeId, kind, holder) {
+  log.debug("Entering settleKey().");
+  log.debug("Leaving settleKey().");
+  return 'settle|' + String(purposeId) + '|' + String(kind) + '|' +
+         holderLockModule.normalName(holder);
+}
+
+function revokeKey(purposeId, serialHex) {
+  log.debug("Entering revokeKey().");
+  let normal = String(serialHex || '').toLowerCase();
+  try {
+    normal = revocation().normalSerial(serialHex);
+  } catch (e) {
+    log.debug("Caught in revokeKey(): " + ((e && e.message) || e));
+  }
+  log.debug("Leaving revokeKey().");
+  return 'revoke|' + String(purposeId) + '|' + normal;
+}
+
+// One revocation written down as owed; answers `{ key, row }`.
+function oweRevocation(scope, spec) {
+  log.debug("Entering oweRevocation().");
+  const row = { what: 'revoke', purposeId: String(spec.purposeId),
+                kind: String(spec.kind), holder: String(spec.holder || ''),
+                serialHex: String(spec.serialHex),
+                subject: spec.subject || null, note: String(spec.note || ''),
+                replaced: !!spec.replaced, quiet: !!spec.quiet,
+                slot: String(spec.slot || ''), since: Date.now() };
+  const key = revokeKey(row.purposeId, row.serialHex);
+  inScope(scope, function () {
+    owedIndex.set(key, row);
+  });
+  log.debug("Leaving oweRevocation().");
+  return { key: key, row: row };
+}
+
+// One owed revocation made: the holder's own door for a replaced
+// certificate (its signals and its note), the authority's for one nobody
+// saw. Answers whether it is made; one that is not stays owed, logged.
+function makeOwedRevocation(scope, owed) {
+  log.debug("Entering makeOwedRevocation().");
+  const row = owed.row;
+  const what = PURPOSES[row.purposeId] || PURPOSES['tls-client'];
+  let done = null;
+  try {
+    // A replaced certificate is revoked through its register record, found
+    // by its slot (no listing is read); one whose slot is not known is
+    // revoked on the authority's list, below.
+    const record = !row.quiet && row.slot
+      ? registerRecordsOf(scope)[what.useCase + ':' + row.slot] : null;
+    if (record && record.serialHex &&
+        revocation().normalSerial(record.serialHex) ===
+        revocation().normalSerial(row.serialHex)) {
+      done = revokeRecord(scope, row.holder, row.kind, row.purposeId, {
+        serialHex: record.serialHex, subject: record.subject,
+        label: record.label, certificatePem: record.certificatePem },
+        'cessationOfOperation', { note: row.note });
+    }
+    if (!done || (!done.ok &&
+        errorCodes.codeOf(done) === what.notHeldCodes[row.kind])) {
+      // Nobody's door, or the holder's no longer lists it (a deleted
+      // holder's are detached): the authority's list takes it directly.
+      done = revocation().revoke(scope, what.useCase, {
+        serialHex: row.serialHex, reason: 'cessationOfOperation',
+        subject: row.subject || undefined, note: row.note });
+    }
+  } catch (e) {
+    log.debug("Caught in makeOwedRevocation(): " + ((e && e.message) || e));
+    done = { ok: false, errors: [String((e && e.message) || e)] };
+  }
+  if (done && done.ok) {
+    inScope(scope, function () {
+      owedIndex.delete(owed.key);
+    });
+    if (row.replaced) {
+      forgetHeldSerial(scope, row.purposeId, row.kind, row.holder,
+                       row.serialHex);
+    }
+    log.debug("Leaving makeOwedRevocation(). Made.");
+    return true;
+  }
+  log.error(errorCodes.tag('STS-PKI-0325') + 'tls: the revocation of the ' +
+            what.noun + ' serial ' + row.serialHex + ' of ' + row.kind + ' ' +
+            row.holder + ' (' + row.note + ') could not be made: ' +
+            String(((done && done.errors) || ['no answer'])[0]) + '. It ' +
+            'stays owed, and ' + OWED_JOB + ' makes it.');
+  log.debug("Leaving makeOwedRevocation(). Still owed.");
+  return false;
+}
+
+/**
+ * Makes, in the ambient realm, the revocations this module owes and settles
+ * the issuances that stopped: a slice of rows at a time, each under a
+ * claim. The body of `pki.tls-owed-revocations`, and a test's direct call.
+ *
+ * @param stillOwner - asked between slices; a run that no longer owns its
+ *   slot stops
+ * @returns a promise of `{ made, settled, owed }`
+ */
+async function drainOwed(stillOwner) {
+  log.debug("Entering drainOwed().");
+  let scope = '';
+  try {
+    scope = realms.currentId();
+  } catch (e) {
+    log.debug("Caught in drainOwed(): " + ((e && e.message) || e));
+    scope = '';
+  }
+  const claims = require('../cluster/cluster_claims');
+  const keys = Array.from(owedIndex.keys()).map(String).sort();
+  let made = 0;
+  let settled = 0;
+  for (let i = 0, slices = 0;
+       i < keys.length && slices < OWED_SLICES_PER_RUN;
+       i += OWED_SLICE, slices += 1) {
+    if (stillOwner && !stillOwner()) {
+      break;
+    }
+    const slice = keys.slice(i, i + OWED_SLICE);
+    const taken = await claims.claim({ scope: OWED_JOB, realm: scope,
+      value: slice[0], ttlMs: 60 * 1000 });
+    if (!taken || !taken.ok) {
+      // Another node holds this slice, or the store is away: the next run.
+      continue;
+    }
+    try {
+      slice.forEach(function (key) {
+        const row = owedIndex.get(key);
+        if (!row) {
+          return;
+        }
+        if (row.what === 'settle') {
+          if (Date.now() - Number(row.since || 0) >=
+              holderLockModule.TTL_MS) {
+            settleCrashedIssuance(scope, String(row.purposeId),
+                                  String(row.kind), String(row.holder));
+            settled += 1;
+          }
+          return;
+        }
+        if (makeOwedRevocation(scope, { key: key, row: row })) {
+          made += 1;
+        }
+      });
+    } finally {
+      await claims.release(taken.handle);
+    }
+  }
+  const owed = Array.from(owedIndex.keys()).length;
+  if (made || settled) {
+    log.info('tls: ' + made + ' owed revocation(s) made and ' + settled +
+             ' stopped issuance(s) settled by ' + OWED_JOB + '; ' + owed +
+             ' still owed.');
+  }
+  log.debug("Leaving drainOwed().");
+  return { made: made, settled: settled, owed: owed };
+}
+
+/**
+ * The definition of `pki.tls-owed-revocations`, which `ensureOwedJob()`
+ * registers: its own `off()` and `run()`, which a test drives directly.
+ *
+ * @returns the job's definition
+ */
+function owedJobSpec() {
+  log.debug("Entering owedJobSpec().");
+  log.debug("Leaving owedJobSpec().");
+  return {
+    id: OWED_JOB,
+    title: 'Owed TLS certificate revocations',
+    describe: 'Revokes the TLS client and message-signing certificates a ' +
+              'rotation replaced, or an issuance made and could not keep, ' +
+              'whose revocation did not happen at the time, and settles an ' +
+              'issuance whose process stopped, so none stays valid without ' +
+              'the holder acting again.',
+    owner: 'common/tls_client_certificates.js',
+    scope: 'realm',
+    everyMs: function () {
+      return OWED_INTERVAL_MS;
+    },
+    off: function (realmId) {
+      const realm = realms.get(realmId);
+      const empty = function () {
+        return owedIndex.keys().next().done
+          ? 'no TLS certificate revocation is owed' : '';
+      };
+      return realm ? realms.run(realm, empty) : empty();
+    },
+    run: function (ctx) {
+      return drainOwed(ctx && ctx.stillOwner).then(function (out) {
+        return { summary: out.made + ' made, ' + out.settled + ' settled, ' +
+                          out.owed + ' owed' };
+      });
+    }
+  };
+}
+
+/**
+ * Registers `pki.tls-owed-revocations` on the scheduler. `cluster/
+ * scheduler.ts` calls it with itself as it loads, so every process lists
+ * the job.
+ *
+ * @param schedulerInstance - the scheduler
+ */
+function ensureOwedJob(schedulerInstance) {
+  log.debug("Entering ensureOwedJob().");
+  if (owedJobRegistered) {
+    log.debug("Leaving ensureOwedJob(). Registered.");
+    return;
+  }
+  const scheduler = schedulerInstance;
+  if (!scheduler || typeof scheduler.register !== 'function') {
+    log.debug("Leaving ensureOwedJob(). No scheduler yet.");
+    return;
+  }
+  owedJobRegistered = true;
+  if (scheduler.job(OWED_JOB)) {
+    log.debug("Leaving ensureOwedJob(). Registered elsewhere.");
+    return;
+  }
+  scheduler.register(owedJobSpec());
+  log.debug("Leaving ensureOwedJob().");
 }
 
 // ---------------------------------------------------------------------------
@@ -912,13 +1831,40 @@ function subjectProblemOf(username, subject) {
  */
 async function issue(realmId, spec) {
   log.debug("Entering issue().");
+  const s = spec || {};
+  const scope = scopeOf(realmId);
+  const purposeId = purposeOf(s.purpose);
+  const kind = kindOf(s.kind);
+  const username = String((kind === 'application' ? s.application
+                                                   : s.username) || '');
+  if (!purposeId || !kind || !username) {
+    log.debug("Leaving issue(). Refused before the lock.");
+    return issueHeld(realmId, spec);
+  }
+  const lock = await holderLock(scope, purposeId, kind, username);
+  if (!lock.ok) {
+    log.debug("Leaving issue(). The holder's lock was not taken.");
+    return lock.refusal;
+  }
+  try {
+    const out = await issueHeld(realmId, spec, lock);
+    log.debug("Leaving issue().");
+    return out;
+  } finally {
+    await releaseHolderLock(lock);
+  }
+}
+
+// THE ISSUANCE ITSELF, under the holder's lock (`issue()`, above).
+async function issueHeld(realmId, spec, lock) {
+  log.debug("Entering issueHeld().");
   const scope = scopeOf(realmId);
   const s = spec || {};
   // WHAT FOR (#521): a TLS client certificate, as always, or a
   // message-signing certificate; see PURPOSES.
   const purposeId = purposeOf(s.purpose);
   if (!purposeId) {
-    log.debug("Leaving issue(). Unknown purpose.");
+    log.debug("Leaving issueHeld(). Unknown purpose.");
     return errorCodes.mark({ ok: false,
              errors: ['A certificate is issued here for TLS client ' +
                       'authentication (tls-client) or for signing ' +
@@ -933,7 +1879,7 @@ async function issue(realmId, spec) {
   // the token endpoint resolves back to the entry.
   const kind = kindOf(s.kind);
   if (!kind) {
-    log.debug("Leaving issue(). Unknown kind of holder.");
+    log.debug("Leaving issueHeld(). Unknown kind of holder.");
     return errorCodes.mark({ ok: false,
              errors: ['A TLS client certificate is issued to a person or to ' +
                       'an application.'] }, 'STS-PKI-0168');
@@ -941,13 +1887,13 @@ async function issue(realmId, spec) {
   const username = String((kind === 'application' ? s.application
                                                    : s.username) || '');
   if (!username) {
-    log.debug("Leaving issue(). No holder.");
+    log.debug("Leaving issueHeld(). No holder.");
     return errorCodes.mark({ ok: false,
              errors: ['A TLS client certificate is issued TO somebody.'] },
                            'STS-PKI-0168');
   }
   if (username.length > 256 || /[ -]/.test(username)) {
-    log.debug("Leaving issue(). Holder name refused.");
+    log.debug("Leaving issueHeld(). Holder name refused.");
     return errorCodes.mark({ ok: false,
              errors: ['The holder is named by a printable identifier of at ' +
                       'most 256 characters.'] }, 'STS-PKI-0168');
@@ -955,7 +1901,7 @@ async function issue(realmId, spec) {
   const keyAlgId = String(s.keyAlg || DEFAULT_KEY_ALG);
   const keyDesc = keyMaterial.keyAlg(keyAlgId);
   if (!keyDesc || KEY_ALGS.indexOf(keyAlgId) < 0) {
-    log.debug("Leaving issue(). Key algorithm refused.");
+    log.debug("Leaving issueHeld(). Key algorithm refused.");
     return errorCodes.mark({ ok: false,
              errors: ['"' + keyAlgId + '" is not a key algorithm a ' +
                       purpose.noun + ' is issued with here. It may be ' +
@@ -963,36 +1909,93 @@ async function issue(realmId, spec) {
   }
   const labelSaid = labelProblem(s.label);
   if (labelSaid) {
-    log.debug("Leaving issue(). Label refused.");
+    log.debug("Leaving issueHeld(). Label refused.");
     return errorCodes.mark({ ok: false, errors: [labelSaid] }, 'STS-PKI-0169');
   }
-  // THE CAP COUNTS WHAT STILL WORKS. A revoked or expired certificate cannot
-  // sign anybody in, so it is not one of the "five devices" the number means;
-  // counting it would make revoking an old laptop's certificate unable to make
-  // room for the new laptop's.
-  const active = activeFor(scope, username, kind, purposeId);
-  if (active.length >= maxPerHolder(kind, purposeId)) {
-    log.debug("Leaving issue(). The cap is reached.");
+  // THE CAP COUNTS EVERY UNEXPIRED CERTIFICATE, REVOKED ONES INCLUDED
+  // (ASVS 5.0.0 5.2.4, rcbj's decision on #2373). Until then it counted what
+  // still worked, so revoking one made room — and the revoked record stayed
+  // in the register until it expired, so revoke-and-issue-again grew what a
+  // holder held past the cap. Read from the holder index (above), not a walk.
+  settleCrashedIssuance(scope, purposeId, kind, username);
+  // EXPIRED CERTIFICATES OF THIS HOLDER'S ARE FORGOTTEN BEFORE ONE IS ADDED
+  // — from the holder's own rows, never a walk of the register (#2373's
+  // follow-up; `prunedRow()` says why and what).
+  pruneHolder(scope, purposeId, kind, username);
+  const heldNow = heldSerials(scope, purposeId, kind, username);
+  if (!heldNow) {
+    log.debug("Leaving issueHeld(). The holder index is being filled.");
+    return errorCodes.mark({ ok: false, status: 503,
+             errorCode: 'STS-PKI-0324',
+             errors: ['What this ' + kind + ' holds is being counted for ' +
+                      'the first time in this realm, so no ' + purpose.noun +
+                      ' was issued. Try again in a minute.'] },
+                           'STS-PKI-0324');
+  }
+  // WHAT THIS ONE REPLACES (the header): named serials, each a valid
+  // certificate of this holder's and purpose's, or nothing is made. Read
+  // from the holder's own rows and the authority's list for each named
+  // serial, never from a listing (#2373's follow-up).
+  const replaceSerials = [];
+  const replaceSlots = {};
+  const asked = Array.isArray(s.replaces) ? s.replaces : [];
+  if (asked.length) {
+    const mine = heldSlotsOf(scope, purposeId, kind, username);
+    for (let i = 0; i < asked.length; i++) {
+      let normal = '';
+      try {
+        normal = revocation().normalSerial(String(asked[i] || ''));
+      } catch (e) {
+        log.debug("Caught in issueHeld(): " + ((e && e.message) || e));
+        normal = '';
+      }
+      let revoked = null;
+      if (normal && mine[normal]) {
+        try {
+          revoked = revocation().isRevoked(scope, useCase,
+                                           mine[normal].serialHex);
+        } catch (e) {
+          log.debug("Caught in issueHeld(): " + ((e && e.message) || e));
+          revoked = null;
+        }
+      }
+      if (!normal || !mine[normal] || revoked) {
+        log.debug("Leaving issueHeld(). A replaced serial is not theirs.");
+        return errorCodes.mark({ ok: false,
+                 errors: ['"' + String(asked[i]).slice(0, 80) + '" is not ' +
+                          'a valid ' + purpose.noun + ' of this ' + kind +
+                          '\'s, so it cannot be replaced. Nothing was ' +
+                          'issued.'] }, 'STS-PKI-0320');
+      }
+      if (replaceSerials.indexOf(mine[normal].serialHex) < 0) {
+        replaceSerials.push(mine[normal].serialHex);
+        replaceSlots[mine[normal].serialHex] = mine[normal].slot;
+      }
+    }
+  }
+  const held = Object.keys(heldNow).filter(function (serial) {
+    return replaceSerials.indexOf(serial) < 0;
+  }).length;
+  if (held >= maxPerHolder(kind, purposeId)) {
+    log.debug("Leaving issueHeld(). The cap is reached.");
+    const until = ' A revoked certificate counts until it expires.';
     return errorCodes.mark({ ok: false,
              errors: [kind === 'application'
                ? 'The application "' + username + '" already holds ' +
-                 active.length + ' ' + purpose.noun + '(s) that are still ' +
-                 'valid, which is ' + purpose.settings.application +
-                 '. Revoke one it no longer uses and issue again.'
+                 held + ' ' + purpose.noun + '(s) that have not expired, ' +
+                 'which is ' + purpose.settings.application + '.' + until
                : purposeId === 'tls-client'
-               ? 'You already hold ' + active.length + ' TLS client ' +
-                 'certificate(s) that are still valid, which is the ' +
-                 'most this service issues to one person. Revoke one ' +
-                 'you no longer use and generate again.'
+               ? 'You already hold ' + held + ' TLS client ' +
+                 'certificate(s) that have not expired, which is the ' +
+                 'most this service issues to one person.' + until
                : 'The person "' + username + '" already holds ' +
-                 active.length + ' ' + purpose.noun + '(s) that are still ' +
-                 'valid, which is ' + purpose.settings.person +
-                 '. Revoke one they no longer use and issue again.'] },
+                 held + ' ' + purpose.noun + '(s) that have not expired, ' +
+                 'which is ' + purpose.settings.person + '.' + until] },
                            purpose.capCodes[kind]);
   }
   const branch = await pki.ensureScope(scope);
   if (!branch || !branch.ok) {
-    log.debug("Leaving issue(). No branch.");
+    log.debug("Leaving issueHeld(). No branch.");
     return branch || errorCodes.mark({ ok: false,
              errors: ['This realm has no certificate authority.'] },
                                      'STS-PKI-0009');
@@ -1007,7 +2010,7 @@ async function issue(realmId, spec) {
   let subject = null;
   if (s.directorySubject) {
     if (kind !== 'person' || purposeId !== 'tls-client') {
-      log.debug("Leaving issue(). A directory subject is a person's TLS " +
+      log.debug("Leaving issueHeld(). A directory subject is a person's TLS " +
                 "client certificate.");
       return errorCodes.mark({ ok: false,
                errors: ['A directory subject is issued only on a person\'s ' +
@@ -1022,24 +2025,17 @@ async function issue(realmId, spec) {
   if (subject) {
     const said = subjectProblemOf(username, subject);
     if (said) {
-      log.debug("Leaving issue(). Subject refused.");
+      log.debug("Leaving issueHeld(). Subject refused.");
       return errorCodes.mark({ ok: false, errors: [said] }, 'STS-PKI-0168');
     }
   }
 
-  // EXPIRED RECORDS OF THIS PERSON'S ARE FORGOTTEN BEFORE ONE IS ADDED — RFC
-  // 5280 section 3.3 lets a list forget an expired certificate, and a register
-  // that kept every certificate a person ever held would grow for as long as
-  // they kept replacing laptops. A REVOKED one that has not expired stays: its
-  // record is what lets this person's page say it was revoked.
-  const now = Date.now();
-  pki.certificatesFor(scope, useCase).forEach(function (one) {
-    const holder = slotHolder(one.slot);
-    if (holder && holder.kind === kind && holder.id === username &&
-        new Date(one.notAfter).getTime() < now) {
-      pki.forgetCertificate(scope, useCase, one.slot);
-    }
-  });
+  // EXPIRED RECORDS OF THIS HOLDER'S were forgotten above, from the rows —
+  // RFC 5280 section 3.3 lets a list forget an expired certificate, and a
+  // register that kept every certificate a person ever held would grow for
+  // as long as they kept replacing laptops. A REVOKED one that has not
+  // expired stays: its record is what lets this person's page say it was
+  // revoked.
 
   const pair = await keyMaterial.generateKeyPair(keyAlgId);
   // A SERVICE ACCOUNT'S LEAF SAYS SO (#1827): `urn:sts:sa:<name>`, decided
@@ -1085,11 +2081,57 @@ async function issue(realmId, spec) {
   if (subject) {
     certifySpec.subject = subject;
   }
+  markPending(scope, purposeId, kind, username, Date.now(),
+              certifySpec.slot);
   const made = await pki.certify(scope, useCase, certifySpec);
   if (!made.ok) {
-    log.debug("Leaving issue(). certify() refused.");
+    markPending(scope, purposeId, kind, username, 0);
+    log.debug("Leaving issueHeld(). certify() refused.");
     return made;
   }
+  if (lock && !holderLockModule.stillHeld(lock)) {
+    // NO VALID CERTIFICATE NOBODY HOLDS: what this issuance made is revoked,
+    // and owed until it is (#2373's follow-up): the job makes a revocation
+    // that fails here.
+    makeOwedRevocation(scope, oweRevocation(scope, {
+      purposeId: purposeId, kind: kind, holder: username,
+      serialHex: made.record.serialHex, subject: made.record.subject,
+      quiet: true,
+      note: 'issued to ' + username + ' after the holder\'s lock ran out' }));
+    markPending(scope, purposeId, kind, username, 0);
+    log.debug("Leaving issueHeld(). The holder's lock ran out.");
+    return holderLockModule.lapsedRefusal(purpose.noun);
+  }
+  noteHeldCertificate(scope, purposeId, kind,
+                      kind === 'person' && made.record.holderSubject
+                        ? String(made.record.holderSubject)
+                        : (kind === 'person' && certifySpec.holderSubject
+                          ? String(certifySpec.holderSubject) : username),
+                      made.record.serialHex, made.record.notAfter,
+                      made.record.slot || certifySpec.slot);
+  // THE REPLACED ONES ARE OWED FROM THE TURN THE NEW ONE IS NOTED (#2373's
+  // follow-up): written down before the in-flight mark is cleared, so a
+  // process that stops after the note leaves them for the job rather than
+  // valid beside their successor.
+  const owedReplaced = replaceSerials.map(function (serial) {
+    return oweRevocation(scope, { purposeId: purposeId, kind: kind,
+      holder: username, serialHex: serial, replaced: true,
+      slot: replaceSlots[serial] || '',
+      note: REPLACED_NOTE + made.record.serialHex });
+  });
+  markPending(scope, purposeId, kind, username, 0);
+  // THE REPLACED ONES ARE REVOKED NOW, under the same lock, and leave the
+  // index as each one lands; one whose revocation fails keeps counting and
+  // stays owed.
+  const replaced = [];
+  const notReplaced = [];
+  owedReplaced.forEach(function (owed) {
+    if (makeOwedRevocation(scope, owed)) {
+      replaced.push(owed.row.serialHex);
+    } else {
+      notReplaced.push(owed.row.serialHex);
+    }
+  });
   const root = pki.serviceRoot();
   log.info(useCase + ': a ' + keyDesc.label + ' ' + purpose.noun + ' was ' +
            'issued to the ' + kind + ' ' + username + ' in "' + scope +
@@ -1126,9 +2168,11 @@ async function issue(realmId, spec) {
     noteCredentialExpiry('held', scope, username,
                          made.record.certificatePem);
   }
-  log.debug("Leaving issue().");
+  log.debug("Leaving issueHeld().");
   return {
     ok: true,
+    replaced: replaced,
+    notReplaced: notReplaced,
     issued: {
       scope: scope,
       slot: slot,
@@ -1297,7 +2341,8 @@ function pemFiles(issued) {
  * @returns the revocation's outcome with the certificate and reason, or
  *   `{ ok: false, errors }` when the holder holds no such serial
  */
-function revoke(realmId, username, serialHex, reasonId, kind, purpose) {
+function revoke(realmId, username, serialHex, reasonId, kind, purpose,
+                options) {
   log.debug("Entering revoke().");
   const scope = scopeOf(realmId);
   const holderKind = kindOf(kind) || 'person';
@@ -1329,11 +2374,25 @@ function revoke(realmId, username, serialHex, reasonId, kind, purpose) {
                  ' with that serial number.'] },
                            what.notHeldCodes[holderKind]);
   }
+  const out = revokeRecord(scope, username, holderKind, purposeId, mine,
+                           reason, options);
+  log.debug("Leaving revoke(). ok=" + !!out.ok);
+  return out;
+}
+
+// One holder's certificate, already found, revoked and told: the half of
+// `revoke()` a rotation's replaced certificate reaches by its slot, so no
+// listing is read (#2373's follow-up).
+function revokeRecord(scope, username, holderKind, purposeId, mine, reason,
+                      options) {
+  log.debug("Entering revokeRecord().");
+  const what = PURPOSES[purposeId];
   const done = revocation().revoke(scope, what.useCase, {
     serialHex: mine.serialHex,
     reason: reason,
     subject: mine.subject,
-    note: holderKind === 'application'
+    note: options && options.note ? String(options.note)
+      : holderKind === 'application'
       ? 'revoked for the application ' + username + ' by an administrator'
       : purposeId === 'tls-client'
       ? 'revoked by ' + username + ' on the user portal'
@@ -1383,7 +2442,7 @@ function revoke(realmId, username, serialHex, reasonId, kind, purpose) {
   if (done.ok && holderKind === 'person' && purposeId === 'tls-client') {
     noteCredentialExpiry('gone', scope, username, mine.certificatePem);
   }
-  log.debug("Leaving revoke(). ok=" + !!done.ok);
+  log.debug("Leaving revokeRecord(). ok=" + !!done.ok);
   return Object.assign({ certificate: mine, reason: reason }, done);
 }
 
@@ -1523,6 +2582,8 @@ function forgetDeletedHolder(spec) {
                 ((moved && moved.errors) || []).join(' '));
     });
   });
+
+  forgetHolderRows(scope, kind, id, subject);
 
   // THE CERTIFICATES THE ENTRY HELD, out of the attributes it had.
   const valuesOf = function (name) {
@@ -2676,6 +3737,14 @@ module.exports = {
   storedIdentityOf: storedIdentityOf,
   listFor: listFor,
   activeFor: activeFor,
+  heldCount: heldCount,
+  backfill: backfill,
+  refill: refill,
+  drainOwed: drainOwed,
+  owedJobSpec: owedJobSpec,
+  ensureOwedJob: ensureOwedJob,
+  OWED_JOB: OWED_JOB,
+  REPLACED_NOTE: REPLACED_NOTE,
   personCertificatesOf: personCertificatesOf,
   labelProblem: labelProblem,
   personDirectorySubject: personDirectorySubject,
@@ -2698,3 +3767,23 @@ module.exports = {
   signingCertificateFor: signingCertificateFor,
   report: report
 };
+
+// THE OTHER LOAD ORDER: the scheduler registers the owed-revocation job as it
+// loads if this module is loaded already; if the scheduler came first, the
+// job is registered from here.
+(function registerOwedJobIfSchedulerLoaded() {
+  log.debug("Entering registerOwedJobIfSchedulerLoaded().");
+  let loaded = null;
+  try {
+    const cached = require.cache[require.resolve('../cluster/scheduler')];
+    loaded = cached && cached.loaded ? cached.exports : null;
+  } catch (e) {
+    log.debug("Caught in registerOwedJobIfSchedulerLoaded(): " +
+              ((e && e.message) || e));
+    loaded = null;
+  }
+  if (loaded) {
+    ensureOwedJob(loaded);
+  }
+  log.debug("Leaving registerOwedJobIfSchedulerLoaded().");
+})();

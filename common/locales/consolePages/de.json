@@ -118,6 +118,7 @@
   "title.ssf-transmitters": "Signale von Partnern",
   "title.tls-connection": "TLS-Verbindung",
   "title.csp-reports": "CSP-Berichte",
+  "title.account-review": "Kontoprüfung",
   "title.pki-trust": "PKI-Vertrauen",
   "title.tls-trust": "Vertrauensspeicher für Clientzertifikate",
   "title.token-lifetimes": "Token-Laufzeiten",

@@ -88,6 +88,7 @@ Scope: `admin:read`.
 | `attributes.custom[].description` | string |  |  |
 | `attributes.custom[].dn` | string |  |  |
 | `attributes.custom[].label` | string |  |  |
+| `attributes.custom[].masked` | boolean |  |  |
 | `attributes.custom[].multi` | boolean |  |  |
 | `attributes.custom[].name` | string |  |  |
 | `attributes.custom[].portalEditable` | boolean |  |  |
@@ -1337,6 +1338,7 @@ Scope: `admin:write`.
 |---|---|---|---|
 | `description` | string |  | What it is for. Optional. |
 | `label` | string | yes | What the pages draw beside the name. |
+| `masked` | boolean |  | Whether the console and the user portal draw its values masked, with a Show control (ASVS 5.0.0 14.2.6). Presentation only: every API answers the whole value. Default false. |
 | `multiValued` | boolean, or string |  | Whether it holds several values (`true`, or `multiple` from a form). Default false. |
 | `name` | string | yes | The attribute's name. |
 | `portalEditable` | boolean |  | Whether a person may change their own values there (`POST /account-api/attributes`). Implies `portalVisible`, which is stored true with it. Default false. |
@@ -1351,6 +1353,7 @@ Scope: `admin:write`.
 | `definition.description` | string |  |  |
 | `definition.dn` | string |  |  |
 | `definition.label` | string |  |  |
+| `definition.masked` | boolean |  |  |
 | `definition.multi` | boolean |  |  |
 | `definition.name` | string |  |  |
 | `definition.portalEditable` | boolean |  |  |
@@ -1374,6 +1377,7 @@ Scope: `admin:write`.
 | `definition.description` | string |  |  |
 | `definition.dn` | string |  |  |
 | `definition.label` | string |  |  |
+| `definition.masked` | boolean |  |  |
 | `definition.multi` | boolean |  |  |
 | `definition.name` | string |  |  |
 | `definition.portalEditable` | boolean |  |  |
@@ -1528,6 +1532,7 @@ Scope: `admin:write`.
 | `definition.description` | string |  |  |
 | `definition.dn` | string |  |  |
 | `definition.label` | string |  |  |
+| `definition.masked` | boolean |  |  |
 | `definition.multi` | boolean |  |  |
 | `definition.name` | string |  |  |
 | `definition.portalEditable` | boolean |  |  |
@@ -1551,6 +1556,7 @@ Scope: `admin:write`.
 | `definition.description` | string |  |  |
 | `definition.dn` | string |  |  |
 | `definition.label` | string |  |  |
+| `definition.masked` | boolean |  |  |
 | `definition.multi` | boolean |  |  |
 | `definition.name` | string |  |  |
 | `definition.portalEditable` | boolean |  |  |
@@ -3428,7 +3434,7 @@ Writes `cn=<profile>,ou=postLoginPolicies` in this realm's directory, REPLACING 
 
 **The mail-encryption activity (#2009) is a block of its own**, off by default with its own switch, so a profile saved before reads it as off: `mailEnabled` asks a person whose mail is encrypted to a classical OpenPGP key or S/MIME certificate to register a post-quantum (ML-KEM) one after signing in; `mailNoKey` what a person whose mail is not encrypted is asked; `mailPrefer` what the step offers (an OpenPGP key, an uploaded S/MIME certificate, or either); `mailKeepClassical` how many days a replaced classical OpenPGP key stays on the entry and in the Web Key Directory beside the new one; and its own `mailSnoozeDays` and `mailGraceDays`.
 
-**The PIV re-issue (#2009) is a block of its own** too, off by default with its own switch: `pivEnabled` asks a person holding a PIV slot certificate this realm issued, in a slot `pivSlots` names, to enrol a new one after signing in when `pivTrigger` says it is due (`classical-issuer`: a classical CA signed it and the realm's EST Issuing CA is post-quantum; `expiring`: it expires within `pivRenewDays`); `pivTarget` `rekey` asks nobody; the old certificate is revoked when the new one is first used to sign in; and its own `pivSnoozeDays` and `pivGraceDays`.
+**The PIV re-issue (#2009) is a block of its own** too, off by default with its own switch: `pivEnabled` asks a person holding a PIV slot certificate this realm issued, in a slot `pivSlots` names, to enrol a new one after signing in when `pivTrigger` says it is due (`classical-issuer`: a classical CA signed it and the realm's EST Issuing CA is post-quantum; `expiring`: it expires within `pivRenewDays`); `pivTarget` `rekey` asks for a post-quantum subject key in a signature slot and does not ask for slot 9d; the old certificate is revoked when the new one is first used to sign in; and its own `pivSnoozeDays` and `pivGraceDays`.
 
 **Every field is required**, except the mail-encryption and PIV re-issue blocks, which a save may leave out to keep what the profile stored, and one left out is refused by name rather than reset to a default, because a save that quietly loosened a rule nobody mentioned is the mistake nobody sees.
 
@@ -3467,7 +3473,7 @@ Scope: `admin:write`.
 | `pivRenewDays` | integer, or string |  | Days before expiry a certificate is due. Between 1 and 365. Left out, the stored value stays. |
 | `pivSlots` | string |  | The slots looked at, comma-separated: 9a, 9c, 9d, 9e. Left out, the stored value stays. |
 | `pivSnoozeDays` | integer, or string |  | How long Skip puts the PIV re-issue off. Between 1 and 90. Left out, the stored value stays. |
-| `pivTarget` | one of `reissue`, `rekey` |  | reissue (a new certificate over a key the card makes again) or rekey (a post-quantum key on the card, which no card makes today, so nobody is asked). Left out, the stored value stays. |
+| `pivTarget` | one of `reissue`, `rekey` |  | reissue (a new certificate over a key the card makes again) or rekey (a post-quantum subject key in a signature slot; slot 9d is not asked, because a KEM cannot sign the certificate request). Left out, the stored value stays. |
 | `pivTrigger` | one of `classical-issuer`, `expiring`, `both` |  | What makes a certificate due: classical-issuer, expiring or both. Left out, the stored value stays. |
 | `precedence` | integer, or string |  | A named profile only: the lowest matching precedence wins. Default 100. |
 | `profile` | string |  | Which profile: `default`, or a named profile (lower-case letters, digits and hyphens), which is created by its first save. Left out, the save edits the default profile; given empty, or null, it is refused. |
@@ -4226,6 +4232,7 @@ Scope: `admin:write`.
 |---|---|---|---|
 | `description` | string |  | What it is for; empty removes it. Kept when not sent. |
 | `label` | string |  | What the pages draw beside the name. Kept when not sent. |
+| `masked` | boolean |  | Whether the console and the user portal draw its values masked, with a Show control (ASVS 5.0.0 14.2.6). Kept when not sent. |
 | `multiValued` | boolean, or string |  | Accepted only as the definition's own cardinality; any other is refused. |
 | `name` | string | yes | The attribute's name. |
 | `portalEditable` | boolean |  | Whether a person may change their own values on the user portal. Kept when not sent; true turns `portalVisible` on. |
@@ -4240,6 +4247,7 @@ Scope: `admin:write`.
 | `definition.description` | string |  |  |
 | `definition.dn` | string |  |  |
 | `definition.label` | string |  |  |
+| `definition.masked` | boolean |  |  |
 | `definition.multi` | boolean |  |  |
 | `definition.name` | string |  |  |
 | `definition.portalEditable` | boolean |  |  |
@@ -4263,6 +4271,7 @@ Scope: `admin:write`.
 | `definition.description` | string |  |  |
 | `definition.dn` | string |  |  |
 | `definition.label` | string |  |  |
+| `definition.masked` | boolean |  |  |
 | `definition.multi` | boolean |  |  |
 | `definition.name` | string |  |  |
 | `definition.portalEditable` | boolean |  |  |

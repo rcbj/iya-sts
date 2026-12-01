@@ -1819,6 +1819,10 @@
     "en": "7bda04372c270eb4",
     "text": "为 TRUE 时，本人可在用户门户上更改自己在某个自定义属性上的值。隐含 stsAttributePortalVisible。默认为 FALSE 或不存在。"
   },
+  "attributes.SCHEMA.attributes.stsAttributeMasked.what": {
+    "en": "cd5f2ac5eec14aa0",
+    "text": "TRUE 表示控制台和用户门户以遮蔽方式显示自定义属性的值，并附有“显示”按钮，直到有人要求查看（ASVS 5.0.0 14.2.6）。仅影响呈现：每个 API 都返回完整的值。默认为 FALSE 或不存在。"
+  },
   "attributes.SCHEMA.attributes.stsAttributePolicyPrecedence.what": {
     "en": "aae577af9c4de4d2",
     "text": "当此人及其群组指定了多个命名属性策略时，哪一个适用：最低者，取值 1 到 1000。"
@@ -2032,8 +2036,8 @@
     "text": "邮件加密：提供什么"
   },
   "postLogin.FIELDS.mailPrefer.what": {
-    "en": "98b3aa16d7513d5f",
-    "text": "此步骤提供什么。either：OpenPGP 密钥和 S/MIME 证书，先提供此人现在使用的那种。openpgp：仅提供 RFC 9980 OpenPGP 密钥。smime：仅提供上传的 ML-KEM S/MIME 证书（本领域不签发）。本领域无法接受的种类绝不提供；两种都不能时不询问任何人。"
+    "en": "0ea2a72f3b4cdde8",
+    "text": "此步骤提供什么。either：OpenPGP 密钥和 S/MIME 证书，先提供此人现在使用的那种。openpgp：仅提供 RFC 9980 OpenPGP 密钥。smime：仅提供在此步骤粘贴的 ML-KEM S/MIME 证书（门户的 OpenPGP 和 S/MIME 选项卡可以签发一个）。本领域无法接受的种类绝不提供；两种都不能时不询问任何人。"
   },
   "postLogin.FIELDS.mailKeepClassical.unit": {
     "en": "ab51004e9d71a485",
@@ -2112,8 +2116,8 @@
     "text": "PIV 重新签发：签发什么"
   },
   "postLogin.FIELDS.pivTarget.what": {
-    "en": "3ebbad69d34f11b3",
-    "text": "新证书针对什么。reissue：针对卡在同一插槽中重新生成的密钥签发新证书，由本领域的 EST 签发 CA 签名。rekey：卡上的后量子密钥，目前没有 PIV 卡能生成，因此设为 rekey 的配置文件不会要求任何人。"
+    "en": "62cd10d46f6184a6",
+    "text": "新证书针对什么。reissue：针对卡在同一插槽中重新生成的密钥签发新证书，由本领域的 EST 签发 CA 签名。rekey：签名插槽（9a、9c 或 9e）中由卡证明的后量子主体密钥（ML-DSA 或 SLH-DSA）。主体密钥已是后量子的插槽不会被要求。插槽 9d 不会被要求：它的密钥是 KEM，而 KEM 无法签署此次注册的证书请求。"
   },
   "postLogin.SCHEMA.objectClasses.stsPostLoginPolicy.what": {
     "en": "b1a01fe693170513",
@@ -2168,8 +2172,8 @@
     "text": "邮件完全未加密的人（stsMailEncryption 为 none 或未设置）。leave：不询问。invite：请其注册后量子密钥，且始终可以跳过。require：询问，且只能在允许的时间内跳过。"
   },
   "postLogin.SCHEMA.attributes.stsPostLoginMailPrefer.what": {
-    "en": "98b3aa16d7513d5f",
-    "text": "此步骤提供什么。either：OpenPGP 密钥和 S/MIME 证书，先提供此人现在使用的那种。openpgp：仅提供 RFC 9980 OpenPGP 密钥。smime：仅提供上传的 ML-KEM S/MIME 证书（本领域不签发）。本领域无法接受的种类绝不提供；两种都不能时不询问任何人。"
+    "en": "0ea2a72f3b4cdde8",
+    "text": "此步骤提供什么。either：OpenPGP 密钥和 S/MIME 证书，先提供此人现在使用的那种。openpgp：仅提供 RFC 9980 OpenPGP 密钥。smime：仅提供在此步骤粘贴的 ML-KEM S/MIME 证书（门户的 OpenPGP 和 S/MIME 选项卡可以签发一个）。本领域无法接受的种类绝不提供；两种都不能时不询问任何人。"
   },
   "postLogin.SCHEMA.attributes.stsPostLoginMailKeepClassical.what": {
     "en": "c8030fa81a2f934d",
@@ -2200,8 +2204,8 @@
     "text": "当 pivTrigger 为 expiring 或 both 时，PIV 插槽证书在过期前多少天到期需续订。"
   },
   "postLogin.SCHEMA.attributes.stsPostLoginPivTarget.what": {
-    "en": "3ebbad69d34f11b3",
-    "text": "新证书针对什么。reissue：针对卡在同一插槽中重新生成的密钥签发新证书，由本领域的 EST 签发 CA 签名。rekey：卡上的后量子密钥，目前没有 PIV 卡能生成，因此设为 rekey 的配置文件不会要求任何人。"
+    "en": "62cd10d46f6184a6",
+    "text": "新证书针对什么。reissue：针对卡在同一插槽中重新生成的密钥签发新证书，由本领域的 EST 签发 CA 签名。rekey：签名插槽（9a、9c 或 9e）中由卡证明的后量子主体密钥（ML-DSA 或 SLH-DSA）。主体密钥已是后量子的插槽不会被要求。插槽 9d 不会被要求：它的密钥是 KEM，而 KEM 无法签署此次注册的证书请求。"
   },
   "postLogin.SCHEMA.attributes.stsPostLoginPrecedence.what": {
     "en": "2b5b2ba409912c7d",
@@ -2328,8 +2332,8 @@
     "text": "当证书由经典 CA 签名且本领域的 EST 签发 CA 是后量子的时，或在过期前 {{days}} 天，证书到期"
   },
   "postLogin.sentences.pivTargetRekey": {
-    "en": "812934151a1711bd",
-    "text": "要求卡上的后量子密钥，而目前没有 PIV 卡能生成，因此不会要求任何人"
+    "en": "1729d6e2ba6859bb",
+    "text": "在每个密钥仍为经典算法的签名插槽中要求后量子主体密钥；插槽 9d 不会被要求，因为密钥管理密钥是 KEM，而 KEM 无法签署此次注册的证书请求"
   },
   "postLogin.sentences.pivSuperseded": {
     "en": "89b3974d23046244",

@@ -135,6 +135,23 @@ const pqc = require('./crypto_impl/pqc');
 // certificate whose key OpenSSL does not parse, which `certificateHoldsKey()`
 // compares against a registered post-quantum JWK.
 const pkijs = require('pkijs');
+
+// THE CA KEYS IN THE HSM (ASVS 5.0.0 13.3.3): `x509.js` signs with a key it
+// does not hold through the slot this module fills, here at load — the
+// reference test and the token's signature, both `crypto.js`'s. x509.js's
+// header argues the slot; `pki_revocation.js` reaches it through x509.js.
+x509.setExternalSigner({
+  holds: function (privatePem) {
+    log.debug("Entering holds().");
+    log.debug("Leaving holds().");
+    return stsCrypto.isHsmKey(privatePem);
+  },
+  sign: function (privatePem, sig, data) {
+    log.debug("Entering sign().");
+    log.debug("Leaving sign().");
+    return stsCrypto.hsmX509SignatureAsync(privatePem, sig, data);
+  }
+});
 // The DER reader pkijs is built on, for the two sigstore extensions pkijs
 // does not parse itself (#170).
 const asn1js = require('asn1js');
@@ -741,16 +758,58 @@ function alternativeKeyAlgFrom(asked) {
 // does not (a classical or imported authority). ONE place, so that every door
 // that issues — a tier, a signing key's certificate, an application's key
 // pair, a TLS server, an enrollment — signs twice or not by the same rule.
-function alternativeSignatureBy(ca) {
+//
+// `altKey` is the alternative key leased for this one signature
+// (`issueSigned()`): a sealed tier's key is asked whether it is there
+// without being unsealed, and is unsealed only by the lease.
+function alternativeSignatureBy(ca, altKey) {
   log.debug("Entering alternativeSignatureBy().");
-  if (!ca || !ca.altPrivateKeyPem || !ca.altKeyAlg) {
+  if (!ca || !ca.altKeyAlg ||
+      !keystore.tierKeyPresent(ca, 'altPrivateKeyPem')) {
     log.debug("Leaving alternativeSignatureBy(). The issuer is classical.");
     return {};
   }
   log.debug("Leaving alternativeSignatureBy(). " + ca.altKeyAlg);
   return { altSignature: { signatureAlg: ca.altKeyAlg,
-                           privateKeyPem: ca.altPrivateKeyPem,
+                           privateKeyPem: altKey || ca.altPrivateKeyPem,
                            keyAlg: ca.altKeyAlg } };
+}
+
+// ---------------------------------------------------------------------------
+// EVERY CERTIFICATE A HELD AUTHORITY SIGNS IS SIGNED WITH ITS KEYS LEASED
+// (#2361's follow-up, ASVS 5.0.0 11.7.2). `keystore.js` holds a tier's keys
+// sealed; `leaseTierKey()` unseals one for this certificate — a KeyObject
+// for a classical key, its DER for a post-quantum or composite one, which
+// `x509.js` signs with as they are — and `release()` zeroes the DER once it
+// is signed. So no PEM of a CA key is made to issue a certificate. `ca` is
+// the authority whose classical key signs (null where the spec names its
+// own, a self-signed Root); `altSigner` the one whose alternative key makes
+// the alternative signature, or null.
+// ---------------------------------------------------------------------------
+async function issueSigned(ca, altSigner, spec) {
+  log.debug("Entering issueSigned().");
+  const key = ca ? keystore.leaseTierKey(ca, 'privateKeyPem') : null;
+  const alt = altSigner ? keystore.leaseTierKey(altSigner, 'altPrivateKeyPem')
+                        : null;
+  try {
+    const full = Object.assign({}, spec,
+                               alternativeSignatureBy(altSigner,
+                                                      alt ? alt.key : null));
+    if (key) {
+      full.issuer = Object.assign({}, spec.issuer,
+                                  { privateKeyPem: key.key });
+    }
+    const issued = await x509.issueCertificate(full);
+    log.debug("Leaving issueSigned().");
+    return issued;
+  } finally {
+    if (key) {
+      key.release();
+    }
+    if (alt) {
+      alt.release();
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1063,6 +1122,386 @@ function certificateInstant(at) {
   return when;
 }
 
+// ===========================================================================
+// THE CERTIFICATE AUTHORITY KEYS IN THE HSM BY DEFAULT WHEN THERE IS ONE
+// (ASVS 5.0.0 13.3.3, item 2 of the plan rcbj approved, 2026-11-30).
+//
+// The Root, every Intermediate and every Issuing CA — whose keys also sign
+// the CRLs and OCSP answers, there being no separate revocation signer — are
+// the rarely used, high-value keys: they sign a handful of times an hour, so
+// the HSM's latency costs nothing. `pki.caKeysInHsm` (auto | on | off)
+// decides where a NEW one is made:
+//
+//   * **`auto`, the default, is the HSM when one is configured**: the token
+//     keys.signingKeyToken names is open in this process (`secrets.js`
+//     opens it in every process and request worker at the keystore's
+//     start), and the keystore persists, as in product mode. Otherwise
+//     software, and nothing changes — HSM is never required by default
+//     (rcbj's standing decision).
+//   * **`on`** requires it: a CA is not built without it (STS-PKI-0313).
+//   * **`off`** keeps software.
+//
+// A key made in the HSM is sensitive, cannot be extracted, may only SIGN
+// (`signOnly`: no CKA_DECRYPT or CKA_DERIVE, which a realm's token-signing
+// keys carry because the code models no key separation there), and is
+// stored as its reference (`pkcs11-key:v1:…`) where the PEM was, so the row
+// is sealed, shared with the request workers and merged across nodes as
+// before. Every signature it makes goes through x509.js's external signer:
+// C_SignAsync, off the event loop, in whichever thread signs.
+//
+// **WHAT STAYS IN SOFTWARE, AND SAYS SO (STS-PKI-0314)**: a post-quantum or
+// composite CA key, and the alternative (hybrid, #68) key, which is
+// post-quantum — no PKCS#11 mechanism here signs an X.509 structure with
+// one — and a kind the module cannot make (Ed25519 on a module without
+// CKM_EC_EDWARDS_KEY_PAIR_GEN).
+//
+// **A KEY ALREADY HELD IS NEVER MOVED BY THE SETTING** (backwards
+// compatibility: moving a CA key is an operator's deliberate act). The act
+// is `rekey-ca-into-hsm` on /admin/pki and POST
+// /admin-api/pki/rekey-ca-into-hsm, which re-keys the CA through the
+// existing machinery — Reissue for an Issuing CA, Rebuild the branch for an
+// Intermediate, Replace the Root — once `caKeysInHsm()` resolves on, so the
+// new key is made in the token. Importing an existing software key into the
+// token (C_CreateObject) is NOT offered: a key that has lived in a
+// process's memory is not made safer by copying it, and re-keying works on
+// every token.
+//
+// **A CLUSTER NEEDS THE SAME TOKEN ON EVERY NODE** — a network-attached HSM,
+// or one whose objects every node's module can see — exactly as a realm's
+// signing keys in the HSM do (docs/v1.2.0/hsm.md): the reference names the
+// token's URI and the key's CKA_ID, and each node resolves it on its own
+// sessions. A node whose token lacks the key cannot sign with that CA
+// (STS-KEYS-0203). The CA builds themselves are already once in the cluster
+// (`oneBuildInTheCluster()`), so two nodes never make two keys for one CA.
+// ===========================================================================
+/**
+ * Where a NEW certificate authority key is made in this process: the
+ * setting, its resolved value, the token, and why.
+ *
+ * @returns `{ setting, inHsm, required, token, why }`
+ */
+function caKeysInHsm() {
+  log.debug("Entering caKeysInHsm().");
+  const asked = String(config.value('pki.caKeysInHsm') || 'auto');
+  const setting = ['auto', 'on', 'off'].indexOf(asked) >= 0 ? asked : 'auto';
+  const held = setting === 'off' ? null
+    : require('./secrets').heldSigningToken();
+  let inHsm = false;
+  let why = '';
+  if (setting === 'off') {
+    why = 'pki.caKeysInHsm is off';
+  } else if (!held) {
+    why = 'no HSM token is open in this process (keys.signingKeyToken)';
+  } else if (!keystore.persists()) {
+    why = 'the keystore does not persist, so every start would leave a ' +
+          'new key in the token';
+  } else {
+    inHsm = true;
+    why = 'new CA keys are made in ' + held.uri;
+  }
+  log.debug("Leaving caKeysInHsm(). " + inHsm + ": " + why);
+  return { setting: setting, inHsm: inHsm, required: setting === 'on',
+           token: held ? held.uri : '', why: why };
+}
+
+// The token's description of a CA key algorithm, or null for one no HSM
+// key is made for (post-quantum and composite keys).
+function hsmCaKeySpec(keyAlgId) {
+  log.debug("Entering hsmCaKeySpec(). " + keyAlgId);
+  const desc = keyMaterial.keyAlg(keyAlgId) || {};
+  let out = null;
+  if (desc.kind === 'rsa') {
+    out = { kty: 'RSA', bits: desc.bits || 3072 };
+  } else if (desc.kind === 'ec' && desc.curve) {
+    out = { kty: 'EC', crv: desc.curve };
+  } else if (desc.kind === 'okp' &&
+             String(desc.name || 'Ed25519') === 'Ed25519') {
+    out = { kty: 'OKP', crv: 'Ed25519' };
+  }
+  log.debug("Leaving hsmCaKeySpec(). " + (out ? out.kty : 'none'));
+  return out ? Object.assign({ signOnly: true }, out) : null;
+}
+
+// The CKA_LABEL a CA key is made under, so an operator listing the token
+// (pkcs11-tool, yubihsm-shell) can tell which CA it is.
+function caKeyLabel(spec) {
+  log.debug("Entering caKeyLabel().");
+  const scope = String(spec.scope || '') || 'default';
+  log.debug("Leaving caKeyLabel().");
+  return ('sts-ca-' + scope.replace(/^\*/, '') + '-' + spec.tier +
+          (spec.useCase ? '-' + spec.useCase : '')).slice(0, 64);
+}
+
+// A key made in software where the HSM was asked for: logged, and the PKI
+// view says where it is.
+function caKeyInSoftware(keyAlgId, label, why) {
+  log.debug("Entering caKeyInSoftware(). " + keyAlgId);
+  log.warn(errorCodes.tag('STS-PKI-0314') + 'pki: the ' + label + ' key (' +
+           keyAlgId + ') is made in software, not in the HSM: ' + why + '.');
+  log.debug("Leaving caKeyInSoftware().");
+  return keyMaterial.generateKeyPair(keyAlgId);
+}
+
+// Whether this process has said that it makes CA keys in software with a
+// token configured (STS-PKI-0314, once per process).
+let caSoftwareFallbackSaid = false;
+
+/**
+ * Makes a certificate authority's key pair: in the HSM where
+ * `caKeysInHsm()` resolves on and the token can make its kind, in software
+ * otherwise. Off the event loop either way.
+ *
+ * @param keyAlgId - the key algorithm (`key_material.js`'s id)
+ * @param label - the CKA_LABEL
+ * @returns a promise of `{ privatePem, publicPem }`; an HSM key's
+ *   `privatePem` is its reference
+ * @throws STS-PKI-0313 where `pki.caKeysInHsm` is `on` and no HSM can be had
+ */
+async function caKeyPair(keyAlgId, label) {
+  log.debug("Entering caKeyPair(). " + keyAlgId);
+  const where = caKeysInHsm();
+  if (!where.inHsm) {
+    if (where.required) {
+      // Logged here, with the code, as well as thrown: the builds that
+      // catch it log under their own build code.
+      log.error(errorCodes.tag('STS-PKI-0313') + 'pki: the ' + label +
+                ' key is not made: pki.caKeysInHsm is on and ' + where.why +
+                '. No CA is built without the HSM.');
+      log.debug("Leaving caKeyPair(). Required and not had.");
+      throw errorCodes.mark(new Error('pki.caKeysInHsm is on and the CA ' +
+        'key cannot be made in the HSM: ' + where.why + '.'),
+        'STS-PKI-0313');
+    }
+    // A TOKEN CONFIGURED AND STILL SOFTWARE HERE — a process that did not
+    // open it, or a keystore that does not persist — is said once per
+    // process, never once per key.
+    if (where.setting !== 'off' && !caSoftwareFallbackSaid &&
+        String(config.value('keys.signingKeyToken') || '').trim()) {
+      caSoftwareFallbackSaid = true;
+      log.warn(errorCodes.tag('STS-PKI-0314') + 'pki: an HSM is ' +
+               'configured (keys.signingKeyToken) and this process makes ' +
+               'CA keys in software: ' + where.why + '. Said once per ' +
+               'process.');
+    }
+    log.debug("Leaving caKeyPair(). Software.");
+    return keyMaterial.generateKeyPair(keyAlgId);
+  }
+  const spec = hsmCaKeySpec(keyAlgId);
+  const held = require('./secrets').heldSigningToken();
+  if (!spec) {
+    log.debug("Leaving caKeyPair(). Not a kind the HSM holds.");
+    return caKeyInSoftware(keyAlgId, label, 'no PKCS#11 mechanism signs a ' +
+                           'certificate with a ' + keyAlgId + ' key');
+  }
+  if (!held || !held.token.canGenerate(spec)) {
+    log.debug("Leaving caKeyPair(). The module cannot make it.");
+    return caKeyInSoftware(keyAlgId, label, 'the module offers no ' +
+                           'mechanism to make it');
+  }
+  let made;
+  try {
+    made = await stsCrypto.generatePkcs11KeyPairAsync(held.token, held.uri,
+                                                      spec, label);
+  } catch (e) {
+    log.debug("Caught in caKeyPair(): " + ((e && e.message) || e));
+    if (errorCodes.codeOf(e) !== 'STS-KEYS-0207') {
+      throw e;
+    }
+    log.debug("Leaving caKeyPair(). The module refused the kind.");
+    return caKeyInSoftware(keyAlgId, label, (e && e.message) || String(e));
+  }
+  log.info('pki: the ' + label + ' key (' + keyAlgId + ') was made in the ' +
+           'HSM, ' + held.uri + ': sensitive, not extractable, sign only.');
+  log.debug("Leaving caKeyPair(). In the HSM.");
+  return { privatePem: made.privateKey.ref,
+           publicPem: made.publicKey.export({ type: 'spki', format: 'pem' }) };
+}
+
+/**
+ * Where one CA tier's key lives: `hsm` or `software`.
+ *
+ * @param tier - the tier record
+ * @returns 'hsm', 'software', or '' for no tier
+ */
+// Whether a tier's key is an HSM's reference, asked of the value only where
+// the key is not held sealed (a sealed key is in software).
+function caKeyInHsm(tier, name) {
+  log.debug("Entering caKeyInHsm().");
+  const out = !keystore.tierKeySealed(tier, name) &&
+              stsCrypto.isHsmKey(tier[name]);
+  log.debug("Leaving caKeyInHsm(). " + out);
+  return out;
+}
+
+function caKeyLocation(tier) {
+  log.debug("Entering caKeyLocation().");
+  // A key held sealed is in software, said without unsealing it.
+  const out = !tier ? ''
+    : (caKeyInHsm(tier, 'privateKeyPem') ? 'hsm' : 'software');
+  log.debug("Leaving caKeyLocation(). " + out);
+  return out;
+}
+
+/**
+ * Every CA tier of the given scopes with where its key lives, and where a
+ * new one would be made — what `/admin/pki` and GET /admin-api/pki draw.
+ *
+ * @param scopeIds - the scopes (realm ids and `PROCESS_SCOPE`)
+ * @returns `{ setting, inHsm, token, why, tiers: [{ scope, tier, useCase,
+ *   label, location, altLocation, imported }] }`
+ */
+function caKeysReport(scopeIds) {
+  log.debug("Entering caKeysReport().");
+  const where = caKeysInHsm();
+  const tiers = [];
+  const add = function (scopeId, one) {
+    log.debug("Entering add().");
+    if (!one) {
+      log.debug("Leaving add(). No tier.");
+      return;
+    }
+    let altLocation = null;
+    if (keystore.tierKeyPresent(one, 'altPrivateKeyPem')) {
+      altLocation = caKeyInHsm(one, 'altPrivateKeyPem') ? 'hsm' : 'software';
+    }
+    tiers.push({ scope: scopeId, tier: one.tier,
+                 useCase: one.useCase || null,
+                 label: one.label || one.tier,
+                 location: caKeyLocation(one), altLocation: altLocation,
+                 imported: !!one.imported });
+    log.debug("Leaving add().");
+  };
+  add(SERVICE_SCOPE, serviceRoot());
+  (scopeIds || []).forEach(function (scopeId) {
+    const row = rawRowFor(String(scopeId));
+    if (!row) {
+      return;
+    }
+    add(String(scopeId), row.intermediate);
+    Object.keys(row.issuing || {}).forEach(function (useCaseId) {
+      add(String(scopeId), row.issuing[useCaseId]);
+    });
+  });
+  log.debug("Leaving caKeysReport(). " + tiers.length + " tier(s).");
+  return { setting: where.setting, inHsm: where.inHsm, token: where.token,
+           why: where.why, tiers: tiers };
+}
+
+// A re-key's refusal, in the shape a build answers.
+function rekeyRefusal(sentence, code) {
+  log.debug("Entering rekeyRefusal(). " + code);
+  log.debug("Leaving rekeyRefusal().");
+  return errorCodes.mark({ ok: false, errors: [sentence] }, code);
+}
+
+/**
+ * Whether one CA may be re-keyed into the HSM now, and if not why: the
+ * operator act's checks, made before anything is replaced.
+ *
+ * @param scopeId - a realm id or `PROCESS_SCOPE`; ignored for the Root
+ * @param tierName - 'root', 'intermediate' or 'issuing'
+ * @param useCaseId - the Issuing CA's use case
+ * @returns null when it may, else `{ ok: false, errors }` marked
+ *   STS-PKI-0315 or STS-PKI-0316
+ */
+function rekeyIntoHsmProblem(scopeId, tierName, useCaseId) {
+  log.debug("Entering rekeyIntoHsmProblem(). " + tierName);
+  if (['root', 'intermediate', 'issuing'].indexOf(tierName) < 0) {
+    log.debug("Leaving rekeyIntoHsmProblem(). No such tier.");
+    return rekeyRefusal('The tier is root, intermediate or issuing.',
+                        'STS-PKI-0316');
+  }
+  const where = caKeysInHsm();
+  if (!where.inHsm) {
+    log.debug("Leaving rekeyIntoHsmProblem(). Not in force.");
+    return rekeyRefusal('A new CA key would be made in software here: ' +
+                        where.why + '. Configure the HSM ' +
+                        '(keys.signingKeyToken) and set pki.caKeysInHsm ' +
+                        'to auto or on first.', 'STS-PKI-0315');
+  }
+  const row = tierName === 'root' ? null : rawRowFor(String(scopeId));
+  let tier = null;
+  if (tierName === 'root') {
+    tier = serviceRoot();
+  } else if (tierName === 'intermediate') {
+    tier = (row && row.intermediate) || null;
+  } else {
+    tier = (row && row.issuing && row.issuing[useCaseId]) || null;
+  }
+  if (!tier) {
+    log.debug("Leaving rekeyIntoHsmProblem(). Not built.");
+    return rekeyRefusal('That certificate authority is not built.',
+                        'STS-PKI-0316');
+  }
+  if (tier.imported) {
+    log.debug("Leaving rekeyIntoHsmProblem(). Imported.");
+    return rekeyRefusal('That certificate authority was imported: its key ' +
+                        'is yours, and re-keying it would throw it away. ' +
+                        'Import one whose key is in your HSM, or rebuild ' +
+                        'it here.', 'STS-PKI-0316');
+  }
+  if (caKeyLocation(tier) === 'hsm') {
+    log.debug("Leaving rekeyIntoHsmProblem(). Already there.");
+    return rekeyRefusal('That certificate authority\'s key is already in ' +
+                        'the HSM.', 'STS-PKI-0316');
+  }
+  if (!hsmCaKeySpec(tier.keyAlg)) {
+    log.debug("Leaving rekeyIntoHsmProblem(). A kind the HSM does not hold.");
+    return rekeyRefusal('A ' + tier.keyAlg + ' key is not made in the HSM ' +
+                        'here: only RSA, ECDSA and Ed25519 CA keys are.',
+                        'STS-PKI-0316');
+  }
+  log.debug("Leaving rekeyIntoHsmProblem(). It may.");
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// A CA TIER'S PRIVATE KEYS ARE NOT ENUMERABLE (#2361, ASVS 5.0.0 11.7.2).
+// `keystore.js` holds every tier with `privateKeyPem` and `altPrivateKeyPem`
+// as getters over a KeyObject or bytes (the block above its
+// `ObservedPkiMap`), so a spread or `Object.assign()` of a held tier copies
+// NEITHER. A copy that must carry them names them: `withTierKeys()` writes
+// them out for a new row (made for one save, and held again by the
+// keystore); `lendTierKeys()` gives a transient view getters that read the
+// tier at each use and keep nothing.
+// ---------------------------------------------------------------------------
+function withTierKeys(out, tier) {
+  log.debug("Entering withTierKeys().");
+  ['privateKeyPem', 'altPrivateKeyPem'].forEach(function (name) {
+    // A SEALED key is carried sealed (#2361's follow-up): the new row is
+    // held with the same sealed copy, and no PEM is made of it.
+    if (keystore.carryTierKey(out, tier, name)) {
+      return;
+    }
+    const value = tier ? tier[name] : undefined;
+    if (value !== undefined) {
+      out[name] = value;
+    }
+  });
+  log.debug("Leaving withTierKeys().");
+  return out;
+}
+
+function lendTierKeys(out, tier) {
+  log.debug("Entering lendTierKeys().");
+  // THE TIER IT WAS LENT FROM (#2361's follow-up): `keystore.leaseTierKey()`
+  // follows it, so an issuer from this list signs with a leased key and no
+  // PEM is made.
+  Object.defineProperty(out, 'lentFrom', {
+    enumerable: false, configurable: true, value: tier
+  });
+  ['privateKeyPem', 'altPrivateKeyPem'].forEach(function (name) {
+    Object.defineProperty(out, name, {
+      enumerable: false, configurable: true,
+      get: function () {
+        return tier[name] || null;
+      }
+    });
+  });
+  log.debug("Leaving lendTierKeys().");
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 async function issueCaTier(spec) {
   log.debug('Entering issueCaTier(). profile=' + spec.profile);
@@ -1079,7 +1518,8 @@ async function issueCaTier(spec) {
   const sigAlgId = signatureForIssuer(spec.parent, spec.signatureAlg, keyAlgId);
   const years = Number(spec.years) > 0 ? Math.floor(Number(spec.years))
                                        : profile.years;
-  const pair = await keyMaterial.generateKeyPair(keyAlgId);
+  // In the HSM where `pki.caKeysInHsm` resolves on (ASVS 5.0.0 13.3.3).
+  const pair = await caKeyPair(keyAlgId, caKeyLabel(spec));
   // THE ALTERNATIVE KEY (#68). `spec.altKeyAlg` is null for a classical tier;
   // absent, it is the setting — so a caller that predates the field (a reissue
   // of a tier built before it) still gets the service's choice.
@@ -1122,7 +1562,7 @@ async function issueCaTier(spec) {
   const subject = [{ name: 'CN', value: spec.cn },
                    { name: 'O', value: spec.organisation }]
     .concat(spec.country ? [{ name: 'C', value: spec.country }] : []);
-  const issued = await x509.issueCertificate(Object.assign({
+  const issued = await issueSigned(spec.parent || null, altSigner, {
     subject: subject,
     subjectPublicKey: pair.publicPem,
     subjectAltPublicKey: altPair ? altPair.publicPem : undefined,
@@ -1132,7 +1572,6 @@ async function issueCaTier(spec) {
     notAfter: notAfter.toISOString(),
     issuer: spec.parent
       ? { certificatePem: spec.parent.certificatePem,
-          privateKeyPem: spec.parent.privateKeyPem,
           keyAlg: spec.parent.keyAlg }
       : { privateKeyPem: pair.privatePem, keyAlg: keyAlgId },
     extensions: Object.assign({
@@ -1161,7 +1600,7 @@ async function issueCaTier(spec) {
       ? revocationExtensionsFor(spec.parent.scope || spec.scope,
                                 spec.parent.useCase || spec.parent.tier)
       : {})
-  }, alternativeSignatureBy(altSigner)));
+  });
   log.debug('Leaving issueCaTier(). ' + issued.subject +
             (altPair ? ' (hybrid, ' + altKeyAlg + ')' : ''));
   return {
@@ -1184,7 +1623,9 @@ async function issueCaTier(spec) {
     altKeyAlg: altPair ? altKeyAlg : null,
     altPrivateKeyPem: altPair ? altPair.privatePem : null,
     altPublicKeyPem: altPair ? altPair.publicPem : null,
-    altSignatureAlg: (altSigner && altSigner.altPrivateKeyPem &&
+    altSignatureAlg: (altSigner &&
+                      keystore.tierKeyPresent(altSigner,
+                                              'altPrivateKeyPem') &&
                       altSigner.altKeyAlg) || null,
     thumbprint: thumbprintOf(issued.pem),
     imported: false,
@@ -2760,7 +3201,19 @@ function saveRow(realmId, row) {
     log.debug('Leaving saveRow(). Nothing left; the row was removed.');
     return;
   }
-  keystore.attachPki(id, row);
+  // THE COMPATIBILITY SHAPE IS NOT STORED, HOWEVER THE ROW ARRIVED (#2361's
+  // review). `rawChainFor()` composes `tiers` on the way out, and a caller
+  // that edits that view and saves it — `issueSigningKeyPair()` does — would
+  // otherwise store the service Root, private key and all, inside a realm's
+  // row: one more copy of the Root's key, and one the Root's own row does
+  // not govern. A row stored with it before this is read as it always was
+  // (`keystore.js` holds its tiers like the others) and loses it here, at
+  // its next save.
+  const stored = row.tiers ? Object.assign({}, row) : row;
+  if (stored !== row) {
+    delete stored.tiers;
+  }
+  keystore.attachPki(id, stored);
   // AND PUT ITS REVOCATION LISTS IN THE DIRECTORY, because every certificate
   // this row's authorities sign names an `ldap://` address for one — see
   // `publishScopeSoon()`. Lazily required for `revocationExtensionsFor()`'s
@@ -2955,7 +3408,10 @@ function describeTree(realmIds) {
       return { id: one.id, label: one.label, scope: one.scope,
                what: one.what };
     }),
-    scopes: scopes.map(describeScope)
+    scopes: scopes.map(describeScope),
+    // Where each CA's key lives, and where a new one is made (ASVS 5.0.0
+    // 13.3.3).
+    caKeys: caKeysReport(scopes)
   };
   log.debug('Leaving describeTree(). ' + out.scopes.length + ' scope(s).');
   return out;
@@ -3661,7 +4117,7 @@ async function issueSigningKeyPair(realmId, opts) {
   try {
     // Signed twice where the Issuing CA is hybrid (#68) — see
     // alternativeSignatureBy().
-    issued = await x509.issueCertificate(Object.assign({
+    issued = await issueSigned(issuing, issuing, Object.assign({
       subject: subject,
       subjectPublicKey: pair.publicPem,
       signatureAlg: sigAlgId,
@@ -3669,7 +4125,6 @@ async function issueSigningKeyPair(realmId, opts) {
       notBefore: notBefore.toISOString(),
       notAfter: notAfter.toISOString(),
       issuer: { certificatePem: issuing.certificatePem,
-                privateKeyPem: issuing.privateKeyPem,
                 keyAlg: issuing.keyAlg },
       extensions: Object.assign({
         basicConstraints: { present: true, critical: true, ca: false },
@@ -3709,7 +4164,7 @@ async function issueSigningKeyPair(realmId, opts) {
       // — was the one certificate that could not say where to look. The
       // issuer is the use case the chain's Issuing tier belongs to.
       revocationExtensionsFor(id, issuing.useCase || primaryUseCaseFor(id)))
-    }, alternativeSignatureBy(issuing)));
+    }));
   } catch (e) {
     log.error(errorCodes.tag('STS-PKI-0013') + 'pki: a signing certificate ' +
                                                'for ' +
@@ -7704,7 +8159,7 @@ async function certify(scopeId, useCaseId, spec) {
       .concat(facts.country ? [{ name: 'C', value: facts.country }] : []);
   let issued;
   try {
-    issued = await x509.issueCertificate(Object.assign({
+    issued = await issueSigned(ca, ca, Object.assign({
       subject: subject,
       subjectPublicKey: spec.publicKeyPem,
       // A HYBRID LEAF (#68): the subject's second key, a signer group's
@@ -7715,8 +8170,7 @@ async function certify(scopeId, useCaseId, spec) {
       profile: spec.profile || 'digital-signature',
       notBefore: notBefore.toISOString(),
       notAfter: notAfter.toISOString(),
-      issuer: { certificatePem: ca.certificatePem,
-                privateKeyPem: ca.privateKeyPem, keyAlg: ca.keyAlg },
+      issuer: { certificatePem: ca.certificatePem, keyAlg: ca.keyAlg },
       extensions: Object.assign({
         basicConstraints: { present: true, critical: true, ca: false },
         keyUsage: { present: true, critical: true,
@@ -7725,7 +8179,7 @@ async function certify(scopeId, useCaseId, spec) {
         subjectKeyIdentifier: { present: true },
         authorityKeyIdentifier: { present: true }
       }, revocationExtensionsFor(id, uc.id), spec.extensions || {})
-    }, alternativeSignatureBy(ca)));
+    }));
   } catch (e) {
     log.error(errorCodes.tag('STS-PKI-0024') + 'pki: the ' + uc.label + ' ' +
         'certificate for "' + spec.slot +
@@ -8311,10 +8765,13 @@ async function issueTlsServerKeyPair(scopeId, useCaseId, spec) {
 // and so revoking — another's.
 // ===========================================================================
 /**
- * The key algorithms a KDC certificate is issued with: the ones every
- * PKINIT client verifies a CMS signature with.
+ * The key algorithms a KDC certificate is issued with. The default stays
+ * ec-p256, which every current PKINIT client verifies. ML-DSA is offered
+ * for a realm whose clients verify RFC 9882; no shipping client does yet,
+ * and an ML-KEM exchange under the default key is confidentiality only.
  */
-const KDC_KEY_ALGS = ['ec-p256', 'ec-p384', 'rsa-2048', 'rsa-3072'];
+const KDC_KEY_ALGS = ['ec-p256', 'ec-p384', 'rsa-2048', 'rsa-3072',
+                      'ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87'];
 /**
  * The key algorithm a KDC certificate is issued with when none is named.
  */
@@ -8393,13 +8850,24 @@ async function issueKdcKeyPair(scopeId, spec) {
   return { ok: true,
            issued: Object.assign(describeCertificate(made.record), {
              scope: id,
+             keyAlg: keyAlgId,
              privateKeyPem: pair.privatePem,
              // RFC 4556 section 3.2.3.1 item 6: a PKINIT reply's certificates
              // "MUST NOT contain root CA certificates".
              chainWithoutRootPem: (made.record.chainPem || []).filter(
                function (pem) {
-                 const x = stsCrypto.parseCertificate(pem);
-                 return x.subject !== x.issuer;
+                 try {
+                   const x = stsCrypto.parseCertificate(pem);
+                   return x.subject !== x.issuer;
+                 } catch (e) {
+                   // An ML-DSA leaf is one node may not load. Keeping it
+                   // is the safe side of the rule above: a certificate
+                   // node cannot read is not the Root, and dropping it
+                   // would omit the issuer the client needs.
+                   log.debug('Caught in issueKdcKeyPair(): ' +
+                             ((e && e.message) || e));
+                   return true;
+                 }
                }),
              anchorPem: root ? root.certificatePem : ''
            }) };
@@ -8429,7 +8897,25 @@ const CERT_SIGNATURE_DIGESTS = {
   '1.2.840.113549.1.1.13': 'sha512',
   '1.2.840.10045.4.3.2': 'sha256',
   '1.2.840.10045.4.3.3': 'sha384',
-  '1.2.840.10045.4.3.4': 'sha512'
+  '1.2.840.10045.4.3.4': 'sha512',
+  // ML-DSA and SLH-DSA name no separate digest. The sentinels are truthy
+  // and are neither SHA-1 nor MD5, so checkCertificate accepts them. They
+  // are not mapped onto SHA-256.
+  '2.16.840.1.101.3.4.3.17': 'mldsa',
+  '2.16.840.1.101.3.4.3.18': 'mldsa',
+  '2.16.840.1.101.3.4.3.19': 'mldsa',
+  '2.16.840.1.101.3.4.3.20': 'slhdsa',
+  '2.16.840.1.101.3.4.3.21': 'slhdsa',
+  '2.16.840.1.101.3.4.3.22': 'slhdsa',
+  '2.16.840.1.101.3.4.3.23': 'slhdsa',
+  '2.16.840.1.101.3.4.3.24': 'slhdsa',
+  '2.16.840.1.101.3.4.3.25': 'slhdsa',
+  '2.16.840.1.101.3.4.3.26': 'slhdsa',
+  '2.16.840.1.101.3.4.3.27': 'slhdsa',
+  '2.16.840.1.101.3.4.3.28': 'slhdsa',
+  '2.16.840.1.101.3.4.3.29': 'slhdsa',
+  '2.16.840.1.101.3.4.3.30': 'slhdsa',
+  '2.16.840.1.101.3.4.3.31': 'slhdsa'
 };
 
 /**
@@ -8445,7 +8931,19 @@ const CERT_SIGNATURE_DIGESTS = {
 function pkinitCertificateFacts(der) {
   log.debug('Entering pkinitCertificateFacts().');
   const buf = Buffer.from(der);
-  const x509 = stsCrypto.parseCertificate(buf);
+  // Node cannot construct an X509Certificate for every algorithm this
+  // KDC accepts. An ML-DSA or SLH-DSA certificate is still a certificate;
+  // the fields below are read from the DER, and the extended key usages
+  // come from node only when node loaded it.
+  /** @type {import('crypto').X509Certificate | null} */
+  let x509 = null;
+  try {
+    x509 = stsCrypto.parseCertificate(buf);
+  } catch (e) {
+    log.debug('Caught in pkinitCertificateFacts(): ' +
+              ((e && e.message) || e));
+    x509 = null;
+  }
   const parsed = asn1js.fromBER(new Uint8Array(buf).buffer);
   if (parsed.offset === -1) {
     log.debug('Leaving pkinitCertificateFacts(). Unreadable.');
@@ -8466,6 +8964,7 @@ function pkinitCertificateFacts(der) {
   })[0];
   let digitalSignature = true;
   const pkinitSans = [];
+  const ekusFromDer = [];
   kids(kids(extsNode)[0]).forEach(function (ext) {
     const parts = kids(ext);
     const oid = String(parts[0].valueBlock.toString());
@@ -8493,9 +8992,33 @@ function pkinitCertificateFacts(der) {
           }
         }
       });
+    } else if (oid === '2.5.29.37' && !x509) {
+      const purposes = asn1js.fromBER(new Uint8Array(value).buffer).result;
+      kids(purposes).forEach(function (one) {
+        ekusFromDer.push(String(one.valueBlock.toString()));
+      });
     }
   });
-  const ekus = Array.isArray(x509.keyUsage) ? x509.keyUsage.slice() : [];
+  let notBefore = x509 ? new Date(x509.validFrom) : null;
+  let notAfter = x509 ? new Date(x509.validTo) : null;
+  if (!x509) {
+    const versioned = tbs[0] && tbs[0].idBlock &&
+                      tbs[0].idBlock.tagClass === 3 &&
+                      tbs[0].idBlock.tagNumber === 0;
+    const times = kids(tbs[versioned ? 4 : 3]);
+    [0, 1].forEach(function (index) {
+      const one = times[index];
+      const when = one && typeof one.toDate === 'function'
+        ? one.toDate() : null;
+      if (index === 0) {
+        notBefore = when;
+      } else {
+        notAfter = when;
+      }
+    });
+  }
+  const ekus = x509 && Array.isArray(x509.keyUsage)
+    ? x509.keyUsage.slice() : ekusFromDer;
   log.debug('Leaving pkinitCertificateFacts(). ' + pkinitSans.length +
             ' id-pkinit-san(s).');
   return {
@@ -8504,10 +9027,10 @@ function pkinitCertificateFacts(der) {
     pkinitSans: pkinitSans,
     signatureAlgorithm: sigAlg,
     signatureDigest: CERT_SIGNATURE_DIGESTS[sigAlg] || '',
-    notBefore: new Date(x509.validFrom),
-    notAfter: new Date(x509.validTo),
-    issuer: x509.issuer,
-    subject: x509.subject
+    notBefore: notBefore,
+    notAfter: notAfter,
+    issuer: x509 ? x509.issuer : '',
+    subject: x509 ? x509.subject : ''
   };
 }
 
@@ -9023,7 +9546,7 @@ async function issueUnder(scopeId, useCaseId, spec) {
   }
   let issued;
   try {
-    issued = await x509.issueCertificate(Object.assign({
+    issued = await issueSigned(ca, ca, Object.assign({
       // A STRING OR A LIST, both passed straight through. `spiffe.svidSubject`
       // is the string `C=US,O=SPIRE` and the vendored encoder parses one; the
       // realm's own tiers build a list. One parameter rather than two shapes
@@ -9036,10 +9559,9 @@ async function issueUnder(scopeId, useCaseId, spec) {
       profile: spec.profile || 'digital-signature',
       notBefore: notBefore.toISOString(),
       notAfter: notAfter.toISOString(),
-      issuer: { certificatePem: ca.certificatePem,
-                privateKeyPem: ca.privateKeyPem, keyAlg: ca.keyAlg },
+      issuer: { certificatePem: ca.certificatePem, keyAlg: ca.keyAlg },
       extensions: spec.extensions || {}
-    }, alternativeSignatureBy(ca)));
+    }));
   } catch (e) {
     log.error(errorCodes.tag('STS-PKI-0024') + 'pki: a ' + uc.label + ' ' +
         'certificate could not be issued: ' +
@@ -9558,13 +10080,14 @@ function issuers(realmId) {
   const out = [];
   if (chain) {
     chain.tiers.forEach(function (tier) {
-      out.push({ id: 'tier:' + tier.tier, label: tier.label + ' — ' +
-                 tier.subject, tier: tier.tier, subject: tier.subject,
-                 keyAlg: tier.keyAlg, notAfter: tier.notAfter,
-                 certificatePem: tier.certificatePem,
-                 privateKeyPem: tier.privateKeyPem,
-                 altKeyAlg: tier.altKeyAlg || null,
-                 altPrivateKeyPem: tier.altPrivateKeyPem || null });
+      // THE KEYS LENT, NOT COPIED (#2361): each is read from the tier when
+      // the issuer signs, so this list holds no PEM text either.
+      out.push(lendTierKeys({ id: 'tier:' + tier.tier, label: tier.label +
+                              ' — ' + tier.subject, tier: tier.tier,
+                              subject: tier.subject, keyAlg: tier.keyAlg,
+                              notAfter: tier.notAfter,
+                              certificatePem: tier.certificatePem,
+                              altKeyAlg: tier.altKeyAlg || null }, tier));
     });
   }
   objects(realmId).forEach(function (one) {
@@ -9589,6 +10112,22 @@ function issuers(realmId) {
  * @param issuerId - the issuer's id
  * @returns the issuer, or null
  */
+/**
+ * Whether an issuer `issuers()` listed holds a key — its private key or its
+ * alternative one — asked without unsealing it or making its PEM (#2361's
+ * follow-up): a CA tier's lent view follows its tier to the sealed record,
+ * a Workbench object answers from its own value.
+ *
+ * @param issuer - one of `issuers()`
+ * @param name - `privateKeyPem` or `altPrivateKeyPem`
+ * @returns true when there is one
+ */
+function issuerHoldsKey(issuer, name) {
+  log.debug("Entering issuerHoldsKey().");
+  log.debug("Leaving issuerHoldsKey().");
+  return keystore.tierKeyPresent(issuer, name);
+}
+
 function issuerFor(realmId, issuerId) {
   log.debug("Entering issuerFor().");
   const wanted = String(issuerId || '');
@@ -11387,7 +11926,8 @@ function caRenewedValidity(tier, parent, nowMs) {
 function caTierDue(tier, parent, nowMs) {
   log.debug("Entering caTierDue().");
   const now = Number(nowMs) || Date.now();
-  if (!tier || !tier.certificatePem || !tier.privateKeyPem) {
+  if (!tier || !tier.certificatePem ||
+      !keystore.tierKeyPresent(tier, 'privateKeyPem')) {
     log.debug("Leaving caTierDue(). Nothing held.");
     return { due: false, why: 'nothing is held', notAfter: '' };
   }
@@ -11485,16 +12025,16 @@ async function issueRenewedCaCertificate(tier, parent, scopeId, nowMs) {
     stsCrypto.parseCertificate(tier.certificatePem).publicKey
              .export({ type: 'spki', format: 'pem' });
   const sigAlgId = signatureForIssuer(parent, tier.signatureAlg, tier.keyAlg);
+  // A self-signed Root's alternative signature is its own: the tier itself,
+  // asked without unsealing its key (#2361's follow-up).
   const altSigner = parent
     ? parent
-    : (tier.altPrivateKeyPem ? { altKeyAlg: tier.altKeyAlg,
-                                 altPrivateKeyPem: tier.altPrivateKeyPem }
-                             : null);
+    : (keystore.tierKeyPresent(tier, 'altPrivateKeyPem') ? tier : null);
   const kind = scopeKindOf(String(scopeId));
   const pathLen = tier.tier === 'intermediate' ? intermediatePathLen(kind)
     : tier.tier === 'issuing' ? issuingPathLen(tier.useCase)
     : validity.profile.pathLen;
-  const issued = await x509.issueCertificate(Object.assign({
+  const issued = await issueSigned(parent || tier, altSigner, {
     subject: subject.attributes,
     subjectPublicKey: publicKeyPem,
     subjectAltPublicKey: tier.altPublicKeyPem || undefined,
@@ -11504,9 +12044,8 @@ async function issueRenewedCaCertificate(tier, parent, scopeId, nowMs) {
     notBefore: validity.notBefore.toISOString(),
     notAfter: validity.notAfter.toISOString(),
     issuer: parent
-      ? { certificatePem: parent.certificatePem,
-          privateKeyPem: parent.privateKeyPem, keyAlg: parent.keyAlg }
-      : { privateKeyPem: tier.privateKeyPem, keyAlg: tier.keyAlg },
+      ? { certificatePem: parent.certificatePem, keyAlg: parent.keyAlg }
+      : { keyAlg: tier.keyAlg },
     extensions: Object.assign({
       basicConstraints: { present: true, critical: true, ca: true,
                           pathLen: pathLen },
@@ -11518,7 +12057,7 @@ async function issueRenewedCaCertificate(tier, parent, scopeId, nowMs) {
       ? revocationExtensionsFor(parent.scope || scopeId,
                                 parent.useCase || parent.tier)
       : {})
-  }, alternativeSignatureBy(altSigner)));
+  });
   // THE NAME MUST NOT MOVE: a renewal whose subject differs is another
   // authority, and every child would stop finding its issuer.
   const renewedSubject = caSubjectOf(issued.pem).text;
@@ -11537,14 +12076,16 @@ async function issueRenewedCaCertificate(tier, parent, scopeId, nowMs) {
       return one && new Date(one.notAfter).getTime() > Date.now();
     }).slice(0, CA_RENEW_KEPT);
   log.debug("Leaving issueRenewedCaCertificate(). " + issued.serialHex);
-  return Object.assign({}, tier, {
+  return Object.assign(withTierKeys({}, tier), tier, {
     serialHex: issued.serialHex,
     subject: issued.subject || tier.subject,
     notBefore: validity.notBefore.toISOString(),
     notAfter: validity.notAfter.toISOString(),
     certificatePem: issued.pem,
     signatureAlg: sigAlgId,
-    altSignatureAlg: (altSigner && altSigner.altPrivateKeyPem &&
+    altSignatureAlg: (altSigner &&
+                      keystore.tierKeyPresent(altSigner,
+                                              'altPrivateKeyPem') &&
                       altSigner.altKeyAlg) || tier.altSignatureAlg || null,
     thumbprint: thumbprintOf(issued.pem),
     renewedAt: Date.now(),
@@ -11653,10 +12194,14 @@ function previousRootCertificates() {
  *
  * @param scopeId - a realm id or `PROCESS_SCOPE`
  * @param useCaseId - the use case
+ * @param opts - optional: `altKeyAlg`, the alternative key algorithm the
+ *   new authority holds (null for classical), overriding the tier's own and
+ *   the setting — the re-key into the HSM passes the tier's, so it changes
+ *   where the key lives and nothing else
  * @returns a promise of `{ ok: true, recertified, ... }` or
  *   `{ ok: false, errors }`
  */
-async function reissueUseCase(scopeId, useCaseId) {
+async function reissueUseCase(scopeId, useCaseId, opts) {
   log.debug('Entering reissueUseCase(). scope=' + scopeId + ' use=' +
             useCaseId);
   const id = String(scopeId);
@@ -11709,7 +12254,8 @@ async function reissueUseCase(scopeId, useCaseId) {
       // And the ALTERNATIVE algorithm it already had (#68), for the same
       // reason: null stays classical, a key stays the same family. A tier
       // built before the field existed takes the branch's, then the setting.
-      altKeyAlg: ((row.issuing[uc.id] || {}).altKeyAlg !== undefined)
+      altKeyAlg: (opts && opts.altKeyAlg !== undefined) ? opts.altKeyAlg
+        : ((row.issuing[uc.id] || {}).altKeyAlg !== undefined)
         ? row.issuing[uc.id].altKeyAlg : row.altKeyAlg,
       // The same `pathLen` the branch build gives it. Left off here for a day
       // and it is the kind of omission nothing reports: the reissued SPIFFE
@@ -14892,15 +15438,23 @@ const SUBJECT_TYPES = { '2.5.4.6': 'C', '2.5.4.10': 'O', '2.5.4.11': 'OU',
 function attestationCertificateFacts(der) {
   log.debug("Entering attestationCertificateFacts().");
   let cert = null;
-  let node = null;
   try {
     cert = pkijs.Certificate.fromBER(new Uint8Array(Buffer.from(der || [])));
-    node = stsCrypto.parseCertificate(Buffer.from(der || []));
   } catch (e) {
     log.debug("Caught in attestationCertificateFacts(): " +
               ((e && e.message) || e));
     log.debug("Leaving attestationCertificateFacts(). Not a certificate.");
     return null;
+  }
+  // OpenSSL may refuse a certificate whose key it cannot load. pkijs has
+  // already read it; the key is recovered from the SubjectPublicKeyInfo.
+  let node = null;
+  try {
+    node = stsCrypto.parseCertificate(Buffer.from(der || []));
+  } catch (e) {
+    log.debug("Caught in attestationCertificateFacts(): " +
+              ((e && e.message) || e));
+    node = null;
   }
   const subject = {};
   (cert.subject.typesAndValues || []).forEach(function (tv) {
@@ -14944,25 +15498,54 @@ function attestationCertificateFacts(der) {
   let publicKeyJwk = null;
   let keyType = '';
   let curve = '';
-  try {
-    keyType = String(node.publicKey.asymmetricKeyType || '');
-    curve = String((node.publicKey.asymmetricKeyDetails || {}).namedCurve ||
-                   '');
-    publicKeyJwk = node.publicKey.export({ format: 'jwk' });
-  } catch (e) {
-    log.debug("Caught in attestationCertificateFacts(): " +
-              ((e && e.message) || e));
-    // A key node cannot export (a post-quantum one): no JWK, and a caller
-    // comparing it with a credential's key finds no match.
+  if (node) {
+    try {
+      keyType = String(node.publicKey.asymmetricKeyType || '');
+      curve = String((node.publicKey.asymmetricKeyDetails || {})
+        .namedCurve || '');
+      publicKeyJwk = node.publicKey.export({ format: 'jwk' });
+    } catch (e) {
+      log.debug("Caught in attestationCertificateFacts(): " +
+                ((e && e.message) || e));
+      // The certificate parsed and its key did not export. A post-quantum
+      // key is an AKP JWK from the SPKI, below.
+    }
   }
+  if (!publicKeyJwk) {
+    try {
+      const spki = Buffer.from(cert.subjectPublicKeyInfo.toSchema()
+        .toBER(false));
+      const decoded = pqcX509.decodeSpki(new Uint8Array(spki));
+      if (decoded && decoded.pub && decoded.alg) {
+        // RFC 9964: { kty, alg, pub }, pub the raw key octets. The same
+        // shape a COSE ML-DSA credential key is stored as, so a thumbprint
+        // of the two is a thumbprint of the same members. A key this does
+        // not know stays without a JWK, and a caller comparing keys finds
+        // no match.
+        publicKeyJwk = pqc.akpPublicJwk(decoded.alg, decoded.pub);
+        keyType = 'akp';
+      }
+    } catch (e) {
+      log.debug("Caught in attestationCertificateFacts(): " +
+                ((e && e.message) || e));
+    }
+  }
+  const subjectText = node ? String(node.subject || '')
+    : ['CN', 'O', 'OU', 'C'].filter(function (name) {
+      return subject[name];
+    }).map(function (name) {
+      return name + '=' + subject[name];
+    }).join(', ');
   log.debug("Leaving attestationCertificateFacts().");
   return { version: Number(cert.version) + 1, subject: subject,
            subjectEmpty: !(cert.subject.typesAndValues || []).length,
            ca: ca, eku: eku, extensions: extensions,
            sanDirectoryTypes: sanDirectoryTypes, publicKeyJwk: publicKeyJwk,
-           keyType: keyType, curve: curve, pem: node.toString(),
-           subjectText: String(node.subject || ''),
-           subjectAltName: String(node.subjectAltName || '') };
+           keyType: keyType, curve: curve,
+           pem: node ? node.toString()
+             : certificatePemOf(Buffer.from(der || []).toString('base64')),
+           subjectText: subjectText,
+           subjectAltName: node ? String(node.subjectAltName || '') : '' };
 }
 
 // THE DEVICE SERIAL AN ENTERPRISE ATTESTATION CERTIFICATE CARRIES (#532).
@@ -17783,6 +18366,10 @@ module.exports = {
   ensureScope: ensureScope,
   describeScope: describeScope,
   describeTree: describeTree,
+  caKeysInHsm: caKeysInHsm,
+  caKeyLocation: caKeyLocation,
+  caKeysReport: caKeysReport,
+  rekeyIntoHsmProblem: rekeyIntoHsmProblem,
   describeTier: describeTier,
   // The certificate register.
   certify: certify,
@@ -17926,6 +18513,9 @@ module.exports = {
   clearObjects: clearObjects,
   issuers: issuers,
   issuerFor: issuerFor,
+  // Whether an issuer holds a key, asked without unsealing it (#2361's
+  // follow-up).
+  issuerHoldsKey: issuerHoldsKey,
   thumbprintOf: thumbprintOf,
   // THE CLUSTER'S BUILD AND READ (2026-09-14, #46), for a module that keeps
   // something in a scope's row which one node must make for all of them —

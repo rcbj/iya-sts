@@ -223,13 +223,19 @@ async function run(t) {
       { serialHex: 'aa', profile: 'piv-sign', subject: 'CN=<b>x</b>',
         keyAlg: '', notAfter: '2027-01-01T00:00:00Z',
         issuedAt: '2026-11-26T00:00:00Z', status: 'revoked' }] }, tr);
-  t.check(/<tr class="fresh-row"><td>9a<\/td><td>piv-auth \(ec-p256\)/
+  t.check(/<tr class="fresh-row"><td class="slot">9a<\/td><td>piv-auth \(ec-p256\)/
             .test(certs), 'F: the certificate just issued is the ' +
           'highlighted row, with its slot and key', certs.slice(0, 400));
-  t.check(/<td>9c<\/td>/.test(certs) &&
+  t.check(/<td class="slot">9c<\/td>/.test(certs) &&
           /class="state-revoked">portalTokens\.piv\.certs\.revoked/
             .test(certs), 'F: each row shows its slot and its state, ' +
           'coloured as the Certificates page colours it');
+  t.check(/<td><a href="#tk-piv" class="piv-cert-open" data-piv-cert="bb">CN=alice<\/a><\/td><td class="serial">/
+            .test(certs), 'F: the subject opens the certificate details ' +
+          'dialog, by serial');
+  t.check(/<table class="pivcerts"><tr><th class="slot">/.test(certs) &&
+          /<th class="serial">/.test(certs),
+          'F: the slot column is narrow and the serial column wide');
   t.check(certs.indexOf('<b>x</b>') < 0 &&
           certs.indexOf('&lt;b&gt;x&lt;/b&gt;') >= 0,
           'F: a subject is escaped');
@@ -241,6 +247,276 @@ async function run(t) {
   t.check(/id="tk-piv">[\s\S]*id="piv-enrol"[\s\S]*id="piv-certificates"/
             .test(tabbed), 'F: the PIV tab draws the certificates after ' +
           'the enrolment form');
+
+  // G. The details door (#2302): a held serial is described, anything else
+  // is a 404, and only the caller's own entry is read.
+  const { AccountTokens } = require('../portal/account_tokens');
+  const deps = Object.assign({}, AccountTokens.defaultDeps());
+  const asked = [];
+  deps.enrolledOf = function (username) {
+    asked.push(username);
+    return [{ serialHex: '0abc', profile: 'piv-auth',
+              certificatePem: 'PEM-OF-0ABC' },
+            { serialHex: '0def', profile: 'tls-client',
+              certificatePem: 'PEM-OF-0DEF' }];
+  };
+  const described = [];
+  deps.ownDetailsView = function (pem) {
+    described.push(pem);
+    return Promise.resolve({ ok: true, realm: 'default', appearances: [] });
+  };
+  const sent = [];
+  const ctx = {
+    json: function (res, status, body) {
+      sent.push({ status: status, body: body });
+      return body;
+    },
+    refuse: function (res, status, code, sentence) {
+      sent.push({ status: status, code: code, sentence: sentence });
+      return null;
+    }
+  };
+  const tokens = new AccountTokens(deps);
+  await tokens.certificateDetails(ctx, {}, { username: 'alice' }, '0A:BC');
+  t.check(sent[0] && sent[0].status === 200 &&
+          described[0] === 'PEM-OF-0ABC' && asked[0] === 'alice',
+          'G: a PIV certificate on the caller\'s own entry is described, ' +
+          'its serial read with colons and any case', JSON.stringify(sent[0]));
+  await tokens.certificateDetails(ctx, {}, { username: 'alice' }, '0def');
+  t.check(sent[1] && sent[1].status === 404 &&
+          sent[1].code === 'STS-ACCOUNT-0026' && described.length === 1,
+          'G: a certificate that is not a PIV one is not described',
+          JSON.stringify(sent[1]));
+  await tokens.certificateDetails(ctx, {}, { username: 'alice' }, 'ffff');
+  t.check(sent[2] && sent[2].status === 404 && described.length === 1,
+          'G: a serial the caller does not hold is a 404');
+
+  // H. The how-to folds away (#2302).
+  const folded = pages.enrolCard({ piv: { profiles: ['piv-auth'] } }, tr);
+  t.check(/<details class="piv-howto"><summary>portalTokens\.piv\.howTo<\/summary><p class="sub">portalTokens\.piv\.intro<\/p><pre>portalTokens\.piv\.commands<\/pre><p class="note">portalTokens\.piv\.commandsCase<\/p><\/details>/
+            .test(folded) && !/<details[^>]* open/.test(folded),
+          'H: the intro, the ykman commands and the case note fold into ' +
+          'one section, shut by default');
+  const en = JSON.parse(require('fs').readFileSync(require('path').join(
+    __dirname, '..', 'common', 'locales', 'portalTokens', 'en.json'),
+    'utf8'));
+  t.check(/--algorithm eccp256 --pin-policy once --touch-policy always/
+            .test(en['piv.commands']),
+          'H: the commands write their option values in lower case');
+
+  // I. The dialog reads the details view, not the account API envelope.
+  // apiJson answers `{ status, json }`. That envelope has no `ok`, and the
+  // dialog then says "Certificate not available" for every certificate.
+  const PivCertificateDialog = require('../portal/web_piv_certificate');
+  const describedView = { ok: true, realm: 'default',
+                          certificate: { summary: { subject: 'CN=alice' } } };
+  t.check(PivCertificateDialog.viewOf({ status: 200, json: describedView,
+                                        res: {} }) === describedView,
+          'I: the account API envelope is unwrapped to the details view');
+  t.check(PivCertificateDialog.viewOf(describedView) === describedView,
+          'I: a bare details view is left as it is');
+  const refused = PivCertificateDialog.viewOf({ status: 404,
+    json: { ok: false, errors: ['No PIV certificate on your entry.'] } });
+  t.check(refused.ok === false &&
+          refused.errors[0] === 'No PIV certificate on your entry.',
+          'I: a refusal keeps the API\'s sentence');
+  const missing = PivCertificateDialog.viewOf(null);
+  t.check(missing.ok === false &&
+          /could not be opened/.test(missing.errors[0]),
+          'I: no answer is the dialog\'s refusal');
+
+  // J. SSH, OpenPGP and an ML-KEM public key. An OpenSSH box is given one
+  // authorized-key line. An OpenPGP block is put back as the file wrote it.
+  const ed = nodeCrypto.generateKeyPairSync('ed25519');
+  const edPem = ed.publicKey.export({ type: 'spki', format: 'pem' });
+  const edAsKey = PemFile.check(edPem, 'public-key');
+  t.check(edAsKey.ok &&
+          edAsKey.pem.indexOf('-----BEGIN PUBLIC KEY-----') === 0,
+          'J: an Ed25519 subject public key is re-armoured', edAsKey.why);
+  const edLine = PemFile.check(edPem, 'openssh-public');
+  const edRaw = Buffer.from(edPem.replace(/-----[^-]+-----|\s/g, ''),
+                            'base64').subarray(-32);
+  const edBlob = edLine.ok
+    ? Buffer.from(edLine.pem.split(' ')[1], 'base64') : Buffer.alloc(0);
+  t.check(edLine.ok && edLine.pem.indexOf('ssh-ed25519 ') === 0 &&
+          edLine.pem.indexOf('\n') < 0 &&
+          edBlob.subarray(-32).equals(edRaw),
+          'J: the same key is one ssh-ed25519 line carrying its 32 bytes',
+          edLine.pem);
+  const raw = Buffer.alloc(32, 7);
+  const blob = Buffer.concat([
+    Buffer.from([0, 0, 0, 11]), Buffer.from('ssh-ed25519'),
+    Buffer.from([0, 0, 0, 32]), raw
+  ]);
+  const b64 = blob.toString('base64');
+  const armour = b64.match(/.{1,64}/g).join('\n') + '\n';
+  const fromLine = PemFile.check('ssh-ed25519 ' + b64 + ' a comment',
+                                  'openssh-public');
+  t.check(fromLine.ok && fromLine.pem === 'ssh-ed25519 ' + b64,
+          'J: an authorized-key line drops its comment', fromLine.pem);
+  const fromOpenssh = PemFile.check(
+    '-----BEGIN OPENSSH PUBLIC KEY-----\n' + armour +
+    '-----END OPENSSH PUBLIC KEY-----\n', 'openssh-public');
+  t.check(fromOpenssh.ok && fromOpenssh.pem === 'ssh-ed25519 ' + b64,
+          'J: an OpenSSH public-key PEM becomes that line', fromOpenssh.pem);
+  const fromSsh2 = PemFile.check(
+    '---- BEGIN SSH2 PUBLIC KEY ----\nComment: hi\n' + armour +
+    '---- END SSH2 PUBLIC KEY ----\n', 'openssh-public');
+  t.check(fromSsh2.ok && fromSsh2.pem === 'ssh-ed25519 ' + b64,
+          'J: an RFC 4716 public key becomes that line', fromSsh2.why);
+  const rsa = nodeCrypto.generateKeyPairSync('rsa',
+                                              { modulusLength: 2048 });
+  const pkcs1 = rsa.publicKey.export({ type: 'pkcs1', format: 'pem' });
+  const rsaSpki = rsa.publicKey.export({ type: 'spki', format: 'pem' });
+  const fromPkcs1 = PemFile.check(pkcs1, 'openssh-public');
+  const fromRsaSpki = PemFile.check(rsaSpki, 'openssh-public');
+  const jwk = rsa.publicKey.export({ format: 'jwk' });
+  const rsaBody = fromPkcs1.ok
+    ? Buffer.from(fromPkcs1.pem.split(' ')[1], 'base64') : Buffer.alloc(0);
+  const rsaFields = [];
+  for (let at = 0; at + 4 <= rsaBody.length;) {
+    const n = rsaBody.readUInt32BE(at);
+    at += 4;
+    rsaFields.push(rsaBody.subarray(at, at + n));
+    at += n;
+  }
+  const magnitude = function (buf) {
+    log.debug("Entering magnitude().");
+    let i = 0;
+    while (i < buf.length - 1 && buf[i] === 0) {
+      i += 1;
+    }
+    const out = buf.subarray(i).toString('base64').replace(/=+$/, '')
+      .replace(/\+/g, '-').replace(/\//g, '_');
+    log.debug("Leaving magnitude().");
+    return out;
+  };
+  t.check(fromPkcs1.ok && fromRsaSpki.ok &&
+          fromPkcs1.pem === fromRsaSpki.pem &&
+          rsaFields[0] && rsaFields[0].toString() === 'ssh-rsa' &&
+          magnitude(rsaFields[1]) === jwk.e &&
+          magnitude(rsaFields[2]) === jwk.n,
+          'J: PKCS#1 and SPKI RSA become the same ssh-rsa line',
+          fromPkcs1.why + ' / ' + fromRsaSpki.why);
+  const ec = nodeCrypto.generateKeyPairSync('ec',
+                                             { namedCurve: 'prime256v1' });
+  const ecLine = PemFile.check(ec.publicKey.export({ type: 'spki',
+                                                     format: 'pem' }),
+                               'openssh-public');
+  t.check(ecLine.ok && ecLine.pem.indexOf('ecdsa-sha2-nistp256 ') === 0,
+          'J: a P-256 subject public key is ecdsa-sha2-nistp256',
+          ecLine.why || ecLine.pem.slice(0, 48));
+  t.check(/private key/.test(why(keyPem, 'openssh-public')),
+          'J: a private key is refused in the SSH box');
+  t.check(/2 keys/.test(why('ssh-ed25519 ' + b64 + '\nssh-ed25519 ' + b64,
+                            'openssh-public')),
+          'J: two OpenSSH keys are refused');
+  t.check(/base64/.test(why('ssh-ed25519 not!base64', 'openssh-public')),
+          'J: an authorized-key line with bad base64 is refused');
+  t.check(/certificate/.test(why(
+    'ssh-ed25519-cert-v01@openssh.com ' + b64, 'openssh-public')),
+          'J: an SSH certificate is refused in the public-key box');
+  t.check(why(certPem, 'public-key') !== '',
+          'J: a certificate is refused in a subject-public-key box');
+  const armor = Buffer.from('hello openpgp key').toString('base64');
+  const pgp = '-----BEGIN PGP PUBLIC KEY BLOCK-----\n' +
+    'Version: GnuPG v2\n\n' + armor + '\n=abcd\n' +
+    '-----END PGP PUBLIC KEY BLOCK-----\n';
+  const pgpOk = PemFile.check(pgp, 'openpgp-public');
+  t.check(pgpOk.ok && pgpOk.pem.indexOf('Version: GnuPG v2') >= 0 &&
+          pgpOk.pem.indexOf('=abcd') >= 0 && pgpOk.pem.indexOf(armor) >= 0,
+          'J: an OpenPGP public key keeps its header and checksum',
+          pgpOk.why);
+  const clearsign = '-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA256\n\n' +
+    'hello: world\n-----BEGIN PGP SIGNATURE-----\n\n' + armor +
+    '\n=abcd\n-----END PGP SIGNATURE-----\n';
+  const signedOk = PemFile.check(clearsign, 'openpgp-signed');
+  t.check(signedOk.ok && signedOk.pem.indexOf('hello: world') >= 0,
+          'J: a clearsign is accepted whole', signedOk.why);
+  t.check(why(clearsign, 'openpgp-public') !== '',
+          'J: a clearsign is refused in the public-key box');
+  t.check(/private key/.test(why(
+    '-----BEGIN PGP PRIVATE KEY BLOCK-----\n\n' + armor +
+    '\n-----END PGP PRIVATE KEY BLOCK-----\n', 'openpgp-public')),
+          'J: an OpenPGP private key is refused');
+  box.value = '';
+  note.textContent = '';
+  const sshInput = element({ 'data-pem-file': 'box',
+                             'data-pem-note': 'note',
+                             'data-pem-kind': 'openssh-public' });
+  sshInput.files = [{ name: 'id.pub', size: edPem.length,
+                      text: function () {
+                        return Promise.resolve(edPem);
+                      } }];
+  await PemFile.read(doc, sshInput, t9);
+  t.check(box.value.indexOf('ssh-ed25519 ') === 0 &&
+          /portalTokens\.file\.read/.test(note.textContent) &&
+          !/fileRead/.test(note.textContent),
+          'J: an OpenSSH file says it was put in the box',
+          note.textContent);
+
+  // The S/MIME details door: the caller's certificate, or a 404 when the
+  // entry has none that can receive now.
+  const { AccountOpenPgp } = require('../portal/account_openpgp');
+  const pgpSent = [];
+  const pgpCtx = {
+    BASE: '/account-api',
+    json: function (res, status, body) {
+      pgpSent.push({ status: status, body: body });
+      return body;
+    },
+    refuse: function (res, status, code, sentence) {
+      pgpSent.push({ status: status, code: code, sentence: sentence });
+      return null;
+    }
+  };
+  const pgpDeps = {
+    log: log,
+    openpgpKeys: { smimePemOf: function () {
+      return '-----BEGIN CERTIFICATE-----\nQQ==\n-----END CERTIFICATE-----\n';
+    } },
+    ownDetailsView: function (pem) {
+      return Promise.resolve({ ok: true, pem: pem });
+    }
+  };
+  const accountPgp = new AccountOpenPgp(pgpDeps);
+  await accountPgp.certificateDetails(pgpCtx, {}, { username: 'erin' });
+  t.check(pgpSent[0] && pgpSent[0].status === 200 && pgpSent[0].body.ok &&
+          /BEGIN CERTIFICATE/.test(pgpSent[0].body.pem),
+          'J: the caller\'s S/MIME certificate is described',
+          JSON.stringify(pgpSent[0]));
+  pgpDeps.openpgpKeys.smimePemOf = function () {
+    return '';
+  };
+  await accountPgp.certificateDetails(pgpCtx, {}, { username: 'erin' });
+  t.check(pgpSent[1] && pgpSent[1].status === 404 &&
+          pgpSent[1].code === 'STS-ACCOUNT-0027',
+          'J: no S/MIME certificate is a 404', JSON.stringify(pgpSent[1]));
+  pgpDeps.openpgpKeys.smimePemOf = function () {
+    return 'PEM';
+  };
+  pgpDeps.ownDetailsView = function () {
+    return Promise.resolve({ ok: false });
+  };
+  await accountPgp.certificateDetails(pgpCtx, {}, { username: 'erin' });
+  t.check(pgpSent[2] && pgpSent[2].status === 500 &&
+          pgpSent[2].code === 'STS-ACCOUNT-0025',
+          'J: a certificate that cannot be described is a 500',
+          JSON.stringify(pgpSent[2]));
+  pgpDeps.openpgpKeys.smimePemOf = function () {
+    throw new Error('directory down');
+  };
+  await accountPgp.certificateDetails(pgpCtx, {}, { username: 'erin' });
+  t.check(pgpSent[3] && pgpSent[3].status === 500 &&
+          pgpSent[3].code === 'STS-ACCOUNT-0025',
+          'J: a directory read that throws is a 500',
+          JSON.stringify(pgpSent[3]));
+  const ops = accountPgp.accountOperations(pgpCtx);
+  t.check(ops.some(function (op) {
+    return op.method === 'GET' && op.access === 'person' &&
+      op.operationId === 'getSmimeCertificate' &&
+      op.path === '/account-api/openpgp/certificate';
+  }), 'J: the details door is a person-scoped GET');
   log.debug("Leaving run().");
 }
 

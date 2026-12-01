@@ -71,7 +71,7 @@ An app password or recovery code is shown once.
 | Encryption | Sealed. `stsIdaVerification` is sealed under the home cell's key where there is one. A risk assessment's address is sealed, and also kept as its /24 or /48 network. |
 | Integrity | Authenticated encryption. |
 | Transit | TLS. |
-| Retention | Identity verification evidence stays until the entry is deleted. Risk data follows `risk.assessmentRetentionDays` (90), `risk.historyRetentionDays` (180) and `risk.failureRetentionDays` (30). |
+| Retention | Identity verification evidence is removed `oauth2.idaEvidenceRetentionDays` (730) after the verification's time by a daily job; the record keeps its trust framework, level, time, process and verified claims, and says when the evidence went. 0 keeps it until the entry is deleted. See [Retention](#retention). Risk data follows `risk.assessmentRetentionDays` (90), `risk.historyRetentionDays` (180) and `risk.failureRetentionDays` (30). |
 | Logging | Never in the audit log. |
 | Access | `stsIdaVerification` is withheld from every LDAP read. |
 | Database encryption | Application-level sealing. |
@@ -84,7 +84,7 @@ An app password or recovery code is shown once.
 | Encryption | On PostgreSQL every entry's attributes are sealed as one blob. The DN and the attribute names stay readable, and lookup values are stored as keyed digests. |
 | Integrity | Authenticated encryption in the store. Signatures in a token or assertion. |
 | Transit | TLS. Encrypting a token is optional per client; see below. |
-| Retention | Until the entry is deleted. Sign-in history follows `audit.authenticationHistoryDays` on the portal and the audit log's own cap. |
+| Retention | Until the entry is deleted. Dormant and disabled accounts are listed for review (`account.dormantAfterDays`, 365; `account.disabledReviewAfterDays`, 90) and deleted only where `account.deleteDormantAfterDays` is set; see [Retention](#retention). Sign-in history follows `audit.authenticationHistoryDays` on the portal and the audit log's own cap. |
 | Logging | Named in the audit log only as far as needed: an actor, a target, a DN. A modify names the attributes changed and never their values. |
 | Access | A person reads their own entry. Another person's entry is not readable over LDAP by default. See [Field-level access](field-access.md). |
 | Database encryption | Sealing of the entry. Use storage-level encryption underneath. |
@@ -106,6 +106,108 @@ An app password or recovery code is shown once.
 
 No confidentiality requirement. Key documents are served with
 `Cache-Control: no-store` so that a client never holds a stale key.
+
+## Retention
+
+Each class's retention is enforced by the service, not left to an operator's
+script (ASVS 5.0.0 14.2.7).
+
+**Identity-verification evidence expires.** The evidence on a person's
+identity verifications (document numbers, an issuer and a serial, the details
+of a record or a voucher) is removed `oauth2.idaEvidenceRetentionDays` after
+the verification's `time`: 730 days by default, set per realm on Protocols →
+OAuth 2.0 / OIDC, 0 to keep it. A daily job,
+`identity-assurance.evidence-retention`, does it. What stays is what a released
+claim stands on: the trust framework, the assurance level, the time, the
+verification process and the claims with the values that were verified.
+OpenID Connect for Identity Assurance makes `evidence` optional on a
+verification, so the record is still a whole one, and the person's identity
+assurance level and their ordinary `verified_claims` do not change. A request
+that asks for evidence is no longer satisfied by that record and its element is
+omitted, as the specification says. Each record carries `evidenceRemoved` with
+the time, and each person is audited
+(`identity-assurance.evidence-expired`, naming the records, never a value),
+with one row per run (`identity-assurance.evidence-retention`). The job reads
+an index of when each person's oldest evidence was verified, never the whole
+directory.
+
+**Dormant and disabled accounts are flagged, not deleted.** Directory →
+Account review (and `GET /admin-api/account-review`) lists, a page at a time,
+the people who have not been active for `account.dormantAfterDays` (365) and
+the accounts disabled for more than `account.disabledReviewAfterDays` (90).
+Active means a sign-in, a refresh token redeemed, a sign-on session used
+again, a GNAP grant continued or a Kerberos ticket renewed, so somebody using
+only a mobile app's refresh token is not dormant. The
+service records each person's last activity from 1.2.0; a person not seen since
+is counted from their last multi-factor sign-in or their creation, and the list
+says which. An optional daily job, `account.delete-dormant`, is off until
+`account.deleteDormantAfterDays` is set above 0; then it deletes an account
+that has stayed listed that many days more, through the same delete an
+administrator uses and only if the name still belongs to the person who was
+listed. It never deletes a service account, anybody still holding a sign-on
+session or a token, the bootstrap administrator or the last holder of a
+console role, and it leaves console administrators and people a SCIM client or
+a federation partner provisioned listed but not deleted unless
+`account.deleteIncludes` names them. A person whose entry cannot be read at
+that moment is skipped and asked again the next day. Two SCIM cases are not
+recognised as SCIM: a person moved to another cell, and a person created by
+hand whom a SCIM client manages later. A realm with such people leaves the
+delete off. Time before the service began recording
+activity is not counted, so an upgrade never makes anybody due for deletion.
+With the defaults nothing about people is deleted automatically.
+
+## Masked in the user interface
+
+The admin console and the user portal draw some values masked until somebody
+asks to see them (ASVS 5.0.0 14.2.6): two dots-and-digits groups such as
+`•••• ••21`, keeping the last two characters of a value of six or more, and
+a date or a short value wholly masked. Every mask is the same length, so it
+says nothing about the value's length.
+
+**What is masked by default** is set once, in the directory model
+(`models/directory/names.tsp`, the `masked` list beside `secret`): every
+telephone number (`telephoneNumber`, `mobile`, `homePhone`, `pager`,
+`facsimileTelephoneNumber`, `internationalISDNNumber`, `telexNumber`), a home
+address (`homePostalAddress`), a date and place of birth
+(`schacDateOfBirth`, `placeOfBirthCountry`, `placeOfBirthRegion`,
+`placeOfBirthLocality`) and identity evidence (`stsIdaVerification`). A
+realm adds its own by marking a custom attribute **masked** in
+[the attribute policy](policies.md#the-attribute-policy). Names, usernames
+and email addresses are never masked.
+
+**Show** beside a masked value reveals that one value in place, and
+**Hide** masks it again. Both are buttons, reached from the keyboard and
+labelled in the reader's language.
+
+**Masking keeps a value off the screen until Show is pressed. It does not
+withhold the value from the browser.** The page already holds the whole
+value, in an element that is hidden until Show, because the API answer the
+page is drawn from carries it. Anybody who can open the page, read its
+source or call the API can read the value without pressing Show. Masking
+protects against a value being read off a screen by somebody standing
+nearby, or captured in a screenshot or a screen share. It is not an access
+control: who may read a value at all is decided by the console's roles and
+the API's gate.
+
+* **On the console**, pressing Show on a value of somebody else's entry
+  writes the audit row `directory.value-revealed` first, naming who, which
+  entry and which attribute, never the value. If that request is refused or
+  fails, the value is not shown on the screen. An administrator's own entry
+  writes no row. Admin Read is enough, and the request counts against the
+  same per-person budget as the management API's writes.
+  **The row records that Show was pressed in the console. It is not a record
+  of access to the data**, and a missing row does not mean nobody saw the
+  value: it was already in the page, in every API answer, in the exports and
+  in the reports.
+* **On the portal**, a person sees their own values with Show and nothing is
+  recorded.
+
+**Every API still answers the whole value** (`/admin-api`, `/account-api`,
+SCIM, LDAP), because a program reading it needs it, and the exports are
+deliberate full-value acts and are not masked: a person's or an
+application's LDIF file, a report's CSV or JSON, and the configuration dump.
+`security.maskSensitiveValues` (on by default, per realm) turns masking off
+for a realm.
 
 ## Encoded is not encrypted
 

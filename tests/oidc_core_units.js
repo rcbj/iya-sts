@@ -18,9 +18,11 @@
 //   D. `oauth2.ts`'s usesFragment(): the default response mode, for a success
 //      and an error alike.
 //   E. The hosted surfaces and `offline_access`: `applications.js`'s
-//      HOSTED_SURFACE_CLIENT_IDS is `oidc_rp.ts`'s SURFACES, and every
-//      surface asks for the scope its session outliving the sign-on session
-//      depends on (Core section 11).
+//      HOSTED_SURFACE_CLIENT_IDS is `oidc_rp.ts`'s SURFACES. Every surface
+//      but reports asks for the scope its session outliving the sign-on
+//      session depends on (Core section 11). Reports does not: its refresh
+//      lasts for that session, and it does not ask for `email` either
+//      (ASVS 5.0.0 10.2.3).
 //   F. GNAP's `id_token` subject assertion recognises an ID Token by what it
 //      carries now — no `typ` member — and still refuses an access token.
 //   G. The token register files an ID Token as `id_token` from the kind its
@@ -171,6 +173,12 @@ function childMain() {
       .sort()),
       'E. the hosted surfaces\' clients are the list sign-out revokes for');
     surfaces.forEach(function (one) {
+      if (one.id === 'report') {
+        note(one.scopes.indexOf('offline_access') < 0 &&
+             one.scopes.indexOf('email') < 0,
+             'E. report does not ask for offline_access or email');
+        return;
+      }
       note(one.scopes.indexOf('offline_access') >= 0,
            'E. ' + one.id + ' asks for offline_access');
     });

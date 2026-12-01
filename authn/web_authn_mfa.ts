@@ -609,8 +609,9 @@ class WebAuthnMfa {
    * the person is asked, then each kind of key the step offers — an RFC
    * 9980 OpenPGP key (a challenge to sign, then the key and the signed
    * text) and an uploaded ML-KEM S/MIME certificate — and Skip where it is
-   * allowed. What is said about the card is design U2's: an OpenPGP card
-   * cannot hold such a key, so nothing is called hardware-bound.
+   * allowed. What is said about the card is design U2's: recording that
+   * an OpenPGP signature was made on a card has no draft, so nothing is
+   * called hardware-bound.
    *
    * @param v - the view
    * @param ctx - the context

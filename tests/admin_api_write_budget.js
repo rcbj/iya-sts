@@ -32,6 +32,18 @@
 //      by the program's.
 //   4. NOT COUNTED: an act that writes nothing (a form helper) and a held
 //      act's replay.
+//   5. A POST THAT ONLY READS (`readsOnly`, the console's Show on a masked
+//      value, ASVS 5.0.0 14.2.6): counted in a bucket of its own, refused
+//      over the budget with STS-API-0148, and read off the route table by
+//      the gate (`AdminApi.readsOnlyAction()`), never off a path; over
+//      HTTP, another person's value shown and recorded.
+//
+// And the burst bound (ASVS 5.0.0 2.4.2's human timing): its defaults (1c);
+// a person's third write in `adminApi.burstWindowS` past
+// `adminApi.burstWritesPerSubject` refused though the window budget is far
+// off (3d); a program never held to it — not counted at all while its own
+// budget is 0, the default (3e), and not burst-bound when that budget is
+// set (3f).
 // ===========================================================================
 
 const fs = require('fs');
@@ -148,6 +160,21 @@ function childMain() {
     note(errorCodes.CODES.some(function (one) {
       return one.code === 'STS-API-0148';
     }), '1b. STS-API-0148 is in the table');
+    const burstRow = rowOf('adminApi.burstWritesPerSubject');
+    const burstWindowRow = rowOf('adminApi.burstWindowS');
+    const burstDevelopment =
+      Number(config.value('adminApi.burstWritesPerSubject'));
+    config.setOverride('global.mode', 'product');
+    const burstProduct =
+      Number(config.value('adminApi.burstWritesPerSubject'));
+    config.clearOverride('global.mode');
+    note(!!burstRow && !!burstWindowRow && burstDevelopment === 0 &&
+         burstProduct === 40 &&
+         Number(config.value('adminApi.burstWindowS')) === 10 &&
+         !!burstRow.perProcess && !!burstWindowRow.perProcess,
+         '1c. the person burst bound is 0 in development and 40 in ' +
+         'product, in a 10 s window, process-wide',
+         burstDevelopment + ' ' + burstProduct);
 
     // --- the stack ---------------------------------------------------------
     const stamp = String(process.pid);
@@ -302,6 +329,56 @@ function childMain() {
     note(personNot.counted === false,
          '3c. a person is not counted by the program budget');
 
+    // --- 3d-3f. the burst bound (ASVS 5.0.0 2.4.2's human timing) --------
+    // A person's writes are bounded in a few seconds as well as in the
+    // window; a program's never, whatever its window budget.
+    const BURSTY = { kind: 'person', name: 'awb-burst-' + stamp,
+                     sub: 'awb-b-' + stamp, realm: '' };
+    const PROGRAM = { kind: 'application', clientId: 'awb-bc-' + stamp,
+                      name: 'awb-bc-' + stamp, realm: '' };
+    config.setOverride('adminApi.writesPerSubject', 1000);
+    config.setOverride('adminApi.burstWritesPerSubject', 2);
+    config.setOverride('adminApi.burstWindowS', 10);
+    const bursty = [await budget(BURSTY), await budget(BURSTY),
+                    await budget(BURSTY)];
+    const burstRetry = Number(bursty[2].res.headers['retry-after']);
+    note(bursty[0].refused === false && bursty[1].refused === false &&
+         bursty[2].refused === true && bursty[2].res.statusCode === 429 &&
+         burstRetry >= 1 && burstRetry <= 10 &&
+         errorCodes.codeOf(bursty[2].res) === 'STS-API-0148',
+         '3d. a person\'s third write in adminApi.burstWindowS (10 s) past ' +
+         'adminApi.burstWritesPerSubject (2) is refused 429 with a ' +
+         'Retry-After of the seconds left of the burst window, ' +
+         'STS-API-0148, though the window budget (1000) is far off',
+         JSON.stringify(bursty.map(function (one) {
+           return [one.refused, one.res.statusCode];
+         })) + ' retry ' + burstRetry);
+    config.setOverride('adminApi.programWritesPerSubject', 0);
+    const programFree = [];
+    for (let n = 0; n < 5; n++) {
+      programFree.push(await budget(PROGRAM));
+    }
+    note(programFree.every(function (one) {
+      return one.counted === false;
+    }), '3e. a program is still not counted at all while ' +
+        'adminApi.programWritesPerSubject is 0, the burst bound ' +
+        'notwithstanding: its writes stay unlimited by default');
+    config.setOverride('adminApi.programWritesPerSubject', 1000);
+    const programRun = [];
+    for (let n = 0; n < 5; n++) {
+      programRun.push(await budget(PROGRAM));
+    }
+    note(programRun.every(function (one) {
+      return one.counted === true && one.refused === false;
+    }), '3f. a program counted against its own budget is never held to ' +
+        'the burst bound: five writes in a burst of 2 pass',
+         JSON.stringify(programRun.map(function (one) {
+           return [one.counted, one.refused];
+         })));
+    config.clearOverride('adminApi.burstWritesPerSubject');
+    config.clearOverride('adminApi.burstWindowS');
+    config.setOverride('adminApi.programWritesPerSubject', 0);
+
     // --- 4. not counted --------------------------------------------------
     config.setOverride('adminApi.writesPerSubject', 1);
     const helper = await budget(PERSON, 'helper');
@@ -311,6 +388,68 @@ function childMain() {
     note(helper.counted === false && replay.counted === false,
          '4. an act that writes nothing and a held act\'s replay are not ' +
          'counted');
+
+    // --- 5. a POST that only reads (ASVS 5.0.0 14.2.6's Show) ------------
+    // Declared `readsOnly` in the route table: counted although it writes
+    // nothing, in a bucket of its own, and asked for as a read by the gate.
+    const READER = { kind: 'person', name: 'awb-reader-' + stamp,
+                     sub: 'awb-r-' + stamp, realm: '' };
+    const READING = { route: '/admin-api/console/directory/:action',
+      actions: [{ action: 'reveal-value', writesNothing: true,
+                  readsOnly: true }] };
+    const readBudget = function (caller, entry, action) {
+      const res = fakeRes(caller);
+      const out = AdminApi.prototype.overWriteBudget.call(fakeSelf, entry,
+        action, fakeReq(), res);
+      return out === null ? Promise.resolve({ counted: false, res: res })
+        : out.then(function (refused) {
+          return { counted: true, refused: refused, res: res };
+        });
+    };
+    config.setOverride('adminApi.writesPerSubject', 1);
+    const shows = [await readBudget(READER, READING, 'reveal-value'),
+                   await readBudget(READER, READING, 'reveal-value')];
+    const afterShows = await readBudget(READER, ENTRY, 'create');
+    note(shows[0].counted === true && shows[0].refused === false &&
+         shows[1].refused === true && shows[1].res.statusCode === 429 &&
+         errorCodes.codeOf(shows[1].res) === 'STS-API-0148' &&
+         /Too many values shown/.test(String(((shows[1].res.body || {})
+           .errors || [])[0])) &&
+         afterShows.counted === true && afterShows.refused === false,
+         '5a. a readsOnly act is counted though it writes nothing, refused ' +
+         '429 with STS-API-0148 over the budget, and in a bucket of its ' +
+         'own: the same person\'s write is not refused by it',
+         JSON.stringify([shows.map(function (one) {
+           return [one.counted, one.refused, one.res.statusCode];
+         }), afterShows.refused]));
+    note(AdminApi.readsOnlyAction('/console/directory/reveal-value') ===
+         true &&
+         AdminApi.readsOnlyAction('/console/directory/reveal-value/') ===
+         true &&
+         AdminApi.readsOnlyAction('/console/certificates/inspect') ===
+         false &&
+         AdminApi.readsOnlyAction('/console/directory/other') === false &&
+         AdminApi.readsOnlyAction('/groups/create') === false,
+         '5b. the gate reads readsOnly off the route table: the Show is, a ' +
+         'form helper that writes nothing is not, nor is a write');
+    config.setOverride('adminApi.writesPerSubject', 0);
+    // A console operation: the console's own token carries admin:console.
+    const consoleToken = await inDefault(function () {
+      return oauth2.accessTokenAsync(base, {
+        jkt: DPOP.jkt, audience: base + '/admin-api',
+        scope: 'admin:read admin:console', client_id: 'sts-admin-console',
+        username: WRITER, sub: subjectOf(WRITER),
+        auth_time: Math.floor(Date.now() / 1000) - 30 });
+    });
+    const shown = await call(port, 'POST',
+      '/admin-api/console/directory/reveal-value', consoleToken,
+      { entry: OTHER, attribute: 'telephoneNumber' });
+    note(shown.status === 200 && !!shown.json && shown.json.ok === true &&
+         shown.json.audited === true,
+         '5c. over HTTP, with the console\'s read token (admin:read and ' +
+         'admin:console, no admin:write), the Show of another person\'s ' +
+         'value answers and is recorded',
+         shown.status + ' ' + shown.text.slice(0, 200));
 
     config.clearOverride('adminApi.writesPerSubject');
     config.clearOverride('adminApi.programWritesPerSubject');

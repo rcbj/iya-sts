@@ -63,6 +63,7 @@ and ML-KEM on node's OpenSSL) rather than on `@noble/post-quantum`;
 | `bbs2023.js` | The BBS primitives (Sign, Verify, ProofGen, ProofVerify) behind `bbs-2023`, the BLS12-381 G2 Multikey, and, read only, the pre-1.1 private format. The W3C cryptosuite itself is `oid4vc/vc_bbs.ts` since #1878. |
 | `xmldsig.js` | **XML Signature and XML Encryption, and since 2026-08-27 the signer behind every signed document this service emits.** It is not a library somebody found — it is the OTHER END of most of these exchanges: the debugger signs, verifies, encrypts and decrypts with this exact file on its WS-Trust, SAML and Digital Signature pages. Both ends of a SAML exchange now canonicalize with the same code, which matters because a disagreement about c14n is invisible until it is a signature that verifies on one side and not the other. |
 | `openpgp_engine.js` | **openpgp.js, wrapped (#1955 P6, rcbj's D3)**: read ONE public key (never a secret one), describe it, verify a cleartext signature by a signing-capable key of it (exactly one signature, the signer and creation time taken from the one that verified), encrypt to it; `describeKey()` lists every key of it that would sign or be encrypted to, so the policy judges them all. `openpgp_pqc.js` (RFC 9980) believes a binding, a revocation (0x20, 0x28, 0x30), key flags or an expiry only from a signature the primary key verifiably made, and `encryptTo()` encrypts only to the subkey `readPublicKey()` chose, never to the first one of an encryption algorithm. Every call gets its own openpgp.js config, so nothing changes the library's globals; the library is loaded at the first call. The policy — the algorithm allow list, the challenge, freshness, S/MIME — is `common/crypto.js` section 19, the only file that requires this one (`tests/crypto_centralised.js` refuses `openpgp` anywhere else). |
+| `crypto_inventory.js` | **THE CRYPTOGRAPHIC INVENTORY (ASVS 5.0.0 11.1.3, 2026-11-30)**, a table like `algorithm_registry.js` and the second exception to "an engine": every purpose (`ENTRIES`), every function that calls node's crypto or Web Crypto with its call counts (`SITES`, `file#function`), every engine required from outside the engine layer (`ENGINE_USES`), every package a service file loads classified by what it does with cryptography (`LIBRARIES`), and every file outside `crypto.js` and this directory that holds any, with where it stands against #453's rule (`OUTSIDE`). Nothing in the service requires it. `tests/crypto_algorithm_inventory.js` holds it to `tests/tools/crypto_discovery.js`'s parse of every service source file IN BOTH DIRECTIONS, counts included, so **a new call of node's crypto anywhere — this directory and `crypto.js` included — owes a row here, and a removed one owes the row's removal**. `node common/crypto_impl/crypto_inventory.js --docs` regenerates `docs/v1.2.0/crypto-inventory.md` between its markers; the test fails when the page differs. |
 | `contexts/` | The three JSON-LD contexts `bbs2023.js` reads: the two W3C ones (W3C's, byte for byte) and `iya_identity_v1.json`, this issuer's own since #663. |
 
 **`contexts/` is inside this directory because `bbs2023.js` resolves
@@ -225,11 +226,72 @@ always longer than 127 bytes, so the byte it writes is not a length. The
 release that fixes the codec is 1.6.0. It is not taken: later 1.x releases
 change `sign()`'s nonce, 2.x is ESM-only and drops those subpaths, and the
 parent project and the protocol copies in `tests/protocol/` still pin 1.4.0.
-`pqc_x509.js` keeps the scalar arithmetic on this library and writes and
-reads the Ecdsa-Sig-Value itself. P-256 and P-384 encodings are unchanged.
+`pqc_x509.js` reads the Ecdsa-Sig-Value itself. P-256 and P-384 encodings
+are unchanged.
+
+**A COMPOSITE'S CLASSICAL HALF IS MADE, DERIVED AND SIGNED BY NODE'S
+OPENSSL (ASVS 5.0.0 11.2.4, 2026-11-30).** The ECDSA (P-256/384/521) and
+EdDSA (Ed25519, Ed448) halves were generated, turned into a public key and
+signed with `@noble/curves`, whose BigInt arithmetic on the secret scalar
+is not constant time; the RSA half was already Web Crypto. `pqc_x509.js`
+now builds a KeyObject from the composite's own private half
+(`tradPrivateKey()`: SEC 1 for an ECPrivateKey without its publicKey,
+RFC 8410 PKCS#8 for an EdDSA key) and asks OpenSSL, on libuv's thread
+pool, for the key pair (`generateTradKey()`), the public key
+(`tradPublicBytes()`) and the signature (`signTrad()`: ECDSA over the
+section's hash as a DER Ecdsa-Sig-Value, `dsaEncoding: 'der'`, so P-521's
+long form is OpenSSL's; EdDSA pure). The stored forms are unchanged, so a
+key made before signs as it did. **Verifying stays on `@noble/curves`**:
+public values only, and it is the second reading
+`tests/composite_ecdsa_der.js` holds every OpenSSL half to (and OpenSSL
+verifies each half in the other direction).
 
 `@noble/post-quantum` was already a dependency (`common/pq_jose.js`) and its own
 nested `@noble/hashes` is unaffected.
+
+**X-WING'S X25519 AND ITS SHA3-256 COMBINER ARE NODE'S OPENSSL (ASVS 5.0.0
+11.2.4, 2026-11-30).** `pqc.js` wraps the scalar the draft derives as an RFC
+8410 PKCS#8 key and calls `diffieHellman()`, so the multiplication is C, not
+noble's BigInt arithmetic; the bytes are unchanged, and
+`tests/jwe_pq_kem.js` holds it to the concrete hybrid KEM draft's
+MLKEM768-X25519 vectors (X-Wing's) and to `crypto.js`'s HPKE X-Wing both
+ways. **The rest followed the same day**: the SHAKE256 expansion of the
+seed is node's too, the ML-KEM half takes its seed, and the composite
+signatures' and composite KEMs' classical halves (key generation, public
+keys, ECDSA/EdDSA signing, ECDH and X25519/X448 agreement) and the KEM
+combiner are OpenSSL's (`pqc.js`, *SECRETS ON OPENSSL*). The stored forms
+are the bytes they were; an ECDSA half is written with the low `s` (not
+because noble asks for it: 1.4.0 sets `lowS: false` for P-256 and P-384,
+so it neither wrote nor refused a high one), and it is no longer
+deterministic (OpenSSL's random k where noble used RFC 6979).
+`@noble/curves` is left for verifying, `@noble/hashes` for the pre-hash
+of the message, and `crypto_inventory.js`'s `IN_JAVASCRIPT` lists every
+operation still computed in JavaScript and why. `openpgp_pqc.js`'s
+ephemeral X25519/X448 is OpenSSL's too (`ephemeralShare()`).
+`tests/secret_ops_openssl.js`.
+
+**MAIL TO A CLASSICAL X448 KEY (RFC 9580 algorithm 26) IS OPENSSL'S TOO
+(rcbj, 2026-11-30).** openpgp.js 6.3.2 makes that ephemeral key with its
+bundled `@noble/curves` x448 (its X25519 and NIST ECDH are Web Crypto), so
+`openpgp_engine.js`'s `encryptTo()` asks the library which key it would
+encrypt to and, for an X448 one, writes the PKESK itself
+(`x448Pkesk()`, the key agreement and wrap `openpgp_pqc.js`'s
+`x448SessionKey()`) while the library still chooses the session key and
+cipher suite (`generateSessionKey()`). v3 PKESK beside SEIPD v1, v6 beside
+SEIPD v2, as the library pairs them; the message is read back before it is
+armored, and `tests/secret_ops_openssl.js` H decrypts it with openpgp.js.
+
+**AND A v2 SEIPD UNDER OCB IS NODE'S (same day).** openpgp.js's `OCB()`
+runs on the table-driven AES of its bundled noble-ciphers (`cbc()` with
+`T01`/`T23` tables), keyed with the message key; its GCM and EAX, and a
+v1 SEIPD's CFB, are node's already (a probe counting `createCipheriv` and
+`subtle` calls showed it). So `encryptTo()` asks `generateSessionKey()`
+first, and when the suite is OCB writes the data packet itself
+(`ocbSeipd()`: the library's literal data packet, sealed by
+`openpgp_pqc.js`'s `encryptSeipd()` at the session key's AES size and the
+library's `aeadChunkSizeByte`) beside the library's own
+`encryptSessionKey()` PKESK, or `x448Pkesk()`'s. Every other suite is the
+library's message as it was. `tests/secret_ops_openssl.js` I.
 
 ## `xmldsig.js` READS AND SIGNS HMAC SINCE #658 (2026-11-03)
 

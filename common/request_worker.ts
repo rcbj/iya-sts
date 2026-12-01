@@ -1871,6 +1871,9 @@ class RequestWorker {
       if (one && one.realm) {
         keystore.adoptPki(one.realm, one.chain);
       }
+      // Held (sealed) or refused: the bytes the message carried are zeroed
+      // either way (#2361's follow-up).
+      keystore.wipePkiPlain(one && one.chain);
     });
     keystore.setKeyPublisher(function (realmId: string, blob: unknown,
                                        options: any) {
@@ -1915,6 +1918,7 @@ class RequestWorker {
       // from it.
       if (later && later.adoptPki && later.adoptPki.realm !== undefined) {
         keystore.adoptPki(later.adoptPki.realm, later.adoptPki.chain);
+        keystore.wipePkiPlain(later.adoptPki.chain);
       }
       // THE FRONT PROCESS RE-ISSUED THE LISTENER CERTIFICATE (2026-09-12).
       //

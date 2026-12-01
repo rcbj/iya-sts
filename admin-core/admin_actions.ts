@@ -2837,7 +2837,7 @@ class AdminActions {
   // (#1227) when `kind` is 'application' and `id` its identifier as the
   // registry holds it; a person is read off `body.user`.
   private storedCertificateAction(action, body, ctx, kind?, id?) {
-    const { log, auditLog, accountSignals } = this.deps;
+    const { log, auditLog, accountSignals, config } = this.deps;
     log.debug("Entering AdminActions.storedCertificateAction(). " + action);
     const application = kind === 'application';
     const noun = application ? 'application' : 'person';
@@ -2913,6 +2913,14 @@ class AdminActions {
     const done = ldap.changeStoredCertificate(noun, who,
       action === 'add-certificate' ? { add: der } : { remove: sha256 });
     if (!done || !done.ok) {
+      if (done && done.code === 'STS-LDAP-0228') {
+        log.debug("Leaving AdminActions.storedCertificateAction(). Cap.");
+        const cap = Number(config.value('ldap.maxCertificatesPerEntry'));
+        return this.refused('STS-LDAP-0228', { ok: false,
+          errors: ['The entry already holds ' + cap +
+                   ' certificates, which is ldap.maxCertificatesPerEntry. ' +
+                   'The entry is unchanged.'] });
+      }
       log.debug("Leaving AdminActions.storedCertificateAction(). No entry.");
       return this.refused(noEntry, { ok: false,
         errors: ['There is no ' + noun + ' called "' + who + '" here.'] });
@@ -3162,6 +3170,7 @@ class AdminActions {
       email: email,
       days: body.days ? Number(body.days) : undefined,
       directorySubject: true, entryDn: entryDn,
+      replaces: Array.isArray(body.replaces) ? body.replaces : undefined,
       initiatingEntity: 'admin', via: '/admin/users'
     }).then(function (made) {
       if (!made.ok) {
@@ -3242,7 +3251,8 @@ class AdminActions {
     }
     const spec: any = {
       kind: kind, keyAlg: body.keyAlg || undefined, label: body.label || '',
-      days: body.days ? Number(body.days) : undefined, purpose: purpose
+      days: body.days ? Number(body.days) : undefined, purpose: purpose,
+      replaces: Array.isArray(body.replaces) ? body.replaces : undefined
     };
     spec[kind === 'application' ? 'application' : 'username'] = holder;
     return tlsClientCertificates.issue(undefined, spec)
@@ -4456,6 +4466,20 @@ class AdminActions {
     // Any entry's UUID is DirectoryEntry's (#1579).
     const uuid = DomainMap.fieldOf('DirectoryEntry', 'entryUuid', attrs);
     const subject = uuid ? 'urn:uuid:' + String(uuid).toLowerCase() : '';
+    // NOT THE PERSON THE CALLER MEANT (ASVS 5.0.0 14.2.7): a caller that
+    // named a subject is refused, and nothing is deleted, when the entry
+    // the name finds now is somebody else.
+    if (ctx.expectSubject &&
+        ctx.expectSubject.toLowerCase() !== subject.toLowerCase()) {
+      audit('refused', who + ' is no longer the person ' +
+            ctx.expectSubject + ' the delete was meant for',
+            'STS-RETAIN-0009', dn);
+      log.debug("Leaving AdminActions.deletePersonAction(). Another " +
+                "person.");
+      return this.refused('STS-RETAIN-0009', { ok: false, errors: ['"' +
+        who + '" is not the person this delete was meant for, so nothing ' +
+        'was deleted.'] });
+    }
     // THE BOOTSTRAP ADMINISTRATOR is refused by `deletePerson()` below, for
     // every door, and that refusal is the one it meets here too: it holds
     // both console roles, and would otherwise be told it is the last holder.
@@ -4487,8 +4511,12 @@ class AdminActions {
         'realm, and nobody would be left to grant it. Grant it to ' +
         'somebody else first.'] });
     }
+    // `job`: `common/account_review.ts`'s optional delete of a dormant or
+    // disabled account (ASVS 5.0.0 14.2.7), which comes through this door
+    // so every refusal and clean-up here is its too.
     const removed = ldap.deletePerson(dn, { door: ctx.via === 'api'
-      ? 'POST /admin-api/users/delete' : 'the admin console' });
+      ? 'POST /admin-api/users/delete'
+      : (ctx.via === 'job' ? 'a scheduler job' : 'the admin console') });
     if (!removed || !removed.ok) {
       const code = errorCodes.codeOf(removed) || 'STS-LDAP-0013';
       const reason = String((removed && removed.reason) || '');
@@ -4646,7 +4674,16 @@ class AdminActions {
                     ? { username: String(given.admin.username),
                         sub: String(given.admin.sub || ''),
                         realm: String(given.admin.realm || '') }
-                    : null };
+                    : null,
+                  // THE SUBJECT A CALLER EXPECTS THE NAMED PERSON TO BE
+                  // (ASVS 5.0.0 14.2.7): `common/account_review.ts`'s
+                  // optional delete names a person by the name its index
+                  // holds, and a name can have changed hands since — a
+                  // rename, a delete and a new person under the old name.
+                  // A delete whose entry is not this subject is refused
+                  // (`deletePersonAction()`). The context's, never the
+                  // body's: no API caller can set it.
+                  expectSubject: String(given.expectSubject || '') };
 
     // AN ADMINISTRATOR UPGRADES A PERSON'S CLASSICAL PASSKEY (#939). The
     // assertion and ML-DSA registration both run in the operator's browser;
@@ -6830,6 +6867,17 @@ class AdminActions {
           return one.errors[0];
         }) });
     }
+    // THE RESPONSE MODES GO LAST (ASVS 5.0.0 10.4.12): a change of
+    // `oauthResponseType` re-derives a derived `oauthResponseMode`
+    // (`applications.js`'s followDerivedResponseModes()), so the modes this
+    // save posts are written after it, against what the entry then holds.
+    const modesChange = changes.filter(function (change) {
+      return change.attribute === 'oauthResponseMode';
+    })[0];
+    if (modesChange) {
+      changes.splice(changes.indexOf(modesChange), 1);
+      changes.push(modesChange);
+    }
     const changed = [];
     const errors = [];
     // A METADATA DOCUMENT IN THE SAVE is consumed after every other field
@@ -6843,7 +6891,7 @@ class AdminActions {
         errors.push(name + ' cannot be edited here.');
         return;
       }
-      const current = valuesOf(entry.fields[name]);
+      let current = valuesOf(entry.fields[name]);
       const wanted = change.values;
       if (name === 'samlSpMetadata' && wanted.length === 1 &&
           !(current.length === 1 && current[0] === wanted[0])) {
@@ -6864,6 +6912,15 @@ class AdminActions {
         current.every(function (one) { return wanted.indexOf(one) >= 0; });
       if (same) {
         return;
+      }
+      // A response mode list the save CHANGED is the administrator's whole
+      // list: its removes and adds are worked out against the entry as the
+      // response types above left it, not as the form was drawn. One the
+      // save posted unchanged was returned above, so a list the response
+      // types re-derived is not put back.
+      if (name === 'oauthResponseMode') {
+        const now = applications.get(identifier);
+        current = valuesOf(now ? now.fields[name] : entry.fields[name]);
       }
       if (mode === 'set') {
         if (wanted.length > 1) {
@@ -8903,7 +8960,8 @@ class AdminActions {
       return tlsClientCertificates.issue(undefined, {
         kind: 'application', application: holder,
         keyAlg: body.keyAlg || undefined, label: body.label || '',
-        days: body.days ? Number(body.days) : undefined
+        days: body.days ? Number(body.days) : undefined,
+        replaces: Array.isArray(body.replaces) ? body.replaces : undefined
       }).then(function (made) {
         if (!made.ok) {
           log.debug("Leaving AdminActions.applicationsAction(). The issue " +

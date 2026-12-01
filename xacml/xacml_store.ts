@@ -95,6 +95,9 @@ import ownMembers = require('../common/own_members');
 import errorCodes = require('../common/error_codes');
 import cacheRegistry = require('../common/cache_registry');
 import InstanceSlot = require('../common/instance_slot');
+// The ambient realm a revision is reconciled in (#2352); loaded long before
+// this module, so the require moves nothing.
+import realms = require('../common/realms');
 // The engine's vocabulary. Nothing here reads it, but the original required it
 // at this point, and an `import` whose name is unused is dropped by the
 // compiler — so it stays a bare require, which is kept, to leave the load
@@ -112,6 +115,14 @@ interface PolicyDirectory {
                          attributes: Record<string, any> }>;
   writePolicy(name: string, attributes: Record<string, any>): any;
   deletePolicy(name: string): any;
+  // #2352: the revision stamps. Optional, so a test's double that predates
+  // them is a repository with no revisions rather than a broken one.
+  stampPolicy?(name: string, attributes: Record<string, any>): boolean;
+  policyRepository?(): { attributes: Record<string, any> } | null;
+  stampPolicyRepository?(attributes: Record<string, any>): boolean;
+  // The directory's clock for ou=policies, which every write under it
+  // moves: what the revision state is cached on.
+  policyGeneration?(): number | string;
   [name: string]: any;
 }
 
@@ -136,6 +147,28 @@ interface PolicyRow {
   pepRoute: string | null;
   // The dynamic role whose eligibility policy this is (#1072), or null.
   role: string | null;
+  // The repository revision at which this entry last changed (#2352), or
+  // null while none has been assigned (a write the reconcile has not seen
+  // yet, or an entry from before revisions); and the digest of what it was
+  // assigned for, '' with none.
+  revision: number | null;
+  revisionDigest: string;
+}
+
+// What the repository's revisions are, as the directory records them now
+// (#2352): `revision()`'s answer and whether a reconcile has work to do.
+interface RevisionState {
+  revision: number;
+  digest: string;
+  fingerprint: string;
+  pending: boolean;
+  // The cache key it was computed at; '' where it is not cached.
+  key: string;
+  // The container records a revision below the counter's high-water mark:
+  // a restore or an edit took it back, and every entry is re-stamped.
+  rollback: boolean;
+  // Entries carrying a revision above the mark, written by hand.
+  forged: string[];
 }
 
 // What `write()` is told besides the document.
@@ -471,6 +504,17 @@ class XacmlStore {
   private changed(what: string): void {
     const { log, errorCodes } = this.deps;
     log.debug('Entering XacmlStore.changed(). what=' + what);
+    // The revision first (#2352), whether anybody watches or not: the
+    // reconcile is started here and runs after this turn, so a door that
+    // writes twice in one turn (set-root's demotion and promotion) is ONE
+    // revision. NOT FOR THE SEED: a realm being built is numbered by the
+    // first answer that reports a revision, as an entry from before
+    // revisions is — a stamp started here lands in the middle of whatever
+    // the process does next, a directory write and its store queries that
+    // nothing asked for (`tests/sustained_load_costs.js` A6 counts them).
+    if (!seeding) {
+      this.reconcileSoon();
+    }
     if (!changeObserver) {
       log.debug('Leaving XacmlStore.changed(). Nobody is watching.');
       return;
@@ -642,7 +686,10 @@ class XacmlStore {
         application: policy.application || null,
         orphanedAt: policy.orphanedAt || null,
         pepRoute: policy.pepRoute || null,
-        role: policy.role || null
+        role: policy.role || null,
+        revision: typeof policy.revision === 'number' && policy.revision > 0
+          ? policy.revision : null,
+        revisionDigest: policy.revisionDigest || ''
       };
     });
     log.debug('Leaving XacmlStore.all(). ' + rows.length + ' policy(ies).');
@@ -1017,6 +1064,16 @@ class XacmlStore {
     if (role) {
       attributes.xacmlRole = role;
     }
+    // THE REVISION IS CARRIED FORWARD (#2352), as the owner marks are,
+    // because `writePolicy()` REPLACES the entry: dropping it would make
+    // every rewrite — a save of the same document, an enable of an enabled
+    // policy — a change. The digest beside it says what it was assigned
+    // for, so a write that DID change something is told apart by the
+    // reconcile below and given the next revision.
+    if (before && before.revision) {
+      attributes.xacmlRevision = String(before.revision);
+      attributes.xacmlRevisionDigest = before.revisionDigest;
+    }
     const written = directory.writePolicy(name, attributes);
     if (written) {
       this.changed('policy "' + name + '" was written');
@@ -1052,6 +1109,559 @@ class XacmlStore {
     return removed;
   }
 
+  // -------------------------------------------------------------------------
+  // REVISIONS (#2352; rcbj, 2026-11-30: "Every policy document should have
+  // a version # attached to it. Make sure we're dealing with the most recent
+  // version of each." — a SERVER-ASSIGNED revision, not the XACML Version
+  // attribute, which an author writes and nothing makes rise).
+  //
+  // **ONE COUNTER PER REALM, SHARED BY EVERY PROCESS AND NODE**:
+  // `cluster_counters.next()`, scope `xacml.policy-revision`, kept in the
+  // global tier where there are cells (`persistence/tiers.js`). A number is
+  // handed out once and every number is above every one handed out before,
+  // so a revision is never reused. Where the store keeps no counter (memory,
+  // ldif) the directory's own record is the floor it starts above.
+  //
+  // **EACH ENTRY RECORDS THE REVISION OF ITS LAST CHANGE** (`xacmlRevision`)
+  // and the digest of what that revision was assigned for
+  // (`xacmlRevisionDigest`): the name, the document, the enabled and root
+  // flags and the owners (application, route, role) — what can change a
+  // decision or what a PEP is sent; the description and the orphan mark
+  // cannot, and are left out so they number nothing. **THE CONTAINER
+  // RECORDS THE REPOSITORY'S** (`xacmlRepositoryRevision`,
+  // `xacmlRepositoryDigest` on `ou=policies`): the revision answered, and a
+  // digest over every entry's name and content digest, which is how a
+  // DELETION — which leaves no entry to say so — still raises it.
+  //
+  // **A CHANGE IS FOUND BY ITS DIGEST, NOT BY THE DOOR THAT MADE IT**, the
+  // sync token's argument (`xacml/CLAUDE.md`): an `ldapmodify` on 389 or an
+  // LDIF restore never enters this file. The reconcile numbers everything
+  // that moved with ONE new revision, after every write and removal through
+  // this store (`changed()`, after the turn) and before every answer that
+  // reports a revision (`settle()`): the PEP pull in every scope and
+  // `GET /xacml/policies`. That is also THE BACKFILL of entries from before
+  // revisions. There is no timer.
+  //
+  // **A POLL THAT CHANGES NOTHING COSTS O(1)** (rcbj: per-operation cost
+  // must not grow with the directory). The state is CACHED per realm, keyed
+  // on the directory's clock for `ou=policies` (`policyGeneration()`, the
+  // subtree clock `entriesUnder()` already keys its listing on, which every
+  // write under the container moves) and the container's two attributes:
+  // a pull, a heartbeat, a listing that change nothing read one key and the
+  // cache, and no entry is parsed or digested (`tests/
+  // xacml_policy_revisions.js` C1 counts them).
+  //
+  // **THE ANSWERED REVISION NEVER DECREASES.** An LDIF restore of an older
+  // `ou=policies` brings back entries and a container whose digests match
+  // themselves; an `ldapmodify` can lower `xacmlRepositoryRevision` or raise
+  // an entry's `xacmlRevision`. Neither looks pending by digest. So whenever
+  // the clock moves, the realm counter's HIGH-WATER MARK is read once
+  // (`cluster_counters.highest()`, one statement per directory change, never
+  // per poll) and kept per realm; a recorded repository revision BELOW it is
+  // a rollback, and an entry revision ABOVE it a forgery, and either is
+  // re-stamped above the mark — a rollback on EVERY entry, so the restored
+  // content is the newest a PEP can hold, not an older revision of a document
+  // it already has a higher one of.
+  //
+  // **ONE NUMBER IS NEVER ANSWERED FOR TWO SETS.** Two processes that see the
+  // same change (a write in one request worker, the PEP's pull it nudged in
+  // another) race for a claim on the realm, the repository digest and the
+  // recorded revision (`cluster_claims.js`, thirty seconds). The loser WAITS
+  // for the holder's stamp to reach it — re-reading every
+  // REVISION_POLL_MS, taking the claim over when it lapses (a holder that
+  // died) — for at most REVISION_WAIT_MS; past that it answers UNSETTLED,
+  // and the pull is 503 with Retry-After (STS-XACML-0352), never changed
+  // content under the previous number. In one process a realm's reconciles
+  // are a queue.
+  // -------------------------------------------------------------------------
+  /**
+   * The digest of what a policy's revision is assigned for: its name,
+   * document, enabled and root flags and its owners. The description and
+   * the orphan mark change no decision and are not in it.
+   *
+   * @param row - the row, as `all()` answers it
+   * @returns the digest, hex
+   */
+  contentDigestOf(row: PolicyRow): string {
+    const { log, sha256Hex } = this.deps;
+    log.debug('Entering XacmlStore.contentDigestOf().');
+    const digest = sha256Hex(JSON.stringify([
+      row.name, row.document, row.enabled, row.isRoot,
+      row.application, row.pepRoute, row.role]));
+    log.debug('Leaving XacmlStore.contentDigestOf().');
+    return digest;
+  }
+
+  // The cache key of the realm's revision state: the directory's clock for
+  // ou=policies and the container's two revision attributes, which a write
+  // of the container itself (not under it) does not move the clock for. ''
+  // where the directory offers no clock (a test's double), which is never
+  // cached.
+  private generationKey(container: any): string {
+    const { log } = this.deps;
+    log.debug('Entering XacmlStore.generationKey().');
+    if (!directory || typeof directory.policyGeneration !== 'function') {
+      log.debug('Leaving XacmlStore.generationKey(). No clock.');
+      return '';
+    }
+    // Through its concept (#1390), as `revisionState()` reads it: one
+    // entry, so O(1) whatever the repository holds.
+    const recorded: any = container
+      ? DomainClasses.XacmlPolicyRepository.fromEntry(container.attributes)
+      : {};
+    const key = String(directory.policyGeneration()) + '|' +
+      String(recorded.revision === undefined ? '' : recorded.revision) +
+      '|' + String(recorded.digest || '') + '|' + (container ? 'c' : '-');
+    log.debug('Leaving XacmlStore.generationKey().');
+    return key;
+  }
+
+  /**
+   * What the repository's revisions are as the directory records them now:
+   * the repository revision answered (the container's, or with no container
+   * the highest an entry carries), the digest it was assigned for, the
+   * digest of the repository now, and whether a reconcile has work to do —
+   * a digest moved, or a revision outside what the realm's counter has
+   * handed out. Cached per realm on the directory's clock.
+   *
+   * @returns the state; revision 0 where there is no directory
+   */
+  revisionState(): RevisionState {
+    const self = this;
+    const { log, sha256Hex } = this.deps;
+    log.debug('Entering XacmlStore.revisionState().');
+    if (!directory || typeof directory.policyRepository !== 'function') {
+      log.debug('Leaving XacmlStore.revisionState(). No revisions here.');
+      return { revision: 0, digest: '', fingerprint: '', pending: false,
+               key: '', rollback: false, forged: [] };
+    }
+    const realmId = realms.currentId();
+    const container = directory.policyRepository();
+    const key = this.generationKey(container);
+    const mark = highWater.get(realmId) || 0;
+    const held = key ? stateCache.get(realmId) : null;
+    if (held && held.key === key && held.mark === mark) {
+      log.debug('Leaving XacmlStore.revisionState(). Cached.');
+      return held.state;
+    }
+    let highest = 0;
+    let pending = false;
+    const forged: string[] = [];
+    const parts = this.all().map(function (row) {
+      const digest = self.contentDigestOf(row);
+      if (!row.revision || row.revisionDigest !== digest) {
+        pending = true;
+      } else {
+        if (mark && row.revision > mark) {
+          // Above anything the counter handed out: written by hand.
+          forged.push(row.name);
+          pending = true;
+        }
+        if (row.revision > highest) {
+          highest = row.revision;
+        }
+      }
+      return row.name + ' ' + digest;
+    }).sort();
+    const fingerprint = sha256Hex(parts.join('\n'));
+    const recorded: any = container
+      ? DomainClasses.XacmlPolicyRepository.fromEntry(container.attributes)
+      : {};
+    const recordedRevision = typeof recorded.revision === 'number'
+      ? recorded.revision : 0;
+    const revision = container ? recordedRevision : highest;
+    const digest = recorded.digest || '';
+    // NO CONTAINER, NO REPOSITORY RECORD: a realm being removed, or a test's
+    // double with entries only. Only the entries can then be pending, or
+    // every read would take a number for a record nobody can write.
+    if (container && (digest !== fingerprint || recordedRevision < highest)) {
+      pending = true;
+    }
+    const rollback = !!container && mark > 0 && recordedRevision < mark;
+    if (rollback) {
+      pending = true;
+    }
+    const state: RevisionState = { revision: revision, digest: digest,
+      fingerprint: fingerprint, pending: pending, key: key,
+      rollback: rollback, forged: forged };
+    if (key) {
+      stateCache.set(realmId, { key: key, mark: mark, state: state });
+    }
+    log.debug('Leaving XacmlStore.revisionState(). ' + revision +
+              (pending ? ', a change to number.' : '.'));
+    return state;
+  }
+
+  /**
+   * The repository's revision as the directory records it now (#2352).
+   * Settle first (`settle()`) to have every change numbered.
+   *
+   * @returns the revision, 0 where there is no directory
+   */
+  revision(): number {
+    const { log } = this.deps;
+    log.debug('Entering XacmlStore.revision().');
+    const revision = this.revisionState().revision;
+    log.debug('Leaving XacmlStore.revision(). ' + revision);
+    return revision;
+  }
+
+  // Starts a reconcile of the ambient realm and does not wait for it. Never
+  // throws into the write that called it.
+  private reconcileSoon(): void {
+    const { log } = this.deps;
+    log.debug('Entering XacmlStore.reconcileSoon().');
+    this.settle().then(null, function (e) {
+      log.debug('Caught in XacmlStore.reconcileSoon(): ' +
+                ((e && e.message) || e));
+    });
+    log.debug('Leaving XacmlStore.reconcileSoon().');
+  }
+
+  /**
+   * Numbers every change of the ambient realm's repository not yet numbered
+   * and resolves the repository revision once it has (#2352). See
+   * `settle()`, which also says whether it is settled.
+   *
+   * @returns the repository revision after the reconcile
+   */
+  settleRevisions(): Promise<number> {
+    const { log } = this.deps;
+    log.debug('Entering XacmlStore.settleRevisions().');
+    log.debug('Leaving XacmlStore.settleRevisions().');
+    return this.settle().then(function (settled) {
+      return settled.revision;
+    });
+  }
+
+  /**
+   * Numbers every change of the ambient realm's repository not yet numbered
+   * (#2352) and resolves `{ revision, settled }`. `settled` is false when
+   * the revision could not be made to describe the repository — another
+   * process holds the change, or the counter could not be asked and a
+   * change is pending (STS-XACML-0349) — and an answer must then not carry
+   * `revision` with this content. Never rejects. A poll that changes
+   * nothing resolves at once, with no store round trip.
+   *
+   * **ONE FLIGHT PER REALM (#2376).** Every caller while a reconcile of the
+   * realm runs shares it, rather than queueing one more behind it: under a
+   * dead claim holder a queue made every pull in the process wait out every
+   * pull before it. The flight runs again, at most FLIGHT_ROUNDS times, while
+   * something it did not number is pending — a write made while it ran.
+   *
+   * **A CALLER MAY BOUND ITS OWN WAIT** (`waitMs`): past it the call resolves
+   * unsettled at once and the flight goes on in the background — the claim
+   * takeover included — for the next caller to find finished.
+   *
+   * @param waitMs - the longest this caller waits; none waits for the flight
+   * @returns the revision and whether it describes the repository
+   */
+  settle(waitMs?: number): Promise<{ revision: number; settled: boolean }> {
+    const { log } = this.deps;
+    log.debug('Entering XacmlStore.settle().');
+    const realmId = realms.currentId();
+    let flight = reconciling.get(realmId);
+    if (!flight) {
+      const state = this.revisionState();
+      if (!state.pending &&
+          (!state.key || checkedAt.get(realmId) === state.key)) {
+        log.debug('Leaving XacmlStore.settle(). Nothing to number.');
+        return Promise.resolve({ revision: state.revision, settled: true });
+      }
+      flight = this.startFlight(realmId);
+    }
+    if (!(Number(waitMs) > 0)) {
+      log.debug('Leaving XacmlStore.settle(). Joined the flight.');
+      return flight;
+    }
+    const self = this;
+    log.debug('Leaving XacmlStore.settle(). Joined the flight, bounded.');
+    return new Promise(function (resolve) {
+      // A per-request bound on one wait, cleared when the flight lands: not
+      // periodic work (`tests/no_periodic_timers.js`).
+      const timer = setTimeout(function () {
+        realms.run(realmId, function () {
+          resolve({ revision: self.revisionState().revision,
+                    settled: false });
+        });
+      }, Number(waitMs));
+      if (timer && typeof timer.unref === 'function') {
+        timer.unref();
+      }
+      flight.then(function (settled) {
+        clearTimeout(timer);
+        resolve(settled);
+      });
+    });
+  }
+
+  /**
+   * `settle()` with the wait an answer may spend, REQUEST_WAIT_MS (#2376).
+   *
+   * @returns the revision and whether it describes the repository
+   */
+  settleForAnswer(): Promise<{ revision: number; settled: boolean }> {
+    const { log } = this.deps;
+    log.debug('Entering XacmlStore.settleForAnswer().');
+    log.debug('Leaving XacmlStore.settleForAnswer().');
+    return this.settle(REQUEST_WAIT_MS);
+  }
+
+  // The one flight of a realm: rounds of `reconcileNow()` while something is
+  // pending that the last round did not number, then the answer.
+  private startFlight(realmId: string):
+      Promise<{ revision: number; settled: boolean }> {
+    const self = this;
+    const { log, errorCodes } = this.deps;
+    log.debug('Entering XacmlStore.startFlight(). realm=' + realmId);
+    let rounds = 0;
+    const round = function (): Promise<boolean> {
+      rounds += 1;
+      return realms.run(realmId, function () {
+        return self.reconcileNow(realmId);
+      }).then(function (done: boolean) {
+        const again = done !== false && rounds < FLIGHT_ROUNDS &&
+          realms.run(realmId, function () {
+            return self.revisionState().pending;
+          });
+        return again ? round() : done;
+      });
+    };
+    const flight = round().then(null, function (e) {
+      log.debug('Caught in XacmlStore.startFlight(): ' +
+                ((e && e.message) || e));
+      log.warn(errorCodes.tag('STS-XACML-0349') + 'xacml: the policy ' +
+               'repository\'s revisions could not be reconciled: ' +
+               ((e && e.message) || e));
+      return false;
+    }).then(function (done) {
+      if (reconciling.get(realmId) === flight) {
+        reconciling.delete(realmId);
+      }
+      return realms.run(realmId, function () {
+        const now = self.revisionState();
+        return { revision: now.revision,
+                 settled: done !== false && !now.pending };
+      });
+    });
+    reconciling.set(realmId, flight);
+    log.debug('Leaving XacmlStore.startFlight().');
+    return flight;
+  }
+
+  // THE COUNTER'S HIGH-WATER MARK, read once per move of the realm's clock:
+  // what a recorded revision is checked against for a rollback or a forgery.
+  private checkHighWater(realmId: string): Promise<boolean> {
+    const self = this;
+    const { log, errorCodes } = this.deps;
+    log.debug('Entering XacmlStore.checkHighWater(). realm=' + realmId);
+    const key = this.revisionState().key;
+    if (!key || checkedAt.get(realmId) === key) {
+      log.debug('Leaving XacmlStore.checkHighWater(). Current.');
+      return Promise.resolve(true);
+    }
+    // A STORE OUTAGE IS NOT A POLICY CHANGE (#2376). The clock moves for
+    // many reasons; when nothing in ou=policies is pending and a mark was
+    // read here before, the state it was read for still stands, and is
+    // served. With a change pending, or no mark ever read, nothing can be
+    // promised, and the answer is unsettled.
+    const servable = function (): boolean {
+      return !self.revisionState().pending && checkedAt.has(realmId);
+    };
+    // AND IT IS ASKED ABOUT ONCE AN INTERVAL, NOT ONCE A POLL: after a
+    // failure the record is served without asking again for
+    // OUTAGE_RETRY_MS. A pending change still asks, since only the mark can
+    // number it.
+    if ((outageUntil.get(realmId) || 0) > Date.now() && servable()) {
+      log.debug('Leaving XacmlStore.checkHighWater(). The store failed ' +
+                'lately; the revision recorded is served.');
+      return Promise.resolve(true);
+    }
+    const counters: typeof import('../cluster/cluster_counters') =
+      require('../cluster/cluster_counters');
+    // A STORE THAT HANGS rather than fails is given HIGHEST_TIMEOUT_MS, then
+    // treated as failed; the read itself is left to finish or not.
+    const asked = counters.highest({ scope: REVISION_SCOPE,
+                                     key: 'repository', realm: realmId });
+    let timer: any = null;
+    const bounded = new Promise(function (resolve) {
+      // A per-operation timeout, cleared when the read lands: not periodic
+      // work (`tests/no_periodic_timers.js`).
+      timer = setTimeout(function () {
+        resolve({ ok: false, reason: 'store',
+                  why: 'no answer in ' + HIGHEST_TIMEOUT_MS + ' ms' });
+      }, HIGHEST_TIMEOUT_MS);
+      if (timer && typeof timer.unref === 'function') {
+        timer.unref();
+      }
+      asked.then(function (read: any) {
+        clearTimeout(timer);
+        resolve(read);
+      }, function (e) {
+        log.debug('Caught in XacmlStore.checkHighWater(): ' +
+                  ((e && e.message) || e));
+        clearTimeout(timer);
+        resolve({ ok: false, reason: 'store',
+                  why: (e && e.message) || String(e) });
+      });
+    });
+    log.debug('Leaving XacmlStore.checkHighWater(). Asking the counter.');
+    return bounded.then(function (read: any) {
+      return realms.run(realmId, function () {
+        if (!read || !read.ok) {
+          outageUntil.set(realmId, Date.now() + OUTAGE_RETRY_MS);
+          const served = servable();
+          log.warn(errorCodes.tag('STS-XACML-0349') + 'xacml: the policy ' +
+                   'revision counter could not be read (' +
+                   ((read && read.why) || 'no answer') + '); ' +
+                   (served ? 'no policy change is pending, so the revision ' +
+                             'recorded is served, and the counter is asked ' +
+                             'again in ' + OUTAGE_RETRY_MS + ' ms.'
+                           : 'a rollback of ou=policies could not be ruled ' +
+                             'out, so the answer is unsettled.'));
+          return served;
+        }
+        outageUntil.delete(realmId);
+        noteHighWater(realmId, Number(read.highest) || 0);
+        checkedAt.set(realmId, key);
+        return true;
+      });
+    });
+  }
+
+
+  // One reconcile of one realm, inside it. Resolves false when it could not
+  // number what is pending. See the block above.
+  private reconcileNow(realmId: string): Promise<boolean> {
+    const self = this;
+    const { log, errorCodes } = this.deps;
+    log.debug('Entering XacmlStore.reconcileNow(). realm=' + realmId);
+    const claims: typeof import('../cluster/cluster_claims') =
+      require('../cluster/cluster_claims');
+    const counters: typeof import('../cluster/cluster_counters') =
+      require('../cluster/cluster_counters');
+    const deadline = Date.now() + REVISION_WAIT_MS;
+    const attempt = function (): Promise<boolean> {
+      return self.checkHighWater(realmId).then(function (checked) {
+        if (!checked) {
+          return false;
+        }
+        const before = self.revisionState();
+        if (!before.pending) {
+          return true;
+        }
+        let handle: any = null;
+        return claims.claim({
+          scope: REVISION_SCOPE, realm: realmId, ttlMs: REVISION_CLAIM_MS,
+          value: realmId + '\n' + before.fingerprint + '\n' + before.revision
+        }).then(function (claimed: any): Promise<boolean> | boolean {
+          if (!claimed || !claimed.ok) {
+            if (claimed && claimed.reason === 'store') {
+              log.warn(errorCodes.tag('STS-XACML-0349') + 'xacml: a policy ' +
+                       'revision could not be claimed: ' + claimed.why);
+              return false;
+            }
+            // ANOTHER PROCESS IS NUMBERING THIS VERY CHANGE: wait for its
+            // stamp to reach this one, and take the claim over if it lapses.
+            if (Date.now() >= deadline) {
+              log.warn(errorCodes.tag('STS-XACML-0352') + 'xacml: another ' +
+                       'process held this policy change for ' +
+                       REVISION_WAIT_MS + ' ms without its revision ' +
+                       'reaching this one; the answer is unsettled.');
+              return false;
+            }
+            return new Promise(function (resolve) {
+              // A retry delay inside one operation, bounded by the deadline:
+              // not periodic work (`tests/no_periodic_timers.js`).
+              setTimeout(resolve, REVISION_POLL_MS);
+            }).then(function () {
+              return realms.run(realmId, attempt);
+            });
+          }
+          handle = claimed.handle;
+          const floor = Math.max(before.revision,
+                                 highWater.get(realmId) || 0);
+          return counters.next({ scope: REVISION_SCOPE, key: 'repository',
+                                 realm: realmId, floor: floor })
+            .then(function (taken: any) {
+              if (!taken.ok) {
+                log.warn(errorCodes.tag('STS-XACML-0349') + 'xacml: no ' +
+                         'policy revision could be taken from the counter (' +
+                         taken.reason + ': ' + taken.why + '); the change ' +
+                         'stands and is numbered at the next reconcile.');
+                return claims.release(handle).then(function () {
+                  return false;
+                });
+              }
+              noteHighWater(realmId, taken.value);
+              const refused = self.stampRevision(taken.value,
+                                                 before.rollback);
+              // The clock moved by the stamp; this process wrote it, so the
+              // mark just taken is the one to check it against.
+              checkedAt.set(realmId, self.revisionState().key);
+              if (refused) {
+                // Numbered again by the next reconcile, which must not
+                // find this change's claim still held.
+                return claims.release(handle).then(function () {
+                  return false;
+                });
+              }
+              return true;
+            });
+        });
+      });
+    };
+    log.debug('Leaving XacmlStore.reconcileNow().');
+    return attempt();
+  }
+
+  // Writes revision `revision` on every entry whose content moved since its
+  // own was assigned — on EVERY entry after a rollback — and on the
+  // container. Read again here, after the awaits: a change made while the
+  // number was being taken is in this revision too, which is still above
+  // everything before it.
+  private stampRevision(revision: number, everything: boolean): number {
+    const self = this;
+    const { log, errorCodes } = this.deps;
+    log.debug('Entering XacmlStore.stampRevision(). ' + revision);
+    const rows = this.all();
+    const mark = highWater.get(realms.currentId()) || 0;
+    let refused = 0;
+    let stamped = 0;
+    rows.forEach(function (row) {
+      const digest = self.contentDigestOf(row);
+      if (!everything && row.revision && row.revisionDigest === digest &&
+          (!mark || row.revision <= mark)) {
+        return;
+      }
+      if (directory.stampPolicy(row.name, {
+        xacmlRevision: String(revision), xacmlRevisionDigest: digest })) {
+        stamped += 1;
+      } else {
+        refused += 1;
+      }
+    });
+    const state = this.revisionState();
+    // A realm removed while its number was being taken has no container
+    // left: nothing to record, and nothing refused.
+    if (!directory.policyRepository()) {
+      log.debug('XacmlStore.stampRevision(): no ou=policies to record ' +
+                'revision ' + revision + ' on; the realm is gone.');
+    } else if (!directory.stampPolicyRepository({
+      xacmlRepositoryRevision: String(revision),
+      xacmlRepositoryDigest: state.fingerprint })) {
+      refused += 1;
+    }
+    if (refused) {
+      log.warn(errorCodes.tag('STS-XACML-0350') + 'xacml: the directory ' +
+               'refused ' + refused + ' revision stamp(s) for revision ' +
+               revision + '; the next reconcile numbers them again.');
+    }
+    log.debug('Leaving XacmlStore.stampRevision(). ' + stamped +
+              ' polic(ies) at revision ' + revision + '.');
+    return refused;
+  }
+
   // Called by `ldap/ldap_server.js` immediately after it creates ou=policies,
   // which is the only moment "the repository is new" is knowable. It writes
   // through the ordinary `write()` path — so the seeded document is parsed and
@@ -1066,11 +1676,17 @@ class XacmlStore {
   seed(): boolean {
     const { log, errorCodes } = this.deps;
     log.debug('Entering XacmlStore.seed().');
-    const written = this.write(SEED_NAME, SEED_DOCUMENT,
-                               { isRoot: true, enabled: true,
-                                 description: 'Seeded role-based policy. ' +
-                                              'Replace it rather than ' +
-                                              'editing it.' });
+    seeding = true;
+    let written: WriteResult;
+    try {
+      written = this.write(SEED_NAME, SEED_DOCUMENT,
+                           { isRoot: true, enabled: true,
+                             description: 'Seeded role-based policy. ' +
+                                          'Replace it rather than ' +
+                                          'editing it.' });
+    } finally {
+      seeding = false;
+    }
     if (!written.ok) {
       log.warn(errorCodes.tag('STS-XACML-0059') +
                'xacml: the seeded policy was refused: ' + written.why);
@@ -1079,6 +1695,73 @@ class XacmlStore {
               (written.ok ? 'Seeded.' : 'Refused.'));
     return written.ok;
   }
+}
+
+// THE REVISION CLAIM'S AND COUNTER'S SCOPE (#2352), the one
+// `persistence/tiers.js` keeps in the global tier; and how long a claim to
+// number one change holds before another process may take it over.
+const REVISION_SCOPE = 'xacml.policy-revision';
+const REVISION_CLAIM_MS = 30000;
+
+// How long a process that lost the claim to number a change waits for the
+// holder's stamp, and how often it looks (#2352): a claim's lifetime and a
+// little more, so a holder that died is taken over before it gives up.
+const REVISION_WAIT_MS = REVISION_CLAIM_MS + 5000;
+const REVISION_POLL_MS = 100;
+
+// Set while `seed()` writes (#2352): the seed starts no reconcile.
+let seeding = false;
+
+// HOW LONG AN ANSWER WAITS FOR THE REVISIONS (#2376): three seconds. A
+// claim holder's stamp reaches another process in one change-log pull — a
+// NOTIFY on PostgreSQL (tens of milliseconds), a poll every second on MariaDB
+// — so three seconds covers the slowest ordinary arrival with margin, and is
+// well inside a PEP's own pull timeout and its fifteen-second interval. Past
+// it the pull is 503 with Retry-After and the flight finishes in the
+// background, rather than holding the request for a dead holder's thirty.
+const REQUEST_WAIT_MS = 3000;
+
+// HOW LONG THE COUNTER'S HIGH-WATER MARK IS WAITED FOR (#2376): one
+// second. `highest()` is a no-op upsert and a read of one row by its primary
+// key — milliseconds on a store that answers. The store's own bounds (a
+// connection, a pool slot: five seconds each) are longer than an answer's
+// three, so a HANGING store would otherwise spend the whole answer and turn
+// a pull that could have served the record into a 503. One second leaves two
+// of the three for the rest of the flight.
+const HIGHEST_TIMEOUT_MS = 1000;
+
+// After the mark could not be read, how long the record is served without
+// asking again (#2376): five seconds. An outage then costs one attempt per
+// realm per five seconds, not one per poll, and a recovered store is asked
+// within a third of a PEP's fifteen-second interval.
+const OUTAGE_RETRY_MS = 5000;
+const outageUntil: Map<string, number> = new Map();
+
+// How many rounds one flight runs while something it did not number is
+// still pending (a write made during it); the next read starts another.
+const FLIGHT_ROUNDS = 3;
+
+// The ONE reconcile flight of a realm in this process (#2352, #2376): every
+// caller during it shares it.
+const reconciling: Map<string, Promise<any>> = new Map();
+
+// THE STATE, CACHED PER REALM on the directory's clock and the counter's
+// high-water mark (#2352): a poll that changes nothing digests nothing.
+const stateCache: Map<string, { key: string; mark: number;
+                                state: RevisionState }> = new Map();
+
+// The highest number the realm's counter is known to have handed out, and
+// the clock key it was last read at (#2352). Per process: a mark only rises,
+// and one read per move of the clock keeps it current.
+const highWater: Map<string, number> = new Map();
+const checkedAt: Map<string, string> = new Map();
+
+function noteHighWater(realmId: string, value: number): void {
+  helpers.log.debug('Entering noteHighWater().');
+  if (value > (highWater.get(realmId) || 0)) {
+    highWater.set(realmId, value);
+  }
+  helpers.log.debug('Leaving noteHighWater().');
 }
 
 // A `seed()` asked for before any instance existed — see the header.
@@ -1146,6 +1829,13 @@ export = {
   fgaPolicyFor: slot.forward('fgaPolicyFor'),
   owned: XacmlStore.owned,
   root: slot.forward('root'),
+  // #2352: the revisions.
+  revision: slot.forward('revision'),
+  revisionState: slot.forward('revisionState'),
+  settleRevisions: slot.forward('settleRevisions'),
+  settle: slot.forward('settle'),
+  settleForAnswer: slot.forward('settleForAnswer'),
+  contentDigestOf: slot.forward('contentDigestOf'),
   repository: slot.forward('repository'),
   write: slot.forward('write'),
   remove: slot.forward('remove'),

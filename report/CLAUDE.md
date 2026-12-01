@@ -52,9 +52,12 @@ browser that refuses session storage is told so (`browser.noStorage.*`).
 In product that `resource` is a registered target because `/report-api`
 is one of this service's own resource servers
 (`common/registered_targets.ts`), compared whole, as `/account-api` is.
-`sts-report` declares the two words on its registration `scope` and
-`oauthGlobalConsent`, which is how `admin:read` and `admin:write` sit on
-`sts-admin-console`, and the browser asks for the words. **Until #1030
+`sts-report`'s registration `scope` is `openid profile`.
+`oauthGlobalConsent` carries `openid`, `profile`, `report:use`,
+`report:admin` and `report:read`, which is how `admin:read` and
+`admin:write` sit on `sts-admin-console`. The browser's first request
+asks `openid profile report:read`. A client already seeded keeps the
+scopes it was given. **Until #1030
 (2026-10-27) a resource application `sts-report-api` defined the two as
 delegated permissions and `sts-report` held the grant**; the bare words
 with `resource` never consult a grant, so it decided nothing and both
@@ -101,6 +104,7 @@ and `docs/v1.2.0/configuration.md`.
 | `passkey_history.ts` | The `passkeyHistory` source's projection (#1109): one stored day of `passkey_report.history` into a row per `scope`. A library; reaches `common/passkey_report` lazily. |
 | `rights.ts` | The caller as held ∩ carried, and every question about the API, a definition or a job put to `common/access_gate.ts`. It decides nothing (#1030). |
 | `jobs.ts` | Definitions, the queue, the six scheduler jobs, and the registration of `staging.ts`'s seventh. |
+| `holdings.ts` | **The finished results each person holds** (ASVS 5.0.0 5.2.4, #2321): a tally per owner in `report.control` (`holdings:<owner>`, the job ids and their sizes), written by the drain and the retention pass and rebuilt by the latter, read at the queue, the start and the store. |
 | `staging.ts` | A job's report built as a file in `risk.uploadDirectory`, its room checked first, removed when the job ends; the per-process `report.build-cleanup` job (#1045). |
 | `stores.ts` | Realm maps for definitions, jobs and the reporter stamp. Artifact bytes go beside them, in sealed pieces since #1045. |
 
@@ -1231,7 +1235,10 @@ it: 429 `too_many_requests`, `Retry-After`, `STS-REPORT-0062`, and
 `messages` beside `error_description`, which the page draws through
 `refusalSaid()`. A job's status, the lists and the edits are not counted:
 the page polls status while it waits, and must not spend the download's
-budget doing so. `tests/subject_act_budgets.js`.
+budget doing so. A burst bound sits beside the window (ASVS 2.4.2's human
+timing): `report.burstActsPerSubject` (10 in product, 0 in development) in
+`report.burstWindowS` (10 s), the same refusal, asked only while the window
+budget is on. `tests/subject_act_budgets.js`.
 
 An enqueue is refused (`STS-REPORT-0023`, HTTP 429) when the subject
 already has more queued and running jobs than
@@ -1239,6 +1246,21 @@ already has more queued and running jobs than
 `max(32, maxConcurrentPerRealm * 8)`. The settings themselves cap jobs
 actually running, applied at claim. When both ceilings are full the
 refusal is the realm's. The call does not answer 503.
+
+**A person's finished results are bounded (#2321, ASVS 5.0.0 5.2.4)**:
+`report.artifactsPerPerson` (20) and `report.artifactBytesPerPerson`
+(256 MB), from `holdings.ts`'s tally rather than a walk of the jobs.
+`reportSubmit()` refuses when the results held plus the owner's queued and
+running jobs reach the count, or the bytes held reach the cap;
+`reportRunOne()` fails a job before it reads (`quota_exceeded`), and again
+before it stores a result whose own size would pass the bytes, removing
+the build file. All three are `STS-REPORT-0063`, HTTP 429 at the API. The
+tally has one writer (the drain's fence) and is keyed by job, so a retry
+counts once; `reportRetainWork()` releases what it expires or drops and
+then `rewriteFromJobs()` rewrites every owner from the rows it walked, which
+mends a crash between a store and its tally within one pass. No delete of a
+result exists yet, so a person at the limit waits for
+`report.artifactRetentionS`. `tests/user_upload_quotas.js` E.
 
 `sources.ts` walks people only through `reportEachEntry`, and only when
 the directory is not windowed. The windowed path is a page after a cursor.

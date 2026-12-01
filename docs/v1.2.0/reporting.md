@@ -12,7 +12,10 @@ PostgreSQL or to an operator's attribute-source database.
 
 Open `/report` — the front page links to it — and sign in. The browser uses the public client
 `sts-report` (PKCE S256, a DPoP-bound token, `resource` this realm's
-`/report-api`). `sts-report` holds delegated permission grants of
+`/report-api`). The first request asks for `openid`, `profile`, and
+`report:read`. A refresh token from that grant lasts for the sign-on
+session. `report:use` and `report:admin` are asked only when a write needs
+them. `sts-report` holds delegated permission grants of
 `report:use` and
 `report:admin`, the two permissions the `sts-report-api` application defines
 (`urn:sts:report-api:report:use` and `…:report:admin`), the same way the
@@ -1334,7 +1337,8 @@ a catalog message also carries `messages: [{ key, params }]`, which the
 | `job_not_ready` | 409 | The result was asked for before the job completed. |
 | `result_expired` | 410 | The artifact aged out, or the job completed and the bytes are gone. |
 | `too_many_jobs` | 429 | This person or this realm already has as many queued and running jobs as the queue allows. |
-| `too_many_requests` | 429 | This caller has spent its budget of expensive acts: more queries or previews, jobs queued, definitions run and results downloaded than `report.actsPerSubject` allows in `report.actWindowS` (240 in ten minutes by default in product mode; off in development). `Retry-After` says how many seconds remain. Counted by the token's subject, so other callers are not affected, and the lists, definitions and a job's status can still be read (`STS-REPORT-0062`). |
+| `quota_exceeded` | 429 | This person's finished results, with their jobs queued and running, already reach `report.artifactsPerPerson` (20), or the bytes those results hold reach `report.artifactBytesPerPerson` (256 MB). A result stops counting when it expires (`report.artifactRetentionS`). A job queued before the limit was reached fails with the same error before it runs, or before its result is stored when that result would pass the bytes (`STS-REPORT-0063`). |
+| `too_many_requests` | 429 | This caller has spent its budget of expensive acts: more queries or previews, jobs queued, definitions run and results downloaded than `report.actsPerSubject` allows in `report.actWindowS` (240 in ten minutes by default in product mode; off in development), or more than `report.burstActsPerSubject` in `report.burstWindowS` (10 in ten seconds in product mode). A refused act still counts against the ten-minute budget, so acts retried through a burst refusal spend it too. `Retry-After` says how many seconds remain. Counted by the token's subject, so other callers are not affected, and the lists, definitions and a job's status can still be read (`STS-REPORT-0062`). |
 | `unavailable` | 400 | A report could not be completed. The code's own note says 500; this API answers 400. |
 
 `GET` or `HEAD` is the only method on `/report` itself. Anything else is

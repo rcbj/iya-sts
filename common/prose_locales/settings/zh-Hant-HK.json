@@ -984,16 +984,16 @@
     "text": "每人可持有的 TLS 客戶端證書數"
   },
   "pki.personTlsClientCertificateMax|description": {
-    "en": "7fd3b5724d944994",
-    "text": "一個人可在用戶入口網站上自行簽發多少張仍有效的 TLS 客戶端證書——每個瀏覽器或裝置一張。已撤銷或已過期的證書不計入。超過此數時入口網站會拒絕（STS-PKI-0170），而不是撤銷某人可能仍在使用的舊證書。簽發也受 pki.personSelfService 與上方兩項自助速率限制的約束。"
+    "en": "7176310ac2ba891e",
+    "text": "一個人可透過用戶入口網站持有多少張未過期的 TLS 客戶端證書——每個瀏覽器或裝置一張。已撤銷的證書在過期前仍計入，因此撤銷一張並不能騰出位置給另一張；已持有更多的人可保留它們。超過此數時入口網站會拒絕（STS-PKI-0170）。簽發也受 pki.personSelfService 與上方兩項自助速率限制的約束。"
   },
   "pki.applicationTlsClientCertificateMax|label": {
     "en": "e59c9133f8c60a2e",
     "text": "每個應用程式可持有的 TLS 客戶端證書數"
   },
   "pki.applicationTlsClientCertificateMax|description": {
-    "en": "286a6641dd93e940",
-    "text": "管理員可從 /admin/applications 上應用程式的 Credentials 區段或 POST /admin-api/applications/issue-tls-client-certificate，為一個應用程式簽發多少張仍有效的 TLS 客戶端憑證——每個實例一張，或在輪替憑證期間兩張。已撤銷或已過期的憑證不計入。超過此數時簽發會被拒絕（STS-PKI-0180），而不是撤銷執行中的實例可能仍在出示的憑證。"
+    "en": "d60cf66d5bd72403",
+    "text": "管理員可從 /admin/applications 上應用程式的 Credentials 區段或 POST /admin-api/applications/issue-tls-client-certificate，為一個應用程式簽發多少張未過期的 TLS 客戶端證書——每個實例一張，或在輪替證書期間兩張。已撤銷的證書在過期前仍計入。超過此數時簽發會被拒絕（STS-PKI-0180）。"
   },
   "pki.pinnedSigners|description": {
     "en": "3597b2f94ddf83f3",
@@ -2008,8 +2008,8 @@
     "text": "未提供 RFC 8636 KDF 的 PKINIT 客戶端，是否可改以 RFC 4556 的 octetstring2key 衍生其回覆金鑰。關閉（預設值）時，這類客戶端會以 KDC_ERR_NO_ACCEPTABLE_KDF 拒絕。警告：舊的衍生方式既不將 AS-REQ 也不將回覆綁入金鑰，因此在此方式下，要求的完整性取決於 SHA-1 paChecksum（RFC 8636 section 3）。請只為舊到無法傳送 supportedKDFs 的客戶端開啟它。"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "fef17523c8355749",
-    "text": "KDC 用來簽署其 PKINIT 回覆的金鑰，由領域的 Kerberos KDC Issuing CA 簽發證書。變更會在程序下次產生其 KDC 證書時生效——在下次啟動時，或在目前證書到期前一天。未提供後量子演算法：目前還沒有任何 PKINIT 客戶端能驗證它。"
+    "en": "53bfebe41d984e57",
+    "text": "KDC 用來簽署其 PKINIT 回覆的金鑰，由領域的 Kerberos KDC Issuing CA 簽發證書。變更會在程序下次產生其 KDC 證書時生效——在下次啟動時，或在目前證書到期前一天。預設值仍為 ec-p256：目前還沒有已推出的 PKINIT 客戶端能驗證 ML-DSA 簽署，而在該預設值下進行的 ML-KEM 交換只提供機密性。"
   },
   "krb5.anonymousPkinit|description": {
     "en": "a0d0e34c654808a9",
@@ -3000,8 +3000,8 @@
     "text": "此領域的屬性來源可連線的數據庫主機，以逗號分隔，* 符合任意長度的字元（db.example.com、*.hr.example.com）。「空白」為預設值，允許「任何主機」——而領域管理員管理其領域的來源，因此空清單讓領域管理員可以使此服務連線到其網絡可及的任何主機，包括內部主機。對於每個您不信任其管理員擁有此能力的領域，請設定此值。只有服務管理員可以變更它；已儲存的來源會在下次變更時再次檢查。"
   },
   "mail.transport|description": {
-    "en": "fffcfde3a631945a",
-    "text": "此服務傳送的訊息如何離開服務。`default` 依模式而定：在「開發」模式下為擷取傳輸，它會保留訊息並顯示於 Monitoring → Mail，而不實際傳送；在「產品」模式下則什麼都不做（`off`）。`smtp` 為自行架設的轉送伺服器（或 Google Workspace SMTP 轉送，或 Amazon SES SMTP 介面——請參閱 mail.smtpPreset），`ses` 為 Amazon SES v2，`acs` 為 Azure Communication Services Email，`gmail` 為以 Workspace 郵箱身分使用的 Gmail API。三種雲端傳輸需要安裝其 SDK（選用的對等套件，與秘密儲存區 SDK 相同）。\n\n**`capture` 在產品模式下會被拒絕**：擷取的訊息帶有其內文，而主控台上的密碼重設連結，就是展示給任何可讀取它之人的認證。產品模式服務若無法建構其設定的傳輸，就不會啟動（STS-MAIL-0002）。"
+    "en": "d873980c0798f671",
+    "text": "此服務傳送的訊息如何離開服務。`default` 依模式而定：在「開發」模式下為擷取傳輸，它會保留訊息並顯示於 Monitoring → Mail，而不實際傳送；在「產品」模式下則為其設定已設定的傳輸——`smtp` 由 mail.smtpHost 或 mail.smtpPreset 設定，`ses` 由 mail.sesRegion 或 mail.sesConfigurationSet 設定，`acs` 由 mail.acsEndpoint 或 mail.acsConnectionStringProvider 設定，`gmail` 由 mail.gmailKeyProvider 設定——若一個都未設定或設定了不止一個，則什麼都不做（`off`）（STS-MAIL-0248：請在此指定要使用的傳輸）。`smtp` 為自行架設的轉送伺服器（或 Google Workspace SMTP 轉送，或 Amazon SES SMTP 介面——請參閱 mail.smtpPreset），`ses` 為 Amazon SES v2，`acs` 為 Azure Communication Services Email，`gmail` 為以 Workspace 郵箱身分使用的 Gmail API。三種雲端傳輸需要安裝其 SDK（選用的對等套件，與秘密儲存區 SDK 相同）。\n\n**`capture` 在產品模式下會被拒絕**：擷取的訊息帶有其內文，而主控台上的密碼重設連結，就是展示給任何可讀取它之人的認證。產品模式服務若無法建構其指定的傳輸，就不會啟動（STS-MAIL-0002）；`default` 發現已設定但無法建構的傳輸會被記錄（STS-MAIL-0249），其訊息在能夠建構之前都成為無法遞送的訊息。"
   },
   "mail.from|label": {
     "en": "d465bcfa36956a36",

@@ -1716,6 +1716,7 @@ using IyaSts.Api.Common;
       `description`:"What this API is, its document, and the explorer that calls it."
     },
     #{`name`:"Shared Signals",`description`:""},
+    #{`name`:"Directory",`description`:""},
     #{
       `name`:"Credential status",
       `description`:"The status lists every issued Verifiable Credential names, and suspending, reinstating or revoking one: Monitoring → Verifiable Credentials (`/admin/vc/monitor`) in the console."
@@ -1826,7 +1827,6 @@ using IyaSts.Api.Common;
       `description`:"The Simple Certificate Enrolment Protocol (RFC 8894) server of this realm: its Issuing CA and RA certificate, the single-use challenge passwords that authorize an enrollment, registered host names, the certificates issued over it, and what it has done."
     },
     #{`name`:"OpenID Federation",`description`:""},
-    #{`name`:"Directory",`description`:""},
     #{`name`:"UMA",`description`:""},
     #{`name`:"Monitoring",`description`:""}
   ],
@@ -3297,6 +3297,7 @@ namespace IyaSts.Api.Management {
     `xacml`?: boolean;
     `message`?: string;
     `root`?: NullableString;
+    @js(#{`description`:"The policy repository's revision (#2352): the highest revision assigned to a change of this realm's policies."}) `revision`?: integer;
     `policies`?: (WithNamePolicyIdKindEtc11)[];
     `applicationPolicies`?: (WithApplicationKnownEnforcedEtc4)[];
     `templates`?: (WithIdLabelBlurbEtc5)[];
@@ -3387,6 +3388,7 @@ namespace IyaSts.Api.Management {
     `message`?: string;
     `enabled`?: boolean;
     `syncToken`?: NullableString;
+    @js(#{`description`:"The policy repository's revision (#2352): the highest revision assigned to a change of this realm's policies."}) `revision`?: integer;
     `staleAfterS`?: numeric;
     `requiresCertificate`?: boolean;
     `pepAuthentication`?: "certificate" | "token" | "either";
@@ -4951,6 +4953,7 @@ namespace IyaSts.Api.Management {
     `recorded`?: NullOrStringOrNumeric;
     `source`?: string;
     `by`?: string;
+    @js(#{`description`:"When the retention job took this record's evidence off (`oauth2.idaEvidenceRetentionDays`, ASVS 5.0.0 14.2.7). The verification's framework, level, time, process and the verified claims stay."}) `evidenceRemoved`?: string;
     `verification`?: `OpenIDConnectIdentityAssuranceVerification`;
     `claims`?: `VerifiedClaimsValuesOpenIDConnect`
   }
@@ -8129,6 +8132,7 @@ namespace IyaSts.Api.Management {
     `jwk`?: `JwkValue`;
     `withdrawnAt`?: string;
     `withdrawnReason`?: string;
+    `replacedBy`?: string;
     `state`?: string;
     `revokedAt`?: NullOrStringOrNumeric;
     `reason`?: NullableString;
@@ -8255,97 +8259,7 @@ namespace IyaSts.Api.Management {
     `draft`?: Record<NullOrStringOrBoolean>
   }
 
-@component model `WithSubjectIssuerSerialHex` {
-    `subject`?: string;
-    `issuer`?: string;
-    `serialHex`?: string;
-    `notBefore`?: string;
-    `notAfter`?: string;
-    `expired`?: boolean;
-    `notYetValid`?: boolean;
-    `daysRemaining`?: integer;
-    `publicKey`?: string;
-    `signatureAlgorithm`?: string;
-    `selfIssued`?: boolean;
-    `ca`?: boolean;
-    `extensionCount`?: integer
-  }
-
-@component model `WithTextAttributesOid` {
-    `text`?: string;
-    `attributes`?: ({`oid`?: string; `short`?: string; `label`?: string; `value`?: string})[]
-  }
-
-@component model `WithNotBeforeNotAfterAdditionalProperties` {
-    `notBefore`?: WithIsoType;
-    `notAfter`?: WithIsoType
-  }
-
-@js(#{
-    `additionalProperties`:false,
-    `properties`:#{
-      `type`:#{`type`:"string"},
-      `modulusBits`:#{`type`:"integer"},
-      `publicExponent`:#{`type`:"string"},
-      `namedCurve`:#{`type`:"string"}
-    },
-    `$types`:#["object","null"]
-  }) @hoisted model SharedModel354_key_h1826 {}
-
-@component model `WithAlgorithmDescriptionKey` {
-    `algorithm`?: WithOidNameParameters;
-    `description`?: string;
-    `key`?: SharedModel354_key_h1826;
-    `publicKeyOctets`?: integer;
-    `publicKeyHex`?: string;
-    `spkiSha256`?: string
-  }
-
-@js(#{
-    `x-free-form`:"An X.509 extension's decoded value, on a certificate that may be anybody's: its shape is that extension's ASN.1 module's.",
-    `description`:"An X.509 extension's decoded value, on a certificate that may be anybody's: its shape is that extension's ASN.1 module's."
-  }) @component model `X` {}
-
-@component model `WithOidNameLabel` {
-    `oid`?: string;
-    `name`?: string;
-    `label`?: string;
-    `critical`?: boolean;
-    `value`?: `X`;
-    `text`?: NullableString;
-    `parseError`?: NullableString
-  }
-
-@component model `WithVersionValueEncoded` is (`WithOidNameLabel`)[];
   
-
-@component model `WithVersionValueEncoded2` {
-    `version`?: {`value`?: integer; `encoded`?: integer};
-    `serialNumber`?: {`hex`?: string; `decimal`?: string; `octets`?: numeric};
-    `signature`?: WithOidNameParameters;
-    `issuer`?: `WithTextAttributesOid`;
-    `validity`?: `WithNotBeforeNotAfterAdditionalProperties`;
-    `subject`?: `WithTextAttributesOid`;
-    `subjectPublicKeyInfo`?: `WithAlgorithmDescriptionKey`;
-    `issuerUniqueID`?: NullableString;
-    `subjectUniqueID`?: NullableString;
-    `extensions`?: `WithVersionValueEncoded`
-  }
-
-@component model `WithTbsCertificateSignatureAlgorithmSignatureAlgorithmsAgree` {
-    `tbsCertificate`?: `WithVersionValueEncoded2`;
-    `signatureAlgorithm`?: WithOidNameParameters;
-    `signatureAlgorithmsAgree`?: boolean;
-    `signatureValue`?: {`octets`?: integer; `hex`?: string}
-  }
-
-@component model `WithFingerprintPemSummary` {
-    `fingerprint`?: string;
-    `pem`?: string;
-    `summary`?: `WithSubjectIssuerSerialHex`;
-    `fingerprints`?: {`sha1`?: string; `sha256`?: string};
-    `fields`?: `WithTbsCertificateSignatureAlgorithmSignatureAlgorithmsAgree`
-  }
 
 @component model `WithFingerprint256PemKind` {
     `fingerprint256`?: string;
@@ -9602,6 +9516,7 @@ namespace IyaSts.Api.Management {
       `description`:#{`type`:"string"},
       `portalVisible`:#{`type`:"boolean"},
       `portalEditable`:#{`type`:"boolean"},
+      `masked`:#{`type`:"boolean"},
       `dn`:#{`type`:"string"}
     },
     `$types`:#["object","null"]
@@ -11017,6 +10932,9 @@ op `getCryptoMetadata`(`responses/200/content/application~1json/schema`: `Crypto
       `countOffReason`:#{`type`:"string"},
       `kekRotation`:#{`type`:"boolean"},
       `kekRotationOffReason`:#{`type`:"string"},
+      `maxEncryptions`:#{`type`:"number"},
+      `encryptionBlock`:#{`type`:"number"},
+      `usageRotationAt`:#{`type`:"number"},
       `jobs`:#{`type`:"array",`items`:#{`type`:"string"}}
     },
     `$types`:#["object","null"]
@@ -11027,7 +10945,7 @@ op `getCryptoMetadata`(`responses/200/content/application~1json/schema`: `Crypto
   #{
     `operationId`:"getEncryption",
     `summary`:"What this service encrypts at rest, and how much of it it has done",
-    `description`:"The at-rest half of this service's cryptography: which data is sealed, where it lives, under which key and which algorithm, and how many encryptions and decryptions have happened in this process.\n\nIT IS NOT GET /admin-api/crypto WITH FEWER FIELDS. That one answers what this service DOES when it signs or encrypts — per protocol family, read out of the module that performs each algorithm — and reads identically on a service that started a second ago. This one is TRAFFIC: `accounting` goes up while something is happening, counted at the one funnel both operations pass through rather than at the call sites, because a total assembled from call sites is wrong the first time somebody adds another one and is wrong silently.\n\n`classes` LISTS WHAT IS DELIBERATELY NOT SEALED BESIDE WHAT IS, each with the reason — passwords are hashed rather than encrypted, which is stronger; the post-quantum keys, the TLS certificate and the SPIFFE authorities are not persisted at all, so there is nothing at rest to seal. A list of only the yeses would answer \"is X encrypted\" by silence.\n\nTHE COUNTERS ARE PROCESS-WIDE AND NOT PER REALM — a key-encryption key belongs to the process — and they are in memory, so a restart is how you get an empty one. Under `workers.requestCount` each request worker keeps its own, so a dispatched service answers this from whichever worker took the call.\n\nNO CIPHERTEXT AND NO PLAINTEXT IS IN THE REPLY, and there is no operation anywhere that opens a sealed value on request: a sealed value is a private key, an authenticator's shared secret or somebody's recovery codes. `key.where` names the PROVIDER the key-encryption key is read from and never the key.\n\n**`boundaries` IS THE PART TO READ BEFORE ACTING ON THE REST**, and it is in this reply rather than in a document because a machine reader has no page to have read it on. Two limits and one deployment mistake: there is ONE key-encryption key for the service and NOT one per trust realm (`perRealmKey: false`) — it wraps every realm's data encryption keys, one per realm per class — so a realm is not an independent boundary at rest and rotating the key re-wraps every realm's data keys; everything NOT in `classes` is plaintext in the store, because the layer that covers a whole database belongs under it rather than inside it (a column-level answer leaves plaintext in the WAL, in spilled sorts, in a pg_dump, on replicas and in query logs) — that layer is the operator's and docs/v1.2.0/encryption-at-rest.md is the write-up; and the key must not live on the volume it protects, which is what the `file` provider invites and why every other provider exists.\n\n**Mirrors** `GET /admin/encryption` on the admin console.",
+    `description`:"The at-rest half of this service's cryptography: which data is sealed, where it lives, under which key and which algorithm, and how many encryptions and decryptions have happened in this process.\n\nIT IS NOT GET /admin-api/crypto WITH FEWER FIELDS. That one answers what this service DOES when it signs or encrypts — per protocol family, read out of the module that performs each algorithm — and reads identically on a service that started a second ago. This one is TRAFFIC: `accounting` goes up while something is happening, counted at the one funnel both operations pass through rather than at the call sites, because a total assembled from call sites is wrong the first time somebody adds another one and is wrong silently.\n\n`classes` LISTS WHAT IS DELIBERATELY NOT SEALED BESIDE WHAT IS, each with the reason — passwords are hashed rather than encrypted, which is stronger; the post-quantum keys, the TLS certificate and the SPIFFE authorities are not persisted at all, so there is nothing at rest to seal. A list of only the yeses would answer \"is X encrypted\" by silence.\n\nTHE COUNTERS ARE PROCESS-WIDE AND NOT PER REALM — a key-encryption key belongs to the process — and they are in memory, so a restart is how you get an empty one. Under `workers.requestCount` each request worker keeps its own, so a dispatched service answers this from whichever worker took the call.\n\nNO CIPHERTEXT AND NO PLAINTEXT IS IN THE REPLY, and there is no operation anywhere that opens a sealed value on request: a sealed value is a private key, an authenticator's shared secret or somebody's recovery codes. `key.where` names the PROVIDER the key-encryption key is read from and never the key.\n\n**`boundaries` IS THE PART TO READ BEFORE ACTING ON THE REST**, and it is in this reply rather than in a document because a machine reader has no page to have read it on. Two limits and one deployment mistake: there is ONE key-encryption key for the service and NOT one per trust realm (`perRealmKey: false`) — it wraps every realm's data encryption keys, one per realm per class — so a realm is not an independent boundary at rest and rotating the key re-wraps every realm's data keys; everything NOT in `classes` is plaintext in the store, because the layer that covers a whole database belongs under it rather than inside it (a column-level answer leaves plaintext in the WAL, in spilled sorts, in a pg_dump, on replicas and in query logs) — that layer is the operator's and docs/v1.2.0/encryption-at-rest.md is the write-up; and the key must not live on the volume it protects, which is what the `file` provider invites and why every other provider exists.\n\n**EVERY AES-GCM DATA KEY CARRIES ITS ENCRYPTIONS (ASVS 5.0.0 11.3.4).** `dataKeys.keys[].encryptions` is how many encryptions every process and node has reserved under the key, in blocks, and `maxEncryptions` its bound (`keys.dataKeyMaxEncryptions`, 2^31 by default; NIST SP 800-38D bounds random 96-bit IVs at 2^32); both are null for an AES-SIV key, which is not bound. `dataKeys.lifecycle.usageRotationAt` is the count at which `keys.data-key-usage-rotate` gives the key a successor, and a seal past the bound is refused (STS-KEYS-0245).\n\n**Mirrors** `GET /admin/encryption` on the admin console.",
     `tags`:#["Service"],
     `responses`:#{
       `200`:#{
@@ -11110,7 +11028,9 @@ op `getEncryption`(@js(#{`minimum`:1}) `parameters/0/schema`: integer,
         `activateAt`?: NullableString;
         `ageDays`?: NullableInteger;
         `values`?: NullableNumber;
-        `countedAt`?: NullableString
+        `countedAt`?: NullableString;
+        `encryptions`?: NullableNumber;
+        `maxEncryptions`?: NullableNumber
       })[];
       `paging`?: `PageHowManyQueryParameter`;
       `note`?: string
@@ -11130,6 +11050,29 @@ op `getEncryption`(@js(#{`minimum`:1}) `parameters/0/schema`: integer,
       `realms`?: string;
       `storage`?: string;
       `keyResidency`?: string
+    };
+    `memory`?: {
+      `secureHeap`?: {
+        `enabled`?: boolean;
+        `configuredBytes`?: integer;
+        `totalBytes`?: integer;
+        `usedBytes`?: integer;
+        `state`?: "locked" | "unlocked" | "off"
+      };
+      `coreDumps`?: {
+        `known`?: boolean;
+        `disabled`?: boolean
+      };
+      `dataKeys`?: {
+        `idleS`?: integer;
+        `held`?: integer;
+        `resident`?: integer;
+        `evicted`?: integer;
+        `evictions`?: integer;
+        `rehydrations`?: integer
+      };
+      `kekInProcess`?: boolean;
+      `note`?: string
     };
     `store`?: {
       `mode`?: string;
@@ -12860,7 +12803,7 @@ op `getGeolocation`(@js(#{`examples`:#["7d"]}) `parameters/0/schema`: "live" | "
   #{
     `operationId`:"uploadRiskDataset",
     `summary`:"Upload a risk dataset file, and import it",
-    `description`:"The request body is the dataset file as its provider publishes it — gzip, a zip holding exactly one file, or plain text, told apart by its first bytes and expanded as it is read, never onto disk — sent as `application/octet-stream`, `application/gzip` or `application/zip`. The fields are query parameters, as `POST /admin-api/risk/import` takes them in its body; `sha256` is of the file as sent. Refused before a byte is read when the declared length is over risk.uploadMaxBytes (413) or the upload directory's free space cannot hold it (507), and stopped where the body passes the cap. **Answers 202 as soon as the file is stored** and the version is recorded `loading`; `GET /admin-api/risk` then shows it `active`, or `refused` with its reason (a decompression bomb past risk.expandedMaxBytes or risk.expansionMaxRatio, a zip of more than one file, a SHA-256 that does not match, no row, a shrink). A refusal found before the version is recorded — the dataset, format, realm or provider, terms not accepted — is the answer (400), as is a version already recorded (200, `duplicate: true`), unless its record is `deleted`: a removed version is loaded again (#1155). Send a `Content-Length`: without one the whole of risk.uploadMaxBytes must be free.\n\n**Mirrors** `POST /admin/risk/upload` on the admin console.",
+    `description`:"The request body is the dataset file as its provider publishes it — gzip, a zip holding exactly one file, or plain text, told apart by its first bytes and expanded as it is read, never onto disk — sent as `application/octet-stream`, `application/gzip` or `application/zip`. The fields are query parameters, as `POST /admin-api/risk/import` takes them in its body; `sha256` is of the file as sent. Refused before a byte is read when the declared length is over risk.uploadMaxBytes (413) or the upload directory's free space cannot hold it (507), and stopped where the body passes the cap. **Answers 202 as soon as the file is stored** and the version is recorded `loading`; `GET /admin-api/risk` then shows it `active`, or `refused` with its reason (a decompression bomb past risk.expandedMaxBytes or risk.expansionMaxRatio, a zip of more than one file, a SHA-256 that does not match, no row, a shrink). A refusal found before the version is recorded — the dataset, format, realm or provider, terms not accepted — is the answer (400), as is a version already recorded (200, `duplicate: true`), unless its record is `deleted`: a removed version is loaded again (#1155). Send a `Content-Length`: without one the whole of risk.uploadMaxBytes must be free. An upload past the caller's or the realm's uploads in progress — risk.uploadsInProgressPerPerson, risk.uploadBytesInProgressPerPerson, risk.uploadsInProgressPerRealm, risk.uploadBytesInProgressPerRealm, counted on every node together until each import ends — is refused 429 before its file is stored (#2321).\n\n**Mirrors** `POST /admin/risk/upload` on the admin console.",
     `tags`:#["Risk"],
     `responses`:#{
       `200`:#{
@@ -13299,13 +13242,18 @@ op `deleteRiskDatasetVersion`(@js(#{`examples`:#[#{`dataset`:"asn",`version`:"20
     ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
   })
-op `getMail`(@js(#{`examples`:#["password-reset"]}) `parameters/0/schema`: "password-reset" | "account-activation" | "address-verification" | "pseudonym-verification" | "password-changed" | "credential-changed" | "account-disabled" | "sessions-ended" | "credential-compromised" | "recovery-started" | "sign-in-alert" | "sign-in-refusals" | "address-changed" | "account-connected" | "access-request" | "uma-approval" | "authzen-access-request" | "authzen-emergency-access" | "authzen-access-revoked" | "pki-pin-status" | "administrator-alert" | "sign-in-code" | "sign-in-link" | "report-ready" | "post-login-reminder" | "post-login-reminder-mail-encryption" | "post-login-reminder-piv-reissue" | "reset-refused-attempt" | "credential-expiring" | "layout" | "test-message",
+op `getMail`(@js(#{`examples`:#["password-reset"]}) `parameters/0/schema`: "password-reset" | "account-activation" | "address-verification" | "pseudonym-verification" | "password-changed" | "credential-changed" | "account-disabled" | "sessions-ended" | "credential-compromised" | "recovery-started" | "sign-in-alert" | "sign-in-refusals" | "second-factor-refused" | "address-changed" | "account-connected" | "access-request" | "uma-approval" | "authzen-access-request" | "authzen-emergency-access" | "authzen-access-revoked" | "pki-pin-status" | "administrator-alert" | "sign-in-code" | "sign-in-link" | "report-ready" | "post-login-reminder" | "post-login-reminder-mail-encryption" | "post-login-reminder-piv-reissue" | "reset-refused-attempt" | "credential-expiring" | "layout" | "test-message",
   @js(#{`examples`:#["fr"]}) `parameters/1/schema`: string,
   `responses/200/content/application~1json/schema`: {
     `realm`?: string;
     `mode`?: string;
     `setting`?: NullableString;
     `transport`?: NullableString;
+    @js(#{`description`:"Why `transport` is in force: `named` (mail.transport names it), `development` (`default` captures), `configured` (`default`, and exactly one transport's settings are configured — `settings` names them), `none` (`default`, nothing configured: off) or `ambiguous` (`default`, the `candidates` are all configured: off until mail.transport names one)."}) `resolved`?: {
+      `basis`?: "named" | "development" | "configured" | "none" | "ambiguous";
+      `settings`?: (string)[];
+      `candidates`?: (string)[]
+    };
     `available`?: boolean;
     `from`?: NullableString;
     `linkBase`?: NullableString;
@@ -13445,7 +13393,7 @@ op `saveMailTemplate`(@js(#{
       }
     ]
   }) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The message id."}) `template`: "password-reset" | "account-activation" | "address-verification" | "pseudonym-verification" | "password-changed" | "credential-changed" | "account-disabled" | "sessions-ended" | "credential-compromised" | "recovery-started" | "sign-in-alert" | "sign-in-refusals" | "address-changed" | "account-connected" | "access-request" | "uma-approval" | "authzen-access-request" | "authzen-emergency-access" | "authzen-access-revoked" | "pki-pin-status" | "administrator-alert" | "sign-in-code" | "sign-in-link" | "report-ready" | "post-login-reminder" | "post-login-reminder-mail-encryption" | "post-login-reminder-piv-reissue" | "reset-refused-attempt" | "credential-expiring" | "layout" | "test-message";
+    @js(#{`description`:"The message id."}) `template`: "password-reset" | "account-activation" | "address-verification" | "pseudonym-verification" | "password-changed" | "credential-changed" | "account-disabled" | "sessions-ended" | "credential-compromised" | "recovery-started" | "sign-in-alert" | "sign-in-refusals" | "second-factor-refused" | "address-changed" | "account-connected" | "access-request" | "uma-approval" | "authzen-access-request" | "authzen-emergency-access" | "authzen-access-revoked" | "pki-pin-status" | "administrator-alert" | "sign-in-code" | "sign-in-link" | "report-ready" | "post-login-reminder" | "post-login-reminder-mail-encryption" | "post-login-reminder-piv-reissue" | "reset-refused-attempt" | "credential-expiring" | "layout" | "test-message";
     @js(#{`description`:"A BCP 47 tag."}) `lang`: string;
     @js(#{`description`:"One line."}) `subject`: string;
     @js(#{`description`:"The text part."}) `text`: string;
@@ -13481,7 +13429,7 @@ op `saveMailTemplate`(@js(#{
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
 op `resetMailTemplate`(@js(#{`examples`:#[#{`template`:"test-message",`lang`:"de"}]}) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The message id."}) `template`: "password-reset" | "account-activation" | "address-verification" | "pseudonym-verification" | "password-changed" | "credential-changed" | "account-disabled" | "sessions-ended" | "credential-compromised" | "recovery-started" | "sign-in-alert" | "sign-in-refusals" | "address-changed" | "account-connected" | "access-request" | "uma-approval" | "authzen-access-request" | "authzen-emergency-access" | "authzen-access-revoked" | "pki-pin-status" | "administrator-alert" | "sign-in-code" | "sign-in-link" | "report-ready" | "post-login-reminder" | "post-login-reminder-mail-encryption" | "post-login-reminder-piv-reissue" | "reset-refused-attempt" | "credential-expiring" | "layout" | "test-message";
+    @js(#{`description`:"The message id."}) `template`: "password-reset" | "account-activation" | "address-verification" | "pseudonym-verification" | "password-changed" | "credential-changed" | "account-disabled" | "sessions-ended" | "credential-compromised" | "recovery-started" | "sign-in-alert" | "sign-in-refusals" | "second-factor-refused" | "address-changed" | "account-connected" | "access-request" | "uma-approval" | "authzen-access-request" | "authzen-emergency-access" | "authzen-access-revoked" | "pki-pin-status" | "administrator-alert" | "sign-in-code" | "sign-in-link" | "report-ready" | "post-login-reminder" | "post-login-reminder-mail-encryption" | "post-login-reminder-piv-reissue" | "reset-refused-attempt" | "credential-expiring" | "layout" | "test-message";
     @js(#{`description`:"A BCP 47 tag."}) `lang`: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors9`,
@@ -14545,7 +14493,12 @@ op `getDeviceRegistration`(`responses/200/content/application~1json/schema`: {
         `value`?: string;
         `inForce`?: boolean;
         `armed`?: boolean;
-        `armedAt`?: string
+        `armedAt`?: string;
+        `windowSetting`?: string;
+        `armAfterDays`?: numeric;
+        `windowStartedAt`?: string;
+        `armsAt`?: string;
+        `armsInSeconds`?: numeric
       };
       `policy`?: string;
       `acr`?: string;
@@ -15839,7 +15792,10 @@ op `getMe`(`responses/200/content/application~1json/schema`: {
       `bootstrapPasswordRequired`?: boolean;
       `bootstrap`?: get_admin_api_me_r200_application_json_console_bootstrap_h2548
     };
-    `pages`?: (string)[]
+    `pages`?: (string)[];
+    @js(#{
+      `description`:"Which directory values the console draws masked in the realm this request was read in (ASVS 5.0.0 14.2.6): `on` is `security.maskSensitiveValues`, and `attributes` the lower-cased names — the model's defaults and the custom attributes marked masked. Presentation only: every answer of this API carries the whole value."
+    }) `masking`?: {`on`: boolean; `attributes`: (string)[]}
   },
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
@@ -17934,7 +17890,8 @@ op `issueUserSigningCertificate`(@js(#{
     `confirm`?: string;
     `keyAlg`?: "rsa-2048" | "rsa-3072" | "ec-p256" | "ec-p384";
     @js(#{`maxLength`:40}) `label`?: string;
-    @js(#{`minimum`:1}) `days`?: integer
+    @js(#{`minimum`:1}) `days`?: integer;
+    @js(#{`minItems`:1,`maxItems`:16,`description`:"The serials of this holder's valid certificates of the same kind that this one replaces (#2373). Each is revoked as superseded in the same act, after the new one is issued and under the holder's issuance lock, and stops counting toward the cap at once; one that is not a valid certificate of the holder's refuses the issue before anything is made (STS-PKI-0320). A certificate revoked on its own counts until it expires."}) `replaces`?: (string)[]
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors39`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors39`,
@@ -18018,7 +17975,8 @@ op `issueUserTlsClientCertificate`(@js(#{
     `confirm`?: string;
     `keyAlg`?: "rsa-2048" | "rsa-3072" | "ec-p256" | "ec-p384";
     @js(#{`maxLength`:40}) `label`?: string;
-    @js(#{`minimum`:1}) `days`?: integer
+    @js(#{`minimum`:1}) `days`?: integer;
+    @js(#{`minItems`:1,`maxItems`:16,`description`:"The serials of this holder's valid certificates of the same kind that this one replaces (#2373). Each is revoked as superseded in the same act, after the new one is issued and under the holder's issuance lock, and stops counting toward the cap at once; one that is not a valid certificate of the holder's refuses the issue before anything is made (STS-PKI-0320). A certificate revoked on its own counts until it expires."}) `replaces`?: (string)[]
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors194`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors194`,
@@ -29252,6 +29210,7 @@ op `getXacmlPolicies`(@js(#{`maxLength`:256,`examples`:#["pep-demo"]}) `paramete
     `xacml`?: boolean;
     `message`?: string;
     `root`?: NullableString;
+    @js(#{`description`:"The policy repository's revision (#2352): the highest revision assigned to a change of this realm's policies."}) `revision`?: integer;
     `policies`?: (WithNamePolicyIdKindEtc11)[];
     @js(#{`description`:"A search's: how many policies matched."}) `matched`?: integer;
     @js(#{`description`:"A search's: the page these rows are, clamped."}) `page`?: integer;
@@ -29687,6 +29646,7 @@ op `getXacmlPeps`(@js(#{`maxLength`:128}) `parameters/0/schema`: string,
     `message`?: string;
     `enabled`?: boolean;
     `syncToken`?: NullableString;
+    @js(#{`description`:"The policy repository's revision (#2352): the highest revision assigned to a change of this realm's policies."}) `revision`?: integer;
     `staleAfterS`?: numeric;
     `requiresCertificate`?: boolean;
     `pepAuthentication`?: "certificate" | "token" | "either";
@@ -33955,7 +33915,24 @@ op `getPki`(@js(#{`minimum`:1,`maximum`:5}) `parameters/0/schema`: integer,
             `pqc`?: NullableObject38
           })[]
         })[]
-      })[]
+      })[];
+      @js(#{
+        `description`:"Where each certificate authority's key lives (ASVS 5.0.0 13.3.3): `pki.caKeysInHsm` as set (`setting`) and as it resolves in this process (`inHsm`, with the token and why), and each CA's key `hsm` or `software`, its alternative (post-quantum) key's too."
+      }) `caKeys`?: {
+        `setting`?: "auto" | "on" | "off";
+        `inHsm`?: boolean;
+        `token`?: string;
+        `why`?: string;
+        `tiers`?: ({
+          `scope`?: string;
+          `tier`?: string;
+          `useCase`?: NullableString;
+          `label`?: string;
+          `location`?: "hsm" | "software";
+          `altLocation`?: "hsm" | "software" | null;
+          `imported`?: boolean
+        })[]
+      }
     };
     `workbench`?: `WithFieldsProfilesPqModes2`;
     `settings`?: `SettingsValue2`;
@@ -35503,6 +35480,47 @@ op `unpinPkiKeyPair`(@js(#{`examples`:#[#{`scope`:"",`useCase`:"jose",`slot`:"ES
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors124`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
+
+@endpoint("/admin-api/pki/rekey-ca-into-hsm",
+  "post",
+  #{
+    `operationId`:"rekeyPkiCaIntoHsm",
+    `summary`:"Re-key one certificate authority so its new key is in the HSM",
+    `description`:"ASVS 5.0.0 13.3.3. `pki.caKeysInHsm` decides where a NEW CA key is made; a CA key already held is never moved by it, and this is the deliberate act that moves one. It is the existing re-key of that tier — `reissue-use-case` for an Issuing CA, `build-scope` for an Intermediate (its branch rebuilt), `build-root` for the Root (every branch rebuilt under it) — run only once `pki.caKeysInHsm` resolves on in this process, so the new key is made in the token: sensitive, not extractable, sign only. The old key is not copied into the HSM; the old CA is superseded as that re-key always supersedes it, and what it signed still verifies against its certificate.\n\nRefused, with nothing replaced, where a new key would be made in software (STS-PKI-0315: no HSM configured, a keystore that does not persist, or the setting off), and where the CA is not built, was imported, is already in the HSM or has a post-quantum or composite key (STS-PKI-0316). The Root is a service administrator's act. `tree.caKeys` on GET /admin-api/pki says where each CA's key lives.\n\n**Mirrors** `POST /admin/pki, POST /admin/pki/certificate and POST /admin/pki/person` on the admin console.",
+    `tags`:#["PKI"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The CA was re-keyed and its new key is in the HSM; `why` says what the re-key re-issued.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `202`:#{
+        `description`:"Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `rekeyPkiCaIntoHsm`(@js(#{`examples`:#[#{`scope`:"",`tier`:"issuing",`useCase`:"jose"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{
+      `description`:"A realm id or `*process`; empty for this realm. Ignored for the Root."
+    }) `scope`?: string;
+    @js(#{`description`:"Which certificate authority: the service Root, the scope's Intermediate, or one of its Issuing CAs."}) `tier`: "root" | "intermediate" | "issuing";
+    @js(#{`description`:"The Issuing CA's use case, for `issuing`."}) `useCase`?: "jose" | "xml" | "assertions" | "tls" | "cell" | "spiffe" | "pep-tls" | "realm-tls" | "kdc" | "acme" | "est" | "scep" | "tls-client" | "message-signing"
+  },
+  `responses/200/content/application~1json/schema`: `WithOkMessageErrors119`,
+  `responses/202/content/application~1json/schema`: `DualControlHeld`,
+  `responses/400/content/application~1json/schema`: `WithOkMessageErrors119`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
 
 @endpoint("/admin-api/pki/revoke-certificate",
   "post",
@@ -37109,7 +37127,7 @@ op `pairKerberosTrust`(@js(#{
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
   })
 op `getAudit`(`parameters/0/schema`: "authentication" | "session" | "directory" | "admin" | "api" | "application" | "protocol" | "spiffe" | "signals" | "authorization" | "service" | "mail",
-`parameters/1/schema`: "authentication" | "authentication.refused" | "portal.activate" | "portal.activate.refused" | "portal.password.changed" | "authn.password.changed" | "portal.password.refused" | "portal.password.csrf" | "portal.signout" | "portal.signout.csrf" | "portal.key.enrolled" | "portal.key.removed" | "portal.key.renamed" | "portal.tls-client.issued" | "portal.tls-client.revoked" | "activation.issued" | "portal.password-reset" | "portal.password-reset.refused" | "authn.mfa.enrolment.required" | "authn.mfa.enrolment.started" | "authn.mfa.enrolment.offered" | "authn.mfa.enrolment.declined" | "authn.second-factor.skipped" | "authn.mfa.enrolment.at-risk" | "authn.mfa.enrolled" | "authn.recovery.refused" | "authn.recovery.limited" | "authn.recovery.completed" | "authn.sign-in.started-over" | "portal.mfa.started" | "portal.mfa.enrolled" | "portal.mfa.refused" | "portal.mfa.removed" | "portal.mfa.csrf" | "portal.hotp.started" | "portal.hotp.enrolled" | "portal.hotp.refused" | "portal.hotp.removed" | "portal.hotp.resynced" | "portal.hotp.resync-refused" | "portal.yubiotp.started" | "portal.yubiotp.enrolled" | "portal.yubiotp.refused" | "portal.yubiotp.removed" | "portal.yubiotp.claimed" | "portal.yubiotp.claim-refused" | "portal.activate.mfa.started" | "portal.activate.mfa.refused" | "portal.activate.key.started" | "portal.activate.key.enrolled" | "portal.activate.key.refused" | "session.start" | "session.end" | "session.renew" | "authn.session.bound" | "authn.session.refreshed" | "authn.session.binding-skipped" | "logout.global" | "logout.selective" | "logout.backchannel" | "mail.queued" | "mail.sent" | "mail.dead" | "mail.refused" | "mail.reset-requested" | "mail.retry" | "mail.template" | "branding.logo" | "mail.verified" | "mail.preferences" | "scheduler.run" | "scheduler.step-down" | "keys.rotate" | "keys.rotate.emergency" | "application.secret-expiring" | "application.secret-expired" | "keys.retire" | "pki.ca.renew" | "tls.server-certificate.renew" | "keys.credential-signer.rotate" | "keys.encryption.rotate" | "cluster.secret-rotated" | "application.secret-rotated" | "persistence.database-password-changed" | "keys.data-key-rotate" | "keys.data-key-reencrypt" | "keys.data-key-destroy" | "keys.kek-rotate" | "keys.pin" | "keys.unpin" | "oidfed.key-minted" | "oidfed.key-rotated" | "oidfed.key-revoked" | "oidfed.subordinate-set" | "oidfed.subordinate-removed" | "oidfed.anchor-set" | "oidfed.anchor-removed" | "oidfed.mark-type-set" | "oidfed.remove-mark-type" | "oidfed.mark-policy-set" | "oidfed.remove-mark-policy" | "oidfed.mark-issued" | "oidfed.mark-revoked" | "oidfed.held-mark-added" | "oidfed.held-mark-removed" | "oidfed.act-refused" | "oidfed.resolved" | "device.create" | "device.browser.remembered" | "device.update" | "device.delete" | "device.evict" | "device.attestation-revoked" | "webauthn.ceremony" | "webauthn.algorithm-mismatch" | "webauthn.client.learned" | "webauthn.attestation-revoked" | "hardware-token.create" | "hardware-token.credential-add" | "hardware-token.holder-change" | "hardware-token.lost" | "hardware-token.entry-removed" | "hardware-token.entry-refused" | "oath-token.import" | "oath-token.assign" | "oath-token.claim" | "oath-token.remove" | "oath-token.retire" | "yubiotp.import" | "yubiotp.assign" | "yubiotp.claim" | "yubiotp.remove" | "yubiotp.retire" | "yubiotp.client-add" | "yubiotp.client-remove" | "ykval.verify" | "piv-escrow.recover" | "openpgp.challenge" | "openpgp.key-registered" | "openpgp.key-refused" | "openpgp.key-removed" | "openpgp.publication" | "openpgp.mail-encryption" | "openpgp.smime-certificate" | "openpgp.smime-kem-challenge" | "openpgp.smime-kem-refused" | "openpgp.classical-kept" | "openpgp.classical-retired" | "piv.reissued" | "piv.superseded" | "device.key-add" | "device.key-remove" | "device.compliance" | "device.enrol.refused" | "user.create" | "user.delete" | "user.update" | "user.rename" | "user.export" | "user.import" | "cells.rehome" | "user.query" | "group.create" | "group.delete" | "group.update" | "group.rename" | "entry.create" | "entry.delete" | "entry.update" | "entry.rename" | "directory.search" | "directory.compare" | "directory.bind" | "application.create" | "application.secret-revealed" | "application.export" | "application.import" | "application.add-owner" | "application.remove-owner" | "application.update" | "consent.grant" | "consent.deny" | "consent.revoke" | "application.delete" | "oidfed.registered" | "oidfed.registration-refused" | "admin.view" | "admin.change" | "admin.config-dump" | "claims.change" | "admin.role.change" | "admin.console.bootstrap" | "admin.mail.set" | "admin.pseudonym.set" | "admin.mfa.totp.cleared" | "admin.mfa.hotp.cleared" | "admin.mfa.yubiotp.cleared" | "admin.mfa.key.cleared" | "admin.mfa.key.renamed" | "admin.mfa.key.imported" | "admin.password.reset" | "admin.password.reset-link" | "admin.mfa.primary-keys.removed" | "admin.mfa.disabled" | "admin.mfa.required" | "admin.mfa.unrequired" | "admin.delegation.not-delegated" | "admin.delegation.may-act" | "admin.delegation.semantics" | "portal.delegation.may-act" | "portal.delegation.search" | "admin.password-policy.change" | "admin.policies.export" | "admin.policies.import" | "admin.policies.trust-signer" | "admin.authn-policy.change" | "admin.locale-policy.change" | "admin.post-login-policy.change" | "authn.post-login.asked" | "authn.post-login.skipped" | "authn.post-login.done" | "authn.post-login.held" | "admin.post-login-activity.change" | "authn.post-login.activity-run" | "authn.post-login.unsupported" | "webauthn.key.possibly-replaced" | "authn.mail-factor.change" | "authn.mail-factor.sent" | "authn.mail-factor.accepted" | "authn.mail-factor.refused" | "admin.truststore.change" | "admin.pki.trust.change" | "admin.pki.truststore.change" | "krb5.keys.derived" | "krb5.trust.sid-filtered" | "admin.krb5.keys.cleared" | "admin.krb5.service.created" | "admin.krb5.service.rotated" | "admin.krb5.service.deleted" | "admin.krb5.previous.dropped" | "api.read" | "api.change" | "protocol.call" | "oauth.token.revoke" | "protocol.failure" | "service.failure" | "spiffe.svid.issue" | "spiffe.svid.validate" | "spiffe.entry.create" | "spiffe.entry.update" | "spiffe.entry.delete" | "spiffe.agent.create" | "spiffe.agent.attest" | "spiffe.agent.ban" | "spiffe.agent.unban" | "spiffe.agent.delete" | "spiffe.bundle.read" | "spiffe.bundle.change" | "spiffe.call.refuse" | "xacml.decision" | "xacml.enforcement" | "authzen.decision" | "xacml.remote.enforcement" | "authzen.remote.decision" | "xacml.remote.proxy" | "authzen.search" | "fga.decision" | "admin.authzen.attribute.set" | "admin.authzen.attribute.removed" | "admin.authzen.scope.set" | "admin.authzen.pep.granted" | "admin.authzen.callbacks.set" | "authzen.access-request.submitted" | "authzen.access-request.approved" | "authzen.access-request.denied" | "authzen.access-request.expired" | "authzen.access-request.cancelled" | "authzen.access-request.revoked" | "authzen.access-request.approver-refused" | "authzen.access-request.callback" | "authzen.access-request.failed" | "authzen.access-request.denials-full" | "admin.dual-control.held" | "admin.dual-control.approved" | "admin.dual-control.refused" | "admin.dual-control.withdrawn" | "admin.dual-control.expired" | "admin.dual-control.failed" | "admin.dual-control.decision-refused" | "admin.dual-control.proceeded" | "xacml.issuance.refused" | "xacml.access.refused" | "xacml.issuance.alarm" | "xacml.pep.register" | "xacml.pep.certificate" | "xacml.pep.credential" | "xacml.pep.binding" | "xacml.pep.scope" | "xacml.pip.query" | "saml2.request.signature" | "gnap.grant.request" | "gnap.grant.consent" | "gnap.grant.deny" | "gnap.grant.approve" | "gnap.grant.revoke" | "gnap.grant.owner-queued" | "gnap.grant.forward" | "uma.resource.register" | "uma.resource.update" | "uma.resource.delete" | "uma.permission.ticket" | "uma.decision" | "uma.grant" | "uma.pct.revoke" | "uma.approval.request" | "uma.approval.answer" | "uma.claims.gathered" | "uma.share.add" | "uma.share.remove" | "uma.policy.alfa" | "uma.resource-server.enable" | "uma.resource-server.disable" | "uma.owns-resources.set" | "uma.rpt.revoke" | "gnap.grant.finalize" | "gnap.token.issue" | "gnap.token.rotate" | "gnap.token.revoke" | "gnap.rs.introspect" | "gnap.rs.register" | "ssf.stream.create" | "ssf.stream.update" | "ssf.stream.delete" | "ssf.stream.status" | "ssf.subject.change" | "ssf.event.transmit" | "ssf.announcement.broadcast" | "ssf.event.refused" | "ssf.stream.dead" | "ssf.stream.revived" | "ssf.stream.delivery" | "ssf.deadletter.clear" | "ssf.event.receive" | "caep.event.auto" | "caep.event.emit" | "caep.session.reset" | "caep.session.clear" | "risc.event.auto" | "risc.event.emit" | "risc.account.reset" | "risc.account.clear" | "persistence.minted-drop" | "persistence.database-certificate-changed" | "admin.aud-sub.set" | "admin.mfa.backup-codes.cleared" | "admin.password.reset-keytab" | "admin.user.attribute" | "admin.service-account.set" | "admin.service-account.cleared" | "admin.service-account.owner-added" | "admin.service-account.owner-removed" | "admin.service-account.destination-set" | "admin.service-account.rotate" | "admin.app-password.created" | "admin.app-password.revoked" | "admin.ciba.answered" | "admin.device.removed" | "admin.ida.recorded" | "admin.ida.removed" | "admin.siop.enrolled" | "admin.siop.removed" | "admin.siop.preferred" | "admin.passkey.enrolment-started" | "admin.passkey.enrolment-refused" | "admin.passkey.enrolled" | "admin.passkey.upgrade-started" | "admin.passkey.upgrade-refused" | "admin.passkey.upgrade-proved" | "admin.passkey.upgrade-cancelled" | "admin.passkey.upgraded" | "ssf.signals.discover" | "ssf.signals.stream" | "ssf.signals.unblock" | "ssf.signals.read-stream" | "ssf.signals.update-stream" | "ssf.signals.delete-stream" | "ssf.signals.set-status" | "ssf.signals.add-subject" | "ssf.signals.remove-subject" | "ssf.signals.verify" | "application.key-issued" | "enrollment.acme.account.create" | "enrollment.acme.account.deactivate" | "enrollment.acme.account.key-change" | "enrollment.eab.create" | "enrollment.eab.delete" | "enrollment.challenge.create" | "enrollment.challenge.delete" | "enrollment.issue" | "enrollment.issue.refused" | "enrollment.revoke" | "federation.signal-block" | "federation.signal-unblock" | "federation.signout" | "federation.signout-answered" | "federation.unlink" | "federation.connected" | "federation.provider-notification" | "federation.group-ignored" | "group.add-member" | "group.add-owner" | "group.remove-owner" | "group.owner-protected" | "group.set-mail" | "group.set-policy" | "krb5.keytab.person" | "logout.backchannel.retry" | "oauth.device-secret.revoke" | "oauth2.ciba.notify" | "oauth2.claim-source-linked" | "oauth2.claim-source-link-refused" | "oauth2.claims-providers.add-provider" | "oauth2.claims-providers.update-provider" | "oauth2.claims-providers.remove-provider" | "oauth2.claims-providers.revoke-link" | "oauth2.command" | "oauth2.command.tenant" | "oauth2.grant-revoked" | "oauth2.par.withdraw" | "password.set" | "service-account.rotated" | "service-account.rotation-failed" | "portal.app-password.created" | "portal.app-password.revoked" | "portal.app-password.csrf" | "portal.certificates.csrf" | "portal.device.remove" | "portal.device.remember-browser" | "portal.kerberos.keytab" | "portal.kerberos.refused" | "portal.kerberos.csrf" | "portal.key.started" | "portal.key.refused" | "portal.key.upgrade-started" | "portal.key.upgrade-refused" | "portal.key.upgraded" | "portal.mfa.backup-codes.generated" | "portal.mfa.backup-codes.confirmed" | "portal.mfa.backup-codes.discarded" | "portal.risc.optOutInitiated" | "portal.risc.optOutCancelled" | "portal.risc.optIn" | "portal.signing-key.issued" | "portal.signing-key.removed" | "portal.signing-key.csrf" | "portal.signing-key.revoked" | "ssh-user-ca.issue" | "ssh-user-ca.revoke" | "ssh-user-ca.entry-refused" | "did.person.published" | "did.person.version" | "did.person.authorized" | "did.person.deactivated" | "admin.did.deactivated" | "portal.siop.enrol" | "portal.siop.remove" | "portal.siop.prefer" | "portal.siop.view" | "portal.siop.did" | "siop.key.pinned" | "siop.key.refused" | "portal.vc.offer" | "portal.vc.remove" | "risk.feedback" | "risk.response" | "risk.terms.accept" | "attribute-sources.add" | "attribute-sources.update" | "attribute-sources.remove" | "attribute-sources.refresh" | "scim-client.change" | "scim-client.delivery" | "scim-client.reconcile" | "scim-client.queue" | "secret-destination.push" | "secret-destination.test-push" | "roles.add-owner" | "roles.remove-owner" | "roles.confer" | "roles.unconfer" | "roles.create" | "roles.delete" | "roles.describe" | "roles.set-mode" | "roles.set-selection" | "roles.eligibility" | "roles.selection.offered" | "roles.selection.chosen" | "roles.selection.refused" | "roles.selection.dropped" | "node-health.collect-garbage" | "saml2.authnrequest" | "saml2.artifact.resolve" | "saml2.attribute-query" | "saml2.metadata.mdq" | "saml2.metadata.refresh" | "account.add" | "account.select" | "account.switch" | "account.forget" | "account.ambiguous" | "session.reauthenticate" | "session.presented" | "session.refuse" | "session.refused" | "ssf.event.act" | "ssf.stream.swept" | "xacml.pep.enable" | "xacml.pep.disable" | "xacml.pep.forget" | "xacml.pep.proxy.set" | "xacml.pep.proxy.clear" | "xacml.pep.validate" | "xacml.pep.sync" | "xacml.pep.listener.certificate" | "xacml.pep.cluster.create" | "xacml.pep.cluster.delete" | "xacml.pep.cluster.member.add" | "xacml.pep.cluster.member.set" | "xacml.pep.cluster.member.remove" | "xacml.policy.write" | "xacml.policy.delete" | "report.definition.create" | "report.definition.update" | "report.definition.share" | "report.definition.delete" | "report.job.submit" | "report.job.start" | "report.job.complete" | "report.job.fail" | "report.job.cancel" | "report.notify" | "report.query" | "report.job.retrieve" | "admin.audit-export.add" | "admin.audit-export.update" | "admin.audit-export.remove" | "admin.audit-export.enable" | "admin.audit-export.disable" | "admin.audit-export.test" | "audit.export.test" | "certificate.stored" | "certificate.unstored" | "wstrust.decryption-key.issue" | "wstrust.decryption-key.upload" | "wstrust.decryption-key.remove" | "federation.link.add" | "federation.link.remove" | "roles.grant" | "roles.revoke" | "roles.authorize" | "roles.unauthorize" | "krb5.trust.add" | "krb5.trust.update" | "krb5.trust.enable" | "krb5.trust.disable" | "krb5.trust.rotate-key" | "krb5.trust.remove" | "krb5.trust.pair" | "admin.authn-policy.save-named" | "admin.authn-policy.delete-named" | "admin.service-account-policy.change" | "admin.passkey-policy.change" | "admin.passkey-client.clear" | "admin.attribute-policy.change" | "admin.attribute-policy.define" | "admin.attribute-policy.update" | "admin.attribute-policy.undefine" | "authn.session.registration.refused" | "authn.session.refresh.refused" | "account.disable" | "account.enable" | "enrollment.hostname.add" | "enrollment.hostname.remove" | "device.risk" | "device.admin-requirement-armed" | "federation.create" | "federation.update" | "federation.delete" | "federation.encryption-key" | "federation.client-certificate" | "federation.refused" | "krb5.krbtgt.created" | "krb5.krbtgt.rotated" | "krb5.krbtgt.invalidated" | "admin.krb5.krbtgt.created" | "admin.krb5.krbtgt.rotated" | "admin.krb5.krbtgt.invalidated" | "ciba.approved" | "ciba.denied" | "oidfed.subordinate-suspended" | "oidfed.subordinate-reinstated" | "oidfed.collection-crawled" | "portal.device.approve" | "portal.device.deny" | "portal.device.prove" | "portal.device.link" | "portal.vc.view" | "risk.dataset.import" | "risk.dataset.activate" | "risk.dataset.delete" | "ssf.signals.replace-stream" | "ssf.signals.read-status" | "xacml.pep.listener.set" | "xacml.pep.listener.remove" | "xacml.pep.listener.renew" | "xacml.pep.listener.environment" | "xacml.pep.settings.set" | "xacml.pep.settings.clear" | "xacml.pep.cluster.listener.set" | "xacml.pep.cluster.listener.remove" | "xacml.pep.cluster.listener.renew" | "xacml.pep.cluster.listener.environment" | "xacml.pep.cluster.settings.set" | "xacml.pep.cluster.settings.clear" | "xacml.pep.cluster.proxy.set" | "xacml.pep.cluster.proxy.clear",
+`parameters/1/schema`: "authentication" | "authentication.refused" | "portal.activate" | "portal.activate.refused" | "portal.password.changed" | "authn.password.changed" | "portal.password.refused" | "portal.password.csrf" | "portal.signout" | "portal.signout.csrf" | "portal.key.enrolled" | "portal.key.removed" | "portal.key.renamed" | "portal.tls-client.issued" | "portal.tls-client.revoked" | "activation.issued" | "portal.password-reset" | "portal.password-reset.refused" | "authn.mfa.enrolment.required" | "authn.mfa.enrolment.started" | "authn.mfa.enrolment.offered" | "authn.mfa.enrolment.declined" | "authn.second-factor.skipped" | "authn.mfa.enrolment.at-risk" | "authn.mfa.enrolled" | "authn.recovery.refused" | "authn.recovery.limited" | "authn.recovery.completed" | "authn.sign-in.started-over" | "portal.mfa.started" | "portal.mfa.enrolled" | "portal.mfa.refused" | "portal.mfa.removed" | "portal.mfa.csrf" | "portal.hotp.started" | "portal.hotp.enrolled" | "portal.hotp.refused" | "portal.hotp.removed" | "portal.hotp.resynced" | "portal.hotp.resync-refused" | "portal.yubiotp.started" | "portal.yubiotp.enrolled" | "portal.yubiotp.refused" | "portal.yubiotp.removed" | "portal.yubiotp.claimed" | "portal.yubiotp.claim-refused" | "portal.activate.mfa.started" | "portal.activate.mfa.refused" | "portal.activate.key.started" | "portal.activate.key.enrolled" | "portal.activate.key.refused" | "session.start" | "session.end" | "session.renew" | "authn.session.bound" | "authn.session.refreshed" | "authn.session.binding-skipped" | "logout.global" | "logout.selective" | "logout.backchannel" | "mail.queued" | "mail.sent" | "mail.dead" | "mail.refused" | "mail.reset-requested" | "mail.retry" | "mail.template" | "branding.logo" | "mail.verified" | "mail.preferences" | "scheduler.run" | "scheduler.step-down" | "keys.rotate" | "keys.rotate.emergency" | "application.secret-expiring" | "application.secret-expired" | "keys.retire" | "pki.ca.renew" | "tls.server-certificate.renew" | "keys.credential-signer.rotate" | "keys.encryption.rotate" | "cluster.secret-rotated" | "application.secret-rotated" | "persistence.database-password-changed" | "keys.data-key-rotate" | "keys.data-key-reencrypt" | "keys.data-key-destroy" | "keys.kek-rotate" | "keys.pin" | "keys.unpin" | "oidfed.key-minted" | "oidfed.key-rotated" | "oidfed.key-revoked" | "oidfed.subordinate-set" | "oidfed.subordinate-removed" | "oidfed.anchor-set" | "oidfed.anchor-removed" | "oidfed.mark-type-set" | "oidfed.remove-mark-type" | "oidfed.mark-policy-set" | "oidfed.remove-mark-policy" | "oidfed.mark-issued" | "oidfed.mark-revoked" | "oidfed.held-mark-added" | "oidfed.held-mark-removed" | "oidfed.act-refused" | "oidfed.resolved" | "device.create" | "device.browser.remembered" | "device.update" | "device.delete" | "device.evict" | "device.attestation-revoked" | "webauthn.ceremony" | "webauthn.algorithm-mismatch" | "webauthn.client.learned" | "webauthn.attestation-revoked" | "hardware-token.create" | "hardware-token.credential-add" | "hardware-token.holder-change" | "hardware-token.lost" | "hardware-token.entry-removed" | "hardware-token.entry-refused" | "oath-token.import" | "oath-token.assign" | "oath-token.claim" | "oath-token.remove" | "oath-token.retire" | "yubiotp.import" | "yubiotp.assign" | "yubiotp.claim" | "yubiotp.remove" | "yubiotp.retire" | "yubiotp.client-add" | "yubiotp.client-remove" | "ykval.verify" | "piv-escrow.recover" | "openpgp.challenge" | "openpgp.key-registered" | "openpgp.key-refused" | "openpgp.key-removed" | "openpgp.publication" | "openpgp.mail-encryption" | "openpgp.smime-certificate" | "openpgp.smime-kem-challenge" | "openpgp.smime-kem-refused" | "openpgp.classical-kept" | "openpgp.classical-retired" | "piv.reissued" | "piv.superseded" | "device.key-add" | "device.key-remove" | "device.compliance" | "device.enrol.refused" | "user.create" | "user.delete" | "user.update" | "user.rename" | "user.export" | "user.import" | "directory.value-revealed" | "cells.rehome" | "user.query" | "group.create" | "group.delete" | "group.update" | "group.rename" | "entry.create" | "entry.delete" | "entry.update" | "entry.rename" | "directory.search" | "directory.compare" | "directory.bind" | "application.create" | "application.secret-revealed" | "application.export" | "application.import" | "application.add-owner" | "application.remove-owner" | "application.update" | "consent.grant" | "consent.deny" | "consent.revoke" | "application.delete" | "oidfed.registered" | "oidfed.registration-refused" | "admin.view" | "admin.change" | "admin.config-dump" | "claims.change" | "admin.role.change" | "admin.console.bootstrap" | "admin.mail.set" | "admin.pseudonym.set" | "admin.mfa.totp.cleared" | "admin.mfa.hotp.cleared" | "admin.mfa.yubiotp.cleared" | "admin.mfa.key.cleared" | "admin.mfa.key.renamed" | "admin.mfa.key.imported" | "admin.password.reset" | "admin.password.reset-link" | "admin.mfa.primary-keys.removed" | "admin.mfa.disabled" | "admin.mfa.required" | "admin.mfa.unrequired" | "admin.delegation.not-delegated" | "admin.delegation.may-act" | "admin.delegation.semantics" | "portal.delegation.may-act" | "portal.delegation.search" | "admin.password-policy.change" | "admin.policies.export" | "admin.policies.import" | "admin.policies.trust-signer" | "admin.authn-policy.change" | "admin.locale-policy.change" | "admin.post-login-policy.change" | "authn.post-login.asked" | "authn.post-login.skipped" | "authn.post-login.done" | "authn.post-login.held" | "admin.post-login-activity.change" | "authn.post-login.activity-run" | "authn.post-login.unsupported" | "webauthn.key.possibly-replaced" | "authn.mail-factor.change" | "authn.mail-factor.sent" | "authn.mail-factor.accepted" | "authn.mail-factor.refused" | "admin.truststore.change" | "admin.pki.trust.change" | "admin.pki.truststore.change" | "krb5.keys.derived" | "krb5.trust.sid-filtered" | "admin.krb5.keys.cleared" | "admin.krb5.service.created" | "admin.krb5.service.rotated" | "admin.krb5.service.deleted" | "admin.krb5.previous.dropped" | "api.read" | "api.change" | "protocol.call" | "oauth.token.revoke" | "protocol.failure" | "service.failure" | "spiffe.svid.issue" | "spiffe.svid.validate" | "spiffe.entry.create" | "spiffe.entry.update" | "spiffe.entry.delete" | "spiffe.agent.create" | "spiffe.agent.attest" | "spiffe.agent.ban" | "spiffe.agent.unban" | "spiffe.agent.delete" | "spiffe.bundle.read" | "spiffe.bundle.change" | "spiffe.call.refuse" | "xacml.decision" | "xacml.enforcement" | "authzen.decision" | "xacml.remote.enforcement" | "authzen.remote.decision" | "xacml.remote.proxy" | "authzen.search" | "fga.decision" | "admin.authzen.attribute.set" | "admin.authzen.attribute.removed" | "admin.authzen.scope.set" | "admin.authzen.pep.granted" | "admin.authzen.callbacks.set" | "authzen.access-request.submitted" | "authzen.access-request.approved" | "authzen.access-request.denied" | "authzen.access-request.expired" | "authzen.access-request.cancelled" | "authzen.access-request.revoked" | "authzen.access-request.approver-refused" | "authzen.access-request.callback" | "authzen.access-request.failed" | "authzen.access-request.denials-full" | "admin.dual-control.held" | "admin.dual-control.approved" | "admin.dual-control.refused" | "admin.dual-control.withdrawn" | "admin.dual-control.expired" | "admin.dual-control.failed" | "admin.dual-control.decision-refused" | "admin.dual-control.proceeded" | "xacml.issuance.refused" | "xacml.access.refused" | "xacml.issuance.alarm" | "xacml.pep.register" | "xacml.pep.certificate" | "xacml.pep.credential" | "xacml.pep.binding" | "xacml.pep.scope" | "xacml.pip.query" | "saml2.request.signature" | "gnap.grant.request" | "gnap.grant.consent" | "gnap.grant.deny" | "gnap.grant.approve" | "gnap.grant.revoke" | "gnap.grant.owner-queued" | "gnap.grant.forward" | "uma.resource.register" | "uma.resource.update" | "uma.resource.delete" | "uma.permission.ticket" | "uma.decision" | "uma.grant" | "uma.pct.revoke" | "uma.approval.request" | "uma.approval.answer" | "uma.claims.gathered" | "uma.share.add" | "uma.share.remove" | "uma.policy.alfa" | "uma.resource-server.enable" | "uma.resource-server.disable" | "uma.owns-resources.set" | "uma.rpt.revoke" | "gnap.grant.finalize" | "gnap.token.issue" | "gnap.token.rotate" | "gnap.token.revoke" | "gnap.rs.introspect" | "gnap.rs.register" | "ssf.stream.create" | "ssf.stream.update" | "ssf.stream.delete" | "ssf.stream.status" | "ssf.subject.change" | "ssf.event.transmit" | "ssf.announcement.broadcast" | "ssf.event.refused" | "ssf.stream.dead" | "ssf.stream.revived" | "ssf.stream.delivery" | "ssf.deadletter.clear" | "ssf.event.receive" | "caep.event.auto" | "caep.event.emit" | "caep.session.reset" | "caep.session.clear" | "risc.event.auto" | "risc.event.emit" | "risc.account.reset" | "risc.account.clear" | "persistence.minted-drop" | "persistence.database-certificate-changed" | "admin.aud-sub.set" | "admin.mfa.backup-codes.cleared" | "admin.password.reset-keytab" | "admin.user.attribute" | "admin.service-account.set" | "admin.service-account.cleared" | "admin.service-account.owner-added" | "admin.service-account.owner-removed" | "admin.service-account.destination-set" | "admin.service-account.rotate" | "admin.app-password.created" | "admin.app-password.revoked" | "admin.ciba.answered" | "admin.device.removed" | "admin.ida.recorded" | "admin.ida.removed" | "admin.siop.enrolled" | "admin.siop.removed" | "admin.siop.preferred" | "admin.passkey.enrolment-started" | "admin.passkey.enrolment-refused" | "admin.passkey.enrolled" | "admin.passkey.upgrade-started" | "admin.passkey.upgrade-refused" | "admin.passkey.upgrade-proved" | "admin.passkey.upgrade-cancelled" | "admin.passkey.upgraded" | "ssf.signals.discover" | "ssf.signals.stream" | "ssf.signals.unblock" | "ssf.signals.read-stream" | "ssf.signals.update-stream" | "ssf.signals.delete-stream" | "ssf.signals.set-status" | "ssf.signals.add-subject" | "ssf.signals.remove-subject" | "ssf.signals.verify" | "application.key-issued" | "enrollment.acme.account.create" | "enrollment.acme.account.deactivate" | "enrollment.acme.account.key-change" | "enrollment.eab.create" | "enrollment.eab.delete" | "enrollment.challenge.create" | "enrollment.challenge.delete" | "enrollment.issue" | "enrollment.issue.refused" | "enrollment.revoke" | "federation.signal-block" | "federation.signal-unblock" | "federation.signout" | "federation.signout-answered" | "federation.unlink" | "federation.connected" | "federation.provider-notification" | "federation.group-ignored" | "group.add-member" | "group.add-owner" | "group.remove-owner" | "group.owner-protected" | "group.set-mail" | "group.set-policy" | "krb5.keytab.person" | "logout.backchannel.retry" | "oauth.device-secret.revoke" | "oauth2.ciba.notify" | "oauth2.claim-source-linked" | "oauth2.claim-source-link-refused" | "oauth2.claims-providers.add-provider" | "oauth2.claims-providers.update-provider" | "oauth2.claims-providers.remove-provider" | "oauth2.claims-providers.revoke-link" | "oauth2.command" | "oauth2.command.tenant" | "oauth2.grant-revoked" | "oauth2.authorization-change-revoked" | "oauth2.par.withdraw" | "password.set" | "service-account.rotated" | "service-account.rotation-failed" | "portal.app-password.created" | "portal.app-password.revoked" | "portal.app-password.csrf" | "portal.certificates.csrf" | "portal.device.remove" | "portal.device.remember-browser" | "portal.kerberos.keytab" | "portal.kerberos.refused" | "portal.kerberos.csrf" | "portal.key.started" | "portal.key.refused" | "portal.key.upgrade-started" | "portal.key.upgrade-refused" | "portal.key.upgraded" | "portal.mfa.backup-codes.generated" | "portal.mfa.backup-codes.confirmed" | "portal.mfa.backup-codes.discarded" | "portal.risc.optOutInitiated" | "portal.risc.optOutCancelled" | "portal.risc.optIn" | "portal.signing-key.issued" | "portal.signing-key.removed" | "portal.signing-key.csrf" | "portal.signing-key.revoked" | "ssh-user-ca.issue" | "ssh-user-ca.revoke" | "ssh-user-ca.entry-refused" | "did.person.published" | "did.person.version" | "did.person.authorized" | "did.person.deactivated" | "admin.did.deactivated" | "portal.siop.enrol" | "portal.siop.remove" | "portal.siop.prefer" | "portal.siop.view" | "portal.siop.did" | "siop.key.pinned" | "siop.key.refused" | "portal.vc.offer" | "portal.vc.remove" | "risk.feedback" | "risk.response" | "risk.terms.accept" | "attribute-sources.add" | "attribute-sources.update" | "attribute-sources.remove" | "attribute-sources.refresh" | "scim-client.change" | "scim-client.delivery" | "scim-client.reconcile" | "scim-client.queue" | "secret-destination.push" | "secret-destination.test-push" | "roles.add-owner" | "roles.remove-owner" | "roles.confer" | "roles.unconfer" | "roles.create" | "roles.delete" | "roles.describe" | "roles.set-mode" | "roles.set-selection" | "roles.eligibility" | "roles.selection.offered" | "roles.selection.chosen" | "roles.selection.refused" | "roles.selection.dropped" | "node-health.collect-garbage" | "saml2.authnrequest" | "saml2.artifact.resolve" | "saml2.attribute-query" | "saml2.metadata.mdq" | "saml2.metadata.refresh" | "account.add" | "account.select" | "account.switch" | "account.forget" | "account.ambiguous" | "session.reauthenticate" | "session.presented" | "session.refuse" | "session.refused" | "ssf.event.act" | "ssf.stream.swept" | "xacml.pep.enable" | "xacml.pep.disable" | "xacml.pep.forget" | "xacml.pep.proxy.set" | "xacml.pep.proxy.clear" | "xacml.pep.validate" | "xacml.pep.sync" | "xacml.pep.listener.certificate" | "xacml.pep.cluster.create" | "xacml.pep.cluster.delete" | "xacml.pep.cluster.member.add" | "xacml.pep.cluster.member.set" | "xacml.pep.cluster.member.remove" | "xacml.policy.write" | "xacml.policy.delete" | "report.definition.create" | "report.definition.update" | "report.definition.share" | "report.definition.delete" | "report.job.submit" | "report.job.start" | "report.job.complete" | "report.job.fail" | "report.job.cancel" | "report.notify" | "report.query" | "report.job.retrieve" | "admin.audit-export.add" | "admin.audit-export.update" | "admin.audit-export.remove" | "admin.audit-export.enable" | "admin.audit-export.disable" | "admin.audit-export.test" | "audit.export.test" | "certificate.stored" | "certificate.unstored" | "wstrust.decryption-key.issue" | "wstrust.decryption-key.upload" | "wstrust.decryption-key.remove" | "federation.link.add" | "federation.link.remove" | "roles.grant" | "roles.revoke" | "roles.authorize" | "roles.unauthorize" | "krb5.trust.add" | "krb5.trust.update" | "krb5.trust.enable" | "krb5.trust.disable" | "krb5.trust.rotate-key" | "krb5.trust.remove" | "krb5.trust.pair" | "admin.authn-policy.save-named" | "admin.authn-policy.delete-named" | "admin.service-account-policy.change" | "admin.passkey-policy.change" | "admin.passkey-client.clear" | "admin.attribute-policy.change" | "admin.attribute-policy.define" | "admin.attribute-policy.update" | "admin.attribute-policy.undefine" | "authn.session.registration.refused" | "authn.session.refresh.refused" | "account.disable" | "account.enable" | "account.dormant-delete" | "identity-assurance.evidence-expired" | "identity-assurance.evidence-retention" | "enrollment.hostname.add" | "enrollment.hostname.remove" | "device.risk" | "device.admin-requirement-armed" | "federation.create" | "federation.update" | "federation.delete" | "federation.encryption-key" | "federation.client-certificate" | "federation.refused" | "krb5.krbtgt.created" | "krb5.krbtgt.rotated" | "krb5.krbtgt.invalidated" | "admin.krb5.krbtgt.created" | "admin.krb5.krbtgt.rotated" | "admin.krb5.krbtgt.invalidated" | "ciba.approved" | "ciba.denied" | "oidfed.subordinate-suspended" | "oidfed.subordinate-reinstated" | "oidfed.collection-crawled" | "portal.device.approve" | "portal.device.deny" | "portal.device.prove" | "portal.device.link" | "portal.vc.view" | "risk.dataset.import" | "risk.dataset.activate" | "risk.dataset.delete" | "ssf.signals.replace-stream" | "ssf.signals.read-status" | "xacml.pep.listener.set" | "xacml.pep.listener.remove" | "xacml.pep.listener.renew" | "xacml.pep.listener.environment" | "xacml.pep.settings.set" | "xacml.pep.settings.clear" | "xacml.pep.cluster.listener.set" | "xacml.pep.cluster.listener.remove" | "xacml.pep.cluster.listener.renew" | "xacml.pep.cluster.listener.environment" | "xacml.pep.cluster.settings.set" | "xacml.pep.cluster.settings.clear" | "xacml.pep.cluster.proxy.set" | "xacml.pep.cluster.proxy.clear",
   `parameters/2/schema`: "success" | "refused" | "error",
   `parameters/3/schema`: string,
   `parameters/4/schema`: string,
@@ -39833,6 +39851,7 @@ op `getPolicies`(@js(#{`minimum`:1,`examples`:#[1]}) `parameters/0/schema`: inte
         `description`?: string;
         `portalVisible`?: boolean;
         `portalEditable`?: boolean;
+        `masked`?: boolean;
         `dn`?: string
       })[];
       `maxCustom`?: integer;
@@ -41338,7 +41357,10 @@ op `definePersonAttribute`(@js(#{
     }) `portalVisible`?: boolean;
     @js(#{
       `description`:"Whether a person may change their own values there (`POST /account-api/attributes`). Implies `portalVisible`, which is stored true with it. Default false."
-    }) `portalEditable`?: boolean
+    }) `portalEditable`?: boolean;
+    @js(#{
+      `description`:"Whether the console and the user portal draw its values masked, with a Show control (ASVS 5.0.0 14.2.6). Presentation only: every API answers the whole value. Default false."
+    }) `masked`?: boolean
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors150`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors150`,
@@ -41399,6 +41421,9 @@ op `updatePersonAttribute`(@js(#{
     @js(#{
       `description`:"Whether a person may change their own values on the user portal. Kept when not sent; true turns `portalVisible` on."
     }) `portalEditable`?: boolean;
+    @js(#{
+      `description`:"Whether the console and the user portal draw its values masked, with a Show control (ASVS 5.0.0 14.2.6). Kept when not sent."
+    }) `masked`?: boolean;
     @js(#{
       `description`:"Accepted only as the definition's own syntax; any other is refused."
     }) `syntax`?: string;
@@ -41473,7 +41498,7 @@ op `removePersonAttribute`(@js(#{`examples`:#[#{`name`:"employeeBadge"}]}) `requ
   #{
     `operationId`:"savePostLoginPolicy",
     `summary`:"Set the post-login activity policy profile",
-    `description`:"Writes `cn=<profile>,ou=postLoginPolicies` in this realm's directory, REPLACING what is there; a realm with no `default` of its own follows the default realm's, and named profiles are the realm's own. **Off by default** (`enabled`). On, a person the profile reaches who is due the `activity` is asked after signing in, before being sent back to the application: `pqc-passkey-migration` asks a person holding a classical passkey and no post-quantum one to register an ML-DSA passkey, and — per `noPasskey` — a person holding none to register one. A passkey has no role (#1135): `noPasskeyRole` is accepted and ignored. Skip puts it off `snoozeDays`; once `graceDays` (0 = never) have passed since the person's first invitation Skip is refused (STS-AUTHN-0474) and the sign-in is held until it is done, and a door that cannot ask for it refuses the sign-in (STS-AUTHN-0473). A named profile carries a `precedence` and nothing else: a group names it in `stsPostLoginPolicy` (`POST /admin-api/groups/set-policy`) and an application in `appPostLoginPolicy` (`POST /admin-api/applications/set`). Of the profile the application signed in to names and those the person's groups name the lowest `precedence` wins, so a named profile with `enabled` off excludes them; a started activity's mail and the progress report know no application and select by the groups alone. A profile something names is not deleted (STS-AUTHN-0543). `method` (#1100) is how a classical passkey is migrated: `upgrade` (proved once, then replaced in place on its authenticator), `alongside` (an ML-DSA passkey beside it) or `automatic` (the lanes decide). `attestation` (#1102): `post-quantum` counts an ML-DSA passkey as migrated only where its recorded attestation is post-quantum too. `noPasskeyFallback` (#1103): `classical` offers a person with no passkey a classical retry where their device cannot make ML-DSA.\n\n**The mail-encryption activity (#2009) is a block of its own**, off by default with its own switch, so a profile saved before reads it as off: `mailEnabled` asks a person whose mail is encrypted to a classical OpenPGP key or S/MIME certificate to register a post-quantum (ML-KEM) one after signing in; `mailNoKey` what a person whose mail is not encrypted is asked; `mailPrefer` what the step offers (an OpenPGP key, an uploaded S/MIME certificate, or either); `mailKeepClassical` how many days a replaced classical OpenPGP key stays on the entry and in the Web Key Directory beside the new one; and its own `mailSnoozeDays` and `mailGraceDays`.\n\n**The PIV re-issue (#2009) is a block of its own** too, off by default with its own switch: `pivEnabled` asks a person holding a PIV slot certificate this realm issued, in a slot `pivSlots` names, to enrol a new one after signing in when `pivTrigger` says it is due (`classical-issuer`: a classical CA signed it and the realm's EST Issuing CA is post-quantum; `expiring`: it expires within `pivRenewDays`); `pivTarget` `rekey` asks nobody; the old certificate is revoked when the new one is first used to sign in; and its own `pivSnoozeDays` and `pivGraceDays`.\n\n**Every field is required**, except the mail-encryption and PIV re-issue blocks, which a save may leave out to keep what the profile stored, and one left out is refused by name rather than reset to a default, because a save that quietly loosened a rule nobody mentioned is the mistake nobody sees.\n\n**Mirrors** `POST /admin/policies` on the admin console.",
+    `description`:"Writes `cn=<profile>,ou=postLoginPolicies` in this realm's directory, REPLACING what is there; a realm with no `default` of its own follows the default realm's, and named profiles are the realm's own. **Off by default** (`enabled`). On, a person the profile reaches who is due the `activity` is asked after signing in, before being sent back to the application: `pqc-passkey-migration` asks a person holding a classical passkey and no post-quantum one to register an ML-DSA passkey, and — per `noPasskey` — a person holding none to register one. A passkey has no role (#1135): `noPasskeyRole` is accepted and ignored. Skip puts it off `snoozeDays`; once `graceDays` (0 = never) have passed since the person's first invitation Skip is refused (STS-AUTHN-0474) and the sign-in is held until it is done, and a door that cannot ask for it refuses the sign-in (STS-AUTHN-0473). A named profile carries a `precedence` and nothing else: a group names it in `stsPostLoginPolicy` (`POST /admin-api/groups/set-policy`) and an application in `appPostLoginPolicy` (`POST /admin-api/applications/set`). Of the profile the application signed in to names and those the person's groups name the lowest `precedence` wins, so a named profile with `enabled` off excludes them; a started activity's mail and the progress report know no application and select by the groups alone. A profile something names is not deleted (STS-AUTHN-0543). `method` (#1100) is how a classical passkey is migrated: `upgrade` (proved once, then replaced in place on its authenticator), `alongside` (an ML-DSA passkey beside it) or `automatic` (the lanes decide). `attestation` (#1102): `post-quantum` counts an ML-DSA passkey as migrated only where its recorded attestation is post-quantum too. `noPasskeyFallback` (#1103): `classical` offers a person with no passkey a classical retry where their device cannot make ML-DSA.\n\n**The mail-encryption activity (#2009) is a block of its own**, off by default with its own switch, so a profile saved before reads it as off: `mailEnabled` asks a person whose mail is encrypted to a classical OpenPGP key or S/MIME certificate to register a post-quantum (ML-KEM) one after signing in; `mailNoKey` what a person whose mail is not encrypted is asked; `mailPrefer` what the step offers (an OpenPGP key, an uploaded S/MIME certificate, or either); `mailKeepClassical` how many days a replaced classical OpenPGP key stays on the entry and in the Web Key Directory beside the new one; and its own `mailSnoozeDays` and `mailGraceDays`.\n\n**The PIV re-issue (#2009) is a block of its own** too, off by default with its own switch: `pivEnabled` asks a person holding a PIV slot certificate this realm issued, in a slot `pivSlots` names, to enrol a new one after signing in when `pivTrigger` says it is due (`classical-issuer`: a classical CA signed it and the realm's EST Issuing CA is post-quantum; `expiring`: it expires within `pivRenewDays`); `pivTarget` `rekey` asks for a post-quantum subject key in a signature slot and does not ask for slot 9d; the old certificate is revoked when the new one is first used to sign in; and its own `pivSnoozeDays` and `pivGraceDays`.\n\n**Every field is required**, except the mail-encryption and PIV re-issue blocks, which a save may leave out to keep what the profile stored, and one left out is refused by name rather than reset to a default, because a save that quietly loosened a rule nobody mentioned is the mistake nobody sees.\n\n**Mirrors** `POST /admin/policies` on the admin console.",
     `tags`:#["Policies"],
     `responses`:#{
       `200`:#{
@@ -41543,7 +41568,7 @@ op `savePostLoginPolicy`(@js(#{
     @js(#{`description`:"The slots looked at, comma-separated: 9a, 9c, 9d, 9e. Left out, the stored value stays."}) `pivSlots`?: string;
     @js(#{`description`:"What makes a certificate due: classical-issuer, expiring or both. Left out, the stored value stays."}) `pivTrigger`?: "classical-issuer" | "expiring" | "both";
     @js(#{`description`:"Days before expiry a certificate is due. Between 1 and 365. Left out, the stored value stays."}) `pivRenewDays`?: integer | string;
-    @js(#{`description`:"reissue (a new certificate over a key the card makes again) or rekey (a post-quantum key on the card, which no card makes today, so nobody is asked). Left out, the stored value stays."}) `pivTarget`?: "reissue" | "rekey";
+    @js(#{`description`:"reissue (a new certificate over a key the card makes again) or rekey (a post-quantum subject key in a signature slot; slot 9d is not asked, because a KEM cannot sign the certificate request). Left out, the stored value stays."}) `pivTarget`?: "reissue" | "rekey";
     @js(#{
       `description`:"Ignored since #1135: a passkey has no role, so a person with none registers a passkey and nothing else is asked. Accepted so that an older body is not refused; not stored, not answered."
     }) `noPasskeyRole`?: string
@@ -50925,6 +50950,84 @@ op `getCspReports`(`responses/200/content/application~1json/schema`: {
     `notForwarded`: integer;
     `settings`?: `SettingsPageDrawsDescribedSame`
   },
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/account-review",
+  "get",
+  #{
+    `operationId`:"getAccountReview",
+    `summary`:"The realm's dormant or disabled accounts, a page at a time",
+    `description`:"One page of Directory > Account review (ASVS 5.0.0 14.2.7): `list` is `dormant` (no activity — a sign-in, a refresh token redeemed, a sign-on session used again — for `account.dormantAfterDays`) or `disabled` (disabled for more than `account.disabledReviewAfterDays`). Each row names the person (`username`, `subject`), the day it is filed under, when they last signed in (`lastSignIn`) and what that time is (`basis`: an observed `sign-in`, a multi-factor sign-in recorded before 1.2.0 `mfa`, the account's creation `created`, or `backfill`), when tracking began (`tracked`), when the account was disabled (`disabledAt`), the days since (`idleDays`) and whether it is a service account. Read from an index kept by every activity and every write of a person's entry, never a walk of the directory: a page asks at most 400 index questions, each one shard of one day, and `complete: false` with `next` says the page stopped before the list's end. `next` is the cursor for `after`. Beside the rows: the settings in force, who the optional delete may also delete (`deleteIncludes`), whether it is on (`deleting`) and the settings the page draws. Listing deletes nobody.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The page.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"A list other than dormant or disabled, or a cursor no page handed back.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `parameters`:#[
+      #{
+        `name`:"list",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"Which list: `dormant` (the default) or `disabled`."
+      },
+      #{
+        `name`:"per",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"Rows per page, 50 by default."
+      },
+      #{
+        `name`:"after",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"Where the page starts: the `next` the page before answered."
+      }
+    ],
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
+  })
+op `getAccountReview`(@js(#{`examples`:#["dormant"]}) `parameters/0/schema`: "dormant" | "disabled",
+  @js(#{`minimum`:1,`maximum`:500,`examples`:#[50]}) `parameters/1/schema`: integer,
+  @js(#{`maxLength`:256}) `parameters/2/schema`: string,
+  `responses/200/content/application~1json/schema`: {
+    `list`: "dormant" | "disabled";
+    `days`: integer;
+    `cutoff`: string;
+    `per`: integer;
+    `rows`: ({
+      `username`: string;
+      `subject`: string;
+      `day`: string;
+      `lastSignIn`: string | null;
+      `basis`: "sign-in" | "mfa" | "created" | "backfill";
+      `tracked`: string | null;
+      `disabledAt`: string | null;
+      `idleDays`: integer;
+      `service`: boolean
+    })[];
+    `next`: string;
+    `complete`: boolean;
+    `lookups`: integer;
+    `dormantAfterDays`: integer;
+    `disabledReviewAfterDays`: integer;
+    `deleteDormantAfterDays`: integer;
+    `deleteIncludes`: ("administrators" | "scim" | "federated")[];
+    `deleting`: boolean;
+    `settings`?: `SettingsPageDrawsDescribedSame`
+  },
+  `responses/400/content/application~1json/schema`: `RefusalFailure`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
 
 @endpoint("/admin-api/malware-scanning",

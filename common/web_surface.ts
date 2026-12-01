@@ -78,6 +78,7 @@ import webMessages = require('./web_messages');
 import WebAccounts = require('./web_accounts');
 import WebFooter = require('./web_footer');
 import WebSaid = require('./web_said');
+import WebLeaving = require('./web_leaving');
 
 type Json = any;
 
@@ -118,6 +119,12 @@ interface SurfaceOptions {
   frame?: (body: string, ctx: Json) => string;
   // What follows a title in the document's title.
   brand?: string;
+  // Whether a link that leaves this service asks first (ASVS 5.0.0 3.7.3,
+  // `common/web_leaving.ts`). Off for the sign-in surfaces, whose links to
+  // a wallet or a partner are a protocol's own hand-off; there only the
+  // page's own outside links — a client's documents, the realm logo's link —
+  // carry `data-sts-leaving="ask"` and ask (`WebLeaving.installMarked()`).
+  leavingNotice?: boolean;
 }
 
 /**
@@ -749,6 +756,17 @@ class WebSurface extends WebPage {
    */
   async start(): Promise<void> {
     const self = this;
+    if (this.options.leavingNotice) {
+      WebLeaving.install(this.env, function (): Json {
+        return self.t;
+      });
+    } else {
+      // The page's own outside links only (ASVS 5.0.0 3.7.3): a protocol's
+      // hand-off on the same page is not marked and is not held.
+      WebLeaving.installMarked(this.env, function (): Json {
+        return self.t;
+      });
+    }
     this.env.document.addEventListener('click', function (event: Json) {
       self.onClick(event);
     });
@@ -805,7 +823,8 @@ class WebSurface extends WebPage {
       WebSurface.esc(b.logo) + '" alt="' + WebSurface.esc(b.alt) + '">' : '';
     const linked = image && /^https:\/\//.test(b.link)
       ? '<a class="sts-brand-link" href="' + WebSurface.esc(b.link) +
-        '" rel="noopener noreferrer">' + image + '</a>'
+        '" rel="noopener noreferrer" ' + WebLeaving.MARK_ATTRIBUTE + '="' +
+        WebLeaving.MARK_VALUE + '">' + image + '</a>'
       : image;
     return '<header class="sts-brand" id="sts-brand">' + linked +
       (b.name ? '<span class="sts-brand-name">' + WebSurface.esc(b.name) +

@@ -632,6 +632,423 @@ async function childBody() {
                              session: afterRevoke.body.session,
                              revocation: afterRevoke.body.revocation }));
   }
+  // -------------------------------------------------------------------------
+  // E. THE CAP COUNTS EVERY UNEXPIRED CERTIFICATE, REVOKED ONES INCLUDED
+  // (ASVS 5.0.0 5.2.4, #2373), from the holder index, one issuance per
+  // holder at a time
+  // -------------------------------------------------------------------------
+  t.check(tlsClient.heldCount(REALM, PERSON) === 1,
+          'E: the index counts the person\'s one certificate, revoked as it ' +
+          'is', String(tlsClient.heldCount(REALM, PERSON)));
+  config.setOverride('pki.personTlsClientCertificateMax', '1');
+  const reissued = await inRealm(function () {
+    return tlsClient.issue(undefined, { username: PERSON });
+  });
+  t.check(!reissued.ok && errorCodes.codeOf(reissued) === 'STS-PKI-0170',
+          'E: revoke-and-issue-again is refused at the cap: the revoked ' +
+          'certificate still counts', JSON.stringify(reissued.errors));
+  config.clearOverride('pki.personTlsClientCertificateMax');
+  const realNow = Date.now;
+  Date.now = function () {
+    return realNow() + 4000 * 86400 * 1000;
+  };
+  try {
+    t.check(tlsClient.heldCount(REALM, PERSON) === 0,
+            'E: once it expires it stops counting, and the place is free');
+  } finally {
+    Date.now = realNow;
+  }
+  const both = await inRealm(function () {
+    return Promise.all([
+      tlsClient.issue(undefined, { username: 'tlsbob', label: 'one' }),
+      tlsClient.issue(undefined, { username: 'tlsbob', label: 'two' })]);
+  });
+  const codes = both.map(function (one) {
+    return one.ok ? 'ok' : errorCodes.codeOf(one);
+  }).sort().join(',');
+  t.check(codes === 'STS-PKI-0317,ok',
+          'E: two issuances to one holder at once: one is issued and the ' +
+          'other refused STS-PKI-0317, so the cap is counted once each',
+          codes);
+  t.check(both.filter(function (one) {
+    return !one.ok;
+  }).every(function (one) {
+    return one.status === 429;
+  }), 'E: and that refusal says 429');
+  const after = await inRealm(function () {
+    return tlsClient.issue(undefined, { username: 'tlsbob', label: 'three' });
+  });
+  t.check(after.ok, 'E: the holder\'s lock is given back when its issuance ' +
+          'ends', JSON.stringify(after.errors || ''));
+  // A ROTATION IS EXEMPT (rcbj's decision on #2373): an issuance naming
+  // the certificates it replaces counts as if they were gone, revokes them
+  // under the same lock, and they stop counting at once.
+  const validOf = function (who) {
+    return tlsClient.listFor(REALM, who).filter(function (one) {
+      return one.state === 'valid';
+    });
+  };
+  const capNow = tlsClient.heldCount(REALM, 'tlsbob');
+  config.setOverride('pki.personTlsClientCertificateMax', String(capNow));
+  try {
+    const turns = [];
+    for (let i = 0; i < capNow + 1; i++) {
+      const from = validOf('tlsbob')[0];
+      const turned = await inRealm(function () {
+        return tlsClient.issue(undefined, { username: 'tlsbob',
+          label: 'turn ' + i, replaces: [from.serialHex] });
+      });
+      turns.push({ ok: turned.ok, replaced: (turned.replaced || []).length,
+                   code: turned.ok ? '' : errorCodes.codeOf(turned) });
+    }
+    t.check(turns.every(function (one) {
+      return one.ok && one.replaced === 1;
+    }), 'R1. ' + (capNow + 1) + ' rotations naming what they replace, at a ' +
+        'cap of ' + capNow + ', all succeed', JSON.stringify(turns));
+    t.check(tlsClient.heldCount(REALM, 'tlsbob') === capNow,
+            'R2. and the count stays at the cap: each replaced one stopped ' +
+            'counting', String(tlsClient.heldCount(REALM, 'tlsbob')));
+    const notTheirs = await inRealm(function () {
+      return tlsClient.issue(undefined, { username: 'tlsbob',
+        replaces: ['00deadbeef'] });
+    });
+    t.check(!notTheirs.ok && errorCodes.codeOf(notTheirs) === 'STS-PKI-0320',
+            'R3. a serial that is not a valid certificate of the holder\'s ' +
+            'refuses the issuance before anything is made (STS-PKI-0320)',
+            errorCodes.codeOf(notTheirs));
+    const victim = validOf('tlsbob')[0];
+    const byHand = tlsClient.revoke(REALM, 'tlsbob', victim.serialHex,
+                                    'cessationOfOperation');
+    const separate = await inRealm(function () {
+      return tlsClient.issue(undefined, { username: 'tlsbob' });
+    });
+    t.check(byHand.ok && !separate.ok &&
+            errorCodes.codeOf(separate) === 'STS-PKI-0170',
+            'R4. a certificate revoked on its own and a separate issue is ' +
+            'still refused at the cap: the revoked one counts until it ' +
+            'expires', errorCodes.codeOf(separate));
+  } finally {
+    config.clearOverride('pki.personTlsClientCertificateMax');
+  }
+  // -------------------------------------------------------------------------
+  // O. A REVOCATION THIS MODULE OWES IS WRITTEN DOWN FIRST AND MADE BY
+  // `pki.tls-owed-revocations` WITH NOBODY ACTING (#2373's follow-up). The
+  // job is driven through its own definition.
+  // -------------------------------------------------------------------------
+  const pkiRevocation = require('../common/pki_revocation');
+  const holderLock = require('../common/holder_lock');
+  const owedJob = tlsClient.owedJobSpec();
+  const realRevoke = pkiRevocation.revoke;
+  const awayRevoke = function () {
+    return { ok: false, errors: ['the authority is away (the test)'] };
+  };
+  const stateOf = function (who, serial) {
+    return (tlsClient.listFor(REALM, who).filter(function (one) {
+      return one.serialHex === serial;
+    })[0] || {}).state;
+  };
+  const runOwed = function () {
+    return inRealm(function () {
+      return owedJob.run({ realm: REALM, stillOwner: function () {
+        return true;
+      } });
+    });
+  };
+  const owedNow = function () {
+    return owedJob.off(REALM) === '';
+  };
+  t.check(!owedNow(), 'O1. with nothing owed the job is off',
+          owedJob.off(REALM));
+  // O2-O4: a certificate made after its holder's lock ran out, whose
+  // revocation fails, is owed and revoked by the job.
+  const realStillHeld = holderLock.stillHeld;
+  holderLock.stillHeld = function () {
+    return false;
+  };
+  pkiRevocation.revoke = awayRevoke;
+  let lapsed = null;
+  let lapsedSerial = '';
+  try {
+    lapsed = await inRealm(function () {
+      return tlsClient.issue(undefined, { username: 'tlscarol',
+                                          label: 'lapsed' });
+    });
+    lapsedSerial = (tlsClient.listFor(REALM, 'tlscarol')[0] || {}).serialHex;
+  } finally {
+    holderLock.stillHeld = realStillHeld;
+    pkiRevocation.revoke = realRevoke;
+  }
+  t.check(!lapsed.ok && errorCodes.codeOf(lapsed) === 'STS-PKI-0319' &&
+          !!lapsedSerial && stateOf('tlscarol', lapsedSerial) === 'valid' &&
+          owedNow(),
+          'O2. a certificate made after the lock ran out whose revocation ' +
+          'failed is left owed, not forgotten (the job turns on)',
+          JSON.stringify([errorCodes.codeOf(lapsed),
+                          stateOf('tlscarol', lapsedSerial), owedNow()]));
+  const firstRun = await runOwed();
+  t.check(stateOf('tlscarol', lapsedSerial) === 'revoked' && !owedNow() &&
+          /^1 made/.test(String(firstRun.summary)),
+          'O3. the job revokes it with nobody acting, and is off again',
+          JSON.stringify([firstRun, stateOf('tlscarol', lapsedSerial)]));
+  // O4-O6: a rotation's replaced certificate is owed BEFORE it is revoked
+  // (a process that stops between the new certificate's note and the
+  // revocation leaves it owed), and a failed revocation is made by the job.
+  const before = await inRealm(function () {
+    return tlsClient.issue(undefined, { username: 'tlsdan', label: 'old' });
+  });
+  const oldSerial = before.ok ? before.issued.serialHex : '';
+  let owedAtRevocation = null;
+  pkiRevocation.revoke = function () {
+    owedAtRevocation = owedNow();
+    return awayRevoke();
+  };
+  let rotated = null;
+  try {
+    rotated = await inRealm(function () {
+      return tlsClient.issue(undefined, { username: 'tlsdan', label: 'new',
+                                          replaces: [oldSerial] });
+    });
+  } finally {
+    pkiRevocation.revoke = realRevoke;
+  }
+  t.check(rotated && rotated.ok && owedAtRevocation === true &&
+          (rotated.notReplaced || []).indexOf(oldSerial) >= 0,
+          'O4. the replaced certificate is written down as owed before its ' +
+          'revocation is attempted',
+          JSON.stringify([rotated && rotated.ok, owedAtRevocation,
+                          rotated && rotated.notReplaced]));
+  const heldBefore = tlsClient.heldCount(REALM, 'tlsdan');
+  t.check(stateOf('tlsdan', oldSerial) === 'valid' && heldBefore === 2,
+          'O5. until it is revoked it still counts', String(heldBefore));
+  await runOwed();
+  t.check(stateOf('tlsdan', oldSerial) === 'revoked' &&
+          tlsClient.heldCount(REALM, 'tlsdan') === 1 && !owedNow(),
+          'O6. the job revokes it, it stops counting, nothing is owed',
+          JSON.stringify([stateOf('tlsdan', oldSerial),
+                          tlsClient.heldCount(REALM, 'tlsdan')]));
+  // O7: an index filled again from the register (a marker lost to a
+  // restore) does not count a replaced certificate again.
+  const countsBefore = ['tlsbob', 'tlsdan'].map(function (who) {
+    return tlsClient.heldCount(REALM, who);
+  });
+  await tlsClient.refill(REALM, 'tls-client');
+  const countsAfter = ['tlsbob', 'tlsdan'].map(function (who) {
+    return tlsClient.heldCount(REALM, who);
+  });
+  t.check(JSON.stringify(countsBefore) === JSON.stringify(countsAfter),
+          'O7. filled again from the register, the counts are the same: a ' +
+          'replaced certificate is skipped by the walk',
+          JSON.stringify([countsBefore, countsAfter]));
+  // O8-O9: a realm whose register is too large to read during a request is
+  // refused while its index is filled, and no request walks the register.
+  const BIG = 'tlsclient-big';
+  if (!realms.get(BIG)) {
+    realms.create({ id: BIG, name: BIG });
+  }
+  const realRawRow = pki.rawRowFor;
+  const realCertificatesFor = pki.certificatesFor;
+  const bigCerts = {};
+  for (let i = 0; i < 260; i++) {
+    bigCerts['tls-client:person:big' + i + ':aaaaaaaaaaaa'] = {
+      slot: 'person:big' + i + ':aaaaaaaaaaaa',
+      serialHex: (1000 + i).toString(16),
+      notAfter: new Date(Date.now() + 86400000).toISOString() };
+  }
+  let walks = 0;
+  pki.rawRowFor = function (id) {
+    return String(id) === BIG ? { certs: bigCerts } : realRawRow(id);
+  };
+  pki.certificatesFor = function (id, useCase) {
+    walks += 1;
+    return realCertificatesFor(id, useCase);
+  };
+  let big = null;
+  let countedBefore = 0;
+  let filledLater = null;
+  const persistenceModule = require('../persistence/persistence');
+  const realCommitThrough = persistenceModule.commitThrough;
+  let commitWaits = 0;
+  persistenceModule.commitThrough = function () {
+    commitWaits += 1;
+    return typeof realCommitThrough === 'function'
+      ? realCommitThrough.apply(persistenceModule, arguments)
+      : Promise.resolve([]);
+  };
+  try {
+    big = await realms.run(realms.get(BIG), function () {
+      return tlsClient.issue(undefined, { username: 'tlserin' });
+    });
+    countedBefore = tlsClient.heldCount(BIG, 'tlserin');
+    for (let i = 0; i < 50 && filledLater === null; i++) {
+      await new Promise(function (ok) {
+        setTimeout(ok, 20);
+      });
+      filledLater = tlsClient.heldCount(BIG, 'tlserin');
+    }
+    // The walk again, alone, so only its own commits are counted.
+    commitWaits = 0;
+    await tlsClient.refill(BIG, 'tls-client');
+  } finally {
+    pki.rawRowFor = realRawRow;
+    pki.certificatesFor = realCertificatesFor;
+    persistenceModule.commitThrough = realCommitThrough;
+  }
+  t.check(countedBefore === null,
+          'O8a. while the index is being filled the count is not known: ' +
+          'null, never a number standing in for one', String(countedBefore));
+  t.check(commitWaits >= 2,
+          'O8b. the walk writes its 260 holders a slice at a time, each ' +
+          'committed before the next, not in one flush', String(commitWaits));
+  t.check(!big.ok && big.status === 503 &&
+          errorCodes.codeOf(big) === 'STS-PKI-0324' && walks === 0,
+          'O8. a large register not yet counted refuses the issuance 503 ' +
+          '(STS-PKI-0324), and the request walks no register',
+          JSON.stringify([big.status, errorCodes.codeOf(big), walks]));
+  t.check(filledLater === 0,
+          'O9. the walk fills the index in the background and the next ' +
+          'attempt is counted', String(filledLater));
+  // O10-O12: AN ISSUANCE READS NO REGISTER-WIDE LISTING (#2373's
+  // follow-up): the holder's own rows give the count, the expiry and the
+  // replaced serials, and an expired certificate still frees its place and
+  // leaves the register.
+  let registerReads = 0;
+  const countReads = function (id, useCase) {
+    registerReads += 1;
+    return realCertificatesFor(id, useCase);
+  };
+  const fayFirst = await inRealm(function () {
+    return tlsClient.issue(undefined, { username: 'tlsfay', days: 1 });
+  });
+  config.setOverride('pki.personTlsClientCertificateMax', '1');
+  const realNowO = Date.now;
+  let fayAgain = null;
+  let fayRotated = null;
+  let rotateReads = -1;
+  pki.certificatesFor = countReads;
+  try {
+    Date.now = function () {
+      return realNowO() + 2 * 86400 * 1000;
+    };
+    fayAgain = await inRealm(function () {
+      return tlsClient.issue(undefined, { username: 'tlsfay' });
+    });
+    const issueReads = registerReads;
+    fayRotated = fayAgain.ok ? await inRealm(function () {
+      return tlsClient.issue(undefined, { username: 'tlsfay',
+        replaces: [fayAgain.issued.serialHex] });
+    }) : null;
+    rotateReads = registerReads - issueReads;
+    registerReads = issueReads;
+  } finally {
+    Date.now = realNowO;
+    pki.certificatesFor = realCertificatesFor;
+    config.clearOverride('pki.personTlsClientCertificateMax');
+  }
+  t.check(fayFirst.ok && fayAgain && fayAgain.ok && registerReads === 0,
+          'O10. at a cap of one, a certificate that has expired frees its ' +
+          'place, and the issuance reads no register-wide listing',
+          JSON.stringify([fayFirst.ok, fayAgain && fayAgain.ok,
+                          errorCodes.codeOf(fayAgain || {}), registerReads]));
+  t.check(!tlsClient.listFor(REALM, 'tlsfay').some(function (one) {
+    return fayFirst.ok && one.serialHex === fayFirst.issued.serialHex;
+  }), 'O11. and the expired one has left the register, pruned from the ' +
+      'holder\'s own rows');
+  t.check(!!fayRotated && fayRotated.ok &&
+          (fayRotated.replaced || []).length === 1 && rotateReads === 0 &&
+          stateOf('tlsfay', fayAgain.issued.serialHex) === 'revoked',
+          'O12. a rotation naming what it replaces is checked and revoked ' +
+          'without a register-wide listing',
+          JSON.stringify([fayRotated && fayRotated.ok,
+                          fayRotated && fayRotated.replaced, rotateReads]));
+  // O13-O14: AN ISSUANCE THAT STOPPED AFTER ITS CERTIFICATION is settled
+  // from the one record its mark names (#2382's follow-up): no register
+  // walk, and the certificate it made is revoked by the job.
+  const realCertify = pki.certify;
+  let crashedSerial = '';
+  pki.certify = async function () {
+    const out = await realCertify.apply(pki, arguments);
+    crashedSerial = out && out.record ? out.record.serialHex : '';
+    throw new Error('the process stopped (the test)');
+  };
+  try {
+    await inRealm(function () {
+      return tlsClient.issue(undefined, { username: 'tlsgus' });
+    });
+  } catch (e) {
+    log.debug('Caught in childBody(): ' + ((e && e.message) || e));
+  } finally {
+    pki.certify = realCertify;
+  }
+  const settleNow = Date.now;
+  let settleReads = 0;
+  pki.certificatesFor = function (id, useCase) {
+    settleReads += 1;
+    return realCertificatesFor(id, useCase);
+  };
+  let settled = null;
+  try {
+    Date.now = function () {
+      return settleNow() + 10 * 60 * 1000;
+    };
+    settled = await runOwed();
+  } finally {
+    Date.now = settleNow;
+    pki.certificatesFor = realCertificatesFor;
+  }
+  t.check(!!crashedSerial && stateOf('tlsgus', crashedSerial) === 'revoked' &&
+          / 1 settled/.test(String(settled && settled.summary)) &&
+          settleReads === 0,
+          'O13. the job settles an issuance that stopped after its ' +
+          'certification: the one certificate its mark names is revoked, ' +
+          'with no register-wide read',
+          JSON.stringify([crashedSerial, stateOf('tlsgus', crashedSerial),
+                          settled, settleReads]));
+  t.check(!owedNow(), 'O14. and nothing is owed after it');
+  // O15: a row's slot whose register record now carries another serial is
+  // not forgotten when the row's serial expires.
+  const hal = await inRealm(function () {
+    return tlsClient.issue(undefined, { username: 'tlshal', days: 1 });
+  });
+  const halSlot = hal.ok
+    ? (Object.keys(realRawRow(REALM).certs || {}).filter(function (key) {
+      return (realRawRow(REALM).certs[key] || {}).serialHex ===
+             hal.issued.serialHex;
+    })[0] || '') : '';
+  const realForget = pki.forgetCertificate;
+  const forgotten = [];
+  pki.forgetCertificate = function (scopeId, useCase, slot) {
+    forgotten.push(String(slot));
+    return realForget.apply(pki, arguments);
+  };
+  pki.rawRowFor = function (id) {
+    const row = realRawRow(id);
+    if (String(id) !== REALM || !row || !halSlot) {
+      return row;
+    }
+    const certs = Object.assign({}, row.certs);
+    certs[halSlot] = Object.assign({}, certs[halSlot],
+                                   { serialHex: 'ab' + hal.issued.serialHex });
+    return Object.assign({}, row, { certs: certs });
+  };
+  const halNow = Date.now;
+  let halAgain = null;
+  try {
+    Date.now = function () {
+      return halNow() + 2 * 86400 * 1000;
+    };
+    halAgain = await inRealm(function () {
+      return tlsClient.issue(undefined, { username: 'tlshal' });
+    });
+  } finally {
+    Date.now = halNow;
+    pki.rawRowFor = realRawRow;
+    pki.forgetCertificate = realForget;
+  }
+  t.check(!!halSlot && halAgain && halAgain.ok &&
+          forgotten.indexOf(halSlot.replace(/^[^:]+:/, '')) < 0,
+          'O15. a slot whose record carries another serial is not forgotten ' +
+          'when the row\'s serial expires',
+          JSON.stringify([halSlot, forgotten]));
   await new Promise(function (ok) {
     listener.close(ok);
   });

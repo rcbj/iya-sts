@@ -247,6 +247,8 @@ namespace IyaSts.Api.Common;
 // #1589: the default scope set in force for a client that declares none.
 @js(#{ `additionalProperties`:false, `properties`:#{ `setting`:#{`type`:"string",`enum`:#["openid","identity","legacy"]}, `scopes`:#{`type`:"array",`items`:#{`type`:"string"}}, `credentialScopes`:#{`type`:"boolean"}, `enforced`:#{`type`:"boolean"} }, `$types`:#["object","null"] }) @hoisted model NullableUndeclaredClientScopes {}
 
+@js(#{ `additionalProperties`:false, `properties`:#{ `derived`:#{`type`:"boolean"}, `modes`:#{`type`:"array",`items`:#{`type`:"string"}} }, `$types`:#["object","null"] }) @hoisted model NullableEmptyResponseModes {}
+
 @js(#{ `additionalProperties`:false, `properties`:#{ `known`:#{`type`:"boolean"}, `enforced`:#{`type`:"boolean"}, `reference`:#{`type`:#["string","null"]}, `policy`:#{ `type`:#["object","null"], `additionalProperties`:false, `properties`:#{ `name`:#{`type`:"string"}, `policyId`:#{`type`:#["string","null"]}, `version`:#{`type`:#["string","null"]}, `enabled`:#{`type`:"boolean"}, `application`:#{`type`:#["string","null"]}, `orphanedAt`:#{`type`:#["string","null"]}, `own`:#{`type`:"boolean"}, `editor`:#{`type`:"string"} } }, `usable`:#{`type`:"boolean"}, `failure`:#{`type`:"string"}, `why`:#{`type`:"string"}, `types`:#{ `type`:"array", `items`:#{ `type`:"object", `additionalProperties`:false, `properties`:#{ `type`:#{`type`:"string"}, `covered`:#{`type`:"boolean"}, `uncovered`:#{`type`:"array",`items`:#{`type`:"string"}}, `rows`:#{`type`:"integer"}, `notForPolicy`:#{`type`:"array",`items`:#{`type`:"string"}} } } }, `unreadable`:#{ `type`:"array", `items`:#{ `type`:"object", `additionalProperties`:false, `properties`:#{`stored`:#{`type`:"string"},`problem`:#{`type`:"string"}} } }, `template`:#{`type`:"string"}, `peps`:#{ `type`:#["object","null"], `additionalProperties`:false, `properties`:#{ `group`:#{`type`:"string"}, `authzenGroup`:#{`type`:"string"}, `total`:#{`type`:"integer"}, `truncated`:#{`type`:"boolean"}, `unlocated`:#{`type`:"integer"}, `holders`:#{ `type`:"array", `items`:#{ `type`:"object", `additionalProperties`:false, `properties`:#{ `name`:#{`type`:"string"}, `kind`:#{`type`:"string"}, `dn`:#{`type`:"string"}, `member`:#{`type`:"boolean"}, `scoped`:#{`type`:"boolean"}, `scope`:#{`type`:"boolean"}, `why`:#{`type`:"string"} } } } } }, `applicationPolicies`:#{ `type`:"object", `additionalProperties`:false, `properties`:#{`count`:#{`type`:"integer"},`max`:#{`type`:"number"}} }, `choices`:#{ `type`:"object", `additionalProperties`:false, `properties`:#{ `categories`:#{`type`:"array",`items`:#{`type`:"string"}}, `dataTypes`:#{`type`:"array",`items`:#{`type`:"string"}}, `multiplicities`:#{`type`:"array",`items`:#{`type`:"string"}} } } }, `$types`:#["object","null"] }) @hoisted model NullableObject68 {}
 
 @js(#{ `additionalProperties`:false, `properties`:#{ `subject`:#{`type`:"string"}, `issuer`:#{`type`:"string"}, `serialHex`:#{`type`:"string"}, `notBefore`:#{`type`:"string"}, `notAfter`:#{`type`:"string"}, `expired`:#{`type`:"boolean"}, `selfSigned`:#{`type`:"boolean"}, `keyType`:#{`type`:#["string","null"]}, `thumbprint`:#{`type`:"string"}, `unreadable`:#{`type`:"string"} }, `$types`:#["object","null"] }) @hoisted model NullableObject69 {}
@@ -1475,7 +1477,7 @@ namespace IyaSts.Api.Common;
 
 @hoisted model WithEnabledCountLengthEtc11 { `enabled`?: boolean; `count`?: NullableNumber; `length`?: NullableNumber; `advised`?: boolean; `present`?: boolean; `usable`?: boolean; `why`?: string; `remaining`?: numeric; `total`?: numeric; `generatedAt`?: Shape; `lastUsedAt`?: Shape }
 
-@hoisted model WithApplicationMinLengthMaxLengthEtc10 { `application`: string; @js(#{`minLength`:8,`maxLength`:256}) `password`: string; `confirm`?: string; `keyAlg`?: "rsa-2048" | "rsa-3072" | "ec-p256" | "ec-p384"; @js(#{`maxLength`:40}) `label`?: string; @js(#{`minimum`:1}) `days`?: integer }
+@hoisted model WithApplicationMinLengthMaxLengthEtc10 { `application`: string; @js(#{`minLength`:8,`maxLength`:256}) `password`: string; `confirm`?: string; `keyAlg`?: "rsa-2048" | "rsa-3072" | "ec-p256" | "ec-p384"; @js(#{`maxLength`:40}) `label`?: string; @js(#{`minimum`:1}) `days`?: integer; @js(#{`minItems`:1,`maxItems`:16,`description`:"The serials of this holder's valid certificates of the same kind that this one replaces (#2373). Each is revoked as superseded in the same act, after the new one is issued and under the holder's issuance lock, and stops counting toward the cap at once; one that is not a valid certificate of the holder's refuses the issue before anything is made (STS-PKI-0320). A certificate revoked on its own counts until it expires."}) `replaces`?: (string)[] }
 
 @hoisted model WithClientClientNamePermissionIdEtc10 { `client`?: string; `clientName`?: string; `permissionId`?: string; `resource`?: string; `resourceName`?: string; `baseUri`?: NullableString; `permissionName`?: string; `description`?: NullableString; `dangling`?: boolean; `asked`?: boolean }
 
@@ -1495,7 +1497,7 @@ namespace IyaSts.Api.Common;
 
 @hoisted model WithEventReactionDoneEtc13 { `event`?: string; `reaction`?: string; `done`?: boolean; `skipped`?: string; `observed`?: boolean; `why`?: string; `ended`?: integer; `revoked`?: integer; `gnapGrants`?: integer; `oauthGrants`?: integer; `tokens`?: integer; `codes`?: integer; `status`?: string }
 
-@hoisted model WithNamePolicyIdKindEtc11 { `name`?: string; `policyId`?: NullableString; `kind`?: string; `version`?: string; `enabled`?: boolean; `isRoot`?: boolean; `combiningAlgId`?: string; `description`?: string; `application`?: NullableString; @js(#{ `description`:"The dynamic role whose eligibility this policy decides (#1072), or null." }) `role`?: NullableString; `orphanedAt`?: NullableString; @js(#{ `description`:"The remote PEP route, <pep>/<route>, this policy was generated for (#1760), or null." }) `pepRoute`?: NullableString; @js(#{ `description`:"Whether a reverse-proxy route may choose it: enabled, and sent to a remote PEP (#1760)." }) `routable`?: boolean; `problems`?: (string)[] }
+@hoisted model WithNamePolicyIdKindEtc11 { `name`?: string; `policyId`?: NullableString; `kind`?: string; `version`?: string; `enabled`?: boolean; `isRoot`?: boolean; `combiningAlgId`?: string; `description`?: string; `application`?: NullableString; @js(#{ `description`:"The dynamic role whose eligibility this policy decides (#1072), or null." }) `role`?: NullableString; `orphanedAt`?: NullableString; @js(#{ `description`:"The remote PEP route, <pep>/<route>, this policy was generated for (#1760), or null." }) `pepRoute`?: NullableString; @js(#{ `description`:"Whether a reverse-proxy route may choose it: enabled, and sent to a remote PEP (#1760)." }) `routable`?: boolean; @js(#{ `minimum`:1, `description`:"The repository revision at which this policy last changed (#2352), assigned by the service; null until numbered." }) `revision`?: NullableInteger; `problems`?: (string)[] }
 
 @hoisted model WithIdLabelKindEtc11 { `id`?: string; `label`?: string; `kind`?: string; `kinds`?: (string)[]; `identifierAttribute`?: string; `redirectAttribute`?: string; `logoutAttribute`?: string; `deliveryAttribute`?: string; `eventsAttribute`?: string; `secretAttribute`?: string; `what`?: string }
 
@@ -1689,7 +1691,7 @@ model XacmlPepListenerTuningFields {
 @js(#{ `additionalProperties`:false, `properties`:#{ `bootstrap`:#{ `type`:"array", `items`:#{ `type`:"object", `additionalProperties`:false, `properties`:#{ `id`:#{ `type`:"string" }, `protocol`:#{ `type`:"string" }, `purpose`:#{ `type`:"string" }, `env`:#{ `type`:"string" }, `port`:#{ `type`:"integer", `minimum`:0 }, `enable`:#{ `type`:"string" } } } }, `protocols`:#{ `type`:"array", `items`:#{ `type`:"string" } }, `purposes`:#{ `type`:"array", `items`:#{ `type`:"string" } }, `keyAlgorithms`:#{ `type`:"array", `items`:#{ `type`:"string" } }, `defaultKeyAlg`:#{ `type`:"string" }, `maxListeners`:#{ `type`:"integer", `minimum`:0 }, `plainHttpProxyAllowed`:#{ `type`:"boolean" }, `minVersions`:#{ `type`:"array", `items`:#{ `type`:"string" } }, `tls13CipherSuites`:#{ `type`:"array", `items`:#{ `type`:"string" } }, `tuningDefaults`:#{ `type`:"object", `additionalProperties`:false, `required`:#["api","proxy","crl"], `properties`:#{ `api`:#{ `type`:"object", `additionalProperties`:false, `properties`:#{ `minVersion`:#{ `type`:"string", `enum`:#["TLSv1","TLSv1.1","TLSv1.2","TLSv1.3"] }, `disableTls12`:#{ `type`:"boolean" }, `ciphers`:#{ `type`:"string", `maxLength`:1024 }, `tls13CipherSuites`:#{ `type`:"string", `maxLength`:512 }, `pqcOnly`:#{ `type`:"boolean" }, `groups`:#{ `type`:"string", `maxLength`:1024 }, `signatureAlgorithms`:#{ `type`:"string", `maxLength`:2048 }, `trustAnchorsFile`:#{ `type`:"string", `maxLength`:1024 }, `trustIssuedClientCertificates`:#{ `type`:"boolean" }, `askClientCertificate`:#{ `type`:"boolean" }, `requireClientCertificate`:#{ `type`:"boolean" }, `sessionTimeoutS`:#{ `type`:"integer", `minimum`:0 }, `sessionCacheSize`:#{ `type`:"integer", `minimum`:0 }, `keepAliveTimeoutS`:#{ `type`:"integer", `minimum`:0 }, `headersTimeoutS`:#{ `type`:"integer", `minimum`:0 }, `maxRequestsPerSocket`:#{ `type`:"integer", `minimum`:0 }, `maxConnections`:#{ `type`:"integer", `minimum`:0 }, `http2`:#{ `type`:"boolean" }, `http2MaxConcurrentStreams`:#{ `type`:"integer", `minimum`:0 }, `threadPoolMin`:#{ `type`:"integer", `minimum`:0 }, `threadPoolMax`:#{ `type`:"integer", `minimum`:0 } } }, `proxy`:#{ `type`:"object", `additionalProperties`:false, `properties`:#{ `minVersion`:#{ `type`:"string", `enum`:#["TLSv1","TLSv1.1","TLSv1.2","TLSv1.3"] }, `disableTls12`:#{ `type`:"boolean" }, `ciphers`:#{ `type`:"string", `maxLength`:1024 }, `tls13CipherSuites`:#{ `type`:"string", `maxLength`:512 }, `pqcOnly`:#{ `type`:"boolean" }, `groups`:#{ `type`:"string", `maxLength`:1024 }, `signatureAlgorithms`:#{ `type`:"string", `maxLength`:2048 }, `trustAnchorsFile`:#{ `type`:"string", `maxLength`:1024 }, `trustIssuedClientCertificates`:#{ `type`:"boolean" }, `askClientCertificate`:#{ `type`:"boolean" }, `requireClientCertificate`:#{ `type`:"boolean" }, `sessionTimeoutS`:#{ `type`:"integer", `minimum`:0 }, `sessionCacheSize`:#{ `type`:"integer", `minimum`:0 }, `keepAliveTimeoutS`:#{ `type`:"integer", `minimum`:0 }, `headersTimeoutS`:#{ `type`:"integer", `minimum`:0 }, `maxRequestsPerSocket`:#{ `type`:"integer", `minimum`:0 }, `maxConnections`:#{ `type`:"integer", `minimum`:0 }, `http2`:#{ `type`:"boolean" }, `http2MaxConcurrentStreams`:#{ `type`:"integer", `minimum`:0 }, `threadPoolMin`:#{ `type`:"integer", `minimum`:0 }, `threadPoolMax`:#{ `type`:"integer", `minimum`:0 } } }, `crl`:#{ `type`:"object", `additionalProperties`:false, `properties`:#{ `minVersion`:#{ `type`:"string", `enum`:#["TLSv1","TLSv1.1","TLSv1.2","TLSv1.3"] }, `disableTls12`:#{ `type`:"boolean" }, `ciphers`:#{ `type`:"string", `maxLength`:1024 }, `tls13CipherSuites`:#{ `type`:"string", `maxLength`:512 }, `pqcOnly`:#{ `type`:"boolean" }, `groups`:#{ `type`:"string", `maxLength`:1024 }, `signatureAlgorithms`:#{ `type`:"string", `maxLength`:2048 }, `trustAnchorsFile`:#{ `type`:"string", `maxLength`:1024 }, `trustIssuedClientCertificates`:#{ `type`:"boolean" }, `askClientCertificate`:#{ `type`:"boolean" }, `requireClientCertificate`:#{ `type`:"boolean" }, `sessionTimeoutS`:#{ `type`:"integer", `minimum`:0 }, `sessionCacheSize`:#{ `type`:"integer", `minimum`:0 }, `keepAliveTimeoutS`:#{ `type`:"integer", `minimum`:0 }, `headersTimeoutS`:#{ `type`:"integer", `minimum`:0 }, `maxRequestsPerSocket`:#{ `type`:"integer", `minimum`:0 }, `maxConnections`:#{ `type`:"integer", `minimum`:0 }, `http2`:#{ `type`:"boolean" }, `http2MaxConcurrentStreams`:#{ `type`:"integer", `minimum`:0 }, `threadPoolMin`:#{ `type`:"integer", `minimum`:0 }, `threadPoolMax`:#{ `type`:"integer", `minimum`:0 } } } } } } }) @hoisted model XacmlPepListenersCatalogue {}
 @js(#{ `additionalProperties`:false, `properties`:#{ `clientId`:#{ `type`:"string" }, `streamId`:#{ `type`:"string" }, `running`:#{ `type`:"boolean" }, `healthy`:#{ `type`:"boolean" }, `startedAt`:#{ `type`:#["string","null"] }, `lastPollAt`:#{ `type`:#["string","null"] }, `lastSuccessAt`:#{ `type`:#["string","null"] }, `consecutiveFailures`:#{ `type`:"integer", `minimum`:0 }, `polls`:#{ `type`:"integer", `minimum`:0 }, `failedPolls`:#{ `type`:"integer", `minimum`:0 }, `setsAccepted`:#{ `type`:"integer", `minimum`:0 }, `setsRefused`:#{ `type`:"integer", `minimum`:0 }, `sessionsEnded`:#{ `type`:"integer", `minimum`:0 }, `routes`:#{ `type`:"array", `items`:#{ `type`:"string" } }, `applications`:#{ `type`:"array", `items`:#{ `type`:"string" } } } }) @hoisted model XacmlPepSignalStream {}
 @js(#{ `additionalProperties`:false, `properties`:#{ `username`:#{`type`:"string"}, `dn`:#{`type`:"string"}, `serviceAccount`:#{`type`:"boolean"}, `owners`:#{`type`:"array", `items`:#{`type`:"object", `additionalProperties`:false, `properties`:#{ `dn`:#{`type`:"string"}, `kind`:#{`type`:"string", `enum`:#["person","group",""]}, `name`:#{`type`:"string"} } } } }, `$types`:#["object","null"] }) @hoisted model NullableXacmlPepIdentityAccount {}
-@hoisted model WithNameDnIdentityEtc25 { `name`?: string; `dn`?: string; `identity`?: string; `certificateSubject`?: string; `thumbprint`?: string; `authenticated`?: boolean; `notifyUrl`?: string; `bias`?: string; `resource`?: string; `description`?: string; `version`?: string; @js(#{`description`:"The hostname the PEP reports on its registration and heartbeat (#1760), a DNS name; empty from a PEP that reports none. The realm's default listener certificate names it."}) `hostname`?: string; `enabled`?: boolean; `registeredAt`?: string; `lastSeen`?: string; `syncToken`?: string; `policyCount`?: NullableNumber; `decisions`?: NullableNumber; `allowed`?: NullableNumber; `refused`?: NullableNumber; `undischargeable`?: NullableNumber; `lastNotify`?: string; `current`?: boolean; `stale`?: boolean; `notifyProblem`?: NullableString; `listenerCertificate`?: NullableObject102; `proxy`?: NullableXacmlPepProxy; `proxyProblem`?: NullableString; `proxyRoutes`?: (XacmlPepProxyRouteState)[]; @js(#{ `description`:"Where a simple or public route with no resource of its own is sent from (#1760): the proxy's public base URL, else the PEP's HTTPS proxy listener as https://<hostname>:<port>; the route's path follows it." }) `proxyResourceBase`?: { `resource`?: string; `base`?: string; `source`?: "publicBaseUrl" | "listener" }; `signals`?: NullableXacmlPepSignals; `settings`?: NullableXacmlPepSettings; `settingsProblem`?: NullableString; `settingsCurrent`?: boolean; `settingsInUse`?: NullableXacmlPepSettingsInUse; `effectiveNotifyUrl`?: string; `listeners`?: NullableXacmlPepListeners; `listenersProblem`?: NullableString; `listenersInUse`?: NullableXacmlPepListenersInUse; `listenerRows`?: (XacmlPepListenerRow)[]; @js(#{`description`:"The person entry the PEP's certificate resolves to, read as a service account (#1760): a remote PEP's identity is made one, owned by the realm's Admin Write group or its bootstrap administrator, when it joins the REMOTE_PEPS group. Null where no person entry answers to `identity`."}) `identityAccount`?: NullableXacmlPepIdentityAccount; @js(#{`description`:"The application an embedded PEP's entry is bound to (#2025), stsPepApplication; empty when it is bound to none."}) `application`?: string; @js(#{`description`:"What kind of remote PEP registered (#2026): container (the xacml-pep image; every PEP that sends no kind) or embedded (a PEP inside an authentication library)."}) `kind`?: "container" | "embedded"; @js(#{`description`:"The application an embedded PEP registered as embedded in (#2026), which had to be its binding (`application`); empty for a container."}) `registeredApplication`?: string; @js(#{`description`:"An embedded PEP's mode (#2026): central (it asks POST /access/v1/evaluation for every decision) or local (it pulls its application's policies and decides in process); empty for a container."}) `mode`?: "" | "central" | "local"; @js(#{`description`:"The PEP protocol version its package speaks (#2026); null when it sent none."}) `protocolVersion`?: NullableNumber; @js(#{`description`:"An embedded PEP's report on its heartbeat (#2026, D4 of #1206): whether its application's stream can carry pep-policies-changed. none, requested, excluded or down; empty until reported, and for a container."}) `policyEvents`?: "" | "none" | "requested" | "excluded" | "down"; @js(#{`description`:"What the PEP last pulled from GET /xacml/pep/policies (#2027): repository (every enabled policy but those withheld) or bound-application (a local embedded PEP's: its application's own policy, or the realm root, and the reference closure); empty until it pulled."}) `pullScope`?: "" | "repository" | "bound-application"; @js(#{`description`:"The remote PEP cluster this PEP is a member of (#1760), present only on a member: its proxy, settings and listeners are then the cluster's, with its own addresses."}) `cluster`?: string; @js(#{`description`:"A member's own addresses in its cluster (#1760): { publicBaseUrl, notifyUrl, listeners }."}) `clusterMember`?: XacmlPepClusterMemberAddresses | null }
+@hoisted model WithNameDnIdentityEtc25 { `name`?: string; `dn`?: string; `identity`?: string; `certificateSubject`?: string; `thumbprint`?: string; `authenticated`?: boolean; `notifyUrl`?: string; `bias`?: string; `resource`?: string; `description`?: string; `version`?: string; @js(#{`description`:"The hostname the PEP reports on its registration and heartbeat (#1760), a DNS name; empty from a PEP that reports none. The realm's default listener certificate names it."}) `hostname`?: string; `enabled`?: boolean; `registeredAt`?: string; `lastSeen`?: string; `syncToken`?: string; `policyCount`?: NullableNumber; @js(#{`description`:"The policy repository revision the PEP last reported holding (#2352); null when it never reported one, and then it is current by its sync token alone."}) `policyRevision`?: NullableNumber; `decisions`?: NullableNumber; `allowed`?: NullableNumber; `refused`?: NullableNumber; `undischargeable`?: NullableNumber; `lastNotify`?: string; `current`?: boolean; `stale`?: boolean; `notifyProblem`?: NullableString; `listenerCertificate`?: NullableObject102; `proxy`?: NullableXacmlPepProxy; `proxyProblem`?: NullableString; `proxyRoutes`?: (XacmlPepProxyRouteState)[]; @js(#{ `description`:"Where a simple or public route with no resource of its own is sent from (#1760): the proxy's public base URL, else the PEP's HTTPS proxy listener as https://<hostname>:<port>; the route's path follows it." }) `proxyResourceBase`?: { `resource`?: string; `base`?: string; `source`?: "publicBaseUrl" | "listener" }; `signals`?: NullableXacmlPepSignals; `settings`?: NullableXacmlPepSettings; `settingsProblem`?: NullableString; `settingsCurrent`?: boolean; `settingsInUse`?: NullableXacmlPepSettingsInUse; `effectiveNotifyUrl`?: string; `listeners`?: NullableXacmlPepListeners; `listenersProblem`?: NullableString; `listenersInUse`?: NullableXacmlPepListenersInUse; `listenerRows`?: (XacmlPepListenerRow)[]; @js(#{`description`:"The person entry the PEP's certificate resolves to, read as a service account (#1760): a remote PEP's identity is made one, owned by the realm's Admin Write group or its bootstrap administrator, when it joins the REMOTE_PEPS group. Null where no person entry answers to `identity`."}) `identityAccount`?: NullableXacmlPepIdentityAccount; @js(#{`description`:"The application an embedded PEP's entry is bound to (#2025), stsPepApplication; empty when it is bound to none."}) `application`?: string; @js(#{`description`:"What kind of remote PEP registered (#2026): container (the xacml-pep image; every PEP that sends no kind) or embedded (a PEP inside an authentication library)."}) `kind`?: "container" | "embedded"; @js(#{`description`:"The application an embedded PEP registered as embedded in (#2026), which had to be its binding (`application`); empty for a container."}) `registeredApplication`?: string; @js(#{`description`:"An embedded PEP's mode (#2026): central (it asks POST /access/v1/evaluation for every decision) or local (it pulls its application's policies and decides in process); empty for a container."}) `mode`?: "" | "central" | "local"; @js(#{`description`:"The PEP protocol version its package speaks (#2026); null when it sent none."}) `protocolVersion`?: NullableNumber; @js(#{`description`:"An embedded PEP's report on its heartbeat (#2026, D4 of #1206): whether its application's stream can carry pep-policies-changed. none, requested, excluded or down; empty until reported, and for a container."}) `policyEvents`?: "" | "none" | "requested" | "excluded" | "down"; @js(#{`description`:"What the PEP last pulled from GET /xacml/pep/policies (#2027): repository (every enabled policy but those withheld) or bound-application (a local embedded PEP's: its application's own policy, or the realm root, and the reference closure); empty until it pulled."}) `pullScope`?: "" | "repository" | "bound-application"; @js(#{`description`:"The remote PEP cluster this PEP is a member of (#1760), present only on a member: its proxy, settings and listeners are then the cluster's, with its own addresses."}) `cluster`?: string; @js(#{`description`:"A member's own addresses in its cluster (#1760): { publicBaseUrl, notifyUrl, listeners }."}) `clusterMember`?: XacmlPepClusterMemberAddresses | null }
 
 @hoisted model WithSeqOriginAtEtc172 { `seq`?: numeric; `origin`?: NullableString; `at`?: numeric; `category`?: string; `action`?: string; `outcome`?: string; `errorCode`?: NullableString; `actor`?: string; `actorForm`?: string; `mac`?: string; `prev`?: string; `target`?: string; `protocol`?: string; `channel`?: string; `address`?: string; `summary`?: string; @js(#{ `x-free-form`:"What this one kind of event recorded about its own act: several hundred call sites each name their members, and values are trimmed by `detailOf()`.", `description`:"What this one kind of event recorded about its own act: several hundred call sites each name their members, and values are trimmed by `detailOf()`." }) `detail`?: unknown }
 
@@ -2067,7 +2069,7 @@ model XacmlPepListenerTuningFields {
 
 @hoisted model WithDnCnRuleEtc16 { `dn`?: string; `cn`?: string; `rule`?: string; `origin`?: string; `createdAt`?: NullOrStringOrNumeric; `modifiedAt`?: NullOrStringOrNumeric; `operational`?: (string)[]; `memberAttributes`?: (string)[]; `attributes`?: Record<StringOrString>; `members`?: (WithValueAttributeHoldsEtc10)[]; `memberCount`?: numeric; `presentCount`?: numeric; `danglingCount`?: numeric; `claimed`?: (WithDnKindUserKeyEtc10)[]; `owners`?: (WithDnKindNameEtc4)[]; `maxOwners`?: numeric }
 
-@hoisted model WithOauthGrantTypeObservedOauthResponseTypeObservedAppRedirectUriObservedEtc10 { `oauthGrantTypeObserved`?: (WithValueDeclared)[]; `oauthResponseTypeObserved`?: (WithValueDeclared)[]; `appRedirectUriObserved`?: (WithValueDeclared)[]; `oauthScope`?: (WithValueDeclared)[]; `appAuthorizationServer`?: (WithValueDeclared)[]; `samlNameIdFormat`?: (WithValueDeclared)[]; `samlResponseBinding`?: (WithValueDeclared)[]; `samlLastRequest`?: NullableObject66; `samlObservedSigningCertificate`?: NullableObject67; `oauthAllowedTokenResponseTypes`?: WithEnabledEnforcedWaived; `undeclaredClientScopes`?: NullableUndeclaredClientScopes }
+@hoisted model WithOauthGrantTypeObservedOauthResponseTypeObservedAppRedirectUriObservedEtc10 { `oauthGrantTypeObserved`?: (WithValueDeclared)[]; `oauthResponseTypeObserved`?: (WithValueDeclared)[]; `appRedirectUriObserved`?: (WithValueDeclared)[]; `oauthScope`?: (WithValueDeclared)[]; `appAuthorizationServer`?: (WithValueDeclared)[]; `samlNameIdFormat`?: (WithValueDeclared)[]; `samlResponseBinding`?: (WithValueDeclared)[]; `samlLastRequest`?: NullableObject66; `samlObservedSigningCertificate`?: NullableObject67; `oauthAllowedTokenResponseTypes`?: WithEnabledEnforcedWaived; `undeclaredClientScopes`?: NullableUndeclaredClientScopes; `emptyResponseModes`?: NullableEmptyResponseModes }
 
 @hoisted model WithIdStateAuthorizationServerEtc16 { `id`?: string; `state`?: string; `authorizationServer`?: NullableString; `grantEndpoint`?: NullableString; `client`?: NullableString; `proof`?: NullableString; `resourceOwner`?: NullableString; `decision`?: NullableString; `interaction`?: NullableObject100; `tokens`?: integer; `derivedFrom`?: NullableString; `createdAt`?: NullOrStringOrNumeric; `updatedAt`?: NullOrStringOrNumeric; `finalization`?: NullableObject101; `grantExpiresAt`?: NullOrStringOrNumeric; `history`?: (WithAtStateNote)[] }
 
@@ -2440,7 +2442,8 @@ model XacmlPepListenerTuningFields {
   @js(#{`description`:"When it expires, ISO 8601; empty for never."}) `expiresAt`: string;
   @js(#{`description`:"When it was registered, ISO 8601."}) `registeredAt`: string;
   @js(#{`description`:"Where: `portal` or `api`."}) `registeredVia`: string;
-  @js(#{`description`:"The public key, ASCII-armored."}) `armored`: string
+  @js(#{`description`:"The public key, ASCII-armored."}) `armored`: string;
+  @js(#{`description`:"Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it."}) `aead`: boolean
 }
 
 @js(#{`description`:"The person's outstanding registration challenge (#1955): the text to sign with `gpg --clearsign`."}) @hoisted model OpenPgpChallengeView {
@@ -2461,6 +2464,100 @@ model XacmlPepListenerTuningFields {
   @js(#{`description`:"`none`, `openpgp` or `smime`."}) `choice`: string;
   @js(#{`description`:"Whether the registered OpenPGP key has an encryption key valid now."}) `openpgpUsable`: boolean;
   @js(#{`description`:"Whether the person's userSMIMECertificate holds a certificate that can receive now."}) `smimeUsable`: boolean;
-  @js(#{`description`:"That certificate's subject and serial, or null."}) `smimeCertificate`: { `subject`: string; `serial`: string } | null;
+  @js(#{`description`:"That certificate's subject and serial, or null. `pem` is the certificate the portal's download saves."}) `smimeCertificate`: { `subject`: string; `serial`: string; `pem`?: string } | null;
   @js(#{`description`:"Why no S/MIME certificate on the entry can receive, in English; empty otherwise."}) `smimeProblem`: string
 }
+
+// THE CERTIFICATE DETAILS VIEW (#2302): moved here from management.tsp so
+// the account API's own-certificate details answer and the management API's
+// certificates answer share one definition.
+@component model `WithFingerprintPemSummary` {
+    `fingerprint`?: string;
+    `pem`?: string;
+    `summary`?: `WithSubjectIssuerSerialHex`;
+    `fingerprints`?: {`sha1`?: string; `sha256`?: string};
+    `fields`?: `WithTbsCertificateSignatureAlgorithmSignatureAlgorithmsAgree`
+  }
+
+@component model `WithTbsCertificateSignatureAlgorithmSignatureAlgorithmsAgree` {
+    `tbsCertificate`?: `WithVersionValueEncoded2`;
+    `signatureAlgorithm`?: WithOidNameParameters;
+    `signatureAlgorithmsAgree`?: boolean;
+    `signatureValue`?: {`octets`?: integer; `hex`?: string}
+  }
+
+@component model `WithVersionValueEncoded2` {
+    `version`?: {`value`?: integer; `encoded`?: integer};
+    `serialNumber`?: {`hex`?: string; `decimal`?: string; `octets`?: numeric};
+    `signature`?: WithOidNameParameters;
+    `issuer`?: `WithTextAttributesOid`;
+    `validity`?: `WithNotBeforeNotAfterAdditionalProperties`;
+    `subject`?: `WithTextAttributesOid`;
+    `subjectPublicKeyInfo`?: `WithAlgorithmDescriptionKey`;
+    `issuerUniqueID`?: NullableString;
+    `subjectUniqueID`?: NullableString;
+    `extensions`?: `WithVersionValueEncoded`
+  }
+
+@component model `WithVersionValueEncoded` is (`WithOidNameLabel`)[];
+
+@component model `WithOidNameLabel` {
+    `oid`?: string;
+    `name`?: string;
+    `label`?: string;
+    `critical`?: boolean;
+    `value`?: `X`;
+    `text`?: NullableString;
+    `parseError`?: NullableString
+  }
+
+@component model `WithAlgorithmDescriptionKey` {
+    `algorithm`?: WithOidNameParameters;
+    `description`?: string;
+    `key`?: SharedModel354_key_h1826;
+    `publicKeyOctets`?: integer;
+    `publicKeyHex`?: string;
+    `spkiSha256`?: string
+  }
+
+@component model `WithTextAttributesOid` {
+    `text`?: string;
+    `attributes`?: ({`oid`?: string; `short`?: string; `label`?: string; `value`?: string})[]
+  }
+
+@component model `WithNotBeforeNotAfterAdditionalProperties` {
+    `notBefore`?: WithIsoType;
+    `notAfter`?: WithIsoType
+  }
+
+@component model `WithSubjectIssuerSerialHex` {
+    `subject`?: string;
+    `issuer`?: string;
+    `serialHex`?: string;
+    `notBefore`?: string;
+    `notAfter`?: string;
+    `expired`?: boolean;
+    `notYetValid`?: boolean;
+    `daysRemaining`?: integer;
+    `publicKey`?: string;
+    `signatureAlgorithm`?: string;
+    `selfIssued`?: boolean;
+    `ca`?: boolean;
+    `extensionCount`?: integer
+  }
+
+@js(#{
+    `additionalProperties`:false,
+    `properties`:#{
+      `type`:#{`type`:"string"},
+      `modulusBits`:#{`type`:"integer"},
+      `publicExponent`:#{`type`:"string"},
+      `namedCurve`:#{`type`:"string"}
+    },
+    `$types`:#["object","null"]
+  }) @hoisted model SharedModel354_key_h1826 {}
+
+@js(#{
+    `x-free-form`:"An X.509 extension's decoded value, on a certificate that may be anybody's: its shape is that extension's ASN.1 module's.",
+    `description`:"An X.509 extension's decoded value, on a certificate that may be anybody's: its shape is that extension's ASN.1 module's."
+  }) @component model `X` {}

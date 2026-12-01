@@ -24,10 +24,10 @@ its vendor and serial number. The record holds:
 **Moving a token's credentials to post-quantum algorithms** is a
 [post-login activity](post-login-activities.md): the passkeys
 (`pqc-passkey-migration`), and the mail-encryption key (an OpenPGP key or an
-S/MIME certificate, `pqc-mail-encryption`). An OpenPGP card cannot hold an
-RFC 9980 key yet, so the post-quantum OpenPGP key is kept in software and is
-not recorded on a token here; the card's own key keeps working for signing
-elsewhere.
+S/MIME certificate, `pqc-mail-encryption`). Recording that an OpenPGP
+signature was made on a card has no draft, so a key that activity
+registers is not marked hardware-bound and is not recorded on a token
+here; the card's own key keeps working for signing elsewhere.
 
 The register is a sibling of the [device register](devices.md), not part of
 it. A device there is the computer or phone a person signs in *from*, and a
@@ -144,8 +144,9 @@ under that serial.
   [PKI](pki.md#openssh-user-certificates)). The page draws from
   `GET /account-api/tokens-and-keys` and asks `GET /account-api/mfa`,
   `GET /account-api/openpgp` and `GET /account-api/ssh/certificates` for
-  the other tabs. `/portal/tokens` opens the Hardware tokens tab, and
-  `/portal/openpgp` opens the OpenPGP and S/MIME tab.
+  the other tabs. The hardware-token table and the SSH user certificate
+  table are twenty to a page. `/portal/tokens` opens the Hardware tokens
+  tab, and `/portal/openpgp` opens the OpenPGP and S/MIME tab.
 - **Administrators** see the realm's tokens under **Directory → Hardware
   tokens** (`/admin/hardware-tokens`). The list can be filtered by status
   and searched by serial or by person. Where the store is read on demand,
@@ -386,7 +387,7 @@ evidence": the client sent it, so it meant it.
 | Check | Refused with |
 |---|---|
 | The request carries a readable attestation: one slot attestation certificate and the f9 certificate (and any intermediate after it) | `STS-PIV-0004` |
-| The attested public key is the request's key | `STS-PIV-0005` |
+| The slot certificate's SubjectPublicKeyInfo is the request's, compared byte for byte. A post-quantum key (ML-DSA, SLH-DSA), which the runtime cannot construct, is compared the same way. A request key this service cannot read is refused too | `STS-PIV-0005` |
 | The slot certificate chains to one of the realm's **PIV attestation anchors** through the f9 certificate: the slot certificate's issuer is the f9 certificate's subject, and the f9 certificate chains to the anchor. The check goes through the validation door (use case `piv-attestation`, see [PKI use cases](pki-use-cases.md)). By default the anchors are Yubico's two published roots, shipped with the service and pinned by their SHA-256: *Yubico PIV Root CA Serial 263751*, and *Yubico Attestation Root 1* for firmware 5.7.4 and later, with Yubico's PIV intermediates. Setting `piv.attestationAnchors` replaces the roots | `STS-PIV-0006` |
 | The slot certificate names the key's serial number (extension `.3.7`) | `STS-PIV-0007` |
 | Its subject names a slot ("YubiKey PIV Attestation 9a"), for a PIV profile and for a profile that signs in | `STS-PIV-0036` |

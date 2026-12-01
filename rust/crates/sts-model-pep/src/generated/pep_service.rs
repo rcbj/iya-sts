@@ -207,6 +207,10 @@ pub mod components {
         /// The policy set's sync token; empty before any pull.
         #[serde(rename = "syncToken")]
         pub sync_token: String,
+        /// The policy repository's revision of that set (#2360); null before any
+        /// pull and from a service that sends no revisions.
+        #[serde(rename = "policyRevision")]
+        pub policy_revision: Option<i64>,
         pub note: String,
     }
 
@@ -322,6 +326,17 @@ pub mod components {
         pub loaded: bool,
         #[serde(rename = "syncToken")]
         pub sync_token: String,
+        /// The policy repository's revision of the set held (#2360): the one it was
+        /// installed at, or a higher one a 304's Policy-Revision named since for
+        /// the same token. It never goes down: a set at a lower revision is not
+        /// installed. Null before a pull and from a service that sends no
+        /// revisions. Reported on every heartbeat as policyRevision.
+        pub revision: Option<i64>,
+        /// Policy sets the PDP answered that were not installed because they were
+        /// older than the set held (#2360, STS-XPEP-0141): a lower revision, or a
+        /// policy at a lower revision than the copy held.
+        #[serde(rename = "olderSetsRefused")]
+        pub older_sets_refused: i64,
         /// The root policy's id, "(unnamed)" when it has none; null when none is
         /// held.
         pub root: Option<String>,

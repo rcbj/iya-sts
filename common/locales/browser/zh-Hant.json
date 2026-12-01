@@ -26,5 +26,17 @@
   "copyFailed": "複製失敗",
   "copyFailed.hint": "此瀏覽器無法複製該文字。請選取文字並自行複製。",
   "stateRestored": "您已重新登入。此頁面上的選擇已還原，且未傳送任何內容：請再次進行變更以傳送。",
-  "stateOtherPerson": "登入的是另一個人，因此此頁面上的選擇未還原。"
+  "stateOtherPerson": "登入的是另一個人，因此此頁面上的選擇未還原。",
+  "leaving.title": "您即將離開本服務",
+  "leaving.text": "此連結指向本服務無法控制的網站。繼續之前請核對網址。",
+  "leaving.address": "網址",
+  "leaving.newTab": "它將在新分頁中開啟。",
+  "leaving.continue": "繼續",
+  "leaving.cancel": "取消",
+  "mask.show": "顯示",
+  "mask.hide": "隱藏",
+  "mask.showLabel": "顯示 {name} 的值",
+  "mask.hideLabel": "隱藏 {name} 的值",
+  "mask.masked": "已隱藏。按「顯示」查看。",
+  "mask.refused": "無法顯示該值：顯示操作未被記錄。"
 }

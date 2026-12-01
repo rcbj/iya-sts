@@ -1442,6 +1442,10 @@ class ProtocolStack {
     // job every process registers here for the same reason, whose owner is
     // a leaf `server.js` loads before the stack.
     require('./process_memory').ensureReportJob(jobScheduler);
+    // AND KEY RESIDENCY (ASVS 11.7.2): `keys.memory-residency`, per process
+    // for the same reason — each process drops its own idle data keys and
+    // looks at its own secure heap.
+    require('./memory_protection').ensureJob(jobScheduler);
     // AND THE SPIFFE TARGET RECONCILE (#323): `spiffe.target-reconcile`, a
     // cluster job every process registers here for the same reason. It is
     // off outside an ECS task. The front process also reconciles once it
@@ -1529,6 +1533,19 @@ class ProtocolStack {
     // load, before the minted rows are restored.
     this.build('common/credential_expiry', require('./credential_expiry'),
                'CredentialExpiry');
+    // 18j-vi-e. RETENTION (ASVS 5.0.0 14.2.7): identity-verification
+    // evidence expires, and dormant and disabled accounts are flagged. Two
+    // libraries that register their scheduler jobs and their entry-observer
+    // watchers when built, and no route — 18j-vi-d's placement and reason.
+    // Each reaches the directory (and the console's actions, the audit log)
+    // LAZILY, at run time; their stores are declared at load, before the
+    // minted rows are restored. `identity_assurance.ts` and
+    // `admin_stats.js` find them in `require.cache`, so nothing requires
+    // them earlier.
+    this.build('common/ida_evidence_retention',
+               require('./ida_evidence_retention'), 'IdaEvidenceRetention');
+    this.build('common/account_review', require('./account_review'),
+               'AccountReview');
     // 18j-vii. AUDIT EXPORT (#641): a library that registers its per-process
     // job when built, and no route. Here, with the scheduler in hand, and
     // before the management API spreads its operations. Requiring
@@ -2069,6 +2086,26 @@ class ProtocolStack {
     this.build('oauth-oidc/oauth_grant_signals',
                require('../oauth-oidc/oauth_grant_signals'),
                'OAuthGrantSignals');
+    // 23b-vi-b. AN AUTHORIZATION TAKEN AWAY REVOKES THE TOKENS CARRYING IT
+    // (ASVS 5.0.0 8.3.2): a library with no route and nothing to fill; its
+    // wire step registers ONE cluster job, `oauth2.authorization-revocation`
+    // (the scheduler is in hand since 18i), which drains a large change's
+    // pending subjects. The directory (21) and the application registry call
+    // it lazily at a write, and none writes a role or a permission while the
+    // stack loads, so this place is for a reader: beside the grant signals
+    // its revocations feed.
+    this.build('oauth-oidc/authorization_revocation',
+               require('../oauth-oidc/authorization_revocation'),
+               'AuthorizationRevocation');
+    // 23b-vi-c. A POLICY OR AN ATTRIBUTE THAT NARROWS WHAT IS GRANTED
+    // RE-DECIDES THE LIVE TOKENS IT GOVERNS (ASVS 5.0.0 8.3.2, #2321): a
+    // library with no route, no slot and no job of its own — it hands its
+    // work to the job above. The directory (21) and the doors call it
+    // lazily, and nothing writes a policy that narrows while the stack
+    // loads, so this place is for a reader: beside the revocation it feeds.
+    this.build('oauth-oidc/token_redecision',
+               require('../oauth-oidc/token_redecision'),
+               'TokenRedecision');
     // 23b-vii. A SESSION HELD AWAY FROM ITS PERSON'S HOME (#98): a library,
     // loaded by `app.js` for its middleware long before this line, whose
     // install() registers its operations on the inter-cell channel and no
@@ -2446,6 +2483,12 @@ class ProtocolStack {
     this.register(app, require('../sts_metadata'), 'sts_metadata');
     // After every route, or a later route would not reach it (#1353).
     require('./response_models').answerExceptions(app);
+    // TRACE, and a method the matched route does not implement (ASVS 5.0.0
+    // 4.1.4). LAST, so a handler that already answered — PAR, EST, SCEP and
+    // ACME each send their own 405 — is not replaced, and a path no route
+    // matches still falls through to Express's 404. A JSON body here would
+    // be a 405 no published model declares, rewritten as 500.
+    require('./method_refusal').install(app);
     // NO `build()` OF THIS FILE (2026-09-17, #36 follow-up). There was one
     // here — R2's build list was recorded from the order modules FINISHED
     // loading, and this file finishes last — and it was the one line in the

@@ -952,7 +952,7 @@ op `getCatalogSource`(@js(#{`maxLength`:64}) `parameters/0/schema`: string,
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `429`:#{
-        `description`:"too_many_jobs, or too_many_requests: this caller's budget of expensive acts (report.actsPerSubject in report.actWindowS) is spent. Retry-After says when to try again (#2167).",
+        `description`:"too_many_jobs; quota_exceeded: this person's finished results, with their jobs queued and running, already reach report.artifactsPerPerson or report.artifactBytesPerPerson (#2321); or too_many_requests: this caller's budget of expensive acts (report.actsPerSubject in report.actWindowS) is spent. Retry-After says when to try again (#2167).",
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `default`:#{
@@ -1306,7 +1306,7 @@ op `shareDefinition`(@js(#{`maxLength`:64}) `parameters/0/schema`: string,
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `429`:#{
-        `description`:"too_many_jobs, or too_many_requests: this caller's budget of expensive acts (report.actsPerSubject in report.actWindowS) is spent. Retry-After says when to try again (#2167).",
+        `description`:"too_many_jobs; quota_exceeded: this person's finished results, with their jobs queued and running, already reach report.artifactsPerPerson or report.artifactBytesPerPerson (#2321); or too_many_requests: this caller's budget of expensive acts (report.actsPerSubject in report.actWindowS) is spent. Retry-After says when to try again (#2167).",
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `default`:#{
@@ -1428,7 +1428,7 @@ op `getJobs`(@js(#{`minimum`:1}) `parameters/0/schema`: integer,
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `429`:#{
-        `description`:"too_many_jobs, or too_many_requests: this caller's budget of expensive acts (report.actsPerSubject in report.actWindowS) is spent. Retry-After says when to try again (#2167).",
+        `description`:"too_many_jobs; quota_exceeded: this person's finished results, with their jobs queued and running, already reach report.artifactsPerPerson or report.artifactBytesPerPerson (#2321); or too_many_requests: this caller's budget of expensive acts (report.actsPerSubject in report.actWindowS) is spent. Retry-After says when to try again (#2167).",
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `default`:#{

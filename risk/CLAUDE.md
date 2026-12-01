@@ -15,6 +15,7 @@ what is not here yet.
 | `risk_terms.ts` | **Whose data, on what terms, and who accepted them**: the provider table, each provider's credit as its licence asks (`attributionOf()`), and the recorded acceptance without which no provider's data is imported. |
 | `risk_install.ts` | **The install-time loader**: an operator's CLI, not part of the running service, that pulls each dataset into the database under the provider terms the operator accepts by name. |
 | `risk_upload.ts` | **A dataset file uploaded** (#215): the console's multipart form and `POST /admin-api/risk/upload`, streamed to `risk.uploadDirectory`, hashed on the way, handed to `importVersion()` by path; the per-process `risk.upload-cleanup` job. The directory, the reserve and the free-space reading are `common/staging_directory.ts`'s since #1045, because report jobs are built in the same directory (`report/CLAUDE.md`). |
+| `risk_upload_quota.ts` | **The uploads in progress per person and per realm** (ASVS 5.0.0 5.2.4, #2321): a lease taken before an upload's file is opened and given back when `risk_upload.ts` forgets the file. On a shared store a spend against `cluster_counters.js`' budget (`sts_cluster_budgets`, scope `risk.upload-in-progress`, one row per person and one per realm); this process's memory otherwise. No slot. |
 | `risk_expand.ts` | **The one expansion path** (#215): gzip and zip told apart by content and expanded as `importVersion()` reads them — an upload, the dataset directory and the loader alike — with the decompression-bomb and one-entry refusals. A utility class of static methods; no slot. |
 
 `admin-ui/risk_admin.ts` is Monitoring → Risk; `/admin-api/risk`,
@@ -315,7 +316,9 @@ header has the six rules; what they cost to get right:
   1f 8b, zip by `PK\x03\x04`, plain otherwise, streamed into
   `importVersion()`'s line reader — so the disk an upload needs is its own
   size. A zip holds one data entry (directories and `__MACOSX/` aside) or is
-  refused as ambiguous (STS-RISK-0033). The expanded bytes are counted and
+  refused as ambiguous (STS-RISK-0033). A symbolic link is refused the same
+  way even when it is that one entry: its stored bytes are the link text.
+  The expanded bytes are counted and
   refused at `min(risk.expandedMaxBytes, max(16 MiB, risk.expansionMaxRatio
   × stored))` (STS-RISK-0032); a zip entry's declared size is held to the
   same before it is read. A corrupt stream is STS-RISK-0034. The dataset
@@ -334,6 +337,27 @@ header has the six rules; what they cost to get right:
   process holds, removes its own unheld ones and another process's untouched
   for the same time (STS-RISK-0036), and never a file whose name is not an
   upload's. In the cluster stack each node has its own upload volume.
+* **A PERSON'S AND A REALM'S UPLOADS IN PROGRESS ARE BOUNDED (#2321, ASVS
+  5.0.0 5.2.4)**: `risk.uploadsInProgressPer{Person,Realm}` and
+  `risk.uploadBytesInProgressPer{Person,Realm}` (2 / 4 GiB, 4 / 8 GiB).
+  `RiskUpload.admit()` takes the lease after the fields pass (so a forged
+  form spends nothing) and before the file is opened; every path that lets
+  go of a file goes through `forget()`, which gives it back. Counted where
+  every node agrees: one conditional upsert per row on
+  `sts_cluster_budgets` (period 0), the person's spend refunded when the
+  realm's is refused; this process's memory where no store is shared (one
+  process, dispatch being refused there). A store that cannot be asked
+  refuses, STS-RISK-0060. **A dead process's lease ends with its periods
+  (#2373's review)**: the row's expiry, moved forward by every renewal
+  (GREATEST), kept a busy realm's row alive for ever, dead leases and all.
+  Time is cut into periods of `risk.importStallMinutes`; each key is two
+  rows, one per parity of the period (`<key>#0`, `<key>#1`), and the budget
+  starts a row again when a newer period is spent into it. A lease is spent
+  into the current period and the next, at admission (both held to the
+  limits) and at each renewal (no limit), and refunded in each period it
+  was spent into (a row moved past it refunds nothing). So a dead lease
+  leaves the count within two periods however busy the row, and a live one
+  is always in the current period's row. `tests/user_upload_quotas.js` B11.
 * **NODE'S 300 s `requestTimeout` BOUNDS AN UPLOAD**, which the docs say:
   a very large file over a slow link goes through the loader or the
   directory. The cluster stack's balancer is L4 and needs nothing
@@ -643,7 +667,15 @@ decisions of 2026-09-26:**
   not an `if`**: the PEP only supplies `risk-held` and reads the obligation.
   It is the one place a step-up the person cannot answer is not a refusal,
   and it is rcbj's call that a bricked cluster is worse than an alarmed
-  permit. `operator-deny` went from ×50 to ×20 the same day.
+  permit. **ASVS 5.0.0 8.4.2 made it switchable, off by default (rcbj:
+  "build it, but leave off by default")**: `risk.refuseProtectedHighWith-
+  outStepUp` puts `refuse-protected-high` in the `urn:sts:xacml:risk-policy`
+  bag the issuance PEP sends with the risk facts, and the template's
+  `risk-protected-refuse` Deny (a protected application, HIGH, nothing
+  held) overrides the alarm's Permit; its obligation's action is
+  `refuse-unanswerable`, a refusal an older PEP reads as `refuse`, which
+  this one records as STS-RISK-0058. MEDIUM keeps the alarm. A realm's own
+  `role-issuance` document must be rebuilt to carry the rule. `operator-deny` went from ×50 to ×20 the same day.
 
 **Two more found on rcbj's stack the same day.** (1) The six second-factor
 finishers in `authn.ts` handed `startSession()` no application, so after a
@@ -842,6 +874,18 @@ new kind, which a level change would not see.
   plus `unusual` for MEDIUM or above with none of those
   (`alertKindsOf()`). They ride on the assessment as `alerts`, enumerable,
   because the answer may cross `pendingMfa`; `amend()` recomputes them.
+- **A NEW COUNTRY AND A TOR EXIT IGNORE THE LINE** (ASVS 5.0.0 6.3.5,
+  rcbj 2026-11-30: "send an alert for new countries or a new Tor exit").
+  `anyLevelKindsOf()` names them from the same facts — `new-country`, and
+  `anonymiser` only for the `tor-exit` signal, never the reputation or deny
+  lists — as `alertsAnyLevel` beside `alerts`. Below the line `signedIn()`
+  tells those alone, LOW and UNSCORED included; at or above it, every kind.
+  An assessment carrying no `alertsAnyLevel` (a step persisted before it
+  existed) is told as it was. "New" for a Tor exit is the outbox's window,
+  as for every kind: no second detector and no store of its own.
+- **A REFUSED SECOND FACTOR** is not this directory's: `authn.ts`'s
+  `noteSecondFactorRefused()` asks `mail_uses.ts`'s `secondFactorRefused()`
+  (`authn/CLAUDE.md`).
 - **WHEN IT SUCCEEDED** is two places, one per kind of door: `settle()` when
   the session's start hands the assessment and the username in (a door
   that assessed before the session), and the end of `assessNow()` when the
@@ -1337,6 +1381,11 @@ hit the same trap through `request_pool.js` in P0.
   (`local: true`) — the same over HTTP in every mode: a `.gz` through the
   API and a `.zip` through the console with a real session and token, a
   realm's upload, and the refusals.
+* `tests/user_upload_quotas.js` (#2321) — the upload quota on this process's
+  ledger, two quotas over one budget double as two processes (admitted in
+  one, refused in the other, freed by a release in either, a dead process
+  freed at expiry and a renewed lease kept), a store that cannot be asked,
+  and the upload refused at the quota and released when its import ends.
 * `tests/protocol/sts_admin_risk.js` (`local: true`) — over HTTP in every mode,
   so the postgres driver's SQL answers in `single-node` and `cluster`, and in
   `cluster` a version activated on one node is answered by both.

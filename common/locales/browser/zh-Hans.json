@@ -26,5 +26,17 @@
   "copyFailed": "复制失败",
   "copyFailed.hint": "此浏览器无法复制该文本。请选中文本并自行复制。",
   "stateRestored": "您已重新登录。此页面上的选择已恢复，且未发送任何内容：请再次进行更改以发送。",
-  "stateOtherPerson": "登录的是另一个人，因此此页面上的选择未恢复。"
+  "stateOtherPerson": "登录的是另一个人，因此此页面上的选择未恢复。",
+  "leaving.title": "您即将离开本服务",
+  "leaving.text": "此链接指向本服务无法控制的站点。继续之前请核对地址。",
+  "leaving.address": "地址",
+  "leaving.newTab": "它将在新标签页中打开。",
+  "leaving.continue": "继续",
+  "leaving.cancel": "取消",
+  "mask.show": "显示",
+  "mask.hide": "隐藏",
+  "mask.showLabel": "显示 {name} 的值",
+  "mask.hideLabel": "隐藏 {name} 的值",
+  "mask.masked": "已隐藏。按“显示”查看。",
+  "mask.refused": "无法显示该值：显示操作未被记录。"
 }

@@ -51,6 +51,10 @@ model XacmlPep {
   @fromAttr(#{attr: "xacmlPepPolicyCount"})
   `policyCount`?: integer;
 
+  // #2352: the repository revision the PEP reports holding.
+  @fromAttr(#{attr: "xacmlPepPolicyRevision"})
+  `policyRevision`?: integer;
+
   @fromAttr(#{attr: "xacmlPepDecisions"})
   `decisions`?: integer;
 
@@ -370,6 +374,9 @@ model AttributePolicy {
 
   @fromAttr(#{attr: "stsAttributePortalEditable"})
   `portalEditable`?: boolean;
+
+  @fromAttr(#{attr: "stsAttributeMasked"})
+  `masked`?: boolean;
 
   @fromAttr(#{attr: "stsAttributePolicyPrecedence"})
   `policyPrecedence`?: integer;

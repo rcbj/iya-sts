@@ -50,6 +50,12 @@
 //      filter, a few hundred bytes), and the bound exists so that a value a
 //      partner or a caller supplied cannot make one arbitrarily large.
 //
+// TWO DIALERS JOINED LATE (#2321, ASVS 5.0.0 13.2.6): a registered RFC 9101
+// `request_uri` (`oauth-oidc/request_object.ts`), whose overall deadline is
+// its own `oauth2.requestUriTimeoutMs` (`deadlineSetting`), and the RFC 9728
+// import (`oauth-oidc/protected_resource_metadata.ts`). Until then both kept
+// only an inactivity timeout and node's global agent.
+//
 // THE DEFAULTS CHANGE NOTHING A NORMAL CALL DOES: 64 connections to one
 // partner and 1024 in all are far above what one process opens (a sign-in
 // opens one or two), two minutes is eight times the longest inactivity
@@ -84,6 +90,11 @@ interface GuardOptions {
   // A deadline other than the setting, or 0 for none (a stream bounded by
   // its own byte and event caps).
   deadlineMs?: number;
+  // The setting a `deadlineMs` of the caller's own comes from, named in the
+  // log line and the `why` instead of `federation.outboundDeadlineMs`
+  // (#2321: a registered request_uri's deadline is
+  // `oauth2.requestUriTimeoutMs`).
+  deadlineSetting?: string;
   // Over TLS, the connect timeout runs to the end of the handshake.
   secure?: boolean;
   // Where the call goes, for the log line.
@@ -398,10 +409,12 @@ class OutboundLimits {
     const total = o.deadlineMs === 0 ? 0
       : (Number(o.deadlineMs) > 0 ? Number(o.deadlineMs)
         : OutboundLimits.deadlineMs(o.timeoutMs));
+    const deadlineSetting = Number(o.deadlineMs) > 0 && o.deadlineSetting
+      ? String(o.deadlineSetting) : 'federation.outboundDeadlineMs';
     if (total > 0) {
       deadline = setTimeout(function () {
         expire('STS-HTTP-0033', 'did not finish within its overall deadline ' +
-               'of ' + total + 'ms (federation.outboundDeadlineMs)');
+               'of ' + total + 'ms (' + deadlineSetting + ')');
       }, total);
       if (deadline && typeof deadline.unref === 'function') {
         deadline.unref();

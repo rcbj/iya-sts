@@ -34,9 +34,16 @@
 //      (STS-RISK-0033). Directories are not data, and neither is macOS's
 //      `__MACOSX/` resource-fork tree, which Finder's *Compress* adds to
 //      every archive it makes — refusing those would refuse most archives an
-//      operator on a Mac could make. An encrypted entry, or one compressed
-//      with anything but stored or deflate, is refused too: yauzl reads
-//      neither, and a refusal that names the reason beats a garbled line.
+//      operator on a Mac could make. A symbolic link is refused even when
+//      it is that one entry: the Unix file type lives in the high 16 bits
+//      of the central-directory external attributes (PKWARE APPNOTE 4.4.2,
+//      S_IFLNK), the entry's bytes are the link text, and the host is not
+//      consulted. A link beside a real file is already the "not exactly
+//      one" refusal; skipping the link the way a directory is skipped
+//      would hide it and accept the neighbour. An encrypted entry, or one
+//      compressed with anything but stored or deflate, is refused too:
+//      yauzl reads neither, and a refusal that names the reason beats a
+//      garbled line.
 //   4. **A DECOMPRESSION BOMB IS REFUSED WHILE IT IS STILL SMALL**
 //      (STS-RISK-0032). The expanded bytes are counted as they are produced
 //      and stop at the ALLOWANCE: `risk.expansionMaxRatio` times the file's
@@ -293,6 +300,18 @@ class RiskExpand {
     return opened;
   }
 
+  // Unix S_IFLNK in the high 16 bits (APPNOTE 4.4.2). A DOS archive leaves
+  // those bits zero. Checked before the entry is opened, so the link text
+  // is never read as a dataset.
+  private static symlinkEntry(entry: Json): boolean {
+    log.debug("Entering RiskExpand.symlinkEntry().");
+    const mode = (Number(entry && entry.externalFileAttributes) >>> 16) &
+      0o170000;
+    const link = mode === 0o120000;
+    log.debug("Leaving RiskExpand.symlinkEntry(). " + link);
+    return link;
+  }
+
   // Rule 3: the one data entry of a zip, streamed.
   private static openZip(file: string, stored: number,
                          limits: ExpandLimits): Promise<Opened> {
@@ -346,6 +365,12 @@ class RiskExpand {
             return;
           }
           const entry = data[0];
+          if (RiskExpand.symlinkEntry(entry)) {
+            refuse('the zip entry ' + entry.fileName + ' is a symbolic ' +
+                   'link, and a dataset is a file. A link is not read.',
+                   'STS-RISK-0033');
+            return;
+          }
           if (entry.isEncrypted && entry.isEncrypted()) {
             refuse('the zip entry ' + entry.fileName + ' is encrypted, ' +
                    'and an encrypted entry cannot be read here.',

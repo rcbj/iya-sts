@@ -212,6 +212,17 @@ A store written before #391 (each value under a subkey of the KEK, with no
 data keys) is not read by this build; recreate it. The service refuses to
 start on one (`STS-KEYS-0095`) rather than generate new keys over it.
 
+### Keys in memory
+
+The key-encryption key and every data key are held in memory as node
+`KeyObject`s, never as the text they were read from. A data key unused for
+`keys.dataKeyIdleS` (300 seconds by default) is dropped and unwrapped again
+at its next use; one wrapped by a key management service or an HSM stays,
+because unwrapping it again is a network call. The key-encryption key itself
+stays for the life of the process unless it is in a key management service or
+an HSM. [Keys in memory](key-management.md#keys-in-memory) has the rest: the
+secure heap, core dumps, and what none of this protects against.
+
 ### The key-encryption key in a key management service
 
 Set `keys.kekProvider` to a KMS key and the key-encryption key never leaves
@@ -239,6 +250,16 @@ managed identity):
   `roles/cloudkms.viewer` on the key. The service reads the key at start, and
   the encrypter role alone cannot.
 * **Azure**: the *Key Vault Crypto User* role on the key.
+
+To let the service **rotate** the key as well (*Rotating the key-encryption
+key*, below), grant these too, on the same key and nothing wider:
+
+| Provider | What a rotation calls | Grant |
+|---|---|---|
+| Vault Transit | `POST <mount>/keys/<name>/rotate`, then `GET <mount>/keys/<name>` | `update` on `<mount>/keys/<name>/rotate`. Never `<mount>/keys/<name>/config`, which can retire versions or make the key exportable or deletable |
+| AWS KMS | `RotateKeyOnDemand`, sent to the primary key's region for a multi-region replica | `kms:RotateKeyOnDemand` on the key. For a multi-region key, on the primary, which KMS rotates while the replicas follow; a node in a replica's region sends the call there |
+| Cloud KMS | `createCryptoKeyVersion`, then `updateCryptoKeyPrimaryVersion` | `cloudkms.cryptoKeyVersions.create` and `cloudkms.cryptoKeys.update`, in a custom role bound on the key. No predefined role is narrower than `roles/cloudkms.admin`, which can also destroy versions |
+| Azure Key Vault | `rotateKey` | the data action `Microsoft.KeyVault/vaults/keys/rotate/action`, in a custom role assigned on the key. *Key Vault Crypto User* does not carry it; *Crypto Officer* does, with delete and purge |
 
 > **Azure RSA keys.** RSA-OAEP takes no associated data, so for an RSA key the
 > service wraps each data key with a SHA-256 digest of its binding to its
@@ -322,6 +343,86 @@ runs daily. Run it now with **Count now** or
 so the page shows the last count and when it was taken; a key not yet counted
 shows `—`. Only the PostgreSQL store can count.
 
+### Encryptions per data key
+
+AES-256-GCM with a random 96-bit IV is safe for at most 2^32 encryptions
+under one key (NIST SP 800-38D, section 8.3). The service counts every
+encryption under each AES-GCM data key and rotates the key before that
+bound, as well as by age.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `keys.dataKeyMaxEncryptions` | 2147483648 (2^31) | The most encryptions one AES-GCM data key may make. At most 2^32 less 2^24 (room for the advance below); there is no unlimited value. |
+| `keys.dataKeyEncryptionBlock` | 16384 | How many encryptions a process reserves at a time. Never more than a sixty-fourth of the bound. |
+
+1. **The count is shared.** A process reserves a block of encryptions in
+   the key's row of the key table, under the row's lock, and seals only
+   inside the blocks it holds. Every process and every node counts against
+   the same total. A process asks for its next block when half of its block
+   is left, so sealing rarely waits.
+2. **The key is rotated at three quarters of the bound.** The process that
+   reserves past that mark queues the scheduler job
+   `keys.data-key-usage-rotate`, which also runs every hour. The rotation is
+   the same as any other: the new key is published, used
+   `keys.dataKeyActivationLeadSeconds` later, and the re-encryption job moves
+   what the old key sealed. This happens even when `keys.dataKeyRotationDays`
+   is 0.
+3. **Past what is reserved, a seal is refused.** A value is never sealed
+   beyond what a process has reserved, apart from a small **advance** while
+   its next reservation is on its way, so that the first value a process
+   seals under a key does not fail:
+   * **Its size:** at most 64 encryptions per key per process, or a
+     sixty-fourth of `keys.dataKeyMaxEncryptions` if that is smaller, and
+     none past the total the process last saw.
+   * **What charges it:** the next reservation the process makes asks for
+     its block plus what it sealed in advance, so the stored count includes
+     them.
+   * **A crash before that reservation lands:** those encryptions, at most
+     the advance, are never counted. The bound cannot be set above 2^32 less
+     2^24, and that headroom absorbs 2^18 such crashes per key; the rotation
+     at three quarters of the bound leaves a further quarter.
+
+   If the store cannot be reached, the process seals nothing more under that
+   key once its advance is used, and logs `STS-KEYS-0245`. A row of minted
+   state waits for the next write; a directory write fails and is retried.
+   **So with the store down, each process gets at most 64 seals per key,
+   and after that every write of that kind of data that seals
+   synchronously fails, service-wide**, until the store answers again. The
+   callers refuse rather than store less: a settings write keeps the old
+   value, a used-assertion claim is refused, an OpenID4VP request that needs
+   a response encryption key is refused, and a person LDIF import reports
+   the entry as a problem. An audit event waits in its queue, in order, and
+   is written to `sts_audit` once a reservation lands; the first start's
+   copy of the old audit ring is not made until every row can be sealed. A
+   report reserves one encryption per piece before it is stored. Nothing is
+   ever written in the clear or written with a value left out.
+
+   The first failed reservation is logged once (`STS-KEYS-0246`, with
+   `STS-KEYS-0093` for the row), later failures are counted and summarised
+   at most every five minutes, and the recovery is logged when a
+   reservation lands.
+4. **AES-SIV keys are not counted.** AES-SIV is safe when a nonce repeats.
+5. **Lowering the bound below what a key has already sealed** refuses every
+   seal under that key until its successor becomes active, which is
+   `keys.dataKeyActivationLeadSeconds` (300 seconds by default) after the
+   rotation the lowered bound asks for.
+6. **During a rolling upgrade, a node still on an older release seals
+   without counting.** Its encryptions are not in the stored total. Finish
+   the upgrade promptly; the quarter of the bound left after the rotation
+   point, and the 2^24 headroom, are what cover them.
+7. **When two nodes merge one minted row** and the merge's re-seal is
+   refused, the merge is not written; that node's copy is written as it
+   was before the merge (`STS-STORE-0056`), and the other node's change to
+   that row is lost, exactly as when a merge cannot open the row.
+
+The **Encryptions** column on **Monitoring → Encryption**, and
+`dataKeys.keys[].encryptions` and `maxEncryptions` in
+`GET /admin-api/encryption`, show how many encryptions every process has
+reserved under each key, out of its bound. A key made before this release
+starts its count at zero. Where data keys are derived per run (development
+mode), each process counts its own encryptions, and moves to a key of its own
+when it reaches its share.
+
 ### Rotating the key-encryption key
 
 Rotating the key-encryption key **re-wraps** the data keys; it does not
@@ -344,11 +445,89 @@ Encryption** (**Rotate the key-encryption key**, Admin Write) or with
 `POST /admin-api/encryption/rotate-kek`. The key service makes a new version,
 and every data key is re-wrapped under it at once, with no restart. AWS KMS
 rotates on demand behind the same key ID, so nothing is re-wrapped. The
-identity the service runs as needs permission to rotate the key (for example
-`kms:RotateKeyOnDemand`, or Key Vault Crypto Officer). The AWS, GCP and Azure
-deployments in this repository grant only use of the key, and rotate it on
-the key service's own schedule. A key read into the process cannot be
-rotated this way: its successor has to be supplied, as above.
+identity the service runs as needs permission to rotate the key, and no
+more than that (the table under *The key-encryption key in a key management
+service*, above). The Terraform for AWS, GCP and Azure in this repository
+grants it on the one key (`kek_rotation_grant`, on by default), and so does
+the stack's OpenBao policy on `transit/keys/sts-kek/rotate` (a store seeded
+before 1.2.0 keeps its old policy until it is declared again: *The stack
+ships with a secret store*, below). The key service's own schedule rotates
+the key as well. A key read into the process cannot be rotated this way:
+its successor has to be supplied, as above.
+
+When `keys.kekMaxAgeDays` is above 0 (365 by default), the daily
+`keys.kek-age` job does that key-management rotation once this process has
+seen the current key for that many days. The first sight starts the clock,
+and a successful rotation starts it again.
+
+**Before it rotates, the job asks the key service when the key's current
+material was made**, and any rotation counts, whoever made it: another node
+or cell, the key service's own schedule, or an operator. If that material is
+younger than `keys.kekMaxAgeDays`, the clock restarts from that date and
+nothing is rotated or logged. The question each service is asked, with the
+permission it needs (each deployment here already grants it):
+
+| Provider | When the current material was made | Permission |
+|---|---|---|
+| Vault Transit | the latest version's creation time, from `GET <mount>/keys/<name>` | `read` on `<mount>/keys/<name>` |
+| AWS KMS | the newest `RotationDate` from `ListKeyRotations`, or the key's `CreationDate` if it was never rotated | `kms:ListKeyRotations` and `kms:DescribeKey` on the primary key |
+| Cloud KMS | the primary version's `createTime`, from `getCryptoKey` | `roles/cloudkms.viewer` on the key |
+| Azure Key Vault | the current version's `createdOn`, from `getKey` | the *Key Vault Crypto User* role on the key |
+
+If the service does not answer, the job logs `STS-KEYS-0221` and rotates as
+due.
+
+**The job never rotates on top of another rotation:**
+
+* **A rotation already under way counts.** An AWS on-demand rotation runs
+  for a while after it is asked for, and `ListKeyRotations` lists only
+  finished ones. The job also asks `GetKeyRotationStatus`. If its
+  `OnDemandRotationStartDate` is set, the clock restarts from that date and
+  nothing is rotated. A `RotateKeyOnDemand` answered `ConflictException` is
+  treated the same way, not as a failure.
+* **A key the service rotates on its own schedule is left to it.** If the key
+  service rotates the key at least as often as `keys.kekMaxAgeDays`, the job
+  does not rotate. It restarts its clock from the last rotation, and its
+  summary says the key is left to the service. The schedules it reads:
+
+  | Provider | The service's own schedule | Permission |
+  |---|---|---|
+  | Vault Transit | `auto_rotate_period` on the key | `read` on `<mount>/keys/<name>` |
+  | AWS KMS | `KeyRotationEnabled` and `RotationPeriodInDays` from `GetKeyRotationStatus` | `kms:GetKeyRotationStatus` on the primary key |
+  | Cloud KMS | the key's `rotationPeriod`, while `nextRotationTime` is set | `roles/cloudkms.viewer` on the key |
+  | Azure Key Vault | the key rotation policy's `Rotate` action | `Microsoft.KeyVault/vaults/keyrotationpolicies/read` on the key |
+
+  If the schedule cannot be read, the job logs `STS-KEYS-0222` and carries on
+  as if there were none. The AWS, GCP and Azure deployments in this
+  repository rotate their keys yearly on the service's own schedule, which
+  matches the default of 365 days. So by default the job leaves those keys to
+  the key service and rotates only when you set a longer age.
+* **Each cell waits a little longer.** A cell's due date is the age plus 0 to
+  72 hours, fixed by its cell and realm, so cells that share one key are not
+  due on the same day.
+
+**An AWS multi-region replica is rotated through its primary.** KMS rotates a
+multi-region key only through its primary, and the replicas follow. On a node
+whose region holds a replica, the service reads the primary's ARN and region
+from `DescribeKey` and sends `RotateKeyOnDemand` and `ListKeyRotations` to
+the primary's region. The node's identity therefore needs both permissions on
+the primary key, wherever the node runs. When one cell rotates, the other
+cells' jobs see that rotation's date and restart their clocks.
+
+A key read into the process, and a PKCS#11 key, are not rotated: the job logs
+`STS-KEYS-0219` and leaves the key. So does a key whose service refuses the
+rotation. The AWS, GCP and Azure Terraform in this repository grants
+rotation, and so does the Compose stack's OpenBao policy. If you turn the
+grant off, keep the key service's own schedule no longer than
+`keys.kekMaxAgeDays`, or set the days to 0. 0 leaves the rotation to you.
+
+**On AWS, apply both layers, the foundation first.** The rotation and the
+reads are granted twice: in the foundation's workload boundary, which an
+administrator applies, and in each environment's task role. Apply
+`foundation/` and then every environment. Until both are applied, each call
+is refused. The job's clock moves only when a rotation is made or seen, so a
+deployment with one layer applied logs `STS-KEYS-0221` and `STS-KEYS-0219`
+every day until the other is applied.
 
 The keyed digests behind the cell routing index and the cell locator tags are
 made under a **stored digest key**, wrapped like the data keys, so a rotated
@@ -395,8 +574,11 @@ What the bootstrap builds, in three one-shot steps you can watch in the log:
 3. the Transit key and the database password, a certificate authority
    **inside** the store, a client certificate issued from it for this
    service, and a policy binding that certificate to **use the Transit key,
-   read the database password, and write nothing** — it cannot rotate or
-   reconfigure the key either.
+   read the database password, and write nothing** — except a rotation of
+   the Transit key, so the `keys.kek-age` job and **Rotate the
+   key-encryption key** work here. A rotation adds a version and every
+   earlier one still decrypts. The key's configuration, which could retire
+   a version or make the key exportable or deletable, is refused.
 
 The service then authenticates with that certificate rather than a token — the
 store issued the identity, can revoke it, and no bearer credential sits in a
@@ -434,14 +616,22 @@ the operator token.
 **The policy is verified rather than asserted.** The seeder finishes by logging
 in as the service, reading what it reads, and attempting the write it must never
 be able to make; if that write is accepted the stack does not start. A widened
-capability list therefore fails at boot rather than in an audit.
+capability list therefore fails at boot rather than in an audit. The rotation
+is asked about rather than done (doing it would add a version on every start):
 
 ```
 sts-bao-seed: proved it with the certificate itself: policies [default, sts-read],
               the two secrets readable, a write to them refused 403, no other
               path reachable (secret/sts-admin among them), and the Transit key
-              sts-kek usable but neither rotatable nor reconfigurable.
+              sts-kek usable, rotatable and not reconfigurable.
 ```
+
+**A store seeded before 1.2.0 keeps its old policy**, which does not let the
+service rotate the key: the seeder's own token declares no policy. The seeder
+says so in a warning, and `keys.kek-age` logs `STS-KEYS-0219` once the key is
+due. To grant it, make a root token from the recovery key
+(`bao operator generate-root`) and run the seeder once with it in
+`STS_BAO_TOKEN`; it declares the current policy again.
 
 **What it does not protect you from, said plainly:** the unseal key travels in
 the stack's environment, so the store protects its contents from a reader of the

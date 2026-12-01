@@ -24,7 +24,10 @@
 //      for declaring no grant_types, refresh_token and the code past that
 //      check, id_token and `code id_token` refused unauthorized_client at the
 //      authorization endpoint while `code` is not — and
-//      `oauth2.allowUndeclaredGrants` lifts both; development is unchanged.
+//      `oauth2.allowUndeclaredGrants` lifts both, though the response-mode
+//      check (ASVS 10.4.12, #2374) still refuses `id_token`'s fragment until
+//      `oauth2.emptyResponseModesMeanAny` is on too; development is
+//      unchanged.
 //   C. SCEP answers 503 in product, sending no code, until
 //      `scep.allowInProduct`; development answers.
 //   D. JWE (#1486): product's discovery offers no CBC-HMAC content
@@ -200,10 +203,27 @@ async function grants() {
   await K.set(PROD, "oauth2.allowUndeclaredGrants", true);
   const ccOpen = await grant(PROD, "client_credentials");
   const itOpen = await authorize(PROD, "id_token");
-  check("B6. oauth2.allowUndeclaredGrants lifts both", function () {
+  // ASVS 5.0.0 10.4.12 (rcbj on #2374): the opt-out lifts 0597, and the
+  // response-mode check still holds a client with no response types to
+  // `code`'s modes, so `id_token`'s fragment is refused STS-OAUTH-1016;
+  // `oauth2.emptyResponseModesMeanAny` is that check's own opt-out.
+  check("B6. oauth2.allowUndeclaredGrants lifts the grant refusal and " +
+        "0597, and the response-mode check still refuses the fragment",
+        function () {
     assert.ok(!refusedGrant(ccOpen), K.shown(ccOpen));
-    assert.ok(!noResponseTypes(itOpen), K.shown(itOpen));
+    const said = decodeURIComponent(String(itOpen.location || "")
+      .replace(/\+/g, " ")) + itOpen.text;
+    assert.ok(/unauthorized_client/.test(said) &&
+              /oauthResponseMode/.test(said) &&
+              !/declares no response_types/.test(said), K.shown(itOpen));
   });
+  await K.set(PROD, "oauth2.emptyResponseModesMeanAny", true);
+  const itAny = await authorize(PROD, "id_token");
+  check("B6a. with oauth2.emptyResponseModesMeanAny too, the implicit " +
+        "flow gets past both", function () {
+    assert.ok(!noResponseTypes(itAny), K.shown(itAny));
+  });
+  await K.unset(PROD, "oauth2.emptyResponseModesMeanAny");
   await K.unset(PROD, "oauth2.allowUndeclaredGrants");
   log.debug("Leaving grants().");
 }

@@ -851,6 +851,10 @@
     "en": "134f5f716b5ca38d",
     "text": "Ang tagabasa ng sertipiko ng pag-sign in gamit ang sertipiko"
   },
+  "endpoints.route./admin-api/console/directory/:action.name": {
+    "en": "e6f77b813833532d",
+    "text": "Isang naka-mask na halagang ipinakita"
+  },
   "endpoints.route./admin-api/console/applications/:action.name": {
     "en": "18ea7bf0d0fcc0d4",
     "text": "Ang helper ng form ng bagong application"
@@ -1446,6 +1450,10 @@
   "endpoints.route./admin-api/csp-reports.name": {
     "en": "ff0444716f951c5e",
     "text": "Mga ulat ng paglabag sa CSP"
+  },
+  "endpoints.route./admin-api/account-review.name": {
+    "en": "b543a0bd4da1ee5b",
+    "text": "Pagsusuri ng account"
   },
   "endpoints.route./admin-api/malware-scanning.name": {
     "en": "48adceb89b5e59c8",

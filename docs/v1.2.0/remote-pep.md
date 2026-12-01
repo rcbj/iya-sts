@@ -681,10 +681,17 @@ key. Nothing private is stored anywhere in the service.
   responder answer for it, and revoking it on the person's page refuses the
   grant from then on.
 - **A new key is added; it does not replace.** The entry may hold up to
-  `pki.personSigningKeyMax` valid keys, so a running PEP keeps working until
-  you restart it on the new one. `revokePrevious: true` revokes the entry's
-  other keys in the same call — after the new key is registered, or before
-  it when the entry is at the cap.
+  `pki.personSigningKeyMax` unexpired keys, revoked ones included, so a
+  running PEP keeps working until you restart it on the new one.
+  `revokePrevious: true` revokes the entry's other valid keys in the same
+  call, as part of the issuance: after the new key is certified and before
+  it is registered, one issuance to the entry at a time. **A key revoked
+  this way stops counting toward the cap**, so a PEP can be rotated with
+  `revokePrevious` as often as you like. A key you revoke on its own, and
+  then issue a new one, still counts until it expires. If one of the old
+  keys cannot be revoked it keeps counting: the new key is still issued
+  where there is room (`STS-XACML-0302` says which key still works), and
+  refused at the cap (`STS-PKI-0223`).
 
 The answer carries the certificate and its chain, the key's `kid`, the
 `urn`, and the environment to start the PEP with. The act is in the audit log
@@ -951,6 +958,7 @@ curl -s "http://localhost:9090/protected?subject=alice&resource=https://expenses
   "decidedBy": {
     "pep": "remote-pep-1",
     "syncToken": "oo5dHgxDaLWFfjVEyiX0UZzkaSBW0FlKaOYhUZJGMyg",
+    "policyRevision": 42,
     "note": "Decided IN THIS PROCESS, against the policy this PEP last pulled. The PDP did not see this request."
   },
   "pip": { "used": true, "subject": "alice", "designators": 1,
@@ -1020,6 +1028,152 @@ for it.** The PDP dials a registered PEP's `POST /notify` when the repository
 changes, which brings a change down in tens of milliseconds instead of up to
 `PEP_POLL_INTERVAL_MS` — but a nudge that never arrives costs latency and never
 a change, and the nudge body is not read and nothing in it is trusted.
+
+### Revisions: knowing you hold the newest policy
+
+Every change to a realm's policy repository — a policy added, edited, enabled
+or disabled, deleted, or a change of root — is given a **revision**: a whole
+number the service assigns, one higher than any before it. It is not the
+XACML `Version` attribute, which a policy author writes and nothing makes
+rise. Revisions are shared by every process and node of the service, survive
+a restart and a failover, and are never reused or lowered. A change made
+directly in the directory (an `ldapmodify`, an LDIF restore) is numbered too,
+the next time the repository is read.
+
+`GET /xacml/pep/policies` carries them, in every scope:
+
+```json
+{
+  "syncToken": "oo5dHgxDaLWFfjVEyiX0UZzkaSBW0FlKaOYhUZJGMyg",
+  "revision": 42,
+  "root": "payroll-root",
+  "policies": [
+    { "name": "payroll-root", "policyId": "urn:example:payroll",
+      "kind": "PolicySet", "version": "1.0", "isRoot": true,
+      "revision": 42, "...": "..." },
+    { "name": "expenses", "policyId": "urn:example:expenses",
+      "kind": "Policy", "version": "3", "isRoot": false,
+      "revision": 17, "...": "..." }
+  ]
+}
+```
+
+* **`revision` on each row** is the revision at which that policy last
+  changed.
+* **`revision` at the top** is the repository's revision when the set was
+  read. It rises on a deletion too, and on a change to a policy this pull
+  does not send, so it is the same number in every scope.
+* **The `Policy-Revision` header** carries the top-level revision on the 200
+  and on the 304. A 304 has no body, so this is how a PEP whose set did not
+  change still learns the revision it now holds.
+
+The sync token, the `ETag`, `?since=` and the 304 work exactly as before.
+If the repository has just changed and another node of the service is still
+assigning that change its revision, the pull waits for it, for up to three
+seconds. If it has not arrived by then (that node stopped mid-change), or
+the service's database cannot be reached while a policy change is waiting
+to be numbered, the pull is answered `503 temporarily_unavailable` with
+`Retry-After` rather than new content under the old revision, and the PEP
+simply polls again. A database outage with no policy change waiting does
+not affect the pull.
+
+**Revisions survive a restart only on a database store** (PostgreSQL or
+MariaDB, which product mode requires). With the `ldif` store the numbers
+still only rise across a restart, but an older `ldif` file put back while
+the service was stopped is answered at its own, lower revision. With the
+`memory` store, the default for development, everything starts again at
+revision 1, so restart any PEP that reports `policyRevision` along with
+the service. A description change, or a policy marked orphaned when
+its application is deleted, changes no decision and is not a new revision.
+
+**A PEP must never install a set whose `revision` is lower than the one it
+holds, and must keep the highest revision of each document** — on an
+ordinary pull. Two requests can be answered by two nodes a moment apart; the
+revision is how a PEP tells the newer answer from the older one.
+
+**The revision can legitimately go back**, and a PEP has to allow for it:
+
+* restoring the service's postgres or MariaDB database from a backup rolls
+  the counter back together with the policies;
+* a service running on its memory store numbers from near 1 again after it
+  restarts.
+
+A PEP that refused every lower set for ever would then keep enforcing the
+policies from before the restore, or, if nothing changed, be answered 304 on
+every poll and never count as current. So a PEP may **adopt a lower
+revision once several consecutive answers agree on it**: a node a moment
+behind gives at most one stale answer, while a restored service gives the
+same answer every time. A pull sent without a sync token (a full pull) is
+no exception when its answer is below the revision held: it is one more
+answer, not proof, because an older node can answer it just as it can
+answer any other pull.
+
+A PEP may report the revision it holds on its heartbeat, as
+`policyRevision` (a non-negative integer, or `null` to clear it). A PEP that
+reports one is **current** only when it holds the current sync token **and**
+the repository's current revision; the heartbeat answer carries that
+`revision`. A PEP that never reports one is current by its sync token alone,
+as before, so an older PEP keeps working unchanged. The PEP's page on the
+console shows the revision it holds beside the repository's, and the
+**Policies** tab shows each policy's revision and the repository's.
+
+**The remote PEP container does all of this** (since #2360). It remembers
+the revision of the set it installed and of each policy in it, and:
+
+* **refuses a set whose `revision` is strictly lower** than the one it
+  holds, or that sends a policy at a lower revision than the copy it holds
+  (also when the set carries no top-level `revision`), and keeps enforcing
+  the set it has. This is not a failed pull: it usually means a node a
+  moment behind answered. `GET /`'s `holding.olderSetsRefused` counts them,
+  and the log says `STS-XPEP-0141`, at warn, once when a run of such answers
+  begins rather than on every poll;
+* **adopts a lower revision after three consecutive answers agree on it**
+  (the same revision and the same sync token), because that is a service
+  whose repository went back — a restore from a backup, or a restarted
+  memory store — and not a race. The set is installed, its revision is the
+  new floor, its policies' revisions replace those held, and the log says
+  `STS-XPEP-0143`. Any answer that does not agree, and any ordinary install,
+  starts the count again. A 304 whose `Policy-Revision` is lower than the
+  revision held lowers it after the same three agreeing answers;
+* **counts the console's Sync as one agreeing answer**: **Sync** on the
+  PEP's page asks without the sync token (a full pull). An answer at or
+  above the revision held is installed at once, its policies' revisions
+  replacing those held; one below it counts as one answer, and the lower set
+  is adopted when the polls after it agree, three in all. After a restore
+  the PEP follows within three poll intervals, sooner with a Sync, and
+  restarting its container is never needed;
+* **installs a set at an equal revision under a new sync token**, and adopts
+  the token. A change that decides nothing (a description, an orphan mark)
+  changes the token and not the revision;
+* **raises the revision it holds from a 304's `Policy-Revision`** at once;
+* **sends `policyRevision` on every heartbeat**: the revision it holds, or
+  `null` when it holds none (nothing pulled yet, or a service that sends no
+  revisions, which it then follows by token alone, as before);
+* on a **503 `temporarily_unavailable`**, keeps the set it holds, asks once
+  more after the shorter of `Retry-After` and its poll interval (at most ten
+  seconds), and otherwise waits for its next poll (`STS-XPEP-0142`). The
+  pull is not counted as failed.
+
+The revision it holds is on `GET /` as `holding.revision`, and on every
+decision as `decidedBy.policyRevision`, beside the sync token.
+
+Two consequences of counting answers are worth knowing:
+
+* **A database replica stuck behind replication** that the PEP's kept-alive
+  connection reaches on three polls in a row looks exactly like a restore,
+  so the PEP can hold that replica's older revision until the replica
+  catches up and the next newer answer is installed.
+* **Editing the policies of a restored repository faster than three polls**
+  keeps starting the count again, because each edit changes the sync token
+  the answers must agree on. Let the edits settle: once three polls see the
+  same revision and token, the PEP adopts it. A Sync still helps, as one of
+  the three answers, but does not settle it on its own.
+
+Two sets at the same revision under different sync tokens cannot be put in
+order — a token is a digest, not a counter — so if two pulls answered by two
+nodes finish together, the PEP may for a moment hold the earlier token. Its
+next poll sends that token as `since=`, the service answers the current set,
+and the PEP installs it.
 
 ### The nudge is HTTPS only
 

@@ -717,6 +717,34 @@ function ldapWrite(entry, name, values) {
   return true;
 }
 
+// AN EAB KEY IS CREATED UNDER ITS ENTRY'S ISSUANCE LOCK (#2373's
+// follow-up): two creates for one entry at once, and the second is refused
+// STS-PKI-0317 (429) rather than both counting the 50-key cap at once.
+async function checkEabLock(t) {
+  log.debug("Entering checkEabLock().");
+  t.log.info('=== 6b. an EAB key is created under the holder lock ===');
+  const entry = { kind: 'person', id: ALICE };
+  const both = await Promise.all([
+    core.createEabHeld({ target: entry, createdBy: 'test' }),
+    core.createEabHeld({ target: entry, createdBy: 'test' })]);
+  const codes = both.map(function (one) {
+    return one.ok ? 'ok' : codeOf(one);
+  }).sort().join(',');
+  t.check(codes === 'STS-PKI-0317,ok' && both.every(function (one) {
+    return one.ok || one.status === 429;
+  }), 'two EAB creates for one entry at once: one is made and the other ' +
+      'refused STS-PKI-0317 (429)', codes);
+  const after = await core.createEabHeld({ target: entry, createdBy: 'test' });
+  t.check(after.ok, 'the lock is given back when the create ends',
+          JSON.stringify(after.errors || ''));
+  both.concat([after]).forEach(function (one) {
+    if (one.ok) {
+      core.deleteEab(one.kid, 'test');
+    }
+  });
+  log.debug("Leaving checkEabLock().");
+}
+
 function checkCredentials(t) {
   log.debug("Entering checkCredentials().");
   t.log.info('=== 6. EAB keys and SCEP challenges ===');
@@ -1084,6 +1112,7 @@ async function runBody(t) {
     checkNames(t);
     await checkIssuance(t);
     checkCredentials(t);
+    await checkEabLock(t);
     await checkRealmsAndModes(t);
     await checkAdmin(t);
     checkMonitorAndSource(t);

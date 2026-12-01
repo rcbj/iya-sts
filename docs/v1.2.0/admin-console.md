@@ -1052,6 +1052,20 @@ or group still names cannot be removed (STS-LDAP-0197). Its entry on **Named
 policies** lists who names it. The count of people who lack a required
 attribute holds each person to their own policy.
 
+**Masked values.** A person's telephone numbers, home address, date and
+place of birth, identity evidence and the custom attributes marked masked
+are drawn as dots with a **Show** button on their page, on the Directory
+entry tab and on the directory pages under Directory → LDAP. Show reveals
+that one value and records `directory.value-revealed` in the audit log
+(who, which entry, which attribute; never the value), except on your own
+entry. Masking keeps the value off the screen; it does not keep it from the
+browser, which already holds it, and the row records a Show pressed in the
+console, not access to the data: the API, the exports and the reports carry
+the whole value, so a missing row does not mean nobody saw it. A masked
+field on the Attributes tab is behind Show too and is saved unchanged while
+hidden. `security.maskSensitiveValues` turns it off for the realm. See
+[Masked in the user interface](data-classification.md#masked-in-the-user-interface).
+
 **Custom attributes** are defined on the same tab: a name, a label, a syntax
 (`string`, `integer`, `boolean`, `date`, `email`, `uri` or `dn`) and whether it
 holds one value or several. A custom attribute can then be set on a person's
@@ -1062,8 +1076,10 @@ inherited. `POST /admin-api/policies/define-person-attribute` and
 removed while anybody holds a value of it or any of the realm's policies
 requires it. The **User portal** column says whether the person sees the
 attribute on the portal, and whether they may change it there; both are off
-by default, and the define form has a box for each. **Change** on a row edits
-the label, the description and those two boxes
+by default, and the define form has a box for each. **Masked** draws its
+values masked with a Show button on the console and the portal (off by
+default). **Change** on a row edits
+the label, the description and those boxes
 (`update-person-attribute`); letting the person change it also shows it. The
 syntax and whether it holds several values are fixed once it is defined.
 `/admin/users/new` and a person's Attributes tab outline every required field
@@ -1334,6 +1350,23 @@ that enforces it, and its **Access types** tab maps each type's members to
 XACML attributes; [Fine-grained authorization](fga.md#the-console-and-the-api)
 walks through both. [Applications](applications.md) documents the page,
 `/admin/applications/new`, the schema and CORS.
+
+### Account review — `/admin/account-review`
+
+The people of the realm who have not signed in, redeemed a refresh token or
+come back to a sign-on session for
+`account.dormantAfterDays` (365 days) and the accounts disabled for more than
+`account.disabledReviewAfterDays` (90 days), on two tabs of one list, a page at
+a time. Each row links to the person's page, where you decide what to do, and
+says when they were last seen and what that time is: an observed sign-in, a
+multi-factor sign-in recorded before 1.2.0, or the account's creation. Listing
+changes nothing. The optional delete, `account.deleteDormantAfterDays`, is off
+(0) by default; the page's settings turn it on. It never deletes anybody still
+holding a session or a token, and administrators and SCIM- or
+partner-provisioned people stay listed but undeleted unless
+`account.deleteIncludes` names them. `GET
+/admin-api/account-review` answers the same page. See
+[Data classification](data-classification.md#retention).
 
 ### Hardware tokens — `/admin/hardware-tokens`, and OpenPGP keys — `/admin/openpgp`
 
@@ -1686,7 +1719,9 @@ with `oauth2.delegatedPermissionsEnforced` off, an ungranted permission is
 honoured, logged as ungranted and marked on the console. With it on, the request
 is refused `invalid_scope` at the authorization endpoint, and at the token
 endpoint for grants that never reach it. A grant already issued is not
-re-judged.
+re-judged. A grant you REVOKE does revoke, in product mode, the outstanding
+tokens that carry the permission (see [When an authorization is taken
+away](authorization.md#when-an-authorization-is-taken-away)).
 
 One-to-many and many-to-one need no store of their own: three permissions
 granted to one client are three values on its entry; one permission granted to

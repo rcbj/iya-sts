@@ -350,11 +350,9 @@ class PqcSupport {
   // -------------------------------------------------------------------------
   // BY THE SIGNATURE ON A CERTIFICATE (#2009 P3): the algorithm its ISSUER
   // signed it with, which is the one question `ofCertificate()` never asks
-  // (the key decides there). A PIV certificate whose key is classical — it
-  // has to be: a YubiKey makes no post-quantum key — is still forgeable
-  // only if its issuer's signature is; this is what the post-login PIV
-  // re-issue reads to tell a certificate a classical CA signed. A
-  // certificate that does not parse is null, as there.
+  // (the key decides there). The post-login PIV re-issue reads this to tell
+  // a certificate a classical CA signed from one a post-quantum CA signed.
+  // A certificate that does not parse is null, as there.
   // -------------------------------------------------------------------------
   /**
    * Describes the algorithm a certificate's issuer signed it with.

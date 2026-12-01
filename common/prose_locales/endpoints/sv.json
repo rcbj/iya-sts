@@ -851,6 +851,10 @@
     "en": "134f5f716b5ca38d",
     "text": "Certifikatinloggningens certifikatläsare"
   },
+  "endpoints.route./admin-api/console/directory/:action.name": {
+    "en": "e6f77b813833532d",
+    "text": "Ett maskerat värde visat"
+  },
   "endpoints.route./admin-api/console/applications/:action.name": {
     "en": "18ea7bf0d0fcc0d4",
     "text": "Hjälparen för formuläret för ny applikation"
@@ -1446,6 +1450,10 @@
   "endpoints.route./admin-api/csp-reports.name": {
     "en": "ff0444716f951c5e",
     "text": "Rapporter om CSP-överträdelser"
+  },
+  "endpoints.route./admin-api/account-review.name": {
+    "en": "b543a0bd4da1ee5b",
+    "text": "Kontogranskning"
   },
   "endpoints.route./admin-api/malware-scanning.name": {
     "en": "48adceb89b5e59c8",

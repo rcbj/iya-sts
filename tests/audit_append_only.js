@@ -27,7 +27,11 @@
 //      purge for a realm the table holds and the service does not;
 //   F. `/admin/mode` reports the requirement not met where the probe found
 //      the role able to change the table;
-//   G. a data key's count includes `sts_audit` and its re-seal does not.
+//   G. a data key's count includes `sts_audit` and its re-seal does not;
+//   H. a seal refused for want of encryptions (ASVS 5.0.0 11.3.4) keeps
+//      its row and every one after it, written once the block arrives,
+//      once each, in order, the chain verifying; the first start's copy
+//      of the old ring is refused whole, never written in part.
 // ===========================================================================
 
 const fs = require('fs');
@@ -289,6 +293,142 @@ async function run(t) {
     t.check(/EXTRA_SEALED\.filter\(function \(one\) \{\s+return !one\.countOnly;/
               .test(source),
             'G2. and the re-seal pass leaves a count-only column alone');
+
+    t.log.info('=== H. a refused seal keeps the row (ASVS 5.0.0 11.3.4) ===');
+    // The stand-in seal refuses once `allowed` seals are spent, as the
+    // keystore does when no encryptions are held under the data key; the
+    // block "arrives" when the test resolves `arriving`.
+    let allowed = Infinity;
+    let refusedNow = false;
+    let arrive = null;
+    let arriving = null;
+    const standIn = keystore.seal;
+    const real = { sealWasRefused: keystore.sealWasRefused,
+                   reserveEncryptions: keystore.reserveEncryptions,
+                   encryptionsArriving: keystore.encryptionsArriving };
+    keystore.seal = function (text) {
+      if (allowed <= 0) {
+        refusedNow = true;
+        return null;
+      }
+      allowed -= 1;
+      refusedNow = false;
+      return standIn(text);
+    };
+    keystore.sealWasRefused = function () { return refusedNow; };
+    keystore.reserveEncryptions = function () { return Promise.resolve(null); };
+    keystore.encryptionsArriving = function () { return arriving; };
+    // Room in the ring for the six, which H3 compares with what is written.
+    config.setOverride('audit.maxEvents', 50);
+    try {
+      await store.flush();
+      driver.inserted.length = 0;
+      arriving = new Promise(function (resolve) { arrive = resolve; });
+      allowed = 2;
+      realms.run(realms.DEFAULT_REALM, function () {
+        for (let i = 0; i < 6; i++) {
+          audit.record({ action: 'protocol.call', summary: 'aah ' + i });
+        }
+      });
+      await settle();
+      await store.flush();
+      const firstPass = driver.inserted.filter(function (row) {
+        return /aah /.test(row.body);
+      });
+      t.equal(firstPass.length, 2, 'H1. the rows sealed before the refusal ' +
+              'are written, and nothing after it');
+      allowed = Infinity;
+      arrive();
+      await settle();
+      await settle();
+      await store.flush();
+      const mine = driver.inserted.filter(function (row) {
+        return /aah /.test(row.body);
+      });
+      const opened = mine.map(function (row) {
+        return JSON.parse(row.body.slice(7));
+      });
+      const seqs = opened.map(function (row) { return row.seq; });
+      t.check(mine.length === 6 && new Set(seqs).size === 6 &&
+              seqs.every(function (seq, i) {
+                return i === 0 || seq > seqs[i - 1];
+              }) && opened.every(function (row, i) {
+                return row.summary === 'aah ' + i;
+              }),
+              'H2. once the block arrives every row lands exactly once, in ' +
+              'the order recorded', JSON.stringify(seqs));
+      // THE CHAIN IS THE RECORD'S: each row written is the row the ring
+      // holds, byte for byte (its `prev` and `mac` set when it was
+      // recorded, not when it was written), and the integrity check finds
+      // nothing altered or missing among them. (This stand-in keystore holds
+      // no audit key, so the checksums are empty and the check counts the
+      // rows as unsigned; the comparison with the ring is what holds.)
+      const ring = realms.run(realms.DEFAULT_REALM, function () {
+        return audit.localEvents();
+      });
+      const same = opened.every(function (row) {
+        const held = ring.filter(function (one) {
+          return one.seq === row.seq;
+        })[0];
+        return !!held && JSON.stringify(held) === JSON.stringify(row);
+      });
+      const integrity = realms.run(realms.DEFAULT_REALM, function () {
+        return audit.verifyIntegrity(opened);
+      });
+      t.check(same && integrity.altered.length === 0 &&
+              integrity.missing.length === 0 &&
+              integrity.checked + integrity.unsigned === 6,
+              'H3. and the chain over them is the one recorded: every row ' +
+              'as the ring holds it, none altered, none missing',
+              JSON.stringify(integrity));
+
+      // THE FIRST-START COPY OF THE OLD RING never skips a row.
+      driver.inserted.length = 0;
+      driver.dropped.length = 0;
+      allowed = 0;
+      arriving = null;
+      let copyRefusal = null;
+      try {
+        await store.insertRows('default', [
+          { seq: 8, origin: 'old-node', at: 6, prev: 'm7', mac: 'm8',
+            action: 'protocol.call', summary: 'old ring 8' }]);
+      } catch (e) {
+        copyRefusal = e;
+      }
+      t.check(copyRefusal && /STS-KEYS-0245/.test(copyRefusal.message) &&
+              !driver.inserted.some(function (row) {
+                return row.origin === 'old-node';
+              }),
+              'H4. a copy whose seal is refused is refused whole, nothing ' +
+              'written', copyRefusal ? copyRefusal.message : 'written');
+      const startDone = await audit.restoreFromStore({ migrate: true });
+      t.check(driver.dropped.length === 0 && startDone.copied === 0,
+              'H5. and at a start the old segments are kept for the next ' +
+              'start', JSON.stringify({ dropped: driver.dropped,
+                                        done: startDone }));
+      allowed = 0;
+      arriving = new Promise(function (resolve) { arrive = resolve; });
+      const copying = store.insertRows('default', [
+        { seq: 8, origin: 'old-node', at: 6, prev: 'm7', mac: 'm8',
+          action: 'protocol.call', summary: 'old ring 8' },
+        { seq: 9, origin: 'old-node', at: 7, prev: 'm8', mac: 'm9',
+          action: 'protocol.call', summary: 'old ring 9' }]);
+      await settle();
+      allowed = Infinity;
+      arrive();
+      const copied = await copying;
+      t.check(copied === 2 && driver.inserted.filter(function (row) {
+        return row.origin === 'old-node';
+      }).map(function (row) {
+        return row.seq;
+      }).join(',') === '8,9',
+              'H6. a copy refused once is sealed again when the block ' +
+              'arrives, every row, in order', String(copied));
+    } finally {
+      keystore.seal = standIn;
+      Object.assign(keystore, real);
+      config.setOverride('audit.maxEvents', 4);
+    }
   } finally {
     await store.flush();
     store.setDriver(null);

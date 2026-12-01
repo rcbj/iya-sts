@@ -15,7 +15,10 @@
 //      `common/crypto.js` section 16 — EXTERNAL answers, so a mistake made
 //      the same way on both ends of an exchange is still caught;
 //   2. the codec: PA-PK-AS-REP's dhInfo [0] EXPLICIT, as RFC 4556's module
-//      says and MIT's client reads, and the AuthPack's round trip;
+//      says and MIT's client reads, the AuthPack's round trip, and the
+//      editor's copy of draft-ietf-kitten-pkinit-pqc (kemInfo [2] EXPLICIT,
+//      an AlgorithmIdentifier supportedKDF, KDCKEMInfo), and an ML-DSA
+//      SignedData under RFC 9882, including Table 1's digest refusal;
 //   3. `spnego_authn.ts` turning `pkinit` into `swk` and `pkinit-hardware`
 //      (with hw-authent) into `hwk` — never `pwd`, and `acr "1"`;
 //   4. real AS-REQs through `handleMessage()` with a client written here: a
@@ -25,7 +28,10 @@
 //      hw-authent and AD-INITIAL-VERIFIED-CAS in the TGT — and the refusals:
 //      no freshness token, another person's certificate, a replayed
 //      AuthPack, group-2-sized MODP, no KDF, a revoked certificate, RSA key
-//      transport; and MS-PKCA's paChecksum2 (#2125): SHA-256 and SHA-384
+//      transport, an ML-KEM-768 exchange, a clientDHNonce on that exchange,
+//      an RFC 8636 KDF offered for it, a composite KEM, and an ML-DSA-65
+//      KDC key issued beside the default; and MS-PKCA's
+//      paChecksum2 (#2125): SHA-256 and SHA-384
 //      accepted, a wrong one refused, an unlisted digest refused, SHA-1
 //      accepted in development, and krb5.pkinitRequirePaChecksum2;
 //   5. anonymous PKINIT: the unsigned AuthPack, the anonymous TGT, the KDC's
@@ -60,6 +66,14 @@ const PACHECKSUM2_OIDS = {
   sha384: '2.16.840.1.101.3.4.2.2',
   sha512: '2.16.840.1.101.3.4.2.3'
 };
+
+// Pure ML-KEM, the editor's copy of draft-ietf-kitten-pkinit-pqc.
+const KEM_OIDS = {
+  'ML-KEM-512': '2.16.840.1.101.3.4.4.1',
+  'ML-KEM-768': '2.16.840.1.101.3.4.4.2',
+  'ML-KEM-1024': '2.16.840.1.101.3.4.4.3'
+};
+const HKDF_SHA512 = '1.2.840.113549.1.9.16.3.30';
 
 // The KRB5PrincipalName of RFC 8636 section 8's vectors, and the vectors.
 const VECTOR_AS_REQ = Buffer.from('aaaaaaaaaaaaaaaaaaaa', 'hex');
@@ -103,6 +117,20 @@ function kdfMatchesTheVectors(t) {
   t.equal(Buffer.from(legacy.key).toString('hex'), expected.toString('hex'),
           'RFC 4556 section 3.2.3.1: octetstring2key is SHA-1 of a counter ' +
           'octet and the secret, truncated');
+  // Node's hkdf refuses an info longer than 1024 bytes. A short info must
+  // still match it, so the KEM reply key is RFC 5869 and not a private KDF.
+  const ikm = Buffer.alloc(32, 9);
+  const shortInfo = Buffer.from('pkinit');
+  const viaNode = Buffer.from(nodeCrypto.hkdfSync('sha512', ikm,
+    Buffer.alloc(0), shortInfo, 32));
+  const viaUs = cryptoLib.pkinitKemHkdf(ikm, shortInfo, 18);
+  t.check(Buffer.from(viaUs.key).equals(viaNode),
+          'HKDF-SHA-512 with the salt not provided matches node for a ' +
+          'short info');
+  const longKey = cryptoLib.pkinitKemHkdf(ikm, Buffer.alloc(8000, 7), 18);
+  t.check(longKey.etype === 18 && longKey.key.length === 32,
+          'the same HKDF accepts an info longer than 1024 bytes, which ' +
+          'PkinitKEMSuppPubInfo is');
   log.debug("Leaving kdfMatchesTheVectors().");
 }
 
@@ -141,6 +169,45 @@ function theCodec(t) {
           'MS-PKCA 2.2.3: paChecksum2 [5] round-trips, its ' +
           'AlgorithmIdentifier\'s OID read back',
           JSON.stringify(pack.paChecksum2));
+  const cryptoLib = require('../common/crypto');
+  const kemRep = Buffer.from(codec.encPaPkAsRepKem({
+    kemSignedData: Buffer.from('010203', 'hex') }));
+  t.equal(kemRep[0], 0xa2,
+          'PA-PK-AS-REP: kemInfo [2] EXPLICIT, then KEMRepInfo');
+  const kemBack = codec.readPaPkAsRepKem(new Uint8Array(kemRep));
+  t.check(Buffer.from(kemBack.kemSignedData)
+            .equals(Buffer.from('010203', 'hex')),
+          'kemSignedData reads back from A2 / 30 / 80');
+  const info = codec.readKdcKemInfo(codec.encKdcKemInfo({
+    algorithm: KEM_OIDS['ML-KEM-768'],
+    ciphertext: Buffer.from('ct'),
+    kdf: HKDF_SHA512,
+    nonce: -12345
+  }));
+  t.check(info.algorithm === KEM_OIDS['ML-KEM-768'] &&
+          info.kdf === HKDF_SHA512 && info.nonce === -12345 &&
+          Buffer.from(info.ciphertext).toString() === 'ct',
+          'KDCKEMInfo round-trips, a signed 32-bit nonce included',
+          JSON.stringify({ algorithm: info.algorithm, nonce: info.nonce }));
+  const kdfPack = codec.readAuthPack(codec.encAuthPack({
+    cusec: 1, ctime: new Date('2026-10-05T00:00:00Z'), nonce: 1,
+    supportedKdfs: [HKDF_SHA512],
+    kdfEncoding: 'algorithm-identifier' }));
+  t.check(kdfPack.supportedKdfs && kdfPack.supportedKdfs.join(',') ===
+            HKDF_SHA512,
+          'an AlgorithmIdentifier supportedKDF round-trips',
+          JSON.stringify(kdfPack.supportedKdfs));
+  const supp = Buffer.from(codec.encPkinitKemSuppPubInfo({
+    etype: 18, asReq: Buffer.from('aa', 'hex'),
+    kemSignedData: Buffer.from('bb', 'hex') }));
+  t.equal(supp[0], 0x30,
+          'PkinitKEMSuppPubInfo is a SEQUENCE and is not a padata value');
+  const offered = cryptoLib.pkinitEphemeralParameters();
+  const dh = cryptoLib.pkinitDhParameters();
+  t.check(offered.length === dh.length + 3 &&
+          Buffer.from(offered[0]).equals(Buffer.from(dh[0])),
+          'TD-EPHEMERAL-KEY-PARAMETERS lists the DH groups first, then ' +
+          'three pure ML-KEM AlgorithmIdentifiers');
   log.debug("Leaving theCodec().");
 }
 
@@ -234,6 +301,7 @@ function makeClient() {
     const raw = msgs.encKdcReqBody(body);
     const padata = [];
     let ecdh = null;
+    let kem = null;
     let passwordKey = null;
     if (opts.password) {
       passwordKey = await kcrypto.etypeById(18).stringToKey(opts.password,
@@ -245,8 +313,22 @@ function makeClient() {
             kcrypto.KEY_USAGE.AS_REQ_PA_ENC_TIMESTAMP,
             msgs.encPaEncTsEnc(now, now.getMilliseconds() * 1000)) }) });
     } else if (!opts.bare) {
-      const curve = opts.dh === 'modp2' ? null : 'prime256v1';
       let spki;
+      if (opts.kem === 'composite') {
+        // id-MLKEM768-X25519-SHA3-256, refused by OID before encapsulation.
+        spki = Buffer.from(asn1.encSequence([
+          asn1.encSequence([codec.encOid('1.3.6.1.5.5.7.6.58')]),
+          codec.encBitString(new Uint8Array([1, 2]))]));
+      } else if (opts.kem) {
+        const name = opts.kem === true ? 'ML-KEM-768' : opts.kem;
+        const pqc = require('../common/crypto_impl/pqc');
+        const pqcX509 = require('../common/crypto_impl/pqc_x509');
+        const made = pqc.KEM_ALGS[name].keygen();
+        kem = { name: name, secretKey: made.secretKey,
+                oid: KEM_OIDS[name] };
+        spki = Buffer.from(pqcX509.encodeSpki(name, made.publicKey));
+      } else {
+      const curve = opts.dh === 'modp2' ? null : 'prime256v1';
       if (curve) {
         ecdh = nodeCrypto.generateKeyPairSync('ec', { namedCurve: curve });
         spki = ecdh.publicKey.export({ type: 'spki', format: 'der' });
@@ -264,6 +346,7 @@ function makeClient() {
                                               intDer(dh.getGenerator()),
                                               intDer(Buffer.from([1]))])]),
           codec.encBitString(intDer(dh.getPublicKey()))]));
+      }
       }
       // MS-PKCA section 2.2.3's paChecksum2, when asked for: the digest
       // named by `opts.paChecksum2`, spoiled with `opts.paChecksum2Wrong`.
@@ -285,7 +368,13 @@ function makeClient() {
         freshnessToken: opts.token || null,
         paChecksum2: paChecksum2,
         clientPublicValue: opts.noDh ? null : new Uint8Array(spki),
-        supportedKdfs: opts.noKdf ? null : ['1.3.6.1.5.2.3.6.2']
+        clientDhNonce: opts.clientDhNonce || null,
+        // A KEM success omits supportedKDFs, so the KDC defaults to
+        // HKDF-SHA-512. The RFC 8636 OID is the Diffie-Hellman default.
+        supportedKdfs: opts.noKdf ? null
+          : (opts.supportedKdfs || (opts.kem && opts.kem !== 'composite'
+              ? null : ['1.3.6.1.5.2.3.6.2'])),
+        kdfEncoding: opts.kdfEncoding || null
       });
       const signed = cryptoLib.pkinitSignedData(anonymous
         ? { contentType: cryptoLib.PKINIT_OID.authData, content: pack }
@@ -330,6 +419,77 @@ function makeClient() {
     const kx = (rep.padata || []).filter(function (p) {
       return p.type === codec.PA.PKINIT_KX;
     })[0];
+    const openReply = async function (replyKey, verified, kdcCert,
+                                      nonceOk) {
+      log.debug("Entering openReply().");
+      let enc = null;
+      try {
+        enc = msgs.readEncKdcRepPart(await kcrypto.etypeById(replyKey.etype)
+          .decrypt(replyKey.key, kcrypto.KEY_USAGE.AS_REP_ENCPART,
+                   rep.encPart.cipher));
+      } catch (e) {
+        log.debug("Caught in openReply(): " + ((e && e.message) || e));
+        enc = null;
+      }
+      // What the KDC wrote INTO the TGT, opened with the krbtgt key.
+      const krbtgt = principals.find(['krbtgt', REALM], REALM);
+      const tgtKey = await principals.longTermKey(krbtgt,
+                                                  rep.ticket.encPart.etype);
+      const part = msgs.readEncTicketPart(await kcrypto.etypeById(
+        rep.ticket.encPart.etype).decrypt(tgtKey,
+          kcrypto.KEY_USAGE.KDC_REP_TICKET, rep.ticket.encPart.cipher));
+      const carried = await principals.preauthProvider().ticketIndicators(
+        part.authorizationData || [],
+        { etype: rep.ticket.encPart.etype, key: tgtKey });
+      const verifiedCas = (part.authorizationData || []).some(function (ad) {
+        if (ad.type !== 1) {
+          return false;
+        }
+        return msgs.readAuthorizationData(asn1.readTlv(ad.data, 0))
+          .some(function (one) { return one.type === 9; });
+      });
+      let kxOk = null;
+      if (kx && enc) {
+        const contribution = msgs.readEncryptionKey(asn1.readTlv(
+          await kcrypto.etypeById(replyKey.etype).decrypt(replyKey.key, 44,
+            msgs.readEncryptedData(asn1.readTlv(kx.value, 0)).cipher), 0));
+        const combined = cryptoLib.krbFxCf2(contribution, replyKey, 'PKINIT',
+                                            'KEYEXCHANGE');
+        kxOk = Buffer.from(combined.key).equals(Buffer.from(enc.key.key));
+      }
+      log.debug("Leaving openReply().");
+      return { ok: !!enc, rep: rep, enc: enc, signatureOk: verified.ok,
+               kdcCert: kdcCert, nonceOk: nonceOk,
+               flags: enc ? msgs.ticketFlagNames(enc.flags) : [],
+               indicators: carried.indicators, verifiedCas: verifiedCas,
+               kxOk: kxOk, crealm: rep.crealm, sessionKey: enc && enc.key };
+    };
+    if (kem) {
+      const kemRep = codec.readPaPkAsRepKem(pkRep.value);
+      const signedReply = cryptoLib.pkinitReadSignedData(
+        kemRep.kemSignedData);
+      const kdcCert = signedReply.certificates[0];
+      const verified = cryptoLib.pkinitVerifySignedData(signedReply,
+                                                         kdcCert);
+      const info = codec.readKdcKemInfo(new Uint8Array(
+        signedReply.eContent));
+      const ss = require('../common/crypto_impl/pqc').KEM_ALGS[kem.name]
+        .decapsulate(info.ciphertext, kem.secretKey);
+      const replyKey = cryptoLib.pkinitKemHkdf(Buffer.from(ss),
+        codec.encPkinitKemSuppPubInfo({
+          etype: 18, asReq: bytes,
+          kemSignedData: kemRep.kemSignedData
+        }), 18);
+      const opened = await openReply(replyKey, verified, kdcCert,
+        info.nonce === 123456789);
+      opened.kemWire = pkRep.value[0] === 0xa2;
+      opened.kemContent = signedReply.eContentType ===
+        cryptoLib.PKINIT_OID.kemKeyData;
+      opened.kemAlgorithm = info.algorithm === kem.oid;
+      opened.kemKdf = info.kdf === HKDF_SHA512;
+      log.debug("Leaving asReq(). AS-REP, ML-KEM.");
+      return opened;
+    }
     const dh = codec.readPaPkAsRep(pkRep.value);
     const signedReply = cryptoLib.pkinitReadSignedData(dh.dhSignedData);
     const kdcCert = signedReply.certificates[0];
@@ -350,46 +510,10 @@ function makeClient() {
                                                    : REALM, body.cname),
       server: codec.encKrb5PrincipalName(REALM, body.sname), etype: 18,
       asReq: bytes, pkAsRep: pkRep.value }), 18);
-    let enc = null;
-    try {
-      enc = msgs.readEncKdcRepPart(await kcrypto.etypeById(18).decrypt(
-        replyKey.key, kcrypto.KEY_USAGE.AS_REP_ENCPART, rep.encPart.cipher));
-    } catch (e) {
-      log.debug("Caught in asReq(): " + ((e && e.message) || e));
-      enc = null;
-    }
-    // What the KDC wrote INTO the TGT, opened with the krbtgt key.
-    const krbtgt = principals.find(['krbtgt', REALM], REALM);
-    const tgtKey = await principals.longTermKey(krbtgt,
-                                                rep.ticket.encPart.etype);
-    const part = msgs.readEncTicketPart(await kcrypto.etypeById(
-      rep.ticket.encPart.etype).decrypt(tgtKey,
-        kcrypto.KEY_USAGE.KDC_REP_TICKET, rep.ticket.encPart.cipher));
-    const carried = await principals.preauthProvider().ticketIndicators(
-      part.authorizationData || [],
-      { etype: rep.ticket.encPart.etype, key: tgtKey });
-    const verifiedCas = (part.authorizationData || []).some(function (ad) {
-      if (ad.type !== 1) {
-        return false;
-      }
-      return msgs.readAuthorizationData(asn1.readTlv(ad.data, 0))
-        .some(function (one) { return one.type === 9; });
-    });
-    let kxOk = null;
-    if (kx && enc) {
-      const contribution = msgs.readEncryptionKey(asn1.readTlv(
-        await kcrypto.etypeById(replyKey.etype).decrypt(replyKey.key, 44,
-          msgs.readEncryptedData(asn1.readTlv(kx.value, 0)).cipher), 0));
-      const combined = cryptoLib.krbFxCf2(contribution, replyKey, 'PKINIT',
-                                          'KEYEXCHANGE');
-      kxOk = Buffer.from(combined.key).equals(Buffer.from(enc.key.key));
-    }
+    const opened = await openReply(replyKey, verified, kdcCert,
+      keyInfo.nonce === 123456789);
     log.debug("Leaving asReq(). AS-REP.");
-    return { ok: !!enc, rep: rep, enc: enc, signatureOk: verified.ok,
-             kdcCert: kdcCert, nonceOk: keyInfo.nonce === 123456789,
-             flags: enc ? msgs.ticketFlagNames(enc.flags) : [],
-             indicators: carried.indicators, verifiedCas: verifiedCas,
-             kxOk: kxOk, crealm: rep.crealm, sessionKey: enc && enc.key };
+    return opened;
   };
 
   log.debug("Leaving makeClient().");
@@ -555,6 +679,67 @@ async function renewTillCapped(t, c, who, token) {
   log.debug("Leaving renewTillCapped().");
 }
 
+// RFC 9882: an ML-DSA KDC signs the SET OF signed attributes (tag 0x31)
+// with SHA-512. Table 1 then refuses SHA-256 for ML-DSA-65 before the
+// signature itself is checked, so a broken signature does not matter.
+function cmsMlDsa(t) {
+  log.debug("Entering cmsMlDsa().");
+  t.log.info('=== 2b. an ML-DSA SignedData (RFC 9882) ===');
+  const cryptoLib = require('../common/crypto');
+  let made = null;
+  try {
+    made = cryptoLib.selfSignedMlDsaCertificate({
+      algorithm: 'ml-dsa-65' });
+  } catch (e) {
+    log.debug("Caught in cmsMlDsa(): " + ((e && e.message) || e));
+    // The tests image is node 24 / OpenSSL 3.5, which can make this key.
+    // A runtime that cannot is a failure of this job, not a skip.
+    t.check(false, 'this runtime can make an ML-DSA-65 certificate',
+            (e && e.message) || String(e));
+    log.debug("Leaving cmsMlDsa(). No certificate.");
+    return;
+  }
+  const certDer = Buffer.from(made.certB64, 'base64');
+  const signed = cryptoLib.pkinitSignedData({
+    contentType: cryptoLib.PKINIT_OID.kemKeyData,
+    content: Buffer.from('kem-content'),
+    signerCertDer: certDer,
+    chainDers: [],
+    privateKey: made.privateKeyPem,
+    keyAlg: 'ml-dsa-65'
+  });
+  const read = cryptoLib.pkinitReadSignedData(signed);
+  const verified = cryptoLib.pkinitVerifySignedData(read, certDer);
+  t.check(verified.ok && verified.digest === 'sha512' &&
+          read.eContentType === cryptoLib.PKINIT_OID.kemKeyData,
+          'an ML-DSA-65 signer uses SHA-512 and id-pkinit-KEMKeyData',
+          JSON.stringify(verified));
+  // SHA-512 is 2.16.840.1.101.3.4.2.3. SHA-256 is the same OID with the
+  // last byte 0x01. The first two copies sit in digestAlgorithms and in
+  // SignerInfo.digestAlgorithm, outside the signer certificate.
+  const sha512Oid = Buffer.from('0609608648016503040203', 'hex');
+  const broken = Buffer.from(signed);
+  let patched = 0;
+  let from = 0;
+  while (patched < 2) {
+    const at = broken.indexOf(sha512Oid, from);
+    if (at < 0) {
+      break;
+    }
+    broken[at + sha512Oid.length - 1] = 0x01;
+    patched += 1;
+    from = at + sha512Oid.length;
+  }
+  t.check(patched === 2, 'both SHA-512 digest OIDs were found outside ' +
+          'the signer certificate', String(patched));
+  const bad = cryptoLib.pkinitVerifySignedData(
+    cryptoLib.pkinitReadSignedData(broken), certDer);
+  t.check(!bad.ok && bad.reason === 'digest',
+          'ML-DSA-65 refuses SHA-256 (RFC 9882 Table 1) before the ' +
+          'signature is checked', JSON.stringify(bad));
+  log.debug("Leaving cmsMlDsa().");
+}
+
 async function throughTheKdc(t) {
   log.debug("Entering throughTheKdc().");
   const c = makeClient();
@@ -658,6 +843,72 @@ async function throughTheKdc(t) {
           JSON.stringify(noDh));
   await renewTillCapped(t, c, ALICE, first.token);
   await paChecksum2(t, c, ALICE, alice, first.token);
+  // Pure ML-KEM, the editor's copy of draft-ietf-kitten-pkinit-pqc. The
+  // certificate stays the classical smart-card logon one; the KEM is the
+  // ephemeral clientPublicValue. These run before the revocation below.
+  const kemGood = await asReq(ALICE, alice, { token: first.token,
+                                              kem: true });
+  t.check(kemGood.ok && kemGood.signatureOk && kemGood.nonceOk &&
+          kemGood.kemWire && kemGood.kemContent &&
+          kemGood.kemAlgorithm && kemGood.kemKdf &&
+          kemGood.indicators.indexOf('pkinit') !== -1 &&
+          kemGood.indicators.indexOf('pkinit-hardware') !== -1,
+          'an ML-KEM-768 AuthPack agrees the reply key with HKDF-SHA-512 ' +
+          'and the TGT carries pkinit and pkinit-hardware',
+          JSON.stringify(kemGood.ok ? {
+            wire: kemGood.kemWire, content: kemGood.kemContent,
+            algorithm: kemGood.kemAlgorithm, kdf: kemGood.kemKdf,
+            indicators: kemGood.indicators
+          } : kemGood));
+  const kemNamed = await asReq(ALICE, alice, {
+    token: first.token, kem: true,
+    kdfEncoding: 'algorithm-identifier',
+    supportedKdfs: [HKDF_SHA512] });
+  t.check(kemNamed.ok && kemNamed.kemKdf,
+          'an AlgorithmIdentifier supportedKDF of HKDF-SHA-512 is taken',
+          JSON.stringify(kemNamed.ok ? { kdf: kemNamed.kemKdf }
+                                     : kemNamed));
+  const kemNonce = await refusalCodeOf(c, function () {
+    return asReq(ALICE, alice, { token: first.token, kem: true,
+      clientDhNonce: Buffer.from('abcd'),
+      supportedKdfs: ['1.3.6.1.5.2.3.6.2'] });
+  });
+  t.check(!kemNonce.ok && kemNonce.code === 24 &&
+          kemNonce.errorCode === 'STS-KRB-0264',
+          'a clientDHNonce on a pure ML-KEM request is ' +
+          'KDC_ERR_PREAUTH_FAILED, STS-KRB-0264',
+          JSON.stringify(kemNonce));
+  const kemKdf = await refusalCodeOf(c, function () {
+    return asReq(ALICE, alice, { token: first.token, kem: true,
+      supportedKdfs: ['1.3.6.1.5.2.3.6.2'] });
+  });
+  t.check(!kemKdf.ok && kemKdf.code === 100 &&
+          kemKdf.errorCode === 'STS-KRB-0196',
+          'an RFC 8636 KDF on a KEM request is ' +
+          'KDC_ERR_NO_ACCEPTABLE_KDF, STS-KRB-0196',
+          JSON.stringify(kemKdf));
+  const composite = await refusalCodeOf(c, function () {
+    return asReq(ALICE, alice, { token: first.token,
+                                 kem: 'composite' });
+  });
+  t.check(!composite.ok && composite.code === 65 &&
+          composite.errorCode === 'STS-KRB-0195',
+          'a composite KEM is refused ' +
+          'KDC_ERR_DH_KEY_PARAMETERS_NOT_ACCEPTED, STS-KRB-0195',
+          JSON.stringify(composite));
+  const kdcPqc = await pki.issueKdcKeyPair(realms.currentId(), {
+    slot: 'kdc:pqc-test',
+    principalNameDer: codec.encKrb5PrincipalName(REALM, {
+      type: 2, name: ['krbtgt', REALM] }),
+    commonName: 'kdc-pqc', keyAlg: 'ml-dsa-65'
+  });
+  t.check(kdcPqc.ok && kdcPqc.issued &&
+          kdcPqc.issued.keyAlg === 'ml-dsa-65' &&
+          Array.isArray(kdcPqc.issued.chainWithoutRootPem),
+          'an ML-DSA-65 KDC key is issued in its own slot, beside the ' +
+          'cached EC key the exchanges above were signed with',
+          JSON.stringify(kdcPqc.ok ? { keyAlg: kdcPqc.issued.keyAlg }
+                                   : kdcPqc));
   const revoked = await core.revokeEnrolled(alice.record.serialHex,
                                             'keyCompromise', 'test');
   t.check(revoked && revoked.ok !== false, 'the certificate is revoked');
@@ -883,6 +1134,7 @@ module.exports = {
     log.debug("Entering run().");
     kdfMatchesTheVectors(t);
     theCodec(t);
+    cmsMlDsa(t);
     spnegoReadsPkinit(t);
     await throughTheKdc(t);
     inProduct(t);

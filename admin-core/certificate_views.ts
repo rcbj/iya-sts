@@ -738,6 +738,53 @@ class CertificateViews {
   }
 
   // ---------------------------------------------------------------------------
+  // ONE CERTIFICATE A PERSON HOLDS, DESCRIBED FOR THEM (#2302). The portal's
+  // PIV tab opens the same details view the console draws, for a certificate
+  // the CALLER found on the person's own entry and handed in by its PEM. So
+  // nothing is looked up by fingerprint across the realm, which is
+  // `detailsView()`'s question and an administrator's: the chain is built
+  // over this realm's certificate authorities alone, and `appearances` is
+  // the person's own entry.
+  // ---------------------------------------------------------------------------
+  /**
+   * Describes one certificate a person holds, chained over this realm's
+   * certificate authorities.
+   *
+   * @param pem - the certificate, from the person's own entry
+   * @returns the details view, as `detailsView()` answers one
+   */
+  async ownDetailsView(pem) {
+    const { log, details, errorCodes, realms } = this.deps;
+    log.debug("Entering CertificateViews.ownDetailsView().");
+    const catalogue = this.newCatalogue();
+    this.addAuthorities(catalogue);
+    const candidates = catalogue.entries().map(function (one) {
+      return one.pem;
+    });
+    let model;
+    try {
+      model = await details.detailsFor(String(pem || ''), candidates,
+                                       { anchors: this.anchorsOf(catalogue) });
+    } catch (e) {
+      log.error(errorCodes.tag('STS-ACCOUNT-0025') + 'certificate_views: a ' +
+                'person\'s certificate could not be described: ' +
+                ((e && e.message) || e));
+      log.debug("Leaving CertificateViews.ownDetailsView(). Failed.");
+      return this.refusal('STS-ACCOUNT-0025',
+        'The certificate could not be described: ' +
+        ((e && e.message) || e));
+    }
+    log.debug("Leaving CertificateViews.ownDetailsView().");
+    return Object.assign({ ok: true,
+                           realm: this.scopeOfRealm() || realms.DEFAULT_ID,
+                           appearances: [{ label: 'Your entry',
+                                           where: 'persons' }],
+                           pqc: this.pqcOf(model.certificate &&
+                                           model.certificate.pem) || null },
+                         model);
+  }
+
+  // ---------------------------------------------------------------------------
   // EVERY CERTIFICATE THIS REALM HOLDS, as a list a caller walks to find the
   // fingerprint it wants. Paged the way every list on `/admin-api` is, and
   // filterable by `q` over the subject, the issuer and where it appears.
@@ -1077,6 +1124,7 @@ export = {
   instanceOrigin: (): string => slot.origin(),
   normalFingerprint: slot.forward('normalFingerprint'),
   detailsView: slot.forward('detailsView'),
+  ownDetailsView: slot.forward('ownDetailsView'),
   listView: slot.forward('listView'),
   pqcOf: slot.forward('pqcOf'),
   inspectView: slot.forward('inspectView'),

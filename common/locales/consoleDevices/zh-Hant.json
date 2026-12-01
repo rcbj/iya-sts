@@ -154,6 +154,7 @@
   "registrationHtml.decidesHeading": "由什麼決定裝置",
   "registrationHtml.decidesNote": "風險評分：訊號 {signals}——最後兩個會降低分數；unregistered-device {expect, select, yes {對此處的任何人都會觸發（devices.expectRegistered）} other {只對註冊過裝置的人員觸發}}。簽發原則（{policy}）：已遭入侵的裝置{refuse, select, yes {會被<strong>拒絕</strong>} other {只是一個風險訊號}}；合規的已註冊裝置{require, select, yes {是<strong>必要的</strong>} attested {是<strong>必要的</strong>，且須經證明} other {不是必要的（預設關閉）}}。acr 為 <code>{acr}</code>，宣告為 {claim}。",
   "registrationHtml.adminDeviceNote": "管理主控台與個人的 admin:* 權杖：{state, select, armed {每位管理員都<strong>必須</strong>使用符合規範的已註冊裝置（devices.requireCompliantDeviceForAdmin），自 {armedAt} 起已啟用。} pending {<strong>尚未生效</strong>：還沒有管理員從符合規範的已註冊裝置登入，因此每位管理員都會獲准進入。請在使用者入口網站的「裝置」頁面註冊您的裝置，在裝置清單中將其標示為符合規範，然後使用其上的通行金鑰或憑證登入：這次登入會啟用該要求，而且它會保持啟用。} other {不要求裝置（此處 devices.requireCompliantDeviceForAdmin 已關閉；在產品模式下預設開啟）。}}",
+  "registrationHtml.adminDeviceWindow": "{started, select, yes {<strong>將於 {armsAt} 自動啟用</strong>，還剩 {leftDays, plural, one {# 天} other {# 天}} {leftHours, plural, one {# 小時} other {# 小時}}，無論是否有人從符合規範的裝置登入（{setting} = {days}）。請在此之前為每位管理員註冊一台裝置並將其標示為符合規範：之後，透過 /admin-api 使用部署的管理憑證是唯一的恢復途徑。} other {<strong>在下一位主控台管理員登入 {days, plural, one {# 天} other {# 天}}後自動啟用</strong>（{setting}），無論是否有人從符合規範的裝置登入。請先為每位管理員註冊一台裝置並將其標示為符合規範。}}",
   "registrationHtml.settings": "設定",
   "monitorHtml.devices": "裝置",
   "monitorHtml.keys": "金鑰",

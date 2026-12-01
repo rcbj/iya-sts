@@ -232,7 +232,11 @@ function childMain() {
          'B9. a body with no report is refused 400 and not reflected',
          r8.status + ' ' + r8.body);
     const r9 = await ask('GET', '/web/csp-report');
-    note(r9.status === 404, 'B10. GET is not answered', r9.status);
+    // 405 since #2320 (ASVS 5.0.0 4.1.4): the route exists for POST only,
+    // so a GET is a method it does not serve, answered with Allow. Either
+    // answer means no report handler ran.
+    note(r9.status === 405 || r9.status === 404,
+         'B10. GET is not answered', r9.status);
     cspReports.reset();
     let last = null;
     let firstRefused = 0;

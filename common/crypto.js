@@ -1004,8 +1004,10 @@ function withoutCertificateText(signatureXml) {
 // swapped for another validly-signed one, which is the signature-wrapping
 // attack the guards in every XML library exist to stop.
 //
-// So the target is chosen HERE, by policy: the first element with the wanted
-// local name that carries a ds:Signature as a DIRECT CHILD. The vendored engine
+// So the target is chosen HERE, by policy: the DOCUMENT ELEMENT, when it has
+// the wanted local name and carries a ds:Signature as a DIRECT CHILD (since
+// 2026-11-30; `nested: true` restores the first such element anywhere, and
+// `verifyXmlElementSignature()` verifies one nested element as a root). The vendored engine
 // is then handed exactly two things — that one signature, serialized on its
 // own, and the target element with that signature removed as `referencedXml`.
 // It has no opportunity to choose differently, and it still brings its full
@@ -1068,9 +1070,22 @@ function verifyXmlSignature(xml, opts) {
   }
 
   // The target: the first element of that name carrying its OWN signature.
+  // **THE ROOT, UNLESS A NESTED ELEMENT IS ASKED FOR BY NAME (2026-11-30,
+  // ASVS 5.0.0 1.5.3).** "The first element with the wanted local name that
+  // carries a signature" let a caller verify one element and READ another:
+  // an unsigned <Assertion> wrapping, or placed ahead of, a genuinely signed
+  // one verified here, and every reader that took the root or the first
+  // child read the attacker's. So by default only the document element is a
+  // candidate, and the caller reads what it handed in. `nested: true` keeps
+  // the old search for a caller that reads nothing it did not verify; a
+  // caller that must verify ONE nested element uses
+  // `verifyXmlElementSignature()`, which hands that element in as a root.
+  const rootOnly = !options.nested;
   let target = null;
   let sigEl = null;
-  const candidates = doc.getElementsByTagName('*');
+  const candidates = rootOnly
+    ? (doc.documentElement ? [doc.documentElement] : [])
+    : doc.getElementsByTagName('*');
   for (let i = 0; i < candidates.length && !target; i++) {
     if (candidates[i].localName !== wanted) {
       continue;
@@ -1094,8 +1109,15 @@ function verifyXmlSignature(xml, opts) {
     log.debug('Leaving verifyXmlSignature(). No signed <' + wanted + '>.');
     return errorCodes.mark({ ok: false, present: false,
              why: exists
-               ? 'the <' + wanted + '> carries no ds:Signature of its own'
-               : 'the document contains no <' + wanted + '> at all' },
+               ? (rootOnly
+                   ? 'the document\'s root <' + wanted + '> carries no ' +
+                     'ds:Signature of its own (a signature on a nested ' +
+                     'element does not vouch for the root that is read)'
+                   : 'the <' + wanted + '> carries no ds:Signature of its ' +
+                     'own')
+               : (rootOnly
+                   ? 'the document\'s root element is not a <' + wanted + '>'
+                   : 'the document contains no <' + wanted + '> at all') },
                            'STS-KEYS-0008');
   }
 
@@ -1398,6 +1420,31 @@ const XML_ACCEPTED_TRANSFORMS = Object.freeze([
 // verify (STS-KEYS-0012). The copy carries every declaration in scope; the
 // exclusive canonicalization renders only the listed and the visibly used,
 // so it canonicalizes as the signature did in place.
+// ---------------------------------------------------------------------------
+// VERIFY THE SIGNATURE ON ONE DOM ELEMENT THE CALLER WILL READ (2026-11-30,
+// ASVS 5.0.0 1.5.3). The element is serialized on its own, with the
+// namespace declarations in scope where it stood (exclusive c14n renders
+// only those it visibly uses, so no octet is added that the signer did not
+// sign), and verified as the ROOT of that document — so the element whose
+// signature verified and the element the caller reads are the same node.
+// Answers what `verifyXmlSignature()` answers.
+// ---------------------------------------------------------------------------
+function verifyXmlElementSignature(element, opts) {
+  log.debug("Entering verifyXmlElementSignature().");
+  if (!element || element.nodeType !== 1) {
+    log.debug("Leaving verifyXmlElementSignature(). No element.");
+    return errorCodes.mark({ ok: false, present: false,
+             why: 'there is no element to verify' }, 'STS-KEYS-0008');
+  }
+  const own = element.parentNode && element.parentNode.nodeType === 1
+    ? withInScopeNamespaces(element) : element;
+  const xml = new xmldom.XMLSerializer().serializeToString(own);
+  const answer = verifyXmlSignature(xml, Object.assign({}, opts || {},
+    { element: element.localName, nested: false }));
+  log.debug("Leaving verifyXmlElementSignature(). ok=" + !!answer.ok);
+  return answer;
+}
+
 function withInScopeNamespaces(element) {
   log.debug("Entering withInScopeNamespaces().");
   const copy = element.cloneNode(true);
@@ -1908,8 +1955,7 @@ function verifyWsSecurityHmac(xml, opts) {
         const expected = nodeCrypto.createHmac(row.hash, key)
           .update(Buffer.from(String(octets), 'binary')).digest();
         const given = Buffer.from(String(signatureBytes), 'binary');
-        return given.length === expected.length &&
-          nodeCrypto.timingSafeEqual(given, expected);
+        return paddedTimingSafeEqual(given, expected);
       }
     });
   } catch (e) {
@@ -4677,8 +4723,7 @@ function verifyBytes(prepared, key) {
     const expected = nodeCrypto.createHmac(spec.hash, key)
       .update(signingInput).digest();
     log.debug('Leaving verifyBytes(). HMAC.');
-    return expected.length === signature.length &&
-           nodeCrypto.timingSafeEqual(expected, signature);
+    return paddedTimingSafeEqual(expected, signature);
   }
   // A raw ECDSA signature is a fixed length; a wrong one reaches OpenSSL as
   // a buffer it will refuse in a way that names nothing, so it is checked
@@ -5176,10 +5221,11 @@ function mlkemCheckEncapsulationKey(set, ek) {
   log.debug('Leaving mlkemCheckEncapsulationKey().');
 }
 
-// The key pair from the 64-octet seed d || z (FIPS 203 KeyGen_internal).
-// `dk` is the EXPANDED decapsulation key, which never leaves this section:
-// the seed is the key's only stored form (pqc-kem-06 section 8, HPKE-PQ
-// section 3).
+// The encapsulation key of the 64-octet seed d || z (FIPS 203
+// KeyGen_internal), derived by OpenSSL. The seed is the key's only stored
+// form (pqc-kem-06 section 8, HPKE-PQ section 3), and decapsulation hands
+// OpenSSL the seed too: no expanded dk is made here (ASVS 5.0.0 11.2.4,
+// 2026-11-30; it was @noble/post-quantum's keygen until then).
 function mlkemFromSeed(set, seed) {
   log.debug('Entering mlkemFromSeed(). ' + set);
   const spec = MLKEM_SETS[set];
@@ -5190,9 +5236,9 @@ function mlkemFromSeed(set, seed) {
                     '(FIPS 203 KeyGen_internal); this one is ' +
                     bytes.length + ' octets');
   }
-  const pair = spec.impl.keygen(new Uint8Array(bytes));
+  const ek = spec.impl.publicFromSeed(new Uint8Array(bytes));
   log.debug('Leaving mlkemFromSeed().');
-  return { ek: Buffer.from(pair.publicKey), dk: pair.secretKey };
+  return { ek: Buffer.from(ek) };
 }
 
 // `randomness`, when given, is FIPS 203's 32-octet m (Encaps_internal) —
@@ -5218,9 +5264,15 @@ function mlkemDecaps(set, seed, ct) {
     throw new Error('an ' + set + ' ciphertext is ' + spec.Nct +
                     ' octets; this one is ' + bytes.length);
   }
-  const keys = mlkemFromSeed(set, seed);
+  const sk = Buffer.from(seed);
+  if (sk.length !== 64) {
+    log.debug('Leaving mlkemDecaps(). Wrong seed size.');
+    throw new Error('an ML-KEM private key is the 64-octet seed d || z ' +
+                    '(FIPS 203 KeyGen_internal); this one is ' +
+                    sk.length + ' octets');
+  }
   const ss = Buffer.from(spec.impl.decapsulate(new Uint8Array(bytes),
-                                               keys.dk));
+                                               new Uint8Array(sk)));
   log.debug('Leaving mlkemDecaps().');
   return ss;
 }
@@ -6892,10 +6944,9 @@ function openContent(spec, cek, iv, aad, ciphertext, tag) {
   log.debug('Entering openContent(). mode=' + spec.mode);
   if (spec.mode === 'cbc-hmac') {
     const expected = cbcHmacTag(spec, cek, iv, aad, ciphertext);
-    // timingSafeEqual throws on a length mismatch, so the length is checked
-    // first — and a wrong length is a wrong tag either way.
-    if (expected.length !== tag.length ||
-        !nodeCrypto.timingSafeEqual(expected, tag)) {
+    // The tag is compared at the longer length. Returning on a short tag
+    // first would skip the compare (ASVS 11.2.4).
+    if (!paddedTimingSafeEqual(expected, tag)) {
       log.debug('Leaving openContent(). The tag did not verify.');
       throw new Error('the authentication tag does not verify');
     }
@@ -9335,19 +9386,59 @@ function publicKeySpkiThumbprint(publicKey) {
 }
 
 // ---------------------------------------------------------------------------
-// COMPARE TWO SECRETS WITHOUT LEAKING THEIR LENGTH OR THEIR PREFIX.
+// COMPARE TWO BUFFERS IN A TIME THAT DOES NOT FOLLOW WHERE THEY DIFFER, NOR
+// HOW LONG THE OTHER ONE IS (ASVS 11.2.4; HMAC-then-compare since 2026-11-30).
 //
-// `crypto.timingSafeEqual()` THROWS when the two buffers differ in length,
-// which is the trap both previous copies had to work around and one of them
-// worked around by testing the length first — so the length is compared in
-// variable time before the contents are compared in constant time. That is the
-// correct shape and it is worth saying why it is not a hole: the length of a
-// client secret is not the secret, and there is no constant-time comparison of
-// two strings of different lengths to be had.
+// `crypto.timingSafeEqual()` throws when the lengths differ, and returning
+// on that difference skips the compare, which is the leak. Until 2026-11-30
+// both buffers were zero-padded to the LONGER length and compared, so the
+// compare's time still followed the longer of the two. Now each input is
+// HMAC-SHA256'd under PROCESS_COMPARE_KEY, a random key made once per
+// process, and the two 32-byte digests are compared with
+// `timingSafeEqual()`. The compare is the same 32 bytes whatever the
+// inputs, so its time is independent of both lengths and of where they
+// differ; two inputs of different lengths give different digests, so the
+// contract is unchanged — true exactly when they are the same bytes,
+// length included. WHAT IS NOT INDEPENDENT of length is the hashing: each
+// HMAC takes time that follows its OWN input's length, and an attacker
+// already knows the length of what they sent; the secret side's hashing
+// time follows the secret's length, which this does not hide. The key
+// only makes the digests unpredictable, so nobody can choose an input
+// whose digest shares a prefix with the secret's; it is never persisted,
+// logged or exported, and a restart makes a new one, which is harmless
+// because nothing outlives the call.
+//
+// A caller that returns on `a.length !== b.length` before calling this
+// puts the leak back.
+//
+// No Entering/Leaving. `bytesEqualConstantTime()` is on the enrollment
+// path, and a debug line here would drown the log.
 // ---------------------------------------------------------------------------
+const PROCESS_COMPARE_KEY = nodeCrypto.randomBytes(32);
+
 /**
- * Compares two secrets in constant time; only a length difference is
- * found in variable time.
+ * Compares two buffers through an HMAC of each under a per-process random
+ * key, so the compare itself is always 32 bytes.
+ *
+ * @param left - a Buffer, a typed array, or bytes
+ * @param right - the other
+ * @returns true when they are the same bytes, length included
+ */
+function paddedTimingSafeEqual(left, right) {
+  const aIn = Buffer.isBuffer(left) ? left : Buffer.from(left || []);
+  const bIn = Buffer.isBuffer(right) ? right : Buffer.from(right || []);
+  const a = nodeCrypto.createHmac('sha256', PROCESS_COMPARE_KEY)
+                      .update(aIn)
+                      .digest();
+  const b = nodeCrypto.createHmac('sha256', PROCESS_COMPARE_KEY)
+                      .update(bIn)
+                      .digest();
+  return nodeCrypto.timingSafeEqual(a, b);
+}
+
+/**
+ * Compares two secrets. The compare always runs, including when the
+ * UTF-8 lengths differ.
  *
  * @param a - one value
  * @param b - the other
@@ -9357,12 +9448,9 @@ function constantTimeEquals(a, b) {
   log.debug("Entering constantTimeEquals().");
   const left = Buffer.from(String(a == null ? '' : a), 'utf8');
   const right = Buffer.from(String(b == null ? '' : b), 'utf8');
-  if (left.length !== right.length) {
-    log.debug("Leaving constantTimeEquals().");
-    return false;
-  }
+  const same = paddedTimingSafeEqual(left, right);
   log.debug("Leaving constantTimeEquals().");
-  return nodeCrypto.timingSafeEqual(left, right);
+  return same;
 }
 
 // ---------------------------------------------------------------------------
@@ -10135,6 +10223,18 @@ const DEK_ID_PATTERN = /^[A-Za-z0-9_.-]{8,200}$/;
  */
 function kekBytes(value) {
   log.debug('Entering kekBytes().');
+  // A KEY HELD AS A KeyObject (ASVS 11.7.2): its bytes are a COPY, made for
+  // the one caller that needs bytes, which zeroes it when done.
+  if (isKeyObject(value) && value.type === 'secret') {
+    if (Number(value.symmetricKeySize || 0) < KEK_KEY_BYTES) {
+      throw new Error(errorCodes.tag('STS-KEYS-0002') +
+                      'the key-encryption key is ' + value.symmetricKeySize +
+                      ' bytes and at least ' + KEK_KEY_BYTES +
+                      ' are required');
+    }
+    log.debug('Leaving kekBytes(). A copy of a held key.');
+    return value.export();
+  }
   if (Buffer.isBuffer(value)) {
     if (value.length < KEK_KEY_BYTES) {
       throw new Error(errorCodes.tag('STS-KEYS-0002') +
@@ -10173,6 +10273,205 @@ function kekBytes(value) {
   }
   log.debug('Leaving kekBytes(). Raw text.');
   return raw;
+}
+
+// ---------------------------------------------------------------------------
+// THE KEY-ENCRYPTION KEY AND EVERY DATA KEY HELD AS A `KeyObject` (ASVS
+// 11.7.2, 2026-11-30). Until this date the KEK sat in `keystore.js` as the
+// text or Buffer its provider handed back, and every wrap decoded a fresh
+// Buffer of it; each data key was a Buffer for the life of the process. A
+// KeyObject keeps the bytes in node's native memory, out of the JavaScript
+// heap (so out of a heap snapshot), and nothing here copies them out except
+// where an algorithm built in JavaScript needs bytes (AES-SIV, below), which
+// zeroes its copy at once.
+//
+// **WHAT THIS DOES NOT DO**: a secret KeyObject is not in OpenSSL's secure
+// heap (node keeps it in its own allocation), and the bytes are released
+// rather than wiped when the KeyObject is collected. The text a provider
+// handed back is a string, and a string cannot be wiped either. The claim is
+// a smaller, shorter-lived exposure, not none; `common/CLAUDE.md` (*THE KEYS
+// IN MEMORY*) states it.
+// ---------------------------------------------------------------------------
+/**
+ * Returns the key-encryption key as a secret `KeyObject`, from anything
+ * `kekBytes()` reads. A Buffer this function decoded is zeroed; one the
+ * caller handed in is the caller's to zero.
+ *
+ * @param value - the key as a provider handed it back, or a KeyObject
+ * @returns the KeyObject
+ * @throws Error for a key shorter than 32 bytes
+ */
+function kekKeyObject(value) {
+  log.debug('Entering kekKeyObject().');
+  if (isKeyObject(value) && value.type === 'secret') {
+    kekBytes(value).fill(0);
+    log.debug('Leaving kekKeyObject(). Already one.');
+    return value;
+  }
+  const bytes = kekBytes(value);
+  const key = nodeCrypto.createSecretKey(Buffer.from(bytes));
+  if (bytes !== value) {
+    bytes.fill(0);
+  }
+  log.debug('Leaving kekKeyObject().');
+  return key;
+}
+
+/**
+ * Returns a symmetric key as a secret `KeyObject`, and zeroes the Buffer it
+ * was made from (ASVS 11.7.2): an HMAC key a caller derived and keeps.
+ *
+ * @param bytes - the key
+ * @returns the KeyObject
+ */
+function secretKeyObject(bytes) {
+  log.debug('Entering secretKeyObject().');
+  const key = nodeCrypto.createSecretKey(Buffer.from(bytes));
+  if (Buffer.isBuffer(bytes)) {
+    bytes.fill(0);
+  }
+  log.debug('Leaving secretKeyObject().');
+  return key;
+}
+
+/**
+ * What OpenSSL's secure heap holds now (`--secure-heap`; ASVS 11.7.2): its
+ * size, its smallest allocation, how much is in use and the share. A total of
+ * 0 means the process was started without one.
+ *
+ * @returns `{ total, min, used, utilization }`
+ */
+function secureHeapUsed() {
+  log.debug('Entering secureHeapUsed().');
+  let out = { total: 0, min: 0, used: 0, utilization: 0 };
+  try {
+    const got = nodeCrypto.secureHeapUsed();
+    out = { total: Number(got.total) || 0, min: Number(got.min) || 0,
+            used: Number(got.used) || 0,
+            utilization: Number(got.utilization) || 0 };
+  } catch (e) {
+    // A runtime without the call answers "no secure heap", which is what
+    // the caller reports; nothing else depends on it.
+    log.debug('Caught in secureHeapUsed(): ' + ((e && e.message) || e));
+  }
+  log.debug('Leaving secureHeapUsed().');
+  return out;
+}
+
+// The KEK as HKDF's input keying material: the KeyObject itself where it is
+// one, so no copy of its bytes is made.
+function kekIkm(kek) {
+  log.debug('Entering kekIkm().');
+  log.debug('Leaving kekIkm().');
+  return isKeyObject(kek) && kek.type === 'secret' ? kek : kekBytes(kek);
+}
+
+/**
+ * Returns a data encryption key as a secret `KeyObject`, and zeroes the
+ * Buffer it was made from.
+ *
+ * @param key - the DEK's bytes (32 or 64), or a KeyObject (returned)
+ * @returns the KeyObject
+ * @throws Error for a key of another length
+ */
+function dekKeyObject(key) {
+  log.debug('Entering dekKeyObject().');
+  if (isKeyObject(key) && key.type === 'secret') {
+    dekLength(key);
+    log.debug('Leaving dekKeyObject(). Already one.');
+    return key;
+  }
+  const out = nodeCrypto.createSecretKey(Buffer.from(dekBytes(key)));
+  key.fill(0);
+  log.debug('Leaving dekKeyObject().');
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// A PRIVATE KEY SEALED IN MEMORY (#2361's follow-up, ASVS 5.0.0 11.7.2).
+//
+// The certificate authority's tier keys are held SEALED between uses:
+// AES-256-GCM under a key made at random for this process (each request
+// worker thread makes its own) and held as a secret KeyObject, never
+// written anywhere and never sent. `keystore.js` unseals one into a
+// KeyObject or a Buffer for the signature that needs it and drops it after
+// (`keys.caKeyIdleS`). The additional data names the key, so a sealed value
+// cannot be opened as another's.
+// ---------------------------------------------------------------------------
+
+/**
+ * A fresh key to seal private keys in memory under: 32 random bytes as a
+ * secret KeyObject, the bytes zeroed.
+ *
+ * @returns the KeyObject
+ */
+function memorySealKey() {
+  log.debug('Entering memorySealKey().');
+  const raw = nodeCrypto.randomBytes(KEK_KEY_BYTES);
+  const key = nodeCrypto.createSecretKey(raw);
+  raw.fill(0);
+  log.debug('Leaving memorySealKey().');
+  return key;
+}
+
+/**
+ * Seals bytes in memory: IV, tag and ciphertext in one Buffer.
+ *
+ * @param key - `memorySealKey()`'s KeyObject
+ * @param plain - the bytes (the caller zeroes them)
+ * @param aad - what the value is, bound to it
+ * @returns the sealed Buffer
+ */
+function sealInMemory(key, plain, aad) {
+  log.debug('Entering sealInMemory().');
+  const iv = nodeCrypto.randomBytes(KEK_IV_BYTES);
+  const cipher = nodeCrypto.createCipheriv('aes-256-gcm', key, iv);
+  cipher.setAAD(aad);
+  const body = Buffer.concat([cipher.update(plain), cipher.final()]);
+  const out = Buffer.concat([iv, cipher.getAuthTag(), body]);
+  log.debug('Leaving sealInMemory().');
+  return out;
+}
+
+/**
+ * Opens what `sealInMemory()` sealed, into a Buffer of its own that the
+ * caller zeroes when it is done with it.
+ *
+ * @param key - the KeyObject it was sealed under
+ * @param sealed - `sealInMemory()`'s Buffer
+ * @param aad - the additional data it was sealed with
+ * @returns the bytes
+ * @throws Error when the value does not open (another key, another aad)
+ */
+function openFromMemory(key, sealed, aad) {
+  log.debug('Entering openFromMemory().');
+  const decipher = nodeCrypto.createDecipheriv('aes-256-gcm', key,
+    sealed.subarray(0, KEK_IV_BYTES));
+  decipher.setAAD(aad);
+  decipher.setAuthTag(sealed.subarray(KEK_IV_BYTES, KEK_IV_BYTES + BLOCK));
+  const parts = [decipher.update(sealed.subarray(KEK_IV_BYTES + BLOCK)),
+                 decipher.final()];
+  const out = Buffer.alloc(parts[0].length + parts[1].length);
+  parts[0].copy(out, 0);
+  parts[1].copy(out, parts[0].length);
+  parts[0].fill(0);
+  parts[1].fill(0);
+  log.debug('Leaving openFromMemory().');
+  return out;
+}
+
+// A DEK's length in bytes, from a Buffer or a KeyObject; refused as
+// `dekBytes()` refuses. HOT PATH: every seal and open asks it, so no
+// Entering/Leaving pair.
+function dekLength(key) {
+  const n = isKeyObject(key) && key.type === 'secret'
+    ? Number(key.symmetricKeySize || 0)
+    : (Buffer.isBuffer(key) ? key.length : 0);
+  if (n !== KEK_KEY_BYTES && n !== SIV_KEY_BYTES) {
+    throw new Error('a data encryption key must be ' + KEK_KEY_BYTES +
+                    ' or ' + SIV_KEY_BYTES + ' bytes');
+  }
+  return n;
 }
 
 // ---------------------------------------------------------------------------
@@ -10493,14 +10792,36 @@ function sivCtr(key, siv, bytes) {
  */
 function aesSivEncrypt(key, plaintext, components) {
   log.debug("Entering aesSivEncrypt().");
-  if (!Buffer.isBuffer(key) || key.length !== SIV_KEY_BYTES) {
+  // A KeyObject's bytes are copied out for the one call (S2V and CTR are
+  // built here on node's AES, which takes the halves as bytes) and zeroed
+  // after it (ASVS 11.7.2).
+  const bytes = sivKeyBytes(key);
+  try {
+    const p = Buffer.from(plaintext);
+    const siv = sivS2v(bytes.subarray(0, 32), components || [], p);
+    const out = Buffer.concat([siv, sivCtr(bytes.subarray(32), siv, p)]);
+    log.debug("Leaving aesSivEncrypt().");
+    return out;
+  } finally {
+    if (bytes !== key) {
+      bytes.fill(0);
+    }
+  }
+}
+
+// An AES-SIV key as bytes: a Buffer as it is, a KeyObject's COPY (which the
+// caller zeroes), anything else refused.
+function sivKeyBytes(key) {
+  log.debug("Entering sivKeyBytes().");
+  const bytes = isKeyObject(key) && key.type === 'secret' ? key.export() : key;
+  if (!Buffer.isBuffer(bytes) || bytes.length !== SIV_KEY_BYTES) {
+    if (bytes !== key && Buffer.isBuffer(bytes)) {
+      bytes.fill(0);
+    }
     throw new Error('an AES-256-SIV key is ' + SIV_KEY_BYTES + ' bytes');
   }
-  const p = Buffer.from(plaintext);
-  const siv = sivS2v(key.subarray(0, 32), components || [], p);
-  const out = Buffer.concat([siv, sivCtr(key.subarray(32), siv, p)]);
-  log.debug("Leaving aesSivEncrypt().");
-  return out;
+  log.debug("Leaving sivKeyBytes().");
+  return bytes;
 }
 
 /**
@@ -10514,22 +10835,26 @@ function aesSivEncrypt(key, plaintext, components) {
  */
 function aesSivDecrypt(key, sealed, components) {
   log.debug("Entering aesSivDecrypt().");
-  if (!Buffer.isBuffer(key) || key.length !== SIV_KEY_BYTES) {
-    throw new Error('an AES-256-SIV key is ' + SIV_KEY_BYTES + ' bytes');
+  const bytes = sivKeyBytes(key);
+  try {
+    const all = Buffer.from(sealed);
+    if (all.length < BLOCK) {
+      throw new Error('an AES-SIV ciphertext is at least 16 bytes');
+    }
+    const siv = all.subarray(0, BLOCK);
+    const plain = sivCtr(bytes.subarray(32), siv, all.subarray(BLOCK));
+    const check = sivS2v(bytes.subarray(0, 32), components || [], plain);
+    if (!paddedTimingSafeEqual(check, siv)) {
+      log.debug("Leaving aesSivDecrypt(). It does not verify.");
+      throw new Error('the AES-SIV synthetic IV does not verify');
+    }
+    log.debug("Leaving aesSivDecrypt().");
+    return plain;
+  } finally {
+    if (bytes !== key) {
+      bytes.fill(0);
+    }
   }
-  const all = Buffer.from(sealed);
-  if (all.length < BLOCK) {
-    throw new Error('an AES-SIV ciphertext is at least 16 bytes');
-  }
-  const siv = all.subarray(0, BLOCK);
-  const plain = sivCtr(key.subarray(32), siv, all.subarray(BLOCK));
-  const check = sivS2v(key.subarray(0, 32), components || [], plain);
-  if (!nodeCrypto.timingSafeEqual(check, siv)) {
-    log.debug("Leaving aesSivDecrypt(). It does not verify.");
-    throw new Error('the AES-SIV synthetic IV does not verify');
-  }
-  log.debug("Leaving aesSivDecrypt().");
-  return plain;
 }
 
 function envelopeAad(dekId) {
@@ -10537,6 +10862,17 @@ function envelopeAad(dekId) {
   log.debug("Leaving envelopeAad().");
   return Buffer.from('sts envelope v' + DEK_ENVELOPE_VERSION + '|' + dekId,
                      'utf8');
+}
+
+// A value to seal as bytes: a Buffer as it is (the caller's, which it may
+// zero once sealed: a CA hierarchy's row is built into one so that no
+// private key's PEM is a string, #2361's follow-up), anything else as the
+// UTF-8 of its text.
+function plaintextBytes(plaintext) {
+  log.debug('Entering plaintextBytes().');
+  log.debug('Leaving plaintextBytes().');
+  return Buffer.isBuffer(plaintext) ? plaintext
+    : Buffer.from(String(plaintext), 'utf8');
 }
 
 /**
@@ -10557,9 +10893,9 @@ function encryptWithDek(dekId, key, plaintext, label) {
   // A 64-BYTE DEK IS AN AES-256-SIV KEY (#391): the envelope is
   // `$aessiv$2$<dek id>$<nonce>$<siv>$<ciphertext>`, the envelope AAD and the
   // nonce its two associated data components.
-  if (dekBytes(key).length === SIV_KEY_BYTES) {
+  if (dekLength(key) === SIV_KEY_BYTES) {
     const nonce = nodeCrypto.randomBytes(SIV_NONCE_BYTES);
-    const plain = Buffer.from(String(plaintext), 'utf8');
+    const plain = plaintextBytes(plaintext);
     const sealedBytes = aesSivEncrypt(key, plain,
                                       [envelopeAad(dekId), nonce]);
     countKek(label, 'encryptions', plain.length, sealedBytes.length);
@@ -10570,16 +10906,15 @@ function encryptWithDek(dekId, key, plaintext, label) {
            sealedBytes.subarray(BLOCK).toString('base64');
   }
   const iv = nodeCrypto.randomBytes(KEK_IV_BYTES);
-  const cipher = nodeCrypto.createCipheriv('aes-256-gcm', dekBytes(key), iv);
+  const cipher = nodeCrypto.createCipheriv('aes-256-gcm', key, iv);
   cipher.setAAD(envelopeAad(dekId));
-  const body = Buffer.concat([cipher.update(Buffer.from(String(plaintext),
-                                                        'utf8')),
-                              cipher.final()]);
+  const plainBytes = plaintextBytes(plaintext);
+  const body = Buffer.concat([cipher.update(plainBytes), cipher.final()]);
   const tag = cipher.getAuthTag();
   const out = '$aesgcm$' + DEK_ENVELOPE_VERSION + '$' + dekId + '$' +
               iv.toString('base64') + '$' + tag.toString('base64') + '$' +
               body.toString('base64');
-  countKek(label, 'encryptions', Buffer.byteLength(String(plaintext), 'utf8'),
+  countKek(label, 'encryptions', plainBytes.length,
            body.length);
   log.debug('Leaving encryptWithDek(). ' + body.length + ' byte(s) of ' +
       'ciphertext.');
@@ -10619,7 +10954,7 @@ function decryptWithDek(key, stored, label) {
   if (parts[1] === 'aessiv') {
     let plain = null;
     try {
-      if (dekBytes(key).length !== SIV_KEY_BYTES) {
+      if (dekLength(key) !== SIV_KEY_BYTES) {
         throw new Error('an AES-256-SIV value needs a 64-byte key');
       }
       plain = aesSivDecrypt(key, Buffer.concat([
@@ -10637,14 +10972,13 @@ function decryptWithDek(key, stored, label) {
   const iv = Buffer.from(parts[4], 'base64');
   const tag = Buffer.from(parts[5], 'base64');
   const body = Buffer.from(parts[6], 'base64');
-  if (key.length !== KEK_KEY_BYTES) {
+  if (dekLength(key) !== KEK_KEY_BYTES) {
     countKek(label, 'failures', 0, 0);
     throw new Error('an AES-256-GCM value needs a 32-byte key');
   }
   let out = null;
   try {
-    const decipher = nodeCrypto.createDecipheriv('aes-256-gcm',
-                                                 dekBytes(key), iv);
+    const decipher = nodeCrypto.createDecipheriv('aes-256-gcm', key, iv);
     decipher.setAAD(envelopeAad(parts[3]));
     decipher.setAuthTag(tag);
     // THROWS ON A BAD TAG, and that is the whole point of GCM here: the
@@ -10663,13 +10997,19 @@ function decryptWithDek(key, stored, label) {
 
 // The key a DEK is wrapped under: derived once from the KEK, so the whole KEK
 // is used whatever its length and nothing else derived from it can equal it.
+// A KeyObject (ASVS 11.7.2): HKDF reads the KEK's KeyObject without a copy,
+// and the derived bytes are zeroed once the KeyObject holds them.
 function dekWrappingKey(kek) {
   log.debug("Entering dekWrappingKey().");
+  const bytes = Buffer.from(nodeCrypto.hkdfSync('sha256', kekIkm(kek),
+                                                Buffer.alloc(0),
+                                                Buffer.from(DEK_WRAP_INFO,
+                                                            'utf8'),
+                                                KEK_KEY_BYTES));
+  const key = nodeCrypto.createSecretKey(bytes);
+  bytes.fill(0);
   log.debug("Leaving dekWrappingKey().");
-  return Buffer.from(nodeCrypto.hkdfSync('sha256', kekBytes(kek),
-                                         Buffer.alloc(0),
-                                         Buffer.from(DEK_WRAP_INFO, 'utf8'),
-                                         KEK_KEY_BYTES));
+  return key;
 }
 
 /**
@@ -10695,8 +11035,10 @@ function generateDek(alg) {
 function dekAlgOf(key) {
   log.debug("Entering dekAlgOf().");
   log.debug("Leaving dekAlgOf().");
-  return Buffer.isBuffer(key) && key.length === SIV_KEY_BYTES
-    ? 'aes-256-siv' : 'aes-256-gcm';
+  const n = isKeyObject(key) && key.type === 'secret'
+    ? Number(key.symmetricKeySize || 0)
+    : (Buffer.isBuffer(key) ? key.length : 0);
+  return n === SIV_KEY_BYTES ? 'aes-256-siv' : 'aes-256-gcm';
 }
 
 /**
@@ -10725,9 +11067,17 @@ function wrapDek(kek, key, aad) {
   const cipher = nodeCrypto.createCipheriv('aes-256-gcm',
                                            dekWrappingKey(kek), iv);
   cipher.setAAD(Buffer.from(String(aad), 'utf8'));
-  const body = Buffer.concat([cipher.update(dekBytes(key)), cipher.final()]);
+  // A KeyObject's bytes are copied out to be the plaintext of the wrap, and
+  // zeroed once wrapped (ASVS 11.7.2).
+  const plain = isKeyObject(key) ? key.export() : dekBytes(key);
+  dekLength(plain);
+  const body = Buffer.concat([cipher.update(plain), cipher.final()]);
   const tag = cipher.getAuthTag();
-  countKek('data-keys', 'encryptions', key.length, body.length);
+  const length = plain.length;
+  if (plain !== key) {
+    plain.fill(0);
+  }
+  countKek('data-keys', 'encryptions', length, body.length);
   log.debug("Leaving wrapDek().");
   return '$dekwrap$1$' + iv.toString('base64') + '$' +
          tag.toString('base64') + '$' + body.toString('base64');
@@ -10757,8 +11107,13 @@ function unwrapDek(kek, wrapped, aad) {
       'aes-256-gcm', dekWrappingKey(kek), Buffer.from(parts[3], 'base64'));
     decipher.setAAD(Buffer.from(String(aad), 'utf8'));
     decipher.setAuthTag(Buffer.from(parts[4], 'base64'));
-    out = Buffer.concat([decipher.update(Buffer.from(parts[5], 'base64')),
-                         decipher.final()]);
+    // The two pieces are zeroed once joined (ASVS 11.7.2): the joined
+    // copy is the one the caller makes a KeyObject of and zeroes.
+    const part = decipher.update(Buffer.from(parts[5], 'base64'));
+    const last = decipher.final();
+    out = Buffer.concat([part, last]);
+    part.fill(0);
+    last.fill(0);
   } catch (e) {
     countKek('data-keys', 'failures', 0, 0);
     log.debug("Leaving unwrapDek(). It would not unwrap.");
@@ -10789,17 +11144,18 @@ function unwrapDek(kek, wrapped, aad) {
 function deriveDek(kek, context) {
   log.debug("Entering deriveDek().");
   const info = DEK_DERIVE_INFO + String(context);
-  const key = Buffer.from(nodeCrypto.hkdfSync('sha256', kekBytes(kek),
+  const key = Buffer.from(nodeCrypto.hkdfSync('sha256', kekIkm(kek),
                                               Buffer.alloc(0),
                                               Buffer.from(info, 'utf8'),
                                               KEK_KEY_BYTES));
-  const idKey = Buffer.from(nodeCrypto.hkdfSync('sha256', kekBytes(kek),
+  const idKey = Buffer.from(nodeCrypto.hkdfSync('sha256', kekIkm(kek),
                                                 Buffer.alloc(0),
                                                 Buffer.from(DEK_ID_INFO,
                                                             'utf8'),
                                                 KEK_KEY_BYTES));
   const id = 'x' + nodeCrypto.createHmac('sha256', idKey).update(info, 'utf8')
     .digest('base64url').slice(0, 22);
+  idKey.fill(0);
   log.debug("Leaving deriveDek().");
   return { id: id, key: key };
 }
@@ -14850,8 +15206,7 @@ function verifyContentDigest(headerValue, body, options) {
     const expected = nodeCrypto.createHash(DIGEST_ALGORITHMS[name])
                                .update(bytes)
                                .digest();
-    if (expected.length !== member.value.length ||
-        !nodeCrypto.timingSafeEqual(expected, member.value)) {
+    if (!paddedTimingSafeEqual(expected, member.value)) {
       log.debug("Leaving verifyContentDigest(). Mismatch.");
       return httpsigRefuse('STS-KEYS-0111',
                          'The Content-Digest member "' + name +
@@ -15869,11 +16224,10 @@ function httpsigJwsName(entry) {
   return named;
 }
 
-// HTTP_VERIFY, section 3.3. The HMAC comparison is constant-time, and a
-// length difference is a plain false: `timingSafeEqual` throws on unequal
-// lengths, and an exception there would be a different code path an
-// attacker can time. A post-quantum or composite JWS algorithm is verified
-// by `jwsSignatureValid()`.
+// HTTP_VERIFY, section 3.3. The HMAC comparison always runs
+// (`paddedTimingSafeEqual`), over a fixed-length digest of each side, so
+// a length difference never skips it. A post-quantum or
+// composite JWS algorithm is verified by `jwsSignatureValid()`.
 function httpsigRawVerify(entry, key, data, signature) {
   log.debug("Entering httpsigRawVerify(). " + entry.kind);
   let ok;
@@ -15885,8 +16239,7 @@ function httpsigRawVerify(entry, key, data, signature) {
       const expected = nodeCrypto.createHmac(entry.hash, key)
                                  .update(data)
                                  .digest();
-      ok = expected.length === signature.length &&
-           nodeCrypto.timingSafeEqual(expected, signature);
+      ok = paddedTimingSafeEqual(expected, signature);
       break;
     }
     case 'rsa-v1_5':
@@ -16769,8 +17122,10 @@ function hkdf(algorithm, ikm, salt, info, length) {
     throw new Error('crypto: hkdf() uses ' + HKDF_DIGESTS.join(', ') +
                     ', not "' + algorithm + '"');
   }
+  // A secret KeyObject is HKDF's input as it is, so no copy of a held key is
+  // made (ASVS 11.7.2).
   const out = Buffer.from(nodeCrypto.hkdfSync(algorithm,
-    Buffer.from(ikm || []), Buffer.from(salt || []),
+    isKeyObject(ikm) ? ikm : Buffer.from(ikm || []), Buffer.from(salt || []),
     typeof info === 'string' ? Buffer.from(info, 'utf8')
                              : Buffer.from(info || []),
     length));
@@ -18162,7 +18517,8 @@ const PKCS8_SIGNING_ALGORITHMS = ['ECDSA', 'Ed25519', 'RSA-PSS',
  * Imports a PKCS#8 private key as a non-extractable Web Crypto signing key,
  * for pkijs to sign a CRL or an OCSP response with.
  *
- * @param pkcs8 - the DER (an ArrayBuffer or a Buffer)
+ * @param pkcs8 - the DER (an ArrayBuffer or a Buffer), or the private key
+ *   as a KeyObject
  * @param algorithm - the Web Crypto import parameters; `name` is one of
  *   PKCS8_SIGNING_ALGORITHMS
  * @returns {Promise<any>} a promise of the CryptoKey
@@ -18180,24 +18536,29 @@ function importPkcs8SigningKey(pkcs8, algorithm) {
                     PKCS8_SIGNING_ALGORITHMS.join(', ') + ', not "' +
                     (algorithm && algorithm.name) + '"');
   }
+  // A KeyObject (#2361's review: a CA tier's key as `keystore.js` holds it)
+  // is handed to Web Crypto as it is, so no PEM and no DER is made of it.
+  if (pkcs8 instanceof nodeCrypto.KeyObject) {
+    log.debug("Leaving importPkcs8SigningKey(). From a KeyObject.");
+    return Promise.resolve(/** @type {any} */ (pkcs8).toCryptoKey(
+      algorithm, false, ['sign']));
+  }
   log.debug("Leaving importPkcs8SigningKey().");
   return /** @type {any} */ (nodeCrypto.webcrypto).subtle.importKey(
     'pkcs8', pkcs8, algorithm, false, ['sign']);
 }
 
-// COMPARE TWO BYTE STRINGS IN CONSTANT TIME. `constantTimeEquals()` above
-// compares two SECRETS given as text — it reads each through `String()`, so
-// two Buffers would be compared as their UTF-8 decodings, and two different
-// byte strings that decode to the same replacement characters would compare
+// COMPARE TWO BYTE STRINGS. `constantTimeEquals()` above compares two
+// SECRETS given as text — it reads each through `String()`, so two Buffers
+// would be compared as their UTF-8 decodings, and two different byte
+// strings that decode to the same replacement characters would compare
 // equal. This one takes bytes as bytes: a digest against a digest, an AAD
-// binding against what was unwrapped. A length difference is a plain false
-// (node's `timingSafeEqual()` throws on one), found in variable time, which
-// is not a hole for the reason `constantTimeEquals()` gives.
+// binding against what was unwrapped. The compare always runs; see
+// `paddedTimingSafeEqual()`.
 // HOT PATH: a presented secret's digest is compared per enrollment request,
 // so no Entering/Leaving pair.
 /**
- * Compares two byte strings in constant time; only a length difference is
- * found in variable time.
+ * Compares two byte strings. The compare always runs.
  *
  * @param a - one value (a Buffer or a typed array)
  * @param b - the other
@@ -18206,8 +18567,7 @@ function importPkcs8SigningKey(pkcs8, algorithm) {
 function bytesEqualConstantTime(a, b) {
   const left = Buffer.from(/** @type {any} */ (a || []));
   const right = Buffer.from(/** @type {any} */ (b || []));
-  return left.length === right.length &&
-         nodeCrypto.timingSafeEqual(left, right);
+  return paddedTimingSafeEqual(left, right);
 }
 
 // --- #453 group B: end ---
@@ -18592,18 +18952,55 @@ function httpDigestHash(hash, text) {
 //     what is here is the hashing. Both are held to RFC 8636 section 8's
 //     vectors by `tests/kerberos_pkinit.js`.
 //
-// **POST-QUANTUM.** No post-quantum PKINIT is standardised. The two places
-// one would go are named here so the next reader does not have to find them:
-// the KEY AGREEMENT (`pkinitKeyAgreement()`) is the quantum-exposed part — a
-// recorded exchange is broken by whoever can later solve the discrete log —
-// and an ML-KEM encapsulation to a key in the clientPublicValue would replace
-// it, with the reply key derived from the shared secret through the same RFC
-// 8636 KDF; and the SIGNATURES (`pkinitVerifySignedData()`,
-// `pkinitSignedData()`) would take ML-DSA through CMS (RFC 9882) where the
-// table `PKINIT_CMS_SIGNATURES` lists the classical ones. Neither is offered
-// until a client exists to send it.
+// **POST-QUANTUM, FROM THE EDITOR'S COPY.** No PKINIT RFC has replaced RFC
+// 4556's Diffie-Hellman. What is implemented here follows the editor's copy
+// of draft-ietf-kitten-pkinit-pqc (the working copy in the kitten
+// repository, which superseded draft-bokovoy-kitten-pkinit-pqc-02) plus the
+// published CMS rules in RFC 9882. The bytes that draft fixes are the ones
+// used; if the RFC moves an OID or a tag, these constants move with it and
+// nothing else in this section is a second dialect.
 //
-// It stays a LEAF: node's `crypto` and `asn1js`, nothing of this service.
+//   * KEY AGREEMENT. A clientPublicValue whose algorithm is pure ML-KEM-512,
+//     ML-KEM-768 or ML-KEM-1024 (FIPS 203; OIDs 2.16.840.1.101.3.4.4.1, .2
+//     and .3) is encapsulated with this service's one ML-KEM
+//     (`crypto_impl/pqc.js`'s `KEM_ALGS`). The reply key is HKDF-SHA-512
+//     (id-alg-hkdf-with-sha512, 1.2.840.113549.1.9.16.3.30, parameters
+//     absent) with no salt and with info the DER of PkinitKEMSuppPubInfo.
+//     That info is NOT transmitted. It covers the enctype, the AS-REQ and
+//     the CMS ContentInfo bytes of kemSignedData — not the whole
+//     PA-PK-AS-REP, and not RFC 8636's OtherInfo. Node's crypto.hkdf
+//     refuses an info longer than 1024 bytes, and this info already is,
+//     so the derivation is the RFC 5869 Extract and Expand the HPKE path
+//     uses, not a second KDF. SHA-1 is not a KEM KDF.
+//     Composite KEMs (the editor's copy's id-MLKEM768-X25519, id-MLKEM768-
+//     ECDH-P256 and id-MLKEM1024-ECDH-P384) are refused. A classical
+//     Diffie-Hellman request is still answered; a realm that accepts KEM
+//     does not refuse DH.
+//   * THE REPLY. id-pkinit-KEMKeyData is { id-pkinit 7 },
+//     1.3.6.1.5.2.3.7, the value the editor's copy records as already
+//     allocated. kemInfo is EXPLICIT [2] KEMRepInfo, so the padata value
+//     is A2 / 30 / 80 around the CMS ContentInfo. KDCKEMInfo's fields are
+//     explicit. serverNonce is absent for pure ML-KEM. The PA-PK-AS-REQ
+//     hint the draft says a KDC SHOULD send is not sent: `offers()` still
+//     returns RFC 4556's empty PA-PK-AS-REQ, because that is the value
+//     every current client is written against.
+//   * SIGNATURES. RFC 9882: when signed attributes are present, ML-DSA
+//     signs the complete DER of SignedAttrs with the SET OF tag (0x31),
+//     not the IMPLICIT [0] and not HashML-DSA. The KDC's own ML-DSA reply
+//     uses SHA-512 as the message-digest. On verify, Table 1 applies:
+//     ML-DSA-44 accepts SHA-256, SHA-384 and SHA-512; ML-DSA-65 accepts
+//     SHA-384 and SHA-512; ML-DSA-87 accepts SHA-512 only. An EC or RSA
+//     KDC key still signs SHA-256, and those reply bytes do not change.
+//     An ML-KEM exchange signed by the default EC P-256 KDC key is
+//     confidentiality only. Full resistance needs
+//     `krb5.pkinitKdcKeyAlgorithm` set to an ML-DSA id.
+//
+// No shipping MIT, Heimdal or Windows client sends this yet. TCP (RFC
+// 5021) is required for an ML-KEM AuthPack; this service already accepts
+// it and invents no size workaround.
+//
+// It stays a LEAF of the protocol modules. The post-quantum primitives are
+// `crypto_impl/pqc.js`, which does not require this file.
 // ===========================================================================
 
 // The OIDs PKINIT's CMS uses.
@@ -18614,9 +19011,48 @@ const PKINIT_OID = {
   messageDigest: '1.2.840.113549.1.9.4',
   authData: '1.3.6.1.5.2.3.1',
   dhKeyData: '1.3.6.1.5.2.3.2',
+  // { id-pkinit 7 }, recorded by the editor's copy of
+  // draft-ietf-kitten-pkinit-pqc as allocated for id-pkinit-KEMKeyData.
+  // The constant moves if that registry entry moves before the RFC.
+  kemKeyData: '1.3.6.1.5.2.3.7',
   dhPublicNumber: '1.2.840.10046.2.1',
-  ecPublicKey: '1.2.840.10045.2.1'
+  ecPublicKey: '1.2.840.10045.2.1',
+  // id-alg-hkdf-with-sha512 (RFC 8619). Parameters MUST be absent.
+  hkdfSha512: '1.2.840.113549.1.9.16.3.30'
 };
+
+// Pure ML-KEM, by the SubjectPublicKeyInfo's algorithm OID. Lengths come
+// from `KEM_ALGS`, the one implementation, not from a second table.
+const PKINIT_KEM_BY_OID = {
+  '2.16.840.1.101.3.4.4.1': 'ML-KEM-512',
+  '2.16.840.1.101.3.4.4.2': 'ML-KEM-768',
+  '2.16.840.1.101.3.4.4.3': 'ML-KEM-1024'
+};
+
+// Composite KEMs the editor's copy names and this KDC refuses on purpose.
+// They are not in `pqc_x509`'s algorithm table, so the refusal is by OID.
+// The OIDs may move before the RFC; the refusal moves with them.
+const PKINIT_KEM_COMPOSITE = {
+  '1.3.6.1.5.5.7.6.58': 'id-MLKEM768-X25519-SHA3-256',
+  '1.3.6.1.5.5.7.6.59': 'id-MLKEM768-ECDH-P256-SHA3-256',
+  '1.3.6.1.5.5.7.6.63': 'id-MLKEM1024-ECDH-P384-SHA3-256'
+};
+
+// RFC 9882 Table 1, the message-digests an ML-DSA CMS signature may name
+// when signed attributes are present. The KDC's own ML-DSA reply uses
+// SHA-512, which every row accepts.
+const PKINIT_ML_DSA = {
+  'ml-dsa-44': { name: 'ML-DSA-44', oid: '2.16.840.1.101.3.4.3.17',
+                 digests: ['sha256', 'sha384', 'sha512'] },
+  'ml-dsa-65': { name: 'ML-DSA-65', oid: '2.16.840.1.101.3.4.3.18',
+                 digests: ['sha384', 'sha512'] },
+  'ml-dsa-87': { name: 'ML-DSA-87', oid: '2.16.840.1.101.3.4.3.19',
+                 digests: ['sha512'] }
+};
+
+// Already loaded by `pqc_x509` above. Required here for the KEM and the
+// ML-DSA CMS signature; `pqc.js` does not require this file.
+const pqc = require('./crypto_impl/pqc');
 
 // The digests a CMS signature here may be made over, by OID, in the order
 // the KDC prefers them — the order TD-CMS-DIGEST-ALGORITHMS lists.
@@ -19041,6 +19477,13 @@ function pkinitVerifySignedData(signed, certDer) {
                    'an unknown digest (' + signer.digestAlg + ')') +
                   '; this KDC accepts SHA-256, SHA-384 and SHA-512' };
   }
+  const pqSig = PKINIT_CMS_SIGNATURES[signer.signatureAlg];
+  if (pqSig && pqSig.key === 'pq') {
+    const checked = pkinitVerifyMlDsaSignedData(signed, signer, certDer,
+                                                digest, pqSig);
+    log.debug("Leaving pkinitVerifySignedData(). ML-DSA.");
+    return checked;
+  }
   let x509 = null;
   try {
     x509 = new nodeCrypto.X509Certificate(Buffer.from(certDer));
@@ -19071,8 +19514,7 @@ function pkinitVerifySignedData(signed, certDer) {
   const computed = nodeCrypto.createHash(digest.id)
     .update(signed.eContent || Buffer.alloc(0)).digest();
   const claimed = signer.messageDigestAttr;
-  if (!claimed || claimed.length !== computed.length ||
-      !nodeCrypto.timingSafeEqual(claimed, computed)) {
+  if (!claimed || !paddedTimingSafeEqual(claimed, computed)) {
     log.debug("Leaving pkinitVerifySignedData(). message-digest.");
     return { ok: false, reason: 'signature',
              why: 'the message-digest signed attribute is not the ' +
@@ -19132,6 +19574,11 @@ function pkinitSignedData(opts) {
                          pkinitTlv(0xa0, [pkinitTlv(0x04, content)])]),
         pkinitTlv(0x31, [])])])]);
   }
+  if (/^ml-dsa-(44|65|87)$/.test(String(opts.keyAlg || ''))) {
+    const signed = pkinitSignedDataMlDsa(opts, content);
+    log.debug("Leaving pkinitSignedData(). ML-DSA.");
+    return signed;
+  }
   const key = nodeCrypto.createPrivateKey(opts.privateKey);
   const kind = key.asymmetricKeyType;
   if (kind !== 'rsa' && kind !== 'ec') {
@@ -19179,6 +19626,180 @@ function pkinitSignedData(opts) {
                           pkinitTlv(0xa0, [signedData])]);
 }
 
+// The ML-DSA row whose JOSE name the CMS engine recorded.
+function pkinitMlDsaRow(name) {
+  log.debug("Entering pkinitMlDsaRow(). " + name);
+  const ids = Object.keys(PKINIT_ML_DSA);
+  let found = null;
+  for (let i = 0; i < ids.length; i++) {
+    if (PKINIT_ML_DSA[ids[i]].name === name) {
+      found = PKINIT_ML_DSA[ids[i]];
+    }
+  }
+  log.debug("Leaving pkinitMlDsaRow().");
+  return found;
+}
+
+// The 32-byte seed an ML-DSA KDC key signs with. OpenSSL 3.5's PKCS#8 is
+// the 'both' arm; decodePkcs8 returns the seed as `priv`. An expanded-only
+// key cannot be signed with, and this does not invent a second signer.
+function pkinitMlDsaSeed(privateKeyPem, expectedName) {
+  log.debug("Entering pkinitMlDsaSeed(). " + expectedName);
+  const der = Buffer.from(stripPem(privateKeyPem), 'base64');
+  let decoded = null;
+  try {
+    decoded = pqcX509.decodePkcs8(der);
+  } catch (e) {
+    // A private key that is not one of RFC 9881's three arms cannot sign.
+    // The caller records STS-KRB-0197.
+    log.debug("Caught in pkinitMlDsaSeed(): " + ((e && e.message) || e));
+    decoded = null;
+  }
+  if (!decoded || decoded.alg !== expectedName || !decoded.priv ||
+      decoded.priv.length !== 32) {
+    log.debug("Leaving pkinitMlDsaSeed(). No seed.");
+    // error-code: none — a programming error; the caller records STS-KRB-0197
+    throw new Error('pkinit: an ML-DSA KDC key signs from its 32-byte ' +
+                    'seed, and this ' +
+                    ((decoded && decoded.alg) || 'key') + ' has none');
+  }
+  log.debug("Leaving pkinitMlDsaSeed().");
+  return decoded.priv;
+}
+
+// RFC 9882: ML-DSA signs the SET OF (tag 0x31) of the signed attributes.
+// The message-digest is SHA-512, which Table 1 allows for every parameter
+// set. signatureAlgorithm is the parameter set's OID with parameters absent.
+function pkinitSignedDataMlDsa(opts, content) {
+  log.debug("Entering pkinitSignedDataMlDsa(). " + opts.keyAlg);
+  const row = PKINIT_ML_DSA[opts.keyAlg];
+  if (!row) {
+    log.debug("Leaving pkinitSignedDataMlDsa(). Unknown.");
+    // error-code: none — the caller matched /^ml-dsa-(44|65|87)$/
+    throw new Error('pkinit: ' + opts.keyAlg + ' is not an ML-DSA KDC key');
+  }
+  const seed = pkinitMlDsaSeed(opts.privateKey, row.name);
+  const sha512 = pkinitTlv(0x30, [pkinitOidDer('2.16.840.1.101.3.4.2.3')]);
+  const signatureAlg = pkinitTlv(0x30, [pkinitOidDer(row.oid)]);
+  const hashed = nodeCrypto.createHash('sha512').update(content).digest();
+  const attrs = [
+    pkinitTlv(0x30, [pkinitOidDer(PKINIT_OID.contentType),
+                     pkinitSetOf([pkinitOidDer(opts.contentType)])]),
+    pkinitTlv(0x30, [pkinitOidDer(PKINIT_OID.messageDigest),
+                     pkinitSetOf([pkinitTlv(0x04, hashed)])])
+  ];
+  const signedAttrs = pkinitSetOf(attrs);
+  let signature;
+  try {
+    signature = Buffer.from(pqc.signWithPriv(row.name, signedAttrs, seed));
+  } catch (e) {
+    log.debug("Caught in pkinitSignedDataMlDsa(): " +
+              ((e && e.message) || e));
+    log.debug("Leaving pkinitSignedDataMlDsa(). Signing failed.");
+    // error-code: none — the caller records STS-KRB-0197
+    throw e;
+  }
+  const ids = pkinitCertificateIds(opts.signerCertDer);
+  const signerInfo = pkinitTlv(0x30, [
+    pkinitUnsignedIntegerDer([1]),
+    pkinitTlv(0x30, [ids.issuer, ids.serial]),
+    sha512,
+    Buffer.concat([Buffer.from([0xa0]), signedAttrs.subarray(1)]),
+    signatureAlg,
+    pkinitTlv(0x04, signature)
+  ]);
+  const certificates = [opts.signerCertDer].concat(opts.chainDers || []);
+  const signedData = pkinitTlv(0x30, [
+    pkinitUnsignedIntegerDer([3]),
+    pkinitSetOf([sha512]),
+    pkinitTlv(0x30, [pkinitOidDer(opts.contentType),
+                     pkinitTlv(0xa0, [pkinitTlv(0x04, content)])]),
+    pkinitTlv(0xa0, certificates.map(function (one) {
+      return Buffer.from(one);
+    })),
+    pkinitSetOf([signerInfo])
+  ]);
+  log.debug("Leaving pkinitSignedDataMlDsa().");
+  return pkinitTlv(0x30, [pkinitOidDer(PKINIT_OID.signedData),
+                          pkinitTlv(0xa0, [signedData])]);
+}
+
+// RFC 9882 Table 1, then the same content-type and message-digest checks
+// the classical path makes, then the signature over the 0x31 attributes.
+// The signer's key is the certificate's SubjectPublicKeyInfo, which node
+// may not be able to load.
+function pkinitVerifyMlDsaSignedData(signed, signer, certDer, digest, sig) {
+  log.debug("Entering pkinitVerifyMlDsaSignedData(). " + sig.alg);
+  const row = pkinitMlDsaRow(sig.alg);
+  if (!row) {
+    log.debug("Leaving pkinitVerifyMlDsaSignedData(). Unknown.");
+    return { ok: false, reason: 'signature',
+             why: 'the signature algorithm (' + signer.signatureAlg +
+                  ') is not an ML-DSA parameter set this KDC verifies' };
+  }
+  if (row.digests.indexOf(digest.id) < 0) {
+    log.debug("Leaving pkinitVerifyMlDsaSignedData(). Table 1.");
+    return { ok: false, reason: 'digest',
+             why: row.name + ' accepts ' + row.digests.join(', ') +
+                  ' as the CMS message-digest when signed attributes are ' +
+                  'present (RFC 9882 Table 1); this SignerInfo names ' +
+                  digest.label };
+  }
+  if (!signer.signedAttrsRaw || signer.contentTypeAttr !==
+      signed.eContentType) {
+    log.debug("Leaving pkinitVerifyMlDsaSignedData(). content-type.");
+    return { ok: false, reason: 'signature',
+             why: 'the SignedData carries no content-type signed attribute ' +
+                  'naming its content (' + signed.eContentType + ')' };
+  }
+  const computed = nodeCrypto.createHash(digest.id)
+    .update(signed.eContent || Buffer.alloc(0)).digest();
+  const claimed = signer.messageDigestAttr;
+  if (!claimed || claimed.length !== computed.length ||
+      !nodeCrypto.timingSafeEqual(claimed, computed)) {
+    log.debug("Leaving pkinitVerifyMlDsaSignedData(). message-digest.");
+    return { ok: false, reason: 'signature',
+             why: 'the message-digest signed attribute is not the ' +
+                  digest.label + ' of the signed content' };
+  }
+  let decoded = null;
+  try {
+    const spki = certificateSpkiDer(Buffer.from(certDer).toString('base64'));
+    decoded = pqcX509.decodeSpki(new Uint8Array(spki));
+  } catch (e) {
+    // The certificate's key is read from its SubjectPublicKeyInfo. A
+    // certificate that is not a certificate fails closed as a bad signature.
+    log.debug("Caught in pkinitVerifyMlDsaSignedData(): " +
+              ((e && e.message) || e));
+    decoded = null;
+  }
+  if (!decoded || decoded.alg !== row.name || !decoded.pub) {
+    log.debug("Leaving pkinitVerifyMlDsaSignedData(). No public key.");
+    return { ok: false, reason: 'signature',
+             why: 'the signer\'s certificate does not carry an ' + row.name +
+                  ' public key' };
+  }
+  const signedBytes = Buffer.from(signer.signedAttrsRaw);
+  signedBytes[0] = 0x31;
+  let verified = false;
+  try {
+    verified = pqc.verifyWithPub(row.name, signer.signature ||
+                                 Buffer.alloc(0), signedBytes, decoded.pub);
+  } catch (e) {
+    log.debug("Caught in pkinitVerifyMlDsaSignedData(): " +
+              ((e && e.message) || e));
+    verified = false;
+  }
+  if (!verified) {
+    log.debug("Leaving pkinitVerifyMlDsaSignedData(). Does not verify.");
+    return { ok: false, reason: 'signature',
+             why: 'the ML-DSA signature over the signed attributes does ' +
+                  'not verify with the signer\'s certificate' };
+  }
+  log.debug("Leaving pkinitVerifyMlDsaSignedData(). " + digest.label);
+  return { ok: true, digest: digest.id };
+}
+
 // ---------------------------------------------------------------------------
 // THE KEY AGREEMENT. The client's SubjectPublicKeyInfo names the group and
 // carries its public value; the KDC makes an ephemeral key in the same
@@ -19205,8 +19826,10 @@ function pkinitSignedData(opts) {
  * `PKINIT_DH_GROUPS`, the client's value checked, an ephemeral key made.
  *
  * @param clientSpkiDer - the AuthPack's clientPublicValue
- * @returns `{ ok: true, group, secret, kdcPublicValue }`, or `{ ok: false,
- *   reason, why }` with a reason of `params` or `value`
+ * @returns `{ ok: true, group, secret, kdcPublicValue }` for
+ *   Diffie-Hellman, `{ ok: true, kind: 'kem', algorithm, oid, secret,
+ *   ciphertext }` for pure ML-KEM, or `{ ok: false, reason, why }` with a
+ *   reason of `params` or `value`
  */
 function pkinitKeyAgreement(clientSpkiDer) {
   log.debug("Entering pkinitKeyAgreement().");
@@ -19258,6 +19881,21 @@ function pkinitKeyAgreement(clientSpkiDer) {
     return { ok: true, group: group, secret: Buffer.from(secret),
              kdcPublicValue: Buffer.from(ecdh.getPublicKey(null,
                                                             'uncompressed')) };
+  }
+  if (PKINIT_KEM_BY_OID[oid]) {
+    const kem = pkinitKemEncapsulate(PKINIT_KEM_BY_OID[oid], oid,
+                                    publicBits);
+    log.debug("Leaving pkinitKeyAgreement(). " +
+              (kem.ok ? kem.algorithm : "KEM refused"));
+    return kem;
+  }
+  if (PKINIT_KEM_COMPOSITE[oid]) {
+    log.debug("Leaving pkinitKeyAgreement(). Composite KEM.");
+    return { ok: false, reason: 'params',
+             why: 'the clientPublicValue is a composite KEM (' +
+                  PKINIT_KEM_COMPOSITE[oid] + '); this KDC accepts pure ' +
+                  'ML-KEM-512, ML-KEM-768 and ML-KEM-1024 only ' +
+                  '(draft-ietf-kitten-pkinit-pqc, editor\'s copy)' };
   }
   if (oid !== PKINIT_OID.dhPublicNumber) {
     log.debug("Leaving pkinitKeyAgreement(). Not DH.");
@@ -19327,6 +19965,120 @@ function pkinitKeyAgreement(clientSpkiDer) {
            kdcPublicValue: pkinitUnsignedIntegerDer(dh.getPublicKey()) };
 }
 
+// Pure ML-KEM (draft-ietf-kitten-pkinit-pqc, editor's copy). The
+// encapsulation key is the SubjectPublicKeyInfo's BIT STRING. asn1js
+// sometimes leaves the unused-bits octet on the front; a leading zero
+// that makes the value one byte too long is that octet and is stripped.
+// The ciphertext and the shared secret are checked against FIPS 203's
+// lengths before they are answered. A composite KEM never reaches here.
+/**
+ * Encapsulates to a pure ML-KEM encapsulation key.
+ *
+ * @param name - `ML-KEM-512`, `ML-KEM-768` or `ML-KEM-1024`
+ * @param oid - the SubjectPublicKeyInfo's algorithm OID
+ * @param publicBits - the BIT STRING's contents
+ * @returns `{ ok: true, kind: 'kem', algorithm, oid, secret,
+ *   ciphertext }`, or `{ ok: false, reason, why }`
+ */
+function pkinitKemEncapsulate(name, oid, publicBits) {
+  log.debug("Entering pkinitKemEncapsulate(). " + name);
+  const alg = pqc.KEM_ALGS[name];
+  const expected = alg && alg.lengths && alg.lengths.publicKey;
+  if (!alg || !expected) {
+    log.debug("Leaving pkinitKemEncapsulate(). Unknown.");
+    return { ok: false, reason: "params",
+             why: (name || "the KEM") +
+                  " is not one this KDC encapsulates" };
+  }
+  let ek = Buffer.from(publicBits);
+  if (ek.length === expected + 1 && ek[0] === 0) {
+    ek = ek.subarray(1);
+  }
+  if (ek.length !== expected) {
+    log.debug("Leaving pkinitKemEncapsulate(). Length.");
+    return { ok: false, reason: "params",
+             why: name + "'s encapsulation key is " + expected +
+                  " bytes; this clientPublicValue carries " +
+                  ek.length };
+  }
+  let enc;
+  try {
+    enc = alg.encapsulate(new Uint8Array(ek));
+  } catch (e) {
+    // A key of the right length that the KEM still refuses is a bad
+    // value, the same answer a point off the curve gets.
+    log.debug("Caught in pkinitKemEncapsulate(): " +
+              ((e && e.message) || e));
+    log.debug("Leaving pkinitKemEncapsulate(). Refused.");
+    return { ok: false, reason: "value",
+             why: "the " + name + " encapsulation key was refused" };
+  }
+  const ct = enc && enc.cipherText ? Buffer.from(enc.cipherText)
+                                    : null;
+  const ss = enc && enc.sharedSecret
+    ? Buffer.from(enc.sharedSecret) : null;
+  if (!ct || ct.length !== alg.lengths.cipherText || !ss ||
+      ss.length !== alg.lengths.sharedSecret) {
+    log.debug("Leaving pkinitKemEncapsulate(). Bad sizes.");
+    return { ok: false, reason: "value",
+             why: name + " did not encapsulate to its ciphertext and " +
+                  "shared-secret lengths" };
+  }
+  log.debug("Leaving pkinitKemEncapsulate(). " + name);
+  return { ok: true, kind: "kem", algorithm: name, oid: oid,
+           secret: ss, ciphertext: ct };
+}
+
+// HKDF-SHA-512 (RFC 5869) with the salt not provided, which is HashLen
+// zeros. An empty salt and 64 zero bytes derive the same key on the
+// runtime this service ships, which is what "salt not provided" means.
+// The info is the DER of PkinitKEMSuppPubInfo and is not transmitted.
+// The output is the AS reply key.
+/**
+ * Derives an ML-KEM PKINIT reply key with HKDF-SHA-512.
+ *
+ * @param secret - the shared secret
+ * @param info - the DER of PkinitKEMSuppPubInfo
+ * @param etype - the reply key's enctype
+ * @returns `{ etype, key }`
+ */
+function pkinitKemHkdf(secret, info, etype) {
+  log.debug("Entering pkinitKemHkdf(). " + etype);
+  // Node's hkdf refuses an info longer than 1024 bytes. The draft's info
+  // is the AS-REQ plus the CMS reply, which an ML-KEM AuthPack already
+  // exceeds. Extract and Expand are RFC 5869, the HMAC the HPKE path
+  // uses; an empty salt is HashLen zeros, which is "salt not provided".
+  const kdf = HPKE_KDFS[0x0003];
+  const prk = hkdfExtract(kdf, Buffer.alloc(0), secret);
+  const out = hkdfExpand(kdf, prk, Buffer.from(info || []),
+                          pkinitSeedBytes(etype));
+  log.debug("Leaving pkinitKemHkdf().");
+  return { etype: Number(etype), key: new Uint8Array(out) };
+}
+
+// TD-EPHEMERAL-KEY-PARAMETERS reuses TD-DH-PARAMETERS (109). The groups
+// this KDC already agrees over come first, so a client that takes the
+// first entry stays on ECDH P-256. The pure ML-KEM AlgorithmIdentifiers
+// follow, parameters absent: ML-KEM-768 (MUST), ML-KEM-1024 (SHOULD),
+// ML-KEM-512 (MAY). No composite OID is listed.
+/**
+ * Returns the AlgorithmIdentifiers offered when a PKINIT parameter is
+ * refused: the Diffie-Hellman groups, then pure ML-KEM.
+ *
+ * @returns the DER of each
+ */
+function pkinitEphemeralParameters() {
+  log.debug("Entering pkinitEphemeralParameters().");
+  const oids = ["2.16.840.1.101.3.4.4.2", "2.16.840.1.101.3.4.4.3",
+                "2.16.840.1.101.3.4.4.1"];
+  const kems = oids.map(function (oid) {
+    return pkinitTlv(0x30, [pkinitOidDer(oid)]);
+  });
+  const out = pkinitDhParameters().concat(kems);
+  log.debug("Leaving pkinitEphemeralParameters().");
+  return out;
+}
+
 // The groups this KDC takes, as the AlgorithmIdentifiers TD-DH-PARAMETERS
 // lists (RFC 4556 section 3.2.2; RFC 3279 section 2.3.3 for a MODP group,
 // its DomainParameters p, g and q; RFC 5349 section 4 for a curve).
@@ -19390,9 +20142,9 @@ function pkinitPaChecksumMatches(reqBodyBytes, claimed) {
   const computed = sha1Digest('pkinit-pachecksum',
                               Buffer.from(reqBodyBytes || []));
   const given = Buffer.from(claimed || []);
+  const same = paddedTimingSafeEqual(given, computed);
   log.debug("Leaving pkinitPaChecksumMatches().");
-  return given.length === computed.length &&
-         nodeCrypto.timingSafeEqual(given, computed);
+  return same;
 }
 
 // MS-PKCA SECTION 2.2.3's PAChecksum2 (#2125, ASVS 5.0.0 11.4.3): Microsoft's
@@ -19451,9 +20203,9 @@ function pkinitPaChecksum2Matches(reqBodyBytes, oid, claimed) {
     ? sha1Digest('pkinit-pachecksum2', body)
     : digest(algorithm.id, body);
   const given = Buffer.from(claimed || []);
+  const same = paddedTimingSafeEqual(given, computed);
   log.debug("Leaving pkinitPaChecksum2Matches().");
-  return given.length === computed.length &&
-         nodeCrypto.timingSafeEqual(given, computed);
+  return same;
 }
 
 // The key-generation seed length of an AS reply key's enctype, which is its
@@ -20971,6 +21723,42 @@ async function openpgpEncrypt(bytes, armoredKey, at) {
 }
 
 /**
+ * WHETHER MAIL ENCRYPTED TO A STORED OpenPGP KEY IS AEAD-PROTECTED (ASVS
+ * 5.0.0 11.3.5; rcbj: keep the encryption as it is, and SHOW it). Asked the
+ * way `openpgpEncrypt()` above chooses its path, so the answer is about the
+ * message that function writes: a key openpgp.js reads gets a v2 SEIPD only
+ * when it advertises SEIPD version 2 (`advertisesSeipdV2()`), and an RFC 9980
+ * key read by `openpgp_pqc.js` always gets one. A key that reads neither way
+ * answers false; nothing is encrypted to it.
+ *
+ * @param armoredKey - the stored key
+ * @param at - the instant the self-signature is chosen at (a Date)
+ * @returns whether a message encrypted to it is a v2 SEIPD
+ */
+async function openpgpWritesAead(armoredKey, at) {
+  log.debug("Entering openpgpWritesAead().");
+  const text = String(armoredKey || '');
+  const when = at instanceof Date ? at : new Date();
+  if (!text) {
+    log.debug("Leaving openpgpWritesAead(). No key.");
+    return false;
+  }
+  const read = await openpgpEngine.readPublicKey(text);
+  if (read.ok) {
+    const out = await openpgpEngine.advertisesSeipdV2(read.key, when);
+    log.debug("Leaving openpgpWritesAead(). " + out);
+    return out;
+  }
+  // The same reading `openpgpBinaryKey()` takes: a key stored after its
+  // self-signature was checked still names what `encryptTo()` would write.
+  const pq = openpgpPqc.readPublicKey(text, when);
+  const out = !!((pq.ok || pq.reason === 'unchecked') && pq.description &&
+                 pq.description.aead === true);
+  log.debug("Leaving openpgpWritesAead(). Post-quantum: " + out);
+  return out;
+}
+
+/**
  * The binary transferable public key a stored armored key is: what the Web
  * Key Directory answers.
  *
@@ -21926,6 +22714,67 @@ async function generatePkcs11KeyPairAsync(token, tokenUri, spec, label) {
   return { privateKey: key, publicKey: made.publicKey };
 }
 
+// ---------------------------------------------------------------------------
+// A CERTIFICATE AUTHORITY'S SIGNATURE IN THE HSM (ASVS 5.0.0 13.3.3,
+// 2026-11-30). `pki.js` makes the Root, Intermediate and Issuing CA keys in
+// the token where `pki.caKeysInHsm` resolves on, and every certificate, CRL
+// and OCSP answer they sign is encoded by `crypto_impl/x509.js` and
+// `pki_revocation.js`, which hand THIS function the bytes to be signed (the
+// TBSCertificate, TBSCertList or ResponseData) through x509.js's
+// `setExternalSigner()` slot. The reference is resolved off the event loop
+// first, so a thread's first use of a CA key makes no blocking PKCS#11 call
+// (K20's rule), and the signature is C_SignAsync. What comes back is the
+// token's own form — PKCS#1 or PSS octets, raw r||s for ECDSA, the Ed25519
+// octets — and the X.509 encoding (an Ecdsa-Sig-Value) is x509.js's.
+// ---------------------------------------------------------------------------
+// The token's algorithm for an X.509 signature algorithm (x509.js's SIG_ALGS
+// entry): RSA PKCS#1 v1.5 and PSS, ECDSA and Ed25519 over SHA-2.
+// Anything else — SHA-1, a post-quantum or composite algorithm — is refused,
+// never made in software: the key is not here.
+function hsmAlgForX509(sig) {
+  log.debug('Entering hsmAlgForX509().');
+  const s = sig || {};
+  const bits = { 'SHA-256': '256', 'SHA-384': '384', 'SHA-512': '512' }[
+    String(s.hash || '')];
+  let alg = '';
+  if (s.kind === 'okp' && String(s.name || 'Ed25519') === 'Ed25519') {
+    alg = 'EdDSA';
+  } else if (s.kind === 'rsa' && bits) {
+    alg = (s.pss ? 'PS' : 'RS') + bits;
+  } else if (s.kind === 'ec' && bits) {
+    alg = 'ES' + bits;
+  }
+  if (!alg) {
+    throw errorCodes.mark(new Error('a certificate authority key in the HSM ' +
+      'signs with RSA, RSA-PSS or ECDSA over SHA-256, SHA-384 or SHA-512, ' +
+      'or Ed25519, only (' + String(s.id || s.label || 'this algorithm') +
+      ' is not one)'), 'STS-KEYS-0206');
+  }
+  log.debug('Leaving hsmAlgForX509(). ' + alg);
+  return alg;
+}
+
+/**
+ * Signs the octets of an X.509 structure (a TBSCertificate, a TBSCertList,
+ * an OCSP ResponseData) with a key in the HSM, off the event loop.
+ *
+ * @param key - the HSM key's reference or object
+ * @param sig - the signature algorithm, `crypto_impl/x509.js`'s SIG_ALGS
+ *   entry
+ * @param data - the octets to sign
+ * @returns a promise of the signature in the token's form (ECDSA as r||s)
+ */
+async function hsmX509SignatureAsync(key, sig, data) {
+  log.debug('Entering hsmX509SignatureAsync().');
+  const alg = hsmAlgForX509(sig);
+  if (typeof key === 'string') {
+    await resolveHsmKeysAsync([key]);
+  }
+  const out = await hsmKeyOf(key).sign(alg, Buffer.from(data));
+  log.debug('Leaving hsmX509SignatureAsync(). ' + alg);
+  return out;
+}
+
 /**
  * Makes an HSM key object for a key pair found on a token — what the
  * resolver answers, for `secrets.js`.
@@ -22866,6 +23715,7 @@ module.exports = {
   openpgpNormaliseText: openpgpNormaliseText,
   openpgpVerifyChallenge: openpgpVerifyChallenge,
   openpgpEncrypt: openpgpEncrypt,
+  openpgpWritesAead: openpgpWritesAead,
   openpgpBinaryKey: openpgpBinaryKey,
   openpgpLibraryVersion: openpgpLibraryVersion,
   zBase32: zBase32,
@@ -22895,6 +23745,7 @@ module.exports = {
   hsmRefOf: hsmRefOf,
   generatePkcs11KeyPair: generatePkcs11KeyPair,
   generatePkcs11KeyPairAsync: generatePkcs11KeyPairAsync,
+  hsmX509SignatureAsync: hsmX509SignatureAsync,
   findPkcs11KeyPair: findPkcs11KeyPair,
   findPkcs11KeyPairAsync: findPkcs11KeyPairAsync,
   hsmRefsIn: hsmRefsIn,
@@ -23008,7 +23859,9 @@ module.exports = {
   pkinitVerifySignedData: pkinitVerifySignedData,
   pkinitSignedData: pkinitSignedData,
   pkinitKeyAgreement: pkinitKeyAgreement,
+  pkinitKemHkdf: pkinitKemHkdf,
   pkinitDhParameters: pkinitDhParameters,
+  pkinitEphemeralParameters: pkinitEphemeralParameters,
   pkinitDigestAlgorithms: pkinitDigestAlgorithms,
   pkinitPaChecksumMatches: pkinitPaChecksumMatches,
   pkinitPaChecksum2Algorithm: pkinitPaChecksum2Algorithm,
@@ -23065,6 +23918,7 @@ module.exports = {
   PLACEMENT: PLACEMENT,
   signXml: signXml,
   verifyXmlSignature: verifyXmlSignature,
+  verifyXmlElementSignature: verifyXmlElementSignature,
   readWsSecuritySignature: readWsSecuritySignature,
   verifyWsSecuritySignature: verifyWsSecuritySignature,
   verifyWsSecurityHmac: verifyWsSecurityHmac,
@@ -23286,6 +24140,14 @@ module.exports = {
   aesCmac: aesCmac,
   dekAlgOf: dekAlgOf,
   kekBytes: kekBytes,
+  kekKeyObject: kekKeyObject,
+  secretKeyObject: secretKeyObject,
+  secureHeapUsed: secureHeapUsed,
+  dekKeyObject: dekKeyObject,
+  // CA keys sealed in memory between uses (#2361's follow-up).
+  memorySealKey: memorySealKey,
+  sealInMemory: sealInMemory,
+  openFromMemory: openFromMemory,
   verifySecret: verifySecret,
   verifySecretAsync: verifySecretAsync,
   // A hash no password matches, for a refusal that needed no comparison.

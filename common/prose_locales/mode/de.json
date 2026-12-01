@@ -215,6 +215,18 @@
     "en": "b2a73f5e48d6f2c4",
     "text": "Es wird abgelehnt. Ein Passkey wird auf /portal/keys hinter einer Sitzung hinzugefügt, über einen Aktivierungslink oder durch einen Betreiber."
   },
+  "mode.requirements.passkey-holders-hidden.what": {
+    "en": "35fca5e9b924663d",
+    "text": "Eine passwortlose Anmeldung verrät nicht, ob der eingegebene Name einen Passkey besitzt"
+  },
+  "mode.requirements.passkey-holders-hidden.development": {
+    "en": "75020aade9ce8480",
+    "text": "Einem Namen ohne Passkey wird die Registrierung angeboten, sodass der Bildschirm zeigt, welche Namen einen besitzen, und ein fehlgeschlagener Passkey wird unter Nennung der fehlgeschlagenen Prüfung abgelehnt."
+  },
+  "mode.requirements.passkey-holders-hidden.product": {
+    "en": "b105437a74e32de0",
+    "text": "Jeder Name erhält eine Assertion-Zeremonie: die Passkeys eines Inhabers oder aus dem Namen abgeleitete Credential-IDs, die kein Authentifikator besitzt. Eine fehlgeschlagene Antwort wird in beiden Fällen mit demselben Satz abgelehnt, und die fehlgeschlagene Prüfung wird im Log und im Audit-Log festgehalten."
+  },
   "mode.requirements.siop-did-web-pin.what": {
     "en": "a8f5db1a7e30f55d",
     "text": "Ein selbst ausgestelltes did:web-Subject meldet sich nur mit einem Schlüssel an, der bei der Registrierung festgehalten wurde"
@@ -332,8 +344,8 @@
     "text": "mail.transport `default` ist der Transport CAPTURE: jede Nachricht wird mit ihrem Inhalt aufbewahrt und unter Überwachung → E-Mail angezeigt, statt gesendet zu werden, sofern kein echter Transport konfiguriert ist. Ein versendeter Link wird auf global.publicBaseUrl aufgebaut oder, wenn diese leer ist, auf dem konfigurierten Host und Port des Listeners — niemals auf der Anfrage."
   },
   "mode.requirements.mail.product": {
-    "en": "497ff2ab5fad4b85",
-    "text": "`default` ist `off`, und `capture` wird beim Schreiben und beim Start abgelehnt (STS-MAIL-0003), weil ein aufgefangener Link zum Zurücksetzen des Passworts Anmeldedaten auf der Konsole sind. Ein konfigurierter Transport, der sich nicht aufbauen lässt, verhindert den Start des Dienstes (STS-MAIL-0002). Ein Link wird nur versendet, wenn global.publicBaseUrl gesetzt ist (STS-MAIL-0015)."
+    "en": "921621279cbd2d79",
+    "text": "`default` ist der Transport, dessen Einstellungen konfiguriert sind, und `off`, wenn keiner oder mehr als einer es ist (STS-MAIL-0248). Außerdem `capture` wird beim Schreiben und beim Start abgelehnt (STS-MAIL-0003), weil ein aufgefangener Link zum Zurücksetzen des Passworts Anmeldedaten auf der Konsole sind. Ein benannter Transport, der sich nicht aufbauen lässt, verhindert den Start des Dienstes (STS-MAIL-0002); einer, den `default` konfiguriert vorfand, wird stattdessen protokolliert (STS-MAIL-0249). Ein Link wird nur versendet, wenn global.publicBaseUrl gesetzt ist (STS-MAIL-0015)."
   },
   "mode.requirements.secret-destinations.what": {
     "en": "745eb3890b07294e",
@@ -478,6 +490,18 @@
   "mode.requirements.declared-grants.product": {
     "en": "636b38aec05ad6d5",
     "text": "Ein Client, der keine Grant-Typen erklärt, darf allein authorization_code und refresh_token verwenden, sofern oauth2.allowUndeclaredGrants nicht on ist (STS-OAUTH-0598)."
+  },
+  "mode.requirements.derived-response-modes.what": {
+    "en": "28762a0ce63cc55a",
+    "text": "Ein Client, der keine Antwortmodi listet, verwendet nur die, die seine Antworttypen benötigen"
+  },
+  "mode.requirements.derived-response-modes.development": {
+    "en": "714c8359e14d5dc1",
+    "text": "Ein Client, dessen oauthResponseMode nichts listet, darf jeden Antwortmodus verwenden, den der Server anbietet."
+  },
+  "mode.requirements.derived-response-modes.product": {
+    "en": "b09a04fbf9716182",
+    "text": "Ein Client, dessen oauthResponseMode nichts listet, wird am Autorisierungsendpunkt auf die Modi beschränkt, die seine Antworttypen ableiten (code, wo er keinen erklärt), so wie die Liste eines neuen Clients geschrieben wird, sofern oauth2.emptyResponseModesMeanAny nicht aktiviert ist (STS-OAUTH-1016). Nichts Gespeichertes ändert sich."
   },
   "mode.requirements.no-default-admin-name.what": {
     "en": "be402fb23aecd2d4",
@@ -1318,6 +1342,18 @@
   "mode.requirements.admin-compliant-device.product": {
     "en": "b0228891759cb8fd",
     "text": "AN (devices.requireCompliantDeviceForAdmin=auto): Die Regel device-required-admin der Ausstellungsrichtlinie lehnt am Token-Endpunkt jedes Konsolen-Token und jedes admin:*-Token einer Person ab, das nicht von einem eigenen konformen registrierten Gerät kam (STS-DEVICE-0054). Sie wird pro Vertrauensbereich SCHARF GESCHALTET, sobald ein Konsolenadministrator zum ersten Mal eines von einem konformen Gerät erhält, und bis dahin wird jeder Administrator zugelassen, sodass eine Installation ohne konformes Gerät nie ausgesperrt wird; einmal scharf bleibt sie scharf, und ein Programm (die Verwaltungsberechtigung der Bereitstellung) ist der Weg zurück. Verzeichnis > Geräte zeigt, ob dieser Vertrauensbereich scharf geschaltet ist."
+  },
+  "mode.requirements.authorization-change-revocation.what": {
+    "en": "1204ab2eedd505e1",
+    "text": "Das Entziehen einer Rolle, einer Mitgliedschaft oder einer Berechtigung widerruft die ausstehenden Token, die sie tragen"
+  },
+  "mode.requirements.authorization-change-revocation.development": {
+    "en": "bedf91dcc090bfdd",
+    "text": "AUS (oauth2.revokeOnAuthorizationChange=auto): Ein Token behält, womit es ausgestellt wurde, bis es abläuft, und das CAEP-token-claims-change ist die einzige Reaktion. Setzen Sie oauth2.revokeOnAuthorizationChange=on, um hier zu widerrufen."
+  },
+  "mode.requirements.authorization-change-revocation.product": {
+    "en": "4615537a934343b9",
+    "text": "AN (oauth2.revokeOnAuthorizationChange=auto): Eine einer Person entzogene Rolle oder Rollenmitgliedschaft, eine Person, die eine Gruppe verlässt, eine widerrufene delegierte Berechtigung, eine von ihrer Ressource entfernte Berechtigung oder ein entfernter erlaubter Scope widerruft die betroffenen Zugriffs- und Aktualisierungstoken sofort, gefunden über den Index des Token-Registers, sodass die Introspektion, die Aktualisierung und die eigenen Ressourcenserver dieses Dienstes sie ablehnen. Ein JWT-Zugriffstoken, das ein Dritter nur anhand seiner Signatur prüft, wird nicht erreicht; das CAEP-Signal wird weiterhin gesendet."
   },
   "mode.requirements.ocsp-stapling.what": {
     "en": "f035976359152279",

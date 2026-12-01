@@ -1649,6 +1649,39 @@ const SETTINGS = [
     description: 'The window account.writesPerSubject is counted in, in ' +
                  'seconds. A fixed window, as every rate limit here is.' },
 
+  // ASVS 5.0.0 2.4.2 ("realistic human timing"): the window above can be
+  // spent in one burst, so a person's writes are also counted in a window
+  // of seconds. 20 in ten seconds is two a second, held for ten seconds:
+  // more than a person clicking quickly through a form, or a page that
+  // sends a few writes at once, and far less than a script. Asked only while
+  // account.writesPerSubject is on; `websecurity.subjectActShared()` argues
+  // the two fixed windows.
+  { key: 'account.burstWritesPerSubject', group: 'Web security',
+    label: 'Account writes per person in a burst',
+    env: 'STS_ACCOUNT_BURST_WRITES_PER_SUBJECT', type: 'int',
+    dflt: strongerInProduct(20, 0), derived: true,
+    min: 0, max: 1000000,
+    runtime: true,
+    description: 'How many changes one signed-in person may make to their ' +
+                 'own account through /account-api in an ' +
+                 'account.burstWindowS window, beside ' +
+                 'account.writesPerSubject: the bound on how fast, where ' +
+                 'that one is the bound on how many. Past it a write is ' +
+                 'refused with 429 and Retry-After for the few seconds ' +
+                 'left. It applies only while account.writesPerSubject is ' +
+                 'on. 0 means no burst bound, which is the development ' +
+                 'default. Product mode defaults to 20.' },
+
+  { key: 'account.burstWindowS', group: 'Web security',
+    label: 'Account burst window (seconds)',
+    env: 'STS_ACCOUNT_BURST_WINDOW_S', type: 'int', dflt: 10,
+    min: 1, max: 3600,
+    runtime: true,
+    description: 'The window account.burstWritesPerSubject is counted in, ' +
+                 'in seconds. A fixed window, as every rate limit here is. ' +
+                 'A value longer than account.writeWindowS is counted as ' +
+                 'that window.' },
+
   { key: 'persistence.allowDefaultDatabasePassword', group: 'Persistence',
     label: 'Allow a default database password in product mode',
     env: 'STS_PERSISTENCE_ALLOW_DEFAULT_DATABASE_PASSWORD', type: 'bool', dflt: false,
@@ -1729,6 +1762,46 @@ const SETTINGS = [
                  '.example.com. Empty, the default, allows any public host. ' +
                  'Internal addresses are refused either way in product mode.' },
 
+  // THE LEAVING NOTICE (ASVS 5.0.0 3.7.3): a link on the portal, the front
+  // page, the reports application or the console that leaves this service
+  // asks first (`common/web_leaving.ts`). The hosts this service may dial
+  // above are the one list of destinations an operator has named as
+  // trusted, so this switch lets them skip the notice; off, the default,
+  // every destination outside this service's own origins asks.
+  { key: 'security.leavingNoticeTrustsOutboundHosts', group: 'Web security',
+    label: 'Skip the leaving notice for the hosts this service may dial',
+    env: 'STS_SECURITY_LEAVING_NOTICE_TRUSTS_OUTBOUND_HOSTS', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'A link on the portal, the front page, the reports ' +
+                 'application or the console that goes to a site outside ' +
+                 'this service first shows where it goes, with Continue ' +
+                 'and Cancel. On, a link to a host named in Hosts this ' +
+                 'service may dial opens without the notice, and that list ' +
+                 'is written into those pages for the browser to read. ' +
+                 'Off, the default, every outside site asks first.' },
+
+  // SENSITIVE VALUES MASKED (ASVS 5.0.0 14.2.6): the console and the portal
+  // draw a telephone number, a date of birth, a home address, identity
+  // evidence or a custom attribute a realm marked masked as dots with a
+  // Show control (`common/sensitive_values.ts`, `common/web_mask.ts`). Per
+  // realm, on by default; off draws every value plainly. Presentation only:
+  // no API answer and no export changes either way.
+  { key: 'security.maskSensitiveValues', group: 'Web security',
+    label: 'Mask sensitive values in the console and the portal',
+    env: 'STS_SECURITY_MASK_SENSITIVE_VALUES', type: 'bool',
+    dflt: true, runtime: true,
+    description: 'On, the default, the console and the user portal draw a ' +
+                 'telephone number, a date or place of birth, a home ' +
+                 'address, identity evidence and any custom attribute ' +
+                 'marked masked as dots with a Show button that reveals ' +
+                 'that one value. Masking keeps a value off the screen; it ' +
+                 'does not withhold it from the browser, which already ' +
+                 'holds it. Pressing Show on a value of somebody else\'s ' +
+                 'entry in the console is recorded in the audit log as a ' +
+                 'request, not as access to the data. Off, every value is ' +
+                 'drawn as it is. The APIs and the exports answer the ' +
+                 'whole value either way.' },
+
   { key: 'security.hstsIncludeSubDomains', group: 'Web security',
     label: 'Apply HSTS to subdomains',
     env: 'STS_SECURITY_HSTS_INCLUDE_SUBDOMAINS', type: 'bool', dflt: strongerInProduct(true, false), derived: true,
@@ -1774,6 +1847,58 @@ const SETTINGS = [
                  'commits the whole registrable domain and every subdomain ' +
                  'to HTTPS in every browser, and leaving the list takes ' +
                  'months. Sent only while Apply HSTS to subdomains is on.' },
+  // ASVS 5.0.0 14.2.7 (rcbj, 2026-11-30: "Evidence expires, accounts
+  // flagged"): `common/account_review.ts`. Per realm, like a realm's people.
+  { key: 'account.dormantAfterDays', group: 'Account review',
+    label: 'An account is dormant after (days without activity)',
+    env: 'STS_ACCOUNT_DORMANT_AFTER_DAYS', type: 'int', dflt: 365,
+    min: 1, max: 36500, runtime: true,
+    description: 'Directory > Account review lists a person who has not ' +
+                 'signed in, redeemed a refresh token, come back to a ' +
+                 'sign-on session, continued a GNAP grant or renewed a ' +
+                 'Kerberos ticket for this many days. A person this ' +
+                 'service has not seen active since it began recording ' +
+                 'it is counted from their last multi-factor sign-in or ' +
+                 'their creation, and the list says which. Listing ' +
+                 'deletes nothing.' },
+  { key: 'account.disabledReviewAfterDays', group: 'Account review',
+    label: 'A disabled account is reviewed after (days)',
+    env: 'STS_ACCOUNT_DISABLED_REVIEW_AFTER_DAYS', type: 'int', dflt: 90,
+    min: 1, max: 36500, runtime: true,
+    description: 'Directory > Account review lists an account that has ' +
+                 'been disabled for more than this many days. An account ' +
+                 'disabled before this service recorded when is counted ' +
+                 'from when it first did. Listing deletes nothing.' },
+  { key: 'account.deleteDormantAfterDays', group: 'Account review',
+    label: 'Delete a listed account after a further (days)',
+    env: 'STS_ACCOUNT_DELETE_DORMANT_AFTER_DAYS', type: 'int', dflt: 0,
+    min: 0, max: 36500, runtime: true,
+    description: '0, the default, never deletes anybody. Above 0, a daily ' +
+                 'job deletes an account that has been on the dormant or ' +
+                 'the disabled list for this many days more, through the ' +
+                 'same delete an administrator uses (its groups, roles ' +
+                 'and sessions go with it), never a service account, ' +
+                 'anybody still holding a session or a token, the ' +
+                 'bootstrap administrator or the last holder of a console ' +
+                 'role, nor (unless account.deleteIncludes names them) an ' +
+                 'administrator or a person SCIM or a partner provisioned, ' +
+                 'and audits each. Time before this service ' +
+                 'recorded activity is not counted.' },
+  // The merger's review of #2375: who the optional delete leaves alone
+  // unless named here. Mirrors common/account_review.ts's INCLUDES.
+  { key: 'account.deleteIncludes', group: 'Account review',
+    label: 'The delete job may also delete',
+    env: 'STS_ACCOUNT_DELETE_INCLUDES', type: 'csv', dflt: '',
+    runtime: true,
+    csvValues: ['administrators', 'scim', 'federated'],
+    description: 'Empty, the default: the delete job never deletes a ' +
+                 'console administrator (a member of a console role\'s ' +
+                 'group), a person a SCIM client provisioned or a person ' +
+                 'a federation partner provisioned; they are still listed. ' +
+                 'Name administrators, scim or federated, comma-separated, ' +
+                 'to let it delete them too. Nobody holding a sign-on ' +
+                 'session or a token, and no service account, is ever ' +
+                 'deleted.' },
   // #2164. Per process: the collector is the operator's, and a realm
   // administrator may not point this service's outbound requests anywhere.
   { key: 'cspReports.forwardUrl', group: 'CSP reports',
@@ -4323,6 +4448,60 @@ const SETTINGS = [
                  'Read under any other retention word, it means nothing and ' +
                  'the console says so.' },
 
+  // KEY MATERIAL IN MEMORY (ASVS 5.0.0 11.7.2, 2026-11-30): the data keys'
+  // idle window, and OpenSSL's secure heap. `common/memory_protection.ts`
+  // and `common/keystore.js` carry the argument, and what neither defends
+  // against.
+  { key: 'keys.dataKeyIdleS', group: 'Key material',
+    label: 'Unused data encryption key dropped from memory after (seconds)',
+    path: 'keys.dataKeyIdleS', env: 'STS_KEYS_DATA_KEY_IDLE_S',
+    type: 'int', dflt: 300, min: 0, max: 86400, step: 1, runtime: true,
+    perProcess: true,
+    description: 'How long a data encryption key may go unused in a ' +
+                 'process before it is dropped from that process\'s ' +
+                 'memory; it is unwrapped again under the key-encryption ' +
+                 'key at its next use. A key in steady use is never ' +
+                 'dropped. Only a key this process can unwrap again ' +
+                 'without a network call is dropped: one wrapped by a key ' +
+                 'management service or an HSM stays held. Zero keeps ' +
+                 'every data key for the life of the process. The ' +
+                 'key-encryption key itself is never dropped.' },
+  // The certificate authority's keys, held sealed in memory and unsealed
+  // per use (#2361's follow-up): `common/keystore.js` argues it.
+  { key: 'keys.caKeyIdleS', group: 'Key material',
+    label: 'Unsealed certificate authority key kept for (seconds)',
+    path: 'keys.caKeyIdleS', env: 'STS_KEYS_CA_KEY_IDLE_S',
+    type: 'int', dflt: 60, min: 0, max: 3600, step: 1, runtime: true,
+    perProcess: true,
+    description: 'The private keys of the certificate authority (the ' +
+                 'Root, each Intermediate and Issuing CA) are held sealed ' +
+                 'in each process\'s memory, under a key made at random ' +
+                 'for that process, and unsealed for the certificate, CRL ' +
+                 'or OCSP answer that needs one. An unsealed key is kept ' +
+                 'this long after its last use, so a responder answering ' +
+                 'many requests unseals it once, and is then sealed again ' +
+                 '(its bytes zeroed). Zero unseals the key for every ' +
+                 'signature. A key in an HSM is never in memory at all.' },
+
+  { key: 'keys.secureHeapBytes', group: 'Key material',
+    label: 'OpenSSL secure heap (bytes)',
+    path: 'keys.secureHeapBytes', env: 'STS_KEYS_SECURE_HEAP_BYTES',
+    type: 'int', dflt: 67108864, min: 0, max: 1073741824, runtime: false,
+    perProcess: true,
+    restartReason: 'node takes --secure-heap when a process starts: the ' +
+                   'front process restarts itself with it before it loads ' +
+                   'anything, and every request worker thread shares it',
+    description: 'The size of the arena OpenSSL keeps the private keys it ' +
+                 'parses in (node\'s --secure-heap): guard-paged, left out ' +
+                 'of a core dump, zeroed when freed, and locked in memory ' +
+                 'where RLIMIT_MEMLOCK allows. Rounded down to a power of ' +
+                 'two. When it is full a private key does not parse, so ' +
+                 'size it for every key every thread holds at once; a ' +
+                 'warning is logged at 80 %. Pages never touched cost ' +
+                 'nothing. Zero turns it off. A --secure-heap flag on the ' +
+                 'command line or in NODE_OPTIONS is left alone. Read ' +
+                 'before the store is opened.' },
+
   // THE `kid` A SIGNED TOKEN CARRIES (2026-09-13). In this group rather than
   // on a protocol page because it names the realm's SIGNING KEYS, which every
   // family here signs with; `common/jose_kid.js` argues the rest. Runtime,
@@ -4801,6 +4980,22 @@ const SETTINGS = [
                  '`file` lazily requires its official SDK, which is ' +
                  'deliberately NOT a dependency of this service; a missing ' +
                  'one is reported with the package name to install.' },
+
+  { key: 'keys.kekMaxAgeDays', group: 'Key material',
+    label: 'Rotate a key-management key-encryption key after (days)',
+    env: 'STS_KEYS_KEK_MAX_AGE_DAYS', type: 'int', min: 0, max: 3650,
+    dflt: 365, runtime: true, perProcess: true,
+    description: 'How long the current key-encryption key may be in use ' +
+                 'before the daily keys.kek-age job rotates it (365 by ' +
+                 'default). 0 leaves that rotation to you: the ' +
+                 'keys.kek-rotate-now job, or a new key in keys.kek* with ' +
+                 'the old one in keys.previousKek*. Above 0, a key in a ' +
+                 'key management service that exposes rotate is rotated ' +
+                 'once this process has seen it for that many days. A key ' +
+                 'read into the process, and a PKCS#11 key, are not ' +
+                 'rotated; the job logs STS-KEYS-0219 and leaves the key. ' +
+                 'The first time a key is seen starts the clock, and a ' +
+                 'successful rotation starts it again.' },
 
   { key: 'secrets.allowLocalSecrets', group: 'Key material',
     label: 'Allow local backend secrets in product mode',
@@ -5306,6 +5501,45 @@ const SETTINGS = [
                  'every node holds it before anything sealed under it is ' +
                  'read. Lower it only where the store\'s change log reaches ' +
                  'every process faster.' },
+
+  // THE NUMBER OF ENCRYPTIONS A DATA KEY MAY MAKE (ASVS 5.0.0 11.3.4).
+  // AES-GCM with a random 96-bit IV is bounded at 2^32 invocations per key
+  // (NIST SP 800-38D section 8.3); `common/keystore.js` counts every
+  // encryption under a stored AES-GCM data key, each process from blocks it
+  // reserves in the key's own data-key row, and the key is rotated before
+  // the bound. See *Encryptions per data key* in `common/CLAUDE.md`.
+  { key: 'keys.dataKeyMaxEncryptions', group: 'Key material',
+    label: 'Most encryptions under one AES-GCM data encryption key',
+    env: 'STS_KEYS_DATA_KEY_MAX_ENCRYPTIONS', type: 'int', min: 1,
+    max: 4278190080, dflt: 2147483648, runtime: true, perProcess: true,
+    description: 'How many values one AES-GCM data encryption key may seal. ' +
+                 'Random 96-bit IVs are safe for at most 2^32 encryptions ' +
+                 'under one key (NIST SP 800-38D section 8.3), so the ' +
+                 'default is half of that, 2^31, and this setting cannot be ' +
+                 'raised past 2^32 less 2^24, the room left for the few ' +
+                 'values a process may seal while its next reservation is ' +
+                 'on its way. Every process counts from blocks of ' +
+                 'encryptions it reserves in the store, so the count holds ' +
+                 'across processes and nodes. A rotation is asked for once ' +
+                 'three quarters of the bound are reserved, and past the ' +
+                 'bound a seal is refused (STS-KEYS-0245) rather than made. ' +
+                 'There is no unlimited value. Lowered below what a key ' +
+                 'has already sealed, every seal under that key is ' +
+                 'refused until its successor becomes active, ' +
+                 'keys.dataKeyActivationLeadSeconds later (300 seconds by ' +
+                 'default). AES-SIV keys are not bound here: SIV is ' +
+                 'misuse resistant.' },
+
+  { key: 'keys.dataKeyEncryptionBlock', group: 'Key material',
+    label: 'Encryptions a process reserves at a time',
+    env: 'STS_KEYS_DATA_KEY_ENCRYPTION_BLOCK', type: 'int', min: 1,
+    max: 1048576, dflt: 16384, runtime: true, perProcess: true,
+    description: 'How many encryptions under one data encryption key a ' +
+                 'process reserves in the store at once, against ' +
+                 'keys.dataKeyMaxEncryptions. A larger block is fewer writes ' +
+                 'of the data-key row; what a process reserved and did not ' +
+                 'use is counted as used. Never more than a sixty-fourth of ' +
+                 'the bound is reserved at once.' },
 
   { key: 'keys.dataKeyRetireAfterDays', group: 'Key material',
     label: 'Keep a replaced data encryption key at least (days)',
@@ -6537,6 +6771,35 @@ const SETTINGS = [
                  'not count, and a role the client holds decides, in every ' +
                  'mode.' },
 
+  // AN AUTHORIZATION TAKEN AWAY REVOKES THE TOKENS CARRYING IT (ASVS 5.0.0
+  // 8.3.2, 2026-11-30), oauth-oidc/authorization_revocation.ts. `auto` is
+  // mode.revokesTokensOnAuthorizationChange(): on in product, off in
+  // development. Read in the realm of the change, at the change.
+  { key: 'oauth2.revokeOnAuthorizationChange', group: 'OAuth 2.0 / OIDC',
+    label: 'Revoke tokens when an authorization is taken away',
+    env: 'STS_OAUTH2_REVOKE_ON_AUTHORIZATION_CHANGE', type: 'enum',
+    dflt: 'auto', enumValues: ['auto', 'on', 'off'], runtime: true,
+    description: 'Whether taking an authorization away revokes the ' +
+                 'outstanding OAuth tokens that carry it, at once: a role ' +
+                 'deleted, a person or a group taken off a role, a person ' +
+                 'leaving a group, a permission taken off a role, a client ' +
+                 'no longer conferring a role, an application taken off a ' +
+                 'role, a delegated permission revoked from a client, a ' +
+                 'permission removed from its resource, or an allowed scope ' +
+                 'removed that the scope policy now refuses. The affected ' +
+                 'access and refresh tokens are found through the token ' +
+                 'register\'s index (the person, the client), never by a ' +
+                 'walk, and revoked as /oauth2/revoke revokes one, so ' +
+                 'introspection answers inactive, the refresh grant refuses ' +
+                 'and /admin-api, /account-api, /report-api and UserInfo ' +
+                 'refuse them; each change is audited with its count ' +
+                 '(oauth2.authorization-change-revoked). A JWT access token ' +
+                 'a third party validates by its signature alone is not ' +
+                 'reached, and the CAEP token-claims-change is sent as ' +
+                 'before. **`auto` is on in product mode and off in ' +
+                 'development** (mode.revokesTokensOnAuthorizationChange()); ' +
+                 '`on` and `off` force it in either mode.' },
+
   // ---------------------------------------------------------------------------
   // RFC 8693 SECTION 2.2.1'S OPTIONAL `refresh_token`, AS A POLICY RATHER THAN
   // A YES OR A NO.
@@ -7619,10 +7882,28 @@ const SETTINGS = [
                  'no grant types may use authorization_code and refresh_token ' +
                  'alone, and one that declares no response types (and not ' +
                  'the implicit grant) may use response_type=code alone. On, ' +
-                 'it may use any grant and response type this service ' +
-                 'offers. WARNING: ASVS 5.0.0 requirement 10.4.4 limits a ' +
+                 'it may use any grant this service offers and ask for any ' +
+                 'response type; it is still answered only in the response ' +
+                 'modes its declared response types need (code\'s where it ' +
+                 'declares none), so an implicit or hybrid response is ' +
+                 'refused unless oauth2.emptyResponseModesMeanAny is on as ' +
+                 'well. WARNING: ASVS 5.0.0 requirement 10.4.4 limits a ' +
                  'client to the grants it needs, so leave this off outside a ' +
                  'test stack.' },
+
+  { key: 'oauth2.emptyResponseModesMeanAny', group: 'OAuth 2.0 / OIDC',
+    label: 'Let a client with no response mode list use any mode',
+    env: 'STS_OAUTH2_EMPTY_RESPONSE_MODES_MEAN_ANY', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'Product mode only. Off, the default, a client whose ' +
+                 'oauthResponseMode lists nothing is held at the ' +
+                 'authorization endpoint to the response modes its response ' +
+                 'types need (code where it declares none), derived when it ' +
+                 'asks; nothing stored changes. On, it may use any response ' +
+                 'mode this service offers, as before 1.2.0. WARNING: ASVS ' +
+                 '5.0.0 requirement 10.4.12 limits a client to the response ' +
+                 'modes it needs, so turn this on only while a client\'s ' +
+                 'list is being written.' },
 
   { key: 'oauth2.signedMetadataAlgorithm', group: 'OAuth 2.0 / OIDC',
     label: 'Algorithm signed_metadata is signed with',
@@ -8233,6 +8514,31 @@ const SETTINGS = [
                  'Directory > Devices or by your device management, and ' +
                  'sign in with the passkey or certificate on it. Per ' +
                  'realm, like every setting.' },
+  // ASVS 5.0.0 8.4.2 (rcbj: "build it, but leave off by default"): the
+  // auto-arm window, evaluated at read time against the instant
+  // `common/admin_device_requirement.ts` records; no job, no timer.
+  { key: 'devices.adminRequirementArmAfterDays', group: 'Devices',
+    label: 'Arm the administrators\' device requirement after (days)',
+    env: 'STS_DEVICES_ADMIN_REQUIREMENT_ARM_AFTER_DAYS', type: 'int',
+    dflt: 0, min: 0, max: 365, runtime: true,
+    description: '0 (THE DEFAULT) IS OFF: the administrators\' ' +
+                 'compliant-device requirement ' +
+                 '(devices.requireCompliantDeviceForAdmin) arms only when ' +
+                 'a console administrator first signs in from a compliant ' +
+                 'device, so a realm where nobody does never enforces it. ' +
+                 'Above 0, while the requirement is in force and not yet ' +
+                 'armed, the first console administrator admitted starts ' +
+                 'a window of this many days, and when it closes the ' +
+                 'requirement arms whether or not anybody has proven a ' +
+                 'compliant device; Directory > Devices shows the time ' +
+                 'left. Register and mark a compliant device for each ' +
+                 'administrator first: the way back in for a realm it ' +
+                 'locks out is the deployment\'s management credential (a ' +
+                 'program, which the rule never asks) through /admin-api, ' +
+                 'marking a device compliant or setting ' +
+                 'devices.requireCompliantDeviceForAdmin to off. Set back ' +
+                 'to 0 before the window closes, nothing arms; once armed, ' +
+                 'it stays armed. Per realm, like every setting.' },
   { key: 'devices.compliantDeviceAttested', group: 'Devices',
     label: 'A compliant device must also be attested',
     env: 'STS_DEVICES_COMPLIANT_DEVICE_ATTESTED', type: 'bool', dflt: false,
@@ -8587,6 +8893,21 @@ const SETTINGS = [
                  'of the subject\'s, each replacing its previous one, under ' +
                  'the first of oauth2.idaTrustFrameworks. OFF, only what an ' +
                  'administrator records is released as verified_claims.' },
+
+  // ASVS 5.0.0 14.2.7 (rcbj, 2026-11-30): `common/ida_evidence_retention.ts`.
+  { key: 'oauth2.idaEvidenceRetentionDays', group: 'OAuth 2.0 / OIDC',
+    label: 'Keep identity-verification evidence for (days)',
+    env: 'STS_OAUTH2_IDA_EVIDENCE_RETENTION_DAYS', type: 'int', dflt: 730,
+    min: 0, max: 36500, runtime: true,
+    description: 'How long the evidence of a person\'s identity ' +
+                 'verification is kept after the verification\'s time: ' +
+                 'the document, record, voucher or signature details, ' +
+                 'document numbers and serials among them. A daily job ' +
+                 'then removes it, keeping the trust framework, assurance ' +
+                 'level, time, process and the verified claims, so what ' +
+                 'a relying party is released does not change, and ' +
+                 'audits each person. 0 keeps evidence for as long as the ' +
+                 'record.' },
 
   // --- PKI -----------------------------------------------------------------
   // The certificate authority's rows. The revocation publishing ones come
@@ -9084,6 +9405,39 @@ const SETTINGS = [
                  'cannot outlive its parent, so one whose parent expires ' +
                  'first waits for the parent\'s renewal.' },
 
+  // THE CA KEYS IN THE HSM BY DEFAULT WHEN THERE IS ONE (ASVS 5.0.0 13.3.3,
+  // item 2 of the plan rcbj approved, 2026-11-30): the Root, every
+  // Intermediate and every Issuing CA — which sign the CRLs and OCSP answers
+  // too — are made in keys.signingKeyToken's token where one is open and the
+  // keystore persists. They sign a handful of times an hour, so the HSM's
+  // latency costs nothing. HSM stays opt-in (rcbj: never required by
+  // default): with no token, `auto` is software and nothing changes. A key
+  // already held is never moved by this setting (common/pki.js,
+  // `rekeyCaIntoHsm()`).
+  { key: 'pki.caKeysInHsm', group: 'PKI',
+    label: 'Make the CA keys in the HSM',
+    env: 'STS_PKI_CA_KEYS_IN_HSM', type: 'enum',
+    enumValues: ['auto', 'on', 'off'], dflt: 'auto', runtime: true,
+    perProcess: true,
+    description: 'Where a NEW certificate authority key is made: the Root, ' +
+                 'each Intermediate and each Issuing CA, the keys that also ' +
+                 'sign this service\'s CRLs and OCSP answers. **`auto` makes ' +
+                 'them in the HSM when one is configured** ' +
+                 '(keys.signingKeyToken names a token this process opened, ' +
+                 'and the keystore persists, as in product mode) and in ' +
+                 'software otherwise; `on` requires the HSM and refuses to ' +
+                 'build a CA without it (STS-PKI-0313); `off` keeps them in ' +
+                 'software. In the HSM a CA key is sensitive, cannot be ' +
+                 'extracted, may only sign, and signs off the event loop. A ' +
+                 'post-quantum or hybrid CA key, and a key the module cannot ' +
+                 'make, stays in software (STS-PKI-0314). A CA key already ' +
+                 'held is NOT moved when this changes: re-key it into the ' +
+                 'HSM on /admin/pki (POST /admin-api/pki/rekey-ca-into-hsm). ' +
+                 'Every process and cluster node needs the same token. ' +
+                 'Token-signing, TLS, Kerberos and data keys are not ' +
+                 'affected (keys.signingKeyStore is the token-signing keys\' ' +
+                 'setting).' },
+
   { key: 'pki.maxStoredObjects', group: 'PKI',
     label: 'Certificates and keys the workbench store keeps, per realm',
     env: 'STS_PKI_MAX_STORED_OBJECTS', type: 'int', dflt: 200,
@@ -9126,13 +9480,27 @@ const SETTINGS = [
     label: 'TLS client certificates one person may hold',
     env: 'STS_PKI_PERSON_TLS_CLIENT_CERTIFICATE_MAX', type: 'int', dflt: 5,
     min: 1, max: 100, runtime: true,
-    description: 'How many still-valid TLS client certificates one person may ' +
-                 'issue themselves on the user portal — one per browser or ' +
-                 'device. A revoked or expired certificate does not count. ' +
-                 'Past it the portal refuses (STS-PKI-0170) rather than ' +
-                 'revoking an older certificate somebody may still be using. ' +
-                 'Issuing one is also held to pki.personSelfService and to ' +
-                 'the two self-service rate limits above.' },
+    description: 'How many unexpired TLS client certificates one person ' +
+                 'may hold from the user portal — one per browser or ' +
+                 'device. A revoked certificate counts until it expires, ' +
+                 'so revoking one does not make room for another; a person ' +
+                 'already holding more keeps them. Past it the portal ' +
+                 'refuses (STS-PKI-0170). Issuing one is also held to ' +
+                 'pki.personSelfService and to the two self-service rate ' +
+                 'limits above.' },
+  // ASVS 5.0.0 5.2.4 (#2321): a person's SSH user certificates were bounded
+  // only by the rate limit and their lifetime (`common/ssh_user_ca.ts`).
+  { key: 'pki.personSshCertificateMax', group: 'PKI',
+    label: 'SSH user certificates one person may hold',
+    env: 'STS_PKI_PERSON_SSH_CERTIFICATE_MAX', type: 'int', dflt: 20,
+    min: 1, max: 500, runtime: true,
+    description: 'How many unexpired SSH user certificates one person may ' +
+                 'hold, whether they issued them on the user portal or an ' +
+                 'administrator did. A revoked certificate counts until it ' +
+                 'expires, because it is kept until then; an issuance that ' +
+                 'also makes an ML-DSA certificate counts two. Past it the ' +
+                 'issuance is refused (STS-SSHCA-0012, HTTP 429) until one ' +
+                 'expires.' },
   // AND FOR A PERSON'S SIGNING KEY PAIRS (#1290, rcbj, 2026-11-03): the RFC
   // 7523 and RFC 7522 key pairs on /portal/signing-key hold several per
   // profile now, the TLS card's way, and this is that card's cap again —
@@ -9141,14 +9509,17 @@ const SETTINGS = [
     label: 'Signing key pairs one person may hold per profile',
     env: 'STS_PKI_PERSON_SIGNING_KEY_MAX', type: 'int', dflt: 5,
     min: 1, max: 100, runtime: true,
-    description: 'How many still-valid assertion signing key pairs one ' +
+    description: 'How many unexpired assertion signing key pairs one ' +
                  'person may hold for EACH profile — RFC 7523 (JWT) and RFC ' +
                  '7522 (SAML 2.0) are counted separately — whether issued ' +
                  'on the user portal, issued by an administrator or ' +
-                 'uploaded. A revoked or expired key pair does not count. ' +
+                 'uploaded. A revoked key pair counts until it expires, ' +
+                 'except one revoked in the same act that issues its ' +
+                 'replacement (a remote PEP\'s key rotated with ' +
+                 'revokePrevious), which stops counting at once; one ' +
+                 'revoked on its own and replaced afterwards still counts. ' +
                  'Past it the portal replaces its Generate button with a ' +
-                 'note and every door refuses (STS-PKI-0223) rather than ' +
-                 'revoking an older key pair somebody may still be using.' },
+                 'note and every door refuses (STS-PKI-0223).' },
   // THE SAME CAP FOR AN APPLICATION (2026-09-13), which holds one to
   // authenticate at the token endpoint under RFC 8705 section 2.1 and to bind
   // its tokens under section 3. A setting of its own because the reason for
@@ -9158,15 +9529,13 @@ const SETTINGS = [
     label: 'TLS client certificates one application may hold',
     env: 'STS_PKI_APPLICATION_TLS_CLIENT_CERTIFICATE_MAX', type: 'int',
     dflt: 5, min: 1, max: 100, runtime: true,
-    description: 'How many still-valid TLS client certificates an ' +
+    description: 'How many unexpired TLS client certificates an ' +
                  'administrator may issue one application from its ' +
                  'Credentials section on /admin/applications or ' +
                  'POST /admin-api/applications/issue-tls-client-certificate ' +
                  '— one per instance, or two while a certificate is being ' +
-                 'rotated. A revoked or expired certificate does not count. ' +
-                 'Past it the issue is refused (STS-PKI-0180) rather than ' +
-                 'revoking a certificate a running instance may still be ' +
-                 'presenting.' },
+                 'rotated. A revoked certificate counts until it expires. ' +
+                 'Past it the issue is refused (STS-PKI-0180).' },
   // A REQUESTER'S MESSAGE-SIGNING CERTIFICATES (#521, 2026-10-28), from the
   // realm's `message-signing` Issuing CA — `common/tls_client_certificates.js`,
   // PURPOSES. One setting for both kinds of holder: either is issued them by
@@ -9176,13 +9545,12 @@ const SETTINGS = [
     label: 'Message-signing certificates one holder may hold',
     env: 'STS_PKI_MESSAGE_SIGNING_CERTIFICATE_MAX', type: 'int', dflt: 5,
     min: 1, max: 100, runtime: true,
-    description: 'How many still-valid message-signing certificates (the ' +
+    description: 'How many unexpired message-signing certificates (the ' +
                  'ones a WS-Trust requester signs its request with) an ' +
                  'administrator may issue one person or one application, ' +
                  'from /admin/users, /admin/applications or /admin-api. A ' +
-                 'revoked or expired certificate does not count. Past it the ' +
-                 'issue is refused (STS-PKI-0220) rather than revoking a ' +
-                 'certificate somebody may still be signing with.' },
+                 'revoked certificate counts until it expires. Past it the ' +
+                 'issue is refused (STS-PKI-0220).' },
 
   // ---------------------------------------------------------------------
   // A PINNED KEY PAIR AS A REAL SIGNER (2026-09-27, #263). rcbj's decision:
@@ -10375,14 +10743,13 @@ const SETTINGS = [
                  'once its token has expired (the hourly ' +
                  'oauth2.expired-token-purge), so this bounds only the ' +
                  'revocations of tokens still unexpired and of tokens whose ' +
-                 'expiry is not known. At the cap an expired revocation is ' +
-                 'dropped first; only when there is none is the revocation ' +
-                 'of the token that expires SOONEST forgotten — **and that ' +
-                 'token is then accepted again by every check that asks ' +
-                 'only this register** (introspection, UserInfo, the ' +
-                 'refresh grant), until it expires. Each such loss is ' +
-                 'logged as STS-OAUTH-0787. Raise it rather than lower it: ' +
-                 'a revocation is about a hundred bytes.' },
+                 'expiry is not known. At the cap the expired revocations ' +
+                 'are dropped (at most once a minute); **an unexpired ' +
+                 'revocation is never forgotten**: with none expired the ' +
+                 'register grows past the cap, logged as STS-OAUTH-1024, ' +
+                 'and each revocation goes when its token expires. Raise ' +
+                 'it rather than lower it: a revocation is about a hundred ' +
+                 'bytes.' },
 
   { key: 'oauth2.clockSkewS', group: 'OAuth 2.0 / OIDC',
     label: 'Token clock skew (s)',
@@ -10551,10 +10918,13 @@ const SETTINGS = [
     env: 'STS_OAUTH2_REQUEST_URI_TIMEOUT_MS', type: 'int', dflt: 5000,
     min: 250, max: 60000, runtime: true,
     description: 'How long the authorization endpoint waits for a ' +
-                 'registered request_uri (RFC 9101 section 5.2) to answer ' +
-                 'before refusing the request with invalid_request_uri. A ' +
-                 'browser is waiting on it, which is why it is short; section ' +
-                 '10.4 asks for a timeout by name.' },
+                 'registered request_uri (RFC 9101 section 5.2) before ' +
+                 'refusing the request with invalid_request_uri. It bounds ' +
+                 'the whole fetch, from the wait for a connection through ' +
+                 'the handshake to the last byte of the answer, as well as ' +
+                 'any pause while the answer arrives. A browser is waiting ' +
+                 'on it, which is why it is short; section 10.4 asks for a ' +
+                 'timeout by name.' },
 
   { key: 'oauth2.requestUriMaxBytes', group: 'OAuth 2.0 / OIDC',
     label: 'request_uri largest response (bytes)',
@@ -11429,6 +11799,43 @@ const SETTINGS = [
     description: 'The window adminApi.writesPerSubject and ' +
                  'adminApi.programWritesPerSubject are counted in, in ' +
                  'seconds. A fixed window, as every rate limit here is.' },
+
+  // ASVS 5.0.0 2.4.2 ("realistic human timing"): a PERSON's writes are also
+  // counted in a window of seconds, because 1200 in ten minutes can be spent
+  // in one burst. 40 in ten seconds is four a second for ten seconds — a
+  // console page that posts several acts at once, an administrator clicking
+  // through a list as fast as they can — and still stops a script. A
+  // program's writes are never counted by it: the rule above that a
+  // program's writes are unlimited by default stays exactly as it is.
+  // PROCESS-WIDE for the rows above' reason.
+  { key: 'adminApi.burstWritesPerSubject', group: 'Management API',
+    label: 'Management API writes per person in a burst',
+    env: 'ADMIN_API_BURST_WRITES_PER_SUBJECT', type: 'int',
+    dflt: strongerInProduct(40, 0), derived: true,
+    min: 0, max: 1000000,
+    perProcess: true,
+    runtime: true,
+    description: 'How many changes one signed-in administrator may make ' +
+                 'through /admin-api (the admin console included) in an ' +
+                 'adminApi.burstWindowS window, beside ' +
+                 'adminApi.writesPerSubject: the bound on how fast, where ' +
+                 'that one is the bound on how many. Past it a change is ' +
+                 'refused with 429 and Retry-After for the few seconds ' +
+                 'left. It applies only while adminApi.writesPerSubject is ' +
+                 'on, and never to a program\'s token. 0 means no burst ' +
+                 'bound, which is the development default. Product mode ' +
+                 'defaults to 40.' },
+
+  { key: 'adminApi.burstWindowS', group: 'Management API',
+    label: 'Management API burst window (seconds)',
+    env: 'ADMIN_API_BURST_WINDOW_S', type: 'int', dflt: 10,
+    min: 1, max: 3600,
+    perProcess: true,
+    runtime: true,
+    description: 'The window adminApi.burstWritesPerSubject is counted in, ' +
+                 'in seconds. A fixed window, as every rate limit here is. ' +
+                 'A value longer than adminApi.writeWindowS is counted as ' +
+                 'that window.' },
 
   { key: 'admin.openWhenEmpty', group: 'Admin console',
     label: 'Open until the bootstrap administrator signs in',
@@ -16054,15 +16461,16 @@ const SETTINGS = [
   { key: 'krb5.pkinitKdcKeyAlgorithm', group: 'Kerberos',
     label: 'PKINIT KDC key algorithm',
     env: 'KRB5_PKINIT_KDC_KEY_ALGORITHM', type: 'enum',
-    enumValues: ['ec-p256', 'ec-p384', 'rsa-2048', 'rsa-3072'],
+    enumValues: ['ec-p256', 'ec-p384', 'rsa-2048', 'rsa-3072',
+                 'ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87'],
     dflt: 'ec-p256', runtime: true,
     description: 'The key the KDC signs its PKINIT replies with, certified ' +
                  'by the realm\'s Kerberos KDC Issuing CA. A change takes ' +
-                 'effect ' +
-                 'when a process next makes its KDC certificate — on its ' +
-                 'next start, or a day before the current one expires. No ' +
-                 'post-quantum algorithm is offered: no PKINIT client ' +
-                 'verifies one yet.' },
+                 'effect when a process next makes its KDC certificate — ' +
+                 'on its next start, or a day before the current one ' +
+                 'expires. The default stays ec-p256: no shipping PKINIT ' +
+                 'client verifies an ML-DSA signature yet, and an ML-KEM ' +
+                 'exchange under that default is confidentiality only.' },
 
   { key: 'krb5.anonymousPkinit', group: 'Kerberos',
     label: 'Anonymous PKINIT (FAST armor)',
@@ -16146,6 +16554,17 @@ const SETTINGS = [
                  'process holds; in a request worker with ' +
                  'ldap.workerDirectory=postgres-lru, over the realm\'s rows ' +
                  'in the store instead.' },
+
+  { key: 'ldap.maxCertificatesPerEntry', group: 'LDAP',
+    label: 'Certificates stored on one entry',
+    env: 'LDAP_MAX_CERTIFICATES_PER_ENTRY', type: 'int', dflt: 8,
+    min: 1, max: 64, runtime: true,
+    description: 'How many userCertificate values one entry may hold, ' +
+                 'counting both RFC 4522 spellings. The next certificate ' +
+                 'is refused (STS-LDAP-0228) and the entry is unchanged; ' +
+                 'nothing already stored is dropped. A digest already ' +
+                 'stored is still a no-op. 8 is above the one or two an ' +
+                 'ordinary person or application holds.' },
 
   // THE DIRECTORY AS A WINDOW IN A REQUEST OR SURFACE WORKER (#349, rcbj's
   // decisions of 2026-09-29): `memory` holds the whole directory in every
@@ -18695,6 +19114,49 @@ const SETTINGS = [
                  'abandoned version. ' +
                  'Keep it well under risk.importStallMinutes.' },
 
+  // ASVS 5.0.0 5.2.4 (#2321): a person's, and a realm's, uploads in
+  // progress, counted where every process and node agrees
+  // (`risk/risk_upload_quota.ts`). Each upload counts its declared length,
+  // or risk.uploadMaxBytes when it declared none, until its import ends.
+  { key: 'risk.uploadsInProgressPerPerson', group: 'Risk',
+    label: 'Dataset uploads in progress per person',
+    env: 'STS_RISK_UPLOADS_IN_PROGRESS_PER_PERSON', type: 'int', dflt: 2,
+    min: 1, max: 64, runtime: true,
+    description: 'How many dataset uploads one administrator may have in ' +
+                 'progress at once, in the realm they upload through, on ' +
+                 'every node together. An upload is in progress from the ' +
+                 'moment its file begins until its import ends, however ' +
+                 'it ends. A further upload is refused (STS-RISK-0059, ' +
+                 'HTTP 429) before a byte of it is stored.' },
+
+  { key: 'risk.uploadBytesInProgressPerPerson', group: 'Risk',
+    label: 'Dataset upload bytes in progress per person',
+    env: 'STS_RISK_UPLOAD_BYTES_IN_PROGRESS_PER_PERSON', type: 'int',
+    dflt: 4294967296, min: 1024, max: 274877906944, runtime: true,
+    description: 'The most bytes one administrator\'s uploads in progress ' +
+                 'may count between them, on every node together. Each ' +
+                 'upload counts the length it declares, or ' +
+                 'risk.uploadMaxBytes when it declares none. The default ' +
+                 'is two uploads of the default largest size.' },
+
+  { key: 'risk.uploadsInProgressPerRealm', group: 'Risk',
+    label: 'Dataset uploads in progress per realm',
+    env: 'STS_RISK_UPLOADS_IN_PROGRESS_PER_REALM', type: 'int', dflt: 4,
+    min: 1, max: 256, runtime: true,
+    description: 'How many dataset uploads everybody uploading through one ' +
+                 'realm may have in progress at once, on every node ' +
+                 'together. A further upload is refused (STS-RISK-0059, ' +
+                 'HTTP 429) before a byte of it is stored.' },
+
+  { key: 'risk.uploadBytesInProgressPerRealm', group: 'Risk',
+    label: 'Dataset upload bytes in progress per realm',
+    env: 'STS_RISK_UPLOAD_BYTES_IN_PROGRESS_PER_REALM', type: 'int',
+    dflt: 8589934592, min: 1024, max: 1099511627776, runtime: true,
+    description: 'The most bytes the uploads in progress through one realm ' +
+                 'may count between them, on every node together. Size the ' +
+                 'upload directory (risk.uploadDirectory) for this, per ' +
+                 'realm that uploads.' },
+
   { key: 'risk.datasetShrinkLimitPercent', group: 'Risk',
     label: 'Largest shrink accepted (percent)',
     env: 'STS_RISK_DATASET_SHRINK_LIMIT_PERCENT', type: 'int', dflt: 50,
@@ -18716,6 +19178,21 @@ const SETTINGS = [
                  'GeoLite2\'s licence limit — its EULA requires a database ' +
                  'to be deleted within 30 days of a newer release — and no ' +
                  'provider this service knows asks for less.' },
+
+  { key: 'risk.maxVersionsKept', group: 'Risk',
+    label: 'Dataset versions kept',
+    env: 'STS_RISK_MAX_VERSIONS_KEPT', type: 'int', dflt: 8,
+    min: 2, max: 100, runtime: true,
+    description: 'How many versions of one dataset are kept beside the ' +
+                 'day job: the active one, superseded ones (rollback\'s ' +
+                 'previous last) and ones ready to activate. The oldest ' +
+                 'superseded version is dropped first, then the oldest ' +
+                 'ready one, until the count is inside this. An upload is ' +
+                 'still accepted — refusing it would block the update. ' +
+                 'Loading, refused and deleted rows are outside the count. ' +
+                 '2 keeps the active version and the one rollback returns ' +
+                 'to. 8 covers a monthly geolocation update inside the ' +
+                 '30-day licence window and about a week of a daily list.' },
 
   { key: 'risk.geoStaleAfterDays', group: 'Risk',
     label: 'Geolocation and ASN data is stale after (days)',
@@ -18780,6 +19257,29 @@ const SETTINGS = [
                  'turns enforcement on in development too. The RULES are ' +
                  'the issuance policy\'s, in ou=policies — this switches ' +
                  'only whether a risk Deny is kept.' },
+  // ASVS 5.0.0 8.4.2 (rcbj: "build it, but leave off by default"): the
+  // built-in role-issuance policy's `risk-protected-refuse` rule, switched
+  // by the `urn:sts:xacml:risk-policy` bag the issuance PEP sends.
+  { key: 'risk.refuseProtectedHighWithoutStepUp', group: 'Risk',
+    label: 'Refuse a HIGH-risk administrator who holds no second factor',
+    env: 'STS_RISK_REFUSE_PROTECTED_HIGH_WITHOUT_STEP_UP', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'OFF BY DEFAULT. The applications the issuance policy ' +
+                 'says risk may never lock out (the role-issuance ' +
+                 'template\'s neverLockOut, the admin console by default) ' +
+                 'are stepped up rather than refused at HIGH or MEDIUM ' +
+                 'risk, and a person who holds no second factor to step up ' +
+                 'with is PERMITTED with an alarm (STS-RISK-0038). On, an ' +
+                 'authentication at HIGH risk for one of those applications ' +
+                 'by a person who holds no second factor is REFUSED ' +
+                 'instead (STS-RISK-0058); MEDIUM keeps the alarm. Enrol a ' +
+                 'second factor for every administrator before turning it ' +
+                 'on: the way back in for an administrator it refuses is ' +
+                 'the deployment\'s management credential (a program, ' +
+                 'which no risk rule asks) through /admin-api. Enforced ' +
+                 'where risk is (product, or risk.enforceInDevelopment). ' +
+                 'An operator\'s own issuance policy must state the rule ' +
+                 'itself. Per realm, like every setting.' },
 
   { key: 'risk.standingValidMinutes', group: 'Risk',
     label: 'A person\'s standing answers for (minutes)',
@@ -22747,7 +23247,13 @@ const SETTINGS = [
     description: 'How a message this service sends leaves it. `default` is ' +
                  'the mode\'s: in DEVELOPMENT the capture transport, which ' +
                  'keeps the message and shows it on Monitoring → Mail instead ' +
-                 'of sending it; in PRODUCT nothing (`off`). `smtp` is a ' +
+                 'of sending it; in PRODUCT the transport whose settings are ' +
+                 'configured — `smtp` by mail.smtpHost or a mail.smtpPreset, ' +
+                 '`ses` by mail.sesRegion or mail.sesConfigurationSet, `acs` ' +
+                 'by mail.acsEndpoint or mail.acsConnectionStringProvider, ' +
+                 '`gmail` by mail.gmailKeyProvider — and nothing (`off`) ' +
+                 'when none is, or when more than one is (STS-MAIL-0248: ' +
+                 'name the one to use here). `smtp` is a ' +
                  'self-hosted relay (or the Google Workspace SMTP relay, or ' +
                  'the Amazon SES SMTP interface — see mail.smtpPreset), `ses` ' +
                  'Amazon SES v2, `acs` Azure Communication Services Email, ' +
@@ -22757,8 +23263,10 @@ const SETTINGS = [
                  'REFUSED in product mode**: a captured message carries its ' +
                  'body, and a password reset link on the console is a ' +
                  'credential shown to whoever may read it. A product service ' +
-                 'whose configured transport cannot be built does not start ' +
-                 '(STS-MAIL-0002).' },
+                 'whose named transport cannot be built does not start ' +
+                 '(STS-MAIL-0002); one `default` found configured that ' +
+                 'cannot be built is logged (STS-MAIL-0249) and its ' +
+                 'messages are dead letters until it can.' },
   { key: 'mail.from', group: 'Mail', label: 'From address',
     env: 'STS_MAIL_FROM', type: 'string', dflt: '', runtime: true,
     description: 'The address every message is sent from. Empty means ' +
@@ -23230,28 +23738,35 @@ const SETTINGS = [
     env: 'STS_MAIL_SIGN_IN_ALERTS', type: 'bool', dflt: true,
     runtime: true,
     description: 'Tell a person when a sign-in to their account succeeds ' +
-                 'looking unusual — a device or browser, or a country, ' +
-                 'they have not signed in from before, an anonymising ' +
-                 'network such as Tor, refused passwords just before, or a ' +
-                 'risk level at or above mail.signInAlertLevel — with when, ' +
-                 'roughly where, with what and how, and a link to their ' +
-                 'recent sign-ins; and when passwords are refused for their ' +
-                 'account as many times as the sign-in limit allows ' +
-                 '(security.rateLimitPerIdentity in ' +
-                 'security.rateLimitWindowS), whether or not anybody then ' +
-                 'signs in. Nothing is sent while security notices are off ' +
-                 'or no transport is configured.' },
+                 'looking unusual — from a country they have not signed ' +
+                 'in from before or a Tor exit, at any risk level; from a ' +
+                 'device or browser they have not used before, another ' +
+                 'anonymising network, after refused passwords, or at a ' +
+                 'risk level unusual for the account, at or above ' +
+                 'mail.signInAlertLevel — with when, roughly where, with ' +
+                 'what and how, and a link to their recent sign-ins; when ' +
+                 'passwords are refused for their account as many times ' +
+                 'as the sign-in limit allows (security.rateLimitPerIdentity ' +
+                 'in security.rateLimitWindowS), whether or not anybody ' +
+                 'then signs in; and when a sign-in gets past its first ' +
+                 'factor and its second factor is refused, at most once in ' +
+                 'mail.secondFactorAlertWindowS. Nothing is sent while ' +
+                 'security notices are off or no transport is configured.' },
   { key: 'mail.signInAlertLevel', group: 'Mail',
     label: 'Sign-in alert level',
     env: 'STS_MAIL_SIGN_IN_ALERT_LEVEL', type: 'enum',
     enumValues: ['LOW', 'MEDIUM', 'HIGH'], dflt: 'MEDIUM', runtime: true,
-    description: 'The lowest risk level a successful sign-in must reach to ' +
-                 'be told to the person. At LOW a new device or country is ' +
-                 'told whatever its score; at MEDIUM, the default, a sign-in ' +
-                 'the risk engine thinks unusual; at HIGH only a sign-in it ' +
-                 'thinks very likely not the person\'s. A sign-in nobody ' +
-                 'has history enough to score is told only for what it ' +
-                 'shows, an anonymising network or refused passwords.' },
+    description: 'The lowest risk level a successful sign-in must reach ' +
+                 'for a new device, an anonymising network other than ' +
+                 'Tor, refused passwords just before or an unusual risk ' +
+                 'to be told to the person. At LOW those are told ' +
+                 'whatever the score; at MEDIUM, the default, when the ' +
+                 'risk engine thinks the sign-in unusual; at HIGH only ' +
+                 'when it thinks it very likely not the person\'s. A ' +
+                 'country the person has not signed in from before, and a ' +
+                 'Tor exit, are told at any level, an unscored sign-in ' +
+                 'included; a country is new only once the person has ' +
+                 'risk.minimumHistory sign-ins.' },
   { key: 'mail.signInAlertWindowS', group: 'Mail',
     label: 'Sign-in alert window (seconds)',
     env: 'STS_MAIL_SIGN_IN_ALERT_WINDOW_S', type: 'int', dflt: 86400,
@@ -23260,6 +23775,23 @@ const SETTINGS = [
                  'country, an anonymising network, refused passwords — is ' +
                  'told at most once to a person. The outbox is the record, ' +
                  'so a window longer than mail.retentionS is that long.' },
+  // ASVS 5.0.0 6.3.5 (rcbj, 2026-11-30): `common/mail_uses.ts`'s
+  // secondFactorRefused(), asked by `authn/authn.ts` and
+  // `authn/email_factor.ts` when a second factor is refused. The bound is
+  // what stops somebody holding a password from filling its owner's
+  // mailbox at the second-factor screen.
+  { key: 'mail.secondFactorAlertWindowS', group: 'Mail',
+    label: 'Refused second factor alert window (seconds)',
+    env: 'STS_MAIL_SECOND_FACTOR_ALERT_WINDOW_S', type: 'int', dflt: 3600,
+    min: 60, max: 2592000, runtime: true,
+    description: 'How long after a person is told that a sign-in got past ' +
+                 'its first factor and was refused at the second before ' +
+                 'another such refusal is told to them: at most one ' +
+                 'message in this window, however many second factors ' +
+                 'are refused, so a person who knows the password cannot ' +
+                 'fill its owner\'s mailbox. The outbox is the record, so ' +
+                 'a window longer than mail.retentionS is that long. Sent ' +
+                 'only while mail.signInAlerts is on.' },
   // #2247 (ASVS 5.0.0 6.4.5): `common/credential_expiry.ts`'s reminder job,
   // through `common/mail_uses.ts`'s credentialsExpiring().
   { key: 'mail.expiryReminders', group: 'Mail',
@@ -23391,6 +23923,52 @@ const SETTINGS = [
     min: 1, max: 86400, runtime: true,
     description: 'The window report.actsPerSubject is counted in, in ' +
                  'seconds. A fixed window, as every rate limit here is.' },
+  // ASVS 5.0.0 2.4.2 ("realistic human timing"): the expensive acts in a
+  // window of seconds too, because 240 in ten minutes can be spent in one
+  // burst. 10 in ten seconds is one a second: a person previews, runs and
+  // downloads far slower than that, and a page's run and download are two.
+  // Asked only while report.actsPerSubject is on.
+  { key: 'report.burstActsPerSubject', group: 'Reporting',
+    label: 'Report runs and downloads per person in a burst',
+    env: 'REPORT_BURST_ACTS_PER_SUBJECT', type: 'int',
+    dflt: strongerInProduct(10, 0), derived: true,
+    min: 0, max: 1000000, runtime: true,
+    description: 'How many expensive acts one caller of the Reports API may ' +
+                 'make in a report.burstWindowS window, beside ' +
+                 'report.actsPerSubject: the bound on how fast, where that ' +
+                 'one is the bound on how many. Past it such an act is ' +
+                 'refused with 429 and Retry-After for the few seconds ' +
+                 'left. It applies only while report.actsPerSubject is on. ' +
+                 '0 means no burst bound, which is the development ' +
+                 'default. Product mode defaults to 10.' },
+  { key: 'report.burstWindowS', group: 'Reporting',
+    label: 'Report burst window (seconds)',
+    env: 'REPORT_BURST_WINDOW_S', type: 'int', dflt: 10,
+    min: 1, max: 3600, runtime: true,
+    description: 'The window report.burstActsPerSubject is counted in, in ' +
+                 'seconds. A fixed window, as every rate limit here is. A ' +
+                 'value longer than report.actWindowS is counted as that ' +
+                 'window.' },
+  // ASVS 5.0.0 5.2.4 (#2321): the finished reports one person holds,
+  // counted from a per-person tally beside the job rows
+  // (`report/holdings.ts`), checked when a job is queued, before it runs
+  // and before its result is stored.
+  { key: 'report.artifactsPerPerson', group: 'Reporting',
+    label: 'Report results kept per person',
+    env: 'REPORT_ARTIFACTS_PER_PERSON', type: 'int', dflt: 20,
+    min: 1, max: 10000, runtime: true,
+    description: 'How many finished report results one person may hold ' +
+                 'at once. Past it a new job is refused (STS-REPORT-0063, ' +
+                 'HTTP 429) until a result expires ' +
+                 '(report.artifactRetentionS).' },
+  { key: 'report.artifactBytesPerPerson', group: 'Reporting',
+    label: 'Report result bytes kept per person',
+    env: 'REPORT_ARTIFACT_BYTES_PER_PERSON', type: 'int', dflt: 256000000,
+    min: 1024, max: 68719476736, runtime: true,
+    description: 'The most bytes one person\'s finished report results may ' +
+                 'hold between them. A job is refused when the person ' +
+                 'already holds this much, and a result that would pass ' +
+                 'it is not stored and its job fails (STS-REPORT-0063).' },
   { key: 'report.artifactRetentionS', group: 'Reporting',
     label: 'How long a report result is kept (seconds)',
     env: 'REPORT_ARTIFACT_RETENTION_S', type: 'int', dflt: 86400,
@@ -23944,7 +24522,7 @@ function modeWriteProblem(key, raw) {
       'product mode (global.mode=product), where a captured message would ' +
       'put its body — a password reset link, a verification link — on the ' +
       'console. Configure smtp, ses, acs or gmail, or leave it "default" ' +
-      '(off).';
+      '(the transport whose settings are configured, or off).';
   }
   if (!setting || !setting.onlyWhile) {
     log.debug("Leaving modeWriteProblem(). No marker.");

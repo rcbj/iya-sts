@@ -232,6 +232,10 @@ import certificateViews = require('../admin-core/certificate_views');
 // them in `respond()`; this file adds the same member to the GET that
 // `mirrors` that page — see the registration loop and sendJson().
 import protocolEndpoints = require('../admin-core/protocol_endpoints');
+// Which directory values the console draws masked, and its audited Show
+// (ASVS 5.0.0 14.2.6). A LIBRARY: it registers nothing and reaches the
+// directory and the audit log lazily, so this require moves nothing.
+import SensitiveValues = require('../common/sensitive_values');
 // Two-person approval for high-risk acts (#2166). A LIBRARY in `admin-core/`,
 // built by the composition root at 18i-ii, before this file at 19, so this
 // require is a cache hit and moves nothing.
@@ -2024,7 +2028,11 @@ class AdminApi {
   //     a policy built rule by rule, a group's members added one by one, a
   //     hundred users' fields corrected — which is a few hundred at the very
   //     busiest; 1200 leaves that room four times over and still stops a
-  //     script driving a stolen token at the rate a script runs.
+  //     script driving a stolen token at the rate a script runs. And no
+  //     more than `adminApi.burstWritesPerSubject` in
+  //     `adminApi.burstWindowS` (40 in ten seconds in product): the
+  //     window budget alone could be spent in one burst, and ASVS 2.4.2
+  //     asks for human timing.
   //   * A PROGRAM — a `client_credentials` token, or a service account's
   //     (#221: a person entry carrying `stsServiceAccount`) — is not a
   //     person and is counted only against
@@ -2059,8 +2067,13 @@ class AdminApi {
     const declared = (entry && entry.actions || []).filter(function (one) {
       return one.action === asked;
     })[0];
+    // A POST THAT ONLY READS (`readsOnly`, the console's Show on a masked
+    // value) writes nothing and is still counted, in a bucket of its own
+    // and to the same numbers, so a stolen token cannot walk every person's
+    // masked values at a script's rate. Any other form helper is not.
+    const readsOnly = !!(declared && declared.readsOnly === true);
     if (!caller || req.__dualControlReplay ||
-        (declared && declared.writesNothing)) {
+        (declared && declared.writesNothing && !readsOnly)) {
       log.debug("Leaving AdminApi.overWriteBudget(). Not counted.");
       return null;
     }
@@ -2083,10 +2096,17 @@ class AdminApi {
         ? 'client:' + String(caller.clientId || caller.name || '')
         : String(caller.sub || caller.name || ''));
     const websecurity = require('../common/websecurity');
+    // A PERSON's writes are also bounded in a few seconds (ASVS 5.0.0
+    // 2.4.2's human timing), a program's never: its burst is the point.
+    const burst = program ? null : {
+      most: Number(config.value('adminApi.burstWritesPerSubject')),
+      windowS: Number(config.value('adminApi.burstWindowS'))
+    };
     log.debug("Leaving AdminApi.overWriteBudget(). Counting.");
     return websecurity.subjectActShared(
-      program ? 'admin-program-write' : 'admin-write', req, who, most,
-      Number(config.value('adminApi.writeWindowS')), 'STS-API-0148')
+      readsOnly ? 'admin-read-act'
+        : (program ? 'admin-program-write' : 'admin-write'), req, who, most,
+      Number(config.value('adminApi.writeWindowS')), 'STS-API-0148', burst)
       .then(function (counted) {
         if (counted.ok) {
           return false;
@@ -2096,8 +2116,10 @@ class AdminApi {
         res.set('Retry-After', String(seconds));
         errorCodes.mark(res, 'STS-API-0148');
         self.sendJson(res, 429, { ok: false, errors: [
-          'Too many changes through the management API in a short ' +
-          'while. Wait ' + seconds + ' seconds and try again.'] });
+          (readsOnly ? 'Too many values shown'
+                     : 'Too many changes through the management API') +
+          ' in a short while. Wait ' + seconds + ' seconds and try ' +
+          'again.'] });
         return true;
       });
   }
@@ -4053,6 +4075,61 @@ class AdminApi {
               .configSettingsJson(cspReports.PAGE)
           }));
           log.debug("Leaving the management API CSP reports endpoint.");
+        } },
+
+      // ACCOUNT REVIEW (ASVS 5.0.0 14.2.7): Directory > Account review, a
+      // page of the realm's dormant or disabled accounts out of
+      // `common/account_review.ts`'s index (never a walk), and the page's
+      // settings. A read: the page has no control but its settings forms,
+      // which post `set-many` to `/admin/config`.
+      { method: 'GET', path: BASE + '/account-review', tag: 'Directory',
+        operationId: 'getAccountReview',
+        mirrors: 'GET /admin/account-review',
+        parameters: [
+          { name: 'list', in: 'query', required: false,
+            schema: { type: 'string', enum: ['dormant', 'disabled'] },
+            description: 'Which list: `dormant` (the default) or ' +
+                         '`disabled`.' },
+          { name: 'per', in: 'query', required: false,
+            schema: { type: 'integer', minimum: 1, maximum: 500 },
+            description: 'Rows per page, 50 by default.' },
+          { name: 'after', in: 'query', required: false,
+            schema: { type: 'string', maxLength: 256 },
+            description: 'Where the page starts: the `next` the page ' +
+                         'before answered.' }
+        ],
+        handler: function (req, res) {
+          log.debug("Entering the management API account review endpoint.");
+          const review = require('../common/account_review');
+          const q = req.query || {};
+          Promise.resolve().then(function () {
+            return review.view({ list: q.list, per: q.per,
+                                 after: q.after });
+          }).then(function (view) {
+            if (!view.ok) {
+              // error-code: none — the view's own code, read off its answer
+              errorCodes.mark(res, view.code || 'STS-RETAIN-0008');
+              self.sendJson(res, 400, { ok: false, errors: [view.error] });
+              log.debug("Leaving the management API account review " +
+                        "endpoint. Refused.");
+              return;
+            }
+            delete view.ok;
+            self.sendJson(res, 200, Object.assign(view, {
+              settings: require('../admin-ui/admin')
+                .configSettingsJson(review.PAGE)
+            }));
+            log.debug("Leaving the management API account review endpoint.");
+          }, function (e) {
+            log.error(errorCodes.tag('STS-RETAIN-0007') + 'account review: ' +
+                      'the list could not be read: ' +
+                      ((e && e.message) || e));
+            errorCodes.mark(res, 'STS-RETAIN-0007');
+            self.sendJson(res, 503, { ok: false, errors: ['The account ' +
+              'review list could not be read just now; try again.'] });
+            log.debug("Leaving the management API account review endpoint. " +
+                      "Failed.");
+          });
         } },
 
       // MALWARE SCANNING (#1501).
@@ -9590,6 +9667,54 @@ class AdminApi {
             writesNothing: true }
         ] }),
 
+      // ---------------------------------------------------------------------
+      // A MASKED VALUE SHOWN (ASVS 5.0.0 14.2.6): a console form helper
+      // (3cc) the console posts when an administrator presses Show on a
+      // masked value of somebody's entry. It changes nothing in the
+      // directory and returns no value — the page already holds it, as every
+      // API answers it whole — and records `directory.value-revealed`, who,
+      // which entry and which attribute (`common/sensitive_values.ts`). The
+      // administrator's own entry records nothing. `writesNothing`, so the
+      // write budget and the recent sign-in are not asked of a reader, and
+      // ADMIN_READ is enough (the gate's `requiredAllRoles`): whoever may
+      // read the page may see what it holds.
+      // ---------------------------------------------------------------------
+      ApiRows.actions({ method: 'POST',
+        route: BASE + '/console/directory/:action',
+        kind: 'console', tag: 'Directory',
+        mirrors: 'GET /admin/users',
+        handler: function (req, res) {
+          log.debug("Entering the console masked value endpoint.");
+          const asked = String((req.params && req.params.action) || '');
+          if (asked !== 'reveal-value') {
+            errorCodes.mark(res, 'STS-ADMIN-0995');
+            self.sendJson(res, 400, { ok: false, errors: [
+              'Unknown action "' + asked + '". The one is: reveal-value.'] });
+            log.debug("Leaving the console masked value endpoint. Unknown " +
+                      "action.");
+            return;
+          }
+          const answer: any = SensitiveValues.reveal(parseBody(req), {
+            actor: self.callerNameOf(res), via: 'api',
+            admin: self.callerPersonOf(res) });
+          if (!answer.ok) {
+            const code = errorCodes.codeOf(answer) || 'STS-ADMIN-0995';
+            errorCodes.mark(res, code);
+            self.sendJson(res, code === 'STS-ADMIN-0997' ? 404 : 400, answer);
+            log.debug("Leaving the console masked value endpoint. Refused.");
+            return;
+          }
+          self.sendJson(res, 200, answer);
+          log.debug("Leaving the console masked value endpoint.");
+        },
+        actions: [
+          // `readsOnly`: the gate asks ADMIN_READ of it rather than a
+          // form helper's ADMIN_WRITE, and the write budget counts it in a
+          // bucket of its own (`overWriteBudget()`).
+          { action: 'reveal-value', operationId: 'revealMaskedValue',
+            writesNothing: true, readsOnly: true }
+        ] }),
+
       // #1360. Paranoid PKI mode, the signer truststore and what is pinned.
       // ABOVE `/pki/:action` only for a reader: one more path segment means the
       // two cannot match the same request.
@@ -9821,6 +9946,9 @@ class AdminApi {
           { action: 'pin-key', operationId: 'pinPkiKeyPair' },
 
           { action: 'unpin-key', operationId: 'unpinPkiKeyPair' },
+
+          // A CA re-keyed into the HSM (ASVS 5.0.0 13.3.3, 2026-11-30).
+          { action: 'rekey-ca-into-hsm', operationId: 'rekeyPkiCaIntoHsm' },
 
           // ---------------------------------------------------------------
           // THE REVOCATION PANE'S TWO, SINCE 2026-09-11.
@@ -11848,6 +11976,46 @@ class AdminApi {
     return answer;
   }
 
+  // WHETHER A POST'S ACTION DECLARES `readsOnly` (ASVS 5.0.0 14.2.6). The
+  // gate runs before the route, so it finds the row the way express will:
+  // the route's `:params` as one path segment each, and the action the
+  // `:action` segment names. A row that names no such action, or no row,
+  // is not one.
+  /**
+   * Says whether the POST at a path names an action declared `readsOnly`.
+   *
+   * @param path - the request's path under the API's base
+   * @returns true when the route table declares it so
+   */
+  static readsOnlyAction(path: string): boolean {
+    log.debug("Entering AdminApi.readsOnlyAction().");
+    const wanted = BASE + String(path || '').replace(/\/+$/, '');
+    let answer = false;
+    (ROUTES || []).forEach(function (entry) {
+      const route = String((entry && (entry.route || entry.path)) || '');
+      if (answer || entry.method !== 'POST' || !route ||
+          !Array.isArray(entry.actions)) {
+        return;
+      }
+      const names: string[] = [];
+      const shape = new RegExp('^' + route.replace(/[.*+?^${}()|[\]\\]/g,
+        '\\$&').replace(/:([A-Za-z]+)/g, function (all, name) {
+          names.push(name);
+          return '([^/]+)';
+        }) + '$');
+      const matched = shape.exec(wanted);
+      if (!matched) {
+        return;
+      }
+      const action = matched[names.indexOf('action') + 1] || '';
+      answer = entry.actions.some(function (one) {
+        return one && one.action === action && one.readsOnly === true;
+      });
+    });
+    log.debug("Leaving AdminApi.readsOnlyAction(). " + answer);
+    return answer;
+  }
+
   // Every operation, flattened, for the index. The same walk buildSpec() does,
   // and deliberately not a second list: an index that could disagree with the
   // document would be the first thing to go stale.
@@ -12934,7 +13102,12 @@ class AdminApi {
       // snapshot for them, on every console page.
       pages: admin.consolePages().filter(function (path) {
         return adminScope.pageVisible(scopeState, path);
-      })
+      }),
+      // WHICH VALUES THE CONSOLE DRAWS MASKED (ASVS 5.0.0 14.2.6), in the
+      // realm this request was read in: the one answer every page of the
+      // console reads before it draws, so the mark reaches every renderer
+      // without a member on any page's answer (`common/web_mask.ts`).
+      masking: SensitiveValues.policy()
     };
     log.debug("Leaving AdminApi.meJson(). " +
               (caller ? caller.kind + ' ' + caller.name : 'no caller') +
@@ -13763,8 +13936,15 @@ class AdminApi {
             : (path === '/me' ? ['ADMIN_READ', 'ADMIN_CONSOLE']
               : (securityChange ? ['SECURITY_ADMIN']
                 : (req.method === 'GET' ? ['ADMIN_READ'] : ['ADMIN_WRITE']))));
+        // A POST THAT ONLY READS (ASVS 5.0.0 14.2.6's Show): an action that
+        // DECLARES `readsOnly` in the route table is asked for what a read
+        // is, because whoever may read the page may see what it already
+        // holds. Read off the table, never off a path written here.
+        const readingPost = req.method === 'POST' &&
+          AdminApi.readsOnlyAction(path);
         const requiredAllRoles = consoleOp && !frameOnly
-          ? [req.method === 'GET' ? 'ADMIN_READ' : 'ADMIN_WRITE'] : [];
+          ? [req.method === 'GET' || readingPost ? 'ADMIN_READ'
+                                                 : 'ADMIN_WRITE'] : [];
         // THE OWNER RULE'S QUESTION (#607), on an owner's token: the object,
         // the action, the attributes it writes, the person, and the owner
         // role it needs. The administrator's requirement above is still
@@ -13778,8 +13958,8 @@ class AdminApi {
         } : null;
         const policy = accessGate.check({
           resource: accessGate.RESOURCE.MANAGEMENT_API,
-          action: req.method === 'GET' ? accessGate.ACTION.READ
-                                       : accessGate.ACTION.WRITE,
+          action: req.method === 'GET' || readingPost
+            ? accessGate.ACTION.READ : accessGate.ACTION.WRITE,
           ownedObject: ownedObject,
           // THE REQUIREMENT IS STATED HERE AND ENFORCED THERE. `requiredRoles`
           // travels in the REQUEST — the `access-control` document is written

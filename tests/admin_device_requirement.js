@@ -38,6 +38,13 @@
 //      member of it arms the realm, a person of the same name on the
 //      default realm's roster does not, and the default realm stays
 //      unarmed.
+//   H. THE AUTO-ARM WINDOW (ASVS 5.0.0 8.4.2), on a clock this file sets:
+//      0 (the default) changes nothing; above 0 the first console
+//      administrator admitted starts it, the API and the console show the
+//      time left, a second before the deadline nothing is armed, at it the
+//      realm arms at read time, audited once as the system; set back to 0
+//      nothing arms, shortened it arms at once, and the switch off is the
+//      way back in.
 // ===========================================================================
 
 const childProcess = require('child_process');
@@ -361,6 +368,141 @@ function childMain() {
       }
       note(!requirement.armedRow(),
            'G3. arming the trust realm left the default realm unarmed');
+
+      // --- H. the auto-arm window (ASVS 5.0.0 8.4.2) ------------------------
+      // Off by default; above 0 the first console administrator admitted
+      // starts it, and it is evaluated at READ time against a clock this
+      // file sets, so days pass in no time.
+      const WINDOW = requirement.WINDOW_SETTING;
+      const DAY = 24 * 60 * 60 * 1000;
+      let clock = Date.parse('2026-12-01T00:00:00Z');
+      requirement.setClockForTests(function () {
+        return clock;
+      });
+      const armings = function () {
+        return audit.list().filter(function (row) {
+          return row.action === 'device.admin-requirement-armed';
+        });
+      };
+      try {
+        config.setOverride(SETTING, 'on');
+        requirement.forgetForTests();
+        const zero = ask(ADMIN, null);
+        clock += 400 * DAY;
+        const zeroLater = ask(OTHER, null);
+        note(Number(config.value(WINDOW)) === 0 && zero.allowed &&
+             zeroLater.allowed && !requirement.windowRow() &&
+             !requirement.armedRow() &&
+             requirement.view().armAfterDays === 0 &&
+             requirement.view().armsAt === '',
+             'H1. the window is 0 by default: an administrator admitted ' +
+             'starts nothing, and a year on nothing has armed',
+             JSON.stringify(requirement.view()));
+
+        config.setOverride(WINDOW, 3);
+        const start = clock;
+        const plainFirst = ask(PLAIN, factOf(plainJwk, PLAIN));
+        const notStarted = requirement.view();
+        const adminFirst = ask(ADMIN, null);
+        const started = requirement.view();
+        note(plainFirst.allowed && notStarted.windowStartedAt === '' &&
+             notStarted.armsAt === '' && adminFirst.allowed &&
+             !!requirement.windowRow() &&
+             Number(requirement.windowRow().at) === start &&
+             Object.keys(requirement.windowRow()).join(',') === 'at' &&
+             !started.armed &&
+             started.armsAt === new Date(start + 3 * DAY).toISOString() &&
+             started.armsInSeconds === 3 * 86400 &&
+             started.windowSetting === WINDOW,
+             'H2. at 3 days, a person off the roster starts nothing; the ' +
+             'first console administrator admitted (with no device) starts ' +
+             'the window, the row holds only when, and the view says when ' +
+             'it arms and the time left', JSON.stringify(started));
+        // THE CONSOLE AND THE API SAY THE SAME (rule 7): the operation's
+        // answer carries the countdown, and Directory -> Devices draws it
+        // as a warning from that answer.
+        const drawer = require(ROOT + '/tests/tools/console_page.js')
+          .consolePage(ROOT);
+        clock = start + DAY + 2 * 60 * 60 * 1000;
+        const drawn = await drawer.draw('/admin/device-registration', {});
+        const answered = drawn.json && drawn.json.decisions &&
+          drawn.json.decisions.adminDevice || {};
+        const html = String(drawn.html || '');
+        note(drawn.status === 200 && answered.armAfterDays === 3 &&
+             answered.armsAt === started.armsAt &&
+             answered.armsInSeconds === 2 * 86400 - 2 * 3600 &&
+             html.indexOf('Arms by itself on ' + started.armsAt) >= 0 &&
+             html.indexOf('in 1 day and 22 hours') >= 0 &&
+             html.indexOf(WINDOW + ' = 3') >= 0,
+             'H2a. GET /admin-api/device-registration answers the ' +
+             'countdown, and Directory > Devices draws it as a warning ' +
+             'with the time left', JSON.stringify(answered) + ' ' +
+             html.slice(Math.max(0, html.indexOf('Arms by') - 100),
+                        html.indexOf('Arms by') + 300));
+
+        clock = start + 3 * DAY - 1000;
+        const before = armings().length;
+        const almost = ask(OTHER, null);
+        note(almost.allowed && !requirement.armedRow() &&
+             requirement.view().armsInSeconds === 1 &&
+             armings().length === before,
+             'H3. a second before the deadline, every administrator is ' +
+             'still admitted and nothing is armed', almost.why);
+
+        clock = start + 3 * DAY;
+        const due = ask(OTHER, null);
+        const rows = armings();
+        // The audit list's order is not this file's to assume: the row is
+        // found by its actor, and it is the only one the system wrote.
+        const bySystem = rows.filter(function (one) {
+          return one.actor === 'system';
+        });
+        const row = bySystem.length === 1 ? bySystem[0] : null;
+        note(!due.allowed && refusalOf(due) === 'admin-not-compliant' &&
+             !!requirement.armedRow() &&
+             Number(requirement.armedRow().at) === clock &&
+             rows.length === before + 1 && row && row.actor === 'system' &&
+             requirement.view().armed === true &&
+             requirement.view().armsAt === '',
+             'H4. at the deadline the realm ARMS at read time, whether or ' +
+             'not anybody proved a device: the next administrator with no ' +
+             'compliant device is refused, and the arming is audited once, ' +
+             'as the system', JSON.stringify([due.why, row,
+                                              requirement.view()]));
+        ask(OTHER, null);
+        note(armings().length === before + 1,
+             'H5. it arms once: a later read writes no second row');
+
+        requirement.forgetForTests();
+        const restart = clock;
+        ask(ADMIN, null);
+        config.setOverride(WINDOW, 0);
+        clock = restart + 10 * DAY;
+        const stopped = ask(OTHER, null);
+        note(stopped.allowed && !requirement.armedRow() &&
+             requirement.view().armsAt === '',
+             'H6. the window set back to 0 before its deadline: nothing ' +
+             'arms', stopped.why);
+        config.setOverride(WINDOW, 30);
+        const longer = ask(OTHER, null);
+        config.setOverride(WINDOW, 7);
+        const shorter = ask(OTHER, null);
+        note(longer.allowed && !shorter.allowed &&
+             refusalOf(shorter) === 'admin-not-compliant',
+             'H7. the clock kept its start: 30 days from it is not due, ' +
+             'and shortened to 7 (ten days gone) it arms at once',
+             JSON.stringify([longer.why, shorter.why]));
+        config.setOverride(SETTING, 'off');
+        const offArmed = ask(OTHER, null);
+        note(offArmed.allowed,
+             'H8. the way back in: the switch off (the management ' +
+             'credential\'s act) admits again', offArmed.why);
+      } finally {
+        requirement.setClockForTests(null);
+        config.clearOverride(WINDOW);
+        config.clearOverride(SETTING);
+        requirement.forgetForTests();
+      }
     });
     require('fs').writeFileSync(OUT, JSON.stringify(findings));
     process.exit(0);

@@ -1819,6 +1819,10 @@
     "en": "7bda04372c270eb4",
     "text": "TRUE när en person får ändra sina egna värden för ett anpassat attribut i användarportalen. Innebär stsAttributePortalVisible. FALSE, eller saknas, som standard."
   },
+  "attributes.SCHEMA.attributes.stsAttributeMasked.what": {
+    "en": "cd5f2ac5eec14aa0",
+    "text": "TRUE när konsolen och användarportalen visar ett värde för ett anpassat attribut maskerat, med en Visa-knapp, tills någon ber att få se det (ASVS 5.0.0 14.2.6). Endast presentation: varje API returnerar hela värdet. FALSE, eller saknas, som standard."
+  },
   "attributes.SCHEMA.attributes.stsAttributePolicyPrecedence.what": {
     "en": "aae577af9c4de4d2",
     "text": "Vilken namngiven attributpolicy som gäller när personen och personens grupper namnger flera: den lägsta, från 1 till 1000."
@@ -2032,8 +2036,8 @@
     "text": "E-postkryptering: vad som erbjuds"
   },
   "postLogin.FIELDS.mailPrefer.what": {
-    "en": "98b3aa16d7513d5f",
-    "text": "Vad steget erbjuder. either: en OpenPGP-nyckel och ett S/MIME-certifikat, den sort personen använder nu först. openpgp: bara en OpenPGP-nyckel enligt RFC 9980. smime: bara ett ML-KEM-S/MIME-certifikat, uppladdat (sfären utfärdar inga). En sort sfären inte kan ta emot erbjuds aldrig, och ingen tillfrågas där ingen av dem går."
+    "en": "0ea2a72f3b4cdde8",
+    "text": "Vad steget erbjuder. either: en OpenPGP-nyckel och ett S/MIME-certifikat, den sort personen använder nu först. openpgp: bara en OpenPGP-nyckel enligt RFC 9980. smime: bara ett ML-KEM-S/MIME-certifikat, inklistrat i steget (portalens flik OpenPGP och S/MIME kan utfärda ett). En sort sfären inte kan ta emot erbjuds aldrig, och ingen tillfrågas där ingen av dem går."
   },
   "postLogin.FIELDS.mailKeepClassical.unit": {
     "en": "ab51004e9d71a485",
@@ -2112,8 +2116,8 @@
     "text": "PIV-nyutfärdande: vad som utfärdas"
   },
   "postLogin.FIELDS.pivTarget.what": {
-    "en": "3ebbad69d34f11b3",
-    "text": "Vad det nya certifikatet gäller. reissue: ett nytt certifikat över en nyckel som kortet skapar på nytt på samma plats, signerat av områdets EST-utfärdande CA. rekey: en postkvantisk nyckel på kortet, som inget PIV-kort kan skapa i dag, så en profil inställd på rekey frågar ingen."
+    "en": "62cd10d46f6184a6",
+    "text": "Vad det nya certifikatet gäller. reissue: ett nytt certifikat över en nyckel som kortet skapar på nytt på samma plats, signerat av områdets EST-utfärdande CA. rekey: en postkvantisk subjektnyckel (ML-DSA eller SLH-DSA) på en signaturplats (9a, 9c eller 9e), intygad av kortet. En plats vars subjektnyckel redan är postkvantisk tillfrågas inte. Plats 9d tillfrågas inte: dess nyckel är en KEM, och en KEM kan inte signera den här registreringens certifikatbegäran."
   },
   "postLogin.SCHEMA.objectClasses.stsPostLoginPolicy.what": {
     "en": "b1a01fe693170513",
@@ -2168,8 +2172,8 @@
     "text": "En person vars e-post inte krypteras alls (stsMailEncryption none eller saknas). leave: tillfrågas inte. invite: ombeds registrera en postkvantnyckel och får alltid hoppa över det. require: tillfrågas och får hoppa över det bara tills den tilldelade tiden har gått."
   },
   "postLogin.SCHEMA.attributes.stsPostLoginMailPrefer.what": {
-    "en": "98b3aa16d7513d5f",
-    "text": "Vad steget erbjuder. either: en OpenPGP-nyckel och ett S/MIME-certifikat, den sort personen använder nu först. openpgp: bara en OpenPGP-nyckel enligt RFC 9980. smime: bara ett ML-KEM-S/MIME-certifikat, uppladdat (sfären utfärdar inga). En sort sfären inte kan ta emot erbjuds aldrig, och ingen tillfrågas där ingen av dem går."
+    "en": "0ea2a72f3b4cdde8",
+    "text": "Vad steget erbjuder. either: en OpenPGP-nyckel och ett S/MIME-certifikat, den sort personen använder nu först. openpgp: bara en OpenPGP-nyckel enligt RFC 9980. smime: bara ett ML-KEM-S/MIME-certifikat, inklistrat i steget (portalens flik OpenPGP och S/MIME kan utfärda ett). En sort sfären inte kan ta emot erbjuds aldrig, och ingen tillfrågas där ingen av dem går."
   },
   "postLogin.SCHEMA.attributes.stsPostLoginMailKeepClassical.what": {
     "en": "c8030fa81a2f934d",
@@ -2200,8 +2204,8 @@
     "text": "Hur många dagar innan ett PIV-platscertifikat går ut det är dags att förnya det, där pivTrigger är expiring eller both."
   },
   "postLogin.SCHEMA.attributes.stsPostLoginPivTarget.what": {
-    "en": "3ebbad69d34f11b3",
-    "text": "Vad det nya certifikatet gäller. reissue: ett nytt certifikat över en nyckel som kortet skapar på nytt på samma plats, signerat av områdets EST-utfärdande CA. rekey: en postkvantisk nyckel på kortet, som inget PIV-kort kan skapa i dag, så en profil inställd på rekey frågar ingen."
+    "en": "62cd10d46f6184a6",
+    "text": "Vad det nya certifikatet gäller. reissue: ett nytt certifikat över en nyckel som kortet skapar på nytt på samma plats, signerat av områdets EST-utfärdande CA. rekey: en postkvantisk subjektnyckel (ML-DSA eller SLH-DSA) på en signaturplats (9a, 9c eller 9e), intygad av kortet. En plats vars subjektnyckel redan är postkvantisk tillfrågas inte. Plats 9d tillfrågas inte: dess nyckel är en KEM, och en KEM kan inte signera den här registreringens certifikatbegäran."
   },
   "postLogin.SCHEMA.attributes.stsPostLoginPrecedence.what": {
     "en": "2b5b2ba409912c7d",
@@ -2328,8 +2332,8 @@
     "text": "ett certifikat är aktuellt när en klassisk CA signerade det och områdets EST-utfärdande CA är postkvantisk, eller {{days}} dag(ar) innan det går ut"
   },
   "postLogin.sentences.pivTargetRekey": {
-    "en": "812934151a1711bd",
-    "text": "en postkvantisk nyckel på kortet efterfrågas, som inget PIV-kort kan skapa i dag, så ingen tillfrågas"
+    "en": "1729d6e2ba6859bb",
+    "text": "en postkvantisk subjektnyckel efterfrågas på varje signaturplats vars nyckel fortfarande är klassisk; plats 9d tillfrågas inte, eftersom en nyckelhanteringsnyckel är en KEM och en KEM inte kan signera den här registreringens certifikatbegäran"
   },
   "postLogin.sentences.pivSuperseded": {
     "en": "89b3974d23046244",

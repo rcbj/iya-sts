@@ -2134,10 +2134,14 @@ decisions a reader needs here:
   request that brings NO password is answered for them through
   `principals.certificatePerson()`, a registered record with no keys. One
   that brings a password keeps the old refusal.
-* **POST-QUANTUM**: nothing is standardised. ML-KEM would replace the key
-  agreement and ML-DSA the CMS signatures (crypto.js section 16's header).
-  `krb5.pkinitKdcKeyAlgorithm` is the row an ML-DSA KDC key would be added
-  to.
+* **POST-QUANTUM**, the editor's copy of draft-ietf-kitten-pkinit-pqc.
+  Pure ML-KEM-512, ML-KEM-768 and ML-KEM-1024. `id-pkinit-KEMKeyData` is
+  `{ id-pkinit 7 }` (`1.3.6.1.5.2.3.7`); `kemInfo` is EXPLICIT `[2]`. The
+  reply key is HKDF-SHA-512 over `PkinitKEMSuppPubInfo`, which is not
+  sent. RFC 9882 signs the reply when the KDC key is ML-DSA. The default
+  `ec-p256` is confidentiality only. Composite KEMs are refused. The
+  PA-PK-AS-REQ hint is not sent. No shipping client sends this. The
+  AuthPack needs TCP. The bytes may move if the RFC does.
 
 **NOT BUILT**:
 * RSA key transport;
@@ -2150,7 +2154,8 @@ decisions a reader needs here:
 * RSASSA-PSS and EdDSA CMS signatures;
 * certificates from any authority but this realm's.
 
-**CODES**: `STS-KRB-0178`–`0198`, `STS-PKI-0219`. **CONSOLE AND API**: a
+**CODES**: `STS-KRB-0178`–`0198`, `STS-KRB-0264`, `STS-PKI-0219`.
+**CONSOLE AND API**: a
 PKINIT block on `/admin/kerberos`, `status.pkinit` on `GET /admin-api/kerberos`
 (`Krb5Pkinit.policy()`).
 
@@ -2163,6 +2168,10 @@ PKINIT block on `/admin/kerberos`, `status.pkinit` on `GET /admin-api/kerberos`
     hw-authent, AD-INITIAL-VERIFIED-CAS, lifetime);
   * the refusals: no token, another's certificate, replay, 1024-bit MODP, no
     KDF, no DH, revoked;
+  * an ML-KEM-768 exchange, a clientDHNonce on it (STS-KRB-0264), an
+    RFC 8636 KDF offered for it, a composite KEM, and an ML-DSA-65 KDC
+    key issued beside the cached EC key; an ML-DSA SignedData and
+    RFC 9882 Table 1;
   * anonymous PKINIT with PA-PKINIT-KX and the TGS refusal;
   * a product child: password alone refused and the certificate admitted
     for a two-factor person, and a keyless person admitted.

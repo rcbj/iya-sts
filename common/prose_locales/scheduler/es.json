@@ -1,4 +1,20 @@
 {
+  "sched.jobs.account.delete-dormant.title": {
+    "en": "42ea88cdcdb6e055",
+    "text": "Cuentas inactivas y desactivadas eliminadas"
+  },
+  "sched.jobs.account.delete-dormant.describe": {
+    "en": "dd56e9d893146c21",
+    "text": "Desactivado salvo que account.deleteDormantAfterDays sea mayor que 0 (es 0 de forma predeterminada). Elimina cada cuenta listada como inactiva o deshabilitada que ha permanecido en la lista ese número de días más, mediante la eliminación del administrador indicando el sujeto que espera, nunca una cuenta de servicio ni a nadie que tenga una sesión o un token, ni a un administrador, una persona aprovisionada por SCIM o federada salvo que account.deleteIncludes los nombre, y audita la ejecución. Solo lee las filas del índice de revisión, nunca el directorio."
+  },
+  "sched.jobs.account.review-backfill.title": {
+    "en": "3c849ac348ae333b",
+    "text": "Revisión de cuentas: personas anteriores a 1.2.0"
+  },
+  "sched.jobs.account.review-backfill.describe": {
+    "en": "2acb305e7f910b58",
+    "text": "Registra a las personas que existían antes del índice de revisión de cuentas, una porción por ejecución en orden de clave, en su último inicio de sesión multifactor o su creación, para que las listas de inactivas y deshabilitadas puedan nombrarlas, y reintenta cualquier escritura del índice que haya fallado. No hace nada más una vez leída cada persona."
+  },
   "sched.jobs.admin.dual-control.title": {
     "en": "4a848357fc83f6c6",
     "text": "Caducidad de las aprobaciones de dos personas"
@@ -183,6 +199,14 @@
     "en": "bbcb6fbdb123f2c7",
     "text": "Reescribe el registro de tokens de hardware y los inventarios de OATH y YubiKey OTP a partir de los tokens de las entradas de las personas, que son la fuente principal: se ejecuta a mano tras una restauración o cuando un índice no coincide con una entrada."
   },
+  "sched.jobs.identity-assurance.evidence-retention.title": {
+    "en": "001f9c55779b5729",
+    "text": "Conservación de las pruebas de verificación de identidad"
+  },
+  "sched.jobs.identity-assurance.evidence-retention.describe": {
+    "en": "a3f4501f7515c6ab",
+    "text": "Elimina las pruebas (números de documento, emisores, números de serie, datos de un registro o avalista) de cada verificación de identidad más antigua que oauth2.idaEvidenceRetentionDays, conservando su marco de confianza, nivel de garantía, hora, proceso y los claims verificados, y audita a cada persona. Solo lee las filas vencidas del índice de pruebas, nunca el directorio, salvo una porción de titulares por ejecución hasta que se hayan registrado las anteriores al índice."
+  },
   "sched.jobs.keys.credential-signer-rotate.title": {
     "en": "1b6cffa22d5fa379",
     "text": "Rotación del firmante de credenciales"
@@ -223,6 +247,14 @@
     "en": "a4d23163545ebff6",
     "text": "Rota ahora cada clave de cifrado de datos almacenada — o las de un dominio, o las de una clase; las claves que reemplazan siguen abriendo lo que sellaron hasta que se vuelva a sellar."
   },
+  "sched.jobs.keys.data-key-usage-rotate.title": {
+    "en": "7ecb1bd6aebb9b24",
+    "text": "Rotación de las claves de cifrado de datos por uso"
+  },
+  "sched.jobs.keys.data-key-usage-rotate.describe": {
+    "en": "175a22aa7755a97e",
+    "text": "Da un sucesor a cada clave de cifrado de datos AES-GCM que tiene reservadas tres cuartas partes de keys.dataKeyMaxEncryptions, antes de que sus cifrados alcancen el límite que NIST SP 800-38D fija para IV aleatorios; se pone en cola en cuanto una reserva supera esa marca y, además, se ejecuta cada hora."
+  },
   "sched.jobs.keys.encryption-key-rotate.title": {
     "en": "519aa9c557fa082b",
     "text": "Rotación de las claves de descifrado de solicitudes"
@@ -231,6 +263,14 @@
     "en": "292c187290e7f89f",
     "text": "Reemplaza las claves de cifrado de los objetos de solicitud, la clave de cifrado de solicitudes de OpenID4VCI y las claves de descifrado KEM en cuanto tienen keys.encryptionKeyRotationIntervalDays. La clave nueva se publica de inmediato; la que reemplaza sigue descifrando durante keys.encryptionKeyOverlapDays."
   },
+  "sched.jobs.keys.kek-age.title": {
+    "en": "7b9468a8d49fc8cd",
+    "text": "Antigüedad de la clave de cifrado de claves"
+  },
+  "sched.jobs.keys.kek-age.describe": {
+    "en": "c080a368ec931111",
+    "text": "Rota una clave de cifrado de claves de un servicio de gestión de claves una vez que este servicio la ha visto durante keys.kekMaxAgeDays. Cero deja la rotación a un operador. Una clave leída en el proceso, y una clave PKCS#11, se dejan y la ejecución queda registrada."
+  },
   "sched.jobs.keys.kek-rotate-now.title": {
     "en": "56ce4e44eba4fdbf",
     "text": "Rotación de la clave de cifrado de claves, manual"
@@ -238,6 +278,14 @@
   "sched.jobs.keys.kek-rotate-now.describe": {
     "en": "57116faef542211d",
     "text": "Crea una nueva versión de la clave de cifrado de claves en su servicio de gestión de claves y vuelve a envolver con ella cada clave de cifrado de datos. Solo para una clave en un KMS."
+  },
+  "sched.jobs.keys.memory-residency.title": {
+    "en": "1f61124c402b99a1",
+    "text": "Residencia de claves"
+  },
+  "sched.jobs.keys.memory-residency.describe": {
+    "en": "6727b261f95f5eb1",
+    "text": "Descarta de la memoria de este proceso cada clave de cifrado de datos sin usar durante keys.dataKeyIdleS (cada una se desenvuelve de nuevo en su siguiente uso), vuelve a sellar cada clave de la autoridad de certificación desellada y sin usar durante keys.caKeyIdleS y avisa una vez cuando el montón seguro de OpenSSL está al 80 % (ASVS 5.0.0 11.7.2)."
   },
   "sched.jobs.krb5.krbtgt-rotate.title": {
     "en": "fa4e83114be4d14c",
@@ -286,6 +334,14 @@
   "sched.jobs.mail.deliver.describe": {
     "en": "b1ea77995ea52a10",
     "text": "Envía cada mensaje en cola que haya vencido — un reintento cuyo tiempo de espera haya transcurrido, una concesión que haya caducado, una fila restaurada tras un reinicio — pasa a mensajes fallidos cualquiera que siga pendiente más allá de mail.retentionS, y quita las filas terminadas más allá de ese plazo."
+  },
+  "sched.jobs.oauth2.authorization-revocation.title": {
+    "en": "8e2a25c83653ab20",
+    "text": "Revocación de tokens tras un cambio de autorización"
+  },
+  "sched.jobs.oauth2.authorization-revocation.describe": {
+    "en": "697ea46953681d4a",
+    "text": "Revoca los tokens pendientes de las personas y los clientes a los que un cambio de autorización grande quitó algo, una porción cada vez, después de que la escritura revocara ella misma la primera porción (oauth2.revokeOnAuthorizationChange). Cada porción se reclama y el cursor se mueve mediante comparación e intercambio, de modo que un cambio que un nodo no terminó lo termina la siguiente ejecución en cualquier nodo. Desactivado en un dominio en el que no espera nada."
   },
   "sched.jobs.oauth2.backchannel-logout-sweep.title": {
     "en": "4cbeb4551a77fd01",
@@ -471,6 +527,22 @@
     "en": "e5cc243756f71f7e",
     "text": "Somete cada certificado fijado y cada entrada del almacén de confianza de firmantes del dominio a las comprobaciones del modo PKI paranoico, conserva el resultado que dibuja /admin/pki/trust, y registra y envía por correo lo que cambió."
   },
+  "sched.jobs.pki.replaced-key-listing.title": {
+    "en": "50eee89588ef4db6",
+    "text": "Inclusión en la CRL de pares de claves reemplazados"
+  },
+  "sched.jobs.pki.replaced-key-listing.describe": {
+    "en": "9f554107fb7b0ba2",
+    "text": "Incluye en la CRL de su autoridad los pares de claves de firma que una rotación reemplazó y cuya inclusión falló en su momento, para que una parte que confía y lee la CRL o consulta al respondedor OCSP sepa que están revocados sin que la persona vuelva a actuar."
+  },
+  "sched.jobs.pki.tls-owed-revocations.title": {
+    "en": "f3cdad94d1310f3d",
+    "text": "Revocaciones pendientes de certificados TLS"
+  },
+  "sched.jobs.pki.tls-owed-revocations.describe": {
+    "en": "28d0d593bb87e70f",
+    "text": "Revoca los certificados de cliente TLS y de firma de mensajes que una rotación reemplazó, o que una emisión creó y no pudo conservar, cuya revocación no se produjo en su momento, y resuelve una emisión cuyo proceso se detuvo, para que ninguno siga siendo válido sin que el titular vuelva a actuar."
+  },
   "sched.jobs.post-login.activity-mail.title": {
     "en": "ae44cc986739ab6b",
     "text": "Correo de actividades posteriores al inicio de sesión"
@@ -588,8 +660,8 @@
     "text": "Retención de riesgo"
   },
   "sched.jobs.risk.retention.describe": {
-    "en": "fbb862c0e9dfc9d1",
-    "text": "Elimina las filas de las versiones de conjuntos de datos reemplazadas hace más de risk.supersededRetentionDays y de las versiones rechazadas, los fallos con más antigüedad que risk.failureRetentionDays, y las evaluaciones y el historial del modelo más allá de risk.assessmentRetentionDays y risk.historyRetentionDays."
+    "en": "85af10e4bd909eed",
+    "text": "Elimina las filas de las versiones de conjuntos de datos reemplazadas hace más de risk.supersededRetentionDays y de las versiones rechazadas, mantiene cada conjunto de datos en risk.maxVersionsKept (primero la reemplazada más antigua, luego la lista más antigua), los fallos con más antigüedad que risk.failureRetentionDays, y las evaluaciones y el historial del modelo más allá de risk.assessmentRetentionDays y risk.historyRetentionDays."
   },
   "sched.jobs.risk.stalled-imports.title": {
     "en": "752cf482464d7ae2",

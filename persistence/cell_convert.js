@@ -491,6 +491,23 @@ function openSourceEntries(rows) {
   return out;
 }
 
+// Reserves, per realm, as many encryptions under its directory data key as
+// it has entries to seal (ASVS 5.0.0 11.3.4).
+async function reservePlannedEntries(rows, tier) {
+  log.debug("Entering reservePlannedEntries(). " + tier);
+  const codec = require('./directory_codec').create(tier);
+  const counts = new Map();
+  (rows || []).forEach(function (row) {
+    counts.set(row.realm, (counts.get(row.realm) || 0) + 1);
+  });
+  if (typeof codec.reserve === 'function') {
+    for (const pair of counts) {
+      await codec.reserve(pair[0], pair[1]);
+    }
+  }
+  log.debug("Leaving reservePlannedEntries(). " + counts.size + " realm(s).");
+}
+
 function sealPlannedEntries(rows, tier) {
   log.debug("Entering sealPlannedEntries(). " + tier);
   const codec = require('./directory_codec').create(tier);
@@ -866,7 +883,11 @@ async function convert(options) {
              routingAdded: 0 };
   }
 
-  // Sealed for the tier each is written to (see sealPlannedEntries()).
+  // Sealed for the tier each is written to (see sealPlannedEntries()), the
+  // encryptions each realm's directory key makes reserved first (ASVS 5.0.0
+  // 11.3.4): a seal past them is refused and the conversion would stop.
+  await reservePlannedEntries(plan.global.sts_ldap_entries, 'service');
+  await reservePlannedEntries(plan.cellUpdate.sts_ldap_entries, 'cell');
   sealPlannedEntries(plan.global.sts_ldap_entries, 'service');
   sealPlannedEntries(plan.cellUpdate.sts_ldap_entries, 'cell');
 

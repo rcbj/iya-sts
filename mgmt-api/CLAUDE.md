@@ -1727,6 +1727,16 @@ stays synchronous while no budget applies. `docker-compose-run-tests.yml`
 sets `ADMIN_API_WRITES_PER_SUBJECT=0`, as it does #2167's.
 `tests/admin_api_write_budget.js` holds it.
 
+**A PERSON IS ALSO HELD TO A BURST BOUND (ASVS 5.0.0 2.4.2's human
+timing)**: `adminApi.burstWritesPerSubject` (40 in product, 0 in
+development) in `adminApi.burstWindowS` (10 s), both `perProcess`, counted
+beside the window by `subjectActShared()`'s `burst` argument (its comment
+argues two fixed windows over a token bucket). Same refusal and code; asked
+only while the window budget is on. **A program is never passed a burst**:
+rcbj's "the 'admin writes are unlimited by default' stays" — a program's
+writes are uncounted while `adminApi.programWritesPerSubject` is 0, and
+never burst-bound when it is set (`admin_api_write_budget.js` 3d-3f).
+
 
 ## `GET /admin-api/tls-connection` — MONITORING → TLS CONNECTION (#597, 2026-10-12)
 
@@ -2202,6 +2212,33 @@ the roster. Now:
   suite read them.
 
 `sts_admin_api_operations.js`'s `theAdminRolesRoundTrip()` asserts all three.
+
+## `POST /admin-api/console/directory/reveal-value`: A CONSOLE FORM HELPER THAT ONLY RECORDS (ASVS 5.0.0 14.2.6)
+
+The console's Show on a masked value (`common/CLAUDE.md`,
+`sensitive_values.ts`). A `console` row whose action DECLARES
+`writesNothing` and **`readsOnly`**, and the marker is what the gate and the
+budget read — never a path written in the gate:
+
+* **the gate asks ADMIN_READ of a `readsOnly` POST** rather than a form
+  helper's ADMIN_WRITE, and the access policy is asked for a read
+  (`AdminApi.readsOnlyAction()` finds the row the way express will):
+  whoever may read the page may see what it already holds;
+* **the write budget still counts it**, in a bucket of its own
+  (`admin-read-act`) to the same `adminApi.writesPerSubject` and burst
+  numbers, refused 429 `STS-API-0148`, so a stolen token cannot walk every
+  person's masked values at a script's rate; a plain `writesNothing` form
+  helper is still not counted. No recent sign-in, never held.
+
+It returns no value and changes nothing in the directory; it writes
+`directory.value-revealed` unless the entry is the caller's own
+(`callerPersonOf()`). **That row records a Show pressed in the console, not
+access to the data**: the page, every API answer, the exports and the
+reports already carry the value, so a missing row does not mean nobody saw
+it. Refusals: STS-ADMIN-0995 (400), 0996 (400), 0997 (404). `GET
+/admin-api/me` and `GET /account-api/me` answer `masking`.
+`tests/admin_api_write_budget.js` section 5 holds the marker and the
+bucket.
 
 ## `issue-pep-credential`: A PEP'S KEY FROM ITS OWN REQUEST (#1827's follow-up, phase 3)
 

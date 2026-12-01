@@ -1058,10 +1058,13 @@ async function filesOnDisk(AuditExport, base, t) {
   const rotated = names.filter(function (name) {
     return name !== baseName;
   });
-  t.check(rotated.length === 1 && opened.length === 2 &&
-          opened[1].writes.length === 1,
-          'F2. a full file is renamed and the new line is its own write',
-          names.join(','));
+  t.check(rotated.length === 1 && opened.length === 3 &&
+          opened[1].flag === 'wx' && opened[2].writes.length === 1,
+          'F2. a full file claims its new name, then the new line is its ' +
+          'own write',
+          names.join(',') + ' flags=' + opened.map(function (row) {
+            return row.flag;
+          }).join(','));
   const climbed = await writer.sendFile({
     id: 'climb', path: dir + '/../etc/passwd', mode: '640', rotateBytes: 0
   }, { id: 'x' });

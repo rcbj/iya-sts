@@ -560,8 +560,8 @@
     "text": "此用戶端可要求的 response_type 值——RFC 7591 section 2 的 response_types，來自註冊或由管理員寫入，每個值一種回應類型（\"code\"、\"code id_token\"）。授權端點在每種模式下都會拒絕其他任何值（unauthorized_client）；空清單不限制任何東西。用戶端實際要求過的是 oauthResponseTypeObserved。"
   },
   "applications.schema.attributes.oauthResponseMode.what": {
-    "en": "da78c92ade8f3875",
-    "text": "此用戶端可以請求的 response_mode 值 —— query、fragment、form_post 以及 JARM 的 jwt、query.jwt、fragment.jwt 與 form_post.jwt —— 由管理員寫入。授權端點拒絕其他任何值（unauthorized_client），未指名任何值的請求依其回應類型的預設模式衡量（code 為 query，其餘為 fragment），在每種模式下皆然；空清單除伺服器的 response_modes_supported 外不作任何限制。沒有 RFC 7591 成員承載它，因此註冊不會寫入它。"
+    "en": "2fd53ea6eede875c",
+    "text": "此用戶端可以請求的 response_mode 值——query、fragment、form_post 以及 JARM 的 jwt、query.jwt、fragment.jwt 和 form_post.jwt。以回應類型註冊、預置或建立的用戶端會取得這些回應類型所需的模式：它們的預設模式（code 和 none 為 query，其餘為 fragment）、form_post，以及每個模式對應的 JARM 模式和 jwt；管理員可以變更該清單。授權端點拒絕任何其他模式（unauthorized_client），未指定模式的請求在任何模式下都依其回應類型的預設模式處理；空清單（在該推導之前儲存的每個用戶端都保留空清單）在正式環境模式下僅限於其回應類型衍生的模式（未宣告任何回應類型時為 code），除非開啟 oauth2.emptyResponseModesMeanAny；否則不會在伺服器的 response_modes_supported 之外施加任何限制。"
   },
   "applications.schema.attributes.oauthAllowedTokenResponseTypes.what": {
     "en": "6cd0b6407f668091",
@@ -2047,6 +2047,14 @@
     "en": "665602e5460193b1",
     "text": "將此政策作為其資格政策而擁有它的角色（依其在 ou=roles 中的名稱，#1072）：PDP 針對一個人單獨判定它，以說明登入時是否可以向此人提供該可動態選擇的角色。此類政策永遠不是根政策，永遠不會被根政策透過 PolicyIdReference 引用，也永遠不會傳送給遠端 PEP。"
   },
+  "xacmlPolicies.schema.attributes.xacmlRevision.what": {
+    "en": "572f9b0c6b06c3f3",
+    "text": "此原則最後一次變更時的存放庫修訂號（#2352）：每當項目的文件、其啟用或根旗標或其擁有者（應用程式、路由或角色）經由任何途徑變更時，本服務從領域的單調原則計數器指派的正整數；描述與孤立標記不改變任何決策，不算變更。絕不由作者寫入；對它的 ldapmodify 會在下一次調和時被覆寫。遠端 PEP 會保留其持有的每份文件的最高修訂號。"
+  },
+  "xacmlPolicies.schema.attributes.xacmlRevisionDigest.what": {
+    "en": "ee8229c67e473b83",
+    "text": "指派 xacmlRevision 所依據內容的摘要（#2352）：名稱、文件、啟用與根旗標以及擁有者（應用程式、路由、角色），不包括描述與孤立標記。使此摘要失效的變更——ldapmodify、LDIF 還原、透過存放區寫入——會在下一次調和時取得新的修訂號。"
+  },
   "xacmlPeps.schema.objectClasses.xacmlPep.what": {
     "en": "2b063c0577e29981",
     "text": "已向此 Policy Decision Point 註冊的一個遠端 Policy Enforcement Point。「此列是紀錄而不是權限」——從未註冊的 PEP 仍可提取存放庫並執行強制。一列所換得的，是主控台上的一個位置，以及變更通知的位址。"
@@ -2098,6 +2106,10 @@
   "xacmlPeps.schema.attributes.xacmlPepPolicyCount.what": {
     "en": "f985e1174e1c1b66",
     "text": "PEP 所說它從該次提取載入的原則數量。與此存放庫數量不符的計數，是 PEP 提取成功但隨後拒絕某份文件的特徵。"
+  },
+  "xacmlPeps.schema.attributes.xacmlPepPolicyRevision.what": {
+    "en": "873fd3d6df6b9526",
+    "text": "PEP 最近一次回報持有的原則存放庫修訂號（#2352），取自其安裝的原則集的修訂號。選用：從不回報修訂號的 PEP 僅以同步權杖即為最新；回報修訂號的 PEP 只有在其同時等於存放庫修訂號時才為最新。"
   },
   "xacmlPeps.schema.attributes.xacmlPepDecisions.what": {
     "en": "ca35f28698ce6c91",

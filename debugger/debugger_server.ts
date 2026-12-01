@@ -115,6 +115,7 @@ import proxyProtocol = require('../common/proxy_protocol');
 import Http2Framing = require('../common/http2_framing');
 import Http2Express = require('../common/http2_express');
 import ConnectRefusal = require('../common/connect_refusal');
+import MethodRefusal = require('../common/method_refusal');
 import ParserRefusal = require('../common/parser_refusal');
 import AlertClose = require('../tls/alert_close');
 import KeyExchange = require('../tls/key_exchange');
@@ -1374,6 +1375,12 @@ class DebuggerServer {
     });
 
     app.use(API_PREFIX, this.forward.bind(this));
+
+    // Before the static fall-through. That handler answers any other
+    // method itself and does not call next(), so a refusal installed
+    // after it would never run. A path no route matches still reaches
+    // it: GET and HEAD of a file, or its own 405 for the rest.
+    MethodRefusal.install(app);
 
     app.use(function staticSite(req, res) {
       log.debug("Entering staticSite(). " + req.path);

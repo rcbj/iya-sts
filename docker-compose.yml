@@ -155,6 +155,9 @@ services:
     user: "0"
     sysctls:
       - net.ipv4.ip_unprivileged_port_start=0
+    ulimits:
+      core: 0
+      memlock: 134217728
     cap_add:
       - NET_ADMIN
     networks:
@@ -213,6 +216,9 @@ services:
       - REPORT_ACTS_PER_SUBJECT
       - ADMIN_API_WRITES_PER_SUBJECT
       - ADMIN_API_PROGRAM_WRITES_PER_SUBJECT
+      - STS_ACCOUNT_BURST_WRITES_PER_SUBJECT
+      - REPORT_BURST_ACTS_PER_SUBJECT
+      - ADMIN_API_BURST_WRITES_PER_SUBJECT
       - STS_PERSISTENCE_ALLOW_DEFAULT_DATABASE_PASSWORD
       - STS_MALWARE_SCAN_URL
       - STS_MALWARE_SCAN_CA_FILE

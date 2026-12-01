@@ -47,7 +47,10 @@
 //   I. THE CONSOLE IS NEVER LOCKED OUT ON RISK (#226): for
 //      `sts-admin-console` HIGH is a step-up to the strongest factor the
 //      person holds, and a person holding none is PERMITTED with the alarm
-//      (STS-RISK-0038). Any other application is refused as before. And
+//      (STS-RISK-0038) — REFUSED instead (STS-RISK-0058) at HIGH while
+//      `risk.refuseProtectedHighWithoutStepUp` is on (ASVS 5.0.0 8.4.2),
+//      MEDIUM keeping the alarm. Any other application is refused as
+//      before. And
 //      the whole sign-in over HTTP: /admin, a password at HIGH, the code,
 //      the console's callback — and a crossing into HIGH there ends what
 //      the person held BEFORE, never the session it just permitted, with
@@ -189,6 +192,8 @@ function childMain() {
          'risk-medium-second-factor,risk-signal-step-up,' +
          'risk-protected-key,' +
          'risk-protected-second-factor,' +
+         // ASVS 5.0.0 8.4.2: the refusal the alarm becomes when switched on.
+         'risk-protected-refuse,' +
          // #740: a device-bound session the application requires. Always
          // in the document; a missing attribute makes it inapplicable.
          'device-bound-session,' +
@@ -454,7 +459,7 @@ function childMain() {
     note(ids(refusing) === 'risk-high,risk-signal-refuse,risk-medium-key,' +
            'risk-medium-second-factor,risk-signal-step-up,' +
            'risk-protected-key,risk-protected-second-factor,' +
-           'risk-protected-alarm',
+           'risk-protected-refuse,risk-protected-alarm',
          'B16. the refuse rule sits after HIGH and the step-up rule after ' +
          'the MEDIUM ones, so under ordered-deny-overrides the level\'s ' +
          'rule speaks first', ids(refusing));
@@ -858,6 +863,53 @@ function childMain() {
          elsewhere.risk.action === 'refuse',
          'I4. any other application is still refused at HIGH',
          JSON.stringify(elsewhere.risk));
+    // ASVS 5.0.0 8.4.2: `risk.refuseProtectedHighWithoutStepUp`, off by
+    // default, refuses at HIGH what I1 permits with the alarm — under its
+    // own code, and only at HIGH and only with nothing to step up with.
+    const refusedRows = function () {
+      return audit.list().filter(function (row) {
+        return row.errorCode === 'STS-RISK-0058';
+      }).length;
+    };
+    const refusedBefore = refusedRows();
+    const offAgain = onConsole('rd-unit');
+    note(offAgain.allowed && refusedRows() === refusedBefore,
+         'I4a. with risk.refuseProtectedHighWithoutStepUp off (the ' +
+         'default), HIGH at the console with nothing to step up with is ' +
+         'still permitted with the alarm, and nothing is refused',
+         offAgain.why);
+    config.setOverride('risk.refuseProtectedHighWithoutStepUp', true);
+    const switchedOn = onConsole('rd-unit');
+    const alarmsOn = audit.list().filter(function (row) {
+      return row.action === 'xacml.issuance.alarm';
+    }).length;
+    note(!switchedOn.allowed && switchedOn.risk &&
+         switchedOn.risk.action === 'refuse' &&
+         refusedRows() === refusedBefore + 1,
+         'I4b. switched on, the same authentication is REFUSED, recorded ' +
+         'STS-RISK-0058 on the audit row',
+         JSON.stringify({ allowed: switchedOn.allowed,
+                          risk: switchedOn.risk,
+                          rows: refusedRows() - refusedBefore }));
+    const mediumOn = gate.check({
+      application: CONSOLE, kind: gate.ISSUANCE.SESSION,
+      subject: { kind: 'user', name: 'rd-unit', authenticated: true },
+      claims: null,
+      risk: { level: 'MEDIUM', score: 4, signals: [], satisfied: [],
+              enforced: true, assessmentId: 'rd-i-medium' } });
+    const alarmsAfter = audit.list().filter(function (row) {
+      return row.action === 'xacml.issuance.alarm';
+    }).length;
+    const keyHolderOn = onConsole('rd-carol');
+    note(mediumOn.allowed && alarmsAfter === alarmsOn + 1 &&
+         !keyHolderOn.allowed && keyHolderOn.risk &&
+         keyHolderOn.risk.action === 'step-up',
+         'I4c. switched on, MEDIUM with nothing to step up with keeps the ' +
+         'alarm, and a person holding a factor is still asked for it',
+         JSON.stringify({ medium: mediumOn.allowed,
+                          alarms: alarmsAfter - alarmsOn,
+                          carol: keyHolderOn.risk }));
+    config.clearOverride('risk.refuseProtectedHighWithoutStepUp');
     const unprotectedPolicy = templates.build('role-issuance',
       { neverLockOut: 'none' }, { name: 'role-issuance' });
     const consoleRequest = rolePep.buildRequest({

@@ -72,6 +72,8 @@ import SettingsForms = require('./web_settings');
 import WebAnswers = require('./web_answers');
 import WebWebAuthn = require('../common/web_webauthn');
 import WebMessages = require('../common/web_messages');
+import WebLeaving = require('../common/web_leaving');
+import WebMask = require('../common/web_mask');
 import WebAccounts = require('../common/web_accounts');
 import WebFooter = require('../common/web_footer');
 import WebWsTrustProtection = require('./web_wstrust_protection');
@@ -1014,7 +1016,7 @@ class ConsoleRuntime extends SpaClient {
 
   /**
    * Calls the management API at an absolute URL — `api()`'s work, and what
-   * the explorer's `window.stsConsoleFetch` reaches.
+   * the explorer element's `stsConsoleFetch` reaches.
    *
    * @param method - the method
    * @param target - the absolute URL
@@ -1334,6 +1336,9 @@ class ConsoleRuntime extends SpaClient {
       this.shellPrefix = this.prefix;
       const me = answers[1];
       this.me = me && me.status === 200 ? me.json : {};
+      // WHICH VALUES ARE DRAWN MASKED (ASVS 5.0.0 14.2.6), in this realm:
+      // every renderer asks `common/web_mask.ts`, which reads this.
+      WebMask.setPolicy((this.me || {}).masking);
       // The account menu's photo (#719), which the frame reads off the gate.
       if (this.shell.gate) {
         this.shell.gate.photo = String((this.me || {}).photo || '');
@@ -1704,6 +1709,20 @@ class ConsoleRuntime extends SpaClient {
       const src = named[i].getAttribute('data-script');
       if (!src || !/^\/admin\//.test(src)) {
         continue;
+      }
+      const holder = named[i];
+      if (holder.hasAttribute &&
+          holder.hasAttribute('data-console-fetch')) {
+        const runtime = this;
+        Object.defineProperty(holder, 'stsConsoleFetch', {
+          value: function (method: string, called: string, body: Json) {
+            return runtime.send(String(method || 'GET'),
+              runtime.apiOrigin() + String(called), body);
+          },
+          writable: false,
+          configurable: false,
+          enumerable: false
+        });
       }
       const script = doc.createElement('script');
       script.src = this.prefix + src;
@@ -4095,6 +4114,30 @@ class ConsoleRuntime extends SpaClient {
       return;
     }
     const self = this;
+    // THE LEAVING NOTICE (ASVS 5.0.0 3.7.3): a link to a site outside this
+    // service asks first (`common/web_leaving.ts`).
+    WebLeaving.install(this.env, function () {
+      return self.t;
+    });
+    // A MASKED VALUE'S SHOW (ASVS 5.0.0 14.2.6): shown only once the
+    // console has recorded that this administrator asked to see it — the
+    // audit row names who, which entry and which attribute, never the value
+    // (`common/sensitive_values.ts`). A refusal keeps the value hidden.
+    WebMask.install(this.env, function () {
+      return self.t;
+    }, function (entry: string, attribute: string): Promise<boolean> {
+      // A value on no entry yet (a create form drawn again with what was
+      // typed) is the administrator's own typing: nothing to record.
+      if (!entry) {
+        return Promise.resolve(true);
+      }
+      return self.apiJson('POST', '/admin-api/console/directory/reveal-value',
+                          { entry: entry, attribute: attribute })
+        .then(function (answer: Json): boolean {
+          return !!(answer && answer.status === 200 && answer.json &&
+                    answer.json.ok);
+        });
+    });
     this.env.document.addEventListener('click', function (event) {
       self.onClick(event);
     });
@@ -4128,12 +4171,6 @@ class ConsoleRuntime extends SpaClient {
       }
     });
     if (this.env.window) {
-      // THE EXPLORER'S WAY TO CALL (`admin_api_explorer.js`): this
-      // runtime's token and a proof by its key, for a path on this origin.
-      this.env.window.stsConsoleFetch = function (method, path, body) {
-        return self.send(String(method || 'GET'),
-                         self.apiOrigin() + String(path), body);
-      };
       this.env.window.addEventListener('hashchange', function () {
         self.markOpenTabs();
         self.redrawTrail();

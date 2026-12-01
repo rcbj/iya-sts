@@ -433,6 +433,9 @@ namespace IyaSts.Directory;
   "stsTruststoreSshKeys",
   // A document truststore's document (#2152).
   "stsTruststoreDocument",
+  // The policy repository's own revision, on ou=policies (#2352): a
+  // catalogue object, so its spellings are here.
+  "xacmlPolicyRepository", "xacmlRepositoryRevision", "xacmlRepositoryDigest",
 
   // AND A FIFTH SINCE 2026-09-10: the RECOVERY CODES. It belongs with the four
   // above and it is the SECOND of them that can be read back and used — a set
@@ -689,6 +692,28 @@ namespace IyaSts.Directory;
   // A Kerberos trust's keys (#430): the shared password or the generated
   // inter-realm keys, either of which is every ticket the partner accepts.
   "stskrb5trustkeys"
+],
+  // MASKED IN A USER INTERFACE UNLESS SOMEBODY ASKS TO SEE IT (ASVS 5.0.0
+  // 14.2.6, 2026-11-30). Unlike `secret`, nothing here is withheld: every
+  // API answers the whole value, because a program reading it needs it.
+  // What this list decides is PRESENTATION — the console and the portal draw
+  // a value of one of these masked, with a Show control beside it
+  // (`common/sensitive_values.ts`, `common/web_mask.ts`). A realm adds its
+  // own through a custom attribute's `masked` flag. Names, usernames and
+  // email addresses are deliberately not here. Lower case, as `secret` is.
+  masked: #[
+  // Telephone numbers of every kind RFC 4519 and RFC 4524 define.
+  "telephonenumber", "mobile", "homephone", "pager",
+  "facsimiletelephonenumber", "internationalisdnnumber", "telexnumber",
+  // A home address.
+  "homepostaladdress",
+  // A date and a place of birth: what identity proofing asks for.
+  "schacdateofbirth", "placeofbirthcountry", "placeofbirthregion",
+  "placeofbirthlocality",
+  // Identity-assurance evidence (#127): document numbers, serials and
+  // issuing details. Withheld from every directory read as well (above);
+  // listed so a renderer that draws it from an answer masks it.
+  "stsidaverification"
 ]
 })
 model DirectoryNames {}

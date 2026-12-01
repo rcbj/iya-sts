@@ -26,5 +26,17 @@
   "copyFailed": "Kopieren fehlgeschlagen",
   "copyFailed.hint": "Dieser Browser konnte den Text nicht kopieren. Markieren Sie ihn und kopieren Sie ihn selbst.",
   "stateRestored": "Sie sind wieder angemeldet. Die Auswahl auf dieser Seite wurde wiederhergestellt, und nichts wurde gesendet: Nehmen Sie die Änderung erneut vor, um sie zu senden.",
-  "stateOtherPerson": "Eine andere Person hat sich angemeldet, deshalb wurde die Auswahl auf dieser Seite nicht wiederhergestellt."
+  "stateOtherPerson": "Eine andere Person hat sich angemeldet, deshalb wurde die Auswahl auf dieser Seite nicht wiederhergestellt.",
+  "leaving.title": "Sie verlassen diesen Dienst",
+  "leaving.text": "Dieser Link führt zu einer Website, die dieser Dienst nicht kontrolliert. Prüfen Sie die Adresse, bevor Sie fortfahren.",
+  "leaving.address": "Adresse",
+  "leaving.newTab": "Er öffnet sich in einem neuen Tab.",
+  "leaving.continue": "Fortfahren",
+  "leaving.cancel": "Abbrechen",
+  "mask.show": "Anzeigen",
+  "mask.hide": "Ausblenden",
+  "mask.showLabel": "Den Wert von {name} anzeigen",
+  "mask.hideLabel": "Den Wert von {name} ausblenden",
+  "mask.masked": "Verborgen. Drücken Sie Anzeigen, um ihn zu sehen.",
+  "mask.refused": "Der Wert konnte nicht angezeigt werden: Das Anzeigen wurde nicht protokolliert."
 }

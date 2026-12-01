@@ -87,6 +87,8 @@ var config = {
     allowUnscopedPeople: false,                                                                                                        // Let a person reach SCIM and Shared Signals with no role
     passwordContextWords: "",                                                                                                          // Words a password may not contain
     outboundAllowedHosts: "",                                                                                                          // Hosts this service may dial
+    leavingNoticeTrustsOutboundHosts: false,                                                                                           // Skip the leaving notice for the hosts this service may dial
+    maskSensitiveValues: true,                                                                                                         // Mask sensitive values in the console and the portal
     publishBuildInfo: "auto",                                                                                                          // Show the exact build to people who are not administrators
     hstsPreload: false,                                                                                                                // Ask to be on the HSTS preload list
     rateLimitWindowS: 60,                                                                                                              // Rate-limit window (seconds)
@@ -129,6 +131,7 @@ var config = {
     consentRequired: true,                         // Ask for consent
     refreshRequiresConsent: true,                  // Refresh requires recorded consent
     delegatedPermissionsEnforced: false,           // Enforce delegated permissions
+    revokeOnAuthorizationChange: "auto",           // Revoke tokens when an authorization is taken away
     tokenExchangeAudience: "authorization-server", // Audience of an assertion exchanged
     tokenExchangeKerberosInput: true,              // Accept a Kerberos token in a token exchange
     tokenExchangeKerberosOutput: false,            // Issue a Kerberos token from a token exchange
@@ -191,6 +194,7 @@ var config = {
     maxRefreshTokenFamilies: 2000,                 // RFC 9700: remembered refresh tokens (per realm)
     maxOpaqueAccessTokens: 100000,                 // Opaque access tokens remembered (per realm)
     allowUndeclaredGrants: false,                  // Let a client with no grant list use any grant
+    emptyResponseModesMeanAny: false,              // Let a client with no response mode list use any mode
     signedMetadataAlgorithm: "RS256",              // Algorithm signed_metadata is signed with
     accessTokenCertificateHeader: "x5u",           // Access token certificate header
     idTokenCertificateHeader: "x5u",               // ID Token certificate header
@@ -238,6 +242,7 @@ var config = {
     maxRequestedClaims: 64,                        // Claims one claims request may name
     idaTrustFrameworks: "urn:sts:local",           // Identity Assurance trust frameworks
     idaAutomaticVerifications: true,               // Sign-ins record an identity verification
+    idaEvidenceRetentionDays: 730,                 // Keep identity-verification evidence for (days)
     accessTokenTtlS: 3600,                         // Access token lifetime (s)
     idTokenTtlS: 3600,                             // ID Token lifetime (s)
     refreshTokenTtlS: 86400,                       // Refresh token lifetime (s)
@@ -333,7 +338,12 @@ var config = {
 
   // --- Web security ----------------------------------------------------
   account: {
-    writeWindowS: 600  // Account write window (seconds)
+    writeWindowS: 600,           // Account write window (seconds)
+    burstWindowS: 10,            // Account burst window (seconds)
+    dormantAfterDays: 365,       // An account is dormant after (days without activity)
+    disabledReviewAfterDays: 90, // A disabled account is reviewed after (days)
+    deleteDormantAfterDays: 0,   // Delete a listed account after a further (days)
+    deleteIncludes: ""           // The delete job may also delete
   },
 
   // --- Persistence -----------------------------------------------------
@@ -627,6 +637,9 @@ var config = {
     source: "auto",                            // Where signing keys come from; restart to apply
     plaintextRetention: "timed",               // How long a decrypted private key is kept
     plaintextTtlS: 300,                        // Decrypted key idle timeout (seconds)
+    dataKeyIdleS: 300,                         // Unused data encryption key dropped from memory after (seconds)
+    caKeyIdleS: 60,                            // Unsealed certificate authority key kept for (seconds)
+    secureHeapBytes: 67108864,                 // OpenSSL secure heap (bytes); restart to apply
     signerModel: "per-algorithm",              // Signer model
     credentialSigner: "dedicated",             // Credential signing key
     credentialSignerRotationIntervalDays: 365, // Rotate the credential signing key every (days)
@@ -642,6 +655,7 @@ var config = {
     jwksCertificateUrl: false,                 // Name a published key's certificates by URL
     kidFormat: "internal",                     // Signed token kid format
     kekProvider: "file",                       // Key-encryption key provider; restart to apply
+    kekMaxAgeDays: 365,                        // Rotate a key-management key-encryption key after (days)
     kekTransitMount: "transit",                // Transit engine mount; restart to apply
     kekFile: "/run/secrets/sts-kek",           // Key-encryption key file; restart to apply
     kekRef: "",                                // Key-encryption key reference; restart to apply
@@ -677,6 +691,8 @@ var config = {
     dataKeyRotationDays: 365,                  // Rotate every data encryption key after (days)
     directoryCipher: "aes-256-gcm",            // Cipher for data stored in the directory
     dataKeyActivationLeadSeconds: 300,         // A new data encryption key is used after (seconds)
+    dataKeyMaxEncryptions: 2147483648,         // Most encryptions under one AES-GCM data encryption key
+    dataKeyEncryptionBlock: 16384,             // Encryptions a process reserves at a time
     dataKeyRetireAfterDays: 7,                 // Keep a replaced data encryption key at least (days)
     previousKekProvider: "none",               // Where the previous key-encryption key is read from; restart to apply
     previousKekRef: "",                        // The previous key-encryption key's location; restart to apply
@@ -745,10 +761,12 @@ var config = {
     caRenewal: true,                                                                                                                       // Renew CA certificates before they expire
     rootRenewalLeadDays: 1095,                                                                                                             // Renew the Root this long before it expires (days)
     caRenewalLeadDays: 365,                                                                                                                // Renew an Intermediate or Issuing CA this long before it expires (days)
+    caKeysInHsm: "auto",                                                                                                                   // Make the CA keys in the HSM
     maxStoredObjects: 200,                                                                                                                 // Certificates and keys the workbench store keeps, per realm
     personSelfServicePerIdentity: 5,                                                                                                       // Self-issued key pairs one person may ask for per window
     personSelfServicePerAddress: 5,                                                                                                        // Self-issued key pairs one address may ask for per window
     personTlsClientCertificateMax: 5,                                                                                                      // TLS client certificates one person may hold
+    personSshCertificateMax: 20,                                                                                                           // SSH user certificates one person may hold
     personSigningKeyMax: 5,                                                                                                                // Signing key pairs one person may hold per profile
     applicationTlsClientCertificateMax: 5,                                                                                                 // TLS client certificates one application may hold
     messageSigningCertificateMax: 5,                                                                                                       // Message-signing certificates one holder may hold
@@ -863,6 +881,7 @@ var config = {
     expectRegistered: false,                                               // Expect every person to sign in from a registered device
     requireCompliantDevice: false,                                         // Require a compliant registered device
     requireCompliantDeviceForAdmin: "auto",                                // Administrators need a compliant registered device
+    adminRequirementArmAfterDays: 0,                                       // Arm the administrators' device requirement after (days)
     compliantDeviceAttested: false,                                        // A compliant device must also be attested
     refuseCompromised: true,                                               // Refuse a compromised device
     browserDevices: true,                                                  // Remembered browsers
@@ -952,7 +971,8 @@ var config = {
     authRequired: true,         // Require an access token on /admin-api
     clientSecret: "",           // The management API client's secret; restart to apply
     programWritesPerSubject: 0, // Management API writes per program per window
-    writeWindowS: 600           // Management API write window (seconds)
+    writeWindowS: 600,          // Management API write window (seconds)
+    burstWindowS: 10            // Management API burst window (seconds)
   },
 
   // --- Protocol debugger -----------------------------------------------
@@ -1104,6 +1124,7 @@ var config = {
     tlsPort: 636,                                                                                                                  // LDAPS port; restart to apply
     autocreateUsers: true,                                                                                                         // Auto-create users
     maxEntries: 2000,                                                                                                              // Maximum entries
+    maxCertificatesPerEntry: 8,                                                                                                    // Certificates stored on one entry
     workerDirectory: "auto",                                                                                                       // Directory held in memory, or as a window; restart to apply
     workerCacheEntries: 10000,                                                                                                     // Directory window size (entries)
     workerDirectoryTimeoutMs: 2000,                                                                                                // Worker directory read timeout (ms)
@@ -1497,14 +1518,20 @@ var config = {
     expansionMaxRatio: 100,                                // Largest expansion ratio
     importStallMinutes: 15,                                // An import with no progress is abandoned after (minutes)
     uploadSweepS: 60,                                      // Upload clean-up interval (seconds)
+    uploadsInProgressPerPerson: 2,                         // Dataset uploads in progress per person
+    uploadBytesInProgressPerPerson: 4294967296,            // Dataset upload bytes in progress per person
+    uploadsInProgressPerRealm: 4,                          // Dataset uploads in progress per realm
+    uploadBytesInProgressPerRealm: 8589934592,             // Dataset upload bytes in progress per realm
     datasetShrinkLimitPercent: 50,                         // Largest shrink accepted (percent)
     supersededRetentionDays: 30,                           // Keep a superseded version (days)
+    maxVersionsKept: 8,                                    // Dataset versions kept
     geoStaleAfterDays: 45,                                 // Geolocation and ASN data is stale after (days)
     ipListStaleAfterHours: 24,                             // Tor and reputation lists are stale after (hours)
     recordFailures: true,                                  // Record attributable failures
     failureRetentionDays: 30,                              // Keep failures (days)
     assessSignIns: true,                                   // Assess every sign-in
     enforceInDevelopment: false,                           // Enforce risk decisions in development mode
+    refuseProtectedHighWithoutStepUp: false,               // Refuse a HIGH-risk administrator who holds no second factor
     standingValidMinutes: 720,                             // A person's standing answers for (minutes)
     fingerprinting: false,                                 // Fingerprint the browser at sign-in
     breachCheck: "on",                                     // Refuse passwords known from data breaches
@@ -1862,6 +1889,7 @@ var config = {
     signInAlerts: true,                                                         // Sign-in alerts
     signInAlertLevel: "MEDIUM",                                                 // Sign-in alert level
     signInAlertWindowS: 86400,                                                  // Sign-in alert window (seconds)
+    secondFactorAlertWindowS: 3600,                                             // Refused second factor alert window (seconds)
     expiryReminders: true,                                                      // Credential expiry reminders
     expiryReminderDays: "30,7,1",                                               // Credential expiry reminder days
     expiryReminderKinds: "certificate,piv,smime,tls-client,signin-certificate"  // Credentials an expiry reminder names
@@ -1869,19 +1897,22 @@ var config = {
 
   // --- Reporting -------------------------------------------------------
   report: {
-    syncMaxRows: 500,           // Synchronous report row cap
-    syncMaxBytes: 1000000,      // Synchronous report byte cap
-    syncMaxMs: 10000,           // Synchronous report time cap (milliseconds)
-    asyncMaxMs: 120000,         // Report job time cap (milliseconds)
-    asyncMaxRows: 100000,       // Report job row cap
-    asyncMaxBytes: 32000000,    // Report job byte cap
-    pdfMaxRows: 2000,           // PDF report row cap
-    pdfMaxPages: 100,           // PDF report page cap
-    maxConcurrentPerRealm: 2,   // Report jobs running per realm
-    maxConcurrentPerSubject: 1, // Report jobs running per person
-    actWindowS: 600,            // Report act window (seconds)
-    artifactRetentionS: 86400,  // How long a report result is kept (seconds)
-    jobRetentionS: 604800       // How long a report job row is kept (seconds)
+    syncMaxRows: 500,                  // Synchronous report row cap
+    syncMaxBytes: 1000000,             // Synchronous report byte cap
+    syncMaxMs: 10000,                  // Synchronous report time cap (milliseconds)
+    asyncMaxMs: 120000,                // Report job time cap (milliseconds)
+    asyncMaxRows: 100000,              // Report job row cap
+    asyncMaxBytes: 32000000,           // Report job byte cap
+    pdfMaxRows: 2000,                  // PDF report row cap
+    pdfMaxPages: 100,                  // PDF report page cap
+    maxConcurrentPerRealm: 2,          // Report jobs running per realm
+    maxConcurrentPerSubject: 1,        // Report jobs running per person
+    actWindowS: 600,                   // Report act window (seconds)
+    burstWindowS: 10,                  // Report burst window (seconds)
+    artifactsPerPerson: 20,            // Report results kept per person
+    artifactBytesPerPerson: 256000000, // Report result bytes kept per person
+    artifactRetentionS: 86400,         // How long a report result is kept (seconds)
+    jobRetentionS: 604800              // How long a report job row is kept (seconds)
   },
 
   // --- Listener: Main port ---------------------------------------------

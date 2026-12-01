@@ -291,6 +291,22 @@
     "en": "738a3bd11ca86499",
     "text": "Fönstret som account.writesPerSubject räknas i, i sekunder. Ett fast fönster, som varje hastighetsgräns här."
   },
+  "account.burstWritesPerSubject|label": {
+    "en": "cceee16825f478bd",
+    "text": "Kontoändringar per person i en skur"
+  },
+  "account.burstWritesPerSubject|description": {
+    "en": "8d9c0d54a690e3c7",
+    "text": "Hur många ändringar en inloggad person får göra i sitt eget konto via /account-api i ett fönster på account.burstWindowS, utöver account.writesPerSubject: gränsen för hur snabbt, där den andra är gränsen för hur många. Därutöver avvisas en ändring med 429 och Retry-After under de sekunder som återstår. Den gäller bara medan account.writesPerSubject är på. 0 betyder ingen skurgräns, standardvärdet i utveckling. Produktläget har 20 som standard."
+  },
+  "account.burstWindowS|label": {
+    "en": "9679f9a3ac3d036c",
+    "text": "Skurfönster för kontoändringar (sekunder)"
+  },
+  "account.burstWindowS|description": {
+    "en": "bf2f00b6b8959008",
+    "text": "Fönstret som account.burstWritesPerSubject räknas i, i sekunder. Ett fast fönster, som varje hastighetsgräns här. Ett värde längre än account.writeWindowS räknas som det fönstret."
+  },
   "persistence.allowDefaultDatabasePassword|label": {
     "en": "24634837693652d6",
     "text": "Tillåt ett standardlösenord för databasen i produktläge"
@@ -355,6 +371,22 @@
     "en": "f1d0447a0b56f74e",
     "text": "Om angivet får en utgående förfrågan som en partner, klient eller anropare kan påverka bara nå dessa värdar. Kommaseparerade: ett exakt namn, eller en inledande punkt för en hel domän, till exempel .example.com. Tomt, standardvärdet, tillåter alla publika värdar. Interna adresser avvisas alltid i produktläge."
   },
+  "security.leavingNoticeTrustsOutboundHosts|label": {
+    "en": "0edf443619ca0920",
+    "text": "Hoppa över meddelandet om att lämna tjänsten för värdar som den här tjänsten får kontakta"
+  },
+  "security.leavingNoticeTrustsOutboundHosts|description": {
+    "en": "7d20bbdadf87a668",
+    "text": "En länk i portalen, på startsidan, i rapportprogrammet eller i konsolen som går till en webbplats utanför den här tjänsten visar först vart den går, med Fortsätt och Avbryt. På öppnas en länk till en värd som anges i Värdar som den här tjänsten får kontakta utan meddelandet, och listan skrivs in i sidorna så att webbläsaren kan läsa den. Av, standard, frågar varje extern webbplats först."
+  },
+  "security.maskSensitiveValues|label": {
+    "en": "b348c1e0e4552861",
+    "text": "Maskera känsliga värden i konsolen och portalen"
+  },
+  "security.maskSensitiveValues|description": {
+    "en": "3cdccc9f4fd84f21",
+    "text": "På, standardvärdet, visar konsolen och användarportalen ett telefonnummer, ett födelsedatum eller en födelseort, en hemadress, identitetsbevis och varje anpassat attribut som markerats som maskerat som punkter med en Visa-knapp som visar just det värdet. Maskering håller ett värde borta från skärmen; den undanhåller det inte från webbläsaren, som redan har det. Att trycka på Visa för ett värde i någon annans post i konsolen registreras i granskningsloggen som en begäran, inte som åtkomst till data. Av visas varje värde som det är. API:erna och exporterna returnerar hela värdet i båda fallen."
+  },
   "security.hstsIncludeSubDomains|label": {
     "en": "1ac0e6ab8c38092f",
     "text": "Tillämpa HSTS på underdomäner"
@@ -378,6 +410,38 @@
   "security.hstsPreload|description": {
     "en": "ee9334d5a57de03e",
     "text": "Lägger till preload i Strict-Transport-Security, som bara produktläget skickar, så att värdnamnet kan skickas in till webbläsarnas förladdningslista på hstspreload.org. Förladdning binder hela den registrerbara domänen och varje underdomän till HTTPS i alla webbläsare, och att lämna listan tar månader. Skickas bara medan Tillämpa HSTS på underdomäner är på."
+  },
+  "account.dormantAfterDays|label": {
+    "en": "736a3224376379e5",
+    "text": "Ett konto är vilande efter (dagar utan aktivitet)"
+  },
+  "account.dormantAfterDays|description": {
+    "en": "35eda736831a72bf",
+    "text": "Directory > Account review listar en person som på så här många dagar inte har loggat in, löst in en uppdateringstoken, återvänt till en session för enkel inloggning, fortsatt en GNAP-behörighet eller förnyat en Kerberos-biljett. En person som tjänsten inte har sett aktiv sedan den började registrera det räknas från den senaste multifaktorinloggningen eller när kontot skapades, och listan anger vilket. Att lista tar inte bort något."
+  },
+  "account.disabledReviewAfterDays|label": {
+    "en": "638fcd21cc44399f",
+    "text": "Ett inaktiverat konto granskas efter (dagar)"
+  },
+  "account.disabledReviewAfterDays|description": {
+    "en": "40deed9aa32dddce",
+    "text": "Directory > Account review listar ett konto som har varit inaktiverat i mer än så många dagar. Ett konto som inaktiverades innan tjänsten registrerade när räknas från när den började göra det. Att lista tar inte bort något."
+  },
+  "account.deleteDormantAfterDays|label": {
+    "en": "0bd005d4f1e2c17a",
+    "text": "Ta bort ett listat konto efter ytterligare (dagar)"
+  },
+  "account.deleteDormantAfterDays|description": {
+    "en": "cb3b437db109a544",
+    "text": "0, standardvärdet, tar aldrig bort någon. Över 0 tar ett dagligt jobb bort ett konto som har stått på listan över vilande eller inaktiverade konton så här många dagar till, genom samma borttagning som en administratör använder (dess grupper, roller och sessioner följer med), aldrig ett tjänstekonto, någon som fortfarande har en session eller en token, bootstrap-administratören eller den sista innehavaren av en konsolroll, inte heller (om inte account.deleteIncludes nämner dem) en administratör eller en person som etablerats via SCIM eller av en partner, och granskar varje. Tid innan tjänsten registrerade aktivitet räknas inte."
+  },
+  "account.deleteIncludes|label": {
+    "en": "caaea1ab97b5a78b",
+    "text": "Borttagningsjobbet får också ta bort"
+  },
+  "account.deleteIncludes|description": {
+    "en": "3a7e6069f94ecfd2",
+    "text": "Tomt, standardvärdet: borttagningsjobbet tar aldrig bort en konsoladministratör (medlem i en konsolrolls grupp), en person som en SCIM-klient etablerat eller en person som en federationspartner etablerat; de listas fortfarande. Ange administrators, scim eller federated, kommaseparerade, för att låta det ta bort även dem. Ingen som har en session för enkel inloggning eller en token, och inget tjänstekonto, tas någonsin bort."
   },
   "cspReports.forwardUrl|label": {
     "en": "74e7e76b0277e92e",
@@ -1815,6 +1879,34 @@
     "en": "3720ea42acafeead",
     "text": "Under `keys.plaintextRetention: timed`, hur länge en dekrypterad signeringsnyckel får ligga oanvänd innan den släpps. Klockan startar om vid varje användning, så en upptagen sfär behåller sin nyckel och en vilande släpper den. Noll beter sig som `per-use`. Under något annat bevarandeord betyder den ingenting, och konsolen säger det."
   },
+  "keys.dataKeyIdleS|label": {
+    "en": "d778449f269bdbee",
+    "text": "Oanvänd datakrypteringsnyckel släpps ur minnet efter (sekunder)"
+  },
+  "keys.dataKeyIdleS|description": {
+    "en": "85c264bc53ee05a3",
+    "text": "Hur länge en datakrypteringsnyckel får vara oanvänd i en process innan den släpps ur processens minne; den packas upp igen under nyckelkrypteringsnyckeln vid nästa användning. En nyckel som används hela tiden släpps aldrig. Bara en nyckel som processen kan packa upp igen utan ett nätverksanrop släpps: en som packats av en nyckelhanteringstjänst eller en HSM behålls. Noll behåller varje datanyckel under hela processens livstid. Nyckelkrypteringsnyckeln själv släpps aldrig."
+  },
+  "keys.caKeyIdleS|label": {
+    "en": "77a2205176156822",
+    "text": "Upplåst nyckel för certifikatutfärdaren behålls i (sekunder)"
+  },
+  "keys.caKeyIdleS|description": {
+    "en": "aaf4d3ade032c66e",
+    "text": "Certifikatutfärdarens privata nycklar (roten, varje mellanliggande och varje utfärdande CA) hålls förseglade i varje process minne, under en nyckel som skapats slumpmässigt för den processen, och låses upp för det certifikat, den CRL eller det OCSP-svar som behöver en. En upplåst nyckel behålls så här länge efter senaste användning, så att en svarstjänst som besvarar många förfrågningar låser upp den en gång, och förseglas sedan igen (dess byte nollställs). Noll låser upp nyckeln för varje signatur. En nyckel i en HSM finns aldrig i minnet."
+  },
+  "keys.secureHeapBytes|label": {
+    "en": "f3735d2f21ba8443",
+    "text": "OpenSSL:s säkra heap (byte)"
+  },
+  "keys.secureHeapBytes|description": {
+    "en": "cf9da9c00370523d",
+    "text": "Storleken på det område där OpenSSL håller de privata nycklar det tolkar (nodes --secure-heap): med skyddssidor, undantaget från en kärndump, nollställt när det frigörs och låst i minnet där RLIMIT_MEMLOCK tillåter. Avrundas nedåt till en tvåpotens. När det är fullt går en privat nyckel inte att tolka, så dimensionera det för alla nycklar som varje tråd håller samtidigt; en varning loggas vid 80 %. Sidor som aldrig rörts kostar ingenting. Noll stänger av det. En --secure-heap på kommandoraden eller i NODE_OPTIONS lämnas orörd. Läses innan lagret öppnas."
+  },
+  "keys.secureHeapBytes|restartReason": {
+    "en": "37fda7233174fa4f",
+    "text": "node tar --secure-heap när en process startar: frontprocessen startar om sig själv med den innan den läser in något, och varje arbetstråd för förfrågningar delar den"
+  },
   "keys.signerModel|label": {
     "en": "17137ba3db73fa6c",
     "text": "Signerarmodell"
@@ -2010,6 +2102,14 @@
   "keys.kekProvider|restartReason": {
     "en": "0956d2f97d1df86a",
     "text": "nyckelkrypteringsnyckeln läses en gång, vid start, innan signeringsnycklarna dekrypteras"
+  },
+  "keys.kekMaxAgeDays|label": {
+    "en": "70e28f648e70a379",
+    "text": "Rotera en nyckelkrypteringsnyckel i en nyckelhanteringstjänst efter (dagar)"
+  },
+  "keys.kekMaxAgeDays|description": {
+    "en": "ae0970ce6e395d8d",
+    "text": "Hur länge den aktuella nyckelkrypteringsnyckeln får vara i bruk innan det dagliga jobbet keys.kek-age roterar den (365 som standard). 0 lämnar den rotationen till dig: jobbet keys.kek-rotate-now, eller en ny nyckel i keys.kek* och den gamla i keys.previousKek*. Över 0 roteras en nyckel i en nyckelhanteringstjänst som exponerar rotate när den här processen har sett den i så många dagar. En nyckel som lästs in i processen, och en PKCS#11-nyckel, roteras inte; jobbet loggar STS-KEYS-0219 och lämnar nyckeln. Första gången en nyckel ses startar klockan, och en lyckad rotation startar den igen."
   },
   "secrets.allowLocalSecrets|label": {
     "en": "b746acd0225ed6a2",
@@ -2410,6 +2510,22 @@
   "keys.dataKeyActivationLeadSeconds|description": {
     "en": "d27fba1d0f0e1c96",
     "text": "Hur länge en roterad datakrypteringsnyckel publiceras innan värden förseglas under den, så att varje process och varje nod har den innan något som förseglats under den läses. Sänk det bara där lagrets ändringslogg når varje process snabbare."
+  },
+  "keys.dataKeyMaxEncryptions|label": {
+    "en": "2f91dab18ffaac76",
+    "text": "Högsta antal krypteringar under en AES-GCM-datakrypteringsnyckel"
+  },
+  "keys.dataKeyMaxEncryptions|description": {
+    "en": "74ad57cc793b8211",
+    "text": "Hur många värden en AES-GCM-datakrypteringsnyckel får försegla. Slumpmässiga 96-bitars IV är säkra för högst 2^32 krypteringar under en nyckel (NIST SP 800-38D avsnitt 8.3), så standardvärdet är hälften av det, 2^31, och inställningen kan inte höjas över 2^32 minus 2^24, utrymmet för de få värden en process får försegla medan dess nästa reservation är på väg. Varje process räknar ur block av krypteringar som den reserverar i lagret, så räkningen gäller över processer och noder. En rotation begärs när tre fjärdedelar av gränsen är reserverade, och efter gränsen avvisas en försegling (STS-KEYS-0245) i stället för att göras. Det finns inget obegränsat värde. Sänkt under vad en nyckel redan har förseglat avvisas varje försegling under den nyckeln tills dess efterträdare blir aktiv, keys.dataKeyActivationLeadSeconds senare (300 sekunder som standard). AES-SIV-nycklar begränsas inte här: SIV är motståndskraftigt mot felanvändning."
+  },
+  "keys.dataKeyEncryptionBlock|label": {
+    "en": "0d8d43c5171db28d",
+    "text": "Krypteringar som en process reserverar åt gången"
+  },
+  "keys.dataKeyEncryptionBlock|description": {
+    "en": "bf38349e62256a79",
+    "text": "Hur många krypteringar under en datakrypteringsnyckel en process reserverar i lagret åt gången, mot keys.dataKeyMaxEncryptions. Ett större block ger färre skrivningar av datanyckelns rad; det en process reserverade och inte använde räknas som använt. Aldrig mer än en sextiofjärdedel av gränsen reserveras åt gången."
   },
   "keys.dataKeyRetireAfterDays|label": {
     "en": "06889c14ac9aa128",
@@ -2886,6 +3002,14 @@
   "oauth2.delegatedPermissionsEnforced|description": {
     "en": "42aec2a5fc3b3ef7",
     "text": "VÄGRA en auktoriserings- eller tokenbegäran som ber om en behörighet som klienten inte har beviljats, I UTVECKLINGSLÄGE — produktionsläget vägrar alltid en sådan, vad detta än säger. En behörighet definieras på en resursapplikation — en bas-URI och ett namn, sammanfogade till `https://example.com/write` — och beviljas en klientapplikation på dess egen post; /admin/delegation är registret och definierar båda. Med detta AV (standard) i utvecklingsläge respekteras fortfarande en icke beviljad behörighet: token får bas-URI:n som målgrupp och bär behörighetsnamnet i sitt scope-anspråk exakt som en beviljad skulle, begäran loggas som icke beviljad och konsolen markerar den. Med det PÅ vägras samma begäran med `invalid_scope` vid AUKTORISERINGSslutpunkten — där klienten fortfarande kan få veta — och vid tokenslutpunkten för de beviljanden som aldrig når den. Ett omfång som inte namnger någon definierad behörighet påverkas inte i något läge: det är ett vanligt omfång, beviljat som allt annat här. Det bedömer INTE på nytt ett beviljande som redan utfärdats, så en uppdatering av en kod som erhölls innan inställningen slogs på fungerar fortfarande. Frågas inte vid client_credentials (#551): utan en person bakom token räknas inte ett delegerat beviljande, och en roll som klienten har avgör, i alla lägen."
+  },
+  "oauth2.revokeOnAuthorizationChange|label": {
+    "en": "4cbf4ee378c18c80",
+    "text": "Återkalla token när en behörighet tas bort"
+  },
+  "oauth2.revokeOnAuthorizationChange|description": {
+    "en": "2464d72d6a359cfa",
+    "text": "Om det att ta bort en behörighet omedelbart återkallar de utestående OAuth-token som bär den: en raderad roll, en person eller grupp som tas bort från en roll, en person som lämnar en grupp, en behörighet som tas bort från en roll, en klient som inte längre tilldelar en roll, ett program som tas bort från en roll, en delegerad behörighet som återkallas från en klient, en behörighet som tas bort från sin resurs, eller ett tillåtet omfång som tas bort och som omfångspolicyn nu nekar. De berörda åtkomst- och uppdateringstoken hittas via tokenregistrets index (personen, klienten), aldrig genom en genomgång, och återkallas så som /oauth2/revoke återkallar ett, så att introspektion svarar inaktiv, uppdateringen nekas och /admin-api, /account-api, /report-api och UserInfo nekar dem; varje ändring granskningsloggas med sitt antal (oauth2.authorization-change-revoked). En JWT-åtkomsttoken som en tredje part validerar enbart genom sin signatur nås inte, och CAEP:s token-claims-change skickas som tidigare. **`auto` är på i produktläge och av i utveckling** (mode.revokesTokensOnAuthorizationChange()); `on` och `off` tvingar det i båda lägena."
   },
   "oauth2.tokenExchangeAudience|label": {
     "en": "c46816bd0124e69f",
@@ -3380,8 +3504,16 @@
     "text": "Låt en klient utan lista använda valfri behörighetstyp"
   },
   "oauth2.allowUndeclaredGrants|description": {
-    "en": "dad6e01199413088",
-    "text": "Endast produktläge. Av, standardvärdet, får en klient som inte deklarerar några behörighetstyper bara använda authorization_code och refresh_token, och en som inte deklarerar några svarstyper (och inte den implicita behörighetstypen) bara response_type=code. På får den använda alla behörighetstyper och svarstyper tjänsten erbjuder. VARNING: krav 10.4.4 i ASVS 5.0.0 begränsar en klient till de behörighetstyper den behöver, så låt detta vara av utanför en testmiljö."
+    "en": "715ff26db82a599d",
+    "text": "Endast produktläge. Av, standardvärdet, får en klient som inte deklarerar några behörighetstyper bara använda authorization_code och refresh_token, och en som inte deklarerar några svarstyper (och inte den implicita behörighetstypen) bara response_type=code. På får den använda alla behörighetstyper tjänsten erbjuder och begära vilken svarstyp som helst; den besvaras ändå bara i de svarslägen som dess deklarerade svarstyper behöver (code:s där den inte deklarerar någon), så ett implicit eller hybrid svar avvisas om inte oauth2.emptyResponseModesMeanAny också är på. VARNING: krav 10.4.4 i ASVS 5.0.0 begränsar en klient till de behörighetstyper den behöver, så låt detta vara av utanför en testmiljö."
+  },
+  "oauth2.emptyResponseModesMeanAny|label": {
+    "en": "61c1231b927d258b",
+    "text": "Låt en klient utan lista över svarslägen använda valfritt läge"
+  },
+  "oauth2.emptyResponseModesMeanAny|description": {
+    "en": "c2ea7fc47c4d3079",
+    "text": "Endast produktläge. Av, standardvärdet, hålls en klient vars oauthResponseMode inte listar något vid auktoriseringsslutpunkten till de svarslägen dess svarstyper behöver (code där den inte deklarerar någon), härlett när den frågar; inget lagrat ändras. På får den använda alla svarslägen tjänsten erbjuder, som före 1.2.0. VARNING: krav 10.4.12 i ASVS 5.0.0 begränsar en klient till de svarslägen den behöver, så slå bara på detta medan en klients lista skrivs."
   },
   "oauth2.signedMetadataAlgorithm|label": {
     "en": "71fb31f9a62ec657",
@@ -3799,6 +3931,14 @@
     "en": "de625836b2a5c41f",
     "text": "Om en PERSON får en behörighet för administrationsytan — en token till administrationskonsolen, eller en som bär ett admin:*-omfång för /admin-api — endast från en egen (eller en applikations) kompatibel registrerad enhet, även attesterad där devices.compliantDeviceAttested kräver det (STS-DEVICE-0054). **`auto` är på i produktläge och av i utveckling**; `on` och `off` tvingar det. Frågas vid tokenslutpunkten, vid varje grant och varje förnyelse. Program (klientuppgifter, tjänstekonton) frågas aldrig. INGEN UTELÅSNING: kravet AKTIVERAS i en sfär första gången en konsoladministratör får en sådan behörighet från en kompatibel enhet; fram till dess släpps varje administratör in som tidigare, och när det väl är aktiverat förblir det aktiverat. Registrera en enhet på sidan Enheter i användarportalen, låt den markeras som kompatibel under Katalog > Enheter eller av er enhetshantering, och logga in med nyckeln eller certifikatet på den. Per sfär, som varje inställning."
   },
+  "devices.adminRequirementArmAfterDays|label": {
+    "en": "dd76fa3c24314f95",
+    "text": "Aktivera administratörernas enhetskrav efter (dagar)"
+  },
+  "devices.adminRequirementArmAfterDays|description": {
+    "en": "39b40e774c0fff37",
+    "text": "0 (STANDARD) ÄR AV: kravet på en kompatibel enhet för administratörer (devices.requireCompliantDeviceForAdmin) aktiveras först när en konsoladministratör loggar in från en kompatibel enhet för första gången, så en sfär där ingen gör det tillämpar det aldrig. Över 0, medan kravet är i kraft och ännu inte aktiverat, startar den första konsoladministratören som släpps in ett fönster på så många dagar, och när det stängs aktiveras kravet oavsett om någon har bevisat en kompatibel enhet; Katalog > Enheter visar återstående tid. Registrera och markera först en kompatibel enhet för varje administratör: vägen tillbaka för en utelåst sfär är driftsättningens hanteringsbehörighet (ett program, som regeln aldrig frågar) via /admin-api, som markerar en enhet som kompatibel eller sätter devices.requireCompliantDeviceForAdmin till off. Återställs det till 0 innan fönstret stängs aktiveras ingenting; när kravet väl är aktiverat förblir det aktiverat. Per sfär, som varje inställning."
+  },
   "devices.compliantDeviceAttested|label": {
     "en": "90baceaf602a2650",
     "text": "En kompatibel enhet måste också vara attesterad"
@@ -4135,6 +4275,14 @@
     "en": "6381e314e34a5240",
     "text": "PÅSLAGET, standardvärdet: en plånboksinloggning med en autentiseringsuppgift som den här sfären utfärdat registrerar en electronic_record-verifiering av de röjda anspråk som personens post överensstämmer med, och en inloggning med klientcertifikat en electronic_signature-verifiering av subjektets, var och en ersätter sin föregående, under det första av oauth2.idaTrustFrameworks. AVSTÄNGT släpps endast det som en administratör registrerar som verified_claims."
   },
+  "oauth2.idaEvidenceRetentionDays|label": {
+    "en": "cbbaf32020b58297",
+    "text": "Behåll bevis för identitetsverifiering i (dagar)"
+  },
+  "oauth2.idaEvidenceRetentionDays|description": {
+    "en": "b9bb6f680ffd7aa3",
+    "text": "Hur länge beviset för en persons identitetsverifiering behålls efter verifieringens tidpunkt: uppgifterna om dokument, post, borgensman eller signatur, däribland dokument- och serienummer. Ett dagligt jobb tar sedan bort det och behåller förtroenderamverk, tillitsnivå, tidpunkt, process och de verifierade anspråken, så att det som en förlitande part får inte ändras, och granskar varje person. 0 behåller beviset lika länge som posten."
+  },
   "pki.crlLifetimeMinutes|label": {
     "en": "d97fab4aaf495d26",
     "text": "Hur länge en CRL påstår sig vara färsk"
@@ -4359,6 +4507,14 @@
     "en": "6c9a0f3c0a948b49",
     "text": "Hur långt innan en mellanliggande eller utfärdande CA går ut pki.ca-renew förnyar den, högst halva dess livslängd. En CA kan inte överleva sin överordnade, så en vars överordnade går ut först väntar på dennas förnyelse."
   },
+  "pki.caKeysInHsm|label": {
+    "en": "8c1cc0ae40564df8",
+    "text": "Skapa CA-nycklarna i HSM:en"
+  },
+  "pki.caKeysInHsm|description": {
+    "en": "11d8e3956e8375bb",
+    "text": "Var en NY nyckel för en certifikatutfärdare skapas: roten, varje mellanliggande och varje utfärdande CA, nycklarna som också signerar tjänstens CRL:er och OCSP-svar. **`auto` skapar dem i HSM:en när en är konfigurerad** (keys.signingKeyToken namnger en token som denna process har öppnat, och nyckellagret är beständigt, som i produktläge) och annars i mjukvara; `on` kräver HSM:en och vägrar bygga en CA utan den (STS-PKI-0313); `off` behåller dem i mjukvara. I HSM:en är en CA-nyckel känslig, kan inte exporteras, får bara signera och signerar utanför händelseslingan. En postkvant- eller hybrid-CA-nyckel, och en nyckel som modulen inte kan skapa, stannar i mjukvara (STS-PKI-0314). En CA-nyckel som redan finns flyttas INTE när detta ändras: ge den en ny nyckel i HSM:en på /admin/pki (POST /admin-api/pki/rekey-ca-into-hsm). Varje process och klusternod behöver samma token. Tokensignerings-, TLS-, Kerberos- och datanycklar påverkas inte (keys.signingKeyStore är tokensigneringsnycklarnas inställning)."
+  },
   "pki.maxStoredObjects|label": {
     "en": "acb13f6d8764a59e",
     "text": "Certifikat och nycklar som arbetsbänkens lager behåller, per sfär"
@@ -4388,32 +4544,40 @@
     "text": "TLS-klientcertifikat som en person får ha"
   },
   "pki.personTlsClientCertificateMax|description": {
-    "en": "7fd3b5724d944994",
-    "text": "Hur många fortfarande giltiga TLS-klientcertifikat en person får utfärda till sig själv i användarportalen — ett per webbläsare eller enhet. Ett återkallat eller utgånget certifikat räknas inte. Därutöver avvisar portalen (STS-PKI-0170) i stället för att återkalla ett äldre certifikat som någon kanske fortfarande använder. Utfärdandet omfattas också av pki.personSelfService och av de två hastighetsgränserna för självbetjäning ovan."
+    "en": "7176310ac2ba891e",
+    "text": "Hur många ej utgångna TLS-klientcertifikat en person får inneha från användarportalen – ett per webbläsare eller enhet. Ett återkallat certifikat räknas tills det går ut, så att återkalla ett ger inte plats för ett nytt; en person som redan har fler behåller dem. Därutöver nekar portalen (STS-PKI-0170). Utfärdandet omfattas också av pki.personSelfService och de två hastighetsgränserna för självbetjäning ovan."
+  },
+  "pki.personSshCertificateMax|label": {
+    "en": "965110ab182911dd",
+    "text": "SSH-användarcertifikat som en person får inneha"
+  },
+  "pki.personSshCertificateMax|description": {
+    "en": "6563db4f548d86d0",
+    "text": "Hur många ej utgångna SSH-användarcertifikat en person får inneha, oavsett om personen utfärdade dem i användarportalen eller en administratör gjorde det. Ett återkallat certifikat räknas tills det går ut, eftersom det sparas till dess; en utfärdande som också skapar ett ML-DSA-certifikat räknas som två. Därutöver nekas utfärdandet (STS-SSHCA-0012, HTTP 429) tills ett går ut."
   },
   "pki.personSigningKeyMax|label": {
     "en": "c0e7cbdfb8a79e59",
     "text": "Signeringsnyckelpar som en person får ha per profil"
   },
   "pki.personSigningKeyMax|description": {
-    "en": "1d80e5c622370c1b",
-    "text": "Hur många fortfarande giltiga nyckelpar för signering av intyganden en person får ha för VARJE profil — RFC 7523 (JWT) och RFC 7522 (SAML 2.0) räknas var för sig — oavsett om de utfärdats på användarportalen, av en administratör eller laddats upp. Ett återkallat eller utgånget nyckelpar räknas inte. Därutöver ersätter portalen sin Skapa-knapp med en notis och varje dörr nekar (STS-PKI-0223) i stället för att återkalla ett äldre nyckelpar som någon kanske fortfarande använder."
+    "en": "755b3cf1412e2d5a",
+    "text": "Hur många ej utgångna nyckelpar för signering av intyg en person får inneha för VARJE profil – RFC 7523 (JWT) och RFC 7522 (SAML 2.0) räknas var för sig – oavsett om de utfärdats i användarportalen, av en administratör eller laddats upp. Ett återkallat nyckelpar räknas tills det går ut, utom ett som återkallas i samma handling som utfärdar dess ersättare (en fjärr-PEP:s nyckel roterad med revokePrevious), som slutar räknas genast; ett som återkallas för sig och ersätts efteråt räknas fortfarande. Därutöver ersätter portalen sin knapp Generera med en notering och varje dörr nekar (STS-PKI-0223)."
   },
   "pki.applicationTlsClientCertificateMax|label": {
     "en": "e59c9133f8c60a2e",
     "text": "TLS-klientcertifikat som en applikation får ha"
   },
   "pki.applicationTlsClientCertificateMax|description": {
-    "en": "286a6641dd93e940",
-    "text": "Hur många fortfarande giltiga TLS-klientcertifikat en administratör får utfärda till en applikation från dess avsnitt Autentiseringsuppgifter på /admin/applications eller via POST /admin-api/applications/issue-tls-client-certificate — ett per instans, eller två medan ett certifikat roteras. Ett återkallat eller utgånget certifikat räknas inte. Därutöver avvisas utfärdandet (STS-PKI-0180) i stället för att återkalla ett certifikat som en körande instans kanske fortfarande presenterar."
+    "en": "d60cf66d5bd72403",
+    "text": "Hur många ej utgångna TLS-klientcertifikat en administratör får utfärda till ett program från dess avsnitt Credentials på /admin/applications eller POST /admin-api/applications/issue-tls-client-certificate – ett per instans, eller två medan ett certifikat roteras. Ett återkallat certifikat räknas tills det går ut. Därutöver nekas utfärdandet (STS-PKI-0180)."
   },
   "pki.messageSigningCertificateMax|label": {
     "en": "2078d7e204e3c515",
     "text": "Certifikat för meddelandesignering som en innehavare får ha"
   },
   "pki.messageSigningCertificateMax|description": {
-    "en": "678ad23609f721b2",
-    "text": "Hur många fortfarande giltiga certifikat för meddelandesignering (de som en WS-Trust-begärare signerar sin begäran med) en administratör får utfärda till en person eller en applikation, från /admin/users, /admin/applications eller /admin-api. Ett återkallat eller utgånget certifikat räknas inte. Därutöver vägras utfärdandet (STS-PKI-0220) i stället för att återkalla ett certifikat som någon kanske fortfarande signerar med."
+    "en": "3ace2d5f62e73554",
+    "text": "Hur många ej utgångna certifikat för meddelandesignering (de som en WS-Trust-begärare signerar sin begäran med) en administratör får utfärda till en person eller ett program, från /admin/users, /admin/applications eller /admin-api. Ett återkallat certifikat räknas tills det går ut. Därutöver nekas utfärdandet (STS-PKI-0220)."
   },
   "pki.pinnedSigners|label": {
     "en": "61f6416af5f10e1b",
@@ -5128,8 +5292,8 @@
     "text": "Största antal återkallade token-id:n som sparas per sfär"
   },
   "oauth2.maxRevokedJtis|description": {
-    "en": "29a796836e31f79b",
-    "text": "Det största antalet återkallelser av tokens (per jti) som en förtroendesfär sparar, i varje process. En återkallelse tas ändå bort när dess token har gått ut (det timvisa oauth2.expired-token-purge), så detta begränsar bara återkallelserna av tokens som ännu inte gått ut och av tokens vars utgång inte är känd. Vid taket tas en utgången återkallelse bort först; bara när det inte finns någon glöms återkallelsen av den token som går ut SNARAST — **och den token godtas då igen av varje kontroll som bara frågar det här registret** (introspektion, UserInfo, refresh-grantet), tills den går ut. Varje sådan förlust loggas som STS-OAUTH-0787. Höj det hellre än sänk det: en återkallelse är ungefär hundra byte."
+    "en": "24398e8b4931bb7b",
+    "text": "Det högsta antalet återkallelser av token (efter jti) som en förtroendedomän behåller, i varje process. En återkallelse tas ändå bort så snart dess token har gått ut (det timvisa oauth2.expired-token-purge), så detta begränsar bara återkallelser av token som ännu inte gått ut och av token vars utgång är okänd. Vid gränsen tas de utgångna återkallelserna bort (högst en gång per minut); **en återkallelse som inte gått ut glöms aldrig**: finns ingen utgången växer registret över gränsen, loggat som STS-OAUTH-1024, och varje återkallelse försvinner när dess token går ut. Höj värdet hellre än att sänka det: en återkallelse är ungefär hundra byte."
   },
   "oauth2.clockSkewS|label": {
     "en": "6f51034832d25890",
@@ -5208,8 +5372,8 @@
     "text": "Tidsgräns för hämtning av request_uri (ms)"
   },
   "oauth2.requestUriTimeoutMs|description": {
-    "en": "531a29aadff6926f",
-    "text": "Hur länge auktoriseringsslutpunkten väntar på att en registrerad request_uri (RFC 9101 avsnitt 5.2) svarar innan begäran avvisas med invalid_request_uri. En webbläsare väntar på den, vilket är skälet till att den är kort; avsnitt 10.4 begär uttryckligen en tidsgräns."
+    "en": "3bde46bf931f3aca",
+    "text": "Hur länge auktoriseringsslutpunkten väntar på en registrerad request_uri (RFC 9101 avsnitt 5.2) innan begäran avvisas med invalid_request_uri. Den begränsar hela hämtningen, från väntan på en anslutning via handskakningen till svarets sista byte, liksom varje paus medan svaret anländer. En webbläsare väntar på den, därför är den kort; avsnitt 10.4 kräver uttryckligen en tidsgräns."
   },
   "oauth2.requestUriMaxBytes|label": {
     "en": "2f2a526c7179c33b",
@@ -5630,6 +5794,22 @@
   "adminApi.writeWindowS|description": {
     "en": "fac34881657f2e55",
     "text": "Fönstret som adminApi.writesPerSubject och adminApi.programWritesPerSubject räknas inom, i sekunder. Ett fast fönster, som varje hastighetsgräns här."
+  },
+  "adminApi.burstWritesPerSubject|label": {
+    "en": "2ee9cdc4c2a0a1bf",
+    "text": "Ändringar per person i en skur i hanterings-API:t"
+  },
+  "adminApi.burstWritesPerSubject|description": {
+    "en": "c4009616880f21cb",
+    "text": "Hur många ändringar en inloggad administratör får göra via /admin-api (administrationskonsolen inräknad) i ett fönster på adminApi.burstWindowS, utöver adminApi.writesPerSubject: gränsen för hur snabbt, där den andra är gränsen för hur många. Därutöver avvisas en ändring med 429 och Retry-After under de sekunder som återstår. Den gäller bara medan adminApi.writesPerSubject är på, och aldrig ett programs token. 0 betyder ingen skurgräns, standardvärdet i utveckling. Produktläget har 40 som standard."
+  },
+  "adminApi.burstWindowS|label": {
+    "en": "6da5e8ebc1ad2a4a",
+    "text": "Skurfönster för hanterings-API:t (sekunder)"
+  },
+  "adminApi.burstWindowS|description": {
+    "en": "cfb723960118847d",
+    "text": "Fönstret som adminApi.burstWritesPerSubject räknas i, i sekunder. Ett fast fönster, som varje hastighetsgräns här. Ett värde längre än adminApi.writeWindowS räknas som det fönstret."
   },
   "admin.openWhenEmpty|label": {
     "en": "942c3548bf198f33",
@@ -8228,8 +8408,8 @@
     "text": "KDC:ns nyckelalgoritm för PKINIT"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "fef17523c8355749",
-    "text": "Nyckeln som KDC:n signerar sina PKINIT-svar med, certifierad av sfärens Kerberos KDC Issuing CA. En ändring träder i kraft när en process nästa gång skapar sitt KDC-certifikat — vid nästa start, eller en dag innan det aktuella går ut. Ingen postkvantalgoritm erbjuds: ingen PKINIT-klient verifierar en ännu."
+    "en": "53bfebe41d984e57",
+    "text": "Nyckeln som KDC:n signerar sina PKINIT-svar med, certifierad av sfärens Kerberos KDC Issuing CA. En ändring träder i kraft när en process nästa gång skapar sitt KDC-certifikat — vid nästa start, eller en dag innan det aktuella går ut. Standardvärdet förblir ec-p256: ingen utgiven PKINIT-klient verifierar en ML-DSA-signatur ännu, och ett ML-KEM-utbyte under det standardvärdet ger bara konfidentialitet."
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",
@@ -8294,6 +8474,14 @@
   "ldap.maxEntries|description": {
     "en": "e84f5b7fb37b2727",
     "text": "Hur stor katalogen får bli. Ett tak snarare än ett mål: poster dyker upp för var och en som autentiserar sig genom något protokoll här. Räknas över varje sfär som den här processen håller; i en begäranarbetare med ldap.workerDirectory=postgres-lru i stället över sfärens rader i lagret."
+  },
+  "ldap.maxCertificatesPerEntry|label": {
+    "en": "8484a8c80a0e9ce0",
+    "text": "Certifikat lagrade på en post"
+  },
+  "ldap.maxCertificatesPerEntry|description": {
+    "en": "2325dddbc2fbbfc7",
+    "text": "Hur många userCertificate-värden en post får ha, båda stavningarna i RFC 4522 räknade. Nästa certifikat nekas (STS-LDAP-0228) och posten är oförändrad; inget som redan lagrats tas bort. Ett redan lagrat kondensat är fortfarande en no-op. 8 är över det ena eller två som en vanlig person eller ett vanligt program har."
   },
   "ldap.workerDirectory|label": {
     "en": "d0f2a4d1725d58e0",
@@ -9835,6 +10023,38 @@
     "en": "66b5d1a088266f41",
     "text": "Hur ofta varje process håller de uppladdade filer den importerar och de rapporter den bygger färska och tar bort det som en stoppad process lämnat kvar (risk.upload-cleanup, report.build-cleanup), och hur ofta jobbet risk.stalled-imports letar efter en övergiven version. Håll den långt under risk.importStallMinutes."
   },
+  "risk.uploadsInProgressPerPerson|label": {
+    "en": "7be81233de5016bd",
+    "text": "Pågående uppladdningar av datamängder per person"
+  },
+  "risk.uploadsInProgressPerPerson|description": {
+    "en": "06a8fec6514eb0ef",
+    "text": "Hur många uppladdningar av datamängder en administratör får ha pågående samtidigt, i den sfär hen laddar upp genom, för alla noder tillsammans. En uppladdning pågår från det att dess fil börjar tills dess import slutar, hur den än slutar. Ytterligare en uppladdning nekas (STS-RISK-0059, HTTP 429) innan en enda byte av den lagras."
+  },
+  "risk.uploadBytesInProgressPerPerson|label": {
+    "en": "a5f77d5eb7ee3b94",
+    "text": "Byte i pågående uppladdningar per person"
+  },
+  "risk.uploadBytesInProgressPerPerson|description": {
+    "en": "7f9e6bbdc1bab0c0",
+    "text": "Det högsta antal byte som en administratörs pågående uppladdningar får räkna tillsammans, för alla noder tillsammans. Varje uppladdning räknar den längd den anger, eller risk.uploadMaxBytes när den inte anger någon. Standardvärdet motsvarar två uppladdningar av den förvalda största storleken."
+  },
+  "risk.uploadsInProgressPerRealm|label": {
+    "en": "a72cf0345fd35b13",
+    "text": "Pågående uppladdningar av datamängder per sfär"
+  },
+  "risk.uploadsInProgressPerRealm|description": {
+    "en": "de6ec2195a5acbfd",
+    "text": "Hur många uppladdningar av datamängder alla som laddar upp genom en sfär får ha pågående samtidigt, för alla noder tillsammans. Ytterligare en uppladdning nekas (STS-RISK-0059, HTTP 429) innan en enda byte av den lagras."
+  },
+  "risk.uploadBytesInProgressPerRealm|label": {
+    "en": "c0198fcf7bad60d4",
+    "text": "Byte i pågående uppladdningar per sfär"
+  },
+  "risk.uploadBytesInProgressPerRealm|description": {
+    "en": "fb07c624620028f9",
+    "text": "Det högsta antal byte som de pågående uppladdningarna genom en sfär får räkna tillsammans, för alla noder tillsammans. Dimensionera uppladdningskatalogen (risk.uploadDirectory) för detta, per sfär som laddar upp."
+  },
   "risk.datasetShrinkLimitPercent|label": {
     "en": "46aea694920bebd6",
     "text": "Största accepterade krympning (procent)"
@@ -9850,6 +10070,14 @@
   "risk.supersededRetentionDays|description": {
     "en": "eb3e5a808a213bc0",
     "text": "Hur länge en ersatt datamängdsversions rader behålls för återställning innan jobbet risk.retention tar bort dem; versionens egen rad ligger kvar som post. 30 är GeoLite2:s licensgräns — dess EULA kräver att en databas tas bort inom 30 dagar efter en nyare utgåva — och ingen leverantör som den här tjänsten känner till begär mindre."
+  },
+  "risk.maxVersionsKept|label": {
+    "en": "492c4422c72a86c7",
+    "text": "Behållna datamängdsversioner"
+  },
+  "risk.maxVersionsKept|description": {
+    "en": "0bca658dbb8594b7",
+    "text": "Hur många versioner av en datamängd som behålls vid sidan av dagsjobbet: den aktiva, ersatta (den föregående vid återställning) och de som är redo att aktiveras. Den äldsta ersatta versionen tas bort först, sedan den äldsta redo, tills antalet ligger inom detta. En uppladdning accepteras fortfarande — att neka den skulle blockera uppdateringen. Rader som laddas, nekats eller tagits bort räknas inte. 2 behåller den aktiva versionen och den som återställningen går tillbaka till. 8 täcker en månatlig geolokalisering inom licensfönstret på 30 dagar och ungefär en vecka av en daglig lista."
   },
   "risk.geoStaleAfterDays|label": {
     "en": "b787142cb5f3f4db",
@@ -9898,6 +10126,14 @@
   "risk.enforceInDevelopment|description": {
     "en": "e713922edb22033f",
     "text": "Produktläge UPPRÄTTHÅLLER alltid det som utfärdandepolicyn beslutar om risk (#62 P3): en HIGH-autentisering avvisas och en MEDIUM ombeds om en höjning. Utvecklingsläge OBSERVERAR: beslutet fattas och registreras, och enbart rollerna avgör utfärdandet, så att en klient som testas inte avvisas för att testet körs från en ny adress. På slår på upprätthållande även i utvecklingsläge. REGLERNA är utfärdandepolicyns, i ou=policies — detta växlar bara om ett risk-Deny behålls."
+  },
+  "risk.refuseProtectedHighWithoutStepUp|label": {
+    "en": "a99e95d31dc92775",
+    "text": "Avvisa en administratör med HÖG risk utan andra faktor"
+  },
+  "risk.refuseProtectedHighWithoutStepUp|description": {
+    "en": "709e3447fed00bc1",
+    "text": "AV SOM STANDARD. De applikationer som utfärdandepolicyn säger att risk aldrig får låsa ute (role-issuance-mallens neverLockOut, administrationskonsolen som standard) stegas upp i stället för att avvisas vid HÖG eller MEDEL risk, och en person som saknar en andra faktor att stega upp med SLÄPPS IN med ett larm (STS-RISK-0038). På avvisas i stället en autentisering med HÖG risk för en av dessa applikationer av en person utan andra faktor (STS-RISK-0058); MEDEL behåller larmet. Registrera en andra faktor för varje administratör innan du slår på det: vägen tillbaka för en avvisad administratör är driftsättningens hanteringsbehörighet (ett program, som ingen riskregel frågar) via /admin-api. Tillämpas där risk tillämpas (produkt, eller risk.enforceInDevelopment). En operatörs egen utfärdandepolicy måste själv ange regeln. Per sfär, som varje inställning."
   },
   "risk.standingValidMinutes|label": {
     "en": "3e87d4939f1fec80",
@@ -12472,8 +12708,8 @@
     "text": "E-posttransport"
   },
   "mail.transport|description": {
-    "en": "fffcfde3a631945a",
-    "text": "Hur ett meddelande som den här tjänsten skickar lämnar den. `default` är lägets: i UTVECKLING fångsttransporten, som behåller meddelandet och visar det på Monitoring → Mail i stället för att skicka det; i PRODUKTION ingenting (`off`). `smtp` är en egen reläserver (eller Google Workspace SMTP-reläet, eller SMTP-gränssnittet för Amazon SES — se mail.smtpPreset), `ses` Amazon SES v2, `acs` Azure Communication Services Email, `gmail` Gmail API som en Workspace-brevlåda. De tre molntransporterna kräver att deras SDK är installerat (ett valfritt peer-paket, som SDK:erna för hemlighetslager).\n\n**`capture` NEKAS i produktionsläge**: ett fångat meddelande bär sin brödtext, och en länk för lösenordsåterställning i konsolen är en inloggningsuppgift som visas för den som får läsa den. En produktionstjänst vars konfigurerade transport inte kan byggas startar inte (STS-MAIL-0002)."
+    "en": "d873980c0798f671",
+    "text": "Hur ett meddelande som den här tjänsten skickar lämnar den. `default` är lägets: i UTVECKLING fångsttransporten, som behåller meddelandet och visar det på Monitoring → Mail i stället för att skicka det; i PRODUKTION den transport vars inställningar är konfigurerade — `smtp` genom mail.smtpHost eller ett mail.smtpPreset, `ses` genom mail.sesRegion eller mail.sesConfigurationSet, `acs` genom mail.acsEndpoint eller mail.acsConnectionStringProvider, `gmail` genom mail.gmailKeyProvider — och ingenting (`off`) när ingen är det, eller när fler än en är det (STS-MAIL-0248: ange här den som ska användas). `smtp` är en egen reläserver (eller Google Workspace SMTP-reläet, eller SMTP-gränssnittet för Amazon SES — se mail.smtpPreset), `ses` Amazon SES v2, `acs` Azure Communication Services Email, `gmail` Gmail API som en Workspace-brevlåda. De tre molntransporterna kräver att deras SDK är installerat (ett valfritt peer-paket, som SDK:erna för hemlighetslager).\n\n**`capture` NEKAS i produktionsläge**: ett fångat meddelande bär sin brödtext, och en länk för lösenordsåterställning i konsolen är en inloggningsuppgift som visas för den som får läsa den. En produktionstjänst vars angivna transport inte kan byggas startar inte (STS-MAIL-0002); en som `default` fann konfigurerad och som inte kan byggas loggas (STS-MAIL-0249), och dess meddelanden blir olevererade tills den kan byggas."
   },
   "mail.from|label": {
     "en": "d465bcfa36956a36",
@@ -12928,16 +13164,16 @@
     "text": "Inloggningsvarningar"
   },
   "mail.signInAlerts|description": {
-    "en": "2b1f4ddc3568a493",
-    "text": "Meddela en person när en inloggning på kontot lyckas men verkar ovanlig – en enhet eller webbläsare, eller ett land, som personen aldrig har loggat in från, ett anonymiseringsnätverk som Tor, nekade lösenord strax innan, eller en risknivå på eller över mail.signInAlertLevel – med när, ungefär var, med vad och hur, och en länk till personens senaste inloggningar; och när lösenord nekas för kontot så många gånger som inloggningsgränsen tillåter (security.rateLimitPerIdentity under security.rateLimitWindowS), oavsett om någon sedan loggar in. Inget skickas medan säkerhetsmeddelanden är av eller ingen transport är konfigurerad."
+    "en": "3001eba0708b1817",
+    "text": "Meddela en person när en inloggning på deras konto lyckas men ser ovanlig ut – från ett land de aldrig loggat in från tidigare eller från en Tor-utgångsnod, oavsett risknivå; från en enhet eller webbläsare de inte använt tidigare, ett annat anonymiseringsnätverk, efter nekade lösenord eller med en risknivå som är ovanlig för kontot, från och med mail.signInAlertLevel – med när, ungefär var, med vad och hur, och en länk till deras senaste inloggningar; när lösenord nekas för deras konto så många gånger som inloggningsgränsen tillåter (security.rateLimitPerIdentity inom security.rateLimitWindowS), oavsett om någon sedan loggar in; och när en inloggning klarar sin första faktor och dess andra faktor nekas, högst en gång per mail.secondFactorAlertWindowS. Inget skickas medan säkerhetsmeddelanden är avstängda eller ingen transport är konfigurerad."
   },
   "mail.signInAlertLevel|label": {
     "en": "68c0f4fbb242ea3a",
     "text": "Nivå för inloggningsvarningar"
   },
   "mail.signInAlertLevel|description": {
-    "en": "edc21510e7997c0d",
-    "text": "Den lägsta risknivå en lyckad inloggning måste nå för att personen ska meddelas. På LOW meddelas en ny enhet eller ett nytt land oavsett poäng; på MEDIUM, standardvärdet, en inloggning som riskmotorn bedömer som ovanlig; på HIGH bara en som den bedömer mycket sannolikt inte är personens. En inloggning som ingen har tillräcklig historik för att bedöma meddelas bara för det den visar: ett anonymiseringsnätverk eller nekade lösenord."
+    "en": "ce157d34bc43daae",
+    "text": "Den lägsta risknivå en lyckad inloggning måste nå för att en ny enhet, ett annat anonymiseringsnätverk än Tor, nyss nekade lösenord eller en ovanlig risk ska meddelas personen. Vid LOW meddelas de oavsett poäng; vid MEDIUM, standardvärdet, när riskmotorn bedömer inloggningen som ovanlig; vid HIGH bara när den bedömer det som mycket sannolikt att det inte var personen. Ett land personen aldrig loggat in från och en Tor-utgångsnod meddelas på alla nivåer, även för en inloggning utan poäng; ett land är nytt först när personen har risk.minimumHistory inloggningar."
   },
   "mail.signInAlertWindowS|label": {
     "en": "4c8ef34d536096a7",
@@ -12946,6 +13182,14 @@
   "mail.signInAlertWindowS|description": {
     "en": "29547122992cacaf",
     "text": "Hur länge en typ av inloggningsvarning – en ny enhet, ett nytt land, ett anonymiseringsnätverk, nekade lösenord – meddelas en person högst en gång. Utkorgen är registret, så ett fönster längre än mail.retentionS varar bara så länge."
+  },
+  "mail.secondFactorAlertWindowS|label": {
+    "en": "650e98aa0dec11d0",
+    "text": "Varningsfönster för nekad andra faktor (sekunder)"
+  },
+  "mail.secondFactorAlertWindowS|description": {
+    "en": "d82cc19b62015c92",
+    "text": "Hur länge efter att en person har meddelats att en inloggning klarade sin första faktor och nekades vid den andra som ingen ytterligare sådan nekning meddelas: högst ett meddelande i detta fönster, oavsett hur många andra faktorer som nekas, så att den som känner till lösenordet inte kan fylla innehavarens brevlåda. Utkorgen är beviset, så ett fönster längre än mail.retentionS varar bara så länge. Skickas bara medan mail.signInAlerts är på."
   },
   "mail.expiryReminders|label": {
     "en": "a20d0db8172e755d",
@@ -13066,6 +13310,38 @@
   "report.actWindowS|description": {
     "en": "03466784e84b1e2b",
     "text": "Fönstret som report.actsPerSubject räknas i, i sekunder. Ett fast fönster, som varje hastighetsgräns här."
+  },
+  "report.burstActsPerSubject|label": {
+    "en": "9a00a2a35540c1d8",
+    "text": "Rapportkörningar och nedladdningar per person i en skur"
+  },
+  "report.burstActsPerSubject|description": {
+    "en": "68b401a7357ac3d5",
+    "text": "Hur många kostsamma åtgärder en anropare av Reports API får göra i ett fönster på report.burstWindowS, utöver report.actsPerSubject: gränsen för hur snabbt, där den andra är gränsen för hur många. Därutöver avvisas en sådan åtgärd med 429 och Retry-After under de sekunder som återstår. Den gäller bara medan report.actsPerSubject är på. 0 betyder ingen skurgräns, standardvärdet i utveckling. Produktläget har 10 som standard."
+  },
+  "report.burstWindowS|label": {
+    "en": "4a0d8bf9960af13e",
+    "text": "Skurfönster för rapporter (sekunder)"
+  },
+  "report.burstWindowS|description": {
+    "en": "a2c810d0b543ac0b",
+    "text": "Fönstret som report.burstActsPerSubject räknas i, i sekunder. Ett fast fönster, som varje hastighetsgräns här. Ett värde längre än report.actWindowS räknas som det fönstret."
+  },
+  "report.artifactsPerPerson|label": {
+    "en": "1f6a70c2f58c8087",
+    "text": "Sparade rapportresultat per person"
+  },
+  "report.artifactsPerPerson|description": {
+    "en": "79782cf36c67fda6",
+    "text": "Hur många färdiga rapportresultat en person får inneha samtidigt. Därutöver nekas ett nytt jobb (STS-REPORT-0063, HTTP 429) tills ett resultat går ut (report.artifactRetentionS)."
+  },
+  "report.artifactBytesPerPerson|label": {
+    "en": "3e01a3a2dd8c27b5",
+    "text": "Byte i sparade rapportresultat per person"
+  },
+  "report.artifactBytesPerPerson|description": {
+    "en": "17587c49edd53358",
+    "text": "Det högsta antal byte som en persons färdiga rapportresultat får uppta tillsammans. Ett jobb nekas när personen redan innehar så mycket, och ett resultat som skulle överskrida gränsen lagras inte och dess jobb misslyckas (STS-REPORT-0063)."
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",

@@ -186,6 +186,22 @@ function reportControlSet(key: string, value: any): void {
   log.debug("Leaving reportControlSet().");
 }
 
+// The control rows whose keys start with a prefix, for the retention pass
+// that reconciles them (the report holdings, #2373). The map holds one row
+// per person with results and a few of the service's own.
+function reportControlKeys(prefix: string): string[] {
+  log.debug("Entering reportControlKeys().");
+  const out: string[] = [];
+  const wanted = String(prefix || '');
+  Array.from(control.keys()).forEach(function (key: any): void {
+    if (String(key).indexOf(wanted) === 0) {
+      out.push(String(key));
+    }
+  });
+  log.debug("Leaving reportControlKeys(). " + out.length);
+  return out;
+}
+
 function reportControlDelete(key: string): void {
   log.debug("Entering reportControlDelete().");
   control.delete(key);
@@ -340,6 +356,22 @@ async function reportPutArtifactFile(jobId: string,
     throw reportNotSealed();
   }
   const realm = reportRealm();
+  // THE PIECES' ENCRYPTIONS ARE RESERVED FIRST (ASVS 5.0.0 11.3.4): a
+  // process seals under a data key only what it holds plus a small advance,
+  // so a report of more pieces than that would be refused part way. One
+  // reservation for every piece, before the stream starts; a reservation
+  // that cannot be made leaves the seals to refuse (STS-REPORT-0042).
+  if (typeof keystore.reserveEncryptions === 'function') {
+    const count = Math.ceil(Number(file.bytes || 0) /
+                            Staging.ReportStaging.PIECE_BYTES) + 1;
+    try {
+      await keystore.reserveEncryptions(SEALED_LABEL, undefined,
+                                        { realm: realm, count: count });
+    } catch (e) {
+      log.debug("Caught in reportPutArtifactFile(): " +
+                ((e && e.message) || e));
+    }
+  }
   const sealedPieces = async function* (): AsyncGenerator<Buffer> {
     log.debug("Entering sealedPieces().");
     let seq = 0;
@@ -578,6 +610,7 @@ export = {
   controlGet: reportControlGet,
   controlSet: reportControlSet,
   controlDelete: reportControlDelete,
+  controlKeys: reportControlKeys,
   putArtifact: reportPutArtifact,
   putArtifactFile: reportPutArtifactFile,
   openArtifact: reportOpenArtifact,

@@ -531,12 +531,14 @@ class OpenPgpKeys {
   // WHAT A PAGE DRAWS.
   // -------------------------------------------------------------------------
   /**
-   * A person's state, as the portal and the console draw it.
+   * A person's state, as the portal and the console draw it. Asynchronous
+   * since ASVS 5.0.0 11.3.5: `key.aead` is read off the stored key itself
+   * (`aeadOf()`), which openpgp.js reads only asynchronously.
    *
    * @param username - the person
    * @returns the view, or a coded refusal for nobody
    */
-  view(username: string): Json {
+  async view(username: string): Promise<Json> {
     const { log, realms: r } = this.deps;
     log.debug("Entering OpenPgpKeys.view().");
     const p = this.person(username);
@@ -572,7 +574,12 @@ class OpenPgpKeys {
         expiresAt: String(info.expiresAt || ''),
         registeredAt: String(info.registeredAt || ''),
         registeredVia: String(info.via || ''),
-        armored: p.key
+        armored: p.key,
+        // WHETHER MAIL ENCRYPTED TO IT IS AEAD-PROTECTED (ASVS 5.0.0
+        // 11.3.5): filled below, from the key, never from `info` — a key
+        // registered before the member existed answers as truly as a new
+        // one, and nothing stored can disagree with what mail gets.
+        aead: false
       } : null,
       // THE CLASSICAL KEY KEPT BESIDE THIS ONE (#2009 P2), until when.
       classicalKept: this.classicalKept(p),
@@ -598,14 +605,89 @@ class OpenPgpKeys {
                           OpenPgpKeys.keyNames(info, p.mail)),
         smimeUsable: !!(smime && smime.ok),
         smimeCertificate: smime && smime.ok
-          ? { subject: String(smime.subject), serial: String(smime.serial) }
+          ? { subject: String(smime.subject), serial: String(smime.serial),
+              pem: OpenPgpKeys.certificatePem(smime.der) }
           : null,
         smimeProblem: smime && !smime.ok ? String(smime.error) : ''
       },
       realm: r.currentId()
     };
+    if (out.key) {
+      out.key.aead = await this.aeadOf(p.key);
+    }
     log.debug("Leaving OpenPgpKeys.view().");
     return out;
+  }
+
+  /**
+   * WHETHER MAIL ENCRYPTED TO A STORED KEY IS AEAD-PROTECTED (ASVS 5.0.0
+   * 11.3.5; rcbj: keep the encryption as it is, and show it). The answer is
+   * `crypto.js`'s `openpgpWritesAead()`, asked the way `openpgpEncrypt()`
+   * chooses its path: a classical key gets a v2 SEIPD only when its primary
+   * self-signature advertises SEIPD version 2 (RFC 9580), otherwise a v1
+   * SEIPD (CFB with the modification detection code), which is what
+   * openpgp.js writes and stays; an RFC 9980 key always gets a v2 SEIPD.
+   * A key that cannot be read answers false: the page then says the weaker
+   * thing, never the stronger one.
+   *
+   * @param armored - the stored key
+   * @returns whether a message encrypted to it is AEAD-protected
+   */
+  async aeadOf(armored: string): Promise<boolean> {
+    const { log, crypto: c, now } = this.deps;
+    log.debug("Entering OpenPgpKeys.aeadOf().");
+    let out = false;
+    try {
+      out = (await c.openpgpWritesAead(String(armored || ''),
+                                       new Date(now()))) === true;
+    } catch (e) {
+      log.debug("Caught in OpenPgpKeys.aeadOf(): " + ((e && e.message) || e));
+      // A key that no longer reads is drawn as not AEAD-protected; the
+      // mail path reports its own failure when it tries to encrypt.
+      out = false;
+    }
+    log.debug("Leaving OpenPgpKeys.aeadOf(). " + out);
+    return out;
+  }
+
+  /**
+   * The PEM of the S/MIME certificate mail to this person is encrypted to,
+   * or '' when the entry has none that can receive now.
+   *
+   * @param username - the person
+   * @returns the PEM
+   */
+  smimePemOf(username: string): string {
+    const { log } = this.deps;
+    log.debug("Entering OpenPgpKeys.smimePemOf().");
+    const p = this.person(username);
+    const smime = p && p.smime.length
+      ? this.deps.crypto.smimeRecipientCertificate(p.smime,
+                                                   new Date(this.deps.now()))
+      : null;
+    const pem = smime && smime.ok
+      ? OpenPgpKeys.certificatePem(smime.der) : '';
+    log.debug("Leaving OpenPgpKeys.smimePemOf()." + (pem ? '' : ' None.'));
+    return pem;
+  }
+
+  /**
+   * A certificate's DER as PEM.
+   *
+   * @param der - the DER
+   * @returns the PEM, or '' when there is none
+   */
+  static certificatePem(der: Json): string {
+    helpers.log.debug("Entering OpenPgpKeys.certificatePem().");
+    const buf = Buffer.isBuffer(der) ? der
+      : (der ? Buffer.from(der) : Buffer.alloc(0));
+    const lines = buf.length ? (buf.toString('base64').match(/.{1,64}/g) ||
+                                []) : [];
+    const pem = lines.length
+      ? '-----BEGIN CERTIFICATE-----\n' + lines.join('\n') +
+        '\n-----END CERTIFICATE-----\n' : '';
+    helpers.log.debug("Leaving OpenPgpKeys.certificatePem().");
+    return pem;
   }
 
   /**
@@ -2209,6 +2291,7 @@ export = {
   issueSmimeKemChallenge: slot.forward('issueSmimeKemChallenge'),
   issueSmimeKemCertificate: slot.forward('issueSmimeKemCertificate'),
   smimeKemChallengeOf: slot.forward('smimeKemChallengeOf'),
+  smimePemOf: slot.forward('smimePemOf'),
   register: slot.forward('register'),
   removeKey: slot.forward('removeKey'),
   setPublication: slot.forward('setPublication'),

@@ -44,7 +44,7 @@ const PINS = {
   xmlDigestMethods: 'accf42b61b00d4c0bac63ec97446db15',
   xmlDigestsRefused: 'f9415e7e4b824267e1a21b891e8f3d8e',
   httpSignatureAlgorithms: 'cffcb869d804ddb12b418af683cfd61b',
-  cmsSignatures: '616b0a451439b34e9c8206f43b9b7c4a',
+  cmsSignatures: '8cdf329128fffbc2a55997cb10a92348',
   dkimAlgorithms: '0824b7f8b92696968882d606083a5c95',
   mlDsaOids: 'b4ad87c0795b89c6e4aa167e160a7f76',
   rawFamilies: '8b386ee676352efa9c9864447424ac04',

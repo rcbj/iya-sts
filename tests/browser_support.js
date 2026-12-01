@@ -477,7 +477,11 @@ async function checkStorage(t) {
   const wrong = starts.filter(function (one) {
     const text = fs.readFileSync(path.join(ROOT, one[0]), 'utf8');
     const start = text.indexOf('async start(): Promise<void> {');
-    const body = text.slice(start, start + 1600);
+    // The window is the start of `start()`, not a fixed length of it: the
+    // two checks come first and return, and what runs between them and the
+    // first listener (the leaving notice, the masked values' Show) grows.
+    // The ORDER is the claim; 4000 characters is room for that prologue.
+    const body = text.slice(start, start + 4000);
     const crypto = body.indexOf('webCryptoMissing(this.env)');
     const storage = body.indexOf('sessionStorageMissing(this.env)');
     const wired = body.indexOf('addEventListener(');

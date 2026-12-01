@@ -76,6 +76,9 @@ function checkReader(t, leaf) {
   });
   t.check(users.indexOf('pqc-test-key@example.com') >= 0,
           '1g. the user id is the appendix\'s address', users.join(','));
+  t.equal(parsed.description.aead, true,
+          '1h. an RFC 9980 key is described as AEAD-protected: mail to it ' +
+          'is a v2 SEIPD, whatever its Features say (ASVS 11.3.5)');
 
   const detached = leaf.verifyDetached(read('a3-signature.asc'),
                                        'Testing\n', parsed.key);
@@ -222,6 +225,11 @@ function checkPolicy(t) {
             '8. the Web Key Directory can still publish an unchecked key ' +
             'that was stored after a real check',
             binary ? String(binary.length) : 'null');
+    return crypto.openpgpWritesAead(read('a3-public.asc').toString('utf8'),
+                                    new Date('2026-06-01T00:00:00Z'));
+  }).then(function (aead) {
+    t.equal(aead, true, '8b. the stored-key question the portal and the ' +
+            'console ask reads an RFC 9980 key as AEAD-protected');
     log.debug("Leaving checkPolicy().");
   });
 }

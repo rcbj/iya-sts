@@ -26,5 +26,17 @@
   "copyFailed": "Échec de la copie",
   "copyFailed.hint": "Ce navigateur n’a pas pu copier le texte. Sélectionnez-le et copiez-le vous-même.",
   "stateRestored": "Vous êtes de nouveau connecté. Les choix de cette page ont été rétablis et rien n’a été envoyé : refaites la modification pour l’envoyer.",
-  "stateOtherPerson": "Une autre personne s’est connectée, les choix de cette page n’ont donc pas été rétablis."
+  "stateOtherPerson": "Une autre personne s’est connectée, les choix de cette page n’ont donc pas été rétablis.",
+  "leaving.title": "Vous quittez ce service",
+  "leaving.text": "Ce lien mène à un site que ce service ne contrôle pas. Vérifiez l’adresse avant de continuer.",
+  "leaving.address": "Adresse",
+  "leaving.newTab": "Il s’ouvre dans un nouvel onglet.",
+  "leaving.continue": "Continuer",
+  "leaving.cancel": "Annuler",
+  "mask.show": "Afficher",
+  "mask.hide": "Masquer",
+  "mask.showLabel": "Afficher la valeur de {name}",
+  "mask.hideLabel": "Masquer la valeur de {name}",
+  "mask.masked": "Masquée. Appuyez sur Afficher pour la voir.",
+  "mask.refused": "La valeur n’a pas pu être affichée : l’affichage n’a pas été enregistré."
 }

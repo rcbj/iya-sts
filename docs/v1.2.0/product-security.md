@@ -41,7 +41,8 @@ Level 2. Turn one on only for the clients that need it.
 | `scep.allowInProduct` | SCEP, which requires RSAES-PKCS1-v1.5 and AES-CBC | Devices that can only enroll over SCEP |
 | `ldap.plainListener` | The plain LDAP listener on 389, where a password can cross in the clear even though the bind is refused | Directory clients that cannot use LDAPS on 636 |
 | `federation.allowAssertionWithoutAudience` | A partner's SAML 1.1 or WS-Federation assertion that names no audience | A partner that cannot send one |
-| `oauth2.allowUndeclaredGrants` | Any grant for a client that lists none | Test stacks |
+| `oauth2.allowUndeclaredGrants` | Any grant and response type for a client that lists none (its response modes stay `code`'s unless `oauth2.emptyResponseModesMeanAny`) | Test stacks |
+| `oauth2.emptyResponseModesMeanAny` | Any response mode for a client that lists none | A client whose list is still being written |
 | `admin.allowDefaultUsername` | A bootstrap administrator named `admin`, `root`, `sa` or `administrator` | Test stacks |
 | `security.fileRoots` | Where a file an administrator names may be read from. Set only in the environment or appconfig file | Add the directory your certificates and tokens are mounted in |
 | `security.allowUnscopedPeople` | Any authenticated person at SCIM and Shared Signals, by a scheme with no scope | Test stacks; use OAuth scopes for real provisioning clients |
@@ -142,6 +143,18 @@ single sign-on consent switches `saml2.ssoConsent`, `saml11.ssoConsent` and
   reading goes on. A program (a `client_credentials` token or a service
   account) is not counted by it, and has its own limit,
   `adminApi.programWritesPerSubject`, which is off unless you set it.
+* **Changes in a burst.** The budgets above could be spent in a few seconds,
+  so a person is also held to human timing (ASVS 5.0.0 2.4.2): 40 changes in
+  ten seconds through `/admin-api` (`adminApi.burstWritesPerSubject`), 20
+  through `/account-api` (`account.burstWritesPerSubject`) and 10 expensive
+  report acts (`report.burstActsPerSubject`), each in its `burstWindowS`.
+  More are answered `429` with `Retry-After` for the seconds left. Both
+  windows count every act, a refused one included, so a client that keeps
+  retrying through a burst refusal also spends its ten-minute budget; that
+  is intended, since what is bounded is attempted work. A burst window set
+  longer than its ten-minute window is counted as that window. A
+  program's writes through `/admin-api` are never held to it, and stay
+  unlimited unless you set `adminApi.programWritesPerSubject`.
 * **Cookie names.** Over TLS, every cookie this service sets is prefixed: `__Host-`,
   or `__Secure-` when it carries a `Domain` (see `authn.cookieDomain`) or a path
   narrower than `/`.
@@ -282,6 +295,27 @@ page's Content Security Policy.
 those pages need and what a person sees when one is missing (ASVS 5.0.0
 3.1.1).
 
+A link on the portal, the front page, the reports application or the
+console that goes to a site outside this service asks first (ASVS 5.0.0
+3.7.3): a dialog shows the whole address, with **Continue** and **Cancel**.
+This service's own addresses, on any of its listeners, do not ask. Every
+outside site asks by default; to let the hosts this service already trusts
+for outbound requests open without the notice, turn on
+`security.leavingNoticeTrustsOutboundHosts`, which uses the
+`security.outboundAllowedHosts` list and writes that list into those pages.
+On the sign-in screen, its steps and the consent screen, the outside links
+that are the page's own ask the same way: a client's privacy policy and
+terms of service (`policy_uri`, `tos_uri`) and the realm logo's link
+(`branding.logoLinkUrl`). There every outside site asks, whatever
+`security.leavingNoticeTrustsOutboundHosts` says, because those pages are
+open to anybody and never carry the trusted-host list. Their other links,
+to a wallet or a federation partner, are a protocol's hand-off and open
+directly.
+A redirect a protocol requires (an authorization response, a SAML or
+WS-Federation binding, a sign-out, a federation partner) is not a link and
+does not ask. A link to another scheme, such as a wallet's
+`openid-credential-offer://`, is left to the browser.
+
 An unexpected failure is answered without its internal error text: at the
 management API, the OAuth and OpenID Connect endpoints (the sign-out page
 included), WS-Trust and the wallet sign-in. The text is in the log, under the
@@ -412,6 +446,25 @@ Malware scanning of uploaded images and risk datasets is optional and off by
 default. When it is on, product mode reaches the scanner over TLS only. See
 [Malware scanning](malware-scanning.md) and [File uploads](file-uploads.md).
 
+## Keys in memory
+
+In product mode, as in development, the service starts with OpenSSL's secure
+heap (`keys.secureHeapBytes`, 64 MiB) and with core dumps off, holds its
+key-encryption key, data keys and decrypted signing keys as `KeyObject`s, holds
+the certificate authority's keys sealed in memory and unseals one only for the
+certificate, CRL or OCSP answer that needs it (kept unsealed for
+`keys.caKeyIdleS`, 60 seconds), and drops a data key unused for
+`keys.dataKeyIdleS`. The
+secure heap is `locked` only when the container's locked-memory limit
+(`RLIMIT_MEMLOCK`) is at least its size; the shipped compose files and
+GCP and Azure deployments set 128 MiB (AWS Fargate cannot, so there it is
+`unlocked`). Check the start log for `STS-KEYS-0252` (the heap is
+`unlocked`: it still keeps keys apart, guard-paged, out of a core dump and
+zeroed on free, but may be swapped; raise the memlock limit),
+`STS-KEYS-0249` (no secure heap) and `STS-KEYS-0251` (core dumps not off), and
+watch for `STS-KEYS-0250` (the secure heap is 80 % used: raise the setting). The key-encryption key stays in memory unless it is in a key
+management service or an HSM. See [Keys in memory](key-management.md#keys-in-memory).
+
 ## Errors and logs
 
 * **An internal error's text stays in the log.** A WS-Trust fault, the JWKS
@@ -460,6 +513,24 @@ at `/usr/src/sts/os-packages.txt`. It holds no source control metadata. The
 remote PEP's image holds a CycloneDX inventory of its Rust crates, the OpenSSL
 built into it included, at `/usr/src/pep/sbom.cdx.json`.
 
+## Memory encryption
+
+The service decrypts its keys and data in its own memory, and nothing in its
+code can encrypt that memory. Encrypted memory is a property of the hardware
+the container runs on, so choose it when you deploy:
+
+* **On a public cloud**, run the nodes on confidential-computing instances:
+  AMD SEV-SNP instances on AWS EC2, Confidential VMs (AMD SEV-SNP or Intel TDX)
+  on Google Cloud, or confidential VMs (AMD SEV-SNP or Intel TDX) on Azure.
+  Memory is encrypted with a key the host cannot read, and nothing in the image
+  or its settings changes.
+* **In your own data center**, use servers whose processors encrypt memory, and
+  turn it on in the firmware: AMD SME or Intel TME for all of memory, or AMD
+  SEV-SNP or Intel TDX to isolate each virtual machine from its host.
+
+A [hardware security module](key-management.md) keeps the key-encryption key
+out of the process's memory altogether. It is off by default.
+
 ## Database
 
 Product mode does not start with a well-known database password (`sts`,
@@ -472,6 +543,11 @@ key-encryption key from a secret store or a key management service. A password
 written into the connection string, the `file` provider, or a key-encryption key
 in a file stops the service unless `secrets.allowLocalSecrets` is on. The compose
 stack uses OpenBao for both. See [Key management](key-management.md).
+
+The service authenticates to the database with a password by default. Where
+your database team can issue and trust one, authenticate it with a client
+certificate instead, or as well: see
+[A client certificate for the database](persistence.md#a-client-certificate-for-the-database).
 
 ## Related
 

@@ -291,6 +291,22 @@
     "en": "738a3bd11ca86499",
     "text": "La ventana en la que se cuenta account.writesPerSubject, en segundos. Una ventana fija, como todo límite de frecuencia aquí."
   },
+  "account.burstWritesPerSubject|label": {
+    "en": "cceee16825f478bd",
+    "text": "Cambios de cuenta por persona en una ráfaga"
+  },
+  "account.burstWritesPerSubject|description": {
+    "en": "8d9c0d54a690e3c7",
+    "text": "Cuántos cambios puede hacer una persona con sesión iniciada en su propia cuenta a través de /account-api en una ventana de account.burstWindowS, además de account.writesPerSubject: el límite de lo rápido, donde aquel es el límite de cuántos. Por encima, un cambio se rechaza con 429 y Retry-After durante los segundos que quedan. Solo se aplica mientras account.writesPerSubject está activado. 0 significa sin límite de ráfaga, el valor predeterminado en desarrollo. El modo producto usa 20 de forma predeterminada."
+  },
+  "account.burstWindowS|label": {
+    "en": "9679f9a3ac3d036c",
+    "text": "Ventana de ráfaga de cambios de cuenta (segundos)"
+  },
+  "account.burstWindowS|description": {
+    "en": "bf2f00b6b8959008",
+    "text": "La ventana en la que se cuenta account.burstWritesPerSubject, en segundos. Una ventana fija, como todo límite de frecuencia aquí. Un valor más largo que account.writeWindowS se cuenta como esa ventana."
+  },
   "persistence.allowDefaultDatabasePassword|label": {
     "en": "24634837693652d6",
     "text": "Permitir una contraseña predeterminada de la base de datos en modo producto"
@@ -355,6 +371,22 @@
     "en": "f1d0447a0b56f74e",
     "text": "Si se define, una solicitud saliente en la que pueda influir un socio, cliente o llamante solo puede llegar a estos hosts. Separados por comas: un nombre exacto, o un punto inicial para todo un dominio, como .example.com. Vacío, el valor predeterminado, permite cualquier host público. Las direcciones internas se rechazan siempre en modo producto."
   },
+  "security.leavingNoticeTrustsOutboundHosts|label": {
+    "en": "0edf443619ca0920",
+    "text": "Omitir el aviso de salida para los hosts a los que este servicio puede conectarse"
+  },
+  "security.leavingNoticeTrustsOutboundHosts|description": {
+    "en": "7d20bbdadf87a668",
+    "text": "Un enlace del portal, la página de inicio, la aplicación de informes o la consola que lleva a un sitio fuera de este servicio muestra primero adónde lleva, con Continuar y Cancelar. Activado, un enlace a un host nombrado en Hosts a los que este servicio puede conectarse se abre sin el aviso, y esa lista se escribe en esas páginas para que el navegador la lea. Desactivado, el valor predeterminado, todo sitio externo pregunta primero."
+  },
+  "security.maskSensitiveValues|label": {
+    "en": "b348c1e0e4552861",
+    "text": "Enmascarar los valores sensibles en la consola y el portal"
+  },
+  "security.maskSensitiveValues|description": {
+    "en": "3cdccc9f4fd84f21",
+    "text": "Activado, el valor predeterminado, la consola y el portal de usuario muestran un número de teléfono, una fecha o lugar de nacimiento, una dirección particular, pruebas de identidad y cualquier atributo personalizado marcado como enmascarado como puntos con un botón Mostrar que revela ese único valor. El enmascaramiento mantiene un valor fuera de la pantalla; no se lo oculta al navegador, que ya lo tiene. Pulsar Mostrar en un valor de la entrada de otra persona en la consola queda registrado en el registro de auditoría como una solicitud, no como un acceso a los datos. Desactivado, cada valor se muestra tal cual. Las API y las exportaciones devuelven el valor completo en ambos casos."
+  },
   "security.hstsIncludeSubDomains|label": {
     "en": "1ac0e6ab8c38092f",
     "text": "Aplicar HSTS a los subdominios"
@@ -378,6 +410,38 @@
   "security.hstsPreload|description": {
     "en": "ee9334d5a57de03e",
     "text": "Añade preload a Strict-Transport-Security, que solo envía el modo producto, para que el nombre de host pueda enviarse a la lista de precarga de los navegadores en hstspreload.org. La precarga compromete todo el dominio registrable y cada subdominio a usar HTTPS en todos los navegadores, y salir de la lista lleva meses. Solo se envía mientras Aplicar HSTS a los subdominios está activado."
+  },
+  "account.dormantAfterDays|label": {
+    "en": "736a3224376379e5",
+    "text": "Una cuenta está inactiva tras (días sin actividad)"
+  },
+  "account.dormantAfterDays|description": {
+    "en": "35eda736831a72bf",
+    "text": "Directory > Account review lista a una persona que durante este número de días no ha iniciado sesión, canjeado un token de actualización, vuelto a una sesión de inicio de sesión único, continuado una concesión GNAP ni renovado un ticket Kerberos. Una persona a la que este servicio no ha visto activa desde que empezó a registrarlo se cuenta desde su último inicio de sesión multifactor o su creación, y la lista indica cuál. Listar no elimina nada."
+  },
+  "account.disabledReviewAfterDays|label": {
+    "en": "638fcd21cc44399f",
+    "text": "Una cuenta desactivada se revisa tras (días)"
+  },
+  "account.disabledReviewAfterDays|description": {
+    "en": "40deed9aa32dddce",
+    "text": "Directory > Account review lista una cuenta desactivada durante más de este número de días. Una cuenta desactivada antes de que este servicio registrara cuándo se cuenta desde que empezó a hacerlo. Listar no elimina nada."
+  },
+  "account.deleteDormantAfterDays|label": {
+    "en": "0bd005d4f1e2c17a",
+    "text": "Eliminar una cuenta listada tras (días adicionales)"
+  },
+  "account.deleteDormantAfterDays|description": {
+    "en": "cb3b437db109a544",
+    "text": "0, el valor predeterminado, nunca elimina a nadie. Por encima de 0, un trabajo diario elimina una cuenta que ha permanecido en la lista de inactivas o deshabilitadas este número de días más, mediante la misma eliminación que usa un administrador (sus grupos, roles y sesiones se van con ella), nunca una cuenta de servicio, a nadie que aún tenga una sesión o un token, al administrador de arranque ni al último titular de un rol de consola, ni (salvo que account.deleteIncludes los nombre) a un administrador o a una persona aprovisionada por SCIM o por un socio, y audita cada una. No se cuenta el tiempo anterior a que este servicio registrara la actividad."
+  },
+  "account.deleteIncludes|label": {
+    "en": "caaea1ab97b5a78b",
+    "text": "El trabajo de eliminación también puede eliminar"
+  },
+  "account.deleteIncludes|description": {
+    "en": "3a7e6069f94ecfd2",
+    "text": "Vacío, el valor predeterminado: el trabajo de eliminación nunca elimina a un administrador de la consola (miembro del grupo de un rol de consola), a una persona aprovisionada por un cliente SCIM ni a una persona aprovisionada por un socio de federación; siguen en la lista. Nombre administrators, scim o federated, separados por comas, para que también los elimine. Nunca se elimina a nadie que tenga una sesión de inicio de sesión único o un token, ni ninguna cuenta de servicio."
   },
   "cspReports.forwardUrl|label": {
     "en": "74e7e76b0277e92e",
@@ -1815,6 +1879,34 @@
     "en": "3720ea42acafeead",
     "text": "Con `keys.plaintextRetention: timed`, cuánto tiempo puede estar sin usarse una clave de firma descifrada antes de descartarse. El reloj se reinicia con cada uso, así que un dominio con actividad conserva su clave y uno inactivo la suelta. Cero se comporta como `per-use`. Con cualquier otra palabra de retención no significa nada, y la consola lo indica."
   },
+  "keys.dataKeyIdleS|label": {
+    "en": "d778449f269bdbee",
+    "text": "Clave de cifrado de datos sin usar descartada de la memoria tras (segundos)"
+  },
+  "keys.dataKeyIdleS|description": {
+    "en": "85c264bc53ee05a3",
+    "text": "Cuánto tiempo puede quedar sin usar una clave de cifrado de datos en un proceso antes de descartarse de la memoria de ese proceso; se desenvuelve de nuevo bajo la clave de cifrado de claves en su siguiente uso. Una clave en uso constante nunca se descarta. Solo se descarta una clave que este proceso puede desenvolver de nuevo sin una llamada de red: una envuelta por un servicio de gestión de claves o un HSM se conserva. Cero conserva cada clave de datos durante toda la vida del proceso. La clave de cifrado de claves nunca se descarta."
+  },
+  "keys.caKeyIdleS|label": {
+    "en": "77a2205176156822",
+    "text": "Clave de la autoridad de certificación desellada conservada durante (segundos)"
+  },
+  "keys.caKeyIdleS|description": {
+    "en": "aaf4d3ade032c66e",
+    "text": "Las claves privadas de la autoridad de certificación (la raíz, cada CA intermedia y cada CA emisora) se mantienen selladas en la memoria de cada proceso, bajo una clave generada al azar para ese proceso, y se desellan para el certificado, la CRL o la respuesta OCSP que la necesita. Una clave desellada se conserva este tiempo después de su último uso, de modo que un respondedor que atiende muchas solicitudes la desella una sola vez, y después se vuelve a sellar (sus bytes puestos a cero). Cero desella la clave para cada firma. Una clave en un HSM nunca está en memoria."
+  },
+  "keys.secureHeapBytes|label": {
+    "en": "f3735d2f21ba8443",
+    "text": "Montón seguro de OpenSSL (bytes)"
+  },
+  "keys.secureHeapBytes|description": {
+    "en": "cf9da9c00370523d",
+    "text": "El tamaño de la zona en la que OpenSSL guarda las claves privadas que analiza (--secure-heap de node): con páginas de guarda, excluida de un volcado de memoria, puesta a cero al liberarse y bloqueada en memoria donde RLIMIT_MEMLOCK lo permite. Se redondea a la baja a una potencia de dos. Cuando está llena, una clave privada no se analiza, así que dimensiónela para todas las claves que cada hilo tiene a la vez; se registra un aviso al 80 %. Las páginas nunca tocadas no cuestan nada. Cero lo desactiva. Un --secure-heap en la línea de órdenes o en NODE_OPTIONS se respeta. Se lee antes de abrir el almacén."
+  },
+  "keys.secureHeapBytes|restartReason": {
+    "en": "37fda7233174fa4f",
+    "text": "node toma --secure-heap al iniciarse un proceso: el proceso frontal se reinicia con él antes de cargar nada, y cada hilo trabajador de peticiones lo comparte"
+  },
   "keys.signerModel|label": {
     "en": "17137ba3db73fa6c",
     "text": "Modelo de firmantes"
@@ -2010,6 +2102,14 @@
   "keys.kekProvider|restartReason": {
     "en": "0956d2f97d1df86a",
     "text": "la clave de cifrado de claves se lee una sola vez, al arrancar, antes de descifrar las claves de firma"
+  },
+  "keys.kekMaxAgeDays|label": {
+    "en": "70e28f648e70a379",
+    "text": "Rotar una clave de cifrado de claves de un servicio de gestión de claves después de (días)"
+  },
+  "keys.kekMaxAgeDays|description": {
+    "en": "ae0970ce6e395d8d",
+    "text": "Cuánto tiempo puede estar en uso la clave de cifrado de claves actual antes de que el trabajo diario keys.kek-age la rote (365 de forma predeterminada). 0 le deja esa rotación: el trabajo keys.kek-rotate-now, o una clave nueva en keys.kek* y la antigua en keys.previousKek*. Por encima de 0, una clave de un servicio de gestión de claves que expone rotate se rota una vez que este proceso la ha visto durante ese número de días. Una clave leída en el proceso, y una clave PKCS#11, no se rotan; el trabajo registra STS-KEYS-0219 y deja la clave. La primera vez que se ve una clave arranca el reloj, y una rotación correcta lo arranca de nuevo."
   },
   "secrets.allowLocalSecrets|label": {
     "en": "b746acd0225ed6a2",
@@ -2410,6 +2510,22 @@
   "keys.dataKeyActivationLeadSeconds|description": {
     "en": "d27fba1d0f0e1c96",
     "text": "Cuánto tiempo se publica una clave de cifrado de datos rotada antes de sellar valores con ella, para que cada proceso y cada nodo la tenga antes de que se lea nada sellado con ella. Redúzcalo solo donde el registro de cambios del almacén llegue más rápido a cada proceso."
+  },
+  "keys.dataKeyMaxEncryptions|label": {
+    "en": "2f91dab18ffaac76",
+    "text": "Máximo de cifrados bajo una clave de cifrado de datos AES-GCM"
+  },
+  "keys.dataKeyMaxEncryptions|description": {
+    "en": "74ad57cc793b8211",
+    "text": "Cuántos valores puede sellar una clave de cifrado de datos AES-GCM. Los IV aleatorios de 96 bits son seguros para como mucho 2^32 cifrados bajo una clave (NIST SP 800-38D, sección 8.3), por lo que el valor predeterminado es la mitad, 2^31, y este ajuste no puede superar 2^32 menos 2^24, el margen para los pocos valores que un proceso puede sellar mientras su siguiente reserva está en camino. Cada proceso cuenta a partir de bloques de cifrados que reserva en el almacén, así que el recuento es válido entre procesos y nodos. Se pide una rotación en cuanto se han reservado tres cuartas partes del límite, y pasado el límite un sellado se rechaza (STS-KEYS-0245) en lugar de hacerse. No hay valor ilimitado. Si se reduce por debajo de lo que una clave ya ha sellado, se rechaza todo sellado con esa clave hasta que su sucesora se active, keys.dataKeyActivationLeadSeconds después (300 segundos por defecto). Las claves AES-SIV no tienen límite aquí: SIV es resistente al mal uso."
+  },
+  "keys.dataKeyEncryptionBlock|label": {
+    "en": "0d8d43c5171db28d",
+    "text": "Cifrados que un proceso reserva cada vez"
+  },
+  "keys.dataKeyEncryptionBlock|description": {
+    "en": "bf38349e62256a79",
+    "text": "Cuántos cifrados bajo una clave de cifrado de datos reserva un proceso en el almacén de una vez, contra keys.dataKeyMaxEncryptions. Un bloque mayor supone menos escrituras de la fila de la clave de datos; lo que un proceso reservó y no usó se cuenta como usado. Nunca se reserva de una vez más de una sexagésima cuarta parte del límite."
   },
   "keys.dataKeyRetireAfterDays|label": {
     "en": "06889c14ac9aa128",
@@ -2886,6 +3002,14 @@
   "oauth2.delegatedPermissionsEnforced|description": {
     "en": "42aec2a5fc3b3ef7",
     "text": "RECHAZAR una solicitud de autorización o de token que pide un permiso que no se ha concedido al cliente, EN MODO DE DESARROLLO — el modo producto siempre la rechaza, diga lo que diga esto. Un permiso se define en una aplicación de recurso — un URI base y un nombre, unidos en `https://example.com/write` — y se concede a una aplicación cliente en su propia entrada; /admin/delegation es el registro y define ambos. Con esto DESACTIVADO (el valor predeterminado) en desarrollo, un permiso no concedido se sigue respetando: el token se dirige al URI base y lleva el nombre del permiso en su claim de ámbito exactamente como lo haría uno concedido, la solicitud se registra como no concedida y la consola la marca. Con esto ACTIVADO la misma solicitud se rechaza con `invalid_scope` en el endpoint de AUTORIZACIÓN — donde aún se puede avisar al cliente — y en el endpoint de token para las concesiones que nunca llegan a él. Un ámbito que no nombra ningún permiso definido no se ve afectado en ningún modo: es un ámbito corriente, concedido como todo lo demás aquí. NO vuelve a evaluar una concesión ya emitida, así que una actualización de un código obtenido antes de activar el ajuste sigue funcionando. No se pregunta en client_credentials (#551): sin una persona detrás del token, una concesión delegada no cuenta, y decide un rol que tenga el cliente, en todos los modos."
+  },
+  "oauth2.revokeOnAuthorizationChange|label": {
+    "en": "4cbf4ee378c18c80",
+    "text": "Revocar los tokens cuando se retira una autorización"
+  },
+  "oauth2.revokeOnAuthorizationChange|description": {
+    "en": "2464d72d6a359cfa",
+    "text": "Si retirar una autorización revoca de inmediato los tokens OAuth pendientes que la llevan: un rol eliminado, una persona o un grupo quitados de un rol, una persona que sale de un grupo, un permiso quitado de un rol, un cliente que ya no confiere un rol, una aplicación quitada de un rol, un permiso delegado revocado a un cliente, un permiso eliminado de su recurso o un ámbito permitido eliminado que la política de ámbitos ahora rechaza. Los tokens de acceso y de actualización afectados se encuentran mediante el índice del registro de tokens (la persona, el cliente), nunca recorriéndolo, y se revocan como /oauth2/revoke revoca uno, de modo que la introspección responde inactivo, la actualización se rechaza y /admin-api, /account-api, /report-api y UserInfo los rechazan; cada cambio se audita con su recuento (oauth2.authorization-change-revoked). Un token de acceso JWT que un tercero valida solo por su firma no se alcanza, y el token-claims-change de CAEP se envía como antes. **`auto` está activado en modo producto y desactivado en desarrollo** (mode.revokesTokensOnAuthorizationChange()); `on` y `off` lo imponen en cualquier modo."
   },
   "oauth2.tokenExchangeAudience|label": {
     "en": "c46816bd0124e69f",
@@ -3380,8 +3504,16 @@
     "text": "Permitir cualquier concesión a un cliente sin lista"
   },
   "oauth2.allowUndeclaredGrants|description": {
-    "en": "dad6e01199413088",
-    "text": "Solo en modo producto. Desactivado, el valor predeterminado, un cliente que no declara tipos de concesión solo puede usar authorization_code y refresh_token, y uno que no declara tipos de respuesta (ni la concesión implícita) solo puede usar response_type=code. Activado, puede usar cualquier concesión y tipo de respuesta que ofrezca este servicio. ADVERTENCIA: el requisito 10.4.4 de ASVS 5.0.0 limita un cliente a las concesiones que necesita, así que déjelo desactivado fuera de un entorno de pruebas."
+    "en": "715ff26db82a599d",
+    "text": "Solo en modo producto. Desactivado, el valor predeterminado, un cliente que no declara tipos de concesión solo puede usar authorization_code y refresh_token, y uno que no declara tipos de respuesta (ni la concesión implícita) solo puede usar response_type=code. Activado, puede usar cualquier concesión que ofrezca este servicio y pedir cualquier tipo de respuesta; aun así solo se le responde en los modos de respuesta que necesitan sus tipos de respuesta declarados (los de code si no declara ninguno), de modo que una respuesta implícita o híbrida se rechaza salvo que oauth2.emptyResponseModesMeanAny también esté activado. ADVERTENCIA: el requisito 10.4.4 de ASVS 5.0.0 limita un cliente a las concesiones que necesita, así que déjelo desactivado fuera de un entorno de pruebas."
+  },
+  "oauth2.emptyResponseModesMeanAny|label": {
+    "en": "61c1231b927d258b",
+    "text": "Permitir que un cliente sin lista de modos de respuesta use cualquier modo"
+  },
+  "oauth2.emptyResponseModesMeanAny|description": {
+    "en": "c2ea7fc47c4d3079",
+    "text": "Solo en modo de producción. Desactivado, el valor predeterminado, un cliente cuyo oauthResponseMode no enumera nada queda limitado en el endpoint de autorización a los modos de respuesta que necesitan sus tipos de respuesta (code si no declara ninguno), derivados cuando lo solicita; nada de lo almacenado cambia. Activado, puede usar cualquier modo de respuesta que ofrezca este servicio, como antes de 1.2.0. ADVERTENCIA: el requisito 10.4.12 de ASVS 5.0.0 limita un cliente a los modos de respuesta que necesita, así que actívelo solo mientras se escribe la lista de un cliente."
   },
   "oauth2.signedMetadataAlgorithm|label": {
     "en": "71fb31f9a62ec657",
@@ -3799,6 +3931,14 @@
     "en": "de625836b2a5c41f",
     "text": "Si una PERSONA recibe una credencial para la superficie de administración — un token para la consola de administración, o uno con un alcance admin:* para /admin-api — solo desde un dispositivo registrado conforme propio (o de una aplicación), además atestiguado donde devices.compliantDeviceAttested lo exige (STS-DEVICE-0054). **`auto` está activado en modo producto y desactivado en desarrollo**; `on` y `off` lo fuerzan. Se pregunta en el endpoint de tokens, en cada concesión y cada renovación. A los programas (credenciales de cliente, cuentas de servicio) nunca se les pregunta. SIN BLOQUEO: el requisito se ACTIVA en un dominio la primera vez que un administrador de la consola recibe una credencial así desde un dispositivo conforme; hasta entonces se admite a todo administrador como antes, y una vez activado sigue activado. Registre un dispositivo en la página Dispositivos del portal de usuario, haga que lo marquen como conforme en Directorio > Dispositivos o su gestión de dispositivos, e inicie sesión con la llave de acceso o el certificado que contiene. Por dominio, como todo ajuste."
   },
+  "devices.adminRequirementArmAfterDays|label": {
+    "en": "dd76fa3c24314f95",
+    "text": "Activar el requisito de dispositivo de los administradores tras (días)"
+  },
+  "devices.adminRequirementArmAfterDays|description": {
+    "en": "39b40e774c0fff37",
+    "text": "0 (EL VALOR PREDETERMINADO) ES DESACTIVADO: el requisito de dispositivo conforme para los administradores (devices.requireCompliantDeviceForAdmin) se activa solo cuando un administrador de la consola inicia sesión por primera vez desde un dispositivo conforme, así que un dominio donde nadie lo hace nunca lo aplica. Por encima de 0, mientras el requisito está en vigor y aún no activado, el primer administrador de la consola admitido inicia una ventana de tantos días, y cuando se cierra el requisito se activa, haya o no alguien demostrado un dispositivo conforme; Directorio > Dispositivos muestra el tiempo restante. Registre y marque primero un dispositivo conforme para cada administrador: la vía de vuelta para un dominio bloqueado es la credencial de gestión del despliegue (un programa, al que la regla nunca pregunta) a través de /admin-api, que marca un dispositivo como conforme o pone devices.requireCompliantDeviceForAdmin en off. Si vuelve a 0 antes de que se cierre la ventana, nada se activa; una vez activado, sigue activado. Por dominio, como todo ajuste."
+  },
   "devices.compliantDeviceAttested|label": {
     "en": "90baceaf602a2650",
     "text": "Un dispositivo conforme también debe estar atestado"
@@ -4135,6 +4275,14 @@
     "en": "6381e314e34a5240",
     "text": "ACTIVADO, el predeterminado: un inicio de sesión con billetera usando una credencial emitida por este dominio registra una verificación electronic_record de los claims divulgados con los que coincide la entrada de la persona, y un inicio de sesión con certificado de cliente una verificación electronic_signature de los del sujeto, cada una reemplazando a la anterior, bajo el primero de oauth2.idaTrustFrameworks. DESACTIVADO, solo lo que registra un administrador se publica como verified_claims."
   },
+  "oauth2.idaEvidenceRetentionDays|label": {
+    "en": "cbbaf32020b58297",
+    "text": "Conservar las pruebas de verificación de identidad durante (días)"
+  },
+  "oauth2.idaEvidenceRetentionDays|description": {
+    "en": "b9bb6f680ffd7aa3",
+    "text": "Cuánto tiempo se conservan las pruebas de la verificación de identidad de una persona tras la hora de la verificación: los datos del documento, registro, avalista o firma, incluidos los números de documento y de serie. Después una tarea diaria las elimina, conservando el marco de confianza, el nivel de garantía, la hora, el proceso y los claims verificados, de modo que lo que recibe una parte de confianza no cambia, y audita a cada persona. 0 conserva las pruebas tanto como el registro."
+  },
   "pki.crlLifetimeMinutes|label": {
     "en": "d97fab4aaf495d26",
     "text": "Cuánto tiempo se declara vigente una CRL"
@@ -4359,6 +4507,14 @@
     "en": "6c9a0f3c0a948b49",
     "text": "Con cuánta antelación a la caducidad de una CA intermedia o emisora la renueva pki.ca-renew, como máximo la mitad de su vida útil. Una CA no puede sobrevivir a su CA padre, así que una cuya CA padre caduca antes espera la renovación de esta."
   },
+  "pki.caKeysInHsm|label": {
+    "en": "8c1cc0ae40564df8",
+    "text": "Generar las claves de las CA en el HSM"
+  },
+  "pki.caKeysInHsm|description": {
+    "en": "11d8e3956e8375bb",
+    "text": "Dónde se genera una clave NUEVA de autoridad de certificación: la raíz, cada intermedia y cada CA emisora, las claves que también firman las CRL y las respuestas OCSP de este servicio. **`auto` las genera en el HSM cuando hay uno configurado** (keys.signingKeyToken nombra un token que este proceso abrió y el almacén de claves persiste, como en el modo producto) y en software en otro caso; `on` exige el HSM y se niega a construir una CA sin él (STS-PKI-0313); `off` las mantiene en software. En el HSM una clave de CA es sensible, no se puede extraer, solo puede firmar y firma fuera del bucle de eventos. Una clave de CA poscuántica o híbrida, y una clave que el módulo no puede generar, se queda en software (STS-PKI-0314). Una clave de CA ya existente NO se mueve cuando esto cambia: genérele una clave nueva en el HSM en /admin/pki (POST /admin-api/pki/rekey-ca-into-hsm). Cada proceso y cada nodo del clúster necesita el mismo token. No afecta a las claves de firma de tokens, TLS, Kerberos ni de datos (keys.signingKeyStore es el ajuste de las claves de firma de tokens)."
+  },
   "pki.maxStoredObjects|label": {
     "en": "acb13f6d8764a59e",
     "text": "Certificados y claves que guarda el almacén del banco de trabajo, por dominio"
@@ -4388,32 +4544,40 @@
     "text": "Certificados de cliente TLS por persona"
   },
   "pki.personTlsClientCertificateMax|description": {
-    "en": "7fd3b5724d944994",
-    "text": "Cuántos certificados de cliente TLS aún válidos puede emitirse una persona en el portal de usuario — uno por navegador o dispositivo. Un certificado revocado o caducado no cuenta. Por encima, el portal rechaza (STS-PKI-0170) en lugar de revocar un certificado anterior que alguien puede seguir usando. La emisión también está sujeta a pki.personSelfService y a los dos límites de frecuencia de autoservicio de arriba."
+    "en": "7176310ac2ba891e",
+    "text": "Cuántos certificados de cliente TLS no vencidos puede tener una persona desde el portal de usuario: uno por navegador o dispositivo. Un certificado revocado cuenta hasta que vence, así que revocar uno no deja sitio para otro; una persona que ya tiene más los conserva. Por encima de este número, el portal lo rechaza (STS-PKI-0170). Emitir uno también está sujeto a pki.personSelfService y a los dos límites de frecuencia de autoservicio anteriores."
+  },
+  "pki.personSshCertificateMax|label": {
+    "en": "965110ab182911dd",
+    "text": "Certificados de usuario SSH que una persona puede tener"
+  },
+  "pki.personSshCertificateMax|description": {
+    "en": "6563db4f548d86d0",
+    "text": "Cuántos certificados de usuario SSH no vencidos puede tener una persona, tanto si los emitió en el portal de usuario como si lo hizo un administrador. Un certificado revocado cuenta hasta que vence, porque se conserva hasta entonces; una emisión que también genera un certificado ML-DSA cuenta como dos. Por encima de este número, la emisión se rechaza (STS-SSHCA-0012, HTTP 429) hasta que venza uno."
   },
   "pki.personSigningKeyMax|label": {
     "en": "c0e7cbdfb8a79e59",
     "text": "Pares de claves de firma que una persona puede tener por perfil"
   },
   "pki.personSigningKeyMax|description": {
-    "en": "1d80e5c622370c1b",
-    "text": "Cuántos pares de claves de firma de aserciones todavía válidos puede tener una persona para CADA perfil —RFC 7523 (JWT) y RFC 7522 (SAML 2.0) se cuentan por separado—, ya se hayan emitido en el portal de usuario, los haya emitido un administrador o se hayan subido. Un par de claves revocado o caducado no cuenta. Al superarlo, el portal sustituye su botón Generar por una nota y todas las puertas lo rechazan (STS-PKI-0223) en lugar de revocar un par de claves anterior que alguien todavía puede estar usando."
+    "en": "755b3cf1412e2d5a",
+    "text": "Cuántos pares de claves de firma de aserciones no vencidos puede tener una persona para CADA perfil (RFC 7523 (JWT) y RFC 7522 (SAML 2.0) se cuentan por separado), tanto si se emitieron en el portal de usuario como si los emitió un administrador o se cargaron. Un par de claves revocado cuenta hasta que vence, salvo el revocado en el mismo acto que emite su sustituto (la clave de un PEP remoto rotada con revokePrevious), que deja de contar de inmediato; uno revocado por sí solo y sustituido después sigue contando. Por encima de este número, el portal sustituye su botón Generar por una nota y todas las puertas lo rechazan (STS-PKI-0223)."
   },
   "pki.applicationTlsClientCertificateMax|label": {
     "en": "e59c9133f8c60a2e",
     "text": "Certificados de cliente TLS por aplicación"
   },
   "pki.applicationTlsClientCertificateMax|description": {
-    "en": "286a6641dd93e940",
-    "text": "Cuántos certificados de cliente TLS aún válidos puede emitir un administrador a una aplicación desde su sección Credenciales en /admin/applications o con POST /admin-api/applications/issue-tls-client-certificate — uno por instancia, o dos mientras se rota un certificado. Un certificado revocado o caducado no cuenta. Por encima, la emisión se rechaza (STS-PKI-0180) en lugar de revocar un certificado que una instancia en ejecución puede seguir presentando."
+    "en": "d60cf66d5bd72403",
+    "text": "Cuántos certificados de cliente TLS no vencidos puede emitir un administrador para una aplicación desde su sección Credentials en /admin/applications o POST /admin-api/applications/issue-tls-client-certificate: uno por instancia, o dos mientras se rota un certificado. Un certificado revocado cuenta hasta que vence. Por encima de este número, la emisión se rechaza (STS-PKI-0180)."
   },
   "pki.messageSigningCertificateMax|label": {
     "en": "2078d7e204e3c515",
     "text": "Certificados de firma de mensajes que puede tener un titular"
   },
   "pki.messageSigningCertificateMax|description": {
-    "en": "678ad23609f721b2",
-    "text": "Cuántos certificados de firma de mensajes aún válidos (con los que un solicitante WS-Trust firma su solicitud) puede emitir un administrador para una persona o una aplicación, desde /admin/users, /admin/applications o /admin-api. Un certificado revocado o caducado no cuenta. Por encima, la emisión se rechaza (STS-PKI-0220) en lugar de revocar un certificado con el que alguien quizá siga firmando."
+    "en": "3ace2d5f62e73554",
+    "text": "Cuántos certificados de firma de mensajes no vencidos (con los que un solicitante WS-Trust firma su solicitud) puede emitir un administrador para una persona o una aplicación, desde /admin/users, /admin/applications o /admin-api. Un certificado revocado cuenta hasta que vence. Por encima de este número, la emisión se rechaza (STS-PKI-0220)."
   },
   "pki.pinnedSigners|label": {
     "en": "61f6416af5f10e1b",
@@ -5128,8 +5292,8 @@
     "text": "Máximo de id de tokens revocados conservados por dominio"
   },
   "oauth2.maxRevokedJtis|description": {
-    "en": "29a796836e31f79b",
-    "text": "El máximo de revocaciones de tokens (por jti) que conserva un dominio de confianza, en cada proceso. Una revocación se descarta de todos modos cuando su token ha caducado (el oauth2.expired-token-purge horario), así que esto acota solo las revocaciones de tokens aún no caducados y de tokens cuya caducidad no se conoce. Al llegar al límite se descarta primero una revocación caducada; solo cuando no hay ninguna se olvida la revocación del token que caduca ANTES — **y ese token vuelve a aceptarse en toda comprobación que solo consulta este registro** (introspección, UserInfo, el grant de actualización), hasta que caduque. Cada pérdida así se registra como STS-OAUTH-0787. Auméntelo en lugar de reducirlo: una revocación ocupa unos cien bytes."
+    "en": "24398e8b4931bb7b",
+    "text": "El número máximo de revocaciones de tokens (por jti) que conserva un dominio de confianza, en cada proceso. Una revocación se descarta de todos modos en cuanto su token ha caducado (la tarea horaria oauth2.expired-token-purge), por lo que esto limita solo las revocaciones de tokens aún no caducados y de tokens cuya caducidad se desconoce. Al llegar al límite se descartan las revocaciones caducadas (como mucho una vez por minuto); **una revocación no caducada nunca se olvida**: si no hay ninguna caducada, el registro crece por encima del límite, lo que se registra como STS-OAUTH-1024, y cada revocación desaparece cuando caduca su token. Auméntelo en lugar de reducirlo: una revocación ocupa unos cien bytes."
   },
   "oauth2.clockSkewS|label": {
     "en": "6f51034832d25890",
@@ -5208,8 +5372,8 @@
     "text": "Tiempo de espera de obtención de request_uri (ms)"
   },
   "oauth2.requestUriTimeoutMs|description": {
-    "en": "531a29aadff6926f",
-    "text": "Cuánto espera el endpoint de autorización a que responda un request_uri registrado (RFC 9101 sección 5.2) antes de rechazar la solicitud con invalid_request_uri. Hay un navegador esperando, por eso es corto; la sección 10.4 pide expresamente un tiempo de espera."
+    "en": "3bde46bf931f3aca",
+    "text": "Cuánto espera el endpoint de autorización a una request_uri registrada (RFC 9101 sección 5.2) antes de rechazar la solicitud con invalid_request_uri. Limita toda la obtención, desde la espera de una conexión y el handshake hasta el último byte de la respuesta, así como cualquier pausa mientras llega la respuesta. Un navegador está esperando, por eso es breve; la sección 10.4 pide expresamente un tiempo de espera."
   },
   "oauth2.requestUriMaxBytes|label": {
     "en": "2f2a526c7179c33b",
@@ -5630,6 +5794,22 @@
   "adminApi.writeWindowS|description": {
     "en": "fac34881657f2e55",
     "text": "La ventana en la que se cuentan adminApi.writesPerSubject y adminApi.programWritesPerSubject, en segundos. Una ventana fija, como toda limitación de tasa aquí."
+  },
+  "adminApi.burstWritesPerSubject|label": {
+    "en": "2ee9cdc4c2a0a1bf",
+    "text": "Cambios por persona en una ráfaga en la API de administración"
+  },
+  "adminApi.burstWritesPerSubject|description": {
+    "en": "c4009616880f21cb",
+    "text": "Cuántos cambios puede hacer un administrador con sesión iniciada a través de /admin-api (incluida la consola de administración) en una ventana de adminApi.burstWindowS, además de adminApi.writesPerSubject: el límite de lo rápido, donde aquel es el límite de cuántos. Por encima, un cambio se rechaza con 429 y Retry-After durante los segundos que quedan. Solo se aplica mientras adminApi.writesPerSubject está activado, y nunca al token de un programa. 0 significa sin límite de ráfaga, el valor predeterminado en desarrollo. El modo producto usa 40 de forma predeterminada."
+  },
+  "adminApi.burstWindowS|label": {
+    "en": "6da5e8ebc1ad2a4a",
+    "text": "Ventana de ráfaga de la API de administración (segundos)"
+  },
+  "adminApi.burstWindowS|description": {
+    "en": "cfb723960118847d",
+    "text": "La ventana en la que se cuenta adminApi.burstWritesPerSubject, en segundos. Una ventana fija, como todo límite de frecuencia aquí. Un valor más largo que adminApi.writeWindowS se cuenta como esa ventana."
   },
   "admin.openWhenEmpty|label": {
     "en": "942c3548bf198f33",
@@ -8228,8 +8408,8 @@
     "text": "Algoritmo de clave del KDC para PKINIT"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "fef17523c8355749",
-    "text": "La clave con la que el KDC firma sus respuestas PKINIT, certificada por la CA emisora de KDC de Kerberos del dominio. Un cambio surte efecto la próxima vez que un proceso crea su certificado de KDC — en su próximo arranque, o un día antes de que caduque el actual. No se ofrece ningún algoritmo poscuántico: ningún cliente PKINIT verifica uno todavía."
+    "en": "53bfebe41d984e57",
+    "text": "La clave con la que el KDC firma sus respuestas PKINIT, certificada por la CA emisora de KDC de Kerberos del dominio. Un cambio surte efecto la próxima vez que un proceso crea su certificado de KDC — en su próximo arranque, o un día antes de que caduque el actual. El valor predeterminado sigue siendo ec-p256: ningún cliente PKINIT disponible verifica todavía una firma ML-DSA, y un intercambio ML-KEM con ese valor predeterminado solo protege la confidencialidad."
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",
@@ -8294,6 +8474,14 @@
   "ldap.maxEntries|description": {
     "en": "e84f5b7fb37b2727",
     "text": "Cuánto puede crecer el directorio. Un techo más que un objetivo: aparecen entradas para cualquiera que se autentique aquí mediante cualquier protocolo. Se cuenta sobre todos los dominios que tiene este proceso; en un worker de solicitudes con ldap.workerDirectory=postgres-lru, sobre las filas del dominio en el almacén."
+  },
+  "ldap.maxCertificatesPerEntry|label": {
+    "en": "8484a8c80a0e9ce0",
+    "text": "Certificados almacenados en una entrada"
+  },
+  "ldap.maxCertificatesPerEntry|description": {
+    "en": "2325dddbc2fbbfc7",
+    "text": "Cuántos valores userCertificate puede tener una entrada, contando las dos grafías de la RFC 4522. El certificado siguiente se rechaza (STS-LDAP-0228) y la entrada no cambia; no se quita nada ya almacenado. Un resumen ya almacenado sigue sin hacer nada. 8 está por encima del uno o dos que tiene una persona o una aplicación ordinaria."
   },
   "ldap.workerDirectory|label": {
     "en": "d0f2a4d1725d58e0",
@@ -9835,6 +10023,38 @@
     "en": "66b5d1a088266f41",
     "text": "Con qué frecuencia cada proceso mantiene al día los archivos subidos que está importando y los informes que está construyendo, y elimina los restos de un proceso que se detuvo (risk.upload-cleanup, report.build-cleanup), y con qué frecuencia el trabajo risk.stalled-imports busca una versión abandonada. Manténgala muy por debajo de risk.importStallMinutes."
   },
+  "risk.uploadsInProgressPerPerson|label": {
+    "en": "7be81233de5016bd",
+    "text": "Cargas de conjuntos de datos en curso por persona"
+  },
+  "risk.uploadsInProgressPerPerson|description": {
+    "en": "06a8fec6514eb0ef",
+    "text": "Cuántas cargas de conjuntos de datos puede tener en curso a la vez un administrador, en el dominio por el que carga, sumando todos los nodos. Una carga está en curso desde que empieza su archivo hasta que termina su importación, termine como termine. Una carga más se rechaza (STS-RISK-0059, HTTP 429) antes de almacenar un solo byte."
+  },
+  "risk.uploadBytesInProgressPerPerson|label": {
+    "en": "a5f77d5eb7ee3b94",
+    "text": "Bytes de cargas en curso por persona"
+  },
+  "risk.uploadBytesInProgressPerPerson|description": {
+    "en": "7f9e6bbdc1bab0c0",
+    "text": "El máximo de bytes que pueden sumar las cargas en curso de un administrador, en todos los nodos juntos. Cada carga cuenta la longitud que declara, o risk.uploadMaxBytes si no declara ninguna. El valor predeterminado equivale a dos cargas del tamaño máximo predeterminado."
+  },
+  "risk.uploadsInProgressPerRealm|label": {
+    "en": "a72cf0345fd35b13",
+    "text": "Cargas de conjuntos de datos en curso por dominio"
+  },
+  "risk.uploadsInProgressPerRealm|description": {
+    "en": "de6ec2195a5acbfd",
+    "text": "Cuántas cargas de conjuntos de datos pueden tener en curso a la vez todas las personas que cargan por un mismo dominio, sumando todos los nodos. Una carga más se rechaza (STS-RISK-0059, HTTP 429) antes de almacenar un solo byte."
+  },
+  "risk.uploadBytesInProgressPerRealm|label": {
+    "en": "c0198fcf7bad60d4",
+    "text": "Bytes de cargas en curso por dominio"
+  },
+  "risk.uploadBytesInProgressPerRealm|description": {
+    "en": "fb07c624620028f9",
+    "text": "El máximo de bytes que pueden sumar las cargas en curso por un mismo dominio, en todos los nodos juntos. Dimensione el directorio de cargas (risk.uploadDirectory) para ello, por cada dominio que cargue."
+  },
   "risk.datasetShrinkLimitPercent|label": {
     "en": "46aea694920bebd6",
     "text": "Mayor reducción aceptada (porcentaje)"
@@ -9850,6 +10070,14 @@
   "risk.supersededRetentionDays|description": {
     "en": "eb3e5a808a213bc0",
     "text": "Cuánto tiempo se conservan las filas de una versión de conjunto de datos reemplazada para poder revertir, antes de que el trabajo risk.retention las elimine; la fila propia de la versión se mantiene como registro. 30 es el límite de la licencia de GeoLite2 — su EULA exige eliminar una base de datos dentro de los 30 días siguientes a una versión más reciente — y ningún proveedor que conozca este servicio pide menos."
+  },
+  "risk.maxVersionsKept|label": {
+    "en": "492c4422c72a86c7",
+    "text": "Versiones de conjunto de datos conservadas"
+  },
+  "risk.maxVersionsKept|description": {
+    "en": "0bca658dbb8594b7",
+    "text": "Cuántas versiones de un conjunto de datos se conservan junto al trabajo diario: la activa, las reemplazadas (la anterior de la reversión) y las listas para activar. La versión reemplazada más antigua se quita primero, luego la lista más antigua, hasta que el recuento queda dentro de este límite. Una carga se sigue aceptando — rechazarla bloquearía la actualización. Las filas en carga, rechazadas y borradas quedan fuera del recuento. 2 conserva la versión activa y aquella a la que vuelve la reversión. 8 cubre una actualización mensual de geolocalización dentro de la ventana de licencia de 30 días y alrededor de una semana de una lista diaria."
   },
   "risk.geoStaleAfterDays|label": {
     "en": "b787142cb5f3f4db",
@@ -9898,6 +10126,14 @@
   "risk.enforceInDevelopment|description": {
     "en": "e713922edb22033f",
     "text": "El modo producto siempre APLICA lo que la política de emisión decide sobre el riesgo (#62 P3): una autenticación HIGH se rechaza y a una MEDIUM se le pide una elevación. El modo desarrollo OBSERVA: la decisión se toma y se registra, y solo los roles deciden la emisión, para que un cliente en pruebas no sea rechazado porque su prueba se ejecuta desde una dirección nueva. Activado aplica también en desarrollo. Las REGLAS son de la política de emisión, en ou=policies — esto solo cambia si se mantiene un Deny por riesgo."
+  },
+  "risk.refuseProtectedHighWithoutStepUp|label": {
+    "en": "a99e95d31dc92775",
+    "text": "Rechazar a un administrador de riesgo ALTO sin segundo factor"
+  },
+  "risk.refuseProtectedHighWithoutStepUp|description": {
+    "en": "709e3447fed00bc1",
+    "text": "DESACTIVADO POR DEFECTO. Las aplicaciones que la política de emisión dice que el riesgo nunca puede bloquear (neverLockOut de la plantilla role-issuance, la consola de administración por defecto) reciben un refuerzo en lugar de un rechazo con riesgo ALTO o MEDIO, y a una persona sin segundo factor con el que reforzar se le PERMITE con una alarma (STS-RISK-0038). Activado, una autenticación de riesgo ALTO para una de esas aplicaciones por una persona sin segundo factor se RECHAZA en su lugar (STS-RISK-0058); MEDIO conserva la alarma. Inscriba un segundo factor para cada administrador antes de activarlo: la vía de vuelta para un administrador rechazado es la credencial de gestión del despliegue (un programa, al que ninguna regla de riesgo pregunta) a través de /admin-api. Se aplica donde se aplica el riesgo (producto, o risk.enforceInDevelopment). La política de emisión propia de un operador debe declarar la regla. Por dominio, como todo ajuste."
   },
   "risk.standingValidMinutes|label": {
     "en": "3e87d4939f1fec80",
@@ -12472,8 +12708,8 @@
     "text": "Transporte de correo"
   },
   "mail.transport|description": {
-    "en": "fffcfde3a631945a",
-    "text": "Cómo sale de este servicio un mensaje que envía. `default` es el del modo: en DESARROLLO, el transporte de captura, que guarda el mensaje y lo muestra en Monitoring → Mail en lugar de enviarlo; en PRODUCTO, nada (`off`). `smtp` es un relé autoalojado (o el relé SMTP de Google Workspace, o la interfaz SMTP de Amazon SES — consulte mail.smtpPreset), `ses` Amazon SES v2, `acs` Azure Communication Services Email, `gmail` la API de Gmail como un buzón de Workspace. Los tres transportes en la nube necesitan su SDK instalado (una dependencia opcional, como los SDK de los almacenes de secretos).\n\n**`capture` se RECHAZA en modo producto**: un mensaje capturado lleva su cuerpo, y un enlace de restablecimiento de contraseña en la consola es una credencial mostrada a quien pueda leerla. Un servicio en producto cuyo transporte configurado no puede construirse no arranca (STS-MAIL-0002)."
+    "en": "d873980c0798f671",
+    "text": "Cómo sale de este servicio un mensaje que envía. `default` es el del modo: en DESARROLLO, el transporte de captura, que guarda el mensaje y lo muestra en Monitoring → Mail en lugar de enviarlo; en PRODUCTO, el transporte cuyos ajustes están configurados — `smtp` por mail.smtpHost o un mail.smtpPreset, `ses` por mail.sesRegion o mail.sesConfigurationSet, `acs` por mail.acsEndpoint o mail.acsConnectionStringProvider, `gmail` por mail.gmailKeyProvider — y nada (`off`) cuando no lo está ninguno, o cuando lo está más de uno (STS-MAIL-0248: indique aquí el que se usa). `smtp` es un relé autoalojado (o el relé SMTP de Google Workspace, o la interfaz SMTP de Amazon SES — consulte mail.smtpPreset), `ses` Amazon SES v2, `acs` Azure Communication Services Email, `gmail` la API de Gmail como un buzón de Workspace. Los tres transportes en la nube necesitan su SDK instalado (una dependencia opcional, como los SDK de los almacenes de secretos).\n\n**`capture` se RECHAZA en modo producto**: un mensaje capturado lleva su cuerpo, y un enlace de restablecimiento de contraseña en la consola es una credencial mostrada a quien pueda leerla. Un servicio en producto cuyo transporte indicado no puede construirse no arranca (STS-MAIL-0002); uno que `default` encontró configurado y que no puede construirse se registra (STS-MAIL-0249), y sus mensajes quedan como no entregados hasta que pueda construirse."
   },
   "mail.from|label": {
     "en": "d465bcfa36956a36",
@@ -12928,16 +13164,16 @@
     "text": "Alertas de inicio de sesión"
   },
   "mail.signInAlerts|description": {
-    "en": "2b1f4ddc3568a493",
-    "text": "Avisar a una persona cuando un inicio de sesión en su cuenta se completa pareciendo inusual —un dispositivo o navegador, o un país, desde el que nunca ha iniciado sesión, una red de anonimización como Tor, contraseñas rechazadas justo antes o un nivel de riesgo igual o superior a mail.signInAlertLevel— con cuándo, aproximadamente dónde, con qué y cómo, y un enlace a sus inicios de sesión recientes; y cuando se rechazan contraseñas para su cuenta tantas veces como permite el límite de inicio de sesión (security.rateLimitPerIdentity en security.rateLimitWindowS), inicie sesión alguien después o no. No se envía nada mientras los avisos de seguridad estén desactivados o no haya un transporte configurado."
+    "en": "3001eba0708b1817",
+    "text": "Avisar a una persona cuando un inicio de sesión en su cuenta tiene éxito pero parece inusual: desde un país desde el que nunca había iniciado sesión o desde un nodo de salida de Tor, con cualquier nivel de riesgo; desde un dispositivo o navegador que no había usado antes, otra red de anonimización, tras contraseñas rechazadas o con un nivel de riesgo inusual para la cuenta, a partir de mail.signInAlertLevel; con cuándo, dónde aproximadamente, con qué y cómo, y un enlace a sus inicios de sesión recientes; cuando se rechazan contraseñas para su cuenta tantas veces como permite el límite de inicio de sesión (security.rateLimitPerIdentity en security.rateLimitWindowS), inicie sesión alguien después o no; y cuando un inicio de sesión supera su primer factor y se rechaza su segundo factor, como mucho una vez en mail.secondFactorAlertWindowS. No se envía nada mientras los avisos de seguridad estén desactivados o no haya un transporte configurado."
   },
   "mail.signInAlertLevel|label": {
     "en": "68c0f4fbb242ea3a",
     "text": "Nivel de las alertas de inicio de sesión"
   },
   "mail.signInAlertLevel|description": {
-    "en": "edc21510e7997c0d",
-    "text": "El nivel de riesgo más bajo que debe alcanzar un inicio de sesión correcto para avisar a la persona. En LOW se avisa de un dispositivo o país nuevo sea cual sea su puntuación; en MEDIUM, el valor predeterminado, de un inicio de sesión que el motor de riesgo considera inusual; en HIGH, solo de uno que considera muy probablemente ajeno a la persona. Un inicio de sesión que nadie tiene historial suficiente para puntuar solo se avisa por lo que muestra: una red de anonimización o contraseñas rechazadas."
+    "en": "ce157d34bc43daae",
+    "text": "El nivel de riesgo más bajo que debe alcanzar un inicio de sesión correcto para que se avise a la persona de un dispositivo nuevo, una red de anonimización distinta de Tor, contraseñas rechazadas justo antes o un riesgo inusual. Con LOW se avisan sea cual sea la puntuación; con MEDIUM, el valor predeterminado, cuando el motor de riesgo considera inusual el inicio de sesión; con HIGH solo cuando lo considera muy probablemente ajeno a la persona. Un país desde el que la persona nunca había iniciado sesión y un nodo de salida de Tor se avisan con cualquier nivel, incluido un inicio de sesión sin puntuar; un país solo es nuevo cuando la persona tiene risk.minimumHistory inicios de sesión."
   },
   "mail.signInAlertWindowS|label": {
     "en": "4c8ef34d536096a7",
@@ -12946,6 +13182,14 @@
   "mail.signInAlertWindowS|description": {
     "en": "29547122992cacaf",
     "text": "Durante cuánto tiempo un tipo de alerta de inicio de sesión —un dispositivo nuevo, un país nuevo, una red de anonimización, contraseñas rechazadas— se avisa como máximo una vez a una persona. La bandeja de salida es el registro, así que una ventana más larga que mail.retentionS dura solo eso."
+  },
+  "mail.secondFactorAlertWindowS|label": {
+    "en": "650e98aa0dec11d0",
+    "text": "Ventana de aviso de segundo factor rechazado (segundos)"
+  },
+  "mail.secondFactorAlertWindowS|description": {
+    "en": "d82cc19b62015c92",
+    "text": "Cuánto tiempo, después de avisar a una persona de que un inicio de sesión superó su primer factor y fue rechazado en el segundo, pasa antes de que se le avise de otro rechazo así: como mucho un mensaje en esta ventana, por muchos segundos factores que se rechacen, para que quien conozca la contraseña no pueda llenar el buzón de su titular. La bandeja de salida es el registro, así que una ventana más larga que mail.retentionS dura solo eso. Solo se envía mientras mail.signInAlerts esté activado."
   },
   "mail.expiryReminders|label": {
     "en": "a20d0db8172e755d",
@@ -13066,6 +13310,38 @@
   "report.actWindowS|description": {
     "en": "03466784e84b1e2b",
     "text": "La ventana en la que se cuenta report.actsPerSubject, en segundos. Una ventana fija, como todo límite de frecuencia aquí."
+  },
+  "report.burstActsPerSubject|label": {
+    "en": "9a00a2a35540c1d8",
+    "text": "Ejecuciones y descargas de informes por persona en una ráfaga"
+  },
+  "report.burstActsPerSubject|description": {
+    "en": "68b401a7357ac3d5",
+    "text": "Cuántas acciones costosas puede hacer quien llama a la Reports API en una ventana de report.burstWindowS, además de report.actsPerSubject: el límite de lo rápido, donde aquel es el límite de cuántas. Por encima, una de esas acciones se rechaza con 429 y Retry-After durante los segundos que quedan. Solo se aplica mientras report.actsPerSubject está activado. 0 significa sin límite de ráfaga, el valor predeterminado en desarrollo. El modo producto usa 10 de forma predeterminada."
+  },
+  "report.burstWindowS|label": {
+    "en": "4a0d8bf9960af13e",
+    "text": "Ventana de ráfaga de informes (segundos)"
+  },
+  "report.burstWindowS|description": {
+    "en": "a2c810d0b543ac0b",
+    "text": "La ventana en la que se cuenta report.burstActsPerSubject, en segundos. Una ventana fija, como todo límite de frecuencia aquí. Un valor más largo que report.actWindowS se cuenta como esa ventana."
+  },
+  "report.artifactsPerPerson|label": {
+    "en": "1f6a70c2f58c8087",
+    "text": "Resultados de informes conservados por persona"
+  },
+  "report.artifactsPerPerson|description": {
+    "en": "79782cf36c67fda6",
+    "text": "Cuántos resultados de informes terminados puede tener una persona a la vez. Por encima de este número, un trabajo nuevo se rechaza (STS-REPORT-0063, HTTP 429) hasta que venza un resultado (report.artifactRetentionS)."
+  },
+  "report.artifactBytesPerPerson|label": {
+    "en": "3e01a3a2dd8c27b5",
+    "text": "Bytes de resultados de informes conservados por persona"
+  },
+  "report.artifactBytesPerPerson|description": {
+    "en": "17587c49edd53358",
+    "text": "El máximo de bytes que pueden ocupar juntos los resultados de informes terminados de una persona. Un trabajo se rechaza cuando la persona ya tiene esa cantidad, y un resultado que la superaría no se almacena y su trabajo falla (STS-REPORT-0063)."
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",

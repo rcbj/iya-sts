@@ -3815,6 +3815,8 @@ function receivePublishedPki(entry, published) {
   // A COPY FROM BEFORE A REBUILD is refused (keystore.js, adoptPki()), and is
   // not passed on: this process has asserted what it holds instead.
   if (!keystore.adoptPki(realmId, published.chain || null)) {
+    // The tier keys came as bytes (#2361's follow-up): zeroed, not kept.
+    keystore.wipePkiPlain(published.chain || null);
     log.debug("Leaving receivePublishedPki(). A stale copy, not forwarded.");
     return;
   }
@@ -3823,6 +3825,9 @@ function receivePublishedPki(entry, published) {
            ' by worker ' + (entry && entry.pid) + '; every process here now ' +
            'agrees.');
   broadcastPki(realmId, published.chain || null, entry);
+  // Held here and cloned into every message: the bytes the worker sent are
+  // nobody's now, and are zeroed (#2361's follow-up).
+  keystore.wipePkiPlain(published.chain || null);
   // -------------------------------------------------------------------------
   // **AND THE SOCKET (2026-09-12). AGREEING ABOUT THE HIERARCHY IS NOT THE
   // SAME AS SERVING A CERTIFICATE THAT CHAINS TO IT.**
@@ -4340,6 +4345,10 @@ function fork(pool, slot) {
   // TELL IT WHAT IT IS. Nothing is loaded in the child until this arrives —
   // see request_worker.ts for why the certificate travels here rather than in
   // the fork's environment.
+  // The plain copies (#2361): a held tier's keys are not enumerable, and a
+  // message carries only what is — as bytes, zeroed once the message is
+  // cloned into the thread's queue (#2361's follow-up).
+  const seedPki = keystore.pkiAll({ plain: true, bytes: true });
   try {
     // THE SIGNING KEYS TRAVEL WITH THE CERTIFICATE, for the same reason and on
     // the same channel — see keystore.js's shared-key block. Every realm this
@@ -4351,7 +4360,7 @@ function fork(pool, slot) {
                  // for the same reason: a worker forked after a hierarchy was
                  // built would otherwise have none, and would refuse the
                  // assertions its siblings accept.
-                 pki: keystore.pkiAll(),
+                 pki: seedPki,
                  kek: keystore.ephemeralKek(),
                  // WHAT IS BOUND ON THE DIRECTORY RIGHT NOW. A worker that
                  // started with an empty list and was never told otherwise
@@ -4365,6 +4374,10 @@ function fork(pool, slot) {
     log.error(errorCodes.tag('STS-WORKER-0016') +
               'request_pool: could not start worker ' + child.pid + ': ' +
               e.message);
+  } finally {
+    seedPki.forEach(function (one) {
+      keystore.wipePkiPlain(one.chain);
+    });
   }
 
   const settled = new Promise(function (resolve) {

@@ -851,6 +851,10 @@
     "en": "134f5f716b5ca38d",
     "text": "憑證登入的憑證讀取器"
   },
+  "endpoints.route./admin-api/console/directory/:action.name": {
+    "en": "e6f77b813833532d",
+    "text": "顯示一個遮蔽值"
+  },
   "endpoints.route./admin-api/console/applications/:action.name": {
     "en": "18ea7bf0d0fcc0d4",
     "text": "新應用程式表單的輔助功能"
@@ -1446,6 +1450,10 @@
   "endpoints.route./admin-api/csp-reports.name": {
     "en": "ff0444716f951c5e",
     "text": "CSP 違規報告"
+  },
+  "endpoints.route./admin-api/account-review.name": {
+    "en": "b543a0bd4da1ee5b",
+    "text": "帳戶複核"
   },
   "endpoints.route./admin-api/malware-scanning.name": {
     "en": "48adceb89b5e59c8",
