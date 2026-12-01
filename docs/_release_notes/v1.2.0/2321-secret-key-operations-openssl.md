@@ -20,7 +20,9 @@ OpenSSL (ASVS 5.0.0 11.2.4):
   table-driven JavaScript AES. The encrypted data packet is now sealed on
   OpenSSL, at the same AES size and chunk size, so the recipient sees the
   same packets as before. Mail sealed with GCM, EAX or the older SEIPD v1
-  already used OpenSSL and is unchanged.
+  already used OpenSSL and is unchanged. OCB is not in OpenSSL's FIPS
+  provider, so on a Node.js running in FIPS mode such mail is not sent
+  (`STS-OPENPGP-0041`) rather than encrypted in JavaScript.
 * **ML-DSA and ML-KEM key generation from a seed**: the expanded private
   key is no longer computed. Signing and decapsulation hand OpenSSL the
   seed, which is how these keys are stored, and a key stored in the

@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6261** of them, in **59** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6263** of them, in **59** subsystems.
 
 ## Where a code appears
 
@@ -90,7 +90,7 @@ is an ordinary outcome.
 * [Yubico OTP (`STS-YUBIOTP`)](#sts-yubiotp) — 35
 * [PIV key attestation (`STS-PIV`)](#sts-piv) — 30
 * [OpenSSH user certificates (`STS-SSHCA`)](#sts-sshca) — 13
-* [OpenPGP keys and mail encryption (`STS-OPENPGP`)](#sts-openpgp) — 39
+* [OpenPGP keys and mail encryption (`STS-OPENPGP`)](#sts-openpgp) — 41
 * [Service accounts (`STS-SVCACCT`)](#sts-svcacct) — 44
 * [XACML and access policy (`STS-XACML`)](#sts-xacml) — 273
 * [Remote XACML PEP (container) (`STS-XPEP`)](#sts-xpep) — 140
@@ -5353,6 +5353,8 @@ Raised from: common/openpgp_keys.ts, common/crypto.js (section 19), portal/accou
 | `STS-OPENPGP-0037` | An ML-KEM S/MIME certificate was asked to be issued (#2220) with no outstanding proof-of-possession challenge for the person, or one that lapsed (`openpgp.challengeLifetimeS`), or one already answered. Ask for a new challenge. | none (HTTP 400 from /account-api) |
 | `STS-OPENPGP-0038` | The secret sent back for an ML-KEM S/MIME proof of possession (#2220) is not the one this service encapsulated to the key — it was not recovered with the private key (`openssl pkeyutl -decap`), or is not 32 octets of hex or base64. The challenge is spent; nothing was issued. Audited. | none (HTTP 400 from /account-api) — audited |
 | `STS-OPENPGP-0039` | The realm's EST Issuing CA did not issue the ML-KEM S/MIME certificate a person proved possession of (#2220): the email profile is not in est.allowedProfiles, the entry holds pki.enrollmentMaxCertificatesPerEntry certificates, or the authority refused. The refusal's own sentence says which. | none (HTTP 400 from /account-api) |
+| `STS-OPENPGP-0040` | Mail to an OpenPGP key whose cipher suite is OCB was not encrypted: openpgp.js is configured to compress (`preferredCompressionAlgorithm`), and the OCB data packet this service seals on OpenSSL (ASVS 5.0.0 11.2.4) carries the literal data uncompressed, so it would not be the message openpgp.js writes. Nothing in the service sets compression; the mail send records STS-MAIL-0243 with the sentence. | none — the mail is not sent |
+| `STS-OPENPGP-0041` | An OpenPGP message sealed with AES-OCB (a SEIPD v2 to a key whose suite is OCB, or an RFC 9980 composite key) was not written: this runtime's OpenSSL does not offer aes-*-ocb. OCB is not in OpenSSL's FIPS provider, so a node in FIPS mode refuses it. The service does not fall back to openpgp.js's JavaScript OCB, whose AES is table-driven; the mail send records STS-MAIL-0243 with the sentence. | none — the mail is not sent |
 
 ## STS-SVCACCT
 

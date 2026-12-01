@@ -240,9 +240,12 @@ const ENTRIES = {
   },
   openpgp: {
     family: 'signature, encryption, key encapsulation, digest',
-    algorithms: ['Ed25519', 'X25519', 'RSA', 'ML-KEM + X25519',
-                 'ML-DSA + Ed25519', 'AES-256-OCB', 'AES key wrap',
-                 'HKDF', 'SHA-1 (WKD)', 'SHA-256', 'SHA3-256'],
+    algorithms: ['Ed25519', 'Ed448', 'X25519', 'X448', 'RSA',
+                 'ML-KEM + X25519', 'ML-KEM + X448', 'ML-DSA + Ed25519',
+                 'ML-DSA + Ed448', 'AES-128/192/256-OCB', 'AES-GCM',
+                 'AES-EAX', 'AES-CFB (SEIPD v1)', 'AES key wrap', 'HKDF',
+                 'SHA-1 (WKD, SEIPD v1 MDC)', 'SHA-256', 'SHA-512',
+                 'SHA3-256'],
     purpose: 'A person\'s OpenPGP keys, encrypted mail and the Web Key ' +
       'Directory'
   },
@@ -643,7 +646,7 @@ const SITES = {
   'common/crypto_impl/openpgp_pqc.js#decryptSeipd':
     ['openpgp', { createDecipheriv: 2, hkdfSync: 1 }],
   'common/crypto_impl/openpgp_pqc.js#encryptSeipd':
-    ['openpgp', { createCipheriv: 2, hkdfSync: 1, randomBytes: 1 }],
+    ['openpgp', { hkdfSync: 1, randomBytes: 1 }],
   'common/crypto_impl/openpgp_pqc.js#encryptTo':
     ['openpgp', { createCipheriv: 1, randomBytes: 1 }],
   'common/crypto_impl/openpgp_pqc.js#ephemeralShare':
@@ -651,6 +654,8 @@ const SITES = {
                   generateKeyPairSync: 1 }],
   'common/crypto_impl/openpgp_pqc.js#x448SessionKey':
     ['openpgp', { createCipheriv: 1, hkdfSync: 1 }],
+  'common/crypto_impl/openpgp_pqc.js#ocbCipher':
+    ['openpgp', { createCipheriv: 1 }],
   'common/crypto_impl/openpgp_pqc.js#fingerprintOf':
     ['openpgp', { createHash: 1 }],
   'common/crypto_impl/openpgp_pqc.js#multiKeyCombine':
@@ -1262,9 +1267,11 @@ const LIBRARIES = {
     entry: 'openpgp',
     why:
       'reads a person\'s OpenPGP public key, verifies a cleartext ' +
-      'signature and encrypts to it (to a classical X448 key it chooses ' +
-      'the session key and writes the encrypted data, and openpgp_pqc.js ' +
-      'makes the key agreement on OpenSSL)',
+      'signature and encrypts to it: it chooses the key, the session key ' +
+      'and the cipher suite, and writes the PKESK and the encrypted data ' +
+      'itself only where both are on node\'s OpenSSL (GCM, EAX, SEIPD v1 ' +
+      'CFB; X25519, NIST ECDH, RSA). An X448 PKESK and a SEIPD v2 under OCB ' +
+      'are written by openpgp_engine.js on OpenSSL instead',
     files: [
       'common/crypto_impl/openpgp_engine.js'
     ]
