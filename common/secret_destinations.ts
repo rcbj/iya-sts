@@ -372,7 +372,7 @@ class SecretDestinations {
 
   // The push itself: the destination, its opened credential, the store.
   private async write(id: string, secretName: string, value: Json,
-                      test: boolean): Promise<PushResult> {
+                      test: boolean, merge?: boolean): Promise<PushResult> {
     const { log, applications, secrets, audit, errorCodes } = this.deps;
     log.debug("Entering SecretDestinations.write().");
     const row = this.get(id);
@@ -398,6 +398,7 @@ class SecretDestinations {
                  password: String(value.password || ''),
                  realm: String(value.realm || ''),
                  rotatedAt: String(value.rotatedAt || '') },
+        merge: !!merge,
         // OPENED HERE, for this call, and held by nothing after it.
         credential: row.provider === 'file' ? ''
           : applications.secretDestinationCredentialOf(row.identifier)
@@ -431,14 +432,19 @@ class SecretDestinations {
    * @param id - the destination's DN, or its identifier
    * @param secretName - the secret's name or path at the destination
    * @param value - `username`, `password`, `realm` and `rotatedAt`
+   * @param options - `merge`: the one field merged into the version there
+   *   (Vault) rather than the whole secret replaced — the database login's
+   *   rotation, whose secret holds other members (#2412)
    * @returns `{ ok: true, version }`, or `{ ok: false, error, code }`
    */
-  async push(id: string, secretName: string, value: Json): Promise<PushResult> {
+  async push(id: string, secretName: string, value: Json,
+             options?: Json): Promise<PushResult> {
     const { log } = this.deps;
     log.debug("Entering SecretDestinations.push().");
     let out: PushResult;
     try {
-      out = await this.write(id, secretName, value || {}, false);
+      out = await this.write(id, secretName, value || {}, false,
+                             !!(options && options.merge));
     } catch (e: any) {
       // write() answers rather than throws; this is the promise's guarantee
       // that a rotation is never thrown at, whatever a store's SDK did.

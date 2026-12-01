@@ -69,5 +69,19 @@
   "nothingPublished": "Den här leverantören publicerar inget om själva lagringen utöver det som redan står på hemligheten ovan &mdash; en molnbaserad hemlighetshanterare är en slutpunkt och en åtkomstpolicy, och allt den säger gäller hemligheten.",
   "tab.keys": "Krypteringsnycklar",
   "tab.database": "Databaslösenord",
-  "tab.mail": "E-posthemligheter"
+  "tab.mail": "E-posthemligheter",
+  "login.title": "Rotation av databaslösenordet",
+  "login.what": "Den här tjänsten kan rotera sin egen databasinloggning som ett tjänstekonto: ett nytt lösenord skickas först till hemlighetslagret och databasrollen ändras sedan, så att varje nod hittar det vid sin nästa anslutning.",
+  "login.on": "på",
+  "login.off": "av",
+  "login.offTitle": "Databaslösenordet roteras inte",
+  "login.state": "Rotation",
+  "login.account": "Tjänstekonto",
+  "login.destination": "Hemlighetsdestination",
+  "login.secretName": "Hemlighet",
+  "login.engine": "Databas",
+  "login.interval": "Var",
+  "login.rotatedAt": "Senast roterat",
+  "login.nextDueAt": "Nästa rotation",
+  "login.failures": "Misslyckanden i rad"
 }

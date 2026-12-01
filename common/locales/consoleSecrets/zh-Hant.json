@@ -69,5 +69,19 @@
   "nothingPublished": "除了上方機密中已有的資訊，此提供者不發布任何關於儲存區本身的資訊 &mdash; 雲端機密管理員就是一個端點加一套存取原則，它能說的一切都是關於機密的。",
   "tab.keys": "加密金鑰",
   "tab.database": "資料庫密碼",
-  "tab.mail": "郵件密鑰"
+  "tab.mail": "郵件密鑰",
+  "login.title": "資料庫密碼輪替",
+  "login.what": "本服務可以把自己的資料庫登入當作服務帳戶來輪替：先把新密碼推送到機密存放區，再修改資料庫角色，讓每個節點在下一次連線時都能讀到它。",
+  "login.on": "開啟",
+  "login.off": "關閉",
+  "login.offTitle": "資料庫密碼不會輪替",
+  "login.state": "輪替",
+  "login.account": "服務帳戶",
+  "login.destination": "機密目的地",
+  "login.secretName": "機密",
+  "login.engine": "資料庫",
+  "login.interval": "每",
+  "login.rotatedAt": "上次輪替",
+  "login.nextDueAt": "下次輪替",
+  "login.failures": "連續失敗次數"
 }

@@ -507,6 +507,42 @@ does not set it. What remains is one fsync per successful rotating
 refresh, the disk's fdatasync rate. 8081 was not re-measured after the
 spend stopped waiting. `tests/postgres_tally_commit.js` (T5).
 
+## THE SERVICE'S OWN DATABASE LOGIN, ROTATED (#2412, ASVS 5.0.0 13.3.4)
+
+`common/database_login.ts` rotates it as a service account (`common/CLAUDE.md`
+3cd); what it needs from here is the database, because only `persistence.js`
+holds the connection string and the driver:
+
+* **`changeDatabasePassword(password)`** hands the driver's
+  `changeOwnPassword()` the VERIFIER `common/crypto.js` makes for the engine —
+  `ALTER ROLE CURRENT_USER PASSWORD 'SCRAM-SHA-256$…'` on PostgreSQL (stored
+  as given), `SET PASSWORD = '*<hex>'` on MariaDB (`mysql_native_password`) —
+  so the password is in no statement or statement log. A utility statement
+  takes no bind parameter, so the verifier is spliced after a check of its
+  alphabet. Neither engine needs a grant for a role's own password; measured
+  on postgres:18.7 and mariadb:11.8.10 with a least-privilege role.
+* **`tryDatabasePassword()`** (one login, own connection, ended),
+  **`heldDatabasePassword()`** (the one the database accepted last, pushed back
+  when a change does not happen) and **`readDatabasePasswordAgain()`**.
+* **A REFUSED LOGIN IS READ AGAIN AND TRIED ONCE MORE**, in every process:
+  `recoverRefusedLogin()`, installed by `onLoginRefused()` on the writer's
+  pools, and `knex_store.js`'s `withLoginRetry()` around every acquire and
+  dedicated connect. The retry runs only when the connection string MOVED
+  during the read, never for another error, never twice; the read is bounded
+  by `PASSWORD_RECOVERY_MIN_MS` (5 s) and joins one in flight. Because the
+  password is pushed BEFORE the role changes, a node that has not read it
+  yet finds it on its first refusal: no window a caller sees, and no A/B pair
+  of roles. The #2220 read on a refusal (`onDatabaseConnectFailure()`, 30 s)
+  stays for the client certificate.
+* **THE BRIDGES' THREADS FOLLOW IT** (`common/sync_query.ts`): the directory,
+  minted and session bridges pass `connectionOf`, and a changed password
+  (`refreshDatabasePassword()`) calls `SyncQuery.connectionsChanged()`, so
+  each starts a new thread with the new password at its next question. The
+  thread's open connection would have kept working; the one it dials after a
+  drop would have been refused until a restart.
+* Not on the tiered driver: a cell's own database rotates, the global tier's
+  password is still read at start.
+
 ## The sentence this directory reverses
 
 Every document in this repository said, in one wording or another, that this

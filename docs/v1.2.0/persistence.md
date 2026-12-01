@@ -449,10 +449,45 @@ database and user parsed out of it.
 
 ### Rotating the database password
 
-Rotating the password **at the database** is the job of your secret store or
-yours, not this service's. What this service does is pick up the new password
-without a restart, when it comes from a secret store
-(`persistence.databasePasswordProvider`):
+**This service rotates its own database password** (ASVS 5.0.0 13.3.4) when it
+reads the password from a secret store it can also write to: the provider is
+`vault`, `aws`, `gcp` or `azure`, and `persistence.databasePasswordWriteCredential`
+holds a credential that may write the password at the location
+`persistence.databasePasswordRef` names. The compose stack does this out of the
+box (see [Docker Compose](docker-compose.md)). It uses the
+[service-account rotation](service-accounts.md):
+
+* At start, the service makes the secret destination `sts-database-password`
+  (pointing at exactly where it reads the password from, with the credential
+  sealed on it), the service-account profile `database-login` (rotation on,
+  every 30 days, the service-account default; edit it under **Directory →
+  Policies**), and the service account `sts-database-login` in the default
+  realm, owned by the realm's Admin Write group. The account has no password
+  of its own and signs in nowhere.
+* The hourly `service-accounts.rotate` job, on one node, rotates it when it is
+  due; **Rotate now** on the account's page does it at once. A new password is
+  **pushed to the store first**. For Vault, only the password field is
+  replaced in the version that is there, so anything else at that path (the
+  compose stack keeps the KV key-encryption key beside it) is kept. **Then the
+  role changes its own password**: PostgreSQL is sent `ALTER ROLE CURRENT_USER`
+  with a SCRAM-SHA-256 verifier and MariaDB `SET PASSWORD` with a
+  `mysql_native_password` hash, both computed by the service, so the password
+  is in no statement the server parses or logs. Neither needs a grant beyond
+  the login itself.
+* If the database answers no, the service tries a login with the new password
+  first (the change may have happened and its answer been lost). If that
+  fails, it pushes the password the database still accepts back to the store
+  (`STS-SVCACCT-0072`) and tries again at the next run. If that push fails too,
+  it raises an alarm (`STS-SVCACCT-0073`): restore the previous version of the
+  secret.
+* **Monitoring → Secret store** and `GET /admin-api/secrets` (`databaseLogin`)
+  show whether it is on (and if not, why), the account, the destination, the
+  last rotation and the next one due.
+
+Where it is off (no write credential, or a `file` or `none` provider),
+rotating the password at the database is the job of your secret store or
+yours. Either way, this service picks up the new password without a restart
+when it comes from a secret store (`persistence.databasePasswordProvider`):
 
 * Each process reads the password again every
   `persistence.databasePasswordRefreshS` (3600 seconds; the
@@ -460,7 +495,9 @@ without a restart, when it comes from a secret store
   refuses a login.
 * A changed password is used for every connection made after it. Open
   connections keep working, because PostgreSQL and MariaDB do not end a
-  session when its password changes.
+  session when its password changes. A new connection the database refuses
+  for its login reads the password again and is tried once more, so a node
+  that has not read a rotated password yet does not fail a request for it.
 * A failed read is logged and audited (`STS-STORE-0179`), and the password
   already held stays in use.
 

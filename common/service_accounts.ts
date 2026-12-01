@@ -124,12 +124,19 @@ const ATTRIBUTES = ['stsServiceAccount', 'stsServiceAccountOwner',
                     'stsPasswordRotatedAt', 'stsPreviousPassword',
                     'stsPreviousPasswordExpires', 'stsRotationFailures',
                     'stsRotationLastError', 'stsRotationLastAttempt',
-                    'stsOwnerProtected', 'stsServiceAccountPolicy'];
+                    'stsOwnerProtected', 'stsServiceAccountPolicy',
+                    'stsRotationTarget'];
 
 /**
  * The attributes no directory read hands out: the previous password's hash.
  */
 const SECRET_ATTRIBUTES = ['stsPreviousPassword'];
+
+/**
+ * What a rotation may change besides the entry's own directory password
+ * (#2412): the service's own database login.
+ */
+const ROTATION_TARGETS = ['database-login'];
 
 /**
  * The longest secret name or path accepted.
@@ -194,6 +201,9 @@ interface ServiceAccountFacts {
   ownerProtected: boolean;
   // The named service-account policy it names (#1240), '' for none.
   policy: string;
+  // What its rotation changes (#2412): 'database-login', or '' for the
+  // entry's own directory password.
+  target: string;
 }
 
 interface Refusal {
@@ -592,7 +602,8 @@ class ServiceAccounts {
         lastAttempt: ServiceAccounts.timeFrom(held.rotationLastAttempt)
       },
       ownerProtected: held.ownerProtected === true,
-      policy: (held.serviceAccountPolicy || '').trim().toLowerCase()
+      policy: (held.serviceAccountPolicy || '').trim().toLowerCase(),
+      target: ServiceAccounts.targetOf(held.rotationTarget)
     };
     log.debug("Leaving ServiceAccounts.of().");
     return out;
@@ -833,6 +844,91 @@ class ServiceAccounts {
     log.debug("Leaving ServiceAccounts.designateRemotePep(). Flagged.");
     return { ok: true, changed: true, username: found.username,
              owner: owner.dn };
+  }
+
+  // -------------------------------------------------------------------------
+  // THE SERVICE'S OWN DATABASE LOGIN IS A SERVICE ACCOUNT (#2412, ASVS 5.0.0
+  // 13.3.4; rcbj: "use the service account password rotation mechanism for
+  // the database password"). `common/database_login.ts` provisions it: a
+  // person entry in the default realm, owned as a remote PEP's identity is
+  // (the realm's Admin Write group, else its bootstrap administrator, in the
+  // same write as the flag), naming the destination the password is pushed
+  // to, `stsRotationTarget: database-login`, and the named profile it
+  // rotates on. Idempotent: what is already so is left, and an owner an
+  // administrator added is kept.
+  // -------------------------------------------------------------------------
+  /**
+   * Makes `username` the database login's service account, or brings it up
+   * to date (#2412).
+   *
+   * @param username - the account
+   * @param given - `destination` (the destination's DN), `secretName` and
+   *   `policy` (the named profile it rotates on, '' for `default`)
+   * @returns `{ ok, changed }`, or `{ ok: false, code, error, deferred? }`
+   */
+  designateDatabaseLogin(username: unknown,
+                         given: { destination: string; secretName: string;
+                                  policy?: string }) {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering ServiceAccounts.designateDatabaseLogin().");
+    const found = this.read(username);
+    if (!found || !found.person) {
+      log.debug("Leaving ServiceAccounts.designateDatabaseLogin(). No " +
+                "person.");
+      return errorCodes.mark({ ok: false, code: 'STS-SVCACCT-0074',
+        error: 'there is no person entry "' + String(username || '') +
+               '" to make the database login' }, 'STS-SVCACCT-0074');
+    }
+    let changed = false;
+    const facts = this.of(found.dn);
+    const owners = facts ? facts.owners.map(function (one) {
+      return one.dn;
+    }).filter(Boolean) : [];
+    if (!owners.length) {
+      const owner = this.remotePepOwner(found.dn);
+      if (owner) {
+        owners.push(owner.dn);
+      }
+    }
+    if (!facts && !owners.length) {
+      log.debug("Leaving ServiceAccounts.designateDatabaseLogin(). " +
+                "Deferred.");
+      return errorCodes.mark({ ok: false, deferred: true,
+        code: 'STS-SVCACCT-0074',
+        error: 'this realm has no Admin Write group and no bootstrap ' +
+               'administrator to own the database login' },
+                             'STS-SVCACCT-0074');
+    }
+    if (!facts || facts.destination !== given.destination ||
+        facts.secretName !== given.secretName) {
+      const done: any = this.set(found.dn, {
+        serviceAccount: true, owners: owners,
+        destination: given.destination, secretName: given.secretName });
+      if (!done.ok) {
+        log.debug("Leaving ServiceAccounts.designateDatabaseLogin(). " +
+                  "Refused.");
+        return errorCodes.mark({ ok: false, code: 'STS-SVCACCT-0074',
+          error: (done.errors || []).join(' ') ||
+                 'the directory refused the write' }, 'STS-SVCACCT-0074');
+      }
+      changed = true;
+    }
+    const now = this.of(found.dn);
+    const policy = String(given.policy || '').trim().toLowerCase();
+    if (now && (now.target !== 'database-login' || now.policy !== policy)) {
+      if (!this.writeState(found.dn, {
+        stsRotationTarget: 'database-login',
+        stsServiceAccountPolicy: policy || null })) {
+        log.debug("Leaving ServiceAccounts.designateDatabaseLogin(). Not " +
+                  "written.");
+        return errorCodes.mark({ ok: false, code: 'STS-SVCACCT-0074',
+          error: 'the directory refused the write of the rotation target' },
+                               'STS-SVCACCT-0074');
+      }
+      changed = true;
+    }
+    log.debug("Leaving ServiceAccounts.designateDatabaseLogin(). " + changed);
+    return { ok: true, changed: changed, username: found.username };
   }
 
   /**
@@ -1432,6 +1528,39 @@ class ServiceAccounts {
   }
 
   /**
+   * Says what a stored `stsRotationTarget` names: `database-login`, or ''
+   * for the entry's own directory password — anything else is read as the
+   * entry's own, never guessed at.
+   *
+   * @param value - the stored value
+   * @returns the target
+   */
+  static targetOf(value: unknown): string {
+    log.debug("Entering ServiceAccounts.targetOf().");
+    const text = String(value || '').trim().toLowerCase();
+    log.debug("Leaving ServiceAccounts.targetOf().");
+    return ROTATION_TARGETS.indexOf(text) >= 0 ? text : '';
+  }
+
+  /**
+   * Writes what a service account's rotation changes (#2412) — what the
+   * database login's provisioning (`common/database_login.ts`) writes.
+   *
+   * @param username - the account
+   * @param target - `database-login`, or '' for the entry's own password
+   * @returns whether it was written
+   */
+  setRotationTarget(username: unknown, target: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering ServiceAccounts.setRotationTarget().");
+    const value = ServiceAccounts.targetOf(target);
+    const out = this.writeState(username, {
+      stsRotationTarget: value || null });
+    log.debug("Leaving ServiceAccounts.setRotationTarget(). " + out);
+    return out;
+  }
+
+  /**
    * Records a rotation that failed and changed nothing.
    *
    * @param username - the account
@@ -1544,5 +1673,9 @@ export = {
   previousPassword: slot.forward('previousPassword'),
   recordRotated: slot.forward('recordRotated'),
   recordFailure: slot.forward('recordFailure'),
+  setRotationTarget: slot.forward('setRotationTarget'),
+  designateDatabaseLogin: slot.forward('designateDatabaseLogin'),
+  targetOf: ServiceAccounts.targetOf,
+  ROTATION_TARGETS: ROTATION_TARGETS,
   clearExpiredPrevious: slot.forward('clearExpiredPrevious')
 };

@@ -47,6 +47,15 @@ path "auth/token/create/sts-admin-secret" {
   capabilities = ["update"]
 }
 
+# #2412: the database login's write token, from its one role — which mints
+# nothing but `database-password.hcl` (read and update on secret/sts). Made
+# again only when the stored one no longer answers; it is delivered with the
+# start-up secrets, so it adds no reach a holder of `secret/sts-admin` and
+# the client certificate's database password did not have.
+path "auth/token/create/sts-database-password" {
+  capabilities = ["update"]
+}
+
 path "secret/data/sts-admin" {
   capabilities = ["create", "read", "update"]
 }

@@ -7829,6 +7829,103 @@ function pbes2KeyAsync(alg, password, saltInput, iterations) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// A DATABASE ROLE'S PASSWORD VERIFIER, MADE HERE (#2412, ASVS 5.0.0 13.3.4).
+//
+// The service rotates its own database login (`common/database_login.ts`).
+// What it hands the database is the VERIFIER the server would have computed,
+// never the password, so the clear value is in no statement the server parses
+// and no statement log it keeps:
+//
+//   * PostgreSQL stores a `PASSWORD` that is already in the SCRAM-SHA-256
+//     form as it is (RFC 5802 section 3, RFC 7677, the server's own
+//     `scram_build_secret()`): `SCRAM-SHA-256$<iterations>:<salt>$<StoredKey>
+//     :<ServerKey>`, each part base64. The password is taken as it is:
+//     SASLprep (RFC 4013) leaves printable ASCII unchanged, and a rotated
+//     password is printable ASCII from the password policy's generator, so
+//     anything else is refused rather than prepared differently from the
+//     server.
+//   * MariaDB's `mysql_native_password` stores `*` and the upper-case hex of
+//     SHA-1(SHA-1(password)). SHA-1 here is that plugin's definition, not a
+//     choice this file makes, and it is not a signature: it is never
+//     accepted from anybody, only written for the server to compare with.
+//
+// PBKDF2 at 4096 iterations is synchronous: it runs once a rotation, in a
+// scheduler job, for a few milliseconds — not on a request's path.
+// ---------------------------------------------------------------------------
+const SCRAM_ITERATIONS = 4096;
+
+// The password a verifier may be made of: printable ASCII, which SASLprep
+// leaves as it is.
+function verifierPasswordProblem(password) {
+  log.debug('Entering verifierPasswordProblem().');
+  const text = String(password == null ? '' : password);
+  const out = !text ? 'no password was given'
+    : /[^\x21-\x7e]/.test(text)
+      ? 'the password holds a character outside printable ASCII, which ' +
+        'SASLprep would change'
+      : '';
+  log.debug('Leaving verifierPasswordProblem().');
+  return out;
+}
+
+/**
+ * Builds the SCRAM-SHA-256 verifier PostgreSQL stores for a password (RFC
+ * 5802, RFC 7677), so the password itself is never sent to the server.
+ *
+ * @param password - the password, printable ASCII
+ * @param opts - `salt` (a Buffer, 16 random bytes when omitted) and
+ *   `iterations` (4096 when omitted)
+ * @returns the verifier text
+ * @throws an Error when the password is empty or not printable ASCII
+ */
+function scramSha256Verifier(password, opts) {
+  log.debug('Entering scramSha256Verifier().');
+  const problem = verifierPasswordProblem(password);
+  if (problem) {
+    log.debug('Leaving scramSha256Verifier(). Refused.');
+    throw new Error('A SCRAM verifier was not made: ' + problem + '.');
+  }
+  const options = opts || {};
+  const salt = options.salt ? Buffer.from(options.salt)
+    : nodeCrypto.randomBytes(16);
+  const iterations = Number(options.iterations) > 0
+    ? Math.floor(Number(options.iterations)) : SCRAM_ITERATIONS;
+  const salted = nodeCrypto.pbkdf2Sync(Buffer.from(String(password), 'utf8'),
+                                       salt, iterations, 32, 'sha256');
+  const clientKey = nodeCrypto.createHmac('sha256', salted)
+    .update('Client Key').digest();
+  const storedKey = nodeCrypto.createHash('sha256').update(clientKey)
+    .digest();
+  const serverKey = nodeCrypto.createHmac('sha256', salted)
+    .update('Server Key').digest();
+  log.debug('Leaving scramSha256Verifier().');
+  return 'SCRAM-SHA-256$' + iterations + ':' + salt.toString('base64') + '$' +
+         storedKey.toString('base64') + ':' + serverKey.toString('base64');
+}
+
+/**
+ * Builds the hash MariaDB's `mysql_native_password` stores for a password:
+ * `*` and the upper-case hex of SHA-1(SHA-1(password)).
+ *
+ * @param password - the password, printable ASCII
+ * @returns the hash text
+ * @throws an Error when the password is empty or not printable ASCII
+ */
+function mysqlNativePasswordHash(password) {
+  log.debug('Entering mysqlNativePasswordHash().');
+  const problem = verifierPasswordProblem(password);
+  if (problem) {
+    log.debug('Leaving mysqlNativePasswordHash(). Refused.');
+    throw new Error('A password hash was not made: ' + problem + '.');
+  }
+  const once = nodeCrypto.createHash('sha1')
+    .update(Buffer.from(String(password), 'utf8')).digest();
+  const twice = nodeCrypto.createHash('sha1').update(once).digest('hex');
+  log.debug('Leaving mysqlNativePasswordHash().');
+  return '*' + twice.toUpperCase();
+}
+
 /**
  * Encrypts a plaintext as a compact JWE, deriving a PBES2 key off the event
  * loop. Takes the options `encryptJweCompact()` takes.
@@ -24005,6 +24102,9 @@ module.exports = {
   // see that.
   pbes2Key: pbes2Key,
   pbes2KeyAsync: pbes2KeyAsync,
+  // A database role's password verifier (#2412).
+  scramSha256Verifier: scramSha256Verifier,
+  mysqlNativePasswordHash: mysqlNativePasswordHash,
   JWE_SYMMETRIC_ALGS: JWE_SYMMETRIC_ALGS,
   JWE_ENCS: JWE_ENCS,
   encryptJweCompact: encryptJweCompact,

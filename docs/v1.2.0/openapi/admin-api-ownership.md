@@ -122,6 +122,7 @@ Scope: `admin:write`.
 | `account.rotation.lastError` | string |  |  |
 | `account.secretName` | string |  |  |
 | `account.serviceAccount` | boolean |  |  |
+| `account.target` | string |  | What the account's rotation changes (#2412): `database-login` for the service's own database login, or empty for the account's own directory password. |
 | `account.username` | string |  |  |
 | `changed` | boolean |  |  |
 | `errors` | list |  |  |
@@ -156,6 +157,7 @@ Scope: `admin:write`.
 | `account.rotation.lastError` | string |  |  |
 | `account.secretName` | string |  |  |
 | `account.serviceAccount` | boolean |  |  |
+| `account.target` | string |  | What the account's rotation changes (#2412): `database-login` for the service's own database login, or empty for the account's own directory password. |
 | `account.username` | string |  |  |
 | `changed` | boolean |  |  |
 | `errors` | list |  |  |

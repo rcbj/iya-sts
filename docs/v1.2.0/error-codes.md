@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6271** of them, in **59** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6280** of them, in **59** subsystems.
 
 ## Where a code appears
 
@@ -53,7 +53,7 @@ is an ordinary outcome.
 * [PROXY protocol (`STS-PROXY`)](#sts-proxy) — 9
 * [Service core (`STS-CORE`)](#sts-core) — 116
 * [Worker pools (`STS-WORKER`)](#sts-worker) — 58
-* [Persistence and coordination (`STS-STORE`)](#sts-store) — 121
+* [Persistence and coordination (`STS-STORE`)](#sts-store) — 123
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 36
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 90
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
@@ -73,7 +73,7 @@ is an ordinary outcome.
 * [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 264
 * [LDAP directory (`STS-LDAP`)](#sts-ldap) — 182
 * [Attribute sources (`STS-ATTR`)](#sts-attr) — 15
-* [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 16
+* [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 17
 * [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 35
 * [SCIM 2.0 (`STS-SCIM`)](#sts-scim) — 85
 * [SPIFFE (`STS-SPIFFE`)](#sts-spiffe) — 156
@@ -91,7 +91,7 @@ is an ordinary outcome.
 * [PIV key attestation (`STS-PIV`)](#sts-piv) — 30
 * [OpenSSH user certificates (`STS-SSHCA`)](#sts-sshca) — 13
 * [OpenPGP keys and mail encryption (`STS-OPENPGP`)](#sts-openpgp) — 41
-* [Service accounts (`STS-SVCACCT`)](#sts-svcacct) — 44
+* [Service accounts (`STS-SVCACCT`)](#sts-svcacct) — 50
 * [XACML and access policy (`STS-XACML`)](#sts-xacml) — 274
 * [Remote XACML PEP (container) (`STS-XPEP`)](#sts-xpep) — 147
 * [AuthZEN Authorization API (`STS-AUTHZEN`)](#sts-authzen) — 137
@@ -489,6 +489,8 @@ Raised from: persistence/.
 | `STS-STORE-0180` | persistence.databaseTlsClientCertFile or persistence.databaseTlsClientKeyFile is set and the client certificate cannot be presented: only one of the two is set, a file cannot be read (or is outside security.fileRoots in product), it holds no certificate, the key is encrypted or does not parse, or it is not the certificate's key (#2254). Fatal at persistence.start(); the out-of-process tools that dial the database refuse the same way. | none — fatal at start |
 | `STS-STORE-0181` | The database client certificate could not be read again (persistence.database-password-refresh, or after the database refused a login, #2254): a file is unreadable or the pair no longer holds together. New connections go on presenting the pair already held. | Log line and audit row |
 | `STS-STORE-0182` | The realm list or the settings table another process's change asked for was read several times and each time this process's own write of it committed while the read was out (GitHub run 45732176952). The last answer is applied, with no realm removed whose row this process wrote meanwhile; a value written here in that moment may read as the stored one until the next change. | Log line |
+| `STS-STORE-0183` | The database login's new password was not sent to the database: this process has no database whose password it can change, or no verifier could be made for it (#2412). | none — the rotation fails and pushes the held password back |
+| `STS-STORE-0184` | The database refused, or did not answer, the role's change of its own password (ALTER ROLE / SET PASSWORD). The rotation checks with a login whether it happened (#2412). | none — the rotation verifies, then pushes the held password back |
 
 ## STS-CLUSTER
 
@@ -3815,6 +3817,7 @@ Raised from: common/secret_destinations.ts, common/secrets.js (pushSecret), mgmt
 | `STS-SECDEST-0014` | A push named no usable secret: the name is empty, longer than 512 characters, holds a line break, or is not a path the store's request line takes; or there was no password to push (#221). | none (a push answers ok: false; HTTP 400 on the console and API) |
 | `STS-SECDEST-0015` | A push failed in a way its provider's code did not name (#221). | none (a push answers ok: false; logged) |
 | `STS-SECDEST-0016` | A secret destination's write credential is not the shape its provider takes (a JSON object with the members it needs) (#221). | none (a push answers ok: false; HTTP 400 on the console and API) |
+| `STS-SECDEST-0017` | A merged push to Vault (the database login's, #2412) could not read the version it merges into: the destination's token has no read on the data path, or that version is deleted. Nothing was written. | none (a push answers ok: false) |
 
 ## STS-SCIMC
 
@@ -5408,6 +5411,12 @@ Raised from: common/service_accounts.ts, common/service_account_policy.ts, commo
 | `STS-SVCACCT-0066` | An LDAP modify by the bound DN took that DN off a service account's stsServiceAccountOwner (rcbj, 2026-11-15). | constraintViolation (19) over LDAP |
 | `STS-SVCACCT-0067` | An LDAP modify took off a service account the group that was the bound DN's only way of owning it (rcbj, 2026-11-15). | constraintViolation (19) over LDAP |
 | `STS-SVCACCT-0068` | A service account's last owner (a person or a group) was deleted and the realm has neither an Admin Write group nor a bootstrap administrator to own it instead, so it names no owner now. An administrator adding an owner repairs it (rcbj, 2026-11-15). | none — a warning in the log |
+| `STS-SVCACCT-0069` | A service account outside the default realm names the database login as its rotation target (stsRotationTarget). The database login is the default realm's, so nothing is rotated (#2412). | none — a failed rotation, counted on the entry |
+| `STS-SVCACCT-0070` | The database login cannot be rotated in this process: it has no database whose password it can change, or the password is not read from a secret store a new one can be pushed to (#2412). | none — a failed rotation, counted on the entry |
+| `STS-SVCACCT-0071` | The database login's secret destination does not write where the service reads the database password from (persistence.databasePassword*), so a rotated password would reach no node. Nothing is pushed (#2412). | none — a failed rotation, counted on the entry |
+| `STS-SVCACCT-0072` | The database did not take a rotated password after it was pushed, and a login with it failed too; the password the database still accepts was pushed back, so the destination again holds what the database accepts. Counted and retried (#2412). | none — a failed rotation, counted on the entry |
+| `STS-SVCACCT-0073` | The database did not take a rotated password after it was pushed, and pushing back the password it still accepts failed too: the destination holds a password the database does not accept. Open connections keep working; restore the previous version of the secret. An alarm at once (#2412). | none — an alarm in the log |
+| `STS-SVCACCT-0074` | The database login's rotation could not be set up at start: its secret destination, its service-account profile, its person entry or its service account was refused, or the realm has nobody to own it. The service starts and the password does not rotate (#2412). | none — a warning in the log |
 
 ## STS-XACML
 

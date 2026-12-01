@@ -69,5 +69,19 @@
   "nothingPublished": "Dieser Anbieter veröffentlicht nichts über den Speicher selbst über das hinaus, was bereits beim Geheimnis oben steht &mdash; ein Cloud-Geheimnismanager ist ein Endpunkt und eine Zugriffsrichtlinie, und alles, was er sagen wird, wird über das Geheimnis gesagt.",
   "tab.keys": "Verschlüsselungsschlüssel",
   "tab.database": "Datenbankpasswörter",
-  "tab.mail": "E-Mail-Geheimnisse"
+  "tab.mail": "E-Mail-Geheimnisse",
+  "login.title": "Rotation des Datenbankpassworts",
+  "login.what": "Dieser Dienst kann seine eigene Datenbankanmeldung als Dienstkonto rotieren: Ein neues Passwort wird zuerst in den Secret Store geschrieben und erst danach an der Datenbankrolle geändert, sodass jeder Knoten es bei seiner nächsten Verbindung findet.",
+  "login.on": "an",
+  "login.off": "aus",
+  "login.offTitle": "Das Datenbankpasswort wird nicht rotiert",
+  "login.state": "Rotation",
+  "login.account": "Dienstkonto",
+  "login.destination": "Secret-Ziel",
+  "login.secretName": "Secret",
+  "login.engine": "Datenbank",
+  "login.interval": "Alle",
+  "login.rotatedAt": "Zuletzt rotiert",
+  "login.nextDueAt": "Nächste Rotation",
+  "login.failures": "Fehlschläge in Folge"
 }

@@ -12083,6 +12083,18 @@
     "en": "81c3618a73d5aca7",
     "text": "Wird einmal beim Start gelesen, bevor der Pool geöffnet wird"
   },
+  "persistence.databasePasswordWriteCredential|label": {
+    "en": "b4fad671ca8cfe2b",
+    "text": "Schreibberechtigung zum Rotieren des Datenbankpassworts"
+  },
+  "persistence.databasePasswordWriteCredential|description": {
+    "en": "e95b49dca11abc2b",
+    "text": "Eine Berechtigung, die das Datenbankpasswort an dem Ort schreiben darf, den `persistence.databasePasswordProvider` und `persistence.databasePasswordRef` nennen: ein Vault-Token für `vault` oder das JSON, das ein Secret-Ziel dieses Anbieters annimmt. Ist sie gesetzt und wird das Passwort aus einem Secret-Speicher gelesen, rotiert der Dienst seine eigene Datenbankanmeldung als Dienstkonto `sts-database-login` im Standardbereich: Das neue Passwort wird zuerst in den Speicher geschrieben und danach an der Datenbankrolle geändert, standardmäßig alle 30 Tage (sein Dienstkontoprofil `database-login`). Sie wird auf dem Secret-Ziel `sts-database-password` versiegelt und nie angezeigt. Leer, der Standard, schaltet die Rotation aus. Liefern Sie sie als Datei (`STS_DATABASE_PASSWORD_WRITE_CREDENTIAL_FILE`) statt in der Umgebung."
+  },
+  "persistence.databasePasswordWriteCredential|restartReason": {
+    "en": "d6d25f4c5da5bd3e",
+    "text": "wird einmal beim Start gelesen, wenn die Datenbankanmeldung eingerichtet wird"
+  },
   "persistence.databasePasswordRefreshS|label": {
     "en": "71cad603acb1dbf2",
     "text": "Das Datenbankpasswort erneut lesen alle (Sekunden)"

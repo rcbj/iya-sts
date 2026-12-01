@@ -69,5 +69,19 @@
   "nothingPublished": "Este proveedor no publica nada sobre el propio almacén más allá de lo que ya figura en el secreto de arriba &mdash; un gestor de secretos en la nube es un punto de conexión y una política de acceso, y todo lo que diga lo dice sobre el secreto.",
   "tab.keys": "Claves de cifrado",
   "tab.database": "Contraseñas de la base de datos",
-  "tab.mail": "Secretos de correo"
+  "tab.mail": "Secretos de correo",
+  "login.title": "Rotación de la contraseña de la base de datos",
+  "login.what": "Este servicio puede rotar su propio inicio de sesión en la base de datos como una cuenta de servicio: primero se envía una contraseña nueva al almacén de secretos y después se cambia el rol de la base de datos, de modo que cada nodo la encuentra en su próxima conexión.",
+  "login.on": "activada",
+  "login.off": "desactivada",
+  "login.offTitle": "La contraseña de la base de datos no rota",
+  "login.state": "Rotación",
+  "login.account": "Cuenta de servicio",
+  "login.destination": "Destino del secreto",
+  "login.secretName": "Secreto",
+  "login.engine": "Base de datos",
+  "login.interval": "Cada",
+  "login.rotatedAt": "Última rotación",
+  "login.nextDueAt": "Próxima rotación",
+  "login.failures": "Fallos seguidos"
 }

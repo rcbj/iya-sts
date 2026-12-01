@@ -69,5 +69,19 @@
   "nothingPublished": "除了上面机密中已有的信息，此提供方不发布任何关于存储本身的信息 &mdash; 云机密管理器就是一个端点加一套访问策略，它能说的一切都是关于机密的。",
   "tab.keys": "加密密钥",
   "tab.database": "数据库密码",
-  "tab.mail": "邮件密钥"
+  "tab.mail": "邮件密钥",
+  "login.title": "数据库密码轮换",
+  "login.what": "本服务可以把自己的数据库登录作为服务账户来轮换：先把新密码推送到机密存储，再修改数据库角色，这样每个节点在下一次连接时都能读到它。",
+  "login.on": "开启",
+  "login.off": "关闭",
+  "login.offTitle": "数据库密码不会轮换",
+  "login.state": "轮换",
+  "login.account": "服务账户",
+  "login.destination": "机密目标",
+  "login.secretName": "机密",
+  "login.engine": "数据库",
+  "login.interval": "每",
+  "login.rotatedAt": "上次轮换",
+  "login.nextDueAt": "下次轮换",
+  "login.failures": "连续失败次数"
 }

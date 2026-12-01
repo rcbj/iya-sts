@@ -15343,6 +15343,24 @@ is the operator's page; each file's header argues its part.
   refuses browsers, ends what the entry held (`account_state.endEverything()`),
   as the console's own act does. No door is on the PEP's certificate path
   (`xacml/CLAUDE.md`), and with no destination the rotation job skips it.
+* **THE SERVICE'S OWN DATABASE LOGIN IS ONE, WITH A ROTATION TARGET OF ITS
+  OWN (#2412, ASVS 5.0.0 13.3.4; rcbj, 2026-12-01: "use the service account
+  password rotation mechanism for the database password").**
+  `stsRotationTarget: database-login` on `sts-database-login` in the default
+  realm (`database_login.ts`, provisioned at start under the bootstrap claim
+  where `persistence.databasePasswordWriteCredential` is set): the same claim,
+  generation and push, the push MERGED for Vault (`secrets.js`'s `pushVault()`
+  reads the version and replaces the one field, so `secret/sts`'s KV `kek`
+  survives), and in place of `setPassword()` the database's role changes its
+  own password (`persistence.changeDatabasePassword()`, a verifier from
+  `crypto.js`, never the password). A change that answered no is checked by a
+  login with the new one (a lost answer is a change), else the held password
+  is PUSHED BACK (STS-SVCACCT-0072; failing that, the alarm STS-SVCACCT-0073).
+  No overlap, no CAEP. Refused before any claim outside the default realm
+  (0069), with no database to change or nowhere to push (0070), or a
+  destination that is not where the password is read (0071). Every other node
+  finds the new value through `knex_store.js`'s retry-once on a refused login
+  (`persistence/CLAUDE.md`). `tests/database_login_rotation.js`.
 
 ## 3be. `mail_factor.ts`: THE EMAILED FACTOR AS A FACT ABOUT A PERSON (#64, 2026-09-23)
 

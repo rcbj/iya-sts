@@ -285,6 +285,31 @@ which is raised as an alarm at once.
 Destinations are application entries registered under **Directory → Secret
 destinations**. Each one holds the write credential for its secrets manager.
 
+### The service's own database login
+
+The service rotates its own database password with this mechanism (ASVS 5.0.0
+13.3.4). The login is the service account `sts-database-login` in the default
+realm, which carries `stsRotationTarget: database-login`. Its rotation follows
+the same claim, generation and push. Steps 4 and 5 differ:
+
+* The commit changes the **database role's** password, not a directory
+  password. The account has none and signs in nowhere. There is no overlap,
+  because a role has one password. A connection that is already open keeps
+  working. A new connection that the database refuses reads the password again
+  and is tried once more.
+* If the database does not take the password, the password it still accepts
+  is pushed back (STS-SVCACCT-0072). If that push fails as well, the alarm is
+  STS-SVCACCT-0073. No CAEP event is sent, because no person is behind the
+  account.
+
+The service creates the account, its destination `sts-database-password` and
+its profile `database-login` (30 days) at start, when
+`persistence.databasePasswordWriteCredential` is set. It refuses to rotate a
+database login outside the default realm (STS-SVCACCT-0069), or in a process
+with no database it can change (STS-SVCACCT-0070). It also refuses one whose
+destination does not write where the password is read (STS-SVCACCT-0071).
+[Persistence](persistence.md#rotating-the-database-password) has the rest.
+
 ## Its certificates name it `urn:sts:sa:`
 
 Every certificate this service issues names its holder in a URI

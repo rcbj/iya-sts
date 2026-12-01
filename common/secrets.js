@@ -5511,6 +5511,17 @@ async function pushVault(target) {
                              'STS-SECDEST-0002');
   const name = vaultSegment(target.secretName, 'The secret name',
                             'STS-SECDEST-0014');
+  // THE DATABASE LOGIN'S TOKEN IS PERIODIC (#2412, `openbao/seed.js`): it is
+  // renewed before each merged push, so it lives as long as the rotation
+  // runs. A token that is not renewable answers an error, which changes
+  // nothing: the push below says whether the token still works.
+  if (target.merge) {
+    try {
+      await vaultRequest(target, 'POST', 'v1/auth/token/renew-self', {});
+    } catch (e) {
+      log.debug("Caught in pushVault(): " + ((e && e.message) || e));
+    }
+  }
   let meta;
   try {
     meta = await vaultRequest(target, 'GET', 'v1/' + mount + '/metadata/' +
@@ -5531,10 +5542,43 @@ async function pushVault(target) {
       name + ' and create or update on ' + mount + '/data/' + name + '.',
       'STS-SECDEST-0005');
   }
-  const current = Number(meta.json.data.current_version || 0);
+  let current = Number(meta.json.data.current_version || 0);
   const payload = payloadOf(target);
-  const data = payload.object ||
+  let data = payload.object ||
     { [String(target.field || 'value')]: payload.text };
+  // A FIELD MERGED INTO THE VERSION THERE (#2412): the service's own
+  // database password lives beside other members of one KV secret — in the
+  // compose stack `secret/sts` holds the KV `kek` too — and a KV v2 write
+  // replaces the whole map. So the version the metadata names is READ (the
+  // `read` capability on <mount>/data/<name>, which the destination's
+  // policy grants for this one path) and written back with the one field,
+  // and `<field>RotatedAt`, replaced, under the same check-and-set: a
+  // version written in between is refused, never overwritten.
+  if (target.merge && !payload.object) {
+    let held;
+    try {
+      held = await vaultRequest(target, 'GET', 'v1/' + mount + '/data/' +
+                                name + '?version=' + current);
+    } catch (e) {
+      throw pushRefusal('the Vault at ' + target.endpoint + ' could not be ' +
+        'reached: ' + storeSaid(e), 'STS-SECDEST-0005');
+    }
+    const heldData = held.json && held.json.data && held.json.data.data;
+    if (held.status !== 200 || !heldData || typeof heldData !== 'object') {
+      throw pushRefusal('the Vault at ' + target.endpoint + ' would not give ' +
+        'version ' + current + ' of "' + mount + '/' + name + '" to merge ' +
+        'the new value into: ' + vaultSaid(held) + '. The destination\'s ' +
+        'token needs read on ' + mount + '/data/' + name + ' for a merged ' +
+        'push, and the version must not be deleted.', 'STS-SECDEST-0017');
+    }
+    const field = String(target.field || 'value');
+    data = Object.assign({}, heldData, {
+      [field]: payload.text,
+      [field + 'RotatedAt']: String((target.value &&
+                                     target.value.rotatedAt) || '') });
+    current = Number((held.json.data.metadata &&
+                      held.json.data.metadata.version) || current);
+  }
   let written;
   try {
     written = await vaultRequest(target, 'POST', 'v1/' + mount + '/data/' +
@@ -5617,6 +5661,32 @@ function pushFile(target) {
 }
 
 /**
+ * Says where the database password is read from, the fallbacks resolved: the
+ * location the database login's rotation (#2412) pushes to, so the push and
+ * every node's read name one place.
+ *
+ * @returns `{ provider, where, borrowed, field, vault, region, caPath }`
+ */
+function databasePasswordLocation() {
+  log.debug("Entering databasePasswordLocation().");
+  const spec = DATABASE_PASSWORD;
+  const provider = String(specValue(spec, 'provider') || 'none').trim() ||
+                   'none';
+  const location = locationOf(spec, provider === 'file' ? 'file' : 'ref');
+  const out = {
+    provider: provider,
+    where: location.where,
+    borrowed: location.borrowed,
+    field: fieldOf(spec),
+    vault: reachOf(spec, 'vault'),
+    region: reachOf(spec, 'region'),
+    caPath: String(config.value('keys.vaultCaCert') || '').trim()
+  };
+  log.debug("Leaving databasePasswordLocation(). " + provider);
+  return out;
+}
+
+/**
  * Pushes a new version of one secret to a secrets manager: the write path a
  * service account's rotation stands on (#221). Never creates a secret.
  *
@@ -5624,7 +5694,9 @@ function pushFile(target) {
  *   `secretName`, `payload` ('password' or 'json'), `value` ({ username,
  *   password, realm, rotatedAt }), `credential`, and the provider's own
  *   `region`, `project`, `endpoint`, `mount`, `field`, `directory`,
- *   `caCertificates`
+ *   `caCertificates`, and `merge` (#2412: for `vault`, the field merged
+ *   into the version there rather than the whole map replaced; the other
+ *   providers write a secret of the password's own and ignore it)
  * @returns the version the store answered, as text
  * @throws an Error carrying an STS-SECDEST code; its message never holds
  *   the value written or the credential
@@ -5748,6 +5820,7 @@ module.exports = {
   readSourceSecret: readSourceSecret,
   readDatabasePassword: readDatabasePassword,
   describeDatabasePassword: describeDatabasePassword,
+  databasePasswordLocation: databasePasswordLocation,
   configuredFor: configuredFor,
   // How a secret reaches its store, and where the cert auth method is mounted
   // (both 2026-09-12). Exported for `tests/database_password.js`: they decide

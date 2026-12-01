@@ -69,5 +69,19 @@
   "nothingPublished": "Walang inilalathala ang provider na ito tungkol sa mismong store bukod sa nasa secret na sa itaas &mdash; ang cloud secret manager ay isang endpoint at isang access policy, at lahat ng sasabihin nito ay tungkol sa secret.",
   "tab.keys": "Mga encryption key",
   "tab.database": "Mga password ng database",
-  "tab.mail": "Mga sikreto ng mail"
+  "tab.mail": "Mga sikreto ng mail",
+  "login.title": "Pag-rotate ng password ng database",
+  "login.what": "Kaya ng serbisyong ito na i-rotate ang sarili nitong login sa database bilang isang service account: ipinapadala muna ang bagong password sa secret store at saka binabago ang role sa database, kaya makikita ito ng bawat node sa susunod nitong koneksyon.",
+  "login.on": "naka-on",
+  "login.off": "naka-off",
+  "login.offTitle": "Hindi nagro-rotate ang password ng database",
+  "login.state": "Pag-rotate",
+  "login.account": "Service account",
+  "login.destination": "Destinasyon ng secret",
+  "login.secretName": "Secret",
+  "login.engine": "Database",
+  "login.interval": "Bawat",
+  "login.rotatedAt": "Huling pag-rotate",
+  "login.nextDueAt": "Susunod na pag-rotate",
+  "login.failures": "Sunod-sunod na pagkabigo"
 }

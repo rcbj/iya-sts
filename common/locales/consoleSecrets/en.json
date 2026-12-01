@@ -69,5 +69,19 @@
   "nothingPublished": "This provider publishes nothing about the store itself beyond what is already on the secret above &mdash; a cloud secret manager is an endpoint and an access policy, and everything it will say is said about the secret.",
   "tab.keys": "Encryption keys",
   "tab.database": "Database passwords",
-  "tab.mail": "Mail secrets"
+  "tab.mail": "Mail secrets",
+  "login.title": "Rotation of the database password",
+  "login.what": "This service can rotate its own database login as a service account: a new password is pushed to the secret store first and the database role is changed after, so every node finds it at its next connection.",
+  "login.on": "on",
+  "login.off": "off",
+  "login.offTitle": "The database password does not rotate",
+  "login.state": "Rotation",
+  "login.account": "Service account",
+  "login.destination": "Secret destination",
+  "login.secretName": "Secret",
+  "login.engine": "Database",
+  "login.interval": "Every",
+  "login.rotatedAt": "Last rotated",
+  "login.nextDueAt": "Next due",
+  "login.failures": "Failures in a row"
 }

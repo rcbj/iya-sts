@@ -69,5 +69,19 @@
   "nothingPublished": "Ce fournisseur ne publie rien sur le stockage lui-même au-delà de ce qui figure déjà sur le secret ci-dessus &mdash; un gestionnaire de secrets cloud est un point de terminaison et une politique d’accès, et tout ce qu’il dira concerne le secret.",
   "tab.keys": "Clés de chiffrement",
   "tab.database": "Mots de passe de la base de données",
-  "tab.mail": "Secrets de messagerie"
+  "tab.mail": "Secrets de messagerie",
+  "login.title": "Rotation du mot de passe de la base de données",
+  "login.what": "Ce service peut faire tourner sa propre connexion à la base de données en tant que compte de service : un nouveau mot de passe est d’abord envoyé au magasin de secrets, puis le rôle de la base de données est modifié, si bien que chaque nœud le trouve à sa prochaine connexion.",
+  "login.on": "activée",
+  "login.off": "désactivée",
+  "login.offTitle": "Le mot de passe de la base de données ne tourne pas",
+  "login.state": "Rotation",
+  "login.account": "Compte de service",
+  "login.destination": "Destination du secret",
+  "login.secretName": "Secret",
+  "login.engine": "Base de données",
+  "login.interval": "Tous les",
+  "login.rotatedAt": "Dernière rotation",
+  "login.nextDueAt": "Prochaine rotation",
+  "login.failures": "Échecs consécutifs"
 }
