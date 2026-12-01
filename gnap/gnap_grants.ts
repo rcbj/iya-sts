@@ -2367,7 +2367,11 @@ class GnapGrants {
       // And an assertion only for the client it was issued to (#497, RFC
       // 9635 section 11.13): every name the presenting client goes by.
       clientNames: [identifier].concat(DomainMap.fieldOf('OAuthClient',
-        'clientIds', (app && app.fields) || {}) || [])
+        'clientIds', (app && app.fields) || {}) || []),
+      // The signatures the cell routing hint already verified for THIS
+      // request (`gnap_cells.ts`), so none is verified twice; absent in
+      // single-cell mode, where nothing is hinted.
+      memo: req && req.stsGnapAssertionReads
     });
     if (!resolved.ok) {
       log.debug("Leaving GnapGrants.createGrant(). User refused.");
