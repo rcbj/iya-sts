@@ -1814,6 +1814,12 @@ apart. **The xacml-pep binary applies the rule and reports
 `policyRevision` since #2360** (`rust/bins/xacml-pep/src/sync.rs`;
 `xacml-pep/CLAUDE.md`, *The policy revision held*); only a STRICTLY lower
 revision is refused, so a token change at the same revision is adopted.
+**The rule holds for an ORDINARY pull only: the repository can go back** — a
+postgres or MariaDB restore rolls the counter back with `ou=policies`, and a
+memory store numbers from near 1 after a restart — so a pull asked with no
+token (a full pull, the console's Sync) is authoritative, and the binary
+also adopts a lower revision after three consecutive answers agree on it
+(`STS-XPEP-0143`).
 
 `tests/xacml_policy_revisions.js` holds the backfill, every kind of change,
 an out-of-band edit, a restart with no shared counter, concurrent changes,

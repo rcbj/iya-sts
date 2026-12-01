@@ -27422,11 +27422,19 @@ const CODES = [
     summary: 'A policy pull was answered with a set older than the one ' +
       'this remote PEP holds (#2360): its revision is lower than the ' +
       'revision held, or it sends a policy at a lower revision than the ' +
-      'copy held. Expected for a moment while two nodes of the service ' +
+      'copy held; or a 304 named a Policy-Revision lower than the one ' +
+      'held. Expected for a moment while two nodes of the service ' +
       'disagree, and not a failure of the pull: the set held is kept and ' +
-      'enforced, and GET / counts it as holding.olderSetsRefused. An ' +
-      'equal revision under a new sync token is installed.',
-    spec: 'none — logged at info; the set held is kept' },
+      'enforced, and GET / counts a refused set as ' +
+      'holding.olderSetsRefused. An equal revision under a new sync token ' +
+      'is installed. Logged once when a run of answers naming one lower ' +
+      'revision and token begins, not on every poll. The service\'s ' +
+      'repository can also go back for good — a postgres or MariaDB ' +
+      'restore from a backup, or a restart of a memory store — and then ' +
+      'every poll answers the same: after three consecutive agreeing ' +
+      'answers the PEP adopts the lower revision (STS-XPEP-0143), and a ' +
+      'Sync from the console (a full pull) adopts it at once.',
+    spec: 'none — logged at warn, once a run; the set held is kept' },
   { code: 'STS-XPEP-0142',
     summary: 'The policy pull was answered 503 temporarily_unavailable ' +
       'twice (#2360): the service is still assigning a revision to a ' +
@@ -27435,6 +27443,18 @@ const CODES = [
       'interval (at most ten seconds), keeps the set it holds, does not ' +
       'count the pull as failed, and asks again at the next poll.',
     spec: 'none — logged at info; the set held is kept' },
+  { code: 'STS-XPEP-0143',
+    summary: 'The remote PEP installed a policy set, or a 304\'s ' +
+      'Policy-Revision, LOWER than the revision it held (#2360): the ' +
+      'service\'s policy repository went back — a postgres or MariaDB ' +
+      'restore from a backup rolls the counter back with ou=policies, and ' +
+      'a memory store numbers from near 1 again after a restart. Adopted ' +
+      'after three consecutive answers agreed on the revision and token ' +
+      '(a node a moment behind answers at most once), or at once on a ' +
+      'full pull (a Sync from the console), which is authoritative. The ' +
+      'answer\'s revision is the new floor and its policies\' revisions ' +
+      'replace those held. Logged once each time.',
+    spec: 'none — logged at warn; the lower set is enforced' },
   { code: 'STS-AUTHZEN-0001',
     summary: 'An AuthZEN access evaluation request was not a JSON object.',
     spec: 'HTTP 400, an error message' },

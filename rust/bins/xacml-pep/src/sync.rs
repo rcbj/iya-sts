@@ -70,15 +70,25 @@
 //!   poll. **The compare and the install are ONE step**, under the lock
 //!   the install takes (`load()`), so no interleaving of two pulls can end
 //!   on the older set. A 304's `Policy-Revision` raises the revision held
-//!   (never lowers it) when the token held is still the one that was
-//!   asked about. The revision held goes on every heartbeat as
-//!   `policyRevision`, with which the service counts this PEP current only
-//!   while it holds the repository's revision as well as its token. A
-//!   service that sends no revisions is followed by its token alone, as
-//!   before. `503 temporarily_unavailable` (the service is still numbering
-//!   a change) keeps the set held, is asked once more after the shorter
-//!   of its `Retry-After` and the poll interval (bounded), and is then
-//!   left to the next poll (`STS-XPEP-0142`).
+//!   when the token held is still the one that was asked about. **The
+//!   service's repository CAN go back** — restored from a backup with its
+//!   counter, or a memory store restarted — so the floor is not absolute:
+//!   a FULL pull (the console's Sync, asked with no token) is installed
+//!   whatever its revision and replaces the document revisions held, and
+//!   `LOWERED_AGREEMENT` consecutive answers naming the same lower
+//!   revision under the same token (200s refused, or 304s) are adopted
+//!   (`STS-XPEP-0143`); a race gives at most one such answer. The refusal
+//!   is said once a run, at warn. Two sets at one revision under different
+//!   tokens cannot be ordered (a token is a digest), so the one installed
+//!   last wins and the next poll's `since` repairs it. The revision held
+//!   goes on every heartbeat as `policyRevision`, with which the service
+//!   counts this PEP current only while it holds the repository's revision
+//!   as well as its token. A service that sends no revisions is followed
+//!   by its token alone, as before. `503 temporarily_unavailable` (the
+//!   service is still numbering a change) keeps the set held, is asked
+//!   once more after the shorter of its `Retry-After` and the poll
+//!   interval (bounded), and is then left to the next poll
+//!   (`STS-XPEP-0142`).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -561,6 +571,33 @@ struct State {
     /// When the last FULL pull was started (a Sync from the console,
     /// 2026-11-16), so one is honoured at most once a poll interval.
     last_full_pull: Option<std::time::Instant>,
+    /// The run of consecutive answers naming the SAME lower revision under
+    /// the same token (#2360's restore case): counted, and after
+    /// `LOWERED_AGREEMENT` of them adopted, under this lock with the
+    /// compare and the install. `None` while the last answer agreed with
+    /// what is held.
+    lower_run: Option<LowerRun>,
+}
+
+/// Which kind of answer a run of lower revisions is made of: a 200 whose
+/// set was refused, or a 304 whose `Policy-Revision` is below the one held.
+/// The two never count towards one another.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum LowerKind {
+    Set,
+    Unchanged,
+}
+
+/// Consecutive answers naming one lower revision (#2360). `revision` is the
+/// answer's top-level revision (`None` for a set that sent none and was
+/// refused on a document), `token` the set's sync token, or for a 304 the
+/// token it was asked about.
+#[derive(Clone, Debug)]
+struct LowerRun {
+    kind: LowerKind,
+    revision: Option<u64>,
+    token: String,
+    count: u32,
 }
 
 /// What `GET /` asks the proxy's relying parties about their CAEP/RISC
@@ -638,6 +675,7 @@ impl Sync {
                 },
                 last_settings_kept_why: String::new(),
                 last_full_pull: None,
+                lower_run: None,
             }),
             signals_reporter: Mutex::new(None),
             streams_reporter: Mutex::new(None),
@@ -1284,15 +1322,66 @@ impl Sync {
             state.held.last_pull_why =
                 "Unchanged; this copy is current.".into();
             // THE SAME SET, NOW KNOWN CURRENT AT `Policy-Revision` (#2360):
-            // raised, never lowered, and only while the token held is the
-            // one this pull asked about — a pull that installed another set
-            // meanwhile is not described by this answer.
-            if let Some(told) = told {
-                if !token.is_empty()
-                    && state.held.sync_token == token
-                    && state.held.revision.is_none_or(|held| told > held)
-                {
-                    state.held.revision = Some(told);
+            // raised at once, and only while the token held is the one this
+            // pull asked about — a pull that installed another set
+            // meanwhile is not described by this answer. LOWERED only after
+            // `LOWERED_AGREEMENT` consecutive 304s name the same lower
+            // revision for the same token: the service's store was restored
+            // from a backup, or a memory store restarted, with the same
+            // policies (a race gives at most one such answer).
+            let describes_held =
+                !token.is_empty() && state.held.sync_token == token;
+            match (told, state.held.revision) {
+                (Some(told), Some(held)) if describes_held && told < held => {
+                    let agreed = note_lower(
+                        &mut state,
+                        LowerKind::Unchanged,
+                        Some(told),
+                        &token,
+                        &format!(
+                            "The PDP answered 304 for the set held at \
+                             revision {} and named revision {}, lower than \
+                             the one held.",
+                            held, told
+                        ),
+                    );
+                    if agreed >= LOWERED_AGREEMENT {
+                        state.lower_run = None;
+                        state.held.revision = Some(told);
+                        // The repository's revision is at least every
+                        // document's, so a document held above it was
+                        // numbered by the history the service lost.
+                        state.held.revisions.retain(|_, r| *r <= told);
+                        state.held.last_pull_why = format!(
+                            "Unchanged; this copy is current. The PDP named \
+                             revision {} on {} consecutive answers, lower \
+                             than the revision {} held, so its repository \
+                             went back (a restore, or a restart of a memory \
+                             store) and this PEP now holds revision {}.",
+                            told, LOWERED_AGREEMENT, held, told
+                        );
+                        tracing::warn!(
+                            "{}xacml-pep: {}",
+                            tag("STS-XPEP-0143"),
+                            state.held.last_pull_why
+                        );
+                    } else {
+                        state.held.last_pull_why = format!(
+                            "Unchanged, but the PDP named revision {}, lower \
+                             than the revision {} held ({} of {} agreeing \
+                             answers before it is adopted).",
+                            told, held, agreed, LOWERED_AGREEMENT
+                        );
+                    }
+                }
+                (Some(told), held) => {
+                    state.lower_run = None;
+                    if describes_held && held.is_none_or(|held| told > held) {
+                        state.held.revision = Some(told);
+                    }
+                }
+                (None, _) => {
+                    state.lower_run = None;
                 }
             }
             return;
@@ -1318,7 +1407,7 @@ impl Sync {
             return;
         };
         let on = self.client.credential().used_on(answer.no_token.as_deref());
-        self.load(&said, told, cause, &on);
+        self.load(&said, told, cause, &on, full);
     }
 
     /// How long to wait before asking again after a 503 while the service
@@ -1363,7 +1452,21 @@ impl Sync {
     /// no `revision`. **The revision check and the install are one step**
     /// (#2360): both are made under the one lock the install takes, so of
     /// two pulls finishing in either order this PEP ends on the newer set.
-    fn load(&self, said: &Value, told: Option<u64>, cause: &str, on: &str) {
+    ///
+    /// **A FULL pull (`full`, asked with no token) is authoritative**: it is
+    /// installed whatever its revision, which becomes the new floor, and its
+    /// documents' revisions REPLACE those held. So is a lower set after
+    /// `LOWERED_AGREEMENT` consecutive answers agreeing on its revision and
+    /// token. Both are how this PEP follows a service whose repository went
+    /// back — restored from a backup, or a memory store restarted.
+    fn load(
+        &self,
+        said: &Value,
+        told: Option<u64>,
+        cause: &str,
+        on: &str,
+        full: bool,
+    ) {
         let rows = said["policies"].as_array().cloned().unwrap_or_default();
         let offered = said["revision"].as_u64().or(told);
         let (documents, unnumbered) = document_revisions(&rows);
@@ -1456,41 +1559,84 @@ impl Sync {
         let now = iso_now();
         let mut state = self.lock();
         state.last_kept_why.clear();
-        if let Err(older) = admit(&state.held, offered, &documents) {
-            // A NODE A MOMENT BEHIND ANSWERED (#2360): what is held is
-            // newer than anything this answer says, so it is kept and this
-            // is a successful pull, not a failure. Said at info: it is
-            // expected while two nodes disagree for a moment.
-            state.held.older_refused += 1;
-            state.held.last_pull_at = now;
-            state.held.last_pull_ok = true;
-            state.held.last_pull_why = format!(
-                "{} Keeping the {} policy(ies) held at revision {}, token \
-                 {}.",
-                older,
-                state.held.policy_count,
-                state
-                    .held
-                    .revision
-                    .map(|r| r.to_string())
-                    .unwrap_or_default(),
-                state.held.sync_token
-            );
-            tracing::info!(
-                "{}xacml-pep: {}",
-                tag("STS-XPEP-0141"),
-                state.held.last_pull_why
-            );
-            return;
-        }
+        // Whether this set takes the floor DOWN: refused on an ordinary
+        // pull until enough answers agree, installed at once on a full one.
+        let lowered = match admit(&state.held, offered, &documents) {
+            Ok(()) => None,
+            Err(older) if full => Some(older),
+            Err(older) => {
+                let agreed = note_lower(
+                    &mut state,
+                    LowerKind::Set,
+                    offered,
+                    &token,
+                    &older,
+                );
+                if agreed >= LOWERED_AGREEMENT {
+                    Some(older)
+                } else {
+                    // A NODE A MOMENT BEHIND ANSWERED (#2360), or the
+                    // service's repository went back and this is one of the
+                    // agreeing answers that will show it: what is held is
+                    // kept, and this is a successful pull, not a failure.
+                    // Said once, when the run began (`note_lower()`).
+                    state.held.older_refused += 1;
+                    state.held.last_pull_at = now;
+                    state.held.last_pull_ok = true;
+                    state.held.last_pull_why = format!(
+                        "{} Keeping the {} policy(ies) held at revision {}, \
+                         token {} ({} of {} agreeing answers before a lower \
+                         revision is adopted; a Sync from the console adopts \
+                         it at once).",
+                        older,
+                        state.held.policy_count,
+                        state
+                            .held
+                            .revision
+                            .map(|r| r.to_string())
+                            .unwrap_or_default(),
+                        state.held.sync_token,
+                        agreed,
+                        LOWERED_AGREEMENT
+                    );
+                    return;
+                }
+            }
+        };
+        state.lower_run = None;
         // Each document's revision: the one this set sends, or for a row
         // the service had not numbered yet, the copy held's — so a
-        // document never goes backwards.
+        // document never goes backwards. Not when the floor went down: the
+        // set's own revisions REPLACE the history the service lost.
         let mut revisions = documents;
-        for name in unnumbered {
-            if let Some(kept) = state.held.revisions.get(&name) {
-                revisions.insert(name, *kept);
+        if lowered.is_none() {
+            for name in unnumbered {
+                if let Some(kept) = state.held.revisions.get(&name) {
+                    revisions.insert(name, *kept);
+                }
             }
+        }
+        if let Some(older) = &lowered {
+            tracing::warn!(
+                "{}xacml-pep: {} Installed anyway, {}: the service's policy \
+                 repository went back (a restore from a backup, or a restart \
+                 of a memory store), and this PEP now holds revision {}, \
+                 token {}.",
+                tag("STS-XPEP-0143"),
+                older,
+                if full {
+                    "because a full pull is authoritative".to_string()
+                } else {
+                    format!(
+                        "after {} consecutive answers agreed on it",
+                        LOWERED_AGREEMENT
+                    )
+                },
+                offered
+                    .map(|r| r.to_string())
+                    .unwrap_or_else(|| "none".into()),
+                token
+            );
         }
         let previous = state.held.clone();
         state.held = Held {
@@ -1539,7 +1685,7 @@ impl Sync {
     /// A pulled policy set handed straight in, for a test that has no PDP.
     #[cfg(test)]
     pub fn load_for_test(&self, said: &Value) {
-        self.load(said, None, "test", "a test");
+        self.load(said, None, "test", "a test", false);
     }
 
     /// A pulled AuthZEN catalogue handed straight in, for a test that has
@@ -2423,6 +2569,56 @@ fn still_numbering(answer: &crate::pdp_client::Answer) -> bool {
             .is_some_and(|j| j["error"] == "temporarily_unavailable")
 }
 
+/// HOW MANY CONSECUTIVE ANSWERS MUST NAME THE SAME LOWER REVISION, under
+/// the same token, before this PEP believes the service went back (#2360).
+/// Two pulls racing to two nodes a moment apart give at most ONE stale
+/// answer — the next one from either node is at least as new as what was
+/// installed, and any agreeing answer, or any install, ends the run. A
+/// service whose repository was restored from a backup, or whose memory
+/// store restarted, gives the same lower answer on every poll. Three is the
+/// smallest count a single stale answer, and a lagging node's second, cannot
+/// reach, and costs a restored service three poll intervals; a Sync from the
+/// console (a full pull) adopts it at once.
+const LOWERED_AGREEMENT: u32 = 3;
+
+/// Counts an answer naming a lower revision than the one held, under the
+/// lock the caller holds, and answers how many consecutive answers have now
+/// agreed on it (kind, revision and token). A new run is said ONCE, at warn
+/// (`STS-XPEP-0141`), not on every poll.
+fn note_lower(
+    state: &mut State,
+    kind: LowerKind,
+    revision: Option<u64>,
+    token: &str,
+    why: &str,
+) -> u32 {
+    let continues = state.lower_run.as_ref().is_some_and(|run| {
+        run.kind == kind && run.revision == revision && run.token == token
+    });
+    if continues {
+        if let Some(run) = state.lower_run.as_mut() {
+            run.count += 1;
+            return run.count;
+        }
+    }
+    state.lower_run = Some(LowerRun {
+        kind,
+        revision,
+        token: token.to_string(),
+        count: 1,
+    });
+    tracing::warn!(
+        "{}xacml-pep: {} Kept the set held; a node a moment behind answers \
+         this once, while a service restored from a backup (or a restarted \
+         memory store) answers it every time, so after {} agreeing answers \
+         this PEP adopts it. A Sync from the console adopts it at once.",
+        tag("STS-XPEP-0141"),
+        why,
+        LOWERED_AGREEMENT
+    );
+    1
+}
+
 /// `Policy-Revision`: a non-negative integer, or nothing.
 fn header_revision(text: Option<&str>) -> Option<u64> {
     text.and_then(|t| t.trim().parse::<u64>().ok())
@@ -2459,20 +2655,21 @@ fn document_revisions(rows: &[Value]) -> (HashMap<String, u64>, Vec<String>) {
 /// copy held is refused WHOLE — installing the rest beside an older copy
 /// would be a set the service never answered. A service that sends no
 /// revision, or a set held without one, is followed by its token alone.
+/// The document check runs whenever the set sends document revisions, even
+/// with no top-level one.
 fn admit(
     held: &Held,
     offered: Option<u64>,
     documents: &HashMap<String, u64>,
 ) -> Result<(), String> {
-    let (Some(current), Some(offered)) = (held.revision, offered) else {
-        return Ok(());
-    };
-    if offered < current {
-        return Err(format!(
-            "The PDP answered a policy set at revision {}, older than the \
-             revision {} held, so it was not installed.",
-            offered, current
-        ));
+    if let (Some(current), Some(offered)) = (held.revision, offered) {
+        if offered < current {
+            return Err(format!(
+                "The PDP answered a policy set at revision {}, older than the \
+                 revision {} held, so it was not installed.",
+                offered, current
+            ));
+        }
     }
     let mut names: Vec<&String> = documents.keys().collect();
     names.sort();
@@ -2947,9 +3144,9 @@ mod tests {
     }
 
     /// A 304 carrying a higher `Policy-Revision` raises the revision held,
-    /// a lower one does not lower it, and none leaves it alone.
+    /// one lower one does not lower it, and none leaves it alone.
     #[tokio::test]
-    async fn a_304_raises_the_revision_and_never_lowers_it() {
+    async fn a_304_raises_the_revision_and_one_lower_does_not_lower_it() {
         let (base, seen) = replying(vec![
             Reply::set("t5", Some(5), &[("root", 5)]),
             Reply::unchanged(Some(8)),
@@ -3092,5 +3289,235 @@ mod tests {
             assert_eq!(held(&sync).0, format!("t{}", newer), "round {}", round);
             assert_eq!(held(&sync).1, Some(newer), "round {}", round);
         }
+    }
+    // -----------------------------------------------------------------------
+    // A SERVICE WHOSE REPOSITORY WENT BACK (#2360's review): restored from a
+    // backup, or a memory store restarted. Adopted after
+    // `LOWERED_AGREEMENT` agreeing answers, or at once by a full pull; a
+    // single stale answer is still refused; STS-XPEP-0141 said once a run.
+    // -----------------------------------------------------------------------
+
+    /// The messages of the events logged on this thread while it is held:
+    /// a subscriber of the test's own, installed as the thread's default,
+    /// so the code under test carries nothing for it. Every test using it
+    /// runs on a current-thread runtime, where the mock service and the
+    /// pull both log on the test's thread.
+    #[derive(Clone, Default)]
+    struct Captured(Arc<Mutex<Vec<String>>>);
+
+    struct Message<'a>(&'a mut String);
+
+    impl tracing::field::Visit for Message<'_> {
+        fn record_debug(
+            &mut self,
+            field: &tracing::field::Field,
+            value: &dyn std::fmt::Debug,
+        ) {
+            if field.name() == "message" {
+                *self.0 = format!("{:?}", value);
+            }
+        }
+    }
+
+    impl tracing::Subscriber for Captured {
+        fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
+            true
+        }
+        fn new_span(
+            &self,
+            _: &tracing::span::Attributes<'_>,
+        ) -> tracing::span::Id {
+            tracing::span::Id::from_u64(1)
+        }
+        fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {
+        }
+        fn record_follows_from(
+            &self,
+            _: &tracing::span::Id,
+            _: &tracing::span::Id,
+        ) {
+        }
+        fn event(&self, event: &tracing::Event<'_>) {
+            let mut message = String::new();
+            event.record(&mut Message(&mut message));
+            let level = event.metadata().level().to_string();
+            self.0
+                .lock()
+                .unwrap()
+                .push(format!("{} {}", level, message));
+        }
+        fn enter(&self, _: &tracing::span::Id) {}
+        fn exit(&self, _: &tracing::span::Id) {}
+    }
+
+    impl Captured {
+        fn install(&self) -> tracing::dispatcher::DefaultGuard {
+            tracing::dispatcher::set_default(&tracing::Dispatch::new(
+                self.clone(),
+            ))
+        }
+
+        /// The lines naming `code`, each "LEVEL message".
+        fn with(&self, code: &str) -> Vec<String> {
+            self.0
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|line| line.contains(code))
+                .cloned()
+                .collect()
+        }
+    }
+
+    /// A RESTORE: every answer after the first names revision 3, under one
+    /// token, below the 9 held. The first `LOWERED_AGREEMENT - 1` are
+    /// refused and the next is installed as the new floor, its document
+    /// revisions replacing those held; a newer set then follows as usual.
+    /// STS-XPEP-0141 is said once for the run, at warn, and the adoption
+    /// once (STS-XPEP-0143).
+    #[tokio::test]
+    async fn a_restored_lower_revision_is_adopted_after_agreeing_answers() {
+        let captured = Captured::default();
+        let _guard = captured.install();
+        let restored = Reply::set("t3", Some(3), &[("root", 3), ("a", 2)]);
+        let (base, _) = replying(vec![
+            Reply::set("t9", Some(9), &[("root", 9), ("a", 8), ("b", 7)]),
+            restored.clone(),
+            restored.clone(),
+            restored,
+            Reply::set("t4", Some(4), &[("root", 4), ("a", 4)]),
+        ])
+        .await;
+        let sync = settings_sync(&base);
+        sync.pull_once("poll", false).await;
+        assert_eq!(held(&sync), ("t9".into(), Some(9), 0));
+        for refused in 1..LOWERED_AGREEMENT {
+            sync.pull_once("poll", false).await;
+            assert_eq!(
+                held(&sync),
+                ("t9".into(), Some(9), u64::from(refused)),
+                "answer {} of {} is refused",
+                refused,
+                LOWERED_AGREEMENT
+            );
+            assert_eq!(sync.holding_json()["lastPullOk"], true);
+        }
+        sync.pull_once("poll", false).await;
+        let refused = u64::from(LOWERED_AGREEMENT - 1);
+        assert_eq!(held(&sync), ("t3".into(), Some(3), refused), "adopted");
+        {
+            let state = sync.lock();
+            assert_eq!(state.held.revisions.get("a"), Some(&2));
+            assert_eq!(state.held.revisions.get("b"), None, "replaced");
+            assert!(state.lower_run.is_none());
+        }
+        sync.pull_once("poll", false).await;
+        assert_eq!(held(&sync), ("t4".into(), Some(4), refused));
+        let said = captured.with("STS-XPEP-0141");
+        assert_eq!(said.len(), 1, "said once a run: {:?}", said);
+        assert!(said[0].starts_with("WARN"), "{:?}", said);
+        let adopted = captured.with("STS-XPEP-0143");
+        assert_eq!(adopted.len(), 1, "{:?}", adopted);
+        assert!(adopted[0].starts_with("WARN"), "{:?}", adopted);
+    }
+
+    /// A FULL PULL (the console's Sync) is authoritative: a lower set is
+    /// installed at once, asked without a token, and its documents'
+    /// revisions replace those held.
+    #[tokio::test]
+    async fn a_full_pull_installs_a_lower_revision_at_once() {
+        let (base, seen) = replying(vec![
+            Reply::set("t9", Some(9), &[("root", 9), ("a", 8), ("b", 7)]),
+            Reply::set("t3", Some(3), &[("root", 3), ("a", 2)]),
+            Reply::set("t4", Some(4), &[("root", 4), ("a", 4)]),
+        ])
+        .await;
+        let sync = settings_sync(&base);
+        sync.pull_once("poll", false).await;
+        sync.pull_once("sync", true).await;
+        assert_eq!(held(&sync), ("t3".into(), Some(3), 0));
+        assert!(!seen.lock().unwrap().0[1].contains("since="));
+        {
+            let state = sync.lock();
+            assert_eq!(state.held.revisions.get("a"), Some(&2));
+            assert_eq!(state.held.revisions.get("b"), None);
+        }
+        sync.pull_once("poll", false).await;
+        assert_eq!(held(&sync), ("t4".into(), Some(4), 0));
+    }
+
+    /// THE RACE GUARD HOLDS: one stale answer between newer ones is
+    /// refused every time it comes, because each newer install ends the
+    /// run, though the same stale answer comes `LOWERED_AGREEMENT` times
+    /// in all.
+    #[tokio::test]
+    async fn a_single_interleaved_stale_answer_is_still_refused() {
+        let stale = Reply::set("t4", Some(4), &[("root", 4)]);
+        let (base, _) = replying(vec![
+            Reply::set("t5", Some(5), &[("root", 5)]),
+            stale.clone(),
+            Reply::set("t6", Some(6), &[("root", 6)]),
+            stale.clone(),
+            Reply::unchanged(Some(6)),
+            stale.clone(),
+            Reply::set("t7", Some(7), &[("root", 7)]),
+            stale,
+        ])
+        .await;
+        let sync = settings_sync(&base);
+        for _ in 0..8 {
+            sync.pull_once("poll", false).await;
+        }
+        assert_eq!(held(&sync), ("t7".into(), Some(7), 4));
+    }
+
+    /// A 304 naming a LOWER `Policy-Revision` lowers the revision held only
+    /// after `LOWERED_AGREEMENT` consecutive agreeing answers; one at the
+    /// revision held in between starts the count again.
+    #[tokio::test]
+    async fn a_304_lowers_the_revision_only_after_agreeing_answers() {
+        let captured = Captured::default();
+        let _guard = captured.install();
+        let (base, _) = replying(vec![
+            Reply::set("t9", Some(9), &[("root", 9), ("a", 8)]),
+            Reply::unchanged(Some(3)),
+            Reply::unchanged(Some(3)),
+            Reply::unchanged(Some(9)),
+            Reply::unchanged(Some(3)),
+            Reply::unchanged(Some(3)),
+            Reply::unchanged(Some(3)),
+        ])
+        .await;
+        let sync = settings_sync(&base);
+        sync.pull_once("poll", false).await;
+        for _ in 0..5 {
+            sync.pull_once("poll", false).await;
+            assert_eq!(held(&sync), ("t9".into(), Some(9), 0));
+        }
+        sync.pull_once("poll", false).await;
+        assert_eq!(held(&sync), ("t9".into(), Some(3), 0), "lowered");
+        assert!(sync.lock().held.revisions.get("a").is_none());
+        assert_eq!(captured.with("STS-XPEP-0141").len(), 2, "two runs");
+        assert_eq!(captured.with("STS-XPEP-0143").len(), 1);
+    }
+
+    /// A set sending NO top-level revision is still held to the revision
+    /// of each document it sends.
+    #[tokio::test]
+    async fn documents_are_checked_without_a_top_level_revision() {
+        let mut older = Reply::set("t6", Some(6), &[("root", 6), ("a", 2)]);
+        if let Some(body) = older.body.as_mut() {
+            body.as_object_mut().unwrap().remove("revision");
+        }
+        older.headers.retain(|(name, _)| *name != "policy-revision");
+        let (base, _) = replying(vec![
+            Reply::set("t5", Some(5), &[("root", 5), ("a", 3)]),
+            older,
+        ])
+        .await;
+        let sync = settings_sync(&base);
+        sync.pull_once("poll", false).await;
+        sync.pull_once("poll", false).await;
+        assert_eq!(held(&sync), ("t5".into(), Some(5), 1), "a at 2 < 3");
     }
 }

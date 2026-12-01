@@ -642,8 +642,9 @@ none), and:
 * **refuses a set whose revision is STRICTLY lower**, or which sends a
   document at a lower revision than the copy held — WHOLE, because the rest
   installed beside an older copy is a set the service never answered
-  (`admit()`, `STS-XPEP-0141`, at info: it is expected and the pull is not
-  a failure; `holding.olderSetsRefused` counts them). **An EQUAL revision
+  (`admit()`, `STS-XPEP-0141`; the pull is not a failure, and
+  `holding.olderSetsRefused` counts them). The document check runs whenever
+  the set sends document revisions, with or without a top-level one. **An EQUAL revision
   under a new token is installed and its token adopted**: the service moves
   the token without a revision for a change that decides nothing (a
   description, an orphan mark), and refusing it would leave this PEP never
@@ -656,10 +657,43 @@ none), and:
   install swapped. `racing_pulls_always_end_on_the_newer_revision` starts
   two pulls from a barrier, answered N and N-1 in either order, two hundred
   rounds, on a multi-threaded runtime;
-* **raises the revision from a 304's `Policy-Revision`**, never lowers it,
-  and only while the token held is still the one that pull asked about — a
-  304 describes the token it was asked with, not a set another pull
-  installed meanwhile;
+* **raises the revision from a 304's `Policy-Revision`** at once, and only
+  while the token held is still the one that pull asked about — a 304
+  describes the token it was asked with, not a set another pull installed
+  meanwhile;
+* **THE FLOOR IS NOT ABSOLUTE, BECAUSE THE SERVICE'S REPOSITORY CAN GO BACK**
+  (the review of #2385): a postgres or MariaDB restore from a backup rolls
+  the counter back with `ou=policies`, and a memory store numbers from near 1
+  after a restart. Refusing every lower answer for ever WEDGED the PEP: a
+  changed set was never installed, an unchanged one was answered 304 with a
+  lower `Policy-Revision` on every poll and the PEP read "not current" for
+  ever, while `lastPullOk` and a fresh `lastPullAt` made it look healthy,
+  and only a container restart (documented nowhere) got it out. So:
+  * **a FULL pull is authoritative** (`load(…, full)`; the console's Sync,
+    asked with no token): installed whatever its revision, which becomes
+    the floor, and its document revisions REPLACE those held instead of
+    being merged;
+  * **`LOWERED_AGREEMENT` (3) consecutive answers agreeing on one lower
+    revision and one token are adopted** (`STS-XPEP-0143`, at warn, once):
+    the same for 200s refused by `admit()` and for 304s naming a lower
+    `Policy-Revision` (the revision is lowered, and document revisions
+    above it dropped). A race gives at most one stale answer — any
+    agreeing answer and any install end the run (`State.lower_run`) — so
+    three is the smallest count a stale answer, and a lagging node's
+    second, cannot reach. The counting and the adopting are under the lock
+    the compare-and-install takes. `STS-XPEP-0141` is logged at warn ONCE,
+    when a run begins (`note_lower()`), not on every poll;
+  * the tests: `a_restored_lower_revision_is_adopted_after_agreeing_answers`
+    (and 0141 said once, 0143 once, read through a tracing subscriber of
+    the test's own), `a_full_pull_installs_a_lower_revision_at_once`,
+    `a_single_interleaved_stale_answer_is_still_refused`,
+    `a_304_lowers_the_revision_only_after_agreeing_answers`,
+    `documents_are_checked_without_a_top_level_revision`;
+* **two sets at ONE revision under different tokens cannot be ordered** (a
+  token is a digest, not a counter), so of two such pulls finishing
+  together the one installed last wins, and it may be the earlier token.
+  The next poll's `since=` repairs it: the service answers the current set
+  at the same revision, which is installed;
 * **sends `policyRevision` on every heartbeat**, `null` while it holds none
   (nothing pulled, or a service that sends no revisions, which it then
   follows by token alone, as before), and shows it on `GET /`
@@ -2596,7 +2630,8 @@ refused, a token grant refused, a DPoP nonce demanded twice, a resource
 refusing a new token; **0132–0134 are #1830's; 0135–0136 phase 4's**: a
 `PEP_TLS_CERT` (or an unused `PEP_TLS_KEY`) said once and ignored, and a CRL
 directory the CRL-only listener no longer binds for by default; 0060–0119
-are #1760's. `tests/error_codes.js` scans `rust/`'s
+are #1760's; **0141–0143 the policy revision's** (#2360): an older answer
+kept, a 503 while the service numbers a change, a lower revision adopted. `tests/error_codes.js` scans `rust/`'s
 `.rs` files with the rest. **Eight codes were retired with the Node container**
 (0001, 0002, 0007, 0008, 0011, 0012, 0014, 0034): a registry or a version
 module that could not be loaded, a URL that would not parse, a decision that
