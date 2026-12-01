@@ -41,6 +41,15 @@
 //      syntax an Execution error, and `(a|a)*b` over five thousand `a`s
 //      answered in linear time.
 //   G. FIFTY AUTHORIZATIONS AT ONCE on libuv's pool, each its own answer.
+//   H. EXPRESSIONS ARE BOUNDED (#2413's security review): six nested
+//      quantifiers and chained intersections of a 1024-element set each
+//      meet a 200 ms clock with the operation budget lifted, and the
+//      default operation budget without it; 20,000 arithmetic operations
+//      refused under max_ops 5000 and answered (with the work reported)
+//      under the default; an authorization and a query finished after a
+//      one-microsecond deadline answered Timeout, not a result; and a
+//      quantified empty group compiled as nothing, one pattern evaluated
+//      2000 times compiled once.
 // ---------------------------------------------------------------------------
 
 const fs = require('fs');
@@ -424,6 +433,13 @@ async function sectionC(t, B, bg) {
   t.check(ok.ok && ok.authorizeError === null && ok.queryError === null,
           'C it authorizes with the right key, audience and time',
           JSON.stringify(ok).slice(0, 400));
+  // The operation budget's argument: the service's own token, its checks
+  // and the model's queries cost a few dozen units, against a default of
+  // 1,000,000 (BSC_DEFAULT_MAX_OPS).
+  log.info({ work: ok.work }, 'biscuit service-token work');
+  t.check(ok.work > 0 && ok.work < 1000,
+          'C the service\'s own token costs ' + ok.work + ' operation ' +
+          'units, under a thousandth of the default budget');
   const rows = ok.ok ? ok.rows : [];
   t.equal(JSON.stringify(rows[0]), '[["jti-1"]]', 'C gnap_token is a string');
   t.equal(JSON.stringify(rows[1]), '[[{"d":' + now + '}]]',
@@ -544,7 +560,7 @@ async function sectionD(t, B) {
   const slow = await expectRun(B, k, big.join('') +
     'check if m($a), m($b), m($c), m($d), $a + $b + $c + $d < -1;',
     'allow if true;', { max_facts: 10000, max_iterations: 100,
-                        max_time_micro: 20000 });
+                        max_time_micro: 20000, max_ops: 1e12 });
   t.equal(JSON.stringify(slow.r.authorizeError), '{"RunLimit":"Timeout"}',
           'D a 13-million-combination check meets a 20 ms budget');
   t.check(slow.ms < 1000, 'D and answers in under a second (' + slow.ms +
@@ -687,6 +703,146 @@ async function sectionG(t, B) {
   log.debug("Leaving sectionG().");
 }
 
+// #2413's security review: expression evaluation is bounded by the clock
+// AND by a budget of operations that does not depend on it, and nothing is
+// answered after the deadline.
+const LIST32 = '[' + Array.from({ length: 32 }, function (v, i) {
+  return i + 1;
+}).join(',') + ']';
+
+function nestedQuantifiers(levels) {
+  log.debug("Entering nestedQuantifiers().");
+  const vars = 'abcdefgh';
+  let body = 'true';
+  for (let i = levels - 1; i >= 0; i--) {
+    body = LIST32 + '.all($' + vars[i] + ' -> ' + body + ')';
+  }
+  log.debug("Leaving nestedQuantifiers().");
+  return 'check if ' + body + ';';
+}
+
+function chainedIntersections(chain, checks) {
+  log.debug("Entering chainedIntersections().");
+  const set = '{' + Array.from({ length: 1024 }, function (v, i) {
+    return i;
+  }).join(',') + '}';
+  let e = '$s';
+  for (let i = 0; i < chain; i++) {
+    e += '.intersection($s)';
+  }
+  let out = 's(' + set + ');';
+  for (let k = 0; k < checks; k++) {
+    out += 'check if s($s), ' + e + '.length() == 1024;';
+  }
+  log.debug("Leaving chainedIntersections().");
+  return out;
+}
+
+async function sectionH(t, B) {
+  log.debug("Entering sectionH().");
+  const k = keyPair();
+  const unlimitedOps = 1e12;
+  // 1. Six nested quantifiers over 32 elements: 32^6 closure calls. With
+  // the operation budget lifted, the CLOCK stops it, within the budget.
+  const nested = await expectRun(B, k, nestedQuantifiers(6), 'allow if true;',
+                                 { max_facts: 10000, max_iterations: 100,
+                                   max_time_micro: 200000,
+                                   max_ops: unlimitedOps });
+  t.equal(JSON.stringify(nested.r.authorizeError), '{"RunLimit":"Timeout"}',
+          'H six nested quantifiers meet a 200 ms budget');
+  t.check(nested.ms < 700, 'H ... and answer within the budget and its ' +
+          'slack (' + nested.ms + ' ms, 200 ms budget)');
+  // 2. A 1024-element set intersected with itself seventy times in each of
+  // 32 checks.
+  const sets = await expectRun(B, k, chainedIntersections(70, 32),
+                               'allow if true;',
+                               { max_facts: 10000, max_iterations: 100,
+                                 max_time_micro: 200000,
+                                 max_ops: unlimitedOps });
+  t.equal(JSON.stringify(sets.r.authorizeError), '{"RunLimit":"Timeout"}',
+          'H chained intersections of a 1024-element set meet a 200 ms ' +
+          'budget');
+  t.check(sets.ms < 700, 'H ... and answer within the budget and its slack ' +
+          '(' + sets.ms + ' ms)');
+  // 3. Under the default operation budget, both are refused by it, long
+  // before a five-second clock.
+  for (const c of [['nested quantifiers', nestedQuantifiers(6)],
+                   ['chained intersections', chainedIntersections(70, 32)]]) {
+    const r = await expectRun(B, k, c[1], 'allow if true;',
+                              { max_facts: 10000, max_iterations: 100,
+                                max_time_micro: 5000000 });
+    t.equal(JSON.stringify(r.r.authorizeError),
+            '{"RunLimit":"TooManyOperations"}',
+            'H ' + c[0] + ' are refused by the default operation budget');
+    t.check(r.ms < 1000, 'H ... in ' + r.ms + ' ms, not the five-second ' +
+            'clock');
+  }
+  // 4. The budget counts every operation: a hundred bindings each adding
+  // one a hundred times is about 20,000 operations, refused under 5,000 and
+  // answered under the default, which reports the work it did.
+  const facts = [];
+  for (let i = 0; i < 100; i++) {
+    facts.push('n(' + i + ');');
+  }
+  const sum = 'check all n($x), $x' + ' + 1'.repeat(100) + ' > -1;';
+  const small = await expectRun(B, k, facts.join('') + sum, 'allow if true;',
+                                { max_facts: 10000, max_iterations: 100,
+                                  max_time_micro: 5000000, max_ops: 5000 });
+  t.equal(JSON.stringify(small.r.authorizeError),
+          '{"RunLimit":"TooManyOperations"}',
+          'H 20,000 arithmetic operations are refused under max_ops 5000');
+  const enough = await expectRun(B, k, facts.join('') + sum, 'allow if true;',
+                                 { max_facts: 10000, max_iterations: 100,
+                                   max_time_micro: 5000000 });
+  t.check(enough.r.authorizeError === null && enough.r.work > 5000 &&
+          enough.r.work < 100000,
+          'H ... and answered under the default budget, reporting the work ' +
+          '(' + enough.r.work + ' units)', JSON.stringify(enough.r));
+  // 5. Nothing is answered after the deadline: a budget of one microsecond
+  // has passed before an authorization of two hundred facts and no
+  // expression has read the clock even once.
+  const authorizerFacts = [];
+  for (let i = 0; i < 200; i++) {
+    authorizerFacts.push('b(' + i + ');');
+  }
+  const late = await expectRun(B, k, 'a(1);', authorizerFacts.join('') +
+                               'allow if a(1);',
+                               { max_facts: 10000, max_iterations: 100,
+                                 max_time_micro: 1 });
+  t.equal(JSON.stringify(late.r.authorizeError), '{"RunLimit":"Timeout"}',
+          'H an authorization finished after its deadline is a Timeout, ' +
+          'not an answer');
+  const lateQuery = JSON.parse(await B.authorize(
+    JSON.parse(await B.mint(0, k.d, 'a(1);', [])).value, 0, k.x,
+    authorizerFacts.join('') + 'allow if true;', [], ['data($x) <- a($x)'],
+    { max_facts: 10000, max_iterations: 100, max_time_micro: 1 }));
+  t.check(lateQuery.ok && lateQuery.rows.length === 0 &&
+          JSON.stringify(lateQuery.queryError) === '{"RunLimit":"Timeout"}',
+          'H ... and a query finished after it answers no rows',
+          JSON.stringify(lateQuery));
+  // 6. The regular expressions: a quantified empty group is compiled as
+  // nothing, at once; and one pattern evaluated two thousand times is
+  // compiled once, so the call's arena holds.
+  const empties = await expectRun(B, k,
+    'check if "x".matches("((((){1000}){1000}){1000}){1000}");',
+    'allow if true;', { max_facts: 10000, max_iterations: 100,
+                        max_time_micro: 5000000 });
+  t.check(empties.r.authorizeError === null && empties.ms < 500,
+          'H ((((){1000}){1000}){1000}){1000} compiles to nothing, in ' +
+          empties.ms + ' ms', JSON.stringify(empties.r).slice(0, 200));
+  const many = [];
+  for (let i = 0; i < 2000; i++) {
+    many.push('w("word' + i + '");');
+  }
+  const cached = await expectRun(B, k, many.join('') +
+    'check all w($w), $w.matches("^[a-z]+[0-9]{1,4}$");', 'allow if true;',
+    { max_facts: 10000, max_iterations: 100, max_time_micro: 5000000 });
+  t.check(cached.r.ok && cached.r.authorizeError === null,
+          'H one pattern evaluated 2000 times is compiled once and the ' +
+          'authorization answers', JSON.stringify(cached.r).slice(0, 300));
+  log.debug("Leaving sectionH().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   if (!fs.existsSync(ADDON) ||
@@ -705,6 +861,7 @@ async function run(t) {
   await sectionE(t, B);
   await sectionF(t, B);
   await sectionG(t, B);
+  await sectionH(t, B);
   log.debug("Leaving run().");
 }
 

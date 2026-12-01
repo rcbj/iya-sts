@@ -98,6 +98,12 @@ typedef struct bsc_ctx {
   /* the run's clock and budget (bsc_eval.c) */
   uint64_t deadline_ns;
   uint64_t ticks;
+  /* the run's work: expression operations, closure calls and collection
+   * elements visited, against max_ops (bsc_eval.c) */
+  uint64_t work;
+  uint64_t max_work;
+  /* .matches()'s compiled patterns, per call (bsc_regex.c) */
+  void *regex_cache;
 } bsc_ctx;
 
 /* ---- interned strings: one id per distinct byte string, per call ------ */
@@ -445,7 +451,25 @@ typedef struct {
   uint64_t max_facts;
   uint64_t max_iterations;
   uint64_t max_time_us;
+  uint64_t max_ops;   /* 0: BSC_DEFAULT_MAX_OPS (bsc_eval.c) */
 } bsc_limits;
+
+/* The work an authorization may do evaluating expressions, counted in
+ * units that do not depend on the clock — one per operation executed, per
+ * closure call, per element a quantifier or a set operation visits.
+ *
+ * WHY A MILLION: the tokens this service mints (gnap/token_biscuit.ts)
+ * hold facts and three checks whose expressions are one comparison each,
+ * and its authorizer adds a request's checks of the same shape, so
+ * verifying one costs units in the tens to low hundreds (the tests report
+ * it: biscuit_native_datalog.js C, gnap_token_formats.js), four orders of
+ * magnitude below. A unit is tens of nanoseconds, so a million is a few
+ * tens of milliseconds of one pool thread: well inside the 250 ms the
+ * service's LIMITS allow, so the budget, not the clock, is what normally
+ * stops a hostile block, and it stops it at the same point on every node,
+ * however loaded. */
+#define BSC_DEFAULT_MAX_OPS 1000000u
+int bsc_deadline_passed(bsc_ctx *ctx);
 
 typedef struct {
   bsc_term *terms;

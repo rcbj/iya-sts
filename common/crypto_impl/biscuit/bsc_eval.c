@@ -30,12 +30,22 @@
  * ends the authorization with that error, wherever it happens.
  *
  * LIMITS: the caller's max_facts (the world's size once rules have added
- * to it), max_iterations and max_time_micro, the
- * last a CLOCK_MONOTONIC deadline checked inside rule matching (every 64
- * steps), inside the regular-expression machine and between iterations —
- * so one rule with a combinatorial body is cut off by time, not only one
- * fixpoint pass after another. A limit hit is a RunLimit error, never a
- * pass. Expression evaluation runs on a stack the world allocates once,
+ * to it), max_iterations, max_time_micro and max_ops. max_time_micro is a
+ * CLOCK_MONOTONIC deadline, checked (the clock read every 64 steps) inside
+ * rule matching, on EVERY expression operation and closure call, on every
+ * element a quantifier or a set operation visits, while a regular
+ * expression is compiled and while it runs, and between iterations — and
+ * read once more, unconditionally, before a run, a query or an
+ * authorization answers, so an answer that arrives after the deadline is a
+ * Timeout and never a result. Until #2413's security review the deadline
+ * was checked only in rule matching, the regex VM and between iterations,
+ * so `check if [1..32].all($a -> [1..32].all($b -> ...))` six levels deep,
+ * or five hundred chained `.intersection()`s of a 1024-element set, ran
+ * for seconds past a one-second budget on a pool thread nothing can
+ * cancel. max_ops (BSC_DEFAULT_MAX_OPS when 0) bounds the same work in
+ * units that do not depend on the clock: one per operation executed, per
+ * closure call, per element a quantifier, `.contains()`, `.intersection()`
+ * or `.union()` visits. A limit hit is a RunLimit error, never a pass. Expression evaluation runs on a stack the world allocates once,
  * with closures nested at most BSC_MAX_DEPTH deep.
  * ---------------------------------------------------------------------------
  */
@@ -106,6 +116,30 @@ static int exec_err(bsc_world *w, const char *what) {
   return bsc_fail(w->ctx, BSC_E_EXECUTION, NULL, what);
 }
 
+/* The deadline read now, whatever the tick: -1 (Timeout recorded) when it
+ * has passed. Asked before anything answers. */
+int bsc_deadline_passed(bsc_ctx *ctx) {
+  if (ctx->cat == BSC_E_RUNLIMIT) {
+    return -1;
+  }
+  if (ctx->deadline_ns && bsc_now_ns() > ctx->deadline_ns) {
+    return bsc_fail(ctx, BSC_E_RUNLIMIT, NULL, "Timeout");
+  }
+  return 0;
+}
+
+/* One unit of expression work: an operation, a closure call, an element
+ * visited. -1 (a RunLimit recorded) past max_ops or the deadline. A hot
+ * path: no logging, and the clock is read every 64 units. */
+static int spend(bsc_world *w, uint64_t units) {
+  bsc_ctx *ctx = w->ctx;
+  ctx->work += units;
+  if (ctx->work > ctx->max_work) {
+    return bsc_fail(ctx, BSC_E_RUNLIMIT, NULL, "TooManyOperations");
+  }
+  return bsc_check_deadline(ctx);
+}
+
 /* ---- the world -------------------------------------------------------- */
 bsc_world *bsc_world_new(bsc_tables *t, const bsc_limits *lim) {
   bsc_world *w = bsc_alloc(t->ctx, sizeof(*w));
@@ -126,6 +160,8 @@ bsc_world *bsc_world_new(bsc_tables *t, const bsc_limits *lim) {
     budget = 60u * 1000000u;
   }
   t->ctx->deadline_ns = bsc_now_ns() + budget * 1000u;
+  t->ctx->work = 0;
+  t->ctx->max_work = lim->max_ops ? lim->max_ops : BSC_DEFAULT_MAX_OPS;
   return w;
 }
 
@@ -446,6 +482,9 @@ static int call_closure(evalenv *e, const bsc_term *fn, const bsc_term *arg,
   if (fn->type != BSC_T_CLOSURE) {
     return exec_err(e->w, "InvalidType");
   }
+  if (spend(e->w, 1u) < 0) {
+    return -1;
+  }
   const bsc_closure *c = fn->v.closure;
   if (c->nparams != (arg ? 1u : 0u)) {
     return exec_err(e->w, "InvalidType");
@@ -486,8 +525,12 @@ static int make_bool(bsc_term *out, int v) {
   return 0;
 }
 
-static int list_has(const bsc_term *list, const bsc_term *x) {
+/* 1 the list holds x, 0 it does not, -1 the budget ran out. */
+static int list_has(evalenv *e, const bsc_term *list, const bsc_term *x) {
   for (uint32_t i = 0; i < list->v.list.n; i++) {
+    if (spend(e->w, 1u) < 0) {
+      return -1;
+    }
     if (bsc_term_equal(&list->v.list.items[i], x)) {
       return 1;
     }
@@ -505,11 +548,21 @@ static int set_op(evalenv *e, const bsc_term *a, const bsc_term *b,
   }
   uint32_t n = 0;
   for (uint32_t i = 0; i < a->v.list.n; i++) {
-    if (unite || list_has(b, &a->v.list.items[i])) {
+    int has = 1;
+    if (!unite && (has = list_has(e, b, &a->v.list.items[i])) < 0) {
+      return -1;
+    }
+    if (unite && spend(e->w, 1u) < 0) {
+      return -1;
+    }
+    if (has) {
       items[n++] = a->v.list.items[i];
     }
   }
   for (uint32_t i = 0; unite && i < b->v.list.n; i++) {
+    if (spend(e->w, 1u) < 0) {
+      return -1;
+    }
     items[n++] = b->v.list.items[i];
   }
   memset(out, 0, sizeof(*out));
@@ -640,6 +693,9 @@ static int quantify(evalenv *e, const bsc_term *coll, const bsc_term *fn,
   }
   for (uint32_t i = 0; i < n; i++) {
     bsc_term arg, r;
+    if (spend(e->w, 1u) < 0) {
+      return -1;
+    }
     if (coll->type == BSC_T_MAP) {
       if (entry_array(e, &coll->v.map.ents[i], &arg) < 0) {
         return -1;
@@ -689,16 +745,19 @@ static int binary(evalenv *e, uint8_t code, const bsc_term *a,
     if (a->type == BSC_T_SET) {
       if (b->type == BSC_T_SET) {
         for (uint32_t i = 0; i < b->v.list.n; i++) {
-          if (!list_has(a, &b->v.list.items[i])) {
-            return make_bool(out, 0);
+          int has = list_has(e, a, &b->v.list.items[i]);
+          if (has <= 0) {
+            return has < 0 ? -1 : make_bool(out, 0);
           }
         }
         return make_bool(out, 1);
       }
-      return make_bool(out, list_has(a, b));
+      int has = list_has(e, a, b);
+      return has < 0 ? -1 : make_bool(out, has);
     }
     if (a->type == BSC_T_ARRAY) {
-      return make_bool(out, list_has(a, b));
+      int has = list_has(e, a, b);
+      return has < 0 ? -1 : make_bool(out, has);
     }
     if (a->type == BSC_T_MAP) {
       if (b->type != BSC_T_INT && b->type != BSC_T_STR) {
@@ -893,6 +952,10 @@ static int eval_ops(evalenv *e, const bsc_op *ops, uint32_t n,
   int rc = 0;
   for (uint32_t i = 0; i < n && rc == 0; i++) {
     const bsc_op *op = &ops[i];
+    if (spend(w, 1u) < 0) {
+      rc = -1;
+      break;
+    }
     if (w->sp >= STACK_CAP) {
       rc = exec_err(w, "InvalidStack");
       break;
@@ -1143,7 +1206,7 @@ int bsc_world_run(bsc_world *w) {
       added += (uint32_t)a;
     }
     if (!added) {
-      return 0;
+      return bsc_deadline_passed(w->ctx);
     }
     /* max_facts bounds what the RULES make: the facts the blocks and the
      * authorizer state are bounded by the token's size and the engine's
@@ -1219,7 +1282,10 @@ int bsc_world_query(bsc_world *w, const bsc_rule *query, bsc_rows *out) {
                     "bind");
   }
   rowsink sink = { out, 0 };
-  return run_match(w, &c, on_query_match, &sink, NULL) < 0 ? -1 : 0;
+  if (run_match(w, &c, on_query_match, &sink, NULL) < 0) {
+    return -1;
+  }
+  return bsc_deadline_passed(w->ctx);
 }
 
 static int on_any(matcher *m) {
@@ -1340,6 +1406,11 @@ int bsc_world_authorize(bsc_world *w, uint32_t *policy) {
         break;
       }
     }
+  }
+  /* Neither an authorization nor a refusal is answered after the
+   * deadline: either would be a result the budget did not pay for. */
+  if (bsc_deadline_passed(w->ctx) < 0) {
+    return -1;
   }
   if (!failures && matched >= 0 && kind == BSC_POLICY_ALLOW) {
     *policy = (uint32_t)matched;

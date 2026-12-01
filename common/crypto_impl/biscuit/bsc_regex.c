@@ -60,6 +60,7 @@ struct rnode {
   uint32_t cls;
   rnode *a, *b;     /* CAT: a then b; ALT: a | b; REP: a */
   uint32_t min, max;    /* REP: max UINT32_MAX for unbounded */
+  int empty;        /* compiles to no instruction at all */
 };
 
 typedef struct {
@@ -106,6 +107,7 @@ static rnode *node(rx *r, rkind kind) {
   rnode *n = bsc_alloc(r->ctx, sizeof(*n));
   if (n) {
     n->kind = kind;
+    n->empty = kind == R_EMPTY;
   }
   return n;
 }
@@ -466,6 +468,12 @@ static int parse_repeat(rx *r, rnode **out) {
     rep->a = atom;
     rep->min = min;
     rep->max = max;
+    /* A repetition of something that compiles to nothing compiles to
+     * nothing, and is compiled as nothing: `((){1000}){1000}` would
+     * otherwise walk its empty group a million times without emitting an
+     * instruction, so the program-size bound never stops it (#2413's
+     * security review). */
+    rep->empty = atom->empty || max == 0u;
     atom = rep;
   }
   *out = atom;
@@ -488,6 +496,7 @@ static int parse_concat(rx *r, rnode **out) {
     }
     cat->a = acc;
     cat->b = next;
+    cat->empty = acc->empty && next->empty;
     acc = cat;
   }
   *out = acc;
@@ -532,6 +541,14 @@ static int emit(rx *r, uint8_t op, uint32_t a, uint32_t b) {
 static int compile(rx *r, const rnode *n, unsigned depth) {
   if (depth > 8u * BSC_MAX_DEPTH) {
     return refuse(r, "too deep");
+  }
+  if (n->empty) {
+    return 0;
+  }
+  /* Compiling is bounded by the program's size, and checks the call's
+   * time budget too, as the matching does. */
+  if (bsc_check_deadline(r->ctx) < 0) {
+    return -1;
   }
   uint32_t at;
   switch (n->kind) {
@@ -680,48 +697,127 @@ static int addthread(rx *r, tlist *l, uint32_t *mark, uint32_t gen,
   return 0;
 }
 
-int bsc_regex_match(bsc_ctx *ctx, const uint8_t *pat, size_t patlen,
-                    const uint8_t *text, size_t textlen) {
+/* ---- one compiled program per pattern, per call ------------------------
+ *
+ * A check of `.matches()` runs once per binding a rule body produces, and
+ * a pattern's parse tree, program and run lists are tens of KiB of the
+ * call's arena: compiled afresh each time, a few hundred evaluations of one
+ * legitimate pattern exhausted the 32 MiB arena and refused the token
+ * (#2413's security review). So a pattern is compiled once per call (per
+ * authorization) and its program and run lists are kept, keyed by its
+ * bytes, for every later evaluation in that call. A Pike VM run leaves
+ * nothing behind but marks, and `gen` keeps counting across runs, so the
+ * lists are reused as they are. The cache holds REGEX_CACHE programs; past
+ * that, a pattern is compiled into the slot of the oldest. */
+#define REGEX_CACHE 32u
+
+typedef struct {
+  const uint8_t *pat;
+  size_t patlen;
   rx r;
-  memset(&r, 0, sizeof(r));
-  r.ctx = ctx;
-  r.s = pat;
-  r.n = patlen;
+  uint32_t *mark, *stack;
+  uint32_t *cl, *nl;
+  uint32_t gen;
+} compiled;
+
+typedef struct {
+  compiled slot[REGEX_CACHE];
+  uint32_t n, next;
+} regex_cache;
+
+static compiled *compiled_for(bsc_ctx *ctx, const uint8_t *pat,
+                              size_t patlen) {
+  regex_cache *cache = ctx->regex_cache;
+  if (!cache) {
+    cache = bsc_alloc(ctx, sizeof(*cache));
+    if (!cache) {
+      return NULL;
+    }
+    ctx->regex_cache = cache;
+  }
+  for (uint32_t i = 0; i < cache->n; i++) {
+    compiled *c = &cache->slot[i];
+    if (c->patlen == patlen && memcmp(c->pat, pat, patlen) == 0) {
+      return c;
+    }
+  }
+  compiled fresh;
+  memset(&fresh, 0, sizeof(fresh));
+  rx *r = &fresh.r;
+  r->ctx = ctx;
+  r->s = pat;
+  r->n = patlen;
   if (patlen > BSC_MAX_STRING) {
-    return refuse(&r, "the pattern is too long");
+    refuse(r, "the pattern is too long");
+    return NULL;
   }
   rnode *root;
-  if (parse_alt(&r, &root) < 0) {
+  if (parse_alt(r, &root) < 0) {
+    return NULL;
+  }
+  if (r->pos != r->n) {
+    refuse(r, "an unbalanced ')'");
+    return NULL;
+  }
+  r->prog = bsc_alloc_array(ctx, BSC_REGEX_MAX_PROG + 1u, sizeof(inst));
+  if (!r->prog || compile(r, root, 0) < 0 || emit(r, I_MATCH, 0, 0) < 0) {
+    return NULL;
+  }
+  fresh.mark = bsc_alloc_array(ctx, r->nprog, sizeof(uint32_t));
+  fresh.stack = bsc_alloc_array(ctx, 2u * r->nprog + 2u, sizeof(uint32_t));
+  fresh.cl = bsc_alloc_array(ctx, r->nprog, sizeof(uint32_t));
+  fresh.nl = bsc_alloc_array(ctx, r->nprog, sizeof(uint32_t));
+  uint8_t *copy = bsc_alloc(ctx, patlen ? patlen : 1u);
+  if (!fresh.mark || !fresh.stack || !fresh.cl || !fresh.nl || !copy) {
+    return NULL;
+  }
+  memcpy(copy, pat, patlen);
+  fresh.pat = copy;
+  fresh.patlen = patlen;
+  fresh.r.s = copy;
+  fresh.gen = 1;
+  uint32_t at;
+  if (cache->n < REGEX_CACHE) {
+    at = cache->n++;
+  } else {
+    at = cache->next;
+    cache->next = (cache->next + 1u) % REGEX_CACHE;
+  }
+  cache->slot[at] = fresh;
+  return &cache->slot[at];
+}
+
+int bsc_regex_match(bsc_ctx *ctx, const uint8_t *pat, size_t patlen,
+                    const uint8_t *text, size_t textlen) {
+  compiled *c = compiled_for(ctx, pat, patlen);
+  if (!c) {
     return -1;
   }
-  if (r.pos != r.n) {
-    return refuse(&r, "an unbalanced ')'");
+  rx r = c->r;
+  uint32_t *mark = c->mark;
+  uint32_t *stack = c->stack;
+  tlist cl = { c->cl, 0 };
+  tlist nl = { c->nl, 0 };
+  if (c->gen > (UINT32_MAX >> 1)) {
+    memset(mark, 0, r.nprog * sizeof(uint32_t));
+    c->gen = 1;
   }
-  r.prog = bsc_alloc_array(ctx, BSC_REGEX_MAX_PROG + 1u, sizeof(inst));
-  if (!r.prog || compile(&r, root, 0) < 0 || emit(&r, I_MATCH, 0, 0) < 0) {
-    return -1;
-  }
-  uint32_t *mark = bsc_alloc_array(ctx, r.nprog, sizeof(uint32_t));
-  uint32_t *stack = bsc_alloc_array(ctx, 2u * r.nprog + 2u,
-                                    sizeof(uint32_t));
-  tlist cl = { bsc_alloc_array(ctx, r.nprog, sizeof(uint32_t)), 0 };
-  tlist nl = { bsc_alloc_array(ctx, r.nprog, sizeof(uint32_t)), 0 };
-  if (!mark || !stack || !cl.pcs || !nl.pcs) {
-    return -1;
-  }
-  uint32_t gen = 1;
+  uint32_t gen = ++c->gen;
   size_t pos = 0;
   addthread(&r, &cl, mark, gen, stack, 0, 0, textlen);
   for (;;) {
     for (uint32_t k = 0; k < cl.n; k++) {
       if (r.prog[cl.pcs[k]].op == I_MATCH) {
+        c->gen = gen;
         return 1;
       }
     }
     if (pos >= textlen) {
+      c->gen = gen;
       return 0;
     }
     if (bsc_check_deadline(ctx) < 0) {
+      c->gen = gen;
       return -1;
     }
     uint32_t cp;

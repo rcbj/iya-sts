@@ -46,6 +46,10 @@ const log = bunyan.createLogger({ name: 'biscuit_datalog_gen',
 function generator(seed) {
   log.debug("Entering generator().");
   let state = (seed >>> 0) || 1;
+  // A hot path: next(), int(), pick(), intTerm(), constTerm(), intExpr(),
+  // strExpr() and anyExpr() run hundreds of times for every program, so
+  // they carry no Entering/Leaving pair, which would drown the log.
+  // program() does.
   function next() {
     state ^= state << 13;
     state >>>= 0;

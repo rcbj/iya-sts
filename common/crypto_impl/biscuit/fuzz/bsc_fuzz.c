@@ -66,7 +66,7 @@ static void decode_target(const uint8_t *p, size_t n, int run_world) {
   }
 #ifdef BSC_HAVE_WORLD
   if (run_world && blocks && decoded == tok.nblocks) {
-    bsc_limits lim = { 2000u, 20u, 50000u };
+    bsc_limits lim = { 2000u, 20u, 50000u, 0u };
     bsc_world *w = bsc_world_new(&t, &lim);
     int ok = w != NULL;
     for (uint32_t i = 0; ok && i < decoded; i++) {
@@ -108,7 +108,7 @@ static void text_target(const uint8_t *p, size_t n) {
     bsc_buf enc;
     bsc_buf_init(&enc, &ctx);
     (void)bsc_encode_block(&t, &blk, &enc);
-    bsc_limits lim = { 2000u, 20u, 50000u };
+    bsc_limits lim = { 2000u, 20u, 50000u, 0u };
     bsc_world *w = bsc_world_new(&t, &lim);
     if (w && bsc_world_add_block(w, &blk, BSC_AUTH_BIT) == 0 &&
         bsc_world_run(w) == 0) {

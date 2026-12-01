@@ -579,7 +579,7 @@ char *bsc_authorize(const char *token, size_t token_len, uint32_t root_alg,
                       &auth) < 0) {
     return refusal(&c, "build");
   }
-  bsc_limits lim = { 10000u, 100u, 1000000u };
+  bsc_limits lim = { 10000u, 100u, 1000000u, 0u };
   if (limits) {
     lim = *limits;
   }
@@ -651,6 +651,10 @@ char *bsc_authorize(const char *token, size_t token_len, uint32_t root_alg,
       bsc_buf_u64(&b, policy);
     }
   }
+  /* The expression work the run did, in max_ops's units, so a caller can
+   * see how far its own tokens are from the budget. */
+  bsc_buf_str(&b, ",\"work\":");
+  bsc_buf_u64(&b, c.ctx.work);
   bsc_buf_byte(&b, '}');
   if (b.failed) {
     return refusal(&c, "library");

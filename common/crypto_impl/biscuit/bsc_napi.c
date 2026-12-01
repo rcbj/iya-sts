@@ -16,7 +16,8 @@
  *
  * `params` is an array of [name, kind, value]: kind 's' a string, 'i' an
  * integer (a number or a BigInt), 'b' a boolean, 'd' a date (seconds since
- * the epoch). `limits` is { max_facts, max_iterations, max_time_micro }.
+ * the epoch). `limits` is { max_facts, max_iterations, max_time_micro,
+ * max_ops }.
  *
  * Every function answers a Promise of the engine's JSON text, and the work
  * runs as napi_async_work on LIBUV'S THREAD POOL — the pattern
@@ -27,9 +28,17 @@
  * as soon as the engine returns, whether it succeeded or not.
  *
  * CANCELLATION: none is offered. A unit of work is bounded instead — by the
- * engine's caps and, for an authorization, by the caller's run limits
- * (max_time_micro is a wall-clock budget the engine checks inside rule
- * matching), so a hostile token holds a pool thread for at most that long.
+ * engine's caps and, for an authorization, by the caller's run limits:
+ * max_time_micro is a wall-clock budget the engine checks inside rule
+ * matching, on every expression operation, closure call and element a
+ * quantifier or set operation visits, while a regular expression compiles
+ * and runs, and once more before anything answers; max_ops bounds the same
+ * expression work in units that do not depend on the clock. So a hostile
+ * token holds a pool thread for about max_time_micro and no longer, and
+ * nothing it computed after that is answered. (Until #2413's security
+ * review the deadline was checked only in rule matching, the regex VM and
+ * between fixpoint iterations, and a block of nested quantifiers ran for
+ * seconds past a one-second budget: this paragraph said otherwise.)
  *
  * The symbols OpenSSL's functions resolve to are the node binary's own: the
  * addon links no libcrypto, so it uses the very library common/crypto.js
@@ -301,7 +310,8 @@ static int copy_limits(napi_env env, napi_value v, job *j) {
           limit_member(env, v, "max_iterations",
                        &j->limits.max_iterations) < 0 ||
           limit_member(env, v, "max_time_micro",
-                       &j->limits.max_time_us) < 0) ? -1 : 0;
+                       &j->limits.max_time_us) < 0 ||
+          limit_member(env, v, "max_ops", &j->limits.max_ops) < 0) ? -1 : 0;
 }
 
 static void cleanse_secret(job *j) {
