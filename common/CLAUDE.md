@@ -1385,18 +1385,25 @@ and DNS work.
    specifications — and since #363 its lattice primitive is OpenSSL where the
    debugger's is `@noble/post-quantum`, so the cross-check now covers ML-DSA
    itself too.
-6. **A SEED-ONLY EXPORT IS EXPANDED, NOT RETURNED.** Node 24.22.1 (OpenSSL
-   3.5.9) writes an ML-DSA or ML-KEM PKCS#8 as the seed alone (context tag
-   `0x80`). OpenSSL 3.5.6 wrote the expanded key or the "both" form, and
-   those two are still read. There is no node API for the expanded key, and
-   `OPENSSL_CONF` does not override the formats `InitCryptoOnce` sets
-   (`ml-dsa.output_formats` and `ml-kem.output_formats` are
-   `seed-only,priv-only`). `expandedFrom()` expands that seed with
-   `@noble/post-quantum` 0.4.1 `keygen` and returns the FIPS expanded key,
-   the same bytes noble and the older OpenSSL export agreed on. The library
-   is used for that expansion only; every signature, verification,
-   encapsulation and decapsulation stays on OpenSSL. SLH-DSA never takes
-   this path. Node still imports the expanded key as PKCS#8 tag `0x04`.
+6. **`secretKey` IS THE SEED, AND NOTHING ON A PATH EXPANDS ONE (ASVS
+   5.0.0 11.2.4, 2026-11-30).** Node 24.22.1 (OpenSSL 3.5.9) writes an
+   ML-DSA or ML-KEM PKCS#8 as the seed alone, has no call for the expanded
+   key, and `OPENSSL_CONF` cannot change that (`InitCryptoOnce` sets
+   `ml-dsa.output_formats` and `ml-kem.output_formats` to
+   `seed-only,priv-only`). Until that day `keygen()` filled `secretKey`
+   by expanding the seed with `@noble/post-quantum`, which is JavaScript
+   arithmetic on the secret. Now `keygen(seed)` answers the seed as
+   `secretKey` (`lengths.secretKey` is still the expanded size), and
+   `sign()` and `decapsulate()` take either form: the seed as a seed-only
+   PKCS#8 (ML-DSA) or `raw-seed` (ML-KEM), a stored expanded key as PKCS#8
+   tag `0x04`. **Every caller in the service passes the seed**: `crypto.js`'s
+   `mlkemDecaps()`, X-Wing, the composite signers in `pqc.js` and
+   `pqc_x509.js`, `signWithPriv()`. **`expandSecretKey()` is the one call
+   of the library left**, for a document whose FORMAT is the expanded key
+   — `pqc_x509.js`'s `expandedKey` and `both` PKCS#8 arms (no service
+   caller names a form) and `pqc.js`'s composite ML-KEM layout (generated
+   only by tests). `tests/secret_ops_openssl.js` holds the bytes to
+   noble's and counts the library's references.
 
 ### scrypt is the other slow thing, and it is on libuv's thread pool too
 

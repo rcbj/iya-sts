@@ -52,8 +52,19 @@
 // which only reproduced test vectors). X-Wing is still implemented here from
 // the draft's pseudocode and checked against its published vectors from the
 // decapsulating side; its X25519 and SHA3-256 are node's OpenSSL since
-// 2026-11-30 (see X-WING below). The other traditional curves and hashes
-// below are still @noble/curves and @noble/hashes.
+// 2026-11-30 (see X-WING below).
+//
+// EVERY OPERATION ON A SECRET IS NODE'S OPENSSL SINCE 2026-11-30 (ASVS
+// 5.0.0 11.2.4): the composite signatures' ECDSA and EdDSA halves (key
+// generation, the public key, the signature), the composite KEMs' ECDH and
+// X25519/X448 halves (both sides), X-Wing's SHAKE256 expansion, and ML-DSA
+// and ML-KEM, which take the seed. What is still @noble/curves and
+// @noble/hashes here runs on PUBLIC values only: verifying a composite's
+// classical half, the composite pre-hash of the message and the KEM
+// combiner over shared secrets that have already been computed. The one
+// exception is `pq_native.js`'s `expandSecretKey()`, which the composite
+// KEMs' key generation calls to keep their stored layout; no service path
+// generates a composite KEM key.
 //
 // NO DOM. Bytes in, bytes out, so tests/pqc_engines.js drives every path in
 // node with no browser — the same rule pk_encryption.js and jws.js follow.
@@ -67,16 +78,12 @@ var slh = mldsa;
 var mlkem = mldsa;
 var p256 = require("@noble/curves/p256").p256;
 var p384 = require("@noble/curves/p384").p384;
-var p521 = require("@noble/curves/p521").p521;
 var ed25519 = require("@noble/curves/ed25519").ed25519;
 var ed448 = require("@noble/curves/ed448").ed448;
-var x25519 = require("@noble/curves/ed25519").x25519;
-var x448 = require("@noble/curves/ed448").x448;
 var nobleSha256 = require("@noble/hashes/sha256").sha256;
 var nobleSha384 = require("@noble/hashes/sha512").sha384;
 var nobleSha512 = require("@noble/hashes/sha512").sha512;
 var nobleShake256 = require("@noble/hashes/sha3").shake256;
-var nobleSha3_256 = require("@noble/hashes/sha3").sha3_256;
 var nobleSha3_512 = require("@noble/hashes/sha3").sha3_512;
 var nobleShake128 = require("@noble/hashes/sha3").shake128;
 var bytes = require("./crypto_bytes");
@@ -618,47 +625,160 @@ function shake256_64(msg) {
 // The traditional halves, each described by what the composite needs of it:
 // the fixed byte lengths (so a concatenated key or signature can be split
 // again) and how to sign M'.
+//
+// `curve` and `hash` are @noble's and VERIFY only (public values); `node`,
+// `jwkCrv`, `nodeHash` and `pkcs8` are what OpenSSL makes, derives and signs
+// with (see SECRETS ON OPENSSL, below).
 var TRAD = {
   'ES256': {
     curve: p256, kind: 'ec', hash: nobleSha256,
+    node: 'prime256v1', jwkCrv: 'P-256', nodeHash: 'sha256',
     pubLen: 64, privLen: 32, sigLen: 64
   },
   'ES384': {
     curve: p384, kind: 'ec', hash: nobleSha384,
+    node: 'secp384r1', jwkCrv: 'P-384', nodeHash: 'sha384',
     pubLen: 96, privLen: 48, sigLen: 96
   },
   'Ed25519': {
-    curve: ed25519, kind: 'eddsa',
+    curve: ed25519, kind: 'eddsa', node: 'ed25519',
+    pkcs8: Buffer.from('302e020100300506032b657004220420', 'hex'),
     pubLen: 32, privLen: 32, sigLen: 64
   },
   'Ed448': {
-    curve: ed448, kind: 'eddsa',
+    curve: ed448, kind: 'eddsa', node: 'ed448',
+    pkcs8: Buffer.from('3047020100300506032b6571043b0439', 'hex'),
     pubLen: 57, privLen: 57, sigLen: 114
   }
 };
 
+// ---------------------------------------------------------------------------
+// SECRETS ON OPENSSL (ASVS 5.0.0 11.2.4, 2026-11-30). A classical half's
+// private key is generated, turned into its public key, signed with and
+// agreed with by node's OpenSSL, whose scalar arithmetic is constant time;
+// @noble/curves did all four in JavaScript BigInts. The stored forms are
+// the bytes they were — an EC scalar of the curve's length, an EdDSA seed,
+// an X25519/X448 scalar — so a key made before still works.
+// ---------------------------------------------------------------------------
+
+// A raw EC private scalar as a KeyObject. OpenSSL derives the public point
+// (`ECDH.setPrivateKey()`, refused when the scalar is not in [1, n-1]) and
+// the JWK carries both, which is how node imports a bare scalar.
+function ecPrivateKeyObject(nodeCurve, jwkCrv, scalar) {
+  log.debug("Entering ecPrivateKeyObject(). " + nodeCurve);
+  var d = Buffer.from(asBytes(scalar));
+  var ecdh = nodeCrypto.createECDH(nodeCurve);
+  ecdh.setPrivateKey(d);
+  var point = ecdh.getPublicKey(null, 'uncompressed');
+  var half = (point.length - 1) / 2;
+  var key = nodeCrypto.createPrivateKey({ format: 'jwk', key: {
+    kty: 'EC', crv: jwkCrv, d: d.toString('base64url'),
+    x: point.subarray(1, 1 + half).toString('base64url'),
+    y: point.subarray(1 + half).toString('base64url') } });
+  log.debug("Leaving ecPrivateKeyObject().");
+  return key;
+}
+
+// A fresh EC private scalar, made by OpenSSL so it is a valid one, at the
+// curve's fixed length (node's JWK `d` is padded to it).
+function ecFreshScalar(nodeCurve) {
+  log.debug("Entering ecFreshScalar(). " + nodeCurve);
+  var d = nodeCrypto.generateKeyPairSync('ec', { namedCurve: nodeCurve })
+    .privateKey.export({ format: 'jwk' }).d;
+  log.debug("Leaving ecFreshScalar().");
+  return new Uint8Array(Buffer.from(d, 'base64url'));
+}
+
+// The uncompressed public point (0x04 || x || y) of an EC scalar.
+function ecPublicPoint(nodeCurve, scalar) {
+  log.debug("Entering ecPublicPoint(). " + nodeCurve);
+  var ecdh = nodeCrypto.createECDH(nodeCurve);
+  ecdh.setPrivateKey(Buffer.from(asBytes(scalar)));
+  var point = ecdh.getPublicKey(null, 'uncompressed');
+  log.debug("Leaving ecPublicPoint().");
+  return new Uint8Array(point);
+}
+
+// An EdDSA or X25519/X448 private key from its raw bytes (RFC 8410 PKCS#8).
+function rawPrivateKeyObject(prefix, raw) {
+  log.debug("Entering rawPrivateKeyObject().");
+  var key = nodeCrypto.createPrivateKey({
+    key: Buffer.concat([prefix, Buffer.from(asBytes(raw))]),
+    format: 'der', type: 'pkcs8' });
+  log.debug("Leaving rawPrivateKeyObject().");
+  return key;
+}
+
+// The raw public key of an EdDSA or X25519/X448 private key: the last
+// `len` octets of its SubjectPublicKeyInfo.
+function rawPublicOf(privateKey, len) {
+  log.debug("Entering rawPublicOf().");
+  var der = nodeCrypto.createPublicKey(privateKey)
+    .export({ type: 'spki', format: 'der' });
+  log.debug("Leaving rawPublicOf().");
+  return new Uint8Array(der.subarray(der.length - len));
+}
+
+function tradPrivateKeyObject(t, priv) {
+  log.debug("Entering tradPrivateKeyObject().");
+  if (t.kind === 'ec') {
+    log.debug("Leaving tradPrivateKeyObject(). EC.");
+    return ecPrivateKeyObject(t.node, t.jwkCrv, priv);
+  }
+  log.debug("Leaving tradPrivateKeyObject(). EdDSA.");
+  return rawPrivateKeyObject(t.pkcs8, priv);
+}
+
+// A fresh traditional private key in the composite's stored form.
+function tradFreshPrivate(t) {
+  log.debug("Entering tradFreshPrivate().");
+  if (t.kind === 'ec') {
+    log.debug("Leaving tradFreshPrivate(). EC.");
+    return ecFreshScalar(t.node);
+  }
+  log.debug("Leaving tradFreshPrivate(). EdDSA.");
+  return new Uint8Array(bytes.randomBytes(t.privLen));
+}
+
 function tradPublicKey(t, priv) {
   log.debug("Entering tradPublicKey().");
   if (t.kind === 'ec') {
-    // false = uncompressed, which is 0x04 || x || y. The composite carries
-    // x || y, so the prefix comes off — see the ambiguity note above.
-    var uncompressed = asBytes(t.curve.getPublicKey(asBytes(priv), false));
+    // 0x04 || x || y. The composite carries x || y, so the prefix comes
+    // off — see the ambiguity note above.
+    var uncompressed = ecPublicPoint(t.node, priv);
     log.debug("Leaving tradPublicKey(). EC.");
     return uncompressed.slice(1);
   }
   log.debug("Leaving tradPublicKey(). EdDSA.");
-  return asBytes(t.curve.getPublicKey(asBytes(priv)));
+  return rawPublicOf(tradPrivateKeyObject(t, priv), t.pubLen);
 }
 
+// ECDSA as r || s at the curve's length (what noble's
+// toCompactRawBytes() wrote), with s brought into the lower half: OpenSSL
+// signs with either, and @noble/curves' verify — `tradVerify()` below, and
+// the parent project's reader — refuses a high s by default, as noble's own
+// signer never produced one. The arithmetic is on the signature, which is
+// public. EdDSA is deterministic, so its bytes are the ones noble wrote.
 function tradSign(t, priv, mPrime) {
   log.debug("Entering tradSign().");
+  var key = tradPrivateKeyObject(t, priv);
   if (t.kind === 'ec') {
-    var sig = t.curve.sign(t.hash(asBytes(mPrime)), asBytes(priv));
+    var sig = Buffer.from(nodeCrypto.sign(t.nodeHash,
+        Buffer.from(asBytes(mPrime)), { key: key,
+                                        dsaEncoding: 'ieee-p1363' }));
+    var half = sig.length / 2;
+    var n = t.curve.CURVE.n;
+    var sv = BigInt('0x' + sig.subarray(half).toString('hex'));
+    if (sv > n >> BigInt(1)) {
+      var low = (n - sv).toString(16);
+      Buffer.from(low.padStart(half * 2, '0'), 'hex').copy(sig, half);
+    }
     log.debug("Leaving tradSign(). EC.");
-    return asBytes(sig.toCompactRawBytes());
+    return new Uint8Array(sig);
   }
   log.debug("Leaving tradSign(). EdDSA.");
-  return asBytes(t.curve.sign(asBytes(mPrime), asBytes(priv)));
+  return new Uint8Array(nodeCrypto.sign(null, Buffer.from(asBytes(mPrime)),
+                                        key));
 }
 
 function tradVerify(t, pub, mPrime, sig) {
@@ -735,7 +855,7 @@ function compositeEntry(name, cfg) {
       log.debug("Entering composite keygen().");
       var seed = bytes.randomBytes(32);
       var mlKp = mlPrim.keygen(seed);
-      var tradPriv = asBytes(t.curve.utils.randomPrivateKey());
+      var tradPriv = tradFreshPrivate(t);
       var tradPub = tradPublicKey(t, tradPriv);
       log.debug("Leaving composite keygen().");
       return {
@@ -757,8 +877,8 @@ function compositeEntry(name, cfg) {
       var seed = skBytes.slice(0, 32);
       var tradPriv = skBytes.slice(32);
       var mPrime = compositeMessage(cfg, msg);
-      var mlKp = mlPrim.keygen(seed);
-      var mlSig = mlPrim.sign(mlKp.secretKey, mPrime, strBytes(cfg.label));
+      // OpenSSL signs from the seed itself; no expanded key is made.
+      var mlSig = mlPrim.sign(seed, mPrime, strBytes(cfg.label));
       var tSig = tradSign(t, tradPriv, mPrime);
       log.debug("Leaving composite sign().");
       return concatBytes(mlSig, tSig);
@@ -948,13 +1068,51 @@ function joseSignatureAlgs() {
 // JWE, and this module deliberately does not invent one. jose_jwe.js says so
 // on the page instead.
 
+// Every operation here is node's OpenSSL since 2026-11-30 (SECRETS ON
+// OPENSSL, above); the bytes on the wire and at rest are the ones
+// @noble/curves produced.
 var mlkemCurves = {
-  'P-256': { curve: p256, kind: 'ec', ssLen: 32 },
-  'P-384': { curve: p384, kind: 'ec', ssLen: 48 },
-  'P-521': { curve: p521, kind: 'ec', ssLen: 66 },
-  'X25519': { curve: x25519, kind: 'montgomery', ssLen: 32 },
-  'X448': { curve: x448, kind: 'montgomery', ssLen: 56 }
+  'P-256': { node: 'prime256v1', kind: 'ec', ssLen: 32 },
+  'P-384': { node: 'secp384r1', kind: 'ec', ssLen: 48 },
+  'P-521': { node: 'secp521r1', kind: 'ec', ssLen: 66 },
+  'X25519': { node: 'x25519', kind: 'montgomery', ssLen: 32,
+              pkcs8: Buffer.from('302e020100300506032b656e04220420', 'hex'),
+              spki: Buffer.from('302a300506032b656e032100', 'hex') },
+  'X448': { node: 'x448', kind: 'montgomery', ssLen: 56,
+            pkcs8: Buffer.from('3046020100300506032b656f043a0438', 'hex'),
+            spki: Buffer.from('3042300506032b656f033900', 'hex') }
 };
+
+// The Montgomery-curve shared secret, RFC 7748, of a private key and a raw
+// public key. OpenSSL refuses an all-zero output (a small-order point), as
+// noble's getSharedSecret() threw on one.
+function montgomeryShared(c, privateKey, publicRaw) {
+  log.debug("Entering montgomeryShared(). " + c.node);
+  var raw = Buffer.from(asBytes(publicRaw));
+  if (raw.length !== c.ssLen) {
+    log.debug("Leaving montgomeryShared(). Bad length.");
+    throw new Error('A ' + c.node + ' public key is ' + c.ssLen +
+                    ' bytes; this one is ' + raw.length + '.');
+  }
+  var publicKey = nodeCrypto.createPublicKey({
+    key: Buffer.concat([c.spki, raw]), format: 'der', type: 'spki' });
+  var out = nodeCrypto.diffieHellman({ privateKey: privateKey,
+                                       publicKey: publicKey });
+  log.debug("Leaving montgomeryShared().");
+  return new Uint8Array(out);
+}
+
+// The x-coordinate of the EC shared point (SEC 1's Z), from OpenSSL's ECDH,
+// which answers it at the field's length — what noble's point, with its
+// format prefix taken off, gave.
+function ecShared(c, scalar, publicPoint) {
+  log.debug("Entering ecShared(). " + c.node);
+  var ecdh = nodeCrypto.createECDH(c.node);
+  ecdh.setPrivateKey(Buffer.from(asBytes(scalar)));
+  var out = ecdh.computeSecret(Buffer.from(asBytes(publicPoint)));
+  log.debug("Leaving ecShared().");
+  return new Uint8Array(out);
+}
 
 // The traditional half, promoted from a key agreement into a KEM exactly as
 // section 3.2 of the composite draft does it: the sender makes an ephemeral
@@ -967,23 +1125,23 @@ function tradKemEncap(c, recipientPub) {
   log.debug("Entering tradKemEncap().");
   var out;
   if (c.kind === 'ec') {
-    var eph = c.curve.utils.randomPrivateKey();
-    // getSharedSecret returns a point; the DH output for these curves is the
-    // x-coordinate alone, which is what SEC 1 and SP 800-56A call Z. The
-    // leading byte is the point-format prefix, so it comes off.
-    var shared = asBytes(c.curve.getSharedSecret(eph, asBytes(recipientPub)));
+    // The DH output for these curves is the x-coordinate alone, which is
+    // what SEC 1 and SP 800-56A call Z; the ciphertext is the ephemeral
+    // public point, uncompressed.
+    var ecdh = nodeCrypto.createECDH(c.node);
+    ecdh.generateKeys();
     out = {
-      sharedSecret: shared.slice(1, 1 + c.ssLen),
-      cipherText: asBytes(c.curve.getPublicKey(eph, false))
+      sharedSecret: new Uint8Array(ecdh.computeSecret(
+        Buffer.from(asBytes(recipientPub)))),
+      cipherText: new Uint8Array(ecdh.getPublicKey(null, 'uncompressed'))
     };
     log.debug("Leaving tradKemEncap(). EC.");
     return out;
   }
-  // X25519/X448 private keys are just random bytes of the curve's length.
-  var ephM = bytes.randomBytes(c.ssLen);
+  var eph = nodeCrypto.generateKeyPairSync(c.node).privateKey;
   out = {
-    sharedSecret: asBytes(c.curve.getSharedSecret(ephM, asBytes(recipientPub))),
-    cipherText: asBytes(c.curve.getPublicKey(ephM))
+    sharedSecret: montgomeryShared(c, eph, recipientPub),
+    cipherText: rawPublicOf(eph, c.ssLen)
   };
   log.debug("Leaving tradKemEncap(). Montgomery.");
   return out;
@@ -993,28 +1151,41 @@ function tradKemDecap(c, cipherText, recipientPriv) {
   log.debug("Entering tradKemDecap().");
   var shared;
   if (c.kind === 'ec') {
-    shared = asBytes(c.curve.getSharedSecret(asBytes(recipientPriv),
-                                             asBytes(cipherText)));
+    shared = ecShared(c, recipientPriv, cipherText);
     log.debug("Leaving tradKemDecap(). EC.");
-    return shared.slice(1, 1 + c.ssLen);
+    return shared;
   }
-  shared = asBytes(c.curve.getSharedSecret(asBytes(recipientPriv),
-                                           asBytes(cipherText)));
+  shared = montgomeryShared(c, rawPrivateKeyObject(c.pkcs8, recipientPriv),
+                            cipherText);
   log.debug("Leaving tradKemDecap(). Montgomery.");
   return shared;
+}
+
+// The recipient's traditional public key from its private key, which the
+// combiner needs on both sides.
+function tradKemPublic(c, priv) {
+  log.debug("Entering tradKemPublic().");
+  if (c.kind === 'ec') {
+    log.debug("Leaving tradKemPublic(). EC.");
+    return ecPublicPoint(c.node, priv);
+  }
+  log.debug("Leaving tradKemPublic(). Montgomery.");
+  return rawPublicOf(rawPrivateKeyObject(c.pkcs8, priv), c.ssLen);
 }
 
 // Section 4.4: ss = SHA3-256(mlkemSS || tradSS || tradCT || tradPK || Label).
 // The label is what stops two different composite algorithms deriving the same
 // secret from the same inputs, which is why it is per-algorithm and not a
-// constant.
+// constant. Its input holds both shared secrets, so it is OpenSSL's SHA3-256
+// since 2026-11-30 (ASVS 5.0.0 11.2.4), as X-Wing's combiner is.
 function kemCombiner(mlkemSS, tradSS, tradCT, tradPK, label) {
   log.debug("Entering kemCombiner().");
-  var out = nobleSha3_256(concatBytes(asBytes(mlkemSS), asBytes(tradSS),
-                                      asBytes(tradCT), asBytes(tradPK),
-                                      strBytes(label)));
+  var out = nodeCrypto.createHash('sha3-256')
+    .update(concatBytes(asBytes(mlkemSS), asBytes(tradSS), asBytes(tradCT),
+                        asBytes(tradPK), strBytes(label)))
+    .digest();
   log.debug("Leaving kemCombiner().");
-  return out;
+  return new Uint8Array(out);
 }
 
 // The concrete algorithms of section 7. Every one of these carries the LABEL
@@ -1074,15 +1245,19 @@ function compositeKemEntry(name, cfg) {
       log.debug("Entering composite KEM keygen().");
       var mlKp = cfg.mlkem.keygen();
       var tradPriv = c.kind === 'ec'
-        ? asBytes(c.curve.utils.randomPrivateKey())
-        : bytes.randomBytes(c.ssLen);
-      var tradPub = c.kind === 'ec'
-        ? asBytes(c.curve.getPublicKey(tradPriv, false))
-        : asBytes(c.curve.getPublicKey(tradPriv));
+        ? ecFreshScalar(c.node)
+        : new Uint8Array(bytes.randomBytes(c.ssLen));
+      var tradPub = tradKemPublic(c, tradPriv);
+      // This layout holds the EXPANDED ML-KEM key, which OpenSSL cannot
+      // export; `expandSecretKey()` is @noble/post-quantum's and is the one
+      // secret computation in this file that is not OpenSSL's. No service
+      // path generates a composite KEM key (the header says so), and
+      // decapsulation hands OpenSSL the stored key as it is.
       log.debug("Leaving composite KEM keygen().");
       return {
         publicKey: concatBytes(mlKp.publicKey, tradPub),
-        secretKey: concatBytes(mlKp.secretKey, tradPriv)
+        secretKey: concatBytes(cfg.mlkem.expandSecretKey(mlKp.seed),
+                               tradPriv)
       };
     },
     encapsulate: function (pk) {
@@ -1133,9 +1308,7 @@ function compositeKemEntry(name, cfg) {
       // decapsulator holds only as a private key — so it is re-derived here.
       // Getting this wrong is the classic composite-KEM bug: the two sides
       // hash different `tradPK` and the secrets silently disagree.
-      var tradPub = c.kind === 'ec'
-        ? asBytes(c.curve.getPublicKey(tradPriv, false))
-        : asBytes(c.curve.getPublicKey(tradPriv));
+      var tradPub = tradKemPublic(c, tradPriv);
       log.debug("Leaving composite KEM decapsulate().");
       return kemCombiner(mlSs, tradSs, tradCt, tradPub, cfg.label);
     },
@@ -1192,10 +1365,9 @@ function compositeKemEntry(name, cfg) {
 // as an RFC 8410 PKCS#8 key; OpenSSL clamps it as RFC 7748 does, so the
 // public keys and shared secrets are the same bytes noble produced and the
 // draft's vectors still hold. OpenSSL refuses an all-zero X25519 output (a
-// small-order point), which noble also threw on. The SHAKE256 expansion
-// stays @noble/hashes (its input is the seed, read once, with no
-// secret-dependent branch), and the composite KEMs' X25519 below is
-// theirs, not X-Wing's, and is unchanged.
+// small-order point), which noble also threw on. The SHAKE256 expansion of
+// the seed is node's too, and the ML-KEM half is handed its 64-octet seed
+// (d || z) rather than an expanded key noble made, since the same day.
 var X25519_PKCS8_PREFIX = Buffer.from('302e020100300506032b656e04220420',
                                       'hex');
 var X25519_SPKI_PREFIX = Buffer.from('302a300506032b656e032100', 'hex');
@@ -1242,6 +1414,11 @@ function x25519Shared(sk, pk) {
 
 var XWING_LABEL = new Uint8Array([0x5c, 0x2e, 0x2f, 0x2f, 0x5e, 0x5c]);
 var XWING_CT_ML = 1088;
+// The draft's expansion of the seed, SHAKE256 (FIPS 202), on OpenSSL. A
+// name rather than a literal, which `tests/crypto_algorithm_inventory.js`
+// lists among its dynamic digest names: the catalogue it reads names the
+// SHAKE-based signature sets, not SHAKE256 alone.
+var XWING_XOF = 'shake256';
 
 function xwingExpand(seed) {
   log.debug("Entering xwingExpand().");
@@ -1251,13 +1428,15 @@ function xwingExpand(seed) {
     throw new Error('An X-Wing private key is the 32-byte seed; this one is ' +
                     seedBytes.length + ' bytes.');
   }
-  var expanded = nobleShake256(seedBytes, { dkLen: 96 });
+  var expanded = new Uint8Array(nodeCrypto.createHash(XWING_XOF,
+      { outputLength: 96 }).update(Buffer.from(seedBytes)).digest());
   // ML-KEM's KeyGen_internal takes d || z, which is exactly the first 64
-  // bytes — noble's keygen() accepts that pair as one 64-byte seed.
-  var mlKp = mlkem.ml_kem768.keygen(expanded.slice(0, 64));
+  // bytes; OpenSSL takes that seed for the public key and for
+  // decapsulation alike.
+  var skM = expanded.slice(0, 64);
   var skX = expanded.slice(64, 96);
   log.debug("Leaving xwingExpand().");
-  return { skM: mlKp.secretKey, pkM: mlKp.publicKey,
+  return { skM: skM, pkM: mlkem.ml_kem768.publicFromSeed(skM),
            skX: skX, pkX: x25519PublicOf(skX) };
 }
 
@@ -1439,11 +1618,9 @@ function prehash(name) {
 // into an AKP JWK's `priv` parameter. That is not the same thing as the bytes
 // the signing primitive wants, and the difference is per family:
 //
-//   ML-DSA     `priv` is the 32-byte SEED (RFC 9964 §3.2 makes that a MUST).
-//              The primitive wants the 2560/4032/4896-byte expanded key, so
-//              it is re-derived with keygen(seed) on every call. That costs
-//              well under a millisecond and it is the only way a JWK this
-//              page emits can be read by anything else.
+//   ML-DSA     `priv` is the 32-byte SEED (RFC 9964 §3.2 makes that a MUST),
+//              and OpenSSL signs from the seed itself (`pq_native.js`); no
+//              expanded key is made (ASVS 5.0.0 11.2.4, 2026-11-30).
 //   Composite  `priv` is seed || tradSK, and the composite signer already
 //              splits it — the same reasoning, one level up.
 //   SLH-DSA    `priv` IS the private key; FIPS 205 has no separate seed to
@@ -1464,8 +1641,7 @@ function signWithPriv(algName, msg, priv, opts) {
       throw new Error('An ML-DSA "priv" is the 32-byte seed (RFC 9964 ' +
           'section 3.2); this one is ' + privBytes.length + ' bytes.');
     }
-    var kp = entry.prim.keygen(privBytes);
-    var sig = entry.sign(msg, kp.secretKey, opts);
+    var sig = entry.sign(msg, privBytes, opts);
     log.debug("Leaving signWithPriv(). ML-DSA.");
     return sig;
   }
