@@ -1850,17 +1850,17 @@ const SETTINGS = [
   // ASVS 5.0.0 14.2.7 (rcbj, 2026-11-30: "Evidence expires, accounts
   // flagged"): `common/account_review.ts`. Per realm, like a realm's people.
   { key: 'account.dormantAfterDays', group: 'Account review',
-    label: 'An account is dormant after (days without a sign-in)',
+    label: 'An account is dormant after (days without activity)',
     env: 'STS_ACCOUNT_DORMANT_AFTER_DAYS', type: 'int', dflt: 365,
     min: 1, max: 36500, runtime: true,
     description: 'Directory > Account review lists a person who has not ' +
-                 'signed in, redeemed a refresh token or come back to a ' +
-                 'sign-on session for this many days. A person this ' +
+                 'signed in, redeemed a refresh token, come back to a ' +
+                 'sign-on session, continued a GNAP grant or renewed a ' +
+                 'Kerberos ticket for this many days. A person this ' +
                  'service has not seen active since it began recording ' +
-                 'it is ' +
-                 'counted from their last multi-factor sign-in or their ' +
-                 'creation, and the list says which. Listing deletes ' +
-                 'nothing.' },
+                 'it is counted from their last multi-factor sign-in or ' +
+                 'their creation, and the list says which. Listing ' +
+                 'deletes nothing.' },
   { key: 'account.disabledReviewAfterDays', group: 'Account review',
     label: 'A disabled account is reviewed after (days)',
     env: 'STS_ACCOUNT_DISABLED_REVIEW_AFTER_DAYS', type: 'int', dflt: 90,

@@ -412,12 +412,12 @@
     "text": "Idinadagdag ang preload sa Strict-Transport-Security, na ipinapadala lamang ng product mode, upang maisumite ang host name sa preload list ng mga browser sa hstspreload.org. Itinatali ng preloading ang buong registrable domain at bawat subdomain sa HTTPS sa bawat browser, at buwan ang inaabot ng pag-alis sa listahan. Ipinapadala lamang habang naka-on ang Ilapat ang HSTS sa mga subdomain."
   },
   "account.dormantAfterDays|label": {
-    "en": "a21ed6156e1ab65c",
-    "text": "Hindi aktibo ang account pagkalipas ng (mga araw na walang sign-in)"
+    "en": "736a3224376379e5",
+    "text": "Dormant ang isang account pagkatapos ng (mga araw na walang aktibidad)"
   },
   "account.dormantAfterDays|description": {
-    "en": "76ca8578cde52fee",
-    "text": "Inililista ng Directory > Account review ang isang tao na hindi nag-sign in, hindi nag-redeem ng refresh token, at hindi bumalik sa isang single sign-on session sa ganitong dami ng araw. Ang isang taong hindi nakitang aktibo ng serbisyong ito mula nang simulan nitong itala ito ay binibilang mula sa huli nilang multi-factor na pag-sign in o sa paggawa ng account, at sinasabi ng listahan kung alin. Walang binubura ang paglilista."
+    "en": "35eda736831a72bf",
+    "text": "Inililista ng Directory > Account review ang isang tao na sa ganitong dami ng araw ay hindi nag-sign in, hindi nag-redeem ng refresh token, hindi bumalik sa isang single sign-on session, hindi nagpatuloy ng isang GNAP grant at hindi nag-renew ng Kerberos ticket. Ang isang taong hindi nakitang aktibo ng serbisyong ito mula nang simulan nitong itala ito ay binibilang mula sa huli nilang multi-factor na pag-sign in o sa paggawa ng account, at sinasabi ng listahan kung alin. Walang binubura ang paglilista."
   },
   "account.disabledReviewAfterDays|label": {
     "en": "638fcd21cc44399f",
