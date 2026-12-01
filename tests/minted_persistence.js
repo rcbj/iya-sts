@@ -769,26 +769,35 @@ async function body(t, dir) {
           'the delete and tombstone targets are committed first');
   // The poison batch: a revocation upsert, the poison upsert, a delete and a
   // tombstone, in one flush.
-  const genBefore = minted.generation();
-  revStore.set('rev', { jti: 'r1' });
-  const genAfterRev = minted.generation();
-  poisonStore.set('wedge', { ttl: 9.223372038648674e+21 });
-  delStore.delete('del-key');
-  tombStore.delete('tomb-key');
-  const genAfter = minted.generation();
-  const bisectResult = await minted.flush();
   // ASVS 5.0.0 2.3.3, #1590's smaller option: the dropped row is the
-  // failure of the request whose window held its write, and of no other.
-  const lostHere = minted.lostBetween(genBefore, genAfter);
+  // failure of the request that WROTE it, and of no other — two requests
+  // writing at once, interleaved, each in its own record.
+  const writeScope = require('../persistence/write_scope');
+  const guilty = writeScope.record();
+  const innocent = writeScope.record();
+  writeScope.run(innocent, function () {
+    revStore.set('rev', { jti: 'r1' });
+  });
+  writeScope.run(guilty, function () {
+    poisonStore.set('wedge', { ttl: 9.223372038648674e+21 });
+  });
+  writeScope.run(innocent, function () {
+    delStore.delete('del-key');
+    tombStore.delete('tomb-key');
+  });
+  const bisectResult = await minted.flush();
+  const lostHere = writeScope.lostFor(guilty);
   t.check(lostHere.length === 1 && /"test\.poison"/.test(lostHere[0]) &&
           !/wedge/.test(lostHere[0]),
-          'THE DROPPED ROW IS NAMED FOR THE WINDOW THAT WROTE IT — its store ' +
-          'and realm, never its key', JSON.stringify(lostHere));
-  t.check(minted.lostBetween(genBefore, genAfterRev).length === 0,
-          'a request whose window held only the revocation lost nothing',
-          JSON.stringify(minted.lostBetween(genBefore, genAfterRev)));
-  t.check(minted.lostBetween(genAfter, genAfter + 5).length === 0,
-          'nor did a request that arrived after the poison was written');
+          'THE DROPPED ROW IS THE FAILURE OF THE REQUEST THAT WROTE IT — ' +
+          'named by its store and realm, never its key',
+          JSON.stringify(lostHere));
+  t.check(writeScope.lostFor(innocent).length === 0,
+          'AND A CONCURRENT WRITER WHOSE OWN ROWS COMMITTED LOST NOTHING, ' +
+          'though it wrote while the poison was in flight',
+          JSON.stringify(writeScope.lostFor(innocent)));
+  t.check(writeScope.lostFor(writeScope.record()).length === 0,
+          'nor did a request that arrived after the poison was dropped');
   t.check(!!bisectResult && bisectResult.written === true &&
           bisectResult.permanent === true,
           'the flush is written (the good rows committed) and marked permanent',
@@ -859,6 +868,98 @@ async function body(t, dir) {
   poisonStore.delete('fine');
   minted.reset();
   replication.reset();
+
+  // 5c-v. A VALUE THAT WILL NOT SERIALISE IS LOST LIKE A POISON ROW, AND IS
+  // THE FAILURE OF THE REQUEST THAT WROTE IT (#1590's smaller option).
+  t.log.info('=== 5c-v. an unserialisable value fails its request ===');
+  minted.setDriver(poison, 'postgres');
+  const unsealableScope = require('../persistence/write_scope');
+  const cyclic = {};
+  cyclic.self = cyclic;
+  const wroteCycle = unsealableScope.record();
+  unsealableScope.run(wroteCycle, function () {
+    poisonStore.set('cyclic', cyclic);
+  });
+  await minted.flush();
+  t.check(unsealableScope.lostFor(wroteCycle).length === 1,
+          'the request that wrote a value that will not serialise is told ' +
+          'it was lost', JSON.stringify(unsealableScope.lostFor(wroteCycle)));
+  poisonStore.delete('cyclic');
+  minted.reset();
+  replication.reset();
+
+  // 5c-vi. A REAL DROP, THROUGH THE REAL BARRIER, TO THE REFUSAL: two HTTP
+  // exchanges held by `cluster/cluster_barrier.js`'s middleware over the
+  // real `persistence.commitThrough()`, one writing the poison and one a
+  // good row in the same turn. The first is answered the PERMANENT refusal
+  // (500, no Retry-After); the second its own success.
+  t.log.info('=== 5c-vi. a real drop through the barrier to the refusal ===');
+  minted.setDriver(poison, 'postgres');
+  const barrier = require('../cluster/cluster_barrier');
+  const persistenceModule = require('../persistence/persistence');
+  const realAnswers = persistenceModule.answersAfterCommit;
+  persistenceModule.answersAfterCommit = function () {
+    log.debug("Entering the stubbed answersAfterCommit().");
+    log.debug("Leaving the stubbed answersAfterCommit().");
+    return true;
+  };
+  const exchange = function () {
+    log.debug("Entering exchange().");
+    const headers = {};
+    let settle = null;
+    const done = new Promise(function (resolve) {
+      settle = resolve;
+    });
+    const res = {
+      statusCode: 200, headersSent: false, body: null,
+      req: { method: 'POST', url: '/test/1590', originalUrl: '/test/1590',
+             headers: {} },
+      setHeader: function (n, v) { headers[String(n).toLowerCase()] = v; },
+      getHeader: function (n) { return headers[String(n).toLowerCase()]; },
+      getHeaderNames: function () { return Object.keys(headers); },
+      removeHeader: function (n) { delete headers[String(n).toLowerCase()]; },
+      headers: headers,
+      end: function (body) {
+        res.body = body === undefined ? null : body;
+        settle(res);
+        return res;
+      }
+    };
+    log.debug("Leaving exchange().");
+    return { req: res.req, res: res, done: done };
+  };
+  try {
+    const bad = exchange();
+    const good = exchange();
+    const hold = barrier.middleware();
+    hold(bad.req, bad.res, function () {
+      poisonStore.set('wedge', { ttl: 9.223372038648674e+21 });
+      bad.res.end('ok');
+    });
+    hold(good.req, good.res, function () {
+      revStore.set('rev-http', { jti: 'r2' });
+      good.res.end('ok');
+    });
+    const answered = await Promise.all([bad.done, good.done]);
+    const badRes = answered[0];
+    const goodRes = answered[1];
+    t.check(badRes.statusCode === 500 && !badRes.headers['retry-after'] &&
+            /server_error/.test(String(badRes.body)),
+            'A REAL DROP REACHES THE BARRIER AS A PERMANENT REFUSAL: 500, no ' +
+            'Retry-After, server_error',
+            JSON.stringify({ status: badRes.statusCode,
+                             headers: badRes.headers, body: badRes.body }));
+    t.check(goodRes.statusCode === 200 && goodRes.body === 'ok',
+            'and the request beside it, whose row committed, is answered its ' +
+            'own success', JSON.stringify({ status: goodRes.statusCode,
+                                            body: goodRes.body }));
+  } finally {
+    persistenceModule.answersAfterCommit = realAnswers;
+    poisonStore.delete('wedge');
+    revStore.delete('rev-http');
+    minted.reset();
+    replication.reset();
+  }
 
   // 5c-iii. A DEADLOCK (NON-PERMANENT) RE-JOURNALS THE WHOLE BATCH (section 5).
   t.log.info('=== 5c-iii. a deadlock is not permanent and re-journals ===');

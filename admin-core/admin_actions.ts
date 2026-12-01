@@ -6206,8 +6206,12 @@ class AdminActions {
           // credential is given to it, and the create is refused.
           const why = ((flagged as any).errors || []).join(' ');
           const ldap = require('../ldap/ldap_server');
-          const undone = ldap.deletePerson(result.dn, { door: ctx.via === 'api'
-            ? 'POST /admin-api/users/create' : 'the admin console' });
+          // `undo`: nothing outside is told of a person who never stood —
+          // no RISC account-purged, no outbound SCIM delete, no audit row
+          // (the create's row and this refusal's call-log row are the pair).
+          const undone = ldap.deletePerson(result.dn, { undo: true,
+            door: ctx.via === 'api' ? 'POST /admin-api/users/create'
+                                    : 'the admin console' });
           log.error(this.deps.errorCodes.tag('STS-SVCACCT-0069') +
                     'admin: "' +
                     result.username + '" was created and could not be made ' +
@@ -11303,10 +11307,21 @@ class AdminActions {
       // is given a generated one and it is handed back ONCE, in this result.
       // The console draws it on a page of its own rather than in a redirect,
       // for `/admin/users`' reset-password reason.
-      const seeded = rbac.seedBootstrapAdministrator(result.realm.id);
+      // A SEED THAT THROWS is a seed that did not happen (#1590's smaller
+      // option): it is answered below as one that refused, not as a 500
+      // over a realm that exists.
+      let seeded: any;
+      try {
+        seeded = rbac.seedBootstrapAdministrator(result.realm.id);
+      } catch (e) {
+        log.debug("Caught in realmsAction(): " + ((e && e.message) || e));
+        seeded = { ran: false, threw: true,
+                   why: String((e && e.message) || e) };
+      }
       // And, in product, a realm left with nobody who may enter its console
       // is logged at once (#103, STS-ADMIN-0798).
       rbac.reportClosedConsole(result.realm.id);
+      let seedFailure = '';
       // A REMOTE PEP'S IDENTITY IS A SERVICE ACCOUNT (#1760), owned by the
       // administrators just seeded: the realm's seed put its own
       // `remote-pep-1` in the group before they existed.
@@ -11316,7 +11331,6 @@ class AdminActions {
         log.debug("Leaving realmsAction()'s designateRemotePeps().");
       });
       let password = '';
-      let seedFailure = '';
       // THE MODE IS THE NEW REALM'S, NOT THIS REQUEST'S (2026-11-14, #444's
       // D12): a realm created with `global.mode=product` from a development
       // realm is product, so its seeded administrator is given a generated
@@ -11324,6 +11338,17 @@ class AdminActions {
       const productRealm = !!realms.run(result.realm, function () {
         return mode.isProduct();
       });
+      // A PRODUCT REALM WHOSE BOOTSTRAP ADMINISTRATOR WAS NOT MADE has a
+      // console nobody can enter, the same harm as one with no password
+      // (below). `ran: false` because the directory offers no seed is a
+      // process with no directory at all, where a realm has no console to
+      // close, and "already signed in" cannot be a realm this call made;
+      // anything else is undone.
+      if (productRealm && (seeded.threw || (seeded.ran === false &&
+          !/no directory|already signed in/.test(String(seeded.why || ''))))) {
+        seedFailure = 'its bootstrap administrator could not be made (' +
+          String(seeded.why || 'no reason given') + ')';
+      }
       if (seeded.ran && seeded.created && productRealm) {
         realms.run(result.realm, function () {
           const generated = credentials.generatePassword(seeded.username);
@@ -11343,8 +11368,9 @@ class AdminActions {
                       result.realm.id + '" realm\'s bootstrap administrator ' +
                       'could not be given a password: ' +
                       (set.errors || []).join(' '));
-            seedFailure = (set.errors || []).join(' ') ||
-              'the password could not be set';
+            seedFailure = 'its bootstrap administrator could not be ' +
+              'given a password (' + ((set.errors || []).join(' ') ||
+              'no reason given') + ')';
           }
         });
       }
@@ -11357,20 +11383,18 @@ class AdminActions {
       if (seedFailure) {
         const undone = realms.remove(result.realm.id);
         log.error(errorCodes.tag('STS-ADMIN-0998') + 'admin: the "' +
-                  result.realm.id + '" realm was created and its bootstrap ' +
-                  'administrator could not be given a password; ' +
+                  result.realm.id + '" realm was created and ' + seedFailure +
+                  '; ' +
                   (undone && undone.ok ? 'the realm was removed again.'
                     : 'the realm could NOT be removed again.'));
         log.debug("Leaving AdminActions.realmsAction(). create undone.");
         return this.refused('STS-ADMIN-0998', { ok: false, errors: [
           undone && undone.ok
-            ? 'Nothing was created: the realm\'s administrator could not be ' +
-              'given a password (' + seedFailure + '), so the realm "' +
+            ? 'Nothing was created: ' + seedFailure + ', so the realm "' +
               result.realm.id + '" was removed again.'
-            : 'The realm "' + result.realm.id + '" was created, its ' +
-              'administrator could not be given a password (' + seedFailure +
-              '), and it could not be removed again: remove it before ' +
-              'creating it once more.'] });
+            : 'The realm "' + result.realm.id + '" was created, ' +
+              seedFailure + ', and it could not be removed again: remove ' +
+              'it before creating it once more.'] });
       }
       log.debug("Leaving AdminActions.realmsAction(). create ok, " +
                 Object.keys(result.realm.overrides).length + " setting(s).");

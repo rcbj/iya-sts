@@ -518,16 +518,18 @@ create, as success. Reads are still answered from memory while the database is
 unavailable, and the status turns red with the reason.
 
 **A value the database can never hold is a failure of the request that wrote
-it.** A value no column can store (a number out of range, a NUL character) is
-dropped from the write and everything else in the same write commits, so one
-bad value cannot stop every later write. The request that wrote it is
-answered `503`, or LDAP `unavailable` (52), as for a failed commit
-(`STS-STORE-0183` in the log, naming the request and the store and realm of
-what was dropped). Unlike a failed commit, nothing retries a dropped value:
-it stays in this process's memory only, so retrying the same request does
-not store it. Correct the value instead. A request that wrote at the same
-moment as the bad value may be refused too. A write made by a background job
-is isolated the same way and refuses nobody.
+it.** A value no column can store (a number out of range, a NUL character), or
+one that cannot be serialised, is dropped from the write and everything else
+in the same write commits, so one bad value cannot stop every later write. The
+request that wrote it is answered as a **permanent** failure, never with
+`Retry-After`: HTTP `500` with `{"error": "server_error"}`, LDAP
+`unwillingToPerform` (53), Kerberos `KRB_ERR_GENERIC` (60). The log names the
+request and the store and realm of what was dropped (`STS-STORE-0183`). Do not
+retry it: the value stays in this process's memory only, so the same request
+again may be told it succeeded while the database still does not hold it.
+Correct the value instead. Only the request that wrote the dropped value is
+refused; another request writing at the same moment, and a background job, are
+not.
 
 **Some multi-step operations are undone when a later step fails**, so they do
 not leave a half-made object behind (ASVS 5.0.0 2.3.3):
@@ -537,8 +539,8 @@ not leave a half-made object behind (ASVS 5.0.0 2.3.3):
   deleted again, and nothing is imported (`STS-REG-0352`);
 * a person created as a service account who cannot be made one is deleted
   again, before any password is set (`STS-SVCACCT-0069`);
-* a realm created in product mode whose administrator cannot be given a
-  password is removed again (`STS-ADMIN-0998`);
+* a realm created in product mode whose administrator cannot be created or
+  given a password is removed again, its keys with it (`STS-ADMIN-0998`);
 * a dynamic client registration that was not stored is refused rather than
   answered `201`.
 

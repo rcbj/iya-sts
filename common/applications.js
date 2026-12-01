@@ -14675,13 +14675,21 @@ function deleteApplication(identifier, options) {
                                                  '"' + identifier + '".'] },
                            'STS-REG-0022');
   }
+  // An UNDONE create is marked as the compensation it is (#1590's smaller
+  // option): the row names the act it undoes, so the create row before it
+  // reads as one pair, not as an application that existed.
   audit.audit({
     action: 'application.delete', actor: opts.actor || '', protocol: 'console',
     channel: 'internal', target: String(identifier),
-    summary: 'Application "' + identifier + '" was deleted from the registry',
-    detail: { identifier: String(identifier),
+    summary: opts.undo
+      ? 'Application "' + identifier + '" was removed again: ' +
+        String(opts.undo)
+      : 'Application "' + identifier + '" was deleted from the registry',
+    detail: Object.assign({ identifier: String(identifier),
               authentications: loaded.record.authentications,
-              registered: loaded.record.registered }
+              registered: loaded.record.registered },
+            opts.undo ? { compensation: true, undoes: 'application.import',
+                          why: String(opts.undo) } : {})
   });
   log.info('applications: "' + identifier + '" was deleted. ' + count() + ' ' +
       'left.');
@@ -14689,7 +14697,10 @@ function deleteApplication(identifier, options) {
   // ITS FINE-GRAINED POLICY IS RETIRED, NOT DELETED (#564, decision 3):
   // disabled and marked orphaned, kept for audit until an administrator
   // removes it.
-  fgaHook('deleted', String(identifier), opts.actor || '', fgaPolicy);
+  // An UNDONE create's policy is removed, not retired (#1590's smaller
+  // option; FgaPolicies.discard()), where the installed lifecycle can.
+  fgaHook(opts.undo && fgaLifecycle && fgaLifecycle.undone ? 'undone'
+    : 'deleted', String(identifier), opts.actor || '', fgaPolicy);
   log.debug("Leaving deleteApplication(). Gone.");
   log.debug("Leaving deleteApplication().");
   return { ok: true,
@@ -15286,7 +15297,9 @@ function importApplicationLdif(text, options) {
       // the file would be refused as a duplicate (STS-REG-0349). So the
       // entry goes again, and the refusal says nothing was imported.
       const undone = deleteApplication(identifier, {
-        actor: opts.actor || '' });
+        actor: opts.actor || '',
+        undo: 'its client secrets could not be written, so the import ' +
+              'that created it was undone' });
       log.debug("Leaving importApplicationLdif(). Secrets not written; " +
                 (undone.ok ? "the create was undone." : "the undo failed."));
       return errorCodes.mark({ ok: false, errors: [undone.ok
@@ -19666,7 +19679,8 @@ function fgaHook(which, identifier, actor, policy) {
       log.warn(errorCodes.tag('STS-FGA-0010') +
                'applications: "' + identifier + '" was ' + which + ', and ' +
                'its fine-grained authorization policy was not ' +
-               (which === 'created' ? 'created' : 'retired') + ': ' +
+               (which === 'created' ? 'created'
+                 : (which === 'undone' ? 'removed' : 'retired')) + ': ' +
                (answer.why || (answer.errors || []).join(' ') ||
                 'no reason given') + '.');
     }

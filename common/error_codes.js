@@ -2071,7 +2071,8 @@ const CODES = [
     summary: 'An LDAP operation changed the store and the commit of that ' +
       'change failed, so it was answered unavailable (52) instead of its ' +
       'result (#351); the change is still in memory and its write is ' +
-      'retried.',
+      'retried. A value the store DROPPED is STS-STORE-0183, ' +
+      'unwillingToPerform (53).',
     spec: 'RFC 4511 section 4.1.9' },
   { code: 'STS-STORE-0068',
     summary: 'This process\'s event loop was blocked past the warning ' +
@@ -2419,10 +2420,14 @@ const CODES = [
     summary: 'A request that waited for its commit wrote a value the store ' +
       'can never hold, and the flush\'s isolation dropped it while the ' +
       'rest committed (STS-STORE-0092, 0168, 0169). The request is ' +
-      'answered as failed instead of its success (ASVS 5.0.0 2.3.3, #1590); ' +
-      'the log line names the request and the store and realm of what was ' +
-      'lost. Nothing in memory is rolled back.',
-    spec: '503 with Retry-After over HTTP; LDAP unavailable (52)' },
+      'answered as failed instead of its success (ASVS 5.0.0 2.3.3, #1590), ' +
+      'as a PERMANENT failure: the value stays in memory and a retry of the ' +
+      'same change would be told it succeeded. Only the request whose own ' +
+      'keys were dropped is refused. The log line names the request and ' +
+      'the store and realm of what was lost. Nothing in memory is rolled ' +
+      'back.',
+    spec: 'HTTP 500 server_error with no Retry-After; LDAP ' +
+      'unwillingToPerform (53); Kerberos KRB_ERR_GENERIC (60)' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +
@@ -16923,7 +16928,9 @@ const CODES = [
   { code: 'STS-KRB-0259',
     summary: 'An AS-REQ or TGS-REQ changed the store and the commit of ' +
       'that change failed, so it was answered KDC_ERR_SVC_UNAVAILABLE ' +
-      'instead of its reply; the change is retried (GitHub run #569).',
+      'instead of its reply; the change stays in memory and the store\'s ' +
+      'own retry writes it once the store answers again (GitHub run ' +
+      '#569). A value the store DROPPED is STS-STORE-0183 instead.',
     spec: 'KDC_ERR_SVC_UNAVAILABLE (29); RFC 4120 7.5.9' },
   { code: 'STS-KRB-0260',
     summary: 'A PKINIT PKAuthenticator carried an MS-PKCA paChecksum2 over ' +
@@ -25214,7 +25221,6 @@ const CODES = [
       'now. An administrator adding an owner repairs it (rcbj, ' +
       '2026-11-15).',
     spec: 'none — a warning in the log' },
-  // ===== XACML =============================================================
   { code: 'STS-SVCACCT-0069',
     summary: 'A person created as a service account was written and the ' +
       'service-account attributes could not be (the directory refused ' +
@@ -25222,6 +25228,7 @@ const CODES = [
       'before any credential is set, and the create refused (ASVS 5.0.0 ' +
       '2.3.3, #1590). Kept, it would be an ordinary person under the name.',
     spec: 'HTTP 400 { ok: false, errors }' },
+  // ===== XACML =============================================================
   { code: 'STS-XACML-0001',
     summary: 'A request reached an XACML endpoint while the family is ' +
       'switched off (xacml.enabled).',
@@ -30354,8 +30361,9 @@ const CODES = [
     spec: 'HTTP 404 { ok: false, errors }' },
   { code: 'STS-ADMIN-0998',
     summary: 'A trust realm was created in product mode and its bootstrap ' +
-      'administrator could not be given its generated password ' +
-      '(STS-ADMIN-0789), so the realm is removed again and the create ' +
+      'administrator could not be made, or could not be given its generated ' +
+      'password (STS-ADMIN-0789), so the realm is removed again (its key ' +
+      'rows deleted, which every other node follows) and the create ' +
       'refused (ASVS 5.0.0 2.3.3, #1590): kept, it would have a console ' +
       'nobody can enter under an id a second create refuses as taken.',
     spec: 'HTTP 400 { ok: false, errors }' },

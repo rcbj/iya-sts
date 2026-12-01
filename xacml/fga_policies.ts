@@ -635,6 +635,42 @@ class FgaPolicies {
   }
 
   // -------------------------------------------------------------------------
+  // DISCARD. The undo of a create that did not stand (ASVS 5.0.0 2.3.3,
+  // #1590's smaller option): an application imported and deleted again in
+  // the same act. Its policy was made a moment ago by `ensure()` and
+  // governs nothing, so it is REMOVED rather than retired — a retired one
+  // would count toward `xacml.maxApplicationPolicies` and make the next
+  // import of the same file name its policy afresh. Only the application's
+  // own, and only one not already orphaned. No audit row: the act it undoes
+  // never stood, and the application's own delete row says so.
+  // -------------------------------------------------------------------------
+  /**
+   * Removes the policy an application that was created and undone owned.
+   *
+   * @param identifier - the application's identifier
+   * @param options - `policy`: its appFgaPolicy
+   * @returns `{ ok, policy, changed }`
+   */
+  discard(identifier: string, options?: ActOptions): FgaResult {
+    const { log, store } = this.deps;
+    const id = String(identifier);
+    const opts = options || {};
+    log.debug("Entering FgaPolicies.discard(). identifier=" + id);
+    const row = this.ownPolicy(id, String(opts.policy || '')) ||
+                store.fgaPolicyFor(id);
+    if (!row) {
+      log.debug("Leaving FgaPolicies.discard(). It had none.");
+      return { ok: true, changed: false };
+    }
+    const removed = store.remove(row.name);
+    log.debug("Leaving FgaPolicies.discard(). " + row.name + " " + removed);
+    return removed ? { ok: true, policy: row.name, changed: true }
+      : this.refused('STS-FGA-0013', 'not-retired',
+                     'The fine-grained policy "' + row.name + '" of "' + id +
+                     '", whose create was undone, could not be removed.');
+  }
+
+  // -------------------------------------------------------------------------
   // RESOLVE. What phases 3 and 4 decide with: the policy, parsed, and
   // whether it is enforced — or exactly why there is none to decide with.
   // Each failure is its own code, because "the policy is disabled" and "the
@@ -994,6 +1030,10 @@ class FgaPolicies {
       deleted: function (identifier: string, actor: string,
                          policy: string): FgaResult {
         return self.retire(identifier, { actor: actor, policy: policy });
+      },
+      undone: function (identifier: string, actor: string,
+                        policy: string): FgaResult {
+        return self.discard(identifier, { actor: actor, policy: policy });
       }
     });
     log.debug("Leaving FgaPolicies.installLifecycle().");

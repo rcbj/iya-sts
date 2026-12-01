@@ -711,11 +711,14 @@ async function theApp(t, state) {
                               { written: true,
                                 lost: ['the setting "b"'] }]);
     const lostAnswer = await lostP;
-    t.check(lostAnswer.status === 503 && !lostAnswer.headers.location &&
+    t.check(lostAnswer.status === 500 && !lostAnswer.headers.location &&
             !lostAnswer.headers['set-cookie'] &&
+            !lostAnswer.headers['retry-after'] &&
+            /server_error/.test(lostAnswer.text) &&
             !/STS-/.test(lostAnswer.text),
-            'B: A WRITE WHOSE VALUE THE STORE DROPPED IS ANSWERED AS FAILED ' +
-            '(503, no redirect, no cookie, no code), not as its success',
+            'B: A WRITE WHOSE VALUE THE STORE DROPPED IS A PERMANENT FAILURE ' +
+            '(500 server_error, no Retry-After, no redirect, no cookie, no ' +
+            'code), not its success and not a 503 a client would resend',
             JSON.stringify({ status: lostAnswer.status,
                              headers: lostAnswer.headers }));
   } finally {

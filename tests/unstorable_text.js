@@ -189,30 +189,51 @@ async function theSettingsBackstop(t) {
   log.debug("Leaving theSettingsBackstop().");
 }
 
-// #1590's smaller option: a lossy flush's window, as `commitThrough()`
-// reads it for a request — its arrival and its answer.
+// #1590's smaller option: what the store dropped is the failure of the
+// request whose OWN record holds the key — persistence/write_scope.js, as
+// `commitThrough()` reads it.
 async function theLostWindow(t) {
   log.debug("Entering theLostWindow().");
-  persistence.noteLostFlush(10, 14, ['the setting "b"']);
-  t.check(persistence.lostDirectoryBetween(11, 12).length === 1,
-          'a request whose writes the lossy flush took is told what it lost');
-  t.check(persistence.lostDirectoryBetween(9, 11).length === 1,
-          'and so is one whose window only overlaps the flush\'s');
-  t.check(persistence.lostDirectoryBetween(14, 20).length === 0 &&
-          persistence.lostDirectoryBetween(2, 10).length === 0,
-          'a request entirely after or before it lost nothing');
+  const writeScope = require('../persistence/write_scope');
+  const wroteIt = writeScope.record();
+  const wroteOther = writeScope.record();
+  writeScope.run(wroteIt, function () {
+    writeScope.wrote('r', 'lw-realm');
+  });
+  writeScope.run(wroteOther, function () {
+    writeScope.wrote('r', 'lw-other');
+  });
+  writeScope.dropped('r', 'lw-realm', 'the setting "b" of the realm');
+  t.check(writeScope.lostFor(wroteIt).length === 1,
+          'the request that wrote the dropped value is told what it lost');
+  t.check(writeScope.lostFor(wroteOther).length === 0,
+          'a request writing something else at the same moment lost nothing');
+  writeScope.dropped('r', 'lw-realm', 'the setting "b" of the realm');
+  t.check(writeScope.lostFor(wroteIt).length === 1,
+          'a value dropped twice is told once');
+  for (let i = 0; i < 200; i += 1) {
+    writeScope.dropped('d', 'other-' + i, 'a directory entry');
+  }
+  t.check(writeScope.lostFor(wroteIt).length === 1,
+          'and two hundred later drops do not evict it before the request ' +
+          'asks (the record is kept by time, not by a count of 64)');
   const answers = await persistence.commitThrough(
-    { directory: 12, minted: 0 }, { directory: 11, minted: 0 });
+    { directory: 0, minted: 0 }, { directory: 0, minted: 0 }, wroteIt);
   t.check(answers.some(function (one) {
-    return one && one.lost && one.lost[0] === 'the setting "b"' && !one.error;
+    return one && one.lost && one.lost.length === 1 && !one.error;
   }), 'commitThrough() answers it as lost, with no error to retry',
           JSON.stringify(answers));
   const clean = await persistence.commitThrough(
-    { directory: 30, minted: 0 }, { directory: 20, minted: 0 });
+    { directory: 0, minted: 0 }, { directory: 0, minted: 0 }, wroteOther);
   t.check(!clean.some(function (one) {
     return one && one.lost;
-  }), 'and a window that met no lossy flush is answered as before',
-          JSON.stringify(clean));
+  }), 'and another request is answered as before', JSON.stringify(clean));
+  const later = writeScope.record();
+  writeScope.run(later, function () {
+    writeScope.wrote('r', 'lw-realm');
+  });
+  t.check(writeScope.lostFor(later).length === 0,
+          'a request that began after the drop lost nothing by it');
   log.debug("Leaving theLostWindow().");
 }
 

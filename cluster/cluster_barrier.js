@@ -135,6 +135,21 @@ const REFUSED_BODY = JSON.stringify({
 // the row the operator reads, because the row it recorded a moment earlier
 // carried the handler's status.
 const ON_REFUSED = Symbol('sts.clusterBarrier.onRefused');
+// A VALUE THE STORE DROPPED (#1590's smaller option, rcbj's decision of
+// 2026-12-01) is a PERMANENT failure: answered 500 with no `Retry-After`,
+// because a client that resent the same change would find it already in
+// this process's memory and be told 200 while the store holds nothing. 500
+// rather than a 4xx: the value is one this service accepted and then could
+// not store, which is the service's failure to report, not the client's.
+const LOST_BODY = JSON.stringify({
+  error: 'server_error',
+  error_description: 'The change could not be stored, and it will not be ' +
+    'by retrying it. Nothing was confirmed.'
+});
+// The record of the keys this request wrote (persistence/write_scope.js),
+// on the response, made where the request enters the barrier.
+const WRITES = Symbol('sts.clusterBarrier.writes');
+const writeScope = require('../persistence/write_scope');
 
 // ---------------------------------------------------------------------------
 // A CHECK THAT RIDES ON THE RESPONSE'S OWN COMMIT (#884's review,
@@ -216,11 +231,11 @@ function failuresOf(results) {
 // caller has it, is the position when the work arrived: a minted save taken
 // at or below it holds nothing this work wrote and is not waited for, while
 // one taken after it is, even when a later save covers `now` (#1923).
-function commitFailures(store, now, arrival) {
+function commitFailures(store, now, arrival, writes) {
   log.debug("Entering commitFailures().");
   const committing = now
     ? Promise.resolve().then(function () {
-      return store.commitThrough(now, arrival || null);
+      return store.commitThrough(now, arrival || null, writes || null);
     })
     : Promise.all([
       Promise.resolve().then(function () { return store.flush(); }),
@@ -254,11 +269,13 @@ function commitFailures(store, now, arrival) {
  *
  * @param res - the response
  * @param end - the response's own `end()`
- * @param code - the code to mark; STS-STORE-0066 when omitted
+ * @param code - the code to mark; STS-STORE-0066 when omitted, and
+ *   STS-STORE-0183 answers the PERMANENT refusal (500, no Retry-After)
  * @returns the response
  */
 function refuseForCommit(res, end, code) {
   log.debug("Entering refuseForCommit().");
+  const permanent = code === 'STS-STORE-0183';
   errorCodes.mark(res, code || 'STS-STORE-0066');
   stats.refusedForCommit += 1;
   if (res.headersSent) {
@@ -271,13 +288,16 @@ function refuseForCommit(res, end, code) {
       res.removeHeader(name);
     }
   });
-  res.statusCode = 503;
+  res.statusCode = permanent ? 500 : 503;
   // HTTP/2 has no reason phrase (RFC 9113 section 8.3.2), and node warns on
   // every response that sets one (#407); HTTP/1.1 gets it as before.
   if (!(res instanceof http2.Http2ServerResponse)) {
-    res.statusMessage = 'Service Unavailable';
+    res.statusMessage = permanent ? 'Internal Server Error'
+                                  : 'Service Unavailable';
   }
-  res.setHeader('Retry-After', String(RETRY_AFTER_S));
+  if (!permanent) {
+    res.setHeader('Retry-After', String(RETRY_AFTER_S));
+  }
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   const hook = res[ON_REFUSED];
@@ -292,10 +312,11 @@ function refuseForCommit(res, end, code) {
     }
   }
   const head = res.req && res.req.method === 'HEAD';
+  const body = permanent ? LOST_BODY : REFUSED_BODY;
   res.setHeader('Content-Length', head ? '0'
-    : String(Buffer.byteLength(REFUSED_BODY)));
+    : String(Buffer.byteLength(body)));
   log.debug("Leaving refuseForCommit().");
-  return head ? end.call(res) : end.call(res, REFUSED_BODY);
+  return head ? end.call(res) : end.call(res, body);
 }
 
 /**
@@ -632,7 +653,7 @@ function holdUntilCommitted(res, arrival, req) {
     if (backlog) {
       stats.heldForBacklog += 1;
     }
-    commitFailures(store, now, arrival).then(function (committed) {
+    commitFailures(store, now, arrival, res[WRITES]).then(function (committed) {
       const failed = committed.failed;
       return runChecks(res, !failed.length && !committed.lost.length)
         .then(function (refusals) {
@@ -648,19 +669,21 @@ function holdUntilCommitted(res, arrival, req) {
         end.apply(res, args);
         return;
       }
-      if (!failed.length && outcome.lost.length) {
+      if (outcome.lost.length) {
         // ITS WRITE WAS DROPPED, NOT DELAYED (#1590's smaller option): the
         // store can never hold a value it wrote, the rest committed, and
-        // nothing will retry it. Said with the request and what it lost.
+        // nothing will retry it. Said with the request and what it lost,
+        // and ahead of a transient failure beside it: retrying cannot bring
+        // the dropped value back.
         const which = res.req ? res.req.method + ' ' +
           String(res.req.originalUrl || res.req.url || '').split('?')[0]
           : '';
         log.error(errorCodes.tag('STS-STORE-0183') + 'persistence: ' +
                   (which || 'a response') + ' wrote a value the store can ' +
                   'never hold, which was dropped (' +
-                  outcome.lost.join('; ') + '); it is answered 503 ' +
-                  'instead of its success. The value stays in this ' +
-                  'process\'s memory and is not retried.');
+                  outcome.lost.join('; ') + '); it is answered 500, ' +
+                  'with no Retry-After, instead of its success. The value ' +
+                  'stays in this process\'s memory and is not retried.');
         refuseForCommit(res, end, 'STS-STORE-0183');
         return;
       }
@@ -736,7 +759,9 @@ const LDAP_READS = ['search', 'compare'];
  * @param operation - the operation's name (`add`, `search`, …)
  * @param handler - the ldapjs handler
  * @param refusal - builds the error sent in place of a result whose commit
- *   failed, from a message
+ *   failed, from a message and whether the failure is PERMANENT (a value the
+ *   store dropped, #1590: unwillingToPerform) rather than transient
+ *   (unavailable)
  * @returns the wrapped handler
  */
 function answerAfterCommit(operation, handler, refusal) {
@@ -755,6 +780,7 @@ function answerAfterCommit(operation, handler, refusal) {
       return handler(req, res, next);
     }
     const arrival = store.writeGeneration();
+    const writes = writeScope.record();
     const end = res.end;
     let held = false;
     let nextArgs = null;
@@ -779,7 +805,7 @@ function answerAfterCommit(operation, handler, refusal) {
       if (backlog) {
         stats.heldForBacklog += 1;
       }
-      commitFailures(store, now, arrival).then(function (committed) {
+      commitFailures(store, now, arrival, writes).then(function (committed) {
         const failed = committed.failed;
         if (!failed.length && !committed.lost.length) {
           end.apply(res, args);
@@ -787,15 +813,17 @@ function answerAfterCommit(operation, handler, refusal) {
           return;
         }
         stats.ldapRefusedForCommit += 1;
-        if (!failed.length) {
+        if (committed.lost.length) {
           // A dropped value (#1590's smaller option): see the HTTP half.
+          // unwillingToPerform (53), which no client retries, where a
+          // transient failure is unavailable (52).
           log.error(errorCodes.tag('STS-STORE-0183') + 'persistence: an ' +
                     'LDAP ' + operation + ' wrote a value the store can ' +
                     'never hold, which was dropped (' +
                     committed.lost.join('; ') + '); it is answered ' +
-                    'unavailable (52) instead of its result.');
-          next(refusal('The change could not be stored. Nothing was ' +
-                       'confirmed.'));
+                    'unwillingToPerform (53) instead of its result.');
+          next(refusal('The change could not be stored, and it will not ' +
+                       'be by retrying it. Nothing was confirmed.', true));
           return;
         }
         stats.commitFailures += 1;
@@ -811,12 +839,14 @@ function answerAfterCommit(operation, handler, refusal) {
       return undefined;
     };
     log.debug("Leaving answeredAfterCommit().");
-    return handler(req, res, function () {
-      if (held) {
-        nextArgs = Array.prototype.slice.call(arguments);
-        return undefined;
-      }
-      return next.apply(null, arguments);
+    return writeScope.run(writes, function () {
+      return handler(req, res, function () {
+        if (held) {
+          nextArgs = Array.prototype.slice.call(arguments);
+          return undefined;
+        }
+        return next.apply(null, arguments);
+      });
     });
   };
 }
@@ -920,7 +950,23 @@ function writePosition() {
     return null;
   }
   log.debug("Leaving writePosition().");
-  return store.writeGeneration();
+  // With the record the work's writes are noted in (`tracked()`).
+  return Object.assign({}, store.writeGeneration(),
+                       { writes: writeScope.record() });
+}
+
+/**
+ * Runs `fn` with its writes recorded on `arrival`, so that `commitAnswered()`
+ * can tell what the store dropped of THEM (#1590's smaller option).
+ *
+ * @param arrival - `writePosition()`, or null
+ * @param fn - the work
+ * @returns what `fn` returns
+ */
+function tracked(arrival, fn) {
+  log.debug("Entering tracked().");
+  log.debug("Leaving tracked().");
+  return writeScope.run((arrival && arrival.writes) || null, fn);
 }
 
 /**
@@ -929,8 +975,9 @@ function writePosition() {
  * reach another node.
  *
  * @param arrival - `writePosition()` when the work arrived, or null
- * @returns a promise of the commit's failures as texts, empty when nothing
- *   was written or it committed; it never rejects
+ * @returns a promise of the commit's transient failures as texts, empty
+ *   when nothing was written or it committed, carrying `lost`: what the
+ *   store dropped of the work's own writes (#1590); it never rejects
  */
 function commitAnswered(arrival) {
   log.debug("Entering commitAnswered().");
@@ -951,24 +998,18 @@ function commitAnswered(arrival) {
   stats.heldForCommit += 1;
   const began = Date.now();
   log.debug("Leaving commitAnswered(). Held for the commit.");
-  return commitFailures(store, now, arrival).then(function (committed) {
+  return commitFailures(store, now, arrival,
+                        arrival.writes || null).then(function (committed) {
     stats.totalHoldMs += Date.now() - began;
-    // A value the store dropped (#1590's smaller option) fails the answer
-    // as a failed commit does; the caller's texts say which it was.
-    const failed = committed.failed.concat(committed.lost.map(function (what) {
-      return 'dropped as a value the store can never hold (STS-STORE-0183): ' +
-             what;
-    }));
     if (committed.failed.length) {
       stats.commitFailures += 1;
     }
-    if (committed.lost.length) {
-      log.error(errorCodes.tag('STS-STORE-0183') + 'persistence: an ' +
-                'answer wrote a value the store can never hold, which was ' +
-                'dropped (' + committed.lost.join('; ') + '); it is ' +
-                'answered as failed.');
-    }
-    return failed;
+    // A value the store dropped (#1590's smaller option) is carried apart,
+    // as `lost`, so the caller answers it as the PERMANENT failure it is;
+    // the texts are the transient failures only.
+    log.debug("Leaving commitAnswered()'s wait. " + committed.lost.length +
+              " lost.");
+    return Object.assign(committed.failed.slice(), { lost: committed.lost });
   });
 }
 
@@ -1079,6 +1120,9 @@ function middleware() {
     const arrival = typeof store.writeGeneration === 'function'
       ? store.writeGeneration() : null;
     res[ARRIVAL] = arrival;
+    // The keys THIS request writes, recorded in its own context below.
+    const writes = writeScope.record();
+    res[WRITES] = writes;
     // THE FRONT ASKED WHERE THIS REQUEST'S TIME GOES (#820): stamped here,
     // reported by the response's end below.
     stampPhases(req, res);
@@ -1087,7 +1131,9 @@ function middleware() {
     // deferred onto its commit (`deferUntilCommitted()`).
     const held = function () {
       log.debug("Entering held().");
-      heldResponse.run(res, next);
+      writeScope.run(writes, function () {
+        heldResponse.run(res, next);
+      });
       log.debug("Leaving held().");
     };
     // RULE 1 IS STILL A CLUSTER RULE: one node has nobody to catch up with.
@@ -1156,6 +1202,7 @@ module.exports = {
   commitBeforeSending: commitBeforeSending,
   writePosition: writePosition,
   commitAnswered: commitAnswered,
+  tracked: tracked,
   callLogStarts: callLogStarts,
   isActive: isActive,
   markSynced: markSynced,

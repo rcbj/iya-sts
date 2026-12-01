@@ -11,6 +11,7 @@ the driver, because a change of key is a step between two versions.
 | File | What it is |
 |---|---|
 | `persistence.js` | The driver interface, the mode selection, the diff, the flush scheduler, the restore, the appliers, and the status object three surfaces render. A LIBRARY — it registers no route. |
+| **`write_scope.js`** | **Which request wrote which key, and which of it the store dropped** (#1590's smaller option, 2026-12-01): the per-request record the barrier runs work inside, and the drops it is asked about. A LEAF. See *A DROPPED VALUE FAILS THE REQUEST THAT WROTE IT*. |
 | `persistence_ldif.js` | The `ldif` driver, and the RFC 2849 codec under it. `tests/ldif_codec.js` guards the codec. It deliberately has NO `loadMinted`/`saveMinted`/`purgeMinted`, and the absence is the answer — see below. |
 | **`knex_store.js`** | **The one door to PostgreSQL** (#326, 2026-10-19): every connection this service makes to its store — the driver's pools, its liveness and LISTEN connections, the directory bridge's thread, `bulk_import.js`, `cell_convert.js`, the tests that dial a database — is made by a Knex instance here, and nothing else requires `pg`. See *Knex is the one door* below. |
 | `persistence_postgres.js` | The `postgres` driver: seven tables, one transaction per flush, and a `pg_notify` that something listens to now. The seventh, `sts_used_assertions` (2026-09-13), is written by ATOMIC CLAIM rather than by the flush — see below. **`sts_keys` is written by `mergeKeys()` since 2026-09-14 (#46)** — the row locked, the caller's merge decides, a change row only when it moved — and `loadKey()` reads one row; `common/CLAUDE.md` argues it. |
@@ -1353,7 +1354,7 @@ poison gone and the rest committed or re-journalled, bounded by the batch size.
 * **The result is `written: true` with `permanent: true`** and
   `poisonDropped` the LIST of dropped descriptors (one per poison row), so the
   good-row requests are not answered 503 — and **the request that wrote the
-  poison IS (#1590's smaller option, 2026-12-01)**: see *A DROPPED VALUE
+  poison is refused, permanently (#1590's smaller option, 2026-12-01)**: see *A DROPPED VALUE
   FAILS THE REQUEST THAT WROTE IT*, below. `expiryOf()`/`sortAtFor()` still cap
   the one known bigint column to null before any engine sees it (*A FAILED WRITE
   IS LOGGED*, the expiry guard), so the bisect is the backstop for any other
@@ -1383,44 +1384,60 @@ kept going.
 settings backstop below (#1463) dropped the value and the request that wrote
 it was answered 200**, partly applied by design. #1590 offered a transaction
 per request with in-memory rollback; rcbj chose the smaller option: keep the
-isolation, refuse the request. Three pieces:
+isolation, refuse the request. `write_scope.js` is the mechanism and its
+header the argument:
 
-* **Which request wrote a minted row: the generation it was noted at.**
-  `note()` records `notedAt` per journalled key (`demandId()`); the take moves
-  it onto the entry and `rowsFrom()` onto the row; `recordPoisonDrop()` puts
-  each dropped row's generation and a sentence (store and realm, NEVER the
-  key, which for several stores is the credential) in a bounded ring,
-  `lostRows`, that `lostBetween(since, through)` reads. Precise per row: a
-  request whose window (arrival, answer] holds the generation lost it.
-* **The directory, realm and settings rows have no per-row generation**, so a
-  lossy flush records its WINDOW — (the committed position before it, the
-  position it took] — with one sentence per dropped value (`noteLostFlush()`,
-  `lostFlushes`, read by `lostDirectoryBetween()`), before it settles its
-  waiters. A request whose window overlaps it is refused, so one whose other
-  writes rode the same flush is refused too. Rare (a postgres flush is one
-  synchronous run) and errs towards "not done".
-* **`commitThrough(target, since)` adds `{ written: true, lost: [...] }`** when
-  either ring meets the window — only with `since`, the arrival, which the
-  barrier always passes. No `error`, so nothing arms the retry (the value can
-  never commit). `cluster/cluster_barrier.js` turns `lost` into the #351
-  refusal — 503 with `Retry-After`, or LDAP 52 — marked and logged
-  `STS-STORE-0183` naming the request and what it lost.
+* **A REQUEST CARRIES A RECORD OF ITS OWN KEYS.** The barrier makes one per
+  held HTTP request, LDAP operation and KDC exchange and runs the work inside
+  it (an AsyncLocalStorage context). `persistence_minted.js`'s `note()` adds
+  the minted key (`demandId()`), `directoryChanged()` the DN,
+  `configChanged()` and the realm watcher the realm or `s *` for a
+  process-wide setting. A write made by another request or a job is in no
+  record but its own, so a concurrent writer whose own rows committed is
+  never refused — the generation windows first tried here did refuse it,
+  because the generation is per process. A put-back (`requeuing`) records
+  nothing.
+* **A DROP IS NOTED BY KEY**, with a sentence naming the store and realm and
+  never the key: the bisect's poison row (`recordPoisonDrop()`), a minted
+  value that will not serialise (`rowsFrom()`, which was dropped silently
+  before), a directory row (`isolateDirectory()`), a realm field or change
+  and a setting (`saveRealmsIsolated()`, `saveOverridesIsolated()`). Kept two
+  minutes and at most 10,000, deduplicated at the push, pruned when one is
+  added or read; a record answers only drops made after it began.
+* **`commitThrough(target, since, writes)` adds `{ written: true, lost }`**
+  once every wait has resolved; no `error`, so nothing arms the retry.
+  `cluster/cluster_barrier.js` answers it as a PERMANENT failure (rcbj's
+  decision of 2026-12-01), ahead of any transient one beside it, and never
+  with `Retry-After`: HTTP 500 `server_error`, LDAP `unwillingToPerform`
+  (53), the KDC `KRB_ERR_GENERIC` (60) — none of which a client retries,
+  because a retry would find the value in this process's memory and be told
+  it succeeded, and MIT's and Heimdal's clients loop on
+  `KDC_ERR_SVC_UNAVAILABLE`. Logged and marked `STS-STORE-0183`. A transient
+  store failure is still 503 with `Retry-After`, LDAP 52 (`STS-STORE-0067`),
+  KDC 29 (`STS-KRB-0259`).
 
-**What it is not.** Nothing in memory is rolled back (rcbj: not attempted), so
-the value stays held until the process restarts and a client's identical
-retry may write nothing and succeed; the log line is the record. A write no
-request waits for — a scheduler job's, a background sweep's — is isolated
-exactly as before and refuses nobody, which keeps *No lost revocations*: only
-the row that fails alone is lost. Both rings are bounded (64): a request
-answers within seconds of its flush. `tests/minted_persistence.js` 5c-i,
-`tests/unstorable_text.js` and `tests/answer_after_commit.js` B5.
+**What it is not.** Nothing in memory is rolled back (rcbj: not attempted).
+A write no request waits for — a scheduler job's, a background sweep's —
+is isolated exactly as before and refuses nobody, which keeps *No lost
+revocations*: only the row that fails alone is lost.
+`tests/minted_persistence.js` 5c-i (a guilty and an innocent writer), 5c-v
+(an unserialisable value), 5c-vi (a real drop through the real barrier to
+the refusal), `tests/unstorable_text.js` and `tests/answer_after_commit.js`
+B5.
 
 **The per-operation compensations** (an earlier step undone when a later one
 fails) are the operations' own, not this file's: SCIM's create, the dynamic
 registration, a reused realm id, and since this change the LDIF application
-import (`STS-REG-0352`), a service account's create (`STS-SVCACCT-0069`) and a
-product realm's create whose administrator gets no password
-(`STS-ADMIN-0998`). There is still no shared mechanism.
+import (`STS-REG-0352`: the entry deleted again, its fine-grained policy
+REMOVED rather than retired, `FgaPolicies.discard()`, and the delete row
+marked as the compensation), a service account's create
+(`STS-SVCACCT-0069`: deleted with `deletePerson(dn, { undo: true })`, which
+tells no account observer and ends nothing, so no RISC account-purged and no
+outbound SCIM delete for a person who never stood) and a product realm's
+create whose bootstrap administrator could not be made or given a password
+(`STS-ADMIN-0998`: `realms.remove()`, whose keystore purge deletes the
+realm's key rows with change rows every other node follows). There is still
+no shared mechanism.
 
 ### A REALM OR SETTINGS VALUE THE COLUMN CAN NEVER HOLD (#1463, 2026-11-09)
 

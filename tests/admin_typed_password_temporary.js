@@ -174,6 +174,12 @@ function childMain() {
       // service-account write after it is refused, and the create is undone
       // rather than leaving an ordinary person under the name.
       const HALF = 'atp-half-' + stamp;
+      const toldOfHalf = [];
+      ldap.addAccountObserver(function (event) {
+        if (event && String(event.username) === HALF) {
+          toldOfHalf.push(String(event.kind));
+        }
+      });
       const realSet = serviceAccounts.set;
       serviceAccounts.set = function () {
         return { ok: false, errors: ['the directory refused the write'] };
@@ -196,6 +202,14 @@ function childMain() {
            'D3. AND THE ENTRY IS GONE — no ordinary person is left under ' +
            'the name', JSON.stringify(leftOver && leftOver.entry &&
                                       leftOver.entry.dn));
+      note(!toldOfHalf.some(function (kind) {
+        return kind.indexOf('deleted') === 0;
+      }) && !audit.list().some(function (row) {
+        return row.target === HALF && /delete/.test(String(row.action));
+      }),
+           'D3b. and its removal told nobody: no account observer (RISC ' +
+           'account-purged, the outbound SCIM delete) and no delete audit row',
+           JSON.stringify(toldOfHalf));
 
       // --- D4. a product realm whose administrator gets no password ----
       // ASVS 5.0.0 2.3.3, #1590's smaller option: the realm is created, its
@@ -205,6 +219,18 @@ function childMain() {
       const realmsMod = require(ROOT_DIR + '/common/realms');
       const errorCodes = require(ROOT_DIR + '/common/error_codes');
       const REALM = 'atphalf' + stamp;
+      // S9: the removal deletes the realm's key rows, the change every other
+      // node follows (keystore.js's realm purge, change rows since #46).
+      const keystoreMod = require(ROOT_DIR + '/common/keystore');
+      const deletedKeyRows = [];
+      keystoreMod.setStore({
+        loadKeys: function () { return Promise.resolve([]); },
+        saveKeys: function () { return Promise.resolve(); },
+        deleteKeys: function (key) {
+          deletedKeyRows.push(String(key));
+          return Promise.resolve();
+        }
+      });
       const realSetPassword = credentials.setPassword;
       credentials.setPassword = function () {
         return { ok: false, errors: ['refused by the test'] };
@@ -226,6 +252,38 @@ function childMain() {
            'nobody can enter');
       if (realmsMod.get(REALM)) {
         realmsMod.remove(REALM);
+      }
+      await new Promise(function (resolve) {
+        setTimeout(resolve, 50);
+      });
+      note(deletedKeyRows.indexOf(REALM) >= 0 &&
+           deletedKeyRows.indexOf('pki:' + REALM) >= 0,
+           'D5b. and its signing-key and certificate-authority rows are ' +
+           'deleted from the store, which every other node follows',
+           JSON.stringify(deletedKeyRows));
+
+      // --- D6. a product realm whose bootstrap administrator is not made
+      const rbacMod = require(ROOT_DIR + '/admin-ui/admin_rbac');
+      const REALM2 = 'atphalfb' + stamp;
+      const realSeed = rbacMod.seedBootstrapAdministrator;
+      rbacMod.seedBootstrapAdministrator = function () {
+        return { ran: false, why: 'the account could not be created' };
+      };
+      let unseeded = null;
+      try {
+        unseeded = actions.realmsAction({ action: 'create', id: REALM2,
+                                          name: REALM2 }, context);
+      } finally {
+        rbacMod.seedBootstrapAdministrator = realSeed;
+      }
+      note(!!unseeded && unseeded.ok === false &&
+           errorCodes.codeOf(unseeded) === 'STS-ADMIN-0998' &&
+           !realmsMod.get(REALM2),
+           'D6. a product realm whose bootstrap administrator could not be ' +
+           'made is refused and removed, not kept with no console',
+           JSON.stringify(unseeded));
+      if (realmsMod.get(REALM2)) {
+        realmsMod.remove(REALM2);
       }
 
       // --- G. a person who BECOMES a service account (#2236) -----------
