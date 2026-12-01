@@ -924,12 +924,17 @@ mod tests {
         })
     }
 
+    /// A port for a test here to bind, BELOW the ephemeral range (#2396).
+    /// A port `:0` handed out and released could be handed to any parallel
+    /// test the instant it was free, before the listener set bound it, and
+    /// the test then failed to bind or asked another test's listener. A
+    /// port from 20000-29999 is never handed out by `:0` (the ephemeral
+    /// range is 32768-60999 on Linux, 49152-65535 on Windows), and the set
+    /// below never hands one port to two tests of this process.
     fn free_port() -> u16 {
-        std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port()
+        let (held, port) = held_port_outside_the_ephemeral_range();
+        drop(held);
+        port
     }
 
     fn def(id: &str, https: bool, proxy: bool, port: u16) -> Def {
@@ -1206,18 +1211,25 @@ mod tests {
     }
 
     /// A port held by this test, chosen BELOW the ephemeral range (#2396).
-    /// The other tests here, and every test in the crate that binds
-    /// `127.0.0.1:0`, are handed ports from the ephemeral range (Linux
-    /// 32768-60999, Windows 49152-65535), so a port from 20000-29999 is
-    /// never one of theirs: not while it is held, and not in the moment
-    /// after it is released and before the listener set binds it again.
-    /// A port `:0` handed out was one any parallel test could be given the
-    /// instant it was freed, which failed about one run in eight.
+    /// Every test in the crate that binds `127.0.0.1:0` is handed a port
+    /// from the ephemeral range (Linux 32768-60999, Windows 49152-65535),
+    /// so a port from 20000-29999 is never one of theirs: not while it is
+    /// held, and not in the moment after it is released and before the
+    /// listener set binds it. Each port is handed to one test of this
+    /// process only (`GIVEN`), so the tests here never share one either.
     fn held_port_outside_the_ephemeral_range() -> (std::net::TcpListener, u16) {
-        let start = 20000 + (std::process::id() % 10000) as u16;
+        static GIVEN: std::sync::Mutex<Option<std::collections::HashSet<u16>>> =
+            std::sync::Mutex::new(None);
+        let mut given = GIVEN.lock().unwrap();
+        let given = given.get_or_insert_with(Default::default);
+        let start = (std::process::id() % 10000) as u16;
         for step in 0..10000u16 {
-            let port = 20000 + (start - 20000 + step) % 10000;
+            let port = 20000 + (start + step) % 10000;
+            if given.contains(&port) {
+                continue;
+            }
             if let Ok(held) = std::net::TcpListener::bind(("127.0.0.1", port)) {
+                given.insert(port);
                 return (held, port);
             }
         }
