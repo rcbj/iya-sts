@@ -612,16 +612,23 @@ function privateKeyContent(entry, priv, form) {
 // other two arms carry. Deriving it rather than storing it is what makes the
 // seed arm lossless: FIPS 204 algorithm 6 and FIPS 203 algorithm 16 are both
 // deterministic in the seed.
+//
+// NOT OPENSSL'S, AND NO SERVICE PATH REACHES IT (ASVS 5.0.0 11.2.4,
+// 2026-11-30): node 24.22.1 exports these keys as the seed alone and has no
+// call for the expanded form, so `pq_native.js`'s `expandSecretKey()` makes
+// it with @noble/post-quantum. Only `encodePkcs8()` with `form` set to
+// `expandedKey` or `both` asks, and no caller in the service names a form;
+// signing and decapsulating take the seed and never come here.
 function expandPrivate(entry, seed) {
   log.debug("Entering expandPrivate(). alg=" + entry.id);
   if (entry.family === 'ML-KEM') {
-    var kem = KEM_SIZES[entry.id].prim.keygen(asBytes(seed));
+    var dk = KEM_SIZES[entry.id].prim.expandSecretKey(asBytes(seed));
     log.debug("Leaving expandPrivate(). ML-KEM.");
-    return asBytes(kem.secretKey);
+    return asBytes(dk);
   }
-  var kp = pqc.signatureAlg(entry.id).prim.keygen(asBytes(seed));
+  var sk = pqc.signatureAlg(entry.id).prim.expandSecretKey(asBytes(seed));
   log.debug("Leaving expandPrivate(). ML-DSA.");
-  return asBytes(kp.secretKey);
+  return asBytes(sk);
 }
 
 function encodePkcs8(algId, priv, options) {
@@ -1193,12 +1200,13 @@ async function signComposite(cfg, message, priv) {
   var halves = splitCompositePrivate(cfg, priv);
   var mPrime = compositeMessage(cfg, message);
   var entry = pqc.signatureAlg(cfg.mldsa);
-  var mldsaSk = entry.prim.keygen(halves.seed).secretKey;
   // The Label is the ML-DSA context as well as part of M'. Signing with an
   // empty context here produces a composite that verifies against nothing and
   // whose ML-DSA half can be lifted out and replayed on its own, which is the
   // attack the second use of the label exists to stop.
-  var mldsaSig = entry.sign(mPrime, mldsaSk, { context: strBytes(cfg.label) });
+  // OpenSSL signs from the seed itself (ASVS 5.0.0 11.2.4).
+  var mldsaSig = entry.sign(mPrime, halves.seed,
+                            { context: strBytes(cfg.label) });
   var tradSig;
   if (cfg.trad.kind === 'ec' || cfg.trad.kind === 'ed') {
     // OpenSSL signs (ASVS 5.0.0 11.2.4), where @noble/curves did.

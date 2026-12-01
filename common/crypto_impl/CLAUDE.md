@@ -255,8 +255,17 @@ nested `@noble/hashes` is unaffected.
 noble's BigInt arithmetic; the bytes are unchanged, and
 `tests/jwe_pq_kem.js` holds it to the concrete hybrid KEM draft's
 MLKEM768-X25519 vectors (X-Wing's) and to `crypto.js`'s HPKE X-Wing both
-ways. The SHAKE256 expansion and the composite KEMs' X25519 are still
-noble's, so the `x25519` import stays.
+ways. **The rest followed the same day**: the SHAKE256 expansion of the
+seed is node's too, the ML-KEM half takes its seed, and the composite
+signatures' and composite KEMs' classical halves (key generation, public
+keys, ECDSA/EdDSA signing, ECDH and X25519/X448 agreement) and the KEM
+combiner are OpenSSL's (`pqc.js`, *SECRETS ON OPENSSL*). The stored forms
+are the bytes they were; an ECDSA half is written with the low `s`,
+because noble's verify refuses a high one. `@noble/curves` is left for
+verifying, `@noble/hashes` for the pre-hash of the message, and
+`crypto_inventory.js`'s `IN_JAVASCRIPT` lists every operation still
+computed in JavaScript and why. `openpgp_pqc.js`'s ephemeral X25519/X448
+is OpenSSL's too (`ephemeralShare()`). `tests/secret_ops_openssl.js`.
 
 ## `xmldsig.js` READS AND SIGNS HMAC SINCE #658 (2026-11-03)
 

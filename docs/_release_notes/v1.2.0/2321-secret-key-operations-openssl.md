@@ -1,0 +1,31 @@
+---
+title: "Every post-quantum and X25519/X448 secret-key operation runs on OpenSSL"
+kind: security
+issue: 2321
+---
+Four operations on a private key still ran in a JavaScript library whose
+arithmetic is not constant time, and now run on Node.js's OpenSSL (ASVS
+5.0.0 11.2.4):
+
+* **OpenPGP mail to a post-quantum key** (ML-KEM-768+X25519 or
+  ML-KEM-1024+X448): the message's ephemeral X25519 or X448 key and its
+  shared secret.
+* **ML-DSA and ML-KEM key generation from a seed**: the expanded private
+  key is no longer computed. Signing and decapsulation hand OpenSSL the
+  seed, which is how these keys are stored, and a key stored in the
+  expanded form before still signs and decapsulates.
+* **X-Wing** (`HPKE-10`, `HPKE-11`): the expansion of its 32-byte private
+  key, and the ML-KEM half, which now takes its seed.
+* **The composite ML-KEM and composite ML-DSA engine** behind the PKI
+  workbench and the PKINIT KEM table: the classical halves' key
+  generation, public keys, ECDH and X25519/X448 agreement and signatures,
+  and the composite KEM's SHA3-256 combiner.
+
+Keys, ciphertexts, signatures and encrypted messages are in the same
+formats as before, so recipients' existing keys and everything already
+issued or stored keep working; a composite ECDSA half is now always
+written with the low `s` value. What is still computed in JavaScript,
+and why, is a new table on the
+[Cryptographic inventory](crypto-inventory.md) page.
+
+**Upgrading.** Nothing to run.
