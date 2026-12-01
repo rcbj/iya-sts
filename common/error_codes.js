@@ -12903,6 +12903,12 @@ const CODES = [
       'subjects keep their tokens until they expire. The job goes on with ' +
       'the next chunk, and the change\'s audit row carries this code.',
     spec: 'none (recorded only)' },
+  { code: 'STS-OAUTH-1027',
+    summary: 'A refresh was refused because every scope its grant carried ' +
+      'is a delegated permission the client no longer holds (#2372 ' +
+      'follow-up): narrowed, nothing would be left, and an empty scope ' +
+      'would read as everything asked for.',
+    spec: 'invalid_scope (RFC 6749 section 5.2), HTTP 400' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +

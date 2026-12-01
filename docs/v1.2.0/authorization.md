@@ -113,7 +113,9 @@ first 64 roles and the first 64 scope values it carries.
 example one issued before this version) still cannot carry a delegated
 permission past its withdrawal: the refresh grant leaves it off the new
 access token, off the rotated refresh token and out of the response's
-`scope`, as RFC 6749 section 6 allows. An allowed scope removed from a
+`scope`, as RFC 6749 section 6 allows. If the grant carried nothing else,
+the refresh is refused with `invalid_scope` (`STS-OAUTH-1027`) rather than
+answered with an empty scope. An allowed scope removed from a
 client was already narrowed this way at every refresh.
 
 **A refresh token carries no roles or groups claim**: the refresh grant
