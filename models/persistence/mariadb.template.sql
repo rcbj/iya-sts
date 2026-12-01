@@ -279,7 +279,7 @@ CREATE OR REPLACE PROCEDURE sts_audit_retain(IN p_realm VARCHAR(64), IN p_keep B
 CREATE OR REPLACE PROCEDURE sts_audit_purge_realm(IN p_realm VARCHAR(64)) SQL SECURITY DEFINER DELETE FROM sts_audit WHERE realm = p_realm AND p_realm NOT IN ('', 'default') AND NOT EXISTS (SELECT 1 FROM sts_realms r WHERE r.id = p_realm AND r.retiring_at IS NULL);
 
 -- The same number as PostgreSQL's, so there is one SCHEMA_VERSION.
-INSERT IGNORE INTO sts_schema (version) VALUES (33);
+INSERT IGNORE INTO sts_schema (version) VALUES (34);
 
 -- ---------------------------------------------------------------------------
 -- THE APPLICATION ACCOUNT: SELECT, INSERT, UPDATE AND DELETE ON THIS

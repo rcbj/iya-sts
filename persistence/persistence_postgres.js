@@ -352,7 +352,11 @@ const CHANGE_ROWS_PER_STATEMENT = 5000;
 // it can do — so `auditPrivileges()` reports whether this role can change
 // it, and `/admin/mode` says so. `postgres/upgrade-1.1.0.sql` builds it on a
 // 1.1.x store; the rows the ring held move in at the first start.
-const SCHEMA_VERSION = 33;
+// 34 SINCE 2026-12-01 (#1328): `sts_ldap_entries_asked_names` rebuilt with
+// `stslocalizedclaims` among the asked names, so a holder scan of a
+// language document reads the index. The same advisory step as 27, 28 and
+// 31, looking for the newest name.
+const SCHEMA_VERSION = 34;
 // How many times a directory flush re-reads the data-key rows and tries
 // again when a locked row is sealed under a key this process does not hold
 // yet, and the pause between tries (2026-10-27; saveDirectory()).
@@ -941,13 +945,15 @@ const SCHEMA_UPGRADES = [
   // owner's call (`postgres/schema.sql`), not a start-up's.
   // And again for #1290 (schema version 31), whose names replace two: a
   // definition still spelling `stsassertionjwks` answers "nobody" for the
-  // new key pair records.
+  // new key pair records. And again for #1328 (schema version 34):
+  // `stslocalizedclaims` joined them.
   { name: 'sts_ldap_entries_asked_names_v31', table: 'sts_ldap_entries',
     advisory: true, issue: '#1290',
     when: 'EXISTS (SELECT 1 FROM pg_indexes WHERE indexname = ' +
           '\'sts_ldap_entries_asked_names\' AND (position(\'stsbackupcodes\' ' +
           'in indexdef) = 0 OR position(\'pwdaccountlockedtime\' in ' +
           'indexdef) = 0 OR position(\'stsassertionkeypair\' in ' +
+          'indexdef) = 0 OR position(\'stslocalizedclaims\' in ' +
           'indexdef) = 0))',
     statements: ['DROP INDEX IF EXISTS sts_ldap_entries_asked_names',
       SCHEMA_OBJECTS.filter(function (object) {
