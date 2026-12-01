@@ -12825,6 +12825,13 @@ const CODES = [
       'revoked and are accepted until they expire. The change stands; ' +
       'the audit row of the change carries this code.',
     spec: 'none (recorded only)' },
+  { code: 'STS-OAUTH-1026',
+    summary: 'A chunk of subjects a pending authorization change names was ' +
+      'missing from oauth2.authorizationRevocationChunks when the ' +
+      'oauth2.authorization-revocation job reached it (#2321): those ' +
+      'subjects keep their tokens until they expire. The job goes on with ' +
+      'the next chunk, and the change\'s audit row carries this code.',
+    spec: 'none (recorded only)' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +

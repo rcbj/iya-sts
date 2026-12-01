@@ -538,11 +538,11 @@ const tokens = realms.map({
       const client = String(record.client_id);
       (Array.isArray(record.roles) ? record.roles : [])
         .slice(0, CARRIED_MAX).forEach(function (role) {
-          out.push('cr:' + client + ' ' + String(role));
+          out.push(carriedKey('role', client, role));
         });
       String(record.scope || '').split(/\s+/).filter(Boolean)
         .slice(0, CARRIED_MAX).forEach(function (one) {
-          out.push('cs:' + client + ' ' + one);
+          out.push(carriedKey('scope', client, one));
         });
     }
     return out;
@@ -643,6 +643,21 @@ function claimText(value) {
     ? String(value) : '';
 }
 
+// THE ONE SPELLING OF A `cr:`/`cs:` INDEX KEY (#2372's review), used where a
+// record is filed and where `authorization_revocation.ts` looks one up, so
+// the two cannot disagree. A ROLE is compared without case everywhere in
+// this service (`roles.js`), so its key is lower-cased: the roles are upper
+// case (`REPORT_USE`) and the directory hands a name as it is stored. A
+// SCOPE value is case-sensitive (RFC 6749 section 3.3), so it is kept as
+// written. Called per index key of every token record, so no
+// Entering/Leaving pair, which would drown the log.
+function carriedKey(kind, client, value) {
+  const text = String(value == null ? '' : value).trim();
+  return kind === 'role'
+    ? 'cr:' + String(client) + ' ' + text.toLowerCase()
+    : 'cs:' + String(client) + ' ' + text;
+}
+
 // A claim's values as a bounded list of strings, for `recordJwt()`: an
 // array, a space-separated string, or nothing. Called for every token this
 // service issues, so no Entering/Leaving pair.
@@ -656,8 +671,34 @@ function claimNames(value) {
   }).slice(0, CARRIED_MAX);
 }
 
+// Whether a claim's names could not all be kept: more than CARRIED_MAX, or
+// moved to a distributed claim. Per token issued, so no Entering/Leaving.
+function claimOverflows(payload, name) {
+  const value = payload[name];
+  if (Array.isArray(value)) {
+    return value.length > CARRIED_MAX;
+  }
+  if (typeof value === 'string') {
+    return value.split(/\s+/).filter(Boolean).length > CARRIED_MAX;
+  }
+  const names = payload._claim_names;
+  return !!(names && typeof names === 'object' &&
+            Object.prototype.hasOwnProperty.call(names, name));
+}
+
+// The instant a token's claims were resolved, for `claimsAt`: its `iat`
+// (seconds, set before the claims were read), else now. Per token issued,
+// so no Entering/Leaving pair.
+function claimsInstantOf(payload) {
+  const iat = Number(payload.iat);
+  const now = Date.now();
+  return iat > 0 ? Math.min(iat * 1000, now) : now;
+}
+
 function recordJwt(payload, signed, context) {
   log.debug("Entering recordJwt(). typ=" + (payload.typ || '(none)'));
+  const rolesClaim = String(config.value('roles.claimName') || 'roles');
+  const groupsClaim = String(config.value('groups.claimName') || 'groups');
   const issuedUnder = context || {};
   // THE ISSUER'S WORD FIRST, then `typ` (#118, 2026-09-22). An ID Token
   // carries no `typ` claim since that date — `typ: 'ID'` was defined by no
@@ -800,10 +841,25 @@ function recordJwt(payload, signed, context) {
     // the tokens that carry it are revoked. A token whose claims name none
     // (a refresh token, which mints its claims afresh at every refresh)
     // records none.
-    roles: claimNames(payload[String(config.value('roles.claimName') ||
-                                     'roles')]),
-    groups: claimNames(payload[String(config.value('groups.claimName') ||
-                                      'groups')]),
+    roles: claimNames(payload[rolesClaim]),
+    groups: claimNames(payload[groupsClaim]),
+    // WHAT CANNOT BE MATCHED IS SAID (#2372's review): more names than
+    // `claimNames()` keeps (past CARRIED_MAX), or a groups claim moved to a
+    // distributed claim because it outgrew `groups.claimMaxBytes`
+    // (`_claim_names`, no `groups` member at all). Such a token is treated
+    // as carrying any role, or any group, by the person's own revocation —
+    // revoked rather than kept on a guess, since what it carries is
+    // unknown. (A client's `cr:` rows still name only the first CARRIED_MAX
+    // roles; that limit is in `authorization_revocation.ts`'s header.)
+    rolesUnknown: claimOverflows(payload, rolesClaim),
+    groupsUnknown: claimOverflows(payload, groupsClaim),
+    // WHEN THE CLAIMS WERE RESOLVED (#2372's review): the payload's `iat`,
+    // stamped when the token was built and BEFORE its claims were read and
+    // it was signed (possibly off the event loop), so it is never later
+    // than the claims; to the second, which errs early, which is the side
+    // a revocation should err on. `issuedAt` below is when it was RECORDED,
+    // after signing, and is not what a change is compared with.
+    claimsAt: claimsInstantOf(payload),
     issuedAt: Date.now(),
     revoked: false,
     revokedAt: 0,
@@ -8866,6 +8922,7 @@ module.exports = {
   revokeWhere: revokeWhere,
   revokeHeldBy: revokeHeldBy,
   revokeFiledUnder: revokeFiledUnder,
+  carriedKey: carriedKey,
   revocationReclaims: revocationReclaims,
   revokeArtifact: revokeArtifact,
   restoreArtifact: restoreArtifact,

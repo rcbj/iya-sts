@@ -91,9 +91,30 @@ keep working. These changes revoke tokens, through the console,
 every token that carries the old name, as deleting it would: nothing grants
 that name any more. The next token carries the new name.
 
-**Only tokens issued before the change.** A token issued after it was issued
-under what the person holds now, and is never revoked by it, however long
-the change takes to finish.
+**Only tokens whose claims were read before the change, with a margin.** What
+counts is when a token's claims were read (its `iat`), not when it was
+finished, so a token being signed while the change is written is revoked
+too. A token whose claims were read more than a minute after the change is
+never revoked by it, however long the change takes to finish. The minute
+covers a node whose copy of the directory had not yet caught up with the
+change (a node waits at most 30 seconds for that before refusing a request,
+`workers.readBarrierTimeoutMs`); its one cost is that a token carrying a
+role or permission given back within that minute may be revoked, and the
+application asks for another.
+
+**A token whose roles or groups could not all be recorded** — more than 64
+of them, or a groups claim too large for the token
+(`groups.claimMaxBytes`), sent as a distributed claim instead — is treated
+as carrying every role or every group when one of its holder's roles or
+groups is taken away, and revoked. A client's change finds a token by the
+first 64 roles and the first 64 scope values it carries.
+
+**A refresh is narrowed too.** A refresh token the change did not reach (for
+example one issued before this version) still cannot carry a delegated
+permission past its withdrawal: the refresh grant leaves it off the new
+access token, off the rotated refresh token and out of the response's
+`scope`, as RFC 6749 section 6 allows. An allowed scope removed from a
+client was already narrowed this way at every refresh.
 
 **A refresh token carries no roles or groups claim**: the refresh grant
 builds each new access token's claims from the directory as it stands. So a
@@ -155,7 +176,9 @@ the last hundred is done, and `STS-OAUTH-1023` is logged when a run cannot
 claim a hundred because the store cannot be asked (the next run tries again).
 If the rest cannot be written down at all, the change is audited at once
 with `STS-OAUTH-1025`: those people's tokens are not revoked and expire as
-before.
+before, and whatever part of it was written is removed. A part the job
+finds missing is logged as `STS-OAUTH-1026` and named on the change's audit
+row.
 
 **A revocation is never forgotten while its token is valid.**
 `oauth2.maxRevokedJtis` bounds the register of revoked tokens; at that bound

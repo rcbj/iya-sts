@@ -6,8 +6,8 @@ issue: 2321
 In product mode, taking an authorization away now revokes the outstanding
 access and refresh tokens that carry it, at once, and only those (a token
 whose roles or groups claim names what was taken, or whose scope holds the
-permission, issued before the change; a rename revokes the tokens carrying
-the old name): a person or a group taken
+permission, whose claims were read before the change or within a minute
+after it; a rename revokes the tokens carrying the old name): a person or a group taken
 off a role, a role deleted or renamed, a permission taken off a role, a
 person leaving a group that a token carries or a role names, a delegated
 permission revoked from a client, a permission removed from its resource, or
@@ -21,7 +21,9 @@ refresh grant refuses, and UserInfo, `/admin-api`, `/account-api` and
 the token register's index, by person and by what a client's tokens carry,
 never by a walk. `oauth2.maxRevokedJtis` no longer forgets an unexpired
 revocation at its bound: the register grows past it instead
-(`STS-OAUTH-1024`; `STS-OAUTH-0787` is retired). A
+(`STS-OAUTH-1024`; `STS-OAUTH-0787` is retired). A refresh after a
+delegated permission was withdrawn is narrowed: the permission is left off
+the new tokens and the response's `scope`. A
 change naming more than a hundred people revokes the first hundred at once and
 writes the rest down; the new cluster job `oauth2.authorization-revocation`
 finishes them a hundred at a time, on any node, and finishes a change a node

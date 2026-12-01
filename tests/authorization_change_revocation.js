@@ -58,7 +58,11 @@
 //         rest — but not a token one of them was issued after the change;
 //      g. bounded reads for the client case: a delegated permission taken
 //         asks only the `cs:` rows for that permission, and tests far fewer
-//         records than the client was issued.
+//         records than the client was issued;
+//      h. LETTER CASE: an upper-case role taken from an application and
+//         from a conferring client finds the tokens that carry it;
+//      i. a refresh after a delegated permission was withdrawn, which the
+//         revocation did not reach, is narrowed.
 //
 // **MUTATION RECORD**: `noteRoleNarrowed()` not called from
 // `noteRoleChange()` turns 3a1, 3a3, 3a4, 3a6 and 3e red; the drain going on
@@ -67,6 +71,12 @@
 // answering true turns 2d-ii, 2d-iv, 2h-ii, 2i, 3a2, 3a7 and 3b1 red; the
 // issued-before test removed turns 2d-iii, 2i, 2k-iii and 3f3 red; a
 // client unit asking its `c:` row for a scope turns 2c, 2i and 3g red.
+// Round three (#2372's re-review): the register filing a role as spelt
+// while the lookup asks the lower-cased key only (the reported bug) turns
+// 2c-ii, 3h1 and 3h2 red; the refresh narrowing removed turns 3i red;
+// `claimsAt` ignored turns 2d-v red; no margin turns 2d-iii and 2d-v red;
+// the chunks not taken back turns 2t red; a missing chunk skipped silently
+// turns 2v red; no orphan sweep turns 2u-ii and 2u-iii red.
 //
 // **THE CHILD** for `tests/rfc7009_revocation.js`'s reason: loading the
 // protocol stack builds a certificate authority and registers every route
@@ -246,13 +256,16 @@ function fakeDeps(options) {
         calls.walks++;
         return 0;
       },
+      // The register's own spelling of an index key, not a copy of it.
+      carriedKey: require('../common/admin_stats').carriedKey,
       applicationOfToken: function (record) {
         return record.grant === 'client_credentials'
           ? String(record.client_id) : '';
       }
     },
-    rows: o.rows || fakeRows(),
+    rows: o.rows || fakeRows({ failSet: o.failRows }),
     chunks: o.chunks || fakeRows({ failSet: o.failChunks }),
+    // (rows: o.failRows makes the HEADER write throw, after the chunks.)
     claims: function () {
       return claims;
     },
@@ -271,7 +284,7 @@ function fakeDeps(options) {
       return (o.idPrefix || 'row-') + ids;
     },
     now: function () {
-      return AT;
+      return o.clock ? o.clock.now : AT;
     },
     slice: o.slice || 100
   };
@@ -337,6 +350,21 @@ async function library(t) {
           JSON.stringify(f.calls.filedUnder.map(function (one) {
             return one.keys;
           })) + ' walks ' + f.calls.walks);
+  const upper = { client: 'web-app', holder: 'people',
+                  carried: { roles: ['REPORT_USE'] } };
+  const stats = require('../common/admin_stats');
+  t.check(lib.keysOf(upper).indexOf(
+            stats.carriedKey('role', 'web-app', 'REPORT_USE')) >= 0 &&
+          stats.carriedKey('role', 'web-app', 'REPORT_USE') ===
+            'cr:web-app report_use' &&
+          lib.keysOf(upper).indexOf('cr:web-app REPORT_USE') >= 0 &&
+          lib.carries({ roles: ['REPORT_USE'] }, { roles: ['REPORT_USE'] }) &&
+          stats.carriedKey('scope', 'c', 'Read') === 'cs:c Read',
+          '2c-ii. LETTER CASE: an upper-case role (REPORT_USE) is looked up ' +
+          'under the spelling the register files it under (lower case, ' +
+          'admin_stats.carriedKey()) and under its old spelling for rows ' +
+          'filed before; a scope keeps its case on both sides',
+          JSON.stringify(lib.keysOf(upper)));
   const person = f.calls.heldBy[0].predicate;
   t.check(typeof person === 'function' &&
           person(issued(1000, { roles: ['viewer', 'editor'] })) &&
@@ -350,14 +378,30 @@ async function library(t) {
           !person(issued(1000, {})),
           '2d-ii. A TOKEN WITHOUT THE REMOVED ROLE SURVIVES: another role, ' +
           'other scopes, or nothing recorded at all');
-  t.check(!person(issued(-1, { roles: ['viewer'] })) &&
-          !person(issued(0, { roles: ['viewer'] })) &&
+  const M = mod.CHANGE_MARGIN_MS;
+  t.check(!person(issued(-M, { roles: ['viewer'] })) &&
+          !person(issued(-M - 1, { roles: ['viewer'] })) &&
+          person(issued(-M + 1, { roles: ['viewer'] })) &&
           !person({ kind: 'access_token', roles: ['viewer'],
-                    iat: Math.floor(AT / 1000) + 5 }) &&
+                    iat: Math.floor((AT + M) / 1000) + 5 }) &&
           person({ kind: 'access_token', roles: ['viewer'],
-                   iat: Math.floor(AT / 1000) - 5 }),
-          '2d-iii. A TOKEN MINTED AT OR AFTER THE CHANGE SURVIVES, read off ' +
-          'issuedAt or else iat');
+                   iat: Math.floor(AT / 1000) + 5 }),
+          '2d-iii. A TOKEN WHOSE CLAIMS WERE READ A MARGIN AFTER THE CHANGE ' +
+          'SURVIVES (claimsAt, else iat, else issuedAt); one inside the ' +
+          'margin — a lagging copy of the directory — is still revoked');
+  t.check(person({ kind: 'access_token', roles: ['viewer'], claimsAt: AT,
+                   issuedAt: AT }) &&
+          person({ kind: 'access_token', roles: ['viewer'],
+                   claimsAt: AT - 5, issuedAt: AT + M + 5000 }),
+          '2d-v. THE SAME MILLISECOND AND THE TOKEN IN FLIGHT: claims read ' +
+          'at the change\'s instant, or read before it and recorded long ' +
+          'after (signing off the event loop), are revoked — what counts is ' +
+          'when the claims were read, not when the token was recorded');
+  t.check(person(issued(1, { rolesUnknown: true, roles: ['a'] })) &&
+          !person(issued(1, { groupsUnknown: true, roles: ['a'] })),
+          '2d-vi. a token whose roles could not all be recorded (over 64) ' +
+          'is treated as carrying any role; one with an unknown groups ' +
+          'claim is not thereby carrying a role');
   const own = f.calls.filedUnder[0].predicate;
   const conferred = f.calls.filedUnder[1].predicate;
   t.check(own(issued(1, { client_id: 'svc-app', roles: ['viewer'],
@@ -417,7 +461,8 @@ async function library(t) {
     people: [{ username: 'alice' }],
     carried: { groups: ['G', 'cn=G,ou=groups'] } });
   const grouped = f.calls.heldBy[0] && f.calls.heldBy[0].predicate;
-  t.check(grouped && grouped(issued(1, { groups: ['g', 'h'] })) &&
+  t.check(grouped && grouped(issued(1, { groupsUnknown: true })) &&
+          grouped(issued(1, { groups: ['g', 'h'] })) &&
           grouped(issued(1, { groups: ['cn=g,ou=groups'] })) &&
           !grouped(issued(1, { groups: ['h'] })) &&
           !grouped(issued(1, { roles: ['g'] })),
@@ -446,12 +491,13 @@ async function library(t) {
           !pick(issued(1, { kind: 'id_token', client_id: 'web-app',
                             scope: 'write',
                             audience: 'https://api.example/' })) &&
-          !pick(issued(-5, { client_id: 'web-app', scope: 'write',
-                             audience: 'https://api.example/' })),
+          !pick(issued(-mod.CHANGE_MARGIN_MS - 5,
+                       { client_id: 'web-app', scope: 'write',
+                         audience: 'https://api.example/' })),
           '2i. a permission taken from clients: each client\'s cs: rows for ' +
           'that permission, only a token whose scope holds it (an access ' +
           'token audienced to its API), never an ID Token, never one ' +
-          'issued after');
+          'whose claims were read past the margin');
   t.check(lib.keysOf({ client: 'c', carried: { roles: ['viewer@app'] } })
             .join() === 'cr:c viewer@app,cr:c viewer' &&
           lib.carries({ roles: ['viewer'] }, { roles: ['viewer@app'] }),
@@ -501,11 +547,11 @@ async function library(t) {
                                     before.rowSets }));
   const drained = f.calls.heldBy[24].predicate;
   t.check(drained(issued(1, { roles: ['big'] })) &&
-          !drained(issued(-1, { roles: ['big'] })) &&
-          !drained(issued(0, { roles: ['big'] })),
-          '2k-iii. THE DRAIN SKIPS A TOKEN MINTED AFTER THE CHANGE: its ' +
-          'slices are held to the pending row\'s createdAt, however late ' +
-          'they run');
+          !drained(issued(-mod.CHANGE_MARGIN_MS - 1, { roles: ['big'] })) &&
+          !drained(issued(-mod.CHANGE_MARGIN_MS, { roles: ['big'] })),
+          '2k-iii. THE DRAIN SKIPS A TOKEN WHOSE CLAIMS WERE READ PAST THE ' +
+          'MARGIN AFTER THE CHANGE: its slices are held to the pending ' +
+          'row\'s createdAt, however late they run');
 
   // 2l. a node dies mid-way: it claimed the slice at cursor 0 and never
   // moved the cursor. Another node's run meets the claim and waits; once
@@ -656,6 +702,68 @@ async function library(t) {
           '2s. a pending row that cannot be written is audited at once ' +
           'under STS-OAUTH-1025, with what the first slice revoked',
           JSON.stringify(f.calls.audits[0] || null).slice(0, 240));
+
+  // 2t. the header fails AFTER the chunks were written: they are taken
+  // back, so nothing is left orphaned.
+  f = fakeDeps({ slice: 5, failRows: true });
+  lib = new Cls(f.deps);
+  lib.authorizationNarrowed({ change: 'role', target: 'half',
+                              people: people(17, 'h'),
+                              carried: { roles: ['half'] } });
+  t.check(f.deps.chunks.writes.sets === 3 &&
+          f.deps.chunks.realmMap('r832').size === 0 &&
+          f.calls.audits[0] &&
+          f.calls.audits[0].errorCode === 'STS-OAUTH-1025',
+          '2t. a header that cannot be written after its chunks were: the ' +
+          'chunks are taken back at once and the change audited ' +
+          'STS-OAUTH-1025', JSON.stringify(f.deps.chunks.writes));
+
+  // 2u. orphans the job removes: a chunk with no header, once older than
+  // the claim's lifetime (a younger one may be a change being written).
+  const clock = { now: AT };
+  f = fakeDeps({ clock: clock });
+  lib = new Cls(f.deps);
+  const orphans = f.deps.chunks.realmMap('r832');
+  orphans.set('gone#0', { id: 'gone', createdAt: AT - mod.ORPHAN_AGE_MS,
+                          units: [] });
+  orphans.set('young#0', { id: 'young', createdAt: AT - 10, units: [] });
+  const spec2 = (function () {
+    lib.registerJob();
+    return f.calls.registered[0];
+  })();
+  t.equal(spec2.off('r832'), '',
+          '2u. the job is on in a realm holding only orphaned chunks');
+  out = await lib.drain('r832');
+  t.check(out.orphans === 1 && !orphans.has('gone#0') &&
+          orphans.has('young#0'),
+          '2u-ii. the drain removes a headerless chunk older than ' +
+          mod.ORPHAN_AGE_MS + ' ms and leaves a younger one',
+          JSON.stringify(out));
+  clock.now = AT + mod.ORPHAN_AGE_MS;
+  out = await lib.drain('r832');
+  t.check(out.orphans === 1 && orphans.size === 0 &&
+          /nothing is waiting/.test(spec2.off('r832')),
+          '2u-iii. and the younger one once it is old enough; then the job ' +
+          'is off', JSON.stringify(out));
+
+  // 2v. a chunk missing when the drain reaches it is said, coded and
+  // audited — never skipped silently.
+  f = fakeDeps({ slice: 5 });
+  lib = new Cls(f.deps);
+  lib.authorizationNarrowed({ change: 'role', target: 'holey',
+                              people: people(15, 'm'),
+                              carried: { roles: ['holey'] } });
+  const holey = Array.from(f.deps.rows.realmMap('r832').values())[0];
+  f.deps.chunks.realmMap('r832').delete(holey.id + '#0');
+  out = await lib.drain('r832');
+  t.check(out.finished === 1 && f.calls.heldBy.length === 10 &&
+          f.calls.errors.some(function (x) {
+            return /STS-OAUTH-1026/.test(x);
+          }) && f.calls.audits[0] &&
+          f.calls.audits[0].errorCode === 'STS-OAUTH-1026',
+          '2v. a missing chunk is logged STS-OAUTH-1026, the rest is ' +
+          'revoked, and the change\'s audit row carries the code',
+          JSON.stringify(f.calls.audits[0] || null).slice(0, 200));
   log.debug("Leaving library().");
 }
 
@@ -990,13 +1098,17 @@ function childMain() {
     for (const name of five) {
       sliced.push(await grant(name));
     }
-    const changedAt = Date.now();
-    await new Promise(function (r) { setTimeout(r, 5); });
+    // The change is placed a margin less 300 ms in the past, so the five
+    // tokens just minted are inside the margin (`CHANGE_MARGIN_MS`) and
+    // revoked, and a token minted 1.5 s from now is past it.
+    // (`iat` is whole seconds, so the token minted after waits 1.5 s.)
+    const changedAt = Date.now() - revocation.CHANGE_MARGIN_MS + 300;
     small.authorizationNarrowed({ change: 'role', target: 'r832-slices',
       at: changedAt, carried: { roles: ['r832-slices'] },
       people: five.map(function (name) {
         return { username: name };
       }), why: 'a test of the pending store' });
+    await new Promise(function (r) { setTimeout(r, 1500); });
     const minted = await grant('r832-g4');
     const afterWrite = [];
     for (const one of sliced) {
@@ -1021,6 +1133,90 @@ function childMain() {
          (await active(minted.access_token)),
          '3f3. a token carrying the role but minted after the change, while ' +
          'the change waited for the drain, is not revoked by it');
+
+    // --- h. an upper-case role, through an application and a client ----
+    const SVC = 'r832-svc';
+    const SVC_SECRET = 'r832-svc-secret-0123456789abcdef0123';
+    applications.createApplication({ identifier: SVC,
+      protocols: ['oauth2'],
+      fields: { oauthClientId: SVC, oauthClientSecret: SVC_SECRET,
+                oauthTokenEndpointAuthMethod: 'client_secret_post',
+                oauthGrantType: ['client_credentials'] } });
+    const APP_ROLE = 'R832_REPORT_USE';
+    const appWrote = roles.write(APP_ROLE, { description: 'ASVS 8.3.2',
+      users: [], groups: [], applications: [SVC], permissions: [] });
+    const svcToken = async function () {
+      const r = await request(port, 'POST', '/oauth2/token', {
+        form: { grant_type: 'client_credentials', client_id: SVC,
+                client_secret: SVC_SECRET } });
+      return (r.json || {}).access_token || '';
+    };
+    const svcActive = async function (token) {
+      const r = await request(port, 'POST', '/oauth2/introspect',
+        { form: { token: token, client_id: SVC,
+                  client_secret: SVC_SECRET } });
+      return r.status === 200 && r.json && r.json.active === true;
+    };
+    const svc = await svcToken();
+    note(appWrote && appWrote.ok &&
+         [].concat(claimsOf(svc).roles || []).indexOf(APP_ROLE) >= 0 &&
+         (await svcActive(svc)),
+         'precondition: the application\'s own token carries the upper-' +
+         'case role', JSON.stringify(claimsOf(svc).roles || null));
+    roles.write(APP_ROLE, { description: 'ASVS 8.3.2', users: [],
+                            groups: [], applications: [], permissions: [] });
+    note(!(await svcActive(svc)),
+         '3h1. LETTER CASE: the application taken off R832_REPORT_USE — its ' +
+         'own token carrying it is found under the cr: row and revoked');
+    // A conferred role is not in the roles claim (it is a fact the XACML
+    // decision reads), so the conferring client's unit is driven here with
+    // a token that DOES carry the upper-case role, through the real token
+    // register's index: the unit noteRoleNarrowed() hands over when a
+    // client stops conferring a role.
+    const CONF_ROLE = 'R832_CONFERRED';
+    const confWrote = roles.write(CONF_ROLE, { description: 'ASVS 8.3.2',
+      users: ['r832-frank'], groups: [], applications: [],
+      permissions: [] });
+    const frankConf = await grant('r832-frank');
+    note(confWrote && confWrote.ok &&
+         [].concat(claimsOf(frankConf.access_token).roles || [])
+           .indexOf(CONF_ROLE) >= 0 &&
+         (await active(frankConf.access_token)),
+         'precondition: a token issued through the client carries the ' +
+         'upper-case role',
+         JSON.stringify(confWrote) + ' ' +
+         JSON.stringify(claimsOf(frankConf.access_token).roles || null));
+    revocation.authorizationNarrowed({ change: 'role', target: CONF_ROLE,
+      conferrers: [CLIENT], carried: { roles: [CONF_ROLE] },
+      at: Date.now(), why: 'the client no longer confers the role' });
+    note(!(await active(frankConf.access_token)),
+         '3h2. LETTER CASE: the client no longer confers R832_CONFERRED — ' +
+         'the token issued through it carrying the role is revoked');
+
+    // --- i. a refresh narrowed when a delegated permission was withdrawn
+    // and the revocation did not reach the refresh token (here: the
+    // setting off, standing in for a refresh token filed under no cs: row).
+    applications.updateApplication(CLIENT, {
+      attribute: 'oauthDelegatedPermission', mode: 'add',
+      value: PERMISSION, actor: 'r832' });
+    const erinAgain = await grant('r832-erin',
+      { scope: PERMISSION + ' offline_access' });
+    config.setOverride('oauth2.revokeOnAuthorizationChange', 'off');
+    applications.updateApplication(CLIENT, {
+      attribute: 'oauthDelegatedPermission', mode: 'remove',
+      value: PERMISSION, actor: 'r832' });
+    config.setOverride('oauth2.revokeOnAuthorizationChange', 'on');
+    const narrowedRefresh = await refreshed(erinAgain.refresh_token);
+    const narrowedScope = String(claimsOf(narrowedRefresh.access_token ||
+                                          '').scope || '');
+    note(erinAgain.refresh_token && narrowedRefresh.access_token &&
+         narrowedScope.indexOf('write') < 0 &&
+         String(narrowedRefresh.scope || '').indexOf('write') < 0,
+         '3i. a refresh after the delegated permission was withdrawn is ' +
+         'narrowed: the new access token and the response\'s scope no ' +
+         'longer carry it (RFC 6749 section 6)',
+         JSON.stringify({ scope: narrowedRefresh.scope,
+                          claim: narrowedScope }));
 
     server.close();
     require('fs').writeFileSync(OUT, JSON.stringify(findings));

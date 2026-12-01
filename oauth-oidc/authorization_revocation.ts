@@ -65,11 +65,30 @@
 // the refresh token is revoked too. A token that records no claim the
 // change could be matched against is LEFT, never revoked on a guess.
 //
-// **AND ONLY THE TOKENS ISSUED BEFORE THE CHANGE.** Every unit is held to
-// the change's instant (`at`, a pending row's `createdAt`): a token whose
-// `issuedAt` (else `iat`) is at or after it is the person's under the
-// authorization they hold now, and is never revoked, however late the job
-// reaches the change.
+// **AND ONLY THE TOKENS WHOSE CLAIMS WERE READ BEFORE THE CHANGE, WITH A
+// MARGIN (#2372's review).** Every unit is held to the change's instant
+// (`at`, a pending row's `createdAt`) and compared with when the token's
+// claims were RESOLVED — `claimsAt`, the token's `iat`, set before its
+// claims were read and its signature made — never when it was recorded
+// (after signing, which may run off the event loop). A token is revoked
+// when it carries what was taken and `claimsAt < at + CHANGE_MARGIN_MS`.
+//   * The instant is taken at the choke point, synchronously inside the
+//     write; a token whose claims were read before the write has
+//     `claimsAt` at or before the write began, so it is revoked whatever
+//     the millisecond, and a token still being signed when the write lands
+//     is too.
+//   * THE MARGIN, 60 s, is for a process whose directory copy lags the
+//     write: a request or surface worker answers a token request only once
+//     its copy has caught up, or is refused after
+//     `workers.readBarrierTimeoutMs` (30 s by default), so a token whose
+//     claims came from a copy older than the change was built within 30 s
+//     of it; the margin is twice that, which also covers the clocks of two
+//     nodes (`at` is one node's, `claimsAt` another's). Its cost: a token
+//     that carries the very thing taken because it was GIVEN BACK within
+//     that minute may be revoked too; the client asks again. A token
+//     carrying none of it is never revoked, however close in time.
+//   * A record with no `claimsAt` (written before this) is read by its
+//     `iat`, else `issuedAt`.
 //
 // **HOW THE TOKENS ARE FOUND, WITHOUT A SCAN.** The token register files
 // every record by the person (`u:`, `s:`) and, since #2372, by the
@@ -120,6 +139,14 @@
 //   * A token minted in ANOTHER CELL (a session held away from its person's
 //     home, #98) is on that cell's register, which this one does not read;
 //     it expires as before.
+//   * A token carrying more than 64 roles, groups or scope values: the
+//     register keeps the first 64 of each (`claimNames()`), and a groups
+//     claim over `groups.claimMaxBytes` is a distributed claim with no
+//     `groups` member. The person's own revocation treats such a token as
+//     carrying ANY role or ANY group (`rolesUnknown`, `groupsUnknown` on
+//     the row) and revokes it; a client's `cr:`/`cs:` rows still name only
+//     the first 64, so a client's change does not find one carrying the
+//     thing taken past those.
 //   * A token minted BEFORE #2372 recorded no `roles` or `groups` and was
 //     filed under no `cr:`/`cs:` row (a record's index keys are computed
 //     when it is written), so a role or group change keeps it and a
@@ -180,6 +207,16 @@ const SLICE_CLAIM_MS = 2 * 60 * 1000;
 // How often a realm's pending changes are looked at. The job is off in a
 // realm with none, so this costs a map's size per realm per tick.
 const DRAIN_EVERY_MS = 5000;
+
+// How far after a change a token's claims may have been read from a
+// lagging copy of the directory and still be held to it (see the header):
+// twice `workers.readBarrierTimeoutMs`' default.
+const CHANGE_MARGIN_MS = 60 * 1000;
+
+// How old a chunk with no header must be before the job removes it: a
+// header is written just after its chunks, so a younger one may be another
+// process's change still being written down.
+const ORPHAN_AGE_MS = SLICE_CLAIM_MS;
 
 // The persisted stores of pending changes (per realm, at the declaration):
 // one small header row per change, and its subjects a chunk per row. Keyed
@@ -281,6 +318,7 @@ interface AuthorizationRevocationDeps {
                  predicate?: (record: Json) => boolean): number;
     revokeFiledUnder(keys: string[], predicate: (record: Json) => boolean,
                      via: string, how: Json): number;
+    carriedKey(kind: string, client: string, value: string): string;
     applicationOfToken(record: Json): string;
   };
   // The pending stores, the slice claims, the scheduler, a row id, the
@@ -293,6 +331,21 @@ interface AuthorizationRevocationDeps {
   now(): number;
   // How many subjects one step revokes; `SLICE` but for a test.
   slice: number;
+}
+
+// Trimmed, unique without regard to case, as first spelt. Called once per
+// change, so no Entering/Leaving pair is owed beyond the caller's.
+function spelt(list: unknown): string[] {
+  const seen: string[] = [];
+  const out: string[] = [];
+  (Array.isArray(list) ? list : []).forEach(function (one: unknown) {
+    const v = String(one == null ? '' : one).trim();
+    if (v && seen.indexOf(v.toLowerCase()) < 0) {
+      seen.push(v.toLowerCase());
+      out.push(v);
+    }
+  });
+  return out;
 }
 
 // Lower-cased, unique, non-empty. Called for every record a change tests
@@ -363,7 +416,9 @@ class AuthorizationRevocation {
     log.debug("Entering AuthorizationRevocation.carriedOf().");
     const c = carried || {};
     const out: Carried = {
-      roles: lowered(c.roles),
+      // As spelt (the index lookup also asks the old spelling, `keysOf()`),
+      // unique without case; compared without case in `carries()`.
+      roles: spelt(c.roles),
       groups: settings.value('groups.claim') === false ? []
         : lowered(c.groups),
       scopes: (Array.isArray(c.scopes) ? c.scopes : [])
@@ -480,11 +535,15 @@ class AuthorizationRevocation {
     const roles = lowered(record.roles);
     const groups = lowered(record.groups);
     const scope = String(record.scope || '').split(/\s+/).filter(Boolean);
-    const roleHit = (carried.roles || []).some(function (role) {
+    const roleHit = (!!record.rolesUnknown &&
+                     !!(carried.roles && carried.roles.length)) ||
+      lowered(carried.roles).some(function (role) {
       const local = role.split('@')[0];
       return roles.indexOf(role) >= 0 || roles.indexOf(local) >= 0;
     });
-    const groupHit = (carried.groups || []).some(function (group) {
+    const groupHit = (!!record.groupsUnknown &&
+                      !!(carried.groups && carried.groups.length)) ||
+      (carried.groups || []).some(function (group) {
       return groups.indexOf(group) >= 0;
     });
     let scopeHit = (carried.scopes || []).some(function (one) {
@@ -515,9 +574,10 @@ class AuthorizationRevocation {
       if (KINDS.indexOf(String(record.kind)) < 0) {
         return false;
       }
-      const issued = Number(record.issuedAt) ||
-                     Number(record.iat || 0) * 1000;
-      if (!(issued > 0) || issued >= before) {
+      const read = Number(record.claimsAt) ||
+                   Number(record.iat || 0) * 1000 ||
+                   Number(record.issuedAt);
+      if (!(read > 0) || read >= before + CHANGE_MARGIN_MS) {
         return false;
       }
       if (unit.client) {
@@ -545,16 +605,27 @@ class AuthorizationRevocation {
     const { log } = this.deps;
     log.debug("Entering AuthorizationRevocation.keysOf().");
     const client = String(unit.client || '');
+    const keyOf = this.deps.stats.carriedKey;
     const keys: string[] = [];
-    (unit.carried.roles || []).forEach(function (role) {
-      keys.push('cr:' + client + ' ' + role);
-      const local = role.split('@')[0];
-      if (local !== role) {
-        keys.push('cr:' + client + ' ' + local);
+    const add = function (key: string): void {
+      if (keys.indexOf(key) < 0) {
+        keys.push(key);
       }
+    };
+    // Each role by the one spelling the register files under
+    // (`admin_stats.carriedKey()`, lower case) and, for a record filed
+    // before that spelling (#2372's first head filed the claim as written),
+    // by the name as the directory holds it — the claim's spelling. No
+    // migration: a row's keys are read, never rewritten.
+    (unit.carried.roles || []).forEach(function (role) {
+      const local = role.split('@')[0];
+      [role, local].forEach(function (name) {
+        add(keyOf('role', client, name));
+        add('cr:' + client + ' ' + name);
+      });
     });
     (unit.carried.scopes || []).forEach(function (one) {
-      keys.push('cs:' + client + ' ' + one);
+      add(keyOf('scope', client, one));
     });
     log.debug("Leaving AuthorizationRevocation.keysOf(). " + keys.length);
     return keys;
@@ -640,11 +711,16 @@ class AuthorizationRevocation {
     const id = this.deps.newId();
     const rest = units.slice(size);
     const chunks = Math.ceil(rest.length / size);
+    // The chunks written so far, taken back if the header cannot be
+    // written; what cannot be taken back the job removes as an orphan.
+    const written: string[] = [];
     try {
       const chunkStore = this.deps.chunks.realmMap(realm);
       for (let i = 0; i < chunks; i++) {
+        written.push(id + '#' + i);
         chunkStore.set(id + '#' + i,
-                       { units: rest.slice(i * size, (i + 1) * size) });
+                       { id: id, createdAt: this.deps.now(),
+                         units: rest.slice(i * size, (i + 1) * size) });
       }
       const row: PendingRow = {
         id: id, change: change, target: target, why: why, actor: actor,
@@ -661,6 +737,7 @@ class AuthorizationRevocation {
                 'they expire: ' + ((e && e.message) || e));
       this.record(change, target, actor, why, units.length, first.revoked,
                   'STS-OAUTH-1025');
+      this.dropChunks(realm, written);
     }
     log.debug("Leaving AuthorizationRevocation.start(). " + first.revoked +
               " now, " + rest.length + " subject(s) pending.");
@@ -755,8 +832,18 @@ class AuthorizationRevocation {
           break;
         }
         const chunk = chunkStore.get(id + '#' + cursor);
-        const units: Unit[] = (chunk && Array.isArray(chunk.units))
-          ? chunk.units : [];
+        const missing = !(chunk && Array.isArray(chunk.units));
+        if (missing) {
+          // A chunk the header names and the store does not hold: those
+          // subjects cannot be revoked. Said, coded and carried onto the
+          // change's audit row; the cursor moves on, since waiting cannot
+          // bring the chunk back.
+          log.error(codes.tag('STS-OAUTH-1026') + 'oauth2: slice ' + cursor +
+                    ' of the tokens to revoke after ' +
+                    (row.why || row.change) + ' is missing from the store; ' +
+                    'its subjects keep their tokens until they expire.');
+        }
+        const units: Unit[] = missing ? [] : chunk.units;
         const slice = realmTable.run(realm, function () {
           return self.revokeSlice(units, Number(row.createdAt),
                                   row.why || row.change);
@@ -773,7 +860,8 @@ class AuthorizationRevocation {
         }
         const next = cursor + 1;
         const revoked = Number(now.revoked || 0) + slice.revoked;
-        const failed = slice.failed || now.failed || '';
+        const failed = missing ? 'STS-OAUTH-1026'
+          : (slice.failed || now.failed || '');
         chunkStore.delete(id + '#' + cursor);
         if (next >= Number(now.chunks)) {
           store.delete(id);
@@ -781,7 +869,8 @@ class AuthorizationRevocation {
           realmTable.run(realm, function () {
             self.record(now.change, now.target, now.actor, now.why,
                         now.subjects, revoked,
-                        failed ? 'STS-OAUTH-1022' : '');
+                        failed === 'STS-OAUTH-1026' ? failed
+                          : (failed ? 'STS-OAUTH-1022' : ''));
           });
           break;
         }
@@ -790,9 +879,67 @@ class AuthorizationRevocation {
                                                failed: failed }));
       }
     }
+    (out as Json).orphans = this.sweepOrphans(realm);
     log.debug("Leaving AuthorizationRevocation.drain(). " +
               JSON.stringify(out));
     return out;
+  }
+
+  // Chunks this process wrote for a change whose header it could not
+  // write: taken back at once. A delete that fails too is left for
+  // `sweepOrphans()`.
+  private dropChunks(realm: string, keys: string[]): void {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationRevocation.dropChunks(). " +
+              keys.length);
+    const chunkStore = this.deps.chunks.realmMap(realm);
+    keys.forEach(function (key) {
+      try {
+        chunkStore.delete(key);
+      } catch (e: any) {
+        // Left for the job's orphan sweep, which removes a chunk whose
+        // header is gone once it is old enough.
+        log.debug("Caught in AuthorizationRevocation.dropChunks(): " +
+                  ((e && e.message) || e));
+      }
+    });
+    log.debug("Leaving AuthorizationRevocation.dropChunks().");
+  }
+
+  /**
+   * Removes a realm's chunks whose change has no header and that are older
+   * than `ORPHAN_AGE_MS`: what a header write that failed, or a process
+   * that died between its chunks and its header, left. Bounded by the
+   * chunk store, which holds only what is pending.
+   *
+   * @param realmId - the realm
+   * @returns how many were removed
+   */
+  sweepOrphans(realmId: string): number {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationRevocation.sweepOrphans().");
+    const realm = this.partition(realmId);
+    const store = this.deps.rows.realmMap(realm);
+    const chunkStore = this.deps.chunks.realmMap(realm);
+    const now = this.deps.now();
+    const gone: string[] = [];
+    chunkStore.forEach(function (chunk: Json, key: string) {
+      const id = String((chunk && chunk.id) || String(key).split('#')[0]);
+      const age = now - Number((chunk && chunk.createdAt) || 0);
+      if (!store.has(id) && age >= ORPHAN_AGE_MS) {
+        gone.push(key);
+      }
+    });
+    gone.forEach(function (key) {
+      chunkStore.delete(key);
+    });
+    if (gone.length) {
+      log.info('oauth2: ' + gone.length + ' orphaned chunk(s) of pending ' +
+               'token revocations removed in realm ' + realm + '.');
+    }
+    log.debug("Leaving AuthorizationRevocation.sweepOrphans(). " +
+              gone.length);
+    return gone.length;
   }
 
   /**
@@ -825,8 +972,9 @@ class AuthorizationRevocation {
         return DRAIN_EVERY_MS;
       },
       off: function (realmId: string): string {
-        return self.pendingIn(realmId) ? ''
-          : 'nothing is waiting to be revoked in this realm';
+        return (self.pendingIn(realmId) ||
+                self.deps.chunks.realmMap(self.partition(realmId)).size)
+          ? '' : 'nothing is waiting to be revoked in this realm';
       },
       manual: true,
       run: function (ctx: Json): Promise<Json> {
@@ -911,6 +1059,8 @@ export = {
   DRAIN_JOB: DRAIN_JOB,
   SLICE_SCOPE: SLICE_SCOPE,
   SLICE_CLAIM_MS: SLICE_CLAIM_MS,
+  CHANGE_MARGIN_MS: CHANGE_MARGIN_MS,
+  ORPHAN_AGE_MS: ORPHAN_AGE_MS,
   /**
    * Installs the instance the composition root built.
    *
