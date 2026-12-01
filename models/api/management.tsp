@@ -16889,6 +16889,49 @@ op `setUserPseudonyms`(@js(#{`examples`:#[#{`user`:"alice",`add`:"alice.other"}]
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@endpoint("/admin-api/users/set-localized-claims",
+  "post",
+  #{
+    `operationId`:"setUserLocalizedClaims",
+    `summary`:"Store one language of somebody's name, address, profile or website",
+    `description`:"One cell of `stsLocalizedClaims` (#1328): a language of `name`, `given_name`, `family_name`, `middle_name`, `nickname`, `address` (the whole object), `profile` or `website`. An empty value, or `remove`, deletes that language. A tag that is not well-formed, a value over 4000 characters, more than 32 languages of one claim, or a document over 64 KB is refused and nothing is written. `profile` and `website` must be http or https. Audited as `admin.localized-claims.set`. The value is not on that row.\n\n**Mirrors** `POST /admin/users` on the admin console.",
+    `tags`:#["Users"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The language document now stored, and the languages this realm offers.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `setUserLocalizedClaims`(@js(#{`examples`:#[#{`user`:"alice",`claim`:"name",`locale`:"fr",`value`:"Alice"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The person, as /admin-api/users names them."}) `user`: string;
+    @js(#{`description`:"Accepted for `user`."}) `username`?: string;
+    @js(#{`maxLength`:64,`description`:"name, given_name, family_name, middle_name, nickname, address, profile or website."}) `claim`?: string;
+    @js(#{`maxLength`:64,`description`:"A BCP 47 language tag."}) `locale`?: string;
+    @js(#{`maxLength`:8000,`description`:"The value, for a claim other than address. Empty removes that language."}) `value`?: string;
+    @js(#{`maxLength`:8000,`description`:"The formatted address, when `claim` is address."}) `formatted`?: string;
+    @js(#{`maxLength`:8000}) `street_address`?: string;
+    @js(#{`maxLength`:8000}) `locality`?: string;
+    @js(#{`maxLength`:8000}) `region`?: string;
+    @js(#{`maxLength`:8000}) `postal_code`?: string;
+    @js(#{`maxLength`:8000}) `country`?: string;
+    `remove`?: LocalizedClaimsRemove
+  },
+  `responses/200/content/application~1json/schema`: `LocalizedClaimsAnswer`,
+  `responses/400/content/application~1json/schema`: `LocalizedClaimsAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
 @endpoint("/admin-api/users/set-attribute",
   "post",
   #{

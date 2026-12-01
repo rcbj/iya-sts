@@ -128,6 +128,11 @@ const PROVIDERS: Array<() => Json> = [
   function () {
     return require('../portal/portal_pseudonyms');
   },
+  // #1328: languages of a name, address, profile or website, the page
+  // after sign-in names.
+  function () {
+    return require('../portal/portal_claim_locales');
+  },
   // #604: Resources I own, the section after Your account.
   function () {
     return require('../portal/portal_owned');

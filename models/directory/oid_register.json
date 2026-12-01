@@ -599,6 +599,7 @@
   "stsLocalePolicy": 573,
   "stsLocalePopulatePreferredLanguage": 574,
   "stsLocalePrecedence": 575,
+  "stsLocalizedClaims": 1300,
   "stsMailEncryption": 920,
   "stsMailFactor": 576,
   "stsMailFactorFailures": 577,

@@ -1439,14 +1439,15 @@ class ClaimAttributes {
   // would be a read per name too many, and — worse — two reads of one entry
   // mid-`ldapmodify` could answer one request with two versions of one person.
   //
-  // **A LANGUAGE TAG IS PART OF THE NAME AND IS NOT A DIFFERENT CLAIM.** Core
-  // 5.2 lets a client ask for `family_name#ja-Kana-JP`, and this service holds
-  // one value per attribute — so the tag is stripped for the lookup and PUT
-  // BACK on the way out, which is what section 5.2 says a response does. The
-  // value is the same one `family_name` would have carried, and pretending
-  // otherwise (by refusing the name, or by answering under the untagged one)
-  // would be a client unable to match the request it sent to the response it
-  // got.
+  // **A LANGUAGE TAG IS PART OF THE NAME THE CLIENT ASKED FOR.** Core 5.2
+  // lets a client ask for `family_name#ja-Kana-JP`. The tag is stripped for
+  // the directory lookup, and the untagged value is put back under the
+  // tagged name HERE so a request that named only that member still has a
+  // key to find. That assignment is a marker that the client asked.
+  // `common/claim_locales.ts` replaces the member with the value stored for
+  // the tag, or deletes it, before the token is signed (#1328). The
+  // directory default is not labelled as the requested language. Stopping
+  // the key here would hide a 5.5 request that named only the tagged claim.
   //
   // **AN UNRESOLVABLE NAME IS REPORTED, NOT REFUSED.** Core 5.5.1 is explicit:
   // a server MUST NOT return an error because a requested claim is not
@@ -1602,12 +1603,10 @@ class ClaimAttributes {
         return;
       }
       if (entry.tag) {
-        // Core 5.2: the tag is part of the member name in the response, so a
-        // tagged request is answered at the top level under the name it was
-        // asked under — even where the untagged claim nests. A nested member
-        // cannot carry a tag on its container, and inventing a spelling for
-        // that would be this service making up a section of the
-        // specification.
+        // The tagged name is kept so a 5.5 request that named only that
+        // member stays visible. claim_locales.ts replaces the value with
+        // the one stored for the tag, or deletes the member, before the
+        // token is signed (#1328). The directory default is not the answer.
         claims[entry.requested] = item.value;
       } else if (path.length > 1) {
         ClaimAttributes.setPath(log, claims, path, item.value);

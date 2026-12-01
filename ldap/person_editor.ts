@@ -322,7 +322,11 @@ const MANAGED: Record<string, string> = {
        'person by it. A rename is not an attribute edit.',
   mail: 'It has a control of its own (Set the address on the person\'s ' +
         'page, or POST /admin-api/users/set-mail), because a write of it is ' +
-        'VERIFIED and the former address is told it changed.'
+        'VERIFIED and the former address is told it changed.',
+  stsLocalizedClaims: 'It has a door of its own (the claim-languages ' +
+        'control, or POST /admin-api/users/set-localized-claims), because ' +
+        'a write of it is a language of one of eight claims and the ' +
+        'generic editor cannot check that (#1328).'
 };
 
 // ---------------------------------------------------------------------------

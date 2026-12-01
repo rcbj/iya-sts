@@ -5615,6 +5615,14 @@
     "en": "473d9916a85b21bb",
     "text": "Die bevorzugte DID einer Person als Claim `did` freigeben, im ID Token und in der UserInfo-Antwort, hinter dem Scope `did` (#693). Ist es ein, wird der Claim nur freigegeben, wenn der Client `did` in seinem oauthAllowedScope deklariert (in beiden Modi; er steht in keinem Vorgabesatz), die Anfrage den Scope verlangt hat, die Person selbst für diesen Client eingewilligt hat (eine globale Einwilligung zählt nicht), die Person eine DID, die sie mit ihrem Wallet NACHGEWIESEN hat, als bevorzugt markiert hat (niemals eine, die ein Administrator eingetippt hat) und das Konto nicht deaktiviert ist. Einem Client mit paarweisen oder ephemeren Subjektkennungen wird sie nie mitgeteilt, es sei denn, sein oauthDidClaimWithPairwise ist TRUE, weil eine stabile DID die Unverkettbarkeit zunichtemacht, für die jene da sind. Ein Claim namens `did` aus einer anderen Schicht wird entfernt. Aus: der Scope wird nicht bekannt gegeben, und der Claim wird nie freigegeben."
   },
+  "oauth2.claimsLocales|label": {
+    "en": "c5b2f2504eba7022",
+    "text": "Anspruchssprachen"
+  },
+  "oauth2.claimsLocales|description": {
+    "en": "947b4bd71fffbe55",
+    "text": "Die Sprachkennzeichen, die Discovery in claims_locales_supported aufführt, vor jedem Kennzeichen, das nur an einer Person gespeichert ist (#1328, OpenID Connect Core 1.0 Abschnitt 5.2). Ein claims_locales-Parameter der Autorisierung wählt eine gespeicherte Sprache von name, given_name, family_name, middle_name, nickname, address, profile und website: eine Sprache ersetzt den Anspruch ohne Kennzeichen, und mehrere liefern außerdem claim#tag. Ein Kennzeichen, das nicht wohlgeformt oder nicht gespeichert ist, wird übersprungen, nie ein Fehler. Kennzeichen sind BCP 47, durch Kommas getrennt. Eine leere Liste gilt als en-US. Gespeicherte Kennzeichen werden der Discovery hinzugefügt, ob sie hier stehen oder nicht."
+  },
   "oauth2.sessionManagement|label": {
     "en": "9b2a882aa3250c63",
     "text": "OpenID Connect Session Management"
