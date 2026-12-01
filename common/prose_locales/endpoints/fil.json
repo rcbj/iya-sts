@@ -1451,6 +1451,10 @@
     "en": "ff0444716f951c5e",
     "text": "Mga ulat ng paglabag sa CSP"
   },
+  "endpoints.route./admin-api/account-review.name": {
+    "en": "b543a0bd4da1ee5b",
+    "text": "Pagsusuri ng account"
+  },
   "endpoints.route./admin-api/malware-scanning.name": {
     "en": "48adceb89b5e59c8",
     "text": "Pag-scan ng malware"

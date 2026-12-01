@@ -2511,6 +2511,10 @@
     "en": "f7253840480f3165",
     "text": "NON-SPEC (#2164). GET /admin/csp-reports als JSON: die Verstöße gegen die Content Security Policy, die Browser für diesen Realm gemeldet haben, nach Direktive gezählt vom Front-Prozess dieses Knotens, und die Einstellung für die Weiterleitung. Es ändert nichts."
   },
+  "stsmetadata.endpoints./admin-api/account-review.what": {
+    "en": "13d1d0c73fbc0a9c",
+    "text": "NON-SPEC (ASVS 5.0.0 14.2.7). GET /admin/account-review als JSON: eine Seite der ruhenden oder deaktivierten Konten des Bereichs, aus einem Index statt aus dem Verzeichnis gelesen, und die Einstellungen, die sie bestimmen. Ändert nichts."
+  },
   "stsmetadata.endpoints./admin-api/malware-scanning.what": {
     "en": "14ed85bab8488344",
     "text": "NON-SPEC (#1501). GET /admin/malware-scanning als JSON: ob hochgeladene Dateien gescannt werden, und der ICAP-Dienst, der sie scannt. Es ändert nichts."

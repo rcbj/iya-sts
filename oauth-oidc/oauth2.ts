@@ -18018,6 +18018,15 @@ class OAuth2Server {
         stats.revoke(claims.jti, 'RFC 9700 section 2.2.2: rotated on use',
                      { superseded: true }, claims.exp);
       }
+      // A REFRESH IS THE PERSON STILL USING THE GRANT (ASVS 5.0.0 14.2.7):
+      // an offline_access client signs in once and refreshes for months, so
+      // the dormant account list counts it as activity, at most a write a
+      // person a day (`common/account_review.ts`). A client's own grant
+      // names no person and is not counted.
+      if (claims.username) {
+        stats.noteActivityForReview(String(claims.username),
+                                    String(claims.sub || ''));
+      }
       log.debug("Leaving OAuth2Server.tokenGrant().");
       return respond(refreshed);
     }

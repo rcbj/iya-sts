@@ -549,6 +549,13 @@ function checkNothingRequiresItEarly(t) {
                    // `common/protocol_stack.ts`, after 18 and 19, so the
                    // require is a cache hit and moves no route.
                    'uma/uma_console.ts',
+                   // The optional delete of dormant and disabled accounts
+                   // (ASVS 5.0.0 14.2.7), which deletes through the
+                   // administrator's own `usersAction()` so every refusal
+                   // and clean-up is the same: required LAZILY, inside a
+                   // scheduler job's run, long after 18 and 19, so the
+                   // require is a cache hit and moves no route.
+                   'common/account_review.ts',
                    // The composition root (#50, R2), which builds every
                    // converted module's instance — these two layers
                    // included — after the require step that loaded them,
