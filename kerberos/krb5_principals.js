@@ -3147,11 +3147,14 @@ function directoryUser(name) {
     // signing out is still signed out. And the retired RIDs and the entry.
     inheritFrom(record, kept, answer.entryUuids);
     record.kvno = answer.kvno;
+    record.iterations = answer.iterations || null;
     principals.set(key, record);
     log.info('krb5: ' + key + ' is keyed from the directory (kvno ' +
              answer.kvno + ', ' + wantedEtypes.length + ' etype(s)).');
   } else if (record.kvno !== answer.kvno || record.salt !== answer.salt ||
              record.etypes.join(',') !== wantedEtypes.join(',') ||
+             JSON.stringify(record.iterations || null) !==
+               JSON.stringify(answer.iterations || null) ||
              unbound(record, answer.entryUuids)) {
     // WRITTEN BACK THROUGH THE STORE when it moved, for signOut()'s reason:
     // a field mutated in place is invisible to persistence and to every other
@@ -3160,6 +3163,7 @@ function directoryUser(name) {
     record.kvno = answer.kvno;
     record.salt = answer.salt;
     record.etypes = wantedEtypes;
+    record.iterations = answer.iterations || null;
     inheritFrom(record, null, answer.entryUuids);
     principals.set(key, record);
   }
@@ -3999,7 +4003,9 @@ function chooseEtype(principal, requested) {
 //
 // The KEY DERIVATION is unaffected either way: longTermKey() above passes null
 // s2kparams and therefore already uses the profile default, so what changes is
-// only what the KDC advertises.
+// only what the KDC advertises. A person's key derived at another count
+// (`krb5.s2kIterations`, 2026-12-01) is advertised with its count in either
+// mode — see etypeInfo2For().
 // ---------------------------------------------------------------------------
 /**
  * Says whether PA-ETYPE-INFO2 carries s2kparams (`krb5.s2kparams`).
@@ -4055,11 +4061,20 @@ function etypeInfo2For(principal, requested) {
     // arcfour ignores the salt entirely, so its entry carries neither a salt
     // nor s2kparams whatever the mode.
     if (id === 23) return { etype: id, salt: null, s2kparams: null };
-    if (s2kparamsMode() === 'omit') {
+    // THE COUNT THIS PRINCIPAL'S KEY WAS MADE WITH (ASVS 5.0.0 11.4.2): a
+    // person's record carries it (`krb5_person_keys.ts`, `krb5.s2kIterations`),
+    // and anything else was made at the enctype's default. A count that is
+    // not the default is SENT whatever `krb5.s2kparams` says, because a
+    // client that applied the default would derive another key and be told
+    // its right password is wrong; `omit` still omits the default.
+    const profile = kcrypto.etypeById(id);
+    const stored = principal.iterations
+      ? Number(principal.iterations[id]) : NaN;
+    const iterations = stored > 0 ? stored : profile.defaultIterations;
+    if (s2kparamsMode() === 'omit' &&
+        iterations === profile.defaultIterations) {
       return { etype: id, salt: principal.salt, s2kparams: null };
     }
-    const profile = kcrypto.etypeById(id);
-    const iterations = profile.defaultIterations;
     return {
       etype: id,
       salt: principal.salt,

@@ -4320,6 +4320,24 @@ const CODES = [
       'needed it fails as a signing failure.',
     spec: 'an error log line; the signing fails as it would for any ' +
       'unusable key' },
+  { code: 'STS-KEYS-0254',
+    summary: 'A value stored sealed under a data encryption key, or a data ' +
+      'encryption key wrapped under the key-encryption key, carries an ' +
+      'AES-GCM authentication tag that is not 128 bits, and was refused ' +
+      'before it was deciphered (ASVS 5.0.0 11.3.3). This service writes ' +
+      'only 128-bit tags, so the stored value was altered or was not ' +
+      'written here.',
+    spec: 'a warning log line; the read fails as it would for a value that ' +
+      'does not open' },
+  { code: 'STS-KEYS-0255',
+    summary: 'An XML signature (SAML, WS-Federation, WS-Trust, the Redirect ' +
+      'binding, an RFC 7522 assertion) was made with an RSA key smaller ' +
+      'than saml.xmlSignatureMinRsaBits (2048 in product), and the key is ' +
+      'not listed in saml.xmlSignatureRsaExemptKeys. It was refused before ' +
+      'any cryptography (ASVS 5.0.0 11.2.3). Logged once per key with the ' +
+      'certificate\'s subject and the key digest that exempts it.',
+    spec: 'the caller\'s refusal of a signature it cannot check; a ' +
+      'warning log line, once per key' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +

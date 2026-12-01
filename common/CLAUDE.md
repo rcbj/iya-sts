@@ -477,8 +477,19 @@ octets, and no compact serialization can carry them. `aesKeyWrap()` and
 8. **A 1024-bit RSA key verified a JWS.** RFC 7518 section 3.3 and RFC 8230
    section 5 (COSE) say 2048 MUST; refused in PRODUCT
    (`mode.usesBrokenAlgorithms()`, REQUIREMENTS `jose-key-sizes`),
-   accepted in development so a client holding one can be exercised. XMLDSig
-   and the raw proofs have no floor and get none.
+   accepted in development so a client holding one can be exercised. The
+   raw proofs have no floor. **XMLDSig has one since 2026-12-01** (ASVS
+   5.0.0 11.2.3, rcbj): `saml.xmlSignatureMinRsaBits` (2048 in product, 0
+   in development, per realm), asked by `xmlRsaFloorProblem()` where each
+   XML verifier resolves its key, so the refusal is its own code
+   (`STS-KEYS-0255`, logged once per key with the subject and the key
+   digest) and never "does not verify". One partner is let through by its
+   key's SPKI SHA-256 in `saml.xmlSignatureRsaExemptKeys`, not by an
+   attribute per entry kind: a key is what every XML path (service
+   provider, federation relationship, WS-Trust, WS-Federation, RFC 7522)
+   has in hand. Not migrated on upgrade: which partners sign with a small
+   key is learnt only when they sign, and keeping the old floor for a realm
+   that has one would keep it for every partner of that realm.
 9. **An empty HMAC key verified, and so did one shorter than the hash
    output.** Empty is refused in both modes; shorter than the hash output
    (RFC 7518 section 3.2, MUST) in PRODUCT, by the same predicate and row as

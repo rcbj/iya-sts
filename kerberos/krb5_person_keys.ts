@@ -684,6 +684,106 @@ class Krb5PersonKeys {
   }
 
   // -------------------------------------------------------------------------
+  // THE ITERATION COUNT A NEW KEY IS DERIVED WITH (ASVS 5.0.0 11.4.2 and
+  // 11.4.4, rcbj 2026-12-01). RFC 8009's default is 32,768 PBKDF2 iterations,
+  // and nothing could raise it. `krb5.s2kIterations` sets the count for the
+  // two RFC 8009 enctypes (19, 20): 210,000 in product, 0 — the RFC's own
+  // 32,768 — in development. The KDC advertises the count in ETYPE-INFO2's
+  // s2kparams (RFC 8009 section 4: the four-octet big-endian iteration count)
+  // whenever it is not the enctype's default, so a client derives the same
+  // key; `krb5_principals.js`'s `etypeInfo2For()` reads it off the record.
+  //
+  // **THE RFC 3962 ENCTYPES (17, 18) KEEP 4,096.** They exist, and only in
+  // development or behind `krb5.allowSha1Enctypes`, for clients that speak
+  // nothing newer — and the oldest of those (Windows among them) take RFC
+  // 3962's default whatever s2kparams says, so a raised count there would be
+  // a key such a client can never derive. rc4-hmac has no iteration count.
+  //
+  // Every record written since carries `iterations`, the count each enctype's
+  // key was made with; one written before carries none and reads as each
+  // enctype's default, which is what it was made with.
+  // -------------------------------------------------------------------------
+  /**
+   * Answers the PBKDF2 iteration count a new key of this enctype is derived
+   * with, under `krb5.s2kIterations`.
+   *
+   * @param etype - the enctype
+   * @returns the count, or null for an enctype with none (rc4-hmac)
+   */
+  wantedIterations(etype: number): number | null {
+    const { log, kcrypto, config } = this.deps;
+    log.debug("Entering Krb5PersonKeys.wantedIterations(). etype=" + etype);
+    const profile = kcrypto.etypeById(etype) as Json;
+    if (!profile || !profile.defaultIterations) {
+      log.debug("Leaving Krb5PersonKeys.wantedIterations(). No count.");
+      return null;
+    }
+    const setting = Math.floor(Number(config.value('krb5.s2kIterations')));
+    const count = profile.rfc === 'RFC 8009' && setting > 0
+      ? setting : Number(profile.defaultIterations);
+    log.debug("Leaving Krb5PersonKeys.wantedIterations(). " + count);
+    return count;
+  }
+
+  /**
+   * Answers the iteration count a stored record's key of this enctype was
+   * derived with: the record's own, or the enctype's default for a record
+   * from before counts were stored.
+   *
+   * @param record - the opened record
+   * @param etype - the enctype
+   * @returns the count, or null for an enctype with none
+   */
+  recordIterations(record: Json, etype: number): number | null {
+    const { log, kcrypto } = this.deps;
+    log.debug("Entering Krb5PersonKeys.recordIterations(). etype=" + etype);
+    const profile = kcrypto.etypeById(etype) as Json;
+    if (!profile || !profile.defaultIterations) {
+      log.debug("Leaving Krb5PersonKeys.recordIterations(). No count.");
+      return null;
+    }
+    const stored = record && record.iterations
+      ? Number(record.iterations[etype]) : NaN;
+    const count = stored > 0 ? stored : Number(profile.defaultIterations);
+    log.debug("Leaving Krb5PersonKeys.recordIterations(). " + count);
+    return count;
+  }
+
+  /**
+   * Encodes an iteration count as RFC 3962 / RFC 8009 s2kparams: four octets,
+   * big-endian; null for no count.
+   *
+   * @param count - the iteration count
+   * @returns the octets, or null
+   */
+  s2kparamsOf(count: number | null): Uint8Array | null {
+    const { log } = this.deps;
+    log.debug("Entering Krb5PersonKeys.s2kparamsOf(). " + count);
+    if (!(Number(count) > 0)) {
+      log.debug("Leaving Krb5PersonKeys.s2kparamsOf(). None.");
+      return null;
+    }
+    const n = Number(count) >>> 0;
+    log.debug("Leaving Krb5PersonKeys.s2kparamsOf().");
+    return new Uint8Array([(n >>> 24) & 255, (n >>> 16) & 255,
+                           (n >>> 8) & 255, n & 255]);
+  }
+
+  // Whether every wanted enctype's key in a record was made with the count a
+  // new one would be.
+  private iterationsCurrent(record: Json, wanted: number[]): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Krb5PersonKeys.iterationsCurrent().");
+    const self = this;
+    const current = wanted.every(function (etype) {
+      return self.recordIterations(record, etype) ===
+        self.wantedIterations(etype);
+    });
+    log.debug("Leaving Krb5PersonKeys.iterationsCurrent(). " + current);
+    return current;
+  }
+
+  // -------------------------------------------------------------------------
   // PREVIOUS KEY VERSIONS (2026-09-12).
   //
   // A password change and a rotation both move the kvno up by one, and until
@@ -1009,8 +1109,16 @@ class Krb5PersonKeys {
     log.debug('Leaving Krb5PersonKeys.personKeys(). kvno ' + record.kvno +
               ', ' + keys.length + ' key(s), ' + retained.length +
               ' previous version(s).');
+    const iterations: Record<string, number> = {};
+    for (const pair of keys) {
+      const count = this.recordIterations(record, pair[0]);
+      if (count) {
+        iterations[pair[0]] = count;
+      }
+    }
     return { state: 'ok', kvno: record.kvno, salt: record.salt, keys: keys,
-             retained: retained, entryUuids: entryUuids };
+             iterations: iterations, retained: retained,
+             entryUuids: entryUuids };
   }
 
   // A DISABLED ACCOUNT (2026-09-17): `pwdAccountLockedTime` on the person's
@@ -1446,6 +1554,7 @@ class Krb5PersonKeys {
     if (event === 'rehash' && previousHash && record &&
         record.name === name && record.stamp === this.stampOf(previousHash) &&
         record.salt === this.saltFor(name) &&
+        this.iterationsCurrent(record, wanted) &&
         wanted.every(function (etype) {
           return typeof record.keys[etype] === 'string';
         })) {
@@ -1460,7 +1569,7 @@ class Krb5PersonKeys {
     // rather than leave an RC4 key sealed on the entry. (It is never handed
     // to the KDC meanwhile: `keyPairs()` reads only the enctypes offered.)
     if (event !== 'set' && record && record.name === name &&
-        record.stamp === stamp &&
+        record.stamp === stamp && this.iterationsCurrent(record, wanted) &&
         wanted.every(function (etype) {
           return typeof record.keys[etype] === 'string';
         }) &&
@@ -1474,10 +1583,15 @@ class Krb5PersonKeys {
     // THE KVNO. The same password adding enctypes keeps its version — those
     // keys did not change. A different password is a new key and a new
     // version, and a first key starts at `krb5.kvno`.
+    // A KEY RE-DERIVED AT ANOTHER ITERATION COUNT IS ANOTHER KEY (ASVS 5.0.0
+    // 11.4.2): the same password under a raised `krb5.s2kIterations` takes
+    // the next version, and the old one is retired with its tickets.
+    const sameKeys = !!record && this.iterationsCurrent(record, wanted);
     let kvno: number;
-    if (record && record.stamp === stamp) {
+    if (record && record.stamp === stamp && sameKeys) {
       kvno = Number(record.kvno);
-    } else if (event === 'rehash' && record && record.name === name) {
+    } else if (event === 'rehash' && record && record.name === name &&
+               sameKeys) {
       // A REHASH (#847): the stored hash was replaced by another hash of the
       // SAME password (`credentials.ts`'s upgrade on sign-in), so every key
       // is the one it was. Same kvno; only the stamp moves to the new hash,
@@ -1490,9 +1604,15 @@ class Krb5PersonKeys {
     }
     const salt = this.saltFor(name);
     const keys: Record<string, string> = {};
+    const iterations: Record<string, number> = {};
     for (const etype of wanted) {
-      const key = await this.deriveKey(etype, password, salt, null);
+      const count = this.wantedIterations(etype);
+      const key = await this.deriveKey(etype, password, salt,
+                                       this.s2kparamsOf(count));
       keys[etype] = Buffer.from(key).toString('base64');
+      if (count) {
+        iterations[etype] = count;
+      }
     }
     // SUPERSEDED? A newer password landed while this one was being derived.
     const again = directory.readPerson(name);
@@ -1519,6 +1639,7 @@ class Krb5PersonKeys {
                                      realm: principals.REALM, kvno: kvno,
                                      salt: salt, stamp: stamp,
                                      derivedAt: derivedAt, keys: keys,
+                                     iterations: iterations,
                                      previous: previous });
     if (!sealed) {
       log.error(errorCodes.tag('STS-KRB-0108') + 'krb5-keys: the Kerberos ' +
@@ -1536,6 +1657,7 @@ class Krb5PersonKeys {
     }
     const infoValue = JSON.stringify({
       kvno: kvno, etypes: wanted, derivedAt: derivedAt,
+      iterations: iterations,
       sealed: sealed.sealed, event: event, stamp: stamp,
       retained: this.retainedInfo(previous, nowMs)
     });
@@ -3481,7 +3603,7 @@ class Krb5PersonKeys {
     const keys: Array<[number, Uint8Array]> = [];
     for (const pair of pairs) {
       const derived = await self.deriveKey(pair[0], password, record.salt,
-                                           null);
+        self.s2kparamsOf(self.recordIterations(record, pair[0])));
       const a = Buffer.from(derived);
       const b = Buffer.from(pair[1]);
       if (!stsCrypto.bytesEqualConstantTime(a, b)) {
@@ -3896,6 +4018,7 @@ export = {
   personKeysEnabled: slot.forward('personKeysEnabled'),
   stampOf: slot.forward('stampOf'),
   deriveKey: slot.forward('deriveKey'),
+  wantedIterations: slot.forward('wantedIterations'),
   personKeys: slot.forward('personKeys'),
   personDisabled: slot.forward('personDisabled'),
   personSecondFactor: slot.forward('personSecondFactor'),

@@ -6199,6 +6199,22 @@
     "en": "f0760de75bb70e75",
     "text": "Indica si una firma XML que VERIFICA este servicio puede usar SHA-1 — como su SignatureMethod (rsa-sha1, ecdsa-sha1, dsa-sha1, sha1-rsa-MGF1) o como DigestMethod de cualquier Reference. DESACTIVADO (el predeterminado, en ambos modos): esa firma se rechaza antes de cualquier operación criptográfica (STS-KEYS-0062, y en la solicitud de un proveedor de servicios STS-SAML-0073). ACTIVADO: se verifica como cualquier otra y se sigue registrando como `weak`. Rige toda vía entrante — las solicitudes y metadatos de un proveedor de servicios SAML 2.0, el servicio de resolución de artefactos, el Response de un socio de federación, una aserción RFC 7522, WS-Trust y WS-Federation, SAML 1.1 — y nada de lo que FIRMA este servicio, que es saml.signatureAlgorithm. ADVERTENCIA: ACTIVADO es SOLO PARA MODO DE DESARROLLO — en modo producto se ignora donde se lee (registrado una vez, STS-CORE-0106) y activarlo se rechaza (STS-CORE-0103)."
   },
+  "saml.xmlSignatureMinRsaBits|label": {
+    "en": "d1da89f0dfd2368b",
+    "text": "Clave RSA más pequeña de la que se acepta una firma XML (bits)"
+  },
+  "saml.xmlSignatureMinRsaBits|description": {
+    "en": "7ebc775aa331278b",
+    "text": "Una firma XML que este servicio VERIFICA — la solicitud o los metadatos de un proveedor de servicios SAML, la Response de un socio de federación, una aserción RFC 7522, WS-Trust, WS-Federation, el enlace Redirect — hecha con una clave RSA más pequeña que este valor se rechaza antes de cualquier operación criptográfica (STS-KEYS-0255), y se registra una vez por clave indicando el sujeto del certificado y el resumen de la clave con el que eximirla. El modo producto usa 2048 por defecto, el mínimo que JOSE, los certificados y PKINIT ya aplican; el modo desarrollo, 0, sin mínimo. Para aceptar a un socio antiguo, incluya su clave en saml.xmlSignatureRsaExemptKeys en lugar de reducir este valor para todos los socios del dominio."
+  },
+  "saml.xmlSignatureRsaExemptKeys|label": {
+    "en": "d46aebf01f46a811",
+    "text": "Claves RSA aceptadas por debajo del mínimo de las firmas XML"
+  },
+  "saml.xmlSignatureRsaExemptKeys|description": {
+    "en": "4dee9b7ed9d60dd6",
+    "text": "Las claves a las que no se aplica saml.xmlSignatureMinRsaBits, cada una como el SHA-256 en hexadecimal en minúsculas de su SubjectPublicKeyInfo (los dos puntos se ignoran) — el valor que imprime la línea de registro del rechazo (STS-KEYS-0255). Una clave es lo que tiene a mano cada ruta XML, así que esto cubre por igual a un proveedor de servicios, un socio de federación, un firmante WS-Trust o WS-Federation y un emisor RFC 7522. Una entrada que no es el resumen de ninguna clave no coincide con nada. Vacío por defecto."
+  },
   "saml.organizationName|label": {
     "en": "edfd7f219fb072b5",
     "text": "OrganizationName de los metadatos"
@@ -8434,6 +8450,14 @@
   "krb5.s2kparams|description": {
     "en": "8377aa5576df5515",
     "text": "Si PA-ETYPE-INFO2 lleva s2kparams. Windows Server lo omite y este servicio lo enviaba, que es la única diferencia que encontró el intercambio capturado con un DC real; por eso omit es el predeterminado y send se mantiene para poder ejercitar un cliente que lo lea."
+  },
+  "krb5.s2kIterations|label": {
+    "en": "c235b9e8d2a58a66",
+    "text": "Iteraciones PBKDF2 para las nuevas claves AES-SHA2 de una persona"
+  },
+  "krb5.s2kIterations|description": {
+    "en": "4b9796f43f4eb54c",
+    "text": "El número de iteraciones PBKDF2 con el que se derivan las nuevas claves Kerberos de una persona, para los tipos de cifrado de la RFC 8009 (aes128-cts-hmac-sha256-128 y aes256-cts-hmac-sha384-192). 0 es el propio 32768 de la RFC 8009, el valor por defecto en desarrollo; el modo producto usa 210000 por defecto. El KDC anuncia un número distinto del predeterminado en los s2kparams de PA-ETYPE-INFO2 diga lo que diga krb5.s2kparams, para que el cliente derive la misma clave. Las claves ya almacenadas conservan el número con el que se crearon y se derivan de nuevo, en la versión siguiente, la próxima vez que la contraseña de la persona se establezca o se verifique aquí. Los tipos de cifrado de la RFC 3962 conservan sus 4096: los clientes para los que se mantienen aplican ese valor por defecto digan lo que digan los s2kparams."
   },
   "ldap.port|label": {
     "en": "94902c0432b688e5",

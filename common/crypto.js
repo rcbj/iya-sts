@@ -872,6 +872,80 @@ function xmlEcdsaCurveProblem(key) {
     'than P-256, which verifies no XML signature in product mode';
 }
 
+// ---------------------------------------------------------------------------
+// AN RSA FLOOR FOR THE XML SIGNATURES THIS SERVICE VERIFIES (ASVS 5.0.0
+// 11.2.3, rcbj's decision of 2026-12-01). Until then an XML signature (SAML,
+// WS-Federation, WS-Trust, the Redirect binding) verified with an RSA key of
+// any size, on the argument that XMLDSig names no floor and partners still
+// sign with 1024-bit keys. JOSE, certificates and PKINIT already hold 2048
+// (`rsaKeyProblem()`'s `minimumBits`); XML is held there too now, in
+// product, by `saml.xmlSignatureMinRsaBits` (2048 in product, 0 — no floor —
+// in development, where a partner on any key is exercised, as the curve rule
+// above does), per realm.
+//
+// ONE OLD PARTNER IS LET THROUGH BY ITS KEY, NOT BY LOWERING THE REALM:
+// `saml.xmlSignatureRsaExemptKeys` lists the SHA-256 of a key's
+// SubjectPublicKeyInfo. A key is what every XML path has in hand, whether the
+// partner is an application entry, a federation relationship, a WS-Trust or
+// WS-Federation signer or an RFC 7522 issuer, so one list here covers all of
+// them where an attribute per entry kind would have covered two. The refusal
+// is logged ONCE PER KEY per process (a partner sends many messages) with the
+// certificate's subject and the value to list, so an operator can see who
+// failed and what to paste.
+//
+// Checked where each verifier resolves its key, before any cryptography, so
+// the refusal is its own code (STS-KEYS-0255) and not "the signature does
+// not verify".
+// ---------------------------------------------------------------------------
+const xmlRsaFloorLogged = new Set();
+const XML_RSA_FLOOR_LOG_LIMIT = 256;
+
+/**
+ * Says whether an RSA key is under the realm's XML signature floor and not
+ * exempted by its key digest.
+ *
+ * @param found - `verificationKeyFrom()`'s answer
+ * @returns the problem, or empty when the key may verify
+ */
+function xmlRsaFloorProblem(found) {
+  log.debug("Entering xmlRsaFloorProblem().");
+  const key = found && found.key;
+  const type = String((key && key.asymmetricKeyType) || '');
+  if (type !== 'rsa' && type !== 'rsa-pss') {
+    log.debug("Leaving xmlRsaFloorProblem(). Not RSA.");
+    return '';
+  }
+  const floor = Math.floor(Number(config.value('saml.xmlSignatureMinRsaBits')));
+  const bits = Number((key.asymmetricKeyDetails || {}).modulusLength || 0);
+  if (!(floor > 0) || bits >= floor) {
+    log.debug("Leaving xmlRsaFloorProblem(). " + bits + " bits allowed.");
+    return '';
+  }
+  const thumbprint = nodeCrypto.createHash('sha256')
+    .update(key.export({ type: 'spki', format: 'der' })).digest('hex');
+  const exempt = String(config.value('saml.xmlSignatureRsaExemptKeys') || '')
+    .split(',').map(function (one) {
+      return one.trim().toLowerCase().replace(/:/g, '');
+    });
+  if (exempt.indexOf(thumbprint) >= 0) {
+    log.debug("Leaving xmlRsaFloorProblem(). Exempted by its key.");
+    return '';
+  }
+  if (!xmlRsaFloorLogged.has(thumbprint) &&
+      xmlRsaFloorLogged.size < XML_RSA_FLOOR_LOG_LIMIT) {
+    xmlRsaFloorLogged.add(thumbprint);
+    log.warn(errorCodes.tag('STS-KEYS-0255') + 'an XML signature by ' +
+             (found.subject ? '"' + found.subject + '"' : 'a bare key') +
+             ' was refused: its RSA key is ' + bits + ' bits and ' +
+             'saml.xmlSignatureMinRsaBits is ' + floor + '. To accept this ' +
+             'one partner, add its key digest ' + thumbprint + ' to ' +
+             'saml.xmlSignatureRsaExemptKeys. Logged once per key.');
+  }
+  log.debug("Leaving xmlRsaFloorProblem(). " + bits + " bits refused.");
+  return 'a ' + bits + '-bit RSA key, under the ' + floor + ' bits ' +
+    'saml.xmlSignatureMinRsaBits requires of an XML signature';
+}
+
 // THE ONE PRIMITIVE: does `signature` verify over `octets` under
 // `signatureMethod` with `key`? A key of the wrong type for the method is
 // `false` — another registered certificate may be the right one — and never a
@@ -901,9 +975,10 @@ function verifyXmlSignatureValue(signatureMethod, key, octets, signature, pss) {
   }
   if ((row.family === 'rsa' || row.family === 'rsa-pss') &&
       rsaKeyProblem(key, 0)) {
-    // An exponent or a modulus that makes a forgery (#202, rsaKeyProblem());
-    // no size floor, XMLDSig has none and SAML partners still sign with
-    // 1024-bit keys.
+    // An exponent or a modulus that makes a forgery (#202, rsaKeyProblem()).
+    // The SIZE floor is not here: each verifier asks xmlRsaFloorProblem()
+    // where it resolves the key (ASVS 5.0.0 11.2.3), so the refusal carries
+    // its own code rather than reading as a signature that does not verify.
     log.debug("Leaving verifyXmlSignatureValue(). A forgeable RSA key.");
     return false;
   }
@@ -1217,6 +1292,15 @@ function verifyXmlSignature(xml, opts) {
              signatureMethod: signatureMethod, digestMethods: digestMethods,
              weak: algorithms.weak, sha1: algorithms.sha1,
              signerCertB64: keyInfoCert }, 'STS-KEYS-0014');
+  }
+  const floorProblem = found ? xmlRsaFloorProblem(found) : '';
+  if (floorProblem) {
+    log.debug('Leaving verifyXmlSignature(). Under the RSA floor.');
+    return errorCodes.mark({ ok: false, present: true,
+             why: 'the signature cannot be accepted: ' + floorProblem,
+             signatureMethod: signatureMethod, digestMethods: digestMethods,
+             weak: algorithms.weak, sha1: algorithms.sha1,
+             signerCertB64: keyInfoCert }, 'STS-KEYS-0255');
   }
 
   // THE NAMESPACES IN SCOPE, COPIED ONTO THE SIGNATURE (#37 follow-up;
@@ -1822,6 +1906,13 @@ function verifyWsSecuritySignature(xml, opts) {
              why: 'the signature cannot be checked: ' + found.problem }),
                            'STS-KEYS-0014');
   }
+  const floorProblem = xmlRsaFloorProblem(found);
+  if (floorProblem) {
+    log.debug("Leaving verifyWsSecuritySignature(). Under the RSA floor.");
+    return errorCodes.mark(Object.assign({}, reading, { ok: false,
+             why: 'the signature cannot be accepted: ' + floorProblem }),
+                           'STS-KEYS-0255');
+  }
   const doc = new xmldom.DOMParser().parseFromString(String(xml), 'text/xml');
   const header = directChildByLocal(doc.documentElement, 'Header');
   const security = directChildByLocal(header, 'Security');
@@ -2359,6 +2450,14 @@ function verifyQueryString(queryString, opts) {
     return errorCodes.mark({ ok: false, usable: false,
                              signatureMethod: sigAlg,
                              why: found.problem }, 'STS-KEYS-0060');
+  }
+  const floorProblem = xmlRsaFloorProblem(found);
+  if (floorProblem) {
+    log.debug('Leaving verifyQueryString(). Under the RSA floor.');
+    return errorCodes.mark({ ok: false, usable: false,
+                             signatureMethod: sigAlg,
+                             why: 'the signature cannot be accepted: ' +
+                                  floorProblem }, 'STS-KEYS-0255');
   }
   const signature = String(options.signature).replace(/\s+/g, '');
   if (!/^[A-Za-z0-9+/]*={0,2}$/.test(signature)) {
@@ -10445,8 +10544,12 @@ function sealInMemory(key, plain, aad) {
  */
 function openFromMemory(key, sealed, aad) {
   log.debug('Entering openFromMemory().');
-  const decipher = nodeCrypto.createDecipheriv('aes-256-gcm', key,
-    sealed.subarray(0, KEK_IV_BYTES));
+  // The tag length is pinned (ASVS 5.0.0 11.3.3), so a sealed value too
+  // short to hold a whole tag throws at setAuthTag() rather than being
+  // checked against fewer bits.
+  const decipher = /** @type {import('crypto').DecipherGCM} */ (
+    nodeCrypto.createDecipheriv('aes-256-gcm', key,
+      sealed.subarray(0, KEK_IV_BYTES), { authTagLength: BLOCK }));
   decipher.setAAD(aad);
   decipher.setAuthTag(sealed.subarray(KEK_IV_BYTES, KEK_IV_BYTES + BLOCK));
   const parts = [decipher.update(sealed.subarray(KEK_IV_BYTES + BLOCK)),
@@ -10922,6 +11025,24 @@ function encryptWithDek(dekId, key, plaintext, label) {
 }
 
 /**
+ * The refusal of a stored AES-GCM value or wrapped key whose tag is not
+ * GCM's full 128 bits, marked with its code (recorded, never sent).
+ *
+ * @param length - the tag's length in octets
+ * @returns the Error to throw
+ */
+function storedTagRefusal(length) {
+  log.debug('Entering storedTagRefusal(). ' + length);
+  log.warn(errorCodes.tag('STS-KEYS-0254') + 'a stored AES-GCM value ' +
+           'carries a ' + length + '-octet authentication tag and was ' +
+           'refused; this service writes 16.');
+  log.debug('Leaving storedTagRefusal().');
+  return errorCodes.mark(new Error('a stored AES-GCM value carries a ' +
+    '128-bit authentication tag; this one has ' + (length * 8) + ' bits'),
+  'STS-KEYS-0254');
+}
+
+/**
  * Decrypts a value `encryptWithDek()` wrote, and counts it.
  *
  * @param key - the DEK the value names (the caller looked it up by
@@ -10976,9 +11097,20 @@ function decryptWithDek(key, stored, label) {
     countKek(label, 'failures', 0, 0);
     throw new Error('an AES-256-GCM value needs a 32-byte key');
   }
+  if (tag.length !== BLOCK) {
+    // A SHORT TAG IS REFUSED, NOT CHECKED (ASVS 5.0.0 11.3.3). Node's GCM
+    // takes any tag from 4 octets up unless `authTagLength` pins it, so a
+    // stored value whose tag had been cut would be held to fewer bits.
+    // `encryptWithDek()` has only ever written GCM's full 16-octet tag.
+    countKek(label, 'failures', 0, 0);
+    log.debug('Leaving decryptWithDek(). A ' + tag.length + '-octet tag.');
+    throw storedTagRefusal(tag.length);
+  }
   let out = null;
   try {
-    const decipher = nodeCrypto.createDecipheriv('aes-256-gcm', key, iv);
+    const decipher = /** @type {import('crypto').DecipherGCM} */ (
+      nodeCrypto.createDecipheriv('aes-256-gcm', key, iv,
+                                  { authTagLength: BLOCK }));
     decipher.setAAD(envelopeAad(parts[3]));
     decipher.setAuthTag(tag);
     // THROWS ON A BAD TAG, and that is the whole point of GCM here: the
@@ -11101,12 +11233,22 @@ function unwrapDek(kek, wrapped, aad) {
     throw new Error('this is not a data encryption key wrapped by this ' +
                     'service');
   }
+  const tag = Buffer.from(parts[4], 'base64');
+  if (tag.length !== BLOCK) {
+    // decryptWithDek()'s rule: `wrapDek()` writes GCM's 16-octet tag, and a
+    // shorter one is refused before the cipher (ASVS 5.0.0 11.3.3).
+    countKek('data-keys', 'failures', 0, 0);
+    log.debug('Leaving unwrapDek(). A ' + tag.length + '-octet tag.');
+    throw storedTagRefusal(tag.length);
+  }
   let out = null;
   try {
-    const decipher = nodeCrypto.createDecipheriv(
-      'aes-256-gcm', dekWrappingKey(kek), Buffer.from(parts[3], 'base64'));
+    const decipher = /** @type {import('crypto').DecipherGCM} */ (
+      nodeCrypto.createDecipheriv(
+        'aes-256-gcm', dekWrappingKey(kek), Buffer.from(parts[3], 'base64'),
+        { authTagLength: BLOCK }));
     decipher.setAAD(Buffer.from(String(aad), 'utf8'));
-    decipher.setAuthTag(Buffer.from(parts[4], 'base64'));
+    decipher.setAuthTag(tag);
     // The two pieces are zeroed once joined (ASVS 11.7.2): the joined
     // copy is the one the caller makes a KeyObject of and zeroes.
     const part = decipher.update(Buffer.from(parts[5], 'base64'));

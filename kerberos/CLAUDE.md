@@ -1690,6 +1690,35 @@ itself is not asserted by any test. (This paragraph also listed the LDAP add/mod
 which since the same day reaches the observer through `credentials.passwordWritten()`, and
 old kvnos not being retained, which is the section below.)
 
+### THE ITERATION COUNT IS A SETTING, STORED WITH THE KEYS AND ADVERTISED (2026-12-01)
+
+ASVS 5.0.0 11.4.2 and 11.4.4 (rcbj: "do this"). `krb5.s2kIterations` is the
+PBKDF2 count a person's new keys for the RFC 8009 enctypes (19, 20) are
+derived with: 210,000 in product, 0 (RFC 8009's 32,768) in development.
+
+* **THE RECORD CARRIES `iterations`**, per enctype, inside the sealed value
+  (and in the public info). A record from before carries none and reads as
+  each enctype's default, which is what it was made with. A key whose count is
+  not what a new one would get is not current: the next set or verify that
+  holds the password derives it again, and because the key changed the kvno
+  moves up by one and the old version is retired like any other (a rehash
+  re-stamps only when the counts already match).
+* **ETYPE-INFO2 ADVERTISES THE STORED COUNT, NOT THE SETTING**:
+  `personKeys()` answers `iterations`, `directoryUser()` puts them on the
+  principal, and `etypeInfo2For()` sends s2kparams for any count that is not
+  the enctype's default even under `krb5.s2kparams=omit` — a client applying
+  the default would derive another key and be told its right password is
+  wrong. `omit` still omits a default count, as Active Directory does.
+* **THE RFC 3962 ENCTYPES KEEP 4,096**: they are kept for clients that speak
+  nothing newer, and the oldest of those (Windows) apply RFC 3962's default
+  whatever s2kparams says. MIT and Heimdal read s2kparams for both families
+  (MIT refuses a count of 2^24 or more, `KRB5_ERR_BAD_S2K_PARAMS`, which the
+  setting's maximum of 2,000,000 stays under).
+* **A person's keytab (#59) is derived at the record's count**, so the
+  comparison with the stored key still holds.
+
+`tests/kerberos_s2k_iterations.js` holds it.
+
 ### PREVIOUS KEY VERSIONS: A PASSWORD CHANGE OR A ROTATION NO LONGER STRANDS A TICKET (2026-09-12)
 
 Until this, a rotation or a password change threw the old key away in the write that stored

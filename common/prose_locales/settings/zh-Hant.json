@@ -6199,6 +6199,22 @@
     "en": "f0760de75bb70e75",
     "text": "此服務「驗證」的 XML 簽章是否可以使用 SHA-1——作為其 SignatureMethod（rsa-sha1、ecdsa-sha1、dsa-sha1、sha1-rsa-MGF1）或作為任何 Reference 的 DigestMethod。關閉（預設值，兩種模式皆然）：這樣的簽章會在進行任何密碼學運算前被拒絕（STS-KEYS-0062，在服務提供者的要求上則為 STS-SAML-0073）。開啟：它會像其他簽章一樣被驗證，但仍記錄為 `weak`。它管轄每條傳入路徑——SAML 2.0 服務提供者的要求與中繼資料、成品解析服務、聯合夥伴的 Response、RFC 7522 斷言、WS-Trust 與 WS-Federation、SAML 1.1——而不管轄此服務「簽署」的任何內容，那是 saml.signatureAlgorithm 的職責。警告：開啟僅限開發模式——在產品模式下，讀取它之處會忽略它（記錄一次，STS-CORE-0106），開啟它會被拒絕（STS-CORE-0103）。"
   },
+  "saml.xmlSignatureMinRsaBits|label": {
+    "en": "d1da89f0dfd2368b",
+    "text": "接受 XML 簽章的最小 RSA 金鑰（位元）"
+  },
+  "saml.xmlSignatureMinRsaBits|description": {
+    "en": "7ebc775aa331278b",
+    "text": "本服務驗證的 XML 簽章——SAML 服務提供者的請求或中繼資料、聯合夥伴的 Response、RFC 7522 斷言、WS-Trust、WS-Federation、Redirect 繫結——若由小於此值的 RSA 金鑰產生，會在任何密碼運算之前遭拒（STS-KEYS-0255），並依每把金鑰記錄一次日誌，寫明憑證主體以及可用來豁免該金鑰的摘要。產品模式預設 2048，即 JOSE、憑證與 PKINIT 已採用的下限；開發模式預設 0，即無下限。若要接受某一個舊夥伴，請將其金鑰列入 saml.xmlSignatureRsaExemptKeys，而不是為該領域的所有夥伴降低此值。"
+  },
+  "saml.xmlSignatureRsaExemptKeys|label": {
+    "en": "d46aebf01f46a811",
+    "text": "低於 XML 簽章下限仍被接受的 RSA 金鑰"
+  },
+  "saml.xmlSignatureRsaExemptKeys|description": {
+    "en": "4dee9b7ed9d60dd6",
+    "text": "saml.xmlSignatureMinRsaBits 不適用的金鑰，每項為其 SubjectPublicKeyInfo 的小寫十六進位 SHA-256（忽略冒號）——即拒絕日誌行（STS-KEYS-0255）印出的值。金鑰是每條 XML 路徑都掌握的資訊，因此同樣適用於服務提供者、聯合夥伴、WS-Trust 或 WS-Federation 簽署者以及 RFC 7522 簽發者。不是任何金鑰摘要的項目不會符合任何內容。預設為空。"
+  },
   "saml.organizationName|label": {
     "en": "edfd7f219fb072b5",
     "text": "中繼資料 OrganizationName"
@@ -8434,6 +8450,14 @@
   "krb5.s2kparams|description": {
     "en": "8377aa5576df5515",
     "text": "PA-ETYPE-INFO2 是否攜帶 s2kparams。Windows Server 會省略它，而本服務曾傳送它，這是擷取到的真實 DC 交換中發現的唯一差異；因此預設為 omit，並保留 send，以便演練會讀取它的用戶端。"
+  },
+  "krb5.s2kIterations|label": {
+    "en": "c235b9e8d2a58a66",
+    "text": "個人新 AES-SHA2 金鑰的 PBKDF2 迭代次數"
+  },
+  "krb5.s2kIterations|description": {
+    "en": "4b9796f43f4eb54c",
+    "text": "衍生個人新 Kerberos 金鑰所用的 PBKDF2 迭代次數，適用於 RFC 8009 的加密類型（aes128-cts-hmac-sha256-128 與 aes256-cts-hmac-sha384-192）。0 表示 RFC 8009 本身的 32768，即開發模式的預設值；產品模式預設 210000。無論 krb5.s2kparams 如何設定，KDC 都會在 PA-ETYPE-INFO2 的 s2kparams 中公布非預設的次數，讓用戶端衍生出相同的金鑰。已儲存的金鑰保留其產生時的次數，並在下次於此處設定或驗證該人密碼時以下一個版本重新衍生。RFC 3962 的加密類型保留 4096：保留它們所服務的用戶端無論 s2kparams 如何都使用該預設值。"
   },
   "ldap.port|label": {
     "en": "94902c0432b688e5",
