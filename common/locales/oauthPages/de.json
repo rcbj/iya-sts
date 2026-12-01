@@ -4,7 +4,7 @@
   "formPost.sub": "OAuth 2.0 Form Post Response Mode — die Autorisierungsantwort wird in einem Formular-POST übertragen statt in einer Weiterleitung, sodass sie nie in einer URL, im Browserverlauf oder in einem <code>Referer</code>-Header erscheint (RFC 9700 Abschnitt 4.3).",
   "formPost.continue": "Weiter zum Client",
   "formPost.postingTo": "Senden an: <code>{uri}</code>",
-  "formPost.scriptNote": "Das Formular sendet sich selbst über <code>/oauth2/autopost.js</code>. Es ist eine eigene Ressource, weil dieser Dienst bei jeder Antwort <code>script-src 'none'</code> setzt und diese Seite das auf <code>'self'</code> lockert; ohne Skript IST die Schaltfläche der Mechanismus.",
+  "formPost.scriptNote": "Das Formular sendet sich selbst über <code>/oauth2/autopost.js</code>. Es ist eine eigene Ressource, weil dieser Dienst bei jeder Antwort <code>script-src 'none'</code> setzt und diese Seite nur dieses eine Skript zulässt, über seinen Hash und eine für jede Antwort neue Nonce; ohne Skript IST die Schaltfläche der Mechanismus.",
   "logout.confirmTitle": "Abmelden?",
   "logout.askAppWho": "Die Anwendung <code>{app}</code> hat darum gebeten, Sie von <strong>{who}</strong> abzumelden. Dadurch endet Ihre Sitzung hier, und jede Anwendung, die darüber angemeldet wurde, wird benachrichtigt.",
   "logout.askApp": "Die Anwendung <code>{app}</code> hat darum gebeten, Sie abzumelden. Dadurch endet Ihre Sitzung hier, und jede Anwendung, die darüber angemeldet wurde, wird benachrichtigt.",

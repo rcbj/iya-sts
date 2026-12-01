@@ -4,7 +4,7 @@
   "formPost.sub": "OAuth 2.0 Form Post Response Mode — 授權回應透過表單 POST 而非重新導向傳遞，因此它永遠不會出現在 URL、瀏覽器記錄或 <code>Referer</code> 標頭中（RFC 9700 第 4.3 節）。",
   "formPost.continue": "繼續前往用戶端",
   "formPost.postingTo": "提交至：<code>{uri}</code>",
-  "formPost.scriptNote": "表單由 <code>/oauth2/autopost.js</code> 自動提交。它是一個獨立的資源，因為本服務對每個回應都設定 <code>script-src 'none'</code>，而本頁將其放寬為 <code>'self'</code>；指令碼關閉時，按鈕就是提交方式。",
+  "formPost.scriptNote": "表單由 <code>/oauth2/autopost.js</code> 自動提交。它是一個獨立的資源，因為本服務對每個回應都設定 <code>script-src 'none'</code>，而本頁只以其雜湊值和每次回應新產生的 nonce 允許這一個指令碼；指令碼關閉時，按鈕就是提交方式。",
   "logout.confirmTitle": "登出？",
   "logout.askAppWho": "應用程式 <code>{app}</code> 要求將 <strong>{who}</strong> 登出。這會結束您在此處的工作階段，並通知透過它登入的每個應用程式。",
   "logout.askApp": "應用程式 <code>{app}</code> 要求將您登出。這會結束您在此處的工作階段，並通知透過它登入的每個應用程式。",

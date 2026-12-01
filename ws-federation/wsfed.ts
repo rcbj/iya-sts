@@ -899,11 +899,7 @@ class WsFederation {
                       : t.html('handoff.wsfed.wctxNone')) +
       '</div><div>' +
       t.html('handoff.common.autopost', { script: '/wsfed/autopost.js' }) +
-      '</div></div>' +
-      // By its hash and this response's nonce (ASVS 5.0.0 3.4.3, #2402).
-      ScriptIntegrity.tag('/wsfed/autopost.js',
-                          ScriptIntegrity.of(AUTOPOST_SCRIPT),
-                          ScriptIntegrity.nonce());
+      '</div></div>';
     log.debug("Leaving WsFederation.signInResponsePage().");
     return inner;
   }
@@ -913,13 +909,17 @@ class WsFederation {
     log.debug("Entering WsFederation.sendSignInResponse().");
     // The same shape of exception the WebAuthn page takes, and no wider: a
     // named resource, not 'unsafe-inline'.
-    // The script the page names, by its hash and nonce, read off the tag
-    // (ASVS 5.0.0 3.4.3, #2402).
+    // ITS ONE SCRIPT BY ITS HASH AND THIS RESPONSE'S NONCE (ASVS 5.0.0
+    // 3.4.3, #2402), drawn here after the page's body and the policy built
+    // from what was drawn, never from the page, which carries `wctx`.
+    const scripts = ScriptIntegrity.scripts();
+    const tag = scripts.tag('/wsfed/autopost.js',
+                            ScriptIntegrity.of(AUTOPOST_SCRIPT));
     res.set('Content-Security-Policy',
-            app.contentSecurityPolicy({
-              'script-src': ScriptIntegrity.sources(inner) }));
+            app.contentSecurityPolicy({ 'script-src': scripts.sources() }));
     res.status(200).type('text/html').set('Cache-Control', 'no-store')
-       .send(this.page(t.text('handoff.wsfed.signingIn.title'), inner, t));
+       .send(this.page(t.text('handoff.wsfed.signingIn.title'), inner + tag,
+                       t));
     log.debug("Leaving WsFederation.sendSignInResponse().");
   }
 

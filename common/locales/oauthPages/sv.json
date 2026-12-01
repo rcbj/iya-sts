@@ -4,7 +4,7 @@
   "formPost.sub": "OAuth 2.0 Form Post Response Mode — auktoriseringssvaret skickas i ett formulär med POST i stället för i en omdirigering, så det syns aldrig i en URL, i webbläsarens historik eller i ett <code>Referer</code>-huvud (RFC 9700 avsnitt 4.3).",
   "formPost.continue": "Fortsätt till klienten",
   "formPost.postingTo": "skickas till: <code>{uri}</code>",
-  "formPost.scriptNote": "Formuläret skickar sig självt från <code>/oauth2/autopost.js</code>. Det är en separat resurs eftersom den här tjänsten sätter <code>script-src 'none'</code> på varje svar och den här sidan lättar på det till <code>'self'</code>; med skript avstängda ÄR knappen mekanismen.",
+  "formPost.scriptNote": "Formuläret skickar sig självt från <code>/oauth2/autopost.js</code>. Det är en separat resurs eftersom den här tjänsten sätter <code>script-src 'none'</code> på varje svar och den här sidan släpper bara igenom just det skriptet, genom dess hash och en ny nonce för varje svar; med skript avstängda ÄR knappen mekanismen.",
   "logout.confirmTitle": "Logga ut?",
   "logout.askAppWho": "Programmet <code>{app}</code> bad om att logga ut <strong>{who}</strong>. Det avslutar din session här, och varje program som du loggat in i genom den meddelas.",
   "logout.askApp": "Programmet <code>{app}</code> bad om att logga ut dig. Det avslutar din session här, och varje program som du loggat in i genom den meddelas.",

@@ -2581,11 +2581,7 @@ class Saml2Sso {
         : t.html('handoff.saml2.relayStateNone')) + '</div><div>' +
       t.html('handoff.common.autopost',
              { script: BASE_PATH + '/autopost.js' }) +
-      '</div></div>' +
-      // By its hash and this response's nonce (ASVS 5.0.0 3.4.3, #2402).
-      ScriptIntegrity.tag(BASE_PATH + '/autopost.js',
-                          ScriptIntegrity.of(AUTOPOST_SCRIPT),
-                          ScriptIntegrity.nonce());
+      '</div></div>';
     log.debug("Leaving Saml2Sso.postBindingPage().");
     return inner;
   }
@@ -2594,9 +2590,15 @@ class Saml2Sso {
     const { app } = this.deps;
     const { log } = this.deps.helpers;
     log.debug("Entering Saml2Sso.sendPostBinding().");
+    // ITS ONE SCRIPT BY ITS HASH AND THIS RESPONSE'S NONCE (ASVS 5.0.0
+    // 3.4.3, #2402), drawn here after the body and the policy built from
+    // what was drawn, never from the page, which carries the RelayState.
+    const scripts = ScriptIntegrity.scripts();
+    const tag = scripts.tag(BASE_PATH + '/autopost.js',
+                            ScriptIntegrity.of(AUTOPOST_SCRIPT));
+    inner = inner + tag;
     res.set('Content-Security-Policy',
-            app.contentSecurityPolicy({
-              'script-src': ScriptIntegrity.sources(inner) }));
+            app.contentSecurityPolicy({ 'script-src': scripts.sources() }));
     res.status(200)
        .type('text/html')
        .set('Cache-Control', 'no-store')

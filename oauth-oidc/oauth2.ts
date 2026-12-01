@@ -10404,6 +10404,10 @@ class OAuth2Server {
       String(held.clientId || (req.query || {}).client_id || ''),
       String((req.query || {}).ui_locales || ''),
       String((session && session.user && session.user.username) || ''));
+    // ITS ONE SCRIPT BY ITS HASH AND THIS RESPONSE'S NONCE (ASVS 5.0.0
+    // 3.4.3, #2402): the policy is built from what this set drew, never
+    // from the page, which carries the client's state and redirect_uri.
+    const scripts = ScriptIntegrity.scripts();
     const html = '<!doctype html><html' + PageLocale.htmlAttributes(t) +
       '><head><meta ' +
       'charset="utf-8"><title>' +
@@ -10427,10 +10431,8 @@ class OAuth2Server {
       rows +
       '<div>' + t.html('oauthPages.formPost.scriptNote') +
       '</div></div>' +
-      // By its hash and this response's nonce (ASVS 5.0.0 3.4.3, #2402).
-      ScriptIntegrity.tag('/oauth2/autopost.js',
-                          ScriptIntegrity.of(AUTOPOST_SCRIPT),
-                          ScriptIntegrity.nonce()) + '</body></html>';
+      scripts.tag('/oauth2/autopost.js',
+                  ScriptIntegrity.of(AUTOPOST_SCRIPT)) + '</body></html>';
     // ASVS 3.7.3: form_post auto-submits because the response mode
     // says so. The error page is the one that waits for a click.
     // The same shape of exception the WebAuthn and WS-Federation pages take,
@@ -10438,7 +10440,7 @@ class OAuth2Server {
     // builder, so the framing clauses survive any future edit to this line.
     res.set('Content-Security-Policy',
             app.contentSecurityPolicy({
-              'script-src': ScriptIntegrity.sources(html) }));
+              'script-src': scripts.sources() }));
     // The response is IN this page, so it must not be stored anywhere — which
     // is the whole reason the caller asked for form_post.
     res.status(200).type('text/html').set('Cache-Control', 'no-store')

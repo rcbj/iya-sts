@@ -831,9 +831,15 @@ shape of exception — never `'unsafe-inline'`, the policy set ONLY through
 **EACH SCRIPT IS NAMED BY ITS HASH AND THE RESPONSE'S NONCE, NEVER BY `'self'`
 (ASVS 5.0.0 3.4.3, #2402, 2026-12-01).** Every `<script>` tag carries
 `integrity="sha384-…"` of the exact bytes its route serves and a nonce fresh
-per response, and the policy's `script-src` is that nonce and those hashes,
-read back off the document (`common/script_integrity.ts`, whose header argues
-why the nonce and not `'self'` is the fallback, and why no `'strict-dynamic'`).
+per response, and the policy's `script-src` is that nonce and those hashes
+(`common/script_integrity.ts`, whose header argues why the nonce and not
+`'self'` is the fallback, and why no `'strict-dynamic'`). **The policy is built
+from what the code DREW, never read off the page**: a tag is drawn through a
+`ScriptSet` (`ScriptIntegrity.scripts()`), whose `sources()` is the
+directive, and a shell is matched to its set by the exact document it drew.
+These pages carry a caller's values (a RelayState, a `state`, a `wctx`), and
+a policy parsed from the output would let one escaping slip authorise
+injected markup that carries a nonce or a hash of its own.
 **A new script owes its registration**: the route that serves it calls
 `ScriptIntegrity.register(path, loader)` with the bytes it sends, or its tag
 carries a nonce only and `STS-CORE-0185` is logged. A script a runtime inserts
@@ -877,7 +883,7 @@ human-facing page outside `/admin` and `/portal` into one, surface by surface**
   iframe, front-channel fan-out, the RFC 4559 exchange — stay as they are,
   and so do their rows in the second table.
 
-| Surface | Script (and what its policy adds, each `'self'`) | Argued in |
+| Surface | Script, admitted by its hash and the response's nonce (and the other directives its policy adds) | Argued in |
 |---|---|---|
 | `/admin`, `/admin/*` — the console (#446) | `/admin/console.js`; `connect-src 'self'` | `admin-ui/CLAUDE.md`, `mgmt-api/CLAUDE.md` |
 | `/portal`, `/portal/*` — the portal (#568) | `/portal/portal.js`; `connect-src 'self'`, `img-src 'self' data:` | `portal/CLAUDE.md`, `account-api/CLAUDE.md` |

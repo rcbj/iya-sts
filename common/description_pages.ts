@@ -74,6 +74,9 @@ type Json = any;
 
 const log = helpers.log;
 
+// The families whose description.js bytes are registered, each once.
+const registeredScripts = new Set<string>();
+
 // The script's name under each family's path.
 const SCRIPT_NAME = 'description.js';
 // Its file on disk, beside this module — never `description_pages.js`,
@@ -106,6 +109,27 @@ class DescriptionPages {
    */
   static scriptPath(base: string): string {
     return String(base) + '/' + SCRIPT_NAME;
+  }
+
+  /**
+   * Registers a family's `description.js` bytes for the integrity value the
+   * shell's tag carries (ASVS 5.0.0 3.4.3, #2402), once per family: the same
+   * bundle every family's route serves. Seven families each register their
+   * own route for it, so the first page drawn for a family is where its path
+   * is first known here.
+   *
+   * @param base - the family's path (`/saml2`)
+   */
+  static registerScript(base: string): void {
+    log.debug("Entering DescriptionPages.registerScript(). " + base);
+    const scriptPath = DescriptionPages.scriptPath(base);
+    if (!registeredScripts.has(scriptPath)) {
+      registeredScripts.add(scriptPath);
+      ScriptIntegrity.register(scriptPath, function () {
+        return DescriptionPages.bundle().raw;
+      });
+    }
+    log.debug("Leaving DescriptionPages.registerScript().");
   }
 
   /**
@@ -163,12 +187,7 @@ class DescriptionPages {
     const authnAt = DescriptionPages.authnElsewhere(req);
     // THE NOTICE IN THE REQUEST'S LANGUAGE (#2220), from `browser`.
     const said = ShellDocument.translator();
-    // ITS BYTES, FOR THE INTEGRITY VALUE THE SHELL'S TAG CARRIES (ASVS 5.0.0
-    // 3.4.3, #2402): the same file this family's description.js serves.
-    ScriptIntegrity.register(DescriptionPages.scriptPath(spec.base),
-      function () {
-        return DescriptionPages.bundle().raw;
-      });
+    DescriptionPages.registerScript(spec.base);
     const html = ShellDocument.document({
       title: spec.title,
       attributes: ([['data-sts-prefix', realms.currentPrefix()],

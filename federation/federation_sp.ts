@@ -7933,13 +7933,13 @@ class FederationSp {
     const { log, xmlEscape } = this.deps;
     log.debug("Entering FederationSp.fragmentPage(). id=" + record.fedId);
     // ITS ONE SCRIPT BY ITS HASH AND THIS RESPONSE'S NONCE, never 'self'
-    // (ASVS 5.0.0 3.4.3, #2402); the policy is read off the tag drawn.
-    const tag = ScriptIntegrity.tag(federation.PATHS.fragmentScript,
-      ScriptIntegrity.of(FRAGMENT_SCRIPT), ScriptIntegrity.nonce());
+    // (ASVS 5.0.0 3.4.3, #2402); the policy is the set's, as drawn.
+    const scripts = ScriptIntegrity.scripts();
+    const tag = scripts.tag(federation.PATHS.fragmentScript,
+                            ScriptIntegrity.of(FRAGMENT_SCRIPT));
     res.status(200).type('html').set('Cache-Control', 'no-store')
        .set('Content-Security-Policy',
-            app.contentSecurityPolicy({
-              'script-src': ScriptIntegrity.sources(tag) }))
+            app.contentSecurityPolicy({ 'script-src': scripts.sources() }))
        .send(this.page('Signing in',
          '<h1>Signing in</h1><p class="note">The answer from ' +
          xmlEscape(String(record.fedName || record.fedId)) + ' is in this ' +

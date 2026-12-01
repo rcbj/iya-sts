@@ -1,3 +1,4 @@
+// @ts-check
 // SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
 // SPDX-License-Identifier: BUSL-1.1
 
@@ -24,9 +25,21 @@
 //     it by that hash;
 //   * `nonce="<128 random bits>"` — fresh per response;
 //
-// and the policy's `script-src` is the nonce and the hashes, read back off the
-// document itself (`sources()`), so a page and its policy cannot name
-// different scripts. Neither `'self'` nor `'strict-dynamic'` is in it.
+// and the policy's `script-src` is that nonce and those hashes. Neither
+// `'self'` nor `'strict-dynamic'` is in it.
+//
+// **THE POLICY IS BUILT FROM WHAT THE CODE DREW, NEVER FROM THE OUTPUT.** A
+// page's script tags are drawn through a `ScriptSet` (`scripts()`), which
+// holds the response's nonce and records each integrity value it draws; the
+// policy is `ScriptSet.sources()`. The first version parsed the finished
+// document for `<script nonce integrity>` instead, and those documents carry
+// a caller's values (a RelayState, a `state`, a `wctx`, a `redirect_uri`):
+// one escaping slip anywhere would have let injected markup carrying a
+// nonce or a hash of its own authorise itself, and CSP would no longer be
+// the backstop for that slip. A shell drawn as a string and sent later
+// (`shell_document.ts`) is matched to its `ScriptSet` by the exact document
+// (`bind()`, `boundTo()`), a bounded record the drawing made; a document no
+// drawing bound admits no script at all (`'none'`).
 //
 // **WHY BOTH, AND WHY NOT `'self'` AS THE FALLBACK.** A hash source admits an
 // EXTERNAL script only in CSP Level 3 browsers that match it against the
@@ -69,10 +82,97 @@ const bufferHashes = new WeakMap<Buffer, string>();
 const reported = new Set<string>();
 
 const NONCE_BITS = 128;
-const TAG = /<script\b[^>]*>/gi;
-const ATTRIBUTE = function (name: string): RegExp {
-  return new RegExp('\\s' + name + '="([^"]*)"', 'i');
-};
+// The only shape an integrity value this module computed can have; anything
+// else handed to `ScriptSet.tag()` is neither drawn nor admitted.
+const INTEGRITY = /^sha384-[A-Za-z0-9+/]+={0,2}$/;
+// Documents drawn and bound to their scripts, oldest first, until they are
+// sent: bounded, so a document drawn and never sent costs nothing for long.
+const BOUND_LIMIT = 512;
+
+/**
+ * The scripts one response draws: its nonce, and the integrity value of
+ * every tag drawn through it. `sources()` is the `script-src` for exactly
+ * those.
+ */
+class ScriptSet {
+  readonly nonce: string;
+  private readonly hashes: string[] = [];
+  private drawn = 0;
+
+  constructor(nonce: string) {
+    this.nonce = nonce;
+  }
+
+  /**
+   * Draws a script tag carrying its integrity value and this response's
+   * nonce, `<script src="…"[ defer] integrity="…" nonce="…"></script>`, and
+   * records the integrity value for the policy.
+   *
+   * @param src - the root-relative path, already escaped where it must be
+   * @param integrity - `of()`'s or `forPath()`'s answer; '' draws none
+   * @param defer - whether the tag is deferred
+   * @returns the tag
+   */
+  tag(src: string, integrity: string, defer?: boolean): string {
+    log.debug("Entering ScriptSet.tag(). " + src);
+    const usable = INTEGRITY.test(String(integrity || ''));
+    if (usable && this.hashes.indexOf(integrity) < 0) {
+      this.hashes.push(integrity);
+    }
+    this.drawn += 1;
+    const out = '<script src="' + src + '"' + (defer ? ' defer' : '') +
+      (usable ? ' integrity="' + integrity + '"' : '') +
+      ' nonce="' + this.nonce + '"></script>';
+    log.debug("Leaving ScriptSet.tag().");
+    return out;
+  }
+
+  /**
+   * Returns the `script-src` value for the tags drawn through this set: the
+   * nonce and each integrity value once, in the order drawn; `'none'` where
+   * nothing was drawn.
+   *
+   * @returns the directive's value
+   */
+  sources(): string {
+    log.debug("Entering ScriptSet.sources().");
+    if (!this.drawn) {
+      log.debug("Leaving ScriptSet.sources(). None drawn.");
+      return "'none'";
+    }
+    const out = ["'nonce-" + this.nonce + "'"].concat(
+      this.hashes.map(function (one) {
+        return "'" + one + "'";
+      })).join(' ');
+    log.debug("Leaving ScriptSet.sources(). " + this.hashes.length +
+              " hash(es).");
+    return out;
+  }
+
+  /**
+   * Records that `html` is the document these scripts were drawn into, for a
+   * sender that is handed the document alone (`ScriptIntegrity.boundTo()`).
+   *
+   * @param html - the finished document
+   * @returns the document, unchanged
+   */
+  bind(html: string): string {
+    log.debug("Entering ScriptSet.bind().");
+    bound.delete(html);
+    bound.set(html, this);
+    while (bound.size > BOUND_LIMIT) {
+      const oldest = bound.keys().next().value;
+      if (oldest === undefined) {
+        break;
+      }
+      bound.delete(oldest);
+    }
+    log.debug("Leaving ScriptSet.bind().");
+    return html;
+  }
+}
+
+const bound = new Map<string, ScriptSet>();
 
 class ScriptIntegrity {
   /**
@@ -152,71 +252,33 @@ class ScriptIntegrity {
   }
 
   /**
-   * Returns a fresh nonce for one response: 128 random bits, base64url.
+   * Starts the scripts of one response, with a fresh nonce: 128 random bits,
+   * base64url.
    *
-   * @returns the nonce
+   * @returns the response's script set
    */
-  static nonce(): string {
-    log.debug("Entering ScriptIntegrity.nonce().");
-    const out = stsCrypto.randomToken(NONCE_BITS);
-    log.debug("Leaving ScriptIntegrity.nonce().");
+  static scripts(): ScriptSet {
+    log.debug("Entering ScriptIntegrity.scripts().");
+    const out = new ScriptSet(stsCrypto.randomToken(NONCE_BITS));
+    log.debug("Leaving ScriptIntegrity.scripts().");
     return out;
   }
 
   /**
-   * Draws a script tag carrying its integrity value and the response's
-   * nonce: `<script src="…"[ defer] integrity="…" nonce="…"></script>`.
+   * Returns the `script-src` for a document a `ScriptSet` was bound to, or
+   * `'none'` for one no drawing bound: the policy then admits nothing,
+   * rather than anything read off the document.
    *
-   * @param src - the root-relative path, already escaped where it must be
-   * @param integrity - `of()`'s or `forPath()`'s answer; '' draws none
-   * @param nonce - the response's nonce
-   * @param defer - whether the tag is deferred
-   * @returns the tag
-   */
-  static tag(src: string, integrity: string, nonce: string,
-             defer?: boolean): string {
-    log.debug("Entering ScriptIntegrity.tag(). " + src);
-    const out = '<script src="' + src + '"' + (defer ? ' defer' : '') +
-      (integrity ? ' integrity="' + integrity + '"' : '') +
-      ' nonce="' + nonce + '"></script>';
-    log.debug("Leaving ScriptIntegrity.tag().");
-    return out;
-  }
-
-  /**
-   * Returns the `script-src` value a document's script tags need: the
-   * nonce they carry and each integrity value, in document order, each once;
-   * `'none'` for a document with no script.
-   *
-   * @param html - the document, as it will be sent
+   * @param html - the document, exactly as it was bound
    * @returns the directive's value
    */
-  static sources(html: string): string {
-    log.debug("Entering ScriptIntegrity.sources().");
-    const nonces: string[] = [];
-    const hashes: string[] = [];
-    (String(html || '').match(TAG) || []).forEach(function (tag: string) {
-      const nonce = ATTRIBUTE('nonce').exec(tag);
-      const integrity = ATTRIBUTE('integrity').exec(tag);
-      if (nonce && nonce[1] && nonces.indexOf(nonce[1]) < 0) {
-        nonces.push(nonce[1]);
-      }
-      if (integrity && integrity[1]) {
-        integrity[1].split(/\s+/).filter(Boolean).forEach(function (one) {
-          if (hashes.indexOf(one) < 0) {
-            hashes.push(one);
-          }
-        });
-      }
-    });
-    const out = nonces.map(function (one) {
-      return "'nonce-" + one + "'";
-    }).concat(hashes.map(function (one) {
-      return "'" + one + "'";
-    })).join(' ');
-    log.debug("Leaving ScriptIntegrity.sources(). " + nonces.length +
-              " nonce(s), " + hashes.length + " hash(es).");
-    return out || "'none'";
+  static boundTo(html: string): string {
+    log.debug("Entering ScriptIntegrity.boundTo().");
+    const set = bound.get(String(html));
+    const out = set ? set.sources() : "'none'";
+    log.debug("Leaving ScriptIntegrity.boundTo(). " +
+              (set ? 'Bound.' : 'Not bound.'));
+    return out;
   }
 
   /**
@@ -227,6 +289,7 @@ class ScriptIntegrity {
     loaders.clear();
     textHashes.clear();
     reported.clear();
+    bound.clear();
     log.debug("Leaving ScriptIntegrity.reset().");
   }
 }

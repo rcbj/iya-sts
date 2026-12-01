@@ -490,9 +490,10 @@ class ShellDocument {
       return ' ' + one[0] + '="' + esc(one[1]) + '"';
     }).join('');
     // EACH SCRIPT TAG CARRIES ITS INTEGRITY AND THIS RESPONSE'S NONCE
-    // (ASVS 5.0.0 3.4.3, #2402): `policy()` reads both back off the
-    // document, so the page and its `script-src` name the same scripts.
-    const nonce = ScriptIntegrity.nonce();
+    // (ASVS 5.0.0 3.4.3, #2402), drawn through one `ScriptSet`, which is
+    // bound to the finished document: `policy()` asks it for the sources it
+    // drew, and never reads them off the document.
+    const scripts = ScriptIntegrity.scripts();
     const html = '<!DOCTYPE html>\n<html lang="' + esc(spec.lang || 'en') +
       '"' + (spec.dir ? ' dir="' + esc(spec.dir) + '"' : '') + attributes +
       '><head><meta charset="utf-8"><meta name="viewport" content="' +
@@ -500,11 +501,12 @@ class ShellDocument {
       '</title>' + stylesheets.map(function (href) {
         return '<link rel="stylesheet" href="' + esc(href) + '">';
       }).join('') +
-      (checked ? ScriptIntegrity.tag(esc(CHECK_PATH),
-                   ScriptIntegrity.forPath(CHECK_PATH), nonce, true)
+      (checked ? scripts.tag(esc(CHECK_PATH),
+                             ScriptIntegrity.forPath(CHECK_PATH), true)
                : '') +
-      (refused ? '' : ScriptIntegrity.tag(esc(spec.script),
-                        ScriptIntegrity.forPath(spec.script), nonce, true)) +
+      (refused ? '' : scripts.tag(esc(spec.script),
+                                  ScriptIntegrity.forPath(spec.script),
+                                  true)) +
       '</head><body>' + spec.open +
       (checked ? ShellDocument.unsupportedNotice(t, spec) : '') +
       (refused ? spec.refusal
@@ -513,6 +515,7 @@ class ShellDocument {
                  (checked ? ShellDocument.supportLink(t) : '') +
                  '</noscript>' + spec.loading) +
       spec.close + footer + '</body></html>\n';
+    scripts.bind(html);
     log.debug("Leaving ShellDocument.document(). " + html.length +
               " characters.");
     return html;
@@ -569,12 +572,14 @@ class ShellDocument {
   /**
    * The Content-Security-Policy a shell is sent with, through
    * `app.contentSecurityPolicy()`. Its `script-src` is the nonce and the
-   * integrity values the document's script tags carry
-   * (`ScriptIntegrity.sources()`), never `'self'` (ASVS 5.0.0 3.4.3).
+   * integrity values `document()` drew into this document, as it recorded
+   * them (`ScriptIntegrity.boundTo()`), never read off the document and
+   * never `'self'` (ASVS 5.0.0 3.4.3); a document `document()` did not draw
+   * runs no script.
    *
    * @param app - the express app, for its policy builder
    * @param options - the other listeners' origins and extra directives
-   * @param html - the document the policy is sent with
+   * @param html - the document `document()` drew, as it is sent
    * @returns the header value
    */
   static policy(app: Json, options: ServeOptions | undefined,
@@ -582,7 +587,7 @@ class ShellDocument {
     log.debug("Entering ShellDocument.policy().");
     const asked = options || {};
     const directives = Object.assign({
-      'script-src': ScriptIntegrity.sources(html),
+      'script-src': ScriptIntegrity.boundTo(html),
       'connect-src': ["'self'"].concat(asked.connect || []).join(' '),
       // NO 'unsafe-inline' (2026-11-10, Qualys QID 150207): the console's and
       // the portal's inline styles are rules in their stylesheets now, so a

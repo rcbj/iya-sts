@@ -198,7 +198,7 @@ function childMain() {
     // The script-src is read off the document the policy is sent with.
     const ScriptIntegrity = require(ROOT_DIR + '/common/script_integrity');
     const drawnShell = admin.shellDocument({ ok: true }, {});
-    const drawnSources = ScriptIntegrity.sources(drawnShell);
+    const drawnSources = ScriptIntegrity.boundTo(drawnShell);
     const consoleBefore = app.contentSecurityPolicy({
       'script-src': drawnSources,
       'connect-src': "'self' https://as.example",

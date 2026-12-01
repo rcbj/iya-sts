@@ -4,7 +4,7 @@
   "formPost.sub": "OAuth 2.0 Form Post Response Mode — ang authorization response ay ipinapadala sa isang form POST sa halip na sa isang redirect, kaya hindi ito kailanman lumalabas sa isang URL, sa history ng browser, o sa isang <code>Referer</code> header (RFC 9700 seksyon 4.3).",
   "formPost.continue": "Magpatuloy sa client",
   "formPost.postingTo": "ipinapadala sa: <code>{uri}</code>",
-  "formPost.scriptNote": "Kusang isinusumite ang form mula sa <code>/oauth2/autopost.js</code>. Hiwalay itong resource dahil nagtatakda ang serbisyong ito ng <code>script-src 'none'</code> sa bawat response at niluluwagan ito ng page na ito sa <code>'self'</code>; kapag naka-off ang scripting, ang button na mismo ang paraan.",
+  "formPost.scriptNote": "Kusang isinusumite ang form mula sa <code>/oauth2/autopost.js</code>. Hiwalay itong resource dahil nagtatakda ang serbisyong ito ng <code>script-src 'none'</code> sa bawat response at ang script na ito lang ang pinapayagan ng page na ito, ayon sa hash nito at sa bagong nonce sa bawat tugon; kapag naka-off ang scripting, ang button na mismo ang paraan.",
   "logout.confirmTitle": "Mag-sign out?",
   "logout.askAppWho": "Hiniling ng application na <code>{app}</code> na i-sign out ka bilang <strong>{who}</strong>. Tatapusin nito ang iyong session dito, at sasabihan ang bawat application na naka-sign in sa pamamagitan nito.",
   "logout.askApp": "Hiniling ng application na <code>{app}</code> na i-sign out ka. Tatapusin nito ang iyong session dito, at sasabihan ang bawat application na naka-sign in sa pamamagitan nito.",

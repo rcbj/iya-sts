@@ -15,3 +15,12 @@ description pages, the four automatic form-post pages and the
 fragment-encoded federation response page. `frame-ancestors` and `base-uri`
 are kept as before. Nothing needs configuring; a browser that does not check
 hash sources on external scripts still loads them by the nonce.
+
+**A page and its scripts must now come from the same build.** During a
+rolling upgrade, or with cells on different images, a load balancer that
+does not keep a browser on one node can serve a page from one build and its
+script from another, and the browser refuses the script. A proxy or CDN that
+rewrites JavaScript breaks every scripted page the same way. Use session
+affinity or drain old nodes during an upgrade, and turn script rewriting off
+for this service; see
+[Browser requirements](browser-requirements.md#deployments-that-can-break-a-page-through-the-script-hashes).
