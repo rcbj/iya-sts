@@ -17,6 +17,7 @@ on MariaDB too. A store that ran `mariadb/upgrade-1.1.0.sql` before this
 change takes the comment by running the file again as the table owner. See
 [PostgreSQL schema](postgres-schema.md).
 
-The AWS environments now name the region's private DNS domain in
-`pki.revocationInternalHosts`, where the suite's callback task serves the
-revocation lists of the certificate authorities its jobs make.
+The AWS Terraform gained `revocation_internal_hosts`, which sets
+`pki.revocationInternalHosts` on every node. It lists nothing by default;
+the project's own test environments set it to the VPC's private DNS
+domain, where their test runner serves the revocation lists its tests make.

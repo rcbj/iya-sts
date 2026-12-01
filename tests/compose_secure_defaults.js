@@ -67,18 +67,39 @@ function run(t) {
   t.check(/STS_PKI_REVOCATION_INTERNAL_HOSTS=\$\{STS_PKI_REVOCATION_INTERNAL_HOSTS:-tests,xacml-pep,/
             .test(tests),
           '3: the test stack names its own CRL hosts for product mode');
-  // 4. AND THE AWS ENVIRONMENTS, which run product: every node lists the
-  // region's private DNS domain, the callback task serves its jobs' CRLs at
-  // its private name, and the CRL host reads that name first.
+  // 4. AND THE AWS ENVIRONMENTS, which run product: a node lists no
+  // internal revocation host unless its environment says so, only the test
+  // environments name the VPC's private DNS domain, the callback task serves
+  // its jobs' CRLs at its private name, and the CRL host reads that first.
   const ecs = read('deploy/aws/environment/ecs.tf');
   const locals = read('deploy/aws/environment/locals.tf');
+  const variables = read('deploy/aws/environment/variables.tf');
+  const envDir = 'deploy/aws/environment/envs';
+  const naming = require('fs').readdirSync(path.join(ROOT, envDir))
+    .filter(function (name) {
+      return /\.tfvars$/.test(name) &&
+        /^revocation_internal_hosts\s*=/m.test(read(envDir + '/' + name));
+    }).sort();
+  const hostsVariable = (/variable "revocation_internal_hosts" \{[\s\S]*?\n\}\n/
+    .exec(variables) || [''])[0];
+  t.check(/^\s*default\s+= ""$/m.test(hostsVariable),
+          '4: revocation_internal_hosts lists nothing by default',
+          hostsVariable.slice(-60));
+  t.check(naming.join() === 'ci.tfvars,testidp.tfvars,testidpna.tfvars' &&
+          naming.every(function (name) {
+            return /^revocation_internal_hosts\s*=\s*"vpc"$/m
+              .test(read(envDir + '/' + name));
+          }),
+          '4: only the test environments name the VPC domain',
+          naming.join());
   const task = read('deploy/aws/runner/run-in-task.sh');
   const crlHost = read('tests/protocol/test_crl_host.js');
   t.check(/^\s+STS_PKI_REVOCATION_INTERNAL_HOSTS = local\.revocation_internal_hosts$/m
             .test(ecs) &&
           /\.\$\{local\.region\}\.compute\.internal/.test(locals) &&
           /"\.ec2\.internal"/.test(locals),
-          '4: every AWS node lists the region\'s private DNS domain');
+          '4: the environment passes the list to every node, and "vpc" is ' +
+          'the region\'s private DNS domain');
   t.check(/^export TEST_CRL_HOST="\$\{TASK_NAME:-\$\{GNAP_PUSH_HOST\}\}"$/m
             .test(task) && /PrivateDNSName/.test(task),
           '4: the callback task serves the jobs\' CRLs at its private name');
