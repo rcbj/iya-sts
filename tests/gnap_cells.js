@@ -157,6 +157,7 @@ async function assertionHints(t, gnapCells, routing) {
   log.debug("Entering assertionHints().");
   const helpers = require('../common/helpers');
   const gnapSubject = require('../gnap/gnap_subject');
+  const errorCodes = require('../common/error_codes');
   const STS = helpers.STS;
   const hintOf = function (assertion) {
     log.debug("Entering hintOf().");
@@ -296,6 +297,57 @@ async function assertionHints(t, gnapCells, routing) {
             verified === N + 1,
             '3b. while a resolution without the memo verifies afresh: the ' +
             'memo is the request\'s, never shared');
+
+    // The same through the engine: the hint at placement, then
+    // `createGrant()`'s own resolution, which must hand the request's memo
+    // to `resolveUser()`. Only what stands between the two is stubbed — the
+    // caller's identity and the rights' policy — so the count is the
+    // engine's.
+    verified = 0;
+    const engineAssertions = [];
+    for (let i = 0; i < N; i++) {
+      engineAssertions.push(saml(assertionXml('_g' + i, 'mallory')));
+    }
+    const instance = 'i'.repeat(24);
+    const engineReq = request({ json: { client: instance,
+      access_token: { access: ['x'] },
+      user: { assertions: engineAssertions } } });
+    t.equal(await gnapCells.placeGrantRequest(engineReq, response()), false,
+            '3b. (engine) the grant request is served here');
+    const { GnapGrants } = require('../gnap/gnap_grants');
+    const engine = new GnapGrants(Object.assign(GnapGrants.defaultDeps(), {
+      baseUrlOf: function () {
+        return 'https://as.example';
+      },
+      loadOauth2: function () {
+        return { issuerOf: function () {
+          return 'https://as.example';
+        } };
+      }
+    }));
+    engine.capabilityList = function () {
+      return null;
+    };
+    engine.identifyCaller = async function () {
+      return { ok: true, app: { identifier: 'cells-client', fields: {} },
+               created: false, instanceId: instance, classId: null,
+               display: { name: 'cells-client', declared: [] },
+               descriptor: { proof: { method: 'httpsig' }, value: null,
+                             identity: 'cells-key', format: 'reference' } };
+    };
+    engine.judgeRequested = async function (r, o, app, tokens) {
+      return { ok: true, tokens: tokens, narrowed: [],
+               requirement: { interaction: 'skippable', acr: [],
+                              always: [], byRight: {} } };
+    };
+    const made = await engine.createGrant(engineReq, null);
+    t.check(made && !made.ok &&
+            errorCodes.codeOf(made) === 'STS-GNAP-0071',
+            '3b. (engine) createGrant() refuses the unverifiable assertions',
+            JSON.stringify(made && (made.why || made.ok)));
+    t.equal(verified, N, '3b. (engine) N assertions cost exactly N ' +
+            'verifications through placement and createGrant(): the memo ' +
+            'is passed on');
     helpers.verifyOwnXml = verifyOwnXml;
 
     // And the placement itself: a signed assertion naming a person homed in
