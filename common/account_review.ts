@@ -790,18 +790,20 @@ class AccountReview {
         const a = (stored && stored.attributes) || {};
         const uuid = String(DomainMap.fieldOf('DirectoryEntry', 'entryUuid',
                                               a) || '');
-        const one = function (name: string): string {
-          return String(entryObserver.valuesIn(a, name)[0] || '');
-        };
+        // Each fact through the concept that declares it (#1579,
+        // tests/model_entry_reads.js), never the attribute by name.
         return { id: String(directory.usernameOfEntry(stored) || ''),
                  subject: uuid ? 'urn:uuid:' +
                    uuid.replace(/^urn:uuid:/i, '') : '',
                  created: AccountReview.fromGeneralizedTime(
-                   one('createTimestamp')),
+                   String(DomainMap.fieldOf('DirectoryEntry',
+                                            'createTimestamp', a) || '')),
                  mfa: AccountReview.fromGeneralizedTime(
-                   one('mfaLastAuthTime')),
-                 locked: !!one('pwdAccountLockedTime'),
-                 service: /^true$/i.test(one('stsServiceAccount')) };
+                   String(DomainMap.fieldOf('PersonRecord',
+                                            'mfaLastAuthTime', a) || '')),
+                 locked: !!DomainMap.fieldOf('Credential', 'lockedSince', a),
+                 service: DomainMap.fieldOf('ServiceAccount',
+                                            'serviceAccount', a) === true };
       },
       accept: function (row: Json): boolean {
         if (row.subject) {
