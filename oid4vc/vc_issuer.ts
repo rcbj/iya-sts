@@ -1425,8 +1425,10 @@ class VcIssuer {
     let by = '';
     for (let i = 0; i < candidates.length && !claims; i++) {
       try {
+        // THE KEY DECIDES THE FAMILY, never the token's own `alg` (RFC 8725
+        // section 3.1; #2402's follow-up): the header only picks within it.
         claims = stsCrypto.verifyJws(String(token), candidates[i].key,
-                                     { algorithms: [header.alg] });
+          { algorithms: stsCrypto.jwsAlgorithmsForKey(candidates[i].key) });
         by = candidates[i].label;
       } catch (e) {
         log.debug("Caught in VcIssuer.verifyKeyAttestation(): " +
