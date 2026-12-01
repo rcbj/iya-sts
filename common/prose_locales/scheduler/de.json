@@ -527,6 +527,14 @@
     "en": "e5cc243756f71f7e",
     "text": "Unterzieht jedes angepinnte Zertifikat und jeden Signierer-Truststore-Eintrag des Vertrauensbereichs den Prüfungen des paranoiden PKI-Modus, behält das Ergebnis, das /admin/pki/trust darstellt, und protokolliert und versendet per Mail, was sich geändert hat."
   },
+  "sched.jobs.pki.replaced-key-listing.title": {
+    "en": "50eee89588ef4db6",
+    "text": "CRL-Eintrag ersetzter Schlüsselpaare"
+  },
+  "sched.jobs.pki.replaced-key-listing.describe": {
+    "en": "9f554107fb7b0ba2",
+    "text": "Trägt die Signaturschlüsselpaare, die eine Rotation ersetzt hat und deren Eintrag damals fehlschlug, in die CRL ihrer Zertifizierungsstelle ein, sodass eine vertrauende Partei, die die CRL liest oder den OCSP-Responder fragt, erfährt, dass sie widerrufen sind, ohne dass die Person erneut handeln muss."
+  },
   "sched.jobs.post-login.activity-mail.title": {
     "en": "ae44cc986739ab6b",
     "text": "Mail zur Post-Login-Aktivität"

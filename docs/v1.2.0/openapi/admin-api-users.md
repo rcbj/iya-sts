@@ -4511,6 +4511,8 @@ Scope: `admin:write`.
 | `keyAlg` | one of `rsa-2048`, `rsa-3072`, `ec-p256`, `ec-p384` |  |  |
 | `label` | string |  |  |
 | `password` | string | yes |  |
+| `replaces` | list |  | The serials of this holder's valid certificates of the same kind that this one replaces (#2373). Each is revoked as superseded in the same act, after the new one is issued and under the holder's issuance lock, and stops counting toward the cap at once; one that is not a valid certificate of the holder's refuses the issue before anything is made (STS-PKI-0320). A certificate revoked on its own counts until it expires. |
+| `replaces[]` | string |  |  |
 | `user` | string | yes | The person, as /admin-api/users names them. |
 | `username` | string |  | Accepted for `user`. |
 
@@ -4674,6 +4676,8 @@ Scope: `admin:write`.
 | `keyAlg` | one of `rsa-2048`, `rsa-3072`, `ec-p256`, `ec-p384` |  |  |
 | `label` | string |  |  |
 | `password` | string | yes |  |
+| `replaces` | list |  | The serials of this holder's valid certificates of the same kind that this one replaces (#2373). Each is revoked as superseded in the same act, after the new one is issued and under the holder's issuance lock, and stops counting toward the cap at once; one that is not a valid certificate of the holder's refuses the issue before anything is made (STS-PKI-0320). A certificate revoked on its own counts until it expires. |
+| `replaces[]` | string |  |  |
 | `user` | string | yes | The person, as /admin-api/users names them. |
 | `username` | string |  | Accepted for `user`. |
 

@@ -1229,7 +1229,7 @@ Scope: `report:use`, `report:admin`.
 | `messages[].params.{key}.params` | map |  |  |
 | `messages[].params.{key}.params.{key}` | string, or number |  |  |
 
-**429**: too_many_jobs, or too_many_requests: this caller's budget of expensive acts (report.actsPerSubject in report.actWindowS) is spent. Retry-After says when to try again (#2167).
+**429**: too_many_jobs; quota_exceeded: this person's finished results, with their jobs queued and running, already reach report.artifactsPerPerson or report.artifactBytesPerPerson (#2321); or too_many_requests: this caller's budget of expensive acts (report.actsPerSubject in report.actWindowS) is spent. Retry-After says when to try again (#2167).
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -1731,7 +1731,7 @@ Scope: `report:use`, `report:admin`.
 | `messages[].params.{key}.params` | map |  |  |
 | `messages[].params.{key}.params.{key}` | string, or number |  |  |
 
-**429**: too_many_jobs, or too_many_requests: this caller's budget of expensive acts (report.actsPerSubject in report.actWindowS) is spent. Retry-After says when to try again (#2167).
+**429**: too_many_jobs; quota_exceeded: this person's finished results, with their jobs queued and running, already reach report.artifactsPerPerson or report.artifactBytesPerPerson (#2321); or too_many_requests: this caller's budget of expensive acts (report.actsPerSubject in report.actWindowS) is spent. Retry-After says when to try again (#2167).
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -2405,7 +2405,7 @@ As `text/csv`.
 | `messages[].params.{key}.params` | map |  |  |
 | `messages[].params.{key}.params.{key}` | string, or number |  |  |
 
-**429**: too_many_jobs, or too_many_requests: this caller's budget of expensive acts (report.actsPerSubject in report.actWindowS) is spent. Retry-After says when to try again (#2167).
+**429**: too_many_jobs; quota_exceeded: this person's finished results, with their jobs queued and running, already reach report.artifactsPerPerson or report.artifactBytesPerPerson (#2321); or too_many_requests: this caller's budget of expensive acts (report.actsPerSubject in report.actWindowS) is spent. Retry-After says when to try again (#2167).
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
