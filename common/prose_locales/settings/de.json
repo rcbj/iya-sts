@@ -1195,6 +1195,38 @@
     "en": "86f81fcb12b03b41",
     "text": "Die Farbe des Textes auf der Karte. Geschrieben als #rgb oder #rrggbb. Der ruhigere Text (Anmerkungen, Hinweise) wird aus ihr und der Kartenfarbe gemischt, niemals unter dem Kontrast von WCAG 2.2 AA. Eine Farbe unter 4.5:1 gegenüber der Karte wird abgelehnt (STS-AUTHN-0544)."
   },
+  "branding.darkAccentColor|label": {
+    "en": "c587848f536f6c50",
+    "text": "Dunkle Akzentfarbe"
+  },
+  "branding.darkAccentColor|description": {
+    "en": "a2ea767ff18bbf05",
+    "text": "Die Farbe von Schaltflächen, Links und Fokusringen auf den öffentlichen Seiten dieses Bereichs, wenn der Browser ein dunkles Farbschema verlangt, sowie des geteilten Feldes und des Banners. Geschrieben als #rgb oder #rrggbb. Der Text auf einer Schaltfläche ist schwarz oder weiß, je nachdem, was sich besser lesen lässt. Eine Farbe, deren Links unter den Kontrast nach WCAG 2.2 AA (4.5:1) gegenüber der dunklen Kartenfarbe fielen, wird abgelehnt (STS-AUTHN-0544). Die helle Palette bleibt unverändert."
+  },
+  "branding.darkPageColor|label": {
+    "en": "74c5a89a4f332464",
+    "text": "Dunkle Seitenhintergrundfarbe"
+  },
+  "branding.darkPageColor|description": {
+    "en": "ca52b8486b56254a",
+    "text": "Der Hintergrund hinter der Karte auf den öffentlichen Seiten dieses Bereichs, wenn der Browser ein dunkles Farbschema verlangt. Geschrieben als #rgb oder #rrggbb. Die helle Palette bleibt unverändert."
+  },
+  "branding.darkCardColor|label": {
+    "en": "6f36a646b477e676",
+    "text": "Dunkle Kartenfarbe"
+  },
+  "branding.darkCardColor|description": {
+    "en": "60a16ce0124d377a",
+    "text": "Der Hintergrund der Karte, auf der das Anmeldeformular gezeichnet wird, wenn der Browser ein dunkles Farbschema verlangt. Geschrieben als #rgb oder #rrggbb. Die dunkle Textfarbe und die dunkle Akzentfarbe müssen jeweils den Kontrast nach WCAG 2.2 AA (4.5:1) gegenüber ihr halten, sonst wird die Änderung abgelehnt (STS-AUTHN-0544). Die helle Palette bleibt unverändert."
+  },
+  "branding.darkTextColor|label": {
+    "en": "4a33bae396b0b550",
+    "text": "Dunkle Textfarbe"
+  },
+  "branding.darkTextColor|description": {
+    "en": "d68f8c0ef0d58979",
+    "text": "Die Farbe des Textes auf der Karte, wenn der Browser ein dunkles Farbschema verlangt. Geschrieben als #rgb oder #rrggbb. Der ruhigere Text wird aus ihr und der dunklen Kartenfarbe gemischt, niemals unter dem Kontrast von WCAG 2.2 AA. Eine Farbe unter 4.5:1 gegenüber der dunklen Karte wird abgelehnt (STS-AUTHN-0544). Die helle Palette bleibt unverändert."
+  },
   "branding.displayName|label": {
     "en": "2b7f6a84de917e38",
     "text": "Anzeigename"

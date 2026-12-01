@@ -3070,6 +3070,54 @@ const SETTINGS = [
                  'colour below 4.5:1 against the card is refused ' +
                  '(STS-AUTHN-0544).' },
 
+  // THE DARK PALETTE (#1324), the same four roles under
+  // `prefers-color-scheme: dark`. Judged against the dark card only: a
+  // light colour is never held to a dark card, nor the other way round.
+  // The defaults are the light palette's dark counterparts, and
+  // `common/web_dark_palette.ts` carries them for a realm that set nothing.
+  { key: 'branding.darkAccentColor', group: 'Sign-in appearance',
+    label: 'Dark accent colour',
+    env: 'STS_BRANDING_DARK_ACCENT_COLOR', type: 'color', dflt: '#8b93e6',
+    runtime: true,
+    description: 'The colour of buttons, links and focus rings on this ' +
+                 'realm\'s public pages when the browser asks for a dark ' +
+                 'colour scheme, and of the split panel and the banner. ' +
+                 'Written #rgb or #rrggbb. The text on a button is black ' +
+                 'or white, whichever reads better on it. A colour whose ' +
+                 'links would fall below WCAG 2.2 AA contrast (4.5:1) ' +
+                 'against the dark card colour is refused ' +
+                 '(STS-AUTHN-0544). The light palette is unchanged.' },
+
+  { key: 'branding.darkPageColor', group: 'Sign-in appearance',
+    label: 'Dark page background colour',
+    env: 'STS_BRANDING_DARK_PAGE_COLOR', type: 'color', dflt: '#121218',
+    runtime: true,
+    description: 'The background behind the card on this realm\'s public ' +
+                 'pages when the browser asks for a dark colour scheme. ' +
+                 'Written #rgb or #rrggbb. The light palette is unchanged.' },
+
+  { key: 'branding.darkCardColor', group: 'Sign-in appearance',
+    label: 'Dark card colour',
+    env: 'STS_BRANDING_DARK_CARD_COLOR', type: 'color', dflt: '#1e1e2a',
+    runtime: true,
+    description: 'The background of the card the sign-in form is drawn on ' +
+                 'when the browser asks for a dark colour scheme. Written ' +
+                 '#rgb or #rrggbb. The dark text and dark accent colours ' +
+                 'must each keep WCAG 2.2 AA contrast (4.5:1) against it, ' +
+                 'or the change is refused (STS-AUTHN-0544). The light ' +
+                 'palette is unchanged.' },
+
+  { key: 'branding.darkTextColor', group: 'Sign-in appearance',
+    label: 'Dark text colour',
+    env: 'STS_BRANDING_DARK_TEXT_COLOR', type: 'color', dflt: '#e8e8f2',
+    runtime: true,
+    description: 'The colour of the text on the card when the browser ' +
+                 'asks for a dark colour scheme. Written #rgb or #rrggbb. ' +
+                 'The quieter text is mixed from it and the dark card ' +
+                 'colour, never below WCAG 2.2 AA contrast. A colour below ' +
+                 '4.5:1 against the dark card is refused ' +
+                 '(STS-AUTHN-0544). The light palette is unchanged.' },
+
   { key: 'branding.displayName', group: 'Sign-in appearance',
     label: 'Display name',
     env: 'STS_BRANDING_DISPLAY_NAME', type: 'string', dflt: '',

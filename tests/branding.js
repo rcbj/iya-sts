@@ -14,7 +14,8 @@
 //      customised: no stylesheet, no attribute — its shell is the shell with
 //      branding turned off, once each document's script nonce is one
 //      placeholder (#2402) — and the card's every colour is a custom
-//      property whose fallback is the literal it replaced.
+//      property whose fallback is the literal it replaced. The dark
+//      defaults (#1324) live in that stylesheet, not in theme.css.
 //   B. THE COLOUR TYPE: `#rgb` read as `#rrggbb`, anything else refused.
 //   C. CONTRAST BELOW WCAG 2.2 AA IS REFUSED (STS-AUTHN-0544), and a pair
 //      legal only together is judged together.
@@ -43,6 +44,7 @@ const errorCodes = require('../common/error_codes');
 const Branding = require('../common/branding');
 const ShellDocument = require('../common/shell_document');
 const WebCardCss = require('../common/web_card_css');
+const WebDarkPalette = require('../common/web_dark_palette');
 const WebSurface = require('../common/web_surface');
 
 const REALM = 'brand-test';
@@ -194,6 +196,19 @@ function sectionA(t) {
             'no theme stylesheet and no attribute');
     t.equal(theme.colours.muted, '#666666',
             'A3. and its derived tones are the old literals');
+    t.equal(theme.css, ':root{}',
+            'A3b. its theme stylesheet is empty: the dark defaults are ' +
+            'already in the stylesheets a page links');
+    const described = Branding.describe();
+    t.check(described.colours.accent === '#12107c' &&
+            described.colours.text === '#222222' &&
+            described.dark.colours.accent === '#8b93e6' &&
+            described.dark.colours.page === '#121218' &&
+            described.dark.colours.card === '#1e1e2a' &&
+            described.dark.colours.text === '#e8e8f2' &&
+            described.dark.derived.onAccent === '#000000',
+            'A3c. the view keeps the light colours and adds the dark ' +
+            'defaults', JSON.stringify(described.dark));
   });
   const css = WebCardCss.CARD_CSS;
   const bare = css.replace(/var\(--sts-[a-z-]+,#[0-9a-f]+\)/g, '');
@@ -205,6 +220,11 @@ function sectionA(t) {
           /\.card\{background:var\(--sts-card,#fff\)/.test(css) &&
           /html\[data-sts-layout=split\]/.test(css),
           'A5. the button, the card and the layouts\' rules are there');
+  const block = Branding.darkDefaultBlock();
+  t.equal(block, WebDarkPalette.BLOCK,
+          'A6. the frozen dark block is the derivation of the dark defaults');
+  t.equal(css.indexOf(block), css.length - block.length,
+          'A7. the card stylesheet ends with that block, after themed()');
   log.debug("Leaving sectionA().");
 }
 
@@ -239,6 +259,18 @@ function sectionC(t) {
   const linkLost = Branding.saveSettings({ 'branding.accentColor': '#222222' });
   t.check(!linkLost.ok && errorCodes.codeOf(linkLost) === 'STS-AUTHN-0544',
           'C4. an accent the links would vanish in on that card is refused');
+  const darkPale = Branding.saveSettings({
+    'branding.darkTextColor': '#222222' });
+  const darkSaid = (darkPale.errors || []).join(' ');
+  t.check(!darkPale.ok && errorCodes.codeOf(darkPale) === 'STS-AUTHN-0544' &&
+          /branding\.darkTextColor #222222/.test(darkSaid) &&
+          /branding\.darkCardColor #1e1e2a/.test(darkSaid),
+          'C4b. dark text below AA against the dark card is refused, and ' +
+          'the sentence names both settings', darkSaid);
+  t.equal(config.value('branding.darkTextColor'), '#e8e8f2',
+          'C4c. and the dark text was not written');
+  t.equal(config.value('branding.textColor'), '#eeeeee',
+          'C4d. the light text stays the one saved with the light card');
   const notMine = Branding.saveSettings({ 'authn.multipleAccounts': 'false' });
   t.check(!notMine.ok, 'C5. only appearance settings are taken here');
   log.debug("Leaving sectionC().");
@@ -257,6 +289,13 @@ function sectionD(t) {
           /--sts-on-accent:#000000/.test(theme.css),
           'D2. the realm\'s theme carries its colours, and black text on its ' +
           'light accent', theme.css);
+  const darkAt = theme.css.indexOf('@media (prefers-color-scheme: dark)');
+  const darkHalf = darkAt < 0 ? '' : theme.css.slice(darkAt);
+  t.check(darkAt > 0 && /--sts-card:#1e1e2a/.test(darkHalf) &&
+          !/#111111/.test(darkHalf) &&
+          /--sts-card:#111111/.test(theme.css.slice(0, darkAt)),
+          'D2b. the dark scheme restates the card from the dark palette',
+          theme.css);
   t.check(Branding.contrast(theme.colours.muted, theme.colours.card) >= 4.5 &&
           Branding.contrast(theme.colours.faint, theme.colours.card) >= 4.5,
           'D3. the quieter tones it derives keep AA against the card',
@@ -370,6 +409,26 @@ function sectionF(t) {
           !/<script/.test(String(preview.body)),
           'F5. a preview draws the pending layout and colours, with no ' +
           'script');
+  const forced = call(r['/web/theme.css'], { preview: '1', scheme: 'dark' });
+  t.check(forced.statusCode === 200 &&
+          /^:root\{color-scheme:dark;/.test(String(forced.body)) &&
+          /--sts-card:#1e1e2a/.test(String(forced.body)) &&
+          !/@media/.test(String(forced.body)),
+          'F5b. scheme=dark paints the whole dark palette and no media ' +
+          'query', String(forced.body).slice(0, 180));
+  const lightOn = call(r['/web/theme.css'],
+                       { preview: '1', scheme: 'light' });
+  t.check(/^:root\{color-scheme:light;/.test(String(lightOn.body)) &&
+          /--sts-card:#111111/.test(String(lightOn.body)) &&
+          !/@media/.test(String(lightOn.body)),
+          'F5c. scheme=light paints the saved light palette');
+  const badDark = call(r['/web/branding/preview'], { darkText: '#222222' });
+  t.check(badDark.statusCode === 400 &&
+          errorCodes.codeOf(badDark) === 'STS-AUTHN-0550' &&
+          /branding\.darkTextColor/.test(String(badDark.body)) &&
+          /branding\.darkCardColor/.test(String(badDark.body)),
+          'F5d. a preview of dark text below AA is refused',
+          String(badDark.body).slice(0, 240));
   t.check(Branding.removeLogo('test').removed && !Branding.logoRecord(),
           'F6. the logo is removed');
   const gone = call(r['/web/branding/logo'], {});

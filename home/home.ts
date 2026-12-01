@@ -311,7 +311,12 @@ const HOME_CSS =
   // and centered is the header above the card, as on the sign-in screen.
   'html[data-sts-layout=banner] .sts-brand,' +
   'html[data-sts-layout=split] .sts-brand{margin:-2rem -1rem 2rem;' +
-  'padding:14px 24px;flex-direction:row;justify-content:center}';
+  'padding:14px 24px;flex-direction:row;justify-content:center}' +
+  // THE BAND IN A DARK SCHEME (#1324). The light band stays the logo's own
+  // background (`#fbfaf8`); replacing it with a custom property would change
+  // the light page. The dark rule only repaints it with the card's tint.
+  '@media (prefers-color-scheme: dark){.hero{background:var(--sts-tint,' +
+  '#242430);border-bottom-color:var(--sts-border,#444450)}}';
 
 // Read once, at require time. See the header for why a failure here is recorded
 // rather than thrown.

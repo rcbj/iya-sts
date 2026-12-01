@@ -232,6 +232,10 @@ import ScriptIntegrity = require('../common/script_integrity');
 // The account control's rules (#561), which every card surface's stylesheet
 // carries and this page's own did not (`SIGNOUT_CSS`).
 import WebCardCss = require('../common/web_card_css');
+// The default dark palette (#1324). This page does not link `/web/card.css`,
+// so the block travels with its own stylesheet. A `web_` module, required
+// here as a library.
+import WebDarkPalette = require('../common/web_dark_palette');
 import clusterSecrets = require('../cluster/cluster_secrets');
 // The origins this service answers on (a LIBRARY, rule 3), for the
 // signed-out document's Origin check: the list the CORS answer is built from.
@@ -403,7 +407,9 @@ const LOGOUT_CSS = 'body{font-family:system-ui,-apple-system,"Segoe UI",' +
 // cannot drift (`tests/logout_api.js` 6d holds them to the byte).
 // The control's rules go through the card's `themed()` (#717), so they
 // take a realm's colours as the card's own copy does.
-const SIGNOUT_CSS = LOGOUT_CSS + WebCardCss.themed(WebCardCss.ACCOUNTS_CSS);
+const SIGNOUT_CSS = LOGOUT_CSS + WebCardCss.themed(WebCardCss.ACCOUNTS_CSS) +
+  // After themed(), so the dark hexes stay the dark defaults (#1324).
+  WebDarkPalette.BLOCK;
 
 // A FAMILIES row, a live-session row, an inventory: open records, as the
 // JavaScript built them.

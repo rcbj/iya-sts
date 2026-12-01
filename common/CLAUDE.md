@@ -1541,10 +1541,12 @@ screen, per realm, and decided six questions on it (D1–D6, on the ticket).
 `branding.ts` is all of it but the console page and the API operations
 (`admin-ui/`, `mgmt-api/`), which call it.
 
-* **NINE SETTINGS, A NEW TYPE.** `branding.layout` (`centered`, `split`,
-  `banner`), four colours (`accentColor`, `pageColor`, `cardColor`,
-  `textColor`), `displayName`, `logoAlt`, `logoLinkUrl` and the per-process
-  `logoMaxBytes`, group *Sign-in appearance*, every one realm-settable.
+* **THIRTEEN SETTINGS, A NEW TYPE.** `branding.layout` (`centered`, `split`,
+  `banner`), four light colours (`accentColor`, `pageColor`, `cardColor`,
+  `textColor`), four dark colours (`darkAccentColor`, `darkPageColor`,
+  `darkCardColor`, `darkTextColor`, #1324), `displayName`, `logoAlt`,
+  `logoLinkUrl` and the per-process `logoMaxBytes`, group *Sign-in
+  appearance*, every one realm-settable.
   The colours are `config.js`'s `color` type (`#rgb` read as `#rrggbb`,
   anything else refused), and `string` gained an optional `maxLength`. Every
   default is the look the service always had.
@@ -1606,8 +1608,20 @@ screen, per realm, and decided six questions on it (D1–D6, on the ticket).
   the card with pending colours and a layout in the query — checked as the
   settings would be (0550) — and no script and no live form. The console
   opens it in a new tab; nothing about framing changed.
-* **DARK MODE IS #1324**: a second palette under `prefers-color-scheme`,
-  which the custom properties make a small change.
+* **DARK MODE IS A SECOND PALETTE (#1324).** The four `branding.dark*`
+  colours are the same roles under `prefers-color-scheme: dark`, judged
+  only against the dark card (STS-AUTHN-0544); a light colour is never held
+  to a dark card. The defaults are the light palette's dark counterparts.
+  A realm that set nothing still darkens, because
+  `common/web_dark_palette.ts` carries the frozen default block and the
+  card, the portal and the sign-out stylesheets append it: those sheets are
+  already linked, and linking `theme.css` for a realm that set nothing
+  would change the shell. `theme.css` still emits only what differs, and
+  restates inside the dark media query every property the light `:root`
+  block set, because a media query does not outrank a later unconditional
+  rule. The preview's `scheme=light` or `scheme=dark` puts that whole
+  palette on `:root`, so a light browser can be shown the dark one. The
+  two palettes are saved and refused independently.
 
 ## `protocol_stack.ts`: THE REQUIRE ORDER MOVED OUT OF `server.js` (2026-09-07), AND BECAME THE COMPOSITION ROOT (2026-09-16)
 
