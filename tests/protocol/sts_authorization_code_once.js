@@ -273,16 +273,24 @@ async function setting(D) {
   log.info("=== 8. the lifetime ===");
   const cfg = await K.send(K.rb(D) + "/admin-api/config");
   let row = null;
+  let modeRow = null;
   ((cfg.json && cfg.json.groups) || []).forEach(function (g) {
     (g.settings || []).forEach(function (one) {
       if (one.key === "oauth2.authorizationCodeTtlS") {
         row = one;
       }
+      if (one.key === "global.mode") {
+        modeRow = one;
+      }
     });
   });
-  check("8a. the default lifetime is 300 seconds", function () {
+  // 60 seconds in product, 300 in development (ASVS 5.0.0 10.4.3, #2402).
+  const product = !!modeRow && String(modeRow.value) === "product";
+  check("8a. the default lifetime is " + (product ? "60" : "300") +
+        " seconds in " + (product ? "product" : "development"), function () {
     assert.ok(row, "no oauth2.authorizationCodeTtlS row");
-    assert.strictEqual(Number(row.value), 300, JSON.stringify(row));
+    assert.strictEqual(Number(row.value), product ? 60 : 300,
+                       JSON.stringify(row));
   });
   const at = await K.send(K.base + "/admin-api/realms/set", { json: {
     id: D, key: "oauth2.authorizationCodeTtlS", value: "300" } });

@@ -486,6 +486,7 @@ interface OAuth2ServerDeps {
   certificateHeaderFor: typeof helpers.certificateHeaderFor;
   publishedKidFor: typeof helpers.publishedKidFor;
   nameForSubject: typeof helpers.nameForSubject;
+  subjectIsGone: typeof helpers.subjectIsGone;
   hasSubjectResolver: typeof helpers.hasSubjectResolver;
   LEGACY_SUBJECT_PREFIX: typeof helpers.LEGACY_SUBJECT_PREFIX;
   requestObjectKeysFor: typeof helpers.requestObjectKeysFor;
@@ -791,6 +792,11 @@ const redeemedCodesCount = cacheRegistry.register({
   maxEntries: function (): number {
     return Number(config.value('oauth2.redeemedCodeCacheSize'));
   },
+  // A ROW LIVES AT MOST TWICE THE CODE LIFETIME (`forget`, below), so the
+  // bound forgets nothing early while a realm redeems fewer than it in that
+  // window: 10000 is about 83 a second at product's 60-second codes (#2402)
+  // and about 16 at 300. Past it the eviction counter on /admin/caches is
+  // the sign, and the setting's description gives the sum.
   bound: 'Enforced: oauth2.redeemedCodeCacheSize per realm; the oldest ' +
     'redemption is forgotten. The code itself went at redemption, so a ' +
     'repeat of a forgotten one is still refused, as an unknown code.',
@@ -1590,6 +1596,7 @@ class OAuth2Server {
       certificateHeaderFor: helpers.certificateHeaderFor,
       publishedKidFor: helpers.publishedKidFor,
       nameForSubject: helpers.nameForSubject,
+      subjectIsGone: helpers.subjectIsGone,
       hasSubjectResolver: helpers.hasSubjectResolver,
       LEGACY_SUBJECT_PREFIX: helpers.LEGACY_SUBJECT_PREFIX,
       requestObjectKeysFor: helpers.requestObjectKeysFor,
@@ -14461,6 +14468,15 @@ class OAuth2Server {
     // `username` is on every token about a person and on no
     // client_credentials token; the subject names the person now, as at
     // UserInfo, so a rename since the token was issued is answered for.
+    // A deleted person's token is refused before its username is read, for
+    // UserInfo's reason (#2402): the name may belong to somebody else now.
+    if (claims.username && self.deps.subjectIsGone(claims.sub) &&
+        self.deps.mode.refusesTokenForGoneSubject()) {
+      refuse('STS-OAUTH-1031', 'The person this access token was issued ' +
+             'for no longer exists.');
+      log.debug("Leaving OAuth2Server.groupsResponse(). Subject gone.");
+      return;
+    }
     const username = claims.username
       ? String(nameForSubject(claims.sub) || claims.username) : '';
     if (!username) {
@@ -14668,6 +14684,21 @@ class OAuth2Server {
     // THE SUBJECT NAMES NOW (2026-09-14), so a person renamed since the token
     // was issued is answered with their current entry rather than with the
     // attributes of whoever holds the old name.
+    //
+    // A SUBJECT THAT NAMES NOBODY NOW IS A PERSON WHO WAS DELETED (#2402),
+    // and the username beside it is not a fallback: a new person may have
+    // been given that name since, and the token would then be answered with
+    // somebody else's claims. Asked first, as `/account-api`, `/report-api`
+    // and `/admin-api` ask it (`mode.refusesTokenForGoneSubject()`), and
+    // refused `invalid_token` (RFC 6750 section 3.1): the token stopped being
+    // a credential when its subject went.
+    if (this.deps.subjectIsGone(claims.sub) &&
+        this.deps.mode.refusesTokenForGoneSubject()) {
+      errorCodes.mark(res, 'STS-OAUTH-1030');
+      log.debug("Leaving OAuth2Server.userinfoResponse().");
+      return challenge(401, 'invalid_token',
+        'The person this access token was issued for no longer exists.');
+    }
     const user = self.personFromDirectory(userFor(nameForSubject(claims.sub) ||
                                              claims.username));
     const username = String(user.username || claims.username || '');
@@ -24248,30 +24279,57 @@ class OAuth2Server {
                self.registrationDelete.bind(self));
 
     // --- the documents the metadata links to --------------------------------
+    // `service_documentation`, `op_policy_uri` and `op_tos_uri` point here.
+    // What each SAYS depends on the realm's mode (#2402): development's
+    // text describes a test double — no credential verified, test data —
+    // which is false of a product deployment, so product says only what is
+    // true of every deployment and names the operator for the rest
+    // (`mode.describesItselfAsTestDouble()`, the question the service
+    // metadata and the console index already ask). The status, the media
+    // type and the addresses are the same in both modes.
     app.get('/docs', function (req, res) {
       log.debug("Entering the service documentation endpoint.");
+      const base = baseUrlOf(req);
       res.type('text/plain').send(
-        'Authorization server (service_documentation).\n\n' +
-        'Every endpoint in ' + baseUrlOf(req) +
-        '/.well-known/oauth-authorization-server ' +
-        'answers.\nTokens are RS256 JWTs signed with the key ' +
-        'at ' + baseUrlOf(req) + '/oauth2/jwks.\nNo ' +
-        'credential is ever verified: this server exists to exercise a ' +
-        'client.\n');
+        self.deps.mode.describesItselfAsTestDouble()
+          ? 'Authorization server (service_documentation).\n\n' +
+            'Every endpoint in ' + base +
+            '/.well-known/oauth-authorization-server ' +
+            'answers.\nTokens are RS256 JWTs signed with the key ' +
+            'at ' + base + '/oauth2/jwks.\nNo ' +
+            'credential is ever verified: this server exists to exercise a ' +
+            'client.\n'
+          : 'Authorization server (service_documentation).\n\n' +
+            'The endpoints and capabilities of this authorization server ' +
+            'are described by its metadata at ' + base +
+            '/.well-known/oauth-authorization-server and ' + base +
+            '/.well-known/openid-configuration.\nThe keys its tokens are ' +
+            'signed with are published at ' + base + '/oauth2/jwks.\n' +
+            'Ask the operator of this deployment for anything else.\n');
       log.debug("Leaving the service documentation endpoint.");
     });
 
     app.get('/policy', function (req, res) {
       log.debug("Entering the policy document endpoint.");
-      res.type('text/plain').send('Authorization server policy ' +
-                                  '(op_policy_uri). Test data only.\n');
+      res.type('text/plain').send(
+        self.deps.mode.describesItselfAsTestDouble()
+          ? 'Authorization server policy (op_policy_uri). Test data only.\n'
+          : 'Authorization server policy (op_policy_uri).\n\nThe ' +
+            'operator of this deployment publishes no policy document ' +
+            'here. Ask the operator how the data you share with it is ' +
+            'used.\n');
       log.debug("Leaving the policy document endpoint.");
     });
 
     app.get('/tos', function (req, res) {
       log.debug("Entering the terms of service endpoint.");
-      res.type('text/plain').send('Authorization server terms of ' +
-                                  'service (op_tos_uri). Test data only.\n');
+      res.type('text/plain').send(
+        self.deps.mode.describesItselfAsTestDouble()
+          ? 'Authorization server terms of service (op_tos_uri). Test ' +
+            'data only.\n'
+          : 'Authorization server terms of service (op_tos_uri).\n\nThe ' +
+            'operator of this deployment publishes no terms of service ' +
+            'here. Ask the operator for them.\n');
       log.debug("Leaving the terms of service endpoint.");
     });
 

@@ -3456,16 +3456,16 @@
     "text": "Durée de vie d’un code d’autorisation (s)"
   },
   "oauth2.authorizationCodeTtlS|description": {
-    "en": "396e7864ebd44274",
-    "text": "Combien de temps un code d’autorisation peut attendre d’être échangé : au plus cinq minutes (la valeur par défaut), et moins si cela est défini. RFC 6749 section 4.1.2 recommande au plus dix minutes ; ce service en autorise la moitié. FAPI 2.0 le limite à 60 secondes. Un code n’est aussi présenté qu’UNE SEULE FOIS : sa première Token Request le consomme, quelle qu’en soit l’issue (oauth2.codeReplayIdempotent assouplit cela). C’est AUSSI la base de mesure de la mémoire des transactions du mode RFC 9700 — un challenge PKCE ou un nonce est mémorisé pendant le double de cette durée — si bien que les deux ne peuvent pas diverger. Un code déjà émis conserve l’expiration avec laquelle il a été créé."
+    "en": "3057b3611351b2f6",
+    "text": "Combien de temps un code d’autorisation peut attendre d’être échangé : au plus cinq minutes, et moins si cela est défini. La valeur par défaut est de 60 secondes en mode produit (ASVS 5.0.0 10.4.3) et de 300 en développement ; une valeur définie ici est conservée dans les deux modes. RFC 6749 section 4.1.2 recommande au plus dix minutes ; ce service en autorise la moitié. FAPI 2.0 le limite à 60 secondes. Un code n’est aussi présenté qu’UNE SEULE FOIS : sa première Token Request le consomme, quelle qu’en soit l’issue (oauth2.codeReplayIdempotent assouplit cela). C’est AUSSI la base de mesure de la mémoire des transactions du mode RFC 9700 — un challenge PKCE ou un nonce est mémorisé pendant le double de cette durée — si bien que les deux ne peuvent pas diverger. Un code déjà émis conserve l’expiration avec laquelle il a été créé."
   },
   "oauth2.redeemedCodeCacheSize|label": {
     "en": "8abe4f2284bb77da",
     "text": "Codes d’autorisation échangés mémorisés (par domaine)"
   },
   "oauth2.redeemedCodeCacheSize|description": {
-    "en": "c0f52e807a0302de",
-    "text": "Combien de codes d’autorisation échangés un domaine de confiance mémorise. La répétition d’un code mémorisé est refusée dans tous les modes, en indiquant quand et par quel client il a été échangé (ou le champ qui diffère), et les jetons qu’il a permis d’obtenir sont révoqués (RFC 6749 section 10.5) ; ce n’est qu’avec oauth2.codeReplayIdempotent activé qu’une répétition identique reçoit les jetons déjà obtenus. Au-delà de la limite, le PLUS ANCIEN est oublié : le code lui-même a été supprimé lors de son échange ; le rejeu d’un code oublié est donc toujours refusé, comme code inconnu, mais ce qu’il a permis d’obtenir n’est plus révoqué."
+    "en": "f161f49a13a2d2eb",
+    "text": "Combien de codes d’autorisation échangés un domaine de confiance mémorise. La répétition d’un code mémorisé est refusée dans tous les modes, en indiquant quand et par quel client il a été échangé (ou le champ qui diffère), et les jetons qu’il a permis d’obtenir sont révoqués (RFC 6749 section 10.5) ; ce n’est qu’avec oauth2.codeReplayIdempotent activé qu’une répétition identique reçoit les jetons déjà obtenus. Au-delà de la limite, le PLUS ANCIEN est oublié : le code lui-même a été supprimé lors de son échange ; le rejeu d’un code oublié est donc toujours refusé, comme code inconnu, mais ce qu’il a permis d’obtenir n’est plus révoqué. Un échange est mémorisé jusqu’au double de oauth2.authorizationCodeTtlS (le reste de la vie du code et une durée de vie de plus), donc aucun n’est oublié trop tôt tant qu’un domaine échange moins de codes que ce nombre dans ce délai : la valeur par défaut 10000 couvre environ 83 par seconde avec les codes de 60 secondes du mode produit et environ 16 par seconde avec 300. Augmentez-la au moins au pic d’échanges par seconde multiplié par le double de la durée de vie du code."
   },
   "oauth2.codeReplayIdempotent|label": {
     "en": "e431044fedd1e173",

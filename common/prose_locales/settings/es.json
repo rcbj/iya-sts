@@ -3456,16 +3456,16 @@
     "text": "Vigencia del código de autorización (s)"
   },
   "oauth2.authorizationCodeTtlS|description": {
-    "en": "396e7864ebd44274",
-    "text": "Cuánto puede esperar un código de autorización a canjearse: como máximo cinco minutos (el valor predeterminado), y menos si se define. La sección 4.1.2 de RFC 6749 recomienda como máximo diez minutos; este servicio permite la mitad. FAPI 2.0 lo limita a 60 segundos. Un código también se presenta UNA SOLA VEZ: su primera solicitud de token lo consume, sea cual sea el resultado de esa solicitud (oauth2.codeReplayIdempotent relaja esto). Es TAMBIÉN desde donde se mide la memoria de transacciones del modo RFC 9700 — un desafío PKCE o un nonce se recuerda durante el doble de esto — así que ambos no pueden desalinearse. Un código ya emitido conserva el vencimiento con el que se generó."
+    "en": "3057b3611351b2f6",
+    "text": "Cuánto puede esperar un código de autorización a canjearse: como máximo cinco minutos, y menos si se define. El valor predeterminado es de 60 segundos en modo producto (ASVS 5.0.0 10.4.3) y de 300 en desarrollo; un valor definido aquí se conserva en ambos modos. La sección 4.1.2 de RFC 6749 recomienda como máximo diez minutos; este servicio permite la mitad. FAPI 2.0 lo limita a 60 segundos. Un código también se presenta UNA SOLA VEZ: su primera solicitud de token lo consume, sea cual sea el resultado de esa solicitud (oauth2.codeReplayIdempotent relaja esto). Es TAMBIÉN desde donde se mide la memoria de transacciones del modo RFC 9700 — un desafío PKCE o un nonce se recuerda durante el doble de esto — así que ambos no pueden desalinearse. Un código ya emitido conserva el vencimiento con el que se generó."
   },
   "oauth2.redeemedCodeCacheSize|label": {
     "en": "8abe4f2284bb77da",
     "text": "Códigos de autorización canjeados recordados (por dominio)"
   },
   "oauth2.redeemedCodeCacheSize|description": {
-    "en": "c0f52e807a0302de",
-    "text": "Cuántos códigos de autorización canjeados recuerda un dominio de confianza. Una repetición de un código recordado se rechaza en todos los modos, indicando cuándo y por qué cliente se canjeó (o el campo que difiere), y los tokens que obtuvo se revocan (RFC 6749 sección 10.5); solo con oauth2.codeReplayIdempotent activado se responde a una repetición idéntica con los tokens que ya obtuvo. Pasado el límite se olvida el MÁS ANTIGUO: el propio código se eliminó cuando se canjeó, así que una repetición de uno olvidado se sigue rechazando, como código desconocido, pero lo que obtuvo ya no se revoca."
+    "en": "f161f49a13a2d2eb",
+    "text": "Cuántos códigos de autorización canjeados recuerda un dominio de confianza. Una repetición de un código recordado se rechaza en todos los modos, indicando cuándo y por qué cliente se canjeó (o el campo que difiere), y los tokens que obtuvo se revocan (RFC 6749 sección 10.5); solo con oauth2.codeReplayIdempotent activado se responde a una repetición idéntica con los tokens que ya obtuvo. Pasado el límite se olvida el MÁS ANTIGUO: el propio código se eliminó cuando se canjeó, así que una repetición de uno olvidado se sigue rechazando, como código desconocido, pero lo que obtuvo ya no se revoca. Un canje se recuerda hasta el doble de oauth2.authorizationCodeTtlS (el resto de la vida del código y una vida más), de modo que ninguno se olvida antes de tiempo mientras un dominio canjee menos códigos que este número en ese tiempo: el valor predeterminado 10000 cubre unos 83 por segundo con los códigos de 60 segundos del modo producto y unos 16 por segundo con 300. Auméntelo al menos al máximo de canjes por segundo multiplicado por el doble de la vida del código."
   },
   "oauth2.codeReplayIdempotent|label": {
     "en": "e431044fedd1e173",

@@ -7785,12 +7785,17 @@ const SETTINGS = [
 
   { key: 'oauth2.authorizationCodeTtlS', group: 'OAuth 2.0 / OIDC',
     label: 'Authorization code lifetime (s)',
-    env: 'STS_OAUTH2_AUTHORIZATION_CODE_TTL_S', type: 'int', dflt: 300,
+    env: 'STS_OAUTH2_AUTHORIZATION_CODE_TTL_S', type: 'int',
     // AT MOST FIVE MINUTES (#424, rcbj: "an authorization code ... only be
     // valid for five minutes"). It may be shorter; FAPI 2.0 caps it at 60.
+    // SIXTY SECONDS IN PRODUCT where nobody set a value (ASVS 5.0.0 10.4.3,
+    // #2402): an operator's own value is kept in either mode.
+    dflt: strongerInProduct(60, 300), derived: true,
     min: 30, max: 300, runtime: true,
     description: 'How long an authorization code may wait to be redeemed: ' +
-                 'at most five minutes (the default), and shorter if set. ' +
+                 'at most five minutes, and shorter if set. The default is ' +
+                 '60 seconds in product mode (ASVS 5.0.0 10.4.3) and 300 ' +
+                 'in development; a value set here is kept in either mode. ' +
                  'RFC 6749 section 4.1.2 recommends at most ten minutes; ' +
                  'this service allows half that. FAPI 2.0 holds it to 60 ' +
                  'seconds. A code is also presented ONCE: its first Token ' +
@@ -7815,7 +7820,14 @@ const SETTINGS = [
                  'the OLDEST is forgotten: the code itself was removed when ' +
                  'it was redeemed, so a replay of a forgotten one is still ' +
                  'refused, as an unknown code, but what it bought is no ' +
-                 'longer revoked.' },
+                 'longer revoked. A redemption is remembered for up to ' +
+                 'twice oauth2.authorizationCodeTtlS (the rest of the ' +
+                 'code\'s life and one lifetime more), so none is forgotten ' +
+                 'early while a realm redeems fewer than this many codes ' +
+                 'in that time: the default 10000 covers about 83 a second ' +
+                 'at product\'s 60-second codes and about 16 a second at ' +
+                 '300. Raise it to at least the peak redemptions a second ' +
+                 'times twice the code lifetime.' },
 
   { key: 'oauth2.codeReplayIdempotent', group: 'OAuth 2.0 / OIDC',
     label: 'Answer a repeated code redemption with the same tokens',
