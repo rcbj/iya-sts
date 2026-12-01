@@ -641,6 +641,8 @@ const SITES = {
   'common/crypto_impl/openpgp_pqc.js#ephemeralShare':
     ['openpgp', { createPublicKey: 1, diffieHellman: 1,
                   generateKeyPairSync: 1 }],
+  'common/crypto_impl/openpgp_pqc.js#x448SessionKey':
+    ['openpgp', { createCipheriv: 1, hkdfSync: 1 }],
   'common/crypto_impl/openpgp_pqc.js#fingerprintOf':
     ['openpgp', { createHash: 1 }],
   'common/crypto_impl/openpgp_pqc.js#multiKeyCombine':
@@ -1252,7 +1254,9 @@ const LIBRARIES = {
     entry: 'openpgp',
     why:
       'reads a person\'s OpenPGP public key, verifies a cleartext ' +
-      'signature and encrypts to it',
+      'signature and encrypts to it (to a classical X448 key it chooses ' +
+      'the session key and writes the encrypted data, and openpgp_pqc.js ' +
+      'makes the key agreement on OpenSSL)',
     files: [
       'common/crypto_impl/openpgp_engine.js'
     ]
@@ -1458,7 +1462,9 @@ const OUTSIDE = {
 // `@noble/post-quantum` or `@noble/hashes` moved to node's OpenSSL that day
 // (`pq_native.js`, `pqc.js`, `pqc_x509.js`, `openpgp_pqc.js`); this is what
 // is left in JavaScript among those packages, openpgp.js and BBS, one row
-// per operation. `input` says whether a secret reaches the JavaScript;
+// per operation. openpgp.js's own X448 for a classical key was the `owed`
+// row until the same day: `openpgp_engine.js` writes that PKESK on OpenSSL
+// now (`encryptToX448()`), so no row is owed. `input` says whether a secret reaches the JavaScript;
 // `standing` says why it stays:
 //
 //   public        only public values reach it (a signature, a public key, a
@@ -1521,16 +1527,7 @@ const IN_JAVASCRIPT = [
     where: ['common/crypto_impl/bbs2023.js'],
     input: 'secret', standing: 'decided',
     why: 'rcbj\'s decision: OpenSSL has no pairing-friendly curve, and BBS ' +
-      'stays in JavaScript' },
-  { operation: 'the ephemeral X448 of a message to a CLASSICAL v6 X448 ' +
-      'encryption key (RFC 9580 algorithm 26)',
-    library: 'openpgp',
-    where: ['common/crypto_impl/openpgp_engine.js#encryptTo'],
-    input: 'secret', standing: 'owed',
-    why: 'openpgp.js 6.3.2 computes X448 with its bundled @noble/curves; ' +
-      'its X25519 and NIST-curve ECDH go to Web Crypto (OpenSSL). Closing ' +
-      'it means writing that PKESK here, as openpgp_pqc.js writes the ' +
-      'composite one, or refusing X448 encryption keys' }
+      'stays in JavaScript' }
 ];
 
 // The words `IN_JAVASCRIPT`'s `standing` may hold (its header says what

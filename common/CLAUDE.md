@@ -1361,9 +1361,10 @@ and DNS work.
    `@noble/post-quantum` before it was removed: from the same 32-octet ML-DSA
    seed, 64-octet ML-KEM seed (d || z) or SLH-DSA secret key, OpenSSL derives
    the same public key, and each verifies the other's signatures and
-   decapsulates the other's ciphertexts. `secretKey` is the EXPANDED key for
-   ML-DSA and ML-KEM, exactly as noble returned it; the seeds stay the stored
-   form (RFC 9964 section 3.2, pqc-kem section 8).
+   decapsulates the other's ciphertexts. The seeds stay the stored form (RFC
+   9964 section 3.2, pqc-kem section 8), and since 2026-11-30 `keygen()`'s
+   `secretKey` is the seed (item 6), where it was the expanded key noble
+   returned.
 2. **HEDGED, ALWAYS.** OpenSSL signs FIPS 204/205's hedged variant — the one
    both standards recommend — and node has no switch. `pq_jose.js`'s
    `deterministic` option (#203), which existed only to reproduce NIST's
@@ -1393,7 +1394,9 @@ and DNS work.
    `seed-only,priv-only`). Until that day `keygen()` filled `secretKey`
    by expanding the seed with `@noble/post-quantum`, which is JavaScript
    arithmetic on the secret. Now `keygen(seed)` answers the seed as
-   `secretKey` (`lengths.secretKey` is still the expanded size), and
+   `secretKey` (`lengths.secretKey` is the seed's size since, and
+   `lengths.expandedSecretKey` the FIPS size; nothing in the service read
+   it, and `pqc.js`'s registry entries say the same), and
    `sign()` and `decapsulate()` take either form: the seed as a seed-only
    PKCS#8 (ML-DSA) or `raw-seed` (ML-KEM), a stored expanded key as PKCS#8
    tag `0x04`. **Every caller in the service passes the seed**: `crypto.js`'s
