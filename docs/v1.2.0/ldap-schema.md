@@ -346,12 +346,21 @@ also carries `xacmlApplication` (the application's identifier) and, once that
 application is deleted, `xacmlOrphanedAt`; see
 [fine-grained authorization](fga.md).
 
+Each policy also carries the service-assigned `xacmlRevision`, the
+repository revision of its last change, and `xacmlRevisionDigest`, what that
+revision was assigned for; the `ou=policies` container itself carries
+`objectClass: xacmlPolicyRepository` with `xacmlRepositoryRevision`, the
+repository's revision, and `xacmlRepositoryDigest`. Nobody writes these
+by hand: an `ldapmodify` of one is overwritten the next time the repository
+is read. See [remote PEP](remote-pep.md#revisions-knowing-you-hold-the-newest-policy).
+
 `ou=peps` holds the remote PEPs (`xacml/xacml_pep_registry.ts`).
 `objectClass: top, xacmlPep`, with `xacmlPepIdentity`, `xacmlPepEnabled`,
 `xacmlPepCertificateSubject`, `xacmlPepThumbprint`, `xacmlPepBias`,
 `xacmlPepResource`, `xacmlPepNotifyUrl`, `xacmlPepVersion`,
 `xacmlPepRegisteredAt`, `xacmlPepLastSeen`, `xacmlPepLastNotify`,
-`xacmlPepSyncToken`, `xacmlPepPolicyCount`, and the counters
+`xacmlPepSyncToken`, `xacmlPepPolicyCount`, `xacmlPepPolicyRevision` (the
+revision the PEP reports holding), and the counters
 `xacmlPepDecisions`, `xacmlPepAllowed`, `xacmlPepRefused`,
 `xacmlPepAuthenticated` and `xacmlPepUndischargeable`. See
 [remote PEP](remote-pep.md).

@@ -1028,6 +1028,67 @@ changes, which brings a change down in tens of milliseconds instead of up to
 `PEP_POLL_INTERVAL_MS` — but a nudge that never arrives costs latency and never
 a change, and the nudge body is not read and nothing in it is trusted.
 
+### Revisions: knowing you hold the newest policy
+
+Every change to a realm's policy repository — a policy added, edited, enabled
+or disabled, deleted, or a change of root — is given a **revision**: a whole
+number the service assigns, one higher than any before it. It is not the
+XACML `Version` attribute, which a policy author writes and nothing makes
+rise. Revisions are shared by every process and node of the service, survive
+a restart and a failover, and are never reused or lowered. A change made
+directly in the directory (an `ldapmodify`, an LDIF restore) is numbered too,
+the next time the repository is read.
+
+`GET /xacml/pep/policies` carries them, in every scope:
+
+```json
+{
+  "syncToken": "oo5dHgxDaLWFfjVEyiX0UZzkaSBW0FlKaOYhUZJGMyg",
+  "revision": 42,
+  "root": "payroll-root",
+  "policies": [
+    { "name": "payroll-root", "policyId": "urn:example:payroll",
+      "kind": "PolicySet", "version": "1.0", "isRoot": true,
+      "revision": 42, "...": "..." },
+    { "name": "expenses", "policyId": "urn:example:expenses",
+      "kind": "Policy", "version": "3", "isRoot": false,
+      "revision": 17, "...": "..." }
+  ]
+}
+```
+
+* **`revision` on each row** is the revision at which that policy last
+  changed.
+* **`revision` at the top** is the repository's revision when the set was
+  read. It rises on a deletion too, and on a change to a policy this pull
+  does not send, so it is the same number in every scope.
+* **The `Policy-Revision` header** carries the top-level revision on the 200
+  and on the 304. A 304 has no body, so this is how a PEP whose set did not
+  change still learns the revision it now holds.
+
+The sync token, the `ETag`, `?since=` and the 304 work exactly as before.
+If the repository has just changed and another node of the service is still
+assigning that change its revision, the pull waits for it; in the rare case
+it cannot (that node stopped mid-change, for longer than about half a
+minute), the pull is answered `503 temporarily_unavailable` with
+`Retry-After` rather than new content under the old revision, and the PEP
+simply polls again. A description change, or a policy marked orphaned when
+its application is deleted, changes no decision and is not a new revision.
+
+**A PEP must never install a set whose `revision` is lower than the one it
+holds, and must keep the highest revision of each document.** Two requests
+can be answered by two nodes a moment apart; the revision is how a PEP tells
+the newer answer from the older one.
+
+A PEP may report the revision it holds on its heartbeat, as
+`policyRevision` (a non-negative integer, or `null` to clear it). A PEP that
+reports one is **current** only when it holds the current sync token **and**
+the repository's current revision; the heartbeat answer carries that
+`revision`. A PEP that never reports one is current by its sync token alone,
+as before, so an older PEP keeps working unchanged. The PEP's page on the
+console shows the revision it holds beside the repository's, and the
+**Policies** tab shows each policy's revision and the repository's.
+
 ### The nudge is HTTPS only
 
 **The service nudges a PEP over HTTPS and nothing else, in every mode, and

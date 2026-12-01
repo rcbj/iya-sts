@@ -2047,6 +2047,14 @@
     "en": "665602e5460193b1",
     "text": "Ang tungkulin (ayon sa pangalan nito sa ou=roles) na MAY-ARI ng patakarang ito bilang patakaran nito sa pagiging karapat-dapat (#1072): pinagpapasyahan ito ng PDP nang mag-isa, para sa isang tao, upang sabihin kung maaaring ialok sa kanila ang dynamic na tungkuling iyon sa pag-sign in. Ang ganitong patakaran ay hindi kailanman ang ugat, hindi naaabot ng PolicyIdReference mula sa ugat, at hindi ipinapadala sa isang remote PEP."
   },
+  "xacmlPolicies.schema.attributes.xacmlRevision.what": {
+    "en": "572f9b0c6b06c3f3",
+    "text": "Ang rebisyon ng repository kung kailan huling nagbago ang policy na ito (#2352): isang positibong integer na itinatalaga ng serbisyong ito mula sa monotonic na policy counter ng realm tuwing nagbabago ang dokumento ng entry, ang enabled o root na flag nito, o ang may-ari nito (application, route o role), sa anumang pinto; ang paglalarawan at ang orphan mark ay walang binabagong desisyon at hindi itinuturing na pagbabago. Hindi kailanman isinusulat ng awtor; ang isang ldapmodify nito ay papalitan sa susunod na reconcile. Itinatago ng isang remote PEP ang pinakamataas na rebisyon ng bawat dokumentong hawak nito."
+  },
+  "xacmlPolicies.schema.attributes.xacmlRevisionDigest.what": {
+    "en": "ee8229c67e473b83",
+    "text": "Ang digest ng kung para saan itinalaga ang xacmlRevision (#2352): ang pangalan, ang dokumento, ang enabled at root na mga flag at ang may-ari (application, route, role), hindi ang paglalarawan o ang orphan mark. Ang pagbabagong nag-iiwan sa digest na ito — isang ldapmodify, isang LDIF restore, isang pagsulat sa pamamagitan ng store — ay bibigyan ng bagong rebisyon sa susunod na reconcile."
+  },
   "xacmlPeps.schema.objectClasses.xacmlPep.what": {
     "en": "2b063c0577e29981",
     "text": "Isang remote Policy Enforcement Point na nag-register sa Policy Decision Point na ito. ANG ROW AY ISANG TALAAN AT HINDI PAHINTULOT — ang PEP na hindi kailanman nagre-register ay makakapag-pull pa rin ng repository at makapagpapatupad. Ang naibibigay ng row ay puwesto sa console at address para sa change nudge."
@@ -2098,6 +2106,10 @@
   "xacmlPeps.schema.attributes.xacmlPepPolicyCount.what": {
     "en": "f985e1174e1c1b66",
     "text": "Ilang policy ang sinasabi ng PEP na na-load nito mula sa pull na iyon. Ang bilang na hindi tugma sa sa repository na ito ay palatandaan ng PEP na matagumpay na nag-pull at pagkatapos ay tumanggi sa isang document."
+  },
+  "xacmlPeps.schema.attributes.xacmlPepPolicyRevision.what": {
+    "en": "873fd3d6df6b9526",
+    "text": "Ang rebisyon ng policy repository na huling iniulat ng PEP na hawak nito (#2352), mula sa rebisyon ng set na in-install nito. Opsyonal: ang PEP na hindi kailanman nag-uulat nito ay napapanahon sa sync token lamang; ang nag-uulat ay napapanahon lamang habang kapareho rin ito ng rebisyon ng repository."
   },
   "xacmlPeps.schema.attributes.xacmlPepDecisions.what": {
     "en": "ca35f28698ce6c91",
