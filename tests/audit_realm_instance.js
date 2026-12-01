@@ -117,7 +117,7 @@ async function run(t) {
                  floor: null };
       };
       t.check(!rowOf().waived,
-              '4: a MariaDB body this role cannot read is not reported');
+              '4: a driver that cannot say (floor null) is not reported');
     } finally {
       store.lastProbe = savedProbe;
     }

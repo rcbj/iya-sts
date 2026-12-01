@@ -3792,29 +3792,42 @@ function fresh() {
 // instance into each row keeps the row, its chain checksums and the API's
 // closed model as they are, and covers the rows already stored.
 // ---------------------------------------------------------------------------
+//
+// The instant is read once per read (`instanceSince()`) and the per-row test
+// is inlined in each filter: it runs once per row of the ring and of the
+// table's answer, and an Entering line there would be the log.
+//
+// TWO CLOCKS: `createdAt` is the defining node's clock and a row's `at` the
+// recording node's, so where nodes' clocks disagree, rows recorded within
+// that skew of the moment the realm was defined may be shown or hidden.
 /**
- * Whether a row was recorded in the ambient realm's present instance.
+ * The instant the ambient realm's present instance was defined, or 0 when
+ * every row is its own (the default realm, or a realm with no `createdAt`).
  *
- * @param row - an audit row
- * @returns false for a row recorded before this realm was defined
+ * @returns milliseconds since the epoch, or 0
  */
-function ofCurrentInstance(row) {
-  log.debug("Entering ofCurrentInstance().");
+function instanceSince() {
+  log.debug("Entering instanceSince().");
   const realm = realms.current() || {};
   const since = Number(realm.createdAt);
-  log.debug("Leaving ofCurrentInstance().");
-  return realm.builtin || !(since > 0) || Number((row || {}).at) >= since;
+  log.debug("Leaving instanceSince().");
+  return realm.builtin || !(since > 0) ? 0 : since;
 }
 
 function merged() {
   log.debug("Entering merged().");
-  const mine = events.slice(0).filter(ofCurrentInstance);
+  const since = instanceSince();
+  const mine = events.slice(0).filter(function (row) {
+    return !since || Number((row || {}).at) >= since;
+  });
   const cap = Math.max(1, parseInt(maxEvents(), 10) || 1);
   // THE TABLE'S ROWS (#1616), as `fresh()` last read them, with this
   // process's own events beside them — those not yet written, and those
   // written since — each event once, by its origin and seq.
   const fromStore = Array.isArray(stored.rows)
-    ? stored.rows.filter(ofCurrentInstance) : null;
+    ? stored.rows.filter(function (row) {
+      return !since || Number((row || {}).at) >= since;
+    }) : null;
   if (!fromStore || !fromStore.length) {
     log.debug("Leaving merged().");
     // ONE PROCESS AND NO TABLE — memory, an LDIF store, development — or a
@@ -3892,8 +3905,10 @@ function restoreFromStore(opts) {
           const have = new Set(events.map(function (row) {
             return String(row.seq);
           }));
+          const since = instanceSince();
           const back = (rows || []).slice().reverse().filter(function (row) {
-            return !have.has(String(row.seq)) && ofCurrentInstance(row);
+            return !have.has(String(row.seq)) &&
+              (!since || Number((row || {}).at) >= since);
           });
           if (back.length) {
             const now = events.splice(0, events.length);
@@ -4110,7 +4125,7 @@ module.exports = {
   currentActor: ambientActor,
   list: list,
   localEvents: localEvents,
-  ofCurrentInstance: ofCurrentInstance,
+  instanceSince: instanceSince,
   authenticationEventsFor: authenticationEventsFor,
   authenticationEventsForPerson: authenticationEventsForPerson,
   summary: summary,

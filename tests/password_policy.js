@@ -346,12 +346,14 @@ async function checkThePolicy(t, who) {
       passwordPolicy.setDirectory(realDirectory);
     }
     t.check(shortRead.minLength === 8 &&
+            shortRead.sources.minLength === 'floored' &&
             shortRead.problems.some(function (one) {
               return /pwdMinLength/.test(one) && /STS-AUTHN-0641/.test(one);
             }),
-            'a stored minimum of 4 is read at the floor of 8, and the ' +
-            'problem is listed',
+            'a stored minimum of 4 is read at the floor of 8, labelled ' +
+            'floored, and the problem is listed',
             JSON.stringify({ minLength: shortRead.minLength,
+                             source: shortRead.sources.minLength,
                              problems: shortRead.problems }));
 
     const reset = passwordPolicy.reset('default');

@@ -81,6 +81,21 @@ variable "ldap_max_entries" {
   default     = 50000
 }
 
+variable "revocation_internal_hosts" {
+  description = <<-EOT
+    pki.revocationInternalHosts on every node (STS_PKI_REVOCATION_INTERNAL_HOSTS,
+    #2403): the hosts a product node may fetch a CRL or OCSP answer from
+    although they resolve to a private address. null, the default, is the
+    region's private DNS domain (".<region>.compute.internal", ".ec2.internal"
+    in us-east-1), because the suite's callback task serves the CRLs of the
+    certificate authorities its jobs make at its own private name
+    (runner/run-in-task.sh, TEST_CRL_HOST), and a product node refuses a
+    private address it is not told about (STS-PKI-0326). "" lists none.
+  EOT
+  type        = string
+  default     = null
+}
+
 variable "applications_max" {
   description = <<-EOT
     How many entries the default realm's ou=applications may hold

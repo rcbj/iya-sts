@@ -136,6 +136,7 @@
   "field.listOrRealm": ", ou realm (la liste du domaine)",
   "field.thisProfile": "ce profil",
   "field.defaultRealmProfile": "le profil du domaine par défaut",
+  "field.flooredProfile": "ce profil, relevé au minimum",
   "field.builtIn": "valeur par défaut intégrée",
   "schemaTable.objectClass": "Classe d’objet",
   "schemaTable.whatItIs": "Ce que c’est",

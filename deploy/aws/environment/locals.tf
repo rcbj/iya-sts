@@ -8,6 +8,11 @@ locals {
   # `aws_region`, as it always was.
   region = local.multi ? local.this_cell.region : var.aws_region
 
+  # THE HOSTS A PRODUCT NODE MAY FETCH REVOCATION FROM ON A PRIVATE ADDRESS
+  # (#2403): `revocation_internal_hosts`, or the region's private DNS domain,
+  # where the suite's callback task serves its jobs' CRLs (variables.tf).
+  revocation_internal_hosts = var.revocation_internal_hosts != null ? var.revocation_internal_hosts : (local.region == "us-east-1" ? ".ec2.internal" : ".${local.region}.compute.internal")
+
   # Every name starts `iya-sts-<environment>`; the deployer policy scopes
   # ELB, ECS, RDS and IAM to `iya-sts-*`. Roles take `iya-sts-env-` so the
   # policy can tell an environment's roles from the deployer's own.

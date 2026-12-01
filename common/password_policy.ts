@@ -620,8 +620,8 @@ class PasswordPolicy {
   // A MINIMUM LENGTH BELOW 8 (ASVS 5.0.0 6.2.1, #2403). The floor is the
   // model's own `min` on `minLength` (`models/directory/policy_password.tsp`),
   // so `parseField()` already refuses it; this only says which code the
-  // refusal carries. A stored value below it is unreadable to `read()`,
-  // which keeps the built-in default and lists the problem.
+  // refusal carries. A stored value below it is read by `read()` AT the
+  // floor (its source `floored`), and the problem is listed.
   /**
    * Whether a save names a minimum length below the model's floor.
    *
@@ -757,11 +757,13 @@ class PasswordPolicy {
         // A STORED MINIMUM LENGTH BELOW THE FLOOR (#2403, ASVS 5.0.0 6.2.1)
         // is read AT the floor, the nearest value the policy allows, not as
         // the built-in default: the operator asked for short passwords, and
-        // the floor is the least change that keeps them legal.
+        // the floor is the least change that keeps them legal. Its source
+        // is `floored`, not `directory`: the value in force is not the one
+        // the profile holds, and the console says so.
         if (parsed.problem && PasswordPolicy.belowLengthFloor(
               { minLength: raw }) && field.key === 'minLength') {
           values[field.key] = Number(field.min);
-          sources[field.key] = 'directory';
+          sources[field.key] = 'floored';
           problems.push(field.attribute + ' on ' + entry.dn + ' is ' +
                         String(raw).trim() + ', below the floor of ' +
                         field.min + ' (STS-AUTHN-0641), and ' + field.min +

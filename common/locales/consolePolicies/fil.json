@@ -136,6 +136,7 @@
   "field.listOrRealm": ", o realm (ang listahan ng realm)",
   "field.thisProfile": "ang profile na ito",
   "field.defaultRealmProfile": "ang profile ng default na realm",
+  "field.flooredProfile": "ang profile na ito, itinaas sa pinakamababa",
   "field.builtIn": "built-in na default",
   "schemaTable.objectClass": "Object class",
   "schemaTable.whatItIs": "Ano ito",

@@ -23,6 +23,9 @@
 //      it does in PostgreSQL (`mariadb/CLAUDE.md`);
 //   E. what PostgreSQL alone has does not leak in: no jsonb, no GIN, no
 //      trigger, no function, no `::` cast.
+//   I. (#2403's follow-up) against a real MariaDB when STS_TEST_MARIADB_URL
+//      names one: the audit procedures' floor is read by the application
+//      account from their COMMENT, which it can read and cannot write.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -246,6 +249,13 @@ function checkTheAuditLog(t, sql) {
       .test(proc(sql, n));
   }), 'H6. both delete only rows older than thirty days (#2403)',
           proc(sql, 'sts_audit_purge_realm'));
+  // AND SAY SO WHERE THE APPLICATION ACCOUNT CAN READ IT: a body is shown
+  // only to its definer, the comment to every account that may call it.
+  t.check(['sts_audit_retain', 'sts_audit_purge_realm'].every(function (n) {
+    return / SQL SECURITY DEFINER COMMENT 'sts-audit-floor-ms=2592000000' /
+      .test(proc(sql, n)) && proc(sql, n) === proc(upgrade, n);
+  }), 'H7. both carry the floor marker the application account reads, in ' +
+      'both scripts (#2403)', proc(sql, 'sts_audit_retain'));
   log.debug("Leaving checkTheAuditLog().");
 }
 
@@ -332,7 +342,112 @@ async function run(t) {
   checkTheScopeUpgrade(t);
   t.log.info('=== H. the append-only audit log (#1616) ===');
   checkTheAuditLog(t, sql);
+  await floorAsTheApplication(t, sql);
   log.debug("Leaving run().");
+}
+
+// ---------------------------------------------------------------------------
+// I. THE FLOOR AS THE APPLICATION ACCOUNT SEES IT (#2403's follow-up), when
+// STS_TEST_MARIADB_URL names a server the test may create a database and a
+// user on (both dropped after). The account holds EXECUTE on the two
+// procedures and nothing on their bodies, which MariaDB shows to their
+// definer only, so `auditPrivileges()` reads the COMMENT the script writes:
+// the script's procedures read as floored, the same procedures without the
+// comment (a store that ran an older copy) as not, and the account cannot
+// put the comment there itself.
+// ---------------------------------------------------------------------------
+async function floorAsTheApplication(t, sql) {
+  log.debug("Entering floorAsTheApplication().");
+  const url = process.env.STS_TEST_MARIADB_URL || '';
+  if (!url) {
+    t.log.info('=== I. skipped: STS_TEST_MARIADB_URL names no database ===');
+    log.debug("Leaving floorAsTheApplication(). Skipped.");
+    return;
+  }
+  t.log.info('=== I. the floor as the application account reads it ===');
+  const knexStore = require('../persistence/knex_store');
+  const sqlDialect = require('../persistence/sql_dialect');
+  const auditPortable = require('../persistence/audit_portable');
+  const scratch = 'floor_' + process.pid;
+  const user = 'floor_app_' + process.pid;
+  const proc = function (name) {
+    const m = new RegExp('^CREATE OR REPLACE PROCEDURE ' + name + '\\b.*$',
+                         'm').exec(sql);
+    return m ? m[0].replace(/;$/, '') : '';
+  };
+  const procedures = ['sts_audit_retain', 'sts_audit_purge_realm'];
+  const admin = knexStore.openConnection({ connectionString: url });
+  await admin.connect();
+  let owner = null;
+  let app = null;
+  try {
+    await admin.query('CREATE DATABASE ' + scratch);
+    owner = knexStore.openPool({ connectionString:
+      url.replace(/\/[^/?]*(\?|$)/, '/' + scratch + '$1') }, { max: 2 });
+    await owner.query('CREATE TABLE sts_realms (id VARCHAR(64) PRIMARY KEY, ' +
+                      'retiring_at BIGINT)');
+    await owner.query('CREATE TABLE sts_audit (realm VARCHAR(64) NOT NULL, ' +
+                      'origin VARCHAR(255) NOT NULL DEFAULT \'\', seq BIGINT ' +
+                      'NOT NULL, at BIGINT NOT NULL, body LONGTEXT NOT NULL, ' +
+                      'PRIMARY KEY (realm, origin, seq))');
+    for (const name of procedures) {
+      await owner.query(proc(name));
+    }
+    await admin.query('CREATE USER \'' + user + '\'@\'%\' IDENTIFIED BY ' +
+                      '\'probe-app\'');
+    await admin.query('GRANT SELECT, INSERT ON ' + scratch + '.sts_audit TO ' +
+                      '\'' + user + '\'@\'%\'');
+    for (const name of procedures) {
+      await admin.query('GRANT EXECUTE ON PROCEDURE ' + scratch + '.' + name +
+                        ' TO \'' + user + '\'@\'%\'');
+    }
+    const parsed = new URL(url.replace(/^mariadb:/, 'http:'));
+    app = knexStore.openPool({ connectionString: 'mariadb://' + user +
+      ':probe-app@' + parsed.host + '/' + scratch }, { max: 2 });
+    const probe = auditPortable.forDriver({
+      dialect: sqlDialect.forEngine('mariadb'), pool: app });
+    const hidden = await app.query('SELECT COUNT(*) AS n FROM ' +
+      'information_schema.routines WHERE routine_schema = DATABASE() AND ' +
+      'routine_definition IS NULL');
+    t.check(Number((hidden.rows[0] || {}).n) === 2,
+            'I1. the application account cannot read either body',
+            JSON.stringify(hidden.rows));
+    const marked = await probe.auditPrivileges();
+    t.check(marked.present && marked.functions && !marked.writable &&
+            marked.floor === true,
+            'I2. the script\'s procedures read as floored to it',
+            JSON.stringify(marked));
+    for (const name of procedures) {
+      await owner.query(proc(name).replace(
+        / COMMENT 'sts-audit-floor-ms=\d+'/, ''));
+    }
+    const unmarked = await probe.auditPrivileges();
+    t.check(unmarked.functions && unmarked.floor === false,
+            'I3. the same procedures without the comment read as not ' +
+            'floored', JSON.stringify(unmarked));
+    let refused = '';
+    try {
+      await app.query('ALTER PROCEDURE sts_audit_retain COMMENT ' +
+                      '\'sts-audit-floor-ms=2592000000\'');
+    } catch (e) {
+      log.debug("Caught in floorAsTheApplication(): " +
+                ((e && e.message) || e));
+      refused = String((e && e.message) || e);
+    }
+    t.check(/denied/i.test(refused),
+            'I4. and the account cannot write the marker itself', refused);
+  } finally {
+    if (app) {
+      await app.end();
+    }
+    if (owner) {
+      await owner.end();
+    }
+    await admin.query('DROP DATABASE IF EXISTS ' + scratch);
+    await admin.query('DROP USER IF EXISTS \'' + user + '\'@\'%\'');
+    await admin.end();
+  }
+  log.debug("Leaving floorAsTheApplication().");
 }
 
 module.exports = {

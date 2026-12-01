@@ -1862,10 +1862,13 @@ class PoliciesPage {
                          : t.text('consolePolicies.no'))
         : String(field.default)) +
                                                 '</td>' +
-      '<td class="' + (field.source === 'directory' ? '' : 'state-none') +
+      '<td class="' + (field.source === 'directory' ||
+                       field.source === 'floored' ? '' : 'state-none') +
       '">' +
       kit.esc(field.source === 'directory'
         ? t.text('consolePolicies.field.thisProfile')
+        : field.source === 'floored'
+          ? t.text('consolePolicies.field.flooredProfile')
         : field.source === 'default realm'
           ? t.text('consolePolicies.field.defaultRealmProfile')
           : t.text('consolePolicies.field.builtIn')) +

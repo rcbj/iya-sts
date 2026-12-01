@@ -136,6 +136,7 @@
   "field.listOrRealm": ", oder realm (die Liste des Bereichs)",
   "field.thisProfile": "dieses Profil",
   "field.defaultRealmProfile": "das Profil des Standardbereichs",
+  "field.flooredProfile": "dieses Profil, auf das Minimum angehoben",
   "field.builtIn": "integrierter Standard",
   "schemaTable.objectClass": "Objektklasse",
   "schemaTable.whatItIs": "Was es ist",
