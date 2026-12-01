@@ -16,7 +16,8 @@
 //      `/admin/console.css` and the document every `/admin` path answers are
 //      sent brotli or gzip by Accept-Encoding (brotli first, `q=0` refusing
 //      one, `*` offering both, nothing asked being nothing sent), each
-//      decompressing to the plain bytes, each with `Vary: Accept-Encoding`;
+//      decompressing to the plain bytes (the document's per-response
+//      script nonce set aside, #2402), each with `Vary: Accept-Encoding`;
 //      a realm's document, compressed, still loads the realm's own script;
 //      an `/admin-api` answer is never compressed (BREACH); and the
 //      console's catalogs are one compressed static file.
@@ -272,6 +273,18 @@ function passwordGrant(clientId, headers) {
     resource: API }, headers);
 }
 
+// The HTML document's CSP nonce is minted per response (#2402). Two
+// bodies are one document once that nonce, and only that nonce, is one
+// placeholder. A static file has none, so this is identity there.
+function stableNonce(html) {
+  log.debug("Entering stableNonce().");
+  const stable = String(html)
+    .replace(/nonce="[A-Za-z0-9_-]{22}"/g, "nonce=\"NONCE\"")
+    .replace(/'nonce-[A-Za-z0-9_-]{22}'/g, "'nonce-NONCE'");
+  log.debug("Leaving stableNonce().");
+  return stable;
+}
+
 async function compression() {
   log.debug("Entering compression().");
   log.info("=== A. the console's files, compressed where asked ===");
@@ -299,8 +312,8 @@ async function compression() {
       assert.strictEqual(plain.coding, "");
       assert.strictEqual(br.coding, "br");
       assert.strictEqual(gz.coding, "gzip");
-      assert.ok(br.plain === plain.plain && gz.plain === plain.plain,
-                "the decoded bytes differ");
+      assert.strictEqual(stableNonce(br.plain), stableNonce(plain.plain));
+      assert.strictEqual(stableNonce(gz.plain), stableNonce(plain.plain));
       assert.ok(br.size < plain.size && gz.size < plain.size,
                 plain.size + " plain, " + br.size + " br, " + gz.size +
                 " gzip");
@@ -316,7 +329,8 @@ async function compression() {
         function () {
     assert.strictEqual(realmBr.coding, "br");
     assert.ok(realmBr.plain.indexOf(wanted) >= 0, wanted);
-    assert.strictEqual(realmBr.plain, realmPlain.plain);
+    assert.strictEqual(stableNonce(realmBr.plain),
+                       stableNonce(realmPlain.plain));
   });
   const answer = await rawGet(base + "/admin-api/me", "gzip, br",
     { authorization: "Bearer " + process.env.STS_ADMIN_API_TOKEN });
