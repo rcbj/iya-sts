@@ -120,6 +120,16 @@
 //   * A token minted in ANOTHER CELL (a session held away from its person's
 //     home, #98) is on that cell's register, which this one does not read;
 //     it expires as before.
+//   * A token minted BEFORE #2372 recorded no `roles` or `groups` and was
+//     filed under no `cr:`/`cs:` row (a record's index keys are computed
+//     when it is written), so a role or group change keeps it and a
+//     client's change does not find it; it expires as before.
+//
+// **WHAT THE INDEX COSTS.** Each token is filed under one `cr:` row per role
+// and one `cs:` row per scope value it carries (at most 64 of each), so an
+// on-demand register writes that many more `sts_minted_index` rows per
+// token — a handful for an ordinary token. That is the price of a client's
+// change reading only the tokens that carry what was taken.
 //
 // **THE ONE REVOCATION SET.** Every token is revoked through
 // `stats.revoke()`, the set `/oauth2/revoke` writes and that introspection

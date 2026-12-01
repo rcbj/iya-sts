@@ -101,7 +101,9 @@ role or a group taken away revokes the access tokens that carry it and keeps
 the refresh token, whose next access token no longer carries it. A
 permission or a scope is part of the refresh token's own grant, so for
 those the refresh token is revoked too. A token that recorded nothing the
-change could be matched against is kept rather than revoked on a guess.
+change could be matched against is kept rather than revoked on a guess:
+that includes a token issued before this version, which recorded no roles or
+groups and is not filed by what it carries. Such a token expires as before.
 
 Giving a role, a membership or a permission revokes nothing: a token then
 carries less than its holder may have, never more.
