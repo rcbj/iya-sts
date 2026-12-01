@@ -22,9 +22,13 @@
  *      would refuse first), then the signature chain itself.
  *   1  TEXT: the bytes as token TEXT (base64url) through the public
  *      inspect() door.
- *   2+ AUTHORIZER (when the engine has one): the bytes as a serialized
+ *   2  AUTHORIZER (when the engine has one): the bytes as a serialized
  *      Biscuit whose blocks are decoded unverified and loaded into a world,
  *      run to a fixpoint under small run limits, and authorized.
+ *   3  DATALOG TEXT (when the engine has a parser): the bytes as an
+ *      authorizer's source — what a resource server's attenuation block and
+ *      the authorizer are written in — parsed, printed, encoded as a block,
+ *      and run as a world of its own.
  * ---------------------------------------------------------------------------
  */
 #include <stdint.h>
@@ -62,7 +66,7 @@ static void decode_target(const uint8_t *p, size_t n, int run_world) {
   }
 #ifdef BSC_HAVE_WORLD
   if (run_world && blocks && decoded == tok.nblocks) {
-    bsc_limits lim = { 2000u, 20u, 50000u };
+    bsc_limits lim = { 2000u, 20u, 50000u, 0u };
     bsc_world *w = bsc_world_new(&t, &lim);
     int ok = w != NULL;
     for (uint32_t i = 0; ok && i < decoded; i++) {
@@ -86,6 +90,36 @@ static void decode_target(const uint8_t *p, size_t n, int run_world) {
   bsc_ctx_free(&ctx);
 }
 
+#ifdef BSC_HAVE_WORLD
+static void text_target(const uint8_t *p, size_t n) {
+  bsc_ctx ctx;
+  bsc_interner in;
+  bsc_keytab keys;
+  bsc_tables t;
+  bsc_block blk;
+  memset(&keys, 0, sizeof(keys));
+  bsc_ctx_init(&ctx);
+  if (bsc_intern_init(&in, &ctx) == 0 &&
+      bsc_tables_init(&t, &ctx, &in, &keys) == 0 &&
+      bsc_parse_block(&t, (const char *)p, n, NULL, 0, 1, &blk) == 0) {
+    bsc_buf out;
+    bsc_buf_init(&out, &ctx);
+    bsc_print_block(&out, &t, &blk);
+    bsc_buf enc;
+    bsc_buf_init(&enc, &ctx);
+    (void)bsc_encode_block(&t, &blk, &enc);
+    bsc_limits lim = { 2000u, 20u, 50000u, 0u };
+    bsc_world *w = bsc_world_new(&t, &lim);
+    if (w && bsc_world_add_block(w, &blk, BSC_AUTH_BIT) == 0 &&
+        bsc_world_run(w) == 0) {
+      uint32_t policy;
+      (void)bsc_world_authorize(w, &policy);
+    }
+  }
+  bsc_ctx_free(&ctx);
+}
+#endif
+
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   if (size < 1) {
@@ -94,14 +128,18 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   uint8_t which = data[0];
   data++;
   size--;
-  if (which % 3u == 0) {
+  if (which % 4u == 0) {
     decode_target(data, size, 0);
-  } else if (which % 3u == 1) {
+  } else if (which % 4u == 1) {
     char *out = bsc_inspect((const char *)data, size, BSC_ALG_ED25519, ROOT,
                             sizeof(ROOT));
     bsc_result_free(out);
-  } else {
+  } else if (which % 4u == 2) {
     decode_target(data, size, 1);
+  } else {
+#ifdef BSC_HAVE_WORLD
+    text_target(data, size);
+#endif
   }
   return 0;
 }
