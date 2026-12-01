@@ -885,6 +885,59 @@ async function childBody() {
   t.check(filledLater === 0,
           'O9. the walk fills the index in the background and the next ' +
           'attempt is counted', String(filledLater));
+  // O10-O12: AN ISSUANCE READS NO REGISTER-WIDE LISTING (#2373's
+  // follow-up): the holder's own rows give the count, the expiry and the
+  // replaced serials, and an expired certificate still frees its place and
+  // leaves the register.
+  let registerReads = 0;
+  const countReads = function (id, useCase) {
+    registerReads += 1;
+    return realCertificatesFor(id, useCase);
+  };
+  const fayFirst = await inRealm(function () {
+    return tlsClient.issue(undefined, { username: 'tlsfay', days: 1 });
+  });
+  config.setOverride('pki.personTlsClientCertificateMax', '1');
+  const realNowO = Date.now;
+  let fayAgain = null;
+  let fayRotated = null;
+  let rotateReads = -1;
+  pki.certificatesFor = countReads;
+  try {
+    Date.now = function () {
+      return realNowO() + 2 * 86400 * 1000;
+    };
+    fayAgain = await inRealm(function () {
+      return tlsClient.issue(undefined, { username: 'tlsfay' });
+    });
+    const issueReads = registerReads;
+    fayRotated = fayAgain.ok ? await inRealm(function () {
+      return tlsClient.issue(undefined, { username: 'tlsfay',
+        replaces: [fayAgain.issued.serialHex] });
+    }) : null;
+    rotateReads = registerReads - issueReads;
+    registerReads = issueReads;
+  } finally {
+    Date.now = realNowO;
+    pki.certificatesFor = realCertificatesFor;
+    config.clearOverride('pki.personTlsClientCertificateMax');
+  }
+  t.check(fayFirst.ok && fayAgain && fayAgain.ok && registerReads === 0,
+          'O10. at a cap of one, a certificate that has expired frees its ' +
+          'place, and the issuance reads no register-wide listing',
+          JSON.stringify([fayFirst.ok, fayAgain && fayAgain.ok,
+                          errorCodes.codeOf(fayAgain || {}), registerReads]));
+  t.check(!tlsClient.listFor(REALM, 'tlsfay').some(function (one) {
+    return fayFirst.ok && one.serialHex === fayFirst.issued.serialHex;
+  }), 'O11. and the expired one has left the register, pruned from the ' +
+      'holder\'s own rows');
+  t.check(!!fayRotated && fayRotated.ok &&
+          (fayRotated.replaced || []).length === 1 && rotateReads === 0 &&
+          stateOf('tlsfay', fayAgain.issued.serialHex) === 'revoked',
+          'O12. a rotation naming what it replaces is checked and revoked ' +
+          'without a register-wide listing',
+          JSON.stringify([fayRotated && fayRotated.ok,
+                          fayRotated && fayRotated.replaced, rotateReads]));
   await new Promise(function (ok) {
     listener.close(ok);
   });
