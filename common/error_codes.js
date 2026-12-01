@@ -26666,6 +26666,14 @@ const CODES = [
       '(STS-XACML-0349 beside it). A revision is never answered with content ' +
       'it does not describe; the PEP polls again.',
     spec: 'none (HTTP 503)' },
+  { code: 'STS-XACML-0353',
+    summary: 'A change nudge to a remote PEP was not sent because the realm ' +
+      'could not sign it (#2397): the nudge is a JWS signed with the ' +
+      'realm\'s signing key in the first JOSE algorithm of the realm\'s ' +
+      'signature policy that the PEP verifies (RS, PS or ES), and the ' +
+      'signer refused. Recorded on the audit log and on the PEP\'s row; the ' +
+      'PEP converges on its next poll.',
+    spec: 'none — an audit row; nothing is dialled' },
   // ===== XPEP ==============================================================
   { code: 'STS-XPEP-0001',
     summary: 'The error-code registry could not be loaded from ./error_codes ' +
@@ -27353,8 +27361,8 @@ const CODES = [
   { code: 'STS-XPEP-0120',
     summary: 'A remote PEP was nudged with `full` within a poll interval of ' +
       'its last full pull, so it pulled as usual: a full pull is honoured ' +
-      'at most once a poll interval, because POST /notify is not ' +
-      'authenticated (2026-11-16).',
+      'at most once a poll interval, because each one has the PDP send ' +
+      'every document (2026-11-16; the nudge itself is signed since #2397).',
     spec: 'none — an info line in the PEP\'s log' },
   { code: 'STS-XPEP-0121',
     summary: 'A job on a remote PEP listener\'s thread pool panicked. Its ' +
@@ -27566,6 +27574,38 @@ const CODES = [
       'answer\'s revision is the new floor and its policies\' revisions ' +
       'replace those held. Logged once each time.',
     spec: 'none — logged at warn; the lower set is enforced' },
+  { code: 'STS-XPEP-0144',
+    summary: 'A remote PEP refused a nudge with 401 because it carried no ' +
+      'signed `jws` (#2397): the body was not JSON or had no `jws` member — ' +
+      'a service older than #2397, or a caller that is not the PDP. Nothing ' +
+      'was pulled; the PEP converges by polling. Logged at warn once per ' +
+      'process, at debug afterwards.',
+    spec: 'HTTP 401 `invalid_nudge`; the code is logged, never sent' },
+  { code: 'STS-XPEP-0145',
+    summary: 'A remote PEP refused a nudge with 401 because its signature did ' +
+      'not verify (#2397): not a compact JWS, not typed pep-nudge+jwt, an ' +
+      'algorithm the PEP does not verify (RS, PS and ES only; a ' +
+      'post-quantum-only realm\'s nudge lands here), no key in the realm\'s ' +
+      'JWKS fetched from PEP_PDP_URL/oauth2/jwks after one refetch, or a ' +
+      'signature that is wrong. Nothing was pulled. Logged at warn once per ' +
+      'reason, at debug afterwards.',
+    spec: 'HTTP 401 `invalid_nudge`; the code is logged, never sent' },
+  { code: 'STS-XPEP-0146',
+    summary: 'A remote PEP refused a signed nudge with 401 because its claims ' +
+      'did not hold (#2397): `event` not policy-repository-changed, `aud` ' +
+      'not this PEP\'s name (PEP_NAME or its registered name), `iss` not ' +
+      'its PDP\'s realm path (compared with PEP_PDP_URL\'s), `exp` passed ' +
+      'or `iat` in the future beyond 30 seconds of skew, a lifetime over 120 ' +
+      'seconds, or no usable `jti`. Nothing was pulled. Logged at warn once ' +
+      'per reason, at debug afterwards.',
+    spec: 'HTTP 401 `invalid_nudge`; the code is logged, never sent' },
+  { code: 'STS-XPEP-0147',
+    summary: 'A remote PEP refused a signed nudge with 401 because its `jti` ' +
+      'had been accepted before — a replay, or a second copy arriving with ' +
+      'the first — or because the bounded set of seen identifiers (4096, ' +
+      'each kept until its exp) was full (#2397). Nothing was pulled. ' +
+      'Logged at warn once per reason, at debug afterwards.',
+    spec: 'HTTP 401 `invalid_nudge`; the code is logged, never sent' },
   { code: 'STS-AUTHZEN-0001',
     summary: 'An AuthZEN access evaluation request was not a JSON object.',
     spec: 'HTTP 400, an error message' },
