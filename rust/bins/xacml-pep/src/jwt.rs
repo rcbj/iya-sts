@@ -154,7 +154,8 @@ fn digest_of(alg: &str) -> Option<MessageDigest> {
     }
 }
 
-const SUPPORTED: [&str; 9] = [
+/// The algorithms verified here.
+pub const SUPPORTED: [&str; 9] = [
     "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384",
     "ES512",
 ];
@@ -414,6 +415,16 @@ pub mod testing {
         claims: &Value,
     ) -> String {
         let header = json!({ "alg": alg, "kid": kid, "typ": "at+jwt" });
+        sign_header(key, &header, claims)
+    }
+
+    /// A compact JWS of `claims` under `header`, signed with its `alg`.
+    pub fn sign_header(
+        key: &PKey<Private>,
+        header: &Value,
+        claims: &Value,
+    ) -> String {
+        let alg = header["alg"].as_str().unwrap_or("RS256");
         let input = format!(
             "{}.{}",
             b64url_encode(header.to_string().as_bytes()),

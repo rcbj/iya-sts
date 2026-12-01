@@ -61,6 +61,22 @@
 // needs a new one. The body is built in `nudge()` and is three members; keep
 // it that way, or move the argument.
 //
+// **AND SINCE #2397 (rcbj, 2026-12-01) IT IS SIGNED.** The nudge carried
+// nothing, but it made a PEP pull, and `full` made this service send every
+// document — so a PEP answered it for anybody who reached its listener.
+// Now the body carries a fourth member, `jws`: the same facts as a
+// short-lived JWS signed with the realm's signing key (`helpers.
+// signJwtAsOffLoop()`, the crypto in `common/crypto.js`), typed
+// `pep-nudge+jwt`, `aud` the PEP's registered name, `iss` the realm's PDP
+// (`pdpIdentity()`, or the realm prefix alone when nothing absolute is
+// known), `iat`, `exp` sixty seconds on, a random `jti`, `event` and `full`.
+// The PEP verifies it against the realm's JWKS fetched from its own PDP and
+// refuses anything else 401. The signature adds a PROOF, not a fact: there
+// is still nothing in the body a pull does not fetch, so the argument above
+// stands. The plain members stay beside it, so a PEP older than #2397 reads
+// `full` as it did; a newer PEP refuses an older service's unsigned nudge
+// and converges by polling.
+//
 // ---------------------------------------------------------------------------
 // AND FOUR BOUNDS, WHICH ARE SSF'S FOUR BECAUSE TWO FAMILIES MAKING ONE
 // OUTBOUND REQUEST EACH SHOULD BE CONFIGURED THE SAME WAY.
@@ -158,6 +174,9 @@ import pki = require('../common/pki');
 // The one place this service parses a certificate (#453), for the pin.
 import stsCrypto = require('../common/crypto');
 import truststores = require('../common/truststores');
+// Which JOSE algorithm the realm may sign the nudge with (#2397, #1368).
+// `helpers.js` loads it first; a leaf that requires nothing here.
+import SignaturePolicy = require('../common/signature_policy');
 
 const { URL } = url;
 
@@ -204,6 +223,14 @@ interface PepNotifierDeps {
   // The `pdp` member of the body (#1830): the base this realm's PDP is
   // reached at, '' when it cannot be known. `nudge()` argues it.
   pdpIdentity(): string;
+  // The realm prefix alone (`/realm/acme`, '' for the default realm): the
+  // signed nudge's `iss` when `pdpIdentity()` has nothing absolute (#2397).
+  realmPrefix(): string;
+  // The nudge's claims signed with the realm's key (#2397): a compact JWS
+  // typed `pep-nudge+jwt`. Rejects when the realm cannot sign.
+  signNudge(claims: Record<string, unknown>): Promise<string>;
+  // A fresh `jti`.
+  nudgeId(): string;
 }
 
 /**
@@ -211,6 +238,32 @@ interface PepNotifierDeps {
  * pull, whose hosted application the `pdp` member's base is that of.
  */
 const PDP_PULL_PATH = '/xacml/pep/policies';
+
+/**
+ * The signed nudge's `typ` (#2397): what tells the PEP this JWS is a nudge
+ * and not another token the realm signed.
+ */
+const NUDGE_TYP = 'pep-nudge+jwt';
+
+/**
+ * How long a signed nudge is valid, in seconds (#2397). It is delivered or
+ * refused within `xacml.pepNotifyTimeoutMs`; a minute is that and a clock
+ * a little apart.
+ */
+const NUDGE_LIFETIME_S = 60;
+
+/**
+ * The algorithms the remote PEP verifies a nudge with (`jwt.rs`): RSA,
+ * RSA-PSS and ECDSA. The realm signs with the first of its own policy's
+ * JOSE signing list that is one of these.
+ */
+const PEP_VERIFIES = ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512',
+                      'ES256', 'ES384', 'ES512'];
+
+/**
+ * The code a nudge that could not be signed is recorded under (#2397).
+ */
+const UNSIGNED_CODE = 'STS-XACML-0353';
 
 // A PEP that answers a nudge with more than this is not answering a nudge. The
 // expected reply is 204 with nothing in it; 16 KiB is generous for the error
@@ -316,6 +369,42 @@ class PepNotifier {
         helpers.log.debug("Leaving pdpIdentity().");
         return /^https?:\/\//i.test(url)
           ? url.slice(0, url.length - PDP_PULL_PATH.length) : '';
+      },
+      realmPrefix: function () {
+        helpers.log.debug("Entering realmPrefix().");
+        // `urlOf()` with no request and nothing pinned is the realm
+        // prefix and the path; with something pinned it is absolute, and
+        // `pdpIdentity()` answered first.
+        const url = helpers.urlOf(null, PDP_PULL_PATH);
+        const path = /^https?:\/\//i.test(url) ? new URL(url).pathname : url;
+        helpers.log.debug("Leaving realmPrefix().");
+        return path.endsWith(PDP_PULL_PATH)
+          ? path.slice(0, path.length - PDP_PULL_PATH.length) : '';
+      },
+      signNudge: function (claims: Record<string, unknown>) {
+        helpers.log.debug("Entering signNudge().");
+        // THE ALGORITHM IS THE REALM'S POLICY'S (#1368), narrowed to what
+        // the PEP verifies: the first of the realm's JOSE signing list it
+        // can check. A realm that signs none of them (post-quantum only)
+        // falls back to its default, which the PEP refuses — and the PEP
+        // converges by polling, which is what a lost nudge always costs.
+        const usable = SignaturePolicy.effective('jose', 'sign')
+          .filter(function (alg: string) {
+            return PEP_VERIFIES.indexOf(alg) >= 0;
+          });
+        const alg = usable.length ? usable[0] :
+          SignaturePolicy.defaultJoseAlg();
+        helpers.log.debug("Leaving signNudge(). alg=" + alg);
+        // certificate-header: none — the PEP finds the key by kid in the
+        // realm's JWKS from its own PDP; a certificate would be bytes it
+        // reads nothing in.
+        return helpers.signJwtAsOffLoop(claims, alg, null,
+                                        { header: { typ: NUDGE_TYP } });
+      },
+      nudgeId: function () {
+        helpers.log.debug("Entering nudgeId().");
+        helpers.log.debug("Leaving nudgeId().");
+        return stsCrypto.randomToken(128);
       }
     };
   }
@@ -633,8 +722,42 @@ class PepNotifier {
   }
 
   /**
-   * Posts the three-member nudge (event, time and the PDP's issuer) to one
-   * notify URL.
+   * The signed nudge's claims (#2397): the realm's PDP as `iss`, the PEP's
+   * registered name as `aud`, sixty seconds from now, a fresh `jti`, the
+   * event and `full`.
+   * @param pdp - the `pdp` member of the body: the PDP's absolute base, or
+   *   '' when none is known
+   * @param pep - the PEP's registered name
+   * @param full - a Sync's: pull every document whole
+   * @returns the claims
+   */
+  nudgeClaims(pdp: string, pep: string,
+              full: boolean): Record<string, unknown> {
+    const { log } = this.deps;
+    log.debug('Entering PepNotifier.nudgeClaims().');
+    const now = Math.floor(Date.now() / 1000);
+    // NEVER AN EMPTY ISSUER: with nothing absolute known (no request, no
+    // pinned base) the realm prefix names the realm the PEP's PDP URL
+    // ends with, and '/' the default realm. The PEP compares that path.
+    const iss = pdp || this.deps.realmPrefix() || '/';
+    const claims: Record<string, unknown> = {
+      iss: iss,
+      aud: pep,
+      iat: now,
+      exp: now + NUDGE_LIFETIME_S,
+      jti: this.deps.nudgeId(),
+      event: 'policy-repository-changed'
+    };
+    if (full) {
+      claims.full = true;
+    }
+    log.debug('Leaving PepNotifier.nudgeClaims().');
+    return claims;
+  }
+
+  /**
+   * Posts the nudge — event, time, the PDP's issuer, `full` on a Sync, and
+   * since #2397 the same signed as `jws` — to one notify URL.
    *
    * It resolves and never rejects; a nudge refused before dialling is
    * recorded on the audit log.
@@ -642,15 +765,17 @@ class PepNotifier {
    * @param issuer - the PDP's identifier, carried as `pdp` in the body;
    *   empty asks `pdpIdentity()` for this realm's (#1830)
    * @param options - `{ full: true }` asks the PEP to pull every document
-   *   whole (a Sync from the console, 2026-11-16)
+   *   whole (a Sync from the console, 2026-11-16); `pep` is the PEP's
+   *   registered name, the signed nudge's audience (#2397)
    * @returns a promise of `{ ok, status, why }`
    */
   nudge(url: unknown, issuer?: unknown,
-        options?: { full?: boolean }): Promise<NudgeResult> {
+        options?: { full?: boolean; pep?: string }): Promise<NudgeResult> {
     const self = this;
     const { log, https, userAgent } = this.deps;
     log.debug('Entering PepNotifier.nudge(). url=' + url);
     const full = !!(options && options.full);
+    const pep = String((options && options.pep) || '');
     log.debug("Leaving PepNotifier.nudge().");
     return new Promise(function (resolve: (r: NudgeResult) => void) {
       if (!self.notifyAllowed()) {
@@ -701,111 +826,160 @@ class PepNotifier {
       // '' until then, so the member was always empty. An explicit issuer
       // still wins; '' asks `pdpIdentity()`, which is '' only with nothing
       // pinned and no request in hand. The PEP reads none of it.
+      const pdp = String(issuer || self.deps.pdpIdentity() || '');
       const fields: Record<string, unknown> = {
         event: 'policy-repository-changed',
         at: new Date().toISOString(),
-        pdp: String(issuer || self.deps.pdpIdentity() || '')
+        pdp: pdp
       };
       if (full) {
         fields.full = true;
       }
-      const body = JSON.stringify(fields);
-      const transport = https;
-      const request = transport.request(Object.assign({
-        method: 'POST',
-        hostname: parsed.hostname,
-        port: parsed.port || 443,
-        path: parsed.pathname + parsed.search,
-        headers: { 'Content-Type': 'application/json',
-                   'Content-Length': Buffer.byteLength(body),
-                   // WHO IS CALLING, AND WHICH BUILD OF IT. This is the
-                   // WEAKEST of this repository's three outbound requests —
-                   // no specification asks for it at all, and a PEP pulls and
-                   // converges whether or not the nudge arrives — which is
-                   // exactly why the receiver deserves to be told what an
-                   // unsolicited POST it never asked for is. RFC 9110 product
-                   // form; common/version.js owns the product token.
-                   'User-Agent': userAgent },
-        timeout: self.timeoutMs()
-      // Verification ON, the anchors above beside node's store, the RFC 9525
-      // host check with the path rules (#201), and the pin.
-      }, policy.options),
-      function (response) {
-        let received = 0;
-        const chunks: Buffer[] = [];
-        response.on('data', function (chunk: Buffer) {
-          received += chunk.length;
-          if (received <= MAX_BODY_BYTES) {
-            chunks.push(chunk);
-            return;
-          }
-          // A body over the cap is not read further and the request is
-          // ended. What a PEP says back is not used for anything, so there is
-          // nothing to lose by truncating it.
-          response.destroy();
-        });
-        response.on('end', function () {
-          const status = response.statusCode || 0;
-          if (status >= 300 && status < 400) {
-            log.debug('Leaving nudge(). A redirect.');
-            self.recordUndelivered('STS-XACML-0067', parsed.origin,
-                                   'A PEP\'s notify endpoint answered a ' +
-                                   'nudge with a redirect, which is not ' +
-                                   'followed.');
-            resolve({ ok: false, status: status,
-                      why: 'The notify endpoint answered ' + status +
-                           '. Redirects are not followed: a nudge posted ' +
-                           'wherever a Location said would be this ' +
-                           'service dialling an address nobody ' +
-                           'configured.' });
-            return;
-          }
-          if (status >= 200 && status < 300) {
-            log.debug('Leaving nudge(). ' + status);
-            resolve({ ok: true, status: status,
-                      why: 'The PEP answered ' + status + '.' });
-            return;
-          }
-          const text = Buffer.concat(chunks).toString('utf8').trim();
-          log.debug('Leaving nudge(). Refused with ' + status);
-          self.recordUndelivered('STS-XACML-0068', parsed.origin,
-                                 'A PEP\'s notify endpoint answered a nudge ' +
-                                 'with HTTP ' + status + '.');
-          resolve({ ok: false, status: status,
-                    why: 'The PEP answered ' + status +
-                         (text ? ': ' + text.slice(0, 300) : '.') });
-        });
-      });
-      let timedOut = false;
-      request.on('timeout', function () {
-        timedOut = true;
-        request.destroy(new Error('the notify endpoint did not answer ' +
-                                  'within ' + self.timeoutMs() + 'ms'));
-      });
-      request.on('error', function (error) {
-        log.debug('Leaving nudge(). Failed.');
-        if (timedOut) {
-          self.recordUndelivered('STS-XACML-0069', parsed.origin,
-                                 'A PEP\'s notify endpoint did not answer a ' +
-                                 'nudge within xacml.pepNotifyTimeoutMs.');
-        } else {
-          self.recordUndelivered('STS-XACML-0070', parsed.origin,
-                                 'A nudge could not be delivered to a PEP\'s ' +
-                                 'notify endpoint: the connection failed.');
-        }
+      // SIGNED (#2397): the same facts as a JWS the PEP verifies against
+      // the realm's key set from its own PDP. The plain members stay for a
+      // PEP older than that, which reads `full` alone. A nudge that cannot
+      // be signed is not sent: a newer PEP would refuse it, and every PEP
+      // converges by polling.
+      let signing: Promise<string>;
+      try {
+        signing = self.deps.signNudge(self.nudgeClaims(pdp, pep, full));
+      } catch (e) {
+        log.debug('Caught in PepNotifier.nudge(): ' +
+                  ((e && (e as Error).message) || e));
+        signing = Promise.reject(e);
+      }
+      signing.then(function (jws: string) {
+        fields.jws = jws;
+        dial(JSON.stringify(fields));
+      }, function (e: unknown) {
+        log.debug('Leaving nudge(). Not signed.');
+        const why = (e && (e as Error).message) || String(e);
+        self.recordUndelivered(UNSIGNED_CODE, parsed.origin,
+                               'A change nudge was not sent: the realm ' +
+                               'could not sign it.');
+        resolve({ ok: false, status: 0,
+                  why: 'The nudge could not be signed: ' + why +
+                       '. The PEP converges on its next poll.' });
+      }).catch(function (e: unknown) {
+        // `dial()` threw before its request was made: what a throw in the
+        // executor rejected with before the signature moved the dial into
+        // a continuation. Recorded as a failed delivery and resolved, never
+        // left unhandled.
+        log.debug('Caught in PepNotifier.nudge(): ' +
+                  ((e && (e as Error).message) || e));
+        self.recordUndelivered('STS-XACML-0070', parsed.origin,
+                               'A nudge could not be delivered to a ' +
+                               'PEP\'s notify endpoint: the connection ' +
+                               'failed.');
         resolve({ ok: false, status: 0,
                   why: 'The nudge could not be delivered: ' +
-                       (error && error.message ? error.message :
-                        String(error)) +
+                       ((e && (e as Error).message) || String(e)) +
                        '. The PEP converges on its next poll.' });
       });
-      // The shared target and header bound (ASVS 4.2.5).
-      OutboundLimits.guard(request, {
-        timeoutMs: self.timeoutMs(),
-        secure: true,
-        where: parsed.origin
-      });
-      request.end(body);
+
+      // The request itself, once the body is signed.
+      function dial(body: string): void {
+        log.debug('Entering PepNotifier.nudge().dial().');
+        const transport = https;
+        const request = transport.request(Object.assign({
+          method: 'POST',
+          hostname: parsed.hostname,
+          port: parsed.port || 443,
+          path: parsed.pathname + parsed.search,
+          headers: { 'Content-Type': 'application/json',
+                     'Content-Length': Buffer.byteLength(body),
+                     // WHO IS CALLING, AND WHICH BUILD OF IT. This is the
+                     // WEAKEST of this repository's three outbound requests —
+                     // no specification asks for it at all, and a PEP pulls and
+                     // converges whether or not the nudge arrives — which is
+                     // exactly why the receiver deserves to be told what an
+                     // unsolicited POST it never asked for is. RFC 9110 product
+                     // form; common/version.js owns the product token.
+                     'User-Agent': userAgent },
+          timeout: self.timeoutMs()
+        // Verification ON, the anchors above beside node's store, the RFC 9525
+        // host check with the path rules (#201), and the pin.
+        }, policy.options),
+        function (response) {
+          let received = 0;
+          const chunks: Buffer[] = [];
+          response.on('data', function (chunk: Buffer) {
+            received += chunk.length;
+            if (received <= MAX_BODY_BYTES) {
+              chunks.push(chunk);
+              return;
+            }
+            // A body over the cap is not read further and the request is
+            // ended. What a PEP says back is not used for anything, so there is
+            // nothing to lose by truncating it.
+            response.destroy();
+          });
+          response.on('end', function () {
+            const status = response.statusCode || 0;
+            if (status >= 300 && status < 400) {
+              log.debug('Leaving nudge(). A redirect.');
+              self.recordUndelivered('STS-XACML-0067', parsed.origin,
+                                     'A PEP\'s notify endpoint answered a ' +
+                                     'nudge with a redirect, which is not ' +
+                                     'followed.');
+              resolve({ ok: false, status: status,
+                        why: 'The notify endpoint answered ' + status +
+                             '. Redirects are not followed: a nudge posted ' +
+                             'wherever a Location said would be this ' +
+                             'service dialling an address nobody ' +
+                             'configured.' });
+              return;
+            }
+            if (status >= 200 && status < 300) {
+              log.debug('Leaving nudge(). ' + status);
+              resolve({ ok: true, status: status,
+                        why: 'The PEP answered ' + status + '.' });
+              return;
+            }
+            const text = Buffer.concat(chunks).toString('utf8').trim();
+            log.debug('Leaving nudge(). Refused with ' + status);
+            self.recordUndelivered('STS-XACML-0068', parsed.origin,
+                                   'A PEP\'s notify endpoint answered a ' +
+                                   'nudge with HTTP ' + status + '.');
+            resolve({ ok: false, status: status,
+                      why: 'The PEP answered ' + status +
+                           (text ? ': ' + text.slice(0, 300) : '.') });
+          });
+        });
+        let timedOut = false;
+        request.on('timeout', function () {
+          timedOut = true;
+          request.destroy(new Error('the notify endpoint did not answer ' +
+                                    'within ' + self.timeoutMs() + 'ms'));
+        });
+        request.on('error', function (error) {
+          log.debug('Leaving nudge(). Failed.');
+          if (timedOut) {
+            self.recordUndelivered('STS-XACML-0069', parsed.origin,
+                                   'A PEP\'s notify endpoint did not ' +
+                                   'answer a nudge within ' +
+                                   'xacml.pepNotifyTimeoutMs.');
+          } else {
+            self.recordUndelivered('STS-XACML-0070', parsed.origin,
+                                   'A nudge could not be delivered to a ' +
+                                   'PEP\'s notify endpoint: the ' +
+                                   'connection failed.');
+          }
+          resolve({ ok: false, status: 0,
+                    why: 'The nudge could not be delivered: ' +
+                         (error && error.message ? error.message :
+                          String(error)) +
+                         '. The PEP converges on its next poll.' });
+        });
+        // The shared target and header bound (ASVS 4.2.5).
+        OutboundLimits.guard(request, {
+          timeoutMs: self.timeoutMs(),
+          secure: true,
+          where: parsed.origin
+        });
+        request.end(body);
+        log.debug('Leaving PepNotifier.nudge().dial(). Sent.');
+      }
     });
   }
 
@@ -830,7 +1004,9 @@ class PepNotifier {
     log.debug('Entering PepNotifier.nudgeAll(). ' + (rows || []).length +
               ' PEP(s).');
     const work = (rows || []).map(function (row) {
-      return self.nudge(row.notifyUrl, issuer).then(function (result) {
+      // The row's name is the signed nudge's audience (#2397).
+      return self.nudge(row.notifyUrl, issuer, { pep: row.name })
+        .then(function (result) {
         if (typeof record === 'function') {
           record(row.name, result.why);
         }

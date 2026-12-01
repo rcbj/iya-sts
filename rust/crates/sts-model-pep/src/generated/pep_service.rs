@@ -412,8 +412,9 @@ pub mod components {
     /// What the service sends (POST, https only, the PEP's certificate verified
     /// against the realm's pep-tls chain, redirects not followed) after a commit to
     /// the policy repository, to every member of a cluster whose configuration
-    /// changed, and on a Sync from the console. The PEP reads full alone and trusts
-    /// nothing else in it.
+    /// changed, and on a Sync from the console. Since #2397 the PEP acts only on
+    /// jws, and reads full from its verified claims; the plain members are kept for
+    /// a PEP older than that, which reads full alone.
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Nudge {
@@ -425,11 +426,34 @@ pub mod components {
         /// only with neither. Not read by the PEP.
         pub pdp: String,
         /// true on a Sync from the console: pull every document whole rather than
-        /// answered 304. Honoured at most once a poll interval (STS-XPEP-0120 logs
-        /// one asked for sooner, which pulls as usual); absent, false or any other
-        /// value is an ordinary pull.
+        /// answered 304. Read by a PEP older than #2397 only; a newer one reads the
+        /// signed claims' full. Honoured at most once a poll interval
+        /// (STS-XPEP-0120 logs one asked for sooner, which pulls as usual); absent,
+        /// false or any other value is an ordinary pull.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub full: Option<bool>,
+        /// The nudge, signed (#2397): a compact JWS with the realm's signing key,
+        /// protected header typ pep-nudge+jwt and the kid of a key in the realm's
+        /// JWKS (PEP_PDP_URL/oauth2/jwks), alg one of RS256, RS384, RS512, PS256,
+        /// PS384, PS512, ES256, ES384 or ES512. Claims: iss the realm's PDP (as
+        /// pdp, or the realm prefix alone when the service has no absolute base),
+        /// aud the PEP's registered name, iat, exp (iat plus 60 seconds), a unique
+        /// jti, event, and full: true on a Sync. Absent only from a service older
+        /// than #2397, whose nudges a newer PEP refuses.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub jws: Option<String>,
+    }
+
+    /// A nudge that is not the PDP's, refused (#2397): unsigned (STS-XPEP-0144), a
+    /// signature, type, algorithm or key that does not verify (0145), claims that
+    /// do not hold — event, audience, issuer, time (0146) — or a jti seen before
+    /// (0147). Each reason is logged once at warn. Nothing is pulled; the PEP
+    /// converges by polling.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct NudgeRefused {
+        pub error: String,
+        pub error_description: String,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]

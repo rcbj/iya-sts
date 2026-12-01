@@ -106,10 +106,12 @@ is what the console's Sync button sends. `/notify` reads at most 4 KiB of its
 body for that one member, and nothing else in the body is trusted.
 `Sync::pull_full()` asks for the settings, the policies, the AuthZEN catalogue
 and callers, and the reverse proxy each without its token or ETag, so every one
-is sent whole and loaded again. The endpoint is not authenticated, so
-`claim_full_pull()` honours a full pull at most once a poll interval. A second
-one inside that time is an ordinary pull, logged with `STS-XPEP-0120`. An older
-PEP ignores the member and pulls as usual.
+is sent whole and loaded again. `claim_full_pull()` honours a full pull at most once a
+poll interval, because each one has the PDP send every document; a second
+one inside that time is an ordinary pull, logged with `STS-XPEP-0120`. Since
+#2397 `full` is read from the SIGNED claims only (*THE NUDGE IS SIGNED*,
+below), and the bound stays. An older PEP ignores the member and pulls as
+usual.
 `a_full_pull_asks_without_its_token_once_an_interval` holds both.
 
 **THE NUDGE IS HTTPS ONLY (2026-11-14, rcbj: "Let's assume always HTTPS").**
@@ -518,17 +520,108 @@ could sign one.
 request out in two seconds by default, and holding it open for the length of a
 pull would make a slow pull look like an unreachable PEP on somebody's console.
 
-**Nothing in its body is trusted, and one member is read.** A nudge says only
-that something changed; what changed is discovered by pulling from this PEP's
-own configured PDP URL. A nudge that could tell this PEP what the policy now
-is, or where to fetch it, would be an unauthenticated caller supplying policy —
-and the whole reason a nudge is affordable on the PDP's side is that it carries
-nothing. **`full` (#1829) is the one member read**: a Sync from the console
-asks for every document whole rather than answered 304, which fetches nothing
-a pull does not, and is honoured at most once a poll interval
-(`STS-XPEP-0120`) because anybody reaching the listener can send it. The 204
-has no body and so no `Content-Type` (#1830); it keeps `Cache-Control:
-no-store`.
+**Nothing in its body is trusted about POLICY, and one claim is read.** A
+nudge says only that something changed; what changed is discovered by
+pulling from this PEP's own configured PDP URL. A nudge that could tell this
+PEP what the policy now is, or where to fetch it, would be a caller
+supplying policy — and the whole reason a nudge is affordable on the PDP's
+side is that it carries nothing. **`full` (#1829) is the one claim read**: a
+Sync from the console asks for every document whole rather than answered
+304, which fetches nothing a pull does not, and is honoured at most once a
+poll interval (`STS-XPEP-0120`). The 204 has no body and so no
+`Content-Type` (#1830); it keeps `Cache-Control: no-store`.
+
+**THE NUDGE IS SIGNED (#2397, rcbj, 2026-12-01).** It was answered for
+anybody who reached the HTTPS listener: harmless about policy, but it made
+this PEP pull, and `full` made the PDP send every document. rcbj's
+decisions: the service signs the nudge as a short-lived JWS with the
+realm's signing key; the PEP verifies it against the key set it fetches
+from its own PDP; anything else is 401, logged once per reason, and pulls
+nothing. `nudge_auth.rs` holds it, and its header is the argument; the
+choices it makes:
+
+* **Carriage**: a `jws` member BESIDE the plain `event`, `at`, `pdp` and
+  `full`, which stay so a PEP older than #2397 reads `full` as it did. A
+  newer PEP reads nothing but the `jws`; `full` comes from its verified
+  claims. Not a header: the body is what the model already describes and
+  what an older PEP already reads.
+* **The key**: the realm's JWKS at `PEP_PDP_URL` + `/oauth2/jwks`, the same
+  base the credential already asks `/oauth2/token` at, fetched through the
+  one `PdpClient` (the PDP verified as for every pull). The cache is
+  `proxy_auth.rs`'s `Authenticator`, AN INSTANCE OF ITS OWN (the proxy's
+  holds one URI and would thrash against a second): five minutes fresh,
+  fetched again once on an unknown `kid`, a forced fetch at most once per
+  five seconds after that, a failed fetch keeping what was held. **The
+  review of #2397 found that bound false** — no single flight, so N
+  concurrent invented `kid`s were N forced fetches (and N at each TTL
+  expiry), and a failed fetch recorded nothing, so while the key set was
+  unreachable every nudge cost two GETs held up to `PEP_TIMEOUT_MS`. So
+  `Authenticator::keys()` (the proxy's too) now runs ONE fetch at a time,
+  a caller that waited takes what that fetch brought, and every attempt is
+  recorded, failed ones included: none of either kind within five seconds
+  of a failure. And `admit()` checks the header and the UNVERIFIED claims
+  (audience, issuer, time, `jti`) before anything is fetched, so only a
+  nudge addressed to this PEP can cause a fetch.
+  `invented_nudges_cannot_hammer_the_key_set` counts the mock PDP's
+  fetches: none for a misaddressed nudge, two (the fetch and the one
+  rotation refetch) for 64 invented `kid`s, one for a failing set. The path
+  is a private const, not a `pub const *_PATH`, because `tests/model_pep.js`
+  reads those as paths this PEP SERVES.
+* **The algorithm**: `jwt::SUPPORTED` (RS, PS, ES, 256–512), the header
+  `typ` `pep-nudge+jwt` (so an ID Token the realm issued to a client named
+  like this PEP is not a nudge). The service signs with the first of its
+  realm's JOSE signing list in that set; a post-quantum-only realm's nudge
+  is refused here (`STS-XPEP-0145`) and the poll converges.
+* **The claims**: `event`; `aud` is `PEP_NAME` OR the name the PDP
+  registered this PEP under (`Sync::registered_name()`), because the
+  service addresses the ROW, and a row's name is what registration
+  answered; `iss` is compared BY ITS PATH with `PEP_PDP_URL`'s (equal, or
+  `PEP_PDP_URL`'s path ending with it, for a proxy prefix — the default
+  realm's empty path therefore matching behind a proxy too), never by host —
+  the service names itself from `global.publicBaseUrl` or the request that
+  made the change (`localhost`, a public name) while a PEP dials `sts` or
+  an internal name, and with neither the service sends the realm prefix
+  alone (`/realm/x`, `/` for the default realm). Which PDP signed is the
+  key's to prove: each realm has its own signing key, and the key set is
+  fetched from this PEP's own PDP. `iat`/`exp` within `SKEW_S` (30 s),
+  `exp - iat` at most 120 s (the service signs 60 s).
+* **Replay**: each `jti` is held until its `exp` and the skew pass, in a
+  set of at most 4096 (only a nudge whose signature verified is recorded,
+  so only the PDP can fill it; full, a nudge is refused `0147` until the
+  oldest expire). **The set is in memory**: a restart forgets it, so a
+  nudge captured within about ninety seconds (its 60 s life and the skew)
+  of a restart can be replayed once, at the cost of one pull. The clock is
+  read, the expired copy refused, and the prune, the check and the insert
+  made in ONE critical section under the set's mutex, after verification —
+  a clock read before a slow fetch could admit a copy whose first was
+  already pruned (`a_nudge_past_its_exp_at_the_insert_is_refused`) — so
+  two copies arriving together are one pull: `concurrent_copies_of_one_jti_are_accepted_once` (sixteen threads
+  from a barrier, two hundred rounds) and, through the handler,
+  `concurrent_copies_of_a_signed_nudge_are_admitted_once`.
+* **Refusals**: 401 `{error: "invalid_nudge", error_description}`
+  (`NudgeRefused` in the model), `STS-XPEP-0144` unsigned, `0145` the
+  signature, type, algorithm or key, `0146` the claims, `0147` a replay or a
+  full set. `NudgeAuth::say()` logs a reason at warn the first time in the
+  process and at debug afterwards — no per-event failure logs.
+  `only_a_signed_nudge_pulls` holds every refusal pulling nothing and the
+  PDP's own nudge pulling, against a mock PDP serving the key set.
+* **The header** may carry no `crit` (RFC 7515 section 4.1.11): this PEP
+  understands no extension (`0145`).
+* **The order**: plain HTTP is still 404 first (`STS-XPEP-0112`), then the
+  header and the unverified claims, then the signature, then the verified
+  claims and the `jti`, then `claim_full_pull()`. The verification is
+  awaited before the 204. A key set already held costs nothing; **the first
+  nudge after a start or a TTL expiry waits for the fetch, and may outlast
+  the service's 2 s timeout** (`xacml.pepNotifyTimeoutMs`), so the service
+  records `STS-XACML-0069` on the row although the PEP admits the nudge and
+  pulls.
+* **`full` is the signed claims' alone**: a nudge signed without it and
+  `"full": true` in the plain body beside it is an ordinary pull
+  (`only_a_signed_nudge_pulls`).
+* **Upgrades**: a PEP upgraded before its service refuses that service's
+  unsigned nudges (`0144`, said once) and converges by polling; a PEP older
+  than #2397 behind a newer service reads the plain members. Nothing is
+  lost either way, because the nudge is never the mechanism.
 
 **`GET /` says which pull last changed the holding** (2026-09-26):
 `holding.lastChangeCause` is `start`, `poll`, `nudge` or `heartbeat`, set only
@@ -671,8 +764,9 @@ none), and:
   and only a container restart (documented nowhere) got it out. So:
   * **a FULL pull (`load(…, full)`, the console's Sync, asked with no
     token) is NOT authoritative below the floor** (the merger's review of
-    #2385): it is started by `POST /notify {"full":true}`, which is
-    unauthenticated (rate-limited to one a poll interval), and adopting
+    #2385): it is started by `POST /notify` with `full` — unauthenticated
+    until #2397 and signed since, rate-limited to one a poll interval
+    either way — and adopting
     whatever it answered let anybody replay the race this check closes — a
     node a moment behind answering it, or it finishing after a newer
     ordinary pull. Below the floor it is refused and counts as ONE agreeing
@@ -2603,7 +2697,8 @@ service's `xacml.pepAuthentication` defaults to `token`.
   public document); the token request itself; and everything that is not a
   call TO the service — `PEP_HTTPS_CERT`/`KEY` and the defined listeners'
   certificates (what this PEP SERVES), the service's nudge to `POST
-  /notify` (inbound, unauthenticated by design), `PEP_AUTHZEN_CLIENT_CA`
+  /notify` (inbound; signed by the realm's key since #2397, *THE NUDGE IS
+  SIGNED*), `PEP_AUTHZEN_CLIENT_CA`
   (who may call the edge PDP: inbound mutual TLS, unchanged), and the
   reverse proxy's relying parties and CAEP/RISC receivers, which talk to
   the realm as the application's own client.
@@ -2648,7 +2743,9 @@ refusing a new token; **0132–0134 are #1830's; 0135–0136 phase 4's**: a
 `PEP_TLS_CERT` (or an unused `PEP_TLS_KEY`) said once and ignored, and a CRL
 directory the CRL-only listener no longer binds for by default; 0060–0119
 are #1760's; **0141–0143 the policy revision's** (#2360): an older answer
-kept, a 503 while the service numbers a change, a lower revision adopted. `tests/error_codes.js` scans `rust/`'s
+kept, a 503 while the service numbers a change, a lower revision adopted;
+**0144–0147 the signed nudge's** (#2397): unsigned, the signature, the
+claims, a replay. `tests/error_codes.js` scans `rust/`'s
 `.rs` files with the rest. **Eight codes were retired with the Node container**
 (0001, 0002, 0007, 0008, 0011, 0012, 0014, 0034): a registry or a version
 module that could not be loaded, a URL that would not parse, a decision that

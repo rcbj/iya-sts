@@ -150,8 +150,16 @@ struct JwksCache {
     uri: String,
     keys: Arc<Vec<Key>>,
     fetched: Instant,
-    /// The fetch was a forced one.
+}
+
+/// The last fetch ATTEMPTED, whether or not it brought a key set (#2397's
+/// review): without it a key set that could not be fetched was asked for
+/// again by every caller, twice each, while the PDP was down.
+struct Attempt {
+    uri: String,
+    at: Instant,
     forced: bool,
+    failed: bool,
 }
 
 /// The mechanisms, and the JWKS they share.
@@ -160,6 +168,11 @@ pub struct Authenticator {
     /// Moved by a settings pull (#1760, `set_jwks_ttl()`).
     jwks_ttl_ms: std::sync::atomic::AtomicU64,
     jwks: Mutex<Option<JwksCache>>,
+    attempt: Mutex<Option<Attempt>>,
+    /// ONE FETCH IN FLIGHT (#2397's review): concurrent callers wait on
+    /// it, and those that waited take what it brought rather than asking
+    /// again.
+    fetching: tokio::sync::Mutex<()>,
 }
 
 /// An empty string is no value. A session's identity is built from what
@@ -233,6 +246,13 @@ fn service_failed(what: &str, answer: &Answer) -> Refusal {
     Refusal::failure("STS-XPEP-0075", &why)
 }
 
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    match m.lock() {
+        Ok(g) => g,
+        Err(p) => p.into_inner(),
+    }
+}
+
 pub fn now_s() -> i64 {
     chrono::Utc::now().timestamp()
 }
@@ -243,6 +263,8 @@ impl Authenticator {
             client,
             jwks_ttl_ms: std::sync::atomic::AtomicU64::new(jwks_ttl_ms),
             jwks: Mutex::new(None),
+            attempt: Mutex::new(None),
+            fetching: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -255,32 +277,26 @@ impl Authenticator {
     /// The realm's JWKS: the cached one while it is fresh, else fetched.
     /// `force` asks again whatever the age — once after an ordinary fetch,
     /// then at most once per [`FORCED_REFETCH_FLOOR`]. A failed fetch keeps
-    /// what was held.
+    /// what was held, and is an attempt too: neither an ordinary nor a
+    /// forced fetch is made again within the floor of one that failed.
+    /// **Single flight** (#2397's review): one fetch at a time, and a
+    /// caller that waited for one takes its result rather than asking
+    /// again, so N callers naming an invented `kid` together cost one
+    /// fetch, not N.
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn keys(&self, uri: &str, force: bool) -> Arc<Vec<Key>> {
-        let held = {
-            let guard = match self.jwks.lock() {
-                Ok(g) => g,
-                Err(p) => p.into_inner(),
-            };
-            guard
-                .as_ref()
-                .filter(|c| c.uri == uri)
-                .map(|c| (c.keys.clone(), c.fetched.elapsed(), c.forced))
-        };
-        if let Some((keys, age, was_forced)) = &held {
-            let fresh = *age
-                < Duration::from_millis(
-                    self.jwks_ttl_ms.load(std::sync::atomic::Ordering::Relaxed),
-                );
-            let throttled = *was_forced && *age < FORCED_REFETCH_FLOOR;
-            if (!force && fresh) || (force && throttled) {
-                return keys.clone();
-            }
+        let asked = Instant::now();
+        if let Some(keys) = self.held_answer(uri, force, None) {
+            return keys;
+        }
+        let _flight = self.fetching.lock().await;
+        if let Some(keys) = self.held_answer(uri, force, Some(asked)) {
+            return keys;
         }
         if uri.is_empty() {
             return Arc::new(Vec::new());
         }
+        let held = self.held_keys(uri);
         let answer = self
             .client
             // THE JWKS IS ANONYMOUS: a public document, asked without a
@@ -293,6 +309,12 @@ impl Authenticator {
             .filter(|_| answer.status == 200 && answer.error.is_none())
             .filter(|j| j["keys"].is_array())
             .map(jwt::parse_jwks);
+        *lock(&self.attempt) = Some(Attempt {
+            uri: uri.to_string(),
+            at: Instant::now(),
+            forced: force,
+            failed: fetched.is_none(),
+        });
         let Some(keys) = fetched else {
             tracing::warn!(
                 "{}xacml-pep: the realm's JWKS could not be fetched ({}); \
@@ -308,20 +330,66 @@ impl Authenticator {
                     "a token is asked of the service's introspection instead"
                 }
             );
-            return held.map(|(k, _, _)| k).unwrap_or_default();
+            return held.unwrap_or_default();
         };
         let keys = Arc::new(keys);
-        let mut guard = match self.jwks.lock() {
-            Ok(g) => g,
-            Err(p) => p.into_inner(),
-        };
-        *guard = Some(JwksCache {
+        *lock(&self.jwks) = Some(JwksCache {
             uri: uri.to_string(),
             keys: keys.clone(),
             fetched: Instant::now(),
-            forced: force,
         });
         keys
+    }
+
+    /// The keys held for `uri`, if any.
+    fn held_keys(&self, uri: &str) -> Option<Arc<Vec<Key>>> {
+        lock(&self.jwks)
+            .as_ref()
+            .filter(|c| c.uri == uri)
+            .map(|c| c.keys.clone())
+    }
+
+    /// What is held, when no fetch is to be made: fresh keys for an
+    /// ordinary ask, an attempt within the floor that forbids another, or
+    /// (`waited`) an attempt made while this caller waited for the flight.
+    fn held_answer(
+        &self,
+        uri: &str,
+        force: bool,
+        waited: Option<Instant>,
+    ) -> Option<Arc<Vec<Key>>> {
+        let held = lock(&self.jwks)
+            .as_ref()
+            .filter(|c| c.uri == uri)
+            .map(|c| (c.keys.clone(), c.fetched.elapsed()));
+        let attempt = lock(&self.attempt)
+            .as_ref()
+            .filter(|a| a.uri == uri)
+            .map(|a| (a.at, a.forced, a.failed));
+        let keys = || held.as_ref().map(|(k, _)| k.clone()).unwrap_or_default();
+        if let (Some(since), Some((at, _, _))) = (waited, attempt) {
+            if at >= since {
+                return Some(keys());
+            }
+        }
+        let fresh = held.as_ref().is_some_and(|(_, age)| {
+            *age < Duration::from_millis(
+                self.jwks_ttl_ms.load(std::sync::atomic::Ordering::Relaxed),
+            )
+        });
+        if !force && fresh {
+            return Some(keys());
+        }
+        if let Some((at, was_forced, failed)) = attempt {
+            let recent = at.elapsed() < FORCED_REFETCH_FLOOR;
+            // A failure holds both kinds off; a forced fetch holds off the
+            // next forced one. The first forced fetch after an ordinary one
+            // is still made: that is a key rotation being picked up.
+            if recent && (failed || (force && was_forced)) {
+                return Some(keys());
+            }
+        }
+        None
     }
 
     /// A compact JWS verified here, refetching the keys once when its
