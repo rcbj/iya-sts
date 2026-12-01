@@ -3,9 +3,9 @@ title: "Every post-quantum and X25519/X448 secret-key operation runs on OpenSSL"
 kind: security
 issue: 2321
 ---
-Five operations on a private key still ran in a JavaScript library whose
-arithmetic is not constant time, and now run on Node.js's OpenSSL (ASVS
-5.0.0 11.2.4):
+Six operations on a private or session key still ran in a JavaScript
+library whose arithmetic is not constant time, and now run on Node.js's
+OpenSSL (ASVS 5.0.0 11.2.4):
 
 * **OpenPGP mail to a post-quantum key** (ML-KEM-768+X25519 or
   ML-KEM-1024+X448): the message's ephemeral X25519 or X448 key and its
@@ -14,6 +14,13 @@ arithmetic is not constant time, and now run on Node.js's OpenSSL (ASVS
   ephemeral X448 key and the wrapped session key. OpenPGP.js still chooses
   the cipher suite and writes the encrypted data, so the message is the one
   it wrote before; mail to X25519, ECDH and RSA keys is unchanged.
+* **OpenPGP mail sealed with AES-OCB**: a message to a key that asks for
+  SEIPD v2 and whose cipher suite comes out as OCB (one listing only
+  AES-OCB, or no suite at all) was encrypted by OpenPGP.js with a
+  table-driven JavaScript AES. The encrypted data packet is now sealed on
+  OpenSSL, at the same AES size and chunk size, so the recipient sees the
+  same packets as before. Mail sealed with GCM, EAX or the older SEIPD v1
+  already used OpenSSL and is unchanged.
 * **ML-DSA and ML-KEM key generation from a seed**: the expanded private
   key is no longer computed. Signing and decapsulation hand OpenSSL the
   seed, which is how these keys are stored, and a key stored in the

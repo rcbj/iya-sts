@@ -1470,10 +1470,12 @@ const OUTSIDE = {
 // `@noble/post-quantum` or `@noble/hashes` moved to node's OpenSSL that day
 // (`pq_native.js`, `pqc.js`, `pqc_x509.js`, `openpgp_pqc.js`); this is what
 // is left in JavaScript among those packages, openpgp.js and BBS, one row
-// per operation. openpgp.js's own X448 for a classical key was the `owed`
-// row until the same day: `openpgp_engine.js` writes that PKESK on OpenSSL
-// now (`encryptToX448()`), so no row is owed. `input` says whether a secret reaches the JavaScript;
-// `standing` says why it stays:
+// per operation. Two were found in openpgp.js the same day and moved too:
+// its X448 for a classical key (the `owed` row until then;
+// `openpgp_engine.js`'s `x448Pkesk()`) and its OCB, whose AES is the
+// table-driven one of its bundled noble-ciphers (`ocbSeipd()`). No row is
+// owed. `input` says whether a secret reaches the JavaScript; `standing`
+// says why it stays:
 //
 //   public        only public values reach it (a signature, a public key, a
 //                 message being verified or hashed), so its timing tells
