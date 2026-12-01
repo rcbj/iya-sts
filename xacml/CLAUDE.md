@@ -1750,7 +1750,16 @@ attribute, which an author writes and nothing makes rise.
   listing on, which every write UNDER the container moves — plus the
   container's two attributes (a write of the container itself moves no
   clock). A hit lists nothing and digests nothing; `tests/
-  xacml_policy_revisions.js` C1 counts both.
+  xacml_policy_revisions.js` C1 counts both. **It stays warm under sign-in
+  load (#2376)**: a writer that names no DN moves every container's clock,
+  and the credential writers a sign-in makes (`writeStoredPassword()`,
+  `writeTotp()`, `writeHotp()`, `writeBackupCodes()` and the other in-place
+  writers of one entry) named none, so every sign-in sent the next pull
+  back to re-hashing every policy and asking the mark. They pass the DN they
+  wrote now; what still names none (the seed, an LDAP modify, an admin's
+  deletes) is rare and moves every clock, which is never stale.
+  `tests/xacml_policy_revisions_load.js` holds it over the real directory:
+  125 sign-in writes between two polls, 0 digests, 0 mark reads.
 * **THE ANSWERED REVISION NEVER DECREASES.** A restore of an older
   `ou=policies` comes back with digests that match themselves; an
   `ldapmodify` can lower the container's revision or raise an entry's.
@@ -1760,18 +1769,49 @@ attribute, which an author writes and nothing makes rise.
   re-stamped above it, so restored content is the newest a PEP can hold; an
   entry above it is a forgery and is re-stamped. B1 and B2 hold both.
   (A digest an LDAP writer recomputes by hand is not detected; such a
-  writer can change the policy itself anyway.)
+  writer can change the policy itself anyway.) **While the mark cannot be
+  read (#2376)** — the store is down — a move of the clock with no policy
+  change pending serves the revision recorded, since a password write is
+  not a policy change; a pending change, or a realm whose mark this
+  process never read, is unsettled (503). O1–O3 hold the three cases.
+  After a failure the record is served without asking again for five
+  seconds (OUTAGE_RETRY_MS), so an outage costs one read per realm per
+  interval, not one per poll (OB); and the read is given one second
+  (HIGHEST_TIMEOUT_MS) inside an answer, so a store that HANGS is treated
+  as failed and the record served within the three-second answer wait
+  rather than a 503 (OH).
+  **THE MARK IS THE COUNTER'S, AND ONLY A SHARED STORE KEEPS IT ACROSS A
+  RESTART (#2376).** On postgres and MariaDB the counter row outlives the
+  process. On memory and ldif the counter is this process's map: after a
+  restart the mark is empty until the first change is numbered. Under ldif
+  the revisions stay monotonic, because the directory file is the floor the
+  next number is taken above; what is lost is the rollback check, so an
+  OLDER ldif file put back while the service was stopped is answered at its
+  own, lower revision. Restoring the mark at start from the highest stamped
+  revision would not help: that file IS the restored one, and its stamps
+  are the old numbers. Under memory everything starts again, the
+  revisions at 1, and a PEP still holding a revision from the previous
+  process must be restarted with it (or it would refuse every lower set).
+  A deployment that needs the guarantee across restarts runs on a database
+  store, which product mode requires anyway.
 * **ONE NUMBER IS NEVER ANSWERED FOR TWO SETS.** A claim (`cluster_claims`,
   30 s, the global tier) on the realm, the repository fingerprint and the
   recorded revision decides which process numbers a change. **The loser
   WAITS** for the holder's stamp to reach it through replication,
   re-reading every 100 ms (a retry delay inside one operation, not periodic
   work) and taking the claim over when it lapses — a holder that died — for
-  at most the claim's lifetime and five seconds. Past that, or when the
-  counter cannot be asked, the answer is UNSETTLED and the pull (and
-  `GET /xacml/policies`) is 503 `temporarily_unavailable`, Retry-After
-  (STS-XACML-0352) — never changed content under the previous number. In
-  one process a realm's reconciles are a queue. Other failures are logged
+  at most the claim's lifetime and five seconds. **That wait is the
+  realm's ONE FLIGHT, not each request's (#2376)**: every caller while a
+  reconcile runs shares it (a queue made every pull in the process wait out
+  every pull before it), and an ANSWER waits at most three seconds
+  (`settleForAnswer()`, REQUEST_WAIT_MS: a stamp arrives in one change-log
+  pull — a NOTIFY on PostgreSQL, a one-second poll on MariaDB — and three
+  seconds is well inside a PEP's own pull timeout) before it is UNSETTLED;
+  the flight and the takeover go on in the background. An unsettled answer,
+  or one while the counter cannot be asked and a change is pending, is a
+  pull (and `GET /xacml/policies`) answered 503 `temporarily_unavailable`,
+  Retry-After (STS-XACML-0352) — never changed content under the previous
+  number. F1 and F2 hold twelve concurrent pulls under a dead holder. Other failures are logged
   and retried by the next reconcile: STS-XACML-0349 (the counter or the
   claim), STS-XACML-0350 (a stamp refused); a throw in an answer after the
   settle is 500 STS-XACML-0351. W1 and W2 are two nodes in one process: the

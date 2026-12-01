@@ -133,6 +133,8 @@
   "sched.jobs.pki.pins.audit.describe": "Holds every pinned certificate and every signer truststore entry of the realm to the checks of paranoid PKI mode, keeps the result /admin/pki/trust draws, and logs and mails what changed.",
   "sched.jobs.pki.replaced-key-listing.title": "Replaced key pair CRL listing",
   "sched.jobs.pki.replaced-key-listing.describe": "Puts on their authority's CRL the signing key pairs a rotation replaced whose listing failed at the time, so a relying party that reads the CRL or asks the OCSP responder is told they are revoked without the person acting again.",
+  "sched.jobs.pki.tls-owed-revocations.title": "Owed TLS certificate revocations",
+  "sched.jobs.pki.tls-owed-revocations.describe": "Revokes the TLS client and message-signing certificates a rotation replaced, or an issuance made and could not keep, whose revocation did not happen at the time, and settles an issuance whose process stopped, so none stays valid without the holder acting again.",
   "sched.jobs.post-login.activity-mail.title": "Post-login activity mail",
   "sched.jobs.post-login.activity-mail.describe": "Mails the people a running post-login activity reaches (#1111) a reminder to sign in, where the activity then asks them to do it: register a post-quantum passkey, a post-quantum mail-encryption key, or a new PIV certificate, each activity with its own message. Reads one slice of each started activity's population (the realm, or the union of its groups) after a cursor per run, mails only the people the activity is due for, never inside the reminder interval or past its maximum, and writes one audit row per started activity per run.",
   "sched.jobs.post-login.mail-classical-retire.title": "Kept classical OpenPGP keys removed",

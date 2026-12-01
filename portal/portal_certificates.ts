@@ -267,7 +267,7 @@ class PortalCertificates {
                       'STS-PORTAL-0020', allowed.detail);
       }
       const made = family === 'acme'
-        ? core.createEab({ target: entry, createdBy: entry.id })
+        ? await core.createEabHeld({ target: entry, createdBy: entry.id })
         : core.createScepChallenge({ target: entry, createdBy: entry.id,
                                      profile: body.profile });
       if (!made.ok) {

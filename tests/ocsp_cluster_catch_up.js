@@ -94,7 +94,10 @@ function freshSerial() {
 // on a copy of the row, attached as the keystore attaches an adopted row.
 function adoptOtherNodesListener(serialHex) {
   log.debug("Entering adoptOtherNodesListener().");
-  const row = JSON.parse(JSON.stringify(pki.rawRowFor(pki.PROCESS_SCOPE)));
+  // `pkiPlain()` (#2361): a held row keeps its tier keys out of
+  // `JSON.stringify()`, and the copy attached must still sign.
+  const row = JSON.parse(JSON.stringify(
+    keystore.pkiPlain(pki.rawRowFor(pki.PROCESS_SCOPE))));
   row.issuedKeyPairs = (row.issuedKeyPairs || []).concat([
     pkiMerge.displacedRecord('tls:server', {
       serialHex: serialHex,
@@ -133,7 +136,7 @@ async function run(t) {
   const issuerPem = tls.certificatePem;
   // `run.js` runs every file in one process, so the row this file adds a
   // record to is put back as it was found.
-  const rowBefore = JSON.parse(JSON.stringify(row));
+  const rowBefore = JSON.parse(JSON.stringify(keystore.pkiPlain(row)));
 
   const realRefresh = pki.refreshScope;
   let reads = 0;

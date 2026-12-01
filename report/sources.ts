@@ -3888,7 +3888,7 @@ async function reportRetainWork(ctx: any): Promise<any> {
   }
   // Each owner's tally made right from the rows just walked (#2321), so a
   // crash between a store and its tally costs one pass at most.
-  Holdings.reconcile(stores.listJobs());
+  Holdings.rewriteFromJobs(stores.listJobs());
   log.debug("Leaving reportRetainWork().");
   return { expired: expired, failed: failed, removed: removed };
 }

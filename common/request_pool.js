@@ -4351,7 +4351,9 @@ function fork(pool, slot) {
                  // for the same reason: a worker forked after a hierarchy was
                  // built would otherwise have none, and would refuse the
                  // assertions its siblings accept.
-                 pki: keystore.pkiAll(),
+                 // The plain copies (#2361): a held tier's keys are not
+                 // enumerable, and a message carries only what is.
+                 pki: keystore.pkiAll({ plain: true }),
                  kek: keystore.ephemeralKek(),
                  // WHAT IS BOUND ON THE DIRECTORY RIGHT NOW. A worker that
                  // started with an empty list and was never told otherwise
