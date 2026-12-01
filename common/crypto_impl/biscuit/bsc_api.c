@@ -264,7 +264,10 @@ char *bsc_rebuild(const char *token, size_t token_len, uint32_t root_alg,
   if (root_key(&c.ctx, root_alg, root_key_bytes, root_key_len, &root) < 0) {
     return refusal(&c, "key");
   }
-  bsc_secret *signer = bsc_secret_from_raw(&c.ctx, BSC_ALG_ED25519,
+  /* The new root is of the old root's algorithm (root_alg), and each
+   * block's new next key of the algorithm its old one had, so a rebuilt
+   * token signs every block with the algorithm the original did. */
+  bsc_secret *signer = bsc_secret_from_raw(&c.ctx, root_alg,
                                            root_secret, root_secret_len);
   if (!signer) {
     c.ctx.cat = BSC_OK;
@@ -292,7 +295,7 @@ char *bsc_rebuild(const char *token, size_t token_len, uint32_t root_alg,
     }
     bsc_buf data;
     bsc_buf_init(&data, &c.ctx);
-    next[i] = bsc_secret_generate(&c.ctx, BSC_ALG_ED25519);
+    next[i] = bsc_secret_generate(&c.ctx, c.tok.blocks[i].next_key.alg);
     if (bsc_encode_block(&t2, &c.blocks[i], &data) < 0 || !next[i] ||
         bsc_secret_public(&c.ctx, next[i], &out.blocks[i].next_key) < 0) {
       rc = -1;

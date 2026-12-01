@@ -39,6 +39,10 @@ void bsc_ctx_init(bsc_ctx *ctx) {
   bsc_buf_init(&ctx->logic, ctx);
 }
 
+static size_t round_up(size_t n) {
+  return (n + (BSC_ALIGN - 1u)) & ~(size_t)(BSC_ALIGN - 1u);
+}
+
 void bsc_ctx_free(bsc_ctx *ctx) {
   bsc_chunk *c = ctx->arena.head;
   while (c) {
@@ -46,16 +50,12 @@ void bsc_ctx_free(bsc_ctx *ctx) {
     /* Secrets never live in the arena unencrypted past their use (they
      * are cleansed where they are used), but a cleanse of the whole
      * arena costs little and closes the case a refactor forgets. */
-    bsc_cleanse(c, sizeof(*c) + c->size);
+    bsc_cleanse(c, round_up(sizeof(*c)) + c->size);
     free(c);
     c = next;
   }
   ctx->arena.head = NULL;
   ctx->arena.used = 0;
-}
-
-static size_t round_up(size_t n) {
-  return (n + (BSC_ALIGN - 1u)) & ~(size_t)(BSC_ALIGN - 1u);
 }
 
 void *bsc_alloc(bsc_ctx *ctx, size_t n) {

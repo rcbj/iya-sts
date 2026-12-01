@@ -88,6 +88,8 @@ function fields(buf) {
   log.debug("Entering fields().");
   let i = 0;
   const out = [];
+  // A hot path: one call per field of every message this file takes apart,
+  // so no Entering/Leaving pair, which would drown the log.
   function varint() {
     let r = 0n;
     let s = 0n;
@@ -196,6 +198,47 @@ async function sectionB(t, B, S, root, bg) {
   }
   t.check(rebuilt >= 28, 'B at least 28 samples were rebuilt (' + rebuilt +
           ')');
+
+  // #2413's security review: a P-256 signature this engine writes has a low
+  // s, so the revocation identifier it writes is the canonical one of the
+  // two the signature has. test036's second block is signed after a P-256
+  // next key; thirty-two rebuilds (a fresh random k each) leave a signer
+  // that does not normalise a 2^-32 chance of passing. The verifier still
+  // accepts a high s, which the sample itself carries (A above).
+  const P256_HALF_N = BigInt('0x7fffffff800000007fffffffffffffffde737d56' +
+                             'd38bcf4279dce5617e3192a8');
+  let p256Signatures = 0;
+  let highS = 0;
+  for (let i = 0; i < 32; i++) {
+    const r = JSON.parse(await B.rebuild(tokenText('test036_secp256r1.bc'), 0,
+                                         root, fresh.d));
+    const mine = r.ok ? JSON.parse(await B.inspect(r.value, 0, fresh.x)) :
+      { ok: false };
+    if (!mine.ok) {
+      highS++;
+      continue;
+    }
+    mine.revocationIds.forEach(function (hex) {
+      const der = Buffer.from(hex, 'hex');
+      // An Ed25519 signature is 64 bytes and may begin with 0x30 too.
+      if (der.length === 64 || der[0] !== 0x30) {
+        return;
+      }
+      p256Signatures++;
+      const rlen = der[3];
+      const slen = der[5 + rlen];
+      const s = BigInt('0x' + der.slice(6 + rlen, 6 + rlen + slen)
+        .toString('hex'));
+      if (s > P256_HALF_N) {
+        highS++;
+      }
+    });
+  }
+  t.check(p256Signatures === 32 && highS === 0,
+          'B every P-256 signature this engine writes has a low s (32 ' +
+          'rebuilds of test036)',
+          p256Signatures + ' P-256 signature(s), ' + highS + ' high or ' +
+          'unreadable');
   log.debug("Leaving sectionB().");
 }
 
@@ -253,8 +296,10 @@ async function sectionD(t, B, S, root) {
     return f.field === 4;
   });
   function flipped(offset) {
+    log.debug("Entering flipped().");
     const copy = Buffer.from(raw);
     copy[offset] ^= 0x01;
+    log.debug("Leaving flipped().");
     return copy.toString('base64url');
   }
   const base = authority.dataStart;
