@@ -186,17 +186,40 @@ uint32_t bsc_term_hash(const bsc_term *t) {
 /* Insertion sort: collections are capped at BSC_MAX_COLLECTION, and a
  * sort that needs no allocation and no callback context is the simpler
  * thing to trust. */
+/* Heapsort: O(n log n) and in place. It was an insertion sort, quadratic
+ * on the union of two interleaved sets, which an expression can build as
+ * often as its operation budget allows (#2413's security review). */
+static void sift_down(const bsc_interner *in, bsc_term *a, uint32_t root,
+                      uint32_t n) {
+  for (;;) {
+    uint32_t child = 2u * root + 1u;
+    if (child >= n) {
+      return;
+    }
+    if (child + 1u < n && bsc_term_cmp(in, &a[child], &a[child + 1u]) < 0) {
+      child++;
+    }
+    if (bsc_term_cmp(in, &a[root], &a[child]) >= 0) {
+      return;
+    }
+    bsc_term x = a[root];
+    a[root] = a[child];
+    a[child] = x;
+    root = child;
+  }
+}
+
 void bsc_set_normalise(const bsc_interner *in, bsc_term *t) {
   bsc_term *a = t->v.list.items;
   uint32_t n = t->v.list.n;
-  for (uint32_t i = 1; i < n; i++) {
-    bsc_term x = a[i];
-    uint32_t j = i;
-    while (j > 0 && bsc_term_cmp(in, &a[j - 1], &x) > 0) {
-      a[j] = a[j - 1];
-      j--;
-    }
-    a[j] = x;
+  for (uint32_t i = n / 2u; i > 0; i--) {
+    sift_down(in, a, i - 1u, n);
+  }
+  for (uint32_t end = n; end > 1u; end--) {
+    bsc_term x = a[0];
+    a[0] = a[end - 1u];
+    a[end - 1u] = x;
+    sift_down(in, a, 0, end - 1u);
   }
   uint32_t out = 0;
   for (uint32_t i = 0; i < n; i++) {
