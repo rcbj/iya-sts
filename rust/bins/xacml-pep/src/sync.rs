@@ -3297,13 +3297,31 @@ mod tests {
     // single stale answer is still refused; STS-XPEP-0141 said once a run.
     // -----------------------------------------------------------------------
 
-    /// The messages of the events logged on this thread while it is held:
-    /// a subscriber of the test's own, installed as the thread's default,
-    /// so the code under test carries nothing for it. Every test using it
-    /// runs on a current-thread runtime, where the mock service and the
-    /// pull both log on the test's thread.
+    /// The messages of the events logged on this thread while a capture is
+    /// held, read by a subscriber of the tests' own, so the code under test
+    /// carries nothing for it. It is the process's GLOBAL default, set once
+    /// and routing each event to the capture of the thread that logged it:
+    /// a thread-scoped default lost events in CI, because tracing caches a
+    /// callsite's interest process-wide and another test's thread, with no
+    /// subscriber, could register a callsite as never wanted first. Every
+    /// test using it runs on a current-thread runtime, where the mock
+    /// service and the pull both log on the test's thread.
     #[derive(Clone, Default)]
     struct Captured(Arc<Mutex<Vec<String>>>);
+
+    thread_local! {
+        static CAPTURING: std::cell::RefCell<Option<Captured>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    /// Ends a capture on this thread when dropped.
+    struct Capturing;
+
+    impl Drop for Capturing {
+        fn drop(&mut self) {
+            let _ = CAPTURING.try_with(|c| c.borrow_mut().take());
+        }
+    }
 
     struct Message<'a>(&'a mut String);
 
@@ -3319,7 +3337,11 @@ mod tests {
         }
     }
 
-    impl tracing::Subscriber for Captured {
+    /// The global subscriber: an event goes to the capture of the thread
+    /// that logged it, and nowhere when that thread holds none.
+    struct Router;
+
+    impl tracing::Subscriber for Router {
         fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
             true
         }
@@ -3338,10 +3360,15 @@ mod tests {
         ) {
         }
         fn event(&self, event: &tracing::Event<'_>) {
+            let Ok(Some(captured)) = CAPTURING.try_with(|c| c.borrow().clone())
+            else {
+                return;
+            };
             let mut message = String::new();
             event.record(&mut Message(&mut message));
             let level = event.metadata().level().to_string();
-            self.0
+            captured
+                .0
                 .lock()
                 .unwrap()
                 .push(format!("{} {}", level, message));
@@ -3351,10 +3378,19 @@ mod tests {
     }
 
     impl Captured {
-        fn install(&self) -> tracing::dispatcher::DefaultGuard {
-            tracing::dispatcher::set_default(&tracing::Dispatch::new(
-                self.clone(),
-            ))
+        fn install(&self) -> Capturing {
+            static ROUTER: std::sync::Once = std::sync::Once::new();
+            ROUTER.call_once(|| {
+                tracing::dispatcher::set_global_default(
+                    tracing::Dispatch::new(Router),
+                )
+                .expect("no other global subscriber in this crate's tests");
+            });
+            // Every callsite registered before the router was set is asked
+            // again, so none stays cached as never wanted.
+            tracing::callsite::rebuild_interest_cache();
+            CAPTURING.with(|c| *c.borrow_mut() = Some(self.clone()));
+            Capturing
         }
 
         /// The lines naming `code`, each "LEVEL message".
