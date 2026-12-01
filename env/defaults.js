@@ -193,6 +193,7 @@ var config = {
     maxRefreshTokenFamilies: 2000,                 // RFC 9700: remembered refresh tokens (per realm)
     maxOpaqueAccessTokens: 100000,                 // Opaque access tokens remembered (per realm)
     allowUndeclaredGrants: false,                  // Let a client with no grant list use any grant
+    emptyResponseModesMeanAny: false,              // Let a client with no response mode list use any mode
     signedMetadataAlgorithm: "RS256",              // Algorithm signed_metadata is signed with
     accessTokenCertificateHeader: "x5u",           // Access token certificate header
     idTokenCertificateHeader: "x5u",               // ID Token certificate header

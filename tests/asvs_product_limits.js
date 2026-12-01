@@ -18,7 +18,10 @@
 //   7. DEVELOPMENT is unchanged.
 //   8. SCIM AND SHARED SIGNALS: a scheme with no scope needs a console role.
 //   9. GNAP: no grace on an expired assertion unless an operator set one.
-//  10. RESPONSE TYPES: a client that declares none has the code flow.
+//  10. RESPONSE TYPES: a client that declares none has the code flow; the
+//      grants' opt-out lifts that, and the response-mode check (ASVS 10.4.12,
+//      #2374) still holds it to `code`'s modes until
+//      `oauth2.emptyResponseModesMeanAny` is on.
 //  11. CA FILES: confined to `security.fileRoots`, links followed.
 // ===========================================================================
 
@@ -157,9 +160,33 @@ function childMain() {
     note(noResponseTypes(r), 'and no hybrid flow', r.status);
     r = await authorize('code');
     note(!noResponseTypes(r), 'the code flow gets past this check', r.status);
+    // The opt-out lifts #1479's 0597 refusal, and the response-mode check
+    // (ASVS 5.0.0 10.4.12, rcbj on #2374) still holds a client with no
+    // response types to `code`'s modes, so `id_token`'s fragment is refused
+    // STS-OAUTH-1016; `oauth2.emptyResponseModesMeanAny` is that check's own
+    // opt-out.
+    const answered = function (one) {
+      const text = String((one.headers || {}).location || '') + one.text;
+      try {
+        return decodeURIComponent(text.replace(/\+/g, ' '));
+      } catch (e) {
+        return text;
+      }
+    };
     config.setOverride('oauth2.allowUndeclaredGrants', 'true');
     r = await authorize('id_token');
-    note(!noResponseTypes(r), 'the opt-out lifts it', r.status);
+    note(/unauthorized_client/.test(answered(r)) &&
+         /oauthResponseMode/.test(answered(r)) &&
+         !/declares no response_types/.test(answered(r)),
+         'the opt-out lifts 0597, and the response-mode check still ' +
+         'refuses the fragment (STS-OAUTH-1016)',
+         r.status + ' ' + answered(r).replace(/<[^>]*>/g, ' ').slice(-400));
+    config.setOverride('oauth2.emptyResponseModesMeanAny', 'true');
+    r = await authorize('id_token');
+    note(!noResponseTypes(r),
+         'with oauth2.emptyResponseModesMeanAny too, it gets past both',
+         r.status);
+    config.clearOverride('oauth2.emptyResponseModesMeanAny');
     config.clearOverride('oauth2.allowUndeclaredGrants');
 
     // --- 2. SCEP ------------------------------------------------------------

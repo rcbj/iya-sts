@@ -138,6 +138,19 @@
 # what was verified when the image was built; tests/tools/build-corpora-image.sh
 # rebuilds it after a pin changes and rewrites this line.
 # ---------------------------------------------------------------------------
+# THE MAVEN DRIVERS' DEPENDENCIES, FROM THE ghcr.io MIRROR (#2264,
+# 2026-11-30). Which stage the three Maven stages below mount at /maven-deps:
+#   maven-deps-none  (the default) an EMPTY stage, so build.sh resolves
+#                    ONLINE, with retry and backoff (tests/tools/maven-resolve.sh);
+#   maven-deps       a NAMED BUILD CONTEXT, docker-image://<IMAGE_MIRROR>/
+#                    maven-deps:<hash>, whose /m2 holds every dependency and
+#                    plugin they resolve, so they build with `mvn -o` and make
+#                    no request to Maven Central.
+# A launcher passes `maven-deps` only after tests/tools/maven-deps.sh has seen
+# the image for this tree's hash; it is the hash script that names both the
+# arg and the context (`build-flags`, `compose-env`). A context no FROM names
+# is never resolved, so compose can always carry it — the arg decides.
+ARG STS_MAVEN_DEPS=maven-deps-none
 ARG STS_CORPORA_IMAGE=ghcr.io/rcbj/iya-sts-test-corpora@sha256:36f60adcffd341180f7a9185712b90e6cc2ac3eb9321e68ca79278db9a8f7d36
 FROM ${STS_CORPORA_IMAGE} AS corpora
 
@@ -266,27 +279,46 @@ RUN curl -fsSL --retry 5 --retry-all-errors -o sscep.tgz \
  && make -j"$(nproc)" >/dev/null && cp sscep /out/ \
  && cp COPYING /out/licenses/sscep.COPYING
 
+# THE DEPS IMAGE OR NOTHING (#2264): STS_MAVEN_DEPS above. The empty stage
+# is what a build gets when the deps image for these poms is not published
+# yet — a pull request that changes one, or a bare `docker build` — and its
+# mount is an empty directory, which tests/tools/maven-resolve.sh reads as
+# "go online". It is never an error to be without it; it is only slower and
+# exposed to Central's rate limit again.
+FROM scratch AS maven-deps-none
+FROM ${STS_MAVEN_DEPS} AS maven-m2
+
 # jscep, THROUGH ITS DRIVER (#250): see the header and
 # tests/tools/jscep-driver/build.sh, which argues every step. The Maven image
-# is pinned by tag; what reaches the runner is pinned by sha256.
+# is pinned by tag; what reaches the runner is pinned by sha256. The Maven
+# image's tag is one input of the deps image's hash (tests/tools/maven-deps.sh),
+# and all three stages must name the same one: tests/maven_deps_image.js.
+# The mount is read-write with its writes discarded: Maven writes tracking
+# files into a repository even offline.
 FROM maven:3.9.16-eclipse-temurin-21-noble AS enroll-java
+COPY tests/tools/maven-resolve.sh /usr/src/maven-resolve.sh
 COPY tests/tools/jscep-driver /usr/src/jscep-driver
-RUN /usr/src/jscep-driver/build.sh /usr/src/jscep-driver /out/jscep
+RUN --mount=type=bind,from=maven-m2,target=/maven-deps,rw \
+    /usr/src/jscep-driver/build.sh /usr/src/jscep-driver /out/jscep
 
 # KEYCLOAK'S UMA 2.0 CLIENT, THROUGH ITS DRIVER (#1196): see the header and
 # tests/tools/keycloak-uma-driver/build.sh — jscep's arrangement, a stage of
 # its own so that neither rebuilds the other.
 FROM maven:3.9.16-eclipse-temurin-21-noble AS uma-java
+COPY tests/tools/maven-resolve.sh /usr/src/maven-resolve.sh
 COPY tests/tools/keycloak-uma-driver /usr/src/keycloak-uma-driver
-RUN /usr/src/keycloak-uma-driver/build.sh /usr/src/keycloak-uma-driver \
+RUN --mount=type=bind,from=maven-m2,target=/maven-deps,rw \
+    /usr/src/keycloak-uma-driver/build.sh /usr/src/keycloak-uma-driver \
       /out/keycloak-uma
 
 # APACHE WSS4J, THROUGH ITS DRIVER (#1917, #1918): see the header and
 # tests/tools/wss4j-driver/build.sh — jscep's arrangement, a stage of its
 # own so that neither rebuilds the other.
 FROM maven:3.9.16-eclipse-temurin-21-noble AS wss4j-java
+COPY tests/tools/maven-resolve.sh /usr/src/maven-resolve.sh
 COPY tests/tools/wss4j-driver /usr/src/wss4j-driver
-RUN /usr/src/wss4j-driver/build.sh /usr/src/wss4j-driver /out/wss4j
+RUN --mount=type=bind,from=maven-m2,target=/maven-deps,rw \
+    /usr/src/wss4j-driver/build.sh /usr/src/wss4j-driver /out/wss4j
 
 # THE SECOND SCIM HARNESS, COMPILED IN A STAGE OF ITS OWN (#206).
 # scim2/test-suite is Go, and a Go toolchain in the runner image would be

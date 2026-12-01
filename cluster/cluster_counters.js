@@ -218,6 +218,107 @@ function advance(opts) {
   });
 }
 
+// ---------------------------------------------------------------------------
+//   next({ scope, key, realm, floor })
+//
+// THE NEXT NUMBER OF A SEQUENCE EVERY NODE SHARES (#2352): the XACML policy
+// repository's revision. Built on `advance()` and nothing else, so it needs
+// no statement of its own in either engine and no schema version: ask for
+// one above the highest known; of two processes asking for the same number
+// exactly one is advanced (the upsert's row lock), and the other is told the
+// highest and asks for the one above it. So a number is handed out ONCE,
+// and every number handed out is above every number handed out before it
+// was asked for — monotonic and never reused, whatever the commit order.
+//
+// `floor` is the highest value the caller already knows was assigned (the
+// repository's revision as the directory records it). It matters where the
+// counter itself is not kept — a memory or ldif store, where this process's
+// map is empty after a restart and the directory file is not — and costs a
+// shared store nothing: an answer `behind` with the stored highest moves the
+// guess past it.
+//
+// Resolves `{ ok: true, value }`, `{ ok: false, reason: 'store', why }` (the
+// store could not be asked; `advance()` has logged STS-CLUSTER-0022) or
+// `{ ok: false, reason: 'contended' }` after NEXT_ATTEMPTS lost races. It
+// never rejects.
+// ---------------------------------------------------------------------------
+// A bound per caller, not per sequence: of N callers asking at one moment the
+// last is advanced on its Nth attempt, so the bound is the most concurrent
+// takers one sequence is expected to meet. The repository revision meets at
+// most one per process (a realm's reconciles are a queue, and a claim admits
+// one process per change).
+const NEXT_ATTEMPTS = 256;
+
+/**
+ * Takes the next number of a shared monotonic sequence: one above the highest
+ * ever taken (and above `floor`), never handed out twice. `opts` holds
+ * `scope`, `key`, `realm` (the ambient realm by default) and `floor`.
+ *
+ * @param {any} opts
+ * @returns {Promise<{ ok: boolean, value?: number, reason?: string,
+ *   why?: string }>}
+ */
+function next(opts) {
+  log.debug("Entering next().");
+  const o = opts || {};
+  const floor = Math.max(0, Math.floor(Number(o.floor) || 0));
+  let guess = floor + 1;
+  let attempts = 0;
+  const attempt = function () {
+    attempts += 1;
+    return advance({ scope: o.scope, key: o.key, value: guess,
+                     realm: o.realm }).then(function (answer) {
+      if (answer.ok && answer.advanced) {
+        return { ok: true, value: guess };
+      }
+      if (!answer.ok && answer.reason === 'behind') {
+        if (attempts >= NEXT_ATTEMPTS) {
+          return { ok: false, reason: 'contended',
+                   why: 'lost ' + attempts + ' races for the next number' };
+        }
+        guess = Math.max(guess, Number(answer.highest) || 0) + 1;
+        return attempt();
+      }
+      return { ok: false, reason: answer.reason || 'store',
+               why: answer.why || 'the counter did not advance' };
+    });
+  };
+  log.debug("Leaving next().");
+  return attempt();
+}
+
+// ---------------------------------------------------------------------------
+//   highest({ scope, key, realm })
+//
+// THE HIGHEST VALUE A COUNTER HAS REACHED, READ (#2352): the policy
+// repository's high-water mark, which a recorded revision is checked
+// against so that a restored or edited lower one is caught. `advance()` to
+// 0 is the read: refused as `behind` with the stored highest, or accepted at
+// 0 where there is none. Resolves `{ ok: true, highest }` or
+// `{ ok: false, reason: 'store', why }`; never rejects.
+// ---------------------------------------------------------------------------
+/**
+ * Reads the highest value a counter has reached. `opts` holds `scope`,
+ * `key` and `realm` (the ambient realm by default).
+ *
+ * @param {any} opts
+ * @returns {Promise<{ ok: boolean, highest?: number, reason?: string,
+ *   why?: string }>}
+ */
+function highest(opts) {
+  log.debug("Entering highest().");
+  const o = opts || {};
+  log.debug("Leaving highest().");
+  return advance({ scope: o.scope, key: o.key, value: 0, realm: o.realm })
+    .then(function (answer) {
+      if (answer.ok || answer.reason === 'behind') {
+        return { ok: true, highest: Number(answer.highest) || 0 };
+      }
+      return { ok: false, reason: answer.reason || 'store',
+               why: answer.why || 'the counter could not be read' };
+    });
+}
+
 // ===========================================================================
 // A COUNT INSIDE A FIXED WINDOW, AGREED BY EVERY NODE (2026-09-14, #46
 // section 2).
@@ -685,6 +786,8 @@ function reset() {
  */
 module.exports = {
   advance: advance,
+  next: next,
+  highest: highest,
   sharesWindows: sharesWindows,
   countInWindow: countInWindow,
   peekWindow: peekWindow,

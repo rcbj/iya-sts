@@ -95,4 +95,50 @@ model XacmlPolicy {
     what: "The role (by its name in ou=roles) that OWNS this policy as its eligibility policy (#1072): the PDP decides it alone, for one person, to say whether they may be offered that dynamic selectable role at sign-in. Such a policy is never the root, is never reached by a PolicyIdReference from the root, and is never sent to a remote PEP."
   })
   xacmlRole?: string;
+  // #2352: THE SERVER-ASSIGNED REVISION. Written by the store's reconcile
+  // (`XacmlStore.settle()`), never by an author, and never
+  // read as the truth about the document: it says WHEN, in the realm's
+  // repository counter, this entry last changed.
+  @attr(#{
+    kind: "single",
+    what: "The repository revision at which this policy last changed (#2352): a positive integer this service assigns from the realm's monotonic policy counter whenever the entry's document, its enabled or root flag, or its owner (application, route or role) changes, through any door; its description and orphan mark change no decision and are not changes. Never written by an author; an ldapmodify of it is overwritten at the next reconcile. A remote PEP keeps the highest revision of each document it holds."
+  })
+  xacmlRevision?: DirectoryInteger;
+  @attr(#{
+    kind: "single",
+    what: "The digest of what xacmlRevision was assigned for (#2352): the name, the document, the enabled and root flags and the owner (application, route, role), not the description or the orphan mark. A change that leaves this digest behind — an ldapmodify, an LDIF restore, a write through the store — is given a new revision at the next reconcile."
+  })
+  xacmlRevisionDigest?: string;
+}
+
+// #2352: THE REPOSITORY'S OWN REVISION, ON THE CONTAINER. `ou=policies`
+// is the repository, so what the repository as a whole last reached is
+// said on it — persisted in every store mode, the ldif file included, so
+// a restart never answers a lower revision than one a PEP already holds.
+@entry(#{
+  id: "xacmlPolicyRepository",
+  source: "catalogue",
+  container: "ou=policies",
+  ownContainer: true,
+  authored: true,
+  section: "docs/v1.2.0/ldap-schema.md XACML: `ou=policies` and `ou=peps`",
+  note: "The ou=policies container itself, which carries the repository's revision (#2352). Not a policy.",
+  objectClasses: #[
+    #{
+      name: "xacmlPolicyRepository",
+      standard: false,
+    }
+  ]
+})
+model XacmlPolicyRepository {
+  @attr(#{
+    kind: "single",
+    what: "The realm's policy repository revision (#2352): the highest revision this service has assigned to a change of ou=policies — an add, an edit, an enable or disable, a deletion, a change of root. Assigned from a counter every node and process shares, so it never goes backwards and is never reused. GET /xacml/pep/policies answers it as revision."
+  })
+  xacmlRepositoryRevision?: DirectoryInteger;
+  @attr(#{
+    kind: "single",
+    what: "The digest of the repository xacmlRepositoryRevision was assigned for (#2352): every entry's name and revision digest. A deletion moves it with no entry left to say so, which is how a deletion raises the revision."
+  })
+  xacmlRepositoryDigest?: string;
 }

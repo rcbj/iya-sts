@@ -433,6 +433,9 @@ namespace IyaSts.Directory;
   "stsTruststoreSshKeys",
   // A document truststore's document (#2152).
   "stsTruststoreDocument",
+  // The policy repository's own revision, on ou=policies (#2352): a
+  // catalogue object, so its spellings are here.
+  "xacmlPolicyRepository", "xacmlRepositoryRevision", "xacmlRepositoryDigest",
 
   // AND A FIFTH SINCE 2026-09-10: the RECOVERY CODES. It belongs with the four
   // above and it is the SECOND of them that can be read back and used — a set

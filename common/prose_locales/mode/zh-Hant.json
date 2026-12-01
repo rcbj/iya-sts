@@ -491,6 +491,18 @@
     "en": "636b38aec05ad6d5",
     "text": "未宣告授權類型的用戶端只能使用 authorization_code 與 refresh_token，除非開啟 oauth2.allowUndeclaredGrants（STS-OAUTH-0598）。"
   },
+  "mode.requirements.derived-response-modes.what": {
+    "en": "28762a0ce63cc55a",
+    "text": "未列出回應模式的用戶端僅使用其回應類型所需的模式"
+  },
+  "mode.requirements.derived-response-modes.development": {
+    "en": "714c8359e14d5dc1",
+    "text": "oauthResponseMode 未列出任何內容的用戶端可以使用伺服器提供的任何回應模式。"
+  },
+  "mode.requirements.derived-response-modes.product": {
+    "en": "b09a04fbf9716182",
+    "text": "oauthResponseMode 未列出任何內容的用戶端在授權端點僅限於其回應類型衍生的模式（未宣告任何回應類型時為 code），與新用戶端清單的寫法相同，除非開啟 oauth2.emptyResponseModesMeanAny（STS-OAUTH-1016）。儲存的內容不變。"
+  },
   "mode.requirements.no-default-admin-name.what": {
     "en": "be402fb23aecd2d4",
     "text": "沒有帳戶使用預設管理員名稱"

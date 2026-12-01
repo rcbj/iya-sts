@@ -3297,6 +3297,7 @@ namespace IyaSts.Api.Management {
     `xacml`?: boolean;
     `message`?: string;
     `root`?: NullableString;
+    @js(#{`description`:"The policy repository's revision (#2352): the highest revision assigned to a change of this realm's policies."}) `revision`?: integer;
     `policies`?: (WithNamePolicyIdKindEtc11)[];
     `applicationPolicies`?: (WithApplicationKnownEnforcedEtc4)[];
     `templates`?: (WithIdLabelBlurbEtc5)[];
@@ -3387,6 +3388,7 @@ namespace IyaSts.Api.Management {
     `message`?: string;
     `enabled`?: boolean;
     `syncToken`?: NullableString;
+    @js(#{`description`:"The policy repository's revision (#2352): the highest revision assigned to a change of this realm's policies."}) `revision`?: integer;
     `staleAfterS`?: numeric;
     `requiresCertificate`?: boolean;
     `pepAuthentication`?: "certificate" | "token" | "either";
@@ -29205,6 +29207,7 @@ op `getXacmlPolicies`(@js(#{`maxLength`:256,`examples`:#["pep-demo"]}) `paramete
     `xacml`?: boolean;
     `message`?: string;
     `root`?: NullableString;
+    @js(#{`description`:"The policy repository's revision (#2352): the highest revision assigned to a change of this realm's policies."}) `revision`?: integer;
     `policies`?: (WithNamePolicyIdKindEtc11)[];
     @js(#{`description`:"A search's: how many policies matched."}) `matched`?: integer;
     @js(#{`description`:"A search's: the page these rows are, clamped."}) `page`?: integer;
@@ -29640,6 +29643,7 @@ op `getXacmlPeps`(@js(#{`maxLength`:128}) `parameters/0/schema`: string,
     `message`?: string;
     `enabled`?: boolean;
     `syncToken`?: NullableString;
+    @js(#{`description`:"The policy repository's revision (#2352): the highest revision assigned to a change of this realm's policies."}) `revision`?: integer;
     `staleAfterS`?: numeric;
     `requiresCertificate`?: boolean;
     `pepAuthentication`?: "certificate" | "token" | "either";

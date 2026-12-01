@@ -3488,8 +3488,16 @@
     "text": "Hayaang gumamit ng anumang grant ang client na walang listahan"
   },
   "oauth2.allowUndeclaredGrants|description": {
-    "en": "dad6e01199413088",
-    "text": "Sa product mode lang. Kapag naka-off, ang default, authorization_code at refresh_token lang ang magagamit ng client na walang idineklarang grant type, at response_type=code lang ang magagamit ng client na walang idineklarang response type (at hindi ang implicit grant). Kapag naka-on, magagamit nito ang anumang grant at response type ng serbisyong ito. BABALA: nililimitahan ng requirement 10.4.4 ng ASVS 5.0.0 ang client sa mga grant na kailangan nito, kaya iwanang naka-off ito sa labas ng test stack."
+    "en": "715ff26db82a599d",
+    "text": "Sa product mode lang. Kapag naka-off, ang default, authorization_code at refresh_token lang ang magagamit ng client na walang idineklarang grant type, at response_type=code lang ang magagamit ng client na walang idineklarang response type (at hindi ang implicit grant). Kapag naka-on, magagamit nito ang anumang grant ng serbisyong ito at makahihiling ng anumang response type; sinasagot pa rin ito sa mga response mode lamang na kailangan ng mga idineklara nitong response type (sa code kung wala itong idineklara), kaya tinatanggihan ang implicit o hybrid na response maliban kung naka-on din ang oauth2.emptyResponseModesMeanAny. BABALA: nililimitahan ng requirement 10.4.4 ng ASVS 5.0.0 ang client sa mga grant na kailangan nito, kaya iwanang naka-off ito sa labas ng test stack."
+  },
+  "oauth2.emptyResponseModesMeanAny|label": {
+    "en": "61c1231b927d258b",
+    "text": "Hayaang gumamit ng anumang mode ang client na walang listahan ng response mode"
+  },
+  "oauth2.emptyResponseModesMeanAny|description": {
+    "en": "c2ea7fc47c4d3079",
+    "text": "Product mode lamang. Kapag naka-off, ang default, ang client na walang nakalista sa oauthResponseMode ay limitado sa authorization endpoint sa mga response mode na kailangan ng mga response type nito (code kung wala itong idineklara), na hinahango kapag humiling ito; walang nakaimbak na nagbabago. Kapag naka-on, magagamit nito ang anumang response mode na iniaalok ng serbisyong ito, gaya bago ang 1.2.0. BABALA: nililimitahan ng requirement 10.4.12 ng ASVS 5.0.0 ang client sa mga response mode na kailangan nito, kaya i-on lamang ito habang isinusulat ang listahan ng isang client."
   },
   "oauth2.signedMetadataAlgorithm|label": {
     "en": "71fb31f9a62ec657",
@@ -5340,8 +5348,8 @@
     "text": "Timeout ng pag-fetch ng request_uri (ms)"
   },
   "oauth2.requestUriTimeoutMs|description": {
-    "en": "531a29aadff6926f",
-    "text": "Gaano katagal naghihintay ang authorization endpoint na sumagot ang isang naka-register na request_uri (RFC 9101 section 5.2) bago tanggihan ang request ng invalid_request_uri. May browser na naghihintay rito, kaya maikli ito; humihingi ang section 10.4 ng timeout sa pangalan."
+    "en": "3bde46bf931f3aca",
+    "text": "Gaano katagal maghihintay ang authorization endpoint sa isang nakarehistrong request_uri (RFC 9101 seksyon 5.2) bago tanggihan ang request gamit ang invalid_request_uri. Nililimitahan nito ang buong pagkuha, mula sa paghihintay ng koneksyon at sa handshake hanggang sa huling byte ng sagot, pati ang anumang paghinto habang dumarating ang sagot. May browser na naghihintay dito, kaya ito maikli; tahasang humihingi ng timeout ang seksyon 10.4."
   },
   "oauth2.requestUriMaxBytes|label": {
     "en": "2f2a526c7179c33b",

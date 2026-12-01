@@ -763,6 +763,42 @@ function nodeHashOf(sigHash) {
   return String(sigHash).replace(/-/g, '').toLowerCase();
 }
 
+// AN ECPrivateKey WITH NO CURVE STILL READS (#2321 follow-up). The draft's
+// section 4 requires the `parameters` [0] NamedCurve, and this file writes
+// it, but another producer may leave it out, and the noble-based reader
+// before 2026-11-30 read only the scalar and never asked. OpenSSL will not
+// load an ECPrivateKey with no curve, so one without [0] is written again
+// with the curve the composite ALGORITHM names (and its scalar padded to the
+// field, RFC 5915's width) before it is loaded. One that names a curve is
+// left as it is, and tradPrivateKey() refuses a curve that is not the
+// algorithm's, which the old reader did not notice. An unreadable value is
+// handed back unchanged, for OpenSSL's own refusal.
+function withNamedCurve(trad, der) {
+  log.debug("Entering withNamedCurve(). curve=" + trad.curve);
+  var bytesIn = asBytes(der);
+  var parsed = asn1js.fromBER(bufferOf(bytesIn));
+  var parts = parsed.offset !== -1 && parsed.result &&
+      parsed.result.valueBlock ? (parsed.result.valueBlock.value || []) : [];
+  if (parts.length < 2 || !parts[1].valueBlock ||
+      !parts[1].valueBlock.valueHexView) {
+    log.debug("Leaving withNamedCurve(). Not an ECPrivateKey.");
+    return bytesIn;
+  }
+  var named = parts.some(function (part) {
+    return part.idBlock && part.idBlock.tagClass === 3 &&
+        part.idBlock.tagNumber === 0;
+  });
+  if (named) {
+    log.debug("Leaving withNamedCurve(). Names its curve.");
+    return bytesIn;
+  }
+  var scalar = new Uint8Array(parts[1].valueBlock.valueHexView);
+  var out = ecPrivateKeyDer(trad, fixedWidth(scalar,
+      TRAD_EC[trad.curve].fieldLen));
+  log.debug("Leaving withNamedCurve(). The algorithm's curve added.");
+  return out;
+}
+
 // The traditional private half of a composite as a node KeyObject, so that
 // OpenSSL, not JavaScript, does everything that touches the secret (ASVS
 // 5.0.0 11.2.4). An ECPrivateKey without its optional publicKey (section 4
@@ -776,6 +812,9 @@ function tradPrivateKey(trad, der) {
     throw new Error('An ' + trad.name + ' private key is ' +
         ED_KEY_LENGTH[trad.name] + ' bytes; this one is ' +
         raw.length + '.');
+  }
+  if (trad.kind === 'ec') {
+    raw = Buffer.from(withNamedCurve(trad, raw));
   }
   var key;
   try {

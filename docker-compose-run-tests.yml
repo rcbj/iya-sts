@@ -120,6 +120,15 @@ version: '2.4'
 # tests/image_mirror_coverage.js fails when a FROM or an `image:` here is not
 # covered, because an uncovered one does not fail: it quietly pulls from an
 # upstream registry again.
+#
+# `maven-deps` IS NOT A BASE IMAGE AND NOT A COPY OF ANYTHING UPSTREAM (#2264):
+# it is the Maven repository tests/Dockerfile's three Java driver stages
+# build offline from, keyed by the hash tests/tools/maven-deps.sh computes
+# and published by .github/workflows/maven-deps.yml. It is consulted only
+# when the tests build's STS_MAVEN_DEPS arg names it, which the launchers do
+# (tests/tools/compose.sh, mavenDepsEnv()) only after seeing the image; with
+# the arg at its default the context is never resolved, so `absent` below is
+# a tag nothing pulls.
 # ---------------------------------------------------------------------------
 x-mirror-contexts: &mirror-contexts
   ubuntu: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/ubuntu:latest
@@ -134,6 +143,7 @@ x-mirror-contexts: &mirror-contexts
   "php:8.3-apache": docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/php:8.3-apache
   "rockylinux/rockylinux:9": docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/rockylinux/rockylinux:9
   "quay.io/keycloak/keycloak:26.6.4": docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/keycloak/keycloak:26.6.4
+  maven-deps: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/maven-deps:${STS_MAVEN_DEPS_TAG:-absent}
 
 # Every service that BUILDS the sts tag passes these. The last build of the
 # tag wins, so one of them omitting STS_CLOUD_SDKS would ship an image the
@@ -1638,6 +1648,10 @@ services:
       # Every FROM from the ghcr.io mirror (x-mirror-contexts, above).
       additional_contexts: *mirror-contexts
       dockerfile: tests/Dockerfile
+      # The Maven drivers' deps image or the empty stage (#2264):
+      # `maven-deps` only when the launcher saw the image for this tree.
+      args:
+        STS_MAVEN_DEPS: ${STS_MAVEN_DEPS:-maven-deps-none}
     environment:
       # Where the service is. The image defaults this to the same value; both
       # exist so that a hand-run `docker run` on this network needs no

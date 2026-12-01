@@ -3488,8 +3488,16 @@
     "text": "Permitir cualquier concesión a un cliente sin lista"
   },
   "oauth2.allowUndeclaredGrants|description": {
-    "en": "dad6e01199413088",
-    "text": "Solo en modo producto. Desactivado, el valor predeterminado, un cliente que no declara tipos de concesión solo puede usar authorization_code y refresh_token, y uno que no declara tipos de respuesta (ni la concesión implícita) solo puede usar response_type=code. Activado, puede usar cualquier concesión y tipo de respuesta que ofrezca este servicio. ADVERTENCIA: el requisito 10.4.4 de ASVS 5.0.0 limita un cliente a las concesiones que necesita, así que déjelo desactivado fuera de un entorno de pruebas."
+    "en": "715ff26db82a599d",
+    "text": "Solo en modo producto. Desactivado, el valor predeterminado, un cliente que no declara tipos de concesión solo puede usar authorization_code y refresh_token, y uno que no declara tipos de respuesta (ni la concesión implícita) solo puede usar response_type=code. Activado, puede usar cualquier concesión que ofrezca este servicio y pedir cualquier tipo de respuesta; aun así solo se le responde en los modos de respuesta que necesitan sus tipos de respuesta declarados (los de code si no declara ninguno), de modo que una respuesta implícita o híbrida se rechaza salvo que oauth2.emptyResponseModesMeanAny también esté activado. ADVERTENCIA: el requisito 10.4.4 de ASVS 5.0.0 limita un cliente a las concesiones que necesita, así que déjelo desactivado fuera de un entorno de pruebas."
+  },
+  "oauth2.emptyResponseModesMeanAny|label": {
+    "en": "61c1231b927d258b",
+    "text": "Permitir que un cliente sin lista de modos de respuesta use cualquier modo"
+  },
+  "oauth2.emptyResponseModesMeanAny|description": {
+    "en": "c2ea7fc47c4d3079",
+    "text": "Solo en modo de producción. Desactivado, el valor predeterminado, un cliente cuyo oauthResponseMode no enumera nada queda limitado en el endpoint de autorización a los modos de respuesta que necesitan sus tipos de respuesta (code si no declara ninguno), derivados cuando lo solicita; nada de lo almacenado cambia. Activado, puede usar cualquier modo de respuesta que ofrezca este servicio, como antes de 1.2.0. ADVERTENCIA: el requisito 10.4.12 de ASVS 5.0.0 limita un cliente a los modos de respuesta que necesita, así que actívelo solo mientras se escribe la lista de un cliente."
   },
   "oauth2.signedMetadataAlgorithm|label": {
     "en": "71fb31f9a62ec657",
@@ -5340,8 +5348,8 @@
     "text": "Tiempo de espera de obtención de request_uri (ms)"
   },
   "oauth2.requestUriTimeoutMs|description": {
-    "en": "531a29aadff6926f",
-    "text": "Cuánto espera el endpoint de autorización a que responda un request_uri registrado (RFC 9101 sección 5.2) antes de rechazar la solicitud con invalid_request_uri. Hay un navegador esperando, por eso es corto; la sección 10.4 pide expresamente un tiempo de espera."
+    "en": "3bde46bf931f3aca",
+    "text": "Cuánto espera el endpoint de autorización a una request_uri registrada (RFC 9101 sección 5.2) antes de rechazar la solicitud con invalid_request_uri. Limita toda la obtención, desde la espera de una conexión y el handshake hasta el último byte de la respuesta, así como cualquier pausa mientras llega la respuesta. Un navegador está esperando, por eso es breve; la sección 10.4 pide expresamente un tiempo de espera."
   },
   "oauth2.requestUriMaxBytes|label": {
     "en": "2f2a526c7179c33b",

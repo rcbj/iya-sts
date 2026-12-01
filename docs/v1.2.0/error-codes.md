@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6234** of them, in **59** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6238** of them, in **59** subsystems.
 
 ## Where a code appears
 
@@ -92,7 +92,7 @@ is an ordinary outcome.
 * [OpenSSH user certificates (`STS-SSHCA`)](#sts-sshca) — 11
 * [OpenPGP keys and mail encryption (`STS-OPENPGP`)](#sts-openpgp) — 39
 * [Service accounts (`STS-SVCACCT`)](#sts-svcacct) — 44
-* [XACML and access policy (`STS-XACML`)](#sts-xacml) — 269
+* [XACML and access policy (`STS-XACML`)](#sts-xacml) — 273
 * [Remote XACML PEP (container) (`STS-XPEP`)](#sts-xpep) — 140
 * [AuthZEN Authorization API (`STS-AUTHZEN`)](#sts-authzen) — 137
 * [Fine-grained authorization (`STS-FGA`)](#sts-fga) — 34
@@ -2697,7 +2697,7 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-1013` | The token endpoint refused to issue an access token that nothing would bind: oauth2.accessTokenRequireSenderConstraint is on and the request carried neither a DPoP proof nor a client certificate (#2183, ASVS 5.0.0 10.3.5, 10.4.14). | RFC 9449 section 7.1: HTTP 400 invalid_dpop_proof |
 | `STS-OAUTH-1014` | The authorization endpoint refused a response_type that would mint an access token in the browser, which could never be bound, while oauth2.accessTokenRequireSenderConstraint is on (#2183). | RFC 6749 section 4.1.2.1: the redirect carries unsupported_response_type |
 | `STS-OAUTH-1015` | The authorization endpoint refused a request that carried RFC 9396 authorization_details and was not pushed, while oauth2.authorizationDetailsRequirePar is on (#2185, ASVS 5.0.0 10.4.15). | RFC 9126 section 4: HTTP 400 invalid_request, answered on this server |
-| `STS-OAUTH-1016` | The authorization endpoint refused a request whose response_mode (the one asked for, or the response type's default when none was) is not in the client's oauthResponseMode list (#2247, ASVS 5.0.0 10.4.12). A client with no list is held to the server's response_modes_supported alone, as before. | RFC 6749 section 4.1.2.1: the redirect carries unauthorized_client |
+| `STS-OAUTH-1016` | The authorization endpoint refused a request whose response_mode (the one asked for, or the response type's default when none was) is not in the client's oauthResponseMode list (#2247, ASVS 5.0.0 10.4.12). In product mode a client with no list is held to the modes its declared response types derive (code's where it declares none), unless oauth2.emptyResponseModesMeanAny is on (#2374); in development, and with that setting, to the server's response_modes_supported alone. | RFC 6749 section 4.1.2.1: the redirect carries unauthorized_client |
 | `STS-OAUTH-1017` | The groups endpoint (/oauth2/groups, the distributed source of a groups claim past groups.claimMaxBytes) was presented an access token this service cannot verify (#2247). | RFC 6750 section 3.1: HTTP 401 invalid_token |
 | `STS-OAUTH-1018` | The groups endpoint was presented a token that is not a live access token: another kind of token, or one revoked (#2247). | RFC 6750 section 3.1: HTTP 401 invalid_token |
 | `STS-OAUTH-1019` | The groups endpoint was presented an access token with no person behind it (a client_credentials token), which has no groups (#2247). | RFC 6750 section 3.1: HTTP 401 invalid_token |
@@ -5661,6 +5661,10 @@ Raised from: xacml/, common/access_gate.ts, common/issuance_gate.js, common/role
 | `STS-XACML-0346` | GET /xacml/pep/policies named a scope this service does not have: repository (or none) and bound-application are the two (#2027). | GET /xacml/pep/policies: HTTP 400 invalid_request |
 | `STS-XACML-0347` | Whether an application enforces fine-grained authorization could not be read while building its local PEP's scoped pull (#2027), so the PEP was sent the realm root and its closure, which is what AuthZEN decides the application by when it cannot read it either. Logged. | none (a log line; the pull is answered) |
 | `STS-XACML-0348` | Whether what an embedded remote PEP pulls moved could not be decided after a change to the policies or the AuthZEN catalogue (#2028), so no pep-policies-changed was sent for it. Logged and nothing else: the change itself stands, and the PEP converges on its fallback poll. | none (a log line) |
+| `STS-XACML-0349` | A change to the XACML policy repository could not be given its revision (#2352): the shared counter or the claim that decides which process numbers the change could not be asked, or the counter lost every race for the next number. Logged and nothing else: the change itself stands, the answer reports the revision the directory records, and the next reconcile — the next policy write, or the next pull or listing — numbers it. | none (a log line) |
+| `STS-XACML-0350` | The embedded directory refused a revision stamp on a policy entry or on the ou=policies container (#2352). Logged; the next reconcile assigns the change a revision again, higher than the one refused, so no revision is ever reused. | none (a log line) |
+| `STS-XACML-0351` | A policy pull or GET /xacml/policies failed after the repository's revisions were settled (#2352), so it was answered 500 server_error rather than left unanswered. The cause is in the same line; nothing was written. | none (HTTP 500) |
+| `STS-XACML-0352` | A policy pull or GET /xacml/policies was answered 503 temporarily_unavailable with Retry-After because the repository's revision could not be settled (#2352): another process held the change being numbered for longer than its claim and a margin without its stamp arriving here, or the revision counter could not be asked (STS-XACML-0349 beside it). A revision is never answered with content it does not describe; the PEP polls again. | none (HTTP 503) |
 
 ## STS-XPEP
 
