@@ -146,7 +146,10 @@ longer eligible for (their entry changed, the policy changed, or the role
 was disabled, deleted or made static) is left off that token and audited as
 `roles.selection.dropped`. Refreshing a token never adds a role the person
 did not choose. Tokens already issued keep what they carry until they
-expire.
+expire: a dynamic role has no members, so taking one away from a person
+is a change to its eligibility policy, which revokes nothing. A static role
+taken away does revoke the tokens that carry it in product mode (see
+[When an authorization is taken away](authorization.md#when-an-authorization-is-taken-away)).
 
 An `offline_access` refresh token used after its session has ended carries
 no chosen role, because there is no longer a session to read the choice

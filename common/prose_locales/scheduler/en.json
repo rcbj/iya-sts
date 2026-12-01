@@ -83,6 +83,8 @@
   "sched.jobs.mail.credential-expiry.describe": "Mails each person whose certificate expires within one of mail.expiryReminderDays a reminder naming every one due: what it is, the day it expires and how to renew it, one message per person, each certificate once per step. Reads only the expiry index's rows due today or in the last thirty days, never the directory, except for a slice of people a run until certificates held before the index existed have been filed.",
   "sched.jobs.mail.deliver.title": "Mail outbox delivery",
   "sched.jobs.mail.deliver.describe": "Sends every queued message that is due — a retry whose backoff has passed, a lease that lapsed, a row restored after a restart — dead-letters any still pending past mail.retentionS, and removes finished rows past it.",
+  "sched.jobs.oauth2.authorization-revocation.title": "Token revocation after an authorization change",
+  "sched.jobs.oauth2.authorization-revocation.describe": "Revokes the outstanding tokens of the people and clients a large authorization change took something from, a slice at a time, after the write revoked the first slice itself (oauth2.revokeOnAuthorizationChange). Each slice is claimed and the cursor moved by compare and set, so a change a node did not finish is finished by the next run on any node. Off in a realm with nothing waiting.",
   "sched.jobs.oauth2.backchannel-logout-sweep.title": "Back-channel logout sweep",
   "sched.jobs.oauth2.backchannel-logout-sweep.describe": "Sends every Logout Token delivery that is due — a retry whose backoff has passed, a lease that lapsed, a row restored after a restart — and dead-letters any still pending past oauth2.backchannelLogoutRetentionS.",
   "sched.jobs.oauth2.ciba-sweep.title": "CIBA sweep",

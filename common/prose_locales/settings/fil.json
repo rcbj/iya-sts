@@ -2995,6 +2995,14 @@
     "en": "42aec2a5fc3b3ef7",
     "text": "TANGGIHAN ang authorization o token request na humihingi ng permission na hindi naibigay sa client, SA DEVELOPMENT MODE — palaging tumatanggi ang product mode, anuman ang sinasabi nito. Ang permission ay tinutukoy sa isang resource application — isang base URI at isang pangalan, pinagsama bilang `https://example.com/write` — at ibinibigay sa isang client application sa sarili nitong entry; ang /admin/delegation ang register at tumutukoy sa pareho. Kapag NAKA-OFF ito (ang default) sa development, iginagalang pa rin ang hindi naibigay na permission: naka-audience ang token sa base URI at dala ang pangalan ng permission sa scope claim nito eksakto gaya ng naibigay, nilo-log ang request bilang hindi naibigay at minamarkahan ito ng console. Kapag NAKA-ON, ang parehong request ay tinatanggihan ng `invalid_scope` sa AUTHORIZATION endpoint — kung saan masasabihan pa ang client — at sa token endpoint para sa mga grant na hindi kailanman umaabot doon. Ang scope na walang pinangangalanang tinukoy na permission ay hindi apektado sa parehong mode: ordinaryong scope ito, ibinibigay gaya ng lahat ng iba pa rito. HINDI nito muling hinuhusgahan ang grant na na-issue na, kaya gumagana pa rin ang refresh ng code na nakuha bago na-on ang setting. Hindi itinatanong sa client_credentials (#551): kapag walang tao sa likod ng token, hindi binibilang ang delegated grant, at ang role na hawak ng client ang nagpapasya, sa bawat mode."
   },
+  "oauth2.revokeOnAuthorizationChange|label": {
+    "en": "4cbf4ee378c18c80",
+    "text": "Bawiin ang mga token kapag inalis ang isang awtorisasyon"
+  },
+  "oauth2.revokeOnAuthorizationChange|description": {
+    "en": "2464d72d6a359cfa",
+    "text": "Kung ang pag-alis ng isang awtorisasyon ay agad na bumabawi sa mga nakabinbing OAuth token na nagdadala nito: isang role na binura, isang tao o grupo na inalis sa isang role, isang taong umalis sa isang grupo, isang permiso na inalis sa isang role, isang client na hindi na nagbibigay ng role, isang application na inalis sa isang role, isang delegadong permiso na binawi sa isang client, isang permiso na inalis sa resource nito, o isang pinapayagang scope na inalis na tinatanggihan na ngayon ng scope policy. Ang mga apektadong access at refresh token ay hinahanap sa index ng token register (ang tao, ang client), hindi kailanman sa pag-iikot, at binabawi gaya ng pagbawi ng /oauth2/revoke, kaya inactive ang sagot ng introspection, tinatanggihan ang refresh grant at tinatanggihan sila ng /admin-api, /account-api, /report-api at UserInfo; bawat pagbabago ay inaawdit kasama ang bilang nito (oauth2.authorization-change-revoked). Ang JWT access token na sinusuri ng ikatlong partido sa lagda lamang nito ay hindi naaabot, at ipinapadala pa rin gaya ng dati ang CAEP token-claims-change. **Naka-on ang `auto` sa product mode at naka-off sa development** (mode.revokesTokensOnAuthorizationChange()); pinipilit ito ng `on` at `off` sa alinmang mode."
+  },
   "oauth2.tokenExchangeAudience|label": {
     "en": "c46816bd0124e69f",
     "text": "Audience ng ine-exchange na assertion"
@@ -5268,8 +5276,8 @@
     "text": "Pinakamaraming revoked token id na itinatago bawat realm"
   },
   "oauth2.maxRevokedJtis|description": {
-    "en": "29a796836e31f79b",
-    "text": "Ang pinakamaraming revocation ng mga token (ayon sa jti) na itinatago ng isang trust realm, sa bawat process. Inaalis pa rin ang revocation kapag nag-expire na ang token nito (ang oras-orasang oauth2.expired-token-purge), kaya ang nililimitahan lang nito ay ang mga revocation ng mga token na hindi pa expired at ng mga token na hindi alam ang expiry. Sa cap, unang inaalis ang expired na revocation; kapag wala lang nito saka kinakalimutan ang revocation ng token na PINAKAMAAGANG mag-e-expire — **at tinatanggap ulit ang token na iyon ng bawat check na ang register lang na ito ang tinatanong** (introspection, UserInfo, ang refresh grant), hanggang mag-expire ito. Nilo-log ang bawat ganoong pagkawala bilang STS-OAUTH-0787. Taasan ito sa halip na babaan: mga isandaang byte lang ang isang revocation."
+    "en": "24398e8b4931bb7b",
+    "text": "Ang pinakamaraming pagbawi ng mga token (ayon sa jti) na iniingatan ng isang trust realm, sa bawat proseso. Inaalis pa rin ang isang pagbawi kapag nag-expire na ang token nito (ang oras-oras na oauth2.expired-token-purge), kaya nililimitahan lamang nito ang mga pagbawi ng mga token na hindi pa nag-e-expire at ng mga token na hindi alam ang pag-expire. Sa limitasyon, inaalis ang mga pagbawing nag-expire na (hindi hihigit sa isang beses bawat minuto); **hindi kailanman nakakalimutan ang pagbawing hindi pa nag-e-expire**: kapag walang nag-expire, lumalaki ang talaan lampas sa limitasyon, na itinatala bilang STS-OAUTH-1024, at nawawala ang bawat pagbawi kapag nag-expire ang token nito. Taasan ito sa halip na babaan: humigit-kumulang isandaang byte ang isang pagbawi."
   },
   "oauth2.clockSkewS|label": {
     "en": "6f51034832d25890",

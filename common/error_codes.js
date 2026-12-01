@@ -12230,8 +12230,10 @@ const CODES = [
       'oauth2.maxRevokedJtis and none of its entries had expired, so the ' +
       'revocation whose token expires soonest was forgotten to make room ' +
       '(#345): that token, if it is still unexpired, is accepted again by ' +
-      'a check that asks only this register.',
-    spec: 'none — logged, at most once a minute per process' },
+      'a check that asks only this register. Retired by #2321: an ' +
+      'unexpired revocation is never forgotten now (STS-OAUTH-1024).',
+    spec: 'none — logged, at most once a minute per process',
+    retired: true },
   { code: 'STS-OAUTH-0788',
     summary: 'A person\'s identity verifications could not be sealed under a ' +
       'durable key-encryption key, so they were not written; or the sealed ' +
@@ -12801,6 +12803,40 @@ const CODES = [
       '/oauth2/groups): only a token issued with a groups claim over ' +
       'groups.claimMaxBytes may redeem one (#2247).',
     spec: 'RFC 6750 section 3.1: HTTP 401 invalid_token' },
+  { code: 'STS-OAUTH-1022',
+    summary: 'The outstanding tokens carrying an authorization that was ' +
+      'taken away (a role, a role or group membership, a delegated ' +
+      'permission, an allowed scope) could not all be revoked ' +
+      '(oauth2.revokeOnAuthorizationChange, ASVS 5.0.0 8.3.2). The change ' +
+      'stands; the tokens not revoked are accepted until they expire.',
+    spec: 'none (recorded only)' },
+  { code: 'STS-OAUTH-1023',
+    summary: 'A slice of the tokens to revoke after a large authorization ' +
+      'change could not be claimed, because the claim store could not be ' +
+      'asked (the oauth2.authorization-revocation job, ASVS 5.0.0 8.3.2). ' +
+      'The pending change stays where it was, and the next run of the job ' +
+      'asks again.',
+    spec: 'none (recorded only)' },
+  { code: 'STS-OAUTH-1024',
+    summary: 'A realm\'s register of revoked token ids is over ' +
+      'oauth2.maxRevokedJtis with no expired revocation to drop (#2321). ' +
+      'Nothing is forgotten: the register grows past the cap, and each ' +
+      'revocation goes when its token expires. Raise the setting.',
+    spec: 'none — logged, at most once a minute per process' },
+  { code: 'STS-OAUTH-1025',
+    summary: 'The subjects left after the first slice of a large ' +
+      'authorization change could not be written down for the ' +
+      'oauth2.authorization-revocation job (#2321): their tokens are not ' +
+      'revoked and are accepted until they expire. The change stands; ' +
+      'the audit row of the change carries this code.',
+    spec: 'none (recorded only)' },
+  { code: 'STS-OAUTH-1026',
+    summary: 'A chunk of subjects a pending authorization change names was ' +
+      'missing from oauth2.authorizationRevocationChunks when the ' +
+      'oauth2.authorization-revocation job reached it (#2321): those ' +
+      'subjects keep their tokens until they expire. The job goes on with ' +
+      'the next chunk, and the change\'s audit row carries this code.',
+    spec: 'none (recorded only)' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +

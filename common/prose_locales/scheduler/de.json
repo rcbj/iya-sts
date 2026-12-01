@@ -335,6 +335,14 @@
     "en": "b1ea77995ea52a10",
     "text": "Sendet jede fällige Nachricht aus der Warteschlange — ein erneuter Versuch, dessen Backoff verstrichen ist, eine abgelaufene Lease, eine nach einem Neustart wiederhergestellte Zeile —, schreibt jede noch ausstehende nach mail.retentionS ins Dead Letter und entfernt abgeschlossene Zeilen danach."
   },
+  "sched.jobs.oauth2.authorization-revocation.title": {
+    "en": "8e2a25c83653ab20",
+    "text": "Token-Widerruf nach einer Berechtigungsänderung"
+  },
+  "sched.jobs.oauth2.authorization-revocation.describe": {
+    "en": "697ea46953681d4a",
+    "text": "Widerruft die ausstehenden Token der Personen und Clients, denen eine große Berechtigungsänderung etwas entzogen hat, einen Abschnitt nach dem anderen, nachdem der Schreibvorgang den ersten Abschnitt selbst widerrufen hat (oauth2.revokeOnAuthorizationChange). Jeder Abschnitt wird beansprucht und der Cursor per Compare-and-Set bewegt, sodass eine Änderung, die ein Knoten nicht beendet hat, vom nächsten Lauf auf einem beliebigen Knoten beendet wird. In einem Bereich, in dem nichts wartet, aus."
+  },
   "sched.jobs.oauth2.backchannel-logout-sweep.title": {
     "en": "4cbeb4551a77fd01",
     "text": "Bereinigung des Back-Channel Logout"

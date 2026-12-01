@@ -1343,6 +1343,18 @@
     "en": "b0228891759cb8fd",
     "text": "開啟（devices.requireCompliantDeviceForAdmin=auto）：簽發原則的 device-required-admin 規則在權杖端點拒絕每一個並非來自本人符合規範已註冊裝置的主控台權杖與個人 admin:* 權杖（STS-DEVICE-0054）。當某位主控台管理員首次從符合規範的裝置取得此類權杖時，它依領域啟用；在此之前每位管理員都會獲准進入，因此沒有符合規範裝置的安裝永遠不會被鎖死；一旦啟用便保持啟用，而程式（部署的管理憑證）是重新進入的途徑。目錄 > 裝置 會顯示此領域是否已啟用。"
   },
+  "mode.requirements.authorization-change-revocation.what": {
+    "en": "1204ab2eedd505e1",
+    "text": "撤銷角色、成員資格或權限會吊銷攜帶它的未過期權杖"
+  },
+  "mode.requirements.authorization-change-revocation.development": {
+    "en": "bedf91dcc090bfdd",
+    "text": "關閉（oauth2.revokeOnAuthorizationChange=auto）：權杖在過期前保留簽發時的內容，CAEP token-claims-change 是唯一的反應。設定 oauth2.revokeOnAuthorizationChange=on 以在此吊銷。"
+  },
+  "mode.requirements.authorization-change-revocation.product": {
+    "en": "4615537a934343b9",
+    "text": "開啟（oauth2.revokeOnAuthorizationChange=auto）：從某人處撤銷角色或角色成員資格、某人離開群組、撤銷委派權限、從資源中移除權限或移除允許範圍，都會立即吊銷受影響的存取權杖和重新整理權杖，這些權杖透過權杖登記簿的索引尋找，因此內省、重新整理授權以及本服務自己的資源伺服器都會拒絕它們。第三方僅憑簽章驗證的 JWT 存取權杖無法觸及；CAEP 訊號仍會傳送。"
+  },
   "mode.requirements.ocsp-stapling.what": {
     "en": "f035976359152279",
     "text": "每個 TLS 監聽器都為其出示的憑證裝訂 OCSP 回應"

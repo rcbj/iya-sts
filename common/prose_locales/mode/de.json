@@ -1343,6 +1343,18 @@
     "en": "b0228891759cb8fd",
     "text": "AN (devices.requireCompliantDeviceForAdmin=auto): Die Regel device-required-admin der Ausstellungsrichtlinie lehnt am Token-Endpunkt jedes Konsolen-Token und jedes admin:*-Token einer Person ab, das nicht von einem eigenen konformen registrierten Gerät kam (STS-DEVICE-0054). Sie wird pro Vertrauensbereich SCHARF GESCHALTET, sobald ein Konsolenadministrator zum ersten Mal eines von einem konformen Gerät erhält, und bis dahin wird jeder Administrator zugelassen, sodass eine Installation ohne konformes Gerät nie ausgesperrt wird; einmal scharf bleibt sie scharf, und ein Programm (die Verwaltungsberechtigung der Bereitstellung) ist der Weg zurück. Verzeichnis > Geräte zeigt, ob dieser Vertrauensbereich scharf geschaltet ist."
   },
+  "mode.requirements.authorization-change-revocation.what": {
+    "en": "1204ab2eedd505e1",
+    "text": "Das Entziehen einer Rolle, einer Mitgliedschaft oder einer Berechtigung widerruft die ausstehenden Token, die sie tragen"
+  },
+  "mode.requirements.authorization-change-revocation.development": {
+    "en": "bedf91dcc090bfdd",
+    "text": "AUS (oauth2.revokeOnAuthorizationChange=auto): Ein Token behält, womit es ausgestellt wurde, bis es abläuft, und das CAEP-token-claims-change ist die einzige Reaktion. Setzen Sie oauth2.revokeOnAuthorizationChange=on, um hier zu widerrufen."
+  },
+  "mode.requirements.authorization-change-revocation.product": {
+    "en": "4615537a934343b9",
+    "text": "AN (oauth2.revokeOnAuthorizationChange=auto): Eine einer Person entzogene Rolle oder Rollenmitgliedschaft, eine Person, die eine Gruppe verlässt, eine widerrufene delegierte Berechtigung, eine von ihrer Ressource entfernte Berechtigung oder ein entfernter erlaubter Scope widerruft die betroffenen Zugriffs- und Aktualisierungstoken sofort, gefunden über den Index des Token-Registers, sodass die Introspektion, die Aktualisierung und die eigenen Ressourcenserver dieses Dienstes sie ablehnen. Ein JWT-Zugriffstoken, das ein Dritter nur anhand seiner Signatur prüft, wird nicht erreicht; das CAEP-Signal wird weiterhin gesendet."
+  },
   "mode.requirements.ocsp-stapling.what": {
     "en": "f035976359152279",
     "text": "Jeder TLS-Listener heftet eine OCSP-Antwort für das Zertifikat an, das er präsentiert"

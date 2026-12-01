@@ -2405,6 +2405,7 @@ on [What is not checked](what-is-not-checked.md).
 | Expired client secret | accepted and logged | refused `invalid_client` |
 | Scopes | any; this service's protected scopes only to a client declaring them | only those the client declares, or the default set; `invalid_scope` otherwise |
 | Ungranted delegated permission (a person's token) | honoured unless `oauth2.delegatedPermissionsEnforced` | refused `invalid_scope` |
+| A role, membership, permission or scope taken away | tokens already issued keep it until they expire | the tokens carrying it are revoked (`oauth2.revokeOnAuthorizationChange`, [when an authorization is taken away](authorization.md#when-an-authorization-is-taken-away)) |
 | Permission on `client_credentials` with no role authorizing it (#551) | left off | left off |
 | `actor_token` not the client's own, or addressed elsewhere (#550) | refused `invalid_request` | refused `invalid_request` |
 | Profile claims | an invented persona fills gaps | from the directory entry or omitted; `email_verified` is `true` only for an address the person verified ([mail](mail.md)), else `false` |
@@ -2451,7 +2452,7 @@ on [OAuth security](oauth-security.md#configuration).
 | `oauth2.expiredTokenRetentionS` | `STS_OAUTH2_EXPIRED_TOKEN_RETENTION_S` | `86400` | yes | How long an expired token stays in the `/admin/tokens` register before the hourly purge job deletes its record. |
 | `oauth2.accessTokenStatusListTtlS` | `STS_OAUTH2_ACCESS_TOKEN_STATUS_LIST_TTL_S` | `60` | yes | The `ttl` (and HTTP `max-age`) of the realm's access-token status list and of the revoked-biscuit list: how long a resource server that checks access tokens on its own may keep them, and so how long a revocation can take to reach it (#432). |
 | `oauth2.accessTokenStatusListLifetimeS` | `STS_OAUTH2_ACCESS_TOKEN_STATUS_LIST_LIFETIME_S` | `3600` | yes | How long after it is signed the access-token status list says it is valid (its `exp`). |
-| `oauth2.maxRevokedJtis` | `STS_OAUTH2_MAX_REVOKED_JTIS` | `100000` | yes | The most revoked token ids a realm keeps. A revocation is dropped anyway once its token expires; at the cap the one whose token expires soonest is forgotten (`STS-OAUTH-0787`), and that token is accepted again until it expires. |
+| `oauth2.maxRevokedJtis` | `STS_OAUTH2_MAX_REVOKED_JTIS` | `100000` | yes | The most revoked token ids a realm keeps. A revocation is dropped anyway once its token expires; at the cap the expired ones are dropped. An unexpired revocation is never forgotten: with none expired the register grows past the cap (`STS-OAUTH-1024`). |
 
 ### Certificate chain headers
 
@@ -2479,6 +2480,7 @@ on [OAuth security](oauth-security.md#configuration).
 | `oauth2.consentRequired` | `STS_OAUTH2_CONSENT_REQUIRED` | `true` | yes | Ask the person, on `/oauth2/consent`, before issuing for a scope they have not agreed to for that application. |
 | `oauth2.consentAlwaysForPublicClients` | `STS_OAUTH2_CONSENT_ALWAYS_FOR_PUBLIC_CLIENTS` | `false` (`true` in product) | yes | Ask every time a public client requests access, whatever the person answered before. This service's own applications are not asked. |
 | `oauth2.delegatedPermissionsEnforced` | `STS_OAUTH2_DELEGATED_PERMISSIONS_ENFORCED` | `false` | yes | In development, refuse `invalid_scope` a request, on a person's behalf, for a delegated permission the client has not been granted; off, it is honoured and logged. Product mode always refuses one. Not asked on `client_credentials`, where a role decides (#551). |
+| `oauth2.revokeOnAuthorizationChange` | `STS_OAUTH2_REVOKE_ON_AUTHORIZATION_CHANGE` | `auto` | yes | Whether taking an authorization away (a role, a role or group membership, a permission on a role, a delegated permission, a permission removed from its resource, an allowed scope the scope policy now refuses) revokes the outstanding access and refresh tokens that carry it, at once, so introspection, the refresh grant and this service's own resource servers refuse them. Each change is audited with its count (`oauth2.authorization-change-revoked`). A JWT a third party validates by its signature alone is not reached; the CAEP `token-claims-change` is still sent. `auto` is on in product mode and off in development; `on` and `off` force it. See [When an authorization is taken away](authorization.md#when-an-authorization-is-taken-away). |
 | `oauth2.maxRequestedClaims` | `STS_OAUTH2_MAX_REQUESTED_CLAIMS` | `64` | yes | The most claims one OpenID Connect Core 5.5 claims request may name. |
 | `oauth2.didClaim` | `STS_OAUTH2_DID_CLAIM` | `false` | yes | Release a person's preferred, proved DID as the `did` claim behind the `did` scope (#693). See [A person's DID](#a-persons-did-the-did-claim). |
 

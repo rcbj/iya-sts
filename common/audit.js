@@ -1719,6 +1719,11 @@ const ACTIONS = [
     label: 'An OpenID Provider tenant command was carried out' },
   { action: 'oauth2.grant-revoked', category: 'protocol',
     label: 'A Grant Management grant was revoked' },
+  // ASVS 5.0.0 8.3.2: one row per change, with the count of tokens revoked
+  // (oauth-oidc/authorization_revocation.ts).
+  { action: 'oauth2.authorization-change-revoked', category: 'admin',
+    label: 'Tokens carrying an authorization that was taken away were ' +
+           'revoked' },
   { action: 'oauth2.par.withdraw', category: 'admin',
     label: 'A pushed authorization request was withdrawn' },
   { action: 'password.set', category: 'authentication',

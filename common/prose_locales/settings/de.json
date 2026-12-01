@@ -2995,6 +2995,14 @@
     "en": "42aec2a5fc3b3ef7",
     "text": "LEHNEN SIE eine Autorisierungs- oder Token-Anfrage AB, die eine Berechtigung verlangt, die dem Client nicht gewährt wurde, IM ENTWICKLUNGSMODUS — der Produktmodus lehnt eine immer ab, ganz gleich, was dies sagt. Eine Berechtigung ist auf einer Ressourcenanwendung definiert — eine Basis-URI und ein Name, zusammengefügt zu `https://example.com/write` — und einer Client-Anwendung auf ihrem eigenen Eintrag gewährt; /admin/delegation ist das Register und definiert beides. Bei AUS (der Standard) wird in der Entwicklung eine nicht gewährte Berechtigung trotzdem erfüllt: Das Token ist an die Basis-URI adressiert und trägt den Berechtigungsnamen in seinem Scope-Claim genau so, wie es eine gewährte täte, die Anfrage wird als nicht gewährt protokolliert und die Konsole markiert sie. Bei EIN wird dieselbe Anfrage mit `invalid_scope` am AUTORISIERUNGSENDPUNKT abgelehnt — wo dem Client noch Bescheid gegeben werden kann — und am Token-Endpunkt für die Grants, die ihn nie erreichen. Ein Scope, der keine definierte Berechtigung nennt, bleibt in beiden Modi unberührt: Es ist ein gewöhnlicher Scope, gewährt, wie hier alles andere gewährt wird. Es beurteilt einen bereits ausgestellten Grant NICHT neu, sodass ein Refresh eines Codes, der erlangt wurde, bevor die Einstellung eingeschaltet wurde, weiterhin funktioniert. Nicht gefragt bei client_credentials (#551): Ohne eine Person hinter dem Token zählt ein delegierter Grant nicht, und eine Rolle, die der Client hält, entscheidet, in jedem Modus."
   },
+  "oauth2.revokeOnAuthorizationChange|label": {
+    "en": "4cbf4ee378c18c80",
+    "text": "Token widerrufen, wenn eine Berechtigung entzogen wird"
+  },
+  "oauth2.revokeOnAuthorizationChange|description": {
+    "en": "2464d72d6a359cfa",
+    "text": "Ob das Entziehen einer Berechtigung die ausstehenden OAuth-Token, die sie tragen, sofort widerruft: eine gelöschte Rolle, eine Person oder Gruppe, die aus einer Rolle entfernt wird, eine Person, die eine Gruppe verlässt, eine einer Rolle entzogene Berechtigung, ein Client, der eine Rolle nicht mehr verleiht, eine aus einer Rolle entfernte Anwendung, eine einem Client entzogene delegierte Berechtigung, eine von ihrer Ressource entfernte Berechtigung oder ein entfernter erlaubter Scope, den die Scope-Richtlinie nun ablehnt. Die betroffenen Zugriffs- und Aktualisierungstoken werden über den Index des Token-Registers gefunden (die Person, der Client), nie durch einen Durchlauf, und so widerrufen, wie /oauth2/revoke eines widerruft, sodass die Introspektion inaktiv antwortet, die Aktualisierung abgelehnt wird und /admin-api, /account-api, /report-api und UserInfo sie ablehnen; jede Änderung wird mit ihrer Anzahl protokolliert (oauth2.authorization-change-revoked). Ein JWT-Zugriffstoken, das ein Dritter nur anhand seiner Signatur prüft, wird nicht erreicht, und das CAEP-token-claims-change wird wie bisher gesendet. **`auto` ist im Produktmodus an und in der Entwicklung aus** (mode.revokesTokensOnAuthorizationChange()); `on` und `off` erzwingen es in jedem Modus."
+  },
   "oauth2.tokenExchangeAudience|label": {
     "en": "c46816bd0124e69f",
     "text": "Audience einer getauschten Assertion"
@@ -5268,8 +5276,8 @@
     "text": "Meiste behaltene widerrufene Token-Kennungen je Bereich"
   },
   "oauth2.maxRevokedJtis|description": {
-    "en": "29a796836e31f79b",
-    "text": "Die meisten Widerrufe von Tokens (nach jti), die ein Vertrauensbereich behält, in jedem Prozess. Ein Widerruf wird ohnehin verworfen, sobald sein Token abgelaufen ist (der stündliche oauth2.expired-token-purge), daher begrenzt dies nur die Widerrufe von Tokens, die noch nicht abgelaufen sind, und von Tokens, deren Ablauf nicht bekannt ist. An der Obergrenze wird zuerst ein abgelaufener Widerruf verworfen; nur wenn keiner da ist, wird der Widerruf des Tokens vergessen, das AM FRÜHESTEN abläuft — **und dieses Token wird dann von jeder Prüfung wieder akzeptiert, die nur dieses Register fragt** (Introspection, UserInfo, der Refresh-Grant), bis es abläuft. Jeder solche Verlust wird als STS-OAUTH-0787 protokolliert. Heben Sie ihn an, statt ihn zu senken: ein Widerruf ist etwa hundert Bytes."
+    "en": "24398e8b4931bb7b",
+    "text": "Die meisten Widerrufe von Tokens (nach jti), die ein Vertrauensbereich behält, in jedem Prozess. Ein Widerruf wird ohnehin verworfen, sobald sein Token abgelaufen ist (der stündliche oauth2.expired-token-purge), daher begrenzt dies nur die Widerrufe noch nicht abgelaufener Tokens und von Tokens, deren Ablauf unbekannt ist. An der Grenze werden die abgelaufenen Widerrufe verworfen (höchstens einmal pro Minute); **ein nicht abgelaufener Widerruf wird nie vergessen**: Ist keiner abgelaufen, wächst das Register über die Grenze hinaus, protokolliert als STS-OAUTH-1024, und jeder Widerruf verschwindet, wenn sein Token abläuft. Erhöhen Sie den Wert, statt ihn zu senken: Ein Widerruf belegt etwa hundert Bytes."
   },
   "oauth2.clockSkewS|label": {
     "en": "6f51034832d25890",

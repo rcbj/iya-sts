@@ -335,6 +335,14 @@
     "en": "b1ea77995ea52a10",
     "text": "Envía cada mensaje en cola que haya vencido — un reintento cuyo tiempo de espera haya transcurrido, una concesión que haya caducado, una fila restaurada tras un reinicio — pasa a mensajes fallidos cualquiera que siga pendiente más allá de mail.retentionS, y quita las filas terminadas más allá de ese plazo."
   },
+  "sched.jobs.oauth2.authorization-revocation.title": {
+    "en": "8e2a25c83653ab20",
+    "text": "Revocación de tokens tras un cambio de autorización"
+  },
+  "sched.jobs.oauth2.authorization-revocation.describe": {
+    "en": "697ea46953681d4a",
+    "text": "Revoca los tokens pendientes de las personas y los clientes a los que un cambio de autorización grande quitó algo, una porción cada vez, después de que la escritura revocara ella misma la primera porción (oauth2.revokeOnAuthorizationChange). Cada porción se reclama y el cursor se mueve mediante comparación e intercambio, de modo que un cambio que un nodo no terminó lo termina la siguiente ejecución en cualquier nodo. Desactivado en un dominio en el que no espera nada."
+  },
   "sched.jobs.oauth2.backchannel-logout-sweep.title": {
     "en": "4cbeb4551a77fd01",
     "text": "Barrido de cierre de sesión back-channel"

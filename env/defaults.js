@@ -131,6 +131,7 @@ var config = {
     consentRequired: true,                         // Ask for consent
     refreshRequiresConsent: true,                  // Refresh requires recorded consent
     delegatedPermissionsEnforced: false,           // Enforce delegated permissions
+    revokeOnAuthorizationChange: "auto",           // Revoke tokens when an authorization is taken away
     tokenExchangeAudience: "authorization-server", // Audience of an assertion exchanged
     tokenExchangeKerberosInput: true,              // Accept a Kerberos token in a token exchange
     tokenExchangeKerberosOutput: false,            // Issue a Kerberos token from a token exchange
