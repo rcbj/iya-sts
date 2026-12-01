@@ -445,7 +445,12 @@ const NAV = [
       // `portal_pseudonyms.ts`. The verification link is a page for
       // nobody and is not in this column.
       { path: BASE + '/pseudonyms', label: 'Sign-in names',
-        heading: 'Names you can sign in with' }
+        heading: 'Names you can sign in with' },
+      // CLAIM LANGUAGES (#1328). Under *Your account* after sign-in
+      // names: a language of a name or address, not a credential. Drawn
+      // by `portal_claim_locales.ts`.
+      { path: BASE + '/claim-languages', label: 'Claim languages',
+        heading: 'Names and addresses in another language' }
     ] },
   // RESOURCES I OWN (#604, rcbj): what the owner fields on roles, groups,
   // service accounts and applications name this person — or a group they are

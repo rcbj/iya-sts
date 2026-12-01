@@ -17925,6 +17925,24 @@ const CODES = [
       'ldap.maxCertificatesPerEntry values of userCertificate (either ' +
       'RFC 4522 spelling). The entry is unchanged.',
     spec: 'Console and /admin-api: HTTP 400 {ok:false, errors}' },
+  // Language-tagged claims (#1328). Numbered clear of the next free code,
+  // because other branches take that in parallel.
+  { code: 'STS-LDAP-0300',
+    summary: 'A person\'s stsLocalizedClaims could not be read (it is not ' +
+      'JSON, or not an object, or a cell is not a language of one of the ' +
+      'eight claims). Issuance treats the unreadable document as absent ' +
+      'and skips a bad cell; the value is not logged (#1328).',
+    spec: 'none — logged' },
+  { code: 'STS-LDAP-0301',
+    summary: 'A localized-claims write named a person this realm\'s ' +
+      'directory does not hold. Nothing was written (#1328).',
+    spec: 'none — logged; the door answers HTTP 400 {ok:false, errors}' },
+  { code: 'STS-LDAP-0302',
+    summary: 'Localized claims were asked for before the directory slot ' +
+      'was filled, or setDirectory() was given nothing. Discovery ' +
+      'publishes the configured offer only, and a write is refused ' +
+      '(#1328).',
+    spec: 'none — logged; the door answers HTTP 400 {ok:false, errors}' },
   { code: 'STS-ATTR-0001',
     summary: 'An attribute source\'s driver (or Knex) is not installed: the ' +
       'dialect\'s package is an optional one, installed into the image with ' +
@@ -30355,6 +30373,20 @@ const CODES = [
     summary: 'A request to reveal a masked value named an entry this ' +
       'realm\'s directory does not hold; nothing was recorded.',
     spec: 'HTTP 404 { ok: false, errors }' },
+  // Language-tagged claims (#1328). Numbered clear of the next free code,
+  // because other branches take that in parallel.
+  { code: 'STS-ADMIN-1100',
+    summary: 'A localized-claims write was malformed: the claim is not one ' +
+      'of the eight, the language tag is not well-formed, a value is over ' +
+      '4000 characters, a claim holds more than 32 languages, the ' +
+      'document is over 64 KB, or a profile or website value is not an ' +
+      'http(s) URL. Nothing was written (#1328).',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
+  { code: 'STS-ADMIN-1101',
+    summary: 'A localized-claims write was refused by the directory: the ' +
+      'person is not in this realm, the directory slot is empty, or the ' +
+      'write did not land (#1328).',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',
@@ -31547,6 +31579,20 @@ const CODES = [
       'certificate, and their entry has none that can receive mail now. ' +
       'Nobody else\'s certificate is described.',
     spec: 'HTTP 404 { ok: false, errors }' },
+  // Language-tagged claims (#1328). Numbered clear of the next free code,
+  // because other branches take that in parallel. The body stays English
+  // and never carries the code.
+  { code: 'STS-ACCOUNT-0100',
+    summary: 'A person\'s own localized-claims write was malformed: the ' +
+      'claim is not one of the eight, the language tag is not well-formed, ' +
+      'a value is over 4000 characters, a claim holds more than 32 ' +
+      'languages, the document is over 64 KB, or a profile or website ' +
+      'value is not an http(s) URL. Nothing was written (#1328).',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
+  { code: 'STS-ACCOUNT-0101',
+    summary: 'A person\'s own localized-claims write was refused by the ' +
+      'directory (#1328).',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
   { code: 'STS-LOGOUT-0001',
     summary: 'A sign-out named somebody other than the caller while naming ' +
       'another person is closed (logout.anyUser off, or product ' +

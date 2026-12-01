@@ -4242,8 +4242,10 @@ answered with the value HELD. Beside those, the properties that only a test can
 pin down: that the parsed request rides in the access token and survives a
 REFRESH, that the ID Token honours the `id_token` member and the UserInfo
 response the `userinfo` one, that `address` returns the whole Address Claim
-where `address.locality` returns one member, that `family_name#ja-Kana-JP` comes
-back under exactly that name, that a requested claim beats the scope-driven one
+where `address.locality` returns one member, that `family_name#ja-Kana-JP`
+comes back under exactly that name when a value is stored for that tag, and
+is omitted when none is (#1328), that a requested claim beats the
+scope-driven one
 and `sub` beats everything, that the federation release policy filters a
 requested claim exactly as it filters a configured one, and that the non-spec
 request-level parameter is a UNION with the token's own request and can never

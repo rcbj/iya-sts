@@ -1,0 +1,20 @@
+{
+  "heading": "其他语言的姓名和地址",
+  "intro": "姓名、昵称、地址、个人资料或网站可以另一种语言保存。只请求一种语言时，它替换通常的值。请求多种语言时，每种语言一并返回。",
+  "none": "还没有。",
+  "claim": "声明",
+  "locale": "语言",
+  "value": "值",
+  "save": "保存此语言",
+  "remove": "移除",
+  "addressNote": "地址请填写地址栏。值栏用于其他声明。",
+  "formatted": "完整地址",
+  "street_address": "街道",
+  "locality": "城市",
+  "region": "地区",
+  "postal_code": "邮政编码",
+  "country": "国家",
+  "thClaim": "声明",
+  "thLocale": "语言",
+  "thValue": "值"
+}

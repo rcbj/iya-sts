@@ -20,6 +20,8 @@
   "nav.email.heading": "आपका ईमेल पता और संदेश",
   "nav.pseudonyms.label": "साइन-इन नाम",
   "nav.pseudonyms.heading": "वे नाम जिनसे आप साइन इन कर सकते हैं",
+  "nav.claim-languages.label": "दावे की भाषाएँ",
+  "nav.claim-languages.heading": "किसी अन्य भाषा में नाम और पते",
   "section.owned.title": "संसाधन जिनका मैं स्वामी हूँ",
   "section.owned.what": "वे भूमिकाएँ, समूह, सेवा खाते और अनुप्रयोग जो आपको, या उस समूह को जिसमें आप हैं, स्वामी के रूप में नामित करते हैं।",
   "nav.owned.roles.label": "भूमिकाएँ",
