@@ -2692,16 +2692,22 @@ function skipsOutboundTlsVerification() {
 // AES-GCM TLS 1.2 suites, hybrid ML-KEM groups first — and `node-default` in
 // development, which sets nothing and so offers node's own list, as every
 // outbound connection did before. `common/outbound_tls_profiles.ts` asks.
+// THE PROCESS'S MODE, NEVER THE AMBIENT REALM'S: outbound connections are
+// pooled across realms (undici per origin, the database, the secret store),
+// so a connection a development realm opened would be lent to a product
+// realm's request. A product realm in a development process names
+// `forward-secret` in `outboundTls.defaultProfile` instead.
 /**
  * Tells whether `auto`, the default outbound TLS profile, restricts the
  * suites to the forward-secret AEAD ones.
  *
- * @returns true in product mode
+ * @returns true when the process (the default realm) is in product mode
  */
 function restrictsOutboundTlsSuites() {
   log.debug("Entering restrictsOutboundTlsSuites().");
   log.debug("Leaving restrictsOutboundTlsSuites().");
-  return isProduct();
+  return String(config.processValue('global.mode') || DEVELOPMENT) ===
+    PRODUCT;
 }
 
 // May an outbound request go out over PLAIN HTTP to an address that is not

@@ -59,7 +59,8 @@ function serverOf(leaf, root, options) {
     key: leaf.key, cert: leaf.pem + root.pem }, options || {}),
   function (socket) {
     state.seen.push({ protocol: socket.getProtocol(),
-                      cipher: (socket.getCipher() || {}).name });
+                      cipher: (socket.getCipher() || {}).name,
+                      servername: socket.servername || '' });
     socket.end('ok');
   });
   server.on('tlsClientError', function (e) {
@@ -85,7 +86,10 @@ function dial(port, host, servername, ca, extra) {
     function () {
       const out = { ok: true, protocol: socket.getProtocol(),
                     cipher: (socket.getCipher() || {}).name };
-      socket.destroy();
+      // Ended, not destroyed: a TLS 1.3 server completes its handshake on
+      // the client's Finished, which a destroy can cut off before it is
+      // flushed — and the server's record of the handshake is read below.
+      socket.end();
       log.debug("Leaving dial(). Connected.");
       resolve(out);
     });
@@ -174,6 +178,83 @@ async function child() {
   r.B.legacyRsa = await dial(rsaOnly.port, '127.0.0.1', 'localhost', ca);
   r.B.legacyRsaByName = await dial(rsaOnly.port, 'localhost', 'localhost',
                                    ca);
+  // A POSITIONAL HOST (http2, grpc-js and ldaps dial so) is matched too.
+  set('outboundTls.rules', JSON.stringify([
+    { target: '127.0.0.0/8', profile: 'only12' }]));
+  r.B.positional = await new Promise(function (resolve) {
+    const socket = tls.connect(any.port, '127.0.0.1',
+      { servername: 'other.test', ca: ca }, function () {
+        const out = { ok: true, protocol: socket.getProtocol() };
+        socket.destroy();
+        resolve(out);
+      });
+    socket.on('error', function (e) {
+      resolve({ ok: false, error: String(e.code || e.message) });
+    });
+  });
+  // A DIALER THAT REUSES ITS OPTIONS OBJECT (ldapjs) sees it unchanged.
+  set('outboundTls.rules', JSON.stringify([
+    { target: 'localhost', profile: 'only12' }]));
+  const reused = { host: 'localhost', port: any.port, servername: 'localhost',
+                   ca: ca, minVersion: 'TLSv1.2' };
+  const keysBefore = JSON.stringify(Object.keys(reused));
+  const first = await new Promise(function (resolve) {
+    const socket = tls.connect(reused, function () {
+      const protocol = socket.getProtocol();
+      socket.destroy();
+      resolve(protocol);
+    });
+    socket.on('error', function () {
+      resolve('failed');
+    });
+  });
+  const second = await new Promise(function (resolve) {
+    const socket = tls.connect(reused, function () {
+      const protocol = socket.getProtocol();
+      socket.destroy();
+      resolve(protocol);
+    });
+    socket.on('error', function () {
+      resolve('failed');
+    });
+  });
+  r.B.reused = { first: first, second: second,
+    unchanged: JSON.stringify(Object.keys(reused)) === keysBefore &&
+      reused.minVersion === 'TLSv1.2' && reused.ca === ca };
+  // THE DIALER'S SERVER NAME IS KEPT; the profile's fills in only where the
+  // dialer sent none (a dial by address).
+  set('outboundTls.profiles', JSON.stringify([
+    { id: 'legacy', base: 'node-default', label: 'Old partner' },
+    { id: 'only12', maxVersion: 'TLSv1.2' },
+    { id: 'sni', servername: 'other.test' },
+    { id: 'tls13only', disableTls12: true }]));
+  set('outboundTls.rules', JSON.stringify([
+    { target: '127.0.0.1', profile: 'sni' },
+    { target: 'localhost', profile: 'tls13only' }]));
+  // The server records a handshake after the client has its socket, so it
+  // is read a moment later.
+  const settle = function () {
+    return new Promise(function (res) {
+      setTimeout(res, 100);
+    });
+  };
+  await dial(any.port, '127.0.0.1', undefined, ca);
+  await settle();
+  r.B.sniFilled = any.seen[any.seen.length - 1].servername;
+  await dial(any.port, '127.0.0.1', 'localhost', ca);
+  await settle();
+  r.B.sniKept = any.seen[any.seen.length - 1].servername;
+  // A dialer's own ceiling below the profile's floor is refused by code.
+  r.B.versionConflict = await dial(any.port, 'localhost', 'localhost', ca,
+                                   { maxVersion: 'TLSv1.2' });
+  set('outboundTls.rules', '');
+  // A DIALER'S OWN CIPHERS ARE INTERSECTED with the profile's (product's
+  // forward-secret here): one ECDHE suite in common is offered, none is
+  // refused.
+  r.B.cipherCommon = await dial(tls12.port, 'localhost', 'localhost', ca,
+    { ciphers: 'ECDHE-RSA-AES128-GCM-SHA256:AES128-SHA256' });
+  r.B.cipherNone = await dial(tls12.port, 'localhost', 'localhost', ca,
+                              { ciphers: 'AES128-SHA256' });
   set('outboundTls.rules', '');
 
   // ---- C: precedence and matching, against compiled tables -------------
@@ -192,7 +273,9 @@ async function child() {
     { target: '192.0.2.0/24', profile: 'p-cidr' },
     { target: '192.0.2.128/25', profile: 'p-cidr-long' },
     { target: '2001:db8::/32', profile: 'p-v6' },
-    { target: 'bücher.example', profile: 'p-idn' }]);
+    { target: 'bücher.example', profile: 'p-idn' },
+    { target: 'https://seg.example.com/api', profile: 'p-url' },
+    { target: 'https://seg.example.com/x%2fy/', profile: 'p-url-long' }]);
   const table = P.compile(profiles, rules, 'auto').table;
   const at = function (o) {
     return P.resolve(P.targetOf(o), table);
@@ -221,6 +304,12 @@ async function child() {
     none: at({ host: 'nowhere.test' }),
     portOrigin: at({ host: 'api.example.com', port: 8443,
                     path: '/v1/admin/' }),
+    segExact: at({ host: 'seg.example.com', path: '/api' }),
+    segUnder: at({ host: 'seg.example.com', path: '/api/x?q=1' }),
+    segNot: at({ host: 'seg.example.com', path: '/apix' }),
+    segDots: at({ host: 'seg.example.com', path: '/a/../api/x' }),
+    segEscape: at({ host: 'seg.example.com', path: '/x%2Fy/z' }),
+    numericName: P.parseTarget('10.0.0.999'),
     poolA: P.poolKeyOf({ host: 'api.example.com', path: '/v1/admin/' }),
     poolB: P.poolKeyOf({ host: 'api.example.com', path: '/v1/x' })
   };
@@ -267,6 +356,29 @@ async function child() {
     dfltMissing: set('outboundTls.defaultProfile', 'missing'),
     good: set('outboundTls.profiles', JSON.stringify([{ id: 'keep' }]))
   };
+  // A CLIENT CERTIFICATE only behind rules naming one server.
+  const os = require('os');
+  const fsx = require('fs');
+  const pathx = require('path');
+  const dir = fsx.mkdtempSync(pathx.join(os.tmpdir(), 'otp-'));
+  fsx.writeFileSync(pathx.join(dir, 'c.pem'), leaf.pem);
+  fsx.writeFileSync(pathx.join(dir, 'c.key'), leaf.key);
+  set('global.mode', 'development');
+  const cc = JSON.stringify([{ id: 'keep' }, { id: 'cc',
+    certificateFile: pathx.join(dir, 'c.pem'),
+    privateKeyFile: pathx.join(dir, 'c.key') }]);
+  r.D.certAlone = set('outboundTls.profiles', cc);
+  r.D.certExact = set('outboundTls.rules', JSON.stringify([
+    { target: 'a.x.test', profile: 'cc' }]));
+  r.D.certDomain = set('outboundTls.rules', JSON.stringify([
+    { target: '.x.test', profile: 'cc' }]));
+  r.D.certCidr = set('outboundTls.rules', JSON.stringify([
+    { target: '10.0.0.0/8', profile: 'cc' }]));
+  r.D.certDefault = set('outboundTls.defaultProfile', 'cc');
+  set('outboundTls.rules', '');
+  set('outboundTls.profiles', JSON.stringify([{ id: 'keep' }]));
+  set('global.mode', 'product');
+  fsx.rmSync(dir, { recursive: true, force: true });
   set('outboundTls.rules', JSON.stringify([
     { target: 'a.test', profile: 'keep' }]));
   set('outboundTls.defaultProfile', 'keep');
@@ -353,6 +465,17 @@ async function child() {
       processValue(key);
   };
   const after = P.table();
+  const compile = P.compile;
+  let compiles = 0;
+  P.compile = function () {
+    compiles += 1;
+    return compile.apply(P, arguments);
+  };
+  for (let i = 0; i < 50; i += 1) {
+    P.table();
+  }
+  P.compile = compile;
+  r.E.badStoredCompiles = compiles;
   config.processValue = processValue;
   r.E.badStoredKeepsTable = after === before;
   r.E.badStoredLookup = P.resolve(P.targetOf({ host: 'localhost' }),
@@ -378,14 +501,101 @@ async function child() {
     { target: 'localhost', profile: 'pinned' }]));
   // The anchors the profile adds are what verifies the server: no `ca`.
   r.F.added = await dial(any.port, 'localhost', 'localhost', undefined);
+  // What a profile adds is kept per profile and generation for a minute,
+  // so a new generation (written while the store still reads) is what
+  // makes it read again here, at the next connection.
+  set('outboundTls.profiles', JSON.stringify([
+    { id: 'pinned', truststore: 'partners', label: 'second' }]));
   truststores.pemsOf = function () {
     return { pems: [], problem: 'the store could not be read' };
   };
   const sawBefore = any.seen.length;
   r.F.refused = await dial(any.port, 'localhost', 'localhost', ca);
   r.F.serverSawNothing = any.seen.length === sawBefore;
+  // A refused dial sends NOTHING: no TCP connection, and over a STARTTLS
+  // socket no ClientHello.
+  const net = require('net');
+  const raw = { connections: 0, bytes: 0 };
+  const rawServer = net.createServer(function (s) {
+    raw.connections += 1;
+    s.on('data', function (chunk) {
+      raw.bytes += chunk.length;
+    });
+    s.on('error', function () {
+      return undefined;
+    });
+  });
+  await new Promise(function (res) {
+    rawServer.listen(0, '127.0.0.1', res);
+  });
+  const rawPort = rawServer.address().port;
+  r.F.noTcp = await dial(rawPort, 'localhost', 'localhost', ca);
+  await new Promise(function (res) {
+    setTimeout(res, 200);
+  });
+  r.F.connectionsAfterRefusal = raw.connections;
+  const plain = net.connect(rawPort, '127.0.0.1');
+  await new Promise(function (res) {
+    plain.once('connect', res);
+  });
+  r.F.startTls = await dial(undefined, undefined, 'localhost', ca,
+                            { socket: plain });
+  await new Promise(function (res) {
+    setTimeout(res, 200);
+  });
+  r.F.startTlsBytes = raw.bytes;
+  rawServer.close();
+  // A DIALER'S OWN SECURE CONTEXT (mysql2: the database's CA, no `ca`)
+  // keeps its anchors; the profile's truststore is added to them.
+  const otherRoot = await kit.mint({ cn: 'unrelated root', ca: true });
+  truststores.pemsOf = function () {
+    return { pems: [otherRoot.pem], problem: null };
+  };
+  set('outboundTls.profiles', JSON.stringify([
+    { id: 'pinned', truststore: 'partners', label: 'third' }]));
+  set('outboundTls.rules', JSON.stringify([
+    { target: 'localhost', profile: 'pinned' }]));
+  const ownContext = tls.createSecureContext({ ca: root.pem });
+  r.F.ownContext = await dial(any.port, 'localhost', 'localhost', undefined,
+                              { secureContext: ownContext });
   truststores.pemsOf = pemsOf;
   set('outboundTls.rules', '');
+  set('outboundTls.profiles', '');
+
+  // ---- G: an https agent's idle sockets kept under an earlier table ------
+  const hs = https.createServer({ key: leaf.key, cert: leaf.pem + root.pem },
+    function (q, res) {
+      res.end('ok');
+    });
+  await new Promise(function (res) {
+    hs.listen(0, '127.0.0.1', res);
+  });
+  const agent = new https.Agent({ keepAlive: true });
+  const get = function () {
+    return new Promise(function (resolve) {
+      const q = https.request({ host: 'localhost', port: hs.address().port,
+                                path: '/', ca: ca, agent: agent },
+      function (res) {
+        res.resume();
+        res.on('end', function () {
+          setImmediate(resolve);
+        });
+      });
+      q.on('error', function () {
+        resolve();
+      });
+      q.end();
+    });
+  };
+  await get();
+  const gen1 = P.generation();
+  r.G = { before: Object.keys(agent.freeSockets) };
+  set('outboundTls.profiles', JSON.stringify([{ id: 'g2' }]));
+  await get();
+  r.G.after = Object.keys(agent.freeSockets);
+  r.G.gen1 = gen1;
+  agent.destroy();
+  hs.close();
   set('outboundTls.profiles', '');
 
   [rsaOnly, tls12, any].forEach(function (s) {
@@ -472,6 +682,26 @@ module.exports = {
             'profile reaches the RSA-only server', JSON.stringify(r.B));
     t.equal(r.B.legacyRsaByName.ok, false, 'B6. the same server by a name ' +
             'the rule does not cover is still refused');
+    t.equal(r.B.positional.protocol, 'TLSv1.2', 'B7. a positional ' +
+            'tls.connect(port, host, options) is matched by its address');
+    t.check(r.B.reused.first === 'TLSv1.2' && r.B.reused.second === 'TLSv1.2',
+            'B8. a dialer reusing one options object gets the profile on ' +
+            'every dial', JSON.stringify(r.B.reused));
+    t.check(r.B.reused.unchanged, 'B9. and its options object is left as ' +
+            'it was: no ceiling, suites or anchors added, no floor moved');
+    t.equal(r.B.sniFilled, 'other.test', 'B10. a profile\'s servername ' +
+            'fills in a dial by address that named none');
+    t.equal(r.B.sniKept, 'localhost', 'B11. a dialer\'s own servername is ' +
+            'kept: it is the identity the dialer verifies');
+    t.equal(r.B.versionConflict.error, 'ERR_STS_TLS_PROFILE', 'B12. a ' +
+            'dialer\'s maxVersion below the profile\'s floor is refused by ' +
+            'the profile (STS-TLS-0090), not left to OpenSSL');
+    t.check(r.B.cipherCommon.ok &&
+            r.B.cipherCommon.cipher === 'ECDHE-RSA-AES128-GCM-SHA256',
+            'B13. a dialer\'s own ciphers are intersected with the profile\'s',
+            JSON.stringify(r.B.cipherCommon));
+    t.equal(r.B.cipherNone.error, 'ERR_STS_TLS_PROFILE', 'B14. and none in ' +
+            'common is refused (STS-TLS-0089)');
 
     // C
     const id = function (x) {
@@ -506,6 +736,17 @@ module.exports = {
     t.equal(r.C.none.matchedBy, 'default', 'C18. no rule: the default');
     t.equal(id(r.C.portOrigin), 'p-host', 'C19. a URL rule is for its own ' +
             'port only');
+    t.equal(id(r.C.segExact), 'p-url', 'C21. a URL rule /api holds /api');
+    t.equal(id(r.C.segUnder), 'p-url', 'C22. and /api/x, the query ignored');
+    t.equal(r.C.segNot.matchedBy, 'domain', 'C23. and not /apix: a path ' +
+            'prefix ends on a segment boundary');
+    t.equal(id(r.C.segDots), 'p-url', 'C24. dot segments are resolved first');
+    t.equal(id(r.C.segEscape), 'p-url-long', 'C25. percent escapes are ' +
+            'compared in one case');
+    t.check(r.C.numericName.problem &&
+            r.C.numericName.problem.code === 'STS-TLS-0084', 'C26. a dotted ' +
+            'all-numeric name is no host name',
+            JSON.stringify(r.C.numericName));
     t.check(r.C.poolA !== r.C.poolB, 'C20. an https agent keeps the two ' +
             'profiles\' sockets apart', r.C.poolA + ' / ' + r.C.poolB);
 
@@ -539,6 +780,13 @@ module.exports = {
             'cannot be removed');
     refused(r.D.removeDefault, 'STS-TLS-0085', 'D19. nor the default\'s');
     t.check(r.D.removeAfter.ok, 'D20. once neither names it, it can');
+    t.check(r.D.certAlone.ok && r.D.certExact.ok, 'D21. a client ' +
+            'certificate profile named by an exact host is accepted',
+            JSON.stringify([r.D.certAlone, r.D.certExact]));
+    refused(r.D.certDomain, 'STS-TLS-0088', 'D22. a client certificate ' +
+            'behind a domain suffix');
+    refused(r.D.certCidr, 'STS-TLS-0088', 'D23. behind a CIDR');
+    refused(r.D.certDefault, 'STS-TLS-0088', 'D24. as the default');
 
     // E
     t.check(r.E.flips > 20, 'E1. the settings changed many times while ' +
@@ -556,6 +804,8 @@ module.exports = {
             'compile keeps the table before it');
     t.equal(r.E.badStoredLookup, 'pa', 'E7. and lookups go on answering ' +
             'from it');
+    t.equal(r.E.badStoredCompiles, 0, 'E8. and it is not compiled again on ' +
+            'each connection');
 
     // F
     refused(r.F.write, 'STS-TLS-0082', 'F1. a profile naming a truststore ' +
@@ -567,6 +817,26 @@ module.exports = {
             'F3. a truststore that cannot be read at the connection ' +
             'refuses it', JSON.stringify(r.F.refused));
     t.check(r.F.serverSawNothing, 'F4. before a handshake completed');
+    t.equal(r.F.noTcp.error, 'ERR_STS_TLS_PROFILE', 'F5. a refused dial ' +
+            'answers the dialer\'s error path');
+    t.equal(r.F.connectionsAfterRefusal, 0, 'F6. with no TCP connection made');
+    t.equal(r.F.startTls.error, 'ERR_STS_TLS_PROFILE', 'F7. a refused ' +
+            'STARTTLS dial too');
+    t.equal(r.F.startTlsBytes, 0, 'F8. with no ClientHello sent');
+    t.check(r.F.ownContext.ok, 'F9. a dialer\'s own secure context keeps ' +
+            'its anchors when a profile adds a truststore',
+            JSON.stringify(r.F.ownContext));
+
+    // G
+    const gen = function (keys, g) {
+      return keys.filter(function (k) {
+        return k.indexOf('@' + g) >= 0;
+      }).length;
+    };
+    t.equal(gen(r.G.before, r.G.gen1), 1, 'G1. an idle socket is kept under ' +
+            'the table\'s generation');
+    t.equal(gen(r.G.after, r.G.gen1), 0, 'G2. and closed at the agent\'s ' +
+            'first request under a new table');
     log.debug("Leaving run().");
   }
 };

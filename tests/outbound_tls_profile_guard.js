@@ -26,7 +26,8 @@
 //       `const { connect } = require('tls')`, `.bind`/`.call`/`.apply`):
 //       a reference taken before the gate is installed is the original.
 //   S3. No `new tls.TLSSocket(` without `isServer: true`: a CLIENT socket
-//       made that way never calls `tls.connect()`.
+//       made that way never calls `tls.connect()`. The gate's own refused
+//       socket, which never connects, is the one exception.
 //   S4. No `createConnection` but the shared agents' check of one: an
 //       agent handed its own connector need not call `tls.connect()`.
 //   S5. No client sets its own suites, groups, signature algorithms or
@@ -233,7 +234,9 @@ function staticChecks(t) {
         }
       });
     }
-    let at = f.text.indexOf('TLSSocket(');
+    // The gate's own refusal is a client TLSSocket over a socket that never
+    // connects, made on purpose so a refused dial sends nothing.
+    let at = f.rel === GATE ? -1 : f.text.indexOf('TLSSocket(');
     while (at >= 0) {
       if (!/isServer\s*:\s*true/.test(argumentsAt(f.text, at))) {
         clientSockets.push(f.rel);

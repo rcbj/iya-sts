@@ -1241,6 +1241,12 @@ TLS profile**, chosen per target.
 * **In development mode, `node-default`**: nothing is set, so a connection
   offers Node.js's own list, as every outbound connection did before 1.2.0.
 
+`auto` follows the mode of the PROCESS (the default realm's `global.mode`),
+not of the realm a request is in: connections are shared between realms, so
+a connection a development realm opened would otherwise be lent to a product
+realm. If you run product realms in a development process, set
+`outboundTls.defaultProfile` to `forward-secret`.
+
 ### Defining a profile
 
 `outboundTls.profiles` is a JSON array. Each profile has an `id` and starts
@@ -1259,10 +1265,10 @@ own, held to the same rules as the listener setting of the same name:
 | `signatureAlgorithms` | The signature schemes accepted from the server, as `tls.signatureAlgorithms` |
 | `sessionResumption` | `false` never resumes a TLS session |
 | `renegotiation` | `false` refuses a server's renegotiation request |
-| `servername` | The name sent in SNI and checked against the certificate, in place of the host dialled |
+| `servername` | The name sent in SNI and checked against the certificate, for a dial that names none (a dial by address); a dialer's own server name is kept, because it is the identity that dialer verifies |
 | `alpn` | The ALPN protocol ids offered, where the dialer offers none of its own |
 | `truststore` | A named truststore (Protocols → PKI trust) whose certificates are ADDED to the anchors the connection already trusts |
-| `certificateFile`, `privateKeyFile` | A client certificate, presented where the dialer presents none of its own; in product mode the files must be under `security.fileRoots` |
+| `certificateFile`, `privateKeyFile` | A client certificate, presented where the dialer presents none of its own; in product mode the files must be under `security.fileRoots`. A profile carrying one may be named only by exact host, address or URL rules, never by a domain suffix or a CIDR, and may not be the default (`STS-TLS-0088`): it is sent to every server that asks |
 
 A listener setting a client does not have — `honorCipherOrder`,
 `clientAuth`, the session cache, `trustAnchorsFile` — is refused by name
@@ -1275,7 +1281,7 @@ client context from (`STS-TLS-0082`).
 
 | Target | Example | Matches |
 |---|---|---|
-| A URL prefix | `https://idp.partner.example/legacy/` | A request whose origin is that and whose path starts with that path |
+| A URL prefix | `https://idp.partner.example/legacy/` | A request whose origin is that and whose path is under that path, segment by segment: `/legacy` covers `/legacy` and `/legacy/x`, not `/legacyx`. Dot segments are resolved and the query is ignored first |
 | A host | `idp.partner.example`, `192.0.2.10`, `2001:db8::10` | That host, or that address |
 | A domain suffix | `.partner.example` | Every name under it, not `partner.example` itself |
 | A CIDR | `192.0.2.0/24`, `2001:db8::/32` | A target dialled by an address in it |
@@ -1325,12 +1331,26 @@ on a `forward-secret` base.
 
 A profile is applied to every TLS connection this process makes, at the one
 function they all end in. What a dialer set is kept where it is stricter or
-its own: a `minVersion` the dialer asks for is a floor (the channel between
-cells stays TLS 1.3, mail stays at least TLS 1.2), its ALPN list and its
-client certificate stay, and a profile's truststore is added to the anchors
-it already trusts. A profile whose truststore or client certificate cannot
-be used when a connection is made refuses that connection before anything
-is sent (`STS-TLS-0086`).
+its own:
+
+* a `minVersion` the dialer asks for is a floor (the channel between cells
+  stays TLS 1.3, mail stays at least TLS 1.2); a dialer's `maxVersion` below
+  the profile's floor refuses the connection (`STS-TLS-0090`);
+* a dialer's own cipher list (an SDK's, such as gRPC's) is intersected with
+  the profile's, so nothing outside the profile is offered and nothing the
+  dialer left out is added; none in common refuses the connection
+  (`STS-TLS-0089`);
+* its ALPN list, its server name and its client certificate stay;
+* a profile's truststore is added to the anchors it already trusts — to the
+  anchors of its own TLS context where it built one, such as the database
+  driver's.
+
+A profile whose truststore or client certificate cannot be used refuses its
+connections (`STS-TLS-0086`): nothing is sent, not even a TCP connection,
+and the refusal is logged when it starts and when it ends. A truststore's
+certificates and a client certificate's files are read once a minute per
+profile, so a replaced file or a changed truststore is in force within a
+minute.
 
 ### Where to see and change them
 

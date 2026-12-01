@@ -11896,15 +11896,45 @@ then no outbound client set a cipher list, so each offered node's
   `TLSSocket`, a connector of its own, a client's own suites) and keeps an
   inventory of every module importing a TLS transport; a new one is listed
   there with how it dials.
+* **THE GATE COPIES THE OPTIONS FIRST** and folds a positional
+  `tls.connect(port, host, options)` into the copy (http2, grpc-js and the
+  LDAPS revocation fetch dial so; their address rules missed them). ldapjs
+  hands the same `tlsOptions` object to every dial, and mutating it made the
+  floor ratchet, the anchors grow and a server name stick (the merger's
+  review of #2410).
 * **WHAT A DIALER SET IS KEPT WHERE IT IS STRICTER OR ITS OWN**: its
-  `minVersion` is a floor (the cell channel's TLS 1.3, mail's TLS 1.2), its
-  ALPN list and client certificate stay, and a profile's truststore is ADDED
-  to its anchors, never in their place. The suites, groups, signature
-  algorithms and ceiling are the profile's, which is why S5 of the guard
-  refuses a client naming its own.
+  `minVersion` is a floor (the cell channel's TLS 1.3, mail's TLS 1.2), and
+  its `maxVersion` below the profile's floor is refused by name
+  (`STS-TLS-0090`); its `ciphers` are INTERSECTED with the profile's per
+  protocol, in the profile's order (none in common, `STS-TLS-0089`; a list
+  of OpenSSL keywords cannot be intersected and the profile's is used); its
+  ALPN list, SERVER NAME and client certificate stay — a profile's
+  `servername` fills in only a dial that named none, because a dialer's
+  server name is the identity it verifies and a suffix or CIDR rule would
+  otherwise retarget it for every host it covers; and a profile's
+  truststore is ADDED to its anchors, never in their place — for a dialer
+  with its own context (mysql2) to the anchors that context was built with
+  (`rememberContext()`), never node's store in their place.
+* **A CLIENT CERTIFICATE ONLY BEHIND RULES NAMING ONE SERVER** (exact host,
+  address, URL prefix), never the default or a suffix or CIDR rule
+  (`STS-TLS-0088`, at compile, so a stored value is held to it too): it is
+  sent to whoever asks.
+* **WHAT A PROFILE ADDS IS CACHED PER (profile, generation)** for a minute
+  (`materialFor()`), and the secure context built from it per everything it
+  was built from (`buildContext()`, `rebuildContext()`, bounded maps), so a
+  truststore of 150 certificates costs one context build and not one per
+  handshake. A failed stored value is cached against the table kept, so it
+  is compiled once.
+* **A REFUSED DIAL SENDS NOTHING**: the gate returns a client `TLSSocket`
+  over a socket that never connects (and closes a STARTTLS dialer's own),
+  destroyed on the next tick. The refusal and the recovery are each logged
+  once per profile (`noteState()`).
+* **AN AGENT'S IDLE SOCKETS UNDER AN OLDER GENERATION ARE CLOSED** at its
+  first `getName()` under a new one (`OutboundTls.sweepAgent()`), so the
+  generation in the pool key orphans nothing for long.
 * **TWO BUILT-INS, `auto` CHOOSING BETWEEN THEM** by
-  `mode.restrictsOutboundTlsSuites()`, in the realm the connection is made
-  in: `forward-secret` (the listeners' DEFAULT `tls.ciphers` and signature
+  `mode.restrictsOutboundTlsSuites()`, which reads the PROCESS's mode (the
+  default realm's), because connections are pooled across realms: `forward-secret` (the listeners' DEFAULT `tls.ciphers` and signature
   list — the row defaults, not their values, so a listener widened for an old
   client widens nothing outbound — and the ML-KEM hybrids first with `*` key
   shares, probed against this runtime's OpenSSL) and `node-default`, which
@@ -11922,17 +11952,20 @@ then no outbound client set a cipher list, so each offered node's
   `0085`). Matching costs a map lookup per kind, a walk of the name's labels
   and one lookup per configured CIDR length; names are A-labels, addresses
   are bits (IPv4-mapped IPv6 as IPv4, zone dropped).
+* **A URL PREFIX IS MATCHED ON A SEGMENT BOUNDARY**, after the path is
+  normalised (`normalPath()`: dot segments, the query dropped, escapes in
+  one case). A host whose last label is all digits is no DNS name
+  (`asciiName()`), as the URL parser reads it.
 * **A URL PREFIX NEEDS A PATH AND A CIDR NEEDS AN ADDRESS**, and
   `tls.connect()` has them only from node's https agents (the path) and from
   an address host, federation's `pinnedLookup()` (`stsPinned`) or a STARTTLS
   socket's peer. Others are matched by host and domain alone; the suites are
   fixed before a name is resolved.
-* **A TRUSTSTORE OR A CLIENT CERTIFICATE THAT CANNOT BE USED AT CONNECT
-  TIME** refuses the connection: the socket is corked and destroyed on the
-  next tick with `ERR_STS_TLS_PROFILE`, logged `STS-TLS-0086`. The files are
-  read per connection through `OutboundTls.readNamedFile()`, for the CA
-  file's no-cache reason above; the truststore through
-  `Truststores.pemsOf()`, the default realm's.
+* **A TRUSTSTORE OR A CLIENT CERTIFICATE THAT CANNOT BE USED** refuses the
+  profile's connections with `ERR_STS_TLS_PROFILE`, logged `STS-TLS-0086`
+  once per change of state. The files are read through
+  `OutboundTls.readNamedFile()` and the truststore through
+  `Truststores.pemsOf()`, the default realm's, once a minute per profile.
 
 `tests/outbound_tls_profiles.js` holds the wire behaviour, the precedence,
 the refusals and the concurrency. Console: Listeners → Outbound TLS

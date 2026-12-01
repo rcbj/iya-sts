@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6278** of them, in **59** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6281** of them, in **59** subsystems.
 
 ## Where a code appears
 
@@ -77,7 +77,7 @@ is an ordinary outcome.
 * [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 35
 * [SCIM 2.0 (`STS-SCIM`)](#sts-scim) — 85
 * [SPIFFE (`STS-SPIFFE`)](#sts-spiffe) — 156
-* [TLS and client certificates (`STS-TLS`)](#sts-tls) — 87
+* [TLS and client certificates (`STS-TLS`)](#sts-tls) — 90
 * [OpenID4VCI, OpenID4VP and DID (`STS-VC`)](#sts-vc) — 174
 * [Shared Signals, CAEP and RISC (`STS-SSF`)](#sts-ssf) — 145
 * [Risk scoring (`STS-RISK`)](#sts-risk) — 58
@@ -4212,8 +4212,11 @@ Raised from: tls/.
 | `STS-TLS-0083` | A write of outboundTls.profiles was refused because a profile sets a parameter only a TLS server has — honorCipherOrder, clientAuth, the session cache, the client truststore of a listener, OCSP stapling or HTTP pooling. | 400; nothing is written |
 | `STS-TLS-0084` | A write of outboundTls.rules (or of outboundTls.profiles that would leave a rule behind) was refused: not a JSON array of { target, profile }, more than 1024 rules, a target that is not an https URL prefix, a host, a domain suffix, an IP address or a CIDR, a target named twice, or a profile that does not exist. | 400; nothing is written |
 | `STS-TLS-0085` | A write of outboundTls.defaultProfile (or of outboundTls.profiles that would take its profile away) was refused: it names neither auto, a built-in profile nor a configured one. | 400; nothing is written |
-| `STS-TLS-0086` | An outbound TLS connection was not made because the truststore or the client certificate its outbound TLS profile names could not be used when it was dialled: the socket was destroyed before anything was sent, and the caller sees a connection error. | a warning log line; the dialer's own failure |
+| `STS-TLS-0086` | Outbound TLS connections under a profile are refused because the truststore or the client certificate the profile names could not be used: nothing is sent (no TCP connection, no ClientHello), and the dialer sees a connection error. Logged when it starts and again only when it changes; a line says when connections are made again. | a warning log line; the dialer's own failure |
 | `STS-TLS-0087` | The outbound TLS profiles, rules or default this process was started with (from the environment or an appconfig file, which no write rule sees) do not compile, so the table compiled before them stays in force, or only the built-in profiles and auto. Logged once per value. | an error log line |
+| `STS-TLS-0088` | A write of the outbound TLS profiles, rules or default was refused because a profile carrying a client certificate is the default or is named by a domain suffix or a CIDR rule: it would be sent to servers no rule names one by one. Such a profile is named only by exact hosts, addresses or URL prefixes. | 400; nothing is written |
+| `STS-TLS-0089` | Outbound TLS connections under a profile are refused because the dialer names its own cipher list (an SDK's, such as GRPC_SSL_CIPHER_SUITES) and it shares no suite with the profile's: the intersection is offered, and here it is empty. Logged once per change of state. | a warning log line; the dialer's own failure |
+| `STS-TLS-0090` | Outbound TLS connections under a profile are refused because the dialer's own maxVersion is below the profile's minVersion (a dialer held to TLS 1.2 against a profile with disableTls12): they could complete no handshake. Logged once per change of state. | a warning log line; the dialer's own failure |
 
 ## STS-VC
 

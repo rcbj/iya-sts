@@ -116,7 +116,8 @@ const CODES = {
   rule: 'STS-TLS-0084',
   dflt: 'STS-TLS-0085',
   unusable: 'STS-TLS-0086',
-  stored: 'STS-TLS-0087'
+  stored: 'STS-TLS-0087',
+  certificate: 'STS-TLS-0088'
 };
 
 const FORWARD_SECRET = 'forward-secret';
@@ -219,8 +220,21 @@ let builtIns: { [id: string]: Json } | null = null;
 
 // The compiled table in use, and the text it was compiled from.
 let held: { signature: string; table: Json } | null = null;
-// The signature whose compile failed and was logged, so it is said once.
-let failedSignature = '';
+// The text that failed to compile, and the table kept in its place, so a
+// stored value that does not compile is compiled (and logged) once.
+let failed: { signature: string; table: Json } | null = null;
+
+// How long a truststore's certificates and a client certificate's files
+// are kept for a profile before they are read again.
+const MATERIAL_TTL_MS = 60000;
+// The bound on each of the module's caches.
+const CACHE_LIMIT = 256;
+// What node builds a secure context from: every one is part of a cached
+// context's key, so two dialers differing in any of them get two contexts.
+const CONTEXT_FIELDS = ['ca', 'cert', 'key', 'pfx', 'passphrase', 'crl',
+  'ciphers', 'minVersion', 'maxVersion', 'ecdhCurve', 'sigalgs',
+  'secureOptions', 'dhparam', 'privateKeyIdentifier', 'privateKeyEngine',
+  'clientCertEngine', 'sessionIdContext', 'ticketKeys', 'sessionTimeout'];
 // The generation of the table, for a test that watches it change.
 let generation = 0;
 
@@ -416,12 +430,15 @@ class OutboundTlsProfiles {
   }
 
   // A DNS name as it is compared: lower case, no trailing dot, its A-label.
-  // '' for what is not a host name.
+  // '' for what is not a host name — and that includes a name whose last
+  // label is all digits (`10.0.0.999`, `1.2.3`): the WHATWG URL parser reads
+  // such a host as an IPv4 address, so it is never a DNS name to match.
   static asciiName(name: unknown): string {
     log.debug("Entering OutboundTlsProfiles.asciiName().");
     const text = String(name || '').trim().replace(/\.$/, '').toLowerCase();
     const ascii = text ? url.domainToASCII(text) : '';
     const ok = !!ascii && ascii.length <= 253 &&
+      !/(^|\.)[0-9]+$/.test(ascii) &&
       /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/
         .test(ascii);
     log.debug("Leaving OutboundTlsProfiles.asciiName(). " + ok);
@@ -496,6 +513,8 @@ class OutboundTlsProfiles {
                                                                 : target)
       .trim();
     const refuse = function (why: string): Json {
+      log.debug("Entering refuse().");
+      log.debug("Leaving refuse().");
       log.debug("Leaving OutboundTlsProfiles.parseTarget(). Refused.");
       return { problem: OutboundTlsProfiles.problem(CODES.rule,
         'the target "' + text + '" ' + why) };
@@ -521,9 +540,9 @@ class OutboundTlsProfiles {
                       'prefix is an origin and a path.');
       }
       log.debug("Leaving OutboundTlsProfiles.parseTarget(). A URL.");
-      return { kind: 'url', origin: parsed.origin,
-               path: parsed.pathname || '/',
-               key: parsed.origin + (parsed.pathname || '/') };
+      const rulePath = OutboundTlsProfiles.normalPath(parsed.pathname || '/');
+      return { kind: 'url', origin: parsed.origin, path: rulePath,
+               key: parsed.origin + rulePath };
     }
     const slash = text.indexOf('/');
     if (slash >= 0) {
@@ -574,6 +593,8 @@ class OutboundTlsProfiles {
     const where = 'profile ' + (one && typeof one.id === 'string' ?
       '"' + one.id + '"' : '#' + (index + 1)) + ' in ' + PROFILES_SETTING;
     const refuse = function (code: string, why: string): Json {
+      log.debug("Entering refuse().");
+      log.debug("Leaving refuse().");
       log.debug("Leaving OutboundTlsProfiles.readProfile(). Refused.");
       return { problem: OutboundTlsProfiles.problem(code, where + why) };
     };
@@ -621,6 +642,8 @@ class OutboundTlsProfiles {
       nodeDefault: base.nodeDefault
     };
     const set = function (name: string): boolean {
+      log.debug("Entering set(). " + name);
+      log.debug("Leaving set().");
       return one[name] !== undefined && one[name] !== null &&
         one[name] !== '' && one[name] !== 'inherit';
     };
@@ -643,10 +666,13 @@ class OutboundTlsProfiles {
       return { problem: found };
     }
     const flag = function (name: string): boolean | null {
+      log.debug("Entering flag(). " + name);
       if (!set(name)) {
+        log.debug("Leaving flag(). Not set.");
         return null;
       }
       const v = one[name];
+      log.debug("Leaving flag().");
       return v === true || v === 'on' || v === 'true' ? true :
         v === false || v === 'off' || v === 'false' ? false : null;
     };
@@ -919,6 +945,31 @@ class OutboundTlsProfiles {
         DEFAULT_SETTING + ' names "' + dflt + '", which is neither auto, ' +
         'built in nor in ' + PROFILES_SETTING + '.') };
     }
+    // A CLIENT CERTIFICATE GOES ONLY WHERE IT WAS MEANT TO (STS-TLS-0088).
+    // A profile carrying one is sent to every server that asks under it, so
+    // it may be named only by rules that name ONE server — an exact host or
+    // address, or a URL prefix — and never be the default, nor named by a
+    // domain suffix or a CIDR, which reach servers nobody listed.
+    const broad = Object.keys(profiles.profiles).filter(function (id) {
+      log.debug("Entering the client-certificate check. " + id);
+      const p = profiles.profiles[id];
+      if (!p.certificateFile) {
+        log.debug("Leaving the client-certificate check. None.");
+        return false;
+      }
+      log.debug("Leaving the client-certificate check.");
+      return dflt === id || rules.rules.some(function (r: Json) {
+        return r.profile === id && (r.kind === 'domain' || r.kind === 'cidr');
+      });
+    });
+    if (broad.length) {
+      log.debug("Leaving OutboundTlsProfiles.compile(). A certificate.");
+      return { table: null, problem: OutboundTlsProfiles.problem(
+        CODES.certificate, 'profile "' + broad[0] + '" carries a client ' +
+        'certificate and is the default or named by a domain suffix or a ' +
+        'CIDR, so it would be sent to servers no rule names one by one. ' +
+        'Name it only by exact hosts, addresses or URL prefixes.') };
+    }
     // THE MAPS, each built whole here and frozen below.
     const urls: { [origin: string]: Json[] } = {};
     const hosts: { [key: string]: string } = {};
@@ -971,7 +1022,10 @@ class OutboundTlsProfiles {
    * changed, and replaced only once a new one is whole. A stored value that
    * does not compile (one an environment variable or an appconfig file
    * gave, which no write rule saw) keeps the table compiled before it, or
-   * the built-in profiles alone, and is logged once (STS-TLS-0087).
+   * the built-in profiles alone, and is logged once (STS-TLS-0087). The
+   * failed signature is remembered against the table kept, so the next
+   * connection is one string comparison again, not a compile of up to 128
+   * KB of JSON and 64 context probes.
    *
    * @returns the table
    */
@@ -986,32 +1040,40 @@ class OutboundTlsProfiles {
     if (held && held.signature === signature) {
       return held.table;
     }
+    if (failed && failed.signature === signature) {
+      return failed.table;
+    }
     log.debug("Entering OutboundTlsProfiles.table(). Compiling.");
     const built = OutboundTlsProfiles.compile(profilesRaw, rulesRaw,
                                               dfltRaw);
     if (built.table) {
       held = { signature: signature, table: built.table };
+      failed = null;
       log.debug("Leaving OutboundTlsProfiles.table(). Built.");
       return built.table;
     }
-    if (failedSignature !== signature) {
-      failedSignature = signature;
-      log.error(errorCodes.tag('STS-TLS-0087') + 'outbound TLS: the stored ' +
-                'profiles, rules or default do not compile, so ' +
-                (held ? 'the table compiled before them stays in force'
-                      : 'only the built-in profiles and auto are in force') +
-                ': ' + built.problem.message);
-    }
+    log.error(errorCodes.tag('STS-TLS-0087') + 'outbound TLS: the stored ' +
+              'profiles, rules or default do not compile, so ' +
+              (held ? 'the table compiled before them stays in force'
+                    : 'only the built-in profiles and auto are in force') +
+              ': ' + built.problem.message);
+    const kept = held ? held.table :
+      OutboundTlsProfiles.compile('', '', AUTO).table;
     if (!held) {
-      held = { signature: '', table: OutboundTlsProfiles.compile('', '',
-        AUTO).table };
+      held = { signature: '', table: kept };
     }
+    failed = { signature: signature, table: kept };
     log.debug("Leaving OutboundTlsProfiles.table(). Kept.");
-    return held.table;
+    return kept;
   }
 
   /**
-   * Which profile `auto` is in the ambient realm.
+   * Which profile `auto` is: decided by the PROCESS's mode, never a realm's.
+   * Connections are pooled across realms (undici per origin, the database,
+   * the secret store), so a connection a development realm opened under
+   * `node-default` would otherwise be lent to a product realm's request.
+   * A deployment running product realms in a development process names
+   * `forward-secret` in `outboundTls.defaultProfile` instead of `auto`.
    *
    * @returns `forward-secret` in product, `node-default` in development
    */
@@ -1024,13 +1086,14 @@ class OutboundTlsProfiles {
   }
 
   // -------------------------------------------------------------------------
-  // WHICH PROFILE A CONNECTION GETS. No Entering/Leaving pair on the three
-  // below: once per outbound connection, inside `tls.connect()` and an
-  // agent's `getName()`.
+  // WHICH PROFILE A CONNECTION GETS. No Entering/Leaving pair on the
+  // functions below that say so: once per outbound connection, inside
+  // `tls.connect()` and an agent's `getName()`.
   // -------------------------------------------------------------------------
 
   /**
-   * What a connection's options say it dials.
+   * What a connection's options say it dials. The gate has already folded a
+   * positional `tls.connect(port, host, options)` into the options.
    *
    * @param options - the options handed to `tls.connect()` or an agent
    * @returns the target
@@ -1051,9 +1114,51 @@ class OutboundTlsProfiles {
       address = String(o.socket.remoteAddress);
     }
     const path = typeof o.path === 'string' && o.path.charAt(0) === '/' ?
-      o.path : null;
+      OutboundTlsProfiles.normalPath(o.path) : null;
     return { host: host, name: name, address: address,
              port: Number(o.port) || 443, path: path };
+  }
+
+  /**
+   * A request path as a URL prefix rule compares it: the query and fragment
+   * dropped, dot segments resolved, percent escapes in upper case.
+   *
+   * @param path - the path, starting with `/`
+   * @returns the normalised path, `/` when it cannot be read
+   */
+  // A hot path, so no Entering/Leaving pair: once per https request.
+  static normalPath(path: string): string {
+    let out = '/';
+    try {
+      out = new URL(String(path).replace(/[?#].*$/, ''), 'https://x.invalid')
+        .pathname;
+    } catch (e) {
+      // A path the URL parser will not take is compared as the root.
+      log.debug("Caught in OutboundTlsProfiles.normalPath(): " +
+                ((e && e.message) || e));
+      out = '/';
+    }
+    return out.replace(/%[0-9a-f]{2}/gi, function (escape: string) {
+      return escape.toUpperCase();
+    });
+  }
+
+  /**
+   * Whether a request path is under a URL prefix rule's path, on a SEGMENT
+   * boundary: `/v1` holds `/v1` and `/v1/x`, never `/v1x`; a rule path
+   * ending in `/` holds what starts with it.
+   *
+   * @param rulePath - the rule's normalised path
+   * @param path - the request's normalised path
+   * @returns true when the rule covers it
+   */
+  // A hot path, so no Entering/Leaving pair: per URL rule of one origin.
+  static underPath(rulePath: string, path: string): boolean {
+    if (rulePath === '/' || path === rulePath) {
+      return true;
+    }
+    return path.indexOf(rulePath.charAt(rulePath.length - 1) === '/' ?
+      rulePath : rulePath + '/') === 0;
   }
 
   /**
@@ -1064,7 +1169,8 @@ class OutboundTlsProfiles {
    * @param table - the table; the one in force where omitted
    * @returns `{ id, profile, matchedBy, rule, generation }`
    */
-  // A hot path, so no Entering/Leaving pair: once per outbound connection.
+  // A hot path, so no Entering/Leaving pair: once per outbound connection,
+  // and `found()` inside it with it.
   static resolve(target: Target, table?: Json): Json {
     const t = table || OutboundTlsProfiles.table();
     const found = function (id: string, by: string, rule: string): Json {
@@ -1094,7 +1200,7 @@ class OutboundTlsProfiles {
         for (let i = 0; i < list.length; i += 1) {
           const rule = list[i];
           if (target.path === null ? rule.path === '/' :
-            target.path.indexOf(rule.path) === 0) {
+            OutboundTlsProfiles.underPath(rule.path, target.path)) {
             return found(rule.profile, 'url', rule.target);
           }
         }
@@ -1146,7 +1252,7 @@ class OutboundTlsProfiles {
    * profile governs.
    *
    * @param options - the agent's options for the request
-   * @returns `otp=<profile id>`
+   * @returns `otp=<profile id>@<generation>`
    */
   // A hot path, so no Entering/Leaving pair: inside an agent's getName().
   static poolKeyOf(options: Json): string {
@@ -1162,53 +1268,133 @@ class OutboundTlsProfiles {
   }
 
   // The higher of two protocol versions; '' when neither is set. A hot
-  // path, so no Entering/Leaving pair: twice per outbound connection.
+  // path, so no Entering/Leaving pair: on every outbound connection.
   private static higherVersion(a: unknown, b: unknown): string {
     const ia = VERSIONS.indexOf(String(a || ''));
     const ib = VERSIONS.indexOf(String(b || ''));
     return ia < 0 && ib < 0 ? '' : VERSIONS[Math.max(ia, ib)];
   }
 
+  // A DIALER'S OWN CIPHER LIST AGAINST THE PROFILE'S (grpc-js hands
+  // `GRPC_SSL_CIPHER_SUITES` in). The profile is the policy, so nothing
+  // outside it is ever offered; the dialer may know its peer takes only
+  // some of it, so what it names is not widened either: the INTERSECTION,
+  // in the profile's order, for each protocol on its own — a dialer that
+  // names only TLS 1.2 suites keeps the profile's TLS 1.3 suites, and the
+  // other way round, because node's one `ciphers` string sets both and a
+  // string with no TLS 1.3 name would turn TLS 1.3 off. A list that names
+  // OpenSSL keywords (`HIGH`, `!aNULL`) cannot be intersected by name and
+  // the profile's list is used. Answers the list, or '' when they share no
+  // suite (refused, STS-TLS-0089). A hot path, so no Entering/Leaving pair.
+  private static cipherIntersection(own: string, profile: string): string {
+    const theirs = String(own).split(':').map(function (s) {
+      return s.trim();
+    }).filter(Boolean);
+    const explicit = theirs.length > 0 && theirs.every(function (s) {
+      return /^[A-Za-z0-9]+([-_][A-Za-z0-9]+)+$/.test(s);
+    });
+    if (!explicit) {
+      return profile;
+    }
+    const is13 = function (s: string): boolean {
+      return /^TLS_/.test(s);
+    };
+    const names13 = theirs.some(is13);
+    const names12 = theirs.some(function (s) {
+      return !is13(s);
+    });
+    const kept = profile.split(':').filter(function (s) {
+      return is13(s) ? (!names13 || theirs.indexOf(s) >= 0) :
+        (!names12 || theirs.indexOf(s) >= 0);
+    });
+    // Nothing in common for a protocol the dialer named is no suite in
+    // common at all: what it named is what it can use.
+    const left13 = kept.some(is13);
+    const left12 = kept.some(function (s) {
+      return !is13(s);
+    });
+    if ((names13 && !left13 && !names12) || (names12 && !left12 &&
+        !names13) || (names12 && names13 && !left12 && !left13)) {
+      return '';
+    }
+    return kept.join(':');
+  }
+
   /**
    * GIVES ONE CONNECTION ITS PROFILE: called by the gate in
-   * `OutboundTls.installGate()` with the options `tls.connect()` was
-   * handed, before node builds anything from them. Mutates `options`.
+   * `OutboundTls.installGate()` with the COPY of the options it made (a
+   * dialer that reuses its options object, as ldapjs does, would otherwise
+   * see its floor, its anchors and its server name ratchet on every dial).
+   * Mutates that copy, before node builds anything from it.
    *
-   * What the caller set is kept where it is the stricter or the caller's
-   * own: its `minVersion` is a floor, its ALPN list and its client
-   * certificate stay, and the profile's truststore is added to its anchors.
-   * Anything else the profile names replaces the caller's.
+   * What the dialer set is kept where it is the stricter or its own: its
+   * `minVersion` is a floor, its `ciphers` are intersected with the
+   * profile's, its ALPN list, its server name and its client certificate
+   * stay, and the profile's truststore is ADDED to its anchors — to the
+   * anchors of its own secure context where it brought one (mysql2).
+   * A profile's server name and client certificate fill in only what the
+   * dialer left unset: a dialer's server name is the identity it verifies.
    *
-   * @param options - the options object
-   * @returns `{ id, problem }`: the profile applied, and a sentence when a
-   *   truststore or a client certificate it names could not be used — the
-   *   caller destroys the socket before anything is sent
+   * @param options - the gate's copy of the options
+   * @returns `{ id, problem, code }`: the profile applied, and a sentence
+   *   and its code when the connection is refused — the gate destroys it
+   *   before anything is sent
    */
   // A hot path, so no Entering/Leaving pair: once per outbound connection.
   static applyTo(options: Json): Json {
     if (!options || typeof options !== 'object') {
-      return { id: '', problem: null };
+      return { id: '', problem: null, code: '' };
     }
     const resolved = OutboundTlsProfiles.resolve(
       OutboundTlsProfiles.targetOf(options));
     const profile = resolved.profile;
     if (!profile) {
-      return { id: resolved.id, problem: null };
+      return { id: resolved.id, problem: null, code: '' };
     }
+    const key = profile.id + '@' + resolved.generation;
+    // Inside the hot path, so no Entering/Leaving pair.
+    const refuse = function (why: string, code: string): Json {
+      OutboundTlsProfiles.noteState(key, why, code);
+      return { id: resolved.id, problem: why, code: code };
+    };
     const set = profile.options;
+    if (set.ciphers) {
+      options.ciphers = options.ciphers ?
+        OutboundTlsProfiles.cipherIntersection(options.ciphers, set.ciphers) :
+        set.ciphers;
+      if (!options.ciphers) {
+        return refuse('the dialer\'s own cipher list and profile "' +
+          profile.id + '" share no suite', 'STS-TLS-0089');
+      }
+    }
     const floor = OutboundTlsProfiles.higherVersion(options.minVersion,
                                                     set.minVersion);
-    if (set.ciphers) {
-      options.ciphers = set.ciphers;
-    }
     if (floor) {
       options.minVersion = floor;
     }
-    if (set.maxVersion) {
-      // A caller's floor above the profile's ceiling wins: the connection
-      // is the caller's protocol, and it would complete no handshake.
-      options.maxVersion = OutboundTlsProfiles.higherVersion(set.maxVersion,
-                                                             floor);
+    // THE CEILING: the lower of the dialer's and the profile's. A dialer's
+    // FLOOR above the profile's ceiling raises the ceiling — the connection
+    // is the dialer's protocol (the cell channel's TLS 1.3) and would
+    // complete no handshake otherwise — but a dialer's own ceiling below the
+    // profile's floor is refused by name (STS-TLS-0090), where OpenSSL
+    // would answer with an error that names neither.
+    const ownMax = options.maxVersion ? String(options.maxVersion) : '';
+    let ceiling = set.maxVersion || '';
+    if (ownMax) {
+      ceiling = !ceiling || VERSIONS.indexOf(ownMax) <
+        VERSIONS.indexOf(ceiling) ? ownMax : ceiling;
+    }
+    if (ceiling && floor &&
+        VERSIONS.indexOf(ceiling) < VERSIONS.indexOf(floor)) {
+      if (ownMax && VERSIONS.indexOf(ownMax) < VERSIONS.indexOf(floor)) {
+        return refuse('the dialer asks for at most ' + ownMax +
+          ' and profile "' + profile.id + '" for at least ' + floor,
+          'STS-TLS-0090');
+      }
+      ceiling = floor;
+    }
+    if (ceiling) {
+      options.maxVersion = ceiling;
     }
     if (set.ecdhCurve) {
       options.ecdhCurve = set.ecdhCurve;
@@ -1223,48 +1409,173 @@ class OutboundTlsProfiles {
     if (profile.sessionResumption === false) {
       delete options.session;
     }
-    if (profile.servername) {
+    if (profile.servername && !options.servername) {
       options.servername = profile.servername;
     }
     if (profile.alpn.length && !options.ALPNProtocols) {
       options.ALPNProtocols = profile.alpn.slice();
     }
-    let problem: string | null = null;
-    if (profile.certificateFile && !options.cert && !options.pfx) {
+    const material = OutboundTlsProfiles.materialFor(profile, key);
+    if (material.problem) {
+      return refuse(material.problem, 'STS-TLS-0086');
+    }
+    const ownContext = !!options.secureContext;
+    const addsCertificate = !!material.cert && !options.cert &&
+      !options.pfx && !(ownContext && OutboundTlsProfiles.contextHasKey(
+        options.secureContext));
+    const addsAnchors = material.pems.length > 0 &&
+      options.rejectUnauthorized !== false;
+    if (ownContext) {
+      OutboundTlsProfiles.rebuildContext(options, profile, key, material,
+                                         addsCertificate, addsAnchors);
+    } else if (addsCertificate || addsAnchors) {
+      OutboundTlsProfiles.buildContext(options, key, material,
+                                       addsCertificate, addsAnchors);
+    }
+    OutboundTlsProfiles.noteState(key, '', '');
+    return { id: resolved.id, problem: null, code: '' };
+  }
+
+  // ---- WHAT A PROFILE ADDS, KEPT PER (profile, generation) ----------------
+  //
+  // A truststore's certificates and a client certificate's files are read
+  // ONCE per profile and generation and kept for `MATERIAL_TTL_MS`, so a
+  // replaced file or a changed truststore is in force within a minute,
+  // where reading them on every handshake was a synchronous file read and a
+  // directory walk per connection. The secure contexts built from them are
+  // kept too, keyed by everything they were built from. Both caches are
+  // bounded and emptied whole when full: a handful of profiles, each with
+  // a handful of dialers, is what a process holds.
+  private static readonly material = new Map<string, Json>();
+  private static readonly contexts = new Map<string, object>();
+  private static readonly objectIds = new WeakMap<object, number>();
+  private static readonly stringIds = new Map<string, number>();
+  private static nextId = 1;
+  // Which profiles are refusing connections, so the refusal and the
+  // recovery are each logged once (STS-TLS-0086, 0089, 0090).
+  private static readonly refusing = new Map<string, string>();
+
+  // A truststore's anchors and a client certificate's files for one profile
+  // in one generation. A hot path, so no Entering/Leaving pair: once per
+  // connection, a map lookup but for the first in a minute.
+  private static materialFor(profile: Json, key: string): Json {
+    const now = Date.now();
+    const kept = OutboundTlsProfiles.material.get(key);
+    if (kept && now - kept.at < MATERIAL_TTL_MS) {
+      return kept;
+    }
+    const out: Json = { at: now, version: OutboundTlsProfiles.nextId++,
+                        pems: [], cert: '', key: '', problem: null };
+    if (profile.truststore) {
+      const anchors = OutboundTlsProfiles.truststorePems(profile.truststore);
+      out.problem = anchors.problem;
+      out.pems = anchors.pems;
+    }
+    if (!out.problem && profile.certificateFile) {
       try {
         const files = require('./outbound_tls');
-        options.cert = files.readNamedFile(profile.certificateFile);
-        options.key = files.readNamedFile(profile.privateKeyFile);
+        out.cert = files.readNamedFile(profile.certificateFile);
+        out.key = files.readNamedFile(profile.privateKeyFile);
       } catch (e) {
-        log.debug("Caught in OutboundTlsProfiles.applyTo(): " +
+        log.debug("Caught in OutboundTlsProfiles.materialFor(): " +
                   ((e && e.message) || e));
-        problem = 'the client certificate of profile "' + profile.id +
+        out.problem = 'the client certificate of profile "' + profile.id +
           '" could not be read';
       }
     }
-    if (!problem && profile.truststore &&
-        options.rejectUnauthorized !== false) {
-      const anchors = OutboundTlsProfiles.truststorePems(profile.truststore);
-      if (anchors.problem) {
-        problem = anchors.problem;
-      } else if (anchors.pems.length) {
-        const base = options.ca === undefined || options.ca === null ?
-          require('./truststores').Truststores.systemPems() :
-          [].concat(options.ca);
-        options.ca = base.concat(anchors.pems);
+    if (OutboundTlsProfiles.material.size >= CACHE_LIMIT) {
+      OutboundTlsProfiles.material.clear();
+    }
+    OutboundTlsProfiles.material.set(key, out);
+    return out;
+  }
+
+  // An identity for a value a context is built from: an object by identity,
+  // a string by its text (bounded), anything else as itself. A hot path,
+  // so no Entering/Leaving pair.
+  private static idOf(value: unknown): string {
+    if (value === undefined || value === null) {
+      return '-';
+    }
+    if (typeof value === 'object') {
+      let id = OutboundTlsProfiles.objectIds.get(value as object);
+      if (!id) {
+        id = OutboundTlsProfiles.nextId++;
+        OutboundTlsProfiles.objectIds.set(value as object, id);
       }
+      return 'o' + id;
     }
-    if (options.secureContext) {
-      OutboundTlsProfiles.rebuildContext(options, profile);
+    if (typeof value === 'string') {
+      let id = OutboundTlsProfiles.stringIds.get(value);
+      if (!id) {
+        if (OutboundTlsProfiles.stringIds.size >= CACHE_LIMIT) {
+          OutboundTlsProfiles.stringIds.clear();
+          OutboundTlsProfiles.contexts.clear();
+        }
+        id = OutboundTlsProfiles.nextId++;
+        OutboundTlsProfiles.stringIds.set(value, id);
+      }
+      return 's' + id;
     }
-    return { id: resolved.id, problem: problem };
+    return String(value);
+  }
+
+  // A secure context from a cache, or built and kept. A hot path, so no
+  // Entering/Leaving pair.
+  private static cachedContext(cacheKey: string, args: Json): object {
+    let made = OutboundTlsProfiles.contexts.get(cacheKey);
+    if (!made) {
+      if (OutboundTlsProfiles.contexts.size >= CACHE_LIMIT) {
+        OutboundTlsProfiles.contexts.clear();
+      }
+      made = tls.createSecureContext(args);
+      OutboundTlsProfiles.contexts.set(cacheKey, made);
+    }
+    return made;
+  }
+
+  // Whether a dialer's own context was built with a key of its own.
+  private static contextHasKey(context: object): boolean {
+    const args = OutboundTlsProfiles.contextArgs.get(context);
+    return !!(args && (args.key || args.pfx || args.cert));
+  }
+
+  // A dialer with no context of its own, given a truststore or a client
+  // certificate: ONE context, built from every option node would have built
+  // one from, kept per profile and per what the dialer passed. A hot path,
+  // so no Entering/Leaving pair.
+  private static buildContext(options: Json, key: string, material: Json,
+                              addsCertificate: boolean,
+                              addsAnchors: boolean): void {
+    const args: Json = {};
+    const parts = [key, String(material.version), String(addsCertificate),
+                   String(addsAnchors)];
+    CONTEXT_FIELDS.forEach(function (name) {
+      if (options[name] !== undefined) {
+        args[name] = options[name];
+      }
+      parts.push(OutboundTlsProfiles.idOf(options[name]));
+    });
+    if (addsCertificate) {
+      args.cert = material.cert;
+      args.key = material.key;
+    }
+    if (addsAnchors) {
+      args.ca = (args.ca === undefined || args.ca === null ?
+        require('./truststores').Truststores.systemPems() :
+        [].concat(args.ca)).concat(material.pems);
+    }
+    options.secureContext = OutboundTlsProfiles.cachedContext(
+      parts.join('|'), args);
   }
 
   // A context a dialer built itself (mysql2), built again with the
-  // profile's options, once per context and profile: node takes no
-  // protocol option beside a `secureContext`.
+  // profile's options, once per context, profile and material: node takes
+  // no protocol option beside a `secureContext`. THE ANCHORS ARE THE
+  // CONTEXT'S OWN (the database's CA), the profile's added to them, and
+  // node's store only where the context named none. A context built before
+  // the gate was installed cannot be read and is left as it is.
   private static readonly contextArgs = new WeakMap<object, Json>();
-  private static readonly rebuilt = new WeakMap<object, Map<string, object>>();
 
   /**
    * Remembers what a secure context was built from, so it can be built
@@ -1284,31 +1595,60 @@ class OutboundTlsProfiles {
 
   // A hot path, so no Entering/Leaving pair: once per connection handed a
   // context of its own.
-  private static rebuildContext(options: Json, profile: Json): void {
+  private static rebuildContext(options: Json, profile: Json, key: string,
+                                material: Json, addsCertificate: boolean,
+                                addsAnchors: boolean): void {
     const context = options.secureContext;
     const args = OutboundTlsProfiles.contextArgs.get(context);
-    if (!args || profile.nodeDefault && !profile.truststore) {
+    if (!args || (profile.nodeDefault && !addsAnchors && !addsCertificate)) {
       return;
     }
-    let byProfile = OutboundTlsProfiles.rebuilt.get(context);
-    if (!byProfile) {
-      byProfile = new Map<string, object>();
-      OutboundTlsProfiles.rebuilt.set(context, byProfile);
+    const merged = Object.assign({}, args);
+    ['ciphers', 'minVersion', 'maxVersion', 'ecdhCurve', 'sigalgs',
+     'secureOptions'].forEach(function (name) {
+      if (options[name] !== undefined) {
+        merged[name] = options[name];
+      }
+    });
+    if (addsCertificate) {
+      merged.cert = material.cert;
+      merged.key = material.key;
     }
-    const key = profile.id + '@' + OutboundTlsProfiles.table().generation;
-    let made = byProfile.get(key);
-    if (!made) {
-      const merged = Object.assign({}, args);
-      ['ciphers', 'minVersion', 'maxVersion', 'ecdhCurve', 'sigalgs',
-       'secureOptions', 'ca'].forEach(function (name) {
-        if (options[name] !== undefined) {
-          merged[name] = options[name];
-        }
-      });
-      made = tls.createSecureContext(merged);
-      byProfile.set(key, made);
+    if (addsAnchors) {
+      merged.ca = (args.ca === undefined || args.ca === null ?
+        require('./truststores').Truststores.systemPems() :
+        [].concat(args.ca)).concat(material.pems);
     }
-    options.secureContext = made;
+    options.secureContext = OutboundTlsProfiles.cachedContext(
+      ['ctx', OutboundTlsProfiles.idOf(context), key,
+       String(material.version), String(addsCertificate), String(addsAnchors),
+       OutboundTlsProfiles.idOf(merged.ciphers),
+       OutboundTlsProfiles.idOf(merged.minVersion),
+       OutboundTlsProfiles.idOf(merged.maxVersion),
+       String(merged.secureOptions)].join('|'), merged);
+  }
+
+  // A profile refusing connections, and recovering, each logged ONCE: a
+  // line per refused connection is what a partner retrying every second
+  // would turn into. A hot path, so no Entering/Leaving pair.
+  private static noteState(key: string, why: string, code: string): void {
+    const was = OutboundTlsProfiles.refusing.get(key);
+    if (why) {
+      if (was !== why) {
+        OutboundTlsProfiles.refusing.set(key, why);
+        log.warn(errorCodes.tag(code === 'STS-TLS-0089' ? 'STS-TLS-0089' :
+          code === 'STS-TLS-0090' ? 'STS-TLS-0090' : 'STS-TLS-0086') +
+          'outbound TLS: connections under profile ' + key.split('@')[0] +
+          ' are refused before anything is sent: ' + why + '. Said again ' +
+          'only when this changes.');
+      }
+      return;
+    }
+    if (was !== undefined) {
+      OutboundTlsProfiles.refusing.delete(key);
+      log.info('outbound TLS: connections under profile ' +
+               key.split('@')[0] + ' are made again.');
+    }
   }
 
   /**
@@ -1364,6 +1704,8 @@ class OutboundTlsProfiles {
       return null;
     }
     const read = function (k: string): unknown {
+      log.debug("Entering read(). " + k);
+      log.debug("Leaving read().");
       if (k === key) {
         return parsed;
       }

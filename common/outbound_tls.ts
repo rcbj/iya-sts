@@ -139,6 +139,13 @@ interface TlsVerdict {
   checkServerIdentity?: (host: string, cert: any) => Error | undefined;
 }
 
+// Where an https agent records the profile table's generation it last swept
+// its idle sockets for (`sweepAgent()`).
+const SWEPT = Symbol('stsOutboundTlsSwept');
+// Where an https agent's options carry the profile part of their pool key,
+// fixed when the request is first named.
+const POOL_KEY = Symbol('stsOutboundTlsPoolKey');
+
 // The code a refused write of a development-only setting carries; it is
 // raised in `common/config.js`, beside the marker.
 const CA_FILE_CODE = 'STS-CORE-0104';
@@ -559,28 +566,52 @@ class OutboundTls {
     };
     (tls as any).connect = function (...args: any[]) {
       // `tls.connect(port, host, options)` and `(port, options)` as well as
-      // `(options)`: the options object is the one node reads. One is added
-      // where a caller passed none, so the profile has somewhere to go.
-      let options = args.filter(function (one) {
+      // `(options)`. The options are COPIED, with a positional port and host
+      // folded in as node itself folds them (the object's own members win):
+      // the profile is resolved against the host dialled — http2, grpc-js
+      // and the LDAPS revocation fetch dial positionally — and a dialer
+      // that reuses its options object (ldapjs's `tlsOptions`) never sees
+      // them changed under it.
+      const given = args.filter(function (one) {
         return one && typeof one === 'object';
       })[0];
-      if (!options) {
-        options = {};
-        args.splice(typeof args[args.length - 1] === 'function' ?
-          args.length - 1 : args.length, 0, options);
+      const callback = typeof args[args.length - 1] === 'function' ?
+        args[args.length - 1] : undefined;
+      const options: any = {};
+      const positional = typeof args[0] === 'number' ||
+        (typeof args[0] === 'string' && /^[0-9]+$/.test(args[0]));
+      if (positional) {
+        options.port = Number(args[0]);
+        if (typeof args[1] === 'string') {
+          options.host = args[1];
+        }
+      }
+      Object.assign(options, given || {});
+      if (positional) {
+        args = callback ? [options, callback] : [options];
+      } else if (given) {
+        args[args.indexOf(given)] = options;
+      } else {
+        args.splice(callback ? args.length - 1 : args.length, 0, options);
       }
       // THE OUTBOUND TLS PROFILE (ASVS 5.0.0 12.1.2): the suites, versions,
       // groups and signature algorithms of the profile the target maps to,
       // on every connection, before node builds a context from them. A
-      // profile whose truststore or client certificate cannot be used
-      // refuses the connection, below, before a byte is sent.
-      let refused: string | null = null;
+      // connection the profile refuses (an unusable truststore or client
+      // certificate, no suite in common, versions that cannot meet) is
+      // answered below without a byte, or a packet, sent.
+      let refused: any = null;
       try {
-        refused = OutboundTls.profiles().applyTo(options).problem;
+        const applied = OutboundTls.profiles().applyTo(options);
+        refused = applied.problem ? applied : null;
       } catch (e) {
         helpers.log.debug("Caught in the outbound gate's profile: " +
                           ((e && e.message) || e));
-        refused = 'its outbound TLS profile could not be resolved';
+        refused = { problem: 'its outbound TLS profile could not be ' +
+                    'resolved', code: 'STS-TLS-0086' };
+      }
+      if (refused) {
+        return OutboundTls.refusedSocket(options, refused.problem);
       }
       let trust: any = null;
       let inForce = false;
@@ -605,22 +636,6 @@ class OutboundTls {
         delete options.session;
       }
       const socket = (original as any).apply(tls, args);
-      if (refused) {
-        // Held, and destroyed on the next tick: the caller has its socket and
-        // its own `error` path, and nothing it writes leaves this side.
-        socket.cork();
-        helpers.log.warn(errorCodes.tag('STS-TLS-0086') + 'outbound: ' +
-          String(options.servername || options.host || 'a peer') +
-          ' was not dialled: ' + refused + '.');
-        const why = refused;
-        process.nextTick(function () {
-          socket.destroy(Object.assign(new Error('the outbound TLS profile ' +
-            'for ' + String(options.servername || options.host ||
-            'the peer') + ' could not be used: ' + why),
-          { code: 'ERR_STS_TLS_PROFILE' }));
-        });
-        return socket;
-      }
       if (inForce) {
         OutboundTls.holdSocket(socket, trust, options);
       }
@@ -631,11 +646,80 @@ class OutboundTls {
     // socket made under one profile (one URL prefix's) is never lent to a
     // request another profile governs. `outbound_limits.ts`'s agents reach
     // this through `super.getName()`.
+    //
+    // THE KEY CARRIES THE TABLE'S GENERATION, so a socket kept under an
+    // earlier table would be kept for ever under a name nobody asks for
+    // again. The first name an agent makes under a new generation therefore
+    // closes its idle sockets kept under another (`sweepAgent()`); one in
+    // use is closed by its server or the agent's own idle timeout.
+    //
+    // THE KEY IS FIXED FOR A REQUEST'S LIFE: node asks `getName()` again
+    // when the socket comes free and when it closes, with the same options
+    // (or a spread copy of them), and a key worked out afresh after the
+    // table changed would file an old socket under the new name — lending
+    // a connection made under one profile to a request another governs —
+    // and remove it from a list it is not in. So the first key is kept on
+    // the options under an enumerable symbol, which node's spreads copy.
     const originalName = https.Agent.prototype.getName;
     (https.Agent.prototype as any).getName = function (options?: any) {
-      return (originalName as any).call(this, options) + ':' +
-        OutboundTls.profiles().poolKeyOf(options);
+      let key = options && options[POOL_KEY];
+      if (!key) {
+        key = OutboundTls.profiles().poolKeyOf(options);
+        if (options && typeof options === 'object') {
+          options[POOL_KEY] = key;
+        }
+        // Only a request named afresh moves the agent on: a socket of an
+        // older table coming free or closing names its own, older key.
+        OutboundTls.sweepAgent(this, key);
+      }
+      return (originalName as any).call(this, options) + ':' + key;
     };
+  }
+
+  // A refused connection: a TLS socket over a socket that was never
+  // connected, destroyed on the next tick with the reason, so the dialer's
+  // own `error` path reports it and nothing at all reaches the network —
+  // no TCP handshake, no ClientHello. A STARTTLS dial's own socket is
+  // closed with it. Logged once per change of state by the profiles module.
+  // A hot path's failure branch, so no Entering/Leaving pair.
+  private static refusedSocket(options: any, why: string): any {
+    // A CLIENT TLSSocket made here on purpose, and the one the guard
+    // (`tests/outbound_tls_profile_guard.js` S3) allows: its socket never
+    // connects, so it can send nothing.
+    const socket = new tls.TLSSocket(new net.Socket());
+    const own = options && options.socket;
+    process.nextTick(function () {
+      if (own && typeof own.destroy === 'function') {
+        own.destroy();
+      }
+      socket.destroy(Object.assign(new Error('the outbound TLS profile ' +
+        'for ' + String((options && (options.servername || options.host)) ||
+        'the peer') + ' refused the connection: ' + why),
+      { code: 'ERR_STS_TLS_PROFILE' }));
+    });
+    return socket;
+  }
+
+  // Closes an agent's idle sockets kept under another generation of the
+  // profile table, once per agent per generation. A hot path, so no
+  // Entering/Leaving pair: inside an agent's getName().
+  private static sweepAgent(agent: any, key: string): void {
+    const at = key.lastIndexOf('@');
+    const generation = at >= 0 ? key.slice(at + 1) : '';
+    if (!agent || !generation || !(Number(generation) >
+                                    Number(agent[SWEPT] || 0))) {
+      return;
+    }
+    agent[SWEPT] = generation;
+    const free = agent.freeSockets || {};
+    Object.keys(free).forEach(function (name) {
+      const held = /:otp=[^:@]*@([0-9]+)/.exec(name);
+      if (held && held[1] !== generation) {
+        (free[name] || []).slice().forEach(function (one: any) {
+          one.destroy();
+        });
+      }
+    });
   }
 
   // The outbound TLS profiles (ASVS 5.0.0 12.1.2), required lazily: that
