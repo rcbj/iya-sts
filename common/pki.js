@@ -10112,6 +10112,22 @@ function issuers(realmId) {
  * @param issuerId - the issuer's id
  * @returns the issuer, or null
  */
+/**
+ * Whether an issuer `issuers()` listed holds a key — its private key or its
+ * alternative one — asked without unsealing it or making its PEM (#2361's
+ * follow-up): a CA tier's lent view follows its tier to the sealed record,
+ * a Workbench object answers from its own value.
+ *
+ * @param issuer - one of `issuers()`
+ * @param name - `privateKeyPem` or `altPrivateKeyPem`
+ * @returns true when there is one
+ */
+function issuerHoldsKey(issuer, name) {
+  log.debug("Entering issuerHoldsKey().");
+  log.debug("Leaving issuerHoldsKey().");
+  return keystore.tierKeyPresent(issuer, name);
+}
+
 function issuerFor(realmId, issuerId) {
   log.debug("Entering issuerFor().");
   const wanted = String(issuerId || '');
@@ -18497,6 +18513,9 @@ module.exports = {
   clearObjects: clearObjects,
   issuers: issuers,
   issuerFor: issuerFor,
+  // Whether an issuer holds a key, asked without unsealing it (#2361's
+  // follow-up).
+  issuerHoldsKey: issuerHoldsKey,
   thumbprintOf: thumbprintOf,
   // THE CLUSTER'S BUILD AND READ (2026-09-14, #46), for a module that keeps
   // something in a scope's row which one node must make for all of them —

@@ -42,6 +42,10 @@
 //      row built from bytes equal to `JSON.stringify(pkiPlain())`; a
 //      message's bytes held sealed and zeroed; a renewed tier carrying the
 //      sealed key; and the measured cost of an unseal.
+//   F. A hierarchy saved to a store under a KEK from a file is sealed from a
+//      Buffer (`encryptWithDek()` never handed a string), the buffer is all
+//      zeros afterwards, the store holds no PEM, and a restart reads the same
+//      key back, held sealed.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -845,6 +849,107 @@ async function checkSealedProbe(t, keystore, x509, keyMaterial) {
   log.debug("Leaving checkSealedProbe().");
 }
 
+// F. A HIERARCHY SAVED TO THE STORE IS SEALED FROM BYTES, AND THE BYTES ARE
+// ZEROED (#2361's follow-up, the review of #2386): `sealRow()` once ended in
+// `String(text)`, so every save made the whole row — every CA key's PEM —
+// a string after all. With a KEK read from a file and a store that records
+// what it is given, a save hands `encryptWithDek()` a Buffer, the buffer
+// is all zeros afterwards, and the stored row opens back to the same key.
+async function checkSealedSave(t) {
+  log.debug("Entering checkSealedSave().");
+  t.log.info('=== F. a saved hierarchy is sealed from bytes that are ' +
+             'zeroed ===');
+  const keystore = require('../common/keystore');
+  const stsCrypto = require('../common/crypto');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sts-cakeysave-'));
+  const kekFile = path.join(dir, 'kek');
+  fs.writeFileSync(kekFile, nodeCrypto.randomBytes(32).toString('base64'),
+                   { mode: 0o600 });
+  const rows = new Map();
+  const store = {
+    loadKeys: function () {
+      log.debug("Entering loadKeys().");
+      log.debug("Leaving loadKeys().");
+      return Promise.resolve(Array.from(rows.entries()).map(function (one) {
+        return { realm: one[0], material: one[1] };
+      }));
+    },
+    saveKeys: function (realm, material) {
+      log.debug("Entering saveKeys().");
+      rows.set(realm, material);
+      log.debug("Leaving saveKeys().");
+      return Promise.resolve();
+    },
+    deleteKeys: function (realm) {
+      log.debug("Entering deleteKeys().");
+      rows.delete(realm);
+      log.debug("Leaving deleteKeys().");
+      return Promise.resolve();
+    }
+  };
+  const realEncrypt = stsCrypto.encryptWithDek;
+  const sealedKinds = [];
+  stsCrypto.encryptWithDek = function (dekId, key, plaintext, label) {
+    if (label === 'pki-hierarchy') {
+      sealedKinds.push(Buffer.isBuffer(plaintext) ? 'Buffer'
+                                                  : typeof plaintext);
+    }
+    return realEncrypt.apply(this, arguments);
+  };
+  process.env.STS_KEYS_SOURCE = 'persisted';
+  process.env.STS_KEYS_KEK_PROVIDER = 'file';
+  process.env.STS_SECRETS_ALLOW_LOCAL_SECRETS = 'true';
+  process.env.STS_KEYS_KEK_FILE = kekFile;
+  const ec = nodeCrypto.generateKeyPairSync('ec', {
+    namedCurve: 'P-256',
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' } });
+  const scope = PROBE + '-saved';
+  try {
+    keystore.reset();
+    keystore.setStore(store);
+    await keystore.start();
+    keystore.attachPki(scope, { version: 2, scope: scope,
+      issuing: { ec: { tier: 'issuing', privateKeyPem: ec.privateKey } } });
+    await keystore.settleAll();
+    const bytes = keystore.lastSealedPkiRow();
+    const stored = rows.get('pki:' + scope);
+    t.check(sealedKinds.length >= 1 && sealedKinds.every(function (kind) {
+      return kind === 'Buffer';
+    }), 'F1. the hierarchy\'s save hands encryptWithDek() a Buffer, never ' +
+        'a string', JSON.stringify(sealedKinds));
+    t.check(Buffer.isBuffer(bytes) && bytes.length > 100 &&
+            bytes.every(function (b) {
+              return b === 0;
+            }), 'F2. and that buffer is all zeros once the row is sealed',
+            bytes ? bytes.length + ' bytes' : 'none');
+    t.check(typeof stored === 'string' && stored.length > 0 &&
+            stored.indexOf('PRIVATE KEY') < 0,
+            'F3. what the store was handed is the sealed row, with no PEM ' +
+            'in it');
+    // A restart reads it back: the same key, held sealed again.
+    keystore.reset();
+    keystore.setStore(store);
+    await keystore.start();
+    const back = keystore.pkiFor(scope);
+    t.check(!!(back && back.issuing && back.issuing.ec &&
+               back.issuing.ec.privateKeyPem === ec.privateKey &&
+               keystore.tierKeySealed(back.issuing.ec, 'privateKeyPem')),
+            'F4. and the row read back gives the same key, held sealed');
+  } catch (e) {
+    t.bad('section F could not run', (e && e.stack) || String(e));
+  } finally {
+    stsCrypto.encryptWithDek = realEncrypt;
+    delete process.env.STS_KEYS_SOURCE;
+    delete process.env.STS_KEYS_KEK_PROVIDER;
+    delete process.env.STS_SECRETS_ALLOW_LOCAL_SECRETS;
+    delete process.env.STS_KEYS_KEK_FILE;
+    keystore.reset();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  log.debug("Leaving checkSealedSave().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   const keystore = require('../common/keystore');
@@ -866,6 +971,7 @@ async function run(t) {
     pki.clearChain(REALM);
   }
   checkKeySets(t);
+  await checkSealedSave(t);
   log.debug("Leaving run().");
 }
 

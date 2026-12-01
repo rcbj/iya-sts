@@ -5056,7 +5056,12 @@ function sealRow(text, label, realmId) {
     throw new Error('no key-encryption key is held');
   }
   log.debug("Leaving sealRow().");
-  return crypto.encryptWithDek(rec.id, rec.key, String(text), label);
+  // A BUFFER IS SEALED AS IT IS (#2361's follow-up): a CA hierarchy's row is
+  // built into one (`pkiJsonBytes()`) so that its keys' PEMs are never a
+  // string, and `String()` of it would make exactly that string.
+  return crypto.encryptWithDek(rec.id, rec.key,
+                               Buffer.isBuffer(text) ? text : String(text),
+                               label);
 }
 
 // A keystore row of this file's own, opened. Throws when it cannot be, which
@@ -8147,6 +8152,23 @@ function pkiKeyHolding() {
  * @returns `{ idleS, sealed, unsealed, references, text, unseals,
  *   evictions }`
  */
+// The last row buffer a hierarchy's save sealed, for
+// `tests/ca_key_memory.js` to see that it was zeroed: never read here.
+let pkiRowBytesSealed = null;
+
+/**
+ * The bytes the last hierarchy save sealed, for a test asserting they were
+ * zeroed once sealed (#2361's follow-up). Never a key: by the time anybody
+ * can ask, the buffer holds zeros.
+ *
+ * @returns the Buffer, or null before the first save
+ */
+function lastSealedPkiRow() {
+  log.debug("Entering lastSealedPkiRow().");
+  log.debug("Leaving lastSealedPkiRow().");
+  return pkiRowBytesSealed;
+}
+
 function caKeyResidency() {
   log.debug("Entering caKeyResidency().");
   const out = { idleS: caKeyIdleMs() / 1000, sealed: 0, unsealed: 0,
@@ -9296,16 +9318,19 @@ function writePkiNow(rowKey, payload) {
   // carry them, so they are written into a Buffer from their sealed bytes
   // and the Buffer is zeroed once it is sealed. No PEM string is made here.
   const rowBytes = pkiJsonBytes(chain);
+  const merges = mergesPkiRows();
   let cipher = null;
   try {
     cipher = sealRow(rowBytes, 'pki-hierarchy', id);
-  } catch (e) {
-    rowBytes.fill(0);
-    log.debug("Leaving writePkiNow(). The seal was refused.");
-    throw e;
+  } finally {
+    // Zeroed once sealed, unless a merge under the row's lock may still
+    // need to read it back; that path zeroes it when the merge settles.
+    if (!merges || !cipher) {
+      rowBytes.fill(0);
+    }
+    pkiRowBytesSealed = rowBytes;
   }
-  if (!mergesPkiRows()) {
-    rowBytes.fill(0);
+  if (!merges) {
     log.debug("Leaving writePkiNow(). An upsert.");
     return Promise.resolve().then(function () {
       return store.saveKeys(rowKey, cipher);
@@ -9931,6 +9956,7 @@ module.exports = {
   evictIdleCaKeys: evictIdleCaKeys,
   caKeySweepEveryMs: caKeySweepEveryMs,
   caKeyResidency: caKeyResidency,
+  lastSealedPkiRow: lastSealedPkiRow,
   pemOnRead: pemOnRead,
   onPkiChange: onPkiChange,
   attachPki: attachPki,
