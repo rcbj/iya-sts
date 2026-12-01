@@ -35,6 +35,10 @@
 //      and refused at the grant, the second works.
 //   V. revocation: the second key revoked onto its authority's list, and the
 //      grant refuses it.
+//   Q. rotation at the cap (#2373): N+1 rotations with revokePrevious at a
+//      cap of N all succeed and each replaced key is marked; a manual
+//      revoke then an issue is refused; a rotation and an issue at once
+//      keep the count at the cap.
 //   A. the management API's conversion: a refusal carries `errors`.
 // ===========================================================================
 
@@ -396,6 +400,102 @@ function childMain() {
     const afterRevoke = await tokenWith(keyOf.second);
     note(afterRevoke.status === 400 || afterRevoke.status === 401,
          'V2. and the grant refuses it', brief(afterRevoke));
+
+    // ---------------------------------------------------------------------
+    // Q. A ROTATION'S REPLACED KEY STOPS COUNTING (#2373, rcbj's decision):
+    // N+1 rotations with revokePrevious at a cap of N all succeed; a manual
+    // revoke and then an issue is still refused; a rotation and an issue at
+    // once keep the count at the cap.
+    // ---------------------------------------------------------------------
+    const counted = function () {
+      return personAssertions.listFor(PEP, 'jwt').filter(function (one) {
+        return one.state !== 'expired' && !one.replacedBy;
+      });
+    };
+    const freshCsr = async function () {
+      return (await tool.assertionRequest({ name: PEP })).csrPem;
+    };
+    // A valid key to rotate from: V revoked the last one.
+    const seed = await act({ name: PEP, csr: await freshCsr() });
+    note(seed.ok, 'Q0. a key is issued to rotate from',
+         JSON.stringify({ ok: seed.ok, why: seed.why }));
+    const cap = Math.max(1, counted().length);
+    config.setOverride('pki.personSigningKeyMax', String(cap));
+    let current = seed.kid;
+    const rotations = [];
+    for (let i = 0; i < cap + 1; i++) {
+      const turned = await act({ name: PEP, csr: await freshCsr(),
+                                 revokePrevious: true });
+      rotations.push({ ok: turned.ok, code: codeOf(turned),
+                       replaced: (turned.revoked || []).indexOf(current) >= 0,
+                       why: turned.why });
+      if (turned.ok) {
+        current = turned.kid;
+      }
+    }
+    note(rotations.every(function (one) {
+      return one.ok && one.replaced;
+    }), 'Q1. ' + (cap + 1) + ' rotations with revokePrevious at a cap of ' +
+         cap + ' all succeed, each replacing the key before it',
+         JSON.stringify(rotations));
+    note(counted().length === cap,
+         'Q2. and the count stays at the cap', String(counted().length));
+    const replacedRows = personAssertions.listFor(PEP, 'jwt')
+      .filter(function (one) {
+        return !!one.replacedBy;
+      });
+    note(replacedRows.length >= cap + 1 &&
+         replacedRows.every(function (one) {
+           return one.state === 'revoked' && !!one.replacedBy;
+         }),
+         'Q3. each replaced key is revoked and names its successor',
+         JSON.stringify(replacedRows.map(function (one) {
+           return { kid: one.kid, state: one.state, by: one.replacedBy };
+         })));
+    // MANUAL: revoked by itself, then a new one asked for separately.
+    const manual = personAssertions.revoke(PEP, 'jwt', current,
+      'cessationOfOperation', { initiatingEntity: 'admin', via: 'test' });
+    note(manual.ok, 'Q4. the current key is revoked by itself',
+         JSON.stringify({ ok: manual.ok }));
+    const afterManual = personAssertions.listFor(PEP, 'jwt')
+      .filter(function (one) {
+        return one.kid === current;
+      })[0] || {};
+    note(!afterManual.replacedBy && counted().length === cap,
+         'Q5. a key revoked by itself is not marked replaced and still counts',
+         JSON.stringify({ by: afterManual.replacedBy,
+                          counted: counted().length }));
+    const separate = await act({ name: PEP, csr: await freshCsr() });
+    note(!separate.ok && codeOf(separate) === 'STS-PKI-0223',
+         'Q6. a separate issue after the manual revoke is refused at the cap',
+         codeOf(separate) + ' ' + separate.why);
+    const noOthers = await act({ name: PEP, csr: await freshCsr(),
+                                 revokePrevious: true });
+    note(!noOthers.ok && codeOf(noOthers) === 'STS-PKI-0223',
+         'Q7. and so is a rotation with nothing valid left to replace',
+         codeOf(noOthers) + ' ' + noOthers.why);
+    // CONCURRENT: one valid key, at the cap; a rotation and an issue at once.
+    config.setOverride('pki.personSigningKeyMax', String(cap + 1));
+    const oneValid = await act({ name: PEP, csr: await freshCsr() });
+    note(oneValid.ok && counted().length === cap + 1,
+         'Q8. with the cap raised by one a key is issued and the entry is ' +
+         'at the cap again', JSON.stringify({ ok: oneValid.ok,
+                                             counted: counted().length }));
+    const csrs = [await freshCsr(), await freshCsr()];
+    const both = await Promise.all([
+      act({ name: PEP, csr: csrs[0], revokePrevious: true }),
+      act({ name: PEP, csr: csrs[1] })
+    ]);
+    note(both[0].ok && !both[1].ok &&
+         ['STS-PKI-0223', 'STS-PKI-0317'].indexOf(codeOf(both[1])) >= 0,
+         'Q9. a rotation and an issue at once: the rotation succeeds and ' +
+         'the issue is refused (at the cap, or while the rotation holds the ' +
+         'lock)', JSON.stringify(both.map(function (one) {
+           return { ok: one.ok, code: codeOf(one), why: one.why };
+         })));
+    note(counted().length <= cap + 1,
+         'Q10. and the count never passes the cap', String(counted().length));
+    config.clearOverride('pki.personSigningKeyMax');
 
     // ---------------------------------------------------------------------
     // A. THE MANAGEMENT API'S CONVERSION.

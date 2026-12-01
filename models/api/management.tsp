@@ -8132,6 +8132,7 @@ namespace IyaSts.Api.Management {
     `jwk`?: `JwkValue`;
     `withdrawnAt`?: string;
     `withdrawnReason`?: string;
+    `replacedBy`?: string;
     `state`?: string;
     `revokedAt`?: NullOrStringOrNumeric;
     `reason`?: NullableString;
@@ -12802,7 +12803,7 @@ op `getGeolocation`(@js(#{`examples`:#["7d"]}) `parameters/0/schema`: "live" | "
   #{
     `operationId`:"uploadRiskDataset",
     `summary`:"Upload a risk dataset file, and import it",
-    `description`:"The request body is the dataset file as its provider publishes it — gzip, a zip holding exactly one file, or plain text, told apart by its first bytes and expanded as it is read, never onto disk — sent as `application/octet-stream`, `application/gzip` or `application/zip`. The fields are query parameters, as `POST /admin-api/risk/import` takes them in its body; `sha256` is of the file as sent. Refused before a byte is read when the declared length is over risk.uploadMaxBytes (413) or the upload directory's free space cannot hold it (507), and stopped where the body passes the cap. **Answers 202 as soon as the file is stored** and the version is recorded `loading`; `GET /admin-api/risk` then shows it `active`, or `refused` with its reason (a decompression bomb past risk.expandedMaxBytes or risk.expansionMaxRatio, a zip of more than one file, a SHA-256 that does not match, no row, a shrink). A refusal found before the version is recorded — the dataset, format, realm or provider, terms not accepted — is the answer (400), as is a version already recorded (200, `duplicate: true`), unless its record is `deleted`: a removed version is loaded again (#1155). Send a `Content-Length`: without one the whole of risk.uploadMaxBytes must be free.\n\n**Mirrors** `POST /admin/risk/upload` on the admin console.",
+    `description`:"The request body is the dataset file as its provider publishes it — gzip, a zip holding exactly one file, or plain text, told apart by its first bytes and expanded as it is read, never onto disk — sent as `application/octet-stream`, `application/gzip` or `application/zip`. The fields are query parameters, as `POST /admin-api/risk/import` takes them in its body; `sha256` is of the file as sent. Refused before a byte is read when the declared length is over risk.uploadMaxBytes (413) or the upload directory's free space cannot hold it (507), and stopped where the body passes the cap. **Answers 202 as soon as the file is stored** and the version is recorded `loading`; `GET /admin-api/risk` then shows it `active`, or `refused` with its reason (a decompression bomb past risk.expandedMaxBytes or risk.expansionMaxRatio, a zip of more than one file, a SHA-256 that does not match, no row, a shrink). A refusal found before the version is recorded — the dataset, format, realm or provider, terms not accepted — is the answer (400), as is a version already recorded (200, `duplicate: true`), unless its record is `deleted`: a removed version is loaded again (#1155). Send a `Content-Length`: without one the whole of risk.uploadMaxBytes must be free. An upload past the caller's or the realm's uploads in progress — risk.uploadsInProgressPerPerson, risk.uploadBytesInProgressPerPerson, risk.uploadsInProgressPerRealm, risk.uploadBytesInProgressPerRealm, counted on every node together until each import ends — is refused 429 before its file is stored (#2321).\n\n**Mirrors** `POST /admin/risk/upload` on the admin console.",
     `tags`:#["Risk"],
     `responses`:#{
       `200`:#{
@@ -17889,7 +17890,8 @@ op `issueUserSigningCertificate`(@js(#{
     `confirm`?: string;
     `keyAlg`?: "rsa-2048" | "rsa-3072" | "ec-p256" | "ec-p384";
     @js(#{`maxLength`:40}) `label`?: string;
-    @js(#{`minimum`:1}) `days`?: integer
+    @js(#{`minimum`:1}) `days`?: integer;
+    @js(#{`minItems`:1,`maxItems`:16,`description`:"The serials of this holder's valid certificates of the same kind that this one replaces (#2373). Each is revoked as superseded in the same act, after the new one is issued and under the holder's issuance lock, and stops counting toward the cap at once; one that is not a valid certificate of the holder's refuses the issue before anything is made (STS-PKI-0320). A certificate revoked on its own counts until it expires."}) `replaces`?: (string)[]
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors39`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors39`,
@@ -17973,7 +17975,8 @@ op `issueUserTlsClientCertificate`(@js(#{
     `confirm`?: string;
     `keyAlg`?: "rsa-2048" | "rsa-3072" | "ec-p256" | "ec-p384";
     @js(#{`maxLength`:40}) `label`?: string;
-    @js(#{`minimum`:1}) `days`?: integer
+    @js(#{`minimum`:1}) `days`?: integer;
+    @js(#{`minItems`:1,`maxItems`:16,`description`:"The serials of this holder's valid certificates of the same kind that this one replaces (#2373). Each is revoked as superseded in the same act, after the new one is issued and under the holder's issuance lock, and stops counting toward the cap at once; one that is not a valid certificate of the holder's refuses the issue before anything is made (STS-PKI-0320). A certificate revoked on its own counts until it expires."}) `replaces`?: (string)[]
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors194`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors194`,

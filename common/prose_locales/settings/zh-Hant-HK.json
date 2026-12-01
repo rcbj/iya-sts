@@ -984,16 +984,16 @@
     "text": "每人可持有的 TLS 客戶端證書數"
   },
   "pki.personTlsClientCertificateMax|description": {
-    "en": "7fd3b5724d944994",
-    "text": "一個人可在用戶入口網站上自行簽發多少張仍有效的 TLS 客戶端證書——每個瀏覽器或裝置一張。已撤銷或已過期的證書不計入。超過此數時入口網站會拒絕（STS-PKI-0170），而不是撤銷某人可能仍在使用的舊證書。簽發也受 pki.personSelfService 與上方兩項自助速率限制的約束。"
+    "en": "7176310ac2ba891e",
+    "text": "一個人可透過用戶入口網站持有多少張未過期的 TLS 客戶端證書——每個瀏覽器或裝置一張。已撤銷的證書在過期前仍計入，因此撤銷一張並不能騰出位置給另一張；已持有更多的人可保留它們。超過此數時入口網站會拒絕（STS-PKI-0170）。簽發也受 pki.personSelfService 與上方兩項自助速率限制的約束。"
   },
   "pki.applicationTlsClientCertificateMax|label": {
     "en": "e59c9133f8c60a2e",
     "text": "每個應用程式可持有的 TLS 客戶端證書數"
   },
   "pki.applicationTlsClientCertificateMax|description": {
-    "en": "286a6641dd93e940",
-    "text": "管理員可從 /admin/applications 上應用程式的 Credentials 區段或 POST /admin-api/applications/issue-tls-client-certificate，為一個應用程式簽發多少張仍有效的 TLS 客戶端憑證——每個實例一張，或在輪替憑證期間兩張。已撤銷或已過期的憑證不計入。超過此數時簽發會被拒絕（STS-PKI-0180），而不是撤銷執行中的實例可能仍在出示的憑證。"
+    "en": "d60cf66d5bd72403",
+    "text": "管理員可從 /admin/applications 上應用程式的 Credentials 區段或 POST /admin-api/applications/issue-tls-client-certificate，為一個應用程式簽發多少張未過期的 TLS 客戶端證書——每個實例一張，或在輪替證書期間兩張。已撤銷的證書在過期前仍計入。超過此數時簽發會被拒絕（STS-PKI-0180）。"
   },
   "pki.pinnedSigners|description": {
     "en": "3597b2f94ddf83f3",

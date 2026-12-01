@@ -5134,8 +5134,9 @@ const CODES = [
       'with a name that is not a short label.',
     spec: 'the caller\'s refusal: /portal/signing-key HTTP 400 page' },
   { code: 'STS-PKI-0170',
-    summary: 'A person already holds pki.personTlsClientCertificateMax valid ' +
-      'TLS client certificates, so another was not issued.',
+    summary: 'A person already holds pki.personTlsClientCertificateMax ' +
+      'unexpired TLS client certificates, revoked ones included (#2373), ' +
+      'so another was not issued.',
     spec: 'the caller\'s refusal: /portal/signing-key HTTP 400 page' },
   { code: 'STS-PKI-0171',
     summary: 'A TLS client certificate revocation named a serial the signed-in ' +
@@ -5143,8 +5144,9 @@ const CODES = [
     spec: 'the caller\'s refusal: /portal/signing-key HTTP 400 page' },
   { code: 'STS-PKI-0180',
     summary: 'An application already holds ' +
-      'pki.applicationTlsClientCertificateMax valid TLS client certificates, ' +
-      'so another was not issued.',
+      'pki.applicationTlsClientCertificateMax unexpired TLS client ' +
+      'certificates, revoked ones included (#2373), so another was not ' +
+      'issued.',
     spec: 'the caller\'s refusal (errors on a console or /admin-api reply)' },
   { code: 'STS-PKI-0181',
     summary: 'A TLS client certificate revocation named a serial the ' +
@@ -5384,8 +5386,9 @@ const CODES = [
     spec: 'none (the KDC refuses PKINIT, STS-KRB-0197)' },
   { code: 'STS-PKI-0220',
     summary: 'A person or an application already holds ' +
-      'pki.messageSigningCertificateMax valid message-signing ' +
-      'certificates, so another was not issued (#521).',
+      'pki.messageSigningCertificateMax unexpired message-signing ' +
+      'certificates, revoked ones included (#2373), so another was not ' +
+      'issued (#521).',
     spec: 'the caller\'s refusal (errors on a console or /admin-api reply)' },
   { code: 'STS-PKI-0221',
     summary: 'A message-signing certificate revocation named a serial the ' +
@@ -5397,9 +5400,12 @@ const CODES = [
       'key operations fall back to PKI.js\'s default engine (#1280).',
     spec: 'none (logged at load)' },
   { code: 'STS-PKI-0223',
-    summary: 'A person already holds pki.personSigningKeyMax valid RFC 7523 ' +
-      '(or RFC 7522) signing key pairs, so another was not issued or ' +
-      'uploaded (#1290).',
+    summary: 'A person already holds pki.personSigningKeyMax unexpired RFC ' +
+      '7523 (or RFC 7522) signing key pairs, revoked ones included ' +
+      '(#2373), so another was not issued or uploaded (#1290). A key pair ' +
+      'replaced in the act that issued its successor (a remote PEP\'s ' +
+      'revokePrevious) does not count; one revoked by itself does until it ' +
+      'expires.',
     spec: 'the caller\'s refusal: /account-api/signing-key HTTP 400, a ' +
       'console refusal banner, /admin-api HTTP 400 with {ok:false, errors}' },
   { code: 'STS-PKI-0224',
@@ -5960,6 +5966,59 @@ const CODES = [
       'HSM, or its algorithm is one the HSM cannot hold.',
     spec: 'the caller\'s refusal: /admin-api HTTP 400 with {ok:false, ' +
       'errors}' },
+  { code: 'STS-PKI-0317',
+    summary: 'A TLS client or message-signing certificate, an RFC 7523 ' +
+      'or RFC 7522 signing key pair, or an SSH user certificate, was ' +
+      'refused because another is being issued to the same holder at this ' +
+      'moment, on this node or another (#2373): one issuance per holder at ' +
+      'a time (common/holder_lock.js), so the cap is counted once per ' +
+      'certificate. Try again when it is done.',
+    spec: 'HTTP 429 on /account-api; the refusal on a console or ' +
+      '/admin-api reply' },
+  { code: 'STS-PKI-0318',
+    summary: 'A TLS client or message-signing certificate, an RFC 7523 ' +
+      'or RFC 7522 signing key pair, or an SSH user certificate, was ' +
+      'refused because the store every node shares could not be asked for ' +
+      'the holder\'s issuance lock (#2373); a cap this service cannot ' +
+      'count is not one it may pass.',
+    spec: 'HTTP 503 on /account-api; the refusal on a console or ' +
+      '/admin-api reply' },
+  { code: 'STS-PKI-0319',
+    summary: 'An issuance of a capped credential outlasted its holder\'s ' +
+      'issuance lock (common/holder_lock.js; five minutes, the last one ' +
+      'kept in hand) before its write, so it was not kept and what it made ' +
+      'was revoked (#2373): a second issuance that took the lapsed lock ' +
+      'could otherwise be counted beside it. Try again.',
+    spec: 'the caller\'s refusal: HTTP 503 on /account-api, a console ' +
+      'refusal banner, /admin-api HTTP 400 with {ok:false, errors}' },
+  { code: 'STS-PKI-0320',
+    summary: 'A TLS client or message-signing certificate was asked to ' +
+      'replace a serial that is not a valid certificate of the same holder ' +
+      'and purpose (`replaces`, #2373). The replaced certificates are named, ' +
+      'never inferred, so nothing was issued.',
+    spec: 'the caller\'s refusal: /account-api/signing-key HTTP 400, a ' +
+      'console refusal banner, /admin-api HTTP 400 with {ok:false, errors}' },
+  { code: 'STS-PKI-0321',
+    summary: 'An RFC 7523 or RFC 7522 key pair replaced in the act that ' +
+      'issued its successor is revoked on the person\'s entry, and putting ' +
+      'its certificate on its authority\'s CRL failed (#2373). Every door ' +
+      'here refuses it already; it is listed by the pki.replaced-key-' +
+      'listing job within minutes, at the next issuance or revocation for ' +
+      'that person, or by revoking it on /admin/pki.',
+    spec: 'recorded only: an error log line; the issuance succeeded' },
+  { code: 'STS-PKI-0322',
+    summary: 'A certificate was issued to a holder and never written onto ' +
+      'their entry or count — the write refused, the issuance stopped by a ' +
+      'crash — so it was revoked rather than left valid with nobody holding ' +
+      'it (#2373). A crash\'s certificates are revoked by the holder\'s ' +
+      'next issuance.',
+    spec: 'recorded only: a warning log line' },
+  { code: 'STS-PKI-0323',
+    summary: 'The writes of an issuance did not commit, and the holder\'s ' +
+      'issuance lock was given back anyway (#2373): holding it for its ' +
+      'lifetime blocked the holder for a write that did not happen. The ' +
+      'next issuance counts what the store holds.',
+    spec: 'recorded only: a warning log line' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },
@@ -6148,6 +6207,13 @@ const CODES = [
       're-enroll, names a person as a service account (urn:sts:sa:<name>, ' +
       '#1827), and in this realm that entry is not one.',
     spec: 'ACME rejectedIdentifier, EST HTTP 403, SCEP badRequest' },
+  { code: 'STS-ENROLL-0098',
+    summary: 'An ACME External Account Binding key was not made because ' +
+      'the entry already keeps 50 EAB keys, bound and unused together ' +
+      '(ASVS 5.0.0 5.2.4, #2373). A bound key is kept for the account it ' +
+      'describes, so binding each and making another grew the entry ' +
+      'without bound. Delete one first.',
+    spec: 'HTTP 429 on the portal, the console or /admin-api' },
   { code: 'STS-ACME-0001',
     summary: 'ACME is turned off in this realm (acme.enabled is false).',
     spec: 'HTTP 503, ACME serverInternal problem' },
@@ -12837,6 +12903,12 @@ const CODES = [
       'subjects keep their tokens until they expire. The job goes on with ' +
       'the next chunk, and the change\'s audit row carries this code.',
     spec: 'none (recorded only)' },
+  { code: 'STS-OAUTH-1027',
+    summary: 'A refresh was refused because every scope its grant carried ' +
+      'is a delegated permission the client no longer holds (#2372 ' +
+      'follow-up): narrowed, nothing would be left, and an empty scope ' +
+      'would read as everything asked for.',
+    spec: 'invalid_scope (RFC 6749 section 5.2), HTTP 400' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +
@@ -21552,6 +21624,20 @@ const CODES = [
       'credential reaches /admin-api meanwhile.',
     spec: 'the issuance is refused as a failed authentication; recorded ' +
       'on the audit row' },
+  { code: 'STS-RISK-0059',
+    summary: 'A risk dataset upload was refused on the upload quota (ASVS ' +
+      '5.0.0 5.2.4, #2321): the administrator\'s, or the realm\'s, uploads ' +
+      'in progress already reach risk.uploadsInProgressPerPerson / ' +
+      'PerRealm, or this one would take their bytes past ' +
+      'risk.uploadBytesInProgressPerPerson / PerRealm. Counted on every ' +
+      'node together; an upload stops counting when its import ends. ' +
+      'Nothing of it is stored.',
+    spec: 'HTTP 429; nothing stored' },
+  { code: 'STS-RISK-0060',
+    summary: 'A risk dataset upload was refused because the store every ' +
+      'node shares could not count it against the upload quota (#2321). ' +
+      'A quota that cannot be proven is not granted; nothing is stored.',
+    spec: 'HTTP 503; nothing stored' },
   // ===== MAIL ==============================================================
   { code: 'STS-MAIL-0001',
     summary: 'A message was not queued because no mail transport is ' +
@@ -24631,7 +24717,19 @@ const CODES = [
       'rather than issuing or refusing; nothing was answered as issued ' +
       '(#2071).',
     spec: 'HTTP 500' },
+  { code: 'STS-SSHCA-0012',
+    summary: 'An SSH user certificate was refused because its owner ' +
+      'already holds pki.personSshCertificateMax unexpired SSH user ' +
+      'certificates, revoked ones included (ASVS 5.0.0 5.2.4, #2321). A ' +
+      'certificate stops counting when it expires.',
+    spec: 'HTTP 429 on /account-api and /admin-api' },
   // ===== OPENPGP ===========================================================
+  { code: 'STS-SSHCA-0013',
+    summary: 'An SSH user certificate was asked for with no subject to ' +
+      'issue it to, so the per-person cap could not be counted and nothing ' +
+      'was issued (#2373).',
+    spec: 'the caller\'s refusal: HTTP 400 on /account-api, /admin-api ' +
+      'HTTP 400 with {ok:false, errors}' },
   { code: 'STS-OPENPGP-0001',
     summary: 'An OpenPGP public key offered for registration did not ' +
       'read: it was empty, larger than the 64 KiB this service ' +
@@ -26179,7 +26277,8 @@ const CODES = [
     summary: 'issue-pep-credential certified and registered the new key, ' +
       'and revokePrevious could not revoke one of the entry\'s other RFC ' +
       '7523 keys; the new key works, and the old one still does too ' +
-      '(#1827, phase 3).',
+      '(#1827, phase 3), and still counts toward pki.personSigningKeyMax ' +
+      '(#2373).',
     spec: 'Console refusal banner; /admin-api HTTP 400 with {ok:false, ' +
       'errors}' },
   { code: 'STS-XACML-0303',
@@ -32778,6 +32877,16 @@ const CODES = [
       'report.burstActsPerSubject such acts in a report.burstWindowS ' +
       'window, refused for the seconds left of it.',
     spec: 'too_many_requests (HTTP 429) with Retry-After' },
+  { code: 'STS-REPORT-0063',
+    summary: 'A report job was refused, or failed, on its owner\'s quota ' +
+      '(ASVS 5.0.0 5.2.4, #2321): the finished results they hold, with ' +
+      'their jobs queued and running, already reach ' +
+      'report.artifactsPerPerson, or the bytes those results hold reach ' +
+      'report.artifactBytesPerPerson — or, before a result is stored, ' +
+      'that result would pass it. A result is released when it expires ' +
+      '(report.artifactRetentionS).',
+    spec: 'quota_exceeded (HTTP 429) at the submission; the job fails with ' +
+      'quota_exceeded otherwise' },
   { code: 'STS-AUDIT-0001',
     summary: 'An audit export destination was refused because its ' +
       'configuration is not usable: an unknown action or type, a missing ' +

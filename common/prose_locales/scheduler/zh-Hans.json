@@ -527,6 +527,14 @@
     "en": "e5cc243756f71f7e",
     "text": "对领域中每一份固定证书和签名者信任库的每一个条目执行偏执 PKI 模式的检查，保存 /admin/pki/trust 所绘制的结果，并记录和邮件通知发生的变化。"
   },
+  "sched.jobs.pki.replaced-key-listing.title": {
+    "en": "50eee89588ef4db6",
+    "text": "已替换密钥对的 CRL 列入"
+  },
+  "sched.jobs.pki.replaced-key-listing.describe": {
+    "en": "9f554107fb7b0ba2",
+    "text": "将轮换所替换、当时列入失败的签名密钥对列入其颁发机构的 CRL，使读取 CRL 或询问 OCSP 响应器的依赖方无需此人再次操作即可得知它们已被吊销。"
+  },
   "sched.jobs.post-login.activity-mail.title": {
     "en": "ae44cc986739ab6b",
     "text": "登录后活动邮件"

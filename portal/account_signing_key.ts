@@ -308,7 +308,10 @@ class AccountSigningKey {
         return { id: profile.id, rfc: profile.rfc,
                  grantType: profile.grantType,
                  held: mine,
-                 atCap: max > 0 && mine.valid >= max };
+                 // Every unexpired key pair counts, revoked ones too,
+                 // but one a rotation replaced (#2373).
+                 atCap: max > 0 && !!held &&
+                        personAssertions.atCap(username, profile.id) };
       }),
       tls: this.tlsView(username, base),
       fresh: fresh || null
@@ -407,11 +410,14 @@ class AccountSigningKey {
         username: username,
         label: String(body.label || '').trim(),
         keyAlg: body.key_alg,
-        email: this.mailOf(username)
+        email: this.mailOf(username),
+        replaces: Array.isArray(body.replaces) ? body.replaces : undefined
       });
       if (!made.ok) {
         log.debug("Leaving AccountSigningKey.act(). Not issued.");
-        return refuse(400, codeOf(made, 'STS-PORTAL-0041'),
+        // 429 or 503 where the holder's issuance lock said so (#2373).
+        return refuse(Number(made.status) || 400,
+          codeOf(made, 'STS-PORTAL-0041'),
           (made.errors || ['A TLS client certificate could not be ' +
                            'issued.'])[0]);
       }
@@ -498,101 +504,128 @@ class AccountSigningKey {
         log.debug("Leaving AccountSigningKey.act(). Label refused.");
         return refuse(400, 'STS-PKI-0225', labelSaid);
       }
-      if (personAssertions.atCap(username, profile.id)) {
-        log.debug("Leaving AccountSigningKey.act(). At the cap.");
-        return refuse(400, 'STS-PKI-0223', 'You already hold ' +
-          personAssertions.maxPerPerson() + ' ' + profile.rfc + ' signing ' +
-          'key pairs that are still valid, which is the most this service ' +
-          'issues to one person. Revoke one you no longer use and generate ' +
-          'again.');
+      // ONE ISSUANCE PER HOLDER AT A TIME, ON EVERY NODE (#2373): the
+      // count below and the write that follows it are not raced by another
+      // door — another tab, `/admin/pki`, a remote PEP's rotation.
+      const lock: Json = await personAssertions.holderLock(username,
+                                                           profile.id);
+      if (!lock.ok) {
+        log.debug("Leaving AccountSigningKey.act(). The lock was not taken.");
+        return refuse(Number(lock.refusal.status) || 429,
+                      String(lock.refusal.errorCode || 'STS-PKI-0317'),
+                      String((lock.refusal.errors || [])[0] || ''));
       }
-      // RATE LIMITED, two settings since 2026-09-12 whose defaults are the
-      // five it was: per identity, and per address so that everybody behind
-      // one NAT does not share five key generations a window between them.
-      const allowed = await limited();
-      if (!allowed.ok) {
-        log.debug("Leaving AccountSigningKey.act(). Rate limited.");
-        return refuse(429, codeOf(allowed, 'STS-PORTAL-0020'),
-                      allowed.detail);
+      try {
+        if (personAssertions.atCap(username, profile.id)) {
+          log.debug("Leaving AccountSigningKey.act(). At the cap.");
+          return refuse(400, 'STS-PKI-0223', 'You already hold ' +
+            personAssertions.maxPerPerson() + ' ' + profile.rfc + ' signing ' +
+            'key pairs that have not expired, revoked ones included, ' +
+            'which is ' +
+            'the most this service issues to one person. A revoked key pair ' +
+            'stops counting when it expires.');
+        }
+        // RATE LIMITED, two settings since 2026-09-12 whose defaults are the
+        // five it was: per identity, and per address so that everybody behind
+        // one NAT does not share five key generations a window between them.
+        const allowed = await limited();
+        if (!allowed.ok) {
+          log.debug("Leaving AccountSigningKey.act(). Rate limited.");
+          return refuse(429, codeOf(allowed, 'STS-PORTAL-0020'),
+                        allowed.detail);
+        }
+        // A MARKER FOR CRASH RECOVERY (#2373's review): a key pair issued
+        // and never written is revoked, by this door on a refusal and by
+        // the next issuance after a crash.
+        personAssertions.issuanceBegun(username, profile.id);
+        const issued: Json = await pki.issueSigningKeyPair(undefined, {
+          identifier: username,
+          purpose: profile.id,
+          // WHAT PUTS `urn:sts:person:<name>` IN THE CERTIFICATE (a service
+          // account's `urn:sts:sa:<name>`, #1827, `pki.js` decides), and the
+          // whole reason this page may exist: it holds the key to asserting
+          // about its own holder even when it is presented on its `x5c`
+          // alone.
+          subjectKind: 'person',
+          commonName: username,
+          days: config.value('pki.leafLifetimeDays')
+        });
+        if (!issued.ok) {
+          personAssertions.issuanceEnded(username, profile.id);
+          log.debug("Leaving AccountSigningKey.act(). The issue failed.");
+          return refuse(400, codeOf(issued, 'STS-PORTAL-0029'),
+            (issued.errors || ['A key pair could not be issued.'])[0]);
+        }
+        const record = issued.issued;
+        const written: Json = personAssertions.write(username, record,
+          { purpose: profile.id, label: label, initiatingEntity: 'user',
+            via: 'portal', lock: lock });
+        if (!written.ok) {
+          personAssertions.revokeOrphan('', record, username,
+            String((written.errors || [])[0] || 'the write was refused'));
+          personAssertions.issuanceEnded(username, profile.id);
+          // THE KEY PAIR IS GONE AND THE PAGE SAYS SO. `common/pki.js` hands
+          // one over ONCE and keeps no copy, so a failed write is not a state
+          // to retry from.
+          log.error(ctx.errorCodes.tag('STS-PORTAL-0030') +
+                    'portal: a signing key pair was issued to ' + username +
+                    ' and could not be written: ' +
+                    (written.errors || []).join(' '));
+          log.debug("Leaving AccountSigningKey.act(). Not written.");
+          return refuse(500, codeOf(written, 'STS-PORTAL-0030'),
+            (written.errors || ['It could not be written to your entry.'])[0]);
+        }
+        personAssertions.issuanceEnded(username, profile.id);
+        audit.record({
+          category: 'authentication', action: 'portal.signing-key.issued',
+          actor: username, outcome: 'success',
+          summary: username + ' issued themselves an ' + profile.rfc +
+                   ' signing key pair',
+          detail: { purpose: profile.id, kid: record.kid, label: label,
+                    thumbprint: record.certificateThumbprint,
+                    notAfter: record.notAfter, keyAlg: record.keyAlg,
+                    address: websecurity.addressOf(req) }
+        });
+        log.info('portal: ' + username + ' issued themselves an ' +
+                 profile.rfc + ' signing key pair, ' +
+                 (profile.id === 'saml'
+                   ? 'thumbprint=' + record.certificateThumbprint
+                   : 'kid=' + record.kid) +
+                 ', valid until ' + record.notAfter + '. The private half ' +
+                 'was ' +
+                 'offered to them once and is not readable again.');
+        log.debug("Leaving AccountSigningKey.act(). Issued and showing.");
+        // The files are named for the person, the profile and the label, as a
+        // TLS client certificate's are for the person and the device — two
+        // key pairs of one profile are two pairs of files a person can tell
+        // apart in a downloads folder.
+        const stem = (String(username + (label ? '-' + label : ''))
+          .replace(/[^A-Za-z0-9._-]+/g, '-')
+          .replace(/^-+|-+$/g, '') || 'person') + '-' + profile.id + '-signing';
+        const chain = [record.certificatePem].concat(record.chainPem || [])
+          .map(function (one: Json): string {
+            return String(one).trim() + '\n';
+          }).join('');
+        return ctx.json(res, 200, { ok: true, view: this.view(caller, base, {
+          purpose: profile.id,
+          // WHICH ROW OF THE LIST IS THE NEW ONE (#1290): the page draws the
+          // two downloads in that key pair's own row.
+          handle: profile.id === 'saml' ? record.certificateThumbprint || ''
+                                        : record.kid || '',
+          label: label,
+          files: {
+            key: AccountSigningKey.pemFile(stem + '-key.pem',
+                                           record.privateKeyPem),
+            chain: AccountSigningKey.pemFile(stem + '-chain.pem', chain)
+          },
+          kid: record.kid || '',
+          thumbprint: record.certificateThumbprint || '',
+          jwsAlg: record.jwsAlg || '',
+          issuer: username
+        }) });
+      } finally {
+        await personAssertions.releaseHolderLock(lock);
       }
-      const issued: Json = await pki.issueSigningKeyPair(undefined, {
-        identifier: username,
-        purpose: profile.id,
-        // WHAT PUTS `urn:sts:person:<name>` IN THE CERTIFICATE (a service
-        // account's `urn:sts:sa:<name>`, #1827, `pki.js` decides), and the whole
-        // reason this page may exist: it holds the key to asserting about its
-        // own holder even when it is presented on its `x5c` alone.
-        subjectKind: 'person',
-        commonName: username,
-        days: config.value('pki.leafLifetimeDays')
-      });
-      if (!issued.ok) {
-        log.debug("Leaving AccountSigningKey.act(). The issue failed.");
-        return refuse(400, codeOf(issued, 'STS-PORTAL-0029'),
-          (issued.errors || ['A key pair could not be issued.'])[0]);
-      }
-      const record = issued.issued;
-      const written: Json = personAssertions.write(username, record,
-        { purpose: profile.id, label: label, initiatingEntity: 'user',
-          via: 'portal' });
-      if (!written.ok) {
-        // THE KEY PAIR IS GONE AND THE PAGE SAYS SO. `common/pki.js` hands
-        // one over ONCE and keeps no copy, so a failed write is not a state
-        // to retry from.
-        log.error(ctx.errorCodes.tag('STS-PORTAL-0030') +
-                  'portal: a signing key pair was issued to ' + username +
-                  ' and could not be written: ' +
-                  (written.errors || []).join(' '));
-        log.debug("Leaving AccountSigningKey.act(). Not written.");
-        return refuse(500, codeOf(written, 'STS-PORTAL-0030'),
-          (written.errors || ['It could not be written to your entry.'])[0]);
-      }
-      audit.record({
-        category: 'authentication', action: 'portal.signing-key.issued',
-        actor: username, outcome: 'success',
-        summary: username + ' issued themselves an ' + profile.rfc +
-                 ' signing key pair',
-        detail: { purpose: profile.id, kid: record.kid, label: label,
-                  thumbprint: record.certificateThumbprint,
-                  notAfter: record.notAfter, keyAlg: record.keyAlg,
-                  address: websecurity.addressOf(req) }
-      });
-      log.info('portal: ' + username + ' issued themselves an ' +
-               profile.rfc + ' signing key pair, ' +
-               (profile.id === 'saml'
-                 ? 'thumbprint=' + record.certificateThumbprint
-                 : 'kid=' + record.kid) +
-               ', valid until ' + record.notAfter + '. The private half was ' +
-               'offered to them once and is not readable again.');
-      log.debug("Leaving AccountSigningKey.act(). Issued and showing.");
-      // The files are named for the person, the profile and the label, as a
-      // TLS client certificate's are for the person and the device — two
-      // key pairs of one profile are two pairs of files a person can tell
-      // apart in a downloads folder.
-      const stem = (String(username + (label ? '-' + label : ''))
-        .replace(/[^A-Za-z0-9._-]+/g, '-')
-        .replace(/^-+|-+$/g, '') || 'person') + '-' + profile.id + '-signing';
-      const chain = [record.certificatePem].concat(record.chainPem || [])
-        .map(function (one: Json): string {
-          return String(one).trim() + '\n';
-        }).join('');
-      return ctx.json(res, 200, { ok: true, view: this.view(caller, base, {
-        purpose: profile.id,
-        // WHICH ROW OF THE LIST IS THE NEW ONE (#1290): the page draws the
-        // two downloads in that key pair's own row.
-        handle: profile.id === 'saml' ? record.certificateThumbprint || ''
-                                      : record.kid || '',
-        label: label,
-        files: {
-          key: AccountSigningKey.pemFile(stem + '-key.pem',
-                                         record.privateKeyPem),
-          chain: AccountSigningKey.pemFile(stem + '-chain.pem', chain)
-        },
-        kid: record.kid || '',
-        thumbprint: record.certificateThumbprint || '',
-        jwsAlg: record.jwsAlg || '',
-        issuer: username
-      }) });
     }
 
     // An `action` the schema allowed and this door does not know is not
