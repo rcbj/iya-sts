@@ -932,6 +932,35 @@ mod tests {
             .port()
     }
 
+    /// A port held by a listener of the test's own, chosen BELOW the
+    /// kernel's ephemeral range (#2396). A test that frees a port and
+    /// binds it again leaves it free for a moment, and while the suite
+    /// runs in parallel every `free_port()` and every bind of `:0`
+    /// elsewhere draws from the ephemeral range, so the kernel could hand
+    /// that same port to another test in the gap: the rebind then failed
+    /// with address-in-use, about one run in eight. Nothing in the crate
+    /// binds a port outside that range unless it was given one, so a port
+    /// below it stays this test's own across the gap.
+    fn unshared_port() -> std::net::TcpListener {
+        let low =
+            std::fs::read_to_string("/proc/sys/net/ipv4/ip_local_port_range")
+                .ok()
+                .and_then(|range| {
+                    range.split_whitespace().next().and_then(|n| n.parse().ok())
+                })
+                .unwrap_or(32768u16);
+        // 10000 candidates under the range, starting at a place that
+        // differs per process so two suites on one host rarely meet.
+        let span = 10000u16.min(low.saturating_sub(1024));
+        let start = std::process::id() as u16 % span;
+        (0..span)
+            .map(|i| low - span + (start + i) % span)
+            .find_map(|port| {
+                std::net::TcpListener::bind(("127.0.0.1", port)).ok()
+            })
+            .expect("a free port below the ephemeral range")
+    }
+
     fn def(id: &str, https: bool, proxy: bool, port: u16) -> Def {
         Def {
             id: id.into(),
@@ -1174,7 +1203,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_refused_bind_is_reported_and_tried_again() {
         let listeners = set(refusing(), false);
-        let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let held = unshared_port();
         let port = held.local_addr().unwrap().port();
         listeners
             .reconcile(vec![def("busy", false, false, port)])
