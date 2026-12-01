@@ -2820,16 +2820,22 @@ rewrite). `applications.clientDisplayOf()` reads them back for a client_id
 and checks again; `Authn.clientDisplay()` puts the answer in the sign-in
 screen's, the steps', the emailed factor's and the consent screen's views as
 `clientDisplay`, and `authn/web_client_display.ts` draws it in the sign-in
-surface's frame. A language-tagged member (`logo_uri#ja`) is kept in the
-registration as sent and drawn nowhere. `client_uri` was already kept, as
+surface's frame. A language-tagged member (`client_name#fr`,
+`logo_uri#fr`, `policy_uri#fr`, `tos_uri#fr`, Registration section 2.1) is
+stored as `oauthLocalizedClientMetadata` and drawn by the browser from the
+view's `names`, `logos`, `policies` and `terms` lists (#1329). An RFC 7592
+update replaces that set the way it replaces the three untagged URIs.
+`client_uri` was already kept, as
 `appHomePageUrl`, and is not drawn on these screens.
 
 **THE BROWSER LOADS THE LOGO; THIS SERVICE NEVER DIALS IT**, so it is not a
 row in the root's index of dialled URLs. What it costs is one CSP source:
 each shell (`Authn.signInShell()`, `ConsentScreen.shell()`) is drawn per
 request for one pending sign-in or consent, and so for one client, which is
-what lets `ShellDocument`'s `images` add EXACTLY that logo's https origin
-to that page's `img-src` beside `'self' data:` — through
+what lets `ShellDocument`'s `images` name every https origin of the
+untagged logo and of every language-tagged one in that page's `img-src`
+beside `'self' data:` — the document is not reloaded when the language
+changes, so every origin is named when the shell is drawn — through
 `app.contentSecurityPolicy()`, so `frame-ancestors` and `base-uri` stay —
 rather than `img-src https:` on every sign-in page. `images` drops anything
 that is not an https origin, so the door cannot widen past what it is
@@ -2911,8 +2917,10 @@ not offered: no `state`, no `nonce`.
 
 **DONE SINCE #1300**: `logo_uri`, `policy_uri` and `tos_uri` are drawn on
 the sign-in and consent screens (*What the screens show about a client*,
-above); a language-tagged one is not. `tests/oidc_registration.js` holds the
-rest.
+above); a language-tagged one is drawn the same way, from those lists
+(#1329). `tests/oidc_registration.js` holds the rest, and
+`tests/localized_descriptions.js` with
+`tests/protocol/sts_localized_metadata.js` the tagged members.
 
 ## DISCOVERY ON THE REALM MODEL, AND WEBFINGER (#119, 2026-09-22)
 

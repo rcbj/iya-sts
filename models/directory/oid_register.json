@@ -279,6 +279,8 @@
   "oauthJwks": 271,
   "oauthJwksUri": 272,
   "oauthLogoUri": 273,
+  "oauthLocalizedClientMetadata": 1330,
+  "oauthLocalizedDescription": 1329,
   "oauthMaxAuthAgeS": 748,
   "oauthNativeSso": 274,
   "oauthNativeSsoGroup": 275,

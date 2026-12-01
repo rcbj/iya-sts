@@ -13151,7 +13151,8 @@ class OAuth2Server {
           scopes: decision.outstanding,
           resources: [].concat(q.resource || []).map(String),
           authorizationDetails: detailsOutstanding
-            ? richAuthorization.describe(consentDetails.details) : [],
+            ? richAuthorization.describe(consentDetails.details,
+                { clientId: String(q.client_id || '') }) : [],
           detailsDigest: detailsOutstanding ? detailsDigest : '',
           // The digest a public client's Allow is recorded under, for the
           // next pass to spend; '' for every other client.

@@ -1710,6 +1710,11 @@ withdrawal does; four things are this page's:
 * **No script, real forms**, paged by application (twenty per page). The
   console's and the API's counterpart of *Withdraw everything for this
   application* is `revoke-application-consent` (rule 7).
+* **A scope's description rides on the view (#1329).** `groupsOf()` attaches
+  `descriptions`, the `{ tag, text }` rows the consent screen carries, so
+  the browser can show a sentence beside the scope without loading the
+  consent catalogs. The server copied the six built-in OpenID Connect
+  sentences onto the row.
 
 ## `/portal/gnap`: THE ACCESS YOU GAVE THROUGH GNAP (2026-10-03, #432 phase 7)
 
