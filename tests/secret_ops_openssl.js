@@ -41,6 +41,11 @@
 //   G. THE INVENTORY'S `IN_JAVASCRIPT` TABLE: every row public-data-only or
 //      naming why a secret stays (BBS the decided one), every place it
 //      names a function in the source, and the generated page carrying it.
+//   H. OPENPGP MAIL TO A CLASSICAL X448 KEY (rcbj, 2026-11-30): a v4 and a
+//      v6 key, each with and without SEIPD v2 advertised; openpgp.js
+//      decrypts every message, and its PKESK and data packet are the ones
+//      openpgp.js writes for the key but for the random octets; the wrap
+//      against noble's X448 and RFC 9580's HKDF; X25519 left as it was.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -329,17 +334,31 @@ function source(t) {
             .replace(/ephemeralShare/g, '')),
           'F3. openpgp_pqc.js: the encryption\'s X25519/X448 is OpenSSL\'s');
   const nat = read('common/pq_native.js');
-  const uses = (nat.match(/nobleDsa\.|nobleKem\.|found\.impl\./g) || [])
-    .length;
-  // The definition and the two `expandSecretKey` members' returns are the
-  // only places it is applied to arguments: no keygen, sign or decapsulate
-  // calls it.
-  const calls = (nat.match(/expandSecretKey\(\w+, \w+\)/g) || []).length;
-  t.check(uses === 7 && calls === 3 &&
-          /found\.impl\.keygen/.test(bodyOf(nat, 'expandSecretKey')),
-          'F4. pq_native.js: noble is reached only inside ' +
-          'expandSecretKey(), which nothing on the path calls (' + uses +
-          ' references, ' + calls + ' calls)');
+  // Robust to the file growing: take out the one table of noble's sets and
+  // expandSecretKey()'s body, and nothing else may name the library. Then
+  // every member a path runs (keygen, sign, verify, encapsulate,
+  // decapsulate, their async twins and publicFromSeed) must not call
+  // expandSecretKey(): only its own two `expandSecretKey` members do.
+  const tableAt = nat.indexOf('const NOBLE = {');
+  const tableEnd = nat.indexOf('\n};', tableAt);
+  const expand = bodyOf(nat, 'expandSecretKey');
+  const rest = nat.slice(0, tableAt) + nat.slice(tableEnd)
+    .replace(expand, '');
+  const named = rest.replace(/\/\/[^\n]*/g, '')
+    .match(/nobleDsa\.|nobleKem\.|NOBLE\[|\.impl\./g) || [];
+  const members = rest.match(
+    /\n    (keygen|keygenAsync|publicFromSeed|sign|signAsync|verify|verifyAsync|encapsulate|decapsulate): function[\s\S]*?\n    \}/g) || [];
+  const calling = members.filter(function (m) {
+    return /expandSecretKey|noble/i.test(m.replace(/\/\/[^\n]*/g, ''));
+  });
+  t.check(tableAt > 0 && /found\.impl\.keygen/.test(expand) &&
+          named.length === 0 && members.length >= 10 &&
+          calling.length === 0,
+          'F4. pq_native.js: noble is named only by its table and ' +
+          'expandSecretKey(), and no keygen, sign, verify, encapsulate or ' +
+          'decapsulate member calls either (' + members.length +
+          ' members read)', JSON.stringify({ named: named,
+            calling: calling.map(function (m) { return m.slice(0, 40); }) }));
   log.debug('Leaving source().');
 }
 
@@ -391,7 +410,113 @@ function inventory(t) {
   log.debug('Leaving inventory().');
 }
 
-function run(t) {
+// The fields of a message's PKESK that its layout is, never its random
+// ephemeral key or wrapped session key: what ours and openpgp.js's must
+// share.
+function pkeskShape(pkesk) {
+  log.debug('Entering pkeskShape().');
+  const enc = pkesk.encrypted || {};
+  const out = {
+    version: pkesk.version,
+    algorithm: pkesk.publicKeyAlgorithm,
+    keyId: pkesk.publicKeyID ? pkesk.publicKeyID.toHex() : null,
+    keyVersion: pkesk.publicKeyVersion,
+    fingerprint: pkesk.publicKeyFingerprint
+      ? Buffer.from(pkesk.publicKeyFingerprint).toString('hex') : null,
+    ephemeral: enc.ephemeralPublicKey ? enc.ephemeralPublicKey.length : 0,
+    wrapped: enc.C && enc.C.wrappedKey ? enc.C.wrappedKey.length : 0,
+    clearAlgorithm: enc.C ? enc.C.algorithm : null
+  };
+  log.debug('Leaving pkeskShape().');
+  return out;
+}
+
+async function classicalX448(t) {
+  log.debug('Entering classicalX448().');
+  t.log.info('=== H. OpenPGP mail to a classical X448 key ===');
+  const openpgp = require('openpgp');
+  const engine = require('../common/crypto_impl/openpgp_engine');
+  // A v4 key and a v6 key, each with and without SEIPD v2 advertised:
+  // the four PKESK / data packet pairings openpgp.js writes.
+  const cases = [
+    { v6Keys: false, aeadProtect: false },
+    { v6Keys: false, aeadProtect: true },
+    { v6Keys: true, aeadProtect: false },
+    { v6Keys: true, aeadProtect: true }
+  ];
+  for (let i = 0; i < cases.length; i++) {
+    const c = cases[i];
+    const made = await openpgp.generateKey({
+      type: 'curve448', userIDs: [{ email: 'x448-' + i + '@example.test' }],
+      format: 'object', config: c });
+    const read = await engine.readPublicKey(made.publicKey.armor());
+    const label = 'v' + (c.v6Keys ? 6 : 4) + ' key, SEIPD v' +
+      (c.aeadProtect ? 2 : 1);
+    const plain = nodeCrypto.randomBytes(300);
+    const ours = await engine.encryptTo(plain, read.key, new Date());
+    // Read twice: decrypting a message drops what its PKESK carried.
+    const msg = await openpgp.readMessage({ armoredMessage: ours });
+    const opened = await openpgp.decrypt({
+      message: await openpgp.readMessage({ armoredMessage: ours }),
+      format: 'binary', decryptionKeys: made.privateKey });
+    t.check(same(opened.data, plain),
+            'H1. ' + label + ': openpgp.js decrypts the message');
+    const theirs = await openpgp.readMessage({ armoredMessage:
+      await openpgp.encrypt({ message: await openpgp.createMessage({
+        binary: new Uint8Array(plain) }), encryptionKeys: read.key }) });
+    const a = pkeskShape(msg.packets[0]);
+    const b = pkeskShape(theirs.packets[0]);
+    t.check(JSON.stringify(a) === JSON.stringify(b) && a.algorithm === 26 &&
+            a.version === (c.aeadProtect ? 6 : 3) &&
+            msg.packets.length === theirs.packets.length &&
+            msg.packets[1].version === theirs.packets[1].version &&
+            /=[A-Za-z0-9+/]{4}\n-----END/.test(ours) ===
+              /=[A-Za-z0-9+/]{4}\n-----END/.test(await openpgp.encrypt({
+                message: await openpgp.createMessage({ text: 'x' }),
+                encryptionKeys: read.key })),
+            'H2. ' + label + ': the PKESK and data packet are the ones ' +
+            'openpgp.js writes for the key (all but the random octets)',
+            JSON.stringify({ ours: a, theirs: b }));
+  }
+  // The key agreement and wrap, against noble and the RFC's derivation.
+  const recipientPriv = nodeCrypto.randomBytes(56);
+  const recipientPub = Buffer.from(x448.getPublicKey(u8(recipientPriv)));
+  const sessionKey = nodeCrypto.randomBytes(32);
+  const got = openpgpPqc.x448SessionKey(recipientPub, sessionKey);
+  const shared = Buffer.from(x448.getSharedSecret(u8(recipientPriv),
+                                                  u8(got.ephemeral)));
+  const kek = Buffer.from(nodeCrypto.hkdfSync('sha512', Buffer.concat([
+    got.ephemeral, recipientPub, shared]), Buffer.alloc(0),
+  Buffer.from('OpenPGP X448'), 32));
+  const unwrap = nodeCrypto.createDecipheriv('id-aes256-wrap', kek,
+                                             Buffer.alloc(8, 0xa6));
+  const back = Buffer.concat([unwrap.update(got.wrapped), unwrap.final()]);
+  t.check(got.ephemeral.length === 56 && got.wrapped.length === 40 &&
+          same(back, sessionKey),
+          'H3. x448SessionKey(): noble\'s X448 from the recipient\'s side ' +
+          'and RFC 9580\'s HKDF-SHA512 unwrap the session key');
+  // A classical X25519 key is left to openpgp.js, whose X25519 is Web
+  // Crypto, and still round-trips.
+  const x25519Key = await openpgp.generateKey({ type: 'curve25519',
+    userIDs: [{ email: 'x25519@example.test' }], format: 'object' });
+  const read25519 = await engine.readPublicKey(x25519Key.publicKey.armor());
+  const sent = await engine.encryptTo(Buffer.from('x25519'), read25519.key,
+                                      new Date());
+  const opened25519 = await openpgp.decrypt({
+    message: await openpgp.readMessage({ armoredMessage: sent }),
+    format: 'binary', decryptionKeys: x25519Key.privateKey });
+  t.check(Buffer.from(opened25519.data).toString() === 'x25519',
+          'H4. an X25519 key still encrypts through openpgp.js');
+  const text = fs.readFileSync(path.join(__dirname, '..', 'common',
+    'crypto_impl', 'openpgp_engine.js'), 'utf8');
+  t.check(/publicKey\.x448\)/.test(bodyOf(text, 'encryptTo')) &&
+          /x448SessionKey\(/.test(bodyOf(text, 'encryptToX448')),
+          'H5. as source: encryptTo() sends an X448 key to encryptToX448(), ' +
+          'which wraps with x448SessionKey()');
+  log.debug('Leaving classicalX448().');
+}
+
+async function run(t) {
   log.debug('Entering run().');
   openpgpShares(t);
   latticeKeys(t);
@@ -400,6 +525,7 @@ function run(t) {
   xwing(t);
   source(t);
   inventory(t);
+  await classicalX448(t);
   log.debug('Leaving run().');
 }
 

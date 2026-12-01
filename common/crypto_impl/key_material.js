@@ -524,6 +524,14 @@ function importPrivateKey(privPem, desc, extractable) {
     return Promise.resolve(privPem.toCryptoKey(signingParams(desc),
         extractable === true, ['sign']));
   }
+  // A PKCS#8 DER in bytes (a CA tier's key unsealed for one signature,
+  // #2361's follow-up) is imported as it is: no PEM is made of it. The
+  // caller zeroes it once the signature is made.
+  if (privPem instanceof Uint8Array) {
+    log.debug("Leaving importPrivateKey(). From DER.");
+    return crypto.subtle.importKey('pkcs8', privPem, signingParams(desc),
+        extractable === true, ['sign']);
+  }
   log.debug("Leaving importPrivateKey().");
   return crypto.subtle.importKey('pkcs8', pemToDer(privPem),
       signingParams(desc), extractable === true, ['sign']);

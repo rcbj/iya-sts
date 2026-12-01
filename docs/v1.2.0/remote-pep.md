@@ -1068,11 +1068,21 @@ the next time the repository is read.
 
 The sync token, the `ETag`, `?since=` and the 304 work exactly as before.
 If the repository has just changed and another node of the service is still
-assigning that change its revision, the pull waits for it; in the rare case
-it cannot (that node stopped mid-change, for longer than about half a
-minute), the pull is answered `503 temporarily_unavailable` with
+assigning that change its revision, the pull waits for it, for up to three
+seconds. If it has not arrived by then (that node stopped mid-change), or
+the service's database cannot be reached while a policy change is waiting
+to be numbered, the pull is answered `503 temporarily_unavailable` with
 `Retry-After` rather than new content under the old revision, and the PEP
-simply polls again. A description change, or a policy marked orphaned when
+simply polls again. A database outage with no policy change waiting does
+not affect the pull.
+
+**Revisions survive a restart only on a database store** (PostgreSQL or
+MariaDB, which product mode requires). With the `ldif` store the numbers
+still only rise across a restart, but an older `ldif` file put back while
+the service was stopped is answered at its own, lower revision. With the
+`memory` store, the default for development, everything starts again at
+revision 1, so restart any PEP that reports `policyRevision` along with
+the service. A description change, or a policy marked orphaned when
 its application is deleted, changes no decision and is not a new revision.
 
 **A PEP must never install a set whose `revision` is lower than the one it

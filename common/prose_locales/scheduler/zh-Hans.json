@@ -284,8 +284,8 @@
     "text": "密钥驻留"
   },
   "sched.jobs.keys.memory-residency.describe": {
-    "en": "cd41d96d3e825e90",
-    "text": "从此进程的内存中丢弃每个闲置 keys.dataKeyIdleS 的数据加密密钥（每个都会在下次使用时重新解包），并在 OpenSSL 安全堆使用率达到 80 % 时警告一次（ASVS 5.0.0 11.7.2）。"
+    "en": "6727b261f95f5eb1",
+    "text": "从此进程的内存中丢弃每个闲置 keys.dataKeyIdleS 的数据加密密钥（每个都会在下次使用时重新解包），重新密封每个已解封且闲置 keys.caKeyIdleS 的证书颁发机构密钥，并在 OpenSSL 安全堆使用率达到 80 % 时警告一次（ASVS 5.0.0 11.7.2）。"
   },
   "sched.jobs.krb5.krbtgt-rotate.title": {
     "en": "fa4e83114be4d14c",

@@ -638,6 +638,7 @@ var config = {
     plaintextRetention: "timed",               // How long a decrypted private key is kept
     plaintextTtlS: 300,                        // Decrypted key idle timeout (seconds)
     dataKeyIdleS: 300,                         // Unused data encryption key dropped from memory after (seconds)
+    caKeyIdleS: 60,                            // Unsealed certificate authority key kept for (seconds)
     secureHeapBytes: 67108864,                 // OpenSSL secure heap (bytes); restart to apply
     signerModel: "per-algorithm",              // Signer model
     credentialSigner: "dedicated",             // Credential signing key

@@ -1662,6 +1662,15 @@ function touchDirectory(dn, after, how) {
   // listing. **Never make this argument required** — about thirty callers here
   // are held to touchDirectory() by prose rather than by the compiler, and the
   // safe answer has to stay the one they get for free.
+  //
+  // **A WRITER OF ONE ENTRY NAMES IT (#2376).** The credential and person
+  // writers a sign-in makes (`writeStoredPassword()`, `writeTotp()`,
+  // `writeHotp()`, `writeBackupCodes()` and the other in-place attribute
+  // writers of one `stored` entry) pass `stored.dn`, so a burst of
+  // sign-ins leaves every other container's clock alone — the policy
+  // repository's revision cache (`xacml_store.ts`'s `policyGeneration()`)
+  // among them. What still says nothing — the seed, an LDAP modify, the
+  // deletes of an admin's acts — is rare and moves every clock: never stale.
   if (dn === undefined || dn === null || dn === '') {
     noteWriteAnywhere();
     // A writer that does not say where may have moved a UUID (#351; see the
@@ -8011,7 +8020,7 @@ function applySpiffeCertificate(stored, certificate) {
       'revoked, so it is being issued credentials again');
   }
   stored.attributes.modifytimestamp = [now];
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.info('ldap: ' + stored.dn + ' holds X509-SVID serial ' +
            (certificate.serialNumber || '(unreadable)') + '; ' + issued +
            ' issued to this identity so far.');
@@ -8100,7 +8109,7 @@ function applySpiffeCredentialStatus(stored, status, reason) {
     return false;
   }
   stored.attributes.modifytimestamp = [generalizedTime()];
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.info('ldap: ' + stored.dn + ' is now ' + wanted +
            ' as far as being issued a SPIFFE credential goes' +
            (text ? ' (' + text + ')' : '') + '. No certificate was revoked; ' +
@@ -11894,7 +11903,7 @@ function removeConsentValues(key, values, attribute) {
     delete stored.attributes[lower];
   }
   stored.attributes.modifytimestamp = [generalizedTime()];
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving removeConsentValues(). ' + (have.length - left.length) +
       ' ' +
       'removed.');
@@ -13129,7 +13138,7 @@ function writeStoredPassword(key, hashed, options) {
   // ONE touch for the password and its history together: one logical change,
   // one version bump, one scheduled persistence write — the rule
   // `applyVcAttributes()` learnt the expensive way.
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writeStoredPassword(). Written to ' + stored.dn + '.');
   return true;
 }
@@ -13159,7 +13168,7 @@ function clearStoredPassword(key, options) {
     }
   }
   stored.attributes.pwdchangedtime = [generalizedTime()];
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving clearStoredPassword(). Removed from ' + stored.dn + '.');
   return true;
 }
@@ -14057,7 +14066,7 @@ function writeTotp(key, value) {
     // secrets and a code that names neither.
     stored.attributes.ststotpcredential = [String(value)];
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writeTotp(). ' +
             (value ? 'Written to ' : 'Removed from ') + stored.dn + '.');
   return true;
@@ -14093,7 +14102,7 @@ function writeHotp(key, value) {
   } else {
     stored.attributes.stshotpcredential = [String(value)];
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writeHotp(). ' + stored.dn + '.');
   return true;
 }
@@ -14127,7 +14136,7 @@ function writeYubi(key, value) {
   } else {
     stored.attributes.stsyubiotpcredential = [String(value)];
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writeYubi(). ' + stored.dn + '.');
   return true;
 }
@@ -14193,7 +14202,7 @@ function writeBackupCodes(key, value) {
     // sets and no way to say which one a person is holding.
     stored.attributes.stsbackupcodes = [String(value)];
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writeBackupCodes(). ' +
             (value ? 'Written to ' : 'Removed from ') + stored.dn + '.');
   return true;
@@ -14234,7 +14243,7 @@ function writeAppPasswords(key, value) {
   } else {
     stored.attributes.stsapppassword = [String(value)];
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writeAppPasswords(). ' +
             (value ? 'Written to ' : 'Removed from ') + stored.dn + '.');
   return true;
@@ -14272,7 +14281,7 @@ function writeIdaVerifications(key, value) {
   } else {
     stored.attributes.stsidaverification = [String(value)];
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writeIdaVerifications(). ' +
             (value ? 'Written to ' : 'Removed from ') + stored.dn + '.');
   return true;
@@ -14311,7 +14320,7 @@ function writeClaimSourceTokens(key, value) {
   } else {
     stored.attributes.stsclaimsourcetokens = [String(value)];
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writeClaimSourceTokens(). ' +
             (value ? 'Written to ' : 'Removed from ') + stored.dn + '.');
   return true;
@@ -14792,7 +14801,7 @@ function writeAudSubs(key, values) {
   } else {
     stored.attributes.stsaudsub = values.map(String);
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writeAudSubs().');
   return true;
 }
@@ -14829,7 +14838,7 @@ function writeSelfIssuedSubjects(key, values) {
   } else {
     stored.attributes.stsselfissuedsubject = list;
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writeSelfIssuedSubjects(). ' + list.length +
             ' on ' + stored.dn + '.');
   return true;
@@ -14868,7 +14877,7 @@ function writePublishedDids(key, values) {
   } else {
     stored.attributes.stspublisheddid = list;
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writePublishedDids(). ' + list.length +
             ' on ' + stored.dn + '.');
   return true;
@@ -14909,7 +14918,7 @@ function writeProfilePhoto(key, record, pictureUrl) {
   } else {
     delete stored.attributes.pictureurl;
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writeProfilePhoto(). ' + stored.dn);
   return true;
 }
@@ -15445,7 +15454,7 @@ function writeCibaUserCode(key, value) {
   } else {
     delete stored.attributes.stscibausercode;
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writeCibaUserCode().');
   return true;
 }
@@ -15488,7 +15497,7 @@ function writeActivation(key, hash, expires) {
     stored.attributes.stsactivationtoken = [String(hash)];
     stored.attributes.stsactivationexpires = [String(expires)];
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug("Leaving writeActivation().");
   return true;
 }
@@ -16382,7 +16391,7 @@ if (typeof personAssertions.setDirectory === 'function') {
         // half is gone when the register says so.
         stored.attributes[attribute] = values;
       }
-      touchDirectory();
+      touchDirectory(stored.dn);
       log.debug('Leaving write(). ' +
                 (values.length ? 'Written to ' : 'Removed from ') +
                 stored.dn + '.');

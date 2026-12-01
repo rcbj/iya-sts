@@ -542,9 +542,18 @@ function prunedRow(scope, purposeId, row, now) {
         slots[serial] = String(known[serial]);
       }
     } else if (known[serial]) {
+      // ONLY THE RECORD THE ROW MEANS (#2382's follow-up): the slot's
+      // record is forgotten when it carries this serial, as
+      // `makeOwedRevocation()` checks before it revokes through a slot.
+      const useCase = PURPOSES[purposeId].useCase;
+      const record = registerRecordsOf(scope)[useCase + ':' +
+                                              String(known[serial])];
       try {
-        pki.forgetCertificate(scope, PURPOSES[purposeId].useCase,
-                              String(known[serial]));
+        if (record && record.serialHex &&
+            revocation().normalSerial(record.serialHex) ===
+            revocation().normalSerial(serial)) {
+          pki.forgetCertificate(scope, useCase, String(known[serial]));
+        }
       } catch (e) {
         log.debug("Caught in prunedRow(): " + ((e && e.message) || e));
       }
@@ -730,19 +739,71 @@ function fillFrom(scope, purposeId, certs, keys, now, replaced, rows) {
   log.debug("Leaving fillFrom().");
 }
 
-// The rows written and the marker set.
-function writeFilled(scope, purposeId, rows, now) {
-  log.debug("Entering writeFilled().");
+// Some of the filled rows merged into the index.
+function writeRows(scope, rows, rowKeys) {
+  log.debug("Entering writeRows().");
   inScope(scope, function () {
-    Object.keys(rows).forEach(function (rowKey) {
+    rowKeys.forEach(function (rowKey) {
       const held = holderIndex.get(rowKey) || {};
       holderIndex.set(rowKey, Object.assign({}, held, {
         serials: Object.assign({}, held.serials || {}, rows[rowKey].serials),
         slots: Object.assign({}, held.slots || {}, rows[rowKey].slots) }));
     });
+  });
+  log.debug("Leaving writeRows().");
+}
+
+// The marker that says the walk was made.
+function markFilled(scope, purposeId, now) {
+  log.debug("Entering markFilled().");
+  inScope(scope, function () {
     holderIndex.set(BACKFILLED + purposeId, { at: now });
   });
+  log.debug("Leaving markFilled().");
+}
+
+// The rows written and the marker set, at once: a small register's.
+function writeFilled(scope, purposeId, rows, now) {
+  log.debug("Entering writeFilled().");
+  writeRows(scope, rows, Object.keys(rows));
+  markFilled(scope, purposeId, now);
   log.debug("Leaving writeFilled().");
+}
+
+// Everything written so far committed before the next slice is written
+// (#2382's follow-up), so a large walk is many bounded flushes rather than
+// one; a store with no commit to wait for gives the loop its turn.
+async function committedSoFar() {
+  log.debug("Entering committedSoFar().");
+  try {
+    const persistence = require('../persistence/persistence');
+    if (typeof persistence.commitThrough === 'function' &&
+        typeof persistence.writeGeneration === 'function') {
+      await persistence.commitThrough(persistence.writeGeneration());
+      log.debug("Leaving committedSoFar(). Committed.");
+      return;
+    }
+  } catch (e) {
+    log.debug("Caught in committedSoFar(): " + ((e && e.message) || e));
+  }
+  await new Promise(function (resolve) {
+    setImmediate(resolve);
+  });
+  log.debug("Leaving committedSoFar().");
+}
+
+// A large walk's rows written a slice of holders at a time, each slice
+// committed before the next, and the marker last: a walk that stops part
+// way is made again whole, and its rows written twice are the same rows.
+async function writeFilledSliced(scope, purposeId, rows, now) {
+  log.debug("Entering writeFilledSliced().");
+  const rowKeys = Object.keys(rows);
+  for (let i = 0; i < rowKeys.length; i += BACKFILL_SLICE) {
+    writeRows(scope, rows, rowKeys.slice(i, i + BACKFILL_SLICE));
+    await committedSoFar();
+  }
+  markFilled(scope, purposeId, now);
+  log.debug("Leaving writeFilledSliced().");
 }
 
 // The use case's keys in the register: names, not records.
@@ -780,7 +841,7 @@ async function backfill(scope, purposeId) {
       setImmediate(resolve);
     });
   }
-  writeFilled(scope, purposeId, rows, now);
+  await writeFilledSliced(scope, purposeId, rows, now);
   log.info('tls: the ' + purposeId + ' holder index of "' + scope + '" was ' +
            'filled from the register (' + Object.keys(rows).length +
            ' holder(s)).');
@@ -907,19 +968,25 @@ function forgetHeldSerial(scope, purposeId, kind, username, serialHex) {
 }
 
 // The in-flight marker on the holder's first row: set before a
-// certification, cleared after the note.
-function markPending(scope, purposeId, kind, username, startedAt) {
+// certification, with the SLOT the certificate will be recorded under
+// (#2382's follow-up), cleared after the note. The slot is chosen before
+// the certification, so a crash between the two leaves a mark that names
+// the one register record to look at.
+function markPending(scope, purposeId, kind, username, startedAt, slot) {
   log.debug("Entering markPending().");
   inScope(scope, function () {
     const rowKey = holderKeysOf(scope, purposeId, kind, username)[0];
     const row = Object.assign({}, holderIndex.get(rowKey) || { serials: {} });
     if (startedAt) {
       row.pending = startedAt;
+      row.pendingSlot = String(slot || '');
       owedIndex.set(settleKey(purposeId, kind, username), {
         what: 'settle', purposeId: purposeId, kind: kind,
-        holder: String(username || ''), since: startedAt });
+        holder: String(username || ''), since: startedAt,
+        slot: String(slot || '') });
     } else {
       delete row.pending;
+      delete row.pendingSlot;
       owedIndex.delete(settleKey(purposeId, kind, username));
     }
     holderIndex.set(rowKey, row);
@@ -928,8 +995,12 @@ function markPending(scope, purposeId, kind, username, startedAt) {
 }
 
 // A marker older than the lock's life names an issuance whose process
-// stopped: what the register says it issued to this holder since, and the
-// index does not hold, is revoked.
+// stopped: the one register record its slot names, if the certification
+// got that far and the index does not hold it, is revoked. ONE RECORD,
+// read by its key (#2382's follow-up): this read the whole register, at an
+// issuance and once per `settle|` row in the job. A mark written before the
+// slot was kept names no record; it is cleared, and logged, because
+// finding its certificate would take the walk.
 function settleCrashedIssuance(scope, purposeId, kind, username) {
   log.debug("Entering settleCrashedIssuance().");
   const rowKey = holderKeysOf(scope, purposeId, kind, username)[0];
@@ -948,28 +1019,31 @@ function settleCrashedIssuance(scope, purposeId, kind, username) {
     });
   });
   let revoked = 0;
-  pki.certificatesFor(scope, PURPOSES[purposeId].useCase)
-    .forEach(function (one) {
-      const holder = slotHolder(one.slot);
-      if (!holder || holder.kind !== kind || holder.id !== username ||
-          !one.serialHex || indexed[String(one.serialHex)] !== undefined ||
-          !(Number(one.createdAt) >= since)) {
-        return;
-      }
-      const done = makeOwedRevocation(scope, oweRevocation(scope, {
-        purposeId: purposeId, kind: kind, holder: username,
-        serialHex: one.serialHex, subject: one.subject, quiet: true,
-        note: 'issued to ' + username + ' by an issuance that stopped ' +
-              'before it was recorded' }));
-      log.warn(errorCodes.tag('STS-PKI-0322') + 'tls: a ' +
-               PURPOSES[purposeId].noun + ' issued to ' + username +
-               ' (serial ' + one.serialHex + ') by an issuance that ' +
-               'stopped was ' + (done ? 'revoked.'
-                                      : 'NOT revoked yet; it is owed.'));
-      if (done) {
-        revoked += 1;
-      }
-    });
+  const slot = String((row && row.pendingSlot) || '');
+  const one = slot
+    ? registerRecordsOf(scope)[PURPOSES[purposeId].useCase + ':' + slot]
+    : null;
+  if (!slot) {
+    log.warn(errorCodes.tag('STS-PKI-0322') + 'tls: an issuance to ' +
+             username + ' stopped before it was recorded, and its mark ' +
+             'predates the slot it would name, so no certificate is ' +
+             'looked for; the mark is cleared.');
+  } else if (one && one.serialHex &&
+             indexed[String(one.serialHex)] === undefined) {
+    const done = makeOwedRevocation(scope, oweRevocation(scope, {
+      purposeId: purposeId, kind: kind, holder: username,
+      serialHex: one.serialHex, subject: one.subject, quiet: true,
+      note: 'issued to ' + username + ' by an issuance that stopped ' +
+            'before it was recorded' }));
+    log.warn(errorCodes.tag('STS-PKI-0322') + 'tls: a ' +
+             PURPOSES[purposeId].noun + ' issued to ' + username +
+             ' (serial ' + one.serialHex + ') by an issuance that ' +
+             'stopped was ' + (done ? 'revoked.'
+                                    : 'NOT revoked yet; it is owed.'));
+    if (done) {
+      revoked += 1;
+    }
+  }
   markPending(scope, purposeId, kind, username, 0);
   log.debug("Leaving settleCrashedIssuance(). " + revoked);
   return revoked;
@@ -983,8 +1057,9 @@ function settleCrashedIssuance(scope, purposeId, kind, username) {
  * @param username - the holder's username or application identifier
  * @param kind - 'person' or 'application'; a person when absent
  * @param purpose - 'tls-client' (the default) or 'message-signing'
- * @returns how many the cap counts; -1 while the realm's index is being
- *   filled (STS-PKI-0324)
+ * @returns how many the cap counts, or null while the realm's index is
+ *   being filled (STS-PKI-0324): not yet known, never a number standing in
+ *   for one
  */
 function heldCount(realmId, username, kind, purpose) {
   log.debug("Entering heldCount().");
@@ -993,7 +1068,7 @@ function heldCount(realmId, username, kind, purpose) {
   const k = kindOf(kind) || 'person';
   const held = heldSerials(scope, purposeId, k, String(username || ''));
   log.debug("Leaving heldCount().");
-  return held ? Object.keys(held).length : -1;
+  return held ? Object.keys(held).length : null;
 }
 
 // The rows of a deleted holder: a holder made again under the name inherits
@@ -2006,7 +2081,8 @@ async function issueHeld(realmId, spec, lock) {
   if (subject) {
     certifySpec.subject = subject;
   }
-  markPending(scope, purposeId, kind, username, Date.now());
+  markPending(scope, purposeId, kind, username, Date.now(),
+              certifySpec.slot);
   const made = await pki.certify(scope, useCase, certifySpec);
   if (!made.ok) {
     markPending(scope, purposeId, kind, username, 0);
