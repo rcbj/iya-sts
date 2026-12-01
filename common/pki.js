@@ -3137,7 +3137,19 @@ function saveRow(realmId, row) {
     log.debug('Leaving saveRow(). Nothing left; the row was removed.');
     return;
   }
-  keystore.attachPki(id, row);
+  // THE COMPATIBILITY SHAPE IS NOT STORED, HOWEVER THE ROW ARRIVED (#2361's
+  // review). `rawChainFor()` composes `tiers` on the way out, and a caller
+  // that edits that view and saves it — `issueSigningKeyPair()` does — would
+  // otherwise store the service Root, private key and all, inside a realm's
+  // row: one more copy of the Root's key, and one the Root's own row does
+  // not govern. A row stored with it before this is read as it always was
+  // (`keystore.js` holds its tiers like the others) and loses it here, at
+  // its next save.
+  const stored = row.tiers ? Object.assign({}, row) : row;
+  if (stored !== row) {
+    delete stored.tiers;
+  }
+  keystore.attachPki(id, stored);
   // AND PUT ITS REVOCATION LISTS IN THE DIRECTORY, because every certificate
   // this row's authorities sign names an `ldap://` address for one — see
   // `publishScopeSoon()`. Lazily required for `revocationExtensionsFor()`'s

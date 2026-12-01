@@ -1054,10 +1054,40 @@ function engineSigAlgOf(tier) {
   return named;
 }
 
-async function engineSignature(tier, tbs) {
+// THE KEY A TIER SIGNS WITH, READ ONCE PER SIGNATURE (#2361's review).
+// `keystore.js` holds a CA tier's key as a KeyObject where it can and puts
+// that object on the tier as `privateKeyObject`; `privateKeyPem` is a getter
+// that EXPORTS it, so reading the PEM two or three times per OCSP answer —
+// the HSM test, then the import — wrote the key out as text two or three
+// times per request. The KeyObject is handed through instead and no PEM is
+// made. A key held as bytes (post-quantum) or as an HSM reference has no
+// KeyObject, and its PEM is read here, once.
+function signingKeyOf(tier) {
+  log.debug("Entering signingKeyOf().");
+  const object = tier && tier.privateKeyObject;
+  if (object && stsCrypto.isKeyObject(object)) {
+    log.debug("Leaving signingKeyOf(). A KeyObject.");
+    return { object: object, pem: null };
+  }
+  log.debug("Leaving signingKeyOf(). The PEM.");
+  return { object: null, pem: tier ? tier.privateKeyPem : null };
+}
+
+// Whether the key is an HSM's, asked without making a PEM of a KeyObject.
+function inHsm(key) {
+  log.debug("Entering inHsm().");
+  const out = !key.object && x509.heldExternally(key.pem);
+  log.debug("Leaving inHsm(). " + out);
+  return out;
+}
+
+async function engineSignature(tier, tbs, key) {
   log.debug("Entering engineSignature().");
   const sig = engineSigAlgOf(tier);
-  const value = await x509.signBytes(sig, tier.privateKeyPem, null, tbs);
+  // A post-quantum tier's key is never a KeyObject (`keystore.js`'s
+  // `heldKeyText()`), so only an EdDSA one hands the object on.
+  const value = await x509.signBytes(sig, sig.kind !== 'pqc' && key.object
+    ? key.object : key.pem, null, tbs);
   log.debug("Leaving engineSignature().");
   return { algorithm: new pkijs.AlgorithmIdentifier({
              algorithmId: sig.oid }),
@@ -1085,10 +1115,10 @@ function heldSigAlgOf(tier) {
   return x509.sigAlg(id);
 }
 
-async function heldSignature(tier, tbs) {
+async function heldSignature(tier, tbs, key) {
   log.debug("Entering heldSignature().");
   const sig = heldSigAlgOf(tier);
-  const value = await x509.signBytes(sig, tier.privateKeyPem,
+  const value = await x509.signBytes(sig, key.pem,
                                      keyMaterial.keyAlg(tier.keyAlg), tbs);
   log.debug("Leaving heldSignature().");
   return { algorithm: x509.heldAlgorithmIdentifier(sig),
@@ -1098,12 +1128,14 @@ async function heldSignature(tier, tbs) {
 
 async function signCrl(crl, tier) {
   log.debug("Entering signCrl().");
-  if (!engineSigAlgOf(tier) && x509.heldExternally(tier.privateKeyPem)) {
+  const signer = signingKeyOf(tier);
+  if (!engineSigAlgOf(tier) && inHsm(signer)) {
     const sig = heldSigAlgOf(tier);
     crl.signature = x509.heldAlgorithmIdentifier(sig);
     crl.signatureAlgorithm = x509.heldAlgorithmIdentifier(sig);
     crl.tbsView = new Uint8Array(crl.encodeTBS().toBER());
-    crl.signatureValue = (await heldSignature(tier, crl.tbsView)).value;
+    crl.signatureValue = (await heldSignature(tier, crl.tbsView,
+                                              signer)).value;
     log.debug("Leaving signCrl(). In the HSM.");
     return;
   }
@@ -1115,11 +1147,12 @@ async function signCrl(crl, tier) {
     crl.signature = algorithm;
     crl.signatureAlgorithm = algorithm;
     crl.tbsView = new Uint8Array(crl.encodeTBS().toBER());
-    crl.signatureValue = (await engineSignature(tier, crl.tbsView)).value;
+    crl.signatureValue = (await engineSignature(tier, crl.tbsView,
+                                                signer)).value;
     log.debug("Leaving signCrl(). " + engine.id + ".");
     return;
   }
-  const key = await importSigningKey(tier);
+  const key = await importSigningKey(tier, signer);
   await crl.sign(key, signingParamsFor(tier).hash
     ? signingParamsFor(tier).hash.name : undefined);
   log.debug("Leaving signCrl().");
@@ -1127,10 +1160,12 @@ async function signCrl(crl, tier) {
 
 async function signOcspResponse(basic, tier) {
   log.debug("Entering signOcspResponse().");
-  if (!engineSigAlgOf(tier) && x509.heldExternally(tier.privateKeyPem)) {
+  const signer = signingKeyOf(tier);
+  if (!engineSigAlgOf(tier) && inHsm(signer)) {
     basic.tbsResponseData.tbsView = new Uint8Array(
       basic.tbsResponseData.toSchema(true).toBER());
-    const held = await heldSignature(tier, basic.tbsResponseData.tbsView);
+    const held = await heldSignature(tier, basic.tbsResponseData.tbsView,
+                                     signer);
     basic.signatureAlgorithm = held.algorithm;
     basic.signature = held.value;
     log.debug("Leaving signOcspResponse(). In the HSM.");
@@ -1141,23 +1176,26 @@ async function signOcspResponse(basic, tier) {
     basic.tbsResponseData.tbsView = new Uint8Array(
       basic.tbsResponseData.toSchema(true).toBER());
     const signed = await engineSignature(tier,
-                                         basic.tbsResponseData.tbsView);
+                                         basic.tbsResponseData.tbsView,
+                                         signer);
     basic.signatureAlgorithm = signed.algorithm;
     basic.signature = signed.value;
     log.debug("Leaving signOcspResponse(). " + engine.id + ".");
     return;
   }
-  const key = await importSigningKey(tier);
+  const key = await importSigningKey(tier, signer);
   const params = signingParamsFor(tier);
   await basic.sign(key, params.hash ? params.hash.name : undefined);
   log.debug("Leaving signOcspResponse().");
 }
 
-async function importSigningKey(tier) {
+async function importSigningKey(tier, signer) {
   log.debug("Entering importSigningKey().");
   const desc = keyMaterial.keyAlg(tier.keyAlg);
   const params = signingParamsFor(tier);
-  const pkcs8 = derFromPem(tier.privateKeyPem);
+  const key = signer || signingKeyOf(tier);
+  // The KeyObject itself where the tier holds one: no PEM, no DER.
+  const pkcs8 = key.object || derFromPem(key.pem);
   const algorithm = desc && desc.kind === 'ec'
     ? { name: 'ECDSA', namedCurve: desc.curve }
     : (desc && desc.kind === 'okp'

@@ -7461,8 +7461,16 @@ first two and `keystore.js`'s blocks the rest. What a maintainer needs:
   Intermediate, each Issuing CA) carry `privateKeyPem` and
   `altPrivateKeyPem` as non-enumerable getters over a KeyObject — or, where
   exporting it would not give back the stored text exactly (an ML-DSA
-  alternative key OpenSSL writes in another form), over the DER bytes and
-  the PEM's line shape; an HSM reference (#2351) is kept as it is.
+  alternative key OpenSSL writes in another form, every composite, which no
+  OpenSSL reads), over the DER bytes with everything around the base64 kept
+  verbatim — the final "\n" included, which the first cut lost so that no
+  such key rebuilt (#2369's review); an HSM reference (#2351) is kept as it
+  is. Every arm is checked against the stored text before it is trusted,
+  in `heldKeyText()`, which `pemOnRead()` uses too. A held tier carries its
+  KeyObject as non-enumerable `privateKeyObject`, and `pki_revocation.js`
+  signs a CRL or an OCSP answer from it without making a PEM. `pki.js`'s
+  `saveRow()` drops the composed `tiers` view before it stores a row (an old
+  row's `tiers` are held like the others until then).
   **KeyObjects, not decryption per use**: every reader is a library taking
   a PEM, so unsealing per certificate, CRL and OCSP answer would make MORE
   strings, and development mode has nothing to seal under. **The cost is

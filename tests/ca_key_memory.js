@@ -15,11 +15,15 @@
 //      not in `JSON.stringify()`, `pkiKeyHolding()` reporting no `text`; the
 //      PEM read from it parses and matches the tier's certificate.
 //   B. After use — a key pair issued, a CRL and an OCSP answer signed — the
-//      same holds, and what was signed verifies against the CA certificate.
+//      same holds, and what was signed verifies against the CA certificate;
+//      the saved row carries no composed `tiers`, and the CRL and the OCSP
+//      answer are signed without reading the tier's PEM getter.
 //   C. The PEM made at each read is the stored text exactly, for every
 //      encoding a tier may hold: RSA PKCS#1 with CRLF line ends (forge's),
 //      SEC 1, PKCS#8 Ed25519, an ML-DSA alternative key (KeyObject or
-//      bytes, never text) — and an HSM key's reference is kept as it is; the
+//      bytes, never text), and as bytes a composite key, a hyphenated label,
+//      CRLF ML-DSA and RSA at 76 columns, every one ending in "\n"; an old
+//      row's `tiers` held too — and an HSM key's reference is kept; the
 //      copy the store and the channels are handed (`pkiPlain()`) carries the
 //      same text; a certificate signed with a getter's PEM is byte for byte
 //      the one signed with the original text (RSA PKCS#1 v1.5 and Ed25519
@@ -171,6 +175,46 @@ async function checkUse(t, pki, revocation, keystore) {
           JSON.stringify(issuer).indexOf('PRIVATE KEY') < 0 &&
           /PRIVATE KEY/.test(String(issuer.privateKeyPem)),
           'an issuer view lends the key (a getter) and copies no PEM');
+  // THE ROW SAVED HOLDS NO `tiers` (the review of #2369): issuing a key pair
+  // saves the three-tier view `rawChainFor()` composed, Root and all.
+  t.check(keystore.pkiFor(REALM).tiers === undefined,
+          'the row a key pair\'s issue saved carries no composed tiers ' +
+          '(the service Root\'s key is not copied into a realm\'s row)');
+  // THE CRL AND THE OCSP ANSWER SIGN FROM THE KeyObject: no read of the
+  // tier's PEM getter from the signing path (the review of #2369).
+  const joseTier = keystore.pkiFor(REALM).issuing.jose;
+  t.check(joseTier && joseTier.privateKeyObject &&
+          joseTier.privateKeyObject.type === 'private' &&
+          Object.keys(joseTier).indexOf('privateKeyObject') < 0,
+          'the held tier carries its KeyObject, not enumerable');
+  const pemDesc = Object.getOwnPropertyDescriptor(joseTier, 'privateKeyPem');
+  const signingReads = [];
+  Object.defineProperty(joseTier, 'privateKeyPem', {
+    enumerable: false, configurable: true,
+    get: function () {
+      const stack = String(new Error().stack);
+      if (/signCrl|signOcspResponse|importSigningKey|engineSignature/
+        .test(stack)) {
+        signingReads.push(stack.split('\n').slice(1, 4).join(' | '));
+      }
+      return pemDesc.get.call(joseTier);
+    },
+    set: pemDesc.set
+  });
+  try {
+    await checkSigning(t, issued, revocation, keystore);
+  } finally {
+    Object.defineProperty(joseTier, 'privateKeyPem', pemDesc);
+  }
+  t.check(signingReads.length === 0, 'the CRL and the OCSP answer were ' +
+          'signed without reading the tier\'s PEM (the KeyObject passed ' +
+          'through)', signingReads.join('\n'));
+  checkHeldRows(t, keystore, 'after use');
+  log.debug("Leaving checkUse().");
+}
+
+async function checkSigning(t, issued, revocation, keystore) {
+  log.debug("Entering checkSigning().");
   const crl = await revocation.buildCrl(REALM, 'jose');
   t.check(crl.ok && Buffer.isBuffer(crl.der), 'a CRL is signed',
           (crl.errors || []).join(' '));
@@ -183,7 +227,7 @@ async function checkUse(t, pki, revocation, keystore) {
     try {
       childProcess.execFileSync('openssl', ['version'], { stdio: 'pipe' });
     } catch (e) {
-      log.debug("Caught in checkUse(): " + ((e && e.message) || e));
+      log.debug("Caught in checkSigning(): " + ((e && e.message) || e));
       openssl = false;
     }
     if (openssl && crl.ok) {
@@ -218,8 +262,7 @@ async function checkUse(t, pki, revocation, keystore) {
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true });
   }
-  checkHeldRows(t, keystore, 'after use');
-  log.debug("Leaving checkUse().");
+  log.debug("Leaving checkSigning().");
 }
 
 async function checkEncodings(t, keystore, x509, keyMaterial) {
@@ -241,6 +284,21 @@ async function checkEncodings(t, keystore, x509, keyMaterial) {
     privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
     publicKeyEncoding: { type: 'spki', format: 'pem' } });
   const alt = await keyMaterial.generateKeyPair('ml-dsa-44');
+  // THE KEYS THE BYTES ARM EXISTS FOR (the review of #2369), each ending in
+  // the "\n" every PEM this service writes ends in: the first cut lost it,
+  // so none of these rebuilt and every one was kept as text.
+  const composite = await keyMaterial.generateKeyPair(
+    'mldsa44-ecdsa-p256-sha256');
+  const altCrlf = alt.privatePem.replace(/\n/g, '\r\n');
+  // RFC 7468 section 3: a label may carry hyphens.
+  const hyphenated = alt.privatePem.replace(/PRIVATE KEY/g,
+                                            'ML-DSA-44 PRIVATE KEY');
+  // An RSA key in PKCS#8 at 76 columns: OpenSSL parses it and exports it at
+  // 64, so its KeyObject does not give this text back and its bytes do.
+  const rsa76Body = nodeCrypto.createPrivateKey(rsa.privateKey)
+    .export({ type: 'pkcs8', format: 'der' }).toString('base64');
+  const rsa76 = '-----BEGIN PRIVATE KEY-----\n' +
+    rsa76Body.match(/.{1,76}/g).join('\n') + '\n-----END PRIVATE KEY-----\n';
   const hsm = 'pkcs11-key:v1:probe';
   const row = {
     version: 2, scope: PROBE,
@@ -251,8 +309,16 @@ async function checkEncodings(t, keystore, x509, keyMaterial) {
       ec: { tier: 'issuing', privateKeyPem: ec.privateKey },
       ed: { tier: 'issuing', privateKeyPem: ed.privateKey },
       rsa8: { tier: 'issuing', privateKeyPem: rsa8Pem },
-      hsm: { tier: 'issuing', privateKeyPem: hsm }
-    }
+      hsm: { tier: 'issuing', privateKeyPem: hsm },
+      composite: { tier: 'issuing', privateKeyPem: composite.privatePem },
+      mldsaCrlf: { tier: 'issuing', privateKeyPem: altCrlf },
+      hyphen: { tier: 'issuing', privateKeyPem: hyphenated },
+      rsa76: { tier: 'issuing', privateKeyPem: rsa76 }
+    },
+    // A row stored before `saveRow()` dropped the composed view: its tiers
+    // are held like the others when it is read.
+    tiers: [{ tier: 'root', privateKeyPem: ed.privateKey },
+            { tier: 'intermediate', privateKeyPem: alt.privatePem }]
   };
   keystore.attachPki(PROBE, row);
   try {
@@ -273,10 +339,47 @@ async function checkEncodings(t, keystore, x509, keyMaterial) {
             'KeyObject');
     t.equal(held.intermediate.altPrivateKeyPem, alt.privatePem,
             'the ML-DSA alternative key comes back as stored');
-    t.check(['KeyObject', 'bytes'].indexOf(
-              held.intermediate.altPrivateKeyPemHeld) >= 0,
-            'held as a KeyObject or bytes, never text',
-            held.intermediate.altPrivateKeyPemHeld);
+    // An ML-DSA key is a KeyObject only where this runtime's OpenSSL
+    // exports it in the very form it was stored in; otherwise its bytes.
+    // Never text.
+    const pqHeld = ['KeyObject', 'bytes'];
+    t.check(/\n$/.test(alt.privatePem) &&
+            pqHeld.indexOf(held.intermediate.altPrivateKeyPemHeld) >= 0,
+            'it ends in a line feed and is held as a KeyObject or bytes, ' +
+            'never text', held.intermediate.altPrivateKeyPemHeld);
+    const nonText = [
+      ['composite', composite.privatePem,
+       'a composite ML-DSA-44 + ECDSA P-256 key', ['bytes']],
+      ['mldsaCrlf', altCrlf, 'an ML-DSA key with CRLF line ends', pqHeld],
+      ['hyphen', hyphenated, 'an ML-DSA key under a hyphenated label',
+       ['bytes']],
+      ['rsa76', rsa76, 'an RSA key at 76 columns', ['bytes']]
+    ];
+    nonText.forEach(function (one) {
+      const tier = held.issuing[one[0]];
+      const how = tier.privateKeyPemHeld;
+      t.check(tier.privateKeyPem === one[1] && one[3].indexOf(how) >= 0 &&
+              !!Object.getOwnPropertyDescriptor(tier, 'privateKeyPem').get &&
+              (how === 'KeyObject') === !!tier.privateKeyObject,
+              one[2] + ' comes back byte for byte, held as ' +
+              one[3].join(' or '), how);
+    });
+    t.check(held.issuing.ec.privateKeyObject &&
+            held.issuing.ec.privateKeyObject.type === 'private' &&
+            Object.keys(held.issuing.ec).indexOf('privateKeyObject') < 0 &&
+            !held.issuing.hsm.privateKeyObject,
+            'a KeyObject-held tier carries the KeyObject, not enumerable; ' +
+            'an HSM reference carries none');
+    t.check(Array.isArray(held.tiers) &&
+            held.tiers[0].privateKeyPem === ed.privateKey &&
+            held.tiers[0].privateKeyPemHeld === 'KeyObject' &&
+            held.tiers[1].privateKeyPem === alt.privatePem &&
+            pqHeld.indexOf(held.tiers[1].privateKeyPemHeld) >= 0,
+            'a stored row\'s composed tiers are held too (an old row)');
+    t.check(keystore.pkiKeyHolding().filter(function (one) {
+              return one.scope === PROBE && one.held === 'text';
+            }).length === 0,
+            'pkiKeyHolding() reports no probe key as text');
     const hsmDesc = Object.getOwnPropertyDescriptor(held.issuing.hsm,
                                                     'privateKeyPem');
     t.check(hsmDesc && hsmDesc.value === hsm && hsmDesc.enumerable,
@@ -383,6 +486,23 @@ function checkKeySets(t) {
     t.equal(JSON.stringify(keystore.serialise(parsed)),
             JSON.stringify(keystore.serialise(keystore.deserialise(blob))),
             'serialising it again writes the same blob');
+    // THE FIDELITY CHECK (the review of #2369): a stored PEM the KeyObject
+    // would export differently — here at 76 columns — is still given back
+    // byte for byte, from its bytes, and is not kept as a string.
+    const der = nodeCrypto.createPrivateKey(blob.privateKeyPem)
+      .export({ type: 'pkcs8', format: 'der' }).toString('base64');
+    const wide = '-----BEGIN PRIVATE KEY-----\n' +
+      der.match(/.{1,76}/g).join('\n') + '\n-----END PRIVATE KEY-----\n';
+    const rewrapped = keystore.deserialise(Object.assign({}, blob,
+      { privateKeyPem: wide }));
+    t.check(rewrapped.privateKeyPem === wide &&
+            Object.keys(rewrapped).indexOf('privateKeyPem') < 0 &&
+            pemStringsIn(rewrapped, 0) === 0 &&
+            JSON.stringify(keystore.serialise(rewrapped)).indexOf(
+              JSON.stringify(wide).slice(1, -1)) >= 0,
+            'a PEM its KeyObject would not export alike comes back byte ' +
+            'for byte, with no PEM string kept, and is written back as ' +
+            'stored');
     keystore.reset();
     helpers.resetStsKeys();
     keystore.adoptShared(id, offer.blob);

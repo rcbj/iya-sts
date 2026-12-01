@@ -907,18 +907,26 @@ function deserialiseXmlKey(blob) {
 // ---------------------------------------------------------------------------
 function pemOnRead(holder, pem) {
   log.debug("Entering pemOnRead().");
+  // THE SAME FIDELITY CHECK A CA TIER'S KEY GETS (the review of #2369):
+  // `heldKeyText()` trusts the KeyObject only where exporting it gives the
+  // stored text back byte for byte, holds the DER bytes where only they do,
+  // and keeps the text where neither does — so a reader, and `serialise()`
+  // writing the blob again, always gets exactly what was stored. The holder's
+  // own KeyObject is the one checked: it is not parsed a second time.
   const text = typeof pem === 'string' ? pem : '';
-  if (!text || crypto.isHsmKey(text) || !holder.privateKey ||
-      !crypto.isKeyObject(holder.privateKey)) {
+  const own = holder.privateKey && crypto.isKeyObject(holder.privateKey)
+    ? holder.privateKey : null;
+  const held = text ? heldKeyText(text, own) : null;
+  if (!held || !held.read) {
+    if (held) {
+      log.warn('keystore: a private key\'s PEM is kept as text: neither ' +
+               'its KeyObject nor its bytes give the stored text back.');
+    }
     holder.privateKeyPem = pem;
     log.debug("Leaving pemOnRead(). Kept as it is.");
     return holder;
   }
-  const type = text.indexOf('-----BEGIN RSA PRIVATE KEY') === 0 ? 'pkcs1'
-    : (text.indexOf('-----BEGIN EC PRIVATE KEY') === 0 ? 'sec1' : 'pkcs8');
-  // node-forge writes a PEM with CRLF line ends and node with LF: the text
-  // made keeps the stored one's, so a reader comparing it gets the same.
-  const crlf = text.indexOf('\r\n') >= 0;
+  const read = held.read;
   // NOT ENUMERABLE (the review of #2350): a spread, `Object.assign()` or
   // `JSON.stringify()` of the holder must not copy a PEM out of it; every
   // reader names the member.
@@ -926,9 +934,7 @@ function pemOnRead(holder, pem) {
     enumerable: false,
     configurable: true,
     get: function () {
-      const out = String(holder.privateKey.export({ type: type,
-                                                    format: 'pem' }));
-      return crlf ? out.replace(/\r?\n/g, '\r\n') : out;
+      return read();
     },
     set: function (value) {
       Object.defineProperty(holder, 'privateKeyPem', {
@@ -6989,11 +6995,16 @@ const pkiObservers = [];
 //   * a KeyObject (`crypto.privateKeyFrom()`), wherever exporting it gives
 //     back the stored text exactly — RSA, the curves, EdDSA: OpenSSL's secure
 //     heap, out of the JavaScript heap;
-//   * otherwise the DER BYTES in a Buffer, with the PEM's line shape — a
-//     post-quantum alternative key OpenSSL would export in another form, an
-//     imported key written differently — rebuilt exactly, or kept as text
-//     when even that does not give the stored text back (never seen; counted
-//     by `pkiKeyHolding()`);
+//   * otherwise the DER BYTES in a Buffer of their own, with everything
+//     around the base64 kept verbatim (`pemShape()`) — an ML-DSA key
+//     OpenSSL parses but would export in another form or does not parse at
+//     all, EVERY composite ML-DSA key (no OpenSSL reads one), a key under a
+//     hyphenated label, an imported key written at another width — rebuilt
+//     byte for byte;
+//   * kept as TEXT only where neither gives the stored text back: base64
+//     that is not canonical, a header line inside the block (an encrypted
+//     legacy PEM), a second private key beside it. This service writes none
+//     of those; `pkiKeyHolding()` counts one as `text`;
 //   * an HSM key's reference (#2351) as it is: no key material.
 //
 // **KEYOBJECTS, NOT DECRYPTION PER USE** (the issue's alternative): every
@@ -7011,29 +7022,78 @@ const pkiObservers = [];
 const PKI_TIER_KEYS = ['privateKeyPem', 'altPrivateKeyPem'];
 const heldTiers = new WeakSet();
 
-// A PEM's line shape and its DER, or null where the text is not one PEM block
-// of fixed-width base64 lines that rebuilds to itself.
+// A PEM's shape and its DER, or null where the text is not one PEM block of
+// canonical base64 that rebuilds to itself.
+//
+// **EVERYTHING BUT THE BASE64 IS KEPT VERBATIM** (the review of #2369): the
+// text before the header, the header and footer, each line's width and the
+// line break after it (LF, CRLF or CR, line by line), and the text after the
+// footer — which for every PEM this service writes is one "\n". The first
+// cut split on the line break and lost that last one, so no PEM it was given
+// rebuilt and every key the bytes arm existed for (an ML-DSA alternative
+// key, a composite) was kept as text.
+//
+// The label is RFC 7468 section 3's: printable characters other than '-',
+// joined by single spaces or hyphens ("ML-DSA-44 PRIVATE KEY" included).
+// A block with a second private key around it is not one block.
 function pemShape(text) {
   log.debug("Entering pemShape().");
-  const eol = text.indexOf('\r\n') >= 0 ? '\r\n' : '\n';
-  const lines = text.split(eol);
-  const head = /^-----BEGIN ([A-Z0-9 ]+)-----$/.exec(lines[0] || '');
+  const head = new RegExp('-----BEGIN ((?:[\\x21-\\x2C\\x2E-\\x7E]' +
+    '(?:[- ]?[\\x21-\\x2C\\x2E-\\x7E])*)?)-----').exec(text);
   if (!head) {
     log.debug("Leaving pemShape(). Not a PEM.");
     return null;
   }
   const footer = '-----END ' + head[1] + '-----';
-  const end = lines.indexOf(footer);
-  if (end < 2) {
+  const start = head.index + head[0].length;
+  const end = text.indexOf(footer, start);
+  if (end < 0) {
+    log.debug("Leaving pemShape(). No footer.");
+    return null;
+  }
+  const leading = text.slice(0, head.index);
+  const trailing = text.slice(end + footer.length);
+  if (leading.indexOf('PRIVATE KEY-----') >= 0 ||
+      trailing.indexOf('PRIVATE KEY-----') >= 0) {
+    log.debug("Leaving pemShape(). More than one key.");
+    return null;
+  }
+  // Alternately a line's base64 and the break after it.
+  const parts = text.slice(start, end).split(/(\r\n|\n|\r)/);
+  const widths = [];
+  const breaks = [];
+  let b64 = '';
+  for (let i = 0; i < parts.length; i += 1) {
+    if (i % 2) {
+      breaks.push(parts[i]);
+    } else if (/^[A-Za-z0-9+/=]*$/.test(parts[i])) {
+      widths.push(parts[i].length);
+      b64 += parts[i];
+    } else {
+      log.debug("Leaving pemShape(). Not base64 (a header line?).");
+      return null;
+    }
+  }
+  if (!b64) {
     log.debug("Leaving pemShape(). No body.");
     return null;
   }
-  const body = lines.slice(1, end);
-  const shape = {
-    head: lines[0], footer: footer, eol: eol, width: body[0].length,
-    trailing: lines.slice(end + 1).join(eol),
-    der: Buffer.from(body.join(''), 'base64')
-  };
+  // A buffer of its own, not a slice of node's shared pool, so that zeroing
+  // it touches nothing else and nothing else shares its memory.
+  const decoded = Buffer.from(b64, 'base64');
+  const der = Buffer.alloc(decoded.length);
+  decoded.copy(der);
+  decoded.fill(0);
+  if (der.toString('base64') !== b64) {
+    // Not canonical (padding left off, bits after the last byte): the bytes
+    // would not give this text back.
+    der.fill(0);
+    log.debug("Leaving pemShape(). Not canonical base64.");
+    return null;
+  }
+  const shape = { leading: leading, head: head[0], footer: footer,
+                  widths: widths, breaks: breaks, trailing: trailing,
+                  der: der };
   log.debug("Leaving pemShape().");
   return shape;
 }
@@ -7041,41 +7101,69 @@ function pemShape(text) {
 function pemFromShape(shape) {
   log.debug("Entering pemFromShape().");
   const b64 = shape.der.toString('base64');
-  const rows = [];
-  for (let i = 0; i < b64.length; i += shape.width) {
-    rows.push(b64.slice(i, i + shape.width));
-  }
+  let at = 0;
+  let body = '';
+  shape.widths.forEach(function (width, i) {
+    body += b64.slice(at, at + width);
+    at += width;
+    if (i < shape.breaks.length) {
+      body += shape.breaks[i];
+    }
+  });
   log.debug("Leaving pemFromShape().");
-  return [shape.head].concat(rows, [shape.footer]).join(shape.eol) +
-    (shape.trailing ? shape.eol + shape.trailing : '');
+  return shape.leading + shape.head + body + shape.footer + shape.trailing;
 }
 
-// How one tier key is held: `{ kind, read }`, `read` making the PEM; null
-// where the value is kept as it is (none, or an HSM key's reference).
-function heldTierKey(pem) {
-  log.debug("Entering heldTierKey().");
+// How one private key's PEM is held: `{ kind, read, key }`, `read` making
+// the stored text at each call; `kind: 'text'` with no `read` where neither
+// arm gives that text back; null where the value is kept as it is (none, or
+// an HSM key's reference). `key` is a KeyObject the caller parsed already (no
+// second parse), null for "do not parse", undefined for "parse it here".
+//
+// **EVERY ARM IS CHECKED AGAINST THE STORED TEXT BEFORE IT IS TRUSTED**:
+// what a reader gets is what was stored, byte for byte, or the text is kept
+// (and counted: `pkiKeyHolding()`, `keyMemoryReport()`).
+//
+//   * `KeyObject` — exporting it in the header's encoding gives the text
+//     back: RSA (PKCS#1, PKCS#8), the curves (SEC 1, PKCS#8), EdDSA. The
+//     KeyObject is returned as `key`, so a signer can be handed it rather
+//     than a PEM (`pki_revocation.js`).
+//   * `bytes` — the DER in a Buffer of its own with the PEM's shape around
+//     it. **This is how an ML-DSA alternative key and a composite key are
+//     held**, and it is not a KeyObject on purpose: OpenSSL 3.5 parses an
+//     RFC 9881 seed-only ML-DSA key but exports it as seed AND expanded key,
+//     a different PEM; OpenSSL 3.0 does not parse one at all; and no OpenSSL
+//     parses a composite. The bytes are in no string and can be zeroed,
+//     which a string cannot.
+function heldKeyText(pem, key) {
+  log.debug("Entering heldKeyText().");
   const text = typeof pem === 'string' ? pem : '';
   if (!text || crypto.isHsmKey(text) ||
       text.indexOf('PRIVATE KEY-----') < 0) {
-    log.debug("Leaving heldTierKey(). Kept as it is.");
+    log.debug("Leaving heldKeyText(). Kept as it is.");
     return null;
   }
   const type = text.indexOf('-----BEGIN RSA PRIVATE KEY') === 0 ? 'pkcs1'
     : (text.indexOf('-----BEGIN EC PRIVATE KEY') === 0 ? 'sec1' : 'pkcs8');
+  // node-forge writes a PEM with CRLF line ends and node with LF: the text
+  // made keeps the stored one's.
   const crlf = text.indexOf('\r\n') >= 0;
-  let key = null;
-  try {
-    key = crypto.privateKeyFrom(text);
-  } catch (e) {
-    // A key OpenSSL does not parse (a post-quantum alternative key in a
-    // form it does not take): its bytes are held instead, below.
-    log.debug("Caught in heldTierKey(): " + ((e && e.message) || e));
-    key = null;
+  let parsed = key;
+  if (parsed === undefined) {
+    try {
+      parsed = crypto.privateKeyFrom(text);
+    } catch (e) {
+      // A key OpenSSL does not parse (a post-quantum or composite key): its
+      // bytes are held instead, below.
+      log.debug("Caught in heldKeyText(): " + ((e && e.message) || e));
+      parsed = null;
+    }
   }
-  if (key && crypto.isKeyObject(key)) {
+  if (parsed && crypto.isKeyObject(parsed)) {
+    const object = parsed;
     const fromKey = function () {
       log.debug("Entering fromKey().");
-      const out = String(key.export({ type: type, format: 'pem' }));
+      const out = String(object.export({ type: type, format: 'pem' }));
       log.debug("Leaving fromKey().");
       return crlf ? out.replace(/\r?\n/g, '\r\n') : out;
     };
@@ -7084,26 +7172,33 @@ function heldTierKey(pem) {
       same = fromKey() === text;
     } catch (e) {
       // An export OpenSSL refuses for this kind of key: bytes, below.
-      log.debug("Caught in heldTierKey(): " + ((e && e.message) || e));
+      log.debug("Caught in heldKeyText(): " + ((e && e.message) || e));
       same = false;
     }
     if (same) {
-      log.debug("Leaving heldTierKey(). A KeyObject.");
-      return { kind: 'KeyObject', read: fromKey };
+      log.debug("Leaving heldKeyText(). A KeyObject.");
+      return { kind: 'KeyObject', read: fromKey, key: object };
     }
   }
   const shape = pemShape(text);
   if (shape && pemFromShape(shape) === text) {
-    log.debug("Leaving heldTierKey(). Bytes.");
-    return { kind: 'bytes', read: function () {
+    log.debug("Leaving heldKeyText(). Bytes.");
+    return { kind: 'bytes', key: null, read: function () {
       return pemFromShape(shape);
     } };
   }
   if (shape) {
     shape.der.fill(0);
   }
-  log.debug("Leaving heldTierKey(). Kept as text: it does not rebuild.");
-  return { kind: 'text', read: null };
+  log.debug("Leaving heldKeyText(). Kept as text: it does not rebuild.");
+  return { kind: 'text', read: null, key: null };
+}
+
+// A CA tier's key, parsed here.
+function heldTierKey(pem) {
+  log.debug("Entering heldTierKey().");
+  log.debug("Leaving heldTierKey().");
+  return heldKeyText(pem, undefined);
 }
 
 // One tier as this process holds it: a copy with its keys held, or the tier
@@ -7135,6 +7230,10 @@ function heldTier(tier) {
       return;
     }
     const read = held.read;
+    // `privateKeyObject` / `altPrivateKeyObject`: the KeyObject itself,
+    // where that is how the key is held, so a signer that can take one
+    // (`pki_revocation.js`'s CRL and OCSP signing) never makes the PEM.
+    const objectName = name.replace(/Pem$/, 'Object');
     Object.defineProperty(out, name, {
       enumerable: false,
       configurable: true,
@@ -7145,11 +7244,19 @@ function heldTier(tier) {
         Object.defineProperty(out, name, {
           enumerable: true, configurable: true, writable: true, value: value
         });
+        // A key written over the held one: the KeyObject is not its key.
+        delete out[objectName];
+        delete out[name + 'Held'];
       }
     });
     Object.defineProperty(out, name + 'Held', {
       enumerable: false, configurable: true, value: held.kind
     });
+    if (held.key) {
+      Object.defineProperty(out, objectName, {
+        enumerable: false, configurable: true, value: held.key
+      });
+    }
   });
   heldTiers.add(out);
   log.debug("Leaving heldTier().");
@@ -7178,6 +7285,17 @@ function mapTiers(row, fn) {
       changed = changed || issuing[useCase] !== out.issuing[useCase];
     });
     out.issuing = issuing;
+  }
+  // AND A STORED `tiers` (the review of #2369): `pki.js` composes the
+  // three-tier view on the way out and never stores it, but a row written
+  // before `saveRow()` dropped it carried the service Root's key there, as
+  // text, until it was next saved. Its tiers are held like the others.
+  if (Array.isArray(out.tiers)) {
+    const tiers = out.tiers.map(fn);
+    changed = changed || tiers.some(function (one, i) {
+      return one !== out.tiers[i];
+    });
+    out.tiers = tiers;
   }
   log.debug("Leaving mapTiers(). " + (changed ? "A copy." : "As it is."));
   return changed ? out : row;
