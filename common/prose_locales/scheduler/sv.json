@@ -1,4 +1,20 @@
 {
+  "sched.jobs.account.delete-dormant.title": {
+    "en": "42ea88cdcdb6e055",
+    "text": "Vilande och inaktiverade konton borttagna"
+  },
+  "sched.jobs.account.delete-dormant.describe": {
+    "en": "dd56e9d893146c21",
+    "text": "Av om inte account.deleteDormantAfterDays är större än 0 (det är 0 som standard). Tar bort varje konto som listats som vilande eller inaktiverat och som har stått kvar på listan så många dagar till, genom administratörens egen borttagning med angivande av det subjekt den förväntar sig, aldrig ett tjänstekonto eller någon som har en session eller en token, inte heller en administratör, en SCIM-etablerad eller federerad person om inte account.deleteIncludes nämner dem, och granskar körningen. Läser bara granskningsindexets rader, aldrig katalogen."
+  },
+  "sched.jobs.account.review-backfill.title": {
+    "en": "3c849ac348ae333b",
+    "text": "Kontogranskning: personer före 1.2.0"
+  },
+  "sched.jobs.account.review-backfill.describe": {
+    "en": "2acb305e7f910b58",
+    "text": "Registrerar de personer som fanns innan indexet för kontogranskning, en del per körning i nyckelordning, vid deras senaste multifaktorinloggning eller när kontot skapades, så att listorna över vilande och inaktiverade konton kan nämna dem, och försöker igen med varje indexskrivning som misslyckades. Gör inget mer när varje person har lästs."
+  },
   "sched.jobs.admin.dual-control.title": {
     "en": "4a848357fc83f6c6",
     "text": "Utgång av tvåpersonsgodkännanden"
@@ -183,6 +199,14 @@
     "en": "bbcb6fbdb123f2c7",
     "text": "Skriver om maskinvarutokenregistret och OATH- och YubiKey OTP-inventarierna från token på personernas poster, som är huvudkällan: körs för hand efter en återställning eller när ett index motsäger en post."
   },
+  "sched.jobs.identity-assurance.evidence-retention.title": {
+    "en": "001f9c55779b5729",
+    "text": "Lagring av bevis för identitetsverifiering"
+  },
+  "sched.jobs.identity-assurance.evidence-retention.describe": {
+    "en": "a3f4501f7515c6ab",
+    "text": "Tar bort beviset (dokumentnummer, utfärdare, serienummer, uppgifter om en post eller en borgensman) från varje identitetsverifiering äldre än oauth2.idaEvidenceRetentionDays, behåller dess förtroenderamverk, tillitsnivå, tidpunkt, process och de verifierade anspråken, och granskar varje person. Läser bara bevisindexets förfallna rader, aldrig katalogen, utom en del innehavare per körning tills de som registrerades före indexet har sorterats in."
+  },
   "sched.jobs.keys.credential-signer-rotate.title": {
     "en": "1b6cffa22d5fa379",
     "text": "Rotation av intygssignerare"
@@ -310,6 +334,14 @@
   "sched.jobs.mail.deliver.describe": {
     "en": "b1ea77995ea52a10",
     "text": "Skickar varje köat meddelande som har förfallit — ett nytt försök vars backoff har passerats, ett lån som har löpt ut, en rad som återställts efter en omstart — flyttar till döda brev alla som fortfarande väntar efter mail.retentionS, och tar bort avslutade rader efter den tiden."
+  },
+  "sched.jobs.oauth2.authorization-revocation.title": {
+    "en": "8e2a25c83653ab20",
+    "text": "Återkallande av token efter en behörighetsändring"
+  },
+  "sched.jobs.oauth2.authorization-revocation.describe": {
+    "en": "697ea46953681d4a",
+    "text": "Återkallar de utestående token för de personer och klienter som en stor behörighetsändring tog något ifrån, en del i taget, efter att skrivningen själv återkallat den första delen (oauth2.revokeOnAuthorizationChange). Varje del görs anspråk på och markören flyttas med jämför-och-byt, så att en ändring som en nod inte slutförde slutförs av nästa körning på valfri nod. Av i en sfär där inget väntar."
   },
   "sched.jobs.oauth2.backchannel-logout-sweep.title": {
     "en": "4cbeb4551a77fd01",
@@ -494,6 +526,22 @@
   "sched.jobs.pki.pins.audit.describe": {
     "en": "e5cc243756f71f7e",
     "text": "Underkastar varje fäst certifikat och varje post i sfärens förtroendelager för signerare kontrollerna i paranoid PKI-läge, behåller resultatet som /admin/pki/trust ritar, och loggar och mejlar det som ändrats."
+  },
+  "sched.jobs.pki.replaced-key-listing.title": {
+    "en": "50eee89588ef4db6",
+    "text": "CRL-listning av ersatta nyckelpar"
+  },
+  "sched.jobs.pki.replaced-key-listing.describe": {
+    "en": "9f554107fb7b0ba2",
+    "text": "Lägger på sin utfärdares CRL de signeringsnyckelpar som en rotation ersatte och vars listning misslyckades då, så att en förlitande part som läser CRL:en eller frågar OCSP-svararen får veta att de är återkallade utan att personen agerar igen."
+  },
+  "sched.jobs.pki.tls-owed-revocations.title": {
+    "en": "f3cdad94d1310f3d",
+    "text": "Utestående återkallelser av TLS-certifikat"
+  },
+  "sched.jobs.pki.tls-owed-revocations.describe": {
+    "en": "28d0d593bb87e70f",
+    "text": "Återkallar de TLS-klient- och meddelandesigneringscertifikat som en rotation ersatte, eller som en utfärdande skapade och inte kunde behålla, vars återkallelse inte skedde då, och reder ut en utfärdande vars process stannade, så att inget förblir giltigt utan att innehavaren agerar igen."
   },
   "sched.jobs.post-login.activity-mail.title": {
     "en": "ae44cc986739ab6b",

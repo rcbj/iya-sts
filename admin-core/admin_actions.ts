@@ -3170,6 +3170,7 @@ class AdminActions {
       email: email,
       days: body.days ? Number(body.days) : undefined,
       directorySubject: true, entryDn: entryDn,
+      replaces: Array.isArray(body.replaces) ? body.replaces : undefined,
       initiatingEntity: 'admin', via: '/admin/users'
     }).then(function (made) {
       if (!made.ok) {
@@ -3250,7 +3251,8 @@ class AdminActions {
     }
     const spec: any = {
       kind: kind, keyAlg: body.keyAlg || undefined, label: body.label || '',
-      days: body.days ? Number(body.days) : undefined, purpose: purpose
+      days: body.days ? Number(body.days) : undefined, purpose: purpose,
+      replaces: Array.isArray(body.replaces) ? body.replaces : undefined
     };
     spec[kind === 'application' ? 'application' : 'username'] = holder;
     return tlsClientCertificates.issue(undefined, spec)
@@ -4464,6 +4466,20 @@ class AdminActions {
     // Any entry's UUID is DirectoryEntry's (#1579).
     const uuid = DomainMap.fieldOf('DirectoryEntry', 'entryUuid', attrs);
     const subject = uuid ? 'urn:uuid:' + String(uuid).toLowerCase() : '';
+    // NOT THE PERSON THE CALLER MEANT (ASVS 5.0.0 14.2.7): a caller that
+    // named a subject is refused, and nothing is deleted, when the entry
+    // the name finds now is somebody else.
+    if (ctx.expectSubject &&
+        ctx.expectSubject.toLowerCase() !== subject.toLowerCase()) {
+      audit('refused', who + ' is no longer the person ' +
+            ctx.expectSubject + ' the delete was meant for',
+            'STS-RETAIN-0009', dn);
+      log.debug("Leaving AdminActions.deletePersonAction(). Another " +
+                "person.");
+      return this.refused('STS-RETAIN-0009', { ok: false, errors: ['"' +
+        who + '" is not the person this delete was meant for, so nothing ' +
+        'was deleted.'] });
+    }
     // THE BOOTSTRAP ADMINISTRATOR is refused by `deletePerson()` below, for
     // every door, and that refusal is the one it meets here too: it holds
     // both console roles, and would otherwise be told it is the last holder.
@@ -4495,8 +4511,12 @@ class AdminActions {
         'realm, and nobody would be left to grant it. Grant it to ' +
         'somebody else first.'] });
     }
+    // `job`: `common/account_review.ts`'s optional delete of a dormant or
+    // disabled account (ASVS 5.0.0 14.2.7), which comes through this door
+    // so every refusal and clean-up here is its too.
     const removed = ldap.deletePerson(dn, { door: ctx.via === 'api'
-      ? 'POST /admin-api/users/delete' : 'the admin console' });
+      ? 'POST /admin-api/users/delete'
+      : (ctx.via === 'job' ? 'a scheduler job' : 'the admin console') });
     if (!removed || !removed.ok) {
       const code = errorCodes.codeOf(removed) || 'STS-LDAP-0013';
       const reason = String((removed && removed.reason) || '');
@@ -4654,7 +4674,16 @@ class AdminActions {
                     ? { username: String(given.admin.username),
                         sub: String(given.admin.sub || ''),
                         realm: String(given.admin.realm || '') }
-                    : null };
+                    : null,
+                  // THE SUBJECT A CALLER EXPECTS THE NAMED PERSON TO BE
+                  // (ASVS 5.0.0 14.2.7): `common/account_review.ts`'s
+                  // optional delete names a person by the name its index
+                  // holds, and a name can have changed hands since — a
+                  // rename, a delete and a new person under the old name.
+                  // A delete whose entry is not this subject is refused
+                  // (`deletePersonAction()`). The context's, never the
+                  // body's: no API caller can set it.
+                  expectSubject: String(given.expectSubject || '') };
 
     // AN ADMINISTRATOR UPGRADES A PERSON'S CLASSICAL PASSKEY (#939). The
     // assertion and ML-DSA registration both run in the operator's browser;
@@ -8931,7 +8960,8 @@ class AdminActions {
       return tlsClientCertificates.issue(undefined, {
         kind: 'application', application: holder,
         keyAlg: body.keyAlg || undefined, label: body.label || '',
-        days: body.days ? Number(body.days) : undefined
+        days: body.days ? Number(body.days) : undefined,
+        replaces: Array.isArray(body.replaces) ? body.replaces : undefined
       }).then(function (made) {
         if (!made.ok) {
           log.debug("Leaving AdminActions.applicationsAction(). The issue " +

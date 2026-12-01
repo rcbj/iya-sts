@@ -1811,6 +1811,10 @@
     "en": "822d13c8d94685a0",
     "text": "May Grant Management grant na na-revoke"
   },
+  "audit.actions.oauth2.authorization-change-revoked.label": {
+    "en": "1527a1b2ab8587e1",
+    "text": "Binawi ang mga token na nagdadala ng awtorisasyong inalis"
+  },
   "audit.actions.oauth2.par.withdraw.label": {
     "en": "f3413ee65719b6eb",
     "text": "May pushed authorization request na binawi"
@@ -2426,6 +2430,18 @@
   "audit.actions.account.enable.label": {
     "en": "8e93f6c58f12f275",
     "text": "Pinagana ang account ng isang tao"
+  },
+  "audit.actions.account.dormant-delete.label": {
+    "en": "8156e95890dbbd27",
+    "text": "Binura ng opsyonal na job ang mga hindi aktibo at naka-disable na account"
+  },
+  "audit.actions.identity-assurance.evidence-expired.label": {
+    "en": "1d2bd59448933531",
+    "text": "Binura ang ebidensya ng beripikasyon ng pagkakakilanlan ng isang tao pagkatapos ng pagpapanatili nito"
+  },
+  "audit.actions.identity-assurance.evidence-retention.label": {
+    "en": "7c650ddb7328b0ab",
+    "text": "Tumakbo ang job ng pagpapanatili ng ebidensya ng beripikasyon ng pagkakakilanlan"
   },
   "audit.actions.enrollment.hostname.add.label": {
     "en": "d87645d47198c4be",

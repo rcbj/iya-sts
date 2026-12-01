@@ -411,6 +411,38 @@
     "en": "ee9334d5a57de03e",
     "text": "Ajoute preload à Strict-Transport-Security, que seul le mode produit envoie, afin que le nom d'hôte puisse être soumis à la liste de préchargement des navigateurs sur hstspreload.org. Le préchargement engage tout le domaine enregistrable et chaque sous-domaine à utiliser HTTPS dans tous les navigateurs, et quitter la liste prend des mois. Envoyé seulement tant que Appliquer HSTS aux sous-domaines est activé."
   },
+  "account.dormantAfterDays|label": {
+    "en": "736a3224376379e5",
+    "text": "Un compte est inactif après (jours sans activité)"
+  },
+  "account.dormantAfterDays|description": {
+    "en": "35eda736831a72bf",
+    "text": "Directory > Account review liste une personne qui, depuis ce nombre de jours, ne s’est pas connectée, n’a pas utilisé de jeton d’actualisation, n’est pas revenue à une session d’authentification unique, n’a pas poursuivi d’autorisation GNAP et n’a pas renouvelé de ticket Kerberos. Une personne que ce service n’a pas vue active depuis qu’il l’enregistre est comptée depuis sa dernière connexion multifacteur ou sa création, et la liste indique laquelle. Lister ne supprime rien."
+  },
+  "account.disabledReviewAfterDays|label": {
+    "en": "638fcd21cc44399f",
+    "text": "Un compte désactivé est examiné après (jours)"
+  },
+  "account.disabledReviewAfterDays|description": {
+    "en": "40deed9aa32dddce",
+    "text": "Directory > Account review liste un compte désactivé depuis plus de ce nombre de jours. Un compte désactivé avant que ce service n’enregistre la date est compté à partir du moment où il a commencé à le faire. Lister ne supprime rien."
+  },
+  "account.deleteDormantAfterDays|label": {
+    "en": "0bd005d4f1e2c17a",
+    "text": "Supprimer un compte listé après (jours supplémentaires)"
+  },
+  "account.deleteDormantAfterDays|description": {
+    "en": "cb3b437db109a544",
+    "text": "0, la valeur par défaut, ne supprime jamais personne. Au-dessus de 0, une tâche quotidienne supprime un compte resté sur la liste des inactifs ou des désactivés ce nombre de jours de plus, par la même suppression qu’un administrateur (ses groupes, rôles et sessions partent avec lui), jamais un compte de service, une personne détenant encore une session ou un jeton, l’administrateur d’amorçage ni le dernier détenteur d’un rôle de console, ni (sauf si account.deleteIncludes les nomme) un administrateur ou une personne provisionnée par SCIM ou par un partenaire, et audite chacune. Le temps antérieur à l’enregistrement de l’activité par ce service n’est pas compté."
+  },
+  "account.deleteIncludes|label": {
+    "en": "caaea1ab97b5a78b",
+    "text": "La tâche de suppression peut aussi supprimer"
+  },
+  "account.deleteIncludes|description": {
+    "en": "3a7e6069f94ecfd2",
+    "text": "Vide, la valeur par défaut : la tâche de suppression ne supprime jamais un administrateur de la console (membre du groupe d’un rôle de console), une personne provisionnée par un client SCIM ni une personne provisionnée par un partenaire de fédération ; ils restent listés. Nommez administrators, scim ou federated, séparés par des virgules, pour qu’elle les supprime aussi. Personne détenant une session d’authentification unique ou un jeton, et aucun compte de service, n’est jamais supprimé."
+  },
   "cspReports.forwardUrl|label": {
     "en": "74e7e76b0277e92e",
     "text": "Transférer les rapports de violation CSP à"
@@ -2971,6 +3003,14 @@
     "en": "42aec2a5fc3b3ef7",
     "text": "REFUSER une requête d’autorisation ou de jeton qui demande une permission non accordée au client, EN MODE DÉVELOPPEMENT — le mode produit en refuse toujours une, quoi qu’indique ce paramètre. Une permission est définie sur une application ressource — un URI de base et un nom, réunis en `https://example.com/write` — et accordée à une application cliente sur sa propre entrée ; /admin/delegation est le registre et définit les deux. Avec ce paramètre DÉSACTIVÉ (la valeur par défaut) en développement, une permission non accordée est tout de même honorée : le jeton a pour audience l’URI de base et porte le nom de la permission dans sa revendication de portée, exactement comme une permission accordée, la requête est journalisée comme non accordée et la console la signale. ACTIVÉ, la même requête est refusée avec `invalid_scope` au point de terminaison d’AUTORISATION — là où le client peut encore en être informé — et au point de terminaison de jeton pour les grants qui n’y passent jamais. Une portée qui ne nomme aucune permission définie n’est affectée dans aucun des deux modes : c’est une portée ordinaire, accordée comme tout le reste ici. Il NE réévalue PAS une autorisation déjà émise ; l’actualisation d’un code obtenu avant l’activation du paramètre fonctionne donc toujours. Non demandé pour client_credentials (#551) : sans personne derrière le jeton, une autorisation déléguée ne compte pas, et c’est un rôle que détient le client qui décide, dans tous les modes."
   },
+  "oauth2.revokeOnAuthorizationChange|label": {
+    "en": "4cbf4ee378c18c80",
+    "text": "Révoquer les jetons quand une autorisation est retirée"
+  },
+  "oauth2.revokeOnAuthorizationChange|description": {
+    "en": "2464d72d6a359cfa",
+    "text": "Indique si le retrait d'une autorisation révoque aussitôt les jetons OAuth en cours qui la portent : un rôle supprimé, une personne ou un groupe retiré d'un rôle, une personne qui quitte un groupe, une permission retirée d'un rôle, un client qui ne confère plus un rôle, une application retirée d'un rôle, une permission déléguée révoquée à un client, une permission retirée de sa ressource, ou un scope autorisé retiré que la politique de scopes refuse désormais. Les jetons d'accès et de rafraîchissement concernés sont trouvés par l'index du registre des jetons (la personne, le client), jamais par un parcours, et révoqués comme /oauth2/revoke en révoque un : l'introspection répond inactif, le rafraîchissement est refusé et /admin-api, /account-api, /report-api et UserInfo les refusent ; chaque changement est journalisé avec son nombre (oauth2.authorization-change-revoked). Un jeton d'accès JWT qu'un tiers valide par sa seule signature n'est pas atteint, et le token-claims-change CAEP est envoyé comme avant. **`auto` est activé en mode produit et désactivé en développement** (mode.revokesTokensOnAuthorizationChange()) ; `on` et `off` l'imposent dans l'un ou l'autre mode."
+  },
   "oauth2.tokenExchangeAudience|label": {
     "en": "c46816bd0124e69f",
     "text": "Audience d’une assertion échangée"
@@ -4235,6 +4275,14 @@
     "en": "6381e314e34a5240",
     "text": "ACTIVÉ, la valeur par défaut : une connexion par portefeuille avec un justificatif émis par ce domaine enregistre une vérification electronic_record des revendications divulguées avec lesquelles l’entrée de la personne concorde, et une connexion par certificat client une vérification electronic_signature de celles du sujet, chacune remplaçant la précédente, sous le premier de oauth2.idaTrustFrameworks. DÉSACTIVÉ, seul ce qu’un administrateur enregistre est publié comme verified_claims."
   },
+  "oauth2.idaEvidenceRetentionDays|label": {
+    "en": "cbbaf32020b58297",
+    "text": "Conserver les preuves de vérification d’identité pendant (jours)"
+  },
+  "oauth2.idaEvidenceRetentionDays|description": {
+    "en": "b9bb6f680ffd7aa3",
+    "text": "Durée de conservation des preuves de la vérification d’identité d’une personne après l’heure de la vérification : les détails du document, de l’enregistrement, du garant ou de la signature, dont les numéros de document et de série. Une tâche quotidienne les supprime ensuite, en conservant le cadre de confiance, le niveau d’assurance, l’heure, le processus et les claims vérifiés, de sorte que ce qui est remis à une partie de confiance ne change pas, et audite chaque personne. 0 conserve les preuves aussi longtemps que l’enregistrement."
+  },
   "pki.crlLifetimeMinutes|label": {
     "en": "d97fab4aaf495d26",
     "text": "Durée pendant laquelle une CRL se déclare à jour"
@@ -4496,32 +4544,40 @@
     "text": "Certificats client TLS qu’une personne peut détenir"
   },
   "pki.personTlsClientCertificateMax|description": {
-    "en": "7fd3b5724d944994",
-    "text": "Nombre de certificats client TLS encore valides qu’une personne peut s’émettre elle-même sur le portail utilisateur — un par navigateur ou appareil. Un certificat révoqué ou expiré n’est pas compté. Au-delà, le portail refuse (STS-PKI-0170) plutôt que de révoquer un certificat plus ancien que quelqu’un utilise peut-être encore. L’émission est également soumise à pki.personSelfService et aux deux limites de débit en libre-service ci-dessus."
+    "en": "7176310ac2ba891e",
+    "text": "Le nombre de certificats client TLS non expirés qu'une personne peut détenir depuis le portail utilisateur — un par navigateur ou appareil. Un certificat révoqué compte jusqu'à son expiration, si bien qu'en révoquer un ne libère pas de place pour un autre ; une personne qui en détient déjà davantage les conserve. Au-delà, le portail refuse (STS-PKI-0170). L'émission est aussi soumise à pki.personSelfService et aux deux limites de débit libre-service ci-dessus."
+  },
+  "pki.personSshCertificateMax|label": {
+    "en": "965110ab182911dd",
+    "text": "Certificats utilisateur SSH qu'une personne peut détenir"
+  },
+  "pki.personSshCertificateMax|description": {
+    "en": "6563db4f548d86d0",
+    "text": "Le nombre de certificats utilisateur SSH non expirés qu'une personne peut détenir, qu'elle les ait émis sur le portail utilisateur ou qu'un administrateur l'ait fait. Un certificat révoqué compte jusqu'à son expiration, car il est conservé jusque-là ; une émission qui produit aussi un certificat ML-DSA compte pour deux. Au-delà, l'émission est refusée (STS-SSHCA-0012, HTTP 429) jusqu'à ce qu'un certificat expire."
   },
   "pki.personSigningKeyMax|label": {
     "en": "c0e7cbdfb8a79e59",
     "text": "Paires de clés de signature qu’une personne peut détenir par profil"
   },
   "pki.personSigningKeyMax|description": {
-    "en": "1d80e5c622370c1b",
-    "text": "Combien de paires de clés de signature d’assertions encore valides une personne peut détenir pour CHAQUE profil — RFC 7523 (JWT) et RFC 7522 (SAML 2.0) sont comptés séparément —, qu’elles aient été émises sur le portail utilisateur, émises par un administrateur ou téléversées. Une paire de clés révoquée ou expirée ne compte pas. Au-delà, le portail remplace son bouton Générer par une note et chaque porte refuse (STS-PKI-0223) plutôt que de révoquer une paire de clés plus ancienne que quelqu’un utilise peut-être encore."
+    "en": "755b3cf1412e2d5a",
+    "text": "Le nombre de paires de clés de signature d'assertions non expirées qu'une personne peut détenir pour CHAQUE profil — RFC 7523 (JWT) et RFC 7522 (SAML 2.0) sont comptés séparément — qu'elles soient émises sur le portail utilisateur, émises par un administrateur ou téléversées. Une paire de clés révoquée compte jusqu'à son expiration, sauf celle révoquée dans le même acte qui émet sa remplaçante (la clé d'un PEP distant renouvelée avec revokePrevious), qui cesse aussitôt de compter ; une paire révoquée seule puis remplacée ensuite compte toujours. Au-delà, le portail remplace son bouton Générer par une note et chaque porte refuse (STS-PKI-0223)."
   },
   "pki.applicationTlsClientCertificateMax|label": {
     "en": "e59c9133f8c60a2e",
     "text": "Certificats client TLS qu’une application peut détenir"
   },
   "pki.applicationTlsClientCertificateMax|description": {
-    "en": "286a6641dd93e940",
-    "text": "Nombre de certificats client TLS encore valides qu’un administrateur peut émettre pour une application depuis sa section Identifiants dans /admin/applications ou via POST /admin-api/applications/issue-tls-client-certificate — un par instance, ou deux pendant la rotation d’un certificat. Un certificat révoqué ou expiré n’est pas compté. Au-delà, l’émission est refusée (STS-PKI-0180) plutôt que de révoquer un certificat qu’une instance en cours d’exécution présente peut-être encore."
+    "en": "d60cf66d5bd72403",
+    "text": "Le nombre de certificats client TLS non expirés qu'un administrateur peut émettre pour une application depuis sa section Credentials sur /admin/applications ou POST /admin-api/applications/issue-tls-client-certificate — un par instance, ou deux pendant la rotation d'un certificat. Un certificat révoqué compte jusqu'à son expiration. Au-delà, l'émission est refusée (STS-PKI-0180)."
   },
   "pki.messageSigningCertificateMax|label": {
     "en": "2078d7e204e3c515",
     "text": "Certificats de signature de messages qu’un détenteur peut détenir"
   },
   "pki.messageSigningCertificateMax|description": {
-    "en": "678ad23609f721b2",
-    "text": "Nombre de certificats de signature de messages encore valides (ceux avec lesquels un demandeur WS-Trust signe sa requête) qu’un administrateur peut émettre pour une personne ou une application, depuis /admin/users, /admin/applications ou /admin-api. Un certificat révoqué ou expiré n’est pas compté. Au-delà, l’émission est refusée (STS-PKI-0220) plutôt que de révoquer un certificat avec lequel quelqu’un signe peut-être encore."
+    "en": "3ace2d5f62e73554",
+    "text": "Le nombre de certificats de signature de messages non expirés (ceux avec lesquels un demandeur WS-Trust signe sa requête) qu'un administrateur peut émettre pour une personne ou une application, depuis /admin/users, /admin/applications ou /admin-api. Un certificat révoqué compte jusqu'à son expiration. Au-delà, l'émission est refusée (STS-PKI-0220)."
   },
   "pki.pinnedSigners|label": {
     "en": "61f6416af5f10e1b",
@@ -5236,8 +5292,8 @@
     "text": "Nombre maximal d’identifiants de jetons révoqués conservés par domaine"
   },
   "oauth2.maxRevokedJtis|description": {
-    "en": "29a796836e31f79b",
-    "text": "Nombre maximal de révocations de jetons (par jti) qu’un domaine de confiance conserve, dans chaque processus. Une révocation est de toute façon supprimée dès que son jeton a expiré (la tâche horaire oauth2.expired-token-purge) : cette limite ne borne donc que les révocations de jetons pas encore expirés et de jetons dont l’expiration est inconnue. À la limite, une révocation expirée est supprimée en premier ; ce n’est qu’en l’absence de telles révocations que celle du jeton qui expire LE PLUS TÔT est oubliée — **et ce jeton est alors de nouveau accepté par chaque contrôle qui n’interroge que ce registre** (introspection, UserInfo, l’octroi d’actualisation), jusqu’à son expiration. Chacune de ces pertes est journalisée sous STS-OAUTH-0787. Augmentez cette valeur plutôt que de la diminuer : une révocation représente environ cent octets."
+    "en": "24398e8b4931bb7b",
+    "text": "Nombre maximal de révocations de jetons (par jti) qu’un domaine de confiance conserve, dans chaque processus. Une révocation est de toute façon supprimée dès que son jeton a expiré (la tâche horaire oauth2.expired-token-purge) : cette limite ne borne donc que les révocations de jetons pas encore expirés et de jetons dont l’expiration est inconnue. À la limite, les révocations expirées sont supprimées (au plus une fois par minute) ; **une révocation non expirée n’est jamais oubliée** : s’il n’y en a aucune d’expirée, le registre dépasse la limite, ce qui est journalisé sous STS-OAUTH-1024, et chaque révocation disparaît à l’expiration de son jeton. Augmentez cette valeur plutôt que de la diminuer : une révocation représente environ cent octets."
   },
   "oauth2.clockSkewS|label": {
     "en": "6f51034832d25890",
@@ -9967,6 +10023,38 @@
     "en": "66b5d1a088266f41",
     "text": "La fréquence à laquelle chaque processus maintient à jour les fichiers téléversés qu’il importe et les rapports qu’il construit, et supprime les reliquats d’un processus arrêté (risk.upload-cleanup, report.build-cleanup), et la fréquence à laquelle la tâche risk.stalled-imports recherche une version abandonnée. Maintenez-la bien en dessous de risk.importStallMinutes."
   },
+  "risk.uploadsInProgressPerPerson|label": {
+    "en": "7be81233de5016bd",
+    "text": "Téléversements de jeux de données en cours par personne"
+  },
+  "risk.uploadsInProgressPerPerson|description": {
+    "en": "06a8fec6514eb0ef",
+    "text": "Le nombre de téléversements de jeux de données qu'un administrateur peut avoir en cours à la fois, dans le domaine par lequel il téléverse, tous les nœuds ensemble. Un téléversement est en cours dès que son fichier commence et jusqu'à la fin de son importation, quelle qu'en soit l'issue. Un téléversement de plus est refusé (STS-RISK-0059, HTTP 429) avant qu'un seul octet en soit stocké."
+  },
+  "risk.uploadBytesInProgressPerPerson|label": {
+    "en": "a5f77d5eb7ee3b94",
+    "text": "Octets de téléversements en cours par personne"
+  },
+  "risk.uploadBytesInProgressPerPerson|description": {
+    "en": "7f9e6bbdc1bab0c0",
+    "text": "Le nombre maximal d'octets que les téléversements en cours d'un administrateur peuvent compter ensemble, tous les nœuds ensemble. Chaque téléversement compte la longueur qu'il déclare, ou risk.uploadMaxBytes s'il n'en déclare aucune. La valeur par défaut correspond à deux téléversements de la taille maximale par défaut."
+  },
+  "risk.uploadsInProgressPerRealm|label": {
+    "en": "a72cf0345fd35b13",
+    "text": "Téléversements de jeux de données en cours par domaine"
+  },
+  "risk.uploadsInProgressPerRealm|description": {
+    "en": "de6ec2195a5acbfd",
+    "text": "Le nombre de téléversements de jeux de données que l'ensemble des personnes téléversant par un même domaine peuvent avoir en cours à la fois, tous les nœuds ensemble. Un téléversement de plus est refusé (STS-RISK-0059, HTTP 429) avant qu'un seul octet en soit stocké."
+  },
+  "risk.uploadBytesInProgressPerRealm|label": {
+    "en": "c0198fcf7bad60d4",
+    "text": "Octets de téléversements en cours par domaine"
+  },
+  "risk.uploadBytesInProgressPerRealm|description": {
+    "en": "fb07c624620028f9",
+    "text": "Le nombre maximal d'octets que les téléversements en cours par un même domaine peuvent compter ensemble, tous les nœuds ensemble. Dimensionnez le répertoire de téléversement (risk.uploadDirectory) en conséquence, pour chaque domaine qui téléverse."
+  },
   "risk.datasetShrinkLimitPercent|label": {
     "en": "46aea694920bebd6",
     "text": "Réduction maximale acceptée (pourcentage)"
@@ -13238,6 +13326,22 @@
   "report.burstWindowS|description": {
     "en": "a2c810d0b543ac0b",
     "text": "La fenêtre dans laquelle report.burstActsPerSubject est compté, en secondes. Une fenêtre fixe, comme toute limite de débit ici. Une valeur plus longue que report.actWindowS est comptée comme cette fenêtre."
+  },
+  "report.artifactsPerPerson|label": {
+    "en": "1f6a70c2f58c8087",
+    "text": "Résultats de rapport conservés par personne"
+  },
+  "report.artifactsPerPerson|description": {
+    "en": "79782cf36c67fda6",
+    "text": "Le nombre de résultats de rapport terminés qu'une personne peut détenir à la fois. Au-delà, une nouvelle tâche est refusée (STS-REPORT-0063, HTTP 429) jusqu'à ce qu'un résultat expire (report.artifactRetentionS)."
+  },
+  "report.artifactBytesPerPerson|label": {
+    "en": "3e01a3a2dd8c27b5",
+    "text": "Octets de résultats de rapport conservés par personne"
+  },
+  "report.artifactBytesPerPerson|description": {
+    "en": "17587c49edd53358",
+    "text": "Le nombre maximal d'octets que les résultats de rapport terminés d'une personne peuvent occuper ensemble. Une tâche est refusée lorsque la personne en détient déjà autant, et un résultat qui dépasserait cette limite n'est pas stocké et sa tâche échoue (STS-REPORT-0063)."
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",

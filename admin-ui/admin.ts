@@ -1576,6 +1576,18 @@ const SECTIONS = [
                'compliance, and when it was last used. Click one to edit ' +
                'it, add or remove a key, give it to another owner or remove ' +
                'it; register one by hand at the foot of the list.' },
+      // ACCOUNT REVIEW (ASVS 5.0.0 14.2.7): the dormant and disabled
+      // accounts of the realm, a page at a time, out of
+      // `common/account_review.ts`'s index; a list to act on, so a
+      // destination in Directory beside the people it lists. Drawn by
+      // `admin-ui/web_account_review.ts` from `GET /admin-api/account-review`.
+      { path: '/admin/account-review', label: 'Account review',
+        blurb: 'The people of this realm who have not signed in for ' +
+               'account.dormantAfterDays and the accounts disabled for ' +
+               'more than account.disabledReviewAfterDays, a page at a ' +
+               'time, each with when it was last seen. Listing deletes ' +
+               'nobody; an optional job, off by default, deletes what has ' +
+               'stayed listed for account.deleteDormantAfterDays more.' },
       // HARDWARE TOKENS (#1955 P1): the device register's sibling, beside
       // it and in Directory for its reason — the register is somebody's,
       // and the page is a destination. Drawn by `web_hardware_tokens.ts`
@@ -8872,6 +8884,7 @@ const SETTING_HOMES = [
   { group: 'Listeners', pages: ['/admin/listeners'] },
   { group: 'Malware scanning', pages: ['/admin/malware-scanning'] },
   { group: 'CSP reports', pages: ['/admin/csp-reports'] },
+  { group: 'Account review', pages: ['/admin/account-review'] },
   // ONE GROUP PER TLS LISTENER (#429): its own rows, generated in
   // common/config.js, and its client-certificate pair.
   { group: 'Listener: Main port', pages: ['/admin/listeners'] },

@@ -1351,6 +1351,23 @@ XACML attributes; [Fine-grained authorization](fga.md#the-console-and-the-api)
 walks through both. [Applications](applications.md) documents the page,
 `/admin/applications/new`, the schema and CORS.
 
+### Account review — `/admin/account-review`
+
+The people of the realm who have not signed in, redeemed a refresh token or
+come back to a sign-on session for
+`account.dormantAfterDays` (365 days) and the accounts disabled for more than
+`account.disabledReviewAfterDays` (90 days), on two tabs of one list, a page at
+a time. Each row links to the person's page, where you decide what to do, and
+says when they were last seen and what that time is: an observed sign-in, a
+multi-factor sign-in recorded before 1.2.0, or the account's creation. Listing
+changes nothing. The optional delete, `account.deleteDormantAfterDays`, is off
+(0) by default; the page's settings turn it on. It never deletes anybody still
+holding a session or a token, and administrators and SCIM- or
+partner-provisioned people stay listed but undeleted unless
+`account.deleteIncludes` names them. `GET
+/admin-api/account-review` answers the same page. See
+[Data classification](data-classification.md#retention).
+
 ### Hardware tokens — `/admin/hardware-tokens`, and OpenPGP keys — `/admin/openpgp`
 
 The registers of what people carry, filed under Directory because each is
@@ -1702,7 +1719,9 @@ with `oauth2.delegatedPermissionsEnforced` off, an ungranted permission is
 honoured, logged as ungranted and marked on the console. With it on, the request
 is refused `invalid_scope` at the authorization endpoint, and at the token
 endpoint for grants that never reach it. A grant already issued is not
-re-judged.
+re-judged. A grant you REVOKE does revoke, in product mode, the outstanding
+tokens that carry the permission (see [When an authorization is taken
+away](authorization.md#when-an-authorization-is-taken-away)).
 
 One-to-many and many-to-one need no store of their own: three permissions
 granted to one client are three values on its entry; one permission granted to

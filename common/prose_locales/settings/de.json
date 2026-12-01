@@ -411,6 +411,38 @@
     "en": "ee9334d5a57de03e",
     "text": "Fügt preload zu Strict-Transport-Security hinzu, das nur der Produktmodus sendet, sodass der Hostname bei hstspreload.org für die Preload-Liste der Browser eingereicht werden kann. Das Preloading verpflichtet die gesamte registrierbare Domäne und jede Subdomäne in jedem Browser auf HTTPS, und das Verlassen der Liste dauert Monate. Wird nur gesendet, solange HSTS auf Subdomänen anwenden eingeschaltet ist."
   },
+  "account.dormantAfterDays|label": {
+    "en": "736a3224376379e5",
+    "text": "Ein Konto ist ruhend nach (Tagen ohne Aktivität)"
+  },
+  "account.dormantAfterDays|description": {
+    "en": "35eda736831a72bf",
+    "text": "Directory > Account review listet eine Person, die sich so viele Tage nicht angemeldet, kein Aktualisierungstoken eingelöst, keine Single-Sign-on-Sitzung wieder genutzt, keine GNAP-Berechtigung fortgesetzt und kein Kerberos-Ticket erneuert hat. Eine Person, die dieser Dienst seit Beginn der Aufzeichnung nicht aktiv sah, wird ab ihrer letzten Mehrfaktor-Anmeldung oder ihrer Erstellung gezählt, und die Liste sagt, wovon. Das Auflisten löscht nichts."
+  },
+  "account.disabledReviewAfterDays|label": {
+    "en": "638fcd21cc44399f",
+    "text": "Ein deaktiviertes Konto wird geprüft nach (Tagen)"
+  },
+  "account.disabledReviewAfterDays|description": {
+    "en": "40deed9aa32dddce",
+    "text": "Directory > Account review listet ein Konto, das länger als so viele Tage deaktiviert ist. Ein Konto, das deaktiviert wurde, bevor dieser Dienst den Zeitpunkt aufzeichnete, wird ab dem Beginn der Aufzeichnung gezählt. Das Auflisten löscht nichts."
+  },
+  "account.deleteDormantAfterDays|label": {
+    "en": "0bd005d4f1e2c17a",
+    "text": "Ein gelistetes Konto löschen nach weiteren (Tagen)"
+  },
+  "account.deleteDormantAfterDays|description": {
+    "en": "cb3b437db109a544",
+    "text": "0, der Standard, löscht nie jemanden. Über 0 löscht ein täglicher Auftrag ein Konto, das so viele Tage länger auf der Liste der ruhenden oder deaktivierten Konten stand, über dasselbe Löschen wie ein Administrator (seine Gruppen, Rollen und Sitzungen gehen mit), nie ein Dienstkonto, niemanden, der noch eine Sitzung oder ein Token hält, nicht den Bootstrap-Administrator oder den letzten Inhaber einer Konsolenrolle und (sofern account.deleteIncludes sie nicht nennt) keinen Administrator und keine per SCIM oder von einem Partner bereitgestellte Person, und protokolliert jedes. Zeit, bevor dieser Dienst Aktivität aufzeichnete, wird nicht gezählt."
+  },
+  "account.deleteIncludes|label": {
+    "en": "caaea1ab97b5a78b",
+    "text": "Der Löschauftrag darf außerdem löschen"
+  },
+  "account.deleteIncludes|description": {
+    "en": "3a7e6069f94ecfd2",
+    "text": "Leer, der Standard: Der Löschauftrag löscht nie einen Konsolenadministrator (Mitglied der Gruppe einer Konsolenrolle), eine von einem SCIM-Client bereitgestellte Person oder eine von einem Föderationspartner bereitgestellte Person; sie bleiben gelistet. Nennen Sie administrators, scim oder federated, durch Kommas getrennt, damit er auch sie löscht. Niemand, der eine Single-Sign-on-Sitzung oder ein Token hält, und kein Dienstkonto wird je gelöscht."
+  },
   "cspReports.forwardUrl|label": {
     "en": "74e7e76b0277e92e",
     "text": "CSP-Verstoßberichte weiterleiten an"
@@ -2971,6 +3003,14 @@
     "en": "42aec2a5fc3b3ef7",
     "text": "LEHNEN SIE eine Autorisierungs- oder Token-Anfrage AB, die eine Berechtigung verlangt, die dem Client nicht gewährt wurde, IM ENTWICKLUNGSMODUS — der Produktmodus lehnt eine immer ab, ganz gleich, was dies sagt. Eine Berechtigung ist auf einer Ressourcenanwendung definiert — eine Basis-URI und ein Name, zusammengefügt zu `https://example.com/write` — und einer Client-Anwendung auf ihrem eigenen Eintrag gewährt; /admin/delegation ist das Register und definiert beides. Bei AUS (der Standard) wird in der Entwicklung eine nicht gewährte Berechtigung trotzdem erfüllt: Das Token ist an die Basis-URI adressiert und trägt den Berechtigungsnamen in seinem Scope-Claim genau so, wie es eine gewährte täte, die Anfrage wird als nicht gewährt protokolliert und die Konsole markiert sie. Bei EIN wird dieselbe Anfrage mit `invalid_scope` am AUTORISIERUNGSENDPUNKT abgelehnt — wo dem Client noch Bescheid gegeben werden kann — und am Token-Endpunkt für die Grants, die ihn nie erreichen. Ein Scope, der keine definierte Berechtigung nennt, bleibt in beiden Modi unberührt: Es ist ein gewöhnlicher Scope, gewährt, wie hier alles andere gewährt wird. Es beurteilt einen bereits ausgestellten Grant NICHT neu, sodass ein Refresh eines Codes, der erlangt wurde, bevor die Einstellung eingeschaltet wurde, weiterhin funktioniert. Nicht gefragt bei client_credentials (#551): Ohne eine Person hinter dem Token zählt ein delegierter Grant nicht, und eine Rolle, die der Client hält, entscheidet, in jedem Modus."
   },
+  "oauth2.revokeOnAuthorizationChange|label": {
+    "en": "4cbf4ee378c18c80",
+    "text": "Token widerrufen, wenn eine Berechtigung entzogen wird"
+  },
+  "oauth2.revokeOnAuthorizationChange|description": {
+    "en": "2464d72d6a359cfa",
+    "text": "Ob das Entziehen einer Berechtigung die ausstehenden OAuth-Token, die sie tragen, sofort widerruft: eine gelöschte Rolle, eine Person oder Gruppe, die aus einer Rolle entfernt wird, eine Person, die eine Gruppe verlässt, eine einer Rolle entzogene Berechtigung, ein Client, der eine Rolle nicht mehr verleiht, eine aus einer Rolle entfernte Anwendung, eine einem Client entzogene delegierte Berechtigung, eine von ihrer Ressource entfernte Berechtigung oder ein entfernter erlaubter Scope, den die Scope-Richtlinie nun ablehnt. Die betroffenen Zugriffs- und Aktualisierungstoken werden über den Index des Token-Registers gefunden (die Person, der Client), nie durch einen Durchlauf, und so widerrufen, wie /oauth2/revoke eines widerruft, sodass die Introspektion inaktiv antwortet, die Aktualisierung abgelehnt wird und /admin-api, /account-api, /report-api und UserInfo sie ablehnen; jede Änderung wird mit ihrer Anzahl protokolliert (oauth2.authorization-change-revoked). Ein JWT-Zugriffstoken, das ein Dritter nur anhand seiner Signatur prüft, wird nicht erreicht, und das CAEP-token-claims-change wird wie bisher gesendet. **`auto` ist im Produktmodus an und in der Entwicklung aus** (mode.revokesTokensOnAuthorizationChange()); `on` und `off` erzwingen es in jedem Modus."
+  },
   "oauth2.tokenExchangeAudience|label": {
     "en": "c46816bd0124e69f",
     "text": "Audience einer getauschten Assertion"
@@ -4235,6 +4275,14 @@
     "en": "6381e314e34a5240",
     "text": "EIN, der Standard: Eine Wallet-Anmeldung mit Anmeldedaten, die dieser Vertrauensbereich ausgestellt hat, verzeichnet eine electronic_record-Prüfung der offengelegten Claims, mit denen der Eintrag der Person übereinstimmt, und eine Anmeldung per Client-Zertifikat eine electronic_signature-Prüfung derjenigen des Subjekts; jede ersetzt ihre vorherige, unter dem ersten von oauth2.idaTrustFrameworks. AUS wird als verified_claims nur herausgegeben, was ein Administrator verzeichnet."
   },
+  "oauth2.idaEvidenceRetentionDays|label": {
+    "en": "cbbaf32020b58297",
+    "text": "Nachweise der Identitätsprüfung aufbewahren für (Tage)"
+  },
+  "oauth2.idaEvidenceRetentionDays|description": {
+    "en": "b9bb6f680ffd7aa3",
+    "text": "Wie lange die Nachweise der Identitätsprüfung einer Person nach dem Zeitpunkt der Prüfung aufbewahrt werden: die Angaben zu Dokument, Datensatz, Bürgen oder Signatur, darunter Dokument- und Seriennummern. Ein täglicher Auftrag entfernt sie danach und behält Vertrauensrahmen, Vertrauensniveau, Zeitpunkt, Prozess und die geprüften Claims, sodass sich nicht ändert, was eine vertrauende Partei erhält, und protokolliert jede Person. 0 bewahrt Nachweise so lange auf wie den Eintrag."
+  },
   "pki.crlLifetimeMinutes|label": {
     "en": "d97fab4aaf495d26",
     "text": "Wie lange eine CRL sich als frisch ausgibt"
@@ -4496,32 +4544,40 @@
     "text": "TLS-Clientzertifikate, die eine Person halten darf"
   },
   "pki.personTlsClientCertificateMax|description": {
-    "en": "7fd3b5724d944994",
-    "text": "Wie viele noch gültige TLS-Clientzertifikate sich eine Person im Benutzerportal selbst ausstellen darf — eines je Browser oder Gerät. Ein widerrufenes oder abgelaufenes Zertifikat zählt nicht. Darüber hinaus lehnt das Portal ab (STS-PKI-0170), statt ein älteres Zertifikat zu widerrufen, das jemand noch benutzen könnte. Die Ausstellung eines Zertifikats unterliegt außerdem pki.personSelfService und den beiden Self-Service-Ratengrenzen oben."
+    "en": "7176310ac2ba891e",
+    "text": "Wie viele nicht abgelaufene TLS-Client-Zertifikate eine Person über das Benutzerportal besitzen darf – eines pro Browser oder Gerät. Ein widerrufenes Zertifikat zählt bis zu seinem Ablauf, sodass ein Widerruf keinen Platz für ein weiteres schafft; eine Person, die bereits mehr besitzt, behält sie. Darüber hinaus lehnt das Portal ab (STS-PKI-0170). Die Ausstellung unterliegt außerdem pki.personSelfService und den beiden Self-Service-Ratenlimits oben."
+  },
+  "pki.personSshCertificateMax|label": {
+    "en": "965110ab182911dd",
+    "text": "SSH-Benutzerzertifikate, die eine Person besitzen darf"
+  },
+  "pki.personSshCertificateMax|description": {
+    "en": "6563db4f548d86d0",
+    "text": "Wie viele nicht abgelaufene SSH-Benutzerzertifikate eine Person besitzen darf, ob sie sie selbst im Benutzerportal ausgestellt hat oder ein Administrator. Ein widerrufenes Zertifikat zählt bis zu seinem Ablauf, weil es bis dahin aufbewahrt wird; eine Ausstellung, die zusätzlich ein ML-DSA-Zertifikat erzeugt, zählt doppelt. Darüber hinaus wird die Ausstellung abgelehnt (STS-SSHCA-0012, HTTP 429), bis eines abläuft."
   },
   "pki.personSigningKeyMax|label": {
     "en": "c0e7cbdfb8a79e59",
     "text": "Signaturschlüsselpaare, die eine Person je Profil halten darf"
   },
   "pki.personSigningKeyMax|description": {
-    "en": "1d80e5c622370c1b",
-    "text": "Wie viele noch gültige Signaturschlüsselpaare für Assertions eine Person für JEDES Profil halten darf — RFC 7523 (JWT) und RFC 7522 (SAML 2.0) werden getrennt gezählt —, ob im Benutzerportal ausgestellt, von einem Administrator ausgestellt oder hochgeladen. Ein widerrufenes oder abgelaufenes Schlüsselpaar zählt nicht. Darüber hinaus ersetzt das Portal seine Schaltfläche Generieren durch einen Hinweis, und jede Tür lehnt ab (STS-PKI-0223), statt ein älteres Schlüsselpaar zu widerrufen, das jemand noch benutzen könnte."
+    "en": "755b3cf1412e2d5a",
+    "text": "Wie viele nicht abgelaufene Signaturschlüsselpaare für Assertions eine Person für JEDES Profil besitzen darf – RFC 7523 (JWT) und RFC 7522 (SAML 2.0) werden getrennt gezählt –, ob im Benutzerportal ausgestellt, von einem Administrator ausgestellt oder hochgeladen. Ein widerrufenes Schlüsselpaar zählt bis zu seinem Ablauf, außer einem, das im selben Vorgang widerrufen wird, der seinen Ersatz ausstellt (der Schlüssel eines entfernten PEP, mit revokePrevious rotiert) – es zählt sofort nicht mehr; eines, das für sich widerrufen und danach ersetzt wird, zählt weiter. Darüber hinaus ersetzt das Portal seine Schaltfläche Erzeugen durch einen Hinweis und jede Tür lehnt ab (STS-PKI-0223)."
   },
   "pki.applicationTlsClientCertificateMax|label": {
     "en": "e59c9133f8c60a2e",
     "text": "TLS-Clientzertifikate, die eine Anwendung halten darf"
   },
   "pki.applicationTlsClientCertificateMax|description": {
-    "en": "286a6641dd93e940",
-    "text": "Wie viele noch gültige TLS-Clientzertifikate ein Administrator einer Anwendung aus ihrem Abschnitt Anmeldedaten auf /admin/applications oder über POST /admin-api/applications/issue-tls-client-certificate ausstellen darf — eines je Instanz, oder zwei, während ein Zertifikat rotiert wird. Ein widerrufenes oder abgelaufenes Zertifikat zählt nicht. Darüber hinaus wird die Ausstellung abgelehnt (STS-PKI-0180), statt ein Zertifikat zu widerrufen, das eine laufende Instanz noch vorlegen könnte."
+    "en": "d60cf66d5bd72403",
+    "text": "Wie viele nicht abgelaufene TLS-Client-Zertifikate ein Administrator einer Anwendung über ihren Abschnitt Credentials auf /admin/applications oder POST /admin-api/applications/issue-tls-client-certificate ausstellen darf – eines pro Instanz, oder zwei, während ein Zertifikat rotiert wird. Ein widerrufenes Zertifikat zählt bis zu seinem Ablauf. Darüber hinaus wird die Ausstellung abgelehnt (STS-PKI-0180)."
   },
   "pki.messageSigningCertificateMax|label": {
     "en": "2078d7e204e3c515",
     "text": "Nachrichtensignaturzertifikate, die ein Inhaber halten darf"
   },
   "pki.messageSigningCertificateMax|description": {
-    "en": "678ad23609f721b2",
-    "text": "Wie viele noch gültige Nachrichtensignaturzertifikate (diejenigen, mit denen ein Anforderer von WS-Trust seine Anfrage signiert) ein Administrator einer Person oder einer Anwendung ausstellen darf, von /admin/users, /admin/applications oder /admin-api. Ein widerrufenes oder abgelaufenes Zertifikat zählt nicht. Darüber hinaus wird die Ausstellung abgelehnt (STS-PKI-0220), statt ein Zertifikat zu widerrufen, mit dem jemand noch signieren könnte."
+    "en": "3ace2d5f62e73554",
+    "text": "Wie viele nicht abgelaufene Nachrichtensignaturzertifikate (mit denen ein WS-Trust-Anforderer seine Anfrage signiert) ein Administrator einer Person oder einer Anwendung ausstellen darf, über /admin/users, /admin/applications oder /admin-api. Ein widerrufenes Zertifikat zählt bis zu seinem Ablauf. Darüber hinaus wird die Ausstellung abgelehnt (STS-PKI-0220)."
   },
   "pki.pinnedSigners|label": {
     "en": "61f6416af5f10e1b",
@@ -5236,8 +5292,8 @@
     "text": "Meiste behaltene widerrufene Token-Kennungen je Bereich"
   },
   "oauth2.maxRevokedJtis|description": {
-    "en": "29a796836e31f79b",
-    "text": "Die meisten Widerrufe von Tokens (nach jti), die ein Vertrauensbereich behält, in jedem Prozess. Ein Widerruf wird ohnehin verworfen, sobald sein Token abgelaufen ist (der stündliche oauth2.expired-token-purge), daher begrenzt dies nur die Widerrufe von Tokens, die noch nicht abgelaufen sind, und von Tokens, deren Ablauf nicht bekannt ist. An der Obergrenze wird zuerst ein abgelaufener Widerruf verworfen; nur wenn keiner da ist, wird der Widerruf des Tokens vergessen, das AM FRÜHESTEN abläuft — **und dieses Token wird dann von jeder Prüfung wieder akzeptiert, die nur dieses Register fragt** (Introspection, UserInfo, der Refresh-Grant), bis es abläuft. Jeder solche Verlust wird als STS-OAUTH-0787 protokolliert. Heben Sie ihn an, statt ihn zu senken: ein Widerruf ist etwa hundert Bytes."
+    "en": "24398e8b4931bb7b",
+    "text": "Die meisten Widerrufe von Tokens (nach jti), die ein Vertrauensbereich behält, in jedem Prozess. Ein Widerruf wird ohnehin verworfen, sobald sein Token abgelaufen ist (der stündliche oauth2.expired-token-purge), daher begrenzt dies nur die Widerrufe noch nicht abgelaufener Tokens und von Tokens, deren Ablauf unbekannt ist. An der Grenze werden die abgelaufenen Widerrufe verworfen (höchstens einmal pro Minute); **ein nicht abgelaufener Widerruf wird nie vergessen**: Ist keiner abgelaufen, wächst das Register über die Grenze hinaus, protokolliert als STS-OAUTH-1024, und jeder Widerruf verschwindet, wenn sein Token abläuft. Erhöhen Sie den Wert, statt ihn zu senken: Ein Widerruf belegt etwa hundert Bytes."
   },
   "oauth2.clockSkewS|label": {
     "en": "6f51034832d25890",
@@ -9967,6 +10023,38 @@
     "en": "66b5d1a088266f41",
     "text": "Wie oft jeder Prozess die Upload-Dateien, die er importiert, und die Berichte, die er aufbaut, frisch hält und die Überbleibsel eines Prozesses löscht, der angehalten hat (risk.upload-cleanup, report.build-cleanup), und wie oft der Job risk.stalled-imports nach einer aufgegebenen Version sucht. Halten Sie ihn deutlich unter risk.importStallMinutes."
   },
+  "risk.uploadsInProgressPerPerson|label": {
+    "en": "7be81233de5016bd",
+    "text": "Laufende Datensatz-Uploads pro Person"
+  },
+  "risk.uploadsInProgressPerPerson|description": {
+    "en": "06a8fec6514eb0ef",
+    "text": "Wie viele Datensatz-Uploads ein Administrator gleichzeitig laufen haben darf, in dem Bereich, über den er hochlädt, über alle Knoten zusammen. Ein Upload läuft vom Beginn seiner Datei bis zum Ende seines Imports, wie auch immer dieser endet. Ein weiterer Upload wird abgelehnt (STS-RISK-0059, HTTP 429), bevor ein Byte davon gespeichert wird."
+  },
+  "risk.uploadBytesInProgressPerPerson|label": {
+    "en": "a5f77d5eb7ee3b94",
+    "text": "Bytes laufender Uploads pro Person"
+  },
+  "risk.uploadBytesInProgressPerPerson|description": {
+    "en": "7f9e6bbdc1bab0c0",
+    "text": "Die höchste Zahl an Bytes, die die laufenden Uploads eines Administrators zusammen zählen dürfen, über alle Knoten zusammen. Jeder Upload zählt die Länge, die er angibt, oder risk.uploadMaxBytes, wenn er keine angibt. Der Standardwert entspricht zwei Uploads der standardmäßigen Höchstgröße."
+  },
+  "risk.uploadsInProgressPerRealm|label": {
+    "en": "a72cf0345fd35b13",
+    "text": "Laufende Datensatz-Uploads pro Bereich"
+  },
+  "risk.uploadsInProgressPerRealm|description": {
+    "en": "de6ec2195a5acbfd",
+    "text": "Wie viele Datensatz-Uploads alle, die über einen Bereich hochladen, gleichzeitig laufen haben dürfen, über alle Knoten zusammen. Ein weiterer Upload wird abgelehnt (STS-RISK-0059, HTTP 429), bevor ein Byte davon gespeichert wird."
+  },
+  "risk.uploadBytesInProgressPerRealm|label": {
+    "en": "c0198fcf7bad60d4",
+    "text": "Bytes laufender Uploads pro Bereich"
+  },
+  "risk.uploadBytesInProgressPerRealm|description": {
+    "en": "fb07c624620028f9",
+    "text": "Die höchste Zahl an Bytes, die die laufenden Uploads über einen Bereich zusammen zählen dürfen, über alle Knoten zusammen. Bemessen Sie das Upload-Verzeichnis (risk.uploadDirectory) dafür, je Bereich, der hochlädt."
+  },
   "risk.datasetShrinkLimitPercent|label": {
     "en": "46aea694920bebd6",
     "text": "Größte akzeptierte Schrumpfung (Prozent)"
@@ -13238,6 +13326,22 @@
   "report.burstWindowS|description": {
     "en": "a2c810d0b543ac0b",
     "text": "Das Zeitfenster, in dem report.burstActsPerSubject gezählt wird, in Sekunden. Ein festes Zeitfenster, wie bei jeder Ratenbegrenzung hier. Ein Wert, der länger als report.actWindowS ist, wird als dieses Zeitfenster gezählt."
+  },
+  "report.artifactsPerPerson|label": {
+    "en": "1f6a70c2f58c8087",
+    "text": "Aufbewahrte Berichtsergebnisse pro Person"
+  },
+  "report.artifactsPerPerson|description": {
+    "en": "79782cf36c67fda6",
+    "text": "Wie viele fertige Berichtsergebnisse eine Person gleichzeitig besitzen darf. Darüber hinaus wird ein neuer Auftrag abgelehnt (STS-REPORT-0063, HTTP 429), bis ein Ergebnis abläuft (report.artifactRetentionS)."
+  },
+  "report.artifactBytesPerPerson|label": {
+    "en": "3e01a3a2dd8c27b5",
+    "text": "Bytes aufbewahrter Berichtsergebnisse pro Person"
+  },
+  "report.artifactBytesPerPerson|description": {
+    "en": "17587c49edd53358",
+    "text": "Die höchste Zahl an Bytes, die die fertigen Berichtsergebnisse einer Person zusammen belegen dürfen. Ein Auftrag wird abgelehnt, wenn die Person bereits so viel besitzt, und ein Ergebnis, das die Grenze überschreiten würde, wird nicht gespeichert und sein Auftrag schlägt fehl (STS-REPORT-0063)."
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",

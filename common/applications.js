@@ -12755,6 +12755,14 @@ function announceScopeRemoval(identifier, record, attribute, value) {
   };
   let match = null;
   let removed = '';
+  // THE SAME REMOVAL, AS THE TOKEN RECORDS IT REVOKES (ASVS 5.0.0 8.3.2):
+  // the clients whose tokens may carry it and what they carry, for
+  // `oauth-oidc/authorization_revocation.ts`, which reads each client's
+  // `cs:<client> <scope value>` index rows for exactly that — never every
+  // token the client was issued. Plain JSON, because a large change keeps
+  // it in a pending row.
+  let clients = [];
+  let carried = null;
   try {
     if (attribute === 'oauthDelegatedPermission') {
       const enforced = !mode.honoursUngrantedPermissions() ||
@@ -12767,6 +12775,9 @@ function announceScopeRemoval(identifier, record, attribute, value) {
                  token.client_id === identifier &&
                  audiences(token, defined.baseUri) && has(token.scope, removed);
         };
+        clients = [identifier];
+        carried = { scopes: [removed, String(value)],
+                    audience: defined.baseUri };
       }
     } else if (attribute === 'oauthPermission') {
       const base = permissionBaseOf((record.fields || {})
@@ -12777,6 +12788,13 @@ function announceScopeRemoval(identifier, record, attribute, value) {
           return token.claimSet === 'access_token' &&
                  audiences(token, base) && has(token.scope, removed);
         };
+        const id = permissionIdOf(base, removed);
+        const kept = listing();
+        clients = kept ? (kept.byDelegatedPermission.get(id) || [])
+          .map(function (item) {
+            return String(item.record.identifier || '');
+          }).filter(Boolean) : [];
+        carried = { scopes: [removed, id], audience: base };
       }
     } else if (attribute === 'oauthAllowedScope') {
       const judged = require('./scope_policy').judge(value, identifier);
@@ -12786,11 +12804,20 @@ function announceScopeRemoval(identifier, record, attribute, value) {
           return token.claimSet === 'access_token' &&
                  token.client_id === identifier && has(token.scope, removed);
         };
+        clients = [identifier];
+        carried = { scopes: [removed] };
       }
     }
     if (!match) {
       log.debug("Leaving announceScopeRemoval(). No issued claim moved.");
       return;
+    }
+    if (carried && clients.length) {
+      require('../oauth-oidc/authorization_revocation').clientTokensNarrowed({
+        clients: clients, carried: carried,
+        change: attribute + ' remove', target: String(identifier),
+        why: '"' + removed + '" is no longer granted through ' + attribute +
+             ' on "' + identifier + '"' });
     }
     require('../ssf/account_signals').claimsFanOut({
       protocol: 'Applications', initiatingEntity: 'admin', match: match,
@@ -15970,6 +15997,10 @@ function buildListing(backing) {
     byDecryptionKey: new Map(),
     byPermission: new Map(),
     byPermissionBase: new Map(),
+    // ASVS 5.0.0 8.3.2: the clients HOLDING each delegated permission, so a
+    // permission removed from its resource finds the clients whose tokens
+    // carry it without a walk of the listing.
+    byDelegatedPermission: new Map(),
     // #1235: the applications naming each policy, by reference attribute
     // and the name lower-case — what refuses a policy's delete and lists
     // its applications, without a walk of the listing per question.
@@ -16014,6 +16045,9 @@ function buildListing(backing) {
     if (base) {
       indexInto(listing.byPermissionBase, base, item);
     }
+    valuesOf(fields.oauthDelegatedPermission).forEach(function (value) {
+      indexInto(listing.byDelegatedPermission, String(value), item);
+    });
     POLICY_REFERENCES.forEach(function (attribute) {
       const named = String(valuesOf(fields[attribute])[0] || '').trim()
         .toLowerCase();

@@ -25,6 +25,51 @@ An operator can also place a risk dataset in `risk.datasetsDirectory`, and run a
 [bulk directory import](bulk-import.md) from the command line. Neither is an
 upload.
 
+## How much one person may store
+
+Each file above has its own limit, and since 1.2.0 so does each person's total
+(ASVS 5.0.0 5.2.4). Every limit is a setting, per realm, changed at runtime,
+and counted across every node:
+
+| What a person stores | How many | How many bytes | Refused with |
+|---|---|---|---|
+| **Profile photo** | One, replaced in place | `profilePhoto.maxStoredBytes` | — |
+| **Sign-in logo** | One per realm, replaced in place | `branding.logoMaxBytes` | — |
+| **Risk dataset uploads in progress**, from the moment the file begins until its import ends | `risk.uploadsInProgressPerPerson` (2), and `risk.uploadsInProgressPerRealm` (4) for everybody in the realm | `risk.uploadBytesInProgressPerPerson` (4 GiB) and `risk.uploadBytesInProgressPerRealm` (8 GiB). An upload counts the length it declares, or `risk.uploadMaxBytes` without one | HTTP 429, `STS-RISK-0059`, before a byte is stored |
+| **Finished report results** ([Reports](reporting.md)) | `report.artifactsPerPerson` (20), queued and running jobs included | `report.artifactBytesPerPerson` (256 MB) | HTTP 429 `quota_exceeded` when a job is queued; a job already queued fails with `quota_exceeded` before it runs, or before its result is stored |
+| **SSH user certificates** ([PKI](pki.md)) | `pki.personSshCertificateMax` (20) unexpired, revoked ones included | each is a few kilobytes | HTTP 429, `STS-SSHCA-0012`; a request naming no person, HTTP 400, `STS-SSHCA-0013` |
+| **TLS client and message-signing certificates** | `pki.personTlsClientCertificateMax`, `pki.applicationTlsClientCertificateMax`, `pki.messageSigningCertificateMax` (5 each) unexpired, revoked ones included | each is a few kilobytes | the cap's code (`STS-PKI-0170`, `0180`, `0220`); a second issuance to the same holder while one is running, HTTP 429 `STS-PKI-0317`; while the realm's count is first filled, HTTP 503 `STS-PKI-0324` |
+| **Assertion signing key pairs** | `pki.personSigningKeyMax` (5) unexpired per profile, revoked ones included | each is a few kilobytes | `STS-PKI-0223` |
+| **ACME External Account Binding keys** | 10 unused, and 50 kept, bound ones included | each is a few hundred bytes | HTTP 409 `STS-ENROLL-0044`; HTTP 429 `STS-ENROLL-0098` |
+
+**A revoked certificate or key pair is kept until it expires, so it counts
+until then** (since 1.2.0, #2373): revoking one no longer makes room for
+another. Somebody who already held more than the cap keeps what they hold and
+is refused only the next one. The one exception is a rotation that revokes
+the key pair it replaces in the same act — a remote PEP's signing key issued
+with `revokePrevious` ([Remote PEP](remote-pep.md)): the replaced key pair
+stops counting at once, so such a rotation can run indefinitely. The same
+holds for a TLS client or message-signing certificate issued with
+`replaces`, naming the valid certificates it replaces. Expiry is read from
+the certificate's date, so a revoked one stops counting when it expires.
+Each of these is issued to one holder at a time, on every node.
+
+The other things a person keeps on the portal were already capped per person
+by everything they hold: enrolled certificates
+(`pki.enrollmentMaxCertificatesPerEntry`, unexpired, revoked ones included),
+certificates on the entry (`ldap.maxCertificatesPerEntry`), passkeys
+(`webauthn.maxKeysPerPerson`), devices (`devices.maxPerPerson`), app passwords
+(`appPasswords.maxPerPerson`), SCEP challenges (10 unused; a used one is
+dropped) and DIDs (`did.personMaxPerPerson` active and 25 records in all). An
+OpenPGP key and an S/MIME certificate are one each, replaced in place.
+
+A dataset upload's place is given back when its import ends, however it ends.
+If a node stops in the middle of one, its places are given back within two
+periods of `risk.importStallMinutes` (15), however busy the realm is: a
+live upload is carried into each new period by its process, and one nobody
+carries forward leaves the count. A report result is given
+back when it expires (`report.artifactRetentionS`).
+
 ## When a file is malicious
 
 With [malware scanning](malware-scanning.md) on, profile photos, logos, partner

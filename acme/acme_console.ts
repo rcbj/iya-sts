@@ -589,9 +589,9 @@ class AcmeConsole {
     const value = parsed.data;
     let result = null;
     if (action === 'create-eab') {
-      const created = core.createEab({ target: this.entryOf(value),
-                                       createdBy: actor,
-                                       lifetimeS: value.lifetimeS });
+      const created = await core.createEabHeld({
+        target: this.entryOf(value), createdBy: actor,
+        lifetimeS: value.lifetimeS });
       if (!created.ok) {
         log.debug("Leaving AcmeConsole.acmeAction(). EAB refused.");
         return this.handedOn(created, 'STS-ACME-0094');

@@ -123,6 +123,7 @@
   "nav.tls": "TLS / TLS المتبادل",
   "nav.tls-connection": "اتصال TLS",
   "nav.csp-reports": "تقارير CSP",
+  "nav.account-review": "مراجعة الحسابات",
   "nav.pki-trust": "ثقة PKI",
   "nav.tls-trust": "مخزن ثقة شهادات العميل",
   "nav.users": "المستخدمون",

@@ -1701,6 +1701,28 @@ function enforcesParanoidPki() {
   return isProduct();
 }
 
+// Are a person's or an application's outstanding OAuth tokens REVOKED the
+// moment an authorization they carry is taken away: a role, a role or group
+// membership, a delegated permission, an application's permission or allowed
+// scope (ASVS 5.0.0 8.3.2, 2026-11-30)? This is what
+// `oauth2.revokeOnAuthorizationChange=auto` resolves to: product answers yes,
+// development no. Development keeps what a client author met before: a
+// token carries what it was issued with until it expires, and the CAEP
+// token-claims-change is the only reaction. `on` revokes there too.
+// `oauth-oidc/authorization_revocation.ts` is the door and argues the rest.
+/**
+ * Tells whether an authorization taken away revokes the tokens carrying it:
+ * what `oauth2.revokeOnAuthorizationChange=auto` resolves to (on in product,
+ * off in development).
+ *
+ * @returns true in product mode
+ */
+function revokesTokensOnAuthorizationChange() {
+  log.debug("Entering revokesTokensOnAuthorizationChange().");
+  log.debug("Leaving revokesTokensOnAuthorizationChange().");
+  return isProduct();
+}
+
 // Does every TLS listener this process holds STAPLE an OCSP response for its
 // certificate (#2254, ASVS 5.0.0 12.1.4)? This is what `tls.ocspStapling=auto`
 // resolves to: product answers yes, development no. A staple never fails a
@@ -4564,6 +4586,26 @@ const REQUIREMENTS = [
              'Directory > Devices says whether this realm is armed.',
     where: 'common/admin_device_requirement.ts, common/issuance_gate.js, ' +
            'xacml/xacml_templates.ts' },
+  // ASVS 5.0.0 8.3.2, 2026-11-30. An authorization taken away revokes the
+  // tokens that carry it.
+  { id: 'authorization-change-revocation',
+    what: 'Taking a role, a membership or a permission away revokes the ' +
+          'outstanding tokens that carry it',
+    development: 'OFF (oauth2.revokeOnAuthorizationChange=auto): a token ' +
+                 'keeps what it was issued with until it expires, and the ' +
+                 'CAEP token-claims-change is the only reaction. Set ' +
+                 'oauth2.revokeOnAuthorizationChange=on to revoke here.',
+    product: 'ON (oauth2.revokeOnAuthorizationChange=auto): a role or a ' +
+             'role membership taken from a person, a person leaving a ' +
+             'group, a delegated permission revoked, a permission removed ' +
+             'from its resource or an allowed scope removed revokes the ' +
+             'affected access and refresh tokens at once, found through ' +
+             'the token register\'s index, so introspection, the refresh ' +
+             'grant and this service\'s own resource servers refuse them. ' +
+             'A JWT access token a third party validates by its signature ' +
+             'alone is not reached; the CAEP signal is still sent.',
+    where: 'oauth-oidc/authorization_revocation.ts, common/admin_stats.js, ' +
+           'ldap/ldap_server.js, common/applications.js' },
   // #2254, 2026-11-25. OCSP stapling on this service's own listeners.
   { id: 'ocsp-stapling',
     what: 'Every TLS listener staples an OCSP response for the certificate ' +
@@ -5332,6 +5374,8 @@ module.exports = {
   refusesUnrevocableCertificates: refusesUnrevocableCertificates,
   enforcesParanoidPki: enforcesParanoidPki,
   staplesOcsp: staplesOcsp,
+  revokesTokensOnAuthorizationChange:
+    revokesTokensOnAuthorizationChange,
   requiresCompliantDeviceForAdmin: requiresCompliantDeviceForAdmin,
   requiresPkiForGnapMtls: requiresPkiForGnapMtls,
   requiresEnrollmentTls: requiresEnrollmentTls,

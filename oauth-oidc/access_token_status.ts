@@ -44,9 +44,10 @@
 // (`admin_stats.isRevoked()`, which every OAuth door and every GNAP JWT
 // revocation writes, and which is global across cells) says the jti is
 // revoked, or — for a GNAP token — when the grant engine's own record of it
-// says revoked (a revocation the register forgot at `oauth2.maxRevokedJtis`
-// is still on the record, and GNAP's introspection reads both). A token past
-// its `exp` is INVALID too, and its index is free again. So `/oauth2/revoke`,
+// says revoked (GNAP's introspection reads both; since #2372 the register
+// never forgets an unexpired revocation at `oauth2.maxRevokedJtis`). A token
+// past its `exp` is INVALID too, and its index is free again. So
+// `/oauth2/revoke`,
 // a GNAP manage-URI DELETE, a rotation, a grant revoked by anybody,
 // `/admin/tokens` and a global sign-out all reach the list without a line of
 // their own.

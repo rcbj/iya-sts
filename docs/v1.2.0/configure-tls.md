@@ -336,9 +336,16 @@ The portal offers no PKCS#12, so a browser cannot import what it hands out. A
 certificate for a browser is issued by an administrator, whose issue answers a
 password-protected `.p12` (below).
 
-A person may hold at most `pki.personTlsClientCertificateMax` valid ones (5 by
-default). The person can revoke one with **Revoke** on the same page; after
-that it signs nobody in.
+A person may hold at most `pki.personTlsClientCertificateMax` unexpired ones (5
+by default), revoked ones included: a revoked certificate stays in the register
+until it expires, so revoking one does not make room for another. The person
+can revoke one with **Revoke** on the same page; after that it signs nobody in.
+An issue that names, in `replaces`, valid certificates of the same holder it
+replaces (the portal's `generate-tls-client`, and the management API's
+`issue-tls-client-certificate` and `issue-signing-certificate`) counts as if
+they were gone and revokes them in the same act, so a rotation is never
+refused at the cap; a serial that is not one of the holder's valid
+certificates refuses the issue (`STS-PKI-0320`).
 
 ### A PIV smart card's certificate
 
@@ -977,7 +984,8 @@ implicit mapping, and the service's Root already verifies it.
   all protected by `password`) is the only copy of the private key. The key
   algorithms are `rsa-2048`, `rsa-3072`, `ec-p256` and `ec-p384`. An
   application holds at most `pki.applicationTlsClientCertificateMax` (5)
-  valid ones. `applications/revoke-tls-client-certificate` with
+  unexpired ones, revoked ones included.
+  `applications/revoke-tls-client-certificate` with
   `{application, serialHex}` revokes one.
 
 **A certificate from your own CA** needs two things:

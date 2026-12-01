@@ -1811,6 +1811,10 @@
     "en": "822d13c8d94685a0",
     "text": "Se revocó una concesión de Grant Management"
   },
+  "audit.actions.oauth2.authorization-change-revoked.label": {
+    "en": "1527a1b2ab8587e1",
+    "text": "Se revocaron tokens que llevaban una autorización retirada"
+  },
   "audit.actions.oauth2.par.withdraw.label": {
     "en": "f3413ee65719b6eb",
     "text": "Se retiró una solicitud de autorización enviada (PAR)"
@@ -2426,6 +2430,18 @@
   "audit.actions.account.enable.label": {
     "en": "8e93f6c58f12f275",
     "text": "Se habilitó la cuenta de una persona"
+  },
+  "audit.actions.account.dormant-delete.label": {
+    "en": "8156e95890dbbd27",
+    "text": "La tarea opcional eliminó cuentas inactivas y desactivadas"
+  },
+  "audit.actions.identity-assurance.evidence-expired.label": {
+    "en": "1d2bd59448933531",
+    "text": "Se eliminaron las pruebas de verificación de identidad de una persona tras su conservación"
+  },
+  "audit.actions.identity-assurance.evidence-retention.label": {
+    "en": "7c650ddb7328b0ab",
+    "text": "Se ejecutó la tarea de conservación de las pruebas de verificación de identidad"
   },
   "audit.actions.enrollment.hostname.add.label": {
     "en": "d87645d47198c4be",

@@ -1847,6 +1847,58 @@ const SETTINGS = [
                  'commits the whole registrable domain and every subdomain ' +
                  'to HTTPS in every browser, and leaving the list takes ' +
                  'months. Sent only while Apply HSTS to subdomains is on.' },
+  // ASVS 5.0.0 14.2.7 (rcbj, 2026-11-30: "Evidence expires, accounts
+  // flagged"): `common/account_review.ts`. Per realm, like a realm's people.
+  { key: 'account.dormantAfterDays', group: 'Account review',
+    label: 'An account is dormant after (days without activity)',
+    env: 'STS_ACCOUNT_DORMANT_AFTER_DAYS', type: 'int', dflt: 365,
+    min: 1, max: 36500, runtime: true,
+    description: 'Directory > Account review lists a person who has not ' +
+                 'signed in, redeemed a refresh token, come back to a ' +
+                 'sign-on session, continued a GNAP grant or renewed a ' +
+                 'Kerberos ticket for this many days. A person this ' +
+                 'service has not seen active since it began recording ' +
+                 'it is counted from their last multi-factor sign-in or ' +
+                 'their creation, and the list says which. Listing ' +
+                 'deletes nothing.' },
+  { key: 'account.disabledReviewAfterDays', group: 'Account review',
+    label: 'A disabled account is reviewed after (days)',
+    env: 'STS_ACCOUNT_DISABLED_REVIEW_AFTER_DAYS', type: 'int', dflt: 90,
+    min: 1, max: 36500, runtime: true,
+    description: 'Directory > Account review lists an account that has ' +
+                 'been disabled for more than this many days. An account ' +
+                 'disabled before this service recorded when is counted ' +
+                 'from when it first did. Listing deletes nothing.' },
+  { key: 'account.deleteDormantAfterDays', group: 'Account review',
+    label: 'Delete a listed account after a further (days)',
+    env: 'STS_ACCOUNT_DELETE_DORMANT_AFTER_DAYS', type: 'int', dflt: 0,
+    min: 0, max: 36500, runtime: true,
+    description: '0, the default, never deletes anybody. Above 0, a daily ' +
+                 'job deletes an account that has been on the dormant or ' +
+                 'the disabled list for this many days more, through the ' +
+                 'same delete an administrator uses (its groups, roles ' +
+                 'and sessions go with it), never a service account, ' +
+                 'anybody still holding a session or a token, the ' +
+                 'bootstrap administrator or the last holder of a console ' +
+                 'role, nor (unless account.deleteIncludes names them) an ' +
+                 'administrator or a person SCIM or a partner provisioned, ' +
+                 'and audits each. Time before this service ' +
+                 'recorded activity is not counted.' },
+  // The merger's review of #2375: who the optional delete leaves alone
+  // unless named here. Mirrors common/account_review.ts's INCLUDES.
+  { key: 'account.deleteIncludes', group: 'Account review',
+    label: 'The delete job may also delete',
+    env: 'STS_ACCOUNT_DELETE_INCLUDES', type: 'csv', dflt: '',
+    runtime: true,
+    csvValues: ['administrators', 'scim', 'federated'],
+    description: 'Empty, the default: the delete job never deletes a ' +
+                 'console administrator (a member of a console role\'s ' +
+                 'group), a person a SCIM client provisioned or a person ' +
+                 'a federation partner provisioned; they are still listed. ' +
+                 'Name administrators, scim or federated, comma-separated, ' +
+                 'to let it delete them too. Nobody holding a sign-on ' +
+                 'session or a token, and no service account, is ever ' +
+                 'deleted.' },
   // #2164. Per process: the collector is the operator's, and a realm
   // administrator may not point this service's outbound requests anywhere.
   { key: 'cspReports.forwardUrl', group: 'CSP reports',
@@ -6719,6 +6771,35 @@ const SETTINGS = [
                  'not count, and a role the client holds decides, in every ' +
                  'mode.' },
 
+  // AN AUTHORIZATION TAKEN AWAY REVOKES THE TOKENS CARRYING IT (ASVS 5.0.0
+  // 8.3.2, 2026-11-30), oauth-oidc/authorization_revocation.ts. `auto` is
+  // mode.revokesTokensOnAuthorizationChange(): on in product, off in
+  // development. Read in the realm of the change, at the change.
+  { key: 'oauth2.revokeOnAuthorizationChange', group: 'OAuth 2.0 / OIDC',
+    label: 'Revoke tokens when an authorization is taken away',
+    env: 'STS_OAUTH2_REVOKE_ON_AUTHORIZATION_CHANGE', type: 'enum',
+    dflt: 'auto', enumValues: ['auto', 'on', 'off'], runtime: true,
+    description: 'Whether taking an authorization away revokes the ' +
+                 'outstanding OAuth tokens that carry it, at once: a role ' +
+                 'deleted, a person or a group taken off a role, a person ' +
+                 'leaving a group, a permission taken off a role, a client ' +
+                 'no longer conferring a role, an application taken off a ' +
+                 'role, a delegated permission revoked from a client, a ' +
+                 'permission removed from its resource, or an allowed scope ' +
+                 'removed that the scope policy now refuses. The affected ' +
+                 'access and refresh tokens are found through the token ' +
+                 'register\'s index (the person, the client), never by a ' +
+                 'walk, and revoked as /oauth2/revoke revokes one, so ' +
+                 'introspection answers inactive, the refresh grant refuses ' +
+                 'and /admin-api, /account-api, /report-api and UserInfo ' +
+                 'refuse them; each change is audited with its count ' +
+                 '(oauth2.authorization-change-revoked). A JWT access token ' +
+                 'a third party validates by its signature alone is not ' +
+                 'reached, and the CAEP token-claims-change is sent as ' +
+                 'before. **`auto` is on in product mode and off in ' +
+                 'development** (mode.revokesTokensOnAuthorizationChange()); ' +
+                 '`on` and `off` force it in either mode.' },
+
   // ---------------------------------------------------------------------------
   // RFC 8693 SECTION 2.2.1'S OPTIONAL `refresh_token`, AS A POLICY RATHER THAN
   // A YES OR A NO.
@@ -8812,6 +8893,21 @@ const SETTINGS = [
                  'the first of oauth2.idaTrustFrameworks. OFF, only what an ' +
                  'administrator records is released as verified_claims.' },
 
+  // ASVS 5.0.0 14.2.7 (rcbj, 2026-11-30): `common/ida_evidence_retention.ts`.
+  { key: 'oauth2.idaEvidenceRetentionDays', group: 'OAuth 2.0 / OIDC',
+    label: 'Keep identity-verification evidence for (days)',
+    env: 'STS_OAUTH2_IDA_EVIDENCE_RETENTION_DAYS', type: 'int', dflt: 730,
+    min: 0, max: 36500, runtime: true,
+    description: 'How long the evidence of a person\'s identity ' +
+                 'verification is kept after the verification\'s time: ' +
+                 'the document, record, voucher or signature details, ' +
+                 'document numbers and serials among them. A daily job ' +
+                 'then removes it, keeping the trust framework, assurance ' +
+                 'level, time, process and the verified claims, so what ' +
+                 'a relying party is released does not change, and ' +
+                 'audits each person. 0 keeps evidence for as long as the ' +
+                 'record.' },
+
   // --- PKI -----------------------------------------------------------------
   // The certificate authority's rows. The revocation publishing ones come
   // first; the four FORM DEFAULTS the group began with (2026-09-10) are
@@ -9383,13 +9479,27 @@ const SETTINGS = [
     label: 'TLS client certificates one person may hold',
     env: 'STS_PKI_PERSON_TLS_CLIENT_CERTIFICATE_MAX', type: 'int', dflt: 5,
     min: 1, max: 100, runtime: true,
-    description: 'How many still-valid TLS client certificates one person may ' +
-                 'issue themselves on the user portal — one per browser or ' +
-                 'device. A revoked or expired certificate does not count. ' +
-                 'Past it the portal refuses (STS-PKI-0170) rather than ' +
-                 'revoking an older certificate somebody may still be using. ' +
-                 'Issuing one is also held to pki.personSelfService and to ' +
-                 'the two self-service rate limits above.' },
+    description: 'How many unexpired TLS client certificates one person ' +
+                 'may hold from the user portal — one per browser or ' +
+                 'device. A revoked certificate counts until it expires, ' +
+                 'so revoking one does not make room for another; a person ' +
+                 'already holding more keeps them. Past it the portal ' +
+                 'refuses (STS-PKI-0170). Issuing one is also held to ' +
+                 'pki.personSelfService and to the two self-service rate ' +
+                 'limits above.' },
+  // ASVS 5.0.0 5.2.4 (#2321): a person's SSH user certificates were bounded
+  // only by the rate limit and their lifetime (`common/ssh_user_ca.ts`).
+  { key: 'pki.personSshCertificateMax', group: 'PKI',
+    label: 'SSH user certificates one person may hold',
+    env: 'STS_PKI_PERSON_SSH_CERTIFICATE_MAX', type: 'int', dflt: 20,
+    min: 1, max: 500, runtime: true,
+    description: 'How many unexpired SSH user certificates one person may ' +
+                 'hold, whether they issued them on the user portal or an ' +
+                 'administrator did. A revoked certificate counts until it ' +
+                 'expires, because it is kept until then; an issuance that ' +
+                 'also makes an ML-DSA certificate counts two. Past it the ' +
+                 'issuance is refused (STS-SSHCA-0012, HTTP 429) until one ' +
+                 'expires.' },
   // AND FOR A PERSON'S SIGNING KEY PAIRS (#1290, rcbj, 2026-11-03): the RFC
   // 7523 and RFC 7522 key pairs on /portal/signing-key hold several per
   // profile now, the TLS card's way, and this is that card's cap again —
@@ -9398,14 +9508,17 @@ const SETTINGS = [
     label: 'Signing key pairs one person may hold per profile',
     env: 'STS_PKI_PERSON_SIGNING_KEY_MAX', type: 'int', dflt: 5,
     min: 1, max: 100, runtime: true,
-    description: 'How many still-valid assertion signing key pairs one ' +
+    description: 'How many unexpired assertion signing key pairs one ' +
                  'person may hold for EACH profile — RFC 7523 (JWT) and RFC ' +
                  '7522 (SAML 2.0) are counted separately — whether issued ' +
                  'on the user portal, issued by an administrator or ' +
-                 'uploaded. A revoked or expired key pair does not count. ' +
+                 'uploaded. A revoked key pair counts until it expires, ' +
+                 'except one revoked in the same act that issues its ' +
+                 'replacement (a remote PEP\'s key rotated with ' +
+                 'revokePrevious), which stops counting at once; one ' +
+                 'revoked on its own and replaced afterwards still counts. ' +
                  'Past it the portal replaces its Generate button with a ' +
-                 'note and every door refuses (STS-PKI-0223) rather than ' +
-                 'revoking an older key pair somebody may still be using.' },
+                 'note and every door refuses (STS-PKI-0223).' },
   // THE SAME CAP FOR AN APPLICATION (2026-09-13), which holds one to
   // authenticate at the token endpoint under RFC 8705 section 2.1 and to bind
   // its tokens under section 3. A setting of its own because the reason for
@@ -9415,15 +9528,13 @@ const SETTINGS = [
     label: 'TLS client certificates one application may hold',
     env: 'STS_PKI_APPLICATION_TLS_CLIENT_CERTIFICATE_MAX', type: 'int',
     dflt: 5, min: 1, max: 100, runtime: true,
-    description: 'How many still-valid TLS client certificates an ' +
+    description: 'How many unexpired TLS client certificates an ' +
                  'administrator may issue one application from its ' +
                  'Credentials section on /admin/applications or ' +
                  'POST /admin-api/applications/issue-tls-client-certificate ' +
                  '— one per instance, or two while a certificate is being ' +
-                 'rotated. A revoked or expired certificate does not count. ' +
-                 'Past it the issue is refused (STS-PKI-0180) rather than ' +
-                 'revoking a certificate a running instance may still be ' +
-                 'presenting.' },
+                 'rotated. A revoked certificate counts until it expires. ' +
+                 'Past it the issue is refused (STS-PKI-0180).' },
   // A REQUESTER'S MESSAGE-SIGNING CERTIFICATES (#521, 2026-10-28), from the
   // realm's `message-signing` Issuing CA — `common/tls_client_certificates.js`,
   // PURPOSES. One setting for both kinds of holder: either is issued them by
@@ -9433,13 +9544,12 @@ const SETTINGS = [
     label: 'Message-signing certificates one holder may hold',
     env: 'STS_PKI_MESSAGE_SIGNING_CERTIFICATE_MAX', type: 'int', dflt: 5,
     min: 1, max: 100, runtime: true,
-    description: 'How many still-valid message-signing certificates (the ' +
+    description: 'How many unexpired message-signing certificates (the ' +
                  'ones a WS-Trust requester signs its request with) an ' +
                  'administrator may issue one person or one application, ' +
                  'from /admin/users, /admin/applications or /admin-api. A ' +
-                 'revoked or expired certificate does not count. Past it the ' +
-                 'issue is refused (STS-PKI-0220) rather than revoking a ' +
-                 'certificate somebody may still be signing with.' },
+                 'revoked certificate counts until it expires. Past it the ' +
+                 'issue is refused (STS-PKI-0220).' },
 
   // ---------------------------------------------------------------------
   // A PINNED KEY PAIR AS A REAL SIGNER (2026-09-27, #263). rcbj's decision:
@@ -10632,14 +10742,13 @@ const SETTINGS = [
                  'once its token has expired (the hourly ' +
                  'oauth2.expired-token-purge), so this bounds only the ' +
                  'revocations of tokens still unexpired and of tokens whose ' +
-                 'expiry is not known. At the cap an expired revocation is ' +
-                 'dropped first; only when there is none is the revocation ' +
-                 'of the token that expires SOONEST forgotten — **and that ' +
-                 'token is then accepted again by every check that asks ' +
-                 'only this register** (introspection, UserInfo, the ' +
-                 'refresh grant), until it expires. Each such loss is ' +
-                 'logged as STS-OAUTH-0787. Raise it rather than lower it: ' +
-                 'a revocation is about a hundred bytes.' },
+                 'expiry is not known. At the cap the expired revocations ' +
+                 'are dropped (at most once a minute); **an unexpired ' +
+                 'revocation is never forgotten**: with none expired the ' +
+                 'register grows past the cap, logged as STS-OAUTH-1024, ' +
+                 'and each revocation goes when its token expires. Raise ' +
+                 'it rather than lower it: a revocation is about a hundred ' +
+                 'bytes.' },
 
   { key: 'oauth2.clockSkewS', group: 'OAuth 2.0 / OIDC',
     label: 'Token clock skew (s)',
@@ -19004,6 +19113,49 @@ const SETTINGS = [
                  'abandoned version. ' +
                  'Keep it well under risk.importStallMinutes.' },
 
+  // ASVS 5.0.0 5.2.4 (#2321): a person's, and a realm's, uploads in
+  // progress, counted where every process and node agrees
+  // (`risk/risk_upload_quota.ts`). Each upload counts its declared length,
+  // or risk.uploadMaxBytes when it declared none, until its import ends.
+  { key: 'risk.uploadsInProgressPerPerson', group: 'Risk',
+    label: 'Dataset uploads in progress per person',
+    env: 'STS_RISK_UPLOADS_IN_PROGRESS_PER_PERSON', type: 'int', dflt: 2,
+    min: 1, max: 64, runtime: true,
+    description: 'How many dataset uploads one administrator may have in ' +
+                 'progress at once, in the realm they upload through, on ' +
+                 'every node together. An upload is in progress from the ' +
+                 'moment its file begins until its import ends, however ' +
+                 'it ends. A further upload is refused (STS-RISK-0059, ' +
+                 'HTTP 429) before a byte of it is stored.' },
+
+  { key: 'risk.uploadBytesInProgressPerPerson', group: 'Risk',
+    label: 'Dataset upload bytes in progress per person',
+    env: 'STS_RISK_UPLOAD_BYTES_IN_PROGRESS_PER_PERSON', type: 'int',
+    dflt: 4294967296, min: 1024, max: 274877906944, runtime: true,
+    description: 'The most bytes one administrator\'s uploads in progress ' +
+                 'may count between them, on every node together. Each ' +
+                 'upload counts the length it declares, or ' +
+                 'risk.uploadMaxBytes when it declares none. The default ' +
+                 'is two uploads of the default largest size.' },
+
+  { key: 'risk.uploadsInProgressPerRealm', group: 'Risk',
+    label: 'Dataset uploads in progress per realm',
+    env: 'STS_RISK_UPLOADS_IN_PROGRESS_PER_REALM', type: 'int', dflt: 4,
+    min: 1, max: 256, runtime: true,
+    description: 'How many dataset uploads everybody uploading through one ' +
+                 'realm may have in progress at once, on every node ' +
+                 'together. A further upload is refused (STS-RISK-0059, ' +
+                 'HTTP 429) before a byte of it is stored.' },
+
+  { key: 'risk.uploadBytesInProgressPerRealm', group: 'Risk',
+    label: 'Dataset upload bytes in progress per realm',
+    env: 'STS_RISK_UPLOAD_BYTES_IN_PROGRESS_PER_REALM', type: 'int',
+    dflt: 8589934592, min: 1024, max: 1099511627776, runtime: true,
+    description: 'The most bytes the uploads in progress through one realm ' +
+                 'may count between them, on every node together. Size the ' +
+                 'upload directory (risk.uploadDirectory) for this, per ' +
+                 'realm that uploads.' },
+
   { key: 'risk.datasetShrinkLimitPercent', group: 'Risk',
     label: 'Largest shrink accepted (percent)',
     env: 'STS_RISK_DATASET_SHRINK_LIMIT_PERCENT', type: 'int', dflt: 50,
@@ -23796,6 +23948,26 @@ const SETTINGS = [
                  'seconds. A fixed window, as every rate limit here is. A ' +
                  'value longer than report.actWindowS is counted as that ' +
                  'window.' },
+  // ASVS 5.0.0 5.2.4 (#2321): the finished reports one person holds,
+  // counted from a per-person tally beside the job rows
+  // (`report/holdings.ts`), checked when a job is queued, before it runs
+  // and before its result is stored.
+  { key: 'report.artifactsPerPerson', group: 'Reporting',
+    label: 'Report results kept per person',
+    env: 'REPORT_ARTIFACTS_PER_PERSON', type: 'int', dflt: 20,
+    min: 1, max: 10000, runtime: true,
+    description: 'How many finished report results one person may hold ' +
+                 'at once. Past it a new job is refused (STS-REPORT-0063, ' +
+                 'HTTP 429) until a result expires ' +
+                 '(report.artifactRetentionS).' },
+  { key: 'report.artifactBytesPerPerson', group: 'Reporting',
+    label: 'Report result bytes kept per person',
+    env: 'REPORT_ARTIFACT_BYTES_PER_PERSON', type: 'int', dflt: 256000000,
+    min: 1024, max: 68719476736, runtime: true,
+    description: 'The most bytes one person\'s finished report results may ' +
+                 'hold between them. A job is refused when the person ' +
+                 'already holds this much, and a result that would pass ' +
+                 'it is not stored and its job fails (STS-REPORT-0063).' },
   { key: 'report.artifactRetentionS', group: 'Reporting',
     label: 'How long a report result is kept (seconds)',
     env: 'REPORT_ARTIFACT_RETENTION_S', type: 'int', dflt: 86400,

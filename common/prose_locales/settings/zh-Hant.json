@@ -411,6 +411,38 @@
     "en": "ee9334d5a57de03e",
     "text": "在 Strict-Transport-Security 中加入 preload(僅產品模式會傳送此標頭),以便可在 hstspreload.org 將主機名稱提交至瀏覽器的預先載入清單。預先載入會使整個可註冊網域及其每個子網域在所有瀏覽器中都只能使用 HTTPS,而退出清單需要數個月。僅在「對子網域套用 HSTS」開啟時傳送。"
   },
+  "account.dormantAfterDays|label": {
+    "en": "736a3224376379e5",
+    "text": "帳戶在以下天數後視為休眠（無活動天數）"
+  },
+  "account.dormantAfterDays|description": {
+    "en": "35eda736831a72bf",
+    "text": "Directory > Account review 列出在這麼多天內未登入、未兌換重新整理權杖、未回到單一登入工作階段、未繼續 GNAP 授權、也未續訂 Kerberos 票證的人員。自本服務開始記錄以來未見其活動的人員，從其最後一次多因素登入或其建立時起計算，清單會註明是哪一種。列出不會刪除任何內容。"
+  },
+  "account.disabledReviewAfterDays|label": {
+    "en": "638fcd21cc44399f",
+    "text": "已停用帳戶在多少天後複核"
+  },
+  "account.disabledReviewAfterDays|description": {
+    "en": "40deed9aa32dddce",
+    "text": "Directory > Account review 列出停用超過這麼多天的帳戶。在本服務記錄停用時間之前就已停用的帳戶，從開始記錄時起計算。列出不會刪除任何內容。"
+  },
+  "account.deleteDormantAfterDays|label": {
+    "en": "0bd005d4f1e2c17a",
+    "text": "再過多少天後刪除列出的帳戶"
+  },
+  "account.deleteDormantAfterDays|description": {
+    "en": "cb3b437db109a544",
+    "text": "0（預設值）從不刪除任何人。大於 0 時，每日作業會刪除在休眠或停用清單上又停留了這麼多天的帳戶，使用與管理員相同的刪除（其群組、角色和工作階段隨之刪除），從不刪除服務帳戶、仍持有工作階段或權杖的人員、啟動管理員或主控台角色的最後一位持有者，也不刪除（除非 account.deleteIncludes 指明）管理員或由 SCIM 或合作夥伴佈建的人員，並稽核每一次刪除。本服務開始記錄活動之前的時間不計入。"
+  },
+  "account.deleteIncludes|label": {
+    "en": "caaea1ab97b5a78b",
+    "text": "刪除作業還可以刪除"
+  },
+  "account.deleteIncludes|description": {
+    "en": "3a7e6069f94ecfd2",
+    "text": "為空（預設值）：刪除作業從不刪除主控台管理員（某個主控台角色群組的成員）、由 SCIM 用戶端佈建的人員或由聯合合作夥伴佈建的人員；他們仍會被列出。填寫 administrators、scim 或 federated（以逗號分隔），即可讓作業也刪除他們。持有單一登入工作階段或權杖的人員以及服務帳戶永遠不會被刪除。"
+  },
   "cspReports.forwardUrl|label": {
     "en": "74e7e76b0277e92e",
     "text": "將 CSP 違規報告轉送至"
@@ -2971,6 +3003,14 @@
     "en": "42aec2a5fc3b3ef7",
     "text": "在開發模式下，「拒絕」要求用戶端未獲授予之權限的授權或權杖請求——產品模式無論此設定為何都一律拒絕。權限定義在資源應用程式上——一個基礎 URI 加上一個名稱，合併為 `https://example.com/write`——並在用戶端應用程式自己的項目上授予它；/admin/delegation 是其登錄，並定義兩者。此設定「關閉」（預設）時，開發模式下仍會接受未獲授予的權限：權杖以該基礎 URI 為對象，並在其範圍宣告上帶有權限名稱，與已授予時完全相同，該請求會被記錄為未授予，主控台也會加以標示。「開啟」時，同樣的請求會在「授權」端點——仍能告知用戶端之處——以 `invalid_scope` 拒絕，對於從不經過授權端點的授權類型則在權杖端點拒絕。未指名任何已定義權限的範圍在兩種模式下都不受影響：它是一般範圍，與此處其他一切一樣被授予。它「不會」重新判斷已簽發的授權，因此在此設定開啟前取得之授權碼的重新整理仍可運作。在 client_credentials 上不會詢問（#551）：權杖背後沒有人時，委派授權不算數，在任何模式下都由用戶端持有的角色決定。"
   },
+  "oauth2.revokeOnAuthorizationChange|label": {
+    "en": "4cbf4ee378c18c80",
+    "text": "撤銷授權時吊銷權杖"
+  },
+  "oauth2.revokeOnAuthorizationChange|description": {
+    "en": "2464d72d6a359cfa",
+    "text": "撤銷某項授權時，是否立即吊銷攜帶該授權的未過期 OAuth 權杖：刪除角色、將某人或某群組從角色中移除、某人離開群組、從角色中移除權限、用戶端不再授予角色、將應用程式從角色中移除、撤銷用戶端的委派權限、從資源中移除權限，或移除一個範圍原則現在會拒絕的允許範圍。受影響的存取權杖和重新整理權杖透過權杖登記簿的索引（個人、用戶端）尋找，絕不透過逐一走訪，並依 /oauth2/revoke 吊銷權杖的方式吊銷，因此內省回應非作用中，重新整理授權遭拒，/admin-api、/account-api、/report-api 和 UserInfo 拒絕它們；每次變更都連同其數量記入稽核（oauth2.authorization-change-revoked）。第三方僅憑簽章驗證的 JWT 存取權杖無法觸及，CAEP token-claims-change 照常傳送。**`auto` 在產品模式下開啟，在開發模式下關閉**（mode.revokesTokensOnAuthorizationChange()）；`on` 和 `off` 在任一模式下強制設定。"
+  },
   "oauth2.tokenExchangeAudience|label": {
     "en": "c46816bd0124e69f",
     "text": "被交換之斷言的對象"
@@ -4235,6 +4275,14 @@
     "en": "6381e314e34a5240",
     "text": "開啟（預設值）：以此領域簽發之認證進行的錢包登入，會為該人項目所吻合的已揭露聲明記錄一筆 electronic_record 驗證；用戶端憑證登入則為主體的聲明記錄一筆 electronic_signature 驗證，各自取代其先前的驗證，記錄於 oauth2.idaTrustFrameworks 的第一個框架之下。關閉時，只有管理員記錄的內容才會以 verified_claims 釋出。"
   },
+  "oauth2.idaEvidenceRetentionDays|label": {
+    "en": "cbbaf32020b58297",
+    "text": "身分驗證證據保留天數"
+  },
+  "oauth2.idaEvidenceRetentionDays|description": {
+    "en": "b9bb6f680ffd7aa3",
+    "text": "個人身分驗證的證據在驗證時間之後保留多久：文件、記錄、擔保人或簽章的詳細資訊，包括文件編號和序號。之後每日作業將其刪除，保留信任框架、保證等級、時間、流程和已驗證的宣告，因此依賴方取得的內容不變，並對每個人進行稽核。0 表示證據與記錄保留同樣長的時間。"
+  },
   "pki.crlLifetimeMinutes|label": {
     "en": "d97fab4aaf495d26",
     "text": "CRL 宣稱的有效期"
@@ -4496,32 +4544,40 @@
     "text": "每人可持有的 TLS 用戶端憑證數"
   },
   "pki.personTlsClientCertificateMax|description": {
-    "en": "7fd3b5724d944994",
-    "text": "一個人可在使用者入口網站上自行簽發多少張仍有效的 TLS 用戶端憑證——每個瀏覽器或裝置一張。已撤銷或已過期的憑證不計入。超過此數時入口網站會拒絕（STS-PKI-0170），而不是撤銷某人可能仍在使用的舊憑證。簽發也受 pki.personSelfService 與上方兩項自助速率限制的約束。"
+    "en": "7176310ac2ba891e",
+    "text": "一個人可透過使用者入口網站持有的未過期 TLS 用戶端憑證數量——每個瀏覽器或裝置一個。已撤銷的憑證在過期前仍計入，因此撤銷一個並不能為另一個騰出位置；已持有更多的人可保留它們。超過此數後，入口網站將拒絕（STS-PKI-0170）。簽發還受 pki.personSelfService 和上面兩項自助服務速率限制的約束。"
+  },
+  "pki.personSshCertificateMax|label": {
+    "en": "965110ab182911dd",
+    "text": "每人可持有的 SSH 使用者憑證數"
+  },
+  "pki.personSshCertificateMax|description": {
+    "en": "6563db4f548d86d0",
+    "text": "一個人可持有的未過期 SSH 使用者憑證數量，無論是本人在使用者入口網站簽發的，還是管理員簽發的。已撤銷的憑證在過期前仍計入，因為在此之前它會被保留；同時產生 ML-DSA 憑證的一次簽發計為兩個。超過此數後，簽發將被拒絕（STS-SSHCA-0012，HTTP 429），直到有憑證過期。"
   },
   "pki.personSigningKeyMax|label": {
     "en": "c0e7cbdfb8a79e59",
     "text": "每人每個設定檔可持有的簽章金鑰組"
   },
   "pki.personSigningKeyMax|description": {
-    "en": "1d80e5c622370c1b",
-    "text": "一個人對每個設定檔（RFC 7523 JWT 與 RFC 7522 SAML 2.0 分別計算）最多可持有多少組仍然有效的斷言簽章金鑰組——無論是在使用者入口網站上簽發、由管理員簽發或是上傳的。已撤銷或已過期的金鑰組不計入。超過上限時，入口網站會將「產生」按鈕換成一則說明，每個入口都會拒絕（STS-PKI-0223），而不是撤銷某人可能仍在使用的較舊金鑰組。"
+    "en": "755b3cf1412e2d5a",
+    "text": "一個人可為每個設定檔持有的未過期斷言簽章金鑰組數量——RFC 7523（JWT）和 RFC 7522（SAML 2.0）分別計數——無論是在使用者入口網站簽發、由管理員簽發還是上傳的。已撤銷的金鑰組在過期前仍計入，但在簽發其替代者的同一操作中被撤銷的金鑰組（以 revokePrevious 輪替的遠端 PEP 金鑰）立即不再計入；單獨撤銷、之後再替換的金鑰組仍然計入。超過此數後，入口網站會以一則說明取代其「產生」按鈕，並且每個入口都會拒絕（STS-PKI-0223）。"
   },
   "pki.applicationTlsClientCertificateMax|label": {
     "en": "e59c9133f8c60a2e",
     "text": "每個應用程式可持有的 TLS 用戶端憑證數"
   },
   "pki.applicationTlsClientCertificateMax|description": {
-    "en": "286a6641dd93e940",
-    "text": "管理員可從 /admin/applications 上應用程式的 Credentials 區段或 POST /admin-api/applications/issue-tls-client-certificate，為一個應用程式簽發多少張仍有效的 TLS 用戶端憑證——每個執行個體一張，或在輪替憑證期間兩張。已撤銷或已過期的憑證不計入。超過此數時簽發會被拒絕（STS-PKI-0180），而不是撤銷執行中的執行個體可能仍在出示的憑證。"
+    "en": "d60cf66d5bd72403",
+    "text": "管理員可透過 /admin/applications 上應用程式的 Credentials 部分或 POST /admin-api/applications/issue-tls-client-certificate 為一個應用程式簽發的未過期 TLS 用戶端憑證數量——每個執行個體一個，或在輪替憑證期間兩個。已撤銷的憑證在過期前仍計入。超過此數後，簽發將被拒絕（STS-PKI-0180）。"
   },
   "pki.messageSigningCertificateMax|label": {
     "en": "2078d7e204e3c515",
     "text": "一個持有者可持有的訊息簽章憑證數"
   },
   "pki.messageSigningCertificateMax|description": {
-    "en": "678ad23609f721b2",
-    "text": "管理員可從 /admin/users、/admin/applications 或 /admin-api 為一個人或一個應用程式簽發的仍然有效的訊息簽章憑證（WS-Trust 請求者用來簽署其請求的憑證）數量。已撤銷或已過期的憑證不計入。超過此數時簽發會被拒絕（STS-PKI-0220），而不是撤銷某人可能仍在用來簽署的憑證。"
+    "en": "3ace2d5f62e73554",
+    "text": "管理員可透過 /admin/users、/admin/applications 或 /admin-api 為一個人或一個應用程式簽發的未過期訊息簽章憑證（WS-Trust 請求方用來簽署其請求的憑證）數量。已撤銷的憑證在過期前仍計入。超過此數後，簽發將被拒絕（STS-PKI-0220）。"
   },
   "pki.pinnedSigners|label": {
     "en": "61f6416af5f10e1b",
@@ -5236,8 +5292,8 @@
     "text": "每個領域保留的撤銷權杖 ID 上限"
   },
   "oauth2.maxRevokedJtis|description": {
-    "en": "29a796836e31f79b",
-    "text": "一個信任領域在每個程序中最多保留的權杖撤銷記錄數（依 jti）。權杖過期後其撤銷記錄無論如何都會被捨棄（每小時的 oauth2.expired-token-purge），因此此值只限制尚未過期之權杖以及到期時間未知之權杖的撤銷記錄。達到上限時，會先捨棄已過期的撤銷記錄；只有在沒有已過期記錄時，才會遺忘「最快」到期之權杖的撤銷記錄——**而該權杖接著會再次被每項只查詢此登錄的檢查所接受**（內省、UserInfo、重新整理授與），直到它過期為止。每次這樣的遺失都會記錄為 STS-OAUTH-0787。請調高而非調低此值：一筆撤銷記錄約一百位元組。"
+    "en": "24398e8b4931bb7b",
+    "text": "一個信任領域在每個處理程序中保留的權杖撤銷記錄（依 jti）的最大數量。權杖過期後其撤銷記錄無論如何都會被刪除（每小時執行的 oauth2.expired-token-purge），因此此限制只約束尚未過期的權杖以及過期時間未知的權杖的撤銷記錄。達到上限時會刪除已過期的撤銷記錄（每分鐘至多一次）；**未過期的撤銷記錄永遠不會被遺忘**：若沒有已過期的記錄，登記表會超出上限並記錄為 STS-OAUTH-1024，每筆撤銷記錄在其權杖過期時才會刪除。宜調高而非調低：一筆撤銷記錄約佔一百位元組。"
   },
   "oauth2.clockSkewS|label": {
     "en": "6f51034832d25890",
@@ -9967,6 +10023,38 @@
     "en": "66b5d1a088266f41",
     "text": "每個處理程序多久更新一次其正在匯入的上傳檔案和正在建構的報告，並刪除已停止處理程序留下的殘留檔案（risk.upload-cleanup、report.build-cleanup），以及 risk.stalled-imports 作業多久尋找一次被放棄的版本。請將其保持在遠低於 risk.importStallMinutes 的值。"
   },
+  "risk.uploadsInProgressPerPerson|label": {
+    "en": "7be81233de5016bd",
+    "text": "每人進行中的資料集上傳數"
+  },
+  "risk.uploadsInProgressPerPerson|description": {
+    "en": "06a8fec6514eb0ef",
+    "text": "一名管理員在其上傳所經的領域中可同時進行的資料集上傳數量，按所有節點合計。上傳從其檔案開始傳輸起，到其匯入結束（無論以何種方式結束）為止，都算作進行中。再多一個上傳會在儲存任何位元組之前被拒絕（STS-RISK-0059，HTTP 429）。"
+  },
+  "risk.uploadBytesInProgressPerPerson|label": {
+    "en": "a5f77d5eb7ee3b94",
+    "text": "每人進行中上傳的位元組數"
+  },
+  "risk.uploadBytesInProgressPerPerson|description": {
+    "en": "7f9e6bbdc1bab0c0",
+    "text": "一名管理員進行中的上傳合計可計入的最大位元組數，按所有節點合計。每個上傳計入其宣告的長度；未宣告時計入 risk.uploadMaxBytes。預設值相當於兩個預設最大大小的上傳。"
+  },
+  "risk.uploadsInProgressPerRealm|label": {
+    "en": "a72cf0345fd35b13",
+    "text": "每個領域進行中的資料集上傳數"
+  },
+  "risk.uploadsInProgressPerRealm|description": {
+    "en": "de6ec2195a5acbfd",
+    "text": "經由同一領域上傳的所有人可同時進行的資料集上傳數量，按所有節點合計。再多一個上傳會在儲存任何位元組之前被拒絕（STS-RISK-0059，HTTP 429）。"
+  },
+  "risk.uploadBytesInProgressPerRealm|label": {
+    "en": "c0198fcf7bad60d4",
+    "text": "每個領域進行中上傳的位元組數"
+  },
+  "risk.uploadBytesInProgressPerRealm|description": {
+    "en": "fb07c624620028f9",
+    "text": "經由同一領域進行中的上傳合計可計入的最大位元組數，按所有節點合計。請據此為每個進行上傳的領域規劃上傳目錄（risk.uploadDirectory）的容量。"
+  },
   "risk.datasetShrinkLimitPercent|label": {
     "en": "46aea694920bebd6",
     "text": "接受的最大縮減比例（百分比）"
@@ -13238,6 +13326,22 @@
   "report.burstWindowS|description": {
     "en": "a2c810d0b543ac0b",
     "text": "計數 report.burstActsPerSubject 的時間窗口，單位為秒。與這裡的每個速率限制一樣，是固定窗口。長於 report.actWindowS 的值按該窗口計數。"
+  },
+  "report.artifactsPerPerson|label": {
+    "en": "1f6a70c2f58c8087",
+    "text": "每人保留的報表結果數"
+  },
+  "report.artifactsPerPerson|description": {
+    "en": "79782cf36c67fda6",
+    "text": "一個人可同時持有的已完成報表結果數量。超過此數後，新工作將被拒絕（STS-REPORT-0063，HTTP 429），直到有結果過期（report.artifactRetentionS）。"
+  },
+  "report.artifactBytesPerPerson|label": {
+    "en": "3e01a3a2dd8c27b5",
+    "text": "每人保留的報表結果位元組數"
+  },
+  "report.artifactBytesPerPerson|description": {
+    "en": "17587c49edd53358",
+    "text": "一個人已完成的報表結果合計可佔用的最大位元組數。當此人已持有這麼多時，工作將被拒絕；會超出此限制的結果不會被儲存，其工作失敗（STS-REPORT-0063）。"
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",

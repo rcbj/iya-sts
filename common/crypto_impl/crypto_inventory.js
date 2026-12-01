@@ -645,7 +645,10 @@ const SITES = {
   'common/crypto_impl/openpgp_pqc.js#encryptSeipd':
     ['openpgp', { createCipheriv: 2, hkdfSync: 1, randomBytes: 1 }],
   'common/crypto_impl/openpgp_pqc.js#encryptTo':
-    ['openpgp', { createCipheriv: 1, randomBytes: 2 }],
+    ['openpgp', { createCipheriv: 1, randomBytes: 1 }],
+  'common/crypto_impl/openpgp_pqc.js#ephemeralShare':
+    ['openpgp', { createPublicKey: 1, diffieHellman: 1,
+                  generateKeyPairSync: 1 }],
   'common/crypto_impl/openpgp_pqc.js#fingerprintOf':
     ['openpgp', { createHash: 1 }],
   'common/crypto_impl/openpgp_pqc.js#multiKeyCombine':
@@ -661,6 +664,26 @@ const SITES = {
   'common/crypto_impl/pkcs11.js#aadDigest': ['pkcs11', { createHash: 1 }],
   'common/crypto_impl/pkcs11.js#signingPlan': ['pkcs11', { createHash: 1 }],
   'common/crypto_impl/pkcs11.js#splitBound': ['pkcs11', { timingSafeEqual: 1 }],
+  'common/crypto_impl/pqc.js#ecFreshScalar':
+    ['post-quantum-primitives', { generateKeyPairSync: 1 }],
+  'common/crypto_impl/pqc.js#ecPrivateKeyObject':
+    ['post-quantum-primitives', { createECDH: 1, createPrivateKey: 1 }],
+  'common/crypto_impl/pqc.js#ecPublicPoint':
+    ['post-quantum-primitives', { createECDH: 1 }],
+  'common/crypto_impl/pqc.js#ecShared':
+    ['post-quantum-primitives', { createECDH: 1 }],
+  'common/crypto_impl/pqc.js#kemCombiner':
+    ['post-quantum-primitives', { createHash: 1 }],
+  'common/crypto_impl/pqc.js#montgomeryShared':
+    ['post-quantum-primitives', { createPublicKey: 1, diffieHellman: 1 }],
+  'common/crypto_impl/pqc.js#rawPrivateKeyObject':
+    ['post-quantum-primitives', { createPrivateKey: 1 }],
+  'common/crypto_impl/pqc.js#rawPublicOf':
+    ['post-quantum-primitives', { createPublicKey: 1 }],
+  'common/crypto_impl/pqc.js#tradKemEncap':
+    ['post-quantum-primitives', { createECDH: 1, generateKeyPairSync: 1 }],
+  'common/crypto_impl/pqc.js#tradSign':
+    ['post-quantum-primitives', { sign: 2 }],
   'common/crypto_impl/pqc.js#x25519PrivateKey':
     ['post-quantum-primitives', { createPrivateKey: 1 }],
   'common/crypto_impl/pqc.js#x25519PublicOf':
@@ -668,6 +691,8 @@ const SITES = {
   'common/crypto_impl/pqc.js#x25519Shared':
     ['post-quantum-primitives', { createPublicKey: 1, diffieHellman: 1 }],
   'common/crypto_impl/pqc.js#xwingCombiner':
+    ['post-quantum-primitives', { createHash: 1 }],
+  'common/crypto_impl/pqc.js#xwingExpand':
     ['post-quantum-primitives', { createHash: 1 }],
   'common/crypto_impl/pqc_x509.js#generateCompositeKeyPair':
     ['certificates', { 'subtle.exportKey': 2, 'subtle.generateKey': 1 }],
@@ -743,12 +768,10 @@ const SITES = {
     ['post-quantum-primitives', { createPrivateKey: 1 }],
   'common/pq_native.js#keygen':
     ['post-quantum-primitives', {
-      createPublicKey: 1, generateKeyPairSync: 1, randomBytes: 2
+      createPublicKey: 2, generateKeyPairSync: 1, randomBytes: 2
     }],
   'common/pq_native.js#keygenAsync':
     ['post-quantum-primitives', { generateKeyPair: 1 }],
-  'common/pq_native.js#pairOf':
-    ['post-quantum-primitives', { createPublicKey: 1 }],
   'common/pq_native.js#pkcs8':
     ['post-quantum-primitives', { createPrivateKey: 1 }],
   'common/pq_native.js#privateKeyOf':
@@ -1025,9 +1048,9 @@ const LIBRARIES = {
     kind: 'algorithm',
     entry: 'post-quantum-primitives',
     why:
-      'verifying the classical halves of composite signatures (public ' +
-      'values only; OpenSSL makes and signs them) and OpenPGP\'s Ed25519 ' +
-      'and X25519 arithmetic',
+      'verifying the classical halves of composite signatures, OpenPGP\'s ' +
+      'included (public values only: OpenSSL generates, derives, signs ' +
+      'and agrees with every classical key since 2026-11-30)',
     files: [
       'common/crypto_impl/openpgp_pqc.js',
       'common/crypto_impl/pqc.js',
@@ -1038,8 +1061,9 @@ const LIBRARIES = {
     kind: 'algorithm',
     entry: 'jose-kem',
     why:
-      'KMAC256 and TurboSHAKE for JWE key establishment, SHA-2 and SHA-3' +
-      ' for the post-quantum certificate encodings',
+      'KMAC256 and TurboSHAKE for JWE key establishment (no OpenSSL door ' +
+      'in node), and the SHA-2 and SHAKE256 pre-hash of a composite ' +
+      'signature\'s message',
     files: [
       'common/crypto.js',
       'common/crypto_impl/pqc.js',
@@ -1050,8 +1074,9 @@ const LIBRARIES = {
     kind: 'algorithm',
     entry: 'post-quantum-primitives',
     why:
-      'expands an ML-DSA or ML-KEM seed into the FIPS expanded key; ' +
-      'every signature and encapsulation stays on OpenSSL',
+      'expands an ML-DSA or ML-KEM seed into the FIPS expanded key for a ' +
+      'format that holds one, which no service path writes; key ' +
+      'generation, signing and decapsulation are OpenSSL\'s from the seed',
     files: [
       'common/pq_native.js'
     ]
@@ -1433,6 +1458,94 @@ const OUTSIDE = {
     'bare checkout']
 };
 
+// ---------------------------------------------------------------------------
+// WHAT IS STILL COMPUTED IN JAVASCRIPT RATHER THAN BY OPENSSL (ASVS 5.0.0
+// 11.2.4, 2026-11-30). 11.2.4 asks that a cryptographic operation be
+// constant time, with no short-circuit that leaks. Every operation the
+// 11.2.4 assessment found on a SECRET in `@noble/curves`,
+// `@noble/post-quantum` or `@noble/hashes` moved to node's OpenSSL that day
+// (`pq_native.js`, `pqc.js`, `pqc_x509.js`, `openpgp_pqc.js`); this is what
+// is left in JavaScript among those packages, openpgp.js and BBS, one row
+// per operation. `input` says whether a secret reaches the JavaScript;
+// `standing` says why it stays:
+//
+//   public        only public values reach it (a signature, a public key, a
+//                 message being verified or hashed), so its timing tells
+//                 nobody anything secret;
+//   decided       rcbj decided it stays (BBS);
+//   unreached     a secret reaches it, and no service path calls it — a
+//                 format the service never writes, or a test's door;
+//   by-design     a secret reaches it, the primitive has no secret-dependent
+//                 branch or table index (Keccak), and node offers no
+//                 OpenSSL door for it;
+//   owed          a secret reaches it inside a library, on a service path:
+//                 named here so it is not mistaken for closed.
+//
+// `tests/secret_ops_openssl.js` holds every row to that vocabulary and holds
+// the source to it: no secret operation of `@noble/curves` or
+// `@noble/post-quantum` is left outside these rows.
+// ---------------------------------------------------------------------------
+const IN_JAVASCRIPT = [
+  { operation: 'ECDSA P-256/384/521 and EdDSA Ed25519/Ed448 verification ' +
+      'of a composite signature\'s classical half',
+    library: '@noble/curves',
+    where: ['common/crypto_impl/pqc.js#tradVerify',
+            'common/crypto_impl/pqc_x509.js#verifyComposite',
+            'common/crypto_impl/openpgp_pqc.js#verifyComposite'],
+    input: 'public', standing: 'public',
+    why: 'verification reads a signature, a public key and the message; ' +
+      'OpenSSL verifies every half in the other direction ' +
+      '(tests/composite_ecdsa_der.js)' },
+  { operation: 'SHA-256/384/512 and SHAKE256 pre-hash of the message ' +
+      'under a composite signature (M\')',
+    library: '@noble/hashes',
+    where: ['common/crypto_impl/pqc.js#compositeMessage',
+            'common/crypto_impl/pqc_x509.js#compositeMessage'],
+    input: 'public', standing: 'public',
+    why: 'the message signed or verified, before any key is used' },
+  { operation: 'KMAC256 (draft-ietf-jose-pqc-kem-05\'s key derivation) ' +
+      'and TurboSHAKE128/256 (HPKE-PQ\'s KDFs) over a KEM shared secret',
+    library: '@noble/hashes',
+    where: ['common/crypto.js#mlkemJoseKdf', 'common/crypto.js#xofDerive'],
+    input: 'secret', standing: 'by-design',
+    why: 'node exposes neither KMAC nor TurboSHAKE (its SHAKE cannot take ' +
+      'cSHAKE\'s customisation, and OpenSSL has no TurboSHAKE); both are ' +
+      'Keccak-f[1600], computed on 32-bit words with no secret-dependent ' +
+      'branch or table index' },
+  { operation: 'the FIPS 204 / FIPS 203 expanded ML-DSA or ML-KEM private ' +
+      'key from its seed (`pq_native.js` expandSecretKey())',
+    library: '@noble/post-quantum',
+    where: ['common/pq_native.js#expandSecretKey',
+            'common/crypto_impl/pqc_x509.js#expandPrivate',
+            'common/crypto_impl/pqc.js#compositeKemEntry'],
+    input: 'secret', standing: 'unreached',
+    why: 'only for a document whose format is the expanded key — a PKCS#8 ' +
+      'in the expandedKey or both arm (no service caller names a form) ' +
+      'and a composite ML-KEM key in its stored layout (generated only by ' +
+      'tests); node 24.22.1 exports these keys as the seed alone. Every ' +
+      'key generation, signature and decapsulation hands OpenSSL the seed' },
+  { operation: 'BBS signatures and derived proofs on BLS12-381 (bbs-2023)',
+    library: '@digitalbazaar/bbs-signatures',
+    where: ['common/crypto_impl/bbs2023.js'],
+    input: 'secret', standing: 'decided',
+    why: 'rcbj\'s decision: OpenSSL has no pairing-friendly curve, and BBS ' +
+      'stays in JavaScript' },
+  { operation: 'the ephemeral X448 of a message to a CLASSICAL v6 X448 ' +
+      'encryption key (RFC 9580 algorithm 26)',
+    library: 'openpgp',
+    where: ['common/crypto_impl/openpgp_engine.js#encryptTo'],
+    input: 'secret', standing: 'owed',
+    why: 'openpgp.js 6.3.2 computes X448 with its bundled @noble/curves; ' +
+      'its X25519 and NIST-curve ECDH go to Web Crypto (OpenSSL). Closing ' +
+      'it means writing that PKESK here, as openpgp_pqc.js writes the ' +
+      'composite one, or refusing X448 encryption keys' }
+];
+
+// The words `IN_JAVASCRIPT`'s `standing` may hold (its header says what
+// each means).
+const IN_JAVASCRIPT_STANDINGS = ['public', 'decided', 'unreached',
+                                 'by-design', 'owed'];
+
 // The markers in the documentation page between which `docs()` is written.
 const DOC_FILE = path.join(__dirname, '..', '..', 'docs', 'v1.2.0',
                            'crypto-inventory.md');
@@ -1530,6 +1643,27 @@ function docs() {
                return '`' + pkg + '`';
              }).join(', ') + '.');
   lines.push('');
+  lines.push('## What is still computed in JavaScript');
+  lines.push('');
+  lines.push('ASVS 5.0.0 11.2.4 asks for constant-time cryptography. ' +
+             'Every operation on a secret that ran in `@noble/curves`, ' +
+             '`@noble/post-quantum` or `@noble/hashes` runs on node\'s ' +
+             'OpenSSL since 2026-11-30, except the rows below. *public*: ' +
+             'only public values reach it; *decided*: kept by decision; ' +
+             '*unreached*: no service path calls it; *by-design*: no ' +
+             'secret-dependent branch or table index, and no OpenSSL door ' +
+             'in node; *owed*: still to close.');
+  lines.push('');
+  lines.push('| Operation | Library | Input | Standing | Where | Why |');
+  lines.push('|---|---|---|---|---|---|');
+  IN_JAVASCRIPT.forEach(function (row) {
+    lines.push('| ' + cell(row.operation) + ' | `' + row.library + '` | ' +
+               row.input + ' | ' + row.standing + ' | ' +
+               row.where.map(function (w) {
+                 return '`' + w + '`';
+               }).join(', ') + ' | ' + cell(row.why) + ' |');
+  });
+  lines.push('');
   lines.push('## Cryptography outside `common/crypto.js`');
   lines.push('');
   lines.push('| File | Standing | Why |');
@@ -1566,6 +1700,8 @@ module.exports = {
   ENGINE_USES: ENGINE_USES,
   LIBRARIES: LIBRARIES,
   OUTSIDE: OUTSIDE,
+  IN_JAVASCRIPT: IN_JAVASCRIPT,
+  IN_JAVASCRIPT_STANDINGS: IN_JAVASCRIPT_STANDINGS,
   OUTSIDE_STATUSES: ['engine', 'pki-layer', 'standalone', 'browser',
                      'tables', 'outside'],
   LIBRARY_KINDS: ['algorithm', 'tls', 'remote', 'hsm', 'node-crypto',

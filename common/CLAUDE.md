@@ -47,7 +47,8 @@ more than one family needs it, not because it felt general.
 | `credential_signer.js` | **THE KEY CREDENTIALS ARE SIGNED WITH, AND THE CERTIFICATE THAT NAMES THEIR ISSUER (#1880)** — `keys.credentialSigner` (`dedicated` by default; `realm-key` is 1.0.0's general JOSE key). One key per key family (RSA, each curve, each post-quantum algorithm), made on first use under a cluster claim, a `credentialSigners` member of the key set joined BY SLOT (`keystore.decideKeys()`), carried over a rotation. Its certificate (`pki.certifyCredentialSigner()`, slot `vc-issuer:<family>` under `jose`) has URI subjectAltNames only — every issuer identifier the realm answers to and its `did:web` — `id-kp-documentSigning` alone and `digitalSignature` alone; it is checked before every credential and re-issued when the identifiers, the key or the branch change, the replaced one kept in the register and NOT revoked. A Host header never joins the names (`STS-PKI-0283` when `iss` is unnamed). **A revoked live certificate is never current or published**. `superseded`, `affiliationChanged` and `cessationOfOperation` re-certify the same key. Every other reason, `certificateHold` included, DISTRUSTS the key: the next credential is signed by a new generation (`<family>~<n>`, the highest signs, rows never mutated), and the distrusted key is neither published nor accepted (`STS-PKI-0287`, `trustOf()`). Signs the `vci-credential` use case — SD-JWT VC, `jwt_vc_json`, the Token Status List — through `vc_status.ts`'s `signerAsync()`; NOT the trusted list (its scheme operator's) or any token. Published in `/oauth2/jwks` and the DID document; accepted only by the OpenID4VP Verifier's issuer check, never by `allVerificationKeys()`. A LEAF below `helpers.js`: `pki` and `cluster_claims` lazily. **Owed**: no SCHEDULED rotation yet; a revocation is what replaces a key. |
 | `jose_certificate_header.js` | **WHICH `x5c` OR `x5u` A SIGNED TOKEN CARRIES (2026-09-13)** — twelve use cases, one setting each in its protocol's group (`none`/`x5c`/`x5u`/`both`, `x5u` by default, per realm), the chain of the certified key that signed (leaf to service Root), and the `x5u` resource behind `GET /pki/chain/{scope}/{sha256}.pem`. A LIBRARY over `config`, `realms` and `error_codes`; `pki` and `helpers` lazily. See *3af* below. **`awaitsCertificate()` (2026-11-04)** says a signature wants a header its key has no certificate for HERE; `helpers.certificateHeaderForAsync()` then reads the store and asks for one (`pki.certifyKeySetWhenBranched()`, which also lets `certifyLater()` certify keys made before their realm's branch — the cluster case where a credential went out without the `x5c` its setting asks for) and logs `STS-PKI-0227` if it still has none. |
 | `jose_kid.js` | **WHICH `kid` A SIGNED TOKEN CARRIES (2026-09-13)** — `keys.kidFormat`, per realm: `internal` (the default, `sts-…`) or `jwk-thumbprint-uri`, the signing key's RFC 9278 JWK Thumbprint URI. A TRANSLATION at the edges — the header a signer writes, the JWKS, a lookup of one of this service's own tokens — while the key set, the keystore, the certificate register and `certificateHeaderFor()` go on naming a key by its internal kid. A LIBRARY over `config`, `crypto` and `error_codes`. See *3af, continued* below. |
-| `tls_client_certificates.js` | **A PERSON'S — AND SINCE 2026-09-13 AN APPLICATION'S — TLS CLIENT CERTIFICATE, AND THE GATE THAT MAKES TRUSTING THE SERVICE ROOT SAFE (2026-09-13).** Issues a `clientAuth` leaf from the realm's `tls-client` Issuing CA through `pki.certify()` (so OCSP, the CRL and `/admin/pki`'s revocation pane know it), packages it as a password-protected PKCS#12 and PEM files through the vendored exporter, and revokes one only among the holder's own. **And `identityOf()`**, which every door that turns a verified client certificate into an identity asks — see *3ag* below. A LIBRARY: it registers nothing. |
+| `tls_client_certificates.js` | **A PERSON'S — AND SINCE 2026-09-13 AN APPLICATION'S — TLS CLIENT CERTIFICATE, AND THE GATE THAT MAKES TRUSTING THE SERVICE ROOT SAFE (2026-09-13).** Issues a `clientAuth` leaf from the realm's `tls-client` Issuing CA through `pki.certify()` (so OCSP, the CRL and `/admin/pki`'s revocation pane know it), packages it as a password-protected PKCS#12 and PEM files through the vendored exporter, and revokes one only among the holder's own. **And `identityOf()`**, which every door that turns a verified client certificate into an identity asks — see *3ag* below. **The cap counts every unexpired certificate a holder was issued, revoked ones included (#2373)**, from `tls_client_certificates.held` (a row per holder and purpose, filled from the register once per realm by a sliced walk off the request path, a cell filing only its own people; until it is filled a holder is counted from the register), and one issuance per holder runs at a time across nodes (`holder_lock.js`; a second is `STS-PKI-0317`). An issue naming in `replaces` valid certificates of the holder's revokes them in the same act and they leave the index (`STS-PKI-0320` for a serial that is not one); a `pending` mark on the row lets the next issuance revoke what a crashed one certified (`STS-PKI-0322`). **Since #2373's follow-up** no issuance walks the register (a register over 200 records not yet indexed refuses, `STS-PKI-0324`, 503, while a sliced walk fills it; a holder's rows keep each serial's expiry and register slot, so an issuance prunes the holder's expired certificates from the register through its own rows and checks `replaces` against them, reaching a replaced record by its slot), a replaced certificate's revocation carries `REPLACED_NOTE` so a walk made again skips it, and every revocation it owes (a rotation's replaced certificates, written in the turn the new one is noted; one made past the lock or by a crashed issuance) is written to `tls_client_certificates.owed` first and made by the job `pki.tls-owed-revocations` when it fails (`STS-PKI-0325`). A LIBRARY: it registers no route. |
+| `holder_lock.js` | **ONE ISSUANCE PER HOLDER AT A TIME, ON EVERY NODE (#2373).** The lock every door that adds a capped credential takes: TLS client and message-signing certificates, RFC 7523 / 7522 key pairs (issued, certified from a request, uploaded, rotated), SSH user certificates. A `cluster_claims` claim keyed by kind, purpose and the case-folded holder; a second issuance meanwhile is `STS-PKI-0317` (429), no store `STS-PKI-0318`. Given back only once everything the issuance wrote has COMMITTED (`persistence.commitThrough()`, minted rows included), and given back after a failed commit too (`STS-PKI-0323`). A write past `TTL_MS - SAFETY_MS` is refused and what it made revoked (`stillHeld()`, `STS-PKI-0319`). A library over `config` and `error_codes`; the claims and persistence lazily. `tests/holder_lock_cluster.js`. |
 | `certificate_subject.js` | **RFC 8705 SECTION 2.1.2's FIVE CERTIFICATE SUBJECT PARAMETERS, READ AND COMPARED (2026-09-13)** — an RFC 4514 DN compared as a name (types, OIDs, escapes, caseIgnoreMatch, a multi-valued RDN in any order), the four subjectAltName kinds off node's `X509Certificate` (a host name without case, an IP by value, an email's domain without case, a URI exactly), and the grammar a registration may hold. `applications.js` asks it what may be written and `oauth-oidc/client_auth.js` whether a certificate matches. A LEAF over `helpers.js`. |
 | `realm_chooser.ts` | **WHICH REALM TO SIGN IN THROUGH (2026-09-14, #32).** A GET of exactly `/admin` or `/portal`, in the default realm, with no session and realms defined, asks which realm first — a list of every realm, in both modes (2026-10-18), remembered on the `sts_realm` cookie — and `?realm=<id>` redirects to that realm's surface, BUILT from the registry and never echoed. A LIBRARY both surfaces call from their own gate, so they cannot ask differently; `admin-ui/CLAUDE.md` 8d. |
 | `access_limits.ts` | **WHAT A RIGHT'S LIMITS MEAN (#432 phase 5, 2026-10-03).** A catalogue type's `limits` schema says a limit's shape; this static utility class says what its six meaningful members mean — `amount` with its `currency`, `count`, `receiver`, an ISO 8601 repeating `interval`, a `window` — to the three parties that must agree: `authorization_details.conformance()` (RFC 9396 and GNAP alike), the GNAP approval page that lets a person LOWER a limit (`raised()`, member by member; a shorter period is a raise), and the resource server counting against it (`periodAt()`, amounts in millionths as BigInt). A leaf: no route, no store. `gnap/CLAUDE.md`, *Ownership and limits*. |
@@ -1384,18 +1385,25 @@ and DNS work.
    specifications — and since #363 its lattice primitive is OpenSSL where the
    debugger's is `@noble/post-quantum`, so the cross-check now covers ML-DSA
    itself too.
-6. **A SEED-ONLY EXPORT IS EXPANDED, NOT RETURNED.** Node 24.22.1 (OpenSSL
-   3.5.9) writes an ML-DSA or ML-KEM PKCS#8 as the seed alone (context tag
-   `0x80`). OpenSSL 3.5.6 wrote the expanded key or the "both" form, and
-   those two are still read. There is no node API for the expanded key, and
-   `OPENSSL_CONF` does not override the formats `InitCryptoOnce` sets
-   (`ml-dsa.output_formats` and `ml-kem.output_formats` are
-   `seed-only,priv-only`). `expandedFrom()` expands that seed with
-   `@noble/post-quantum` 0.4.1 `keygen` and returns the FIPS expanded key,
-   the same bytes noble and the older OpenSSL export agreed on. The library
-   is used for that expansion only; every signature, verification,
-   encapsulation and decapsulation stays on OpenSSL. SLH-DSA never takes
-   this path. Node still imports the expanded key as PKCS#8 tag `0x04`.
+6. **`secretKey` IS THE SEED, AND NOTHING ON A PATH EXPANDS ONE (ASVS
+   5.0.0 11.2.4, 2026-11-30).** Node 24.22.1 (OpenSSL 3.5.9) writes an
+   ML-DSA or ML-KEM PKCS#8 as the seed alone, has no call for the expanded
+   key, and `OPENSSL_CONF` cannot change that (`InitCryptoOnce` sets
+   `ml-dsa.output_formats` and `ml-kem.output_formats` to
+   `seed-only,priv-only`). Until that day `keygen()` filled `secretKey`
+   by expanding the seed with `@noble/post-quantum`, which is JavaScript
+   arithmetic on the secret. Now `keygen(seed)` answers the seed as
+   `secretKey` (`lengths.secretKey` is still the expanded size), and
+   `sign()` and `decapsulate()` take either form: the seed as a seed-only
+   PKCS#8 (ML-DSA) or `raw-seed` (ML-KEM), a stored expanded key as PKCS#8
+   tag `0x04`. **Every caller in the service passes the seed**: `crypto.js`'s
+   `mlkemDecaps()`, X-Wing, the composite signers in `pqc.js` and
+   `pqc_x509.js`, `signWithPriv()`. **`expandSecretKey()` is the one call
+   of the library left**, for a document whose FORMAT is the expanded key
+   — `pqc_x509.js`'s `expandedKey` and `both` PKCS#8 arms (no service
+   caller names a form) and `pqc.js`'s composite ML-KEM layout (generated
+   only by tests). `tests/secret_ops_openssl.js` holds the bytes to
+   noble's and counts the library's references.
 
 ### scrypt is the other slow thing, and it is on libuv's thread pool too
 
@@ -4290,12 +4298,16 @@ with `Cannot find module` naming a file the operator never mentioned.
      the ticket asked for a per-process one: the store is replicated, so a
      delete on the leader reaches every process, and a per-process job would
      journal one delete per process (`cluster/CLAUDE.md`'s job table).
-   - **`oauth2.maxRevokedJtis` (100,000 per realm) bounds it at insert**
-     (`makeRoomForRevocation()`): the expired revocations go first, free;
-     only when there are none is the one whose token expires SOONEST
-     forgotten — the shortest window in which a revoked token works again —
-     with an undated one last, and `STS-OAUTH-0787` logged at most once a
-     minute. `tests/revoked_jti_expiry.js` holds all three.
+   - **`oauth2.maxRevokedJtis` (100,000 per realm) is checked at insert**
+     (`makeRoomForRevocation()`): the EXPIRED revocations are dropped, free,
+     at most once a minute per realm and process, so a mass revocation does
+     not walk the register per insert. **Since #2372 (ASVS 5.0.0 8.3.2) an
+     unexpired revocation is never forgotten**: until then the one whose
+     token expired soonest was, so a role taken from a large group could
+     make earlier revoked tokens valid again. With none expired the register
+     grows past the cap, `STS-OAUTH-1024` at most once a minute, and every
+     revocation goes at its token's expiry; `STS-OAUTH-0787` is retired.
+     `tests/revoked_jti_expiry.js` holds all of it.
    - **THE TOKEN REGISTER IS INDEXED BY PERSON (#766, 2026-10-20).**
      `holdsLiveIssuance()`, asked before every CAEP token-claims-change,
      walked every record of the realm (up to `MAX_TOKENS`) — 9% of a request
@@ -14900,6 +14912,87 @@ module's header argues the design; what a maintainer needs beside it:
   it is on.
 
 `tests/credential_expiry_mail.js` holds it in process.
+
+### Retention: evidence expires, accounts flagged (ASVS 5.0.0 14.2.7, rcbj 2026-11-30)
+
+Two modules, each a library on `credential_expiry.ts`'s pattern — an index
+store per realm on demand in `sts_minted_index`, kept by `entry_observer.ts`'s
+`watch()` and the one write that bypasses it, and a cluster job that reads the
+index, never the directory, except a one-time backfill slice a run. Their
+headers argue the design; what a maintainer needs beside them:
+
+- **EVERY READ IS ONE SHARD OF ONE DAY (the merger's review of #2375).** The
+  store answers equality lookups and nothing else — no limit, no order — so
+  an index filed by month or year, or by a day a backfill put everybody on,
+  made a run or a page read and sort a whole bucket however small its work.
+  Both modules file a row under its day AND one of 32 shards chosen by the
+  subject's SHA-256, with hint rows saying which months and which days hold
+  anything; a run or a page asks hinted days a shard at a time, with a
+  cursor inside the day, under a lookup cap. A thirty-second of one day is
+  the read bound this store can give; a busier day than that needs a store
+  question with a limit, which `realms.map()` does not have.
+- **`ida_evidence_retention.ts`**: `identity_assurance.evidenceDue`, one row
+  per person whose verifications still hold evidence, filed under the day of
+  the OLDEST such verification (`v:<day>:<ss>`, never before `FLOOR_DAY`).
+  The job keeps a cursor (`$cursor$`) and a row is never filed behind it:
+  the writer floors the day at the cursor's and, while a retention is set,
+  at the cutoff, so a row written while a run reads its day is read by the
+  next. A person whose removal fails is filed again at the cutoff and asked
+  again. `IdentityAssurance.store()`
+  tells it of every write through `require.cache` (`tellRetention()`): the
+  credential hook it writes through does not reach `noteAccountChange()`.
+  **What is removed is `verification.evidence`, whole**, by
+  `IdentityAssurance.expireEvidence()`, which argues it from IDA section 5.1:
+  the record keeps its framework, level, time, process and claims and gains
+  `evidenceRemoved`, so `assuranceOf()`, `releasable()` and `announce()`
+  answer as before. `oauth2.idaEvidenceRetentionDays` (730; 0 keeps).
+- **`account_review.ts`**: `account_review.activity`, one row per person
+  keyed by subject — last activity with its `basis`, when tracking began,
+  when disabled, service account — filed by day and shard (`a:` or `x:`).
+  **ACTIVITY IS THREE THINGS**: a credential accepted
+  (`admin_stats.recordAuthentication()`), a refresh grant redeemed
+  (`oauth2.ts`), a sign-on session honoured again (`authn.ts`'s
+  `noteSessionActivity()`), a GNAP continuation answered for a person
+  (`gnap_grants.ts`) and a Kerberos ticket renewed (`krb5_kdc.js`), all
+  through `admin_stats.noteActivityForReview()`
+  (`require.cache`); at most one write a person a day, and a per-process
+  memo answers the repeats without the store. Everything else comes from
+  the watcher on `uid`, `pwdAccountLockedTime`, `stsServiceAccount`; a
+  person it meets for the first time (from before 1.2.0) is filed at their
+  `createTimestamp`. A failed index write is kept on a bounded per-process
+  repair list and made at the next backfill run. The backfill spreads a
+  time nothing states (a lock, a missing `createTimestamp`) over 28 days by
+  shard and completes a row left at 0.
+  **The delete job counts a row not observed active from the later of its
+  `last` and `tracked`**, so the backfill cannot make anybody due on
+  upgrade. **IT NEVER DELETES BY THE ROW'S NAME**: it asks the store for the
+  subject's entry at that moment (`locateStoredAsync()`, asynchronous, so a
+  spent request budget or a resolver that threw is a REJECTION and not
+  "nobody"); only a definite nobody forgets the row, and a lookup that
+  fails, or an entry with no name, keeps it for the next run
+  (`unresolved`). The name passed is that entry's, and `expectSubject` to `usersAction({ action: 'delete' })`,
+  whose `deletePersonAction()` refuses (`STS-RETAIN-0009`, audited) when the
+  entry the name finds has another subject — a missed rename and a namesake
+  cannot be deleted in the right person's place. It skips a service
+  account and anybody holding a session or a token
+  (`logout.heldIdsFor()`, read once a run; unreadable, nobody is deleted),
+  and, unless `account.deleteIncludes` names them, console administrators,
+  SCIM-provisioned people (`origin: scim`) and partner-provisioned people
+  (`stsProvisionedBy`), read off the entry the run found (no entry, no
+  delete). They stay listed. **Two SCIM cases it cannot see**: an entry
+  re-homed to another cell is written there with origin `rehomed`, and a
+  person made by hand whom a SCIM client later manages keeps the origin
+  their creation gave them; both read as not SCIM. A realm that relies on
+  SCIM ownership of such people leaves the delete off. Two nodes running it at once each
+  delete through the same door, and the second meets the first's
+  `STS-LDAP-0013`.
+  `account.dormantAfterDays` (365), `account.disabledReviewAfterDays` (90),
+  `account.deleteDormantAfterDays` (0, off), `account.deleteIncludes`
+  (empty). Directory → Account review and `GET /admin-api/account-review`
+  (rule 7: no control but the settings).
+
+Codes `STS-RETAIN-0001..0009`. `tests/ida_evidence_retention.js` and
+`tests/account_review.js` hold them in process.
 
 `tests/mail.js` holds all of it in process, including SMTP against a real
 `smtp-server` with STARTTLS and DKIM. `tests/protocol/sts_mail.js` drives it

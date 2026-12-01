@@ -98,6 +98,7 @@ import CertificateTrust = require('./certificate_trust');
 import SubjectUrn = require('./subject_urn');
 import pki = require('./pki');
 import realms = require('./realms');
+import holderLock = require('./holder_lock');
 import x509 = require('./crypto_impl/x509');
 import adminRbac = require('../admin-ui/admin_rbac');
 import mtls = require('../oauth-oidc/mtls');
@@ -317,6 +318,16 @@ const DEVICE_CERTIFICATE_PROFILE = 'tls-client';
  * The most live EAB keys or SCEP challenges one entry may hold.
  */
 const MAX_CREDENTIALS_PER_ENTRY = 10;
+// AND EVERY EAB KEY AN ENTRY KEEPS, BOUND ONES INCLUDED (ASVS 5.0.0 5.2.4,
+// #2373). A key that bound an ACME account is kept for as long as the entry,
+// because the account's binding is described by it, and only UNUSED keys
+// were counted — so binding each one and making another grew the entry
+// without bound. Past this many kept keys no new one is made
+// (STS-ENROLL-0098); an entry already holding more keeps them.
+/**
+ * The most EAB keys, bound or unused, one entry may keep.
+ */
+const MAX_EAB_KEYS_KEPT_PER_ENTRY = 50;
 
 // The OID of Microsoft's UPN otherName, which is what the smartcard-logon
 // profile's subjectAltName carries.
@@ -4072,6 +4083,14 @@ class CertEnrollment {
                          MAX_CREDENTIALS_PER_ENTRY + ' unused EAB keys. ' +
                          'Delete one first.');
     }
+    if (kept.length >= MAX_EAB_KEYS_KEPT_PER_ENTRY) {
+      log.debug("Leaving CertEnrollment.createEab(). Too many kept.");
+      return self.refuse('STS-ENROLL-0098', 429, 'The ' +
+                         self.entryLabel(resolved.entry) + ' already keeps ' +
+                         kept.length + ' EAB keys, bound and unused, and ' +
+                         'may keep at most ' + MAX_EAB_KEYS_KEPT_PER_ENTRY +
+                         '. Delete one first.');
+    }
     const kid = self.credentialId('eab', resolved.entry);
     const hmacKey = stsCrypto.randomBytes(32).toString('base64url');
     const sealed = self.sealText(hmacKey, 'acme-eab-key',
@@ -4114,6 +4133,42 @@ class CertEnrollment {
     log.debug("Leaving CertEnrollment.createEab().");
     return { ok: true, kid: kid, hmacKey: hmacKey, alg: 'HS256',
              expiresAt: record.expiresAt, target: resolved.entry };
+  }
+
+  /**
+   * Creates an ACME External Account Binding key under the holder's
+   * issuance lock (#2373's follow-up): the 50-key cap is counted and the key
+   * written by one door at a time for an entry, on every node, as every
+   * other capped credential is (`holder_lock.js`). A second create for the
+   * same entry meanwhile is refused STS-PKI-0317 (429).
+   *
+   * @param spec - as `createEab()`
+   * @returns what `createEab()` answers, or the lock's refusal
+   */
+  async createEabHeld(spec?) {
+    const { log } = this.deps;
+    const self = this;
+    log.debug("Entering CertEnrollment.createEabHeld().");
+    const target = (spec && spec.target) || {};
+    if (!target.id) {
+      log.debug("Leaving CertEnrollment.createEabHeld(). No holder named.");
+      return self.createEab(spec);
+    }
+    const lock = await holderLock.acquire({ realm: realms.currentId(),
+      kind: 'acme-eab', purpose: 'eab',
+      holderKind: String(target.kind || 'person'),
+      holder: String(target.id), noun: 'EAB key' });
+    if (!lock.ok) {
+      log.debug("Leaving CertEnrollment.createEabHeld(). Not locked.");
+      return lock.refusal;
+    }
+    try {
+      const out = self.createEab(spec);
+      log.debug("Leaving CertEnrollment.createEabHeld().");
+      return out;
+    } finally {
+      await holderLock.release(lock);
+    }
   }
 
   /**
@@ -5536,6 +5591,7 @@ export = {
   pivCardHolders: slot.forward('pivCardHolders'),
   certificateBindingHolders: slot.forward('certificateBindingHolders'),
   createEab: slot.forward('createEab'),
+  createEabHeld: slot.forward('createEabHeld'),
   findEab: slot.forward('findEab'),
   bindEab: slot.forward('bindEab'),
   bindEabOnce: slot.forward('bindEabOnce'),

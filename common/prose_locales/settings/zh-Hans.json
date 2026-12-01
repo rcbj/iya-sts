@@ -411,6 +411,38 @@
     "en": "ee9334d5a57de03e",
     "text": "在 Strict-Transport-Security 中添加 preload(仅产品模式发送该标头),以便可以在 hstspreload.org 将主机名提交到浏览器的预加载列表。预加载会使整个可注册域及其每个子域在所有浏览器中都只能使用 HTTPS,而退出该列表需要数月。仅在“对子域应用 HSTS”开启时发送。"
   },
+  "account.dormantAfterDays|label": {
+    "en": "736a3224376379e5",
+    "text": "帐户在以下天数后视为休眠（无活动天数）"
+  },
+  "account.dormantAfterDays|description": {
+    "en": "35eda736831a72bf",
+    "text": "Directory > Account review 列出在这么多天内未登录、未兑换刷新令牌、未回到单点登录会话、未继续 GNAP 授权、也未续订 Kerberos 票据的人员。自本服务开始记录以来未见其活动的人员，从其最后一次多因素登录或其创建时起计算，列表会注明是哪一种。列出不会删除任何内容。"
+  },
+  "account.disabledReviewAfterDays|label": {
+    "en": "638fcd21cc44399f",
+    "text": "已停用帐户在多少天后复核"
+  },
+  "account.disabledReviewAfterDays|description": {
+    "en": "40deed9aa32dddce",
+    "text": "Directory > Account review 列出停用超过这么多天的帐户。在本服务记录停用时间之前就已停用的帐户，从开始记录时起计算。列出不会删除任何内容。"
+  },
+  "account.deleteDormantAfterDays|label": {
+    "en": "0bd005d4f1e2c17a",
+    "text": "再过多少天后删除列出的帐户"
+  },
+  "account.deleteDormantAfterDays|description": {
+    "en": "cb3b437db109a544",
+    "text": "0（默认值）从不删除任何人。大于 0 时，每日作业会删除在休眠或停用列表上又停留了这么多天的帐户，使用与管理员相同的删除（其组、角色和会话随之删除），从不删除服务帐户、仍持有会话或令牌的人员、引导管理员或控制台角色的最后一位持有者，也不删除（除非 account.deleteIncludes 指明）管理员或由 SCIM 或合作方预配的人员，并审计每一次删除。本服务开始记录活动之前的时间不计入。"
+  },
+  "account.deleteIncludes|label": {
+    "en": "caaea1ab97b5a78b",
+    "text": "删除作业还可以删除"
+  },
+  "account.deleteIncludes|description": {
+    "en": "3a7e6069f94ecfd2",
+    "text": "为空（默认值）：删除作业从不删除控制台管理员（某个控制台角色组的成员）、由 SCIM 客户端预配的人员或由联合合作方预配的人员；他们仍会被列出。填写 administrators、scim 或 federated（以逗号分隔），即可让作业也删除他们。持有单点登录会话或令牌的人员以及服务帐户永远不会被删除。"
+  },
   "cspReports.forwardUrl|label": {
     "en": "74e7e76b0277e92e",
     "text": "将 CSP 违规报告转发到"
@@ -2971,6 +3003,14 @@
     "en": "42aec2a5fc3b3ef7",
     "text": "在开发模式下，拒绝请求客户端未被授予的权限的授权或令牌请求——产品模式无论此项如何设置都会拒绝。权限定义在资源应用上——一个基础 URI 和一个名称，组合为 `https://example.com/write`——并在客户端应用自身的条目上授予它；/admin/delegation 是其登记处，并定义两者。此项关闭时（默认），在开发模式下未授予的权限仍会被采纳：令牌以基础 URI 为受众，并在其 scope 声明中携带权限名称，与已授予的权限完全相同，请求会被记录为未授予，控制台也会标记它。开启后，同样的请求会在授权端点——此时仍可告知客户端——以 `invalid_scope` 被拒绝，对于从不经过授权端点的授权类型则在令牌端点被拒绝。未指向任何已定义权限的范围在两种模式下都不受影响：它是普通范围，与此处的其他一切一样被授予。它不会重新判定已签发的授权，因此在开启此设置之前获得的授权码的刷新仍然有效。在 client_credentials 上不询问（#551）：令牌背后没有人时，委托授予不算数，由客户端持有的角色决定，在所有模式下都是如此。"
   },
+  "oauth2.revokeOnAuthorizationChange|label": {
+    "en": "4cbf4ee378c18c80",
+    "text": "撤销授权时吊销令牌"
+  },
+  "oauth2.revokeOnAuthorizationChange|description": {
+    "en": "2464d72d6a359cfa",
+    "text": "撤销某项授权时，是否立即吊销携带该授权的未过期 OAuth 令牌：删除角色、将某人或某组从角色中移除、某人离开组、从角色中移除权限、客户端不再授予角色、将应用从角色中移除、撤销客户端的委托权限、从资源中移除权限，或移除一个范围策略现在会拒绝的允许范围。受影响的访问令牌和刷新令牌通过令牌登记册的索引（个人、客户端）查找，绝不通过遍历，并按 /oauth2/revoke 吊销令牌的方式吊销，因此内省返回非活动，刷新授权被拒绝，/admin-api、/account-api、/report-api 和 UserInfo 拒绝它们；每次变更都连同其数量记入审计（oauth2.authorization-change-revoked）。第三方仅凭签名验证的 JWT 访问令牌无法触及，CAEP token-claims-change 照常发送。**`auto` 在产品模式下开启，在开发模式下关闭**（mode.revokesTokensOnAuthorizationChange()）；`on` 和 `off` 在任一模式下强制设定。"
+  },
   "oauth2.tokenExchangeAudience|label": {
     "en": "c46816bd0124e69f",
     "text": "被交换断言的受众"
@@ -4235,6 +4275,14 @@
     "en": "6381e314e34a5240",
     "text": "打开（默认值）：使用此领域签发的凭证进行的钱包登录，会为此人条目所认同的已披露声明记录一项 electronic_record 验证；客户端证书登录则为主体的声明记录一项 electronic_signature 验证；每项都替换其上一项，并依据 oauth2.idaTrustFrameworks 中的第一个框架记录。关闭时，只有管理员记录的内容才会作为 verified_claims 发布。"
   },
+  "oauth2.idaEvidenceRetentionDays|label": {
+    "en": "cbbaf32020b58297",
+    "text": "身份验证证据保留天数"
+  },
+  "oauth2.idaEvidenceRetentionDays|description": {
+    "en": "b9bb6f680ffd7aa3",
+    "text": "个人身份验证的证据在验证时间之后保留多久：文件、记录、担保人或签名的详细信息，包括文件编号和序列号。之后每日作业将其删除，保留信任框架、保证级别、时间、过程和已验证的声明，因此依赖方获得的内容不变，并对每个人进行审计。0 表示证据与记录保留同样长的时间。"
+  },
   "pki.crlLifetimeMinutes|label": {
     "en": "d97fab4aaf495d26",
     "text": "CRL 声称的新鲜时长"
@@ -4496,32 +4544,40 @@
     "text": "每人可持有的 TLS 客户端证书数"
   },
   "pki.personTlsClientCertificateMax|description": {
-    "en": "7fd3b5724d944994",
-    "text": "一个人可以在用户门户上为自己签发多少个仍然有效的 TLS 客户端证书——每个浏览器或设备一个。已吊销或已过期的证书不计入。超出后门户会拒绝（STS-PKI-0170），而不是吊销某人可能仍在使用的较旧证书。签发证书还受 pki.personSelfService 以及上面两项自助服务速率限制的约束。"
+    "en": "7176310ac2ba891e",
+    "text": "一个人可通过用户门户持有的未过期 TLS 客户端证书数量——每个浏览器或设备一个。已吊销的证书在过期前仍计入，因此吊销一个并不能为另一个腾出位置；已持有更多的人可保留它们。超过此数后，门户将拒绝（STS-PKI-0170）。签发还受 pki.personSelfService 和上面两项自助服务速率限制的约束。"
+  },
+  "pki.personSshCertificateMax|label": {
+    "en": "965110ab182911dd",
+    "text": "每人可持有的 SSH 用户证书数"
+  },
+  "pki.personSshCertificateMax|description": {
+    "en": "6563db4f548d86d0",
+    "text": "一个人可持有的未过期 SSH 用户证书数量，无论是本人在用户门户签发的，还是管理员签发的。已吊销的证书在过期前仍计入，因为在此之前它会被保留；同时生成 ML-DSA 证书的一次签发计为两个。超过此数后，签发将被拒绝（STS-SSHCA-0012，HTTP 429），直到有证书过期。"
   },
   "pki.personSigningKeyMax|label": {
     "en": "c0e7cbdfb8a79e59",
     "text": "每人每个配置文件可持有的签名密钥对"
   },
   "pki.personSigningKeyMax|description": {
-    "en": "1d80e5c622370c1b",
-    "text": "一个人对每个配置文件（RFC 7523 JWT 与 RFC 7522 SAML 2.0 分别计算）最多可持有多少个仍然有效的断言签名密钥对——无论是在用户门户上签发、由管理员签发还是上传的。已吊销或已过期的密钥对不计入。超过上限时，门户会把“生成”按钮换成一条说明，每个入口都会拒绝（STS-PKI-0223），而不是吊销某人可能仍在使用的较旧密钥对。"
+    "en": "755b3cf1412e2d5a",
+    "text": "一个人可为每个配置文件持有的未过期断言签名密钥对数量——RFC 7523（JWT）和 RFC 7522（SAML 2.0）分别计数——无论是在用户门户签发、由管理员签发还是上传的。已吊销的密钥对在过期前仍计入，但在签发其替代者的同一操作中被吊销的密钥对（以 revokePrevious 轮换的远程 PEP 密钥）立即不再计入；单独吊销、之后再替换的密钥对仍然计入。超过此数后，门户会用一条说明替换其“生成”按钮，并且每个入口都会拒绝（STS-PKI-0223）。"
   },
   "pki.applicationTlsClientCertificateMax|label": {
     "en": "e59c9133f8c60a2e",
     "text": "每个应用可持有的 TLS 客户端证书数"
   },
   "pki.applicationTlsClientCertificateMax|description": {
-    "en": "286a6641dd93e940",
-    "text": "管理员可以从 /admin/applications 上应用的“凭据”部分或通过 POST /admin-api/applications/issue-tls-client-certificate 为一个应用签发多少个仍然有效的 TLS 客户端证书——每个实例一个，或在证书轮换期间两个。已吊销或已过期的证书不计入。超出后签发会被拒绝（STS-PKI-0180），而不是吊销正在运行的实例可能仍在出示的证书。"
+    "en": "d60cf66d5bd72403",
+    "text": "管理员可通过 /admin/applications 上应用的 Credentials 部分或 POST /admin-api/applications/issue-tls-client-certificate 为一个应用签发的未过期 TLS 客户端证书数量——每个实例一个，或在轮换证书期间两个。已吊销的证书在过期前仍计入。超过此数后，签发将被拒绝（STS-PKI-0180）。"
   },
   "pki.messageSigningCertificateMax|label": {
     "en": "2078d7e204e3c515",
     "text": "一个持有者可持有的消息签名证书数"
   },
   "pki.messageSigningCertificateMax|description": {
-    "en": "678ad23609f721b2",
-    "text": "管理员可从 /admin/users、/admin/applications 或 /admin-api 为一个人或一个应用签发的仍然有效的消息签名证书（WS-Trust 请求者用来签名其请求的证书）数量。已吊销或已过期的证书不计入。超过此数时签发会被拒绝（STS-PKI-0220），而不是吊销某人可能仍在用来签名的证书。"
+    "en": "3ace2d5f62e73554",
+    "text": "管理员可通过 /admin/users、/admin/applications 或 /admin-api 为一个人或一个应用签发的未过期消息签名证书（WS-Trust 请求方用来签名其请求的证书）数量。已吊销的证书在过期前仍计入。超过此数后，签发将被拒绝（STS-PKI-0220）。"
   },
   "pki.pinnedSigners|label": {
     "en": "61f6416af5f10e1b",
@@ -5236,8 +5292,8 @@
     "text": "每个领域保留的最多已吊销令牌 id 数"
   },
   "oauth2.maxRevokedJtis|description": {
-    "en": "29a796836e31f79b",
-    "text": "一个信任领域在每个进程中保留的令牌吊销记录（按 jti）的最大数量。一旦令牌过期，其吊销记录无论如何都会被丢弃（每小时运行的 oauth2.expired-token-purge），因此此值只限制尚未过期的令牌以及到期时间未知的令牌的吊销记录。达到上限时，首先丢弃已过期的吊销记录；只有在没有过期记录时，才会遗忘最快到期的令牌的吊销记录——**此后该令牌会再次被每一项只查询此登记簿的检查所接受**（内省、UserInfo、刷新许可），直到其过期。每次此类丢失都会记录为 STS-OAUTH-0787。宁可调高也不要调低：一条吊销记录约一百字节。"
+    "en": "24398e8b4931bb7b",
+    "text": "一个信任领域在每个进程中保留的令牌吊销记录（按 jti）的最大数量。令牌过期后其吊销记录无论如何都会被删除（每小时运行的 oauth2.expired-token-purge），因此此限制只约束尚未过期的令牌以及过期时间未知的令牌的吊销记录。达到上限时会删除已过期的吊销记录（每分钟至多一次）；**未过期的吊销记录永远不会被遗忘**：若没有已过期的记录，登记表会超出上限并记录为 STS-OAUTH-1024，每条吊销记录在其令牌过期时才会删除。宜调高而非调低：一条吊销记录约占一百字节。"
   },
   "oauth2.clockSkewS|label": {
     "en": "6f51034832d25890",
@@ -9967,6 +10023,38 @@
     "en": "66b5d1a088266f41",
     "text": "每个进程多久刷新一次其正在导入的上传文件和正在构建的报告，并删除已停止进程留下的残留文件（risk.upload-cleanup、report.build-cleanup），以及 risk.stalled-imports 作业多久查找一次被放弃的版本。请将其保持在远低于 risk.importStallMinutes 的值。"
   },
+  "risk.uploadsInProgressPerPerson|label": {
+    "en": "7be81233de5016bd",
+    "text": "每人进行中的数据集上传数"
+  },
+  "risk.uploadsInProgressPerPerson|description": {
+    "en": "06a8fec6514eb0ef",
+    "text": "一名管理员在其上传所经的领域中可同时进行的数据集上传数量，按所有节点合计。上传从其文件开始传输起，到其导入结束（无论以何种方式结束）为止，都算作进行中。再多一个上传会在存储任何字节之前被拒绝（STS-RISK-0059，HTTP 429）。"
+  },
+  "risk.uploadBytesInProgressPerPerson|label": {
+    "en": "a5f77d5eb7ee3b94",
+    "text": "每人进行中上传的字节数"
+  },
+  "risk.uploadBytesInProgressPerPerson|description": {
+    "en": "7f9e6bbdc1bab0c0",
+    "text": "一名管理员进行中的上传合计可计入的最大字节数，按所有节点合计。每个上传计入其声明的长度；未声明时计入 risk.uploadMaxBytes。默认值相当于两个默认最大大小的上传。"
+  },
+  "risk.uploadsInProgressPerRealm|label": {
+    "en": "a72cf0345fd35b13",
+    "text": "每个领域进行中的数据集上传数"
+  },
+  "risk.uploadsInProgressPerRealm|description": {
+    "en": "de6ec2195a5acbfd",
+    "text": "经由同一领域上传的所有人可同时进行的数据集上传数量，按所有节点合计。再多一个上传会在存储任何字节之前被拒绝（STS-RISK-0059，HTTP 429）。"
+  },
+  "risk.uploadBytesInProgressPerRealm|label": {
+    "en": "c0198fcf7bad60d4",
+    "text": "每个领域进行中上传的字节数"
+  },
+  "risk.uploadBytesInProgressPerRealm|description": {
+    "en": "fb07c624620028f9",
+    "text": "经由同一领域进行中的上传合计可计入的最大字节数，按所有节点合计。请据此为每个进行上传的领域规划上传目录（risk.uploadDirectory）的容量。"
+  },
   "risk.datasetShrinkLimitPercent|label": {
     "en": "46aea694920bebd6",
     "text": "接受的最大缩减（百分比）"
@@ -13238,6 +13326,22 @@
   "report.burstWindowS|description": {
     "en": "a2c810d0b543ac0b",
     "text": "计数 report.burstActsPerSubject 的时间窗口，单位为秒。与这里的每个速率限制一样，是固定窗口。长于 report.actWindowS 的值按该窗口计数。"
+  },
+  "report.artifactsPerPerson|label": {
+    "en": "1f6a70c2f58c8087",
+    "text": "每人保留的报表结果数"
+  },
+  "report.artifactsPerPerson|description": {
+    "en": "79782cf36c67fda6",
+    "text": "一个人可同时持有的已完成报表结果数量。超过此数后，新作业将被拒绝（STS-REPORT-0063，HTTP 429），直到有结果过期（report.artifactRetentionS）。"
+  },
+  "report.artifactBytesPerPerson|label": {
+    "en": "3e01a3a2dd8c27b5",
+    "text": "每人保留的报表结果字节数"
+  },
+  "report.artifactBytesPerPerson|description": {
+    "en": "17587c49edd53358",
+    "text": "一个人已完成的报表结果合计可占用的最大字节数。当此人已持有这么多时，作业将被拒绝；会超出此限制的结果不会被存储，其作业失败（STS-REPORT-0063）。"
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",

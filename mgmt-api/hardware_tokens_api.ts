@@ -669,7 +669,8 @@ class HardwareTokensApi {
         self.sendJson(res, code === 'STS-PKI-0290' || code === 'STS-PKI-0297'
           ? 503 : (code === 'STS-SSHCA-0004' ? 404
             : (code === 'STS-PKI-0293' || code === 'STS-PKI-0294' ||
-               code === 'STS-SSHCA-0002' ? 403 : 400)),
+               code === 'STS-SSHCA-0002' ? 403 :
+               code === 'STS-SSHCA-0012' ? 429 : 400)),
           { ok: false, errors: (done && done.errors) || ['refused'] });
         log.debug("Leaving HardwareTokensApi.issueSsh(). Refused.");
         return;

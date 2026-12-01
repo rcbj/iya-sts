@@ -210,6 +210,13 @@ schemas are in `GET /admin-api/account-api`.
   `pki.sshSoftwareLifetimeSeconds` (300 by default); a key with verified
   evidence gets at most `pki.sshHardwareLifetimeSeconds` (3600 by default,
   also the most).
+- **How many.** A person may hold at most `pki.personSshCertificateMax` (20
+  by default) unexpired SSH user certificates, whether they issued them or
+  an administrator did. A revoked certificate counts until it expires, and
+  an issuance that also makes an ML-DSA certificate counts two. Past it the
+  issuance is refused with HTTP 429 (`STS-SSHCA-0012`) until one expires.
+  A request that names no person to issue the certificate to is refused
+  with HTTP 400 (`STS-SSHCA-0013`): there is nobody to count it against.
 - **Security keys (`sk-ssh-ed25519@openssh.com`,
   `sk-ecdsa-sha2-nistp256@openssh.com`).** Generate the key with a
   challenge and keep the attestation:
@@ -902,8 +909,11 @@ curl -sk -X POST https://localhost:8081/admin-api/applications/regenerate-secret
 `/admin/users?user=<name>` has a **Credentials** section too:
 the person's own assertion key pairs per profile — RFC 7523 (JWT, on
 `stsAssertion*`) and RFC 7522 (SAML 2.0, on `stsSamlAssertion*`). **A person may
-hold several of each** (#1290), up to `pki.personSigningKeyMax` (5) valid ones
-per profile, and the two bearer grants accept any valid one.
+hold several of each** (#1290), up to `pki.personSigningKeyMax` (5) unexpired
+ones per profile, revoked ones included (a revoked key pair stays on the entry
+until it expires; one replaced in the act that issued its successor, a remote
+PEP's `revokePrevious` rotation, does not count), and the two bearer grants
+accept any valid one.
 
 It lists every key pair with its state (valid, expired, revoked, superseded)
 and shows what the application's section shows — the certificate, its issuer,
@@ -1006,9 +1016,19 @@ A verified chain through the Root is an identity only for a leaf from a TLS clie
 pair or an SVID completes the handshake and is refused as an identity — the
 sign-in says so and starts nothing.
 
-You may hold up to `pki.personTlsClientCertificateMax` (5) valid certificates, one
-per device. Each has a **Revoke** button; revocation is real — the CRL, the OCSP
-responder, and every door that reads a certificate refuse it.
+You may hold up to `pki.personTlsClientCertificateMax` (5) unexpired certificates,
+one per device. A revoked certificate counts until it expires, so revoking one
+does not make room for another; somebody who already held more keeps them and
+is refused only the next one. An issue that names the certificates it
+replaces (`replaces`) revokes them in the same act, and they stop counting
+at once. If one of those revocations cannot be made at that moment, it
+is kept as owed and made within minutes by the `pki.tls-owed-revocations`
+job (`STS-PKI-0325`), so a replaced certificate never stays valid beside its
+successor. The first issuance in a realm whose certificate register is
+large may be refused with HTTP 503 (`STS-PKI-0324`) while the count of what
+each holder holds is filled; try again a minute later. Each has a **Revoke**
+button; revocation is real — the CRL, the OCSP responder, and every door
+that reads a certificate refuse it.
 
 ```bash
 curl --cert alice-laptop-tls-client-chain.pem \
@@ -1072,7 +1092,8 @@ do is said by WHICH authority issued it: a message-signing certificate signs
 nobody in over TLS, and a TLS client certificate from this service signs no
 request.
 
-A holder may hold up to `pki.messageSigningCertificateMax` (5) valid ones —
+A holder may hold up to `pki.messageSigningCertificateMax` (5) unexpired ones,
+revoked ones included —
 several for a rotation in progress, or one per signing host; past it the issue
 is refused (`STS-PKI-0220`) rather than revoking one still in use. Each has a
 **Revoke**; revocation is published on the Issuing CA's CRL and OCSP responder,
@@ -2147,10 +2168,10 @@ is checked — see
 | `pki.personSelfService` | `STS_PKI_PERSON_SELF_SERVICE` | `true` | yes | Whether `/portal/signing-key` offers a person an RFC 7523 or RFC 7522 key pair of their own; off takes away no key already held. |
 | `pki.personSelfServicePerIdentity` | `STS_PKI_PERSON_SELF_SERVICE_PER_IDENTITY` | `5` | yes | How often one person may press Generate on `/portal/signing-key` in a `security.rateLimitWindowS` window. |
 | `pki.personSelfServicePerAddress` | `STS_PKI_PERSON_SELF_SERVICE_PER_ADDRESS` | `5` | yes | The same limit counted per client address, for everybody behind one NAT or proxy. |
-| `pki.personTlsClientCertificateMax` | `STS_PKI_PERSON_TLS_CLIENT_CERTIFICATE_MAX` | `5` | yes | Valid TLS client certificates one person may issue themselves on the portal; past it the portal refuses (`STS-PKI-0170`) rather than revoking an older one. |
-| `pki.personSigningKeyMax` | `STS_PKI_PERSON_SIGNING_KEY_MAX` | `5` | yes | Valid RFC 7523 / RFC 7522 signing key pairs one person may hold, per profile; past it every door refuses (`STS-PKI-0223`) rather than revoking an older one. |
-| `pki.applicationTlsClientCertificateMax` | `STS_PKI_APPLICATION_TLS_CLIENT_CERTIFICATE_MAX` | `5` | yes | Valid TLS client certificates an administrator may issue one application; past it the issue is refused (`STS-PKI-0180`). |
-| `pki.messageSigningCertificateMax` | `STS_PKI_MESSAGE_SIGNING_CERTIFICATE_MAX` | `5` | yes | Valid message-signing certificates (what a WS-Trust requester signs its request with) an administrator may issue one person or one application; past it the issue is refused (`STS-PKI-0220`). |
+| `pki.personTlsClientCertificateMax` | `STS_PKI_PERSON_TLS_CLIENT_CERTIFICATE_MAX` | `5` | yes | Unexpired TLS client certificates one person may hold from the portal, revoked ones included; past it the portal refuses (`STS-PKI-0170`). |
+| `pki.personSigningKeyMax` | `STS_PKI_PERSON_SIGNING_KEY_MAX` | `5` | yes | Unexpired RFC 7523 / RFC 7522 signing key pairs one person may hold, per profile, revoked ones included, except one revoked in the same act that issues its replacement (a remote PEP's `revokePrevious` rotation); past it every door refuses (`STS-PKI-0223`). |
+| `pki.applicationTlsClientCertificateMax` | `STS_PKI_APPLICATION_TLS_CLIENT_CERTIFICATE_MAX` | `5` | yes | Unexpired TLS client certificates an administrator may issue one application, revoked ones included; past it the issue is refused (`STS-PKI-0180`). |
+| `pki.messageSigningCertificateMax` | `STS_PKI_MESSAGE_SIGNING_CERTIFICATE_MAX` | `5` | yes | Unexpired message-signing certificates (what a WS-Trust requester signs its request with) an administrator may issue one person or one application, revoked ones included; past it the issue is refused (`STS-PKI-0220`). |
 | `pki.enrollmentMaxCertificatesPerEntry` | `STS_PKI_ENROLLMENT_MAX_CERTIFICATES_PER_ENTRY` | `20` | yes | Certificates issued over [ACME](acme.md), [EST](est.md) or [SCEP](scep.md) one entry may carry at once; past it a request is refused (`STS-ENROLL-0040`) rather than an older certificate being forgotten. |
 
 ### The SSH user CA
@@ -2168,6 +2189,7 @@ running, on **Protocols → SSH user certificates** (`/admin/ssh-user-ca`), the
 | `pki.sshUserCaPqcAlongsideClassical` | `STS_PKI_SSH_USER_CA_PQC_ALONGSIDE_CLASSICAL` | `false` | yes | A new certificate is issued twice when the ML-DSA authority exists: the classical certificate and an ML-DSA certificate beside it. Cannot be on while `pki.sshUserCaPqcOnly` is on (`STS-PKI-0296`). |
 | `pki.sshSoftwareLifetimeSeconds` | `STS_PKI_SSH_SOFTWARE_LIFETIME_SECONDS` | `300` | yes | The longest lifetime, in seconds, an SSH user certificate may be issued with for a key no verified hardware evidence covers: a plain key, or an sk- security key sent without a trusted attestation. The request may ask for less. Five minutes by default. |
 | `pki.sshHardwareLifetimeSeconds` | `STS_PKI_SSH_HARDWARE_LIFETIME_SECONDS` | `3600` | yes | The longest lifetime, in seconds, an SSH user certificate may be issued with for a key verified hardware evidence covers: an sk- security key whose attestation verified and is trusted, or a key an attested PIV certificate certifies. The request may ask for less. One hour by default, which is also the most. |
+| `pki.personSshCertificateMax` | `STS_PKI_PERSON_SSH_CERTIFICATE_MAX` | `20` | yes | How many unexpired SSH user certificates one person may hold, revoked ones included; an issuance that also makes an ML-DSA certificate counts two. Past it the issuance is refused (`STS-SSHCA-0012`, HTTP 429). |
 | `pki.sshUserCertificateExtensions` | `STS_PKI_SSH_USER_CERTIFICATE_EXTENSIONS` | `permit-X11-forwarding,permit-agent-forwarding,permit-port-forwarding,permit-pty,permit-user-rc` | yes | The OpenSSH certificate extensions (PROTOCOL.certkeys) a new SSH user certificate carries, comma-separated. The default is ssh-keygen's own set; a certificate with none lets its holder sign in without a terminal, forwarding or rc file. no-touch-required may be added too. A name OpenSSH does not define is dropped. |
 | `pki.sshGroupPrincipals` | `STS_PKI_SSH_GROUP_PRINCIPALS` | *(empty)* | yes | The directory groups whose common names a member may ask for as an SSH certificate principal, comma-separated, each still decided by the access-control policy (resource ssh-user-ca, action issue-ssh-principal). Empty, the default, is none: a certificate names only the person's uid, since a group grants nothing by being a group. A group whose name is a person's uid, or a system account such as root, is refused whatever this says. |
 

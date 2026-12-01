@@ -5804,6 +5804,51 @@ class OAuth2Server {
     if (allowedScope !== asked) {
       opts.scope = allowedScope;
     }
+    // A DELEGATED PERMISSION WITHDRAWN SINCE THE GRANT (ASVS 5.0.0 8.3.2,
+    // #2372's review). The scope policy just above re-judges an allowed
+    // scope at every refresh; a delegated permission was judged only when
+    // asked for, so a refresh token issued before the withdrawal — one the
+    // revocation could not find, such as a token minted before #2372 and
+    // filed under no `cs:` row — went on minting access tokens carrying it.
+    // RFC 6749 section 6 lets the server issue a narrower scope than the
+    // grant's; the permission is taken off the access token AND the rotated
+    // refresh token's grant, and the `scope` member reports what was issued.
+    // Where delegated permissions are not enforced nothing is refused, so
+    // nothing changes there. A permission removed from its RESOURCE no
+    // longer names a permission at all and is not seen here; the
+    // revocation finds the tokens filed under it.
+    if (opts.grant === 'refresh_token' && String(opts.scope || '')) {
+      const withdrawn = self.refusedPermissions(opts.scope, opts.client_id,
+                                                'refresh_token').refused;
+      if (withdrawn.length) {
+        const keep = function (value: Json): string {
+          return String(value || '').split(/\s+/).filter(function (one) {
+            return !!one && withdrawn.indexOf(one) < 0;
+          }).join(' ');
+        };
+        opts.scope = keep(opts.scope);
+        // NARROWED TO NOTHING IS A REFUSAL (#88 decision 2, as the role
+        // narrowing below): an empty scope would leave `scope` out of the
+        // response, which RFC 6749 section 5.1 reads as "what you asked
+        // for", so the client would never learn it got nothing.
+        if (!opts.scope) {
+          log.debug("Leaving OAuth2Server.tokenSet(). Every scope of the " +
+                    "refresh was a withdrawn delegated permission.");
+          throw new AccessTokenRefused(log, errorCodes.mark(
+            { error: 'invalid_scope',
+              description: 'The client is no longer granted the delegated ' +
+                           'permission(s) ' + withdrawn.join(', ') + ', ' +
+                           'which were all this grant carried.' },
+            'STS-OAUTH-1027'));
+        }
+        if (Object.prototype.hasOwnProperty.call(opts, 'grantScope')) {
+          opts.grantScope = keep(opts.grantScope);
+        }
+        log.info('oauth2: a refresh for "' + String(opts.client_id || '') +
+                 '" was narrowed: ' + withdrawn.join(', ') + ' is no longer ' +
+                 'a delegated permission of the client.');
+      }
+    }
     // `bound_key` IS NOT GRANTED WHILE KEY BINDING IS OFF (#315), whatever
     // the grant. The authorization endpoint drops it from the request
     // (vetAuthorizationRequest()); this is the backstop for every other door
@@ -7939,25 +7984,25 @@ class OAuth2Server {
   // on while something is running.
   // ---------------------------------------------------------------------------
   /**
-   * Refuses a request for a delegated permission the client does not hold,
-   * where the setting requires one. A grant already issued is not re-judged.
+   * The delegated permissions in a scope the client does not hold, where the
+   * setting requires one: the decision `permissionRefusal()` words, and the
+   * refresh grant's narrowing (ASVS 5.0.0 8.3.2) acts on.
    *
-   * @param scope - the requested scope
+   * @param scope - the scope
    * @param clientId - the client
-   * @param grantType - the token request's grant_type, where there is one;
-   *   an RFC 8693 exchange's delegated permissions are decided at the
-   *   exchange stage, which drops rather than refuses (#549)
-   * @returns '' to allow, or the refusal's description
+   * @param grantType - the token request's grant_type, where there is one
+   * @returns `{ found, refused }`: the permissions named, and the scope
+   *   values refused
    */
-  permissionRefusal(scope: Json, clientId: Json, grantType?: Json): Json {
+  refusedPermissions(scope: Json, clientId: Json, grantType?: Json): Json {
     const { log, config, gate, mode, scopeVerdicts } = this.deps;
     const self = this;
-    log.debug("Entering OAuth2Server.permissionRefusal().");
+    log.debug("Entering OAuth2Server.refusedPermissions().");
     const found = self.audienceScopes(scope, clientId);
     if (!found.permissions.length) {
-      log.debug("Leaving OAuth2Server.permissionRefusal(). No permission " +
-                "asked for.");
-      return '';
+      log.debug("Leaving OAuth2Server.refusedPermissions(). No permission " +
+                "named.");
+      return { found: found, refused: [] };
     }
     // THE FACTS, AND THE POLICY DECIDES (#305, part D of #88): each
     // delegated permission asked for, and whether the client holds it; the
@@ -7988,6 +8033,30 @@ class OAuth2Server {
     }).map(function (one: Json): string {
       return String(one.scope);
     });
+    log.debug("Leaving OAuth2Server.refusedPermissions(). " +
+              refused.length + " refused.");
+    return { found: found, refused: refused };
+  }
+
+  /**
+   * Refuses a request for a delegated permission the client does not hold,
+   * where the setting requires one. A grant already issued is not re-judged
+   * here: the refresh grant narrows it in `tokenSet()` instead.
+   *
+   * @param scope - the requested scope
+   * @param clientId - the client
+   * @param grantType - the token request's grant_type, where there is one;
+   *   an RFC 8693 exchange's delegated permissions are decided at the
+   *   exchange stage, which drops rather than refuses (#549)
+   * @returns '' to allow, or the refusal's description
+   */
+  permissionRefusal(scope: Json, clientId: Json, grantType?: Json): Json {
+    const { log, mode } = this.deps;
+    const self = this;
+    log.debug("Entering OAuth2Server.permissionRefusal().");
+    const decided = self.refusedPermissions(scope, clientId, grantType);
+    const found = decided.found;
+    const refused = decided.refused;
     if (!refused.length) {
       log.debug("Leaving OAuth2Server.permissionRefusal(). Nothing refused.");
       return '';
@@ -18017,6 +18086,15 @@ class OAuth2Server {
         // Superseded, not ended: its successor carries the grant on (#239).
         stats.revoke(claims.jti, 'RFC 9700 section 2.2.2: rotated on use',
                      { superseded: true }, claims.exp);
+      }
+      // A REFRESH IS THE PERSON STILL USING THE GRANT (ASVS 5.0.0 14.2.7):
+      // an offline_access client signs in once and refreshes for months, so
+      // the dormant account list counts it as activity, at most a write a
+      // person a day (`common/account_review.ts`). A client's own grant
+      // names no person and is not counted.
+      if (claims.username) {
+        stats.noteActivityForReview(String(claims.username),
+                                    String(claims.sub || ''));
       }
       log.debug("Leaving OAuth2Server.tokenGrant().");
       return respond(refreshed);
