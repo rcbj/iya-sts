@@ -448,13 +448,13 @@ function checkTheVersionAgrees(t, sql) {
 // (#882) adds the ninth, `sts_sessions_started`.
 function checkTheSessionIndex(t, sql) {
   log.debug("Entering checkTheSessionIndex().");
-  t.equal(driver.SCHEMA_VERSION, 33,
-          'the driver\'s schema version is 33 (#350, #754, the uid ' +
+  t.equal(driver.SCHEMA_VERSION, 34,
+          'the driver\'s schema version is 34 (#350, #754, the uid ' +
           'trigram index, #820\'s on-demand index and its sort_at, #956, ' +
           '#1024\'s asked-names rebuild, #1028\'s date B-trees, #1045\'s ' +
           'report pieces, #677\'s lock rows, #1290\'s key pair names, ' +
           '#882\'s newest-first session index, #1616\'s append-only ' +
-          'audit log)');
+          'audit log, #1328\'s localized claims)');
   // #820: the on-demand stores' index, in the driver and in the script,
   // and (version 25) the partial index `minted.newest` walks.
   ['sts_minted_index', 'sts_minted_index_key',
