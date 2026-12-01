@@ -700,11 +700,14 @@ class XacmlSurface {
     const self = this;
     const { log, store } = this.deps;
     log.debug('Entering XacmlSurface.afterRevisions(). ' + what);
-    store.settle().then(function (settled: any) {
+    store.settleForAnswer().then(function (settled: any) {
       if (!settled || !settled.settled) {
         // NO NUMBER RATHER THAN THE OLD ONE (#2352): the change this
-        // content carries is being numbered elsewhere, or the counter could
-        // not be asked. A PEP treats a 503 as a failed pull and polls again.
+        // content carries is being numbered elsewhere and did not land
+        // within the answer's bound (#2376: three seconds, the flight goes
+        // on in the background), or the counter could not be asked while a
+        // change is pending. A PEP treats a 503 as a failed pull and polls
+        // again.
         log.info('xacml: ' + what + ' answered 503: the policy ' +
                  'repository\'s revision is not settled yet.');
         errorCodes.mark(res, 'STS-XACML-0352');
