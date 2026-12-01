@@ -8448,8 +8448,8 @@
     "text": "Ipadala ang s2kparams"
   },
   "krb5.s2kparams|description": {
-    "en": "8377aa5576df5515",
-    "text": "Kung may dalang s2kparams ang PA-ETYPE-INFO2. Hindi ito isinasama ng Windows Server at ipinadala ito ng serbisyong ito, na siyang tanging pagkakaibang nakita sa na-capture na palitan sa tunay na DC; kaya omit ang default at pinanatili ang send para masubok ang client na nagbabasa nito."
+    "en": "1bd5c5565066b2e6",
+    "text": "Kung may dalang s2kparams ang PA-ETYPE-INFO2. Hindi ito isinasama ng Windows Server at ipinadala ito ng serbisyong ito, na siyang tanging pagkakaibang nakita sa na-capture na palitan sa tunay na DC; kaya omit ang default at pinanatili ang send para masubok ang client na nagbabasa nito. Ang omit ay para lamang sa key na ginawa sa default na bilang ng enctype nito: ang key na ginawa sa ibang bilang (krb5.s2kIterations) ay laging ina-advertise kasama ang bilang nito, kung hindi ay ibang key ang ide-derive ng client."
   },
   "krb5.s2kIterations|label": {
     "en": "c235b9e8d2a58a66",

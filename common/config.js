@@ -16540,7 +16540,10 @@ const SETTINGS = [
                  'omits it and this service sent it, which is the one ' +
                  'difference the captured real-DC exchange found; omit is ' +
                  'therefore the default and send is kept so a client that ' +
-                 'reads it can be exercised.' },
+                 'reads it can be exercised. Omit applies only to a key ' +
+                 'made at its enctype\'s default count: a key made at ' +
+                 'another count (krb5.s2kIterations) is always advertised ' +
+                 'with its count, or a client would derive another key.' },
 
   // ASVS 5.0.0 11.4.2 and 11.4.4 (rcbj, 2026-12-01): a person's Kerberos
   // keys were derived at RFC 8009's 32,768 PBKDF2 iterations and nothing

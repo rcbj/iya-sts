@@ -3882,6 +3882,17 @@ function update(id, change) {
   if (field === 'fedSigningCertificate') {
     record[field] = String(record[field]).replace(/-----[^-]+-----/g, '')
                                          .replace(/\s+/g, '');
+    // UNDER THE REALM'S RSA FLOOR FOR XML SIGNATURES (ASVS 5.0.0 11.2.3): a
+    // partner certificate every assertion of which would be refused is
+    // refused here, naming the two settings that would admit it.
+    const weak = record[field] &&
+      require('../common/crypto').xmlRsaFloorRegistrationProblem(
+        record[field]);
+    if (weak) {
+      log.debug('Leaving update(). Under the RSA floor.');
+      return errorCodes.mark({ ok: false, errors: ['fedSigningCertificate is ' +
+                               'refused: ' + weak + '.'] }, 'STS-KEYS-0256');
+    }
     // Its fields, at the door, under paranoid PKI mode (#1360): its chain and
     // revocation are asked at the use. Lazily: the door reaches the authority.
     const paranoid = record[field] && require('../common/certificate_trust')

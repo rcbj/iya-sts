@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6268** of them, in **59** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6270** of them, in **59** subsystems.
 
 ## Where a code appears
 
@@ -57,7 +57,7 @@ is an ordinary outcome.
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 36
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 90
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
-* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 222
+* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 224
 * [Certificate authority (`STS-PKI`)](#sts-pki) — 312
 * [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 58
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 74
@@ -897,6 +897,8 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0253` | A certificate authority key held sealed in this process's memory did not open when a certificate, CRL or OCSP answer needed it (ASVS 5.0.0 11.7.2). Nothing was signed with it; the request that needed it fails as a signing failure. | an error log line; the signing fails as it would for any unusable key |
 | `STS-KEYS-0254` | A value stored sealed under a data encryption key, or a data encryption key wrapped under the key-encryption key, carries an AES-GCM authentication tag that is not 128 bits, and was refused before it was deciphered (ASVS 5.0.0 11.3.3). This service writes only 128-bit tags, so the stored value was altered or was not written here. | a warning log line; the read fails as it would for a value that does not open |
 | `STS-KEYS-0255` | An XML signature (SAML, WS-Federation, WS-Trust, the Redirect binding, an RFC 7522 assertion) was made with an RSA key smaller than saml.xmlSignatureMinRsaBits (2048 in product), and the key is not listed in saml.xmlSignatureRsaExemptKeys. It was refused before any cryptography (ASVS 5.0.0 11.2.3). Logged once per key with the certificate's subject and the key digest that exempts it. | the caller's refusal of a signature it cannot check; a warning log line, once per key |
+| `STS-KEYS-0256` | A certificate registered to verify XML signatures (a service provider's signing or metadata certificate, a federation relationship's fedSigningCertificate, a stored certificate that signs WS-Trust requests) has an RSA key smaller than saml.xmlSignatureMinRsaBits and is not listed in saml.xmlSignatureRsaExemptKeys, so every signature it made would be refused (STS-KEYS-0255). Nothing was written (ASVS 5.0.0 11.2.3). | a refusal on the console and in the /admin-api answer, naming both settings and the key digest that exempts it |
+| `STS-KEYS-0257` | A value written to saml.xmlSignatureRsaExemptKeys has an entry that is not the hex SHA-256 of a SubjectPublicKeyInfo (64 hexadecimal characters once colons are removed). The setting was not changed. | the settings write refused with a sentence |
 
 ## STS-PKI
 

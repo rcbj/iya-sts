@@ -116,6 +116,212 @@ function spkiDigest(key) {
     .digest('hex');
 }
 
+// ---------------------------------------------------------------------------
+// F. A CERTIFICATE UNDER THE FLOOR IS REFUSED WHERE IT IS REGISTERED
+// (STS-KEYS-0256): a service provider's signing certificate, a federation
+// relationship's fedSigningCertificate, a stored certificate (which signs
+// WS-Trust requests). Each door writes nothing; the exempted key and a
+// 2048-bit key register; development refuses none.
+// ---------------------------------------------------------------------------
+async function registration(t, small, large) {
+  log.debug("Entering registration().");
+  t.log.info('=== F. a certificate under the floor is refused at ' +
+             'registration ===');
+  require('../ldap/ldap_server');
+  const ldap = require('../ldap/ldap_server');
+  const applications = require('../common/applications');
+  const federation = require('../federation/federation');
+  const adminActions = require('../admin-core/admin_actions');
+  const stamp = String(Date.now());
+  const REG = 'STS-KEYS-0256';
+  const sp = 'https://floor-' + stamp + '.sp.test/saml';
+  const made = applications.createApplication({ identifier: sp,
+    kind: 'saml2-service-provider', protocol: 'SAML 2.0',
+    fields: { samlEntityId: sp } });
+  t.check(made.ok, 'F0. a service provider to register certificates on',
+          JSON.stringify(made.errors || ''));
+  const setCert = function (b64) {
+    log.debug("Entering setCert().");
+    log.debug("Leaving setCert().");
+    return applications.updateApplication(sp, {
+      attribute: 'samlSigningCertificate', mode: 'add', value: b64 });
+  };
+  const held = function () {
+    log.debug("Entering held().");
+    const fields = (applications.get(sp) || {}).fields || {};
+    log.debug("Leaving held().");
+    return [].concat(fields.samlSigningCertificate || []);
+  };
+  const prodSp = await kit.withSettings(config, { 'global.mode': 'product' },
+    function () {
+      return setCert(small.cert.b64);
+    });
+  t.check(!prodSp.ok && errorCodes.codeOf(prodSp) === REG &&
+          /1024 bits/.test(String((prodSp.errors || [])[0])) &&
+          /saml\.xmlSignatureRsaExemptKeys/.test(
+            String((prodSp.errors || [])[0])) &&
+          held().indexOf(small.cert.b64) < 0,
+          'F1. in product a 1024-bit service provider certificate is ' +
+          'refused STS-KEYS-0256, naming the setting, and is not written',
+          JSON.stringify(prodSp));
+  const digest = spkiDigest(small);
+  t.check(String((prodSp.errors || [])[0]).indexOf(digest) >= 0,
+          'F2. the refusal names the key digest that would exempt it');
+  const exemptSp = await kit.withSettings(config, { 'global.mode': 'product',
+    'saml.xmlSignatureRsaExemptKeys': digest }, function () {
+    return setCert(small.cert.b64);
+  });
+  // Exempted, the floor's refusal is gone; product's older rule for a
+  // registered service provider certificate (2048 bits, STS-REG-0160, the
+  // JOSE key sizes' predicate) still applies to it, and is unchanged here.
+  t.check(errorCodes.codeOf(exemptSp) !== REG &&
+          !/saml\.xmlSignatureRsaExemptKeys/.test(
+            String((exemptSp.errors || [])[0])),
+          'F3. exempted by its digest the floor no longer refuses it ' +
+          '(the older product rule may)', JSON.stringify(exemptSp));
+  const largeSp = await kit.withSettings(config, { 'global.mode': 'product' },
+    function () {
+      return setCert(large.cert.b64);
+    });
+  t.check(largeSp.ok, 'F4. a 2048-bit certificate registers in product',
+          JSON.stringify(largeSp));
+
+  // A federation relationship's signing certificate.
+  const fedId = 'floor-' + stamp;
+  const fedMade = federation.create({ fedId: fedId,
+    fedRole: 'service-provider', fedProtocol: 'saml2' });
+  t.check(!!fedMade && fedMade.ok !== false,
+          'F5. a relationship to set a certificate on',
+          JSON.stringify(fedMade));
+  const fedSet = function (b64) {
+    log.debug("Entering fedSet().");
+    log.debug("Leaving fedSet().");
+    return federation.update(fedId, { field: 'fedSigningCertificate',
+                                       value: b64 });
+  };
+  const prodFed = await kit.withSettings(config, { 'global.mode': 'product' },
+    function () {
+      return fedSet(small.cert.b64);
+    });
+  t.check(!prodFed.ok && errorCodes.codeOf(prodFed) === REG &&
+          String((federation.get(fedId) || {}).fedSigningCertificate || '') !==
+            small.cert.b64,
+          'F6. in product a 1024-bit fedSigningCertificate is refused ' +
+          'STS-KEYS-0256 and not written', JSON.stringify(prodFed));
+  const devFed = await kit.withSettings(config,
+    { 'global.mode': 'development' }, function () {
+      return fedSet(small.cert.b64);
+    });
+  t.check(devFed.ok, 'F7. in development it is set',
+          JSON.stringify(devFed));
+
+  // A stored certificate on a person's entry.
+  const person = 'floor' + stamp.slice(-8);
+  ldap.createUser(person, { invent: false });
+  const store = function (pem) {
+    log.debug("Entering store().");
+    log.debug("Leaving store().");
+    return adminActions.usersAction({ action: 'add-certificate',
+      user: person, certificate: pem }, { actor: 'test', via: 'test' });
+  };
+  const prodStored = await kit.withSettings(config,
+    { 'global.mode': 'product' }, function () {
+      return store(small.cert.pem);
+    });
+  t.check(!prodStored.ok && errorCodes.codeOf(prodStored) === REG &&
+          ((ldap.storedCertificatesOf('person', person) || {})
+            .certificates || []).length === 0,
+          'F8. in product a 1024-bit stored certificate is refused ' +
+          'STS-KEYS-0256 and not stored', JSON.stringify(prodStored));
+  const largeStored = await kit.withSettings(config,
+    { 'global.mode': 'product' }, function () {
+      return store(large.cert.pem);
+    });
+  t.check(largeStored.ok, 'F9. a 2048-bit one is stored',
+          JSON.stringify(largeStored));
+  t.equal(stsCrypto.xmlRsaFloorRegistrationProblem(small.cert.b64), '',
+          'F10. with no floor (development) the registration check is empty');
+  log.debug("Leaving registration().");
+}
+
+// G. saml.xmlSignatureRsaExemptKeys holds key digests and nothing else.
+function exemptListRule(t, small) {
+  log.debug("Entering exemptListRule().");
+  t.log.info('=== G. the exempt list is 64 hex characters an entry ===');
+  const KEY = 'saml.xmlSignatureRsaExemptKeys';
+  const digest = spkiDigest(small);
+  const write = function (value) {
+    log.debug("Entering write().");
+    const out = config.setOverride(KEY, value);
+    config.clearOverride(KEY);
+    log.debug("Leaving write().");
+    return out;
+  };
+  const bad = write('abc,' + digest);
+  t.check(!!bad && bad.ok === false &&
+          errorCodes.codeOf(bad) === 'STS-KEYS-0257',
+          'G1. an entry that is not 64 hex characters is refused ' +
+          'STS-KEYS-0257', JSON.stringify(bad));
+  const colons = digest.toUpperCase().match(/../g).join(':');
+  const good = write(digest + ', ' + colons);
+  t.check(!good || good.ok !== false,
+          'G2. a lower-case digest and an upper-case one with colons are ' +
+          'accepted', JSON.stringify(good));
+  const empty = write('');
+  t.check(!empty || empty.ok !== false, 'G3. an empty list is accepted',
+          JSON.stringify(empty));
+  log.debug("Leaving exemptListRule().");
+}
+
+// H. The refusal is logged once per key, in a bounded LRU: a key refused
+// again is not logged again, and past the bound the oldest is forgotten.
+function floorLogging(t) {
+  log.debug("Entering floorLogging().");
+  t.log.info('=== H. the refusal is logged once per key ===');
+  const fresh = rsaKey(1024, 'rsa-1024-logged');
+  const bunyan = require('bunyan');
+  const lines = [];
+  const original = bunyan.prototype.warn;
+  bunyan.prototype.warn = function warn() {
+    const text = Array.prototype.join.call(arguments, ' ');
+    if (text.indexOf('STS-KEYS-0255') >= 0 &&
+        text.indexOf(spkiDigest(fresh)) >= 0) {
+      lines.push(text);
+    }
+    return original.apply(this, arguments);
+  };
+  try {
+    kit.withSettings(config, { 'global.mode': 'product' }, function () {
+      verdicts(fresh);
+      verdicts(fresh);
+    });
+  } finally {
+    bunyan.prototype.warn = original;
+  }
+  t.equal(lines.length, 1, 'H1. a key refused six times (three verifiers, ' +
+          'twice) is logged once, with its digest');
+  log.debug("Leaving floorLogging().");
+}
+
+// I. A service provider's request signed by a key under the floor keeps the
+// verifier's code (STS-KEYS-0255), not the generic "not checkable" 0062.
+function requestCode(t, small) {
+  log.debug("Entering requestCode().");
+  t.log.info('=== I. a request refused for the floor carries its code ===');
+  const requestSignature = require('../saml/request_signature');
+  const signed = kit.signEnveloped(stsCrypto, document('_req'), small);
+  const answer = kit.withSettings(config, { 'global.mode': 'product' },
+    function () {
+      return requestSignature.assess({ binding: 'post', xml: signed,
+        rootLocalName: 'AuthnRequest', messageField: 'SAMLRequest',
+        params: {}, fields: { samlSigningCertificate: small.cert.b64 } });
+    });
+  t.check(answer.outcome === 'failed' && answer.errorCode === CODE,
+          'I1. an AuthnRequest signed by a registered 1024-bit key is ' +
+          'refused in product as STS-KEYS-0255', JSON.stringify(answer));
+  log.debug("Leaving requestCode().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   const small = rsaKey(1024, 'rsa-1024');
@@ -160,7 +366,7 @@ async function run(t) {
   t.log.info('=== D. product, one key exempted ===');
   const pasted = spkiDigest(small).toUpperCase().match(/../g).join(':');
   const exempt = kit.withSettings(config, { 'global.mode': 'product',
-    'saml.xmlSignatureRsaExemptKeys': 'deadbeef, ' + pasted },
+    'saml.xmlSignatureRsaExemptKeys': pasted },
   function () {
     return { mine: verdicts(small), theirs: verdicts(other) };
   });
@@ -178,6 +384,10 @@ async function run(t) {
     function () {
       return Number(config.value('saml.xmlSignatureMinRsaBits'));
     }), 0, 'E2. and 0, no floor, in development');
+  floorLogging(t);
+  requestCode(t, small);
+  exemptListRule(t, small);
+  await registration(t, small, large);
   log.debug("Leaving run().");
 }
 

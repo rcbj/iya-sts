@@ -8448,8 +8448,8 @@
     "text": "Enviar s2kparams"
   },
   "krb5.s2kparams|description": {
-    "en": "8377aa5576df5515",
-    "text": "Si PA-ETYPE-INFO2 lleva s2kparams. Windows Server lo omite y este servicio lo enviaba, que es la única diferencia que encontró el intercambio capturado con un DC real; por eso omit es el predeterminado y send se mantiene para poder ejercitar un cliente que lo lea."
+    "en": "1bd5c5565066b2e6",
+    "text": "Si PA-ETYPE-INFO2 lleva s2kparams. Windows Server lo omite y este servicio lo enviaba, que es la única diferencia que encontró el intercambio capturado con un DC real; por eso omit es el predeterminado y send se mantiene para poder ejercitar un cliente que lo lea. omit solo se aplica a una clave hecha con el número predeterminado de su tipo de cifrado: una clave hecha con otro número (krb5.s2kIterations) siempre se anuncia con su número, o un cliente derivaría otra clave."
   },
   "krb5.s2kIterations|label": {
     "en": "c235b9e8d2a58a66",

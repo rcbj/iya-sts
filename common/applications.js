@@ -12425,6 +12425,17 @@ function updateApplication(identifier, change) {
   if (SAML_CERTIFICATE_ATTRIBUTES.indexOf(attribute) >= 0 && value) {
     value = samlCertificateBase64(value);
     if (mode !== 'remove') {
+      // UNDER THE REALM'S RSA FLOOR FOR XML SIGNATURES (ASVS 5.0.0 11.2.3):
+      // refused by name, before the general check, so the operator reads
+      // which setting decides and how to exempt this one key.
+      const weak = stsCrypto.xmlRsaFloorRegistrationProblem(value);
+      if (weak) {
+        log.debug("Leaving updateApplication(). Under the RSA floor.");
+        return errorCodes.mark({ ok: false, errors: ['`' + attribute + '` ' +
+                                 'is refused: ' + weak +
+                                 '. Nothing was written.'] },
+                               'STS-KEYS-0256');
+      }
       const problem = samlCertificateProblem(value);
       if (problem) {
         log.debug("Leaving updateApplication(). Not a usable certificate.");
@@ -14582,6 +14593,13 @@ function confirmSigningCertificate(identifier, options) {
   if (!found.ok) {
     log.debug("Leaving confirmSigningCertificate(). Refused.");
     return found;
+  }
+  const weak = stsCrypto.xmlRsaFloorRegistrationProblem(found.observed);
+  if (weak) {
+    log.debug("Leaving confirmSigningCertificate(). Under the RSA floor.");
+    return errorCodes.mark({ ok: false, errors: ['The observed certificate ' +
+                             'cannot be registered: ' + weak + '. Discard ' +
+                             'it instead.'] }, 'STS-KEYS-0256');
   }
   const problem = samlCertificateProblem(found.observed);
   if (problem) {

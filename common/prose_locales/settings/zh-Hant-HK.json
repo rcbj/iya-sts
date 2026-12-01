@@ -2016,8 +2016,8 @@
     "text": "KDC 是否向不驗證任何人的客戶端簽發 RFC 8062 匿名票證——`kinit -n`——讓沒有主機 keytab 的機器擁有供 `kinit -T` 使用的 FAST armor。匿名票證只是此領域的 TGT，不指名任何人，也換不到任何其他票證：TGS 會拒絕它。需要 krb5.pkinit。"
   },
   "krb5.s2kparams|description": {
-    "en": "8377aa5576df5515",
-    "text": "PA-ETYPE-INFO2 是否攜帶 s2kparams。Windows Server 會省略它，而本服務曾傳送它，這是擷取到的真實 DC 交換中發現的唯一差異；因此預設為 omit，並保留 send，以便演練會讀取它的客戶端。"
+    "en": "1bd5c5565066b2e6",
+    "text": "PA-ETYPE-INFO2 是否攜帶 s2kparams。Windows Server 會省略它，而本服務曾傳送它，這是擷取到的真實 DC 交換中發現的唯一差異；因此預設為 omit，並保留 send，以便演練會讀取它的客戶端。省略僅適用於按其加密類型預設次數產生的金鑰：按其他次數（krb5.s2kIterations）產生的金鑰一律連同其次數一併公布，否則用戶端會衍生出另一條金鑰。"
   },
   "ldap.tlsPort|description": {
     "en": "0ef8bace93984007",

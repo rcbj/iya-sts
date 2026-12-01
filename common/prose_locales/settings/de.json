@@ -8448,8 +8448,8 @@
     "text": "s2kparams senden"
   },
   "krb5.s2kparams|description": {
-    "en": "8377aa5576df5515",
-    "text": "Ob PA-ETYPE-INFO2 s2kparams trägt. Windows Server lässt es weg, und dieser Dienst hat es gesendet; das ist der eine Unterschied, den der aufgezeichnete Austausch mit einem echten DC gezeigt hat. omit ist deshalb die Vorgabe, und send bleibt erhalten, damit ein Client, der es liest, durchgespielt werden kann."
+    "en": "1bd5c5565066b2e6",
+    "text": "Ob PA-ETYPE-INFO2 s2kparams trägt. Windows Server lässt es weg, und dieser Dienst hat es gesendet; das ist der eine Unterschied, den der aufgezeichnete Austausch mit einem echten DC gezeigt hat. omit ist deshalb die Vorgabe, und send bleibt erhalten, damit ein Client, der es liest, durchgespielt werden kann. omit gilt nur für einen Schlüssel, der mit der Standardanzahl seines Verschlüsselungstyps erstellt wurde: Ein Schlüssel mit einer anderen Anzahl (krb5.s2kIterations) wird immer mit seiner Anzahl angekündigt, sonst würde ein Client einen anderen Schlüssel ableiten."
   },
   "krb5.s2kIterations|label": {
     "en": "c235b9e8d2a58a66",

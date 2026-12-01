@@ -276,7 +276,17 @@ interface Krb5PersonKeysDeps {
   // the composition root, and neither is wanted by a process with no store.
   claims: () => Json;
   persistence: () => Json;
+  // LAZILY too (#2404): the cluster's membership, for the version gate on a
+  // raised iteration count. `cluster/cluster.js` loads before this module,
+  // but nothing here needs it in a process with no cluster.
+  cluster: () => Json;
 }
+
+// The first release whose KDC reads a stored `iterations` and advertises
+// it (#2404). A cluster node older than this derives at the default count
+// and writes a record without the field, so no node raises a count until
+// every live member reports at least this version.
+const ITERATIONS_MIN_VERSION = [1, 2, 0];
 
 // What `keystore.seal()` counts these under, for `/admin/encryption`.
 const SEAL_LABEL = 'kerberos-keys';
@@ -415,6 +425,9 @@ class Krb5PersonKeys {
       },
       persistence: function (): Json {
         return require('../persistence/persistence');
+      },
+      cluster: function (): Json {
+        return require('../cluster/cluster');
       }
     };
   }
@@ -719,10 +732,94 @@ class Krb5PersonKeys {
       return null;
     }
     const setting = Math.floor(Number(config.value('krb5.s2kIterations')));
-    const count = profile.rfc === 'RFC 8009' && setting > 0
+    const raised = profile.rfc === 'RFC 8009' && setting > 0 &&
+      setting !== Number(profile.defaultIterations);
+    // A RAISED COUNT WAITS FOR EVERY NODE (#2404): an older KDC node would
+    // advertise the default count for the key and drop `iterations` when it
+    // wrote the record, so the person's right password would fail there.
+    const count = raised && this.clusterReadsIterations()
       ? setting : Number(profile.defaultIterations);
     log.debug("Leaving Krb5PersonKeys.wantedIterations(). " + count);
     return count;
+  }
+
+  /**
+   * Says whether every live member of the cluster runs a release that reads
+   * and advertises a stored iteration count. No cluster is yes; a cluster
+   * whose membership has not been read, or any live member whose version
+   * is older or unknown, is no, so a key is derived at the default count
+   * and derived again later, once the last old node has gone.
+   *
+   * @returns true when a raised count may be used
+   */
+  clusterReadsIterations(): boolean {
+    const { log, cluster } = this.deps;
+    log.debug("Entering Krb5PersonKeys.clusterReadsIterations().");
+    let membership: Json = null;
+    try {
+      membership = cluster();
+    } catch (e) {
+      log.debug("Caught in Krb5PersonKeys.clusterReadsIterations(): " +
+                ((e && e.message) || e));
+    }
+    if (!membership || typeof membership.mode !== 'function' ||
+        membership.mode() === 'off') {
+      log.debug("Leaving Krb5PersonKeys.clusterReadsIterations(). No " +
+                "cluster.");
+      return true;
+    }
+    const snap = typeof membership.snapshot === 'function'
+      ? membership.snapshot() : null;
+    const state = snap && snap.state;
+    const nodes = state && Array.isArray(state.nodes) ? state.nodes : null;
+    if (!nodes) {
+      log.debug("Leaving Krb5PersonKeys.clusterReadsIterations(). " +
+                "Membership not read.");
+      return false;
+    }
+    const now = Number(state.now) || Date.now();
+    const live = nodes.filter(function (node) {
+      return node && !node.leftAt && Number(node.expiresAt) > now;
+    });
+    const old = live.filter(function (node) {
+      return !Krb5PersonKeys.versionAtLeast(String(node.version || ''),
+                                            ITERATIONS_MIN_VERSION);
+    });
+    log.debug("Leaving Krb5PersonKeys.clusterReadsIterations(). live=" +
+              live.length + " old=" + old.length);
+    return live.length > 0 && old.length === 0;
+  }
+
+  /**
+   * Says whether a version string `M.N.O[.build]` is at least `[M, N, O]`;
+   * an empty or unreadable one is not.
+   *
+   * @param version - the version a node reported
+   * @param least - the release it must be at least
+   * @returns true when it is
+   */
+  static versionAtLeast(version: string, least: number[]): boolean {
+    helpers.log.debug("Entering Krb5PersonKeys.versionAtLeast(). " +
+                      version);
+    const parts = String(version || '').split('.');
+    if (parts.length < 3) {
+      helpers.log.debug("Leaving Krb5PersonKeys.versionAtLeast(). Unread.");
+      return false;
+    }
+    for (let i = 0; i < 3; i++) {
+      const n = Number(parts[i]);
+      if (!/^[0-9]+$/.test(parts[i])) {
+        helpers.log.debug("Leaving Krb5PersonKeys.versionAtLeast(). Unread.");
+        return false;
+      }
+      if (n !== least[i]) {
+        helpers.log.debug("Leaving Krb5PersonKeys.versionAtLeast(). " +
+                          (n > least[i]));
+        return n > least[i];
+      }
+    }
+    helpers.log.debug("Leaving Krb5PersonKeys.versionAtLeast(). Equal.");
+    return true;
   }
 
   /**

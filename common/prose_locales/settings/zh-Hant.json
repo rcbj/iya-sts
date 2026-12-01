@@ -8448,8 +8448,8 @@
     "text": "傳送 s2kparams"
   },
   "krb5.s2kparams|description": {
-    "en": "8377aa5576df5515",
-    "text": "PA-ETYPE-INFO2 是否攜帶 s2kparams。Windows Server 會省略它，而本服務曾傳送它，這是擷取到的真實 DC 交換中發現的唯一差異；因此預設為 omit，並保留 send，以便演練會讀取它的用戶端。"
+    "en": "1bd5c5565066b2e6",
+    "text": "PA-ETYPE-INFO2 是否攜帶 s2kparams。Windows Server 會省略它，而本服務曾傳送它，這是擷取到的真實 DC 交換中發現的唯一差異；因此預設為 omit，並保留 send，以便演練會讀取它的用戶端。省略僅適用於按其加密類型預設次數產生的金鑰：按其他次數（krb5.s2kIterations）產生的金鑰一律連同其次數一起公布，否則用戶端會衍生出另一把金鑰。"
   },
   "krb5.s2kIterations|label": {
     "en": "c235b9e8d2a58a66",

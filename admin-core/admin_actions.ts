@@ -2875,6 +2875,18 @@ class AdminActions {
                    'leaf: the authority that issued it goes in the Client ' +
                    'Truststores.'] });
       }
+      // A STORED CERTIFICATE SIGNS WS-TRUST REQUESTS (#521), so one whose
+      // RSA key is under the realm's XML signature floor is refused here
+      // (ASVS 5.0.0 11.2.3) rather than stored to have every request it
+      // signs refused. In development the floor is 0 and nothing is.
+      const weak = stsCrypto.xmlRsaFloorRegistrationProblem(
+        Buffer.from(der).toString('base64'));
+      if (weak) {
+        log.debug("Leaving AdminActions.storedCertificateAction(). Under " +
+                  "the RSA floor.");
+        return this.refused('STS-KEYS-0256', { ok: false,
+          errors: ['That certificate is refused: ' + weak + '.'] });
+      }
       sha256 = stsCrypto.digest('sha256', der, 'hex');
       const elsewhere = (ldap.certificateHolders(sha256) || [])
         .filter(function (one) {

@@ -4338,6 +4338,22 @@ const CODES = [
       'certificate\'s subject and the key digest that exempts it.',
     spec: 'the caller\'s refusal of a signature it cannot check; a ' +
       'warning log line, once per key' },
+  { code: 'STS-KEYS-0256',
+    summary: 'A certificate registered to verify XML signatures (a service ' +
+      'provider\'s signing or metadata certificate, a federation ' +
+      'relationship\'s fedSigningCertificate, a stored certificate that ' +
+      'signs WS-Trust requests) has an RSA key smaller than ' +
+      'saml.xmlSignatureMinRsaBits and is not listed in ' +
+      'saml.xmlSignatureRsaExemptKeys, so every signature it made would be ' +
+      'refused (STS-KEYS-0255). Nothing was written (ASVS 5.0.0 11.2.3).',
+    spec: 'a refusal on the console and in the /admin-api answer, naming ' +
+      'both settings and the key digest that exempts it' },
+  { code: 'STS-KEYS-0257',
+    summary: 'A value written to saml.xmlSignatureRsaExemptKeys has an entry ' +
+      'that is not the hex SHA-256 of a SubjectPublicKeyInfo (64 ' +
+      'hexadecimal characters once colons are removed). The setting was ' +
+      'not changed.',
+    spec: 'the settings write refused with a sentence' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +

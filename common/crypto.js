@@ -765,6 +765,12 @@ function xmlSignatureKeyProblem(certificate) {
     log.debug("Leaving xmlSignatureKeyProblem(). " + weakCurve);
     return 'its public key is ' + weakCurve;
   }
+  // UNDER THE REALM'S RSA FLOOR (ASVS 5.0.0 11.2.3): a certificate every
+  // signature of which would be refused is refused where it is registered.
+  if (xmlRsaFloorVerdict(found.key)) {
+    log.debug("Leaving xmlSignatureKeyProblem(). Under the RSA floor.");
+    return xmlRsaFloorRegistrationProblem(certificate);
+  }
   const usable = xmlSignatureKeyTypeUsable(type);
   log.debug("Leaving xmlSignatureKeyProblem(). " + type + " usable=" + usable);
   return usable ? '' : 'its public key is ' + (type || 'of an unknown type') +
@@ -897,29 +903,36 @@ function xmlEcdsaCurveProblem(key) {
 // the refusal is its own code (STS-KEYS-0255) and not "the signature does
 // not verify".
 // ---------------------------------------------------------------------------
-const xmlRsaFloorLogged = new Set();
+// The keys whose refusal was logged, oldest first: a bounded LRU (a Map's
+// insertion order), so a 257th key is logged and the least recently refused
+// one forgotten, rather than every key after the 256th going unsaid. No
+// timer: a key is moved to the end each time it is refused again.
+const xmlRsaFloorLogged = new Map();
 const XML_RSA_FLOOR_LOG_LIMIT = 256;
 
+// An entry of saml.xmlSignatureRsaExemptKeys, as it is compared: lower case,
+// colons removed.
+const XML_RSA_EXEMPT_KEY = /^[0-9a-f]{64}$/;
+
 /**
- * Says whether an RSA key is under the realm's XML signature floor and not
- * exempted by its key digest.
+ * Answers whether an RSA key is under the realm's XML signature floor and
+ * not exempted by its key digest, with the facts a sentence needs.
  *
- * @param found - `verificationKeyFrom()`'s answer
- * @returns the problem, or empty when the key may verify
+ * @param key - the public key
+ * @returns null when the key may sign, else `{ bits, floor, thumbprint }`
  */
-function xmlRsaFloorProblem(found) {
-  log.debug("Entering xmlRsaFloorProblem().");
-  const key = found && found.key;
+function xmlRsaFloorVerdict(key) {
+  log.debug("Entering xmlRsaFloorVerdict().");
   const type = String((key && key.asymmetricKeyType) || '');
   if (type !== 'rsa' && type !== 'rsa-pss') {
-    log.debug("Leaving xmlRsaFloorProblem(). Not RSA.");
-    return '';
+    log.debug("Leaving xmlRsaFloorVerdict(). Not RSA.");
+    return null;
   }
   const floor = Math.floor(Number(config.value('saml.xmlSignatureMinRsaBits')));
   const bits = Number((key.asymmetricKeyDetails || {}).modulusLength || 0);
   if (!(floor > 0) || bits >= floor) {
-    log.debug("Leaving xmlRsaFloorProblem(). " + bits + " bits allowed.");
-    return '';
+    log.debug("Leaving xmlRsaFloorVerdict(). " + bits + " bits allowed.");
+    return null;
   }
   const thumbprint = nodeCrypto.createHash('sha256')
     .update(key.export({ type: 'spki', format: 'der' })).digest('hex');
@@ -928,23 +941,111 @@ function xmlRsaFloorProblem(found) {
       return one.trim().toLowerCase().replace(/:/g, '');
     });
   if (exempt.indexOf(thumbprint) >= 0) {
-    log.debug("Leaving xmlRsaFloorProblem(). Exempted by its key.");
+    log.debug("Leaving xmlRsaFloorVerdict(). Exempted by its key.");
+    return null;
+  }
+  log.debug("Leaving xmlRsaFloorVerdict(). " + bits + " bits refused.");
+  return { bits: bits, floor: floor, thumbprint: thumbprint };
+}
+
+/**
+ * Says whether an RSA key is under the realm's XML signature floor and not
+ * exempted by its key digest, logging a refused key once (a bounded LRU).
+ *
+ * @param found - `verificationKeyFrom()`'s answer
+ * @returns the problem, or empty when the key may verify
+ */
+function xmlRsaFloorProblem(found) {
+  log.debug("Entering xmlRsaFloorProblem().");
+  const verdict = xmlRsaFloorVerdict(found && found.key);
+  if (!verdict) {
+    log.debug("Leaving xmlRsaFloorProblem(). Allowed.");
     return '';
   }
-  if (!xmlRsaFloorLogged.has(thumbprint) &&
-      xmlRsaFloorLogged.size < XML_RSA_FLOOR_LOG_LIMIT) {
-    xmlRsaFloorLogged.add(thumbprint);
+  if (xmlRsaFloorLogged.has(verdict.thumbprint)) {
+    xmlRsaFloorLogged.delete(verdict.thumbprint);
+  } else {
+    if (xmlRsaFloorLogged.size >= XML_RSA_FLOOR_LOG_LIMIT) {
+      xmlRsaFloorLogged.delete(xmlRsaFloorLogged.keys().next().value);
+    }
     log.warn(errorCodes.tag('STS-KEYS-0255') + 'an XML signature by ' +
              (found.subject ? '"' + found.subject + '"' : 'a bare key') +
-             ' was refused: its RSA key is ' + bits + ' bits and ' +
-             'saml.xmlSignatureMinRsaBits is ' + floor + '. To accept this ' +
-             'one partner, add its key digest ' + thumbprint + ' to ' +
-             'saml.xmlSignatureRsaExemptKeys. Logged once per key.');
+             ' was refused: its RSA key is ' + verdict.bits + ' bits and ' +
+             'saml.xmlSignatureMinRsaBits is ' + verdict.floor + '. To ' +
+             'accept this one partner, add its key digest ' +
+             verdict.thumbprint + ' to saml.xmlSignatureRsaExemptKeys. ' +
+             'Logged once per key.');
   }
-  log.debug("Leaving xmlRsaFloorProblem(). " + bits + " bits refused.");
-  return 'a ' + bits + '-bit RSA key, under the ' + floor + ' bits ' +
-    'saml.xmlSignatureMinRsaBits requires of an XML signature';
+  xmlRsaFloorLogged.set(verdict.thumbprint, true);
+  log.debug("Leaving xmlRsaFloorProblem(). " + verdict.bits +
+            " bits refused.");
+  return 'a ' + verdict.bits + '-bit RSA key, under the ' + verdict.floor +
+    ' bits saml.xmlSignatureMinRsaBits requires of an XML signature';
 }
+
+/**
+ * The refusal of a certificate registered to verify XML signatures (a
+ * service provider's or a federation partner's signing certificate, a
+ * person's or an application's stored certificate) whose RSA key is under
+ * the realm's floor and not exempted: the sentence a console and the API
+ * show, naming the two settings, or '' for a certificate it does not refuse.
+ *
+ * @param certificate - the certificate, PEM or base64 DER
+ * @returns the sentence, or ''
+ */
+function xmlRsaFloorRegistrationProblem(certificate) {
+  log.debug("Entering xmlRsaFloorRegistrationProblem().");
+  const found = verificationKeyFrom(certificate, null);
+  const verdict = found.problem ? null : xmlRsaFloorVerdict(found.key);
+  if (!verdict) {
+    log.debug("Leaving xmlRsaFloorRegistrationProblem(). Not refused.");
+    return '';
+  }
+  log.debug("Leaving xmlRsaFloorRegistrationProblem(). " + verdict.bits);
+  return 'its RSA key is ' + verdict.bits + ' bits, under the ' +
+    verdict.floor + ' bits saml.xmlSignatureMinRsaBits requires of a key ' +
+    'that signs XML, so every signature it made would be refused. Lower ' +
+    'saml.xmlSignatureMinRsaBits, or list this key\'s SHA-256 ' +
+    verdict.thumbprint + ' in saml.xmlSignatureRsaExemptKeys, to register ' +
+    'it';
+}
+
+/**
+ * The write rule for `saml.xmlSignatureRsaExemptKeys`: every entry is the
+ * hex SHA-256 of a SubjectPublicKeyInfo, 64 characters once colons are
+ * removed.
+ *
+ * @param key - the setting written
+ * @param value - its parsed value
+ * @returns `{ code, problem }` for a refused entry, else null
+ */
+function xmlRsaExemptKeysWriteRule(key, value) {
+  log.debug("Entering xmlRsaExemptKeysWriteRule(). " + key);
+  if (key !== 'saml.xmlSignatureRsaExemptKeys') {
+    log.debug("Leaving xmlRsaExemptKeysWriteRule(). Another setting.");
+    return null;
+  }
+  const entries = (Array.isArray(value) ? value : String(value || '')
+    .split(',')).map(function (one) {
+    return String(one).trim();
+  }).filter(function (one) {
+    return one !== '';
+  });
+  const bad = entries.filter(function (one) {
+    return !XML_RSA_EXEMPT_KEY.test(one.toLowerCase().replace(/:/g, ''));
+  });
+  if (bad.length) {
+    log.debug("Leaving xmlRsaExemptKeysWriteRule(). " + bad.length +
+              " refused.");
+    return { code: 'STS-KEYS-0257', problem: 'saml.xmlSignatureRsaExemptKeys' +
+      ' holds the SHA-256 of each exempted key\'s SubjectPublicKeyInfo, 64 ' +
+      'hexadecimal characters (colons are ignored); ' + bad.length +
+      ' entr' + (bad.length === 1 ? 'y is' : 'ies are') + ' not one.' };
+  }
+  log.debug("Leaving xmlRsaExemptKeysWriteRule().");
+  return null;
+}
+config.addWriteRule(xmlRsaExemptKeysWriteRule);
 
 // THE ONE PRIMITIVE: does `signature` verify over `octets` under
 // `signatureMethod` with `key`? A key of the wrong type for the method is
@@ -24074,6 +24175,7 @@ module.exports = {
   xmlSignatureAlgorithms: xmlSignatureAlgorithms,
   xmlAlgorithmVerdict: xmlAlgorithmVerdict,
   xmlSignatureKeyProblem: xmlSignatureKeyProblem,
+  xmlRsaFloorRegistrationProblem: xmlRsaFloorRegistrationProblem,
   xmlSignatureKeyTypeUsable: xmlSignatureKeyTypeUsable,
   verifyXmlSignatureValue: verifyXmlSignatureValue,
   sha1SignaturesAllowed: sha1Allowed,

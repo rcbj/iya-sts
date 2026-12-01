@@ -8448,8 +8448,8 @@
     "text": "Envoyer s2kparams"
   },
   "krb5.s2kparams|description": {
-    "en": "8377aa5576df5515",
-    "text": "Indique si PA-ETYPE-INFO2 porte s2kparams. Windows Server l’omet et ce service l’envoyait, ce qui est la seule différence relevée par l’échange capturé avec un véritable contrôleur de domaine ; omit est donc la valeur par défaut, et send est conservé afin de pouvoir exercer un client qui le lit."
+    "en": "1bd5c5565066b2e6",
+    "text": "Indique si PA-ETYPE-INFO2 porte s2kparams. Windows Server l’omet et ce service l’envoyait, ce qui est la seule différence relevée par l’échange capturé avec un véritable contrôleur de domaine ; omit est donc la valeur par défaut, et send est conservé afin de pouvoir exercer un client qui le lit. omit ne vaut que pour une clé faite au nombre d’itérations par défaut de son type de chiffrement : une clé faite à un autre nombre (krb5.s2kIterations) est toujours annoncée avec son nombre, sans quoi un client dériverait une autre clé."
   },
   "krb5.s2kIterations|label": {
     "en": "c235b9e8d2a58a66",

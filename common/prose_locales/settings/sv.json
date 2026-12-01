@@ -8448,8 +8448,8 @@
     "text": "Skicka s2kparams"
   },
   "krb5.s2kparams|description": {
-    "en": "8377aa5576df5515",
-    "text": "Om PA-ETYPE-INFO2 bär s2kparams. Windows Server utelämnar det och den här tjänsten skickade det, vilket är den enda skillnad som det inspelade utbytet med en riktig domänkontrollant hittade; omit är därför standardvärdet och send behålls så att en klient som läser det kan provas."
+    "en": "1bd5c5565066b2e6",
+    "text": "Om PA-ETYPE-INFO2 bär s2kparams. Windows Server utelämnar det och den här tjänsten skickade det, vilket är den enda skillnad som det inspelade utbytet med en riktig domänkontrollant hittade; omit är därför standardvärdet och send behålls så att en klient som läser det kan provas. omit gäller bara en nyckel som skapats med krypteringstypens standardantal: en nyckel som skapats med ett annat antal (krb5.s2kIterations) annonseras alltid med sitt antal, annars skulle en klient härleda en annan nyckel."
   },
   "krb5.s2kIterations|label": {
     "en": "c235b9e8d2a58a66",

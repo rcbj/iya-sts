@@ -4044,6 +4044,39 @@ function s2kparamsMode() {
  * @param requested - the AS-REQ's enctypes, if in hand
  * @returns the entries: `etype`, `salt` and `s2kparams`
  */
+// THE s2kparams A PRINCIPAL'S KEY OF ONE ENCTYPE WAS DERIVED WITH (ASVS 5.0.0
+// 11.4.2): the four-octet count a person's record carries
+// (`krb5_person_keys.ts`, `krb5.s2kIterations`), or null where the key was
+// made at the enctype's default (or the enctype has no count). Every check
+// that derives a key from a password and compares it with the KEY HELD — the
+// PA-OTP PIN (`krb5_fast.ts`) — derives with this, or a person whose keys
+// were made at a raised count is refused with the right password.
+/**
+ * Returns the s2kparams a principal's key of one enctype was derived with:
+ * the count as four octets, or null for the enctype's default.
+ *
+ * @param principal - the principal
+ * @param etype - the enctype
+ * @returns the octets, or null
+ */
+function keyS2kparams(principal, etype) {
+  log.debug("Entering keyS2kparams(). etype=" + etype);
+  if (etype === 23) {
+    log.debug("Leaving keyS2kparams(). rc4-hmac has no count.");
+    return null;
+  }
+  const profile = kcrypto.etypeById(etype);
+  const stored = principal && principal.iterations
+    ? Number(principal.iterations[etype]) : NaN;
+  if (!(stored > 0) || stored === profile.defaultIterations) {
+    log.debug("Leaving keyS2kparams(). The default.");
+    return null;
+  }
+  log.debug("Leaving keyS2kparams(). " + stored);
+  return new Uint8Array([(stored >>> 24) & 255, (stored >>> 16) & 255,
+                         (stored >>> 8) & 255, stored & 255]);
+}
+
 function etypeInfo2For(principal, requested) {
   log.debug("Entering etypeInfo2For().");
   const supported = supportedEtypes(principal);
@@ -4067,14 +4100,15 @@ function etypeInfo2For(principal, requested) {
     // not the default is SENT whatever `krb5.s2kparams` says, because a
     // client that applied the default would derive another key and be told
     // its right password is wrong; `omit` still omits the default.
-    const profile = kcrypto.etypeById(id);
-    const stored = principal.iterations
-      ? Number(principal.iterations[id]) : NaN;
-    const iterations = stored > 0 ? stored : profile.defaultIterations;
-    if (s2kparamsMode() === 'omit' &&
-        iterations === profile.defaultIterations) {
+    const raised = keyS2kparams(principal, id);
+    if (raised) {
+      return { etype: id, salt: principal.salt, s2kparams: raised };
+    }
+    if (s2kparamsMode() === 'omit') {
       return { etype: id, salt: principal.salt, s2kparams: null };
     }
+    const profile = kcrypto.etypeById(id);
+    const iterations = profile.defaultIterations;
     return {
       etype: id,
       salt: principal.salt,
@@ -4619,6 +4653,7 @@ module.exports = {
   onlyWithheldEtypes: onlyWithheldEtypes,
   chooseEtype: chooseEtype,
   etypeInfo2For: etypeInfo2For,
+  keyS2kparams: keyS2kparams,
   s2kparamsMode: s2kparamsMode,
   userSalt: userSalt,
   hostSalt: hostSalt,

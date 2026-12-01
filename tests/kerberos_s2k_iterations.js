@@ -146,6 +146,98 @@ function countsAskedFor(t) {
 }
 
 // ---------------------------------------------------------------------------
+// D. THE CLUSTER VERSION GATE (#2404): a raised count only while every live
+// member reads `iterations`. Over a cluster double whose membership changes
+// between asks, as a node joining or leaving would, the same instance's
+// answer follows the membership at each ask.
+// ---------------------------------------------------------------------------
+function clusterGate(t) {
+  log.debug("Entering clusterGate().");
+  t.log.info('=== D. a raised count waits for every cluster node ===');
+  const config = require('../common/config');
+  const Krb5PersonKeys = require('../kerberos/krb5_person_keys')
+    .Krb5PersonKeys;
+  const kit = require('./tools/saml_signing_kit');
+  if (typeof Krb5PersonKeys !== 'function') {
+    t.check(false, 'D0. the class is exported');
+    log.debug("Leaving clusterGate(). No class.");
+    return;
+  }
+  const now = Date.now();
+  const node = function (version, extra) {
+    log.debug("Entering node(). " + version);
+    log.debug("Leaving node().");
+    return Object.assign({ version: version, expiresAt: now + 30000 },
+                         extra || {});
+  };
+  let membership = { mode: 'off', state: null };
+  let asks = 0;
+  const double = {
+    mode: function mode() {
+      log.debug("Entering mode().");
+      log.debug("Leaving mode().");
+      return membership.mode;
+    },
+    snapshot: function snapshot() {
+      log.debug("Entering snapshot().");
+      asks += 1;
+      log.debug("Leaving snapshot().");
+      return { state: membership.state, ageMs: 0 };
+    }
+  };
+  const deps = Object.assign({}, Krb5PersonKeys.defaultDeps(), {
+    cluster: function cluster() {
+      log.debug("Entering cluster().");
+      log.debug("Leaving cluster().");
+      return double;
+    }
+  });
+  const keys = new Krb5PersonKeys(deps);
+  const at = function (state, modeName) {
+    log.debug("Entering at().");
+    membership = { mode: modeName || 'active-active', state: state };
+    log.debug("Leaving at().");
+    return kit.withSettings(config, { 'global.mode': 'product' }, function () {
+      return keys.wantedIterations(18) + ',' + keys.wantedIterations(20);
+    });
+  };
+  t.equal(at(null, 'off'), '4096,' + RAISED,
+          'D1. no cluster: the raised count');
+  t.equal(at(null), '4096,32768',
+          'D2. a cluster whose membership has not been read: the default');
+  t.equal(at({ now: now, nodes: [node('1.2.0.20261201000000'),
+                                  node('1.3.0.0')] }),
+          '4096,' + RAISED, 'D3. every live node 1.2.0 or later: raised');
+  t.equal(at({ now: now, nodes: [node('1.2.0.1'), node('1.1.1.5')] }),
+          '4096,32768', 'D4. a 1.1.1 node is live: the default');
+  t.equal(at({ now: now, nodes: [node('1.2.0.1'), node('')] }),
+          '4096,32768', 'D5. a node reporting no version: the default');
+  t.equal(at({ now: now, nodes: [node('1.2.0.1'),
+                                  node('1.1.0.0', { leftAt: now - 5 }),
+                                  node('1.0.0.0', { expiresAt: now - 1 })] }),
+          '4096,' + RAISED,
+          'D6. a 1.1 node that left and a 1.0 node whose row lapsed are not ' +
+          'counted');
+  // A node JOINING between two asks: the gate reads the membership at each
+  // ask, so the next derivation after the join sees it.
+  const before = at({ now: now, nodes: [node('1.2.0.1')] });
+  const after = at({ now: now, nodes: [node('1.2.0.1'), node('1.1.1.3')] });
+  t.check(before === '4096,' + RAISED && after === '4096,32768',
+          'D7. a 1.1 node joining between two derivations: the next one ' +
+          'derives at the default', before + ' then ' + after);
+  t.equal(at({ now: now, nodes: [] }), '4096,32768',
+          'D8. a cluster with no live node read: the default');
+  t.check(asks >= 7, 'D9. the membership is asked at each derivation',
+          String(asks));
+  t.check(Krb5PersonKeys.versionAtLeast('1.10.0', [1, 2, 0]) &&
+          !Krb5PersonKeys.versionAtLeast('1.2', [1, 2, 0]) &&
+          !Krb5PersonKeys.versionAtLeast('1.2.x', [1, 2, 0]) &&
+          !Krb5PersonKeys.versionAtLeast('0.9.9', [1, 2, 0]),
+          'D10. versions compared by number, an unreadable one is older');
+  log.debug("Leaving clusterGate().");
+}
+
+// ---------------------------------------------------------------------------
 // C. THE PRODUCT KDC, in a child: serialised with toString() and run with
 // `node -e`, so it is self-contained.
 // ---------------------------------------------------------------------------
@@ -397,6 +489,7 @@ async function run(t) {
   log.debug("Entering run().");
   await vectors(t);
   countsAskedFor(t);
+  clusterGate(t);
   productKdc(t, inAProductChild(t));
   log.debug("Leaving run().");
 }

@@ -1716,8 +1716,33 @@ derived with: 210,000 in product, 0 (RFC 8009's 32,768) in development.
   setting's maximum of 2,000,000 stays under).
 * **A person's keytab (#59) is derived at the record's count**, so the
   comparison with the stored key still holds.
+* **AN EXISTING KEY DOES NOT "KEEP WORKING" EVERYWHERE, AND THIS SECTION SAID
+  IT DID** (the review of #2408). The re-derivation moves the kvno, and a
+  retained version only opens tickets already issued under it (*PREVIOUS KEY
+  VERSIONS*, below). So a person keytab exported at kvno N is refused by
+  `kinit -k` after the person's next verified sign-in, and a person who signs
+  in only with Kerberos is never migrated, since an AS exchange carries no
+  password. Both are stated in the release note and `key-management.md`. The
+  behaviour is unchanged while rcbj decides whether it should be.
+* **A RAISED COUNT WAITS FOR EVERY CLUSTER NODE** (the same review).
+  `wantedIterations()` answers the default count unless
+  `clusterReadsIterations()` finds every live member of the cluster (a row
+  not left and not lapsed, by the snapshot's database clock) reporting a
+  version of at least `ITERATIONS_MIN_VERSION`, 1.2.0. A 1.1.x KDC node would
+  advertise the default for a re-derived key and drop `iterations` when it
+  rewrote the record. No cluster (`cluster.mode()` off) is no gate; a
+  membership not read yet, or any member whose version is older, empty or
+  unreadable, is the default. The cluster is a lazy dependency (`cluster`,
+  `defaultDeps()`). **What it cannot do**: the snapshot is up to a heartbeat
+  old, so a 1.1.x node joining inside that heartbeat is seen one derivation
+  late, and a 1.1.x node that joins after keys have moved is not held off by
+  anything. The release note says to upgrade every node first and never to
+  add an older one. While the gate is closed a key at the raised count reads
+  as not current and is derived back down at the next verify, which is the
+  key the older node can serve.
 
-`tests/kerberos_s2k_iterations.js` holds it.
+`tests/kerberos_s2k_iterations.js` holds it (section D, the gate, over a
+cluster double whose membership changes between asks).
 
 ### PREVIOUS KEY VERSIONS: A PASSWORD CHANGE OR A ROTATION NO LONGER STRANDS A TICKET (2026-09-12)
 

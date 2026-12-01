@@ -128,7 +128,25 @@ The KDC sends a count other than the default in PA-ETYPE-INFO2's `s2kparams`
 (RFC 8009 section 4), whatever `krb5.s2kparams` says, so MIT Kerberos and
 Heimdal clients derive the same key. Each stored key keeps the count it was
 made with. A key made before the count changed is derived again, at the next
-key version, the next time the person's password is set or verified here.
+key version, the next time the person's password is set or verified here (a
+sign-in that carries the password: the sign-in screen, an LDAP bind, SCIM,
+WS-Trust).
+
+Two consequences of the new key version:
+
+* **A person keytab exported before then stops working.** The previous
+  version is kept only to open tickets already issued with it, so `kinit -k`
+  with a keytab at the old version is refused. Export it again afterwards.
+* **A person who signs in only with Kerberos is never moved.** An AS
+  exchange does not carry the password, so nothing derives the key again
+  until the password is set or verified elsewhere.
+
+**In a cluster, keys move only once every live node runs 1.2.0 or later.**
+An older KDC node would advertise the default count for a moved key, and its
+clients would be refused. Until every member reports at least 1.2.0, keys are
+derived at the default count. Upgrade every node, and do not add an older
+node to an upgraded cluster: one that joins after keys have moved cannot be
+held back.
 
 The RFC 3962 enctypes (AES with HMAC-SHA1-96, product only with
 `krb5.allowSha1Enctypes`) keep RFC 3962's 4,096. The clients they are kept
