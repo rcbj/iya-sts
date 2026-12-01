@@ -1010,6 +1010,8 @@ function page(realm, baseKey, afterKey, limit, options) {
 // `stsassertionkeypair` and `stssamlassertionkeypair` replaced
 // `stsassertionjwks` and `stssamlassertioncertificate` in version 31 (#1290),
 // when a person's signing key pairs became several records per profile.
+// `stslocalizedclaims` joined them in version 34 (#1328): the holder scan
+// of a language document is that name.
 const ASKED_ATTRIBUTES = Object.freeze([
   'federationlink', 'hobapublickey', 'memberof', 'oauthconsent',
   'pwdaccountlockedtime',
@@ -1018,7 +1020,8 @@ const ASKED_ATTRIBUTES = Object.freeze([
   'stsclaimsourcetokens',
   'stsdefaultdelegationsemantics', 'stsdelegationsemantics',
   'stsdeviceandroidkey', 'stsdevicekey', 'stsenrolledcertificate',
-  'stsenrolledprivatekey', 'stskrb5keyinfo', 'stskrb5keys', 'stsmailfactor',
+  'stsenrolledprivatekey', 'stskrb5keyinfo', 'stskrb5keys',
+  'stslocalizedclaims', 'stsmailfactor',
   'stsmayact', 'stsnotdelegated', 'stssamlassertionissuer',
   'stssamlassertionkeypair', 'stsscepchallenge', 'stsselfissuedsubject',
   'stsserviceaccount', 'ststotpcredential', 'stswebauthncredential',

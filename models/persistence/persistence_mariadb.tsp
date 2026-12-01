@@ -903,5 +903,5 @@ model StsSchema {
   applied_at: unknown;
 }
 
-@schema(#{engine: "mariadb", version: 33})
+@schema(#{engine: "mariadb", version: 34})
 model MariaDbSchema {}
