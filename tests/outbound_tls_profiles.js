@@ -229,8 +229,7 @@ async function child() {
     { id: 'sni', servername: 'other.test' },
     { id: 'tls13only', disableTls12: true }]));
   set('outboundTls.rules', JSON.stringify([
-    { target: '127.0.0.1', profile: 'sni' },
-    { target: 'localhost', profile: 'tls13only' }]));
+    { target: '127.0.0.1', profile: 'sni' }]));
   // The server records a handshake after the client has its socket, so it
   // is read a moment later.
   const settle = function () {
@@ -245,6 +244,8 @@ async function child() {
   await settle();
   r.B.sniKept = any.seen[any.seen.length - 1].servername;
   // A dialer's own ceiling below the profile's floor is refused by code.
+  set('outboundTls.rules', JSON.stringify([
+    { target: 'localhost', profile: 'tls13only' }]));
   r.B.versionConflict = await dial(any.port, 'localhost', 'localhost', ca,
                                    { maxVersion: 'TLSv1.2' });
   set('outboundTls.rules', '');
@@ -309,7 +310,8 @@ async function child() {
     segNot: at({ host: 'seg.example.com', path: '/apix' }),
     segDots: at({ host: 'seg.example.com', path: '/a/../api/x' }),
     segEscape: at({ host: 'seg.example.com', path: '/x%2Fy/z' }),
-    numericName: P.parseTarget('10.0.0.999'),
+    numericName: P.parseTarget('1.2.3'),
+    numericTarget: P.targetOf({ host: '1.2.3' }).name,
     poolA: P.poolKeyOf({ host: 'api.example.com', path: '/v1/admin/' }),
     poolB: P.poolKeyOf({ host: 'api.example.com', path: '/v1/x' })
   };
@@ -743,6 +745,8 @@ module.exports = {
     t.equal(id(r.C.segDots), 'p-url', 'C24. dot segments are resolved first');
     t.equal(id(r.C.segEscape), 'p-url-long', 'C25. percent escapes are ' +
             'compared in one case');
+    t.equal(r.C.numericTarget, '', 'C27. and a host dialled as one is ' +
+            'matched by no name rule');
     t.check(r.C.numericName.problem &&
             r.C.numericName.problem.code === 'STS-TLS-0084', 'C26. a dotted ' +
             'all-numeric name is no host name',
