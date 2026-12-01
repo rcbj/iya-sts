@@ -8,8 +8,11 @@
 # runner copies only <output>: the driver's jar, the ten runtime jars, a
 # jlink'd Java runtime, the licences and a launcher.
 #
-# 1. Maven RESOLVES jscep 3.0.1 and its runtime dependencies from Maven
-#    Central (pom.xml says which, and why nothing is overridden).
+# 1. Maven RESOLVES jscep 3.0.1 and its runtime dependencies (pom.xml says
+#    which, and why nothing is overridden) — offline from the deps image on
+#    the ghcr.io mirror, or from Maven Central with retry and backoff when
+#    that image is not published for these poms yet (#2264,
+#    tests/tools/maven-resolve.sh).
 # 2. EVERY JAR IS HELD TO jars.sha256, and the directory to exactly that list:
 #    a jar that changed, or one that appeared (a transitive dependency Maven
 #    resolved differently), fails the build. Maven's own .sha1 check is not
@@ -31,7 +34,6 @@ set -euo pipefail
 
 SRC="${1:?usage: build.sh <source dir> <output dir>}"
 OUT="${2:?usage: build.sh <source dir> <output dir>}"
-M2="${MAVEN_REPO:-/tmp/m2}"
 
 JSCEP_LICENCE_URL="https://raw.githubusercontent.com/jscep/jscep/f2bae83a066a19cd99ccc0a9cf284de9c43823ac/LICENCE.txt"
 JSCEP_LICENCE_SHA256="bda00b27a36405997831d7896b7d2e7a58b80b0071896d6f8aeede56a5a35ea8"
@@ -39,9 +41,12 @@ BC_LICENCE_URL="https://raw.githubusercontent.com/bcgit/bc-java/b6cb37c83caabba2
 BC_LICENCE_SHA256="edbbb10380b1271998b867a2e36b1cbee226e03d438726e1a91f80c5dde11849"
 
 mkdir -p "${OUT}/lib" "${OUT}/licenses"
-mvn -B -q -f "${SRC}/pom.xml" -Dmaven.repo.local="${M2}" \
-  org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies \
-  -DincludeScope=runtime -DoutputDirectory="${OUT}/lib"
+# The resolution is tests/tools/maven-resolve.sh (#2264), shared with the
+# other two drivers and with the deps image: OFFLINE (`mvn -o`) from
+# ghcr.io/rcbj/iya-sts/mirror/maven-deps:<hash> when the stage mounted it at
+# /maven-deps, and from Maven Central with retry and backoff when it did not.
+# It sits beside this directory both here and in the image (/usr/src/).
+"$(dirname "$0")/../maven-resolve.sh" "${SRC}/pom.xml" "${OUT}/lib"
 
 # The pin: every listed jar present and unchanged, and nothing else.
 (cd "${OUT}/lib" && sha256sum -c --strict "${SRC}/jars.sha256")

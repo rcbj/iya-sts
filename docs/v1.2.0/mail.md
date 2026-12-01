@@ -63,8 +63,15 @@ Nothing else is read: not `mail.from`, not the DKIM settings, and not the
 environment (`AWS_REGION` is set on every ECS task). With none of them set,
 `default` is **off**, as it always was in product.
 
+A preset is enough on its own: `mail.smtpPreset=google-workspace-relay` with
+nothing else configures the Google Workspace relay, and **mail is really
+sent** if that relay accepts this host's address through the Workspace IP
+allowlist. Set `mail.transport=off` if a preset is there for later.
+
 **When more than one transport is configured, `default` is off** and the log
-says which (`STS-MAIL-0248`). It does not pick one: an order you never chose
+says which (`STS-MAIL-0248`, once for the cluster where the store is shared,
+and again if a transport is named and then `default` comes back with the same
+candidates). It does not pick one: an order you never chose
 would decide which provider carries your password reset links, and the
 half-configured one is as likely as the one you meant. Name the one to use in
 `mail.transport`.
@@ -90,6 +97,13 @@ on. Instead it is logged at every start (`STS-MAIL-0249`), Server configuration
 on Monitoring → Mail outbox, where it can be retried once the settings are
 right. Nothing is dropped unrecorded. Name the transport in `mail.transport` if
 you want a broken one to stop the start.
+
+**While it cannot be built, nothing that mails is offered.** Forgot password,
+address and sign-in-name verification, the emailed factor, post-login
+reminders and the security notices all ask whether mail can be sent, and the
+answer is no while a build of those settings has failed. They come back on
+their own once it builds: the build is tried again a minute after a failure,
+when they are next asked, and at once when a mail setting changes.
 
 ### Development captures
 

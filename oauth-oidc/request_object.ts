@@ -37,7 +37,9 @@
 //      entry — by an operator, or by a registration — before any request named
 //      it. No redirect is followed, the body is capped
 //      (`oauth2.requestUriMaxBytes`), the wait is bounded
-//      (`oauth2.requestUriTimeoutMs`), and in product mode it must be https and
+//      (`oauth2.requestUriTimeoutMs`, the whole fetch's deadline since
+//      #2321, under the shared outbound caps and connect timeout of
+//      `common/outbound_limits.ts`), and in product mode it must be https and
 //      answer `application/oauth-authz-req+jwt` or `application/jwt`
 //      (`mode.acceptsLooseRequestUris()`).
 //   2. AN UNSIGNED REQUEST OBJECT (`alg: none`) IS ACCEPTED IN DEVELOPMENT AND
@@ -191,6 +193,9 @@ import usedAssertions = require('../common/used_assertions');
 import assertionGrant = require('./assertion_grant');
 // FAPI 1.0 Advanced's request-object rules (#139). A leaf.
 import fapi = require('./fapi');
+// The shared agent, overall deadline and connect timeout every outbound call
+// takes (#2220; this fetch since #2321). A library.
+import OutboundLimits = require('../common/outbound_limits');
 
 // A loose JSON-shaped object: the claims, clients, profiles and results this
 // file reads and answers. Their shapes are the libraries' own, and those
@@ -632,6 +637,10 @@ class RequestObject {
           requestOptions.checkServerIdentity = policy.checkServerIdentity;
         }
       }
+      // THE SHARED AGENT (#2321, ASVS 5.0.0 13.2.6): the caps per
+      // destination and in all, with the pinned lookup and the identity
+      // check in the pool key so a socket is never lent across them.
+      OutboundLimits.useAgent(requestOptions, secure);
       let request = null;
       try {
         request = (secure ? https : http).request(requestOptions,
@@ -704,6 +713,23 @@ class RequestObject {
       request.on('timeout', function () {
         request.destroy(new Error('no answer within ' + timeout + 'ms ' +
                                   '(oauth2.requestUriTimeoutMs)'));
+      });
+      // THE OVERALL DEADLINE AND THE CONNECT TIMEOUT (#2321). Until then
+      // `oauth2.requestUriTimeoutMs` was only an inactivity timeout, so a
+      // host answering a byte at a time held an authorization request open
+      // as long as it liked. It is now ALSO the deadline for the whole
+      // fetch — the wait for a socket, the connect, the handshake and the
+      // answer — and `federation.outboundConnectTimeoutMs` bounds a new
+      // connection. Either ends the fetch with STS-OAUTH-0347, as a
+      // timeout always did.
+      OutboundLimits.guard(request, {
+        deadlineMs: timeout, deadlineSetting: 'oauth2.requestUriTimeoutMs',
+        secure: secure, where: target.origin,
+        onTimeout: function (why) {
+          done(self.refusal('STS-OAUTH-0347', 'invalid_request_uri',
+            'the request_uri "' + target.href + '" ' +
+            String(why).replace(/\.+$/, '') + '.'));
+        }
       });
       request.on('error', function (e) {
         log.debug("Caught in RequestObject.dialRequestUri(): " +

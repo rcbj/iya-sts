@@ -20,6 +20,9 @@ transport is in force and why.
 A transport `default` finds configured that cannot be built does not stop the
 service, as a named one does (`STS-MAIL-0002`): it is logged at every start
 (`STS-MAIL-0249`) and each message is a dead letter until it can be built.
+While it cannot be built, nothing that mails is offered — forgot password,
+address and sign-in-name verification, the emailed factor, post-login
+reminders — and the offers come back once it builds.
 
 **Upgrading.** Nothing to run. A product service with `mail.transport` at
 `default` and one transport's settings configured starts sending mail through

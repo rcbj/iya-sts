@@ -14666,7 +14666,14 @@ transport cannot be built does not start (`startupProblem()`, awaited by
 found configured is the exception**: it is logged (STS-MAIL-0249) and the
 service starts, because yesterday that install started with mail off and an
 upgrade must not turn half a relay into an outage; its messages are dead
-letters, visible and retryable, until it can be built.
+letters, visible and retryable, until it can be built. **And `available()`
+answers no for it while this process has recorded a build problem for the
+same settings fingerprint** (`configuredBuilds()`), so no flow offers a
+person mail that would dead-letter; unknown (no build tried here yet, a
+changed setting) is yes with a build started, and a problem older than a
+minute is tried again at the next question. STS-MAIL-0248 is once per
+cluster through a claim on (realm, candidates), given back when the realm
+stops being ambiguous.
 
 **The outbox is back-channel logout's arrangement, for its reason** (rule
 3aq): a persisted per-realm row per message, attempted at once by the process
