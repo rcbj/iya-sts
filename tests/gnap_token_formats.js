@@ -624,6 +624,72 @@ async function biscuitCases(t) {
   refused(t, await biscuit.attenuate(minted.value, 'allow if true;', keys),
           'STS-GNAP-0326',
           'biscuit: a block cannot carry a policy');
+  // #2413: the refusal token_biscuit's own parameter check makes reaches
+  // the caller as that refusal, not as whatever the engine would say about
+  // a block nobody built.
+  const badParam = await biscuit.attenuate(minted.value, 'check if rs({rs});',
+                                           keys, { rs: { not: 'a term' } });
+  refused(t, badParam, 'STS-GNAP-0326',
+          'biscuit: an attenuation parameter that is not a term is refused');
+  t.check(String(badParam && badParam.why)
+            .indexOf('attenuation parameter "rs"') === 0,
+          'biscuit: ... by the parameter check, which names it',
+          JSON.stringify(badParam));
+
+  // #2413: crypto.js hands the engine the caller's run limits and reports a
+  // query the limits stopped. A token whose rule makes 1000 facts, read
+  // under max_facts 100: the first query is refused TooManyFacts, nothing
+  // is answered and authorization is not run.
+  const stsCrypto = require('../common/crypto');
+  const manyFacts = await stsCrypto.biscuitMint(keys.privateKey, function () {
+    return { source: 'n(0); n(1); n(2); n(3); n(4); n(5); n(6); n(7); ' +
+                     'n(8); n(9); p($a, $b, $c) <- n($a), n($b), n($c);',
+             params: {} };
+  });
+  t.check(manyFacts.ok === true, 'biscuit: crypto.js mints a token with a rule',
+          JSON.stringify(manyFacts));
+  const limited = await stsCrypto.biscuitAuthorize(manyFacts.value,
+                                                   keys.publicKey, {
+    authorizer: function () {
+      return { source: 'allow if true;', params: {} };
+    },
+    queries: ['data($v) <- n($v)'],
+    limits: { max_facts: 100, max_iterations: 100, max_time_micro: 250000 }
+  });
+  t.equal(JSON.stringify(limited.queryError), '{"RunLimit":"TooManyFacts"}',
+          'biscuit: a query past the caller\'s max_facts is reported as its ' +
+          'RunLimit');
+  t.check(limited.ok === true && limited.rows.length === 0 &&
+          limited.authorizeError === undefined,
+          'biscuit: ... with no rows and no authorization run',
+          JSON.stringify(limited));
+  const roomy = await stsCrypto.biscuitAuthorize(manyFacts.value,
+                                                 keys.publicKey, {
+    authorizer: function () {
+      return { source: 'allow if true;', params: {} };
+    },
+    queries: ['data($v) <- n($v)'],
+    limits: { max_facts: 5000, max_iterations: 100, max_time_micro: 250000 }
+  });
+  t.check(roomy.ok === true && !roomy.queryError &&
+          roomy.rows.length === 1 && roomy.rows[0].length === 10 &&
+          roomy.authorizeError === null,
+          'biscuit: the same token under max_facts 5000 answers the query ' +
+          'and authorizes', JSON.stringify(roomy));
+  // The token is verified before the authorizer is built, as it was on the
+  // reference engine: a token that does not verify is a `parse` answer even
+  // when the authorizer could not have been built either.
+  const unverified = await stsCrypto.biscuitAuthorize(flipOne(manyFacts.value),
+                                                      keys.publicKey, {
+    authorizer: function () {
+      throw new Error('never built');
+    },
+    queries: [],
+    limits: { max_facts: 100, max_iterations: 100, max_time_micro: 250000 }
+  });
+  t.check(unverified.ok === false && unverified.stage === 'parse',
+          'biscuit: a token that does not verify is refused before the ' +
+          'authorizer is built', JSON.stringify(unverified));
   refused(t,
           await biscuit.mint(fullModel(),
                              { privateKey: nodeCrypto.generateKeyPairSync('ec',
