@@ -260,8 +260,8 @@
     "text": "Schlüssel im Speicher"
   },
   "sched.jobs.keys.memory-residency.describe": {
-    "en": "cd41d96d3e825e90",
-    "text": "Verwirft aus dem Speicher dieses Prozesses jeden Datenschlüssel, der keys.dataKeyIdleS lang ungenutzt war (jeder wird bei seiner nächsten Verwendung erneut entpackt), und warnt einmal, sobald der sichere Heap von OpenSSL zu 80 % belegt ist (ASVS 5.0.0 11.7.2)."
+    "en": "6727b261f95f5eb1",
+    "text": "Verwirft aus dem Speicher dieses Prozesses jeden Datenschlüssel, der keys.dataKeyIdleS lang ungenutzt war (jeder wird bei seiner nächsten Verwendung erneut entpackt), versiegelt jeden entsiegelten Schlüssel der Zertifizierungsstelle wieder, der keys.caKeyIdleS lang ungenutzt war, und warnt einmal, sobald der sichere Heap von OpenSSL zu 80 % belegt ist (ASVS 5.0.0 11.7.2)."
   },
   "sched.jobs.krb5.krbtgt-rotate.title": {
     "en": "fa4e83114be4d14c",

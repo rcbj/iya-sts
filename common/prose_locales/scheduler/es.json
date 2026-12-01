@@ -260,8 +260,8 @@
     "text": "Residencia de claves"
   },
   "sched.jobs.keys.memory-residency.describe": {
-    "en": "cd41d96d3e825e90",
-    "text": "Descarta de la memoria de este proceso cada clave de cifrado de datos sin usar durante keys.dataKeyIdleS (cada una se desenvuelve de nuevo en su siguiente uso) y avisa una vez cuando el montón seguro de OpenSSL está al 80 % (ASVS 5.0.0 11.7.2)."
+    "en": "6727b261f95f5eb1",
+    "text": "Descarta de la memoria de este proceso cada clave de cifrado de datos sin usar durante keys.dataKeyIdleS (cada una se desenvuelve de nuevo en su siguiente uso), vuelve a sellar cada clave de la autoridad de certificación desellada y sin usar durante keys.caKeyIdleS y avisa una vez cuando el montón seguro de OpenSSL está al 80 % (ASVS 5.0.0 11.7.2)."
   },
   "sched.jobs.krb5.krbtgt-rotate.title": {
     "en": "fa4e83114be4d14c",

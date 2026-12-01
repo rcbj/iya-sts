@@ -1855,6 +1855,14 @@
     "en": "85c264bc53ee05a3",
     "text": "Durée pendant laquelle une clé de chiffrement de données peut rester inutilisée dans un processus avant d'être retirée de la mémoire de ce processus ; elle est désencapsulée à nouveau sous la clé de chiffrement de clés à sa prochaine utilisation. Une clé utilisée en continu n'est jamais retirée. Seule une clé que ce processus peut désencapsuler à nouveau sans appel réseau est retirée : une clé encapsulée par un service de gestion de clés ou un HSM reste conservée. Zéro conserve chaque clé de données pendant toute la vie du processus. La clé de chiffrement de clés elle-même n'est jamais retirée."
   },
+  "keys.caKeyIdleS|label": {
+    "en": "77a2205176156822",
+    "text": "Clé d'autorité de certification descellée conservée pendant (secondes)"
+  },
+  "keys.caKeyIdleS|description": {
+    "en": "aaf4d3ade032c66e",
+    "text": "Les clés privées de l'autorité de certification (la racine, chaque autorité intermédiaire et chaque autorité émettrice) sont conservées scellées dans la mémoire de chaque processus, sous une clé générée aléatoirement pour ce processus, et descellées pour le certificat, la CRL ou la réponse OCSP qui en a besoin. Une clé descellée est conservée ce délai après sa dernière utilisation, de sorte qu'un répondeur traitant de nombreuses requêtes ne la descelle qu'une fois, puis elle est scellée de nouveau (ses octets mis à zéro). Zéro descelle la clé pour chaque signature. Une clé dans un HSM n'est jamais en mémoire."
+  },
   "keys.secureHeapBytes|label": {
     "en": "f3735d2f21ba8443",
     "text": "Tas sécurisé d'OpenSSL (octets)"

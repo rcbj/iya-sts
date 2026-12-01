@@ -4308,6 +4308,13 @@ const CODES = [
       'limit to at least the arena\'s size, or lower keys.secureHeapBytes ' +
       '(ASVS 5.0.0 11.7.2).',
     spec: 'a warning log line at start' },
+  { code: 'STS-KEYS-0253',
+    summary: 'A certificate authority key held sealed in this process\'s ' +
+      'memory did not open when a certificate, CRL or OCSP answer needed it ' +
+      '(ASVS 5.0.0 11.7.2). Nothing was signed with it; the request that ' +
+      'needed it fails as a signing failure.',
+    spec: 'an error log line; the signing fails as it would for any ' +
+      'unusable key' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +

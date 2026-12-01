@@ -1855,6 +1855,14 @@
     "en": "85c264bc53ee05a3",
     "text": "Wie lange ein Datenschlüssel in einem Prozess ungenutzt bleiben darf, bevor er aus dem Speicher dieses Prozesses verworfen wird; bei seiner nächsten Verwendung wird er unter dem Schlüsselverschlüsselungsschlüssel erneut entpackt. Ein Schlüssel in ständiger Verwendung wird nie verworfen. Verworfen wird nur ein Schlüssel, den dieser Prozess ohne Netzwerkaufruf erneut entpacken kann: einer, der von einem Schlüsselverwaltungsdienst oder einem HSM verpackt wurde, bleibt gehalten. Null behält jeden Datenschlüssel für die Lebensdauer des Prozesses. Der Schlüsselverschlüsselungsschlüssel selbst wird nie verworfen."
   },
+  "keys.caKeyIdleS|label": {
+    "en": "77a2205176156822",
+    "text": "Entsiegelter Schlüssel der Zertifizierungsstelle aufbewahrt für (Sekunden)"
+  },
+  "keys.caKeyIdleS|description": {
+    "en": "aaf4d3ade032c66e",
+    "text": "Die privaten Schlüssel der Zertifizierungsstelle (die Root, jede Zwischen- und jede ausstellende CA) werden im Speicher jedes Prozesses versiegelt gehalten, unter einem für diesen Prozess zufällig erzeugten Schlüssel, und für das Zertifikat, die CRL oder die OCSP-Antwort entsiegelt, die einen benötigt. Ein entsiegelter Schlüssel wird so lange nach seiner letzten Verwendung aufbewahrt, sodass ein Responder, der viele Anfragen beantwortet, ihn nur einmal entsiegelt; danach wird er wieder versiegelt (seine Bytes werden genullt). Null entsiegelt den Schlüssel für jede Signatur. Ein Schlüssel in einem HSM ist nie im Speicher."
+  },
   "keys.secureHeapBytes|label": {
     "en": "f3735d2f21ba8443",
     "text": "Sicherer Heap von OpenSSL (Bytes)"

@@ -86,6 +86,9 @@ const realms = require('./realms');
 const errorCodes = require('./error_codes');
 const keyMaterial = require('./crypto_impl/key_material');
 const x509 = require('./crypto_impl/x509');
+// A CA tier's key leased sealed-to-unsealed for one signature (#2361's
+// follow-up). `keystore.js` requires nothing of this file.
+const keystore = require('./keystore');
 
 // ---------------------------------------------------------------------------
 // THE RFC 5280 SECTION 5.3.1 REASON CODES.
@@ -1054,29 +1057,34 @@ function engineSigAlgOf(tier) {
   return named;
 }
 
-// THE KEY A TIER SIGNS WITH, READ ONCE PER SIGNATURE (#2361's review).
-// `keystore.js` holds a CA tier's key as a KeyObject where it can and puts
-// that object on the tier as `privateKeyObject`; `privateKeyPem` is a getter
-// that EXPORTS it, so reading the PEM two or three times per OCSP answer —
-// the HSM test, then the import — wrote the key out as text two or three
-// times per request. The KeyObject is handed through instead and no PEM is
-// made. A key held as bytes (post-quantum) or as an HSM reference has no
-// KeyObject, and its PEM is read here, once.
+// THE KEY A TIER SIGNS WITH, UNSEALED ONCE PER SIGNATURE (#2361's review
+// and its follow-up). `keystore.js` holds a CA tier's key SEALED and leases
+// it for one use (`leaseTierKey()`): a KeyObject for a classical key, a
+// Buffer of its DER for a post-quantum or composite one, zeroed by
+// `release()` once the CRL or the OCSP answer is signed. An HSM key's
+// reference comes back as it is. No PEM is made: reading the getter two or
+// three times per OCSP answer — the HSM test, then the import — wrote the
+// key out as text that often per request, which is what this replaced.
 function signingKeyOf(tier) {
   log.debug("Entering signingKeyOf().");
-  const object = tier && tier.privateKeyObject;
-  if (object && stsCrypto.isKeyObject(object)) {
-    log.debug("Leaving signingKeyOf(). A KeyObject.");
-    return { object: object, pem: null };
+  const lease = keystore.leaseTierKey(tier, 'privateKeyPem');
+  const value = lease.key;
+  const out = { object: null, der: null, pem: null, release: lease.release };
+  if (value && stsCrypto.isKeyObject(value)) {
+    out.object = value;
+  } else if (value instanceof Uint8Array) {
+    out.der = value;
+  } else {
+    out.pem = value || null;
   }
-  log.debug("Leaving signingKeyOf(). The PEM.");
-  return { object: null, pem: tier ? tier.privateKeyPem : null };
+  log.debug("Leaving signingKeyOf(). " + lease.form + ".");
+  return out;
 }
 
 // Whether the key is an HSM's, asked without making a PEM of a KeyObject.
 function inHsm(key) {
   log.debug("Entering inHsm().");
-  const out = !key.object && x509.heldExternally(key.pem);
+  const out = !key.object && !key.der && x509.heldExternally(key.pem);
   log.debug("Leaving inHsm(). " + out);
   return out;
 }
@@ -1084,10 +1092,11 @@ function inHsm(key) {
 async function engineSignature(tier, tbs, key) {
   log.debug("Entering engineSignature().");
   const sig = engineSigAlgOf(tier);
-  // A post-quantum tier's key is never a KeyObject (`keystore.js`'s
-  // `heldKeyText()`), so only an EdDSA one hands the object on.
+  // A post-quantum tier's key is unsealed into its DER, never a KeyObject
+  // (`keystore.js`'s `sealTierKey()`), so only an EdDSA one hands the
+  // object on.
   const value = await x509.signBytes(sig, sig.kind !== 'pqc' && key.object
-    ? key.object : key.pem, null, tbs);
+    ? key.object : (key.der || key.pem), null, tbs);
   log.debug("Leaving engineSignature().");
   return { algorithm: new pkijs.AlgorithmIdentifier({
              algorithmId: sig.oid }),
@@ -1129,6 +1138,16 @@ async function heldSignature(tier, tbs, key) {
 async function signCrl(crl, tier) {
   log.debug("Entering signCrl().");
   const signer = signingKeyOf(tier);
+  try {
+    await signCrlUnder(crl, tier, signer);
+  } finally {
+    signer.release();
+  }
+  log.debug("Leaving signCrl().");
+}
+
+async function signCrlUnder(crl, tier, signer) {
+  log.debug("Entering signCrlUnder().");
   if (!engineSigAlgOf(tier) && inHsm(signer)) {
     const sig = heldSigAlgOf(tier);
     crl.signature = x509.heldAlgorithmIdentifier(sig);
@@ -1136,7 +1155,7 @@ async function signCrl(crl, tier) {
     crl.tbsView = new Uint8Array(crl.encodeTBS().toBER());
     crl.signatureValue = (await heldSignature(tier, crl.tbsView,
                                               signer)).value;
-    log.debug("Leaving signCrl(). In the HSM.");
+    log.debug("Leaving signCrlUnder(). In the HSM.");
     return;
   }
   const engine = engineSigAlgOf(tier);
@@ -1149,18 +1168,28 @@ async function signCrl(crl, tier) {
     crl.tbsView = new Uint8Array(crl.encodeTBS().toBER());
     crl.signatureValue = (await engineSignature(tier, crl.tbsView,
                                                 signer)).value;
-    log.debug("Leaving signCrl(). " + engine.id + ".");
+    log.debug("Leaving signCrlUnder(). " + engine.id + ".");
     return;
   }
   const key = await importSigningKey(tier, signer);
   await crl.sign(key, signingParamsFor(tier).hash
     ? signingParamsFor(tier).hash.name : undefined);
-  log.debug("Leaving signCrl().");
+  log.debug("Leaving signCrlUnder().");
 }
 
 async function signOcspResponse(basic, tier) {
   log.debug("Entering signOcspResponse().");
   const signer = signingKeyOf(tier);
+  try {
+    await signOcspResponseUnder(basic, tier, signer);
+  } finally {
+    signer.release();
+  }
+  log.debug("Leaving signOcspResponse().");
+}
+
+async function signOcspResponseUnder(basic, tier, signer) {
+  log.debug("Entering signOcspResponseUnder().");
   if (!engineSigAlgOf(tier) && inHsm(signer)) {
     basic.tbsResponseData.tbsView = new Uint8Array(
       basic.tbsResponseData.toSchema(true).toBER());
@@ -1168,7 +1197,7 @@ async function signOcspResponse(basic, tier) {
                                      signer);
     basic.signatureAlgorithm = held.algorithm;
     basic.signature = held.value;
-    log.debug("Leaving signOcspResponse(). In the HSM.");
+    log.debug("Leaving signOcspResponseUnder(). In the HSM.");
     return;
   }
   const engine = engineSigAlgOf(tier);
@@ -1180,22 +1209,25 @@ async function signOcspResponse(basic, tier) {
                                          signer);
     basic.signatureAlgorithm = signed.algorithm;
     basic.signature = signed.value;
-    log.debug("Leaving signOcspResponse(). " + engine.id + ".");
+    log.debug("Leaving signOcspResponseUnder(). " + engine.id + ".");
     return;
   }
   const key = await importSigningKey(tier, signer);
   const params = signingParamsFor(tier);
   await basic.sign(key, params.hash ? params.hash.name : undefined);
-  log.debug("Leaving signOcspResponse().");
+  log.debug("Leaving signOcspResponseUnder().");
 }
 
 async function importSigningKey(tier, signer) {
   log.debug("Entering importSigningKey().");
   const desc = keyMaterial.keyAlg(tier.keyAlg);
   const params = signingParamsFor(tier);
-  const key = signer || signingKeyOf(tier);
-  // The KeyObject itself where the tier holds one: no PEM, no DER.
-  const pkcs8 = key.object || derFromPem(key.pem);
+  // The caller's lease (and its `release()`): this function is always
+  // handed one, so it never unseals a key it would not release.
+  const key = signer;
+  // The KeyObject itself where the tier holds one (no PEM, no DER), the
+  // leased DER otherwise; a PEM only for a key this process does not seal.
+  const pkcs8 = key.object || key.der || derFromPem(key.pem);
   const algorithm = desc && desc.kind === 'ec'
     ? { name: 'ECDSA', namedCurve: desc.curve }
     : (desc && desc.kind === 'okp'

@@ -260,8 +260,8 @@
     "text": "Nycklar i minnet"
   },
   "sched.jobs.keys.memory-residency.describe": {
-    "en": "cd41d96d3e825e90",
-    "text": "Släpper ur processens minne varje datakrypteringsnyckel som varit oanvänd i keys.dataKeyIdleS (var och en packas upp igen vid nästa användning) och varnar en gång när OpenSSL:s säkra heap är 80 % använd (ASVS 5.0.0 11.7.2)."
+    "en": "6727b261f95f5eb1",
+    "text": "Släpper ur processens minne varje datakrypteringsnyckel som varit oanvänd i keys.dataKeyIdleS (var och en packas upp igen vid nästa användning), förseglar igen varje upplåst nyckel för certifikatutfärdaren som varit oanvänd i keys.caKeyIdleS och varnar en gång när OpenSSL:s säkra heap är 80 % använd (ASVS 5.0.0 11.7.2)."
   },
   "sched.jobs.krb5.krbtgt-rotate.title": {
     "en": "fa4e83114be4d14c",

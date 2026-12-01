@@ -1855,6 +1855,14 @@
     "en": "85c264bc53ee05a3",
     "text": "Cuánto tiempo puede quedar sin usar una clave de cifrado de datos en un proceso antes de descartarse de la memoria de ese proceso; se desenvuelve de nuevo bajo la clave de cifrado de claves en su siguiente uso. Una clave en uso constante nunca se descarta. Solo se descarta una clave que este proceso puede desenvolver de nuevo sin una llamada de red: una envuelta por un servicio de gestión de claves o un HSM se conserva. Cero conserva cada clave de datos durante toda la vida del proceso. La clave de cifrado de claves nunca se descarta."
   },
+  "keys.caKeyIdleS|label": {
+    "en": "77a2205176156822",
+    "text": "Clave de la autoridad de certificación desellada conservada durante (segundos)"
+  },
+  "keys.caKeyIdleS|description": {
+    "en": "aaf4d3ade032c66e",
+    "text": "Las claves privadas de la autoridad de certificación (la raíz, cada CA intermedia y cada CA emisora) se mantienen selladas en la memoria de cada proceso, bajo una clave generada al azar para ese proceso, y se desellan para el certificado, la CRL o la respuesta OCSP que la necesita. Una clave desellada se conserva este tiempo después de su último uso, de modo que un respondedor que atiende muchas solicitudes la desella una sola vez, y después se vuelve a sellar (sus bytes puestos a cero). Cero desella la clave para cada firma. Una clave en un HSM nunca está en memoria."
+  },
   "keys.secureHeapBytes|label": {
     "en": "f3735d2f21ba8443",
     "text": "Montón seguro de OpenSSL (bytes)"
