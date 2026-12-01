@@ -2392,7 +2392,8 @@ on [What is not checked](what-is-not-checked.md).
 | Redirect URIs | any | only one registered for the client |
 | Password grant | offered; accepts any password but `invalid` | not offered (RFC 9700 section 2.4) |
 | Grants for a public client | all | authorization code and refresh only |
-| A client that declares no grant or response types | any grant and response type | `authorization_code`, `refresh_token` and `response_type=code` only (`oauth2.allowUndeclaredGrants`) |
+| A client that declares no grant or response types | any grant and response type | `authorization_code`, `refresh_token` and `response_type=code` only (`oauth2.allowUndeclaredGrants`; with it on, still `code`'s response modes unless `oauth2.emptyResponseModesMeanAny`) |
+| A client whose `oauthResponseMode` lists nothing | any response mode | the modes its response types need, derived when it asks (`oauth2.emptyResponseModesMeanAny`) |
 | PKCE for a confidential client | recommended: omitting it is logged | required (`oauth2.allowConfidentialWithoutPkce`) |
 | A repeated parameter at the authorization or token endpoint | the last value is taken, outside OAuth 2.1 mode | refused `invalid_request` |
 | A chain of refresh tokens | no absolute limit | ends 30 days after its first token (`oauth2.refreshTokenMaxChainS`) |
@@ -2487,7 +2488,8 @@ on [OAuth security](oauth-security.md#configuration).
 
 | Setting | Environment variable | Default | Runtime? | What it does |
 |---|---|---|---|---|
-| `oauth2.allowUndeclaredGrants` | `STS_OAUTH2_ALLOW_UNDECLARED_GRANTS` | `false` | yes | Product mode only. On, a client that declares no grant or response types may use any this service offers. Off, `authorization_code`, `refresh_token` and `response_type=code` alone. For test stacks. |
+| `oauth2.allowUndeclaredGrants` | `STS_OAUTH2_ALLOW_UNDECLARED_GRANTS` | `false` | yes | Product mode only. On, a client that declares no grant or response types may use any grant and ask for any response type, but is still answered only in `code`'s response modes unless `oauth2.emptyResponseModesMeanAny` is on too. Off, `authorization_code`, `refresh_token` and `response_type=code` alone. For test stacks. |
+| `oauth2.emptyResponseModesMeanAny` | `STS_OAUTH2_EMPTY_RESPONSE_MODES_MEAN_ANY` | `false` | yes | Product mode only. On, a client whose `oauthResponseMode` lists nothing may use any response mode this service offers. Off, the modes its response types need. While its list is written. |
 | `oauth2.tokenExchangeAudience` | `STS_OAUTH2_TOKEN_EXCHANGE_AUDIENCE` | `authorization-server` | yes | What an exchanged assertion may be addressed to: this authorization server, or also (`any-declared-relying-party`) a relying party registered here — token forwarding. See [Delegation](delegation.md#assertions-as-the-subject-or-the-actor). |
 | `oauth2.tokenExchangeRefreshToken` | `STS_OAUTH2_TOKEN_EXCHANGE_REFRESH_TOKEN` | `when-requested` | yes | Whether an RFC 8693 exchange returns a refresh token: `never`, `when-requested` or `always`. |
 | `oauth2.jwtBearerGrant` | `STS_OAUTH2_JWT_BEARER_GRANT` | `true` | yes | Offer and advertise the RFC 7523 JWT bearer grant. |
@@ -2524,7 +2526,7 @@ on [OAuth security](oauth-security.md#configuration).
 | `oauth2.requireRequestObjectIssuerAudience` | `STS_OAUTH2_REQUIRE_REQUEST_OBJECT_ISSUER_AUDIENCE` | `false` | yes | Require `iss` and `aud` in a request object (each is checked wherever present either way). |
 | `oauth2.requestObjectJtiOnce` | `STS_OAUTH2_REQUEST_OBJECT_JTI_ONCE` | `true` | yes | Accept a request object's `jti` once per client; an object with no `jti` is accepted either way. |
 | `oauth2.requestObjectJtiRetentionS` | `STS_OAUTH2_REQUEST_OBJECT_JTI_RETENTION_S` | `3600` | yes | How long a spent `jti` is remembered when its object has no `exp`. |
-| `oauth2.requestUriTimeoutMs` | `STS_OAUTH2_REQUEST_URI_TIMEOUT_MS` | `5000` | yes | How long a registered `request_uri` may take to answer. |
+| `oauth2.requestUriTimeoutMs` | `STS_OAUTH2_REQUEST_URI_TIMEOUT_MS` | `5000` | yes | How long a registered `request_uri` may take: the deadline for the whole fetch, from the wait for a connection to the last byte of the answer, and the longest pause while the answer arrives. |
 | `oauth2.requestUriMaxBytes` | `STS_OAUTH2_REQUEST_URI_MAX_BYTES` | `65536` | yes | The largest answer a `request_uri` may give. |
 | `oauth2.clientJwksCacheS` | `STS_OAUTH2_CLIENT_JWKS_CACHE_S` | `300` | yes | How long a key set fetched from a client's `jwks_uri` is reused. |
 | `oauth2.clientJwksRefetchS` | `STS_OAUTH2_CLIENT_JWKS_REFETCH_S` | `30` | yes | The least time between two fetches of one `jwks_uri` for a `kid` the cached set lacks. |

@@ -3464,8 +3464,16 @@
     "text": "Låt en klient utan lista använda valfri behörighetstyp"
   },
   "oauth2.allowUndeclaredGrants|description": {
-    "en": "dad6e01199413088",
-    "text": "Endast produktläge. Av, standardvärdet, får en klient som inte deklarerar några behörighetstyper bara använda authorization_code och refresh_token, och en som inte deklarerar några svarstyper (och inte den implicita behörighetstypen) bara response_type=code. På får den använda alla behörighetstyper och svarstyper tjänsten erbjuder. VARNING: krav 10.4.4 i ASVS 5.0.0 begränsar en klient till de behörighetstyper den behöver, så låt detta vara av utanför en testmiljö."
+    "en": "715ff26db82a599d",
+    "text": "Endast produktläge. Av, standardvärdet, får en klient som inte deklarerar några behörighetstyper bara använda authorization_code och refresh_token, och en som inte deklarerar några svarstyper (och inte den implicita behörighetstypen) bara response_type=code. På får den använda alla behörighetstyper tjänsten erbjuder och begära vilken svarstyp som helst; den besvaras ändå bara i de svarslägen som dess deklarerade svarstyper behöver (code:s där den inte deklarerar någon), så ett implicit eller hybrid svar avvisas om inte oauth2.emptyResponseModesMeanAny också är på. VARNING: krav 10.4.4 i ASVS 5.0.0 begränsar en klient till de behörighetstyper den behöver, så låt detta vara av utanför en testmiljö."
+  },
+  "oauth2.emptyResponseModesMeanAny|label": {
+    "en": "61c1231b927d258b",
+    "text": "Låt en klient utan lista över svarslägen använda valfritt läge"
+  },
+  "oauth2.emptyResponseModesMeanAny|description": {
+    "en": "c2ea7fc47c4d3079",
+    "text": "Endast produktläge. Av, standardvärdet, hålls en klient vars oauthResponseMode inte listar något vid auktoriseringsslutpunkten till de svarslägen dess svarstyper behöver (code där den inte deklarerar någon), härlett när den frågar; inget lagrat ändras. På får den använda alla svarslägen tjänsten erbjuder, som före 1.2.0. VARNING: krav 10.4.12 i ASVS 5.0.0 begränsar en klient till de svarslägen den behöver, så slå bara på detta medan en klients lista skrivs."
   },
   "oauth2.signedMetadataAlgorithm|label": {
     "en": "71fb31f9a62ec657",
@@ -5308,8 +5316,8 @@
     "text": "Tidsgräns för hämtning av request_uri (ms)"
   },
   "oauth2.requestUriTimeoutMs|description": {
-    "en": "531a29aadff6926f",
-    "text": "Hur länge auktoriseringsslutpunkten väntar på att en registrerad request_uri (RFC 9101 avsnitt 5.2) svarar innan begäran avvisas med invalid_request_uri. En webbläsare väntar på den, vilket är skälet till att den är kort; avsnitt 10.4 begär uttryckligen en tidsgräns."
+    "en": "3bde46bf931f3aca",
+    "text": "Hur länge auktoriseringsslutpunkten väntar på en registrerad request_uri (RFC 9101 avsnitt 5.2) innan begäran avvisas med invalid_request_uri. Den begränsar hela hämtningen, från väntan på en anslutning via handskakningen till svarets sista byte, liksom varje paus medan svaret anländer. En webbläsare väntar på den, därför är den kort; avsnitt 10.4 kräver uttryckligen en tidsgräns."
   },
   "oauth2.requestUriMaxBytes|label": {
     "en": "2f2a526c7179c33b",

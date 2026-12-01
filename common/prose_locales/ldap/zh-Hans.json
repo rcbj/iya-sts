@@ -560,8 +560,8 @@
     "text": "此客户端可以请求的 response_type 值——RFC 7591 第 2 节的 response_types，来自注册或由管理员写入，每个值一个响应类型（\"code\"、\"code id_token\"）。授权端点在所有模式下都会拒绝其他任何值（unauthorized_client）；空列表不限制任何东西。客户端实际请求过的是 oauthResponseTypeObserved。"
   },
   "applications.schema.attributes.oauthResponseMode.what": {
-    "en": "659ffdc668be5a6b",
-    "text": "此客户端可以请求的 response_mode 值——query、fragment、form_post 以及 JARM 的 jwt、query.jwt、fragment.jwt 和 form_post.jwt。以响应类型注册、预置或创建的客户端会获得这些响应类型所需的模式：它们的默认模式（code 和 none 为 query，其余为 fragment）、form_post，以及每个模式对应的 JARM 模式和 jwt；管理员可以更改该列表。授权端点拒绝任何其他模式（unauthorized_client），未指定模式的请求在任何模式下都按其响应类型的默认模式处理；空列表（在该推导之前存储的每个客户端都保留空列表）不会在服务器的 response_modes_supported 之外施加任何限制。"
+    "en": "2fd53ea6eede875c",
+    "text": "此客户端可以请求的 response_mode 值——query、fragment、form_post 以及 JARM 的 jwt、query.jwt、fragment.jwt 和 form_post.jwt。以响应类型注册、预置或创建的客户端会获得这些响应类型所需的模式：它们的默认模式（code 和 none 为 query，其余为 fragment）、form_post，以及每个模式对应的 JARM 模式和 jwt；管理员可以更改该列表。授权端点拒绝任何其他模式（unauthorized_client），未指定模式的请求在任何模式下都按其响应类型的默认模式处理；空列表（在该推导之前存储的每个客户端都保留空列表）在生产模式下仅限于其响应类型派生的模式（未声明任何响应类型时为 code），除非开启 oauth2.emptyResponseModesMeanAny；否则不会在服务器的 response_modes_supported 之外施加任何限制。"
   },
   "applications.schema.attributes.oauthAllowedTokenResponseTypes.what": {
     "en": "6cd0b6407f668091",
@@ -2047,6 +2047,14 @@
     "en": "665602e5460193b1",
     "text": "将此策略作为其资格策略而拥有它的角色（按其在 ou=roles 中的名称，#1072）：PDP 针对一个人单独判定它，以说明登录时是否可以向此人提供该可动态选择的角色。此类策略永远不是根策略，永远不会被根策略通过 PolicyIdReference 引用，也永远不会发送给远程 PEP。"
   },
+  "xacmlPolicies.schema.attributes.xacmlRevision.what": {
+    "en": "572f9b0c6b06c3f3",
+    "text": "此策略最后一次更改时的存储库修订号（#2352）：每当条目的文档、其启用或根标志或其所有者（应用、路由或角色）通过任何途径发生更改时，本服务从领域的单调策略计数器分配的正整数；描述和孤立标记不改变任何决策，不算更改。绝不由作者写入；对它的 ldapmodify 会在下一次协调时被覆盖。远程 PEP 会保留其持有的每个文档的最高修订号。"
+  },
+  "xacmlPolicies.schema.attributes.xacmlRevisionDigest.what": {
+    "en": "ee8229c67e473b83",
+    "text": "分配 xacmlRevision 所依据内容的摘要（#2352）：名称、文档、启用和根标志以及所有者（应用、路由、角色），不包括描述和孤立标记。使此摘要失效的更改——ldapmodify、LDIF 还原、通过存储写入——会在下一次协调时获得新的修订号。"
+  },
   "xacmlPeps.schema.objectClasses.xacmlPep.what": {
     "en": "2b063c0577e29981",
     "text": "一个已向此策略决策点注册的远程策略执行点。这一行是记录而不是许可——从不注册的 PEP 仍然可以拉取存储库并执行策略。一行所换来的是控制台上的一席之地，以及一个用于变更提醒的地址。"
@@ -2098,6 +2106,10 @@
   "xacmlPeps.schema.attributes.xacmlPepPolicyCount.what": {
     "en": "f985e1174e1c1b66",
     "text": "PEP 声称从那次拉取中加载的策略数量。与此存储库的数量不一致，就是 PEP 拉取成功后又拒绝了某个文档的特征。"
+  },
+  "xacmlPeps.schema.attributes.xacmlPepPolicyRevision.what": {
+    "en": "873fd3d6df6b9526",
+    "text": "PEP 最近一次报告持有的策略存储库修订号（#2352），取自其安装的策略集的修订号。可选：从不报告修订号的 PEP 仅凭同步令牌即为最新；报告修订号的 PEP 只有在其同时等于存储库修订号时才为最新。"
   },
   "xacmlPeps.schema.attributes.xacmlPepDecisions.what": {
     "en": "ca35f28698ce6c91",

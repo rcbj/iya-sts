@@ -491,6 +491,18 @@
     "en": "636b38aec05ad6d5",
     "text": "Un cliente que no declara tipos de concesión solo puede usar authorization_code y refresh_token, salvo que oauth2.allowUndeclaredGrants esté activado (STS-OAUTH-0598)."
   },
+  "mode.requirements.derived-response-modes.what": {
+    "en": "28762a0ce63cc55a",
+    "text": "Un cliente que no enumera modos de respuesta usa solo los que necesitan sus tipos de respuesta"
+  },
+  "mode.requirements.derived-response-modes.development": {
+    "en": "714c8359e14d5dc1",
+    "text": "Un cliente cuyo oauthResponseMode no enumera nada puede usar cualquier modo de respuesta que ofrezca el servidor."
+  },
+  "mode.requirements.derived-response-modes.product": {
+    "en": "b09a04fbf9716182",
+    "text": "Un cliente cuyo oauthResponseMode no enumera nada queda limitado en el endpoint de autorización a los modos que derivan sus tipos de respuesta (code si no declara ninguno), como se escribe la lista de un cliente nuevo, salvo que oauth2.emptyResponseModesMeanAny esté activado (STS-OAUTH-1016). Nada de lo almacenado cambia."
+  },
   "mode.requirements.no-default-admin-name.what": {
     "en": "be402fb23aecd2d4",
     "text": "Ninguna cuenta lleva un nombre de administrador predeterminado"

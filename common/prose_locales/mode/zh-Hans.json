@@ -491,6 +491,18 @@
     "en": "636b38aec05ad6d5",
     "text": "未声明授权类型的客户端只能使用 authorization_code 和 refresh_token，除非开启 oauth2.allowUndeclaredGrants（STS-OAUTH-0598）。"
   },
+  "mode.requirements.derived-response-modes.what": {
+    "en": "28762a0ce63cc55a",
+    "text": "未列出响应模式的客户端仅使用其响应类型所需的模式"
+  },
+  "mode.requirements.derived-response-modes.development": {
+    "en": "714c8359e14d5dc1",
+    "text": "oauthResponseMode 未列出任何内容的客户端可以使用服务器提供的任何响应模式。"
+  },
+  "mode.requirements.derived-response-modes.product": {
+    "en": "b09a04fbf9716182",
+    "text": "oauthResponseMode 未列出任何内容的客户端在授权端点仅限于其响应类型派生的模式（未声明任何响应类型时为 code），与新客户端列表的写法相同，除非开启 oauth2.emptyResponseModesMeanAny（STS-OAUTH-1016）。存储的内容不变。"
+  },
   "mode.requirements.no-default-admin-name.what": {
     "en": "be402fb23aecd2d4",
     "text": "没有账户使用默认管理员名称"

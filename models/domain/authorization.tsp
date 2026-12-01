@@ -111,4 +111,24 @@ model XacmlPolicy {
 
   @fromAttr(#{attr: "xacmlRole"})
   `role`?: string;
+
+  // #2352: the server-assigned revision, and what it was assigned for.
+  @fromAttr(#{attr: "xacmlRevision", transform: "first"})
+  `revision`?: integer;
+
+  @fromAttr(#{attr: "xacmlRevisionDigest", transform: "first"})
+  `revisionDigest`?: string;
+}
+
+@domain(#{
+  area: "Authorization",
+  entry: "xacmlPolicyRepository",
+  what: "A realm's XACML policy repository as a whole: the revision its policies last reached (#2352)."
+})
+model XacmlPolicyRepository {
+  @fromAttr(#{attr: "xacmlRepositoryRevision", transform: "first"})
+  `revision`?: integer;
+
+  @fromAttr(#{attr: "xacmlRepositoryDigest", transform: "first"})
+  `digest`?: string;
 }

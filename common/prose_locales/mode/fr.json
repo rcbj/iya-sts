@@ -491,6 +491,18 @@
     "en": "636b38aec05ad6d5",
     "text": "Un client qui ne déclare aucun type d’autorisation ne peut utiliser que authorization_code et refresh_token, sauf si oauth2.allowUndeclaredGrants est activé (STS-OAUTH-0598)."
   },
+  "mode.requirements.derived-response-modes.what": {
+    "en": "28762a0ce63cc55a",
+    "text": "Un client qui ne liste aucun mode de réponse n’utilise que ceux dont ses types de réponse ont besoin"
+  },
+  "mode.requirements.derived-response-modes.development": {
+    "en": "714c8359e14d5dc1",
+    "text": "Un client dont oauthResponseMode ne liste rien peut utiliser tout mode de réponse proposé par le serveur."
+  },
+  "mode.requirements.derived-response-modes.product": {
+    "en": "b09a04fbf9716182",
+    "text": "Un client dont oauthResponseMode ne liste rien est limité, au point de terminaison d’autorisation, aux modes que dérivent ses types de réponse (code s’il n’en déclare aucun), comme la liste d’un nouveau client est rédigée, sauf si oauth2.emptyResponseModesMeanAny est activé (STS-OAUTH-1016). Rien de ce qui est stocké ne change."
+  },
   "mode.requirements.no-default-admin-name.what": {
     "en": "be402fb23aecd2d4",
     "text": "Aucun compte ne porte un nom d’administrateur par défaut"

@@ -3464,8 +3464,16 @@
     "text": "允許未列出授權類型的用戶端使用任何授權"
   },
   "oauth2.allowUndeclaredGrants|description": {
-    "en": "dad6e01199413088",
-    "text": "僅限產品模式。預設關閉時，未宣告授權類型的用戶端只能使用 authorization_code 與 refresh_token，未宣告回應類型（且未宣告隱含授權）的用戶端只能使用 response_type=code。開啟時，可使用本服務提供的任何授權與回應類型。警告：ASVS 5.0.0 要求 10.4.4 將用戶端限制為其所需的授權，因此除測試環境外請保持關閉。"
+    "en": "715ff26db82a599d",
+    "text": "僅限產品模式。預設關閉時，未宣告授權類型的用戶端只能使用 authorization_code 與 refresh_token，未宣告回應類型（且未宣告隱含授權）的用戶端只能使用 response_type=code。開啟時，可使用本服務提供的任何授權並請求任何回應類型；但仍只以其已宣告回應類型所需的回應模式應答（未宣告時為 code 的模式），因此除非同時開啟 oauth2.emptyResponseModesMeanAny，隱含或混合回應會被拒絕。警告：ASVS 5.0.0 要求 10.4.4 將用戶端限制為其所需的授權，因此除測試環境外請保持關閉。"
+  },
+  "oauth2.emptyResponseModesMeanAny|label": {
+    "en": "61c1231b927d258b",
+    "text": "允許沒有回應模式清單的用戶端使用任何模式"
+  },
+  "oauth2.emptyResponseModesMeanAny|description": {
+    "en": "c2ea7fc47c4d3079",
+    "text": "僅限正式環境模式。關閉（預設）時，oauthResponseMode 未列出任何內容的用戶端在授權端點僅限於其回應類型所需的回應模式（未宣告任何回應類型時為 code），在其請求時衍生；儲存的內容不變。開啟時，它可以使用本服務提供的任何回應模式，與 1.2.0 之前相同。警告：ASVS 5.0.0 要求 10.4.12 將用戶端限制為其所需的回應模式，因此僅在撰寫用戶端清單期間開啟此項。"
   },
   "oauth2.signedMetadataAlgorithm|label": {
     "en": "71fb31f9a62ec657",
@@ -5308,8 +5316,8 @@
     "text": "request_uri 擷取逾時（毫秒）"
   },
   "oauth2.requestUriTimeoutMs|description": {
-    "en": "531a29aadff6926f",
-    "text": "授權端點等待已註冊的 request_uri（RFC 9101 section 5.2）回應多久，之後即以 invalid_request_uri 拒絕要求。有瀏覽器在等待，所以設得很短；section 10.4 明確要求設定逾時。"
+    "en": "3bde46bf931f3aca",
+    "text": "授權端點等待已註冊的 request_uri（RFC 9101 第 5.2 節）的時長，逾時後以 invalid_request_uri 拒絕請求。它限制整個取得過程，從等待連線、交握直到回應的最後一個位元組，也包括回應抵達期間的任何停頓。有瀏覽器在等待，因此時間較短；第 10.4 節明確要求設定逾時。"
   },
   "oauth2.requestUriMaxBytes|label": {
     "en": "2f2a526c7179c33b",

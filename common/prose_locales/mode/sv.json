@@ -491,6 +491,18 @@
     "en": "636b38aec05ad6d5",
     "text": "En klient som inte deklarerar några behörighetstyper får bara använda authorization_code och refresh_token, om inte oauth2.allowUndeclaredGrants är på (STS-OAUTH-0598)."
   },
+  "mode.requirements.derived-response-modes.what": {
+    "en": "28762a0ce63cc55a",
+    "text": "En klient som inte listar några svarslägen använder bara de som dess svarstyper behöver"
+  },
+  "mode.requirements.derived-response-modes.development": {
+    "en": "714c8359e14d5dc1",
+    "text": "En klient vars oauthResponseMode inte listar något får använda alla svarslägen servern erbjuder."
+  },
+  "mode.requirements.derived-response-modes.product": {
+    "en": "b09a04fbf9716182",
+    "text": "En klient vars oauthResponseMode inte listar något hålls vid auktoriseringsslutpunkten till de lägen dess svarstyper härleder (code där den inte deklarerar någon), så som en ny klients lista skrivs, om inte oauth2.emptyResponseModesMeanAny är på (STS-OAUTH-1016). Inget lagrat ändras."
+  },
   "mode.requirements.no-default-admin-name.what": {
     "en": "be402fb23aecd2d4",
     "text": "Inget konto har ett administratörsnamn som är standard"

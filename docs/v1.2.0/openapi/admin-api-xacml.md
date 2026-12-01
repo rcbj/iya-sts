@@ -7122,6 +7122,7 @@ Scope: `admin:read`.
 | `peps[].notifyUrl` | string |  |  |
 | `peps[].policyCount` | number, or null |  |  |
 | `peps[].policyEvents` | one of empty, `none`, `requested`, `excluded`, `down` |  | An embedded PEP's report on its heartbeat (#2026, D4 of #1206): whether its application's stream can carry pep-policies-changed. none, requested, excluded or down; empty until reported, and for a container. |
+| `peps[].policyRevision` | number, or null |  | The policy repository revision the PEP last reported holding (#2352); null when it never reported one, and then it is current by its sync token alone. |
 | `peps[].protocolVersion` | number, or null |  | The PEP protocol version its package speaks (#2026); null when it sent none. |
 | `peps[].proxy` | object |  |  |
 | `peps[].proxy.enabled` | boolean |  |  |
@@ -7348,6 +7349,7 @@ Scope: `admin:read`.
 | `protocolEndpoints[].transport` | string |  |  |
 | `protocolEndpoints[].url` | string |  |  |
 | `requiresCertificate` | boolean |  |  |
+| `revision` | integer |  | The policy repository's revision (#2352): the highest revision assigned to a change of this realm's policies. |
 | `route` | string |  |  |
 | `routeDetail` | object |  |  |
 | `routeDetail.application` | object |  |  |
@@ -7496,6 +7498,7 @@ Scope: `admin:read`.
 | `policies[].policyId` | string, or null |  |  |
 | `policies[].problems` | list |  |  |
 | `policies[].problems[]` | string |  |  |
+| `policies[].revision` | integer, or null |  | The repository revision at which this policy last changed (#2352), assigned by the service; null until numbered. |
 | `policies[].role` | string, or null |  | The dynamic role whose eligibility this policy decides (#1072), or null. |
 | `policies[].routable` | boolean |  | Whether a reverse-proxy route may choose it: enabled, and sent to a remote PEP (#1760). |
 | `policies[].version` | string |  |  |
@@ -7511,6 +7514,7 @@ Scope: `admin:read`.
 | `query` | object |  | A search's: what was asked. |
 | `query.q` | string |  |  |
 | `query.routable` | boolean |  |  |
+| `revision` | integer |  | The policy repository's revision (#2352): the highest revision assigned to a change of this realm's policies. |
 | `root` | string, or null |  |  |
 | `serviceOwn` | list |  |  |
 | `serviceOwn[].asked` | string |  |  |

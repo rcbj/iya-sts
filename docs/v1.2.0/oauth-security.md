@@ -1400,8 +1400,12 @@ the JARM form of each (`jwt` included). A `code` client is therefore never
 answered in a fragment, and an implicit or hybrid client never in a query
 string. An administrator can change the list on the application editor or
 with `POST /admin-api/applications/add` and `remove`. A client stored before
-this release keeps an empty list and is held only to
-`response_modes_supported`, as before; the console marks it "not restricted".
+this release keeps an empty list. In product mode that empty list is derived
+when the client asks: it is judged as the list its response types would have
+been given (`code` where it declares none), and nothing stored changes. The
+console marks such a client "derived from the response types".
+`oauth2.emptyResponseModesMeanAny` lets a realm's empty lists mean any mode
+again, as development mode always does; the console then marks them "any".
 See [the application's response modes](applications.md) for the table.
 
 The OP iframe, when Session Management is on, answers a
