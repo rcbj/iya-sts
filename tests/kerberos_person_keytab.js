@@ -422,12 +422,21 @@ async function keytabChild() {
     const actAt = Math.floor(Date.now() / 1000);
     out.ownChoice = credentials.setPassword('ktowner', PW3,
       { initiatingEntity: 'user' }).ok;
+    // The act's instant is taken inside setPassword(), which hashes the
+    // password first; on a loaded CI runner that alone took over a second,
+    // so "at most a second after the call began" failed with the code
+    // right. The upper bound is the call's return, before the keys are
+    // derived in `idle()`. A timestamp taken at the derivation (the #2236
+    // defect) falls past it whenever the derivation crosses a second, as
+    // it did under the old bound; this removes the false failure without
+    // making that check any weaker.
+    const actDoneAt = Math.floor(Date.now() / 1000);
     await personKeys.idle();
     out.ownChoiceSignals = recorded.slice(before).filter(function (n) {
       return n.credentialType === 'urn:iya:sts:credential-type:kerberos-key';
     }).map(function (n) {
       return { change: n.changeType, initiating: n.initiatingEntity,
-               at: n.eventTimestamp, actAt: actAt };
+               at: n.eventTimestamp, actAt: actAt, actDoneAt: actDoneAt };
     });
     // And one an administrator's door set, which names nobody: as before.
     const before2 = recorded.length;
@@ -696,7 +705,7 @@ function productAssertions(t, r) {
           chosen[0].change === 'update' && chosen[0].initiating === 'user' &&
           typeof chosen[0].at === 'number' &&
           chosen[0].at >= chosen[0].actAt &&
-          chosen[0].at <= chosen[0].actAt + 1,
+          chosen[0].at <= chosen[0].actDoneAt,
           'keys derived from a password the person chose are their own ' +
           'change (initiating_entity user), dated at the act, so the ' +
           'console does not revoke the token it just issued (#2236)',
