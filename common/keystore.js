@@ -907,18 +907,26 @@ function deserialiseXmlKey(blob) {
 // ---------------------------------------------------------------------------
 function pemOnRead(holder, pem) {
   log.debug("Entering pemOnRead().");
+  // THE SAME FIDELITY CHECK A CA TIER'S KEY GETS (the review of #2369):
+  // `heldKeyText()` trusts the KeyObject only where exporting it gives the
+  // stored text back byte for byte, holds the DER bytes where only they do,
+  // and keeps the text where neither does — so a reader, and `serialise()`
+  // writing the blob again, always gets exactly what was stored. The holder's
+  // own KeyObject is the one checked: it is not parsed a second time.
   const text = typeof pem === 'string' ? pem : '';
-  if (!text || crypto.isHsmKey(text) || !holder.privateKey ||
-      !crypto.isKeyObject(holder.privateKey)) {
+  const own = holder.privateKey && crypto.isKeyObject(holder.privateKey)
+    ? holder.privateKey : null;
+  const held = text ? heldKeyText(text, own) : null;
+  if (!held || !held.read) {
+    if (held) {
+      log.warn('keystore: a private key\'s PEM is kept as text: neither ' +
+               'its KeyObject nor its bytes give the stored text back.');
+    }
     holder.privateKeyPem = pem;
     log.debug("Leaving pemOnRead(). Kept as it is.");
     return holder;
   }
-  const type = text.indexOf('-----BEGIN RSA PRIVATE KEY') === 0 ? 'pkcs1'
-    : (text.indexOf('-----BEGIN EC PRIVATE KEY') === 0 ? 'sec1' : 'pkcs8');
-  // node-forge writes a PEM with CRLF line ends and node with LF: the text
-  // made keeps the stored one's, so a reader comparing it gets the same.
-  const crlf = text.indexOf('\r\n') >= 0;
+  const read = held.read;
   // NOT ENUMERABLE (the review of #2350): a spread, `Object.assign()` or
   // `JSON.stringify()` of the holder must not copy a PEM out of it; every
   // reader names the member.
@@ -926,9 +934,7 @@ function pemOnRead(holder, pem) {
     enumerable: false,
     configurable: true,
     get: function () {
-      const out = String(holder.privateKey.export({ type: type,
-                                                    format: 'pem' }));
-      return crlf ? out.replace(/\r?\n/g, '\r\n') : out;
+      return read();
     },
     set: function (value) {
       Object.defineProperty(holder, 'privateKeyPem', {
@@ -1376,7 +1382,11 @@ function deserialise(blob) {
   log.debug('Entering deserialise().');
   const out = {
     createdAt: blob.createdAt || 0,
-    privateKeyPem: blob.privateKeyPem,
+    // THE MAIN KEY AS A KeyObject (#2361, ASVS 11.7.2): `pemOnRead()` below
+    // makes `privateKeyPem` at each read and keeps no text. An HSM key's
+    // reference stays as it is.
+    privateKey: blob.privateKeyPem
+      ? crypto.privateKeyFrom(blob.privateKeyPem) : null,
     certPem: blob.certPem,
     certB64: blob.certB64,
     // Absent on a blob written before this existed, and on one whose realm has
@@ -1420,6 +1430,7 @@ function deserialise(blob) {
     credentialSigners: deserialiseSignerGroups(blob.credentialSigners),
     generations: deserialiseGenerations(blob.generations)
   };
+  pemOnRead(out, blob.privateKeyPem);
   log.debug('Leaving deserialise(). ' + out.extraKeys.length +
             ' extra key(s).');
   return out;
@@ -5045,7 +5056,12 @@ function sealRow(text, label, realmId) {
     throw new Error('no key-encryption key is held');
   }
   log.debug("Leaving sealRow().");
-  return crypto.encryptWithDek(rec.id, rec.key, String(text), label);
+  // A BUFFER IS SEALED AS IT IS (#2361's follow-up): a CA hierarchy's row is
+  // built into one (`pkiJsonBytes()`) so that its keys' PEMs are never a
+  // string, and `String()` of it would make exactly that string.
+  return crypto.encryptWithDek(rec.id, rec.key,
+                               Buffer.isBuffer(text) ? text : String(text),
+                               label);
 }
 
 // A keystore row of this file's own, opened. Throws when it cannot be, which
@@ -6948,9 +6964,10 @@ function kekEpoch() {
 // (see the header); the CA keys do not, because every read of them is an
 // OPERATOR ACTION — build a hierarchy, issue a key pair, draw the page — and a
 // page that had to decrypt to print a serial number would decrypt on every
-// render, which is the opposite of what that policy is for. Narrowing this
-// window the same way is the obvious next increment and is named in
-// `mode.js`'s `NOT_YET` rather than left to be discovered.
+// render, which is the opposite of what that policy is for. **Since #2361's
+// follow-up they are not in the clear between uses either**: sealed in
+// memory under a per-process key and unsealed per use, with a short idle
+// window (`keys.caKeyIdleS`; the blocks above `ObservedPkiMap`).
 // ---------------------------------------------------------------------------
 const PKI_ROW_PREFIX = 'pki:';
 // The scope `pki.js` keeps the service Root in (its SERVICE_SCOPE), whose
@@ -6964,9 +6981,1220 @@ const PKI_SERVICE_SCOPE = '*service';
 // forget. An observer's throw is logged and never reaches the writer.
 const pkiObservers = [];
 
+// ---------------------------------------------------------------------------
+// THE CERTIFICATE AUTHORITY'S TIER KEYS HOLD NO PEM TEXT (#2361, ASVS 5.0.0
+// 11.7.2, 2026-11-30). #2350 took the PEM text out of a realm's signing
+// material; the hierarchy's tiers — the service Root, a scope's Intermediate
+// and its Issuing CAs — kept `privateKeyPem` and `altPrivateKeyPem` as
+// strings for the life of the process, and a string cannot be wiped.
+//
+// **EVERY HIERARCHY THIS PROCESS HOLDS PASSES `ObservedPkiMap.set()`** — a
+// local build, a row read from the store, one another process or node sent,
+// a merge — so that is the one place a tier is converted, and a write site
+// added later cannot forget. What is held is a COPY of the row whose tiers
+// are copies: the caller's object is its own (a channel forwards it as it
+// came). A tier's two members become non-enumerable getters over what the
+// PEM was parsed into, made at each read in the stored text's own encoding
+// and line endings, so `x509.js`, node-forge and pkijs get the text they
+// always got and nothing keeps it:
+//
+//   * a KeyObject (`crypto.privateKeyFrom()`), wherever exporting it gives
+//     back the stored text exactly — RSA, the curves, EdDSA: OpenSSL's secure
+//     heap, out of the JavaScript heap;
+//   * otherwise the DER BYTES in a Buffer of their own, with everything
+//     around the base64 kept verbatim (`pemShape()`) — an ML-DSA key
+//     OpenSSL parses but would export in another form or does not parse at
+//     all, EVERY composite ML-DSA key (no OpenSSL reads one), a key under a
+//     hyphenated label, an imported key written at another width — rebuilt
+//     byte for byte;
+//   * kept as TEXT only where neither gives the stored text back: base64
+//     that is not canonical, a header line inside the block (an encrypted
+//     legacy PEM), a second private key beside it. This service writes none
+//     of those; `pkiKeyHolding()` counts one as `text`;
+//   * an HSM key's reference (#2351) as it is: no key material.
+//
+// **AND SINCE #2361'S FOLLOW-UP, SEALED BETWEEN USES** (the block above
+// `caKeyIdleMs()`): #2361 first chose KeyObjects over decryption per use,
+// because every reader of a CA key took a PEM and a key unsealed per use
+// would have been a fresh PEM STRING per certificate, CRL and OCSP answer.
+// The signers now take a KeyObject or DER bytes (`x509.js`,
+// `key_material.js`, `pki_revocation.js`), so a key is unsealed into one of
+// those for a use and no PEM is made; development mode needs no
+// key-encryption key, because the sealing key is this process's own. An
+// operator who wants the keys out of the process altogether has #2351's HSM.
+//
+// NOT ENUMERABLE, for `pemOnRead()`'s reason: a spread, `Object.assign()` or
+// `JSON.stringify()` of a tier copies no key, so a copy that must carry one
+// names the members (`pki.js`'s renewal), and the store, the IPC channels and
+// the fork-time seed are handed `pkiPlain()`'s copy, made for that one write.
+// ---------------------------------------------------------------------------
+const PKI_TIER_KEYS = ['privateKeyPem', 'altPrivateKeyPem'];
+const heldTiers = new WeakSet();
+
+// A PEM's shape and its DER, or null where the text is not one PEM block of
+// canonical base64 that rebuilds to itself.
+//
+// **EVERYTHING BUT THE BASE64 IS KEPT VERBATIM** (the review of #2369): the
+// text before the header, the header and footer, each line's width and the
+// line break after it (LF, CRLF or CR, line by line), and the text after the
+// footer — which for every PEM this service writes is one "\n". The first
+// cut split on the line break and lost that last one, so no PEM it was given
+// rebuilt and every key the bytes arm existed for (an ML-DSA alternative
+// key, a composite) was kept as text.
+//
+// The label is RFC 7468 section 3's: printable characters other than '-',
+// joined by single spaces or hyphens ("ML-DSA-44 PRIVATE KEY" included).
+// A block with a second private key around it is not one block.
+function pemShape(text) {
+  log.debug("Entering pemShape().");
+  const head = new RegExp('-----BEGIN ((?:[\\x21-\\x2C\\x2E-\\x7E]' +
+    '(?:[- ]?[\\x21-\\x2C\\x2E-\\x7E])*)?)-----').exec(text);
+  if (!head) {
+    log.debug("Leaving pemShape(). Not a PEM.");
+    return null;
+  }
+  const footer = '-----END ' + head[1] + '-----';
+  const start = head.index + head[0].length;
+  const end = text.indexOf(footer, start);
+  if (end < 0) {
+    log.debug("Leaving pemShape(). No footer.");
+    return null;
+  }
+  const leading = text.slice(0, head.index);
+  const trailing = text.slice(end + footer.length);
+  if (leading.indexOf('PRIVATE KEY-----') >= 0 ||
+      trailing.indexOf('PRIVATE KEY-----') >= 0) {
+    log.debug("Leaving pemShape(). More than one key.");
+    return null;
+  }
+  // Alternately a line's base64 and the break after it.
+  const parts = text.slice(start, end).split(/(\r\n|\n|\r)/);
+  const widths = [];
+  const breaks = [];
+  let b64 = '';
+  for (let i = 0; i < parts.length; i += 1) {
+    if (i % 2) {
+      breaks.push(parts[i]);
+    } else if (/^[A-Za-z0-9+/=]*$/.test(parts[i])) {
+      widths.push(parts[i].length);
+      b64 += parts[i];
+    } else {
+      log.debug("Leaving pemShape(). Not base64 (a header line?).");
+      return null;
+    }
+  }
+  if (!b64) {
+    log.debug("Leaving pemShape(). No body.");
+    return null;
+  }
+  // A buffer of its own, not a slice of node's shared pool, so that zeroing
+  // it touches nothing else and nothing else shares its memory.
+  const decoded = Buffer.from(b64, 'base64');
+  const der = Buffer.alloc(decoded.length);
+  decoded.copy(der);
+  decoded.fill(0);
+  if (der.toString('base64') !== b64) {
+    // Not canonical (padding left off, bits after the last byte): the bytes
+    // would not give this text back.
+    der.fill(0);
+    log.debug("Leaving pemShape(). Not canonical base64.");
+    return null;
+  }
+  const shape = { leading: leading, head: head[0], footer: footer,
+                  widths: widths, breaks: breaks, trailing: trailing,
+                  der: der };
+  log.debug("Leaving pemShape().");
+  return shape;
+}
+
+function pemFromShape(shape) {
+  log.debug("Entering pemFromShape().");
+  const b64 = shape.der.toString('base64');
+  let at = 0;
+  let body = '';
+  shape.widths.forEach(function (width, i) {
+    body += b64.slice(at, at + width);
+    at += width;
+    if (i < shape.breaks.length) {
+      body += shape.breaks[i];
+    }
+  });
+  log.debug("Leaving pemFromShape().");
+  return shape.leading + shape.head + body + shape.footer + shape.trailing;
+}
+
+// How one private key's PEM is held: `{ kind, read, key }`, `read` making
+// the stored text at each call; `kind: 'text'` with no `read` where neither
+// arm gives that text back; null where the value is kept as it is (none, or
+// an HSM key's reference). `key` is a KeyObject the caller parsed already (no
+// second parse), null for "do not parse", undefined for "parse it here".
+//
+// **EVERY ARM IS CHECKED AGAINST THE STORED TEXT BEFORE IT IS TRUSTED**:
+// what a reader gets is what was stored, byte for byte, or the text is kept
+// (and counted: `pkiKeyHolding()`, `keyMemoryReport()`).
+//
+//   * `KeyObject` — exporting it in the header's encoding gives the text
+//     back: RSA (PKCS#1, PKCS#8), the curves (SEC 1, PKCS#8), EdDSA. The
+//     KeyObject is returned as `key`, so a signer can be handed it rather
+//     than a PEM (`pki_revocation.js`).
+//   * `bytes` — the DER in a Buffer of its own with the PEM's shape around
+//     it. **This is how an ML-DSA alternative key and a composite key are
+//     held**, and it is not a KeyObject on purpose: OpenSSL 3.5 parses an
+//     RFC 9881 seed-only ML-DSA key but exports it as seed AND expanded key,
+//     a different PEM; OpenSSL 3.0 does not parse one at all; and no OpenSSL
+//     parses a composite. The bytes are in no string and can be zeroed,
+//     which a string cannot.
+function heldKeyText(pem, key) {
+  log.debug("Entering heldKeyText().");
+  const text = typeof pem === 'string' ? pem : '';
+  if (!text || crypto.isHsmKey(text) ||
+      text.indexOf('PRIVATE KEY-----') < 0) {
+    log.debug("Leaving heldKeyText(). Kept as it is.");
+    return null;
+  }
+  const type = text.indexOf('-----BEGIN RSA PRIVATE KEY') === 0 ? 'pkcs1'
+    : (text.indexOf('-----BEGIN EC PRIVATE KEY') === 0 ? 'sec1' : 'pkcs8');
+  // node-forge writes a PEM with CRLF line ends and node with LF: the text
+  // made keeps the stored one's.
+  const crlf = text.indexOf('\r\n') >= 0;
+  let parsed = key;
+  if (parsed === undefined) {
+    try {
+      parsed = crypto.privateKeyFrom(text);
+    } catch (e) {
+      // A key OpenSSL does not parse (a post-quantum or composite key): its
+      // bytes are held instead, below.
+      log.debug("Caught in heldKeyText(): " + ((e && e.message) || e));
+      parsed = null;
+    }
+  }
+  if (parsed && crypto.isKeyObject(parsed)) {
+    const object = parsed;
+    const fromKey = function () {
+      log.debug("Entering fromKey().");
+      const out = String(object.export({ type: type, format: 'pem' }));
+      log.debug("Leaving fromKey().");
+      return crlf ? out.replace(/\r?\n/g, '\r\n') : out;
+    };
+    let same = false;
+    try {
+      same = fromKey() === text;
+    } catch (e) {
+      // An export OpenSSL refuses for this kind of key: bytes, below.
+      log.debug("Caught in heldKeyText(): " + ((e && e.message) || e));
+      same = false;
+    }
+    if (same) {
+      log.debug("Leaving heldKeyText(). A KeyObject.");
+      return { kind: 'KeyObject', read: fromKey, key: object };
+    }
+  }
+  const shape = pemShape(text);
+  if (shape && pemFromShape(shape) === text) {
+    log.debug("Leaving heldKeyText(). Bytes.");
+    return { kind: 'bytes', key: null, read: function () {
+      return pemFromShape(shape);
+    } };
+  }
+  if (shape) {
+    shape.der.fill(0);
+  }
+  log.debug("Leaving heldKeyText(). Kept as text: it does not rebuild.");
+  return { kind: 'text', read: null, key: null };
+}
+
+// ---------------------------------------------------------------------------
+// AND SEALED BETWEEN USES (#2361's follow-up, ASVS 5.0.0 11.7.2,
+// 2026-11-30). Held as a KeyObject or its bytes, a tier's key was still in
+// the clear for the life of the process, and every read of the PEM getter
+// made a string nobody could wipe. Now:
+//
+//   * **A TIER KEY IS HELD SEALED**: its DER under AES-256-GCM
+//     (`crypto.sealInMemory()`) with a key this process made at random and
+//     holds as a secret KeyObject (`caSealKeyHere()`), the additional data
+//     naming the key. Each request worker thread is an isolate with its own
+//     copy of this module, so it makes its own sealing key and holds its
+//     own sealed copies; nothing sealed crosses a channel.
+//   * **IT IS UNSEALED FOR A USE** (`leaseTierKey()`): into a KeyObject for
+//     a classical key (RSA, the curves, EdDSA), which `x509.js`,
+//     `key_material.js` and `pki_revocation.js` sign with as it is; into a
+//     Buffer of its PKCS#8 (or PKCS#1, SEC 1) DER for a post-quantum or
+//     composite key, which the caller zeroes when the signature is made.
+//   * **AN IDLE WINDOW, `keys.caKeyIdleS`** (60 seconds; 0 unseals at every
+//     use): an unsealed key is kept that long after its last use, so an
+//     OCSP responder answering many requests unseals once. A KeyObject kept
+//     is released when it is dropped; DER kept is zeroed. Dropped AT USE
+//     (a stale one is never handed out) and by the per-process job
+//     `keys.memory-residency` (`evictIdleCaKeys()`), as the data keys are —
+//     no timer of this file's own.
+//   * **NO PEM IS MADE ON THE SIGNING PATHS**: a lease never makes one. The
+//     getter `privateKeyPem` still answers the stored text for a caller that
+//     asks (a key exported on purpose, an old reader); the store's row is
+//     written from bytes into a Buffer that is zeroed once sealed
+//     (`pkiJsonBytes()`), and a message to another thread of this process
+//     carries the key as PEM BYTES (`pkiPlain(row, { bytes: true })`),
+//     zeroed by both ends once delivered (`wipePkiPlain()`).
+//
+// **CONCURRENCY.** Unsealing is synchronous — open, parse, cache — so two
+// signatures in one thread cannot interleave inside it: the second finds
+// the first's cache or unseals its own. A KeyObject handed to a signature
+// is the signature's reference; dropping the cache does not touch it. DER
+// is never shared: a lease gets a COPY of what the cache holds, so an
+// eviction zeroing the cache cannot zero bytes a signature is still using.
+//
+// **THE TEXT IS STILL CHECKED BEFORE IT IS TRUSTED**: a tier key is sealed
+// only where its bytes rebuild the stored text exactly (`tierPemShape()`,
+// byte for byte, every line break and the text around the block kept);
+// otherwise it is kept as text and counted (`pkiKeyHolding()`), as before.
+// ---------------------------------------------------------------------------
+const CA_DER_TYPES = { 'RSA PRIVATE KEY': 'pkcs1', 'EC PRIVATE KEY': 'sec1',
+                       'PRIVATE KEY': 'pkcs8' };
+const CLASSICAL_KEY_TYPES = ['rsa', 'rsa-pss', 'ec', 'ed25519', 'ed448'];
+const B64_ALPHABET = Buffer.from('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmn' +
+                                 'opqrstuvwxyz0123456789+/', 'latin1');
+const B64_INDEX = (function () {
+  const out = new Int16Array(256).fill(-1);
+  for (let i = 0; i < B64_ALPHABET.length; i += 1) {
+    out[B64_ALPHABET[i]] = i;
+  }
+  return out;
+}());
+const PEM_BEGIN = Buffer.from('-----BEGIN ', 'latin1');
+const PEM_DASHES = Buffer.from('-----', 'latin1');
+const PEM_LABEL = new RegExp('^(?:[\\x21-\\x2C\\x2E-\\x7E]' +
+                             '(?:[- ]?[\\x21-\\x2C\\x2E-\\x7E])*)?$');
+const BYTE_EQUALS = 61;
+const BYTE_CR = 13;
+const BYTE_LF = 10;
+// Every tier's sealed keys, by the held tier: `{ privateKeyPem: record,
+// altPrivateKeyPem: record }`. Weak, so a tier nobody holds takes its
+// sealed copies with it.
+const tierRecords = new WeakMap();
+// The records holding an unsealed key now, for the sweep. A record leaves
+// it when its key is dropped.
+const unsealedCaKeys = new Set();
+let caSealKey = null;
+let caKeySeq = 0;
+let caSweepAt = 0;
+let caUnseals = 0;
+let caEvictions = 0;
+
+// The key this process seals CA keys in memory under, made at first use.
+function caSealKeyHere() {
+  log.debug("Entering caSealKeyHere().");
+  if (!caSealKey) {
+    caSealKey = crypto.memorySealKey();
+  }
+  log.debug("Leaving caSealKeyHere().");
+  return caSealKey;
+}
+
+/**
+ * How long an unsealed CA key is kept after its last use:
+ * `keys.caKeyIdleS` in milliseconds, 0 when every use unseals.
+ *
+ * @returns the idle time in milliseconds, or 0
+ */
+function caKeyIdleMs() {
+  log.debug("Entering caKeyIdleMs().");
+  const seconds = Number(config.value('keys.caKeyIdleS'));
+  if (!isFinite(seconds) || seconds <= 0) {
+    log.debug("Leaving caKeyIdleMs(). Every use unseals.");
+    return 0;
+  }
+  log.debug("Leaving caKeyIdleMs().");
+  return Math.floor(seconds) * 1000;
+}
+
+/**
+ * How often the idle CA keys are looked for: a fifth of the window,
+ * between one second and a minute.
+ *
+ * @returns milliseconds
+ */
+function caKeySweepEveryMs() {
+  log.debug("Entering caKeySweepEveryMs().");
+  const idle = caKeyIdleMs();
+  log.debug("Leaving caKeySweepEveryMs().");
+  return idle ? Math.max(1000, Math.min(60000, Math.floor(idle / 5)))
+              : 60000;
+}
+
+// Bytes as base64, into a Buffer: no string of a key's DER is made.
+function base64Bytes(bytes) {
+  log.debug("Entering base64Bytes().");
+  const n = bytes.length;
+  const out = Buffer.alloc(Math.ceil(n / 3) * 4);
+  let o = 0;
+  for (let i = 0; i < n; i += 3) {
+    const a = bytes[i];
+    const b = i + 1 < n ? bytes[i + 1] : 0;
+    const c = i + 2 < n ? bytes[i + 2] : 0;
+    out[o++] = B64_ALPHABET[a >> 2];
+    out[o++] = B64_ALPHABET[((a & 3) << 4) | (b >> 4)];
+    out[o++] = i + 1 < n ? B64_ALPHABET[((b & 15) << 2) | (c >> 6)]
+                         : BYTE_EQUALS;
+    out[o++] = i + 2 < n ? B64_ALPHABET[c & 63] : BYTE_EQUALS;
+  }
+  log.debug("Leaving base64Bytes().");
+  return out;
+}
+
+// Canonical base64 bytes decoded into a Buffer of their own, or null where
+// they are not canonical (they would not give the same text back).
+function bytesFromBase64(b64) {
+  log.debug("Entering bytesFromBase64().");
+  const n = b64.length;
+  if (!n || n % 4) {
+    log.debug("Leaving bytesFromBase64(). Not whole quanta.");
+    return null;
+  }
+  const pad = (b64[n - 1] === BYTE_EQUALS ? 1 : 0) +
+              (b64[n - 2] === BYTE_EQUALS ? 1 : 0);
+  const out = Buffer.alloc(n / 4 * 3 - pad);
+  let o = 0;
+  let bad = false;
+  for (let i = 0; i < n && !bad; i += 4) {
+    let v = 0;
+    for (let k = 0; k < 4; k += 1) {
+      const ch = b64[i + k];
+      const d = ch === BYTE_EQUALS && i + k >= n - pad ? 0 : B64_INDEX[ch];
+      if (d < 0) {
+        bad = true;
+      }
+      v = (v << 6) | (d & 63);
+    }
+    if (o < out.length) {
+      out[o++] = (v >> 16) & 255;
+    }
+    if (o < out.length) {
+      out[o++] = (v >> 8) & 255;
+    }
+    if (o < out.length && (i + 4 < n || pad === 0)) {
+      out[o++] = v & 255;
+    }
+  }
+  const again = bad ? null : base64Bytes(out);
+  const same = !!again && again.equals(b64);
+  if (again) {
+    again.fill(0);
+  }
+  if (!same) {
+    out.fill(0);
+    log.debug("Leaving bytesFromBase64(). Not canonical.");
+    return null;
+  }
+  log.debug("Leaving bytesFromBase64().");
+  return out;
+}
+
+// One PEM block's shape and its DER, read from BYTES: the byte-level twin
+// of `pemShape()`, so a key that arrives as bytes (a message from another
+// thread) is never made a string. Everything but the base64 is kept as it
+// was — the text around the block, the header and footer, each line's
+// width and the break after it — and null is answered for anything
+// `pemShape()` would refuse.
+function tierPemShape(buf) {
+  log.debug("Entering tierPemShape().");
+  const at = buf.indexOf(PEM_BEGIN);
+  const labelEnd = at < 0 ? -1 : buf.indexOf(PEM_DASHES,
+                                              at + PEM_BEGIN.length);
+  if (labelEnd < 0) {
+    log.debug("Leaving tierPemShape(). Not a PEM.");
+    return null;
+  }
+  const label = buf.toString('latin1', at + PEM_BEGIN.length, labelEnd);
+  if (!PEM_LABEL.test(label)) {
+    log.debug("Leaving tierPemShape(). Not a label.");
+    return null;
+  }
+  const head = '-----BEGIN ' + label + '-----';
+  const footer = '-----END ' + label + '-----';
+  const start = labelEnd + PEM_DASHES.length;
+  const end = buf.indexOf(Buffer.from(footer, 'latin1'), start);
+  if (end < 0) {
+    log.debug("Leaving tierPemShape(). No footer.");
+    return null;
+  }
+  const leading = buf.toString('utf8', 0, at);
+  const trailing = buf.toString('utf8', end + footer.length);
+  if (leading.indexOf('PRIVATE KEY-----') >= 0 ||
+      trailing.indexOf('PRIVATE KEY-----') >= 0) {
+    log.debug("Leaving tierPemShape(). More than one key.");
+    return null;
+  }
+  const widths = [];
+  const breaks = [];
+  const b64 = Buffer.alloc(end - start);
+  let n = 0;
+  let width = 0;
+  let bad = false;
+  for (let i = start; i < end && !bad; i += 1) {
+    const ch = buf[i];
+    if (ch === BYTE_CR || ch === BYTE_LF) {
+      const crlf = ch === BYTE_CR && i + 1 < end && buf[i + 1] === BYTE_LF;
+      breaks.push(crlf ? '\r\n' : (ch === BYTE_CR ? '\r' : '\n'));
+      widths.push(width);
+      width = 0;
+      i += crlf ? 1 : 0;
+    } else if (B64_INDEX[ch] >= 0 || ch === BYTE_EQUALS) {
+      b64[n++] = ch;
+      width += 1;
+    } else {
+      bad = true;
+    }
+  }
+  widths.push(width);
+  const der = !bad && n ? bytesFromBase64(b64.subarray(0, n)) : null;
+  b64.fill(0);
+  if (!der) {
+    log.debug("Leaving tierPemShape(). No canonical base64 body.");
+    return null;
+  }
+  log.debug("Leaving tierPemShape().");
+  return { leading: leading, head: head, footer: footer, label: label,
+           widths: widths, breaks: breaks, trailing: trailing, der: der };
+}
+
+// A PEM's bytes from its shape and its DER, into a Buffer the caller
+// zeroes. With `json`, the bytes are the JSON string's CONTENT (no quotes),
+// escaped as `JSON.stringify()` would escape them, for `pkiJsonBytes()`.
+function pemBytesFromShape(shape, der, json) {
+  log.debug("Entering pemBytesFromShape().");
+  const text = function (s) {
+    return Buffer.from(json ? JSON.stringify(s).slice(1, -1) : s, 'utf8');
+  };
+  const b64 = base64Bytes(der);
+  const parts = [text(shape.leading + shape.head)];
+  let at = 0;
+  shape.widths.forEach(function (width, i) {
+    parts.push(b64.subarray(at, at + width));
+    at += width;
+    if (i < shape.breaks.length) {
+      parts.push(text(shape.breaks[i]));
+    }
+  });
+  parts.push(text(shape.footer + shape.trailing));
+  let total = 0;
+  parts.forEach(function (one) {
+    total += one.length;
+  });
+  const out = Buffer.alloc(total);
+  let o = 0;
+  parts.forEach(function (one) {
+    one.copy(out, o);
+    o += one.length;
+  });
+  b64.fill(0);
+  log.debug("Leaving pemBytesFromShape().");
+  return out;
+}
+
+// A tier key's PEM bytes sealed, or null where its bytes do not rebuild the
+// stored text exactly (kept as text, as before). The caller zeroes `bytes`.
+function sealTierKey(bytes) {
+  log.debug("Entering sealTierKey().");
+  const shape = tierPemShape(bytes);
+  if (!shape) {
+    log.debug("Leaving sealTierKey(). Not one canonical PEM.");
+    return null;
+  }
+  const rebuilt = pemBytesFromShape(shape, shape.der, false);
+  const same = rebuilt.equals(bytes);
+  rebuilt.fill(0);
+  if (!same) {
+    shape.der.fill(0);
+    log.debug("Leaving sealTierKey(). It does not rebuild.");
+    return null;
+  }
+  const derType = CA_DER_TYPES[shape.label] || null;
+  // WHAT IT IS UNSEALED INTO: a KeyObject where OpenSSL reads it as a
+  // classical key, its DER otherwise (an ML-DSA key, a composite, a key
+  // under another label), because `x509.js` signs post-quantum from bytes.
+  let form = 'der';
+  if (derType) {
+    try {
+      const probe = crypto.privateKeyFrom({ key: shape.der, format: 'der',
+                                            type: derType });
+      if (CLASSICAL_KEY_TYPES.indexOf(probe.asymmetricKeyType) >= 0) {
+        form = 'object';
+      }
+    } catch (e) {
+      // Not a key OpenSSL reads (a composite): unsealed into its bytes.
+      log.debug("Caught in sealTierKey(): " + ((e && e.message) || e));
+      form = 'der';
+    }
+  }
+  caKeySeq += 1;
+  const aad = Buffer.from('sts-ca-key:' + caKeySeq, 'latin1');
+  const sealed = crypto.sealInMemory(caSealKeyHere(), shape.der, aad);
+  shape.der.fill(0);
+  delete shape.der;
+  log.debug("Leaving sealTierKey(). " + form + ".");
+  return { id: caKeySeq, aad: aad, sealed: sealed, shape: shape,
+           derType: derType || 'pkcs8', form: form, cache: null,
+           usedAt: 0 };
+}
+
+// The DER of one sealed key, in a Buffer of its own the caller zeroes.
+function unsealCaKey(rec) {
+  log.debug("Entering unsealCaKey().");
+  let der = null;
+  try {
+    der = crypto.openFromMemory(caSealKeyHere(), rec.sealed, rec.aad);
+  } catch (e) {
+    log.error(errorCodes.tag('STS-KEYS-0253') + 'keystore: a certificate ' +
+              'authority key held sealed in memory did not open: ' +
+              ((e && e.message) || e) + '. What needed it was not signed.');
+    log.debug("Leaving unsealCaKey(). It did not open.");
+    throw e;
+  }
+  caUnseals += 1;
+  log.debug("Leaving unsealCaKey().");
+  return der;
+}
+
+// A record's unsealed key dropped: DER zeroed, a KeyObject released.
+function dropCaCache(rec) {
+  log.debug("Entering dropCaCache().");
+  if (rec.cache && rec.cache.der) {
+    rec.cache.der.fill(0);
+  }
+  rec.cache = null;
+  unsealedCaKeys.delete(rec);
+  log.debug("Leaving dropCaCache().");
+}
+
+// A CA key was used: the sweep runs when it is due, so a process whose job
+// is paused still drops its idle keys.
+function noteCaKeyUse(now) {
+  log.debug("Entering noteCaKeyUse().");
+  if (now >= caSweepAt) {
+    caSweepAt = now + caKeySweepEveryMs();
+    evictIdleCaKeys(now);
+  }
+  log.debug("Leaving noteCaKeyUse().");
+}
+
+// Whether a record's unsealed key may be handed out now.
+function caCacheFresh(rec, now, idle) {
+  log.debug("Entering caCacheFresh().");
+  log.debug("Leaving caCacheFresh().");
+  return !!rec.cache && idle > 0 && now - rec.usedAt < idle;
+}
+
+// A classical tier key as a KeyObject, unsealed or from the window.
+function caKeyObject(rec) {
+  log.debug("Entering caKeyObject().");
+  const now = Date.now();
+  const idle = caKeyIdleMs();
+  noteCaKeyUse(now);
+  if (caCacheFresh(rec, now, idle) && rec.cache.object) {
+    rec.usedAt = now;
+    log.debug("Leaving caKeyObject(). Within the window.");
+    return rec.cache.object;
+  }
+  dropCaCache(rec);
+  const der = unsealCaKey(rec);
+  let key = null;
+  try {
+    key = crypto.privateKeyFrom({ key: der, format: 'der',
+                                  type: rec.derType });
+  } finally {
+    der.fill(0);
+  }
+  if (idle) {
+    rec.cache = { object: key };
+    rec.usedAt = now;
+    unsealedCaKeys.add(rec);
+  }
+  log.debug("Leaving caKeyObject(). Unsealed.");
+  return key;
+}
+
+// A tier key's DER in a Buffer the CALLER owns and zeroes: a copy of what
+// the window holds, so an eviction never zeroes bytes still in use.
+function caKeyBytes(rec) {
+  log.debug("Entering caKeyBytes().");
+  const now = Date.now();
+  const idle = caKeyIdleMs();
+  noteCaKeyUse(now);
+  if (caCacheFresh(rec, now, idle) && rec.cache.der) {
+    rec.usedAt = now;
+    log.debug("Leaving caKeyBytes(). Within the window.");
+    return Buffer.from(rec.cache.der);
+  }
+  if (rec.form !== 'der' || !idle) {
+    // A KeyObject's record keeps a KeyObject in its window, not bytes; and
+    // with no window nothing is kept.
+    log.debug("Leaving caKeyBytes(). Unsealed for this use.");
+    return unsealCaKey(rec);
+  }
+  dropCaCache(rec);
+  const der = unsealCaKey(rec);
+  rec.cache = { der: der };
+  rec.usedAt = now;
+  unsealedCaKeys.add(rec);
+  log.debug("Leaving caKeyBytes(). Unsealed.");
+  return Buffer.from(der);
+}
+
+// A tier key's PEM as BYTES, the caller zeroing them; `json` as in
+// `pemBytesFromShape()`.
+function caKeyPemBytes(rec, json) {
+  log.debug("Entering caKeyPemBytes().");
+  const der = caKeyBytes(rec);
+  try {
+    log.debug("Leaving caKeyPemBytes().");
+    return pemBytesFromShape(rec.shape, der, !!json);
+  } finally {
+    der.fill(0);
+  }
+}
+
+// A tier key's PEM as TEXT: the getter's answer, for a caller that asks for
+// the PEM itself. Nothing on a signing path asks.
+function caKeyPem(rec) {
+  log.debug("Entering caKeyPem().");
+  const bytes = caKeyPemBytes(rec, false);
+  const out = bytes.toString('utf8');
+  bytes.fill(0);
+  log.debug("Leaving caKeyPem().");
+  return out;
+}
+
+/**
+ * Drops every CA key unsealed and unused for `keys.caKeyIdleS` (every one
+ * when the window is 0): DER is zeroed, a KeyObject released. Run by the
+ * per-process job `keys.memory-residency` and at use.
+ *
+ * @param now - optional; the time to judge idleness at, for a test
+ * @returns how many were dropped
+ */
+function evictIdleCaKeys(now) {
+  log.debug("Entering evictIdleCaKeys().");
+  const idle = caKeyIdleMs();
+  const at = typeof now === 'number' ? now : Date.now();
+  let dropped = 0;
+  Array.from(unsealedCaKeys).forEach(function (rec) {
+    if (!idle || at - rec.usedAt >= idle) {
+      dropCaCache(rec);
+      dropped += 1;
+    }
+  });
+  caEvictions += dropped;
+  if (dropped) {
+    log.debug('evictIdleCaKeys(): ' + dropped + ' certificate authority ' +
+              'key(s) unused for ' + (idle / 1000) + ' s were sealed again.');
+  }
+  log.debug("Leaving evictIdleCaKeys(). " + dropped + ".");
+  return dropped;
+}
+
+// The sealed record behind a tier's key, following a view `pki.js` lent
+// (`lentFrom`); null for a key not held sealed.
+function tierKeyRecord(holder, name) {
+  log.debug("Entering tierKeyRecord().");
+  if (!holder || typeof holder !== 'object') {
+    log.debug("Leaving tierKeyRecord(). No holder.");
+    return null;
+  }
+  const recs = tierRecords.get(holder) ||
+               (holder.lentFrom ? tierRecords.get(holder.lentFrom) : null);
+  log.debug("Leaving tierKeyRecord().");
+  return (recs && recs[name]) || null;
+}
+
+/**
+ * A tier's private key, unsealed for ONE use: `{ key, form, release }`.
+ * `key` is a KeyObject for a classical key, a Buffer of its DER for a
+ * post-quantum or composite one, or the value as it is (an HSM reference,
+ * text, a tier this process does not hold, null). Call `release()` once the
+ * signature is made: it zeroes the DER. No PEM is made.
+ *
+ * @param holder - a held tier, or a view `pki.js` lent from one
+ * @param name - `privateKeyPem` or `altPrivateKeyPem`
+ * @returns the lease
+ */
+function leaseTierKey(holder, name) {
+  log.debug("Entering leaseTierKey(). " + name);
+  const rec = tierKeyRecord(holder, name);
+  const nothing = function () {
+    return undefined;
+  };
+  if (!rec) {
+    log.debug("Leaving leaseTierKey(). Not sealed here.");
+    return { key: holder ? (holder[name] || null) : null, form: 'as-is',
+             release: nothing };
+  }
+  if (rec.form === 'object') {
+    log.debug("Leaving leaseTierKey(). A KeyObject.");
+    return { key: caKeyObject(rec), form: 'KeyObject', release: nothing };
+  }
+  const der = caKeyBytes(rec);
+  log.debug("Leaving leaseTierKey(). Bytes.");
+  return { key: der, form: 'bytes', release: function () {
+    der.fill(0);
+  } };
+}
+
+/**
+ * Whether a tier holds this key, asked without unsealing it.
+ *
+ * @param holder - a tier or a lent view
+ * @param name - `privateKeyPem` or `altPrivateKeyPem`
+ * @returns true when there is one
+ */
+function tierKeyPresent(holder, name) {
+  log.debug("Entering tierKeyPresent().");
+  if (tierKeyRecord(holder, name)) {
+    log.debug("Leaving tierKeyPresent(). Sealed.");
+    return true;
+  }
+  log.debug("Leaving tierKeyPresent().");
+  return !!(holder && typeof holder === 'object' && holder[name]);
+}
+
+/**
+ * Carries a held tier's SEALED key onto a new tier object (a renewed tier,
+ * built from the old one), so the new one is held with the same sealed copy
+ * when it is attached and no PEM is made. False where the key is not held
+ * sealed: the caller copies the value instead.
+ *
+ * @param out - the new tier object, not yet attached
+ * @param from - the held tier (or a lent view of one)
+ * @param name - `privateKeyPem` or `altPrivateKeyPem`
+ * @returns true when it was carried
+ */
+function carryTierKey(out, from, name) {
+  log.debug("Entering carryTierKey().");
+  const rec = tierKeyRecord(from, name);
+  if (!rec || !out || typeof out !== 'object') {
+    log.debug("Leaving carryTierKey(). Not sealed.");
+    return false;
+  }
+  const recs = tierRecords.get(out) || {};
+  recs[name] = rec;
+  tierRecords.set(out, recs);
+  log.debug("Leaving carryTierKey().");
+  return true;
+}
+
+/**
+ * Whether a tier's key is held sealed here (so in software, not an HSM's
+ * reference), asked without unsealing it.
+ *
+ * @param holder - a tier or a lent view
+ * @param name - `privateKeyPem` or `altPrivateKeyPem`
+ * @returns true when it is sealed
+ */
+function tierKeySealed(holder, name) {
+  log.debug("Entering tierKeySealed().");
+  log.debug("Leaving tierKeySealed().");
+  return !!tierKeyRecord(holder, name);
+}
+
+// One tier key's value as it arrived — a PEM string, PEM bytes from a
+// message, an HSM reference — as bytes to seal, or null for one that is not
+// a private key's PEM.
+function tierKeyBytes(value) {
+  log.debug("Entering tierKeyBytes().");
+  if (value instanceof Uint8Array) {
+    log.debug("Leaving tierKeyBytes(). Bytes.");
+    return { bytes: Buffer.from(value.buffer, value.byteOffset,
+                                value.byteLength), own: false };
+  }
+  if (typeof value !== 'string' || !value || crypto.isHsmKey(value) ||
+      value.indexOf('PRIVATE KEY-----') < 0) {
+    log.debug("Leaving tierKeyBytes(). Not a private key's PEM.");
+    return null;
+  }
+  log.debug("Leaving tierKeyBytes(). Text.");
+  return { bytes: Buffer.from(value, 'utf8'), own: true };
+}
+
+// One tier as this process holds it: a copy with its keys sealed, or the
+// tier itself when it is held already or carries no key.
+function heldTier(tier) {
+  log.debug("Entering heldTier().");
+  if (!tier || typeof tier !== 'object' || heldTiers.has(tier)) {
+    log.debug("Leaving heldTier(). As it is.");
+    return tier;
+  }
+  const recs = {};
+  const texts = {};
+  let changed = false;
+  // Keys carried sealed from the tier this one was made from
+  // (`carryTierKey()`), where the tier does not name another.
+  const carried = tierRecords.get(tier) || null;
+  PKI_TIER_KEYS.forEach(function (name) {
+    if (carried && carried[name] && tier[name] === undefined) {
+      recs[name] = carried[name];
+      changed = true;
+      return;
+    }
+    const got = tierKeyBytes(tier[name]);
+    if (!got) {
+      return;
+    }
+    const rec = sealTierKey(got.bytes);
+    changed = true;
+    if (rec) {
+      recs[name] = rec;
+    } else {
+      // Kept as text, as before: counted by `pkiKeyHolding()`.
+      log.warn('keystore: a certificate authority key\'s PEM is kept as ' +
+               'text: its bytes do not give the stored text back.');
+      texts[name] = got.bytes.toString('utf8');
+    }
+    if (got.own) {
+      got.bytes.fill(0);
+    }
+  });
+  if (!changed) {
+    // No key to hold: the tier itself, so a row without keys is the object
+    // it was (a caller comparing what is held with what it attached).
+    log.debug("Leaving heldTier(). No key to hold.");
+    return tier;
+  }
+  const out = {};
+  Object.keys(tier).forEach(function (k) {
+    out[k] = tier[k];
+  });
+  Object.keys(texts).forEach(function (name) {
+    out[name] = texts[name];
+  });
+  Object.keys(recs).forEach(function (name) {
+    const rec = recs[name];
+    // `privateKeyObject` / `altPrivateKeyObject`: a classical key's
+    // KeyObject, unsealed at the read (for a caller that holds a tier and
+    // not a lease); `leaseTierKey()` is the door the signers use.
+    const objectName = name.replace(/Pem$/, 'Object');
+    Object.defineProperty(out, name, {
+      enumerable: false,
+      configurable: true,
+      get: function () {
+        return caKeyPem(rec);
+      },
+      set: function (value) {
+        Object.defineProperty(out, name, {
+          enumerable: true, configurable: true, writable: true, value: value
+        });
+        // A key written over the held one: the sealed copy is not its key.
+        const held = tierRecords.get(out);
+        if (held) {
+          delete held[name];
+        }
+        dropCaCache(rec);
+        delete out[objectName];
+        delete out[name + 'Held'];
+      }
+    });
+    Object.defineProperty(out, name + 'Held', {
+      enumerable: false, configurable: true,
+      value: rec.form === 'object' ? 'KeyObject' : 'bytes'
+    });
+    if (rec.form === 'object') {
+      Object.defineProperty(out, objectName, {
+        enumerable: false, configurable: true,
+        get: function () {
+          return caKeyObject(rec);
+        }
+      });
+    }
+  });
+  tierRecords.set(out, recs);
+  heldTiers.add(out);
+  log.debug("Leaving heldTier().");
+  return out;
+}
+
+// The tiers of a row, by where they sit: the service Root, the Intermediate,
+// and each Issuing CA.
+// The row itself when `fn` changed no tier, so a row with no key to hold or
+// write out keeps its identity.
+function mapTiers(row, fn) {
+  log.debug("Entering mapTiers().");
+  const out = Object.assign({}, row);
+  let changed = false;
+  ['root', 'intermediate'].forEach(function (name) {
+    if (out[name] && typeof out[name] === 'object') {
+      const next = fn(out[name]);
+      changed = changed || next !== out[name];
+      out[name] = next;
+    }
+  });
+  if (out.issuing && typeof out.issuing === 'object') {
+    const issuing = {};
+    Object.keys(out.issuing).forEach(function (useCase) {
+      issuing[useCase] = fn(out.issuing[useCase]);
+      changed = changed || issuing[useCase] !== out.issuing[useCase];
+    });
+    out.issuing = issuing;
+  }
+  // AND A STORED `tiers` (the review of #2369): `pki.js` composes the
+  // three-tier view on the way out and never stores it, but a row written
+  // before `saveRow()` dropped it carried the service Root's key there, as
+  // text, until it was next saved. Its tiers are held like the others.
+  if (Array.isArray(out.tiers)) {
+    const tiers = out.tiers.map(fn);
+    changed = changed || tiers.some(function (one, i) {
+      return one !== out.tiers[i];
+    });
+    out.tiers = tiers;
+  }
+  log.debug("Leaving mapTiers(). " + (changed ? "A copy." : "As it is."));
+  return changed ? out : row;
+}
+
+/**
+ * A hierarchy as this process holds it: a copy whose tiers hold their
+ * private keys sealed, never as PEM text.
+ *
+ * @param row - the hierarchy, or null
+ * @returns the held copy, or the value itself when it is not a row
+ */
+function heldPkiRow(row) {
+  log.debug("Entering heldPkiRow().");
+  if (!row || typeof row !== 'object') {
+    log.debug("Leaving heldPkiRow(). Not a row.");
+    return row;
+  }
+  log.debug("Leaving heldPkiRow().");
+  return mapTiers(row, heldTier);
+}
+
+/**
+ * A hierarchy with its tiers' private keys written out, for the one write
+ * it is made for and kept by nobody: as PEM TEXT by default (a reader that
+ * wants the stored shape), or with `{ bytes: true }` as Buffers of the PEM's
+ * bytes — what a message to another thread of this process carries, zeroed
+ * by `wipePkiPlain()` once it is delivered.
+ *
+ * @param row - the hierarchy, held or not, or null
+ * @param options - `{ bytes }`
+ * @returns the plain copy
+ */
+function pkiPlain(row, options) {
+  log.debug("Entering pkiPlain().");
+  if (!row || typeof row !== 'object') {
+    log.debug("Leaving pkiPlain(). Not a row.");
+    return row;
+  }
+  const bytes = !!(options && options.bytes);
+  const out = mapTiers(row, function (tier) {
+    if (!tier || typeof tier !== 'object' || !heldTiers.has(tier)) {
+      return tier;
+    }
+    const copy = Object.assign({}, tier);
+    PKI_TIER_KEYS.forEach(function (name) {
+      const rec = tierKeyRecord(tier, name);
+      if (rec) {
+        copy[name] = bytes ? caKeyPemBytes(rec, false) : caKeyPem(rec);
+      } else if (tier[name] !== undefined) {
+        copy[name] = tier[name];
+      }
+    });
+    return copy;
+  });
+  log.debug("Leaving pkiPlain().");
+  return out;
+}
+
+/**
+ * Zeroes the key bytes in a copy `pkiPlain(row, { bytes: true })` made, or
+ * one a message delivered, once it has been sent or held.
+ *
+ * @param row - the plain copy, or null
+ * @returns how many were zeroed
+ */
+function wipePkiPlain(row) {
+  log.debug("Entering wipePkiPlain().");
+  let wiped = 0;
+  if (row && typeof row === 'object') {
+    mapTiers(row, function (tier) {
+      if (tier && typeof tier === 'object') {
+        PKI_TIER_KEYS.forEach(function (name) {
+          const d = Object.getOwnPropertyDescriptor(tier, name);
+          if (d && d.value instanceof Uint8Array) {
+            d.value.fill(0);
+            wiped += 1;
+          }
+        });
+      }
+      return tier;
+    });
+  }
+  log.debug("Leaving wipePkiPlain(). " + wiped + ".");
+  return wiped;
+}
+
+/**
+ * A hierarchy as the JSON its store row seals, in a Buffer the caller zeroes
+ * once it is sealed: the tiers' keys are written into it from their bytes,
+ * so no PEM string is made. The same JSON `JSON.stringify(pkiPlain(row))`
+ * would write, byte for byte.
+ *
+ * @param row - the hierarchy
+ * @returns the bytes
+ */
+function pkiJsonBytes(row) {
+  log.debug("Entering pkiJsonBytes().");
+  const marks = [];
+  const tag = 'sts-ca-key-' + Date.now().toString(36) + '-' + caKeySeq + '-';
+  const marked = mapTiers(row, function (tier) {
+    if (!tier || typeof tier !== 'object' || !heldTiers.has(tier)) {
+      return tier;
+    }
+    const copy = Object.assign({}, tier);
+    PKI_TIER_KEYS.forEach(function (name) {
+      const rec = tierKeyRecord(tier, name);
+      if (rec) {
+        copy[name] = tag + marks.length;
+        marks.push(rec);
+      } else if (tier[name] !== undefined) {
+        copy[name] = tier[name];
+      }
+    });
+    return copy;
+  });
+  const text = JSON.stringify(marked);
+  if (!marks.length) {
+    log.debug("Leaving pkiJsonBytes(). No sealed key.");
+    return Buffer.from(text, 'utf8');
+  }
+  const parts = [];
+  let from = 0;
+  const pattern = new RegExp('"' + tag + '(\\d+)"', 'g');
+  let m = pattern.exec(text);
+  while (m) {
+    parts.push(Buffer.from(text.slice(from, m.index + 1), 'utf8'));
+    parts.push(caKeyPemBytes(marks[Number(m[1])], true));
+    from = m.index + m[0].length - 1;
+    m = pattern.exec(text);
+  }
+  parts.push(Buffer.from(text.slice(from), 'utf8'));
+  let total = 0;
+  parts.forEach(function (one) {
+    total += one.length;
+  });
+  const out = Buffer.alloc(total);
+  let o = 0;
+  parts.forEach(function (one) {
+    one.copy(out, o);
+    o += one.length;
+    one.fill(0);
+  });
+  log.debug("Leaving pkiJsonBytes(). " + marks.length + " key(s).");
+  return out;
+}
+
+/**
+ * HOW each held tier's private keys are held, for `tests/ca_key_memory.js`
+ * and the residency report: never a key.
+ *
+ * @returns `[{ scope, tier, key, held, sealed, unsealed }]`, `held` one of
+ *   `KeyObject` and `bytes` (what a sealed key is unsealed into),
+ *   `reference` (an HSM's) and `text` (a PEM string as a data property);
+ *   `sealed` true for the first two, `unsealed` true while its window holds
+ *   it in the clear
+ */
+function pkiKeyHolding() {
+  log.debug("Entering pkiKeyHolding().");
+  const out = [];
+  pkiHeld.forEach(function (row, scope) {
+    const note = function (where) {
+      log.debug("Entering note().");
+      log.debug("Leaving note().");
+      return function (tier) {
+        if (!tier || typeof tier !== 'object') {
+          return tier;
+        }
+        PKI_TIER_KEYS.forEach(function (name) {
+          const d = Object.getOwnPropertyDescriptor(tier, name);
+          if (!d) {
+            return;
+          }
+          const rec = tierKeyRecord(tier, name);
+          let held = null;
+          if (rec) {
+            held = rec.form === 'object' ? 'KeyObject' : 'bytes';
+          } else if (!('value' in d)) {
+            held = 'getter';
+          } else if (typeof d.value === 'string' &&
+                     d.value.indexOf('PRIVATE KEY-----') >= 0) {
+            held = 'text';
+          } else if (typeof d.value === 'string' && d.value) {
+            held = 'reference';
+          }
+          if (held) {
+            out.push({ scope: scope, tier: where(tier), key: name,
+                       held: held, sealed: !!rec,
+                       unsealed: !!(rec && rec.cache) });
+          }
+        });
+        return tier;
+      };
+    };
+    mapTiers(row, note(function (tier) {
+      return tier.tier || (tier.useCase ? 'issuing:' + tier.useCase : '?');
+    }));
+  });
+  log.debug("Leaving pkiKeyHolding(). " + out.length + " key(s).");
+  return out;
+}
+
+/**
+ * What this process holds of the certificate authority's keys in memory
+ * now: how many are sealed, unsealed within their window, an HSM's or kept
+ * as text, and the counts since start. Never a key.
+ *
+ * @returns `{ idleS, sealed, unsealed, references, text, unseals,
+ *   evictions }`
+ */
+// The last row buffer a hierarchy's save sealed, for
+// `tests/ca_key_memory.js` to see that it was zeroed: never read here.
+let pkiRowBytesSealed = null;
+
+/**
+ * The bytes the last hierarchy save sealed, for a test asserting they were
+ * zeroed once sealed (#2361's follow-up). Never a key: by the time anybody
+ * can ask, the buffer holds zeros.
+ *
+ * @returns the Buffer, or null before the first save
+ */
+function lastSealedPkiRow() {
+  log.debug("Entering lastSealedPkiRow().");
+  log.debug("Leaving lastSealedPkiRow().");
+  return pkiRowBytesSealed;
+}
+
+function caKeyResidency() {
+  log.debug("Entering caKeyResidency().");
+  const out = { idleS: caKeyIdleMs() / 1000, sealed: 0, unsealed: 0,
+                references: 0, text: 0, unseals: caUnseals,
+                evictions: caEvictions };
+  pkiKeyHolding().forEach(function (one) {
+    if (one.sealed) {
+      out.sealed += 1;
+    }
+    if (one.unsealed) {
+      out.unsealed += 1;
+    }
+    if (one.held === 'reference') {
+      out.references += 1;
+    }
+    if (one.held === 'text') {
+      out.text += 1;
+    }
+  });
+  log.debug("Leaving caKeyResidency().");
+  return out;
+}
+
 class ObservedPkiMap extends Map {
   set(key, value) {
-    super.set(key, value);
+    super.set(key, heldPkiRow(value));
     notifyPkiObservers(key);
     return this;
   }
@@ -7069,6 +8297,25 @@ function setPkiPublisher(fn) {
   log.debug("Entering setPkiPublisher().");
   pkiPublisher = typeof fn === 'function' ? fn : null;
   log.debug("Leaving setPkiPublisher().");
+}
+
+// A hierarchy handed to the publisher (null for a removal) as the plain copy
+// with its tier keys as BYTES (#2361's follow-up), zeroed once the
+// publisher returns: a channel message is cloned when it is sent, so what
+// the publisher was handed is nobody's afterwards.
+function publishPki(id, chain) {
+  log.debug("Entering publishPki().");
+  if (!pkiPublisher) {
+    log.debug("Leaving publishPki(). No publisher.");
+    return;
+  }
+  const plain = chain ? pkiPlain(chain, { bytes: true }) : null;
+  try {
+    pkiPublisher(id, plain);
+  } finally {
+    wipePkiPlain(plain);
+  }
+  log.debug("Leaving publishPki().");
 }
 
 // ---------------------------------------------------------------------------
@@ -7200,13 +8447,18 @@ function adoptPki(realmId, chain) {
 /**
  * Lists every hierarchy this process holds, for the fork-time seed.
  *
+ * @param options - `{ plain, bytes }`: `plain` for the copies a message to
+ *   another process carries, the tier keys written out (`pkiPlain()`,
+ *   #2361); `bytes` writes them as Buffers, which the sender zeroes with
+ *   `wipePkiPlain()` once the message is sent
  * @returns `{ realm, chain }` per scope
  */
-function pkiAll() {
+function pkiAll(options) {
   log.debug("Entering pkiAll().");
+  const plain = !!(options && options.plain);
   const out = [];
   pkiHeld.forEach(function (chain, id) {
-    out.push({ realm: id, chain: chain });
+    out.push({ realm: id, chain: plain ? pkiPlain(chain, options) : chain });
   });
   log.debug("Leaving pkiAll().");
   return out;
@@ -7258,9 +8510,9 @@ function holdAndWritePki(id, chain) {
   } else {
     pkiHeld.delete(id);
   }
-  if (pkiPublisher) {
-    pkiPublisher(id, chain || null);
-  }
+  // The plain copy (#2361): a held tier's keys are not enumerable, and a
+  // message carries only what is — as bytes, zeroed once sent.
+  publishPki(id, chain);
   if (!persists()) {
     // Development mode, where a signing key is generated per start and dies
     // with the process. A hierarchy behaves the same way, which is the honest
@@ -8061,9 +9313,24 @@ function writePkiNow(rowKey, payload) {
              'CRL calls revoked. A tier this process replaced and did not ' +
              'get into the row is how that happens.');
   }
-  const text = JSON.stringify(chain);
-  const cipher = sealRow(text, 'pki-hierarchy', id);
-  if (!mergesPkiRows()) {
+  // THE ROW AS BYTES (#2361 and its follow-up): what this process holds
+  // keeps its tier keys out of `JSON.stringify()`, and the sealed row must
+  // carry them, so they are written into a Buffer from their sealed bytes
+  // and the Buffer is zeroed once it is sealed. No PEM string is made here.
+  const rowBytes = pkiJsonBytes(chain);
+  const merges = mergesPkiRows();
+  let cipher = null;
+  try {
+    cipher = sealRow(rowBytes, 'pki-hierarchy', id);
+  } finally {
+    // Zeroed once sealed, unless a merge under the row's lock may still
+    // need to read it back; that path zeroes it when the merge settles.
+    if (!merges || !cipher) {
+      rowBytes.fill(0);
+    }
+    pkiRowBytesSealed = rowBytes;
+  }
+  if (!merges) {
     log.debug("Leaving writePkiNow(). An upsert.");
     return Promise.resolve().then(function () {
       return store.saveKeys(rowKey, cipher);
@@ -8095,7 +9362,11 @@ function writePkiNow(rowKey, payload) {
       }
       const base = baseCipher ? openBlob(baseCipher, 'pki-hierarchy') : null;
       const theirs = current ? openBlob(current, 'pki-hierarchy') : {};
-      const answer = pkiMerge.merge(base, JSON.parse(text), theirs);
+      // A MERGE READS THIS PROCESS'S ROW BACK AS TEXT: the one place a
+      // write of a hierarchy makes its keys' PEM strings, and only where
+      // another process wrote the row underneath this one.
+      const answer = pkiMerge.merge(base, JSON.parse(rowBytes.toString(
+        'utf8')), theirs);
       decided = { merged: true, lost: answer.lost,
                   displaced: answer.displaced, row: answer.row,
                   orphaned: answer.orphaned || [] };
@@ -8103,6 +9374,7 @@ function writePkiNow(rowKey, payload) {
       return sealRow(JSON.stringify(answer.row), 'pki-hierarchy', id);
     });
   }).then(function (result) {
+    rowBytes.fill(0);
     const newer = pkiLocalGen.get(id) !== payload.gen;
     // THE BASE IS THE ROW THE NEXT PAYLOAD DESCENDS FROM (2026-09-23). A
     // merged row this process does NOT adopt — because it attached again
@@ -8124,9 +9396,7 @@ function writePkiNow(rowKey, payload) {
       // with the rest of this container, and reconciled with the listener
       // where this process has one, exactly as a row another node wrote is.
       pkiHeld.set(id, decided.row);
-      if (pkiPublisher) {
-        pkiPublisher(id, decided.row);
-      }
+      publishPki(id, pkiHeld.get(id));
       notifyHierarchyAdopted(id);
       // AND WHAT THE MERGE LEFT UNDER AN AUTHORITY THE ROW NO LONGER HOLDS
       // is certified again here, by the one process whose write made the row
@@ -8169,6 +9439,7 @@ function writePkiNow(rowKey, payload) {
     return { ok: true, merged: decided.merged, lost: decided.lost,
              displaced: decided.displaced };
   }, function (e) {
+    rowBytes.fill(0);
     log.error(errorCodes.tag('STS-KEYS-0042') +
               'keystore: the "' + id + '" realm\'s certificate authority ' +
               'could not be written: ' + e.message + '. It will be ' +
@@ -8671,6 +9942,22 @@ module.exports = {
   adoptPki: adoptPki,
   pkiAll: pkiAll,
   pkiFor: pkiFor,
+  // The CA tiers' keys held without PEM text (#2361), and how.
+  pkiPlain: pkiPlain,
+  pkiKeyHolding: pkiKeyHolding,
+  // ...and sealed between uses (#2361's follow-up): a key leased for one
+  // signature, the window, and what a message carried zeroed.
+  leaseTierKey: leaseTierKey,
+  tierKeyPresent: tierKeyPresent,
+  tierKeySealed: tierKeySealed,
+  carryTierKey: carryTierKey,
+  wipePkiPlain: wipePkiPlain,
+  pkiJsonBytes: pkiJsonBytes,
+  evictIdleCaKeys: evictIdleCaKeys,
+  caKeySweepEveryMs: caKeySweepEveryMs,
+  caKeyResidency: caKeyResidency,
+  lastSealedPkiRow: lastSealedPkiRow,
+  pemOnRead: pemOnRead,
   onPkiChange: onPkiChange,
   attachPki: attachPki,
   // THE STORE AS THE ARBITER BETWEEN NODES (#46). See the block above

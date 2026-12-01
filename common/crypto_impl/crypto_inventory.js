@@ -411,6 +411,10 @@ const SITES = {
   'common/crypto.js#kerberosTokenKeyIdentifier':
     ['xml-signature', { createHash: 1 }],
   'common/crypto.js#krb5Prf': ['kerberos', { createHash: 1, createHmac: 2 }],
+  // ASVS 11.7.2 (#2361's follow-up): the CA keys sealed in memory between
+  // uses, under a per-process key.
+  'common/crypto.js#memorySealKey':
+    ['data-encryption', { createSecretKey: 1, randomBytes: 1 }],
   'common/crypto.js#mlDsaAvailable':
     ['certificates', { generateKeyPairSync: 1 }],
   'common/crypto.js#montgomeryDh':
@@ -422,6 +426,8 @@ const SITES = {
   'common/crypto.js#nodePublicKeyOf':
     ['cose-and-webauthn', { createPublicKey: 3 }],
   'common/crypto.js#openContent': ['jose-encryption', { createDecipheriv: 2 }],
+  'common/crypto.js#openFromMemory':
+    ['data-encryption', { createDecipheriv: 1 }],
   'common/crypto.js#openXmlContent':
     ['xml-encryption', { createDecipheriv: 2 }],
   'common/crypto.js#PROCESS_COMPARE_KEY':
@@ -474,6 +480,8 @@ const SITES = {
   'common/crypto.js#sealContent': ['jose-encryption', { createCipheriv: 2 }],
   // ASVS 11.7.2: the keyed-digest HMAC key a label derives, held as a
   // KeyObject.
+  'common/crypto.js#sealInMemory':
+    ['data-encryption', { createCipheriv: 1, randomBytes: 1 }],
   'common/crypto.js#secretKeyObject':
     ['digests-and-keyed-identifiers', { createSecretKey: 1 }],
   'common/crypto.js#selfSignedMlDsaCertificate':
@@ -619,7 +627,7 @@ const SITES = {
   'common/crypto_impl/key_material.js#generateSecret':
     ['certificates', { 'webcrypto.getRandomValues': 1 }],
   'common/crypto_impl/key_material.js#importPrivateKey':
-    ['certificates', { 'subtle.importKey': 1 }],
+    ['certificates', { 'subtle.importKey': 2 }],
   'common/crypto_impl/key_material.js#importPublicKey':
     ['certificates', { 'subtle.importKey': 1 }],
   'common/crypto_impl/key_material.js#privToJwk':

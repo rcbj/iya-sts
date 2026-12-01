@@ -284,8 +284,8 @@
     "text": "Pananatili ng mga key"
   },
   "sched.jobs.keys.memory-residency.describe": {
-    "en": "cd41d96d3e825e90",
-    "text": "Inaalis sa memorya ng prosesong ito ang bawat data encryption key na hindi nagamit nang keys.dataKeyIdleS (ina-unwrap muli ang bawat isa sa susunod na gamit nito), at nagbababala nang isang beses kapag 80 % na ang gamit ng secure heap ng OpenSSL (ASVS 5.0.0 11.7.2)."
+    "en": "6727b261f95f5eb1",
+    "text": "Inaalis sa memorya ng prosesong ito ang bawat data encryption key na hindi nagamit nang keys.dataKeyIdleS (ina-unwrap muli ang bawat isa sa susunod na gamit nito), muling sine-seal ang bawat na-unseal na susi ng awtoridad ng sertipiko na hindi nagamit nang keys.caKeyIdleS, at nagbababala nang isang beses kapag 80 % na ang gamit ng secure heap ng OpenSSL (ASVS 5.0.0 11.7.2)."
   },
   "sched.jobs.krb5.krbtgt-rotate.title": {
     "en": "fa4e83114be4d14c",
@@ -534,6 +534,14 @@
   "sched.jobs.pki.replaced-key-listing.describe": {
     "en": "9f554107fb7b0ba2",
     "text": "Inilalagay sa CRL ng kanilang awtoridad ang mga signing key pair na pinalitan ng rotation na nabigo ang paglista noon, para malaman ng relying party na nagbabasa ng CRL o nagtatanong sa OCSP responder na binawi na ang mga ito nang hindi na kumikilos muli ang tao."
+  },
+  "sched.jobs.pki.tls-owed-revocations.title": {
+    "en": "f3cdad94d1310f3d",
+    "text": "Mga nakabinbing pagbawi ng TLS certificate"
+  },
+  "sched.jobs.pki.tls-owed-revocations.describe": {
+    "en": "28d0d593bb87e70f",
+    "text": "Binabawi ang mga TLS client at message-signing certificate na pinalitan ng rotation, o ginawa ng isang issuance at hindi nito naitago, na hindi nabawi noon, at inaayos ang issuance na huminto ang proseso, para walang manatiling valid nang hindi kumikilos muli ang may-hawak."
   },
   "sched.jobs.post-login.activity-mail.title": {
     "en": "ae44cc986739ab6b",

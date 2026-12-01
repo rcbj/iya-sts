@@ -4313,6 +4313,13 @@ const CODES = [
       'limit to at least the arena\'s size, or lower keys.secureHeapBytes ' +
       '(ASVS 5.0.0 11.7.2).',
     spec: 'a warning log line at start' },
+  { code: 'STS-KEYS-0253',
+    summary: 'A certificate authority key held sealed in this process\'s ' +
+      'memory did not open when a certificate, CRL or OCSP answer needed it ' +
+      '(ASVS 5.0.0 11.7.2). Nothing was signed with it; the request that ' +
+      'needed it fails as a signing failure.',
+    spec: 'an error log line; the signing fails as it would for any ' +
+      'unusable key' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +
@@ -6019,6 +6026,19 @@ const CODES = [
       'lifetime blocked the holder for a write that did not happen. The ' +
       'next issuance counts what the store holds.',
     spec: 'recorded only: a warning log line' },
+  { code: 'STS-PKI-0324',
+    summary: 'A TLS client or message-signing certificate was not issued ' +
+      'because the realm\'s count of what each holder holds is being filled ' +
+      'from its certificate register for the first time, and that register ' +
+      'is too large to read during a request (#2373\'s follow-up). The ' +
+      'count is filled in the background; the next attempt is issued.',
+    spec: 'HTTP 503' },
+  { code: 'STS-PKI-0325',
+    summary: 'A revocation this service owes could not be made: a ' +
+      'certificate a rotation replaced, or one an issuance made and could ' +
+      'not keep (#2373\'s follow-up). It stays owed, and the ' +
+      'pki.tls-owed-revocations job makes it.',
+    spec: 'recorded only: an error log line' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },
@@ -12909,6 +12929,21 @@ const CODES = [
       'follow-up): narrowed, nothing would be left, and an empty scope ' +
       'would read as everything asked for.',
     spec: 'invalid_scope (RFC 6749 section 5.2), HTTP 400' },
+  { code: 'STS-OAUTH-1028',
+    summary: 'A live token could not be decided again against the policy ' +
+      'as it stands after a policy or a person attribute changed ' +
+      '(oauth2.revokeOnAuthorizationChange, ASVS 5.0.0 ' +
+      '8.3.2, #2321): the re-decision threw. The token stands and is ' +
+      'answered as before; the change that asked stands, and its audit row ' +
+      'carries this code.',
+    spec: 'none (recorded only)' },
+  { code: 'STS-OAUTH-1029',
+    summary: 'A page of the token register could not be read while the ' +
+      'oauth2.authorization-revocation job decided a realm\'s live tokens ' +
+      'again after a realm-wide policy changed (#2321). The change waits ' +
+      'for the next run; until then the tokens it would reach are decided ' +
+      'again only when presented.',
+    spec: 'none (recorded only)' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +

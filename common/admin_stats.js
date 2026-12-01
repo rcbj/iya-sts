@@ -545,6 +545,24 @@ const tokens = realms.map({
           out.push(carriedKey('scope', client, one));
         });
     }
+    // WHAT A POLICY WRITE GOVERNS (ASVS 5.0.0 8.3.2, #2321's policy half):
+    // a role's eligibility policy finds the tokens carrying the role, an
+    // application's fine-grained policy the tokens carrying a detail of a
+    // type it declares — `r:<role>`, `ad:<type>`, at most CARRIED_MAX of
+    // each. Neither changes on a record once written.
+    (Array.isArray(record && record.roles) ? record.roles : [])
+      .slice(0, CARRIED_MAX).forEach(function (role) {
+        out.push(governedKey('role', role));
+      });
+    // Filed by the TYPES the token carries, which are kept whether or not
+    // the details themselves were (`detailTypes`), so an FGA policy write
+    // still finds a token whose details were too large to keep.
+    detailTypesOf(record).forEach(function (type) {
+      const key = governedKey('type', type);
+      if (out.indexOf(key) < 0) {
+        out.push(key);
+      }
+    });
     return out;
   },
   // NEWEST FIRST BY WHEN IT WAS ISSUED (2026-10-22, #820): Monitoring →
@@ -658,6 +676,86 @@ function carriedKey(kind, client, value) {
     : 'cs:' + String(client) + ' ' + text;
 }
 
+// THE ONE SPELLING OF THE TWO KEYS A POLICY WRITE LOOKS TOKENS UP BY (ASVS
+// 5.0.0 8.3.2, #2321's policy half): `r:<role>`, every token carrying a role
+// whatever its client — what a role's eligibility policy governs — and
+// `ad:<type>`, every token carrying an RFC 9396 detail of a type — what the
+// fine-grained policy of the application declaring the type governs. A role
+// lower-cased as in `carriedKey()`; a type as written (RFC 9396 section 2
+// compares it exactly). Per index key of every token record: no
+// Entering/Leaving pair.
+function governedKey(kind, value) {
+  const text = String(value == null ? '' : value).trim();
+  return kind === 'role' ? 'r:' + text.toLowerCase() : 'ad:' + text;
+}
+
+// The largest `authorization_details` a record keeps for the re-decision,
+// as JSON: 2 KiB, so the register's 20 000 records hold at most about 40 MB
+// of details (8 KiB was about 160 MB; the merger's review of #2387). A token
+// carrying more keeps only its TYPES (`detailTypes`), the DIGEST of the
+// details (`detailsDigest`) and the mark `detailsUnknown`.
+// `token_redecision.ts` does NOT decide such a token in a walk or on an FGA
+// write (#2393: blind, it revoked a legitimately large grant on every
+// policy edit, and a revoked refresh token cannot recover): its next
+// REFRESH decides it, where the refresh token carries the whole details and
+// `tokenSet()` asks the current FGA policy of each.
+const DETAILS_MAX_BYTES = 2048;
+
+// The SHA-256 of a token's `authorization_details` as it was signed,
+// base64url: which grant a record is, whether or not the details were kept,
+// so two records of different large grants are never one question
+// (`token_redecision.ts`'s memo). Per token issued: no Entering/Leaving.
+function detailsDigestOf(value) {
+  if (!Array.isArray(value) || !value.length) {
+    return '';
+  }
+  try {
+    return stsCrypto.digest('sha256', JSON.stringify(value), 'base64url');
+  } catch (e) {
+    // A value that will not serialise has no digest; the record says the
+    // details are unknown, and nothing reads a digest to grant anything.
+    return '';
+  }
+}
+
+// The `type` of each RFC 9396 detail a token carries, at most CARRIED_MAX,
+// each a string of at most 512 characters, kept whether or not the details
+// are. Per token issued and per index key: no Entering/Leaving pair.
+function detailTypesOf(record) {
+  if (record && Array.isArray(record.detailTypes)) {
+    return record.detailTypes;
+  }
+  const details = record && (Array.isArray(record.authorizationDetails)
+    ? record.authorizationDetails : record.authorization_details);
+  const out = [];
+  (Array.isArray(details) ? details : []).forEach(function (detail) {
+    const type = detail && detail.type;
+    if (typeof type === 'string' && type && type.length <= 512 &&
+        out.indexOf(type) < 0 && out.length < CARRIED_MAX) {
+      out.push(type);
+    }
+  });
+  return out;
+}
+
+// What a record keeps of a token's `authorization_details`: the array where
+// it is small enough to keep, else null. Per token issued: no
+// Entering/Leaving pair.
+function detailsKept(value) {
+  if (!Array.isArray(value) || !value.length) {
+    return null;
+  }
+  let text = '';
+  try {
+    text = JSON.stringify(value);
+  } catch (e) {
+    // A value that will not serialise cannot be kept, and is said so by
+    // `detailsUnknown` on the record; no logger line on this hot path.
+    text = '';
+  }
+  return text && text.length <= DETAILS_MAX_BYTES ? JSON.parse(text) : null;
+}
+
 // A claim's values as a bounded list of strings, for `recordJwt()`: an
 // array, a space-separated string, or nothing. Called for every token this
 // service issues, so no Entering/Leaving pair.
@@ -693,6 +791,119 @@ function claimsInstantOf(payload) {
   const iat = Number(payload.iat);
   const now = Date.now();
   return iat > 0 ? Math.min(iat * 1000, now) : now;
+}
+
+// A TOKEN RECORD AS A VIEW MAY SHOW IT: AN ALLOW-LIST, READ FROM THE MODEL
+// (#2372's follow-up, #2392; ASVS 5.0.0 8.3.2, #2321). The register keeps
+// members no page and no API answer draws: what a change is matched against
+// (`roles`, `groups`, their overflow flags, `claimsAt`) and what a policy is
+// decided again on (`authorizationDetails`, `detailsUnknown`, `acr`, `amr`).
+// The Management API's models of a token row hold no member for them, and
+// every answer is held to its model, so one copied into an answer made every
+// person's page and the issued list a 500 (STS-API-0139). A deny-list of
+// those members was the first fix; it would have leaked the next member the
+// register gained the same way, so the copy a view is handed is built from
+// what the MODEL says a row has, and nothing else:
+//
+//   * `issued` — `IssuedRecord`'s properties and pattern properties
+//     (`GET /admin-api/tokens`' `issued`, and a set's `members`);
+//   * `holding` — the item of `UserDetail`'s `tokensWithNoSession`, found by
+//     that path through its `$ref` (`/admin-api/users`' session tokens, and
+//     the sign-out inventory, which reads them through `IssuedToken`), so a
+//     renamed component is followed rather than guessed.
+//
+// Read once per process from `models/generated/openapi.management.json`
+// (`model_tables`, required lazily: a leaf, and only a view asks). Where that
+// file cannot be read (a process that is not a compiled tree) the FALLBACK
+// lists answer, and `tests/token_record_views.js` holds them equal to the
+// model's, so neither drifts from the other unnoticed.
+const TOKEN_VIEW_FALLBACK = {
+  issued: ['family', 'kind', 'state', 'jti', 'sub', 'username', 'typ',
+    'issuedAt', 'expiresAtMs', 'revocable', 'revoked', 'revokedAt',
+    'revokedVia', 'sessionId', 'setId', 'jkt', 'grant', 'client_id', 'scope',
+    'identifier', 'length', 'key', 'iat', 'nbf', 'exp', 'iss', 'audience',
+    'x5t', 'x5tSpki', 'sessionAuthenticated', 'grantId', 'grantRefresh',
+    'originGrant', 'order', 'revocationReach', 'expiresAt', 'subject', 'id',
+    'signed', 'realm', 'service', 'etype', 'claimSet', 'pacClaims', 'entryId',
+    'serial', 'hint', 'person', 'configId'],
+  holding: ['state', 'key', 'jti', 'kind', 'typ', 'revocable', 'sub', 'iss',
+    'username', 'client_id', 'audience', 'scope', 'jkt', 'x5t', 'x5tSpki',
+    'iat', 'nbf', 'exp', 'sessionId', 'sessionAuthenticated', 'setId',
+    'grant', 'grantId', 'grantRefresh', 'originGrant', 'issuedAt', 'revoked',
+    'revokedAt', 'revokedVia', 'length']
+};
+
+// The members each view may carry, once read: { issued, holding, source }.
+let tokenViewMembers = null;
+
+// A schema's member names: its properties and its pattern properties of the
+// form `^name$`, through one `$ref` into `components.schemas`.
+function schemaMemberNames(doc, schema) {
+  log.debug("Entering schemaMemberNames().");
+  let held = schema || {};
+  if (held.$ref) {
+    const name = String(held.$ref).split('/').pop();
+    held = ((doc.components || {}).schemas || {})[name] || {};
+  }
+  const out = Object.keys(held.properties || {});
+  Object.keys(held.patternProperties || {}).forEach(function (pattern) {
+    const one = /^\^([A-Za-z0-9_$]+)\$$/.exec(pattern);
+    if (one && out.indexOf(one[1]) < 0) {
+      out.push(one[1]);
+    }
+  });
+  log.debug("Leaving schemaMemberNames(). " + out.length);
+  return out;
+}
+
+/**
+ * The members a view of a token record may carry, read from the Management
+ * API's model once per process (the fallback lists where it cannot be read).
+ *
+ * @returns `{ issued, holding, source }`, `source` `model` or `fallback`
+ */
+function tokenViewAllowed() {
+  log.debug("Entering tokenViewAllowed().");
+  if (tokenViewMembers) {
+    log.debug("Leaving tokenViewAllowed(). Held.");
+    return tokenViewMembers;
+  }
+  let read = null;
+  try {
+    const doc = require('./model_tables').file('openapi.management.json');
+    const schemas = (doc.components || {}).schemas || {};
+    const user = schemas.UserDetail || {};
+    const holding = schemaMemberNames(doc, ((user.properties || {})
+      .tokensWithNoSession || {}).items);
+    const issued = schemaMemberNames(doc, schemas.IssuedRecord);
+    if (holding.length && issued.length) {
+      read = { issued: issued, holding: holding, source: 'model' };
+    }
+  } catch (e) {
+    log.debug("Caught in tokenViewAllowed(): " + ((e && e.message) || e));
+    // Not a compiled tree (a unit test loading this module alone): the
+    // fallback lists answer, held to the model by their own test.
+    read = null;
+  }
+  tokenViewMembers = read || { issued: TOKEN_VIEW_FALLBACK.issued.slice(),
+                               holding: TOKEN_VIEW_FALLBACK.holding.slice(),
+                               source: 'fallback' };
+  log.debug("Leaving tokenViewAllowed(). " + tokenViewMembers.source);
+  return tokenViewMembers;
+}
+
+// A token record as a view may show it: a copy holding only the members the
+// view's model names. Per row of a list, so no Entering/Leaving pair.
+function viewOfTokenRecord(record, view) {
+  const allowed = tokenViewAllowed()[view === 'holding' ? 'holding'
+                                                        : 'issued'];
+  const out = {};
+  allowed.forEach(function (name) {
+    if (record && Object.prototype.hasOwnProperty.call(record, name)) {
+      out[name] = record[name];
+    }
+  });
+  return out;
 }
 
 function recordJwt(payload, signed, context) {
@@ -860,6 +1071,21 @@ function recordJwt(payload, signed, context) {
     // a revocation should err on. `issuedAt` below is when it was RECORDED,
     // after signing, and is not what a change is compared with.
     claimsAt: claimsInstantOf(payload),
+    // WHAT A POLICY IS ASKED ABOUT AGAIN (ASVS 5.0.0 8.3.2, #2321's policy
+    // half): the RFC 9396 details the token carries, which an application's
+    // fine-grained policy decides, and the authentication its claims state,
+    // which a dynamic role's eligibility policy reads. `token_redecision.ts`
+    // re-decides the token on them when a policy or a person's attribute
+    // changes. Details too large to keep are said to be unknown, and are
+    // re-decided on nothing.
+    authorizationDetails: detailsKept(payload.authorization_details),
+    detailTypes: detailTypesOf(payload),
+    detailsDigest: detailsDigestOf(payload.authorization_details),
+    detailsUnknown: Array.isArray(payload.authorization_details) &&
+      payload.authorization_details.length > 0 &&
+      !detailsKept(payload.authorization_details),
+    acr: typeof payload.acr === 'string' ? payload.acr.slice(0, 512) : '',
+    amr: claimNames(payload.amr),
     issuedAt: Date.now(),
     revoked: false,
     revokedAt: 0,
@@ -7155,7 +7381,7 @@ function issuedList(onlyTokens, withArtifacts) {
   const artifactRows = withArtifacts !== undefined ? withArtifacts
     : (onlyTokens ? [] : allArtifacts());
   (onlyTokens || tokens).forEach(function (record) {
-    out.push(Object.assign({}, record, {
+    out.push(Object.assign(viewOfTokenRecord(record, 'issued'), {
       family: 'token',
       state: tokenStateOf(record, nowMs),
       expiresAtMs: record.exp ? record.exp * 1000 : 0,
@@ -8126,7 +8352,7 @@ function fileHoldings(out) {
     const held = out.get(holderKeyOf(record.username, record.sub));
     if (!held) return;
     held.tokens.push(Object.assign({ state: tokenStateOf(record, nowMs) },
-                                   record));
+                                   viewOfTokenRecord(record, 'holding')));
   };
   // ON DEMAND (#820 part 3), each person's records through the index: what
   // a sign-out ends and the person's page lists has to be everything.
@@ -8456,6 +8682,57 @@ function revokeFiledUnder(indexKeys, predicate, via, how) {
   });
   log.debug("Leaving revokeFiledUnder(). Revoked " + count + " token(s).");
   return count;
+}
+
+// ---------------------------------------------------------------------------
+// ONE RECORD, AND ONE PAGE OF THE REGISTER (ASVS 5.0.0 8.3.2, #2321's policy
+// half). `oauth-oidc/token_redecision.ts` reads a token's record by its jti
+// at a door (introspection, UserInfo, the API gates) to decide it again
+// against the policy as it stands — one keyed read — and a realm-wide
+// policy write re-decides the whole register through the
+// `oauth2.authorization-revocation` job a PAGE at a time, with a cursor the
+// job keeps: never one walk.
+// ---------------------------------------------------------------------------
+/**
+ * Returns a token's record in the ambient realm, or null.
+ *
+ * @param jti - the token's jti
+ * @returns the record, or null
+ */
+function tokenRecordOf(jti) {
+  log.debug("Entering tokenRecordOf().");
+  const record = jti ? tokens.get(String(jti)) : null;
+  log.debug("Leaving tokenRecordOf(). " + (record ? 'Held.' : 'None.'));
+  return record || null;
+}
+
+/**
+ * Reads one page of the ambient realm's token register after a cursor.
+ *
+ * @param after - the cursor a previous page answered, or '' for the first
+ * @returns `{ rows: [{ key, value }], next }`, `next` '' after the last
+ */
+function tokensPage(after) {
+  log.debug("Entering tokensPage().");
+  const page = tokens.pageFrom(String(after || ''));
+  log.debug("Leaving tokensPage(). " + page.rows.length + " row(s).");
+  return page;
+}
+
+/**
+ * Whether a token record is still one a verifier would accept by its dates:
+ * valid, with no expiry, or not yet valid.
+ *
+ * @param record - the record
+ * @returns true when it is live
+ */
+function tokenLive(record) {
+  log.debug("Entering tokenLive().");
+  const state = tokenStateOf(record, Date.now());
+  const live = state === 'valid' || state === 'no expiry stated' ||
+    state === 'not yet valid';
+  log.debug("Leaving tokenLive(). " + live);
+  return live;
 }
 
 /**
@@ -8950,6 +9227,13 @@ module.exports = {
   revokeHeldBy: revokeHeldBy,
   revokeFiledUnder: revokeFiledUnder,
   carriedKey: carriedKey,
+  governedKey: governedKey,
+  tokenRecordOf: tokenRecordOf,
+  viewOfTokenRecord: viewOfTokenRecord,
+  tokenViewAllowed: tokenViewAllowed,
+  TOKEN_VIEW_FALLBACK: TOKEN_VIEW_FALLBACK,
+  tokensPage: tokensPage,
+  tokenLive: tokenLive,
   revocationReclaims: revocationReclaims,
   revokeArtifact: revokeArtifact,
   restoreArtifact: restoreArtifact,

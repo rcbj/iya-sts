@@ -484,6 +484,9 @@ const CELL_MINTED = [
   // Who still has a replaced key pair waiting to be put on a CRL (#2373's
   // review): somebody's, beside their entry in this cell.
   'person_assertions.listPending',
+  // The TLS certificate revocations owed (#2373's follow-up): somebody's,
+  // beside their certificates' index in this cell.
+  'tls_client_certificates.owed',
   // When a person's oldest identity-verification evidence was verified,
   // and when they last signed in or were disabled (ASVS 5.0.0 14.2.7):
   // somebody's, beside their entry in this cell.

@@ -284,8 +284,8 @@
     "text": "Nycklar i minnet"
   },
   "sched.jobs.keys.memory-residency.describe": {
-    "en": "cd41d96d3e825e90",
-    "text": "Släpper ur processens minne varje datakrypteringsnyckel som varit oanvänd i keys.dataKeyIdleS (var och en packas upp igen vid nästa användning) och varnar en gång när OpenSSL:s säkra heap är 80 % använd (ASVS 5.0.0 11.7.2)."
+    "en": "6727b261f95f5eb1",
+    "text": "Släpper ur processens minne varje datakrypteringsnyckel som varit oanvänd i keys.dataKeyIdleS (var och en packas upp igen vid nästa användning), förseglar igen varje upplåst nyckel för certifikatutfärdaren som varit oanvänd i keys.caKeyIdleS och varnar en gång när OpenSSL:s säkra heap är 80 % använd (ASVS 5.0.0 11.7.2)."
   },
   "sched.jobs.krb5.krbtgt-rotate.title": {
     "en": "fa4e83114be4d14c",
@@ -534,6 +534,14 @@
   "sched.jobs.pki.replaced-key-listing.describe": {
     "en": "9f554107fb7b0ba2",
     "text": "Lägger på sin utfärdares CRL de signeringsnyckelpar som en rotation ersatte och vars listning misslyckades då, så att en förlitande part som läser CRL:en eller frågar OCSP-svararen får veta att de är återkallade utan att personen agerar igen."
+  },
+  "sched.jobs.pki.tls-owed-revocations.title": {
+    "en": "f3cdad94d1310f3d",
+    "text": "Utestående återkallelser av TLS-certifikat"
+  },
+  "sched.jobs.pki.tls-owed-revocations.describe": {
+    "en": "28d0d593bb87e70f",
+    "text": "Återkallar de TLS-klient- och meddelandesigneringscertifikat som en rotation ersatte, eller som en utfärdande skapade och inte kunde behålla, vars återkallelse inte skedde då, och reder ut en utfärdande vars process stannade, så att inget förblir giltigt utan att innehavaren agerar igen."
   },
   "sched.jobs.post-login.activity-mail.title": {
     "en": "ae44cc986739ab6b",

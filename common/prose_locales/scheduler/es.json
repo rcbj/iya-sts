@@ -284,8 +284,8 @@
     "text": "Residencia de claves"
   },
   "sched.jobs.keys.memory-residency.describe": {
-    "en": "cd41d96d3e825e90",
-    "text": "Descarta de la memoria de este proceso cada clave de cifrado de datos sin usar durante keys.dataKeyIdleS (cada una se desenvuelve de nuevo en su siguiente uso) y avisa una vez cuando el montón seguro de OpenSSL está al 80 % (ASVS 5.0.0 11.7.2)."
+    "en": "6727b261f95f5eb1",
+    "text": "Descarta de la memoria de este proceso cada clave de cifrado de datos sin usar durante keys.dataKeyIdleS (cada una se desenvuelve de nuevo en su siguiente uso), vuelve a sellar cada clave de la autoridad de certificación desellada y sin usar durante keys.caKeyIdleS y avisa una vez cuando el montón seguro de OpenSSL está al 80 % (ASVS 5.0.0 11.7.2)."
   },
   "sched.jobs.krb5.krbtgt-rotate.title": {
     "en": "fa4e83114be4d14c",
@@ -534,6 +534,14 @@
   "sched.jobs.pki.replaced-key-listing.describe": {
     "en": "9f554107fb7b0ba2",
     "text": "Incluye en la CRL de su autoridad los pares de claves de firma que una rotación reemplazó y cuya inclusión falló en su momento, para que una parte que confía y lee la CRL o consulta al respondedor OCSP sepa que están revocados sin que la persona vuelva a actuar."
+  },
+  "sched.jobs.pki.tls-owed-revocations.title": {
+    "en": "f3cdad94d1310f3d",
+    "text": "Revocaciones pendientes de certificados TLS"
+  },
+  "sched.jobs.pki.tls-owed-revocations.describe": {
+    "en": "28d0d593bb87e70f",
+    "text": "Revoca los certificados de cliente TLS y de firma de mensajes que una rotación reemplazó, o que una emisión creó y no pudo conservar, cuya revocación no se produjo en su momento, y resuelve una emisión cuyo proceso se detuvo, para que ninguno siga siendo válido sin que el titular vuelva a actuar."
   },
   "sched.jobs.post-login.activity-mail.title": {
     "en": "ae44cc986739ab6b",

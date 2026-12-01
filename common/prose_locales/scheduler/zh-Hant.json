@@ -284,8 +284,8 @@
     "text": "金鑰駐留"
   },
   "sched.jobs.keys.memory-residency.describe": {
-    "en": "cd41d96d3e825e90",
-    "text": "從此行程的記憶體中捨棄每個閒置 keys.dataKeyIdleS 的資料加密金鑰（每個都會在下次使用時重新解包），並在 OpenSSL 安全堆積使用率達到 80 % 時警告一次（ASVS 5.0.0 11.7.2）。"
+    "en": "6727b261f95f5eb1",
+    "text": "從此行程的記憶體中捨棄每個閒置 keys.dataKeyIdleS 的資料加密金鑰（每個都會在下次使用時重新解包），重新密封每個已解封且閒置 keys.caKeyIdleS 的憑證授權單位金鑰，並在 OpenSSL 安全堆積使用率達到 80 % 時警告一次（ASVS 5.0.0 11.7.2）。"
   },
   "sched.jobs.krb5.krbtgt-rotate.title": {
     "en": "fa4e83114be4d14c",
@@ -534,6 +534,14 @@
   "sched.jobs.pki.replaced-key-listing.describe": {
     "en": "9f554107fb7b0ba2",
     "text": "將輪替所替換、當時列入失敗的簽章金鑰組列入其簽發機構的 CRL，使讀取 CRL 或詢問 OCSP 回應器的信賴方無需此人再次操作即可得知它們已被撤銷。"
+  },
+  "sched.jobs.pki.tls-owed-revocations.title": {
+    "en": "f3cdad94d1310f3d",
+    "text": "待完成的 TLS 憑證撤銷"
+  },
+  "sched.jobs.pki.tls-owed-revocations.describe": {
+    "en": "28d0d593bb87e70f",
+    "text": "撤銷輪替所替換的、或某次簽發產生卻未能保留的、當時未能撤銷的 TLS 用戶端憑證與訊息簽章憑證，並處理處理程序中途停止的簽發，使任何憑證都不會在持有者未再次操作的情況下保持有效。"
   },
   "sched.jobs.post-login.activity-mail.title": {
     "en": "ae44cc986739ab6b",

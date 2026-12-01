@@ -85,6 +85,9 @@ interface FgaQuestion {
   clientId?: string;
   subject?: { id?: string; kind?: string };
   grantType?: string;
+  // Asked again of a token already issued (ASVS 5.0.0 8.3.2): not audited
+  // per token; the change that asked is audited once, with its count.
+  dryRun?: boolean;
 }
 
 // The answer the gate expects.
@@ -355,7 +358,9 @@ class FgaPep {
                  why: 'The fine-grained authorization decision could not be ' +
                       'made: ' + ((e && e.message) || e) };
     }
-    this.recordDecision(asked, answer, definitionDigest);
+    if (asked.dryRun !== true) {
+      this.recordDecision(asked, answer, definitionDigest);
+    }
     log.debug("Leaving FgaPep.decide(). " + answer.outcome +
               (answer.code ? ' ' + answer.code : ''));
     return answer;

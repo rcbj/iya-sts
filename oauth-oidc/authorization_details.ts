@@ -1224,7 +1224,8 @@ class AuthorizationDetails {
    *
    * @param details - the validated details (null or empty asks nothing)
    * @param facts - `stage` (one of `xacml_request.js`'s FGA_STAGES),
-   *   `clientId`, `subject` ({ id, kind }), `grantType`
+   *   `clientId`, `subject` ({ id, kind }), `grantType`, and `dryRun` for
+   *   a token decided again (no audit row per detail)
    * @returns null when nothing is refused, or `{ outcome, description,
    *   type, application }` marked with its STS-FGA code
    */
@@ -1256,7 +1257,8 @@ class AuthorizationDetails {
         realm: String(realms.currentId() || ''),
         clientId: String(asked.clientId || ''),
         subject: asked.subject || {},
-        grantType: String(asked.grantType || '')
+        grantType: String(asked.grantType || ''),
+        dryRun: asked.dryRun === true
       }) || { outcome: 'failure', code: 'STS-FGA-0015', why: '' };
       if (answer.outcome === 'permit') {
         continue;

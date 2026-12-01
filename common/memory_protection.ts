@@ -461,16 +461,22 @@ class MemoryProtection {
 
   /**
    * One run of `keys.memory-residency`: drops the data keys unused for
-   * `keys.dataKeyIdleS` and looks at the secure heap.
+   * `keys.dataKeyIdleS`, seals again the certificate authority keys
+   * unsealed and unused for `keys.caKeyIdleS` (#2361's follow-up), and
+   * looks at the secure heap.
    *
-   * @returns `{ dropped, nearlyFull }`
+   * @returns `{ dropped, caKeys, nearlyFull }`
    */
-  static runJob(): { dropped: number; nearlyFull: boolean } {
+  static runJob(): { dropped: number; caKeys: number;
+                     nearlyFull: boolean } {
     log.debug("Entering MemoryProtection.runJob().");
-    const dropped = require('./keystore').evictIdleDeks();
+    const keystore = require('./keystore');
+    const dropped = keystore.evictIdleDeks();
+    const caKeys = keystore.evictIdleCaKeys();
     const nearlyFull = MemoryProtection.watch();
-    log.debug("Leaving MemoryProtection.runJob(). " + dropped + " dropped.");
-    return { dropped: dropped, nearlyFull: nearlyFull };
+    log.debug("Leaving MemoryProtection.runJob(). " + dropped +
+              " dropped, " + caKeys + " CA key(s) sealed again.");
+    return { dropped: dropped, caKeys: caKeys, nearlyFull: nearlyFull };
   }
 
   /**
@@ -492,12 +498,17 @@ class MemoryProtection {
       title: 'Key residency',
       describe: 'Drops from this process\'s memory every data encryption ' +
                 'key unused for keys.dataKeyIdleS (each is unwrapped again ' +
-                'at its next use), and warns once OpenSSL\'s secure heap is ' +
-                '80 % used (ASVS 5.0.0 11.7.2).',
+                'at its next use), seals again every certificate ' +
+                'authority key unsealed and unused for keys.caKeyIdleS, and ' +
+                'warns once OpenSSL\'s secure heap is 80 % used (ASVS ' +
+                '5.0.0 11.7.2).',
       owner: 'common/memory_protection.ts',
       kind: 'per-process',
+      // The sooner of the two sweeps' cadences.
       everyMs: function (): number {
-        return require('./keystore').dataKeySweepEveryMs();
+        const keystore = require('./keystore');
+        return Math.min(keystore.dataKeySweepEveryMs(),
+                        keystore.caKeySweepEveryMs());
       },
       run: function (): any {
         return MemoryProtection.runJob();

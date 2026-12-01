@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6256** of them, in **59** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6261** of them, in **59** subsystems.
 
 ## Where a code appears
 
@@ -57,14 +57,14 @@ is an ordinary outcome.
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 36
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 90
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
-* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 219
-* [Certificate authority (`STS-PKI`)](#sts-pki) — 310
+* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 220
+* [Certificate authority (`STS-PKI`)](#sts-pki) — 312
 * [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 58
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 74
 * [EST (RFC 7030) (`STS-EST`)](#sts-est) — 30
 * [SCEP (RFC 8894) (`STS-SCEP`)](#sts-scep) — 48
 * [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 465
-* [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 775
+* [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 777
 * [SAML 2.0 and SAML 1.1 (`STS-SAML`)](#sts-saml) — 121
 * [WS-Trust (`STS-WSTRUST`)](#sts-wstrust) — 87
 * [WS-Federation (`STS-WSFED`)](#sts-wsfed) — 32
@@ -894,6 +894,7 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0250` | OpenSSL's secure heap is at least 80 % used. When it is full a private key does not parse and the signature or decryption that needed it fails; raise keys.secureHeapBytes and restart (ASVS 5.0.0 11.7.2). Said once until the use falls below 80 %. | a warning log line from the keys.memory-residency job |
 | `STS-KEYS-0251` | Core dumps are not off for the service process (RLIMIT_CORE is not 0): the front process could not restart itself through /bin/sh with `ulimit -c 0`, and the container was not started with ulimits core 0. A crash would write the process's memory, keys included, to disk (ASVS 5.0.0 11.7.2). | a warning log line at start |
 | `STS-KEYS-0252` | OpenSSL's secure heap is on but NOT locked in memory: mlock(2) was refused, because RLIMIT_MEMLOCK is below keys.secureHeapBytes (Docker's default is 8 MiB). The arena still keeps private keys apart, guard-paged, out of a core dump and zeroed when freed, but its pages may be swapped. Raise the locked-memory limit to at least the arena's size, or lower keys.secureHeapBytes (ASVS 5.0.0 11.7.2). | a warning log line at start |
+| `STS-KEYS-0253` | A certificate authority key held sealed in this process's memory did not open when a certificate, CRL or OCSP answer needed it (ASVS 5.0.0 11.7.2). Nothing was signed with it; the request that needed it fails as a signing failure. | an error log line; the signing fails as it would for any unusable key |
 
 ## STS-PKI
 
@@ -1213,6 +1214,8 @@ Raised from: common/pki.js, common/pki_authoring.ts, common/pki_revocation.js, c
 | `STS-PKI-0321` | An RFC 7523 or RFC 7522 key pair replaced in the act that issued its successor is revoked on the person's entry, and putting its certificate on its authority's CRL failed (#2373). Every door here refuses it already; it is listed by the pki.replaced-key-listing job within minutes, at the next issuance or revocation for that person, or by revoking it on /admin/pki. | recorded only: an error log line; the issuance succeeded |
 | `STS-PKI-0322` | A certificate was issued to a holder and never written onto their entry or count — the write refused, the issuance stopped by a crash — so it was revoked rather than left valid with nobody holding it (#2373). A crash's certificates are revoked by the holder's next issuance. | recorded only: a warning log line |
 | `STS-PKI-0323` | The writes of an issuance did not commit, and the holder's issuance lock was given back anyway (#2373): holding it for its lifetime blocked the holder for a write that did not happen. The next issuance counts what the store holds. | recorded only: a warning log line |
+| `STS-PKI-0324` | A TLS client or message-signing certificate was not issued because the realm's count of what each holder holds is being filled from its certificate register for the first time, and that register is too large to read during a request (#2373's follow-up). The count is filled in the background; the next attempt is issued. | HTTP 503 |
+| `STS-PKI-0325` | A revocation this service owes could not be made: a certificate a rotation replaced, or one an issuance made and could not keep (#2373's follow-up). It stays owed, and the pki.tls-owed-revocations job makes it. | recorded only: an error log line |
 
 ## STS-ENROLL
 
@@ -2717,6 +2720,8 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-1025` | The subjects left after the first slice of a large authorization change could not be written down for the oauth2.authorization-revocation job (#2321): their tokens are not revoked and are accepted until they expire. The change stands; the audit row of the change carries this code. | none (recorded only) |
 | `STS-OAUTH-1026` | A chunk of subjects a pending authorization change names was missing from oauth2.authorizationRevocationChunks when the oauth2.authorization-revocation job reached it (#2321): those subjects keep their tokens until they expire. The job goes on with the next chunk, and the change's audit row carries this code. | none (recorded only) |
 | `STS-OAUTH-1027` | A refresh was refused because every scope its grant carried is a delegated permission the client no longer holds (#2372 follow-up): narrowed, nothing would be left, and an empty scope would read as everything asked for. | invalid_scope (RFC 6749 section 5.2), HTTP 400 |
+| `STS-OAUTH-1028` | A live token could not be decided again against the policy as it stands after a policy or a person attribute changed (oauth2.revokeOnAuthorizationChange, ASVS 5.0.0 8.3.2, #2321): the re-decision threw. The token stands and is answered as before; the change that asked stands, and its audit row carries this code. | none (recorded only) |
+| `STS-OAUTH-1029` | A page of the token register could not be read while the oauth2.authorization-revocation job decided a realm's live tokens again after a realm-wide policy changed (#2321). The change waits for the next run; until then the tokens it would reach are decided again only when presented. | none (recorded only) |
 
 ## STS-SAML
 

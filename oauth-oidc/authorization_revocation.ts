@@ -166,6 +166,42 @@
 // that is replicated to every process (and global across cells). Its
 // revocation observer turns each grant ended into CAEP's `session-revoked`.
 //
+// **A CHANGE THAT NAMES NOTHING A TOKEN CARRIES IS DECIDED AGAIN (#2321's
+// policy half).** `token_redecision.ts` hands this file two more kinds of
+// change, and the machinery above carries both:
+//   * a REDECIDE unit (`redecide: true`) — a person's tokens (an attribute
+//     a policy reads changed) or the tokens filed under the index keys
+//     `index` names (`r:<role>`, `ad:<type>`: a role's eligibility policy
+//     or an application's fine-grained policy changed). Its predicate is
+//     the claims instant above AND `token_redecision.refusal()`: the token
+//     decided again against the policy as it stands, memoised per slice.
+//     A policy write hands every unit to the job (`deferAll`), so a policy
+//     save answers at once;
+//   * a SCAN row (`scanStarted()`) — a policy that governs the whole realm.
+//     No chunks: the header keeps a CURSOR into the token register
+//     (`after`), and each slice is one page of the register
+//     (`admin_stats.tokensPage()`, 500 rows), claimed as `<row>|scan|<after>`
+//     and moved by compare and set like a chunk's cursor. A page that
+//     cannot be read is `STS-OAUTH-1029` and the row waits for the next run.
+//     **A RUN WALKS AT MOST `SCAN_PAGES_PER_RUN` PAGES** (the merger's review
+//     of #2387: a whole register in one run held the job's node for as long
+//     as the register was long); the next run, 5 s later, continues from
+//     the cursor the last page set. **AND THE SCAN ROWS OF A REALM ARE ONE
+//     WALK** (`drainScans()`): every change writes a row of its own — so two
+//     nodes writing at once cannot lose one — and before a walk's first page
+//     the run FOLDS every scan row waiting into the walk (`covers`, the
+//     latest change's instant as `coveredAt`) — and only the drainer that
+//     holds the walk's FIRST PAGE CLAIM (`<row>|scan|`, `cluster_claims`,
+//     the store's atomic claim) folds, so two drainers can never write
+//     `covers` over each other (#2393); it then walks that page without
+//     claiming it again. A change that arrives once the walk has begun waits
+//     for the next walk, which the run after the walk ends starts. So ten
+//     policy saves are one walk, or two when they straddle the first page,
+//     and a row is deleted only by the walk that covered it.
+//   Both audit one `oauth2.authorization-change-revoked` row per change,
+//   `change` naming it (`policy-changed`, `attribute-changed`), and revoke
+//   with `initiatingEntity: 'policy'`.
+//
 // **OFF IN DEVELOPMENT BY DEFAULT.** `oauth2.revokeOnAuthorizationChange`,
 // per realm: `auto` is `mode.revokesTokensOnAuthorizationChange()` (product
 // yes, development no), and `on` and `off` force it.
@@ -212,6 +248,11 @@ const DRAIN_EVERY_MS = 5000;
 // lagging copy of the directory and still be held to it (see the header):
 // twice `workers.readBarrierTimeoutMs`' default.
 const CHANGE_MARGIN_MS = 60 * 1000;
+
+// The most pages of the token register one run of the job walks for a
+// realm-wide re-decision: 20 pages of 500, 10 000 records a run, 2 000 a
+// second at the job's 5 s. A larger register is walked over several runs.
+const SCAN_PAGES_PER_RUN = 20;
 
 // How old a chunk with no header must be before the job removes it: a
 // header is written just after its chunks, so a younger one may be another
@@ -267,12 +308,28 @@ interface ClientNarrowed {
 }
 
 // One subject of a change: a person's tokens, or a client's — its own
-// (`own`), the ones people were issued through it (`people`), or both.
+// (`own`), the ones people were issued through it (`people`), or both — or
+// the tokens filed under index keys (`index`). A `redecide` unit picks the
+// tokens a policy now refuses rather than the ones carrying `carried`.
 interface Unit {
   person?: string;
   client?: string;
   holder?: 'own' | 'people' | 'any';
+  index?: string[];
+  redecide?: boolean;
   carried: Carried;
+}
+
+// What `token_redecision.ts` hands `redecisionStarted()`.
+interface Redecided {
+  change: string;
+  target: string;
+  why?: string;
+  actor?: string;
+  realm?: unknown;
+  at?: number;
+  deferAll?: boolean;
+  units: Unit[];
 }
 
 // A change written down for the drain: the header.
@@ -288,6 +345,15 @@ interface PendingRow {
   cursor: number;
   revoked: number;
   failed: string;
+  // A realm-wide re-decision: the cursor into the token register, and how
+  // many records the pages have tested.
+  scan?: boolean;
+  after?: string;
+  tested?: number;
+  // The scan rows this walk covers (itself among them), folded in before
+  // its first page, and the latest of their instants.
+  covers?: string[];
+  coveredAt?: number;
 }
 
 interface PendingStore {
@@ -320,7 +386,15 @@ interface AuthorizationRevocationDeps {
                      via: string, how: Json): number;
     carriedKey(kind: string, client: string, value: string): string;
     applicationOfToken(record: Json): string;
+    revoke(jti: string, via: string, how: Json, exp?: number): boolean;
+    tokensPage(after: string): { rows: Array<{ key: string; value: Json }>;
+                                 next: string };
+    tokenLive(record: Json): boolean;
   };
+  // The re-decision of one token record (`token_redecision.ts`), or null
+  // in a process without it.
+  redecider(): { refusal(record: Json, memo?: Map<string, string>):
+                 string } | null;
   // The pending stores, the slice claims, the scheduler, a row id, the
   // clock.
   rows: PendingStore;
@@ -523,6 +597,328 @@ class AuthorizationRevocation {
   }
 
   /**
+   * A change that names nothing a token carries — a policy, or an attribute
+   * a policy reads — handed over by `token_redecision.ts`: its units
+   * (`redecide`) pick the tokens the policy now refuses. A policy write
+   * passes `deferAll`, and every unit is the job's.
+   *
+   * @param notice - the change and its units
+   * @returns how many tokens were revoked inside the write, or -1 when the
+   *   realm does not revoke
+   */
+  redecisionStarted(notice: Redecided): number {
+    const { log, realms: realmTable } = this.deps;
+    log.debug("Entering AuthorizationRevocation.redecisionStarted(). " +
+              notice.change + ' ' + notice.target);
+    const self = this;
+    const realm = notice.realm || realmTable.currentId();
+    const counted = realmTable.run(realm, function (): number {
+      if (!self.enabled()) {
+        return -1;
+      }
+      const units = (notice.units || []).map(function (unit: Unit): Unit {
+        return Object.assign({}, unit, { redecide: true,
+                                         carried: unit.carried || {} });
+      });
+      return self.start(notice.change, notice.target, notice.actor || '',
+                        notice.why || '', notice.at || self.deps.now(),
+                        units, notice.deferAll === true);
+    }) as number;
+    log.debug("Leaving AuthorizationRevocation.redecisionStarted(). " +
+              counted);
+    return counted;
+  }
+
+  /**
+   * A policy that governs the whole realm changed: a SCAN row is written
+   * for the job, which decides the realm's token register again a page at a
+   * time from a cursor it keeps. Nothing is decided in the write.
+   *
+   * @param notice - the change (its `units` are not read)
+   * @returns true when the row was written
+   */
+  scanStarted(notice: Omit<Redecided, 'units'>): boolean {
+    const { log, errorCodes: codes, realms: realmTable } = this.deps;
+    log.debug("Entering AuthorizationRevocation.scanStarted(). " +
+              notice.target);
+    const self = this;
+    const realm = notice.realm || realmTable.currentId();
+    const written = realmTable.run(realm, function (): boolean {
+      if (!self.enabled()) {
+        return false;
+      }
+      const at = notice.at || self.deps.now();
+      const id = self.deps.newId();
+      const row: PendingRow = {
+        id: id, change: notice.change, target: notice.target,
+        why: notice.why || '', actor: notice.actor || '', createdAt: at,
+        subjects: 0, chunks: 0, cursor: 0, revoked: 0, failed: '',
+        scan: true, after: '', tested: 0
+      };
+      try {
+        self.deps.rows.realmMap(self.partition(realmTable.currentId()))
+          .set(id, row);
+      } catch (e: any) {
+        log.debug("Caught in AuthorizationRevocation.scanStarted(): " +
+                  ((e && e.message) || e));
+        log.error(codes.tag('STS-OAUTH-1025') + 'oauth2: the realm\'s ' +
+                  'tokens could not be written down to be decided again ' +
+                  'after ' + (notice.why || notice.change) + ', and keep ' +
+                  'their authorization until they expire or are refreshed: ' +
+                  ((e && e.message) || e));
+        self.record(notice.change, notice.target, notice.actor || '',
+                    notice.why || '', 0, 0, 'STS-OAUTH-1025', 0);
+        return false;
+      }
+      return true;
+    }) as boolean;
+    log.debug("Leaving AuthorizationRevocation.scanStarted(). " + written);
+    return written;
+  }
+
+  // One page of the register decided again: each live, revocable record
+  // whose claims were read before the change and that the policy now
+  // refuses is revoked. Per record a failure is logged and the page goes
+  // on.
+  private revokePage(rows: Array<{ key: string; value: Json }>,
+                     before: number, why: string):
+      { revoked: number; tested: number; failed: string } {
+    const { log, errorCodes: codes, stats: register } = this.deps;
+    log.debug("Entering AuthorizationRevocation.revokePage(). " +
+              rows.length);
+    const predicate = this.predicateOf({ redecide: true, carried: {} },
+                                       before);
+    const via = 'a policy that now refuses it (' + why + ')';
+    const how = { initiatingEntity: 'policy' };
+    let revoked = 0;
+    let tested = 0;
+    let failed = '';
+    rows.forEach(function (row) {
+      const record = row && row.value;
+      if (!record || !record.revocable || record.revoked) {
+        return;
+      }
+      tested++;
+      try {
+        if (register.tokenLive(record) && predicate(record) &&
+            register.revoke(String(record.jti), via, how, record.exp)) {
+          revoked++;
+        }
+      } catch (e: any) {
+        log.debug("Caught in AuthorizationRevocation.revokePage(): " +
+                  ((e && e.message) || e));
+        failed = String((e && e.message) || e);
+        log.error(codes.tag('STS-OAUTH-1028') + 'oauth2: the token ' +
+                  String(record.jti || '') + ' could not be decided again ' +
+                  'after ' + why + '; it stands: ' + failed);
+      }
+    });
+    log.debug("Leaving AuthorizationRevocation.revokePage(). " + revoked +
+              " of " + tested);
+    return { revoked: revoked, tested: tested, failed: failed };
+  }
+
+  // THE REALM'S SCAN ROWS AS ONE WALK. The walker is the scan row already
+  // walking (a cursor, or `covers` written), else the oldest; before its
+  // first page every scan row waiting is folded into it. Then at most
+  // SCAN_PAGES_PER_RUN pages. Answers false when the run is no longer the
+  // owner's.
+  private async drainScans(realm: string, ctx: Json,
+                           out: Json): Promise<boolean> {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationRevocation.drainScans(). " + realm);
+    const store = this.deps.rows.realmMap(realm);
+    const scans: PendingRow[] = Array.from(store.values())
+      .filter(function (row: Json) {
+        return !!row && row.scan === true;
+      }).sort(function (a: Json, b: Json) {
+        return Number(a.createdAt) - Number(b.createdAt) ||
+          String(a.id).localeCompare(String(b.id));
+      });
+    if (!scans.length) {
+      log.debug("Leaving AuthorizationRevocation.drainScans(). None.");
+      return true;
+    }
+    const walking = scans.filter(function (row) {
+      return String(row.after || '') !== '' || Array.isArray(row.covers);
+    })[0];
+    const walker = walking || scans[0];
+    let preclaimed = false;
+    if (String(walker.after || '') === '') {
+      // THE FOLD IS THE FIRST PAGE CLAIM'S HOLDER'S ALONE (#2393): the
+      // claim is the store's compare and set, so a second drainer meeting
+      // it is told `used` and leaves the walk to the first.
+      const claimed = await this.deps.claims().claim({
+        scope: SLICE_SCOPE, value: walker.id + '|scan|',
+        ttlMs: SLICE_CLAIM_MS, realm: realm });
+      if (!claimed || !claimed.ok) {
+        if (claimed && claimed.reason === 'used') {
+          out.waiting++;
+        } else {
+          out.failed++;
+          log.error(this.deps.errorCodes.tag('STS-OAUTH-1023') + 'oauth2: ' +
+                    'the first page of a realm-wide re-decision could not ' +
+                    'be claimed; it stays for the next run: ' +
+                    String((claimed && claimed.why) || 'no answer'));
+        }
+        log.debug("Leaving AuthorizationRevocation.drainScans(). The " +
+                  "first page is not this drainer's.");
+        return true;
+      }
+      preclaimed = true;
+      const covers = scans.map(function (row) {
+        return String(row.id);
+      });
+      const at = scans.reduce(function (most, row) {
+        return Math.max(most, Number(row.createdAt) || 0);
+      }, 0);
+      // COMPARE AND SET on the walker's cursor: fold only while no page of
+      // it has been walked, so a change folded in is one the walk decides
+      // from its first record.
+      const now: PendingRow | undefined = store.get(walker.id);
+      if (!now || String(now.after || '') !== '') {
+        log.debug("Leaving AuthorizationRevocation.drainScans(). The " +
+                  "walker moved under the fold.");
+        return true;
+      }
+      if (JSON.stringify(now.covers || []) !== JSON.stringify(covers) ||
+          Number(now.coveredAt) !== at) {
+        store.set(walker.id, Object.assign({}, now, {
+          covers: covers, coveredAt: at }));
+      }
+    }
+    const going = await this.drainScan(realm, String(walker.id), ctx, out,
+                                       preclaimed);
+    log.debug("Leaving AuthorizationRevocation.drainScans(). " + going);
+    return going;
+  }
+
+  // One walk drained a page at a time, at most SCAN_PAGES_PER_RUN pages:
+  // each page claimed by the cursor it starts at, the cursor moved by
+  // compare and set. At the end the walker and every row it covers are
+  // deleted, each change audited. Answers false when the run is no longer
+  // the owner's.
+  private async drainScan(realm: string, id: string, ctx: Json,
+                          out: Json, preclaimed?: boolean):
+      Promise<boolean> {
+    const { log, errorCodes: codes, realms: realmTable } = this.deps;
+    log.debug("Entering AuthorizationRevocation.drainScan(). " + id);
+    const self = this;
+    const store = this.deps.rows.realmMap(realm);
+    let pages = 0;
+    for (;;) {
+      if (ctx && typeof ctx.stillOwner === 'function' && !ctx.stillOwner()) {
+        log.debug("Leaving AuthorizationRevocation.drainScan(). No longer " +
+                  "the run's owner.");
+        return false;
+      }
+      if (pages >= SCAN_PAGES_PER_RUN) {
+        out.waiting++;
+        log.debug("AuthorizationRevocation.drainScan(): " + pages +
+                  " pages walked; the next run continues.");
+        break;
+      }
+      const row: PendingRow | undefined = store.get(id);
+      if (!row) {
+        break;
+      }
+      const after = String(row.after || '');
+      // The first page is claimed already when this drainer folded.
+      const claimed = preclaimed && after === '' && pages === 0
+        ? { ok: true }
+        : await this.deps.claims().claim({
+          scope: SLICE_SCOPE, value: id + '|scan|' + after,
+          ttlMs: SLICE_CLAIM_MS, realm: realm });
+      if (!claimed || !claimed.ok) {
+        if (claimed && claimed.reason === 'used') {
+          out.waiting++;
+          break;
+        }
+        out.failed++;
+        log.error(codes.tag('STS-OAUTH-1023') + 'oauth2: a page of the ' +
+                  'tokens to decide again after ' + (row.why || row.change) +
+                  ' could not be claimed; it stays for the next run: ' +
+                  String((claimed && claimed.why) || 'no answer'));
+        break;
+      }
+      pages++;
+      const covers = Array.isArray(row.covers) && row.covers.length
+        ? row.covers : [id];
+      const why = covers.length > 1
+        ? covers.length + ' realm policy changes' : (row.why || row.change);
+      let unread = '';
+      let next = '';
+      const page = realmTable.run(realm, function (): Json {
+        let read: Json = null;
+        try {
+          read = self.deps.stats.tokensPage(after);
+        } catch (e: any) {
+          log.debug("Caught in AuthorizationRevocation.drainScan(): " +
+                    ((e && e.message) || e));
+          unread = String((e && e.message) || e);
+          return null;
+        }
+        next = String(read.next || '');
+        return self.revokePage(read.rows || [],
+                               Number(row.coveredAt || row.createdAt), why);
+      }) as { revoked: number; tested: number; failed: string } | null;
+      if (!page) {
+        out.failed++;
+        log.error(codes.tag('STS-OAUTH-1029') + 'oauth2: a page of the ' +
+                  'token register could not be read to decide it again ' +
+                  'after ' + why + '; the change waits for the next run: ' +
+                  unread);
+        break;
+      }
+      out.slices++;
+      out.revoked += page.revoked;
+      // COMPARE AND SET, on the register's cursor.
+      const now: PendingRow | undefined = store.get(id);
+      if (!now || String(now.after || '') !== after) {
+        log.debug("AuthorizationRevocation.drainScan(): the cursor of " + id +
+                  " moved under this page; leaving it to its mover.");
+        break;
+      }
+      const revoked = Number(now.revoked || 0) + page.revoked;
+      const tested = Number(now.tested || 0) + page.tested;
+      const failed = page.failed || now.failed || '';
+      if (!next) {
+        const done = Array.isArray(now.covers) && now.covers.length
+          ? now.covers : [id];
+        const audited: PendingRow[] = [];
+        done.forEach(function (one: string) {
+          const held: PendingRow | undefined = store.get(one);
+          if (held) {
+            audited.push(held);
+            store.delete(one);
+          }
+        });
+        out.finished += audited.length;
+        realmTable.run(realm, function () {
+          audited.forEach(function (one) {
+            self.record(one.change, one.target, one.actor,
+                        one.why + (audited.length > 1
+                          ? ' (one walk for ' + audited.length +
+                            ' changes)' : ''),
+                        0, revoked, failed ? 'STS-OAUTH-1028' : '', tested);
+          });
+        });
+        break;
+      }
+      store.set(id, Object.assign({}, now, {
+        after: next, cursor: Number(now.cursor || 0) + 1, revoked: revoked,
+        tested: tested, failed: failed }));
+      // A turn of the loop between pages: the job shares its process.
+      await new Promise(function (resolve) {
+        setImmediate(resolve);
+      });
+    }
+    log.debug("Leaving AuthorizationRevocation.drainScan(). " + pages +
+              " page(s).");
+    return true;
+  }
+
+  /**
    * Whether a token record carries what a change took away.
    *
    * @param record - the token register's row
@@ -569,6 +965,10 @@ class AuthorizationRevocation {
     const { log, stats: register } = this.deps;
     log.debug("Entering AuthorizationRevocation.predicateOf().");
     const self = this;
+    // One memo per unit and slice: a re-decision asks each distinct
+    // question once (`token_redecision.ts`).
+    const memo = new Map<string, string>();
+    const redecider = unit.redecide ? this.deps.redecider() : null;
     log.debug("Leaving AuthorizationRevocation.predicateOf().");
     return function (record: Json): boolean {
       if (KINDS.indexOf(String(record.kind)) < 0) {
@@ -579,6 +979,9 @@ class AuthorizationRevocation {
                    Number(record.issuedAt);
       if (!(read > 0) || read >= before + CHANGE_MARGIN_MS) {
         return false;
+      }
+      if (unit.redecide) {
+        return !!redecider && !!redecider.refusal(record, memo);
       }
       if (unit.client) {
         if (String(record.client_id || '') !== unit.client) {
@@ -639,7 +1042,9 @@ class AuthorizationRevocation {
     log.debug("Entering AuthorizationRevocation.revokeUnit().");
     const predicate = this.predicateOf(unit, before);
     let count = 0;
-    if (unit.person) {
+    if (unit.index && unit.index.length) {
+      count = register.revokeFiledUnder(unit.index, predicate, via, how);
+    } else if (unit.person) {
       count = register.revokeHeldBy(unit.person, KINDS, via, how, predicate);
     } else if (unit.client) {
       count = register.revokeFiledUnder(this.keysOf(unit), predicate, via,
@@ -657,11 +1062,15 @@ class AuthorizationRevocation {
     log.debug("Entering AuthorizationRevocation.revokeSlice(). " +
               units.length);
     const self = this;
-    const via = 'an authorization taken away (' + why + ')';
-    const how = { initiatingEntity: 'admin' };
     let revoked = 0;
     let failed = '';
     units.forEach(function (unit) {
+      // A re-decision is the policy's act; a taking away the
+      // administrator's.
+      const via = unit.redecide
+        ? 'a policy that now refuses it (' + why + ')'
+        : 'an authorization taken away (' + why + ')';
+      const how = { initiatingEntity: unit.redecide ? 'policy' : 'admin' };
       try {
         revoked += self.revokeUnit(unit, before, via, how);
       } catch (e: any) {
@@ -669,8 +1078,9 @@ class AuthorizationRevocation {
                   ((e && e.message) || e));
         failed = String((e && e.message) || e);
         log.error(codes.tag('STS-OAUTH-1022') + 'oauth2: the tokens of ' +
-                  (unit.person || unit.client) + ' could not be revoked ' +
-                  'after ' + via + '; the change stands: ' + failed);
+                  (unit.person || unit.client ||
+                   (unit.index || []).join(', ')) + ' could not be ' +
+                  'revoked after ' + via + '; the change stands: ' + failed);
       }
     });
     log.debug("Leaving AuthorizationRevocation.revokeSlice(). " + revoked);
@@ -691,17 +1101,20 @@ class AuthorizationRevocation {
   // for the drain, a header and a chunk per slice, in the ambient realm.
   // Answers what the first slice revoked.
   private start(change: string, target: string, actor: string, why: string,
-                at: number, units: Unit[]): number {
+                at: number, units: Unit[], deferAll?: boolean): number {
     const { log, errorCodes: codes, realms: realmTable } = this.deps;
     log.debug("Entering AuthorizationRevocation.start(). " + units.length +
-              " subject(s).");
+              " subject(s)" + (deferAll ? ", all for the job." : "."));
     if (!units.length) {
       log.debug("Leaving AuthorizationRevocation.start(). Nobody.");
       return 0;
     }
     const size = this.deps.slice;
-    const first = this.revokeSlice(units.slice(0, size), at, why || change);
-    if (units.length <= size) {
+    // DEFERRED WHOLE (#2321's policy half): a policy write's units are the
+    // job's alone, so the save answers without deciding a token.
+    const first = deferAll ? { revoked: 0, failed: '' }
+      : this.revokeSlice(units.slice(0, size), at, why || change);
+    if (!deferAll && units.length <= size) {
       this.record(change, target, actor, why, units.length, first.revoked,
                   first.failed ? 'STS-OAUTH-1022' : '');
       log.debug("Leaving AuthorizationRevocation.start(). " + first.revoked);
@@ -709,7 +1122,7 @@ class AuthorizationRevocation {
     }
     const realm = this.partition(realmTable.currentId());
     const id = this.deps.newId();
-    const rest = units.slice(size);
+    const rest = deferAll ? units : units.slice(size);
     const chunks = Math.ceil(rest.length / size);
     // The chunks written so far, taken back if the header cannot be
     // written; what cannot be taken back the job removes as an orphan.
@@ -747,18 +1160,37 @@ class AuthorizationRevocation {
   // One audit row per change, with its count and, where it failed, its
   // code.
   private record(change: string, target: string, actor: string, why: string,
-                 subjects: number, tokens: number, code: string): void {
+                 subjects: number, tokens: number, code: string,
+                 tested?: number): void {
     const { log } = this.deps;
     log.debug("Entering AuthorizationRevocation.record().");
+    // A realm-wide re-decision has no subjects: it says how many token
+    // records its pages tested.
+    // AN ATTRIBUTE A POLICY READS may be written at every sign-in (a factor
+    // flag, a timestamp); its change is audited when it revoked something
+    // or failed, never as a row saying nothing happened.
+    if (change === 'attribute-changed' && !tokens && !code) {
+      log.debug("Leaving AuthorizationRevocation.record(). Nothing " +
+                "revoked after " + (why || change) + ".");
+      return;
+    }
+    const scanned = typeof tested === 'number';
+    const detail: Json = { change: change, subjects: subjects,
+                           revoked: tokens };
+    if (scanned) {
+      detail.tested = tested;
+    }
     this.deps.audit.audit({
       action: 'oauth2.authorization-change-revoked', actor: actor,
       target: target, protocol: 'OAuth 2.0', channel: 'internal',
       outcome: code ? 'error' : 'success', errorCode: code,
       summary: tokens + ' token(s) revoked: ' + (why || change) + ' (' +
-               subjects + ' subject(s))',
-      detail: { change: change, subjects: subjects, revoked: tokens } });
-    log.info('oauth2: ' + tokens + ' token(s) of ' + subjects +
-             ' subject(s) revoked: ' + (why || change) + '.');
+               (scanned ? tested + ' token record(s) decided again'
+                        : subjects + ' subject(s)') + ')',
+      detail: detail });
+    log.info('oauth2: ' + tokens + ' token(s) revoked: ' + (why || change) +
+             ' (' + (scanned ? tested + ' record(s) tested'
+                             : subjects + ' subject(s)') + ').');
     log.debug("Leaving AuthorizationRevocation.record().");
   }
 
@@ -800,8 +1232,18 @@ class AuthorizationRevocation {
     }).map(function (row: Json) {
       return String(row.id);
     });
+    // THE REALM-WIDE RE-DECISIONS FIRST, AS ONE WALK (`drainScans()`).
+    if (!(await this.drainScans(realm, ctx, out))) {
+      log.debug("Leaving AuthorizationRevocation.drain(). No longer " +
+                "the run's owner.");
+      return out;
+    }
     for (const id of ids) {
       out.changes++;
+      const head: PendingRow | undefined = store.get(id);
+      if (head && head.scan) {
+        continue;
+      }
       for (;;) {
         if (ctx && typeof ctx.stillOwner === 'function' &&
             !ctx.stillOwner()) {
@@ -1012,6 +1454,9 @@ class AuthorizationRevocation {
       newId: function (): string {
         return stsCrypto.randomUuid();
       },
+      redecider: function (): Json {
+        return require('./token_redecision');
+      },
       now: function (): number {
         return Date.now();
       },
@@ -1078,6 +1523,8 @@ export = {
   enabledIn: slot.forward('enabledIn'),
   authorizationNarrowed: slot.forward('authorizationNarrowed'),
   clientTokensNarrowed: slot.forward('clientTokensNarrowed'),
+  redecisionStarted: slot.forward('redecisionStarted'),
+  scanStarted: slot.forward('scanStarted'),
   pendingIn: slot.forward('pendingIn'),
   drain: slot.forward('drain')
 };
