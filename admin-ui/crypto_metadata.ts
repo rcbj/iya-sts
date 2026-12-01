@@ -151,7 +151,7 @@
 //     policy, GNAP's three libraries, ACME's, EST's two and SCEP's) arrive as
 //     LOADER FUNCTIONS, called where the requires were, so they stay lazy:
 //     each is required after this file in the require order, and GNAP's
-//     biscuit format pays for a WebAssembly module at load.
+//     biscuit format loads a native engine at first use.
 //   * **`FAMILIES` IS BUILT BY THE CONSTRUCTOR**, because every row's
 //     `algorithms()` reads a module the constructor was given. `STANDARDS` is
 //     plain data and stays a module-level constant.
@@ -1842,8 +1842,8 @@ class CryptoMetadata {
           // Required HERE rather than at the top: this module is 20a in the
           // require order and GNAP is 23d. The libraries register no route, so
           // loading them early would move nothing — but the biscuit format
-          // instantiates a WebAssembly module at load, and a report nobody
-          // opened should not pay it.
+          // loads its native engine, and a report nobody opened should not
+          // pay it.
           const gnapKeys = loadGnapKeys();
           const gnapTokens = loadGnapTokens();
           log.debug("Leaving algorithms().");

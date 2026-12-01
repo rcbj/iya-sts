@@ -2229,6 +2229,132 @@ op `verifyPseudonym`(`requestBody/content/application~1json/schema`: WithUserTok
 
   
 
+@endpoint("/account-api/localized-claims",
+  "get",
+  #{
+    `operationId`:"getLocalizedClaims",
+    `tags`:#["Claim languages"],
+    `summary`:"The names and addresses stored in another language",
+    `description`:"The signed-in person's `stsLocalizedClaims` (#1328): a language of name, given_name, family_name, middle_name, nickname, address, profile and website. `offered` is the languages this realm publishes. The person is the access token's subject.\n\nThe door of the portal's `GET /portal/claim-languages`.",
+    `parameters`:#[
+
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request did not validate, or was refused: `{ ok: false, errors: [...] }`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No access token, or one that does not verify, has expired, was revoked, outlived its sign-on session, or came without its DPoP proof. `WWW-Authenticate` says which.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The token is for another audience or does not carry `account:manage`, or the access policy refused the person.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person",
+    `x-mirrors`:"GET /portal/claim-languages"
+  })
+op `getLocalizedClaims`(`responses/200/content/application~1json/schema`: {
+    `claims`?: LocalizedClaimsDocument;
+    `offered`?: (string)[]
+  },
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc5,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+  
+
+@endpoint("/account-api/localized-claims",
+  "post",
+  #{
+    `operationId`:"postLocalizedClaims",
+    `tags`:#["Claim languages"],
+    `summary`:"Stores or removes one language of your name, address, profile or website",
+    `description`:"One cell of the signed-in person's language document (#1328). `claim` is one of name, given_name, family_name, middle_name, nickname, address, profile or website. For address, the six address fields are the value and `value` is ignored. An empty value, or `remove`, deletes that language. A tag that is not well-formed is refused and nothing is written. The person is the access token's subject.\n\nThe door of the portal's `POST /portal/claim-languages`.",
+    `parameters`:#[
+
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request did not validate, or was refused: `{ ok: false, errors: [...] }`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No access token, or one that does not verify, has expired, was revoked, outlived its sign-on session, or came without its DPoP proof. `WWW-Authenticate` says which.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The token is for another audience or does not carry `account:manage`, or the access policy refused the person.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person",
+    `x-mirrors`:"POST /portal/claim-languages",
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`claim`:"name",`locale`:"fr",`value`:"Alice"}}}}
+  })
+op `postLocalizedClaims`(`requestBody/content/application~1json/schema`: {
+    @js(#{`maxLength`:64,`description`:"name, given_name, family_name, middle_name, nickname, address, profile or website."}) `claim`?: string;
+    @js(#{`maxLength`:64,`description`:"A BCP 47 language tag."}) `locale`?: string;
+    @js(#{`maxLength`:8000,`description`:"The value, for a claim other than address. Empty removes that language."}) `value`?: string;
+    @js(#{`maxLength`:8000,`description`:"The formatted address, when `claim` is address."}) `formatted`?: string;
+    @js(#{`maxLength`:8000}) `street_address`?: string;
+    @js(#{`maxLength`:8000}) `locality`?: string;
+    @js(#{`maxLength`:8000}) `region`?: string;
+    @js(#{`maxLength`:8000}) `postal_code`?: string;
+    @js(#{`maxLength`:8000}) `country`?: string;
+    `remove`?: LocalizedClaimsRemove
+  },
+  `responses/200/content/application~1json/schema`: WithOkMessageGo,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc43,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc43,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+  
+
 @endpoint("/account-api/owned/roles",
   "get",
   #{

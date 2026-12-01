@@ -35,6 +35,12 @@ A sign-in name is another name for the same person.
 `/portal/verify-pseudonym`, a mailed link of its own, and a different page
 from `/portal/verify-email`.
 
+The signed-in person reads and writes their own claim languages at
+`GET /account-api/localized-claims` and `POST /account-api/localized-claims`.
+Neither operation takes a username: the person is the access token's
+subject. The portal page is `/portal/claim-languages`. See
+[Claims languages](oauth-oidc.md#claims-languages).
+
 ## Getting a token
 
 The portal signs in as the seeded public client **`sts-user-portal`**, in

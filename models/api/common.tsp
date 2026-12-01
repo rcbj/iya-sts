@@ -720,6 +720,46 @@ namespace IyaSts.Api.Common;
 
 @hoisted model WithOkMessageGo {`ok`?: boolean; `message`?: string; `go`?: string}
 
+// One member of a language-tagged address (OpenID Connect Core 1.0
+// section 5.1.1, #1328). The tag is on the whole address, never a member.
+@hoisted model LocalizedAddress {
+  @js(#{`description`:"The whole address as one line."}) `formatted`?: string;
+  `street_address`?: string;
+  `locality`?: string;
+  `region`?: string;
+  `postal_code`?: string;
+  `country`?: string
+}
+
+// The eight claims that take a language (#1328). A key of each map is a
+// BCP 47 tag. Read back as stored: a write's length caps are not reapplied.
+@hoisted model LocalizedClaimsDocument {
+  @js(#{`description`:"Each language's name."}) `name`?: Record<string>;
+  `given_name`?: Record<string>;
+  `family_name`?: Record<string>;
+  `middle_name`?: Record<string>;
+  `nickname`?: Record<string>;
+  @js(#{`description`:"Each language's address, the whole object."}) `address`?: Record<LocalizedAddress>;
+  `profile`?: Record<string>;
+  `website`?: Record<string>
+}
+
+// What set-localized-claims answers. `claims` is the document now stored.
+@hoisted model LocalizedClaimsAnswer {
+  `ok`: boolean;
+  `message`?: string;
+  `errors`?: (string)[];
+  `claims`?: LocalizedClaimsDocument;
+  `offered`?: (string)[]
+}
+
+@js(#{`maxLength`:8}) @hoisted scalar LocalizedClaimsRemoveText extends string;
+
+@js(#{
+  `description`:"True removes that language of the claim.",
+  `$comb`:"oneOf"
+}) @hoisted union LocalizedClaimsRemove {boolean, LocalizedClaimsRemoveText}
+
 @hoisted model WithHashWhereWhy {`hash`?: string; `where`?: string; `why`?: string}
 
 @hoisted model WithQExclude { `q`?: NullableString; `exclude`?: NullableArray }

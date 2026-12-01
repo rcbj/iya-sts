@@ -21,10 +21,11 @@
 // name the `portal` catalog's entries (#539); the English beside them is the
 // catalog's English.
 //
-// A `web_` MODULE, on `admin-ui/web_kit.ts`'s terms: it requires only
-// `common/web_nav_sections.ts` (the navigation's rules, shared with the
-// console since #1229), logs nothing, and is bundled for a browser by
-// `build-typescript.sh`. The
+// A `web_` MODULE, on `admin-ui/web_kit.ts`'s terms: it requires other
+// `web_` modules only (`common/web_nav_sections.ts` for the navigation's
+// rules, shared with the console since #1229, `common/web_locale.ts`,
+// `admin-ui/web_certificate_dialog.ts` and `common/web_dark_palette.ts`),
+// logs nothing, and is bundled for a browser by `build-typescript.sh`. The
 // server reads `NAV` and `STYLE` from it — the console's `web_database.ts`
 // arrangement — and never the other way round.
 // ---------------------------------------------------------------------------
@@ -34,6 +35,9 @@ import WebLocale = require('../common/web_locale');
 // The certificate details dialog's style (#2302): the PIV tab draws the
 // console's dialog, so the portal serves the console's rules for it.
 import CertificateDialogView = require('../admin-ui/web_certificate_dialog');
+// The default dark palette (#1324). The portal does not link `/web/card.css`,
+// so the block has to travel with this stylesheet. A `web_` module.
+import WebDarkPalette = require('../common/web_dark_palette');
 
 type Json = any;
 
@@ -441,7 +445,12 @@ const NAV = [
       // `portal_pseudonyms.ts`. The verification link is a page for
       // nobody and is not in this column.
       { path: BASE + '/pseudonyms', label: 'Sign-in names',
-        heading: 'Names you can sign in with' }
+        heading: 'Names you can sign in with' },
+      // CLAIM LANGUAGES (#1328). Under *Your account* after sign-in
+      // names: a language of a name or address, not a credential. Drawn
+      // by `portal_claim_locales.ts`.
+      { path: BASE + '/claim-languages', label: 'Claim languages',
+        heading: 'Names and addresses in another language' }
     ] },
   // RESOURCES I OWN (#604, rcbj): what the owner fields on roles, groups,
   // service accounts and applications name this person — or a group they are
@@ -701,7 +710,9 @@ class PortalKit {
    * as written, themed, and the realm's brand rules last (#717).
    */
   static readonly STYLE = PortalKit.themed(STYLE_AS_WRITTEN) +
-    NO_INLINE_STYLE + CertificateDialogView.CSS + PortalKit.BRAND_CSS;
+    NO_INLINE_STYLE + CertificateDialogView.CSS + PortalKit.BRAND_CSS +
+    // After themed(), so the dark hexes are not rewritten (#1324).
+    WebDarkPalette.BLOCK;
   /**
    * The icons a page draws, by name.
    */

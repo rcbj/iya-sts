@@ -3261,7 +3261,9 @@ calling `common/branding.ts` in the AMBIENT realm:
 * `GET /admin-api/branding` (`getBranding`): `Branding.describe()`, plus
   `realm`, `previewUrl` and `logo.src` under the realm's own prefix (the
   core's addresses are unprefixed, which in a realm would name the default
-  realm's), and the page's `settings`.
+  realm's), and the page's `settings`. `colours` is the light palette;
+  `dark` is the dark one, the same `colours`, `derived` and `contrast`
+  shape (#1324).
 * `POST /admin-api/branding/logo` (`uploadBrandingLogo`): THE BODY IS THE
   IMAGE, `handlerOwnsBody`, `requestBodyTypes` image/png, image/jpeg,
   image/webp and application/octet-stream, `alt` a query parameter. ABOVE
@@ -3270,10 +3272,11 @@ calling `common/branding.ts` in the AMBIENT realm:
   parser's Buffer, an `image/*` type the text parser's string with the
   BYTES kept in `req.rawBody` — the string is not the image. The
   `branding.logoMaxBytes` cap (2 MiB at most) is then the core's.
-* `POST /admin-api/branding/:action`, `save` (`saveBranding`, the eight
-  realm-carried `branding.*` keys, `additionalProperties: false`, no colour
-  `pattern` so the core's `color` type is the one judge and its code is the
-  one recorded) and `remove-logo` (`removeBrandingLogo`). `action` and the
+* `POST /admin-api/branding/:action`, `save` (`saveBranding`, the twelve
+  realm-carried `branding.*` keys — the eight of #717 plus the four dark
+  colours of #1324 — `additionalProperties: false`, no colour `pattern` so
+  the core's `color` type is the one judge and its code is the one
+  recorded) and `remove-logo` (`removeBrandingLogo`). `action` and the
   gate's `actor` are taken out of the body before `saveSettings()`, which
   refuses any key that is not an appearance setting.
 

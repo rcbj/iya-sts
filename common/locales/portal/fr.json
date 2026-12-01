@@ -20,6 +20,8 @@
   "nav.email.heading": "Votre adresse e-mail et vos messages",
   "nav.pseudonyms.label": "Noms de connexion",
   "nav.pseudonyms.heading": "Noms avec lesquels vous pouvez vous connecter",
+  "nav.claim-languages.label": "Langues des revendications",
+  "nav.claim-languages.heading": "Noms et adresses dans une autre langue",
   "section.owned.title": "Ressources dont je suis propriétaire",
   "section.owned.what": "Les rôles, groupes, comptes de service et applications qui vous désignent, vous ou un groupe dont vous êtes membre, comme propriétaire.",
   "nav.owned.roles.label": "Rôles",

@@ -4168,9 +4168,11 @@ const CODES = [
     summary: 'A warning at start: the PKCS#11 calls this process can run at ' +
       'once with realm keys in the HSM (keys.pkcs11Sessions times its ' +
       'threads) reach libuv\'s thread pool size (UV_THREADPOOL_SIZE), ' +
-      'which they share with password hashing and post-quantum signing. ' +
-      'Nothing blocks the event loop; a slow token could hold every pool ' +
-      'thread. The line names the size that leaves room (#1955).',
+      'which they share with password hashing, post-quantum signing and ' +
+      'GNAP biscuit authorizations (which crypto.js caps per thread at ' +
+      '(UV_THREADPOOL_SIZE - 1) / threads, #2413). Nothing blocks the ' +
+      'event loop; a slow token could hold every pool thread. The line ' +
+      'names the size that leaves room (#1955).',
     spec: '' },
   { code: 'STS-KEYS-0211',
     summary: 'The thread that makes a PKCS#11 token\'s non-cryptographic ' +
@@ -4355,6 +4357,12 @@ const CODES = [
       'hexadecimal characters once colons are removed). The setting was ' +
       'not changed.',
     spec: 'the settings write refused with a sentence' },
+  { code: 'STS-KEYS-0258',
+    summary: 'A caller asked the shared JWT verifier (`verifyJws()` or ' +
+      '`verifyJwsAsync()`) to verify a token without naming the algorithms ' +
+      'it accepts. Nothing was verified: the list may never come from the ' +
+      'token itself (RFC 8725 section 3.1). A defect in the caller.',
+    spec: 'the verification fails as an invalid token would' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +
@@ -9024,8 +9032,11 @@ const CODES = [
   { code: 'STS-AUTHN-0544',
     summary: 'A sign-in appearance colour was not saved: with it, the ' +
       'realm\'s text or its links would fall below WCAG 2.2 AA contrast ' +
-      '(4.5:1) against the card (branding.textColor, branding.accentColor ' +
-      'against branding.cardColor) (#717).',
+      '(4.5:1) against the card of the same palette ' +
+      '(branding.textColor and branding.accentColor against ' +
+      'branding.cardColor, or branding.darkTextColor and ' +
+      'branding.darkAccentColor against branding.darkCardColor) ' +
+      '(#717, #1324).',
     spec: 'none (a console or management API refusal, HTTP 400)' },
   { code: 'STS-AUTHN-0545',
     summary: 'A sign-in logo was not saved: its bytes are not a PNG, a ' +
@@ -12979,6 +12990,18 @@ const CODES = [
       'for the next run; until then the tokens it would reach are decided ' +
       'again only when presented.',
     spec: 'none (recorded only)' },
+  { code: 'STS-OAUTH-1030',
+    summary: 'UserInfo refused an access token whose subject names nobody ' +
+      'now: the person it was issued for was deleted. Its username is not ' +
+      'used instead, because a new person may hold that name (product ' +
+      'mode, `mode.refusesTokenForGoneSubject()`).',
+    spec: '401 invalid_token with a WWW-Authenticate challenge (RFC 6750 ' +
+      'section 3.1)' },
+  { code: 'STS-OAUTH-1031',
+    summary: 'The groups endpoint refused an access token whose subject ' +
+      'names nobody now: the person it was issued for was deleted (product ' +
+      'mode, `mode.refusesTokenForGoneSubject()`).',
+    spec: '401 invalid_token with a WWW-Authenticate challenge' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +
@@ -17979,6 +18002,24 @@ const CODES = [
       'ldap.maxCertificatesPerEntry values of userCertificate (either ' +
       'RFC 4522 spelling). The entry is unchanged.',
     spec: 'Console and /admin-api: HTTP 400 {ok:false, errors}' },
+  // Language-tagged claims (#1328). Numbered clear of the next free code,
+  // because other branches take that in parallel.
+  { code: 'STS-LDAP-0300',
+    summary: 'A person\'s stsLocalizedClaims could not be read (it is not ' +
+      'JSON, or not an object, or a cell is not a language of one of the ' +
+      'eight claims). Issuance treats the unreadable document as absent ' +
+      'and skips a bad cell; the value is not logged (#1328).',
+    spec: 'none — logged' },
+  { code: 'STS-LDAP-0301',
+    summary: 'A localized-claims write named a person this realm\'s ' +
+      'directory does not hold. Nothing was written (#1328).',
+    spec: 'none — logged; the door answers HTTP 400 {ok:false, errors}' },
+  { code: 'STS-LDAP-0302',
+    summary: 'Localized claims were asked for before the directory slot ' +
+      'was filled, or setDirectory() was given nothing. Discovery ' +
+      'publishes the configured offer only, and a write is refused ' +
+      '(#1328).',
+    spec: 'none — logged; the door answers HTTP 400 {ok:false, errors}' },
   { code: 'STS-ATTR-0001',
     summary: 'An attribute source\'s driver (or Knex) is not installed: the ' +
       'dialect\'s package is an optional one, installed into the image with ' +
@@ -23021,8 +23062,8 @@ const CODES = [
       '(WWW-Authenticate: GNAP)' },
   { code: 'STS-GNAP-0310',
     summary: 'A GNAP macaroon could not be minted or checked: the model ' +
-      'does not round-trip as caveats, the root key is too short, or the ' +
-      'macaroon library refused.',
+      'does not round-trip as caveats, the root key is too short, or ' +
+      'common/crypto.js could not compute the chain.',
     spec: '' },
   { code: 'STS-GNAP-0311',
     summary: 'A presented macaroon is not unpadded base64url, or not a ' +
@@ -23057,7 +23098,7 @@ const CODES = [
       'resource server (WWW-Authenticate: GNAP)' },
   { code: 'STS-GNAP-0317',
     summary: 'A macaroon attenuation was refused: empty, outside the ' +
-      'exp/nbf/aud/access grammar, or refused by the library.',
+      'exp/nbf/aud/access grammar, or the bytes are not a macaroon.',
     spec: '' },
   { code: 'STS-GNAP-0320',
     summary: 'A biscuit could not be minted or verified with the keys ' +
@@ -23065,7 +23106,8 @@ const CODES = [
       'emitted a value that is not token68.',
     spec: '' },
   { code: 'STS-GNAP-0321',
-    summary: 'The biscuit WASM library could not be loaded.',
+    summary: 'The biscuit engine (the native addon common/crypto_impl/' +
+      'biscuit/ builds, #2413) could not be loaded.',
     spec: 'HTTP 401 invalid_token at a resource server; at issuance the ' +
       'token is left out' },
   { code: 'STS-GNAP-0322',
@@ -30409,6 +30451,20 @@ const CODES = [
     summary: 'A request to reveal a masked value named an entry this ' +
       'realm\'s directory does not hold; nothing was recorded.',
     spec: 'HTTP 404 { ok: false, errors }' },
+  // Language-tagged claims (#1328). Numbered clear of the next free code,
+  // because other branches take that in parallel.
+  { code: 'STS-ADMIN-1100',
+    summary: 'A localized-claims write was malformed: the claim is not one ' +
+      'of the eight, the language tag is not well-formed, a value is over ' +
+      '4000 characters, a claim holds more than 32 languages, the ' +
+      'document is over 64 KB, or a profile or website value is not an ' +
+      'http(s) URL. Nothing was written (#1328).',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
+  { code: 'STS-ADMIN-1101',
+    summary: 'A localized-claims write was refused by the directory: the ' +
+      'person is not in this realm, the directory slot is empty, or the ' +
+      'write did not land (#1328).',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',
@@ -31601,6 +31657,20 @@ const CODES = [
       'certificate, and their entry has none that can receive mail now. ' +
       'Nobody else\'s certificate is described.',
     spec: 'HTTP 404 { ok: false, errors }' },
+  // Language-tagged claims (#1328). Numbered clear of the next free code,
+  // because other branches take that in parallel. The body stays English
+  // and never carries the code.
+  { code: 'STS-ACCOUNT-0100',
+    summary: 'A person\'s own localized-claims write was malformed: the ' +
+      'claim is not one of the eight, the language tag is not well-formed, ' +
+      'a value is over 4000 characters, a claim holds more than 32 ' +
+      'languages, the document is over 64 KB, or a profile or website ' +
+      'value is not an http(s) URL. Nothing was written (#1328).',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
+  { code: 'STS-ACCOUNT-0101',
+    summary: 'A person\'s own localized-claims write was refused by the ' +
+      'directory (#1328).',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
   { code: 'STS-LOGOUT-0001',
     summary: 'A sign-out named somebody other than the caller while naming ' +
       'another person is closed (logout.anyUser off, or product ' +

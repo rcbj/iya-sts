@@ -391,6 +391,9 @@ const USERS_ACTIONS = ['create', 'set-password', 'issue-activation',
                        // Sign-in names a person can use in place of their
                        // uid (#644).
                        'set-pseudonyms',
+                       // A language of a name, address, profile or website
+                       // (#1328).
+                       'set-localized-claims',
                        // The account id a client knows the person by
                        // (#148, Enterprise Extensions `aud_sub`).
                        'set-aud-sub',
@@ -5482,6 +5485,43 @@ class AdminActions {
               'no person called "' + who + '" in this realm, or the ' +
               'directory would not write the name.'] });
       })();
+    }
+
+    // A LANGUAGE OF A NAME, ADDRESS, PROFILE OR WEBSITE (#1328). One cell
+    // of stsLocalizedClaims. The directory is the claim-locales slot, not
+    // a second write of the attribute, so the caps and the tag check are
+    // the same door the portal uses. The value is not on the audit row.
+    if (action === 'set-localized-claims') {
+      const who = String(body.user || body.username || '').trim();
+      if (!who) {
+        log.debug("Leaving AdminActions.usersAction(). A malformed " +
+                  "set-localized-claims.");
+        return this.refused('STS-ADMIN-1100', { ok: false, errors: [
+          'Name the person.'] });
+      }
+      const locales = require('../common/claim_locales');
+      const written = locales.writeCell(who, body);
+      const ok = !!(written && written.ok === true);
+      auditLog.record({
+        category: 'admin', action: 'admin.localized-claims.set',
+        actor: ctx.actor, target: who,
+        outcome: ok ? 'success' : 'failure',
+        summary: (ok ? 'changed' : 'could not change') +
+                 ' a language of ' + who,
+        detail: { username: who, via: ctx.via,
+                  claim: String(body.claim || ''),
+                  locale: String(body.locale || '') } });
+      log.debug("Leaving AdminActions.usersAction(). " +
+                "set-localized-claims " + (ok ? "ok." : "refused."));
+      if (ok) {
+        return { ok: true, claims: written.claims,
+                 offered: written.offered,
+                 message: 'The languages of ' + who + ' were changed.' };
+      }
+      const malformed = written && written.reason === 'malformed';
+      return this.refused(malformed ? 'STS-ADMIN-1100' : 'STS-ADMIN-1101',
+        { ok: false, errors: [(written && written.error) ||
+          'The directory would not write the language document.'] });
     }
 
     // ENTERPRISE EXTENSIONS SECTION 2.3 (#148): the account id a client

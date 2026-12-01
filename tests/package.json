@@ -80,9 +80,19 @@
     "the package the image build installs its tools from — and it is used",
     "at image build only: the bundle it writes is what reaches the service",
     "image, and esbuild itself does not. Pinned EXACTLY, as the compiler",
-    "is, because its output is shipped."
+    "is, because its output is shipped.",
+    "",
+    "macaroon (BSD-3-Clause) moved HERE from the root on 2026-12-01 (ASVS",
+    "5.0.0 11.2.1): common/crypto.js computes the macaroon HMAC chain on",
+    "node's OpenSSL, and no service module requires the package. It is the",
+    "ORACLE tests/macaroon_openssl.js and tests/gnap_token_formats.js hold",
+    "that chain to, both ways, with the sjcl, tweetnacl and tweetnacl-util",
+    "it brings. Pinned exactly, at the version the service ran, so the",
+    "second opinion is the implementation every stored macaroon was minted",
+    "by."
   ],
   "dependencies": {
+    "@biscuit-auth/biscuit-wasm": "0.6.0",
     "@noble/curves": "1.4.0",
     "@noble/hashes": "1.4.0",
     "@noble/post-quantum": "^0.4.1",
@@ -95,6 +105,7 @@
     "acorn": "^8.18.0",
     "commander": "^14.0.2",
     "esbuild": "0.28.2",
+    "macaroon": "3.0.4",
     "mysql2": "^3.24.6",
     "node-forge": "^1.3.1",
     "selenium-webdriver": "^4.38.0",
