@@ -14445,8 +14445,7 @@ class OAuth2Server {
       log.debug("Leaving OAuth2Server.groupsResponse(). Not verified.");
       return;
     }
-    if (claims.typ !== 'Bearer' || self.refusedNow(claims.jti) ||
-        stats.isRevoked(claims.jti)) {
+    if (claims.typ !== 'Bearer' || stats.isRevoked(claims.jti)) {
       refuse('STS-OAUTH-1018', 'This is not a live access token: it is ' +
              'another kind of token, or it was revoked.');
       log.debug("Leaving OAuth2Server.groupsResponse(). Not live.");
@@ -14620,7 +14619,7 @@ class OAuth2Server {
         'refresh ' +
         'token or an id_token apart from the access token UserInfo needs.');
     }
-    if (self.refusedNow(claims.jti) || stats.isRevoked(claims.jti)) {
+    if (stats.isRevoked(claims.jti)) {
       errorCodes.mark(res, 'STS-OAUTH-0174');
       log.debug("Leaving OAuth2Server.userinfoResponse().");
       return challenge(401, 'invalid_token',
@@ -21274,23 +21273,6 @@ class OAuth2Server {
              amr: Array.isArray(answer.amr) ? answer.amr : [] };
   }
 
-  // ---------------------------------------------------------------------------
-  // A PRESENTED TOKEN DECIDED AGAIN (ASVS 5.0.0 8.3.2, #2321): one keyed read
-  // of its record and its policy questions, memoised by nothing — a bounded
-  // cost per call, and only where the realm revokes on an authorization
-  // change. A token now refused is revoked here, so the door answers it as
-  // the revoked token it now is. `oauth-oidc/token_redecision.ts` argues it;
-  // lazily required, because it is built after this module.
-  // ---------------------------------------------------------------------------
-  private refusedNow(jti: Json): boolean {
-    const { log } = this.deps;
-    log.debug("Entering OAuth2Server.refusedNow().");
-    const refused = !!jti &&
-      !!require('./token_redecision').refusesNow(String(jti));
-    log.debug("Leaving OAuth2Server.refusedNow(). " + refused);
-    return refused;
-  }
-
   private introspectionOf(token: Json,
                           shape?: (claims: Json) => Json): Json {
     const { log, stats, refreshTokenCrypto } = this.deps;
@@ -21313,8 +21295,7 @@ class OAuth2Server {
     if (presented.indexOf('.') < 0) {
       const found = opaqueAccessToken.lookup(presented);
       if (found.kind === 'active') {
-        if (self.refusedNow(found.claims && found.claims.jti) ||
-            stats.isRevoked(found.claims && found.claims.jti)) {
+        if (stats.isRevoked(found.claims && found.claims.jti)) {
           log.debug("Leaving OAuth2Server.introspectionOf(). Revoked.");
           return inactive;
         }
@@ -21360,7 +21341,7 @@ class OAuth2Server {
                 "that is not encrypted, or a JWE that is not a refresh token.");
       return inactive;
     }
-    if (self.refusedNow(claims.jti) || stats.isRevoked(claims.jti)) {
+    if (stats.isRevoked(claims.jti)) {
       log.debug("Leaving OAuth2Server.introspectionOf(). Revoked.");
       return inactive;
     }

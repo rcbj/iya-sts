@@ -908,13 +908,7 @@ class AccountApi {
     // 10.3.3).
     const person = String(helpers.nameForSubject(claims.sub) ||
                           claims.username || '');
-    // DECIDED AGAIN (ASVS 5.0.0 8.3.2, #2321): a token a policy or an
-    // attribute now refuses is revoked first, so it is answered as revoked
-    // (`oauth-oidc/token_redecision.ts`; lazily, it is built after this).
-    if ((claims.jti &&
-         (require('../oauth-oidc/token_redecision')
-           .refusesNow(String(claims.jti)) ||
-          stats.isRevoked(String(claims.jti)))) ||
+    if ((claims.jti && stats.isRevoked(String(claims.jti))) ||
         (person && lazy.accountState().isDisabled(person))) {
       log.debug("Leaving AccountApi.authenticate(). Revoked or disabled.");
       return this.unauthorized(res, 'STS-ACCOUNT-0007', 'invalid_token',

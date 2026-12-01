@@ -202,7 +202,7 @@ application asks again and is granted what the policy allows now.
 
 | Change | Which tokens are decided again | When |
 |---|---|---|
-| The realm's issuance policy, its root or any document under `ou=policies` that is not one of the two below (this is also where the delegation rules live) | Every live access and refresh token in the realm | By the job, a page of the token register (500 records) at a time |
+| The realm's issuance policy, its root or any document under `ou=policies` that is not one of the two below (this is also where the delegation rules live) | Every live access and refresh token in the realm | By the job, a page of the token register (500 records) at a time and at most 20 pages a run; several such changes waiting are one walk |
 | A dynamic role's eligibility policy | The tokens whose `roles` claim names the role | By the job |
 | An application's fine-grained authorization policy | The tokens carrying an RFC 9396 detail of a type the application declares | By the job |
 | An attribute of a person that a policy in the realm reads | That person's tokens | Before the write answers |
@@ -234,15 +234,26 @@ still held:
 
 The questions are asked as a preview: nothing is audited or counted per
 token, and a person holding many tokens of one client costs one decision.
-Only a decision to refuse revokes: a policy that cannot be evaluated, a
-hold, or a realm being removed does not.
+The issuance question is asked with the claims a refresh presents, without
+the person's current risk standing and without the session's device-bound
+binding state: those describe this moment rather than a narrowed policy,
+and the next refresh decides them. Only a decision to refuse revokes: a
+policy that cannot be evaluated, a hold, or a realm being removed does not.
+For a dynamic role only the role's policy answering **Deny** revokes; a
+policy that is missing (being re-added, or a directory copy that lags),
+disabled, not the role's own, or that does not apply revokes nothing.
 
-**A token presented before the job reaches it is decided again at the door.**
-`/oauth2/introspect`, UserInfo and the gates of `/admin-api`,
-`/account-api` and `/report-api` decide the token they are handed again —
-one read of its record and its decision — and refuse a token the policy now
-refuses exactly as they refuse a revoked one. The refresh grant already
-decides the issuance and fine-grained policies again at every refresh.
+**A token whose RFC 9396 details were too large to keep** (more than 2 KiB)
+keeps the details' types. It is revoked when one of them belongs to an
+application that enforces fine-grained authorization, because its details
+cannot be decided again; the application asks again and is decided whole.
+
+**A narrowed token stops working when the job reaches it or at its next
+refresh, whichever comes first.** No endpoint decides a presented token
+again: introspection, UserInfo and the gates of `/admin-api`,
+`/account-api` and `/report-api` refuse it once it is revoked. The refresh
+grant decides the issuance and fine-grained policies again at every
+refresh, so a refresh token is refused at once.
 
 **Each change writes one audit row**, `oauth2.authorization-change-revoked`,
 with `change` `policy-changed` or `attribute-changed`, the number revoked,
@@ -254,8 +265,8 @@ announced as CAEP `session-revoked`, as every revocation is.
 record in the realm once, a page per step of the job, with one policy
 evaluation per distinct question. A role's or an application's policy reads
 only the tokens filed under it. An attribute change reads that person's
-tokens. A door re-decision is one record read and one policy evaluation per
-call, in a realm where the setting is on.
+tokens. A realm-wide walk is at most 10 000 records a run of the job (every
+5 seconds), so a large register is reached over several runs.
 
 **What is not reached, said:**
 
@@ -268,8 +279,8 @@ call, in a realm where the setting is on.
 * **A token issued before this version** keeps no RFC 9396 details, `acr`
   or `amr` and is not filed by role or detail type: a change to a role's
   eligibility policy or an application's fine-grained policy does not find
-  it. A change to a realm-wide policy, an attribute change and the doors
-  still decide its issuance question.
+  it. A change to a realm-wide policy and an attribute change still decide
+  its issuance question.
 * GNAP's tokens, a token issued in another cell, and a JWT a resource
   server validates by its signature alone, for the reasons above.
 

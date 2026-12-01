@@ -16,10 +16,14 @@
 //      Indeterminate, a hold and a realm being removed do not; the answer
 //      memoised by question; the FGA policy asked as a dry run at
 //      `refresh`, a `deny` revoking and a `failure` not; a dynamic role's
-//      eligibility asked with the token's own acr and amr, 0319 revoking,
-//      a fault (0318) and a static role not; a door's `refusesNow()`
-//      revoking a refused token once, nothing when the realm is off, and
-//      a throw logged STS-OAUTH-1028 and the token standing; a policy
+//      eligibility asked with the token's own acr and amr, only an
+//      affirmative Deny (0319 with `Deny`) revoking — a NotApplicable, a
+//      policy not in ou=policies (0314), not the role's own (0315), a fault
+//      (0318) and a static role not; the issuance question asked with the
+//      refresh grant's claims, `risk: null` and the session without its
+//      device-bound binding; details too large to keep revoked only when a
+//      type they carry belongs to an application that enforces FGA; no
+//      door re-decision (`refusesNow` is gone); a policy
 //      write classified — a role's eligibility policy to `r:<role>`, an
 //      application's FGA policy to `ad:<type>` for each type it declares,
 //      anything else to a realm-wide scan, nothing when off; a person's
@@ -32,8 +36,12 @@
 //      tested; a page that cannot be read is STS-OAUTH-1029 and the row
 //      waits; a page claimed by another node is left; a cursor moved under
 //      a page is never written back; two nodes draining one scan revoke
-//      each token once; an attribute change revoking nothing audits
-//      nothing.
+//      each token once; at most SCAN_PAGES_PER_RUN pages a run, the next
+//      run continuing from the cursor; three scan rows folded into ONE
+//      walk; and two nodes with overlapping edits — two written before the
+//      walk, one during it — walking the register exactly twice, every row
+//      covered and audited once, none lost; an attribute change revoking
+//      nothing audits nothing.
 //   3. THE SERVICE, in a child process on an ephemeral loopback port, with
 //      `oauth2.revokeOnAuthorizationChange` on and the realm's issuance
 //      policy overridden by one that reads `departmentNumber`:
@@ -41,20 +49,23 @@
 //         their access token is inactive at once; another person's is not;
 //         one audit row with the count;
 //      b. the policy rewritten to refuse the client: nothing in the write,
-//         a token presented at introspection refused at the door at once,
-//         one never presented revoked by the job's drain, one audit row
-//         saying how many records it tested;
-//      c. the setting off: an attribute change revokes nothing and the
-//         door decides nothing.
+//         a token presented at introspection still ACTIVE before the job
+//         (no per-request re-decision), its refresh refused at once, both
+//         revoked by the job's drain, one audit row saying how many
+//         records it tested;
+//      c. the setting off: an attribute change revokes nothing.
 //
 // **MUTATION RECORD** (each against the compiled tree, this file alone):
-// the issuance re-decision never refusing turns 1d, 1l, 3a1, 3a2, 3a4,
-// 3a5, 3b2, 3b3 and 3b4 red; an Indeterminate revoking, 1d; every
-// attribute change triggering, 1u; the scan's cursor written without
-// comparing it, 2h; the claims-instant margin removed, 2d and 2e;
-// `putEntry()` not noting a policy write, 3b1, 3b3 and 3b4;
-// `noteAccountChange()` not noting an attribute write, 3a1, 3a4 and 3a5;
-// introspection not deciding again, 3b2.
+// the issuance re-decision never refusing turns 1d, 3a1, 3a2, 3a4, 3a5,
+// 3b3 and 3b4 red; an Indeterminate revoking, 1d; every attribute change
+// triggering, 1u; the scan's cursor written without comparing it, 2h; the
+// claims-instant margin removed, 2d and 2e; `putEntry()` not noting a
+// policy write, 3b1, 3b3 and 3b4; `noteAccountChange()` not noting an
+// attribute write, 3a1, 3a4 and 3a5; any 0314/0315 revoking again (the
+// old list), 1j-ii; the decision not asked to be Deny, 1j-iii; risk left
+// to the live standing, 1b-ii; the session's binding handed over, 1b-ii;
+// unknown details never revoking, 1h-iii; no page cap, 2k; no fold, 2l
+// and 2m.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -157,6 +168,9 @@ function redecisionFakes(options) {
         return o.session && o.session.id === id ? o.session : null;
       } };
     },
+    fgaEnforced: function (identifier) {
+      return (o.enforcing || []).indexOf(identifier) >= 0;
+    },
     details: function () {
       return {
         fineGrainedRefusal: function (details, facts) {
@@ -233,6 +247,21 @@ function redecision(t) {
           '1b. asked as a PREVIEW (nothing audited per token), the device ' +
           'deferred, about the token\'s client, person, scope and grant',
           JSON.stringify(asked));
+  f = redecisionFakes({ session: { id: 's1', risk: 'high',
+    dbsc: { offeredAt: 1 } } });
+  new Cls(f.deps).refusal(record({ sessionId: 's1' }));
+  const withSession = f.calls.gate[0] || {};
+  t.check(Object.prototype.hasOwnProperty.call(withSession, 'risk') &&
+          withSession.risk === null && withSession.session &&
+          withSession.session.id === 's1' && !withSession.session.dbsc &&
+          withSession.claims && withSession.claims.sub === 'urn:uuid:a' &&
+          withSession.claims.client_id === 'web-app' &&
+          withSession.claims.scope === 'openid read' &&
+          !withSession.claims.roles,
+          '1b-ii. asked with `risk: null` (never the live standing), the ' +
+          'session without its device-bound binding (pending to timed out ' +
+          'is the clock), and the claims the refresh grant presents',
+          JSON.stringify(withSession));
   f = redecisionFakes();
   lib = new Cls(f.deps);
   lib.refusal(record({ kind: 'refresh_token' }));
@@ -302,15 +331,25 @@ function redecision(t) {
   } });
   t.check(new Cls(f.deps).refusal(record()) === '' && !f.calls.fga.length,
           '1h-ii. a token keeping no details asks no FGA policy');
+  f = redecisionFakes({ declared: { payment: { identifier: 'bank' },
+                                    other: { identifier: 'shop' } },
+                        enforcing: ['bank'] });
+  t.check(new Cls(f.deps).refusal(record({ detailsUnknown: true,
+    detailTypes: ['payment'] })) === 'fga' && !f.calls.fga.length,
+          '1h-iii. DETAILS TOO LARGE TO KEEP, of a type an enforcing ' +
+          'application declares: revoked, the safe direction');
+  t.equal(new Cls(f.deps).refusal(record({ detailsUnknown: true,
+    detailTypes: ['other', 'unknown'] })), '',
+          '1h-iv. of types no enforcing application declares: kept');
 
   // 1i-1k. Eligibility.
   f = redecisionFakes({ dynamic: ['approver'], eligible: function () {
-    return { eligible: false, code: 'STS-XACML-0319' };
+    return { eligible: false, code: 'STS-XACML-0319', decision: 'Deny' };
   } });
   t.equal(new Cls(f.deps).refusal(record({ roles: ['approver'],
                                            acr: 'mfa', amr: ['pwd', 'otp'] })),
-          'eligibility', '1i. a dynamic role the person is no longer ' +
-          'eligible for revokes');
+          'eligibility', '1i. a dynamic role whose policy now DENIES the ' +
+          'person revokes');
   const e = f.calls.eligibility[0] || {};
   t.check(e.stage === 'issue' && e.acr === 'mfa' && e.amr.join() ===
           'pwd,otp' && e.username === 'alice' && e.application === 'web-app',
@@ -321,6 +360,25 @@ function redecision(t) {
   } });
   t.equal(new Cls(f.deps).refusal(record({ roles: ['approver'] })), '',
           '1j. an eligibility fault does not revoke');
+  [['STS-XACML-0314', 'a policy not in ou=policies (deleted and re-added, ' +
+    'or a lagging or cold directory copy)'],
+   ['STS-XACML-0315', 'a policy that is not the role\'s own']]
+    .forEach(function (one) {
+      const g = redecisionFakes({ dynamic: ['approver'],
+                                  eligible: function () {
+                                    return { eligible: false, code: one[0] };
+                                  } });
+      t.equal(new Cls(g.deps).refusal(record({ roles: ['approver'] })), '',
+              '1j-ii. ' + one[0] + ', ' + one[1] + ': cannot decide, so ' +
+              'nothing is revoked');
+    });
+  f = redecisionFakes({ dynamic: ['approver'], eligible: function () {
+    return { eligible: false, code: 'STS-XACML-0319',
+             decision: 'NotApplicable' };
+  } });
+  t.equal(new Cls(f.deps).refusal(record({ roles: ['approver'] })), '',
+          '1j-iii. a NotApplicable is not an affirmative Deny: nothing ' +
+          'revoked');
   f = redecisionFakes({ dynamic: [], eligible: function () {
     return { eligible: false, code: 'STS-XACML-0319' };
   } });
@@ -328,34 +386,10 @@ function redecision(t) {
           !f.calls.eligibility.length,
           '1k. a static role is not asked about');
 
-  // 1l-1o. The door.
-  f = redecisionFakes({ records: { j1: record() }, gate: function () {
-    return { allowed: false, decision: 'Deny' };
-  } });
-  lib = new Cls(f.deps);
-  t.check(lib.refusesNow('j1') === true && f.calls.revoked.join() === 'j1',
-          '1l. a door\'s token now refused is revoked and refused');
-  f = redecisionFakes({ records: { j1: record({ revoked: true }) },
-                        gate: function () {
-                          return { allowed: false, decision: 'Deny' };
-                        } });
-  t.check(new Cls(f.deps).refusesNow('j1') === false &&
-          !f.calls.revoked.length && !f.calls.gate.length,
-          '1m. a token already revoked is not decided again');
-  f = redecisionFakes({ enabled: false, records: { j1: record() },
-                        gate: function () {
-                          return { allowed: false, decision: 'Deny' };
-                        } });
-  t.check(new Cls(f.deps).refusesNow('j1') === false &&
-          f.calls.records === 0 && !f.calls.gate.length,
-          '1n. a realm that does not revoke reads no record and asks no ' +
-          'policy at the door');
-  f = redecisionFakes({ records: { j1: record() }, gateThrows: true });
-  t.check(new Cls(f.deps).refusesNow('j1') === false &&
-          f.calls.errors.some(function (one) {
-            return /STS-OAUTH-1028/.test(one);
-          }), '1o. a re-decision that throws is STS-OAUTH-1028 and the ' +
-          'token stands');
+  // 1l. No door re-decides (the owner's decision on #2387).
+  t.check(mod.refusesNow === undefined &&
+          typeof Cls.prototype.refusesNow === 'undefined',
+          '1l. NO PER-REQUEST RE-DECISION: the module offers no door call');
 
   // 1p-1s. A policy write.
   f = redecisionFakes();
@@ -561,7 +595,7 @@ function jobFakes(options) {
     scheduler: function () {
       return null;
     },
-    newId: function () {
+    newId: o.newId || function () {
       return 'scan-1';
     },
     now: function () {
@@ -699,6 +733,104 @@ async function job(t) {
           a.calls.audits.length + b.calls.audits.length === 1,
           '2i. two nodes draining one scan revoke each refused token once ' +
           'and audit the change once', JSON.stringify(revokedOnce));
+
+  // 2k. At most SCAN_PAGES_PER_RUN pages a run.
+  claims = fakeClaims();
+  f = jobFakes({ n: 25, page: 1, refused: ['t0000', 't0024'],
+                 claims: claims });
+  lib = new Cls(f.deps);
+  lib.scanStarted({ change: 'policy-changed', target: 'root', at: AT });
+  out = await lib.drain('r832b');
+  const partway = f.deps.rows.realmMap('r832b').get('scan-1');
+  t.check(f.calls.pages.length === 20 && !out.finished &&
+          !!partway && partway.after === 't0019' &&
+          f.calls.revoked.join() === 't0000',
+          '2k. a run walks at most 20 pages and leaves the cursor where it ' +
+          'stopped', JSON.stringify(out) + ' ' + f.calls.pages.length);
+  out = await lib.drain('r832b');
+  t.check(out.finished === 1 && f.calls.pages.length === 25 &&
+          f.calls.revoked.join() === 't0000,t0024' &&
+          !f.deps.rows.realmMap('r832b').size,
+          '2k-ii. and the next run continues from it to the end',
+          JSON.stringify(out));
+
+  // 2l. Three scan rows, one walk.
+  claims = fakeClaims();
+  let n = 0;
+  f = jobFakes({ n: 6, page: 3, refused: ['t0002'], claims: claims,
+                 newId: function () {
+                   n++;
+                   return 'scan-' + n;
+                 } });
+  lib = new Cls(f.deps);
+  ['p1', 'p2', 'p3'].forEach(function (target, i) {
+    lib.scanStarted({ change: 'policy-changed', target: target,
+                      at: AT + i });
+  });
+  out = await lib.drain('r832b');
+  t.check(f.calls.pages.join('|') === '|t0002' && out.finished === 3 &&
+          !f.deps.rows.realmMap('r832b').size &&
+          f.calls.audits.length === 3 &&
+          f.calls.audits.every(function (one) {
+            return /one walk for 3 changes/.test(String(one.detail &&
+                                                         one.detail.why ||
+                                                         one.message || '')) ||
+              JSON.stringify(one).indexOf('one walk for 3 changes') >= 0;
+          }),
+          '2l. three realm policy changes are ONE walk of the register: ' +
+          'every row covered, each change audited once',
+          JSON.stringify({ pages: f.calls.pages, out: out }));
+
+  // 2m. Two nodes, overlapping edits: no double walk, no scan lost.
+  claims = fakeClaims();
+  const shared2 = fakeRows();
+  let m = 0;
+  const nextId = function () {
+    m++;
+    return 'scan-' + m;
+  };
+  const pagesBy = { a: [], b: [] };
+  let late = null;
+  const nodeA = jobFakes({ n: 6, page: 3, claims: claims, rows: shared2,
+                           refused: ['t0001'], newId: nextId,
+                           onPage: function (after) {
+                             pagesBy.a.push(after);
+                             if (after === 't0002' && !late) {
+                               // An edit arriving on node B mid-walk.
+                               late = new Cls(nodeB.deps).scanStarted({
+                                 change: 'policy-changed', target: 'p3',
+                                 at: AT + 2 });
+                             }
+                           } });
+  const nodeB = jobFakes({ n: 6, page: 3, claims: claims, rows: shared2,
+                           refused: ['t0001'], newId: nextId,
+                           onPage: function (after) {
+                             pagesBy.b.push(after);
+                           } });
+  new Cls(nodeA.deps).scanStarted({ change: 'policy-changed', target: 'p1',
+                                    at: AT });
+  new Cls(nodeB.deps).scanStarted({ change: 'policy-changed', target: 'p2',
+                                    at: AT + 1 });
+  await Promise.all([new Cls(nodeA.deps).drain('r832b'),
+                     new Cls(nodeB.deps).drain('r832b')]);
+  for (let i = 0; i < 4 && shared2.realmMap('r832b').size; i++) {
+    await new Cls(i % 2 ? nodeA.deps : nodeB.deps).drain('r832b');
+  }
+  const walked = pagesBy.a.concat(pagesBy.b);
+  const firstPages = walked.filter(function (one) {
+    return one === '';
+  }).length;
+  const audits = nodeA.calls.audits.concat(nodeB.calls.audits);
+  t.check(late === true && firstPages === 2 && walked.length === 4 &&
+          !shared2.realmMap('r832b').size && audits.length === 3 &&
+          audits.map(function (one) {
+            return one.detail && one.detail.target || one.target;
+          }).filter(Boolean).length <= 3,
+          '2m. TWO NODES, OVERLAPPING EDITS: the two edits before the walk ' +
+          'are one walk, the one during it a second, each page walked once ' +
+          'per walk by one node, no row left and every change audited once',
+          JSON.stringify({ walked: walked, audits: audits.length,
+                           left: shared2.realmMap('r832b').size }));
 
   // 2j. An attribute change that revoked nothing is not audited.
   claims = fakeClaims();
@@ -922,16 +1054,26 @@ function childMain() {
          'in the write: one realm-wide change is waiting for the job',
          JSON.stringify(narrowed) + ' pending ' +
          revocation.pendingIn(realms.DEFAULT_ID));
-    note(!(await active(carol.access_token)) &&
-         stats.isRevoked(jtiOf(carol.access_token)),
-         '3b2. A TOKEN PRESENTED BEFORE THE JOB REACHES IT IS REFUSED AT ' +
-         'THE DOOR: carol\'s access token is decided again at ' +
-         'introspection, inactive and revoked');
+    note((await active(carol.access_token)) &&
+         !stats.isRevoked(jtiOf(carol.access_token)),
+         '3b2. NO PER-REQUEST RE-DECISION: carol\'s access token presented ' +
+         'at introspection before the job reaches it is still active');
+    const refreshed = await request(port, 'POST', '/oauth2/token',
+      Object.assign({ grant_type: 'refresh_token',
+                      refresh_token: String(carol.refresh_token || '') },
+                    C));
+    note(carol.refresh_token && refreshed.status >= 400 &&
+         !(refreshed.json && refreshed.json.access_token),
+         '3b2-ii. but her next refresh is refused at once: the refresh ' +
+         'grant decides the narrowed policy', refreshed.status + ' ' +
+         JSON.stringify(refreshed.json).slice(0, 200));
     const drained = await revocation.drain(realms.DEFAULT_ID);
-    note(stats.isRevoked(jtiOf(dave.access_token)) &&
+    note(stats.isRevoked(jtiOf(carol.access_token)) &&
+         stats.isRevoked(jtiOf(dave.access_token)) &&
+         !(await active(carol.access_token)) &&
          revocation.pendingIn(realms.DEFAULT_ID) === 0,
          '3b3. the job decides the realm\'s register again and revokes ' +
-         'dave\'s tokens, which nobody presented', JSON.stringify(drained));
+         'carol\'s and dave\'s tokens', JSON.stringify(drained));
     const pRows = rowsOf('policy-changed');
     const last = pRows[0] || {};
     note(pRows.length === before + 1 && last.detail &&
@@ -948,8 +1090,8 @@ function childMain() {
     setDept('r832b-erin', 'quarantine');
     note(erin.access_token && !stats.isRevoked(jtiOf(erin.access_token)) &&
          (await active(erin.access_token)),
-         '3c. the setting off: an attribute change revokes nothing and the ' +
-         'door decides nothing (today\'s behaviour)');
+         '3c. the setting off: an attribute change revokes nothing ' +
+         '(today\'s behaviour)');
 
     server.close();
     require('fs').writeFileSync(OUT, JSON.stringify(findings));

@@ -183,6 +183,18 @@
 //     (`admin_stats.tokensPage()`, 500 rows), claimed as `<row>|scan|<after>`
 //     and moved by compare and set like a chunk's cursor. A page that
 //     cannot be read is `STS-OAUTH-1029` and the row waits for the next run.
+//     **A RUN WALKS AT MOST `SCAN_PAGES_PER_RUN` PAGES** (the merger's review
+//     of #2387: a whole register in one run held the job's node for as long
+//     as the register was long); the next run, 5 s later, continues from
+//     the cursor the last page set. **AND THE SCAN ROWS OF A REALM ARE ONE
+//     WALK** (`drainScans()`): every change writes a row of its own — so two
+//     nodes writing at once cannot lose one — and before a walk's first page
+//     the run FOLDS every scan row waiting into the walk (`covers`, the
+//     latest change's instant as `coveredAt`), by compare and set on the
+//     walker's cursor. A change that arrives once the walk has begun waits
+//     for the next walk, which the run after the walk ends starts. So ten
+//     policy saves are one walk, or two when they straddle the first page,
+//     and a row is deleted only by the walk that covered it.
 //   Both audit one `oauth2.authorization-change-revoked` row per change,
 //   `change` naming it (`policy-changed`, `attribute-changed`), and revoke
 //   with `initiatingEntity: 'policy'`.
@@ -233,6 +245,11 @@ const DRAIN_EVERY_MS = 5000;
 // lagging copy of the directory and still be held to it (see the header):
 // twice `workers.readBarrierTimeoutMs`' default.
 const CHANGE_MARGIN_MS = 60 * 1000;
+
+// The most pages of the token register one run of the job walks for a
+// realm-wide re-decision: 20 pages of 500, 10 000 records a run, 2 000 a
+// second at the job's 5 s. A larger register is walked over several runs.
+const SCAN_PAGES_PER_RUN = 20;
 
 // How old a chunk with no header must be before the job removes it: a
 // header is written just after its chunks, so a younger one may be another
@@ -330,6 +347,10 @@ interface PendingRow {
   scan?: boolean;
   after?: string;
   tested?: number;
+  // The scan rows this walk covers (itself among them), folded in before
+  // its first page, and the latest of their instants.
+  covers?: string[];
+  coveredAt?: number;
 }
 
 interface PendingStore {
@@ -640,7 +661,7 @@ class AuthorizationRevocation {
         log.error(codes.tag('STS-OAUTH-1025') + 'oauth2: the realm\'s ' +
                   'tokens could not be written down to be decided again ' +
                   'after ' + (notice.why || notice.change) + ', and keep ' +
-                  'their authorization until they expire or are presented: ' +
+                  'their authorization until they expire or are refreshed: ' +
                   ((e && e.message) || e));
         self.record(notice.change, notice.target, notice.actor || '',
                     notice.why || '', 0, 0, 'STS-OAUTH-1025', 0);
@@ -694,20 +715,81 @@ class AuthorizationRevocation {
     return { revoked: revoked, tested: tested, failed: failed };
   }
 
-  // A SCAN row drained a page at a time: each page claimed by the cursor it
-  // starts at, the cursor moved by compare and set. Answers false when the
-  // run is no longer the owner's.
+  // THE REALM'S SCAN ROWS AS ONE WALK. The walker is the scan row already
+  // walking (a cursor, or `covers` written), else the oldest; before its
+  // first page every scan row waiting is folded into it. Then at most
+  // SCAN_PAGES_PER_RUN pages. Answers false when the run is no longer the
+  // owner's.
+  private async drainScans(realm: string, ctx: Json,
+                           out: Json): Promise<boolean> {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationRevocation.drainScans(). " + realm);
+    const store = this.deps.rows.realmMap(realm);
+    const scans: PendingRow[] = Array.from(store.values())
+      .filter(function (row: Json) {
+        return !!row && row.scan === true;
+      }).sort(function (a: Json, b: Json) {
+        return Number(a.createdAt) - Number(b.createdAt) ||
+          String(a.id).localeCompare(String(b.id));
+      });
+    if (!scans.length) {
+      log.debug("Leaving AuthorizationRevocation.drainScans(). None.");
+      return true;
+    }
+    const walking = scans.filter(function (row) {
+      return String(row.after || '') !== '' || Array.isArray(row.covers);
+    })[0];
+    const walker = walking || scans[0];
+    if (String(walker.after || '') === '') {
+      const covers = scans.map(function (row) {
+        return String(row.id);
+      });
+      const at = scans.reduce(function (most, row) {
+        return Math.max(most, Number(row.createdAt) || 0);
+      }, 0);
+      // COMPARE AND SET on the walker's cursor: fold only while no page of
+      // it has been walked, so a change folded in is one the walk decides
+      // from its first record.
+      const now: PendingRow | undefined = store.get(walker.id);
+      if (!now || String(now.after || '') !== '') {
+        log.debug("Leaving AuthorizationRevocation.drainScans(). The " +
+                  "walker moved under the fold.");
+        return true;
+      }
+      if (JSON.stringify(now.covers || []) !== JSON.stringify(covers) ||
+          Number(now.coveredAt) !== at) {
+        store.set(walker.id, Object.assign({}, now, {
+          covers: covers, coveredAt: at }));
+      }
+    }
+    const going = await this.drainScan(realm, String(walker.id), ctx, out);
+    log.debug("Leaving AuthorizationRevocation.drainScans(). " + going);
+    return going;
+  }
+
+  // One walk drained a page at a time, at most SCAN_PAGES_PER_RUN pages:
+  // each page claimed by the cursor it starts at, the cursor moved by
+  // compare and set. At the end the walker and every row it covers are
+  // deleted, each change audited. Answers false when the run is no longer
+  // the owner's.
   private async drainScan(realm: string, id: string, ctx: Json,
                           out: Json): Promise<boolean> {
     const { log, errorCodes: codes, realms: realmTable } = this.deps;
     log.debug("Entering AuthorizationRevocation.drainScan(). " + id);
     const self = this;
     const store = this.deps.rows.realmMap(realm);
+    let pages = 0;
     for (;;) {
       if (ctx && typeof ctx.stillOwner === 'function' && !ctx.stillOwner()) {
         log.debug("Leaving AuthorizationRevocation.drainScan(). No longer " +
                   "the run's owner.");
         return false;
+      }
+      if (pages >= SCAN_PAGES_PER_RUN) {
+        out.waiting++;
+        log.debug("AuthorizationRevocation.drainScan(): " + pages +
+                  " pages walked; the next run continues.");
+        break;
       }
       const row: PendingRow | undefined = store.get(id);
       if (!row) {
@@ -729,6 +811,11 @@ class AuthorizationRevocation {
                   String((claimed && claimed.why) || 'no answer'));
         break;
       }
+      pages++;
+      const covers = Array.isArray(row.covers) && row.covers.length
+        ? row.covers : [id];
+      const why = covers.length > 1
+        ? covers.length + ' realm policy changes' : (row.why || row.change);
       let unread = '';
       let next = '';
       const page = realmTable.run(realm, function (): Json {
@@ -742,15 +829,15 @@ class AuthorizationRevocation {
           return null;
         }
         next = String(read.next || '');
-        return self.revokePage(read.rows || [], Number(row.createdAt),
-                               row.why || row.change);
+        return self.revokePage(read.rows || [],
+                               Number(row.coveredAt || row.createdAt), why);
       }) as { revoked: number; tested: number; failed: string } | null;
       if (!page) {
         out.failed++;
         log.error(codes.tag('STS-OAUTH-1029') + 'oauth2: a page of the ' +
                   'token register could not be read to decide it again ' +
-                  'after ' + (row.why || row.change) + '; the change waits ' +
-                  'for the next run: ' + unread);
+                  'after ' + why + '; the change waits for the next run: ' +
+                  unread);
         break;
       }
       out.slices++;
@@ -766,11 +853,25 @@ class AuthorizationRevocation {
       const tested = Number(now.tested || 0) + page.tested;
       const failed = page.failed || now.failed || '';
       if (!next) {
-        store.delete(id);
-        out.finished++;
+        const done = Array.isArray(now.covers) && now.covers.length
+          ? now.covers : [id];
+        const audited: PendingRow[] = [];
+        done.forEach(function (one: string) {
+          const held: PendingRow | undefined = store.get(one);
+          if (held) {
+            audited.push(held);
+            store.delete(one);
+          }
+        });
+        out.finished += audited.length;
         realmTable.run(realm, function () {
-          self.record(now.change, now.target, now.actor, now.why, 0,
-                      revoked, failed ? 'STS-OAUTH-1028' : '', tested);
+          audited.forEach(function (one) {
+            self.record(one.change, one.target, one.actor,
+                        one.why + (audited.length > 1
+                          ? ' (one walk for ' + audited.length +
+                            ' changes)' : ''),
+                        0, revoked, failed ? 'STS-OAUTH-1028' : '', tested);
+          });
         });
         break;
       }
@@ -782,7 +883,8 @@ class AuthorizationRevocation {
         setImmediate(resolve);
       });
     }
-    log.debug("Leaving AuthorizationRevocation.drainScan().");
+    log.debug("Leaving AuthorizationRevocation.drainScan(). " + pages +
+              " page(s).");
     return true;
   }
 
@@ -1100,15 +1202,16 @@ class AuthorizationRevocation {
     }).map(function (row: Json) {
       return String(row.id);
     });
+    // THE REALM-WIDE RE-DECISIONS FIRST, AS ONE WALK (`drainScans()`).
+    if (!(await this.drainScans(realm, ctx, out))) {
+      log.debug("Leaving AuthorizationRevocation.drain(). No longer " +
+                "the run's owner.");
+      return out;
+    }
     for (const id of ids) {
       out.changes++;
       const head: PendingRow | undefined = store.get(id);
       if (head && head.scan) {
-        if (!(await this.drainScan(realm, id, ctx, out))) {
-          log.debug("Leaving AuthorizationRevocation.drain(). No longer " +
-                    "the run's owner.");
-          return out;
-        }
         continue;
       }
       for (;;) {

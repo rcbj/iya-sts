@@ -34,7 +34,8 @@ const log = require('bunyan').createLogger({
 // What the register keeps for matching and re-deciding, and one more a
 // later change might add: none may reach a view.
 const INTERNAL = ['roles', 'groups', 'rolesUnknown', 'groupsUnknown',
-  'claimsAt', 'authorizationDetails', 'detailsUnknown', 'acr', 'amr',
+  'claimsAt', 'authorizationDetails', 'detailsUnknown', 'detailTypes',
+  'acr', 'amr',
   'someFutureInternalMember'];
 
 function sorted(list) {

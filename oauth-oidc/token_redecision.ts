@@ -32,22 +32,46 @@
 //     client as the application, the person (or, for `client_credentials`,
 //     the client) as the subject, its scope and grant, and the session it
 //     was issued on where that is still held — the refresh's own question.
-//     Asked as a PREVIEW, so nothing is audited or counted per token, and
-//     with the device question DEFERRED: the register does not keep the
-//     device a token request proved, so a device rule is the next refresh's
-//     (said below). Revoked only on a DECISION to refuse: an Indeterminate
-//     (a policy fault, `STS-XACML-0183`), a hold (`deferred`) and a realm
-//     being removed are not decisions about this token.
+//     Asked as a PREVIEW, so nothing is audited or counted per token, with
+//     the claims the refresh grant presents (the refresh token's subject,
+//     client and scope; a token exchange's roles), and with three questions
+//     LEFT OUT because the record cannot answer them the way the issuance
+//     did (the merger's review of #2387, the owner's decision):
+//       - THE DEVICE: the register does not keep the device a token request
+//         proved, so the device question is DEFERRED;
+//       - RISK: asked with `risk: null`. The live standing a person has in
+//         this process (one failed sign-in elsewhere) is not what the
+//         issuance decided on, differs between nodes, and would revoke a
+//         token nothing about which changed;
+//       - THE DEVICE-BOUND SESSION: the session is handed over without its
+//         `dbsc` binding. A binding left `pending` becomes `timedout` by the
+//         clock alone; that is not a narrowing, and the issuance that minted
+//         the token already decided on it.
+//     All three are the next refresh's to decide. Revoked only on a DECISION
+//     to refuse: an Indeterminate (a policy fault, `STS-XACML-0183`), a hold
+//     (`deferred`) and a realm being removed are not decisions about this
+//     token.
 //   * THE FINE-GRAINED POLICY of each application declaring a type among
 //     the token's details: `authorization_details.fineGrainedRefusal()` at
 //     the stage `refresh` — the stage the next refresh would decide it at —
 //     as a DRY RUN (no `fga.decision` row per token); revoked on `deny`, never
-//     on a `failure`.
+//     on a `failure`. A record whose details were too large to keep (over
+//     2 KiB, `detailsUnknown`) keeps their TYPES, and is revoked when one of
+//     them belongs to an application that ENFORCES fine-grained
+//     authorization: the details cannot be decided again, so the token is
+//     treated as refused — the safe direction, since the client asks again
+//     and is decided whole, where keeping it would let a narrowed policy go
+//     unenforced until the token expired.
 //   * THE ELIGIBILITY POLICY of each dynamic role the token carries:
 //     `role_eligibility.decide()` at the stage `issue`, with the token's own
-//     `acr` and `amr`; revoked when the policy does not permit the person
-//     (`STS-XACML-0319`) or no policy admits anybody any more (`0313`,
-//     `0314`, `0315`, `0316`) — never on a fault (`0317`, `0318`).
+//     `acr` and `amr`; revoked ONLY on an affirmative Deny from the role's
+//     policy (`STS-XACML-0319` with the decision `Deny`). Everything else is
+//     "cannot decide" and revokes nothing: a NotApplicable, a policy not in
+//     `ou=policies` (`0314` — deleted and about to be re-added, or a
+//     directory copy that lags or is cold), a policy that is not the role's
+//     own (`0315`), none at all (`0313`), disabled (`0316`), a fault
+//     (`0317`, `0318`). Otherwise one replication lag would revoke every
+//     token carrying the role.
 //
 // A re-decision is MEMOISED per slice (`memo`), keyed by everything the
 // question reads, so a person holding a thousand tokens of one client costs
@@ -84,18 +108,18 @@
 //     nothing and costs one set lookup.
 //
 // The policy writes are handed to the job WHOLE (`deferAll`): a policy
-// save answers at once, and the job, every 5 s, revokes. Until it reaches a
-// token, the DOORS below refuse it.
+// save answers at once, and the job, every 5 s, revokes.
 //
-// **THE DOORS DECIDE AGAIN TOO (`refusesNow()`)**: `/oauth2/introspect`,
-// UserInfo, and the gates of `/admin-api`, `/account-api` and `/report-api`
-// re-decide the token presented — one keyed read of its record and the
-// memoised decision, a bounded cost per call — and revoke it on a refusal,
-// so the revocation set every door reads is the answer, and the door's own
-// revoked-token refusal (its existing code) is what the caller meets. The
-// refresh grant already decides the issuance policy and the FGA policy
-// again (`checkIssuance()`, `fineGrainedRefusal()` at `refresh`), and mints
-// its roles from the selection still eligible; it is unchanged.
+// **NO PER-REQUEST RE-DECISION (the owner's decision on #2387).** No door
+// decides a presented token again: introspection, UserInfo and the gates of
+// `/admin-api`, `/account-api` and `/report-api` read the revocation set as
+// they always did. **A NARROWED TOKEN STOPS WORKING WHEN THE JOB REACHES IT
+// OR AT ITS NEXT REFRESH, WHICHEVER COMES FIRST**: the refresh grant
+// decides the issuance policy and the FGA policy again (`checkIssuance()`,
+// `fineGrainedRefusal()` at `refresh`) and mints its roles from the
+// selection still eligible; it is unchanged. A realm-wide scan reaches the
+// whole register over as many runs as it takes (`SCAN_PAGES_PER_RUN` pages
+// a run), so on a large register the refresh is often first.
 //
 // **WHAT IS NOT REACHED, SAID:**
 //   * A DEVICE RULE: the register keeps no device fact, so a token is
@@ -106,13 +130,13 @@
 //     the subject token's audience the act was decided on.
 //   * A record written before this change keeps no details, `acr` or `amr`
 //     and is filed under no `r:`/`ad:` row: an FGA or eligibility policy
-//     write does not find it (a realm-wide write and the doors still decide
-//     its issuance question).
+//     write does not find it (a realm-wide write still decides its issuance
+//     question).
 //   * GNAP's tokens, a token minted in another cell, and a JWT a third party
 //     validates by its signature alone: `authorization_revocation.ts`'s
 //     header, for the same reasons.
 //
-// **IT NEVER FAILS THE WRITE OR THE DOOR.** A re-decision that throws is
+// **IT NEVER FAILS THE WRITE.** A re-decision that throws is
 // logged (`STS-OAUTH-1028`) and the token stands; a page of the register the
 // job cannot read is `STS-OAUTH-1029`, and the change waits for the next run.
 //
@@ -141,11 +165,9 @@ const ATTRIBUTE_PREFIX = 'urn:sts:xacml:attribute:';
 // The token kinds decided again: the two halves of an OAuth grant.
 const DECIDED_KINDS = ['access_token', 'refresh_token'];
 
-// The eligibility answers that are a decision that nobody, or not this
-// person, is eligible — and so revoke. A fault (0317, 0318) and another
-// application's role (0320) do not.
-const INELIGIBLE = ['STS-XACML-0319', 'STS-XACML-0313', 'STS-XACML-0314',
-                    'STS-XACML-0315', 'STS-XACML-0316'];
+// The one eligibility answer that revokes: the role's own policy decided
+// Deny about this person. Every other code is "cannot decide" (the header).
+const INELIGIBLE = 'STS-XACML-0319';
 
 // What one policy write names, from `ldap/ldap_server.js`.
 interface PolicyNotice {
@@ -183,9 +205,7 @@ interface TokenRedecisionDeps {
     keyed(fn: () => Json): () => Json;
   };
   stats: {
-    tokenRecordOf(jti: string): Json;
     revoke(jti: string, via: string, how: Json, exp?: number): boolean;
-    tokenLive(record: Json): boolean;
     governedKey(kind: string, value: string): string;
   };
   gate: {
@@ -197,6 +217,8 @@ interface TokenRedecisionDeps {
   revocation(): Json;
   authn(): Json;
   details(): Json;
+  // Whether an application enforces fine-grained authorization.
+  fgaEnforced(identifier: string): boolean;
   eligibility(): Json;
   policies(): Json;
 }
@@ -294,13 +316,27 @@ class TokenRedecision {
     const kinds = record.kind === 'refresh_token'
       ? [issuance.ISSUANCE.REFRESH_TOKEN, issuance.ISSUANCE.ACCESS_TOKEN]
       : [issuance.ISSUANCE.ACCESS_TOKEN];
-    // A token exchange decided its token on the subject token's claims;
-    // the token's own roles stand in for them. Every other grant presented
-    // none that carried roles.
+    // THE CLAIMS THE REFRESH GRANT PRESENTS: the refresh token's, which
+    // carry the subject, the client and the scope and no roles. A token
+    // exchange decided its token on the subject token's claims; the token's
+    // own roles stand in for them.
     const rolesClaim = String(this.deps.config.value('roles.claimName') ||
                               'roles');
-    const claims = record.grant === 'token exchange'
-      ? { [rolesClaim]: record.roles || [] } : null;
+    const claims: Json = {
+      sub: String(record.sub || ''), client_id: clientId,
+      scope: String(record.scope || '') };
+    if (record.username) {
+      claims.username = String(record.username);
+    }
+    if (record.grant === 'token exchange') {
+      claims[rolesClaim] = record.roles || [];
+    }
+    // The session WITHOUT its device-bound binding (the header): a binding
+    // that went from pending to timed out is the clock, not a narrowing.
+    const asked: Json = session ? Object.assign({}, session) : null;
+    if (asked) {
+      delete asked.dbsc;
+    }
     for (let i = 0; i < kinds.length; i++) {
       const answer = issuance.check(Object.assign({
         application: clientId,
@@ -310,9 +346,12 @@ class TokenRedecision {
         client: clientId,
         grantType: String(record.grant || ''),
         claims: claims,
+        // Risk is left out (the header): the person's live standing here is
+        // not what the issuance decided on.
+        risk: null,
         preview: true,
         deviceDeferred: true
-      }, session ? { session: session } : {})) || {};
+      }, asked ? { session: asked } : {})) || {};
       if (answer.allowed === false && !answer.deferred &&
           !answer.retiring && answer.decision !== 'Indeterminate') {
         log.debug("Leaving TokenRedecision.issuanceRefusal(). Refused: " +
@@ -330,6 +369,12 @@ class TokenRedecision {
     const { log } = this.deps;
     log.debug("Entering TokenRedecision.fgaRefusal().");
     const details = record.authorizationDetails;
+    if (record.detailsUnknown === true) {
+      const why = this.unknownDetailsRefusal(record);
+      log.debug("Leaving TokenRedecision.fgaRefusal(). Details unknown: " +
+                (why || 'no enforcing type.'));
+      return why;
+    }
     if (!Array.isArray(details) || !details.length) {
       log.debug("Leaving TokenRedecision.fgaRefusal(). No details.");
       return '';
@@ -345,6 +390,27 @@ class TokenRedecision {
     const why = refused && refused.outcome === 'deny' ? 'fga' : '';
     log.debug("Leaving TokenRedecision.fgaRefusal(). " + (why || 'None.'));
     return why;
+  }
+
+  // A record whose details were too large to keep: refused when a type it
+  // carries belongs to an application that enforces fine-grained
+  // authorization, because those details cannot be decided again (the
+  // header: the safe direction).
+  private unknownDetailsRefusal(record: Json): string {
+    const { log } = this.deps;
+    log.debug("Entering TokenRedecision.unknownDetailsRefusal().");
+    const types = Array.isArray(record.detailTypes) ? record.detailTypes : [];
+    const declared = this.deps.details().declaredTypes() || {};
+    const self = this;
+    const enforcing = types.some(function (type: string) {
+      const own = Object.prototype.hasOwnProperty.call(declared, type)
+        ? declared[type] : null;
+      return !!own && !!own.identifier &&
+        self.deps.fgaEnforced(String(own.identifier));
+    });
+    log.debug("Leaving TokenRedecision.unknownDetailsRefusal(). " +
+              enforcing);
+    return enforcing ? 'fga' : '';
   }
 
   // Each dynamic role the token carries, decided again for its person.
@@ -380,8 +446,8 @@ class TokenRedecision {
           clientId: String(record.client_id), stage: 'issue',
           protocol: 'OAuth 2.0', acr: String(record.acr || ''),
           amr: Array.isArray(record.amr) ? record.amr : [] }) || {};
-        if (!answer.eligible &&
-            INELIGIBLE.indexOf(String(answer.code || '')) >= 0) {
+        if (!answer.eligible && String(answer.code || '') === INELIGIBLE &&
+            String(answer.decision || '') === 'Deny') {
           log.debug("Leaving TokenRedecision.eligibilityRefusal(). " +
                     names[j] + ": " + answer.code);
           return 'eligibility';
@@ -391,54 +457,6 @@ class TokenRedecision {
     }
     log.debug("Leaving TokenRedecision.eligibilityRefusal(). Eligible.");
     return '';
-  }
-
-  /**
-   * At a door: decides the presented token again and revokes it when it is
-   * now refused, so the door's own revoked-token refusal answers. In the
-   * ambient realm; nothing when the realm does not revoke on an
-   * authorization change.
-   *
-   * @param jti - the presented token's jti
-   * @returns true when the token was refused (and revoked) now
-   */
-  refusesNow(jti: unknown): boolean {
-    const { log, errorCodes: codes, stats: register } = this.deps;
-    log.debug("Entering TokenRedecision.refusesNow().");
-    if (!jti) {
-      log.debug("Leaving TokenRedecision.refusesNow(). No jti.");
-      return false;
-    }
-    let refused = false;
-    try {
-      if (!this.deps.revocation().enabled()) {
-        log.debug("Leaving TokenRedecision.refusesNow(). Off.");
-        return false;
-      }
-      const record = register.tokenRecordOf(String(jti));
-      if (!record || !record.revocable || record.revoked ||
-          !register.tokenLive(record)) {
-        log.debug("Leaving TokenRedecision.refusesNow(). Not live here.");
-        return false;
-      }
-      const why = this.refusal(record);
-      if (why) {
-        register.revoke(String(jti), 'a policy that now refuses it (' + why +
-                        ', decided again when presented)',
-                        { initiatingEntity: 'policy' }, record.exp);
-        refused = true;
-      }
-    } catch (e: any) {
-      log.debug("Caught in TokenRedecision.refusesNow(): " +
-                ((e && e.message) || e));
-      log.error(codes.tag('STS-OAUTH-1028') + 'oauth2: a token presented ' +
-                'could not be decided again against the policy as it ' +
-                'stands; it is answered as before: ' +
-                ((e && e.message) || e));
-      refused = false;
-    }
-    log.debug("Leaving TokenRedecision.refusesNow(). " + refused);
-    return refused;
   }
 
   /**
@@ -686,6 +704,10 @@ class TokenRedecision {
       details: function (): Json {
         return require('./authorization_details');
       },
+      fgaEnforced: function (identifier: string): boolean {
+        return !!require('../common/applications').fgaStateOf(identifier)
+          .enforced;
+      },
       eligibility: function (): Json {
         try {
           return require('../xacml/role_eligibility');
@@ -747,7 +769,6 @@ export = {
   instanceOrigin: (): string => slot.origin(),
   designatorsOf: TokenRedecision.designatorsOf,
   refusal: slot.forward('refusal'),
-  refusesNow: slot.forward('refusesNow'),
   policyChanged: slot.forward('policyChanged'),
   personAttributesChanged: slot.forward('personAttributesChanged'),
   attributesRead: slot.forward('attributesRead')

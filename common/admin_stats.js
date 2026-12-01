@@ -554,16 +554,15 @@ const tokens = realms.map({
       .slice(0, CARRIED_MAX).forEach(function (role) {
         out.push(governedKey('role', role));
       });
-    (Array.isArray(record && record.authorizationDetails)
-      ? record.authorizationDetails : []).slice(0, CARRIED_MAX)
-      .forEach(function (detail) {
-        if (detail && typeof detail.type === 'string' && detail.type) {
-          const key = governedKey('type', detail.type);
-          if (out.indexOf(key) < 0) {
-            out.push(key);
-          }
-        }
-      });
+    // Filed by the TYPES the token carries, which are kept whether or not
+    // the details themselves were (`detailTypes`), so an FGA policy write
+    // still finds a token whose details were too large to keep.
+    detailTypesOf(record).forEach(function (type) {
+      const key = governedKey('type', type);
+      if (out.indexOf(key) < 0) {
+        out.push(key);
+      }
+    });
     return out;
   },
   // NEWEST FIRST BY WHEN IT WAS ISSUED (2026-10-22, #820): Monitoring →
@@ -691,9 +690,34 @@ function governedKey(kind, value) {
 }
 
 // The largest `authorization_details` a record keeps for the re-decision,
-// as JSON. A token carrying more is marked `detailsUnknown` and is re-decided
-// on nothing it carries (`token_redecision.ts`'s header says so).
-const DETAILS_MAX_BYTES = 8192;
+// as JSON: 2 KiB, so the register's 20 000 records hold at most about 40 MB
+// of details (8 KiB was about 160 MB; the merger's review of #2387). A token
+// carrying more keeps only its TYPES (`detailTypes`) and is marked
+// `detailsUnknown`, and `token_redecision.ts` treats it CONSERVATIVELY: a
+// token whose details it cannot read again is revoked when a type it
+// carries belongs to an application that enforces fine-grained
+// authorization — the client asks again and is decided whole.
+const DETAILS_MAX_BYTES = 2048;
+
+// The `type` of each RFC 9396 detail a token carries, at most CARRIED_MAX,
+// each a string of at most 512 characters, kept whether or not the details
+// are. Per token issued and per index key: no Entering/Leaving pair.
+function detailTypesOf(record) {
+  if (record && Array.isArray(record.detailTypes)) {
+    return record.detailTypes;
+  }
+  const details = record && (Array.isArray(record.authorizationDetails)
+    ? record.authorizationDetails : record.authorization_details);
+  const out = [];
+  (Array.isArray(details) ? details : []).forEach(function (detail) {
+    const type = detail && detail.type;
+    if (typeof type === 'string' && type && type.length <= 512 &&
+        out.indexOf(type) < 0 && out.length < CARRIED_MAX) {
+      out.push(type);
+    }
+  });
+  return out;
+}
 
 // What a record keeps of a token's `authorization_details`: the array where
 // it is small enough to keep, else null. Per token issued: no
@@ -1036,6 +1060,7 @@ function recordJwt(payload, signed, context) {
     // changes. Details too large to keep are said to be unknown, and are
     // re-decided on nothing.
     authorizationDetails: detailsKept(payload.authorization_details),
+    detailTypes: detailTypesOf(payload),
     detailsUnknown: Array.isArray(payload.authorization_details) &&
       payload.authorization_details.length > 0 &&
       !detailsKept(payload.authorization_details),

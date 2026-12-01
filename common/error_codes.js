@@ -12924,8 +12924,8 @@ const CODES = [
     spec: 'invalid_scope (RFC 6749 section 5.2), HTTP 400' },
   { code: 'STS-OAUTH-1028',
     summary: 'A live token could not be decided again against the policy ' +
-      'as it stands after a policy or a person attribute changed, or when ' +
-      'it was presented (oauth2.revokeOnAuthorizationChange, ASVS 5.0.0 ' +
+      'as it stands after a policy or a person attribute changed ' +
+      '(oauth2.revokeOnAuthorizationChange, ASVS 5.0.0 ' +
       '8.3.2, #2321): the re-decision threw. The token stands and is ' +
       'answered as before; the change that asked stands, and its audit row ' +
       'carries this code.',

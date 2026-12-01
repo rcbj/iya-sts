@@ -13481,13 +13481,7 @@ class AdminApi {
         // `invalid_token` for both: RFC 6750 section 3.1's "revoked".
         const { accountState } = self.deps;
         const person = String(claims.sub || '');
-        // DECIDED AGAIN (ASVS 5.0.0 8.3.2, #2321): a token a policy or an
-        // attribute now refuses is revoked first, so it is answered as
-        // revoked (`oauth-oidc/token_redecision.ts`; lazily, built later).
-        if ((claims.jti &&
-             (require('../oauth-oidc/token_redecision')
-               .refusesNow(String(claims.jti)) ||
-              self.deps.stats.isRevoked(String(claims.jti)))) ||
+        if ((claims.jti && self.deps.stats.isRevoked(String(claims.jti))) ||
             (person && person !== String(claims.client_id || '') &&
              accountState.isDisabled(person))) {
           errorCodes.mark(res, 'STS-API-0122');

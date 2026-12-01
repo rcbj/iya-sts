@@ -16,9 +16,10 @@ or was next refreshed. A realm-wide policy is decided again by the
 time; a role's or an application's policy finds the tokens filed under the
 role or the detail type (two new index keys on the token register); an
 attribute change decides that person's tokens before the write answers.
-Introspection, UserInfo and the `/admin-api`, `/account-api` and
-`/report-api` gates decide a presented token again, so one the job has not
-reached is refused at once. Each change writes one
+A narrowed token stops working when the job reaches it or at its next
+refresh, whichever comes first; no endpoint decides a presented token again.
+A realm-wide walk covers at most 10 000 records a run, and several realm
+policy changes waiting are walked once. Each change writes one
 `oauth2.authorization-change-revoked` audit row with its counts. Development
 mode is unchanged. New error codes `STS-OAUTH-1028` and `STS-OAUTH-1029`.
 ASVS 5.0.0 8.3.2; see [When a policy or an attribute narrows what is
