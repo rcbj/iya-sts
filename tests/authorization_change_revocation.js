@@ -62,7 +62,8 @@
 //      h. LETTER CASE: an upper-case role taken from an application and
 //         from a conferring client finds the tokens that carry it;
 //      i. a refresh after a delegated permission was withdrawn, which the
-//         revocation did not reach, is narrowed.
+//         revocation did not reach, is narrowed, and refused invalid_scope
+//         (STS-OAUTH-1027) when nothing would be left.
 //
 // **MUTATION RECORD**: `noteRoleNarrowed()` not called from
 // `noteRoleChange()` turns 3a1, 3a3, 3a4, 3a6 and 3e red; the drain going on
@@ -1217,6 +1218,29 @@ function childMain() {
          'longer carry it (RFC 6749 section 6)',
          JSON.stringify({ scope: narrowedRefresh.scope,
                           claim: narrowedScope }));
+
+    // --- i-ii. narrowed to nothing is refused (#2372 follow-up) ---------
+    applications.updateApplication(CLIENT, {
+      attribute: 'oauthDelegatedPermission', mode: 'add',
+      value: PERMISSION, actor: 'r832' });
+    const onlyPermission = await grant('r832-erin', { scope: PERMISSION });
+    config.setOverride('oauth2.revokeOnAuthorizationChange', 'off');
+    applications.updateApplication(CLIENT, {
+      attribute: 'oauthDelegatedPermission', mode: 'remove',
+      value: PERMISSION, actor: 'r832' });
+    config.setOverride('oauth2.revokeOnAuthorizationChange', 'on');
+    const emptied = await request(port, 'POST', '/oauth2/token', {
+      form: Object.assign({ grant_type: 'refresh_token',
+                            refresh_token: onlyPermission.refresh_token },
+                          C) });
+    note(onlyPermission.refresh_token && emptied.status === 400 &&
+         emptied.json && emptied.json.error === 'invalid_scope' &&
+         !emptied.json.access_token,
+         '3i-ii. a refresh whose every scope was a withdrawn delegated ' +
+         'permission is refused invalid_scope, never answered with an ' +
+         'empty scope that reads as everything asked for',
+         emptied.status + ' ' + JSON.stringify(emptied.json).slice(0, 200) +
+         ' ' + JSON.stringify(Object.keys(onlyPermission)));
 
     server.close();
     require('fs').writeFileSync(OUT, JSON.stringify(findings));
