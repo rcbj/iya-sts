@@ -5615,6 +5615,14 @@
     "en": "473d9916a85b21bb",
     "text": "在 `did` 范围之后，将某人的首选 DID 作为 `did` 声明放入 ID Token 和 UserInfo 响应中（#693）。开启时，仅在以下条件全部满足时才提供该声明：客户端在其 oauthAllowedScope 上声明了 `did`（两种模式均如此；它不在任何默认集合中），请求要求了该范围，此人亲自为该客户端同意了它（全局同意不算），此人将一个用钱包证明过的 DID 标记为首选（绝不是管理员输入的 DID），并且账户未被禁用。使用成对或临时主体标识符的客户端永远不会被告知，除非其 oauthDidClaimWithPairwise 为 TRUE，因为稳定的 DID 会破坏它们存在所要保障的不可关联性。来自任何其他层的名为 `did` 的声明会被移除。关闭：不公布该范围，也从不提供该声明。"
   },
+  "oauth2.claimsLocales|label": {
+    "en": "c5b2f2504eba7022",
+    "text": "声明语言"
+  },
+  "oauth2.claimsLocales|description": {
+    "en": "947b4bd71fffbe55",
+    "text": "发现文档在 claims_locales_supported 中列出的语言标签，位于仅存储在某个人身上的标签之前（#1328，OpenID Connect Core 1.0 第 5.2 节）。授权参数 claims_locales 为 name、given_name、family_name、middle_name、nickname、address、profile 和 website 选择一种已存储的语言：一种语言替换不带标签的声明，多种语言还会返回 claim#tag。格式不正确或未存储的标签会被跳过，绝不是错误。标签为 BCP 47，以逗号分隔。空列表视为 en-US。已存储的标签无论是否列在此处都会加入发现文档。"
+  },
   "oauth2.sessionManagement|label": {
     "en": "9b2a882aa3250c63",
     "text": "OpenID Connect Session Management"

@@ -11161,6 +11161,22 @@ personEditor.setDirectory({
   write: writePersonAttribute
 });
 
+// LANGUAGE-TAGGED CLAIMS (#1328). claim_locales.ts is a library built
+// before this module, so the require is a cache hit and registers nothing.
+// Empty, discovery publishes the configured offer and a write is refused.
+const claimLocales = require('../common/claim_locales');
+if (typeof claimLocales.setDirectory === 'function') {
+  claimLocales.setDirectory({
+    read: readLocalizedClaims,
+    write: writeLocalizedClaims,
+    eachRaw: eachLocalizedClaimsRaw
+  });
+} else {
+  log.warn(errorCodes.tag('STS-LDAP-0302') +
+           'ldap: claim_locales offers no setDirectory(), so no claim is ' +
+           'returned in another language.');
+}
+
 // AN AUTHZEN CALLER'S APPLICATION SCOPE (#563), the same shape as the editor
 // above: `authzen/authzen_admin.ts` lists the members of the group granting
 // AUTHZEN_PEPS and replaces a person's `stsAuthzenApplication`. Since
@@ -14804,6 +14820,64 @@ function writeAudSubs(key, values) {
   touchDirectory(stored.dn);
   log.debug('Leaving writeAudSubs().');
   return true;
+}
+
+// A PERSON'S LANGUAGE-TAGGED CLAIMS (#1328). The JSON document is
+// stsLocalizedClaims; claim_locales.ts owns its shape. read returns null
+// when there is no person, '' when the attribute is absent, and the raw
+// string otherwise. write(null) deletes it. The change is noted, so the
+// discovery cache hears it.
+function readLocalizedClaims(key) {
+  log.debug('Entering readLocalizedClaims().');
+  const located = locateEntry(String(key || ''));
+  const stored = located.stored;
+  if (!stored || !isPersonEntry(stored)) {
+    log.debug('Leaving readLocalizedClaims(). Nobody.');
+    return null;
+  }
+  const values = stored.attributes.stslocalizedclaims || [];
+  log.debug('Leaving readLocalizedClaims().');
+  return values.length ? String(values[0]) : '';
+}
+
+function writeLocalizedClaims(key, json) {
+  log.debug('Entering writeLocalizedClaims().');
+  const located = locateEntry(String(key || ''));
+  const stored = located.stored;
+  if (!stored || !isPersonEntry(stored)) {
+    log.warn(errorCodes.tag('STS-LDAP-0301') +
+             'ldap: "' + key + '" has no entry in this realm, so no ' +
+             'localized claims were stored.');
+    log.debug('Leaving writeLocalizedClaims(). Nobody.');
+    return false;
+  }
+  const before = attributeSnapshot(stored);
+  const text = json == null ? '' : String(json);
+  if (!text || text === '{}') {
+    delete stored.attributes.stslocalizedclaims;
+  } else {
+    stored.attributes.stslocalizedclaims = [text];
+  }
+  touchDirectory(stored.dn);
+  noteAccountChange('updated', stored.dn, before,
+                    attributeSnapshot(stored),
+                    { door: 'localized claims' });
+  log.debug('Leaving writeLocalizedClaims().');
+  return true;
+}
+
+function eachLocalizedClaimsRaw(fn) {
+  log.debug('Entering eachLocalizedClaimsRaw().');
+  eachHolderOfAny(['stslocalizedclaims'], function (stored) {
+    if (!stored || !isPersonEntry(stored)) {
+      return;
+    }
+    const values = stored.attributes.stslocalizedclaims || [];
+    if (values.length) {
+      fn(String(values[0]));
+    }
+  });
+  log.debug('Leaving eachLocalizedClaimsRaw().');
 }
 
 // A PERSON'S ENROLLED SELF-ISSUED SUBJECTS (#129): every value, as stored.

@@ -11413,6 +11413,22 @@ const SETTINGS = [
                  'defeats the unlinkability those exist for. A claim called ' +
                  '`did` from any other layer is removed. Off: the scope is ' +
                  'not advertised and the claim is never released.' },
+  { key: 'oauth2.claimsLocales', group: 'OAuth 2.0 / OIDC',
+    label: 'Claims languages',
+    env: 'STS_OAUTH2_CLAIMS_LOCALES', type: 'csv', dflt: 'en-US',
+    runtime: true,
+    description: 'The language tags discovery lists in ' +
+                 'claims_locales_supported, before any tag that is only ' +
+                 'stored on a person (#1328, OpenID Connect Core 1.0 ' +
+                 'section 5.2). A claims_locales authorization parameter ' +
+                 'selects a stored language of name, given_name, ' +
+                 'family_name, middle_name, nickname, address, profile and ' +
+                 'website: one language replaces the untagged claim, and ' +
+                 'several also return claim#tag. A tag that is not ' +
+                 'well-formed or not stored is skipped, never an error. ' +
+                 'Tags are BCP 47, comma-separated. An empty list is ' +
+                 'treated as en-US. Stored tags are added to discovery ' +
+                 'whether or not they are listed here.' },
   { key: 'oauth2.sessionManagement', group: 'OAuth 2.0 / OIDC',
     label: 'OpenID Connect Session Management',
     env: 'STS_OAUTH2_SESSION_MANAGEMENT', type: 'bool', dflt: false,

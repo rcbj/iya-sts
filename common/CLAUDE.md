@@ -18225,3 +18225,43 @@ Three jobs, the module deciding WHEN and the key's owner what a renewal IS,
 store of kid → instant), because neither kind of key records when it was
 made and a stored row is never changed. So the first run after an upgrade
 rotates nothing. `tests/key_renewal.js` A, D and E hold it.
+
+## `claim_locales.ts`: A STORED LANGUAGE OF EIGHT CLAIMS (#1328)
+
+OpenID Connect Core 1.0 section 5.2. `claims_locales` is a preference list
+of BCP 47 tags, parsed with `i18n.uiLocales` (the same syntax as
+`ui_locales`). An ill-formed or unstored tag is skipped, never an error.
+`ui_locales` stays the language of the sign-in and consent screens.
+
+The values are one single-valued JSON attribute, `stsLocalizedClaims`, on
+the person. The User concept names it (`localizedClaims`) because every
+directory attribute has a reader; issuance reads the attribute itself and
+does not release the field as a claim. The eight claims are `name`,
+`given_name`, `family_name`,
+`middle_name`, `nickname`, `address` (the whole object, Core 5.1.1),
+`profile` and `website`. LDAP `;lang-` options are not used. SCIM, claim
+mappers, attribute sources and `oid4vc/vc_claims.ts` keep the untagged
+attributes; the overlay is applied only when an ID Token or a UserInfo
+response is assembled, after the `did` claim and before the result is
+signed.
+
+One requested language that is stored replaces the untagged claim and adds
+no `#` member. Several set the untagged claim to the first stored
+preference and add `claim#tag` for each stored requested tag. A section 5.5
+request for `family_name#fr` is the marker `rowsForClaim` already puts back
+under that name; this module replaces it with the stored value or deletes
+it. The directory default is never labelled as the requested tag. With no
+`claims_locales`, nothing here adds a `#` member.
+
+The directory is a slot (`setDirectory`, filled by `ldap/ldap_server.js`).
+Empty, discovery publishes `oauth2.claimsLocales` (default `en-US`) and
+does not cache that miss, and a write is refused (`STS-LDAP-0302`). A
+stored document that cannot be read is treated as absent (`STS-LDAP-0300`).
+Discovery's `claims_locales_supported` is the offer, then tags actually
+stored. The stored set is a `realms.map()` (`tags`): missing means not
+scanned, null means dirty, an empty array is a finished scan. The entry
+observer marks it dirty on `noteAccountChange`. The scan uses
+`eachHolderOfAny`, already a walk barrier. Caps (tag, 4000 characters, 32
+languages, 64 KB, an http(s) URL for `profile` and `website`) are enforced
+on the write only. `tests/claim_locales.js` holds the selection;
+`tests/protocol/sts_claims_locales.js` holds it over HTTP.

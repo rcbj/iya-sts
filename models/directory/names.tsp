@@ -392,6 +392,9 @@ namespace IyaSts.Directory;
   // /portal/verify-pseudonym, and it is not a name until that link is spent.
   "stsPseudonym", "stsPseudonymVerifyToken", "stsPseudonymVerifyExpires",
   "stsPseudonymVerifyAddress",
+  // PER-LANGUAGE OIDC CLAIMS (#1328). One JSON document. Written only by
+  // the localized-claims door; the generic attribute editor withholds it.
+  "stsLocalizedClaims",
   // AN AUTHZEN CALLER'S APPLICATION SCOPE, ON A PERSON OR A SERVICE ACCOUNT
   // (#563): the applications they may name in context.application at
   // /access/v1. An application carries the same list as

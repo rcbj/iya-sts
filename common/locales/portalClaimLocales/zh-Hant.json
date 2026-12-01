@@ -1,0 +1,20 @@
+{
+  "heading": "其他語言的姓名與地址",
+  "intro": "姓名、暱稱、地址、個人資料或網站可以另一種語言保存。只要求一種語言時，它會取代平常的值。要求多種語言時，每種語言一併傳回。",
+  "none": "還沒有。",
+  "claim": "宣告",
+  "locale": "語言",
+  "value": "值",
+  "save": "儲存此語言",
+  "remove": "移除",
+  "addressNote": "地址請填寫地址欄。值欄用於其他宣告。",
+  "formatted": "完整地址",
+  "street_address": "街道",
+  "locality": "城市",
+  "region": "地區",
+  "postal_code": "郵遞區號",
+  "country": "國家",
+  "thClaim": "宣告",
+  "thLocale": "語言",
+  "thValue": "值"
+}
