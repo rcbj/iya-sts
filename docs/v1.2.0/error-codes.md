@@ -4896,14 +4896,14 @@ Raised from: gnap/.
 | `STS-GNAP-0306` | A presented GNAP access token is not intended for the audience it was presented to. | HTTP 401 invalid_token or 403 insufficient_scope at a resource server (WWW-Authenticate: GNAP) |
 | `STS-GNAP-0307` | A key-bound GNAP access token was presented without that key. | HTTP 401 invalid_token or 403 insufficient_scope at a resource server (WWW-Authenticate: GNAP) |
 | `STS-GNAP-0308` | A presented GNAP access token does not grant the access the request needs, possibly because an attenuation narrowed it. | HTTP 403 insufficient_scope at a resource server (WWW-Authenticate: GNAP) |
-| `STS-GNAP-0310` | A GNAP macaroon could not be minted or checked: the model does not round-trip as caveats, the root key is too short, or the macaroon library refused. | — |
+| `STS-GNAP-0310` | A GNAP macaroon could not be minted or checked: the model does not round-trip as caveats, the root key is too short, or common/crypto.js could not compute the chain. | — |
 | `STS-GNAP-0311` | A presented macaroon is not unpadded base64url, or not a libmacaroons v2 binary macaroon. | HTTP 401 invalid_token or 403 insufficient_scope at a resource server (WWW-Authenticate: GNAP) |
 | `STS-GNAP-0312` | A presented macaroon's identifier is not this service's GNAP prefix and a jti, so this service did not mint it. | HTTP 401 invalid_token or 403 insufficient_scope at a resource server (WWW-Authenticate: GNAP) |
 | `STS-GNAP-0313` | A presented macaroon carries a third-party caveat, which needs a discharge macaroon this format does not carry. | HTTP 401 invalid_token or 403 insufficient_scope at a resource server (WWW-Authenticate: GNAP) |
 | `STS-GNAP-0314` | A presented macaroon's HMAC chain does not verify under the resource server's root key. | HTTP 401 invalid_token or 403 insufficient_scope at a resource server (WWW-Authenticate: GNAP) |
 | `STS-GNAP-0315` | A presented macaroon carries a caveat outside this service's caveat grammar. | HTTP 401 invalid_token or 403 insufficient_scope at a resource server (WWW-Authenticate: GNAP) |
 | `STS-GNAP-0316` | A presented macaroon's authority section is malformed: a caveat out of place or repeated, a required one missing, or not a valid token model. | HTTP 401 invalid_token or 403 insufficient_scope at a resource server (WWW-Authenticate: GNAP) |
-| `STS-GNAP-0317` | A macaroon attenuation was refused: empty, outside the exp/nbf/aud/access grammar, or refused by the library. | — |
+| `STS-GNAP-0317` | A macaroon attenuation was refused: empty, outside the exp/nbf/aud/access grammar, or the bytes are not a macaroon. | — |
 | `STS-GNAP-0320` | A biscuit could not be minted or verified with the keys given (not Ed25519), or the biscuit library refused to mint or emitted a value that is not token68. | — |
 | `STS-GNAP-0321` | The biscuit WASM library could not be loaded. | HTTP 401 invalid_token at a resource server; at issuance the token is left out |
 | `STS-GNAP-0322` | A presented biscuit is not URL-safe base64, does not parse, or its signature chain does not verify under this authorization server's public key. | HTTP 401 invalid_token or 403 insufficient_scope at a resource server (WWW-Authenticate: GNAP) |
