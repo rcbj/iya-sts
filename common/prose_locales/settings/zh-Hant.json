@@ -1195,6 +1195,38 @@
     "en": "86f81fcb12b03b41",
     "text": "卡片上文字的顏色。寫作 #rgb 或 #rrggbb。較淡的文字（附註、提示）由它與卡片顏色混合而成，絕不低於 WCAG 2.2 AA 對比度。相對於卡片低於 4.5:1 的顏色會被拒絕（STS-AUTHN-0544）。"
   },
+  "branding.darkAccentColor|label": {
+    "en": "c587848f536f6c50",
+    "text": "深色強調色"
+  },
+  "branding.darkAccentColor|description": {
+    "en": "a2ea767ff18bbf05",
+    "text": "當瀏覽器要求深色配置時，此領域公共頁面上按鈕、連結和焦點環的顏色，以及分割面板和橫幅的顏色。寫作 #rgb 或 #rrggbb。按鈕上的文字是黑色或白色，取較易讀的一種。連結相對於深色卡片顏色會低於 WCAG 2.2 AA 對比度（4.5:1）的顏色會被拒絕（STS-AUTHN-0544）。淺色調色盤不變。"
+  },
+  "branding.darkPageColor|label": {
+    "en": "74c5a89a4f332464",
+    "text": "深色頁面背景色"
+  },
+  "branding.darkPageColor|description": {
+    "en": "ca52b8486b56254a",
+    "text": "當瀏覽器要求深色配置時，此領域公共頁面上卡片背後的背景。寫作 #rgb 或 #rrggbb。淺色調色盤不變。"
+  },
+  "branding.darkCardColor|label": {
+    "en": "6f36a646b477e676",
+    "text": "深色卡片顏色"
+  },
+  "branding.darkCardColor|description": {
+    "en": "60a16ce0124d377a",
+    "text": "當瀏覽器要求深色配置時，登入表單所在卡片的背景。寫作 #rgb 或 #rrggbb。深色文字和深色強調色都必須相對它保持 WCAG 2.2 AA 對比度（4.5:1），否則變更會被拒絕（STS-AUTHN-0544）。淺色調色盤不變。"
+  },
+  "branding.darkTextColor|label": {
+    "en": "4a33bae396b0b550",
+    "text": "深色文字顏色"
+  },
+  "branding.darkTextColor|description": {
+    "en": "d68f8c0ef0d58979",
+    "text": "當瀏覽器要求深色配置時，卡片上文字的顏色。寫作 #rgb 或 #rrggbb。較淡的文字由它和深色卡片顏色混合而成，從不低於 WCAG 2.2 AA 對比度。低於 4.5:1（相對於深色卡片）的顏色會被拒絕（STS-AUTHN-0544）。淺色調色盤不變。"
+  },
   "branding.displayName|label": {
     "en": "2b7f6a84de917e38",
     "text": "顯示名稱"
@@ -3456,16 +3488,16 @@
     "text": "授權碼有效期（秒）"
   },
   "oauth2.authorizationCodeTtlS|description": {
-    "en": "396e7864ebd44274",
-    "text": "授權碼可等待兌換的時間：最多五分鐘（預設），若設定則可更短。RFC 6749 第 4.1.2 節建議最多十分鐘；本服務允許其一半。FAPI 2.0 將其限制為 60 秒。授權碼也只能出示「一次」：其第一個權杖請求就會用掉它，無論該請求的結果為何（oauth2.codeReplayIdempotent 會放寬這一點）。它「也是」RFC 9700 模式之交易記憶的計算基準——PKCE 挑戰或 nonce 會被記住此值的兩倍時間——因此兩者不會脫節。已簽發的授權碼保留其鑄造時的到期時間。"
+    "en": "3057b3611351b2f6",
+    "text": "授權碼可等待兌換的時間：最多五分鐘，若設定則可更短。預設值在產品模式下為 60 秒（ASVS 5.0.0 10.4.3），在開發模式下為 300 秒；在此設定的值在兩種模式下都會保留。RFC 6749 第 4.1.2 節建議最多十分鐘；本服務允許其一半。FAPI 2.0 將其限制為 60 秒。授權碼也只能出示「一次」：其第一個權杖請求就會用掉它，無論該請求的結果為何（oauth2.codeReplayIdempotent 會放寬這一點）。它「也是」RFC 9700 模式之交易記憶的計算基準——PKCE 挑戰或 nonce 會被記住此值的兩倍時間——因此兩者不會脫節。已簽發的授權碼保留其鑄造時的到期時間。"
   },
   "oauth2.redeemedCodeCacheSize|label": {
     "en": "8abe4f2284bb77da",
     "text": "記住的已兌換授權碼數（每個領域）"
   },
   "oauth2.redeemedCodeCacheSize|description": {
-    "en": "c0f52e807a0302de",
-    "text": "信任領域記住多少個已兌換的授權碼。在任何模式下，重複出示被記住的授權碼都會被拒絕，並指名它何時、由哪個用戶端兌換（或不同的欄位），且它換得的權杖會被撤銷（RFC 6749 第 10.5 節）；只有在 oauth2.codeReplayIdempotent 開啟時，完全相同的重複兌換才會以它已取得的權杖回應。超過上限時會遺忘「最舊」的：授權碼本身在兌換時已被移除，因此重送一個被遺忘的授權碼仍會被拒絕（作為未知授權碼），但它換得的內容不再被撤銷。"
+    "en": "f161f49a13a2d2eb",
+    "text": "信任領域記住多少個已兌換的授權碼。在任何模式下，重複出示被記住的授權碼都會被拒絕，並指名它何時、由哪個用戶端兌換（或不同的欄位），且它換得的權杖會被撤銷（RFC 6749 第 10.5 節）；只有在 oauth2.codeReplayIdempotent 開啟時，完全相同的重複兌換才會以它已取得的權杖回應。超過上限時會遺忘「最舊」的：授權碼本身在兌換時已被移除，因此重送一個被遺忘的授權碼仍會被拒絕（作為未知授權碼），但它換得的內容不再被撤銷。兌換紀錄最多保留 oauth2.authorizationCodeTtlS 的兩倍時間（授權碼剩餘的壽命再加一個壽命），因此只要信任領域在這段時間內兌換的授權碼少於此數量，就不會有紀錄被提早遺忘：預設值 10000 在產品模式 60 秒授權碼下約可涵蓋每秒 83 個，在 300 秒下約每秒 16 個。請將其至少提高到每秒尖峰兌換數乘以授權碼壽命的兩倍。"
   },
   "oauth2.codeReplayIdempotent|label": {
     "en": "e431044fedd1e173",
@@ -5582,6 +5614,14 @@
   "oauth2.didClaim|description": {
     "en": "473d9916a85b21bb",
     "text": "在 `did` 範圍之後，將某人的偏好 DID 作為 `did` 聲明放入 ID Token 和 UserInfo 回應中（#693）。開啟時，僅在以下條件全部滿足時才提供該聲明：用戶端在其 oauthAllowedScope 上聲明了 `did`（兩種模式皆然；它不在任何預設集合中），請求要求了該範圍，此人親自為該用戶端同意了它（全域同意不算），此人將一個以錢包證明過的 DID 標記為偏好（絕不是管理員輸入的 DID），並且帳戶未被停用。使用成對或暫時主體識別碼的用戶端永遠不會被告知，除非其 oauthDidClaimWithPairwise 為 TRUE，因為穩定的 DID 會破壞它們存在所要保障的不可關聯性。來自任何其他層的名為 `did` 的聲明會被移除。關閉：不公布該範圍，也從不提供該聲明。"
+  },
+  "oauth2.claimsLocales|label": {
+    "en": "c5b2f2504eba7022",
+    "text": "宣告語言"
+  },
+  "oauth2.claimsLocales|description": {
+    "en": "947b4bd71fffbe55",
+    "text": "探索文件在 claims_locales_supported 中列出的語言標籤，位於僅儲存在某人身上的標籤之前（#1328，OpenID Connect Core 1.0 第 5.2 節）。授權參數 claims_locales 為 name、given_name、family_name、middle_name、nickname、address、profile 與 website 選擇一種已儲存的語言：一種語言取代不帶標籤的宣告，多種語言也會傳回 claim#tag。格式不正確或未儲存的標籤會被略過，絕不是錯誤。標籤為 BCP 47，以逗號分隔。空清單視為 en-US。已儲存的標籤無論是否列在此處都會加入探索文件。"
   },
   "oauth2.sessionManagement|label": {
     "en": "9b2a882aa3250c63",

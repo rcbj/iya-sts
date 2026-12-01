@@ -16922,6 +16922,49 @@ op `setUserPseudonyms`(@js(#{`examples`:#[#{`user`:"alice",`add`:"alice.other"}]
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@endpoint("/admin-api/users/set-localized-claims",
+  "post",
+  #{
+    `operationId`:"setUserLocalizedClaims",
+    `summary`:"Store one language of somebody's name, address, profile or website",
+    `description`:"One cell of `stsLocalizedClaims` (#1328): a language of `name`, `given_name`, `family_name`, `middle_name`, `nickname`, `address` (the whole object), `profile` or `website`. An empty value, or `remove`, deletes that language. A tag that is not well-formed, a value over 4000 characters, more than 32 languages of one claim, or a document over 64 KB is refused and nothing is written. `profile` and `website` must be http or https. Audited as `admin.localized-claims.set`. The value is not on that row.\n\n**Mirrors** `POST /admin/users` on the admin console.",
+    `tags`:#["Users"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The language document now stored, and the languages this realm offers.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `setUserLocalizedClaims`(@js(#{`examples`:#[#{`user`:"alice",`claim`:"name",`locale`:"fr",`value`:"Alice"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The person, as /admin-api/users names them."}) `user`: string;
+    @js(#{`description`:"Accepted for `user`."}) `username`?: string;
+    @js(#{`maxLength`:64,`description`:"name, given_name, family_name, middle_name, nickname, address, profile or website."}) `claim`?: string;
+    @js(#{`maxLength`:64,`description`:"A BCP 47 language tag."}) `locale`?: string;
+    @js(#{`maxLength`:8000,`description`:"The value, for a claim other than address. Empty removes that language."}) `value`?: string;
+    @js(#{`maxLength`:8000,`description`:"The formatted address, when `claim` is address."}) `formatted`?: string;
+    @js(#{`maxLength`:8000}) `street_address`?: string;
+    @js(#{`maxLength`:8000}) `locality`?: string;
+    @js(#{`maxLength`:8000}) `region`?: string;
+    @js(#{`maxLength`:8000}) `postal_code`?: string;
+    @js(#{`maxLength`:8000}) `country`?: string;
+    `remove`?: LocalizedClaimsRemove
+  },
+  `responses/200/content/application~1json/schema`: `LocalizedClaimsAnswer`,
+  `responses/400/content/application~1json/schema`: `LocalizedClaimsAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
 @endpoint("/admin-api/users/set-attribute",
   "post",
   #{
@@ -49681,7 +49724,7 @@ op `testAuditExportDestination`(@js(#{`examples`:#[#{`id`:"siem"}]}) `requestBod
   #{
     `operationId`:"getBranding",
     `summary`:"This realm's sign-in appearance (#717)",
-    `description`:"Everything Server configuration → Sign-in appearance draws: the layout and the layouts there are, the four colours and the tones derived from them, the contrast of the text, the links and the button text against WCAG 2.2 AA (4.5:1), the display name, the logo's alternative text and link, the stored logo (its type, sides, size and digest, never its bytes), and the page's settings. `previewUrl` and `logo.src` are in this realm.\n\n**Mirrors** `GET /admin/sign-in-appearance` on the admin console.",
+    `description`:"Everything Server configuration → Sign-in appearance draws: the layout and the layouts there are, the light palette and the dark palette (each its four colours, the tones derived from them, and the contrast of the text, the links and the button text against WCAG 2.2 AA (4.5:1)), the display name, the logo's alternative text and link, the stored logo (its type, sides, size and digest, never its bytes), and the page's settings. `previewUrl` and `logo.src` are in this realm. The dark palette is `dark`; `colours` stays the light one.\n\n**Mirrors** `GET /admin/sign-in-appearance` on the admin console.",
     `tags`:#["Configuration"],
     `responses`:#{
       `200`:#{
@@ -49712,6 +49755,23 @@ op `getBranding`(`responses/200/content/application~1json/schema`: {
       `accent`?: numeric;
       `buttonText`?: numeric;
       `required`?: numeric
+    };
+    `dark`?: {
+      `colours`?: {`accent`?: string; `page`?: string; `card`?: string; `text`?: string};
+      `derived`?: {
+        `onAccent`?: string;
+        `muted`?: string;
+        `faint`?: string;
+        `dim`?: string;
+        `border`?: string;
+        `rule`?: string
+      };
+      `contrast`?: {
+        `text`?: numeric;
+        `accent`?: numeric;
+        `buttonText`?: numeric;
+        `required`?: numeric
+      }
     };
     `displayName`?: string;
     `logoAlt`?: string;
@@ -49793,7 +49853,7 @@ op `uploadBrandingLogo`(@js(#{`maxLength`:160,`examples`:#["Our company logo"]})
   #{
     `operationId`:"saveBranding",
     `summary`:"Change this realm's sign-in appearance",
-    `description`:"Writes the `branding.*` settings named, in this realm: the default realm's are the process's overrides, a realm's are its own, as `POST /admin-api/config/set` would write them. They are judged TOGETHER, so a text colour and a card colour that pass only as a pair are taken as a pair, and nothing is written when any is refused: a colour that is not one, text or links below WCAG 2.2 AA (4.5:1) against the card, a link that is not https, an empty alternative text while a logo is set. A key that is not one of these eight is refused by name. branding.logoMaxBytes is the process's, set with `/config/set`.\n\n**Mirrors** `POST /admin/sign-in-appearance` on the admin console.",
+    `description`:"Writes the `branding.*` settings named, in this realm: the default realm's are the process's overrides, a realm's are its own, as `POST /admin-api/config/set` would write them. They are judged TOGETHER, so a text colour and a card colour that pass only as a pair are taken as a pair, and nothing is written when any is refused: a colour that is not one, text or links below WCAG 2.2 AA (4.5:1) against the card of the same palette, a link that is not https, an empty alternative text while a logo is set. The light palette is judged against the light card and the dark palette against the dark card. A key that is not one of these twelve is refused by name. branding.logoMaxBytes is the process's, set with `/config/set`.\n\n**Mirrors** `POST /admin/sign-in-appearance` on the admin console.",
     `tags`:#["Configuration"],
     `responses`:#{
       `200`:#{
@@ -49840,6 +49900,22 @@ op `saveBranding`(@js(#{
       `maxLength`:7,
       `description`:"The text on the card, `#rgb` or `#rrggbb`; stored as six lower-case digits."
     }) `branding.textColor`?: string;
+    @js(#{
+      `maxLength`:7,
+      `description`:"Buttons, links and focus rings when the browser asks for a dark colour scheme, `#rgb` or `#rrggbb`; stored as six lower-case digits."
+    }) `branding.darkAccentColor`?: string;
+    @js(#{
+      `maxLength`:7,
+      `description`:"The page behind the card in a dark colour scheme, `#rgb` or `#rrggbb`; stored as six lower-case digits."
+    }) `branding.darkPageColor`?: string;
+    @js(#{
+      `maxLength`:7,
+      `description`:"The card in a dark colour scheme, `#rgb` or `#rrggbb`; stored as six lower-case digits."
+    }) `branding.darkCardColor`?: string;
+    @js(#{
+      `maxLength`:7,
+      `description`:"The text on the card in a dark colour scheme, `#rgb` or `#rrggbb`; stored as six lower-case digits."
+    }) `branding.darkTextColor`?: string;
     @js(#{
       `maxLength`:80,
       `description`:"Shown beside the logo and in the document title. Text, never markup, and never translated. Empty for none."

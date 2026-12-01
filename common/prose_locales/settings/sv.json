@@ -1195,6 +1195,38 @@
     "en": "86f81fcb12b03b41",
     "text": "Färgen på texten på kortet. Skrivs #rgb eller #rrggbb. Den diskretare texten (anteckningar, tips) blandas fram ur den och kortets färg, aldrig under kontrasten WCAG 2.2 AA. En färg under 4.5:1 mot kortet avvisas (STS-AUTHN-0544)."
   },
+  "branding.darkAccentColor|label": {
+    "en": "c587848f536f6c50",
+    "text": "Mörk accentfärg"
+  },
+  "branding.darkAccentColor|description": {
+    "en": "a2ea767ff18bbf05",
+    "text": "Färgen på knappar, länkar och fokusringar på den här domänens offentliga sidor när webbläsaren ber om ett mörkt färgschema, och på den delade panelen och bannern. Skrivs #rgb eller #rrggbb. Texten på en knapp är svart eller vit, det som läses bättre. En färg vars länkar skulle falla under WCAG 2.2 AA-kontrast (4.5:1) mot den mörka kortfärgen avvisas (STS-AUTHN-0544). Den ljusa paletten är oförändrad."
+  },
+  "branding.darkPageColor|label": {
+    "en": "74c5a89a4f332464",
+    "text": "Mörk sidbakgrundsfärg"
+  },
+  "branding.darkPageColor|description": {
+    "en": "ca52b8486b56254a",
+    "text": "Bakgrunden bakom kortet på den här domänens offentliga sidor när webbläsaren ber om ett mörkt färgschema. Skrivs #rgb eller #rrggbb. Den ljusa paletten är oförändrad."
+  },
+  "branding.darkCardColor|label": {
+    "en": "6f36a646b477e676",
+    "text": "Mörk kortfärg"
+  },
+  "branding.darkCardColor|description": {
+    "en": "60a16ce0124d377a",
+    "text": "Bakgrunden på kortet som inloggningsformuläret ritas på när webbläsaren ber om ett mörkt färgschema. Skrivs #rgb eller #rrggbb. Den mörka textfärgen och den mörka accentfärgen måste var och en hålla WCAG 2.2 AA-kontrast (4.5:1) mot den, annars avvisas ändringen (STS-AUTHN-0544). Den ljusa paletten är oförändrad."
+  },
+  "branding.darkTextColor|label": {
+    "en": "4a33bae396b0b550",
+    "text": "Mörk textfärg"
+  },
+  "branding.darkTextColor|description": {
+    "en": "d68f8c0ef0d58979",
+    "text": "Färgen på texten på kortet när webbläsaren ber om ett mörkt färgschema. Skrivs #rgb eller #rrggbb. Den tystare texten blandas från den och den mörka kortfärgen, aldrig under WCAG 2.2 AA-kontrast. En färg under 4.5:1 mot det mörka kortet avvisas (STS-AUTHN-0544). Den ljusa paletten är oförändrad."
+  },
   "branding.displayName|label": {
     "en": "2b7f6a84de917e38",
     "text": "Visningsnamn"
@@ -3456,16 +3488,16 @@
     "text": "Auktoriseringskodens livslängd (s)"
   },
   "oauth2.authorizationCodeTtlS|description": {
-    "en": "396e7864ebd44274",
-    "text": "Hur länge en auktoriseringskod får vänta på att lösas in: högst fem minuter (standard), och kortare om det sätts. RFC 6749 avsnitt 4.1.2 rekommenderar högst tio minuter; tjänsten tillåter hälften av det. FAPI 2.0 håller den till 60 sekunder. En kod visas också upp EN gång: dess första tokenbegäran förbrukar den, vilket utfall den begäran än får (oauth2.codeReplayIdempotent mildrar det). Det är OCKSÅ vad RFC 9700-lägets transaktionsminne mäts från — en PKCE-utmaning eller nonce sparas i dubbelt så lång tid — så de två kan inte glida isär. En kod som redan utfärdats behåller den utgångstid den skapades med."
+    "en": "3057b3611351b2f6",
+    "text": "Hur länge en auktoriseringskod får vänta på att lösas in: högst fem minuter, och kortare om det sätts. Standardvärdet är 60 sekunder i produktläge (ASVS 5.0.0 10.4.3) och 300 i utveckling; ett värde som sätts här behålls i båda lägena. RFC 6749 avsnitt 4.1.2 rekommenderar högst tio minuter; tjänsten tillåter hälften av det. FAPI 2.0 håller den till 60 sekunder. En kod visas också upp EN gång: dess första tokenbegäran förbrukar den, vilket utfall den begäran än får (oauth2.codeReplayIdempotent mildrar det). Det är OCKSÅ vad RFC 9700-lägets transaktionsminne mäts från — en PKCE-utmaning eller nonce sparas i dubbelt så lång tid — så de två kan inte glida isär. En kod som redan utfärdats behåller den utgångstid den skapades med."
   },
   "oauth2.redeemedCodeCacheSize|label": {
     "en": "8abe4f2284bb77da",
     "text": "Inlösta auktoriseringskoder som sparas (per sfär)"
   },
   "oauth2.redeemedCodeCacheSize|description": {
-    "en": "c0f52e807a0302de",
-    "text": "Hur många inlösta auktoriseringskoder en förtroendesfär kommer ihåg. En upprepning av en ihågkommen kod vägras i alla lägen, med uppgift om när och av vilken klient den löstes in (eller vilket fält som skiljer sig), och tokenerna den gav återkallas (RFC 6749 avsnitt 10.5); bara med oauth2.codeReplayIdempotent på besvaras en identisk upprepning med de tokener den redan fått. Över gränsen glöms den ÄLDSTA: själva koden togs bort när den löstes in, så en återuppspelning av en glömd kod vägras fortfarande, som en okänd kod, men det den gav återkallas inte längre."
+    "en": "f161f49a13a2d2eb",
+    "text": "Hur många inlösta auktoriseringskoder en förtroendesfär kommer ihåg. En upprepning av en ihågkommen kod vägras i alla lägen, med uppgift om när och av vilken klient den löstes in (eller vilket fält som skiljer sig), och tokenerna den gav återkallas (RFC 6749 avsnitt 10.5); bara med oauth2.codeReplayIdempotent på besvaras en identisk upprepning med de tokener den redan fått. Över gränsen glöms den ÄLDSTA: själva koden togs bort när den löstes in, så en återuppspelning av en glömd kod vägras fortfarande, som en okänd kod, men det den gav återkallas inte längre. En inlösen sparas i upp till dubbla oauth2.authorizationCodeTtlS (resten av kodens livstid och en livstid till), så ingen glöms i förtid så länge en domän löser in färre koder än så många under den tiden: standardvärdet 10000 räcker för ungefär 83 per sekund med produktlägets 60-sekunderskoder och ungefär 16 per sekund vid 300. Höj det till minst det högsta antalet inlösen per sekund gånger dubbla kodens livstid."
   },
   "oauth2.codeReplayIdempotent|label": {
     "en": "e431044fedd1e173",
@@ -5582,6 +5614,14 @@
   "oauth2.didClaim|description": {
     "en": "473d9916a85b21bb",
     "text": "Lämnar ut en persons föredragna DID som anspråket `did`, i ID Token och i UserInfo-svaret, bakom scopet `did` (#693). När det är på lämnas anspråket ut endast när klienten deklarerar `did` i sitt oauthAllowedScope (i båda lägena; det finns i ingen standarduppsättning), begäran bad om scopet, personen själv samtyckte till det för den klienten (ett globalt samtycke räknas inte), personen markerade ett DID som hen BEVISADE med sin plånbok som föredraget (aldrig ett som en administratör skrev in) och kontot inte är inaktiverat. En klient som använder parvisa eller efemära subjektidentifierare får det aldrig om inte dess oauthDidClaimWithPairwise är TRUE, eftersom ett stabilt DID upphäver den olänkbarhet de finns för. Ett anspråk som heter `did` från något annat lager tas bort. Av: scopet annonseras inte och anspråket lämnas aldrig ut."
+  },
+  "oauth2.claimsLocales|label": {
+    "en": "c5b2f2504eba7022",
+    "text": "Anspråksspråk"
+  },
+  "oauth2.claimsLocales|description": {
+    "en": "947b4bd71fffbe55",
+    "text": "Språktaggarna som discovery listar i claims_locales_supported, före varje tagg som bara är lagrad på en person (#1328, OpenID Connect Core 1.0 avsnitt 5.2). En claims_locales-parameter i auktoriseringen väljer ett lagrat språk för name, given_name, family_name, middle_name, nickname, address, profile och website: ett språk ersätter anspråket utan tagg, och flera returnerar också claim#tag. En tagg som inte är välformad eller inte lagrad hoppas över, aldrig ett fel. Taggarna är BCP 47, kommaseparerade. En tom lista behandlas som en-US. Lagrade taggar läggs till i discovery vare sig de står här eller inte."
   },
   "oauth2.sessionManagement|label": {
     "en": "9b2a882aa3250c63",

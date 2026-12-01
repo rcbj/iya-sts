@@ -1195,6 +1195,38 @@
     "en": "86f81fcb12b03b41",
     "text": "Die Farbe des Textes auf der Karte. Geschrieben als #rgb oder #rrggbb. Der ruhigere Text (Anmerkungen, Hinweise) wird aus ihr und der Kartenfarbe gemischt, niemals unter dem Kontrast von WCAG 2.2 AA. Eine Farbe unter 4.5:1 gegenüber der Karte wird abgelehnt (STS-AUTHN-0544)."
   },
+  "branding.darkAccentColor|label": {
+    "en": "c587848f536f6c50",
+    "text": "Dunkle Akzentfarbe"
+  },
+  "branding.darkAccentColor|description": {
+    "en": "a2ea767ff18bbf05",
+    "text": "Die Farbe von Schaltflächen, Links und Fokusringen auf den öffentlichen Seiten dieses Bereichs, wenn der Browser ein dunkles Farbschema verlangt, sowie des geteilten Feldes und des Banners. Geschrieben als #rgb oder #rrggbb. Der Text auf einer Schaltfläche ist schwarz oder weiß, je nachdem, was sich besser lesen lässt. Eine Farbe, deren Links unter den Kontrast nach WCAG 2.2 AA (4.5:1) gegenüber der dunklen Kartenfarbe fielen, wird abgelehnt (STS-AUTHN-0544). Die helle Palette bleibt unverändert."
+  },
+  "branding.darkPageColor|label": {
+    "en": "74c5a89a4f332464",
+    "text": "Dunkle Seitenhintergrundfarbe"
+  },
+  "branding.darkPageColor|description": {
+    "en": "ca52b8486b56254a",
+    "text": "Der Hintergrund hinter der Karte auf den öffentlichen Seiten dieses Bereichs, wenn der Browser ein dunkles Farbschema verlangt. Geschrieben als #rgb oder #rrggbb. Die helle Palette bleibt unverändert."
+  },
+  "branding.darkCardColor|label": {
+    "en": "6f36a646b477e676",
+    "text": "Dunkle Kartenfarbe"
+  },
+  "branding.darkCardColor|description": {
+    "en": "60a16ce0124d377a",
+    "text": "Der Hintergrund der Karte, auf der das Anmeldeformular gezeichnet wird, wenn der Browser ein dunkles Farbschema verlangt. Geschrieben als #rgb oder #rrggbb. Die dunkle Textfarbe und die dunkle Akzentfarbe müssen jeweils den Kontrast nach WCAG 2.2 AA (4.5:1) gegenüber ihr halten, sonst wird die Änderung abgelehnt (STS-AUTHN-0544). Die helle Palette bleibt unverändert."
+  },
+  "branding.darkTextColor|label": {
+    "en": "4a33bae396b0b550",
+    "text": "Dunkle Textfarbe"
+  },
+  "branding.darkTextColor|description": {
+    "en": "d68f8c0ef0d58979",
+    "text": "Die Farbe des Textes auf der Karte, wenn der Browser ein dunkles Farbschema verlangt. Geschrieben als #rgb oder #rrggbb. Der ruhigere Text wird aus ihr und der dunklen Kartenfarbe gemischt, niemals unter dem Kontrast von WCAG 2.2 AA. Eine Farbe unter 4.5:1 gegenüber der dunklen Karte wird abgelehnt (STS-AUTHN-0544). Die helle Palette bleibt unverändert."
+  },
   "branding.displayName|label": {
     "en": "2b7f6a84de917e38",
     "text": "Anzeigename"
@@ -3456,16 +3488,16 @@
     "text": "Gültigkeitsdauer des Autorisierungscodes (s)"
   },
   "oauth2.authorizationCodeTtlS|description": {
-    "en": "396e7864ebd44274",
-    "text": "Wie lange ein Autorisierungscode auf seine Einlösung warten darf: höchstens fünf Minuten (der Standard) und kürzer, wenn der Wert gesetzt ist. RFC 6749 Abschnitt 4.1.2 empfiehlt höchstens zehn Minuten; dieser Dienst erlaubt die Hälfte davon. FAPI 2.0 hält ihn auf 60 Sekunden. Ein Code wird außerdem EINMAL vorgelegt: Seine erste Token-Anfrage verbraucht ihn, unabhängig vom Ergebnis dieser Anfrage (oauth2.codeReplayIdempotent lockert das). Daran wird AUSSERDEM der Transaktionsspeicher des RFC-9700-Modus gemessen — eine PKCE-Challenge oder eine Nonce wird doppelt so lange behalten —, damit die beiden nicht auseinanderlaufen können. Ein bereits ausgestellter Code behält den Ablauf, mit dem er erzeugt wurde."
+    "en": "3057b3611351b2f6",
+    "text": "Wie lange ein Autorisierungscode auf seine Einlösung warten darf: höchstens fünf Minuten und kürzer, wenn der Wert gesetzt ist. Der Standard ist 60 Sekunden im Produktmodus (ASVS 5.0.0 10.4.3) und 300 in der Entwicklung; ein hier gesetzter Wert gilt in beiden Modi. RFC 6749 Abschnitt 4.1.2 empfiehlt höchstens zehn Minuten; dieser Dienst erlaubt die Hälfte davon. FAPI 2.0 hält ihn auf 60 Sekunden. Ein Code wird außerdem EINMAL vorgelegt: Seine erste Token-Anfrage verbraucht ihn, unabhängig vom Ergebnis dieser Anfrage (oauth2.codeReplayIdempotent lockert das). Daran wird AUSSERDEM der Transaktionsspeicher des RFC-9700-Modus gemessen — eine PKCE-Challenge oder eine Nonce wird doppelt so lange behalten —, damit die beiden nicht auseinanderlaufen können. Ein bereits ausgestellter Code behält den Ablauf, mit dem er erzeugt wurde."
   },
   "oauth2.redeemedCodeCacheSize|label": {
     "en": "8abe4f2284bb77da",
     "text": "Gemerkte eingelöste Autorisierungscodes (pro Vertrauensbereich)"
   },
   "oauth2.redeemedCodeCacheSize|description": {
-    "en": "c0f52e807a0302de",
-    "text": "Wie viele eingelöste Autorisierungscodes sich ein Vertrauensbereich merkt. Eine Wiederholung eines gemerkten Codes wird in jedem Modus abgelehnt und nennt dabei, wann und von welchem Client er eingelöst wurde (oder welches Feld abweicht), und die Token, die er erworben hat, werden widerrufen (RFC 6749 Abschnitt 10.5); nur bei eingeschaltetem oauth2.codeReplayIdempotent wird eine identische Wiederholung mit den Token beantwortet, die sie bereits erhalten hat. Über der Grenze wird der ÄLTESTE vergessen: Der Code selbst wurde beim Einlösen entfernt, ein Replay eines vergessenen wird also weiterhin als unbekannter Code abgelehnt, aber was er erworben hat, wird nicht mehr widerrufen."
+    "en": "f161f49a13a2d2eb",
+    "text": "Wie viele eingelöste Autorisierungscodes sich ein Vertrauensbereich merkt. Eine Wiederholung eines gemerkten Codes wird in jedem Modus abgelehnt und nennt dabei, wann und von welchem Client er eingelöst wurde (oder welches Feld abweicht), und die Token, die er erworben hat, werden widerrufen (RFC 6749 Abschnitt 10.5); nur bei eingeschaltetem oauth2.codeReplayIdempotent wird eine identische Wiederholung mit den Token beantwortet, die sie bereits erhalten hat. Über der Grenze wird der ÄLTESTE vergessen: Der Code selbst wurde beim Einlösen entfernt, ein Replay eines vergessenen wird also weiterhin als unbekannter Code abgelehnt, aber was er erworben hat, wird nicht mehr widerrufen. Eine Einlösung wird bis zum Doppelten von oauth2.authorizationCodeTtlS gemerkt (der Rest der Lebensdauer des Codes und eine weitere Lebensdauer), daher wird keine vorzeitig vergessen, solange ein Vertrauensbereich in dieser Zeit weniger Codes einlöst als diese Anzahl: Der Standard 10000 deckt etwa 83 pro Sekunde bei den 60-Sekunden-Codes des Produktmodus und etwa 16 pro Sekunde bei 300 ab. Erhöhen Sie ihn mindestens auf die Spitzenzahl der Einlösungen pro Sekunde mal die doppelte Codelebensdauer."
   },
   "oauth2.codeReplayIdempotent|label": {
     "en": "e431044fedd1e173",
@@ -5582,6 +5614,14 @@
   "oauth2.didClaim|description": {
     "en": "473d9916a85b21bb",
     "text": "Die bevorzugte DID einer Person als Claim `did` freigeben, im ID Token und in der UserInfo-Antwort, hinter dem Scope `did` (#693). Ist es ein, wird der Claim nur freigegeben, wenn der Client `did` in seinem oauthAllowedScope deklariert (in beiden Modi; er steht in keinem Vorgabesatz), die Anfrage den Scope verlangt hat, die Person selbst für diesen Client eingewilligt hat (eine globale Einwilligung zählt nicht), die Person eine DID, die sie mit ihrem Wallet NACHGEWIESEN hat, als bevorzugt markiert hat (niemals eine, die ein Administrator eingetippt hat) und das Konto nicht deaktiviert ist. Einem Client mit paarweisen oder ephemeren Subjektkennungen wird sie nie mitgeteilt, es sei denn, sein oauthDidClaimWithPairwise ist TRUE, weil eine stabile DID die Unverkettbarkeit zunichtemacht, für die jene da sind. Ein Claim namens `did` aus einer anderen Schicht wird entfernt. Aus: der Scope wird nicht bekannt gegeben, und der Claim wird nie freigegeben."
+  },
+  "oauth2.claimsLocales|label": {
+    "en": "c5b2f2504eba7022",
+    "text": "Anspruchssprachen"
+  },
+  "oauth2.claimsLocales|description": {
+    "en": "947b4bd71fffbe55",
+    "text": "Die Sprachkennzeichen, die Discovery in claims_locales_supported aufführt, vor jedem Kennzeichen, das nur an einer Person gespeichert ist (#1328, OpenID Connect Core 1.0 Abschnitt 5.2). Ein claims_locales-Parameter der Autorisierung wählt eine gespeicherte Sprache von name, given_name, family_name, middle_name, nickname, address, profile und website: eine Sprache ersetzt den Anspruch ohne Kennzeichen, und mehrere liefern außerdem claim#tag. Ein Kennzeichen, das nicht wohlgeformt oder nicht gespeichert ist, wird übersprungen, nie ein Fehler. Kennzeichen sind BCP 47, durch Kommas getrennt. Eine leere Liste gilt als en-US. Gespeicherte Kennzeichen werden der Discovery hinzugefügt, ob sie hier stehen oder nicht."
   },
   "oauth2.sessionManagement|label": {
     "en": "9b2a882aa3250c63",

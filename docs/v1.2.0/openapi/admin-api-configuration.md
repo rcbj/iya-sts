@@ -32,7 +32,7 @@ Unless an operation below says otherwise, any status it does not list answers th
 
 **This realm's sign-in appearance (#717)**
 
-Everything Server configuration → Sign-in appearance draws: the layout and the layouts there are, the four colours and the tones derived from them, the contrast of the text, the links and the button text against WCAG 2.2 AA (4.5:1), the display name, the logo's alternative text and link, the stored logo (its type, sides, size and digest, never its bytes), and the page's settings. `previewUrl` and `logo.src` are in this realm.
+Everything Server configuration → Sign-in appearance draws: the layout and the layouts there are, the light palette and the dark palette (each its four colours, the tones derived from them, and the contrast of the text, the links and the button text against WCAG 2.2 AA (4.5:1)), the display name, the logo's alternative text and link, the stored logo (its type, sides, size and digest, never its bytes), and the page's settings. `previewUrl` and `logo.src` are in this realm. The dark palette is `dark`; `colours` stays the light one.
 
 **Mirrors** `GET /admin/sign-in-appearance` on the admin console.
 
@@ -60,6 +60,24 @@ Scope: `admin:read`.
 | `contrast.required` | number |  |  |
 | `contrast.text` | number |  |  |
 | `customised` | boolean |  |  |
+| `dark` | object |  |  |
+| `dark.colours` | object |  |  |
+| `dark.colours.accent` | string |  |  |
+| `dark.colours.card` | string |  |  |
+| `dark.colours.page` | string |  |  |
+| `dark.colours.text` | string |  |  |
+| `dark.contrast` | object |  |  |
+| `dark.contrast.accent` | number |  |  |
+| `dark.contrast.buttonText` | number |  |  |
+| `dark.contrast.required` | number |  |  |
+| `dark.contrast.text` | number |  |  |
+| `dark.derived` | object |  |  |
+| `dark.derived.border` | string |  |  |
+| `dark.derived.dim` | string |  |  |
+| `dark.derived.faint` | string |  |  |
+| `dark.derived.muted` | string |  |  |
+| `dark.derived.onAccent` | string |  |  |
+| `dark.derived.rule` | string |  |  |
 | `derived` | object |  |  |
 | `derived.border` | string |  |  |
 | `derived.dim` | string |  |  |
@@ -327,7 +345,7 @@ An empty object.
 
 **Change this realm's sign-in appearance**
 
-Writes the `branding.*` settings named, in this realm: the default realm's are the process's overrides, a realm's are its own, as `POST /admin-api/config/set` would write them. They are judged TOGETHER, so a text colour and a card colour that pass only as a pair are taken as a pair, and nothing is written when any is refused: a colour that is not one, text or links below WCAG 2.2 AA (4.5:1) against the card, a link that is not https, an empty alternative text while a logo is set. A key that is not one of these eight is refused by name. branding.logoMaxBytes is the process's, set with `/config/set`.
+Writes the `branding.*` settings named, in this realm: the default realm's are the process's overrides, a realm's are its own, as `POST /admin-api/config/set` would write them. They are judged TOGETHER, so a text colour and a card colour that pass only as a pair are taken as a pair, and nothing is written when any is refused: a colour that is not one, text or links below WCAG 2.2 AA (4.5:1) against the card of the same palette, a link that is not https, an empty alternative text while a logo is set. The light palette is judged against the light card and the dark palette against the dark card. A key that is not one of these twelve is refused by name. branding.logoMaxBytes is the process's, set with `/config/set`.
 
 **Mirrors** `POST /admin/sign-in-appearance` on the admin console.
 
@@ -346,6 +364,10 @@ Scope: `admin:write`.
 |---|---|---|---|
 | `branding.accentColor` | string |  | Buttons, links and focus rings, `#rgb` or `#rrggbb`; stored as six lower-case digits. |
 | `branding.cardColor` | string |  | The card, `#rgb` or `#rrggbb`; stored as six lower-case digits. |
+| `branding.darkAccentColor` | string |  | Buttons, links and focus rings when the browser asks for a dark colour scheme, `#rgb` or `#rrggbb`; stored as six lower-case digits. |
+| `branding.darkCardColor` | string |  | The card in a dark colour scheme, `#rgb` or `#rrggbb`; stored as six lower-case digits. |
+| `branding.darkPageColor` | string |  | The page behind the card in a dark colour scheme, `#rgb` or `#rrggbb`; stored as six lower-case digits. |
+| `branding.darkTextColor` | string |  | The text on the card in a dark colour scheme, `#rgb` or `#rrggbb`; stored as six lower-case digits. |
 | `branding.displayName` | string |  | Shown beside the logo and in the document title. Text, never markup, and never translated. Empty for none. |
 | `branding.layout` | one of `centered`, `split`, `banner` |  | centered (the card alone), split (a brand panel beside the card) or banner (a band above it). |
 | `branding.logoAlt` | string |  | The logo's alternative text. Required while a logo is set. |

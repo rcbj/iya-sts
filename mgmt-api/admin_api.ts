@@ -6016,6 +6016,10 @@ class AdminApi {
 
           { action: 'set-pseudonyms', operationId: 'setUserPseudonyms' },
 
+          // A language of a name, address, profile or website (#1328).
+          { action: 'set-localized-claims',
+            operationId: 'setUserLocalizedClaims' },
+
           { action: 'set-attribute', operationId: 'setUserAttribute' },
 
           { action: 'add-attribute', operationId: 'addUserAttributeValue' },

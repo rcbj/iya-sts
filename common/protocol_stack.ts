@@ -639,6 +639,12 @@ class ProtocolStack {
     // pages. Built before the portal, beside the mail pages.
     this.build('portal/portal_pseudonyms',
                require('../portal/portal_pseudonyms'), 'PortalPseudonyms');
+    // #1328: /portal/claim-languages. A library the account API gathers.
+    // Built before the portal, beside the sign-in-name pages. It reaches
+    // the claim-locales slot, filled by the directory at 21.
+    this.build('portal/portal_claim_locales',
+               require('../portal/portal_claim_locales'),
+               'PortalClaimLocales');
     this.build('portal/portal', require('../portal/portal'), 'Portal');
     this.register(app, require('../portal/portal'), 'portal/portal');
     // THE ACCOUNT API (#568), `/account-api`: the user portal's only door
@@ -1546,6 +1552,12 @@ class ProtocolStack {
                require('./ida_evidence_retention'), 'IdaEvidenceRetention');
     this.build('common/account_review', require('./account_review'),
                'AccountReview');
+    // 18j-vi-f. CLAIMS LOCALES (#1328): a library that registers its
+    // entry-observer watcher when required, and no route. Before
+    // ldap/ldap_server (21), whose require fills the directory slot.
+    // oauth2 requires it lazily, at issuance. Requiring the directory
+    // from here would drag its routes forward; this module does not.
+    require('./claim_locales');
     // 18j-vii. AUDIT EXPORT (#641): a library that registers its per-process
     // job when built, and no route. Here, with the scheduler in hand, and
     // before the management API spreads its operations. Requiring

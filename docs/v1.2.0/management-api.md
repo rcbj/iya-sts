@@ -633,14 +633,17 @@ setting does is on [Sign-in appearance](sign-in-appearance.md).
 
 | Operation | Scope | What it does |
 |---|---|---|
-| `GET /admin-api/branding` | `admin:read` | The layout, the four colours, the derived tones, the contrast of the text, the links and the button text against WCAG 2.2 AA (4.5:1), the display name, the logo's alternative text and link, the stored logo without its bytes, and `previewUrl`, the realm's preview address |
+| `GET /admin-api/branding` | `admin:read` | The layout, the light palette and the dark palette (each its four colours, derived tones, and the contrast of the text, the links and the button text against WCAG 2.2 AA (4.5:1); `colours` is the light one and `dark` the dark one), the display name, the logo's alternative text and link, the stored logo without its bytes, and `previewUrl`, the realm's preview address |
 | `POST /admin-api/branding/save` | `admin:write` | Writes the `branding.*` settings in the body. They are judged together, and nothing is written when any is refused |
 | `POST /admin-api/branding/logo` | `admin:write` | The body is the image. The optional `alt` query parameter sets its alternative text |
 | `POST /admin-api/branding/remove-logo` | `admin:write` | Removes the logo. The alternative text stays |
 
-A save takes these eight members: `branding.layout`, `branding.accentColor`,
+A save takes these twelve members: `branding.layout`, `branding.accentColor`,
 `branding.pageColor`, `branding.cardColor`, `branding.textColor`,
-`branding.displayName`, `branding.logoAlt` and `branding.logoLinkUrl`.
+`branding.darkAccentColor`, `branding.darkPageColor`,
+`branding.darkCardColor`, `branding.darkTextColor`, `branding.displayName`,
+`branding.logoAlt` and `branding.logoLinkUrl`. The light colours are judged
+against the light card and the dark colours against the dark card.
 `branding.logoMaxBytes` applies to the whole service. Set it with
 `POST /admin-api/config/set` in the default realm.
 
@@ -661,7 +664,7 @@ most `branding.logoMaxBytes` bytes. These refusals come back:
 
 | Status | Code | Why |
 |---|---|---|
-| `400` | `STS-AUTHN-0544` | Text or links below 4.5:1 against the card |
+| `400` | `STS-AUTHN-0544` | Text or links below 4.5:1 against the card of the same palette |
 | `400` | `STS-AUTHN-0551` | `branding.logoLinkUrl` is not an absolute `https` URL |
 | `400` | `STS-AUTHN-0548` | A logo without alternative text |
 | `400` | `STS-AUTHN-0547` | A side outside 16 to 2048 pixels |

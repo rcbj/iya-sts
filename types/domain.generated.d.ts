@@ -281,6 +281,7 @@ declare namespace IyaDomain {
     certificateHostName?: string[];
     idaVerification?: string;
     claimSourceTokens?: string;
+    localizedClaims?: string;
   }
 
   /**

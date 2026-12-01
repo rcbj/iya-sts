@@ -1,0 +1,20 @@
+{
+  "heading": "Names and addresses in another language",
+  "intro": "A name, nickname, address, profile or website can be stored in another language. One requested language replaces the usual value. Several return each language beside it.",
+  "none": "None yet.",
+  "claim": "Claim",
+  "locale": "Language",
+  "value": "Value",
+  "save": "Save this language",
+  "remove": "Remove",
+  "addressNote": "For an address, fill the address fields. The value box is used for every other claim.",
+  "formatted": "Formatted address",
+  "street_address": "Street address",
+  "locality": "Locality",
+  "region": "Region",
+  "postal_code": "Postal code",
+  "country": "Country",
+  "thClaim": "Claim",
+  "thLocale": "Language",
+  "thValue": "Value"
+}
