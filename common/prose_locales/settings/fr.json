@@ -1195,6 +1195,38 @@
     "en": "86f81fcb12b03b41",
     "text": "La couleur du texte sur la carte. S’écrit #rgb ou #rrggbb. Le texte plus discret (notes, indications) est mélangé à partir d’elle et de la couleur de la carte, jamais sous le contraste WCAG 2.2 AA. Une couleur sous 4.5:1 par rapport à la carte est refusée (STS-AUTHN-0544)."
   },
+  "branding.darkAccentColor|label": {
+    "en": "c587848f536f6c50",
+    "text": "Couleur d’accent sombre"
+  },
+  "branding.darkAccentColor|description": {
+    "en": "a2ea767ff18bbf05",
+    "text": "La couleur des boutons, des liens et des contours de focus sur les pages publiques de ce domaine lorsque le navigateur demande un schéma de couleurs sombre, ainsi que du panneau partagé et de la bannière. S’écrit #rgb ou #rrggbb. Le texte d’un bouton est noir ou blanc, selon ce qui se lit le mieux. Une couleur dont les liens tomberaient sous le contraste WCAG 2.2 AA (4.5:1) par rapport à la couleur de carte sombre est refusée (STS-AUTHN-0544). La palette claire est inchangée."
+  },
+  "branding.darkPageColor|label": {
+    "en": "74c5a89a4f332464",
+    "text": "Couleur de fond de page sombre"
+  },
+  "branding.darkPageColor|description": {
+    "en": "ca52b8486b56254a",
+    "text": "Le fond derrière la carte sur les pages publiques de ce domaine lorsque le navigateur demande un schéma de couleurs sombre. S’écrit #rgb ou #rrggbb. La palette claire est inchangée."
+  },
+  "branding.darkCardColor|label": {
+    "en": "6f36a646b477e676",
+    "text": "Couleur de carte sombre"
+  },
+  "branding.darkCardColor|description": {
+    "en": "60a16ce0124d377a",
+    "text": "Le fond de la carte sur laquelle le formulaire de connexion est dessiné lorsque le navigateur demande un schéma de couleurs sombre. S’écrit #rgb ou #rrggbb. Les couleurs du texte sombre et de l’accent sombre doivent chacune garder un contraste WCAG 2.2 AA (4.5:1) par rapport à elle, sinon la modification est refusée (STS-AUTHN-0544). La palette claire est inchangée."
+  },
+  "branding.darkTextColor|label": {
+    "en": "4a33bae396b0b550",
+    "text": "Couleur de texte sombre"
+  },
+  "branding.darkTextColor|description": {
+    "en": "d68f8c0ef0d58979",
+    "text": "La couleur du texte sur la carte lorsque le navigateur demande un schéma de couleurs sombre. S’écrit #rgb ou #rrggbb. Le texte plus discret est mélangé à partir d’elle et de la couleur de carte sombre, jamais sous le contraste WCAG 2.2 AA. Une couleur sous 4.5:1 par rapport à la carte sombre est refusée (STS-AUTHN-0544). La palette claire est inchangée."
+  },
   "branding.displayName|label": {
     "en": "2b7f6a84de917e38",
     "text": "Nom affiché"

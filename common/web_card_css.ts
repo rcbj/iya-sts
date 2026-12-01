@@ -22,10 +22,12 @@
 // their own.
 //
 // A `web_` MODULE, on `admin-ui/web_kit.ts`'s terms: it requires only
-// `web_locale.ts` (the language row's CSS, #1289) and logs nothing.
+// `web_locale.ts` (the language row's CSS, #1289) and `web_dark_palette.ts`
+// (the default dark palette, #1324) and logs nothing.
 // ---------------------------------------------------------------------------
 
 import WebLocale = require('./web_locale');
+import WebDarkPalette = require('./web_dark_palette');
 
 /**
  * The card's stylesheets. A static utility class of constants.
@@ -347,7 +349,10 @@ class WebCardCss {
     // Who is asking (#1300), scoped to its own classes.
     WebCardCss.CLIENT_CSS +
     // A realm's layout and brand header (#717), under `data-sts-layout`.
-    WebCardCss.BRAND_CSS);
+    WebCardCss.BRAND_CSS) +
+    // AFTER themed(): the dark hexes are the defaults, not light literals
+    // for themed() to rewrite (#1324).
+    WebDarkPalette.BLOCK;
 }
 
 export = WebCardCss;

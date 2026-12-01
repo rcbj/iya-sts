@@ -224,6 +224,12 @@ function childMain() {
     r = await call(port, PREFIX + '/web/theme.css?v=' + theme.digest);
     note(r.status === 200 && /--sts-accent:#0a5c36/.test(r.text),
          '2f. and the theme it links carries the realm\'s accent', r.text);
+    const darkAt = r.text.indexOf('@media (prefers-color-scheme: dark)');
+    const darkHalf = darkAt < 0 ? '' : r.text.slice(darkAt);
+    note(darkAt > 0 && /--sts-accent:#8b93e6/.test(darkHalf) &&
+         !/#0a5c36/.test(darkHalf),
+         '2g. the dark scheme restates the accent from the dark palette, ' +
+         'not the light one', r.text);
 
     // --- 3. the stylesheets -------------------------------------------------
     const literals = function (css) {
@@ -236,6 +242,9 @@ function childMain() {
          /color:var\(--sts-on-accent,#fff\)/.test(portal),
          '3a. the portal names its accent, page, card and button text only ' +
          'through custom properties falling back to its own literals');
+    note(portal.indexOf('@media (prefers-color-scheme: dark){:root{' +
+                        'color-scheme:dark;--sts-accent:#8b93e6') > 0,
+         '3a2. the portal stylesheet carries the default dark palette');
     note(/button\.danger\{background:#b00020;color:#ffffff\}/.test(portal) &&
          /button\.secondary\{background:#5a5a68;color:#ffffff\}/
            .test(portal),
@@ -251,6 +260,11 @@ function childMain() {
          /html\[data-sts-layout=banner\] \.sts-brand/.test(r.text),
          '3e. the front door\'s stylesheet names the accent only through ' +
          'the custom property, and lays the brand band out', r.text);
+    note(r.text.indexOf('@media (prefers-color-scheme: dark){.hero{' +
+                        'background:var(--sts-tint,#242430);' +
+                        'border-bottom-color:var(--sts-border,#444450)}}') >
+           0,
+         '3e2. the front door repaints its band only in a dark scheme');
     r = await call(port, '/logout/signout.css');
     note(r.status === 200 && /color:var\(--sts-text,#111\)/.test(r.text) &&
          /html\[data-sts-layout\] body\{background:var\(--sts-card,#fff\)/
@@ -259,6 +273,10 @@ function childMain() {
          '3f. the sign-out stylesheet reads the realm\'s text and card, ' +
          'gives a realm\'s page a card, and carries the header\'s rules',
          r.text.slice(0, 400));
+    note(r.text.indexOf('@media (prefers-color-scheme: dark){:root{' +
+                        'color-scheme:dark;--sts-accent:#8b93e6') > 0 &&
+         r.text.indexOf('--sts-text:#e8e8f2') > 0,
+         '3g. the sign-out stylesheet carries the default dark palette');
 
     // --- 4. the portal's runtime ------------------------------------------
     const branded = { env: { document: fakeDocument({

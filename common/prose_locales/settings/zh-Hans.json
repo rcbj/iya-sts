@@ -1195,6 +1195,38 @@
     "en": "86f81fcb12b03b41",
     "text": "卡片上文字的颜色。写作 #rgb 或 #rrggbb。较弱的文字（注释、提示）由它与卡片颜色混合而成，绝不低于 WCAG 2.2 AA 对比度。相对于卡片低于 4.5:1 的颜色会被拒绝（STS-AUTHN-0544）。"
   },
+  "branding.darkAccentColor|label": {
+    "en": "c587848f536f6c50",
+    "text": "深色强调色"
+  },
+  "branding.darkAccentColor|description": {
+    "en": "a2ea767ff18bbf05",
+    "text": "当浏览器请求深色方案时，此域公共页面上按钮、链接和焦点环的颜色，以及分栏面板和横幅的颜色。写作 #rgb 或 #rrggbb。按钮上的文字是黑色或白色，取更易读的一种。链接相对于深色卡片颜色会低于 WCAG 2.2 AA 对比度（4.5:1）的颜色会被拒绝（STS-AUTHN-0544）。浅色调色板不变。"
+  },
+  "branding.darkPageColor|label": {
+    "en": "74c5a89a4f332464",
+    "text": "深色页面背景色"
+  },
+  "branding.darkPageColor|description": {
+    "en": "ca52b8486b56254a",
+    "text": "当浏览器请求深色方案时，此域公共页面上卡片背后的背景。写作 #rgb 或 #rrggbb。浅色调色板不变。"
+  },
+  "branding.darkCardColor|label": {
+    "en": "6f36a646b477e676",
+    "text": "深色卡片颜色"
+  },
+  "branding.darkCardColor|description": {
+    "en": "60a16ce0124d377a",
+    "text": "当浏览器请求深色方案时，登录表单所在卡片的背景。写作 #rgb 或 #rrggbb。深色文本和深色强调色都必须相对它保持 WCAG 2.2 AA 对比度（4.5:1），否则更改会被拒绝（STS-AUTHN-0544）。浅色调色板不变。"
+  },
+  "branding.darkTextColor|label": {
+    "en": "4a33bae396b0b550",
+    "text": "深色文本颜色"
+  },
+  "branding.darkTextColor|description": {
+    "en": "d68f8c0ef0d58979",
+    "text": "当浏览器请求深色方案时，卡片上文本的颜色。写作 #rgb 或 #rrggbb。较淡的文本由它和深色卡片颜色混合而成，从不低于 WCAG 2.2 AA 对比度。低于 4.5:1（相对于深色卡片）的颜色会被拒绝（STS-AUTHN-0544）。浅色调色板不变。"
+  },
   "branding.displayName|label": {
     "en": "2b7f6a84de917e38",
     "text": "显示名称"
