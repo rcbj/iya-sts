@@ -4930,6 +4930,62 @@ function algorithmListProblem(algorithms) {
   return '';
 }
 
+// THE ALGORITHMS A KEY CAN VERIFY, READ OFF THE KEY (#2402's follow-up).
+// `verifyJws()` refuses to take the list from the token (STS-KEYS-0258); a
+// caller holding one key and no list of its own asks this instead, so the
+// KEY decides the family and the token's `alg` only picks within it. An EC
+// key answers its curve's one algorithm, RSA the six PKCS#1 v1.5 and PSS
+// ones (an RSA-PSS key the three PSS ones), an Ed25519 or Ed448 key EdDSA
+// and its fully specified name, an ML-DSA key its one parameter set, and an
+// AKP JWK the `alg` it names (draft-ietf-cose-dilithium: one key, one alg).
+// Anything else answers [], which `verifyJws()` refuses.
+const EC_CURVE_ALG = { 'prime256v1': 'ES256', 'P-256': 'ES256',
+  'secp384r1': 'ES384', 'P-384': 'ES384', 'secp521r1': 'ES512',
+  'P-521': 'ES512', 'secp256k1': 'ES256K' };
+
+/**
+ * The JWS algorithms a public key can verify, from the key alone.
+ *
+ * @param key - a node KeyObject, or a public JWK
+ * @returns the algorithm names, or [] for a key nothing here verifies with
+ */
+function jwsAlgorithmsForKey(key) {
+  log.debug('Entering jwsAlgorithmsForKey().');
+  let out = [];
+  if (key && typeof key === 'object' && typeof key.kty === 'string') {
+    if (key.kty === 'EC') {
+      out = EC_CURVE_ALG[key.crv] ? [EC_CURVE_ALG[key.crv]] : [];
+    } else if (key.kty === 'RSA') {
+      out = ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512'];
+    } else if (key.kty === 'OKP') {
+      out = key.crv === 'Ed25519' ? ['EdDSA', 'Ed25519'] :
+            key.crv === 'Ed448' ? ['EdDSA', 'Ed448'] : [];
+    } else if (key.kty === 'AKP') {
+      out = typeof key.alg === 'string' && key.alg ? [key.alg] : [];
+    }
+    log.debug('Leaving jwsAlgorithmsForKey(). A JWK.');
+    return out;
+  }
+  const type = key && typeof key === 'object'
+    ? String(key.asymmetricKeyType || '') : '';
+  if (type === 'ec') {
+    const curve = String((key.asymmetricKeyDetails || {}).namedCurve || '');
+    out = EC_CURVE_ALG[curve] ? [EC_CURVE_ALG[curve]] : [];
+  } else if (type === 'rsa') {
+    out = ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512'];
+  } else if (type === 'rsa-pss') {
+    out = ['PS256', 'PS384', 'PS512'];
+  } else if (type === 'ed25519') {
+    out = ['EdDSA', 'Ed25519'];
+  } else if (type === 'ed448') {
+    out = ['EdDSA', 'Ed448'];
+  } else if (/^ml-dsa-(44|65|87)$/.test(type)) {
+    out = [type.toUpperCase()];
+  }
+  log.debug('Leaving jwsAlgorithmsForKey(). ' + out.join(','));
+  return out;
+}
+
 /**
  * Verifies a compact JWS and checks its claims: the one entry point for
  * "verify a JWT", for every algorithm this service speaks.
@@ -24404,6 +24460,7 @@ module.exports = {
   // --- JWS / JWT ---
   signJws: signJws,
   verifyJws: verifyJws,
+  jwsAlgorithmsForKey: jwsAlgorithmsForKey,
   // The three that compute a post-quantum signature on libuv's thread pool
   // and resolve with exactly what their synchronous namesakes return. See
   // signJwsAsync() for which callers use them and why the others do not.

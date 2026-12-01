@@ -133,5 +133,48 @@ module.exports = {
             'verifyOwnJws() with no options still verifies the realm\'s own ' +
             'token: it names the list from the keys it holds',
             JSON.stringify(ownClaims));
+
+    // ---- the list read off the key (#2402's follow-up) ---------------------
+    // A caller with one key and no list of its own asks the key; the token's
+    // `alg` then only picks within that family.
+    const forKey = stsCrypto.jwsAlgorithmsForKey;
+    const p256 = nodeCrypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    const p384 = nodeCrypto.generateKeyPairSync('ec', { namedCurve: 'P-384' });
+    t.equal(JSON.stringify(forKey(p256.publicKey)), '["ES256"]',
+            'K1. a P-256 key verifies ES256 alone');
+    t.equal(JSON.stringify(forKey(p384.publicKey.export({ format: 'jwk' }))),
+            '["ES384"]', 'K2. a P-384 JWK verifies ES384 alone');
+    t.check(forKey(rsa.publicKey).indexOf('RS256') >= 0 &&
+            forKey(rsa.publicKey).indexOf('PS256') >= 0 &&
+            forKey(rsa.publicKey).every(function (one) {
+              return /^(RS|PS)\d+$/.test(one);
+            }),
+            'K3. an RSA key verifies the RSA algorithms and no other',
+            forKey(rsa.publicKey).join(','));
+    t.check(forKey(ed.publicKey).indexOf('EdDSA') >= 0 &&
+            forKey(ed.publicKey).indexOf('RS256') < 0,
+            'K4. an Ed25519 key verifies EdDSA',
+            forKey(ed.publicKey).join(','));
+    t.equal(JSON.stringify(forKey({ kty: 'AKP', alg: 'ML-DSA-65' })),
+            '["ML-DSA-65"]', 'K5. an AKP JWK verifies the one alg it names');
+    t.equal(JSON.stringify(forKey(null)), '[]',
+            'K6. nothing verifies with no key');
+    // An HS256 token signed with an RSA key's public PEM as its secret, the
+    // classic confusion: the key-derived list refuses it.
+    const pubPem = rsa.publicKey.export({ type: 'spki', format: 'pem' });
+    const confused = (function () {
+      const b64 = function (o) {
+        return Buffer.from(JSON.stringify(o)).toString('base64url');
+      };
+      const input = b64({ alg: 'HS256', typ: 'JWT' }) + '.' +
+        b64({ sub: 'confused', iat: Math.floor(Date.now() / 1000) });
+      return input + '.' + nodeCrypto.createHmac('sha256', pubPem)
+        .update(input).digest('base64url');
+    })();
+    t.check(!!refusal(function () {
+      stsCrypto.verifyJws(confused, rsa.publicKey,
+                          { algorithms: forKey(rsa.publicKey) });
+    }), 'K7. an HS256 token keyed by the RSA public key is refused under the ' +
+        'key-derived list');
   }
 };

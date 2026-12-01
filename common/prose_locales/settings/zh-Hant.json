@@ -1195,6 +1195,38 @@
     "en": "86f81fcb12b03b41",
     "text": "卡片上文字的顏色。寫作 #rgb 或 #rrggbb。較淡的文字（附註、提示）由它與卡片顏色混合而成，絕不低於 WCAG 2.2 AA 對比度。相對於卡片低於 4.5:1 的顏色會被拒絕（STS-AUTHN-0544）。"
   },
+  "branding.darkAccentColor|label": {
+    "en": "c587848f536f6c50",
+    "text": "深色強調色"
+  },
+  "branding.darkAccentColor|description": {
+    "en": "a2ea767ff18bbf05",
+    "text": "當瀏覽器要求深色配置時，此領域公共頁面上按鈕、連結和焦點環的顏色，以及分割面板和橫幅的顏色。寫作 #rgb 或 #rrggbb。按鈕上的文字是黑色或白色，取較易讀的一種。連結相對於深色卡片顏色會低於 WCAG 2.2 AA 對比度（4.5:1）的顏色會被拒絕（STS-AUTHN-0544）。淺色調色盤不變。"
+  },
+  "branding.darkPageColor|label": {
+    "en": "74c5a89a4f332464",
+    "text": "深色頁面背景色"
+  },
+  "branding.darkPageColor|description": {
+    "en": "ca52b8486b56254a",
+    "text": "當瀏覽器要求深色配置時，此領域公共頁面上卡片背後的背景。寫作 #rgb 或 #rrggbb。淺色調色盤不變。"
+  },
+  "branding.darkCardColor|label": {
+    "en": "6f36a646b477e676",
+    "text": "深色卡片顏色"
+  },
+  "branding.darkCardColor|description": {
+    "en": "60a16ce0124d377a",
+    "text": "當瀏覽器要求深色配置時，登入表單所在卡片的背景。寫作 #rgb 或 #rrggbb。深色文字和深色強調色都必須相對它保持 WCAG 2.2 AA 對比度（4.5:1），否則變更會被拒絕（STS-AUTHN-0544）。淺色調色盤不變。"
+  },
+  "branding.darkTextColor|label": {
+    "en": "4a33bae396b0b550",
+    "text": "深色文字顏色"
+  },
+  "branding.darkTextColor|description": {
+    "en": "d68f8c0ef0d58979",
+    "text": "當瀏覽器要求深色配置時，卡片上文字的顏色。寫作 #rgb 或 #rrggbb。較淡的文字由它和深色卡片顏色混合而成，從不低於 WCAG 2.2 AA 對比度。低於 4.5:1（相對於深色卡片）的顏色會被拒絕（STS-AUTHN-0544）。淺色調色盤不變。"
+  },
   "branding.displayName|label": {
     "en": "2b7f6a84de917e38",
     "text": "顯示名稱"

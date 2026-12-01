@@ -8997,8 +8997,11 @@ const CODES = [
   { code: 'STS-AUTHN-0544',
     summary: 'A sign-in appearance colour was not saved: with it, the ' +
       'realm\'s text or its links would fall below WCAG 2.2 AA contrast ' +
-      '(4.5:1) against the card (branding.textColor, branding.accentColor ' +
-      'against branding.cardColor) (#717).',
+      '(4.5:1) against the card of the same palette ' +
+      '(branding.textColor and branding.accentColor against ' +
+      'branding.cardColor, or branding.darkTextColor and ' +
+      'branding.darkAccentColor against branding.darkCardColor) ' +
+      '(#717, #1324).',
     spec: 'none (a console or management API refusal, HTTP 400)' },
   { code: 'STS-AUTHN-0545',
     summary: 'A sign-in logo was not saved: its bytes are not a PNG, a ' +
