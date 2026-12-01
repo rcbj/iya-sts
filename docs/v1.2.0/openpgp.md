@@ -239,6 +239,15 @@ is a different bit and does not count. To turn AEAD on, register a newer key
 made by an RFC 9580 implementation that advertises SEIPD version 2 (ASVS
 5.0.0 11.3.5).
 
+**OCB and FIPS mode.** When the message is a version 2 SEIPD packet sealed
+with AES-OCB (every post-quantum key, and a classical key whose preferences
+come out as OCB), it is sealed by the runtime's OpenSSL. OCB is not in
+OpenSSL's FIPS provider, so a service running Node.js in FIPS mode does not
+send that mail: the send fails with `STS-OPENPGP-0041` (and
+`STS-MAIL-0243`) rather than encrypting in JavaScript. Mail to a key whose
+suite is AES-GCM or EAX, or a version 1 SEIPD, is unaffected. See
+[Error codes](error-codes.md).
+
 The S/MIME certificate is the person's `userSMIMECertificate`. They can set
 it on the same page (a PEM certificate that can receive S/MIME now and names
 their address), an administrator can, and so can anything that writes the

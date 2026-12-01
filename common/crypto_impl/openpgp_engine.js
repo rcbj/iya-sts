@@ -36,6 +36,23 @@ const log = bunyan.createLogger({
   level: process.env.STS_LOG_LEVEL || 'info'
 });
 
+// The error-code table, a leaf, loaded at the first refusal that needs it.
+let codes = null;
+
+/**
+ * The error-code table, loaded at first use.
+ *
+ * @returns the module
+ */
+function errorCodes() {
+  log.debug("Entering errorCodes().");
+  if (!codes) {
+    codes = require('../error_codes');
+  }
+  log.debug("Leaving errorCodes().");
+  return codes;
+}
+
 // openpgp.js is about a megabyte of JavaScript, and a request worker that
 // never sees an OpenPGP key has no use for it: loaded at the first call.
 let library = null;
@@ -420,6 +437,28 @@ async function advertisesSeipdV2(key, at) {
  * (what RFC 3156's `application/octet-stream` part carries, armored by the
  * caller — `armorMessage()`).
  *
+ * **Every choice is openpgp.js's** — the key it encrypts to, the session
+ * key and the cipher suite (`generateSessionKey()`: SEIPD v2 with an AEAD
+ * only when the key advertises it, `getPreferredCipherSuite()`) — and so is
+ * the message, except two parts whose cryptography openpgp.js 6.3.2 does
+ * in JavaScript that is not constant time (ASVS 5.0.0 11.2.4, rcbj's
+ * decisions of 2026-11-30), which are written here on node's OpenSSL:
+ *
+ *   * the PKESK of a CLASSICAL X448 key (RFC 9580 algorithm 26), whose
+ *     ephemeral key the library makes with its bundled `@noble/curves`
+ *     x448 (`x448Pkesk()`; its X25519 and NIST ECDH are Web Crypto);
+ *   * a v2 SEIPD under OCB, whose AES the library computes with the
+ *     table-driven AES of its bundled noble-ciphers (`OCB()` builds on
+ *     `cbc()`); `openpgp_pqc.js`'s `encryptSeipd()` seals it on node's
+ *     `aes-*-ocb`, at the session key's AES size and the library's chunk
+ *     size. GCM and EAX are node's in the library already, and so is a v1
+ *     SEIPD's CFB, so those are the library's as they were.
+ *
+ * The PKESK of any other key is the library's own `encryptSessionKey()`
+ * under the same session key. A message assembled here is read back by
+ * openpgp.js before it is armored, so a layout it would not read is
+ * refused here rather than sent.
+ *
  * @param data - the bytes (a Buffer or Uint8Array)
  * @param key - the public key
  * @param at - the instant the key's validity is judged at (a Date)
@@ -434,17 +473,56 @@ async function encryptTo(data, key, at) {
   const chosen = await quietly(function () {
     return key.getEncryptionKey(undefined, date);
   });
-  if (chosen && chosen.keyPacket &&
-      chosen.keyPacket.algorithm === lib.enums.publicKey.x448) {
-    const own = await encryptToX448(data, key, chosen, date);
-    log.debug("Leaving encryptTo(). X448 on OpenSSL.");
-    return own;
+  const sessionKey = chosen ? await quietly(function () {
+    return lib.generateSessionKey({ encryptionKeys: key, date: date });
+  }) : null;
+  const x448 = !!(chosen && chosen.keyPacket &&
+                  chosen.keyPacket.algorithm === lib.enums.publicKey.x448);
+  const ocb = !!(sessionKey && sessionKey.aeadAlgorithm === 'ocb');
+  if (!sessionKey || (!x448 && !ocb)) {
+    // The session key asked for only to see the suite is not used: the
+    // library makes its own. Zeroed before it goes.
+    if (sessionKey && sessionKey.data) {
+      sessionKey.data.fill(0);
+    }
+    const message = await lib.createMessage({ binary: new Uint8Array(data) });
+    const out = await lib.encrypt({
+      message: message, encryptionKeys: key, date: date, format: 'armored' });
+    log.debug("Leaving encryptTo(). The library's message.");
+    return String(out);
   }
-  const message = await lib.createMessage({ binary: new Uint8Array(data) });
-  const out = await lib.encrypt({
-    message: message, encryptionKeys: key, date: date, format: 'armored' });
-  log.debug("Leaving encryptTo().");
-  return String(out);
+  try {
+    const pkesk = x448
+      ? x448Pkesk(lib, chosen.keyPacket, sessionKey)
+      : Buffer.from(await lib.encryptSessionKey({
+        data: sessionKey.data, algorithm: sessionKey.algorithm,
+        aeadAlgorithm: sessionKey.aeadAlgorithm, encryptionKeys: key,
+        date: date, format: 'binary' }));
+    const sealed = ocb
+      ? await ocbSeipd(lib, data, sessionKey)
+      : Buffer.from(await lib.encrypt({
+        message: await lib.createMessage({ binary: new Uint8Array(data) }),
+        sessionKey: sessionKey, date: date, format: 'binary' }));
+    const binary = Buffer.concat([pkesk, sealed]);
+    // Read back, so a layout openpgp.js would not read is refused here.
+    const read = await lib.readMessage({
+      binaryMessage: new Uint8Array(binary) });
+    if (!read || read.packets.length !== 2) {
+      log.debug("Leaving encryptTo(). Did not read back.");
+      // error-code: none — the caller (crypto.js) records its own code
+      throw new Error('the message did not read back as two packets');
+    }
+    // Armored as `Message.armor()` armors it: a CRC-24 checksum except
+    // after a v2 SEIPD (RFC 9580 section 6.1).
+    const armored = lib.armor(lib.enums.armor.message,
+                              new Uint8Array(binary), undefined, undefined,
+                              undefined, !sessionKey.aeadAlgorithm);
+    log.debug("Leaving encryptTo(). " + (x448 ? 'X448 PKESK' : 'PKESK') +
+              (ocb ? ', OCB' : '') + " on OpenSSL.");
+    return String(armored);
+  } finally {
+    sessionKey.data.fill(0);
+  }
 }
 
 /**
@@ -473,41 +551,20 @@ function packetHeader(tag, length) {
 }
 
 /**
- * A message to a CLASSICAL X448 encryption key (RFC 9580 algorithm 26),
- * with the ephemeral key and the key agreement on node's OpenSSL (ASVS
- * 5.0.0 11.2.4, rcbj's decision of 2026-11-30): openpgp.js 6.3.2 makes
- * that key with its bundled `@noble/curves` x448, whose arithmetic is not
- * constant time (its X25519 and NIST-curve ECDH are Web Crypto already).
+ * The PKESK of a CLASSICAL X448 key (RFC 9580 algorithm 26), as openpgp.js
+ * pairs it with the data packet: v6 with the key's version and fingerprint
+ * beside SEIPD v2, v3 with the key ID and the cleartext symmetric algorithm
+ * octet beside SEIPD v1 (sections 5.1.2, 5.1.6). The ephemeral key and the
+ * wrapped session key are `openpgp_pqc.js`'s `x448SessionKey()`, on node's
+ * OpenSSL.
  *
- * **Every choice is still openpgp.js's, so the message is the one it would
- * have written**: the session key and its cipher suite are its
- * `generateSessionKey()` for this key (SEIPD v2 with an AEAD only when the
- * key advertises it, `getPreferredCipherSuite()`), the encrypted data
- * packet is its `encrypt()` under that session key, and the PKESK is the
- * version it pairs with the data packet — v6 with the key's version and
- * fingerprint beside SEIPD v2, v3 with the key ID and the cleartext
- * symmetric algorithm octet beside SEIPD v1 (sections 5.1.2, 5.1.6). Only
- * the PKESK's ephemeral key and wrapped session key are made here
- * (`openpgp_pqc.js`'s `x448SessionKey()`). The whole message is read back
- * by openpgp.js before it is armored, so a layout it would not read is
- * refused here rather than sent.
- *
- * @param data - the bytes
- * @param key - the public key
- * @param chosen - the encryption key openpgp.js chose of it
- * @param date - the instant the key is judged at
- * @returns the armored message
+ * @param lib - openpgp.js
+ * @param packet - the encryption key's packet
+ * @param sessionKey - `generateSessionKey()`'s answer
+ * @returns the packet, header included
  */
-async function encryptToX448(data, key, chosen, date) {
-  log.debug("Entering encryptToX448().");
-  const lib = openpgp();
-  const sessionKey = await lib.generateSessionKey({ encryptionKeys: key,
-                                                    date: date });
-  const message = await lib.createMessage({ binary: new Uint8Array(data) });
-  const sealed = await lib.encrypt({ message: message,
-                                     sessionKey: sessionKey, date: date,
-                                     format: 'binary' });
-  const packet = chosen.keyPacket;
+function x448Pkesk(lib, packet, sessionKey) {
+  log.debug("Entering x448Pkesk().");
   const wrapped = require('./openpgp_pqc').x448SessionKey(
     packet.publicParams.A, sessionKey.data);
   let body;
@@ -526,24 +583,52 @@ async function encryptToX448(data, key, chosen, date) {
       Buffer.from([wrapped.wrapped.length + 1, symmetric]),
       wrapped.wrapped]);
   }
-  sessionKey.data.fill(0);
-  const binary = Buffer.concat([
+  log.debug("Leaving x448Pkesk().");
+  return Buffer.concat([
     packetHeader(lib.enums.packet.publicKeyEncryptedSessionKey,
-                 body.length), body, Buffer.from(sealed)]);
-  // Read back, so a layout openpgp.js would not read is refused here.
-  const read = await lib.readMessage({ binaryMessage: new Uint8Array(binary) });
-  if (!read || read.packets.length !== 2) {
-    log.debug("Leaving encryptToX448(). Did not read back.");
-    // error-code: none — the caller (crypto.js) records its own code
-    throw new Error('the X448 message did not read back as two packets');
+                 body.length), body]);
+}
+
+/**
+ * A v2 SEIPD packet under OCB, sealed on node's OpenSSL
+ * (`openpgp_pqc.js`'s `encryptSeipd()`), over the literal data packet
+ * openpgp.js writes for these bytes — what its `encrypt()` would have
+ * sealed: no compression, as the library's default configuration chooses
+ * — at the session key's AES size and the library's own chunk size.
+ *
+ * @param lib - openpgp.js
+ * @param data - the bytes
+ * @param sessionKey - `generateSessionKey()`'s answer, OCB
+ * @returns the packet, header included
+ */
+async function ocbSeipd(lib, data, sessionKey) {
+  log.debug("Entering ocbSeipd().");
+  // openpgp.js compresses before it encrypts when its configuration asks
+  // and the key allows it; this path seals the literal data packet as it
+  // is, so a configuration that asks is refused rather than answered with
+  // a message the library would not have written. Nothing here sets it.
+  const compression = lib.config.preferredCompressionAlgorithm;
+  if (compression !== lib.enums.compression.uncompressed) {
+    const why = 'openpgp.js is configured to compress (algorithm ' +
+      compression + '), and a message sealed with OCB on OpenSSL is ' +
+      'written uncompressed, so none is written';
+    log.error(errorCodes().tag('STS-OPENPGP-0040') + why);
+    const refused = new Error(why);
+    errorCodes().mark(refused, 'STS-OPENPGP-0040');
+    log.debug("Leaving ocbSeipd(). Compression configured.");
+    throw refused;
   }
-  // Armored as `Message.armor()` armors it: a CRC-24 checksum except
-  // after a v2 SEIPD (RFC 9580 section 6.1).
-  const armored = lib.armor(lib.enums.armor.message, new Uint8Array(binary),
-                            undefined, undefined, undefined,
-                            !sessionKey.aeadAlgorithm);
-  log.debug("Leaving encryptToX448().");
-  return String(armored);
+  const message = await lib.createMessage({ binary: new Uint8Array(data) });
+  const literal = Buffer.from(message.packets.write());
+  const body = require('./openpgp_pqc').encryptSeipd(literal,
+    sessionKey.data, {
+      cipherId: lib.enums.write(lib.enums.symmetric, sessionKey.algorithm),
+      chunkOctet: lib.config.aeadChunkSizeByte
+    });
+  log.debug("Leaving ocbSeipd().");
+  return Buffer.concat([
+    packetHeader(lib.enums.packet.symEncryptedIntegrityProtectedData,
+                 body.length), body]);
 }
 
 module.exports = {

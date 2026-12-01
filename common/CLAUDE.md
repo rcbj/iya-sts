@@ -13877,6 +13877,22 @@ every enrollment rule applies, and `pki.js`'s `issueEnrolled()` certifies
 through `setSmimeCertificate()`, unchanged. `portal/account_openpgp.ts`
 carries the two acts; `tests/smime_kem_issuance.js` holds it.
 
+**OCB NEEDS AN OpenSSL THAT OFFERS IT, AND FIPS MODE DOES NOT (ASVS 5.0.0
+11.2.4, 2026-11-30).** Every OpenPGP message this service seals with
+AES-OCB is sealed on node's `aes-*-ocb`: a composite (RFC 9980) key's
+always, and a classical key's when openpgp.js chooses OCB for it
+(`crypto_impl/CLAUDE.md`). OCB is not in OpenSSL's FIPS provider, so on a
+node running with FIPS enabled `openpgp_pqc.js`'s `ocbCipher()` refuses:
+`STS-OPENPGP-0041`, logged and marked on the Error, and the mail send
+records `STS-MAIL-0243` with its sentence. There is no fall back to
+openpgp.js's JavaScript OCB (table-driven AES, the reason for the move),
+so in FIPS mode mail to such a key is not sent. A classical key whose
+suite is GCM, EAX or SEIPD v1 is unaffected. And the OCB path seals the
+literal data uncompressed, as openpgp.js does in its default
+configuration; a `preferredCompressionAlgorithm` set on the library is
+refused (`STS-OPENPGP-0040`) rather than answered with a message the
+library would not have written. `tests/secret_ops_openssl.js` J.
+
 ## `devices.ts`: THE DEVICE REGISTER (#130, 2026-09-23; #164 and #218, 2026-09-26)
 
 A device is an entry under `ou=devices` (`ldap/CLAUDE.md`) with ONE owner —

@@ -56,6 +56,9 @@
 
 const crypto = require('crypto');
 const bunyan = require('bunyan');
+// The error-code table, a leaf (`key_material.js` requires it too): an OCB
+// seal this runtime cannot make is marked rather than thrown bare.
+const errorCodes = require('../error_codes');
 
 const log = bunyan.createLogger({
   name: 'openpgp_pqc',
@@ -1385,59 +1388,124 @@ function writePacket(tag, body) {
   return Buffer.concat([Buffer.from([0xc0 | tag]), len, body]);
 }
 
+// The AES sizes a v2 SEIPD may be sealed with here, by RFC 9580's
+// symmetric algorithm id, each on node's OCB.
+const OCB_CIPHERS = {
+  7: { keyLen: 16, node: 'aes-128-ocb' },
+  8: { keyLen: 24, node: 'aes-192-ocb' },
+  9: { keyLen: 32, node: 'aes-256-ocb' }
+};
+
 /**
- * A v2 SEIPD body, AES-256-OCB (RFC 9580 section 5.13.2). The chunk size
- * octet is 6 (4096-octet chunks).
+ * A v2 SEIPD body with OCB (RFC 9580 section 5.13.2), on node's OpenSSL.
+ * AES-256 with a chunk size octet of 6 (4096-octet chunks) unless told
+ * otherwise: the composite path's own choice. `openpgp_engine.js` names
+ * the session key's AES size and openpgp.js's chunk size for a classical
+ * key (ASVS 5.0.0 11.2.4, 2026-11-30): openpgp.js 6.3.2 computes OCB over
+ * a table-driven JavaScript AES, keyed with the message key.
  *
  * @param plaintext - the packets to encrypt
- * @param sessionKey - the 32-octet session key
+ * @param sessionKey - the session key, of the cipher's length
+ * @param options - `{ cipherId, chunkOctet }`: RFC 9580's symmetric
+ *   algorithm id (7, 8 or 9) and the chunk size octet
  * @returns the packet body
  */
-function encryptSeipd(plaintext, sessionKey) {
+function encryptSeipd(plaintext, sessionKey, options) {
   log.debug("Entering encryptSeipd().");
-  const cipherId = 9;
+  const o = options || {};
+  const cipherId = o.cipherId === undefined ? 9 : o.cipherId;
+  const row = OCB_CIPHERS[cipherId];
+  const chunkOctet = o.chunkOctet === undefined ? 6 : o.chunkOctet;
+  const key = Buffer.from(sessionKey);
+  if (!row || key.length !== row.keyLen || chunkOctet < 0 ||
+      chunkOctet > 16) {
+    key.fill(0);
+    log.debug("Leaving encryptSeipd(). Not a cipher or size it seals.");
+    // error-code: none — the caller (crypto.js) records its own code
+    throw new Error('a v2 SEIPD is sealed here with AES-128, -192 or ' +
+                    '-256 OCB, a session key of that size and a chunk ' +
+                    'size octet of 0 to 16');
+  }
   const aead = 2;
-  const chunkOctet = 6;
   const salt = crypto.randomBytes(32);
   const info = Buffer.from([0xd2, 0x02, cipherId, aead, chunkOctet]);
-  const derived = Buffer.from(crypto.hkdfSync('sha256', sessionKey, salt,
-                                              info, 39));
-  const messageKey = derived.subarray(0, 32);
-  const ivPrefix = derived.subarray(32);
-  const chunkSize = 1 << (chunkOctet + 6);
-  const plain = Buffer.from(plaintext);
-  const chunks = [];
-  let index = 0;
-  let off = 0;
-  do {
-    const piece = plain.subarray(off, Math.min(plain.length, off + chunkSize));
-    const nonce = Buffer.alloc(15);
-    ivPrefix.copy(nonce, 0);
-    nonce.writeBigUInt64BE(BigInt(index), 7);
-    const enc = crypto.createCipheriv('aes-256-ocb', messageKey, nonce,
-                                      { authTagLength: 16 });
-    enc.setAAD(info);
-    chunks.push(Buffer.concat([enc.update(piece), enc.final(),
-                               enc.getAuthTag()]));
-    index += 1;
-    off += chunkSize;
-  } while (off < plain.length);
-  const finalNonce = Buffer.alloc(15);
-  ivPrefix.copy(finalNonce, 0);
-  finalNonce.writeBigUInt64BE(BigInt(index), 7);
-  const finalAad = Buffer.alloc(13);
-  info.copy(finalAad, 0);
-  finalAad.writeBigUInt64BE(BigInt(plain.length), 5);
-  const fin = crypto.createCipheriv('aes-256-ocb', messageKey, finalNonce,
-                                    { authTagLength: 16 });
-  fin.setAAD(finalAad);
-  fin.update(Buffer.alloc(0));
-  fin.final();
-  const body = Buffer.concat([
-    Buffer.from([2, cipherId, aead, chunkOctet]), salt,
-    Buffer.concat(chunks), fin.getAuthTag()]);
-  log.debug("Leaving encryptSeipd().");
-  return body;
+  const derived = Buffer.from(crypto.hkdfSync('sha256', key, salt,
+                                              info, row.keyLen + 7));
+  try {
+    const messageKey = derived.subarray(0, row.keyLen);
+    const ivPrefix = derived.subarray(row.keyLen);
+    const chunkSize = 1 << (chunkOctet + 6);
+    const plain = Buffer.from(plaintext);
+    const chunks = [];
+    let index = 0;
+    let off = 0;
+    do {
+      const piece = plain.subarray(off,
+                                   Math.min(plain.length, off + chunkSize));
+      const nonce = Buffer.alloc(15);
+      ivPrefix.copy(nonce, 0);
+      nonce.writeBigUInt64BE(BigInt(index), 7);
+      const enc = ocbCipher(row.node, messageKey, nonce);
+      enc.setAAD(info);
+      chunks.push(Buffer.concat([enc.update(piece), enc.final(),
+                                 enc.getAuthTag()]));
+      index += 1;
+      off += chunkSize;
+    } while (off < plain.length);
+    const finalNonce = Buffer.alloc(15);
+    ivPrefix.copy(finalNonce, 0);
+    finalNonce.writeBigUInt64BE(BigInt(index), 7);
+    const finalAad = Buffer.alloc(13);
+    info.copy(finalAad, 0);
+    finalAad.writeBigUInt64BE(BigInt(plain.length), 5);
+    const fin = ocbCipher(row.node, messageKey, finalNonce);
+    fin.setAAD(finalAad);
+    fin.update(Buffer.alloc(0));
+    fin.final();
+    const body = Buffer.concat([
+      Buffer.from([2, cipherId, aead, chunkOctet]), salt,
+      Buffer.concat(chunks), fin.getAuthTag()]);
+    log.debug("Leaving encryptSeipd().");
+    return body;
+  } finally {
+    // The derived message key and the copy of the session key are done
+    // with, whether the seal finished or not.
+    derived.fill(0);
+    key.fill(0);
+  }
+}
+
+/**
+ * An OCB cipher on node's OpenSSL, or a refusal that says why. OCB is not
+ * in OpenSSL's FIPS provider, so a runtime in FIPS mode (or one built
+ * without OCB) refuses `aes-*-ocb`; that is logged and marked
+ * `STS-OPENPGP-0041` rather than thrown as OpenSSL's own sentence, and no
+ * message is written: falling back to openpgp.js's JavaScript OCB is what
+ * ASVS 5.0.0 11.2.4 moved away from.
+ *
+ * @param name - node's cipher name (`aes-128-ocb`, `aes-192-ocb` or
+ *   `aes-256-ocb`)
+ * @param key - the message key
+ * @param nonce - the 15-octet nonce
+ * @returns the cipher
+ */
+function ocbCipher(name, key, nonce) {
+  log.debug("Entering ocbCipher(). " + name);
+  try {
+    const out = crypto.createCipheriv(name, key, nonce, { authTagLength: 16 });
+    log.debug("Leaving ocbCipher().");
+    return out;
+  } catch (e) {
+    log.debug("Caught in ocbCipher(): " + ((e && e.message) || e));
+    const why = 'this runtime\'s OpenSSL does not offer ' + name +
+      ' (OCB is not in the FIPS provider), so no OpenPGP message sealed ' +
+      'with OCB is written: ' + ((e && e.message) || e);
+    log.error(errorCodes.tag('STS-OPENPGP-0041') + why);
+    const refused = new Error(why);
+    errorCodes.mark(refused, 'STS-OPENPGP-0041');
+    log.debug("Leaving ocbCipher(). Not offered.");
+    throw refused;
+  }
 }
 
 /**
@@ -1542,16 +1610,21 @@ function x448SessionKey(recipient, sessionKey) {
                              share.share]);
   const kek = Buffer.from(crypto.hkdfSync('sha512', ikm, Buffer.alloc(0),
                                           Buffer.from('OpenPGP X448'), 32));
-  const wrap = crypto.createCipheriv('id-aes256-wrap', kek,
-                                     Buffer.alloc(8, 0xa6));
-  const wrapped = Buffer.concat([wrap.update(Buffer.from(sessionKey)),
-                                 wrap.final()]);
-  // The shared secret and the key-encryption key are done with.
-  share.share.fill(0);
-  ikm.fill(0);
-  kek.fill(0);
-  log.debug("Leaving x448SessionKey().");
-  return { ephemeral: share.cipherText, wrapped: wrapped };
+  const copy = Buffer.from(sessionKey);
+  try {
+    const wrap = crypto.createCipheriv('id-aes256-wrap', kek,
+                                       Buffer.alloc(8, 0xa6));
+    const wrapped = Buffer.concat([wrap.update(copy), wrap.final()]);
+    log.debug("Leaving x448SessionKey().");
+    return { ephemeral: share.cipherText, wrapped: wrapped };
+  } finally {
+    // The shared secret, the key-encryption key and the copy of the
+    // session key are done with, whether the wrap finished or not.
+    share.share.fill(0);
+    ikm.fill(0);
+    kek.fill(0);
+    copy.fill(0);
+  }
 }
 
 /**

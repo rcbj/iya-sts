@@ -1694,6 +1694,28 @@ token that moves when nothing sent moved costs a re-pull and no more.)
 `current` is therefore a COMPARISON this service performs rather than a claim
 the PEP makes about itself.
 
+## A policy write re-decides the live tokens it governs (#2321)
+
+**ASVS 5.0.0 8.3.2, in product mode** (`oauth2.revokeOnAuthorizationChange`).
+Every write under `ou=policies` that moves what a policy DECIDES — the
+document, `xacmlEnabled`, `xacmlIsRoot`, `xacmlApplication`, `xacmlRole` —
+reaches `oauth-oidc/token_redecision.ts`'s `policyChanged()` from
+`ldap_server.js`'s `notePolicyWrite()`, whatever the door (this store, the
+editor, ALFA, an `ldapmodify`, a delete). A revision stamp moves none of them
+and starts nothing, which is what keeps a stamp from starting a re-decision
+of its own. An FGA policy (`xacmlApplication`) re-decides the tokens filed
+under `ad:<type>` for the types its application declares, a role's
+eligibility policy (`xacmlRole`) those under `r:<role>`, anything else —
+the issuance policy, the root and what it references, the delegation rules
+in it — the whole realm's token register, a page at a time by
+`oauth2.authorization-revocation`. **The attributes a person's write is
+compared against are read from these documents** (`attributesRead()`: the
+access-subject designators, as `xacml_pip.ts`'s `directoryAttributeFor()`
+resolves them). The re-decision asks the issuance PEP with `preview: true`
+(nothing audited or counted per token) and the FGA PEP with `dryRun: true`
+(`fga_pep.ts` writes no `fga.decision` row), so a page of thousands of
+tokens is one audit row, the change's. `oauth-oidc/CLAUDE.md` has the rest.
+
 ## Every policy has a revision, and so does the repository (#2352)
 
 **rcbj, 2026-11-30: "Every policy document should have a version # attached

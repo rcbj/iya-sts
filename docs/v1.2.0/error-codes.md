@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6262** of them, in **59** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6266** of them, in **59** subsystems.
 
 ## Where a code appears
 
@@ -64,7 +64,7 @@ is an ordinary outcome.
 * [EST (RFC 7030) (`STS-EST`)](#sts-est) — 30
 * [SCEP (RFC 8894) (`STS-SCEP`)](#sts-scep) — 48
 * [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 465
-* [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 775
+* [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 777
 * [SAML 2.0 and SAML 1.1 (`STS-SAML`)](#sts-saml) — 121
 * [WS-Trust (`STS-WSTRUST`)](#sts-wstrust) — 87
 * [WS-Federation (`STS-WSFED`)](#sts-wsfed) — 32
@@ -90,7 +90,7 @@ is an ordinary outcome.
 * [Yubico OTP (`STS-YUBIOTP`)](#sts-yubiotp) — 35
 * [PIV key attestation (`STS-PIV`)](#sts-piv) — 30
 * [OpenSSH user certificates (`STS-SSHCA`)](#sts-sshca) — 13
-* [OpenPGP keys and mail encryption (`STS-OPENPGP`)](#sts-openpgp) — 39
+* [OpenPGP keys and mail encryption (`STS-OPENPGP`)](#sts-openpgp) — 41
 * [Service accounts (`STS-SVCACCT`)](#sts-svcacct) — 44
 * [XACML and access policy (`STS-XACML`)](#sts-xacml) — 273
 * [Remote XACML PEP (container) (`STS-XPEP`)](#sts-xpep) — 143
@@ -2720,6 +2720,8 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-1025` | The subjects left after the first slice of a large authorization change could not be written down for the oauth2.authorization-revocation job (#2321): their tokens are not revoked and are accepted until they expire. The change stands; the audit row of the change carries this code. | none (recorded only) |
 | `STS-OAUTH-1026` | A chunk of subjects a pending authorization change names was missing from oauth2.authorizationRevocationChunks when the oauth2.authorization-revocation job reached it (#2321): those subjects keep their tokens until they expire. The job goes on with the next chunk, and the change's audit row carries this code. | none (recorded only) |
 | `STS-OAUTH-1027` | A refresh was refused because every scope its grant carried is a delegated permission the client no longer holds (#2372 follow-up): narrowed, nothing would be left, and an empty scope would read as everything asked for. | invalid_scope (RFC 6749 section 5.2), HTTP 400 |
+| `STS-OAUTH-1028` | A live token could not be decided again against the policy as it stands after a policy or a person attribute changed (oauth2.revokeOnAuthorizationChange, ASVS 5.0.0 8.3.2, #2321): the re-decision threw. The token stands and is answered as before; the change that asked stands, and its audit row carries this code. | none (recorded only) |
+| `STS-OAUTH-1029` | A page of the token register could not be read while the oauth2.authorization-revocation job decided a realm's live tokens again after a realm-wide policy changed (#2321). The change waits for the next run; until then the tokens it would reach are decided again only when presented. | none (recorded only) |
 
 ## STS-SAML
 
@@ -5351,6 +5353,8 @@ Raised from: common/openpgp_keys.ts, common/crypto.js (section 19), portal/accou
 | `STS-OPENPGP-0037` | An ML-KEM S/MIME certificate was asked to be issued (#2220) with no outstanding proof-of-possession challenge for the person, or one that lapsed (`openpgp.challengeLifetimeS`), or one already answered. Ask for a new challenge. | none (HTTP 400 from /account-api) |
 | `STS-OPENPGP-0038` | The secret sent back for an ML-KEM S/MIME proof of possession (#2220) is not the one this service encapsulated to the key — it was not recovered with the private key (`openssl pkeyutl -decap`), or is not 32 octets of hex or base64. The challenge is spent; nothing was issued. Audited. | none (HTTP 400 from /account-api) — audited |
 | `STS-OPENPGP-0039` | The realm's EST Issuing CA did not issue the ML-KEM S/MIME certificate a person proved possession of (#2220): the email profile is not in est.allowedProfiles, the entry holds pki.enrollmentMaxCertificatesPerEntry certificates, or the authority refused. The refusal's own sentence says which. | none (HTTP 400 from /account-api) |
+| `STS-OPENPGP-0040` | Mail to an OpenPGP key whose cipher suite is OCB was not encrypted: openpgp.js is configured to compress (`preferredCompressionAlgorithm`), and the OCB data packet this service seals on OpenSSL (ASVS 5.0.0 11.2.4) carries the literal data uncompressed, so it would not be the message openpgp.js writes. Nothing in the service sets compression; the mail send records STS-MAIL-0243 with the sentence. | none — the mail is not sent |
+| `STS-OPENPGP-0041` | An OpenPGP message sealed with AES-OCB (a SEIPD v2 to a key whose suite is OCB, or an RFC 9980 composite key) was not written: this runtime's OpenSSL does not offer aes-*-ocb. OCB is not in OpenSSL's FIPS provider, so a node in FIPS mode refuses it. The service does not fall back to openpgp.js's JavaScript OCB, whose AES is table-driven; the mail send records STS-MAIL-0243 with the sentence. | none — the mail is not sent |
 
 ## STS-SVCACCT
 
