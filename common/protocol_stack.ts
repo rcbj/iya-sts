@@ -2157,6 +2157,11 @@ class ProtocolStack {
     // beside the krbtgt rotation for a reader; the store, the scheduler and
     // the keystore are reached lazily, so the order is for a reader too.
     require('../persistence/granting_index_backfill').install();
+    // 23b-iii-c. THE XML RSA FLOOR'S UPGRADE STEP (#2404): a library whose
+    // load fills `common/crypto.js`'s grandfathered-key slot and whose
+    // install registers the one-time per-realm job; after `ldap/ldap_server`
+    // (21) and the federation register, which its run reads lazily.
+    require('./xml_rsa_grandfathered').install();
     // 23b-iv. OPENID PROVIDER COMMANDS (#151): the library — Command Tokens
     // on the shared outbound queue, tenant runs, the account-state register
     // — whose wire step registers the `oauth2.command-sweep` job and adds it

@@ -14182,5 +14182,13 @@
   "listenerDebugger.http2MaxConcurrentStreams|description": {
     "en": "94c52205da70930f",
     "text": "Pour l’écouteur du débogueur de protocoles uniquement : http.http2MaxConcurrentStreams. -1, la valeur par défaut, suit http.http2MaxConcurrentStreams ; toute autre valeur ne s’applique qu’à cet écouteur. Combien de requêtes une connexion HTTP/2 peut avoir ouvertes simultanément (SETTINGS_MAX_CONCURRENT_STREAMS) ; un flux au-delà est refusé jusqu’à ce qu’un autre se termine. 100, la valeur par défaut, est la plus petite valeur que recommande la RFC 9113 ; celle de node est illimitée, ce qui permettrait à une seule connexion de porter le travail de milliers. Elle borne le travail d’une connexion comme http.maxConnections borne les connexions. Une nouvelle connexion suit un changement immédiatement, et la nouvelle valeur est envoyée à une connexion ouverte."
+  },
+  "saml.xmlSignatureRsaHonourGrandfathered|label": {
+    "en": "8979878a8cc010d4",
+    "text": "Continuer d’accepter les clés RSA enregistrées avant le plancher"
+  },
+  "saml.xmlSignatureRsaHonourGrandfathered|description": {
+    "en": "5589b471486fadf0",
+    "text": "Indique si la clé RSA d’un partenaire inférieure à saml.xmlSignatureMinRsaBits, déjà enregistrée lors du premier démarrage de la 1.2.0 dans ce domaine (droit acquis, STS-SAML-0122), continue de vérifier les signatures XML. Une clé enregistrée ensuite est refusée quoi que dise ce paramètre. Activé par défaut pendant toute la 1.2.x ; la 1.3.0 le désactive : ajoutez donc l’empreinte de chaque clé à droit acquis à saml.xmlSignatureRsaExemptKeys pour la conserver."
   }
 }

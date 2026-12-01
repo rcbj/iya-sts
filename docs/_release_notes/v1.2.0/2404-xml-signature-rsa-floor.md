@@ -10,12 +10,23 @@ partner's Response, an RFC 7522 assertion, WS-Trust, WS-Federation, the
 Redirect and SimpleSign bindings) must now be made with an RSA key of at
 least 2048 bits, the floor JOSE, certificates and PKINIT already hold (ASVS
 5.0.0 11.2.3). A signature from a smaller key is refused before any
-cryptography, under `STS-KEYS-0255`, so that partner's sign-ins and logouts
-stop working after the upgrade. Development mode has no floor.
+cryptography, under `STS-KEYS-0255`, and a certificate with such a key is
+refused where it is registered (`STS-KEYS-0256`). Development mode has no
+floor.
 
-The refusal is logged once per key, naming the certificate's subject and the
-key's digest. To keep one old partner working, add that digest to
+**The break is deferred for partners already registered.** When 1.2.0 first
+runs in a realm, the job `saml.xml-rsa-grandfather` records the digests of the
+RSA keys under 2048 bits that the realm's SAML applications, federation
+partners and stored certificates hold at that moment. Those keys keep
+verifying through the 1.2.x releases, with a warning (`STS-SAML-0122`) in the
+log and on `/admin/saml2`, `/admin/federation` and the mode page, which name
+each partner and the exact value to keep it. A key registered after the
+upgrade is not grandfathered.
+
+**Grandfathered keys stop verifying in 1.3.0 unless added to
+`saml.xmlSignatureRsaExemptKeys`.** 1.3.0 turns
+`saml.xmlSignatureRsaHonourGrandfathered` off by default. Before then, ask each
+partner for a 2048-bit key, or add the digest the console shows to
 `saml.xmlSignatureRsaExemptKeys`. To restore the old behaviour for every
-partner of a realm, set `saml.xmlSignatureMinRsaBits` to `0`. Nothing is
-migrated automatically: which partners sign with a small key is only known
-when they sign. See [Peers' RSA keys](key-management.md#peers-rsa-keys).
+partner of a realm, set `saml.xmlSignatureMinRsaBits` to `0`. See
+[Peers' RSA keys](key-management.md#peers-rsa-keys).

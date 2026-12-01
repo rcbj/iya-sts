@@ -942,5 +942,13 @@
   "schedAdmin.message.queuedAgain": {
     "en": "29c8136a0695fb5e",
     "text": "وُضع تشغيل {{job}} في قائمة الانتظار (كان واحد في الانتظار أصلًا؛ وهذا هو). يبدأه قائد المجدول عند دقته التالية."
+  },
+  "sched.jobs.saml.xml-rsa-grandfather.title": {
+    "en": "c81ba6d12848048c",
+    "text": "تسجيل مفاتيح توقيع XML الأقل من حد RSA الأدنى"
+  },
+  "sched.jobs.saml.xml-rsa-grandfather.describe": {
+    "en": "242fec32a53aadc0",
+    "text": "مرة واحدة لكل نطاق، يسجل مفاتيح RSA الأقل من 2048 بت التي تحملها تطبيقات SAML وشركاء الاتحاد والشهادات المخزنة فيه، لتظل تتحقق من توقيعات XML خلال 1.2.x ما دام saml.xmlSignatureRsaHonourGrandfathered مفعّلًا؛ ويتوقف بعد تسجيل النطاق (#2404)."
   }
 }

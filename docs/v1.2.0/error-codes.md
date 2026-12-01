@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6270** of them, in **59** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6273** of them, in **59** subsystems.
 
 ## Where a code appears
 
@@ -65,12 +65,12 @@ is an ordinary outcome.
 * [SCEP (RFC 8894) (`STS-SCEP`)](#sts-scep) — 48
 * [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 465
 * [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 777
-* [SAML 2.0 and SAML 1.1 (`STS-SAML`)](#sts-saml) — 121
+* [SAML 2.0 and SAML 1.1 (`STS-SAML`)](#sts-saml) — 123
 * [WS-Trust (`STS-WSTRUST`)](#sts-wstrust) — 87
 * [WS-Federation (`STS-WSFED`)](#sts-wsfed) — 32
 * [Federation (`STS-FED`)](#sts-fed) — 228
 * [OpenID Federation (`STS-OIDFED`)](#sts-oidfed) — 67
-* [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 264
+* [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 265
 * [LDAP directory (`STS-LDAP`)](#sts-ldap) — 182
 * [Attribute sources (`STS-ATTR`)](#sts-attr) — 15
 * [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 16
@@ -2856,6 +2856,8 @@ Raised from: saml/.
 | `STS-SAML-0119` | A passive SAML 2.0 request was answered NoPassive: the person has not agreed to sign in to the service provider, and a passive request cannot ask (ASVS 5.0.0 7.6.2). | NoPassive |
 | `STS-SAML-0120` | A SAML sign-in was refused because the person declined, on the consent screen, to sign in to the application (ASVS 5.0.0 7.6.2). | RequestDenied (SAML 2.0); a page (SAML 1.1) |
 | `STS-SAML-0121` | A SAML message or metadata document this service built does not match its model in models/saml/ (#1579): its root, an attribute, a fixed value, or a child element or its order. The document is sent as it was built: the model describes the wire and does not reshape it, so this is a model gap to close. | none (recorded only; the document is unchanged) |
+| `STS-SAML-0122` | An XML signature by an RSA key under saml.xmlSignatureMinRsaBits was ACCEPTED because the key was registered in this realm before 1.2.0 (grandfathered, #2404) and saml.xmlSignatureRsaHonourGrandfathered is on. Logged once per key per process, and once when a realm's keys are recorded. The key stops verifying in 1.3.0 unless its digest is added to saml.xmlSignatureRsaExemptKeys. | none (a warning; the signature verifies) |
+| `STS-SAML-0123` | The one-time record of the RSA keys under 2048 bits a realm had registered when 1.2.0 first ran (the saml.xml-rsa-grandfather job) could not be made: a directory read failed. Nothing was recorded, so those keys are refused until a later run records them. | none (the job fails and runs again) |
 
 ## STS-WSTRUST
 
@@ -3579,6 +3581,7 @@ Raised from: kerberos/.
 | `STS-KRB-0262` | A PKINIT PKAuthenticator carried no MS-PKCA paChecksum2, which krb5.pkinitRequirePaChecksum2 requires (#2125). | MS-PKCA section 2.2.3, RFC 4556 section 3.2.3: KDC_ERR_PA_CHECKSUM_MUST_BE_INCLUDED (79) |
 | `STS-KRB-0263` | The krb5.service-key-rotate job could not rotate a service principal key that was due (#2220): it could not be sealed or written. The key goes on as it is. | an error log line; the scheduler run fails with this code |
 | `STS-KRB-0264` | A pure ML-KEM PKINIT request carried a clientDHNonce. The KEM reply has no field for it, so the request is refused KDC_ERR_PREAUTH_FAILED rather than answered as Diffie-Hellman (draft-ietf-kitten-pkinit-pqc, editor's copy). | KDC_ERR_PREAUTH_FAILED (24); draft-ietf-kitten-pkinit-pqc |
+| `STS-KRB-0265` | A person's Kerberos keys were derived again (a password set, or a verified sign-in at a raised krb5.s2kIterations) and the new key version supersedes the one in a keytab they exported (#59). kinit -k with that keytab is refused from now on; the person (or an administrator) exports a new one. Recorded on the audit row and logged once, when it happens. | none (an audit row; the derivation succeeded) |
 
 ## STS-LDAP
 

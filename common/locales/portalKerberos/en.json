@@ -22,5 +22,9 @@
   "saveNow": "<strong>Save it now.</strong> It is shown on this page once and cannot be shown again — this service does not keep it.",
   "devKeytab": "This is a DEVELOPMENT service: the keytab holds the key its KDC uses for you, which comes from the shared development password rather than yours.",
   "save": "Save {file}",
-  "pasteNote": "Or paste the text below into <code>{decode}</code>, then <code>{list}</code> to see it and <code>{use}</code> to use it."
+  "pasteNote": "Or paste the text below into <code>{decode}</code>, then <code>{list}</code> to see it and <code>{use}</code> to use it.",
+  "keytab": "Exported keytab",
+  "keytabCurrent": "kvno {kvno}, made {at}; it still signs you in.",
+  "keytabWillExpire": "kvno {kvno}, made {at}. Your exported keytab will stop working after your next sign-in with your password, when your Kerberos keys are derived again. Export a new one afterwards.",
+  "keytabOutOfDate": "Your keytab is out of date (kvno {kvno}, current {current}); it no longer signs you in. Export a new one."
 }

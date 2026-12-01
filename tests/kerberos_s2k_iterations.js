@@ -353,11 +353,36 @@ async function productChild() {
   out.oldInfo2 = (await asReq(20, null)).info;
   out.oldAsDefault = await asReq(20, await clientKey(20, 0));
 
+  // AN EXPORTED KEYTAB (#2404, rcbj's option B): the holder is warned
+  // before the re-derivation and after it, and a re-export clears it.
+  const audit = require(R + '/common/audit');
+  out.keytabNone = personKeys.personKerberosState(NAME).keytab;
+  const made1 = await personKeys.personKeytab(NAME, PW, { via: 'test' });
+  out.exportOk = !!made1.ok;
+  out.exportKvno = made1.kvno;
+  out.keytabBefore = personKeys.personKerberosState(NAME).keytab;
+  directory.createUser('ksdave', { invent: false, attributes: {
+    givenName: 'Ks', sn: 'ksdave', mail: 'ksdave@example.test' } });
+  config.setOverride('krb5.s2kIterations', '0');
+  credentials.setPassword('ksdave', PW);
+  await personKeys.idle();
+  config.clearOverride('krb5.s2kIterations');
+  out.keytabOther = personKeys.personKerberosState('ksdave').keytab;
+
   // THE UPGRADE: a verified sign-in holds the password, and the record's
   // counts are not what a new key gets, so it derives again.
   out.verified = (await credentials.verifyAsync(NAME, PW,
                                                 { via: 'test' })).ok;
   await personKeys.idle();
+  out.keytabAfter = personKeys.personKerberosState(NAME).keytab;
+  out.supersededRows = audit.localEvents().filter(function (row) {
+    return row.action === 'krb5.keytab.superseded';
+  }).map(function (row) {
+    return { code: row.errorCode || '', detail: row.detail || null };
+  });
+  const made2 = await personKeys.personKeytab(NAME, PW, { via: 'test' });
+  out.reexportKvno = made2.kvno;
+  out.keytabReexported = personKeys.personKerberosState(NAME).keytab;
   const upgraded = recordOf();
   out.newCounts = upgraded ? upgraded.iterations || null : null;
   out.newKvno = upgraded ? upgraded.kvno : null;
@@ -479,6 +504,28 @@ function productKdc(t, r) {
   t.check(r.newAsDefault && r.newAsDefault.ok === false,
           'C10. and one derived at the default no longer does',
           JSON.stringify(r.newAsDefault));
+  t.log.info('=== E. an exported keytab warns its holder ===');
+  t.check(r.keytabNone === null && r.keytabOther === null,
+          'E1. a person who exported no keytab has no keytab warning',
+          JSON.stringify([r.keytabNone, r.keytabOther]));
+  t.check(r.exportOk && !!r.keytabBefore &&
+          r.keytabBefore.status === 'will-expire' &&
+          r.keytabBefore.exportedKvno === r.oldKvno,
+          'E2. before the re-derivation the holder\'s keytab is will-expire',
+          JSON.stringify(r.keytabBefore));
+  t.check(!!r.keytabAfter && r.keytabAfter.status === 'out-of-date' &&
+          r.keytabAfter.exportedKvno === r.oldKvno &&
+          r.keytabAfter.currentKvno === r.newKvno,
+          'E3. after it the keytab is out-of-date, naming both kvnos',
+          JSON.stringify(r.keytabAfter));
+  t.check(r.supersededRows.length === 1 &&
+          r.supersededRows[0].code === 'STS-KRB-0265',
+          'E4. one audit row krb5.keytab.superseded, STS-KRB-0265',
+          JSON.stringify(r.supersededRows));
+  t.check(!!r.keytabReexported && r.keytabReexported.status === 'current' &&
+          r.reexportKvno === r.newKvno,
+          'E5. a new export clears the warning',
+          JSON.stringify(r.keytabReexported));
   t.check(r.newAs18 && r.newAs18.ok === true,
           'C11. an RFC 3962 key at its default 4096 still pre-authenticates',
           JSON.stringify(r.newAs18));

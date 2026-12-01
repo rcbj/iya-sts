@@ -1025,5 +1025,9 @@
   "mfaSection.yubiEnrolled": "व्यक्ति द्वारा नामांकित (ykman)",
   "mfaSection.yubiUnusable": "इसका रहस्य यहाँ नहीं पढ़ा जा सकता, इसलिए इसके पासवर्ड अस्वीकार किए जाते हैं।",
   "mfaSection.yubiPublicId": "सार्वजनिक पहचान",
-  "mfaSection.clearYubi": "YubiKey OTP साफ़ करें"
+  "mfaSection.clearYubi": "YubiKey OTP साफ़ करें",
+  "userKerberosSection.keytab": "निर्यात की गई keytab",
+  "userKerberosSection.keytabCurrent": "kvno {kvno}, {at} को निर्यात की गई; इससे अब भी साइन इन होता है",
+  "userKerberosSection.keytabWillExpire": "kvno {kvno}, {at} को निर्यात की गई; उनके पासवर्ड से अगले साइन इन के बाद यह काम करना बंद कर देगी, जिससे उनकी कुंजियाँ फिर से व्युत्पन्न होती हैं। उसके बाद वे नई निर्यात करें।",
+  "userKerberosSection.keytabOutOfDate": "पुरानी: इसमें kvno {kvno} है और वर्तमान संस्करण {current} है, इसलिए इससे अब साइन इन नहीं होता। वे नई निर्यात करें।"
 }

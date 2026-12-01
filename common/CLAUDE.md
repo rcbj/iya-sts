@@ -487,9 +487,18 @@ octets, and no compact serialization can carry them. `aesKeyWrap()` and
    key's SPKI SHA-256 in `saml.xmlSignatureRsaExemptKeys`, not by an
    attribute per entry kind: a key is what every XML path (service
    provider, federation relationship, WS-Trust, WS-Federation, RFC 7522)
-   has in hand. Not migrated on upgrade: which partners sign with a small
-   key is learnt only when they sign, and keeping the old floor for a realm
-   that has one would keep it for every partner of that realm.
+   has in hand. **A key REGISTERED before 1.2.0 is grandfathered** (rcbj's
+   decision on the review of #2408): `xml_rsa_grandfathered.js`'s one-time
+   per-realm job records the digests of the sub-2048 keys the realm's SAML
+   applications, federation partners and stored certificates hold, in a
+   per-realm minted store (not a setting: the default realm's settings are
+   every realm's defaults), and hands `crypto.js` the question through
+   `setXmlRsaGrandfathered()` (this file is a leaf). `xmlRsaFloorVerdict()`
+   accepts a recorded key while `saml.xmlSignatureRsaHonourGrandfathered`
+   is on, logging `STS-SAML-0122` once per key per process; 1.3.0 turns it
+   off. A registration under the floor is refused at its door
+   (`STS-KEYS-0256`), and the exempt list's entries are held to 64 hex
+   characters (`STS-KEYS-0257`).
 9. **An empty HMAC key verified, and so did one shorter than the hash
    output.** Empty is refused in both modes; shorter than the hash output
    (RFC 7518 section 3.2, MUST) in PRODUCT, by the same predicate and row as

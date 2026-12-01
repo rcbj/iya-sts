@@ -2622,5 +2622,9 @@
   "audit.actions.xacml.pep.cluster.proxy.clear.label": {
     "en": "c2812e5d21fb6dd4",
     "text": "La configuration de proxy inverse d’une grappe de PEP distants a été supprimée"
+  },
+  "audit.actions.krb5.keytab.superseded.label": {
+    "en": "7d64509014cf6157",
+    "text": "Le keytab exporté d’une personne a été remplacé par de nouvelles clés"
   }
 }

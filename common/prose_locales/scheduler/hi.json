@@ -942,5 +942,13 @@
   "schedAdmin.message.queuedAgain": {
     "en": "29c8136a0695fb5e",
     "text": "{{job}} का एक रन कतार में है (एक पहले से था; यही वह है)। शेड्यूलर का लीडर अपनी अगली टिक पर इसे शुरू करता है।"
+  },
+  "sched.jobs.saml.xml-rsa-grandfather.title": {
+    "en": "c81ba6d12848048c",
+    "text": "RSA न्यूनतम से कम XML हस्ताक्षर कुंजियाँ दर्ज"
+  },
+  "sched.jobs.saml.xml-rsa-grandfather.describe": {
+    "en": "242fec32a53aadc0",
+    "text": "प्रति realm एक बार, उसके SAML एप्लिकेशन, फ़ेडरेशन भागीदारों और संग्रहीत प्रमाणपत्रों की 2048 बिट से कम RSA कुंजियाँ दर्ज करता है, ताकि saml.xmlSignatureRsaHonourGrandfathered चालू रहने तक वे 1.2.x के दौरान XML हस्ताक्षर सत्यापित करती रहें; realm दर्ज होने के बाद बंद (#2404)।"
   }
 }

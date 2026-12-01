@@ -14182,5 +14182,13 @@
   "listenerDebugger.http2MaxConcurrentStreams|description": {
     "en": "94c52205da70930f",
     "text": "仅针对协议调试器监听器：http.http2MaxConcurrentStreams。-1（默认值）时遵循 http.http2MaxConcurrentStreams；其他任何值只对此监听器作出决定。一个 HTTP/2 连接可同时打开的请求数（SETTINGS_MAX_CONCURRENT_STREAMS）；超出的流会被拒绝，直到有流结束。默认值 100 是 RFC 9113 建议的最小值；node 自身的值没有上限，这会让一个连接承载成千上万个连接的工作量。它限制一个连接上的工作量，正如 http.maxConnections 限制连接数。新连接会立即遵循更改，已打开的连接会收到新值。"
+  },
+  "saml.xmlSignatureRsaHonourGrandfathered|label": {
+    "en": "8979878a8cc010d4",
+    "text": "继续接受在下限之前注册的 RSA 密钥"
+  },
+  "saml.xmlSignatureRsaHonourGrandfathered|description": {
+    "en": "5589b471486fadf0",
+    "text": "合作方低于 saml.xmlSignatureMinRsaBits 的 RSA 密钥，若在本领域首次运行 1.2.0 时已注册（保留旧有，STS-SAML-0122），是否仍可验证 XML 签名。之后注册的密钥无论此设置如何都会被拒绝。1.2.x 期间默认开启；1.3.0 将其关闭，因此请将每个保留密钥的摘要加入 saml.xmlSignatureRsaExemptKeys 以继续使用。"
   }
 }

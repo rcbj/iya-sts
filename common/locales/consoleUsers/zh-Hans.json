@@ -1025,5 +1025,9 @@
   "mfaSection.yubiEnrolled": "由本人注册（ykman）",
   "mfaSection.yubiUnusable": "此处无法读取其密钥，因此拒绝其一次性密码。",
   "mfaSection.yubiPublicId": "公共标识",
-  "mfaSection.clearYubi": "清除 YubiKey OTP"
+  "mfaSection.clearYubi": "清除 YubiKey OTP",
+  "userKerberosSection.keytab": "已导出的 keytab",
+  "userKerberosSection.keytabCurrent": "kvno {kvno}，导出于 {at}；仍可登录",
+  "userKerberosSection.keytabWillExpire": "kvno {kvno}，导出于 {at}；其下次用密码登录会重新派生密钥，之后此 keytab 将失效，需要导出新的。",
+  "userKerberosSection.keytabOutOfDate": "已过期：其中为 kvno {kvno}，当前版本为 {current}，已无法登录。需要导出新的。"
 }

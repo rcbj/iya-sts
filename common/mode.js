@@ -3529,6 +3529,19 @@ const REQUIREMENTS = [
              'refused (STS-KEYS-0077) and a certificate on one is not ' +
              'registered.',
     where: 'common/crypto.js' },
+  // #2404 (ASVS 5.0.0 11.2.3), with the review of #2408's upgrade step.
+  { id: 'xml-rsa-floor',
+    what: 'An XML signature is verified only with an RSA key of at least ' +
+          'saml.xmlSignatureMinRsaBits',
+    development: 'No floor (saml.xmlSignatureMinRsaBits is 0), so a partner ' +
+                 'holding a 1024-bit key can be exercised.',
+    product: 'An RSA key under 2048 bits is refused (STS-KEYS-0255) and a ' +
+             'certificate with one is not registered (STS-KEYS-0256), ' +
+             'unless its digest is in saml.xmlSignatureRsaExemptKeys. A key ' +
+             'registered before 1.2.0 keeps verifying through 1.2.x while ' +
+             'saml.xmlSignatureRsaHonourGrandfathered is on; each is listed ' +
+             'below.',
+    where: 'common/crypto.js, common/xml_rsa_grandfathered.js' },
   // #182 (2026-09-23).
   { id: 'kerberos-deprecated-enctypes',
     what: 'No Kerberos key, ticket or exchange uses an enctype RFC 8429 ' +
@@ -5221,6 +5234,43 @@ function developmentOnlySettings() {
   return rows;
 }
 
+// THE KEYS GRANDFATHERED UNDER THE XML RSA FLOOR (#2404), as the
+// requirement's `waived` rows: each names the partners, the key's size and
+// the exempt-key value that keeps it after 1.2.x. Lazily: the record's
+// module requires this one's neighbours, and a page drawn before it loaded
+// lists nothing.
+/**
+ * The grandfathered keys as waived rows of `xml-rsa-floor`.
+ *
+ * @returns the rows
+ */
+function xmlRsaGrandfatheredWaivers() {
+  log.debug("Entering xmlRsaGrandfatheredWaivers().");
+  let view = null;
+  try {
+    view = require('./xml_rsa_grandfathered').view('');
+  } catch (e) {
+    log.debug("Caught in xmlRsaGrandfatheredWaivers(): " +
+              ((e && e.message) || e));
+  }
+  if (!view || !view.honoured) {
+    log.debug("Leaving xmlRsaGrandfatheredWaivers(). None.");
+    return [];
+  }
+  log.debug("Leaving xmlRsaGrandfatheredWaivers().");
+  return view.keys.map(function (one) {
+    return {
+      requirement: one.partners.map(function (partner) {
+        return partner.kind + ' ' + partner.name;
+      }).join(', ') + ': ' + one.bits + '-bit RSA key; add ' +
+        one.exemptValue + ' to saml.xmlSignatureRsaExemptKeys to keep it ' +
+        'after 1.2.x',
+      section: 'ASVS 5.0.0 11.2.3',
+      setting: 'saml.xmlSignatureRsaHonourGrandfathered'
+    };
+  });
+}
+
 // The whole answer, for the console page (`GET /admin/mode`), the management
 // API (`GET /admin-api/mode`) and the metadata report. One function so the
 // three cannot disagree; `admin-ui/mode_admin.ts` draws it and adds nothing.
@@ -5248,6 +5298,7 @@ function report() {
   const smime = product ? smimeCbcWaivers() : [];
   const preload = product ? hstsPreloadWaivers() : [];
   const accessTypes = accessTypeSchemaWaivers();
+  const grandfathered = xmlRsaGrandfatheredWaivers();
   return {
     mode: current(),
     isProduct: product,
@@ -5270,7 +5321,9 @@ function report() {
                     ? { waived: preload }
                     : row.id === 'access-type-schemas' &&
                         accessTypes.length
-                      ? { waived: accessTypes } : {};
+                      ? { waived: accessTypes }
+                      : row.id === 'xml-rsa-floor' && grandfathered.length
+                        ? { waived: grandfathered } : {};
       return Object.assign({ inForce: product ? row.product :
                                       row.development },
                            row, extra);

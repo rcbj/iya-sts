@@ -300,6 +300,11 @@ const GLOBAL_MINTED = {
   // A realm's sign-in logo (#717): configuration every cell's sign-in
   // pages draw, as the mail templates are.
   'branding.assets': 'a realm\'s sign-in logo',
+  // The RSA keys under the XML signature floor a realm held when 1.2.0
+  // first ran (#2404): a record of configuration (partners' certificates)
+  // that every cell must honour alike, and nobody's data.
+  'saml.xmlRsaGrandfathered': 'a realm\'s RSA keys registered before ' +
+    'the XML signature floor',
   // What the daily audit of a realm's pinned certificates last found (#1360):
   // the certificates are configuration every cell relies on alike.
   'pki.pins.lastAudit': 'what a realm\'s pinned certificate audit last ' +

@@ -115,6 +115,17 @@ openssl x509 -in partner.pem -pubkey -noout \
   | openssl pkey -pubin -outform DER | openssl dgst -sha256
 ```
 
+**A key registered before 1.2.0 is grandfathered.** The first time 1.2.0 runs
+in a realm, the job `saml.xml-rsa-grandfather` records the RSA keys under 2048
+bits that its SAML applications, federation partners and stored certificates
+hold. Those keys keep verifying through 1.2.x while
+`saml.xmlSignatureRsaHonourGrandfathered` is on (the default), with a warning
+(`STS-SAML-0122`). `/admin/saml2`, `/admin/federation` and the mode page list
+each one and the value to add to `saml.xmlSignatureRsaExemptKeys` to keep it.
+A key registered after the job ran is refused (`STS-KEYS-0256`). 1.3.0 turns
+`saml.xmlSignatureRsaHonourGrandfathered` off, so a grandfathered key stops
+verifying then unless it is in the exempt list.
+
 ### Kerberos keys derived from a password
 
 A person's Kerberos keys for the RFC 8009 enctypes
@@ -136,7 +147,12 @@ Two consequences of the new key version:
 
 * **A person keytab exported before then stops working.** The previous
   version is kept only to open tickets already issued with it, so `kinit -k`
-  with a keytab at the old version is refused. Export it again afterwards.
+  with a keytab at the old version is refused. The person is warned first:
+  `/portal/kerberos` and their console page say that their exported keytab
+  will stop working after their next sign-in with their password, and once
+  it has, that it is out of date (kvno N, current M). Export a new one from
+  `/portal/kerberos` and the warning clears. The re-derivation writes an
+  audit row, `krb5.keytab.superseded` (`STS-KRB-0265`).
 * **A person who signs in only with Kerberos is never moved.** An AS
   exchange does not carry the password, so nothing derives the key again
   until the password is set or verified elsewhere.

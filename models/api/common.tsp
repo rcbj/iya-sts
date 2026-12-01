@@ -1487,7 +1487,7 @@ namespace IyaSts.Api.Common;
 
 @hoisted model WithFamilyLabelAllowedProfilesEtc8 { `family`?: string; `label`?: string; `allowedProfiles`?: (string)[]; `allowedProfilesSource`?: string; `defaultProfile`?: NullableString; `defaultProfileSource`?: string; `certificateLifetimeDays`?: numeric; `certificateLifetimeSource`?: string }
 
-@hoisted model WithKdcRealmTrustRealmEtc11 { `kdc`?: boolean; `realm`?: string; `trustRealm`?: string; `reason`?: string; `productKdc`?: NullableBoolean; `personKeys`?: boolean; `principal`?: string; `nameUsable`?: boolean; `person`?: boolean; `disabled`?: boolean; `keys`?: NullableObject48 }
+@hoisted model WithKdcRealmTrustRealmEtc11 { `kdc`?: boolean; `realm`?: string; `trustRealm`?: string; `reason`?: string; `productKdc`?: NullableBoolean; `personKeys`?: boolean; `principal`?: string; `nameUsable`?: boolean; `person`?: boolean; `disabled`?: boolean; `keys`?: NullableObject48; `keytab`?: KerberosKeytabExport | null }
 
 @hoisted model WithClientClientNamePermissionIdEtc102 { `client`?: string; `clientName`?: string; `permissionId`?: string; `resource`?: string; `resourceName`?: string; `baseUri`?: NullableString; `permissionName`?: NullableString; `description`?: NullableString; `dangling`?: boolean; `asked`?: boolean }
 
@@ -1905,7 +1905,7 @@ model XacmlPepListenerTuningFields {
 
 @hoisted model WithIdFormatMetaEtc6 { `id`?: string; `format`?: string; `meta`?: WithVctValuesDoctypeValueTypeValues; `require_cryptographic_holder_binding`?: boolean; `claims`?: ({`path`?: (string)[]})[] }
 
-@hoisted model WithKdcPersonPrincipalEtc7 { `kdc`?: boolean; `person`?: boolean; `principal`?: string; `productKdc`?: boolean; `disabled`?: boolean; `keys`?: NullableObject16; `made`?: WithPrincipalKvnoEtypesEtc6 }
+@hoisted model WithKdcPersonPrincipalEtc7 { `kdc`?: boolean; `person`?: boolean; `principal`?: string; `productKdc`?: boolean; `disabled`?: boolean; `keys`?: NullableObject16; `keytab`?: KerberosKeytabExport | null; `made`?: WithPrincipalKvnoEtypesEtc6 }
 
 @hoisted model WithJwsXmlCanonicalizationEtc5 { `jws`?: (WithAlgFamilyKtyEtc9)[]; `xml`?: (WithUriLabelFamilyEtc7)[]; `canonicalization`?: (WithUriLabelExclusiveEtc5)[]; `cose`?: (WithCoseAlgJose)[]; `other`?: (WithNameWhat)[] }
 
@@ -2561,3 +2561,22 @@ model XacmlPepListenerTuningFields {
     `x-free-form`:"An X.509 extension's decoded value, on a certificate that may be anybody's: its shape is that extension's ASN.1 module's.",
     `description`:"An X.509 extension's decoded value, on a certificate that may be anybody's: its shape is that extension's ASN.1 module's."
   }) @component model `X` {}
+
+@js(#{`description`:"The RSA keys under saml.xmlSignatureMinRsaBits that were registered in this realm before 1.2.0 and keep verifying XML signatures through 1.2.x (#2404): when they were recorded (empty until the upgrade step ran), whether saml.xmlSignatureRsaHonourGrandfathered is on, and each key with the partners that registered it and `exemptValue`, the entry to add to saml.xmlSignatureRsaExemptKeys to keep it after 1.2.x."}) @hoisted model XmlRsaGrandfathered {
+  `recordedAt`: string;
+  `honoured`: boolean;
+  `keys`: {
+    `thumbprint`: string;
+    `bits`: numeric;
+    `partners`: { `kind`: "application" | "federation" | "person"; `name`: string }[];
+    `exemptValue`: string
+  }[]
+}
+
+@js(#{`description`:"A keytab the person exported (#59), set when one was: the key version it holds, when it was made, the key version the KDC holds now, and its state — `current`; `will-expire` (the stored keys are below the iteration count a new key gets, so the next sign-in with the password derives them again and the keytab stops working: export a new one afterwards); or `out-of-date` (a newer key version superseded it: export a new one)."}) @hoisted model KerberosKeytabExport {
+  `exportedKvno`: numeric;
+  `exportedAt`: string;
+  `currentKvno`: NullableNumber;
+  `status`: "current" | "will-expire" | "out-of-date"
+}
+

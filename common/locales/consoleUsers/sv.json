@@ -1025,5 +1025,9 @@
   "mfaSection.yubiEnrolled": "Registrerat av personen (ykman)",
   "mfaSection.yubiUnusable": "Hemligheten kan inte läsas här, så lösenorden nekas.",
   "mfaSection.yubiPublicId": "Offentlig identitet",
-  "mfaSection.clearYubi": "Rensa YubiKey OTP"
+  "mfaSection.clearYubi": "Rensa YubiKey OTP",
+  "userKerberosSection.keytab": "Exporterad keytab",
+  "userKerberosSection.keytabCurrent": "kvno {kvno}, exporterad {at}; den loggar fortfarande in",
+  "userKerberosSection.keytabWillExpire": "kvno {kvno}, exporterad {at}; den slutar fungera efter nästa inloggning med lösenordet, som härleder nycklarna på nytt. De exporterar en ny efteråt.",
+  "userKerberosSection.keytabOutOfDate": "inaktuell: den innehåller kvno {kvno} och den aktuella versionen är {current}, så den loggar inte längre in. De exporterar en ny."
 }

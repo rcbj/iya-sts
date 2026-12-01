@@ -1025,5 +1025,9 @@
   "mfaSection.yubiEnrolled": "Von der Person eingerichtet (ykman)",
   "mfaSection.yubiUnusable": "Das Geheimnis kann hier nicht gelesen werden, daher werden die Kennwörter abgelehnt.",
   "mfaSection.yubiPublicId": "Öffentliche Identität",
-  "mfaSection.clearYubi": "YubiKey OTP löschen"
+  "mfaSection.clearYubi": "YubiKey OTP löschen",
+  "userKerberosSection.keytab": "Exportierte Keytab",
+  "userKerberosSection.keytabCurrent": "kvno {kvno}, exportiert {at}; sie meldet weiterhin an",
+  "userKerberosSection.keytabWillExpire": "kvno {kvno}, exportiert {at}; sie funktioniert nach der nächsten Anmeldung mit dem Passwort nicht mehr, weil die Schlüssel dann neu abgeleitet werden. Danach wird eine neue exportiert.",
+  "userKerberosSection.keytabOutOfDate": "veraltet: sie enthält kvno {kvno}, die aktuelle Version ist {current}, daher meldet sie nicht mehr an. Es wird eine neue exportiert."
 }

@@ -330,6 +330,16 @@ Scope: `admin:read`.
 | `slug` | string, or null |  |  |
 | `ssoUrl` | string |  |  |
 | `unscopedMetadata` | string |  |  |
+| `xmlRsaGrandfathered` | object |  | The RSA keys under saml.xmlSignatureMinRsaBits that were registered in this realm before 1.2.0 and keep verifying XML signatures through 1.2.x (#2404): when they were recorded (empty until the upgrade step ran), whether saml.xmlSignatureRsaHonourGrandfathered is on, and each key with the partners that registered it and `exemptValue`, the entry to add to saml.xmlSignatureRsaExemptKeys to keep it after 1.2.x. |
+| `xmlRsaGrandfathered.honoured` | boolean | yes |  |
+| `xmlRsaGrandfathered.keys` | list | yes |  |
+| `xmlRsaGrandfathered.keys[].bits` | number | yes |  |
+| `xmlRsaGrandfathered.keys[].exemptValue` | string | yes |  |
+| `xmlRsaGrandfathered.keys[].partners` | list | yes |  |
+| `xmlRsaGrandfathered.keys[].partners[].kind` | one of `application`, `federation`, `person` | yes |  |
+| `xmlRsaGrandfathered.keys[].partners[].name` | string | yes |  |
+| `xmlRsaGrandfathered.keys[].thumbprint` | string | yes |  |
+| `xmlRsaGrandfathered.recordedAt` | string | yes |  |
 
 ## POST /admin-api/saml2/confirm-signing-certificate
 

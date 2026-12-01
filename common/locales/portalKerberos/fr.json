@@ -22,5 +22,9 @@
   "saveNow": "<strong>Enregistrez-le maintenant.</strong> Il n’est affiché qu’une fois sur cette page et ne pourra plus l’être — ce service ne le conserve pas.",
   "devKeytab": "Ceci est un service de DÉVELOPPEMENT : le keytab contient la clé que son KDC utilise pour vous, issue du mot de passe de développement partagé et non du vôtre.",
   "save": "Enregistrer {file}",
-  "pasteNote": "Ou collez le texte ci-dessous dans <code>{decode}</code>, puis utilisez <code>{list}</code> pour l’afficher et <code>{use}</code> pour vous en servir."
+  "pasteNote": "Ou collez le texte ci-dessous dans <code>{decode}</code>, puis utilisez <code>{list}</code> pour l’afficher et <code>{use}</code> pour vous en servir.",
+  "keytab": "Keytab exporté",
+  "keytabCurrent": "kvno {kvno}, créé le {at} ; il vous connecte toujours.",
+  "keytabWillExpire": "kvno {kvno}, créé le {at}. Votre keytab exporté cessera de fonctionner après votre prochaine connexion avec votre mot de passe, lorsque vos clés Kerberos seront de nouveau dérivées. Exportez-en un nouveau ensuite.",
+  "keytabOutOfDate": "Votre keytab est périmé (kvno {kvno}, actuel {current}) ; il ne vous connecte plus. Exportez-en un nouveau."
 }

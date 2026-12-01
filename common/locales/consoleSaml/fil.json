@@ -205,5 +205,8 @@
   "idpInitiated.endpoint": "Ang sariling endpoint ng protocol:",
   "idpInitiated.missing": "Hindi pa ito gagana: walang nakarehistrong <code>{attributes}</code> ang application, kaya walang mapupuntahan ang pag-sign in na sinimulan dito.",
   "idpInitiated.opensTitle": "Bumubukas sa bagong tab at sinisimulan ang pag-sign in",
-  "idpInitiated.unnamed": "walang pangalan"
+  "idpInitiated.unnamed": "walang pangalan",
+  "saml2.grandfatheredIntro": "Mas mababa sa 2048 bit ang mga RSA key na ito at nairehistro bago ang 1.2.0 (naitala noong {at}). Patuloy silang nagbe-verify ng mga XML signature sa buong 1.2.x at tatanggihan mula 1.3.0. Humingi sa partner ng key na 2048 bit o higit pa, o panatilihin ang isa sa pagdaragdag ng ipinakitang halaga sa <code>saml.xmlSignatureRsaExemptKeys</code>.",
+  "saml2.grandfatheredRow": "<strong>{partners}</strong>: isang {bits}-bit na RSA key. Idagdag ang <code>{value}</code> sa <code>saml.xmlSignatureRsaExemptKeys</code> para mapanatili ito pagkatapos ng 1.2.x.",
+  "saml2.grandfatheredOff": "Naka-off ang <code>saml.xmlSignatureRsaHonourGrandfathered</code>, kaya tinatanggihan na ang mga key na ito ngayon."
 }

@@ -12597,6 +12597,21 @@ const SETTINGS = [
                  'WS-Federation signer and an RFC 7522 issuer alike. An ' +
                  'entry that is no key\'s digest matches nothing. Empty by ' +
                  'default.' },
+  // #2404's upgrade step (rcbj's decision on the review of #2408): the keys
+  // registered under the floor before 1.2.0 keep verifying through 1.2.x.
+  // 1.3.0 turns this default off.
+  { key: 'saml.xmlSignatureRsaHonourGrandfathered', group: 'SAML',
+    label: 'Keep accepting RSA keys registered before the floor',
+    env: 'STS_SAML_XML_SIGNATURE_RSA_HONOUR_GRANDFATHERED', type: 'bool',
+    dflt: true, runtime: true,
+    description: 'Whether a partner\'s RSA key under ' +
+                 'saml.xmlSignatureMinRsaBits that was already registered ' +
+                 'when 1.2.0 first ran in this realm (grandfathered, ' +
+                 'STS-SAML-0122) keeps verifying XML signatures. A key ' +
+                 'registered afterwards is refused whatever this says. On by ' +
+                 'default through 1.2.x; 1.3.0 turns it off, so add each ' +
+                 'grandfathered key\'s digest to ' +
+                 'saml.xmlSignatureRsaExemptKeys to keep it.' },
 
   { key: 'saml.organizationName', group: 'SAML',
     label: 'Metadata OrganizationName',

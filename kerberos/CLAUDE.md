@@ -1722,8 +1722,17 @@ derived with: 210,000 in product, 0 (RFC 8009's 32,768) in development.
   VERSIONS*, below). So a person keytab exported at kvno N is refused by
   `kinit -k` after the person's next verified sign-in, and a person who signs
   in only with Kerberos is never migrated, since an AS exchange carries no
-  password. Both are stated in the release note and `key-management.md`. The
-  behaviour is unchanged while rcbj decides whether it should be.
+  password. **rcbj's decision (option B): keep re-deriving, and WARN the
+  holder.** `personKeytab()` writes `keytab: { kvno, exportedAt }` onto the
+  public info (`recordKeytabExport()`, product only, read and written with no
+  await between, keys written back as they are), so the check is a lookup.
+  `derive()` carries the mark into the new info, and when the derivation
+  replaces the exported kvno it logs and audits `krb5.keytab.superseded`
+  (`STS-KRB-0265`) once. `keytabExportState()` answers the pages: `current`,
+  `will-expire` (the info's counts are not what `wantedIterations()` asks, so
+  the next verify derives again) or `out-of-date` (the exported kvno is below
+  the current). `personKerberosState()` carries it as `keytab`, which the
+  console's user page and `/portal/kerberos` draw; a new export clears it.
 * **A RAISED COUNT WAITS FOR EVERY CLUSTER NODE** (the same review).
   `wantedIterations()` answers the default count unless
   `clusterReadsIterations()` finds every live member of the cluster (a row

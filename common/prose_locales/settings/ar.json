@@ -14182,5 +14182,13 @@
   "listenerDebugger.http2MaxConcurrentStreams|description": {
     "en": "94c52205da70930f",
     "text": "لمستمع مصحّح البروتوكول وحده: http.http2MaxConcurrentStreams. القيمة -1، وهي الافتراضية، تتبع http.http2MaxConcurrentStreams؛ وأي قيمة أخرى تقرر لهذا المستمع فقط. عدد الطلبات التي يجوز لاتصال HTTP/2 واحد أن يُبقيها مفتوحة في آن واحد (SETTINGS_MAX_CONCURRENT_STREAMS)؛ ويُرفض أي تدفّق يتجاوز ذلك حتى ينتهي أحدها. القيمة 100، وهي الافتراضية، هي أصغر قيمة يوصي بها RFC 9113؛ أما قيمة node نفسها فغير محدودة، مما يسمح لاتصال واحد بحمل عمل الآلاف. يحدّ العمل على اتصال كما يحدّ http.maxConnections الاتصالات. يتبع الاتصال الجديد التغيير فورًا، ويُرسَل إلى الاتصال المفتوح القيمة الجديدة."
+  },
+  "saml.xmlSignatureRsaHonourGrandfathered|label": {
+    "en": "8979878a8cc010d4",
+    "text": "الاستمرار في قبول مفاتيح RSA المسجلة قبل الحد الأدنى"
+  },
+  "saml.xmlSignatureRsaHonourGrandfathered|description": {
+    "en": "5589b471486fadf0",
+    "text": "ما إذا كان مفتاح RSA لشريك، أقل من saml.xmlSignatureMinRsaBits وكان مسجلًا بالفعل عندما شُغِّل الإصدار 1.2.0 أول مرة في هذا النطاق (مُستثنى بأثر سابق، STS-SAML-0122)، يظل يتحقق من توقيعات XML. يُرفض المفتاح المسجل بعد ذلك أيًّا كانت قيمة هذا الإعداد. مفعّل افتراضيًا خلال 1.2.x؛ ويوقفه الإصدار 1.3.0، لذا أضف بصمة كل مفتاح مُستثنى إلى saml.xmlSignatureRsaExemptKeys للاحتفاظ به."
   }
 }

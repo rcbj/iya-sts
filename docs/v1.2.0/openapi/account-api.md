@@ -6526,6 +6526,11 @@ Scope: `account:manage`.
 | `keys.etypes` | list |  |  |
 | `keys.etypes[].name` | string |  |  |
 | `keys.kvno` | number, or null |  |  |
+| `keytab` | object, or null |  | A keytab the person exported (#59), set when one was: the key version it holds, when it was made, the key version the KDC holds now, and its state — `current`; `will-expire` (the stored keys are below the iteration count a new key gets, so the next sign-in with the password derives them again and the keytab stops working: export a new one afterwards); or `out-of-date` (a newer key version superseded it: export a new one). |
+| `keytab.currentKvno` | number, or null | yes |  |
+| `keytab.exportedAt` | string | yes |  |
+| `keytab.exportedKvno` | number | yes |  |
+| `keytab.status` | one of `current`, `will-expire`, `out-of-date` | yes |  |
 | `made` | object |  |  |
 | `made.etypes` | list |  |  |
 | `made.etypes[]` | string |  |  |
@@ -6633,6 +6638,11 @@ Scope: `account:manage`.
 | `view.keys.etypes` | list |  |  |
 | `view.keys.etypes[].name` | string |  |  |
 | `view.keys.kvno` | number, or null |  |  |
+| `view.keytab` | object, or null |  | A keytab the person exported (#59), set when one was: the key version it holds, when it was made, the key version the KDC holds now, and its state — `current`; `will-expire` (the stored keys are below the iteration count a new key gets, so the next sign-in with the password derives them again and the keytab stops working: export a new one afterwards); or `out-of-date` (a newer key version superseded it: export a new one). |
+| `view.keytab.currentKvno` | number, or null | yes |  |
+| `view.keytab.exportedAt` | string | yes |  |
+| `view.keytab.exportedKvno` | number | yes |  |
+| `view.keytab.status` | one of `current`, `will-expire`, `out-of-date` | yes |  |
 | `view.made` | object |  |  |
 | `view.made.etypes` | list |  |  |
 | `view.made.etypes[]` | string |  |  |
@@ -6661,6 +6671,11 @@ Scope: `account:manage`.
 | `view.keys.etypes` | list |  |  |
 | `view.keys.etypes[].name` | string |  |  |
 | `view.keys.kvno` | number, or null |  |  |
+| `view.keytab` | object, or null |  | A keytab the person exported (#59), set when one was: the key version it holds, when it was made, the key version the KDC holds now, and its state — `current`; `will-expire` (the stored keys are below the iteration count a new key gets, so the next sign-in with the password derives them again and the keytab stops working: export a new one afterwards); or `out-of-date` (a newer key version superseded it: export a new one). |
+| `view.keytab.currentKvno` | number, or null | yes |  |
+| `view.keytab.exportedAt` | string | yes |  |
+| `view.keytab.exportedKvno` | number | yes |  |
+| `view.keytab.status` | one of `current`, `will-expire`, `out-of-date` | yes |  |
 | `view.made` | object |  |  |
 | `view.made.etypes` | list |  |  |
 | `view.made.etypes[]` | string |  |  |
@@ -6725,6 +6740,11 @@ Scope: `account:manage`.
 | `view.keys.etypes` | list |  |  |
 | `view.keys.etypes[].name` | string |  |  |
 | `view.keys.kvno` | number, or null |  |  |
+| `view.keytab` | object, or null |  | A keytab the person exported (#59), set when one was: the key version it holds, when it was made, the key version the KDC holds now, and its state — `current`; `will-expire` (the stored keys are below the iteration count a new key gets, so the next sign-in with the password derives them again and the keytab stops working: export a new one afterwards); or `out-of-date` (a newer key version superseded it: export a new one). |
+| `view.keytab.currentKvno` | number, or null | yes |  |
+| `view.keytab.exportedAt` | string | yes |  |
+| `view.keytab.exportedKvno` | number | yes |  |
+| `view.keytab.status` | one of `current`, `will-expire`, `out-of-date` | yes |  |
 | `view.made` | object |  |  |
 | `view.made.etypes` | list |  |  |
 | `view.made.etypes[]` | string |  |  |

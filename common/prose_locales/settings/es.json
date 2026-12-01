@@ -14182,5 +14182,13 @@
   "listenerDebugger.http2MaxConcurrentStreams|description": {
     "en": "94c52205da70930f",
     "text": "Solo para la escucha del depurador de protocolos: http.http2MaxConcurrentStreams. -1, el predeterminado, sigue a http.http2MaxConcurrentStreams; cualquier otro valor decide solo para esta escucha. Cuántas solicitudes puede tener abiertas a la vez una conexión HTTP/2 (SETTINGS_MAX_CONCURRENT_STREAMS); un flujo por encima se rechaza hasta que termine otro. 100, el predeterminado, es el valor más pequeño que recomienda RFC 9113; el propio de node no tiene límite, lo que permitiría a una sola conexión llevar el trabajo de miles. Limita el trabajo de una conexión como http.maxConnections limita las conexiones. Una conexión nueva sigue un cambio de inmediato, y a una abierta se le envía el nuevo valor."
+  },
+  "saml.xmlSignatureRsaHonourGrandfathered|label": {
+    "en": "8979878a8cc010d4",
+    "text": "Seguir aceptando las claves RSA registradas antes del mínimo"
+  },
+  "saml.xmlSignatureRsaHonourGrandfathered|description": {
+    "en": "5589b471486fadf0",
+    "text": "Si la clave RSA de un socio por debajo de saml.xmlSignatureMinRsaBits que ya estaba registrada cuando 1.2.0 se ejecutó por primera vez en este dominio (protegida por antigüedad, STS-SAML-0122) sigue verificando firmas XML. Una clave registrada después se rechaza diga lo que diga este ajuste. Activado por defecto durante 1.2.x; 1.3.0 lo desactiva, así que añada el resumen de cada clave protegida a saml.xmlSignatureRsaExemptKeys para conservarla."
   }
 }

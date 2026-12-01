@@ -14182,5 +14182,13 @@
   "listenerDebugger.http2MaxConcurrentStreams|description": {
     "en": "94c52205da70930f",
     "text": "Gäller bara protokollfelsökarens lyssnare: http.http2MaxConcurrentStreams. -1, standardvärdet, följer http.http2MaxConcurrentStreams; allt annat avgör bara för den här lyssnaren. Hur många begäranden en HTTP/2-anslutning får ha öppna samtidigt (SETTINGS_MAX_CONCURRENT_STREAMS); en ström utöver det avvisas tills en annan är klar. 100, standardvärdet, är det minsta värde RFC 9113 rekommenderar; nodes eget är obegränsat, vilket skulle låta en enda anslutning bära arbetet för tusentals. Det begränsar arbetet på en anslutning som http.maxConnections begränsar anslutningarna. En ny anslutning följer en ändring direkt, och en öppen skickas det nya värdet."
+  },
+  "saml.xmlSignatureRsaHonourGrandfathered|label": {
+    "en": "8979878a8cc010d4",
+    "text": "Fortsätt godta RSA-nycklar som registrerades före golvet"
+  },
+  "saml.xmlSignatureRsaHonourGrandfathered|description": {
+    "en": "5589b471486fadf0",
+    "text": "Om en partners RSA-nyckel under saml.xmlSignatureMinRsaBits, som redan var registrerad när 1.2.0 först kördes i denna realm (skyddad sedan tidigare, STS-SAML-0122), fortsätter att verifiera XML-signaturer. En nyckel som registreras senare nekas oavsett vad detta säger. På som standard genom 1.2.x; 1.3.0 stänger av det, så lägg till varje skyddad nyckels hash i saml.xmlSignatureRsaExemptKeys för att behålla den."
   }
 }

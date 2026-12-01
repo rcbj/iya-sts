@@ -4461,6 +4461,23 @@ class UsersPage {
               t.html('consoleUsers.secondFactorCell.none') + '</span>') +
           '</td></tr>'
         : '') +
+      (kerberos.keytab
+        ? '<tr id="keytab-state" data-status="' +
+          kit.esc(kerberos.keytab.status) + '"><th>' +
+          t.html('consoleUsers.userKerberosSection.keytab') + '</th><td>' +
+          (kerberos.keytab.status === 'current' ? '' :
+            '<span class="state-invalid">') +
+          t.html(kerberos.keytab.status === 'out-of-date'
+            ? 'consoleUsers.userKerberosSection.keytabOutOfDate'
+            : (kerberos.keytab.status === 'will-expire'
+              ? 'consoleUsers.userKerberosSection.keytabWillExpire'
+              : 'consoleUsers.userKerberosSection.keytabCurrent'), {
+            kvno: String(kerberos.keytab.exportedKvno),
+            current: String(kerberos.keytab.currentKvno),
+            at: String(kerberos.keytab.exportedAt || '') }) +
+          (kerberos.keytab.status === 'current' ? '' : '</span>') +
+          '</td></tr>'
+        : '') +
       (kerberos.disabled
         ? '<tr><th>' + t.html('consoleUsers.userKerberosSection.account') +
           '</th><td><strong class="state-expired">' +

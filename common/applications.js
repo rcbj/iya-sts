@@ -4026,6 +4026,45 @@ function findSsfOwner(backing, wanted) {
   return null;
 }
 
+// THE CERTIFICATES AN APPLICATION'S XML SIGNATURES ARE VERIFIED AGAINST
+// (#2404): its registered SAML signing certificates, its metadata signing
+// certificate and its stored `userCertificate` (a WS-Trust signer, #521),
+// read off the directory's attributes as `corsOriginsOfRealm()` reads, so no
+// view is built and no sealed key opened. `common/xml_rsa_grandfathered.js`
+// asks it once per realm.
+/**
+ * Lists every certificate an application in the ambient realm verifies XML
+ * signatures with.
+ *
+ * @returns `[{ identifier, attribute, value }]`
+ */
+function xmlSigningCertificatesOfRealm() {
+  log.debug("Entering xmlSigningCertificatesOfRealm().");
+  const backing = store();
+  if (!backing) {
+    log.debug("Leaving xmlSigningCertificatesOfRealm(). No directory.");
+    return [];
+  }
+  const names = ['samlsigningcertificate',
+                 'samlspmetadatasigningcertificate', 'usercertificate',
+                 'usercertificate;binary'];
+  const out = [];
+  backing.allApplications().forEach(function (entry) {
+    const attributes = byLowerName(entry.attributes);
+    const identifier = String(firstValue(attributes, 'appIdentifier') ||
+                              entry.dn || '');
+    names.forEach(function (name) {
+      [].concat(attributes[name] || []).forEach(function (value) {
+        out.push({ identifier: identifier, attribute: name,
+                   value: Buffer.isBuffer(value) ? value.toString('base64')
+                                                 : String(value) });
+      });
+    });
+  });
+  log.debug("Leaving xmlSigningCertificatesOfRealm(). " + out.length + ".");
+  return out;
+}
+
 // Every origin any application in the ambient realm lists — what a request
 // that names no client is judged against.
 /**
@@ -19985,6 +20024,7 @@ module.exports = {
   writeOauthConfidential: writeOauthConfidential,
   choiceProblem: choiceProblem,
   corsOriginsOfRealm: corsOriginsOfRealm,
+  xmlSigningCertificatesOfRealm: xmlSigningCertificatesOfRealm,
   redirectOriginsOfRealm: redirectOriginsOfRealm,
   ssfAllowedEventProblem: ssfAllowedEventProblem,
   // THE SEALED ATTRIBUTE AND THE PREFIX TEST THAT RECOGNISES ONE. Exported for

@@ -13622,6 +13622,21 @@ const CODES = [
       'document is sent as it was built: the model describes the wire and ' +
       'does not reshape it, so this is a model gap to close.',
     spec: 'none (recorded only; the document is unchanged)' },
+  { code: 'STS-SAML-0122',
+    summary: 'An XML signature by an RSA key under ' +
+      'saml.xmlSignatureMinRsaBits was ACCEPTED because the key was ' +
+      'registered in this realm before 1.2.0 (grandfathered, #2404) and ' +
+      'saml.xmlSignatureRsaHonourGrandfathered is on. Logged once per key ' +
+      'per process, and once when a realm\'s keys are recorded. The key ' +
+      'stops verifying in 1.3.0 unless its digest is added to ' +
+      'saml.xmlSignatureRsaExemptKeys.',
+    spec: 'none (a warning; the signature verifies)' },
+  { code: 'STS-SAML-0123',
+    summary: 'The one-time record of the RSA keys under 2048 bits a realm ' +
+      'had registered when 1.2.0 first ran (the saml.xml-rsa-grandfather ' +
+      'job) could not be made: a directory read failed. Nothing was ' +
+      'recorded, so those keys are refused until a later run records them.',
+    spec: 'none (the job fails and runs again)' },
   { code: 'STS-WSTRUST-0001',
     summary: 'The RequestSecurityToken body is not well-formed XML (or is ' +
       'empty), so no operation could be read from it.',
@@ -16975,6 +16990,14 @@ const CODES = [
       'KDC_ERR_PREAUTH_FAILED rather than answered as Diffie-Hellman ' +
       '(draft-ietf-kitten-pkinit-pqc, editor\'s copy).',
     spec: 'KDC_ERR_PREAUTH_FAILED (24); draft-ietf-kitten-pkinit-pqc' },
+  { code: 'STS-KRB-0265',
+    summary: 'A person\'s Kerberos keys were derived again (a password set, ' +
+      'or a verified sign-in at a raised krb5.s2kIterations) and the new ' +
+      'key version supersedes the one in a keytab they exported (#59). ' +
+      'kinit -k with that keytab is refused from now on; the person (or ' +
+      'an administrator) exports a new one. Recorded on the audit row and ' +
+      'logged once, when it happens.',
+    spec: 'none (an audit row; the derivation succeeded)' },
   { code: 'STS-LDAP-0001',
     summary: 'An LDAP simple bind presented the reserved password this ' +
       'service refuses in every protocol.',

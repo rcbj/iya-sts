@@ -1752,12 +1752,19 @@ class Krb5PersonKeys {
       log.debug('Leaving Krb5PersonKeys.derive(). Not sealed.');
       return { derived: false, why: 'seal' };
     }
-    const infoValue = JSON.stringify({
+    // AN EXPORTED KEYTAB'S MARK IS CARRIED OVER (#2404, rcbj's option B on
+    // the review of #2408): it is on the public info and this write replaces
+    // the info whole. It is read off the entry NOW, `again`, for the same
+    // reason the outgoing record is.
+    const againInfo = this.parseInfo(again.info);
+    const exported = againInfo && againInfo.keytab &&
+      againInfo.keytab.kvno != null ? againInfo.keytab : null;
+    const infoValue = JSON.stringify(Object.assign({
       kvno: kvno, etypes: wanted, derivedAt: derivedAt,
       iterations: iterations,
       sealed: sealed.sealed, event: event, stamp: stamp,
       retained: this.retainedInfo(previous, nowMs)
-    });
+    }, exported ? { keytab: exported } : {}));
     if (!directory.writePerson(name, sealed.value, infoValue)) {
       log.error(errorCodes.tag('STS-KRB-0109') + 'krb5-keys: the Kerberos ' +
                 'keys for ' + name + ' could not be written to their entry.');
@@ -1769,6 +1776,26 @@ class Krb5PersonKeys {
       });
       log.debug('Leaving Krb5PersonKeys.derive(). Not written.');
       return { derived: false, why: 'write' };
+    }
+    // THE EXPORTED KEYTAB IS SUPERSEDED NOW, AND ONLY NOW: the version it
+    // holds was the current one until this write (#2404). Said once, here,
+    // because this is the state change; the pages say it from the mark.
+    if (exported && outgoing && Number(exported.kvno) === Number(outgoing.kvno) &&
+        Number(exported.kvno) < kvno) {
+      log.warn(errorCodes.tag('STS-KRB-0265') + 'krb5-keys: ' + name +
+               '\'s Kerberos keys moved to kvno ' + kvno + ', so the keytab ' +
+               'they exported at kvno ' + exported.kvno + ' no longer signs ' +
+               'in. They export a new one from /portal/kerberos.');
+      audit.audit({
+        action: 'krb5.keytab.superseded', actor: name, protocol: 'Kerberos',
+        channel: 'internal', target: name + '@' + principals.REALM,
+        outcome: 'success', errorCode: 'STS-KRB-0265',
+        summary: 'The keytab ' + name + ' exported at kvno ' +
+                 exported.kvno + ' was superseded by kvno ' + kvno +
+                 '; it no longer signs in',
+        detail: { exportedKvno: Number(exported.kvno), kvno: kvno,
+                  event: event }
+      });
     }
     audit.audit({
       action: 'krb5.keys.derived', actor: name, protocol: 'Kerberos',
@@ -3626,6 +3653,9 @@ class Krb5PersonKeys {
     log.info('krb5-keys: a keytab for ' + principal + ' at kvno ' +
              made.kvno + ' was made through the ' + via + ' and handed to ' +
              'the caller; it is not kept.');
+    if (made.source === 'password') {
+      this.recordKeytabExport(who, Number(made.kvno), now);
+    }
     log.debug('Leaving Krb5PersonKeys.personKeytab(). kvno ' + made.kvno +
               '.');
     return {
@@ -3753,6 +3783,94 @@ class Krb5PersonKeys {
              source: 'development' };
   }
 
+  /**
+   * Notes on a person's public key info that they exported a keytab at a
+   * key version (#2404), so the pages can warn them when a derivation is
+   * about to supersede it and after it has. Read and written with no await
+   * between, as `derive()` writes; the keys are written back as they are.
+   * An export at an older version than one already noted changes nothing.
+   *
+   * @param name - the username
+   * @param kvno - the key version the keytab holds
+   * @param at - when it was made
+   * @returns true when the mark was written
+   */
+  private recordKeytabExport(name: string, kvno: number, at: Date): boolean {
+    const { log } = this.deps;
+    const directory = this.directory;
+    log.debug('Entering Krb5PersonKeys.recordKeytabExport(). name=' + name);
+    const current = directory ? directory.readPerson(name) : null;
+    const info = current ? this.parseInfo(current.info) : null;
+    if (!current || !info) {
+      log.debug('Leaving Krb5PersonKeys.recordKeytabExport(). No keys.');
+      return false;
+    }
+    if (info.keytab && Number(info.keytab.kvno) > kvno) {
+      log.debug('Leaving Krb5PersonKeys.recordKeytabExport(). A newer one.');
+      return false;
+    }
+    info.keytab = { kvno: kvno, exportedAt: at.toISOString() };
+    const written = directory.writePerson(name, current.keys || null,
+                                          JSON.stringify(info));
+    log.debug('Leaving Krb5PersonKeys.recordKeytabExport(). ' + written);
+    return written;
+  }
+
+  /**
+   * Whether every enctype of a key info was derived at the count a new key
+   * would get now: when not, the next verified sign-in derives the keys
+   * again at the next kvno.
+   *
+   * @param info - the public key info
+   * @returns true when nothing would be derived again for the count
+   */
+  private infoCountsCurrent(info: Json): boolean {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.infoCountsCurrent().');
+    const self = this;
+    const recorded = (info && info.iterations) || {};
+    const current = (info.etypes || []).every(function (etype: unknown) {
+      const wanted = self.wantedIterations(Number(etype));
+      if (wanted == null) {
+        return true;
+      }
+      const had = recorded[String(etype)] != null
+        ? Number(recorded[String(etype)])
+        : self.recordIterations({}, Number(etype));
+      return had === wanted;
+    });
+    log.debug('Leaving Krb5PersonKeys.infoCountsCurrent(). ' + current);
+    return current;
+  }
+
+  /**
+   * The state of the keytab a person exported, for the portal and the
+   * console: null when they never exported one here; otherwise the
+   * version it holds, when, the current version and `current`,
+   * `will-expire` (the next verified sign-in derives the keys again) or
+   * `out-of-date` (already superseded).
+   *
+   * @param info - the public key info
+   * @returns the state, or null
+   */
+  keytabExportState(info: Json): Json {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.keytabExportState().');
+    const mark = info && info.keytab;
+    if (!mark || mark.kvno == null) {
+      log.debug('Leaving Krb5PersonKeys.keytabExportState(). None.');
+      return null;
+    }
+    const exported = Number(mark.kvno);
+    const current = info.kvno == null ? null : Number(info.kvno);
+    const status = current != null && exported < current ? 'out-of-date'
+      : (this.infoCountsCurrent(info) ? 'current' : 'will-expire');
+    log.debug('Leaving Krb5PersonKeys.keytabExportState(). ' + status);
+    return { exportedKvno: exported,
+             exportedAt: String(mark.exportedAt || ''),
+             currentKvno: current, status: status };
+  }
+
   // What one person's Kerberos account IS, for their page on the console and
   // their own in the portal: the principal, whether this realm has a KDC,
   // which kind, and the PUBLIC half of their keys. Nothing is opened.
@@ -3778,7 +3896,7 @@ class Krb5PersonKeys {
       personKeys: this.personKeysEnabled(),
       principal: kdc && who ? who + '@' + principals.REALM : '',
       nameUsable: !!who && !this.personNameProblem(who),
-      person: false, disabled: false, keys: null
+      person: false, disabled: false, keys: null, keytab: null
     };
     if (!directory || !out.nameUsable) {
       log.debug('Leaving Krb5PersonKeys.personKerberosState(). No directory ' +
@@ -3802,6 +3920,7 @@ class Krb5PersonKeys {
                  info.stamp === this.stampOf(current.passwordHash),
         retained: this.retainedRows(info.retained, Date.now())
       };
+      out.keytab = this.productKdc() ? this.keytabExportState(info) : null;
     }
     log.debug('Leaving Krb5PersonKeys.personKerberosState().');
     return out;

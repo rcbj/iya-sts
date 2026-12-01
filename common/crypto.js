@@ -914,6 +914,110 @@ const XML_RSA_FLOOR_LOG_LIMIT = 256;
 // colons removed.
 const XML_RSA_EXEMPT_KEY = /^[0-9a-f]{64}$/;
 
+// A KEY REGISTERED BEFORE THE FLOOR (#2404, rcbj's decision on the review of
+// #2408): `common/xml_rsa_grandfathered.js` records, once per realm, the
+// digests of the RSA keys under 2048 bits that were registered when 1.2.0
+// first ran, and they keep verifying through the 1.2.x line while
+// `saml.xmlSignatureRsaHonourGrandfathered` is on. That record is a
+// per-realm store this LEAF may not require (rule 3r), so the module hands
+// in how a digest is asked: `(thumbprint) => boolean`, in the ambient realm.
+// Empty is nobody grandfathered.
+let xmlRsaGrandfathered = null;
+// The keys whose verification under grandfathering was logged, a bounded
+// LRU as the refusal's is: one line per key per process, a state change.
+const xmlRsaGrandfatheredLogged = new Map();
+
+/**
+ * Hands in how a key digest is asked whether it was grandfathered: filled
+ * by `common/xml_rsa_grandfathered.js` when it loads.
+ *
+ * @param fn - `(thumbprint) => boolean`, or null
+ */
+function setXmlRsaGrandfathered(fn) {
+  log.debug("Entering setXmlRsaGrandfathered().");
+  xmlRsaGrandfathered = typeof fn === 'function' ? fn : null;
+  log.debug("Leaving setXmlRsaGrandfathered().");
+}
+
+/**
+ * The lowercase hex SHA-256 of a key's SubjectPublicKeyInfo: the value
+ * `saml.xmlSignatureRsaExemptKeys` holds and the grandfathered record is
+ * keyed by.
+ *
+ * @param key - the public key
+ * @returns the digest
+ */
+function xmlRsaThumbprint(key) {
+  log.debug("Entering xmlRsaThumbprint().");
+  log.debug("Leaving xmlRsaThumbprint().");
+  return nodeCrypto.createHash('sha256')
+    .update(key.export({ type: 'spki', format: 'der' })).digest('hex');
+}
+
+/**
+ * A certificate's RSA key size and digest, for the record of keys
+ * registered under the floor; null for a key that is not RSA or a
+ * certificate that cannot be read.
+ *
+ * @param certificate - the certificate, PEM or base64 DER
+ * @returns `{ bits, thumbprint }`, or null
+ */
+function xmlRsaKeyFacts(certificate) {
+  log.debug("Entering xmlRsaKeyFacts().");
+  const found = verificationKeyFrom(certificate, null);
+  const key = found && found.key;
+  const type = String((key && key.asymmetricKeyType) || '');
+  if (found.problem || (type !== 'rsa' && type !== 'rsa-pss')) {
+    log.debug("Leaving xmlRsaKeyFacts(). Not an RSA key.");
+    return null;
+  }
+  log.debug("Leaving xmlRsaKeyFacts().");
+  return { bits: Number((key.asymmetricKeyDetails || {}).modulusLength || 0),
+           thumbprint: xmlRsaThumbprint(key) };
+}
+
+/**
+ * Says whether a key under the floor was grandfathered in this realm and
+ * the grandfathering is honoured, logging the first such use of each key
+ * in this process (STS-SAML-0122).
+ *
+ * @param thumbprint - the key's digest
+ * @param bits - its size
+ * @param floor - the floor it is under
+ * @returns true when it may verify
+ */
+function xmlRsaGrandfatheredUse(thumbprint, bits, floor) {
+  log.debug("Entering xmlRsaGrandfatheredUse().");
+  let held = false;
+  try {
+    held = !!(xmlRsaGrandfathered && xmlRsaGrandfathered(thumbprint));
+  } catch (e) {
+    log.debug("Caught in xmlRsaGrandfatheredUse(): " +
+              ((e && e.message) || e));
+    held = false;
+  }
+  if (!held ||
+      config.value('saml.xmlSignatureRsaHonourGrandfathered') === false) {
+    log.debug("Leaving xmlRsaGrandfatheredUse(). Not honoured.");
+    return false;
+  }
+  if (!xmlRsaGrandfatheredLogged.has(thumbprint)) {
+    if (xmlRsaGrandfatheredLogged.size >= XML_RSA_FLOOR_LOG_LIMIT) {
+      xmlRsaGrandfatheredLogged.delete(
+        xmlRsaGrandfatheredLogged.keys().next().value);
+    }
+    xmlRsaGrandfatheredLogged.set(thumbprint, true);
+    log.warn(errorCodes.tag('STS-SAML-0122') + 'an XML signature by a ' +
+             bits + '-bit RSA key, under the ' + floor + ' bits ' +
+             'saml.xmlSignatureMinRsaBits requires, was accepted because the ' +
+             'key was registered before 1.2.0 (grandfathered). This stops ' +
+             'in 1.3.0: add ' + thumbprint + ' to ' +
+             'saml.xmlSignatureRsaExemptKeys to keep it. Logged once per key.');
+  }
+  log.debug("Leaving xmlRsaGrandfatheredUse(). Honoured.");
+  return true;
+}
+
 /**
  * Answers whether an RSA key is under the realm's XML signature floor and
  * not exempted by its key digest, with the facts a sentence needs.
@@ -934,14 +1038,17 @@ function xmlRsaFloorVerdict(key) {
     log.debug("Leaving xmlRsaFloorVerdict(). " + bits + " bits allowed.");
     return null;
   }
-  const thumbprint = nodeCrypto.createHash('sha256')
-    .update(key.export({ type: 'spki', format: 'der' })).digest('hex');
+  const thumbprint = xmlRsaThumbprint(key);
   const exempt = String(config.value('saml.xmlSignatureRsaExemptKeys') || '')
     .split(',').map(function (one) {
       return one.trim().toLowerCase().replace(/:/g, '');
     });
   if (exempt.indexOf(thumbprint) >= 0) {
     log.debug("Leaving xmlRsaFloorVerdict(). Exempted by its key.");
+    return null;
+  }
+  if (xmlRsaGrandfatheredUse(thumbprint, bits, floor)) {
+    log.debug("Leaving xmlRsaFloorVerdict(). Grandfathered.");
     return null;
   }
   log.debug("Leaving xmlRsaFloorVerdict(). " + bits + " bits refused.");
@@ -24176,6 +24283,8 @@ module.exports = {
   xmlAlgorithmVerdict: xmlAlgorithmVerdict,
   xmlSignatureKeyProblem: xmlSignatureKeyProblem,
   xmlRsaFloorRegistrationProblem: xmlRsaFloorRegistrationProblem,
+  xmlRsaKeyFacts: xmlRsaKeyFacts,
+  setXmlRsaGrandfathered: setXmlRsaGrandfathered,
   xmlSignatureKeyTypeUsable: xmlSignatureKeyTypeUsable,
   verifyXmlSignatureValue: verifyXmlSignatureValue,
   sha1SignaturesAllowed: sha1Allowed,

@@ -942,5 +942,13 @@
   "schedAdmin.message.queuedAgain": {
     "en": "29c8136a0695fb5e",
     "text": "Hay una ejecución de {{job}} en cola (ya había una; es esta). El líder del planificador la inicia en su siguiente tick."
+  },
+  "sched.jobs.saml.xml-rsa-grandfather.title": {
+    "en": "c81ba6d12848048c",
+    "text": "Registro de claves de firma XML por debajo del mínimo RSA"
+  },
+  "sched.jobs.saml.xml-rsa-grandfather.describe": {
+    "en": "242fec32a53aadc0",
+    "text": "Una vez por dominio, registra las claves RSA de menos de 2048 bits que tienen sus aplicaciones SAML, socios de federación y certificados almacenados, para que sigan verificando firmas XML durante 1.2.x mientras saml.xmlSignatureRsaHonourGrandfathered esté activado; desactivado una vez registrado el dominio (#2404)."
   }
 }

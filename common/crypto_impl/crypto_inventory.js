@@ -570,7 +570,7 @@ const SITES = {
     ['xml-signature', { createHash: 1 }],
   'common/crypto.js#wssThumbprintSha1': ['xml-signature', { createHash: 1 }],
   'common/crypto.js#xmlConcatKdf': ['xml-encryption', { createHash: 2 }],
-  'common/crypto.js#xmlRsaFloorVerdict': ['xml-signature', { createHash: 1 }],
+  'common/crypto.js#xmlRsaThumbprint': ['xml-signature', { createHash: 1 }],
   'common/crypto.js#yubiotpAes':
     ['one-time-passwords', { createCipheriv: 1, createDecipheriv: 1 }],
   'common/crypto.js#yubiotpHmacSha1': ['one-time-passwords', { createHmac: 1 }],

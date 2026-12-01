@@ -20,8 +20,12 @@ only to open tickets already issued with it, for one ticket lifetime. So:
 
 * **A person keytab exported before the upgrade stops working at the
   person's next such sign-in.** `kinit -k` with a keytab at the old kvno is
-  then refused. Export the keytab again afterwards, from the portal's
-  Kerberos page or the console.
+  then refused. Whoever exported one is warned beforehand: the portal's
+  Kerberos page and their console page say the keytab will stop working
+  after their next sign-in with their password, and afterwards that it is
+  out of date (kvno N, current M). Exporting a new one from
+  `/portal/kerberos` clears the warning. The re-derivation is recorded as
+  `krb5.keytab.superseded` (`STS-KRB-0265`).
 * **A person who signs in only with Kerberos is never moved to the new
   count.** A Kerberos AS exchange does not carry the password, so nothing
   derives the key again. That person keeps the old count until their

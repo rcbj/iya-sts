@@ -942,5 +942,13 @@
   "schedAdmin.message.queuedAgain": {
     "en": "29c8136a0695fb5e",
     "text": "Une exécution de {{job}} est en file d’attente (il y en avait déjà une ; c’est celle-ci). Le leader du planificateur la démarre à son prochain cycle."
+  },
+  "sched.jobs.saml.xml-rsa-grandfather.title": {
+    "en": "c81ba6d12848048c",
+    "text": "Clés de signature XML sous le plancher RSA relevées"
+  },
+  "sched.jobs.saml.xml-rsa-grandfather.describe": {
+    "en": "242fec32a53aadc0",
+    "text": "Une fois par domaine, relève les clés RSA de moins de 2048 bits que détiennent ses applications SAML, ses partenaires de fédération et ses certificats enregistrés, pour qu’elles continuent de vérifier les signatures XML pendant la 1.2.x tant que saml.xmlSignatureRsaHonourGrandfathered est activé ; désactivé une fois le domaine relevé (#2404)."
   }
 }
