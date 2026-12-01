@@ -606,7 +606,7 @@ module.exports = {
 
     let acceptedByDefault = false;
     try {
-      crypto.verifyJws(token, keys.certPem);
+      crypto.verifyJws(token, keys.certPem, { algorithms: ['RS256'] });
       acceptedByDefault = true;
     } catch (e) {
       log.debug("Caught in run(): " + ((e && e.message) || e));
@@ -620,7 +620,8 @@ module.exports = {
 
     let refusedWhenOptedOut = false;
     try {
-      crypto.verifyJws(token, keys.certPem, { clockTolerance: 0 });
+      crypto.verifyJws(token, keys.certPem,
+                       { algorithms: ['RS256'], clockTolerance: 0 });
     } catch (e) {
       log.debug("Caught in run(): " + ((e && e.message) || e));
       refusedWhenOptedOut = true;
@@ -638,13 +639,27 @@ module.exports = {
               .toString('base64url') + '.' +
         Buffer.from(JSON.stringify({ sub: 'mallory' }))
               .toString('base64url') + '.',
-        keys.certPem);
+        keys.certPem, { algorithms: ['RS256'] });
     } catch (e) {
       log.debug("Caught in run(): " + ((e && e.message) || e));
       algNoneRefused = true;
     }
-    t.check(algNoneRefused, 'an `alg: none` token is refused by the default ' +
-                            'algorithm list');
+    t.check(algNoneRefused, 'an `alg: none` token is refused by the ' +
+                            'caller\'s algorithm list');
+
+    // And there is no default list at all (RFC 8725 section 3.1): a caller
+    // that names none is refused before the token is read, even for a token
+    // that would verify.
+    let noListRefused = '';
+    try {
+      crypto.verifyJws(crypto.signJws({ sub: 'probe' }, keys.privateKeyPem),
+                       keys.certPem);
+    } catch (e) {
+      log.debug("Caught in run(): " + ((e && e.message) || e));
+      noListRefused = String((e && e.message) || e);
+    }
+    t.check(/must name the acceptable algorithms/.test(noListRefused),
+            'a verification naming no algorithms is refused', noListRefused);
 
     // -----------------------------------------------------------------------
     t.log.info('I. constant-time comparison, including unequal lengths');

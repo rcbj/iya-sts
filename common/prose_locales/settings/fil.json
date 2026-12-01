@@ -3456,16 +3456,16 @@
     "text": "Lifetime ng authorization code (s)"
   },
   "oauth2.authorizationCodeTtlS|description": {
-    "en": "396e7864ebd44274",
-    "text": "Gaano katagal puwedeng maghintay ang isang authorization code para ma-redeem: hindi hihigit sa limang minuto (ang default), at mas maikli kung itinakda. Inirerekomenda ng RFC 6749 section 4.1.2 ang hindi hihigit sa sampung minuto; kalahati noon ang pinapayagan ng serbisyong ito. Nililimitahan ito ng FAPI 2.0 sa 60 segundo. Ipinapakita rin ang code nang ISANG BESES: ginagamit ito ng unang Token Request nito, anuman ang kahihinatnan ng request na iyon (pinaluluwag iyon ng oauth2.codeReplayIdempotent). Ito RIN ang pinagsusukatan ng transaction memory ng RFC 9700 mode — tinatandaan ang PKCE challenge o nonce nang doble nito — kaya hindi magkakalayo ang dalawa. Pinananatili ng code na na-issue na ang expiry na ginamit sa paggawa nito."
+    "en": "3057b3611351b2f6",
+    "text": "Gaano katagal puwedeng maghintay ang isang authorization code para ma-redeem: hindi hihigit sa limang minuto, at mas maikli kung itinakda. Ang default ay 60 segundo sa product mode (ASVS 5.0.0 10.4.3) at 300 sa development; pinananatili ang halagang itinakda rito sa alinmang mode. Inirerekomenda ng RFC 6749 section 4.1.2 ang hindi hihigit sa sampung minuto; kalahati noon ang pinapayagan ng serbisyong ito. Nililimitahan ito ng FAPI 2.0 sa 60 segundo. Ipinapakita rin ang code nang ISANG BESES: ginagamit ito ng unang Token Request nito, anuman ang kahihinatnan ng request na iyon (pinaluluwag iyon ng oauth2.codeReplayIdempotent). Ito RIN ang pinagsusukatan ng transaction memory ng RFC 9700 mode — tinatandaan ang PKCE challenge o nonce nang doble nito — kaya hindi magkakalayo ang dalawa. Pinananatili ng code na na-issue na ang expiry na ginamit sa paggawa nito."
   },
   "oauth2.redeemedCodeCacheSize|label": {
     "en": "8abe4f2284bb77da",
     "text": "Mga na-redeem na authorization code na tinatandaan (bawat realm)"
   },
   "oauth2.redeemedCodeCacheSize|description": {
-    "en": "c0f52e807a0302de",
-    "text": "Ilang na-redeem na authorization code ang tinatandaan ng isang trust realm. Ang pag-ulit ng tinatandaang code ay tinatanggihan sa bawat mode, pinangangalanan kung kailan at ng aling client ito na-redeem (o ang field na naiiba), at nire-revoke ang mga token na nakuha nito (RFC 6749 section 10.5); kapag naka-on lang ang oauth2.codeReplayIdempotent sinasagot ang magkaparehong pag-ulit ng mga token na nakuha na nito. Lampas sa limit, kinakalimutan ang PINAKALUMA: inalis na ang code mismo nang ma-redeem ito, kaya ang replay ng nakalimutan ay tinatanggihan pa rin, bilang hindi kilalang code, pero hindi na nire-revoke ang nakuha nito."
+    "en": "f161f49a13a2d2eb",
+    "text": "Ilang na-redeem na authorization code ang tinatandaan ng isang trust realm. Ang pag-ulit ng tinatandaang code ay tinatanggihan sa bawat mode, pinangangalanan kung kailan at ng aling client ito na-redeem (o ang field na naiiba), at nire-revoke ang mga token na nakuha nito (RFC 6749 section 10.5); kapag naka-on lang ang oauth2.codeReplayIdempotent sinasagot ang magkaparehong pag-ulit ng mga token na nakuha na nito. Lampas sa limit, kinakalimutan ang PINAKALUMA: inalis na ang code mismo nang ma-redeem ito, kaya ang replay ng nakalimutan ay tinatanggihan pa rin, bilang hindi kilalang code, pero hindi na nire-revoke ang nakuha nito. Tinatandaan ang isang pag-redeem nang hanggang dalawang beses ng oauth2.authorizationCodeTtlS (ang natitirang buhay ng code at isa pang buhay), kaya walang nalilimutan nang maaga habang ang isang realm ay nagre-redeem ng mas kaunti sa ganitong dami ng code sa panahong iyon: sakop ng default na 10000 ang mga 83 bawat segundo sa 60-segundong code ng product mode at mga 16 bawat segundo sa 300. Itaas ito sa hindi bababa sa pinakamataas na bilang ng pag-redeem bawat segundo na pinarami ng dalawang beses ng buhay ng code."
   },
   "oauth2.codeReplayIdempotent|label": {
     "en": "e431044fedd1e173",
