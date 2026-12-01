@@ -371,28 +371,40 @@ async function sectionB(t, B, bg) {
   log.debug("Leaving sectionB().");
 }
 
-const SERVICE_AUTHORITY = [
-  'gnap_token({p0});', 'issuer({p1});', 'issued_at({p2});',
-  'expires({p3});', 'subject({p4});', 'audience({p5});',
-  'audience_at({p6}, {p5});', 'client_instance({p7});',
-  'access({p6}, {p8});', 'access_type({p6}, {p9});',
-  'access_action({p6}, {p10});', 'access_limit_count({p6}, {p11});',
-  'flag({p12});', 'actor({p6}, {p13});', 'cnf_jkt({p14});',
-  'check if presented_key("jkt", $k), cnf_jkt($k);',
-  'check if time($t), $t < {p3};', 'check if rs($r), audience($r);'
-].join('\n');
+// THE SERVICE'S AUTHORITY BLOCK IS gnap/token_biscuit.ts's OWN (#2413's
+// integration review, S6): the module mints a token for this model with
+// this key, through crypto.js and this engine, and section C reads it. It
+// was a hand copy of the module's program until then, which would have
+// gone on passing while the module changed.
+// A key thumbprint of the RFC 7638 shape (43 base64url characters), which
+// the token model requires.
+const SERVICE_JKT = nodeCrypto.createHash('sha256').update('service key')
+  .digest('base64url');
 
-function serviceParams(now) {
-  log.debug("Entering serviceParams().");
-  log.debug("Leaving serviceParams().");
-  return [['p0', 's', 'jti-1'], ['p1', 's', 'https://as.example'],
-          ['p2', 'd', now], ['p3', 'd', now + 600],
-          ['p4', 's', 'urn:uuid:1'], ['p5', 's', 'rs-a'], ['p6', 'i', 0],
-          ['p7', 's', 'inst-1'],
-          ['p8', 's', '{"type":"photo-api","actions":["read"]}'],
-          ['p9', 's', 'photo-api'], ['p10', 's', 'read'], ['p11', 'i', 10],
-          ['p12', 's', 'bearer'], ['p13', 's', 'rs-0'],
-          ['p14', 's', 'thumb-1']];
+async function serviceToken(now) {
+  log.debug("Entering serviceToken().");
+  const biscuit = require('../gnap/token_biscuit');
+  const pair = nodeCrypto.generateKeyPairSync('ed25519');
+  const model = {
+    jti: 'jti-1', iss: 'https://as.example', sub: 'urn:uuid:1',
+    aud: ['rs-a'], instanceId: 'inst-1',
+    access: [{ type: 'photo-api', actions: ['read'],
+               limits: { count: 10 } }],
+    flags: ['durable'], cnf: { jkt: SERVICE_JKT },
+    iat: now, nbf: null, exp: now + 600, label: null,
+    act: { sub: 'rs-0' }, grant: null
+  };
+  const minted = await biscuit.mint(model, { privateKey: pair.privateKey });
+  log.debug("Leaving serviceToken().");
+  return {
+    k: { d: Buffer.from(pair.privateKey.export({ format: 'jwk' }).d,
+                        'base64url'),
+         x: Buffer.from(pair.publicKey.export({ format: 'jwk' }).x,
+                        'base64url') },
+    m: minted && minted.value ? { ok: true, value: minted.value,
+                                  revocationIds: minted.revocationIds } :
+      { ok: false, refusal: minted }
+  };
 }
 
 function serviceAuthorizer(nowIso, jkt, rs, action) {
@@ -418,18 +430,18 @@ const QUERIES = ['data($v) <- gnap_token($v)', 'data($v) <- issued_at($v)',
 
 async function sectionC(t, B, bg) {
   log.debug("Entering sectionC().");
-  const k = keyPair();
   const now = 1893456000;   /* 2030-01-01T00:00:00Z */
   const nowIso = '2030-01-01T00:05:00Z';
-  const m = JSON.parse(await B.mint(0, k.d, SERVICE_AUTHORITY,
-                                    serviceParams(now)));
+  const service = await serviceToken(now);
+  const k = service.k;
+  const m = service.m;
   t.check(m.ok && /^[A-Za-z0-9_-]+={0,2}$/.test(m.value) &&
           m.revocationIds.length === 1 &&
           /^[0-9a-f]{128}$/.test(m.revocationIds[0]),
           'C the service\'s authority block mints: token68 text, one ' +
           'hex revocation identifier', JSON.stringify(m).slice(0, 300));
   const ok = JSON.parse(await B.authorize(m.value, 0, k.x,
-    serviceAuthorizer(nowIso, 'thumb-1', 'rs-a'), [], QUERIES, LIMITS));
+    serviceAuthorizer(nowIso, SERVICE_JKT, 'rs-a'), [], QUERIES, LIMITS));
   t.check(ok.ok && ok.authorizeError === null && ok.queryError === null,
           'C it authorizes with the right key, audience and time',
           JSON.stringify(ok).slice(0, 400));
@@ -451,8 +463,8 @@ async function sectionC(t, B, bg) {
   t.equal(JSON.stringify(rows[7]), '[]', 'C a query with no facts is empty');
   const refusals = [
     ['another key', serviceAuthorizer(nowIso, 'thumb-2', 'rs-a'), 0],
-    ['another audience', serviceAuthorizer(nowIso, 'thumb-1', 'rs-b'), 2],
-    ['after expiry', serviceAuthorizer('2030-01-01T00:20:00Z', 'thumb-1',
+    ['another audience', serviceAuthorizer(nowIso, SERVICE_JKT, 'rs-b'), 2],
+    ['after expiry', serviceAuthorizer('2030-01-01T00:20:00Z', SERVICE_JKT,
                                        'rs-a'), 1]
   ];
   for (const c of refusals) {
@@ -471,8 +483,15 @@ async function sectionC(t, B, bg) {
   const wpk = bg.PublicKey.fromBytes(new Uint8Array(k.x),
                                      bg.SignatureAlgorithm.Ed25519);
   const wtoken = bg.Biscuit.fromBase64(m.value, wpk);
-  t.equal(wtoken.getBlockSource(0).split('\n').filter(Boolean).length, 18,
-          'C the reference reads the native authority block');
+  const mine = JSON.parse(await B.inspect(m.value, 0, k.x));
+  const lines = function (text) {
+    return String(text).split('\n').filter(Boolean).length;
+  };
+  t.check(mine.ok && lines(wtoken.getBlockSource(0)) > 10 &&
+          lines(wtoken.getBlockSource(0)) ===
+            lines(mine.blockInfo[0].source),
+          'C the reference reads the native authority block, statement ' +
+          'for statement as this engine prints it');
   const wb = bg.Biscuit.block_builder();
   wb.addCode('check if rs($r), $r == "rs-a";');
   const wAtt = wtoken.appendBlock(wb).toBase64();
@@ -481,9 +500,9 @@ async function sectionC(t, B, bg) {
   t.check(nAtt.ok, 'C this engine attenuates the reference\'s attenuation',
           JSON.stringify(nAtt));
   const read = JSON.parse(await B.authorize(nAtt.value, 0, k.x,
-    serviceAuthorizer(nowIso, 'thumb-1', 'rs-a', 'read'), [], [], LIMITS));
+    serviceAuthorizer(nowIso, SERVICE_JKT, 'rs-a', 'read'), [], [], LIMITS));
   const write = JSON.parse(await B.authorize(nAtt.value, 0, k.x,
-    serviceAuthorizer(nowIso, 'thumb-1', 'rs-a', 'write'), [], [], LIMITS));
+    serviceAuthorizer(nowIso, SERVICE_JKT, 'rs-a', 'write'), [], [], LIMITS));
   t.check(read.ok && read.authorizeError === null && read.blocks === 3,
           'C the three-block token allows a read', JSON.stringify(read));
   t.check(write.ok && write.authorizeError &&
@@ -491,7 +510,7 @@ async function sectionC(t, B, bg) {
           'C and refuses a write at block 2', JSON.stringify(write));
   const back = bg.Biscuit.fromBase64(nAtt.value, wpk);
   const ab = new bg.AuthorizerBuilder();
-  ab.addCode(serviceAuthorizer(nowIso, 'thumb-1', 'rs-a', 'write'));
+  ab.addCode(serviceAuthorizer(nowIso, SERVICE_JKT, 'rs-a', 'write'));
   let refused = false;
   try {
     ab.buildAuthenticated(back).authorizeWithLimits(LIMITS);

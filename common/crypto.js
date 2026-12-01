@@ -18489,19 +18489,25 @@ function biscuitParams(params) {
   return out;
 }
 
-// The engine's JSON terms as JavaScript, as the reference engine's
-// `terms()` gave them: a string, a number, a Date, a byte array, a boolean,
-// null, a Set, an array, a Map.
+// The engine's JSON terms as JavaScript: a string, a number, a Date, a
+// Buffer, a boolean, null, a Set, an array, a Map. An integer is a number
+// where it is a safe one and a BigInt past 2^53, never a number that lost
+// its low digits (a reader that wants a number refuses a BigInt, as
+// token_biscuit's model reader does); bytes are a Buffer (#2413's
+// integration review: the reference engine's terms() gave a number and a
+// byte array).
 function biscuitTerm(t) {
   log.debug("Entering biscuitTerm().");
   let out = t;
   if (t && typeof t === 'object') {
     if (t.i !== undefined) {
-      out = Number(t.i);
+      const big = BigInt(t.i);
+      out = big >= BigInt(Number.MIN_SAFE_INTEGER) &&
+            big <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(big) : big;
     } else if (t.d !== undefined) {
       out = new Date(t.d * 1000);
     } else if (t.b !== undefined) {
-      out = Array.from(Buffer.from(t.b, 'hex'));
+      out = Buffer.from(t.b, 'hex');
     } else if (t.set) {
       out = new Set(t.set.map(biscuitTerm));
     } else if (t.arr) {
@@ -18516,6 +18522,81 @@ function biscuitTerm(t) {
   return out;
 }
 
+// HOW MANY BISCUIT JOBS RUN AT ONCE (#2413's integration review, S5).
+// Every engine call is a job on libuv's thread pool, which this process's
+// threads share with scrypt, post-quantum signing, node's file and DNS work
+// and the PKCS#11 calls (STS-KEYS-0210), and an authorization may hold a
+// pool thread for its whole time budget (token_biscuit.ts's LIMITS, 250 ms).
+// So each thread (the front process and every worker thread loads this
+// file) runs at most BISCUIT_SLOTS at once and QUEUES the rest, in order:
+// the cap is floor((UV_THREADPOOL_SIZE - 1) / threads), at least one, so
+// the threads together leave a pool thread free (4 threads, node's
+// default, with three node threads: one each). A queued caller waits; none
+// is refused, and the event loop never blocks.
+let biscuitSlots = null;
+
+function biscuitSlotState() {
+  log.debug("Entering biscuitSlotState().");
+  if (!biscuitSlots) {
+    const pool = Number(process.env.UV_THREADPOOL_SIZE) || 4;
+    let threads = 1;
+    try {
+      threads += (Number(config.value('workers.requestCount')) || 0) +
+                 (Number(config.value('workers.surfaceCount')) || 0);
+    } catch (e) {
+      // A process with no settings table (a tool) counts itself alone.
+      log.debug("Caught in biscuitSlotState(): " +
+                ((e && e.message) || e));
+    }
+    biscuitSlots = { cap: Math.max(1, Math.floor((pool - 1) / threads)),
+                     pool: pool, threads: threads, running: 0, peak: 0,
+                     waiting: [] };
+  }
+  log.debug("Leaving biscuitSlotState().");
+  return biscuitSlots;
+}
+
+/**
+ * The biscuit engine's share of libuv's pool in this thread: the cap, the
+ * jobs running and waiting, and the most that ever ran at once.
+ *
+ * @returns `{ cap, pool, threads, running, waiting, peak }`
+ */
+function biscuitPoolStatus() {
+  log.debug("Entering biscuitPoolStatus().");
+  const st = biscuitSlotState();
+  log.debug("Leaving biscuitPoolStatus().");
+  return { cap: st.cap, pool: st.pool, threads: st.threads,
+           running: st.running, waiting: st.waiting.length, peak: st.peak };
+}
+
+// One engine job in a slot: waits for one, runs `fn` (which may throw or
+// reject), and hands the slot to the next caller.
+async function biscuitInSlot(fn) {
+  log.debug("Entering biscuitInSlot().");
+  const st = biscuitSlotState();
+  if (st.running >= st.cap) {
+    await new Promise(function (resolve) {
+      st.waiting.push(resolve);
+    });
+  } else {
+    st.running++;
+  }
+  st.peak = Math.max(st.peak, st.running);
+  try {
+    const out = await fn();
+    log.debug("Leaving biscuitInSlot().");
+    return out;
+  } finally {
+    const next = st.waiting.shift();
+    if (next) {
+      next();
+    } else {
+      st.running--;
+    }
+  }
+}
+
 // The engine's answer, or the load's failure, as `{ stage, error }`.
 async function biscuitCall(fn) {
   log.debug("Entering biscuitCall().");
@@ -18527,7 +18608,9 @@ async function biscuitCall(fn) {
     log.debug("Leaving biscuitCall(). Engine unavailable.");
     return { ok: false, stage: 'load', error: e };
   }
-  const answer = JSON.parse(await fn(lib));
+  const answer = JSON.parse(await biscuitInSlot(function () {
+    return fn(lib);
+  }));
   log.debug("Leaving biscuitCall().");
   return answer;
 }
@@ -18589,10 +18672,13 @@ async function biscuitMint(privateKey, prepare) {
  *   `{ source, params }` (called inside the build step), `queries` the
  *   rule texts, `limits` the run limits
  * @returns a promise of `{ ok: false, stage, error }` — stage `key`,
- *   `load`, `parse` or `build` — or `{ ok: true, rows, queryError,
- *   authorizeError, blocks }`: `rows[i]` the terms of each fact query `i`
- *   produced; `authorizeError` undefined when authorization was not run,
- *   null when it passed
+ *   `load`, `parse`, `build` (the authorizer, its parameters or the run
+ *   limits could not be built or handed over) or `library` (the engine's
+ *   work failed outside its own answer) — or `{ ok: true, rows,
+ *   queryError, authorizeError, blocks, work }`: `rows[i]` the terms of
+ *   each fact query `i` produced; `authorizeError` undefined when
+ *   authorization was not run, null when it passed; `work` the expression
+ *   work done, in the engine's `max_ops` units. It never rejects.
  */
 async function biscuitAuthorize(value, publicKey, run) {
   log.debug("Entering biscuitAuthorize().");
@@ -18609,29 +18695,52 @@ async function biscuitAuthorize(value, publicKey, run) {
     log.debug("Leaving biscuitAuthorize(). Engine unavailable.");
     return { ok: false, stage: 'load', error: e };
   }
-  // The token is verified before the authorizer is built, as it always
-  // was: a token that does not parse is a `parse` answer whatever the
-  // authorizer would have been.
-  const parsed = JSON.parse(await lib.inspect(String(value), 0, x));
-  if (!parsed.ok) {
-    log.debug("Leaving biscuitAuthorize(). " + parsed.stage);
-    return { ok: false, stage: parsed.stage, error: parsed.error };
+  const text = String(value);
+  // The addon copies at most 1 MiB of a string argument and throws past it;
+  // a token that long is not one (the engine's own cap is 64 KiB), and is
+  // refused as one that does not parse.
+  if (Buffer.byteLength(text) > BISCUIT_MAX_ARGUMENT) {
+    log.debug("Leaving biscuitAuthorize(). Token too long.");
+    return { ok: false, stage: 'parse',
+             error: { Format: { DeserializationError: 'the token is ' +
+                                'too long' } } };
   }
+  // ONE VERIFICATION (#2413's integration review, S4): the engine's
+  // authorize() verifies the chain before it runs anything and answers
+  // stage `parse` when it does not, so the token is not inspected first.
+  // The authorizer is built first, here, as it always was; when it cannot
+  // be, the token is inspected after all, so a token that does not verify
+  // is still answered `parse` whatever the authorizer would have been.
   let p;
   let params;
+  let buildError = null;
   try {
     p = run.authorizer();
     params = biscuitParams(p.params);
   } catch (e) {
     log.debug("Caught in biscuitAuthorize(): " + ((e && e.message) || e));
-    log.debug("Leaving biscuitAuthorize(). Authorizer not built.");
-    return { ok: false, stage: 'build', error: e };
+    buildError = e;
   }
-  const answer = JSON.parse(await lib.authorize(String(value), 0, x,
-    p.source, params, run.queries || [], run.limits || {}));
+  if (buildError) {
+    const parsed = await biscuitEngineStep('inspect', function () {
+      return lib.inspect(text, 0, x);
+    });
+    if (!parsed.ok) {
+      log.debug("Leaving biscuitAuthorize(). " + parsed.stage);
+      return { ok: false, stage: parsed.stage, error: parsed.error };
+    }
+    log.debug("Leaving biscuitAuthorize(). Authorizer not built.");
+    return { ok: false, stage: 'build', error: buildError };
+  }
+  const answer = await biscuitEngineStep('build', function () {
+    return lib.authorize(text, 0, x, p.source, params, run.queries || [],
+                         run.limits || {});
+  });
   if (!answer.ok) {
     log.debug("Leaving biscuitAuthorize(). " + answer.stage);
-    return { ok: false, stage: answer.stage === 'parse' ? 'parse' : 'build',
+    return { ok: false,
+             stage: answer.stage === 'parse' ? 'parse' :
+               answer.stage === 'library' ? 'library' : 'build',
              error: answer.error };
   }
   const rows = answer.rows.map(function (/** @type {any[]} */ facts) {
@@ -18641,9 +18750,58 @@ async function biscuitAuthorize(value, publicKey, run) {
   });
   const out = { ok: true, rows: rows, queryError: answer.queryError,
                 authorizeError: answer.authorizeError,
-                blocks: answer.blocks };
+                blocks: answer.blocks, work: answer.work };
   log.debug("Leaving biscuitAuthorize(). blocks=" + answer.blocks);
   return out;
+}
+
+// The most an addon string argument may hold (bsc_napi.c's MAX_ARG_TEXT).
+const BISCUIT_MAX_ARGUMENT = 1024 * 1024;
+
+// One engine call, in a slot, as `{ ok, ... }` whatever happens to it
+// (#2413's integration review, S3). The addon THROWS a TypeError while it
+// copies its arguments (a string over 1 MiB, a date before 1970, more than
+// 4096 parameters, an integer it cannot hold) and REJECTS when the work
+// itself fails outside the engine's own answer (its arena or the queue);
+// the reference engine answered `{ ok: false, stage }` for all of it, and a
+// caller (gnap_rs.ts's authenticate()) awaits this without a catch. A throw
+// is the step's own stage (`thrown`, the arguments a caller built); a
+// rejection is `library`. JSON the engine cannot have written is `library`
+// too.
+async function biscuitEngineStep(thrown, call) {
+  log.debug("Entering biscuitEngineStep().");
+  let text;
+  try {
+    text = await biscuitInSlot(function () {
+      let promise;
+      try {
+        promise = call();
+      } catch (e) {
+        // A synchronous throw: the arguments.
+        log.debug("Caught in biscuitEngineStep(): " +
+                  ((e && e.message) || e));
+        return Promise.resolve({ thrownSync: e });
+      }
+      return promise;
+    });
+  } catch (e) {
+    log.debug("Caught in biscuitEngineStep(): " + ((e && e.message) || e));
+    log.debug("Leaving biscuitEngineStep(). Rejected.");
+    return { ok: false, stage: 'library', error: e };
+  }
+  if (text && typeof text === 'object' && text.thrownSync) {
+    log.debug("Leaving biscuitEngineStep(). Thrown.");
+    return { ok: false, stage: thrown, error: text.thrownSync };
+  }
+  try {
+    const answer = JSON.parse(text);
+    log.debug("Leaving biscuitEngineStep().");
+    return answer;
+  } catch (e) {
+    log.debug("Caught in biscuitEngineStep(): " + ((e && e.message) || e));
+    log.debug("Leaving biscuitEngineStep(). Unreadable answer.");
+    return { ok: false, stage: 'library', error: e };
+  }
 }
 
 /**
@@ -18676,31 +18834,49 @@ async function biscuitAttenuate(value, publicKey, prepare) {
     log.debug("Leaving biscuitAttenuate(). Engine unavailable.");
     return { ok: false, stage: 'load', error: e };
   }
-  const parsed = JSON.parse(await lib.inspect(String(value), 0, x));
+  const text = String(value);
+  if (Buffer.byteLength(text) > BISCUIT_MAX_ARGUMENT) {
+    log.debug("Leaving biscuitAttenuate(). Token too long.");
+    return { ok: false, stage: 'parse',
+             error: { Format: { DeserializationError: 'the token is ' +
+                                'too long' } } };
+  }
+  // The token is verified BEFORE prepare() is called, which is the
+  // contract (the caller's parameter check answers only for a token that
+  // parsed), so an attenuation still verifies the chain twice: once here
+  // and once in the engine's attenuate(). A resource server attenuates
+  // rarely; an authorization, which is every presentation, verifies once.
+  const parsed = await biscuitEngineStep('parse', function () {
+    return lib.inspect(text, 0, x);
+  });
   if (!parsed.ok) {
     log.debug("Leaving biscuitAttenuate(). " + parsed.stage);
     return { ok: false, stage: parsed.stage, error: parsed.error };
   }
+  let block;
+  let params;
   try {
-    const block = prepare();
+    block = prepare();
     if (block.refusal) {
       log.debug("Leaving biscuitAttenuate(). Refused by the caller.");
       return { ok: false, stage: 'prepare', refusal: block.refusal };
     }
-    const answer = JSON.parse(await lib.attenuate(String(value), 0, x,
-      block.source, biscuitParams(block.params)));
-    if (!answer.ok) {
-      log.debug("Leaving biscuitAttenuate(). Engine refused.");
-      return { ok: false, stage: answer.stage === 'parse' ? 'parse' :
-               'library', error: answer.error };
-    }
-    log.debug("Leaving biscuitAttenuate(). Appended.");
-    return { ok: true, value: answer.value };
+    params = biscuitParams(block.params);
   } catch (e) {
     log.debug("Caught in biscuitAttenuate(): " + ((e && e.message) || e));
     log.debug("Leaving biscuitAttenuate(). Library refused.");
     return { ok: false, stage: 'library', error: e };
   }
+  const answer = await biscuitEngineStep('library', function () {
+    return lib.attenuate(text, 0, x, block.source, params);
+  });
+  if (!answer.ok) {
+    log.debug("Leaving biscuitAttenuate(). Engine refused.");
+    return { ok: false, stage: answer.stage === 'parse' ? 'parse' :
+             'library', error: answer.error };
+  }
+  log.debug("Leaving biscuitAttenuate(). Appended.");
+  return { ok: true, value: answer.value };
 }
 // --- #453 group A: end ---
 
@@ -24087,6 +24263,7 @@ module.exports = {
   biscuitMint: biscuitMint,
   biscuitAuthorize: biscuitAuthorize,
   biscuitAttenuate: biscuitAttenuate,
+  biscuitPoolStatus: biscuitPoolStatus,
   // --- #453 group A exports: end ---
   //
   // --- #453 group B exports: begin ---

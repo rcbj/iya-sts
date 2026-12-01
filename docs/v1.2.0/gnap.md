@@ -998,8 +998,12 @@ changed — the console page, or `POST /admin-api/config/set`.
   engine, written in C, whose signatures are OpenSSL's (the same library as
   every other signature here); a biscuit's Datalog is evaluated with a limit
   on facts, iterations and time, because Datalog carried in a token is code
-  its holder wrote. Any Biscuit v3 implementation reads the tokens it mints,
-  and it reads theirs.
+  its holder wrote. Any Biscuit v3 implementation reads the tokens it mints.
+  It reads theirs too, with three exceptions: it calls no `extern::` host
+  function (a block that uses one is refused), `.matches()` supports a
+  documented subset of regular-expression syntax (no backreferences or
+  look-around), and it verifies third-party blocks but does not mint or
+  append them.
 * **Every body is held to a JSON Schema before the RFC's own rules.** Types,
   bounds, URI formats and control characters are refused first, and what RFC
   9635 or RFC 9767 requires is checked after, so a refusal names the section

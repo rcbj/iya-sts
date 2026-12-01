@@ -16,7 +16,9 @@ limit on facts, iterations and time, and the time limit now works.
 The tokens are unchanged: the same Datalog, the same root key at
 `/gnap/keys`, the same revocation identifiers. A biscuit minted before the
 upgrade is accepted after it, and any Biscuit v3 implementation reads the
-tokens this service mints. The engine is tested against the official Biscuit
+tokens this service mints. A token from elsewhere that calls an `extern::`
+host function, or uses regular-expression syntax outside the supported
+subset (backreferences, look-around), is refused. The engine is tested against the official Biscuit
 samples and against the reference implementation, under AddressSanitizer and
 UBSan, and fuzzed.
 
