@@ -691,27 +691,53 @@ class GnapSubject {
     return answer;
   }
 
-  private usernameFromAssertion(assertion: any,
-                                ctx: any): { ok: boolean; username?: string;
-                                             mayAct?: any;
-                                             audience?: boolean } {
+  /**
+   * VERIFIES AN INBOUND ASSERTION AND READS WHO IT NAMES — THE ONE READER
+   * (2026-12-01). `usernameFromAssertion()` below and the cell routing hint
+   * (`gnap_cells.ts`'s `hintOfAssertion()`) both read an assertion through
+   * this method and nothing else, so neither can read a name the signature
+   * did not cover. The hint used to read an ID Token's payload and a SAML
+   * NameID without verifying either: the shape #2329 removed from the
+   * subject reader, left behind in the routing. Every cell of a realm holds
+   * the realm's signing keys (`sts_keys` is the global tier,
+   * `persistence/tiers.js`), so any cell can run it.
+   *
+   * It does NOT ask whether the presenting client is the audience: that is
+   * the caller's question (`presenterIsAudience()`), and the grant's own
+   * resolution asks it wherever the grant is served. The audiences are
+   * returned for it.
+   *
+   * @param assertion - `{ format, value }`, one of the `user` member's
+   *   assertions (RFC 9635 section 2.4)
+   * @param ctx - `{ oauthIssuer }` when the ID Token's issuer is to be held
+   *   to it; anything else is ignored
+   * @returns `{ ok: true, format, name, sub, audiences, mayAct }` — `name`
+   *   an ID Token's `preferred_username` or a SAML NameID (null when
+   *   absent), `sub` an ID Token's subject — or `{ ok: false }`
+   */
+  verifiedAssertion(assertion: any,
+                    ctx?: any): { ok: boolean; format?: string;
+                                  name?: string | null;
+                                  sub?: string | null;
+                                  audiences?: string[]; mayAct?: any } {
     const { log } = this;
-    const { helpers, STS, stsCrypto, config } = this.deps;
-    log.debug("Entering GnapSubject.usernameFromAssertion(). format=" +
-              assertion.format);
-    if (assertion.format === 'id_token') {
+    const { helpers } = this.deps;
+    const context = ctx || {};
+    const format = assertion && assertion.format;
+    log.debug("Entering GnapSubject.verifiedAssertion(). format=" + format);
+    if (format === 'id_token') {
       let claims;
       try {
         // Signature only: section 2.4 lets an AS "accept a recently expired
         // assertion in order to help bootstrap a new session", and this AS
         // does, within `gnap.assertionMaxAgeS` of its expiry.
-        claims = helpers.verifyOwnCompactJws(assertion.value,
+        claims = helpers.verifyOwnCompactJws(String(assertion.value || ''),
                                              { algorithms: ['RS256'] }).claims;
       } catch (e) {
-        log.debug("Caught in GnapSubject.usernameFromAssertion(): " +
+        log.debug("Caught in GnapSubject.verifiedAssertion(): " +
                   ((e && e.message) || e));
-        log.debug("Leaving GnapSubject.usernameFromAssertion(). ID Token " +
-                  "does not verify: " + e.message);
+        log.debug("Leaving GnapSubject.verifiedAssertion(). ID Token " +
+                  "does not verify.");
         return { ok: false };
       }
       const grace = require('../common/mode').expiredAssertionGraceS();
@@ -721,40 +747,35 @@ class GnapSubject {
       // member since #118 (2026-09-22) — it said `typ: 'ID'`, which no
       // specification defines. So a payload with any `typ`, or without the
       // `sub` and `aud` OIDC Core section 2 requires, is not one.
-      if (claims.typ !== undefined || !claims.sub || !claims.aud ||
-          (ctx.oauthIssuer && claims.iss !== ctx.oauthIssuer) ||
+      if (!claims || claims.typ !== undefined || !claims.sub ||
+          !claims.aud ||
+          (context.oauthIssuer && claims.iss !== context.oauthIssuer) ||
           (claims.exp && claims.exp + grace < helpers.nowSec())) {
-        log.debug("Leaving GnapSubject.usernameFromAssertion(). Not a " +
+        log.debug("Leaving GnapSubject.verifiedAssertion(). Not a " +
                   "current ID Token from this issuer.");
         return { ok: false };
       }
-      const audiences = Array.isArray(claims.aud) ? claims.aud
-                                                  : [claims.aud];
-      if (!this.presenterIsAudience(audiences, ctx)) {
-        log.debug("Leaving GnapSubject.usernameFromAssertion(). The ID " +
-                  "Token's audience is another client.");
-        return { ok: false, audience: true };
-      }
-      const name = claims.preferred_username ||
-        helpers.nameForSubject(claims.sub);
-      log.debug("Leaving GnapSubject.usernameFromAssertion(). id_token for " +
-                name);
       // RFC 8693 section 4.4's `may_act`, where this signed token carries
       // one — read only here, after the signature verified (#432). A SAML
       // assertion has no such claim (#186's WS-Trust decision).
       const mayAct = claims.may_act && typeof claims.may_act === 'object' &&
         !Array.isArray(claims.may_act) ? claims.may_act : null;
-      return name ? { ok: true, username: this.normaliseName(name),
-                      mayAct: mayAct } :
-             { ok: false };
+      const audiences = (Array.isArray(claims.aud) ? claims.aud
+                                                   : [claims.aud]).map(String);
+      log.debug("Leaving GnapSubject.verifiedAssertion(). An ID Token.");
+      return { ok: true, format: format,
+               name: claims.preferred_username
+                 ? String(claims.preferred_username) : null,
+               sub: String(claims.sub), audiences: audiences,
+               mayAct: mayAct };
     }
-    if (assertion.format === 'saml2') {
-      const xml = Buffer.from(String(assertion.value), 'base64url')
+    if (format === 'saml2') {
+      const xml = Buffer.from(String(assertion.value || ''), 'base64url')
                         .toString('utf8');
       // Any generation of this realm's XML key (#42).
       const result = helpers.verifyOwnXml(xml, { element: 'Assertion' });
       if (!result.ok) {
-        log.debug("Leaving GnapSubject.usernameFromAssertion(). SAML " +
+        log.debug("Leaving GnapSubject.verifiedAssertion(). SAML " +
                   "assertion does not verify.");
         return { ok: false };
       }
@@ -772,7 +793,7 @@ class GnapSubject {
         root = new xmldom.DOMParser().parseFromString(xml, 'text/xml')
           .documentElement;
       } catch (e) {
-        log.debug("Caught in GnapSubject.usernameFromAssertion(): " +
+        log.debug("Caught in GnapSubject.verifiedAssertion(): " +
                   ((e && e.message) || e));
         root = null;
       }
@@ -803,20 +824,48 @@ class GnapSubject {
           }
         }
       }
-      if (!this.presenterIsAudience(audiences, ctx)) {
-        log.debug("Leaving GnapSubject.usernameFromAssertion(). The SAML " +
-                  "assertion's audience is another client.");
-        return { ok: false, audience: true };
-      }
       const nameId = childOf(childOf(root, 'Subject'), 'NameID');
       const named = nameId ? String(nameId.textContent || '').trim() : '';
-      log.debug("Leaving GnapSubject.usernameFromAssertion(). saml2.");
-      return named ? { ok: true, username: this.normaliseName(named) } :
-             { ok: false };
+      log.debug("Leaving GnapSubject.verifiedAssertion(). A SAML " +
+                "assertion.");
+      return { ok: true, format: format, name: named || null, sub: null,
+               audiences: audiences, mayAct: null };
     }
-    log.debug("Leaving GnapSubject.usernameFromAssertion(). Unsupported " +
+    log.debug("Leaving GnapSubject.verifiedAssertion(). Unsupported " +
               "format.");
     return { ok: false };
+  }
+
+  // Who an inbound assertion names, for the grant it is presented with: the
+  // one reader above, then section 11.13's question of whether the
+  // presenting client is its audience.
+  private usernameFromAssertion(assertion: any,
+                                ctx: any): { ok: boolean; username?: string;
+                                             mayAct?: any;
+                                             audience?: boolean } {
+    const { log } = this;
+    const { helpers } = this.deps;
+    log.debug("Entering GnapSubject.usernameFromAssertion(). format=" +
+              (assertion && assertion.format));
+    const read = this.verifiedAssertion(assertion, ctx);
+    if (!read.ok) {
+      log.debug("Leaving GnapSubject.usernameFromAssertion(). Does not " +
+                "verify.");
+      return { ok: false };
+    }
+    if (!this.presenterIsAudience(read.audiences, ctx)) {
+      log.debug("Leaving GnapSubject.usernameFromAssertion(). The " +
+                "assertion's audience is another client.");
+      return { ok: false, audience: true };
+    }
+    const name = read.format === 'id_token'
+      ? (read.name || helpers.nameForSubject(read.sub))
+      : read.name;
+    log.debug("Leaving GnapSubject.usernameFromAssertion(). " + read.format +
+              " for " + name);
+    return name ? { ok: true, username: this.normaliseName(name),
+                    mayAct: read.mayAct || null } :
+           { ok: false };
   }
 
   // What the composition root passes (#50, R2): the real modules, as the
@@ -900,5 +949,6 @@ export = {
   subIdsFor: slot.forward('subIdsFor'),
   assertionsFor: slot.forward('assertionsFor'),
   resolveUser: slot.forward('resolveUser'),
+  verifiedAssertion: slot.forward('verifiedAssertion'),
   normaliseName: slot.forward('normaliseName')
 };

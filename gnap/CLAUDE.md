@@ -1089,7 +1089,7 @@ back. Reserved names are the JWT list plus `access`, `flags`, `label` and
 | `tests/protocol/sts_gnap_interaction.js` | the same over HTTP: `never` without interaction, the trusted client against `always` and a consent action, a remembered `always` drawing the page again, an `mfa` type's step-up and refusal, and an absent owner approving and denying on `/portal/ciba` while the client polls |
 | `tests/gnap_interact_api.js` | #578 in a child serving the whole stack: the shells and their policy, the bundle, the index, the start mode's 303 and its 400 refusals, the approval page's redirect to the sign-in screen, a cancelled sign-in's finish with a verified hash, the view (facts, `csrf`, `next: page` with no session), the binding (415, 403 three ways, an unknown field, a bad limit control), Allow answering the finish URI with the section 4.2.3 hash and only the ticked right approved, a second answer refused, Deny's done view, the user code case-folded and spent once, the old form POSTs gone, and the compiled renderer drawing the API's view. The pages' renderers are held by `tests/web_surfaces.js`'s round trip |
 | `tests/access_token_status.js` | #432 p2b in process: the access-token list, both JWT formats' claim, the bit after `revokeTokens()` and after the register forgets, the biscuit list, discovery, and `rsCovers()` |
-| `tests/gnap_cells.js` | #98 in process, the cell map, channel and routing index stubbed: stamped handles, each door's placement, a grant moved and forwarded, a pinned browser pulling a grant, single-cell mode unchanged |
+| `tests/gnap_cells.js` | #98 in process, the cell map, channel and routing index stubbed: stamped handles, each door's placement, an assertion routing only once it verifies (unsigned, wrapped, a comment in the NameID), a grant moved and forwarded, a pinned browser pulling a grant, single-cell mode unchanged |
 | `tests/gnap_revocation.js` | #432 in process with the whole stack: the sign-out families, a grant ending with its session, `/admin/sessions`, `revokeGrantsOf()` narrowed and whole (and never a global sign-out for a person holding nothing), a global sign-out, the check at use and the disable, the entry's key replaced and deleted, a compromised device. The partner's signal is `tests/ssf_transmitters.js` K |
 | `tests/gnap_key_rotation.js` | #2212 in a child serving the whole stack: macaroons (for a resource server and for none) and a `dir` jwt-encrypted token through the `signing.rotate` job's own `rotateDue()`, still verifying after one rotation and after two; new tokens under the new secret and the resource server's entry rewritten; the grace counting `gnap.accessTokenLifetimeS`; the oldest secret's tokens refused once `signing.retire` drops it |
 | `tests/gnap_mtls_trust.js` | #107 in process over real handshakes: both trust models, revocation in both, 0277/0278, every binding refusal (0287–0292), rotation, the override and the product default |
@@ -1367,8 +1367,29 @@ its reference is written into grant requests that may reach any cell.
   with a stamped URI), a resource set reference (global).
 * **`POST /gnap`**: an instance held elsewhere, then a token to derive from,
   then a user reference held elsewhere, then the PERSON the `user` member
-  names — read unverified, relayed to their home. Nothing named: served where
-  it arrives. The first rule that names a cell wins.
+  names, relayed to their home. Nothing named: served where it arrives (the
+  person is found at the interaction and the grant moves, below). The first
+  rule that names a cell wins.
+* **An assertion names a person for routing ONLY ONCE IT VERIFIES
+  (2026-12-01).** `hintOfAssertion()` reads it through `gnap_subject.ts`'s
+  `verifiedAssertion()` — the one verify-then-read that
+  `usernameFromAssertion()` uses too, factored out of it rather than copied:
+  the ID Token's JWS, the SAML assertion's signature with the signed
+  `<Assertion>` as the ROOT, and the NameID read through the DOM from that
+  root's own `<Subject>` (#2329's reasons). The hint had read an ID Token's
+  payload and a NameID by regular expression without verifying either, so an
+  assertion nobody signed could pick the cell. **Every cell of a realm can
+  verify**: the realm's signing keys are `sts_keys`, the GLOBAL tier
+  (`persistence/tiers.js`). An assertion that does not verify gives no hint
+  (the next one is tried, then nothing), so the request is served where it
+  arrives and refused there by the grant's own resolution. The hint does not
+  ask whether the presenter is the audience; the owning cell's
+  `resolveUser()` asks it in `createGrant()`, which every placement reaches.
+  A sub_id is still read as written: section 2.4 makes it a hint, and the
+  owning cell compares it with whoever signs in. `gnap_cells.ts` requires
+  `gnap_subject.ts` at load: it reaches nothing that requires `gnap_cells.ts`
+  and registers no route, and `gnap.ts` has loaded it (through
+  `gnap_grants.ts`) first. `tests/gnap_cells.js` 3b.
 * **Tokens hidden by their format.** A `jwt-signed` token's `jti` is read at
   the edge or in the handler; `jwt-encrypted`, macaroon, biscuit and ZCAP
   hide theirs, so a token this cell does not hold is ASKED of the other cells
