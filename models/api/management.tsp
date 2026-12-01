@@ -8129,6 +8129,7 @@ namespace IyaSts.Api.Management {
     `jwk`?: `JwkValue`;
     `withdrawnAt`?: string;
     `withdrawnReason`?: string;
+    `replacedBy`?: string;
     `state`?: string;
     `revokedAt`?: NullOrStringOrNumeric;
     `reason`?: NullableString;

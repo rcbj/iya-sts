@@ -909,7 +909,9 @@ the person's own assertion key pairs per profile — RFC 7523 (JWT, on
 `stsAssertion*`) and RFC 7522 (SAML 2.0, on `stsSamlAssertion*`). **A person may
 hold several of each** (#1290), up to `pki.personSigningKeyMax` (5) unexpired
 ones per profile, revoked ones included (a revoked key pair stays on the entry
-until it expires), and the two bearer grants accept any valid one.
+until it expires; one replaced in the act that issued its successor, a remote
+PEP's `revokePrevious` rotation, does not count), and the two bearer grants
+accept any valid one.
 
 It lists every key pair with its state (valid, expired, revoked, superseded)
 and shows what the application's section shows — the certificate, its issuer,

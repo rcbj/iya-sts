@@ -279,10 +279,15 @@ person's RFC 7523 key (`common/CLAUDE.md` 3ab).
   (`STS-PKI-0281`); a request that does not prove possession is the
   enrollment reader's `STS-ENROLL-0033`.
 * **ROTATION ADDS** (#1290's rule for a person's keys): the old key keeps
-  working until the PEP is moved; `revokePrevious: true` revokes the entry's
-  other valid RFC 7523 keys after the new one is written, or before it when
-  the entry is at `pki.personSigningKeyMax`. A failed revocation is `0302`
-  with the new key registered.
+  working until the PEP is moved; `revokePrevious: true` names the entry's
+  other valid RFC 7523 keys as `replaces` to `certifyRequest()`, which
+  revokes them inside the issuance (certified, revoked, written, under the
+  holder's `pki.holder-issuance` claim) and marks each revoked one
+  `replacedBy` the new `kid`. **A marked key stops counting toward
+  `pki.personSigningKeyMax`** (rcbj on #2373), so rotation runs for ever; a
+  key revoked by hand counts until it expires. A failed revocation is
+  unmarked and still counts: the new key is refused at the cap
+  (`STS-PKI-0223`) and otherwise registered with `0302`.
 * **THE ANSWER** is public material and the environment (`PEP_NAME`,
   `PEP_CLIENT_ID`, `PEP_ASSERTION_KEY` as a reminder, not a path); audited as
   `xacml.pep.credential` without the certificate. On the console: a form on

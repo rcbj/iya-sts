@@ -681,12 +681,17 @@ key. Nothing private is stored anywhere in the service.
   responder answer for it, and revoking it on the person's page refuses the
   grant from then on.
 - **A new key is added; it does not replace.** The entry may hold up to
-  `pki.personSigningKeyMax` unexpired keys — revoked ones count until they
-  expire, so more rotations than that within a key's lifetime need a higher
-  cap or a shorter lifetime — so a running PEP keeps working until
-  you restart it on the new one. `revokePrevious: true` revokes the entry's
-  other keys in the same call — after the new key is registered, or before
-  it when the entry is at the cap.
+  `pki.personSigningKeyMax` unexpired keys, revoked ones included, so a
+  running PEP keeps working until you restart it on the new one.
+  `revokePrevious: true` revokes the entry's other valid keys in the same
+  call, as part of the issuance: after the new key is certified and before
+  it is registered, one issuance to the entry at a time. **A key revoked
+  this way stops counting toward the cap**, so a PEP can be rotated with
+  `revokePrevious` as often as you like. A key you revoke on its own, and
+  then issue a new one, still counts until it expires. If one of the old
+  keys cannot be revoked it keeps counting: the new key is still issued
+  where there is room (`STS-XACML-0302` says which key still works), and
+  refused at the cap (`STS-PKI-0223`).
 
 The answer carries the certificate and its chain, the key's `kid`, the
 `urn`, and the environment to start the PEP with. The act is in the audit log

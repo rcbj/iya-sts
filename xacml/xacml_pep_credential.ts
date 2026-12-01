@@ -60,10 +60,23 @@
 // revoked. Revoking the old one IN THE SAME ACT would cut off a running PEP
 // before it holds the new key, so it is not the default: `revokePrevious:
 // true` revokes every OTHER valid RFC 7523 key of the entry
-// (`cessationOfOperation`, onto its authority's CRL), AFTER the new one is
-// written — or, where the entry is at the cap, BEFORE, since there is no
-// room for the new one otherwise. A revocation that fails leaves the new key
-// working and is reported (STS-XACML-0302).
+// (`cessationOfOperation`, onto its authority's CRL) in the same act as the
+// issuance — after the new key is certified, before it is written, under the
+// entry's issuance lock (`personAssertions.certifyRequest()`'s `replaces`).
+//
+// **A KEY REPLACED THAT WAY STOPS COUNTING TOWARD THE CAP** (rcbj's decision
+// on #2373): its record is marked `replacedBy` with the new key's `kid`, so
+// rotation with `revokePrevious` can run for ever under
+// `pki.personSigningKeyMax`. The keys replaced are named, and only a
+// revocation that SUCCEEDED is marked: one that fails earns no room (where
+// that leaves the entry at the cap the issuance is refused, STS-PKI-0223),
+// and otherwise leaves the new key working and is reported (STS-XACML-0302).
+// A key revoked by hand and a new one issued afterwards is two acts, and the
+// revoked one counts until it expires.
+//
+// Until #2373 the entry at the cap had its other keys revoked BEFORE the new
+// one was certified, so a certification that then failed left the PEP with
+// no key; the room is now made only by an issuance that is happening.
 //
 // ---------------------------------------------------------------------------
 // WHAT THE ANSWER CARRIES: the leaf, its chain and the chain through the
@@ -317,28 +330,12 @@ class PepCredential {
         return one.state === 'valid';
       })
       : [];
-    const revoked: string[] = [];
-    const failed: string[] = [];
-    const revokeOthers = function (): void {
-      log.debug('Entering revokeOthers(). ' + others.length);
-      others.forEach(function (one: Json) {
-        const done = personAssertions.revoke(name, 'jwt', String(one.id),
-          'cessationOfOperation',
-          { initiatingEntity: 'admin', via: 'issue-pep-credential' });
-        if (done && done.ok) {
-          revoked.push(String(one.id));
-        } else {
-          failed.push(String(one.id));
-        }
-      });
-      log.debug('Leaving revokeOthers(). ' + revoked.length + ' revoked.');
-    };
-    // AT THE CAP, THE ROOM IS MADE FIRST — see the header.
-    const roomFirst = revokePrevious &&
-                      personAssertions.atCap(name, 'jwt');
-    if (roomFirst) {
-      revokeOthers();
-    }
+    // THE KEYS THIS ONE REPLACES ARE NAMED, AND REVOKED INSIDE THE ISSUANCE
+    // (`personAssertions.certifyRequest()`'s `replaces`): after the new key
+    // is certified, before it is written, under the entry's issuance lock,
+    // each marked as replaced only where its revocation succeeded — so it
+    // stops counting toward `pki.personSigningKeyMax` and a PEP can rotate
+    // for ever (rcbj's decision on #2373). See the header.
     const label = String(b.label || '').trim() || 'remote PEP';
     const days = Number(b.days);
     const made = await personAssertions.certifyRequest(name,
@@ -346,19 +343,23 @@ class PepCredential {
         serviceAccount: true,
         label: label,
         days: isFinite(days) && days > 0 ? Math.floor(days) : undefined,
+        replaces: others.map(function (one: Json) {
+          return String(one.id);
+        }),
         initiatingEntity: 'admin',
         via: 'issue-pep-credential'
       });
+    const revoked: string[] = (made.replaced || []).map(String);
+    const failed: string[] = (made.notReplaced || []).map(String);
     if (!made.ok) {
       log.debug('Leaving PepCredential.issue(). Not certified.');
+      // A refusal of the holder's issuance lock (STS-PKI-0317, 0318) is
+      // answered here as every refusal of this act is, 400 with its code.
       return errorCodes.mark({ ok: false,
                why: (made.errors || []).join(' ') ||
                     'The key could not be certified.',
                revoked: revoked },
                made.errorCode || errorCodes.codeOf(made) || 'STS-PKI-0278');
-    }
-    if (revokePrevious && !roomFirst) {
-      revokeOthers();
     }
     const issued = made.issued;
     const chainPem: string[] = (issued.chainPem || []).slice();

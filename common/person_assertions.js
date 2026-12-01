@@ -796,21 +796,129 @@ function activeFor(username, purpose) {
 // revoked ones expired. The entry is the person's own record, so this is one
 // read of one entry, whatever the size of the realm. A person who already
 // holds more keeps them: the cap refuses only the next one.
+//
+// **ONE EXCEPTION: A KEY PAIR REPLACED IN THE ACT THAT ISSUED ITS SUCCESSOR**
+// (rcbj's decision on #2373). A rotation that revokes the key it replaces in
+// the same act — the remote PEP's `revokePrevious` — marks that record
+// `replacedBy` with the new key's handle, under the holder's issuance lock,
+// and only a revocation that SUCCEEDED is marked (`write()`'s `replaces`).
+// A marked record stops counting, so rotation can run for ever. Nothing else
+// writes the mark: a key revoked by hand and a new one issued afterwards is
+// two acts, and the revoked one counts until it expires.
+function countsTowardCap(one) {
+  log.debug('Entering countsTowardCap().');
+  const counts = !!one && one.state !== 'expired' && !one.replacedBy;
+  log.debug('Leaving countsTowardCap(). ' + counts);
+  return counts;
+}
+
 /**
- * Lists the key pairs a person's entry still keeps for a profile: valid and
- * revoked, every one not yet expired.
+ * Lists the key pairs a person's entry still keeps for a profile that count
+ * toward the cap: valid and revoked, every one not yet expired, except one
+ * replaced in the act that issued its successor (`replacedBy`).
  *
  * @param username - the person's username
  * @param purpose - `jwt` (the default) or `saml`
- * @returns the unexpired rows of `listFor()`
+ * @returns the rows of `listFor()` the cap counts
  */
 function heldFor(username, purpose) {
   log.debug('Entering heldFor().');
   log.debug('Leaving heldFor().');
-  return listFor(username, purpose).filter(function (one) {
-    return one.state !== 'expired';
+  return listFor(username, purpose).filter(countsTowardCap);
+}
+
+// ---------------------------------------------------------------------------
+// ONE ISSUANCE PER HOLDER AND PROFILE AT A TIME, ACROSS NODES (#2373): the TLS
+// card's lock (`tls_client_certificates.js`), under the same claim scope with
+// a key of its own, so a count taken here and the write that follows it are
+// not raced by another node's door. Taken by `certifyRequest()` (which a
+// rotation's revocations run inside) and by the doors that generate a key
+// pair (the portal's and `/admin/pki`'s). A second issuance meanwhile is
+// refused STS-PKI-0317 (429); a store that cannot be asked is STS-PKI-0318
+// (503).
+// ---------------------------------------------------------------------------
+const HOLDER_LOCK_SCOPE = 'pki.holder-issuance';
+const HOLDER_LOCK_TTL_MS = 120 * 1000;
+
+/**
+ * Takes the holder's issuance lock for one profile of signing key pairs:
+ * the count a door makes and the write that follows it run one at a time
+ * for that holder, on every node. Release it with `releaseHolderLock()`.
+ *
+ * @param username - the person's username
+ * @param purpose - `jwt` or `saml`
+ * @returns a promise of `{ ok: true, handle }`, or `{ ok: false, refusal }`
+ *   whose refusal carries `status` (429 busy, 503 no store), `errorCode`
+ *   (STS-PKI-0317, STS-PKI-0318) and `errors`
+ */
+async function holderLock(username, purpose) {
+  log.debug('Entering holderLock(). username=' + username);
+  const claims = require('../cluster/cluster_claims');
+  let scope = '';
+  try {
+    scope = currentRealm();
+  } catch (e) {
+    log.debug("Caught in holderLock(): " + ((e && e.message) || e));
+    scope = '';
+  }
+  const taken = await claims.claim({
+    scope: HOLDER_LOCK_SCOPE, realm: String(scope || ''),
+    value: 'signing-key|' + String(purpose) + '|person|' + String(username),
+    ttlMs: HOLDER_LOCK_TTL_MS });
+  if (!taken || !taken.ok) {
+    const busy = taken && taken.reason === 'used';
+    if (!busy) {
+      log.error(errorCodes.tag('STS-PKI-0318') + 'person_assertions: the ' +
+                'issuance lock for ' + username + ' could not be taken: ' +
+                String((taken && taken.why) || 'no answer'));
+    }
+    log.debug('Leaving holderLock(). ' + (busy ? 'Busy.' : 'No store.'));
+    return { ok: false, refusal: { ok: false, status: busy ? 429 : 503,
+      errorCode: busy ? 'STS-PKI-0317' : 'STS-PKI-0318',
+      errors: [busy
+        ? 'A signing key pair is being issued to "' + username + '" ' +
+          'already. Try again when it is done.'
+        : 'The signing key pairs "' + username + '" holds could not be ' +
+          'counted, so none was issued. Try again shortly.'] } };
+  }
+  try {
+    const persistence = require('../persistence/persistence');
+    if (persistence.clusterStore && persistence.clusterStore()) {
+      await persistence.syncNow();
+    }
+  } catch (e) {
+    log.debug("Caught in holderLock(): " + ((e && e.message) || e));
+    // A catch-up that failed reads the entry as replicated so far; the lock
+    // still keeps this process's own issuances one at a time.
+  }
+  log.debug('Leaving holderLock().');
+  return { ok: true, handle: taken.handle };
+}
+
+/**
+ * Releases a lock `holderLock()` took, when the request's writes commit.
+ *
+ * @param lock - what `holderLock()` answered
+ * @returns a promise that settles once the release is asked
+ */
+function releaseHolderLock(lock) {
+  log.debug('Entering releaseHolderLock().');
+  if (!lock || !lock.handle) {
+    log.debug('Leaving releaseHolderLock(). Nothing held.');
+    return Promise.resolve();
+  }
+  const claims = require('../cluster/cluster_claims');
+  log.debug('Leaving releaseHolderLock().');
+  return claims.releaseAtCommit([lock.handle]).then(function () {
+    log.debug("Entering the signing-key lock's release.");
+    log.debug("Leaving the signing-key lock's release.");
+  }, function (e) {
+    log.debug("Caught releasing a signing-key lock: " +
+              ((e && e.message) || e));
+    // It lapses at its lifetime.
   });
 }
+
 
 /**
  * Tells whether a person is at the cap for a profile: as many unexpired key
@@ -1076,8 +1184,11 @@ function authorityOf(scope, record) {
  * @param record - the key pair from `pki.js`: private key, certificate, chain,
  * JWK, `kid`, thumbprint, serial, `notAfter`, `source`
  * @param opts - `purpose` (`jwt` by default), `issuer` to declare, `label`,
- * and `initiatingEntity` and `via` for the event
- * @returns `{ ok, written, key, errors }`, with `errorCode` on a refusal
+ * `replaces` (handles of valid key pairs this one replaces in the same act,
+ * each revoked first and marked `replacedBy`), and `initiatingEntity` and
+ * `via` for the event
+ * @returns `{ ok, written, key, errors, replaced, notReplaced }`, with
+ * `errorCode` on a refusal
  */
 function write(username, record, opts) {
   log.debug('Entering write(). username=' + username);
@@ -1106,7 +1217,7 @@ function write(username, record, opts) {
     return { ok: false, errorCode: 'STS-PKI-0225', errors: [labelSaid] };
   }
   const names = KEY_PAIR_ATTRIBUTES[purpose];
-  const raw = directory.read(name);
+  let raw = directory.read(name);
   if (!raw) {
     log.debug('Leaving write(). Nobody by that name.');
     return { ok: false, errorCode: 'STS-OAUTH-0087', written: [],
@@ -1125,20 +1236,84 @@ function write(username, record, opts) {
   const id = String(purpose === 'saml' ? record.certificateThumbprint
                                        : record.kid);
   const nowMs = Date.now();
-  const held = keysOf(name, raw, purpose, false, scope);
+  let held = keysOf(name, raw, purpose, false, scope);
+  const capRefusal = function (count) {
+    return { ok: false, errorCode: 'STS-PKI-0223', written: [],
+             replaced: replaced, notReplaced: notReplaced,
+             errors: ['"' + name + '" already holds ' + count + ' ' +
+                      names.rfc + ' signing key pair(s) that have not ' +
+                      'expired, revoked ones included, which is ' +
+                      'pki.personSigningKeyMax. A revoked key pair stops ' +
+                      'counting when it expires; one replaced in the act ' +
+                      'that issued its successor does not count.'] };
+  };
+  // THE KEY PAIRS THIS ONE REPLACES IN THE SAME ACT (rcbj's decision on
+  // #2373; `countsTowardCap()`, above). Named by the caller, one handle each,
+  // and only a VALID key pair of this person's is replaced: one already
+  // revoked was revoked by another act and keeps counting. Each is revoked
+  // here, after the new key pair is in hand and before it is written, and
+  // marked `replacedBy` only when its revocation succeeded — so a revocation
+  // that failed earns no room, and the cap below counts it.
+  const replaceIds = (Array.isArray(options.replaces) ? options.replaces : [])
+    .map(String).filter(function (one) {
+      return !!one && one !== id;
+    });
+  const replaced = [];
+  const notReplaced = [];
+  if (replaceIds.length) {
+    const replaceable = held.filter(function (one) {
+      return replaceIds.indexOf(one.id) >= 0 && one.state === 'valid';
+    });
+    replaceIds.forEach(function (one) {
+      if (!replaceable.some(function (row) {
+        return row.id === one;
+      })) {
+        notReplaced.push(one);
+      }
+    });
+    // ASKED FIRST, so nothing is revoked for a key pair the cap refuses
+    // whatever the revocations do.
+    const counted = held.filter(function (one) {
+      return one.id !== id && countsTowardCap(one);
+    }).length;
+    if (counted - replaceable.length >= maxPerPerson()) {
+      log.debug('Leaving write(). The cap is reached, replacements aside.');
+      return capRefusal(counted - replaceable.length);
+    }
+    replaceable.forEach(function (one) {
+      const done = revoke(name, purpose, one.id, 'cessationOfOperation', {
+        initiatingEntity: options.initiatingEntity || 'admin',
+        via: options.via || '', replacedBy: id });
+      if (done && done.ok && !done.already) {
+        replaced.push(one.id);
+      } else {
+        notReplaced.push(one.id);
+      }
+    });
+    raw = directory.read(name) || raw;
+    held = keysOf(name, raw, purpose, false, scope);
+    // A revocation whose record could not be marked earns no room either:
+    // what the entry says is what counts.
+    for (let i = replaced.length - 1; i >= 0; i--) {
+      const row = held.filter(function (one) {
+        return one.id === replaced[i];
+      })[0];
+      if (!row || row.replacedBy !== id) {
+        notReplaced.push(replaced[i]);
+        replaced.splice(i, 1);
+      }
+    }
+  }
   // What stays: everything not expired, and not the record this one replaces.
   const kept = held.filter(function (one) {
     return one.id !== id && one.state !== 'expired';
   });
-  // Every unexpired record counts, revoked ones too (heldFor(), above).
-  if (kept.length >= maxPerPerson()) {
+  // Every unexpired record counts, revoked ones too (heldFor(), above),
+  // except one replaced in this act or an earlier rotation.
+  const counting = kept.filter(countsTowardCap).length;
+  if (counting >= maxPerPerson()) {
     log.debug('Leaving write(). The cap is reached.');
-    return { ok: false, errorCode: 'STS-PKI-0223', written: [],
-             errors: ['"' + name + '" already holds ' + kept.length + ' ' +
-                      names.rfc + ' signing key pair(s) that have not ' +
-                      'expired, revoked ones included, which is ' +
-                      'pki.personSigningKeyMax. A revoked key pair stops ' +
-                      'counting when it expires.'] };
+    return capRefusal(counting);
   }
   const keptIds = kept.map(function (one) {
     return one.id;
@@ -1240,7 +1415,9 @@ function write(username, record, opts) {
   log.info('person_assertions: "' + name + '" now holds another ' +
            names.rfc + ' signing key pair (' + source + '), ' +
            names.handleLabel + '=' + id + ', valid until ' +
-           stored.notAfter + ' — ' + (kept.length + 1) + ' held in all. It ' +
+           stored.notAfter + ' — ' + (counting + 1) + ' counted toward ' +
+           'the cap' + (replaced.length ? ', ' + replaced.length +
+           ' replaced in this act' : '') + '. It ' +
            'signs ' +
            'assertions ABOUT THAT PERSON and about nobody else.');
   // The certificate is what a receiver can name: its issuer and serial.
@@ -1254,6 +1431,7 @@ function write(username, record, opts) {
     reasonUser: 'A key that signs assertions about you was issued.' });
   log.debug('Leaving write(). ' + written.length + ' attribute(s).');
   return { ok: true, written: written, errors: [],
+           replaced: replaced, notReplaced: notReplaced,
            key: Object.assign({}, stored, { state: 'valid',
                                             privateKeyHeld:
                                               !!record.privateKeyPem }) };
@@ -1306,10 +1484,14 @@ function entryExists(username) {
  * @param username - the person's username
  * @param csr - the request, PEM or base64 DER
  * @param opts - `serviceAccount` (the entry's flag), `label`, `days`,
- *   `skipCap` (the caller makes room itself), and `initiatingEntity` and
- *   `via` for the event
- * @returns a promise of `{ ok: true, key, issued }` — the key pair as
- *   written and `pki.js`'s record — or `{ ok: false, errorCode, errors }`
+ *   `skipCap` (the caller makes room itself), `replaces` (the handles of
+ *   the person's valid key pairs this one replaces: revoked in the same act,
+ *   under the holder's issuance lock, and no longer counted toward the cap),
+ *   and `initiatingEntity` and `via` for the event
+ * @returns a promise of `{ ok: true, key, issued, replaced, notReplaced }` —
+ *   the key pair as written, `pki.js`'s record and which replacements were
+ *   revoked — or `{ ok: false, errorCode, errors }` (STS-PKI-0317 and 0318
+ *   with a `status` when the holder's lock could not be taken)
  */
 async function certifyRequest(username, csr, opts) {
   log.debug('Entering certifyRequest(). username=' + username);
@@ -1333,13 +1515,41 @@ async function certifyRequest(username, csr, opts) {
     log.debug('Leaving certifyRequest(). Label refused.');
     return { ok: false, errorCode: 'STS-PKI-0225', errors: [labelSaid] };
   }
-  if (!options.skipCap && atCap(name, 'jwt')) {
-    log.debug('Leaving certifyRequest(). At the cap.');
+  const replaces = (Array.isArray(options.replaces) ? options.replaces : [])
+    .map(String);
+  const lock = await holderLock(name, 'jwt');
+  if (!lock.ok) {
+    log.debug('Leaving certifyRequest(). The lock was not taken.');
+    return lock.refusal;
+  }
+  try {
+    const out = await certifyHeld(name, csr, options, label, replaces);
+    log.debug('Leaving certifyRequest().');
+    return out;
+  } finally {
+    await releaseHolderLock(lock);
+  }
+}
+
+// `certifyRequest()`'s body, under the holder's issuance lock: the count, the
+// certification and the write (with a rotation's revocations inside it) are
+// one act no other door of this holder's runs beside.
+async function certifyHeld(name, csr, options, label, replaces) {
+  log.debug('Entering certifyHeld(). username=' + name);
+  // The replaced key pairs that are valid now would make room; the write
+  // decides for certain, once each is revoked.
+  const counted = heldFor(name, 'jwt').filter(function (one) {
+    return !(replaces.indexOf(one.id) >= 0 && one.state === 'valid');
+  }).length;
+  if (!options.skipCap && counted >= maxPerPerson()) {
+    log.debug('Leaving certifyHeld(). At the cap.');
     return { ok: false, errorCode: 'STS-PKI-0223',
-             errors: ['"' + name + '" already holds ' + maxPerPerson() +
-                      ' valid RFC 7523 key pairs, which is ' +
-                      'pki.personSigningKeyMax. Revoke one that is no ' +
-                      'longer used and ask again.'] };
+             errors: ['"' + name + '" already holds ' + counted +
+                      ' unexpired RFC 7523 key pairs, revoked ones ' +
+                      'included, which is pki.personSigningKeyMax. A ' +
+                      'revoked key pair stops counting when it expires; ' +
+                      'a rotation that revokes the key it replaces in the ' +
+                      'same act (revokePrevious) makes room.'] };
   }
   const certified = await require('./pki').certifySigningRequest(undefined, {
     identifier: name,
@@ -1348,21 +1558,22 @@ async function certifyRequest(username, csr, opts) {
     days: options.days
   });
   if (!certified.ok) {
-    log.debug('Leaving certifyRequest(). Not certified.');
+    log.debug('Leaving certifyHeld(). Not certified.');
     return { ok: false,
              errorCode: errorCodes.codeOf(certified) || 'STS-PKI-0278',
              errors: (certified.errors || []).slice() };
   }
   const written = write(name, certified.issued, {
-    purpose: 'jwt', label: label,
+    purpose: 'jwt', label: label, replaces: replaces,
     initiatingEntity: options.initiatingEntity || 'admin',
     via: options.via || '' });
   if (!written.ok) {
-    log.debug('Leaving certifyRequest(). The write failed.');
+    log.debug('Leaving certifyHeld(). The write failed.');
     return written;
   }
-  log.debug('Leaving certifyRequest(). kid=' + certified.issued.kid);
-  return { ok: true, key: written.key, issued: certified.issued };
+  log.debug('Leaving certifyHeld(). kid=' + certified.issued.kid);
+  return { ok: true, key: written.key, issued: certified.issued,
+           replaced: written.replaced, notReplaced: written.notReplaced };
 }
 
 // A row back to what is stored: the state, the revocation the authority's
@@ -1450,7 +1661,9 @@ function generalizedTime(when) {
  * @param reasonId - one of `REVOCATION_REASONS`; `cessationOfOperation`
  *   otherwise
  * @param opts - `initiatingEntity` (`user` or `admin`) and `via`, for the
- *   events and the revocation entry's note
+ *   events and the revocation entry's note; `replacedBy`, the handle of the
+ *   key pair that replaces this one in the same act (`write()`'s `replaces`
+ *   only), marked on a key pair that was valid
  * @returns `{ ok: true, key, reason, already, onList, why }`, or
  *   `{ ok: false, errorCode, errors }` when the person holds no such key pair
  */
@@ -1526,8 +1739,15 @@ function revoke(username, purpose, handle, reasonId, opts) {
     if (one.id !== mine.id) {
       return JSON.stringify(storedOf(one));
     }
-    return JSON.stringify(storedOf(Object.assign({}, one, {
-      withdrawnAt: revokedAt, withdrawnReason: mine.reason || reason })));
+    const marked = { withdrawnAt: revokedAt,
+                     withdrawnReason: mine.reason || reason };
+    // A ROTATION'S REPLACEMENT (`write()`'s `replaces`): the handle of the
+    // key pair issued in the same act, which takes this one out of the cap's
+    // count. Never on one already revoked by another act.
+    if (options.replacedBy && mine.state === 'valid') {
+      marked.replacedBy = String(options.replacedBy);
+    }
+    return JSON.stringify(storedOf(Object.assign({}, one, marked)));
   });
   const privates = valuesOf(raw[names.privateKey]).filter(function (text) {
     const plainId = privateIdOf(text);
@@ -1698,6 +1918,8 @@ module.exports = {
   issuerFor: issuerFor,
   subjectIsSelf: subjectIsSelf,
   write: write,
+  holderLock: holderLock,
+  releaseHolderLock: releaseHolderLock,
   certifyRequest: certifyRequest,
   entryExists: entryExists,
   revoke: revoke,

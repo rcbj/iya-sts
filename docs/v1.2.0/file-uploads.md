@@ -45,7 +45,10 @@ and counted across every node:
 **A revoked certificate or key pair is kept until it expires, so it counts
 until then** (since 1.2.0, #2373): revoking one no longer makes room for
 another. Somebody who already held more than the cap keeps what they hold and
-is refused only the next one.
+is refused only the next one. The one exception is a rotation that revokes
+the key pair it replaces in the same act — a remote PEP's signing key issued
+with `revokePrevious` ([Remote PEP](remote-pep.md)): the replaced key pair
+stops counting at once, so such a rotation can run indefinitely.
 
 The other things a person keeps on the portal were already capped per person
 by everything they hold: enrolled certificates

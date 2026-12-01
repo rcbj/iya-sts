@@ -5397,7 +5397,10 @@ const CODES = [
   { code: 'STS-PKI-0223',
     summary: 'A person already holds pki.personSigningKeyMax unexpired RFC ' +
       '7523 (or RFC 7522) signing key pairs, revoked ones included ' +
-      '(#2373), so another was not issued or uploaded (#1290).',
+      '(#2373), so another was not issued or uploaded (#1290). A key pair ' +
+      'replaced in the act that issued its successor (a remote PEP\'s ' +
+      'revokePrevious) does not count; one revoked by itself does until it ' +
+      'expires.',
     spec: 'the caller\'s refusal: /account-api/signing-key HTTP 400, a ' +
       'console refusal banner, /admin-api HTTP 400 with {ok:false, errors}' },
   { code: 'STS-PKI-0224',
@@ -5959,18 +5962,18 @@ const CODES = [
     spec: 'the caller\'s refusal: /admin-api HTTP 400 with {ok:false, ' +
       'errors}' },
   { code: 'STS-PKI-0317',
-    summary: 'A TLS client or message-signing certificate was refused ' +
-      'because another is being issued to the same holder at this moment, ' +
-      'on this node or another (#2373): one issuance per holder at a time, ' +
-      'so the cap is counted once per certificate. Try again when it is ' +
-      'done.',
+    summary: 'A TLS client or message-signing certificate, or an RFC 7523 ' +
+      'or RFC 7522 signing key pair, was refused because another is being ' +
+      'issued to the same holder at this moment, on this node or another ' +
+      '(#2373): one issuance per holder at a time, so the cap is counted ' +
+      'once per certificate. Try again when it is done.',
     spec: 'HTTP 429 on /account-api; the refusal on a console or ' +
       '/admin-api reply' },
   { code: 'STS-PKI-0318',
-    summary: 'A TLS client or message-signing certificate was refused ' +
-      'because the store every node shares could not be asked for the ' +
-      'holder\'s issuance lock (#2373); a cap this service cannot count is ' +
-      'not one it may pass.',
+    summary: 'A TLS client or message-signing certificate, or an RFC 7523 ' +
+      'or RFC 7522 signing key pair, was refused because the store every ' +
+      'node shares could not be asked for the holder\'s issuance lock ' +
+      '(#2373); a cap this service cannot count is not one it may pass.',
     spec: 'HTTP 503 on /account-api; the refusal on a console or ' +
       '/admin-api reply' },
   { code: 'STS-ENROLL-0001',
@@ -26180,7 +26183,8 @@ const CODES = [
     summary: 'issue-pep-credential certified and registered the new key, ' +
       'and revokePrevious could not revoke one of the entry\'s other RFC ' +
       '7523 keys; the new key works, and the old one still does too ' +
-      '(#1827, phase 3).',
+      '(#1827, phase 3), and still counts toward pki.personSigningKeyMax ' +
+      '(#2373).',
     spec: 'Console refusal banner; /admin-api HTTP 400 with {ok:false, ' +
       'errors}' },
   { code: 'STS-XACML-0303',

@@ -35,9 +35,12 @@ and is counted across every node:
   all and is refused only the next one. TLS client and message-signing
   certificates are counted from a per-holder index, filled from the register
   once per realm, and one is issued to a holder at a time across every node:
-  a second at the same moment is refused with HTTP 429 (`STS-PKI-0317`). An
-  operator who rotates a remote PEP's signing key often may need a higher
-  `pki.personSigningKeyMax` or a shorter key lifetime.
+  a second at the same moment is refused with HTTP 429 (`STS-PKI-0317`).
+  Signing key pairs are issued one at a time per person too. **A key pair
+  replaced in the act that issued its successor does not count**: a remote
+  PEP's key rotated with `revokePrevious` stops counting as soon as it is
+  revoked, so rotation is never refused at the cap. A key pair revoked on
+  its own still counts until it expires.
 * **ACME External Account Binding keys**: an entry keeps at most 50, bound
   ones included (`STS-ENROLL-0098`, HTTP 429); only unused ones were counted.
 
