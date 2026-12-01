@@ -17,7 +17,7 @@ container with `ulimits: core: 0` (`STS-KEYS-0251` when neither took effect;
 on AWS Fargate the task sets no such limit and the service's own setting
 holds). The key-encryption key, every data key and a realm's signing keys
 while they are decrypted for use are held as node `KeyObject`s rather than as
-text (the certificate authority's own keys are not yet), and a realm's
+text (the certificate authority's own keys too since #2361), and a realm's
 decrypted key set is no longer kept between uses. A data key unused for `keys.dataKeyIdleS` (300
 seconds; 0 keeps them) is dropped and unwrapped again at its next use, by the
 per-process `keys.memory-residency` job (`STS-KEYS-0248` if one will not

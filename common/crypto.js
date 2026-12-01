@@ -18434,7 +18434,8 @@ const PKCS8_SIGNING_ALGORITHMS = ['ECDSA', 'Ed25519', 'RSA-PSS',
  * Imports a PKCS#8 private key as a non-extractable Web Crypto signing key,
  * for pkijs to sign a CRL or an OCSP response with.
  *
- * @param pkcs8 - the DER (an ArrayBuffer or a Buffer)
+ * @param pkcs8 - the DER (an ArrayBuffer or a Buffer), or the private key
+ *   as a KeyObject
  * @param algorithm - the Web Crypto import parameters; `name` is one of
  *   PKCS8_SIGNING_ALGORITHMS
  * @returns {Promise<any>} a promise of the CryptoKey
@@ -18451,6 +18452,13 @@ function importPkcs8SigningKey(pkcs8, algorithm) {
     throw new Error('crypto: a PKCS#8 signing key is imported for ' +
                     PKCS8_SIGNING_ALGORITHMS.join(', ') + ', not "' +
                     (algorithm && algorithm.name) + '"');
+  }
+  // A KeyObject (#2361's review: a CA tier's key as `keystore.js` holds it)
+  // is handed to Web Crypto as it is, so no PEM and no DER is made of it.
+  if (pkcs8 instanceof nodeCrypto.KeyObject) {
+    log.debug("Leaving importPkcs8SigningKey(). From a KeyObject.");
+    return Promise.resolve(/** @type {any} */ (pkcs8).toCryptoKey(
+      algorithm, false, ['sign']));
   }
   log.debug("Leaving importPkcs8SigningKey().");
   return /** @type {any} */ (nodeCrypto.webcrypto).subtle.importKey(
