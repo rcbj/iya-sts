@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6242** of them, in **59** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6243** of them, in **59** subsystems.
 
 ## Where a code appears
 
@@ -64,7 +64,7 @@ is an ordinary outcome.
 * [EST (RFC 7030) (`STS-EST`)](#sts-est) — 30
 * [SCEP (RFC 8894) (`STS-SCEP`)](#sts-scep) — 48
 * [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 465
-* [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 774
+* [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 775
 * [SAML 2.0 and SAML 1.1 (`STS-SAML`)](#sts-saml) — 121
 * [WS-Trust (`STS-WSTRUST`)](#sts-wstrust) — 87
 * [WS-Federation (`STS-WSFED`)](#sts-wsfed) — 32
@@ -2708,6 +2708,7 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-1024` | A realm's register of revoked token ids is over oauth2.maxRevokedJtis with no expired revocation to drop (#2321). Nothing is forgotten: the register grows past the cap, and each revocation goes when its token expires. Raise the setting. | none — logged, at most once a minute per process |
 | `STS-OAUTH-1025` | The subjects left after the first slice of a large authorization change could not be written down for the oauth2.authorization-revocation job (#2321): their tokens are not revoked and are accepted until they expire. The change stands; the audit row of the change carries this code. | none (recorded only) |
 | `STS-OAUTH-1026` | A chunk of subjects a pending authorization change names was missing from oauth2.authorizationRevocationChunks when the oauth2.authorization-revocation job reached it (#2321): those subjects keep their tokens until they expire. The job goes on with the next chunk, and the change's audit row carries this code. | none (recorded only) |
+| `STS-OAUTH-1027` | A refresh was refused because every scope its grant carried is a delegated permission the client no longer holds (#2372 follow-up): narrowed, nothing would be left, and an empty scope would read as everything asked for. | invalid_scope (RFC 6749 section 5.2), HTTP 400 |
 
 ## STS-SAML
 

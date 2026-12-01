@@ -5827,6 +5827,20 @@ class OAuth2Server {
           }).join(' ');
         };
         opts.scope = keep(opts.scope);
+        // NARROWED TO NOTHING IS A REFUSAL (#88 decision 2, as the role
+        // narrowing below): an empty scope would leave `scope` out of the
+        // response, which RFC 6749 section 5.1 reads as "what you asked
+        // for", so the client would never learn it got nothing.
+        if (!opts.scope) {
+          log.debug("Leaving OAuth2Server.tokenSet(). Every scope of the " +
+                    "refresh was a withdrawn delegated permission.");
+          throw new AccessTokenRefused(log, errorCodes.mark(
+            { error: 'invalid_scope',
+              description: 'The client is no longer granted the delegated ' +
+                           'permission(s) ' + withdrawn.join(', ') + ', ' +
+                           'which were all this grant carried.' },
+            'STS-OAUTH-1027'));
+        }
         if (Object.prototype.hasOwnProperty.call(opts, 'grantScope')) {
           opts.grantScope = keep(opts.grantScope);
         }
