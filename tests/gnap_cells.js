@@ -17,7 +17,8 @@
 //      relayed there — with the body's bytes as they arrived, which is what
 //      a GNAP proof covers.
 //   3. A grant request is placed by its instance, then by a user reference
-//      another cell holds, then by the person it names (their home).
+//      another cell holds, then by the person it names (their home) — an
+//      assertion's person only once the assertion verifies (3b).
 //   4. A token this cell does not hold: a jwt-signed token by its `jti`, any
 //      other format by asking the other cells, by digest.
 //   5. A grant moves once: surrendered with its rows, forgotten, forwarded;
@@ -124,6 +125,264 @@ function stampedB(value) {
   return value + require('../common/cell_locator').tagOf('b');
 }
 
+const NS_SAML = 'urn:oasis:names:tc:SAML:2.0:assertion';
+
+// An unsigned SAML 2.0 assertion naming `name`, written as given.
+function assertionXml(id, name) {
+  log.debug("Entering assertionXml().");
+  const now = Date.now();
+  const iso = function (ms) {
+    log.debug("Entering iso().");
+    log.debug("Leaving iso().");
+    return new Date(now + ms).toISOString().replace(/\.\d+Z$/, 'Z');
+  };
+  log.debug("Leaving assertionXml().");
+  return '<saml:Assertion xmlns:saml="' + NS_SAML + '" ID="' + id + '" ' +
+    'Version="2.0" IssueInstant="' + iso(0) + '"><saml:Issuer>' +
+    'https://idp.test</saml:Issuer><saml:Subject><saml:NameID>' + name +
+    '</saml:NameID></saml:Subject><saml:Conditions NotBefore="' +
+    iso(-60000) + '" NotOnOrAfter="' + iso(120000) + '">' +
+    '<saml:AudienceRestriction><saml:Audience>https://rp.test' +
+    '</saml:Audience></saml:AudienceRestriction></saml:Conditions>' +
+    '</saml:Assertion>';
+}
+
+// 3b: the cell routing hint of a `user` member's assertions. What is held
+// is that the hint is the SIGNED name or nothing: an unsigned assertion, a
+// signed one wrapped beside an injected NameID, and a comment inside the
+// NameID each name nobody but the signer's person; only the first assertion
+// is tried; and a request verifies each assertion once, the hint and the
+// grant's resolution together.
+async function assertionHints(t, gnapCells, routing) {
+  log.debug("Entering assertionHints().");
+  const helpers = require('../common/helpers');
+  const gnapSubject = require('../gnap/gnap_subject');
+  const errorCodes = require('../common/error_codes');
+  const STS = helpers.STS;
+  const hintOf = function (assertion) {
+    log.debug("Entering hintOf().");
+    log.debug("Leaving hintOf().");
+    return JSON.stringify(gnapCells.subjectHint({ assertions: [assertion] }));
+  };
+  const saml = function (xml) {
+    log.debug("Entering saml().");
+    log.debug("Leaving saml().");
+    return { format: 'saml2',
+             value: Buffer.from(xml, 'utf8').toString('base64url') };
+  };
+  const sign = function (xml) {
+    log.debug("Entering sign().");
+    log.debug("Leaving sign().");
+    return stsCrypto.signXml(xml, {
+      privateKeyPem: STS.xml.privateKeyPem, certPem: STS.xml.certPem,
+      what: 'a test assertion' }).replace(/^<\?xml[^>]*\?>/, '');
+  };
+  const idToken = function (claims) {
+    log.debug("Entering idToken().");
+    log.debug("Leaving idToken().");
+    return { format: 'id_token', value: helpers.signJwt(Object.assign({
+      iss: 'https://sts.example', sub: 'urn:sts:user:alice', aud: 'c',
+      iat: helpers.nowSec(), exp: helpers.nowSec() + 60 }, claims), {}) };
+  };
+  const unsignedIdToken = function (claims) {
+    log.debug("Entering unsignedIdToken().");
+    log.debug("Leaving unsignedIdToken().");
+    return { format: 'id_token', value: 'e30.' +
+      Buffer.from(JSON.stringify(claims)).toString('base64url') + '.sig' };
+  };
+  const ALICE = JSON.stringify({ kind: 'name', value: 'alice' });
+
+  // Unsigned: neither format hints.
+  t.equal(hintOf(unsignedIdToken({ preferred_username: 'mallory',
+    sub: 'urn:sts:user:mallory', aud: 'c' })), 'null',
+    '3b. an unsigned ID Token gives no hint');
+  const forged = idToken({ preferred_username: 'alice' });
+  const parts = forged.value.split('.');
+  t.equal(hintOf({ format: 'id_token', value: parts[0] + '.' +
+    Buffer.from(JSON.stringify({ preferred_username: 'mallory',
+      sub: 'urn:sts:user:mallory', aud: 'c' })).toString('base64url') +
+    '.' + parts[2] }), 'null',
+    '3b. an ID Token whose payload was changed after signing gives no hint');
+  t.equal(hintOf(saml(assertionXml('_u', 'mallory'))), 'null',
+          '3b. an unsigned SAML assertion gives no hint');
+
+  // Signed, but not an ID Token this realm would accept: no hint.
+  t.equal(hintOf(idToken({ preferred_username: 'alice', typ: 'Bearer' })),
+          'null', '3b. a signed access token (typ set) gives no hint');
+  t.equal(hintOf(idToken({ preferred_username: 'alice',
+    iat: helpers.nowSec() - 3 * 86400, exp: helpers.nowSec() - 2 * 86400 })),
+    'null', '3b. an ID Token expired past any grace gives no hint');
+  const oddName = idToken({ preferred_username: { name: 'alice' } });
+  t.equal(hintOf(oddName), 'null',
+          '3b. a preferred_username that is not a string gives no hint');
+  t.check(!gnapSubject.resolveUser({ assertions: [oddName] }, {}).ok,
+          '3b. and the grant\'s resolution refuses it rather than reading ' +
+          '"[object Object]"');
+
+  // Signed: each hints its person.
+  t.equal(hintOf(forged), ALICE,
+          '3b. a signed ID Token hints its preferred_username');
+  t.equal(hintOf(idToken({
+    sub: 'urn:uuid:11111111-2222-3333-4444-555555555555' })),
+    JSON.stringify({ kind: 'uuid',
+                     value: '11111111-2222-3333-4444-555555555555' }),
+    '3b. and, with none, its sub');
+  t.equal(hintOf(idToken({ preferred_username: 'alice',
+                           aud: 'another-client' })), ALICE,
+          '3b. a signed ID Token for another audience still hints: routing ' +
+          'does not ask the audience, the serving cell does (0073)');
+  const alice = sign(assertionXml('_a', 'alice'));
+  t.equal(hintOf(saml(alice)), ALICE,
+          '3b. a signed SAML assertion hints its NameID');
+
+  // Wrapped: an injected NameID ahead of the signed assertion, and an
+  // unsigned root Assertion around it. The verifier requires the signed
+  // Assertion to be the root, so each names nobody.
+  const wrapper = '<x:Envelope xmlns:x="urn:test"><saml:NameID xmlns:saml="' +
+    NS_SAML + '">mallory</saml:NameID>' + alice + '</x:Envelope>';
+  t.equal(hintOf(saml(wrapper)), 'null',
+          '3b. a signed assertion wrapped beside an injected NameID gives ' +
+          'no hint');
+  const advice = '<saml:Assertion xmlns:saml="' + NS_SAML + '" ID="_m" ' +
+    'Version="2.0"><saml:Subject><saml:NameID>mallory</saml:NameID>' +
+    '</saml:Subject><saml:Advice>' + alice + '</saml:Advice>' +
+    '</saml:Assertion>';
+  t.equal(hintOf(saml(advice)), 'null',
+          '3b. an unsigned root Assertion naming another around the signed ' +
+          'one gives no hint');
+
+  // A comment inside the NameID: exclusive c14n drops it, so the signature
+  // verifies, and the signed text is "mallory.example", not "mallory".
+  const dotted = sign(assertionXml('_d', 'mallory.example'))
+    .replace('mallory.example</saml:NameID>',
+             'mallory<!-- cut -->.example</saml:NameID>');
+  t.equal(hintOf(saml(dotted)),
+          JSON.stringify({ kind: 'name', value: 'mallory.example' }),
+          '3b. a NameID with a comment inside hints its canonical text');
+
+  // Only the first assertion is tried.
+  t.equal(JSON.stringify(gnapCells.subjectHint({ assertions: [
+    saml(assertionXml('_u2', 'mallory')), saml(alice)] })), 'null',
+    '3b. only the first assertion is tried for a hint');
+
+  // The cost: N unverifiable SAML assertions are verified N times in one
+  // request — once for the hint, the rest by the grant's resolution, which
+  // reuses the hint's read through the request's memo. Never N + 1.
+  const verifyOwnXml = helpers.verifyOwnXml;
+  const homeOf = routing.homeOf;
+  try {
+    let verified = 0;
+    helpers.verifyOwnXml = function () {
+      verified += 1;
+      return verifyOwnXml.apply(helpers, arguments);
+    };
+    const N = 3;
+    const many = [];
+    for (let i = 0; i < N; i++) {
+      many.push(saml(assertionXml('_n' + i, 'mallory')));
+    }
+    const req = request({ json: { client: { key: { proof: 'httpsig' } },
+                                  user: { assertions: many } } });
+    t.equal(await gnapCells.placeGrantRequest(req, response()), false,
+            '3b. unverifiable assertions are served where they arrive');
+    t.equal(verified, 1, '3b. the hint verified only the first');
+    t.check(req.stsGnapAssertionReads instanceof Map,
+            '3b. and kept its read on the request');
+    t.check(!gnapSubject.resolveUser({ assertions: many },
+      { memo: req.stsGnapAssertionReads }).ok,
+      '3b. the grant\'s resolution still refuses them');
+    t.equal(verified, N, '3b. N assertions cost N verifications in the ' +
+            'request (at most 1 + N), not 2N');
+    t.check(gnapSubject.resolveUser({ assertions: [many[0]] }, {}) &&
+            verified === N + 1,
+            '3b. while a resolution without the memo verifies afresh: the ' +
+            'memo is the request\'s, never shared');
+
+    // The same through the engine: the hint at placement, then
+    // `createGrant()`'s own resolution, which must hand the request's memo
+    // to `resolveUser()`. Only what stands between the two is stubbed — the
+    // caller's identity and the rights' policy — so the count is the
+    // engine's.
+    verified = 0;
+    const engineAssertions = [];
+    for (let i = 0; i < N; i++) {
+      engineAssertions.push(saml(assertionXml('_g' + i, 'mallory')));
+    }
+    const instance = 'i'.repeat(24);
+    const engineReq = request({ json: { client: instance,
+      access_token: { access: ['x'] },
+      user: { assertions: engineAssertions } } });
+    t.equal(await gnapCells.placeGrantRequest(engineReq, response()), false,
+            '3b. (engine) the grant request is served here');
+    const { GnapGrants } = require('../gnap/gnap_grants');
+    const engine = new GnapGrants(Object.assign(GnapGrants.defaultDeps(), {
+      baseUrlOf: function () {
+        return 'https://as.example';
+      },
+      loadOauth2: function () {
+        return { issuerOf: function () {
+          return 'https://as.example';
+        } };
+      }
+    }));
+    engine.capabilityList = function () {
+      return null;
+    };
+    engine.identifyCaller = async function () {
+      return { ok: true, app: { identifier: 'cells-client', fields: {} },
+               created: false, instanceId: instance, classId: null,
+               display: { name: 'cells-client', declared: [] },
+               descriptor: { proof: { method: 'httpsig' }, value: null,
+                             identity: 'cells-key', format: 'reference' } };
+    };
+    engine.judgeRequested = async function (r, o, app, tokens) {
+      return { ok: true, tokens: tokens, narrowed: [],
+               requirement: { interaction: 'skippable', acr: [],
+                              always: [], byRight: {} } };
+    };
+    const made = await engine.createGrant(engineReq, null);
+    t.check(made && !made.ok &&
+            errorCodes.codeOf(made) === 'STS-GNAP-0071',
+            '3b. (engine) createGrant() refuses the unverifiable assertions',
+            JSON.stringify(made && (made.why || made.ok)));
+    t.equal(verified, N, '3b. (engine) N assertions cost exactly N ' +
+            'verifications through placement and createGrant(): the memo ' +
+            'is passed on');
+    helpers.verifyOwnXml = verifyOwnXml;
+
+    // And the placement itself: a signed assertion naming a person homed in
+    // the other cell is relayed there; an unsigned one naming them is not.
+    routing.homeOf = function (realm, kind, value) {
+      return Promise.resolve(kind === 'name' && value === 'alice' ? 'b' : '');
+    };
+    relays.length = 0;
+    t.equal(await gnapCells.placeGrantRequest(request({ json: {
+      client: { key: { proof: 'httpsig' } },
+      user: { assertions: [saml(alice)] } } }), response()), true,
+      '3b. a grant with a signed assertion is relayed to its person\'s home');
+    t.equal(relays[0] && relays[0].cell, 'b', '3b. to that cell');
+    relays.length = 0;
+    t.equal(await gnapCells.placeGrantRequest(request({ json: {
+      client: { key: { proof: 'httpsig' } },
+      user: { assertions: [saml(assertionXml('_u3', 'alice')),
+        unsignedIdToken({ preferred_username: 'alice' })] }
+    } }), response()), false,
+      '3b. one whose assertions are unsigned is served where it arrives');
+    t.equal(relays.length, 0, '3b. and relayed nowhere');
+    // A sub_id still routes as written: routing is not an authorization.
+    t.equal(await gnapCells.placeGrantRequest(request({ json: {
+      client: { key: { proof: 'httpsig' } },
+      user: { sub_ids: [{ format: 'email', email: 'alice@example.com' }] }
+    } }), response()), true,
+      '3b. a sub_id is still a routing hint, read as written (RFC 9635 ' +
+      'section 2.4)');
+  } finally {
+    helpers.verifyOwnXml = verifyOwnXml;
+    routing.homeOf = homeOf;
+  }
+  log.debug("Leaving assertionHints().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   stubCells();
@@ -208,11 +467,10 @@ async function run(t) {
     user: { sub_ids: [{ format: 'account', uri: 'acct:nobody@x' }] } } }),
     response()), false, 'a person nobody routes is served here');
   routing.homeOf = homeOf;
-  t.equal(JSON.stringify(gnapCells.subjectHint({ assertions: [{
-    format: 'id_token', value: 'e30.' + Buffer.from(JSON.stringify({
-      preferred_username: 'alice' })).toString('base64url') + '.sig' }] })),
-    JSON.stringify({ kind: 'name', value: 'alice' }),
-    'an ID Token assertion is read (not verified) for its person');
+
+  // 3b. An assertion hints only once it VERIFIES (2026-12-01), read through
+  // the one reader the grant's own resolution uses.
+  await assertionHints(t, gnapCells, routing);
 
   // 4. Tokens.
   relays.length = 0;
