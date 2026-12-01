@@ -423,12 +423,7 @@ impl Pep {
             }
             let admitted = self
                 .nudge_auth
-                .admit(
-                    &body,
-                    &self.options.pdp_url,
-                    &names,
-                    chrono::Utc::now().timestamp(),
-                )
+                .admit(&body, &self.options.pdp_url, &names)
                 .await;
             let asked_full = match admitted {
                 Ok(admitted) => admitted.full,
@@ -1289,6 +1284,24 @@ mod tests {
             );
         }
         assert!(!pulled_within(&asked, 300).await, "a refused nudge pulled");
+        // `full` IS THE SIGNED CLAIMS' ALONE: a nudge signed without it,
+        // carrying `"full": true` in the plain body beside it, is an
+        // ordinary pull — the full pull's claim is left untaken.
+        let mut plain_full: Value = serde_json::from_str(&body(
+            &key,
+            "k1",
+            &claims("pep-1", iss, "plain-full", false),
+        ))
+        .unwrap();
+        plain_full["full"] = json!(true);
+        assert_eq!(
+            nudge(&pep, &plain_full.to_string()).await,
+            StatusCode::NO_CONTENT
+        );
+        assert!(
+            pep.sync.claim_full_pull(),
+            "the body's full was read: a full pull was claimed"
+        );
         let good = body(&key, "k1", &claims("pep-1", iss, "g", true));
         assert_eq!(nudge(&pep, &good).await, StatusCode::NO_CONTENT);
         assert!(
@@ -1297,6 +1310,116 @@ mod tests {
         );
         // The same nudge again is a replay.
         assert_eq!(nudge(&pep, &good).await, StatusCode::UNAUTHORIZED);
+    }
+
+    /// A PDP whose key set answers `status`, counting the times it is
+    /// asked; everything else 503.
+    async fn a_counting_pdp(
+        jwks: Value,
+        status: u16,
+    ) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let hits = Arc::new(AtomicUsize::new(0));
+        let counted = hits.clone();
+        let socket =
+            tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = socket.local_addr().unwrap().port();
+        let app = axum::Router::new()
+            .route(
+                "/realm/r1/oauth2/jwks",
+                axum::routing::get(move || {
+                    let (jwks, counted) = (jwks.clone(), counted.clone());
+                    async move {
+                        counted.fetch_add(1, Ordering::SeqCst);
+                        // Slow enough that the callers overlap.
+                        tokio::time::sleep(std::time::Duration::from_millis(
+                            100,
+                        ))
+                        .await;
+                        (
+                            StatusCode::from_u16(status).unwrap(),
+                            axum::Json(jwks),
+                        )
+                    }
+                }),
+            )
+            .fallback(|| async { (StatusCode::SERVICE_UNAVAILABLE, "") });
+        tokio::spawn(async move {
+            axum::serve(socket, app).await.unwrap();
+        });
+        (format!("http://127.0.0.1:{}/realm/r1", port), hits)
+    }
+
+    /// Sends `body` from `n` tasks at once; every answer.
+    async fn at_once(pep: &Arc<Pep>, body: &str, n: usize) -> Vec<StatusCode> {
+        let barrier = Arc::new(tokio::sync::Barrier::new(n));
+        let tasks: Vec<_> = (0..n)
+            .map(|_| {
+                let (pep, body, barrier) =
+                    (pep.clone(), body.to_string(), barrier.clone());
+                tokio::spawn(async move {
+                    barrier.wait().await;
+                    nudge(&pep, &body).await
+                })
+            })
+            .collect();
+        let mut out = Vec::new();
+        for task in tasks {
+            out.push(task.await.unwrap());
+        }
+        out
+    }
+
+    /// AN UNAUTHENTICATED CALLER CANNOT MAKE THIS PEP HAMMER ITS PDP
+    /// (#2397's review). A nudge not addressed to this PEP fetches nothing;
+    /// thirty-two at once naming an invented `kid` cost one fetch and the
+    /// one rotation refetch, single flight, and thirty-two more nothing;
+    /// a key set that cannot be fetched is asked once, not per nudge.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+    async fn invented_nudges_cannot_hammer_the_key_set() {
+        use crate::jwt::testing::{jwk_of, rsa_key};
+        use crate::nudge_auth::testing::{body, claims};
+        use std::sync::atomic::Ordering;
+        let key = rsa_key();
+        let jwks = json!({ "keys": [jwk_of(&key, "k1")] });
+        let iss = "/realm/r1";
+        let (base, hits) = a_counting_pdp(jwks.clone(), 200).await;
+        let pep = a_pep_of(&base);
+        // Unsigned, or addressed elsewhere: no fetch at all.
+        let elsewhere = body(&key, "k1", &claims("pep-2", iss, "x", false));
+        let stale = {
+            let mut c = claims("pep-1", iss, "y", false);
+            c["iat"] = json!(c["iat"].as_i64().unwrap() - 300);
+            c["exp"] = json!(c["exp"].as_i64().unwrap() - 300);
+            body(&key, "k1", &c)
+        };
+        for sent in ["{}", elsewhere.as_str(), stale.as_str()] {
+            let answers = at_once(&pep, sent, 16).await;
+            assert!(answers.iter().all(|s| *s == StatusCode::UNAUTHORIZED));
+        }
+        assert_eq!(hits.load(Ordering::SeqCst), 0, "a refused header fetched");
+        // An invented kid, addressed here: one fetch, one refetch.
+        let invented =
+            body(&rsa_key(), "invented", &claims("pep-1", iss, "z", false));
+        let answers = at_once(&pep, &invented, 32).await;
+        assert!(answers.iter().all(|s| *s == StatusCode::UNAUTHORIZED));
+        assert_eq!(hits.load(Ordering::SeqCst), 2, "not single flight");
+        let answers = at_once(&pep, &invented, 32).await;
+        assert!(answers.iter().all(|s| *s == StatusCode::UNAUTHORIZED));
+        assert_eq!(
+            hits.load(Ordering::SeqCst),
+            2,
+            "refetched within the floor"
+        );
+        // A key set that cannot be fetched is asked once in the window.
+        let (base, hits) = a_counting_pdp(jwks, 500).await;
+        let pep = a_pep_of(&base);
+        let good = body(&key, "k1", &claims("pep-1", iss, "w", false));
+        for _ in 0..2 {
+            let answers = at_once(&pep, &good, 32).await;
+            assert!(answers.iter().all(|s| *s == StatusCode::UNAUTHORIZED));
+        }
+        assert_eq!(hits.load(Ordering::SeqCst), 1, "a failing set hammered");
     }
 
     /// COPIES OF ONE NUDGE ARRIVING TOGETHER ARE ONE (#2397): sixteen

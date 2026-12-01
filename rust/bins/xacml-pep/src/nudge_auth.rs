@@ -14,8 +14,13 @@
 //!   credential already asks there) over the channel every pull uses, the
 //!   PDP's certificate verified. The cache and its refetch are
 //!   `proxy_auth.rs`'s `Authenticator`, an instance of its own: fresh for
-//!   [`JWKS_TTL_MS`], fetched again once on an unknown `kid`, and a forced
-//!   fetch at most once per five seconds after that;
+//!   [`JWKS_TTL_MS`], fetched again once on an unknown `kid`, a forced
+//!   fetch at most once per five seconds after that, ONE fetch in flight
+//!   whoever is waiting, and no fetch within five seconds of one that
+//!   failed. **Only a nudge addressed to this PEP may cause a fetch**: its
+//!   header, and its claims read UNVERIFIED (audience, issuer, time, jti),
+//!   are checked first, so an invented nudge costs nothing but parsing
+//!   (#2397's review);
 //! * **the algorithm** is one `jwt.rs` verifies (RS, PS and ES, 256 to 512):
 //!   the service signs with the first of those its realm's signature policy
 //!   allows, and a realm that allows none of them (a post-quantum-only
@@ -30,10 +35,18 @@
 //!   (`global.publicBaseUrl`, or the request that made the change) and the
 //!   host a PEP dials it by legitimately differ; which PDP signed it is the
 //!   key's to prove — `iat` and `exp` within [`SKEW_S`], and a lifetime of
-//!   at most [`MAX_LIFETIME_S`];
+//!   at most [`MAX_LIFETIME_S`]. Checked again on the verified claims, at
+//!   the time verification ends;
+//! * **the header** carries no `crit`: this PEP understands no extension,
+//!   and RFC 7515 section 4.1.11 refuses a JWS naming one it does not;
 //! * **the `jti` is accepted once**: a bounded set of the ones seen, each
 //!   kept until its `exp` (and the skew) passes, checked and recorded under
-//!   ONE lock, so two copies of a nudge arriving together are one pull.
+//!   ONE lock, so two copies of a nudge arriving together are one pull. The
+//!   clock is read INSIDE that lock, after verification: a nudge whose key
+//!   fetch was slow cannot be admitted on a time read before it, past the
+//!   moment its first copy was pruned. The set is in memory, so a restart
+//!   forgets it: a nudge captured within its window (about ninety seconds)
+//!   of a restart can be replayed once, at the cost of one pull.
 //!
 //! A refused nudge is 401 and pulls nothing; the PEP converges by polling,
 //! as it always has without a nudge. Each reason is logged once at warn
@@ -48,7 +61,7 @@ use sts_core::log::tag;
 
 use crate::jwt;
 use crate::pdp_client::PdpClient;
-use crate::proxy_auth::Authenticator;
+use crate::proxy_auth::{now_s, Authenticator};
 
 /// The protected header's `typ` a nudge carries.
 pub const NUDGE_TYP: &str = "pep-nudge+jwt";
@@ -138,16 +151,28 @@ pub fn realm_path(said: &str) -> Option<String> {
     Some(path.trim_end_matches('/').to_string())
 }
 
-/// Whether `iss` names the PDP at `pdp_url`: the same realm path, or a
-/// `PEP_PDP_URL` that reaches the service under a prefix of its own (a
-/// proxy's) and ends with the issuer's whole path.
+/// Whether `iss` names the PDP at `pdp_url`: `PEP_PDP_URL`'s path is the
+/// issuer's path, or a prefix of its own (a proxy's) followed by it. The
+/// default realm's path is empty, so behind a proxy the whole of the own
+/// path is that prefix, and it matches as a named realm's does (#2397's
+/// review).
 pub fn issuer_matches(iss: &str, pdp_url: &str) -> bool {
     let (Some(said), Some(own)) = (realm_path(iss), realm_path(pdp_url)) else {
         return false;
     };
     // A non-empty path starts with `/`, so a suffix match is at a segment
-    // boundary: `/stsrealm/r1` does not end with `/realm/r1`.
-    said == own || (!said.is_empty() && own.ends_with(&said))
+    // boundary: `/stsrealm/r1` does not end with `/realm/r1`. The empty
+    // path is the suffix of every path, at its end.
+    own.ends_with(&said)
+}
+
+/// The claims of a compact JWS, NOT verified: what decides whether the
+/// nudge is addressed to this PEP before anything is fetched to verify it.
+pub fn unverified_claims(token: &str) -> Option<Value> {
+    let payload = jwt::b64url_decode(token.split('.').nth(1)?)?;
+    serde_json::from_slice::<Value>(&payload)
+        .ok()
+        .filter(Value::is_object)
 }
 
 /// The protected header's problem, if it has one: `typ` and the algorithm.
@@ -164,6 +189,14 @@ pub fn header_problem(token: &str) -> Option<Refused> {
             SIGNATURE_CODE,
             "typ",
             "the nudge's JWS is not typed pep-nudge+jwt",
+        ));
+    }
+    if header.get("crit").is_some() {
+        return Some(Refused::new(
+            SIGNATURE_CODE,
+            "crit",
+            "the nudge's JWS names a critical extension (crit), and this PEP \
+             understands none",
         ));
     }
     let alg = header["alg"].as_str().unwrap_or("");
@@ -232,18 +265,33 @@ impl NudgeAuth {
     }
 
     /// The `jti` recorded if it has not been seen, under ONE lock: the
-    /// check and the insert cannot interleave with another nudge's. Expired
-    /// entries are dropped first.
-    pub fn remember(
+    /// check and the insert cannot interleave with another nudge's. The
+    /// clock is read inside it.
+    pub fn remember(&self, jti: &str, exp: i64) -> Result<(), Refused> {
+        self.remember_with(jti, exp, now_s)
+    }
+
+    /// [`Self::remember`] with the clock given, read once the lock is
+    /// held: a nudge already past its `exp` (and the skew) is refused, the
+    /// expired entries are dropped, and the `jti` is checked and recorded.
+    pub fn remember_with(
         &self,
         jti: &str,
         exp: i64,
-        now: i64,
+        clock: impl FnOnce() -> i64,
     ) -> Result<(), Refused> {
         let mut seen = match self.seen.lock() {
             Ok(g) => g,
             Err(p) => p.into_inner(),
         };
+        let now = clock();
+        if exp + SKEW_S <= now {
+            return Err(Refused::new(
+                CLAIMS_CODE,
+                "expired",
+                "the nudge has expired",
+            ));
+        }
         seen.retain(|_, until| *until + SKEW_S > now);
         if seen.contains_key(jti) {
             return Err(Refused::new(
@@ -265,13 +313,13 @@ impl NudgeAuth {
     }
 
     /// A nudge admitted, or why not. `pdp_url` is `PEP_PDP_URL`; `names`
-    /// those this PEP answers to.
+    /// those this PEP answers to. Nothing is fetched for a nudge whose
+    /// header or unverified claims already refuse it.
     pub async fn admit(
         &self,
         body: &[u8],
         pdp_url: &str,
         names: &[String],
-        now: i64,
     ) -> Result<Admitted, Refused> {
         let Some(token) = token_of(body) else {
             return Err(Refused::new(
@@ -281,6 +329,16 @@ impl NudgeAuth {
             ));
         };
         if let Some(problem) = header_problem(&token) {
+            return Err(problem);
+        }
+        let Some(said) = unverified_claims(&token) else {
+            return Err(Refused::new(
+                SIGNATURE_CODE,
+                "not-a-jws",
+                "the nudge's jws carries no JSON claims",
+            ));
+        };
+        if let Some(problem) = claims_problem(&said, pdp_url, names, now_s()) {
             return Err(problem);
         }
         let uri = format!("{}{}", pdp_url.trim_end_matches('/'), JWKS_SUFFIX);
@@ -297,12 +355,14 @@ impl NudgeAuth {
                     return Err(Refused::new(SIGNATURE_CODE, "signature", why))
                 }
             };
-        if let Some(problem) = claims_problem(&claims, pdp_url, names, now) {
+        // The VERIFIED claims, at the time verification ended.
+        if let Some(problem) = claims_problem(&claims, pdp_url, names, now_s())
+        {
             return Err(problem);
         }
         let jti = claims["jti"].as_str().unwrap_or("");
-        let exp = claims["exp"].as_i64().unwrap_or(now);
-        self.remember(jti, exp, now)?;
+        let exp = claims["exp"].as_i64().unwrap_or(0);
+        self.remember(jti, exp)?;
         Ok(Admitted {
             full: claims["full"].as_bool() == Some(true),
         })
@@ -392,7 +452,10 @@ mod tests {
         // The default realm: nothing beyond the origin on either side.
         assert!(issuer_matches("https://a:8081", "https://sts:8081"));
         assert!(issuer_matches("/", "https://sts:8081/"));
-        assert!(!issuer_matches("/", PDP));
+        // ... and behind a proxy's prefix, as a named realm is.
+        assert!(issuer_matches("/", "https://p/sts"));
+        assert!(issuer_matches("https://a:8081/", "https://p/sts/"));
+        assert!(!issuer_matches("/realm/r1", "https://p/sts"));
         // A PEP_PDP_URL that reaches the service under a proxy's prefix.
         assert!(issuer_matches("/realm/r1", "https://p/sts/realm/r1"));
         assert!(!issuer_matches("/realm/r1", "https://p/stsrealm/r1"));
@@ -460,20 +523,48 @@ mod tests {
             header_problem("not-a-jws").map(|r| r.reason),
             Some("not-a-jws")
         );
+        // RFC 7515 section 4.1.11: a critical extension this PEP does not
+        // understand — any, since it understands none — refuses the JWS.
+        let critical = jwt::testing::sign_header(
+            &key,
+            &json!({ "alg": "RS256", "typ": NUDGE_TYP, "crit": ["exp"],
+                     "exp": 1 }),
+            &claims,
+        );
+        assert_eq!(header_problem(&critical).map(|r| r.reason), Some("crit"));
     }
 
     #[test]
     fn a_jti_is_accepted_once_and_forgotten_after_it_expires() {
         let options = crate::options::Options::from_env("0.0.0");
         let auth = NudgeAuth::new(PdpClient::new(&options).unwrap());
-        assert!(auth.remember("a", 100, 50).is_ok());
+        assert!(auth.remember_with("a", 100, || 50).is_ok());
         assert_eq!(
-            auth.remember("a", 100, 60).map_err(|r| r.reason),
+            auth.remember_with("a", 100, || 60).map_err(|r| r.reason),
             Err("replay")
         );
         // Past its exp and the skew, it is pruned and may not be confused
         // with a replay any more (its own exp refuses it by then anyway).
-        assert!(auth.remember("a", 200, 100 + SKEW_S).is_ok());
+        assert!(auth.remember_with("a", 200, || 100 + SKEW_S).is_ok());
+    }
+
+    /// THE CLOCK IS READ INSIDE THE LOCK (#2397's review): a nudge whose
+    /// verification outlasted its `exp` is refused at the insert, so it
+    /// cannot slip in after another nudge's prune dropped its first copy.
+    #[test]
+    fn a_nudge_past_its_exp_at_the_insert_is_refused() {
+        let options = crate::options::Options::from_env("0.0.0");
+        let auth = NudgeAuth::new(PdpClient::new(&options).unwrap());
+        assert!(auth.remember_with("a", 100, || 50).is_ok());
+        // Another nudge's prune, after a's exp and the skew, drops a.
+        assert!(auth.remember_with("b", 300, || 100 + SKEW_S).is_ok());
+        // A copy of a whose fetch was slow is refused as expired, not
+        // admitted a second time.
+        assert_eq!(
+            auth.remember_with("a", 100, || 100 + SKEW_S)
+                .map_err(|r| r.reason),
+            Err("expired")
+        );
     }
 
     #[test]
@@ -481,14 +572,17 @@ mod tests {
         let options = crate::options::Options::from_env("0.0.0");
         let auth = NudgeAuth::new(PdpClient::new(&options).unwrap());
         for i in 0..MAX_SEEN {
-            assert!(auth.remember(&format!("j{}", i), 1000, 0).is_ok());
+            assert!(auth.remember_with(&format!("j{}", i), 1000, || 0).is_ok());
         }
         assert_eq!(
-            auth.remember("one-more", 1000, 0).map_err(|r| r.reason),
+            auth.remember_with("one-more", 1000, || 0)
+                .map_err(|r| r.reason),
             Err("replay-full")
         );
         // Once they expire there is room again.
-        assert!(auth.remember("one-more", 2000, 1000 + SKEW_S).is_ok());
+        assert!(auth
+            .remember_with("one-more", 2000, || 1000 + SKEW_S)
+            .is_ok());
     }
 
     /// TWO COPIES AT ONCE ARE ONE NUDGE: sixteen threads released together
@@ -509,7 +603,7 @@ mod tests {
                         (auth.clone(), barrier.clone(), jti.clone());
                     std::thread::spawn(move || {
                         barrier.wait();
-                        auth.remember(&jti, 1000, 0).is_ok()
+                        auth.remember_with(&jti, 1000, || 0).is_ok()
                     })
                 })
                 .collect();

@@ -551,7 +551,20 @@ choices it makes:
   `proxy_auth.rs`'s `Authenticator`, AN INSTANCE OF ITS OWN (the proxy's
   holds one URI and would thrash against a second): five minutes fresh,
   fetched again once on an unknown `kid`, a forced fetch at most once per
-  five seconds after that, a failed fetch keeping what was held. The path
+  five seconds after that, a failed fetch keeping what was held. **The
+  review of #2397 found that bound false** — no single flight, so N
+  concurrent invented `kid`s were N forced fetches (and N at each TTL
+  expiry), and a failed fetch recorded nothing, so while the key set was
+  unreachable every nudge cost two GETs held up to `PEP_TIMEOUT_MS`. So
+  `Authenticator::keys()` (the proxy's too) now runs ONE fetch at a time,
+  a caller that waited takes what that fetch brought, and every attempt is
+  recorded, failed ones included: none of either kind within five seconds
+  of a failure. And `admit()` checks the header and the UNVERIFIED claims
+  (audience, issuer, time, `jti`) before anything is fetched, so only a
+  nudge addressed to this PEP can cause a fetch.
+  `invented_nudges_cannot_hammer_the_key_set` counts the mock PDP's
+  fetches: none for a misaddressed nudge, two (the fetch and the one
+  rotation refetch) for 64 invented `kid`s, one for a failing set. The path
   is a private const, not a `pub const *_PATH`, because `tests/model_pep.js`
   reads those as paths this PEP SERVES.
 * **The algorithm**: `jwt::SUPPORTED` (RS, PS, ES, 256–512), the header
@@ -563,7 +576,8 @@ choices it makes:
   registered this PEP under (`Sync::registered_name()`), because the
   service addresses the ROW, and a row's name is what registration
   answered; `iss` is compared BY ITS PATH with `PEP_PDP_URL`'s (equal, or
-  `PEP_PDP_URL`'s path ending with it, for a proxy prefix), never by host —
+  `PEP_PDP_URL`'s path ending with it, for a proxy prefix — the default
+  realm's empty path therefore matching behind a proxy too), never by host —
   the service names itself from `global.publicBaseUrl` or the request that
   made the change (`localhost`, a public name) while a PEP dials `sts` or
   an internal name, and with neither the service sends the realm prefix
@@ -574,9 +588,14 @@ choices it makes:
 * **Replay**: each `jti` is held until its `exp` and the skew pass, in a
   set of at most 4096 (only a nudge whose signature verified is recorded,
   so only the PDP can fill it; full, a nudge is refused `0147` until the
-  oldest expire). The prune, the check and the insert are ONE critical
-  section under the set's mutex, so two copies arriving together are one
-  pull: `concurrent_copies_of_one_jti_are_accepted_once` (sixteen threads
+  oldest expire). **The set is in memory**: a restart forgets it, so a
+  nudge captured within about ninety seconds (its 60 s life and the skew)
+  of a restart can be replayed once, at the cost of one pull. The clock is
+  read, the expired copy refused, and the prune, the check and the insert
+  made in ONE critical section under the set's mutex, after verification —
+  a clock read before a slow fetch could admit a copy whose first was
+  already pruned (`a_nudge_past_its_exp_at_the_insert_is_refused`) — so
+  two copies arriving together are one pull: `concurrent_copies_of_one_jti_are_accepted_once` (sixteen threads
   from a barrier, two hundred rounds) and, through the handler,
   `concurrent_copies_of_a_signed_nudge_are_admitted_once`.
 * **Refusals**: 401 `{error: "invalid_nudge", error_description}`
@@ -586,11 +605,19 @@ choices it makes:
   process and at debug afterwards — no per-event failure logs.
   `only_a_signed_nudge_pulls` holds every refusal pulling nothing and the
   PDP's own nudge pulling, against a mock PDP serving the key set.
+* **The header** may carry no `crit` (RFC 7515 section 4.1.11): this PEP
+  understands no extension (`0145`).
 * **The order**: plain HTTP is still 404 first (`STS-XPEP-0112`), then the
-  signature, then `claim_full_pull()`. The verification is awaited before
-  the 204 — a key set already held costs nothing, and the first nudge after
-  a start or a rotation fetches it once, well inside the PDP's two
-  seconds.
+  header and the unverified claims, then the signature, then the verified
+  claims and the `jti`, then `claim_full_pull()`. The verification is
+  awaited before the 204. A key set already held costs nothing; **the first
+  nudge after a start or a TTL expiry waits for the fetch, and may outlast
+  the service's 2 s timeout** (`xacml.pepNotifyTimeoutMs`), so the service
+  records `STS-XACML-0069` on the row although the PEP admits the nudge and
+  pulls.
+* **`full` is the signed claims' alone**: a nudge signed without it and
+  `"full": true` in the plain body beside it is an ordinary pull
+  (`only_a_signed_nudge_pulls`).
 * **Upgrades**: a PEP upgraded before its service refuses that service's
   unsigned nudges (`0144`, said once) and converges by polling; a PEP older
   than #2397 behind a newer service reads the plain members. Nothing is

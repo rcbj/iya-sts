@@ -1226,14 +1226,21 @@ console Sync's `full` made the service send every document again.
   RS512, PS256, PS384, PS512, ES256, ES384 or ES512.
 * **What the PEP checks.** The signature, against the realm's key set it
   fetches from its own PDP (`PEP_PDP_URL` followed by `/oauth2/jwks`), over
-  the connection it already trusts for every pull. It keeps the key set for
-  five minutes and fetches it again once when a nudge names a key it does
-  not hold. Then the type and the algorithm, that `aud` is `PEP_NAME` or the
+  the connection it already trusts for every pull, and only for a nudge
+  addressed to it. It keeps the key set for five minutes, fetches it again
+  once when a nudge names a key it does not hold, and asks no more than once
+  every five seconds after that, or after a fetch that failed. The first
+  nudge after the PEP starts may wait for that fetch longer than the
+  service's two-second timeout: the service then records a timeout on the
+  PEP's row, although the PEP still pulls. Then the type and the algorithm, that `aud` is `PEP_NAME` or the
   name the PDP registered it under, that `iss` names its PDP's realm (the
   path of `iss` is compared with the path of `PEP_PDP_URL`, so a service
   that calls itself by another host name still matches), that `exp` and
   `iat` hold to within 30 seconds, and that the `jti` has not been seen
-  before. Two copies of one nudge arriving together are one pull.
+  before. Two copies of one nudge arriving together are one pull. The PEP
+  keeps the identifiers it has seen in memory, so a nudge captured just
+  before a PEP restart can be replayed once, costing one pull. A protected
+  header naming a critical extension (`crit`) is refused.
 * **What it does with anything else.** It answers **401**
   `{"error":"invalid_nudge"}` and pulls nothing. It logs the reason once at
   warn (`STS-XPEP-0144` unsigned, `0145` the signature, `0146` the claims,

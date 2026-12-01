@@ -562,6 +562,58 @@ async function theNudgeTrustsThisCa(t) {
             'F1g. with no request and nothing pinned, iss is the realm ' +
             'prefix; every nudge has a jti of its own',
             JSON.stringify(two.error || two.claims));
+    // F1h (#2397's review): A NUDGE THE REALM CANNOT SIGN IS NOT SENT. The
+    // signer refuses — rejecting, or throwing — and nothing is dialled, an
+    // audit row is written under STS-XACML-0353, and the nudge resolves
+    // { ok: false, status: 0 }.
+    const unsignedRows = [];
+    let unsignedDials = 0;
+    const refusingSigner = function (how) {
+      log.debug("Entering refusingSigner(). " + how);
+      const deps = Object.assign({}, pepHttp.PepNotifier.defaultDeps(), {
+        signNudge: function () {
+          log.debug("Entering signNudge(). The test's refusal.");
+          log.debug("Leaving signNudge().");
+          if (how === 'throws') {
+            throw new Error('the test signer throws');
+          }
+          return Promise.reject(new Error('the test signer refuses'));
+        },
+        audit: {
+          failure: function (code, event) {
+            log.debug("Entering failure(). " + code);
+            unsignedRows.push({ code: code, event: event });
+            log.debug("Leaving failure().");
+          }
+        },
+        https: {
+          request: function () {
+            log.debug("Entering request(). Dialled, which it must not be.");
+            unsignedDials += 1;
+            log.debug("Leaving request().");
+            throw new Error('dialled');
+          }
+        }
+      });
+      log.debug("Leaving refusingSigner().");
+      return new pepHttp.PepNotifier(deps);
+    };
+    const notSigned = [];
+    for (const how of ['rejects', 'throws']) {
+      notSigned.push(await inRealm(function () {
+        return refusingSigner(how).nudge(ownUrl, '', { pep: 'pep-f1h' });
+      }));
+    }
+    t.check(unsignedDials === 0 && notSigned.every(function (r) {
+      return r.ok === false && r.status === 0 && /signed/.test(r.why);
+    }) && unsignedRows.length === 2 && unsignedRows.every(function (row) {
+      return row.code === 'STS-XACML-0353' &&
+        row.event.action === 'service.failure';
+    }),
+    'F1h. a nudge the realm cannot sign is not dialled, is recorded under ' +
+    'STS-XACML-0353 and resolves { ok: false, status: 0 }',
+    JSON.stringify({ dials: unsignedDials, results: notSigned,
+                     rows: unsignedRows }));
 
     // F2. A FOREIGN CA: refused; accepted once that CA is the CA file.
     const ca = await testCa.makeCa();

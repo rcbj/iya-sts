@@ -1028,7 +1028,9 @@ not a new fact, so the argument above stands. On this side
 * The PEP's half — the key fetch, the claim checks, the replay set — is
   `xacml-pep/CLAUDE.md`, *THE NUDGE IS SIGNED*.
   `tests/pep_listener_certificate.js` F1e–F1g verify a delivered nudge's
-  `jws` with `crypto.verifyJws()` against the realm's own key.
+  `jws` with `crypto.verifyJws()` against the realm's own key; F1h holds a
+  signer that refuses (rejecting or throwing): nothing dialled, the
+  `0353` audit row, `{ ok: false, status: 0 }`.
 
 Its four bounds are `ssf.push*`'s four, deliberately — an off switch, a host
 allowlist empty by default meaning any, https, and a timeout — because two
