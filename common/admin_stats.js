@@ -750,24 +750,115 @@ function claimsInstantOf(payload) {
   return iat > 0 ? Math.min(iat * 1000, now) : now;
 }
 
-// WHAT A TOKEN RECORD HOLDS ONLY TO BE MATCHED AGAINST (#2372): the roles
-// and groups it carries, whether they overflowed, and when its claims were
-// resolved. `oauth-oidc/authorization_revocation.ts` reads them off the
-// register's own records; no page and no API answer draws them, and the
-// Management API's model of a token row (`/admin-api/users`' session
-// tokens, `/admin-api/issued`) has no member for them — copied into an
-// answer they made every person's page and the issued list a 500
-// (STS-API-0139). So the two copies this module hands a view are made
-// without them (`viewOfTokenRecord()`), and the record keeps them.
-const MATCHING_ONLY_MEMBERS = ['roles', 'groups', 'rolesUnknown',
-  'groupsUnknown', 'claimsAt'];
+// A TOKEN RECORD AS A VIEW MAY SHOW IT: AN ALLOW-LIST, READ FROM THE MODEL
+// (#2372's follow-up, #2392; ASVS 5.0.0 8.3.2, #2321). The register keeps
+// members no page and no API answer draws: what a change is matched against
+// (`roles`, `groups`, their overflow flags, `claimsAt`) and what a policy is
+// decided again on (`authorizationDetails`, `detailsUnknown`, `acr`, `amr`).
+// The Management API's models of a token row hold no member for them, and
+// every answer is held to its model, so one copied into an answer made every
+// person's page and the issued list a 500 (STS-API-0139). A deny-list of
+// those members was the first fix; it would have leaked the next member the
+// register gained the same way, so the copy a view is handed is built from
+// what the MODEL says a row has, and nothing else:
+//
+//   * `issued` — `IssuedRecord`'s properties and pattern properties
+//     (`GET /admin-api/tokens`' `issued`, and a set's `members`);
+//   * `holding` — the item of `UserDetail`'s `tokensWithNoSession`, found by
+//     that path through its `$ref` (`/admin-api/users`' session tokens, and
+//     the sign-out inventory, which reads them through `IssuedToken`), so a
+//     renamed component is followed rather than guessed.
+//
+// Read once per process from `models/generated/openapi.management.json`
+// (`model_tables`, required lazily: a leaf, and only a view asks). Where that
+// file cannot be read (a process that is not a compiled tree) the FALLBACK
+// lists answer, and `tests/token_record_views.js` holds them equal to the
+// model's, so neither drifts from the other unnoticed.
+const TOKEN_VIEW_FALLBACK = {
+  issued: ['family', 'kind', 'state', 'jti', 'sub', 'username', 'typ',
+    'issuedAt', 'expiresAtMs', 'revocable', 'revoked', 'revokedAt',
+    'revokedVia', 'sessionId', 'setId', 'jkt', 'grant', 'client_id', 'scope',
+    'identifier', 'length', 'key', 'iat', 'nbf', 'exp', 'iss', 'audience',
+    'x5t', 'x5tSpki', 'sessionAuthenticated', 'grantId', 'grantRefresh',
+    'originGrant', 'order', 'revocationReach', 'expiresAt', 'subject', 'id',
+    'signed', 'realm', 'service', 'etype', 'claimSet', 'pacClaims', 'entryId',
+    'serial', 'hint', 'person', 'configId'],
+  holding: ['state', 'key', 'jti', 'kind', 'typ', 'revocable', 'sub', 'iss',
+    'username', 'client_id', 'audience', 'scope', 'jkt', 'x5t', 'x5tSpki',
+    'iat', 'nbf', 'exp', 'sessionId', 'sessionAuthenticated', 'setId',
+    'grant', 'grantId', 'grantRefresh', 'originGrant', 'issuedAt', 'revoked',
+    'revokedAt', 'revokedVia', 'length']
+};
 
-// A token record as a view may show it: a copy without
-// MATCHING_ONLY_MEMBERS. Per row of a list, so no Entering/Leaving pair.
-function viewOfTokenRecord(record) {
-  const out = Object.assign({}, record);
-  MATCHING_ONLY_MEMBERS.forEach(function (name) {
-    delete out[name];
+// The members each view may carry, once read: { issued, holding, source }.
+let tokenViewMembers = null;
+
+// A schema's member names: its properties and its pattern properties of the
+// form `^name$`, through one `$ref` into `components.schemas`.
+function schemaMemberNames(doc, schema) {
+  log.debug("Entering schemaMemberNames().");
+  let held = schema || {};
+  if (held.$ref) {
+    const name = String(held.$ref).split('/').pop();
+    held = ((doc.components || {}).schemas || {})[name] || {};
+  }
+  const out = Object.keys(held.properties || {});
+  Object.keys(held.patternProperties || {}).forEach(function (pattern) {
+    const one = /^\^([A-Za-z0-9_$]+)\$$/.exec(pattern);
+    if (one && out.indexOf(one[1]) < 0) {
+      out.push(one[1]);
+    }
+  });
+  log.debug("Leaving schemaMemberNames(). " + out.length);
+  return out;
+}
+
+/**
+ * The members a view of a token record may carry, read from the Management
+ * API's model once per process (the fallback lists where it cannot be read).
+ *
+ * @returns `{ issued, holding, source }`, `source` `model` or `fallback`
+ */
+function tokenViewAllowed() {
+  log.debug("Entering tokenViewAllowed().");
+  if (tokenViewMembers) {
+    log.debug("Leaving tokenViewAllowed(). Held.");
+    return tokenViewMembers;
+  }
+  let read = null;
+  try {
+    const doc = require('./model_tables').file('openapi.management.json');
+    const schemas = (doc.components || {}).schemas || {};
+    const user = schemas.UserDetail || {};
+    const holding = schemaMemberNames(doc, ((user.properties || {})
+      .tokensWithNoSession || {}).items);
+    const issued = schemaMemberNames(doc, schemas.IssuedRecord);
+    if (holding.length && issued.length) {
+      read = { issued: issued, holding: holding, source: 'model' };
+    }
+  } catch (e) {
+    log.debug("Caught in tokenViewAllowed(): " + ((e && e.message) || e));
+    // Not a compiled tree (a unit test loading this module alone): the
+    // fallback lists answer, held to the model by their own test.
+    read = null;
+  }
+  tokenViewMembers = read || { issued: TOKEN_VIEW_FALLBACK.issued.slice(),
+                               holding: TOKEN_VIEW_FALLBACK.holding.slice(),
+                               source: 'fallback' };
+  log.debug("Leaving tokenViewAllowed(). " + tokenViewMembers.source);
+  return tokenViewMembers;
+}
+
+// A token record as a view may show it: a copy holding only the members the
+// view's model names. Per row of a list, so no Entering/Leaving pair.
+function viewOfTokenRecord(record, view) {
+  const allowed = tokenViewAllowed()[view === 'holding' ? 'holding'
+                                                        : 'issued'];
+  const out = {};
+  allowed.forEach(function (name) {
+    if (record && Object.prototype.hasOwnProperty.call(record, name)) {
+      out[name] = record[name];
+    }
   });
   return out;
 }
@@ -7245,7 +7336,7 @@ function issuedList(onlyTokens, withArtifacts) {
   const artifactRows = withArtifacts !== undefined ? withArtifacts
     : (onlyTokens ? [] : allArtifacts());
   (onlyTokens || tokens).forEach(function (record) {
-    out.push(Object.assign(viewOfTokenRecord(record), {
+    out.push(Object.assign(viewOfTokenRecord(record, 'issued'), {
       family: 'token',
       state: tokenStateOf(record, nowMs),
       expiresAtMs: record.exp ? record.exp * 1000 : 0,
@@ -8216,7 +8307,7 @@ function fileHoldings(out) {
     const held = out.get(holderKeyOf(record.username, record.sub));
     if (!held) return;
     held.tokens.push(Object.assign({ state: tokenStateOf(record, nowMs) },
-                                   viewOfTokenRecord(record)));
+                                   viewOfTokenRecord(record, 'holding')));
   };
   // ON DEMAND (#820 part 3), each person's records through the index: what
   // a sign-out ends and the person's page lists has to be everything.
@@ -9093,6 +9184,9 @@ module.exports = {
   carriedKey: carriedKey,
   governedKey: governedKey,
   tokenRecordOf: tokenRecordOf,
+  viewOfTokenRecord: viewOfTokenRecord,
+  tokenViewAllowed: tokenViewAllowed,
+  TOKEN_VIEW_FALLBACK: TOKEN_VIEW_FALLBACK,
   tokensPage: tokensPage,
   tokenLive: tokenLive,
   revocationReclaims: revocationReclaims,
