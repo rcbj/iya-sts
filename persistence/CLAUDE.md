@@ -3872,7 +3872,9 @@ writes to:
   `stsassertionkeypair` and `stssamlassertionkeypair` — a person's signing key
   pairs became one record each — and the advisory step
   `sts_ldap_entries_asked_names_v31` rebuilds an index whose definition lacks
-  the new name.
+  the new name. **Schema version 34 (#1328, 2026-12-01)** added
+  `stslocalizedclaims` to that list, and the same step rebuilds an index
+  whose definition lacks it.
 * **`userpassword` is not in the list**: nearly every person holds one. The
   two questions asked about it are the counters' — `countHolding()` already,
   and `anyWithAttribute()` (`anybodyHoldsACredential()`) now reads the
