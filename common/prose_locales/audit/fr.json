@@ -2431,6 +2431,18 @@
     "en": "8e93f6c58f12f275",
     "text": "Le compte d’une personne a été activé"
   },
+  "audit.actions.account.dormant-delete.label": {
+    "en": "8156e95890dbbd27",
+    "text": "Des comptes inactifs et désactivés ont été supprimés par la tâche facultative"
+  },
+  "audit.actions.identity-assurance.evidence-expired.label": {
+    "en": "1d2bd59448933531",
+    "text": "Les preuves de vérification d’identité d’une personne ont été supprimées après leur conservation"
+  },
+  "audit.actions.identity-assurance.evidence-retention.label": {
+    "en": "7c650ddb7328b0ab",
+    "text": "La tâche de conservation des preuves de vérification d’identité s’est exécutée"
+  },
   "audit.actions.enrollment.hostname.add.label": {
     "en": "d87645d47198c4be",
     "text": "Un nom d’hôte a été enregistré sur une entrée pour l’inscription de certificats"

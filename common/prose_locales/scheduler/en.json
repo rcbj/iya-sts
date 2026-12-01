@@ -1,4 +1,8 @@
 {
+  "sched.jobs.account.delete-dormant.title": "Dormant and disabled accounts deleted",
+  "sched.jobs.account.delete-dormant.describe": "Off unless account.deleteDormantAfterDays is above 0 (it is 0 by default). Deletes each account listed as dormant or disabled that has stayed listed that many days more, through the administrator's own delete naming the subject it expects, never a service account or anybody holding a session or a token, nor an administrator, a SCIM-provisioned or a federated person unless account.deleteIncludes names them, and audits the run. Reads only the review index's rows, never the directory.",
+  "sched.jobs.account.review-backfill.title": "Account review: people before 1.2.0",
+  "sched.jobs.account.review-backfill.describe": "Files the people who existed before the account review index did, a slice a run in key order, at their last multi-factor sign-in or their creation, so the dormant and disabled lists can name them, and tries again any index write that failed. Does nothing more once every person has been read.",
   "sched.jobs.admin.dual-control.title": "Two-person approval expiry",
   "sched.jobs.admin.dual-control.describe": "Moves every administrator act held for a second administrator (#2166) past its deadline to expired, writing its audit row, removes a finished one a week after it finished, and repairs the list of pending ones. A read applies the deadline itself, so this is the record and the clean-up, never what decides.",
   "sched.jobs.attribute-sources.refresh.title": "Attribute sources: scheduled refresh",
@@ -45,6 +49,8 @@
   "sched.jobs.hardware-tokens.entries.describe": "Writes onto their holders' entries the hardware, OATH and YubiKey OTP tokens whose entry write did not happen, and on its first run in a process copies every token recorded before they were kept on entries onto its holder.",
   "sched.jobs.hardware-tokens.rebuild-index.title": "Hardware token indexes rebuilt",
   "sched.jobs.hardware-tokens.rebuild-index.describe": "Rewrites the hardware token register and the OATH and YubiKey OTP inventories from the tokens on people's entries, which are the master: run by hand after a restore or when an index disagrees with an entry.",
+  "sched.jobs.identity-assurance.evidence-retention.title": "Identity-verification evidence retention",
+  "sched.jobs.identity-assurance.evidence-retention.describe": "Removes the evidence (document numbers, issuers, serials, the details of a record or a voucher) from each identity verification older than oauth2.idaEvidenceRetentionDays, keeping its trust framework, assurance level, time, process and the verified claims, and audits each person. Reads only the evidence index's rows due, never the directory, except for a slice of the verifications' holders a run until those recorded before the index existed have been filed.",
   "sched.jobs.keys.credential-signer-rotate.title": "Credential signer rotation",
   "sched.jobs.keys.credential-signer-rotate.describe": "Moves each dedicated credential signer's key family on to a new key once its key is keys.credentialSignerRotationIntervalDays old. The key it replaces signs nothing more and stays published, so every credential it signed goes on verifying.",
   "sched.jobs.keys.data-key-count.title": "Data encryption key value counts",

@@ -14855,6 +14855,87 @@ module's header argues the design; what a maintainer needs beside it:
 
 `tests/credential_expiry_mail.js` holds it in process.
 
+### Retention: evidence expires, accounts flagged (ASVS 5.0.0 14.2.7, rcbj 2026-11-30)
+
+Two modules, each a library on `credential_expiry.ts`'s pattern — an index
+store per realm on demand in `sts_minted_index`, kept by `entry_observer.ts`'s
+`watch()` and the one write that bypasses it, and a cluster job that reads the
+index, never the directory, except a one-time backfill slice a run. Their
+headers argue the design; what a maintainer needs beside them:
+
+- **EVERY READ IS ONE SHARD OF ONE DAY (the merger's review of #2375).** The
+  store answers equality lookups and nothing else — no limit, no order — so
+  an index filed by month or year, or by a day a backfill put everybody on,
+  made a run or a page read and sort a whole bucket however small its work.
+  Both modules file a row under its day AND one of 32 shards chosen by the
+  subject's SHA-256, with hint rows saying which months and which days hold
+  anything; a run or a page asks hinted days a shard at a time, with a
+  cursor inside the day, under a lookup cap. A thirty-second of one day is
+  the read bound this store can give; a busier day than that needs a store
+  question with a limit, which `realms.map()` does not have.
+- **`ida_evidence_retention.ts`**: `identity_assurance.evidenceDue`, one row
+  per person whose verifications still hold evidence, filed under the day of
+  the OLDEST such verification (`v:<day>:<ss>`, never before `FLOOR_DAY`).
+  The job keeps a cursor (`$cursor$`) and a row is never filed behind it:
+  the writer floors the day at the cursor's and, while a retention is set,
+  at the cutoff, so a row written while a run reads its day is read by the
+  next. A person whose removal fails is filed again at the cutoff and asked
+  again. `IdentityAssurance.store()`
+  tells it of every write through `require.cache` (`tellRetention()`): the
+  credential hook it writes through does not reach `noteAccountChange()`.
+  **What is removed is `verification.evidence`, whole**, by
+  `IdentityAssurance.expireEvidence()`, which argues it from IDA section 5.1:
+  the record keeps its framework, level, time, process and claims and gains
+  `evidenceRemoved`, so `assuranceOf()`, `releasable()` and `announce()`
+  answer as before. `oauth2.idaEvidenceRetentionDays` (730; 0 keeps).
+- **`account_review.ts`**: `account_review.activity`, one row per person
+  keyed by subject — last activity with its `basis`, when tracking began,
+  when disabled, service account — filed by day and shard (`a:` or `x:`).
+  **ACTIVITY IS THREE THINGS**: a credential accepted
+  (`admin_stats.recordAuthentication()`), a refresh grant redeemed
+  (`oauth2.ts`), a sign-on session honoured again (`authn.ts`'s
+  `noteSessionActivity()`), a GNAP continuation answered for a person
+  (`gnap_grants.ts`) and a Kerberos ticket renewed (`krb5_kdc.js`), all
+  through `admin_stats.noteActivityForReview()`
+  (`require.cache`); at most one write a person a day, and a per-process
+  memo answers the repeats without the store. Everything else comes from
+  the watcher on `uid`, `pwdAccountLockedTime`, `stsServiceAccount`; a
+  person it meets for the first time (from before 1.2.0) is filed at their
+  `createTimestamp`. A failed index write is kept on a bounded per-process
+  repair list and made at the next backfill run. The backfill spreads a
+  time nothing states (a lock, a missing `createTimestamp`) over 28 days by
+  shard and completes a row left at 0.
+  **The delete job counts a row not observed active from the later of its
+  `last` and `tracked`**, so the backfill cannot make anybody due on
+  upgrade. **IT NEVER DELETES BY THE ROW'S NAME**: it asks the store for the
+  subject's entry at that moment (`locateStoredAsync()`, asynchronous, so a
+  spent request budget or a resolver that threw is a REJECTION and not
+  "nobody"); only a definite nobody forgets the row, and a lookup that
+  fails, or an entry with no name, keeps it for the next run
+  (`unresolved`). The name passed is that entry's, and `expectSubject` to `usersAction({ action: 'delete' })`,
+  whose `deletePersonAction()` refuses (`STS-RETAIN-0009`, audited) when the
+  entry the name finds has another subject — a missed rename and a namesake
+  cannot be deleted in the right person's place. It skips a service
+  account and anybody holding a session or a token
+  (`logout.heldIdsFor()`, read once a run; unreadable, nobody is deleted),
+  and, unless `account.deleteIncludes` names them, console administrators,
+  SCIM-provisioned people (`origin: scim`) and partner-provisioned people
+  (`stsProvisionedBy`), read off the entry the run found (no entry, no
+  delete). They stay listed. **Two SCIM cases it cannot see**: an entry
+  re-homed to another cell is written there with origin `rehomed`, and a
+  person made by hand whom a SCIM client later manages keeps the origin
+  their creation gave them; both read as not SCIM. A realm that relies on
+  SCIM ownership of such people leaves the delete off. Two nodes running it at once each
+  delete through the same door, and the second meets the first's
+  `STS-LDAP-0013`.
+  `account.dormantAfterDays` (365), `account.disabledReviewAfterDays` (90),
+  `account.deleteDormantAfterDays` (0, off), `account.deleteIncludes`
+  (empty). Directory → Account review and `GET /admin-api/account-review`
+  (rule 7: no control but the settings).
+
+Codes `STS-RETAIN-0001..0009`. `tests/ida_evidence_retention.js` and
+`tests/account_review.js` hold them in process.
+
 `tests/mail.js` holds all of it in process, including SMTP against a real
 `smtp-server` with STARTTLS and DKIM. `tests/protocol/sts_mail.js` drives it
 over HTTP into the Mailpit the compose stack runs. docs/v1.2.0/mail.md is the

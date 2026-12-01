@@ -411,6 +411,38 @@
     "en": "ee9334d5a57de03e",
     "text": "Añade preload a Strict-Transport-Security, que solo envía el modo producto, para que el nombre de host pueda enviarse a la lista de precarga de los navegadores en hstspreload.org. La precarga compromete todo el dominio registrable y cada subdominio a usar HTTPS en todos los navegadores, y salir de la lista lleva meses. Solo se envía mientras Aplicar HSTS a los subdominios está activado."
   },
+  "account.dormantAfterDays|label": {
+    "en": "a21ed6156e1ab65c",
+    "text": "Una cuenta está inactiva tras (días sin iniciar sesión)"
+  },
+  "account.dormantAfterDays|description": {
+    "en": "76ca8578cde52fee",
+    "text": "Directory > Account review lista a una persona que no ha iniciado sesión, canjeado un token de actualización ni vuelto a una sesión de inicio de sesión único durante este número de días. Una persona a la que este servicio no ha visto activa desde que empezó a registrarlo se cuenta desde su último inicio de sesión multifactor o su creación, y la lista indica cuál. Listar no elimina nada."
+  },
+  "account.disabledReviewAfterDays|label": {
+    "en": "638fcd21cc44399f",
+    "text": "Una cuenta desactivada se revisa tras (días)"
+  },
+  "account.disabledReviewAfterDays|description": {
+    "en": "40deed9aa32dddce",
+    "text": "Directory > Account review lista una cuenta desactivada durante más de este número de días. Una cuenta desactivada antes de que este servicio registrara cuándo se cuenta desde que empezó a hacerlo. Listar no elimina nada."
+  },
+  "account.deleteDormantAfterDays|label": {
+    "en": "0bd005d4f1e2c17a",
+    "text": "Eliminar una cuenta listada tras (días adicionales)"
+  },
+  "account.deleteDormantAfterDays|description": {
+    "en": "cb3b437db109a544",
+    "text": "0, el valor predeterminado, nunca elimina a nadie. Por encima de 0, un trabajo diario elimina una cuenta que ha permanecido en la lista de inactivas o deshabilitadas este número de días más, mediante la misma eliminación que usa un administrador (sus grupos, roles y sesiones se van con ella), nunca una cuenta de servicio, a nadie que aún tenga una sesión o un token, al administrador de arranque ni al último titular de un rol de consola, ni (salvo que account.deleteIncludes los nombre) a un administrador o a una persona aprovisionada por SCIM o por un socio, y audita cada una. No se cuenta el tiempo anterior a que este servicio registrara la actividad."
+  },
+  "account.deleteIncludes|label": {
+    "en": "caaea1ab97b5a78b",
+    "text": "El trabajo de eliminación también puede eliminar"
+  },
+  "account.deleteIncludes|description": {
+    "en": "3a7e6069f94ecfd2",
+    "text": "Vacío, el valor predeterminado: el trabajo de eliminación nunca elimina a un administrador de la consola (miembro del grupo de un rol de consola), a una persona aprovisionada por un cliente SCIM ni a una persona aprovisionada por un socio de federación; siguen en la lista. Nombre administrators, scim o federated, separados por comas, para que también los elimine. Nunca se elimina a nadie que tenga una sesión de inicio de sesión único o un token, ni ninguna cuenta de servicio."
+  },
   "cspReports.forwardUrl|label": {
     "en": "74e7e76b0277e92e",
     "text": "Reenviar los informes de infracciones de CSP a"
@@ -4234,6 +4266,14 @@
   "oauth2.idaAutomaticVerifications|description": {
     "en": "6381e314e34a5240",
     "text": "ACTIVADO, el predeterminado: un inicio de sesión con billetera usando una credencial emitida por este dominio registra una verificación electronic_record de los claims divulgados con los que coincide la entrada de la persona, y un inicio de sesión con certificado de cliente una verificación electronic_signature de los del sujeto, cada una reemplazando a la anterior, bajo el primero de oauth2.idaTrustFrameworks. DESACTIVADO, solo lo que registra un administrador se publica como verified_claims."
+  },
+  "oauth2.idaEvidenceRetentionDays|label": {
+    "en": "cbbaf32020b58297",
+    "text": "Conservar las pruebas de verificación de identidad durante (días)"
+  },
+  "oauth2.idaEvidenceRetentionDays|description": {
+    "en": "b9bb6f680ffd7aa3",
+    "text": "Cuánto tiempo se conservan las pruebas de la verificación de identidad de una persona tras la hora de la verificación: los datos del documento, registro, avalista o firma, incluidos los números de documento y de serie. Después una tarea diaria las elimina, conservando el marco de confianza, el nivel de garantía, la hora, el proceso y los claims verificados, de modo que lo que recibe una parte de confianza no cambia, y audita a cada persona. 0 conserva las pruebas tanto como el registro."
   },
   "pki.crlLifetimeMinutes|label": {
     "en": "d97fab4aaf495d26",

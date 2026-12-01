@@ -2431,6 +2431,18 @@
     "en": "8e93f6c58f12f275",
     "text": "En persons konto aktiverades"
   },
+  "audit.actions.account.dormant-delete.label": {
+    "en": "8156e95890dbbd27",
+    "text": "Vilande och inaktiverade konton togs bort av det valfria jobbet"
+  },
+  "audit.actions.identity-assurance.evidence-expired.label": {
+    "en": "1d2bd59448933531",
+    "text": "En persons bevis för identitetsverifiering togs bort efter sin lagringstid"
+  },
+  "audit.actions.identity-assurance.evidence-retention.label": {
+    "en": "7c650ddb7328b0ab",
+    "text": "Jobbet för lagring av bevis för identitetsverifiering kördes"
+  },
   "audit.actions.enrollment.hostname.add.label": {
     "en": "d87645d47198c4be",
     "text": "Ett värdnamn registrerades på en post för certifikatregistrering"

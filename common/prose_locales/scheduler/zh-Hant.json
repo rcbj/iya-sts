@@ -1,4 +1,20 @@
 {
+  "sched.jobs.account.delete-dormant.title": {
+    "en": "42ea88cdcdb6e055",
+    "text": "已刪除的休眠和停用帳戶"
+  },
+  "sched.jobs.account.delete-dormant.describe": {
+    "en": "dd56e9d893146c21",
+    "text": "除非 account.deleteDormantAfterDays 大於 0（預設為 0），否則關閉。刪除每個被列為休眠或停用且又在清單上停留了這麼多天的帳戶，透過管理員自己的刪除並指明其預期的主體，從不刪除服務帳戶或持有工作階段或權杖的人員，也不刪除管理員、由 SCIM 佈建或聯合的人員（除非 account.deleteIncludes 指明），並稽核本次執行。只讀取複核索引的列，從不讀取目錄。"
+  },
+  "sched.jobs.account.review-backfill.title": {
+    "en": "3c849ac348ae333b",
+    "text": "帳戶複核：1.2.0 之前的人員"
+  },
+  "sched.jobs.account.review-backfill.describe": {
+    "en": "2acb305e7f910b58",
+    "text": "按鍵順序每次執行處理一部分，記錄在帳戶複核索引之前就已存在的人員，以其最後一次多因素登入或建立時間為準，使休眠和停用清單能夠列出他們，並重試任何失敗的索引寫入。讀完每個人後不再執行任何操作。"
+  },
   "sched.jobs.admin.dual-control.title": {
     "en": "4a848357fc83f6c6",
     "text": "雙人審批的過期"
@@ -182,6 +198,14 @@
   "sched.jobs.hardware-tokens.rebuild-index.describe": {
     "en": "bbcb6fbdb123f2c7",
     "text": "根據人員項目上的權杖（它們是主資料）重寫硬體權杖登記簿以及 OATH 和 YubiKey OTP 清單：在還原之後或某個索引與項目不一致時手動執行。"
+  },
+  "sched.jobs.identity-assurance.evidence-retention.title": {
+    "en": "001f9c55779b5729",
+    "text": "身分驗證證據保留"
+  },
+  "sched.jobs.identity-assurance.evidence-retention.describe": {
+    "en": "a3f4501f7515c6ab",
+    "text": "從每條早於 oauth2.idaEvidenceRetentionDays 的身分驗證中刪除證據（文件編號、簽發者、序號、記錄或擔保人的詳細資訊），保留其信任框架、保證等級、時間、流程和已驗證的宣告，並稽核每個人。只讀取證據索引中到期的列，從不讀取目錄，但在索引之前記錄的驗證歸檔完成之前，每次執行會讀取一部分持有人。"
   },
   "sched.jobs.keys.credential-signer-rotate.title": {
     "en": "1b6cffa22d5fa379",

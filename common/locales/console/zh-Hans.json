@@ -123,6 +123,7 @@
   "nav.tls": "TLS / 双向 TLS",
   "nav.tls-connection": "TLS 连接",
   "nav.csp-reports": "CSP 报告",
+  "nav.account-review": "帐户复核",
   "nav.pki-trust": "PKI 信任",
   "nav.tls-trust": "客户端证书信任库",
   "nav.users": "用户",

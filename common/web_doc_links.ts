@@ -137,6 +137,7 @@ const CONSOLE: Record<string, string> = {
   '/admin/ldap/spiffe': 'spiffe.html',
   '/admin/listeners': 'listeners.html',
   '/admin/malware-scanning': 'malware-scanning.html',
+  '/admin/account-review': 'data-classification.html#retention',
   '/admin/csp-reports':
     'oauth-security.html#content-security-policy-violation-reports',
   '/admin/logout': 'signing-out.html',

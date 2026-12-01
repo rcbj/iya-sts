@@ -411,6 +411,38 @@
     "en": "ee9334d5a57de03e",
     "text": "在 Strict-Transport-Security 中加入 preload(僅產品模式會傳送此標頭),以便可在 hstspreload.org 將主機名稱提交至瀏覽器的預先載入清單。預先載入會使整個可註冊網域及其每個子網域在所有瀏覽器中都只能使用 HTTPS,而退出清單需要數個月。僅在「對子網域套用 HSTS」開啟時傳送。"
   },
+  "account.dormantAfterDays|label": {
+    "en": "a21ed6156e1ab65c",
+    "text": "帳戶在多少天未登入後變為休眠"
+  },
+  "account.dormantAfterDays|description": {
+    "en": "76ca8578cde52fee",
+    "text": "Directory > Account review 列出在這麼多天內未登入、未兌換重新整理權杖、也未回到單一登入工作階段的人員。自本服務開始記錄以來未見其活動的人員，從其最後一次多因素登入或其建立時起計算，清單會註明是哪一種。列出不會刪除任何內容。"
+  },
+  "account.disabledReviewAfterDays|label": {
+    "en": "638fcd21cc44399f",
+    "text": "已停用帳戶在多少天後複核"
+  },
+  "account.disabledReviewAfterDays|description": {
+    "en": "40deed9aa32dddce",
+    "text": "Directory > Account review 列出停用超過這麼多天的帳戶。在本服務記錄停用時間之前就已停用的帳戶，從開始記錄時起計算。列出不會刪除任何內容。"
+  },
+  "account.deleteDormantAfterDays|label": {
+    "en": "0bd005d4f1e2c17a",
+    "text": "再過多少天後刪除列出的帳戶"
+  },
+  "account.deleteDormantAfterDays|description": {
+    "en": "cb3b437db109a544",
+    "text": "0（預設值）從不刪除任何人。大於 0 時，每日作業會刪除在休眠或停用清單上又停留了這麼多天的帳戶，使用與管理員相同的刪除（其群組、角色和工作階段隨之刪除），從不刪除服務帳戶、仍持有工作階段或權杖的人員、啟動管理員或主控台角色的最後一位持有者，也不刪除（除非 account.deleteIncludes 指明）管理員或由 SCIM 或合作夥伴佈建的人員，並稽核每一次刪除。本服務開始記錄活動之前的時間不計入。"
+  },
+  "account.deleteIncludes|label": {
+    "en": "caaea1ab97b5a78b",
+    "text": "刪除作業還可以刪除"
+  },
+  "account.deleteIncludes|description": {
+    "en": "3a7e6069f94ecfd2",
+    "text": "為空（預設值）：刪除作業從不刪除主控台管理員（某個主控台角色群組的成員）、由 SCIM 用戶端佈建的人員或由聯合合作夥伴佈建的人員；他們仍會被列出。填寫 administrators、scim 或 federated（以逗號分隔），即可讓作業也刪除他們。持有單一登入工作階段或權杖的人員以及服務帳戶永遠不會被刪除。"
+  },
   "cspReports.forwardUrl|label": {
     "en": "74e7e76b0277e92e",
     "text": "將 CSP 違規報告轉送至"
@@ -4234,6 +4266,14 @@
   "oauth2.idaAutomaticVerifications|description": {
     "en": "6381e314e34a5240",
     "text": "開啟（預設值）：以此領域簽發之認證進行的錢包登入，會為該人項目所吻合的已揭露聲明記錄一筆 electronic_record 驗證；用戶端憑證登入則為主體的聲明記錄一筆 electronic_signature 驗證，各自取代其先前的驗證，記錄於 oauth2.idaTrustFrameworks 的第一個框架之下。關閉時，只有管理員記錄的內容才會以 verified_claims 釋出。"
+  },
+  "oauth2.idaEvidenceRetentionDays|label": {
+    "en": "cbbaf32020b58297",
+    "text": "身分驗證證據保留天數"
+  },
+  "oauth2.idaEvidenceRetentionDays|description": {
+    "en": "b9bb6f680ffd7aa3",
+    "text": "個人身分驗證的證據在驗證時間之後保留多久：文件、記錄、擔保人或簽章的詳細資訊，包括文件編號和序號。之後每日作業將其刪除，保留信任框架、保證等級、時間、流程和已驗證的宣告，因此依賴方取得的內容不變，並對每個人進行稽核。0 表示證據與記錄保留同樣長的時間。"
   },
   "pki.crlLifetimeMinutes|label": {
     "en": "d97fab4aaf495d26",

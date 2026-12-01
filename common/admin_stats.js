@@ -3879,6 +3879,24 @@ function noteKnownIdentity(name, how) {
   return record;
 }
 
+// A person's sign-in told to the account review index (ASVS 5.0.0 14.2.7),
+// when it is loaded: recordAuthentication() below, and the refresh grant and
+// a sign-on session used again (`noteActivityForReview`). Never throws.
+function noteSignInForReview(username, subject) {
+  log.debug("Entering noteSignInForReview().");
+  try {
+    const loaded = require.cache[require.resolve('./account_review')];
+    const review = loaded && loaded.exports;
+    if (review && typeof review.noteSignIn === 'function') {
+      review.noteActivity(username, subject);
+    }
+  } catch (e) {
+    log.debug("Caught in noteSignInForReview(): " +
+              ((e && e.message) || e));
+  }
+  log.debug("Leaving noteSignInForReview().");
+}
+
 // One successful authentication. `detail` says what happened in the vocabulary
 // the page prints:
 //
@@ -4079,6 +4097,14 @@ function recordAuthentication(detail) {
   // declined to create, and in a process with no directory.
   const subject = claimText(info.sub) ||
     (record.isClient ? '' : subjectForName(identity.key));
+  // THE LAST SIGN-IN, FOR THE DORMANT ACCOUNT LIST (ASVS 5.0.0 14.2.7):
+  // `common/account_review.ts` keeps it per person, at most a write a day.
+  // Read out of `require.cache` and never required — it is loaded with the
+  // stack, long after this file — so a process without it records nothing
+  // there. Never in the way of the authentication.
+  if (!record.isClient && subject) {
+    noteSignInForReview(identity.key, subject);
+  }
   family.count++;
   family.methods[method] = (family.methods[method] || 0) + 1;
   family.lastAt = now;
@@ -8844,6 +8870,7 @@ module.exports = {
   ISSUED_FAMILIES: ISSUED_FAMILIES,
   recordCall: recordCall,
   recordAuthentication: recordAuthentication,
+  noteActivityForReview: noteSignInForReview,
   recordRefusedAuthentication: recordRefusedAuthentication,
   // #561: the account sets' counters.
   recordAccountChoice: recordAccountChoice,

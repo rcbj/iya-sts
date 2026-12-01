@@ -1847,6 +1847,58 @@ const SETTINGS = [
                  'commits the whole registrable domain and every subdomain ' +
                  'to HTTPS in every browser, and leaving the list takes ' +
                  'months. Sent only while Apply HSTS to subdomains is on.' },
+  // ASVS 5.0.0 14.2.7 (rcbj, 2026-11-30: "Evidence expires, accounts
+  // flagged"): `common/account_review.ts`. Per realm, like a realm's people.
+  { key: 'account.dormantAfterDays', group: 'Account review',
+    label: 'An account is dormant after (days without a sign-in)',
+    env: 'STS_ACCOUNT_DORMANT_AFTER_DAYS', type: 'int', dflt: 365,
+    min: 1, max: 36500, runtime: true,
+    description: 'Directory > Account review lists a person who has not ' +
+                 'signed in, redeemed a refresh token or come back to a ' +
+                 'sign-on session for this many days. A person this ' +
+                 'service has not seen active since it began recording ' +
+                 'it is ' +
+                 'counted from their last multi-factor sign-in or their ' +
+                 'creation, and the list says which. Listing deletes ' +
+                 'nothing.' },
+  { key: 'account.disabledReviewAfterDays', group: 'Account review',
+    label: 'A disabled account is reviewed after (days)',
+    env: 'STS_ACCOUNT_DISABLED_REVIEW_AFTER_DAYS', type: 'int', dflt: 90,
+    min: 1, max: 36500, runtime: true,
+    description: 'Directory > Account review lists an account that has ' +
+                 'been disabled for more than this many days. An account ' +
+                 'disabled before this service recorded when is counted ' +
+                 'from when it first did. Listing deletes nothing.' },
+  { key: 'account.deleteDormantAfterDays', group: 'Account review',
+    label: 'Delete a listed account after a further (days)',
+    env: 'STS_ACCOUNT_DELETE_DORMANT_AFTER_DAYS', type: 'int', dflt: 0,
+    min: 0, max: 36500, runtime: true,
+    description: '0, the default, never deletes anybody. Above 0, a daily ' +
+                 'job deletes an account that has been on the dormant or ' +
+                 'the disabled list for this many days more, through the ' +
+                 'same delete an administrator uses (its groups, roles ' +
+                 'and sessions go with it), never a service account, ' +
+                 'anybody still holding a session or a token, the ' +
+                 'bootstrap administrator or the last holder of a console ' +
+                 'role, nor (unless account.deleteIncludes names them) an ' +
+                 'administrator or a person SCIM or a partner provisioned, ' +
+                 'and audits each. Time before this service ' +
+                 'recorded activity is not counted.' },
+  // The merger's review of #2375: who the optional delete leaves alone
+  // unless named here. Mirrors common/account_review.ts's INCLUDES.
+  { key: 'account.deleteIncludes', group: 'Account review',
+    label: 'The delete job may also delete',
+    env: 'STS_ACCOUNT_DELETE_INCLUDES', type: 'csv', dflt: '',
+    runtime: true,
+    csvValues: ['administrators', 'scim', 'federated'],
+    description: 'Empty, the default: the delete job never deletes a ' +
+                 'console administrator (a member of a console role\'s ' +
+                 'group), a person a SCIM client provisioned or a person ' +
+                 'a federation partner provisioned; they are still listed. ' +
+                 'Name administrators, scim or federated, comma-separated, ' +
+                 'to let it delete them too. Nobody holding a sign-on ' +
+                 'session or a token, and no service account, is ever ' +
+                 'deleted.' },
   // #2164. Per process: the collector is the operator's, and a realm
   // administrator may not point this service's outbound requests anywhere.
   { key: 'cspReports.forwardUrl', group: 'CSP reports',
@@ -8824,6 +8876,21 @@ const SETTINGS = [
                  'of the subject\'s, each replacing its previous one, under ' +
                  'the first of oauth2.idaTrustFrameworks. OFF, only what an ' +
                  'administrator records is released as verified_claims.' },
+
+  // ASVS 5.0.0 14.2.7 (rcbj, 2026-11-30): `common/ida_evidence_retention.ts`.
+  { key: 'oauth2.idaEvidenceRetentionDays', group: 'OAuth 2.0 / OIDC',
+    label: 'Keep identity-verification evidence for (days)',
+    env: 'STS_OAUTH2_IDA_EVIDENCE_RETENTION_DAYS', type: 'int', dflt: 730,
+    min: 0, max: 36500, runtime: true,
+    description: 'How long the evidence of a person\'s identity ' +
+                 'verification is kept after the verification\'s time: ' +
+                 'the document, record, voucher or signature details, ' +
+                 'document numbers and serials among them. A daily job ' +
+                 'then removes it, keeping the trust framework, assurance ' +
+                 'level, time, process and the verified claims, so what ' +
+                 'a relying party is released does not change, and ' +
+                 'audits each person. 0 keeps evidence for as long as the ' +
+                 'record.' },
 
   // --- PKI -----------------------------------------------------------------
   // The certificate authority's rows. The revocation publishing ones come

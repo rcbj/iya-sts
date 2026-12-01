@@ -1,4 +1,20 @@
 {
+  "sched.jobs.account.delete-dormant.title": {
+    "en": "42ea88cdcdb6e055",
+    "text": "Cuentas inactivas y desactivadas eliminadas"
+  },
+  "sched.jobs.account.delete-dormant.describe": {
+    "en": "dd56e9d893146c21",
+    "text": "Desactivado salvo que account.deleteDormantAfterDays sea mayor que 0 (es 0 de forma predeterminada). Elimina cada cuenta listada como inactiva o deshabilitada que ha permanecido en la lista ese número de días más, mediante la eliminación del administrador indicando el sujeto que espera, nunca una cuenta de servicio ni a nadie que tenga una sesión o un token, ni a un administrador, una persona aprovisionada por SCIM o federada salvo que account.deleteIncludes los nombre, y audita la ejecución. Solo lee las filas del índice de revisión, nunca el directorio."
+  },
+  "sched.jobs.account.review-backfill.title": {
+    "en": "3c849ac348ae333b",
+    "text": "Revisión de cuentas: personas anteriores a 1.2.0"
+  },
+  "sched.jobs.account.review-backfill.describe": {
+    "en": "2acb305e7f910b58",
+    "text": "Registra a las personas que existían antes del índice de revisión de cuentas, una porción por ejecución en orden de clave, en su último inicio de sesión multifactor o su creación, para que las listas de inactivas y deshabilitadas puedan nombrarlas, y reintenta cualquier escritura del índice que haya fallado. No hace nada más una vez leída cada persona."
+  },
   "sched.jobs.admin.dual-control.title": {
     "en": "4a848357fc83f6c6",
     "text": "Caducidad de las aprobaciones de dos personas"
@@ -182,6 +198,14 @@
   "sched.jobs.hardware-tokens.rebuild-index.describe": {
     "en": "bbcb6fbdb123f2c7",
     "text": "Reescribe el registro de tokens de hardware y los inventarios de OATH y YubiKey OTP a partir de los tokens de las entradas de las personas, que son la fuente principal: se ejecuta a mano tras una restauración o cuando un índice no coincide con una entrada."
+  },
+  "sched.jobs.identity-assurance.evidence-retention.title": {
+    "en": "001f9c55779b5729",
+    "text": "Conservación de las pruebas de verificación de identidad"
+  },
+  "sched.jobs.identity-assurance.evidence-retention.describe": {
+    "en": "a3f4501f7515c6ab",
+    "text": "Elimina las pruebas (números de documento, emisores, números de serie, datos de un registro o avalista) de cada verificación de identidad más antigua que oauth2.idaEvidenceRetentionDays, conservando su marco de confianza, nivel de garantía, hora, proceso y los claims verificados, y audita a cada persona. Solo lee las filas vencidas del índice de pruebas, nunca el directorio, salvo una porción de titulares por ejecución hasta que se hayan registrado las anteriores al índice."
   },
   "sched.jobs.keys.credential-signer-rotate.title": {
     "en": "1b6cffa22d5fa379",
