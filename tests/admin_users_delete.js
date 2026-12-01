@@ -475,6 +475,28 @@ function childMain() {
            'B6. with a second holder, the same delete goes through',
            JSON.stringify(answer));
 
+      // B7 (the merger's review of #2375): a delete naming the subject it
+      // expects is refused when the name now belongs to somebody else —
+      // the account review's job deleting a namesake in a renamed or
+      // deleted person's place — and the entry stays.
+      const NAMESAKE = 'aud-namesake';
+      ldap.createUser(NAMESAKE, { invent: false });
+      const elsewhere = 'urn:uuid:00000000-0000-4000-8000-00000000b007';
+      answer = adminActions.usersAction({ action: 'delete', user: NAMESAKE },
+        { via: 'job', actor: 'scheduler: account.delete-dormant',
+          expectSubject: elsewhere });
+      note(answer.ok === false &&
+           errorCodes.codeOf(answer) === 'STS-RETAIN-0009' &&
+           !/STS-/.test(answer.errors.join(' ')) && !!entryOf(NAMESAKE),
+           'B7. a delete expecting another subject is refused, ' +
+           'STS-RETAIN-0009, and the entry stays', JSON.stringify(answer));
+      answer = adminActions.usersAction({ action: 'delete', user: NAMESAKE },
+        { via: 'job', actor: 'scheduler: account.delete-dormant',
+          expectSubject: subjectOf(NAMESAKE) });
+      note(answer.ok === true && !entryOf(NAMESAKE),
+           'B7b. expecting its own subject, the same delete goes through',
+           JSON.stringify(answer));
+
       // --- D (half). The default realm's administrator is not the trust
       // realm's namesake.
       ldap.createUser(WRITER, { invent: false });

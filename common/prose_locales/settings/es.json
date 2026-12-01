@@ -411,6 +411,38 @@
     "en": "ee9334d5a57de03e",
     "text": "Añade preload a Strict-Transport-Security, que solo envía el modo producto, para que el nombre de host pueda enviarse a la lista de precarga de los navegadores en hstspreload.org. La precarga compromete todo el dominio registrable y cada subdominio a usar HTTPS en todos los navegadores, y salir de la lista lleva meses. Solo se envía mientras Aplicar HSTS a los subdominios está activado."
   },
+  "account.dormantAfterDays|label": {
+    "en": "736a3224376379e5",
+    "text": "Una cuenta está inactiva tras (días sin actividad)"
+  },
+  "account.dormantAfterDays|description": {
+    "en": "35eda736831a72bf",
+    "text": "Directory > Account review lista a una persona que durante este número de días no ha iniciado sesión, canjeado un token de actualización, vuelto a una sesión de inicio de sesión único, continuado una concesión GNAP ni renovado un ticket Kerberos. Una persona a la que este servicio no ha visto activa desde que empezó a registrarlo se cuenta desde su último inicio de sesión multifactor o su creación, y la lista indica cuál. Listar no elimina nada."
+  },
+  "account.disabledReviewAfterDays|label": {
+    "en": "638fcd21cc44399f",
+    "text": "Una cuenta desactivada se revisa tras (días)"
+  },
+  "account.disabledReviewAfterDays|description": {
+    "en": "40deed9aa32dddce",
+    "text": "Directory > Account review lista una cuenta desactivada durante más de este número de días. Una cuenta desactivada antes de que este servicio registrara cuándo se cuenta desde que empezó a hacerlo. Listar no elimina nada."
+  },
+  "account.deleteDormantAfterDays|label": {
+    "en": "0bd005d4f1e2c17a",
+    "text": "Eliminar una cuenta listada tras (días adicionales)"
+  },
+  "account.deleteDormantAfterDays|description": {
+    "en": "cb3b437db109a544",
+    "text": "0, el valor predeterminado, nunca elimina a nadie. Por encima de 0, un trabajo diario elimina una cuenta que ha permanecido en la lista de inactivas o deshabilitadas este número de días más, mediante la misma eliminación que usa un administrador (sus grupos, roles y sesiones se van con ella), nunca una cuenta de servicio, a nadie que aún tenga una sesión o un token, al administrador de arranque ni al último titular de un rol de consola, ni (salvo que account.deleteIncludes los nombre) a un administrador o a una persona aprovisionada por SCIM o por un socio, y audita cada una. No se cuenta el tiempo anterior a que este servicio registrara la actividad."
+  },
+  "account.deleteIncludes|label": {
+    "en": "caaea1ab97b5a78b",
+    "text": "El trabajo de eliminación también puede eliminar"
+  },
+  "account.deleteIncludes|description": {
+    "en": "3a7e6069f94ecfd2",
+    "text": "Vacío, el valor predeterminado: el trabajo de eliminación nunca elimina a un administrador de la consola (miembro del grupo de un rol de consola), a una persona aprovisionada por un cliente SCIM ni a una persona aprovisionada por un socio de federación; siguen en la lista. Nombre administrators, scim o federated, separados por comas, para que también los elimine. Nunca se elimina a nadie que tenga una sesión de inicio de sesión único o un token, ni ninguna cuenta de servicio."
+  },
   "cspReports.forwardUrl|label": {
     "en": "74e7e76b0277e92e",
     "text": "Reenviar los informes de infracciones de CSP a"
@@ -2963,6 +2995,14 @@
     "en": "42aec2a5fc3b3ef7",
     "text": "RECHAZAR una solicitud de autorización o de token que pide un permiso que no se ha concedido al cliente, EN MODO DE DESARROLLO — el modo producto siempre la rechaza, diga lo que diga esto. Un permiso se define en una aplicación de recurso — un URI base y un nombre, unidos en `https://example.com/write` — y se concede a una aplicación cliente en su propia entrada; /admin/delegation es el registro y define ambos. Con esto DESACTIVADO (el valor predeterminado) en desarrollo, un permiso no concedido se sigue respetando: el token se dirige al URI base y lleva el nombre del permiso en su claim de ámbito exactamente como lo haría uno concedido, la solicitud se registra como no concedida y la consola la marca. Con esto ACTIVADO la misma solicitud se rechaza con `invalid_scope` en el endpoint de AUTORIZACIÓN — donde aún se puede avisar al cliente — y en el endpoint de token para las concesiones que nunca llegan a él. Un ámbito que no nombra ningún permiso definido no se ve afectado en ningún modo: es un ámbito corriente, concedido como todo lo demás aquí. NO vuelve a evaluar una concesión ya emitida, así que una actualización de un código obtenido antes de activar el ajuste sigue funcionando. No se pregunta en client_credentials (#551): sin una persona detrás del token, una concesión delegada no cuenta, y decide un rol que tenga el cliente, en todos los modos."
   },
+  "oauth2.revokeOnAuthorizationChange|label": {
+    "en": "4cbf4ee378c18c80",
+    "text": "Revocar los tokens cuando se retira una autorización"
+  },
+  "oauth2.revokeOnAuthorizationChange|description": {
+    "en": "2464d72d6a359cfa",
+    "text": "Si retirar una autorización revoca de inmediato los tokens OAuth pendientes que la llevan: un rol eliminado, una persona o un grupo quitados de un rol, una persona que sale de un grupo, un permiso quitado de un rol, un cliente que ya no confiere un rol, una aplicación quitada de un rol, un permiso delegado revocado a un cliente, un permiso eliminado de su recurso o un ámbito permitido eliminado que la política de ámbitos ahora rechaza. Los tokens de acceso y de actualización afectados se encuentran mediante el índice del registro de tokens (la persona, el cliente), nunca recorriéndolo, y se revocan como /oauth2/revoke revoca uno, de modo que la introspección responde inactivo, la actualización se rechaza y /admin-api, /account-api, /report-api y UserInfo los rechazan; cada cambio se audita con su recuento (oauth2.authorization-change-revoked). Un token de acceso JWT que un tercero valida solo por su firma no se alcanza, y el token-claims-change de CAEP se envía como antes. **`auto` está activado en modo producto y desactivado en desarrollo** (mode.revokesTokensOnAuthorizationChange()); `on` y `off` lo imponen en cualquier modo."
+  },
   "oauth2.tokenExchangeAudience|label": {
     "en": "c46816bd0124e69f",
     "text": "Audiencia de una aserción intercambiada"
@@ -4227,6 +4267,14 @@
     "en": "6381e314e34a5240",
     "text": "ACTIVADO, el predeterminado: un inicio de sesión con billetera usando una credencial emitida por este dominio registra una verificación electronic_record de los claims divulgados con los que coincide la entrada de la persona, y un inicio de sesión con certificado de cliente una verificación electronic_signature de los del sujeto, cada una reemplazando a la anterior, bajo el primero de oauth2.idaTrustFrameworks. DESACTIVADO, solo lo que registra un administrador se publica como verified_claims."
   },
+  "oauth2.idaEvidenceRetentionDays|label": {
+    "en": "cbbaf32020b58297",
+    "text": "Conservar las pruebas de verificación de identidad durante (días)"
+  },
+  "oauth2.idaEvidenceRetentionDays|description": {
+    "en": "b9bb6f680ffd7aa3",
+    "text": "Cuánto tiempo se conservan las pruebas de la verificación de identidad de una persona tras la hora de la verificación: los datos del documento, registro, avalista o firma, incluidos los números de documento y de serie. Después una tarea diaria las elimina, conservando el marco de confianza, el nivel de garantía, la hora, el proceso y los claims verificados, de modo que lo que recibe una parte de confianza no cambia, y audita a cada persona. 0 conserva las pruebas tanto como el registro."
+  },
   "pki.crlLifetimeMinutes|label": {
     "en": "d97fab4aaf495d26",
     "text": "Cuánto tiempo se declara vigente una CRL"
@@ -4488,32 +4536,40 @@
     "text": "Certificados de cliente TLS por persona"
   },
   "pki.personTlsClientCertificateMax|description": {
-    "en": "7fd3b5724d944994",
-    "text": "Cuántos certificados de cliente TLS aún válidos puede emitirse una persona en el portal de usuario — uno por navegador o dispositivo. Un certificado revocado o caducado no cuenta. Por encima, el portal rechaza (STS-PKI-0170) en lugar de revocar un certificado anterior que alguien puede seguir usando. La emisión también está sujeta a pki.personSelfService y a los dos límites de frecuencia de autoservicio de arriba."
+    "en": "7176310ac2ba891e",
+    "text": "Cuántos certificados de cliente TLS no vencidos puede tener una persona desde el portal de usuario: uno por navegador o dispositivo. Un certificado revocado cuenta hasta que vence, así que revocar uno no deja sitio para otro; una persona que ya tiene más los conserva. Por encima de este número, el portal lo rechaza (STS-PKI-0170). Emitir uno también está sujeto a pki.personSelfService y a los dos límites de frecuencia de autoservicio anteriores."
+  },
+  "pki.personSshCertificateMax|label": {
+    "en": "965110ab182911dd",
+    "text": "Certificados de usuario SSH que una persona puede tener"
+  },
+  "pki.personSshCertificateMax|description": {
+    "en": "6563db4f548d86d0",
+    "text": "Cuántos certificados de usuario SSH no vencidos puede tener una persona, tanto si los emitió en el portal de usuario como si lo hizo un administrador. Un certificado revocado cuenta hasta que vence, porque se conserva hasta entonces; una emisión que también genera un certificado ML-DSA cuenta como dos. Por encima de este número, la emisión se rechaza (STS-SSHCA-0012, HTTP 429) hasta que venza uno."
   },
   "pki.personSigningKeyMax|label": {
     "en": "c0e7cbdfb8a79e59",
     "text": "Pares de claves de firma que una persona puede tener por perfil"
   },
   "pki.personSigningKeyMax|description": {
-    "en": "1d80e5c622370c1b",
-    "text": "Cuántos pares de claves de firma de aserciones todavía válidos puede tener una persona para CADA perfil —RFC 7523 (JWT) y RFC 7522 (SAML 2.0) se cuentan por separado—, ya se hayan emitido en el portal de usuario, los haya emitido un administrador o se hayan subido. Un par de claves revocado o caducado no cuenta. Al superarlo, el portal sustituye su botón Generar por una nota y todas las puertas lo rechazan (STS-PKI-0223) en lugar de revocar un par de claves anterior que alguien todavía puede estar usando."
+    "en": "755b3cf1412e2d5a",
+    "text": "Cuántos pares de claves de firma de aserciones no vencidos puede tener una persona para CADA perfil (RFC 7523 (JWT) y RFC 7522 (SAML 2.0) se cuentan por separado), tanto si se emitieron en el portal de usuario como si los emitió un administrador o se cargaron. Un par de claves revocado cuenta hasta que vence, salvo el revocado en el mismo acto que emite su sustituto (la clave de un PEP remoto rotada con revokePrevious), que deja de contar de inmediato; uno revocado por sí solo y sustituido después sigue contando. Por encima de este número, el portal sustituye su botón Generar por una nota y todas las puertas lo rechazan (STS-PKI-0223)."
   },
   "pki.applicationTlsClientCertificateMax|label": {
     "en": "e59c9133f8c60a2e",
     "text": "Certificados de cliente TLS por aplicación"
   },
   "pki.applicationTlsClientCertificateMax|description": {
-    "en": "286a6641dd93e940",
-    "text": "Cuántos certificados de cliente TLS aún válidos puede emitir un administrador a una aplicación desde su sección Credenciales en /admin/applications o con POST /admin-api/applications/issue-tls-client-certificate — uno por instancia, o dos mientras se rota un certificado. Un certificado revocado o caducado no cuenta. Por encima, la emisión se rechaza (STS-PKI-0180) en lugar de revocar un certificado que una instancia en ejecución puede seguir presentando."
+    "en": "d60cf66d5bd72403",
+    "text": "Cuántos certificados de cliente TLS no vencidos puede emitir un administrador para una aplicación desde su sección Credentials en /admin/applications o POST /admin-api/applications/issue-tls-client-certificate: uno por instancia, o dos mientras se rota un certificado. Un certificado revocado cuenta hasta que vence. Por encima de este número, la emisión se rechaza (STS-PKI-0180)."
   },
   "pki.messageSigningCertificateMax|label": {
     "en": "2078d7e204e3c515",
     "text": "Certificados de firma de mensajes que puede tener un titular"
   },
   "pki.messageSigningCertificateMax|description": {
-    "en": "678ad23609f721b2",
-    "text": "Cuántos certificados de firma de mensajes aún válidos (con los que un solicitante WS-Trust firma su solicitud) puede emitir un administrador para una persona o una aplicación, desde /admin/users, /admin/applications o /admin-api. Un certificado revocado o caducado no cuenta. Por encima, la emisión se rechaza (STS-PKI-0220) en lugar de revocar un certificado con el que alguien quizá siga firmando."
+    "en": "3ace2d5f62e73554",
+    "text": "Cuántos certificados de firma de mensajes no vencidos (con los que un solicitante WS-Trust firma su solicitud) puede emitir un administrador para una persona o una aplicación, desde /admin/users, /admin/applications o /admin-api. Un certificado revocado cuenta hasta que vence. Por encima de este número, la emisión se rechaza (STS-PKI-0220)."
   },
   "pki.pinnedSigners|label": {
     "en": "61f6416af5f10e1b",
@@ -5228,8 +5284,8 @@
     "text": "Máximo de id de tokens revocados conservados por dominio"
   },
   "oauth2.maxRevokedJtis|description": {
-    "en": "29a796836e31f79b",
-    "text": "El máximo de revocaciones de tokens (por jti) que conserva un dominio de confianza, en cada proceso. Una revocación se descarta de todos modos cuando su token ha caducado (el oauth2.expired-token-purge horario), así que esto acota solo las revocaciones de tokens aún no caducados y de tokens cuya caducidad no se conoce. Al llegar al límite se descarta primero una revocación caducada; solo cuando no hay ninguna se olvida la revocación del token que caduca ANTES — **y ese token vuelve a aceptarse en toda comprobación que solo consulta este registro** (introspección, UserInfo, el grant de actualización), hasta que caduque. Cada pérdida así se registra como STS-OAUTH-0787. Auméntelo en lugar de reducirlo: una revocación ocupa unos cien bytes."
+    "en": "24398e8b4931bb7b",
+    "text": "El número máximo de revocaciones de tokens (por jti) que conserva un dominio de confianza, en cada proceso. Una revocación se descarta de todos modos en cuanto su token ha caducado (la tarea horaria oauth2.expired-token-purge), por lo que esto limita solo las revocaciones de tokens aún no caducados y de tokens cuya caducidad se desconoce. Al llegar al límite se descartan las revocaciones caducadas (como mucho una vez por minuto); **una revocación no caducada nunca se olvida**: si no hay ninguna caducada, el registro crece por encima del límite, lo que se registra como STS-OAUTH-1024, y cada revocación desaparece cuando caduca su token. Auméntelo en lugar de reducirlo: una revocación ocupa unos cien bytes."
   },
   "oauth2.clockSkewS|label": {
     "en": "6f51034832d25890",
@@ -9959,6 +10015,38 @@
     "en": "66b5d1a088266f41",
     "text": "Con qué frecuencia cada proceso mantiene al día los archivos subidos que está importando y los informes que está construyendo, y elimina los restos de un proceso que se detuvo (risk.upload-cleanup, report.build-cleanup), y con qué frecuencia el trabajo risk.stalled-imports busca una versión abandonada. Manténgala muy por debajo de risk.importStallMinutes."
   },
+  "risk.uploadsInProgressPerPerson|label": {
+    "en": "7be81233de5016bd",
+    "text": "Cargas de conjuntos de datos en curso por persona"
+  },
+  "risk.uploadsInProgressPerPerson|description": {
+    "en": "06a8fec6514eb0ef",
+    "text": "Cuántas cargas de conjuntos de datos puede tener en curso a la vez un administrador, en el dominio por el que carga, sumando todos los nodos. Una carga está en curso desde que empieza su archivo hasta que termina su importación, termine como termine. Una carga más se rechaza (STS-RISK-0059, HTTP 429) antes de almacenar un solo byte."
+  },
+  "risk.uploadBytesInProgressPerPerson|label": {
+    "en": "a5f77d5eb7ee3b94",
+    "text": "Bytes de cargas en curso por persona"
+  },
+  "risk.uploadBytesInProgressPerPerson|description": {
+    "en": "7f9e6bbdc1bab0c0",
+    "text": "El máximo de bytes que pueden sumar las cargas en curso de un administrador, en todos los nodos juntos. Cada carga cuenta la longitud que declara, o risk.uploadMaxBytes si no declara ninguna. El valor predeterminado equivale a dos cargas del tamaño máximo predeterminado."
+  },
+  "risk.uploadsInProgressPerRealm|label": {
+    "en": "a72cf0345fd35b13",
+    "text": "Cargas de conjuntos de datos en curso por dominio"
+  },
+  "risk.uploadsInProgressPerRealm|description": {
+    "en": "de6ec2195a5acbfd",
+    "text": "Cuántas cargas de conjuntos de datos pueden tener en curso a la vez todas las personas que cargan por un mismo dominio, sumando todos los nodos. Una carga más se rechaza (STS-RISK-0059, HTTP 429) antes de almacenar un solo byte."
+  },
+  "risk.uploadBytesInProgressPerRealm|label": {
+    "en": "c0198fcf7bad60d4",
+    "text": "Bytes de cargas en curso por dominio"
+  },
+  "risk.uploadBytesInProgressPerRealm|description": {
+    "en": "fb07c624620028f9",
+    "text": "El máximo de bytes que pueden sumar las cargas en curso por un mismo dominio, en todos los nodos juntos. Dimensione el directorio de cargas (risk.uploadDirectory) para ello, por cada dominio que cargue."
+  },
   "risk.datasetShrinkLimitPercent|label": {
     "en": "46aea694920bebd6",
     "text": "Mayor reducción aceptada (porcentaje)"
@@ -13230,6 +13318,22 @@
   "report.burstWindowS|description": {
     "en": "a2c810d0b543ac0b",
     "text": "La ventana en la que se cuenta report.burstActsPerSubject, en segundos. Una ventana fija, como todo límite de frecuencia aquí. Un valor más largo que report.actWindowS se cuenta como esa ventana."
+  },
+  "report.artifactsPerPerson|label": {
+    "en": "1f6a70c2f58c8087",
+    "text": "Resultados de informes conservados por persona"
+  },
+  "report.artifactsPerPerson|description": {
+    "en": "79782cf36c67fda6",
+    "text": "Cuántos resultados de informes terminados puede tener una persona a la vez. Por encima de este número, un trabajo nuevo se rechaza (STS-REPORT-0063, HTTP 429) hasta que venza un resultado (report.artifactRetentionS)."
+  },
+  "report.artifactBytesPerPerson|label": {
+    "en": "3e01a3a2dd8c27b5",
+    "text": "Bytes de resultados de informes conservados por persona"
+  },
+  "report.artifactBytesPerPerson|description": {
+    "en": "17587c49edd53358",
+    "text": "El máximo de bytes que pueden ocupar juntos los resultados de informes terminados de una persona. Un trabajo se rechaza cuando la persona ya tiene esa cantidad, y un resultado que la superaría no se almacena y su trabajo falla (STS-REPORT-0063)."
   },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",

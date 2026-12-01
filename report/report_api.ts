@@ -103,7 +103,7 @@ function reportHttpStatus(code: string): number {
     status = 409;
   } else if (code === 'STS-REPORT-0022' || code === 'STS-REPORT-0029') {
     status = 410;
-  } else if (code === 'STS-REPORT-0023') {
+  } else if (code === 'STS-REPORT-0023' || code === 'STS-REPORT-0063') {
     status = 429;
   } else if (code === 'STS-REPORT-0011' || code === 'STS-REPORT-0016' ||
       code === 'STS-REPORT-0017' || code === 'STS-REPORT-0018' ||

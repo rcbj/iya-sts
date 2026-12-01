@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6229** of them, in **58** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6256** of them, in **59** subsystems.
 
 ## Where a code appears
 
@@ -58,13 +58,13 @@ is an ordinary outcome.
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 90
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
 * [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 219
-* [Certificate authority (`STS-PKI`)](#sts-pki) — 303
-* [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 57
+* [Certificate authority (`STS-PKI`)](#sts-pki) — 310
+* [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 58
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 74
 * [EST (RFC 7030) (`STS-EST`)](#sts-est) — 30
 * [SCEP (RFC 8894) (`STS-SCEP`)](#sts-scep) — 48
 * [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 465
-* [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 769
+* [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 775
 * [SAML 2.0 and SAML 1.1 (`STS-SAML`)](#sts-saml) — 121
 * [WS-Trust (`STS-WSTRUST`)](#sts-wstrust) — 87
 * [WS-Federation (`STS-WSFED`)](#sts-wsfed) — 32
@@ -80,7 +80,7 @@ is an ordinary outcome.
 * [TLS and client certificates (`STS-TLS`)](#sts-tls) — 80
 * [OpenID4VCI, OpenID4VP and DID (`STS-VC`)](#sts-vc) — 174
 * [Shared Signals, CAEP and RISC (`STS-SSF`)](#sts-ssf) — 145
-* [Risk scoring (`STS-RISK`)](#sts-risk) — 56
+* [Risk scoring (`STS-RISK`)](#sts-risk) — 58
 * [Mail (`STS-MAIL`)](#sts-mail) — 50
 * [Languages and locales (`STS-I18N`)](#sts-i18n) — 16
 * [GNAP (RFC 9635 / RFC 9767) (`STS-GNAP`)](#sts-gnap) — 362
@@ -89,7 +89,7 @@ is an ordinary outcome.
 * [OATH one-time code tokens (`STS-OATH`)](#sts-oath) — 36
 * [Yubico OTP (`STS-YUBIOTP`)](#sts-yubiotp) — 35
 * [PIV key attestation (`STS-PIV`)](#sts-piv) — 30
-* [OpenSSH user certificates (`STS-SSHCA`)](#sts-sshca) — 11
+* [OpenSSH user certificates (`STS-SSHCA`)](#sts-sshca) — 13
 * [OpenPGP keys and mail encryption (`STS-OPENPGP`)](#sts-openpgp) — 39
 * [Service accounts (`STS-SVCACCT`)](#sts-svcacct) — 44
 * [XACML and access policy (`STS-XACML`)](#sts-xacml) — 273
@@ -105,8 +105,9 @@ is an ordinary outcome.
 * [Identity-provider-initiated sign-in (`STS-LAUNCH`)](#sts-launch) — 7
 * [Registries (`STS-REG`)](#sts-reg) — 193
 * [Protocol debugger (`STS-DBG`)](#sts-dbg) — 29
-* [Reporting (`STS-REPORT`)](#sts-report) — 61
+* [Reporting (`STS-REPORT`)](#sts-report) — 62
 * [Audit export (`STS-AUDIT`)](#sts-audit) — 22
+* [Data retention (`STS-RETAIN`)](#sts-retain) — 9
 
 ## STS-HTTP
 
@@ -1066,9 +1067,9 @@ Raised from: common/pki.js, common/pki_authoring.ts, common/pki_revocation.js, c
 | `STS-PKI-0167` | A TLS listener certificate was asked for with a key algorithm a TLS stack does not serve (only RSA and NIST-curve ECDSA are issued). | the caller's refusal: console page or /admin-api HTTP 400 { ok: false, errors } |
 | `STS-PKI-0168` | A TLS client certificate was asked for with no holder named, or with a subject whose first RDN is not that holder's CN, or with a subject attribute this service does not encode. | the caller's refusal: /portal/signing-key HTTP 400 page, or a console or /admin-api reply |
 | `STS-PKI-0169` | A TLS client certificate was asked for with a key algorithm a browser does not present (RSA 2048/3072, ECDSA P-256/P-384 only), or with a name that is not a short label. | the caller's refusal: /portal/signing-key HTTP 400 page |
-| `STS-PKI-0170` | A person already holds pki.personTlsClientCertificateMax valid TLS client certificates, so another was not issued. | the caller's refusal: /portal/signing-key HTTP 400 page |
+| `STS-PKI-0170` | A person already holds pki.personTlsClientCertificateMax unexpired TLS client certificates, revoked ones included (#2373), so another was not issued. | the caller's refusal: /portal/signing-key HTTP 400 page |
 | `STS-PKI-0171` | A TLS client certificate revocation named a serial the signed-in person holds no certificate under. | the caller's refusal: /portal/signing-key HTTP 400 page |
-| `STS-PKI-0180` | An application already holds pki.applicationTlsClientCertificateMax valid TLS client certificates, so another was not issued. | the caller's refusal (errors on a console or /admin-api reply) |
+| `STS-PKI-0180` | An application already holds pki.applicationTlsClientCertificateMax unexpired TLS client certificates, revoked ones included (#2373), so another was not issued. | the caller's refusal (errors on a console or /admin-api reply) |
 | `STS-PKI-0181` | A TLS client certificate revocation named a serial the application holds no certificate under. | the caller's refusal (errors on a console or /admin-api reply) |
 | `STS-PKI-0182` | A certificate authority tier was built on this node and on another at the same moment; the other committed first and was kept. | the caller's refusal (errors on a console or /admin-api reply) for a deliberate build; none for a startup build, which adopts it |
 | `STS-PKI-0183` | A certificate authority was not built because the store could not be asked whether another node is building it. | HTTP 503 with Retry-After from /admin-api/pki; the caller's refusal (errors on a console reply) elsewhere |
@@ -1108,10 +1109,10 @@ Raised from: common/pki.js, common/pki_authoring.ts, common/pki_revocation.js, c
 | `STS-PKI-0217` | A key pair was not pinned into the xml slot: the certificate supplied with it has a keyUsage without keyEncipherment, and an xml pin is also the key partners encrypt to (#263). | console / /admin-api refusal (HTTP 400) |
 | `STS-PKI-0218` | A certificate authority branch finished building for a realm that had been removed while it was built, and was discarded rather than saved. | none (logged; the realm is gone) |
 | `STS-PKI-0219` | A KDC certificate for PKINIT was asked for with no slot, no principal name, or a key algorithm it is not issued with (#179). | none (the KDC refuses PKINIT, STS-KRB-0197) |
-| `STS-PKI-0220` | A person or an application already holds pki.messageSigningCertificateMax valid message-signing certificates, so another was not issued (#521). | the caller's refusal (errors on a console or /admin-api reply) |
+| `STS-PKI-0220` | A person or an application already holds pki.messageSigningCertificateMax unexpired message-signing certificates, revoked ones included (#2373), so another was not issued (#521). | the caller's refusal (errors on a console or /admin-api reply) |
 | `STS-PKI-0221` | A message-signing certificate revocation named a serial the holder holds no certificate under (#521). | the caller's refusal (errors on a console or /admin-api reply) |
 | `STS-PKI-0222` | PKI.js could not be given the WebCrypto engine when common/crypto_impl/key_material.js loaded, so its certificate and key operations fall back to PKI.js's default engine (#1280). | none (logged at load) |
-| `STS-PKI-0223` | A person already holds pki.personSigningKeyMax valid RFC 7523 (or RFC 7522) signing key pairs, so another was not issued or uploaded (#1290). | the caller's refusal: /account-api/signing-key HTTP 400, a console refusal banner, /admin-api HTTP 400 with {ok:false, errors} |
+| `STS-PKI-0223` | A person already holds pki.personSigningKeyMax unexpired RFC 7523 (or RFC 7522) signing key pairs, revoked ones included (#2373), so another was not issued or uploaded (#1290). A key pair replaced in the act that issued its successor (a remote PEP's revokePrevious) does not count; one revoked by itself does until it expires. | the caller's refusal: /account-api/signing-key HTTP 400, a console refusal banner, /admin-api HTTP 400 with {ok:false, errors} |
 | `STS-PKI-0224` | A signing key pair revocation named a kid, thumbprint or serial the person holds no key pair of that profile under (#1290). | the caller's refusal: /account-api/signing-key HTTP 400, a console refusal banner, /admin-api HTTP 400 with {ok:false, errors} |
 | `STS-PKI-0225` | A signing key pair was asked for with a label that is not a short name (at most 40 letters, digits, spaces, dots, dashes, underscores and brackets) (#1290). | the caller's refusal: /account-api/signing-key HTTP 400, a console refusal banner, /admin-api HTTP 400 with {ok:false, errors} |
 | `STS-PKI-0226` | A realm's signing keys were made before its certificate authority branch, and the branch could not be built or adopted when they were to be certified, so they stay uncertified and a token whose use case asks for x5c or x5u carries none. | none — the keys still sign; the header is left off |
@@ -1205,6 +1206,13 @@ Raised from: common/pki.js, common/pki_authoring.ts, common/pki_revocation.js, c
 | `STS-PKI-0314` | A certificate authority key that would be made in the HSM was made in software instead (ASVS 5.0.0 13.3.3): it is a post-quantum or composite key, or the module offers no mechanism for its kind; or, once per process, a process with an HSM configured (keys.signingKeyToken) makes CA keys in software under `auto`, its token not open or its keystore not persisting. The PKI view shows where each CA key lives. | a warning log line; the CA is built with a software key |
 | `STS-PKI-0315` | A re-key of a certificate authority into the HSM was refused (ASVS 5.0.0 13.3.3): pki.caKeysInHsm does not resolve on in this process (no HSM is configured, the keystore does not persist, or the setting is off), so a new key would be made in software. | the caller's refusal: /admin-api HTTP 400 with {ok:false, errors} |
 | `STS-PKI-0316` | A re-key of a certificate authority into the HSM named no CA that can be re-keyed (ASVS 5.0.0 13.3.3): the tier is not root, intermediate or issuing, the CA is not built, it was imported (its key is the operator's), its key is already in the HSM, or its algorithm is one the HSM cannot hold. | the caller's refusal: /admin-api HTTP 400 with {ok:false, errors} |
+| `STS-PKI-0317` | A TLS client or message-signing certificate, an RFC 7523 or RFC 7522 signing key pair, or an SSH user certificate, was refused because another is being issued to the same holder at this moment, on this node or another (#2373): one issuance per holder at a time (common/holder_lock.js), so the cap is counted once per certificate. Try again when it is done. | HTTP 429 on /account-api; the refusal on a console or /admin-api reply |
+| `STS-PKI-0318` | A TLS client or message-signing certificate, an RFC 7523 or RFC 7522 signing key pair, or an SSH user certificate, was refused because the store every node shares could not be asked for the holder's issuance lock (#2373); a cap this service cannot count is not one it may pass. | HTTP 503 on /account-api; the refusal on a console or /admin-api reply |
+| `STS-PKI-0319` | An issuance of a capped credential outlasted its holder's issuance lock (common/holder_lock.js; five minutes, the last one kept in hand) before its write, so it was not kept and what it made was revoked (#2373): a second issuance that took the lapsed lock could otherwise be counted beside it. Try again. | the caller's refusal: HTTP 503 on /account-api, a console refusal banner, /admin-api HTTP 400 with {ok:false, errors} |
+| `STS-PKI-0320` | A TLS client or message-signing certificate was asked to replace a serial that is not a valid certificate of the same holder and purpose (`replaces`, #2373). The replaced certificates are named, never inferred, so nothing was issued. | the caller's refusal: /account-api/signing-key HTTP 400, a console refusal banner, /admin-api HTTP 400 with {ok:false, errors} |
+| `STS-PKI-0321` | An RFC 7523 or RFC 7522 key pair replaced in the act that issued its successor is revoked on the person's entry, and putting its certificate on its authority's CRL failed (#2373). Every door here refuses it already; it is listed by the pki.replaced-key-listing job within minutes, at the next issuance or revocation for that person, or by revoking it on /admin/pki. | recorded only: an error log line; the issuance succeeded |
+| `STS-PKI-0322` | A certificate was issued to a holder and never written onto their entry or count — the write refused, the issuance stopped by a crash — so it was revoked rather than left valid with nobody holding it (#2373). A crash's certificates are revoked by the holder's next issuance. | recorded only: a warning log line |
+| `STS-PKI-0323` | The writes of an issuance did not commit, and the holder's issuance lock was given back anyway (#2373): holding it for its lifetime blocked the holder for a write that did not happen. The next issuance counts what the store holds. | recorded only: a warning log line |
 
 ## STS-ENROLL
 
@@ -1271,6 +1279,7 @@ Raised from: common/cert_enrollment.ts, common/enrollment_monitor.ts.
 | `STS-ENROLL-0095` | The profile is not in the application's own <family>AllowedProfiles, which replaces the realm's list for it. | each protocol's own refusal (ACME invalidProfile, an RFC 7030 HTTP 403, an RFC 8894 failInfo) |
 | `STS-ENROLL-0096` | EST refused an application an authentication method or /serverkeygen that its own estBasicAuthentication, estCertificateAuthentication or estServerKeyGeneration turns off. | RFC 7030 HTTP 403 |
 | `STS-ENROLL-0097` | An enrollment request, or the certificate presented to re-enroll, names a person as a service account (urn:sts:sa:<name>, #1827), and in this realm that entry is not one. | ACME rejectedIdentifier, EST HTTP 403, SCEP badRequest |
+| `STS-ENROLL-0098` | An ACME External Account Binding key was not made because the entry already keeps 50 EAB keys, bound and unused together (ASVS 5.0.0 5.2.4, #2373). A bound key is kept for the account it describes, so binding each and making another grew the entry without bound. Delete one first. | HTTP 429 on the portal, the console or /admin-api |
 
 ## STS-ACME
 
@@ -2601,7 +2610,7 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-0784` | Under FAPI 1.0 Advanced, an authorization request (its signed request object) named no scope; RFC 6749 section 3.3's refusal rather than a default (#187). | invalid_request |
 | `STS-OAUTH-0785` | An RP-Initiated Logout request carried a post_logout_redirect_uri with neither an id_token_hint nor a client_id, so it was not followed (section 2: nothing confirms the address, #187). | none (the sign-out page says so; no redirect) |
 | `STS-OAUTH-0786` | A CAEP session-revoked (or, for a replay, risk-level-change) about a revoked OAuth grant could not be delivered; the revocation stands (#239). | none (a log line) |
-| `STS-OAUTH-0787` | A realm's register of revoked token ids reached oauth2.maxRevokedJtis and none of its entries had expired, so the revocation whose token expires soonest was forgotten to make room (#345): that token, if it is still unexpired, is accepted again by a check that asks only this register. | none — logged, at most once a minute per process |
+| `STS-OAUTH-0787` *(retired)* | A realm's register of revoked token ids reached oauth2.maxRevokedJtis and none of its entries had expired, so the revocation whose token expires soonest was forgotten to make room (#345): that token, if it is still unexpired, is accepted again by a check that asks only this register. Retired by #2321: an unexpired revocation is never forgotten now (STS-OAUTH-1024). | none — logged, at most once a minute per process |
 | `STS-OAUTH-0788` | A person's identity verifications could not be sealed under a durable key-encryption key, so they were not written; or the sealed value on the entry will not open under this process's key and is read as none. | none (a refusal of the console or API write; verified_claims is omitted on a read) |
 | `STS-OAUTH-0789` | An authorization code was presented at the token endpoint a second time, and its first presentation redeemed nothing (it was refused, or is still being answered). A code is presented once whatever the outcome (#424) unless oauth2.codeReplayIdempotent relaxes it outside RFC 9700 mode. | 400 invalid_grant (RFC 6749 section 4.1.2); the flow starts over |
 | `STS-OAUTH-0790` | A token exchange was refused because the semantics chosen (delegation or impersonation) are not allowed by the actor's or the subject's entry (#186). | 400 invalid_request (RFC 8693 section 2.2.2) |
@@ -2702,6 +2711,12 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-1019` | The groups endpoint was presented an access token with no person behind it (a client_credentials token), which has no groups (#2247). | RFC 6750 section 3.1: HTTP 401 invalid_token |
 | `STS-OAUTH-1020` | The groups endpoint could not sign the JWT it answers with, under the algorithm the client registered for its ID Tokens or the realm's default (#2247). | HTTP 500 server_error |
 | `STS-OAUTH-1021` | The groups endpoint was presented an access token that carries no overage reference to it (_claim_names mapping a claim to sts-groups, whose _claim_sources endpoint is this realm's /oauth2/groups): only a token issued with a groups claim over groups.claimMaxBytes may redeem one (#2247). | RFC 6750 section 3.1: HTTP 401 invalid_token |
+| `STS-OAUTH-1022` | The outstanding tokens carrying an authorization that was taken away (a role, a role or group membership, a delegated permission, an allowed scope) could not all be revoked (oauth2.revokeOnAuthorizationChange, ASVS 5.0.0 8.3.2). The change stands; the tokens not revoked are accepted until they expire. | none (recorded only) |
+| `STS-OAUTH-1023` | A slice of the tokens to revoke after a large authorization change could not be claimed, because the claim store could not be asked (the oauth2.authorization-revocation job, ASVS 5.0.0 8.3.2). The pending change stays where it was, and the next run of the job asks again. | none (recorded only) |
+| `STS-OAUTH-1024` | A realm's register of revoked token ids is over oauth2.maxRevokedJtis with no expired revocation to drop (#2321). Nothing is forgotten: the register grows past the cap, and each revocation goes when its token expires. Raise the setting. | none — logged, at most once a minute per process |
+| `STS-OAUTH-1025` | The subjects left after the first slice of a large authorization change could not be written down for the oauth2.authorization-revocation job (#2321): their tokens are not revoked and are accepted until they expire. The change stands; the audit row of the change carries this code. | none (recorded only) |
+| `STS-OAUTH-1026` | A chunk of subjects a pending authorization change names was missing from oauth2.authorizationRevocationChunks when the oauth2.authorization-revocation job reached it (#2321): those subjects keep their tokens until they expire. The job goes on with the next chunk, and the change's audit row carries this code. | none (recorded only) |
+| `STS-OAUTH-1027` | A refresh was refused because every scope its grant carried is a delegated permission the client no longer holds (#2372 follow-up): narrowed, nothing would be left, and an empty scope would read as everything asked for. | invalid_scope (RFC 6749 section 5.2), HTTP 400 |
 
 ## STS-SAML
 
@@ -4589,6 +4604,8 @@ Raised from: risk/, admin-ui/risk_admin.ts.
 | `STS-RISK-0056` | Too many lines of a dataset file were not rows of its format (ASVS 5.0.0 5.2.2). | the version is refused |
 | `STS-RISK-0057` | A dataset version named to an import, an activation, a deletion or a reload is not one this service could have recorded — empty, longer than 200 characters, or holding a control character or half of a surrogate pair — or a licence, attribution, source or SHA-256 an import names holds a NUL or half of a surrogate pair. Refused before the store is asked (fuzz run #500). | HTTP 400 |
 | `STS-RISK-0058` | An authentication at HIGH risk was REFUSED for an application the issuance policy says risk may never lock out (the role-issuance template's neverLockOut, the console by default), because the person holds no second factor to step up with and risk.refuseProtectedHighWithoutStepUp is on (ASVS 5.0.0 8.4.2). With it off this is permitted with the alarm, STS-RISK-0038. Enrol a second factor for this person; the deployment's management credential reaches /admin-api meanwhile. | the issuance is refused as a failed authentication; recorded on the audit row |
+| `STS-RISK-0059` | A risk dataset upload was refused on the upload quota (ASVS 5.0.0 5.2.4, #2321): the administrator's, or the realm's, uploads in progress already reach risk.uploadsInProgressPerPerson / PerRealm, or this one would take their bytes past risk.uploadBytesInProgressPerPerson / PerRealm. Counted on every node together; an upload stops counting when its import ends. Nothing of it is stored. | HTTP 429; nothing stored |
+| `STS-RISK-0060` | A risk dataset upload was refused because the store every node shares could not count it against the upload quota (#2321). A quota that cannot be proven is not granted; nothing is stored. | HTTP 503; nothing stored |
 
 ## STS-MAIL
 
@@ -5281,6 +5298,8 @@ Raised from: common/ssh_user_ca.ts, common/ssh_issued.ts, common/pki.js, pki/pki
 | `STS-SSHCA-0009` | An SSH user certificate written onto a person's entry by a door other than the CA was refused and taken off again: its serial was never issued by this realm, was issued to somebody else, was revoked (a revocation is permanent) or has expired, or the value differs from what the CA issued. Audited with the writer (#2050). | none — audited |
 | `STS-SSHCA-0010` | An SSH user certificate was removed from its holder's entry, which revokes it, and the revocation could not be recorded or the KRL rebuilt; the entry no longer names it and the next KRL build tries again (#2050). | none — logged |
 | `STS-SSHCA-0011` | An administrator's issuance of a person's SSH user certificate (POST /admin-api/hardware-tokens/issue-ssh) threw rather than issuing or refusing; nothing was answered as issued (#2071). | HTTP 500 |
+| `STS-SSHCA-0012` | An SSH user certificate was refused because its owner already holds pki.personSshCertificateMax unexpired SSH user certificates, revoked ones included (ASVS 5.0.0 5.2.4, #2321). A certificate stops counting when it expires. | HTTP 429 on /account-api and /admin-api |
+| `STS-SSHCA-0013` | An SSH user certificate was asked for with no subject to issue it to, so the per-person cap could not be counted and nothing was issued (#2373). | the caller's refusal: HTTP 400 on /account-api, /admin-api HTTP 400 with {ok:false, errors} |
 
 ## STS-OPENPGP
 
@@ -5614,7 +5633,7 @@ Raised from: xacml/, common/access_gate.ts, common/issuance_gate.js, common/role
 | `STS-XACML-0299` | issue-pep-credential named a person who is not a service account: a remote PEP's identity is one, and its key names it urn:sts:sa:<name> (#1827, phase 3). | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
 | `STS-XACML-0300` | A reverse-proxy route's `path` is /.iya-pep or under /.iya-pep/, the prefix the proxy reserves for its own callback and sign-out (#1830): an updated PEP refuses the whole configuration. | HTTP 400 on /admin-api; configured: false at the pull |
 | `STS-XACML-0301` | issue-pep-credential named a service account that does not hold REMOTE_PEPS (it is not in the group roles.remotePepGroup names), so the key would authenticate an entry no PEP door admits (#1827, phase 3). | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
-| `STS-XACML-0302` | issue-pep-credential certified and registered the new key, and revokePrevious could not revoke one of the entry's other RFC 7523 keys; the new key works, and the old one still does too (#1827, phase 3). | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
+| `STS-XACML-0302` | issue-pep-credential certified and registered the new key, and revokePrevious could not revoke one of the entry's other RFC 7523 keys; the new key works, and the old one still does too (#1827, phase 3), and still counts toward pki.personSigningKeyMax (#2373). | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
 | `STS-XACML-0303` | A role was written with a membership mode other than static or dynamic-selectable (#1072). | — |
 | `STS-XACML-0304` | A dynamic selectable role was written with a member or a conferring client (#1072): such a role is held by nobody and offered at sign-in, so the write was refused, whether it made a role with members dynamic or added a member to a dynamic role. | — |
 | `STS-XACML-0305` | A console or native role was to be made dynamic selectable (#1072); their holders are fixed, so the write was refused. | — |
@@ -7042,6 +7061,7 @@ Raised from: report/.
 | `STS-REPORT-0060` | A stored report definition no longer holds to the Reports API model (a filter naming a parameter longer than 64 characters, saved before #1579 bounded it), so it is answered without its document and parameters, and a run of it is refused for its query. | recorded |
 | `STS-REPORT-0061` | A report over a source for report administrators only (auditEvents, authActivity, credentialHolders: the catalog marks them adminOnly) was refused because the caller — or, for a scheduled run, the definition's owner — does not hold REPORT_ADMIN, or the access-control policy refused the source: a query, a job, a definition saved or run, or a result downloaded (#2126, ASVS 5.0.0 8.2.3). A definition saved before stays visible to its owner. | forbidden (HTTP 403); recorded for a scheduled run, whose occurrence is consumed |
 | `STS-REPORT-0062` | A caller of the Reports API made more expensive acts (an ad hoc query or preview, a job queued, a saved definition run, a result downloaded) than report.actsPerSubject allows in a report.actWindowS window, counted by the token's subject; further acts are refused until the window passes, and the other operations go on (#2167, ASVS 5.0.0 2.4.2). Also more than report.burstActsPerSubject such acts in a report.burstWindowS window, refused for the seconds left of it. | too_many_requests (HTTP 429) with Retry-After |
+| `STS-REPORT-0063` | A report job was refused, or failed, on its owner's quota (ASVS 5.0.0 5.2.4, #2321): the finished results they hold, with their jobs queued and running, already reach report.artifactsPerPerson, or the bytes those results hold reach report.artifactBytesPerPerson — or, before a result is stored, that result would pass it. A result is released when it expires (report.artifactRetentionS). | quota_exceeded (HTTP 429) at the submission; the job fails with quota_exceeded otherwise |
 
 ## STS-AUDIT
 
@@ -7073,6 +7093,24 @@ Raised from: common/audit_export.ts, mgmt-api/audit_export_api.ts.
 | `STS-AUDIT-0021` | The append-only audit log's start (this process's events read back, the old ring copied) or its retention run failed; the service runs and retention is asked again on the next run (#1616). | — |
 | `STS-AUDIT-0022` | sts_audit is there and the two functions rows leave it through are not, so retention cannot remove old rows: the schema script was not run as the table owner (#1616). | — |
 | `STS-AUDIT-0023` | An audit-export file could not be rotated: no destination name could be claimed with an exclusive create. | — |
+
+## STS-RETAIN
+
+**Data retention.** Identity-verification evidence removed after its retention, and dormant and disabled accounts listed for review and, only when an operator turns it on, deleted (ASVS 5.0.0 14.2.7).
+
+Raised from: common/ida_evidence_retention.ts, common/account_review.ts.
+
+| Code | What failed | Client sees |
+|---|---|---|
+| `STS-RETAIN-0001` | The identity-verification evidence index was not kept in step with a write of a person's verifications or entry; that person's evidence is not removed on time until their verifications are next written (ASVS 5.0.0 14.2.7). | — |
+| `STS-RETAIN-0002` | The identity-verification evidence retention job failed in a realm: the index or the directory could not be read. Nothing was removed that run; the next run tries again. | — |
+| `STS-RETAIN-0003` | The evidence of one person's identity verifications older than oauth2.idaEvidenceRetentionDays could not be removed: the directory did not store the change. It is tried again at the next run. | — |
+| `STS-RETAIN-0004` | The account review index was not kept in step with a person's activity or a write of their entry. The write is kept by this process and made at the next account.review-backfill run; until then the person may be listed from an older time. The optional delete never acts on the row alone: it resolves the person by subject and skips anybody still holding a session. | — |
+| `STS-RETAIN-0005` | An account review job failed in a realm (the backfill of people from before the index, or the optional delete of dormant and disabled accounts); the next run tries again. | — |
+| `STS-RETAIN-0006` | The optional delete job did not delete a dormant or disabled account: the administrator's delete refused it (the bootstrap administrator, the last holder of a console role, an entry with children) or failed. The account stays listed. | — |
+| `STS-RETAIN-0007` | The account review list could not be read: the store refused a question of the index. | HTTP 503 { ok: false, errors } from /admin-api/account-review |
+| `STS-RETAIN-0008` | A request for the account review list named a list other than dormant or disabled, or a cursor no page handed back. | HTTP 400 { ok: false, errors } from /admin-api/account-review |
+| `STS-RETAIN-0009` | A delete that named the subject it expected found another person under the name (renamed, or deleted and made again): nothing was deleted. The optional delete of dormant and disabled accounts names its subject so a name that changed hands is never deleted in its former holder's place. | — |
 
 ## Adding a code
 

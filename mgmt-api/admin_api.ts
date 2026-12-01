@@ -4077,6 +4077,61 @@ class AdminApi {
           log.debug("Leaving the management API CSP reports endpoint.");
         } },
 
+      // ACCOUNT REVIEW (ASVS 5.0.0 14.2.7): Directory > Account review, a
+      // page of the realm's dormant or disabled accounts out of
+      // `common/account_review.ts`'s index (never a walk), and the page's
+      // settings. A read: the page has no control but its settings forms,
+      // which post `set-many` to `/admin/config`.
+      { method: 'GET', path: BASE + '/account-review', tag: 'Directory',
+        operationId: 'getAccountReview',
+        mirrors: 'GET /admin/account-review',
+        parameters: [
+          { name: 'list', in: 'query', required: false,
+            schema: { type: 'string', enum: ['dormant', 'disabled'] },
+            description: 'Which list: `dormant` (the default) or ' +
+                         '`disabled`.' },
+          { name: 'per', in: 'query', required: false,
+            schema: { type: 'integer', minimum: 1, maximum: 500 },
+            description: 'Rows per page, 50 by default.' },
+          { name: 'after', in: 'query', required: false,
+            schema: { type: 'string', maxLength: 256 },
+            description: 'Where the page starts: the `next` the page ' +
+                         'before answered.' }
+        ],
+        handler: function (req, res) {
+          log.debug("Entering the management API account review endpoint.");
+          const review = require('../common/account_review');
+          const q = req.query || {};
+          Promise.resolve().then(function () {
+            return review.view({ list: q.list, per: q.per,
+                                 after: q.after });
+          }).then(function (view) {
+            if (!view.ok) {
+              // error-code: none — the view's own code, read off its answer
+              errorCodes.mark(res, view.code || 'STS-RETAIN-0008');
+              self.sendJson(res, 400, { ok: false, errors: [view.error] });
+              log.debug("Leaving the management API account review " +
+                        "endpoint. Refused.");
+              return;
+            }
+            delete view.ok;
+            self.sendJson(res, 200, Object.assign(view, {
+              settings: require('../admin-ui/admin')
+                .configSettingsJson(review.PAGE)
+            }));
+            log.debug("Leaving the management API account review endpoint.");
+          }, function (e) {
+            log.error(errorCodes.tag('STS-RETAIN-0007') + 'account review: ' +
+                      'the list could not be read: ' +
+                      ((e && e.message) || e));
+            errorCodes.mark(res, 'STS-RETAIN-0007');
+            self.sendJson(res, 503, { ok: false, errors: ['The account ' +
+              'review list could not be read just now; try again.'] });
+            log.debug("Leaving the management API account review endpoint. " +
+                      "Failed.");
+          });
+        } },
+
       // MALWARE SCANNING (#1501).
       { method: 'GET', path: BASE + '/malware-scanning', tag: 'Service',
         operationId: 'getMalwareScanning',

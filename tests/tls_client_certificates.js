@@ -632,6 +632,104 @@ async function childBody() {
                              session: afterRevoke.body.session,
                              revocation: afterRevoke.body.revocation }));
   }
+  // -------------------------------------------------------------------------
+  // E. THE CAP COUNTS EVERY UNEXPIRED CERTIFICATE, REVOKED ONES INCLUDED
+  // (ASVS 5.0.0 5.2.4, #2373), from the holder index, one issuance per
+  // holder at a time
+  // -------------------------------------------------------------------------
+  t.check(tlsClient.heldCount(REALM, PERSON) === 1,
+          'E: the index counts the person\'s one certificate, revoked as it ' +
+          'is', String(tlsClient.heldCount(REALM, PERSON)));
+  config.setOverride('pki.personTlsClientCertificateMax', '1');
+  const reissued = await inRealm(function () {
+    return tlsClient.issue(undefined, { username: PERSON });
+  });
+  t.check(!reissued.ok && errorCodes.codeOf(reissued) === 'STS-PKI-0170',
+          'E: revoke-and-issue-again is refused at the cap: the revoked ' +
+          'certificate still counts', JSON.stringify(reissued.errors));
+  config.clearOverride('pki.personTlsClientCertificateMax');
+  const realNow = Date.now;
+  Date.now = function () {
+    return realNow() + 4000 * 86400 * 1000;
+  };
+  try {
+    t.check(tlsClient.heldCount(REALM, PERSON) === 0,
+            'E: once it expires it stops counting, and the place is free');
+  } finally {
+    Date.now = realNow;
+  }
+  const both = await inRealm(function () {
+    return Promise.all([
+      tlsClient.issue(undefined, { username: 'tlsbob', label: 'one' }),
+      tlsClient.issue(undefined, { username: 'tlsbob', label: 'two' })]);
+  });
+  const codes = both.map(function (one) {
+    return one.ok ? 'ok' : errorCodes.codeOf(one);
+  }).sort().join(',');
+  t.check(codes === 'STS-PKI-0317,ok',
+          'E: two issuances to one holder at once: one is issued and the ' +
+          'other refused STS-PKI-0317, so the cap is counted once each',
+          codes);
+  t.check(both.filter(function (one) {
+    return !one.ok;
+  }).every(function (one) {
+    return one.status === 429;
+  }), 'E: and that refusal says 429');
+  const after = await inRealm(function () {
+    return tlsClient.issue(undefined, { username: 'tlsbob', label: 'three' });
+  });
+  t.check(after.ok, 'E: the holder\'s lock is given back when its issuance ' +
+          'ends', JSON.stringify(after.errors || ''));
+  // A ROTATION IS EXEMPT (rcbj's decision on #2373): an issuance naming
+  // the certificates it replaces counts as if they were gone, revokes them
+  // under the same lock, and they stop counting at once.
+  const validOf = function (who) {
+    return tlsClient.listFor(REALM, who).filter(function (one) {
+      return one.state === 'valid';
+    });
+  };
+  const capNow = tlsClient.heldCount(REALM, 'tlsbob');
+  config.setOverride('pki.personTlsClientCertificateMax', String(capNow));
+  try {
+    const turns = [];
+    for (let i = 0; i < capNow + 1; i++) {
+      const from = validOf('tlsbob')[0];
+      const turned = await inRealm(function () {
+        return tlsClient.issue(undefined, { username: 'tlsbob',
+          label: 'turn ' + i, replaces: [from.serialHex] });
+      });
+      turns.push({ ok: turned.ok, replaced: (turned.replaced || []).length,
+                   code: turned.ok ? '' : errorCodes.codeOf(turned) });
+    }
+    t.check(turns.every(function (one) {
+      return one.ok && one.replaced === 1;
+    }), 'R1. ' + (capNow + 1) + ' rotations naming what they replace, at a ' +
+        'cap of ' + capNow + ', all succeed', JSON.stringify(turns));
+    t.check(tlsClient.heldCount(REALM, 'tlsbob') === capNow,
+            'R2. and the count stays at the cap: each replaced one stopped ' +
+            'counting', String(tlsClient.heldCount(REALM, 'tlsbob')));
+    const notTheirs = await inRealm(function () {
+      return tlsClient.issue(undefined, { username: 'tlsbob',
+        replaces: ['00deadbeef'] });
+    });
+    t.check(!notTheirs.ok && errorCodes.codeOf(notTheirs) === 'STS-PKI-0320',
+            'R3. a serial that is not a valid certificate of the holder\'s ' +
+            'refuses the issuance before anything is made (STS-PKI-0320)',
+            errorCodes.codeOf(notTheirs));
+    const victim = validOf('tlsbob')[0];
+    const byHand = tlsClient.revoke(REALM, 'tlsbob', victim.serialHex,
+                                    'cessationOfOperation');
+    const separate = await inRealm(function () {
+      return tlsClient.issue(undefined, { username: 'tlsbob' });
+    });
+    t.check(byHand.ok && !separate.ok &&
+            errorCodes.codeOf(separate) === 'STS-PKI-0170',
+            'R4. a certificate revoked on its own and a separate issue is ' +
+            'still refused at the cap: the revoked one counts until it ' +
+            'expires', errorCodes.codeOf(separate));
+  } finally {
+    config.clearOverride('pki.personTlsClientCertificateMax');
+  }
   await new Promise(function (ok) {
     listener.close(ok);
   });

@@ -28,6 +28,11 @@
 // than max(32, maxConcurrentPerRealm * 8). The caps on jobs actually
 // running are the settings themselves, applied when a job is claimed.
 // When both ceilings are full the refusal is the realm's.
+//
+// And an enqueue is refused when the subject's results held plus its jobs
+// queued and running already reach report.artifactsPerPerson, or what it
+// holds reaches report.artifactBytesPerPerson (ASVS 5.0.0 5.2.4, #2321;
+// `holdings.ts`, STS-REPORT-0063).
 // ---------------------------------------------------------------------------
 
 import bunyan = require('bunyan');
@@ -40,6 +45,7 @@ import Catalog = require('./catalog');
 import Limits = require('./limits');
 import Query = require('./query');
 import Staging = require('./staging');
+import Holdings = require('./holdings');
 
 const log = bunyan.createLogger({ name: 'sts-report-jobs' });
 
@@ -136,6 +142,11 @@ function reportSubmit(spec: any): any {
     log.debug("Leaving reportSubmit(). Subject ceiling.");
     return reportRefuse('STS-REPORT-0023', 'too_many_jobs',
       'This account already has as many report jobs as it may queue.');
+  }
+  const over = Holdings.refusal(spec.owner, limits, active.subject, 0);
+  if (over) {
+    log.debug("Leaving reportSubmit(). Quota.");
+    return reportRefuse(over.code, over.error, over.description);
   }
   const plan = spec.plan;
   const now = Date.now();

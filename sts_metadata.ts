@@ -7967,6 +7967,13 @@ const ENDPOINTS: EndpointEntry[] = [
           'Security Policy violations browsers reported for this realm, ' +
           'counted by directive by this node\'s front process, and the ' +
           'forward setting. It changes nothing.' },
+  { path: '/admin-api/account-review', group: 'Management API',
+    name: 'Account review',
+    specs: ['openapi'],
+    what: 'NON-SPEC (ASVS 5.0.0 14.2.7). GET /admin/account-review over ' +
+          'JSON: a page of the realm\'s dormant or disabled accounts, ' +
+          'read from an index rather than the directory, and the settings ' +
+          'that decide them. It changes nothing.' },
   { path: '/admin-api/malware-scanning', group: 'Management API',
     name: 'Malware scanning',
     specs: ['openapi'],

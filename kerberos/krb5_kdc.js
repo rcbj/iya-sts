@@ -5230,6 +5230,12 @@ async function answerTgsReq(request, state) {
       "'s ticket for " + body.sname.name.join('/') + ' — authtime stays at ' +
       ticketPart.authtime.toISOString() + ', capped at renew-till ' +
       ticketPart.renewTill.toISOString());
+    // A renewal is the person still active (ASVS 5.0.0 14.2.7): the account
+    // review counts it as it counts a refresh grant. Never throws.
+    if (ticketPart.cname.name.length === 1 &&
+        ticketPart.crealm === answeringRealm) {
+      stats.noteActivityForReview(ticketPart.cname.name[0], '');
+    }
   }
 
   // WHO is this ticket for? Ordinarily whoever presented the TGT — but S4U

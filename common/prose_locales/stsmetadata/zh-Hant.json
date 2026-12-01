@@ -2511,6 +2511,10 @@
     "en": "f7253840480f3165",
     "text": "NON-SPEC (#2164). 以 JSON 形式提供 GET /admin/csp-reports:瀏覽器為本領域回報的內容安全政策違規,由本節點的前端處理程序依指令計數,以及轉送設定。不做任何變更。"
   },
+  "stsmetadata.endpoints./admin-api/account-review.what": {
+    "en": "13d1d0c73fbc0a9c",
+    "text": "NON-SPEC（ASVS 5.0.0 14.2.7）。以 JSON 形式提供 GET /admin/account-review：領域中休眠或已停用帳戶的一頁，從索引而非目錄讀取，以及決定它們的設定。不變更任何內容。"
+  },
   "stsmetadata.endpoints./admin-api/malware-scanning.what": {
     "en": "14ed85bab8488344",
     "text": "NON-SPEC (#1501). 以 JSON 形式提供 GET /admin/malware-scanning：是否掃描上傳的檔案以及執行掃描的 ICAP 服務。不做任何變更。"

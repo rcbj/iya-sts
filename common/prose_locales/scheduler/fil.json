@@ -1,4 +1,20 @@
 {
+  "sched.jobs.account.delete-dormant.title": {
+    "en": "42ea88cdcdb6e055",
+    "text": "Mga binurang hindi aktibo at naka-disable na account"
+  },
+  "sched.jobs.account.delete-dormant.describe": {
+    "en": "dd56e9d893146c21",
+    "text": "Naka-off maliban kung higit sa 0 ang account.deleteDormantAfterDays (0 ito bilang default). Binubura ang bawat account na nakalista bilang dormant o disabled na nanatiling nakalista nang ganoon karami pang araw, sa sariling pagbura ng administrator na pinangangalanan ang subject na inaasahan nito, hindi kailanman ang isang service account o sinumang may hawak na session o token, at hindi ang isang administrator, isang taong na-provision ng SCIM o federated maliban kung pinangalanan sila ng account.deleteIncludes, at ina-audit ang pagtakbo. Binabasa lamang ang mga row ng review index, hindi kailanman ang directory."
+  },
+  "sched.jobs.account.review-backfill.title": {
+    "en": "3c849ac348ae333b",
+    "text": "Pagsusuri ng account: mga tao bago ang 1.2.0"
+  },
+  "sched.jobs.account.review-backfill.describe": {
+    "en": "2acb305e7f910b58",
+    "text": "Itinatala ang mga taong umiiral na bago ang account review index, isang bahagi bawat pagtakbo ayon sa pagkakasunod ng key, sa huli nilang multi-factor na pag-sign in o sa paggawa ng account, upang mapangalanan sila ng mga listahan ng dormant at disabled, at sinusubukang muli ang anumang pagsulat sa index na nabigo. Wala nang ginagawa kapag nabasa na ang bawat tao."
+  },
   "sched.jobs.admin.dual-control.title": {
     "en": "4a848357fc83f6c6",
     "text": "Pag-expire ng mga pag-apruba ng dalawang tao"
@@ -183,6 +199,14 @@
     "en": "bbcb6fbdb123f2c7",
     "text": "Muling isinusulat ang rehistro ng hardware token at ang mga imbentaryo ng OATH at YubiKey OTP mula sa mga token sa mga entry ng mga tao, na siyang master: pinapatakbo nang mano-mano pagkatapos ng restore o kapag hindi tugma ang isang index sa isang entry."
   },
+  "sched.jobs.identity-assurance.evidence-retention.title": {
+    "en": "001f9c55779b5729",
+    "text": "Pagpapanatili ng ebidensya ng beripikasyon ng pagkakakilanlan"
+  },
+  "sched.jobs.identity-assurance.evidence-retention.describe": {
+    "en": "a3f4501f7515c6ab",
+    "text": "Binubura ang ebidensya (mga numero ng dokumento, nag-isyu, serial, detalye ng rekord o nanunumpa) ng bawat beripikasyon ng pagkakakilanlan na mas luma kaysa sa oauth2.idaEvidenceRetentionDays, pinananatili ang trust framework, antas ng katiyakan, oras, proseso at mga na-beripikang claim nito, at ina-audit ang bawat tao. Ang mga dapat nang hilera lamang ng index ng ebidensya ang binabasa, hindi kailanman ang directory, maliban sa isang bahagi ng mga may hawak bawat pagtakbo hanggang maitala ang mga nauna sa index."
+  },
   "sched.jobs.keys.credential-signer-rotate.title": {
     "en": "1b6cffa22d5fa379",
     "text": "Pag-rotate ng credential signer"
@@ -310,6 +334,14 @@
   "sched.jobs.mail.deliver.describe": {
     "en": "b1ea77995ea52a10",
     "text": "Ipinapadala ang bawat naka-queue na mensaheng dapat nang ipadala — retry na lumipas na ang backoff, lease na nag-lapse, row na naibalik matapos ang restart — dina-dead-letter ang anumang pending pa lampas sa mail.retentionS, at inaalis ang mga tapos nang row na lampas dito."
+  },
+  "sched.jobs.oauth2.authorization-revocation.title": {
+    "en": "8e2a25c83653ab20",
+    "text": "Pagbawi ng token pagkatapos ng pagbabago sa awtorisasyon"
+  },
+  "sched.jobs.oauth2.authorization-revocation.describe": {
+    "en": "697ea46953681d4a",
+    "text": "Binabawi ang mga nakabinbing token ng mga tao at client na kinuhanan ng isang malaking pagbabago sa awtorisasyon, isang bahagi sa bawat pagkakataon, matapos bawiin mismo ng write ang unang bahagi (oauth2.revokeOnAuthorizationChange). Kinukuha ang bawat bahagi at inililipat ang cursor sa pamamagitan ng compare and set, kaya ang pagbabagong hindi natapos ng isang node ay tinatapos ng susunod na run sa alinmang node. Naka-off sa realm na walang naghihintay."
   },
   "sched.jobs.oauth2.backchannel-logout-sweep.title": {
     "en": "4cbeb4551a77fd01",
@@ -494,6 +526,14 @@
   "sched.jobs.pki.pins.audit.describe": {
     "en": "e5cc243756f71f7e",
     "text": "Isinasailalim ang bawat naka-pin na certificate at bawat entry ng signer truststore ng realm sa mga pagsusuri ng paranoid PKI mode, iniingatan ang resultang iginuguhit ng /admin/pki/trust, at nilolog at ime-mail ang nagbago."
+  },
+  "sched.jobs.pki.replaced-key-listing.title": {
+    "en": "50eee89588ef4db6",
+    "text": "Paglista sa CRL ng mga napalitang key pair"
+  },
+  "sched.jobs.pki.replaced-key-listing.describe": {
+    "en": "9f554107fb7b0ba2",
+    "text": "Inilalagay sa CRL ng kanilang awtoridad ang mga signing key pair na pinalitan ng rotation na nabigo ang paglista noon, para malaman ng relying party na nagbabasa ng CRL o nagtatanong sa OCSP responder na binawi na ang mga ito nang hindi na kumikilos muli ang tao."
   },
   "sched.jobs.post-login.activity-mail.title": {
     "en": "ae44cc986739ab6b",

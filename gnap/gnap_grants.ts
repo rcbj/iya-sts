@@ -3438,6 +3438,12 @@ class GnapGrants {
         await store.unspend(spent.handle);
       }
     }
+    // A continuation answered for a person is that person still active
+    // (ASVS 5.0.0 14.2.7): the account review counts it as a refresh grant.
+    if (result && result.ok && caller.grant && caller.grant.ro &&
+        caller.grant.ro.username) {
+      stats.noteActivityForReview(String(caller.grant.ro.username), '');
+    }
     log.debug("Leaving GnapGrants.continueGrant().");
     return result;
   }

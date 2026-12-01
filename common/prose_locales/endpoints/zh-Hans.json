@@ -1451,6 +1451,10 @@
     "en": "ff0444716f951c5e",
     "text": "CSP 违规报告"
   },
+  "endpoints.route./admin-api/account-review.name": {
+    "en": "b543a0bd4da1ee5b",
+    "text": "帐户复核"
+  },
   "endpoints.route./admin-api/malware-scanning.name": {
     "en": "48adceb89b5e59c8",
     "text": "恶意软件扫描"
