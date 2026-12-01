@@ -11422,6 +11422,42 @@ function create(options) {
       });
     },
 
+    // HOW THE ROLE LOGS IN (#2412): the rotation hands MariaDB a
+    // `mysql_native_password` hash, so an account on another plugin (ed25519,
+    // PARSEC, a chain of several) would be moved to that one by the change
+    // (PARSEC itself is #2418).
+    // Asked with `SHOW CREATE USER CURRENT_USER`, which an account may ask of
+    // itself with no grant. PostgreSQL stores the SCRAM verifier as given,
+    // so there is nothing to ask. Never throws.
+    ownLoginPlugin: function () {
+      log.debug("Entering ownLoginPlugin(). engine=" + engine);
+      if (engine !== 'mariadb') {
+        log.debug("Leaving ownLoginPlugin(). PostgreSQL.");
+        return Promise.resolve({ ok: true, native: true,
+                                 plugin: 'scram-sha-256' });
+      }
+      log.debug("Leaving ownLoginPlugin(). Asking.");
+      return pool.query('SHOW CREATE USER CURRENT_USER', [])
+        .then(function (res) {
+          const row = (res && res.rows && res.rows[0]) || {};
+          const text = String(Object.keys(row).map(function (k) {
+            return row[k];
+          })[0] || '');
+          const via = /IDENTIFIED\s+VIA\s+([A-Za-z0-9_]+)/i.exec(text);
+          const chained = /\bOR\s+[A-Za-z0-9_]+\s+USING\b/i.test(text);
+          const plugin = via ? via[1].toLowerCase()
+            : (/IDENTIFIED\s+BY\s+PASSWORD/i.test(text)
+              ? 'mysql_native_password' : '');
+          return { ok: true, plugin: plugin,
+                   native: plugin === 'mysql_native_password' && !chained };
+        }, function (err) {
+          log.debug("Caught in ownLoginPlugin(): " +
+                    ((err && err.message) || err));
+          return { ok: false, native: false, plugin: '',
+                   error: String((err && err.message) || err) };
+        });
+    },
+
     // ONE LOGIN, MADE AND ENDED (#2412): whether the database accepts a
     // connection string — the rotation's check, after a password change
     // that did not answer, of which password the role now has. Dialled as

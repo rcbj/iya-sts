@@ -15338,9 +15338,10 @@ op `getSecrets`(`responses/200/content/application~1json/schema`: {
     `persistingKeys`?: boolean;
     `keySource`?: string;
     `kekHeld`?: boolean;
-    @js(#{`description`:"Whether this service rotates its own database password (#2412, ASVS 5.0.0 13.3.4): on, or off and why; the service account and destination it is rotated through; the engine; the interval in days; the last rotation and the next due (ISO 8601); and the consecutive failures with the last one's code."}) `databaseLogin`?: {
+    @js(#{`description`:"Whether this service rotates its own database password (#2412, ASVS 5.0.0 13.3.4): on, or off and why (the reason, naming the fix, and its console catalog key); the service account and destination it is rotated through; the engine; the interval in days; the last rotation and the next due (ISO 8601); and the consecutive failures with when the last rotation was tried (its code is on the audit row)."}) `databaseLogin`?: {
       `on`?: boolean;
       `offReason`?: string;
+      `offReasonKey`?: NullableString;
       `account`?: NullableString;
       `destination`?: NullableString;
       `secretName`?: NullableString;
@@ -15350,7 +15351,7 @@ op `getSecrets`(`responses/200/content/application~1json/schema`: {
       `rotatedAt`?: NullableString;
       `nextDueAt`?: NullableString;
       `failures`?: numeric;
-      `lastError`?: NullableString
+      `lastAttemptAt`?: NullableString
     };
     @js(#{`description`:"What each secret is for, by its id."}) `notes`?: Record<{
       `heading`?: string;

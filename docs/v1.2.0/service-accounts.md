@@ -297,17 +297,26 @@ the same claim, generation and push. Steps 4 and 5 differ:
   because a role has one password. A connection that is already open keeps
   working. A new connection that the database refuses reads the password again
   and is tried once more.
-* If the database does not take the password, the password it still accepts
-  is pushed back (STS-SVCACCT-0072). If that push fails as well, the alarm is
-  STS-SVCACCT-0073. No CAEP event is sent, because no person is behind the
-  account.
+* Before anything is pushed, the verifier is made, a MariaDB account is
+  checked to log in with `mysql_native_password`, and the password the
+  database accepts now is found by a login (STS-SVCACCT-0075 when there is
+  none). The push carries it beside the new one.
+* If the database does not take the password, the password it accepts is
+  pushed back (STS-SVCACCT-0072). If that push fails as well, the alarm is
+  STS-SVCACCT-0073, and every process goes on with the previous password
+  stored beside the new one. No CAEP event is sent, because no person is
+  behind the account.
 
 The service creates the account, its destination `sts-database-password` and
 its profile `database-login` (30 days) at start, when
 `persistence.databasePasswordWriteCredential` is set. It refuses to rotate a
 database login outside the default realm (STS-SVCACCT-0069), or in a process
-with no database it can change (STS-SVCACCT-0070). It also refuses one whose
-destination does not write where the password is read (STS-SVCACCT-0071).
+with no database it can change, a service running as cells, or a password
+that shares its secret with the key-encryption key (STS-SVCACCT-0070). It
+also refuses one whose destination does not write where the password is
+read, or whose secret the global tier reads too (STS-SVCACCT-0071). A second
+node that claims an account another node has just rotated stops
+(STS-SVCACCT-0076).
 [Persistence](persistence.md#rotating-the-database-password) has the rest.
 
 ## Its certificates name it `urn:sts:sa:`

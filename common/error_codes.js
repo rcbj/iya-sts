@@ -2422,6 +2422,14 @@ const CODES = [
       'of its own password (ALTER ROLE / SET PASSWORD). The rotation ' +
       'checks with a login whether it happened (#2412).',
     spec: 'none — the rotation verifies, then pushes the held password back' },
+  { code: 'STS-STORE-0185',
+    summary: 'The database refuses the password its secret store holds. ' +
+      'Where the previous value beside it (<field>Previous) is accepted, ' +
+      'new connections use that: a rotation of the database login was ' +
+      'interrupted between its push and the change at the database, and ' +
+      'the next rotation repairs the store. Otherwise the password held is ' +
+      'kept (#2412).',
+    spec: 'none — a warning in the log' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +
@@ -18056,11 +18064,17 @@ const CODES = [
       'needs) (#221).',
     spec: 'none (a push answers ok: false; HTTP 400 on the console and API)' },
   { code: 'STS-SECDEST-0017',
-    summary: 'A merged push to Vault (the database login\'s, #2412) could not ' +
-      'read the version it merges into: the destination\'s token has no ' +
-      'read on the data path, or that version is deleted. Nothing was ' +
-      'written.',
+    summary: 'The database login\'s push to Vault (#2412) found no readable ' +
+      'current version of the password\'s own secret, or found members ' +
+      'there other than the password, its previous value and its rotation ' +
+      'time — so it is not the password\'s own secret (a key-encryption ' +
+      'key shares it). Nothing was written.',
     spec: 'none (a push answers ok: false)' },
+  { code: 'STS-SECDEST-0018',
+    summary: 'A secret destination\'s Vault write token could not be ' +
+      'renewed (auth/token/renew-self). It lapses at the end of its ' +
+      'period, and the database password then stops rotating (#2412).',
+    spec: 'none — a warning in the log' },
   // ===== SCIM ==============================================================
   // ===== SCIMC =============================================================
   { code: 'STS-SCIMC-0001',
@@ -25256,6 +25270,17 @@ const CODES = [
       'to own it. The service starts and the password does not rotate ' +
       '(#2412).',
     spec: 'none — a warning in the log' },
+  { code: 'STS-SVCACCT-0075',
+    summary: 'The database login\'s rotation found no password the database ' +
+      'accepts — neither the store\'s, the previous value beside it, nor ' +
+      'the one this process holds — so it has nothing to fall back to and ' +
+      'does not rotate. Nothing is pushed (#2412).',
+    spec: 'none — a failed rotation, counted on the entry' },
+  { code: 'STS-SVCACCT-0076',
+    summary: 'A service account\'s rotation was claimed here after another ' +
+      'node had already rotated it (its rotatedAt moved under the claim), ' +
+      'so nothing is rotated a second time (#2412).',
+    spec: 'none — the run skips the account' },
   // ===== XACML =============================================================
   { code: 'STS-XACML-0001',
     summary: 'A request reached an XACML endpoint while the family is ' +

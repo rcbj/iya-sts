@@ -83,5 +83,16 @@
   "login.interval": "每",
   "login.rotatedAt": "上次輪替",
   "login.nextDueAt": "下次輪替",
-  "login.failures": "連續失敗次數"
+  "login.failures": "連續失敗次數",
+  "login.why.noStore": "資料庫密碼不是從可以推送新密碼的機密存放區讀取的。請從 OpenBao、AWS、GCP 或 Azure 讀取（persistence.databasePasswordProvider）。",
+  "login.why.noLocation": "資料庫密碼沒有指定自己的機密。請設定 persistence.databasePasswordRef。",
+  "login.why.sharedWithKek": "資料庫密碼與金鑰加密金鑰共用一個機密。請以根權杖執行 OpenBao 初始化程式，它會把密碼移到 secret/sts-database，或為它指定自己的機密（persistence.databasePasswordRef）。",
+  "login.why.cells": "本服務以單元方式執行，修改只會到達本單元的資料庫。請在服務之外輪替每個單元的資料庫密碼。",
+  "login.why.noDatabase": "此程序沒有可以修改密碼的資料庫。請使用 PostgreSQL 或 MariaDB 存放區。",
+  "login.why.notDefault": "資料庫登入屬於預設領域。請在那裡管理。",
+  "login.why.globalTier": "全域層的資料庫密碼從同一個機密讀取，修改只會到達本資料庫。請為每個指定自己的機密。",
+  "login.why.otherPlace": "它的機密目的地沒有寫到本服務讀取資料庫密碼的位置。請把目的地指向那個機密。",
+  "login.why.noCredential": "沒有交付機密存放區的寫入憑證（persistence.databasePasswordWriteCredential）。請以根權杖和 STS_BAO_DATABASE_ROTATION 執行 OpenBao 初始化程式來交付。",
+  "login.why.profileOff": "它的服務帳戶設定檔不輪替密碼。請在該設定檔中開啟 rotationEnabled。",
+  "login.why.notJson": "輪替會向該機密寫入一個 JSON 文件，其中包含密碼及其取代的舊密碼。請讀取其中的 \"password\" 成員（persistence.databasePasswordField）。"
 }

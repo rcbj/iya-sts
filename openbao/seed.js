@@ -199,10 +199,11 @@ const SEEDER_POLICY_FILE = process.env.STS_BAO_SEEDER_POLICY_FILE ||
                            path.join(__dirname, 'seeder.hcl');
 const SEEDER_PERIOD = process.env.STS_BAO_SEEDER_PERIOD || '768h';
 // THE DATABASE LOGIN'S ROTATION (#2412, ASVS 5.0.0 13.3.4): the narrow
-// policy (read and update on the one KV path the service reads its database
-// password from), the token role its token comes from, and the start-up
-// field the token is delivered in. A periodic token: kept while it answers,
-// renewed by every run and by the service before each push, minted again
+// policy (read and update on the database password's own KV secret,
+// secret/<DATABASE_SECRET_PATH>), the token role its token comes from, and
+// the start-up field the token is delivered in. A periodic token: kept while
+// it answers, renewed by every run, by the service before each push and by
+// its hourly job, minted again
 // only when it is gone. STS_BAO_DATABASE_ROTATION=false leaves it out, and
 // the service's database password then does not rotate.
 const DATABASE_POLICY_NAME = 'sts-database-password';
@@ -213,6 +214,13 @@ const DATABASE_PERIOD = process.env.STS_BAO_DATABASE_PERIOD || '768h';
 const DATABASE_FIELD = 'databasePasswordWriteCredential';
 const DATABASE_ROTATION =
   String(process.env.STS_BAO_DATABASE_ROTATION || 'true') !== 'false';
+// THE PASSWORD'S OWN SECRET (#2412, the review): the rotation's token may
+// write this path and nothing else, so the password is moved out of
+// secret/<SECRET_PATH>, where the KV `kek` is, and a pointer to it is left
+// there (`databasePasswordRef`), which the service follows.
+const DATABASE_SECRET_PATH = process.env.STS_BAO_DATABASE_SECRET ||
+                             'sts-database';
+const DATABASE_POINTER = 'databasePasswordRef';
 // The start-up tokens: one per node named here, wrapped for this long, each
 // living this long once unwrapped.
 const STARTUP_DIR = process.env.STS_BAO_STARTUP_DIR || '/openbao/startup';
@@ -685,6 +693,97 @@ async function ensureSecrets(token) {
                   'writing it continuously.');
 }
 
+// THE DATABASE PASSWORD MOVED TO ITS OWN SECRET (#2412), on a run holding a
+// root token (the seeder token may not write either path). Created once, with
+// check-and-set 0, from the password secret/<SECRET_PATH> holds — the value
+// the database accepts — and refreshed from the environment only until the
+// service has rotated it, as `ensureSecrets()` does. Then the pointer is
+// left in secret/<SECRET_PATH>, so every node, restarted or not, reads the
+// password where the rotation writes it. STS_BAO_DATABASE_ROTATION=false
+// moves nothing: the password stays where it is, and does not rotate.
+async function ensureDatabaseSecret(token) {
+  log.debug("Entering ensureDatabaseSecret().");
+  if (!DATABASE_ROTATION) {
+    log.debug("Leaving ensureDatabaseSecret(). Off.");
+    return;
+  }
+  const own = 'secret/data/' + DATABASE_SECRET_PATH;
+  let done = false;
+  for (let round = 0; round < 10 && !done; round++) {
+    const there = await readSecrets(token, DATABASE_SECRET_PATH);
+    if (there.version && there.deleted && !there.data.databasePassword) {
+      throw new Error('the latest version (' + there.version + ') of secret/' +
+                      DATABASE_SECRET_PATH + ' is deleted or destroyed. ' +
+                      'This seeder will not write a password over it: the ' +
+                      'database may hold a rotated one. Undelete it (`bao ' +
+                      'kv undelete -versions=' + there.version + ' secret/' +
+                      DATABASE_SECRET_PATH + '`).');
+    }
+    if (!there.version) {
+      const from = await readSecrets(token);
+      const value = String(from.data.databasePassword || DB_PASSWORD);
+      const created = await writeSecrets(token, { databasePassword: value },
+                                         0, DATABASE_SECRET_PATH);
+      if (casRefused(created)) {
+        continue;
+      }
+      if (created.status !== 200 && created.status !== 204) {
+        refuse(created, 'secret/' + DATABASE_SECRET_PATH + ' could not be ' +
+                        'written');
+      }
+      say('moved the database password to secret/' + DATABASE_SECRET_PATH +
+          ', a secret of its own, which its rotation may write.');
+      done = true;
+      continue;
+    }
+    if (!there.data.databasePasswordRotatedAt &&
+        there.data.databasePassword !== DB_PASSWORD) {
+      const updated = await writeSecrets(token,
+        Object.assign({}, there.data, { databasePassword: DB_PASSWORD }),
+        there.version, DATABASE_SECRET_PATH);
+      if (casRefused(updated)) {
+        continue;
+      }
+      if (updated.status !== 200 && updated.status !== 204) {
+        refuse(updated, 'secret/' + DATABASE_SECRET_PATH + ' could not be ' +
+                        'written');
+      }
+      say('the database password in secret/' + DATABASE_SECRET_PATH +
+          ' was refreshed from the environment (the service has not ' +
+          'rotated it).');
+    }
+    done = true;
+  }
+  if (!done) {
+    throw new Error('secret/' + DATABASE_SECRET_PATH + ' kept changing ' +
+                    'under this seeder\'s check-and-set for ten rounds.');
+  }
+  for (let round = 0; round < 10; round++) {
+    const held = await readSecrets(token);
+    if (held.data[DATABASE_POINTER] === own) {
+      log.debug("Leaving ensureDatabaseSecret(). Pointer in place.");
+      return;
+    }
+    const wrote = await writeSecrets(token,
+      Object.assign({}, held.data, { [DATABASE_POINTER]: own }),
+      held.version);
+    if (casRefused(wrote)) {
+      continue;
+    }
+    if (wrote.status !== 200 && wrote.status !== 204) {
+      refuse(wrote, 'the pointer to secret/' + DATABASE_SECRET_PATH +
+                    ' could not be written');
+    }
+    say('secret/' + SECRET_PATH + ' now points the service at ' + own +
+        ' (' + DATABASE_POINTER + ').');
+    log.debug("Leaving ensureDatabaseSecret(). Pointer written.");
+    return;
+  }
+  log.debug("Leaving ensureDatabaseSecret(). Gave up.");
+  throw new Error('secret/' + SECRET_PATH + ' kept changing under this ' +
+                  'seeder\'s check-and-set for ten rounds.');
+}
+
 async function ensurePki(token) {
   log.debug("Entering ensurePki().");
   await ensureMount(token, 'pki', 'pki',
@@ -900,8 +999,8 @@ async function ensureDatabaseRole(token) {
 // this has no role and the seeder token no grant: that is said, not
 // refused, and the service's database password then does not rotate (the
 // console says why) until an operator declares them with a root token.
-// Each token is PROVED before it is kept: it may read and update secret/sts
-// and reach nothing else this seeder can ask about.
+// Each token is PROVED before it is kept: it may read and update
+// secret/sts-database and reach nothing else this seeder can ask about.
 // ===========================================================================
 async function ensureDatabaseToken(token) {
   log.debug("Entering ensureDatabaseToken().");
@@ -966,14 +1065,17 @@ async function ensureDatabaseToken(token) {
 }
 
 // THE WRITE TOKEN IS AS NARROW AS IT SAYS (#2412): read and update on
-// secret/<SECRET_PATH>, and nothing on the start-up secrets, another path or
-// the Transit key's configuration. Asked of the store
+// secret/<DATABASE_SECRET_PATH>, the password's own secret, and nothing on
+// secret/<SECRET_PATH> (where the KV `kek` is), the start-up secrets,
+// another path or the Transit key's configuration. Asked of the store
 // (`sys/capabilities-self`), so nothing is written to prove it; a wider
 // token stops the stack.
 async function proveDatabaseToken(writeToken) {
   log.debug("Entering proveDatabaseToken().");
-  const own = 'secret/data/' + SECRET_PATH;
-  const others = ['secret/data/' + ADMIN_SECRET_PATH,
+  const own = 'secret/data/' + DATABASE_SECRET_PATH;
+  const others = ['secret/data/' + SECRET_PATH,
+                  'secret/metadata/' + SECRET_PATH,
+                  'secret/data/' + ADMIN_SECRET_PATH,
                   'secret/metadata/' + ADMIN_SECRET_PATH,
                   'transit/keys/' + TRANSIT_KEY + '/config',
                   'secret/data/somebody-else'];
@@ -997,7 +1099,8 @@ async function proveDatabaseToken(writeToken) {
                     'read and update ' + own + ' and reach nothing else.');
   }
   say('proved the database password\'s write token: read and update on ' +
-      own + ', and nothing on the start-up secrets or the Transit key.');
+      own + ', and nothing on secret/' + SECRET_PATH + ', the start-up ' +
+      'secrets or the Transit key.');
   log.debug("Leaving proveDatabaseToken().");
 }
 
@@ -1301,6 +1404,29 @@ async function proveReadOnly() {
                     'with an identity that can rotate the key its own data ' +
                     'is sealed under.');
   }
+  // THE DATABASE PASSWORD'S OWN SECRET (#2412): where the pointer leads, the
+  // identity reads it and cannot write it. Asked only where it exists (a
+  // store never migrated has none, and its identity still reads secret/sts).
+  if (data[DATABASE_POINTER]) {
+    const dbRead = await call('GET', '/v1/secret/data/' +
+                              DATABASE_SECRET_PATH, undefined, asService);
+    if (dbRead.status !== 200) {
+      refuse(dbRead, 'the service\'s own identity cannot read secret/' +
+                     DATABASE_SECRET_PATH + ', where secret/' + SECRET_PATH +
+                     ' points it for the database password; a store seeded ' +
+                     'before #2412 needs ' + POLICY_FILE + ' declared again ' +
+                     'by a run holding a root token');
+    }
+    const dbWrote = await call('POST', '/v1/secret/data/' +
+                               DATABASE_SECRET_PATH,
+                               { data: { databasePassword: 'proof' } },
+                               asService);
+    if (dbWrote.status !== 403) {
+      throw new Error('the service\'s identity was allowed to WRITE secret/' +
+                      DATABASE_SECRET_PATH + ' (' + dbWrote.status + '); ' +
+                      POLICY_FILE + ' grants it read only.');
+    }
+  }
   // AND THAT THE POLICY IS NARROW AS WELL AS READ-ONLY: a read of somebody
   // else's path must be refused too, or "read" would mean the whole store.
   const elsewhere = await call('GET', '/v1/secret/data/somebody-else',
@@ -1462,6 +1588,7 @@ async function main() {
   }
   await ensureMount(token, 'secret', 'kv', { options: { version: '2' } });
   await ensureSecrets(token);
+  await ensureDatabaseSecret(token);
   await ensureAdminSecrets(token);
   await ensureTransitKey(token);
   const caPem = await ensurePki(token);

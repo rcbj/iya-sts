@@ -70,7 +70,8 @@ const FIELDS = [
   { field: 'edgeSecret', env: 'STS_EDGE_SECRET' },
   { field: 'adminBootstrapPassword', env: 'STS_ADMIN_BOOTSTRAP_PASSWORD' },
   { field: 'scimDigestPassword', env: 'SCIM_DIGEST_PASSWORD' },
-  // #2412: the token the database login's rotation writes secret/sts with.
+  // #2412: the token the database login's rotation writes secret/sts-database
+  // with.
   { field: 'databasePasswordWriteCredential',
     env: 'STS_DATABASE_PASSWORD_WRITE_CREDENTIAL' }
 ];

@@ -1276,6 +1276,12 @@ const vaultProvider = {
     // KV v2 nests: { data: { data: { value: ... } } }. KV v1 does not.
     const holder = (data.data && typeof data.data === 'object') ? data.data :
                     data;
+    // THE WHOLE MAP, for the database password's pointer and members (#2412,
+    // `followDatabasePointer()`): asked by this module alone, never logged.
+    if (secret.wholeMap) {
+      log.debug('Leaving vaultProvider.read(). The whole map.');
+      return JSON.stringify(holder);
+    }
     const value = holder[field];
     if (value === undefined || value === null || value === '') {
       throw errorCodes.mark(new Error('the Vault path "' + path + '" has no "' +
@@ -3108,13 +3114,86 @@ async function readKek() {
  *   password is then in `persistence.databaseUrl`)
  * @throws an Error when the read fails or finds an empty value
  */
+// ---------------------------------------------------------------------------
+// THE DATABASE PASSWORD'S OWN SECRET (#2412, the review). A rotation writes
+// the password, and the token that writes it must reach nothing else — so
+// the password cannot share a secret with the key-encryption key. The
+// OpenBao seeder's root-token run copies it into `secret/sts-database` and
+// leaves a POINTER in the secret it was read from, `databasePasswordRef`;
+// this reader follows it. A pointer in the store, not a setting: a
+// container restarted without a seeder run (which delivers nothing) still
+// reads where the rotation writes, and a store never migrated reads where
+// it always did. What else the secret read holds is noted too, because a
+// secret holding more than the password's own members is not one a
+// rotation may write (`database_login.ts`).
+// ---------------------------------------------------------------------------
+let databaseRedirect = '';
+let databaseSecretMembers = null;
+const DATABASE_POINTER = 'databasePasswordRef';
+const DATABASE_POINTER_SHAPE = /^[A-Za-z0-9_-]+\/data\/[A-Za-z0-9_.\/-]+$/;
+
+// The database password's descriptor, following the pointer when one was
+// found: its location replaced, nothing borrowed.
+function databasePasswordSpec() {
+  log.debug('Entering databasePasswordSpec().');
+  if (!databaseRedirect) {
+    log.debug('Leaving databasePasswordSpec(). Its own.');
+    return DATABASE_PASSWORD;
+  }
+  log.debug('Leaving databasePasswordSpec(). Followed.');
+  return Object.assign({}, DATABASE_PASSWORD, {
+    values: Object.assign({}, DATABASE_PASSWORD.values || {},
+                          { ref: databaseRedirect, file: databaseRedirect }) });
+}
+
+// Reads the secret the database password is configured at whole (Vault
+// only), and follows its pointer. Never throws: a store that cannot be read
+// here is read again, and reported, by the read that follows.
+async function followDatabasePointer(provider) {
+  log.debug('Entering followDatabasePointer().');
+  let whole = null;
+  try {
+    const raw = await provider.read(Object.assign({}, DATABASE_PASSWORD,
+                                                  { wholeMap: true }));
+    const text = Buffer.isBuffer(raw) ? raw.toString('utf8') : String(raw);
+    whole = JSON.parse(text);
+  } catch (e) {
+    log.debug('Caught in followDatabasePointer(): ' +
+              ((e && e.message) || e));
+    whole = null;
+  }
+  if (!whole || typeof whole !== 'object' || Array.isArray(whole)) {
+    log.debug('Leaving followDatabasePointer(). Nothing to read.');
+    return;
+  }
+  const pointer = String(whole[DATABASE_POINTER] || '').trim();
+  const here = locationOf(DATABASE_PASSWORD, 'ref').where;
+  if (pointer && DATABASE_POINTER_SHAPE.test(pointer) && pointer !== here) {
+    if (databaseRedirect !== pointer) {
+      log.info('secrets: the database password is read from ' + pointer +
+               ', which ' + here + ' points to (' + DATABASE_POINTER + ').');
+    }
+    databaseRedirect = pointer;
+    databaseSecretMembers = null;
+    log.debug('Leaving followDatabasePointer(). Followed.');
+    return;
+  }
+  databaseRedirect = '';
+  databaseSecretMembers = Object.keys(whole);
+  log.debug('Leaving followDatabasePointer(). Its own.');
+}
+
 async function readDatabasePassword() {
   log.debug('Entering readDatabasePassword().');
   if (!configuredFor(DATABASE_PASSWORD)) {
     log.debug('Leaving readDatabasePassword(). Not configured.');
     return null;
   }
-  const value = await read(DATABASE_PASSWORD);
+  const provider = current(DATABASE_PASSWORD);
+  if (provider && provider.id === 'vault') {
+    await followDatabasePointer(provider);
+  }
+  const value = await read(databasePasswordSpec());
   const text = (Buffer.isBuffer(value) ? value.toString('utf8')
                                        : String(value == null ? '' :
                                                 value)).trim();
@@ -5229,15 +5308,18 @@ function payloadOf(target) {
   const value = target.value || {};
   if (target.payload === 'json') {
     log.debug("Leaving payloadOf(). The object.");
-    return { text: JSON.stringify({ username: String(value.username || ''),
-                                    password: String(value.password || ''),
-                                    realm: String(value.realm || ''),
-                                    rotatedAt: String(value.rotatedAt ||
-                                                      '') }),
-             object: { username: String(value.username || ''),
-                       password: String(value.password || ''),
-                       realm: String(value.realm || ''),
-                       rotatedAt: String(value.rotatedAt || '') } };
+    /** @type {Record<string, string>} */
+    const object = { username: String(value.username || ''),
+                     password: String(value.password || ''),
+                     realm: String(value.realm || ''),
+                     rotatedAt: String(value.rotatedAt || '') };
+    // The database login's previous password (#2412), where a push carries
+    // one: what the service falls back to after a crash between the push
+    // and the role's change.
+    if (value.previous) {
+      object.passwordPrevious = String(value.previous);
+    }
+    return { text: JSON.stringify(object), object: object };
   }
   log.debug("Leaving payloadOf(). The password.");
   return { text: String(value.password || ''), object: null };
@@ -5512,15 +5594,12 @@ async function pushVault(target) {
   const name = vaultSegment(target.secretName, 'The secret name',
                             'STS-SECDEST-0014');
   // THE DATABASE LOGIN'S TOKEN IS PERIODIC (#2412, `openbao/seed.js`): it is
-  // renewed before each merged push, so it lives as long as the rotation
-  // runs. A token that is not renewable answers an error, which changes
-  // nothing: the push below says whether the token still works.
-  if (target.merge) {
-    try {
-      await vaultRequest(target, 'POST', 'v1/auth/token/renew-self', {});
-    } catch (e) {
-      log.debug("Caught in pushVault(): " + ((e && e.message) || e));
-    }
+  // renewed before each push of the password's own secret (and by the
+  // hourly job, `renewDestinationToken()`), so it lives as long as the
+  // rotation runs. A renewal refused is said at warn: the push below says
+  // whether the token still works.
+  if (target.ownSecret) {
+    await renewVaultToken(target);
   }
   let meta;
   try {
@@ -5546,15 +5625,16 @@ async function pushVault(target) {
   const payload = payloadOf(target);
   let data = payload.object ||
     { [String(target.field || 'value')]: payload.text };
-  // A FIELD MERGED INTO THE VERSION THERE (#2412): the service's own
-  // database password lives beside other members of one KV secret — in the
-  // compose stack `secret/sts` holds the KV `kek` too — and a KV v2 write
-  // replaces the whole map. So the version the metadata names is READ (the
-  // `read` capability on <mount>/data/<name>, which the destination's
-  // policy grants for this one path) and written back with the one field,
-  // and `<field>RotatedAt`, replaced, under the same check-and-set: a
-  // version written in between is refused, never overwritten.
-  if (target.merge && !payload.object) {
+  // THE PASSWORD'S OWN SECRET (#2412): the database login's push. Its
+  // secret holds the password, the one it replaces (`<field>Previous`,
+  // which the service falls back to when the database refuses the new one
+  // — a crash between this push and the role's change) and when
+  // (`<field>RotatedAt`), and NOTHING ELSE: a member beside them (a KV
+  // `kek`) is refused, never carried, because the token that may write
+  // here should not be able to rewrite anything but the password. The
+  // version the metadata names is read (the destination's policy grants
+  // `read` on this one path) and replaced under its check-and-set.
+  if (target.ownSecret && !payload.object) {
     let held;
     try {
       held = await vaultRequest(target, 'GET', 'v1/' + mount + '/data/' +
@@ -5564,18 +5644,28 @@ async function pushVault(target) {
         'reached: ' + storeSaid(e), 'STS-SECDEST-0005');
     }
     const heldData = held.json && held.json.data && held.json.data.data;
-    if (held.status !== 200 || !heldData || typeof heldData !== 'object') {
-      throw pushRefusal('the Vault at ' + target.endpoint + ' would not give ' +
-        'version ' + current + ' of "' + mount + '/' + name + '" to merge ' +
-        'the new value into: ' + vaultSaid(held) + '. The destination\'s ' +
-        'token needs read on ' + mount + '/data/' + name + ' for a merged ' +
-        'push, and the version must not be deleted.', 'STS-SECDEST-0017');
-    }
     const field = String(target.field || 'value');
-    data = Object.assign({}, heldData, {
+    const own = [field, field + 'Previous', field + 'RotatedAt'];
+    const others = heldData && typeof heldData === 'object'
+      ? Object.keys(heldData).filter(function (k) {
+        return own.indexOf(k) < 0;
+      }) : [];
+    if (held.status !== 200 || !heldData || typeof heldData !== 'object' ||
+        others.length) {
+      throw pushRefusal('the Vault at ' + target.endpoint + ' holds "' +
+        mount + '/' + name + '" ' + (others.length
+          ? 'with members other than the password\'s own (' +
+            others.join(', ') + '), so it is not the password\'s own ' +
+            'secret and is not written'
+          : 'with no readable current version (' + vaultSaid(held) + ')') +
+        '.', 'STS-SECDEST-0017');
+    }
+    data = {
       [field]: payload.text,
+      [field + 'Previous']: String((target.value && target.value.previous) ||
+                                   ''),
       [field + 'RotatedAt']: String((target.value &&
-                                     target.value.rotatedAt) || '') });
+                                     target.value.rotatedAt) || '') };
     current = Number((held.json.data.metadata &&
                       held.json.data.metadata.version) || current);
   }
@@ -5660,6 +5750,92 @@ function pushFile(target) {
   return String(fs.statSync(file).mtimeMs);
 }
 
+// A Vault token renewed (#2412): the database login's periodic write token,
+// before each push and from the hourly job. Never throws; a refusal is
+// said at warn, because a token left to lapse stops the rotation.
+async function renewVaultToken(target) {
+  log.debug("Entering renewVaultToken().");
+  let answer = null;
+  try {
+    answer = await vaultRequest(target, 'POST', 'v1/auth/token/renew-self',
+                                {});
+  } catch (e) {
+    log.debug("Caught in renewVaultToken(): " + ((e && e.message) || e));
+    answer = null;
+  }
+  const ok = !!answer && answer.status === 200;
+  if (!ok) {
+    log.warn(errorCodes.tag('STS-SECDEST-0018') + 'secrets: the write ' +
+             'token of secret destination "' + target.label + '" could not ' +
+             'be renewed (' + vaultSaid(answer) + '). It lapses at the end ' +
+             'of its period, and the database password then stops rotating.');
+  }
+  log.debug("Leaving renewVaultToken(). " + ok);
+  return { ok: ok };
+}
+
+/**
+ * Renews a destination's write token where its provider has one to renew
+ * (Vault), for the database login's hourly job (#2412). Never throws.
+ *
+ * @param target - the destination's location, `provider`, `label` and its
+ *   `credential`
+ * @returns `{ ok, renewed }`: `renewed` false where there is nothing to renew
+ */
+async function renewDestinationToken(target) {
+  log.debug("Entering renewDestinationToken().");
+  const t = target || {};
+  if (t.provider !== 'vault' || !t.credential ||
+      !/^https:\/\//i.test(String(t.endpoint || ''))) {
+    log.debug("Leaving renewDestinationToken(). Nothing to renew.");
+    return { ok: true, renewed: false };
+  }
+  const out = await renewVaultToken(t);
+  log.debug("Leaving renewDestinationToken().");
+  return { ok: out.ok, renewed: out.ok };
+}
+
+/**
+ * Reads the database password's PREVIOUS value (#2412) — `<field>Previous`
+ * beside the password, which a rotation writes in the same version — or ''
+ * where there is none. Never throws: a store that cannot be read, a secret
+ * with no such member and one that is not JSON are all "none".
+ *
+ * @returns a promise of the previous password, or ''
+ */
+async function readDatabasePasswordPrevious() {
+  log.debug('Entering readDatabasePasswordPrevious().');
+  const own = databasePasswordSpec();
+  const field = fieldOf(own);
+  const provider = configuredFor(DATABASE_PASSWORD)
+    ? current(DATABASE_PASSWORD) : null;
+  if (!provider || !field || provider.remote) {
+    log.debug('Leaving readDatabasePasswordPrevious(). None.');
+    return '';
+  }
+  const spec = Object.assign({}, own, {
+    values: Object.assign({}, own.values || {},
+                          { field: field + 'Previous' }) });
+  let out = '';
+  try {
+    const value = await provider.read(spec);
+    out = (Buffer.isBuffer(value) ? value.toString('utf8')
+                                  : String(value == null ? '' : value))
+      .trim();
+  } catch (e) {
+    log.debug('Caught in readDatabasePasswordPrevious(): ' +
+              ((e && e.message) || e));
+    out = '';
+  }
+  // A value that is not JSON is taken whole, which is the password itself:
+  // that is no previous value.
+  if (out && out.charAt(0) === '{') {
+    out = '';
+  }
+  log.debug('Leaving readDatabasePasswordPrevious(). ' + !!out);
+  return out;
+}
+
 /**
  * Says where the database password is read from, the fallbacks resolved: the
  * location the database login's rotation (#2412) pushes to, so the push and
@@ -5669,7 +5845,7 @@ function pushFile(target) {
  */
 function databasePasswordLocation() {
   log.debug("Entering databasePasswordLocation().");
-  const spec = DATABASE_PASSWORD;
+  const spec = databasePasswordSpec();
   const provider = String(specValue(spec, 'provider') || 'none').trim() ||
                    'none';
   const location = locationOf(spec, provider === 'file' ? 'file' : 'ref');
@@ -5680,7 +5856,24 @@ function databasePasswordLocation() {
     field: fieldOf(spec),
     vault: reachOf(spec, 'vault'),
     region: reachOf(spec, 'region'),
-    caPath: String(config.value('keys.vaultCaCert') || '').trim()
+    caPath: String(config.value('keys.vaultCaCert') || '').trim(),
+    // THE KEY-ENCRYPTION KEY'S AND THE GLOBAL TIER'S (#2412): a rotation
+    // refuses a location either shares.
+    kekWhere: lendsNothing(KEK) ? ''
+      : String(specValue(KEK, 'ref') || specValue(KEK, 'file') || '').trim(),
+    globalProvider: String(specValue(GLOBAL_DATABASE_PASSWORD, 'provider') ||
+                           'none').trim() || 'none',
+    globalWhere: locationOf(GLOBAL_DATABASE_PASSWORD, 'ref').where,
+    previousKekWhere: String(specValue(PREVIOUS_KEK, 'ref') || '').trim(),
+    // WHAT ELSE THE SECRET HOLDS (#2412), as the last read found it: a
+    // member that is not the password's own (a KV `kek`) makes it a secret
+    // a rotation may not write. Null until read, and for a followed pointer.
+    others: databaseSecretMembers ? databaseSecretMembers.filter(function (k) {
+      const f = fieldOf(spec);
+      return [f, f + 'Previous', f + 'RotatedAt', DATABASE_POINTER]
+        .indexOf(k) < 0;
+    }) : null,
+    followed: !!databaseRedirect
   };
   log.debug("Leaving databasePasswordLocation(). " + provider);
   return out;
@@ -5694,9 +5887,10 @@ function databasePasswordLocation() {
  *   `secretName`, `payload` ('password' or 'json'), `value` ({ username,
  *   password, realm, rotatedAt }), `credential`, and the provider's own
  *   `region`, `project`, `endpoint`, `mount`, `field`, `directory`,
- *   `caCertificates`, and `merge` (#2412: for `vault`, the field merged
- *   into the version there rather than the whole map replaced; the other
- *   providers write a secret of the password's own and ignore it)
+ *   `caCertificates`, and `ownSecret` (#2412: the database password's
+ *   push — for `vault`, the password, `<field>Previous` (`value.previous`)
+ *   and `<field>RotatedAt`, refused when the secret holds anything else;
+ *   the other providers write the JSON payload with `passwordPrevious`)
  * @returns the version the store answered, as text
  * @throws an Error carrying an STS-SECDEST code; its message never holds
  *   the value written or the credential
@@ -5821,6 +6015,8 @@ module.exports = {
   readDatabasePassword: readDatabasePassword,
   describeDatabasePassword: describeDatabasePassword,
   databasePasswordLocation: databasePasswordLocation,
+  readDatabasePasswordPrevious: readDatabasePasswordPrevious,
+  renewDestinationToken: renewDestinationToken,
   configuredFor: configuredFor,
   // How a secret reaches its store, and where the cert auth method is mounted
   // (both 2026-09-12). Exported for `tests/database_password.js`: they decide

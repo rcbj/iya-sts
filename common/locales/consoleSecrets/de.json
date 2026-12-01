@@ -83,5 +83,16 @@
   "login.interval": "Alle",
   "login.rotatedAt": "Zuletzt rotiert",
   "login.nextDueAt": "Nächste Rotation",
-  "login.failures": "Fehlschläge in Folge"
+  "login.failures": "Fehlschläge in Folge",
+  "login.why.noStore": "Das Datenbankpasswort wird nicht aus einem Secret Store gelesen, in den ein neues geschrieben werden kann. Lesen Sie es aus OpenBao, AWS, GCP oder Azure (persistence.databasePasswordProvider).",
+  "login.why.noLocation": "Das Datenbankpasswort nennt kein eigenes Secret. Setzen Sie persistence.databasePasswordRef.",
+  "login.why.sharedWithKek": "Das Datenbankpasswort teilt sein Secret mit dem Schlüsselverschlüsselungsschlüssel. Führen Sie den OpenBao-Seeder mit dem Root-Token aus, der es nach secret/sts-database verschiebt, oder geben Sie ihm ein eigenes Secret (persistence.databasePasswordRef).",
+  "login.why.cells": "Der Dienst läuft in Zellen, und eine Änderung erreichte nur die Datenbank dieser Zelle. Rotieren Sie das Datenbankpasswort jeder Zelle außerhalb des Dienstes.",
+  "login.why.noDatabase": "Dieser Prozess hat keine Datenbank, deren Passwort er ändern kann. Verwenden Sie einen PostgreSQL- oder MariaDB-Speicher.",
+  "login.why.notDefault": "Die Datenbankanmeldung gehört zum Standardbereich. Verwalten Sie sie dort.",
+  "login.why.globalTier": "Das Datenbankpasswort der globalen Ebene wird aus demselben Secret gelesen, und eine Änderung erreichte nur diese Datenbank. Geben Sie jedem ein eigenes Secret.",
+  "login.why.otherPlace": "Sein Secret-Ziel schreibt nicht dorthin, wo der Dienst das Datenbankpasswort liest. Richten Sie das Ziel auf dieses Secret.",
+  "login.why.noCredential": "Es wurde keine Schreibberechtigung für den Secret Store übergeben (persistence.databasePasswordWriteCredential). Führen Sie den OpenBao-Seeder mit dem Root-Token und STS_BAO_DATABASE_ROTATION aus, um eine zu übergeben.",
+  "login.why.profileOff": "Sein Dienstkontoprofil rotiert keine Passwörter. Schalten Sie rotationEnabled in diesem Profil ein.",
+  "login.why.notJson": "Eine Rotation schreibt ein JSON-Dokument in dieses Secret, mit dem Passwort und dem, das es ersetzt. Lesen Sie dessen Element \"password\" (persistence.databasePasswordField)."
 }

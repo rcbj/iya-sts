@@ -342,8 +342,11 @@ class SecretsPage {
                            : t.html('consoleSecrets.login.off');
     return '<h4>' + t.html('consoleSecrets.login.title') + '</h4>' +
       '<p class="muted">' + t.html('consoleSecrets.login.what') + '</p>' +
-      (login.on ? '' : kit.warn('<p>' + kit.esc(String(login.offReason ||
-                                                       '')) + '</p>',
+      // THE REASON IN THE PAGE'S LANGUAGE (#2006): its catalog key where
+      // the answer names one, the English sentence otherwise.
+      (login.on ? '' : kit.warn('<p>' + (login.offReasonKey
+        ? t.html(String(login.offReasonKey))
+        : kit.esc(String(login.offReason || ''))) + '</p>',
                                 t.html('consoleSecrets.login.offTitle'))) +
       '<table class="grid"><tbody>' +
       row(t.html('consoleSecrets.login.state'), state) +
@@ -363,8 +366,8 @@ class SecretsPage {
       row(t.html('consoleSecrets.login.nextDueAt'), text(login.nextDueAt)) +
       row(t.html('consoleSecrets.login.failures'),
           kit.esc(String(login.failures || 0)) +
-          (login.lastError ? ' <code>' + kit.esc(String(login.lastError)) +
-                             '</code>' : '')) +
+          (login.failures && login.lastAttemptAt
+            ? ' (' + kit.esc(String(login.lastAttemptAt)) + ')' : '')) +
       '</tbody></table>';
   }
 

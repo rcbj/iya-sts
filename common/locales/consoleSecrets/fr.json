@@ -83,5 +83,16 @@
   "login.interval": "Tous les",
   "login.rotatedAt": "Dernière rotation",
   "login.nextDueAt": "Prochaine rotation",
-  "login.failures": "Échecs consécutifs"
+  "login.failures": "Échecs consécutifs",
+  "login.why.noStore": "Le mot de passe de la base de données n’est pas lu dans un magasin de secrets où un nouveau peut être envoyé. Lisez-le depuis OpenBao, AWS, GCP ou Azure (persistence.databasePasswordProvider).",
+  "login.why.noLocation": "Le mot de passe de la base de données ne désigne aucun secret qui lui soit propre. Définissez persistence.databasePasswordRef.",
+  "login.why.sharedWithKek": "Le mot de passe de la base de données partage son secret avec la clé de chiffrement de clés. Exécutez l’initialiseur OpenBao avec le jeton racine, qui le déplace vers secret/sts-database, ou donnez-lui un secret propre (persistence.databasePasswordRef).",
+  "login.why.cells": "Le service fonctionne en cellules, et une modification n’atteindrait que la base de données de cette cellule. Faites tourner le mot de passe de chaque cellule hors du service.",
+  "login.why.noDatabase": "Ce processus n’a pas de base de données dont il puisse changer le mot de passe. Utilisez un stockage PostgreSQL ou MariaDB.",
+  "login.why.notDefault": "La connexion à la base de données appartient au domaine par défaut. Gérez-la là-bas.",
+  "login.why.globalTier": "Le mot de passe de la base de données du niveau global est lu dans le même secret, et une modification n’atteindrait que cette base de données. Donnez à chacun son propre secret.",
+  "login.why.otherPlace": "Sa destination de secret n’écrit pas là où le service lit le mot de passe de la base de données. Faites pointer la destination vers ce secret.",
+  "login.why.noCredential": "Aucun identifiant d’écriture pour le magasin de secrets n’a été fourni (persistence.databasePasswordWriteCredential). Exécutez l’initialiseur OpenBao avec le jeton racine et STS_BAO_DATABASE_ROTATION pour en fournir un.",
+  "login.why.profileOff": "Son profil de compte de service ne fait pas tourner les mots de passe. Activez rotationEnabled dans ce profil.",
+  "login.why.notJson": "Une rotation écrit dans ce secret un document JSON contenant le mot de passe et celui qu’il remplace. Lisez son membre « password » (persistence.databasePasswordField)."
 }

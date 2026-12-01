@@ -164,6 +164,11 @@ class SyncQuery {
   private startedGeneration = 0;
   // Moved by `SyncQuery.connectionsChanged()`.
   private static generation = 0;
+
+  // Told when a bridge's thread is refused its login (#2412): set by
+  // `persistence.js` to its refused-login recovery, which reads the
+  // password again and, when it moved, calls `connectionsChanged()`.
+  private static loginRefused: ((why: string) => unknown) | null = null;
   private readonly figures: SyncQueryStats = {
     started: 0, questions: 0, timedOut: 0, failed: 0, waitedMs: 0,
     longestMs: 0, budgetRefused: 0
@@ -398,6 +403,25 @@ class SyncQuery {
     if (!answer.ok) {
       this.figures.failed += 1;
       const why = (answer.error && answer.error.message) || 'no reason given';
+      // A REFUSED LOGIN ON THE THREAD'S OWN CONNECTION (#2412): the database
+      // password moved and this process has not read it yet. The recovery
+      // runs in the background (this question is synchronous and fails as
+      // it would have); the next question finds a new thread once the
+      // password it reads has moved.
+      const code = String((answer.error && answer.error.code) || '');
+      if (SyncQuery.loginRefused &&
+          (code === '28P01' || code === '28000' || code === '1045' ||
+           code === 'ER_ACCESS_DENIED_ERROR')) {
+        try {
+          Promise.resolve(SyncQuery.loginRefused(why)).catch(function (e) {
+            log.debug("Caught in SyncQuery.query()'s recovery: " +
+                      ((e && e.message) || e));
+          });
+        } catch (e) {
+          log.debug("Caught in SyncQuery.query(): " +
+                    ((e && (e as Error).message) || e));
+        }
+      }
       log.debug("Leaving SyncQuery.query(). Refused.");
       throw errorCodes.mark(new Error(errorCodes.tag(refusedCode) +
         'The ' + kind + ' could not be read: the store refused "' + name +
@@ -524,6 +548,18 @@ class SyncQuery {
     const answer = directoryBudget.exit(fn);
     log.debug("Leaving SyncQuery.outsideBudget().");
     return answer;
+  }
+
+  /**
+   * Installs what a bridge's refused login calls (#2412): the database
+   * password's recovery, which reads it again. Null removes it.
+   *
+   * @param fn - the recovery, given the refusal's message
+   */
+  static onLoginRefused(fn: ((why: string) => unknown) | null): void {
+    log.debug("Entering SyncQuery.onLoginRefused().");
+    SyncQuery.loginRefused = typeof fn === 'function' ? fn : null;
+    log.debug("Leaving SyncQuery.onLoginRefused().");
   }
 
   /**

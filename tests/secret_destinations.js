@@ -240,8 +240,8 @@ function startVault(material) {
         answer(200, { data: { current_version: version } });
         return;
       }
-      // #2412: a merged push reads the version it merges into, and renews
-      // its periodic token first.
+      // #2412: the database login's push reads the version it replaces,
+      // and renews its periodic token first.
       if (data && req.method === 'GET') {
         const name = data[1].split('?')[0];
         const held = vault.secrets[name];
@@ -254,6 +254,10 @@ function startVault(material) {
         return;
       }
       if (req.url === '/v1/auth/token/renew-self' && req.method === 'POST') {
+        if (vault.failRenew) {
+          answer(403, { errors: ['permission denied'] });
+          return;
+        }
         answer(200, { auth: { renewable: true } });
         return;
       }
@@ -517,45 +521,62 @@ async function vaultPushes(t, material, port) {
           write.body.data.value === PASSWORD,
           'F3. the write names the version it read (cas 3) and puts the ' +
           'password in the value field', JSON.stringify(ok));
-  // F3b-F3d (#2412): THE DATABASE LOGIN'S MERGED PUSH keeps every other
-  // member of the version there (the KV kek beside the password), names the
-  // version it read, renews the token first, and a deleted version is
-  // refused with nothing written.
-  vault.secrets['svc/db'] = { version: 2, data: { kek: 'KEK-UNCHANGED',
-                                                  databasePassword: 'old' } };
+  // F3b-F3e (#2412): THE DATABASE LOGIN'S PUSH writes the password's OWN
+  // secret: the password, the one it replaces and when, in the version it
+  // read, after renewing its token; a secret holding anything else (a KV
+  // kek) or a deleted version is refused with nothing written.
+  vault.secrets['svc/db'] = { version: 2, data: { databasePassword: 'old' } };
   const dbAdded = await act({ action: 'add-destination',
     identifier: 'vaultdb-' + RUN, provider: 'vault',
     endpoint: 'https://localhost:' + port, caCertificates: material.ca,
     field: 'databasePassword', credential: VAULT_TOKEN });
   const before = vault.requests.length;
-  const merged = await destinations.push('vaultdb-' + RUN, 'svc/db', value,
-                                         { merge: true });
-  const mergedWrite = vault.requests.filter(function (r) {
+  const ownValue = Object.assign({}, value, { previous: 'old' });
+  const pushed = await destinations.push('vaultdb-' + RUN, 'svc/db',
+                                         ownValue, { ownSecret: true });
+  const ownWrite = vault.requests.filter(function (r) {
     return r.method === 'POST' && /\/data\/svc\/db/.test(r.url);
   }).pop();
   const renewed = vault.requests.slice(before).some(function (r) {
     return r.url === '/v1/auth/token/renew-self';
   });
-  t.check(dbAdded.ok && merged.ok && mergedWrite &&
-          mergedWrite.body.options.cas === 2 &&
-          mergedWrite.body.data.kek === 'KEK-UNCHANGED' &&
-          mergedWrite.body.data.databasePassword === PASSWORD &&
-          mergedWrite.body.data.databasePasswordRotatedAt ===
-            value.rotatedAt && renewed,
-          'F3b. a merged push writes the one field (and its RotatedAt) into ' +
-          'the version it read, keeps the kek beside it, names cas 2 and ' +
-          'renews the token first', JSON.stringify(merged));
-  const plain = await destinations.push('vaultdb-' + RUN, 'svc/db', value);
-  t.check(plain.ok && vault.secrets['svc/db'].data.kek === undefined,
-          'F3c. without merge the whole map is replaced (the reason the ' +
-          'database login always merges)', JSON.stringify(plain));
-  vault.secrets['svc/db'] = { version: 5, deleted: true, data: { kek: 'K' } };
-  const gone = await destinations.push('vaultdb-' + RUN, 'svc/db', value,
-                                       { merge: true });
+  t.check(dbAdded.ok && pushed.ok && ownWrite &&
+          ownWrite.body.options.cas === 2 &&
+          ownWrite.body.data.databasePassword === PASSWORD &&
+          ownWrite.body.data.databasePasswordPrevious === 'old' &&
+          ownWrite.body.data.databasePasswordRotatedAt === value.rotatedAt &&
+          Object.keys(ownWrite.body.data).length === 3 && renewed,
+          'F3b. the database login\'s push writes the password, the one it ' +
+          'replaces and when, in the version it read (cas 2), after ' +
+          'renewing its token', JSON.stringify(pushed));
+  vault.secrets['svc/db'] = { version: 3, data: { kek: 'KEK-UNCHANGED',
+                                                  databasePassword: 'old' } };
+  const sharedPush = await destinations.push('vaultdb-' + RUN, 'svc/db',
+                                             ownValue, { ownSecret: true });
+  t.check(!sharedPush.ok && sharedPush.code === 'STS-SECDEST-0017' &&
+          vault.secrets['svc/db'].version === 3 &&
+          vault.secrets['svc/db'].data.kek === 'KEK-UNCHANGED',
+          'F3c. a secret holding a member beside the password\'s own (the ' +
+          'KV kek) is refused (STS-SECDEST-0017) and nothing is written',
+          JSON.stringify(sharedPush));
+  vault.secrets['svc/db'] = { version: 5, deleted: true,
+                              data: { databasePassword: 'x' } };
+  const gone = await destinations.push('vaultdb-' + RUN, 'svc/db', ownValue,
+                                       { ownSecret: true });
   t.check(!gone.ok && gone.code === 'STS-SECDEST-0017' &&
           vault.secrets['svc/db'].version === 5,
-          'F3d. a merged push onto a deleted version is refused ' +
+          'F3d. a push onto a deleted version is refused ' +
           '(STS-SECDEST-0017) and nothing is written', JSON.stringify(gone));
+  vault.secrets['svc/db'] = { version: 1, data: { databasePassword: 'p' } };
+  const renewedRow = await destinations.renew('vaultdb-' + RUN);
+  vault.failRenew = true;
+  const refusedRenew = await destinations.renew('vaultdb-' + RUN);
+  vault.failRenew = false;
+  t.check(renewedRow && renewedRow.ok && renewedRow.renewed &&
+          refusedRenew && !refusedRenew.ok,
+          'F3e. the hourly renewal of the write token says whether it ' +
+          'renewed (a refusal is STS-SECDEST-0018 at warn)',
+          JSON.stringify([renewedRow, refusedRenew]));
   vault.bumpAfterMetadata = true;
   const conflict = await destinations.push('vault-' + RUN, 'svc/backup',
                                            value);

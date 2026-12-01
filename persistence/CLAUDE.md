@@ -540,8 +540,29 @@ holds the connection string and the driver:
   each starts a new thread with the new password at its next question. The
   thread's open connection would have kept working; the one it dials after a
   drop would have been refused until a restart.
-* Not on the tiered driver: a cell's own database rotates, the global tier's
-  password is still read at start.
+* **THE CRASH WINDOW (the review of #2412).** The push carries the password
+  it replaces (`<field>Previous`). `chooseDatabaseUrl()` adopts a CHANGED
+  password only once `driver.tryLogin()` takes it; when it does not, or when
+  a login with the held one is refused (`recoverRefusedLogin()` passes
+  `refused`), it tries the previous value and adopts that if the database
+  takes it (STS-STORE-0185, said once per value). So a node that died
+  between the push and the change, or a failed push back, leaves every
+  process on the previous password, a restart included (the recovery is
+  installed before `driver.open()`), and the next rotation repairs the
+  store. A driver with no `tryLogin()` adopts unchecked, as before.
+* **A BRIDGE'S REFUSAL READS IT TOO**: `SyncQuery.onLoginRefused()` is set to
+  the same recovery in `openStore()`, so a process that never rotates and
+  holds only a bridge thread's connection learns the password from that
+  thread's refusal.
+* **`ownLoginPlugin()`** answers how MariaDB's account logs in (`SHOW CREATE
+  USER CURRENT_USER`); the rotation refuses anything but
+  `mysql_native_password`, which the hash it sets would otherwise switch to
+  (PARSEC is #2418).
+* **The schema scripts set the role's password only when one is given**
+  (`-v sts_app_password=`, `@sts_app_password`), so a re-run does not undo a
+  rotation.
+* Not with cells: one secret, several databases; refused in
+  `database_login.ts`.
 
 ## The sentence this directory reverses
 

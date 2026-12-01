@@ -83,5 +83,16 @@
   "login.interval": "हर",
   "login.rotatedAt": "पिछला रोटेशन",
   "login.nextDueAt": "अगला रोटेशन",
-  "login.failures": "लगातार विफलताएँ"
+  "login.failures": "लगातार विफलताएँ",
+  "login.why.noStore": "डेटाबेस पासवर्ड ऐसे सीक्रेट स्टोर से नहीं पढ़ा जाता जिसमें नया भेजा जा सके। उसे OpenBao, AWS, GCP या Azure से पढ़ें (persistence.databasePasswordProvider)।",
+  "login.why.noLocation": "डेटाबेस पासवर्ड का अपना कोई सीक्रेट नहीं है। persistence.databasePasswordRef सेट करें।",
+  "login.why.sharedWithKek": "डेटाबेस पासवर्ड अपना सीक्रेट की-एन्क्रिप्शन की के साथ साझा करता है। रूट टोकन के साथ OpenBao सीडर चलाएँ, जो उसे secret/sts-database में ले जाता है, या उसे अपना सीक्रेट दें (persistence.databasePasswordRef)।",
+  "login.why.cells": "सेवा सेल्स के रूप में चलती है, और बदलाव केवल इस सेल के डेटाबेस तक पहुँचेगा। हर सेल का डेटाबेस पासवर्ड सेवा के बाहर रोटेट करें।",
+  "login.why.noDatabase": "इस प्रक्रिया के पास ऐसा कोई डेटाबेस नहीं है जिसका पासवर्ड वह बदल सके। PostgreSQL या MariaDB स्टोर का उपयोग करें।",
+  "login.why.notDefault": "डेटाबेस लॉगिन डिफ़ॉल्ट रील्म का है। उसे वहीं प्रबंधित करें।",
+  "login.why.globalTier": "ग्लोबल टियर का डेटाबेस पासवर्ड उसी सीक्रेट से पढ़ा जाता है, और बदलाव केवल इस डेटाबेस तक पहुँचेगा। हर एक को अपना सीक्रेट दें।",
+  "login.why.otherPlace": "इसका सीक्रेट गंतव्य वहाँ नहीं लिखता जहाँ सेवा डेटाबेस पासवर्ड पढ़ती है। गंतव्य को उसी सीक्रेट की ओर करें।",
+  "login.why.noCredential": "सीक्रेट स्टोर के लिए कोई लेखन क्रेडेंशियल नहीं दिया गया (persistence.databasePasswordWriteCredential)। एक देने के लिए रूट टोकन और STS_BAO_DATABASE_ROTATION के साथ OpenBao सीडर चलाएँ।",
+  "login.why.profileOff": "इसकी सेवा-खाता प्रोफ़ाइल पासवर्ड रोटेट नहीं करती। उस प्रोफ़ाइल में rotationEnabled चालू करें।",
+  "login.why.notJson": "रोटेशन उस सीक्रेट में एक JSON दस्तावेज़ लिखता है, जिसमें पासवर्ड और उसके द्वारा बदला गया पासवर्ड होता है। उसका \"password\" सदस्य पढ़ें (persistence.databasePasswordField)।"
 }

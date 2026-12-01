@@ -376,9 +376,12 @@ log (`docker compose logs postgres`).
   `STS_DB_APP_PASSWORD` to choose your own. The database is reachable only on
   the stack's private network.
 * **The service rotates its own database password every 30 days** (ASVS 5.0.0
-  13.3.4). The seeder gives it a token of its own, `sts-database-password`,
-  that may read and update `secret/sts` and nothing else
-  (`openbao/database-password.hcl`, delivered with the start-up secrets), and
+  13.3.4). The seeder moves the password to a secret of its own,
+  `secret/sts-database`, leaves a pointer to it in `secret/sts`
+  (`databasePasswordRef`), and gives the service a token of its own,
+  `sts-database-password`, that may read and update `secret/sts-database`
+  and nothing else (`openbao/database-password.hcl`, delivered with the
+  start-up secrets), and
   the service rotates the `sts_app` login as the service account
   `sts-database-login`: the new password goes to OpenBao first, then the role
   changes its own password. After the first rotation the `sts-db-secrets`
@@ -386,7 +389,8 @@ log (`docker compose logs postgres`).
   OpenBao's copy from it. **Monitoring → Secret store** shows the state, the
   last rotation and the next one; the interval is the `database-login`
   profile under **Directory → Policies**. A store seeded before this release
-  keeps its old policies, so rotation stays off there (the page says why)
+  keeps its old policies and its password in `secret/sts`, so rotation
+  stays off there (the page says why)
   until the seeder is run once with `STS_BAO_TOKEN` set to a root token
   (`bao operator generate-root`), or the stack is recreated with
   `docker compose down -v`. `STS_BAO_DATABASE_ROTATION=false` on the seeder

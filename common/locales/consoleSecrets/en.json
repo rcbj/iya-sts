@@ -83,5 +83,16 @@
   "login.interval": "Every",
   "login.rotatedAt": "Last rotated",
   "login.nextDueAt": "Next due",
-  "login.failures": "Failures in a row"
+  "login.failures": "Failures in a row",
+  "login.why.noStore": "The database password is not read from a secret store a new one can be pushed to. Read it from OpenBao, AWS, GCP or Azure (persistence.databasePasswordProvider).",
+  "login.why.noLocation": "The database password names no secret of its own. Set persistence.databasePasswordRef.",
+  "login.why.sharedWithKek": "The database password shares its secret with the key-encryption key. Run the OpenBao seeder with the root token, which moves it to secret/sts-database, or give it a secret of its own (persistence.databasePasswordRef).",
+  "login.why.cells": "The service runs as cells, and a change would reach only this cell's database. Rotate each cell's database password outside the service.",
+  "login.why.noDatabase": "This process has no database whose password it can change. Use a PostgreSQL or MariaDB store.",
+  "login.why.notDefault": "The database login belongs to the default realm. Manage it there.",
+  "login.why.globalTier": "The global tier's database password is read from the same secret, and a change would reach only this database. Give each its own secret.",
+  "login.why.otherPlace": "Its secret destination does not write where the service reads the database password. Point the destination at that secret.",
+  "login.why.noCredential": "No write credential for the secret store was delivered (persistence.databasePasswordWriteCredential). Run the OpenBao seeder with the root token and STS_BAO_DATABASE_ROTATION to deliver one.",
+  "login.why.profileOff": "Its service-account profile does not rotate passwords. Turn on rotationEnabled in that profile.",
+  "login.why.notJson": "A rotation writes a JSON document to that secret, holding the password and the one it replaces. Read its \"password\" member (persistence.databasePasswordField)."
 }

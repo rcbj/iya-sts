@@ -83,5 +83,16 @@
   "login.interval": "Bawat",
   "login.rotatedAt": "Huling pag-rotate",
   "login.nextDueAt": "Susunod na pag-rotate",
-  "login.failures": "Sunod-sunod na pagkabigo"
+  "login.failures": "Sunod-sunod na pagkabigo",
+  "login.why.noStore": "Hindi binabasa ang password ng database mula sa isang secret store na mapagpapadalhan ng bago. Basahin ito mula sa OpenBao, AWS, GCP o Azure (persistence.databasePasswordProvider).",
+  "login.why.noLocation": "Walang sariling secret ang password ng database. Itakda ang persistence.databasePasswordRef.",
+  "login.why.sharedWithKek": "Kahati ng password ng database ang secret nito sa key-encryption key. Patakbuhin ang OpenBao seeder gamit ang root token, na naglilipat nito sa secret/sts-database, o bigyan ito ng sariling secret (persistence.databasePasswordRef).",
+  "login.why.cells": "Tumatakbo ang serbisyo bilang mga cell, at ang database lang ng cell na ito ang maaabot ng pagbabago. I-rotate ang password ng database ng bawat cell sa labas ng serbisyo.",
+  "login.why.noDatabase": "Walang database ang prosesong ito na mapapalitan nito ang password. Gumamit ng PostgreSQL o MariaDB na store.",
+  "login.why.notDefault": "Ang login sa database ay sa default na realm. Doon ito pamahalaan.",
+  "login.why.globalTier": "Binabasa ang password ng database ng global tier mula sa parehong secret, at ang database lang na ito ang maaabot ng pagbabago. Bigyan ang bawat isa ng sariling secret.",
+  "login.why.otherPlace": "Hindi nagsusulat ang destinasyon ng secret nito kung saan binabasa ng serbisyo ang password ng database. Ituro ang destinasyon sa secret na iyon.",
+  "login.why.noCredential": "Walang naihatid na credential sa pagsulat para sa secret store (persistence.databasePasswordWriteCredential). Patakbuhin ang OpenBao seeder gamit ang root token at STS_BAO_DATABASE_ROTATION para maghatid ng isa.",
+  "login.why.profileOff": "Hindi nagro-rotate ng mga password ang profile ng service account nito. I-on ang rotationEnabled sa profile na iyon.",
+  "login.why.notJson": "Nagsusulat ang pag-rotate ng isang JSON na dokumento sa secret na iyon, na may password at ang pinapalitan nito. Basahin ang \"password\" na miyembro nito (persistence.databasePasswordField)."
 }

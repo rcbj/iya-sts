@@ -35,9 +35,11 @@
 //     `openbao/database-password.hcl`) and sealed on the entry.
 //
 // THE ACT (`service_account_rotation.ts`'s `rotateOne()`, with `commit()`
-// below): claim, generate, PUSH FIRST — for Vault a merge of the one field
-// into the version there, so the KV `kek` and anything else at the path is
-// kept — and only then THE DATABASE: the role changes its own password,
+// below): claim, generate, `prepare()` (the verifier built, MariaDB's login
+// plugin asked, and the password the database accepts NOW found by a
+// login), PUSH FIRST — to the password's OWN secret, with that accepted
+// password beside the new one as `<field>Previous` — and only then THE
+// DATABASE: the role changes its own password,
 // handed the verifier `common/crypto.js` made (SCRAM-SHA-256 for PostgreSQL,
 // `mysql_native_password`'s hash for MariaDB), so the password is in no
 // statement the server parses or logs. Then this process reads the password
@@ -123,6 +125,7 @@ interface DatabaseLoginDeps {
   applications(): Json;
   directory(): Json | null;
   readFile(path: string): string;
+  crypto(): Json;
 }
 
 /**
@@ -216,6 +219,9 @@ class DatabaseLogin {
       },
       readFile: function (path: string): string {
         return require('fs').readFileSync(path, 'utf8');
+      },
+      crypto: function (): Json {
+        return require('./crypto');
       }
     };
   }
@@ -244,6 +250,7 @@ class DatabaseLogin {
                         secretName: '', problem: '' };
     const where = String(at.where || '').trim();
     if (PUSHABLE.indexOf(at.provider) < 0) {
+      out.reasonKey = 'consoleSecrets.login.why.noStore';
       out.problem = at.provider === 'none'
         ? 'the database password is in the connection string ' +
           '(persistence.databasePasswordProvider is none), so there is no ' +
@@ -252,15 +259,36 @@ class DatabaseLogin {
           ' provider, which is not a secret store a new one can be pushed ' +
           'to';
     } else if (!where) {
+      out.reasonKey = 'consoleSecrets.login.why.noLocation';
       out.problem = 'the database password names no location of its own ' +
                     '(persistence.databasePasswordRef)';
-    } else if (at.borrowed && at.provider !== 'vault') {
-      // A SHARED LOCATION OUTSIDE VAULT IS REFUSED: those providers write a
-      // whole secret, and the key-encryption key is in it.
-      out.problem = 'the database password shares its location with the ' +
-                    'key-encryption key, and a ' + at.provider + ' push ' +
-                    'would replace the whole secret; give it a location ' +
-                    'of its own (persistence.databasePasswordRef)';
+    } else if (at.borrowed ||
+               (at.kekWhere && String(at.kekWhere).trim() === where) ||
+               (at.previousKekWhere &&
+                String(at.previousKekWhere).trim() === where) ||
+               (Array.isArray(at.others) && at.others.length > 0)) {
+      // A LOCATION SHARED WITH THE KEY-ENCRYPTION KEY IS REFUSED, IN EVERY
+      // PROVIDER: the token that writes the password must not be able to
+      // rewrite the key, so the password needs a secret of its own. A store
+      // seeded before #2412 keeps the shared one and does not rotate until
+      // the seeder's root-token run gives it `secret/sts-database`.
+      out.problem = 'the database password shares its secret with the ' +
+                    'key-encryption key; give it a secret of its own ' +
+                    '(persistence.databasePasswordRef — the OpenBao ' +
+                    'seeder\'s root-token run moves it to ' +
+                    'secret/sts-database)';
+      out.reasonKey = 'consoleSecrets.login.why.sharedWithKek';
+    } else if (at.provider !== 'vault' && at.field !== 'password') {
+      // THE PREVIOUS PASSWORD RIDES IN THE SAME VERSION (#2412, the crash
+      // window): AWS, GCP and Azure write a whole secret, so it is the
+      // rotation's JSON document — `password`, `passwordPrevious`,
+      // `rotatedAt` — and the service must read its `password` member.
+      out.problem = 'the database password is read from a ' + at.provider +
+                    ' secret as ' + (at.field ? 'its "' + at.field + '" ' +
+                    'member' : 'a bare value') + '; a rotation writes a ' +
+                    'JSON document there, so read its "password" member ' +
+                    '(persistence.databasePasswordField)';
+      out.reasonKey = 'consoleSecrets.login.why.notJson';
     } else if (at.provider === 'vault') {
       const i = where.indexOf('/data/');
       if (i <= 0 || !/^https:\/\//i.test(String(at.vault || ''))) {
@@ -284,16 +312,16 @@ class DatabaseLogin {
                       'projects/<project>/secrets/<name>';
       } else {
         out.secretName = m[2];
-        out.location = { provider: 'gcp', payload: 'password',
+        out.location = { provider: 'gcp', payload: 'json',
                          project: m[1] };
       }
     } else if (at.provider === 'aws') {
       out.secretName = where;
-      out.location = { provider: 'aws', payload: 'password',
+      out.location = { provider: 'aws', payload: 'json',
                        region: at.region || '' };
     } else {
       out.secretName = where;
-      out.location = { provider: 'azure', payload: 'password',
+      out.location = { provider: 'azure', payload: 'json',
                        endpoint: String(at.vault || '').replace(/\/+$/, '') };
     }
     log.debug("Leaving DatabaseLogin.intended(). " +
@@ -358,6 +386,7 @@ class DatabaseLogin {
     if (String(realms.currentId() || realms.DEFAULT_ID) !== realms.DEFAULT_ID) {
       log.debug("Leaving DatabaseLogin.refusal(). Not the default realm.");
       return { code: 'STS-SVCACCT-0069',
+               reasonKey: 'consoleSecrets.login.why.notDefault',
                why: 'the database login is the default realm\'s; a service ' +
                     'account in another realm cannot name it' };
     }
@@ -365,19 +394,46 @@ class DatabaseLogin {
     if (!db.database || !db.canChange) {
       log.debug("Leaving DatabaseLogin.refusal(). No database.");
       return { code: 'STS-SVCACCT-0070',
+               reasonKey: 'consoleSecrets.login.why.noDatabase',
                why: 'this process has no database whose password it can ' +
                     'change' };
+    }
+    // CELLS (#2412, the review): the password is read from one secret every
+    // cell shares, and the change reaches only this cell's database, so a
+    // rotation would leave every other cell refused. Refused while cells
+    // are on, and wherever the global tier's password is read from the
+    // same place.
+    const cell = String(this.deps.config().value('cells.id') || '').trim();
+    if (cell) {
+      log.debug("Leaving DatabaseLogin.refusal(). Cells.");
+      return { code: 'STS-SVCACCT-0070',
+               reasonKey: 'consoleSecrets.login.why.cells',
+               why: 'the service runs as cells (cells.id "' + cell + '"), ' +
+                    'and a change reaches only this cell\'s database' };
     }
     const want = this.intended();
     if (want.problem) {
       log.debug("Leaving DatabaseLogin.refusal(). Nowhere to push.");
-      return { code: 'STS-SVCACCT-0070', why: want.problem };
+      return { code: 'STS-SVCACCT-0070', why: want.problem,
+               reasonKey: want.reasonKey || '' };
+    }
+    const at = this.deps.secrets().databasePasswordLocation();
+    if (at.globalProvider && at.globalProvider !== 'none' &&
+        at.globalProvider === at.provider &&
+        String(at.globalWhere || '').trim() === String(at.where || '').trim()) {
+      log.debug("Leaving DatabaseLogin.refusal(). Shared with the global " +
+                "tier.");
+      return { code: 'STS-SVCACCT-0071',
+               reasonKey: 'consoleSecrets.login.why.globalTier',
+               why: 'the global tier\'s database password is read from the ' +
+                    'same secret, and a change reaches only this database' };
     }
     const destinations = this.deps.destinations();
     const row = destinations ? destinations.get(facts.destination) : null;
     if (!this.sameLocation(row, String(facts.secretName || ''), want)) {
       log.debug("Leaving DatabaseLogin.refusal(). Another place.");
       return { code: 'STS-SVCACCT-0071',
+               reasonKey: 'consoleSecrets.login.why.otherPlace',
                why: 'its destination does not write where the service ' +
                     'reads the database password (' + want.provider + ' ' +
                     want.secretName + '), so a rotated password would ' +
@@ -388,22 +444,126 @@ class DatabaseLogin {
   }
 
   /**
+   * Checks, before the push, that a rotation to `password` can be made
+   * (#2412, the review): the verifier this engine takes is built from it,
+   * MariaDB's account logs in with `mysql_native_password` (the hash the
+   * change sets would otherwise move it to another plugin), and the
+   * password the database accepts NOW is found — the store's, then the
+   * previous value beside it, then the one this process holds — so that
+   * what goes beside the new one, and back when the change fails, is
+   * accepted rather than merely last read. Never throws.
+   *
+   * @param facts - the account's facts
+   * @param password - the new password, not yet pushed
+   * @returns `{ ok, accepted }`, or `{ ok: false, code, error }`
+   */
+  async prepare(facts: Json, password: string): Promise<Json> {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering DatabaseLogin.prepare().");
+    const persistence = this.deps.persistence();
+    const db = persistence.databaseLoginFacts();
+    try {
+      const stsCrypto = this.deps.crypto();
+      if (db.engine === 'mariadb') {
+        stsCrypto.mysqlNativePasswordHash(password);
+      } else {
+        stsCrypto.scramSha256Verifier(password);
+      }
+    } catch (e) {
+      log.debug("Caught in DatabaseLogin.prepare(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving DatabaseLogin.prepare(). No verifier.");
+      return errorCodes.mark({ ok: false, code: 'STS-STORE-0183',
+        error: 'no verifier could be made for the new password (' +
+               String((e && e.message) || e) + ')' }, 'STS-STORE-0183');
+    }
+    if (db.engine === 'mariadb') {
+      let plugin: Json;
+      try {
+        plugin = await persistence.databaseLoginPlugin();
+      } catch (e) {
+        log.debug("Caught in DatabaseLogin.prepare(): " +
+                  ((e && e.message) || e));
+        plugin = { ok: false, error: String((e && e.message) || e) };
+      }
+      if (!plugin || !plugin.ok || !plugin.native) {
+        log.debug("Leaving DatabaseLogin.prepare(). Another plugin.");
+        return errorCodes.mark({ ok: false, code: 'STS-SVCACCT-0070',
+          error: plugin && plugin.ok
+            ? 'the MariaDB account logs in with ' +
+              (plugin.plugin || 'another plugin') + ', not ' +
+              'mysql_native_password, and the change would move it to that ' +
+              'one'
+            : 'how the MariaDB account logs in could not be asked (' +
+              String((plugin && plugin.error) || 'no answer') + ')' },
+          'STS-SVCACCT-0070');
+      }
+    }
+    const secrets = this.deps.secrets();
+    const read = async function (fn: string): Promise<string> {
+      log.debug("Entering DatabaseLogin.prepare()'s read(). " + fn);
+      let out = '';
+      try {
+        out = String((await secrets[fn]()) || '');
+      } catch (e) {
+        log.debug("Caught in DatabaseLogin.prepare(): " +
+                  ((e && e.message) || e));
+        out = '';
+      }
+      log.debug("Leaving DatabaseLogin.prepare()'s read().");
+      return out;
+    };
+    const candidates = [await read('readDatabasePassword'),
+                        await read('readDatabasePasswordPrevious'),
+                        String(persistence.heldDatabasePassword() || '')];
+    let accepted = '';
+    for (const candidate of candidates) {
+      if (!candidate || accepted) {
+        continue;
+      }
+      let tried: Json;
+      try {
+        tried = await persistence.tryDatabasePassword(candidate);
+      } catch (e) {
+        log.debug("Caught in DatabaseLogin.prepare(): " +
+                  ((e && e.message) || e));
+        tried = { ok: false };
+      }
+      if (tried && tried.ok) {
+        accepted = candidate;
+      }
+    }
+    if (!accepted) {
+      log.debug("Leaving DatabaseLogin.prepare(). Nothing accepted.");
+      return errorCodes.mark({ ok: false, code: 'STS-SVCACCT-0075',
+        error: 'the database accepts none of the passwords there are to ' +
+               'fall back to (the store\'s, the previous value beside it, ' +
+               'the one held), so ' + String(facts.username) + ' is not ' +
+               'rotated' }, 'STS-SVCACCT-0075');
+    }
+    log.debug("Leaving DatabaseLogin.prepare(). Ready.");
+    return { ok: true, accepted: accepted };
+  }
+
+  /**
    * Changes the database's role to `password`, after the push: verified by
    * a fresh login when the answer was lost, and the held password pushed
    * back when the change did not happen. Never throws.
    *
    * @param facts - the account's facts
    * @param password - the new password, already pushed
-   * @param ctx - `rotatedAt`
+   * @param ctx - `rotatedAt`, and `accepted` (from `prepare()`)
    * @returns `{ ok, verified? }`, or `{ ok: false, code, error, restored }`
    */
   async commit(facts: Json, password: string, ctx?: Json): Promise<Json> {
     const { log, errorCodes } = this.deps;
     log.debug("Entering DatabaseLogin.commit().");
     const persistence = this.deps.persistence();
-    // THE PASSWORD THE DATABASE ACCEPTED LAST, read before the change: what
-    // the store is put back to when the change does not happen.
-    const held = String(persistence.heldDatabasePassword() || '');
+    // THE PASSWORD THE DATABASE ACCEPTS, found by `prepare()` with a login
+    // before the push: what the store is put back to when the change does
+    // not happen. The held one only for a caller that did not prepare.
+    const held = String((ctx && ctx.accepted) ||
+                        persistence.heldDatabasePassword() || '');
     let changed: Json;
     try {
       changed = await persistence.changeDatabasePassword(password);
@@ -480,8 +640,9 @@ class DatabaseLogin {
       { username: facts.username, password: held,
         realm: String(realms.currentId() || realms.DEFAULT_ID),
         rotatedAt: String((ctx && ctx.rotatedAt) ||
-                          new Date(this.deps.now()).toISOString()) },
-      { merge: true });
+                          new Date(this.deps.now()).toISOString()),
+        previous: '' },
+      { ownSecret: true });
     log.debug("Leaving DatabaseLogin.pushBack(). " + !!(out && out.ok));
     return out || { ok: false };
   }
@@ -665,19 +826,32 @@ class DatabaseLogin {
       const db = this.deps.persistence().databaseLoginFacts();
       const want = this.intended();
       const view: Json = {
-        on: false, offReason: '', account: facts ? facts.username : null,
+        on: false, offReason: '', offReasonKey: null,
+        account: facts ? facts.username : null,
         destination: facts ? facts.destination || null : null,
         secretName: facts ? facts.secretName || null : null,
         provider: want.provider, engine: db.engine || null,
         rotatedAt: null, nextDueAt: null, intervalDays: null,
         failures: facts ? facts.rotation.failures : 0,
-        lastError: facts ? facts.rotation.lastError || null : null };
+        // WHEN, AND NOT WHICH CODE (the review of #2412): a code is recorded
+        // and never sent (root CLAUDE.md), and this answer is no audit
+        // page; the failure's code is on its audit row.
+        lastAttemptAt: facts && facts.rotation.lastAttempt
+          ? new Date(facts.rotation.lastAttempt).toISOString() : null };
+      // THE REASON NAMES THE FIX, AND ITS CATALOG KEY TRAVELS WITH IT
+      // (#2006): the console draws the key in the page's language, the
+      // English sentence is for the API's reader and the log.
       if (!facts) {
         view.offReason = !db.database ? 'this process has no database'
           : want.problem ? want.problem
           : 'no write credential for the secret store was delivered ' +
-            '(persistence.databasePasswordWriteCredential), so the ' +
-            'database login was not set up';
+            '(persistence.databasePasswordWriteCredential); run the OpenBao ' +
+            'seeder with the root token (STS_BAO_DATABASE_ROTATION) to ' +
+            'deliver one';
+        view.offReasonKey = !db.database
+          ? 'consoleSecrets.login.why.noDatabase'
+          : want.problem ? (want.reasonKey || null)
+          : 'consoleSecrets.login.why.noCredential';
         return view;
       }
       const policy = this.deps.policy();
@@ -689,10 +863,12 @@ class DatabaseLogin {
       const refused = this.refusal(facts);
       if (refused) {
         view.offReason = refused.why;
+        view.offReasonKey = refused.reasonKey || null;
       } else if (!rotation.enabled) {
         view.offReason = 'its service-account profile "' +
-          (facts.policy || 'default') + '" does not rotate passwords ' +
-          '(rotationEnabled)';
+          (facts.policy || 'default') + '" does not rotate passwords; ' +
+          'turn on rotationEnabled in that profile';
+        view.offReasonKey = 'consoleSecrets.login.why.profileOff';
       } else {
         view.on = true;
         view.nextDueAt = new Date(last ? last + rotation.intervalMs
