@@ -1399,7 +1399,9 @@ class XacmlAdmin {
                      : '') + '.') + poll },
         'STS-XACML-0284'));
     }
-    return pepHttp.nudge(url, '', { full: true }).then(function (result: any) {
+    // `pep` is the signed nudge's audience (#2397): the row's name.
+    return pepHttp.nudge(url, '', { full: true, pep: name })
+      .then(function (result: any) {
       peps.recordNotify(name, result.why);
       audit.audit({ action: 'xacml.pep.sync', actor: '', protocol: 'XACML',
                     detail: 'Asked remote PEP "' + name + '"' +

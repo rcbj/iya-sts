@@ -999,6 +999,37 @@ fourth, `full`, on a Sync (2026-11-16): a flag asking the PEP to pull every
 document whole, which carries no content. Keep it that way or move the
 argument.
 
+**AND IT IS SIGNED, SINCE #2397 (rcbj, 2026-12-01).** The PEP answered the
+nudge for anybody who reached its listener: harmless about policy, but it
+made the PEP pull and `full` made this service send every document. rcbj's
+decisions: a short-lived JWS signed with the realm's signing key, verified
+by the PEP against the key set it fetches from its own PDP, anything else
+refused 401 and nothing pulled. The signature is a PROOF of the same facts,
+not a new fact, so the argument above stands. On this side
+(`xacml_pep_http.ts`):
+
+* **The carriage is a fifth member, `jws`**, beside the plain four, which
+  stay so a PEP older than #2397 reads `full` as it did. Its claims: `iss`
+  (`pdpIdentity()`, or with nothing absolute known the realm prefix alone,
+  `/` for the default realm — never empty), `aud` (the PEP's row name,
+  `nudge()`'s `options.pep`, which `nudgeAll()` and the console's Sync
+  pass), `iat`, `exp` sixty seconds on, a 128-bit `jti`
+  (`crypto.randomToken()`), `event` and `full`. Protected header `typ:
+  pep-nudge+jwt` and the key's `kid`; no certificate header.
+* **Signed through `helpers.signJwtAsOffLoop()`** (the crypto is
+  `common/crypto.js`'s, an HSM key off the event loop), NOT `signJwt()`,
+  which would count the nudge as an issued token on the console. The
+  algorithm is the first of `SignaturePolicy.effective('jose', 'sign')`
+  the PEP verifies (RS, PS, ES, 256–512), else `defaultJoseAlg()`, which a
+  post-quantum-only realm's PEP refuses (it converges by polling).
+* **A nudge that cannot be signed is not sent** (`STS-XACML-0353`, an audit
+  row and the PEP's row, as every undelivered nudge is): a newer PEP would
+  refuse it, and every PEP converges by polling.
+* The PEP's half — the key fetch, the claim checks, the replay set — is
+  `xacml-pep/CLAUDE.md`, *THE NUDGE IS SIGNED*.
+  `tests/pep_listener_certificate.js` F1e–F1g verify a delivered nudge's
+  `jws` with `crypto.verifyJws()` against the realm's own key.
+
 Its four bounds are `ssf.push*`'s four, deliberately — an off switch, a host
 allowlist empty by default meaning any, https, and a timeout — because two
 families making one outbound request each should be configured the same way
@@ -1930,7 +1961,9 @@ only the members the model names:
   change (`helpers.urlOf()`), realm prefix included; `''` only with neither,
   the rule every request-less URL here follows. KEPT rather than removed,
   because the model and the PEP's generated type require it; the PEP reads
-  nothing in the body but `full`. (`pep_listener_certificate.js` F1d.)
+  nothing in the body but `full`, and since #2397 nothing but the signed
+  `jws`, whose `iss` is this value (the realm prefix when it is '').
+  (`pep_listener_certificate.js` F1d, F1e–F1g.)
 * **A route may not be `/.iya-pep` or under `/.iya-pep/`** (`STS-XACML-0300`,
   `PepProxy.reservedPath()`): the proxy keeps that prefix for its callback
   and sign-out and answers 404 (`STS-XPEP-0134`) to the rest, and an updated

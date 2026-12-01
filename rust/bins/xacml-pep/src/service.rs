@@ -76,6 +76,7 @@ use crate::audit::{self, Audit, Record};
 use crate::authzen::{self, Reply};
 use crate::enforce::Enforcer;
 use crate::listener::{HttpsListener, Transport};
+use crate::nudge_auth::NudgeAuth;
 use crate::options::Options;
 use crate::pip::RemotePip;
 use crate::sync::{Policies, Sync};
@@ -106,6 +107,9 @@ pub struct Pep {
     pub audit: Arc<Audit>,
     last_pip_report: Mutex<Option<Value>>,
     crl_name: Option<Regex>,
+    /// Whether a nudge is the PDP's (#2397): its key set and the `jti`s
+    /// seen.
+    nudge_auth: NudgeAuth,
 }
 
 fn json_response(status: StatusCode, body: &Value) -> Response<Body> {
@@ -169,6 +173,7 @@ impl Pep {
         // The decision records' queue (#1827), built from the same options
         // so it reads the same managed settings.
         let audit = Arc::new(Audit::new(&options));
+        let nudge_auth = NudgeAuth::new(sync.client().clone());
         Pep {
             options,
             version,
@@ -179,6 +184,7 @@ impl Pep {
             audit,
             last_pip_report: Mutex::new(None),
             crl_name: Regex::new(r"(?i)^[a-z0-9-]+\.crl$").ok(),
+            nudge_auth,
         }
     }
 
@@ -398,20 +404,48 @@ impl Pep {
         if method == Method::POST && path == "/notify" {
             // THE NUDGE: answered 204 IMMEDIATELY and pulled after. What
             // changed is discovered by pulling from this PEP's own
-            // configured PDP; the body is TRUSTED FOR NOTHING. One member is
-            // read since 2026-11-16, `full`, which a Sync from the console
-            // sends: it asks for every document whole rather than answered
-            // 304, and carries nothing a pull does not fetch. Because anybody
-            // reaching this listener can send it, a full pull is honoured at
-            // most once a poll interval; another is an ordinary pull.
+            // configured PDP; the body tells this PEP nothing about policy.
+            // SINCE #2397 (rcbj, 2026-12-01) ONLY A SIGNED NUDGE IS ACTED
+            // ON: the body's `jws`, verified against the realm's key set
+            // fetched from this PEP's own PDP, addressed to this PEP, from
+            // its PDP's realm, fresh and never seen before
+            // (`nudge_auth.rs`). Anything else is 401 and pulls nothing;
+            // the poll converges as it always has. `full` (a Sync from the
+            // console) is read from the verified claims alone, and a full
+            // pull is still honoured at most once a poll interval.
             let body = axum::body::to_bytes(request.into_body(), 4096)
                 .await
                 .map(|b| b.to_vec())
                 .unwrap_or_default();
-            let asked_full = serde_json::from_slice::<Value>(&body)
-                .ok()
-                .and_then(|v| v.get("full").and_then(Value::as_bool))
-                .unwrap_or(false);
+            let mut names = vec![self.options.name.clone()];
+            if let Some(registered) = self.sync.registered_name() {
+                names.push(registered);
+            }
+            let admitted = self
+                .nudge_auth
+                .admit(
+                    &body,
+                    &self.options.pdp_url,
+                    &names,
+                    chrono::Utc::now().timestamp(),
+                )
+                .await;
+            let asked_full = match admitted {
+                Ok(admitted) => admitted.full,
+                Err(refused) => {
+                    self.nudge_auth.say(&refused);
+                    return json_response(
+                        StatusCode::UNAUTHORIZED,
+                        &json!({
+                            "error": "invalid_nudge",
+                            "error_description": "This PEP acts only on a \
+                                nudge its PDP signed; this one was refused \
+                                and nothing was pulled. The PEP converges \
+                                by polling."
+                        }),
+                    );
+                }
+            };
             let full = asked_full && self.sync.claim_full_pull();
             if asked_full && !full {
                 tracing::info!(
@@ -1109,7 +1143,8 @@ mod tests {
     }
 
     /// THE NUDGE IS HTTPS ONLY (2026-11-14): over plain HTTP it is refused
-    /// with a sentence naming the HTTPS listener; over HTTPS it is 204.
+    /// with a sentence naming the HTTPS listener; over HTTPS an UNSIGNED
+    /// one is 401 since #2397, its body the model's `NudgeRefused`.
     #[test]
     fn the_nudge_is_answered_on_https_only() {
         let pep = a_pep();
@@ -1121,22 +1156,192 @@ mod tests {
             https: true,
             ..Transport::default()
         };
-        // The service's nudge, `full` included (#1829), is the model's
-        // `Nudge`, and is answered as any nudge is.
+        // What an older service sends, `full` included (#1829): still the
+        // model's `Nudge`, and refused, because it is not signed.
         let sent = r#"{"event":"policy-repository-changed","at":"2026-11-16T00:00:00.000Z","pdp":"","full":true}"#;
         let nudge: sts_model_pep::pep_service::components::Nudge =
             serde_json::from_str(sent).unwrap();
         assert_eq!(nudge.full, Some(true));
-        let (secure, headers, body) =
+        let (refused, headers, body) =
             answer(&pep, Method::POST, "/notify", https, &[], sent);
-        assert_eq!(secure, StatusCode::NO_CONTENT);
-        // A 204 has no content, so no Content-Type (#1830).
-        assert!(body.is_empty());
-        assert!(headers.get(header::CONTENT_TYPE).is_none(), "{:?}", headers);
+        assert_eq!(refused, StatusCode::UNAUTHORIZED);
+        let read: Result<
+            sts_model_pep::pep_service::components::NudgeRefused,
+            _,
+        > = serde_json::from_str(&body);
+        assert!(read.is_ok(), "{}", body);
         assert_eq!(
             headers.get(header::CACHE_CONTROL).map(|v| v.as_bytes()),
             Some(&b"no-store"[..])
         );
+    }
+
+    /// Every path asked of the mock PDP but its key set: the pulls.
+    type Asked = Arc<Mutex<Vec<String>>>;
+
+    /// A PDP on a loopback socket serving realm `r1`'s key set and
+    /// answering anything else 503, recording the path: what a pull asks.
+    async fn a_pdp(jwks: Value, asked: Asked) -> String {
+        let socket =
+            tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = socket.local_addr().unwrap().port();
+        let app = axum::Router::new()
+            .route(
+                "/realm/r1/oauth2/jwks",
+                axum::routing::get(move || {
+                    let jwks = jwks.clone();
+                    async move { axum::Json(jwks) }
+                }),
+            )
+            .fallback(move |uri: axum::http::Uri| {
+                let asked = asked.clone();
+                async move {
+                    asked.lock().unwrap().push(uri.path().to_string());
+                    (StatusCode::SERVICE_UNAVAILABLE, "")
+                }
+            });
+        tokio::spawn(async move {
+            axum::serve(socket, app).await.unwrap();
+        });
+        format!("http://127.0.0.1:{}/realm/r1", port)
+    }
+
+    fn a_pep_of(pdp_url: &str) -> Arc<Pep> {
+        let mut options = Options::from_env("0.0.0");
+        options.pdp_url = pdp_url.to_string();
+        options.name = "pep-1".to_string();
+        options.pip_enabled = false;
+        options.timeout_ms = 2000;
+        let client = PdpClient::new(&options).unwrap();
+        let sync = Arc::new(Sync::new(client.clone(), options.clone()));
+        Arc::new(Pep::new(
+            options.clone(),
+            sts_core::version::load(std::path::Path::new(".")),
+            sync,
+            RemotePip::new(client, false).governed_by(options.clone()),
+            Arc::new(HttpsListener::new("", "", 0, 1000, None)),
+        ))
+    }
+
+    async fn nudge(pep: &Arc<Pep>, body: &str) -> StatusCode {
+        let mut request = Request::builder()
+            .method(Method::POST)
+            .uri("/notify")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        request.extensions_mut().insert(Transport {
+            https: true,
+            ..Transport::default()
+        });
+        pep.clone().handle(request).await.status()
+    }
+
+    /// Whether anything but the key set was asked within `ms`.
+    async fn pulled_within(asked: &Asked, ms: u64) -> bool {
+        let until =
+            std::time::Instant::now() + std::time::Duration::from_millis(ms);
+        while std::time::Instant::now() < until {
+            if !asked.lock().unwrap().is_empty() {
+                return true;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        !asked.lock().unwrap().is_empty()
+    }
+
+    /// A SIGNED NUDGE PULLS, AND NOTHING ELSE DOES (#2397): unsigned, signed
+    /// by another key, typed as another token, addressed to another PEP,
+    /// from another realm, expired, or a copy of one already admitted —
+    /// each 401 with nothing pulled; the PDP's own 204 and a pull.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn only_a_signed_nudge_pulls() {
+        use crate::jwt::testing::{jwk_of, rsa_key, sign_header};
+        use crate::nudge_auth::testing::{body, claims};
+        let key = rsa_key();
+        let asked: Asked = Arc::new(Mutex::new(Vec::new()));
+        let base =
+            a_pdp(json!({ "keys": [jwk_of(&key, "k1")] }), asked.clone()).await;
+        let pep = a_pep_of(&base);
+        let iss = "https://sts.example:8081/realm/r1";
+        let refused = [
+            ("unsigned", "{}".to_string()),
+            ("an older service's", r#"{"event":"policy-repository-changed","at":"x","pdp":"","full":true}"#.to_string()),
+            ("another key", body(&rsa_key(), "k1", &claims("pep-1", iss, "a", false))),
+            ("an unknown kid", body(&key, "k9", &claims("pep-1", iss, "b", false))),
+            ("another PEP", body(&key, "k1", &claims("pep-2", iss, "c", false))),
+            ("another realm", body(&key, "k1", &claims("pep-1", "https://sts.example:8081/realm/r2", "d", false))),
+            ("an expired one", {
+                let mut c = claims("pep-1", iss, "e", false);
+                c["iat"] = json!(c["iat"].as_i64().unwrap() - 300);
+                c["exp"] = json!(c["exp"].as_i64().unwrap() - 300);
+                body(&key, "k1", &c)
+            }),
+            ("another token's type", json!({ "jws": sign_header(
+                &key, &json!({ "alg": "RS256", "kid": "k1", "typ": "JWT" }),
+                &claims("pep-1", iss, "f", false)) }).to_string()),
+        ];
+        for (what, sent) in refused.iter() {
+            assert_eq!(
+                nudge(&pep, sent).await,
+                StatusCode::UNAUTHORIZED,
+                "{}",
+                what
+            );
+        }
+        assert!(!pulled_within(&asked, 300).await, "a refused nudge pulled");
+        let good = body(&key, "k1", &claims("pep-1", iss, "g", true));
+        assert_eq!(nudge(&pep, &good).await, StatusCode::NO_CONTENT);
+        assert!(
+            pulled_within(&asked, 3000).await,
+            "the nudge pulled nothing"
+        );
+        // The same nudge again is a replay.
+        assert_eq!(nudge(&pep, &good).await, StatusCode::UNAUTHORIZED);
+    }
+
+    /// COPIES OF ONE NUDGE ARRIVING TOGETHER ARE ONE (#2397): sixteen
+    /// requests carrying the same signed nudge, at once; one is 204.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+    async fn concurrent_copies_of_a_signed_nudge_are_admitted_once() {
+        use crate::jwt::testing::{jwk_of, rsa_key};
+        use crate::nudge_auth::testing::{body, claims};
+        let key = rsa_key();
+        let asked: Asked = Arc::new(Mutex::new(Vec::new()));
+        let base =
+            a_pdp(json!({ "keys": [jwk_of(&key, "k1")] }), asked.clone()).await;
+        let pep = a_pep_of(&base);
+        for round in 0..20 {
+            let sent = body(
+                &key,
+                "k1",
+                &claims("pep-1", "/realm/r1", &format!("r{}", round), false),
+            );
+            let barrier = Arc::new(tokio::sync::Barrier::new(16));
+            let tasks: Vec<_> = (0..16)
+                .map(|_| {
+                    let (pep, sent, barrier) =
+                        (pep.clone(), sent.clone(), barrier.clone());
+                    tokio::spawn(async move {
+                        barrier.wait().await;
+                        nudge(&pep, &sent).await
+                    })
+                })
+                .collect();
+            let mut admitted = 0;
+            for task in tasks {
+                let status = task.await.unwrap();
+                assert!(
+                    status == StatusCode::NO_CONTENT
+                        || status == StatusCode::UNAUTHORIZED,
+                    "{}",
+                    status
+                );
+                if status == StatusCode::NO_CONTENT {
+                    admitted += 1;
+                }
+            }
+            assert_eq!(admitted, 1, "round {}", round);
+        }
     }
 
     /// A PEP that has pulled (no policies) and holds an AuthZEN catalogue,
