@@ -452,13 +452,21 @@ namespace IyaSts.Pep.Service {
   `note`?: string;
 }
 
-@js(#{`description`:"What the service sends (POST, https only, the PEP's certificate verified against the realm's pep-tls chain, redirects not followed) after a commit to the policy repository, to every member of a cluster whose configuration changed, and on a Sync from the console. The PEP reads full alone and trusts nothing else in it."})
+@js(#{`description`:"What the service sends (POST, https only, the PEP's certificate verified against the realm's pep-tls chain, redirects not followed) after a commit to the policy repository, to every member of a cluster whose configuration changed, and on a Sync from the console. Since #2397 the PEP acts only on jws, and reads full from its verified claims; the plain members are kept for a PEP older than that, which reads full alone."})
 @component model `Nudge` {
   @js(#{`const`:"policy-repository-changed"}) `event`: string;
   @js(#{`description`:"When, ISO 8601."}) `at`: string;
   @js(#{`description`:"The realm's PDP: the base /xacml/pep/* is served under, realm prefix included — pinned, or that of the request that made the change; empty only with neither. Not read by the PEP."}) `pdp`: string;
-  @js(#{`description`:"true on a Sync from the console: pull every document whole rather than answered 304. Honoured at most once a poll interval (STS-XPEP-0120 logs one asked for sooner, which pulls as usual); absent, false or any other value is an ordinary pull."})
+  @js(#{`description`:"true on a Sync from the console: pull every document whole rather than answered 304. Read by a PEP older than #2397 only; a newer one reads the signed claims' full. Honoured at most once a poll interval (STS-XPEP-0120 logs one asked for sooner, which pulls as usual); absent, false or any other value is an ordinary pull."})
   `full`?: boolean;
+  @js(#{`description`:"The nudge, signed (#2397): a compact JWS with the realm's signing key, protected header typ pep-nudge+jwt and the kid of a key in the realm's JWKS (PEP_PDP_URL/oauth2/jwks), alg one of RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384 or ES512. Claims: iss the realm's PDP (as pdp, or the realm prefix alone when the service has no absolute base), aud the PEP's registered name, iat, exp (iat plus 60 seconds), a unique jti, event, and full: true on a Sync. Absent only from a service older than #2397, whose nudges a newer PEP refuses."})
+  `jws`?: string;
+}
+
+@js(#{`description`:"A nudge that is not the PDP's, refused (#2397): unsigned (STS-XPEP-0144), a signature, type, algorithm or key that does not verify (0145), claims that do not hold — event, audience, issuer, time (0146) — or a jti seen before (0147). Each reason is logged once at warn. Nothing is pulled; the PEP converges by polling."})
+@component model `NudgeRefused` {
+  `error`: "invalid_nudge";
+  `error_description`: string;
 }
 
 @endpoint("/", "get", #{
@@ -509,14 +517,16 @@ op `getProtected`(`responses/200/content/application~1json/schema`: `Decision`,
 @endpoint("/notify", "post", #{
   `operationId`:"postNotify",
   `summary`:"The PDP's nudge: pull now",
-  `description`:"Answered on an HTTPS listener only. Says that something may have changed: nothing in the request is checked, and of the body (at most 4096 bytes) only full is read, which asks for every document whole and carries nothing a pull does not fetch. The PEP answers at once and then pulls; the outcome shows on GET / as holding.lastNudgeAt and lastNudgeResult (a failed pull is STS-XPEP-0010).",
-  `requestBody`:#{`required`:false,`description`:"What the service sends. A body that is not JSON, or has no full: true, is an ordinary nudge; any body is answered alike.",`content`:#{`application/json`:#{`schema`:null}}},
+  `description`:"Answered on an HTTPS listener only. Says that something may have changed, and since #2397 only when the PDP signed it: the body (at most 4096 bytes) must carry jws, verified against the realm's key set fetched from the PEP's own PDP, addressed to this PEP, from its PDP's realm, unexpired and never seen before. Of its claims only full is acted on, which asks for every document whole and carries nothing a pull does not fetch. The PEP answers at once and then pulls; the outcome shows on GET / as holding.lastNudgeAt and lastNudgeResult (a failed pull is STS-XPEP-0010).",
+  `requestBody`:#{`required`:false,`description`:"What the service sends. A body without a jws that verifies is refused 401 and pulls nothing.",`content`:#{`application/json`:#{`schema`:null}}},
   `responses`:#{
     `204`:#{`description`:"Accepted; the pull follows. No body and no Content-Type; Cache-Control: no-store."},
+    `401`:#{`description`:"Not the PDP's nudge (STS-XPEP-0144 to 0147); nothing is pulled. Cache-Control: no-store.",`content`:#{`application/json`:#{`schema`:null}}},
     `404`:#{`description`:"On a plain listener (STS-XPEP-0112): the PDP nudges over https only. On the CRL-only listener, STS-XPEP-0114.",`content`:#{`application/json`:#{`schema`:null}}}
   }
 })
 op `postNotify`(`requestBody/content/application~1json/schema`: `Nudge`,
+  `responses/401/content/application~1json/schema`: `NudgeRefused`,
   `responses/404/content/application~1json/schema`: `NotFound`): void;
 
 @endpoint("/crl/{name}", "get", #{

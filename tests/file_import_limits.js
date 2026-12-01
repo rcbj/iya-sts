@@ -12,8 +12,8 @@
 //
 //   1. a person LDIF import over 1 MiB (STS-LDAP-0229);
 //   2. a remote PEP's PKCS #10 request over 32768 characters
-//      (STS-XACML-0353);
-//   3. a remote PEP's reverse-proxy JSON over 1 MiB (STS-XACML-0354);
+//      (STS-XACML-0354);
+//   3. a remote PEP's reverse-proxy JSON over 1 MiB (STS-XACML-0355);
 //   4. the two PIV PEM-list settings over 262144 characters (the setting
 //      row's maxLength).
 // ===========================================================================
@@ -50,7 +50,7 @@ async function run(t) {
     audit: { audit: function () { return null; } } });
   const longCsr = await credential.issue({ name: 'pep-1',
     csr: '-----BEGIN CERTIFICATE REQUEST-----\n' + 'A'.repeat(33000) });
-  t.equal(errorCodes.codeOf(longCsr), 'STS-XACML-0353',
+  t.equal(errorCodes.codeOf(longCsr), 'STS-XACML-0354',
           '2: a certificate request over 32768 characters is refused');
   const noName = await credential.issue({ csr: 'short' });
   t.equal(errorCodes.codeOf(noName), 'STS-XACML-0298',
@@ -61,7 +61,7 @@ async function run(t) {
   const longJson = proxy.validate('{"routes":[],"x":"' +
                                   'a'.repeat(1048576) + '"}');
   t.check(longJson && longJson.ok === false &&
-          longJson.code === 'STS-XACML-0354',
+          longJson.code === 'STS-XACML-0355',
           '3: a configuration over 1 MiB is refused before it is parsed',
           JSON.stringify(longJson).slice(0, 200));
   const notJson = proxy.validate('{');

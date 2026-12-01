@@ -298,7 +298,7 @@ reports them rather than hiding them.
 |---|---|
 | `GET /` | what this PEP is, what it holds, what it has enforced. **The page to read first when something is wrong** |
 | `GET /protected` | the protected resource: 200 or 403, decided here |
-| `POST /notify` | the PDP's nudge, meaning *pull now*. Answers 204 and pulls afterwards. **HTTPS only**: over plain HTTP it is a 404 |
+| `POST /notify` | the PDP's nudge, meaning *pull now*. Answers 204 and pulls afterwards. **HTTPS only**: over plain HTTP it is a 404. **Signed by the PDP**: any other nudge is 401 and pulls nothing ([The nudge is signed](#the-nudge-is-signed)) |
 | `GET /healthcheck` | liveness. It deliberately does **not** ask whether the policy is current |
 
 `HEAD` is answered like `GET`, without the body, for `/`, `/healthcheck`,
@@ -811,7 +811,8 @@ From 1.1.0 the PEP authenticates to the service with its key alone:
   always `false`.
 * **Unchanged**: the PEP's own listener certificates (`PEP_HTTPS_CERT` and
   the listeners the service defines), the service's nudge to `POST /notify`,
-  which verifies the PEP's server certificate, and `PEP_AUTHZEN_CLIENT_CA`,
+  which verifies the PEP's server certificate (and since 1.2.0 is signed:
+  [The nudge is signed](#the-nudge-is-signed)), and `PEP_AUTHZEN_CLIENT_CA`,
   which admits the edge PDP's own callers.
 * **The CRL-only listener** binds only with `PEP_CRL_HTTP=true`
   ([Plain HTTP is off by default](#plain-http-is-off-by-default)).
@@ -849,7 +850,8 @@ is held, until when, and the last refusal. It never shows a token or a key.
 
 ### What does not use it
 
-The realm's JWKS, which is public. And nothing the PEP SERVES: its HTTPS
+The realm's JWKS, which is public: the reverse proxy's token checks and the
+signed nudge read it. And nothing the PEP SERVES: its HTTPS
 listener's certificate (`PEP_HTTPS_CERT`), the listeners the service
 defines, the service's nudge to `POST /notify`, and the AuthZEN callers'
 certificates (`PEP_AUTHZEN_CLIENT_CA`) are unchanged.
@@ -1034,7 +1036,8 @@ t+ 8s  carol@payroll=200  alice@expenses=403
 for it.** The PDP dials a registered PEP's `POST /notify` when the repository
 changes, which brings a change down in tens of milliseconds instead of up to
 `PEP_POLL_INTERVAL_MS` — but a nudge that never arrives costs latency and never
-a change, and the nudge body is not read and nothing in it is trusted.
+a change. Nothing in the nudge says what changed: the PEP finds out by
+pulling, and it acts only on a nudge its PDP signed.
 
 ### Revisions: knowing you hold the newest policy
 
@@ -1214,6 +1217,54 @@ So the compose service's nudge is delivered once the PEP holds the pair the
 realm issued it (*Its HTTPS listener certificate*, below), in development and
 product alike. Until then the dial fails, the PDP records why on the PEP's
 row, and the PEP converges on its poll anyway.
+
+### The nudge is signed
+
+**Since 1.2.0 the PEP acts only on a nudge its PDP signed** (#2397). Before,
+anybody who could reach the PEP's HTTPS listener could make it pull, and a
+console Sync's `full` made the service send every document again.
+
+* **What the service sends.** Beside the body's `event`, `at`, `pdp` and
+  (on a Sync) `full`, a `jws` member: a JWS signed with the realm's signing
+  key, typed `pep-nudge+jwt`, whose claims are `iss` (the realm's PDP),
+  `aud` (the PEP's registered name), `iat`, `exp` (sixty seconds later), a
+  unique `jti`, `event` and, on a Sync, `full`. The algorithm is the first
+  of the realm's JOSE signing algorithms the PEP can verify: RS256, RS384,
+  RS512, PS256, PS384, PS512, ES256, ES384 or ES512.
+* **What the PEP checks.** The signature, against the realm's key set it
+  fetches from its own PDP (`PEP_PDP_URL` followed by `/oauth2/jwks`), over
+  the connection it already trusts for every pull, and only for a nudge
+  addressed to it. It keeps the key set for five minutes, fetches it again
+  once when a nudge names a key it does not hold, and asks no more than once
+  every five seconds after that, or after a fetch that failed. The first
+  nudge after the PEP starts may wait for that fetch longer than the
+  service's two-second timeout: the service then records a timeout on the
+  PEP's row, although the PEP still pulls. Then the type and the algorithm, that `aud` is `PEP_NAME` or the
+  name the PDP registered it under, that `iss` names its PDP's realm (the
+  path of `iss` is compared with the path of `PEP_PDP_URL`, so a service
+  that calls itself by another host name still matches), that `exp` and
+  `iat` hold to within 30 seconds, and that the `jti` has not been seen
+  before. Two copies of one nudge arriving together are one pull. The PEP
+  keeps the identifiers it has seen in memory, so a nudge captured just
+  before a PEP restart can be replayed once, costing one pull. A protected
+  header naming a critical extension (`crit`) is refused.
+* **What it does with anything else.** It answers **401**
+  `{"error":"invalid_nudge"}` and pulls nothing. It logs the reason once at
+  warn (`STS-XPEP-0144` unsigned, `0145` the signature, `0146` the claims,
+  `0147` a replay) and at debug afterwards, and converges by polling.
+* **`full`** is read from the signed claims only, and a full pull is still
+  honoured at most once a poll interval (`STS-XPEP-0120`).
+* **A realm that signs only post-quantum algorithms** sends a nudge the PEP
+  cannot verify; the PEP refuses it and converges by polling. A realm that
+  cannot sign at all sends no nudge (`STS-XACML-0353` on the audit log and
+  the PEP's row).
+
+**Upgrading.** The nudge keeps its plain members, so **a PEP older than
+1.2.0** behind an upgraded service reads `full` as it always did. **A PEP
+upgraded before its service** refuses the older service's unsigned nudges
+(401, `STS-XPEP-0144`, said once) and converges by polling, at most one
+`PEP_POLL_INTERVAL_MS` later, until the service is upgraded too. Nothing is
+lost either way: the nudge is only ever an optimisation over the poll.
 
 ### The PEP derives its notify URL
 

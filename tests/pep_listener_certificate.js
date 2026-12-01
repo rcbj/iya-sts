@@ -502,6 +502,118 @@ async function theNudgeTrustsThisCa(t) {
             'F1d. a nudge dispatched with no issuer names the realm\'s PDP ' +
             'as pdp, from the request that made the change',
             own.bodies[2]);
+    // F1e (#2397): THE NUDGE IS SIGNED. Its `jws` verifies with the realm's
+    // own key (crypto.js's verifier, the public half of the key signJwt()
+    // signs that algorithm with), is typed pep-nudge+jwt, names a kid, and
+    // carries the PEP's name as aud, the realm's PDP as iss, a sixty-second
+    // window, a jti and the Sync's full. With no request and nothing
+    // pinned, iss is the realm prefix — never empty.
+    const signed = await audit.withSource({ req: changeRequest },
+      function () {
+        return inRealm(function () {
+          return pepHttp.nudge(ownUrl, '', { full: true, pep: 'pep-f1e' });
+        });
+      });
+    const bare = await inRealm(function () {
+      return pepHttp.nudge(ownUrl, '', { pep: 'pep-f1e' });
+    });
+    const signedBody = JSON.parse(own.bodies[3] || '{}');
+    const bareBody = JSON.parse(own.bodies[4] || '{}');
+    const stsCrypto = require('../common/crypto');
+    const helpers = require('../common/helpers');
+    const verifyNudge = function (body) {
+      log.debug("Entering verifyNudge().");
+      try {
+        const header = JSON.parse(Buffer.from(
+          String(body.jws).split('.')[0], 'base64url').toString('utf8'));
+        const key = inRealm(function () {
+          return helpers.ownPublicKeyFor(header.alg);
+        });
+        const claims = stsCrypto.verifyJws(body.jws, key.publicKeyPem,
+                                           { algorithms: [header.alg],
+                                             audience: 'pep-f1e' });
+        log.debug("Leaving verifyNudge().");
+        return { header: header, claims: claims };
+      } catch (e) {
+        log.debug("Caught in verifyNudge(): " + ((e && e.message) || e));
+        log.debug("Leaving verifyNudge(). Not verified.");
+        return { error: (e && e.message) || String(e) };
+      }
+    };
+    const one = verifyNudge(signedBody);
+    const c = one.claims || {};
+    t.check(signed.ok && !one.error && one.header.typ === 'pep-nudge+jwt' &&
+            typeof one.header.kid === 'string' && one.header.kid !== '' &&
+            /^(RS|PS|ES)(256|384|512)$/.test(one.header.alg),
+            'F1e. the nudge carries a jws signed with the realm\'s key, ' +
+            'typed pep-nudge+jwt, in an algorithm the PEP verifies',
+            JSON.stringify(one.error || one.header));
+    t.check(c.aud === 'pep-f1e' && c.iss === signedBody.pdp &&
+            c.event === 'policy-repository-changed' && c.full === true &&
+            c.exp - c.iat === 60 && typeof c.jti === 'string' &&
+            c.jti.length >= 20,
+            'F1f. its claims: the PEP\'s name as aud, the realm\'s PDP as ' +
+            'iss, sixty seconds, a jti and full', JSON.stringify(c));
+    const two = verifyNudge(bareBody);
+    const expectedIss = pinnedBase ? pinnedBase + '/realm/' + REALM
+                                   : '/realm/' + REALM;
+    t.check(bare.ok && !two.error && two.claims.iss === expectedIss &&
+            two.claims.jti !== c.jti && !('full' in two.claims),
+            'F1g. with no request and nothing pinned, iss is the realm ' +
+            'prefix; every nudge has a jti of its own',
+            JSON.stringify(two.error || two.claims));
+    // F1h (#2397's review): A NUDGE THE REALM CANNOT SIGN IS NOT SENT. The
+    // signer refuses — rejecting, or throwing — and nothing is dialled, an
+    // audit row is written under STS-XACML-0353, and the nudge resolves
+    // { ok: false, status: 0 }.
+    const unsignedRows = [];
+    let unsignedDials = 0;
+    const refusingSigner = function (how) {
+      log.debug("Entering refusingSigner(). " + how);
+      const deps = Object.assign({}, pepHttp.PepNotifier.defaultDeps(), {
+        signNudge: function () {
+          log.debug("Entering signNudge(). The test's refusal.");
+          log.debug("Leaving signNudge().");
+          if (how === 'throws') {
+            throw new Error('the test signer throws');
+          }
+          return Promise.reject(new Error('the test signer refuses'));
+        },
+        audit: {
+          failure: function (code, event) {
+            log.debug("Entering failure(). " + code);
+            unsignedRows.push({ code: code, event: event });
+            log.debug("Leaving failure().");
+          }
+        },
+        https: {
+          request: function () {
+            log.debug("Entering request(). Dialled, which it must not be.");
+            unsignedDials += 1;
+            log.debug("Leaving request().");
+            throw new Error('dialled');
+          }
+        }
+      });
+      log.debug("Leaving refusingSigner().");
+      return new pepHttp.PepNotifier(deps);
+    };
+    const notSigned = [];
+    for (const how of ['rejects', 'throws']) {
+      notSigned.push(await inRealm(function () {
+        return refusingSigner(how).nudge(ownUrl, '', { pep: 'pep-f1h' });
+      }));
+    }
+    t.check(unsignedDials === 0 && notSigned.every(function (r) {
+      return r.ok === false && r.status === 0 && /signed/.test(r.why);
+    }) && unsignedRows.length === 2 && unsignedRows.every(function (row) {
+      return row.code === 'STS-XACML-0353' &&
+        row.event.action === 'service.failure';
+    }),
+    'F1h. a nudge the realm cannot sign is not dialled, is recorded under ' +
+    'STS-XACML-0353 and resolves { ok: false, status: 0 }',
+    JSON.stringify({ dials: unsignedDials, results: notSigned,
+                     rows: unsignedRows }));
 
     // F2. A FOREIGN CA: refused; accepted once that CA is the CA file.
     const ca = await testCa.makeCa();

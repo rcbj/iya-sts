@@ -1023,8 +1023,9 @@ impl Sync {
     }
 
     /// Whether a full pull may start now, and if so records that it did:
-    /// at most one a poll interval, because the nudge that asks for one is
-    /// not authenticated and each one has the PDP send every document.
+    /// at most one a poll interval, because each one has the PDP send every
+    /// document. The nudge that asks for one is signed since #2397, and the
+    /// bound stays: a PDP's console Sync pressed twice is still one.
     pub fn claim_full_pull(&self) -> bool {
         let floor = std::time::Duration::from_millis(
             self.options.now().poll_interval_ms,

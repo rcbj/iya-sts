@@ -1190,7 +1190,7 @@ class PepProxy {
       if (input.length > 1048576) {
         log.debug("Leaving PepProxy.validate(). Too long.");
         return this.refuse('The configuration is longer than 1 MiB.',
-                           'STS-XACML-0354');
+                           'STS-XACML-0355');
       }
       try {
         doc = JSON.parse(input);

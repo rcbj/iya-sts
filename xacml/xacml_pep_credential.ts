@@ -289,7 +289,7 @@ class PepCredential {
     // enrolment's, read before the request is parsed (#2403).
     if (typeof b.csr === 'string' && b.csr.length > 32768) {
       log.debug('Leaving PepCredential.issue(). The request is too long.');
-      return self.refuse('STS-XACML-0353', 'The certificate request is ' +
+      return self.refuse('STS-XACML-0354', 'The certificate request is ' +
                          'longer than 32768 characters, which no PKCS #10 ' +
                          'request for one key is.');
     }
