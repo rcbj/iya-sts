@@ -339,7 +339,7 @@ var config = {
   account: {
     writeWindowS: 600,           // Account write window (seconds)
     burstWindowS: 10,            // Account burst window (seconds)
-    dormantAfterDays: 365,       // An account is dormant after (days without a sign-in)
+    dormantAfterDays: 365,       // An account is dormant after (days without activity)
     disabledReviewAfterDays: 90, // A disabled account is reviewed after (days)
     deleteDormantAfterDays: 0,   // Delete a listed account after a further (days)
     deleteIncludes: ""           // The delete job may also delete

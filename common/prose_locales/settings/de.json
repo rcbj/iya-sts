@@ -412,12 +412,12 @@
     "text": "Fügt preload zu Strict-Transport-Security hinzu, das nur der Produktmodus sendet, sodass der Hostname bei hstspreload.org für die Preload-Liste der Browser eingereicht werden kann. Das Preloading verpflichtet die gesamte registrierbare Domäne und jede Subdomäne in jedem Browser auf HTTPS, und das Verlassen der Liste dauert Monate. Wird nur gesendet, solange HSTS auf Subdomänen anwenden eingeschaltet ist."
   },
   "account.dormantAfterDays|label": {
-    "en": "a21ed6156e1ab65c",
-    "text": "Ein Konto ist ruhend nach (Tagen ohne Anmeldung)"
+    "en": "736a3224376379e5",
+    "text": "Ein Konto ist ruhend nach (Tagen ohne Aktivität)"
   },
   "account.dormantAfterDays|description": {
-    "en": "76ca8578cde52fee",
-    "text": "Directory > Account review listet eine Person, die sich so viele Tage nicht angemeldet, kein Aktualisierungstoken eingelöst und keine Single-Sign-on-Sitzung wieder genutzt hat. Eine Person, die dieser Dienst seit Beginn der Aufzeichnung nicht aktiv sah, wird ab ihrer letzten Mehrfaktor-Anmeldung oder ihrer Erstellung gezählt, und die Liste sagt, wovon. Das Auflisten löscht nichts."
+    "en": "35eda736831a72bf",
+    "text": "Directory > Account review listet eine Person, die sich so viele Tage nicht angemeldet, kein Aktualisierungstoken eingelöst, keine Single-Sign-on-Sitzung wieder genutzt, keine GNAP-Berechtigung fortgesetzt und kein Kerberos-Ticket erneuert hat. Eine Person, die dieser Dienst seit Beginn der Aufzeichnung nicht aktiv sah, wird ab ihrer letzten Mehrfaktor-Anmeldung oder ihrer Erstellung gezählt, und die Liste sagt, wovon. Das Auflisten löscht nichts."
   },
   "account.disabledReviewAfterDays|label": {
     "en": "638fcd21cc44399f",
