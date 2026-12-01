@@ -1,0 +1,100 @@
+# SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+# SPDX-License-Identifier: BUSL-1.1
+name: Maven Deps Image
+
+# THE MAVEN DRIVERS' DEPENDENCIES AS AN IMAGE ON THE PRIVATE ghcr.io MIRROR
+# (#2264, 2026-11-30).
+#
+# tests/Dockerfile's three Java driver stages (jscep, Keycloak's UMA client,
+# WSS4J) resolved their jars and maven-dependency-plugin from Maven Central on
+# every cold build, and twice on 2026-11-24/25 Central answered 429 and the
+# whole run was lost at `build`. Now they build with `mvn -o` from
+# ghcr.io/rcbj/iya-sts/mirror/maven-deps:<hash>, whose /m2 holds everything
+# they resolve. This workflow makes that image, and IT IS THE ONLY PLACE IN
+# THIS REPOSITORY THAT TALKS TO MAVEN CENTRAL ON PURPOSE — through
+# tests/tools/maven-resolve.sh, with retry and exponential backoff.
+#
+# The tag is the hash tests/tools/maven-deps.sh computes over what decides
+# the image's content (the three pom.xml and jars.sha256, the dependency
+# plugin's version, the Maven image's tag), so `publish` builds and pushes
+# only when that tag is ABSENT: a run with nothing changed is one manifest
+# request. Nothing is ever overwritten, and the image cannot be published
+# unless every driver's jars match its jars.sha256 and resolve again with
+# `mvn -o` and no network (tests/tools/maven-deps/Dockerfile).
+#
+# WHEN: a push to develop or main that touches an input, and by hand. Not on
+# a pull request: a pull request's poms are not reviewed yet, and its build
+# needs no image — without one the Maven stages resolve online with backoff
+# (the fallback), and the first push after the merge publishes it. Until
+# this workflow has finished on that push, builds of the new tree take the
+# fallback too; nothing waits for it.
+#
+# THE PACKAGE IS PRIVATE, as every mirror package is (mirror-images.yml);
+# the last step fails if it is not.
+
+on:
+  push:
+    branches: [develop, main]
+    paths:
+      - tests/tools/jscep-driver/pom.xml
+      - tests/tools/jscep-driver/jars.sha256
+      - tests/tools/keycloak-uma-driver/pom.xml
+      - tests/tools/keycloak-uma-driver/jars.sha256
+      - tests/tools/wss4j-driver/pom.xml
+      - tests/tools/wss4j-driver/jars.sha256
+      - tests/tools/maven-resolve.sh
+      - tests/tools/maven-deps.sh
+      - tests/tools/maven-deps/Dockerfile
+      - tests/Dockerfile
+      - .github/workflows/maven-deps.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+# One publish at a time per branch; a second waits rather than racing the
+# first to the same tag.
+concurrency:
+  group: maven-deps-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      IMAGE_MIRROR: ghcr.io/rcbj/iya-sts/mirror
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+      - name: Log in to GitHub Container Registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" |
+             docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      # A docker-container builder, for the amd64 + arm64 push: the content
+      # is the same jars on both, resolved once on the build platform.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+      - name: Build and push the deps image if its tag is absent
+        run: |
+          set -euo pipefail
+          tests/tools/maven-deps.sh inputs
+          echo "ref: $(tests/tools/maven-deps.sh ref)"
+          tests/tools/maven-deps.sh publish
+      - name: Confirm the package is private
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          pkg="iya-sts/mirror/maven-deps"
+          enc="$(jq -rn --arg p "${pkg}" '$p | @uri')"
+          if ! vis="$(gh api "/orgs/rcbj/packages/container/${enc}" \
+                        --jq .visibility 2>/dev/null)"; then
+            echo "::warning::Could not read the visibility of ${pkg}."
+            exit 0
+          fi
+          echo "${pkg}: ${vis}"
+          if [ "${vis}" != "private" ]; then
+            echo "::error::${pkg} is not private."
+            exit 1
+          fi
