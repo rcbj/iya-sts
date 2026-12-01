@@ -63,6 +63,9 @@ node-ldapjs/.github
 # builder over docs/ and holds pages.yml to the step that calls it.
 !.github/scripts/docs-search-index.js
 !.github/workflows/pages.yml
+# AND THE MAVEN DEPS IMAGE'S WORKFLOW (#2264): tests/maven_deps_image.js
+# holds that its paths cover every input of the image's tag.
+!.github/workflows/maven-deps.yml
 # ./run-jsdoc.sh's output, never read by an image.
 apidocs
 CLAUDE.md
