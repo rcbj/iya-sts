@@ -4,16 +4,16 @@
     "text": "Comptes inactifs et désactivés supprimés"
   },
   "sched.jobs.account.delete-dormant.describe": {
-    "en": "6b2e0398c27195ba",
-    "text": "Inactive sauf si account.deleteDormantAfterDays est supérieur à 0 (0 par défaut). Supprime chaque compte listé comme inactif ou désactivé resté listé ce nombre de jours de plus, par la suppression de l’administrateur, jamais un compte de service, et audite l’exécution. Ne lit que les lignes de l’index d’examen, jamais l’annuaire."
+    "en": "dd56e9d893146c21",
+    "text": "Inactive sauf si account.deleteDormantAfterDays est supérieur à 0 (0 par défaut). Supprime chaque compte listé comme inactif ou désactivé resté listé ce nombre de jours de plus, par la suppression de l’administrateur en nommant le sujet attendu, jamais un compte de service ni une personne détenant une session ou un jeton, ni un administrateur, une personne provisionnée par SCIM ou fédérée sauf si account.deleteIncludes les nomme, et audite l’exécution. Ne lit que les lignes de l’index d’examen, jamais l’annuaire."
   },
   "sched.jobs.account.review-backfill.title": {
     "en": "3c849ac348ae333b",
     "text": "Examen des comptes : personnes antérieures à 1.2.0"
   },
   "sched.jobs.account.review-backfill.describe": {
-    "en": "8561ea33c8d6fd44",
-    "text": "Enregistre les personnes qui existaient avant l’index d’examen des comptes, une tranche par exécution dans l’ordre des clés, à leur dernière connexion multifacteur ou à leur création, pour que les listes des inactifs et des désactivés puissent les nommer. Ne fait plus rien une fois chaque personne lue."
+    "en": "2acb305e7f910b58",
+    "text": "Enregistre les personnes qui existaient avant l’index d’examen des comptes, une tranche par exécution dans l’ordre des clés, à leur dernière connexion multifacteur ou à leur création, pour que les listes des inactifs et des désactivés puissent les nommer, et réessaie toute écriture d’index qui a échoué. Ne fait plus rien une fois chaque personne lue."
   },
   "sched.jobs.admin.dual-control.title": {
     "en": "4a848357fc83f6c6",

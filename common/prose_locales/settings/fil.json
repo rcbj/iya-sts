@@ -416,8 +416,8 @@
     "text": "Hindi aktibo ang account pagkalipas ng (mga araw na walang sign-in)"
   },
   "account.dormantAfterDays|description": {
-    "en": "a42db28ba485c1f7",
-    "text": "Inililista ng Directory > Account review ang taong hindi nag-sign in sa ganitong dami ng araw. Ang taong hindi pa nakikitang nag-sign in ng serbisyong ito mula nang magsimula itong magtala ay binibilang mula sa huli nilang multi-factor na sign-in o sa pagkakalikha, at sinasabi ng listahan kung alin. Walang binubura ang paglista."
+    "en": "76ca8578cde52fee",
+    "text": "Inililista ng Directory > Account review ang isang tao na hindi nag-sign in, hindi nag-redeem ng refresh token, at hindi bumalik sa isang single sign-on session sa ganitong dami ng araw. Ang isang taong hindi nakitang aktibo ng serbisyong ito mula nang simulan nitong itala ito ay binibilang mula sa huli nilang multi-factor na pag-sign in o sa paggawa ng account, at sinasabi ng listahan kung alin. Walang binubura ang paglilista."
   },
   "account.disabledReviewAfterDays|label": {
     "en": "638fcd21cc44399f",
@@ -432,8 +432,16 @@
     "text": "Burahin ang nakalistang account pagkalipas ng karagdagang (mga araw)"
   },
   "account.deleteDormantAfterDays|description": {
-    "en": "e17ce8bdda82c5c4",
-    "text": "0, ang default, ay hindi kailanman nagbubura ng sinuman. Kapag higit sa 0, binubura ng pang-araw-araw na job ang account na nasa listahan ng hindi aktibo o naka-disable nang ganitong dami pang araw, sa parehong pagbura na ginagamit ng administrator (kasama ang mga grupo, role at session nito), hindi kailanman ang service account, ang bootstrap administrator o ang huling may hawak ng console role, at ina-audit ang bawat isa. Hindi binibilang ang panahon bago nagtala ng mga sign-in ang serbisyong ito."
+    "en": "cb3b437db109a544",
+    "text": "0, ang default, ay hindi kailanman nagbubura ng sinuman. Kung higit sa 0, binubura ng isang pang-araw-araw na job ang account na nanatili sa listahan ng dormant o disabled nang ganitong dami pang araw, sa parehong pagbura na ginagamit ng administrator (kasama ang mga grupo, role at session nito), hindi kailanman ang isang service account, sinumang may hawak pang session o token, ang bootstrap administrator o ang huling may hawak ng isang console role, at (maliban kung pinangalanan sila ng account.deleteIncludes) hindi ang isang administrator o taong na-provision ng SCIM o ng isang partner, at ina-audit ang bawat isa. Hindi binibilang ang panahon bago itinala ng serbisyong ito ang aktibidad."
+  },
+  "account.deleteIncludes|label": {
+    "en": "caaea1ab97b5a78b",
+    "text": "Maaari ring burahin ng delete job"
+  },
+  "account.deleteIncludes|description": {
+    "en": "3a7e6069f94ecfd2",
+    "text": "Walang laman, ang default: hindi kailanman binubura ng delete job ang isang console administrator (miyembro ng grupo ng isang console role), isang taong na-provision ng isang SCIM client o isang taong na-provision ng isang federation partner; nananatili silang nakalista. Pangalanan ang administrators, scim o federated, pinaghihiwalay ng kuwit, para burahin din sila. Hindi kailanman binubura ang sinumang may hawak na single sign-on session o token, at walang service account."
   },
   "cspReports.forwardUrl|label": {
     "en": "74e7e76b0277e92e",

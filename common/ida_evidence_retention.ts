@@ -26,15 +26,32 @@
 // async only"). A per-realm store, `identity_assurance.evidenceDue`, holds
 // one row per person whose verifications still carry evidence: the subject,
 // the username, and when the OLDEST such verification was made. It is filed
-// under that DAY, and under its month and its year (`v:`, `m:`, `y:`), so
-// the job asks for every day from FLOOR_DAY to the cutoff with whole years
-// first, then whole months, then the days left — about fifty equality
-// lookups a run whatever the realm holds, each answering only rows that
-// are due. A day before FLOOR_DAY (a verification an administrator dated
-// in the past) is filed under FLOOR_DAY: it is due, and the lookups never
-// need to reach further back than the service existed. Because the cutoff
-// is read at each run, a changed setting needs no re-filing: a shorter
-// retention reaches more days at the next run, a longer one fewer.
+// under that DAY and one of SHARDS shards chosen by the subject
+// (`v:<day>:<ss>`), so one equality lookup reads a thirty-second of a day,
+// and two kinds of hint row say which months (`$dm$<month>`, filed `h:m`)
+// and which days of a month (`$dd$<day>`, filed `hd:<month>`) hold any, so
+// a run asks only those days; a hint is never removed, and an emptied day
+// costs SHARDS lookups when it is reached;
+// never a month or a year of rows sorted in memory (the merger's review of
+// #2375: the month and year keys bounded the work and not the reads). The
+// job keeps a CURSOR (`$cursor$`, the first day it has not finished) and
+// asks each day from it to the cutoff, a shard at a time, at most
+// LOOKUPS_PER_RUN lookups and PEOPLE_PER_RUN people a run; the next run
+// starts again at the day it stopped in, whose rows already handled have
+// been filed again under a later day or removed. A day before FLOOR_DAY (a
+// verification an administrator dated in the past) is filed under
+// FLOOR_DAY.
+//
+// A ROW IS NEVER FILED BEHIND THE CURSOR, or no run would read it: the
+// writer files at the latest of the verification's day, FLOOR_DAY, the
+// cursor's day and — while the realm keeps evidence for a number of days —
+// the day that many days ago, which is never before any cursor a run can
+// write (a run's cursor is at most its cutoff, and it reads the cursor's
+// day again). So a row written while a run is reading its day is read by
+// the next run, at most a day late. A changed setting needs no re-filing:
+// a shorter retention reaches more days at the next run; a longer one
+// moves the cutoff back, and the run starts from the earlier of the cursor
+// and the cutoff.
 //
 // THE INDEX IS KEPT RIGHT BY THE WRITES. `IdentityAssurance.store()` is the
 // one write of the record (an administrator's record or removal, a sign-in's
@@ -68,6 +85,7 @@ import config = require('./config');
 import errorCodes = require('./error_codes');
 import entryObserver = require('./entry_observer');
 import DomainMap = require('./domain_map');
+import stsCrypto = require('./crypto');
 
 type Json = any;
 
@@ -91,6 +109,14 @@ const BACKFILL_PER_RUN = 2000;
 const HELD = 5000;
 /** The store row holding the backfill's cursor and done mark. */
 const BACKFILL_KEY = '$backfill$';
+/** The store row holding the job's cursor (header). */
+const CURSOR_KEY = '$cursor$';
+/** How many shards a day's rows are split into (header). */
+const SHARDS = 32;
+/** The most index lookups one run asks (header). */
+const LOOKUPS_PER_RUN = 4000;
+/** The most hint keys a process remembers having written. */
+const HINTS_HELD = 20000;
 /** The attributes the watcher reads. */
 const ATTRIBUTES = ['stsIdaVerification', 'uid'];
 
@@ -100,6 +126,12 @@ interface DueRow {
   username: string;
   verified: number;
   day: string;
+  shard: number;
+}
+
+// A two-digit shard.
+function shardText(n: number): string {
+  return (n < 10 ? '0' : '') + String(n);
 }
 
 // ---------------------------------------------------------------------------
@@ -109,12 +141,21 @@ interface DueRow {
 const due = realms.map({
   persist: 'identity_assurance.evidenceDue',
   onDemand: { maxEntries: HELD },
-  indexBy: function (row: Json): string[] {
+  indexBy: function (row: Json, key: Json): string[] {
+    const k = String(key || '');
+    if (k.indexOf('$dm$') === 0) {
+      return ['h:m'];
+    }
+    if (k.indexOf('$dd$') === 0) {
+      return ['hd:' + k.slice(4, 11)];
+    }
     const day = row && typeof row.day === 'string' ? row.day : '';
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+    if (k.charAt(0) === '$' ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(day)) {
       return [];
     }
-    return ['v:' + day, 'm:' + day.slice(0, 7), 'y:' + day.slice(0, 4)];
+    const shard = Math.max(0, Math.min(SHARDS - 1, Number(row.shard) || 0));
+    return ['v:' + day + ':' + shardText(shard)];
   }
 });
 
@@ -142,6 +183,9 @@ class IdaEvidenceRetention {
   static readonly SETTING = SETTING;
   static readonly FLOOR_DAY = FLOOR_DAY;
   static readonly ATTRIBUTES = ATTRIBUTES;
+
+  // The hint rows this process has seen written (header).
+  private readonly hinted = new Set<string>();
 
   /**
    * Builds the retention over its dependencies.
@@ -214,38 +258,87 @@ class IdaEvidenceRetention {
   }
 
   /**
-   * The index keys that cover every day from `from` to `to`, both
-   * included: whole years as `y:`, whole months as `m:`, the rest as `v:`
-   * (header). Empty when `to` is before `from`.
+   * The shard a subject is filed in (header), 0 to SHARDS - 1.
    *
-   * @param from - the first day
-   * @param to - the last day
-   * @returns the keys, oldest first
+   * @param subject - the subject
+   * @returns the shard
    */
-  static lookupKeys(from: string, to: string): string[] {
-    log.debug("Entering IdaEvidenceRetention.lookupKeys().");
-    const out: string[] = [];
-    let at = Date.parse(from + 'T00:00:00Z');
-    const end = Date.parse(to + 'T00:00:00Z');
-    while (at <= end) {
-      const d = new Date(at);
-      const y = d.getUTCFullYear();
-      const m = d.getUTCMonth();
-      const yearEnd = Date.UTC(y, 11, 31);
-      const monthEnd = Date.UTC(y, m + 1, 0);
-      if (m === 0 && d.getUTCDate() === 1 && yearEnd <= end) {
-        out.push('y:' + String(y));
-        at = Date.UTC(y + 1, 0, 1);
-      } else if (d.getUTCDate() === 1 && monthEnd <= end) {
-        out.push('m:' + IdaEvidenceRetention.dayOf(at).slice(0, 7));
-        at = Date.UTC(y, m + 1, 1);
-      } else {
-        out.push('v:' + IdaEvidenceRetention.dayOf(at));
-        at += DAY_MS;
+  static shardOf(subject: string): number {
+    log.debug("Entering IdaEvidenceRetention.shardOf().");
+    const hex = String(stsCrypto.sha256Hex(Buffer.from(String(subject),
+                                                       'utf8')));
+    log.debug("Leaving IdaEvidenceRetention.shardOf().");
+    return parseInt(hex.slice(0, 4), 16) % SHARDS;
+  }
+
+  /**
+   * The day after `day`.
+   *
+   * @param day - `YYYY-MM-DD`
+   * @returns the next day
+   */
+  static nextDay(day: string): string {
+    log.debug("Entering IdaEvidenceRetention.nextDay().");
+    log.debug("Leaving IdaEvidenceRetention.nextDay().");
+    return IdaEvidenceRetention.dayOf(Date.parse(day + 'T00:00:00Z') +
+                                      DAY_MS);
+  }
+
+  /**
+   * Notes the month and day hints (header) for a row filed under `day`,
+   * once per process for each.
+   *
+   * @param day - `YYYY-MM-DD`
+   * @returns a promise settled when noted
+   */
+  async hint(day: string): Promise<void> {
+    const { log, store, realms } = this.deps;
+    log.debug("Entering IdaEvidenceRetention.hint().");
+    const realm = String(realms.currentId() || '');
+    for (const key of ['$dm$' + day.slice(0, 7), '$dd$' + day]) {
+      if (this.hinted.has(realm + '|' + key)) {
+        continue;
+      }
+      if (typeof store.warm === 'function') {
+        await store.warm([key]);
+      }
+      if (!store.has(key)) {
+        store.set(key, key.charAt(2) === 'm' ? { month: day.slice(0, 7) }
+          : { day: day });
+      }
+      if (this.hinted.size >= HINTS_HELD) {
+        this.hinted.clear();
+      }
+      this.hinted.add(realm + '|' + key);
+    }
+    log.debug("Leaving IdaEvidenceRetention.hint().");
+  }
+
+  /**
+   * The day no row may be filed before now (header): the cursor's, and
+   * while evidence is kept for a number of days, the day that many days
+   * ago.
+   *
+   * @returns a promise of `YYYY-MM-DD`
+   */
+  async writeFloor(): Promise<string> {
+    const { log, store, now } = this.deps;
+    log.debug("Entering IdaEvidenceRetention.writeFloor().");
+    if (typeof store.warm === 'function') {
+      await store.warm([CURSOR_KEY]);
+    }
+    const mark = store.get(CURSOR_KEY) || {};
+    let floor = /^\d{4}-\d{2}-\d{2}$/.test(String(mark.day || ''))
+      ? String(mark.day) : FLOOR_DAY;
+    const days = this.retentionDays();
+    if (days) {
+      const cutoffDay = IdaEvidenceRetention.dayOf(now() - days * DAY_MS);
+      if (cutoffDay > floor) {
+        floor = cutoffDay;
       }
     }
-    log.debug("Leaving IdaEvidenceRetention.lookupKeys(). " + out.length);
-    return out;
+    log.debug("Leaving IdaEvidenceRetention.writeFloor(). " + floor);
+    return floor < FLOOR_DAY ? FLOOR_DAY : floor;
   }
 
   /**
@@ -319,15 +412,27 @@ class IdaEvidenceRetention {
                 (had ? 'Removed.' : 'Nothing held.'));
       return had ? 'removed' : 'unchanged';
     }
+    const verifiedDay = IdaEvidenceRetention.filedDay(oldest);
+    const floor = await this.writeFloor();
     const row: DueRow = { subject: subject, username: username,
                           verified: oldest,
-                          day: IdaEvidenceRetention.filedDay(oldest) };
+                          day: verifiedDay < floor ? floor : verifiedDay,
+                          shard: IdaEvidenceRetention.shardOf(subject) };
     const held = store.get(subject);
+    if (held && held.verified === row.verified &&
+        held.username === row.username && held.shard === row.shard &&
+        typeof held.day === 'string' && held.day >= floor &&
+        held.day >= verifiedDay) {
+      // Filed already where a run will read it.
+      log.debug("Leaving IdaEvidenceRetention.file(). Unchanged.");
+      return 'unchanged';
+    }
     if (held && JSON.stringify(held) === JSON.stringify(row)) {
       log.debug("Leaving IdaEvidenceRetention.file(). Unchanged.");
       return 'unchanged';
     }
     store.set(subject, row);
+    await this.hint(row.day);
     log.debug("Leaving IdaEvidenceRetention.file(). Filed " + row.day + ".");
     return 'filed';
   }
@@ -472,39 +577,89 @@ class IdaEvidenceRetention {
   }
 
   /**
-   * The rows due in the ambient realm: those filed under a day from
-   * FLOOR_DAY to `cutoffDay`, each once, oldest first.
+   * The rows due in the ambient realm (header): from the cursor's day (or
+   * the cutoff, when that is earlier) to `cutoffDay`, a shard at a time,
+   * oldest first, stopping at LOOKUPS_PER_RUN lookups or `wanted` rows.
    *
    * @param cutoffDay - the last day that is due
-   * @returns a promise of `{ key, value }` entries and the lookups asked
+   * @param wanted - the most rows wanted
+   * @returns a promise of `{ rows, lookups, read, stoppedAt, complete }`:
+   *   `stoppedAt` the first day not finished, the cursor to keep
    */
-  async dueRows(cutoffDay: string): Promise<Json> {
+  async dueRows(cutoffDay: string, wanted?: number): Promise<Json> {
     const { log, store } = this.deps;
     log.debug("Entering IdaEvidenceRetention.dueRows().");
-    const keys = IdaEvidenceRetention.lookupKeys(FLOOR_DAY, cutoffDay);
-    const out: Json[] = [];
-    const seen: Record<string, boolean> = {};
-    for (const key of keys) {
-      const rows = (await store.lookupEntriesAsync(key)) || [];
-      rows.forEach(function (e: Json): void {
-        const k = String(e.key);
-        const v = e.value;
-        // The index answered by the row as it is now: a row filed again
-        // since is asked by its own day.
-        if (!seen[k] && v && typeof v.day === 'string' &&
-            v.day <= cutoffDay && k.charAt(0) !== '$') {
-          seen[k] = true;
-          out.push({ key: k, value: v });
-        }
-      });
+    const most = Number(wanted) > 0 ? Number(wanted) : PEOPLE_PER_RUN;
+    if (typeof store.warm === 'function') {
+      await store.warm([CURSOR_KEY]);
     }
-    out.sort(function (a: Json, b: Json): number {
-      return a.value.day < b.value.day ? -1
-        : (a.value.day > b.value.day ? 1 : (a.key < b.key ? -1 : 1));
-    });
+    const mark = store.get(CURSOR_KEY) || {};
+    let day = /^\d{4}-\d{2}-\d{2}$/.test(String(mark.day || ''))
+      ? String(mark.day) : FLOOR_DAY;
+    if (day > cutoffDay) {
+      day = cutoffDay < FLOOR_DAY ? FLOOR_DAY : cutoffDay;
+    }
+    const out: Json[] = [];
+    let lookups = 0;
+    let read = 0;
+    let stoppedAt = day;
+    let complete = true;
+    const fromDay = day;
+    lookups += 1;
+    const months = ((await store.lookupEntriesAsync('h:m')) || [])
+      .map(function (e: Json): string {
+        return String((e.value && e.value.month) || '');
+      }).filter(function (m: string, i: number, all: string[]): boolean {
+        return /^\d{4}-\d{2}$/.test(m) && all.indexOf(m) === i &&
+          m >= fromDay.slice(0, 7) && m <= cutoffDay.slice(0, 7);
+      }).sort();
+    outer:
+    for (const month of months) {
+      if (lookups >= LOOKUPS_PER_RUN) {
+        complete = false;
+        stoppedAt = month + '-01' < fromDay ? fromDay : month + '-01';
+        break;
+      }
+      lookups += 1;
+      const days = ((await store.lookupEntriesAsync('hd:' + month)) || [])
+        .map(function (e: Json): string {
+          return String((e.value && e.value.day) || '');
+        }).filter(function (d: string, i: number, all: string[]): boolean {
+          return /^\d{4}-\d{2}-\d{2}$/.test(d) && all.indexOf(d) === i &&
+            d >= fromDay && d <= cutoffDay;
+        }).sort();
+      for (const one of days) {
+        stoppedAt = one;
+        for (let shard = 0; shard < SHARDS; shard += 1) {
+          if (lookups >= LOOKUPS_PER_RUN || out.length >= most) {
+            complete = false;
+            break outer;
+          }
+          lookups += 1;
+          const rows = (await store.lookupEntriesAsync('v:' + one + ':' +
+                                                       shardText(shard))) ||
+            [];
+          read += rows.length;
+          rows.forEach(function (e: Json): void {
+            const v = e.value;
+            // The index answered by the row as it is now.
+            if (v && String(e.key).charAt(0) !== '$' && v.day === one &&
+                Number(v.shard) === shard) {
+              out.push({ key: String(e.key), value: v });
+            }
+          });
+        }
+      }
+    }
+    if (complete) {
+      // Every day to the cutoff read: the next run starts at the cutoff,
+      // whose day is read again (header).
+      stoppedAt = cutoffDay < FLOOR_DAY ? FLOOR_DAY : cutoffDay;
+    }
     log.debug("Leaving IdaEvidenceRetention.dueRows(). " + out.length +
-              " in " + keys.length + " lookups.");
-    return { rows: out, lookups: keys.length };
+              " in " + lookups + " lookups, " + read + " read.");
+    return { rows: out, lookups: lookups, read: read, stoppedAt: stoppedAt,
+             complete: complete };
   }
 
   /**
@@ -538,7 +693,7 @@ class IdaEvidenceRetention {
    *   failed, held }`
    */
   async expireAsync(): Promise<Json> {
-    const { log, now, errorCodes } = this.deps;
+    const { log, now, errorCodes, store } = this.deps;
     log.debug("Entering IdaEvidenceRetention.expireAsync().");
     const days = this.retentionDays();
     const filled = await this.backfill();
@@ -550,18 +705,15 @@ class IdaEvidenceRetention {
     const nowMs = now();
     const cutoffMs = nowMs - days * DAY_MS;
     const cutoffDay = IdaEvidenceRetention.dayOf(cutoffMs);
-    const found = await this.dueRows(cutoffDay);
+    const found = await this.dueRows(cutoffDay, PEOPLE_PER_RUN);
     const assurance = this.deps.assurance();
     const audit = this.deps.audit();
     let people = 0;
     let removed = 0;
     let failed = 0;
-    let held = 0;
+    // Left for the next run, which starts in the day this one stopped in.
+    const held = found.complete ? 0 : 1;
     for (let at = 0; at < found.rows.length; at += 1) {
-      if (at >= PEOPLE_PER_RUN) {
-        held = found.rows.length - at;
-        break;
-      }
       const row: DueRow = found.rows[at].value;
       const username = String(row.username || '');
       let answer: Json = null;
@@ -584,6 +736,13 @@ class IdaEvidenceRetention {
           summary: 'the identity-verification evidence of ' + username +
                    ' older than ' + days + ' days could not be removed',
           detail: { username: username, retentionDays: days } });
+        // Filed again at the cutoff, so the next run asks again: behind
+        // the cursor it would never be read (header).
+        if (row.day < cutoffDay) {
+          store.set(found.rows[at].key,
+                    Object.assign({}, row, { day: cutoffDay }));
+          await this.hint(cutoffDay);
+        }
         continue;
       }
       // Filed again from what is left, whether or not `store()` told the
@@ -606,11 +765,15 @@ class IdaEvidenceRetention {
         detail: { username: username, records: answer.removed,
                   count: answer.removed.length, retentionDays: days } });
     }
+    // THE CURSOR (header): the first day this run did not finish, never
+    // past its cutoff, whose day the next run reads again.
+    store.set(CURSOR_KEY, { day: found.stoppedAt });
     const out = { ok: true, days: days, cutoff: new Date(cutoffMs)
                     .toISOString(), backfilled: filled.read,
                   backfillDone: filled.done, lookups: found.lookups,
                   due: found.rows.length, people: people, removed: removed,
-                  failed: failed, held: held };
+                  failed: failed, held: held, read: found.read,
+                  cursor: found.stoppedAt };
     audit.record({ category: 'directory',
       action: 'identity-assurance.evidence-retention',
       actor: 'scheduler: ' + JOB, target: this.deps.realms.currentId() ||
@@ -733,7 +896,8 @@ export = {
   FLOOR_DAY: FLOOR_DAY,
   ATTRIBUTES: ATTRIBUTES,
   store: due,
-  lookupKeys: IdaEvidenceRetention.lookupKeys,
+  SHARDS: SHARDS,
+  shardOf: IdaEvidenceRetention.shardOf,
   noteRecords: slot.forward('noteRecords'),
   entryChanged: slot.forward('entryChanged'),
   file: slot.forward('file'),

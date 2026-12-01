@@ -133,16 +133,22 @@ directory.
 
 **Dormant and disabled accounts are flagged, not deleted.** Directory →
 Account review (and `GET /admin-api/account-review`) lists, a page at a time,
-the people who have not signed in for `account.dormantAfterDays` (365) and the
-accounts disabled for more than `account.disabledReviewAfterDays` (90). The
-service records each person's last sign-in from 1.2.0; a person not seen since
+the people who have not been active for `account.dormantAfterDays` (365) and
+the accounts disabled for more than `account.disabledReviewAfterDays` (90).
+Active means a sign-in, a refresh token redeemed or a sign-on session used
+again, so somebody using only a mobile app's refresh token is not dormant. The
+service records each person's last activity from 1.2.0; a person not seen since
 is counted from their last multi-factor sign-in or their creation, and the list
 says which. An optional daily job, `account.delete-dormant`, is off until
 `account.deleteDormantAfterDays` is set above 0; then it deletes an account
 that has stayed listed that many days more, through the same delete an
-administrator uses, never a service account, the bootstrap administrator or the
-last holder of a console role. Time before the service began recording
-sign-ins is not counted, so an upgrade never makes anybody due for deletion.
+administrator uses and only if the name still belongs to the person who was
+listed. It never deletes a service account, anybody still holding a sign-on
+session or a token, the bootstrap administrator or the last holder of a
+console role, and it leaves console administrators and people a SCIM client or
+a federation partner provisioned listed but not deleted unless
+`account.deleteIncludes` names them. Time before the service began recording
+activity is not counted, so an upgrade never makes anybody due for deletion.
 With the defaults nothing about people is deleted automatically.
 
 ## Masked in the user interface

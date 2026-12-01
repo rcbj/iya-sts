@@ -4,16 +4,16 @@
     "text": "已删除的休眠和停用帐户"
   },
   "sched.jobs.account.delete-dormant.describe": {
-    "en": "6b2e0398c27195ba",
-    "text": "除非 account.deleteDormantAfterDays 大于 0（默认为 0），否则关闭。删除每个被列为休眠或停用、且再停留这么多天的帐户，使用管理员的删除操作，从不删除服务帐户，并审计本次运行。只读取复核索引的行，从不读取目录。"
+    "en": "dd56e9d893146c21",
+    "text": "除非 account.deleteDormantAfterDays 大于 0（默认为 0），否则关闭。删除每个被列为休眠或停用且又在列表上停留了这么多天的帐户，通过管理员自己的删除并指明其预期的主体，从不删除服务帐户或持有会话或令牌的人员，也不删除管理员、由 SCIM 预配或联合的人员（除非 account.deleteIncludes 指明），并审计本次运行。只读取复核索引的行，从不读取目录。"
   },
   "sched.jobs.account.review-backfill.title": {
     "en": "3c849ac348ae333b",
     "text": "帐户复核：1.2.0 之前的人员"
   },
   "sched.jobs.account.review-backfill.describe": {
-    "en": "8561ea33c8d6fd44",
-    "text": "按键顺序每次运行处理一部分，记录在帐户复核索引之前就存在的人员，以其最后一次多因素登录或创建时间为准，使休眠和停用列表能够列出他们。读完每个人后不再执行任何操作。"
+    "en": "2acb305e7f910b58",
+    "text": "按键顺序每次运行处理一部分，记录在帐户复核索引之前就已存在的人员，以其最后一次多因素登录或创建时间为准，使休眠和停用列表能够列出他们，并重试任何失败的索引写入。读完每个人后不再执行任何操作。"
   },
   "sched.jobs.admin.dual-control.title": {
     "en": "4a848357fc83f6c6",

@@ -416,8 +416,8 @@
     "text": "Un compte est inactif après (jours sans connexion)"
   },
   "account.dormantAfterDays|description": {
-    "en": "a42db28ba485c1f7",
-    "text": "Directory > Account review liste une personne qui ne s’est pas connectée depuis ce nombre de jours. Une personne que ce service n’a pas vue se connecter depuis qu’il enregistre les connexions est comptée depuis sa dernière connexion multifacteur ou sa création, et la liste indique laquelle. Lister ne supprime rien."
+    "en": "76ca8578cde52fee",
+    "text": "Directory > Account review liste une personne qui ne s’est pas connectée, n’a pas utilisé de jeton d’actualisation ni n’est revenue à une session d’authentification unique depuis ce nombre de jours. Une personne que ce service n’a pas vue active depuis qu’il l’enregistre est comptée depuis sa dernière connexion multifacteur ou sa création, et la liste indique laquelle. Lister ne supprime rien."
   },
   "account.disabledReviewAfterDays|label": {
     "en": "638fcd21cc44399f",
@@ -432,8 +432,16 @@
     "text": "Supprimer un compte listé après (jours supplémentaires)"
   },
   "account.deleteDormantAfterDays|description": {
-    "en": "e17ce8bdda82c5c4",
-    "text": "0, la valeur par défaut, ne supprime jamais personne. Au-dessus de 0, une tâche quotidienne supprime un compte resté sur la liste des inactifs ou des désactivés ce nombre de jours de plus, par la même suppression qu’un administrateur (ses groupes, rôles et sessions partent avec lui), jamais un compte de service, l’administrateur d’amorçage ni le dernier détenteur d’un rôle de console, et audite chacune. Le temps antérieur à l’enregistrement des connexions par ce service n’est pas compté."
+    "en": "cb3b437db109a544",
+    "text": "0, la valeur par défaut, ne supprime jamais personne. Au-dessus de 0, une tâche quotidienne supprime un compte resté sur la liste des inactifs ou des désactivés ce nombre de jours de plus, par la même suppression qu’un administrateur (ses groupes, rôles et sessions partent avec lui), jamais un compte de service, une personne détenant encore une session ou un jeton, l’administrateur d’amorçage ni le dernier détenteur d’un rôle de console, ni (sauf si account.deleteIncludes les nomme) un administrateur ou une personne provisionnée par SCIM ou par un partenaire, et audite chacune. Le temps antérieur à l’enregistrement de l’activité par ce service n’est pas compté."
+  },
+  "account.deleteIncludes|label": {
+    "en": "caaea1ab97b5a78b",
+    "text": "La tâche de suppression peut aussi supprimer"
+  },
+  "account.deleteIncludes|description": {
+    "en": "3a7e6069f94ecfd2",
+    "text": "Vide, la valeur par défaut : la tâche de suppression ne supprime jamais un administrateur de la console (membre du groupe d’un rôle de console), une personne provisionnée par un client SCIM ni une personne provisionnée par un partenaire de fédération ; ils restent listés. Nommez administrators, scim ou federated, séparés par des virgules, pour qu’elle les supprime aussi. Personne détenant une session d’authentification unique ou un jeton, et aucun compte de service, n’est jamais supprimé."
   },
   "cspReports.forwardUrl|label": {
     "en": "74e7e76b0277e92e",

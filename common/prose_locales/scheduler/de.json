@@ -4,16 +4,16 @@
     "text": "Ruhende und deaktivierte Konten gelöscht"
   },
   "sched.jobs.account.delete-dormant.describe": {
-    "en": "6b2e0398c27195ba",
-    "text": "Aus, solange account.deleteDormantAfterDays nicht über 0 liegt (Standard 0). Löscht jedes als ruhend oder deaktiviert gelistete Konto, das so viele Tage länger gelistet blieb, über das Löschen des Administrators, nie ein Dienstkonto, und protokolliert den Lauf. Liest nur die Zeilen des Prüfindex, nie das Verzeichnis."
+    "en": "dd56e9d893146c21",
+    "text": "Aus, solange account.deleteDormantAfterDays nicht über 0 liegt (Standard 0). Löscht jedes als ruhend oder deaktiviert gelistete Konto, das so viele Tage länger gelistet blieb, über das Löschen des Administrators unter Angabe des erwarteten Subjekts, nie ein Dienstkonto oder jemanden mit einer Sitzung oder einem Token, und keinen Administrator, keine per SCIM bereitgestellte oder föderierte Person, sofern account.deleteIncludes sie nicht nennt, und protokolliert den Lauf. Liest nur die Zeilen des Prüfindex, nie das Verzeichnis."
   },
   "sched.jobs.account.review-backfill.title": {
     "en": "3c849ac348ae333b",
     "text": "Kontoprüfung: Personen vor 1.2.0"
   },
   "sched.jobs.account.review-backfill.describe": {
-    "en": "8561ea33c8d6fd44",
-    "text": "Erfasst die Personen, die vor dem Index der Kontoprüfung existierten, einen Ausschnitt pro Lauf in Schlüsselreihenfolge, bei ihrer letzten Mehrfaktor-Anmeldung oder ihrer Erstellung, damit die Listen der ruhenden und deaktivierten Konten sie nennen können. Tut nichts mehr, sobald jede Person gelesen ist."
+    "en": "2acb305e7f910b58",
+    "text": "Erfasst die Personen, die vor dem Index der Kontoprüfung existierten, einen Ausschnitt pro Lauf in Schlüsselreihenfolge, bei ihrer letzten Mehrfaktor-Anmeldung oder ihrer Erstellung, damit die Listen der ruhenden und deaktivierten Konten sie nennen können, und wiederholt jeden fehlgeschlagenen Indexschreibvorgang. Tut nichts mehr, sobald jede Person gelesen wurde."
   },
   "sched.jobs.admin.dual-control.title": {
     "en": "4a848357fc83f6c6",

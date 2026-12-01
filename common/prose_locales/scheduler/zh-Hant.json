@@ -4,16 +4,16 @@
     "text": "已刪除的休眠和停用帳戶"
   },
   "sched.jobs.account.delete-dormant.describe": {
-    "en": "6b2e0398c27195ba",
-    "text": "除非 account.deleteDormantAfterDays 大於 0（預設為 0），否則關閉。刪除每個被列為休眠或停用、且再停留這麼多天的帳戶，使用管理員的刪除操作，從不刪除服務帳戶，並稽核本次執行。只讀取複核索引的列，從不讀取目錄。"
+    "en": "dd56e9d893146c21",
+    "text": "除非 account.deleteDormantAfterDays 大於 0（預設為 0），否則關閉。刪除每個被列為休眠或停用且又在清單上停留了這麼多天的帳戶，透過管理員自己的刪除並指明其預期的主體，從不刪除服務帳戶或持有工作階段或權杖的人員，也不刪除管理員、由 SCIM 佈建或聯合的人員（除非 account.deleteIncludes 指明），並稽核本次執行。只讀取複核索引的列，從不讀取目錄。"
   },
   "sched.jobs.account.review-backfill.title": {
     "en": "3c849ac348ae333b",
     "text": "帳戶複核：1.2.0 之前的人員"
   },
   "sched.jobs.account.review-backfill.describe": {
-    "en": "8561ea33c8d6fd44",
-    "text": "按鍵順序每次執行處理一部分，記錄在帳戶複核索引之前就存在的人員，以其最後一次多因素登入或建立時間為準，使休眠和停用清單能夠列出他們。讀完每個人後不再執行任何操作。"
+    "en": "2acb305e7f910b58",
+    "text": "按鍵順序每次執行處理一部分，記錄在帳戶複核索引之前就已存在的人員，以其最後一次多因素登入或建立時間為準，使休眠和停用清單能夠列出他們，並重試任何失敗的索引寫入。讀完每個人後不再執行任何操作。"
   },
   "sched.jobs.admin.dual-control.title": {
     "en": "4a848357fc83f6c6",

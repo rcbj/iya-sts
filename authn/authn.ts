@@ -1512,6 +1512,24 @@ class Authn {
     return '';
   }
 
+  // A SIGN-ON SESSION USED AGAIN IS THE PERSON STILL ACTIVE (ASVS 5.0.0
+  // 14.2.7): the dormant account list counts it, as it counts a sign-in.
+  // Asked on every honoured session, so the account review module keeps a
+  // memo of who it was told about today and writes at most once a person a
+  // day; this reads `admin_stats.js`'s funnel, which finds that module in
+  // `require.cache`. Never throws.
+  private noteSessionActivity(session) {
+    const { log } = this.deps;
+    log.debug("Entering Authn.noteSessionActivity().");
+    const user = session && session.user;
+    if (user && user.username && session.authenticated !== false &&
+        session.chosen !== false) {
+      stats.noteActivityForReview(String(user.username),
+                                  String(user.sub || ''));
+    }
+    log.debug("Leaving Authn.noteSessionActivity().");
+  }
+
   // A session was USED. Only matters with an idle timeout in force, and only
   // then is anything written — with none, nothing a session carries changes on
   // a read, which is what this service has always done and what keeps a read
@@ -2308,6 +2326,7 @@ class Authn {
       return null;
     }
     this.noteSessionUsed(sessions.realmMap(), id, session);
+    this.noteSessionActivity(session);
     this.noticeRiskDrift(session, req);
     log.debug("Leaving Authn.honouredSession(). Signed in as " +
               session.user.username + ".");

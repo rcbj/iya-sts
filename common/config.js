@@ -1854,8 +1854,10 @@ const SETTINGS = [
     env: 'STS_ACCOUNT_DORMANT_AFTER_DAYS', type: 'int', dflt: 365,
     min: 1, max: 36500, runtime: true,
     description: 'Directory > Account review lists a person who has not ' +
-                 'signed in for this many days. A person this service has ' +
-                 'not seen sign in since it began recording sign-ins is ' +
+                 'signed in, redeemed a refresh token or come back to a ' +
+                 'sign-on session for this many days. A person this ' +
+                 'service has not seen active since it began recording ' +
+                 'it is ' +
                  'counted from their last multi-factor sign-in or their ' +
                  'creation, and the list says which. Listing deletes ' +
                  'nothing.' },
@@ -1875,10 +1877,28 @@ const SETTINGS = [
                  'job deletes an account that has been on the dormant or ' +
                  'the disabled list for this many days more, through the ' +
                  'same delete an administrator uses (its groups, roles ' +
-                 'and sessions go with it), never a service account, the ' +
+                 'and sessions go with it), never a service account, ' +
+                 'anybody still holding a session or a token, the ' +
                  'bootstrap administrator or the last holder of a console ' +
-                 'role, and audits each. Time before this service ' +
-                 'recorded sign-ins is not counted.' },
+                 'role, nor (unless account.deleteIncludes names them) an ' +
+                 'administrator or a person SCIM or a partner provisioned, ' +
+                 'and audits each. Time before this service ' +
+                 'recorded activity is not counted.' },
+  // The merger's review of #2375: who the optional delete leaves alone
+  // unless named here. Mirrors common/account_review.ts's INCLUDES.
+  { key: 'account.deleteIncludes', group: 'Account review',
+    label: 'The delete job may also delete',
+    env: 'STS_ACCOUNT_DELETE_INCLUDES', type: 'csv', dflt: '',
+    runtime: true,
+    csvValues: ['administrators', 'scim', 'federated'],
+    description: 'Empty, the default: the delete job never deletes a ' +
+                 'console administrator (a member of a console role\'s ' +
+                 'group), a person a SCIM client provisioned or a person ' +
+                 'a federation partner provisioned; they are still listed. ' +
+                 'Name administrators, scim or federated, comma-separated, ' +
+                 'to let it delete them too. Nobody holding a sign-on ' +
+                 'session or a token, and no service account, is ever ' +
+                 'deleted.' },
   // #2164. Per process: the collector is the operator's, and a realm
   // administrator may not point this service's outbound requests anywhere.
   { key: 'cspReports.forwardUrl', group: 'CSP reports',

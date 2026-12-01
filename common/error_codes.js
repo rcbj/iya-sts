@@ -32835,9 +32835,11 @@ const CODES = [
     spec: '' },
   { code: 'STS-RETAIN-0004',
     summary: 'The account review index was not kept in step with a ' +
-      'sign-in or a write of a person\'s entry; that person may be listed ' +
-      'as dormant or disabled from an older time until they next sign in ' +
-      'or their entry is next written.',
+      'person\'s activity or a write of their entry. The write is kept by ' +
+      'this process and made at the next account.review-backfill run; ' +
+      'until then the person may be listed from an older time. The ' +
+      'optional delete never acts on the row alone: it resolves the ' +
+      'person by subject and skips anybody still holding a session.',
     spec: '' },
   { code: 'STS-RETAIN-0005',
     summary: 'An account review job failed in a realm (the backfill of ' +
@@ -32857,7 +32859,14 @@ const CODES = [
   { code: 'STS-RETAIN-0008',
     summary: 'A request for the account review list named a list other ' +
       'than dormant or disabled, or a cursor no page handed back.',
-    spec: 'HTTP 400 { ok: false, errors } from /admin-api/account-review' }
+    spec: 'HTTP 400 { ok: false, errors } from /admin-api/account-review' },
+  { code: 'STS-RETAIN-0009',
+    summary: 'A delete that named the subject it expected found another ' +
+      'person under the name (renamed, or deleted and made again): nothing ' +
+      'was deleted. The optional delete of dormant and disabled accounts ' +
+      'names its subject so a name that changed hands is never deleted ' +
+      'in its former holder\'s place.',
+    spec: '' }
   // ===== END ===============================================================
 ];
 

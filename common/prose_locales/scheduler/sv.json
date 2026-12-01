@@ -4,16 +4,16 @@
     "text": "Vilande och inaktiverade konton borttagna"
   },
   "sched.jobs.account.delete-dormant.describe": {
-    "en": "6b2e0398c27195ba",
-    "text": "Av om inte account.deleteDormantAfterDays är över 0 (0 som standard). Tar bort varje konto listat som vilande eller inaktiverat som har stått kvar så många dagar till, genom administratörens borttagning, aldrig ett tjänstekonto, och granskar körningen. Läser bara granskningsindexets rader, aldrig katalogen."
+    "en": "dd56e9d893146c21",
+    "text": "Av om inte account.deleteDormantAfterDays är större än 0 (det är 0 som standard). Tar bort varje konto som listats som vilande eller inaktiverat och som har stått kvar på listan så många dagar till, genom administratörens egen borttagning med angivande av det subjekt den förväntar sig, aldrig ett tjänstekonto eller någon som har en session eller en token, inte heller en administratör, en SCIM-etablerad eller federerad person om inte account.deleteIncludes nämner dem, och granskar körningen. Läser bara granskningsindexets rader, aldrig katalogen."
   },
   "sched.jobs.account.review-backfill.title": {
     "en": "3c849ac348ae333b",
     "text": "Kontogranskning: personer före 1.2.0"
   },
   "sched.jobs.account.review-backfill.describe": {
-    "en": "8561ea33c8d6fd44",
-    "text": "Registrerar personerna som fanns innan kontogranskningens index, en del per körning i nyckelordning, vid deras senaste flerfaktorsinloggning eller när de skapades, så att listorna över vilande och inaktiverade konton kan nämna dem. Gör ingenting när varje person har lästs."
+    "en": "2acb305e7f910b58",
+    "text": "Registrerar de personer som fanns innan indexet för kontogranskning, en del per körning i nyckelordning, vid deras senaste multifaktorinloggning eller när kontot skapades, så att listorna över vilande och inaktiverade konton kan nämna dem, och försöker igen med varje indexskrivning som misslyckades. Gör inget mer när varje person har lästs."
   },
   "sched.jobs.admin.dual-control.title": {
     "en": "4a848357fc83f6c6",

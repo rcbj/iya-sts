@@ -3793,6 +3793,24 @@ function noteKnownIdentity(name, how) {
   return record;
 }
 
+// A person's sign-in told to the account review index (ASVS 5.0.0 14.2.7),
+// when it is loaded: recordAuthentication() below, and the refresh grant and
+// a sign-on session used again (`noteActivityForReview`). Never throws.
+function noteSignInForReview(username, subject) {
+  log.debug("Entering noteSignInForReview().");
+  try {
+    const loaded = require.cache[require.resolve('./account_review')];
+    const review = loaded && loaded.exports;
+    if (review && typeof review.noteSignIn === 'function') {
+      review.noteActivity(username, subject);
+    }
+  } catch (e) {
+    log.debug("Caught in noteSignInForReview(): " +
+              ((e && e.message) || e));
+  }
+  log.debug("Leaving noteSignInForReview().");
+}
+
 // One successful authentication. `detail` says what happened in the vocabulary
 // the page prints:
 //
@@ -3821,23 +3839,6 @@ function noteKnownIdentity(name, how) {
  *   and `sub`
  * @returns the record, or null for an empty identity
  */
-// A person's sign-in told to the account review index, when it is loaded
-// (recordAuthentication(), above the call). Never throws.
-function noteSignInForReview(username, subject) {
-  log.debug("Entering noteSignInForReview().");
-  try {
-    const loaded = require.cache[require.resolve('./account_review')];
-    const review = loaded && loaded.exports;
-    if (review && typeof review.noteSignIn === 'function') {
-      review.noteSignIn(username, subject);
-    }
-  } catch (e) {
-    log.debug("Caught in noteSignInForReview(): " +
-              ((e && e.message) || e));
-  }
-  log.debug("Leaving noteSignInForReview().");
-}
-
 function recordAuthentication(detail) {
   log.debug("Entering recordAuthentication().");
   const info = detail || {};
@@ -8681,6 +8682,7 @@ module.exports = {
   ISSUED_FAMILIES: ISSUED_FAMILIES,
   recordCall: recordCall,
   recordAuthentication: recordAuthentication,
+  noteActivityForReview: noteSignInForReview,
   recordRefusedAuthentication: recordRefusedAuthentication,
   // #561: the account sets' counters.
   recordAccountChoice: recordAccountChoice,

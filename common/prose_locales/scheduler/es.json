@@ -4,16 +4,16 @@
     "text": "Cuentas inactivas y desactivadas eliminadas"
   },
   "sched.jobs.account.delete-dormant.describe": {
-    "en": "6b2e0398c27195ba",
-    "text": "Desactivada salvo que account.deleteDormantAfterDays sea mayor que 0 (es 0 por defecto). Elimina cada cuenta listada como inactiva o desactivada que ha seguido listada ese número de días más, mediante la eliminación del administrador, nunca una cuenta de servicio, y audita la ejecución. Solo lee las filas del índice de revisión, nunca el directorio."
+    "en": "dd56e9d893146c21",
+    "text": "Desactivado salvo que account.deleteDormantAfterDays sea mayor que 0 (es 0 de forma predeterminada). Elimina cada cuenta listada como inactiva o deshabilitada que ha permanecido en la lista ese número de días más, mediante la eliminación del administrador indicando el sujeto que espera, nunca una cuenta de servicio ni a nadie que tenga una sesión o un token, ni a un administrador, una persona aprovisionada por SCIM o federada salvo que account.deleteIncludes los nombre, y audita la ejecución. Solo lee las filas del índice de revisión, nunca el directorio."
   },
   "sched.jobs.account.review-backfill.title": {
     "en": "3c849ac348ae333b",
     "text": "Revisión de cuentas: personas anteriores a 1.2.0"
   },
   "sched.jobs.account.review-backfill.describe": {
-    "en": "8561ea33c8d6fd44",
-    "text": "Registra a las personas que existían antes del índice de revisión de cuentas, una porción por ejecución en orden de clave, en su último inicio de sesión multifactor o su creación, para que las listas de inactivas y desactivadas puedan nombrarlas. No hace nada cuando ya se ha leído a cada persona."
+    "en": "2acb305e7f910b58",
+    "text": "Registra a las personas que existían antes del índice de revisión de cuentas, una porción por ejecución en orden de clave, en su último inicio de sesión multifactor o su creación, para que las listas de inactivas y deshabilitadas puedan nombrarlas, y reintenta cualquier escritura del índice que haya fallado. No hace nada más una vez leída cada persona."
   },
   "sched.jobs.admin.dual-control.title": {
     "en": "4a848357fc83f6c6",

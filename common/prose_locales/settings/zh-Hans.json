@@ -416,8 +416,8 @@
     "text": "帐户在多少天未登录后变为休眠"
   },
   "account.dormantAfterDays|description": {
-    "en": "a42db28ba485c1f7",
-    "text": "Directory > Account review 列出这么多天未登录的人员。自本服务开始记录登录以来从未见其登录的人员，从其最后一次多因素登录或创建时起计算，列表会说明是哪一种。列出不会删除任何内容。"
+    "en": "76ca8578cde52fee",
+    "text": "Directory > Account review 列出在这么多天内未登录、未兑换刷新令牌、也未回到单点登录会话的人员。自本服务开始记录以来未见其活动的人员，从其最后一次多因素登录或其创建时起计算，列表会注明是哪一种。列出不会删除任何内容。"
   },
   "account.disabledReviewAfterDays|label": {
     "en": "638fcd21cc44399f",
@@ -432,8 +432,16 @@
     "text": "再过多少天后删除列出的帐户"
   },
   "account.deleteDormantAfterDays|description": {
-    "en": "e17ce8bdda82c5c4",
-    "text": "0（默认值）从不删除任何人。大于 0 时，每日作业会删除在休眠或停用列表中再停留这么多天的帐户，使用与管理员相同的删除操作（其组、角色和会话一并移除），从不删除服务帐户、引导管理员或控制台角色的最后一位持有人，并逐一审计。本服务开始记录登录之前的时间不计入。"
+    "en": "cb3b437db109a544",
+    "text": "0（默认值）从不删除任何人。大于 0 时，每日作业会删除在休眠或停用列表上又停留了这么多天的帐户，使用与管理员相同的删除（其组、角色和会话随之删除），从不删除服务帐户、仍持有会话或令牌的人员、引导管理员或控制台角色的最后一位持有者，也不删除（除非 account.deleteIncludes 指明）管理员或由 SCIM 或合作方预配的人员，并审计每一次删除。本服务开始记录活动之前的时间不计入。"
+  },
+  "account.deleteIncludes|label": {
+    "en": "caaea1ab97b5a78b",
+    "text": "删除作业还可以删除"
+  },
+  "account.deleteIncludes|description": {
+    "en": "3a7e6069f94ecfd2",
+    "text": "为空（默认值）：删除作业从不删除控制台管理员（某个控制台角色组的成员）、由 SCIM 客户端预配的人员或由联合合作方预配的人员；他们仍会被列出。填写 administrators、scim 或 federated（以逗号分隔），即可让作业也删除他们。持有单点登录会话或令牌的人员以及服务帐户永远不会被删除。"
   },
   "cspReports.forwardUrl|label": {
     "en": "74e7e76b0277e92e",

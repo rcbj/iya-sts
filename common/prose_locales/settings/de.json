@@ -416,8 +416,8 @@
     "text": "Ein Konto ist ruhend nach (Tagen ohne Anmeldung)"
   },
   "account.dormantAfterDays|description": {
-    "en": "a42db28ba485c1f7",
-    "text": "Directory > Account review listet eine Person, die sich so viele Tage nicht angemeldet hat. Eine Person, die dieser Dienst seit Beginn der Anmeldeaufzeichnung nicht anmelden sah, wird ab ihrer letzten Mehrfaktor-Anmeldung oder ihrer Erstellung gezählt, und die Liste sagt, wovon. Das Auflisten löscht nichts."
+    "en": "76ca8578cde52fee",
+    "text": "Directory > Account review listet eine Person, die sich so viele Tage nicht angemeldet, kein Aktualisierungstoken eingelöst und keine Single-Sign-on-Sitzung wieder genutzt hat. Eine Person, die dieser Dienst seit Beginn der Aufzeichnung nicht aktiv sah, wird ab ihrer letzten Mehrfaktor-Anmeldung oder ihrer Erstellung gezählt, und die Liste sagt, wovon. Das Auflisten löscht nichts."
   },
   "account.disabledReviewAfterDays|label": {
     "en": "638fcd21cc44399f",
@@ -432,8 +432,16 @@
     "text": "Ein gelistetes Konto löschen nach weiteren (Tagen)"
   },
   "account.deleteDormantAfterDays|description": {
-    "en": "e17ce8bdda82c5c4",
-    "text": "0, der Standard, löscht nie jemanden. Über 0 löscht ein täglicher Auftrag ein Konto, das so viele Tage länger auf der Liste der ruhenden oder deaktivierten Konten stand, über dasselbe Löschen wie ein Administrator (seine Gruppen, Rollen und Sitzungen gehen mit), nie ein Dienstkonto, den Bootstrap-Administrator oder den letzten Inhaber einer Konsolenrolle, und protokolliert jedes. Zeit, bevor dieser Dienst Anmeldungen aufzeichnete, wird nicht gezählt."
+    "en": "cb3b437db109a544",
+    "text": "0, der Standard, löscht nie jemanden. Über 0 löscht ein täglicher Auftrag ein Konto, das so viele Tage länger auf der Liste der ruhenden oder deaktivierten Konten stand, über dasselbe Löschen wie ein Administrator (seine Gruppen, Rollen und Sitzungen gehen mit), nie ein Dienstkonto, niemanden, der noch eine Sitzung oder ein Token hält, nicht den Bootstrap-Administrator oder den letzten Inhaber einer Konsolenrolle und (sofern account.deleteIncludes sie nicht nennt) keinen Administrator und keine per SCIM oder von einem Partner bereitgestellte Person, und protokolliert jedes. Zeit, bevor dieser Dienst Aktivität aufzeichnete, wird nicht gezählt."
+  },
+  "account.deleteIncludes|label": {
+    "en": "caaea1ab97b5a78b",
+    "text": "Der Löschauftrag darf außerdem löschen"
+  },
+  "account.deleteIncludes|description": {
+    "en": "3a7e6069f94ecfd2",
+    "text": "Leer, der Standard: Der Löschauftrag löscht nie einen Konsolenadministrator (Mitglied der Gruppe einer Konsolenrolle), eine von einem SCIM-Client bereitgestellte Person oder eine von einem Föderationspartner bereitgestellte Person; sie bleiben gelistet. Nennen Sie administrators, scim oder federated, durch Kommas getrennt, damit er auch sie löscht. Niemand, der eine Single-Sign-on-Sitzung oder ein Token hält, und kein Dienstkonto wird je gelöscht."
   },
   "cspReports.forwardUrl|label": {
     "en": "74e7e76b0277e92e",

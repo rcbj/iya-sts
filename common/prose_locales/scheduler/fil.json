@@ -4,16 +4,16 @@
     "text": "Mga binurang hindi aktibo at naka-disable na account"
   },
   "sched.jobs.account.delete-dormant.describe": {
-    "en": "6b2e0398c27195ba",
-    "text": "Naka-off maliban kung higit sa 0 ang account.deleteDormantAfterDays (0 bilang default). Binubura ang bawat account na nakalistang hindi aktibo o naka-disable na nanatiling nakalista nang ganitong dami pang araw, sa pagbura ng administrator, hindi kailanman ang service account, at ina-audit ang pagtakbo. Ang mga hilera lamang ng review index ang binabasa, hindi kailanman ang directory."
+    "en": "dd56e9d893146c21",
+    "text": "Naka-off maliban kung higit sa 0 ang account.deleteDormantAfterDays (0 ito bilang default). Binubura ang bawat account na nakalista bilang dormant o disabled na nanatiling nakalista nang ganoon karami pang araw, sa sariling pagbura ng administrator na pinangangalanan ang subject na inaasahan nito, hindi kailanman ang isang service account o sinumang may hawak na session o token, at hindi ang isang administrator, isang taong na-provision ng SCIM o federated maliban kung pinangalanan sila ng account.deleteIncludes, at ina-audit ang pagtakbo. Binabasa lamang ang mga row ng review index, hindi kailanman ang directory."
   },
   "sched.jobs.account.review-backfill.title": {
     "en": "3c849ac348ae333b",
     "text": "Pagsusuri ng account: mga tao bago ang 1.2.0"
   },
   "sched.jobs.account.review-backfill.describe": {
-    "en": "8561ea33c8d6fd44",
-    "text": "Itinatala ang mga taong umiiral bago ang index ng pagsusuri ng account, isang bahagi bawat pagtakbo ayon sa key, sa huli nilang multi-factor na sign-in o sa pagkakalikha, para mapangalanan sila ng mga listahan ng hindi aktibo at naka-disable. Wala nang ginagawa kapag nabasa na ang bawat tao."
+    "en": "2acb305e7f910b58",
+    "text": "Itinatala ang mga taong umiiral na bago ang account review index, isang bahagi bawat pagtakbo ayon sa pagkakasunod ng key, sa huli nilang multi-factor na pag-sign in o sa paggawa ng account, upang mapangalanan sila ng mga listahan ng dormant at disabled, at sinusubukang muli ang anumang pagsulat sa index na nabigo. Wala nang ginagawa kapag nabasa na ang bawat tao."
   },
   "sched.jobs.admin.dual-control.title": {
     "en": "4a848357fc83f6c6",

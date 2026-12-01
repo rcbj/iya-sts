@@ -416,8 +416,8 @@
     "text": "帳戶在多少天未登入後變為休眠"
   },
   "account.dormantAfterDays|description": {
-    "en": "a42db28ba485c1f7",
-    "text": "Directory > Account review 列出這麼多天未登入的人員。自本服務開始記錄登入以來從未見其登入的人員，從其最後一次多因素登入或建立時起計算，清單會說明是哪一種。列出不會刪除任何內容。"
+    "en": "76ca8578cde52fee",
+    "text": "Directory > Account review 列出在這麼多天內未登入、未兌換重新整理權杖、也未回到單一登入工作階段的人員。自本服務開始記錄以來未見其活動的人員，從其最後一次多因素登入或其建立時起計算，清單會註明是哪一種。列出不會刪除任何內容。"
   },
   "account.disabledReviewAfterDays|label": {
     "en": "638fcd21cc44399f",
@@ -432,8 +432,16 @@
     "text": "再過多少天後刪除列出的帳戶"
   },
   "account.deleteDormantAfterDays|description": {
-    "en": "e17ce8bdda82c5c4",
-    "text": "0（預設值）從不刪除任何人。大於 0 時，每日作業會刪除在休眠或停用清單中再停留這麼多天的帳戶，使用與管理員相同的刪除操作（其群組、角色和工作階段一併移除），從不刪除服務帳戶、引導管理員或主控台角色的最後一位持有人，並逐一稽核。本服務開始記錄登入之前的時間不計入。"
+    "en": "cb3b437db109a544",
+    "text": "0（預設值）從不刪除任何人。大於 0 時，每日作業會刪除在休眠或停用清單上又停留了這麼多天的帳戶，使用與管理員相同的刪除（其群組、角色和工作階段隨之刪除），從不刪除服務帳戶、仍持有工作階段或權杖的人員、啟動管理員或主控台角色的最後一位持有者，也不刪除（除非 account.deleteIncludes 指明）管理員或由 SCIM 或合作夥伴佈建的人員，並稽核每一次刪除。本服務開始記錄活動之前的時間不計入。"
+  },
+  "account.deleteIncludes|label": {
+    "en": "caaea1ab97b5a78b",
+    "text": "刪除作業還可以刪除"
+  },
+  "account.deleteIncludes|description": {
+    "en": "3a7e6069f94ecfd2",
+    "text": "為空（預設值）：刪除作業從不刪除主控台管理員（某個主控台角色群組的成員）、由 SCIM 用戶端佈建的人員或由聯合合作夥伴佈建的人員；他們仍會被列出。填寫 administrators、scim 或 federated（以逗號分隔），即可讓作業也刪除他們。持有單一登入工作階段或權杖的人員以及服務帳戶永遠不會被刪除。"
   },
   "cspReports.forwardUrl|label": {
     "en": "74e7e76b0277e92e",

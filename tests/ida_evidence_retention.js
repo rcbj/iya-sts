@@ -11,8 +11,8 @@
 // credential store a Map) and the real index store, with a clock the test
 // moves.
 //
-//   A. The lookups: whole years, whole months, then days, from the floor to
-//      the cutoff, and none when the cutoff is before the floor.
+//   A. The shards: a subject's shard is stable and in range, and the next
+//      day is the next day across a month and a year.
 //   B. What is removed and what is kept: the evidence of a record older
 //      than the cutoff goes, `evidenceRemoved` is set, the framework, level,
 //      time and claims stay, a newer record is untouched, and the person's
@@ -26,8 +26,15 @@
 //      write that drops the evidence removes the row, a delete removes it,
 //      and a write of somebody holding no verification asks nothing.
 //   F. No full scan: a run asks the index a bounded number of equality
-//      questions and never the directory; the backfill asks only the
+//      questions — the months and days holding rows, then one shard of one
+//      day each — and never the directory; the backfill asks only the
 //      holders of stsIdaVerification. The job is a cluster job per realm.
+//   G. Bounded reads and the cursor (the merger's review of #2375): two
+//      hundred people verified on ONE day are read a shard at a time, no
+//      lookup answering more than a fraction of them; a row written after
+//      the cursor passed its day is filed at or after the cursor and taken
+//      by the next run; a person whose evidence could not be removed is
+//      filed again at the cutoff and asked again.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -143,7 +150,11 @@ function retention(reg, clock, subjects, asked) {
       : undefined,
     lookupEntriesAsync: function (key) {
       asked.lookups.push(key);
-      return store.lookupEntriesAsync(key);
+      return Promise.resolve(store.lookupEntriesAsync(key))
+        .then(function (rows) {
+          asked.most = Math.max(asked.most || 0, (rows || []).length);
+          return rows;
+        });
     }
   };
   const rows = [];
@@ -182,18 +193,22 @@ function retention(reg, clock, subjects, asked) {
 
 function lookups(t) {
   log.debug('Entering lookups().');
-  const { lookupKeys } = require('../common/ida_evidence_retention');
-  const whole = lookupKeys('2026-01-01', '2026-12-31');
-  t.check(whole.length === 1 && whole[0] === 'y:2026',
-          'A1. a whole year is one lookup', JSON.stringify(whole));
-  const mixed = lookupKeys('2026-01-01', '2027-03-15');
-  t.check(mixed.length === 18 && mixed[0] === 'y:2026' &&
-          mixed[1] === 'm:2027-01' && mixed[2] === 'm:2027-02' &&
-          mixed[3] === 'v:2027-03-01' && mixed[17] === 'v:2027-03-15',
-          'A2. a year, two whole months and fifteen days are eighteen ' +
-          'lookups', JSON.stringify(mixed));
-  t.check(lookupKeys('2026-01-01', '2025-12-31').length === 0,
-          'A3. a cutoff before the floor asks nothing');
+  const mod = require('../common/ida_evidence_retention');
+  const R = mod.IdaEvidenceRetention;
+  const one = R.shardOf('urn:uuid:aaaaaaaa-0000-4000-8000-000000000001');
+  t.check(one === R.shardOf('urn:uuid:aaaaaaaa-0000-4000-8000-000000000001') &&
+          one >= 0 && one < mod.SHARDS,
+          'A1. a subject\'s shard is stable and in range', String(one));
+  const spread = {};
+  for (let i = 0; i < 200; i += 1) {
+    spread[R.shardOf('urn:uuid:s-' + i)] = true;
+  }
+  t.check(Object.keys(spread).length > mod.SHARDS / 2,
+          'A2. subjects spread over the shards',
+          String(Object.keys(spread).length));
+  t.check(R.nextDay('2026-01-31') === '2026-02-01' &&
+          R.nextDay('2026-12-31') === '2027-01-01',
+          'A3. the next day crosses a month and a year');
   log.debug('Leaving lookups().');
 }
 
@@ -269,10 +284,10 @@ async function theJob(t) {
                        reg.facade.list(u));
     }
     const filed = job.store.get(subjects.ann);
-    t.check(filed && filed.day === new Date(clock.now - 900 * DAY)
+    t.check(filed && filed.day === new Date(clock.now - 730 * DAY)
               .toISOString().slice(0, 10),
-            'C1. a person is filed under their OLDEST evidence\'s day',
-            JSON.stringify(filed));
+            'C1. a person whose oldest evidence is already due is filed ' +
+            'at the cutoff, never behind it', JSON.stringify(filed));
     const run = await job.r.expireAsync();
     t.check(run.ok && run.people === 2 && run.removed === 2 &&
             run.failed === 0,
@@ -404,13 +419,14 @@ async function noScan(t) {
     const asked = { lookups: [], scans: [] };
     const job = retention(reg, clock, {}, asked);
     await job.r.expireAsync();
-    t.check(asked.lookups.length > 0 && asked.lookups.length <= 60 &&
+    t.check(asked.lookups.length > 0 && asked.lookups.length <= 4000 &&
             asked.lookups.every(function (k) {
-              return /^(y|m|v):/.test(k);
+              return /^(h:m|hd:\d{4}-\d{2}|v:\d{4}-\d{2}-\d{2}:\d{2})$/
+                .test(k);
             }),
             'F1. a run asks the index a bounded number of equality ' +
-            'questions (' + asked.lookups.length + ')',
-            JSON.stringify(asked.lookups));
+            'questions: the months, the days, one shard of one day each (' +
+            asked.lookups.length + ')', asked.lookups.slice(0, 3).join(' '));
     t.check(asked.scans.length === 1 &&
             asked.scans[0] === 'stsIdaVerification',
             'F2. the backfill asks only the holders of stsIdaVerification',
@@ -444,6 +460,70 @@ async function noScan(t) {
   log.debug('Leaving noScan().');
 }
 
+async function boundedReads(t) {
+  log.debug('Entering boundedReads().');
+  await withRealm(t, { 'oauth2.idaEvidenceRetentionDays': 30 },
+                  async function () {
+    const clock = { now: Date.parse('2026-06-01T00:00:00Z') };
+    const reg = register(clock);
+    const subjects = {};
+    const asked = { lookups: [], scans: [] };
+    const job = retention(reg, clock, subjects, asked);
+    const day = clock.now - 10 * DAY;
+    for (let i = 0; i < 200; i += 1) {
+      const u = 'g' + i;
+      subjects[u] = 'urn:uuid:bbbbbbbb-0000-4000-8000-' +
+        String(100000000000 + i);
+      reg.held.set(u, JSON.stringify([record('g' + i, day, true)]));
+      await job.r.file({ subject: subjects[u], username: u },
+                       reg.facade.list(u));
+    }
+    clock.now += 25 * DAY;
+    asked.most = 0;
+    const run = await job.r.expireAsync();
+    t.check(run.removed === 200 && asked.most > 0 && asked.most < 40 &&
+            run.lookups <= 2 + 32,
+            'G1. two hundred people verified on one day are all taken, ' +
+            'and no lookup answers more than ' + asked.most + ' rows',
+            JSON.stringify({ removed: run.removed, most: asked.most,
+                             lookups: run.lookups }));
+    // The cursor is at the cutoff now. A person verified long before it,
+    // written now, must be filed where a run will read them.
+    subjects.late = 'urn:uuid:bbbbbbbb-0000-4000-8000-999999999999';
+    reg.held.set('late', JSON.stringify([record('late', clock.now - 90 * DAY,
+                                                true)]));
+    await job.r.noteRecords('late', reg.facade.list('late'));
+    const lateRow = job.store.get(subjects.late) || {};
+    t.check(lateRow.day >= run.cursor,
+            'G2. a row written after the cursor passed its day is filed at ' +
+            'or after the cursor', JSON.stringify([lateRow.day, run.cursor]));
+    clock.now += DAY;
+    const next = await job.r.expireAsync();
+    t.check(next.removed === 1 &&
+            !reg.facade.list('late')[0].verification.evidence,
+            'G3. and the next run takes it', JSON.stringify(next));
+    // A removal that fails is filed again at the cutoff and asked again.
+    subjects.stuck = 'urn:uuid:bbbbbbbb-0000-4000-8000-888888888888';
+    reg.held.set('stuck', JSON.stringify([record('stuck',
+      clock.now - 90 * DAY, true)]));
+    await job.r.noteRecords('stuck', reg.facade.list('stuck'));
+    const real = reg.facade.expireEvidence;
+    reg.facade.expireEvidence = function () {
+      return { ok: false, error: 'refused for the test' };
+    };
+    clock.now += DAY;
+    const failing = await job.r.expireAsync();
+    reg.facade.expireEvidence = real;
+    clock.now += DAY;
+    const retried = await job.r.expireAsync();
+    t.check(failing.failed === 1 && retried.removed === 1,
+            'G4. a person whose evidence could not be removed is asked ' +
+            'again by the next run',
+            JSON.stringify([failing.failed, retried.removed]));
+  });
+  log.debug('Leaving boundedReads().');
+}
+
 module.exports = {
   name: 'ida_evidence_retention',
   describe: 'Identity-verification evidence expires (ASVS 5.0.0 14.2.7): ' +
@@ -457,6 +537,7 @@ module.exports = {
     await zeroKeeps(t);
     await inStep(t);
     await noScan(t);
+    await boundedReads(t);
     log.debug('Leaving run().');
   }
 };

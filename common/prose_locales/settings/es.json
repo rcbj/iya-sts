@@ -416,8 +416,8 @@
     "text": "Una cuenta está inactiva tras (días sin iniciar sesión)"
   },
   "account.dormantAfterDays|description": {
-    "en": "a42db28ba485c1f7",
-    "text": "Directory > Account review lista a una persona que no ha iniciado sesión en este número de días. Una persona a la que este servicio no ha visto iniciar sesión desde que empezó a registrarlo se cuenta desde su último inicio de sesión multifactor o su creación, y la lista indica cuál. Listar no elimina nada."
+    "en": "76ca8578cde52fee",
+    "text": "Directory > Account review lista a una persona que no ha iniciado sesión, canjeado un token de actualización ni vuelto a una sesión de inicio de sesión único durante este número de días. Una persona a la que este servicio no ha visto activa desde que empezó a registrarlo se cuenta desde su último inicio de sesión multifactor o su creación, y la lista indica cuál. Listar no elimina nada."
   },
   "account.disabledReviewAfterDays|label": {
     "en": "638fcd21cc44399f",
@@ -432,8 +432,16 @@
     "text": "Eliminar una cuenta listada tras (días adicionales)"
   },
   "account.deleteDormantAfterDays|description": {
-    "en": "e17ce8bdda82c5c4",
-    "text": "0, el valor predeterminado, nunca elimina a nadie. Por encima de 0, una tarea diaria elimina una cuenta que lleva en la lista de inactivas o desactivadas este número de días más, mediante la misma eliminación que usa un administrador (sus grupos, roles y sesiones se van con ella), nunca una cuenta de servicio, el administrador de arranque ni el último titular de un rol de consola, y audita cada una. No se cuenta el tiempo anterior a que este servicio registrara inicios de sesión."
+    "en": "cb3b437db109a544",
+    "text": "0, el valor predeterminado, nunca elimina a nadie. Por encima de 0, un trabajo diario elimina una cuenta que ha permanecido en la lista de inactivas o deshabilitadas este número de días más, mediante la misma eliminación que usa un administrador (sus grupos, roles y sesiones se van con ella), nunca una cuenta de servicio, a nadie que aún tenga una sesión o un token, al administrador de arranque ni al último titular de un rol de consola, ni (salvo que account.deleteIncludes los nombre) a un administrador o a una persona aprovisionada por SCIM o por un socio, y audita cada una. No se cuenta el tiempo anterior a que este servicio registrara la actividad."
+  },
+  "account.deleteIncludes|label": {
+    "en": "caaea1ab97b5a78b",
+    "text": "El trabajo de eliminación también puede eliminar"
+  },
+  "account.deleteIncludes|description": {
+    "en": "3a7e6069f94ecfd2",
+    "text": "Vacío, el valor predeterminado: el trabajo de eliminación nunca elimina a un administrador de la consola (miembro del grupo de un rol de consola), a una persona aprovisionada por un cliente SCIM ni a una persona aprovisionada por un socio de federación; siguen en la lista. Nombre administrators, scim o federated, separados por comas, para que también los elimine. Nunca se elimina a nadie que tenga una sesión de inicio de sesión único o un token, ni ninguna cuenta de servicio."
   },
   "cspReports.forwardUrl|label": {
     "en": "74e7e76b0277e92e",

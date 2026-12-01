@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6233** of them, in **59** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6234** of them, in **59** subsystems.
 
 ## Where a code appears
 
@@ -107,7 +107,7 @@ is an ordinary outcome.
 * [Protocol debugger (`STS-DBG`)](#sts-dbg) — 29
 * [Reporting (`STS-REPORT`)](#sts-report) — 61
 * [Audit export (`STS-AUDIT`)](#sts-audit) — 22
-* [Data retention (`STS-RETAIN`)](#sts-retain) — 8
+* [Data retention (`STS-RETAIN`)](#sts-retain) — 9
 
 ## STS-HTTP
 
@@ -7082,11 +7082,12 @@ Raised from: common/ida_evidence_retention.ts, common/account_review.ts.
 | `STS-RETAIN-0001` | The identity-verification evidence index was not kept in step with a write of a person's verifications or entry; that person's evidence is not removed on time until their verifications are next written (ASVS 5.0.0 14.2.7). | — |
 | `STS-RETAIN-0002` | The identity-verification evidence retention job failed in a realm: the index or the directory could not be read. Nothing was removed that run; the next run tries again. | — |
 | `STS-RETAIN-0003` | The evidence of one person's identity verifications older than oauth2.idaEvidenceRetentionDays could not be removed: the directory did not store the change. It is tried again at the next run. | — |
-| `STS-RETAIN-0004` | The account review index was not kept in step with a sign-in or a write of a person's entry; that person may be listed as dormant or disabled from an older time until they next sign in or their entry is next written. | — |
+| `STS-RETAIN-0004` | The account review index was not kept in step with a person's activity or a write of their entry. The write is kept by this process and made at the next account.review-backfill run; until then the person may be listed from an older time. The optional delete never acts on the row alone: it resolves the person by subject and skips anybody still holding a session. | — |
 | `STS-RETAIN-0005` | An account review job failed in a realm (the backfill of people from before the index, or the optional delete of dormant and disabled accounts); the next run tries again. | — |
 | `STS-RETAIN-0006` | The optional delete job did not delete a dormant or disabled account: the administrator's delete refused it (the bootstrap administrator, the last holder of a console role, an entry with children) or failed. The account stays listed. | — |
 | `STS-RETAIN-0007` | The account review list could not be read: the store refused a question of the index. | HTTP 503 { ok: false, errors } from /admin-api/account-review |
 | `STS-RETAIN-0008` | A request for the account review list named a list other than dormant or disabled, or a cursor no page handed back. | HTTP 400 { ok: false, errors } from /admin-api/account-review |
+| `STS-RETAIN-0009` | A delete that named the subject it expected found another person under the name (renamed, or deleted and made again): nothing was deleted. The optional delete of dormant and disabled accounts names its subject so a name that changed hands is never deleted in its former holder's place. | — |
 
 ## Adding a code
 

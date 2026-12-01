@@ -340,7 +340,8 @@ var config = {
     burstWindowS: 10,            // Account burst window (seconds)
     dormantAfterDays: 365,       // An account is dormant after (days without a sign-in)
     disabledReviewAfterDays: 90, // A disabled account is reviewed after (days)
-    deleteDormantAfterDays: 0    // Delete a listed account after a further (days)
+    deleteDormantAfterDays: 0,   // Delete a listed account after a further (days)
+    deleteIncludes: ""           // The delete job may also delete
   },
 
   // --- Persistence -----------------------------------------------------

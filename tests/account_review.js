@@ -30,6 +30,24 @@
 //      tracking began until a whole period has passed; it audits the run.
 //   F. No full scan: a page asks a bounded number of equality questions of
 //      the index, and listing never asks the directory. Two jobs, one off.
+//   G. The merger's review of #2375:
+//      G1. the delete names the subject it expects and passes the name the
+//          subject has NOW, never the row's; a subject that names nobody
+//          any more loses its row and deletes nobody;
+//      G2. a refresh grant or a session used again (`noteActivity()` with a
+//          subject) keeps a person off the dormant list and out of the
+//          delete, and anybody holding a session or a token is not deleted
+//          whatever the index says;
+//      G3. administrators, SCIM-provisioned and federated people are listed
+//          and not deleted, unless account.deleteIncludes names them;
+//      G4. three hundred people on ONE day are read a shard at a time: no
+//          lookup answers more than a fraction of them, and the pages hold
+//          every one;
+//      G5. a watcher row written before the backfill reached a person (a
+//          lock) is filed at their creation, never at 0, and a row left at
+//          0 is completed by the backfill;
+//      G6. an index write that failed is kept and made by the next backfill
+//          run.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -84,6 +102,10 @@ function review(clock, asked, extra) {
   const store = mod.store;
   const counted = {
     get: store.get.bind(store), set: function (k, v) {
+      if (asked.failSets > 0 && String(k).charAt(0) !== '$') {
+        asked.failSets -= 1;
+        throw new Error('the store refused the write, for the test');
+      }
       asked.sets.push(k);
       return store.set(k, v);
     },
@@ -92,10 +114,15 @@ function review(clock, asked, extra) {
       : undefined,
     lookupEntriesAsync: function (key) {
       asked.lookups.push(key);
-      return store.lookupEntriesAsync(key);
+      return Promise.resolve(store.lookupEntriesAsync(key))
+        .then(function (rows) {
+          asked.most = Math.max(asked.most || 0, (rows || []).length);
+          return rows;
+        });
     }
   };
   const audit = [];
+  const ex = extra || {};
   const deleted = [];
   const r = new R(Object.assign(R.defaultDeps(), {
     store: counted,
@@ -116,17 +143,45 @@ function review(clock, asked, extra) {
     },
     directory: function () {
       asked.directory += 1;
-      return (extra && extra.directory) || {
+      return ex.directory || {
         passkeyScanAsync: function () {
           return Promise.resolve({ next: '', read: 0, done: true });
         },
         usernameOfEntry: function () {
           return '';
+        },
+        locateEntry: function (key) {
+          const stored = (ex.stored || {})[key];
+          return { dn: stored ? 'x' : '', stored: stored || null };
         }
       };
     },
+    roster: function () {
+      return { rolesOf: function (name) {
+        return { groups: (ex.admins || []).indexOf(name) >= 0
+          ? [{ role: 'ADMIN_WRITE' }] : [] };
+      } };
+    },
+    logout: function () {
+      return { heldIdsFor: function (names) {
+        const out = new Map();
+        names.forEach(function (n) {
+          out.set(n, (ex.holding || {})[n] || []);
+        });
+        return out;
+      } };
+    },
     subjectFor: function (u) {
-      return (extra && extra.subjects && extra.subjects[u]) || '';
+      return (ex.subjects && ex.subjects[u]) || '';
+    },
+    nameFor: function (sub) {
+      if (ex.names && Object.prototype.hasOwnProperty.call(ex.names, sub)) {
+        return ex.names[sub];
+      }
+      const found = Object.keys(ex.subjects || {}).filter(function (u) {
+        return ex.subjects[u] === sub;
+      })[0];
+      return found || (ex.anyName ? ex.anyName(sub) : '');
     }
   }));
   log.debug('Leaving review().');
@@ -188,11 +243,18 @@ async function lists(t) {
             names.slice().sort().join() === dormant.slice().sort().join(),
             'A1. the dormant list, three a page, is the ten people with ' +
             'no sign-in for a year, each once', JSON.stringify(names));
+    const R = require('../common/account_review').AccountReview;
     const ordered = got.rows.every(function (r, i, all) {
-      return i === 0 || all[i - 1].day < r.day ||
-        (all[i - 1].day === r.day && all[i - 1].subject < r.subject);
+      if (i === 0) {
+        return true;
+      }
+      const p = all[i - 1];
+      const ps = R.shardOf(p.subject);
+      const rs = R.shardOf(r.subject);
+      return p.day < r.day || (p.day === r.day && (ps < rs ||
+        (ps === rs && p.subject < r.subject)));
     });
-    t.check(ordered, 'A2. in (day, subject) order across the pages');
+    t.check(ordered, 'A2. in (day, shard, subject) order across the pages');
     t.check(names.indexOf(subjectOf(50)) < 0 &&
             names.indexOf(subjectOf(60)) < 0,
             'A3. a recent sign-in and a disabled account are not dormant');
@@ -330,9 +392,12 @@ async function backfill(t) {
             gil.last === Date.UTC(2026, 9, 1) && gil.tracked === clock.now,
             'D2. a person with a multi-factor sign-in is filed at it, ' +
             'tracked from now', JSON.stringify(gil));
-    t.check(hal && hal.basis === 'created' && hal.disabledAt === clock.now,
+    t.check(hal && hal.basis === 'created' &&
+            hal.disabledAt >= clock.now &&
+            hal.disabledAt < clock.now + 28 * DAY,
             'D3. a locked account is filed disabled from when the ' +
-            'backfill began', JSON.stringify(hal));
+            'backfill began, spread over the next four weeks',
+            JSON.stringify(hal));
     t.check(job.store.get(ivy).basis === 'sign-in',
             'D4. a person already observed is left alone');
     const again = await job.r.backfill();
@@ -360,7 +425,10 @@ async function deletes(t) {
                   async function (realm) {
     const clock = { now: Date.parse('2032-01-01T00:00:00Z') };
     const asked = asking();
-    const job = review(clock, asked);
+    const job = review(clock, asked, { names: {
+      [subjectOf(301)]: 'gone', [subjectOf(302)]: 'listed',
+      [subjectOf(303)]: 'svc', [subjectOf(304)]: 'upgraded',
+      [subjectOf(305)]: 'locked' } });
     // due: no sign-in for 365 + 30 days and more.
     await job.r.file(subjectOf(301), { username: 'gone', basis: 'sign-in',
       last: clock.now - 400 * DAY, tracked: clock.now - 900 * DAY });
@@ -389,8 +457,10 @@ async function deletes(t) {
             'stayed listed the further days', JSON.stringify(who));
     t.check(job.deleted.every(function (d) {
       return d.action === 'delete' && d.ctx.via === 'job' &&
-        /account\.delete-dormant/.test(d.ctx.actor);
-    }), 'E4. through the administrator\'s delete, as the job');
+        /account\.delete-dormant/.test(d.ctx.actor) &&
+        /^urn:uuid:/.test(d.ctx.expectSubject);
+    }), 'E4. through the administrator\'s delete, as the job, naming ' +
+       'the subject it expects');
     t.check(who.indexOf('svc') < 0 && who.indexOf('upgraded') < 0,
             'E5. never a service account, nor a person counted from ' +
             'before tracking began');
@@ -420,7 +490,8 @@ async function bounded(t) {
     const page = await job.r.page({ list: 'dormant', per: 500 });
     t.check(asked.lookups.length <= 400 &&
             asked.lookups.every(function (k) {
-              return /^(h:a|a:\d{4}-\d{2}-\d{2})$/.test(k);
+              return /^(h:a|hd:a:\d{4}-\d{2}|a:\d{4}-\d{2}-\d{2}:\d{2})$/
+                .test(k);
             }),
             'F2. a page asks at most 400 equality questions of the index (' +
             asked.lookups.length + ')');
@@ -458,6 +529,172 @@ async function bounded(t) {
   log.debug('Leaving bounded().');
 }
 
+async function review2375(t) {
+  log.debug('Entering review2375().');
+  // G1, G2, G3: one realm with the delete on.
+  await withRealm(t, { 'account.deleteDormantAfterDays': 30 },
+                  async function () {
+    const clock = { now: Date.parse('2033-01-01T00:00:00Z') };
+    const asked = asking();
+    const old = clock.now - 800 * DAY;
+    const s = function (n) {
+      return subjectOf(500 + n);
+    };
+    const job = review(clock, asked, {
+      names: { [s(0)]: 'alice-now', [s(1)]: '', [s(2)]: 'refresher',
+               [s(3)]: 'holder', [s(4)]: 'admin1', [s(5)]: 'scimmed',
+               [s(6)]: 'partnered', [s(7)]: 'plain' },
+      subjects: { refresher: s(2) },
+      admins: ['admin1'],
+      holding: { holder: ['session:1'] },
+      stored: { [s(5)]: { origin: 'scim', attributes: {} },
+                [s(6)]: { origin: 'authentication', attributes: {
+                  stsprovisionedby: ['federation:p1'] } } } });
+    for (let n = 0; n < 8; n += 1) {
+      await job.r.file(s(n), { username: n === 0 ? 'alice' : 'u' + n,
+        last: old, basis: 'sign-in', tracked: old });
+    }
+    // G2: the refresh grant's activity, by subject, today.
+    await job.r.noteActivity('refresher', s(2));
+    const page = await allPages(job.r, 'dormant', 50);
+    const listed = page.rows.map(function (r) {
+      return r.subject;
+    });
+    t.check(listed.indexOf(s(2)) < 0 && listed.indexOf(s(4)) >= 0 &&
+            listed.indexOf(s(5)) >= 0 && listed.indexOf(s(6)) >= 0,
+            'G2a. a refresh grant keeps a person off the dormant list; ' +
+            'administrators, SCIM and federated people are still listed',
+            JSON.stringify(listed));
+    const run = await job.r.deleteAsync();
+    const who = job.deleted.map(function (d) {
+      return d.user;
+    }).sort();
+    t.check(who.join() === 'alice-now,plain',
+            'G1/G3. deleted are only the plain person and alice, under the ' +
+            'name her subject has now', JSON.stringify(who));
+    const alice = job.deleted.filter(function (d) {
+      return d.user === 'alice-now';
+    })[0];
+    t.check(alice && alice.ctx.expectSubject === s(0),
+            'G1a. the delete names the subject it expects',
+            JSON.stringify(alice && alice.ctx));
+    t.check(!job.store.has(s(1)) && run.gone === 1 &&
+            job.deleted.every(function (d) {
+              return d.user !== 'u1';
+            }),
+            'G1b. a subject that names nobody now loses its row and ' +
+            'deletes nobody', JSON.stringify(run));
+    t.check(run.spared && run.spared.active === 1 &&
+            run.spared.administrator === 1 && run.spared.scim === 1 &&
+            run.spared.federated === 1,
+            'G2b/G3a. a holder of a session, an administrator, a SCIM and ' +
+            'a federated person are spared, and the run says why',
+            JSON.stringify(run.spared));
+    const config = require('../common/config');
+    const set = config.setOverride('account.deleteIncludes',
+                                   'administrators,scim,federated');
+    t.check(!set || set.ok !== false,
+            'G3b. account.deleteIncludes takes the three names',
+            JSON.stringify(set));
+    try {
+      job.deleted.length = 0;
+      await job.r.deleteAsync();
+      const more = job.deleted.map(function (d) {
+        return d.user;
+      }).sort();
+      t.check(more.join() === 'admin1,partnered,scimmed',
+              'G3c. named in account.deleteIncludes they are deleted, ' +
+              'and the holder of a session still is not',
+              JSON.stringify(more));
+    } finally {
+      config.clearOverride('account.deleteIncludes');
+    }
+  });
+  // G4: a large single-day bucket.
+  await withRealm(t, {}, async function () {
+    const clock = { now: Date.parse('2034-01-01T00:00:00Z') };
+    const asked = asking();
+    const job = review(clock, asked);
+    const day = Date.parse('2031-06-15T08:00:00Z');
+    for (let n = 0; n < 300; n += 1) {
+      await job.r.file(subjectOf(600 + n), { username: 'd' + n, last: day,
+        basis: 'sign-in', tracked: day });
+    }
+    asked.most = 0;
+    asked.lookups.length = 0;
+    const first = await job.r.page({ list: 'dormant', per: 50 });
+    const firstLookups = asked.lookups.length;
+    const all = await allPages(job.r, 'dormant', 50);
+    const distinct = {};
+    all.rows.forEach(function (r) {
+      distinct[r.subject] = true;
+    });
+    t.check(asked.most > 0 && asked.most < 40 && firstLookups <= 40 &&
+            first.rows.length === 50 &&
+            Object.keys(distinct).length === 300 && all.rows.length === 300,
+            'G4. three hundred people on one day: no lookup answers more ' +
+            'than ' + asked.most + ' rows, the first page asked ' +
+            firstLookups + ', and the pages hold each person once',
+            JSON.stringify({ most: asked.most, first: firstLookups,
+                             rows: all.rows.length }));
+  });
+  // G5, G6.
+  await withRealm(t, {}, async function () {
+    const clock = { now: Date.parse('2030-03-01T00:00:00Z') };
+    const asked = asking();
+    const s = subjectOf(950);
+    const legacy = subjectOf(951);
+    const entries = [
+      { attributes: { uid: ['leg'],
+          entryuuid: [legacy.replace(/^urn:uuid:/, '')],
+          createtimestamp: ['20260301000000Z'] } }];
+    const job = review(clock, asked, { directory: {
+      passkeyScanAsync: function (ask) {
+        entries.forEach(function (e) {
+          ask.accept(ask.rowOf(e));
+        });
+        return Promise.resolve({ next: 'z', read: entries.length,
+                                 done: true });
+      },
+      usernameOfEntry: function (e) {
+        return e.attributes.uid[0];
+      }
+    } });
+    await job.r.entryChanged({ kind: 'updated', subject: s, username: 'pre',
+      before: { uid: ['pre'] },
+      after: { uid: ['pre'], pwdaccountlockedtime: ['000001010000Z'],
+               createtimestamp: ['20260401000000Z'] } });
+    const row = job.store.get(s) || {};
+    t.check(row.last === Date.UTC(2026, 3, 1) && row.basis === 'created' &&
+            row.disabledAt === clock.now,
+            'G5a. a lock seen before the backfill files the person at ' +
+            'their creation and disabled, on a list, never at 0',
+            JSON.stringify(row));
+    // A row of the old shape: no last.
+    job.store.set(legacy, { subject: legacy, username: 'leg', last: 0,
+      basis: 'created', tracked: clock.now, disabledAt: 0, service: false,
+      shard: 0 });
+    await job.r.backfill();
+    const done = job.store.get(legacy) || {};
+    t.check(done.last === Date.UTC(2026, 2, 1) && done.basis === 'created',
+            'G5b. the backfill completes a row left at 0',
+            JSON.stringify(done));
+    // G6: the watcher's write fails, and the next backfill makes it.
+    const t2 = subjectOf(952);
+    asked.failSets = 1;
+    await job.r.entryChanged({ kind: 'created', subject: t2,
+      username: 'late', before: {},
+      after: { uid: ['late'], createtimestamp: ['20300101000000Z'] } });
+    t.check(!job.store.has(t2),
+            'G6a. the failed write left nothing (the setup)');
+    const repaired = await job.r.backfill();
+    t.check(job.store.has(t2) && repaired.repaired === 1,
+            'G6b. the next backfill run makes the failed write',
+            JSON.stringify(repaired));
+  });
+  log.debug('Leaving review2375().');
+}
+
 module.exports = {
   name: 'account_review',
   describe: 'Dormant and disabled accounts are flagged, not deleted (ASVS ' +
@@ -470,6 +707,7 @@ module.exports = {
     await backfill(t);
     await deletes(t);
     await bounded(t);
+    await review2375(t);
     log.debug('Leaving run().');
   }
 };
