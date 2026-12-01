@@ -6002,8 +6002,9 @@ const CODES = [
     summary: 'An RFC 7523 or RFC 7522 key pair replaced in the act that ' +
       'issued its successor is revoked on the person\'s entry, and putting ' +
       'its certificate on its authority\'s CRL failed (#2373). Every door ' +
-      'here refuses it already; it is listed again at the next issuance or ' +
-      'revocation for that person, or by revoking it on /admin/pki.',
+      'here refuses it already; it is listed by the pki.replaced-key-' +
+      'listing job within minutes, at the next issuance or revocation for ' +
+      'that person, or by revoking it on /admin/pki.',
     spec: 'recorded only: an error log line; the issuance succeeded' },
   { code: 'STS-PKI-0322',
     summary: 'A certificate was issued to a holder and never written onto ' +

@@ -44,6 +44,9 @@ and is counted across every node:
   certificate issued with `replaces`, naming the valid certificates it
   replaces, is exempt the same way (`STS-PKI-0320` for a serial that is not
   one of them). A revoked key pair stops counting at its expiry date.
+  A replaced key pair whose CRL listing fails at the time is listed by the
+  `pki.replaced-key-listing` job within minutes (`STS-PKI-0321`), without
+  the person acting again.
   Every capped credential (signing key pairs, TLS client and message-signing
   certificates, SSH user certificates) is issued to one holder at a time on
   every node, and a certificate issued and never recorded is revoked

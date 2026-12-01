@@ -519,6 +519,14 @@
     "en": "e5cc243756f71f7e",
     "text": "Soumet chaque certificat épinglé et chaque entrée du magasin de confiance des signataires du domaine aux contrôles du mode PKI paranoïaque, conserve le résultat que dessine /admin/pki/trust, et journalise et envoie par courriel ce qui a changé."
   },
+  "sched.jobs.pki.replaced-key-listing.title": {
+    "en": "50eee89588ef4db6",
+    "text": "Inscription à la CRL des paires de clés remplacées"
+  },
+  "sched.jobs.pki.replaced-key-listing.describe": {
+    "en": "9f554107fb7b0ba2",
+    "text": "Inscrit sur la CRL de leur autorité les paires de clés de signature qu’une rotation a remplacées et dont l’inscription avait échoué, afin qu’une partie de confiance qui lit la CRL ou interroge le répondeur OCSP apprenne qu’elles sont révoquées sans que la personne agisse de nouveau."
+  },
   "sched.jobs.post-login.activity-mail.title": {
     "en": "ae44cc986739ab6b",
     "text": "Courrier des activités après connexion"

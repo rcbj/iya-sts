@@ -538,6 +538,64 @@ async function run(t) {
           }),
           'X8. a write past its holder\'s lock is refused (STS-PKI-0319)',
           lapsed.errorCode);
+  // THE DURABLE RETRY (#2373's review): a listing that failed is listed by
+  // `pki.replaced-key-listing` with NOBODY acting. The job is driven through
+  // its own definition: its `off()` and `run()`.
+  const listingSpec = personAssertions.listingJobSpec();
+  const kept = await pki.issueSigningKeyPair(undefined, {
+    identifier: CAROL, purpose: 'jwt', subjectKind: 'person' });
+  personAssertions.write(CAROL, kept.issued, {});
+  const next = await pki.issueSigningKeyPair(undefined, {
+    identifier: CAROL, purpose: 'jwt', subjectKind: 'person' });
+  const offBefore = listingSpec ? listingSpec.off(scopeNow) : null;
+  pkiRevocation.revoke = function () {
+    return { ok: false, errors: ['the authority is away (the test)'] };
+  };
+  let stillAway = null;
+  let offWaiting = null;
+  try {
+    personAssertions.write(CAROL, next.issued, { replaces: [kept.issued.kid] });
+    offWaiting = listingSpec ? listingSpec.off(scopeNow) : null;
+    stillAway = await listingSpec.run({ realm: scopeNow,
+      stillOwner: function () {
+        return true;
+      } });
+  } finally {
+    pkiRevocation.revoke = realRevoke;
+  }
+  const keptRow = function () {
+    return personAssertions.listFor(CAROL, 'jwt').filter(function (one) {
+      return one.id === kept.issued.kid;
+    })[0] || {};
+  };
+  t.check(!!listingSpec && listingSpec.id === 'pki.replaced-key-listing' &&
+          listingSpec.scope === 'realm' && offBefore !== '' &&
+          offWaiting === '' && keptRow().listPending === true &&
+          /0 listed, 1 waiting/.test(String(stillAway && stillAway.summary)),
+          'X9. a failed listing puts its holder in the index: the job turns ' +
+          'on, and a run with the authority still away keeps the row',
+          JSON.stringify([offBefore, offWaiting, stillAway]));
+  const drained = await listingSpec.run({ realm: scopeNow,
+    stillOwner: function () {
+      return true;
+    } });
+  t.check(/1 listed, 0 waiting/.test(String(drained && drained.summary)) &&
+          !keptRow().listPending &&
+          !!pkiRevocation.isRevoked(scopeNow, keptRow().caId,
+                                    keptRow().serialHex) &&
+          listingSpec.off(scopeNow) !== '',
+          'X10. the job lists it on the CRL with nobody acting, clears the ' +
+          'mark, and is off again once nothing waits',
+          JSON.stringify([drained, keptRow().listPending]));
+  const ownerless = await personAssertions.drainPendingListings(function () {
+    return false;
+  });
+  t.check(ownerless.listed === 0,
+          'X11. a run that no longer owns its slot lists nothing',
+          JSON.stringify(ownerless));
+  const realScheduler = require('../cluster/scheduler');
+  t.check(!!realScheduler.job('pki.replaced-key-listing'),
+          'X12. the scheduler lists pki.replaced-key-listing once loaded');
   config.setOverride('pki.personSigningKeyMax', '2');
   config.clearOverride('pki.personSigningKeyMax');
 

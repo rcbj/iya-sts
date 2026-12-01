@@ -519,6 +519,14 @@
     "en": "e5cc243756f71f7e",
     "text": "將此領域每一張已釘選的憑證與每一筆簽署者信任存放區項目，依偏執 PKI 模式的檢查進行審查，保存 /admin/pki/trust 所繪製的結果，並記錄與寄送變更內容的郵件。"
   },
+  "sched.jobs.pki.replaced-key-listing.title": {
+    "en": "50eee89588ef4db6",
+    "text": "已替換金鑰組的 CRL 列入"
+  },
+  "sched.jobs.pki.replaced-key-listing.describe": {
+    "en": "9f554107fb7b0ba2",
+    "text": "將輪替所替換、當時列入失敗的簽章金鑰組列入其簽發機構的 CRL，使讀取 CRL 或詢問 OCSP 回應器的信賴方無需此人再次操作即可得知它們已被撤銷。"
+  },
   "sched.jobs.post-login.activity-mail.title": {
     "en": "ae44cc986739ab6b",
     "text": "登入後活動郵件"

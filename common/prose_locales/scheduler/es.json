@@ -519,6 +519,14 @@
     "en": "e5cc243756f71f7e",
     "text": "Somete cada certificado fijado y cada entrada del almacén de confianza de firmantes del dominio a las comprobaciones del modo PKI paranoico, conserva el resultado que dibuja /admin/pki/trust, y registra y envía por correo lo que cambió."
   },
+  "sched.jobs.pki.replaced-key-listing.title": {
+    "en": "50eee89588ef4db6",
+    "text": "Inclusión en la CRL de pares de claves reemplazados"
+  },
+  "sched.jobs.pki.replaced-key-listing.describe": {
+    "en": "9f554107fb7b0ba2",
+    "text": "Incluye en la CRL de su autoridad los pares de claves de firma que una rotación reemplazó y cuya inclusión falló en su momento, para que una parte que confía y lee la CRL o consulta al respondedor OCSP sepa que están revocados sin que la persona vuelva a actuar."
+  },
   "sched.jobs.post-login.activity-mail.title": {
     "en": "ae44cc986739ab6b",
     "text": "Correo de actividades posteriores al inicio de sesión"

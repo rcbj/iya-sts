@@ -1125,6 +1125,7 @@ function listReplaced(name, purpose, scope, rows, newId, options) {
       return String(row.id) === id && !!row.caId;
     });
   }));
+  syncListingIndex(name, purpose, scope);
   log.debug('Leaving listReplaced(). ' + listed.length + ' listed.');
   return listed;
 }
@@ -1138,8 +1139,9 @@ function relistPending(name, purpose, scope) {
       return !!one.listPending;
     });
   if (!pending.length) {
+    syncListingIndex(name, purpose, scope);
     log.debug('Leaving relistPending(). None pending.');
-    return;
+    return 0;
   }
   const listed = pending.filter(function (one) {
     return listOne(scope, name, one, String(one.replacedBy || ''), null);
@@ -1147,7 +1149,178 @@ function relistPending(name, purpose, scope) {
     return String(one.id);
   });
   clearListPending(name, purpose, scope, listed);
+  syncListingIndex(name, purpose, scope);
   log.debug('Leaving relistPending(). ' + listed.length + ' listed.');
+  return listed.length;
+}
+
+// ---------------------------------------------------------------------------
+// THE LISTINGS STILL OWED, KEPT WHERE A JOB CAN FIND THEM (#2373's review).
+// A replaced certificate whose CRL listing failed is refused by every door
+// here, and stays VALID to every relying party outside that reads the CRL
+// or asks the OCSP responder, until it is listed. The lazy retry above
+// waits for the person to act again, which may be never; so each person
+// with a record still `listPending` has a row in
+// `person_assertions.listPending` (cell tier, beside their entry), kept in
+// step with the entry by `syncListingIndex()`, and the cluster job
+// `pki.replaced-key-listing` drains it: a slice of rows at a time, each
+// slice under a claim of its own, each listing idempotent (an authority's
+// list keeps the first entry for a serial), the run asking `stillOwner()`
+// between slices, and the job off while the realm has nothing waiting.
+// ---------------------------------------------------------------------------
+const listingIndex = realms.map({ persist: 'person_assertions.listPending' });
+const LISTING_JOB = 'pki.replaced-key-listing';
+const LISTING_INTERVAL_MS = 5 * 60 * 1000;
+const LISTING_SLICE = 50;
+const LISTING_SLICES_PER_RUN = 20;
+let listingJobRegistered = false;
+
+function listingKey(name, purpose) {
+  log.debug('Entering listingKey().');
+  log.debug('Leaving listingKey().');
+  return String(purpose) + '|' + holderLock.normalName(name);
+}
+
+// The person's row: there while a record of theirs still waits to be
+// listed, gone once none does.
+function syncListingIndex(name, purpose, scope) {
+  log.debug('Entering syncListingIndex().');
+  const raw = directory ? directory.read(name) : null;
+  const waiting = (raw ? keysOf(name, raw, purpose, false, scope) : [])
+    .some(function (one) {
+      return !!one.listPending;
+    });
+  const key = listingKey(name, purpose);
+  const held = listingIndex.get(key);
+  if (waiting && !held) {
+    listingIndex.set(key, { name: String(name), purpose: String(purpose),
+                            since: Date.now() });
+  } else if (!waiting && held) {
+    listingIndex.delete(key);
+  }
+  log.debug('Leaving syncListingIndex(). ' + waiting);
+}
+
+/**
+ * Lists, in the ambient realm, the replaced certificates whose CRL listing
+ * did not land: a slice of waiting people at a time, each under a claim.
+ * The body of `pki.replaced-key-listing`, and a test's direct call.
+ *
+ * @param stillOwner - asked between slices; a run that no longer owns its
+ *   slot stops
+ * @returns a promise of `{ listed, waiting }`
+ */
+async function drainPendingListings(stillOwner) {
+  log.debug('Entering drainPendingListings().');
+  let scope = '';
+  try {
+    scope = currentRealm();
+  } catch (e) {
+    log.debug('Caught in drainPendingListings(): ' + ((e && e.message) || e));
+    scope = '';
+  }
+  const claims = require('../cluster/cluster_claims');
+  const keys = Array.from(listingIndex.keys()).map(String).sort();
+  let listed = 0;
+  for (let i = 0, slices = 0;
+       i < keys.length && slices < LISTING_SLICES_PER_RUN;
+       i += LISTING_SLICE, slices += 1) {
+    if (stillOwner && !stillOwner()) {
+      break;
+    }
+    const slice = keys.slice(i, i + LISTING_SLICE);
+    const taken = await claims.claim({ scope: LISTING_JOB, realm: scope,
+      value: slice[0], ttlMs: 60 * 1000 });
+    if (!taken || !taken.ok) {
+      // Another node holds this slice, or the store is away: the next run.
+      continue;
+    }
+    try {
+      slice.forEach(function (key) {
+        const row = listingIndex.get(key);
+        if (row && row.name) {
+          listed += relistPending(String(row.name),
+                                  purposeIdOf(row.purpose) || 'jwt', scope);
+        }
+      });
+    } finally {
+      await claims.release(taken.handle);
+    }
+  }
+  const waiting = Array.from(listingIndex.keys()).length;
+  if (listed) {
+    log.info('person_assertions: ' + listed + ' replaced key pair(s) put on ' +
+             'their authority\'s CRL by ' + LISTING_JOB + '; ' + waiting +
+             ' person(s) still wait.');
+  }
+  log.debug('Leaving drainPendingListings().');
+  return { listed: listed, waiting: waiting };
+}
+
+/**
+ * Registers `pki.replaced-key-listing` on the scheduler. `cluster/
+ * scheduler.ts` calls it with itself as it loads, so every process lists
+ * the job.
+ *
+ * @param schedulerInstance - the scheduler
+ */
+function ensureListingJob(schedulerInstance) {
+  log.debug('Entering ensureListingJob().');
+  if (listingJobRegistered) {
+    log.debug('Leaving ensureListingJob(). Registered.');
+    return;
+  }
+  const scheduler = schedulerInstance;
+  if (!scheduler || typeof scheduler.register !== 'function') {
+    log.debug('Leaving ensureListingJob(). No scheduler yet.');
+    return;
+  }
+  listingJobRegistered = true;
+  if (scheduler.job(LISTING_JOB)) {
+    log.debug('Leaving ensureListingJob(). Registered elsewhere.');
+    return;
+  }
+  scheduler.register(listingJobSpec());
+  log.debug('Leaving ensureListingJob().');
+}
+
+/**
+ * The definition of `pki.replaced-key-listing` that `ensureListingJob()`
+ * registers: its own `off()` and `run()`, which a test drives directly.
+ *
+ * @returns the job's definition
+ */
+function listingJobSpec() {
+  log.debug('Entering listingJobSpec().');
+  log.debug('Leaving listingJobSpec().');
+  return {
+    id: LISTING_JOB,
+    title: 'Replaced key pair CRL listing',
+    describe: 'Puts on their authority\'s CRL the signing key pairs a ' +
+              'rotation replaced whose listing failed at the time, so a ' +
+              'relying party that reads the CRL or asks the OCSP responder ' +
+              'is told they are revoked without the person acting again.',
+    owner: 'common/person_assertions.js',
+    scope: 'realm',
+    everyMs: function () {
+      return LISTING_INTERVAL_MS;
+    },
+    off: function (realmId) {
+      const realm = require('./realms').get(realmId);
+      const run = function () {
+        return listingIndex.keys().next().done
+          ? 'no replaced key pair is waiting to be listed' : '';
+      };
+      return realm ? require('./realms').run(realm, run) : run();
+    },
+    run: function (ctx) {
+      return drainPendingListings(ctx && ctx.stillOwner)
+        .then(function (out) {
+          return { summary: out.listed + ' listed, ' + out.waiting +
+                            ' waiting' };
+        });
+    }
+  };
 }
 
 /**
@@ -2170,6 +2343,10 @@ module.exports = {
   holderLock: holderLockFor,
   releaseHolderLock: releaseHolderLock,
   revokeOrphan: revokeOrphan,
+  drainPendingListings: drainPendingListings,
+  ensureListingJob: ensureListingJob,
+  listingJobSpec: listingJobSpec,
+  LISTING_JOB: LISTING_JOB,
   issuanceBegun: issuanceBegun,
   issuanceEnded: issuanceEnded,
   pendingKey: pendingKey,
@@ -2181,3 +2358,22 @@ module.exports = {
   holders: holders,
   generalizedTime: generalizedTime
 };
+
+// THE OTHER LOAD ORDER: the scheduler registers the listing job as it loads;
+// if it finished loading before this module did, register it from here.
+(function registerListingJobIfSchedulerLoaded() {
+  log.debug('Entering registerListingJobIfSchedulerLoaded().');
+  let loaded = null;
+  try {
+    const cached = require.cache[require.resolve('../cluster/scheduler')];
+    loaded = cached && cached.loaded ? cached.exports : null;
+  } catch (e) {
+    log.debug('Caught in registerListingJobIfSchedulerLoaded(): ' +
+              ((e && e.message) || e));
+    loaded = null;
+  }
+  if (loaded) {
+    ensureListingJob(loaded);
+  }
+  log.debug('Leaving registerListingJobIfSchedulerLoaded().');
+})();
