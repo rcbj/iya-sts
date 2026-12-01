@@ -221,8 +221,8 @@ async function child() {
   r.B.reused = { first: first, second: second,
     unchanged: JSON.stringify(Object.keys(reused)) === keysBefore &&
       reused.minVersion === 'TLSv1.2' && reused.ca === ca };
-  // THE DIALER'S SERVER NAME IS KEPT; the profile's fills in only where the
-  // dialer sent none (a dial by address).
+  // THE DIALER'S SERVER NAME IS KEPT, and so is a DNS host it dialled
+  // with none: the profile's name fills in only a dial by address.
   set('outboundTls.profiles', JSON.stringify([
     { id: 'legacy', base: 'node-default', label: 'Old partner' },
     { id: 'only12', maxVersion: 'TLSv1.2' },
@@ -243,6 +243,11 @@ async function child() {
   await dial(any.port, '127.0.0.1', 'localhost', ca);
   await settle();
   r.B.sniKept = any.seen[any.seen.length - 1].servername;
+  set('outboundTls.rules', JSON.stringify([
+    { target: 'localhost', profile: 'sni' }]));
+  await dial(any.port, 'localhost', undefined, ca);
+  await settle();
+  r.B.sniHost = any.seen[any.seen.length - 1].servername;
   // A dialer's own ceiling below the profile's floor is refused by code.
   set('outboundTls.rules', JSON.stringify([
     { target: 'localhost', profile: 'tls13only' }]));
@@ -695,6 +700,8 @@ module.exports = {
             'fills in a dial by address that named none');
     t.equal(r.B.sniKept, 'localhost', 'B11. a dialer\'s own servername is ' +
             'kept: it is the identity the dialer verifies');
+    t.equal(r.B.sniHost, 'localhost', 'B11a. a dial by DNS name that named ' +
+            'no servername keeps that name: the profile does not replace it');
     t.equal(r.B.versionConflict.error, 'ERR_STS_TLS_PROFILE', 'B12. a ' +
             'dialer\'s maxVersion below the profile\'s floor is refused by ' +
             'the profile (STS-TLS-0090), not left to OpenSSL');
