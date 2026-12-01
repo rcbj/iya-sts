@@ -275,12 +275,23 @@ ephemeral X25519/X448 is OpenSSL's too (`ephemeralShare()`).
 bundled `@noble/curves` x448 (its X25519 and NIST ECDH are Web Crypto), so
 `openpgp_engine.js`'s `encryptTo()` asks the library which key it would
 encrypt to and, for an X448 one, writes the PKESK itself
-(`encryptToX448()`, the key agreement and wrap `openpgp_pqc.js`'s
+(`x448Pkesk()`, the key agreement and wrap `openpgp_pqc.js`'s
 `x448SessionKey()`) while the library still chooses the session key and
-cipher suite (`generateSessionKey()`) and writes the encrypted data packet
-under it. v3 PKESK beside SEIPD v1, v6 beside SEIPD v2, as the library
-pairs them; the message is read back before it is armored, and
-`tests/secret_ops_openssl.js` H decrypts it with openpgp.js.
+cipher suite (`generateSessionKey()`). v3 PKESK beside SEIPD v1, v6 beside
+SEIPD v2, as the library pairs them; the message is read back before it is
+armored, and `tests/secret_ops_openssl.js` H decrypts it with openpgp.js.
+
+**AND A v2 SEIPD UNDER OCB IS NODE'S (same day).** openpgp.js's `OCB()`
+runs on the table-driven AES of its bundled noble-ciphers (`cbc()` with
+`T01`/`T23` tables), keyed with the message key; its GCM and EAX, and a
+v1 SEIPD's CFB, are node's already (a probe counting `createCipheriv` and
+`subtle` calls showed it). So `encryptTo()` asks `generateSessionKey()`
+first, and when the suite is OCB writes the data packet itself
+(`ocbSeipd()`: the library's literal data packet, sealed by
+`openpgp_pqc.js`'s `encryptSeipd()` at the session key's AES size and the
+library's `aeadChunkSizeByte`) beside the library's own
+`encryptSessionKey()` PKESK, or `x448Pkesk()`'s. Every other suite is the
+library's message as it was. `tests/secret_ops_openssl.js` I.
 
 ## `xmldsig.js` READS AND SIGNS HMAC SINCE #658 (2026-11-03)
 

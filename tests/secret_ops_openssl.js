@@ -46,6 +46,12 @@
 //      decrypts every message, and its PKESK and data packet are the ones
 //      openpgp.js writes for the key but for the random octets; the wrap
 //      against noble's X448 and RFC 9580's HKDF; X25519 left as it was.
+//   I. A v2 SEIPD UNDER OCB, whose AES openpgp.js computes with table-
+//      driven JavaScript, is sealed on node: keys whose only or default
+//      suite is OCB (X25519, X448, RSA; AES-128 and AES-256) are counted
+//      through createCipheriv('aes-*-ocb'), openpgp.js decrypts each, and
+//      the packets are the ones it writes for the key; a GCM key and a
+//      key without SEIPD v2 are the library's as they were.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -510,10 +516,133 @@ async function classicalX448(t) {
   const text = fs.readFileSync(path.join(__dirname, '..', 'common',
     'crypto_impl', 'openpgp_engine.js'), 'utf8');
   t.check(/publicKey\.x448\)/.test(bodyOf(text, 'encryptTo')) &&
-          /x448SessionKey\(/.test(bodyOf(text, 'encryptToX448')),
-          'H5. as source: encryptTo() sends an X448 key to encryptToX448(), ' +
+          /x448SessionKey\(/.test(bodyOf(text, 'x448Pkesk')),
+          'H5. as source: encryptTo() sends an X448 key to x448Pkesk(), ' +
           'which wraps with x448SessionKey()');
   log.debug('Leaving classicalX448().');
+}
+
+// The fields of a v2 or v1 SEIPD a reader branches on.
+function seipdShape(packet) {
+  log.debug('Entering seipdShape().');
+  const out = { version: packet.version,
+                cipher: packet.cipherAlgorithm === undefined ? null
+                  : packet.cipherAlgorithm,
+                aead: packet.aeadAlgorithm === undefined ? null
+                  : packet.aeadAlgorithm,
+                chunk: packet.chunkSizeByte === undefined ? null
+                  : packet.chunkSizeByte };
+  log.debug('Leaving seipdShape().');
+  return out;
+}
+
+// Runs `fn` counting node's createCipheriv by algorithm name.
+async function countingCiphers(fn) {
+  log.debug('Entering countingCiphers().');
+  const counts = {};
+  const real = nodeCrypto.createCipheriv;
+  nodeCrypto.createCipheriv = function (alg) {
+    counts[alg] = (counts[alg] || 0) + 1;
+    return real.apply(this, arguments);
+  };
+  let out;
+  try {
+    out = await fn();
+  } finally {
+    nodeCrypto.createCipheriv = real;
+  }
+  log.debug('Leaving countingCiphers().');
+  return { out: out, counts: counts };
+}
+
+async function ocbOnNode(t) {
+  log.debug('Entering ocbOnNode().');
+  t.log.info('=== I. SEIPD v2 under OCB sealed on node ===');
+  const openpgp = require('openpgp');
+  const engine = require('../common/crypto_impl/openpgp_engine');
+  const sym = openpgp.enums.symmetric;
+  const aead = openpgp.enums.aead;
+  // openpgp.js's own keys list every suite, GCM first, so a key listing
+  // only OCB, or no suite, is a self-signature whose preference is set
+  // here in memory (its verification is the library's, done at read).
+  const cases = [
+    { label: 'X25519 key listing AES-256/OCB only', type: 'curve25519',
+      suites: [[sym.aes256, aead.ocb]], want: ['aes256', 'ocb'] },
+    { label: 'X25519 key listing no suite (the default AES-128/OCB)',
+      type: 'curve25519', suites: null, want: ['aes128', 'ocb'] },
+    { label: 'X448 key listing AES-256/OCB only', type: 'curve448',
+      suites: [[sym.aes256, aead.ocb]], want: ['aes256', 'ocb'] },
+    { label: 'RSA key listing AES-128/OCB only', type: 'rsa',
+      suites: [[sym.aes128, aead.ocb]], want: ['aes128', 'ocb'] },
+    { label: 'X25519 key as generated (AES-256/GCM)', type: 'curve25519',
+      suites: undefined, want: ['aes256', 'gcm'] }
+  ];
+  for (let i = 0; i < cases.length; i++) {
+    const c = cases[i];
+    const made = await openpgp.generateKey({
+      type: c.type, rsaBits: 3072,
+      userIDs: [{ email: 'ocb-' + i + '@example.test' }],
+      format: 'object', config: { v6Keys: true, aeadProtect: true } });
+    const read = await engine.readPublicKey(made.publicKey.armor());
+    if (c.suites !== undefined) {
+      const sig = await read.key.getPrimarySelfSignature();
+      sig.preferredCipherSuites = c.suites;
+    }
+    const chosen = await openpgp.generateSessionKey({
+      encryptionKeys: read.key });
+    const plain = nodeCrypto.randomBytes(300000);
+    const run = await countingCiphers(function () {
+      return engine.encryptTo(plain, read.key, new Date());
+    });
+    const ocbCalls = Object.keys(run.counts).filter(function (k) {
+      return /-ocb$/.test(k);
+    }).reduce(function (n, k) { return n + run.counts[k]; }, 0);
+    const opened = await openpgp.decrypt({
+      message: await openpgp.readMessage({ armoredMessage: run.out }),
+      format: 'binary', decryptionKeys: made.privateKey });
+    const ours = await openpgp.readMessage({ armoredMessage: run.out });
+    const theirs = await openpgp.readMessage({ armoredMessage:
+      await openpgp.encrypt({ message: await openpgp.createMessage({
+        binary: new Uint8Array(plain) }), encryptionKeys: read.key }) });
+    const a = { pkesk: pkeskShape(ours.packets[0]).version,
+                algorithm: ours.packets[0].publicKeyAlgorithm,
+                seipd: seipdShape(ours.packets[1]) };
+    const b = { pkesk: pkeskShape(theirs.packets[0]).version,
+                algorithm: theirs.packets[0].publicKeyAlgorithm,
+                seipd: seipdShape(theirs.packets[1]) };
+    const isOcb = c.want[1] === 'ocb';
+    t.check(chosen.algorithm === c.want[0] &&
+            chosen.aeadAlgorithm === c.want[1] && same(opened.data, plain),
+            'I1. ' + c.label + ': openpgp.js chooses ' + c.want.join('/') +
+            ' and decrypts the message');
+    t.check(JSON.stringify(a) === JSON.stringify(b),
+            'I2. ' + c.label + ': the packets are the ones openpgp.js ' +
+            'writes (PKESK version and algorithm; SEIPD version, cipher, ' +
+            'AEAD and chunk size)', JSON.stringify({ ours: a, theirs: b }));
+    t.check(isOcb ? ocbCalls > 0 && run.counts['aes-' +
+              (c.want[0] === 'aes128' ? 128 : 256) + '-ocb'] === ocbCalls
+                  : ocbCalls === 0 && run.counts['aes-256-gcm'] > 0,
+            'I3. ' + c.label + ': ' + (isOcb
+              ? 'the OCB is node\'s (createCipheriv aes-*-ocb)'
+              : 'GCM stays the library\'s, on node already'),
+            JSON.stringify(run.counts));
+  }
+  // A v1 key (no SEIPD v2) is the library's message as it was: CFB on
+  // node, no OCB.
+  const v1 = await openpgp.generateKey({ type: 'curve25519',
+    userIDs: [{ email: 'v1@example.test' }], format: 'object' });
+  const readV1 = await engine.readPublicKey(v1.publicKey.armor());
+  const runV1 = await countingCiphers(function () {
+    return engine.encryptTo(Buffer.from('v1'), readV1.key, new Date());
+  });
+  const msgV1 = await openpgp.readMessage({ armoredMessage: runV1.out });
+  t.check(msgV1.packets[1].version === 1 &&
+          !Object.keys(runV1.counts).some(function (k) {
+            return /-ocb$/.test(k);
+          }),
+          'I4. a key without SEIPD v2 gets the library\'s v1 message',
+          JSON.stringify(runV1.counts));
+  log.debug('Leaving ocbOnNode().');
 }
 
 async function run(t) {
@@ -526,6 +655,7 @@ async function run(t) {
   source(t);
   inventory(t);
   await classicalX448(t);
+  await ocbOnNode(t);
   log.debug('Leaving run().');
 }
 
