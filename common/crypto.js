@@ -17523,26 +17523,27 @@ const TLS_NO_RENEGOTIATION = nodeCrypto.constants.SSL_OP_NO_RENEGOTIATION;
 // GNAP'S THREE TOKEN LIBRARIES, HELD HERE AND NOWHERE ELSE (#453, rcbj's
 // decision of 2026-10-05).
 //
-// The `macaroon`, `biscuit` and `zcap` GNAP token formats each sit on a
-// library that does its format's cryptography: `macaroon` (the HMAC-SHA256
-// caveat chain), `@biscuit-auth/biscuit-wasm` (Ed25519 block signatures,
-// inside WebAssembly) and `jsonld-signatures` with the Digital Bazaar ZCAP
-// and Ed25519 packages. Until #453 `gnap/token_*.ts` required them directly.
-// Now THIS FILE is the only module that requires any of them, and what
-// `gnap/` keeps is the format's grammar — the caveat grammar and the access
-// model of a macaroon, the Datalog of a biscuit, the capability document of
-// a zcap — handed in here as data or as a callback that builds data.
+// The `biscuit` and `zcap` GNAP token formats each sit on a library that
+// does its format's cryptography: `@biscuit-auth/biscuit-wasm` (Ed25519
+// block signatures, inside WebAssembly) and `jsonld-signatures` with the
+// Digital Bazaar ZCAP and Ed25519 packages. The `macaroon` format sat on the
+// npm `macaroon` package until ASVS 5.0.0 11.2.1 (2026-12-01), and its
+// HMAC-SHA256 chain is now computed in this file on node's OpenSSL (the
+// MACAROONS section below); the package is a test-only oracle. Until #453
+// `gnap/token_*.ts` required the libraries directly. Now THIS FILE is the
+// only module that requires any of them, and what `gnap/` keeps is the
+// format's grammar — the caveat grammar and the access model of a macaroon,
+// the Datalog of a biscuit, the capability document of a zcap — handed in
+// here as data or as a callback that builds data.
 //
-// **WHAT WRAPPING DOES NOT CHANGE: the macaroon and biscuit computations are
-// still the libraries' own.** The macaroon library has no hook for supplying
-// the HMAC, and the biscuit engine none for an external Ed25519 signer, so
-// both still compute inside the library. What moved is where KEYS are
-// handled (a root key is checked and a KeyObject turned into the library's
-// key object here, so `gnap/` never holds the library's key types), where
-// the algorithms and key sizes are decided (`MACAROON_MIN_ROOT_KEY_BYTES`,
-// Ed25519 for a biscuit), and who may call the library at all. Reimplementing
-// a format's cryptography here stays a later option (most worth it for the
-// macaroon's small HMAC chain).
+// **WHAT WRAPPING DOES NOT CHANGE: the biscuit computation is still the
+// library's own.** The biscuit engine has no hook for an external Ed25519
+// signer, so it still computes inside the library. What moved is where KEYS
+// are handled (a KeyObject is turned into the library's key object here, so
+// `gnap/` never holds the library's key types), where the algorithms and
+// key sizes are decided (Ed25519 for a biscuit), and who may call the
+// library at all. The macaroon was the reimplementation this paragraph
+// called "most worth it", and it was made.
 //
 // **THE ZCAP COMPATIBILITY SUITE IS THE EXCEPTION, AND THE SIGNATURE IS
 // MADE HERE.** `Ed25519Signature2020` takes a `signer` (`sign({ data })`)
@@ -17576,24 +17577,77 @@ const TLS_NO_RENEGOTIATION = nodeCrypto.constants.SSL_OP_NO_RENEGOTIATION;
 // ===========================================================================
 
 // ---------------------------------------------------------------------------
-// MACAROONS (`macaroon` 3, libmacaroons v2).
+// MACAROONS (libmacaroons V2), ON NODE'S OPENSSL (ASVS 5.0.0 11.2.1, rcbj's
+// decision of 2026-12-01).
+//
+// Until that day the chain was computed by the npm `macaroon` package, which
+// does its HMAC-SHA256 in sjcl (JavaScript arithmetic on the root key) and
+// its third-party caveats in tweetnacl's XSalsa20-Poly1305. 11.2.1 asks for
+// an industry-validated implementation, so the chain is computed HERE, with
+// `hmac()` (node's OpenSSL), and the package is a test-only oracle
+// (`tests/macaroon_openssl.js` holds both directions; `tests/package.json`).
+//
+// THE ALGORITHM IS libmacaroons' AND pymacaroons', UNCHANGED, which is what
+// keeps every macaroon minted before the change verifying after it and the
+// other way round:
+//
+//   key  = HMAC-SHA256(key "macaroons-key-generator", data rootKey)
+//   sig  = HMAC-SHA256(key, identifier)
+//   sig  = HMAC-SHA256(sig, caveatId)      for each first-party caveat
+//
+// The derivation's key is the constant and its data the root key — the
+// package's `makeKey()` is `keyedHash(keyGeneratorBits, rootKey)`, and
+// libmacaroons' `macaroon_secret_key()` the same. Swapping the two gives a
+// chain that agrees with itself and with nobody else, which the test's
+// mutant shows.
+//
+// NO THIRD-PARTY CAVEATS, SO NO DISCHARGE BINDING. A third-party caveat
+// (a `vid` field) needs a discharge macaroon this format carries none of,
+// XSalsa20-Poly1305 to seal its key, and libmacaroons' binding of each
+// discharge to the primary's signature (HMAC of the two signatures' own
+// HMACs). None of it is implemented: `macaroonVerify()` answers false for a
+// macaroon carrying one, and `gnap/token_macaroon.ts` refuses it at import
+// with its own code (STS-GNAP-0313) before the chain is walked.
+//
+// THE V2 BINARY LAYOUT IS READ HERE AND WRITTEN IN `gnap/token_macaroon.ts`.
+// The writer stayed where it was (`encodeBinaryV2()`, written because the
+// package's own exporter is broken for V2). The reader is here because
+// `macaroonImport()`, `macaroonVerify()` and `macaroonAttenuate()` take the
+// serialised bytes and this file may not require `gnap/` (a leaf). It reads
+// what the package's importer read, with its refusals: a version byte of 2,
+// an optional location, the identifier, EOS, each caveat (optional
+// location, identifier, optional vid, EOS), EOS, the signature, nothing
+// after. Locations must be UTF-8, as the package required. One place is
+// STRICTER on purpose: a length varint of more than five bytes, or above
+// 2^32 - 1, is refused, where the package's arithmetic wrapped it to
+// another number. No macaroon this service or any libmacaroons writer made
+// has one.
+//
+// VERIFICATION COMPARES IN CONSTANT TIME (`bytesEqualConstantTime()`, the
+// padded compare, so a truncated signature costs what a full one does) and
+// requires every first-party caveat to be UTF-8, as the package did when it
+// handed each to its checker; what a caveat MEANS is the caller's grammar,
+// read once the chain is known to be good.
 // ---------------------------------------------------------------------------
 
 /** The shortest macaroon root key accepted, in bytes. */
 const MACAROON_MIN_ROOT_KEY_BYTES = 32;
 
-/** @type {any} */
-let macaroonLibrary = null;
+// libmacaroons' key-derivation constant: the HMAC KEY that turns a root key
+// of any length into the chain's first key.
+const MACAROON_KEY_GENERATOR = Buffer.from('macaroons-key-generator', 'utf8');
 
-// The npm `macaroon` package, required at the first use.
-function macaroonLib() {
-  log.debug("Entering macaroonLib().");
-  if (!macaroonLibrary) {
-    macaroonLibrary = require('macaroon');
-  }
-  log.debug("Leaving macaroonLib().");
-  return macaroonLibrary;
-}
+// The V2 binary field types (libmacaroons' `macaroons.h`).
+const MACAROON_FIELD_EOS = 0;
+const MACAROON_FIELD_LOCATION = 1;
+const MACAROON_FIELD_IDENTIFIER = 2;
+const MACAROON_FIELD_VID = 4;
+const MACAROON_FIELD_SIGNATURE = 6;
+
+// The largest length a V2 field may declare, and the bytes its varint may
+// take (the package's `maxInt` and `maxVarintLen32`).
+const MACAROON_MAX_FIELD = 0xffffffff;
+const MACAROON_MAX_VARINT_BYTES = 5;
 
 /**
  * Answers whether a value is a usable macaroon root key: bytes, at least
@@ -17610,18 +17664,242 @@ function macaroonRootKeyUsable(rootKey) {
   return ok;
 }
 
-// A library macaroon as plain data — what the v2 serialiser in
-// `gnap/token_macaroon.ts` reads — so the library's object never leaves
-// this file. The getters already copy, so nothing here aliases its state.
-function macaroonView(mac) {
-  log.debug("Entering macaroonView().");
+// Bytes from a string (UTF-8) or a Uint8Array (copied), as the package's
+// `requireBytes()` took them; anything else is a programming error.
+function macaroonBytes(value, label) {
+  log.debug("Entering macaroonBytes().");
+  if (typeof value === 'string') {
+    log.debug("Leaving macaroonBytes(). From text.");
+    return Buffer.from(value, 'utf8');
+  }
+  if (value instanceof Uint8Array) {
+    log.debug("Leaving macaroonBytes(). From bytes.");
+    return Buffer.from(value);
+  }
+  log.debug("Leaving macaroonBytes(). Wrong type.");
+  // error-code: none — a programming error; every caller hands text or bytes
+  throw new TypeError(label + ' has the wrong type; want string or ' +
+                      'Uint8Array, got ' + typeof value + '.');
+}
+
+// Strict UTF-8, or a throw naming what was not (the package decoded with a
+// fatal TextDecoder too).
+function macaroonUtf8(bytes, label) {
+  log.debug("Entering macaroonUtf8().");
+  let text;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch (e) {
+    log.debug("Caught in macaroonUtf8(): " + ((e && e.message) || e));
+    log.debug("Leaving macaroonUtf8(). Not UTF-8.");
+    // error-code: none — the callers turn a throw into their own refusal
+    throw new Error(label + ' is not well-formed UTF-8');
+  }
+  log.debug("Leaving macaroonUtf8().");
+  return text;
+}
+
+// The chain's first signature: the derived key over the identifier.
+function macaroonChainStart(rootKey, identifier) {
+  log.debug("Entering macaroonChainStart().");
+  const key = hmac('sha256', MACAROON_KEY_GENERATOR, rootKey);
+  const sig = hmac('sha256', key, identifier);
+  key.fill(0);
+  log.debug("Leaving macaroonChainStart().");
+  return sig;
+}
+
+// One link: the caveat keyed by the signature before it.
+function macaroonChainStep(signature, caveatId) {
+  log.debug("Entering macaroonChainStep().");
+  const sig = hmac('sha256', signature, caveatId);
+  log.debug("Leaving macaroonChainStep().");
+  return sig;
+}
+
+/**
+ * The libmacaroons chain alone: the signature a root key gives an
+ * identifier followed by first-party caveats, with no key-size floor and
+ * no serialisation. `macaroonMint()` and `macaroonVerify()` compute through
+ * it; it is exported so `tests/macaroon_openssl.js` can hold it to the
+ * published vectors, whose root keys are shorter than this service accepts.
+ *
+ * @param rootKey - the root key
+ * @param identifier - the identifier, text or bytes
+ * @param caveats - the first-party caveat identifiers, text or bytes
+ * @returns the 32-byte signature
+ */
+function macaroonChainSignature(rootKey, identifier, caveats) {
+  log.debug("Entering macaroonChainSignature(). " + (caveats || []).length +
+            " caveat(s).");
+  let sig = macaroonChainStart(macaroonBytes(rootKey, 'Root key'),
+                               macaroonBytes(identifier,
+                                             'Macaroon identifier'));
+  (caveats || []).forEach(function (c) {
+    sig = macaroonChainStep(sig, macaroonBytes(c, 'Condition'));
+  });
+  log.debug("Leaving macaroonChainSignature().");
+  return sig;
+}
+
+// A plain-data macaroon: the shape `gnap/token_macaroon.ts` reads and
+// `encodeBinaryV2()` writes. Byte members are plain Uint8Arrays, as the
+// package's getters answered; a first-party caveat is `{ identifier }` and
+// a third-party one carries `location` and `vid` as well.
+function macaroonViewOf(location, identifier, caveats, signature) {
+  log.debug("Entering macaroonViewOf().");
   const view = {
-    location: mac.location,
-    identifier: mac.identifier,
-    caveats: mac.caveats,
-    signature: mac.signature
+    location: location,
+    identifier: new Uint8Array(identifier),
+    caveats: caveats.map(function (c) {
+      return c.vid !== undefined && c.vid !== null ? {
+        identifier: new Uint8Array(c.identifier),
+        location: c.location,
+        vid: new Uint8Array(c.vid)
+      } : {
+        identifier: new Uint8Array(c.identifier)
+      };
+    }),
+    signature: new Uint8Array(signature)
   };
-  log.debug("Leaving macaroonView().");
+  log.debug("Leaving macaroonViewOf().");
+  return view;
+}
+
+/**
+ * What computes the macaroon chain, for the console's description of the
+ * format: node's OpenSSL, at the version this process runs.
+ *
+ * @returns `{ name, version, license }`
+ */
+function macaroonImplementation() {
+  log.debug("Entering macaroonImplementation().");
+  const out = {
+    name: 'OpenSSL (node:crypto HMAC-SHA256)',
+    version: String(process.versions.openssl || ''),
+    license: 'Apache-2.0'
+  };
+  log.debug("Leaving macaroonImplementation(). " + out.version);
+  return out;
+}
+
+/**
+ * Reads a libmacaroons V2 binary macaroon into plain data, verifying
+ * nothing.
+ *
+ * @param bytes - the serialised macaroon
+ * @returns `{ location, identifier, caveats, signature }`
+ * @throws Error naming what is wrong when the bytes are not one
+ */
+function macaroonDecodeV2(bytes) {
+  log.debug("Entering macaroonDecodeV2().");
+  const buf = macaroonBytes(bytes, 'Macaroon data');
+  let at = 0;
+  if (buf.length === 0) {
+    log.debug("Leaving macaroonDecodeV2(). Empty.");
+    // error-code: none — the callers turn a throw into their own refusal
+    throw new Error('Empty macaroon data');
+  }
+  if (buf[0] !== 2) {
+    const c = buf[0];
+    log.debug("Leaving macaroonDecodeV2(). Version " + c + ".");
+    // A hex digit is the V1 format, which is text; the package said so.
+    // error-code: none — the callers turn a throw into their own refusal
+    throw new Error((c >= 48 && c <= 58) || (c >= 97 && c <= 102) ?
+                    'Version 1 binary format not supported' :
+                    'Cannot determine data format of binary-encoded ' +
+                    'macaroon');
+  }
+  at = 1;
+  function peek() {
+    log.debug("Entering peek().");
+    if (at >= buf.length) {
+      log.debug("Leaving peek(). Past the end.");
+      // error-code: none — the callers turn a throw into their own refusal
+      throw new RangeError('Read past end of buffer');
+    }
+    log.debug("Leaving peek().");
+    return buf[at];
+  }
+
+  function uvarint() {
+    log.debug("Entering uvarint().");
+    let value = 0;
+    for (let n = 0; n < MACAROON_MAX_VARINT_BYTES; n++) {
+      const b = peek();
+      at += 1;
+      value += (b & 0x7f) * Math.pow(2, 7 * n);
+      if (b < 0x80) {
+        if (value > MACAROON_MAX_FIELD) {
+          break;
+        }
+        log.debug("Leaving uvarint().");
+        return value;
+      }
+    }
+    log.debug("Leaving uvarint(). Overflow.");
+    // error-code: none — the callers turn a throw into their own refusal
+    throw new RangeError('Overflow error decoding varint');
+  }
+
+  function field(type) {
+    log.debug("Entering field(). type=" + type);
+    const got = peek();
+    at += 1;
+    if (got !== type) {
+      log.debug("Leaving field(). Got type " + got + ".");
+      // error-code: none — the callers turn a throw into their own refusal
+      throw new Error('Unexpected field type, got ' + got + ' want ' + type);
+    }
+    if (type === MACAROON_FIELD_EOS) {
+      log.debug("Leaving field(). EOS.");
+      return Buffer.alloc(0);
+    }
+    const length = uvarint();
+    if (buf.length - at < length) {
+      log.debug("Leaving field(). Short.");
+      // error-code: none — the callers turn a throw into their own refusal
+      throw new RangeError('Read past end of buffer');
+    }
+    const data = buf.subarray(at, at + length);
+    at += length;
+    log.debug("Leaving field().");
+    return data;
+  }
+
+  function optional(type) {
+    log.debug("Entering optional(). type=" + type);
+    const data = peek() === type ? field(type) : null;
+    log.debug("Leaving optional().");
+    return data;
+  }
+  const locationBytes = optional(MACAROON_FIELD_LOCATION);
+  const location = locationBytes === null ? null :
+    macaroonUtf8(locationBytes, 'The macaroon location');
+  const identifier = field(MACAROON_FIELD_IDENTIFIER);
+  field(MACAROON_FIELD_EOS);
+  const caveats = [];
+  while (optional(MACAROON_FIELD_EOS) === null) {
+    const cavLocation = optional(MACAROON_FIELD_LOCATION);
+    const cavIdentifier = field(MACAROON_FIELD_IDENTIFIER);
+    const vid = optional(MACAROON_FIELD_VID);
+    field(MACAROON_FIELD_EOS);
+    caveats.push({
+      identifier: cavIdentifier,
+      location: cavLocation === null ? '' :
+        macaroonUtf8(cavLocation, 'A caveat location'),
+      vid: vid
+    });
+  }
+  const signature = field(MACAROON_FIELD_SIGNATURE);
+  if (at !== buf.length) {
+    log.debug("Leaving macaroonDecodeV2(). Trailing data.");
+    // error-code: none — the callers turn a throw into their own refusal
+    throw new Error('unexpected extra data at end of macaroon');
+  }
+  const view = macaroonViewOf(location, identifier, caveats, signature);
+  log.debug("Leaving macaroonDecodeV2(). " + caveats.length +
+            " caveat(s).");
   return view;
 }
 
@@ -17634,7 +17912,7 @@ function macaroonView(mac) {
  * @param location - its location hint
  * @param caveats - the first-party caveats, in order
  * @returns `{ location, identifier, caveats, signature }`
- * @throws Error for an unusable root key, or what the library throws
+ * @throws Error for an unusable root key, or a value of the wrong type
  */
 function macaroonMint(rootKey, identifier, location, caveats) {
   log.debug("Entering macaroonMint(). " + (caveats || []).length +
@@ -17646,16 +17924,21 @@ function macaroonMint(rootKey, identifier, location, caveats) {
     throw new Error('a macaroon root key must be at least ' +
                     MACAROON_MIN_ROOT_KEY_BYTES + ' bytes');
   }
-  const mac = macaroonLib().newMacaroon({
-    identifier: identifier,
-    location: location,
-    rootKey: rootKey,
-    version: 2
+  if (location !== undefined && location !== null &&
+      typeof location !== 'string') {
+    log.debug("Leaving macaroonMint(). Location not text.");
+    // error-code: none — a programming error; the caller passes text
+    throw new TypeError('Macaroon location has the wrong type; want ' +
+                        'string, got ' + typeof location + '.');
+  }
+  const id = macaroonBytes(identifier, 'Macaroon identifier');
+  const links = (caveats || []).map(function (c) {
+    return { identifier: macaroonBytes(c, 'Condition') };
   });
-  (caveats || []).forEach(function (c) {
-    mac.addFirstPartyCaveat(c);
-  });
-  const view = macaroonView(mac);
+  const sig = macaroonChainSignature(rootKey, id, links.map(function (c) {
+    return c.identifier;
+  }));
+  const view = macaroonViewOf(location || '', id, links, sig);
   log.debug("Leaving macaroonMint().");
   return view;
 }
@@ -17665,12 +17948,11 @@ function macaroonMint(rootKey, identifier, location, caveats) {
  *
  * @param bytes - the serialised macaroon
  * @returns `{ location, identifier, caveats, signature }`
- * @throws Error when the bytes are not a v2 macaroon (the library's text)
+ * @throws Error when the bytes are not a v2 macaroon
  */
 function macaroonImport(bytes) {
   log.debug("Entering macaroonImport().");
-  const view = macaroonView(
-      macaroonLib().importMacaroon(new Uint8Array(bytes)));
+  const view = macaroonDecodeV2(bytes);
   log.debug("Leaving macaroonImport().");
   return view;
 }
@@ -17678,7 +17960,8 @@ function macaroonImport(bytes) {
 /**
  * Verifies a macaroon's HMAC chain under its root key. Every first-party
  * caveat is accepted while the chain is walked: what a caveat MEANS is the
- * caller's grammar, read once the chain is known to be good.
+ * caller's grammar, read once the chain is known to be good. A macaroon
+ * carrying a third-party caveat does not verify.
  *
  * @param bytes - the serialised macaroon
  * @param rootKey - the root key
@@ -17690,18 +17973,35 @@ function macaroonVerify(bytes, rootKey) {
     log.debug("Leaving macaroonVerify(). Root key unusable.");
     return false;
   }
+  let view;
   try {
-    macaroonLib().importMacaroon(new Uint8Array(bytes))
-      .verify(rootKey, function () {
-        return null;
-      }, []);
+    view = macaroonDecodeV2(bytes);
   } catch (e) {
     log.debug("Caught in macaroonVerify(): " + ((e && e.message) || e));
-    log.debug("Leaving macaroonVerify(). The chain does not verify.");
+    log.debug("Leaving macaroonVerify(). Not a V2 macaroon.");
     return false;
   }
-  log.debug("Leaving macaroonVerify(). Verified.");
-  return true;
+  for (const caveat of view.caveats) {
+    if ('vid' in caveat) {
+      log.debug("Leaving macaroonVerify(). A third-party caveat.");
+      return false;
+    }
+    try {
+      macaroonUtf8(caveat.identifier, 'A caveat');
+    } catch (e) {
+      log.debug("Caught in macaroonVerify(): " + ((e && e.message) || e));
+      log.debug("Leaving macaroonVerify(). A caveat is not text.");
+      return false;
+    }
+  }
+  const sig = macaroonChainSignature(rootKey, view.identifier,
+                                     view.caveats.map(function (c) {
+                                       return c.identifier;
+                                     }));
+  const ok = bytesEqualConstantTime(sig, view.signature);
+  log.debug("Leaving macaroonVerify(). " +
+            (ok ? "Verified." : "The chain does not verify."));
+  return ok;
 }
 
 /**
@@ -17711,19 +18011,24 @@ function macaroonVerify(bytes, rootKey) {
  * @param bytes - the serialised macaroon
  * @param caveats - the caveats to append, in order
  * @returns `{ location, identifier, caveats, signature }` of the result
- * @throws Error when the bytes are not a v2 macaroon, or what the library
- *   throws
+ * @throws Error when the bytes are not a v2 macaroon, or a caveat is of the
+ *   wrong type
  */
 function macaroonAttenuate(bytes, caveats) {
   log.debug("Entering macaroonAttenuate(). " + (caveats || []).length +
             " caveat(s).");
-  const mac = macaroonLib().importMacaroon(new Uint8Array(bytes)).clone();
-  (caveats || []).forEach(function (c) {
-    mac.addFirstPartyCaveat(c);
+  const view = macaroonDecodeV2(bytes);
+  let sig = Buffer.from(view.signature);
+  const added = (caveats || []).map(function (c) {
+    return { identifier: macaroonBytes(c, 'Condition') };
   });
-  const view = macaroonView(mac);
+  added.forEach(function (c) {
+    sig = macaroonChainStep(sig, c.identifier);
+  });
+  const out = macaroonViewOf(view.location, view.identifier,
+                             view.caveats.concat(added), sig);
   log.debug("Leaving macaroonAttenuate().");
-  return view;
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -23797,6 +24102,8 @@ module.exports = {
   // GNAP's three token libraries, held here and nowhere else (#453).
   MACAROON_MIN_ROOT_KEY_BYTES: MACAROON_MIN_ROOT_KEY_BYTES,
   macaroonRootKeyUsable: macaroonRootKeyUsable,
+  macaroonChainSignature: macaroonChainSignature,
+  macaroonImplementation: macaroonImplementation,
   macaroonMint: macaroonMint,
   macaroonImport: macaroonImport,
   macaroonVerify: macaroonVerify,

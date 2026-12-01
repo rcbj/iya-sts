@@ -139,7 +139,7 @@ const ENTRIES = {
                  'HMAC-SHA-256', 'HKDF'],
     purpose: 'Identifiers and indexes: fingerprints, keyed digests of ' +
       'handles and names, a credential several processes derive alike, ' +
-      'OpenID Connect session state'
+      'OpenID Connect session state, the GNAP macaroon HMAC chain'
   },
   'password-hashing': {
     family: 'password hashing, digest',
@@ -220,8 +220,8 @@ const ENTRIES = {
   'token-formats': {
     family: 'signature, MAC',
     algorithms: ['Ed25519 (zcap, Biscuit)', 'ECDSA P-256 (Biscuit)',
-                 'HMAC-SHA-256 (macaroon)', 'XSalsa20-Poly1305 (macaroon ' +
-                 'third-party caveats)'],
+                 'HMAC-SHA-256 (macaroon, on node\'s OpenSSL through ' +
+                 'crypto.js hmac(); no third-party caveats)'],
     purpose: 'GNAP access token formats: macaroons, zcaps and Biscuits'
   },
   'data-integrity': {
@@ -1217,14 +1217,6 @@ const LIBRARIES = {
       'common/revocation_status.js',
       'ldap/ldap_server.js',
       'scim/scim_client.ts'
-    ]
-  },
-  'macaroon': {
-    kind: 'algorithm',
-    entry: 'token-formats',
-    why: 'macaroons: HMAC-SHA-256 chains and third-party caveats',
-    files: [
-      'common/crypto.js'
     ]
   },
   'module': { kind: 'none', why: 'no cryptography of its own' },

@@ -22946,8 +22946,8 @@ const CODES = [
       '(WWW-Authenticate: GNAP)' },
   { code: 'STS-GNAP-0310',
     summary: 'A GNAP macaroon could not be minted or checked: the model ' +
-      'does not round-trip as caveats, the root key is too short, or the ' +
-      'macaroon library refused.',
+      'does not round-trip as caveats, the root key is too short, or ' +
+      'common/crypto.js could not compute the chain.',
     spec: '' },
   { code: 'STS-GNAP-0311',
     summary: 'A presented macaroon is not unpadded base64url, or not a ' +
@@ -22982,7 +22982,7 @@ const CODES = [
       'resource server (WWW-Authenticate: GNAP)' },
   { code: 'STS-GNAP-0317',
     summary: 'A macaroon attenuation was refused: empty, outside the ' +
-      'exp/nbf/aud/access grammar, or refused by the library.',
+      'exp/nbf/aud/access grammar, or the bytes are not a macaroon.',
     spec: '' },
   { code: 'STS-GNAP-0320',
     summary: 'A biscuit could not be minted or verified with the keys ' +
