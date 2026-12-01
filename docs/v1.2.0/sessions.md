@@ -226,9 +226,16 @@ directory entry the credential was issued for,
 and only while this service has not disowned it — see
 [what is not checked](what-is-not-checked.md).
 
-A **re-authentication makes a new session** rather than refreshing this one:
-`prompt=login`, SAML 2.0's `ForceAuthn` or a stale session against a freshness
-demand, and a WS-Federation `wfresh` too old all end at the screen.
+A **re-authentication by the same person keeps the session**: `prompt=login`,
+`max_age`, `acr_values`, SAML 2.0's `ForceAuthn` and a WS-Federation `wfresh`
+too old all end at the screen, and what the person proves there is added to the
+session they already hold. The session's `sid` does not change, so the relying
+parties it answered, the sessions derived from it and its refresh tokens carry
+on. The cookie's handle is replaced, because a re-authentication is a change of
+privilege. The session's `amr`, `acr` and `auth_time` become the new
+authentication's, and its lifetime is not extended. A different person signing
+in replaces the session, or, with `authn.multipleAccounts` on, adds one beside
+it.
 
 ### How one ends
 
@@ -247,6 +254,17 @@ words for one act from drifting apart. That function is also where the RFC 9700
 §2.2.2 refresh-token revocation lives and where the `session.end` audit row is
 written, so a sign-out that revoked nothing and logged nothing is not reachable.
 [Signing out](signing-out.md) has the rest.
+
+> **ASVS 5.0.0 7.5.2: signing yourself out everywhere asks for no
+> re-authentication, by design.** The portal's *Sign out of everything* opens
+> `/logout`, whose **Global logout** ends every session, token, code and
+> connection the person holds. It is bound to the person's own session cookie
+> and the page's CSRF token, and asks for no recent sign-in. Signing out only
+> takes access away, so asking for a password first would put something
+> between a person and leaving, and would stop somebody who has lost their
+> second factor from signing a stranger out. Ending one of your **other**
+> sessions selectively is different: on `/logout` that needs a sign-in within
+> `account.recentAuthMinutes`, and is refused otherwise (`STS-LOGOUT-0015`).
 
 **In development mode, ending a session does not recall what it produced.**
 Access tokens, ID Tokens, SAML assertions and Kerberos tickets issued on it stay
@@ -288,12 +306,18 @@ everything else it held.
 because the two console roles are groups in the default realm's directory. See
 [trust realms](trust-realms.md).
 
-### Nothing about it survives a restart
+### What survives a restart
 
-Sessions are held in memory in every persistence mode, deliberately, and so is
-everything this service mints. The signing key is regenerated on every start, so
-a token that outlived it would verify against nothing. See
-[persistence](persistence.md) for the three things that *are* written down.
+**In development mode**, the default, sessions are held in memory and are gone
+on a restart, with everything else this service mints. The signing key is
+regenerated on every start, so a token that outlived it would verify against
+nothing.
+
+**In product mode on a `postgres` or `mariadb` store**, sessions are written to
+the store, sealed, with everything else this service mints, and they survive a
+restart. Product mode keeps its signing keys in the store too, so the tokens
+issued on a session still verify after it. The `ldif` and `memory` stores keep
+no sessions in either mode. See [persistence](persistence.md).
 
 ---
 
