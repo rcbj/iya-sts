@@ -491,6 +491,18 @@
     "en": "636b38aec05ad6d5",
     "text": "Ein Client, der keine Grant-Typen erklärt, darf allein authorization_code und refresh_token verwenden, sofern oauth2.allowUndeclaredGrants nicht on ist (STS-OAUTH-0598)."
   },
+  "mode.requirements.derived-response-modes.what": {
+    "en": "28762a0ce63cc55a",
+    "text": "Ein Client, der keine Antwortmodi listet, verwendet nur die, die seine Antworttypen benötigen"
+  },
+  "mode.requirements.derived-response-modes.development": {
+    "en": "714c8359e14d5dc1",
+    "text": "Ein Client, dessen oauthResponseMode nichts listet, darf jeden Antwortmodus verwenden, den der Server anbietet."
+  },
+  "mode.requirements.derived-response-modes.product": {
+    "en": "b09a04fbf9716182",
+    "text": "Ein Client, dessen oauthResponseMode nichts listet, wird am Autorisierungsendpunkt auf die Modi beschränkt, die seine Antworttypen ableiten (code, wo er keinen erklärt), so wie die Liste eines neuen Clients geschrieben wird, sofern oauth2.emptyResponseModesMeanAny nicht aktiviert ist (STS-OAUTH-1016). Nichts Gespeichertes ändert sich."
+  },
   "mode.requirements.no-default-admin-name.what": {
     "en": "be402fb23aecd2d4",
     "text": "Kein Konto trägt einen vorgegebenen Administratornamen"

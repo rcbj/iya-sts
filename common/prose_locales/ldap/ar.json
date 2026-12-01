@@ -560,8 +560,8 @@
     "text": "قيم response_type التي يجوز لهذا العميل طلبها — response_types في القسم 2 من RFC 7591، من تسجيل أو يكتبها المسؤول، وكل قيمة نوع استجابة واحد (\"code\"، \"code id_token\"). ترفض نقطة نهاية التفويض أي غيرها (unauthorized_client)، في كل وضع؛ والقائمة الفارغة لا تقيّد شيئًا. ما طلبه العميل فعلًا هو oauthResponseTypeObserved."
   },
   "applications.schema.attributes.oauthResponseMode.what": {
-    "en": "659ffdc668be5a6b",
-    "text": "قيم response_mode التي يجوز لهذا العميل طلبها — query وfragment وform_post وjwt وquery.jwt وfragment.jwt وform_post.jwt الخاصة بـ JARM. يُمنح العميل المسجَّل أو المُهيَّأ مسبقًا أو المُنشأ بأنواع استجابة الأوضاعَ التي تحتاجها: وضعها الافتراضي (query لـ code وnone، وfragment للبقية)، وform_post، ووضع JARM لكل منها مع jwt؛ ويجوز للمسؤول تغيير القائمة. ترفض نقطة نهاية التفويض أي وضع آخر (unauthorized_client)، ويُلزَم الطلب الذي لا يسمي وضعًا بالوضع الافتراضي لنوع استجابته، في كل وضع؛ والقائمة الفارغة، التي يحتفظ بها كل عميل خُزِّن قبل ذلك الاشتقاق، لا تقيّد شيئًا يتجاوز response_modes_supported الخاص بالخادم."
+    "en": "2fd53ea6eede875c",
+    "text": "قيم response_mode التي يجوز لهذا العميل طلبها — query وfragment وform_post وjwt وquery.jwt وfragment.jwt وform_post.jwt الخاصة بـ JARM. يُمنح العميل المسجَّل أو المُهيَّأ مسبقًا أو المُنشأ بأنواع استجابة الأوضاعَ التي تحتاجها: وضعها الافتراضي (query لـ code وnone، وfragment للبقية)، وform_post، ووضع JARM لكل منها مع jwt؛ ويجوز للمسؤول تغيير القائمة. ترفض نقطة نهاية التفويض أي وضع آخر (unauthorized_client)، ويُلزَم الطلب الذي لا يسمي وضعًا بالوضع الافتراضي لنوع استجابته، في كل وضع؛ والقائمة الفارغة، التي يحتفظ بها كل عميل خُزِّن قبل ذلك الاشتقاق، تقتصر في وضع الإنتاج على الأوضاع التي تشتقها أنواع استجابته (code إن لم يعلن أيًّا) ما لم يكن oauth2.emptyResponseModesMeanAny مفعّلًا، ولا تقيّد غير ذلك شيئًا يتجاوز response_modes_supported الخاص بالخادم."
   },
   "applications.schema.attributes.oauthAllowedTokenResponseTypes.what": {
     "en": "6cd0b6407f668091",

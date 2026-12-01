@@ -3456,8 +3456,16 @@
     "text": "Laisser un client sans liste utiliser tout type d’autorisation"
   },
   "oauth2.allowUndeclaredGrants|description": {
-    "en": "dad6e01199413088",
-    "text": "Mode produit uniquement. Désactivé, par défaut, un client qui ne déclare aucun type d’autorisation ne peut utiliser que authorization_code et refresh_token, et un client qui ne déclare aucun type de réponse (ni l’autorisation implicite) ne peut utiliser que response_type=code. Activé, il peut utiliser tout type d’autorisation et de réponse proposé par ce service. AVERTISSEMENT : l’exigence 10.4.4 d’ASVS 5.0.0 limite un client aux types dont il a besoin ; laissez ce réglage désactivé hors d’une pile de test."
+    "en": "715ff26db82a599d",
+    "text": "Mode produit uniquement. Désactivé, par défaut, un client qui ne déclare aucun type d’autorisation ne peut utiliser que authorization_code et refresh_token, et un client qui ne déclare aucun type de réponse (ni l’autorisation implicite) ne peut utiliser que response_type=code. Activé, il peut utiliser tout type d’autorisation proposé par ce service et demander tout type de réponse ; il ne reçoit pourtant de réponse que dans les modes de réponse dont ses types de réponse déclarés ont besoin (ceux de code s’il n’en déclare aucun), si bien qu’une réponse implicite ou hybride est refusée sauf si oauth2.emptyResponseModesMeanAny est aussi activé. AVERTISSEMENT : l’exigence 10.4.4 d’ASVS 5.0.0 limite un client aux types dont il a besoin ; laissez ce réglage désactivé hors d’une pile de test."
+  },
+  "oauth2.emptyResponseModesMeanAny|label": {
+    "en": "61c1231b927d258b",
+    "text": "Laisser un client sans liste de modes de réponse utiliser n’importe quel mode"
+  },
+  "oauth2.emptyResponseModesMeanAny|description": {
+    "en": "c2ea7fc47c4d3079",
+    "text": "Mode production uniquement. Désactivé, la valeur par défaut, un client dont oauthResponseMode ne liste rien est limité, au point de terminaison d’autorisation, aux modes de réponse dont ses types de réponse ont besoin (code s’il n’en déclare aucun), dérivés lorsqu’il le demande ; rien de ce qui est stocké ne change. Activé, il peut utiliser tout mode de réponse proposé par ce service, comme avant 1.2.0. AVERTISSEMENT : l’exigence 10.4.12 d’ASVS 5.0.0 limite un client aux modes de réponse dont il a besoin ; ne l’activez donc que pendant que la liste d’un client est rédigée."
   },
   "oauth2.signedMetadataAlgorithm|label": {
     "en": "71fb31f9a62ec657",

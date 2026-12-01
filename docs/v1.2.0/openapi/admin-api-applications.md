@@ -946,6 +946,10 @@ Scope: `admin:read`.
 | `page.config.observed.appRedirectUriObserved` | list |  |  |
 | `page.config.observed.appRedirectUriObserved[].declared` | boolean |  |  |
 | `page.config.observed.appRedirectUriObserved[].value` | string |  |  |
+| `page.config.observed.emptyResponseModes` | object |  |  |
+| `page.config.observed.emptyResponseModes.derived` | boolean |  |  |
+| `page.config.observed.emptyResponseModes.modes` | list |  |  |
+| `page.config.observed.emptyResponseModes.modes[]` | string |  |  |
 | `page.config.observed.oauthAllowedTokenResponseTypes` | object |  |  |
 | `page.config.observed.oauthAllowedTokenResponseTypes.enabled` | list |  |  |
 | `page.config.observed.oauthAllowedTokenResponseTypes.enabled[]` | string |  |  |

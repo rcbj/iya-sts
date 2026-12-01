@@ -12072,9 +12072,20 @@ class OAuth2Server {
     // its response type's default (Multiple Response Type Encoding Practices
     // section 2.1 and 5: query for `code` and `none`, fragment otherwise), so
     // a client listed for `form_post` alone cannot be answered in a query
-    // string by leaving the parameter out. No list is no restriction, which
-    // is every client until somebody writes one.
-    const allowedModes = applications.allowedResponseModesOf(q.client_id);
+    // string by leaving the parameter out.
+    //
+    // AN EMPTY LIST IS DERIVED AT REQUEST TIME IN PRODUCT (rcbj's decision on
+    // 10.4.12, 2026-11-30): a client that lists no mode — every client stored
+    // before the derivation existed — is held to what responseModesFor()
+    // would have written for it, from its declared response types (RFC
+    // 7591's `code` where it declares none; applications.js's
+    // derivedResponseModesOf()). Nothing stored changes. Development, and a
+    // realm with `oauth2.emptyResponseModesMeanAny` on, keep "empty means
+    // any" (mode.derivesEmptyResponseModes()). Same place, same refusal.
+    const storedModes = applications.allowedResponseModesOf(q.client_id);
+    const allowedModes = storedModes ||
+      (mode.derivesEmptyResponseModes()
+        ? applications.derivedResponseModesOf(q.client_id) : null);
     if (allowedModes) {
       const askedTypes = String(q.response_type || '').split(/\s+/)
         .filter(Boolean);
@@ -12088,7 +12099,10 @@ class OAuth2Server {
                   q.client_id + " may use.");
         return redirectable('STS-OAUTH-1016', 'unauthorized_client',
           'Client "' + q.client_id + '" may use response_mode ' +
-          JSON.stringify(allowedModes) + ' (oauthResponseMode), and this ' +
+          JSON.stringify(allowedModes) + (storedModes
+            ? ' (oauthResponseMode)'
+            : ' (derived from its response types; oauthResponseMode lists ' +
+              'none)') + ', and this ' +
           'request ' + (q.response_mode
             ? 'asks for "' + effectiveMode + '"'
             : 'names none, so it would be answered in "' + effectiveMode +

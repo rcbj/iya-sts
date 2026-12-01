@@ -483,6 +483,26 @@ function narrowsUndeclaredGrants() {
   return isProduct() && config.value('oauth2.allowUndeclaredGrants') !== true;
 }
 
+// Does an EMPTY `oauthResponseMode` list stand for the modes the client's
+// response types derive (ASVS 5.0.0 10.4.12; rcbj, 2026-11-30: "Derive at
+// request time")? Product says yes, unless the realm's
+// `oauth2.emptyResponseModesMeanAny` restores "empty means any" for a
+// deployment that needs it; development says no — a client is exercised in
+// every mode there. `oauth2.ts`'s vetAuthorizationRequest() asks it, and the
+// console's OAuth block says which answer applies.
+/**
+ * Tells whether a client listing no response modes is held to the ones its
+ * response types derive.
+ *
+ * @returns true in product mode unless an operator opted out
+ */
+function derivesEmptyResponseModes() {
+  log.debug("Entering derivesEmptyResponseModes().");
+  log.debug("Leaving derivesEmptyResponseModes().");
+  return isProduct() &&
+    config.value('oauth2.emptyResponseModesMeanAny') !== true;
+}
+
 // Does SCEP answer here (#1455, ASVS 5.0.0 11.3.1)? RFC 8894 needs ciphers
 // product otherwise refuses.
 /**
@@ -3539,6 +3559,18 @@ const REQUIREMENTS = [
              'authorization_code and refresh_token alone, unless ' +
              'oauth2.allowUndeclaredGrants is on (STS-OAUTH-0598).',
     where: 'oauth-oidc/oauth2.ts' },
+  // ASVS 5.0.0 10.4.12 (rcbj, 2026-11-30).
+  { id: 'derived-response-modes',
+    what: 'A client listing no response modes uses only the ones its ' +
+          'response types need',
+    development: 'A client whose oauthResponseMode lists nothing may use ' +
+                 'any response mode the server offers.',
+    product: 'A client whose oauthResponseMode lists nothing is held at the ' +
+             'authorization endpoint to the modes its response types ' +
+             'derive (code where it declares none), as a new client\'s list ' +
+             'is written, unless oauth2.emptyResponseModesMeanAny is on ' +
+             '(STS-OAUTH-1016). Nothing stored changes.',
+    where: 'oauth-oidc/oauth2.ts, common/applications.js' },
   // #1447 (ASVS 5.0.0 6.3.2).
   { id: 'no-default-admin-name',
     what: 'No account carries a default administrator name',
@@ -5390,6 +5422,7 @@ module.exports = {
   revokesAccessTokensAtSignOut: revokesAccessTokensAtSignOut,
   cleartextStartupProblem: cleartextStartupProblem,
   narrowsUndeclaredGrants: narrowsUndeclaredGrants,
+  derivesEmptyResponseModes: derivesEmptyResponseModes,
   answersScep: answersScep,
   certificateWaivers: certificateWaivers,
   prefixesCookies: prefixesCookies,

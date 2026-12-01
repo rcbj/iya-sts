@@ -491,6 +491,18 @@
     "en": "636b38aec05ad6d5",
     "text": "لا يجوز لعميل لا يعلن أنواع منح أن يستخدم إلا authorization_code وrefresh_token، ما لم يكن oauth2.allowUndeclaredGrants مفعّلًا (STS-OAUTH-0598)."
   },
+  "mode.requirements.derived-response-modes.what": {
+    "en": "28762a0ce63cc55a",
+    "text": "العميل الذي لا يسرد أوضاع استجابة لا يستخدم إلا ما تحتاجه أنواع استجابته"
+  },
+  "mode.requirements.derived-response-modes.development": {
+    "en": "714c8359e14d5dc1",
+    "text": "يجوز للعميل الذي لا يسرد oauthResponseMode لديه شيئًا استخدام أي وضع استجابة يقدّمه الخادم."
+  },
+  "mode.requirements.derived-response-modes.product": {
+    "en": "b09a04fbf9716182",
+    "text": "يقتصر العميل الذي لا يسرد oauthResponseMode لديه شيئًا عند نقطة نهاية التفويض على الأوضاع التي تشتقها أنواع استجابته (code إن لم يعلن أيًّا)، كما تُكتب قائمة العميل الجديد، ما لم يكن oauth2.emptyResponseModesMeanAny مفعّلًا (STS-OAUTH-1016). ولا يتغير شيء مخزّن."
+  },
   "mode.requirements.no-default-admin-name.what": {
     "en": "be402fb23aecd2d4",
     "text": "لا يحمل أي حساب اسم مسؤول افتراضيًا"
