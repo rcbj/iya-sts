@@ -29,7 +29,11 @@
 //      the authorization endpoint BEFORE consent (access_denied, prompt=none
 //      too), at the PAR endpoint and at the token endpoint
 //      (invalid_authorization_details); a refresh after the policy changes
-//      is decided against the new one; a disabled or missing policy is
+//      is decided against the new one; a grant whose details are too
+//      large for the token register (#2393) stays alive through an
+//      unrelated realm policy edit and a non-narrowing FGA write, each
+//      drained by the re-decision job, and its refresh is refused once the
+//      FGA policy narrows to cover it; a disabled or missing policy is
 //      server_error, never a permit; the token exchange's bound; a type
 //      write left uncovered on an enforcing application is refused; and the
 //      audit rows carry no detail value. Since P4: at PAR the request names
@@ -364,6 +368,9 @@ function childMain() {
     const xml = require(ROOT + '/xacml/xacml_xml');
     const fga = require(ROOT + '/xacml/fga_policies');
     const monitor = require(ROOT + '/xacml/xacml_monitor');
+    const config = require(ROOT + '/common/config');
+    const stats = require(ROOT + '/common/admin_stats');
+    const revocation = require(ROOT + '/oauth-oidc/authorization_revocation');
 
     const server = http.createServer(app);
     await new Promise(function (r) { server.listen(0, '127.0.0.1', r); });
@@ -671,8 +678,89 @@ function childMain() {
          r.status + ' ' + r.text.slice(0, 200));
     note(!!readToken, '3u. (the client credentials token carried details)');
 
+    // --- e2. a grant too large for the register (#2393) -------------------
+    // Its details are over the register's 2 KiB, so the record keeps their
+    // types and digest only. The realm re-decides on authorization changes.
+    const realmId = inRealm(function () {
+      config.setOverride('oauth2.revokeOnAuthorizationChange', 'on');
+      return realms.currentId();
+    });
+    const bigNote = 'x'.repeat(3000);
+    flow = await drive(await authorize({
+      authorization_details: JSON.stringify([doc(['read'],
+                                                 { note: bigNote })]) }));
+    r = await token({ grant_type: 'authorization_code',
+                      code: flow.query.get('code'), redirect_uri: REDIRECT });
+    const bigRefresh = r.json && r.json.refresh_token;
+    const bigAccess = r.json && r.json.access_token;
+    const bigRecord = inRealm(function () {
+      return stats.tokenRecordOf(String(payloadOf(bigAccess).jti || ''));
+    }) || {};
+    note(r.status === 200 && !!bigRefresh &&
+         bigRecord.detailsUnknown === true &&
+         !bigRecord.authorizationDetails &&
+         /^[A-Za-z0-9_-]{43}$/.test(String(bigRecord.detailsDigest || '')) &&
+         String(bigRecord.detailTypes) === 'document_access',
+         '3u-ii. a grant whose details are over 2 KiB: the register ' +
+         'keeps its types and digest, not the details', r.status + ' ' +
+         JSON.stringify({ unknown: bigRecord.detailsUnknown,
+                          digest: bigRecord.detailsDigest,
+                          types: bigRecord.detailTypes }));
+    const activeNow = async function (tokenText) {
+      const got = await request(port, 'POST', PREFIX + '/oauth2/introspect',
+        { form: { token: tokenText }, headers: { authorization: BASIC } });
+      return got.status === 200 && got.json && got.json.active === true;
+    };
+    const drainAll = async function () {
+      for (let i = 0; i < 5; i++) {
+        await revocation.drain(realmId);
+        if (!inRealm(function () {
+          return revocation.pendingIn(realmId);
+        })) {
+          break;
+        }
+      }
+    };
+    const unrelated = inRealm(function () {
+      return store.write('fgai-unrelated', xml.writePolicy(alfa.parse([
+        'namespace unrelated {',
+        '    attribute act { category = actionCat',
+        '        id = "urn:oasis:names:tc:xacml:1.0:action:action-id"',
+        '        type = string }',
+        '    policy other {',
+        '        id = "urn:test:fgai-unrelated"',
+        '        apply firstApplicable',
+        '        rule nothing {',
+        '            deny',
+        '            target clause act == "nothing"',
+        '        }',
+        '    }',
+        '}'].join('\n'))), { enabled: true });
+    });
+    const scanWaiting = inRealm(function () {
+      return revocation.pendingIn(realmId);
+    });
+    await drainAll();
+    note(unrelated.ok && scanWaiting >= 1 && (await activeNow(bigRefresh)) &&
+         (await activeNow(bigAccess)),
+         '3u-iii. AN UNRELATED REALM POLICY EDIT, walked by the job, leaves ' +
+         'the large grant alive (it was revoked blind before #2393)',
+         JSON.stringify({ ok: unrelated.ok, scanWaiting: scanWaiting }));
+    writePolicy(NO_DELETE.replace('rule noDelete {',
+      'rule noPurge {\n            deny\n            target clause ' +
+      'detailAction == "purge"\n        }\n        rule noDelete {'));
+    await drainAll();
+    note((await activeNow(bigRefresh)) && (await activeNow(bigAccess)),
+         '3u-iv. and so does an FGA write that does not narrow what it ' +
+         'carries, filed under its type');
+
     // --- f. a refresh after the policy changes -------------------------------
     writePolicy(NO_READ);
+    r = await token({ grant_type: 'refresh_token', refresh_token: bigRefresh });
+    note(r.status === 400 && r.json.error === 'invalid_authorization_details',
+         '3u-v. A NARROWING THAT COVERS IT REFUSES ITS REFRESH: the refresh ' +
+         'decides the whole details against the current policy',
+         r.status + ' ' + r.text.slice(0, 200));
     r = await token({ grant_type: 'refresh_token', refresh_token: refresh });
     note(r.status === 400 && r.json.error === 'invalid_authorization_details',
          '3v. a refresh is decided against the CURRENT policy: read is now ' +

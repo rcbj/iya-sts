@@ -244,9 +244,12 @@ policy that is missing (being re-added, or a directory copy that lags),
 disabled, not the role's own, or that does not apply revokes nothing.
 
 **A token whose RFC 9396 details were too large to keep** (more than 2 KiB)
-keeps the details' types. It is revoked when one of them belongs to an
-application that enforces fine-grained authorization, because its details
-cannot be decided again; the application asks again and is decided whole.
+keeps the details' types and their digest, and is not decided again by the
+job or by a fine-grained policy change: its next refresh decides it, because
+the refresh token carries the whole details and the refresh grant asks each
+of them of the current fine-grained policy. A policy edit that does not
+narrow such a grant therefore leaves it alone, and one that does narrow it
+refuses its refresh. Its access token lives out its lifetime.
 
 **A narrowed token stops working when the job reaches it or at its next
 refresh, whichever comes first.** No endpoint decides a presented token

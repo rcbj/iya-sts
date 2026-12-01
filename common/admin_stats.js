@@ -692,12 +692,31 @@ function governedKey(kind, value) {
 // The largest `authorization_details` a record keeps for the re-decision,
 // as JSON: 2 KiB, so the register's 20 000 records hold at most about 40 MB
 // of details (8 KiB was about 160 MB; the merger's review of #2387). A token
-// carrying more keeps only its TYPES (`detailTypes`) and is marked
-// `detailsUnknown`, and `token_redecision.ts` treats it CONSERVATIVELY: a
-// token whose details it cannot read again is revoked when a type it
-// carries belongs to an application that enforces fine-grained
-// authorization — the client asks again and is decided whole.
+// carrying more keeps only its TYPES (`detailTypes`), the DIGEST of the
+// details (`detailsDigest`) and the mark `detailsUnknown`.
+// `token_redecision.ts` does NOT decide such a token in a walk or on an FGA
+// write (#2393: blind, it revoked a legitimately large grant on every
+// policy edit, and a revoked refresh token cannot recover): its next
+// REFRESH decides it, where the refresh token carries the whole details and
+// `tokenSet()` asks the current FGA policy of each.
 const DETAILS_MAX_BYTES = 2048;
+
+// The SHA-256 of a token's `authorization_details` as it was signed,
+// base64url: which grant a record is, whether or not the details were kept,
+// so two records of different large grants are never one question
+// (`token_redecision.ts`'s memo). Per token issued: no Entering/Leaving.
+function detailsDigestOf(value) {
+  if (!Array.isArray(value) || !value.length) {
+    return '';
+  }
+  try {
+    return stsCrypto.digest('sha256', JSON.stringify(value), 'base64url');
+  } catch (e) {
+    // A value that will not serialise has no digest; the record says the
+    // details are unknown, and nothing reads a digest to grant anything.
+    return '';
+  }
+}
 
 // The `type` of each RFC 9396 detail a token carries, at most CARRIED_MAX,
 // each a string of at most 512 characters, kept whether or not the details
@@ -1061,6 +1080,7 @@ function recordJwt(payload, signed, context) {
     // re-decided on nothing.
     authorizationDetails: detailsKept(payload.authorization_details),
     detailTypes: detailTypesOf(payload),
+    detailsDigest: detailsDigestOf(payload.authorization_details),
     detailsUnknown: Array.isArray(payload.authorization_details) &&
       payload.authorization_details.length > 0 &&
       !detailsKept(payload.authorization_details),
