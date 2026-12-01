@@ -188,15 +188,65 @@ let running = null;
 // `beforeExit` fires exactly then, and never after `process.exit()`, so it is
 // reached only when the loop drained under an unfinished run.
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// EXIT ONLY ONCE STDOUT AND STDERR HAVE BEEN WRITTEN (#2381).
+//
+// Writes to a PIPE are asynchronous in node, and `process.exit()` does not
+// wait for them: what was still queued is lost. A file or a terminal is
+// written synchronously, which is why this never showed in a terminal or a
+// redirect to a file. Under `./docker-npm-test.sh` and in CI the runner's
+// stdout is a pipe, and `tests/xacml_alfa.js` logs two lines of over 100 KB
+// apiece (a whole template's ALFA, as the `expected` and `got` of one
+// equality): the pipe filled, the rest of the file's lines and the summary
+// were still queued when the runner exited, and the run ended with no
+// summary line and exit 0. CI's report then counted the 7 assertions that
+// had made it through, of 92, and called the file passed.
+//
+// So every exit waits for an empty write to each stream to be called back:
+// a Writable calls back its writes in order, so the empty one is called back
+// only after everything written before it. A bound keeps a stream that never
+// drains (a reader gone away) from holding the runner for ever.
+// ---------------------------------------------------------------------------
+const FLUSH_BOUND_MS = 30000;
+
+// Set once an exit is under way, so `stalled()` — `beforeExit` — does not
+// read the wait for the flush as a run that stopped.
+let exiting = false;
+
+function exitWhenFlushed(code) {
+  log.debug('Entering exitWhenFlushed(). code=' + code);
+  exiting = true;
+  let left = 2;
+  const done = function () {
+    left -= 1;
+    if (left === 0) {
+      process.exit(code);
+    }
+  };
+  const bound = setTimeout(function () {
+    process.exit(code);
+  }, FLUSH_BOUND_MS);
+  if (typeof bound.unref === 'function') {
+    bound.unref();
+  }
+  process.stdout.write('', done);
+  process.stderr.write('', done);
+  log.debug('Leaving exitWhenFlushed().');
+}
+
 function stalled() {
   log.debug('Entering stalled().');
+  if (exiting) {
+    log.debug('Leaving stalled(). Exiting already.');
+    return;
+  }
   log.error('THE RUN STOPPED WITHOUT FINISHING: the event loop drained while ' +
             (running ? running + ' was still running'
               : 'the runner was between files') +
             '. Something it awaited can never settle (an unref\'d timer, ' +
             'a closed handle). Nothing after it was checked.');
   log.debug('Leaving stalled().');
-  process.exit(1);
+  exitWhenFlushed(1);
 }
 
 async function runOne(file) {
@@ -238,7 +288,8 @@ async function main() {
   if (opts.help) {
     process.stdout.write(USAGE + '\n');
     log.debug('Leaving main(). Usage.');
-    process.exit(0);
+    exitWhenFlushed(0);
+    return;
   }
   if (opts.unknown.length) {
     // Named rather than ignored: a flag this runner does not know is most
@@ -247,7 +298,8 @@ async function main() {
     process.stdout.write('Unknown option(s): ' + opts.unknown.join(' ') +
                          '\n' + USAGE + '\n');
     log.debug('Leaving main(). Unknown option.');
-    process.exit(2);
+    exitWhenFlushed(2);
+    return;
   }
   const files = testFiles(opts.only);
   if (!files.length) {
@@ -262,14 +314,16 @@ async function main() {
       log.warn('No tests found in ' + __dirname + '. Nothing was checked.');
     }
     log.debug('Leaving main(). Empty.');
-    process.exit(1);
+    exitWhenFlushed(1);
+    return;
   }
   if (opts.list) {
     files.forEach(function (f) {
       process.stdout.write(f + '\n');
     });
     log.debug('Leaving main(). Listed.');
-    process.exit(0);
+    exitWhenFlushed(0);
+    return;
   }
   let passed = 0;
   const failures = [];
@@ -290,10 +344,12 @@ async function main() {
       log.error('FAILED: ' + f);
     });
     log.debug('Leaving main(). Failures.');
-    process.exit(1);
+    exitWhenFlushed(1);
+    return;
   }
   log.debug('Leaving main(). All passed.');
-  process.exit(0);
+  exitWhenFlushed(0);
+  return;
   log.debug("Leaving main().");
 }
 
