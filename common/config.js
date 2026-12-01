@@ -10792,10 +10792,13 @@ const SETTINGS = [
     env: 'STS_OAUTH2_REQUEST_URI_TIMEOUT_MS', type: 'int', dflt: 5000,
     min: 250, max: 60000, runtime: true,
     description: 'How long the authorization endpoint waits for a ' +
-                 'registered request_uri (RFC 9101 section 5.2) to answer ' +
-                 'before refusing the request with invalid_request_uri. A ' +
-                 'browser is waiting on it, which is why it is short; section ' +
-                 '10.4 asks for a timeout by name.' },
+                 'registered request_uri (RFC 9101 section 5.2) before ' +
+                 'refusing the request with invalid_request_uri. It bounds ' +
+                 'the whole fetch, from the wait for a connection through ' +
+                 'the handshake to the last byte of the answer, as well as ' +
+                 'any pause while the answer arrives. A browser is waiting ' +
+                 'on it, which is why it is short; section 10.4 asks for a ' +
+                 'timeout by name.' },
 
   { key: 'oauth2.requestUriMaxBytes', group: 'OAuth 2.0 / OIDC',
     label: 'request_uri largest response (bytes)',

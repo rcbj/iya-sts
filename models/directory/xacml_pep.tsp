@@ -89,6 +89,11 @@ model XacmlPep {
   xacmlPepPolicyCount?: DirectoryInteger;
   @attr(#{
     kind: "single",
+    what: "The policy repository revision the PEP last reported holding (#2352), from the revision of the set it installed. Optional: a PEP that never reports one is current by its sync token alone; one that does is current only while it also equals the repository's revision."
+  })
+  xacmlPepPolicyRevision?: DirectoryInteger;
+  @attr(#{
+    kind: "single",
     what: "Decisions the remote PEP reports having MADE, cumulatively. Its own count, in its own process — this service did not see them, and that is the point of a remote PEP."
   })
   xacmlPepDecisions?: DirectoryInteger;

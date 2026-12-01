@@ -5308,8 +5308,8 @@
     "text": "Timeout ng pag-fetch ng request_uri (ms)"
   },
   "oauth2.requestUriTimeoutMs|description": {
-    "en": "531a29aadff6926f",
-    "text": "Gaano katagal naghihintay ang authorization endpoint na sumagot ang isang naka-register na request_uri (RFC 9101 section 5.2) bago tanggihan ang request ng invalid_request_uri. May browser na naghihintay rito, kaya maikli ito; humihingi ang section 10.4 ng timeout sa pangalan."
+    "en": "3bde46bf931f3aca",
+    "text": "Gaano katagal maghihintay ang authorization endpoint sa isang nakarehistrong request_uri (RFC 9101 seksyon 5.2) bago tanggihan ang request gamit ang invalid_request_uri. Nililimitahan nito ang buong pagkuha, mula sa paghihintay ng koneksyon at sa handshake hanggang sa huling byte ng sagot, pati ang anumang paghinto habang dumarating ang sagot. May browser na naghihintay dito, kaya ito maikli; tahasang humihingi ng timeout ang seksyon 10.4."
   },
   "oauth2.requestUriMaxBytes|label": {
     "en": "2f2a526c7179c33b",

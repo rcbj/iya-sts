@@ -1700,6 +1700,7 @@ Three rules that are not optional here:
 | `subjects_resolved_together.js` | **The subjects of every held token and artifact, resolved together in a windowed process** (2026-10-14): in a child holding the directory as a windowed request worker over a counting stand-in bridge, with 2,001 distinct subjects in the register (people, an alias, and subjects naming nobody), `userKeys()`, `userRows()` and `holdingsOf()` each ask `withUuids` once per 500 subjects and never `byUuid` or `byKeys` — on every call — with the answers one `identityOf()` per subject gives; `entriesByUuids()` ranks a primary value before an alias. It was 2,001 `byUuid` and 300 `byKeys` per call, which made `GET /admin-api/audit` take a second and `sts_admin_closed_sets` outlive its watchdog in the postgres modes. |
 | `devices_android_recheck.js` | **The Android attestation recheck reads its holders** (#615): over 3,000 people with 6 Android holders in the in-memory directory, the old walk asks `persons()` once and reads 3,006 keys; the holder path asks `persons()` never, reads no person one at a time and gets one holder query of 6 rows; the backfill reads only the key holders and writes exactly the 6 markers; the recheck untrusts exactly what the walk and the same lookup say and the marker goes with them; a scheduled run after a complete one reads nothing and says why, and a registration (through `addKey()` too), a run asked for and a new list each read again; `DirectoryWindow.holdersAsync()` asks `withAttribute` through `queryAsync()` and never `byKeys`. NAMED to sort after `attestation_revocation.js` and `device_enrolment.js`: the list it activates stays active for every later file. |
 | `image_mirror_coverage.js` | **EVERY IMAGE THE TEST STACK PULLS OR BUILDS FROM IS ON THE ghcr.io MIRROR** (2026-09-27). Checks: every `image:` in the test compose file and the cluster overlay is the mirror, with a path `.github/image-mirror.txt` lists, or is one of this repository's own images under `IMAGE_REGISTRY`; every `x-mirror-contexts` entry points at a listed path; every `build:` carries the contexts; every external `FROM` in a Dockerfile compose builds has a context, apart from the corpora image, which is already on ghcr.io; the corpora Dockerfile's `FROM`s are listed; `build-container.yml` redirects every `FROM` of the service Dockerfile; and `.github/scripts/stack-images.sh` saves exactly the images `run-tests.sh` names (it was `push-stack-images.sh` pushing them until 2026-11-14). Five mutants, all caught: a build without the contexts, a `FROM` moved to an unlisted tag, an `image:` straight from Docker Hub, `build-container.yml` missing a context, and a built image not pushed |
+| `maven_deps_image.js` | **THE MAVEN DRIVERS' DEPS IMAGE AND EVERY FILE THAT HAS TO AGREE ABOUT IT** (#2264, 2026-11-30; *The Maven drivers' dependencies*, under the image mirror below). The tag `tests/tools/maven-deps.sh hash` prints is the sha256 of its `inputs`, recomputed here from the files (the layout number, the Maven image of tests/Dockerfile's three Java stages, `maven-resolve.sh`'s dependency-plugin version, each driver's pom.xml and jars.sha256); the three stages name one Maven image and the deps image is built FROM it; every pom pins the plugin at that version; each build.sh resolves through `maven-resolve.sh` and calls `mvn` nowhere; each stage copies the helper and mounts the selected stage at `/maven-deps` read-write; `STS_MAVEN_DEPS` defaults to an EMPTY stage; the compose context is named what the script selects at the tag it computes, and the tests build passes the arg; `run-tests.sh`, `run-coverage.sh` and `docker-npm-test.sh` ask the script; the workflow publishes on a push touching any input and by hand, never on a pull request; and in a copy of the tree a changed pom moves the tag and two Maven images make the script refuse. Every one of those fails OPEN — a build that quietly goes back to Central — which is why it is a test |
 | `copyright_notices.js` | **EVERY SOURCE FILE THIS REPOSITORY OWNS CARRIES ITS SPDX LINES** (2026-09-27). Walks the tree (the tests image has no `.git`) and fails on: a source file of a comment-carrying type this repository owns without the SPDX copyright line naming Iya CyberSecurity Solutions, LLC and the SPDX licence line naming BUSL-1.1 in its first eight lines; a header on a file that may not be edited here (the non-`local` `tests/protocol/` jobs from `MANIFEST.js`, `spiffe/protos/`, `xacml/conformance/`, `admin-ui/natural_earth/`); a licence `REUSE.toml` names with no text in `LICENSES/`; and a third-party path in `REUSE.toml` that matches no file. A compiled `x.js` beside an `x.ts` is skipped. `reuse lint` is the whole-repository check, run by hand. Since #1280 `common/crypto_impl/` and the eight Kerberos codec modules are owned and must carry the header. Three mutants (a header removed, one added to a protocol copy, a path and a licence renamed in `REUSE.toml`), all caught |
 | `random_values.js` | **Random values from node's generator, drawn uniformly** (#65): `common/crypto.js` section 13's `randomString()` over GNAP's 31-character alphabet against a chi-square bound, **with the old `byte % 31` computed beside it as the control** — a distribution test that cannot fail the code it replaced asserts nothing; the refusals (under 128 bits, a repeated character); `genId()`'s shape; the service's source read, comments and strings blanked, for `Math.random(`, forge's generator, `pseudoRandomBytes`, forge's envelope and key encryption, a random byte taken modulo anything or scaled by 256, an integer read from a buffer taken modulo anything, a require of a second random-value package, and an RSA encrypt or decrypt handed a forge scheme name; **the tests' own files (the parent's copies excepted) for `Math.random(`**, because CodeQL follows a test's value into the service and reported sixteen alerts on `ldap/ldap_server.js` that way; the detector against twenty-five shapes, found and ignored; **node's `randomBytes` watched while forge draws, signs and encrypts** (the second pass: `forge.random` had left the call sites and not the library); `rsa-oaep-mgf1p` and `rsa-1_5` wrapped through `publicEncrypt()` and unwrapped by forge, an independent RSA; the password generator's distribution with its excluded characters never drawn; and no second random-value package in `package.json`. No allow list. |
 
@@ -5490,11 +5491,84 @@ registry.gitlab.com.
 * **Not covered: `deploy/aws/`'s images.** Their bases are on
   `public.ecr.aws`, and `aws-cluster.yml` pushes them to the account's own
   ECR.
+* **THE MAVEN DRIVERS' DEPENDENCIES ARE AN IMAGE ON THE MIRROR TOO (#2264,
+  2026-11-30)** — the next section. They are the one kind of download
+  inside a build that is.
 * **Not covered either: source downloads inside a build.** Samba,
   Heimdal, libest, sscep, certmonger, tlsfuzzer and the rest are fetched
   inside `tests/Dockerfile`, and on 2026-09-27 a cold build died on a 504 from
   download.samba.org. The mirror does not change that; only a warm layer cache
   or a pushed tests image does.
+
+## THE MAVEN DRIVERS' DEPENDENCIES: AN IMAGE ON THE MIRROR, AND `mvn -o` (#2264, 2026-11-30)
+
+tests/Dockerfile's three Java driver stages (`enroll-java` for jscep,
+`uma-java` for Keycloak's UMA client, `wss4j-java` for WSS4J) resolved their
+jars, and maven-dependency-plugin with its own dependencies, from Maven
+Central on every cold build. Twice on 2026-11-24/25 Central answered 429
+(`Could not transfer artifact …maven-dependency-plugin:pom:3.8.1`) and the
+whole run was lost at `build`. rcbj asked for them "cached in our local
+artifact database": ghcr.io.
+
+* **The image** is `ghcr.io/rcbj/iya-sts/mirror/maven-deps:<hash>`, FROM
+  scratch, holding `/m2`: a Maven local repository with everything the
+  three resolutions need. `tests/tools/maven-deps/Dockerfile` builds it, and
+  refuses to finish unless every driver's jars match its jars.sha256 AND
+  resolve again with `mvn -o` from a copy of `/m2` in a `RUN --network=none`.
+  amd64 and arm64, resolved once on the build platform.
+* **The tag is a hash, and ONE script computes it**: `tests/tools/maven-deps.sh`
+  (`inputs`, `hash`, `ref`, `present`, `build-flags`, `compose-env`,
+  `build`, `publish`). Its inputs are each driver's pom.xml and jars.sha256,
+  the dependency plugin's version (`tests/tools/maven-resolve.sh`), the
+  Maven image's tag (the three stages must name one, and the deps image's
+  FROM must be it, or the script refuses), and a `LAYOUT` number bumped by
+  hand. So an image is never overwritten and never stale: new inputs, new
+  tag. `tests/maven_deps_image.js` recomputes it.
+* **The resolution is ONE file too**, `tests/tools/maven-resolve.sh`, which
+  each build.sh calls and the deps image runs: offline (`mvn -o`) when
+  `/maven-deps/m2` is there, online with retry and exponential backoff when
+  it is not (the resolver's own 429/503 retries inside, five whole
+  attempts 30 s doubling outside, `--strict-checksums`). The jars.sha256
+  check in each build.sh is unchanged; this decides only where the jars
+  come from.
+* **How a build takes it**: a build arg and a named context, so it works
+  like the base images. `ARG STS_MAVEN_DEPS=maven-deps-none` selects the
+  stage mounted at `/maven-deps`: by default `maven-deps-none`, an EMPTY
+  `FROM scratch` stage (online); set to `maven-deps`, the named context
+  `docker-image://<IMAGE_MIRROR>/maven-deps:<hash>` (offline). The launchers
+  set the arg only after the script has SEEN the image (local store first,
+  then the registry): `run-tests.sh` and `run-coverage.sh` through
+  `mavenDepsEnv()` in `tests/tools/compose.sh` (which fills
+  `STS_MAVEN_DEPS` and `STS_MAVEN_DEPS_TAG` for `x-mirror-contexts` and the
+  tests build's `args`), `docker-npm-test.sh` through `build-flags`.
+  **WHY AN ARG RATHER THAN THE CONTEXT ALONE**: compose cannot leave a
+  context out when a variable is empty, and a context pointing at a tag
+  that does not exist fails the build when it is resolved. A context no
+  FROM names is never resolved (tested), so compose always carries it, at
+  `absent` when nothing set the tag, and the arg decides. And the stage is
+  not NAMED `maven-deps`, because a named context replaces a stage of the
+  same name, which would make the image mandatory.
+* **When the image is absent the build is SLOWER, NEVER BROKEN**: a pull
+  request that changes a pom, the minutes between such a change landing and
+  the workflow pushing, a machine without a ghcr.io login, and
+  `deploy/aws/run-suite.sh` (a bare `docker build`, no contexts at all) all
+  take the empty stage and resolve online with backoff. A routine build
+  makes no request to Central.
+* **Publishing** is `.github/workflows/maven-deps.yml`, on a push to develop
+  or main that touches an input, and by hand; never on a pull request (its
+  poms are not reviewed). It is `maven-deps.sh publish`: build and push only
+  when the tag is absent, so a run with nothing new is one manifest request.
+  It is the only place that is meant to talk to Central, and it fails if
+  the package is not private. It is a workflow of its own rather than a step
+  of tests.yml's `mirror` job, because `mirror` also runs on pull requests
+  and the merge queue, and teardown_bounds.js holds that `mirror` is the one
+  job in tests.yml that writes a package.
+* **By hand**: `tests/tools/maven-deps.sh build` builds it into the local
+  image store, where `present` and the launchers find it before the
+  registry; `publish` needs a login that can write packages.
+* **The portable recipe** — this arrangement for npm, pip, NuGet, Go, cargo,
+  Conan and FetchContent, for the client-library repositories — is
+  `.github/ci-dependency-mirror.md`.
 
 ## CI: `.github/workflows/tests.yml` (2026-11-14)
 

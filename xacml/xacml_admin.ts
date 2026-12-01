@@ -538,6 +538,15 @@ class XacmlAdmin {
     const self = this;
     const { log, store, templates, validate, routePolicies } = this.deps;
     log.debug('Entering XacmlAdmin.policiesJson().');
+    // THE REVISIONS ARE REPORTED AS THE DIRECTORY RECORDS THEM (#2352), and
+    // a reconcile is started for anything not yet numbered — an ldapmodify,
+    // an entry from before revisions — so the next listing shows it. This
+    // view is synchronous (`admin-core/admin_views.ts`); the PEP pull, which
+    // a PEP acts on, waits for the reconcile instead.
+    store.settleRevisions().then(null, function (e) {
+      log.debug('Caught in XacmlAdmin.policiesJson(): ' +
+                ((e && e.message) || e));
+    });
     const root = store.root();
     const withheld = routePolicies.withheldNames();
     const rows = store.all().map(function (row) {
@@ -546,6 +555,9 @@ class XacmlAdmin {
       // anyway (STS-FGA-0002).
       const view = { name: row.name, policyId: row.id, kind: row.kind,
                      version: row.version, enabled: row.enabled,
+                     // #2352: the revision of its last change, null until
+                     // numbered.
+                     revision: row.revision || null,
                      isRoot: !!(root && root.name === row.name),
                      combiningAlgId: row.combiningAlgId,
                      description: row.description,
@@ -583,7 +595,10 @@ class XacmlAdmin {
     // `policies` keeps every row, owned ones included, for a caller that
     // reads the repository whole.
     const answer: Record<string, any> = {
-      root: root ? root.name : null, policies: rows,
+      root: root ? root.name : null,
+      // #2352: the repository's revision.
+      revision: store.revision(),
+      policies: rows,
       applicationPolicies: this.deps.loadFga().ownedPolicies(),
       templates: templates.catalogue(),
       serviceOwn: self.serviceOwnPolicies() };
@@ -728,7 +743,7 @@ class XacmlAdmin {
    * @returns the remote PEP view as JSON
    */
   pepsJson(pep?: string, route?: string): Record<string, any> {
-    const { log, config, peps, pepHttp, pepTls, pki,
+    const { log, config, peps, pepHttp, pepTls, pki, store,
             pepProxy, pepSettings, pepListeners, routePolicies } = this.deps;
     log.debug('Entering XacmlAdmin.pepsJson().');
     // ONE PEP's PAGE (#1760), `/admin/xacml/pep?pep=<name>`: the same
@@ -892,6 +907,9 @@ class XacmlAdmin {
     const json: Record<string, any> = {
       enabled: config.value('xacml.remotePeps') !== false,
       syncToken: peps.syncToken(),
+      // #2352: the repository's revision, which a PEP that reports
+      // `policyRevision` must hold to be current.
+      revision: store.revision(),
       staleAfterS: peps.staleAfterS(),
       requiresCertificate:
         config.value('xacml.pepRequireCertificate') !== false,
