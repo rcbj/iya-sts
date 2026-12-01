@@ -123,6 +123,15 @@ function review(clock, asked, extra) {
   };
   const audit = [];
   const ex = extra || {};
+  const nameOf = function (sub) {
+    if (ex.names && Object.prototype.hasOwnProperty.call(ex.names, sub)) {
+      return ex.names[sub];
+    }
+    const found = Object.keys(ex.subjects || {}).filter(function (u) {
+      return ex.subjects[u] === sub;
+    })[0];
+    return found || '';
+  };
   const deleted = [];
   const r = new R(Object.assign(R.defaultDeps(), {
     store: counted,
@@ -147,12 +156,29 @@ function review(clock, asked, extra) {
         passkeyScanAsync: function () {
           return Promise.resolve({ next: '', read: 0, done: true });
         },
-        usernameOfEntry: function () {
-          return '';
+        usernameOfEntry: function (e) {
+          return ((e && e.attributes && e.attributes.uid) || [''])[0];
         },
-        locateEntry: function (key) {
-          const stored = (ex.stored || {})[key];
-          return { dn: stored ? 'x' : '', stored: stored || null };
+        // The entry a subject names, as the store answers it: a lookup
+        // that cannot be answered REJECTS (a spent budget, a store down),
+        // nobody is null, and somebody is their entry.
+        locateStoredAsync: function (sub) {
+          if ((ex.unreadable || []).indexOf(sub) >= 0) {
+            return Promise.reject(new Error('the directory budget is spent, ' +
+                                            'for the test'));
+          }
+          if ((ex.nameless || []).indexOf(sub) >= 0) {
+            return Promise.resolve({ dn: 'cn=odd', attributes: {} });
+          }
+          const name = nameOf(sub);
+          if (!name) {
+            return Promise.resolve(null);
+          }
+          const extra = (ex.stored || {})[sub] || {};
+          return Promise.resolve(Object.assign({ dn: 'uid=' + name,
+                                                 origin: 'console' }, extra,
+            { attributes: Object.assign({ uid: [name] },
+                                        extra.attributes || {}) }));
         }
       };
     },
@@ -179,15 +205,6 @@ function review(clock, asked, extra) {
       // The inventory's identity key, as the sign-out files a person.
       return 'key:' + u;
     },
-    nameFor: function (sub) {
-      if (ex.names && Object.prototype.hasOwnProperty.call(ex.names, sub)) {
-        return ex.names[sub];
-      }
-      const found = Object.keys(ex.subjects || {}).filter(function (u) {
-        return ex.subjects[u] === sub;
-      })[0];
-      return found || (ex.anyName ? ex.anyName(sub) : '');
-    }
   }));
   log.debug('Leaving review().');
   return { r: r, audit: audit, deleted: deleted, store: store };
@@ -548,14 +565,17 @@ async function review2375(t) {
     const job = review(clock, asked, {
       names: { [s(0)]: 'alice-now', [s(1)]: '', [s(2)]: 'refresher',
                [s(3)]: 'holder', [s(4)]: 'admin1', [s(5)]: 'scimmed',
-               [s(6)]: 'partnered', [s(7)]: 'plain' },
+               [s(6)]: 'partnered', [s(7)]: 'plain', [s(8)]: 'busy',
+               [s(9)]: '' },
+      unreadable: [s(8)],
+      nameless: [s(9)],
       subjects: { refresher: s(2) },
       admins: ['admin1'],
       holding: { holder: ['session:1'] },
       stored: { [s(5)]: { origin: 'scim', attributes: {} },
                 [s(6)]: { origin: 'authentication', attributes: {
                   stsprovisionedby: ['federation:p1'] } } } });
-    for (let n = 0; n < 8; n += 1) {
+    for (let n = 0; n < 10; n += 1) {
       await job.r.file(s(n), { username: n === 0 ? 'alice' : 'u' + n,
         last: old, basis: 'sign-in', tracked: old });
     }
@@ -589,6 +609,15 @@ async function review2375(t) {
             }),
             'G1b. a subject that names nobody now loses its row and ' +
             'deletes nobody', JSON.stringify(run));
+    t.check(job.store.has(s(8)) && job.store.has(s(9)) &&
+            run.unresolved === 2 && job.deleted.every(function (d) {
+              return d.user !== 'busy' && d.user !== 'u8' &&
+                d.user !== 'u9';
+            }),
+            'N1/N2. a person whose entry cannot be read now (a spent ' +
+            'budget, a resolver that threw) or carries no name is neither ' +
+            'deleted nor forgotten: the row is kept for the next run',
+            JSON.stringify({ unresolved: run.unresolved, gone: run.gone }));
     t.check(run.spared && run.spared.active === 1 &&
             run.spared.administrator === 1 && run.spared.scim === 1 &&
             run.spared.federated === 1,

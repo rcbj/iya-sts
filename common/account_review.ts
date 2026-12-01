@@ -27,8 +27,11 @@
 //   * the wrong person. It names its subject (`expectSubject`), so a name
 //     that changed hands since the index was written — a rename, a delete
 //     and a new person under the old name — is refused (STS-RETAIN-0009),
-//     and the name it passes is resolved from the subject at that moment,
-//     never read from the row;
+//     and the name it passes is the entry the store finds for the subject
+//     at that moment, never read from the row; a lookup that fails is a
+//     skip and the row is kept (only a definite "nobody" forgets it);
+//   * somebody whose entry could not be read, since the checks below
+//     read it;
 //   * somebody still active: holding a live sign-on session or any live
 //     token, a refresh grant among them (`logout.heldIdsFor()`), whatever
 //     the index says;
@@ -50,7 +53,8 @@
 // (`admin_stats.recordAuthentication()`, the funnel every family passes), a
 // refresh grant redeemed (`oauth2.ts`) and a sign-on session honoured again
 // (`authn.ts`'s `honouredSession()`) — an offline_access client signs in
-// once and refreshes for months, and is not dormant. All three reach
+// once and refreshes for months, and is not dormant — and a GNAP
+// continuation answered for a person and a Kerberos renewal. All reach
 // `noteActivity()`, which writes at most once a person a day: a memo of
 // who it was told about today (bounded, per process) answers the repeats
 // without asking the store.
@@ -239,7 +243,6 @@ interface ReviewDeps {
   audit: () => Json;
   scheduler: () => Json;
   subjectFor: (username: string) => string;
-  nameFor: (subject: string) => string;
   keyOf: (username: string) => string;
 }
 
@@ -313,9 +316,6 @@ class AccountReview {
       },
       subjectFor: function (username: string): string {
         return String(helpers.subjectForName(username) || '');
-      },
-      nameFor: function (subject: string): string {
-        return String(helpers.nameForSubject(subject) || '');
       },
       // The identity key the sign-out inventory files a person under
       // (`account_state.ts`'s `keyOf()`): a name it was not filed under
@@ -1086,10 +1086,12 @@ class AccountReview {
    * @param row - their index row
    * @param includes - what `account.deleteIncludes` names
    * @param held - the ids of what they hold (`logout.heldIdsFor()`)
+   * @param stored - their entry, as the run found it by subject; without
+   *   one nothing about them is known, and they are not deleted
    * @returns the reason, or ''
    */
   skipReason(name: string, row: Json, includes: string[],
-             held: string[]): string {
+             held: string[], stored?: Json): string {
     const { log } = this.deps;
     log.debug("Entering AccountReview.skipReason().");
     let why = '';
@@ -1097,16 +1099,17 @@ class AccountReview {
       why = 'service account';
     } else if (held && held.length) {
       why = 'active';
+    } else if (!stored) {
+      // NOT FOUND IS NOT "NOT SCIM" (the merger's re-review of #2375): the
+      // checks below read the entry, so without it the row is kept and
+      // asked again next run.
+      why = 'unresolved';
     } else {
-      const directory = this.deps.directory();
-      const located = directory && typeof directory.locateEntry === 'function'
-        ? directory.locateEntry(String((row && row.subject) || name)) : null;
-      const stored = located && located.stored;
-      const attrs = (stored && stored.attributes) || {};
+      const attrs = stored.attributes || {};
       if (/^true$/i.test(String(entryObserver.valuesIn(attrs,
                                   'stsServiceAccount')[0] || ''))) {
         why = 'service account';
-      } else if (includes.indexOf('scim') < 0 && stored &&
+      } else if (includes.indexOf('scim') < 0 &&
                  String(stored.origin || '') === 'scim') {
         why = 'scim';
       } else if (includes.indexOf('federated') < 0 &&
@@ -1169,20 +1172,43 @@ class AccountReview {
         after = page.complete ? '' : page.next;
       } while (after && candidates.length < DELETES_PER_RUN * 2);
     }
-    // THE CURRENT NAME OF EACH, FROM THE SUBJECT, AND WHAT THEY HOLD
-    // (header): read once for the run.
+    // THE CURRENT ENTRY AND NAME OF EACH, FROM THE SUBJECT, AND WHAT THEY
+    // HOLD (header): read once for the run. The entry is asked of the
+    // store asynchronously (`locateStoredAsync()`), so an answer of nobody
+    // is the store's and not a spent request budget or a resolver that
+    // threw (the merger's re-review of #2375): only that answer forgets the
+    // row; a lookup that fails keeps it, to be asked again next run.
+    const directory = this.deps.directory();
+    if (!directory || typeof directory.locateStoredAsync !== 'function') {
+      log.debug("Leaving AccountReview.deleteAsync(). No directory.");
+      return { ok: true, skipped: 'no-directory', deleted: 0 };
+    }
     const named: Json[] = [];
     let gone = 0;
+    let unresolved = 0;
     for (const c of candidates) {
-      const name = this.deps.nameFor(String(c.row.subject));
-      if (!name) {
+      let stored: Json = null;
+      try {
+        stored = await directory.locateStoredAsync(String(c.row.subject));
+      } catch (e) {
+        log.debug("Caught in AccountReview.deleteAsync(): " +
+                  ((e && e.message) || e));
+        unresolved += 1;
+        continue;
+      }
+      if (!stored) {
         // Nobody holds this subject now: the person was deleted and the
         // watcher's removal was missed. The row goes.
         await this.forget(c.row.subject);
         gone += 1;
         continue;
       }
-      named.push(Object.assign({ name: name }, c));
+      const name = String(directory.usernameOfEntry(stored) || '');
+      if (!name) {
+        unresolved += 1;
+        continue;
+      }
+      named.push(Object.assign({ name: name, stored: stored }, c));
     }
     let heldBy: Map<string, string[]> = new Map();
     const logout = this.deps.logout();
@@ -1231,7 +1257,7 @@ class AccountReview {
         continue;
       }
       const why = this.skipReason(c.name, v, includes,
-                                  heldBy.get(c.key) || []);
+                                  heldBy.get(c.key) || [], c.stored);
       if (why) {
         spared[why] = (spared[why] || 0) + 1;
         continue;
@@ -1265,13 +1291,14 @@ class AccountReview {
                further + ' further day(s)' +
                (refused ? ', ' + refused + ' refused' : ''),
       detail: { deleted: deleted, refused: refused, skipped: skipped,
-                gone: gone, spared: spared, deleteIncludes: includes,
+                gone: gone, unresolved: unresolved, spared: spared,
+                deleteIncludes: includes,
                 deleteDormantAfterDays: further,
                 dormantAfterDays: this.daysOf(DORMANT),
                 disabledReviewAfterDays: this.daysOf(DISABLED) } });
     const out = { ok: true, candidates: candidates.length,
                   deleted: deleted, refused: refused, skipped: skipped,
-                  gone: gone, spared: spared };
+                  gone: gone, unresolved: unresolved, spared: spared };
     log.debug("Leaving AccountReview.deleteAsync(). " + deleted +
               " deleted.");
     return out;

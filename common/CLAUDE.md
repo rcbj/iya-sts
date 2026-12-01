@@ -14889,8 +14889,10 @@ headers argue the design; what a maintainer needs beside them:
   when disabled, service account — filed by day and shard (`a:` or `x:`).
   **ACTIVITY IS THREE THINGS**: a credential accepted
   (`admin_stats.recordAuthentication()`), a refresh grant redeemed
-  (`oauth2.ts`) and a sign-on session honoured again (`authn.ts`'s
-  `noteSessionActivity()`), all through `admin_stats.noteActivityForReview()`
+  (`oauth2.ts`), a sign-on session honoured again (`authn.ts`'s
+  `noteSessionActivity()`), a GNAP continuation answered for a person
+  (`gnap_grants.ts`) and a Kerberos ticket renewed (`krb5_kdc.js`), all
+  through `admin_stats.noteActivityForReview()`
   (`require.cache`); at most one write a person a day, and a per-process
   memo answers the repeats without the store. Everything else comes from
   the watcher on `uid`, `pwdAccountLockedTime`, `stsServiceAccount`; a
@@ -14901,9 +14903,12 @@ headers argue the design; what a maintainer needs beside them:
   shard and completes a row left at 0.
   **The delete job counts a row not observed active from the later of its
   `last` and `tracked`**, so the backfill cannot make anybody due on
-  upgrade. **IT NEVER DELETES BY THE ROW'S NAME**: it resolves the subject's
-  name at that moment (`helpers.nameForSubject()`; nobody means the row
-  goes) and passes `expectSubject` to `usersAction({ action: 'delete' })`,
+  upgrade. **IT NEVER DELETES BY THE ROW'S NAME**: it asks the store for the
+  subject's entry at that moment (`locateStoredAsync()`, asynchronous, so a
+  spent request budget or a resolver that threw is a REJECTION and not
+  "nobody"); only a definite nobody forgets the row, and a lookup that
+  fails, or an entry with no name, keeps it for the next run
+  (`unresolved`). The name passed is that entry's, and `expectSubject` to `usersAction({ action: 'delete' })`,
   whose `deletePersonAction()` refuses (`STS-RETAIN-0009`, audited) when the
   entry the name finds has another subject — a missed rename and a namesake
   cannot be deleted in the right person's place. It skips a service
@@ -14911,7 +14916,12 @@ headers argue the design; what a maintainer needs beside them:
   (`logout.heldIdsFor()`, read once a run; unreadable, nobody is deleted),
   and, unless `account.deleteIncludes` names them, console administrators,
   SCIM-provisioned people (`origin: scim`) and partner-provisioned people
-  (`stsProvisionedBy`). They stay listed. Two nodes running it at once each
+  (`stsProvisionedBy`), read off the entry the run found (no entry, no
+  delete). They stay listed. **Two SCIM cases it cannot see**: an entry
+  re-homed to another cell is written there with origin `rehomed`, and a
+  person made by hand whom a SCIM client later manages keeps the origin
+  their creation gave them; both read as not SCIM. A realm that relies on
+  SCIM ownership of such people leaves the delete off. Two nodes running it at once each
   delete through the same door, and the second meets the first's
   `STS-LDAP-0013`.
   `account.dormantAfterDays` (365), `account.disabledReviewAfterDays` (90),

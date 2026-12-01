@@ -479,6 +479,12 @@ async function boundedReads(t) {
                        reg.facade.list(u));
     }
     clock.now += 25 * DAY;
+    const capped = await job.r.dueRows(new Date(clock.now - 30 * DAY)
+      .toISOString().slice(0, 10), 3);
+    t.check(capped.rows.length === 3 && capped.complete === false,
+            'G0. a run wanting three people takes three, inside one shard ' +
+            'too', JSON.stringify({ rows: capped.rows.length,
+                                    complete: capped.complete }));
     asked.most = 0;
     const run = await job.r.expireAsync();
     t.check(run.removed === 200 && asked.most > 0 && asked.most < 40 &&

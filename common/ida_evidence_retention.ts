@@ -640,14 +640,21 @@ class IdaEvidenceRetention {
                                                        shardText(shard))) ||
             [];
           read += rows.length;
-          rows.forEach(function (e: Json): void {
+          for (const e of rows) {
             const v = e.value;
             // The index answered by the row as it is now.
-            if (v && String(e.key).charAt(0) !== '$' && v.day === one &&
-                Number(v.shard) === shard) {
-              out.push({ key: String(e.key), value: v });
+            if (!v || String(e.key).charAt(0) === '$' || v.day !== one ||
+                Number(v.shard) !== shard) {
+              continue;
             }
-          });
+            if (out.length >= most) {
+              // Capped inside the shard too: the rest of it is read again
+              // by the next run, which starts in this day.
+              complete = false;
+              break outer;
+            }
+            out.push({ key: String(e.key), value: v });
+          }
         }
       }
     }

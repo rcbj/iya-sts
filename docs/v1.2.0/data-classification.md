@@ -135,8 +135,9 @@ directory.
 Account review (and `GET /admin-api/account-review`) lists, a page at a time,
 the people who have not been active for `account.dormantAfterDays` (365) and
 the accounts disabled for more than `account.disabledReviewAfterDays` (90).
-Active means a sign-in, a refresh token redeemed or a sign-on session used
-again, so somebody using only a mobile app's refresh token is not dormant. The
+Active means a sign-in, a refresh token redeemed, a sign-on session used
+again, a GNAP grant continued or a Kerberos ticket renewed, so somebody using
+only a mobile app's refresh token is not dormant. The
 service records each person's last activity from 1.2.0; a person not seen since
 is counted from their last multi-factor sign-in or their creation, and the list
 says which. An optional daily job, `account.delete-dormant`, is off until
@@ -147,7 +148,11 @@ listed. It never deletes a service account, anybody still holding a sign-on
 session or a token, the bootstrap administrator or the last holder of a
 console role, and it leaves console administrators and people a SCIM client or
 a federation partner provisioned listed but not deleted unless
-`account.deleteIncludes` names them. Time before the service began recording
+`account.deleteIncludes` names them. A person whose entry cannot be read at
+that moment is skipped and asked again the next day. Two SCIM cases are not
+recognised as SCIM: a person moved to another cell, and a person created by
+hand whom a SCIM client manages later. A realm with such people leaves the
+delete off. Time before the service began recording
 activity is not counted, so an upgrade never makes anybody due for deletion.
 With the defaults nothing about people is deleted automatically.
 
