@@ -41,7 +41,8 @@ Level 2. Turn one on only for the clients that need it.
 | `scep.allowInProduct` | SCEP, which requires RSAES-PKCS1-v1.5 and AES-CBC | Devices that can only enroll over SCEP |
 | `ldap.plainListener` | The plain LDAP listener on 389, where a password can cross in the clear even though the bind is refused | Directory clients that cannot use LDAPS on 636 |
 | `federation.allowAssertionWithoutAudience` | A partner's SAML 1.1 or WS-Federation assertion that names no audience | A partner that cannot send one |
-| `oauth2.allowUndeclaredGrants` | Any grant for a client that lists none | Test stacks |
+| `oauth2.allowUndeclaredGrants` | Any grant and response type for a client that lists none (its response modes stay `code`'s unless `oauth2.emptyResponseModesMeanAny`) | Test stacks |
+| `oauth2.emptyResponseModesMeanAny` | Any response mode for a client that lists none | A client whose list is still being written |
 | `admin.allowDefaultUsername` | A bootstrap administrator named `admin`, `root`, `sa` or `administrator` | Test stacks |
 | `security.fileRoots` | Where a file an administrator names may be read from. Set only in the environment or appconfig file | Add the directory your certificates and tokens are mounted in |
 | `security.allowUnscopedPeople` | Any authenticated person at SCIM and Shared Signals, by a scheme with no scope | Test stacks; use OAuth scopes for real provisioning clients |
