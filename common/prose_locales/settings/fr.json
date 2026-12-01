@@ -5615,6 +5615,14 @@
     "en": "473d9916a85b21bb",
     "text": "Communique le DID préféré d’une personne comme la revendication `did`, dans l’ID Token et la réponse UserInfo, derrière la portée `did` (#693). Activé, la revendication n’est communiquée que lorsque le client déclare `did` dans son oauthAllowedScope (dans les deux modes ; elle n’est dans aucun ensemble par défaut), que la requête a demandé la portée, que la personne y a consenti pour ce client elle-même (un consentement global ne compte pas), que la personne a marqué comme préféré un DID qu’elle a PROUVÉ avec son portefeuille (jamais un DID saisi par un administrateur) et que le compte n’est pas désactivé. Un client qui utilise des identifiants de sujet par paire ou éphémères ne le reçoit jamais sauf si son oauthDidClaimWithPairwise vaut TRUE, car un DID stable annule la non-associabilité pour laquelle ils existent. Une revendication nommée `did` venant de toute autre couche est retirée. Désactivé : la portée n’est pas annoncée et la revendication n’est jamais communiquée."
   },
+  "oauth2.claimsLocales|label": {
+    "en": "c5b2f2504eba7022",
+    "text": "Langues des revendications"
+  },
+  "oauth2.claimsLocales|description": {
+    "en": "947b4bd71fffbe55",
+    "text": "Les étiquettes de langue que la découverte liste dans claims_locales_supported, avant toute étiquette qui n'est stockée que sur une personne (#1328, OpenID Connect Core 1.0 section 5.2). Un paramètre d'autorisation claims_locales sélectionne une langue stockée de name, given_name, family_name, middle_name, nickname, address, profile et website : une langue remplace la revendication sans étiquette, et plusieurs renvoient aussi claim#tag. Une étiquette mal formée ou non stockée est ignorée, jamais une erreur. Les étiquettes sont BCP 47, séparées par des virgules. Une liste vide est traitée comme en-US. Les étiquettes stockées sont ajoutées à la découverte qu'elles soient listées ici ou non."
+  },
   "oauth2.sessionManagement|label": {
     "en": "9b2a882aa3250c63",
     "text": "OpenID Connect Session Management"

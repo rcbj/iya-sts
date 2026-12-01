@@ -5615,6 +5615,14 @@
     "en": "473d9916a85b21bb",
     "text": "Ibinibigay ang gustong DID ng isang tao bilang claim na `did`, sa ID Token at sa sagot ng UserInfo, sa likod ng scope na `did` (#693). Kapag naka-on, ibinibigay lamang ang claim kapag idinedeklara ng client ang `did` sa oauthAllowedScope nito (sa parehong mode; wala ito sa anumang default na set), hiniling ng request ang scope, pumayag mismo ang tao rito para sa client na iyon (hindi binibilang ang global consent), minarkahan ng tao na gusto ang isang DID na PINATUNAYAN nila gamit ang kanilang wallet (hindi kailanman isang itinype ng administrator), at hindi naka-disable ang account. Ang client na gumagamit ng pairwise o ephemeral na subject identifier ay hindi kailanman sinasabihan nito maliban kung TRUE ang oauthDidClaimWithPairwise nito, dahil sinisira ng isang stable na DID ang unlinkability na dahilan ng pag-iral ng mga iyon. Inaalis ang claim na pinangalanang `did` mula sa anumang ibang layer. Naka-off: hindi ina-advertise ang scope at hindi kailanman ibinibigay ang claim."
   },
+  "oauth2.claimsLocales|label": {
+    "en": "c5b2f2504eba7022",
+    "text": "Mga wika ng claim"
+  },
+  "oauth2.claimsLocales|description": {
+    "en": "947b4bd71fffbe55",
+    "text": "Ang mga tag ng wika na inililista ng discovery sa claims_locales_supported, bago ang anumang tag na nakaimbak lamang sa isang tao (#1328, OpenID Connect Core 1.0 seksyon 5.2). Pinipili ng parameter na claims_locales sa awtorisasyon ang nakaimbak na wika ng name, given_name, family_name, middle_name, nickname, address, profile at website: isang wika ang pumapalit sa claim na walang tag, at ilan ay nagbabalik din ng claim#tag. Ang tag na hindi wasto ang anyo o hindi nakaimbak ay nilalaktawan, hindi kailanman isang error. Ang mga tag ay BCP 47, pinaghihiwalay ng kuwit. Ang walang laman na listahan ay itinuturing na en-US. Idinadagdag sa discovery ang mga nakaimbak na tag kahit hindi nakalista rito."
+  },
   "oauth2.sessionManagement|label": {
     "en": "9b2a882aa3250c63",
     "text": "OpenID Connect Session Management"

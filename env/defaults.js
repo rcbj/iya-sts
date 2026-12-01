@@ -284,6 +284,7 @@ var config = {
     undeclaredClientScopes: "openid",              // Scopes for a client that declares none
     enterpriseClaimsAlways: false,                 // Enterprise Extensions claims in every ID Token
     didClaim: false,                               // The did claim
+    claimsLocales: "en-US",                        // Claims languages
     sessionManagement: false,                      // OpenID Connect Session Management
     frontchannelLogout: true,                      // OpenID Connect Front-Channel Logout
     frontchannelLogoutWaitS: 3,                    // Front-channel logout: seconds before returning

@@ -20,6 +20,8 @@
   "nav.email.heading": "Din e-postadress och dina meddelanden",
   "nav.pseudonyms.label": "Inloggningsnamn",
   "nav.pseudonyms.heading": "Namn du kan logga in med",
+  "nav.claim-languages.label": "Anspråksspråk",
+  "nav.claim-languages.heading": "Namn och adresser på ett annat språk",
   "section.owned.title": "Resurser jag äger",
   "section.owned.what": "De roller, grupper, tjänstekonton och applikationer som anger dig, eller en grupp du är med i, som ägare.",
   "nav.owned.roles.label": "Roller",

@@ -98,6 +98,12 @@ typedef struct bsc_ctx {
   /* the run's clock and budget (bsc_eval.c) */
   uint64_t deadline_ns;
   uint64_t ticks;
+  /* the run's work: expression operations, closure calls and collection
+   * elements visited, against max_ops (bsc_eval.c) */
+  uint64_t work;
+  uint64_t max_work;
+  /* .matches()'s compiled patterns, per call (bsc_regex.c) */
+  void *regex_cache;
 } bsc_ctx;
 
 /* ---- interned strings: one id per distinct byte string, per call ------ */
@@ -127,8 +133,12 @@ typedef struct {
 /* ---- terms ------------------------------------------------------------ */
 typedef enum {
   BSC_T_VAR = 1, BSC_T_INT, BSC_T_STR, BSC_T_DATE, BSC_T_BYTES, BSC_T_BOOL,
-  BSC_T_SET, BSC_T_NULL, BSC_T_ARRAY, BSC_T_MAP
+  BSC_T_SET, BSC_T_NULL, BSC_T_ARRAY, BSC_T_MAP,
+  /* Only ever on the expression evaluator's stack, never in a fact. */
+  BSC_T_CLOSURE = 100
 } bsc_ttype;
+
+typedef struct bsc_closure bsc_closure;
 
 typedef struct bsc_term bsc_term;
 typedef struct bsc_mapent bsc_mapent;
@@ -142,6 +152,7 @@ struct bsc_term {
     struct { const uint8_t *p; uint32_t len; } bytes;
     struct { bsc_term *items; uint32_t n; } list;   /* SET, ARRAY */
     struct { bsc_mapent *ents; uint32_t n; } map;   /* MAP */
+    const bsc_closure *closure;                       /* CLOSURE */
   } v;
 };
 struct bsc_mapent {
@@ -167,12 +178,12 @@ typedef enum { BSC_OP_VALUE = 1, BSC_OP_UNARY, BSC_OP_BINARY,
                BSC_OP_CLOSURE } bsc_opkind;
 
 typedef struct bsc_op bsc_op;
-typedef struct {
+struct bsc_closure {
   uint32_t *params;   /* interned variable names */
   uint32_t nparams;
   bsc_op *ops;
   uint32_t nops;
-} bsc_closure;
+};
 
 struct bsc_op {
   uint8_t kind;
@@ -440,7 +451,25 @@ typedef struct {
   uint64_t max_facts;
   uint64_t max_iterations;
   uint64_t max_time_us;
+  uint64_t max_ops;   /* 0: BSC_DEFAULT_MAX_OPS (bsc_eval.c) */
 } bsc_limits;
+
+/* The work an authorization may do evaluating expressions, counted in
+ * units that do not depend on the clock — one per operation executed, per
+ * closure call, per element a quantifier or a set operation visits.
+ *
+ * WHY A MILLION: the tokens this service mints (gnap/token_biscuit.ts)
+ * hold facts and three checks whose expressions are one comparison each,
+ * and its authorizer adds a request's checks of the same shape, so
+ * verifying one costs units in the tens to low hundreds (the tests report
+ * it: biscuit_native_datalog.js C, gnap_token_formats.js), four orders of
+ * magnitude below. A unit is tens of nanoseconds, so a million is a few
+ * tens of milliseconds of one pool thread: well inside the 250 ms the
+ * service's LIMITS allow, so the budget, not the clock, is what normally
+ * stops a hostile block, and it stops it at the same point on every node,
+ * however loaded. */
+#define BSC_DEFAULT_MAX_OPS 1000000u
+int bsc_deadline_passed(bsc_ctx *ctx);
 
 typedef struct {
   bsc_term *terms;

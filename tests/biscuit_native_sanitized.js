@@ -25,7 +25,8 @@
 //      before main() on the kernels this suite runs on, so the harness has
 //      a driver of its own, and builds under libFuzzer unchanged) for
 //      STS_BISCUIT_FUZZ_SECONDS (default 120), over the decoder, the text
-//      door and, once there is one, the authorizer. It must end with no
+//      door, and (from phase 2) the authorizer and the Datalog text parser,
+//      seeded with the samples' tokens and their Datalog. It must end with no
 //      sanitizer report; a crash leaves its input in the log, hex.
 //
 // LeakSanitizer is on where the container allows it (it needs ptrace on
@@ -165,6 +166,21 @@ function sectionB(t, dir, fuzz) {
     return /\.bc$/.test(f);
   }).map(function (f) {
     return path.join(SAMPLES, f);
+  });
+  // The Datalog text the samples are written in, and their authorizers,
+  // as seeds for the text target.
+  const S = JSON.parse(fs.readFileSync(path.join(SAMPLES, 'samples.json')));
+  S.testcases.forEach(function (tc, i) {
+    const texts = tc.token.map(function (b) {
+      return b.code;
+    }).concat(Object.keys(tc.validations).map(function (k) {
+      return tc.validations[k].authorizer_code || '';
+    }));
+    texts.forEach(function (text, k) {
+      const file = path.join(dir, 'seed-' + i + '-' + k + '.dl');
+      fs.writeFileSync(file, text);
+      seeds.push(file);
+    });
   });
   const crash = path.join(dir, 'crash.bin');
   const seed = String(Date.now() % 1000000007);

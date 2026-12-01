@@ -432,7 +432,9 @@ class GrantManagement {
         clientId: String(a.clientId), sub: String(a.sub),
         scope: String(a.scope || ''), resources: a.resources || [],
         authorizationDetails: a.authorizationDetails || null,
-        claims: a.claims || null, createdAt: now
+        claims: a.claims || null,
+        claimsLocales: a.claimsLocales && a.claimsLocales.length ?
+          a.claimsLocales : null, createdAt: now
       };
       log.debug("Leaving GrantManagement.planFor(). create.");
       return { ok: true, plan: plan };
@@ -454,7 +456,9 @@ class GrantManagement {
         clientId: held.clientId, sub: held.sub,
         scope: String(a.scope || ''), resources: a.resources || [],
         authorizationDetails: a.authorizationDetails || null,
-        claims: a.claims || null, createdAt: held.createdAt
+        claims: a.claims || null,
+        claimsLocales: a.claimsLocales && a.claimsLocales.length ?
+          a.claimsLocales : null, createdAt: held.createdAt
       };
     } else {
       const earlier = typeof a.stillConsented === 'function'
@@ -468,6 +472,8 @@ class GrantManagement {
         resources: GrantManagement.union(held.resources, a.resources),
         authorizationDetails: details.length ? details : null,
         claims: GrantManagement.mergeClaims(held.claims, a.claims),
+        claimsLocales: a.claimsLocales && a.claimsLocales.length ?
+          a.claimsLocales : (held.claimsLocales || null),
         createdAt: held.createdAt
       };
     }
@@ -537,6 +543,7 @@ class GrantManagement {
       sub: plan.sub, scope: plan.scope, resources: plan.resources || [],
       authorizationDetails: plan.authorizationDetails || null,
       claims: plan.claims || null,
+      claimsLocales: plan.claimsLocales || null,
       createdAt: Number(plan.createdAt) || now,
       updatedAt: now,
       updatedBy: plan.action === 'create' ? '' : 'client',

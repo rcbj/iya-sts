@@ -3244,11 +3244,12 @@ class OAuth2Server {
       // renders at any width, so it is what `page`, `popup` and `touch` all
       // get. `wap` is not claimed.
       display_values_supported: ['page', 'popup', 'touch'],
-      // Section 5.2's `claims_locales` (#118): the directory holds claim
-      // values without a language tag, so every claim is answered in the one
-      // language it has; the parameter is accepted and an unsupported locale
-      // is, as the section says, not an error.
-      claims_locales_supported: ['en-US'],
+      // Section 5.2's claims_locales (#1328). The offer is
+      // oauth2.claimsLocales, then any tag stored on a person. An
+      // unsupported tag is not an error. Required lazily: claim_locales.ts
+      // is built later and takes its directory slot from ldap.
+      claims_locales_supported: require('../common/claim_locales')
+        .supported(),
       claims_parameter_supported: true,
       // OpenID Connect RP-Initiated Logout 1.0 (#124, #115): GET and POST, an
       // id_token_hint verified, the return held to the client's registered
@@ -4380,6 +4381,12 @@ class OAuth2Server {
     // should show what the client asked for rather than what this endpoint
     // kept.
     if (opts.claims) payload.claims = opts.claims;
+    // Core 5.2, on the access token only (#1328). Absent when the request
+    // named no usable tag, so a garbage parameter changes no snapshot.
+    // Not an ID Token claim: the conformance suite rejects one.
+    if (opts.claimsLocales && opts.claimsLocales.length) {
+      payload.claims_locales = opts.claimsLocales;
+    }
     // Whatever the admin console was told to add — see admin_stats.js. The
     // merge is this way round, custom claims UNDER the protocol's own, so that
     // a claim the console somehow accepted which collides with one of these
@@ -4733,6 +4740,10 @@ class OAuth2Server {
       // nothing but renew. A grant does not narrow itself by being renewed any
       // more than it widens itself.
       claims: opts.claims || undefined,
+      // The same preference list, for the same reason (#1328). A refresh
+      // that dropped it would answer UserInfo in the directory default.
+      claims_locales: opts.claimsLocales && opts.claimsLocales.length ?
+        opts.claimsLocales : undefined,
       // THE AUTHENTICATION THIS GRANT DESCENDS FROM (2026-09-12). OpenID
       // Connect Core section 12.2: an ID Token issued in a refresh response
       // keeps the `auth_time` of the ORIGINAL authentication. This token is
@@ -5418,6 +5429,12 @@ class OAuth2Server {
     didClaim.apply(payloadWithCustom, { username: user.username,
                                         clientId: opts.client_id,
                                         scope: opts.scope }, 'ID Token');
+    // Core 5.2 (#1328), after every layer has assembled the claims and
+    // before the signature. Lazy: claim_locales.ts is built later.
+    require('../common/claim_locales').applyTo(payloadWithCustom, {
+      locales: opts.claimsLocales || [],
+      username: user.username
+    });
     // OIDC Core section 3.1.3.7: an ID Token is signed with the algorithm the
     // client REGISTERED as `id_token_signed_response_alg`, and with RS256 when
     // it registered none — which is what every client here does unless it says
@@ -9978,6 +9995,12 @@ class OAuth2Server {
         query.response_mode);
     }
     const claimsRequest = parsedClaims.claims;
+    // Core 5.2 (#1328). An ill-formed tag is skipped. A list that parses
+    // to nothing is the parameter being absent: only a non-empty list is
+    // stored, so a garbage parameter changes no token snapshot.
+    const parsedLocales = i18n.uiLocales(Array.isArray(query.claims_locales) ?
+      query.claims_locales.join(' ') : query.claims_locales);
+    const claimsLocales = parsedLocales.length ? parsedLocales : null;
     if (claimsRequest) {
       logArtifact('claims request', 'as understood (OIDC Core 5.5)',
                   claimsRequest);
@@ -9994,6 +10017,7 @@ class OAuth2Server {
       params: query, clientId: String(query.client_id), sub: user.sub,
       scope: scope, resources: resources,
       authorizationDetails: authorizationDetails, claims: claimsRequest,
+      claimsLocales: claimsLocales,
       stillConsented: function (earlier: string): string {
         log.debug("Entering stillConsented().");
         if (!consentRegister.required()) {
@@ -10240,6 +10264,10 @@ class OAuth2Server {
         // was made and the tokens it is redeemed for. A merged grant's whole
         // request (#142).
         claims: plan ? plan.claims : claimsRequest,
+        // The preference list, beside the claims request (#1328). The
+        // plan's list when grant management decided one, else this
+        // request's. Null when nothing usable was named.
+        claims_locales: plan ? (plan.claimsLocales || null) : claimsLocales,
         // OAUTH 2.1: whether this code was issued without PKCE under section
         // 7.5.1.1's OpenID Connect nonce exemption. The token endpoint then
         // requires the client to authenticate and still requires redirect_uri.
@@ -10302,7 +10330,8 @@ class OAuth2Server {
         // The claims request travels on the token minted HERE too, or a
         // client using the implicit flow would send a section 5.5 request and
         // find the UserInfo endpoint had never heard of it.
-        claims: claimsRequest });
+        claims: claimsRequest,
+        claimsLocales: plan ? (plan.claimsLocales || null) : claimsLocales });
       out.token_type = 'Bearer';
       out.expires_in = self.accessTokenTtl(String(query.client_id || ''));
       // What the ACCESS TOKEN carries, which is RFC 6749 section 5.1's rule
@@ -10327,6 +10356,7 @@ class OAuth2Server {
         // relying party does not know is one it ignores.
         state: query.state,
         claims: claimsRequest,
+        claimsLocales: plan ? (plan.claimsLocales || null) : claimsLocales,
         // OIDC Core section 5.4: the scope-requested claims go in the ID
         // Token only when NO access token is issued — response_type=id_token
         // alone. See idToken().
@@ -14194,6 +14224,13 @@ class OAuth2Server {
       return { request: null, error: askedClaims.detail };
     }
     const q = askedClaims.value;
+    // Core 5.2 (#1328), on every return: a claims_locales with no claims
+    // request is still a preference. null means the parameter was absent
+    // (the token's list stands). An empty parse overrides the token.
+    const rawLocales = q.claims_locales !== undefined ? q.claims_locales :
+      (body.claims_locales !== undefined ? body.claims_locales : null);
+    const locales = rawLocales === null ? null : i18n.uiLocales(
+      Array.isArray(rawLocales) ? rawLocales.join(' ') : rawLocales);
     const raw = q.claims !== undefined ? q.claims : body.claims;
     const shorthand = []
       .concat(q.claim === undefined ? [] : q.claim)
@@ -14202,7 +14239,7 @@ class OAuth2Server {
       log.debug("Leaving OAuth2Server.directClaimsRequest(). Nothing was " +
                 "sent on the " +
                 "request itself.");
-      return { request: null };
+      return { request: null, locales: locales };
     }
     let request = null;
     if (raw !== undefined) {
@@ -14210,7 +14247,7 @@ class OAuth2Server {
       if (parsed.error) {
         log.debug("Leaving OAuth2Server.directClaimsRequest(). " +
                   parsed.error);
-        return { error: parsed.error };
+        return { error: parsed.error, locales: locales };
       }
       request = parsed.claims;
     }
@@ -14226,7 +14263,7 @@ class OAuth2Server {
               self.requestedClaimNames(request, 'userinfo').length +
                                        " name(s) " +
                   "asked for.");
-    return { request: request };
+    return { request: request, locales: locales };
   }
 
   // The token's own claims request and the request's, as one. The token's wins
@@ -14834,6 +14871,12 @@ class OAuth2Server {
       // or a mark cleared since the token was issued takes it out now.
       didClaim.apply(body, { username: username, clientId: claims.client_id,
                              scope: claims.scope }, 'UserInfo response');
+      // Core 5.2 (#1328). A claims_locales on this request, even one that
+      // parses to nothing, overrides the token's. Absent uses the token's.
+      const locales = direct.locales != null ? direct.locales :
+        (Array.isArray(claims.claims_locales) ? claims.claims_locales : []);
+      require('../common/claim_locales').applyTo(body, {
+        locales: locales, username: username });
       return self.protectUserinfo(body, registered, base, claims);
     });
     protection.then(function (protectedOut) {
@@ -17376,6 +17419,7 @@ class OAuth2Server {
         // endpoint is what the UserInfo endpoint honours, and the access token
         // is the only thing that reaches it.
         claims: record.claims || null,
+        claimsLocales: record.claims_locales || null,
         // The grant these tokens are claimed under (#142).
         grant_id: record.grant_management ? record.grant_management.id
                                           : undefined,
@@ -18039,6 +18083,8 @@ class OAuth2Server {
         // make the UserInfo response change under a client that did nothing but
         // renew.
         claims: claims.claims || null,
+        claimsLocales: claims.claims_locales && claims.claims_locales.length ?
+          claims.claims_locales : null,
         // A refresh keeps whatever binding it had: re-binding to the key that
         // happens to have signed this request would let a stolen bound token be
         // laundered into one bound to the thief's key.
