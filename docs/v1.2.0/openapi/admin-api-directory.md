@@ -32,7 +32,7 @@ Unless an operation below says otherwise, any status it does not list answers th
 
 **The realm's dormant or disabled accounts, a page at a time**
 
-One page of Directory > Account review (ASVS 5.0.0 14.2.7): `list` is `dormant` (no sign-in for `account.dormantAfterDays`) or `disabled` (disabled for more than `account.disabledReviewAfterDays`). Each row names the person (`username`, `subject`), the day it is filed under, when they last signed in (`lastSignIn`) and what that time is (`basis`: an observed `sign-in`, a multi-factor sign-in recorded before 1.2.0 `mfa`, the account's creation `created`, or `backfill`), when tracking began (`tracked`), when the account was disabled (`disabledAt`), the days since (`idleDays`) and whether it is a service account. Read from an index kept by every sign-in and every write of a person's entry, never a walk of the directory: a page asks at most 400 index questions, and `complete: false` with `next` says the page stopped before the list's end. `next` is the cursor for `after`. Beside the rows: the three settings in force, whether the optional delete job is on (`deleting`) and the settings the page draws. Listing deletes nobody.
+One page of Directory > Account review (ASVS 5.0.0 14.2.7): `list` is `dormant` (no activity — a sign-in, a refresh token redeemed, a sign-on session used again — for `account.dormantAfterDays`) or `disabled` (disabled for more than `account.disabledReviewAfterDays`). Each row names the person (`username`, `subject`), the day it is filed under, when they last signed in (`lastSignIn`) and what that time is (`basis`: an observed `sign-in`, a multi-factor sign-in recorded before 1.2.0 `mfa`, the account's creation `created`, or `backfill`), when tracking began (`tracked`), when the account was disabled (`disabledAt`), the days since (`idleDays`) and whether it is a service account. Read from an index kept by every activity and every write of a person's entry, never a walk of the directory: a page asks at most 400 index questions, each one shard of one day, and `complete: false` with `next` says the page stopped before the list's end. `next` is the cursor for `after`. Beside the rows: the settings in force, who the optional delete may also delete (`deleteIncludes`), whether it is on (`deleting`) and the settings the page draws. Listing deletes nobody.
 
 Scope: `admin:read`.
 
@@ -54,6 +54,8 @@ Scope: `admin:read`.
 | `cutoff` | string | yes |  |
 | `days` | integer | yes |  |
 | `deleteDormantAfterDays` | integer | yes |  |
+| `deleteIncludes` | list | yes |  |
+| `deleteIncludes[]` | one of `administrators`, `scim`, `federated` |  |  |
 | `deleting` | boolean | yes |  |
 | `disabledReviewAfterDays` | integer | yes |  |
 | `dormantAfterDays` | integer | yes |  |

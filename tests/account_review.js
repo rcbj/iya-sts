@@ -166,13 +166,18 @@ function review(clock, asked, extra) {
       return { heldIdsFor: function (names) {
         const out = new Map();
         names.forEach(function (n) {
-          out.set(n, (ex.holding || {})[n] || []);
+          out.set(n, String(n).indexOf('key:') === 0
+            ? (ex.holding || {})[String(n).slice(4)] || [] : []);
         });
         return out;
       } };
     },
     subjectFor: function (u) {
       return (ex.subjects && ex.subjects[u]) || '';
+    },
+    keyOf: function (u) {
+      // The inventory's identity key, as the sign-out files a person.
+      return 'key:' + u;
     },
     nameFor: function (sub) {
       if (ex.names && Object.prototype.hasOwnProperty.call(ex.names, sub)) {

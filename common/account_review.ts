@@ -240,6 +240,7 @@ interface ReviewDeps {
   scheduler: () => Json;
   subjectFor: (username: string) => string;
   nameFor: (subject: string) => string;
+  keyOf: (username: string) => string;
 }
 
 /**
@@ -315,6 +316,13 @@ class AccountReview {
       },
       nameFor: function (subject: string): string {
         return String(helpers.nameForSubject(subject) || '');
+      },
+      // The identity key the sign-out inventory files a person under
+      // (`account_state.ts`'s `keyOf()`): a name it was not filed under
+      // would read as holding nothing.
+      keyOf: function (username: string): string {
+        const stats = require('./admin_stats');
+        return String(stats.identityKeyOf(username) || username);
       }
     };
   }
@@ -1180,8 +1188,11 @@ class AccountReview {
     const logout = this.deps.logout();
     if (named.length && logout && typeof logout.heldIdsFor === 'function') {
       try {
+        named.forEach((c: Json): void => {
+          c.key = this.deps.keyOf(c.name);
+        });
         heldBy = logout.heldIdsFor(named.map(function (c: Json): string {
-          return c.name;
+          return c.key;
         })) || new Map();
       } catch (e) {
         log.debug("Caught in AccountReview.deleteAsync(): " +
@@ -1220,7 +1231,7 @@ class AccountReview {
         continue;
       }
       const why = this.skipReason(c.name, v, includes,
-                                  heldBy.get(c.name) || []);
+                                  heldBy.get(c.key) || []);
       if (why) {
         spared[why] = (spared[why] || 0) + 1;
         continue;
