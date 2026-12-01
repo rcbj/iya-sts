@@ -3776,8 +3776,8 @@
     "text": "أصغر مفتاح RSA مقبول لـ OpenPGP"
   },
   "openpgp.minRsaBits|description": {
-    "en": "cd16018c848ce538",
-    "text": "أقصر مفتاح RSA، أساسيًا كان أو فرعيًا، يقبله تسجيل OpenPGP. تُقبل Ed25519 وEd448 وECDSA وECDH على P-256 وP-384 وP-521، وX25519 وX448، ومركّبات RFC 9980‏ ML-DSA-65+Ed25519 وML-DSA-87+Ed448 وML-KEM-768+X25519 وML-KEM-1024+X448 عندما يسمّيها openpgp.algorithms. ولا تُقبل أبدًا DSA وElGamal ومنحنيات Brainpool وSLH-DSA (STS-OPENPGP-0004)."
+    "en": "2070d1e2236cc88b",
+    "text": "أقصر مفتاح RSA، أساسيًا كان أو فرعيًا، يقبله تسجيل OpenPGP. تُقبل Ed25519 وEd448 وECDSA وECDH على P-256 وP-384 وP-521، وX25519 وX448، ومركّبات RFC 9980‏ ML-DSA-65+Ed25519 وML-DSA-87+Ed448 وML-KEM-768+X25519 وML-KEM-1024+X448، وSLH-DSA-SHAKE-128s وSLH-DSA-SHAKE-128f وSLH-DSA-SHAKE-256s على مفتاح v6، عندما يسمّيها openpgp.algorithms. ولا تُقبل أبدًا DSA وElGamal ومنحنيات Brainpool (STS-OPENPGP-0004)."
   },
   "yubiotp.allowPlaintextImport|label": {
     "en": "b1c1ac235f98cc47",

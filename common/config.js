@@ -8282,12 +8282,13 @@ const SETTINGS = [
     max: 16384, runtime: true,
     description: 'The shortest RSA key, primary or subkey, an OpenPGP ' +
                  'registration accepts. Ed25519, Ed448, ECDSA and ECDH on ' +
-                 'P-256, P-384 and P-521, X25519 and X448, and the RFC ' +
-                 '9980 composites ML-DSA-65+Ed25519, ML-DSA-87+Ed448, ' +
-                 'ML-KEM-768+X25519 and ML-KEM-1024+X448 are accepted ' +
-                 'when openpgp.algorithms names them. DSA, ElGamal, the ' +
-                 'Brainpool curves and SLH-DSA never are ' +
-                 '(STS-OPENPGP-0004).' },
+                 'P-256, P-384 and P-521, X25519 and X448, the RFC 9980 ' +
+                 'composites ML-DSA-65+Ed25519, ML-DSA-87+Ed448, ' +
+                 'ML-KEM-768+X25519 and ML-KEM-1024+X448, and ' +
+                 'SLH-DSA-SHAKE-128s, SLH-DSA-SHAKE-128f and ' +
+                 'SLH-DSA-SHAKE-256s on a v6 key, are accepted when ' +
+                 'openpgp.algorithms names them. DSA, ElGamal and the ' +
+                 'Brainpool curves never are (STS-OPENPGP-0004).' },
 
   // #1955 P5: a CSV of YubiKey OTP secrets in the clear.
   // `common/mode.js`'s `refusesPlaintextYubiCsv()` reads it.

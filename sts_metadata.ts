@@ -3807,11 +3807,12 @@ const SPECS: Spec[] = [
   { id: 'rfc9580', name: 'OpenPGP (RFC 9580)',
     where: 'IETF', url: 'https://www.rfc-editor.org/rfc/rfc9580',
     coverage: 'partial: reading a transferable public key, v6 and (RFC ' +
-              '4880) v4, verifying a cleartext signature by a signing ' +
-              'key of it, and encrypting a message to its encryption key. ' +
+              '4880) v4, verifying a cleartext signature by a signing key ' +
+              'of it, and encrypting a message to its encryption key. ' +
               'Classical algorithms go through openpgp.js. RFC 9980 ' +
-              'composites are read here (see rfc9980). Ed25519, Ed448, ' +
-              'ECDSA and ECDH on the NIST curves, X25519, X448 and RSA of ' +
+              'composites and standalone SLH-DSA (algorithm ids 32, 33 and ' +
+              '34) are read here (see rfc9980). Ed25519, Ed448, ECDSA and ' +
+              'ECDH on the NIST curves, X25519, X448 and RSA of ' +
               'openpgp.minRsaBits are accepted; DSA, ElGamal and Brainpool ' +
               'are refused. Missing: signing, decryption, a keyring, a ' +
               'keyserver.' },
@@ -3828,16 +3829,24 @@ const SPECS: Spec[] = [
               'the NIST curves, or RSA. DSA, ElGamal and Brainpool are ' +
               'refused. Missing: signing, decryption, a keyring, a ' +
               'keyserver.' },
+  // #2275: standalone SLH-DSA (algorithms 32, 33 and 34) since #2220.
   { id: 'rfc9980', name: 'Post-Quantum Cryptography in OpenPGP (RFC 9980)',
     where: 'IETF', url: 'https://www.rfc-editor.org/rfc/rfc9980',
-    coverage: 'partial: ML-DSA-65+Ed25519 and ML-DSA-87+Ed448 ' +
-              'signatures, and ML-KEM-768+X25519 and ML-KEM-1024+X448 ' +
-              'encryption, at registration and when a stored key is used. ' +
-              'A composite counts as post-quantum. openpgp.pqcOnly narrows ' +
-              'registration only. Both halves of a signature are verified ' +
-              'by common/crypto_impl/openpgp_pqc.js. Missing: SLH-DSA ' +
-              '(algorithm ids 32-34), and this service does not generate ' +
-              'an RFC 9980 key. openpgp.js does not parse these keys.' },
+    coverage: 'partial: ML-DSA-65+Ed25519 and ML-DSA-87+Ed448 signatures, ' +
+              'standalone SLH-DSA-SHAKE-128s, SLH-DSA-SHAKE-128f and ' +
+              'SLH-DSA-SHAKE-256s (algorithm ids 32, 33 and 34, RFC 9980 ' +
+              'section 7, v6 only), and ML-KEM-768+X25519 and ' +
+              'ML-KEM-1024+X448 encryption, at registration and when a ' +
+              'stored key is used. A composite and an SLH-DSA key count as ' +
+              'post-quantum. openpgp.pqcOnly narrows registration only. ' +
+              'Both halves of a composite signature are verified, and an ' +
+              'SLH-DSA signature is verified over a digest of at least 256 ' +
+              'bits (SHA-1 and SHA2-224 refused), by ' +
+              'common/crypto_impl/openpgp_pqc.js through node\'s OpenSSL. A ' +
+              'v4 SLH-DSA key is refused. A runtime without SLH-DSA leaves ' +
+              'the key unchecked and not accepted. Missing: this service ' +
+              'does not generate an RFC 9980 key and does not sign OpenPGP ' +
+              'messages. openpgp.js does not parse these keys.' },
   { id: 'rfc3156', name: 'MIME Security with OpenPGP (RFC 3156)',
     where: 'IETF', url: 'https://www.rfc-editor.org/rfc/rfc3156',
     coverage: 'partial: multipart/encrypted with an application/' +

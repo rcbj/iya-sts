@@ -134,7 +134,7 @@ the modules in it.
 | [One-time code tokens](docs/v1.2.0/one-time-code-tokens.md) | RFC 4226 (HOTP), RFC 6030 (PSKC) | A counter-based second factor from a YubiKey HOTP slot or a vendor seed file. |
 | [YubiKey OTP](docs/v1.2.0/yubiotp.md) | Yubico OTP, YK-VAL 2.0 | Local validation of a YubiKey OTP, and an optional YK-VAL 2.0 server. Nothing is sent to YubiCloud. |
 | [Hardware tokens](docs/v1.2.0/hardware-tokens.md) | NIST SP 800-73-4, FIPS 201-3, YubiKey PIV attestation, WebAuthn enterprise attestation | A register of physical keys, PIV certificates from attested keys, and lost-token retirement. |
-| [OpenPGP keys and encrypted mail](docs/v1.2.0/openpgp.md) | RFC 9580, RFC 4880, RFC 9980, RFC 3156, RFC 8551, RFC 9629, RFC 9935, OpenPGP Web Key Directory | A person's OpenPGP key, publication in the Web Key Directory, and mail encrypted to that key or to an S/MIME certificate, classical or post-quantum. |
+| [OpenPGP keys and encrypted mail](docs/v1.2.0/openpgp.md) | RFC 9580, RFC 4880, RFC 9980, RFC 3156, RFC 8551, RFC 9629, RFC 9935, OpenPGP Web Key Directory | A person's OpenPGP key, publication in the Web Key Directory, and mail encrypted to that key or to an S/MIME certificate, classical or post-quantum, including SLH-DSA. |
 | [TLS / mutual TLS](docs/v1.2.0/tls.md) | RFC 8446, RFC 5280 | Client certificates on the main port, and certificate sign-in. |
 | [OpenID for Verifiable Credentials](docs/v1.2.0/oid4vci.md) | OpenID4VCI 1.0, OpenID4VP 1.0, SD-JWT VC, W3C DID Core, Token/Bitstring Status List | A credential issuer, a verifier, status lists and wallet sign-in. |
 | [Shared Signals](docs/v1.2.0/shared-signals.md) | OpenID SSF 1.0, CAEP, RISC, RFC 8417, RFC 8935/8936 | A security event transmitter, and a receiver of its own. |

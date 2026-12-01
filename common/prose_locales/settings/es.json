@@ -3776,8 +3776,8 @@
     "text": "Clave OpenPGP RSA más pequeña"
   },
   "openpgp.minRsaBits|description": {
-    "en": "cd16018c848ce538",
-    "text": "La clave RSA más corta, principal o subclave, que acepta un registro OpenPGP. Se aceptan Ed25519, Ed448, ECDSA y ECDH sobre P-256, P-384 y P-521, X25519 y X448, y los compuestos RFC 9980 ML-DSA-65+Ed25519, ML-DSA-87+Ed448, ML-KEM-768+X25519 y ML-KEM-1024+X448 cuando openpgp.algorithms los nombra. DSA, ElGamal, las curvas Brainpool y SLH-DSA nunca se aceptan (STS-OPENPGP-0004)."
+    "en": "2070d1e2236cc88b",
+    "text": "La clave RSA más corta, principal o subclave, que acepta un registro OpenPGP. Se aceptan Ed25519, Ed448, ECDSA y ECDH sobre P-256, P-384 y P-521, X25519 y X448, los compuestos RFC 9980 ML-DSA-65+Ed25519, ML-DSA-87+Ed448, ML-KEM-768+X25519 y ML-KEM-1024+X448, y SLH-DSA-SHAKE-128s, SLH-DSA-SHAKE-128f and SLH-DSA-SHAKE-256s en una clave v6, cuando openpgp.algorithms los nombra. DSA, ElGamal, las curvas Brainpool nunca se aceptan (STS-OPENPGP-0004)."
   },
   "yubiotp.allowPlaintextImport|label": {
     "en": "b1c1ac235f98cc47",

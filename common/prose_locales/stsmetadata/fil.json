@@ -796,16 +796,16 @@
     "text": "partial: pag-sign, relaxed/relaxed, rsa-sha256 na may key na hindi bababa sa 2048 bit (RFC 8301), sa common/crypto.js, sa ipinapadala ng SMTP transport kapag may naka-configure na domain. Wala: simple canonicalization, l= at pag-verify ng mail na ipinadala ng iba — walang tinatanggap na mail ang serbisyong ito. Walang nakarehistrong post-quantum algorithm ang DKIM."
   },
   "stsmetadata.specs.rfc9580.coverage": {
-    "en": "a2930bdb8ffe747d",
-    "text": "partial: pagbasa ng transferable public key, v6 at (RFC 4880) v4, pag-verify ng cleartext signature ng isang signing key nito, at pag-encrypt ng mensahe sa encryption key nito, Ang mga classical na algorithm ay dumadaan sa openpgp.js. Ang mga composite ng RFC 9980 ay binabasa rito (tingnan ang rfc9980). Tinatanggap ang Ed25519, Ed448, ECDSA at ECDH sa mga NIST curve, X25519, X448 at RSA na openpgp.minRsaBits; tinatanggihan ang DSA, ElGamal at Brainpool. Kulang: pagpirma, decryption, keyring, keyserver."
+    "en": "f57c7f0a01defe54",
+    "text": "partial: pagbasa ng transferable public key, v6 at (RFC 4880) v4, pag-verify ng cleartext signature ng isang signing key nito, at pag-encrypt ng mensahe sa encryption key nito, Ang mga classical na algorithm ay dumadaan sa openpgp.js. Ang mga composite ng RFC 9980 at ang standalone na SLH-DSA (mga algorithm id 32, 33 at 34) ay binabasa rito (tingnan ang rfc9980). Tinatanggap ang Ed25519, Ed448, ECDSA at ECDH sa mga NIST curve, X25519, X448 at RSA na openpgp.minRsaBits; tinatanggihan ang DSA, ElGamal at Brainpool. Kulang: pagpirma, decryption, keyring, keyserver."
   },
   "stsmetadata.specs.rfc4880.coverage": {
     "en": "1ade09553537cdba",
     "text": "partial, para sa mga v4 key (pinalitan ito ng RFC 9580, at ang v6 key ay sumusunod sa rfc9580): isang transferable public key na binabasa kasama ang mga self-signature nito, isang cleartext signature ng signing key nito na vine-verify, at isang mensaheng ine-encrypt sa encryption key nito, sa pamamagitan ng openpgp.js. Ang mga signing key ay maaaring EdDSA sa Ed25519, ECDSA sa P-256, P-384 at P-521, o RSA na openpgp.minRsaBits; ang mga encryption key ay ECDH sa Curve25519 at sa mga NIST curve, o RSA. Tinatanggihan ang DSA, ElGamal at Brainpool. Kulang: pag-sign, decryption, keyring, keyserver."
   },
   "stsmetadata.specs.rfc9980.coverage": {
-    "en": "5feb46765c8bc465",
-    "text": "partial: mga pirma ng ML-DSA-65+Ed25519 at ML-DSA-87+Ed448, at pag-encrypt ng ML-KEM-768+X25519 at ML-KEM-1024+X448, sa pagrehistro at kapag ginamit ang isang nakaimbak na key. Ang composite ay post-quantum. Nililimitahan ng openpgp.pqcOnly ang pagrehistro lamang. Ang parehong hati ng isang pirma ay sine-verify ng common/crypto_impl/openpgp_pqc.js. Kulang: SLH-DSA (mga algorithm id 32-34), at hindi bumubuo ang serbisyong ito ng key na RFC 9980. Hindi binibigyang-kahulugan ng openpgp.js ang mga key na ito."
+    "en": "23c8460eb847b986",
+    "text": "partial: mga pirma ng ML-DSA-65+Ed25519 at ML-DSA-87+Ed448, standalone na SLH-DSA-SHAKE-128s, SLH-DSA-SHAKE-128f at SLH-DSA-SHAKE-256s (mga algorithm id 32, 33 at 34, RFC 9980 seksyon 7, v6 key lamang), at pag-encrypt ng ML-KEM-768+X25519 at ML-KEM-1024+X448, sa pagrehistro at kapag ginamit ang isang nakaimbak na key. Ang composite at ang SLH-DSA key ay post-quantum. Nililimitahan ng openpgp.pqcOnly ang pagrehistro lamang. Ang parehong hati ng isang composite na pirma ay sine-verify, at ang isang SLH-DSA na pirma ay sine-verify sa isang digest na hindi bababa sa 256 bit (tinatanggihan ang SHA-1 at SHA2-224), ng common/crypto_impl/openpgp_pqc.js sa pamamagitan ng OpenSSL ng node. Tinatanggihan ang v4 na SLH-DSA key. Ang isang runtime na walang SLH-DSA ay iniiwan ang key na hindi nasuri at hindi tinatanggap. Kulang: hindi bumubuo ang serbisyong ito ng key na RFC 9980 at hindi lumalagda ng mensaheng OpenPGP. Hindi binibigyang-kahulugan ng openpgp.js ang mga key na ito."
   },
   "stsmetadata.specs.rfc3156.coverage": {
     "en": "aa799b14a54ace0f",

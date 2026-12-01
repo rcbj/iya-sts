@@ -796,16 +796,16 @@
     "text": "partial：签名，relaxed/relaxed，使用至少 2048 位密钥的 rsa-sha256（RFC 8301），在 common/crypto.js 中实现，作用于配置了域时 SMTP 传输发送的内容。缺失：simple 规范化、l= 以及对他人所发邮件的验证——本服务不接收任何邮件。DKIM 尚未注册任何后量子算法。"
   },
   "stsmetadata.specs.rfc9580.coverage": {
-    "en": "a2930bdb8ffe747d",
-    "text": "partial：读取 v6 和（RFC 4880）v4 可传输公钥，验证由其签名密钥作出的明文签名，并将消息加密至其加密密钥，经典算法通过 openpgp.js 完成。RFC 9980 复合密钥在此读取（见 rfc9980）。接受 Ed25519、Ed448、NIST 曲线上的 ECDSA 和 ECDH、X25519、X448 以及长度为 openpgp.minRsaBits 的 RSA；拒绝 DSA、ElGamal 和 Brainpool。缺少：签名、解密、密钥环、密钥服务器。"
+    "en": "f57c7f0a01defe54",
+    "text": "partial：读取 v6 和（RFC 4880）v4 可传输公钥，验证由其签名密钥作出的明文签名，并将消息加密至其加密密钥，经典算法通过 openpgp.js 完成。RFC 9980 复合密钥和独立 SLH-DSA（算法标识 32、33 和 34）在此读取（见 rfc9980）。接受 Ed25519、Ed448、NIST 曲线上的 ECDSA 和 ECDH、X25519、X448 以及长度为 openpgp.minRsaBits 的 RSA；拒绝 DSA、ElGamal 和 Brainpool。缺少：签名、解密、密钥环、密钥服务器。"
   },
   "stsmetadata.specs.rfc4880.coverage": {
     "en": "1ade09553537cdba",
     "text": "partial，适用于 v4 密钥（RFC 9580 已将其废止，v6 密钥遵循 rfc9580）：通过 openpgp.js 读取带自签名的可传输公钥，验证由其签名密钥生成的明文签名，并将消息加密给其加密密钥。签名密钥可以是 Ed25519 上的 EdDSA，P-256、P-384 和 P-521 上的 ECDSA，或位数达到 openpgp.minRsaBits 的 RSA；加密密钥可以是 Curve25519 和 NIST 曲线上的 ECDH，或 RSA。DSA、ElGamal 和 Brainpool 被拒绝。缺失：签名、解密、密钥环、密钥服务器。"
   },
   "stsmetadata.specs.rfc9980.coverage": {
-    "en": "5feb46765c8bc465",
-    "text": "partial：登记时以及使用已存储密钥时的 ML-DSA-65+Ed25519 与 ML-DSA-87+Ed448 签名，以及 ML-KEM-768+X25519 与 ML-KEM-1024+X448 加密。复合算法计为后量子。openpgp.pqcOnly 只收窄登记。签名的两部分由 common/crypto_impl/openpgp_pqc.js 核验。缺少：SLH-DSA（算法标识 32-34），且本服务不生成 RFC 9980 密钥。openpgp.js 不解析这些密钥。"
+    "en": "23c8460eb847b986",
+    "text": "partial：登记时以及使用已存储密钥时的 ML-DSA-65+Ed25519 与 ML-DSA-87+Ed448 签名，独立的 SLH-DSA-SHAKE-128s、SLH-DSA-SHAKE-128f 和 SLH-DSA-SHAKE-256s（算法标识 32、33 和 34，RFC 9980 第 7 节，仅 v6 密钥），以及 ML-KEM-768+X25519 与 ML-KEM-1024+X448 加密。复合算法和 SLH-DSA 密钥计为后量子。openpgp.pqcOnly 只收窄登记。复合签名的两部分由 common/crypto_impl/openpgp_pqc.js 核验，SLH-DSA 签名在至少 256 位的摘要上核验（拒绝 SHA-1 和 SHA2-224），经由 node 的 OpenSSL。v4 的 SLH-DSA 密钥被拒绝。没有 SLH-DSA 的运行时让密钥保持未核验且不接受。缺少：本服务不生成 RFC 9980 密钥，也不签署 OpenPGP 消息。openpgp.js 不解析这些密钥。"
   },
   "stsmetadata.specs.rfc3156.coverage": {
     "en": "aa799b14a54ace0f",
