@@ -1257,8 +1257,8 @@ before it stores a result whose own size would pass the bytes, removing
 the build file. All three are `STS-REPORT-0063`, HTTP 429 at the API. The
 tally has one writer (the drain's fence) and is keyed by job, so a retry
 counts once; `reportRetainWork()` releases what it expires or drops and
-then `reconcile()`s every owner from the rows it walked, which mends a
-crash between a store and its tally within one pass. No delete of a
+then `rewriteFromJobs()` rewrites every owner from the rows it walked, which
+mends a crash between a store and its tally within one pass. No delete of a
 result exists yet, so a person at the limit waits for
 `report.artifactRetentionS`. `tests/user_upload_quotas.js` E.
 

@@ -31,11 +31,11 @@
 // row as replicated.
 //
 // THE RETENTION PASS RECONCILES IT. `reportRetainWork()` already walks the
-// realm's jobs; at its end `reconcile()` rewrites each owner's row from the
-// completed jobs it found, so a tally a crash left behind (a result stored
-// and the process gone before the tally was written, or a lease change
-// mid-run) is right again within one pass. A row is written only when it
-// differs.
+// realm's jobs; at its end `rewriteFromJobs()` rewrites each owner's row
+// from the completed jobs it found, so a tally a crash left behind (a
+// result stored and the process gone before the tally was written, or a
+// lease change mid-run) is right again within one pass. A row is written
+// only when it differs.
 //
 // Checked three times: when a job is queued (`reportSubmit()`: held results
 // plus queued and running jobs at the count, or the bytes already at the
@@ -197,8 +197,11 @@ class ReportHoldings {
    * @param jobs - the realm's job rows, as `stores.listJobs()` answers
    * @returns how many rows were rewritten
    */
-  static reconcile(jobs: any[]): number {
-    log.debug("Entering ReportHoldings.reconcile().");
+  // NOT `reconcile()` (#2382): `tests/no_full_directory_walk_in_jobs.js`
+  // follows a job's calls by bare name and stops at a name defined in more
+  // than three files, and a fourth `reconcile` hid SCIM's walk from it.
+  static rewriteFromJobs(jobs: any[]): number {
+    log.debug("Entering ReportHoldings.rewriteFromJobs().");
     const truth: Record<string, Record<string, number>> = {};
     (jobs || []).forEach(function (job: any): void {
       const owner = String((job && job.owner) || '');
@@ -232,7 +235,8 @@ class ReportHoldings {
         rewritten += 1;
       }
     });
-    log.debug("Leaving ReportHoldings.reconcile(). " + rewritten + ".");
+    log.debug("Leaving ReportHoldings.rewriteFromJobs(). " + rewritten +
+              ".");
     return rewritten;
   }
 }
