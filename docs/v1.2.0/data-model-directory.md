@@ -35,7 +35,7 @@ Do not edit it by hand.
 | [Kerberos trust](#kerberos-trust) | `KerberosTrust` | ou=kerberosTrusts | 8 |
 | [OpenID Federation entry](#openid-federation-entry) | `Oidfed` | ou=oidfed | 5 |
 | [Operational attributes](#operational-attributes) | `Operational` |  | 6 |
-| [Person](#person) | `Person` | ou=users | 140 |
+| [Person](#person) | `Person` | ou=users | 141 |
 | [Attribute policy](#attribute-policy) | `PolicyAttributes` | ou=attributePolicies | 9 |
 | [Attribute policy on a person](#attribute-policy-on-a-person) | `PolicyAttributesOnPerson` | on the person | 1 |
 | [Authentication policy](#authentication-policy) | `PolicyAuthn` | ou=authnPolicies | 33 |
@@ -846,6 +846,7 @@ No SCHEMA export. One person is one entry, RDN uid.
 | `stsIdaVerification` | one | this service | `1.3.6.1.4.1.67607.1.1.567` | Secret. AND A TENTH (#127, 2026-09-23): the person's IDENTITY VERIFICATIONS for OpenID Connect for Identity Assurance — one JSON value holding each verification's trust framework, time and evidence. Evidence carries document numbers and a voucher's name, so it is withheld from every read like the credentials beside it (SECRET_ATTRIBUTES). `common/identity_assurance.ts` keeps them. |
 | `stsKrb5KeyInfo` | one | this service | `1.3.6.1.4.1.67607.1.1.568` | The public half of the person's Kerberos keys, one JSON value: the key version number, the encryption types and when they were derived. |
 | `stsKrb5Keys` | one | this service | `1.3.6.1.4.1.67607.1.1.569` | Secret. The person's Kerberos long-term keys for every encryption type, derived from their password, as one sealed value. Password-equivalent, so withheld from every read, ciphertext included. |
+| `stsLocalizedClaims` | one | this service | `1.3.6.1.4.1.67607.1.1.1300` | Per-language values of the eight OpenID Connect claims that take a language (name, given_name, family_name, middle_name, nickname, address, profile, website), one JSON object (#1328, Core 5.2). Written only by the localized-claims door. Absent means the directory default, untagged. |
 | `stsMailEncryption` | one | this service | `1.3.6.1.4.1.67607.1.1.920` | How mail to the person is encrypted: none, openpgp (PGP/MIME to stsOpenPgpKey) or smime (S/MIME to userSMIMECertificate), chosen on /portal/openpgp (#1955). Absent is none. |
 | `stsMailVerified` | one | this service | `1.3.6.1.4.1.67607.1.1.578` | THE MAIL CHANNEL'S ADDRESS VERIFICATION (#63, 2026-09-22) — see readPersonFlags(): the address a person proved they receive mail at, and the pending link's hash, expiry and the address it was sent to. |
 | `stsMailVerifyAddress` | one | this service | `1.3.6.1.4.1.67607.1.1.579` | THE MAIL CHANNEL'S ADDRESS VERIFICATION (#63, 2026-09-22) — see readPersonFlags(): the address a person proved they receive mail at, and the pending link's hash, expiry and the address it was sent to. |

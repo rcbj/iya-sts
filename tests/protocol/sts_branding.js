@@ -243,6 +243,9 @@ async function sectionA() {
     assert.deepStrictEqual(view.body.colours, { accent: "#12107c",
       page: "#f4f4f7", card: "#ffffff", text: "#222222" });
     assert.strictEqual(view.body.derived.muted, "#666666");
+    assert.deepStrictEqual(view.body.dark.colours, { accent: "#8b93e6",
+      page: "#121218", card: "#1e1e2a", text: "#e8e8f2" });
+    assert.strictEqual(view.body.dark.derived.onAccent, "#000000");
     assert.strictEqual(view.body.realm, REALM);
     assert.strictEqual(view.body.previewUrl,
                        PREFIX + "/web/branding/preview");
@@ -266,6 +269,8 @@ async function sectionA() {
               "card");
     assert.ok(/html\[data-sts-layout=split\]/.test(css.raw), "split rule");
     assert.ok(!/background:#f4f4f7/.test(css.raw), "a bare page colour");
+    assert.ok(/@media \(prefers-color-scheme: dark\)\{:root\{/.test(
+      css.raw) && /--sts-accent:#8b93e6/.test(css.raw), "dark defaults");
   });
   const portal = await send(base + PREFIX + "/portal/portal.css");
   check("so does the portal's own stylesheet", function () {
@@ -373,6 +378,40 @@ async function sectionC() {
     assert.ok(!links(front.raw).some(function (l) {
       return /theme\.css/.test(l);
     }), JSON.stringify(links(front.raw)));
+  });
+  const darkPale = await refusedWith("STS-AUTHN-0544", function () {
+    return postJson(API + "/branding/save",
+                    { "branding.darkTextColor": "#222222" });
+  });
+  check("dark text below AA against the dark card is refused, naming " +
+        "both settings", function () {
+    assert.strictEqual(darkPale.status, 400, darkPale.raw.slice(0, 400));
+    assert.ok(/branding\.darkTextColor/.test(darkPale.raw) &&
+              /branding\.darkCardColor/.test(darkPale.raw),
+              darkPale.raw.slice(0, 500));
+  });
+  await ok(API + "/branding/save", {
+    "branding.darkCardColor": "#0b0b12",
+    "branding.darkTextColor": "#f5f5ff",
+    "branding.darkAccentColor": "#b4b8ff" }, "saved a dark palette");
+  const again = await send(API + "/branding");
+  check("the dark palette is saved on its own and the light card stays",
+        function () {
+    assert.strictEqual(again.body.colours.card, "#111111");
+    assert.deepStrictEqual(again.body.dark.colours, {
+      accent: "#b4b8ff", page: "#121218", card: "#0b0b12",
+      text: "#f5f5ff" });
+  });
+  const themed = await send(base + PREFIX + "/web/theme.css");
+  check("theme.css keeps the light card out of the dark scheme",
+        function () {
+    const at = themed.raw.indexOf("@media (prefers-color-scheme: dark)");
+    const half = at < 0 ? "" : themed.raw.slice(at);
+    assert.ok(at > 0, themed.raw);
+    assert.ok(/--sts-card:#0b0b12/.test(half), half);
+    assert.ok(!/#111111/.test(half), half);
+    assert.ok(/--sts-card:#111111/.test(themed.raw.slice(0, at)),
+              themed.raw);
   });
   log.debug("Leaving sectionC().");
 }

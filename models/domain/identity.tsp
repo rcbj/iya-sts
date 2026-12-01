@@ -348,6 +348,11 @@ model Credential {
 
   @fromAttr(#{attr: "stsClaimSourceTokens", secret: true})
   `claimSourceTokens`?: string;
+
+  // #1328. The model has to name a reader. Issuance reads the attribute
+  // itself and does not release this field as a claim.
+  @fromAttr(#{attr: "stsLocalizedClaims"})
+  `localizedClaims`?: string;
 }
 
 @domain(#{

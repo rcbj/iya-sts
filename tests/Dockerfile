@@ -342,6 +342,15 @@ FROM node:24.22.1-bookworm AS vc-suites
 COPY tests/vc-suites/fetch-suites.sh /usr/src/fetch-suites.sh
 RUN /usr/src/fetch-suites.sh /opt/vc-suites
 
+# THE BISCUIT CONFORMANCE SAMPLES (#2413), biscuit-auth/biscuit's
+# samples/current/ at a pinned commit, each file checked against
+# tests/tools/biscuit-samples.sha256. Never committed: samples.json carries
+# the samples' root private key. tests/biscuit_native_*.js read them.
+FROM node:24.22.1-bookworm AS biscuit-samples
+COPY tests/tools/fetch-biscuit-samples.sh tests/tools/biscuit-samples.sha256 /usr/src/
+RUN /usr/src/fetch-biscuit-samples.sh /usr/src/biscuit-samples.sha256 \
+      /opt/biscuit-samples
+
 FROM golang:1.26 AS scim2-test-suite
 COPY tests/scim-conformance/build-test-suite.sh /usr/src/build-test-suite.sh
 RUN /usr/src/build-test-suite.sh /opt/scim2-test-suite
@@ -527,9 +536,13 @@ RUN wget -q -O chrome-linux64.zip https://storage.googleapis.com/chrome-for-test
 # A C COMPILER FOR build-native.sh (#40, 2026-09-21), in a layer of its own
 # BELOW the source copy and ABOVE nothing that downloads a browser, so that
 # adding it cost no cached Chrome layer. See the service Dockerfile.
+# libssl-dev (#2413): tests/biscuit_native_sanitized.js builds the Biscuit
+# engine again as a standalone program under AddressSanitizer and UBSan,
+# with its fuzzer, and a program (unlike the addon, which resolves against
+# node's own OpenSSL) links the system libcrypto. Only this image has it.
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get -y install --no-install-recommends \
-        gcc libc6-dev \
+        gcc libc6-dev libssl-dev \
     && rm -rf /var/lib/apt/lists/*
 # MIT KERBEROS FOR sts_kerberos_keytab.js (#59, 2026-09-22): `kinit -k -t` and
 # `klist -k` against a keytab the service handed out, so the file is used by
@@ -708,6 +721,8 @@ COPY --from=corpora /usr/src/sts/tests/vectors /usr/src/sts/tests/vectors
 # one other checkouts' builds of this file already cached.
 COPY --from=vc-suites /opt/vc-suites /opt/vc-suites
 ENV STS_VC_SUITES_DIR=/opt/vc-suites
+COPY --from=biscuit-samples /opt/biscuit-samples /opt/biscuit-samples
+ENV STS_BISCUIT_SAMPLES_DIR=/opt/biscuit-samples
 
 # THE LAST TWO SCEP CLIENTS (#249, #250), here rather than beside the other
 # three so that adding them rebuilt no layer above. certmonger is Ubuntu's

@@ -3074,7 +3074,11 @@ const SPECS: Spec[] = [
               'which also takes the access token in a form body, and in the ' +
               'ID Token only for response_type id_token. Section 5.5\'s ' +
               'claims request with section 5.2 language tags; claims_locales ' +
-              'and ui_locales accepted, answered in English. Section 8\'s ' +
+              'selects a stored language of name, given_name, family_name, ' +
+              'middle_name, nickname, address, profile and website (one ' +
+              'language replaces the untagged claim, several also return ' +
+              'claim#tag); ui_locales is honoured on the sign-in and ' +
+              'consent screens. Section 8\'s ' +
               'pairwise subject identifiers with a validated ' +
               'sector_identifier_uri. Section 9\'s client authentication ' +
               'with token_endpoint_auth_signing_alg enforced; a code bound ' +

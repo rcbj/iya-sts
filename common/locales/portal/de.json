@@ -20,6 +20,8 @@
   "nav.email.heading": "Ihre E-Mail-Adresse und Nachrichten",
   "nav.pseudonyms.label": "Anmeldenamen",
   "nav.pseudonyms.heading": "Namen, mit denen Sie sich anmelden können",
+  "nav.claim-languages.label": "Anspruchssprachen",
+  "nav.claim-languages.heading": "Namen und Adressen in einer anderen Sprache",
   "section.owned.title": "Ressourcen, die ich besitze",
   "section.owned.what": "Die Rollen, Gruppen, Dienstkonten und Anwendungen, die Sie oder eine Gruppe, der Sie angehören, als Eigentümer nennen.",
   "nav.owned.roles.label": "Rollen",

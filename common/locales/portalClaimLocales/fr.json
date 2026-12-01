@@ -1,0 +1,20 @@
+{
+  "heading": "Noms et adresses dans une autre langue",
+  "intro": "Un nom, un surnom, une adresse, un profil ou un site peut être enregistré dans une autre langue. Une seule langue demandée remplace la valeur habituelle. Plusieurs renvoient chaque langue à côté.",
+  "none": "Aucune pour le moment.",
+  "claim": "Revendication",
+  "locale": "Langue",
+  "value": "Valeur",
+  "save": "Enregistrer cette langue",
+  "remove": "Retirer",
+  "addressNote": "Pour une adresse, remplissez les champs d'adresse. La case valeur sert à toute autre revendication.",
+  "formatted": "Adresse formatée",
+  "street_address": "Voie",
+  "locality": "Localité",
+  "region": "Région",
+  "postal_code": "Code postal",
+  "country": "Pays",
+  "thClaim": "Revendication",
+  "thLocale": "Langue",
+  "thValue": "Valeur"
+}
