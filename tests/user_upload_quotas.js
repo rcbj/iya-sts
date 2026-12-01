@@ -525,13 +525,13 @@ async function partE(t) {
     Holdings.add('nobody-now', 'ghost', 5);
     stores.putJob(Object.assign(job('job-g', 'nobody-now'),
       { status: 'failed' }));
-    t.equal(Holdings.reconcile(stores.listJobs()) >= 1 &&
+    t.equal(Holdings.rewriteFromJobs(stores.listJobs()) >= 1 &&
             Holdings.of('nobody-now').count, 0,
             'E11. a tally with no completed job behind it is cleared');
     // AN OWNER WITH NO JOB LEFT AT ALL (#2373's review): a tally a crash
     // left after its last job was removed was never walked.
     Holdings.add('gone-owner', 'orphan', 7);
-    t.equal(Holdings.reconcile(stores.listJobs()) >= 1 &&
+    t.equal(Holdings.rewriteFromJobs(stores.listJobs()) >= 1 &&
             Holdings.of('gone-owner').count, 0,
             'E12. a tally whose owner has no job left is cleared');
   } finally {
