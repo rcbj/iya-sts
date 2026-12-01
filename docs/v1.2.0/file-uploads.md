@@ -48,7 +48,11 @@ another. Somebody who already held more than the cap keeps what they hold and
 is refused only the next one. The one exception is a rotation that revokes
 the key pair it replaces in the same act — a remote PEP's signing key issued
 with `revokePrevious` ([Remote PEP](remote-pep.md)): the replaced key pair
-stops counting at once, so such a rotation can run indefinitely.
+stops counting at once, so such a rotation can run indefinitely. The same
+holds for a TLS client or message-signing certificate issued with
+`replaces`, naming the valid certificates it replaces. Expiry is read from
+the certificate's date, so a revoked one stops counting when it expires.
+Each of these is issued to one holder at a time, on every node.
 
 The other things a person keeps on the portal were already capped per person
 by everything they hold: enrolled certificates
@@ -60,8 +64,10 @@ dropped) and DIDs (`did.personMaxPerPerson` active and 25 records in all). An
 OpenPGP key and an S/MIME certificate are one each, replaced in place.
 
 A dataset upload's place is given back when its import ends, however it ends.
-If a node stops in the middle of one, its places are given back once nobody
-has renewed them for `risk.importStallMinutes` (15). A report result is given
+If a node stops in the middle of one, its places are given back within two
+periods of `risk.importStallMinutes` (15), however busy the realm is: a
+live upload is carried into each new period by its process, and one nobody
+carries forward leaves the count. A report result is given
 back when it expires (`report.artifactRetentionS`).
 
 ## When a file is malicious

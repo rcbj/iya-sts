@@ -200,6 +200,8 @@ const config = require('./config');
 // sends the response; it is never part of anything serialised.
 const errorCodes = require('./error_codes');
 const DomainClasses = require('./domain_classes');
+const holderLockModule = require('./holder_lock');
+const realms = require('./realms');
 // CAEP credential-change when this file changes a person's credential
 // (#145), through `ssf/account_signals.ts` — required LAZILY, when an event
 // is due. This file is loaded from `app.js`'s own chain, before the
@@ -805,9 +807,25 @@ function activeFor(username, purpose) {
 // A marked record stops counting, so rotation can run for ever. Nothing else
 // writes the mark: a key revoked by hand and a new one issued afterwards is
 // two acts, and the revoked one counts until it expires.
-function countsTowardCap(one) {
+//
+// **EXPIRED IS A DATE, NOT A STATE** (#2373's review). `stateOf()` reads a
+// revocation before an expiry, so a key pair revoked and then expired reads
+// `revoked` for ever; counting "not `expired`" kept every revoked row on the
+// count for good, and five issued and revoked meant STS-PKI-0223 for ever.
+// The count, the write's `kept` and the console's view read `notAfter`
+// whatever the state (`expiredByDate()`).
+function expiredByDate(one, nowMs) {
+  log.debug('Entering expiredByDate().');
+  const at = one && one.notAfter ? Date.parse(String(one.notAfter)) : NaN;
+  const expired = Number.isFinite(at) &&
+    at <= (nowMs === undefined ? Date.now() : nowMs);
+  log.debug('Leaving expiredByDate(). ' + expired);
+  return expired;
+}
+
+function countsTowardCap(one, nowMs) {
   log.debug('Entering countsTowardCap().');
-  const counts = !!one && one.state !== 'expired' && !one.replacedBy;
+  const counts = !!one && !expiredByDate(one, nowMs) && !one.replacedBy;
   log.debug('Leaving countsTowardCap(). ' + counts);
   return counts;
 }
@@ -824,101 +842,313 @@ function countsTowardCap(one) {
 function heldFor(username, purpose) {
   log.debug('Entering heldFor().');
   log.debug('Leaving heldFor().');
-  return listFor(username, purpose).filter(countsTowardCap);
+  const nowMs = Date.now();
+  return listFor(username, purpose).filter(function (one) {
+    return countsTowardCap(one, nowMs);
+  });
 }
 
 // ---------------------------------------------------------------------------
-// ONE ISSUANCE PER HOLDER AND PROFILE AT A TIME, ACROSS NODES (#2373): the TLS
-// card's lock (`tls_client_certificates.js`), under the same claim scope with
-// a key of its own, so a count taken here and the write that follows it are
-// not raced by another node's door. Taken by `certifyRequest()` (which a
-// rotation's revocations run inside) and by the doors that generate a key
-// pair (the portal's and `/admin/pki`'s). A second issuance meanwhile is
-// refused STS-PKI-0317 (429); a store that cannot be asked is STS-PKI-0318
-// (503).
+// ONE ISSUANCE PER HOLDER AND PROFILE AT A TIME, ACROSS NODES (#2373):
+// `common/holder_lock.js`, the one lock every capped door takes, keyed
+// `signing-key|<profile>|person|<name>` with the name case-folded, so
+// `/admin/pki`, the portal, an upload and a remote PEP's rotation take the
+// same lock for one person. Released once everything the issuance wrote has
+// committed, or failed to.
 // ---------------------------------------------------------------------------
-const HOLDER_LOCK_SCOPE = 'pki.holder-issuance';
-const HOLDER_LOCK_TTL_MS = 120 * 1000;
+const holderLock = holderLockModule;
 
 /**
- * Takes the holder's issuance lock for one profile of signing key pairs:
- * the count a door makes and the write that follows it run one at a time
- * for that holder, on every node. Release it with `releaseHolderLock()`.
+ * Takes the holder's issuance lock for one profile of signing key pairs.
+ * Release it with `releaseHolderLock()`.
  *
  * @param username - the person's username
  * @param purpose - `jwt` or `saml`
- * @returns a promise of `{ ok: true, handle }`, or `{ ok: false, refusal }`
- *   whose refusal carries `status` (429 busy, 503 no store), `errorCode`
- *   (STS-PKI-0317, STS-PKI-0318) and `errors`
+ * @returns a promise of `{ ok: true, handle, deadlineMs }`, or
+ *   `{ ok: false, refusal }` whose refusal carries `status` (429 busy, 503
+ *   no store), `errorCode` (STS-PKI-0317, STS-PKI-0318) and `errors`
  */
-async function holderLock(username, purpose) {
-  log.debug('Entering holderLock(). username=' + username);
-  const claims = require('../cluster/cluster_claims');
+function holderLockFor(username, purpose) {
+  log.debug('Entering holderLockFor(). username=' + username);
+  log.debug('Leaving holderLockFor().');
+  return holderLock.acquire({ kind: 'signing-key',
+    purpose: purposeIdOf(purpose) || 'jwt', holderKind: 'person',
+    holder: String(username || ''), noun: 'signing key pair' });
+}
+
+/**
+ * Releases a lock `holderLockFor()` took, once this process's writes have
+ * committed.
+ *
+ * @param lock - what `holderLockFor()` answered
+ * @returns a promise that settles once the claim is given back
+ */
+function releaseHolderLock(lock) {
+  log.debug('Entering releaseHolderLock().');
+  log.debug('Leaving releaseHolderLock().');
+  return holderLock.release(lock);
+}
+
+// ---------------------------------------------------------------------------
+// A CERTIFICATE MADE AND NOT YET WRITTEN (#2373's review). A key certified
+// from a request and then not written — the write refused, the lock run
+// out, the process gone — is a valid certificate nobody holds. A refusal
+// revokes it at once (`revokeOrphan()`). A crash cannot, so the issuance
+// leaves a marker first (`person_assertions.pending`, one row per person and
+// profile, under the holder's lock) and clears it after the write; the next
+// issuance for that person that finds a marker older than the lock's life
+// revokes every key pair the register says was issued to them since it and
+// that their entry does not hold (`settleCrashedIssuance()`, STS-PKI-0322).
+// ---------------------------------------------------------------------------
+const pendingIssuance = realms.map({ persist: 'person_assertions.pending' });
+
+function pendingKey(name, purpose) {
+  log.debug('Entering pendingKey().');
+  log.debug('Leaving pendingKey().');
+  return String(purpose) + '|' + holderLock.normalName(name);
+}
+
+// Puts one certificate on its authority's CRL: what a write that could not
+// keep it, and the crash recovery, do with a certificate nobody holds.
+function revokeOrphan(scopeId, record, name, why) {
+  log.debug('Entering revokeOrphan().');
+  let scope = String(scopeId || '');
+  if (!scope) {
+    try {
+      scope = currentRealm();
+    } catch (e) {
+      log.debug('Caught in revokeOrphan(): ' + ((e && e.message) || e));
+      scope = '';
+    }
+  }
+  const serial = String((record && record.serialHex) || '');
+  const caId = record && record.useCase ? String(record.useCase)
+    : authorityOf(scope, { serialHex: serial, source: 'issued' });
+  if (!serial || !caId) {
+    log.debug('Leaving revokeOrphan(). No authority to list it on.');
+    return false;
+  }
+  let listed = false;
+  try {
+    const done = revocation().revoke(scope, caId, {
+      serialHex: serial, reason: 'cessationOfOperation',
+      subject: String(record.subject || ''),
+      note: 'issued to ' + name + ' and never written onto the entry: ' + why
+    });
+    listed = !!(done && done.ok);
+  } catch (e) {
+    log.debug('Caught in revokeOrphan(): ' + ((e && e.message) || e));
+    listed = false;
+  }
+  log.warn(errorCodes.tag('STS-PKI-0322') + 'person_assertions: a signing ' +
+           'key pair certified for "' + name + '" (serial ' + serial +
+           ') was not written onto the entry (' + why + ') and ' +
+           (listed ? 'was revoked.' : 'COULD NOT BE REVOKED; revoke it on ' +
+                                      '/admin/pki.'));
+  log.debug('Leaving revokeOrphan(). ' + listed);
+  return listed;
+}
+
+// A marker older than the lock's life names an issuance whose process
+// stopped: what it certified and did not write is revoked now.
+function settleCrashedIssuance(name, purpose, scope) {
+  log.debug('Entering settleCrashedIssuance().');
+  const key = pendingKey(name, purpose);
+  const marker = pendingIssuance.get(key);
+  if (!marker || Date.now() - Number(marker.startedAt) <
+      holderLock.TTL_MS) {
+    log.debug('Leaving settleCrashedIssuance(). Nothing crashed.');
+    return 0;
+  }
+  const raw = directory ? directory.read(name) : null;
+  const onEntry = {};
+  (raw ? keysOf(name, raw, purpose, false, scope) : [])
+    .forEach(function (one) {
+      onEntry[normalSerial(String(one.serialHex || ''))] = true;
+    });
+  let revoked = 0;
+  try {
+    const pki = require('./pki');
+    (pki.USE_CASE_IDS || []).forEach(function (useCase) {
+      (pki.issuedKeyPairsFor(scope, useCase) || []).forEach(function (one) {
+        // A number where pki.js records one, a date's text otherwise.
+        const at = Number(one.issuedAt) ||
+          Date.parse(String(one.issuedAt || ''));
+        if (holderLock.normalName(one.identifier) !==
+              holderLock.normalName(name) ||
+            String(one.purpose || 'jwt') !== String(purpose) ||
+            !(at >= Number(marker.startedAt)) ||
+            onEntry[normalSerial(String(one.serialHex || ''))]) {
+          return;
+        }
+        if (revokeOrphan(scope, one, name, 'its issuance stopped before ' +
+                         'the write')) {
+          revoked += 1;
+        }
+      });
+    });
+  } catch (e) {
+    log.debug('Caught in settleCrashedIssuance(): ' +
+              ((e && e.message) || e));
+    // The marker stays; the next issuance asks again.
+    return 0;
+  }
+  pendingIssuance.delete(key);
+  log.debug('Leaving settleCrashedIssuance(). ' + revoked + ' revoked.');
+  return revoked;
+}
+
+/**
+ * Opens one issuance of a person's key pair for crash recovery: settles an
+ * earlier one whose process stopped, then leaves the marker this one's
+ * `issuanceEnded()` clears. Called under the holder's lock.
+ *
+ * @param name - the person's username
+ * @param purpose - `jwt` or `saml`
+ * @returns how many orphaned certificates were revoked
+ */
+function issuanceBegun(name, purpose) {
+  log.debug('Entering issuanceBegun().');
   let scope = '';
   try {
     scope = currentRealm();
   } catch (e) {
-    log.debug("Caught in holderLock(): " + ((e && e.message) || e));
+    log.debug('Caught in issuanceBegun(): ' + ((e && e.message) || e));
     scope = '';
   }
-  const taken = await claims.claim({
-    scope: HOLDER_LOCK_SCOPE, realm: String(scope || ''),
-    value: 'signing-key|' + String(purpose) + '|person|' + String(username),
-    ttlMs: HOLDER_LOCK_TTL_MS });
-  if (!taken || !taken.ok) {
-    const busy = taken && taken.reason === 'used';
-    if (!busy) {
-      log.error(errorCodes.tag('STS-PKI-0318') + 'person_assertions: the ' +
-                'issuance lock for ' + username + ' could not be taken: ' +
-                String((taken && taken.why) || 'no answer'));
-    }
-    log.debug('Leaving holderLock(). ' + (busy ? 'Busy.' : 'No store.'));
-    return { ok: false, refusal: { ok: false, status: busy ? 429 : 503,
-      errorCode: busy ? 'STS-PKI-0317' : 'STS-PKI-0318',
-      errors: [busy
-        ? 'A signing key pair is being issued to "' + username + '" ' +
-          'already. Try again when it is done.'
-        : 'The signing key pairs "' + username + '" holds could not be ' +
-          'counted, so none was issued. Try again shortly.'] } };
-  }
-  try {
-    const persistence = require('../persistence/persistence');
-    if (persistence.clusterStore && persistence.clusterStore()) {
-      await persistence.syncNow();
-    }
-  } catch (e) {
-    log.debug("Caught in holderLock(): " + ((e && e.message) || e));
-    // A catch-up that failed reads the entry as replicated so far; the lock
-    // still keeps this process's own issuances one at a time.
-  }
-  log.debug('Leaving holderLock().');
-  return { ok: true, handle: taken.handle };
+  const id = purposeIdOf(purpose) || 'jwt';
+  const settled = settleCrashedIssuance(String(name || ''), id, scope);
+  pendingIssuance.set(pendingKey(name, id), { startedAt: Date.now() });
+  log.debug('Leaving issuanceBegun().');
+  return settled;
 }
 
 /**
- * Releases a lock `holderLock()` took, when the request's writes commit.
+ * Closes what `issuanceBegun()` opened.
  *
- * @param lock - what `holderLock()` answered
- * @returns a promise that settles once the release is asked
+ * @param name - the person's username
+ * @param purpose - `jwt` or `saml`
  */
-function releaseHolderLock(lock) {
-  log.debug('Entering releaseHolderLock().');
-  if (!lock || !lock.handle) {
-    log.debug('Leaving releaseHolderLock(). Nothing held.');
-    return Promise.resolve();
-  }
-  const claims = require('../cluster/cluster_claims');
-  log.debug('Leaving releaseHolderLock().');
-  return claims.releaseAtCommit([lock.handle]).then(function () {
-    log.debug("Entering the signing-key lock's release.");
-    log.debug("Leaving the signing-key lock's release.");
-  }, function (e) {
-    log.debug("Caught releasing a signing-key lock: " +
-              ((e && e.message) || e));
-    // It lapses at its lifetime.
-  });
+function issuanceEnded(name, purpose) {
+  log.debug('Entering issuanceEnded().');
+  pendingIssuance.delete(pendingKey(name, purposeIdOf(purpose) || 'jwt'));
+  log.debug('Leaving issuanceEnded().');
 }
 
+// ---------------------------------------------------------------------------
+// A REPLACED KEY PAIR'S CERTIFICATE, PUT ON ITS AUTHORITY'S CRL after the
+// entry says it is revoked (`write()`'s `replaces`). A listing that lands
+// clears the record's `listPending`; one that does not (STS-PKI-0321) is
+// listed again by the next write or revocation for this person
+// (`relistPending()`). The CAEP revoke is sent for each, as `revoke()` sends
+// one.
+// ---------------------------------------------------------------------------
+function listOne(scope, name, row, newId, options) {
+  log.debug('Entering listOne().');
+  if (!row.caId || !row.serialHex) {
+    log.debug('Leaving listOne(). On no list of ours.');
+    return true;
+  }
+  let done = null;
+  try {
+    done = revocation().revoke(scope, row.caId, {
+      serialHex: row.serialHex, reason: 'cessationOfOperation',
+      subject: row.subject,
+      note: 'replaced by ' + newId + ' for ' + name + ' in the act that ' +
+            'issued it' + (options && options.via
+              ? ' (' + String(options.via) + ')' : '')
+    });
+  } catch (e) {
+    log.debug('Caught in listOne(): ' + ((e && e.message) || e));
+    done = null;
+  }
+  const ok = !!(done && done.ok);
+  if (!ok) {
+    log.error(errorCodes.tag('STS-PKI-0321') + 'person_assertions: the ' +
+              'replaced key pair ' + row.id + ' of "' + name + '" is ' +
+              'revoked on the entry and could not be put on the "' +
+              row.caId + '" authority\'s CRL; it is listed again at the ' +
+              'next act on this person.');
+  }
+  log.debug('Leaving listOne(). ' + ok);
+  return ok;
+}
+
+function clearListPending(name, purpose, scope, ids) {
+  log.debug('Entering clearListPending().');
+  if (!ids.length || !directory) {
+    log.debug('Leaving clearListPending(). Nothing to clear.');
+    return;
+  }
+  const names = KEY_PAIR_ATTRIBUTES[purpose];
+  const raw = directory.read(name);
+  if (!raw) {
+    log.debug('Leaving clearListPending(). No entry.');
+    return;
+  }
+  const rows = keysOf(name, raw, purpose, false, scope).map(function (one) {
+    const out = storedOf(one);
+    if (ids.indexOf(String(one.id)) >= 0) {
+      delete out.listPending;
+    }
+    return JSON.stringify(out);
+  });
+  if (!directory.write(name, names.keys, rows)) {
+    log.error(errorCodes.tag('STS-OAUTH-0087') + 'person_assertions: the ' +
+              'CRL listing of a replaced key pair of "' + name + '" could ' +
+              'not be recorded on the entry; it is listed again later.');
+  }
+  log.debug('Leaving clearListPending().');
+}
+
+function listReplaced(name, purpose, scope, rows, newId, options) {
+  log.debug('Entering listReplaced().');
+  const names = KEY_PAIR_ATTRIBUTES[purpose];
+  const listed = [];
+  rows.forEach(function (row) {
+    if (listOne(scope, name, row, newId, options)) {
+      listed.push(String(row.id));
+    }
+    accountSignals().certificateChanged({ username: name,
+      initiatingEntity: String((options && options.initiatingEntity) ||
+                               'admin'),
+      via: String((options && options.via) || ''),
+      pem: row.certificatePem, x509Serial: row.serialHex,
+      changeType: 'revoke',
+      friendlyName: row.label || (names.rfc + ' assertion signing key'),
+      reasonAdmin: 'A ' + names.rfc + ' signing key pair of ' + name +
+                   ' was replaced and revoked.',
+      reasonUser: 'A key that signs assertions about you was replaced.' });
+  });
+  clearListPending(name, purpose, scope, listed.filter(function (id) {
+    return rows.some(function (row) {
+      return String(row.id) === id && !!row.caId;
+    });
+  }));
+  log.debug('Leaving listReplaced(). ' + listed.length + ' listed.');
+  return listed;
+}
+
+// A replaced key pair whose listing did not land is listed now.
+function relistPending(name, purpose, scope) {
+  log.debug('Entering relistPending().');
+  const raw = directory ? directory.read(name) : null;
+  const pending = (raw ? keysOf(name, raw, purpose, false, scope) : [])
+    .filter(function (one) {
+      return !!one.listPending;
+    });
+  if (!pending.length) {
+    log.debug('Leaving relistPending(). None pending.');
+    return;
+  }
+  const listed = pending.filter(function (one) {
+    return listOne(scope, name, one, String(one.replacedBy || ''), null);
+  }).map(function (one) {
+    return String(one.id);
+  });
+  clearListPending(name, purpose, scope, listed);
+  log.debug('Leaving relistPending(). ' + listed.length + ' listed.');
+}
 
 /**
  * Tells whether a person is at the cap for a profile: as many unexpired key
@@ -1236,87 +1466,82 @@ function write(username, record, opts) {
   const id = String(purpose === 'saml' ? record.certificateThumbprint
                                        : record.kid);
   const nowMs = Date.now();
-  let held = keysOf(name, raw, purpose, false, scope);
-  const capRefusal = function (count) {
+  // A replaced key pair whose listing on its authority's CRL did not land
+  // last time is listed now, before anything is counted.
+  relistPending(name, purpose, scope);
+  raw = directory.read(name) || raw;
+  const held = keysOf(name, raw, purpose, false, scope);
+  // THE KEY PAIRS THIS ONE REPLACES IN THE SAME ACT (rcbj's decision on
+  // #2373; `countsTowardCap()`, above). Named by the caller, one handle
+  // each, and only a VALID key pair of this person's is replaced: one already
+  // revoked was revoked by another act and keeps counting.
+  //
+  // **ONE WRITE OF THE ENTRY CARRIES BOTH** (#2373's review): the new key
+  // pair added and each replaced one marked revoked (`withdrawnAt`) and
+  // `replacedBy` the new one, in the same value list — so there is no moment
+  // at which the person has lost the old key and not got the new one, and
+  // none at which the cap could be passed. The cap is asked first, with the
+  // replaced ones left out, and a refusal touches nothing. Only after that
+  // write is each replaced certificate put on its authority's CRL; one whose
+  // listing fails is already refused by every door here (its record reads
+  // revoked) and keeps `listPending` until a later act on this person lists
+  // it (STS-PKI-0321).
+  const replaceIds = (Array.isArray(options.replaces) ? options.replaces : [])
+    .map(String).filter(function (one) {
+      return !!one && one !== id;
+    });
+  const replaceable = held.filter(function (one) {
+    return replaceIds.indexOf(one.id) >= 0 && one.state === 'valid' &&
+           !expiredByDate(one, nowMs);
+  });
+  const replaced = replaceable.map(function (one) {
+    return one.id;
+  });
+  const notReplaced = replaceIds.filter(function (one) {
+    return replaced.indexOf(one) < 0;
+  });
+  // What stays: everything not expired by its date, and not the record this
+  // one replaces.
+  const kept = held.filter(function (one) {
+    return one.id !== id && !expiredByDate(one, nowMs);
+  });
+  // Every unexpired record counts, revoked ones too (heldFor(), above),
+  // except one replaced in an earlier rotation or in this one.
+  const counting = kept.filter(function (one) {
+    return countsTowardCap(one, nowMs) && replaced.indexOf(one.id) < 0;
+  }).length;
+  if (counting >= maxPerPerson()) {
+    log.debug('Leaving write(). The cap is reached.');
     return { ok: false, errorCode: 'STS-PKI-0223', written: [],
-             replaced: replaced, notReplaced: notReplaced,
-             errors: ['"' + name + '" already holds ' + count + ' ' +
+             replaced: [], notReplaced: replaceIds,
+             errors: ['"' + name + '" already holds ' + counting + ' ' +
                       names.rfc + ' signing key pair(s) that have not ' +
                       'expired, revoked ones included, which is ' +
                       'pki.personSigningKeyMax. A revoked key pair stops ' +
                       'counting when it expires; one replaced in the act ' +
                       'that issued its successor does not count.'] };
-  };
-  // THE KEY PAIRS THIS ONE REPLACES IN THE SAME ACT (rcbj's decision on
-  // #2373; `countsTowardCap()`, above). Named by the caller, one handle each,
-  // and only a VALID key pair of this person's is replaced: one already
-  // revoked was revoked by another act and keeps counting. Each is revoked
-  // here, after the new key pair is in hand and before it is written, and
-  // marked `replacedBy` only when its revocation succeeded — so a revocation
-  // that failed earns no room, and the cap below counts it.
-  const replaceIds = (Array.isArray(options.replaces) ? options.replaces : [])
-    .map(String).filter(function (one) {
-      return !!one && one !== id;
-    });
-  const replaced = [];
-  const notReplaced = [];
-  if (replaceIds.length) {
-    const replaceable = held.filter(function (one) {
-      return replaceIds.indexOf(one.id) >= 0 && one.state === 'valid';
-    });
-    replaceIds.forEach(function (one) {
-      if (!replaceable.some(function (row) {
-        return row.id === one;
-      })) {
-        notReplaced.push(one);
-      }
-    });
-    // ASKED FIRST, so nothing is revoked for a key pair the cap refuses
-    // whatever the revocations do.
-    const counted = held.filter(function (one) {
-      return one.id !== id && countsTowardCap(one);
-    }).length;
-    if (counted - replaceable.length >= maxPerPerson()) {
-      log.debug('Leaving write(). The cap is reached, replacements aside.');
-      return capRefusal(counted - replaceable.length);
-    }
-    replaceable.forEach(function (one) {
-      const done = revoke(name, purpose, one.id, 'cessationOfOperation', {
-        initiatingEntity: options.initiatingEntity || 'admin',
-        via: options.via || '', replacedBy: id });
-      if (done && done.ok && !done.already) {
-        replaced.push(one.id);
-      } else {
-        notReplaced.push(one.id);
-      }
-    });
-    raw = directory.read(name) || raw;
-    held = keysOf(name, raw, purpose, false, scope);
-    // A revocation whose record could not be marked earns no room either:
-    // what the entry says is what counts.
-    for (let i = replaced.length - 1; i >= 0; i--) {
-      const row = held.filter(function (one) {
-        return one.id === replaced[i];
-      })[0];
-      if (!row || row.replacedBy !== id) {
-        notReplaced.push(replaced[i]);
-        replaced.splice(i, 1);
-      }
-    }
   }
-  // What stays: everything not expired, and not the record this one replaces.
-  const kept = held.filter(function (one) {
-    return one.id !== id && one.state !== 'expired';
+  if (options.lock && !holderLock.stillHeld(options.lock)) {
+    log.debug('Leaving write(). The holder\'s lock ran out.');
+    return Object.assign(holderLock.lapsedRefusal('signing key pair'),
+                         { written: [], replaced: [],
+                           notReplaced: replaceIds });
+  }
+  const withdrawnAt = new Date(nowMs).toISOString();
+  const keptRows = kept.map(function (one) {
+    if (replaced.indexOf(one.id) < 0) {
+      return one;
+    }
+    return Object.assign({}, one, { withdrawnAt: withdrawnAt,
+      withdrawnReason: 'cessationOfOperation', replacedBy: id,
+      listPending: !!one.caId });
   });
-  // Every unexpired record counts, revoked ones too (heldFor(), above),
-  // except one replaced in this act or an earlier rotation.
-  const counting = kept.filter(countsTowardCap).length;
-  if (counting >= maxPerPerson()) {
-    log.debug('Leaving write(). The cap is reached.');
-    return capRefusal(counting);
-  }
+  // A replaced key pair's private half goes with it, as a revocation drops
+  // it.
   const keptIds = kept.map(function (one) {
     return one.id;
+  }).filter(function (one) {
+    return replaced.indexOf(one) < 0;
   });
   const source = String(record.source || 'issued');
   const stored = {
@@ -1385,7 +1610,7 @@ function write(username, record, opts) {
     privates.push(sealed);
   }
   const plan = [[names.privateKey, privates.concat(unreadable)],
-                [names.keys, kept.map(function (one) {
+                [names.keys, keptRows.map(function (one) {
                   return JSON.stringify(storedOf(one));
                 }).concat([JSON.stringify(stored)])]];
   if (options.issuer) {
@@ -1412,6 +1637,10 @@ function write(username, record, opts) {
     }
     written.push(attribute);
   }
+  // THE REPLACED ONES GO ON THEIR AUTHORITY'S CRL NOW that the entry says
+  // they are revoked; a listing that fails waits on `listPending`.
+  const listed = replaced.length
+    ? listReplaced(name, purpose, scope, replaceable, id, options) : [];
   log.info('person_assertions: "' + name + '" now holds another ' +
            names.rfc + ' signing key pair (' + source + '), ' +
            names.handleLabel + '=' + id + ', valid until ' +
@@ -1431,7 +1660,7 @@ function write(username, record, opts) {
     reasonUser: 'A key that signs assertions about you was issued.' });
   log.debug('Leaving write(). ' + written.length + ' attribute(s).');
   return { ok: true, written: written, errors: [],
-           replaced: replaced, notReplaced: notReplaced,
+           replaced: replaced, notReplaced: notReplaced, listed: listed,
            key: Object.assign({}, stored, { state: 'valid',
                                             privateKeyHeld:
                                               !!record.privateKeyPem }) };
@@ -1517,13 +1746,13 @@ async function certifyRequest(username, csr, opts) {
   }
   const replaces = (Array.isArray(options.replaces) ? options.replaces : [])
     .map(String);
-  const lock = await holderLock(name, 'jwt');
+  const lock = await holderLockFor(name, 'jwt');
   if (!lock.ok) {
     log.debug('Leaving certifyRequest(). The lock was not taken.');
     return lock.refusal;
   }
   try {
-    const out = await certifyHeld(name, csr, options, label, replaces);
+    const out = await certifyHeld(name, csr, options, label, replaces, lock);
     log.debug('Leaving certifyRequest().');
     return out;
   } finally {
@@ -1534,10 +1763,17 @@ async function certifyRequest(username, csr, opts) {
 // `certifyRequest()`'s body, under the holder's issuance lock: the count, the
 // certification and the write (with a rotation's revocations inside it) are
 // one act no other door of this holder's runs beside.
-async function certifyHeld(name, csr, options, label, replaces) {
+async function certifyHeld(name, csr, options, label, replaces, lock) {
   log.debug('Entering certifyHeld(). username=' + name);
-  // The replaced key pairs that are valid now would make room; the write
-  // decides for certain, once each is revoked.
+  let scope = '';
+  try {
+    scope = currentRealm();
+  } catch (e) {
+    log.debug("Caught in certifyHeld(): " + ((e && e.message) || e));
+    scope = '';
+  }
+  // The replaced key pairs that are valid now make room; the write decides
+  // again, under the same lock.
   const counted = heldFor(name, 'jwt').filter(function (one) {
     return !(replaces.indexOf(one.id) >= 0 && one.state === 'valid');
   }).length;
@@ -1551,6 +1787,7 @@ async function certifyHeld(name, csr, options, label, replaces) {
                       'a rotation that revokes the key it replaces in the ' +
                       'same act (revokePrevious) makes room.'] };
   }
+  issuanceBegun(name, 'jwt');
   const certified = await require('./pki').certifySigningRequest(undefined, {
     identifier: name,
     csr: csr,
@@ -1558,22 +1795,29 @@ async function certifyHeld(name, csr, options, label, replaces) {
     days: options.days
   });
   if (!certified.ok) {
+    issuanceEnded(name, 'jwt');
     log.debug('Leaving certifyHeld(). Not certified.');
     return { ok: false,
              errorCode: errorCodes.codeOf(certified) || 'STS-PKI-0278',
              errors: (certified.errors || []).slice() };
   }
   const written = write(name, certified.issued, {
-    purpose: 'jwt', label: label, replaces: replaces,
+    purpose: 'jwt', label: label, replaces: replaces, lock: lock,
     initiatingEntity: options.initiatingEntity || 'admin',
     via: options.via || '' });
   if (!written.ok) {
+    // NO VALID CERTIFICATE NOBODY HOLDS: what was certified is revoked.
+    revokeOrphan(scope, certified.issued, name,
+                 String((written.errors || [])[0] || 'the write was refused'));
+    issuanceEnded(name, 'jwt');
     log.debug('Leaving certifyHeld(). The write failed.');
     return written;
   }
+  issuanceEnded(name, 'jwt');
   log.debug('Leaving certifyHeld(). kid=' + certified.issued.kid);
   return { ok: true, key: written.key, issued: certified.issued,
-           replaced: written.replaced, notReplaced: written.notReplaced };
+           replaced: written.replaced, notReplaced: written.notReplaced,
+           listed: written.listed };
 }
 
 // A row back to what is stored: the state, the revocation the authority's
@@ -1698,7 +1942,11 @@ function revoke(username, purpose, handle, reasonId, opts) {
     log.debug("Caught in revoke(): " + ((e && e.message) || e));
     scope = '';
   }
-  const rows = raw ? keysOf(name, raw, id, false, scope) : [];
+  if (raw) {
+    relistPending(name, id, scope);
+  }
+  const rows = raw ? keysOf(name, directory.read(name) || raw, id, false,
+                            scope) : [];
   const serial = /^[0-9A-Fa-f:]+$/.test(wanted) ? normalSerial(wanted) : '';
   const mine = rows.filter(function (one) {
     return one.id === wanted ||
@@ -1740,7 +1988,8 @@ function revoke(username, purpose, handle, reasonId, opts) {
       return JSON.stringify(storedOf(one));
     }
     const marked = { withdrawnAt: revokedAt,
-                     withdrawnReason: mine.reason || reason };
+                     withdrawnReason: mine.reason || reason,
+                     listPending: false };
     // A ROTATION'S REPLACEMENT (`write()`'s `replaces`): the handle of the
     // key pair issued in the same act, which takes this one out of the cap's
     // count. Never on one already revoked by another act.
@@ -1918,8 +2167,13 @@ module.exports = {
   issuerFor: issuerFor,
   subjectIsSelf: subjectIsSelf,
   write: write,
-  holderLock: holderLock,
+  holderLock: holderLockFor,
   releaseHolderLock: releaseHolderLock,
+  revokeOrphan: revokeOrphan,
+  issuanceBegun: issuanceBegun,
+  issuanceEnded: issuanceEnded,
+  pendingKey: pendingKey,
+  expiredByDate: expiredByDate,
   certifyRequest: certifyRequest,
   entryExists: entryExists,
   revoke: revoke,

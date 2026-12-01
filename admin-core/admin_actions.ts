@@ -3170,6 +3170,7 @@ class AdminActions {
       email: email,
       days: body.days ? Number(body.days) : undefined,
       directorySubject: true, entryDn: entryDn,
+      replaces: Array.isArray(body.replaces) ? body.replaces : undefined,
       initiatingEntity: 'admin', via: '/admin/users'
     }).then(function (made) {
       if (!made.ok) {
@@ -3250,7 +3251,8 @@ class AdminActions {
     }
     const spec: any = {
       kind: kind, keyAlg: body.keyAlg || undefined, label: body.label || '',
-      days: body.days ? Number(body.days) : undefined, purpose: purpose
+      days: body.days ? Number(body.days) : undefined, purpose: purpose,
+      replaces: Array.isArray(body.replaces) ? body.replaces : undefined
     };
     spec[kind === 'application' ? 'application' : 'username'] = holder;
     return tlsClientCertificates.issue(undefined, spec)
@@ -8931,7 +8933,8 @@ class AdminActions {
       return tlsClientCertificates.issue(undefined, {
         kind: 'application', application: holder,
         keyAlg: body.keyAlg || undefined, label: body.label || '',
-        days: body.days ? Number(body.days) : undefined
+        days: body.days ? Number(body.days) : undefined,
+        replaces: Array.isArray(body.replaces) ? body.replaces : undefined
       }).then(function (made) {
         if (!made.ok) {
           log.debug("Leaving AdminActions.applicationsAction(). The issue " +

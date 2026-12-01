@@ -40,7 +40,15 @@ and is counted across every node:
   replaced in the act that issued its successor does not count**: a remote
   PEP's key rotated with `revokePrevious` stops counting as soon as it is
   revoked, so rotation is never refused at the cap. A key pair revoked on
-  its own still counts until it expires.
+  its own still counts until it expires. A TLS client or message-signing
+  certificate issued with `replaces`, naming the valid certificates it
+  replaces, is exempt the same way (`STS-PKI-0320` for a serial that is not
+  one of them). A revoked key pair stops counting at its expiry date.
+  Every capped credential (signing key pairs, TLS client and message-signing
+  certificates, SSH user certificates) is issued to one holder at a time on
+  every node, and a certificate issued and never recorded is revoked
+  (`STS-PKI-0322`). An SSH issuance counts the ML-DSA certificate issued
+  beside the classical one.
 * **ACME External Account Binding keys**: an entry keeps at most 50, bound
   ones included (`STS-ENROLL-0098`, HTTP 429); only unused ones were counted.
 

@@ -5962,20 +5962,57 @@ const CODES = [
     spec: 'the caller\'s refusal: /admin-api HTTP 400 with {ok:false, ' +
       'errors}' },
   { code: 'STS-PKI-0317',
-    summary: 'A TLS client or message-signing certificate, or an RFC 7523 ' +
-      'or RFC 7522 signing key pair, was refused because another is being ' +
-      'issued to the same holder at this moment, on this node or another ' +
-      '(#2373): one issuance per holder at a time, so the cap is counted ' +
-      'once per certificate. Try again when it is done.',
+    summary: 'A TLS client or message-signing certificate, an RFC 7523 ' +
+      'or RFC 7522 signing key pair, or an SSH user certificate, was ' +
+      'refused because another is being issued to the same holder at this ' +
+      'moment, on this node or another (#2373): one issuance per holder at ' +
+      'a time (common/holder_lock.js), so the cap is counted once per ' +
+      'certificate. Try again when it is done.',
     spec: 'HTTP 429 on /account-api; the refusal on a console or ' +
       '/admin-api reply' },
   { code: 'STS-PKI-0318',
-    summary: 'A TLS client or message-signing certificate, or an RFC 7523 ' +
-      'or RFC 7522 signing key pair, was refused because the store every ' +
-      'node shares could not be asked for the holder\'s issuance lock ' +
-      '(#2373); a cap this service cannot count is not one it may pass.',
+    summary: 'A TLS client or message-signing certificate, an RFC 7523 ' +
+      'or RFC 7522 signing key pair, or an SSH user certificate, was ' +
+      'refused because the store every node shares could not be asked for ' +
+      'the holder\'s issuance lock (#2373); a cap this service cannot ' +
+      'count is not one it may pass.',
     spec: 'HTTP 503 on /account-api; the refusal on a console or ' +
       '/admin-api reply' },
+  { code: 'STS-PKI-0319',
+    summary: 'An issuance of a capped credential outlasted its holder\'s ' +
+      'issuance lock (common/holder_lock.js; five minutes, the last one ' +
+      'kept in hand) before its write, so it was not kept and what it made ' +
+      'was revoked (#2373): a second issuance that took the lapsed lock ' +
+      'could otherwise be counted beside it. Try again.',
+    spec: 'the caller\'s refusal: HTTP 503 on /account-api, a console ' +
+      'refusal banner, /admin-api HTTP 400 with {ok:false, errors}' },
+  { code: 'STS-PKI-0320',
+    summary: 'A TLS client or message-signing certificate was asked to ' +
+      'replace a serial that is not a valid certificate of the same holder ' +
+      'and purpose (`replaces`, #2373). The replaced certificates are named, ' +
+      'never inferred, so nothing was issued.',
+    spec: 'the caller\'s refusal: /account-api/signing-key HTTP 400, a ' +
+      'console refusal banner, /admin-api HTTP 400 with {ok:false, errors}' },
+  { code: 'STS-PKI-0321',
+    summary: 'An RFC 7523 or RFC 7522 key pair replaced in the act that ' +
+      'issued its successor is revoked on the person\'s entry, and putting ' +
+      'its certificate on its authority\'s CRL failed (#2373). Every door ' +
+      'here refuses it already; it is listed again at the next issuance or ' +
+      'revocation for that person, or by revoking it on /admin/pki.',
+    spec: 'recorded only: an error log line; the issuance succeeded' },
+  { code: 'STS-PKI-0322',
+    summary: 'A certificate was issued to a holder and never written onto ' +
+      'their entry or count — the write refused, the issuance stopped by a ' +
+      'crash — so it was revoked rather than left valid with nobody holding ' +
+      'it (#2373). A crash\'s certificates are revoked by the holder\'s ' +
+      'next issuance.',
+    spec: 'recorded only: a warning log line' },
+  { code: 'STS-PKI-0323',
+    summary: 'The writes of an issuance did not commit, and the holder\'s ' +
+      'issuance lock was given back anyway (#2373): holding it for its ' +
+      'lifetime blocked the holder for a write that did not happen. The ' +
+      'next issuance counts what the store holds.',
+    spec: 'recorded only: a warning log line' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },
@@ -24636,6 +24673,12 @@ const CODES = [
       'certificate stops counting when it expires.',
     spec: 'HTTP 429 on /account-api and /admin-api' },
   // ===== OPENPGP ===========================================================
+  { code: 'STS-SSHCA-0013',
+    summary: 'An SSH user certificate was asked for with no subject to ' +
+      'issue it to, so the per-person cap could not be counted and nothing ' +
+      'was issued (#2373).',
+    spec: 'the caller\'s refusal: HTTP 400 on /account-api, /admin-api ' +
+      'HTTP 400 with {ok:false, errors}' },
   { code: 'STS-OPENPGP-0001',
     summary: 'An OpenPGP public key offered for registration did not ' +
       'read: it was empty, larger than the 64 KiB this service ' +

@@ -186,6 +186,22 @@ function reportControlSet(key: string, value: any): void {
   log.debug("Leaving reportControlSet().");
 }
 
+// The control rows whose keys start with a prefix, for the retention pass
+// that reconciles them (the report holdings, #2373). The map holds one row
+// per person with results and a few of the service's own.
+function reportControlKeys(prefix: string): string[] {
+  log.debug("Entering reportControlKeys().");
+  const out: string[] = [];
+  const wanted = String(prefix || '');
+  Array.from(control.keys()).forEach(function (key: any): void {
+    if (String(key).indexOf(wanted) === 0) {
+      out.push(String(key));
+    }
+  });
+  log.debug("Leaving reportControlKeys(). " + out.length);
+  return out;
+}
+
 function reportControlDelete(key: string): void {
   log.debug("Entering reportControlDelete().");
   control.delete(key);
@@ -594,6 +610,7 @@ export = {
   controlGet: reportControlGet,
   controlSet: reportControlSet,
   controlDelete: reportControlDelete,
+  controlKeys: reportControlKeys,
   putArtifact: reportPutArtifact,
   putArtifactFile: reportPutArtifactFile,
   openArtifact: reportOpenArtifact,

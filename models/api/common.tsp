@@ -1475,7 +1475,7 @@ namespace IyaSts.Api.Common;
 
 @hoisted model WithEnabledCountLengthEtc11 { `enabled`?: boolean; `count`?: NullableNumber; `length`?: NullableNumber; `advised`?: boolean; `present`?: boolean; `usable`?: boolean; `why`?: string; `remaining`?: numeric; `total`?: numeric; `generatedAt`?: Shape; `lastUsedAt`?: Shape }
 
-@hoisted model WithApplicationMinLengthMaxLengthEtc10 { `application`: string; @js(#{`minLength`:8,`maxLength`:256}) `password`: string; `confirm`?: string; `keyAlg`?: "rsa-2048" | "rsa-3072" | "ec-p256" | "ec-p384"; @js(#{`maxLength`:40}) `label`?: string; @js(#{`minimum`:1}) `days`?: integer }
+@hoisted model WithApplicationMinLengthMaxLengthEtc10 { `application`: string; @js(#{`minLength`:8,`maxLength`:256}) `password`: string; `confirm`?: string; `keyAlg`?: "rsa-2048" | "rsa-3072" | "ec-p256" | "ec-p384"; @js(#{`maxLength`:40}) `label`?: string; @js(#{`minimum`:1}) `days`?: integer; @js(#{`minItems`:1,`maxItems`:16,`description`:"The serials of this holder's valid certificates of the same kind that this one replaces (#2373). Each is revoked as superseded in the same act, after the new one is issued and under the holder's issuance lock, and stops counting toward the cap at once; one that is not a valid certificate of the holder's refuses the issue before anything is made (STS-PKI-0320). A certificate revoked on its own counts until it expires."}) `replaces`?: (string)[] }
 
 @hoisted model WithClientClientNamePermissionIdEtc10 { `client`?: string; `clientName`?: string; `permissionId`?: string; `resource`?: string; `resourceName`?: string; `baseUri`?: NullableString; `permissionName`?: string; `description`?: NullableString; `dangling`?: boolean; `asked`?: boolean }
 

@@ -210,6 +210,15 @@ class ReportHoldings {
         truth[owner][String(job.id)] = Math.max(0, Number(job.byteSize) || 0);
       }
     });
+    // AN OWNER WITH NO JOB LEFT is held to nothing (#2373's review): a
+    // tally a crash left after the last of its jobs was removed would
+    // otherwise be read for ever, since only owners with jobs were walked.
+    stores.controlKeys(PREFIX).forEach(function (key: string): void {
+      const owner = key.slice(PREFIX.length);
+      if (owner && !truth[owner]) {
+        truth[owner] = {};
+      }
+    });
     let rewritten = 0;
     Object.keys(truth).forEach(function (owner: string): void {
       const now = ReportHoldings.of(owner).jobs;

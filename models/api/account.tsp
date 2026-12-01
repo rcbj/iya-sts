@@ -3492,7 +3492,8 @@ op `changeSigningKeys`(`requestBody/content/application~1json/schema`: {
       `pattern`:"^[0-9A-Fa-f:]*$"
     }) `serial`?: string;
     `reason`?: post_account_api_signing_key_b_application_json_reason_h295;
-    `purpose`?: post_account_api_signing_key_b_application_json_purpose_h297
+    `purpose`?: post_account_api_signing_key_b_application_json_purpose_h297;
+    @js(#{`minItems`:1,`maxItems`:16,`description`:"For `generate-tls-client`: the serials of your valid TLS client certificates this one replaces. Each is revoked in the same act and stops counting toward your cap at once (#2373)."}) `replaces`?: (string)[]
   },
   `responses/200/content/application~1json/schema`: {`stepUp`?: WithAcrValuesPromptMaxAge; 
     `ok`?: boolean;

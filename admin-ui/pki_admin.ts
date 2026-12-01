@@ -1340,6 +1340,8 @@ class PkiAdmin {
                            'STS-PKI-0223');
       }
       const days = Number(body.days);
+      // A MARKER FOR CRASH RECOVERY (#2373's review), as the portal's.
+      personAssertions.issuanceBegun(identifier, purpose);
       const issued = await pki.issueSigningKeyPair(undefined, {
         identifier: identifier,
         purpose: purpose,
@@ -1356,15 +1358,20 @@ class PkiAdmin {
                                          : config.value('pki.leafLifetimeDays')
       });
       if (!issued.ok) {
+        personAssertions.issuanceEnded(identifier, purpose);
         log.debug('Leaving PkiAdmin.issueToPerson(). The issue failed.');
         return self.refusedBy(issued, 'STS-PKI-0105');
       }
       const record = issued.issued;
       const declared = String(body.issuer || '').trim();
       const written = personAssertions.write(identifier, record,
-        declared ? { issuer: declared, purpose: purpose, label: label }
-                 : { purpose: purpose, label: label });
+        declared ? { issuer: declared, purpose: purpose, label: label,
+                     lock: lock }
+                 : { purpose: purpose, label: label, lock: lock });
+      personAssertions.issuanceEnded(identifier, purpose);
       if (!written.ok) {
+        personAssertions.revokeOrphan('', record, identifier,
+          String((written.errors || [])[0] || 'the write was refused'));
         log.debug('Leaving PkiAdmin.issueToPerson(). The write failed.');
         return self.refusedBy(written, 'STS-PKI-0110');
       }
@@ -1563,7 +1570,7 @@ class PkiAdmin {
       }
       const record = registered.registered;
       const written = personAssertions.write(identifier, record,
-        { purpose: purpose, label: label });
+        { purpose: purpose, label: label, lock: lock });
       if (!written.ok) {
         log.debug('Leaving PkiAdmin.uploadForPerson(). The write failed.');
         return self.refusedBy(written, 'STS-PKI-0110');

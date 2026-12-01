@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6236** of them, in **58** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6242** of them, in **58** subsystems.
 
 ## Where a code appears
 
@@ -58,7 +58,7 @@ is an ordinary outcome.
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 90
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
 * [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 219
-* [Certificate authority (`STS-PKI`)](#sts-pki) — 305
+* [Certificate authority (`STS-PKI`)](#sts-pki) — 310
 * [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 58
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 74
 * [EST (RFC 7030) (`STS-EST`)](#sts-est) — 30
@@ -89,7 +89,7 @@ is an ordinary outcome.
 * [OATH one-time code tokens (`STS-OATH`)](#sts-oath) — 36
 * [Yubico OTP (`STS-YUBIOTP`)](#sts-yubiotp) — 35
 * [PIV key attestation (`STS-PIV`)](#sts-piv) — 30
-* [OpenSSH user certificates (`STS-SSHCA`)](#sts-sshca) — 12
+* [OpenSSH user certificates (`STS-SSHCA`)](#sts-sshca) — 13
 * [OpenPGP keys and mail encryption (`STS-OPENPGP`)](#sts-openpgp) — 39
 * [Service accounts (`STS-SVCACCT`)](#sts-svcacct) — 44
 * [XACML and access policy (`STS-XACML`)](#sts-xacml) — 273
@@ -1205,8 +1205,13 @@ Raised from: common/pki.js, common/pki_authoring.ts, common/pki_revocation.js, c
 | `STS-PKI-0314` | A certificate authority key that would be made in the HSM was made in software instead (ASVS 5.0.0 13.3.3): it is a post-quantum or composite key, or the module offers no mechanism for its kind; or, once per process, a process with an HSM configured (keys.signingKeyToken) makes CA keys in software under `auto`, its token not open or its keystore not persisting. The PKI view shows where each CA key lives. | a warning log line; the CA is built with a software key |
 | `STS-PKI-0315` | A re-key of a certificate authority into the HSM was refused (ASVS 5.0.0 13.3.3): pki.caKeysInHsm does not resolve on in this process (no HSM is configured, the keystore does not persist, or the setting is off), so a new key would be made in software. | the caller's refusal: /admin-api HTTP 400 with {ok:false, errors} |
 | `STS-PKI-0316` | A re-key of a certificate authority into the HSM named no CA that can be re-keyed (ASVS 5.0.0 13.3.3): the tier is not root, intermediate or issuing, the CA is not built, it was imported (its key is the operator's), its key is already in the HSM, or its algorithm is one the HSM cannot hold. | the caller's refusal: /admin-api HTTP 400 with {ok:false, errors} |
-| `STS-PKI-0317` | A TLS client or message-signing certificate, or an RFC 7523 or RFC 7522 signing key pair, was refused because another is being issued to the same holder at this moment, on this node or another (#2373): one issuance per holder at a time, so the cap is counted once per certificate. Try again when it is done. | HTTP 429 on /account-api; the refusal on a console or /admin-api reply |
-| `STS-PKI-0318` | A TLS client or message-signing certificate, or an RFC 7523 or RFC 7522 signing key pair, was refused because the store every node shares could not be asked for the holder's issuance lock (#2373); a cap this service cannot count is not one it may pass. | HTTP 503 on /account-api; the refusal on a console or /admin-api reply |
+| `STS-PKI-0317` | A TLS client or message-signing certificate, an RFC 7523 or RFC 7522 signing key pair, or an SSH user certificate, was refused because another is being issued to the same holder at this moment, on this node or another (#2373): one issuance per holder at a time (common/holder_lock.js), so the cap is counted once per certificate. Try again when it is done. | HTTP 429 on /account-api; the refusal on a console or /admin-api reply |
+| `STS-PKI-0318` | A TLS client or message-signing certificate, an RFC 7523 or RFC 7522 signing key pair, or an SSH user certificate, was refused because the store every node shares could not be asked for the holder's issuance lock (#2373); a cap this service cannot count is not one it may pass. | HTTP 503 on /account-api; the refusal on a console or /admin-api reply |
+| `STS-PKI-0319` | An issuance of a capped credential outlasted its holder's issuance lock (common/holder_lock.js; five minutes, the last one kept in hand) before its write, so it was not kept and what it made was revoked (#2373): a second issuance that took the lapsed lock could otherwise be counted beside it. Try again. | the caller's refusal: HTTP 503 on /account-api, a console refusal banner, /admin-api HTTP 400 with {ok:false, errors} |
+| `STS-PKI-0320` | A TLS client or message-signing certificate was asked to replace a serial that is not a valid certificate of the same holder and purpose (`replaces`, #2373). The replaced certificates are named, never inferred, so nothing was issued. | the caller's refusal: /account-api/signing-key HTTP 400, a console refusal banner, /admin-api HTTP 400 with {ok:false, errors} |
+| `STS-PKI-0321` | An RFC 7523 or RFC 7522 key pair replaced in the act that issued its successor is revoked on the person's entry, and putting its certificate on its authority's CRL failed (#2373). Every door here refuses it already; it is listed again at the next issuance or revocation for that person, or by revoking it on /admin/pki. | recorded only: an error log line; the issuance succeeded |
+| `STS-PKI-0322` | A certificate was issued to a holder and never written onto their entry or count — the write refused, the issuance stopped by a crash — so it was revoked rather than left valid with nobody holding it (#2373). A crash's certificates are revoked by the holder's next issuance. | recorded only: a warning log line |
+| `STS-PKI-0323` | The writes of an issuance did not commit, and the holder's issuance lock was given back anyway (#2373): holding it for its lifetime blocked the holder for a write that did not happen. The next issuance counts what the store holds. | recorded only: a warning log line |
 
 ## STS-ENROLL
 
@@ -5287,6 +5292,7 @@ Raised from: common/ssh_user_ca.ts, common/ssh_issued.ts, common/pki.js, pki/pki
 | `STS-SSHCA-0010` | An SSH user certificate was removed from its holder's entry, which revokes it, and the revocation could not be recorded or the KRL rebuilt; the entry no longer names it and the next KRL build tries again (#2050). | none — logged |
 | `STS-SSHCA-0011` | An administrator's issuance of a person's SSH user certificate (POST /admin-api/hardware-tokens/issue-ssh) threw rather than issuing or refusing; nothing was answered as issued (#2071). | HTTP 500 |
 | `STS-SSHCA-0012` | An SSH user certificate was refused because its owner already holds pki.personSshCertificateMax unexpired SSH user certificates, revoked ones included (ASVS 5.0.0 5.2.4, #2321). A certificate stops counting when it expires. | HTTP 429 on /account-api and /admin-api |
+| `STS-SSHCA-0013` | An SSH user certificate was asked for with no subject to issue it to, so the per-person cap could not be counted and nothing was issued (#2373). | the caller's refusal: HTTP 400 on /account-api, /admin-api HTTP 400 with {ok:false, errors} |
 
 ## STS-OPENPGP
 

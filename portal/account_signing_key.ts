@@ -410,7 +410,8 @@ class AccountSigningKey {
         username: username,
         label: String(body.label || '').trim(),
         keyAlg: body.key_alg,
-        email: this.mailOf(username)
+        email: this.mailOf(username),
+        replaces: Array.isArray(body.replaces) ? body.replaces : undefined
       });
       if (!made.ok) {
         log.debug("Leaving AccountSigningKey.act(). Not issued.");
@@ -533,6 +534,10 @@ class AccountSigningKey {
           return refuse(429, codeOf(allowed, 'STS-PORTAL-0020'),
                         allowed.detail);
         }
+        // A MARKER FOR CRASH RECOVERY (#2373's review): a key pair issued
+        // and never written is revoked, by this door on a refusal and by
+        // the next issuance after a crash.
+        personAssertions.issuanceBegun(username, profile.id);
         const issued: Json = await pki.issueSigningKeyPair(undefined, {
           identifier: username,
           purpose: profile.id,
@@ -546,6 +551,7 @@ class AccountSigningKey {
           days: config.value('pki.leafLifetimeDays')
         });
         if (!issued.ok) {
+          personAssertions.issuanceEnded(username, profile.id);
           log.debug("Leaving AccountSigningKey.act(). The issue failed.");
           return refuse(400, codeOf(issued, 'STS-PORTAL-0029'),
             (issued.errors || ['A key pair could not be issued.'])[0]);
@@ -553,8 +559,11 @@ class AccountSigningKey {
         const record = issued.issued;
         const written: Json = personAssertions.write(username, record,
           { purpose: profile.id, label: label, initiatingEntity: 'user',
-            via: 'portal' });
+            via: 'portal', lock: lock });
         if (!written.ok) {
+          personAssertions.revokeOrphan('', record, username,
+            String((written.errors || [])[0] || 'the write was refused'));
+          personAssertions.issuanceEnded(username, profile.id);
           // THE KEY PAIR IS GONE AND THE PAGE SAYS SO. `common/pki.js` hands
           // one over ONCE and keeps no copy, so a failed write is not a state
           // to retry from.
@@ -566,6 +575,7 @@ class AccountSigningKey {
           return refuse(500, codeOf(written, 'STS-PORTAL-0030'),
             (written.errors || ['It could not be written to your entry.'])[0]);
         }
+        personAssertions.issuanceEnded(username, profile.id);
         audit.record({
           category: 'authentication', action: 'portal.signing-key.issued',
           actor: username, outcome: 'success',

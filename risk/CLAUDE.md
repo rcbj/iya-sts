@@ -347,14 +347,17 @@ header has the six rules; what they cost to get right:
   `sts_cluster_budgets` (period 0), the person's spend refunded when the
   realm's is refused; this process's memory where no store is shared (one
   process, dispatch being refused there). A store that cannot be asked
-  refuses, STS-RISK-0060. **A dead process's lease is the row's expiry**:
-  each spend and each `risk.upload-cleanup` renewal moves `expires_at` to
-  `risk.importStallMinutes` ahead (GREATEST), and a new lease first purges
-  the realm's expired rows — so a crash costs at most that long after the
-  last live holder of the row ends, refusing rather than over-admitting. A
-  refund that meets a purged-and-recreated row can take from another's
-  spend; that needs a live import unrenewed for the stall time, which
-  `risk.stalled-imports` refuses anyway. `tests/user_upload_quotas.js`.
+  refuses, STS-RISK-0060. **A dead process's lease ends with its periods
+  (#2373's review)**: the row's expiry, moved forward by every renewal
+  (GREATEST), kept a busy realm's row alive for ever, dead leases and all.
+  Time is cut into periods of `risk.importStallMinutes`; each key is two
+  rows, one per parity of the period (`<key>#0`, `<key>#1`), and the budget
+  starts a row again when a newer period is spent into it. A lease is spent
+  into the current period and the next, at admission (both held to the
+  limits) and at each renewal (no limit), and refunded in each period it
+  was spent into (a row moved past it refunds nothing). So a dead lease
+  leaves the count within two periods however busy the row, and a live one
+  is always in the current period's row. `tests/user_upload_quotas.js` B11.
 * **NODE'S 300 s `requestTimeout` BOUNDS AN UPLOAD**, which the docs say:
   a very large file over a slow link goes through the loader or the
   directory. The cluster stack's balancer is L4 and needs nothing

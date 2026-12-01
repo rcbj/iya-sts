@@ -74,7 +74,18 @@ function budgetStore(time) {
                                  why: 'the store is away' });
       }
       const key = o.scope + '|' + o.realm + '|' + o.key;
-      const row = rows.get(key) || { amount: 0, count: 0, expiresAt: 0 };
+      const period = Number(o.period) || 0;
+      let row = rows.get(key) ||
+        { period: period, amount: 0, count: 0, expiresAt: 0 };
+      // The budget's period rule: an older period is refused, a newer one
+      // starts the row again.
+      if (period < row.period) {
+        return Promise.resolve({ ok: false, reason: 'over',
+                                 why: 'an older period' });
+      }
+      if (period > row.period) {
+        row = { period: period, amount: 0, count: 0, expiresAt: 0 };
+      }
       const amount = row.amount + Number(o.amount);
       const count = row.count + Number(o.count);
       if ((o.limitAmount !== null && amount > Number(o.limitAmount)) ||
@@ -82,7 +93,7 @@ function budgetStore(time) {
         return Promise.resolve({ ok: false, reason: 'over',
                                  why: 'the spend would pass a limit' });
       }
-      rows.set(key, { amount: amount, count: count,
+      rows.set(key, { period: period, amount: amount, count: count,
                       expiresAt: Math.max(row.expiresAt,
                                           Number(o.expiresAtMs) || 0) });
       return Promise.resolve({ ok: true, amount: BigInt(amount),
@@ -91,8 +102,8 @@ function budgetStore(time) {
     refundBudget: function (o) {
       const key = o.scope + '|' + o.realm + '|' + o.key;
       const row = rows.get(key);
-      if (!row || row.amount < Number(o.amount) ||
-          row.count < Number(o.count)) {
+      if (!row || row.period !== (Number(o.period) || 0) ||
+          row.amount < Number(o.amount) || row.count < Number(o.count)) {
         return Promise.resolve({ ok: true, refunded: false });
       }
       row.amount -= Number(o.amount);
@@ -223,40 +234,82 @@ async function partB(t) {
   // p1 DIES holding `a` and `e`: nothing is refunded.
   const stalled = await p2.acquire('ada', GiB);
   t.check(!stalled.ok, 'B4. a dead process\'s leases still count while ' +
-          'their row lives', JSON.stringify(stalled));
-  time.at += 16 * 60000;
+          'their period lasts', JSON.stringify(stalled));
+  // Two periods of risk.importStallMinutes (15) and the dead leases are out
+  // of every row.
+  time.at += 31 * 60000;
   const after = await p2.acquire('ada', GiB);
-  t.check(after.ok, 'B5. once risk.importStallMinutes has passed with no ' +
-          'renewal, the row is purged and the person may upload again',
-          JSON.stringify(after));
+  t.check(after.ok, 'B5. once two periods of risk.importStallMinutes have ' +
+          'passed with no renewal, the dead process\'s leases no longer ' +
+          'count', JSON.stringify(after));
   const f = await p2.acquire('ada', GiB);
   t.check(f.ok, 'B6. (a second place, with nothing of the dead process ' +
           'left)', JSON.stringify(f));
-  time.at += 10 * 60000;
-  await p2.renew(after.lease);
-  time.at += 10 * 60000;
+  for (let i = 0; i < 4; i++) {
+    time.at += 10 * 60000;
+    await p2.renew(after.lease);
+    await p2.renew(f.lease);
+  }
   const renewed = await p1.acquire('ada', GiB);
   t.check(!renewed.ok && renewed.code === 'STS-RISK-0059',
-          'B7. a lease its process keeps renewing is not purged as a ' +
-          'leftover', JSON.stringify(renewed));
+          'B7. a lease its process keeps renewing goes on counting, period ' +
+          'after period', JSON.stringify(renewed));
   await p2.release(after.lease);
   await p2.release(f.lease);
-  const row = shared.rows.get(RiskUploadQuota.SCOPE + '|r1|person:ada');
+  const current = Math.floor(time.now() / (15 * 60000));
+  const row = shared.rows.get(RiskUploadQuota.SCOPE + '|r1|person:ada#' +
+                              String(current % 2));
   t.check(row && row.count === 0 && row.amount === 0,
-          'B8. and every lease released leaves the row at nothing',
+          'B8. and every lease released leaves the current row at nothing',
           JSON.stringify(row));
   const bob = await p1.acquire('bob', GiB);
-  const realmRow = shared.rows.get(RiskUploadQuota.SCOPE + '|r1|realm');
+  const realmRow = shared.rows.get(RiskUploadQuota.SCOPE + '|r1|realm#' +
+                                   String(current % 2));
   t.check(bob.ok && realmRow && realmRow.count === 1,
           'B9. the realm\'s row counts every person in it',
           JSON.stringify(realmRow));
+  // A BUSY REALM DOES NOT KEEP A DEAD LEASE (#2373's review): a dead
+  // process's lease beside a live one that is renewed every ten minutes
+  // leaves the realm's count after two periods, where the row's expiry,
+  // moved forward by every renewal, used to keep it for ever.
+  config.setOverride('risk.uploadsInProgressPerRealm', '2');
+  try {
+    const p3 = quotaOver(shared, time);
+    const dead = await p3.acquire('dee', GiB);
+    // p3 dies holding `dead`; bob's lease is renewed and stays.
+    const full = await p2.acquire('eve', GiB);
+    t.check(dead.ok && !full.ok && /realm/i.test(full.why),
+            'B11. the realm is full with a live lease and a dead one',
+            JSON.stringify([dead, full]));
+    for (let i = 0; i < 4; i++) {
+      time.at += 8 * 60000;
+      await p1.renew(bob.lease);
+    }
+    const room = await p2.acquire('eve', GiB);
+    t.check(room.ok, 'B12. two periods later the dead lease has left the ' +
+            'realm\'s count while the live one kept renewing it',
+            JSON.stringify(room));
+    await p2.release(room.lease);
+  } finally {
+    config.clearOverride('risk.uploadsInProgressPerRealm');
+  }
+  await p1.release(bob.lease);
   config.setOverride('risk.uploadsInProgressPerRealm', '1');
   try {
+    const held = await p1.acquire('bo', GiB);
     const cy = await p2.acquire('cy', GiB);
-    const cyRow = shared.rows.get(RiskUploadQuota.SCOPE + '|r1|person:cy');
-    t.check(!cy.ok && /realm/i.test(cy.why) && cyRow && cyRow.count === 0,
+    const now = Math.floor(time.now() / (15 * 60000));
+    const cyRows = [now, now + 1].map(function (period) {
+      return shared.rows.get(RiskUploadQuota.SCOPE + '|r1|person:cy#' +
+                             String(period % 2));
+    });
+    await p1.release(held.lease);
+    t.check(held.ok && !cy.ok && /realm/i.test(cy.why) &&
+            cyRows.every(function (one) {
+              return one && one.count === 0;
+            }),
             'B10. refused on the realm\'s count, the person\'s spend is ' +
-            'refunded', JSON.stringify([cy, cyRow]));
+            'refunded', JSON.stringify([cy, cyRows]));
   } finally {
     config.clearOverride('risk.uploadsInProgressPerRealm');
   }
@@ -475,6 +528,12 @@ async function partE(t) {
     t.equal(Holdings.reconcile(stores.listJobs()) >= 1 &&
             Holdings.of('nobody-now').count, 0,
             'E11. a tally with no completed job behind it is cleared');
+    // AN OWNER WITH NO JOB LEFT AT ALL (#2373's review): a tally a crash
+    // left after its last job was removed was never walked.
+    Holdings.add('gone-owner', 'orphan', 7);
+    t.equal(Holdings.reconcile(stores.listJobs()) >= 1 &&
+            Holdings.of('gone-owner').count, 0,
+            'E12. a tally whose owner has no job left is cleared');
   } finally {
     config.clearOverride('report.artifactsPerPerson');
     config.clearOverride('report.artifactBytesPerPerson');

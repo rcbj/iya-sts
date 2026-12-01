@@ -1017,7 +1017,9 @@ sign-in says so and starts nothing.
 You may hold up to `pki.personTlsClientCertificateMax` (5) unexpired certificates,
 one per device. A revoked certificate counts until it expires, so revoking one
 does not make room for another; somebody who already held more keeps them and
-is refused only the next one. Each has a **Revoke** button; revocation is real — the CRL, the OCSP
+is refused only the next one. An issue that names the certificates it
+replaces (`replaces`) revokes them in the same act, and they stop counting
+at once. Each has a **Revoke** button; revocation is real — the CRL, the OCSP
 responder, and every door that reads a certificate refuse it.
 
 ```bash

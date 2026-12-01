@@ -340,6 +340,12 @@ A person may hold at most `pki.personTlsClientCertificateMax` unexpired ones (5
 by default), revoked ones included: a revoked certificate stays in the register
 until it expires, so revoking one does not make room for another. The person
 can revoke one with **Revoke** on the same page; after that it signs nobody in.
+An issue that names, in `replaces`, valid certificates of the same holder it
+replaces (the portal's `generate-tls-client`, and the management API's
+`issue-tls-client-certificate` and `issue-signing-certificate`) counts as if
+they were gone and revokes them in the same act, so a rotation is never
+refused at the cap; a serial that is not one of the holder's valid
+certificates refuses the issue (`STS-PKI-0320`).
 
 ### A PIV smart card's certificate
 

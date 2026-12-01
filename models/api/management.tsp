@@ -17889,7 +17889,8 @@ op `issueUserSigningCertificate`(@js(#{
     `confirm`?: string;
     `keyAlg`?: "rsa-2048" | "rsa-3072" | "ec-p256" | "ec-p384";
     @js(#{`maxLength`:40}) `label`?: string;
-    @js(#{`minimum`:1}) `days`?: integer
+    @js(#{`minimum`:1}) `days`?: integer;
+    @js(#{`minItems`:1,`maxItems`:16,`description`:"The serials of this holder's valid certificates of the same kind that this one replaces (#2373). Each is revoked as superseded in the same act, after the new one is issued and under the holder's issuance lock, and stops counting toward the cap at once; one that is not a valid certificate of the holder's refuses the issue before anything is made (STS-PKI-0320). A certificate revoked on its own counts until it expires."}) `replaces`?: (string)[]
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors39`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors39`,
@@ -17973,7 +17974,8 @@ op `issueUserTlsClientCertificate`(@js(#{
     `confirm`?: string;
     `keyAlg`?: "rsa-2048" | "rsa-3072" | "ec-p256" | "ec-p384";
     @js(#{`maxLength`:40}) `label`?: string;
-    @js(#{`minimum`:1}) `days`?: integer
+    @js(#{`minimum`:1}) `days`?: integer;
+    @js(#{`minItems`:1,`maxItems`:16,`description`:"The serials of this holder's valid certificates of the same kind that this one replaces (#2373). Each is revoked as superseded in the same act, after the new one is issued and under the holder's issuance lock, and stops counting toward the cap at once; one that is not a valid certificate of the holder's refuses the issue before anything is made (STS-PKI-0320). A certificate revoked on its own counts until it expires."}) `replaces`?: (string)[]
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors194`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors194`,

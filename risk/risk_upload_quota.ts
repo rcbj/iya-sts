@@ -50,19 +50,26 @@
 // budget's fail-closed rule, `STS-CLUSTER-0162`).
 //
 // ---------------------------------------------------------------------------
-// A PROCESS THAT DIES HOLDING A LEASE. Its refund never comes, so each row
-// carries an expiry: `risk.importStallMinutes` after the last lease taken or
-// renewed on it. Every process renews the leases it holds from
-// `risk.upload-cleanup` (every `risk.uploadSweepS`, well under that), which
-// moves the row's expiry forward (`GREATEST`, never back). Before a new
-// lease is taken, the realm's expired rows are deleted (`purgeBudgets()`):
-// a row nobody has renewed for that long belongs only to processes that
-// stopped, so its counts are leftovers, and the upload that finds it starts
-// from zero. A dead process's lease is therefore held at most until every
-// other lease on the same row has ended and the stall time has passed — the
-// safe direction, refusing rather than over-admitting. A live import that
-// renews nothing for that long is refused as stalled anyway
-// (`risk.stalled-imports`).
+// A PROCESS THAT DIES HOLDING A LEASE (#2373's review). Its refund never
+// comes. Until then a row's expiry was moved forward by every renewal on it
+// (`GREATEST`), so a realm's row, which every upload in the realm renews,
+// never expired while the realm was busy, and a dead lease on it counted
+// for ever. So each lease is counted in PERIODS, not by the row's expiry:
+// time is cut into periods of `risk.importStallMinutes`, and a person's and
+// a realm's place are two rows each, one per parity of the period
+// (`<key>#0`, `<key>#1`). A lease is spent into the current period AND the
+// next, at admission and at each renewal (`risk.upload-cleanup`, every
+// `risk.uploadSweepS`, well under a period). The budget resets a row when a
+// newer period is spent into it, so a lease no renewal carries forward
+// leaves the count when the period after its last renewal ends — at most
+// two periods after its process stopped, however busy the row — and a live
+// lease is always in the current period's row. An admission is held to the
+// limits in both periods it is spent into; a refusal of either gives the
+// other back. A refund is made in every period the lease was spent into; a
+// period its row has moved past is a refund of nothing. Before a lease is
+// taken, rows whose last period has passed are deleted (`purgeBudgets()`).
+// A live import that renews nothing for that long is refused as stalled
+// anyway (`risk.stalled-imports`).
 //
 // A LIBRARY with no slot: `risk_upload.ts` builds one and hands it its
 // dependencies; a test builds two over one budget store to be two processes.
@@ -110,6 +117,8 @@ interface Lease {
   bytes: number;
   shared: boolean;
   released: boolean;
+  // What this lease is spent into on a shared store: `<key>@<period>`.
+  spent?: string[];
 }
 
 /** The limits a lease is held to, read once per lease. */
@@ -187,6 +196,22 @@ class RiskUploadQuota {
     const minutes = Number(config.value('risk.importStallMinutes'));
     log.debug("Leaving RiskUploadQuota.leaseMs().");
     return Math.max(2, Number.isFinite(minutes) ? minutes : 15) * 60000;
+  }
+
+  // The period an instant is in.
+  private periodOf(atMs: number): number {
+    const { log } = this.deps;
+    log.debug("Entering RiskUploadQuota.periodOf().");
+    log.debug("Leaving RiskUploadQuota.periodOf().");
+    return Math.floor(atMs / this.leaseMs());
+  }
+
+  // A key's row for one period: one row per parity of the period, so the
+  // current period and the next are two rows.
+  private static periodKey(key: string, period: number): string {
+    log.debug("Entering RiskUploadQuota.periodKey().");
+    log.debug("Leaving RiskUploadQuota.periodKey().");
+    return key + '#' + String(Math.abs(period) % 2);
   }
 
   private static personKey(person: string): string {
@@ -287,6 +312,7 @@ class RiskUploadQuota {
   private async takeShared(realm: string, person: string, bytes: number,
                            limits: Limits): Promise<Json> {
     const { log, budgets, now } = this.deps;
+    const self = this;
     log.debug("Entering RiskUploadQuota.takeShared().");
     try {
       await budgets.purgeBudgets(SCOPE, realm);
@@ -296,33 +322,56 @@ class RiskUploadQuota {
       // A leftover not deleted only refuses sooner than it should; the
       // spend below is what decides, and it says when the store is away.
     }
-    const expiresAtMs = now() + this.leaseMs();
-    const spend = function (key: string, count: number,
-                            most: number): Promise<Json> {
-      return budgets.spendBudget({ scope: SCOPE, key: key, realm: realm,
-        period: 0, amount: bytes, count: 1, limitAmount: most,
-        limitCount: count, expiresAtMs: expiresAtMs });
-    };
+    const current = this.periodOf(now());
+    const periods = [current, current + 1];
     const personKey = RiskUploadQuota.personKey(person);
-    const p = await spend(personKey, limits.personCount, limits.personBytes);
-    if (!p || !p.ok) {
-      log.debug("Leaving RiskUploadQuota.takeShared(). Person refused.");
-      return p && p.reason === 'over'
-        ? RiskUploadQuota.over('person', limits, bytes)
-        : RiskUploadQuota.unproven(String((p && p.why) || 'no answer'));
-    }
-    const r = await spend(REALM_KEY, limits.realmCount, limits.realmBytes);
-    if (!r || !r.ok) {
-      await budgets.refundBudget({ scope: SCOPE, key: personKey,
-        realm: realm, period: 0, amount: bytes, count: 1 });
-      log.debug("Leaving RiskUploadQuota.takeShared(). Realm refused.");
-      return r && r.reason === 'over'
-        ? RiskUploadQuota.over('realm', limits, bytes)
-        : RiskUploadQuota.unproven(String((r && r.why) || 'no answer'));
+    const spent: Array<{ key: string; period: number }> = [];
+    const giveBack = async function (): Promise<void> {
+      for (const one of spent) {
+        await budgets.refundBudget({ scope: SCOPE, realm: realm,
+          key: RiskUploadQuota.periodKey(one.key, one.period),
+          period: one.period, amount: bytes, count: 1 });
+      }
+    };
+    const order: Array<{ key: string; count: number; most: number;
+                         whose: string }> = [
+      { key: personKey, count: limits.personCount, most: limits.personBytes,
+        whose: 'person' },
+      { key: REALM_KEY, count: limits.realmCount, most: limits.realmBytes,
+        whose: 'realm' }];
+    for (const row of order) {
+      for (const period of periods) {
+        const answer = await budgets.spendBudget({ scope: SCOPE,
+          key: RiskUploadQuota.periodKey(row.key, period), realm: realm,
+          period: period, amount: bytes, count: 1, limitAmount: row.most,
+          limitCount: row.count, expiresAtMs: self.periodEndMs(period) });
+        if (!answer || !answer.ok) {
+          await giveBack();
+          log.debug("Leaving RiskUploadQuota.takeShared(). " + row.whose +
+                    " refused.");
+          return answer && answer.reason === 'over'
+            ? RiskUploadQuota.over(row.whose, limits, bytes)
+            : RiskUploadQuota.unproven(String((answer && answer.why) ||
+                                              'no answer'));
+        }
+        spent.push({ key: row.key, period: period });
+      }
     }
     log.debug("Leaving RiskUploadQuota.takeShared().");
     return { ok: true, lease: { realm: realm, person: person, bytes: bytes,
-                                shared: true, released: false } };
+                                shared: true, released: false,
+                                spent: spent.map(function (one): string {
+                                  return one.key + '@' + one.period;
+                                }) } };
+  }
+
+  // When a period's row may be deleted: the end of the period after it, so
+  // a row is never purged while it is the current one.
+  private periodEndMs(period: number): number {
+    const { log } = this.deps;
+    log.debug("Entering RiskUploadQuota.periodEndMs().");
+    log.debug("Leaving RiskUploadQuota.periodEndMs().");
+    return (period + 1) * this.leaseMs();
   }
 
   /**
@@ -372,15 +421,18 @@ class RiskUploadQuota {
       log.debug("Leaving RiskUploadQuota.release(). In memory.");
       return Promise.resolve();
     }
-    const refund = function (key: string): Promise<Json> {
-      return budgets.refundBudget({ scope: SCOPE, key: key,
-        realm: lease.realm, period: 0, amount: lease.bytes, count: 1 });
-    };
+    const asks: Promise<Json>[] = [];
+    (lease.spent || []).forEach(function (one: string): void {
+      const at = one.lastIndexOf('@');
+      const key = one.slice(0, at);
+      const period = Number(one.slice(at + 1));
+      // A period its row has moved past refunds nothing.
+      asks.push(budgets.refundBudget({ scope: SCOPE,
+        key: RiskUploadQuota.periodKey(key, period), realm: lease.realm,
+        period: period, amount: lease.bytes, count: 1 }));
+    });
     log.debug("Leaving RiskUploadQuota.release(). Asking the store.");
-    return Promise.all([
-      refund(RiskUploadQuota.personKey(lease.person)),
-      refund(REALM_KEY)
-    ]).then(function (): void {
+    return Promise.all(asks).then(function (): void {
       log.debug("Entering the upload lease's refund.");
       log.debug("Leaving the upload lease's refund.");
     }, function (e: Json): void {
@@ -392,39 +444,49 @@ class RiskUploadQuota {
   }
 
   /**
-   * Keeps a lease's rows alive while its upload is still in progress: their
-   * expiry moved to `risk.importStallMinutes` from now.
+   * Keeps a lease counted while its upload is still in progress: spent into
+   * the current period and the next where it is not yet, with no limit (it
+   * was admitted already).
    *
    * @param lease - a lease this process holds
    * @returns a promise that settles when the store has been told
    */
-  renew(lease: Lease | null | undefined): Promise<void> {
+  async renew(lease: Lease | null | undefined): Promise<void> {
     const { log, budgets, now } = this.deps;
     log.debug("Entering RiskUploadQuota.renew().");
     if (!lease || lease.released || !lease.shared) {
       log.debug("Leaving RiskUploadQuota.renew(). Nothing to renew.");
-      return Promise.resolve();
+      return;
     }
-    const expiresAtMs = now() + this.leaseMs();
-    const touch = function (key: string): Promise<Json> {
-      // A spend of nothing with no limits: the totals stay, and the row's
-      // expiry is the later of the two.
-      return budgets.spendBudget({ scope: SCOPE, key: key,
-        realm: lease.realm, period: 0, amount: 0, count: 0,
-        limitAmount: null, limitCount: null, expiresAtMs: expiresAtMs });
-    };
-    log.debug("Leaving RiskUploadQuota.renew(). Asking the store.");
-    return Promise.all([
-      touch(RiskUploadQuota.personKey(lease.person)),
-      touch(REALM_KEY)
-    ]).then(function (): void {
-      log.debug("Entering the upload lease's renewal.");
-      log.debug("Leaving the upload lease's renewal.");
-    }, function (e: Json): void {
-      log.debug("Caught renewing an upload lease: " +
-                ((e && e.message) || e));
-      // Renewed again at the next run of the clean-up job.
+    const current = this.periodOf(now());
+    const held = (lease.spent || []).slice();
+    for (const period of [current, current + 1]) {
+      for (const key of [RiskUploadQuota.personKey(lease.person),
+                         REALM_KEY]) {
+        const mark = key + '@' + period;
+        if (held.indexOf(mark) >= 0 || lease.released) {
+          continue;
+        }
+        try {
+          const answer = await budgets.spendBudget({ scope: SCOPE,
+            key: RiskUploadQuota.periodKey(key, period), realm: lease.realm,
+            period: period, amount: lease.bytes, count: 1, limitAmount: null,
+            limitCount: null, expiresAtMs: this.periodEndMs(period) });
+          if (answer && answer.ok) {
+            held.push(mark);
+          }
+        } catch (e) {
+          log.debug("Caught in RiskUploadQuota.renew(): " +
+                    ((e && e.message) || e));
+          // Carried forward at the next run of the clean-up job.
+        }
+      }
+    }
+    // A period long past is dropped from what a release refunds.
+    lease.spent = held.filter(function (one: string): boolean {
+      return Number(one.slice(one.lastIndexOf('@') + 1)) >= current - 1;
     });
+    log.debug("Leaving RiskUploadQuota.renew().");
   }
 
   /**

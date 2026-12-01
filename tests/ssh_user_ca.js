@@ -694,6 +694,42 @@ async function checkPersonCap(t) {
   const byDefault = issuerWith(always);
   t.check((await byDefault.issuer.issue(issueFor(['alice']))).ok,
           'Q4. the default (20) leaves room for a person holding one');
+  // THE ML-DSA TWIN COUNTS (#2373's review): at 1 of 2 with the twin on,
+  // the issuance would end at 3, so it is refused; with it off, it goes on.
+  const twin = issuerWith(always, {
+    settings: { 'pki.personSshCertificateMax': 2,
+                'pki.sshUserCaPqcAlongsideClassical': true } });
+  const twinRefused = await twin.issuer.issue(issueFor(['alice']));
+  t.check(errorCodes.codeOf(twinRefused) === 'STS-SSHCA-0012' &&
+          twin.calls.issues.length === 0,
+          'Q5. with the ML-DSA twin issued beside it, an issuance that would ' +
+          'pass the cap by its second certificate is refused',
+          errorCodes.codeOf(twinRefused));
+  const pqcOnly = issuerWith(always, {
+    settings: { 'pki.personSshCertificateMax': 2,
+                'pki.sshUserCaPqcAlongsideClassical': true,
+                'pki.sshUserCaPqcOnly': true } });
+  t.check((await pqcOnly.issuer.issue(issueFor(['alice']))).ok,
+          'Q6. one certificate only (pqcOnly) adds one, and goes on');
+  // NO SUBJECT, NO CAP TO COUNT: refused.
+  const nobody = issuerWith(always);
+  const unnamed = await nobody.issuer.issue(issueFor(['alice'],
+                                                     { subject: '' }));
+  t.check(errorCodes.codeOf(unnamed) === 'STS-SSHCA-0013' &&
+          nobody.calls.issues.length === 0,
+          'Q7. an issuance naming no subject is refused (STS-SSHCA-0013)',
+          errorCodes.codeOf(unnamed));
+  // TWO AT ONCE FOR ONE PERSON: one is issued, the other refused while the
+  // first holds the person's lock.
+  const pair = issuerWith(always);
+  const both = await Promise.all([pair.issuer.issue(issueFor(['alice'])),
+                                  pair.issuer.issue(issueFor(['alice']))]);
+  const codes = both.map(function (one) {
+    return one.ok ? 'ok' : errorCodes.codeOf(one);
+  }).sort().join(',');
+  t.check(codes === 'STS-PKI-0317,ok',
+          'Q8. two issuances to one person at once: one is issued and the ' +
+          'other refused STS-PKI-0317 under the holder\'s lock', codes);
   log.debug('Leaving checkPersonCap().');
 }
 
