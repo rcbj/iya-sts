@@ -10627,14 +10627,13 @@ const SETTINGS = [
                  'once its token has expired (the hourly ' +
                  'oauth2.expired-token-purge), so this bounds only the ' +
                  'revocations of tokens still unexpired and of tokens whose ' +
-                 'expiry is not known. At the cap an expired revocation is ' +
-                 'dropped first; only when there is none is the revocation ' +
-                 'of the token that expires SOONEST forgotten — **and that ' +
-                 'token is then accepted again by every check that asks ' +
-                 'only this register** (introspection, UserInfo, the ' +
-                 'refresh grant), until it expires. Each such loss is ' +
-                 'logged as STS-OAUTH-0787. Raise it rather than lower it: ' +
-                 'a revocation is about a hundred bytes.' },
+                 'expiry is not known. At the cap the expired revocations ' +
+                 'are dropped (at most once a minute); **an unexpired ' +
+                 'revocation is never forgotten**: with none expired the ' +
+                 'register grows past the cap, logged as STS-OAUTH-1024, ' +
+                 'and each revocation goes when its token expires. Raise ' +
+                 'it rather than lower it: a revocation is about a hundred ' +
+                 'bytes.' },
 
   { key: 'oauth2.clockSkewS', group: 'OAuth 2.0 / OIDC',
     label: 'Token clock skew (s)',

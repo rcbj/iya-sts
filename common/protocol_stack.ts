@@ -2074,10 +2074,13 @@ class ProtocolStack {
                require('../oauth-oidc/oauth_grant_signals'),
                'OAuthGrantSignals');
     // 23b-vi-b. AN AUTHORIZATION TAKEN AWAY REVOKES THE TOKENS CARRYING IT
-    // (ASVS 5.0.0 8.3.2): a library, no route, no job, nothing to fill. The
-    // directory (21) and the application registry call it lazily at a write,
-    // and none writes a role or a permission while the stack loads, so this
-    // place is for a reader: beside the grant signals its revocations feed.
+    // (ASVS 5.0.0 8.3.2): a library with no route and nothing to fill; its
+    // wire step registers ONE cluster job, `oauth2.authorization-revocation`
+    // (the scheduler is in hand since 18i), which drains a large change's
+    // pending subjects. The directory (21) and the application registry call
+    // it lazily at a write, and none writes a role or a permission while the
+    // stack loads, so this place is for a reader: beside the grant signals
+    // its revocations feed.
     this.build('oauth-oidc/authorization_revocation',
                require('../oauth-oidc/authorization_revocation'),
                'AuthorizationRevocation');

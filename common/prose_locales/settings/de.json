@@ -5228,8 +5228,8 @@
     "text": "Meiste behaltene widerrufene Token-Kennungen je Bereich"
   },
   "oauth2.maxRevokedJtis|description": {
-    "en": "29a796836e31f79b",
-    "text": "Die meisten Widerrufe von Tokens (nach jti), die ein Vertrauensbereich behält, in jedem Prozess. Ein Widerruf wird ohnehin verworfen, sobald sein Token abgelaufen ist (der stündliche oauth2.expired-token-purge), daher begrenzt dies nur die Widerrufe von Tokens, die noch nicht abgelaufen sind, und von Tokens, deren Ablauf nicht bekannt ist. An der Obergrenze wird zuerst ein abgelaufener Widerruf verworfen; nur wenn keiner da ist, wird der Widerruf des Tokens vergessen, das AM FRÜHESTEN abläuft — **und dieses Token wird dann von jeder Prüfung wieder akzeptiert, die nur dieses Register fragt** (Introspection, UserInfo, der Refresh-Grant), bis es abläuft. Jeder solche Verlust wird als STS-OAUTH-0787 protokolliert. Heben Sie ihn an, statt ihn zu senken: ein Widerruf ist etwa hundert Bytes."
+    "en": "24398e8b4931bb7b",
+    "text": "Die meisten Widerrufe von Tokens (nach jti), die ein Vertrauensbereich behält, in jedem Prozess. Ein Widerruf wird ohnehin verworfen, sobald sein Token abgelaufen ist (der stündliche oauth2.expired-token-purge), daher begrenzt dies nur die Widerrufe noch nicht abgelaufener Tokens und von Tokens, deren Ablauf unbekannt ist. An der Grenze werden die abgelaufenen Widerrufe verworfen (höchstens einmal pro Minute); **ein nicht abgelaufener Widerruf wird nie vergessen**: Ist keiner abgelaufen, wächst das Register über die Grenze hinaus, protokolliert als STS-OAUTH-1024, und jeder Widerruf verschwindet, wenn sein Token abläuft. Erhöhen Sie den Wert, statt ihn zu senken: Ein Widerruf belegt etwa hundert Bytes."
   },
   "oauth2.clockSkewS|label": {
     "en": "6f51034832d25890",

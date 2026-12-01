@@ -12225,8 +12225,10 @@ const CODES = [
       'oauth2.maxRevokedJtis and none of its entries had expired, so the ' +
       'revocation whose token expires soonest was forgotten to make room ' +
       '(#345): that token, if it is still unexpired, is accepted again by ' +
-      'a check that asks only this register.',
-    spec: 'none — logged, at most once a minute per process' },
+      'a check that asks only this register. Retired by #2321: an ' +
+      'unexpired revocation is never forgotten now (STS-OAUTH-1024).',
+    spec: 'none — logged, at most once a minute per process',
+    retired: true },
   { code: 'STS-OAUTH-0788',
     summary: 'A person\'s identity verifications could not be sealed under a ' +
       'durable key-encryption key, so they were not written; or the sealed ' +
@@ -12806,6 +12808,19 @@ const CODES = [
       'asked (the oauth2.authorization-revocation job, ASVS 5.0.0 8.3.2). ' +
       'The pending change stays where it was, and the next run of the job ' +
       'asks again.',
+    spec: 'none (recorded only)' },
+  { code: 'STS-OAUTH-1024',
+    summary: 'A realm\'s register of revoked token ids is over ' +
+      'oauth2.maxRevokedJtis with no expired revocation to drop (#2321). ' +
+      'Nothing is forgotten: the register grows past the cap, and each ' +
+      'revocation goes when its token expires. Raise the setting.',
+    spec: 'none — logged, at most once a minute per process' },
+  { code: 'STS-OAUTH-1025',
+    summary: 'The subjects left after the first slice of a large ' +
+      'authorization change could not be written down for the ' +
+      'oauth2.authorization-revocation job (#2321): their tokens are not ' +
+      'revoked and are accepted until they expire. The change stands; ' +
+      'the audit row of the change carries this code.',
     spec: 'none (recorded only)' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +

@@ -5228,8 +5228,8 @@
     "text": "Nombre maximal d’identifiants de jetons révoqués conservés par domaine"
   },
   "oauth2.maxRevokedJtis|description": {
-    "en": "29a796836e31f79b",
-    "text": "Nombre maximal de révocations de jetons (par jti) qu’un domaine de confiance conserve, dans chaque processus. Une révocation est de toute façon supprimée dès que son jeton a expiré (la tâche horaire oauth2.expired-token-purge) : cette limite ne borne donc que les révocations de jetons pas encore expirés et de jetons dont l’expiration est inconnue. À la limite, une révocation expirée est supprimée en premier ; ce n’est qu’en l’absence de telles révocations que celle du jeton qui expire LE PLUS TÔT est oubliée — **et ce jeton est alors de nouveau accepté par chaque contrôle qui n’interroge que ce registre** (introspection, UserInfo, l’octroi d’actualisation), jusqu’à son expiration. Chacune de ces pertes est journalisée sous STS-OAUTH-0787. Augmentez cette valeur plutôt que de la diminuer : une révocation représente environ cent octets."
+    "en": "24398e8b4931bb7b",
+    "text": "Nombre maximal de révocations de jetons (par jti) qu’un domaine de confiance conserve, dans chaque processus. Une révocation est de toute façon supprimée dès que son jeton a expiré (la tâche horaire oauth2.expired-token-purge) : cette limite ne borne donc que les révocations de jetons pas encore expirés et de jetons dont l’expiration est inconnue. À la limite, les révocations expirées sont supprimées (au plus une fois par minute) ; **une révocation non expirée n’est jamais oubliée** : s’il n’y en a aucune d’expirée, le registre dépasse la limite, ce qui est journalisé sous STS-OAUTH-1024, et chaque révocation disparaît à l’expiration de son jeton. Augmentez cette valeur plutôt que de la diminuer : une révocation représente environ cent octets."
   },
   "oauth2.clockSkewS|label": {
     "en": "6f51034832d25890",

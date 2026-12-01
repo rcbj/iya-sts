@@ -4290,12 +4290,16 @@ with `Cannot find module` naming a file the operator never mentioned.
      the ticket asked for a per-process one: the store is replicated, so a
      delete on the leader reaches every process, and a per-process job would
      journal one delete per process (`cluster/CLAUDE.md`'s job table).
-   - **`oauth2.maxRevokedJtis` (100,000 per realm) bounds it at insert**
-     (`makeRoomForRevocation()`): the expired revocations go first, free;
-     only when there are none is the one whose token expires SOONEST
-     forgotten — the shortest window in which a revoked token works again —
-     with an undated one last, and `STS-OAUTH-0787` logged at most once a
-     minute. `tests/revoked_jti_expiry.js` holds all three.
+   - **`oauth2.maxRevokedJtis` (100,000 per realm) is checked at insert**
+     (`makeRoomForRevocation()`): the EXPIRED revocations are dropped, free,
+     at most once a minute per realm and process, so a mass revocation does
+     not walk the register per insert. **Since #2372 (ASVS 5.0.0 8.3.2) an
+     unexpired revocation is never forgotten**: until then the one whose
+     token expired soonest was, so a role taken from a large group could
+     make earlier revoked tokens valid again. With none expired the register
+     grows past the cap, `STS-OAUTH-1024` at most once a minute, and every
+     revocation goes at its token's expiry; `STS-OAUTH-0787` is retired.
+     `tests/revoked_jti_expiry.js` holds all of it.
    - **THE TOKEN REGISTER IS INDEXED BY PERSON (#766, 2026-10-20).**
      `holdsLiveIssuance()`, asked before every CAEP token-claims-change,
      walked every record of the realm (up to `MAX_TOKENS`) — 9% of a request

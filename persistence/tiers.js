@@ -506,7 +506,7 @@ const CELL_MINTED = [
   'oauth2.pushedRequests', 'oauth2.redeemedCodes', 'oauth2.tenantCommandRuns',
   // The rest of a large authorization change's revocations (ASVS 5.0.0
   // 8.3.2): names this cell's people and clients, whose tokens are here.
-  'oauth2.authorizationRevocations',
+  'oauth2.authorizationRevocations', 'oauth2.authorizationRevocationChunks',
   'oidc_rp.flows',
   // When a person was first asked a post-login activity, until when they put
   // it off, and when they did it (#1096): somebody's, minted at their sign-in.

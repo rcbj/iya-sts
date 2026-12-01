@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6227** of them, in **58** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6228** of them, in **58** subsystems.
 
 ## Where a code appears
 
@@ -64,7 +64,7 @@ is an ordinary outcome.
 * [EST (RFC 7030) (`STS-EST`)](#sts-est) — 30
 * [SCEP (RFC 8894) (`STS-SCEP`)](#sts-scep) — 48
 * [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 465
-* [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 771
+* [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 773
 * [SAML 2.0 and SAML 1.1 (`STS-SAML`)](#sts-saml) — 121
 * [WS-Trust (`STS-WSTRUST`)](#sts-wstrust) — 87
 * [WS-Federation (`STS-WSFED`)](#sts-wsfed) — 32
@@ -2601,7 +2601,7 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-0784` | Under FAPI 1.0 Advanced, an authorization request (its signed request object) named no scope; RFC 6749 section 3.3's refusal rather than a default (#187). | invalid_request |
 | `STS-OAUTH-0785` | An RP-Initiated Logout request carried a post_logout_redirect_uri with neither an id_token_hint nor a client_id, so it was not followed (section 2: nothing confirms the address, #187). | none (the sign-out page says so; no redirect) |
 | `STS-OAUTH-0786` | A CAEP session-revoked (or, for a replay, risk-level-change) about a revoked OAuth grant could not be delivered; the revocation stands (#239). | none (a log line) |
-| `STS-OAUTH-0787` | A realm's register of revoked token ids reached oauth2.maxRevokedJtis and none of its entries had expired, so the revocation whose token expires soonest was forgotten to make room (#345): that token, if it is still unexpired, is accepted again by a check that asks only this register. | none — logged, at most once a minute per process |
+| `STS-OAUTH-0787` *(retired)* | A realm's register of revoked token ids reached oauth2.maxRevokedJtis and none of its entries had expired, so the revocation whose token expires soonest was forgotten to make room (#345): that token, if it is still unexpired, is accepted again by a check that asks only this register. Retired by #2321: an unexpired revocation is never forgotten now (STS-OAUTH-1024). | none — logged, at most once a minute per process |
 | `STS-OAUTH-0788` | A person's identity verifications could not be sealed under a durable key-encryption key, so they were not written; or the sealed value on the entry will not open under this process's key and is read as none. | none (a refusal of the console or API write; verified_claims is omitted on a read) |
 | `STS-OAUTH-0789` | An authorization code was presented at the token endpoint a second time, and its first presentation redeemed nothing (it was refused, or is still being answered). A code is presented once whatever the outcome (#424) unless oauth2.codeReplayIdempotent relaxes it outside RFC 9700 mode. | 400 invalid_grant (RFC 6749 section 4.1.2); the flow starts over |
 | `STS-OAUTH-0790` | A token exchange was refused because the semantics chosen (delegation or impersonation) are not allowed by the actor's or the subject's entry (#186). | 400 invalid_request (RFC 8693 section 2.2.2) |
@@ -2704,6 +2704,8 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-1021` | The groups endpoint was presented an access token that carries no overage reference to it (_claim_names mapping a claim to sts-groups, whose _claim_sources endpoint is this realm's /oauth2/groups): only a token issued with a groups claim over groups.claimMaxBytes may redeem one (#2247). | RFC 6750 section 3.1: HTTP 401 invalid_token |
 | `STS-OAUTH-1022` | The outstanding tokens carrying an authorization that was taken away (a role, a role or group membership, a delegated permission, an allowed scope) could not all be revoked (oauth2.revokeOnAuthorizationChange, ASVS 5.0.0 8.3.2). The change stands; the tokens not revoked are accepted until they expire. | none (recorded only) |
 | `STS-OAUTH-1023` | A slice of the tokens to revoke after a large authorization change could not be claimed, because the claim store could not be asked (the oauth2.authorization-revocation job, ASVS 5.0.0 8.3.2). The pending change stays where it was, and the next run of the job asks again. | none (recorded only) |
+| `STS-OAUTH-1024` | A realm's register of revoked token ids is over oauth2.maxRevokedJtis with no expired revocation to drop (#2321). Nothing is forgotten: the register grows past the cap, and each revocation goes when its token expires. Raise the setting. | none — logged, at most once a minute per process |
+| `STS-OAUTH-1025` | The subjects left after the first slice of a large authorization change could not be written down for the oauth2.authorization-revocation job (#2321): their tokens are not revoked and are accepted until they expire. The change stands; the audit row of the change carries this code. | none (recorded only) |
 
 ## STS-SAML
 

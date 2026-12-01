@@ -5228,8 +5228,8 @@
     "text": "Máximo de id de tokens revocados conservados por dominio"
   },
   "oauth2.maxRevokedJtis|description": {
-    "en": "29a796836e31f79b",
-    "text": "El máximo de revocaciones de tokens (por jti) que conserva un dominio de confianza, en cada proceso. Una revocación se descarta de todos modos cuando su token ha caducado (el oauth2.expired-token-purge horario), así que esto acota solo las revocaciones de tokens aún no caducados y de tokens cuya caducidad no se conoce. Al llegar al límite se descarta primero una revocación caducada; solo cuando no hay ninguna se olvida la revocación del token que caduca ANTES — **y ese token vuelve a aceptarse en toda comprobación que solo consulta este registro** (introspección, UserInfo, el grant de actualización), hasta que caduque. Cada pérdida así se registra como STS-OAUTH-0787. Auméntelo en lugar de reducirlo: una revocación ocupa unos cien bytes."
+    "en": "24398e8b4931bb7b",
+    "text": "El número máximo de revocaciones de tokens (por jti) que conserva un dominio de confianza, en cada proceso. Una revocación se descarta de todos modos en cuanto su token ha caducado (la tarea horaria oauth2.expired-token-purge), por lo que esto limita solo las revocaciones de tokens aún no caducados y de tokens cuya caducidad se desconoce. Al llegar al límite se descartan las revocaciones caducadas (como mucho una vez por minuto); **una revocación no caducada nunca se olvida**: si no hay ninguna caducada, el registro crece por encima del límite, lo que se registra como STS-OAUTH-1024, y cada revocación desaparece cuando caduca su token. Auméntelo en lugar de reducirlo: una revocación ocupa unos cien bytes."
   },
   "oauth2.clockSkewS|label": {
     "en": "6f51034832d25890",

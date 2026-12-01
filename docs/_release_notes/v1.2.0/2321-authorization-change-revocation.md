@@ -4,7 +4,10 @@ kind: behaviour-change
 issue: 2321
 ---
 In product mode, taking an authorization away now revokes the outstanding
-access and refresh tokens that carry it, at once: a person or a group taken
+access and refresh tokens that carry it, at once, and only those (a token
+whose roles or groups claim names what was taken, or whose scope holds the
+permission, issued before the change; a rename revokes the tokens carrying
+the old name): a person or a group taken
 off a role, a role deleted or renamed, a permission taken off a role, a
 person leaving a group that a token carries or a role names, a delegated
 permission revoked from a client, a permission removed from its resource, or
@@ -15,13 +18,17 @@ refresh token went on minting more. The tokens are revoked as
 refresh grant refuses, and UserInfo, `/admin-api`, `/account-api` and
 `/report-api` refuse them; each change writes one audit row,
 `oauth2.authorization-change-revoked`, with the count. They are found through
-the token register's index, by person and by client, never by a walk. A
+the token register's index, by person and by what a client's tokens carry,
+never by a walk. `oauth2.maxRevokedJtis` no longer forgets an unexpired
+revocation at its bound: the register grows past it instead
+(`STS-OAUTH-1024`; `STS-OAUTH-0787` is retired). A
 change naming more than a hundred people revokes the first hundred at once and
 writes the rest down; the new cluster job `oauth2.authorization-revocation`
 finishes them a hundred at a time, on any node, and finishes a change a node
 stopped part-way through (`STS-OAUTH-1023` when it cannot claim a slice). A JWT
-access token a third party validates by its signature alone is not reached;
-the CAEP `token-claims-change` is still sent. The new setting
+access token a third party validates by its signature alone is not reached,
+nor are GNAP's macaroon, Biscuit and zcap tokens or a token issued in another
+cell; the CAEP `token-claims-change` is still sent. The new setting
 `oauth2.revokeOnAuthorizationChange` (per realm) is `auto`: on in product
 mode, off in development, where nothing changes; `on` and `off` force it. A
 revocation that fails is logged as `STS-OAUTH-1022` and the change stands.

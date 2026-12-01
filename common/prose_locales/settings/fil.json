@@ -5228,8 +5228,8 @@
     "text": "Pinakamaraming revoked token id na itinatago bawat realm"
   },
   "oauth2.maxRevokedJtis|description": {
-    "en": "29a796836e31f79b",
-    "text": "Ang pinakamaraming revocation ng mga token (ayon sa jti) na itinatago ng isang trust realm, sa bawat process. Inaalis pa rin ang revocation kapag nag-expire na ang token nito (ang oras-orasang oauth2.expired-token-purge), kaya ang nililimitahan lang nito ay ang mga revocation ng mga token na hindi pa expired at ng mga token na hindi alam ang expiry. Sa cap, unang inaalis ang expired na revocation; kapag wala lang nito saka kinakalimutan ang revocation ng token na PINAKAMAAGANG mag-e-expire — **at tinatanggap ulit ang token na iyon ng bawat check na ang register lang na ito ang tinatanong** (introspection, UserInfo, ang refresh grant), hanggang mag-expire ito. Nilo-log ang bawat ganoong pagkawala bilang STS-OAUTH-0787. Taasan ito sa halip na babaan: mga isandaang byte lang ang isang revocation."
+    "en": "24398e8b4931bb7b",
+    "text": "Ang pinakamaraming pagbawi ng mga token (ayon sa jti) na iniingatan ng isang trust realm, sa bawat proseso. Inaalis pa rin ang isang pagbawi kapag nag-expire na ang token nito (ang oras-oras na oauth2.expired-token-purge), kaya nililimitahan lamang nito ang mga pagbawi ng mga token na hindi pa nag-e-expire at ng mga token na hindi alam ang pag-expire. Sa limitasyon, inaalis ang mga pagbawing nag-expire na (hindi hihigit sa isang beses bawat minuto); **hindi kailanman nakakalimutan ang pagbawing hindi pa nag-e-expire**: kapag walang nag-expire, lumalaki ang talaan lampas sa limitasyon, na itinatala bilang STS-OAUTH-1024, at nawawala ang bawat pagbawi kapag nag-expire ang token nito. Taasan ito sa halip na babaan: humigit-kumulang isandaang byte ang isang pagbawi."
   },
   "oauth2.clockSkewS|label": {
     "en": "6f51034832d25890",

@@ -5228,8 +5228,8 @@
     "text": "Största antal återkallade token-id:n som sparas per sfär"
   },
   "oauth2.maxRevokedJtis|description": {
-    "en": "29a796836e31f79b",
-    "text": "Det största antalet återkallelser av tokens (per jti) som en förtroendesfär sparar, i varje process. En återkallelse tas ändå bort när dess token har gått ut (det timvisa oauth2.expired-token-purge), så detta begränsar bara återkallelserna av tokens som ännu inte gått ut och av tokens vars utgång inte är känd. Vid taket tas en utgången återkallelse bort först; bara när det inte finns någon glöms återkallelsen av den token som går ut SNARAST — **och den token godtas då igen av varje kontroll som bara frågar det här registret** (introspektion, UserInfo, refresh-grantet), tills den går ut. Varje sådan förlust loggas som STS-OAUTH-0787. Höj det hellre än sänk det: en återkallelse är ungefär hundra byte."
+    "en": "24398e8b4931bb7b",
+    "text": "Det högsta antalet återkallelser av token (efter jti) som en förtroendedomän behåller, i varje process. En återkallelse tas ändå bort så snart dess token har gått ut (det timvisa oauth2.expired-token-purge), så detta begränsar bara återkallelser av token som ännu inte gått ut och av token vars utgång är okänd. Vid gränsen tas de utgångna återkallelserna bort (högst en gång per minut); **en återkallelse som inte gått ut glöms aldrig**: finns ingen utgången växer registret över gränsen, loggat som STS-OAUTH-1024, och varje återkallelse försvinner när dess token går ut. Höj värdet hellre än att sänka det: en återkallelse är ungefär hundra byte."
   },
   "oauth2.clockSkewS|label": {
     "en": "6f51034832d25890",

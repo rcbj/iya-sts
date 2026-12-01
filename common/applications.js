@@ -12756,12 +12756,13 @@ function announceScopeRemoval(identifier, record, attribute, value) {
   let match = null;
   let removed = '';
   // THE SAME REMOVAL, AS THE TOKEN RECORDS IT REVOKES (ASVS 5.0.0 8.3.2):
-  // the clients whose tokens may carry it (each the register's `c:` index
-  // row, never a walk) and the test their records are held to, for
-  // `oauth-oidc/authorization_revocation.ts`, which reads it. The test is
-  // plain JSON, because a large change keeps it in a pending row.
+  // the clients whose tokens may carry it and what they carry, for
+  // `oauth-oidc/authorization_revocation.ts`, which reads each client's
+  // `cs:<client> <scope value>` index rows for exactly that — never every
+  // token the client was issued. Plain JSON, because a large change keeps
+  // it in a pending row.
   let clients = [];
-  let recordTest = null;
+  let carried = null;
   try {
     if (attribute === 'oauthDelegatedPermission') {
       const enforced = !mode.honoursUngrantedPermissions() ||
@@ -12775,8 +12776,8 @@ function announceScopeRemoval(identifier, record, attribute, value) {
                  audiences(token, defined.baseUri) && has(token.scope, removed);
         };
         clients = [identifier];
-        recordTest = { kind: 'permission', base: defined.baseUri,
-                       name: removed, id: String(value) };
+        carried = { scopes: [removed, String(value)],
+                    audience: defined.baseUri };
       }
     } else if (attribute === 'oauthPermission') {
       const base = permissionBaseOf((record.fields || {})
@@ -12793,8 +12794,7 @@ function announceScopeRemoval(identifier, record, attribute, value) {
           .map(function (item) {
             return String(item.record.identifier || '');
           }).filter(Boolean) : [];
-        recordTest = { kind: 'permission', base: base, name: removed,
-                       id: id };
+        carried = { scopes: [removed, id], audience: base };
       }
     } else if (attribute === 'oauthAllowedScope') {
       const judged = require('./scope_policy').judge(value, identifier);
@@ -12805,16 +12805,16 @@ function announceScopeRemoval(identifier, record, attribute, value) {
                  token.client_id === identifier && has(token.scope, removed);
         };
         clients = [identifier];
-        recordTest = { kind: 'scope', scope: removed };
+        carried = { scopes: [removed] };
       }
     }
     if (!match) {
       log.debug("Leaving announceScopeRemoval(). No issued claim moved.");
       return;
     }
-    if (recordTest && clients.length) {
+    if (carried && clients.length) {
       require('../oauth-oidc/authorization_revocation').clientTokensNarrowed({
-        clients: clients, test: recordTest,
+        clients: clients, carried: carried,
         change: attribute + ' remove', target: String(identifier),
         why: '"' + removed + '" is no longer granted through ' + attribute +
              ' on "' + identifier + '"' });

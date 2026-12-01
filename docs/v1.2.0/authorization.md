@@ -70,20 +70,38 @@ application enforces FGA.
 
 A token is a signed statement of what was authorized when it was issued.
 When you take an authorization away, product mode revokes the outstanding
-access and refresh tokens that carry it at once (ASVS 5.0.0 8.3.2). These
-changes revoke tokens, through the console, `/admin-api`, SCIM or LDAP:
+access and refresh tokens that carry it at once (ASVS 5.0.0 8.3.2). **Only
+the tokens that carry what was taken are revoked**: a person's other tokens
+keep working. These changes revoke tokens, through the console,
+`/admin-api`, SCIM or LDAP:
 
-| Change | Whose tokens are revoked |
+| Change | Which tokens are revoked |
 |---|---|
-| A person taken off a role | That person's |
-| A group taken off a role, or a role deleted or renamed | Every person it named, and every member of each group it named |
-| A permission taken off a role | Every holder of the role |
-| An application taken off a role | The application's own (`client_credentials`) tokens |
-| A client that no longer confers a role | The tokens people were issued through that client |
-| A person leaving a group, or a group deleted or renamed | The people who left, where a token carries the group (`groups.claim`) or a role names it |
+| A person taken off a role | That person's tokens whose `roles` claim names the role, or whose scope holds a permission the role authorized |
+| A group taken off a role, or a role deleted or renamed | The same, for every person it named and every member of each group it named |
+| A permission taken off a role | Every holder's tokens whose scope holds that permission |
+| An application taken off a role | The application's own (`client_credentials`) tokens that carry the role |
+| A client that no longer confers a role | The tokens people were issued through that client that carry the role |
+| A person leaving a group, or a group deleted or renamed | The leavers' tokens whose groups claim names the group (by name or DN), or whose `roles` claim names a role that named it |
 | A delegated permission revoked from a client | That client's tokens that carry the permission |
 | A permission removed from its resource | The tokens carrying it, of every client that was granted it |
 | An allowed scope removed that the scope policy now refuses | That client's tokens that carry the scope |
+
+**A rename takes the old name away.** Renaming a role or a group revokes
+every token that carries the old name, as deleting it would: nothing grants
+that name any more. The next token carries the new name.
+
+**Only tokens issued before the change.** A token issued after it was issued
+under what the person holds now, and is never revoked by it, however long
+the change takes to finish.
+
+**A refresh token carries no roles or groups claim**: the refresh grant
+builds each new access token's claims from the directory as it stands. So a
+role or a group taken away revokes the access tokens that carry it and keeps
+the refresh token, whose next access token no longer carries it. A
+permission or a scope is part of the refresh token's own grant, so for
+those the refresh token is revoked too. A token that recorded nothing the
+change could be matched against is kept rather than revoked on a guess.
 
 Giving a role, a membership or a permission revokes nothing: a token then
 carries less than its holder may have, never more.
@@ -97,21 +115,34 @@ each change writes one audit row, `oauth2.authorization-change-revoked`, with
 the number of tokens revoked. The person's sign-on session is not ended: the
 next token their application asks for carries what they hold now.
 
-**What it cannot reach.** A resource server that validates a JWT access token
-by its signature alone, without introspection or the status list, accepts it
-until it expires. Such a server should subscribe to Shared Signals: the CAEP
-`token-claims-change` is still sent ([CAEP events](caep-events.md#token-claims-change)).
+**What it cannot reach.**
+
+* A resource server that validates a JWT access token by its signature
+  alone, without introspection or the status list, accepts it until it
+  expires. Such a server should subscribe to Shared Signals: the CAEP
+  `token-claims-change` is still sent
+  ([CAEP events](caep-events.md#token-claims-change)).
+* GNAP's macaroon, Biscuit and zcap access tokens are not JWTs this service
+  records, so a change does not find them: they keep their rights until they
+  expire or their grant is revoked. GNAP's JWT access tokens are revoked like
+  any other.
+* A token issued in another cell (a session held away from its person's
+  home cell) is recorded in that cell, and expires as before.
 
 **Development mode keeps the earlier behaviour**: tokens carry what they were
 issued with until they expire, and the CAEP event is the only reaction.
 `oauth2.revokeOnAuthorizationChange` (per realm) is `auto` by default: on in
 product mode, off in development. `on` and `off` force it in either mode.
 
-The affected tokens are found through the token register's index, by person
-and by client, so the cost of a change is the affected people's own tokens.
-A change that names many people (a role held by a large group) revokes the
-first hundred people's tokens before the console or the API answers, and
-writes the rest down in the store. The scheduler job
+The affected tokens are found through the token register's index: a
+person's by the person, and a client's by what they carry (each token is
+filed under its client with each role and each scope value it carries, at
+most 64 of each). The cost of a change is the tokens that carry what was
+taken, never every token a client was issued. A change that names many
+people (a role held by a large group) revokes the first hundred people's
+tokens before the console or the API answers, and writes the rest down in
+the store, a hundred people to a row, so each later step writes only its
+place in the list. The scheduler job
 `oauth2.authorization-revocation` picks them up within a few seconds and
 revokes them a hundred at a time, on whichever node runs it, while the
 service goes on answering. Because the pending change is in the store, a node that stops
@@ -120,6 +151,15 @@ before it is revoked, and a claim a stopped node held lapses after two
 minutes. Revoking a token twice is harmless. The audit row is written when
 the last hundred is done, and `STS-OAUTH-1023` is logged when a run cannot
 claim a hundred because the store cannot be asked (the next run tries again).
+If the rest cannot be written down at all, the change is audited at once
+with `STS-OAUTH-1025`: those people's tokens are not revoked and expire as
+before.
+
+**A revocation is never forgotten while its token is valid.**
+`oauth2.maxRevokedJtis` bounds the register of revoked tokens; at that bound
+the revocations of tokens that have expired are dropped, and if there are
+none the register grows past it, logged as `STS-OAUTH-1024`. A large
+revocation therefore cannot make an earlier revoked token valid again.
 The job appears on **Monitoring → Scheduler**, switched off in a realm with
 nothing waiting.
 
