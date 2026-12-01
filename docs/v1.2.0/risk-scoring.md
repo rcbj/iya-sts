@@ -632,6 +632,10 @@ compressed. Several limits apply:
 | `risk.expansionMaxRatio` | 100 | A compressed file that expands more than this many times its size, past 16 MiB. Real datasets compress 5 to 20 times; a decompression bomb, a thousand. |
 | `risk.maxSkippedLinesPercent` | 10 | A file in which more than this share of its non-comment lines are not rows of the chosen format. Nothing of it is kept. |
 | (file name) | | On the console's form, a file whose extension does not fit the format chosen, after any `.gz` or `.zip` (`STS-RISK-0055`). The API's body has no name, so this is not asked of it. |
+| `risk.uploadsInProgressPerPerson` | 2 | A third upload of the same administrator while two are still in progress — from the moment the file begins until its import ends — on every node together (`STS-RISK-0059`, HTTP 429). |
+| `risk.uploadBytesInProgressPerPerson` | 4 GiB | An upload that would take that administrator's uploads in progress past this. Each counts its `Content-Length`, or `risk.uploadMaxBytes` without one. |
+| `risk.uploadsInProgressPerRealm` | 4 | The same, for everybody uploading through the realm. |
+| `risk.uploadBytesInProgressPerRealm` | 8 GiB | The same, in bytes. |
 
 The two expansion limits apply to a `.gz` or `.zip` from the watched
 directory and the loader too.

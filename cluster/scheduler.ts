@@ -5039,6 +5039,14 @@ realms.onRemove(function (id: string): void {
 clusterClaims.ensurePurgeJob(scheduler);
 clusterCounters.ensureWindowPurgeJob(scheduler);
 usedAssertions.ensurePurgeJob(scheduler);
+// #2373's review: the replaced key pairs whose CRL listing failed, drained
+// by a realm job. `person_assertions.js` does not require this module, so
+// the require closes no cycle; should a load order ever reach here while it
+// is half built, the module registers the job itself as it finishes.
+const personAssertionsModule = require('../common/person_assertions');
+if (typeof personAssertionsModule.ensureListingJob === 'function') {
+  personAssertionsModule.ensureListingJob(scheduler);
+}
 // #2220: the shared secrets' rotation and refresh, for the same reason —
 // required here, because `cluster_secrets.ts` does not require this module
 // and so the require closes no cycle.

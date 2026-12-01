@@ -393,7 +393,8 @@ lists every check.
     '{"username":"alice","keyAlg":"ec-p256","password":"<file password>"}'
   ```
   The reply is the only copy of the private key. A holder may have
-  `pki.messageSigningCertificateMax` (5) valid ones; revoke one with
+  `pki.messageSigningCertificateMax` (5) unexpired ones, revoked ones
+  included; revoke one with
   `revoke-signing-certificate`;
 * or store a certificate from your own authority on the entry, as for a
   [TLS client certificate](tls.md#a-certificate-from-an-outside-certificate-authority)

@@ -86,6 +86,10 @@ class AccountSshUserCa {
       log.debug("Leaving AccountSshUserCa.statusOf(). 403.");
       return 403;
     }
+    if (code === 'STS-SSHCA-0012') {
+      log.debug("Leaving AccountSshUserCa.statusOf(). 429.");
+      return 429;
+    }
     log.debug("Leaving AccountSshUserCa.statusOf(). 400.");
     return 400;
   }

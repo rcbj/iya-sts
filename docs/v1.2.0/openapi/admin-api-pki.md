@@ -487,6 +487,7 @@ Scope: `admin:read`.
 | `persons[].jwt.keys[].pqc.standard` | string |  |  |
 | `persons[].jwt.keys[].privateKeyHeld` | boolean |  |  |
 | `persons[].jwt.keys[].reason` | string, or null |  |  |
+| `persons[].jwt.keys[].replacedBy` | string |  |  |
 | `persons[].jwt.keys[].revokedAt` | string, or number, or null |  |  |
 | `persons[].jwt.keys[].serialHex` | string |  |  |
 | `persons[].jwt.keys[].source` | string |  |  |
@@ -544,6 +545,7 @@ Scope: `admin:read`.
 | `persons[].saml.keys[].pqc.standard` | string |  |  |
 | `persons[].saml.keys[].privateKeyHeld` | boolean |  |  |
 | `persons[].saml.keys[].reason` | string, or null |  |  |
+| `persons[].saml.keys[].replacedBy` | string |  |  |
 | `persons[].saml.keys[].revokedAt` | string, or number, or null |  |  |
 | `persons[].saml.keys[].serialHex` | string |  |  |
 | `persons[].saml.keys[].source` | string |  |  |

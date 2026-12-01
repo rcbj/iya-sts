@@ -765,6 +765,7 @@ var config = {
     personSelfServicePerIdentity: 5,                                                                                                       // Self-issued key pairs one person may ask for per window
     personSelfServicePerAddress: 5,                                                                                                        // Self-issued key pairs one address may ask for per window
     personTlsClientCertificateMax: 5,                                                                                                      // TLS client certificates one person may hold
+    personSshCertificateMax: 20,                                                                                                           // SSH user certificates one person may hold
     personSigningKeyMax: 5,                                                                                                                // Signing key pairs one person may hold per profile
     applicationTlsClientCertificateMax: 5,                                                                                                 // TLS client certificates one application may hold
     messageSigningCertificateMax: 5,                                                                                                       // Message-signing certificates one holder may hold
@@ -1516,6 +1517,10 @@ var config = {
     expansionMaxRatio: 100,                                // Largest expansion ratio
     importStallMinutes: 15,                                // An import with no progress is abandoned after (minutes)
     uploadSweepS: 60,                                      // Upload clean-up interval (seconds)
+    uploadsInProgressPerPerson: 2,                         // Dataset uploads in progress per person
+    uploadBytesInProgressPerPerson: 4294967296,            // Dataset upload bytes in progress per person
+    uploadsInProgressPerRealm: 4,                          // Dataset uploads in progress per realm
+    uploadBytesInProgressPerRealm: 8589934592,             // Dataset upload bytes in progress per realm
     datasetShrinkLimitPercent: 50,                         // Largest shrink accepted (percent)
     supersededRetentionDays: 30,                           // Keep a superseded version (days)
     maxVersionsKept: 8,                                    // Dataset versions kept
@@ -1891,20 +1896,22 @@ var config = {
 
   // --- Reporting -------------------------------------------------------
   report: {
-    syncMaxRows: 500,           // Synchronous report row cap
-    syncMaxBytes: 1000000,      // Synchronous report byte cap
-    syncMaxMs: 10000,           // Synchronous report time cap (milliseconds)
-    asyncMaxMs: 120000,         // Report job time cap (milliseconds)
-    asyncMaxRows: 100000,       // Report job row cap
-    asyncMaxBytes: 32000000,    // Report job byte cap
-    pdfMaxRows: 2000,           // PDF report row cap
-    pdfMaxPages: 100,           // PDF report page cap
-    maxConcurrentPerRealm: 2,   // Report jobs running per realm
-    maxConcurrentPerSubject: 1, // Report jobs running per person
-    actWindowS: 600,            // Report act window (seconds)
-    burstWindowS: 10,           // Report burst window (seconds)
-    artifactRetentionS: 86400,  // How long a report result is kept (seconds)
-    jobRetentionS: 604800       // How long a report job row is kept (seconds)
+    syncMaxRows: 500,                  // Synchronous report row cap
+    syncMaxBytes: 1000000,             // Synchronous report byte cap
+    syncMaxMs: 10000,                  // Synchronous report time cap (milliseconds)
+    asyncMaxMs: 120000,                // Report job time cap (milliseconds)
+    asyncMaxRows: 100000,              // Report job row cap
+    asyncMaxBytes: 32000000,           // Report job byte cap
+    pdfMaxRows: 2000,                  // PDF report row cap
+    pdfMaxPages: 100,                  // PDF report page cap
+    maxConcurrentPerRealm: 2,          // Report jobs running per realm
+    maxConcurrentPerSubject: 1,        // Report jobs running per person
+    actWindowS: 600,                   // Report act window (seconds)
+    burstWindowS: 10,                  // Report burst window (seconds)
+    artifactsPerPerson: 20,            // Report results kept per person
+    artifactBytesPerPerson: 256000000, // Report result bytes kept per person
+    artifactRetentionS: 86400,         // How long a report result is kept (seconds)
+    jobRetentionS: 604800              // How long a report job row is kept (seconds)
   },
 
   // --- Listener: Main port ---------------------------------------------

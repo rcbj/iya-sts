@@ -13699,6 +13699,15 @@ class AdminViews {
       const valid = keys.filter(function (one) {
         return one.state === 'valid';
       }).length;
+      // WHAT THE CAP COUNTS (#2373): every key pair unexpired by its date,
+      // revoked ones included, except one replaced in the act that issued
+      // its successor — `person_assertions.js`'s `countsTowardCap()`.
+      const counted = ((record && record.keys && record.keys[id]) || [])
+        .filter(function (one) {
+          // Expired by its date, whatever its state: a revoked key pair
+          // reads `revoked` after it expires too (#2373's review).
+          return !personAssertions.expiredByDate(one) && !one.replacedBy;
+        }).length;
       const declared = record
         ? (id === 'saml' ? record.samlIssuers : record.issuers) : [];
       return {
@@ -13709,7 +13718,7 @@ class AdminViews {
         held: valid > 0,
         keys: keys,
         valid: valid,
-        atCap: max > 0 && valid >= max,
+        atCap: max > 0 && counted >= max,
         handleLabel: names.handleLabel,
         issuers: declared.slice(),
         effectiveIssuers: record

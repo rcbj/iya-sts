@@ -372,8 +372,26 @@ async function run(t) {
   t.check(dropped.ok && dropped.remaining === 1,
           'revoking one leaves the other valid',
           JSON.stringify(dropped).slice(0, 160));
-  t.check(!personAssertions.atCap(ALICE, 'jwt'),
-          'and makes room under the cap: only valid key pairs count');
+  t.check(personAssertions.atCap(ALICE, 'jwt'),
+          'and does NOT make room under the cap: a revoked key pair stays on ' +
+          'the entry until it expires, so it counts (ASVS 5.0.0 5.2.4, ' +
+          '#2373)');
+  const reissued = personAssertions.write(ALICE, third.issued, {});
+  t.equal(reissued.errorCode, 'STS-PKI-0223',
+          'so revoke-and-issue-again is refused at the cap');
+  // EXPIRY FREES A PLACE: read the entry a year and a day on, when every key
+  // pair issued above has expired.
+  const realNow = Date.now;
+  Date.now = function () {
+    return realNow() + 400 * 86400 * 1000;
+  };
+  try {
+    t.check(!personAssertions.atCap(ALICE, 'jwt'),
+            'once they expire, the revoked key pair and the valid one stop ' +
+            'counting and the person is under the cap again');
+  } finally {
+    Date.now = realNow;
+  }
   const afterRevoke = await assertionGrant.verify({
     assertion: signJws({ alg: another.issued.jwsAlg, typ: 'JWT',
                          kid: another.issued.kid },
@@ -385,6 +403,200 @@ async function run(t) {
     assertion: sign(claimsFor(ALICE, ALICE)), audiences: AUD });
   t.check(stillFirst.ok, 'while the other still works',
           stillFirst.description);
+  // REVOKED AND THEN EXPIRED STILL FREES A PLACE (#2373's review): the
+  // state of a key pair revoked before it expired reads `revoked` for ever,
+  // so a count of "not expired" by state kept it on the cap for good. With
+  // BOTH at the cap revoked, a year and a day on the person is under it.
+  const firstKid = (personAssertions.listFor(ALICE, 'jwt').filter(
+    function (one) {
+      return one.state === 'valid';
+    })[0] || {}).id;
+  const bothRevoked = personAssertions.revoke(ALICE, 'jwt', firstKid,
+                                              'cessationOfOperation');
+  t.check(bothRevoked.ok && personAssertions.atCap(ALICE, 'jwt'),
+          'X1. with both key pairs at the cap revoked, the person is at it');
+  Date.now = function () {
+    return realNow() + 400 * 86400 * 1000;
+  };
+  try {
+    const states = personAssertions.listFor(ALICE, 'jwt').map(
+      function (one) {
+        return one.state;
+      });
+    t.check(!personAssertions.atCap(ALICE, 'jwt') &&
+            states.indexOf('revoked') >= 0,
+            'X2. and once they expire, revoked rows that still READ revoked ' +
+            'stop counting: expiry is the date, not the state',
+            JSON.stringify(states));
+  } finally {
+    Date.now = realNow;
+  }
+  // A CERTIFICATE NOBODY HOLDS IS REVOKED (#2373's review).
+  const scopeNow = require('../common/realms').currentId();
+  const pkiRevocation = require('../common/pki_revocation');
+  const orphan = await pki.issueSigningKeyPair(undefined, {
+    identifier: ALICE, purpose: 'jwt', subjectKind: 'person' });
+  t.check(personAssertions.revokeOrphan('', orphan.issued, ALICE,
+                                        'the test') &&
+          !!pkiRevocation.isRevoked(scopeNow, orphan.issued.useCase,
+                                    orphan.issued.serialHex),
+          'X3. a key pair certified and not written is put on its ' +
+          'authority\'s CRL');
+  // AND A CRASH'S IS REVOKED BY THE NEXT ISSUANCE. Carol is this part's
+  // own: section C holds that bob was never issued one.
+  const CAROL = 'pa-carol';
+  ldap.createUser(CAROL, {});
+  personAssertions.issuanceBegun(CAROL, 'jwt');
+  const crashed = await pki.issueSigningKeyPair(undefined, {
+    identifier: CAROL, purpose: 'jwt', subjectKind: 'person' });
+  Date.now = function () {
+    return realNow() + 6 * 60 * 1000;
+  };
+  let settled = 0;
+  try {
+    settled = personAssertions.issuanceBegun(CAROL, 'jwt');
+  } finally {
+    Date.now = realNow;
+    personAssertions.issuanceEnded(CAROL, 'jwt');
+  }
+  t.check(settled === 1 &&
+          !!pkiRevocation.isRevoked(scopeNow, crashed.issued.useCase,
+                                    crashed.issued.serialHex),
+          'X4. an issuance that stopped before its write leaves a marker, ' +
+          'and the next one revokes what it certified (STS-PKI-0322)',
+          String(settled));
+  // A REPLACEMENT IS ONE WRITE: an over-cap holder replacing two, whose CRL
+  // listing fails, loses no key and is not left over the cap.
+  config.setOverride('pki.personSigningKeyMax', '5');
+  const carolKeys = [];
+  for (let i = 0; i < 2; i++) {
+    const made = await pki.issueSigningKeyPair(undefined, {
+      identifier: CAROL, purpose: 'jwt', subjectKind: 'person' });
+    personAssertions.write(CAROL, made.issued, {});
+    carolKeys.push(made.issued.kid);
+  }
+  config.setOverride('pki.personSigningKeyMax', '1');
+  const rotatedIn = await pki.issueSigningKeyPair(undefined, {
+    identifier: CAROL, purpose: 'jwt', subjectKind: 'person' });
+  const realRevoke = pkiRevocation.revoke;
+  pkiRevocation.revoke = function () {
+    return { ok: false, errors: ['the authority is away (the test)'] };
+  };
+  let swapped = null;
+  try {
+    swapped = personAssertions.write(CAROL, rotatedIn.issued,
+                                     { replaces: carolKeys });
+  } finally {
+    pkiRevocation.revoke = realRevoke;
+  }
+  const bobRows = personAssertions.listFor(CAROL, 'jwt');
+  const newRow = bobRows.filter(function (one) {
+    return one.id === rotatedIn.issued.kid;
+  })[0] || {};
+  const oldRows = bobRows.filter(function (one) {
+    return carolKeys.indexOf(one.id) >= 0;
+  });
+  t.check(swapped && swapped.ok && newRow.state === 'valid' &&
+          oldRows.length === 2 && oldRows.every(function (one) {
+            return one.state === 'revoked' &&
+                   one.replacedBy === rotatedIn.issued.kid &&
+                   one.listPending === true;
+          }) && (swapped.listed || []).length === 0,
+          'X5. a holder over the cap replacing two in one write gets the new ' +
+          'key and the two marked revoked and replaced, in one write, even ' +
+          'with the CRL away (STS-PKI-0321, listed later)',
+          JSON.stringify(oldRows.map(function (one) {
+            return [one.state, one.replacedBy, one.listPending];
+          })));
+  t.check(personAssertions.atCap(CAROL, 'jwt') &&
+          personAssertions.listFor(CAROL, 'jwt').filter(function (one) {
+            return one.state !== 'expired' && !one.replacedBy;
+          }).length === 1,
+          'X6. and is held to exactly the cap: one counted');
+  personAssertions.revoke(CAROL, 'jwt', rotatedIn.issued.kid,
+                          'cessationOfOperation');
+  const relisted = personAssertions.listFor(CAROL, 'jwt').filter(
+    function (one) {
+      return carolKeys.indexOf(one.id) >= 0;
+    });
+  t.check(relisted.every(function (one) {
+    return !one.listPending && !!pkiRevocation.isRevoked(scopeNow,
+      one.caId, one.serialHex);
+  }), 'X7. the next act on the person puts the replaced ones on the CRL',
+          JSON.stringify(relisted.map(function (one) {
+            return one.listPending;
+          })));
+  // A write whose holder's lock ran out is refused and writes nothing.
+  config.setOverride('pki.personSigningKeyMax', '5');
+  const late = await pki.issueSigningKeyPair(undefined, {
+    identifier: CAROL, purpose: 'jwt', subjectKind: 'person' });
+  const lapsed = personAssertions.write(CAROL, late.issued, {
+    lock: { ok: true, deadlineMs: Date.now() - 1 } });
+  t.check(!lapsed.ok && lapsed.errorCode === 'STS-PKI-0319' &&
+          !personAssertions.listFor(CAROL, 'jwt').some(function (one) {
+            return one.id === late.issued.kid;
+          }),
+          'X8. a write past its holder\'s lock is refused (STS-PKI-0319)',
+          lapsed.errorCode);
+  // THE DURABLE RETRY (#2373's review): a listing that failed is listed by
+  // `pki.replaced-key-listing` with NOBODY acting. The job is driven through
+  // its own definition: its `off()` and `run()`.
+  const listingSpec = personAssertions.listingJobSpec();
+  const kept = await pki.issueSigningKeyPair(undefined, {
+    identifier: CAROL, purpose: 'jwt', subjectKind: 'person' });
+  personAssertions.write(CAROL, kept.issued, {});
+  const next = await pki.issueSigningKeyPair(undefined, {
+    identifier: CAROL, purpose: 'jwt', subjectKind: 'person' });
+  const offBefore = listingSpec ? listingSpec.off(scopeNow) : null;
+  pkiRevocation.revoke = function () {
+    return { ok: false, errors: ['the authority is away (the test)'] };
+  };
+  let stillAway = null;
+  let offWaiting = null;
+  try {
+    personAssertions.write(CAROL, next.issued, { replaces: [kept.issued.kid] });
+    offWaiting = listingSpec ? listingSpec.off(scopeNow) : null;
+    stillAway = await listingSpec.run({ realm: scopeNow,
+      stillOwner: function () {
+        return true;
+      } });
+  } finally {
+    pkiRevocation.revoke = realRevoke;
+  }
+  const keptRow = function () {
+    return personAssertions.listFor(CAROL, 'jwt').filter(function (one) {
+      return one.id === kept.issued.kid;
+    })[0] || {};
+  };
+  t.check(!!listingSpec && listingSpec.id === 'pki.replaced-key-listing' &&
+          listingSpec.scope === 'realm' && offBefore !== '' &&
+          offWaiting === '' && keptRow().listPending === true &&
+          /0 listed, 1 waiting/.test(String(stillAway && stillAway.summary)),
+          'X9. a failed listing puts its holder in the index: the job turns ' +
+          'on, and a run with the authority still away keeps the row',
+          JSON.stringify([offBefore, offWaiting, stillAway]));
+  const drained = await listingSpec.run({ realm: scopeNow,
+    stillOwner: function () {
+      return true;
+    } });
+  t.check(/1 listed, 0 waiting/.test(String(drained && drained.summary)) &&
+          !keptRow().listPending &&
+          !!pkiRevocation.isRevoked(scopeNow, keptRow().caId,
+                                    keptRow().serialHex) &&
+          listingSpec.off(scopeNow) !== '',
+          'X10. the job lists it on the CRL with nobody acting, clears the ' +
+          'mark, and is off again once nothing waits',
+          JSON.stringify([drained, keptRow().listPending]));
+  const ownerless = await personAssertions.drainPendingListings(function () {
+    return false;
+  });
+  t.check(ownerless.listed === 0,
+          'X11. a run that no longer owns its slot lists nothing',
+          JSON.stringify(ownerless));
+  const realScheduler = require('../cluster/scheduler');
+  t.check(!!realScheduler.job('pki.replaced-key-listing'),
+          'X12. the scheduler lists pki.replaced-key-listing once loaded');
+  config.setOverride('pki.personSigningKeyMax', '2');
   config.clearOverride('pki.personSigningKeyMax');
 
   // -------------------------------------------------------------------------

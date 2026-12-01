@@ -91,6 +91,14 @@
     "en": "56aed2e95604a1b4",
     "text": "從此叢集的儲存區中刪除已結束之產生數據列中早於 persistence.mintedRetention 的墓碑，每批 5000 筆、每次執行最多 20 批（在以單元方式部署的服務中，為此單元自己的數據庫）。"
   },
+  "sched.jobs.pki.replaced-key-listing.title": {
+    "en": "50eee89588ef4db6",
+    "text": "已替換密鑰對的 CRL 列入"
+  },
+  "sched.jobs.pki.replaced-key-listing.describe": {
+    "en": "9f554107fb7b0ba2",
+    "text": "將輪換所替換、當時列入失敗的簽署密鑰對列入其簽發機構的 CRL，使讀取 CRL 或查詢 OCSP 回應器的依賴方無需此人再次操作即可得知它們已被撤銷。"
+  },
   "sched.jobs.post-login.activity-mail.describe": {
     "en": "9e62432e54429d50",
     "text": "向進行中的登入後活動涵蓋的人員（#1111）寄送登入提醒，登入後該活動會請他們完成：註冊後量子通行金鑰、後量子電郵加密金鑰或新的 PIV 證書，每項活動都有自己的電郵。每次執行在游標之後讀取每個已啟動活動人群（領域，或其各群組的聯集）的一批，只向有待完成該活動的人寄送，絕不在提醒間隔內或超過其上限寄送，並為每個已啟動活動的每次執行寫一筆稽核紀錄。"
