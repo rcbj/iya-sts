@@ -1195,6 +1195,38 @@
     "en": "86f81fcb12b03b41",
     "text": "El color del texto sobre la tarjeta. Se escribe #rgb o #rrggbb. El texto más discreto (notas, sugerencias) se mezcla a partir de él y del color de la tarjeta, nunca por debajo del contraste WCAG 2.2 AA. Se rechaza un color por debajo de 4.5:1 frente a la tarjeta (STS-AUTHN-0544)."
   },
+  "branding.darkAccentColor|label": {
+    "en": "c587848f536f6c50",
+    "text": "Color de acento oscuro"
+  },
+  "branding.darkAccentColor|description": {
+    "en": "a2ea767ff18bbf05",
+    "text": "El color de los botones, los enlaces y los anillos de foco en las páginas públicas de este dominio cuando el navegador pide un esquema de color oscuro, y del panel dividido y de la banda. Se escribe #rgb o #rrggbb. El texto de un botón es negro o blanco, el que se lea mejor. Un color cuyos enlaces quedarían por debajo del contraste WCAG 2.2 AA (4.5:1) frente al color de tarjeta oscuro se rechaza (STS-AUTHN-0544). La paleta clara no cambia."
+  },
+  "branding.darkPageColor|label": {
+    "en": "74c5a89a4f332464",
+    "text": "Color de fondo de página oscuro"
+  },
+  "branding.darkPageColor|description": {
+    "en": "ca52b8486b56254a",
+    "text": "El fondo detrás de la tarjeta en las páginas públicas de este dominio cuando el navegador pide un esquema de color oscuro. Se escribe #rgb o #rrggbb. La paleta clara no cambia."
+  },
+  "branding.darkCardColor|label": {
+    "en": "6f36a646b477e676",
+    "text": "Color de tarjeta oscuro"
+  },
+  "branding.darkCardColor|description": {
+    "en": "60a16ce0124d377a",
+    "text": "El fondo de la tarjeta sobre la que se dibuja el formulario de inicio de sesión cuando el navegador pide un esquema de color oscuro. Se escribe #rgb o #rrggbb. Los colores del texto oscuro y del acento oscuro deben mantener cada uno un contraste WCAG 2.2 AA (4.5:1) frente a él, o el cambio se rechaza (STS-AUTHN-0544). La paleta clara no cambia."
+  },
+  "branding.darkTextColor|label": {
+    "en": "4a33bae396b0b550",
+    "text": "Color de texto oscuro"
+  },
+  "branding.darkTextColor|description": {
+    "en": "d68f8c0ef0d58979",
+    "text": "El color del texto de la tarjeta cuando el navegador pide un esquema de color oscuro. Se escribe #rgb o #rrggbb. El texto más discreto se mezcla a partir de él y del color de tarjeta oscuro, nunca por debajo del contraste WCAG 2.2 AA. Un color por debajo de 4.5:1 frente a la tarjeta oscura se rechaza (STS-AUTHN-0544). La paleta clara no cambia."
+  },
   "branding.displayName|label": {
     "en": "2b7f6a84de917e38",
     "text": "Nombre visible"
@@ -5582,6 +5614,14 @@
   "oauth2.didClaim|description": {
     "en": "473d9916a85b21bb",
     "text": "Comunica el DID preferido de una persona como la afirmación `did`, en el ID Token y en la respuesta de UserInfo, tras el ámbito `did` (#693). Activado, la afirmación se comunica solo cuando el cliente declara `did` en su oauthAllowedScope (en ambos modos; no está en ningún conjunto predeterminado), la solicitud pidió el ámbito, la persona consintió en él para ese cliente ella misma (un consentimiento global no cuenta), la persona marcó como preferido un DID que DEMOSTRÓ con su cartera (nunca uno que escribió un administrador) y la cuenta no está deshabilitada. A un cliente que usa identificadores de sujeto por pares o efímeros nunca se le comunica salvo que su oauthDidClaimWithPairwise sea TRUE, porque un DID estable anula la imposibilidad de vincular para la que existen. Una afirmación llamada `did` procedente de cualquier otra capa se elimina. Desactivado: el ámbito no se anuncia y la afirmación nunca se comunica."
+  },
+  "oauth2.claimsLocales|label": {
+    "en": "c5b2f2504eba7022",
+    "text": "Idiomas de las reivindicaciones"
+  },
+  "oauth2.claimsLocales|description": {
+    "en": "947b4bd71fffbe55",
+    "text": "Las etiquetas de idioma que el descubrimiento lista en claims_locales_supported, antes de cualquier etiqueta que solo está almacenada en una persona (#1328, OpenID Connect Core 1.0 sección 5.2). Un parámetro de autorización claims_locales selecciona un idioma almacenado de name, given_name, family_name, middle_name, nickname, address, profile y website: un idioma sustituye la reivindicación sin etiqueta, y varios también devuelven claim#tag. Una etiqueta mal formada o no almacenada se omite, nunca es un error. Las etiquetas son BCP 47, separadas por comas. Una lista vacía se trata como en-US. Las etiquetas almacenadas se añaden al descubrimiento estén o no listadas aquí."
   },
   "oauth2.sessionManagement|label": {
     "en": "9b2a882aa3250c63",

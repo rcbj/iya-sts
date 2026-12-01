@@ -182,10 +182,10 @@ is one a conforming client must reject. The inserted form behaves like its
   consent screen. The discovery document's `ui_locales_supported` lists the
   locales the language chooser offers. A locale with no catalog is skipped.
   See [Languages and regions](languages.md#which-language-a-page-is-drawn-in).
-* **`claims_locales`** is accepted. A claim value in the directory has no
-  language tag, so each claim is returned in the one language it is stored
-  in. `claims_locales_supported` is `en-US`. An unsupported locale is not an
-  error.
+* **`claims_locales`** is accepted and honoured (OpenID Connect Core 1.0
+  section 5.2). It is a space-separated list of BCP 47 tags, best first. A
+  tag that is not well-formed, or for which nothing is stored, is skipped
+  and is not an error. See [Claims languages](#claims-languages).
 
 The authorization endpoint takes **`GET` and `POST`** `/oauth2/authorize`; a
 POST carries the request form-serialized (`application/x-www-form-urlencoded`,
@@ -853,6 +853,44 @@ member). A refresh keeps it. An **`acr` marked `essential` with `value` or
 5.5.1.1). For every other claim, `essential`, `value` and `values` are carried
 and **not enforced**: an unavailable claim is left out and logged, and a value
 that does not match is answered with the value this service holds.
+
+#### Claims languages
+
+`claims_locales` (OpenID Connect Core 1.0 section 5.2) is a space-separated
+list of BCP 47 tags, best first. A tag that is not well-formed, or for which
+nothing is stored, is skipped. It is not an error, and it does not add a
+`#` member.
+
+Eight claims take a language, stored together as one JSON attribute,
+`stsLocalizedClaims`: `name`, `given_name`, `family_name`, `middle_name`,
+`nickname`, the whole `address` object (Core 5.1.1, not its members),
+`profile` and `website`. `profile` and `website` are `http` or `https` URLs
+that may differ by language. `preferred_username`, `email`, `phone_number`,
+`birthdate`, `gender`, `zoneinfo`, `locale`, `picture` and
+`employee_number` stay untagged.
+
+One requested language that is stored replaces the untagged claim and adds
+no `#` member. Several requested languages return the untagged claim as the
+first stored language that was asked for, and `claim#tag` for each stored
+language that was asked for. A section 5.5 request for `family_name#fr`
+returns the value stored for that tag, or omits the member when none is
+stored. The directory's untagged value is never labelled with the requested
+tag. An address language overlays the stored members onto the address
+already assembled; members nobody stored stay.
+
+The same selection is applied to the ID Token and to UserInfo, after the
+claims are assembled and before the result is signed. A `claims_locales`
+query or form parameter on UserInfo overrides the list carried from the
+authorization request, including a parameter that names no usable tag. With
+no `claims_locales` at all, the response stays the untagged claims it
+returned before. `ui_locales` is the language of the sign-in and consent
+screens and is a different parameter.
+
+`claims_locales_supported` lists [`oauth2.claimsLocales`](configuration.md)
+(default `en-US`) and then any tag stored on a person in the realm. The
+signed-in person edits their own languages at
+[`/portal/claim-languages`](user-facing-pages.md). An administrator uses
+`POST /admin-api/users/set-localized-claims`.
 
 ### Native SSO (OpenID Connect Native SSO for Mobile Apps 1.0)
 
@@ -2484,6 +2522,7 @@ on [OAuth security](oauth-security.md#configuration).
 | `oauth2.revokeOnAuthorizationChange` | `STS_OAUTH2_REVOKE_ON_AUTHORIZATION_CHANGE` | `auto` | yes | Whether taking an authorization away (a role, a role or group membership, a permission on a role, a delegated permission, a permission removed from its resource, an allowed scope the scope policy now refuses) revokes the outstanding access and refresh tokens that carry it, at once, so introspection, the refresh grant and this service's own resource servers refuse them. Each change is audited with its count (`oauth2.authorization-change-revoked`). A JWT a third party validates by its signature alone is not reached; the CAEP `token-claims-change` is still sent. `auto` is on in product mode and off in development; `on` and `off` force it. See [When an authorization is taken away](authorization.md#when-an-authorization-is-taken-away). |
 | `oauth2.maxRequestedClaims` | `STS_OAUTH2_MAX_REQUESTED_CLAIMS` | `64` | yes | The most claims one OpenID Connect Core 5.5 claims request may name. |
 | `oauth2.didClaim` | `STS_OAUTH2_DID_CLAIM` | `false` | yes | Release a person's preferred, proved DID as the `did` claim behind the `did` scope (#693). See [A person's DID](#a-persons-did-the-did-claim). |
+| `oauth2.claimsLocales` | `STS_OAUTH2_CLAIMS_LOCALES` | `en-US` | yes | The language tags discovery lists in `claims_locales_supported`, before any tag stored only on a person. See [Claims languages](#claims-languages). |
 
 ### Grants and assertions
 

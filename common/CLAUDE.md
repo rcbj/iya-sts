@@ -1541,10 +1541,12 @@ screen, per realm, and decided six questions on it (D1–D6, on the ticket).
 `branding.ts` is all of it but the console page and the API operations
 (`admin-ui/`, `mgmt-api/`), which call it.
 
-* **NINE SETTINGS, A NEW TYPE.** `branding.layout` (`centered`, `split`,
-  `banner`), four colours (`accentColor`, `pageColor`, `cardColor`,
-  `textColor`), `displayName`, `logoAlt`, `logoLinkUrl` and the per-process
-  `logoMaxBytes`, group *Sign-in appearance*, every one realm-settable.
+* **THIRTEEN SETTINGS, A NEW TYPE.** `branding.layout` (`centered`, `split`,
+  `banner`), four light colours (`accentColor`, `pageColor`, `cardColor`,
+  `textColor`), four dark colours (`darkAccentColor`, `darkPageColor`,
+  `darkCardColor`, `darkTextColor`, #1324), `displayName`, `logoAlt`,
+  `logoLinkUrl` and the per-process `logoMaxBytes`, group *Sign-in
+  appearance*, every one realm-settable.
   The colours are `config.js`'s `color` type (`#rgb` read as `#rrggbb`,
   anything else refused), and `string` gained an optional `maxLength`. Every
   default is the look the service always had.
@@ -1606,8 +1608,20 @@ screen, per realm, and decided six questions on it (D1–D6, on the ticket).
   the card with pending colours and a layout in the query — checked as the
   settings would be (0550) — and no script and no live form. The console
   opens it in a new tab; nothing about framing changed.
-* **DARK MODE IS #1324**: a second palette under `prefers-color-scheme`,
-  which the custom properties make a small change.
+* **DARK MODE IS A SECOND PALETTE (#1324).** The four `branding.dark*`
+  colours are the same roles under `prefers-color-scheme: dark`, judged
+  only against the dark card (STS-AUTHN-0544); a light colour is never held
+  to a dark card. The defaults are the light palette's dark counterparts.
+  A realm that set nothing still darkens, because
+  `common/web_dark_palette.ts` carries the frozen default block and the
+  card, the portal and the sign-out stylesheets append it: those sheets are
+  already linked, and linking `theme.css` for a realm that set nothing
+  would change the shell. `theme.css` still emits only what differs, and
+  restates inside the dark media query every property the light `:root`
+  block set, because a media query does not outrank a later unconditional
+  rule. The preview's `scheme=light` or `scheme=dark` puts that whole
+  palette on `:root`, so a light browser can be shown the dark one. The
+  two palettes are saved and refused independently.
 
 ## `protocol_stack.ts`: THE REQUIRE ORDER MOVED OUT OF `server.js` (2026-09-07), AND BECAME THE COMPOSITION ROOT (2026-09-16)
 
@@ -18212,3 +18226,43 @@ Three jobs, the module deciding WHEN and the key's owner what a renewal IS,
 store of kid → instant), because neither kind of key records when it was
 made and a stored row is never changed. So the first run after an upgrade
 rotates nothing. `tests/key_renewal.js` A, D and E hold it.
+
+## `claim_locales.ts`: A STORED LANGUAGE OF EIGHT CLAIMS (#1328)
+
+OpenID Connect Core 1.0 section 5.2. `claims_locales` is a preference list
+of BCP 47 tags, parsed with `i18n.uiLocales` (the same syntax as
+`ui_locales`). An ill-formed or unstored tag is skipped, never an error.
+`ui_locales` stays the language of the sign-in and consent screens.
+
+The values are one single-valued JSON attribute, `stsLocalizedClaims`, on
+the person. The User concept names it (`localizedClaims`) because every
+directory attribute has a reader; issuance reads the attribute itself and
+does not release the field as a claim. The eight claims are `name`,
+`given_name`, `family_name`,
+`middle_name`, `nickname`, `address` (the whole object, Core 5.1.1),
+`profile` and `website`. LDAP `;lang-` options are not used. SCIM, claim
+mappers, attribute sources and `oid4vc/vc_claims.ts` keep the untagged
+attributes; the overlay is applied only when an ID Token or a UserInfo
+response is assembled, after the `did` claim and before the result is
+signed.
+
+One requested language that is stored replaces the untagged claim and adds
+no `#` member. Several set the untagged claim to the first stored
+preference and add `claim#tag` for each stored requested tag. A section 5.5
+request for `family_name#fr` is the marker `rowsForClaim` already puts back
+under that name; this module replaces it with the stored value or deletes
+it. The directory default is never labelled as the requested tag. With no
+`claims_locales`, nothing here adds a `#` member.
+
+The directory is a slot (`setDirectory`, filled by `ldap/ldap_server.js`).
+Empty, discovery publishes `oauth2.claimsLocales` (default `en-US`) and
+does not cache that miss, and a write is refused (`STS-LDAP-0302`). A
+stored document that cannot be read is treated as absent (`STS-LDAP-0300`).
+Discovery's `claims_locales_supported` is the offer, then tags actually
+stored. The stored set is a `realms.map()` (`tags`): missing means not
+scanned, null means dirty, an empty array is a finished scan. The entry
+observer marks it dirty on `noteAccountChange`. The scan uses
+`eachHolderOfAny`, already a walk barrier. Caps (tag, 4000 characters, 32
+languages, 64 KB, an http(s) URL for `profile` and `website`) are enforced
+on the write only. `tests/claim_locales.js` holds the selection;
+`tests/protocol/sts_claims_locales.js` holds it over HTTP.

@@ -6,8 +6,10 @@ nav_order: 10
 # Sign-in appearance: a realm's colours, layout and logo
 
 Each [trust realm](trust-realms.md) can give the pages a person sees its own
-look: four colours, one of three layouts, a display name and an uploaded
-logo. A realm that sets none of it looks exactly as the service always has.
+look: four colours, a second four for a dark colour scheme, one of three
+layouts, a display name and an uploaded logo. A realm that sets none of it
+looks exactly as the service always has in a light colour scheme, and follows
+the dark defaults when the browser asks for a dark one.
 
 What it changes is how the pages LOOK. The form on the sign-in screen, its
 fields, their order and their ids are the same in every layout, so a test or
@@ -48,6 +50,10 @@ their environment variables.
 | `branding.pageColor` | `#f4f4f7` | The background behind the card. |
 | `branding.cardColor` | `#ffffff` | The card the form is drawn on. |
 | `branding.textColor` | `#222222` | The text on the card. |
+| `branding.darkAccentColor` | `#8b93e6` | Buttons, links, focus rings, the split panel and the banner, when the browser asks for a dark colour scheme. |
+| `branding.darkPageColor` | `#121218` | The background behind the card in a dark colour scheme. |
+| `branding.darkCardColor` | `#1e1e2a` | The card the form is drawn on in a dark colour scheme. |
+| `branding.darkTextColor` | `#e8e8f2` | The text on the card in a dark colour scheme. |
 | `branding.displayName` | *(empty)* | A name beside the logo and at the end of the browser tab's title (`Sign in — Acme`). Plain text, at most 80 characters. |
 | `branding.logoAlt` | *(empty)* | The logo's alternative text. Required while there is a logo. At most 160 characters. |
 | `branding.logoLinkUrl` | *(empty)* | Where the logo leads when followed: an absolute `https` URL, or empty for a logo that is not a link. |
@@ -73,6 +79,28 @@ configuration.
 Colours set together are judged together. A dark card with light text is
 two changes that are each illegal alone and legal as a pair, so send them in
 one request (the console's page and `POST /admin-api/branding/save` both do).
+
+The dark palette is judged the same way, and only against the dark card. A
+light colour is never held to a dark card, and a dark colour is never held
+to a light card. The two palettes can be saved in one request or separately.
+
+## Dark mode
+
+When the browser asks for a dark colour scheme (`prefers-color-scheme:
+dark`), the pages use `branding.darkAccentColor`, `branding.darkPageColor`,
+`branding.darkCardColor` and `branding.darkTextColor`. The quieter tones are
+derived from the dark text and the dark card, the same way as the light
+ones, and the text on a button is again black or white.
+
+A realm that sets none of the dark colours still darkens. The default dark
+palette is part of the stylesheets the pages already link (the card, the
+portal and the sign-out page), so nothing has to be turned on. A realm that
+changes a light colour does not paint that light colour into the dark
+scheme: the dark palette keeps its own values.
+
+The preview can force either scheme, which is how a light browser is shown
+the dark palette before it is saved. Leave the scheme empty and the preview
+follows the browser.
 
 ## The three layouts
 
@@ -132,11 +160,12 @@ thing: it stays inside the card, under the realm's.
 ### In the console
 
 **Sign-in appearance**, under the server configuration pages of the
-realm's own console, edits all of it: the colours with their derived tones
-and contrast results, the layout, the display name, the logo with its
+realm's own console, edits all of it: both palettes with their derived
+tones and contrast results, the layout, the display name, the logo with its
 alternative text and link, and the upload and removal. Its **Preview** opens
-the realm's sign-in screen in a new tab with the values not yet saved, so
-they can be seen before they are kept; the preview is never a real sign-in.
+the realm's sign-in screen in a new tab with the values not yet saved,
+including a light or dark colour scheme, so they can be seen before they
+are kept; the preview is never a real sign-in.
 
 ### Over the management API
 
@@ -145,7 +174,7 @@ The same acts, with an access token audienced to `/admin-api`
 
 | Request | What it does |
 |---|---|
-| `GET /admin-api/branding` | Everything the console's page shows: the layout and the layouts there are, the colours, the derived tones, the contrast of the text, links and button text, the display name, the logo's alternative text and link, and the stored logo's type, sides, size and digest (never its bytes). |
+| `GET /admin-api/branding` | Everything the console's page shows: the layout and the layouts there are, the light palette and the dark palette (each its colours, derived tones, and the contrast of the text, links and button text), the display name, the logo's alternative text and link, and the stored logo's type, sides, size and digest (never its bytes). `colours` is the light palette; `dark` is the dark one. |
 | `POST /admin-api/branding/save` | Writes the `branding.*` settings the JSON body names, judged together; nothing is written when any is refused. |
 | `POST /admin-api/branding/logo` | The request body is the image. `?alt=` sets the alternative text with it. It replaces the realm's logo. |
 | `POST /admin-api/branding/remove-logo` | Removes the logo. The alternative text stays, so the next upload needs none. |
@@ -173,10 +202,15 @@ curl -X POST 'https://sts.example.com/realm/acme/admin-api/branding/logo?alt=Acm
 A realm whose appearance differs from the default gets a stylesheet of its
 own, `/web/theme.css`, linked after the page's stylesheet. It carries only
 colour values, each already checked to be six hex digits, so nothing an
-administrator types becomes style text. The pages keep their content
-security policy (`style-src 'self'`, no inline style). The logo, the
-alternative text, the link and the display name travel as attributes of the
-page and are drawn as text by the page's script.
+administrator types becomes style text. Where a light colour differs from
+the default, the same stylesheet restates that property inside
+`prefers-color-scheme: dark` from the dark palette, so the light value does
+not leak into a dark colour scheme. The pages keep their content security
+policy (`style-src 'self'`, no inline style). The logo, the alternative
+text, the link and the display name travel as attributes of the page and
+are drawn as text by the page's script. A realm that set nothing does not
+link `theme.css`; the dark defaults travel in the stylesheets it already
+links.
 
 A realm that sets nothing gets no extra stylesheet and no extra attribute:
 its pages are byte for byte what they were.

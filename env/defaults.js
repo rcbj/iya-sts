@@ -284,6 +284,7 @@ var config = {
     undeclaredClientScopes: "openid",              // Scopes for a client that declares none
     enterpriseClaimsAlways: false,                 // Enterprise Extensions claims in every ID Token
     didClaim: false,                               // The did claim
+    claimsLocales: "en-US",                        // Claims languages
     sessionManagement: false,                      // OpenID Connect Session Management
     frontchannelLogout: true,                      // OpenID Connect Front-Channel Logout
     frontchannelLogoutWaitS: 3,                    // Front-channel logout: seconds before returning
@@ -522,15 +523,19 @@ var config = {
 
   // --- Sign-in appearance ----------------------------------------------
   branding: {
-    layout: "centered",     // Sign-in layout
-    accentColor: "#12107c", // Accent colour
-    pageColor: "#f4f4f7",   // Page background colour
-    cardColor: "#ffffff",   // Card colour
-    textColor: "#222222",   // Text colour
-    displayName: "",        // Display name
-    logoAlt: "",            // Logo alternative text
-    logoLinkUrl: "",        // Logo link
-    logoMaxBytes: 262144    // Largest logo (bytes)
+    layout: "centered",         // Sign-in layout
+    accentColor: "#12107c",     // Accent colour
+    pageColor: "#f4f4f7",       // Page background colour
+    cardColor: "#ffffff",       // Card colour
+    textColor: "#222222",       // Text colour
+    darkAccentColor: "#8b93e6", // Dark accent colour
+    darkPageColor: "#121218",   // Dark page background colour
+    darkCardColor: "#1e1e2a",   // Dark card colour
+    darkTextColor: "#e8e8f2",   // Dark text colour
+    displayName: "",            // Display name
+    logoAlt: "",                // Logo alternative text
+    logoLinkUrl: "",            // Logo link
+    logoMaxBytes: 262144        // Largest logo (bytes)
   },
 
   // --- Profile photos --------------------------------------------------

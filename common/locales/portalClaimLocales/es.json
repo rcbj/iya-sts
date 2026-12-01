@@ -1,0 +1,20 @@
+{
+  "heading": "Nombres y direcciones en otro idioma",
+  "intro": "Un nombre, apodo, dirección, perfil o sitio puede guardarse en otro idioma. Un solo idioma pedido sustituye el valor habitual. Varios devuelven cada idioma al lado.",
+  "none": "Ninguno todavía.",
+  "claim": "Reivindicación",
+  "locale": "Idioma",
+  "value": "Valor",
+  "save": "Guardar este idioma",
+  "remove": "Quitar",
+  "addressNote": "Para una dirección, rellene los campos de dirección. El cuadro de valor se usa para cualquier otra reivindicación.",
+  "formatted": "Dirección formateada",
+  "street_address": "Calle",
+  "locality": "Localidad",
+  "region": "Región",
+  "postal_code": "Código postal",
+  "country": "País",
+  "thClaim": "Reivindicación",
+  "thLocale": "Idioma",
+  "thValue": "Valor"
+}

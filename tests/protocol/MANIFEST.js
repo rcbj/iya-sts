@@ -245,6 +245,11 @@ const JOBS = [
   // (every product mode). `local: true`: the listener and its gate are ours.
   // Its client and person are deleted on a pass.
   { file: 'sts_debugger_signin.js',      browser: false, local: true },
+  // LANGUAGE-TAGGED CLAIMS (#1328): claims_locales on an authorization
+  // request and on UserInfo, in a realm of its own so the default realm's
+  // discovery snapshots stay en-US. `local: true`: the attribute, the
+  // portal page and the admin action are ours.
+  { file: 'sts_claims_locales.js',       browser: false, local: true },
   { file: 'sts_consent.js',              browser: false },
   // WITHDRAWN MEANS WITHDRAWN (#172, 2026-09-23): a consent withdrawn through
   // /admin-api, globally and on /portal/consents ends the grant it covered,

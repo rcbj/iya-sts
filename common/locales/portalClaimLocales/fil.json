@@ -1,0 +1,20 @@
+{
+  "heading": "Mga pangalan at address sa ibang wika",
+  "intro": "Ang pangalan, palayaw, address, profile o website ay maaaring itago sa ibang wika. Isang hiniling na wika ang pumapalit sa karaniwang halaga. Ang ilan ay nagbabalik ng bawat wika sa tabi nito.",
+  "none": "Wala pa.",
+  "claim": "Claim",
+  "locale": "Wika",
+  "value": "Halaga",
+  "save": "I-save ang wikang ito",
+  "remove": "Alisin",
+  "addressNote": "Para sa address, punan ang mga field ng address. Ang kahon ng halaga ay para sa bawat ibang claim.",
+  "formatted": "Naka-format na address",
+  "street_address": "Kalye",
+  "locality": "Lugar",
+  "region": "Rehiyon",
+  "postal_code": "Postal code",
+  "country": "Bansa",
+  "thClaim": "Claim",
+  "thLocale": "Wika",
+  "thValue": "Halaga"
+}

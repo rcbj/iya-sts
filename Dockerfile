@@ -95,9 +95,12 @@ FROM ${DEBUGGER_IMAGE} AS debugger
 FROM node:24.22.1-bookworm-slim AS typescript
 WORKDIR /usr/src/sts
 # A C COMPILER, IN THIS STAGE ONLY (#40, 2026-09-21): `build-native.sh`
-# compiles the one native module, spiffe/native/peercred.c (SO_PEERCRED and a
-# pidfd, for SPIFFE workload attestation), against this image's own Node
-# headers. The final image copies the .node file out and carries no compiler.
+# compiles the native modules — spiffe/native/peercred.c (SO_PEERCRED and a
+# pidfd, for SPIFFE workload attestation) and, since #2413, the Biscuit
+# engine in common/crypto_impl/biscuit/ (against the OpenSSL headers this
+# node ships, so it signs with node's own libcrypto) — against this image's
+# own Node headers. The final image copies the .node files out and carries
+# no compiler.
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get -y install --no-install-recommends \
       gcc libc6-dev \
@@ -186,6 +189,11 @@ RUN STS_IN_IMAGE_BUILD=1 ./build-typescript.sh --strip \
 # `icap-clamav/`, the adapter's own container (`docker-compose.yml` builds it
 # from that directory). The service names some of them in a message and
 # reads none of them.
+# The Biscuit engine's C sources, headers, fuzzers and test program
+# (#2413's security review) go too: the image carries the compiled
+# `biscuit.node` and nothing it was built from. The tests image builds the
+# engine again from the context, so they stay there. The final stage checks
+# that this left exactly the addon.
 # `sdk/` (#2141) is the optional SDKs' manifests and lockfile: the
 # `dependencies` stage installs them into /opt/sts-sdk, which the final stage
 # copies, so the tree needs no second copy.
@@ -194,7 +202,9 @@ RUN rm -rf ./tests ./xacml-pep ./README.md ./SECURITY.md ./docker-compose.yml ./
            ./build-typescript.sh ./rust ./companion \
            ./run-tests.sh ./run-coverage.sh ./run-jsdoc.sh \
            ./docker-npm-test.sh ./docker-compose-quick.yml ./CONTRIBUTING.md ./icap-clamav \
-           ./sdk
+           ./sdk \
+ && find ./common/crypto_impl/biscuit -mindepth 1 -maxdepth 1 ! -name biscuit.node \
+         -exec rm -rf {} +
 
 # ---------------------------------------------------------------------------
 # THE SERVICE'S node_modules, THE SECRET-STORE SDKs AND BOTH SBOMs, MADE HERE
@@ -507,6 +517,16 @@ COPY --from=dependencies /opt/sts-sdk /opt/sts-sdk
 COPY --from=dependencies /out/sbom.cdx.json /out/sbom-sdks.cdx.json ./
 ENV NODE_PATH=/opt/sts-sdk/node_modules
 RUN dpkg-query -W -f='${Package} ${Version}\n' > /usr/src/sts/os-packages.txt
+# THE BISCUIT ENGINE IS IN THE IMAGE AND ITS SOURCES ARE NOT (#2413's
+# reviews, 2026-12-01): build-native.sh fails without the addon, and the
+# `typescript` stage removes everything else from its directory. Checked
+# here, on what this image actually holds, so a later change to either
+# fails the build rather than shipping.
+RUN test -f common/crypto_impl/biscuit/biscuit.node \
+ && test -z "$(find common/crypto_impl/biscuit -mindepth 1 \
+                    ! -name biscuit.node -print -quit)" \
+ || { echo "the image must hold common/crypto_impl/biscuit/biscuit.node" \
+           "and nothing else in that directory" >&2; exit 1; }
 
 # The debugger's built tree — see the stage at the top of this file. After the
 # tree and before the version stamp, and into the directory
