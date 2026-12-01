@@ -278,6 +278,10 @@ namespace IyaSts.Pep.Service {
 @component model `Holding` {
   `loaded`: boolean;
   `syncToken`: string;
+  @js(#{`minimum`:0,`maximum`:9007199254740991,`description`:"The policy repository's revision of the set held (#2360): the one it was installed at, or a higher one a 304's Policy-Revision named since for the same token. It never goes down: a set at a lower revision is not installed. Null before a pull and from a service that sends no revisions. Reported on every heartbeat as policyRevision."})
+  `revision`: int64 | null;
+  @js(#{`minimum`:0,`maximum`:9007199254740991,`description`:"Policy sets the PDP answered that were not installed because they were older than the set held (#2360, STS-XPEP-0141): a lower revision, or a policy at a lower revision than the copy held."})
+  `olderSetsRefused`: int64;
   @js(#{`description`:"The root policy's id, \"(unnamed)\" when it has none; null when none is held."})
   `root`: string | null;
   `policyCount`: int64;
@@ -428,6 +432,8 @@ namespace IyaSts.Pep.Service {
   `pep`: string;
   @js(#{`description`:"The policy set's sync token; empty before any pull."})
   `syncToken`: string;
+  @js(#{`minimum`:0,`maximum`:9007199254740991,`description`:"The policy repository's revision of that set (#2360); null before any pull and from a service that sends no revisions."})
+  `policyRevision`: int64 | null;
   `note`: string;
 }
 

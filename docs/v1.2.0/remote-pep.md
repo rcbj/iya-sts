@@ -958,6 +958,7 @@ curl -s "http://localhost:9090/protected?subject=alice&resource=https://expenses
   "decidedBy": {
     "pep": "remote-pep-1",
     "syncToken": "oo5dHgxDaLWFfjVEyiX0UZzkaSBW0FlKaOYhUZJGMyg",
+    "policyRevision": 42,
     "note": "Decided IN THIS PROCESS, against the policy this PEP last pulled. The PDP did not see this request."
   },
   "pip": { "used": true, "subject": "alice", "designators": 1,
@@ -1086,9 +1087,26 @@ the service. A description change, or a policy marked orphaned when
 its application is deleted, changes no decision and is not a new revision.
 
 **A PEP must never install a set whose `revision` is lower than the one it
-holds, and must keep the highest revision of each document.** Two requests
-can be answered by two nodes a moment apart; the revision is how a PEP tells
-the newer answer from the older one.
+holds, and must keep the highest revision of each document** — on an
+ordinary pull. Two requests can be answered by two nodes a moment apart; the
+revision is how a PEP tells the newer answer from the older one.
+
+**The revision can legitimately go back**, and a PEP has to allow for it:
+
+* restoring the service's postgres or MariaDB database from a backup rolls
+  the counter back together with the policies;
+* a service running on its memory store numbers from near 1 again after it
+  restarts.
+
+A PEP that refused every lower set for ever would then keep enforcing the
+policies from before the restore, or, if nothing changed, be answered 304 on
+every poll and never count as current. So a PEP may **adopt a lower
+revision once several consecutive answers agree on it**: a node a moment
+behind gives at most one stale answer, while a restored service gives the
+same answer every time. A pull sent without a sync token (a full pull) is
+no exception when its answer is below the revision held: it is one more
+answer, not proof, because an older node can answer it just as it can
+answer any other pull.
 
 A PEP may report the revision it holds on its heartbeat, as
 `policyRevision` (a non-negative integer, or `null` to clear it). A PEP that
@@ -1098,6 +1116,64 @@ the repository's current revision; the heartbeat answer carries that
 as before, so an older PEP keeps working unchanged. The PEP's page on the
 console shows the revision it holds beside the repository's, and the
 **Policies** tab shows each policy's revision and the repository's.
+
+**The remote PEP container does all of this** (since #2360). It remembers
+the revision of the set it installed and of each policy in it, and:
+
+* **refuses a set whose `revision` is strictly lower** than the one it
+  holds, or that sends a policy at a lower revision than the copy it holds
+  (also when the set carries no top-level `revision`), and keeps enforcing
+  the set it has. This is not a failed pull: it usually means a node a
+  moment behind answered. `GET /`'s `holding.olderSetsRefused` counts them,
+  and the log says `STS-XPEP-0141`, at warn, once when a run of such answers
+  begins rather than on every poll;
+* **adopts a lower revision after three consecutive answers agree on it**
+  (the same revision and the same sync token), because that is a service
+  whose repository went back — a restore from a backup, or a restarted
+  memory store — and not a race. The set is installed, its revision is the
+  new floor, its policies' revisions replace those held, and the log says
+  `STS-XPEP-0143`. Any answer that does not agree, and any ordinary install,
+  starts the count again. A 304 whose `Policy-Revision` is lower than the
+  revision held lowers it after the same three agreeing answers;
+* **counts the console's Sync as one agreeing answer**: **Sync** on the
+  PEP's page asks without the sync token (a full pull). An answer at or
+  above the revision held is installed at once, its policies' revisions
+  replacing those held; one below it counts as one answer, and the lower set
+  is adopted when the polls after it agree, three in all. After a restore
+  the PEP follows within three poll intervals, sooner with a Sync, and
+  restarting its container is never needed;
+* **installs a set at an equal revision under a new sync token**, and adopts
+  the token. A change that decides nothing (a description, an orphan mark)
+  changes the token and not the revision;
+* **raises the revision it holds from a 304's `Policy-Revision`** at once;
+* **sends `policyRevision` on every heartbeat**: the revision it holds, or
+  `null` when it holds none (nothing pulled yet, or a service that sends no
+  revisions, which it then follows by token alone, as before);
+* on a **503 `temporarily_unavailable`**, keeps the set it holds, asks once
+  more after the shorter of `Retry-After` and its poll interval (at most ten
+  seconds), and otherwise waits for its next poll (`STS-XPEP-0142`). The
+  pull is not counted as failed.
+
+The revision it holds is on `GET /` as `holding.revision`, and on every
+decision as `decidedBy.policyRevision`, beside the sync token.
+
+Two consequences of counting answers are worth knowing:
+
+* **A database replica stuck behind replication** that the PEP's kept-alive
+  connection reaches on three polls in a row looks exactly like a restore,
+  so the PEP can hold that replica's older revision until the replica
+  catches up and the next newer answer is installed.
+* **Editing the policies of a restored repository faster than three polls**
+  keeps starting the count again, because each edit changes the sync token
+  the answers must agree on. Let the edits settle: once three polls see the
+  same revision and token, the PEP adopts it. A Sync still helps, as one of
+  the three answers, but does not settle it on its own.
+
+Two sets at the same revision under different sync tokens cannot be put in
+order — a token is a digest, not a counter — so if two pulls answered by two
+nodes finish together, the PEP may for a moment hold the earlier token. Its
+next poll sends that token as `since=`, the service answers the current set,
+and the PEP installs it.
 
 ### The nudge is HTTPS only
 

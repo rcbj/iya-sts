@@ -1872,9 +1872,17 @@ attribute, which an author writes and nothing makes rise.
 `revision` is lower than the one you hold, and keep the highest revision of
 each document.** Two pulls can be answered by two nodes a moment apart, and
 the older answer can arrive second; the revision is how a PEP tells them
-apart. The xacml-pep binary does not yet report `policyRevision` or apply
-the rule — it is current by its token, which is correct — and teaching it
-both is a change to `rust/bins/xacml-pep/src/sync.rs` of its own.
+apart. **The xacml-pep binary applies the rule and reports
+`policyRevision` since #2360** (`rust/bins/xacml-pep/src/sync.rs`;
+`xacml-pep/CLAUDE.md`, *The policy revision held*); only a STRICTLY lower
+revision is refused, so a token change at the same revision is adopted.
+**The rule holds for an ORDINARY pull only: the repository can go back** — a
+postgres or MariaDB restore rolls the counter back with `ou=policies`, and a
+memory store numbers from near 1 after a restart — so the binary adopts a
+lower revision after three consecutive answers agree on it
+(`STS-XPEP-0143`). A pull asked with no token (a full pull, the console's
+Sync, started by an unauthenticated nudge) counts as one of them and is never
+adopted alone.
 
 `tests/xacml_policy_revisions.js` holds the backfill, every kind of change,
 an out-of-band edit, a restart with no shared counter, concurrent changes,
