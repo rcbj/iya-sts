@@ -27452,8 +27452,9 @@ const CODES = [
       'repository can also go back for good — a postgres or MariaDB ' +
       'restore from a backup, or a restart of a memory store — and then ' +
       'every poll answers the same: after three consecutive agreeing ' +
-      'answers the PEP adopts the lower revision (STS-XPEP-0143), and a ' +
-      'Sync from the console (a full pull) adopts it at once.',
+      'answers the PEP adopts the lower revision (STS-XPEP-0143). A Sync ' +
+      'from the console (a full pull) counts as one agreeing answer; the ' +
+      'lower set is adopted when the following polls agree, three in all.',
     spec: 'none — logged at warn, once a run; the set held is kept' },
   { code: 'STS-XPEP-0142',
     summary: 'The policy pull was answered 503 temporarily_unavailable ' +
@@ -27470,8 +27471,8 @@ const CODES = [
       'restore from a backup rolls the counter back with ou=policies, and ' +
       'a memory store numbers from near 1 again after a restart. Adopted ' +
       'after three consecutive answers agreed on the revision and token ' +
-      '(a node a moment behind answers at most once), or at once on a ' +
-      'full pull (a Sync from the console), which is authoritative. The ' +
+      '(a node a moment behind answers at most once); a full pull (a Sync ' +
+      'from the console) counts as one of them, never as all three. The ' +
       'answer\'s revision is the new floor and its policies\' revisions ' +
       'replace those held. Logged once each time.',
     spec: 'none — logged at warn; the lower set is enforced' },

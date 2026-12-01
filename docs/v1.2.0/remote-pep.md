@@ -1100,12 +1100,13 @@ revision is how a PEP tells the newer answer from the older one.
 
 A PEP that refused every lower set for ever would then keep enforcing the
 policies from before the restore, or, if nothing changed, be answered 304 on
-every poll and never count as current. So **a pull sent without a sync
-token (a full pull) is authoritative**: whatever it answers is installed, its
-`revision` becomes the new floor, and its documents' revisions replace the
-ones held. A PEP may also adopt a lower revision once several consecutive
-answers agree on it: a node a moment behind gives at most one stale answer,
-while a restored service gives the same answer every time.
+every poll and never count as current. So a PEP may **adopt a lower
+revision once several consecutive answers agree on it**: a node a moment
+behind gives at most one stale answer, while a restored service gives the
+same answer every time. A pull sent without a sync token (a full pull) is
+no exception when its answer is below the revision held: it is one more
+answer, not proof, because an older node can answer it just as it can
+answer any other pull.
 
 A PEP may report the revision it holds on its heartbeat, as
 `policyRevision` (a non-negative integer, or `null` to clear it). A PEP that
@@ -1134,11 +1135,13 @@ the revision of the set it installed and of each policy in it, and:
   `STS-XPEP-0143`. Any answer that does not agree, and any ordinary install,
   starts the count again. A 304 whose `Policy-Revision` is lower than the
   revision held lowers it after the same three agreeing answers;
-* **installs whatever a full pull answers, at once**: the console's
-  **Sync** on the PEP's page asks without the sync token, and the answer is
-  authoritative. That is the quick way back after a restore; otherwise the
-  PEP follows within three poll intervals, and restarting its container is
-  never needed;
+* **counts the console's Sync as one agreeing answer**: **Sync** on the
+  PEP's page asks without the sync token (a full pull). An answer at or
+  above the revision held is installed at once, its policies' revisions
+  replacing those held; one below it counts as one answer, and the lower set
+  is adopted when the polls after it agree, three in all. After a restore
+  the PEP follows within three poll intervals, sooner with a Sync, and
+  restarting its container is never needed;
 * **installs a set at an equal revision under a new sync token**, and adopts
   the token. A change that decides nothing (a description, an orphan mark)
   changes the token and not the revision;
@@ -1153,6 +1156,18 @@ the revision of the set it installed and of each policy in it, and:
 
 The revision it holds is on `GET /` as `holding.revision`, and on every
 decision as `decidedBy.policyRevision`, beside the sync token.
+
+Two consequences of counting answers are worth knowing:
+
+* **A database replica stuck behind replication** that the PEP's kept-alive
+  connection reaches on three polls in a row looks exactly like a restore,
+  so the PEP can hold that replica's older revision until the replica
+  catches up and the next newer answer is installed.
+* **Editing the policies of a restored repository faster than three polls**
+  keeps starting the count again, because each edit changes the sync token
+  the answers must agree on. Let the edits settle: once three polls see the
+  same revision and token, the PEP adopts it. A Sync still helps, as one of
+  the three answers, but does not settle it on its own.
 
 Two sets at the same revision under different sync tokens cannot be put in
 order — a token is a digest, not a counter — so if two pulls answered by two

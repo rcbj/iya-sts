@@ -669,10 +669,15 @@ none), and:
   lower `Policy-Revision` on every poll and the PEP read "not current" for
   ever, while `lastPullOk` and a fresh `lastPullAt` made it look healthy,
   and only a container restart (documented nowhere) got it out. So:
-  * **a FULL pull is authoritative** (`load(…, full)`; the console's Sync,
-    asked with no token): installed whatever its revision, which becomes
-    the floor, and its document revisions REPLACE those held instead of
-    being merged;
+  * **a FULL pull (`load(…, full)`, the console's Sync, asked with no
+    token) is NOT authoritative below the floor** (the merger's review of
+    #2385): it is started by `POST /notify {"full":true}`, which is
+    unauthenticated (rate-limited to one a poll interval), and adopting
+    whatever it answered let anybody replay the race this check closes — a
+    node a moment behind answering it, or it finishing after a newer
+    ordinary pull. Below the floor it is refused and counts as ONE agreeing
+    answer through `note_lower()`; at or above it, it installs and its
+    document revisions REPLACE those held instead of being merged;
   * **`LOWERED_AGREEMENT` (3) consecutive answers agreeing on one lower
     revision and one token are adopted** (`STS-XPEP-0143`, at warn, once):
     the same for 200s refused by `admit()` and for 304s naming a lower
@@ -685,10 +690,22 @@ none), and:
     when a run begins (`note_lower()`), not on every poll;
   * the tests: `a_restored_lower_revision_is_adopted_after_agreeing_answers`
     (and 0141 said once, 0143 once, read through a tracing subscriber of
-    the test's own), `a_full_pull_installs_a_lower_revision_at_once`,
+    the test's own),
+    `a_full_pull_below_the_floor_counts_as_one_agreeing_answer`,
+    `a_full_pull_at_the_floor_installs_and_replaces_revisions` (and a full
+    pull with nothing held installs whatever comes),
+    `a_lagging_full_pull_racing_a_newer_pull_ends_on_the_newer` (two
+    hundred barrier-started rounds),
     `a_single_interleaved_stale_answer_is_still_refused`,
     `a_304_lowers_the_revision_only_after_agreeing_answers`,
     `documents_are_checked_without_a_top_level_revision`;
+* **what counting answers costs**: a database replica stuck behind
+  replication that the kept-alive connection reaches on three polls in a
+  row is indistinguishable from a restore, and lowers the floor until it
+  catches up; and an operator editing a restored repository faster than
+  three polls keeps starting the count again (each edit is a new token).
+  The escape is to let the edits settle; a Sync is one of the three
+  answers, not a way round them;
 * **two sets at ONE revision under different tokens cannot be ordered** (a
   token is a digest, not a counter), so of two such pulls finishing
   together the one installed last wins, and it may be the earlier token.

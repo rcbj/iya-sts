@@ -73,11 +73,12 @@
 //!   when the token held is still the one that was asked about. **The
 //!   service's repository CAN go back** — restored from a backup with its
 //!   counter, or a memory store restarted — so the floor is not absolute:
-//!   a FULL pull (the console's Sync, asked with no token) is installed
-//!   whatever its revision and replaces the document revisions held, and
 //!   `LOWERED_AGREEMENT` consecutive answers naming the same lower
 //!   revision under the same token (200s refused, or 304s) are adopted
-//!   (`STS-XPEP-0143`); a race gives at most one such answer. The refusal
+//!   (`STS-XPEP-0143`); a race gives at most one such answer. A FULL pull
+//!   (the console's Sync, from an unauthenticated nudge) below the floor
+//!   counts as one of them and is never adopted alone; at or above it, it
+//!   installs and replaces the document revisions held. The refusal
 //!   is said once a run, at warn. Two sets at one revision under different
 //!   tokens cannot be ordered (a token is a digest), so the one installed
 //!   last wins and the next poll's `since` repairs it. The revision held
@@ -1453,12 +1454,16 @@ impl Sync {
     /// (#2360): both are made under the one lock the install takes, so of
     /// two pulls finishing in either order this PEP ends on the newer set.
     ///
-    /// **A FULL pull (`full`, asked with no token) is authoritative**: it is
-    /// installed whatever its revision, which becomes the new floor, and its
-    /// documents' revisions REPLACE those held. So is a lower set after
-    /// `LOWERED_AGREEMENT` consecutive answers agreeing on its revision and
-    /// token. Both are how this PEP follows a service whose repository went
-    /// back — restored from a backup, or a memory store restarted.
+    /// **A lower set is installed only after `LOWERED_AGREEMENT`
+    /// consecutive answers agree on its revision and token** — how this PEP
+    /// follows a service whose repository went back (restored from a
+    /// backup, or a memory store restarted). A FULL pull (`full`, asked
+    /// with no token, the console's Sync) is no exception: it is started
+    /// by an unauthenticated nudge, and installing whatever it answered
+    /// would let anybody replay the race this check closes (a node a moment
+    /// behind answering it, or it finishing after a newer ordinary pull).
+    /// A full pull below the floor counts as ONE agreeing answer; one at or
+    /// above it installs, and its documents' revisions REPLACE those held.
     fn load(
         &self,
         said: &Value,
@@ -1559,11 +1564,10 @@ impl Sync {
         let now = iso_now();
         let mut state = self.lock();
         state.last_kept_why.clear();
-        // Whether this set takes the floor DOWN: refused on an ordinary
-        // pull until enough answers agree, installed at once on a full one.
+        // Whether this set takes the floor DOWN: refused until enough
+        // answers agree, a full pull's counting as one like any other.
         let lowered = match admit(&state.held, offered, &documents) {
             Ok(()) => None,
-            Err(older) if full => Some(older),
             Err(older) => {
                 let agreed = note_lower(
                     &mut state,
@@ -1586,8 +1590,8 @@ impl Sync {
                     state.held.last_pull_why = format!(
                         "{} Keeping the {} policy(ies) held at revision {}, \
                          token {} ({} of {} agreeing answers before a lower \
-                         revision is adopted; a Sync from the console adopts \
-                         it at once).",
+                         revision is adopted; a Sync from the console counts \
+                         as one).",
                         older,
                         state.held.policy_count,
                         state
@@ -1606,10 +1610,10 @@ impl Sync {
         state.lower_run = None;
         // Each document's revision: the one this set sends, or for a row
         // the service had not numbered yet, the copy held's — so a
-        // document never goes backwards. Not when the floor went down: the
-        // set's own revisions REPLACE the history the service lost.
+        // document never goes backwards. Not on a full pull, or when the
+        // floor went down: the set's own revisions REPLACE those held.
         let mut revisions = documents;
-        if lowered.is_none() {
+        if lowered.is_none() && !full {
             for name in unnumbered {
                 if let Some(kept) = state.held.revisions.get(&name) {
                     revisions.insert(name, *kept);
@@ -1618,20 +1622,13 @@ impl Sync {
         }
         if let Some(older) = &lowered {
             tracing::warn!(
-                "{}xacml-pep: {} Installed anyway, {}: the service's policy \
-                 repository went back (a restore from a backup, or a restart \
-                 of a memory store), and this PEP now holds revision {}, \
-                 token {}.",
+                "{}xacml-pep: {} Installed anyway, after {} consecutive \
+                 answers agreed on it: the service's policy repository went \
+                 back (a restore from a backup, or a restart of a memory \
+                 store), and this PEP now holds revision {}, token {}.",
                 tag("STS-XPEP-0143"),
                 older,
-                if full {
-                    "because a full pull is authoritative".to_string()
-                } else {
-                    format!(
-                        "after {} consecutive answers agreed on it",
-                        LOWERED_AGREEMENT
-                    )
-                },
+                LOWERED_AGREEMENT,
                 offered
                     .map(|r| r.to_string())
                     .unwrap_or_else(|| "none".into()),
@@ -2577,8 +2574,9 @@ fn still_numbering(answer: &crate::pdp_client::Answer) -> bool {
 /// service whose repository was restored from a backup, or whose memory
 /// store restarted, gives the same lower answer on every poll. Three is the
 /// smallest count a single stale answer, and a lagging node's second, cannot
-/// reach, and costs a restored service three poll intervals; a Sync from the
-/// console (a full pull) adopts it at once.
+/// reach, and costs a restored service three poll intervals. A Sync from the
+/// console (a full pull) counts as one of them, never as all three: it is
+/// started by an unauthenticated nudge.
 const LOWERED_AGREEMENT: u32 = 3;
 
 /// Counts an answer naming a lower revision than the one held, under the
@@ -2611,7 +2609,7 @@ fn note_lower(
         "{}xacml-pep: {} Kept the set held; a node a moment behind answers \
          this once, while a service restored from a backup (or a restarted \
          memory store) answers it every time, so after {} agreeing answers \
-         this PEP adopts it. A Sync from the console adopts it at once.",
+         this PEP adopts it. A Sync from the console counts as one.",
         tag("STS-XPEP-0141"),
         why,
         LOWERED_AGREEMENT
@@ -3018,11 +3016,16 @@ mod tests {
     /// The queries the pull asked with, and the heartbeat bodies sent.
     type Seen = Arc<Mutex<(Vec<String>, Vec<Value>)>>;
 
-    /// A mock service whose policy pull answers `answer(n)` for its n-th
-    /// request (from 0), and whose heartbeat records the body it was sent.
+    /// A mock service whose policy pull answers `answer(n, query)` for its
+    /// n-th request (from 0), and whose heartbeat records the body it was
+    /// sent.
     async fn policy_service<F, Fut>(answer: F) -> (String, Seen)
     where
-        F: Fn(usize) -> Fut + Clone + Send + std::marker::Sync + 'static,
+        F: Fn(usize, String) -> Fut
+            + Clone
+            + Send
+            + std::marker::Sync
+            + 'static,
         Fut: std::future::Future<Output = Reply> + Send,
     {
         let seen: Seen = Arc::new(Mutex::new((Vec::new(), Vec::new())));
@@ -3038,13 +3041,11 @@ mod tests {
                     let (answer, seen, count) =
                         (answer.clone(), pull_seen.clone(), count.clone());
                     async move {
-                        seen.lock()
-                            .unwrap()
-                            .0
-                            .push(uri.query().unwrap_or("").to_string());
+                        let query = uri.query().unwrap_or("").to_string();
+                        seen.lock().unwrap().0.push(query.clone());
                         let n = count
                             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                        let reply = answer(n).await;
+                        let reply = answer(n, query).await;
                         let mut response = axum::response::Response::new(
                             axum::body::Body::from(
                                 reply
@@ -3089,7 +3090,7 @@ mod tests {
     /// A service answering these replies in turn, the last one from then on.
     async fn replying(replies: Vec<Reply>) -> (String, Seen) {
         let replies = Arc::new(replies);
-        policy_service(move |n| {
+        policy_service(move |n, _| {
             let replies = replies.clone();
             async move { replies[n.min(replies.len() - 1)].clone() }
         })
@@ -3249,7 +3250,7 @@ mod tests {
         // last in even ones, and the first to arrive gets the newer set in
         // half the rounds.
         let gate = Arc::new(tokio::sync::Barrier::new(2));
-        let (base, _) = policy_service(move |n| {
+        let (base, _) = policy_service(move |n, _| {
             let gate = gate.clone();
             async move {
                 let round = n / 2;
@@ -3293,8 +3294,9 @@ mod tests {
     // -----------------------------------------------------------------------
     // A SERVICE WHOSE REPOSITORY WENT BACK (#2360's review): restored from a
     // backup, or a memory store restarted. Adopted after
-    // `LOWERED_AGREEMENT` agreeing answers, or at once by a full pull; a
-    // single stale answer is still refused; STS-XPEP-0141 said once a run.
+    // `LOWERED_AGREEMENT` agreeing answers, a full pull counting as one; a
+    // single stale answer is still refused, a full pull's included;
+    // STS-XPEP-0141 said once a run.
     // -----------------------------------------------------------------------
 
     /// The messages of the events logged on this thread while a capture is
@@ -3457,29 +3459,125 @@ mod tests {
         assert!(adopted[0].starts_with("WARN"), "{:?}", adopted);
     }
 
-    /// A FULL PULL (the console's Sync) is authoritative: a lower set is
-    /// installed at once, asked without a token, and its documents'
-    /// revisions replace those held.
+    /// A FULL PULL (the console's Sync) BELOW THE FLOOR is not adopted
+    /// alone: it is refused and counts as one agreeing answer, and the
+    /// lower set is installed when the polls after it agree,
+    /// `LOWERED_AGREEMENT` in all, its documents' revisions replacing those
+    /// held.
     #[tokio::test]
-    async fn a_full_pull_installs_a_lower_revision_at_once() {
+    async fn a_full_pull_below_the_floor_counts_as_one_agreeing_answer() {
         let (base, seen) = replying(vec![
             Reply::set("t9", Some(9), &[("root", 9), ("a", 8), ("b", 7)]),
             Reply::set("t3", Some(3), &[("root", 3), ("a", 2)]),
-            Reply::set("t4", Some(4), &[("root", 4), ("a", 4)]),
         ])
         .await;
         let sync = settings_sync(&base);
         sync.pull_once("poll", false).await;
         sync.pull_once("sync", true).await;
-        assert_eq!(held(&sync), ("t3".into(), Some(3), 0));
         assert!(!seen.lock().unwrap().0[1].contains("since="));
-        {
-            let state = sync.lock();
-            assert_eq!(state.held.revisions.get("a"), Some(&2));
-            assert_eq!(state.held.revisions.get("b"), None);
+        assert_eq!(held(&sync), ("t9".into(), Some(9), 1), "counted, kept");
+        for _ in 2..LOWERED_AGREEMENT {
+            sync.pull_once("poll", false).await;
+            assert_eq!(held(&sync).1, Some(9));
         }
         sync.pull_once("poll", false).await;
-        assert_eq!(held(&sync), ("t4".into(), Some(4), 0));
+        let refused = u64::from(LOWERED_AGREEMENT - 1);
+        assert_eq!(held(&sync), ("t3".into(), Some(3), refused), "adopted");
+        let state = sync.lock();
+        assert_eq!(state.held.revisions.get("a"), Some(&2));
+        assert_eq!(state.held.revisions.get("b"), None, "replaced");
+    }
+
+    /// A full pull AT OR ABOVE the floor installs at once and its
+    /// documents' revisions replace those held (an ordinary pull keeps the
+    /// held revision of a row the service has not numbered yet); and with
+    /// nothing held, a full pull installs whatever comes.
+    #[tokio::test]
+    async fn a_full_pull_at_the_floor_installs_and_replaces_revisions() {
+        let mut unnumbered = Reply::set("t9b", Some(9), &[("root", 9)]);
+        if let Some(body) = unnumbered.body.as_mut() {
+            body["policies"].as_array_mut().unwrap().push(json!({
+                "name": "a", "policyId": "a", "isRoot": false,
+                "enabled": true, "description": "", "document": policy("a")
+            }));
+        }
+        let (base, _) = replying(vec![
+            Reply::set("t3", Some(3), &[("root", 3)]),
+            Reply::set("t9", Some(9), &[("root", 9), ("a", 8)]),
+            unnumbered,
+        ])
+        .await;
+        let sync = settings_sync(&base);
+        sync.pull_once("sync", true).await;
+        assert_eq!(held(&sync), ("t3".into(), Some(3), 0), "nothing held");
+        sync.pull_once("poll", false).await;
+        assert_eq!(held(&sync), ("t9".into(), Some(9), 0));
+        sync.pull_once("sync", true).await;
+        assert_eq!(held(&sync), ("t9b".into(), Some(9), 0));
+        assert_eq!(sync.lock().held.revisions.get("a"), None, "replaced");
+    }
+
+    /// A FULL PULL ANSWERED BY A LAGGING NODE, racing an ordinary pull of
+    /// the newer revision (#2360's review): the full pull is started by an
+    /// unauthenticated nudge, so it must not be able to take the PEP back.
+    /// Started together from a barrier, answers released in either order,
+    /// the lagging answer one below the newer revision in some rounds and
+    /// the same stale revision, below every floor, in others: every round
+    /// ends on the newer revision.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_lagging_full_pull_racing_a_newer_pull_ends_on_the_newer() {
+        const ROUNDS: usize = 200;
+        let gate = Arc::new(tokio::sync::Barrier::new(2));
+        let (base, _) = policy_service(move |n, query| {
+            let gate = gate.clone();
+            async move {
+                if n == 0 {
+                    return Reply::set("t2", Some(2), &[("root", 2)]);
+                }
+                let round = (n - 1) / 2;
+                let newer = (round as u64 + 2) * 2;
+                let full = !query.contains("since=");
+                gate.wait().await;
+                // The lagging answer goes last in odd rounds.
+                if full == (round % 2 == 0) {
+                    tokio::time::sleep(Duration::from_millis(2)).await;
+                }
+                let revision = if !full {
+                    newer
+                } else if round % 4 < 2 {
+                    newer - 1
+                } else {
+                    1
+                };
+                Reply::set(
+                    &format!("t{}", revision),
+                    Some(revision),
+                    &[("root", revision)],
+                )
+            }
+        })
+        .await;
+        let sync = Arc::new(settings_sync(&base));
+        sync.pull_once("poll", false).await;
+        for round in 0..ROUNDS {
+            let start = Arc::new(tokio::sync::Barrier::new(2));
+            let tasks: Vec<_> = [true, false]
+                .into_iter()
+                .map(|full| {
+                    let (sync, start) = (sync.clone(), start.clone());
+                    tokio::spawn(async move {
+                        start.wait().await;
+                        sync.pull_once("poll", full).await;
+                    })
+                })
+                .collect();
+            for task in tasks {
+                task.await.unwrap();
+            }
+            let newer = (round as u64 + 2) * 2;
+            assert_eq!(held(&sync).0, format!("t{}", newer), "round {}", round);
+            assert_eq!(held(&sync).1, Some(newer), "round {}", round);
+        }
     }
 
     /// THE RACE GUARD HOLDS: one stale answer between newer ones is

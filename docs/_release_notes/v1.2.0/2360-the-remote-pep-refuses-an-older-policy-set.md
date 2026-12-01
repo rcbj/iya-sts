@@ -11,9 +11,8 @@ revision, and keeps enforcing the set it has; a set at the same revision
 under a new sync token is installed as before. A 304's `Policy-Revision`
 raises the revision it holds. When the service's policy repository goes
 back — a database restored from a backup, or a restarted memory store — the
-PEP adopts the lower revision after three consecutive answers agree on it, or
-at once on the console's Sync, which is authoritative; restarting the PEP is
-not needed. Every heartbeat carries
+PEP adopts the lower revision after three consecutive answers agree on it; the
+console's Sync counts as one of them. Restarting the PEP is not needed. Every heartbeat carries
 `policyRevision`, so the service counts the PEP current only while it holds
 the repository's revision as well as its sync token. `GET /` shows
 `holding.revision` and `holding.olderSetsRefused`, and every decision shows

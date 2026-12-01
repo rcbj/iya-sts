@@ -1856,10 +1856,11 @@ apart. **The xacml-pep binary applies the rule and reports
 revision is refused, so a token change at the same revision is adopted.
 **The rule holds for an ORDINARY pull only: the repository can go back** — a
 postgres or MariaDB restore rolls the counter back with `ou=policies`, and a
-memory store numbers from near 1 after a restart — so a pull asked with no
-token (a full pull, the console's Sync) is authoritative, and the binary
-also adopts a lower revision after three consecutive answers agree on it
-(`STS-XPEP-0143`).
+memory store numbers from near 1 after a restart — so the binary adopts a
+lower revision after three consecutive answers agree on it
+(`STS-XPEP-0143`). A pull asked with no token (a full pull, the console's
+Sync, started by an unauthenticated nudge) counts as one of them and is never
+adopted alone.
 
 `tests/xacml_policy_revisions.js` holds the backfill, every kind of change,
 an out-of-band edit, a restart with no shared counter, concurrent changes,
