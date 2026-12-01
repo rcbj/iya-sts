@@ -16151,7 +16151,9 @@ class Authn {
     // the application's locale policy — from the `browser` catalog.
     const t = ShellDocument.translator({ application: application || '',
                                          username: person || '' });
+    const shellScripts = ShellDocument.scripts();
     const html = ShellDocument.document({
+      scripts: shellScripts,
       title: 'Sign in — IYA STS',
       attributes: ([['data-sts-prefix', realms.currentPrefix()],
                     ['data-sts-step-fragment',
@@ -16172,7 +16174,7 @@ class Authn {
       translator: t,
       loading: '<p class="sub">Loading&hellip;</p>'
     });
-    ShellDocument.serve(app, req, res, html,
+    ShellDocument.serve(app, req, res, html, shellScripts,
                         { csp: { 'style-src': "'self'" },
                           images: shown && shown.logoOrigin
                             ? [shown.logoOrigin] : [] });

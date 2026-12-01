@@ -44,8 +44,9 @@
 //     body's opening markup (`#sts-browser-check`), in the request's
 //     language. The script is ECMAScript 5 (`common/web_browser_check.ts`):
 //     a browser without `fetch`, `TextEncoder`, `URL` or ECMAScript 2022 is
-//     told so in place of a page that never draws. Both are `'self'` and
-//     neither is inline, so `script-src 'self'` is untouched. Left out only
+//     told so in place of a page that never draws. Both are this
+//     service's own files and neither is inline: each is admitted by its
+//     hash and the response's nonce (`script_integrity.ts`). Left out only
 //     where `browserCheck` is false, which a specification's own response
 //     says (`kerberos/spnego_authn.ts`, as for the footer).
 //   * A REFUSAL in place of the notice, and NO script, where the surface
@@ -71,7 +72,8 @@
 // public and carries nothing, but its attributes are per request — and the
 // CONTENT SECURITY POLICY ONLY THROUGH `app.contentSecurityPolicy()`, which
 // re-adds `frame-ancestors` and `base-uri` whatever is asked (the root
-// CLAUDE.md's rule): `script-src 'self'`, `connect-src 'self'` plus the
+// CLAUDE.md's rule): `script-src` the nonce and hashes of the scripts the
+// document drew (`script_integrity.ts`), `connect-src 'self'` plus the
 // origins of the other listeners the runtime calls, `style-src`, and what a
 // surface adds. Compressed or not, as the surface says: a compressed body
 // passes `app.js`'s realm rewrite untouched, so `serve()` does the rewrite
@@ -99,6 +101,7 @@ import config = require('./config');
 import WebDocLinks = require('./web_doc_links');
 import LeavingNotice = require('./leaving_notice');
 import ScriptIntegrity = require('./script_integrity');
+import errorCodes = require('./error_codes');
 
 const { log } = helpers;
 
@@ -122,6 +125,12 @@ interface ShellSpec {
   stylesheets: string[];
   // The script's src, root-relative; left out with a refusal.
   script: string;
+  // THE RESPONSE'S SCRIPTS (ASVS 5.0.0 3.4.3, #2402): the set the caller
+  // made with `ShellDocument.scripts()` and hands, the same object, to
+  // `policy()` or `serve()`. Every tag is drawn through it, and the policy
+  // is what it drew. A caller that leaves it out (a test reading the bytes)
+  // gets a set of its own, which nothing can then send.
+  scripts: ScriptIntegrity.Scripts;
   // The body's markup before the notice, and after it.
   open: string;
   close: string;
@@ -490,10 +499,10 @@ class ShellDocument {
       return ' ' + one[0] + '="' + esc(one[1]) + '"';
     }).join('');
     // EACH SCRIPT TAG CARRIES ITS INTEGRITY AND THIS RESPONSE'S NONCE
-    // (ASVS 5.0.0 3.4.3, #2402), drawn through one `ScriptSet`, which is
-    // bound to the finished document: `policy()` asks it for the sources it
-    // drew, and never reads them off the document.
-    const scripts = ScriptIntegrity.scripts();
+    // (ASVS 5.0.0 3.4.3, #2402), drawn through the caller's `ScriptSet`,
+    // which the caller hands `policy()` too: the policy is what the set
+    // drew, and is never read off the document.
+    const scripts = spec.scripts || ScriptIntegrity.scripts();
     const html = '<!DOCTYPE html>\n<html lang="' + esc(spec.lang || 'en') +
       '"' + (spec.dir ? ' dir="' + esc(spec.dir) + '"' : '') + attributes +
       '><head><meta charset="utf-8"><meta name="viewport" content="' +
@@ -515,7 +524,6 @@ class ShellDocument {
                  (checked ? ShellDocument.supportLink(t) : '') +
                  '</noscript>' + spec.loading) +
       spec.close + footer + '</body></html>\n';
-    scripts.bind(html);
     log.debug("Leaving ShellDocument.document(). " + html.length +
               " characters.");
     return html;
@@ -570,24 +578,44 @@ class ShellDocument {
   }
 
   /**
+   * Starts one response's scripts: the set a caller hands `document()` in
+   * its spec and then `policy()` or `serve()`.
+   *
+   * @returns a set with a fresh nonce
+   */
+  static scripts(): ScriptIntegrity.Scripts {
+    log.debug("Entering ShellDocument.scripts().");
+    const out = ScriptIntegrity.scripts();
+    log.debug("Leaving ShellDocument.scripts().");
+    return out;
+  }
+
+  /**
    * The Content-Security-Policy a shell is sent with, through
    * `app.contentSecurityPolicy()`. Its `script-src` is the nonce and the
-   * integrity values `document()` drew into this document, as it recorded
-   * them (`ScriptIntegrity.boundTo()`), never read off the document and
-   * never `'self'` (ASVS 5.0.0 3.4.3); a document `document()` did not draw
-   * runs no script.
+   * integrity values drawn through `scripts` (`ScriptSet.sources()`), never
+   * read off the document and never `'self'` (ASVS 5.0.0 3.4.3). Without a
+   * set it admits no script, and says so (STS-CORE-0186).
    *
    * @param app - the express app, for its policy builder
    * @param options - the other listeners' origins and extra directives
-   * @param html - the document `document()` drew, as it is sent
+   * @param scripts - the set the document was drawn with
    * @returns the header value
    */
   static policy(app: Json, options: ServeOptions | undefined,
-                html: string): string {
+                scripts: ScriptIntegrity.Scripts): string {
     log.debug("Entering ShellDocument.policy().");
     const asked = options || {};
+    let sources = "'none'";
+    if (scripts && typeof scripts.sources === 'function') {
+      sources = scripts.sources();
+    } else {
+      log.error(errorCodes.tag('STS-CORE-0186') + 'script integrity: a ' +
+                'shell\'s policy was asked for without the script set it ' +
+                'was drawn with, so it admits no script.');
+    }
     const directives = Object.assign({
-      'script-src': ScriptIntegrity.boundTo(html),
+      'script-src': sources,
       'connect-src': ["'self'"].concat(asked.connect || []).join(' '),
       // NO 'unsafe-inline' (2026-11-10, Qualys QID 150207): the console's and
       // the portal's inline styles are rules in their stylesheets now, so a
@@ -629,14 +657,17 @@ class ShellDocument {
    * @param req - the request
    * @param res - the response
    * @param html - the document
+   * @param scripts - the set `html` was drawn with (its spec's `scripts`)
    * @param options - the policy's origins and directives, and compression
    * @returns nothing
    */
   static serve(app: Json, req: Json, res: Json, html: string,
+               scripts: ScriptIntegrity.Scripts,
                options?: ServeOptions): void {
     log.debug("Entering ShellDocument.serve().");
     const asked = options || {};
-    res.set('Content-Security-Policy', ShellDocument.policy(app, asked, html));
+    res.set('Content-Security-Policy',
+            ShellDocument.policy(app, asked, scripts));
     if (asked.isolated) {
       res.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
       res.set('Cross-Origin-Resource-Policy', 'same-origin');

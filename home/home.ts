@@ -96,7 +96,8 @@
 // SCRIPT IS REQUIRED (rcbj on #569): with script blocked the shell's
 // `<noscript>` says what the page is, and links the documentation, since a
 // front door that answers nothing at all is the state 2026-08-24 ended. The
-// policy is the shell's: `script-src 'self'`, `style-src 'self'` (no inline
+// policy is the shell's: `script-src` its scripts by hash and nonce
+// (`common/script_integrity.ts`), `style-src 'self'` (no inline
 // style any more), `connect-src 'self'` plus the sign-in service's origin
 // where it is elsewhere, `img-src 'self'` for the logo, and
 // `frame-ancestors` re-added by `app.contentSecurityPolicy()` whatever is
@@ -172,6 +173,9 @@ import ScriptIntegrity = require('../common/script_integrity');
 // already loads; the console's, the portal's and reports' links, and the
 // chooser's sign-in service, are addressed where they are answered.
 import listenerMap = require('../common/listener_map');
+
+// One response's script set (`ShellDocument.scripts()`).
+type ShellScripts = ReturnType<typeof ShellDocument.scripts>;
 
 type Json = any;
 
@@ -415,7 +419,10 @@ class Home {
       // and base-uri re-added whatever is asked), `no-store`, and the
       // document uncompressed so `app.js`'s `send()` puts the realm's prefix
       // on its links as on every page.
-      ShellDocument.serve(app, req, res, self.shellDocument(req, authnAt), {
+      const shellScripts = ShellDocument.scripts();
+      ShellDocument.serve(app, req, res,
+                          self.shellDocument(req, authnAt, shellScripts),
+                          shellScripts, {
         connect: ShellDocument.originsOf([authnAt]),
         csp: { 'style-src': "'self'" }
       });
@@ -725,15 +732,21 @@ class Home {
    *
    * @param req - the request for it
    * @param authnAt - `authnElsewhere()`'s answer
+   * @param scripts - the response's script set, which the caller hands
+   *   the policy too; one of its own where left out
    * @returns the document
    */
-  shellDocument(req: Json, authnAt: string): string {
+  shellDocument(req: Json, authnAt: string,
+                scripts?: ShellScripts): string {
     const { realms } = this.deps;
     const { log, xmlEscape } = this.deps.helpers;
     log.debug("Entering Home.shellDocument().");
     // THE NOTICE IN THE REQUEST'S LANGUAGE (#2220), from `browser`.
     const said = ShellDocument.translator();
     const html = ShellDocument.document({
+      // The set the route sends the policy from (#2402); a
+      // caller that only reads the bytes passes none.
+      scripts: scripts || ShellDocument.scripts(),
       title: 'IYA STS',
       leavingNotice: true,
       attributes: [['data-sts-prefix', realms.currentPrefix()],

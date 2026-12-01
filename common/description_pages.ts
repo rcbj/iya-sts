@@ -31,7 +31,9 @@
 //     of the request that drew it (the base it was reached at, the
 //     mode) — 200, `no-store`,
 //     `text/html` as every one of them always answered, and the policy
-//     `script-src 'self'`, `connect-src 'self'` plus the sign-in service's
+//     `script-src` the shell's scripts by hash and nonce
+//     (`common/script_integrity.ts`), `connect-src 'self'` plus the sign-in
+//     service's
 //     origin where it is elsewhere (the chooser posts to `/authn/language`),
 //     `style-src 'self'`, through `app.contentSecurityPolicy()` so
 //     `frame-ancestors` cannot be dropped.
@@ -75,8 +77,6 @@ type Json = any;
 const log = helpers.log;
 
 // The families whose description.js bytes are registered, each once.
-const registeredScripts = new Set<string>();
-
 // The script's name under each family's path.
 const SCRIPT_NAME = 'description.js';
 // Its file on disk, beside this module — never `description_pages.js`,
@@ -123,8 +123,9 @@ class DescriptionPages {
   static registerScript(base: string): void {
     log.debug("Entering DescriptionPages.registerScript(). " + base);
     const scriptPath = DescriptionPages.scriptPath(base);
-    if (!registeredScripts.has(scriptPath)) {
-      registeredScripts.add(scriptPath);
+    // Asked of the registry itself, so a `ScriptIntegrity.reset()` (a test)
+    // is followed by a registration again rather than by a tag with no hash.
+    if (!ScriptIntegrity.registered(scriptPath)) {
       ScriptIntegrity.register(scriptPath, function () {
         return DescriptionPages.bundle().raw;
       });
@@ -188,7 +189,9 @@ class DescriptionPages {
     // THE NOTICE IN THE REQUEST'S LANGUAGE (#2220), from `browser`.
     const said = ShellDocument.translator();
     DescriptionPages.registerScript(spec.base);
+    const shellScripts = ShellDocument.scripts();
     const html = ShellDocument.document({
+      scripts: shellScripts,
       title: spec.title,
       attributes: ([['data-sts-prefix', realms.currentPrefix()],
                     ['data-sts-authn', authnAt],
@@ -214,7 +217,7 @@ class DescriptionPages {
        .set('Cache-Control', 'no-store')
        .set('Content-Security-Policy', ShellDocument.policy(app, {
          connect: ShellDocument.originsOf([authnAt]),
-         csp: { 'style-src': "'self'" } }, html))
+         csp: { 'style-src': "'self'" } }, shellScripts))
        .send(html);
     log.debug("Leaving DescriptionPages.send().");
   }

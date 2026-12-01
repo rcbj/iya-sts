@@ -2844,8 +2844,8 @@
     "text": "沒有 wa 時描述自己；wa=wsignin1.0 顯示登入畫面，若工作階段已存在則將權杖 POST 至 wreply"
   },
   "stsmetadata.endpoints./wsfed/autopost.js.what": {
-    "en": "776bf1ff104621c7",
-    "text": "提交 section 13.2.2 的表單。它是獨立資源而非內嵌指令碼，理由與 WebAuthn 那一個相同：本服務在每個回應上設定 script-src 'none'，而該頁面將其放寬為 'self'。關閉指令碼時，頁面的提交按鈕就是整個機制，這也是它為人而標示、而不是隱藏起來的原因。"
+    "en": "d62fbcdabfad466a",
+    "text": "提交 section 13.2.2 的表單。它是獨立資源而非內嵌指令碼，理由與 WebAuthn 那一個相同：本服務在每個回應上設定 script-src 'none'，而該頁面只允許這一個指令碼，憑其雜湊值與每個回應都重新產生的 nonce，絕不使用 'self'。關閉指令碼時，頁面的提交按鈕就是整個機制，這也是它為人而標示、而不是隱藏起來的原因。"
   },
   "stsmetadata.endpoints./FederationMetadata/2007-06/FederationMetadata.xml.what": {
     "en": "085498b0e1009886",
@@ -2948,8 +2948,8 @@
     "text": "相同，而且它就是同一個端點"
   },
   "stsmetadata.endpoints./saml2/autopost.js.what": {
-    "en": "c76db63cae4e6994",
-    "text": "本服務中「第五個」帶有指令碼的頁面，其論證在 saml2_sso.js 中重新提出，而非類比：HTTP POST 繫結「就是」自動提交的表單，因此不存在沒有指令碼的版本。script-src 被放寬為指名此單一資源的 'self'，絕不使用 'unsafe-inline'，而且頁面帶有「真正的提交按鈕」——關閉指令碼時，按鈕就是整個機制。"
+    "en": "8e1155bda1905f89",
+    "text": "本服務中「第五個」帶有指令碼的頁面，其論證在 saml2_sso.js 中重新提出，而非類比：HTTP POST 繫結「就是」自動提交的表單，因此不存在沒有指令碼的版本。script-src 只允許此單一資源，憑其雜湊值與每個回應都重新產生的 nonce，絕不使用 'self' 或 'unsafe-inline'，而且頁面帶有「真正的提交按鈕」——關閉指令碼時，按鈕就是整個機制。"
   },
   "stsmetadata.endpoints./saml11.what": {
     "en": "0958618bfca15378",
@@ -2992,8 +2992,8 @@
     "text": "在產品模式下，無人註冊的名稱會得到 404（#112）。這是各應用程式中繼資料所公開的位址，也是同一個服務：成品依其自身的值尋找，而不是依解析時所用的路徑。範圍決定回答中的 Recipient，以及查詢未指名 Resource 時查詢判斷提示的對象。"
   },
   "stsmetadata.endpoints./saml11/autopost.js.what": {
-    "en": "e23713a2ecba90f0",
-    "text": "本服務中「第六個」帶有指令碼的頁面，其論證在 saml11_sso.js 中重新提出，而非類比——這一點在這裡格外重要，正因為第五個是 /saml2/autopost.js，而「與隔壁相同」是最沒有用處的說法。Browser/POST 設定檔在其較舊的規格中「就是」自動提交的表單，是獨立得出的結論。script-src 被放寬為指名此單一資源的 'self'，絕不使用 'unsafe-inline'，而且頁面帶有「真正的提交按鈕」——關閉指令碼時，按鈕就是整個機制。"
+    "en": "51c186ca7b0a94d4",
+    "text": "本服務中「第六個」帶有指令碼的頁面，其論證在 saml11_sso.js 中重新提出，而非類比——這一點在這裡格外重要，正因為第五個是 /saml2/autopost.js，而「與隔壁相同」是最沒有用處的說法。Browser/POST 設定檔在其較舊的規格中「就是」自動提交的表單，是獨立得出的結論。script-src 只允許此單一資源，憑其雜湊值與每個回應都重新產生的 nonce，絕不使用 'self' 或 'unsafe-inline'，而且頁面帶有「真正的提交按鈕」——關閉指令碼時，按鈕就是整個機制。"
   },
   "stsmetadata.endpoints./federation.what": {
     "en": "890f59f522646882",
@@ -3572,8 +3572,8 @@
     "text": "NON-SPEC (#576)。登入介面的打包指令碼——與 /authn/signin.js 是同一個檔案——位於同意畫面自己的位址，讓頁面所在的監聽器能提供其指令碼。公開：其中沒有任何機密。"
   },
   "stsmetadata.endpoints./oauth2/autopost.js.what": {
-    "en": "71dadd973cb86ea8",
-    "text": "在 response_mode=form_post 授權回應上提交表單的指令碼。它是「獨立資源」，因為本服務在每個回應上設定 script-src 'none'，而那一個頁面將其放寬為 'self'——內嵌指令碼根本不會執行，按鈕會是唯一能運作的東西。關閉指令碼時，按鈕「就是」機制，這也是它是帶有標籤的真正按鈕、而非隱藏備援的原因。與 /wsfed/autopost.js 的安排相同，理由也相同。"
+    "en": "4689ff9a009deb22",
+    "text": "在 response_mode=form_post 授權回應上提交表單的指令碼。它是「獨立資源」，因為本服務在每個回應上設定 script-src 'none'，而那一個頁面只允許這一個指令碼，憑其雜湊值與每個回應都重新產生的 nonce，絕不使用 'self'。關閉指令碼時，按鈕「就是」機制，這也是它是帶有標籤的真正按鈕、而非隱藏備援的原因。與 /wsfed/autopost.js 的安排相同，理由也相同。"
   },
   "stsmetadata.endpoints./:as/oauth2/authorize.what": {
     "en": "e2b1f83c175bd805",

@@ -4901,7 +4901,9 @@ class Logout {
     log.debug("Entering Logout.shell().");
     // THE NOTICE IN THE REQUEST'S LANGUAGE (#2220), from `browser`.
     const said = ShellDocument.translator({ username: String(person || '') });
+    const shellScripts = ShellDocument.scripts();
     const html = ShellDocument.document({
+      scripts: shellScripts,
       title: 'Sign out',
       attributes: ([['data-sts-prefix', realms.currentPrefix()]] as
                    Array<[string, string]>)
@@ -4926,7 +4928,7 @@ class Logout {
       translator: said,
       loading: '<p class="sub">Loading&hellip;</p>'
     });
-    ShellDocument.serve(app, req, res, html,
+    ShellDocument.serve(app, req, res, html, shellScripts,
                         { csp: { 'style-src': "'self'" } });
     log.debug("Leaving Logout.shell().");
   }

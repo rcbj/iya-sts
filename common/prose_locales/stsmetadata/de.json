@@ -2844,8 +2844,8 @@
     "text": "ohne wa beschreibt es sich selbst; wa=wsignin1.0 zeigt den Bildschirm der Anmeldung oder sendet per POST ein Token an wreply, wenn bereits eine Sitzung besteht"
   },
   "stsmetadata.endpoints./wsfed/autopost.js.what": {
-    "en": "776bf1ff104621c7",
-    "text": "Sendet das Formular von Abschnitt 13.2.2 ab. Eine eigene Ressource statt eines eingebetteten Skripts, aus demselben Grund wie bei WebAuthn: dieser Dienst setzt auf jede Antwort script-src 'none', und jene Seite lockert das auf 'self'. Ist die Skriptausführung aus, ist die Absenden-Schaltfläche der Seite der ganze Mechanismus, und deshalb ist sie für eine Person beschriftet und nicht verborgen."
+    "en": "d62fbcdabfad466a",
+    "text": "Sendet das Formular von Abschnitt 13.2.2 ab. Eine eigene Ressource statt eines eingebetteten Skripts, aus demselben Grund wie bei WebAuthn: dieser Dienst setzt auf jede Antwort script-src 'none', und jene Seite lässt nur dieses Skript zu, über seinen Hash und eine für jede Antwort neue Nonce, niemals 'self'. Ist die Skriptausführung aus, ist die Absenden-Schaltfläche der Seite der ganze Mechanismus, und deshalb ist sie für eine Person beschriftet und nicht verborgen."
   },
   "stsmetadata.endpoints./FederationMetadata/2007-06/FederationMetadata.xml.what": {
     "en": "085498b0e1009886",
@@ -2948,8 +2948,8 @@
     "text": "dasselbe, und es ist derselbe Endpunkt"
   },
   "stsmetadata.endpoints./saml2/autopost.js.what": {
-    "en": "c76db63cae4e6994",
-    "text": "Die FÜNFTE Seite mit Skript in diesem Dienst, und die Begründung wird in saml2_sso.js erneut geführt und nicht per Analogie: die Bindung HTTP POST IST ein sich selbst absendendes Formular, daher gibt es keine Fassung davon ohne Skript. script-src wird auf 'self' gelockert, das diese eine Ressource nennt, niemals 'unsafe-inline', und die Seite trägt eine ECHTE ABSENDEN-SCHALTFLÄCHE — ist die Skriptausführung aus, ist die Schaltfläche der ganze Mechanismus."
+    "en": "8e1155bda1905f89",
+    "text": "Die FÜNFTE Seite mit Skript in diesem Dienst, und die Begründung wird in saml2_sso.js erneut geführt und nicht per Analogie: die Bindung HTTP POST IST ein sich selbst absendendes Formular, daher gibt es keine Fassung davon ohne Skript. script-src lässt nur diese eine Ressource zu, über ihren Hash und eine für jede Antwort neue Nonce, niemals 'self' oder 'unsafe-inline', und die Seite trägt eine ECHTE ABSENDEN-SCHALTFLÄCHE — ist die Skriptausführung aus, ist die Schaltfläche der ganze Mechanismus."
   },
   "stsmetadata.endpoints./saml11.what": {
     "en": "0958618bfca15378",
@@ -2992,8 +2992,8 @@
     "text": "Im Produkt ein 404 für einen Namen, den niemand registriert hat (#112). Die Adresse, die die Metadaten je Anwendung veröffentlichen, und derselbe Dienst: ein Artefakt wird anhand seines eigenen Wertes gefunden und nicht anhand des Pfades, an dem es aufgelöst wird. Der Geltungsbereich entscheidet den Recipient der Antwort und die Audience der Zusicherung einer Abfrage, wenn die Abfrage keine Resource genannt hat."
   },
   "stsmetadata.endpoints./saml11/autopost.js.what": {
-    "en": "e23713a2ecba90f0",
-    "text": "Die SECHSTE Seite mit Skript in diesem Dienst, und die Begründung wird in saml11_sso.js erneut geführt und nicht per Analogie — was hier gerade deshalb zählt, weil die fünfte /saml2/autopost.js war und „dasselbe wie nebenan“ das Unnützeste ist, was sich sagen ließe. Das Profil Browser/POST IST ein sich selbst absendendes Formular in seiner eigenen älteren Spezifikation, unabhängig zustande gekommen. script-src wird auf 'self' gelockert, das diese eine Ressource nennt, niemals 'unsafe-inline', und die Seite trägt eine ECHTE ABSENDEN-SCHALTFLÄCHE — ist die Skriptausführung aus, ist die Schaltfläche der ganze Mechanismus."
+    "en": "51c186ca7b0a94d4",
+    "text": "Die SECHSTE Seite mit Skript in diesem Dienst, und die Begründung wird in saml11_sso.js erneut geführt und nicht per Analogie — was hier gerade deshalb zählt, weil die fünfte /saml2/autopost.js war und „dasselbe wie nebenan“ das Unnützeste ist, was sich sagen ließe. Das Profil Browser/POST IST ein sich selbst absendendes Formular in seiner eigenen älteren Spezifikation, unabhängig zustande gekommen. script-src lässt nur diese eine Ressource zu, über ihren Hash und eine für jede Antwort neue Nonce, niemals 'self' oder 'unsafe-inline', und die Seite trägt eine ECHTE ABSENDEN-SCHALTFLÄCHE — ist die Skriptausführung aus, ist die Schaltfläche der ganze Mechanismus."
   },
   "stsmetadata.endpoints./federation.what": {
     "en": "890f59f522646882",
@@ -3572,8 +3572,8 @@
     "text": "NICHT-SPEZ (#576). Das Bundle der Anmeldeoberfläche — dieselbe Datei wie /authn/signin.js — unter der eigenen Adresse des Einwilligungsbildschirms, sodass der Listener der Seite sein Skript ausliefert. Öffentlich: nichts darin ist geheim."
   },
   "stsmetadata.endpoints./oauth2/autopost.js.what": {
-    "en": "71dadd973cb86ea8",
-    "text": "Das Skript, das das Formular einer Autorisierungsantwort mit response_mode=form_post absendet. EINE GETRENNTE RESSOURCE, weil dieser Dienst bei jeder Antwort script-src 'none' setzt und diese eine Seite das auf 'self' lockert — ein Inline-Skript liefe schlicht nicht, und die Schaltfläche wäre das Einzige, das funktionierte. Bei abgeschaltetem Skript IST die Schaltfläche der Mechanismus, weshalb sie eine echte Schaltfläche mit Beschriftung ist und kein versteckter Rückfall. Dieselbe Anordnung, die /wsfed/autopost.js hat, aus demselben Grund."
+    "en": "4689ff9a009deb22",
+    "text": "Das Skript, das das Formular einer Autorisierungsantwort mit response_mode=form_post absendet. EINE GETRENNTE RESSOURCE, weil dieser Dienst bei jeder Antwort script-src 'none' setzt und diese eine Seite nur dieses Skript zulässt, über seinen Hash und eine für jede Antwort neue Nonce, niemals 'self'. Bei abgeschaltetem Skript IST die Schaltfläche der Mechanismus, weshalb sie eine echte Schaltfläche mit Beschriftung ist und kein versteckter Rückfall. Dieselbe Anordnung, die /wsfed/autopost.js hat, aus demselben Grund."
   },
   "stsmetadata.endpoints./:as/oauth2/authorize.what": {
     "en": "e2b1f83c175bd805",

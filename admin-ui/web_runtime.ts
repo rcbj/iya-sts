@@ -1695,8 +1695,8 @@ class ConsoleRuntime extends SpaClient {
 
   // A SCRIPT A PAGE NAMES (`data-script`): markup drawn by `innerHTML` runs
   // none, so the explorer names its script and it is loaded here, from this
-  // origin, after the page is in place — `script-src 'self'` is all it
-  // needs.
+  // origin, after the page is in place, carrying the shell's nonce, which
+  // is what the policy admits it by (#2402).
   /**
    * Loads the scripts the page drawn names.
    *

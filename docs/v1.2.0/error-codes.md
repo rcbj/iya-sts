@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6275** of them, in **59** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6276** of them, in **59** subsystems.
 
 ## Where a code appears
 
@@ -51,7 +51,7 @@ is an ordinary outcome.
 
 * [HTTP front door (`STS-HTTP`)](#sts-http) — 32
 * [PROXY protocol (`STS-PROXY`)](#sts-proxy) — 9
-* [Service core (`STS-CORE`)](#sts-core) — 117
+* [Service core (`STS-CORE`)](#sts-core) — 118
 * [Worker pools (`STS-WORKER`)](#sts-worker) — 58
 * [Persistence and coordination (`STS-STORE`)](#sts-store) — 121
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 36
@@ -293,6 +293,7 @@ Raised from: server.js, common/protocol_stack.ts, common/config.js, common/confi
 | `STS-CORE-0183` | A setting that holds a list of regular expressions (spiffe.httpChallengeAllowedDnsPatterns, spiffe.dockerSigstoreAllowedIdentities) was refused at a save: an entry is longer than 256 characters, uses a backreference, applies a quantifier to a group that is itself quantified or an alternation (the shape that makes a match take exponential time), or does not compile (#2220). | the caller's refusal (errors on a console or /admin-api reply) |
 | `STS-CORE-0184` | A list of regular expressions in the environment or an appconfig file holds an entry the console would refuse (STS-CORE-0183). The service starts and uses it as configured; /admin/config and the management API refuse it on the next save (#2220). | none — a warning logged at startup; nothing is refused |
 | `STS-CORE-0185` | A page drew a script tag for a path whose bytes no route registered (`ScriptIntegrity.register()`), so the tag carries this response's nonce and no integrity value (ASVS 5.0.0 3.4.3). The script still runs; a surface that adds a script owes its registration. Logged once per path. | an error log line |
+| `STS-CORE-0186` | A shell's Content-Security-Policy was asked for without the script set its document was drawn with (`ShellDocument.policy()` or `serve()` handed no `ScriptSet`), so its `script-src` is `'none'` and the page runs no script (ASVS 5.0.0 3.4.3, #2402). A caller makes the set with `ShellDocument.scripts()` and hands the same object to the drawing and to the policy. | an error log line |
 
 ## STS-WORKER
 
