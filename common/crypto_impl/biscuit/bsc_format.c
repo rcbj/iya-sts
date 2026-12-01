@@ -14,8 +14,9 @@
  *   * a required field missing, a singular field repeated, a wire type the
  *     field cannot have, a oneof with two members, an enum value the schema
  *     does not list: refused (unknown FIELDS are skipped, as proto2 says);
- *   * a block's Datalog version outside 3..6, or below what its contents
- *     need (bsc_block_required_version()): refused;
+ *   * a block's Datalog version outside 3..6: refused (one BELOW what its
+ *     contents need is accepted, as the reference implementation writes
+ *     such blocks — see decode_block_bytes());
  *   * a symbol a block declares that the table it extends already holds
  *     (the specification's "different blocks do not contain the same
  *     symbol"), or a public key likewise: refused;
@@ -1312,11 +1313,13 @@ static int decode_block_bytes(dec *d, const uint8_t *p, uint32_t n,
   if (decode_scopes(d, p, n, 7, &out->scopes, &out->nscopes) < 0) {
     return -1;
   }
-  if (bsc_block_required_version(out) > out->version) {
-    return bsc_fail(ctx, BSC_E_FORMAT, "Version",
-                    "a block uses a feature newer than its declared "
-                    "Datalog version");
-  }
+  /* A block whose contents need a NEWER version than it declares is NOT
+   * refused: the reference implementation (`@biscuit-auth/biscuit-wasm`
+   * 0.6.0) declares 3.0 for blocks holding arrays, maps and `.get()`, which
+   * are 3.3 features, and those tokens must verify here. The declared
+   * version is still held to 3..6 above, which is what the specification
+   * says an implementation MUST refuse; minting writes the version the
+   * contents need (bsc_block_required_version()). */
   return 0;
 }
 

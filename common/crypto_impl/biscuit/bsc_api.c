@@ -233,6 +233,11 @@ char *bsc_inspect(const char *token, size_t token_len, uint32_t root_alg,
     bsc_buf_u64(&b, blk->nrules);
     bsc_buf_str(&b, ",\"checks\":");
     bsc_buf_u64(&b, blk->nchecks);
+    bsc_buf src;
+    bsc_buf_init(&src, &c.ctx);
+    bsc_print_block(&src, &c.t, blk);
+    bsc_buf_str(&b, ",\"source\":");
+    bsc_buf_json_string(&b, src.p, src.len);
     bsc_buf_byte(&b, '}');
   }
   bsc_buf_str(&b, "]}");
@@ -334,4 +339,320 @@ char *bsc_rebuild(const char *token, size_t token_len, uint32_t root_alg,
   char *result = out_of_arena(&b);
   bsc_ctx_free(&c.ctx);
   return result;
+}
+
+/* ---- terms as JSON (crypto.js turns them back into JavaScript) -------- */
+static void json_term(bsc_buf *b, const bsc_interner *in, const bsc_term *t,
+                      unsigned depth) {
+  const bsc_str *s;
+  if (depth > BSC_MAX_DEPTH) {
+    bsc_buf_str(b, "null");
+    return;
+  }
+  switch (t->type) {
+  case BSC_T_STR:
+    s = bsc_intern_get(in, t->v.id);
+    bsc_buf_json_string(b, s ? s->p : (const uint8_t *)"", s ? s->len : 0u);
+    return;
+  case BSC_T_INT:
+    bsc_buf_str(b, "{\"i\":\"");
+    bsc_buf_i64(b, t->v.i);
+    bsc_buf_str(b, "\"}");
+    return;
+  case BSC_T_DATE:
+    bsc_buf_str(b, "{\"d\":");
+    bsc_buf_u64(b, t->v.date);
+    bsc_buf_byte(b, '}');
+    return;
+  case BSC_T_BYTES:
+    bsc_buf_str(b, "{\"b\":\"");
+    bsc_buf_hex(b, t->v.bytes.p, t->v.bytes.len);
+    bsc_buf_str(b, "\"}");
+    return;
+  case BSC_T_BOOL:
+    bsc_buf_str(b, t->v.b ? "true" : "false");
+    return;
+  case BSC_T_SET:
+  case BSC_T_ARRAY:
+    bsc_buf_str(b, t->type == BSC_T_SET ? "{\"set\":[" : "{\"arr\":[");
+    for (uint32_t i = 0; i < t->v.list.n; i++) {
+      if (i) {
+        bsc_buf_byte(b, ',');
+      }
+      json_term(b, in, &t->v.list.items[i], depth + 1u);
+    }
+    bsc_buf_str(b, "]}");
+    return;
+  case BSC_T_MAP:
+    bsc_buf_str(b, "{\"map\":[");
+    for (uint32_t i = 0; i < t->v.map.n; i++) {
+      bsc_buf_str(b, i ? ",[" : "[");
+      json_term(b, in, &t->v.map.ents[i].key, depth + 1u);
+      bsc_buf_byte(b, ',');
+      json_term(b, in, &t->v.map.ents[i].val, depth + 1u);
+      bsc_buf_byte(b, ']');
+    }
+    bsc_buf_str(b, "]}");
+    return;
+  default:
+    bsc_buf_str(b, "null");
+  }
+}
+
+/* The recorded error rendered into `b`, and the context cleared so the
+ * call can go on to its answer. */
+static void take_error(bsc_ctx *ctx, bsc_buf *b) {
+  render_error(ctx, b);
+  ctx->cat = BSC_OK;
+  ctx->sub[0] = '\0';
+  ctx->detail[0] = '\0';
+  ctx->logic.len = 0;
+}
+
+static int is_memory(const bsc_ctx *ctx) {
+  return ctx->cat == BSC_E_RUNLIMIT && !strcmp(ctx->detail, "Memory");
+}
+
+/* Block `index` of `tok` (its data given) signed by `signer`, with a fresh
+ * Ed25519 next key whose secret becomes the token's proof. */
+static int seal_new_block(bsc_ctx *ctx, bsc_token *tok, uint32_t index,
+                          const uint8_t *data, size_t len,
+                          bsc_secret *signer) {
+  bsc_signed_block *sb = &tok->blocks[index];
+  memset(sb, 0, sizeof(*sb));
+  sb->data = data;
+  sb->data_len = (uint32_t)len;
+  bsc_secret *next = bsc_secret_generate(ctx, BSC_ALG_ED25519);
+  int rc = (!next || bsc_secret_public(ctx, next, &sb->next_key) < 0 ||
+            bsc_sign_block(ctx, signer, tok, index) < 0) ? -1 : 0;
+  uint8_t *proof = NULL;
+  size_t prooflen = 0;
+  if (rc == 0) {
+    rc = bsc_secret_raw(ctx, next, &proof, &prooflen);
+  }
+  bsc_secret_free(next);
+  tok->sealed = 0;
+  tok->proof = proof;
+  tok->proof_len = (uint32_t)prooflen;
+  return rc;
+}
+
+static char *token_answer(bsc_call *c, const bsc_token *tok) {
+  bsc_buf raw;
+  bsc_buf_init(&raw, &c->ctx);
+  if (bsc_encode_token(&c->ctx, tok, &raw) < 0) {
+    return refusal(c, "library");
+  }
+  /* The proof is in `raw` now; the arena's copy is cleansed here and the
+   * whole arena when the call ends. */
+  bsc_cleanse((void *)(uintptr_t)tok->proof, tok->proof_len);
+  bsc_buf b;
+  bsc_buf_init(&b, &c->ctx);
+  bsc_buf_str(&b, "{\"ok\":true,\"value\":\"");
+  bsc_b64url_encode(&b, raw.p, raw.len);
+  bsc_buf_str(&b, "\",");
+  json_revocation_ids(&b, tok);
+  bsc_buf_byte(&b, '}');
+  bsc_cleanse(raw.p, raw.len);
+  if (b.failed) {
+    return refusal(c, "library");
+  }
+  char *out = out_of_arena(&b);
+  bsc_ctx_free(&c->ctx);
+  return out;
+}
+
+char *bsc_mint(uint32_t root_alg, const uint8_t *root_secret,
+               size_t root_secret_len, const char *source, size_t source_len,
+               const bsc_param *params, size_t nparams) {
+  bsc_call c;
+  if (call_init(&c) < 0) {
+    return refusal(&c, "library");
+  }
+  bsc_secret *signer = bsc_secret_from_raw(&c.ctx, root_alg, root_secret,
+                                           root_secret_len);
+  if (!signer) {
+    c.ctx.cat = BSC_OK;
+    bsc_fail(&c.ctx, BSC_E_KEY, NULL, "the root secret is unusable");
+    return refusal(&c, "key");
+  }
+  bsc_block blk;
+  if (bsc_parse_block(&c.t, source, source_len, params, nparams, 0,
+                      &blk) < 0) {
+    bsc_secret_free(signer);
+    return refusal(&c, "library");
+  }
+  bsc_buf data;
+  bsc_buf_init(&data, &c.ctx);
+  bsc_token tok;
+  memset(&tok, 0, sizeof(tok));
+  tok.nblocks = 1;
+  tok.blocks = bsc_alloc_array(&c.ctx, 1, sizeof(bsc_signed_block));
+  int rc = (!tok.blocks || bsc_encode_block(&c.t, &blk, &data) < 0 ||
+            data.failed) ? -1 :
+           seal_new_block(&c.ctx, &tok, 0, data.p, data.len, signer);
+  bsc_secret_free(signer);
+  if (rc < 0) {
+    return refusal(&c, "library");
+  }
+  return token_answer(&c, &tok);
+}
+
+char *bsc_attenuate(const char *token, size_t token_len, uint32_t root_alg,
+                    const uint8_t *root_key_bytes, size_t root_key_len,
+                    const char *source, size_t source_len,
+                    const bsc_param *params, size_t nparams) {
+  bsc_call c;
+  bsc_pubkey root;
+  if (call_init(&c) < 0) {
+    return refusal(&c, "library");
+  }
+  if (root_key(&c.ctx, root_alg, root_key_bytes, root_key_len, &root) < 0) {
+    return refusal(&c, "key");
+  }
+  if (load_token(&c, token, token_len, &root) < 0) {
+    return refusal(&c, "parse");
+  }
+  if (c.tok.sealed) {
+    bsc_fail(&c.ctx, BSC_E_FORMAT, "Sealed",
+             "a sealed token cannot be attenuated");
+    return refusal(&c, "library");
+  }
+  if (c.tok.nblocks + 1u > BSC_MAX_BLOCKS) {
+    bsc_fail(&c.ctx, BSC_E_FORMAT, "DeserializationError",
+             "the token already has as many blocks as this engine accepts");
+    return refusal(&c, "library");
+  }
+  bsc_block blk;
+  if (bsc_parse_block(&c.t, source, source_len, params, nparams, 0,
+                      &blk) < 0) {
+    return refusal(&c, "library");
+  }
+  const bsc_signed_block *last = &c.tok.blocks[c.tok.nblocks - 1u];
+  bsc_secret *signer = bsc_secret_from_raw(&c.ctx, last->next_key.alg,
+                                           c.tok.proof, c.tok.proof_len);
+  if (!signer) {
+    return refusal(&c, "library");
+  }
+  bsc_buf data;
+  bsc_buf_init(&data, &c.ctx);
+  bsc_token out = c.tok;
+  out.nblocks = c.tok.nblocks + 1u;
+  out.blocks = bsc_alloc_array(&c.ctx, out.nblocks, sizeof(bsc_signed_block));
+  int rc = (!out.blocks || bsc_encode_block(&c.t, &blk, &data) < 0 ||
+            data.failed) ? -1 : 0;
+  if (rc == 0) {
+    memcpy(out.blocks, c.tok.blocks,
+           c.tok.nblocks * sizeof(bsc_signed_block));
+    rc = seal_new_block(&c.ctx, &out, c.tok.nblocks, data.p, data.len,
+                        signer);
+  }
+  bsc_secret_free(signer);
+  if (rc < 0) {
+    return refusal(&c, "library");
+  }
+  return token_answer(&c, &out);
+}
+
+char *bsc_authorize(const char *token, size_t token_len, uint32_t root_alg,
+                    const uint8_t *root_key_bytes, size_t root_key_len,
+                    const char *source, size_t source_len,
+                    const bsc_param *params, size_t nparams,
+                    const char *const *queries, size_t nqueries,
+                    const bsc_limits *limits) {
+  bsc_call c;
+  bsc_pubkey root;
+  if (call_init(&c) < 0) {
+    return refusal(&c, "library");
+  }
+  if (root_key(&c.ctx, root_alg, root_key_bytes, root_key_len, &root) < 0) {
+    return refusal(&c, "key");
+  }
+  if (load_token(&c, token, token_len, &root) < 0) {
+    return refusal(&c, "parse");
+  }
+  bsc_block auth;
+  if (bsc_parse_block(&c.t, source, source_len, params, nparams, 1,
+                      &auth) < 0) {
+    return refusal(&c, "build");
+  }
+  bsc_limits lim = { 10000u, 100u, 1000000u };
+  if (limits) {
+    lim = *limits;
+  }
+  bsc_buf b, err;
+  bsc_buf_init(&b, &c.ctx);
+  bsc_buf_init(&err, &c.ctx);
+  bsc_buf_str(&b, "{\"ok\":true,\"blocks\":");
+  bsc_buf_u64(&b, c.tok.nblocks);
+  bsc_buf_byte(&b, ',');
+  json_revocation_ids(&b, &c.tok);
+  bsc_buf_str(&b, ",\"rows\":[");
+  bsc_world *w = bsc_world_new(&c.t, &lim);
+  int failed = w == NULL;
+  for (uint32_t i = 0; !failed && i < c.tok.nblocks; i++) {
+    failed = bsc_world_add_block(w, &c.blocks[i], i) < 0;
+  }
+  if (!failed) {
+    failed = bsc_world_add_block(w, &auth, BSC_AUTH_BIT) < 0 ||
+             bsc_world_run(w) < 0;
+  }
+  if (failed && is_memory(&c.ctx)) {
+    return refusal(&c, "library");
+  }
+  /* A world that would not run fails the first query, as the reference
+   * implementation's does; with no query, it fails the authorization. */
+  int query_failed = failed && nqueries > 0;
+  for (size_t q = 0; !failed && q < nqueries; q++) {
+    bsc_rule rule;
+    bsc_rows rows;
+    if (bsc_parse_rule(&c.t, queries[q], strlen(queries[q]), &rule) < 0 ||
+        bsc_world_query(w, &rule, &rows) < 0) {
+      failed = query_failed = 1;
+      break;
+    }
+    bsc_buf_str(&b, q ? ",[" : "[");
+    for (uint32_t r = 0; r < rows.n; r++) {
+      bsc_buf_str(&b, r ? ",[" : "[");
+      for (uint32_t k = 0; k < rows.rows[r].n; k++) {
+        if (k) {
+          bsc_buf_byte(&b, ',');
+        }
+        json_term(&b, c.t.in, &rows.rows[r].terms[k], 0);
+      }
+      bsc_buf_byte(&b, ']');
+    }
+    bsc_buf_byte(&b, ']');
+  }
+  bsc_buf_str(&b, "],\"queryError\":");
+  if (query_failed) {
+    if (is_memory(&c.ctx)) {
+      return refusal(&c, "library");
+    }
+    take_error(&c.ctx, &err);
+    bsc_buf_put(&b, err.p, err.len);
+  } else {
+    bsc_buf_str(&b, "null");
+  }
+  if (!query_failed) {
+    uint32_t policy = 0;
+    bsc_buf_str(&b, ",\"authorizeError\":");
+    if (failed || bsc_world_authorize(w, &policy) < 0) {
+      if (is_memory(&c.ctx)) {
+        return refusal(&c, "library");
+      }
+      take_error(&c.ctx, &err);
+      bsc_buf_put(&b, err.p, err.len);
+    } else {
+      bsc_buf_str(&b, "null,\"policy\":");
+      bsc_buf_u64(&b, policy);
+    }
+  }
+  bsc_buf_byte(&b, '}');
+  if (b.failed) {
+    return refusal(&c, "library");
+  }
+  char *out = out_of_arena(&b);
+  bsc_ctx_free(&c.ctx);
+  return out;
 }

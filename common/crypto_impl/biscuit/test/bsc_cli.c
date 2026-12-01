@@ -100,7 +100,7 @@ int main(int argc, char **argv) {
     size_t srclen = 0;
     char *src = slurp(argv[5], &srclen);
     bsc_limits lim = { 10000u, 100u, 2000000u };
-    const char **queries = (const char **)(argv + 6);
+    const char *const *queries = (const char *const *)(argv + 6);
     out = src ? bsc_authorize(tok, toklen, alg, key, keylen, src, srclen,
                               NULL, 0, queries, (size_t)(argc - 6), &lim) :
                 NULL;

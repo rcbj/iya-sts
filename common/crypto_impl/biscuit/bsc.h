@@ -127,8 +127,12 @@ typedef struct {
 /* ---- terms ------------------------------------------------------------ */
 typedef enum {
   BSC_T_VAR = 1, BSC_T_INT, BSC_T_STR, BSC_T_DATE, BSC_T_BYTES, BSC_T_BOOL,
-  BSC_T_SET, BSC_T_NULL, BSC_T_ARRAY, BSC_T_MAP
+  BSC_T_SET, BSC_T_NULL, BSC_T_ARRAY, BSC_T_MAP,
+  /* Only ever on the expression evaluator's stack, never in a fact. */
+  BSC_T_CLOSURE = 100
 } bsc_ttype;
+
+typedef struct bsc_closure bsc_closure;
 
 typedef struct bsc_term bsc_term;
 typedef struct bsc_mapent bsc_mapent;
@@ -142,6 +146,7 @@ struct bsc_term {
     struct { const uint8_t *p; uint32_t len; } bytes;
     struct { bsc_term *items; uint32_t n; } list;   /* SET, ARRAY */
     struct { bsc_mapent *ents; uint32_t n; } map;   /* MAP */
+    const bsc_closure *closure;                       /* CLOSURE */
   } v;
 };
 struct bsc_mapent {
@@ -167,12 +172,12 @@ typedef enum { BSC_OP_VALUE = 1, BSC_OP_UNARY, BSC_OP_BINARY,
                BSC_OP_CLOSURE } bsc_opkind;
 
 typedef struct bsc_op bsc_op;
-typedef struct {
+struct bsc_closure {
   uint32_t *params;   /* interned variable names */
   uint32_t nparams;
   bsc_op *ops;
   uint32_t nops;
-} bsc_closure;
+};
 
 struct bsc_op {
   uint8_t kind;

@@ -38,6 +38,33 @@ char *bsc_rebuild(const char *token, size_t token_len, uint32_t root_alg,
                   const uint8_t *root_key, size_t root_key_len,
                   const uint8_t *root_secret, size_t root_secret_len);
 
+/* Mint a token whose authority block is `source` (Datalog text with
+ * `{name}` parameters), signed by the root secret (payload v1). */
+char *bsc_mint(uint32_t root_alg, const uint8_t *root_secret,
+               size_t root_secret_len, const char *source, size_t source_len,
+               const bsc_param *params, size_t nparams);
+
+/* Decode and verify a token, load it and the authorizer `source` (facts,
+ * rules, checks, policies) into one world, run it to a fixpoint under the
+ * limits, answer each query (a rule, `head <- body`) in order, then
+ * authorize. A query that fails stops the run there (`queryError`, and no
+ * authorization); otherwise `authorizeError` is null when a policy allowed
+ * it, or the refusal. */
+char *bsc_authorize(const char *token, size_t token_len, uint32_t root_alg,
+                    const uint8_t *root_key, size_t root_key_len,
+                    const char *source, size_t source_len,
+                    const bsc_param *params, size_t nparams,
+                    const char *const *queries, size_t nqueries,
+                    const bsc_limits *limits);
+
+/* Decode and verify a token, then append a block of `source` (no policy),
+ * signed with the token's proof secret; the new token's proof is a fresh
+ * Ed25519 secret. A sealed token cannot be attenuated. */
+char *bsc_attenuate(const char *token, size_t token_len, uint32_t root_alg,
+                    const uint8_t *root_key, size_t root_key_len,
+                    const char *source, size_t source_len,
+                    const bsc_param *params, size_t nparams);
+
 void bsc_result_free(char *result);
 
 #endif
