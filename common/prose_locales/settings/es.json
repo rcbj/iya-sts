@@ -4496,8 +4496,8 @@
     "text": "Pares de claves de firma que una persona puede tener por perfil"
   },
   "pki.personSigningKeyMax|description": {
-    "en": "e0b37c43c0d3a0e5",
-    "text": "Cuántos pares de claves de firma de aserciones no vencidos puede tener una persona para CADA perfil (RFC 7523 (JWT) y RFC 7522 (SAML 2.0) se cuentan por separado), tanto si se emitieron en el portal de usuario como si los emitió un administrador o se cargaron. Un par de claves revocado cuenta hasta que vence. Por encima de este número, el portal sustituye su botón Generar por una nota y todas las puertas lo rechazan (STS-PKI-0223)."
+    "en": "755b3cf1412e2d5a",
+    "text": "Cuántos pares de claves de firma de aserciones no vencidos puede tener una persona para CADA perfil (RFC 7523 (JWT) y RFC 7522 (SAML 2.0) se cuentan por separado), tanto si se emitieron en el portal de usuario como si los emitió un administrador o se cargaron. Un par de claves revocado cuenta hasta que vence, salvo el revocado en el mismo acto que emite su sustituto (la clave de un PEP remoto rotada con revokePrevious), que deja de contar de inmediato; uno revocado por sí solo y sustituido después sigue contando. Por encima de este número, el portal sustituye su botón Generar por una nota y todas las puertas lo rechazan (STS-PKI-0223)."
   },
   "pki.applicationTlsClientCertificateMax|label": {
     "en": "e59c9133f8c60a2e",

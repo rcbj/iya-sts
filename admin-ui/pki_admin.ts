@@ -1527,69 +1527,86 @@ class PkiAdmin {
       log.debug('Leaving PkiAdmin.uploadForPerson(). Label refused.');
       return self.refuse(labelSaid, 'STS-PKI-0225');
     }
-    if (personAssertions.atCap(identifier, purpose)) {
-      log.debug('Leaving PkiAdmin.uploadForPerson(). At the cap.');
-      return self.refuse('"' + identifier + '" already holds ' +
-                         personAssertions.maxPerPerson() + ' unexpired ' +
-                         (purpose === 'saml' ? 'RFC 7522' : 'RFC 7523') +
-                         ' key pairs, revoked ones included, which is ' +
-                         'pki.personSigningKeyMax. A revoked key pair ' +
-                         'stops counting when it expires.',
-                         'STS-PKI-0223');
+    // ONE ISSUANCE PER HOLDER AT A TIME, ON EVERY NODE (#2373): an upload
+    // adds a key pair as an issue does, so the count below and the write
+    // that follows it hold the same lock — or two uploads, or an upload and
+    // a rotation, on two nodes could each pass the cap.
+    const lock = await personAssertions.holderLock(identifier, purpose);
+    if (!lock.ok) {
+      log.debug('Leaving PkiAdmin.uploadForPerson(). The lock was not taken.');
+      const refusal: Json = (lock as Json).refusal || {};
+      return self.refuse(String((refusal.errors || [])[0] || ''),
+                         refusal.errorCode || 'STS-PKI-0317');
     }
-    const registered = await pki.registerCertificate(undefined, {
-      identifier: identifier,
-      purpose: purpose,
-      subjectKind: 'person',
-      certificatePem: body.certificate,
-      chainPem: body.chain
-    });
-    if (!registered.ok) {
-      log.debug('Leaving PkiAdmin.uploadForPerson(). The upload was refused.');
-      return self.refusedBy(registered, 'STS-PKI-0140');
+    try {
+      if (personAssertions.atCap(identifier, purpose)) {
+        log.debug('Leaving PkiAdmin.uploadForPerson(). At the cap.');
+        return self.refuse('"' + identifier + '" already holds ' +
+                           personAssertions.maxPerPerson() + ' unexpired ' +
+                           (purpose === 'saml' ? 'RFC 7522' : 'RFC 7523') +
+                           ' key pairs, revoked ones included, which is ' +
+                           'pki.personSigningKeyMax. A revoked key pair ' +
+                           'stops counting when it expires.',
+                           'STS-PKI-0223');
+      }
+      const registered = await pki.registerCertificate(undefined, {
+        identifier: identifier,
+        purpose: purpose,
+        subjectKind: 'person',
+        certificatePem: body.certificate,
+        chainPem: body.chain
+      });
+      if (!registered.ok) {
+        log.debug('Leaving PkiAdmin.uploadForPerson(). The upload was ' +
+                  'refused.');
+        return self.refusedBy(registered, 'STS-PKI-0140');
+      }
+      const record = registered.registered;
+      const written = personAssertions.write(identifier, record,
+        { purpose: purpose, label: label });
+      if (!written.ok) {
+        log.debug('Leaving PkiAdmin.uploadForPerson(). The write failed.');
+        return self.refusedBy(written, 'STS-PKI-0110');
+      }
+      const names = personAssertions.KEY_PAIR_ATTRIBUTES[purpose];
+      log.debug('Leaving PkiAdmin.uploadForPerson(). Uploaded.');
+      return { ok: true,
+               target: 'person',
+               person: identifier,
+               purpose: purpose,
+               source: record.source,
+               attributes: written.written.slice(),
+               label: label,
+               handle: purpose === 'saml' ? record.certificateThumbprint
+                                          : record.kid,
+               kid: record.kid,
+               thumbprint: record.certificateThumbprint,
+               subject: record.subject,
+               issuer: record.issuer,
+               chain: record.chainSubjects.slice(),
+               notAfter: record.notAfter,
+               revocation: record.revocation,
+               why: 'The certificate "' + record.subject + '", issued by "' +
+                    record.issuer + '", was ADDED to the ' +
+                    pki.purposeFor(purpose).label + ' key pairs of "' +
+                    identifier + '" — a PERSON — (' +
+                    (record.source === 'uploaded-realm-ca'
+                      ? 'this realm\'s own certificate authority issued it ' +
+                        'to them'
+                      : 'an external certificate authority issued it, and ' +
+                        'its chain of ' + record.chainSubjects.length +
+                        ' certificate(s) up to a self-signed root verified') +
+                    '). ' + names.handleLabel + '=' +
+                    (purpose === 'saml' ? record.certificateThumbprint
+                                        : record.kid) +
+                    ', valid until ' + record.notAfter +
+                    '. The person holds the private key and this service ' +
+                    'holds none; any key pair they already held still ' +
+                    'works. An ' +
+                    'assertion signed with it may name ONLY them.' };
+    } finally {
+      await personAssertions.releaseHolderLock(lock);
     }
-    const record = registered.registered;
-    const written = personAssertions.write(identifier, record,
-                                           { purpose: purpose, label: label });
-    if (!written.ok) {
-      log.debug('Leaving PkiAdmin.uploadForPerson(). The write failed.');
-      return self.refusedBy(written, 'STS-PKI-0110');
-    }
-    const names = personAssertions.KEY_PAIR_ATTRIBUTES[purpose];
-    log.debug('Leaving PkiAdmin.uploadForPerson(). Uploaded.');
-    return { ok: true,
-             target: 'person',
-             person: identifier,
-             purpose: purpose,
-             source: record.source,
-             attributes: written.written.slice(),
-             label: label,
-             handle: purpose === 'saml' ? record.certificateThumbprint
-                                        : record.kid,
-             kid: record.kid,
-             thumbprint: record.certificateThumbprint,
-             subject: record.subject,
-             issuer: record.issuer,
-             chain: record.chainSubjects.slice(),
-             notAfter: record.notAfter,
-             revocation: record.revocation,
-             why: 'The certificate "' + record.subject + '", issued by "' +
-                  record.issuer + '", was ADDED to the ' +
-                  pki.purposeFor(purpose).label + ' key pairs of "' +
-                  identifier + '" — a PERSON — (' +
-                  (record.source === 'uploaded-realm-ca'
-                    ? 'this realm\'s own certificate authority issued it to ' +
-                      'them'
-                    : 'an external certificate authority issued it, and its ' +
-                      'chain of ' + record.chainSubjects.length +
-                      ' certificate(s) up to a self-signed root verified') +
-                  '). ' + names.handleLabel + '=' +
-                  (purpose === 'saml' ? record.certificateThumbprint
-                                      : record.kid) +
-                  ', valid until ' + record.notAfter +
-                  '. The person holds the private key and this service holds ' +
-                  'none; any key pair they already held still works. An ' +
-                  'assertion signed with it may name ONLY them.' };
   }
 
   /**

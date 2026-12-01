@@ -9382,7 +9382,11 @@ const SETTINGS = [
                  'person may hold for EACH profile — RFC 7523 (JWT) and RFC ' +
                  '7522 (SAML 2.0) are counted separately — whether issued ' +
                  'on the user portal, issued by an administrator or ' +
-                 'uploaded. A revoked key pair counts until it expires. ' +
+                 'uploaded. A revoked key pair counts until it expires, ' +
+                 'except one revoked in the same act that issues its ' +
+                 'replacement (a remote PEP\'s key rotated with ' +
+                 'revokePrevious), which stops counting at once; one ' +
+                 'revoked on its own and replaced afterwards still counts. ' +
                  'Past it the portal replaces its Generate button with a ' +
                  'note and every door refuses (STS-PKI-0223).' },
   // THE SAME CAP FOR AN APPLICATION (2026-09-13), which holds one to

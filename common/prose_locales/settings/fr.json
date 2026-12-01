@@ -4496,8 +4496,8 @@
     "text": "Paires de clés de signature qu’une personne peut détenir par profil"
   },
   "pki.personSigningKeyMax|description": {
-    "en": "e0b37c43c0d3a0e5",
-    "text": "Le nombre de paires de clés de signature d'assertions non expirées qu'une personne peut détenir pour CHAQUE profil — RFC 7523 (JWT) et RFC 7522 (SAML 2.0) sont comptés séparément — qu'elles soient émises sur le portail utilisateur, émises par un administrateur ou téléversées. Une paire de clés révoquée compte jusqu'à son expiration. Au-delà, le portail remplace son bouton Générer par une note et chaque porte refuse (STS-PKI-0223)."
+    "en": "755b3cf1412e2d5a",
+    "text": "Le nombre de paires de clés de signature d'assertions non expirées qu'une personne peut détenir pour CHAQUE profil — RFC 7523 (JWT) et RFC 7522 (SAML 2.0) sont comptés séparément — qu'elles soient émises sur le portail utilisateur, émises par un administrateur ou téléversées. Une paire de clés révoquée compte jusqu'à son expiration, sauf celle révoquée dans le même acte qui émet sa remplaçante (la clé d'un PEP distant renouvelée avec revokePrevious), qui cesse aussitôt de compter ; une paire révoquée seule puis remplacée ensuite compte toujours. Au-delà, le portail remplace son bouton Générer par une note et chaque porte refuse (STS-PKI-0223)."
   },
   "pki.applicationTlsClientCertificateMax|label": {
     "en": "e59c9133f8c60a2e",

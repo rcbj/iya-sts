@@ -4496,8 +4496,8 @@
     "text": "Mga signing key pair na puwedeng hawakan ng isang tao bawat profile"
   },
   "pki.personSigningKeyMax|description": {
-    "en": "e0b37c43c0d3a0e5",
-    "text": "Ilang hindi pa nag-e-expire na assertion signing key pair ang maaaring hawakan ng isang tao para sa BAWAT profile — magkahiwalay na binibilang ang RFC 7523 (JWT) at RFC 7522 (SAML 2.0) — inilabas man sa user portal, ng isang administrator o in-upload. Ang binawing key pair ay binibilang hanggang mag-expire ito. Lampas dito, pinapalitan ng portal ang Generate button nito ng isang tala at tumatanggi ang bawat pinto (STS-PKI-0223)."
+    "en": "755b3cf1412e2d5a",
+    "text": "Ilang hindi pa nag-e-expire na assertion signing key pair ang maaaring hawakan ng isang tao para sa BAWAT profile — magkahiwalay na binibilang ang RFC 7523 (JWT) at RFC 7522 (SAML 2.0) — inilabas man sa user portal, ng isang administrator o in-upload. Ang binawing key pair ay binibilang hanggang mag-expire ito, maliban sa binawi sa parehong aksyon na naglalabas ng kapalit nito (ang key ng isang remote PEP na ni-rotate gamit ang revokePrevious), na agad na hindi na binibilang; ang binawi nang mag-isa at pinalitan pagkatapos ay binibilang pa rin. Lampas dito, pinapalitan ng portal ang Generate button nito ng isang tala at tumatanggi ang bawat pinto (STS-PKI-0223)."
   },
   "pki.applicationTlsClientCertificateMax|label": {
     "en": "e59c9133f8c60a2e",

@@ -4496,8 +4496,8 @@
     "text": "Signaturschlüsselpaare, die eine Person je Profil halten darf"
   },
   "pki.personSigningKeyMax|description": {
-    "en": "e0b37c43c0d3a0e5",
-    "text": "Wie viele nicht abgelaufene Signaturschlüsselpaare für Assertions eine Person für JEDES Profil besitzen darf – RFC 7523 (JWT) und RFC 7522 (SAML 2.0) werden getrennt gezählt –, ob im Benutzerportal ausgestellt, von einem Administrator ausgestellt oder hochgeladen. Ein widerrufenes Schlüsselpaar zählt bis zu seinem Ablauf. Darüber hinaus ersetzt das Portal seine Schaltfläche Erzeugen durch einen Hinweis und jede Tür lehnt ab (STS-PKI-0223)."
+    "en": "755b3cf1412e2d5a",
+    "text": "Wie viele nicht abgelaufene Signaturschlüsselpaare für Assertions eine Person für JEDES Profil besitzen darf – RFC 7523 (JWT) und RFC 7522 (SAML 2.0) werden getrennt gezählt –, ob im Benutzerportal ausgestellt, von einem Administrator ausgestellt oder hochgeladen. Ein widerrufenes Schlüsselpaar zählt bis zu seinem Ablauf, außer einem, das im selben Vorgang widerrufen wird, der seinen Ersatz ausstellt (der Schlüssel eines entfernten PEP, mit revokePrevious rotiert) – es zählt sofort nicht mehr; eines, das für sich widerrufen und danach ersetzt wird, zählt weiter. Darüber hinaus ersetzt das Portal seine Schaltfläche Erzeugen durch einen Hinweis und jede Tür lehnt ab (STS-PKI-0223)."
   },
   "pki.applicationTlsClientCertificateMax|label": {
     "en": "e59c9133f8c60a2e",

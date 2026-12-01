@@ -4496,8 +4496,8 @@
     "text": "Signeringsnyckelpar som en person får ha per profil"
   },
   "pki.personSigningKeyMax|description": {
-    "en": "e0b37c43c0d3a0e5",
-    "text": "Hur många ej utgångna nyckelpar för signering av intyg en person får inneha för VARJE profil – RFC 7523 (JWT) och RFC 7522 (SAML 2.0) räknas var för sig – oavsett om de utfärdats i användarportalen, av en administratör eller laddats upp. Ett återkallat nyckelpar räknas tills det går ut. Därutöver ersätter portalen sin knapp Generera med en notering och varje dörr nekar (STS-PKI-0223)."
+    "en": "755b3cf1412e2d5a",
+    "text": "Hur många ej utgångna nyckelpar för signering av intyg en person får inneha för VARJE profil – RFC 7523 (JWT) och RFC 7522 (SAML 2.0) räknas var för sig – oavsett om de utfärdats i användarportalen, av en administratör eller laddats upp. Ett återkallat nyckelpar räknas tills det går ut, utom ett som återkallas i samma handling som utfärdar dess ersättare (en fjärr-PEP:s nyckel roterad med revokePrevious), som slutar räknas genast; ett som återkallas för sig och ersätts efteråt räknas fortfarande. Därutöver ersätter portalen sin knapp Generera med en notering och varje dörr nekar (STS-PKI-0223)."
   },
   "pki.applicationTlsClientCertificateMax|label": {
     "en": "e59c9133f8c60a2e",
