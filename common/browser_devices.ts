@@ -237,18 +237,32 @@ class BrowserDevices {
   }
 
   // -------------------------------------------------------------------------
-  // THE COOKIE. `__Host-` wherever the main port is TLS — the prefix pins it
-  // to this host, Secure and Path=/ — and a name per realm, because realms
-  // share a host and a path-scoped cookie would not reach the sign-in screen
-  // of the realm it belongs to in every case.
+  // THE COOKIE. Written and read under its INSIDE name, `sts_browser`, with
+  // a suffix per realm (realms share a host and a path), exactly as every
+  // other cookie of this service is: `common/cookie_wire.ts` gives it its
+  // `__Host-` prefix on the way out and takes it off on the way in, wherever
+  // the realm's mode prefixes cookies (`mode.prefixesCookies()`, product).
+  //
+  // UNTIL #2402 THIS MODULE PREFIXED THE NAME ITSELF, and in product that
+  // meant a remembered browser was never recognised: the wire left an
+  // already-prefixed line alone on the way out, then renamed the browser's
+  // `__Host-sts_browser` to `sts_browser` on the way in, before this reader
+  // looked for `__Host-sts_browser`. Nothing failed; every sign-in was a new
+  // device. The wire's form of the inside name is that same
+  // `__Host-sts_browser`, so a browser holding a cookie written before the
+  // change is recognised in product with nothing migrated. Where the wire
+  // does NOT translate (development over TLS), `presented()` also reads the
+  // earlier prefixed name, and `clear()` clears it too, so a browser holding
+  // one keeps being recognised and can still be forgotten.
   // -------------------------------------------------------------------------
   private secure(): boolean {
     return !!this.deps.config.value('global.https');
   }
 
   /**
-   * Returns the cookie's name in this realm: `__Host-` prefixed over TLS, and
-   * suffixed by the realm id outside the default realm.
+   * Returns the cookie's inside name in this realm: `sts_browser`, suffixed
+   * by the realm id outside the default realm. The cookie wire prefixes it on
+   * the wire.
    *
    * @returns the cookie name
    */
@@ -256,9 +270,24 @@ class BrowserDevices {
     const { log } = this.deps;
     log.debug("Entering BrowserDevices.cookieName().");
     const realm = this.deps.realmId();
-    const name = (this.secure() ? '__Host-' : '') + 'sts_browser' +
+    const name = 'sts_browser' +
                  (realm && realm !== 'default' ? '_' + realm : '');
     log.debug("Leaving BrowserDevices.cookieName(). " + name);
+    return name;
+  }
+
+  /**
+   * Returns the name this module wrote over TLS before #2402, `__Host-` and
+   * the inside name, read and cleared for a browser that still holds it; ''
+   * where the main port is not TLS, when no such name was ever written.
+   *
+   * @returns the earlier name, or ''
+   */
+  legacyCookieName(): string {
+    const { log } = this.deps;
+    log.debug("Entering BrowserDevices.legacyCookieName().");
+    const name = this.secure() ? '__Host-' + this.cookieName() : '';
+    log.debug("Leaving BrowserDevices.legacyCookieName(). " + name);
     return name;
   }
 
@@ -267,11 +296,13 @@ class BrowserDevices {
       'devices.browserTokenLifetimeDays')) || 180)) * 86400;
   }
 
-  private setCookie(res: Json, value: string, maxAgeS: number): void {
+  private setCookie(res: Json, value: string, maxAgeS: number,
+                    name?: string): void {
     const { log } = this.deps;
     log.debug("Entering BrowserDevices.setCookie().");
-    const line = this.cookieName() + '=' + value + '; Path=/; HttpOnly; ' +
-                 'SameSite=Lax; Max-Age=' + Math.max(0, Math.floor(maxAgeS)) +
+    const line = (name || this.cookieName()) + '=' + value + '; Path=/; ' +
+                 'HttpOnly; SameSite=Lax; Max-Age=' +
+                 Math.max(0, Math.floor(maxAgeS)) +
                  (this.secure() ? '; Secure' : '');
     // APPENDED, never set: the session cookie is written with `res.set()`,
     // which REPLACES the header, so this goes out after it.
@@ -295,6 +326,13 @@ class BrowserDevices {
     const { log } = this.deps;
     log.debug("Entering BrowserDevices.clear().");
     this.setCookie(res, '', 0);
+    // The name written before #2402, where it differs on the wire: in
+    // product the wire writes the inside name as this very name, and a
+    // second line clearing it is harmless.
+    const legacy = this.legacyCookieName();
+    if (legacy) {
+      this.setCookie(res, '', 0, legacy);
+    }
     log.debug("Leaving BrowserDevices.clear().");
   }
 
@@ -309,13 +347,22 @@ class BrowserDevices {
     log.debug("Entering BrowserDevices.presented().");
     const header = String((req && req.headers && req.headers.cookie) || '');
     const name = this.cookieName();
+    const legacy = this.legacyCookieName();
     let found = '';
+    let earlier = '';
     header.split(';').forEach(function (part: string): void {
       const at = part.indexOf('=');
-      if (at > 0 && part.slice(0, at).trim() === name) {
+      const key = at > 0 ? part.slice(0, at).trim() : '';
+      if (key && key === name) {
         found = part.slice(at + 1).trim();
+      } else if (key && legacy && key === legacy) {
+        earlier = part.slice(at + 1).trim();
       }
     });
+    // The inside name first; the earlier prefixed name only where nothing
+    // came under the inside name (development over TLS: in product the wire
+    // has already renamed it).
+    found = found || earlier;
     log.debug("Leaving BrowserDevices.presented(). " +
               (found ? 'Present.' : 'None.'));
     return /^[A-Za-z0-9_.-]{20,4096}$/.test(found) ? found : '';
@@ -833,6 +880,7 @@ export = {
   hasSecondFactor: BrowserDevices.hasSecondFactor,
   enabled: slot.forward('enabled'),
   cookieName: slot.forward('cookieName'),
+  legacyCookieName: slot.forward('legacyCookieName'),
   presented: slot.forward('presented'),
   clear: slot.forward('clear'),
   mint: slot.forward('mint'),

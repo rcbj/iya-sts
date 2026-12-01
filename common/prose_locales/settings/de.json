@@ -3456,16 +3456,16 @@
     "text": "Gültigkeitsdauer des Autorisierungscodes (s)"
   },
   "oauth2.authorizationCodeTtlS|description": {
-    "en": "396e7864ebd44274",
-    "text": "Wie lange ein Autorisierungscode auf seine Einlösung warten darf: höchstens fünf Minuten (der Standard) und kürzer, wenn der Wert gesetzt ist. RFC 6749 Abschnitt 4.1.2 empfiehlt höchstens zehn Minuten; dieser Dienst erlaubt die Hälfte davon. FAPI 2.0 hält ihn auf 60 Sekunden. Ein Code wird außerdem EINMAL vorgelegt: Seine erste Token-Anfrage verbraucht ihn, unabhängig vom Ergebnis dieser Anfrage (oauth2.codeReplayIdempotent lockert das). Daran wird AUSSERDEM der Transaktionsspeicher des RFC-9700-Modus gemessen — eine PKCE-Challenge oder eine Nonce wird doppelt so lange behalten —, damit die beiden nicht auseinanderlaufen können. Ein bereits ausgestellter Code behält den Ablauf, mit dem er erzeugt wurde."
+    "en": "3057b3611351b2f6",
+    "text": "Wie lange ein Autorisierungscode auf seine Einlösung warten darf: höchstens fünf Minuten und kürzer, wenn der Wert gesetzt ist. Der Standard ist 60 Sekunden im Produktmodus (ASVS 5.0.0 10.4.3) und 300 in der Entwicklung; ein hier gesetzter Wert gilt in beiden Modi. RFC 6749 Abschnitt 4.1.2 empfiehlt höchstens zehn Minuten; dieser Dienst erlaubt die Hälfte davon. FAPI 2.0 hält ihn auf 60 Sekunden. Ein Code wird außerdem EINMAL vorgelegt: Seine erste Token-Anfrage verbraucht ihn, unabhängig vom Ergebnis dieser Anfrage (oauth2.codeReplayIdempotent lockert das). Daran wird AUSSERDEM der Transaktionsspeicher des RFC-9700-Modus gemessen — eine PKCE-Challenge oder eine Nonce wird doppelt so lange behalten —, damit die beiden nicht auseinanderlaufen können. Ein bereits ausgestellter Code behält den Ablauf, mit dem er erzeugt wurde."
   },
   "oauth2.redeemedCodeCacheSize|label": {
     "en": "8abe4f2284bb77da",
     "text": "Gemerkte eingelöste Autorisierungscodes (pro Vertrauensbereich)"
   },
   "oauth2.redeemedCodeCacheSize|description": {
-    "en": "c0f52e807a0302de",
-    "text": "Wie viele eingelöste Autorisierungscodes sich ein Vertrauensbereich merkt. Eine Wiederholung eines gemerkten Codes wird in jedem Modus abgelehnt und nennt dabei, wann und von welchem Client er eingelöst wurde (oder welches Feld abweicht), und die Token, die er erworben hat, werden widerrufen (RFC 6749 Abschnitt 10.5); nur bei eingeschaltetem oauth2.codeReplayIdempotent wird eine identische Wiederholung mit den Token beantwortet, die sie bereits erhalten hat. Über der Grenze wird der ÄLTESTE vergessen: Der Code selbst wurde beim Einlösen entfernt, ein Replay eines vergessenen wird also weiterhin als unbekannter Code abgelehnt, aber was er erworben hat, wird nicht mehr widerrufen."
+    "en": "f161f49a13a2d2eb",
+    "text": "Wie viele eingelöste Autorisierungscodes sich ein Vertrauensbereich merkt. Eine Wiederholung eines gemerkten Codes wird in jedem Modus abgelehnt und nennt dabei, wann und von welchem Client er eingelöst wurde (oder welches Feld abweicht), und die Token, die er erworben hat, werden widerrufen (RFC 6749 Abschnitt 10.5); nur bei eingeschaltetem oauth2.codeReplayIdempotent wird eine identische Wiederholung mit den Token beantwortet, die sie bereits erhalten hat. Über der Grenze wird der ÄLTESTE vergessen: Der Code selbst wurde beim Einlösen entfernt, ein Replay eines vergessenen wird also weiterhin als unbekannter Code abgelehnt, aber was er erworben hat, wird nicht mehr widerrufen. Eine Einlösung wird bis zum Doppelten von oauth2.authorizationCodeTtlS gemerkt (der Rest der Lebensdauer des Codes und eine weitere Lebensdauer), daher wird keine vorzeitig vergessen, solange ein Vertrauensbereich in dieser Zeit weniger Codes einlöst als diese Anzahl: Der Standard 10000 deckt etwa 83 pro Sekunde bei den 60-Sekunden-Codes des Produktmodus und etwa 16 pro Sekunde bei 300 ab. Erhöhen Sie ihn mindestens auf die Spitzenzahl der Einlösungen pro Sekunde mal die doppelte Codelebensdauer."
   },
   "oauth2.codeReplayIdempotent|label": {
     "en": "e431044fedd1e173",

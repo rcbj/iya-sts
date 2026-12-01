@@ -4909,20 +4909,53 @@ function checkJwtClaims(claims, options) {
 }
 
 /**
+ * Says what is wrong with a caller's list of acceptable JWS algorithms, or
+ * nothing when it is a non-empty array of names.
+ *
+ * @param algorithms - the caller's `algorithms` option
+ * @returns a sentence, or '' when the list is usable
+ */
+function algorithmListProblem(algorithms) {
+  log.debug('Entering algorithmListProblem().');
+  if (!Array.isArray(algorithms) || !algorithms.length ||
+      algorithms.some(function (one) {
+        return typeof one !== 'string' || !one;
+      })) {
+    log.debug('Leaving algorithmListProblem(). Not a list.');
+    return 'verifyJws: the caller must name the acceptable algorithms. A ' +
+      'verifier that takes them from the token is the algorithm-confusion ' +
+      'defect (RFC 8725 section 3.1).';
+  }
+  log.debug('Leaving algorithmListProblem().');
+  return '';
+}
+
+/**
  * Verifies a compact JWS and checks its claims: the one entry point for
  * "verify a JWT", for every algorithm this service speaks.
  *
  * @param token - the compact JWS
  * @param key - the verification key
- * @param opts - `algorithms` (the token's own when omitted), and
- *   `issuer`, `audience` and the clock checks
+ * @param opts - `algorithms` (REQUIRED: a non-empty list the caller
+ *   accepts), and `issuer`, `audience` and the clock checks
  * @returns the claims
- * @throws Error when the signature or a claim check fails
+ * @throws Error when no algorithm list is given, or when the signature or a
+ *   claim check fails
  */
 function verifyJws(token, key, opts) {
   log.debug("Entering verifyJws().");
   const options = opts || {};
-  log.debug('Entering verifyJws().');
+  // THE CALLER NAMES THE ALGORITHMS, ON EVERY PATH (RFC 8725 section 3.1).
+  // Until 2026-12-01 the shared-verifier branch below fell back to the
+  // token's own `alg` and the library branch to RS256, so the rule the
+  // shared verifier states (`prepareVerification()`) held on one path in
+  // three. Refused here, before the header is read, with the shared
+  // verifier's own sentence.
+  const listProblem = algorithmListProblem(options.algorithms);
+  if (listProblem) {
+    log.debug('Leaving verifyJws(). ' + listProblem);
+    throw errorCodes.mark(new Error(listProblem), 'STS-KEYS-0258');
+  }
   // THE TWO ALGORITHMS `jsonwebtoken` CANNOT VERIFY GO THE OTHER WAY, and they
   // are held to the same claim rules — see checkJwtClaims(). This keeps ONE
   // entry point for "verify a JWS and check its claims": every caller in this
@@ -4937,8 +4970,8 @@ function verifyJws(token, key, opts) {
     peeked = null;
   }
   if (peeked && JWS_ALGS[peeked.alg] && JWS_ALGS[peeked.alg].ownSigner) {
-    const allowed = options.algorithms || [peeked.alg];
-    const verified = verifyCompactJws(token, key, { algorithms: allowed });
+    const verified = verifyCompactJws(token, key,
+                                      { algorithms: options.algorithms });
     log.debug('Leaving verifyJws(). ' + peeked.alg + ' via the shared ' +
               'verifier.');
     return checkJwtClaims(verified.claims, options);
@@ -4970,18 +5003,15 @@ function verifyJws(token, key, opts) {
   // caller's own list (jsonwebtoken checks that below), before the
   // signature, as there.
   if (peeked && typeof peeked.alg === 'string' &&
-      (!Array.isArray(options.algorithms) ||
-       options.algorithms.indexOf(peeked.alg) >= 0)) {
+      options.algorithms.indexOf(peeked.alg) >= 0) {
     refuseUnacceptableJws(peeked.alg);
   }
+  // Naming the algorithms is not decoration: jsonwebtoken would otherwise
+  // accept whatever the token's own header asks for, which is how `alg: none`
+  // and an HS256 token verified against an RSA PUBLIC key — a value the
+  // attacker also has — became the two best-known JWT vulnerabilities. The
+  // list is the caller's, checked above; there is no default.
   const verifyOptions = Object.assign({}, options);
-  if (verifyOptions.algorithms === undefined) {
-    // Naming the algorithms is not decoration: jsonwebtoken will otherwise
-    // accept whatever the token's own header asks for, which is how `alg: none`
-    // and an HS256 token verified against an RSA PUBLIC key — a value the
-    // attacker also has — became the two best-known JWT vulnerabilities.
-    verifyOptions.algorithms = ['RS256'];
-  }
   if (verifyOptions.clockTolerance === undefined) {
     verifyOptions.clockTolerance = tokenClockSkew();
   }
@@ -5016,7 +5046,12 @@ function verifyJws(token, key, opts) {
 function verifyJwsAsync(token, key, opts) {
   log.debug("Entering verifyJwsAsync().");
   const options = opts || {};
-  log.debug('Entering verifyJwsAsync().');
+  const listProblem = algorithmListProblem(options.algorithms);
+  if (listProblem) {
+    log.debug('Leaving verifyJwsAsync(). ' + listProblem);
+    return Promise.reject(errorCodes.mark(new Error(listProblem),
+                                          'STS-KEYS-0258'));
+  }
   let peeked = null;
   try {
     peeked = JSON.parse(Buffer.from(String(token || '').split('.')[0],
@@ -5026,9 +5061,9 @@ function verifyJwsAsync(token, key, opts) {
     peeked = null;
   }
   if (peeked && JWS_ALGS[peeked.alg] && JWS_ALGS[peeked.alg].family === 'pq') {
-    const allowed = options.algorithms || [peeked.alg];
     log.debug('Leaving verifyJwsAsync(). On libuv.');
-    return verifyCompactJwsAsync(token, key, { algorithms: allowed })
+    return verifyCompactJwsAsync(token, key,
+                                 { algorithms: options.algorithms })
       .then(function (verified) {
         return checkJwtClaims(verified.claims, options);
       });
