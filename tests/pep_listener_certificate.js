@@ -529,8 +529,12 @@ async function theNudgeTrustsThisCa(t) {
         const key = inRealm(function () {
           return helpers.ownPublicKeyFor(header.alg);
         });
+        // The key decides which algorithms count, never the token's own
+        // `alg` (#2402's follow-up).
+        const algorithms = stsCrypto.jwsAlgorithmsForKey(
+          nodeCrypto.createPublicKey(key.publicKeyPem));
         const claims = stsCrypto.verifyJws(body.jws, key.publicKeyPem,
-                                           { algorithms: [header.alg],
+                                           { algorithms: algorithms,
                                              audience: 'pep-f1e' });
         log.debug("Leaving verifyNudge().");
         return { header: header, claims: claims };

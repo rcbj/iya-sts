@@ -36,8 +36,10 @@
 // the service is meant to enforce is one environment variable away from not
 // existing.
 //
-// FOUR SETTINGS ARE SKIPPED — the `derived` ones. See env/defaults.js's own
-// header, and common/config.js's.
+// EVERY `derived` SETTING IS SKIPPED — a default computed from another (a
+// `strongerInProduct()` value among them), which a fixed line here would
+// freeze. No count is written: this sentence said "four" long after there
+// were more. See env/defaults.js's own header, and common/config.js's.
 // ---------------------------------------------------------------------------
 'use strict';
 

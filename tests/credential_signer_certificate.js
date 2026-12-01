@@ -227,8 +227,9 @@ function childMain() {
            '(HAIP 1.0 section 6.1.1)', last && last.subject);
       let verified = null;
       try {
+        // The leaf's key decides which algorithms count, never the token.
         verified = m.stsCrypto.verifyJws(jwt, leaf.publicKey,
-                                         { algorithms: [header.alg] });
+          { algorithms: m.stsCrypto.jwsAlgorithmsForKey(leaf.publicKey) });
       } catch (e) {
         verified = { error: e.message };
       }
