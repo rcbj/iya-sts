@@ -3104,7 +3104,13 @@ async function thePdpSeesWhatItNeverSaw() {
 }
 
 // ===========================================================================
-// 8. THE NUDGE CARRIES NOTHING, AND IS ANSWERED BEFORE THE PULL.
+// 8. THE NUDGE CARRIES NOTHING, AND AN UNSIGNED ONE IS REFUSED.
+//
+// SINCE #2397 (rcbj, 2026-12-01) THE PEP ACTS ONLY ON A NUDGE ITS PDP
+// SIGNED: a hand-made one, as this section sends, is answered 401 at once
+// and pulls nothing. Section 6 is what proves the PDP's signed nudge is
+// answered 204 and acted on. Both contracts below still hold, and the
+// hostile body is still the only version of the second worth asserting.
 //
 // Section 6 proved the PDP's nudge is delivered. This one is about what a PEP
 // may believe of ANY caller that can reach its notify endpoint, and it is
@@ -3150,6 +3156,9 @@ async function theNudgeCarriesNothing() {
 
   const started = Date.now();
   const nudged = await pepHttpsGet("/notify", pep.anchorPem, {
+      // A jws that is not the PDP's: refused whatever it says (#2397).
+      jws: "eyJhbGciOiJub25lIiwidHlwIjoicGVwLW51ZGdlK2p3dCJ9.e30.",
+      full: true,
       changed: true,
       syncToken: "a-token-this-pep-should-not-adopt",
       policies: [{ name: "hostile", policyId: "urn:test:hostile", isRoot: true,
@@ -3166,11 +3175,14 @@ async function theNudgeCarriesNothing() {
   // would fail — which is the whole reason to send it rather than `{}`.
   const answeredIn = Date.now() - started;
 
-  check("a nudge is answered 204 and well inside the PDP's timeout",
+  check("an unsigned nudge is refused 401, well inside the PDP's timeout",
         function () {
-    assert.strictEqual(nudged.status, 204,
-      "POST /notify answered " + nudged.status + " " +
-      String(nudged.text).slice(0, 200));
+    assert.strictEqual(nudged.status, 401,
+      "SINCE #2397 THE PEP ACTS ONLY ON A NUDGE ITS PDP SIGNED, and this one " +
+      "carries an alg-none jws. POST /notify answered " + nudged.status +
+      " " + String(nudged.text).slice(0, 200));
+    assert.ok(/invalid_nudge/.test(String(nudged.text)),
+      "and the refusal says what it is: " + String(nudged.text).slice(0, 200));
     assert.ok(answeredIn < 2000,
       "IT MUST ANSWER BEFORE IT PULLS. xacml.pepNotifyTimeoutMs is 2000ms by " +
       "default, and a PEP that held the request open for the length of a " +
@@ -3209,7 +3221,7 @@ async function theNudgeCarriesNothing() {
       "answered " + stillRefused.status + " — " + stillRefused.body.why);
   });
 
-  log.info("[body] OK — 204 in " + answeredIn + "ms, and the body changed " +
+  log.info("[body] OK — 401 in " + answeredIn + "ms, and the body changed " +
            "nothing.");
   log.debug("Leaving theNudgeCarriesNothing().");
 }

@@ -28,12 +28,28 @@
 //        deriving a token) → the cell that holds that token;
 //     3. a `user` naming a reference or an opaque subject identifier this
 //        cell does not hold → the cell that does (the other cells are asked);
-//     4. a `user` naming a PERSON — a subject identifier, an ID Token's
-//        `preferred_username` or `sub`, a SAML assertion's NameID, read here
-//        WITHOUT verifying anything — → that person's HOME cell, because the
+//     4. a `user` naming a PERSON → that person's HOME cell, because the
 //        grant, its consent and the tokens about them are the person's and
-//        belong where they are homed (D1, D4). The owning cell verifies the
-//        assertion; this one only decides where it is verified.
+//        belong where they are homed (D1, D4). The person is the first
+//        subject identifier, read AS WRITTEN, or else the FIRST assertion,
+//        read only if it VERIFIES (2026-12-01). **ROUTING IS NOT AN
+//        AUTHORIZATION**: a sub_id is a hint by definition (RFC 9635
+//        section 2.4), so a client can still send its request to any
+//        person's home cell by naming them there, and that cell
+//        authenticates and decides everything as it would anywhere. What
+//        the hint no longer does is take a name from an assertion nobody
+//        signed: an assertion is read through `gnap_subject.ts`'s
+//        `verifiedAssertion()`, the one reader the grant's own resolution
+//        uses — every cell of a realm holds the realm's signing keys
+//        (`sts_keys`, global tier), so this cell can verify it — and one
+//        that does not verify, or whose signed root is not the
+//        <Assertion>, names nobody. Only the first assertion is tried: each
+//        SAML verification tries every XML signing certificate of the realm
+//        on the event loop before anybody is authenticated. The signature
+//        read is kept on the request (`req.stsGnapAssertionReads`) for the
+//        grant's resolution, so no assertion is verified twice in one
+//        request. The presenter-is-audience check is NOT asked for routing;
+//        the serving cell asks it when it resolves the `user`.
 //     Otherwise the grant is served where it arrives, and the resource owner
 //     it is for is found later, at the interaction (below). When two rules
 //     name different cells the FIRST wins: an instance's key exists in one
@@ -92,6 +108,11 @@ import cellPlacement = require('../common/cell_placement');
 import errorCodes = require('../common/error_codes');
 import store = require('./gnap_store');
 import proof = require('./gnap_proof');
+// The ONE verify-then-read of an inbound assertion (2026-12-01). It requires
+// nothing that reaches this module and registers no route, and `gnap.ts`
+// has loaded it (through `gnap_grants.ts`) before this module, so the
+// require closes no cycle and moves nothing.
+import gnapSubject = require('./gnap_subject');
 
 const log = helpers.log;
 
@@ -281,8 +302,13 @@ class GnapCells {
         return this.relayTo(req, res, holder, 'gnap:user-reference');
       }
     }
-    // 4. A person, at home.
-    const hint = GnapCells.subjectHint(user);
+    // 4. A person, at home. The request's own memo of verified signatures,
+    // which `createGrant()` hands to the resolution on whichever cell
+    // serves it here (a relayed request is a new request there).
+    if (!(req.stsGnapAssertionReads instanceof Map)) {
+      req.stsGnapAssertionReads = new Map();
+    }
+    const hint = GnapCells.subjectHint(user, req.stsGnapAssertionReads);
     const relayed = hint
       ? await cellPlacement.relayToHome(req, res, realms.currentId(),
                                         hint.kind, hint.value, 'gnap:user')
@@ -584,10 +610,15 @@ class GnapCells {
   }
 
   // The person a `user` member names, as `gnap_subject.ts`'s resolveUser()
-  // would find them — the first subject identifier, then the first
-  // assertion — without verifying anything. Null when it names nobody this
-  // service could route.
-  static subjectHint(user: any): { kind: string; value: string } | null {
+  // would find them — the first subject identifier, else the FIRST
+  // assertion if it verifies. Null when it names nobody this service could
+  // route. A subject identifier is a hint by definition (RFC 9635 section
+  // 2.4) and is read as written; an assertion is read only once verified,
+  // and only the first is tried (the cost, in the header). `memo` is the
+  // request's (`verifiedAssertion()`'s `ctx.memo`).
+  static subjectHint(user: any,
+                     memo?: Map<string, any>): { kind: string;
+                                                 value: string } | null {
     log.debug("Entering GnapCells.subjectHint().");
     if (!user || typeof user !== 'object') {
       log.debug("Leaving GnapCells.subjectHint(). No member.");
@@ -631,52 +662,46 @@ class GnapCells {
       }
     }
     const assertions = Array.isArray(user.assertions) ? user.assertions : [];
-    for (let i = 0; i < assertions.length; i++) {
-      const found = GnapCells.hintOfAssertion(assertions[i]);
-      if (found) {
-        log.debug("Leaving GnapCells.subjectHint(). An assertion.");
-        return found;
-      }
+    const found = assertions.length
+      ? GnapCells.hintOfAssertion(assertions[0], memo) : null;
+    if (found) {
+      log.debug("Leaving GnapCells.subjectHint(). An assertion.");
+      return found;
     }
     log.debug("Leaving GnapCells.subjectHint(). Nobody.");
     return null;
   }
 
   // An ID Token's `preferred_username` or `sub`, or a SAML assertion's
-  // NameID — the two formats `gnap_subject.ts` accepts, read the way it reads
-  // them once they verify.
-  static hintOfAssertion(assertion: any): { kind: string;
-                                             value: string } | null {
+  // NameID — read through `gnap_subject.ts`'s `verifiedAssertion()`, the one
+  // reader the grant's own resolution uses, so the hint is what the
+  // signature covers or nothing at all. It used to read both WITHOUT
+  // verifying — the ID Token's payload as JSON, the NameID by a regular
+  // expression over the raw document — so an assertion nobody signed could
+  // pick the cell. Audience is not asked here; the owning cell asks it.
+  static hintOfAssertion(assertion: any,
+                         memo?: Map<string, any>): { kind: string;
+                                                     value: string } | null {
     log.debug("Entering GnapCells.hintOfAssertion().");
-    const value = String((assertion && assertion.value) || '');
+    let read: any;
     try {
-      if (assertion && assertion.format === 'id_token') {
-        const parts = value.split('.');
-        const claims = parts.length === 3
-          ? JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'))
-          : null;
-        log.debug("Leaving GnapCells.hintOfAssertion(). An ID Token.");
-        if (!claims) {
-          return null;
-        }
-        return claims.preferred_username
-          ? { kind: 'name', value: String(claims.preferred_username) }
-          : GnapCells.hintOfSubject(String(claims.sub || ''));
-      }
-      if (assertion && assertion.format === 'saml2') {
-        const xml = Buffer.from(value, 'base64url').toString('utf8');
-        const m = xml.match(/<(?:[A-Za-z0-9]+:)?NameID\b[^>]*>([^<]+)<\/(?:[A-Za-z0-9]+:)?NameID>/);
-        log.debug("Leaving GnapCells.hintOfAssertion(). A SAML assertion.");
-        return m ? { kind: 'name', value: m[1].trim() } : null;
-      }
+      read = gnapSubject.verifiedAssertion(assertion, { memo: memo });
     } catch (e) {
       log.debug("Caught in GnapCells.hintOfAssertion(): " +
                 ((e && e.message) || e));
       log.debug("Leaving GnapCells.hintOfAssertion(). Unreadable.");
       return null;
     }
-    log.debug("Leaving GnapCells.hintOfAssertion(). Another format.");
-    return null;
+    if (!read || !read.ok) {
+      log.debug("Leaving GnapCells.hintOfAssertion(). Does not verify.");
+      return null;
+    }
+    if (read.name) {
+      log.debug("Leaving GnapCells.hintOfAssertion(). A name.");
+      return { kind: 'name', value: String(read.name) };
+    }
+    log.debug("Leaving GnapCells.hintOfAssertion(). A subject.");
+    return read.sub ? GnapCells.hintOfSubject(String(read.sub)) : null;
   }
 
   // -------------------------------------------------------------------------

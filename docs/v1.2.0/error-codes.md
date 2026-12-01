@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6273** of them, in **59** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6278** of them, in **59** subsystems.
 
 ## Where a code appears
 
@@ -92,8 +92,8 @@ is an ordinary outcome.
 * [OpenSSH user certificates (`STS-SSHCA`)](#sts-sshca) — 13
 * [OpenPGP keys and mail encryption (`STS-OPENPGP`)](#sts-openpgp) — 41
 * [Service accounts (`STS-SVCACCT`)](#sts-svcacct) — 44
-* [XACML and access policy (`STS-XACML`)](#sts-xacml) — 273
-* [Remote XACML PEP (container) (`STS-XPEP`)](#sts-xpep) — 143
+* [XACML and access policy (`STS-XACML`)](#sts-xacml) — 274
+* [Remote XACML PEP (container) (`STS-XPEP`)](#sts-xpep) — 147
 * [AuthZEN Authorization API (`STS-AUTHZEN`)](#sts-authzen) — 137
 * [Fine-grained authorization (`STS-FGA`)](#sts-fga) — 34
 * [User-Managed Access 2.0 (`STS-UMA`)](#sts-uma) — 73
@@ -5697,6 +5697,7 @@ Raised from: xacml/, common/access_gate.ts, common/issuance_gate.js, common/role
 | `STS-XACML-0350` | The embedded directory refused a revision stamp on a policy entry or on the ou=policies container (#2352). Logged; the next reconcile assigns the change a revision again, higher than the one refused, so no revision is ever reused. | none (a log line) |
 | `STS-XACML-0351` | A policy pull or GET /xacml/policies failed after the repository's revisions were settled (#2352), so it was answered 500 server_error rather than left unanswered. The cause is in the same line; nothing was written. | none (HTTP 500) |
 | `STS-XACML-0352` | A policy pull or GET /xacml/policies was answered 503 temporarily_unavailable with Retry-After because the repository's revision could not be settled (#2352): another process held the change being numbered for longer than its claim and a margin without its stamp arriving here, or the revision counter could not be asked (STS-XACML-0349 beside it). A revision is never answered with content it does not describe; the PEP polls again. | none (HTTP 503) |
+| `STS-XACML-0353` | A change nudge to a remote PEP was not sent because the realm could not sign it (#2397): the nudge is a JWS signed with the realm's signing key in the first JOSE algorithm of the realm's signature policy that the PEP verifies (RS, PS or ES), and the signer refused. Recorded on the audit log and on the PEP's row; the PEP converges on its next poll. | none — an audit row; nothing is dialled |
 
 ## STS-XPEP
 
@@ -5825,7 +5826,7 @@ Raised from: xacml-pep/.
 | `STS-XPEP-0117` | A remote PEP proxy route names a policy (authorization.policy) this PEP does not hold — never pulled, disabled, withheld or failed to load — so its request was refused whatever the bias; nothing reached the application (#1760). | HTTP 403 |
 | `STS-XPEP-0118` | The remote PEP's reverse proxy has received no configuration since it started — its first pull has not succeeded yet — so every path, its own /.iya-pep/* included, is answered "try again later" rather than "not found". Logged when first met, then as a count at most once a minute, and once more when the first configuration arrives; a configuration received empty or switched off is STS-XPEP-0065 (#1760). | HTTP 403, access_denied (a PEP failure, #2208; it was 503), with Retry-After (the poll interval in seconds, at least 1) |
 | `STS-XPEP-0119` | A remote PEP could not apply one part of a listener's tuning. A TLS knob the library refused keeps the acceptor already served, or serves the certificate without that knob when none is served yet. sessionTimeoutS is not applied (the PEP's TLS library has no safe session-lifetime call), so a session lives OpenSSL's 7200 seconds; any other value is logged once per value, as a warning, and the other settings are applied. A thread-pool worker that does not start leaves the workers already running (#1760). | none — an error in the PEP's log (a warning for sessionTimeoutS) |
-| `STS-XPEP-0120` | A remote PEP was nudged with `full` within a poll interval of its last full pull, so it pulled as usual: a full pull is honoured at most once a poll interval, because POST /notify is not authenticated (2026-11-16). | none — an info line in the PEP's log |
+| `STS-XPEP-0120` | A remote PEP was nudged with `full` within a poll interval of its last full pull, so it pulled as usual: a full pull is honoured at most once a poll interval, because each one has the PDP send every document (2026-11-16; the nudge itself is signed since #2397). | none — an info line in the PEP's log |
 | `STS-XPEP-0121` | A job on a remote PEP listener's thread pool panicked. Its connection is lost; the worker catches the panic and takes the next job (2026-11-16). | none — an error in the PEP's log |
 | `STS-XPEP-0122` | The remote PEP's queue of decision records waiting for the service was full, so the oldest record was dropped to make room (#1827). Enforcement goes on; the dropped decision is still on the PEP's own log. Logged at the first drop and then sparingly, with the count. | none; the PEP keeps enforcing |
 | `STS-XPEP-0123` | The remote PEP sent a batch of decision records to the management API without an access token, because none could be had (#1827; STS-XPEP-0129 says why the grant failed). The records stay queued. | none; the records are kept and sent later |
@@ -5849,6 +5850,10 @@ Raised from: xacml-pep/.
 | `STS-XPEP-0141` | A policy pull was answered with a set older than the one this remote PEP holds (#2360): its revision is lower than the revision held, or it sends a policy at a lower revision than the copy held; or a 304 named a Policy-Revision lower than the one held. Expected for a moment while two nodes of the service disagree, and not a failure of the pull: the set held is kept and enforced, and GET / counts a refused set as holding.olderSetsRefused. An equal revision under a new sync token is installed. Logged once when a run of answers naming one lower revision and token begins, not on every poll. The service's repository can also go back for good — a postgres or MariaDB restore from a backup, or a restart of a memory store — and then every poll answers the same: after three consecutive agreeing answers the PEP adopts the lower revision (STS-XPEP-0143). A Sync from the console (a full pull) counts as one agreeing answer; the lower set is adopted when the following polls agree, three in all. | none — logged at warn, once a run; the set held is kept |
 | `STS-XPEP-0142` | The policy pull was answered 503 temporarily_unavailable twice (#2360): the service is still assigning a revision to a change to its policy repository (STS-XACML-0352). The remote PEP asked once more after the shorter of Retry-After and its poll interval (at most ten seconds), keeps the set it holds, does not count the pull as failed, and asks again at the next poll. | none — logged at info; the set held is kept |
 | `STS-XPEP-0143` | The remote PEP installed a policy set, or a 304's Policy-Revision, LOWER than the revision it held (#2360): the service's policy repository went back — a postgres or MariaDB restore from a backup rolls the counter back with ou=policies, and a memory store numbers from near 1 again after a restart. Adopted after three consecutive answers agreed on the revision and token (a node a moment behind answers at most once); a full pull (a Sync from the console) counts as one of them, never as all three. The answer's revision is the new floor and its policies' revisions replace those held. Logged once each time. | none — logged at warn; the lower set is enforced |
+| `STS-XPEP-0144` | A remote PEP refused a nudge with 401 because it carried no signed `jws` (#2397): the body was not JSON or had no `jws` member — a service older than #2397, or a caller that is not the PDP. Nothing was pulled; the PEP converges by polling. Logged at warn once per process, at debug afterwards. | HTTP 401 `invalid_nudge`; the code is logged, never sent |
+| `STS-XPEP-0145` | A remote PEP refused a nudge with 401 because its signature did not verify (#2397): not a compact JWS, not typed pep-nudge+jwt, an algorithm the PEP does not verify (RS, PS and ES only; a post-quantum-only realm's nudge lands here), no key in the realm's JWKS fetched from PEP_PDP_URL/oauth2/jwks after one refetch, or a signature that is wrong. Nothing was pulled. Logged at warn once per reason, at debug afterwards. | HTTP 401 `invalid_nudge`; the code is logged, never sent |
+| `STS-XPEP-0146` | A remote PEP refused a signed nudge with 401 because its claims did not hold (#2397): `event` not policy-repository-changed, `aud` not this PEP's name (PEP_NAME or its registered name), `iss` not its PDP's realm path (compared with PEP_PDP_URL's), `exp` passed or `iat` in the future beyond 30 seconds of skew, a lifetime over 120 seconds, or no usable `jti`. Nothing was pulled. Logged at warn once per reason, at debug afterwards. | HTTP 401 `invalid_nudge`; the code is logged, never sent |
+| `STS-XPEP-0147` | A remote PEP refused a signed nudge with 401 because its `jti` had been accepted before — a replay, or a second copy arriving with the first — or because the bounded set of seen identifiers (4096, each kept until its exp) was full (#2397). Nothing was pulled. Logged at warn once per reason, at debug afterwards. | HTTP 401 `invalid_nudge`; the code is logged, never sent |
 
 ## STS-AUTHZEN
 
