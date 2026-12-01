@@ -535,6 +535,14 @@
     "en": "9f554107fb7b0ba2",
     "text": "Trägt die Signaturschlüsselpaare, die eine Rotation ersetzt hat und deren Eintrag damals fehlschlug, in die CRL ihrer Zertifizierungsstelle ein, sodass eine vertrauende Partei, die die CRL liest oder den OCSP-Responder fragt, erfährt, dass sie widerrufen sind, ohne dass die Person erneut handeln muss."
   },
+  "sched.jobs.pki.tls-owed-revocations.title": {
+    "en": "f3cdad94d1310f3d",
+    "text": "Ausstehende Widerrufe von TLS-Zertifikaten"
+  },
+  "sched.jobs.pki.tls-owed-revocations.describe": {
+    "en": "28d0d593bb87e70f",
+    "text": "Widerruft die TLS-Client- und Nachrichtensignaturzertifikate, die eine Rotation ersetzt hat oder die eine Ausstellung erzeugt und nicht behalten konnte, deren Widerruf damals nicht erfolgte, und bereinigt eine Ausstellung, deren Prozess angehalten wurde, sodass keines gültig bleibt, ohne dass der Inhaber erneut handelt."
+  },
   "sched.jobs.post-login.activity-mail.title": {
     "en": "ae44cc986739ab6b",
     "text": "Mail zur Post-Login-Aktivität"
