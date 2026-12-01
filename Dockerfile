@@ -95,9 +95,12 @@ FROM ${DEBUGGER_IMAGE} AS debugger
 FROM node:24.22.1-bookworm-slim AS typescript
 WORKDIR /usr/src/sts
 # A C COMPILER, IN THIS STAGE ONLY (#40, 2026-09-21): `build-native.sh`
-# compiles the one native module, spiffe/native/peercred.c (SO_PEERCRED and a
-# pidfd, for SPIFFE workload attestation), against this image's own Node
-# headers. The final image copies the .node file out and carries no compiler.
+# compiles the native modules — spiffe/native/peercred.c (SO_PEERCRED and a
+# pidfd, for SPIFFE workload attestation) and, since #2413, the Biscuit
+# engine in common/crypto_impl/biscuit/ (against the OpenSSL headers this
+# node ships, so it signs with node's own libcrypto) — against this image's
+# own Node headers. The final image copies the .node files out and carries
+# no compiler.
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get -y install --no-install-recommends \
       gcc libc6-dev \
