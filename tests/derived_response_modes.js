@@ -518,6 +518,24 @@ function childMain() {
       note(!refusedHere(r) && r.status !== 0,
            'F7e. and the console\'s fragment sign-in passes the check',
            r.status + ' ' + (r.location || r.text).slice(0, 200));
+      // F7f. WITH SEEDING OFF: a deployment that turned
+      // `applications.seedInternal` off after an older seed still holds the
+      // entries, and the start still fills an empty list.
+      emptyList('sts-report');
+      config.setOverride('applications.seedInternal', 'false');
+      try {
+        require(ROOT + '/common/service_state').reseedAfterRestore();
+        note(same(modesOf('sts-report'),
+                  applications.STATIC_SURFACE_RESPONSE_MODES),
+             'F7f. with applications.seedInternal off, the start still ' +
+             'fills an empty list', JSON.stringify(modesOf('sts-report')));
+      } finally {
+        config.clearOverride('applications.seedInternal');
+      }
+      const reportEntry = applications.get('sts-report');
+      note(String([].concat(((reportEntry || {}).fields || {})
+        .appRegisteredBy || [])[0] || '') === 'startup',
+           'F7g. and the entry is the start\'s (appRegisteredBy startup)');
       emptyList('sts-user-portal');
       applications.fillStaticSurfaceResponseModes();
       const views = require(ROOT + '/admin-core/admin_views');

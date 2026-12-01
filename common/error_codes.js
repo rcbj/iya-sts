@@ -12763,8 +12763,11 @@ const CODES = [
     summary: 'The authorization endpoint refused a request whose ' +
       'response_mode (the one asked for, or the response type\'s default ' +
       'when none was) is not in the client\'s oauthResponseMode list ' +
-      '(#2247, ASVS 5.0.0 10.4.12). A client with no list is held to the ' +
-      'server\'s response_modes_supported alone, as before.',
+      '(#2247, ASVS 5.0.0 10.4.12). In product mode a client with no ' +
+      'list is held to the modes its declared response types derive ' +
+      '(code\'s where it declares none), unless ' +
+      'oauth2.emptyResponseModesMeanAny is on (#2374); in development, and ' +
+      'with that setting, to the server\'s response_modes_supported alone.',
     spec: 'RFC 6749 section 4.1.2.1: the redirect carries ' +
       'unauthorized_client' },
   { code: 'STS-OAUTH-1017',

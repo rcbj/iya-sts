@@ -19279,7 +19279,10 @@ function fillRetiredClientFlags() {
 // anything in it is an administrator's choice and is never touched.
 //
 // WHEN, AND WHY THAT IS SOON ENOUGH: this runs inside
-// seedInternalApplications(), which `ldap_server.js` calls at load, every
+// seedInternalApplications() — AHEAD of its `applications.seedInternal`
+// return, because a deployment that turned seeding off after an older seed
+// still holds these three entries with an empty list, and would otherwise
+// be refused 1016 at every console, portal and reports sign-in — which `ldap_server.js` calls at load, every
 // realm's builder calls when a realm is made, and
 // `service_state.ts`'s reseedAfterRestore() calls in every realm once the
 // store has restored the directory — a step of the start chain, after
@@ -19311,6 +19314,12 @@ function fillStaticSurfaceResponseModes() {
     }
     const modes = STATIC_SURFACE_RESPONSE_MODES.slice(0);
     delete record.fields.oauthResponseMode;
+    // The start wrote this, as it wrote the entry: an entry seeded before
+    // `appRegisteredBy` existed is marked as the seed's; one somebody else
+    // registered keeps its mark.
+    if (!valuesOf(record.fields.appRegisteredBy).length) {
+      setField(record, 'appRegisteredBy', 'startup');
+    }
     if (!setField(record, 'oauthResponseMode', modes) ||
         !save(record, { quiet: true })) {
       log.warn(errorCodes.tag('STS-REG-0020') +
@@ -19453,6 +19462,12 @@ function seedInternalApplications(options) {
   log.debug("Entering seedInternalApplications(). scope=" +
             String((options || {}).scope || 'default'));
   if (!config.value('applications.seedInternal')) {
+    // #2374: the static surfaces' empty response-mode lists are filled even
+    // with seeding off — an entry an older seed wrote is still here, and in
+    // product an empty list would refuse its sign-in (STS-OAUTH-1016).
+    if (store()) {
+      fillStaticSurfaceResponseModes();
+    }
     log.info('applications: the console and the management API were not ' +
              'seeded as applications; applications.seedInternal is off.');
     log.debug("Leaving seedInternalApplications(). The setting is off.");

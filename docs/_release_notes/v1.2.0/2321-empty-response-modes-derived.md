@@ -36,8 +36,16 @@ response types, or write an explicit `oauthResponseMode` list:
   `oauthResponseMode`), then save.
 * **Through `/admin-api`**: `POST /admin-api/applications/add` with
   `{"application": "<identifier>", "attribute": "oauthResponseType",
-  "value": "id_token token"}`, once per response type (or with
+  "value": "code id_token"}`, once per response type (or with
   `"attribute": "oauthResponseMode"` and a mode such as `"fragment"`).
+
+A response type that returns an access token from the authorization endpoint
+(`token`, `id_token token`, `code token`, `code id_token token`) needs more in
+product mode, which is RFC 9700 mode: the realm's
+`oauth2.allowImplicitTokenResponses` must be on and the client must also list
+the type in `oauthAllowedTokenResponseTypes` (the same `add` operation with
+that attribute). That `add` is refused (`STS-REG-0364`) while the setting is
+off, or in OAuth 2.1 mode or under a FAPI profile.
 
 A list written by hand is kept as written. While a deployment updates its
 clients, `oauth2.emptyResponseModesMeanAny` lets an empty list mean any mode
