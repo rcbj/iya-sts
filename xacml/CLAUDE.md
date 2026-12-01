@@ -1767,6 +1767,12 @@ attribute, which an author writes and nothing makes rise.
   change pending serves the revision recorded, since a password write is
   not a policy change; a pending change, or a realm whose mark this
   process never read, is unsettled (503). O1–O3 hold the three cases.
+  After a failure the record is served without asking again for five
+  seconds (OUTAGE_RETRY_MS), so an outage costs one read per realm per
+  interval, not one per poll (OB); and the read is given one second
+  (HIGHEST_TIMEOUT_MS) inside an answer, so a store that HANGS is treated
+  as failed and the record served within the three-second answer wait
+  rather than a 503 (OH).
   **THE MARK IS THE COUNTER'S, AND ONLY A SHARED STORE KEEPS IT ACROSS A
   RESTART (#2376).** On postgres and MariaDB the counter row outlives the
   process. On memory and ldif the counter is this process's map: after a

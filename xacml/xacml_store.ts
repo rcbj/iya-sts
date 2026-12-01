@@ -1460,34 +1460,75 @@ class XacmlStore {
       log.debug('Leaving XacmlStore.checkHighWater(). Current.');
       return Promise.resolve(true);
     }
+    // A STORE OUTAGE IS NOT A POLICY CHANGE (#2376). The clock moves for
+    // many reasons; when nothing in ou=policies is pending and a mark was
+    // read here before, the state it was read for still stands, and is
+    // served. With a change pending, or no mark ever read, nothing can be
+    // promised, and the answer is unsettled.
+    const servable = function (): boolean {
+      return !self.revisionState().pending && checkedAt.has(realmId);
+    };
+    // AND IT IS ASKED ABOUT ONCE AN INTERVAL, NOT ONCE A POLL: after a
+    // failure the record is served without asking again for
+    // OUTAGE_RETRY_MS. A pending change still asks, since only the mark can
+    // number it.
+    if ((outageUntil.get(realmId) || 0) > Date.now() && servable()) {
+      log.debug('Leaving XacmlStore.checkHighWater(). The store failed ' +
+                'lately; the revision recorded is served.');
+      return Promise.resolve(true);
+    }
     const counters: typeof import('../cluster/cluster_counters') =
       require('../cluster/cluster_counters');
-    log.debug('Leaving XacmlStore.checkHighWater(). Asking the counter.');
-    return counters.highest({ scope: REVISION_SCOPE, key: 'repository',
-                              realm: realmId }).then(function (read: any) {
-      if (!read || !read.ok) {
-        // A STORE OUTAGE IS NOT A POLICY CHANGE (#2376). The clock moves
-        // for many reasons; when nothing in ou=policies is pending and a
-        // mark was read here before, the state it was read for still
-        // stands, and is served. The next move of the clock asks again.
-        // With a change pending, or no mark ever read, nothing can be
-        // promised, and the answer is unsettled.
-        const state = self.revisionState();
-        const served = !state.pending && checkedAt.has(realmId);
-        log.warn(errorCodes.tag('STS-XACML-0349') + 'xacml: the policy ' +
-                 'revision counter could not be read (' +
-                 ((read && read.why) || 'no answer') + '); ' +
-                 (served ? 'no policy change is pending, so the revision ' +
-                           'recorded is served.'
-                         : 'a rollback of ou=policies could not be ruled ' +
-                           'out, so the answer is unsettled.'));
-        return served;
+    // A STORE THAT HANGS rather than fails is given HIGHEST_TIMEOUT_MS, then
+    // treated as failed; the read itself is left to finish or not.
+    const asked = counters.highest({ scope: REVISION_SCOPE,
+                                     key: 'repository', realm: realmId });
+    let timer: any = null;
+    const bounded = new Promise(function (resolve) {
+      // A per-operation timeout, cleared when the read lands: not periodic
+      // work (`tests/no_periodic_timers.js`).
+      timer = setTimeout(function () {
+        resolve({ ok: false, reason: 'store',
+                  why: 'no answer in ' + HIGHEST_TIMEOUT_MS + ' ms' });
+      }, HIGHEST_TIMEOUT_MS);
+      if (timer && typeof timer.unref === 'function') {
+        timer.unref();
       }
-      noteHighWater(realmId, Number(read.highest) || 0);
-      checkedAt.set(realmId, key);
-      return true;
+      asked.then(function (read: any) {
+        clearTimeout(timer);
+        resolve(read);
+      }, function (e) {
+        log.debug('Caught in XacmlStore.checkHighWater(): ' +
+                  ((e && e.message) || e));
+        clearTimeout(timer);
+        resolve({ ok: false, reason: 'store',
+                  why: (e && e.message) || String(e) });
+      });
+    });
+    log.debug('Leaving XacmlStore.checkHighWater(). Asking the counter.');
+    return bounded.then(function (read: any) {
+      return realms.run(realmId, function () {
+        if (!read || !read.ok) {
+          outageUntil.set(realmId, Date.now() + OUTAGE_RETRY_MS);
+          const served = servable();
+          log.warn(errorCodes.tag('STS-XACML-0349') + 'xacml: the policy ' +
+                   'revision counter could not be read (' +
+                   ((read && read.why) || 'no answer') + '); ' +
+                   (served ? 'no policy change is pending, so the revision ' +
+                             'recorded is served, and the counter is asked ' +
+                             'again in ' + OUTAGE_RETRY_MS + ' ms.'
+                           : 'a rollback of ou=policies could not be ruled ' +
+                             'out, so the answer is unsettled.'));
+          return served;
+        }
+        outageUntil.delete(realmId);
+        noteHighWater(realmId, Number(read.highest) || 0);
+        checkedAt.set(realmId, key);
+        return true;
+      });
     });
   }
+
 
   // One reconcile of one realm, inside it. Resolves false when it could not
   // number what is pending. See the block above.
@@ -1679,6 +1720,22 @@ let seeding = false;
 // it the pull is 503 with Retry-After and the flight finishes in the
 // background, rather than holding the request for a dead holder's thirty.
 const REQUEST_WAIT_MS = 3000;
+
+// HOW LONG THE COUNTER'S HIGH-WATER MARK IS WAITED FOR (#2376): one
+// second. `highest()` is a no-op upsert and a read of one row by its primary
+// key — milliseconds on a store that answers. The store's own bounds (a
+// connection, a pool slot: five seconds each) are longer than an answer's
+// three, so a HANGING store would otherwise spend the whole answer and turn
+// a pull that could have served the record into a 503. One second leaves two
+// of the three for the rest of the flight.
+const HIGHEST_TIMEOUT_MS = 1000;
+
+// After the mark could not be read, how long the record is served without
+// asking again (#2376): five seconds. An outage then costs one attempt per
+// realm per five seconds, not one per poll, and a recovered store is asked
+// within a third of a PEP's fifteen-second interval.
+const OUTAGE_RETRY_MS = 5000;
+const outageUntil: Map<string, number> = new Map();
 
 // How many rounds one flight runs while something it did not number is
 // still pending (a write made during it); the next read starts another.

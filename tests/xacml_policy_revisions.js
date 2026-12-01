@@ -462,6 +462,20 @@ function child() {
            'read serves the revision recorded: no 503 for a password write',
            JSON.stringify({ asked: highestAsked, steady: steady,
                             served: servedOutage }));
+      // OB. Ten more polls during the outage, each after a move of the
+      // clock: the record is served, and the counter is not asked again
+      // inside the retry interval.
+      const servedAgain = [];
+      for (let i = 0; i < 10; i++) {
+        touch();
+        servedAgain.push(await store.settleForAnswer());
+      }
+      note(highestAsked === 1 && servedAgain.every(function (one) {
+        return one.settled && one.revision === steady.revision;
+      }),
+           'OB. ten polls during an outage are served from the record and ' +
+           'ask the counter not once more: one attempt per interval, not ' +
+           'one per poll', 'asked=' + highestAsked);
       const elsewhere = await require(ROOT + '/common/realms').run(
         'never-checked', function () {
           return store.settle();
@@ -483,6 +497,45 @@ function child() {
     note(recovered.settled,
          'O. once the mark can be read again the pending change is ' +
          'numbered', JSON.stringify(recovered));
+
+    // -----------------------------------------------------------------
+    // OH. A STORE THAT HANGS (#2376): the mark's read is bounded inside an
+    // answer, and the record is served within the answer's wait.
+    // -----------------------------------------------------------------
+    const hangRealm = require(ROOT + '/common/realms');
+    const primed = await hangRealm.run('hang-realm', function () {
+      return store.settle();
+    });
+    const workingHighest = counters.highest;
+    counters.highest = function () {
+      return new Promise(function () {
+        // Never answers: a store that hangs.
+      });
+    };
+    // The service's bounds are unref'd timers, which hold no process open;
+    // a server's listeners do. This child has none, so a timer of its own
+    // keeps it alive while the only pending work is a read that never
+    // answers.
+    const keepAlive = setTimeout(function () {
+      return undefined;
+    }, 30000);
+    try {
+      touch();
+      const hangStarted = Date.now();
+      const hung = await hangRealm.run('hang-realm', function () {
+        return store.settleForAnswer();
+      });
+      const hangMs = Date.now() - hangStarted;
+      note(primed.settled && hung.settled &&
+           hung.revision === primed.revision && hangMs < 2500,
+           'OH. a counter read that never answers is given up after its ' +
+           'bound and the revision recorded is served inside the ' +
+           'answer\'s wait, not a 503',
+           JSON.stringify({ primed: primed, hung: hung, ms: hangMs }));
+    } finally {
+      clearTimeout(keepAlive);
+      counters.highest = workingHighest;
+    }
 
     // -----------------------------------------------------------------
     // F1-F2. A DEAD CLAIM HOLDER (#2376): concurrent pulls share one
