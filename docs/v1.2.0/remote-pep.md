@@ -951,6 +951,7 @@ curl -s "http://localhost:9090/protected?subject=alice&resource=https://expenses
   "decidedBy": {
     "pep": "remote-pep-1",
     "syncToken": "oo5dHgxDaLWFfjVEyiX0UZzkaSBW0FlKaOYhUZJGMyg",
+    "policyRevision": 42,
     "note": "Decided IN THIS PROCESS, against the policy this PEP last pulled. The PDP did not see this request."
   },
   "pip": { "used": true, "subject": "alice", "designators": 1,
@@ -1081,6 +1082,30 @@ the repository's current revision; the heartbeat answer carries that
 as before, so an older PEP keeps working unchanged. The PEP's page on the
 console shows the revision it holds beside the repository's, and the
 **Policies** tab shows each policy's revision and the repository's.
+
+**The remote PEP container does all of this** (since #2360). It remembers
+the revision of the set it installed and of each policy in it, and:
+
+* **refuses a set whose `revision` is strictly lower** than the one it
+  holds, or that sends a policy at a lower revision than the copy it holds,
+  and keeps enforcing the set it has. This is not a failed pull: it means a
+  node a moment behind answered. `GET /`'s `holding.olderSetsRefused`
+  counts them, and the log says `STS-XPEP-0141`;
+* **installs a set at an equal revision under a new sync token**, and adopts
+  the token. A change that decides nothing (a description, an orphan mark)
+  changes the token and not the revision;
+* **raises the revision it holds from a 304's `Policy-Revision`**, and never
+  lowers it;
+* **sends `policyRevision` on every heartbeat**: the revision it holds, or
+  `null` when it holds none (nothing pulled yet, or a service that sends no
+  revisions, which it then follows by token alone, as before);
+* on a **503 `temporarily_unavailable`**, keeps the set it holds, asks once
+  more after the shorter of `Retry-After` and its poll interval (at most ten
+  seconds), and otherwise waits for its next poll (`STS-XPEP-0142`). The
+  pull is not counted as failed.
+
+The revision it holds is on `GET /` as `holding.revision`, and on every
+decision as `decidedBy.policyRevision`, beside the sync token.
 
 ### The nudge is HTTPS only
 

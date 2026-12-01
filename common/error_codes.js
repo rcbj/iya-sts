@@ -27325,6 +27325,23 @@ const CODES = [
       'member the binding reads, on a tuple that is not the binding\'s, ' +
       'is 400 STS-AUTHZEN-0101.',
     spec: 'AuthZEN OAuth token-exchange binding; HTTP 403' },
+  { code: 'STS-XPEP-0141',
+    summary: 'A policy pull was answered with a set older than the one ' +
+      'this remote PEP holds (#2360): its revision is lower than the ' +
+      'revision held, or it sends a policy at a lower revision than the ' +
+      'copy held. Expected for a moment while two nodes of the service ' +
+      'disagree, and not a failure of the pull: the set held is kept and ' +
+      'enforced, and GET / counts it as holding.olderSetsRefused. An ' +
+      'equal revision under a new sync token is installed.',
+    spec: 'none — logged at info; the set held is kept' },
+  { code: 'STS-XPEP-0142',
+    summary: 'The policy pull was answered 503 temporarily_unavailable ' +
+      'twice (#2360): the service is still assigning a revision to a ' +
+      'change to its policy repository (STS-XACML-0352). The remote PEP ' +
+      'asked once more after the shorter of Retry-After and its poll ' +
+      'interval (at most ten seconds), keeps the set it holds, does not ' +
+      'count the pull as failed, and asks again at the next poll.',
+    spec: 'none — logged at info; the set held is kept' },
   { code: 'STS-AUTHZEN-0001',
     summary: 'An AuthZEN access evaluation request was not a JSON object.',
     spec: 'HTTP 400, an error message' },

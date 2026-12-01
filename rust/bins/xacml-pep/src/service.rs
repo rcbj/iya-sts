@@ -745,6 +745,7 @@ impl Pep {
             .collect();
         let advice: Vec<Value> =
             answer.advice.iter().map(|a| json!(a.id)).collect();
+        let (sync_token, policy_revision) = self.sync.held_version();
         let mut body = json!({
             "decision": answer.decision.as_str(),
             "allowed": outcome.allowed,
@@ -756,7 +757,8 @@ impl Pep {
             "applicablePolicies": answer.policy_identifiers,
             "decidedBy": {
                 "pep": self.options.name,
-                "syncToken": self.sync.sync_token(),
+                "syncToken": sync_token,
+                "policyRevision": policy_revision,
                 "note": "Decided IN THIS PROCESS, against the policy this PEP \
                          last pulled. The PDP did not see this request."
             },

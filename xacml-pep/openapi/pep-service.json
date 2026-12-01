@@ -1133,6 +1133,25 @@
           "syncToken": {
             "type": "string"
           },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "The policy repository's revision of the set held (#2360): the one it was installed at, or a higher one a 304's Policy-Revision named since for the same token. It never goes down: a set at a lower revision is not installed. Null before a pull and from a service that sends no revisions. Reported on every heartbeat as policyRevision."
+          },
+          "olderSetsRefused": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Policy sets the PDP answered that were not installed because they were older than the set held (#2360, STS-XPEP-0141): a lower revision, or a policy at a lower revision than the copy held."
+          },
           "root": {
             "anyOf": [
               {
@@ -1194,6 +1213,8 @@
         "required": [
           "loaded",
           "syncToken",
+          "revision",
+          "olderSetsRefused",
           "root",
           "policyCount",
           "lastPullAt",
@@ -1769,6 +1790,19 @@
             "type": "string",
             "description": "The policy set's sync token; empty before any pull."
           },
+          "policyRevision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "The policy repository's revision of that set (#2360); null before any pull and from a service that sends no revisions."
+          },
           "note": {
             "type": "string"
           }
@@ -1777,6 +1811,7 @@
         "required": [
           "pep",
           "syncToken",
+          "policyRevision",
           "note"
         ]
       },

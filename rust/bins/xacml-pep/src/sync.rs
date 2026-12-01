@@ -53,9 +53,36 @@
 //!   read again by `settings.rs` and one that fails is left to the
 //!   environment (`STS-XPEP-0102`). Pulled first so the timers, the
 //!   timeouts and the bias the rest of the round uses are the new ones.
+//! * **THE POLICY SET HAS A REVISION, AND IT NEVER GOES BACKWARDS**
+//!   (#2360, the PEP half of #2352). The service numbers every change to
+//!   its policy repository from one monotonic counter per realm: each row
+//!   carries the `revision` it last changed at, the set the repository's
+//!   `revision`, and `Policy-Revision` repeats it on the 200 and the 304.
+//!   Two pulls (a poll and a nudge, say) can be answered by two nodes a
+//!   moment apart and finish in either order, so this PEP holds the
+//!   revision it installed and **refuses a set whose revision is STRICTLY
+//!   LOWER** (`STS-XPEP-0141`), or which sends a document it holds at a
+//!   lower revision than the copy held, keeping what it has. An EQUAL
+//!   revision under a new token is installed and its token adopted: the
+//!   service changes the token without a new revision for a change that
+//!   decides nothing (a description, an orphan mark), and refusing it
+//!   would leave this PEP never current and downloading the set on every
+//!   poll. **The compare and the install are ONE step**, under the lock
+//!   the install takes (`load()`), so no interleaving of two pulls can end
+//!   on the older set. A 304's `Policy-Revision` raises the revision held
+//!   (never lowers it) when the token held is still the one that was
+//!   asked about. The revision held goes on every heartbeat as
+//!   `policyRevision`, with which the service counts this PEP current only
+//!   while it holds the repository's revision as well as its token. A
+//!   service that sends no revisions is followed by its token alone, as
+//!   before. `503 temporarily_unavailable` (the service is still numbering
+//!   a change) keeps the set held, is asked once more after the shorter
+//!   of its `Retry-After` and the poll interval (bounded), and is then
+//!   left to the next poll (`STS-XPEP-0142`).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use reqwest::Method;
 use serde_json::{json, Value};
@@ -467,6 +494,17 @@ struct AuthzenCounters {
 struct Held {
     loaded: bool,
     sync_token: String,
+    /// The repository revision of the set held (#2360): the one it was
+    /// installed at, or a higher one a 304 named since for the same
+    /// token. `None` before a pull and from a service that sends no
+    /// revisions, which is then followed by its token alone.
+    revision: Option<u64>,
+    /// Each held document's revision, by its name (its PolicyId when it
+    /// has none), so a document never goes backwards.
+    revisions: HashMap<String, u64>,
+    /// Policy sets the PDP answered and this PEP did not install because
+    /// they were older than the one held (`STS-XPEP-0141`).
+    older_refused: u64,
     policies: Arc<Policies>,
     policy_count: usize,
     last_pull_at: String,
@@ -738,8 +776,11 @@ impl Sync {
         })
     }
 
-    pub fn sync_token(&self) -> String {
-        self.lock().held.sync_token.clone()
+    /// The sync token and the repository revision of the set held (#2360),
+    /// read together so the two always describe the same set.
+    pub fn held_version(&self) -> (String, Option<u64>) {
+        let state = self.lock();
+        (state.held.sync_token.clone(), state.held.revision)
     }
 
     pub fn last_pull_at(&self) -> String {
@@ -1201,15 +1242,31 @@ impl Sync {
         } else {
             format!("?since={}&pep={}", encode(&token), encode(&name))
         };
-        let answer = self
-            .client
-            .call_authorized(
-                Resource::Pep,
-                Method::GET,
-                &format!("/xacml/pep/policies{}", query),
-                None,
-            )
-            .await;
+        // A 503 `temporarily_unavailable` (#2360) is the service still
+        // numbering a change: asked once more after the shorter of its
+        // `Retry-After` and the poll interval, and then left to the next
+        // poll. A retry delay inside one operation, not a timer.
+        let mut asked = 0;
+        let answer = loop {
+            asked += 1;
+            let answer = self
+                .client
+                .call_authorized(
+                    Resource::Pep,
+                    Method::GET,
+                    &format!("/xacml/pep/policies{}", query),
+                    None,
+                )
+                .await;
+            if answer.error.is_some() || !still_numbering(&answer) {
+                break answer;
+            }
+            if asked > 1 {
+                self.defer(&answer);
+                return;
+            }
+            tokio::time::sleep(self.deferral_wait(&answer)).await;
+        };
         if let Some(error) = &answer.error {
             self.keep(
                 &format!("Could not reach the PDP: {}", error),
@@ -1217,6 +1274,7 @@ impl Sync {
             );
             return;
         }
+        let told = header_revision(answer.policy_revision.as_deref());
         if answer.status == 304 {
             // UNCHANGED IS A SUCCESSFUL PULL, and moves `lastPullAt`.
             let mut state = self.lock();
@@ -1225,6 +1283,18 @@ impl Sync {
             state.last_kept_why.clear();
             state.held.last_pull_why =
                 "Unchanged; this copy is current.".into();
+            // THE SAME SET, NOW KNOWN CURRENT AT `Policy-Revision` (#2360):
+            // raised, never lowered, and only while the token held is the
+            // one this pull asked about — a pull that installed another set
+            // meanwhile is not described by this answer.
+            if let Some(told) = told {
+                if !token.is_empty()
+                    && state.held.sync_token == token
+                    && state.held.revision.is_none_or(|held| told > held)
+                {
+                    state.held.revision = Some(told);
+                }
+            }
             return;
         }
         if answer.status != 200 {
@@ -1248,13 +1318,55 @@ impl Sync {
             return;
         };
         let on = self.client.credential().used_on(answer.no_token.as_deref());
-        self.load(&said, cause, &on);
+        self.load(&said, told, cause, &on);
+    }
+
+    /// How long to wait before asking again after a 503 while the service
+    /// numbers a change: its `Retry-After` in seconds (one when it gave
+    /// none, or a date), never longer than the poll interval, and never
+    /// longer than ten seconds — the round waits on it.
+    fn deferral_wait(&self, answer: &crate::pdp_client::Answer) -> Duration {
+        let asked = answer
+            .retry_after
+            .as_deref()
+            .and_then(|t| t.trim().parse::<u64>().ok())
+            .map(|seconds| seconds.saturating_mul(1000))
+            .unwrap_or(1000);
+        let poll = self.options.now().poll_interval_ms;
+        Duration::from_millis(asked.min(poll).min(DEFERRAL_CAP_MS))
+    }
+
+    /// The service is still numbering a change (`503
+    /// temporarily_unavailable`, twice): the set held is KEPT, and this is
+    /// not a failed pull — `lastPullOk` is left as it was, so the poll does
+    /// not back off, and `lastPullAt` does not move, so a deferral that
+    /// lasted would still show as stale. Said once per state change.
+    fn defer(&self, answer: &crate::pdp_client::Answer) {
+        let why = format!(
+            "The PDP is still assigning a revision to a change to its \
+             policy repository (503 temporarily_unavailable, Retry-After {}). \
+             Keeping the set held; the next poll asks again.",
+            answer.retry_after.as_deref().unwrap_or("not given")
+        );
+        let mut state = self.lock();
+        state.held.last_pull_why = why.clone();
+        if state.last_kept_why != why {
+            state.last_kept_why = why.clone();
+            tracing::info!("{}xacml-pep: {}", tag("STS-XPEP-0142"), why);
+        }
     }
 
     /// Parses and STATICALLY VALIDATES every pulled document with this PEP's
     /// own engine — never taken on trust because the PDP accepted it.
-    fn load(&self, said: &Value, cause: &str, on: &str) {
+    ///
+    /// `told` is the answer's `Policy-Revision`, read when the body carries
+    /// no `revision`. **The revision check and the install are one step**
+    /// (#2360): both are made under the one lock the install takes, so of
+    /// two pulls finishing in either order this PEP ends on the newer set.
+    fn load(&self, said: &Value, told: Option<u64>, cause: &str, on: &str) {
         let rows = said["policies"].as_array().cloned().unwrap_or_default();
+        let offered = said["revision"].as_u64().or(told);
+        let (documents, unnumbered) = document_revisions(&rows);
         let mut repository = HashMap::new();
         let mut by_name: HashMap<String, PolicyNode> = HashMap::new();
         let mut names_twice: Vec<String> = Vec::new();
@@ -1344,10 +1456,49 @@ impl Sync {
         let now = iso_now();
         let mut state = self.lock();
         state.last_kept_why.clear();
+        if let Err(older) = admit(&state.held, offered, &documents) {
+            // A NODE A MOMENT BEHIND ANSWERED (#2360): what is held is
+            // newer than anything this answer says, so it is kept and this
+            // is a successful pull, not a failure. Said at info: it is
+            // expected while two nodes disagree for a moment.
+            state.held.older_refused += 1;
+            state.held.last_pull_at = now;
+            state.held.last_pull_ok = true;
+            state.held.last_pull_why = format!(
+                "{} Keeping the {} policy(ies) held at revision {}, token \
+                 {}.",
+                older,
+                state.held.policy_count,
+                state
+                    .held
+                    .revision
+                    .map(|r| r.to_string())
+                    .unwrap_or_default(),
+                state.held.sync_token
+            );
+            tracing::info!(
+                "{}xacml-pep: {}",
+                tag("STS-XPEP-0141"),
+                state.held.last_pull_why
+            );
+            return;
+        }
+        // Each document's revision: the one this set sends, or for a row
+        // the service had not numbered yet, the copy held's — so a
+        // document never goes backwards.
+        let mut revisions = documents;
+        for name in unnumbered {
+            if let Some(kept) = state.held.revisions.get(&name) {
+                revisions.insert(name, *kept);
+            }
+        }
         let previous = state.held.clone();
         state.held = Held {
             loaded: has_root,
             sync_token: token,
+            revision: offered,
+            revisions,
+            older_refused: previous.older_refused,
             policies: Arc::new(Policies {
                 root,
                 repository,
@@ -1366,7 +1517,8 @@ impl Sync {
             refused,
         };
         tracing::info!(
-            "{}xacml-pep: pulled {} policy(ies) on {}, token {}. {}",
+            "{}xacml-pep: pulled {} policy(ies) on {}, token {}, revision \
+             {}. {}",
             if has_root {
                 String::new()
             } else {
@@ -1375,6 +1527,11 @@ impl Sync {
             count,
             on,
             state.held.sync_token,
+            state
+                .held
+                .revision
+                .map(|r| r.to_string())
+                .unwrap_or_else(|| "none".into()),
             why
         );
     }
@@ -1382,7 +1539,7 @@ impl Sync {
     /// A pulled policy set handed straight in, for a test that has no PDP.
     #[cfg(test)]
     pub fn load_for_test(&self, said: &Value) {
-        self.load(said, "test", "a test");
+        self.load(said, None, "test", "a test");
     }
 
     /// A pulled AuthZEN catalogue handed straight in, for a test that has
@@ -2132,10 +2289,11 @@ impl Sync {
             .unwrap_or_else(|e| e.into_inner())
             .clone()
             .map(|report| report());
-        let (token, count, c) = {
+        let (token, revision, count, c) = {
             let state = self.lock();
             (
                 state.held.sync_token.clone(),
+                state.held.revision,
                 state.held.policy_count,
                 state.counters,
             )
@@ -2148,6 +2306,12 @@ impl Sync {
         // whether this PEP holds what was set. An older service ignores it.
         let mut body = json!({
             "name": o.name, "syncToken": token, "policyCount": count,
+            // THE REVISION HELD (#2360), on every heartbeat: with it the
+            // service counts this PEP current only while it holds the
+            // repository's revision as well as its token. `null` (nothing
+            // held, or a service that sends no revisions) clears it, and
+            // the PEP is current by its token alone, as before.
+            "policyRevision": revision,
             "decisions": c.decisions, "allowed": c.allowed,
             "refused": c.refused,
             "undischargeable": c.undischargeable,
@@ -2231,6 +2395,8 @@ fn holding_of(held: &Held) -> Value {
     json!({
         "loaded": held.loaded,
         "syncToken": held.sync_token,
+        "revision": held.revision,
+        "olderSetsRefused": held.older_refused,
         "root": root,
         "policyCount": held.policy_count,
         "lastPullAt": held.last_pull_at,
@@ -2242,6 +2408,88 @@ fn holding_of(held: &Held) -> Value {
         "lastNudgeResult": held.last_nudge_result,
         "refused": refused
     })
+}
+
+/// The longest a pull waits on a 503 before asking once more (#2360).
+const DEFERRAL_CAP_MS: u64 = 10_000;
+
+/// A `503 temporarily_unavailable` from the policy pull (#2360): the
+/// service is still assigning a revision to a change.
+fn still_numbering(answer: &crate::pdp_client::Answer) -> bool {
+    answer.status == 503
+        && answer
+            .json
+            .as_ref()
+            .is_some_and(|j| j["error"] == "temporarily_unavailable")
+}
+
+/// `Policy-Revision`: a non-negative integer, or nothing.
+fn header_revision(text: Option<&str>) -> Option<u64> {
+    text.and_then(|t| t.trim().parse::<u64>().ok())
+}
+
+/// Each pulled row's revision by its name (its PolicyId when it has none),
+/// and the names of the rows that carry none — a change another process of
+/// the service was still numbering.
+fn document_revisions(rows: &[Value]) -> (HashMap<String, u64>, Vec<String>) {
+    let mut numbered = HashMap::new();
+    let mut unnumbered = Vec::new();
+    for row in rows {
+        let Some(name) = row["name"]
+            .as_str()
+            .filter(|n| !n.is_empty())
+            .or_else(|| row["policyId"].as_str())
+        else {
+            continue;
+        };
+        match row["revision"].as_u64() {
+            Some(revision) => {
+                numbered.insert(name.to_string(), revision);
+            }
+            None => unnumbered.push(name.to_string()),
+        }
+    }
+    (numbered, unnumbered)
+}
+
+/// Whether a pulled set at `offered`, with these document revisions, may
+/// replace `held` (#2360). Only a STRICTLY LOWER revision is refused: an
+/// equal one under a new token is a change that decides nothing and is
+/// installed. A set that sends a document at a lower revision than the
+/// copy held is refused WHOLE — installing the rest beside an older copy
+/// would be a set the service never answered. A service that sends no
+/// revision, or a set held without one, is followed by its token alone.
+fn admit(
+    held: &Held,
+    offered: Option<u64>,
+    documents: &HashMap<String, u64>,
+) -> Result<(), String> {
+    let (Some(current), Some(offered)) = (held.revision, offered) else {
+        return Ok(());
+    };
+    if offered < current {
+        return Err(format!(
+            "The PDP answered a policy set at revision {}, older than the \
+             revision {} held, so it was not installed.",
+            offered, current
+        ));
+    }
+    let mut names: Vec<&String> = documents.keys().collect();
+    names.sort();
+    for name in names {
+        let offered = documents[name];
+        if let Some(&kept) = held.revisions.get(name) {
+            if offered < kept {
+                return Err(format!(
+                    "The PDP answered a policy set whose policy {} is at \
+                     revision {}, older than the revision {} held, so the \
+                     set was not installed.",
+                    name, offered, kept
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// JavaScript's `encodeURIComponent`.
@@ -2490,5 +2738,359 @@ mod tests {
         let sync = settings_sync(&settings_service(answer).await);
         sync.pull("poll").await;
         assert_eq!(sync.options.now().heartbeat_interval_ms, 4000);
+    }
+
+    // -----------------------------------------------------------------------
+    // POLICY REVISIONS (#2360), against a mock service on a loopback socket:
+    // an older set refused, an equal one installed, a 304 raising the
+    // revision, the heartbeat carrying it, a service with no revisions, a
+    // 503 while the service numbers a change, and two pulls racing.
+    // -----------------------------------------------------------------------
+
+    /// One answer of the mock policy pull.
+    #[derive(Clone)]
+    struct Reply {
+        status: u16,
+        body: Option<Value>,
+        headers: Vec<(&'static str, String)>,
+    }
+
+    impl Reply {
+        fn set(
+            token: &str,
+            revision: Option<u64>,
+            docs: &[(&str, u64)],
+        ) -> Reply {
+            let mut body = json!({
+                "syncToken": token,
+                "root": "root",
+                "policies": docs.iter().map(|(name, rev)| json!({
+                    "name": name, "policyId": name, "isRoot": *name == "root",
+                    "enabled": true, "description": "",
+                    "document": policy(name), "revision": rev
+                })).collect::<Vec<_>>()
+            });
+            let mut headers = vec![("etag", format!("\"{}\"", token))];
+            // A service with no revisions sends none, on a row or the set.
+            if revision.is_none() {
+                for row in body["policies"].as_array_mut().unwrap() {
+                    row.as_object_mut().unwrap().remove("revision");
+                }
+            }
+            if let Some(revision) = revision {
+                body["revision"] = json!(revision);
+                headers.push(("policy-revision", revision.to_string()));
+            }
+            Reply {
+                status: 200,
+                body: Some(body),
+                headers,
+            }
+        }
+
+        fn unchanged(revision: Option<u64>) -> Reply {
+            Reply {
+                status: 304,
+                body: None,
+                headers: revision
+                    .map(|r| vec![("policy-revision", r.to_string())])
+                    .unwrap_or_default(),
+            }
+        }
+
+        fn numbering(retry_after: &str) -> Reply {
+            Reply {
+                status: 503,
+                body: Some(json!({ "error": "temporarily_unavailable",
+                    "error_description": "Retry shortly." })),
+                headers: vec![("retry-after", retry_after.to_string())],
+            }
+        }
+    }
+
+    fn policy(id: &str) -> String {
+        format!(
+            "<Policy xmlns=\"urn:oasis:names:tc:xacml:3.0:core:schema:wd-17\" \
+             PolicyId=\"{}\" Version=\"1.0\" RuleCombiningAlgId=\
+             \"urn:oasis:names:tc:xacml:3.0:rule-combining-algorithm:\
+             deny-overrides\"><Target/></Policy>",
+            id
+        )
+    }
+
+    /// The queries the pull asked with, and the heartbeat bodies sent.
+    type Seen = Arc<Mutex<(Vec<String>, Vec<Value>)>>;
+
+    /// A mock service whose policy pull answers `answer(n)` for its n-th
+    /// request (from 0), and whose heartbeat records the body it was sent.
+    async fn policy_service<F, Fut>(answer: F) -> (String, Seen)
+    where
+        F: Fn(usize) -> Fut + Clone + Send + std::marker::Sync + 'static,
+        Fut: std::future::Future<Output = Reply> + Send,
+    {
+        let seen: Seen = Arc::new(Mutex::new((Vec::new(), Vec::new())));
+        let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let socket =
+            tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = socket.local_addr().unwrap().port();
+        let (pull_seen, beat_seen) = (seen.clone(), seen.clone());
+        let app = axum::Router::new()
+            .route(
+                "/xacml/pep/policies",
+                axum::routing::get(move |uri: axum::http::Uri| {
+                    let (answer, seen, count) =
+                        (answer.clone(), pull_seen.clone(), count.clone());
+                    async move {
+                        seen.lock()
+                            .unwrap()
+                            .0
+                            .push(uri.query().unwrap_or("").to_string());
+                        let n = count
+                            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        let reply = answer(n).await;
+                        let mut response = axum::response::Response::new(
+                            axum::body::Body::from(
+                                reply
+                                    .body
+                                    .map(|b| b.to_string())
+                                    .unwrap_or_default(),
+                            ),
+                        );
+                        *response.status_mut() =
+                            axum::http::StatusCode::from_u16(reply.status)
+                                .unwrap();
+                        for (name, value) in reply.headers {
+                            response.headers_mut().insert(
+                                name,
+                                axum::http::HeaderValue::from_str(&value)
+                                    .unwrap(),
+                            );
+                        }
+                        response
+                    }
+                }),
+            )
+            .route(
+                "/xacml/pep/heartbeat",
+                axum::routing::post(move |body: axum::Json<Value>| {
+                    let seen = beat_seen.clone();
+                    async move {
+                        seen.lock().unwrap().1.push(body.0);
+                        axum::Json(json!({ "acknowledged": true,
+                            "name": "pep-1", "syncToken": "t5",
+                            "revision": 5, "current": true,
+                            "action": "none" }))
+                    }
+                }),
+            );
+        tokio::spawn(async move {
+            axum::serve(socket, app).await.unwrap();
+        });
+        (format!("http://127.0.0.1:{}", port), seen)
+    }
+
+    /// A service answering these replies in turn, the last one from then on.
+    async fn replying(replies: Vec<Reply>) -> (String, Seen) {
+        let replies = Arc::new(replies);
+        policy_service(move |n| {
+            let replies = replies.clone();
+            async move { replies[n.min(replies.len() - 1)].clone() }
+        })
+        .await
+    }
+
+    fn held(sync: &Sync) -> (String, Option<u64>, u64) {
+        let state = sync.lock();
+        (
+            state.held.sync_token.clone(),
+            state.held.revision,
+            state.held.older_refused,
+        )
+    }
+
+    /// An older set arriving after a newer one is refused and the held set
+    /// and revision are unchanged; an EQUAL revision under a new token is
+    /// installed and its token adopted; a set sending a held document at a
+    /// lower revision is refused whole.
+    #[tokio::test]
+    async fn an_older_set_is_refused_and_an_equal_one_installed() {
+        let (base, _) = replying(vec![
+            Reply::set("t5", Some(5), &[("root", 5), ("a", 3)]),
+            Reply::set("t4", Some(4), &[("root", 4), ("a", 3)]),
+            Reply::set("t5b", Some(5), &[("root", 5), ("a", 3)]),
+            Reply::set("t6", Some(6), &[("root", 6), ("a", 2)]),
+            Reply::set("t7", Some(7), &[("root", 7), ("a", 7)]),
+        ])
+        .await;
+        let sync = settings_sync(&base);
+        sync.pull_once("poll", false).await;
+        assert_eq!(held(&sync), ("t5".into(), Some(5), 0));
+        let (policies, _) = sync.current();
+        sync.pull_once("poll", false).await;
+        assert_eq!(held(&sync), ("t5".into(), Some(5), 1), "4 < 5: refused");
+        assert!(Arc::ptr_eq(&policies, &sync.current().0), "the set is kept");
+        let holding = sync.holding_json();
+        assert_eq!(holding["revision"], 5);
+        assert_eq!(holding["olderSetsRefused"], 1);
+        assert_eq!(holding["lastPullOk"], true, "not a failed pull");
+        sync.pull_once("poll", false).await;
+        assert_eq!(held(&sync), ("t5b".into(), Some(5), 1), "equal: adopted");
+        sync.pull_once("poll", false).await;
+        assert_eq!(
+            held(&sync),
+            ("t5b".into(), Some(5), 2),
+            "policy a at 2 < 3: the whole set refused"
+        );
+        sync.pull_once("poll", false).await;
+        assert_eq!(held(&sync), ("t7".into(), Some(7), 2));
+        assert_eq!(sync.lock().held.revisions.get("a"), Some(&7));
+    }
+
+    /// A 304 carrying a higher `Policy-Revision` raises the revision held,
+    /// a lower one does not lower it, and none leaves it alone.
+    #[tokio::test]
+    async fn a_304_raises_the_revision_and_never_lowers_it() {
+        let (base, seen) = replying(vec![
+            Reply::set("t5", Some(5), &[("root", 5)]),
+            Reply::unchanged(Some(8)),
+            Reply::unchanged(Some(6)),
+            Reply::unchanged(None),
+        ])
+        .await;
+        let sync = settings_sync(&base);
+        sync.pull_once("poll", false).await;
+        assert_eq!(held(&sync), ("t5".into(), Some(5), 0));
+        sync.pull_once("poll", false).await;
+        assert_eq!(held(&sync), ("t5".into(), Some(8), 0));
+        sync.pull_once("poll", false).await;
+        assert_eq!(held(&sync), ("t5".into(), Some(8), 0));
+        sync.pull_once("poll", false).await;
+        assert_eq!(held(&sync), ("t5".into(), Some(8), 0));
+        assert!(seen.lock().unwrap().0[1].starts_with("since=t5"));
+    }
+
+    /// Every heartbeat carries `policyRevision`: null before anything is
+    /// held, then the revision held.
+    #[tokio::test]
+    async fn the_heartbeat_carries_the_revision_held() {
+        let (base, seen) =
+            replying(vec![Reply::set("t5", Some(5), &[("root", 5)])]).await;
+        let sync = settings_sync(&base);
+        assert!(sync.heartbeat().await.ok);
+        sync.pull_once("poll", false).await;
+        assert!(sync.heartbeat().await.ok);
+        let beats = seen.lock().unwrap().1.clone();
+        assert_eq!(beats.len(), 2);
+        assert!(beats[0].as_object().unwrap().contains_key("policyRevision"));
+        assert_eq!(beats[0]["policyRevision"], Value::Null);
+        assert_eq!(beats[1]["policyRevision"], 5);
+        assert_eq!(beats[1]["syncToken"], "t5");
+    }
+
+    /// A service with no revisions is followed by its token alone, as
+    /// before: every new set is installed, and the heartbeat says null.
+    #[tokio::test]
+    async fn a_service_without_revisions_is_followed_by_its_token() {
+        let (base, seen) = replying(vec![
+            Reply::set("t1", None, &[("root", 0)]),
+            Reply::set("t0", None, &[("root", 0)]),
+            Reply::unchanged(None),
+        ])
+        .await;
+        let sync = settings_sync(&base);
+        sync.pull_once("poll", false).await;
+        assert_eq!(held(&sync), ("t1".into(), None, 0));
+        assert!(sync.lock().held.revisions.is_empty());
+        sync.pull_once("poll", false).await;
+        assert_eq!(held(&sync), ("t0".into(), None, 0));
+        sync.pull_once("poll", false).await;
+        assert_eq!(held(&sync), ("t0".into(), None, 0));
+        assert!(sync.heartbeat().await.ok);
+        assert_eq!(seen.lock().unwrap().1[0]["policyRevision"], Value::Null);
+    }
+
+    /// A 503 while the service numbers a change keeps the set held, is
+    /// asked once more after `Retry-After`, and is not a failed pull.
+    #[tokio::test]
+    async fn a_503_while_numbering_keeps_the_set_held() {
+        let (base, seen) = replying(vec![
+            Reply::set("t5", Some(5), &[("root", 5)]),
+            Reply::numbering("0"),
+            Reply::numbering("0"),
+            Reply::numbering("0"),
+            Reply::set("t6", Some(6), &[("root", 6)]),
+        ])
+        .await;
+        let sync = settings_sync(&base);
+        sync.pull_once("poll", false).await;
+        let (policies, _) = sync.current();
+        sync.pull_once("poll", false).await;
+        assert_eq!(seen.lock().unwrap().0.len(), 3, "asked once more");
+        assert_eq!(held(&sync), ("t5".into(), Some(5), 0));
+        assert!(Arc::ptr_eq(&policies, &sync.current().0));
+        let holding = sync.holding_json();
+        assert_eq!(holding["lastPullOk"], true);
+        assert!(holding["lastPullWhy"]
+            .as_str()
+            .unwrap()
+            .contains("503 temporarily_unavailable"));
+        // The next poll: a 503, then the new set on the retry.
+        sync.pull_once("poll", false).await;
+        assert_eq!(seen.lock().unwrap().0.len(), 5);
+        assert_eq!(held(&sync), ("t6".into(), Some(6), 0));
+    }
+
+    /// TWO PULLS RACING (#2360): started together from a barrier, one
+    /// answered revision N and the other N-1, their answers released in
+    /// either order. Whatever the interleaving, the PEP ends every round on
+    /// N: the compare and the install are one step.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn racing_pulls_always_end_on_the_newer_revision() {
+        const ROUNDS: usize = 200;
+        // Both requests of a round are in flight before either is
+        // answered; then the older answer goes first in odd rounds and
+        // last in even ones, and the first to arrive gets the newer set in
+        // half the rounds.
+        let gate = Arc::new(tokio::sync::Barrier::new(2));
+        let (base, _) = policy_service(move |n| {
+            let gate = gate.clone();
+            async move {
+                let round = n / 2;
+                let newer = (round as u64 + 1) * 2;
+                let first = n % 2 == 0;
+                let gets_newer = first == (round % 4 < 2);
+                gate.wait().await;
+                let older_first = round % 2 == 1;
+                if gets_newer == older_first {
+                    tokio::time::sleep(Duration::from_millis(2)).await;
+                }
+                let revision = if gets_newer { newer } else { newer - 1 };
+                Reply::set(
+                    &format!("t{}", revision),
+                    Some(revision),
+                    &[("root", revision)],
+                )
+            }
+        })
+        .await;
+        let sync = Arc::new(settings_sync(&base));
+        for round in 0..ROUNDS {
+            let start = Arc::new(tokio::sync::Barrier::new(2));
+            let tasks: Vec<_> = (0..2)
+                .map(|_| {
+                    let (sync, start) = (sync.clone(), start.clone());
+                    tokio::spawn(async move {
+                        start.wait().await;
+                        sync.pull_once("poll", false).await;
+                    })
+                })
+                .collect();
+            for task in tasks {
+                task.await.unwrap();
+            }
+            let newer = (round as u64 + 1) * 2;
+            assert_eq!(held(&sync).0, format!("t{}", newer), "round {}", round);
+            assert_eq!(held(&sync).1, Some(newer), "round {}", round);
+        }
     }
 }
