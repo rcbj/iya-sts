@@ -7,6 +7,7 @@
   "portal": "Ir a su cuenta",
   "diagnostics": "Diagnósticos",
   "application": "Aplicación (client_id)",
+  "unverifiedHintClient": "client_id indicado en el id_token_hint rechazado (no verificado)",
   "applicationName": "Nombre de la aplicación",
   "redirectUri": "redirect_uri solicitado",
   "postLogoutRedirectUri": "post_logout_redirect_uri solicitado",

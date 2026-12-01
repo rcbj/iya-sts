@@ -12381,8 +12381,11 @@ class OAuth2Server {
       });
   }
 
-  // `{ ok: true, sub, claims }` or `{ ok: false, why }`. Never rejects for a
-  // bad token — only for a failure to ask at all.
+  // `{ ok: true, sub, claims }` or `{ ok: false, reason, why, params }`.
+  // `signatureVerified` is true only once the signature held (#1330), so
+  // the refusal page may quote those claims and must not call them
+  // unverified. Never rejects for a bad token — only for a failure to
+  // ask at all.
   private async verifyIdTokenHint(req: Req, hint: Json,
                                   clientId: Json): Promise<Json> {
     const { log, stsCrypto, allSigningKeysAsync, applications } = this.deps;
@@ -12498,6 +12501,10 @@ class OAuth2Server {
     if (String(claims.iss || '') !== issuer) {
       log.debug("Leaving OAuth2Server.verifyIdTokenHint(). Another issuer.");
       return { ok: false, reason: claims.iss ? 'issuer' : 'noIssuer',
+               // The signature held, so these claims are established. The
+               // refusal page may quote them and must not call them
+               // unverified (#1330).
+               signatureVerified: true,
                params: { iss: String(claims.iss || ''), issuer: issuer },
                why: (claims.iss
         ? 'the id_token_hint was issued by "' + claims.iss + '"'
@@ -12506,7 +12513,7 @@ class OAuth2Server {
     }
     if (audiences.indexOf(String(clientId)) < 0) {
       log.debug("Leaving OAuth2Server.verifyIdTokenHint(). Another client.");
-      return { ok: false, reason: 'audience',
+      return { ok: false, reason: 'audience', signatureVerified: true,
                params: { aud: [].concat(claims.aud || []).join(', '),
                          client: String(clientId || '') },
                why: 'the id_token_hint was issued to ' +
@@ -12518,7 +12525,7 @@ class OAuth2Server {
     if (claims.events !== undefined ||
         /logout\+jwt|at\+jwt/i.test(String(header.typ || ''))) {
       log.debug("Leaving OAuth2Server.verifyIdTokenHint(). Not an ID Token.");
-      return { ok: false, reason: 'signature',
+      return { ok: false, reason: 'signature', signatureVerified: true,
                why: 'the id_token_hint is not an ID Token.' };
     }
     log.debug("Leaving OAuth2Server.verifyIdTokenHint(). Verified.");
@@ -13491,6 +13498,13 @@ class OAuth2Server {
   // `ui_locales`, the client, the person — that nothing was done, the
   // section collapsed, the way back, and the diagnostics. Until then a
   // refusal was English and ended with nowhere to go.
+  //
+  // THE APPLICATION ROW IS A CLIENT THE REQUEST NAMED (#1330). `clientId`
+  // is that `client_id`, and the page's language follows it. A client id
+  // read from a hint whose signature did not verify is
+  // `unverifiedHintClient`, a row of its own. An empty value leaves its
+  // row out. The translator is not given the unverified id: a forged
+  // audience must not select a registered client's language.
   /**
    * Sends a refused sign-out as the shared error page.
    *
@@ -13498,8 +13512,10 @@ class OAuth2Server {
    * @param res - the response
    * @param info - `status`, `title` and `message` (keys under
    *   `oauthPages.logoutRefused.`), `params`, `background` (a key or ''),
-   *   `after` (a key), `clientId`, `q` (the request's parameters, where they
-   *   could be read) and `detail` (the English detail)
+   *   `after` (a key), `clientId` (the request's `client_id`),
+   *   `unverifiedHintClient` (a client id from a hint whose signature did
+   *   not verify), `q` (the request's parameters, where they could be read)
+   *   and `detail` (the English detail)
    */
   private logoutRefusal(req: Req, res: Res, info: Json): void {
     const { log, sessionOf } = this.deps;
@@ -13523,6 +13539,8 @@ class OAuth2Server {
       background: info.background ? t.html(key(info.background)) : '',
       diagnostics: [
         { label: t.text('errorPages.application'), value: info.clientId },
+        { label: t.text('errorPages.unverifiedHintClient'),
+          value: info.unverifiedHintClient },
         { label: t.text('errorPages.postLogoutRedirectUri'),
           value: q.post_logout_redirect_uri },
         { label: t.text('errorPages.state'), value: q.state },
@@ -13571,7 +13589,9 @@ class OAuth2Server {
   // The client an id_token_hint was issued to, read UNVERIFIED and only to
   // choose what it is verified against: `azp` where there is one, else the
   // one audience. `verifyIdTokenHint()` then requires it among the verified
-  // `aud`.
+  // `aud`. It may select a key. It may not be shown as the application
+  // (#1330): the refusal page labels it unverified, or leaves it out when
+  // the request named its own `client_id`.
   private hintClientOf(hint: Json): string {
     const { log } = this.deps;
     log.debug("Entering OAuth2Server.hintClientOf().");
@@ -13675,16 +13695,43 @@ class OAuth2Server {
     let clientId = String(q.client_id || '');
     let hinted: Json = null;
     if (q.id_token_hint) {
-      const hintClient = clientId || self.hintClientOf(q.id_token_hint);
+      // UNVERIFIED, AND ONLY TO SELECT (#1330). The payload's client
+      // chooses which key to try. The Application row is the request's
+      // own `client_id`. When the request named none and the signature
+      // did not verify, that payload value is a separate row that says
+      // it is unverified. A signature that did verify has established
+      // the claims, so the refusal sentence may quote them and they are
+      // not labelled unverified; the hint was still refused, so they are
+      // not the application either.
+      const requestedClient = clientId;
+      const hintNamed = self.hintClientOf(q.id_token_hint);
+      const hintClient = requestedClient || hintNamed;
       const verdict = await self.verifyIdTokenHint(req, q.id_token_hint,
                                                    hintClient);
       if (!verdict.ok) {
         errorCodes.mark(res, 'STS-OAUTH-0602');
         log.debug("Leaving OAuth2Server.logoutRequest(). The hint.");
+        let reason = String(verdict.reason || '');
+        let params = verdict.params;
+        let detail = verdict.why;
+        // `noSecret` calls that client the application. It may, when the
+        // request named it. It may not, when the name was only in the
+        // refused hint: the value then stands on the unverified row.
+        if (reason === 'noSecret' && !requestedClient) {
+          reason = 'noSecretUnverified';
+          const alg = String((verdict.params && verdict.params.alg) || '');
+          params = { alg: alg };
+          detail = 'the id_token_hint is signed with ' + alg +
+            ', and the client_id it names was not verified, so this ' +
+            'service did not treat it as an application.';
+        }
         return self.logoutRefusal(req, res, { status: 400,
-          title: 'refusedTitle', message: 'hint.' + verdict.reason,
-          params: verdict.params, background: 'hintBackground',
-          clientId: hintClient, q: q, detail: verdict.why });
+          title: 'refusedTitle', message: 'hint.' + reason,
+          params: params, background: 'hintBackground',
+          clientId: requestedClient,
+          unverifiedHintClient: (!requestedClient && hintNamed &&
+                                 !verdict.signatureVerified) ? hintNamed : '',
+          q: q, detail: detail });
       }
       hinted = verdict.claims;
       clientId = hintClient;

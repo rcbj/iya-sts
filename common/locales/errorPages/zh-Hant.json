@@ -7,6 +7,7 @@
   "portal": "前往您的帳戶",
   "diagnostics": "診斷資訊",
   "application": "應用程式（client_id）",
+  "unverifiedHintClient": "已拒絕的 id_token_hint 中指名的 client_id（未驗證）",
   "applicationName": "應用程式名稱",
   "redirectUri": "要求的 redirect_uri",
   "postLogoutRedirectUri": "要求的 post_logout_redirect_uri",

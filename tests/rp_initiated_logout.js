@@ -23,7 +23,10 @@
 //   c. THE HINT: a verified id_token_hint for THIS session signs out at once
 //      and returns to the registered address WITH state, by GET and by POST;
 //      a tampered hint, and a client_id it was not issued to, are refused
-//      and the session survives; a logout_hint naming somebody else asks.
+//      and the session survives. A refused hint's audience is not labelled
+//      as the application (#1330): with no client_id it is a row that says
+//      it is unverified, and a client_id parameter is the application.
+//      A logout_hint naming somebody else asks.
 //   d. THE RETURN: a registered client is held to its own list exactly (an
 //      unregistered address is not followed, and the page says why in a
 //      warning box beside the "signed out" one (#1302) — a query added to
@@ -352,6 +355,38 @@ function childMain() {
     note(r.status === 400 && await alive(),
          'c2. a hint that does not verify is refused, the session survives',
          r.status);
+    // c2d (#1330): the diagnostics must not present that refused hint's
+    // audience as the application. The request named no client_id, so the
+    // value hintClientOf() read is a separate row that says it is
+    // unverified. The same rule is c2e, where the request did name one.
+    const hintedClaims = JSON.parse(Buffer.from(tampered.split('.')[1],
+      'base64url').toString('utf8'));
+    const hintedAudiences = [].concat(hintedClaims.aud || []).map(String);
+    const hintedClient = String(hintedClaims.azp ||
+      (hintedAudiences.length === 1 ? hintedAudiences[0] : ''));
+    const unverifiedLabel = 'client_id named in the refused ' +
+      'id_token_hint (unverified)';
+    const diagRow = function (label, value) {
+      return '<dt>' + label + '</dt><dd><code>' + value + '</code></dd>';
+    };
+    note(r.status === 400 && !!hintedClient &&
+         String(r.text).indexOf('<dt>Application (client_id)</dt>') < 0 &&
+         String(r.text).indexOf(diagRow(unverifiedLabel, hintedClient)) > 0,
+         'c2d. a refused hint\'s audience is not labelled as the ' +
+         'application',
+         (String(r.text).match(/<dt>[^<]*<\/dt><dd><code>[^<]*/g) || [])
+           .join(' | '));
+    r = await logout({ id_token_hint: tampered, client_id: 'rl-bare' });
+    note(r.status === 400 && await alive() && hintedClient !== 'rl-bare' &&
+         String(r.text).indexOf(diagRow('Application (client_id)',
+                                        'rl-bare')) > 0 &&
+         String(r.text).indexOf(diagRow('Application (client_id)',
+                                        hintedClient)) < 0 &&
+         String(r.text).indexOf(unverifiedLabel) < 0,
+         'c2e. a client_id parameter is the application; the refused ' +
+         'hint\'s audience is not',
+         (String(r.text).match(/<dt>[^<]*<\/dt><dd><code>[^<]*/g) || [])
+           .join(' | '));
     // c2b/c2c (2026-11-04): the OpenID Foundation's
     // oidcc-rp-initiated-logout-modified-id-token-hint re-heads the hint as
     // alg none, and the refusal page must say THAT, not quote an empty key.
@@ -381,6 +416,16 @@ function childMain() {
     r = await logout({ id_token_hint: idToken, client_id: 'rl-bare' });
     note(r.status === 400 && await alive(),
          'c3. a client_id the hint was not issued to is refused', r.status);
+    // The signature verified, so the audience is a claim the sentence may
+    // quote. It is not an unverified row, and the application is the
+    // client_id the request named.
+    note(String(r.text).indexOf(diagRow('Application (client_id)',
+                                        'rl-bare')) > 0 &&
+         String(r.text).indexOf(unverifiedLabel) < 0,
+         'c3b. a verified hint against another client_id shows that ' +
+         'client_id as the application, not an unverified row',
+         (String(r.text).match(/<dt>[^<]*<\/dt><dd><code>[^<]*/g) || [])
+           .join(' | '));
     r = await logout({ id_token_hint: idToken, logout_hint: 'somebody-else' });
     note(r.status === 200 && /name="confirm_for"/.test(r.text) &&
            await alive(),
