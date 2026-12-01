@@ -98,6 +98,7 @@ import helpers = require('./helpers');
 import config = require('./config');
 import WebDocLinks = require('./web_doc_links');
 import LeavingNotice = require('./leaving_notice');
+import ScriptIntegrity = require('./script_integrity');
 
 const { log } = helpers;
 
@@ -488,6 +489,10 @@ class ShellDocument {
     }).map(function (one) {
       return ' ' + one[0] + '="' + esc(one[1]) + '"';
     }).join('');
+    // EACH SCRIPT TAG CARRIES ITS INTEGRITY AND THIS RESPONSE'S NONCE
+    // (ASVS 5.0.0 3.4.3, #2402): `policy()` reads both back off the
+    // document, so the page and its `script-src` name the same scripts.
+    const nonce = ScriptIntegrity.nonce();
     const html = '<!DOCTYPE html>\n<html lang="' + esc(spec.lang || 'en') +
       '"' + (spec.dir ? ' dir="' + esc(spec.dir) + '"' : '') + attributes +
       '><head><meta charset="utf-8"><meta name="viewport" content="' +
@@ -495,10 +500,11 @@ class ShellDocument {
       '</title>' + stylesheets.map(function (href) {
         return '<link rel="stylesheet" href="' + esc(href) + '">';
       }).join('') +
-      (checked ? '<script src="' + esc(CHECK_PATH) + '" defer></script>'
+      (checked ? ScriptIntegrity.tag(esc(CHECK_PATH),
+                   ScriptIntegrity.forPath(CHECK_PATH), nonce, true)
                : '') +
-      (refused ? '' : '<script src="' + esc(spec.script) +
-                      '" defer></script>') +
+      (refused ? '' : ScriptIntegrity.tag(esc(spec.script),
+                        ScriptIntegrity.forPath(spec.script), nonce, true)) +
       '</head><body>' + spec.open +
       (checked ? ShellDocument.unsupportedNotice(t, spec) : '') +
       (refused ? spec.refusal
@@ -562,17 +568,21 @@ class ShellDocument {
 
   /**
    * The Content-Security-Policy a shell is sent with, through
-   * `app.contentSecurityPolicy()`.
+   * `app.contentSecurityPolicy()`. Its `script-src` is the nonce and the
+   * integrity values the document's script tags carry
+   * (`ScriptIntegrity.sources()`), never `'self'` (ASVS 5.0.0 3.4.3).
    *
    * @param app - the express app, for its policy builder
    * @param options - the other listeners' origins and extra directives
+   * @param html - the document the policy is sent with
    * @returns the header value
    */
-  static policy(app: Json, options?: ServeOptions): string {
+  static policy(app: Json, options: ServeOptions | undefined,
+                html: string): string {
     log.debug("Entering ShellDocument.policy().");
     const asked = options || {};
     const directives = Object.assign({
-      'script-src': "'self'",
+      'script-src': ScriptIntegrity.sources(html),
       'connect-src': ["'self'"].concat(asked.connect || []).join(' '),
       // NO 'unsafe-inline' (2026-11-10, Qualys QID 150207): the console's and
       // the portal's inline styles are rules in their stylesheets now, so a
@@ -621,7 +631,7 @@ class ShellDocument {
                options?: ServeOptions): void {
     log.debug("Entering ShellDocument.serve().");
     const asked = options || {};
-    res.set('Content-Security-Policy', ShellDocument.policy(app, asked));
+    res.set('Content-Security-Policy', ShellDocument.policy(app, asked, html));
     if (asked.isolated) {
       res.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
       res.set('Cross-Origin-Resource-Policy', 'same-origin');

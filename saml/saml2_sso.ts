@@ -157,6 +157,7 @@ import zlib = require('zlib');
 // config.js and error_codes.js here, so it cannot join a cycle and it
 // registers no route, so its position is not a position at all.
 import realms = require('../common/realms');
+import ScriptIntegrity = require('../common/script_integrity');
 // The other listeners SAML 2.0 is on, for its metadata (#472). A LEAF.
 import listenerMap = require('../common/listener_map');
 import xmldom = require('../common/xml_parser');
@@ -2580,8 +2581,11 @@ class Saml2Sso {
         : t.html('handoff.saml2.relayStateNone')) + '</div><div>' +
       t.html('handoff.common.autopost',
              { script: BASE_PATH + '/autopost.js' }) +
-      '</div></div><script ' +
-      'src="' + BASE_PATH + '/autopost.js"></script>';
+      '</div></div>' +
+      // By its hash and this response's nonce (ASVS 5.0.0 3.4.3, #2402).
+      ScriptIntegrity.tag(BASE_PATH + '/autopost.js',
+                          ScriptIntegrity.of(AUTOPOST_SCRIPT),
+                          ScriptIntegrity.nonce());
     log.debug("Leaving Saml2Sso.postBindingPage().");
     return inner;
   }
@@ -2591,7 +2595,8 @@ class Saml2Sso {
     const { log } = this.deps.helpers;
     log.debug("Entering Saml2Sso.sendPostBinding().");
     res.set('Content-Security-Policy',
-            app.contentSecurityPolicy({ 'script-src': "'self'" }));
+            app.contentSecurityPolicy({
+              'script-src': ScriptIntegrity.sources(inner) }));
     res.status(200)
        .type('text/html')
        .set('Cache-Control', 'no-store')

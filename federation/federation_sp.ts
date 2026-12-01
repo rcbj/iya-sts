@@ -156,6 +156,7 @@
 // ---------------------------------------------------------------------------
 
 import certificateTrust = require('../common/certificate_trust');
+import ScriptIntegrity = require('../common/script_integrity');
 import zlib = require('zlib');
 import AtprotoClient = require('./atproto_client');
 import FapiClient = require('./fapi_client');
@@ -730,6 +731,11 @@ class FederationSp {
     // GET /federation/pages.js — the script of the three pages above that
     // are this service's own (#580): the landing page, and what the login
     // and linking endpoints say.
+    // ITS BYTES, FOR THE INTEGRITY VALUE THE SHELL'S TAG CARRIES (ASVS 5.0.0
+    // 3.4.3, #2402): the same file this route serves.
+    ScriptIntegrity.register(FederationPages.SCRIPT_PATH, () => {
+      return FederationPages.bundle().raw;
+    });
     app.get(FederationPages.SCRIPT_PATH, (req, res) => {
       return FederationPages.script(req, res);
     });
@@ -7926,9 +7932,14 @@ class FederationSp {
   private fragmentPage(req, res, record) {
     const { log, xmlEscape } = this.deps;
     log.debug("Entering FederationSp.fragmentPage(). id=" + record.fedId);
+    // ITS ONE SCRIPT BY ITS HASH AND THIS RESPONSE'S NONCE, never 'self'
+    // (ASVS 5.0.0 3.4.3, #2402); the policy is read off the tag drawn.
+    const tag = ScriptIntegrity.tag(federation.PATHS.fragmentScript,
+      ScriptIntegrity.of(FRAGMENT_SCRIPT), ScriptIntegrity.nonce());
     res.status(200).type('html').set('Cache-Control', 'no-store')
        .set('Content-Security-Policy',
-            app.contentSecurityPolicy({ 'script-src': "'self'" }))
+            app.contentSecurityPolicy({
+              'script-src': ScriptIntegrity.sources(tag) }))
        .send(this.page('Signing in',
          '<h1>Signing in</h1><p class="note">The answer from ' +
          xmlEscape(String(record.fedName || record.fedId)) + ' is in this ' +
@@ -7937,8 +7948,7 @@ class FederationSp {
          'class="bad">This step needs its script: the partner sent its ' +
          'answer in the URL fragment, which a browser never sends to a ' +
          'server, and no form can carry it without one.</p></noscript>' +
-         '<script src="' + federation.PATHS.fragmentScript +
-         '"></script>'));
+         tag));
     log.debug("Leaving FederationSp.fragmentPage().");
   }
 

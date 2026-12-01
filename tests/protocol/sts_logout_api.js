@@ -272,9 +272,9 @@ async function shellSection() {
     assert.strictEqual(r.status, 200, r.text.slice(0, 300));
     assert.ok(/no-store/.test(String(r.headers.get("cache-control"))));
     assert.ok(r.text.indexOf('<script src="/realm/' + REALM +
-              '/logout/signout.js" defer></script>') > 0 ||
-              r.text.indexOf('<script src="/logout/signout.js" defer>' +
-              '</script>') > 0, r.text.slice(0, 600));
+              '/logout/signout.js" defer integrity="') > 0 ||
+              r.text.indexOf('<script src="/logout/signout.js" defer ' +
+              'integrity="') > 0, r.text.slice(0, 600));
     assert.ok(/<link rel="stylesheet" href="[^"]*\/logout\/signout\.css">/
       .test(r.text), r.text.slice(0, 600));
     assert.ok(/<noscript>/.test(r.text));
@@ -283,7 +283,7 @@ async function shellSection() {
   check("1b. its policy keeps frame-ancestors and allows script, style and " +
         "API from 'self' only", function () {
     assert.ok(/frame-ancestors 'none'/.test(csp), csp);
-    assert.ok(/script-src 'self'(;|$)/.test(csp), csp);
+    assert.ok(/script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+(;|$)/.test(csp), csp);
     assert.ok(/connect-src 'self'/.test(csp), csp);
     assert.ok(!/unsafe-inline/.test(csp), csp);
   });

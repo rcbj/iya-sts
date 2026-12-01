@@ -311,6 +311,11 @@ function normalise(wire) {
   const opaque = new RegExp("(<(?:[A-Za-z0-9]+:)?(?:" + OPAQUE.join("|") +
                             ")(?:\\s[^>]*)?>)[^<]*(</)", "g");
   const PATTERNS = [
+    // A PAGE'S SCRIPTS BY HASH AND NONCE (#2402): the nonce differs per
+    // response and the hash per build; tests/script_integrity.js checks
+    // both, so here each is a placeholder.
+    ["scripts", /'nonce-[A-Za-z0-9_-]+'( 'sha384-[A-Za-z0-9+\/=]+')+/g],
+    ["sri", /integrity=\\"sha384-[A-Za-z0-9+\/=]+\\" nonce=\\"[A-Za-z0-9_-]+\\"/g],
     ["footer", /<footer class=\\"sts-footer\\".*?<\/footer>/g],
     ["footercss", /body:has\(>\.sts-footer\).*?\.sts-footer-social\{gap:18px\}\}/g],
     ["param", /\b(SAMLart|SAMLResponse|SAMLRequest|Signature)=[^&"\\\s]+/g],

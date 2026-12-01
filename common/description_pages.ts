@@ -67,6 +67,7 @@ import helpers = require('./helpers');
 import realms = require('./realms');
 import PageLocale = require('./page_locale');
 import ShellDocument = require('./shell_document');
+import ScriptIntegrity = require('./script_integrity');
 import listenerMap = require('./listener_map');
 
 type Json = any;
@@ -162,6 +163,12 @@ class DescriptionPages {
     const authnAt = DescriptionPages.authnElsewhere(req);
     // THE NOTICE IN THE REQUEST'S LANGUAGE (#2220), from `browser`.
     const said = ShellDocument.translator();
+    // ITS BYTES, FOR THE INTEGRITY VALUE THE SHELL'S TAG CARRIES (ASVS 5.0.0
+    // 3.4.3, #2402): the same file this family's description.js serves.
+    ScriptIntegrity.register(DescriptionPages.scriptPath(spec.base),
+      function () {
+        return DescriptionPages.bundle().raw;
+      });
     const html = ShellDocument.document({
       title: spec.title,
       attributes: ([['data-sts-prefix', realms.currentPrefix()],
@@ -188,7 +195,7 @@ class DescriptionPages {
        .set('Cache-Control', 'no-store')
        .set('Content-Security-Policy', ShellDocument.policy(app, {
          connect: ShellDocument.originsOf([authnAt]),
-         csp: { 'style-src': "'self'" } }))
+         csp: { 'style-src': "'self'" } }, html))
        .send(html);
     log.debug("Leaving DescriptionPages.send().");
   }

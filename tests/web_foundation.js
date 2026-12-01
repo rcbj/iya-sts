@@ -172,14 +172,19 @@ function childMain() {
       [{ ok: false }, { oauth: odd }]
     ];
     const shellDiffers = [];
+    // EACH TAG'S INTEGRITY AND NONCE (#2402) are the one change since: a
+    // nonce differs per document, so both are taken out before comparing.
+    const unmarked = function (html) {
+      return html.replace(/ integrity="sha384-[^"]+" nonce="[^"]+"/g, '');
+    };
     shellCases.forEach(function (one, at) {
-      const a = admin.shellDocument(one[0], one[1]);
+      const a = unmarked(admin.shellDocument(one[0], one[1]));
       const b = adminBefore(one[0], one[1]);
       if (a !== b) {
         shellDiffers.push('console case ' + at + ': ' +
                           JSON.stringify([a.length, b.length]));
       }
-      const c = portal.shellDocument(one[0], one[1]);
+      const c = unmarked(portal.shellDocument(one[0], one[1]));
       const d = portalBefore(one[0], one[1]);
       if (c !== d) {
         shellDiffers.push('portal case ' + at + ': ' +
@@ -190,27 +195,34 @@ function childMain() {
          'A1. the console\'s and the portal\'s shells, drawn through ' +
          'ShellDocument, are to the byte what each drew by hand (' +
          shellCases.length + ' cases each)', shellDiffers.join('; '));
+    // The script-src is read off the document the policy is sent with.
+    const ScriptIntegrity = require(ROOT_DIR + '/common/script_integrity');
+    const drawnShell = admin.shellDocument({ ok: true }, {});
+    const drawnSources = ScriptIntegrity.sources(drawnShell);
     const consoleBefore = app.contentSecurityPolicy({
-      'script-src': "'self'",
+      'script-src': drawnSources,
       'connect-src': "'self' https://as.example",
       // No 'unsafe-inline' since 2026-11-10 (shell_document.ts).
       'style-src': "'self'" });
     const portalPolicy = app.contentSecurityPolicy({
-      'script-src': "'self'",
+      'script-src': drawnSources,
       'connect-src': "'self' https://as.example",
       'style-src': "'self'",
       'img-src': "'self' data:" });
     const tried = ShellDocument.policy(app, {
       connect: ShellDocument.originsOf(['https://as.example/realm/a',
                                         '', 'https://as.example:443/x']),
-      csp: { 'frame-ancestors': '*', 'base-uri': '*' } });
+      csp: { 'frame-ancestors': '*', 'base-uri': '*' } }, drawnShell);
     note(ShellDocument.policy(app, {
            connect: ShellDocument.originsOf(['https://as.example/realm/a',
-                                             'https://as.example/b']) }) ===
+                                             'https://as.example/b']) },
+           drawnShell) ===
            consoleBefore &&
          ShellDocument.policy(app, {
            connect: ['https://as.example'],
-           csp: { 'img-src': "'self' data:" } }) === portalPolicy &&
+           csp: { 'img-src': "'self' data:" } }, drawnShell) ===
+           portalPolicy && /'nonce-/.test(drawnSources) &&
+           !/'self'/.test(drawnSources) &&
          /frame-ancestors 'none'/.test(tried) &&
          /base-uri 'none'/.test(tried) && !/frame-ancestors \*/.test(tried),
          'A2. a shell\'s policy is the one the hand code set, through ' +

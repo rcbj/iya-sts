@@ -117,6 +117,7 @@ import xmldom = require('../common/xml_parser');
 const { DOMParser } = xmldom;
 // One signer and one verifier for the whole service since 2026-08-27.
 import stsCrypto = require('../common/crypto');
+import ScriptIntegrity = require('../common/script_integrity');
 import app = require('../common/app');
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
@@ -898,8 +899,11 @@ class WsFederation {
                       : t.html('handoff.wsfed.wctxNone')) +
       '</div><div>' +
       t.html('handoff.common.autopost', { script: '/wsfed/autopost.js' }) +
-      '</div></div><script ' +
-      'src="/wsfed/autopost.js"></script>';
+      '</div></div>' +
+      // By its hash and this response's nonce (ASVS 5.0.0 3.4.3, #2402).
+      ScriptIntegrity.tag('/wsfed/autopost.js',
+                          ScriptIntegrity.of(AUTOPOST_SCRIPT),
+                          ScriptIntegrity.nonce());
     log.debug("Leaving WsFederation.signInResponsePage().");
     return inner;
   }
@@ -909,8 +913,11 @@ class WsFederation {
     log.debug("Entering WsFederation.sendSignInResponse().");
     // The same shape of exception the WebAuthn page takes, and no wider: a
     // named resource, not 'unsafe-inline'.
+    // The script the page names, by its hash and nonce, read off the tag
+    // (ASVS 5.0.0 3.4.3, #2402).
     res.set('Content-Security-Policy',
-            app.contentSecurityPolicy({ 'script-src': "'self'" }));
+            app.contentSecurityPolicy({
+              'script-src': ScriptIntegrity.sources(inner) }));
     res.status(200).type('text/html').set('Cache-Control', 'no-store')
        .send(this.page(t.text('handoff.wsfed.signingIn.title'), inner, t));
     log.debug("Leaving WsFederation.sendSignInResponse().");

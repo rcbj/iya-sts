@@ -692,6 +692,7 @@ import PageLocale = require('../common/page_locale');
 // THE SIGN-IN SURFACE'S SHELL AND BUNDLE (#571, 3cl). A LIBRARY (rule 3):
 // `helpers` and node's modules; it takes the express app as an argument.
 import ShellDocument = require('../common/shell_document');
+import ScriptIntegrity = require('../common/script_integrity');
 import WebCardCss = require('../common/web_card_css');
 // THE ATTESTATION STATEMENT, VERIFIED (#105). Rule 3 as well: a library that
 // requires the policy above, `crypto`, `pki` and `error_codes`, and reaches
@@ -16108,11 +16109,13 @@ class Authn {
   //
   // SCRIPT IS REQUIRED (rcbj on #569 and #571): no form is drawn here for a
   // browser without it — the `<noscript>` says so — and no submit button
-  // stands in for the script. The policy is the shell's: `script-src
-  // 'self'` (the bundle, and `/authn/fingerprint.js` where the realm turns
-  // the fingerprint on), `connect-src 'self'` (the API, `/web` and the
-  // language chooser are this service's own paths on this listener: `/authn`
-  // and `/authn-api` are one application, #472), `style-src 'self'` (the
+  // stands in for the script. The policy is the shell's: `script-src`
+  // the bundle's hash and this response's nonce (ASVS 5.0.0 3.4.3, #2402;
+  // the nonce also admits `/authn/fingerprint.js`, which the bundle loads
+  // where the realm turns the fingerprint on), `connect-src 'self'` (the
+  // API, `/web` and the language chooser are this service's own paths on
+  // this listener: `/authn` and `/authn-api` are one application, #472),
+  // `style-src 'self'` (the
   // card from `/web/card.css`, nothing inline), `frame-ancestors` re-added by
   // `app.contentSecurityPolicy()` whatever is asked. A WebAuthn ceremony
   // needs nothing more.
@@ -22221,6 +22224,11 @@ class Authn {
 
     // THE SIGN-IN SURFACE'S SCRIPT (#571): brotli, gzip or neither, by the
     // request's Accept-Encoding, from the build's precompressed files.
+    // ITS BYTES, FOR THE INTEGRITY VALUE THE SHELL'S TAG CARRIES (ASVS 5.0.0
+    // 3.4.3, #2402): the same file this route serves.
+    ScriptIntegrity.register(SIGNIN_SCRIPT_PATH, () => {
+      return this.signInBundle().raw;
+    });
     app.get(SIGNIN_SCRIPT_PATH, (req, res) => {
       log.debug("Entering the sign-in surface's script.");
       ShellDocument.sendFile(req, res, this.signInBundle(),
