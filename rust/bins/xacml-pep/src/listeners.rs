@@ -1174,8 +1174,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_refused_bind_is_reported_and_tried_again() {
         let listeners = set(refusing(), false);
-        let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = held.local_addr().unwrap().port();
+        let (held, port) = held_port_outside_the_ephemeral_range();
         listeners
             .reconcile(vec![def("busy", false, false, port)])
             .await;
@@ -1186,14 +1185,43 @@ mod tests {
         let report = listeners.report();
         assert_eq!(report["listeners"][0]["reason"], "address-in-use");
         drop(held);
-        listeners
-            .reconcile(vec![def("busy", false, false, port)])
-            .await;
+        // The listener set tries a refused bind again at the next
+        // reconcile; anything else on the host may still take the port in
+        // the moment it is free, so a few reconciles are allowed before
+        // the bind is asserted (#2396).
+        for _ in 0..20 {
+            listeners
+                .reconcile(vec![def("busy", false, false, port)])
+                .await;
+            if listeners.states()[0].1 == "listening" {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
         assert_eq!(
             listeners.states(),
             vec![("busy".to_string(), "listening", "none")]
         );
         assert!(get(port).await.unwrap().ends_with("api"));
+    }
+
+    /// A port held by this test, chosen BELOW the ephemeral range (#2396).
+    /// The other tests here, and every test in the crate that binds
+    /// `127.0.0.1:0`, are handed ports from the ephemeral range (Linux
+    /// 32768-60999, Windows 49152-65535), so a port from 20000-29999 is
+    /// never one of theirs: not while it is held, and not in the moment
+    /// after it is released and before the listener set binds it again.
+    /// A port `:0` handed out was one any parallel test could be given the
+    /// instant it was freed, which failed about one run in eight.
+    fn held_port_outside_the_ephemeral_range() -> (std::net::TcpListener, u16) {
+        let start = 20000 + (std::process::id() % 10000) as u16;
+        for step in 0..10000u16 {
+            let port = 20000 + (start - 20000 + step) % 10000;
+            if let Ok(held) = std::net::TcpListener::bind(("127.0.0.1", port)) {
+                return (held, port);
+            }
+        }
+        panic!("no free port in 20000-29999");
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
