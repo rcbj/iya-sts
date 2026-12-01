@@ -871,7 +871,7 @@ async function ensureTransitKey(token) {
 async function ensurePolicy(token) {
   log.debug("Entering ensurePolicy().");
   await writePolicy(token, POLICY_NAME, POLICY_FILE,
-                    'read on two paths and no write anywhere');
+                    'read on the secrets\' paths and no write anywhere');
   // #254: the start-up secrets' read, and the seeder's two acts.
   await writePolicy(token, ADMIN_POLICY_NAME, ADMIN_POLICY_FILE,
                     'read on secret/' + ADMIN_SECRET_PATH + ' and nothing ' +
@@ -880,9 +880,9 @@ async function ensurePolicy(token) {
                     'issue the client certificate and mint ' +
                     ADMIN_POLICY_NAME + ' and ' + DATABASE_ROLE +
                     ' tokens, and nothing else');
-  // #2412: the database login's write, on the one path it is read from.
+  // #2412: the database login's write, on the password's own secret.
   await writePolicy(token, DATABASE_POLICY_NAME, DATABASE_POLICY_FILE,
-                    'read and update on secret/' + SECRET_PATH +
+                    'read and update on secret/' + DATABASE_SECRET_PATH +
                     ', and nothing else');
   log.debug("Leaving ensurePolicy().");
 }
