@@ -215,6 +215,8 @@ schemas are in `GET /admin-api/account-api`.
   an administrator did. A revoked certificate counts until it expires, and
   an issuance that also makes an ML-DSA certificate counts two. Past it the
   issuance is refused with HTTP 429 (`STS-SSHCA-0012`) until one expires.
+  A request that names no person to issue the certificate to is refused
+  with HTTP 400 (`STS-SSHCA-0013`): there is nobody to count it against.
 - **Security keys (`sk-ssh-ed25519@openssh.com`,
   `sk-ecdsa-sha2-nistp256@openssh.com`).** Generate the key with a
   challenge and keep the attestation:
@@ -1019,8 +1021,14 @@ one per device. A revoked certificate counts until it expires, so revoking one
 does not make room for another; somebody who already held more keeps them and
 is refused only the next one. An issue that names the certificates it
 replaces (`replaces`) revokes them in the same act, and they stop counting
-at once. Each has a **Revoke** button; revocation is real — the CRL, the OCSP
-responder, and every door that reads a certificate refuse it.
+at once. If one of those revocations cannot be made at that moment, it
+is kept as owed and made within minutes by the `pki.tls-owed-revocations`
+job (`STS-PKI-0325`), so a replaced certificate never stays valid beside its
+successor. The first issuance in a realm whose certificate register is
+large may be refused with HTTP 503 (`STS-PKI-0324`) while the count of what
+each holder holds is filled; try again a minute later. Each has a **Revoke**
+button; revocation is real — the CRL, the OCSP responder, and every door
+that reads a certificate refuse it.
 
 ```bash
 curl --cert alice-laptop-tls-client-chain.pem \

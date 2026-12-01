@@ -535,6 +535,14 @@
     "en": "9f554107fb7b0ba2",
     "text": "Incluye en la CRL de su autoridad los pares de claves de firma que una rotación reemplazó y cuya inclusión falló en su momento, para que una parte que confía y lee la CRL o consulta al respondedor OCSP sepa que están revocados sin que la persona vuelva a actuar."
   },
+  "sched.jobs.pki.tls-owed-revocations.title": {
+    "en": "f3cdad94d1310f3d",
+    "text": "Revocaciones pendientes de certificados TLS"
+  },
+  "sched.jobs.pki.tls-owed-revocations.describe": {
+    "en": "28d0d593bb87e70f",
+    "text": "Revoca los certificados de cliente TLS y de firma de mensajes que una rotación reemplazó, o que una emisión creó y no pudo conservar, cuya revocación no se produjo en su momento, y resuelve una emisión cuyo proceso se detuvo, para que ninguno siga siendo válido sin que el titular vuelva a actuar."
+  },
   "sched.jobs.post-login.activity-mail.title": {
     "en": "ae44cc986739ab6b",
     "text": "Correo de actividades posteriores al inicio de sesión"

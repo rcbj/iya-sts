@@ -535,6 +535,14 @@
     "en": "9f554107fb7b0ba2",
     "text": "将轮换所替换、当时列入失败的签名密钥对列入其颁发机构的 CRL，使读取 CRL 或询问 OCSP 响应器的依赖方无需此人再次操作即可得知它们已被吊销。"
   },
+  "sched.jobs.pki.tls-owed-revocations.title": {
+    "en": "f3cdad94d1310f3d",
+    "text": "待完成的 TLS 证书吊销"
+  },
+  "sched.jobs.pki.tls-owed-revocations.describe": {
+    "en": "28d0d593bb87e70f",
+    "text": "吊销轮换所替换的、或某次签发生成却未能保留的、当时未能吊销的 TLS 客户端证书和消息签名证书，并处理进程中途停止的签发，使任何证书都不会在持有者未再次操作的情况下保持有效。"
+  },
   "sched.jobs.post-login.activity-mail.title": {
     "en": "ae44cc986739ab6b",
     "text": "登录后活动邮件"

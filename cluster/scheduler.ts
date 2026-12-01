@@ -5047,6 +5047,17 @@ const personAssertionsModule = require('../common/person_assertions');
 if (typeof personAssertionsModule.ensureListingJob === 'function') {
   personAssertionsModule.ensureListingJob(scheduler);
 }
+// #2373's follow-up: the TLS certificate revocations owed, made by a realm
+// job. NOT required from here: that module loads `pki.js` and its
+// neighbours, whose load-time effects belong to the require order, so it is
+// registered here only if it is loaded already, and otherwise by the module
+// itself as it finishes loading.
+const tlsClientCached = require.cache[
+  require.resolve('../common/tls_client_certificates')];
+if (tlsClientCached && tlsClientCached.loaded &&
+    typeof tlsClientCached.exports.ensureOwedJob === 'function') {
+  tlsClientCached.exports.ensureOwedJob(scheduler);
+}
 // #2220: the shared secrets' rotation and refresh, for the same reason —
 // required here, because `cluster_secrets.ts` does not require this module
 // and so the require closes no cycle.

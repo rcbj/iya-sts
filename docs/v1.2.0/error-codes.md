@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6256** of them, in **59** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6258** of them, in **59** subsystems.
 
 ## Where a code appears
 
@@ -58,7 +58,7 @@ is an ordinary outcome.
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 90
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
 * [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 219
-* [Certificate authority (`STS-PKI`)](#sts-pki) — 310
+* [Certificate authority (`STS-PKI`)](#sts-pki) — 312
 * [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 58
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 74
 * [EST (RFC 7030) (`STS-EST`)](#sts-est) — 30
@@ -1213,6 +1213,8 @@ Raised from: common/pki.js, common/pki_authoring.ts, common/pki_revocation.js, c
 | `STS-PKI-0321` | An RFC 7523 or RFC 7522 key pair replaced in the act that issued its successor is revoked on the person's entry, and putting its certificate on its authority's CRL failed (#2373). Every door here refuses it already; it is listed by the pki.replaced-key-listing job within minutes, at the next issuance or revocation for that person, or by revoking it on /admin/pki. | recorded only: an error log line; the issuance succeeded |
 | `STS-PKI-0322` | A certificate was issued to a holder and never written onto their entry or count — the write refused, the issuance stopped by a crash — so it was revoked rather than left valid with nobody holding it (#2373). A crash's certificates are revoked by the holder's next issuance. | recorded only: a warning log line |
 | `STS-PKI-0323` | The writes of an issuance did not commit, and the holder's issuance lock was given back anyway (#2373): holding it for its lifetime blocked the holder for a write that did not happen. The next issuance counts what the store holds. | recorded only: a warning log line |
+| `STS-PKI-0324` | A TLS client or message-signing certificate was not issued because the realm's count of what each holder holds is being filled from its certificate register for the first time, and that register is too large to read during a request (#2373's follow-up). The count is filled in the background; the next attempt is issued. | HTTP 503 |
+| `STS-PKI-0325` | A revocation this service owes could not be made: a certificate a rotation replaced, or one an issuance made and could not keep (#2373's follow-up). It stays owed, and the pki.tls-owed-revocations job makes it. | recorded only: an error log line |
 
 ## STS-ENROLL
 
