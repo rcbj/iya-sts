@@ -412,12 +412,12 @@
     "text": "Lägger till preload i Strict-Transport-Security, som bara produktläget skickar, så att värdnamnet kan skickas in till webbläsarnas förladdningslista på hstspreload.org. Förladdning binder hela den registrerbara domänen och varje underdomän till HTTPS i alla webbläsare, och att lämna listan tar månader. Skickas bara medan Tillämpa HSTS på underdomäner är på."
   },
   "account.dormantAfterDays|label": {
-    "en": "a21ed6156e1ab65c",
-    "text": "Ett konto är vilande efter (dagar utan inloggning)"
+    "en": "736a3224376379e5",
+    "text": "Ett konto är vilande efter (dagar utan aktivitet)"
   },
   "account.dormantAfterDays|description": {
-    "en": "76ca8578cde52fee",
-    "text": "Directory > Account review listar en person som inte har loggat in, löst in en uppdateringstoken eller återvänt till en session för enkel inloggning på så här många dagar. En person som tjänsten inte har sett aktiv sedan den började registrera det räknas från den senaste multifaktorinloggningen eller när kontot skapades, och listan anger vilket. Att lista tar inte bort något."
+    "en": "35eda736831a72bf",
+    "text": "Directory > Account review listar en person som på så här många dagar inte har loggat in, löst in en uppdateringstoken, återvänt till en session för enkel inloggning, fortsatt en GNAP-behörighet eller förnyat en Kerberos-biljett. En person som tjänsten inte har sett aktiv sedan den började registrera det räknas från den senaste multifaktorinloggningen eller när kontot skapades, och listan anger vilket. Att lista tar inte bort något."
   },
   "account.disabledReviewAfterDays|label": {
     "en": "638fcd21cc44399f",

@@ -412,12 +412,12 @@
     "text": "在 Strict-Transport-Security 中添加 preload(仅产品模式发送该标头),以便可以在 hstspreload.org 将主机名提交到浏览器的预加载列表。预加载会使整个可注册域及其每个子域在所有浏览器中都只能使用 HTTPS,而退出该列表需要数月。仅在“对子域应用 HSTS”开启时发送。"
   },
   "account.dormantAfterDays|label": {
-    "en": "a21ed6156e1ab65c",
-    "text": "帐户在多少天未登录后变为休眠"
+    "en": "736a3224376379e5",
+    "text": "帐户在以下天数后视为休眠（无活动天数）"
   },
   "account.dormantAfterDays|description": {
-    "en": "76ca8578cde52fee",
-    "text": "Directory > Account review 列出在这么多天内未登录、未兑换刷新令牌、也未回到单点登录会话的人员。自本服务开始记录以来未见其活动的人员，从其最后一次多因素登录或其创建时起计算，列表会注明是哪一种。列出不会删除任何内容。"
+    "en": "35eda736831a72bf",
+    "text": "Directory > Account review 列出在这么多天内未登录、未兑换刷新令牌、未回到单点登录会话、未继续 GNAP 授权、也未续订 Kerberos 票据的人员。自本服务开始记录以来未见其活动的人员，从其最后一次多因素登录或其创建时起计算，列表会注明是哪一种。列出不会删除任何内容。"
   },
   "account.disabledReviewAfterDays|label": {
     "en": "638fcd21cc44399f",

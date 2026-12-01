@@ -412,12 +412,12 @@
     "text": "Ajoute preload à Strict-Transport-Security, que seul le mode produit envoie, afin que le nom d'hôte puisse être soumis à la liste de préchargement des navigateurs sur hstspreload.org. Le préchargement engage tout le domaine enregistrable et chaque sous-domaine à utiliser HTTPS dans tous les navigateurs, et quitter la liste prend des mois. Envoyé seulement tant que Appliquer HSTS aux sous-domaines est activé."
   },
   "account.dormantAfterDays|label": {
-    "en": "a21ed6156e1ab65c",
-    "text": "Un compte est inactif après (jours sans connexion)"
+    "en": "736a3224376379e5",
+    "text": "Un compte est inactif après (jours sans activité)"
   },
   "account.dormantAfterDays|description": {
-    "en": "76ca8578cde52fee",
-    "text": "Directory > Account review liste une personne qui ne s’est pas connectée, n’a pas utilisé de jeton d’actualisation ni n’est revenue à une session d’authentification unique depuis ce nombre de jours. Une personne que ce service n’a pas vue active depuis qu’il l’enregistre est comptée depuis sa dernière connexion multifacteur ou sa création, et la liste indique laquelle. Lister ne supprime rien."
+    "en": "35eda736831a72bf",
+    "text": "Directory > Account review liste une personne qui, depuis ce nombre de jours, ne s’est pas connectée, n’a pas utilisé de jeton d’actualisation, n’est pas revenue à une session d’authentification unique, n’a pas poursuivi d’autorisation GNAP et n’a pas renouvelé de ticket Kerberos. Une personne que ce service n’a pas vue active depuis qu’il l’enregistre est comptée depuis sa dernière connexion multifacteur ou sa création, et la liste indique laquelle. Lister ne supprime rien."
   },
   "account.disabledReviewAfterDays|label": {
     "en": "638fcd21cc44399f",

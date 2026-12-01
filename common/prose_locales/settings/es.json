@@ -412,12 +412,12 @@
     "text": "Añade preload a Strict-Transport-Security, que solo envía el modo producto, para que el nombre de host pueda enviarse a la lista de precarga de los navegadores en hstspreload.org. La precarga compromete todo el dominio registrable y cada subdominio a usar HTTPS en todos los navegadores, y salir de la lista lleva meses. Solo se envía mientras Aplicar HSTS a los subdominios está activado."
   },
   "account.dormantAfterDays|label": {
-    "en": "a21ed6156e1ab65c",
-    "text": "Una cuenta está inactiva tras (días sin iniciar sesión)"
+    "en": "736a3224376379e5",
+    "text": "Una cuenta está inactiva tras (días sin actividad)"
   },
   "account.dormantAfterDays|description": {
-    "en": "76ca8578cde52fee",
-    "text": "Directory > Account review lista a una persona que no ha iniciado sesión, canjeado un token de actualización ni vuelto a una sesión de inicio de sesión único durante este número de días. Una persona a la que este servicio no ha visto activa desde que empezó a registrarlo se cuenta desde su último inicio de sesión multifactor o su creación, y la lista indica cuál. Listar no elimina nada."
+    "en": "35eda736831a72bf",
+    "text": "Directory > Account review lista a una persona que durante este número de días no ha iniciado sesión, canjeado un token de actualización, vuelto a una sesión de inicio de sesión único, continuado una concesión GNAP ni renovado un ticket Kerberos. Una persona a la que este servicio no ha visto activa desde que empezó a registrarlo se cuenta desde su último inicio de sesión multifactor o su creación, y la lista indica cuál. Listar no elimina nada."
   },
   "account.disabledReviewAfterDays|label": {
     "en": "638fcd21cc44399f",
