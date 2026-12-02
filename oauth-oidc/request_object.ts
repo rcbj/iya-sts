@@ -807,6 +807,27 @@ class RequestObject {
         'client registered request_object_encryption_alg "' + registeredAlg +
         '" with enc "' + registeredEnc + '".');
     }
+    // PBES2 ONLY FOR A CLIENT THAT REGISTERED IT. A PBES2 request object is
+    // keyed by the client secret stretched with a `p2c` the SENDER chose
+    // (RFC 7518 section 4.8), so opening one costs this service up to
+    // PBES2_MAX_ITERATIONS of PBKDF2 on libuv's thread pool, and at
+    // /authorize that is spent before anything about the request is
+    // authenticated: the client_id is the request's own claim. So it is
+    // opened only for a client whose registration says
+    // request_object_encryption_alg is that PBES2 alg (the check above has
+    // already held a registered client to its alg). The algorithms stay in
+    // request_object_encryption_alg_values_supported: that member is what a
+    // client may REGISTER (OpenID Connect Dynamic Client Registration section
+    // 2 is checked against it), and taking them out would refuse the one
+    // client that should be served. Every other alg is opened as before.
+    if (/^PBES2-/.test(alg) && registeredAlg !== alg) {
+      log.debug("Leaving RequestObject.decrypt(). PBES2 not registered.");
+      return self.refusal('STS-KEYS-0269', 'invalid_request_object',
+        'the request object is encrypted "' + alg + '", a password-based ' +
+        'algorithm, and this authorization server opens one only for a ' +
+        'client that registered request_object_encryption_alg "' + alg +
+        '".');
+    }
     // The ML-KEM and HPKE algs only where the realm holds a key (#82).
     const offeredAlgs = helpers.decryptableJweAlgs(
       (profile && profile.encryptionAlgs) ||

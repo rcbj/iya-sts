@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6330** of them, in **59** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6334** of them, in **59** subsystems.
 
 ## Where a code appears
 
@@ -57,7 +57,7 @@ is an ordinary outcome.
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 36
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 90
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
-* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 228
+* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 232
 * [Certificate authority (`STS-PKI`)](#sts-pki) — 314
 * [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 58
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 74
@@ -909,6 +909,10 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0265` | A caller asked the shared XML signature verifier (`verifyXmlSignature()` or `verifyXmlElementSignature()`) to verify a document without naming a certificate or public key. Nothing was verified: a key carried in the document's own ds:KeyInfo is never used. A defect in the caller. | refusal by the calling protocol |
 | `STS-KEYS-0266` | An XML signature was not checked: a Reference names a Transform this service does not accept, or carries a Transforms or Transform element outside the XML Signature namespace. Refused before anything was canonicalized or digested. | refusal by the calling protocol |
 | `STS-KEYS-0267` | An XML signature was not checked: its ds:Signature carries more than one SignedInfo or SignatureValue, or one of them outside the XML Signature namespace. | refusal by the calling protocol |
+| `STS-KEYS-0269` | A request object was encrypted with a PBES2 algorithm by a client that did not register request_object_encryption_alg as that algorithm. It was refused before any key was derived: a PBES2 request object is opened only for a client that registered it. | invalid_request_object (HTTP 400) |
+| `STS-KEYS-0270` | A JWT verified by the shared verifier carries an exp or nbf claim that is not a finite number (RFC 7519 sections 4.1.4 and 4.1.5). It was refused, as jsonwebtoken refuses one. | the verification fails as an invalid token would |
+| `STS-KEYS-0271` | A JWS or JWE protected header carries a crit header parameter that names an extension this service does not understand, or is malformed: not a non-empty array of names, naming a registered header parameter, or naming one the header does not carry (RFC 7515 section 4.1.11, RFC 7516 section 4.1.13). Refused before the signature is checked or any key is used. | the verification or decryption fails as an invalid token would |
+| `STS-KEYS-0272` | A JWS was presented for verification with a key of the wrong kind for its algorithm: a non-RSA key for RS* or PS*, an EC key on another curve for ES*, a non-Edwards key for EdDSA, a non-AKP key or one for another algorithm for a post-quantum algorithm, or an asymmetric key or PEM text for HS* (RFC 8725 section 3.1). Nothing was verified. | the verification fails as an invalid token would |
 
 ## STS-PKI
 

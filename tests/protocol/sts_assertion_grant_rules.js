@@ -524,9 +524,9 @@ async function matrix(k) {
   const huge = await grant(jwe({ alg: "PBES2-HS256+A128KW", enc: "A256GCM",
     secret: SECRET, p2c: 2000000000, plaintext: innerFor(k) }));
   check("A6. a PBES2 assertion asking for two billion iterations is " +
-        "refused before anything is derived: at most 1000000", function () {
+        "refused before anything is derived: at most 600000", function () {
           assert.strictEqual(huge.status, 400, huge.raw.slice(0, 300));
-          assert.ok(/at most 1000000/.test(huge.body.error_description),
+          assert.ok(/at most 600000/.test(huge.body.error_description),
                     huge.raw.slice(0, 300));
         });
   log.debug("Leaving matrix().");

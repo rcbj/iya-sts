@@ -984,6 +984,33 @@ function childMain() {
          refusedWith(r, 'invalid_request_object', /encrypted to the key/),
          '3bq. another realm\'s published key opens nothing here',
          r.text.slice(0, 160));
+    // PBES2 (a password, stretched by a `p2c` the sender chose) is opened
+    // only for a client that registered it; discovery still lists it, as
+    // what a client may register.
+    make('r91-pbes2', {
+      oauthRequestObjectEncryptionAlg: 'PBES2-HS256+A128KW',
+      oauthRequestObjectEncryptionEnc: 'A256GCM' });
+    r = await sent(await stsCrypto.encryptJweCompactAsync(good('r91'), {
+      alg: 'PBES2-HS256+A128KW', enc: 'A256GCM', secret: SECRET,
+      cty: 'JWT' }));
+    note(refusedWith(r, 'invalid_request_object', /password-based/),
+         '3bq2. a PBES2 request object from a client that did not register ' +
+         'PBES2 is refused before any key is derived', r.text.slice(0, 200));
+    r = await sent(await stsCrypto.encryptJweCompactAsync(good('r91-pbes2'), {
+      alg: 'PBES2-HS256+A128KW', enc: 'A256GCM', secret: SECRET,
+      cty: 'JWT' }), 'r91-pbes2');
+    note(toSignIn(r), '3bq3. and opened, with the client secret as the ' +
+         'password, for the client that registered it', r.status + ' ' +
+         r.text.slice(0, 200));
+    const pbesMeta = (await request(port, 'GET',
+                                '/.well-known/oauth-authorization-server'))
+      .json || {};
+    note((pbesMeta.request_object_encryption_alg_values_supported || [])
+      .indexOf('PBES2-HS256+A128KW') >= 0,
+         '3bq4. discovery still lists PBES2 for request objects, as an ' +
+         'algorithm a client may register',
+         JSON.stringify(
+           pbesMeta.request_object_encryption_alg_values_supported));
 
     // --- h. profile narrowing and PAR -------------------------------------------
     await request(port, 'GET', '/.well-known/oauth-authorization-server/r91np');

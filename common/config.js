@@ -1732,7 +1732,7 @@ const SETTINGS = [
     label: 'Fewest PBKDF2 iterations accepted in a PBES2 JWE',
     env: 'STS_SECURITY_PBES2_MIN_ITERATIONS', type: 'int',
     dflt: strongerInProduct(600000, 1000), derived: true,
-    min: 1000, max: 1000000, runtime: true,
+    min: 1000, max: 600000, runtime: true,
     description: 'A JWE encrypted to a password (PBES2, RFC 7518 section ' +
                  '4.8) names its own iteration count, and one below this ' +
                  'is refused before anything is derived. Product mode ' +
@@ -1741,7 +1741,7 @@ const SETTINGS = [
                  'recommended 1000. A sender using a library\'s smaller ' +
                  'default is refused in product until this is lowered. The ' +
                  'key is derived on libuv\'s thread pool, never on the ' +
-                 'event loop, and above 1000000 iterations is refused.' },
+                 'event loop, and above 600000 iterations is refused.' },
 
   { key: 'audit.allowPlainSyslog', group: 'Audit log',
     label: 'Allow plain syslog audit export in product mode',

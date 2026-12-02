@@ -1837,7 +1837,12 @@ so must `admin-ui/admin.ts`.
 
    **THE SYMMETRIC KEY IS OPENID CONNECT CORE 10.2's**: the leftmost octets of
    SHA-256/384/512 of the client secret, as many as the algorithm (or, for
-   `dir`, the content encryption) needs; PBES2 is handed the secret itself.
+   `dir`, the content encryption) needs; PBES2 is handed the secret itself,
+   and a PBES2 object is opened only for a client that registered that alg
+   as its `request_object_encryption_alg` (`STS-KEYS-0269`): its `p2c` is
+   the sender's choice, and the stretch would be spent before anything
+   about the request is authenticated. Discovery still lists PBES2,
+   because that list is what a client may register.
    `common/crypto.js` takes a key of exactly the right size and derives
    nothing, so `symmetricKeyFor()` is where it happens.
 

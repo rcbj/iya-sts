@@ -242,7 +242,7 @@ async function run(t) {
   // hangs the run — and a mutant that cannot be run is a mutant that has not
   // been checked.
   const greedy = [Buffer.from(JSON.stringify(
-    Object.assign({}, header, { p2c: 1000001 })), 'utf8').toString('base64url')]
+    Object.assign({}, header, { p2c: 600001 })), 'utf8').toString('base64url')]
     .concat(pbes.split('.').slice(1)).join('.');
   try {
     await stsCrypto.decryptJweCompactAsync(greedy, { allowedEnc: ['A128GCM'],

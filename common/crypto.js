@@ -4851,6 +4851,84 @@ function refuseUnacceptableJws(alg) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// THE `crit` HEADER PARAMETER (RFC 7515 section 4.1.11, RFC 7516 section
+// 4.1.13).
+//
+// `crit` names extensions a recipient MUST understand and process, and a
+// JWS or JWE naming one the recipient does not understand MUST be rejected.
+// So it is the one header parameter a verifier may not ignore: a sender
+// using it is saying "if you do not know what this means, this signature
+// does not mean what you think". `jsonwebtoken` does not read it, and
+// neither did this file.
+//
+// This service understands NO extension: `b64` (RFC 7797, an unencoded
+// payload) is the usual one, and nothing here verifies or decrypts with
+// `b64: false`. So every well-formed `crit` is refused as naming something
+// not understood, and the other refusals are the specification's own
+// grammar: a non-empty array of distinct-from-the-registered names, each
+// carried in the protected header. The understood list stays a list so an
+// extension added later is one line, and its processing beside it.
+//
+// The names RFC 7515, RFC 7516 and RFC 7518 define, which `crit` may not
+// list. One list for both serializations: a JWE-only name in a JWS's `crit`
+// is refused either way, as not understood.
+// ---------------------------------------------------------------------------
+const JOSE_REGISTERED_HEADER_PARAMS = ['alg', 'jku', 'jwk', 'kid', 'x5u',
+  'x5c', 'x5t', 'x5t#S256', 'typ', 'cty', 'crit', 'enc', 'zip', 'epk', 'apu',
+  'apv', 'iv', 'tag', 'p2s', 'p2c'];
+const JOSE_UNDERSTOOD_CRITICAL = [];
+
+// What is wrong with a protected header's `crit`, or '' when there is none.
+// joseCritProblem() is a hot path: asked per signature and per decryption, so
+// no Entering/Leaving pair, which would drown the log.
+function joseCritProblem(header) {
+  if (!header || typeof header !== 'object' || !('crit' in header)) {
+    return '';
+  }
+  const crit = header.crit;
+  if (!Array.isArray(crit) || !crit.length) {
+    return 'its "crit" header parameter is not a non-empty array of ' +
+      'header parameter names (RFC 7515 section 4.1.11)';
+  }
+  for (let i = 0; i < crit.length; i++) {
+    const name = crit[i];
+    if (typeof name !== 'string' || !name) {
+      return 'its "crit" header parameter lists something that is not a ' +
+        'header parameter name (RFC 7515 section 4.1.11)';
+    }
+    if (JOSE_REGISTERED_HEADER_PARAMS.indexOf(name) >= 0) {
+      return 'its "crit" header parameter lists "' + name + '", which ' +
+        'RFC 7515, 7516 or 7518 defines and "crit" may not list (RFC 7515 ' +
+        'section 4.1.11)';
+    }
+    if (crit.indexOf(name) !== i) {
+      return 'its "crit" header parameter lists "' + name + '" twice';
+    }
+    if (!Object.prototype.hasOwnProperty.call(header, name)) {
+      return 'its "crit" header parameter lists "' + name + '", which the ' +
+        'protected header does not carry (RFC 7515 section 4.1.11)';
+    }
+    if (JOSE_UNDERSTOOD_CRITICAL.indexOf(name) < 0) {
+      return 'it marks the extension "' + name + '" critical, and this ' +
+        'service does not understand it, so it MUST be rejected (RFC 7515 ' +
+        'section 4.1.11)';
+    }
+  }
+  return '';
+}
+
+// Throws, marked STS-KEYS-0271, for a header whose `crit` this service must
+// refuse. `kind` is 'JWS' or 'JWE', for the sentence.
+// refuseCriticalExtensions() is a hot path: no Entering/Leaving pair.
+function refuseCriticalExtensions(header, kind) {
+  const problem = joseCritProblem(header);
+  if (problem) {
+    throw errorCodes.mark(new Error('this ' + kind + ' cannot be accepted: ' +
+      problem + '.'), 'STS-KEYS-0271');
+  }
+}
+
 function prepareVerification(token, key, options) {
   log.debug('Entering prepareVerification().');
   const parts = String(token || '').split('.');
@@ -4888,6 +4966,10 @@ function prepareVerification(token, key, options) {
   // comes through here or through jwsSignatureValid(), so none can accept what
   // the realm no longer publishes, whatever list it was handed.
   refuseUnacceptableJws(header.alg);
+  // An extension the header marks critical, before the signature (RFC 7515
+  // section 4.1.11): verifyCompactJws(), verifyCompactJwsAsync() and every
+  // caller of either — DPoP, the shared verifier's own algorithms — ask here.
+  refuseCriticalExtensions(header, 'JWS');
   const spec = jwsSpec(header.alg);
   const prepared = {
     header: header,
@@ -4907,6 +4989,12 @@ function prepareVerification(token, key, options) {
     // JWK, which is what a verifier is handed in practice. Read HERE rather
     // than at the check, so that a key that cannot be read is refused in the
     // same place whichever entry point was used.
+    const wrongKind = pqKeyKindProblem(header.alg, key);
+    if (wrongKind) {
+      log.debug('Leaving prepareVerification(). ' + wrongKind);
+      throw errorCodes.mark(new Error('this JWS cannot be verified with ' +
+        wrongKind + ' (RFC 8725 section 3.1).'), 'STS-KEYS-0272');
+    }
     prepared.pub = pqPublicBytes(key);
   }
   log.debug('Leaving prepareVerification(). alg=' + header.alg);
@@ -5036,6 +5124,12 @@ function jwsSignatureValid(alg, key, signingInput, signature) {
     signature: Buffer.from(signature)
   };
   if (spec.family === 'pq') {
+    const wrongKind = pqKeyKindProblem(alg, key);
+    if (wrongKind) {
+      log.debug('Leaving jwsSignatureValid(). ' + wrongKind);
+      throw errorCodes.mark(new Error('this JWS cannot be verified with ' +
+        wrongKind + ' (RFC 8725 section 3.1).'), 'STS-KEYS-0272');
+    }
     prepared.pub = pqPublicBytes(key);
   }
   const ok = checkPreparedSignature(prepared, key);
@@ -5085,6 +5179,100 @@ function jwsSignatureOver(alg, key, signingInput) {
   return signature;
 }
 
+// ---------------------------------------------------------------------------
+// THE KEY MUST BE OF THE ALGORITHM'S KIND (RFC 8725 section 3.1).
+//
+// The caller's list bounds which `alg` a token may name, and the key decides
+// what can verify; until this check the two were never compared, and node's
+// verify() takes whatever key it is given with whatever hash. So `RS256`
+// over an EC key verified a DER ECDSA signature, `ES256` checked against a
+// secp256k1 or P-384 key, and `EdDSA` against any Edwards key at all. Each
+// family's key, by its JWK `kty`/`crv` or the loaded key's type and curve:
+//
+//   HS*        a secret: never an asymmetric KeyObject, a non-`oct` JWK or
+//              PEM text, which is RFC 8725 section 2.1's HS256-keyed-by-the-
+//              public-key confusion
+//   RS*        an RSA key (an RSA-PSS key cannot do PKCS#1 v1.5)
+//   PS*        an RSA or RSA-PSS key
+//   ES256/384/512, ES256K   an EC key on P-256, P-384, P-521, secp256k1
+//   EdDSA      an Ed25519 or Ed448 key: RFC 8037 section 3.1 lets the key's
+//              curve choose, and DPoP clients and GNAP keys use both
+//   PQ algs    an AKP JWK whose `alg`, where it names one, is the token's
+//
+// `jwsAlgorithmsForKey()` above answers the same question the other way
+// round, for a caller holding a key and no list.
+// ---------------------------------------------------------------------------
+const PEM_KEY_TEXT = /-----BEGIN [A-Z0-9 ]*(PUBLIC KEY|PRIVATE KEY|CERTIFICATE)-----/;
+
+// What is wrong with an HMAC key for an HS* algorithm, or ''.
+// hmacKeyKindProblem() is a hot path: every HMAC verification; no
+// Entering/Leaving pair.
+function hmacKeyKindProblem(alg, key) {
+  if (key && typeof key === 'object' && !Buffer.isBuffer(key)) {
+    if (typeof key.kty === 'string') {
+      return key.kty === 'oct' ? ''
+        : 'a "' + key.kty + '" JWK, where ' + alg + ' needs a secret';
+    }
+    if (key.type === 'public' || key.type === 'private') {
+      return 'an asymmetric ' + key.type + ' key, where ' + alg +
+        ' needs a secret';
+    }
+    return '';
+  }
+  const text = Buffer.isBuffer(key) ? key.subarray(0, 4096).toString('latin1')
+                                    : String(key == null ? '' : key);
+  if (PEM_KEY_TEXT.test(text)) {
+    return 'PEM key or certificate text, where ' + alg + ' needs a secret';
+  }
+  return '';
+}
+
+// What is wrong with a loaded public key for a classical asymmetric
+// algorithm, or ''. keyKindProblem() is a hot path: every verification; no
+// Entering/Leaving pair.
+function keyKindProblem(alg, spec, publicKey) {
+  const type = String(publicKey.asymmetricKeyType || '');
+  if (spec.family === 'rsa') {
+    const ok = type === 'rsa' || (type === 'rsa-pss' && !!spec.padding);
+    return ok ? '' : 'a' + (type ? 'n ' + type : ' non-RSA') + ' key, where ' +
+      alg + ' needs an RSA key';
+  }
+  if (spec.family === 'ec') {
+    const curve = String((publicKey.asymmetricKeyDetails || {}).namedCurve ||
+                         '');
+    return type === 'ec' && curve === spec.namedCurve ? ''
+      : 'a' + (type === 'ec' ? 'n EC key on ' + (curve || 'an unknown curve')
+                             : (type ? ' ' + type : 'n unknown') + ' key') +
+        ', where ' + alg + ' needs an EC key on ' + spec.crv;
+  }
+  if (spec.family === 'okp') {
+    return type === 'ed25519' || type === 'ed448' ? ''
+      : 'a' + (type ? ' ' + type : 'n unknown') + ' key, where ' + alg +
+        ' needs an Ed25519 or Ed448 key';
+  }
+  return '';
+}
+
+// What is wrong with a post-quantum verification key, or ''. A JWK must be
+// an AKP key, and one naming its `alg` must name the token's: one key, one
+// algorithm (draft-ietf-cose-dilithium). Raw bytes carry no type, and their
+// length is the engine's to refuse.
+// pqKeyKindProblem() is a hot path: every post-quantum verification; no
+// Entering/Leaving pair.
+function pqKeyKindProblem(alg, key) {
+  if (!key || typeof key !== 'object' || Buffer.isBuffer(key) ||
+      ArrayBuffer.isView(key)) {
+    return '';
+  }
+  if (typeof key.kty === 'string' && key.kty !== 'AKP') {
+    return 'a "' + key.kty + '" JWK, where ' + alg + ' needs an AKP key';
+  }
+  if (typeof key.alg === 'string' && key.alg && key.alg !== alg) {
+    return 'an AKP key for "' + key.alg + '", where the token names ' + alg;
+  }
+  return '';
+}
+
 // Everything but post-quantum, which is every algorithm whose check is
 // microseconds and belongs in the process that is holding the request open.
 function verifyBytes(prepared, key) {
@@ -5098,6 +5286,12 @@ function verifyBytes(prepared, key) {
     throw new Error('this JWS cannot be verified with ' + misuse + '.');
   }
   if (spec.family === 'hmac') {
+    const wrongKind = hmacKeyKindProblem(prepared.header.alg, key);
+    if (wrongKind) {
+      log.debug('Leaving verifyBytes(). ' + wrongKind);
+      throw errorCodes.mark(new Error('this JWS cannot be verified with ' +
+        wrongKind + ' (RFC 8725 section 3.1).'), 'STS-KEYS-0272');
+    }
     const weak = hmacKeyProblem(spec, key);
     if (weak) {
       log.debug('Leaving verifyBytes(). ' + weak);
@@ -5128,6 +5322,12 @@ function verifyBytes(prepared, key) {
   } catch (e) {
     log.debug('Leaving verifyBytes(). The key would not load.');
     throw new Error('the verification key could not be read: ' + e.message);
+  }
+  const wrongKind = keyKindProblem(prepared.header.alg, spec, publicKey);
+  if (wrongKind) {
+    log.debug('Leaving verifyBytes(). ' + wrongKind);
+    throw errorCodes.mark(new Error('this JWS cannot be verified with ' +
+      wrongKind + ' (RFC 8725 section 3.1).'), 'STS-KEYS-0272');
   }
   const weakRsa = spec.family === 'rsa' ? rsaKeyProblem(publicKey, 2048)
                                         : '';
@@ -5245,6 +5445,19 @@ function checkJwtClaims(claims, options) {
   const now = Math.floor(Date.now() / 1000);
   const skew = options.clockTolerance === undefined ? tokenClockSkew()
                                                     : options.clockTolerance;
+  // A TIME CLAIM THAT IS PRESENT IS A NUMBER (RFC 7519 sections 4.1.4 and
+  // 4.1.5: a NumericDate), which is jsonwebtoken's rule ("invalid exp
+  // value"). `Number("soon")` is NaN, and every comparison with NaN is false,
+  // so a string `exp` would otherwise be a token that never expires. Finite
+  // as well: JSON's 1e999 parses as Infinity.
+  ['exp', 'nbf'].forEach(function (name) {
+    if (claims[name] !== undefined &&
+        (typeof claims[name] !== 'number' || !isFinite(claims[name]))) {
+      log.debug('Leaving checkJwtClaims(). A non-numeric ' + name + '.');
+      throw errorCodes.mark(new Error('invalid ' + name + ' value'),
+                            'STS-KEYS-0270');
+    }
+  });
   if (claims.exp !== undefined && now > Number(claims.exp) + skew) {
     // `any` because `expiredAt` is jsonwebtoken's member, not Error's.
     const e = /** @type {any} */ (new Error('jwt expired'));
@@ -5279,10 +5492,13 @@ function checkJwtClaims(claims, options) {
                                                    : [options.audience];
     const held = Array.isArray(claims.aud) ? claims.aud
                                            : [claims.aud];
+    // An EMPTY expected list matches nothing, as in jsonwebtoken: a caller
+    // that asked for an audience check and named no audience gets a refusal,
+    // never a skipped check.
     const hit = wanted.some(function (one) {
       return held.indexOf(one) !== -1;
     });
-    if (wanted.length && !hit) {
+    if (!hit) {
       log.debug('Leaving checkJwtClaims(). Wrong audience.');
       throw new Error('jwt audience invalid. expected: ' + wanted.join(' or '));
     }
@@ -5425,6 +5641,8 @@ function verifyJws(token, key, opts) {
     strictBase64url(segments[1], 'JWS payload');
     strictBase64url(segments[2], 'JWS signature');
   }
+  // `crit`, as prepareVerification() asks it: jsonwebtoken never reads it.
+  refuseCriticalExtensions(peeked, 'JWS');
   if (peeked && JWS_ALGS[peeked.alg] &&
       JWS_ALGS[peeked.alg].family === 'hmac') {
     const weak = hmacKeyProblem(JWS_ALGS[peeked.alg], key);
@@ -7331,13 +7549,17 @@ const AESKW_BYTES = { A128KW: 16, A192KW: 24, A256KW: 32,
 const PBES2_HASH = { 'PBES2-HS256+A128KW': 'sha256',
                      'PBES2-HS384+A192KW': 'sha384',
                      'PBES2-HS512+A256KW': 'sha512' };
-// RFC 7518 section 4.8.1.2 gives no ceiling and says a recipient SHOULD pick
-// one. A `p2c` a caller chose is a caller choosing how long this process
-// blocks: PBKDF2 is synchronous here, and 2^31 iterations on the token
-// endpoint is a denial of service with a specification citation attached.
-const PBES2_MAX_ITERATIONS = 1000000;
 // OWASP's current figure for PBKDF2-HMAC-SHA256 (ASVS 5.0.0 11.4.4).
 const PBES2_DEFAULT_ITERATIONS = 600000;
+// RFC 7518 section 4.8.1.2 gives no ceiling and says a recipient SHOULD pick
+// one. A `p2c` a caller chose is a caller choosing how long this process
+// spends: 2^31 iterations on the token endpoint is a denial of service with a
+// specification citation attached, and the derivation runs on libuv's thread
+// pool, which four threads share with every file and DNS call. The ceiling is
+// this service's OWN count: a sender is never asked to be stretched further
+// than this service stretches what it encrypts, and nothing above it buys a
+// sender anything the default does not.
+const PBES2_MAX_ITERATIONS = PBES2_DEFAULT_ITERATIONS;
 // RFC 7518 section 4.8.1.2: "A minimum iteration count of 1000 is RECOMMENDED."
 const PBES2_MIN_ITERATIONS = 1000;
 // JWK curve name -> the name node's OpenSSL knows it by.
@@ -8168,6 +8390,9 @@ function decryptJweCompact(compact, opts) {
       options.allowedAlg.join(', ') +
       '; the request used "' + header.alg + '".');
   }
+  // RFC 7516 section 4.1.13 holds a JWE to `crit` as RFC 7515 holds a JWS,
+  // and before any key is used.
+  refuseCriticalExtensions(header, 'JWE');
   // HPKE INTEGRATED ENCRYPTION (#82) has no `enc` and no CEK: after the
   // alg refusals above and the kid check, it is opened whole by section 4a.
   // A caller's `allowedEnc` does not apply to it — there is nothing for it
@@ -8448,6 +8673,12 @@ async function decryptJweCompactAsync(compact, opts) {
               ((e && e.message) || e));
   }
   const alg = header && typeof header === 'object' ? String(header.alg) : '';
+  // A header the synchronous door will refuse for its `crit` costs no HSM
+  // operation and no PBKDF2: that door gives the refusal.
+  if (joseCritProblem(header)) {
+    log.debug('Leaving decryptJweCompactAsync(). Refused crit.');
+    return decryptJweCompact(compact, options);
+  }
   // A REALM KEY IN THE HSM (#1955 P8 follow-up): its RSA-OAEP decryption or
   // ECDH agreement is made here, off the event loop, and handed to the
   // synchronous door, which does everything else exactly as it would. Only
@@ -25011,6 +25242,9 @@ module.exports = {
   // The byte-level halves of the JOSE doors (#202): what external test
   // vectors are held to. See each function's head.
   jwsSignatureValid: jwsSignatureValid,
+  // `crit` (RFC 7515 section 4.1.11), for a caller that reads its own header
+  // and verifies through jwsSignatureValid(): GNAP's `jws` and `jwsd`.
+  joseCritProblem: joseCritProblem,
   jwsSignatureOver: jwsSignatureOver,
   sealJweContent: sealJweContent,
   openJweContent: openJweContent,
