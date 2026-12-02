@@ -1457,6 +1457,13 @@ const CODES = [
       '/admin/config and the management API refuse it on the next save ' +
       '(#2220).',
     spec: 'none — a warning logged at startup; nothing is refused' },
+  { code: 'STS-CORE-0185',
+    summary: 'A page drew a script tag for a path whose bytes no route ' +
+      'registered (`ScriptIntegrity.register()`), so the tag carries this ' +
+      'response\'s nonce and no integrity value (ASVS 5.0.0 3.4.3). The ' +
+      'script still runs; a surface that adds a script owes its ' +
+      'registration. Logged once per path.',
+    spec: 'an error log line' },
   { code: 'STS-WORKER-0001',
     summary: 'The IPC channel to a post-quantum worker process failed, so a ' +
       'job sent to it may not arrive or its answer may not come back.' +

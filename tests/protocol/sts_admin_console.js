@@ -1861,9 +1861,11 @@ async function everyPageIsDrawn(driver, pages) {
     // (SCRIPTED_PAGES) names it in `data-script`, and the console loads it
     // from this origin under the same policy.
     check(path + " keeps the policy", function () {
-      assert.ok(/script-src\s+'self'/.test(csp),
-        path + " must be served `script-src 'self'` for the console's " +
-        "script. Its policy is: " + csp);
+      // By its hash and this response's nonce, never 'self' (#2402).
+      assert.ok(/script-src\s+'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+/
+        .test(csp),
+        path + " must name the console's script by hash and nonce. Its " +
+        "policy is: " + csp);
       assert.ok(!/unsafe-inline/.test(csp.replace(/style-src[^;]*/, "")),
         path + " must NOT relax anything but styles to 'unsafe-inline'. Its " +
         "policy is: " + csp);

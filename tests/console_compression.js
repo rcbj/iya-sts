@@ -18,7 +18,8 @@
 //   A. `AdminConsole.acceptedEncoding()` prefers brotli, then gzip, honours
 //      `q=0` and `*`, and answers none for an empty header.
 //   B. Each of the three files: brotli where asked, gzip where only gzip is,
-//      plain where neither is — each decompressing to the plain bytes, each
+//      plain where neither is — each decompressing to the plain bytes (the
+//      document's per-response script nonce set aside, #2402), each
 //      carrying `Vary: Accept-Encoding`.
 //   C. A realm's document, compressed, still loads the realm's own script:
 //      the realm middleware's link rewrite runs before the bytes are packed.
@@ -98,6 +99,19 @@ function childMain() {
     });
     const port = server.address().port;
 
+    // The HTML document's CSP nonce is minted per response (#2402). The
+    // three encodings are one document once that nonce, and only that
+    // nonce, is one placeholder. A static file has none, so this is
+    // identity there, and a real content change still fails.
+    function sameDocument(a, b) {
+      const fix = function (html) {
+        return String(html)
+          .replace(/nonce="[A-Za-z0-9_-]{22}"/g, 'nonce="NONCE"')
+          .replace(/'nonce-[A-Za-z0-9_-]{22}'/g, "'nonce-NONCE'");
+      };
+      return fix(a) === fix(b);
+    }
+
     // --- B. each file, each encoding ------------------------------------
     for (const file of ['/admin/console.js', '/admin/console.css',
                         '/admin/users']) {
@@ -106,7 +120,8 @@ function childMain() {
       const gz = await get(port, file, 'gzip');
       note(plain.status === 200 && plain.coding === '' &&
            br.coding === 'br' && gz.coding === 'gzip' &&
-           br.plain === plain.plain && gz.plain === plain.plain &&
+           sameDocument(br.plain, plain.plain) &&
+           sameDocument(gz.plain, plain.plain) &&
            br.size < plain.size && gz.size < plain.size &&
            [plain, br, gz].every(function (one) {
              return /accept-encoding/i.test(one.vary);
@@ -125,7 +140,7 @@ function childMain() {
     const wanted = 'src="' + prefix + '/admin/console.js"';
     note(realmBr.coding === 'br' && realmBr.plain.indexOf(wanted) >= 0 &&
          realmPlain.plain.indexOf(wanted) >= 0 &&
-         realmBr.plain === realmPlain.plain,
+         sameDocument(realmBr.plain, realmPlain.plain),
          'C. a realm\'s document, compressed, loads the realm\'s own script ' +
          '— the link rewrite runs before the bytes are packed',
          wanted + ' in br: ' + (realmBr.plain.indexOf(wanted) >= 0));

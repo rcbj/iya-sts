@@ -5,7 +5,7 @@
   "common.postingTo": "enviando a: <code>{destination}</code>",
   "common.field": "campo: <code>{field}</code>, {length} caracteres en base64",
   "common.relayState": "RelayState: <code>{relayState}</code>",
-  "common.autopost": "El formulario se envía solo desde <code>{script}</code>. Es un recurso aparte porque este servicio establece <code>script-src 'none'</code> en cada respuesta y esta página lo relaja a <code>'self'</code>: un script en línea no se ejecutaría y solo funcionaría el botón. Sin scripts, el botón ES el mecanismo.",
+  "common.autopost": "El formulario se envía solo desde <code>{script}</code>. Es un recurso aparte porque este servicio establece <code>script-src 'none'</code> en cada respuesta y esta página solo admite ese script, por su hash y un nonce nuevo en cada respuesta: un script en línea no se ejecutaría y solo funcionaría el botón. Sin scripts, el botón ES el mecanismo.",
   "saml2.continueToSp": "Continuar al proveedor de servicios",
   "saml2.relayStateEchoed": "RelayState: <code>{relayState}</code>, devuelto byte a byte",
   "saml2.relayStateNone": "RelayState: la solicitud no traía ninguno, así que no se devuelve ninguno",

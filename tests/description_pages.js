@@ -75,7 +75,7 @@ function childMain() {
 
   function isShell(r, base) {
     return r.text.indexOf('<script src="' + base + '/description.js" ' +
-                          'defer></script>') > 0 &&
+                          'defer integrity="') > 0 &&
       r.text.indexOf('<link rel="stylesheet" href="/web/card.css">') > 0 &&
       r.text.indexOf('<noscript>') > 0 && !/<table/.test(r.text);
   }
@@ -83,7 +83,7 @@ function childMain() {
   function policyOk(r) {
     const csp = String(r.headers['content-security-policy'] || '');
     return /frame-ancestors 'none'/.test(csp) &&
-      /script-src 'self'(;|$)/.test(csp) && !/unsafe-inline/.test(csp);
+      /script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+(;|$)/.test(csp) && !/unsafe-inline/.test(csp);
   }
 
   function headersOk(r) {

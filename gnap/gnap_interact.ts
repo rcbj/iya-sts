@@ -151,6 +151,7 @@ import PageLocale = require('../common/page_locale');
 // on (for the language chooser's post), the origins an act may come from,
 // and the comparison of its CSRF token. Libraries, all four.
 import ShellDocument = require('../common/shell_document');
+import ScriptIntegrity = require('../common/script_integrity');
 import listenerMap = require('../common/listener_map');
 import cors = require('../common/cors');
 import stsCrypto = require('../common/crypto');
@@ -317,7 +318,7 @@ class GnapInteract {
        .set('Cache-Control', 'no-store')
        .set('Content-Security-Policy', ShellDocument.policy(app, {
          connect: ShellDocument.originsOf([authnAt]),
-         csp: { 'style-src': "'self'" } }))
+         csp: { 'style-src': "'self'" } }, html))
        .send(html);
     log.debug("Leaving GnapInteract.sendShell().");
   }
@@ -1270,6 +1271,11 @@ class GnapInteract {
 
     // THE SURFACE'S SCRIPT (#578): brotli, gzip or neither, by the request's
     // Accept-Encoding, from the build's precompressed files.
+    // ITS BYTES, FOR THE INTEGRITY VALUE THE SHELL'S TAG CARRIES (ASVS 5.0.0
+    // 3.4.3, #2402): the same file this route serves.
+    ScriptIntegrity.register(SCRIPT_PATH, function () {
+      return self.bundle().raw;
+    });
     app.get(SCRIPT_PATH, function (req, res) {
       log.debug("Entering the GNAP interaction surface's script.");
       ShellDocument.sendFile(req, res, self.bundle(),

@@ -4,7 +4,7 @@
   "formPost.sub": "OAuth 2.0 Form Post Response Mode — the authorization response travels in a form POST rather than in a redirect, so it never appears in a URL, in browser history or in a <code>Referer</code> header (RFC 9700 section 4.3).",
   "formPost.continue": "Continue to the client",
   "formPost.postingTo": "posting to: <code>{uri}</code>",
-  "formPost.scriptNote": "The form submits itself from <code>/oauth2/autopost.js</code>. It is a separate resource because this service sets <code>script-src 'none'</code> on every response and this page relaxes it to <code>'self'</code>; with scripting off the button IS the mechanism.",
+  "formPost.scriptNote": "The form submits itself from <code>/oauth2/autopost.js</code>. It is a separate resource because this service sets <code>script-src 'none'</code> on every response and this page admits only that one script, by its hash and a nonce fresh for each response; with scripting off the button IS the mechanism.",
   "logout.confirmTitle": "Sign out?",
   "logout.askAppWho": "The application <code>{app}</code> asked to sign you out of <strong>{who}</strong>. This ends your session here, and every application signed in through it is told.",
   "logout.askApp": "The application <code>{app}</code> asked to sign you out. This ends your session here, and every application signed in through it is told.",

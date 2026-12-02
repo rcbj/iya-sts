@@ -5,7 +5,7 @@
   "common.postingTo": "envoi vers : <code>{destination}</code>",
   "common.field": "champ : <code>{field}</code>, {length} caractères base64",
   "common.relayState": "RelayState : <code>{relayState}</code>",
-  "common.autopost": "Le formulaire se soumet de lui-même depuis <code>{script}</code>. C’est une ressource distincte, car ce service définit <code>script-src 'none'</code> sur chaque réponse et cette page l’assouplit en <code>'self'</code> — un script en ligne ne s’exécuterait pas, et seul le bouton fonctionnerait. Sans script, c’est le bouton qui fait tout.",
+  "common.autopost": "Le formulaire se soumet de lui-même depuis <code>{script}</code>. C’est une ressource distincte, car ce service définit <code>script-src 'none'</code> sur chaque réponse et cette page n’autorise que ce script, par son empreinte et un nonce propre à chaque réponse — un script en ligne ne s’exécuterait pas, et seul le bouton fonctionnerait. Sans script, c’est le bouton qui fait tout.",
   "saml2.continueToSp": "Continuer vers le fournisseur de services",
   "saml2.relayStateEchoed": "RelayState : <code>{relayState}</code>, renvoyé octet pour octet",
   "saml2.relayStateNone": "RelayState : la requête n’en contenait aucun, donc aucun n’est renvoyé",

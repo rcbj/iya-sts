@@ -115,6 +115,18 @@ async function checkDecide(t) {
   log.debug("Leaving checkDecide().");
 }
 
+// A document's CSP nonce is fresh per response (#2402): sixteen random
+// bytes, twenty-two base64url characters. Two shells that differ only
+// there are the same document. Nothing else is rewritten.
+function stableNonce(html) {
+  log.debug("Entering stableNonce().");
+  const stable = String(html)
+    .replace(/nonce="[A-Za-z0-9_-]{22}"/g, 'nonce="NONCE"')
+    .replace(/'nonce-[A-Za-z0-9_-]{22}'/g, "'nonce-NONCE'");
+  log.debug("Leaving stableNonce().");
+  return stable;
+}
+
 // --- B. the shell --------------------------------------------------------
 function checkShell(t) {
   log.debug("Entering checkShell().");
@@ -162,7 +174,9 @@ function checkShell(t) {
   } finally {
     config.clearOverride('global.publicBaseUrl');
   }
-  t.equal(draw(), plain, 'B5. the shell is the bytes it was once cleared');
+  t.equal(stableNonce(draw()), stableNonce(plain),
+          'B5. the shell is the bytes it was once cleared, its script ' +
+          'nonce aside');
   log.debug("Leaving checkShell().");
 }
 

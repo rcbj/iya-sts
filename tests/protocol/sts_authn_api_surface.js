@@ -391,7 +391,7 @@ async function sectionScreen(rb, app) {
         "notice, no form, no-store", function () {
     assert.strictEqual(shell.status, 200);
     assert.ok(/no-store/.test(String(shell.headers.get("cache-control"))));
-    assert.ok(/<script src="(\/realm\/[^/"]+)?\/authn\/signin\.js" defer>/
+    assert.ok(/<script src="(\/realm\/[^/"]+)?\/authn\/signin\.js" defer integrity="/
       .test(text), text.slice(0, 600));
     assert.ok(/<link rel="stylesheet" href="(\/realm\/[^/"]+)?\/web\/card\.css">/
       .test(text), text.slice(0, 600));
@@ -401,7 +401,7 @@ async function sectionScreen(rb, app) {
   check("A2. its policy keeps frame-ancestors and allows script and API " +
         "from 'self' only", function () {
     assert.ok(/frame-ancestors 'none'/.test(csp), csp);
-    assert.ok(/script-src 'self'(;|$)/.test(csp), csp);
+    assert.ok(/script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+(;|$)/.test(csp), csp);
     assert.ok(/connect-src 'self'/.test(csp), csp);
     assert.ok(!/unsafe-inline/.test(csp), csp);
   });
@@ -1058,7 +1058,7 @@ async function sectionConsent(rb) {
     assert.ok(shellText.indexOf("<noscript>") > 0);
     assert.ok(!/<form/.test(shellText));
     assert.ok(/frame-ancestors 'none'/.test(csp), csp);
-    assert.ok(/script-src 'self'/.test(csp) && !/unsafe-inline/.test(csp));
+    assert.ok(/script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+/.test(csp) && !/unsafe-inline/.test(csp));
   });
   check("G2. its img-src names the registered logo's origin and nothing " +
         "wider", function () {
