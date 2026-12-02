@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6325** of them, in **59** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6327** of them, in **59** subsystems.
 
 ## Where a code appears
 
@@ -103,7 +103,7 @@ is an ordinary outcome.
 * [Account API (`STS-ACCOUNT`)](#sts-account) — 29
 * [Sign-out (`STS-LOGOUT`)](#sts-logout) — 16
 * [Identity-provider-initiated sign-in (`STS-LAUNCH`)](#sts-launch) — 7
-* [Registries (`STS-REG`)](#sts-reg) — 193
+* [Registries (`STS-REG`)](#sts-reg) — 195
 * [Protocol debugger (`STS-DBG`)](#sts-dbg) — 29
 * [Reporting (`STS-REPORT`)](#sts-report) — 62
 * [Audit export (`STS-AUDIT`)](#sts-audit) — 23
@@ -7021,6 +7021,8 @@ Raised from: common/applications.js, common/consent.ts, common/app_permissions.t
 | `STS-REG-0373` | More than one application holds the same WS-Trust decryption certificate, so a request whose EncryptedKey names it is opened by none of them: the key would otherwise decide whose request it was. Logged at the request; remove the certificate from all but one (#1668). | none (logged; the request is then refused STS-WSTRUST-0075) |
 | `STS-REG-0374` | An oauthAuthorizationDetailsType definition was refused at write: its schema uses a JSON Schema keyword outside the subset a limits schema may use, or a pattern in its schema or its limits is longer than 1024 characters, uses a backreference, applies a quantifier to a group that is itself quantified or an alternation, or does not compile (#2220). A definition the application already holds is not refused, and is still used; /admin/mode reports it on the access-type-schemas row. | console: the refusal banner; /admin-api: HTTP 400 { ok: false, errors } |
 | `STS-REG-0375` | An application listed in oauth2.clientSecretAutoRotate was not rotated by the daily job (#2220): its new secret could not be pushed to its secret destination, or the rotation was refused. Nothing changed; the old secret still authenticates and the job tries again the next day. | Log line and audit row |
+| `STS-REG-0376` | An oauthLocalizedDescription value was refused: it does not match "kind key tag text", its tag is not a language tag, it repeats one kind, key and language, or its text contains an operator error code. An ldapmodify is not checked, and a reader skips a value it cannot parse (#1329). | HTTP 400 at a create or an attribute write; the sentence does not quote the value |
+| `STS-REG-0377` | Language-tagged client metadata was refused: a bad language tag, an empty client_name or one longer than 256 characters, a logo, policy or terms URI that is not one https URL, a repeated member in one language, a value that does not match "member tag value", or an operator error code in a client_name. Registration, an RFC 7592 update, a create and an attribute write all refuse it (#1329). | HTTP 400 {error: invalid_client_metadata} at registration; a console or management API refusal otherwise. The sentence does not quote the value |
 
 ## STS-DBG
 

@@ -1120,20 +1120,27 @@ class Consent {
         return one.scope === scope;
       })[0];
       const globally = global.indexOf(scope) >= 0;
-      return {
+      // What this scope IS, where this service knows. A delegated permission
+      // identifier resolves to the application that exposes it and to the
+      // description somebody typed; everything else is just a word, and
+      // saying so is better than inventing a sentence about it.
+      const permission = applications.forPermission(scope) || null;
+      // #1329: every translation, carried on the row because the consent
+      // record keeps these rows whole and a language change does not ask
+      // again. Empty is omitted, so a scope with no translation is the
+      // row it was.
+      const descriptions = applications.scopeDescriptions(
+        clientId, scope, permission);
+      const row: any = {
         scope: scope,
-        // WHICH ANSWER COVERS IT, and there are three. The order matters on the
-        // page and nowhere else: a scope covered BOTH ways is reported as the
-        // person's own, because that is the fact that survives the override
-        // being taken away.
+        // WHICH ANSWER COVERS IT, and there are three. The order matters on
+        // the page and nowhere else: a scope covered BOTH ways is reported
+        // as the person's own, because that is the fact that survives the
+        // override being taken away.
         consented: !!mine,
         global: globally,
         at: mine ? mine.at : '',
-        // What this scope IS, where this service knows. A delegated permission
-        // identifier resolves to the application that exposes it and to the
-        // description somebody typed; everything else is just a word, and
-        // saying so is better than inventing a sentence about it.
-        permission: applications.forPermission(scope) || null,
+        permission: permission,
         // THE `did` SCOPE RELEASES THE PERSON'S PREFERRED DID (#693) where
         // the realm releases it, and the screen says so rather than calling
         // it an ordinary scope. Only the person's own answer to this row
@@ -1145,6 +1152,10 @@ class Consent {
         // the person in, and the screen says that in a sentence of its own.
         signsIn: scope === SSO_SIGN_IN_SCOPE
       };
+      if (descriptions.length) {
+        row.descriptions = descriptions;
+      }
+      return row;
     });
     // THE POLICY DECIDES WHICH ARE OUTSTANDING (#305): each scope with
     // whether an answer covers it — the person's own or a global consent —

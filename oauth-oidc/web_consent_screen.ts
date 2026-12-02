@@ -30,6 +30,7 @@
 // ---------------------------------------------------------------------------
 
 import WebLimitsForm = require('../common/web_limits_form');
+import WebLocalized = require('../common/web_localized');
 
 type Json = any;
 
@@ -63,6 +64,12 @@ class WebConsentScreen {
    */
   static scopeRow(one: Json, t: Json): string {
     const permission = one.permission;
+    // #1329: the page's language, from the translations the view carried.
+    // A permission's own description stays the fallback; an ordinary scope
+    // falls back to the catalog sentence. The picked text is escaped here
+    // for an ordinary scope, and passed through the permission template's
+    // own escaping for a permission.
+    const picked = WebLocalized.text(one.descriptions, t);
     // Single sign-on to a SAML or WS-Federation application (ASVS 5.0.0
     // 7.6.2): no scope name means anything to a person, so the sentence only.
     if (one.signsIn) {
@@ -76,12 +83,14 @@ class WebConsentScreen {
     return '<li><code>' + esc(one.scope) + '</code>' +
       (permission
         ? '<span>' + t.html('consent.scope.permission', {
-            description: permission.description ||
+            description: picked || permission.description ||
               t.text('consent.scope.permissionNamed',
                      { name: permission.name }),
             identifier: permission.identifier,
             baseUri: permission.baseUri }) + '</span>'
-        : '<span>' + t.html('consent.scope.ordinary') + '</span>') +
+        : '<span>' + (picked ? esc(picked)
+                             : t.html('consent.scope.ordinary')) +
+          '</span>') +
       '</li>';
   }
 
@@ -96,10 +105,14 @@ class WebConsentScreen {
   static detailRow(one: Json, t: Json): string {
     const where = { resource: one.resource, audience: one.audience };
     const members = Array.isArray(one.members) ? one.members : [];
+    // #1329: the type's translation in the page's language, else the
+    // untagged description the definition carries.
+    const meaning = WebLocalized.text(one.descriptions, t) ||
+      String(one.description || '');
     return '<li class="detail"><code>' + esc(one.type) + '</code>' +
-      '<span>' + (one.description
+      '<span>' + (meaning
         ? t.html('consent.detail.described',
-                 Object.assign({ description: one.description }, where))
+                 Object.assign({ description: meaning }, where))
         : t.html('consent.detail.understood', where)) + '</span>' +
       (members.length
         ? '<dl>' + members.map(function (member: Json): string {
@@ -161,6 +174,10 @@ class WebConsentScreen {
     const t = ctx.t;
     const v = view || {};
     const client = v.client || {};
+    // #1329: the client's name in the page's language, else the untagged
+    // name the view already carries.
+    const askedName = WebLocalized.text((v.clientDisplay || {}).names, t) ||
+      String(client.name || '');
     const scopes = Array.isArray(v.scopes) ? v.scopes : [];
     const details = Array.isArray(v.authorizationDetails)
       ? v.authorizationDetails : [];
@@ -172,8 +189,8 @@ class WebConsentScreen {
       (error ? '<div class="err" id="consent-error">' + esc(error) +
                '</div>' : '') +
       '<p class="app">' + t.html('consent.asking',
-                                 { client: String(client.name || '') }) +
-      (client.name === client.id ? ''
+                                 { client: askedName }) +
+      (askedName === client.id ? ''
         : '<br><code>' + esc(client.id) + '</code>') + '</p>' +
       '<ul class="scopes">' + scopes.map(function (one: Json): string {
         return WebConsentScreen.scopeRow(one, t);

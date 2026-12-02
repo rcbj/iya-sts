@@ -363,6 +363,12 @@ model OAuthClient {
   @fromAttr(#{attr: "oauthTosUri"})
   `tosUri`?: string;
 
+  @fromAttr(#{attr: "oauthLocalizedClientMetadata"})
+  `localizedClientMetadata`?: string[];
+
+  @fromAttr(#{attr: "oauthLocalizedDescription"})
+  `localizedDescription`?: string[];
+
   @fromAttr(#{attr: "oauthTokenExchangeRefreshToken"})
   `tokenExchangeRefreshToken`?: string;
 }

@@ -1006,6 +1006,11 @@ needs here:
   plain text (a validation detail, the rate limiter's, `LimitsForm`'s why)
   is drawn as sent.
   **Script is required**: the shell's `<noscript>` says so.
+* **A RIGHT'S DESCRIPTION RIDES ON THE APPROVAL VIEW (#1329).**
+  `rightFacts()` attaches `description` and `descriptions`, and the browser
+  picks with `WebLocalized`. GNAP does not load the consent catalogs. An
+  access type's translation is the type-kind rows of the application that
+  declares it.
 * **WHAT A CLIENT INSTANCE SEES DID NOT CHANGE** (#569's rule): the start
   modes' 303 and their 400 refusals (the shell now, with the code and the
   status it always had), and every finish through
