@@ -848,7 +848,8 @@ class AdminRbac {
         typeof directory.createPerson !== 'function') {
       log.debug("Leaving AdminRbac.seedBootstrapAdministrator(). No " +
                 "directory to seed.");
-      return { ran: false, why: 'no directory offers the bootstrap functions' };
+      return { ran: false, reason: 'no-directory',
+               why: 'no directory offers the bootstrap functions' };
     }
     let flags = directory.readPersonFlags(name);
     if (flags && flags.bootstrapAdministrator && flags.consoleClaimedAt) {
@@ -857,8 +858,9 @@ class AdminRbac {
       const security = self.seedSecurityAdministrator(name);
       log.debug("Leaving AdminRbac.seedBootstrapAdministrator(). Already " +
                 "claimed.");
-      return { ran: false, why: 'the bootstrap administrator has already ' +
-                                'signed in to the console', username: name,
+      return { ran: false, reason: 'already-signed-in',
+               why: 'the bootstrap administrator has already signed in ' +
+                    'to the console', username: name,
                securitySeeded: security };
     }
     const administeredBy = self.roster().reduce(function (names, row) {
@@ -881,8 +883,8 @@ class AdminRbac {
                   ((made && (made.errors || []).join(' ')) || 'no reason'));
         log.debug("Leaving AdminRbac.seedBootstrapAdministrator(). Not " +
                   "created.");
-        return { ran: false, why: 'the account could not be created',
-                 username: name };
+        return { ran: false, reason: 'not-created',
+                 why: 'the account could not be created', username: name };
       }
       created = true;
       flags = directory.readPersonFlags(name);

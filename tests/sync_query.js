@@ -319,15 +319,24 @@ async function run(t) {
             'answered rather than refused as STS-LDAP-0175',
             JSON.stringify(afterFinish));
     // The background entry points arm their timers through that door. A
-    // statement, not a line: each is read whole from its file.
+    // statement, not a line: each is read whole from its file. #1590 wraps
+    // the two persistence arms in writeScope.exit() so the flush is not
+    // recorded as the request's write; outsideBudget() still creates the
+    // timer.
     const fs = require('fs');
     const scheduler = fs.readFileSync(path.join(__dirname, '..', 'cluster',
                                                 'scheduler.ts'), 'utf8');
     const store = fs.readFileSync(path.join(__dirname, '..', 'persistence',
                                             'persistence.js'), 'utf8');
+    const armed = function (name) {
+      log.debug("Entering armed().");
+      const found = new RegExp('\\b' + name + ' = (?:writeScope\\.exit\\(' +
+        'function \\(\\) \\{\\s*return )?outsideBudget\\(').test(store);
+      log.debug("Leaving armed().");
+      return found;
+    };
     t.check(/setTimer:[\s\S]{0,400}outsideBudget\(/.test(scheduler) &&
-            /\btimer = outsideBudget\(/.test(store) &&
-            /retryTimer = outsideBudget\(/.test(store),
+            armed('timer') && armed('retryTimer'),
             'G4. the scheduler\'s timers and the persistence flush and ' +
             'retry are armed outside any request\'s budget');
   } finally {

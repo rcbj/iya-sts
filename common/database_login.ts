@@ -52,11 +52,11 @@
 //      and the rotation is finished.
 //   2. Otherwise the password this process holds — the one the database
 //      accepted last — is PUSHED BACK as a new version, so the destination
-//      holds what the database accepts again (STS-SVCACCT-0072, counted and
+//      holds what the database accepts again (STS-SVCACCT-0073, counted and
 //      retried). Keeping both is not possible: a role has one password.
 //   3. A push back that fails too is the one state that is not "nothing
 //      changed": the destination holds a password the database does not
-//      accept. Alarmed at once (STS-SVCACCT-0073). Open connections keep
+//      accept. Alarmed at once (STS-SVCACCT-0074). Open connections keep
 //      working; a process that reads the store again is refused; the
 //      operator restores the previous version (KV v2 keeps it).
 //
@@ -385,7 +385,7 @@ class DatabaseLogin {
     const realms = this.deps.realms();
     if (String(realms.currentId() || realms.DEFAULT_ID) !== realms.DEFAULT_ID) {
       log.debug("Leaving DatabaseLogin.refusal(). Not the default realm.");
-      return { code: 'STS-SVCACCT-0069',
+      return { code: 'STS-SVCACCT-0070',
                reasonKey: 'consoleSecrets.login.why.notDefault',
                why: 'the database login is the default realm\'s; a service ' +
                     'account in another realm cannot name it' };
@@ -393,7 +393,7 @@ class DatabaseLogin {
     const db = this.deps.persistence().databaseLoginFacts();
     if (!db.database || !db.canChange) {
       log.debug("Leaving DatabaseLogin.refusal(). No database.");
-      return { code: 'STS-SVCACCT-0070',
+      return { code: 'STS-SVCACCT-0071',
                reasonKey: 'consoleSecrets.login.why.noDatabase',
                why: 'this process has no database whose password it can ' +
                     'change' };
@@ -406,7 +406,7 @@ class DatabaseLogin {
     const cell = String(this.deps.config().value('cells.id') || '').trim();
     if (cell) {
       log.debug("Leaving DatabaseLogin.refusal(). Cells.");
-      return { code: 'STS-SVCACCT-0070',
+      return { code: 'STS-SVCACCT-0071',
                reasonKey: 'consoleSecrets.login.why.cells',
                why: 'the service runs as cells (cells.id "' + cell + '"), ' +
                     'and a change reaches only this cell\'s database' };
@@ -414,7 +414,7 @@ class DatabaseLogin {
     const want = this.intended();
     if (want.problem) {
       log.debug("Leaving DatabaseLogin.refusal(). Nowhere to push.");
-      return { code: 'STS-SVCACCT-0070', why: want.problem,
+      return { code: 'STS-SVCACCT-0071', why: want.problem,
                reasonKey: want.reasonKey || '' };
     }
     const at = this.deps.secrets().databasePasswordLocation();
@@ -423,7 +423,7 @@ class DatabaseLogin {
         String(at.globalWhere || '').trim() === String(at.where || '').trim()) {
       log.debug("Leaving DatabaseLogin.refusal(). Shared with the global " +
                 "tier.");
-      return { code: 'STS-SVCACCT-0071',
+      return { code: 'STS-SVCACCT-0072',
                reasonKey: 'consoleSecrets.login.why.globalTier',
                why: 'the global tier\'s database password is read from the ' +
                     'same secret, and a change reaches only this database' };
@@ -432,7 +432,7 @@ class DatabaseLogin {
     const row = destinations ? destinations.get(facts.destination) : null;
     if (!this.sameLocation(row, String(facts.secretName || ''), want)) {
       log.debug("Leaving DatabaseLogin.refusal(). Another place.");
-      return { code: 'STS-SVCACCT-0071',
+      return { code: 'STS-SVCACCT-0072',
                reasonKey: 'consoleSecrets.login.why.otherPlace',
                why: 'its destination does not write where the service ' +
                     'reads the database password (' + want.provider + ' ' +
@@ -473,9 +473,9 @@ class DatabaseLogin {
       log.debug("Caught in DatabaseLogin.prepare(): " +
                 ((e && e.message) || e));
       log.debug("Leaving DatabaseLogin.prepare(). No verifier.");
-      return errorCodes.mark({ ok: false, code: 'STS-STORE-0183',
+      return errorCodes.mark({ ok: false, code: 'STS-STORE-0184',
         error: 'no verifier could be made for the new password (' +
-               String((e && e.message) || e) + ')' }, 'STS-STORE-0183');
+               String((e && e.message) || e) + ')' }, 'STS-STORE-0184');
     }
     if (db.engine === 'mariadb') {
       let plugin: Json;
@@ -488,7 +488,7 @@ class DatabaseLogin {
       }
       if (!plugin || !plugin.ok || !plugin.native) {
         log.debug("Leaving DatabaseLogin.prepare(). Another plugin.");
-        return errorCodes.mark({ ok: false, code: 'STS-SVCACCT-0070',
+        return errorCodes.mark({ ok: false, code: 'STS-SVCACCT-0071',
           error: plugin && plugin.ok
             ? 'the MariaDB account logs in with ' +
               (plugin.plugin || 'another plugin') + ', not ' +
@@ -496,7 +496,7 @@ class DatabaseLogin {
               'one'
             : 'how the MariaDB account logs in could not be asked (' +
               String((plugin && plugin.error) || 'no answer') + ')' },
-          'STS-SVCACCT-0070');
+          'STS-SVCACCT-0071');
       }
     }
     const secrets = this.deps.secrets();
@@ -535,11 +535,11 @@ class DatabaseLogin {
     }
     if (!accepted) {
       log.debug("Leaving DatabaseLogin.prepare(). Nothing accepted.");
-      return errorCodes.mark({ ok: false, code: 'STS-SVCACCT-0075',
+      return errorCodes.mark({ ok: false, code: 'STS-SVCACCT-0076',
         error: 'the database accepts none of the passwords there are to ' +
                'fall back to (the store\'s, the previous value beside it, ' +
                'the one held), so ' + String(facts.username) + ' is not ' +
-               'rotated' }, 'STS-SVCACCT-0075');
+               'rotated' }, 'STS-SVCACCT-0076');
     }
     log.debug("Leaving DatabaseLogin.prepare(). Ready.");
     return { ok: true, accepted: accepted };
@@ -570,7 +570,7 @@ class DatabaseLogin {
     } catch (e) {
       log.debug("Caught in DatabaseLogin.commit(): " +
                 ((e && e.message) || e));
-      changed = { ok: false, code: 'STS-STORE-0184',
+      changed = { ok: false, code: 'STS-STORE-0185',
                   error: String((e && e.message) || e) };
     }
     let verified = false;
@@ -591,20 +591,20 @@ class DatabaseLogin {
         const back = await this.pushBack(facts, held, ctx);
         log.debug("Leaving DatabaseLogin.commit(). Not changed.");
         if (back.ok) {
-          return errorCodes.mark({ ok: false, code: 'STS-SVCACCT-0072',
+          return errorCodes.mark({ ok: false, code: 'STS-SVCACCT-0073',
             restored: true,
             error: why + '; the password it accepts was pushed back to ' +
                    facts.destination + ' (version ' +
-                   String(back.version || '?') + ')' }, 'STS-SVCACCT-0072');
+                   String(back.version || '?') + ')' }, 'STS-SVCACCT-0073');
         }
         // 3. THE ONE STATE THAT IS NOT "NOTHING CHANGED".
-        return errorCodes.mark({ ok: false, code: 'STS-SVCACCT-0073',
+        return errorCodes.mark({ ok: false, code: 'STS-SVCACCT-0074',
           restored: false,
           error: why + ', and pushing back the password it accepts failed ' +
                  'too (' + String(back.error || 'no answer') + '): ' +
                  facts.destination + ' holds a password the database does ' +
                  'not accept. Restore the previous version of ' +
-                 facts.secretName + ' there.' }, 'STS-SVCACCT-0073');
+                 facts.secretName + ' there.' }, 'STS-SVCACCT-0074');
       }
       verified = true;
       log.warn('database login: the change of the database password ' +
@@ -666,7 +666,7 @@ class DatabaseLogin {
     } catch (e) {
       log.debug("Caught in DatabaseLogin.provision(): " +
                 ((e && e.message) || e));
-      out = { provisioned: false, code: 'STS-SVCACCT-0074',
+      out = { provisioned: false, code: 'STS-SVCACCT-0075',
               reason: String((e && e.message) || e) };
     }
     if (out.code) {
@@ -717,7 +717,7 @@ class DatabaseLogin {
         { actor: 'system', via: 'startup' });
       if (!added.ok) {
         log.debug("Leaving DatabaseLogin.provisionHere(). No destination.");
-        return { provisioned: false, code: 'STS-SVCACCT-0074',
+        return { provisioned: false, code: 'STS-SVCACCT-0075',
                  reason: 'the destination ' + DESTINATION + ' was refused: ' +
                          (added.errors || []).join(' ') };
       }
@@ -742,7 +742,7 @@ class DatabaseLogin {
           { actor: 'system', via: 'startup' });
         if (!updated.ok) {
           log.debug("Leaving DatabaseLogin.provisionHere(). Not updated.");
-          return { provisioned: false, code: 'STS-SVCACCT-0074',
+          return { provisioned: false, code: 'STS-SVCACCT-0075',
                    reason: 'the destination ' + DESTINATION + ' could not ' +
                            'be updated: ' + (updated.errors || []).join(' ') };
         }
@@ -767,7 +767,7 @@ class DatabaseLogin {
       const saved = policy.save(PROFILE, given);
       if (!saved.ok) {
         log.debug("Leaving DatabaseLogin.provisionHere(). No profile.");
-        return { provisioned: false, code: 'STS-SVCACCT-0074',
+        return { provisioned: false, code: 'STS-SVCACCT-0075',
                  reason: 'the service-account profile ' + PROFILE +
                          ' was refused: ' + (saved.errors || []).join(' ') };
       }
@@ -781,7 +781,7 @@ class DatabaseLogin {
         attributes: { cn: 'Database login', sn: 'Database login' } });
       if (!made || !made.ok) {
         log.debug("Leaving DatabaseLogin.provisionHere(). No person.");
-        return { provisioned: false, code: 'STS-SVCACCT-0074',
+        return { provisioned: false, code: 'STS-SVCACCT-0075',
                  reason: 'the person ' + ACCOUNT + ' could not be made: ' +
                          ((made && made.errors) || []).join(' ') };
       }
@@ -791,7 +791,7 @@ class DatabaseLogin {
       destination: row.id, secretName: want.secretName, policy: PROFILE });
     if (!designated.ok) {
       log.debug("Leaving DatabaseLogin.provisionHere(). Not designated.");
-      return { provisioned: false, code: 'STS-SVCACCT-0074',
+      return { provisioned: false, code: 'STS-SVCACCT-0075',
                reason: designated.error };
     }
     log.debug("Leaving DatabaseLogin.provisionHere(). Provisioned.");

@@ -484,7 +484,7 @@ box (see [Docker Compose](docker-compose.md)). It uses the
   is sent, the service makes the verifier the engine takes, checks that a
   MariaDB account logs in with `mysql_native_password`, and finds the
   password the database accepts now (the store's, the previous one beside
-  it, or the one it holds; none is `STS-SVCACCT-0075`). A new password is
+  it, or the one it holds; none is `STS-SVCACCT-0076`). A new password is
   then **pushed to the store first**, with the one it replaces beside it
   (`databasePasswordPrevious`) in the same version. **Then the role changes
   its own password**: PostgreSQL is sent `ALTER ROLE CURRENT_USER` with a
@@ -496,13 +496,13 @@ box (see [Docker Compose](docker-compose.md)). It uses the
 * If the database answers no, the service tries a login with the new password
   first (the change may have happened and its answer been lost). If that
   fails, it pushes the password the database accepts back to the store
-  (`STS-SVCACCT-0072`) and tries again at the next run. If that push fails too,
-  it raises an alarm (`STS-SVCACCT-0073`).
+  (`STS-SVCACCT-0073`) and tries again at the next run. If that push fails too,
+  it raises an alarm (`STS-SVCACCT-0074`).
 * **If a node stops between the push and the change** (or the push back
   fails), the store holds a password the database refuses. Every process
   then uses the previous one beside it: a changed password is adopted only
   once a login with it succeeds, and a refused login tries the previous
-  value, at start too (`STS-STORE-0185`). The account's rotation was never
+  value, at start too (`STS-STORE-0186`). The account's rotation was never
   recorded, so the next run rotates it again and repairs the store.
 * **Not with cells**: every cell reads one secret, and a change would reach
   one cell's database, so it is off while `cells.id` is set, and wherever the
@@ -580,6 +580,36 @@ only once the delete is actually in the database. **Clients should retry a
 503 or a 52**, and treat a `404` on a retried delete, or a `409` on a retried
 create, as success. Reads are still answered from memory while the database is
 unavailable, and the status turns red with the reason.
+
+**A value the database can never hold is a failure of the request that wrote
+it.** A value no column can store (a number out of range, a NUL character), or
+one that cannot be serialised, is dropped from the write and everything else
+in the same write commits, so one bad value cannot stop every later write. The
+request that wrote it is answered as a **permanent** failure, never with
+`Retry-After`: HTTP `500` with `{"error": "server_error"}`, LDAP
+`unwillingToPerform` (53), Kerberos `KRB_ERR_GENERIC` (60). The log names the
+request and the store and realm of what was dropped (`STS-STORE-0183`). Do not
+retry it: the value stays in this process's memory only, so the same request
+again may be told it succeeded while the database still does not hold it.
+Correct the value instead. Only the request that wrote the dropped value is
+refused; another request writing at the same moment, and a background job, are
+not.
+
+**Some multi-step operations are undone when a later step fails**, so they do
+not leave a half-made object behind (ASVS 5.0.0 2.3.3):
+
+* a SCIM create refused after its entry was written deletes the entry again;
+* an application imported from LDIF whose client secrets cannot be written is
+  deleted again, and nothing is imported (`STS-REG-0352`);
+* a person created as a service account who cannot be made one is deleted
+  again, before any password is set (`STS-SVCACCT-0069`);
+* a realm created in product mode whose administrator cannot be created or
+  given a password is removed again, its keys with it (`STS-ADMIN-0998`);
+* a dynamic client registration that was not stored is refused rather than
+  answered `201`.
+
+The service does not roll back what is held in memory. These undo steps are
+per operation.
 
 With `persistence.mode=ldif` or `memory`, a write is answered at once, as
 before. An ldif write is a whole file on a delay, and memory mode has nothing

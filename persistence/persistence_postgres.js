@@ -11410,7 +11410,7 @@ function create(options) {
         : /^SCRAM-SHA-256\$\d{4,7}:[A-Za-z0-9+\/=]{4,64}\$[A-Za-z0-9+\/=]{44}:[A-Za-z0-9+\/=]{44}$/;
       if (!shape.test(verifier)) {
         log.debug("Leaving changeOwnPassword(). Not a verifier.");
-        return Promise.resolve({ ok: false, code: 'STS-STORE-0183',
+        return Promise.resolve({ ok: false, code: 'STS-STORE-0184',
           error: 'what was given is not a ' + (mariadb ? 'MariaDB password ' +
             'hash' : 'SCRAM-SHA-256 verifier') + ', so nothing was sent' });
       }
@@ -11422,7 +11422,7 @@ function create(options) {
       }, function (err) {
         log.debug("Caught in changeOwnPassword(): " +
                   ((err && err.message) || err));
-        return { ok: false, code: 'STS-STORE-0184',
+        return { ok: false, code: 'STS-STORE-0185',
                  error: String((err && err.message) || err),
                  sqlState: String((err && (err.code || err.errno)) || '') };
       });

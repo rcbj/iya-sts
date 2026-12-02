@@ -22,8 +22,8 @@
 //      another plugin, or no password the database accepts, pushes nothing;
 //   C. the database's answer: a change that answered no but whose login
 //      works is finished; one that did not happen pushes the held password
-//      back (STS-SVCACCT-0072); a push back that fails too is an alarm at
-//      once (STS-SVCACCT-0073);
+//      back (STS-SVCACCT-0073); a push back that fails too is an alarm at
+//      once (STS-SVCACCT-0074);
 //   D. where the password is pushed is where it is read: Vault's mount,
 //      name and field from the read path, a location shared with the key
 //      refused in every provider, AWS and the others only in the JSON form,
@@ -144,7 +144,7 @@ function nodeDeps(shared, node, events, opts) {
         return new Promise(function () {});
       }
       if (shared.db.refuseChange) {
-        return Promise.resolve({ ok: false, code: 'STS-STORE-0184',
+        return Promise.resolve({ ok: false, code: 'STS-STORE-0185',
                                  error: 'refused' });
       }
       // A round trip: the other node runs meanwhile.
@@ -152,7 +152,7 @@ function nodeDeps(shared, node, events, opts) {
         shared.db.password = password;
         shared.db.changes += 1;
         return shared.db.commitThenLoseAnswer
-          ? { ok: false, code: 'STS-STORE-0184', error: 'connection lost' }
+          ? { ok: false, code: 'STS-STORE-0185', error: 'connection lost' }
           : { ok: true };
       });
     },
@@ -414,21 +414,21 @@ async function ordering(t) {
           'B2. a failed push changes nothing at the database, and is counted',
           events.join(','));
   const refusals = [
-    [{ realm: 'acme' }, 'STS-SVCACCT-0069', 'another realm'],
-    [{ location: { provider: 'file' } }, 'STS-SVCACCT-0070', 'a file'],
+    [{ realm: 'acme' }, 'STS-SVCACCT-0070', 'another realm'],
+    [{ location: { provider: 'file' } }, 'STS-SVCACCT-0071', 'a file'],
     [{ row: { id: 'x', provider: 'vault',
               location: { endpoint: 'https://elsewhere:8200',
                           mount: 'secret', field: 'databasePassword' } } },
-     'STS-SVCACCT-0071', 'another location'],
-    [{ config: { 'cells.id': 'usw2' } }, 'STS-SVCACCT-0070',
+     'STS-SVCACCT-0072', 'another location'],
+    [{ config: { 'cells.id': 'usw2' } }, 'STS-SVCACCT-0071',
      'a service of cells'],
-    [{ location: { others: ['kek'] } }, 'STS-SVCACCT-0070',
+    [{ location: { others: ['kek'] } }, 'STS-SVCACCT-0071',
      'a secret holding the key-encryption key beside the password'],
     [{ location: { where: 'secret/data/sts', kekWhere: 'secret/data/sts' } },
-     'STS-SVCACCT-0070', 'the key-encryption key\'s own location'],
+     'STS-SVCACCT-0071', 'the key-encryption key\'s own location'],
     [{ location: { globalProvider: 'vault',
                    globalWhere: 'secret/data/sts-database' } },
-     'STS-SVCACCT-0071', 'a secret the global tier reads too']
+     'STS-SVCACCT-0072', 'a secret the global tier reads too']
   ];
   for (const one of refusals) {
     s = shared('old');
@@ -450,7 +450,7 @@ async function ordering(t) {
     events, { engine: 'mariadb',
               plugin: { ok: true, native: false, plugin: 'ed25519' } }));
   out = await r.rotateOne('sts-database-login', {});
-  t.check(!out.ok && out.code === 'STS-SVCACCT-0070' &&
+  t.check(!out.ok && out.code === 'STS-SVCACCT-0071' &&
           s.store.pushes === 0 && s.db.changes === 0 &&
           /ed25519/.test(String(out.error || '')),
           'B4. a MariaDB account on another plugin is refused before ' +
@@ -463,7 +463,7 @@ async function ordering(t) {
   r = new ServiceAccountRotation(nodeDeps(s, { name: 'a', held: 'old' },
                                           events));
   out = await r.rotateOne('sts-database-login', {});
-  t.check(!out.ok && out.code === 'STS-SVCACCT-0075' &&
+  t.check(!out.ok && out.code === 'STS-SVCACCT-0076' &&
           s.store.pushes === 0 && s.db.changes === 0,
           'B5. no password the database accepts (store, previous, held): ' +
           'nothing is pushed (0075)', JSON.stringify(out));
@@ -508,12 +508,12 @@ async function failures(t) {
   r = new ServiceAccountRotation(nodeDeps(s, { name: 'a', held: 'old' },
                                           events));
   out = await r.rotateOne('sts-database-login', {});
-  t.check(!out.ok && out.code === 'STS-SVCACCT-0072' &&
+  t.check(!out.ok && out.code === 'STS-SVCACCT-0073' &&
           events.indexOf('a:pushback:own') >= 0 &&
           s.store.value === 'old' && s.db.password === 'old' &&
           events.indexOf('a:recorded') < 0,
           'C2. a change that did not happen pushes the held password back, ' +
-          'so the store holds what the database accepts (STS-SVCACCT-0072)',
+          'so the store holds what the database accepts (STS-SVCACCT-0073)',
           events.join(','));
   s = shared('old');
   events = [];
@@ -523,10 +523,10 @@ async function failures(t) {
   r = new ServiceAccountRotation(nodeDeps(s, { name: 'a', held: 'old' },
                                           events));
   out = await r.rotateOne('sts-database-login', {});
-  t.check(!out.ok && out.code === 'STS-SVCACCT-0073' && out.alarm === true &&
+  t.check(!out.ok && out.code === 'STS-SVCACCT-0074' && out.alarm === true &&
           s.store.value !== s.db.password,
           'C3. a push back that fails too is an alarm at once ' +
-          '(STS-SVCACCT-0073): the store holds what the database refuses',
+          '(STS-SVCACCT-0074): the store holds what the database refuses',
           JSON.stringify(out));
   // C4. The process holds a stale password; the one pushed back is the one
   // the database ACCEPTS, found by a login before the push.
@@ -537,7 +537,7 @@ async function failures(t) {
   r = new ServiceAccountRotation(nodeDeps(s, { name: 'a', held: 'stale' },
                                           events));
   out = await r.rotateOne('sts-database-login', {});
-  t.check(!out.ok && out.code === 'STS-SVCACCT-0072' &&
+  t.check(!out.ok && out.code === 'STS-SVCACCT-0073' &&
           s.store.value === 'old' && s.db.password === 'old',
           'C4. a refused change pushes back the password the database ' +
           'accepts, not a stale one this process holds',
@@ -746,7 +746,7 @@ async function twoNodes(t) {
   })[0] || {};
   t.check(rotated.length === 1 &&
           (other.code === 'STS-SVCACCT-0043' ||
-           other.code === 'STS-SVCACCT-0076') &&
+           other.code === 'STS-SVCACCT-0077') &&
           s.db.changes === 1 && s.store.pushes === 1,
           'F1. both nodes run it at once and exactly one rotates: one push, ' +
           'one change at the database', JSON.stringify(both));

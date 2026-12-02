@@ -11,6 +11,7 @@ the driver, because a change of key is a step between two versions.
 | File | What it is |
 |---|---|
 | `persistence.js` | The driver interface, the mode selection, the diff, the flush scheduler, the restore, the appliers, and the status object three surfaces render. A LIBRARY — it registers no route. |
+| **`write_scope.js`** | **Which request wrote which key, and which of it the store dropped** (#1590's smaller option, 2026-12-01): the per-request record the barrier runs work inside, and the drops it is asked about. A LEAF. See *A DROPPED VALUE FAILS THE REQUEST THAT WROTE IT*. |
 | `persistence_ldif.js` | The `ldif` driver, and the RFC 2849 codec under it. `tests/ldif_codec.js` guards the codec. It deliberately has NO `loadMinted`/`saveMinted`/`purgeMinted`, and the absence is the answer — see below. |
 | **`knex_store.js`** | **The one door to PostgreSQL** (#326, 2026-10-19): every connection this service makes to its store — the driver's pools, its liveness and LISTEN connections, the directory bridge's thread, `bulk_import.js`, `cell_convert.js`, the tests that dial a database — is made by a Knex instance here, and nothing else requires `pg`. See *Knex is the one door* below. |
 | `persistence_postgres.js` | The `postgres` driver: seven tables, one transaction per flush, and a `pg_notify` that something listens to now. The seventh, `sts_used_assertions` (2026-09-13), is written by ATOMIC CLAIM rather than by the flush — see below. **`sts_keys` is written by `mergeKeys()` since 2026-09-14 (#46)** — the row locked, the caller's merge decides, a change row only when it moved — and `loadKey()` reads one row; `common/CLAUDE.md` argues it. |
@@ -545,7 +546,7 @@ holds the connection string and the driver:
   password only once `driver.tryLogin()` takes it; when it does not, or when
   a login with the held one is refused (`recoverRefusedLogin()` passes
   `refused`), it tries the previous value and adopts that if the database
-  takes it (STS-STORE-0185, said once per value). So a node that died
+  takes it (STS-STORE-0186, said once per value). So a node that died
   between the push and the change, or a failed push back, leaves every
   process on the previous password, a restart included (the recovery is
   installed before `driver.open()`), and the next rotation repairs the
@@ -1409,7 +1410,9 @@ poison gone and the rest committed or re-journalled, bounded by the batch size.
   slice, and the residual 40P01 is re-journalled.
 * **The result is `written: true` with `permanent: true`** and
   `poisonDropped` the LIST of dropped descriptors (one per poison row), so the
-  good-row requests are not answered 503. `expiryOf()`/`sortAtFor()` still cap
+  good-row requests are not answered 503 — and **the request that wrote the
+  poison is refused, permanently (#1590's smaller option, 2026-12-01)**: see *A DROPPED VALUE
+  FAILS THE REQUEST THAT WROTE IT*, below. `expiryOf()`/`sortAtFor()` still cap
   the one known bigint column to null before any engine sees it (*A FAILED WRITE
   IS LOGGED*, the expiry guard), so the bisect is the backstop for any other
   permanent error, not the first line.
@@ -1432,6 +1435,72 @@ time**: `STS-STORE-0092` with a store name and a SQLSTATE, and the audit log's
 `persistence.minted-drop` row — a realm dropped a write it can never commit, and
 kept going.
 
+### A DROPPED VALUE FAILS THE REQUEST THAT WROTE IT (ASVS 5.0.0 2.3.3; #1590's smaller option, rcbj 2026-12-01)
+
+**Until then the bisect above, `isolateDirectory()` (#1391) and the realm and
+settings backstop below (#1463) dropped the value and the request that wrote
+it was answered 200**, partly applied by design. #1590 offered a transaction
+per request with in-memory rollback; rcbj chose the smaller option: keep the
+isolation, refuse the request. `write_scope.js` is the mechanism and its
+header the argument:
+
+* **A REQUEST CARRIES A RECORD OF ITS OWN KEYS.** The barrier makes one per
+  held HTTP request, LDAP operation and KDC exchange and runs the work inside
+  it (an AsyncLocalStorage context). `persistence_minted.js`'s `note()` adds
+  the minted key (`demandId()`), `directoryChanged()` the DN (and a
+  windowed entry's in-place edit, through the proxy `directory_window.ts`
+  arms), `configChanged()` one process-wide setting by name and the realm
+  watcher each field (`id` + NUL + field). A write made by another request
+  or a job is in no record but its own, so a concurrent writer whose own
+  rows committed is never refused — the generation windows first tried
+  here did refuse it,
+  because the generation is per process. A put-back (`requeuing`) records
+  nothing.
+* **A DROP IS NOTED BY KEY**, with a sentence naming the store and realm and
+  never the key: the bisect's poison row (`recordPoisonDrop()`), a minted
+  value that will not serialise (`rowsFrom()`, which was dropped silently
+  before), a directory row (`isolateDirectory()`), a realm field or change
+  and a setting (`saveRealmsIsolated()`, `saveOverridesIsolated()`). Kept two
+  minutes and at most 10,000, deduplicated at the push, pruned when one is
+  added or read; a record answers only drops made after it began.
+* **`commitThrough(target, since, writes)` adds `{ written: true, lost }`**
+  once every wait has resolved; no `error`, so nothing arms the retry.
+  `cluster/cluster_barrier.js` answers it as a PERMANENT failure (rcbj's
+  decision of 2026-12-01), ahead of any transient one beside it, and never
+  with `Retry-After`: HTTP 500 `server_error`, LDAP `unwillingToPerform`
+  (53), the KDC `KRB_ERR_GENERIC` (60). The drop carries the flush's take
+  position, and only the request whose latest write of that key is the one
+  taken is refused. The dropped row is kept OUT of the shadow, so an
+  identical retry is sent again and refused again — a 500 is what a SCIM
+  provisioner retries, and telling it the value was stored would be the
+  lie. MIT's and Heimdal's clients loop on `KDC_ERR_SVC_UNAVAILABLE`, which
+  is why the permanent case is not 29. Logged and marked `STS-STORE-0183`.
+  A transient store failure is still 503 with `Retry-After`, LDAP 52
+  (`STS-STORE-0067`), KDC 29 (`STS-KRB-0259`).
+
+**What it is not.** Nothing in memory is rolled back (rcbj: not attempted).
+A write no request waits for — a scheduler job's, a background sweep's —
+is isolated exactly as before and refuses nobody, which keeps *No lost
+revocations*: only the row that fails alone is lost.
+`tests/minted_persistence.js` 5c-i (a guilty and an innocent writer), 5c-v
+(an unserialisable value), 5c-vi (a real drop through the real barrier to
+the refusal), `tests/unstorable_text.js` and `tests/answer_after_commit.js`
+B5.
+
+**The per-operation compensations** (an earlier step undone when a later one
+fails) are the operations' own, not this file's: SCIM's create, the dynamic
+registration, a reused realm id, and since this change the LDIF application
+import (`STS-REG-0352`: the entry deleted again, its fine-grained policy
+REMOVED rather than retired, `FgaPolicies.discard()`, and the delete row
+marked as the compensation), a service account's create
+(`STS-SVCACCT-0069`: deleted with `deletePerson(dn, { undo: true })`, which
+tells no account observer and ends nothing, so no RISC account-purged and no
+outbound SCIM delete for a person who never stood) and a product realm's
+create whose bootstrap administrator could not be made or given a password
+(`STS-ADMIN-0998`: `realms.remove()`, whose keystore purge deletes the
+realm's key rows with change rows every other node follows). There is still
+no shared mechanism.
+
 ### A REALM OR SETTINGS VALUE THE COLUMN CAN NEVER HOLD (#1463, 2026-11-09)
 
 **The realm and settings save runs ahead of the directory and the minted rows,
@@ -1444,9 +1513,11 @@ gate allows, so the outage passed as a clean cell.
 `checkOverride()` and `realmTextErrors()` refuse such text at the door
 (STS-CORE-0167). `saveRealmsIsolated()` and `saveOverridesIsolated()` are the
 backstop: each part its own transaction, the value that cannot commit dropped
-(STS-STORE-0169), the shadow advanced past it, and a non-permanent error thrown
-to the flush's retry. The fuzz kit now reads `/admin-api/persistence` when a
-cell ends, and a store still failing fails the cell.
+(STS-STORE-0169) and kept out of the shadow, so the next flush sends it again,
+and a non-permanent error thrown to the flush's retry. A realm drop is per
+field and a settings drop per key. The fuzz kit now reads
+`/admin-api/persistence` when a cell ends, and a store still failing fails
+the cell.
 `tests/unstorable_text.js` holds it.
 
 ### ONE MINTED FLUSH PER KEY, OR THE OLDER VALUE CAN WIN (2026-09-13; #877)

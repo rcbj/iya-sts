@@ -2071,7 +2071,8 @@ const CODES = [
     summary: 'An LDAP operation changed the store and the commit of that ' +
       'change failed, so it was answered unavailable (52) instead of its ' +
       'result (#351); the change is still in memory and its write is ' +
-      'retried.',
+      'retried. A value the store DROPPED is STS-STORE-0183, ' +
+      'unwillingToPerform (53).',
     spec: 'RFC 4511 section 4.1.9' },
   { code: 'STS-STORE-0068',
     summary: 'This process\'s event loop was blocked past the warning ' +
@@ -2214,7 +2215,8 @@ const CODES = [
       'long, a MariaDB strict-mode refusal) that would wedge the realm\'s ' +
       'every later write if re-journalled; every other row in the batch ' +
       'committed, the realm keeps flushing, and a post-mortem audit row ' +
-      'records what was dropped.',
+      'records what was dropped. A request waiting for that commit is ' +
+      'answered as failed (STS-STORE-0183).',
     spec: '' },
   { code: 'STS-STORE-0100',
     summary: 'A value was refused on MariaDB because it is longer than its ' +
@@ -2310,16 +2312,20 @@ const CODES = [
     summary: 'A directory flush dropped one row whose value the database ' +
       'can never store (a NUL byte, or another permanent data error) and ' +
       'committed every other row of the batch (#1391). The entry stays in ' +
-      'this process\'s memory and is absent from the store until the ' +
-      'process restarts; the next flush does not send the same value again.',
-    spec: 'none — logged; the request that wrote it was already answered' },
+      'this process\'s memory and is absent from the store; the dropped ' +
+      'row is kept out of the shadow, so an identical retry is sent again ' +
+      'and refused again (STS-STORE-0183). Nothing in memory is rolled back.',
+    spec: 'none — logged; a request waiting for the commit is refused ' +
+      '(STS-STORE-0183)' },
   { code: 'STS-STORE-0169',
     summary: 'A realm or settings save dropped one value the database can ' +
       'never store (a NUL, half of a surrogate pair, or another permanent ' +
       'data error) and committed everything else in the flush (#1463). The ' +
-      'value stays in this process\'s memory and is absent from the store ' +
-      'until the process restarts; the next flush does not send it again.',
-    spec: 'none — logged; the request that wrote it was already answered' },
+      'value stays in this process\'s memory and is absent from the store; ' +
+      'it is kept out of the shadow, so an identical retry is sent again ' +
+      'and refused again (STS-STORE-0183). Nothing in memory is rolled back.',
+    spec: 'none — logged; a request waiting for the commit is refused ' +
+      '(STS-STORE-0183)' },
   // ===== CLUSTER ===========================================================
   { code: 'STS-STORE-0170',
     summary: 'The service did not start because the database password is a well-known default.' },
@@ -2413,16 +2419,28 @@ const CODES = [
       'moment may read as the stored one until the next change.',
     spec: 'Log line' },
   { code: 'STS-STORE-0183',
+    summary: 'A request that waited for its commit wrote a value the store ' +
+      'can never hold, and the flush\'s isolation dropped it while the ' +
+      'rest committed (STS-STORE-0092, 0168, 0169). The request is ' +
+      'answered as a PERMANENT failure (ASVS 5.0.0 2.3.3, #1590): no ' +
+      'Retry-After, and an identical retry is refused again because the ' +
+      'dropped value stays out of the shadow. Only the request whose own ' +
+      'keys were dropped is refused, and only when that request\'s latest ' +
+      'write of the key is the one the flush took. Nothing in memory is ' +
+      'rolled back.',
+    spec: 'HTTP 500 server_error with no Retry-After; LDAP ' +
+      'unwillingToPerform (53); Kerberos KRB_ERR_GENERIC (60)' },
+  { code: 'STS-STORE-0184',
     summary: 'The database login\'s new password was not sent to the ' +
       'database: this process has no database whose password it can ' +
       'change, or no verifier could be made for it (#2412).',
     spec: 'none — the rotation fails and pushes the held password back' },
-  { code: 'STS-STORE-0184',
+  { code: 'STS-STORE-0185',
     summary: 'The database refused, or did not answer, the role\'s change ' +
       'of its own password (ALTER ROLE / SET PASSWORD). The rotation ' +
       'checks with a login whether it happened (#2412).',
     spec: 'none — the rotation verifies, then pushes the held password back' },
-  { code: 'STS-STORE-0185',
+  { code: 'STS-STORE-0186',
     summary: 'The database refuses the password its secret store holds. ' +
       'Where the previous value beside it (<field>Previous) is accepted, ' +
       'new connections use that: a rotation of the database login was ' +
@@ -17012,7 +17030,9 @@ const CODES = [
   { code: 'STS-KRB-0259',
     summary: 'An AS-REQ or TGS-REQ changed the store and the commit of ' +
       'that change failed, so it was answered KDC_ERR_SVC_UNAVAILABLE ' +
-      'instead of its reply; the change is retried (GitHub run #569).',
+      'instead of its reply; the change stays in memory and the store\'s ' +
+      'own retry writes it once the store answers again (GitHub run ' +
+      '#569). A value the store DROPPED is STS-STORE-0183 instead.',
     spec: 'KDC_ERR_SVC_UNAVAILABLE (29); RFC 4120 7.5.9' },
   { code: 'STS-KRB-0260',
     summary: 'A PKINIT PKAuthenticator carried an MS-PKCA paChecksum2 over ' +
@@ -25351,49 +25371,56 @@ const CODES = [
       '2026-11-15).',
     spec: 'none — a warning in the log' },
   { code: 'STS-SVCACCT-0069',
+    summary: 'A person created as a service account was written and the ' +
+      'service-account attributes could not be (the directory refused ' +
+      'them after the precheck passed), so the entry is deleted again, ' +
+      'before any credential is set, and the create refused (ASVS 5.0.0 ' +
+      '2.3.3, #1590). Kept, it would be an ordinary person under the name.',
+    spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-SVCACCT-0070',
     summary: 'A service account outside the default realm names the ' +
       'database login as its rotation target (stsRotationTarget). The ' +
       'database login is the default realm\'s, so nothing is rotated ' +
       '(#2412).',
     spec: 'none — a failed rotation, counted on the entry' },
-  { code: 'STS-SVCACCT-0070',
+  { code: 'STS-SVCACCT-0071',
     summary: 'The database login cannot be rotated in this process: it has ' +
       'no database whose password it can change, or the password is not ' +
       'read from a secret store a new one can be pushed to (#2412).',
     spec: 'none — a failed rotation, counted on the entry' },
-  { code: 'STS-SVCACCT-0071',
+  { code: 'STS-SVCACCT-0072',
     summary: 'The database login\'s secret destination does not write where ' +
       'the service reads the database password from ' +
       '(persistence.databasePassword*), so a rotated password would reach ' +
       'no node. Nothing is pushed (#2412).',
     spec: 'none — a failed rotation, counted on the entry' },
-  { code: 'STS-SVCACCT-0072',
+  { code: 'STS-SVCACCT-0073',
     summary: 'The database did not take a rotated password after it was ' +
       'pushed, and a login with it failed too; the password the database ' +
       'still accepts was pushed back, so the destination again holds what ' +
       'the database accepts. Counted and retried (#2412).',
     spec: 'none — a failed rotation, counted on the entry' },
-  { code: 'STS-SVCACCT-0073',
+  { code: 'STS-SVCACCT-0074',
     summary: 'The database did not take a rotated password after it was ' +
       'pushed, and pushing back the password it still accepts failed too: ' +
       'the destination holds a password the database does not accept. ' +
       'Open connections keep working; restore the previous version of the ' +
       'secret. An alarm at once (#2412).',
     spec: 'none — an alarm in the log' },
-  { code: 'STS-SVCACCT-0074',
+  { code: 'STS-SVCACCT-0075',
     summary: 'The database login\'s rotation could not be set up at start: ' +
       'its secret destination, its service-account profile, its person ' +
       'entry or its service account was refused, or the realm has nobody ' +
       'to own it. The service starts and the password does not rotate ' +
       '(#2412).',
     spec: 'none — a warning in the log' },
-  { code: 'STS-SVCACCT-0075',
+  { code: 'STS-SVCACCT-0076',
     summary: 'The database login\'s rotation found no password the database ' +
       'accepts — neither the store\'s, the previous value beside it, nor ' +
       'the one this process holds — so it has nothing to fall back to and ' +
       'does not rotate. Nothing is pushed (#2412).',
     spec: 'none — a failed rotation, counted on the entry' },
-  { code: 'STS-SVCACCT-0076',
+  { code: 'STS-SVCACCT-0077',
     summary: 'A service account\'s rotation was claimed here after another ' +
       'node had already rotated it (its rotatedAt moved under the claim), ' +
       'so nothing is rotated a second time (#2412).',
@@ -30529,6 +30556,14 @@ const CODES = [
     summary: 'A request to reveal a masked value named an entry this ' +
       'realm\'s directory does not hold; nothing was recorded.',
     spec: 'HTTP 404 { ok: false, errors }' },
+  { code: 'STS-ADMIN-0998',
+    summary: 'A trust realm was created in product mode and its bootstrap ' +
+      'administrator could not be made, or could not be given its generated ' +
+      'password (STS-ADMIN-0789), so the realm is removed again (its key ' +
+      'rows deleted, which every other node follows) and the create ' +
+      'refused (ASVS 5.0.0 2.3.3, #1590): kept, it would have a console ' +
+      'nobody can enter under an id a second create refuses as taken.',
+    spec: 'HTTP 400 { ok: false, errors }' },
   // Language-tagged claims (#1328). Numbered clear of the next free code,
   // because other branches take that in parallel.
   { code: 'STS-ADMIN-1100',
@@ -32676,7 +32711,9 @@ const CODES = [
   { code: 'STS-REG-0352',
     summary: 'An application import created the entry but could not write ' +
       'its client secrets (they would not seal, or the directory refused ' +
-      'the write). The application is there without them.',
+      'the write). The entry is deleted again, so nothing is imported ' +
+      '(ASVS 5.0.0 2.3.3, #1590); only if that delete fails is the ' +
+      'application left without them, and the refusal says so.',
     spec: 'none (a console or management API refusal, HTTP 400)' },
   { code: 'STS-REG-0353',
     summary: 'An owner could not be added to or taken off an application: ' +

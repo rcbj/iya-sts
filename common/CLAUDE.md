@@ -1152,8 +1152,9 @@ Export tab and at `/admin-api/applications/{action}` (rule 7). The file is
   ou=applications,…` with `appIdentifier` — so a file from another realm or
   deployment imports into the realm the console is in. The client secrets go
   through `writeClientSecretRecords()` after the create, so several records
-  keep their ids and expiries; a failure there leaves the entry made and says
-  so (`STS-REG-0352`).
+  keep their ids and expiries; a failure there deletes the entry again,
+  discards the policy its create made, and says nothing was imported
+  (`STS-REG-0352`).
 
 Both acts are audited (`application.export`, `application.import`) with the
 attribute NAMES and never a value. `tests/application_ldif.js` and
@@ -1163,7 +1164,10 @@ attribute NAMES and never a value. `tests/application_ldif.js` and
 
 Every application created gets a fine-grained authorization policy it owns
 in `ou=policies`, and every application deleted has that policy retired —
-disabled, marked orphaned, kept (rcbj's decisions 2 and 3 on #564). The
+disabled, marked orphaned, kept (rcbj's decisions 2 and 3 on #564). An
+import whose later step fails undoes the create: `deleteApplication()`
+calls `undone`, and `FgaPolicies.discard()` removes that policy instead of
+retiring it (#1590). The
 policy and the lifecycle are `xacml/fga_policies.ts`'s and argued in
 `xacml/CLAUDE.md` (*Application-scoped fine-grained authorization*); this
 module keeps two attributes and says WHEN.
@@ -1178,7 +1182,9 @@ module keeps two attributes and says WHEN.
   imported application gets a policy of its own.
 * **`createApplication()` calls the `created` hook and `deleteApplication()`
   the `deleted` one**, the second with the `appFgaPolicy` read before the
-  entry went. Not `seen()`, `register()` or `seedInternalApplication()`:
+  entry went. A delete that is an undone create (`opts.undo`) calls
+  `undone` instead, which discards the policy. Not `seen()`, `register()`
+  or `seedInternalApplication()`:
   each files an entry no administrator created, the first two at a possibly
   unauthenticated caller's request, and a policy per entry there would let
   such a caller fill `ou=policies` to its applications' ceiling
@@ -1200,8 +1206,10 @@ was in the parent project's Kerberos COPY closure through
 reached for a file their image did not carry. The slot adds no require at
 all, and stands. The other direction is the natural one, and is what
 `fga_policies.ts` does; its wire step at 23c fills the slot. VALIDATED WHOLE
-(`STS-FGA-0011`): `created` without `deleted` would make policies nothing
-retires. `fgaLifecycleInstalled()` is for a test that replaces it.
+(`STS-FGA-0011`): `created`, `deleted` and `undone`, or none. `created`
+without `deleted` would make policies nothing retires, and without `undone`
+an import's undo would retire a policy whose create did not stand.
+`fgaLifecycleInstalled()` is for a test that replaces it.
 
 **And the type's write door (#564, P3).** `updateApplication()` refuses an
 `oauthAuthorizationDetailsType` value written to an application whose
@@ -15434,12 +15442,12 @@ is the operator's page; each file's header argues its part.
     the new password and is what is pushed back.
   * **The crash window**: a changed password is adopted only after a login
     with it, and a refused login tries the previous value, at start too
-    (`persistence/CLAUDE.md`, STS-STORE-0185).
+    (`persistence/CLAUDE.md`, STS-STORE-0186).
   * **Refused with cells** (`cells.id`) or where the global tier reads the
     same secret: one secret, several databases.
   A change that answered no is checked by a login with the new one (a lost
   answer is a change), else the accepted password is PUSHED BACK
-  (STS-SVCACCT-0072; failing that, the alarm STS-SVCACCT-0073). A second
+  (STS-SVCACCT-0073; failing that, the alarm STS-SVCACCT-0074). A second
   rotator that claims after another rotated is 0076. The hourly job renews
   the destination's token (`SecretDestinations.renew()`, STS-SECDEST-0018 at
   warn). No overlap, no CAEP. Refused before any claim outside the default

@@ -875,9 +875,9 @@ class ServiceAccounts {
     if (!found || !found.person) {
       log.debug("Leaving ServiceAccounts.designateDatabaseLogin(). No " +
                 "person.");
-      return errorCodes.mark({ ok: false, code: 'STS-SVCACCT-0074',
+      return errorCodes.mark({ ok: false, code: 'STS-SVCACCT-0075',
         error: 'there is no person entry "' + String(username || '') +
-               '" to make the database login' }, 'STS-SVCACCT-0074');
+               '" to make the database login' }, 'STS-SVCACCT-0075');
     }
     let changed = false;
     const facts = this.of(found.dn);
@@ -894,10 +894,10 @@ class ServiceAccounts {
       log.debug("Leaving ServiceAccounts.designateDatabaseLogin(). " +
                 "Deferred.");
       return errorCodes.mark({ ok: false, deferred: true,
-        code: 'STS-SVCACCT-0074',
+        code: 'STS-SVCACCT-0075',
         error: 'this realm has no Admin Write group and no bootstrap ' +
                'administrator to own the database login' },
-                             'STS-SVCACCT-0074');
+                             'STS-SVCACCT-0075');
     }
     if (!facts || facts.destination !== given.destination ||
         facts.secretName !== given.secretName) {
@@ -907,9 +907,9 @@ class ServiceAccounts {
       if (!done.ok) {
         log.debug("Leaving ServiceAccounts.designateDatabaseLogin(). " +
                   "Refused.");
-        return errorCodes.mark({ ok: false, code: 'STS-SVCACCT-0074',
+        return errorCodes.mark({ ok: false, code: 'STS-SVCACCT-0075',
           error: (done.errors || []).join(' ') ||
-                 'the directory refused the write' }, 'STS-SVCACCT-0074');
+                 'the directory refused the write' }, 'STS-SVCACCT-0075');
       }
       changed = true;
     }
@@ -921,9 +921,9 @@ class ServiceAccounts {
         stsServiceAccountPolicy: policy || null })) {
         log.debug("Leaving ServiceAccounts.designateDatabaseLogin(). Not " +
                   "written.");
-        return errorCodes.mark({ ok: false, code: 'STS-SVCACCT-0074',
+        return errorCodes.mark({ ok: false, code: 'STS-SVCACCT-0075',
           error: 'the directory refused the write of the rotation target' },
-                               'STS-SVCACCT-0074');
+                               'STS-SVCACCT-0075');
       }
       changed = true;
     }

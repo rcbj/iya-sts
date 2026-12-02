@@ -56,7 +56,7 @@
 // step 4 the database's role is
 // changed (`common/database_login.ts`'s `commit()`: verified by a login when
 // the answer was lost, the held password pushed back when it did not happen,
-// STS-SVCACCT-0072, and the alarm STS-SVCACCT-0073 when that push fails
+// STS-SVCACCT-0073, and the alarm STS-SVCACCT-0074 when that push fails
 // too). No overlap and no CAEP. A refusal (another realm, nowhere to push,
 // another location) is asked BEFORE the claim and pushes nothing.
 //
@@ -365,7 +365,7 @@ class ServiceAccountRotation {
     if (facts.target === 'database-login') {
       const refused = database && typeof database.refusal === 'function'
         ? database.refusal(facts)
-        : { code: 'STS-SVCACCT-0070',
+        : { code: 'STS-SVCACCT-0071',
             why: 'the database login\'s rotation is not loaded in this ' +
                  'process' };
       if (refused) {
@@ -414,10 +414,10 @@ class ServiceAccountRotation {
         log.debug("Leaving ServiceAccountRotation.rotateOne(). Rotated " +
                   "meanwhile.");
         return errorCodes.mark({ ok: false, username: facts.username,
-                                 code: 'STS-SVCACCT-0076',
+                                 code: 'STS-SVCACCT-0077',
                                  error: facts.username + ' was rotated by ' +
                                         'another node meanwhile' },
-                               'STS-SVCACCT-0076');
+                               'STS-SVCACCT-0077');
       }
       const passwordPolicy = this.deps.passwordPolicy();
       // THE ACCOUNT'S OWN PASSWORD PROFILE (#1236): the one its groups
@@ -455,7 +455,7 @@ class ServiceAccountRotation {
           log.debug("Leaving ServiceAccountRotation.rotateOne(). The " +
                     "database login is not ready.");
           return this.failed(facts.username,
-                             (prepared && prepared.code) || 'STS-SVCACCT-0070',
+                             (prepared && prepared.code) || 'STS-SVCACCT-0071',
                              String((prepared && prepared.error) ||
                                     'the database login is not ready'),
                              false, rotation);
@@ -489,11 +489,11 @@ class ServiceAccountRotation {
         if (!committed || !committed.ok) {
           log.debug("Leaving ServiceAccountRotation.rotateOne(). The " +
                     "database did not change.");
-          const code = (committed && committed.code) || 'STS-SVCACCT-0072';
+          const code = (committed && committed.code) || 'STS-SVCACCT-0073';
           return this.failed(facts.username, code,
                              String((committed && committed.error) ||
                                     'the database did not change'),
-                             code === 'STS-SVCACCT-0073', rotation);
+                             code === 'STS-SVCACCT-0074', rotation);
         }
         this.deps.serviceAccounts().recordRotated(facts.username, '', 0,
           passwordPolicy.generalizedTime());

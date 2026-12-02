@@ -8,6 +8,7 @@
   "portal": "Zu Ihrem Konto",
   "diagnostics": "Diagnose",
   "application": "Anwendung (client_id)",
+  "unverifiedHintClient": "client_id im abgelehnten id_token_hint (nicht verifiziert)",
   "applicationName": "Name der Anwendung",
   "redirectUri": "Angeforderte redirect_uri",
   "postLogoutRedirectUri": "Angeforderte post_logout_redirect_uri",
