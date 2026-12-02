@@ -51,8 +51,9 @@ var bytes = require("./crypto_bytes");
 // The post-quantum registry. This module keeps its own ML-KEM path for the
 // two modes that predate it (see mlkemEncrypt below); everything with a
 // standardised hybrid construction goes through pqc.js so that the labels
-// and combiners live in one place and are checked against the drafts' own
-// hexadecimal by tests/pqc_engines.js.
+// and combiners live in one place. The service's own pqc.js is checked
+// against the drafts' published vectors by tests/jwe_pq_kem.js
+// (`xwingEngineVectors()`); this copy is checked against no vectors.
 var pqc = require("./pqc");
 var symmetric = require("./symmetric_crypto");
 
