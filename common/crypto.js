@@ -13645,8 +13645,14 @@ function sessionStateHash(clientId, origin, browserState, salt) {
 // Ed448 (-53) — and RFC 8812's ES256K (-47, secp256k1). A fully specified
 // algorithm names its curve, so `curve` (ECDSA, node's name) or `okp`
 // (EdDSA, node's key type) is CHECKED against the key: an ESP256 signature
-// under a P-384 key is a signature that does not verify, where ES256 and
-// EdDSA keep their RFC 9053 meaning of any curve the key carries. Not here,
+// under a P-384 key is a signature that does not verify, where EdDSA keeps
+// its RFC 9053 meaning of any curve the key carries. **ES256, ES384 and
+// ES512 carry a curve too since 2026-12-02** — P-256, P-384 and P-521,
+// what WebAuthn Level 3 section 5.8.5 requires of a credential key and
+// RFC 9053 section 2.1 pairs them with — so an ES256 signature under a
+// secp256k1 or P-384 key no longer verifies (ES256K, -47, is that key's
+// algorithm). An mdoc's brainpool curve (ISO/IEC 18013-5) is refused with
+// it, as no COSE row here names brainpool. Not here,
 // besides RS1: HSS-LMS (-46), a stateful hash-based scheme no authenticator
 // implements, and the provisional brainpool and SLH-DSA registrations.
 //

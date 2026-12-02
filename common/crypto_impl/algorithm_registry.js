@@ -42,8 +42,12 @@
 // **THE SAME BYTES MAKE THE SAME ROW, AND NOT THE SAME NAME.** COSE `-8`
 // (polymorphic EdDSA) and `-19` (fully specified Ed25519, RFC 9864) are two
 // rows, as are `-7` and `-9`, because a setting can name one without the
-// other. JOSE's `ML-DSA-44-ES256` and X.509's `mldsa44-ecdsa-p256-sha256` are
-// one row: `pqc.js` and `pqc_x509.js` sign under the same label.
+// other — though since 2026-12-02 `-7` checks the same curve `-9` does
+// (P-256; `-35` P-384 and `-36` P-521), which WebAuthn Level 3 section
+// 5.8.5 requires of a credential key and every COSE consumer here meets:
+// an ES256 signature under a P-384 or secp256k1 key does not verify.
+// JOSE's `ML-DSA-44-ES256` and X.509's `mldsa44-ecdsa-p256-sha256` are one
+// row: `pqc.js` and `pqc_x509.js` sign under the same label.
 //
 // ---------------------------------------------------------------------------
 // TWO ORDERS, WHICH MUST NOT BE CONFUSED (#1368's review).
@@ -612,7 +616,15 @@ const ROWS = [
         namedCurve: 'secp521r1',
         sigBytes: 132
       },
-      cose: { name: 'ES512', family: 'ecdsa', hash: 'sha512', kty: 'EC' },
+      // The curve WebAuthn requires of it (Level 3 section 5.8.5) and RFC
+      // 9053 section 2.1 recommends; any other is refused (2026-12-02).
+      cose: {
+        name: 'ES512',
+        family: 'ecdsa',
+        hash: 'sha512',
+        kty: 'EC',
+        curve: 'secp521r1'
+      },
       xml: {
         family: 'ecdsa',
         hash: 'sha512',
@@ -642,7 +654,15 @@ const ROWS = [
         namedCurve: 'secp384r1',
         sigBytes: 96
       },
-      cose: { name: 'ES384', family: 'ecdsa', hash: 'sha384', kty: 'EC' },
+      // The curve WebAuthn requires of it (Level 3 section 5.8.5) and RFC
+      // 9053 section 2.1 recommends; any other is refused (2026-12-02).
+      cose: {
+        name: 'ES384',
+        family: 'ecdsa',
+        hash: 'sha384',
+        kty: 'EC',
+        curve: 'secp384r1'
+      },
       xml: {
         family: 'ecdsa',
         hash: 'sha384',
@@ -680,7 +700,15 @@ const ROWS = [
         namedCurve: 'prime256v1',
         sigBytes: 64
       },
-      cose: { name: 'ES256', family: 'ecdsa', hash: 'sha256', kty: 'EC' },
+      // The curve WebAuthn requires of it (Level 3 section 5.8.5) and RFC
+      // 9053 section 2.1 recommends; any other is refused (2026-12-02).
+      cose: {
+        name: 'ES256',
+        family: 'ecdsa',
+        hash: 'sha256',
+        kty: 'EC',
+        curve: 'prime256v1'
+      },
       xml: {
         family: 'ecdsa',
         hash: 'sha256',
