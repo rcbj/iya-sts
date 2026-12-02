@@ -12,10 +12,19 @@ instance of encryption, hashing and signing.
 
 **The inventory is checked, not written by hand.** A test parses every source
 file of the service and finds every call of Node.js's `crypto` module and of
-Web Crypto, every use of the service's own cryptographic engines, and every
-library the service loads. It fails if it finds anything this inventory does
-not list, or if the inventory lists something it no longer finds. This page
-is generated from the same table, `common/crypto_impl/crypto_inventory.js`.
+Web Crypto, every use of the service's own cryptographic engines, every call
+of the hand-written Kerberos primitives in `kerberos/krb5_primitives.js`
+(MD4, MD5, HMAC-MD5 and RC4, which no library the service has provides), and
+every library the service loads. It fails if it finds anything this
+inventory does not list, or if the inventory lists something it no longer
+finds. This page is generated from the same table,
+`common/crypto_impl/crypto_inventory.js`.
+
+**What "every" means.** The test finds calls of cryptographic APIs, and
+follows the names those APIs are given inside a file. It cannot recognise an
+algorithm written out by hand anywhere it has not been told to look, and it
+does not follow cryptography passed from one function or file to another;
+`tests/tools/crypto_discovery.js` lists what it cannot see.
 
 What is not on this page:
 
@@ -65,13 +74,13 @@ file that holds cryptography and says where each stands:
 | **Comparing secrets without a timing difference** | comparison | HMAC-SHA-256 under a per-process random key, constant-time equality | 4 in 2 functions | `common/crypto.js` |
 | **One-time password tokens, YubiKey OTP and vendors' PSKC seed files** | MAC, encryption, key derivation | HMAC-SHA-1/256/512 (HOTP, TOTP), AES-128 (YubiKey OTP), HMAC-SHA-1 (YubiKey validation), PSKC: AES-CBC, HMAC, PBKDF2 | 7 in 6 functions | `common/crypto.js` |
 | **SPIFFE node attestation: x509pop, sshpop, TPM DevID and MakeCredential, signatures over raw bytes** | signature, key agreement, key derivation, encryption | RSA PKCS#1 v1.5 and PSS, ECDSA, Ed25519, ML-DSA, SLH-DSA, TPM 2.0 KDFa (HMAC), RSA-OAEP, AES-CFB, ECDH | 20 in 9 functions | `common/crypto.js` |
-| **WebAuthn assertions and attestations, COSE signatures for status lists and mdoc** | signature, digest | ES256/384/512, PS256/384/512, RS256, EdDSA, ML-DSA-44/65/87, SHA-256/384/512 | 8 in 3 functions | `common/crypto.js` |
-| **The KDC, the acceptor, FAST and PKINIT (RFC 3961, 3962, 8009, 4556, 6113)** | encryption, checksum, key derivation, key agreement, signature | aes128/256-cts-hmac-sha1-96, aes128-cts-hmac-sha256-128, aes256-cts-hmac-sha384-192, rc4-hmac (by setting), PBKDF2, HMAC, KRB-FX-CF2, PKINIT: CMS signatures, Diffie-Hellman, ECDH, ML-DSA | 27 in 16 functions | `admin-core/admin_views.ts`, `admin-ui/crypto_metadata.ts`, `common/crypto.js`, `kerberos/krb5_crypto.js`, `kerberos/krb5_delegation.ts`, `kerberos/krb5_fast.ts`, `kerberos/krb5_home.ts`, `kerberos/krb5_kdc.js`, `kerberos/krb5_person_keys.ts`, `kerberos/krb5_pkinit.ts`, `kerberos/krb5_principals.js`, `kerberos/krb5_service.js`, `kerberos/krb5_tokens.ts`, `kerberos/krb5_trusts.ts` |
+| **WebAuthn assertions and attestations, COSE signatures for status lists and mdoc** | signature, digest | ES256/384/512, ESP256/384/512, ES256K, EdDSA, Ed25519, Ed448, RS256/384/512, PS256/384/512, ML-DSA-44/65/87, RS1 (development only, with webauthn.insecureAlgorithms on), SHA-256/384/512 | 8 in 3 functions | `common/crypto.js` |
+| **The KDC, the acceptor, FAST and PKINIT (RFC 3961, 3962, 8009, 4556, 6113)** | encryption, checksum, key derivation, key agreement, signature | aes128/256-cts-hmac-sha1-96, aes128-cts-hmac-sha256-128, aes256-cts-hmac-sha384-192, rc4-hmac (development only: in the default list there, removed in product), HMAC-MD5 (S4U2Self's PA-FOR-USER checksum; in product only with crypto.allowLegacyHashes on), PBKDF2, HMAC, KRB-FX-CF2, PKINIT: CMS signatures, Diffie-Hellman, ECDH, ML-DSA | 32 in 20 functions | `admin-core/admin_views.ts`, `admin-ui/crypto_metadata.ts`, `common/crypto.js`, `kerberos/krb5_crypto.js`, `kerberos/krb5_delegation.ts`, `kerberos/krb5_fast.ts`, `kerberos/krb5_home.ts`, `kerberos/krb5_kdc.js`, `kerberos/krb5_person_keys.ts`, `kerberos/krb5_pkinit.ts`, `kerberos/krb5_principals.js`, `kerberos/krb5_service.js`, `kerberos/krb5_tokens.ts`, `kerberos/krb5_trusts.ts` |
 | **DKIM signatures on the mail this service sends** | signature, digest | rsa-sha256, ed25519-sha256 | 12 in 3 functions | `common/crypto.js` |
 | **Every random value: identifiers, nonces, tokens, keys, IVs** | random number generation | OpenSSL DRBG (node), Web Crypto getRandomValues | 7 in 7 functions | `common/crypto.js`, `common/crypto_impl/crypto_bytes.js` |
 | **RFC 9421 HTTP Message Signatures and RFC 9530 Content-Digest (GNAP, FAPI 2.0)** | signature, MAC, digest | every JWS algorithm (RFC 9421 section 3.3.7), HMAC-SHA-256/384/512, SHA-256/512 (Content-Digest) | 15 in 6 functions | `common/crypto.js` |
 | **Keys imported, generated and used by name for the rest of the service (crypto.js section 17)** | key import, key generation, signature | RSA, ECDSA, Ed25519, Ed448, X25519 | 6 in 6 functions | `common/crypto.js` |
-| **GNAP access token formats: macaroons, zcaps and Biscuits. The Biscuit format is this service's own engine in C (common/crypto_impl/biscuit/, #2413), whose Ed25519 and P-256 signatures are OpenSSL's EVP calls on node's own libcrypto** | signature, MAC | Ed25519 (zcap, Biscuit), ECDSA P-256 (Biscuit), HMAC-SHA-256 (macaroon, on node's OpenSSL through crypto.js hmac(); no third-party caveats) | 1 in 1 function | `common/crypto.js` |
+| **GNAP access token formats: macaroons, zcaps and Biscuits. A zcap is a capability delegation only; the holder is bound by GNAP's own key proof, never a ZCAP invocation. Its JCS suites are signed and verified by oid4vc/vc_data_integrity.ts through crypto.js. The Biscuit format is this service's own engine in C (common/crypto_impl/biscuit/, #2413), whose Ed25519 and P-256 signatures are OpenSSL's EVP calls on node's own libcrypto** | signature, MAC | Ed25519 (zcap: eddsa-jcs-2022, the default, and Ed25519Signature2020; Biscuit), ML-DSA-44 (zcap: mldsa44-jcs-2024), SLH-DSA-SHA2-128s (zcap: slhdsa128-jcs-2024), ECDSA P-256 (Biscuit), HMAC-SHA-256 (macaroon, on node's OpenSSL through crypto.js hmac(); no third-party caveats) | 1 in 1 function | `common/crypto.js` |
 | **W3C Data Integrity proofs on verifiable credentials and presentations** | signature, digest, canonicalization | BBS (BLS12-381), Ed25519, ECDSA P-256/384, ML-DSA-44, SHA-256 (RDFC-1.0 blank-node hashing) | — | `common/crypto_impl/bbs2023.js`, `oid4vc/vc_jsonld.ts` |
 | **CMS: SCEP messages, S/MIME envelopes, an ML-KEM certificate holder's proof of possession** | encryption, key transport, key agreement, KEM, signature | AES-CBC, AES-GCM, RSA PKCS#1 v1.5 and OAEP, ECDH, ML-KEM (S/MIME), HKDF, SHA-256 | 17 in 12 functions | `common/crypto.js` |
 | **A person's OpenPGP keys, encrypted mail and the Web Key Directory** | signature, encryption, key encapsulation, digest | Ed25519, Ed448, X25519, X448, RSA, ML-KEM + X25519, ML-KEM + X448, ML-DSA + Ed25519, ML-DSA + Ed448, AES-128/192/256-OCB, AES-GCM, AES-EAX, AES-CFB (SEIPD v1), AES key wrap, HKDF, SHA-1 (WKD, SEIPD v1 MDC), SHA-256, SHA-512, SHA3-256 | 18 in 11 functions | `common/crypto.js`, `common/crypto_impl/openpgp_engine.js`, `common/crypto_impl/openpgp_pqc.js` |
@@ -92,7 +101,7 @@ file that holds cryptography and says where each stands:
 | `@digitalbazaar/bbs-signatures` | algorithm | BBS signatures and proofs on BLS12-381 for bbs-2023 | `common/crypto_impl/bbs2023.js` |
 | `@digitalbazaar/ed25519-signature-2020` | algorithm | Ed25519Signature2020 for zcaps (crypto.js); gnap/token_zcap.ts names it for its version only | `common/crypto.js` |
 | `@digitalbazaar/ed25519-verification-key-2020` | algorithm | Ed25519 keys for zcaps (crypto.js); gnap/token_zcap.ts names it for its version only | `common/crypto.js` |
-| `@digitalbazaar/zcap` | algorithm | zcap delegation and invocation proofs (crypto.js); gnap/token_zcap.ts names it for its version only | `common/crypto.js` |
+| `@digitalbazaar/zcap` | algorithm | zcap delegation proofs, CapabilityDelegation only (crypto.js zcapDelegate(), zcapVerifyDelegation()); no invocation is made or checked, since GNAP binds the holder with its own key proof; gnap/token_zcap.ts names it for its version only | `common/crypto.js` |
 | `@google-cloud/kms` | remote | wraps and unwraps data keys under a Cloud KMS key-encryption key | `common/secrets.js` |
 | `@grpc/grpc-js` | tls | SPIFFE's gRPC over mutual TLS | `spiffe/spiffe_grpc.ts`, `spiffe/workload_agent.ts` |
 | `@noble/curves` | algorithm | verifying the classical halves of composite signatures, OpenPGP's included (public values only: OpenSSL generates, derives, signs and agrees with every classical key since 2026-11-30) | `common/crypto_impl/openpgp_pqc.js`, `common/crypto_impl/pqc.js`, `common/crypto_impl/pqc_x509.js` |
@@ -118,7 +127,7 @@ Every other package the service loads performs no cryptography of its own: `@aws
 
 ## What is still computed in JavaScript
 
-ASVS 5.0.0 11.2.4 asks for constant-time cryptography. Every operation on a secret that ran in `@noble/curves`, `@noble/post-quantum` or `@noble/hashes` runs on node's OpenSSL since 2026-11-30, except the rows below. *public*: only public values reach it; *decided*: kept by decision; *unreached*: no service path calls it; *by-design*: no secret-dependent branch or table index, and no OpenSSL door in node; *owed*: still to close.
+ASVS 5.0.0 11.2.4 asks for constant-time cryptography. Every operation on a secret that ran in `@noble/curves`, `@noble/post-quantum` or `@noble/hashes` runs on node's OpenSSL since 2026-11-30, except the rows below. The last rows are this service's own hand-written Kerberos primitives (MD4, MD5, HMAC-MD5 and RC4), which no runtime it has offers. *public*: only public values reach it; *decided*: kept by decision; *unreached*: no service path calls it; *by-design*: no secret-dependent branch or table index, and no OpenSSL door in node; *owed*: still to close; *legacy*: a broken algorithm a protocol still needs, run only in development or behind a legacy setting in product.
 
 | Operation | Library | Input | Standing | Where | Why |
 |---|---|---|---|---|---|
@@ -127,6 +136,9 @@ ASVS 5.0.0 11.2.4 asks for constant-time cryptography. Every operation on a secr
 | KMAC256 (draft-ietf-jose-pqc-kem-05's key derivation) and TurboSHAKE128/256 (HPKE-PQ's KDFs) over a KEM shared secret | `@noble/hashes` | secret | by-design | `common/crypto.js#mlkemJoseKdf`, `common/crypto.js#xofDerive` | node exposes neither KMAC nor TurboSHAKE (its SHAKE cannot take cSHAKE's customisation, and OpenSSL has no TurboSHAKE); both are Keccak-f[1600], computed on 32-bit words with no secret-dependent branch or table index |
 | the FIPS 204 / FIPS 203 expanded ML-DSA or ML-KEM private key from its seed (`pq_native.js` expandSecretKey()) | `@noble/post-quantum` | secret | unreached | `common/pq_native.js#expandSecretKey`, `common/crypto_impl/pqc_x509.js#expandPrivate`, `common/crypto_impl/pqc.js#compositeKemEntry` | only for a document whose format is the expanded key — a PKCS#8 in the expandedKey or both arm (no service caller names a form) and a composite ML-KEM key in its stored layout (generated only by tests); node 24.22.1 exports these keys as the seed alone. Every key generation, signature and decapsulation hands OpenSSL the seed |
 | BBS signatures and derived proofs on BLS12-381 (bbs-2023) | `@digitalbazaar/bbs-signatures` | secret | decided | `common/crypto_impl/bbs2023.js` | rcbj's decision: OpenSSL has no pairing-friendly curve, and BBS stays in JavaScript |
+| MD4 of the password: Kerberos etype 23's (arcfour-hmac-md5) string-to-key, the NT hash | `kerberos/krb5_primitives.js` | secret | legacy | `kerberos/krb5_primitives.js#md4` | development only: product removes 23 from krb5.enctypes, so no RC4 key is derived there. Web Crypto has no MD4 and node's OpenSSL 3 keeps it in the legacy provider. No secret-dependent branch or table index, but MD4 is broken, and the key it makes is unsalted |
+| RC4: Kerberos etype 23's encryption and decryption | `kerberos/krb5_primitives.js` | secret | legacy | `kerberos/krb5_primitives.js#rc4` | development only, as etype 23 is. NOT CONSTANT TIME: the key schedule and every output byte index the S-box by secret values. RFC 8429 deprecates RC4; Web Crypto has none and node's OpenSSL 3 keeps it in the legacy provider |
+| MD5 and HMAC-MD5: etype 23's key usage derivation, integrity check and checksum, and S4U2Self's PA-FOR-USER checksum (HMAC-MD5 at key usage 17 under the TGT session key, whatever its encryption type: [MS-SFU] 2.2.1) | `kerberos/krb5_primitives.js` | secret | legacy | `kerberos/krb5_primitives.js#md5`, `kerberos/krb5_primitives.js#hmacMd5`, `kerberos/krb5_crypto.js#hmac`, `kerberos/krb5_kdc.js#resolveS4u` | etype 23 is development only; the PA-FOR-USER checksum runs in development and, in product, only with crypto.allowLegacyHashes on (STS-KRB-0256 otherwise). Web Crypto has no MD5, and the module does not use node's. No secret-dependent branch or table index; the comparison is constant time (equalConstantTime()) |
 
 ## Cryptography outside `common/crypto.js`
 
@@ -155,7 +167,7 @@ ASVS 5.0.0 11.2.4 asks for constant-time cryptography. Every operation on a secr
 | `est/est.ts` | tables | names the key algorithms and profiles an EST request may ask for |
 | `est/est_api.ts` | tables | names key algorithms for the management API |
 | `est/est_console.ts` | tables | names key algorithms for the console |
-| `kerberos/krb5_crypto.js` | engine | the RFC 3961 engine on Web Crypto, one of the Kerberos codecs tests/crypto_centralised.js exempts |
+| `kerberos/krb5_crypto.js` | engine | the RFC 3961 engine, one of the Kerberos codecs tests/crypto_centralised.js exempts: AES-CBC, HMAC-SHA-1/256/384, PBKDF2 and random values on Web Crypto; CBC ciphertext stealing over Web Crypto's AES and n-fold in JavaScript; and etype 23's MD4, MD5, HMAC-MD5 and RC4 from the hand-written kerberos/krb5_primitives.js |
 | `kerberos/krb5_delegation.ts` | outside | encrypts and decrypts S4U tickets through krb5_crypto.js |
 | `kerberos/krb5_fast.ts` | outside | FAST armour through krb5_crypto.js |
 | `kerberos/krb5_home.ts` | tables | reads encryption types for a request homed at another cell |

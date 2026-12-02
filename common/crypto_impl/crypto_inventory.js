@@ -29,9 +29,11 @@
 //                  the service uses for it, and what it is for. Every other
 //                  table points at one of these.
 //   SITES        — every function that calls one of node's crypto APIs (or
-//                  Web Crypto's), keyed `file#function`, with its entry and
-//                  the number of calls of each API. Top-level code is named
-//                  for the constant it computes, or `<module>`.
+//                  Web Crypto's, or one of the hand-written primitives in
+//                  `kerberos/krb5_primitives.js`), keyed `file#function`,
+//                  with its entry and the number of calls of each API.
+//                  Top-level code is named for the constant it computes, or
+//                  `<module>`.
 //   ENGINE_USES  — every require of one of this repository's crypto engines
 //                  (`common/crypto_impl/*`, `common/pq_native.js`,
 //                  `common/pq_jose.js`, `kerberos/krb5_crypto.js`) from a
@@ -57,6 +59,17 @@
 //                  tables and performs nothing) or `outside` (performs
 //                  cryptography outside the module, and is recorded rather
 //                  than moved).
+//
+// WHAT "EVERY" MEANS HERE: every call the walk can see, which is a call of
+// an API — node's crypto, Web Crypto, an engine, a library, or one of the
+// hand-written primitives the walk is told about (`HAND_WRITTEN` in
+// `tests/tools/crypto_discovery.js`: today `kerberos/krb5_primitives.js`'s
+// MD4, MD5, HMAC-MD5 and RC4, which etype 23 needs and no runtime here
+// offers). An algorithm written out by hand anywhere else would not be
+// found, because a parse finds calls and cannot recognise an algorithm from
+// its arithmetic; and the aliases the walk cannot resolve are listed in its
+// header ("WHAT IT CANNOT SEE"). `IN_JAVASCRIPT` below lists what is
+// computed in JavaScript rather than by OpenSSL, those primitives included.
 //
 // `node common/crypto_impl/crypto_inventory.js --docs` writes the reading
 // form into `docs/v1.2.0/crypto-inventory.md`, between its two markers; the
@@ -180,8 +193,14 @@ const ENTRIES = {
   },
   'cose-and-webauthn': {
     family: 'signature, digest',
-    algorithms: ['ES256/384/512', 'PS256/384/512', 'RS256', 'EdDSA',
-                 'ML-DSA-44/65/87', 'SHA-256/384/512'],
+    // What `algorithm_registry.js`'s coseTable() names, which is what
+    // `crypto.js`'s verifyCoseSignature() accepts for WebAuthn; mdoc and
+    // status lists each accept a subset of it (coseIds()).
+    algorithms: ['ES256/384/512', 'ESP256/384/512', 'ES256K',
+                 'EdDSA', 'Ed25519', 'Ed448', 'RS256/384/512',
+                 'PS256/384/512', 'ML-DSA-44/65/87',
+                 'RS1 (development only, with webauthn.insecureAlgorithms ' +
+                 'on)', 'SHA-256/384/512'],
     purpose: 'WebAuthn assertions and attestations, COSE signatures for ' +
       'status lists and mdoc'
   },
@@ -189,7 +208,11 @@ const ENTRIES = {
     family: 'encryption, checksum, key derivation, key agreement, signature',
     algorithms: ['aes128/256-cts-hmac-sha1-96',
                  'aes128-cts-hmac-sha256-128', 'aes256-cts-hmac-sha384-192',
-                 'rc4-hmac (by setting)', 'PBKDF2', 'HMAC', 'KRB-FX-CF2',
+                 'rc4-hmac (development only: in the default list there, ' +
+                 'removed in product)',
+                 'HMAC-MD5 (S4U2Self\'s PA-FOR-USER checksum; in product ' +
+                 'only with crypto.allowLegacyHashes on)',
+                 'PBKDF2', 'HMAC', 'KRB-FX-CF2',
                  'PKINIT: CMS signatures, Diffie-Hellman, ECDH, ML-DSA'],
     purpose: 'The KDC, the acceptor, FAST and PKINIT (RFC 3961, 3962, 8009, ' +
       '4556, 6113)'
@@ -219,10 +242,18 @@ const ENTRIES = {
   },
   'token-formats': {
     family: 'signature, MAC',
-    algorithms: ['Ed25519 (zcap, Biscuit)', 'ECDSA P-256 (Biscuit)',
+    algorithms: ['Ed25519 (zcap: eddsa-jcs-2022, the default, and ' +
+                 'Ed25519Signature2020; Biscuit)',
+                 'ML-DSA-44 (zcap: mldsa44-jcs-2024)',
+                 'SLH-DSA-SHA2-128s (zcap: slhdsa128-jcs-2024)',
+                 'ECDSA P-256 (Biscuit)',
                  'HMAC-SHA-256 (macaroon, on node\'s OpenSSL through ' +
                  'crypto.js hmac(); no third-party caveats)'],
     purpose: 'GNAP access token formats: macaroons, zcaps and Biscuits. ' +
+      'A zcap is a capability delegation only; the holder is bound by ' +
+      'GNAP\'s own key proof, never a ZCAP invocation. Its JCS suites are ' +
+      'signed and verified by oid4vc/vc_data_integrity.ts through ' +
+      'crypto.js. ' +
       'The Biscuit format is this service\'s own engine in C ' +
       '(common/crypto_impl/biscuit/, #2413), whose Ed25519 and P-256 ' +
       'signatures are OpenSSL\'s EVP calls on node\'s own libcrypto'
@@ -297,7 +328,8 @@ const ENTRIES = {
   }
 };
 
-// Every function that calls one of node's crypto APIs or Web Crypto's:
+// Every function that calls one of node's crypto APIs or Web Crypto's, or
+// a hand-written primitive (`krb5_primitives.<function>`):
 // 'file#function': [entry, { api: calls }].
 const SITES = {
   'common/crypto.js#<module>': ['http-message-signatures', { createHash: 1 }],
@@ -814,14 +846,32 @@ const SITES = {
     ['kerberos', { 'subtle.decrypt': 1 }],
   'kerberos/krb5_crypto.js#cbcEncryptRaw':
     ['kerberos', { 'subtle.encrypt': 1 }],
+  // Etype 23, arcfour-hmac-md5 (the ARCFOUR profile's methods; the AES
+  // profiles' methods of the same names call this file's other functions
+  // and make no call of an API themselves): the RFC 4757 checksum and RC4
+  // both ways, and
+  // stringToKey()'s NT hash below, hand-written in krb5_primitives.js.
+  // IN_JAVASCRIPT says when each runs.
+  'kerberos/krb5_crypto.js#checksum':
+    ['kerberos', { 'krb5_primitives.md5': 1 }],
+  'kerberos/krb5_crypto.js#decrypt':
+    ['kerberos', { 'krb5_primitives.rc4': 1 }],
+  'kerberos/krb5_crypto.js#encrypt':
+    ['kerberos', { 'krb5_primitives.rc4': 1 }],
+  // HMAC-MD5 is krb5_primitives.js's: Web Crypto has no MD5.
   'kerberos/krb5_crypto.js#hmac':
-    ['kerberos', { 'subtle.importKey': 1, 'subtle.sign': 1 }],
+    ['kerberos', {
+      'krb5_primitives.hmacMd5': 1, 'subtle.importKey': 1, 'subtle.sign': 1
+    }],
   'kerberos/krb5_crypto.js#importAesKey':
     ['kerberos', { 'subtle.importKey': 1 }],
   'kerberos/krb5_crypto.js#pbkdf2':
     ['kerberos', { 'subtle.deriveBits': 1, 'subtle.importKey': 1 }],
   'kerberos/krb5_crypto.js#randomBytes':
     ['kerberos', { 'webcrypto.getRandomValues': 1 }],
+  // Etype 23's NT hash (the ARCFOUR profile's stringToKey()).
+  'kerberos/krb5_crypto.js#stringToKey':
+    ['kerberos', { 'krb5_primitives.md4': 1 }],
   'openbao/generate-seal.js#ensureSealKey':
     ['standalone-tools', { randomBytes: 1 }],
   'spiffe/workload_agent.ts#WorkloadAgent.jwtKeysFromProto':
@@ -1022,7 +1072,9 @@ const LIBRARIES = {
     kind: 'algorithm',
     entry: 'token-formats',
     why:
-      'zcap delegation and invocation proofs (crypto.js); ' +
+      'zcap delegation proofs, CapabilityDelegation only (crypto.js ' +
+      'zcapDelegate(), zcapVerifyDelegation()); no invocation is made or ' +
+      'checked, since GNAP binds the holder with its own key proof; ' +
       'gnap/token_zcap.ts names it for its version only',
     files: [
       'common/crypto.js'
@@ -1408,8 +1460,11 @@ const OUTSIDE = {
   'est/est_console.ts': ['tables',
     'names key algorithms for the console'],
   'kerberos/krb5_crypto.js': ['engine',
-    'the RFC 3961 engine on Web Crypto, one of the Kerberos codecs ' +
-    'tests/crypto_centralised.js exempts'],
+    'the RFC 3961 engine, one of the Kerberos codecs ' +
+    'tests/crypto_centralised.js exempts: AES-CBC, HMAC-SHA-1/256/384, ' +
+    'PBKDF2 and random values on Web Crypto; CBC ciphertext stealing over ' +
+    'Web Crypto\'s AES and n-fold in JavaScript; and etype 23\'s MD4, MD5, ' +
+    'HMAC-MD5 and RC4 from the hand-written kerberos/krb5_primitives.js'],
   'kerberos/krb5_delegation.ts': ['outside',
     'encrypts and decrypts S4U tickets through krb5_crypto.js'],
   'kerberos/krb5_fast.ts': ['outside',
@@ -1471,8 +1526,13 @@ const OUTSIDE = {
 // its X448 for a classical key (the `owed` row until then;
 // `openpgp_engine.js`'s `x448Pkesk()`) and its OCB, whose AES is the
 // table-driven one of its bundled noble-ciphers (`ocbSeipd()`). No row is
-// owed. `input` says whether a secret reaches the JavaScript; `standing`
-// says why it stays:
+// owed. The last three rows (2026-12-02) are not a library's: they are
+// `kerberos/krb5_primitives.js`'s hand-written MD4, MD5, HMAC-MD5 and RC4,
+// which Kerberos etype 23 (arcfour-hmac-md5) and S4U2Self's PA-FOR-USER
+// checksum need and neither Web Crypto nor node's OpenSSL 3 default
+// provider offers (the module is also bundled for the browser, so it uses
+// neither). `input` says whether a secret reaches the JavaScript;
+// `standing` says why it stays:
 //
 //   public        only public values reach it (a signature, a public key, a
 //                 message being verified or hashed), so its timing tells
@@ -1484,7 +1544,10 @@ const OUTSIDE = {
 //                 branch or table index (Keccak), and node offers no
 //                 OpenSSL door for it;
 //   owed          a secret reaches it inside a library, on a service path:
-//                 named here so it is not mistaken for closed.
+//                 named here so it is not mistaken for closed;
+//   legacy        a secret reaches it, in a broken algorithm a wire protocol
+//                 still needs, and it runs only in development mode or, in
+//                 product, behind a legacy setting an operator turns on.
 //
 // `tests/secret_ops_openssl.js` holds every row to that vocabulary and holds
 // the source to it: no secret operation of `@noble/curves` or
@@ -1534,13 +1597,45 @@ const IN_JAVASCRIPT = [
     where: ['common/crypto_impl/bbs2023.js'],
     input: 'secret', standing: 'decided',
     why: 'rcbj\'s decision: OpenSSL has no pairing-friendly curve, and BBS ' +
-      'stays in JavaScript' }
+      'stays in JavaScript' },
+  { operation: 'MD4 of the password: Kerberos etype 23\'s ' +
+      '(arcfour-hmac-md5) string-to-key, the NT hash',
+    library: 'kerberos/krb5_primitives.js',
+    where: ['kerberos/krb5_primitives.js#md4'],
+    input: 'secret', standing: 'legacy',
+    why: 'development only: product removes 23 from krb5.enctypes, so no ' +
+      'RC4 key is derived there. Web Crypto has no MD4 and node\'s OpenSSL ' +
+      '3 keeps it in the legacy provider. No secret-dependent branch or ' +
+      'table index, but MD4 is broken, and the key it makes is unsalted' },
+  { operation: 'RC4: Kerberos etype 23\'s encryption and decryption',
+    library: 'kerberos/krb5_primitives.js',
+    where: ['kerberos/krb5_primitives.js#rc4'],
+    input: 'secret', standing: 'legacy',
+    why: 'development only, as etype 23 is. NOT CONSTANT TIME: the key ' +
+      'schedule and every output byte index the S-box by secret values. ' +
+      'RFC 8429 deprecates RC4; Web Crypto has none and node\'s OpenSSL 3 ' +
+      'keeps it in the legacy provider' },
+  { operation: 'MD5 and HMAC-MD5: etype 23\'s key usage derivation, ' +
+      'integrity check and checksum, and S4U2Self\'s PA-FOR-USER checksum ' +
+      '(HMAC-MD5 at key usage 17 under the TGT session key, whatever its ' +
+      'encryption type: [MS-SFU] 2.2.1)',
+    library: 'kerberos/krb5_primitives.js',
+    where: ['kerberos/krb5_primitives.js#md5',
+            'kerberos/krb5_primitives.js#hmacMd5',
+            'kerberos/krb5_crypto.js#hmac',
+            'kerberos/krb5_kdc.js#resolveS4u'],
+    input: 'secret', standing: 'legacy',
+    why: 'etype 23 is development only; the PA-FOR-USER checksum runs in ' +
+      'development and, in product, only with crypto.allowLegacyHashes on ' +
+      '(STS-KRB-0256 otherwise). Web Crypto has no MD5, and the module ' +
+      'does not use node\'s. No secret-dependent branch or table index; ' +
+      'the comparison is constant time (equalConstantTime())' }
 ];
 
 // The words `IN_JAVASCRIPT`'s `standing` may hold (its header says what
 // each means).
 const IN_JAVASCRIPT_STANDINGS = ['public', 'decided', 'unreached',
-                                 'by-design', 'owed'];
+                                 'by-design', 'owed', 'legacy'];
 
 // The markers in the documentation page between which `docs()` is written.
 const DOC_FILE = path.join(__dirname, '..', '..', 'docs', 'v1.2.0',
@@ -1644,11 +1739,16 @@ function docs() {
   lines.push('ASVS 5.0.0 11.2.4 asks for constant-time cryptography. ' +
              'Every operation on a secret that ran in `@noble/curves`, ' +
              '`@noble/post-quantum` or `@noble/hashes` runs on node\'s ' +
-             'OpenSSL since 2026-11-30, except the rows below. *public*: ' +
+             'OpenSSL since 2026-11-30, except the rows below. The last ' +
+             'rows are this service\'s own hand-written Kerberos ' +
+             'primitives (MD4, MD5, HMAC-MD5 and RC4), which no runtime it ' +
+             'has offers. *public*: ' +
              'only public values reach it; *decided*: kept by decision; ' +
              '*unreached*: no service path calls it; *by-design*: no ' +
              'secret-dependent branch or table index, and no OpenSSL door ' +
-             'in node; *owed*: still to close.');
+             'in node; *owed*: still to close; *legacy*: a broken ' +
+             'algorithm a protocol still needs, run only in development ' +
+             'or behind a legacy setting in product.');
   lines.push('');
   lines.push('| Operation | Library | Input | Standing | Where | Why |');
   lines.push('|---|---|---|---|---|---|');

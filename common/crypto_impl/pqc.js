@@ -50,9 +50,10 @@
 // rather than approximated: the pre-hash variants (HashML-DSA,
 // HashSLH-DSA), and encapsulation with given randomness (X-Wing's `eseed`,
 // which only reproduced test vectors). X-Wing is still implemented here from
-// the draft's pseudocode and checked against its published vectors from the
-// decapsulating side; its X25519 and SHA3-256 are node's OpenSSL since
-// 2026-11-30 (see X-WING below).
+// the draft's pseudocode and checked from the decapsulating side against
+// draft-irtf-cfrg-concrete-hybrid-kems' MLKEM768-X25519 vectors, which are
+// X-Wing's construction (tests/jwe_pq_kem.js, see X-WING below); its X25519
+// and SHA3-256 are node's OpenSSL since 2026-11-30.
 //
 // EVERY OPERATION ON A SECRET IS NODE'S OPENSSL SINCE 2026-11-30 (ASVS
 // 5.0.0 11.2.4): the composite signatures' ECDSA and EdDSA halves (key
@@ -66,8 +67,12 @@
 // KEMs' key generation calls to keep their stored layout; no service path
 // generates a composite KEM key.
 //
-// NO DOM. Bytes in, bytes out, so tests/pqc_engines.js drives every path in
-// node with no browser — the same rule pk_encryption.js and jws.js follow.
+// NO DOM. Bytes in, bytes out, so the in-process tests drive it in node with
+// no browser — tests/jwe_pq_kem.js, tests/secret_ops_openssl.js,
+// tests/acvp_pqc.js, tests/composite_ecdsa_der.js and
+// tests/composite_legacy_keys.js, among others (tests/pqc_engines.js, which
+// this line used to name, no longer exists) — the same rule
+// pk_encryption.js and jws.js follow.
 // ---------------------------------------------------------------------------
 
 var bunyan = require("bunyan");
@@ -438,9 +443,12 @@ function akpImport(jwk) {
 //
 // A transcription is exactly the kind of thing that is wrong silently — a
 // mistyped digit gives a splitter that works between two copies of this code
-// and interoperates with nothing — so tests/pqc_engines.js checks every one
-// of these against a key the library actually generates and a signature it
-// actually produces, rather than trusting the table.
+// and interoperates with nothing. No test checks this table on its own any
+// more (tests/pqc_engines.js, which did, no longer exists): a wrong size
+// shows as a composite key or signature that does not split in the tests
+// that drive this file's composites with keys and signatures OpenSSL made
+// (tests/secret_ops_openssl.js, whose ciphertexts and signatures
+// @noble/post-quantum and @noble/curves check independently).
 var ML_DSA_SIZES = {
   'ML-DSA-44': { publicKey: 1312, secretKey: 2560, signature: 2420, seed: 32 },
   'ML-DSA-65': { publicKey: 1952, secretKey: 4032, signature: 3309, seed: 32 },
@@ -1056,9 +1064,11 @@ function joseSignatureAlgs() {
 // the registry carries a `spec`:
 //
 //   * ML-KEM itself — FIPS 203, a published standard.
-//   * X-Wing — draft-connolly-cfrg-xwing-kem, a CFRG draft with published
-//     TEST VECTORS, which tests/pqc_engines.js checks this implementation
-//     against. A hybrid whose combiner is frozen.
+//   * X-Wing — draft-connolly-cfrg-xwing-kem, a CFRG draft. tests/jwe_pq_kem.js
+//     (xwingEngineVectors()) checks this implementation against
+//     draft-irtf-cfrg-concrete-hybrid-kems' MLKEM768-X25519 vectors, which
+//     are X-Wing's construction (see X-WING below). A hybrid whose combiner
+//     is frozen.
 //   * Composite ML-KEM — draft-ietf-lamps-pq-composite-kem-08, which defines
 //     concrete pairings with a concrete combiner and a per-algorithm label.
 //
@@ -1348,11 +1358,22 @@ function compositeKemEntry(name, cfg) {
 // library preset, because the library that ships one is ESM-only and this
 // build cannot load it (see the module header). That would normally be a
 // reason for caution — a hand-rolled KEM is exactly the thing to distrust —
-// except that this one is checked against ALL THREE of the draft's published
-// test vectors, in tests/pqc_engines.js, for the public key, the ciphertext
-// and the shared secret. A vector match is a stronger statement about
-// correctness than "it came from a package", and it is the reason this is
-// acceptable where inventing HQC would not be: the answer is written down.
+// except that this one is checked against published vectors:
+// tests/jwe_pq_kem.js's xwingEngineVectors() reads
+// draft-irtf-cfrg-concrete-hybrid-kems' MLKEM768-X25519 vectors
+// (tests/vectors/hpke/concrete-hybrid-kems.json, `mlkem768_x25519`), which
+// use X-Wing's construction (the same SHAKE256 expansion, ct_M || ct_X,
+// pk_M || pk_X, combiner and label), and holds every one of them: the
+// public key from the vector's seed, and the shared secret from
+// decapsulating the vector's ciphertext with that seed, then a round trip
+// through an encapsulation of our own. The vector's CIPHERTEXT is not
+// reproduced: ML-KEM on node's OpenSSL takes no encapsulation randomness,
+// so the vector's `eseed` cannot be replayed (encapsulate() below refuses
+// a given one). tests/secret_ops_openssl.js also holds the public key and the
+// decapsulation to the draft's construction written in @noble. A vector
+// match is a stronger statement about correctness than "it came from a
+// package", and it is the reason this is acceptable where inventing HQC
+// would not be: the answer is written down.
 //
 // The construction, from sections 5 and 6 of the draft:
 //
