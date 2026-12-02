@@ -16156,11 +16156,12 @@ class Authn {
   signInShell(req, res, application: string, person?: string): void {
     const { log, app } = this.deps;
     log.debug("Entering Authn.signInShell().");
-    // THE CLIENT'S LOGO (#1300) is loaded by the browser from the client's
-    // own address, so this page's `img-src` names exactly that origin —
-    // the shell is drawn per request, for one pending sign-in's
-    // application, which is why the policy can say so here rather than
-    // allowing every https image on every sign-in page.
+    // THE CLIENT'S LOGO (#1300, #1329) is loaded by the browser from the
+    // client's own address. This page's `img-src` names every https origin
+    // of the untagged logo and of every language-tagged one: the shell is
+    // drawn per request, and the document is not reloaded when the page's
+    // language changes, so every origin is named here rather than allowing
+    // every https image on every sign-in page.
     const shown = this.clientDisplay(application);
     // THE NOTICE IN THE REQUEST'S LANGUAGE (#2220): the sign-in's own
     // negotiation — `ui_locales`, the person, the chooser, Accept-Language,
@@ -16192,8 +16193,8 @@ class Authn {
     });
     ShellDocument.serve(app, req, res, html, shellScripts,
                         { csp: { 'style-src': "'self'" },
-                          images: shown && shown.logoOrigin
-                            ? [shown.logoOrigin] : [] });
+                          images: this.deps.applications
+                            .clientDisplayImageOrigins(shown) });
     log.debug("Leaving Authn.signInShell().");
   }
 
@@ -16201,16 +16202,18 @@ class Authn {
   // WHO IS ASKING (#1300): what the sign-in pages and the consent screen show
   // about the OAuth client a sign-in is for — OpenID Connect Registration
   // section 2's `logo_uri`, `policy_uri` and `tos_uri`, read by
-  // `applications.clientDisplayOf()`, which holds each to https again. Null
-  // for a sign-in with no application, one that is not an OAuth client (a
-  // SAML service provider's entity ID answers to no client_id) and a client
-  // that registered none of the three, and the pages then draw nothing.
+  // `applications.clientDisplayOf()`, which holds each to https again, and
+  // the language-tagged members as lists the browser picks from (#1329).
+  // Null for a sign-in with no application, one that is not an OAuth client
+  // (a SAML service provider's entity ID answers to no client_id) and a
+  // client that registered none of the three and no translation, and the
+  // pages then draw nothing.
   // ===========================================================================
   /**
    * What the sign-in pages show about the client a sign-in is for.
    *
    * @param application - the pending sign-in's application, or ''
-   * @returns `{ name, logo, logoOrigin, policy, tos }`, or null
+   * @returns the display `clientDisplayOf()` answers, or null
    */
   clientDisplay(application: unknown): any {
     const { log, applications } = this.deps;

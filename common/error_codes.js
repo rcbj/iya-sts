@@ -32943,6 +32943,27 @@ const CODES = [
       'Nothing changed; the old secret still authenticates and the job ' +
       'tries again the next day.',
     spec: 'Log line and audit row' },
+  // #1329: a translation of a permission, a scope or an access type.
+  { code: 'STS-REG-0376',
+    summary: 'An oauthLocalizedDescription value was refused: it does ' +
+      'not match "kind key tag text", its tag is not a language tag, it ' +
+      'repeats one kind, key and language, or its text contains an ' +
+      'operator error code. An ldapmodify is not checked, and a reader ' +
+      'skips a value it cannot parse (#1329).',
+    spec: 'HTTP 400 at a create or an attribute write; the sentence does ' +
+      'not quote the value' },
+  // #1329: language-tagged client metadata, Registration section 2.1.
+  { code: 'STS-REG-0377',
+    summary: 'Language-tagged client metadata was refused: a bad ' +
+      'language tag, an empty client_name or one longer than 256 ' +
+      'characters, a logo, policy or terms URI that is not one https ' +
+      'URL, a repeated member in one language, a value that does not ' +
+      'match "member tag value", or an operator error code in a ' +
+      'client_name. Registration, an RFC 7592 update, a create and an ' +
+      'attribute write all refuse it (#1329).',
+    spec: 'HTTP 400 {error: invalid_client_metadata} at registration; a ' +
+      'console or management API refusal otherwise. The sentence does ' +
+      'not quote the value' },
   { code: 'STS-DBG-0001',
     summary: 'The debugger was refused to a subject that is not a person, ' +
       'is not named, or did not authenticate.',

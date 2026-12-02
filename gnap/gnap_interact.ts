@@ -545,7 +545,7 @@ class GnapInteract {
   // (`web_gnap_interact_views.ts`). The dimension names and values are the
   // request's own (RFC 9635 section 8), and stay as they are.
   // -------------------------------------------------------------------------
-  private rightFacts(right: any): Json {
+  private rightFacts(right: any, clientId: string): Json {
     const { log, store } = this.deps;
     log.debug("Entering GnapInteract.rightFacts().");
     if (typeof right === 'string') {
@@ -565,9 +565,27 @@ class GnapInteract {
                           values: right[dimension].map(String) });
       }
     });
+    // #1329: the type's translations, from the client or a location the
+    // right names when that application declares the type. Lazy: this
+    // module's load must not require the registry.
+    const applications = require('../common/applications');
+    const preferred = [String(clientId || '')].concat(
+      Array.isArray(right.locations) ? right.locations.map(String) : []);
+    const presentation = right && right.type
+      ? applications.typePresentation(String(right.type), preferred) : null;
+    const facts: Json = { type: String(right.type || ''),
+                          dimensions: dimensions,
+                          identifier: right.identifier
+                            ? String(right.identifier) : '' };
+    if (presentation && presentation.description) {
+      facts.description = presentation.description;
+    }
+    if (presentation && presentation.descriptions &&
+        presentation.descriptions.length) {
+      facts.descriptions = presentation.descriptions;
+    }
     log.debug("Leaving GnapInteract.rightFacts().");
-    return { type: String(right.type || ''), dimensions: dimensions,
-             identifier: right.identifier ? String(right.identifier) : '' };
+    return facts;
   }
 
   // =========================================================================
@@ -711,7 +729,8 @@ class GnapInteract {
           const limited = right && typeof right === 'object' &&
             right.limits && typeof right.limits === 'object';
           return { field: 't' + ti + 'r' + r, token: ti, index: r,
-                   right: self.rightFacts(right),
+                   right: self.rightFacts(right,
+                     String(grant.client.identifier || '')),
                    limits: limited ? right.limits : null,
                    limitRows: limited ? AccessLimits.rows(right.limits)
                                       : [] };

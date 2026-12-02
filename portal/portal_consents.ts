@@ -143,10 +143,24 @@ class PortalConsents {
       return String(b.newest).localeCompare(String(a.newest));
     }).map(function (group: Json): Json {
       const entry = applications.get(group.client);
+      // #1329: the same translations the consent screen carries, so the
+      // portal can show a sentence beside the scope without loading the
+      // consent catalogs. Empty is omitted.
+      const rows = (group.rows || []).map(function (one: Json): Json {
+        const permission = applications.forPermission(one.scope);
+        const descriptions = applications.scopeDescriptions(
+          group.client, one.scope, permission);
+        const row: Json = { scope: String(one.scope),
+                            at: String(one.at || '') };
+        if (descriptions.length) {
+          row.descriptions = descriptions;
+        }
+        return row;
+      });
       return { client: group.client,
                name: entry && entry.name && entry.name !== group.client
                  ? String(entry.name) : group.client,
-               rows: group.rows };
+               rows: rows };
     });
     log.debug("Leaving PortalConsents.groupsOf(). " + groups.length +
               " application(s).");

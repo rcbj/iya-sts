@@ -1111,6 +1111,14 @@
     "en": "523070281e913404",
     "text": "客户端的服务条款：OpenID Connect Registration 第 2 节的 tos_uri，从登录和同意界面链接。一个绝对 https URL。"
   },
+  "applications.schema.attributes.oauthLocalizedClientMetadata.what": {
+    "en": "73788df19a0e9286",
+    "text": "关于此客户端的一条带语言的事实，每个值一条，按页面的语言画在登录屏幕和同意屏幕上（OpenID Connect Dynamic Client Registration 第 2.1 节）。值的形式是 `member tag value`：member 是 client_name、logo_uri、policy_uri 或 tos_uri；tag 是 BCP 47 语言标签，以规范形式存储（fr-fr 存为 fr-FR）；value 是其余部分。client_name 可以包含空格，最多 256 个字符。三个 URI 各是一个不含空格的绝对 https URL，与 oauthLogoUri 同一规则（STS-REG-0365 的规则，在这里拒绝为 STS-REG-0377）。不带标签的名称、徽标、政策和条款仍是应用程序的名称以及 oauthLogoUri、oauthPolicyUri 和 oauthTosUri，页面在自己的语言里没有译文时使用它们。注册和 RFC 7592 更新替换整个集合：一份没有指名任何一条的文档会清空它。无法解析的值、在一种语言里重复同一个 member 的值、或在 client_name 里放入操作员错误代码的值会被拒绝（STS-REG-0377）。ldapmodify 不受检查，读取者会跳过无法解析的值。浏览器加载每个徽标；本服务从不去取。每个 https 徽标的来源，无论是否带标签，都在绘制外壳时写入该页面的 img-src。"
+  },
+  "applications.schema.attributes.oauthLocalizedDescription.what": {
+    "en": "0e3af41ddded73b2",
+    "text": "一条人类可读描述的译文，每个值一条，按页面的语言画在同意屏幕、门户的同意页面和 GNAP 的批准页面上。值的形式是 `kind key tag text`：kind 是 permission、scope 或 type；key 是权限的名称（与 oauthPermission 所保存的相同）、范围记号或访问类型的名称；tag 是 BCP 47 语言标签，以规范形式存储（fr-fr 存为 fr-FR）；text 是其余部分，可以包含空格。权限的译文从定义该权限的资源读取，委托权限显示的也是它。范围的译文从提出请求的客户端读取，对于六个 OpenID Connect 范围（openid、profile、email、address、phone、offline_access），它覆盖同意目录里该标签的句子。类型的译文从声明该类型的应用程序读取。无法解析的值、标签不是语言标签的值、或文本含有操作员错误代码的值在这里被拒绝（STS-REG-0376）；ldapmodify 不受检查，读取者会跳过它。不带标签的描述——oauthPermission 在 | 之后的文本，或类型定义的 description——在没有译文与页面匹配时仍然是后备。"
+  },
   "applications.schema.attributes.oauthTokenExchangeRefreshToken.what": {
     "en": "25b5b04c83819b5b",
     "text": "由此客户端执行的 RFC 8693 令牌交换，是否在交换得到的访问令牌之外还获得一个 `refresh_token`，仅对它覆盖 oauth2.tokenExchangeRefreshToken。取三个词之一：`never`、`when-requested`（全服务范围的默认值——客户端以 RFC 8693 第 2.1 节的 `requested_token_type` 请求，只有请求了才会得到）或 `always`。\n\n它在执行交换的客户端上读取，而不是在受众上读取，因为刷新令牌是交给客户端的：它是该方持有、吊销并最终兑换的凭据。在值得关注的情况下，交换所涉及的主体在此注册表中根本没有条目，因为交换的全部意义就在于来自别处的 subject_token。\n\n**它适用于 OAuth 2.0 和 OpenID Connect 族，不适用于其他任何族，而且与这里的其他所有属性不同，这一点是强制执行的。** 未声明用于这两族之一的条目会被两个控制台入口和管理 API 拒绝，并指明需要先勾选的族——因为这里的值是关于令牌端点的策略，而一个任何令牌请求都无法指向的条目若携带它，看起来就像它已生效一样。此行上方的说明块对此进行了论证。`ldapmodify` 与访问其他属性一样可以访问此属性，且不受检查。\n\n不属于这三个词之一的值在写入时不算错误，但也不会被悄悄忽略：settingFor() 会发出警告，指明条目、属性及其所持有的值，并由全服务范围的设置决定——与此条目上其他每个覆盖项一样，诚实地对待三种状态。"

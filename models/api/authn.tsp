@@ -4004,7 +4004,8 @@ op `getAccounts`(`responses/200/content/application~1json/schema`: {
       `description`:#{`type`:"string"},
       `name`:#{`type`:"string"},
       `identifier`:#{`type`:"string"},
-      `baseUri`:#{`type`:"string"}
+      `baseUri`:#{`type`:"string"},
+      `descriptions`:#{`type`:"array", `items`:#{`type`:"object", `additionalProperties`:false, `properties`:#{`tag`:#{`type`:"string"}, `text`:#{`type`:"string"}}}}
     },
     `$types`:#["object","null"]
   }) @hoisted model get_authn_api_consent__id__r200_application_json_view_scopes_i_permission_h150 {}
@@ -4061,11 +4062,13 @@ op `getConsent`(`parameters/0/schema`: SignInId,
         `scope`?: string;
         `permission`?: get_authn_api_consent__id__r200_application_json_view_scopes_i_permission_h150;
         `releasesDid`?: boolean;
-        `signsIn`?: boolean
+        `signsIn`?: boolean;
+        `descriptions`?: (WithTagText)[]
       })[];
       `authorizationDetails`?: ({
         `type`?: string;
         `description`?: string;
+        `descriptions`?: (WithTagText)[];
         `resource`?: string;
         `audience`?: string;
         `members`?: ({`name`?: string; `value`?: string})[]

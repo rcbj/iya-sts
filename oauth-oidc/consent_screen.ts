@@ -582,7 +582,10 @@ class ConsentScreen {
                     require('../common/config'))) / 3600),
       scopes: record.scopes.map(function (one: Json): Json {
         const p = one.permission;
-        return { scope: String(one.scope),
+        // #1329: the translations outstanding() attached. Copied here
+        // because this view is what the browser picks from, and an empty
+        // list is left off so a scope with none stays the row it was.
+        const row: Json = { scope: String(one.scope),
                  permission: p ? { description: p.description || '',
                                    name: p.name || '',
                                    identifier: p.identifier || '',
@@ -591,10 +594,14 @@ class ConsentScreen {
                  releasesDid: one.releasesDid === true,
                  // Single sign-on's sentence (ASVS 5.0.0 7.6.2).
                  signsIn: one.signsIn === true };
+        if (Array.isArray(one.descriptions) && one.descriptions.length) {
+          row.descriptions = one.descriptions;
+        }
+        return row;
       }),
       authorizationDetails: record.authorizationDetails.map(
         function (one: Json): Json {
-          return { type: String(one.type || ''),
+          const row: Json = { type: String(one.type || ''),
                    description: one.description || '',
                    resource: one.resourceName || one.resource || '',
                    audience: one.audience || '',
@@ -602,6 +609,10 @@ class ConsentScreen {
                      return { name: String(m.name), value: m.value == null
                        ? '' : String(m.value) };
                    }) };
+          if (Array.isArray(one.descriptions) && one.descriptions.length) {
+            row.descriptions = one.descriptions;
+          }
+          return row;
         }),
       already: record.already.map(function (one: Json): Json {
         return { scope: String(one.scope), global: !!one.global,
@@ -961,14 +972,17 @@ class ConsentScreen {
       translator: t,
       loading: '<p class="sub">Loading&hellip;</p>'
     });
-    // THE CLIENT'S LOGO (#1300): the browser loads it from the client's own
-    // address, so this page's `img-src` names exactly that origin — the
-    // shell is per pending consent, and so per client.
+    // THE CLIENT'S LOGO (#1300, #1329): the browser loads it from the
+    // client's own address. This page's `img-src` names every https origin
+    // of the untagged logo and of every language-tagged one. The shell is
+    // per pending consent, and the document is not reloaded when the
+    // page's language changes, so every origin is named here.
     const shown = this.deps.authn.clientDisplay(record.clientId);
     ShellDocument.serve(app, req, res, html, shellScripts, {
       connect: ShellDocument.originsOf([authnAt]),
       csp: { 'style-src': "'self'" },
-      images: shown && shown.logoOrigin ? [shown.logoOrigin] : [] });
+      images: require('../common/applications')
+        .clientDisplayImageOrigins(shown) });
     log.debug("Leaving ConsentScreen.shell().");
   }
 

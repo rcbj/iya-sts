@@ -659,6 +659,8 @@ declare namespace IyaDomain {
     logoUri?: string;
     policyUri?: string;
     tosUri?: string;
+    localizedClientMetadata?: string[];
+    localizedDescription?: string[];
     tokenExchangeRefreshToken?: string;
   }
 

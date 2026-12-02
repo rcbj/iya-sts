@@ -2355,6 +2355,9 @@ const JOBS = [
   // Needs OUTBOUND_TEST_HOST.
   { file: 'sts_oidc_registration.js', browser: false, local: true,
     optIn: '444' },
+  // #1329: language-tagged client metadata and the consent catalog's scope
+  // sentences, on the sign-in and consent views. No listener of its own.
+  { file: 'sts_localized_metadata.js', browser: false, local: true },
   // D12 (#444): authorization_code_once.js — a code presented once whatever
   // the outcome (STS-OAUTH-0789), its 30-second floor waited out, the replay
   // revoking what the first redemption and its refresh bought, two at once,

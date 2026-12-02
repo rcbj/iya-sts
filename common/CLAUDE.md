@@ -1060,6 +1060,37 @@ written" would refuse addresses operators really did register. That half stays
 a review by hand and every surface says so. `tests/return_address_provenance.js`
 pins it, seventeen mutants caught.
 
+## Localised descriptions and client metadata (#1329)
+
+Two multi-valued attributes, checked at a create and an add and skipped by
+a reader when they do not parse. `ldapmodify` stays unchecked. A remove
+names the stored string and is not checked.
+
+* **`oauthLocalizedDescription`** (OID 1329, STS-REG-0376) is
+  `kind key tag text`. `kind` is `permission`, `scope` or `type`; `key` is
+  the permission name, the scope token or the access-type name; `tag` is
+  stored canonical (`fr-fr` and `fr-FR` are one value). A permission's rows
+  are read from the resource that defines it, and a catalog sentence never
+  overrides that permission's own description. Any other scope is the
+  asking client's scope-kind rows, merged with the consent catalog's
+  `scope.oidc.<name>` for the six built-in scopes (an administrator's tag
+  wins over the same catalog tag). An RFC 9396 type's rows are the
+  type-kind rows of the application that was asked for, or the first
+  declaration in identifier order. The portal and GNAP do not load the
+  consent catalogs, so the server copies the six sentences onto the view.
+* **`oauthLocalizedClientMetadata`** (OID 1330, STS-REG-0377) is
+  `member tag value`, for `client_name`, `logo_uri`, `policy_uri` and
+  `tos_uri`. Registration parses `member#tag` and an RFC 7592 update
+  replaces the whole set. A tagged `client_name` does not replace the
+  application's name. `clientDisplayOf()` adds `names`, `logos`,
+  `policies` and `terms`, omitting an empty list, and the browser picks.
+  `img-src` names every https origin of the untagged logo and of every
+  tagged logo, because the shell is not reloaded when the language changes.
+* **A value whose text matches an operator error code is refused on the
+  write, and skipped by a reader**, and the refusal sentence does not quote
+  the code. `tests/localized_descriptions.js` and
+  `tests/protocol/sts_localized_metadata.js`.
+
 ## `applicationFields()`: THE CATALOGUE THE CONSOLE'S FIELD GRID DRAWS (2026-09-30)
 
 One row per editable attribute the grid shows: `{ attribute, type (array |
