@@ -233,7 +233,8 @@ async function run(t) {
     const publicPem = nodeCrypto.createPublicKey(
       nodeCrypto.createPrivateKey(helpers.STS.privateKeyPem)).export(
         { type: 'spki', format: 'pem' });
-    t.check(crypto.verifyJws(signed, publicPem).ok !== false,
+    t.check(crypto.verifyJws(signed, publicPem,
+                             { algorithms: ['RS256'] }).ok !== false,
             'AND IT VERIFIES — the point at which this stops being a claim ' +
             'about bookkeeping and becomes one about a working signer');
     t.equal(keystore.report().plaintextHeld.length, 1,

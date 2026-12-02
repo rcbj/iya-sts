@@ -3070,6 +3070,54 @@ const SETTINGS = [
                  'colour below 4.5:1 against the card is refused ' +
                  '(STS-AUTHN-0544).' },
 
+  // THE DARK PALETTE (#1324), the same four roles under
+  // `prefers-color-scheme: dark`. Judged against the dark card only: a
+  // light colour is never held to a dark card, nor the other way round.
+  // The defaults are the light palette's dark counterparts, and
+  // `common/web_dark_palette.ts` carries them for a realm that set nothing.
+  { key: 'branding.darkAccentColor', group: 'Sign-in appearance',
+    label: 'Dark accent colour',
+    env: 'STS_BRANDING_DARK_ACCENT_COLOR', type: 'color', dflt: '#8b93e6',
+    runtime: true,
+    description: 'The colour of buttons, links and focus rings on this ' +
+                 'realm\'s public pages when the browser asks for a dark ' +
+                 'colour scheme, and of the split panel and the banner. ' +
+                 'Written #rgb or #rrggbb. The text on a button is black ' +
+                 'or white, whichever reads better on it. A colour whose ' +
+                 'links would fall below WCAG 2.2 AA contrast (4.5:1) ' +
+                 'against the dark card colour is refused ' +
+                 '(STS-AUTHN-0544). The light palette is unchanged.' },
+
+  { key: 'branding.darkPageColor', group: 'Sign-in appearance',
+    label: 'Dark page background colour',
+    env: 'STS_BRANDING_DARK_PAGE_COLOR', type: 'color', dflt: '#121218',
+    runtime: true,
+    description: 'The background behind the card on this realm\'s public ' +
+                 'pages when the browser asks for a dark colour scheme. ' +
+                 'Written #rgb or #rrggbb. The light palette is unchanged.' },
+
+  { key: 'branding.darkCardColor', group: 'Sign-in appearance',
+    label: 'Dark card colour',
+    env: 'STS_BRANDING_DARK_CARD_COLOR', type: 'color', dflt: '#1e1e2a',
+    runtime: true,
+    description: 'The background of the card the sign-in form is drawn on ' +
+                 'when the browser asks for a dark colour scheme. Written ' +
+                 '#rgb or #rrggbb. The dark text and dark accent colours ' +
+                 'must each keep WCAG 2.2 AA contrast (4.5:1) against it, ' +
+                 'or the change is refused (STS-AUTHN-0544). The light ' +
+                 'palette is unchanged.' },
+
+  { key: 'branding.darkTextColor', group: 'Sign-in appearance',
+    label: 'Dark text colour',
+    env: 'STS_BRANDING_DARK_TEXT_COLOR', type: 'color', dflt: '#e8e8f2',
+    runtime: true,
+    description: 'The colour of the text on the card when the browser ' +
+                 'asks for a dark colour scheme. Written #rgb or #rrggbb. ' +
+                 'The quieter text is mixed from it and the dark card ' +
+                 'colour, never below WCAG 2.2 AA contrast. A colour below ' +
+                 '4.5:1 against the dark card is refused ' +
+                 '(STS-AUTHN-0544). The light palette is unchanged.' },
+
   { key: 'branding.displayName', group: 'Sign-in appearance',
     label: 'Display name',
     env: 'STS_BRANDING_DISPLAY_NAME', type: 'string', dflt: '',
@@ -7785,12 +7833,17 @@ const SETTINGS = [
 
   { key: 'oauth2.authorizationCodeTtlS', group: 'OAuth 2.0 / OIDC',
     label: 'Authorization code lifetime (s)',
-    env: 'STS_OAUTH2_AUTHORIZATION_CODE_TTL_S', type: 'int', dflt: 300,
+    env: 'STS_OAUTH2_AUTHORIZATION_CODE_TTL_S', type: 'int',
     // AT MOST FIVE MINUTES (#424, rcbj: "an authorization code ... only be
     // valid for five minutes"). It may be shorter; FAPI 2.0 caps it at 60.
+    // SIXTY SECONDS IN PRODUCT where nobody set a value (ASVS 5.0.0 10.4.3,
+    // #2402): an operator's own value is kept in either mode.
+    dflt: strongerInProduct(60, 300), derived: true,
     min: 30, max: 300, runtime: true,
     description: 'How long an authorization code may wait to be redeemed: ' +
-                 'at most five minutes (the default), and shorter if set. ' +
+                 'at most five minutes, and shorter if set. The default is ' +
+                 '60 seconds in product mode (ASVS 5.0.0 10.4.3) and 300 ' +
+                 'in development; a value set here is kept in either mode. ' +
                  'RFC 6749 section 4.1.2 recommends at most ten minutes; ' +
                  'this service allows half that. FAPI 2.0 holds it to 60 ' +
                  'seconds. A code is also presented ONCE: its first Token ' +
@@ -7815,7 +7868,14 @@ const SETTINGS = [
                  'the OLDEST is forgotten: the code itself was removed when ' +
                  'it was redeemed, so a replay of a forgotten one is still ' +
                  'refused, as an unknown code, but what it bought is no ' +
-                 'longer revoked.' },
+                 'longer revoked. A redemption is remembered for up to ' +
+                 'twice oauth2.authorizationCodeTtlS (the rest of the ' +
+                 'code\'s life and one lifetime more), so none is forgotten ' +
+                 'early while a realm redeems fewer than this many codes ' +
+                 'in that time: the default 10000 covers about 83 a second ' +
+                 'at product\'s 60-second codes and about 16 a second at ' +
+                 '300. Raise it to at least the peak redemptions a second ' +
+                 'times twice the code lifetime.' },
 
   { key: 'oauth2.codeReplayIdempotent', group: 'OAuth 2.0 / OIDC',
     label: 'Answer a repeated code redemption with the same tokens',
@@ -11378,6 +11438,22 @@ const SETTINGS = [
                  'defeats the unlinkability those exist for. A claim called ' +
                  '`did` from any other layer is removed. Off: the scope is ' +
                  'not advertised and the claim is never released.' },
+  { key: 'oauth2.claimsLocales', group: 'OAuth 2.0 / OIDC',
+    label: 'Claims languages',
+    env: 'STS_OAUTH2_CLAIMS_LOCALES', type: 'csv', dflt: 'en-US',
+    runtime: true,
+    description: 'The language tags discovery lists in ' +
+                 'claims_locales_supported, before any tag that is only ' +
+                 'stored on a person (#1328, OpenID Connect Core 1.0 ' +
+                 'section 5.2). A claims_locales authorization parameter ' +
+                 'selects a stored language of name, given_name, ' +
+                 'family_name, middle_name, nickname, address, profile and ' +
+                 'website: one language replaces the untagged claim, and ' +
+                 'several also return claim#tag. A tag that is not ' +
+                 'well-formed or not stored is skipped, never an error. ' +
+                 'Tags are BCP 47, comma-separated. An empty list is ' +
+                 'treated as en-US. Stored tags are added to discovery ' +
+                 'whether or not they are listed here.' },
   { key: 'oauth2.sessionManagement', group: 'OAuth 2.0 / OIDC',
     label: 'OpenID Connect Session Management',
     env: 'STS_OAUTH2_SESSION_MANAGEMENT', type: 'bool', dflt: false,
@@ -12586,6 +12662,57 @@ const SETTINGS = [
                  'DEVELOPMENT MODE ONLY — in product mode it is ignored ' +
                  'where it is read (logged once, STS-CORE-0106) and turning ' +
                  'it on is refused (STS-CORE-0103).' },
+
+  // ASVS 5.0.0 11.2.3 (rcbj, 2026-12-01): XML signatures had no RSA floor.
+  // Product holds them to JOSE's 2048; development keeps none, so a partner
+  // on any key can be exercised, as the XML ECDSA curve rule does.
+  // `common/crypto.js`'s `xmlRsaFloorProblem()` reads both rows.
+  { key: 'saml.xmlSignatureMinRsaBits', group: 'SAML',
+    label: 'Smallest RSA key an XML signature is accepted from (bits)',
+    env: 'STS_SAML_XML_SIGNATURE_MIN_RSA_BITS', type: 'int',
+    dflt: strongerInProduct(2048, 0), derived: true,
+    min: 0, max: 16384, runtime: true,
+    description: 'An XML signature this service VERIFIES — a SAML service ' +
+                 'provider\'s request or metadata, a federation partner\'s ' +
+                 'Response, an RFC 7522 assertion, WS-Trust, WS-Federation, ' +
+                 'the Redirect binding — made with an RSA key smaller than ' +
+                 'this is refused before any cryptography (STS-KEYS-0255), ' +
+                 'and logged once per key naming the certificate\'s subject ' +
+                 'and the key digest to exempt it with. Product mode ' +
+                 'defaults to 2048, the floor JOSE, certificates and PKINIT ' +
+                 'already hold; development to 0, no floor. To accept one ' +
+                 'old partner, list its key in ' +
+                 'saml.xmlSignatureRsaExemptKeys rather than lowering this ' +
+                 'for every partner of the realm.' },
+
+  { key: 'saml.xmlSignatureRsaExemptKeys', group: 'SAML',
+    label: 'RSA keys accepted under the XML signature floor',
+    env: 'STS_SAML_XML_SIGNATURE_RSA_EXEMPT_KEYS', type: 'csv', dflt: '',
+    runtime: true,
+    description: 'The keys saml.xmlSignatureMinRsaBits does not apply to, ' +
+                 'each as the lowercase hex SHA-256 of its ' +
+                 'SubjectPublicKeyInfo (colons are ignored) — the value the ' +
+                 'refusal\'s log line (STS-KEYS-0255) prints. A key is what ' +
+                 'every XML path has in hand, so this covers a service ' +
+                 'provider, a federation partner, a WS-Trust or ' +
+                 'WS-Federation signer and an RFC 7522 issuer alike. An ' +
+                 'entry that is no key\'s digest matches nothing. Empty by ' +
+                 'default.' },
+  // #2404's upgrade step (rcbj's decision on the review of #2408): the keys
+  // registered under the floor before 1.2.0 keep verifying through 1.2.x.
+  // 1.3.0 turns this default off.
+  { key: 'saml.xmlSignatureRsaHonourGrandfathered', group: 'SAML',
+    label: 'Keep accepting RSA keys registered before the floor',
+    env: 'STS_SAML_XML_SIGNATURE_RSA_HONOUR_GRANDFATHERED', type: 'bool',
+    dflt: true, runtime: true,
+    description: 'Whether a partner\'s RSA key under ' +
+                 'saml.xmlSignatureMinRsaBits that was already registered ' +
+                 'when 1.2.0 first ran in this realm (grandfathered, ' +
+                 'STS-SAML-0122) keeps verifying XML signatures. A key ' +
+                 'registered afterwards is refused whatever this says. On by ' +
+                 'default through 1.2.x; 1.3.0 turns it off, so add each ' +
+                 'grandfathered key\'s digest to ' +
+                 'saml.xmlSignatureRsaExemptKeys to keep it.' },
 
   { key: 'saml.organizationName', group: 'SAML',
     label: 'Metadata OrganizationName',
@@ -16529,7 +16656,36 @@ const SETTINGS = [
                  'omits it and this service sent it, which is the one ' +
                  'difference the captured real-DC exchange found; omit is ' +
                  'therefore the default and send is kept so a client that ' +
-                 'reads it can be exercised.' },
+                 'reads it can be exercised. Omit applies only to a key ' +
+                 'made at its enctype\'s default count: a key made at ' +
+                 'another count (krb5.s2kIterations) is always advertised ' +
+                 'with its count, or a client would derive another key.' },
+
+  // ASVS 5.0.0 11.4.2 and 11.4.4 (rcbj, 2026-12-01): a person's Kerberos
+  // keys were derived at RFC 8009's 32,768 PBKDF2 iterations and nothing
+  // could raise it. 210,000 is OWASP's PBKDF2-HMAC-SHA512 figure, the
+  // compression function enctype 20's SHA-384 shares; it costs about 75 ms
+  // for enctype 20 and 22 ms for 19, once per password set or first verify,
+  // on libuv's pool (Web Crypto), and the same once per kinit on the client.
+  // `kerberos/krb5_person_keys.ts` reads it.
+  { key: 'krb5.s2kIterations', group: 'Kerberos',
+    label: 'PBKDF2 iterations for a person\'s new AES-SHA2 keys',
+    env: 'KRB5_S2K_ITERATIONS', type: 'int',
+    dflt: strongerInProduct(210000, 0), derived: true,
+    min: 0, max: 2000000, runtime: true,
+    description: 'The PBKDF2 iteration count a person\'s new Kerberos keys ' +
+                 'are derived with, for the RFC 8009 enctypes ' +
+                 '(aes128-cts-hmac-sha256-128 and ' +
+                 'aes256-cts-hmac-sha384-192). 0 is RFC 8009\'s own 32768, ' +
+                 'the development default; product mode defaults to ' +
+                 '210000. The KDC advertises a count other than the ' +
+                 'default in PA-ETYPE-INFO2\'s s2kparams whatever ' +
+                 'krb5.s2kparams says, so a client derives the same key. ' +
+                 'Keys already stored keep the count they were made with ' +
+                 'and are derived again, at the next version, the next ' +
+                 'time the person\'s password is set or verified here. The ' +
+                 'RFC 3962 enctypes keep their 4096: the clients they are ' +
+                 'kept for apply that default whatever s2kparams says.' },
 
   // --- LDAP ----------------------------------------------------------------
   { key: 'ldap.port', group: 'LDAP', label: 'LDAP port',
@@ -24729,14 +24885,16 @@ function setOverrideStore(fn) {
 // layer that throws must not turn a successful configuration change into a
 // failed one: the value IS set, the caller was right, and the only thing that
 // went wrong is that it will not survive a restart.
-function overridesChanged(realmId) {
+function overridesChanged(realmId, keys) {
   log.debug("Entering overridesChanged().");
   if (!overrideStore) {
     log.debug("Leaving overridesChanged().");
     return;
   }
   try {
-    overrideStore(realmId || null);
+    // The settings that changed, so a drop of one does not refuse a
+    // request that wrote another (#1590).
+    overrideStore(realmId || null, keys || null);
   } catch (err) {
     log.error(errorCodes.tag('STS-CORE-0003') +
               'config: the override could not be handed to persistence: ' +
@@ -25766,7 +25924,7 @@ function setOverride(key, raw) {
             ' (runtime override).'));
   // After the write and after the log line, so that a store which reads the
   // value back reads the new one. See setOverrideStore() above.
-  overridesChanged(realm ? realm.id : null);
+  overridesChanged(realm ? realm.id : null, [key]);
   announceClaimShape(key, shape);
   tellOverrideObservers([key]);
   log.debug("Leaving setOverride().");
@@ -25832,7 +25990,7 @@ function clearOverride(key) {
   // configuration: the override is gone from memory, and a store that was only
   // told about writes would still hold it and would put it back on the next
   // start. A reset that does not survive a restart is worse than no reset.
-  overridesChanged(realm ? realm.id : null);
+  overridesChanged(realm ? realm.id : null, [key]);
   announceClaimShape(key, shape);
   tellOverrideObservers([key]);
   log.debug("Leaving clearOverride().");
@@ -25875,7 +26033,7 @@ function clearAllOverrides() {
   // Unconditionally, even when `keys` is empty: the store's copy is the thing
   // being brought into line, and "nothing was cleared here" is not evidence
   // that nothing is written down over there.
-  overridesChanged(realm ? realm.id : null);
+  overridesChanged(realm ? realm.id : null, keys);
   tellOverrideObservers(keys);
   log.debug("Leaving clearAllOverrides(). " + keys.length + " cleared.");
   return { ok: true, errors: [], cleared: keys,

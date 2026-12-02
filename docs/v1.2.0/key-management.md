@@ -78,7 +78,7 @@ In product mode the service signs and accepts only these, and
 
 | Family | Approved | Notes |
 |---|---|---|
-| RSA | RSASSA-PKCS1-v1_5 and RSASSA-PSS with SHA-256, SHA-384 or SHA-512 | 3072-bit keys are generated in product. Peers' keys are accepted from 2048 bits in JOSE, and with no floor in XML signatures, for partners that still sign with older keys |
+| RSA | RSASSA-PKCS1-v1_5 and RSASSA-PSS with SHA-256, SHA-384 or SHA-512 | 3072-bit keys are generated in product. In product, peers' keys are accepted from 2048 bits in JOSE, certificates, PKINIT and XML signatures. See [Peers' RSA keys](#peers-rsa-keys) |
 | ECDSA | P-256, P-384 and P-521; brainpool curves of 256 bits and more for XML | secp256k1 (ES256K) only where `keys.signingAlgorithms` or `keys.acceptedSigningAlgorithms` lists it |
 | EdDSA | Ed25519 and Ed448 | Off by default (`keys.eddsaSigning`) |
 | Post-quantum | ML-DSA-44, -65 and -87 (FIPS 204); SLH-DSA (FIPS 205); the ML-DSA composites | |
@@ -88,6 +88,95 @@ In product mode the service signs and accepts only these, and
 Algorithms outside this table are refused in product mode, or used only where a
 specification requires them and the setting that allows them is named on
 `/admin/mode`.
+
+### Peers' RSA keys
+
+In product mode an RSA key that signs something this service verifies must be
+at least 2048 bits. This applies to JOSE (JWS and COSE), certificates, PKINIT
+and, since 1.2.0, XML signatures: SAML 2.0 and 1.1, WS-Federation, WS-Trust,
+the SAML Redirect and SimpleSign bindings, a federation partner's Response and
+an RFC 7522 assertion. Development mode has no floor, so a partner on any key
+can be exercised.
+
+The JOSE, certificate and PKINIT floor is fixed. The XML floor is the
+per-realm setting `saml.xmlSignatureMinRsaBits` (2048 in product, 0 in
+development). A signature made with a smaller key is refused before any
+cryptography, under `STS-KEYS-0255`. The refusal is logged once per key, with
+the certificate's subject and the key's digest.
+
+**To accept one partner that still signs with a 1024-bit key**, add that
+digest (the lowercase hex SHA-256 of the key's SubjectPublicKeyInfo, as the
+log line prints it) to `saml.xmlSignatureRsaExemptKeys`. Prefer that to
+lowering `saml.xmlSignatureMinRsaBits`, which lowers it for every partner of
+the realm. You can compute the digest yourself:
+
+```bash
+openssl x509 -in partner.pem -pubkey -noout \
+  | openssl pkey -pubin -outform DER | openssl dgst -sha256
+```
+
+**A key registered before 1.2.0 is grandfathered.** The first time 1.2.0 runs
+in a realm, the job `saml.xml-rsa-grandfather` records the RSA keys under 2048
+bits that its SAML applications, RFC 7522 issuers, federation partners, SAML
+metadata trust anchors and people's stored certificates hold. It records
+only where minted state persists (product on a database store), and a realm
+created on 1.2.0 is recorded empty. Those keys keep verifying through 1.2.x
+while
+`saml.xmlSignatureRsaHonourGrandfathered` is on (the default), with a warning
+(`STS-SAML-0122`). `/admin/saml2`, `/admin/federation` and the mode page list
+each one and the value to add to `saml.xmlSignatureRsaExemptKeys` to keep it.
+A key registered after the job ran is refused (`STS-KEYS-0256`), and so is a
+grandfathered key registered on another partner. A metadata trust anchor
+under the floor that is not grandfathered is not used, and the log says so
+once (`STS-SAML-0124`). 1.3.0 turns
+`saml.xmlSignatureRsaHonourGrandfathered` off, so a grandfathered key stops
+verifying then unless it is in the exempt list.
+
+### Kerberos keys derived from a password
+
+A person's Kerberos keys for the RFC 8009 enctypes
+(aes128-cts-hmac-sha256-128 and aes256-cts-hmac-sha384-192) are derived with
+PBKDF2 at `krb5.s2kIterations` iterations: 210,000 in product (OWASP's figure
+for PBKDF2-HMAC-SHA512, whose compression function SHA-384 shares), and RFC
+8009's 32,768 in development. The derivation runs on libuv's thread pool,
+never on the event loop.
+
+The KDC sends a count other than the default in PA-ETYPE-INFO2's `s2kparams`
+(RFC 8009 section 4), whatever `krb5.s2kparams` says, so MIT Kerberos and
+Heimdal clients derive the same key. Each stored key keeps the count it was
+made with. A key made before the count changed is derived again, at the next
+key version, the next time the person's password is set or verified here (a
+sign-in that carries the password: the sign-in screen, an LDAP bind, SCIM,
+WS-Trust).
+
+Two consequences of the new key version:
+
+* **A person keytab exported before then stops working.** The previous
+  version is kept only to open tickets already issued with it, so `kinit -k`
+  with a keytab at the old version is refused. The person is warned first:
+  `/portal/kerberos` and their console page say that their exported keytab
+  will stop working after their next sign-in with their password, and once
+  it has, that it is out of date (kvno N, current M). Export a new one from
+  `/portal/kerberos` and the warning clears. The re-derivation writes an
+  audit row, `krb5.keytab.superseded` (`STS-KRB-0265`). A keytab exported
+  before 1.2.0 is found in the audit log by the job
+  `krb5.keytab-export-backfill`. Where the audit log no longer reaches back
+  to a person's key derivation, the warning says their keytab *may* stop
+  working, since whether they exported one cannot be known.
+* **A person who signs in only with Kerberos is never moved.** An AS
+  exchange does not carry the password, so nothing derives the key again
+  until the password is set or verified elsewhere.
+
+**In a cluster, keys move only once every live node runs 1.2.0 or later.**
+An older KDC node would advertise the default count for a moved key, and its
+clients would be refused. Until every member reports at least 1.2.0, keys are
+derived at the default count. Upgrade every node, and do not add an older
+node to an upgraded cluster: one that joins after keys have moved cannot be
+held back.
+
+The RFC 3962 enctypes (AES with HMAC-SHA1-96, product only with
+`krb5.allowSha1Enctypes`) keep RFC 3962's 4,096. The clients they are kept
+for, Windows among them, apply that default and do not read `s2kparams`.
 
 ## Inventory of keys
 

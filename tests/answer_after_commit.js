@@ -698,6 +698,29 @@ async function theApp(t, state) {
                              commits: state.commits.length }));
     state.backlog = false;
     state.autoAnswer = null;
+
+    // 5. A WRITE THE STORE COMMITTED WITHOUT ONE OF ITS VALUES (#1590's
+    // smaller option): the isolation dropped what can never be stored, so
+    // the request is answered as failed, not as its success.
+    state.commits.length = 0;
+    const lostP = request(port, 'POST', '/test/aac/write');
+    for (let i = 0; i < 50 && !state.commits.length; i += 1) {
+      await sleep(10);
+    }
+    state.commits[0].resolve([{ written: true }, { written: true },
+                              { written: true,
+                                lost: ['the setting "b"'] }]);
+    const lostAnswer = await lostP;
+    t.check(lostAnswer.status === 500 && !lostAnswer.headers.location &&
+            !lostAnswer.headers['set-cookie'] &&
+            !lostAnswer.headers['retry-after'] &&
+            /server_error/.test(lostAnswer.text) &&
+            !/STS-/.test(lostAnswer.text),
+            'B: A WRITE WHOSE VALUE THE STORE DROPPED IS A PERMANENT FAILURE ' +
+            '(500 server_error, no Retry-After, no redirect, no cookie, no ' +
+            'code), not its success and not a 503 a client would resend',
+            JSON.stringify({ status: lostAnswer.status,
+                             headers: lostAnswer.headers }));
   } finally {
     server.close();
   }
@@ -807,6 +830,45 @@ async function theDirectory(t, state) {
             'C: and a failed commit is sent as unavailable (52) through ' +
             'next(), never the success', JSON.stringify({
               ended: out.ended, code: out.failure && out.failure.code }));
+
+    state.commits.length = 0;
+    const outLost = { ended: 0, failure: null, nexts: 0 };
+    const resLost = {
+      messageId: 10,
+      end: function () {
+        log.debug("Entering the lost end().");
+        outLost.ended += 1;
+        log.debug("Leaving the lost end().");
+      },
+      send: function () {
+        log.debug("Entering the lost send().");
+        log.debug("Leaving the lost send().");
+      }
+    };
+    handler(socketRequest('uid=aac-lost,' + USERS, person('aac-lost')),
+            resLost, function (err) {
+      outLost.nexts += 1;
+      if (err) {
+        outLost.failure = err;
+      }
+    });
+    for (let i = 0; i < 50 && !state.commits.length; i += 1) {
+      await settle();
+    }
+    if (state.commits[0]) {
+      state.commits[0].resolve([{ written: true, lost: ['x'] }]);
+    }
+    for (let i = 0; i < 20; i += 1) {
+      await settle();
+    }
+    t.check(outLost.ended === 0 && !!outLost.failure &&
+            outLost.failure.code === 53,
+            'C: a dropped value is unwillingToPerform (53) through next(), ' +
+            'not a success and not a retryable unavailable',
+            JSON.stringify({
+              ended: outLost.ended,
+              name: outLost.failure && outLost.failure.name,
+              code: outLost.failure && outLost.failure.code }));
   } finally {
     persistence.directoryChanged = directoryChanged;
     state.autoAnswer = null;

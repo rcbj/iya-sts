@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6278** of them, in **59** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6300** of them, in **59** subsystems.
 
 ## Where a code appears
 
@@ -53,25 +53,25 @@ is an ordinary outcome.
 * [PROXY protocol (`STS-PROXY`)](#sts-proxy) — 9
 * [Service core (`STS-CORE`)](#sts-core) — 116
 * [Worker pools (`STS-WORKER`)](#sts-worker) — 58
-* [Persistence and coordination (`STS-STORE`)](#sts-store) — 121
+* [Persistence and coordination (`STS-STORE`)](#sts-store) — 122
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 36
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 90
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
-* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 220
+* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 225
 * [Certificate authority (`STS-PKI`)](#sts-pki) — 314
 * [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 58
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 74
 * [EST (RFC 7030) (`STS-EST`)](#sts-est) — 30
 * [SCEP (RFC 8894) (`STS-SCEP`)](#sts-scep) — 48
 * [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 466
-* [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 777
-* [SAML 2.0 and SAML 1.1 (`STS-SAML`)](#sts-saml) — 121
+* [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 779
+* [SAML 2.0 and SAML 1.1 (`STS-SAML`)](#sts-saml) — 124
 * [WS-Trust (`STS-WSTRUST`)](#sts-wstrust) — 87
 * [WS-Federation (`STS-WSFED`)](#sts-wsfed) — 32
 * [Federation (`STS-FED`)](#sts-fed) — 228
 * [OpenID Federation (`STS-OIDFED`)](#sts-oidfed) — 67
-* [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 264
-* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 183
+* [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 266
+* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 186
 * [Attribute sources (`STS-ATTR`)](#sts-attr) — 15
 * [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 16
 * [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 35
@@ -91,16 +91,16 @@ is an ordinary outcome.
 * [PIV key attestation (`STS-PIV`)](#sts-piv) — 30
 * [OpenSSH user certificates (`STS-SSHCA`)](#sts-sshca) — 13
 * [OpenPGP keys and mail encryption (`STS-OPENPGP`)](#sts-openpgp) — 41
-* [Service accounts (`STS-SVCACCT`)](#sts-svcacct) — 44
+* [Service accounts (`STS-SVCACCT`)](#sts-svcacct) — 45
 * [XACML and access policy (`STS-XACML`)](#sts-xacml) — 276
 * [Remote XACML PEP (container) (`STS-XPEP`)](#sts-xpep) — 147
 * [AuthZEN Authorization API (`STS-AUTHZEN`)](#sts-authzen) — 137
 * [Fine-grained authorization (`STS-FGA`)](#sts-fga) — 34
 * [User-Managed Access 2.0 (`STS-UMA`)](#sts-uma) — 73
-* [Admin console (`STS-ADMIN`)](#sts-admin) — 323
+* [Admin console (`STS-ADMIN`)](#sts-admin) — 326
 * [Management API (`STS-API`)](#sts-api) — 98
 * [User portal (`STS-PORTAL`)](#sts-portal) — 123
-* [Account API (`STS-ACCOUNT`)](#sts-account) — 27
+* [Account API (`STS-ACCOUNT`)](#sts-account) — 29
 * [Sign-out (`STS-LOGOUT`)](#sts-logout) — 16
 * [Identity-provider-initiated sign-in (`STS-LAUNCH`)](#sts-launch) — 7
 * [Registries (`STS-REG`)](#sts-reg) — 193
@@ -434,7 +434,7 @@ Raised from: persistence/.
 | `STS-STORE-0064` | A minted store's expiresAt hook threw while its row was being written; the row is written as not expiring, so it is restored and kept until the store deletes it. Said once per store. | none — logged |
 | `STS-STORE-0065` | The persistence.minted-expiry-purge job could not delete the expired, orphaned or stale minted rows; a start skips them anyway, and the next run tries again. | none — logged, and the job run is recorded as failed |
 | `STS-STORE-0066` | A request changed the store and the commit of that change failed, so it was answered 503 with Retry-After instead of its success (#351); the change is still in memory and its write is retried. | RFC 9110 section 15.6.4 |
-| `STS-STORE-0067` | An LDAP operation changed the store and the commit of that change failed, so it was answered unavailable (52) instead of its result (#351); the change is still in memory and its write is retried. | RFC 4511 section 4.1.9 |
+| `STS-STORE-0067` | An LDAP operation changed the store and the commit of that change failed, so it was answered unavailable (52) instead of its result (#351); the change is still in memory and its write is retried. A value the store DROPPED is STS-STORE-0183, unwillingToPerform (53). | RFC 4511 section 4.1.9 |
 | `STS-STORE-0068` | This process's event loop was blocked past the warning threshold in the last report window; timers such as the origin renewal and the cluster heartbeat ran that late too. | none — logged |
 | `STS-STORE-0069` | The renewal of this process's origin claim started or answered more than half the claim's lifetime late; the line names the event loop's delay, so a lost origin says why. | none — logged |
 | `STS-STORE-0070` | The liveness connection (origin renewal, heartbeat, leases) dropped or could not be opened; the next statement reconnects, and one that cannot goes through the pool. | none — logged |
@@ -459,7 +459,7 @@ Raised from: persistence/.
 | `STS-STORE-0089` | A replicated minted-row change names its row under a data encryption key this process does not hold, even after reading the data-key rows again, and was skipped (another build's or a removed realm's); said once per key. | — |
 | `STS-STORE-0090` | The change-log sequence jumped by more than a thousand numbers between two rows a pull read (a setval, a sequence restored out of step); the numbers between are asked for as one range rather than one by one. | — |
 | `STS-STORE-0091` | The store was refused at open: the change log's sequence is not dense (an increment above one or a cache above one), so every reader would wait for numbers no transaction will commit. | — |
-| `STS-STORE-0092` | One minted row was DROPPED after a flush bisect isolated it as the row whose commit fails with a permanent data error (a value a column can never hold — an out-of-range bigint expiry, a value too long, a MariaDB strict-mode refusal) that would wedge the realm's every later write if re-journalled; every other row in the batch committed, the realm keeps flushing, and a post-mortem audit row records what was dropped. | — |
+| `STS-STORE-0092` | One minted row was DROPPED after a flush bisect isolated it as the row whose commit fails with a permanent data error (a value a column can never hold — an out-of-range bigint expiry, a value too long, a MariaDB strict-mode refusal) that would wedge the realm's every later write if re-journalled; every other row in the batch committed, the realm keeps flushing, and a post-mortem audit row records what was dropped. A request waiting for that commit is answered as failed (STS-STORE-0183). | — |
 | `STS-STORE-0100` | A value was refused on MariaDB because it is longer than its keyed column; it is never truncated, which would make it another row's key. | — |
 | `STS-STORE-0101` | A realm's registry row was inserted and removed by other writers twice while this write waited for it, and nothing was written. | — |
 | `STS-STORE-0120` | A minted flush on MariaDB was refused: a value it writes is longer than its MariaDB column (sts_minted.key holds 512 characters), and the store refuses it rather than truncate it. | — |
@@ -474,8 +474,8 @@ Raised from: persistence/.
 | `STS-STORE-0165` | The persistence.tombstone-purge-global job, run by the one cell holding the global run claim, could not sweep the global tier's expired tombstones of ended minted rows (#1313); the cell tier's sweep is a job of its own (STS-STORE-0055) and is not affected, and the next run tries again. | none — logged, and the job run is recorded as failed |
 | `STS-STORE-0166` | A run of the persistence.granting-key-backfill job, which gives the directory entries written before #1306 their grantinggroup index keys, stopped on a store error (#1311); the pages it finished are kept, and the next run resumes after the last one. | none — logged; federated provisioning's store question still misses the entries not yet reached |
 | `STS-STORE-0167` | The grantinggroup key backfill (#1311) skipped a directory entry whose sealed attributes do not open in this process, even after the data-key rows were read again; the walk finishes and writes its mark, and the entry is keyed when it is next written. The first few are named, then a count per run. | — |
-| `STS-STORE-0168` | A directory flush dropped one row whose value the database can never store (a NUL byte, or another permanent data error) and committed every other row of the batch (#1391). The entry stays in this process's memory and is absent from the store until the process restarts; the next flush does not send the same value again. | none — logged; the request that wrote it was already answered |
-| `STS-STORE-0169` | A realm or settings save dropped one value the database can never store (a NUL, half of a surrogate pair, or another permanent data error) and committed everything else in the flush (#1463). The value stays in this process's memory and is absent from the store until the process restarts; the next flush does not send it again. | none — logged; the request that wrote it was already answered |
+| `STS-STORE-0168` | A directory flush dropped one row whose value the database can never store (a NUL byte, or another permanent data error) and committed every other row of the batch (#1391). The entry stays in this process's memory and is absent from the store; the dropped row is kept out of the shadow, so an identical retry is sent again and refused again (STS-STORE-0183). Nothing in memory is rolled back. | none — logged; a request waiting for the commit is refused (STS-STORE-0183) |
+| `STS-STORE-0169` | A realm or settings save dropped one value the database can never store (a NUL, half of a surrogate pair, or another permanent data error) and committed everything else in the flush (#1463). The value stays in this process's memory and is absent from the store; it is kept out of the shadow, so an identical retry is sent again and refused again (STS-STORE-0183). Nothing in memory is rolled back. | none — logged; a request waiting for the commit is refused (STS-STORE-0183) |
 | `STS-STORE-0170` | The service did not start because the database password is a well-known default. | — |
 | `STS-STORE-0171` | The service did not start because, in product mode, a database password was in a file or in the connection string rather than in a secret store. | ASVS 5.0.0 13.3.1 |
 | `STS-STORE-0172` | The store is owed an index added after release 1.0.0 (sts_sessions_subject_band, #876, or sts_sessions_started, #882): it is missing, or left invalid by an interrupted concurrent build, and the role this service dials with does not own the table to build it. The service starts and every question is answered, by a slower plan. Run postgres/upgrade-1.0.0.sql (or mariadb/upgrade-1.0.0.sql) as the table's owner; it builds the index without blocking writers. | none — the store opens without it |
@@ -489,6 +489,7 @@ Raised from: persistence/.
 | `STS-STORE-0180` | persistence.databaseTlsClientCertFile or persistence.databaseTlsClientKeyFile is set and the client certificate cannot be presented: only one of the two is set, a file cannot be read (or is outside security.fileRoots in product), it holds no certificate, the key is encrypted or does not parse, or it is not the certificate's key (#2254). Fatal at persistence.start(); the out-of-process tools that dial the database refuse the same way. | none — fatal at start |
 | `STS-STORE-0181` | The database client certificate could not be read again (persistence.database-password-refresh, or after the database refused a login, #2254): a file is unreadable or the pair no longer holds together. New connections go on presenting the pair already held. | Log line and audit row |
 | `STS-STORE-0182` | The realm list or the settings table another process's change asked for was read several times and each time this process's own write of it committed while the read was out (GitHub run 45732176952). The last answer is applied, with no realm removed whose row this process wrote meanwhile; a value written here in that moment may read as the stored one until the next change. | Log line |
+| `STS-STORE-0183` | A request that waited for its commit wrote a value the store can never hold, and the flush's isolation dropped it while the rest committed (STS-STORE-0092, 0168, 0169). The request is answered as a PERMANENT failure (ASVS 5.0.0 2.3.3, #1590): no Retry-After, and an identical retry is refused again because the dropped value stays out of the shadow. Only the request whose own keys were dropped is refused, and only when that request's latest write of the key is the one the flush took. Nothing in memory is rolled back. | HTTP 500 server_error with no Retry-After; LDAP unwillingToPerform (53); Kerberos KRB_ERR_GENERIC (60) |
 
 ## STS-CLUSTER
 
@@ -873,7 +874,7 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0207` | A signing key could not be made in, or read back from, the hardware security module: the module offers no key-pair generation for that algorithm or curve, or answered no public key (#1955). | — |
 | `STS-KEYS-0208` | A realm key in the HSM was asked to decrypt (RSA-OAEP) or to agree (ECDH) and the module refused it: the key was made without CKA_DECRYPT or CKA_DERIVE, by a build before the HSM keys could decrypt. Rotating the realm's signing keys makes keys that can (#1955). | — |
 | `STS-KEYS-0209` | A blocking PKCS#11 call with a realm key in the HSM (C_Sign, C_Decrypt or C_DeriveKey) was asked while keys.pkcs11SynchronousSign is off: by a module with no asynchronous call for it, or by a synchronous door no service caller uses with a realm key. Every service door signs and decrypts off the event loop; turn the setting on to allow the blocking call (#1955). | — |
-| `STS-KEYS-0210` | A warning at start: the PKCS#11 calls this process can run at once with realm keys in the HSM (keys.pkcs11Sessions times its threads) reach libuv's thread pool size (UV_THREADPOOL_SIZE), which they share with password hashing and post-quantum signing. Nothing blocks the event loop; a slow token could hold every pool thread. The line names the size that leaves room (#1955). | — |
+| `STS-KEYS-0210` | A warning at start: the PKCS#11 calls this process can run at once with realm keys in the HSM (keys.pkcs11Sessions times its threads) reach libuv's thread pool size (UV_THREADPOOL_SIZE), which they share with password hashing, post-quantum signing and GNAP biscuit authorizations (which crypto.js caps per thread at (UV_THREADPOOL_SIZE - 1) / threads, #2413). Nothing blocks the event loop; a slow token could hold every pool thread. The line names the size that leaves room (#1955). | — |
 | `STS-KEYS-0211` | The thread that makes a PKCS#11 token's non-cryptographic calls off the event loop (opening and logging in a session, finding a key, reading its attributes, beginning an operation, the key wrap's session object, initialising the module again) failed or exited. The calls waiting on it are refused and the next one starts a new thread (#1955). | — |
 | `STS-KEYS-0212` | A blocking PKCS#11 call was refused because the module is being initialised again after the device was lost, or must be and asynchronous calls of this thread still hold sessions on it: the module is initialised again off the event loop once they drain, and the next call is made on it (#1955). | — |
 | `STS-KEYS-0213` | A thread held the process-wide lock on re-initialising a PKCS#11 module for longer than the bound (a worker stopped while it held it, or the module hung in C_Finalize or C_Initialize): the thread waiting for it takes it over and initialises the module again itself (#1955). | — |
@@ -895,6 +896,11 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0251` | Core dumps are not off for the service process (RLIMIT_CORE is not 0): the front process could not restart itself through /bin/sh with `ulimit -c 0`, and the container was not started with ulimits core 0. A crash would write the process's memory, keys included, to disk (ASVS 5.0.0 11.7.2). | a warning log line at start |
 | `STS-KEYS-0252` | OpenSSL's secure heap is on but NOT locked in memory: mlock(2) was refused, because RLIMIT_MEMLOCK is below keys.secureHeapBytes (Docker's default is 8 MiB). The arena still keeps private keys apart, guard-paged, out of a core dump and zeroed when freed, but its pages may be swapped. Raise the locked-memory limit to at least the arena's size, or lower keys.secureHeapBytes (ASVS 5.0.0 11.7.2). | a warning log line at start |
 | `STS-KEYS-0253` | A certificate authority key held sealed in this process's memory did not open when a certificate, CRL or OCSP answer needed it (ASVS 5.0.0 11.7.2). Nothing was signed with it; the request that needed it fails as a signing failure. | an error log line; the signing fails as it would for any unusable key |
+| `STS-KEYS-0254` | A value stored sealed under a data encryption key, or a data encryption key wrapped under the key-encryption key, carries an AES-GCM authentication tag that is not 128 bits, and was refused before it was deciphered (ASVS 5.0.0 11.3.3). This service writes only 128-bit tags, so the stored value was altered or was not written here. | a warning log line; the read fails as it would for a value that does not open |
+| `STS-KEYS-0255` | An XML signature (SAML, WS-Federation, WS-Trust, the Redirect binding, an RFC 7522 assertion) was made with an RSA key smaller than saml.xmlSignatureMinRsaBits (2048 in product), and the key is not listed in saml.xmlSignatureRsaExemptKeys. It was refused before any cryptography (ASVS 5.0.0 11.2.3). Logged once per key with the certificate's subject and the key digest that exempts it. | the caller's refusal of a signature it cannot check; a warning log line, once per key |
+| `STS-KEYS-0256` | A certificate registered to verify XML signatures (a service provider's signing or metadata certificate, an RFC 7522 issuer's oauthSamlAssertionSigningCertificate, a federation relationship's fedSigningCertificate) has an RSA key smaller than saml.xmlSignatureMinRsaBits and is not listed in saml.xmlSignatureRsaExemptKeys (or grandfathered for that same entry), so every signature it made would be refused (STS-KEYS-0255). Nothing was written (ASVS 5.0.0 11.2.3). | a refusal on the console and in the /admin-api answer, naming both settings and the key digest that exempts it |
+| `STS-KEYS-0257` | A value written to saml.xmlSignatureRsaExemptKeys has an entry that is not the hex SHA-256 of a SubjectPublicKeyInfo (64 hexadecimal characters once colons are removed). The setting was not changed. | the settings write refused with a sentence |
+| `STS-KEYS-0258` | A caller asked the shared JWT verifier (`verifyJws()` or `verifyJwsAsync()`) to verify a token without naming the algorithms it accepts. Nothing was verified: the list may never come from the token itself (RFC 8725 section 3.1). A defect in the caller. | the verification fails as an invalid token would |
 
 ## STS-PKI
 
@@ -1895,7 +1901,7 @@ Raised from: authn/, common/credentials.ts, common/totp.ts, common/backup_codes.
 | `STS-AUTHN-0541` | A named authentication policy was not saved: its precedence is not a whole number from 1 to 1000 (#1237). | none (a console or management API refusal, HTTP 400) |
 | `STS-AUTHN-0542` | An application (appPostLoginPolicy) or a group (stsPostLoginPolicy) names a post-login activity policy that this realm does not hold — written past the console, or the policy was deleted by hand — so that reference selects nothing (the default post-login policy, where nothing else names one) until the policy exists or the reference changes (#1239). | none (logged; the sign-in goes on under the profile the other references select) |
 | `STS-AUTHN-0543` | A named post-login activity policy was not deleted: an application (appPostLoginPolicy) or a group (stsPostLoginPolicy) of this realm still names it (#1239). | none (a console or management API refusal, HTTP 400) |
-| `STS-AUTHN-0544` | A sign-in appearance colour was not saved: with it, the realm's text or its links would fall below WCAG 2.2 AA contrast (4.5:1) against the card (branding.textColor, branding.accentColor against branding.cardColor) (#717). | none (a console or management API refusal, HTTP 400) |
+| `STS-AUTHN-0544` | A sign-in appearance colour was not saved: with it, the realm's text or its links would fall below WCAG 2.2 AA contrast (4.5:1) against the card of the same palette (branding.textColor and branding.accentColor against branding.cardColor, or branding.darkTextColor and branding.darkAccentColor against branding.darkCardColor) (#717, #1324). | none (a console or management API refusal, HTTP 400) |
 | `STS-AUTHN-0545` | A sign-in logo was not saved: its bytes are not a PNG, a JPEG or a WebP image, whatever type the upload declared. Only those three are accepted, and the bytes decide (#717). | none (a management API refusal, HTTP 415) |
 | `STS-AUTHN-0546` | A sign-in logo was not saved: it is larger than branding.logoMaxBytes, or empty (#717). | none (a management API refusal, HTTP 413, or 400 for an empty body) |
 | `STS-AUTHN-0547` | A sign-in logo was not saved: its width and height could not be read from the image, or one of them is outside 16 to 2048 pixels (#717). | none (a management API refusal, HTTP 400) |
@@ -2725,6 +2731,8 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-1027` | A refresh was refused because every scope its grant carried is a delegated permission the client no longer holds (#2372 follow-up): narrowed, nothing would be left, and an empty scope would read as everything asked for. | invalid_scope (RFC 6749 section 5.2), HTTP 400 |
 | `STS-OAUTH-1028` | A live token could not be decided again against the policy as it stands after a policy or a person attribute changed (oauth2.revokeOnAuthorizationChange, ASVS 5.0.0 8.3.2, #2321): the re-decision threw. The token stands and is answered as before; the change that asked stands, and its audit row carries this code. | none (recorded only) |
 | `STS-OAUTH-1029` | A page of the token register could not be read while the oauth2.authorization-revocation job decided a realm's live tokens again after a realm-wide policy changed (#2321). The change waits for the next run; until then the tokens it would reach are decided again only when presented. | none (recorded only) |
+| `STS-OAUTH-1030` | UserInfo refused an access token whose subject names nobody now: the person it was issued for was deleted. Its username is not used instead, because a new person may hold that name (product mode, `mode.refusesTokenForGoneSubject()`). | 401 invalid_token with a WWW-Authenticate challenge (RFC 6750 section 3.1) |
+| `STS-OAUTH-1031` | The groups endpoint refused an access token whose subject names nobody now: the person it was issued for was deleted (product mode, `mode.refusesTokenForGoneSubject()`). | 401 invalid_token with a WWW-Authenticate challenge |
 
 ## STS-SAML
 
@@ -2855,6 +2863,9 @@ Raised from: saml/.
 | `STS-SAML-0119` | A passive SAML 2.0 request was answered NoPassive: the person has not agreed to sign in to the service provider, and a passive request cannot ask (ASVS 5.0.0 7.6.2). | NoPassive |
 | `STS-SAML-0120` | A SAML sign-in was refused because the person declined, on the consent screen, to sign in to the application (ASVS 5.0.0 7.6.2). | RequestDenied (SAML 2.0); a page (SAML 1.1) |
 | `STS-SAML-0121` | A SAML message or metadata document this service built does not match its model in models/saml/ (#1579): its root, an attribute, a fixed value, or a child element or its order. The document is sent as it was built: the model describes the wire and does not reshape it, so this is a model gap to close. | none (recorded only; the document is unchanged) |
+| `STS-SAML-0122` | An XML signature by an RSA key under saml.xmlSignatureMinRsaBits was ACCEPTED because the key was registered in this realm before 1.2.0 (grandfathered, #2404) and saml.xmlSignatureRsaHonourGrandfathered is on. Logged once per key per process, and once when a realm's keys are recorded. The key stops verifying in 1.3.0 unless its digest is added to saml.xmlSignatureRsaExemptKeys. | none (a warning; the signature verifies) |
+| `STS-SAML-0123` | The one-time record of the RSA keys under 2048 bits a realm had registered when 1.2.0 first ran (the saml.xml-rsa-grandfather job) could not be made: a directory read failed. Nothing was recorded, so those keys are refused until a later run records them. | none (the job fails and runs again) |
+| `STS-SAML-0124` | A configured SAML metadata trust anchor (saml2.metadataTrustAnchors, or the saml-metadata-signer truststore) is not used: its key makes no XML signature this service verifies, or is an RSA key under saml.xmlSignatureMinRsaBits that is neither exempted nor grandfathered. A document that only it could verify is refused. Logged once per anchor per process. | none (a log line; the anchor is left out) |
 
 ## STS-WSTRUST
 
@@ -3572,12 +3583,14 @@ Raised from: kerberos/.
 | `STS-KRB-0256` | An S4U2Self request was refused: its PA-FOR-USER checksum is HMAC-MD5 and crypto.allowLegacyHashes is off (#1469). | KDC_ERR_POLICY |
 | `STS-KRB-0257` | A person whose password must be changed asked for a ticket, in product (ASVS 5.0.0 6.4.1). | KDC_ERR_KEY_EXPIRED |
 | `STS-KRB-0258` | GET /authn/spnego was asked to withhold the AP-REP (?mutual=off) where the test controls are closed (#896). | none (RFC 4120 section 3.2.5; a development test control) |
-| `STS-KRB-0259` | An AS-REQ or TGS-REQ changed the store and the commit of that change failed, so it was answered KDC_ERR_SVC_UNAVAILABLE instead of its reply; the change is retried (GitHub run #569). | KDC_ERR_SVC_UNAVAILABLE (29); RFC 4120 7.5.9 |
+| `STS-KRB-0259` | An AS-REQ or TGS-REQ changed the store and the commit of that change failed, so it was answered KDC_ERR_SVC_UNAVAILABLE instead of its reply; the change stays in memory and the store's own retry writes it once the store answers again (GitHub run #569). A value the store DROPPED is STS-STORE-0183 instead. | KDC_ERR_SVC_UNAVAILABLE (29); RFC 4120 7.5.9 |
 | `STS-KRB-0260` | A PKINIT PKAuthenticator carried an MS-PKCA paChecksum2 over an algorithm this KDC does not accept: one MS-PKCA does not list, or SHA-1 in product mode without crypto.allowLegacyHashes (#2125). | MS-PKCA section 2.2.3, RFC 4556 section 3.2.3: KDC_ERR_PA_CHECKSUM_MUST_BE_INCLUDED (79) |
 | `STS-KRB-0261` | A PKINIT PKAuthenticator carried an MS-PKCA paChecksum2 that is not the digest of the KDC-REQ-BODY under the algorithm it names (#2125). | MS-PKCA section 2.2.3: KRB_AP_ERR_MODIFIED (41) |
 | `STS-KRB-0262` | A PKINIT PKAuthenticator carried no MS-PKCA paChecksum2, which krb5.pkinitRequirePaChecksum2 requires (#2125). | MS-PKCA section 2.2.3, RFC 4556 section 3.2.3: KDC_ERR_PA_CHECKSUM_MUST_BE_INCLUDED (79) |
 | `STS-KRB-0263` | The krb5.service-key-rotate job could not rotate a service principal key that was due (#2220): it could not be sealed or written. The key goes on as it is. | an error log line; the scheduler run fails with this code |
 | `STS-KRB-0264` | A pure ML-KEM PKINIT request carried a clientDHNonce. The KEM reply has no field for it, so the request is refused KDC_ERR_PREAUTH_FAILED rather than answered as Diffie-Hellman (draft-ietf-kitten-pkinit-pqc, editor's copy). | KDC_ERR_PREAUTH_FAILED (24); draft-ietf-kitten-pkinit-pqc |
+| `STS-KRB-0265` | A person's Kerberos keys were derived again (a password set, or a verified sign-in at a raised krb5.s2kIterations) and the new key version supersedes the one in a keytab they exported (#59). kinit -k with that keytab is refused from now on; the person (or an administrator) exports a new one. Recorded on the audit row and logged once, when it happens. | none (an audit row; the derivation succeeded) |
+| `STS-KRB-0266` | The one-time backfill of exported person keytabs from the audit log (the krb5.keytab-export-backfill job) could not be made in a realm: the audit rows or a person's key information could not be read or written. Until it is made, a person whose keys are below the wanted count is warned that a keytab they may have exported will stop working. | none (the job fails and runs again) |
 
 ## STS-LDAP
 
@@ -3770,6 +3783,9 @@ Raised from: ldap/, persistence/bulk_import.js (STS-LDAP-0150 to 0161).
 | `STS-LDAP-0227` | An LDAP connection was closed before its next message was read: the length the message's BER header declared was over ldap.maxMessageBytes (or, before a bind, ldap.maxMessageBytesBeforeBind), or it used the indefinite length LDAP does not allow. None of the message was buffered (#2220). Logged at most once a minute, with a count of the rest. | RFC 4511 section 5.1 — the connection is closed with no result |
 | `STS-LDAP-0228` | A certificate was not stored: the entry already holds ldap.maxCertificatesPerEntry values of userCertificate (either RFC 4522 spelling). The entry is unchanged. | Console and /admin-api: HTTP 400 {ok:false, errors} |
 | `STS-LDAP-0229` | A person LDIF import was refused because the file is larger than 1 MiB, more than any one person's record (#2403). | action result with the reason (HTTP 400) |
+| `STS-LDAP-0300` | A person's stsLocalizedClaims could not be read (it is not JSON, or not an object, or a cell is not a language of one of the eight claims). Issuance treats the unreadable document as absent and skips a bad cell; the value is not logged (#1328). | none — logged |
+| `STS-LDAP-0301` | A localized-claims write named a person this realm's directory does not hold. Nothing was written (#1328). | none — logged; the door answers HTTP 400 {ok:false, errors} |
+| `STS-LDAP-0302` | Localized claims were asked for before the directory slot was filled, or setDirectory() was given nothing. Discovery publishes the configured offer only, and a write is refused (#1328). | none — logged; the door answers HTTP 400 {ok:false, errors} |
 
 ## STS-ATTR
 
@@ -4900,16 +4916,16 @@ Raised from: gnap/.
 | `STS-GNAP-0306` | A presented GNAP access token is not intended for the audience it was presented to. | HTTP 401 invalid_token or 403 insufficient_scope at a resource server (WWW-Authenticate: GNAP) |
 | `STS-GNAP-0307` | A key-bound GNAP access token was presented without that key. | HTTP 401 invalid_token or 403 insufficient_scope at a resource server (WWW-Authenticate: GNAP) |
 | `STS-GNAP-0308` | A presented GNAP access token does not grant the access the request needs, possibly because an attenuation narrowed it. | HTTP 403 insufficient_scope at a resource server (WWW-Authenticate: GNAP) |
-| `STS-GNAP-0310` | A GNAP macaroon could not be minted or checked: the model does not round-trip as caveats, the root key is too short, or the macaroon library refused. | — |
+| `STS-GNAP-0310` | A GNAP macaroon could not be minted or checked: the model does not round-trip as caveats, the root key is too short, or common/crypto.js could not compute the chain. | — |
 | `STS-GNAP-0311` | A presented macaroon is not unpadded base64url, or not a libmacaroons v2 binary macaroon. | HTTP 401 invalid_token or 403 insufficient_scope at a resource server (WWW-Authenticate: GNAP) |
 | `STS-GNAP-0312` | A presented macaroon's identifier is not this service's GNAP prefix and a jti, so this service did not mint it. | HTTP 401 invalid_token or 403 insufficient_scope at a resource server (WWW-Authenticate: GNAP) |
 | `STS-GNAP-0313` | A presented macaroon carries a third-party caveat, which needs a discharge macaroon this format does not carry. | HTTP 401 invalid_token or 403 insufficient_scope at a resource server (WWW-Authenticate: GNAP) |
 | `STS-GNAP-0314` | A presented macaroon's HMAC chain does not verify under the resource server's root key. | HTTP 401 invalid_token or 403 insufficient_scope at a resource server (WWW-Authenticate: GNAP) |
 | `STS-GNAP-0315` | A presented macaroon carries a caveat outside this service's caveat grammar. | HTTP 401 invalid_token or 403 insufficient_scope at a resource server (WWW-Authenticate: GNAP) |
 | `STS-GNAP-0316` | A presented macaroon's authority section is malformed: a caveat out of place or repeated, a required one missing, or not a valid token model. | HTTP 401 invalid_token or 403 insufficient_scope at a resource server (WWW-Authenticate: GNAP) |
-| `STS-GNAP-0317` | A macaroon attenuation was refused: empty, outside the exp/nbf/aud/access grammar, or refused by the library. | — |
+| `STS-GNAP-0317` | A macaroon attenuation was refused: empty, outside the exp/nbf/aud/access grammar, or the bytes are not a macaroon. | — |
 | `STS-GNAP-0320` | A biscuit could not be minted or verified with the keys given (not Ed25519), or the biscuit library refused to mint or emitted a value that is not token68. | — |
-| `STS-GNAP-0321` | The biscuit WASM library could not be loaded. | HTTP 401 invalid_token at a resource server; at issuance the token is left out |
+| `STS-GNAP-0321` | The biscuit engine (the native addon common/crypto_impl/biscuit/ builds, #2413) could not be loaded. | HTTP 401 invalid_token at a resource server; at issuance the token is left out |
 | `STS-GNAP-0322` | A presented biscuit is not URL-safe base64, does not parse, or its signature chain does not verify under this authorization server's public key. | HTTP 401 invalid_token or 403 insufficient_scope at a resource server (WWW-Authenticate: GNAP) |
 | `STS-GNAP-0323` | A presented biscuit's authority block is not a GNAP token model (misnumbered or non-JSON access facts, a singular fact repeated, or not exactly one key binding). | HTTP 401 invalid_token or 403 insufficient_scope at a resource server (WWW-Authenticate: GNAP) |
 | `STS-GNAP-0324` | A biscuit authorization check failed, or the authorizer could not be built for the presentation. | HTTP 401 invalid_token or 403 insufficient_scope at a resource server (WWW-Authenticate: GNAP) |
@@ -5412,6 +5428,7 @@ Raised from: common/service_accounts.ts, common/service_account_policy.ts, commo
 | `STS-SVCACCT-0066` | An LDAP modify by the bound DN took that DN off a service account's stsServiceAccountOwner (rcbj, 2026-11-15). | constraintViolation (19) over LDAP |
 | `STS-SVCACCT-0067` | An LDAP modify took off a service account the group that was the bound DN's only way of owning it (rcbj, 2026-11-15). | constraintViolation (19) over LDAP |
 | `STS-SVCACCT-0068` | A service account's last owner (a person or a group) was deleted and the realm has neither an Admin Write group nor a bootstrap administrator to own it instead, so it names no owner now. An administrator adding an owner repairs it (rcbj, 2026-11-15). | none — a warning in the log |
+| `STS-SVCACCT-0069` | A person created as a service account was written and the service-account attributes could not be (the directory refused them after the precheck passed), so the entry is deleted again, before any credential is set, and the create refused (ASVS 5.0.0 2.3.3, #1590). Kept, it would be an ordinary person under the name. | HTTP 400 { ok: false, errors } |
 
 ## STS-XACML
 
@@ -6456,6 +6473,9 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-0995` | A request to reveal a masked value named no entry or no attribute; nothing was revealed or recorded. | HTTP 400 { ok: false, errors } |
 | `STS-ADMIN-0996` | A request to reveal a masked value named an attribute this realm does not draw masked (it is not in the model's masked list nor a custom attribute marked masked); nothing was recorded. | HTTP 400 { ok: false, errors } |
 | `STS-ADMIN-0997` | A request to reveal a masked value named an entry this realm's directory does not hold; nothing was recorded. | HTTP 404 { ok: false, errors } |
+| `STS-ADMIN-0998` | A trust realm was created in product mode and its bootstrap administrator could not be made, or could not be given its generated password (STS-ADMIN-0789), so the realm is removed again (its key rows deleted, which every other node follows) and the create refused (ASVS 5.0.0 2.3.3, #1590): kept, it would have a console nobody can enter under an id a second create refuses as taken. | HTTP 400 { ok: false, errors } |
+| `STS-ADMIN-1100` | A localized-claims write was malformed: the claim is not one of the eight, the language tag is not well-formed, a value is over 4000 characters, a claim holds more than 32 languages, the document is over 64 KB, or a profile or website value is not an http(s) URL. Nothing was written (#1328). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
+| `STS-ADMIN-1101` | A localized-claims write was refused by the directory: the person is not in this realm, the directory slot is empty, or the write did not land (#1328). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 
 ## STS-API
 
@@ -6731,6 +6751,8 @@ Raised from: account-api/.
 | `STS-ACCOUNT-0025` | A person asked the portal for the details of one of their own certificates (#2302), and the certificate on their entry could not be described (it does not parse, or its chain could not be built). | HTTP 500 { ok: false, errors }; an error log line |
 | `STS-ACCOUNT-0026` | A person asked the portal for the details of a certificate (#2302) whose serial is not one of the PIV certificates on their own entry. Nobody else's certificate is described. | HTTP 404 { ok: false, errors } |
 | `STS-ACCOUNT-0027` | A person asked the portal for the details of their S/MIME certificate, and their entry has none that can receive mail now. Nobody else's certificate is described. | HTTP 404 { ok: false, errors } |
+| `STS-ACCOUNT-0100` | A person's own localized-claims write was malformed: the claim is not one of the eight, the language tag is not well-formed, a value is over 4000 characters, a claim holds more than 32 languages, the document is over 64 KB, or a profile or website value is not an http(s) URL. Nothing was written (#1328). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
+| `STS-ACCOUNT-0101` | A person's own localized-claims write was refused by the directory (#1328). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 
 ## STS-LOGOUT
 
@@ -6950,7 +6972,7 @@ Raised from: common/applications.js, common/consent.ts, common/app_permissions.t
 | `STS-REG-0349` | An application import was refused: an application with that identifier is already recorded in this realm. Nothing is overwritten. | none (a console or management API refusal, HTTP 400) |
 | `STS-REG-0350` | An application import was refused: the record carries a DERIVED attribute (a counter, a sighting, an observed value), which records what happened to the application this service saw rather than what an administrator configures. | none (a console or management API refusal, HTTP 400) |
 | `STS-REG-0351` | An application import was refused: the record carries an attribute that is not in the application schema, or a credential that no import can write (a Kerberos service key, an enrollment key or challenge, a GNAP macaroon key). | none (a console or management API refusal, HTTP 400) |
-| `STS-REG-0352` | An application import created the entry but could not write its client secrets (they would not seal, or the directory refused the write). The application is there without them. | none (a console or management API refusal, HTTP 400) |
+| `STS-REG-0352` | An application import created the entry but could not write its client secrets (they would not seal, or the directory refused the write). The entry is deleted again, so nothing is imported (ASVS 5.0.0 2.3.3, #1590); only if that delete fails is the application left without them, and the refusal says so. | none (a console or management API refusal, HTTP 400) |
 | `STS-REG-0353` | An owner could not be added to or taken off an application: there is no application by that identifier (#604). | HTTP 400 (API) or a refusal on the application page |
 | `STS-REG-0354` | Adding an owner to an application was refused: no owner was named (#604). | HTTP 400 (API) or a refusal on the application page |
 | `STS-REG-0355` | Adding an owner to an application was refused: the value names no person and no group in this realm (#604). | HTTP 400 (API) or a refusal on the application page |

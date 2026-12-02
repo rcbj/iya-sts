@@ -2814,9 +2814,11 @@ async function preAuthRequiredReply(client, request, fast, offer) {
                                               ', salt ' +
     JSON.stringify(client.salt) + ', s2kparams ' +
     (principals.s2kparamsMode() === 'send'
-      ? 'SENT (explicit 4096, the pre-2026-08 behaviour of this service)'
-      : 'OMITTED (as Active Directory does; the client must apply the RFC ' +
-        '3962 default). Set KRB5_S2KPARAMS=send to advertise it explicitly.'));
+      ? 'SENT (each key\'s explicit iteration count)'
+      : 'OMITTED where the key was made at the enctype\'s default (as ' +
+        'Active Directory does), SENT where it was not ' +
+        '(krb5.s2kIterations). Set KRB5_S2KPARAMS=send to advertise every ' +
+        'count.'));
   log.debug('Leaving preAuthRequiredReply().');
   return errorReply(25, {
     errorCode: 'STS-KRB-0013',
@@ -6198,16 +6200,40 @@ async function handleMessage(bytes, options) {
         // acknowledgement this process can lose.
         const barrier = clusterBarrier();
         const arrival = barrier ? barrier.writePosition() : null;
-        const reply = await (isAs ? handleAsReq(request)
-                                  : handleTgsReq(request));
-        const failed = barrier ? await barrier.commitAnswered(arrival) : [];
+        const answer = function () {
+          log.debug("Entering answer().");
+          const out = isAs ? handleAsReq(request) : handleTgsReq(request);
+          log.debug("Leaving answer().");
+          return out;
+        };
+        const reply = await (barrier && typeof barrier.tracked === 'function'
+          ? barrier.tracked(arrival, answer) : answer());
+        const failed = barrier ? await barrier.commitAnswered(arrival)
+                               : Object.assign([], { lost: [] });
+        const lost = /** @type {any} */ (failed).lost || [];
+        if (lost.length) {
+          // A VALUE THE STORE DROPPED (#1590's smaller option): permanent,
+          // so KRB_ERR_GENERIC (60), which MIT's and Heimdal's clients do
+          // not retry. KDC_ERR_SVC_UNAVAILABLE (29) would have them send
+          // the same request, and meet the same drop, in a loop.
+          log.error(errorCodes.tag('STS-STORE-0183') + 'krb5: ' +
+                    (isAs ? 'an AS-REQ' : 'a TGS-REQ') + ' wrote a value ' +
+                    'the store can never hold, which was dropped (' +
+                    lost.join('; ') + '); it is answered KRB_ERR_GENERIC ' +
+                    'instead of its reply.');
+          log.debug("Leaving the answer. A value it wrote was dropped.");
+          return errorReply(60, { errorCode: 'STS-STORE-0183',
+            realm: ourRealm(), sname: request.reqBody.sname,
+            eText: 'the KDC could not store what this request changed' });
+        }
         if (failed.length) {
           log.error(errorCodes.tag('STS-KRB-0259') + 'krb5: ' +
                     (isAs ? 'an AS-REQ' : 'a TGS-REQ') + ' changed the ' +
                     'store and the commit of that change failed (' +
                     failed.join('; ') + '); it is answered ' +
                     'KDC_ERR_SVC_UNAVAILABLE instead of its reply. The ' +
-                    'change is still in memory and its write is retried.');
+                    'change is still in memory, and the store\'s own ' +
+                    'retry writes it once the store answers again.');
           log.debug("Leaving the answer. Its commit failed.");
           return errorReply(29, { errorCode: 'STS-KRB-0259',
             realm: ourRealm(), sname: request.reqBody.sname,

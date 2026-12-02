@@ -20,6 +20,8 @@
   "nav.email.heading": "您的電子郵件地址與郵件",
   "nav.pseudonyms.label": "登入名稱",
   "nav.pseudonyms.heading": "可用來登入的名稱",
+  "nav.claim-languages.label": "宣告語言",
+  "nav.claim-languages.heading": "其他語言的姓名與地址",
   "section.owned.title": "我擁有的資源",
   "section.owned.what": "將您或您所在的群組指定為擁有者的角色、群組、服務帳戶和應用程式。",
   "nav.owned.roles.label": "角色",

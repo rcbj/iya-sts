@@ -276,7 +276,9 @@ ANALYZE sts_ldap_entries (parent_key);
 -- built before answers "nobody" for those names through
 -- the index. AND CHANGED (#1290, schema version 31): a person's signing key
 -- pairs are `stsassertionkeypair` and `stssamlassertionkeypair`, in place
--- of `stsassertionjwks` and `stssamlassertioncertificate`. It is dropped here and built again by the CREATE below, which
+-- of `stsassertionjwks` and `stssamlassertioncertificate`. AND AGAIN
+-- (#1328, schema version 34): `stslocalizedclaims` joined the asked names.
+-- It is dropped here and built again by the CREATE below, which
 -- is the driver's advisory upgrade step `sts_ldap_entries_asked_names_v31`
 -- for a role that owns the table. On a large store the build takes minutes
 -- and locks writes; `CREATE INDEX CONCURRENTLY` under another name, a
@@ -908,7 +910,7 @@ REVOKE ALL ON FUNCTION sts_audit_purge_realm(text) FROM PUBLIC;
 -- WHAT VERSION OF THE ABOVE THIS IS. The driver writes the same row on open()
 -- and `tests/postgres_schema.js` checks that this number is its SCHEMA_VERSION,
 -- so the two cannot disagree about which schema is on disk.
-INSERT INTO sts_schema (version) VALUES (33) ON CONFLICT (version) DO NOTHING;
+INSERT INTO sts_schema (version) VALUES (34) ON CONFLICT (version) DO NOTHING;
 
 -- ---------------------------------------------------------------------------
 -- THE APPLICATION ROLE: READ AND WRITE THE ROWS, AND NOTHING ELSE.

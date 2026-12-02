@@ -720,6 +720,46 @@ namespace IyaSts.Api.Common;
 
 @hoisted model WithOkMessageGo {`ok`?: boolean; `message`?: string; `go`?: string}
 
+// One member of a language-tagged address (OpenID Connect Core 1.0
+// section 5.1.1, #1328). The tag is on the whole address, never a member.
+@hoisted model LocalizedAddress {
+  @js(#{`description`:"The whole address as one line."}) `formatted`?: string;
+  `street_address`?: string;
+  `locality`?: string;
+  `region`?: string;
+  `postal_code`?: string;
+  `country`?: string
+}
+
+// The eight claims that take a language (#1328). A key of each map is a
+// BCP 47 tag. Read back as stored: a write's length caps are not reapplied.
+@hoisted model LocalizedClaimsDocument {
+  @js(#{`description`:"Each language's name."}) `name`?: Record<string>;
+  `given_name`?: Record<string>;
+  `family_name`?: Record<string>;
+  `middle_name`?: Record<string>;
+  `nickname`?: Record<string>;
+  @js(#{`description`:"Each language's address, the whole object."}) `address`?: Record<LocalizedAddress>;
+  `profile`?: Record<string>;
+  `website`?: Record<string>
+}
+
+// What set-localized-claims answers. `claims` is the document now stored.
+@hoisted model LocalizedClaimsAnswer {
+  `ok`: boolean;
+  `message`?: string;
+  `errors`?: (string)[];
+  `claims`?: LocalizedClaimsDocument;
+  `offered`?: (string)[]
+}
+
+@js(#{`maxLength`:8}) @hoisted scalar LocalizedClaimsRemoveText extends string;
+
+@js(#{
+  `description`:"True removes that language of the claim.",
+  `$comb`:"oneOf"
+}) @hoisted union LocalizedClaimsRemove {boolean, LocalizedClaimsRemoveText}
+
 @hoisted model WithHashWhereWhy {`hash`?: string; `where`?: string; `why`?: string}
 
 @hoisted model WithQExclude { `q`?: NullableString; `exclude`?: NullableArray }
@@ -1403,7 +1443,7 @@ namespace IyaSts.Api.Common;
 
 @hoisted model WithConfigFileDefaultsFilePersistsAppconfigEtc7 { `configFile`?: NullableString; `defaultsFile`?: string; `persistsAppconfig`?: boolean; `persistsRealms`?: boolean; `persistenceMode`?: string; `inRealm`?: boolean; `realmId`?: string }
 
-@hoisted model WithCategoryActionOutcomeEtc7 { `category`?: NullableString; `action`?: NullableString; `outcome`?: NullableString; `actor`?: NullableString; `q`?: NullableString; `code`?: NullableString; `address`?: NullableString }
+@hoisted model WithCategoryActionOutcomeEtc7 { `category`?: NullableString; `action`?: NullableString; `outcome`?: NullableString; `actor`?: NullableString; `q`?: NullableString; `code`?: NullableString; `address`?: NullableString; `session`?: NullableString }
 
 @hoisted model WithValueAttributeHoldsEtc10 { `value`?: string; `attribute`?: string; `holds`?: string; `dn`?: string; `present`?: boolean; `kind`?: string; `userKey`?: string; `cn`?: string; `mail`?: string; `displayName`?: string }
 
@@ -1487,7 +1527,7 @@ namespace IyaSts.Api.Common;
 
 @hoisted model WithFamilyLabelAllowedProfilesEtc8 { `family`?: string; `label`?: string; `allowedProfiles`?: (string)[]; `allowedProfilesSource`?: string; `defaultProfile`?: NullableString; `defaultProfileSource`?: string; `certificateLifetimeDays`?: numeric; `certificateLifetimeSource`?: string }
 
-@hoisted model WithKdcRealmTrustRealmEtc11 { `kdc`?: boolean; `realm`?: string; `trustRealm`?: string; `reason`?: string; `productKdc`?: NullableBoolean; `personKeys`?: boolean; `principal`?: string; `nameUsable`?: boolean; `person`?: boolean; `disabled`?: boolean; `keys`?: NullableObject48 }
+@hoisted model WithKdcRealmTrustRealmEtc11 { `kdc`?: boolean; `realm`?: string; `trustRealm`?: string; `reason`?: string; `productKdc`?: NullableBoolean; `personKeys`?: boolean; `principal`?: string; `nameUsable`?: boolean; `person`?: boolean; `disabled`?: boolean; `keys`?: NullableObject48; `keytab`?: KerberosKeytabExport | null }
 
 @hoisted model WithClientClientNamePermissionIdEtc102 { `client`?: string; `clientName`?: string; `permissionId`?: string; `resource`?: string; `resourceName`?: string; `baseUri`?: NullableString; `permissionName`?: NullableString; `description`?: NullableString; `dangling`?: boolean; `asked`?: boolean }
 
@@ -1905,7 +1945,7 @@ model XacmlPepListenerTuningFields {
 
 @hoisted model WithIdFormatMetaEtc6 { `id`?: string; `format`?: string; `meta`?: WithVctValuesDoctypeValueTypeValues; `require_cryptographic_holder_binding`?: boolean; `claims`?: ({`path`?: (string)[]})[] }
 
-@hoisted model WithKdcPersonPrincipalEtc7 { `kdc`?: boolean; `person`?: boolean; `principal`?: string; `productKdc`?: boolean; `disabled`?: boolean; `keys`?: NullableObject16; `made`?: WithPrincipalKvnoEtypesEtc6 }
+@hoisted model WithKdcPersonPrincipalEtc7 { `kdc`?: boolean; `person`?: boolean; `principal`?: string; `productKdc`?: boolean; `disabled`?: boolean; `keys`?: NullableObject16; `keytab`?: KerberosKeytabExport | null; `made`?: WithPrincipalKvnoEtypesEtc6 }
 
 @hoisted model WithJwsXmlCanonicalizationEtc5 { `jws`?: (WithAlgFamilyKtyEtc9)[]; `xml`?: (WithUriLabelFamilyEtc7)[]; `canonicalization`?: (WithUriLabelExclusiveEtc5)[]; `cose`?: (WithCoseAlgJose)[]; `other`?: (WithNameWhat)[] }
 
@@ -2561,3 +2601,23 @@ model XacmlPepListenerTuningFields {
     `x-free-form`:"An X.509 extension's decoded value, on a certificate that may be anybody's: its shape is that extension's ASN.1 module's.",
     `description`:"An X.509 extension's decoded value, on a certificate that may be anybody's: its shape is that extension's ASN.1 module's."
   }) @component model `X` {}
+
+@js(#{`description`:"The RSA keys under saml.xmlSignatureMinRsaBits that were registered in this realm before 1.2.0 and keep verifying XML signatures through 1.2.x (#2404): when they were recorded (empty until the upgrade step ran), whether saml.xmlSignatureRsaHonourGrandfathered is on, and each configured key (an application, a federation relationship or a SAML metadata trust anchor) with the partners that registered it and `exemptValue`, the entry to add to saml.xmlSignatureRsaExemptKeys to keep it after 1.2.x; `people` counts the people whose stored certificates were grandfathered in this cell, who are not named here."}) @hoisted model XmlRsaGrandfathered {
+  `recordedAt`: string;
+  `honoured`: boolean;
+  `keys`: {
+    `thumbprint`: string;
+    `bits`: numeric;
+    `partners`: { `kind`: "application" | "federation" | "anchor" | "person"; `name`: string }[];
+    `exemptValue`: string
+  }[];
+  `people`: numeric
+}
+
+@js(#{`description`:"A keytab the person exported (#59), set when one was: the key version it holds, when it was made, the key version the KDC holds now, and its state — `current`; `will-expire` (the stored keys are below the iteration count a new key gets, so the next sign-in with the password derives them again and the keytab stops working: export a new one afterwards); or `out-of-date` (a newer key version superseded it: export a new one); or `may-expire`, with no `exportedKvno`, for a person who may have exported one before 1.2.0 recorded exports (the audit log no longer reaches back to their key derivation) and whose next sign-in derives the keys again."}) @hoisted model KerberosKeytabExport {
+  `exportedKvno`: NullableNumber;
+  `exportedAt`: string;
+  `currentKvno`: NullableNumber;
+  `status`: "current" | "will-expire" | "out-of-date" | "may-expire"
+}
+

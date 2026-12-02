@@ -6016,6 +6016,10 @@ class AdminApi {
 
           { action: 'set-pseudonyms', operationId: 'setUserPseudonyms' },
 
+          // A language of a name, address, profile or website (#1328).
+          { action: 'set-localized-claims',
+            operationId: 'setUserLocalizedClaims' },
+
           { action: 'set-attribute', operationId: 'setUserAttribute' },
 
           { action: 'add-attribute', operationId: 'addUserAttributeValue' },
@@ -10399,7 +10403,15 @@ class AdminApi {
                          'case-insensitive: a whole address is one client ' +
                          'and `10.0.` every client in that range. A prefix ' +
                          'rather than a substring, so `10.0.0.1` cannot ' +
-                         'match inside `110.0.0.12`.' }
+                         'match inside `110.0.0.12`.' },
+          { name: 'session', in: 'query', required: false,
+            schema: { type: 'string' },
+            description: 'The session\'s stable id, exactly: ' +
+                         '`detail.sessionId` on the row. It is the ' +
+                         'OpenID Connect `sid`, never the cookie ' +
+                         'handle. Empty matches every row. A value ' +
+                         'that names no session matches none, which ' +
+                         'is an empty list rather than an error.' }
         ].concat(this.pagingParameters()),
         handler: function (req, res, next) {
           log.debug("Entering the management API audit endpoint.");

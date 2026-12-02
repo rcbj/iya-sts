@@ -11161,6 +11161,22 @@ personEditor.setDirectory({
   write: writePersonAttribute
 });
 
+// LANGUAGE-TAGGED CLAIMS (#1328). claim_locales.ts is a library built
+// before this module, so the require is a cache hit and registers nothing.
+// Empty, discovery publishes the configured offer and a write is refused.
+const claimLocales = require('../common/claim_locales');
+if (typeof claimLocales.setDirectory === 'function') {
+  claimLocales.setDirectory({
+    read: readLocalizedClaims,
+    write: writeLocalizedClaims,
+    eachRaw: eachLocalizedClaimsRaw
+  });
+} else {
+  log.warn(errorCodes.tag('STS-LDAP-0302') +
+           'ldap: claim_locales offers no setDirectory(), so no claim is ' +
+           'returned in another language.');
+}
+
 // AN AUTHZEN CALLER'S APPLICATION SCOPE (#563), the same shape as the editor
 // above: `authzen/authzen_admin.ts` lists the members of the group granting
 // AUTHZEN_PEPS and replaces a person's `stsAuthzenApplication`. Since
@@ -14804,6 +14820,64 @@ function writeAudSubs(key, values) {
   touchDirectory(stored.dn);
   log.debug('Leaving writeAudSubs().');
   return true;
+}
+
+// A PERSON'S LANGUAGE-TAGGED CLAIMS (#1328). The JSON document is
+// stsLocalizedClaims; claim_locales.ts owns its shape. read returns null
+// when there is no person, '' when the attribute is absent, and the raw
+// string otherwise. write(null) deletes it. The change is noted, so the
+// discovery cache hears it.
+function readLocalizedClaims(key) {
+  log.debug('Entering readLocalizedClaims().');
+  const located = locateEntry(String(key || ''));
+  const stored = located.stored;
+  if (!stored || !isPersonEntry(stored)) {
+    log.debug('Leaving readLocalizedClaims(). Nobody.');
+    return null;
+  }
+  const values = stored.attributes.stslocalizedclaims || [];
+  log.debug('Leaving readLocalizedClaims().');
+  return values.length ? String(values[0]) : '';
+}
+
+function writeLocalizedClaims(key, json) {
+  log.debug('Entering writeLocalizedClaims().');
+  const located = locateEntry(String(key || ''));
+  const stored = located.stored;
+  if (!stored || !isPersonEntry(stored)) {
+    log.warn(errorCodes.tag('STS-LDAP-0301') +
+             'ldap: "' + key + '" has no entry in this realm, so no ' +
+             'localized claims were stored.');
+    log.debug('Leaving writeLocalizedClaims(). Nobody.');
+    return false;
+  }
+  const before = attributeSnapshot(stored);
+  const text = json == null ? '' : String(json);
+  if (!text || text === '{}') {
+    delete stored.attributes.stslocalizedclaims;
+  } else {
+    stored.attributes.stslocalizedclaims = [text];
+  }
+  touchDirectory(stored.dn);
+  noteAccountChange('updated', stored.dn, before,
+                    attributeSnapshot(stored),
+                    { door: 'localized claims' });
+  log.debug('Leaving writeLocalizedClaims().');
+  return true;
+}
+
+function eachLocalizedClaimsRaw(fn) {
+  log.debug('Entering eachLocalizedClaimsRaw().');
+  eachHolderOfAny(['stslocalizedclaims'], function (stored) {
+    if (!stored || !isPersonEntry(stored)) {
+      return;
+    }
+    const values = stored.attributes.stslocalizedclaims || [];
+    if (values.length) {
+      fn(String(values[0]));
+    }
+  });
+  log.debug('Leaving eachLocalizedClaimsRaw().');
 }
 
 // A PERSON'S ENROLLED SELF-ISSUED SUBJECTS (#129): every value, as stored.
@@ -19141,9 +19215,15 @@ OPERATIONS.forEach(function (operation) {
     // unbind has no result to hold. cluster/cluster_barrier.js argues it.
     if (operation !== 'unbind') {
       args[args.length - 1] = clusterBarrier.answerAfterCommit(
-        operation, args[args.length - 1], function (message) {
-          // Logged by the barrier as STS-STORE-0067 before this is sent.
-          return new ldap.UnavailableError(message);
+        operation, args[args.length - 1], function (message, lost) {
+          // Logged by the barrier before this is sent: a commit that
+          // failed is unavailable (52, STS-STORE-0067), which a client
+          // retries; a value the store dropped (#1590's smaller option)
+          // is unwillingToPerform (53, STS-STORE-0183), which it does not.
+          return lost
+            ? coded('STS-STORE-0183',
+                    new ldap.UnwillingToPerformError(message))
+            : coded('STS-STORE-0067', new ldap.UnavailableError(message));
         });
     }
     if (REALMLESS_OPERATIONS.indexOf(operation) < 0) {
@@ -29572,6 +29652,10 @@ function noteAccountChange(kind, dn, before, after, options) {
     log.debug('Leaving noteAccountChange(). Nobody is observing.');
     return;
   }
+  if (options && options.quiet) {
+    log.debug('Leaving noteAccountChange(). An undone create; nobody told.');
+    return;
+  }
   tellAccountObservers({ kind: String(kind), dn: String(dn),
     username: canonicalUsernameOfDn(dn), realm: realmFor(dn).id,
     before: before || {}, after: after || {},
@@ -31297,9 +31381,15 @@ function removePersonEntry(stored, door, options) {
   // AFTER the entry is gone, so a RISC account-purged reports a purge that
   // actually happened; and with the name carried, because
   // canonicalUsernameOfDn() can no longer read an entry that is not there.
+  // AN UNDONE CREATE (#1590's smaller option, `options.undo`) tells nobody
+  // outside: the person never stood, so no RISC account-purged, no outbound
+  // SCIM delete and no account observer, and nothing to end
+  // (`consequences: false`). The entry observer's indexes are still told.
   noteAccountChange('deleted:' + goneName, stored.dn, goneAttributes, {},
                     Object.assign({ door: door }, options && options.actor
-                      ? { actor: String(options.actor) } : {}));
+                      ? { actor: String(options.actor) } : {},
+                    options && options.undo
+                      ? { consequences: false, quiet: true } : {}));
   // AND OUT OF EVERY GROUP AND ROLE THAT NAMED THEM (2026-11-10, #1612):
   // somebody made again under the username would otherwise be in the same
   // groups and hold the same roles (forgetGroupMemberships(),
@@ -31500,7 +31590,8 @@ function deletePerson(dn, options) {
   }
   removePersonEntry(stored,
                     String((options && options.door) || 'a SCIM DELETE'),
-                    { moved: !!(options && options.moved) });
+                    { moved: !!(options && options.moved),
+                      undo: !!(options && options.undo) });
   log.debug('Leaving deletePerson(). ' + entries.size + ' entry/entries left.');
   return { ok: true, dn: stored.dn };
 }

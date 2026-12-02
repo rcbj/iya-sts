@@ -485,6 +485,7 @@ interface OAuth2ServerDeps {
   certificateHeaderFor: typeof helpers.certificateHeaderFor;
   publishedKidFor: typeof helpers.publishedKidFor;
   nameForSubject: typeof helpers.nameForSubject;
+  subjectIsGone: typeof helpers.subjectIsGone;
   hasSubjectResolver: typeof helpers.hasSubjectResolver;
   LEGACY_SUBJECT_PREFIX: typeof helpers.LEGACY_SUBJECT_PREFIX;
   requestObjectKeysFor: typeof helpers.requestObjectKeysFor;
@@ -790,6 +791,11 @@ const redeemedCodesCount = cacheRegistry.register({
   maxEntries: function (): number {
     return Number(config.value('oauth2.redeemedCodeCacheSize'));
   },
+  // A ROW LIVES AT MOST TWICE THE CODE LIFETIME (`forget`, below), so the
+  // bound forgets nothing early while a realm redeems fewer than it in that
+  // window: 10000 is about 83 a second at product's 60-second codes (#2402)
+  // and about 16 at 300. Past it the eviction counter on /admin/caches is
+  // the sign, and the setting's description gives the sum.
   bound: 'Enforced: oauth2.redeemedCodeCacheSize per realm; the oldest ' +
     'redemption is forgotten. The code itself went at redemption, so a ' +
     'repeat of a forgotten one is still refused, as an unknown code.',
@@ -1589,6 +1595,7 @@ class OAuth2Server {
       certificateHeaderFor: helpers.certificateHeaderFor,
       publishedKidFor: helpers.publishedKidFor,
       nameForSubject: helpers.nameForSubject,
+      subjectIsGone: helpers.subjectIsGone,
       hasSubjectResolver: helpers.hasSubjectResolver,
       LEGACY_SUBJECT_PREFIX: helpers.LEGACY_SUBJECT_PREFIX,
       requestObjectKeysFor: helpers.requestObjectKeysFor,
@@ -3237,11 +3244,12 @@ class OAuth2Server {
       // renders at any width, so it is what `page`, `popup` and `touch` all
       // get. `wap` is not claimed.
       display_values_supported: ['page', 'popup', 'touch'],
-      // Section 5.2's `claims_locales` (#118): the directory holds claim
-      // values without a language tag, so every claim is answered in the one
-      // language it has; the parameter is accepted and an unsupported locale
-      // is, as the section says, not an error.
-      claims_locales_supported: ['en-US'],
+      // Section 5.2's claims_locales (#1328). The offer is
+      // oauth2.claimsLocales, then any tag stored on a person. An
+      // unsupported tag is not an error. Required lazily: claim_locales.ts
+      // is built later and takes its directory slot from ldap.
+      claims_locales_supported: require('../common/claim_locales')
+        .supported(),
       claims_parameter_supported: true,
       // OpenID Connect RP-Initiated Logout 1.0 (#124, #115): GET and POST, an
       // id_token_hint verified, the return held to the client's registered
@@ -4373,6 +4381,12 @@ class OAuth2Server {
     // should show what the client asked for rather than what this endpoint
     // kept.
     if (opts.claims) payload.claims = opts.claims;
+    // Core 5.2, on the access token only (#1328). Absent when the request
+    // named no usable tag, so a garbage parameter changes no snapshot.
+    // Not an ID Token claim: the conformance suite rejects one.
+    if (opts.claimsLocales && opts.claimsLocales.length) {
+      payload.claims_locales = opts.claimsLocales;
+    }
     // Whatever the admin console was told to add — see admin_stats.js. The
     // merge is this way round, custom claims UNDER the protocol's own, so that
     // a claim the console somehow accepted which collides with one of these
@@ -4726,6 +4740,10 @@ class OAuth2Server {
       // nothing but renew. A grant does not narrow itself by being renewed any
       // more than it widens itself.
       claims: opts.claims || undefined,
+      // The same preference list, for the same reason (#1328). A refresh
+      // that dropped it would answer UserInfo in the directory default.
+      claims_locales: opts.claimsLocales && opts.claimsLocales.length ?
+        opts.claimsLocales : undefined,
       // THE AUTHENTICATION THIS GRANT DESCENDS FROM (2026-09-12). OpenID
       // Connect Core section 12.2: an ID Token issued in a refresh response
       // keeps the `auth_time` of the ORIGINAL authentication. This token is
@@ -5411,6 +5429,12 @@ class OAuth2Server {
     didClaim.apply(payloadWithCustom, { username: user.username,
                                         clientId: opts.client_id,
                                         scope: opts.scope }, 'ID Token');
+    // Core 5.2 (#1328), after every layer has assembled the claims and
+    // before the signature. Lazy: claim_locales.ts is built later.
+    require('../common/claim_locales').applyTo(payloadWithCustom, {
+      locales: opts.claimsLocales || [],
+      username: user.username
+    });
     // OIDC Core section 3.1.3.7: an ID Token is signed with the algorithm the
     // client REGISTERED as `id_token_signed_response_alg`, and with RS256 when
     // it registered none — which is what every client here does unless it says
@@ -9971,6 +9995,12 @@ class OAuth2Server {
         query.response_mode);
     }
     const claimsRequest = parsedClaims.claims;
+    // Core 5.2 (#1328). An ill-formed tag is skipped. A list that parses
+    // to nothing is the parameter being absent: only a non-empty list is
+    // stored, so a garbage parameter changes no token snapshot.
+    const parsedLocales = i18n.uiLocales(Array.isArray(query.claims_locales) ?
+      query.claims_locales.join(' ') : query.claims_locales);
+    const claimsLocales = parsedLocales.length ? parsedLocales : null;
     if (claimsRequest) {
       logArtifact('claims request', 'as understood (OIDC Core 5.5)',
                   claimsRequest);
@@ -9987,6 +10017,7 @@ class OAuth2Server {
       params: query, clientId: String(query.client_id), sub: user.sub,
       scope: scope, resources: resources,
       authorizationDetails: authorizationDetails, claims: claimsRequest,
+      claimsLocales: claimsLocales,
       stillConsented: function (earlier: string): string {
         log.debug("Entering stillConsented().");
         if (!consentRegister.required()) {
@@ -10233,6 +10264,10 @@ class OAuth2Server {
         // was made and the tokens it is redeemed for. A merged grant's whole
         // request (#142).
         claims: plan ? plan.claims : claimsRequest,
+        // The preference list, beside the claims request (#1328). The
+        // plan's list when grant management decided one, else this
+        // request's. Null when nothing usable was named.
+        claims_locales: plan ? (plan.claimsLocales || null) : claimsLocales,
         // OAUTH 2.1: whether this code was issued without PKCE under section
         // 7.5.1.1's OpenID Connect nonce exemption. The token endpoint then
         // requires the client to authenticate and still requires redirect_uri.
@@ -10295,7 +10330,8 @@ class OAuth2Server {
         // The claims request travels on the token minted HERE too, or a
         // client using the implicit flow would send a section 5.5 request and
         // find the UserInfo endpoint had never heard of it.
-        claims: claimsRequest });
+        claims: claimsRequest,
+        claimsLocales: plan ? (plan.claimsLocales || null) : claimsLocales });
       out.token_type = 'Bearer';
       out.expires_in = self.accessTokenTtl(String(query.client_id || ''));
       // What the ACCESS TOKEN carries, which is RFC 6749 section 5.1's rule
@@ -10320,6 +10356,7 @@ class OAuth2Server {
         // relying party does not know is one it ignores.
         state: query.state,
         claims: claimsRequest,
+        claimsLocales: plan ? (plan.claimsLocales || null) : claimsLocales,
         // OIDC Core section 5.4: the scope-requested claims go in the ID
         // Token only when NO access token is issued — response_type=id_token
         // alone. See idToken().
@@ -12344,8 +12381,11 @@ class OAuth2Server {
       });
   }
 
-  // `{ ok: true, sub, claims }` or `{ ok: false, why }`. Never rejects for a
-  // bad token — only for a failure to ask at all.
+  // `{ ok: true, sub, claims }` or `{ ok: false, reason, why, params }`.
+  // `signatureVerified` is true only once the signature held (#1330), so
+  // the refusal page may quote those claims and must not call them
+  // unverified. Never rejects for a bad token — only for a failure to
+  // ask at all.
   private async verifyIdTokenHint(req: Req, hint: Json,
                                   clientId: Json): Promise<Json> {
     const { log, stsCrypto, allSigningKeysAsync, applications } = this.deps;
@@ -12461,6 +12501,10 @@ class OAuth2Server {
     if (String(claims.iss || '') !== issuer) {
       log.debug("Leaving OAuth2Server.verifyIdTokenHint(). Another issuer.");
       return { ok: false, reason: claims.iss ? 'issuer' : 'noIssuer',
+               // The signature held, so these claims are established. The
+               // refusal page may quote them and must not call them
+               // unverified (#1330).
+               signatureVerified: true,
                params: { iss: String(claims.iss || ''), issuer: issuer },
                why: (claims.iss
         ? 'the id_token_hint was issued by "' + claims.iss + '"'
@@ -12469,7 +12513,7 @@ class OAuth2Server {
     }
     if (audiences.indexOf(String(clientId)) < 0) {
       log.debug("Leaving OAuth2Server.verifyIdTokenHint(). Another client.");
-      return { ok: false, reason: 'audience',
+      return { ok: false, reason: 'audience', signatureVerified: true,
                params: { aud: [].concat(claims.aud || []).join(', '),
                          client: String(clientId || '') },
                why: 'the id_token_hint was issued to ' +
@@ -12481,7 +12525,7 @@ class OAuth2Server {
     if (claims.events !== undefined ||
         /logout\+jwt|at\+jwt/i.test(String(header.typ || ''))) {
       log.debug("Leaving OAuth2Server.verifyIdTokenHint(). Not an ID Token.");
-      return { ok: false, reason: 'signature',
+      return { ok: false, reason: 'signature', signatureVerified: true,
                why: 'the id_token_hint is not an ID Token.' };
     }
     log.debug("Leaving OAuth2Server.verifyIdTokenHint(). Verified.");
@@ -13454,6 +13498,13 @@ class OAuth2Server {
   // `ui_locales`, the client, the person — that nothing was done, the
   // section collapsed, the way back, and the diagnostics. Until then a
   // refusal was English and ended with nowhere to go.
+  //
+  // THE APPLICATION ROW IS A CLIENT THE REQUEST NAMED (#1330). `clientId`
+  // is that `client_id`, and the page's language follows it. A client id
+  // read from a hint whose signature did not verify is
+  // `unverifiedHintClient`, a row of its own. An empty value leaves its
+  // row out. The translator is not given the unverified id: a forged
+  // audience must not select a registered client's language.
   /**
    * Sends a refused sign-out as the shared error page.
    *
@@ -13461,8 +13512,10 @@ class OAuth2Server {
    * @param res - the response
    * @param info - `status`, `title` and `message` (keys under
    *   `oauthPages.logoutRefused.`), `params`, `background` (a key or ''),
-   *   `after` (a key), `clientId`, `q` (the request's parameters, where they
-   *   could be read) and `detail` (the English detail)
+   *   `after` (a key), `clientId` (the request's `client_id`),
+   *   `unverifiedHintClient` (a client id from a hint whose signature did
+   *   not verify), `q` (the request's parameters, where they could be read)
+   *   and `detail` (the English detail)
    */
   private logoutRefusal(req: Req, res: Res, info: Json): void {
     const { log, sessionOf } = this.deps;
@@ -13486,6 +13539,8 @@ class OAuth2Server {
       background: info.background ? t.html(key(info.background)) : '',
       diagnostics: [
         { label: t.text('errorPages.application'), value: info.clientId },
+        { label: t.text('errorPages.unverifiedHintClient'),
+          value: info.unverifiedHintClient },
         { label: t.text('errorPages.postLogoutRedirectUri'),
           value: q.post_logout_redirect_uri },
         { label: t.text('errorPages.state'), value: q.state },
@@ -13534,7 +13589,9 @@ class OAuth2Server {
   // The client an id_token_hint was issued to, read UNVERIFIED and only to
   // choose what it is verified against: `azp` where there is one, else the
   // one audience. `verifyIdTokenHint()` then requires it among the verified
-  // `aud`.
+  // `aud`. It may select a key. It may not be shown as the application
+  // (#1330): the refusal page labels it unverified, or leaves it out when
+  // the request named its own `client_id`.
   private hintClientOf(hint: Json): string {
     const { log } = this.deps;
     log.debug("Entering OAuth2Server.hintClientOf().");
@@ -13638,16 +13695,43 @@ class OAuth2Server {
     let clientId = String(q.client_id || '');
     let hinted: Json = null;
     if (q.id_token_hint) {
-      const hintClient = clientId || self.hintClientOf(q.id_token_hint);
+      // UNVERIFIED, AND ONLY TO SELECT (#1330). The payload's client
+      // chooses which key to try. The Application row is the request's
+      // own `client_id`. When the request named none and the signature
+      // did not verify, that payload value is a separate row that says
+      // it is unverified. A signature that did verify has established
+      // the claims, so the refusal sentence may quote them and they are
+      // not labelled unverified; the hint was still refused, so they are
+      // not the application either.
+      const requestedClient = clientId;
+      const hintNamed = self.hintClientOf(q.id_token_hint);
+      const hintClient = requestedClient || hintNamed;
       const verdict = await self.verifyIdTokenHint(req, q.id_token_hint,
                                                    hintClient);
       if (!verdict.ok) {
         errorCodes.mark(res, 'STS-OAUTH-0602');
         log.debug("Leaving OAuth2Server.logoutRequest(). The hint.");
+        let reason = String(verdict.reason || '');
+        let params = verdict.params;
+        let detail = verdict.why;
+        // `noSecret` calls that client the application. It may, when the
+        // request named it. It may not, when the name was only in the
+        // refused hint: the value then stands on the unverified row.
+        if (reason === 'noSecret' && !requestedClient) {
+          reason = 'noSecretUnverified';
+          const alg = String((verdict.params && verdict.params.alg) || '');
+          params = { alg: alg };
+          detail = 'the id_token_hint is signed with ' + alg +
+            ', and the client_id it names was not verified, so this ' +
+            'service did not treat it as an application.';
+        }
         return self.logoutRefusal(req, res, { status: 400,
-          title: 'refusedTitle', message: 'hint.' + verdict.reason,
-          params: verdict.params, background: 'hintBackground',
-          clientId: hintClient, q: q, detail: verdict.why });
+          title: 'refusedTitle', message: 'hint.' + reason,
+          params: params, background: 'hintBackground',
+          clientId: requestedClient,
+          unverifiedHintClient: (!requestedClient && hintNamed &&
+                                 !verdict.signatureVerified) ? hintNamed : '',
+          q: q, detail: detail });
       }
       hinted = verdict.claims;
       clientId = hintClient;
@@ -14187,6 +14271,13 @@ class OAuth2Server {
       return { request: null, error: askedClaims.detail };
     }
     const q = askedClaims.value;
+    // Core 5.2 (#1328), on every return: a claims_locales with no claims
+    // request is still a preference. null means the parameter was absent
+    // (the token's list stands). An empty parse overrides the token.
+    const rawLocales = q.claims_locales !== undefined ? q.claims_locales :
+      (body.claims_locales !== undefined ? body.claims_locales : null);
+    const locales = rawLocales === null ? null : i18n.uiLocales(
+      Array.isArray(rawLocales) ? rawLocales.join(' ') : rawLocales);
     const raw = q.claims !== undefined ? q.claims : body.claims;
     const shorthand = []
       .concat(q.claim === undefined ? [] : q.claim)
@@ -14195,7 +14286,7 @@ class OAuth2Server {
       log.debug("Leaving OAuth2Server.directClaimsRequest(). Nothing was " +
                 "sent on the " +
                 "request itself.");
-      return { request: null };
+      return { request: null, locales: locales };
     }
     let request = null;
     if (raw !== undefined) {
@@ -14203,7 +14294,7 @@ class OAuth2Server {
       if (parsed.error) {
         log.debug("Leaving OAuth2Server.directClaimsRequest(). " +
                   parsed.error);
-        return { error: parsed.error };
+        return { error: parsed.error, locales: locales };
       }
       request = parsed.claims;
     }
@@ -14219,7 +14310,7 @@ class OAuth2Server {
               self.requestedClaimNames(request, 'userinfo').length +
                                        " name(s) " +
                   "asked for.");
-    return { request: request };
+    return { request: request, locales: locales };
   }
 
   // The token's own claims request and the request's, as one. The token's wins
@@ -14454,6 +14545,15 @@ class OAuth2Server {
     // `username` is on every token about a person and on no
     // client_credentials token; the subject names the person now, as at
     // UserInfo, so a rename since the token was issued is answered for.
+    // A deleted person's token is refused before its username is read, for
+    // UserInfo's reason (#2402): the name may belong to somebody else now.
+    if (claims.username && self.deps.subjectIsGone(claims.sub) &&
+        self.deps.mode.refusesTokenForGoneSubject()) {
+      refuse('STS-OAUTH-1031', 'The person this access token was issued ' +
+             'for no longer exists.');
+      log.debug("Leaving OAuth2Server.groupsResponse(). Subject gone.");
+      return;
+    }
     const username = claims.username
       ? String(nameForSubject(claims.sub) || claims.username) : '';
     if (!username) {
@@ -14661,6 +14761,21 @@ class OAuth2Server {
     // THE SUBJECT NAMES NOW (2026-09-14), so a person renamed since the token
     // was issued is answered with their current entry rather than with the
     // attributes of whoever holds the old name.
+    //
+    // A SUBJECT THAT NAMES NOBODY NOW IS A PERSON WHO WAS DELETED (#2402),
+    // and the username beside it is not a fallback: a new person may have
+    // been given that name since, and the token would then be answered with
+    // somebody else's claims. Asked first, as `/account-api`, `/report-api`
+    // and `/admin-api` ask it (`mode.refusesTokenForGoneSubject()`), and
+    // refused `invalid_token` (RFC 6750 section 3.1): the token stopped being
+    // a credential when its subject went.
+    if (this.deps.subjectIsGone(claims.sub) &&
+        this.deps.mode.refusesTokenForGoneSubject()) {
+      errorCodes.mark(res, 'STS-OAUTH-1030');
+      log.debug("Leaving OAuth2Server.userinfoResponse().");
+      return challenge(401, 'invalid_token',
+        'The person this access token was issued for no longer exists.');
+    }
     const user = self.personFromDirectory(userFor(nameForSubject(claims.sub) ||
                                              claims.username));
     const username = String(user.username || claims.username || '');
@@ -14803,6 +14918,12 @@ class OAuth2Server {
       // or a mark cleared since the token was issued takes it out now.
       didClaim.apply(body, { username: username, clientId: claims.client_id,
                              scope: claims.scope }, 'UserInfo response');
+      // Core 5.2 (#1328). A claims_locales on this request, even one that
+      // parses to nothing, overrides the token's. Absent uses the token's.
+      const locales = direct.locales != null ? direct.locales :
+        (Array.isArray(claims.claims_locales) ? claims.claims_locales : []);
+      require('../common/claim_locales').applyTo(body, {
+        locales: locales, username: username });
       return self.protectUserinfo(body, registered, base, claims);
     });
     protection.then(function (protectedOut) {
@@ -17345,6 +17466,7 @@ class OAuth2Server {
         // endpoint is what the UserInfo endpoint honours, and the access token
         // is the only thing that reaches it.
         claims: record.claims || null,
+        claimsLocales: record.claims_locales || null,
         // The grant these tokens are claimed under (#142).
         grant_id: record.grant_management ? record.grant_management.id
                                           : undefined,
@@ -18008,6 +18130,8 @@ class OAuth2Server {
         // make the UserInfo response change under a client that did nothing but
         // renew.
         claims: claims.claims || null,
+        claimsLocales: claims.claims_locales && claims.claims_locales.length ?
+          claims.claims_locales : null,
         // A refresh keeps whatever binding it had: re-binding to the key that
         // happens to have signed this request would let a stolen bound token be
         // laundered into one bound to the thief's key.
@@ -24241,30 +24365,57 @@ class OAuth2Server {
                self.registrationDelete.bind(self));
 
     // --- the documents the metadata links to --------------------------------
+    // `service_documentation`, `op_policy_uri` and `op_tos_uri` point here.
+    // What each SAYS depends on the realm's mode (#2402): development's
+    // text describes a test double — no credential verified, test data —
+    // which is false of a product deployment, so product says only what is
+    // true of every deployment and names the operator for the rest
+    // (`mode.describesItselfAsTestDouble()`, the question the service
+    // metadata and the console index already ask). The status, the media
+    // type and the addresses are the same in both modes.
     app.get('/docs', function (req, res) {
       log.debug("Entering the service documentation endpoint.");
+      const base = baseUrlOf(req);
       res.type('text/plain').send(
-        'Authorization server (service_documentation).\n\n' +
-        'Every endpoint in ' + baseUrlOf(req) +
-        '/.well-known/oauth-authorization-server ' +
-        'answers.\nTokens are RS256 JWTs signed with the key ' +
-        'at ' + baseUrlOf(req) + '/oauth2/jwks.\nNo ' +
-        'credential is ever verified: this server exists to exercise a ' +
-        'client.\n');
+        self.deps.mode.describesItselfAsTestDouble()
+          ? 'Authorization server (service_documentation).\n\n' +
+            'Every endpoint in ' + base +
+            '/.well-known/oauth-authorization-server ' +
+            'answers.\nTokens are RS256 JWTs signed with the key ' +
+            'at ' + base + '/oauth2/jwks.\nNo ' +
+            'credential is ever verified: this server exists to exercise a ' +
+            'client.\n'
+          : 'Authorization server (service_documentation).\n\n' +
+            'The endpoints and capabilities of this authorization server ' +
+            'are described by its metadata at ' + base +
+            '/.well-known/oauth-authorization-server and ' + base +
+            '/.well-known/openid-configuration.\nThe keys its tokens are ' +
+            'signed with are published at ' + base + '/oauth2/jwks.\n' +
+            'Ask the operator of this deployment for anything else.\n');
       log.debug("Leaving the service documentation endpoint.");
     });
 
     app.get('/policy', function (req, res) {
       log.debug("Entering the policy document endpoint.");
-      res.type('text/plain').send('Authorization server policy ' +
-                                  '(op_policy_uri). Test data only.\n');
+      res.type('text/plain').send(
+        self.deps.mode.describesItselfAsTestDouble()
+          ? 'Authorization server policy (op_policy_uri). Test data only.\n'
+          : 'Authorization server policy (op_policy_uri).\n\nThe ' +
+            'operator of this deployment publishes no policy document ' +
+            'here. Ask the operator how the data you share with it is ' +
+            'used.\n');
       log.debug("Leaving the policy document endpoint.");
     });
 
     app.get('/tos', function (req, res) {
       log.debug("Entering the terms of service endpoint.");
-      res.type('text/plain').send('Authorization server terms of ' +
-                                  'service (op_tos_uri). Test data only.\n');
+      res.type('text/plain').send(
+        self.deps.mode.describesItselfAsTestDouble()
+          ? 'Authorization server terms of service (op_tos_uri). Test ' +
+            'data only.\n'
+          : 'Authorization server terms of service (op_tos_uri).\n\nThe ' +
+            'operator of this deployment publishes no terms of service ' +
+            'here. Ask the operator for them.\n');
       log.debug("Leaving the terms of service endpoint.");
     });
 

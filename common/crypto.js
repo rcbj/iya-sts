@@ -750,9 +750,12 @@ function xmlSignatureKeyTypeUsable(type) {
  * verifies.
  *
  * @param certificate - the certificate
+ * @param options - `{ partner }` for a registration on an existing entry,
+ *   or `{ verifying: true }` for a key held to verify with now (a trust
+ *   anchor), which the grandfather record admits as a signature is
  * @returns the problem, or empty when it can
  */
-function xmlSignatureKeyProblem(certificate) {
+function xmlSignatureKeyProblem(certificate, options) {
   log.debug("Entering xmlSignatureKeyProblem().");
   const found = verificationKeyFrom(certificate, null);
   if (found.problem) {
@@ -764,6 +767,14 @@ function xmlSignatureKeyProblem(certificate) {
   if (weakCurve) {
     log.debug("Leaving xmlSignatureKeyProblem(). " + weakCurve);
     return 'its public key is ' + weakCurve;
+  }
+  // UNDER THE REALM'S RSA FLOOR (ASVS 5.0.0 11.2.3): a certificate every
+  // signature of which would be refused is refused where it is registered.
+  const opts = options || {};
+  if (xmlRsaFloorVerdict(found.key, opts.verifying ? {}
+    : { registration: true, partner: opts.partner || null })) {
+    log.debug("Leaving xmlSignatureKeyProblem(). Under the RSA floor.");
+    return xmlRsaFloorRegistrationProblem(certificate, opts.partner);
   }
   const usable = xmlSignatureKeyTypeUsable(type);
   log.debug("Leaving xmlSignatureKeyProblem(). " + type + " usable=" + usable);
@@ -872,6 +883,327 @@ function xmlEcdsaCurveProblem(key) {
     'than P-256, which verifies no XML signature in product mode';
 }
 
+// ---------------------------------------------------------------------------
+// AN RSA FLOOR FOR THE XML SIGNATURES THIS SERVICE VERIFIES (ASVS 5.0.0
+// 11.2.3, rcbj's decision of 2026-12-01). Until then an XML signature (SAML,
+// WS-Federation, WS-Trust, the Redirect binding) verified with an RSA key of
+// any size, on the argument that XMLDSig names no floor and partners still
+// sign with 1024-bit keys. JOSE, certificates and PKINIT already hold 2048
+// (`rsaKeyProblem()`'s `minimumBits`); XML is held there too now, in
+// product, by `saml.xmlSignatureMinRsaBits` (2048 in product, 0 — no floor —
+// in development, where a partner on any key is exercised, as the curve rule
+// above does), per realm.
+//
+// ONE OLD PARTNER IS LET THROUGH BY ITS KEY, NOT BY LOWERING THE REALM:
+// `saml.xmlSignatureRsaExemptKeys` lists the SHA-256 of a key's
+// SubjectPublicKeyInfo. A key is what every XML path has in hand, whether the
+// partner is an application entry, a federation relationship, a WS-Trust or
+// WS-Federation signer or an RFC 7522 issuer, so one list here covers all of
+// them where an attribute per entry kind would have covered two. The refusal
+// is logged ONCE PER KEY per process (a partner sends many messages) with the
+// certificate's subject and the value to list, so an operator can see who
+// failed and what to paste.
+//
+// Checked where each verifier resolves its key, before any cryptography, so
+// the refusal is its own code (STS-KEYS-0255) and not "the signature does
+// not verify".
+// ---------------------------------------------------------------------------
+// The keys whose refusal was logged, oldest first: a bounded LRU (a Map's
+// insertion order), so a 257th key is logged and the least recently refused
+// one forgotten, rather than every key after the 256th going unsaid. No
+// timer: a key is moved to the end each time it is refused again.
+const xmlRsaFloorLogged = new Map();
+const XML_RSA_FLOOR_LOG_LIMIT = 256;
+
+// An entry of saml.xmlSignatureRsaExemptKeys, as it is compared: lower case,
+// colons removed.
+const XML_RSA_EXEMPT_KEY = /^[0-9a-f]{64}$/;
+
+// A KEY REGISTERED BEFORE THE FLOOR (#2404, rcbj's decision on the review of
+// #2408): `common/xml_rsa_grandfathered.js` records, once per realm, the
+// digests of the RSA keys under 2048 bits that were registered when 1.2.0
+// first ran, and they keep verifying through the 1.2.x line while
+// `saml.xmlSignatureRsaHonourGrandfathered` is on. That record is a
+// per-realm store this LEAF may not require (rule 3r), so the module hands
+// in how a digest is asked: `(thumbprint, partner) => boolean`, in the
+// ambient realm, `partner` naming the one entry a REGISTRATION is for (a
+// key grandfathered for one partner is not thereby registrable on another,
+// the review of #2408's S4). Empty is nobody grandfathered.
+let xmlRsaGrandfathered = null;
+// The keys whose verification under grandfathering was logged, a bounded
+// LRU as the refusal's is: one line per key per process, a state change.
+const xmlRsaGrandfatheredLogged = new Map();
+
+/**
+ * Hands in how a key digest is asked whether it was grandfathered: filled
+ * by `common/xml_rsa_grandfathered.js` when it loads.
+ *
+ * @param fn - `(thumbprint, partner) => boolean`, or null
+ */
+function setXmlRsaGrandfathered(fn) {
+  log.debug("Entering setXmlRsaGrandfathered().");
+  xmlRsaGrandfathered = typeof fn === 'function' ? fn : null;
+  log.debug("Leaving setXmlRsaGrandfathered().");
+}
+
+/**
+ * The lowercase hex SHA-256 of a key's SubjectPublicKeyInfo: the value
+ * `saml.xmlSignatureRsaExemptKeys` holds and the grandfathered record is
+ * keyed by.
+ *
+ * @param key - the public key
+ * @returns the digest
+ */
+function xmlRsaThumbprint(key) {
+  log.debug("Entering xmlRsaThumbprint().");
+  log.debug("Leaving xmlRsaThumbprint().");
+  return nodeCrypto.createHash('sha256')
+    .update(key.export({ type: 'spki', format: 'der' })).digest('hex');
+}
+
+/**
+ * A certificate's RSA key size and digest, for the record of keys
+ * registered under the floor; null for a key that is not RSA or a
+ * certificate that cannot be read.
+ *
+ * @param certificate - the certificate, PEM or base64 DER
+ * @returns `{ bits, thumbprint }`, or null
+ */
+function xmlRsaKeyFacts(certificate) {
+  log.debug("Entering xmlRsaKeyFacts().");
+  const found = verificationKeyFrom(certificate, null);
+  const key = found && found.key;
+  const type = String((key && key.asymmetricKeyType) || '');
+  if (found.problem || (type !== 'rsa' && type !== 'rsa-pss')) {
+    log.debug("Leaving xmlRsaKeyFacts(). Not an RSA key.");
+    return null;
+  }
+  log.debug("Leaving xmlRsaKeyFacts().");
+  return { bits: Number((key.asymmetricKeyDetails || {}).modulusLength || 0),
+           thumbprint: xmlRsaThumbprint(key) };
+}
+
+/**
+ * Says whether a key under the floor was grandfathered in this realm and
+ * the grandfathering is honoured, logging the first such use of each key
+ * in this process (STS-SAML-0122).
+ *
+ * @param thumbprint - the key's digest
+ * @param bits - its size
+ * @param floor - the floor it is under
+ * @param options - `{ partner, quiet }`: the one entry a registration is
+ *   for, and no log line (a registration is not a signature accepted)
+ * @returns true when it may verify
+ */
+function xmlRsaGrandfatheredUse(thumbprint, bits, floor, options) {
+  log.debug("Entering xmlRsaGrandfatheredUse().");
+  const opts = options || {};
+  let held = false;
+  try {
+    held = !!(xmlRsaGrandfathered &&
+              xmlRsaGrandfathered(thumbprint, opts.partner || null));
+  } catch (e) {
+    log.debug("Caught in xmlRsaGrandfatheredUse(): " +
+              ((e && e.message) || e));
+    held = false;
+  }
+  if (!held ||
+      config.value('saml.xmlSignatureRsaHonourGrandfathered') === false) {
+    log.debug("Leaving xmlRsaGrandfatheredUse(). Not honoured.");
+    return false;
+  }
+  if (!opts.quiet && !xmlRsaGrandfatheredLogged.has(thumbprint)) {
+    if (xmlRsaGrandfatheredLogged.size >= XML_RSA_FLOOR_LOG_LIMIT) {
+      xmlRsaGrandfatheredLogged.delete(
+        xmlRsaGrandfatheredLogged.keys().next().value);
+    }
+    xmlRsaGrandfatheredLogged.set(thumbprint, true);
+    log.warn(errorCodes.tag('STS-SAML-0122') + 'an XML signature by a ' +
+             bits + '-bit RSA key, under the ' + floor + ' bits ' +
+             'saml.xmlSignatureMinRsaBits requires, was accepted because the ' +
+             'key was registered before 1.2.0 (grandfathered). This stops ' +
+             'in 1.3.0: add ' + thumbprint + ' to ' +
+             'saml.xmlSignatureRsaExemptKeys to keep it. Logged once per key.');
+  }
+  log.debug("Leaving xmlRsaGrandfatheredUse(). Honoured.");
+  return true;
+}
+
+/**
+ * Answers whether an RSA key is under the realm's XML signature floor and
+ * not exempted by its key digest, with the facts a sentence needs.
+ *
+ * WHAT A REGISTRATION ASKS IS NOT WHAT A VERIFICATION ASKS (the review of
+ * #2408, S4). A signature is accepted by the exempt list or by the
+ * grandfather record. A REGISTRATION (`{ registration: true }`) is accepted
+ * by the exempt list, or by the grandfather record only for the entry the
+ * key was grandfathered on (`partner`): re-registering a partner's own
+ * grandfathered key (its metadata consumed again) keeps working, and the
+ * same digest on a NEW partner is refused. Neither logs STS-SAML-0122.
+ *
+ * @param key - the public key
+ * @param options - `{ registration, partner }`
+ * @returns null when the key may sign, else `{ bits, floor, thumbprint }`
+ */
+function xmlRsaFloorVerdict(key, options) {
+  log.debug("Entering xmlRsaFloorVerdict().");
+  const type = String((key && key.asymmetricKeyType) || '');
+  if (type !== 'rsa' && type !== 'rsa-pss') {
+    log.debug("Leaving xmlRsaFloorVerdict(). Not RSA.");
+    return null;
+  }
+  const floor = Math.floor(Number(config.value('saml.xmlSignatureMinRsaBits')));
+  const bits = Number((key.asymmetricKeyDetails || {}).modulusLength || 0);
+  if (!(floor > 0) || bits >= floor) {
+    log.debug("Leaving xmlRsaFloorVerdict(). " + bits + " bits allowed.");
+    return null;
+  }
+  const thumbprint = xmlRsaThumbprint(key);
+  const exempt = String(config.value('saml.xmlSignatureRsaExemptKeys') || '')
+    .split(',').map(function (one) {
+      return one.trim().toLowerCase().replace(/:/g, '');
+    });
+  if (exempt.indexOf(thumbprint) >= 0) {
+    log.debug("Leaving xmlRsaFloorVerdict(). Exempted by its key.");
+    return null;
+  }
+  const registration = !!(options && options.registration);
+  const asked = registration
+    ? (options.partner ? { partner: options.partner, quiet: true } : null)
+    : {};
+  if (asked && xmlRsaGrandfatheredUse(thumbprint, bits, floor, asked)) {
+    log.debug("Leaving xmlRsaFloorVerdict(). Grandfathered.");
+    return null;
+  }
+  log.debug("Leaving xmlRsaFloorVerdict(). " + bits + " bits refused.");
+  return { bits: bits, floor: floor, thumbprint: thumbprint };
+}
+
+/**
+ * Says whether an RSA key is under the realm's XML signature floor and not
+ * exempted by its key digest, logging a refused key once (a bounded LRU).
+ *
+ * @param found - `verificationKeyFrom()`'s answer
+ * @returns the problem, or empty when the key may verify
+ */
+function xmlRsaFloorProblem(found) {
+  log.debug("Entering xmlRsaFloorProblem().");
+  const verdict = xmlRsaFloorVerdict(found && found.key);
+  if (!verdict) {
+    log.debug("Leaving xmlRsaFloorProblem(). Allowed.");
+    return '';
+  }
+  if (xmlRsaFloorLogged.has(verdict.thumbprint)) {
+    xmlRsaFloorLogged.delete(verdict.thumbprint);
+  } else {
+    if (xmlRsaFloorLogged.size >= XML_RSA_FLOOR_LOG_LIMIT) {
+      xmlRsaFloorLogged.delete(xmlRsaFloorLogged.keys().next().value);
+    }
+    log.warn(errorCodes.tag('STS-KEYS-0255') + 'an XML signature by ' +
+             (found.subject ? '"' + found.subject + '"' : 'a bare key') +
+             ' was refused: its RSA key is ' + verdict.bits + ' bits and ' +
+             'saml.xmlSignatureMinRsaBits is ' + verdict.floor + '. To ' +
+             'accept this one partner, add its key digest ' +
+             verdict.thumbprint + ' to saml.xmlSignatureRsaExemptKeys. ' +
+             'Logged once per key.');
+  }
+  xmlRsaFloorLogged.set(verdict.thumbprint, true);
+  log.debug("Leaving xmlRsaFloorProblem(). " + verdict.bits +
+            " bits refused.");
+  return 'a ' + verdict.bits + '-bit RSA key, under the ' + verdict.floor +
+    ' bits saml.xmlSignatureMinRsaBits requires of an XML signature';
+}
+
+/**
+ * The refusal of a certificate registered to verify XML signatures (a
+ * service provider's or a federation partner's signing certificate, a
+ * person's or an application's stored certificate) whose RSA key is under
+ * the realm's floor and not exempted: the sentence a console and the API
+ * show, naming the two settings, or '' for a certificate it does not refuse.
+ *
+ * @param certificate - the certificate, PEM or base64 DER
+ * @param partner - `{ kind, name }`, the entry it is registered on, or
+ *   nothing for a new one
+ * @returns the sentence, or ''
+ */
+function xmlRsaFloorRegistrationProblem(certificate, partner) {
+  log.debug("Entering xmlRsaFloorRegistrationProblem().");
+  const found = verificationKeyFrom(certificate, null);
+  const verdict = found.problem ? null : xmlRsaFloorVerdict(found.key,
+    { registration: true, partner: partner || null });
+  if (!verdict) {
+    log.debug("Leaving xmlRsaFloorRegistrationProblem(). Not refused.");
+    return '';
+  }
+  log.debug("Leaving xmlRsaFloorRegistrationProblem(). " + verdict.bits);
+  return 'its RSA key is ' + verdict.bits + ' bits, under the ' +
+    verdict.floor + ' bits saml.xmlSignatureMinRsaBits requires of a key ' +
+    'that signs XML, so every signature it made would be refused. Lower ' +
+    'saml.xmlSignatureMinRsaBits, or list this key\'s SHA-256 ' +
+    verdict.thumbprint + ' in saml.xmlSignatureRsaExemptKeys, to register ' +
+    'it';
+}
+
+/**
+ * The write rule for `saml.xmlSignatureRsaExemptKeys`: every entry is the
+ * hex SHA-256 of a SubjectPublicKeyInfo, 64 characters once colons are
+ * removed.
+ *
+ * @param key - the setting written
+ * @param value - its parsed value
+ * @returns `{ code, problem }` for a refused entry, else null
+ */
+function xmlRsaExemptKeysWriteRule(key, value) {
+  log.debug("Entering xmlRsaExemptKeysWriteRule(). " + key);
+  if (key !== 'saml.xmlSignatureRsaExemptKeys') {
+    log.debug("Leaving xmlRsaExemptKeysWriteRule(). Another setting.");
+    return null;
+  }
+  const entries = (Array.isArray(value) ? value : String(value || '')
+    .split(',')).map(function (one) {
+    return String(one).trim();
+  }).filter(function (one) {
+    return one !== '';
+  });
+  const bad = entries.filter(function (one) {
+    return !XML_RSA_EXEMPT_KEY.test(one.toLowerCase().replace(/:/g, ''));
+  });
+  if (bad.length) {
+    log.debug("Leaving xmlRsaExemptKeysWriteRule(). " + bad.length +
+              " refused.");
+    return { code: 'STS-KEYS-0257', problem: 'saml.xmlSignatureRsaExemptKeys' +
+      ' holds the SHA-256 of each exempted key\'s SubjectPublicKeyInfo, 64 ' +
+      'hexadecimal characters (colons are ignored); ' + bad.length +
+      ' entr' + (bad.length === 1 ? 'y is' : 'ies are') + ' not one.' };
+  }
+  log.debug("Leaving xmlRsaExemptKeysWriteRule().");
+  return null;
+}
+config.addWriteRule(xmlRsaExemptKeysWriteRule);
+
+/**
+ * The entries of `saml.xmlSignatureRsaExemptKeys` as it stands that are not
+ * a key digest. The write rule refuses one written through a door; a value
+ * from the appconfig file or the environment reaches no door, so a start
+ * asks this and says so (STS-KEYS-0257, the review of #2408's N4): such an
+ * entry exempts nothing, and the operator meant it to.
+ *
+ * @returns the malformed entries, as written
+ */
+function xmlRsaExemptKeysMalformed() {
+  log.debug("Entering xmlRsaExemptKeysMalformed().");
+  const raw = config.value('saml.xmlSignatureRsaExemptKeys');
+  const bad = (Array.isArray(raw) ? raw : String(raw || '').split(','))
+    .map(function (one) {
+      return String(one).trim();
+    }).filter(function (one) {
+      return one !== '' &&
+        !XML_RSA_EXEMPT_KEY.test(one.toLowerCase().replace(/:/g, ''));
+    });
+  log.debug("Leaving xmlRsaExemptKeysMalformed(). " + bad.length);
+  return bad;
+}
+
 // THE ONE PRIMITIVE: does `signature` verify over `octets` under
 // `signatureMethod` with `key`? A key of the wrong type for the method is
 // `false` — another registered certificate may be the right one — and never a
@@ -901,9 +1233,10 @@ function verifyXmlSignatureValue(signatureMethod, key, octets, signature, pss) {
   }
   if ((row.family === 'rsa' || row.family === 'rsa-pss') &&
       rsaKeyProblem(key, 0)) {
-    // An exponent or a modulus that makes a forgery (#202, rsaKeyProblem());
-    // no size floor, XMLDSig has none and SAML partners still sign with
-    // 1024-bit keys.
+    // An exponent or a modulus that makes a forgery (#202, rsaKeyProblem()).
+    // The SIZE floor is not here: each verifier asks xmlRsaFloorProblem()
+    // where it resolves the key (ASVS 5.0.0 11.2.3), so the refusal carries
+    // its own code rather than reading as a signature that does not verify.
     log.debug("Leaving verifyXmlSignatureValue(). A forgeable RSA key.");
     return false;
   }
@@ -1217,6 +1550,15 @@ function verifyXmlSignature(xml, opts) {
              signatureMethod: signatureMethod, digestMethods: digestMethods,
              weak: algorithms.weak, sha1: algorithms.sha1,
              signerCertB64: keyInfoCert }, 'STS-KEYS-0014');
+  }
+  const floorProblem = found ? xmlRsaFloorProblem(found) : '';
+  if (floorProblem) {
+    log.debug('Leaving verifyXmlSignature(). Under the RSA floor.');
+    return errorCodes.mark({ ok: false, present: true,
+             why: 'the signature cannot be accepted: ' + floorProblem,
+             signatureMethod: signatureMethod, digestMethods: digestMethods,
+             weak: algorithms.weak, sha1: algorithms.sha1,
+             signerCertB64: keyInfoCert }, 'STS-KEYS-0255');
   }
 
   // THE NAMESPACES IN SCOPE, COPIED ONTO THE SIGNATURE (#37 follow-up;
@@ -1822,6 +2164,13 @@ function verifyWsSecuritySignature(xml, opts) {
              why: 'the signature cannot be checked: ' + found.problem }),
                            'STS-KEYS-0014');
   }
+  const floorProblem = xmlRsaFloorProblem(found);
+  if (floorProblem) {
+    log.debug("Leaving verifyWsSecuritySignature(). Under the RSA floor.");
+    return errorCodes.mark(Object.assign({}, reading, { ok: false,
+             why: 'the signature cannot be accepted: ' + floorProblem }),
+                           'STS-KEYS-0255');
+  }
   const doc = new xmldom.DOMParser().parseFromString(String(xml), 'text/xml');
   const header = directChildByLocal(doc.documentElement, 'Header');
   const security = directChildByLocal(header, 'Security');
@@ -2359,6 +2708,14 @@ function verifyQueryString(queryString, opts) {
     return errorCodes.mark({ ok: false, usable: false,
                              signatureMethod: sigAlg,
                              why: found.problem }, 'STS-KEYS-0060');
+  }
+  const floorProblem = xmlRsaFloorProblem(found);
+  if (floorProblem) {
+    log.debug('Leaving verifyQueryString(). Under the RSA floor.');
+    return errorCodes.mark({ ok: false, usable: false,
+                             signatureMethod: sigAlg,
+                             why: 'the signature cannot be accepted: ' +
+                                  floorProblem }, 'STS-KEYS-0255');
   }
   const signature = String(options.signature).replace(/\s+/g, '');
   if (!/^[A-Za-z0-9+/]*={0,2}$/.test(signature)) {
@@ -4909,20 +5266,109 @@ function checkJwtClaims(claims, options) {
 }
 
 /**
+ * Says what is wrong with a caller's list of acceptable JWS algorithms, or
+ * nothing when it is a non-empty array of names.
+ *
+ * @param algorithms - the caller's `algorithms` option
+ * @returns a sentence, or '' when the list is usable
+ */
+function algorithmListProblem(algorithms) {
+  log.debug('Entering algorithmListProblem().');
+  if (!Array.isArray(algorithms) || !algorithms.length ||
+      algorithms.some(function (one) {
+        return typeof one !== 'string' || !one;
+      })) {
+    log.debug('Leaving algorithmListProblem(). Not a list.');
+    return 'verifyJws: the caller must name the acceptable algorithms. A ' +
+      'verifier that takes them from the token is the algorithm-confusion ' +
+      'defect (RFC 8725 section 3.1).';
+  }
+  log.debug('Leaving algorithmListProblem().');
+  return '';
+}
+
+// THE ALGORITHMS A KEY CAN VERIFY, READ OFF THE KEY (#2402's follow-up).
+// `verifyJws()` refuses to take the list from the token (STS-KEYS-0258); a
+// caller holding one key and no list of its own asks this instead, so the
+// KEY decides the family and the token's `alg` only picks within it. An EC
+// key answers its curve's one algorithm, RSA the six PKCS#1 v1.5 and PSS
+// ones (an RSA-PSS key the three PSS ones), an Ed25519 or Ed448 key EdDSA
+// and its fully specified name, an ML-DSA key its one parameter set, and an
+// AKP JWK the `alg` it names (draft-ietf-cose-dilithium: one key, one alg).
+// Anything else answers [], which `verifyJws()` refuses.
+const EC_CURVE_ALG = { 'prime256v1': 'ES256', 'P-256': 'ES256',
+  'secp384r1': 'ES384', 'P-384': 'ES384', 'secp521r1': 'ES512',
+  'P-521': 'ES512', 'secp256k1': 'ES256K' };
+
+/**
+ * The JWS algorithms a public key can verify, from the key alone.
+ *
+ * @param key - a node KeyObject, or a public JWK
+ * @returns the algorithm names, or [] for a key nothing here verifies with
+ */
+function jwsAlgorithmsForKey(key) {
+  log.debug('Entering jwsAlgorithmsForKey().');
+  let out = [];
+  if (key && typeof key === 'object' && typeof key.kty === 'string') {
+    if (key.kty === 'EC') {
+      out = EC_CURVE_ALG[key.crv] ? [EC_CURVE_ALG[key.crv]] : [];
+    } else if (key.kty === 'RSA') {
+      out = ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512'];
+    } else if (key.kty === 'OKP') {
+      out = key.crv === 'Ed25519' ? ['EdDSA', 'Ed25519'] :
+            key.crv === 'Ed448' ? ['EdDSA', 'Ed448'] : [];
+    } else if (key.kty === 'AKP') {
+      out = typeof key.alg === 'string' && key.alg ? [key.alg] : [];
+    }
+    log.debug('Leaving jwsAlgorithmsForKey(). A JWK.');
+    return out;
+  }
+  const type = key && typeof key === 'object'
+    ? String(key.asymmetricKeyType || '') : '';
+  if (type === 'ec') {
+    const curve = String((key.asymmetricKeyDetails || {}).namedCurve || '');
+    out = EC_CURVE_ALG[curve] ? [EC_CURVE_ALG[curve]] : [];
+  } else if (type === 'rsa') {
+    out = ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512'];
+  } else if (type === 'rsa-pss') {
+    out = ['PS256', 'PS384', 'PS512'];
+  } else if (type === 'ed25519') {
+    out = ['EdDSA', 'Ed25519'];
+  } else if (type === 'ed448') {
+    out = ['EdDSA', 'Ed448'];
+  } else if (/^ml-dsa-(44|65|87)$/.test(type)) {
+    out = [type.toUpperCase()];
+  }
+  log.debug('Leaving jwsAlgorithmsForKey(). ' + out.join(','));
+  return out;
+}
+
+/**
  * Verifies a compact JWS and checks its claims: the one entry point for
  * "verify a JWT", for every algorithm this service speaks.
  *
  * @param token - the compact JWS
  * @param key - the verification key
- * @param opts - `algorithms` (the token's own when omitted), and
- *   `issuer`, `audience` and the clock checks
+ * @param opts - `algorithms` (REQUIRED: a non-empty list the caller
+ *   accepts), and `issuer`, `audience` and the clock checks
  * @returns the claims
- * @throws Error when the signature or a claim check fails
+ * @throws Error when no algorithm list is given, or when the signature or a
+ *   claim check fails
  */
 function verifyJws(token, key, opts) {
   log.debug("Entering verifyJws().");
   const options = opts || {};
-  log.debug('Entering verifyJws().');
+  // THE CALLER NAMES THE ALGORITHMS, ON EVERY PATH (RFC 8725 section 3.1).
+  // Until 2026-12-01 the shared-verifier branch below fell back to the
+  // token's own `alg` and the library branch to RS256, so the rule the
+  // shared verifier states (`prepareVerification()`) held on one path in
+  // three. Refused here, before the header is read, with the shared
+  // verifier's own sentence.
+  const listProblem = algorithmListProblem(options.algorithms);
+  if (listProblem) {
+    log.debug('Leaving verifyJws(). ' + listProblem);
+    throw errorCodes.mark(new Error(listProblem), 'STS-KEYS-0258');
+  }
   // THE TWO ALGORITHMS `jsonwebtoken` CANNOT VERIFY GO THE OTHER WAY, and they
   // are held to the same claim rules — see checkJwtClaims(). This keeps ONE
   // entry point for "verify a JWS and check its claims": every caller in this
@@ -4937,8 +5383,8 @@ function verifyJws(token, key, opts) {
     peeked = null;
   }
   if (peeked && JWS_ALGS[peeked.alg] && JWS_ALGS[peeked.alg].ownSigner) {
-    const allowed = options.algorithms || [peeked.alg];
-    const verified = verifyCompactJws(token, key, { algorithms: allowed });
+    const verified = verifyCompactJws(token, key,
+                                      { algorithms: options.algorithms });
     log.debug('Leaving verifyJws(). ' + peeked.alg + ' via the shared ' +
               'verifier.');
     return checkJwtClaims(verified.claims, options);
@@ -4970,18 +5416,15 @@ function verifyJws(token, key, opts) {
   // caller's own list (jsonwebtoken checks that below), before the
   // signature, as there.
   if (peeked && typeof peeked.alg === 'string' &&
-      (!Array.isArray(options.algorithms) ||
-       options.algorithms.indexOf(peeked.alg) >= 0)) {
+      options.algorithms.indexOf(peeked.alg) >= 0) {
     refuseUnacceptableJws(peeked.alg);
   }
+  // Naming the algorithms is not decoration: jsonwebtoken would otherwise
+  // accept whatever the token's own header asks for, which is how `alg: none`
+  // and an HS256 token verified against an RSA PUBLIC key — a value the
+  // attacker also has — became the two best-known JWT vulnerabilities. The
+  // list is the caller's, checked above; there is no default.
   const verifyOptions = Object.assign({}, options);
-  if (verifyOptions.algorithms === undefined) {
-    // Naming the algorithms is not decoration: jsonwebtoken will otherwise
-    // accept whatever the token's own header asks for, which is how `alg: none`
-    // and an HS256 token verified against an RSA PUBLIC key — a value the
-    // attacker also has — became the two best-known JWT vulnerabilities.
-    verifyOptions.algorithms = ['RS256'];
-  }
   if (verifyOptions.clockTolerance === undefined) {
     verifyOptions.clockTolerance = tokenClockSkew();
   }
@@ -5016,7 +5459,12 @@ function verifyJws(token, key, opts) {
 function verifyJwsAsync(token, key, opts) {
   log.debug("Entering verifyJwsAsync().");
   const options = opts || {};
-  log.debug('Entering verifyJwsAsync().');
+  const listProblem = algorithmListProblem(options.algorithms);
+  if (listProblem) {
+    log.debug('Leaving verifyJwsAsync(). ' + listProblem);
+    return Promise.reject(errorCodes.mark(new Error(listProblem),
+                                          'STS-KEYS-0258'));
+  }
   let peeked = null;
   try {
     peeked = JSON.parse(Buffer.from(String(token || '').split('.')[0],
@@ -5026,9 +5474,9 @@ function verifyJwsAsync(token, key, opts) {
     peeked = null;
   }
   if (peeked && JWS_ALGS[peeked.alg] && JWS_ALGS[peeked.alg].family === 'pq') {
-    const allowed = options.algorithms || [peeked.alg];
     log.debug('Leaving verifyJwsAsync(). On libuv.');
-    return verifyCompactJwsAsync(token, key, { algorithms: allowed })
+    return verifyCompactJwsAsync(token, key,
+                                 { algorithms: options.algorithms })
       .then(function (verified) {
         return checkJwtClaims(verified.claims, options);
       });
@@ -10445,8 +10893,12 @@ function sealInMemory(key, plain, aad) {
  */
 function openFromMemory(key, sealed, aad) {
   log.debug('Entering openFromMemory().');
-  const decipher = nodeCrypto.createDecipheriv('aes-256-gcm', key,
-    sealed.subarray(0, KEK_IV_BYTES));
+  // The tag length is pinned (ASVS 5.0.0 11.3.3), so a sealed value too
+  // short to hold a whole tag throws at setAuthTag() rather than being
+  // checked against fewer bits.
+  const decipher = /** @type {import('crypto').DecipherGCM} */ (
+    nodeCrypto.createDecipheriv('aes-256-gcm', key,
+      sealed.subarray(0, KEK_IV_BYTES), { authTagLength: BLOCK }));
   decipher.setAAD(aad);
   decipher.setAuthTag(sealed.subarray(KEK_IV_BYTES, KEK_IV_BYTES + BLOCK));
   const parts = [decipher.update(sealed.subarray(KEK_IV_BYTES + BLOCK)),
@@ -10922,6 +11374,24 @@ function encryptWithDek(dekId, key, plaintext, label) {
 }
 
 /**
+ * The refusal of a stored AES-GCM value or wrapped key whose tag is not
+ * GCM's full 128 bits, marked with its code (recorded, never sent).
+ *
+ * @param length - the tag's length in octets
+ * @returns the Error to throw
+ */
+function storedTagRefusal(length) {
+  log.debug('Entering storedTagRefusal(). ' + length);
+  log.warn(errorCodes.tag('STS-KEYS-0254') + 'a stored AES-GCM value ' +
+           'carries a ' + length + '-octet authentication tag and was ' +
+           'refused; this service writes 16.');
+  log.debug('Leaving storedTagRefusal().');
+  return errorCodes.mark(new Error('a stored AES-GCM value carries a ' +
+    '128-bit authentication tag; this one has ' + (length * 8) + ' bits'),
+  'STS-KEYS-0254');
+}
+
+/**
  * Decrypts a value `encryptWithDek()` wrote, and counts it.
  *
  * @param key - the DEK the value names (the caller looked it up by
@@ -10976,9 +11446,20 @@ function decryptWithDek(key, stored, label) {
     countKek(label, 'failures', 0, 0);
     throw new Error('an AES-256-GCM value needs a 32-byte key');
   }
+  if (tag.length !== BLOCK) {
+    // A SHORT TAG IS REFUSED, NOT CHECKED (ASVS 5.0.0 11.3.3). Node's GCM
+    // takes any tag from 4 octets up unless `authTagLength` pins it, so a
+    // stored value whose tag had been cut would be held to fewer bits.
+    // `encryptWithDek()` has only ever written GCM's full 16-octet tag.
+    countKek(label, 'failures', 0, 0);
+    log.debug('Leaving decryptWithDek(). A ' + tag.length + '-octet tag.');
+    throw storedTagRefusal(tag.length);
+  }
   let out = null;
   try {
-    const decipher = nodeCrypto.createDecipheriv('aes-256-gcm', key, iv);
+    const decipher = /** @type {import('crypto').DecipherGCM} */ (
+      nodeCrypto.createDecipheriv('aes-256-gcm', key, iv,
+                                  { authTagLength: BLOCK }));
     decipher.setAAD(envelopeAad(parts[3]));
     decipher.setAuthTag(tag);
     // THROWS ON A BAD TAG, and that is the whole point of GCM here: the
@@ -11101,12 +11582,22 @@ function unwrapDek(kek, wrapped, aad) {
     throw new Error('this is not a data encryption key wrapped by this ' +
                     'service');
   }
+  const tag = Buffer.from(parts[4], 'base64');
+  if (tag.length !== BLOCK) {
+    // decryptWithDek()'s rule: `wrapDek()` writes GCM's 16-octet tag, and a
+    // shorter one is refused before the cipher (ASVS 5.0.0 11.3.3).
+    countKek('data-keys', 'failures', 0, 0);
+    log.debug('Leaving unwrapDek(). A ' + tag.length + '-octet tag.');
+    throw storedTagRefusal(tag.length);
+  }
   let out = null;
   try {
-    const decipher = nodeCrypto.createDecipheriv(
-      'aes-256-gcm', dekWrappingKey(kek), Buffer.from(parts[3], 'base64'));
+    const decipher = /** @type {import('crypto').DecipherGCM} */ (
+      nodeCrypto.createDecipheriv(
+        'aes-256-gcm', dekWrappingKey(kek), Buffer.from(parts[3], 'base64'),
+        { authTagLength: BLOCK }));
     decipher.setAAD(Buffer.from(String(aad), 'utf8'));
-    decipher.setAuthTag(Buffer.from(parts[4], 'base64'));
+    decipher.setAuthTag(tag);
     // The two pieces are zeroed once joined (ASVS 11.7.2): the joined
     // copy is the one the caller makes a KeyObject of and zeroes.
     const part = decipher.update(Buffer.from(parts[5], 'base64'));
@@ -17523,26 +18014,29 @@ const TLS_NO_RENEGOTIATION = nodeCrypto.constants.SSL_OP_NO_RENEGOTIATION;
 // GNAP'S THREE TOKEN LIBRARIES, HELD HERE AND NOWHERE ELSE (#453, rcbj's
 // decision of 2026-10-05).
 //
-// The `macaroon`, `biscuit` and `zcap` GNAP token formats each sit on a
-// library that does its format's cryptography: `macaroon` (the HMAC-SHA256
-// caveat chain), `@biscuit-auth/biscuit-wasm` (Ed25519 block signatures,
-// inside WebAssembly) and `jsonld-signatures` with the Digital Bazaar ZCAP
-// and Ed25519 packages. Until #453 `gnap/token_*.ts` required them directly.
-// Now THIS FILE is the only module that requires any of them, and what
-// `gnap/` keeps is the format's grammar — the caveat grammar and the access
-// model of a macaroon, the Datalog of a biscuit, the capability document of
-// a zcap — handed in here as data or as a callback that builds data.
+// The `biscuit` and `zcap` GNAP token formats each sit on an engine that
+// does its format's cryptography: this service's own Biscuit engine in C
+// since #2413 (`common/crypto_impl/biscuit/`, its Ed25519 and P-256
+// signatures on OpenSSL; `@biscuit-auth/biscuit-wasm`, which signed inside
+// WebAssembly, until then) and `jsonld-signatures` with the Digital Bazaar
+// ZCAP and Ed25519 packages. The `macaroon` format sat on the npm `macaroon`
+// package until ASVS 5.0.0 11.2.1 (2026-12-01), and its HMAC-SHA256 chain is
+// now computed in this file on node's OpenSSL (the MACAROONS section below);
+// the package is a test-only oracle, as the wasm package is for biscuits.
+// Until #453 `gnap/token_*.ts` required the libraries directly. Now THIS
+// FILE is the only module that requires any of them, and what `gnap/` keeps
+// is the format's grammar — the caveat grammar and the access model of a
+// macaroon, the Datalog of a biscuit, the capability document of a zcap —
+// handed in here as data or as a callback that builds data.
 //
-// **WHAT WRAPPING DOES NOT CHANGE: the macaroon and biscuit computations are
-// still the libraries' own.** The macaroon library has no hook for supplying
-// the HMAC, and the biscuit engine none for an external Ed25519 signer, so
-// both still compute inside the library. What moved is where KEYS are
-// handled (a root key is checked and a KeyObject turned into the library's
-// key object here, so `gnap/` never holds the library's key types), where
-// the algorithms and key sizes are decided (`MACAROON_MIN_ROOT_KEY_BYTES`,
-// Ed25519 for a biscuit), and who may call the library at all. Reimplementing
-// a format's cryptography here stays a later option (most worth it for the
-// macaroon's small HMAC chain).
+// **BOTH REIMPLEMENTATIONS WERE MADE (ASVS 5.0.0 11.2.1, 2026-12-01).** The
+// biscuit engine had no hook for an external Ed25519 signer, so #2413
+// replaced it with this service's own C, every signature in it OpenSSL's
+// (BISCUITS below); the macaroon chain is this file's (#2414). What stays a
+// library is the zcap stack. What moved with #453 is where KEYS are handled
+// (a KeyObject is taken apart for the engine here, so `gnap/` never holds an
+// engine's key types), where the algorithms and key sizes are decided
+// (Ed25519 for a biscuit), and who may call an engine at all.
 //
 // **THE ZCAP COMPATIBILITY SUITE IS THE EXCEPTION, AND THE SIGNATURE IS
 // MADE HERE.** `Ed25519Signature2020` takes a `signer` (`sign({ data })`)
@@ -17576,24 +18070,77 @@ const TLS_NO_RENEGOTIATION = nodeCrypto.constants.SSL_OP_NO_RENEGOTIATION;
 // ===========================================================================
 
 // ---------------------------------------------------------------------------
-// MACAROONS (`macaroon` 3, libmacaroons v2).
+// MACAROONS (libmacaroons V2), ON NODE'S OPENSSL (ASVS 5.0.0 11.2.1, rcbj's
+// decision of 2026-12-01).
+//
+// Until that day the chain was computed by the npm `macaroon` package, which
+// does its HMAC-SHA256 in sjcl (JavaScript arithmetic on the root key) and
+// its third-party caveats in tweetnacl's XSalsa20-Poly1305. 11.2.1 asks for
+// an industry-validated implementation, so the chain is computed HERE, with
+// `hmac()` (node's OpenSSL), and the package is a test-only oracle
+// (`tests/macaroon_openssl.js` holds both directions; `tests/package.json`).
+//
+// THE ALGORITHM IS libmacaroons' AND pymacaroons', UNCHANGED, which is what
+// keeps every macaroon minted before the change verifying after it and the
+// other way round:
+//
+//   key  = HMAC-SHA256(key "macaroons-key-generator", data rootKey)
+//   sig  = HMAC-SHA256(key, identifier)
+//   sig  = HMAC-SHA256(sig, caveatId)      for each first-party caveat
+//
+// The derivation's key is the constant and its data the root key — the
+// package's `makeKey()` is `keyedHash(keyGeneratorBits, rootKey)`, and
+// libmacaroons' `macaroon_secret_key()` the same. Swapping the two gives a
+// chain that agrees with itself and with nobody else, which the test's
+// mutant shows.
+//
+// NO THIRD-PARTY CAVEATS, SO NO DISCHARGE BINDING. A third-party caveat
+// (a `vid` field) needs a discharge macaroon this format carries none of,
+// XSalsa20-Poly1305 to seal its key, and libmacaroons' binding of each
+// discharge to the primary's signature (HMAC of the two signatures' own
+// HMACs). None of it is implemented: `macaroonVerify()` answers false for a
+// macaroon carrying one, and `gnap/token_macaroon.ts` refuses it at import
+// with its own code (STS-GNAP-0313) before the chain is walked.
+//
+// THE V2 BINARY LAYOUT IS READ HERE AND WRITTEN IN `gnap/token_macaroon.ts`.
+// The writer stayed where it was (`encodeBinaryV2()`, written because the
+// package's own exporter is broken for V2). The reader is here because
+// `macaroonImport()`, `macaroonVerify()` and `macaroonAttenuate()` take the
+// serialised bytes and this file may not require `gnap/` (a leaf). It reads
+// what the package's importer read, with its refusals: a version byte of 2,
+// an optional location, the identifier, EOS, each caveat (optional
+// location, identifier, optional vid, EOS), EOS, the signature, nothing
+// after. Locations must be UTF-8, as the package required. One place is
+// STRICTER on purpose: a length varint of more than five bytes, or above
+// 2^32 - 1, is refused, where the package's arithmetic wrapped it to
+// another number. No macaroon this service or any libmacaroons writer made
+// has one.
+//
+// VERIFICATION COMPARES IN CONSTANT TIME (`bytesEqualConstantTime()`, the
+// padded compare, so a truncated signature costs what a full one does) and
+// requires every first-party caveat to be UTF-8, as the package did when it
+// handed each to its checker; what a caveat MEANS is the caller's grammar,
+// read once the chain is known to be good.
 // ---------------------------------------------------------------------------
 
 /** The shortest macaroon root key accepted, in bytes. */
 const MACAROON_MIN_ROOT_KEY_BYTES = 32;
 
-/** @type {any} */
-let macaroonLibrary = null;
+// libmacaroons' key-derivation constant: the HMAC KEY that turns a root key
+// of any length into the chain's first key.
+const MACAROON_KEY_GENERATOR = Buffer.from('macaroons-key-generator', 'utf8');
 
-// The npm `macaroon` package, required at the first use.
-function macaroonLib() {
-  log.debug("Entering macaroonLib().");
-  if (!macaroonLibrary) {
-    macaroonLibrary = require('macaroon');
-  }
-  log.debug("Leaving macaroonLib().");
-  return macaroonLibrary;
-}
+// The V2 binary field types (libmacaroons' `macaroons.h`).
+const MACAROON_FIELD_EOS = 0;
+const MACAROON_FIELD_LOCATION = 1;
+const MACAROON_FIELD_IDENTIFIER = 2;
+const MACAROON_FIELD_VID = 4;
+const MACAROON_FIELD_SIGNATURE = 6;
+
+// The largest length a V2 field may declare, and the bytes its varint may
+// take (the package's `maxInt` and `maxVarintLen32`).
+const MACAROON_MAX_FIELD = 0xffffffff;
+const MACAROON_MAX_VARINT_BYTES = 5;
 
 /**
  * Answers whether a value is a usable macaroon root key: bytes, at least
@@ -17610,18 +18157,242 @@ function macaroonRootKeyUsable(rootKey) {
   return ok;
 }
 
-// A library macaroon as plain data — what the v2 serialiser in
-// `gnap/token_macaroon.ts` reads — so the library's object never leaves
-// this file. The getters already copy, so nothing here aliases its state.
-function macaroonView(mac) {
-  log.debug("Entering macaroonView().");
+// Bytes from a string (UTF-8) or a Uint8Array (copied), as the package's
+// `requireBytes()` took them; anything else is a programming error.
+function macaroonBytes(value, label) {
+  log.debug("Entering macaroonBytes().");
+  if (typeof value === 'string') {
+    log.debug("Leaving macaroonBytes(). From text.");
+    return Buffer.from(value, 'utf8');
+  }
+  if (value instanceof Uint8Array) {
+    log.debug("Leaving macaroonBytes(). From bytes.");
+    return Buffer.from(value);
+  }
+  log.debug("Leaving macaroonBytes(). Wrong type.");
+  // error-code: none — a programming error; every caller hands text or bytes
+  throw new TypeError(label + ' has the wrong type; want string or ' +
+                      'Uint8Array, got ' + typeof value + '.');
+}
+
+// Strict UTF-8, or a throw naming what was not (the package decoded with a
+// fatal TextDecoder too).
+function macaroonUtf8(bytes, label) {
+  log.debug("Entering macaroonUtf8().");
+  let text;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch (e) {
+    log.debug("Caught in macaroonUtf8(): " + ((e && e.message) || e));
+    log.debug("Leaving macaroonUtf8(). Not UTF-8.");
+    // error-code: none — the callers turn a throw into their own refusal
+    throw new Error(label + ' is not well-formed UTF-8');
+  }
+  log.debug("Leaving macaroonUtf8().");
+  return text;
+}
+
+// The chain's first signature: the derived key over the identifier.
+function macaroonChainStart(rootKey, identifier) {
+  log.debug("Entering macaroonChainStart().");
+  const key = hmac('sha256', MACAROON_KEY_GENERATOR, rootKey);
+  const sig = hmac('sha256', key, identifier);
+  key.fill(0);
+  log.debug("Leaving macaroonChainStart().");
+  return sig;
+}
+
+// One link: the caveat keyed by the signature before it.
+function macaroonChainStep(signature, caveatId) {
+  log.debug("Entering macaroonChainStep().");
+  const sig = hmac('sha256', signature, caveatId);
+  log.debug("Leaving macaroonChainStep().");
+  return sig;
+}
+
+/**
+ * The libmacaroons chain alone: the signature a root key gives an
+ * identifier followed by first-party caveats, with no key-size floor and
+ * no serialisation. `macaroonMint()` and `macaroonVerify()` compute through
+ * it; it is exported so `tests/macaroon_openssl.js` can hold it to the
+ * published vectors, whose root keys are shorter than this service accepts.
+ *
+ * @param rootKey - the root key
+ * @param identifier - the identifier, text or bytes
+ * @param caveats - the first-party caveat identifiers, text or bytes
+ * @returns the 32-byte signature
+ */
+function macaroonChainSignature(rootKey, identifier, caveats) {
+  log.debug("Entering macaroonChainSignature(). " + (caveats || []).length +
+            " caveat(s).");
+  let sig = macaroonChainStart(macaroonBytes(rootKey, 'Root key'),
+                               macaroonBytes(identifier,
+                                             'Macaroon identifier'));
+  (caveats || []).forEach(function (c) {
+    sig = macaroonChainStep(sig, macaroonBytes(c, 'Condition'));
+  });
+  log.debug("Leaving macaroonChainSignature().");
+  return sig;
+}
+
+// A plain-data macaroon: the shape `gnap/token_macaroon.ts` reads and
+// `encodeBinaryV2()` writes. Byte members are plain Uint8Arrays, as the
+// package's getters answered; a first-party caveat is `{ identifier }` and
+// a third-party one carries `location` and `vid` as well.
+function macaroonViewOf(location, identifier, caveats, signature) {
+  log.debug("Entering macaroonViewOf().");
   const view = {
-    location: mac.location,
-    identifier: mac.identifier,
-    caveats: mac.caveats,
-    signature: mac.signature
+    location: location,
+    identifier: new Uint8Array(identifier),
+    caveats: caveats.map(function (c) {
+      return c.vid !== undefined && c.vid !== null ? {
+        identifier: new Uint8Array(c.identifier),
+        location: c.location,
+        vid: new Uint8Array(c.vid)
+      } : {
+        identifier: new Uint8Array(c.identifier)
+      };
+    }),
+    signature: new Uint8Array(signature)
   };
-  log.debug("Leaving macaroonView().");
+  log.debug("Leaving macaroonViewOf().");
+  return view;
+}
+
+/**
+ * What computes the macaroon chain, for the console's description of the
+ * format: node's OpenSSL, at the version this process runs.
+ *
+ * @returns `{ name, version, license }`
+ */
+function macaroonImplementation() {
+  log.debug("Entering macaroonImplementation().");
+  const out = {
+    name: 'OpenSSL (node:crypto HMAC-SHA256)',
+    version: String(process.versions.openssl || ''),
+    license: 'Apache-2.0'
+  };
+  log.debug("Leaving macaroonImplementation(). " + out.version);
+  return out;
+}
+
+/**
+ * Reads a libmacaroons V2 binary macaroon into plain data, verifying
+ * nothing.
+ *
+ * @param bytes - the serialised macaroon
+ * @returns `{ location, identifier, caveats, signature }`
+ * @throws Error naming what is wrong when the bytes are not one
+ */
+function macaroonDecodeV2(bytes) {
+  log.debug("Entering macaroonDecodeV2().");
+  const buf = macaroonBytes(bytes, 'Macaroon data');
+  let at = 0;
+  if (buf.length === 0) {
+    log.debug("Leaving macaroonDecodeV2(). Empty.");
+    // error-code: none — the callers turn a throw into their own refusal
+    throw new Error('Empty macaroon data');
+  }
+  if (buf[0] !== 2) {
+    const c = buf[0];
+    log.debug("Leaving macaroonDecodeV2(). Version " + c + ".");
+    // A hex digit is the V1 format, which is text; the package said so.
+    // error-code: none — the callers turn a throw into their own refusal
+    throw new Error((c >= 48 && c <= 58) || (c >= 97 && c <= 102) ?
+                    'Version 1 binary format not supported' :
+                    'Cannot determine data format of binary-encoded ' +
+                    'macaroon');
+  }
+  at = 1;
+  function peek() {
+    log.debug("Entering peek().");
+    if (at >= buf.length) {
+      log.debug("Leaving peek(). Past the end.");
+      // error-code: none — the callers turn a throw into their own refusal
+      throw new RangeError('Read past end of buffer');
+    }
+    log.debug("Leaving peek().");
+    return buf[at];
+  }
+
+  function uvarint() {
+    log.debug("Entering uvarint().");
+    let value = 0;
+    for (let n = 0; n < MACAROON_MAX_VARINT_BYTES; n++) {
+      const b = peek();
+      at += 1;
+      value += (b & 0x7f) * Math.pow(2, 7 * n);
+      if (b < 0x80) {
+        if (value > MACAROON_MAX_FIELD) {
+          break;
+        }
+        log.debug("Leaving uvarint().");
+        return value;
+      }
+    }
+    log.debug("Leaving uvarint(). Overflow.");
+    // error-code: none — the callers turn a throw into their own refusal
+    throw new RangeError('Overflow error decoding varint');
+  }
+
+  function field(type) {
+    log.debug("Entering field(). type=" + type);
+    const got = peek();
+    at += 1;
+    if (got !== type) {
+      log.debug("Leaving field(). Got type " + got + ".");
+      // error-code: none — the callers turn a throw into their own refusal
+      throw new Error('Unexpected field type, got ' + got + ' want ' + type);
+    }
+    if (type === MACAROON_FIELD_EOS) {
+      log.debug("Leaving field(). EOS.");
+      return Buffer.alloc(0);
+    }
+    const length = uvarint();
+    if (buf.length - at < length) {
+      log.debug("Leaving field(). Short.");
+      // error-code: none — the callers turn a throw into their own refusal
+      throw new RangeError('Read past end of buffer');
+    }
+    const data = buf.subarray(at, at + length);
+    at += length;
+    log.debug("Leaving field().");
+    return data;
+  }
+
+  function optional(type) {
+    log.debug("Entering optional(). type=" + type);
+    const data = peek() === type ? field(type) : null;
+    log.debug("Leaving optional().");
+    return data;
+  }
+  const locationBytes = optional(MACAROON_FIELD_LOCATION);
+  const location = locationBytes === null ? null :
+    macaroonUtf8(locationBytes, 'The macaroon location');
+  const identifier = field(MACAROON_FIELD_IDENTIFIER);
+  field(MACAROON_FIELD_EOS);
+  const caveats = [];
+  while (optional(MACAROON_FIELD_EOS) === null) {
+    const cavLocation = optional(MACAROON_FIELD_LOCATION);
+    const cavIdentifier = field(MACAROON_FIELD_IDENTIFIER);
+    const vid = optional(MACAROON_FIELD_VID);
+    field(MACAROON_FIELD_EOS);
+    caveats.push({
+      identifier: cavIdentifier,
+      location: cavLocation === null ? '' :
+        macaroonUtf8(cavLocation, 'A caveat location'),
+      vid: vid
+    });
+  }
+  const signature = field(MACAROON_FIELD_SIGNATURE);
+  if (at !== buf.length) {
+    log.debug("Leaving macaroonDecodeV2(). Trailing data.");
+    // error-code: none — the callers turn a throw into their own refusal
+    throw new Error('unexpected extra data at end of macaroon');
+  }
+  const view = macaroonViewOf(location, identifier, caveats, signature);
+  log.debug("Leaving macaroonDecodeV2(). " + caveats.length +
+            " caveat(s).");
   return view;
 }
 
@@ -17634,7 +18405,7 @@ function macaroonView(mac) {
  * @param location - its location hint
  * @param caveats - the first-party caveats, in order
  * @returns `{ location, identifier, caveats, signature }`
- * @throws Error for an unusable root key, or what the library throws
+ * @throws Error for an unusable root key, or a value of the wrong type
  */
 function macaroonMint(rootKey, identifier, location, caveats) {
   log.debug("Entering macaroonMint(). " + (caveats || []).length +
@@ -17646,16 +18417,21 @@ function macaroonMint(rootKey, identifier, location, caveats) {
     throw new Error('a macaroon root key must be at least ' +
                     MACAROON_MIN_ROOT_KEY_BYTES + ' bytes');
   }
-  const mac = macaroonLib().newMacaroon({
-    identifier: identifier,
-    location: location,
-    rootKey: rootKey,
-    version: 2
+  if (location !== undefined && location !== null &&
+      typeof location !== 'string') {
+    log.debug("Leaving macaroonMint(). Location not text.");
+    // error-code: none — a programming error; the caller passes text
+    throw new TypeError('Macaroon location has the wrong type; want ' +
+                        'string, got ' + typeof location + '.');
+  }
+  const id = macaroonBytes(identifier, 'Macaroon identifier');
+  const links = (caveats || []).map(function (c) {
+    return { identifier: macaroonBytes(c, 'Condition') };
   });
-  (caveats || []).forEach(function (c) {
-    mac.addFirstPartyCaveat(c);
-  });
-  const view = macaroonView(mac);
+  const sig = macaroonChainSignature(rootKey, id, links.map(function (c) {
+    return c.identifier;
+  }));
+  const view = macaroonViewOf(location || '', id, links, sig);
   log.debug("Leaving macaroonMint().");
   return view;
 }
@@ -17665,12 +18441,11 @@ function macaroonMint(rootKey, identifier, location, caveats) {
  *
  * @param bytes - the serialised macaroon
  * @returns `{ location, identifier, caveats, signature }`
- * @throws Error when the bytes are not a v2 macaroon (the library's text)
+ * @throws Error when the bytes are not a v2 macaroon
  */
 function macaroonImport(bytes) {
   log.debug("Entering macaroonImport().");
-  const view = macaroonView(
-      macaroonLib().importMacaroon(new Uint8Array(bytes)));
+  const view = macaroonDecodeV2(bytes);
   log.debug("Leaving macaroonImport().");
   return view;
 }
@@ -17678,7 +18453,8 @@ function macaroonImport(bytes) {
 /**
  * Verifies a macaroon's HMAC chain under its root key. Every first-party
  * caveat is accepted while the chain is walked: what a caveat MEANS is the
- * caller's grammar, read once the chain is known to be good.
+ * caller's grammar, read once the chain is known to be good. A macaroon
+ * carrying a third-party caveat does not verify.
  *
  * @param bytes - the serialised macaroon
  * @param rootKey - the root key
@@ -17690,18 +18466,35 @@ function macaroonVerify(bytes, rootKey) {
     log.debug("Leaving macaroonVerify(). Root key unusable.");
     return false;
   }
+  let view;
   try {
-    macaroonLib().importMacaroon(new Uint8Array(bytes))
-      .verify(rootKey, function () {
-        return null;
-      }, []);
+    view = macaroonDecodeV2(bytes);
   } catch (e) {
     log.debug("Caught in macaroonVerify(): " + ((e && e.message) || e));
-    log.debug("Leaving macaroonVerify(). The chain does not verify.");
+    log.debug("Leaving macaroonVerify(). Not a V2 macaroon.");
     return false;
   }
-  log.debug("Leaving macaroonVerify(). Verified.");
-  return true;
+  for (const caveat of view.caveats) {
+    if ('vid' in caveat) {
+      log.debug("Leaving macaroonVerify(). A third-party caveat.");
+      return false;
+    }
+    try {
+      macaroonUtf8(caveat.identifier, 'A caveat');
+    } catch (e) {
+      log.debug("Caught in macaroonVerify(): " + ((e && e.message) || e));
+      log.debug("Leaving macaroonVerify(). A caveat is not text.");
+      return false;
+    }
+  }
+  const sig = macaroonChainSignature(rootKey, view.identifier,
+                                     view.caveats.map(function (c) {
+                                       return c.identifier;
+                                     }));
+  const ok = bytesEqualConstantTime(sig, view.signature);
+  log.debug("Leaving macaroonVerify(). " +
+            (ok ? "Verified." : "The chain does not verify."));
+  return ok;
 }
 
 /**
@@ -17711,19 +18504,24 @@ function macaroonVerify(bytes, rootKey) {
  * @param bytes - the serialised macaroon
  * @param caveats - the caveats to append, in order
  * @returns `{ location, identifier, caveats, signature }` of the result
- * @throws Error when the bytes are not a v2 macaroon, or what the library
- *   throws
+ * @throws Error when the bytes are not a v2 macaroon, or a caveat is of the
+ *   wrong type
  */
 function macaroonAttenuate(bytes, caveats) {
   log.debug("Entering macaroonAttenuate(). " + (caveats || []).length +
             " caveat(s).");
-  const mac = macaroonLib().importMacaroon(new Uint8Array(bytes)).clone();
-  (caveats || []).forEach(function (c) {
-    mac.addFirstPartyCaveat(c);
+  const view = macaroonDecodeV2(bytes);
+  let sig = Buffer.from(view.signature);
+  const added = (caveats || []).map(function (c) {
+    return { identifier: macaroonBytes(c, 'Condition') };
   });
-  const view = macaroonView(mac);
+  added.forEach(function (c) {
+    sig = macaroonChainStep(sig, c.identifier);
+  });
+  const out = macaroonViewOf(view.location, view.identifier,
+                             view.caveats.concat(added), sig);
   log.debug("Leaving macaroonAttenuate().");
-  return view;
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -18010,192 +18808,96 @@ async function zcapVerifyDelegation(doc, options) {
 }
 
 // ---------------------------------------------------------------------------
-// BISCUITS (`@biscuit-auth/biscuit-wasm`, Biscuit v3).
+// BISCUITS (Biscuit v3, THIS SERVICE'S OWN ENGINE IN C, #2413).
 //
-// THE LOADER, AND WHY IT IS NOT `require()`. The package is built with
-// wasm-pack's `bundler` target: its entry point is `import * as wasm from
-// "./biscuit_bg.wasm"`, which only a bundler resolves, and its exports map
-// has an `import` condition and nothing else, so `require()` and `import()`
-// of the package both fail in node. `biscuitInstantiate()` does what a
-// bundler would: compile `module/biscuit_bg.wasm`, build the import object
-// by importing every module `WebAssembly.Module.imports()` names (relative
-// to `module/`), instantiate, hand the instance to the glue with
-// `__wbg_set_wasm()` and call `__wbindgen_start()`. The package directory is
-// found by walking this file's own `module.paths`, as `require` would,
-// because the exports map hides `package.json` from `require.resolve`; from
-// `common/` that reaches the package root's `node_modules`.
+// rcbj, 2026-12-01 (ASVS 5.0.0 11.2.1): "implement a custom biscuit
+// algorithm in C code that javascript calls." Until then this section loaded
+// `@biscuit-auth/biscuit-wasm`, the reference Rust crate compiled to
+// WebAssembly, which made its Ed25519 signatures inside the WebAssembly
+// module with no hook for an external signer. Now the format — the protobuf
+// wire format, the symbol and key tables, the signature chain, the Datalog,
+// the authorizer — is `common/crypto_impl/biscuit/`, written here from the
+// specification, and EVERY SIGNATURE IT MAKES OR CHECKS IS OPENSSL'S (EVP
+// Ed25519, ECDSA P-256 with SHA-256). The addon links no libcrypto: its
+// OpenSSL symbols resolve against the node binary, so it is the very library
+// the rest of this file signs with. The wasm package is a test oracle now
+// (tests/tools/biscuit_oracle.js) and is not in the service image.
 //
-// WHY THE WHOLE LOADER MOVED HERE rather than only the key handling: the
-// handle the loader produces IS the library — the key classes, the token
-// parser and the builders are all members of it — so a loader left in
-// `gnap/` would be a second holder of the library and a second place keys
-// could be turned into its key objects. What stays in `gnap/token_biscuit.ts`
-// is everything that is not the library: the Datalog it writes and the
-// queries it reads the model back with, handed in as source, parameters and
-// rule text. The library's objects (tokens, authorizers, builders) are made,
-// used and FREED here, inside one call each.
+// THE CONTRACTS DID NOT CHANGE: `biscuitReady()`, `biscuitMint()`,
+// `biscuitAuthorize()` and `biscuitAttenuate()` answer what they answered,
+// stage for stage, and the errors keep the reference implementation's
+// shapes (`{ FailedLogic: { Unauthorized: { checks } } }`, `{ RunLimit }`,
+// `{ Execution }`, `{ Format }`), so gnap/token_biscuit.ts reads them as it
+// did. Tokens either engine minted verify, authorize and attenuate under the
+// other (tests/biscuit_native_datalog.js).
 //
-// `__wbindgen_start()` prints "biscuit-wasm loading" through `console.log`.
-// It is synchronous, so `console.log` is replaced for exactly that call and
-// put back in a `finally`; the line goes to the debug log instead of stdout.
+// THE WORK IS OFF THE EVENT LOOP: every call is napi_async_work on libuv's
+// thread pool (the pattern `pq_native.js` uses), bounded by the caller's run
+// limits — a monotonic-clock time budget the engine checks inside rule
+// matching, so the first evaluation after load no longer needs priming and
+// `max_time_micro` is a real bound.
 //
-// **Load the module once per process**: a second instance in the same
-// process is not supported, which is one more reason there is one holder.
+// THE SECRET KEY: the root's raw 32 bytes are taken from its KeyObject here,
+// copied into the addon (which makes an EVP_PKEY of them and cleanses its
+// copies with OPENSSL_cleanse) and this file's Buffer is zero-filled as soon
+// as the call has copied it.
 // ---------------------------------------------------------------------------
 
-const BISCUIT_PACKAGE = '@biscuit-auth/biscuit-wasm';
+// Built by build-native.sh in an image build; a path, not a literal
+// specifier, because nothing compiled is in the source tree.
+const BISCUIT_ADDON = ['crypto_impl', 'biscuit', 'biscuit.node'];
 
-// The run limits of the priming evaluation below — `gnap/token_biscuit.ts`'s
-// LIMITS, the bound on every real evaluation, which it passes on each call.
-// The prime's answer is discarded, so these only bound its cost.
-const BISCUIT_PRIME_LIMITS = { max_facts: 10000, max_iterations: 100,
-                               max_time_micro: 250000 };
+/** @type {any} */
+let biscuitAddon = null;
 
-/** @type {Promise<any> | null} */
-let biscuitLoading = null;
-
-// Where the package is installed, walking the directories `require` would.
-function biscuitPackageDir() {
-  log.debug("Entering biscuitPackageDir().");
-  const fs = require('fs');
-  const path = require('path');
-  // `module` is typed as this file's exports by the checker; its `paths`
-  // are node's, the node_modules directories `require` walks from here.
-  const dirs = /** @type {any} */ (module).paths || [];
-  for (let i = 0; i < dirs.length; i++) {
-    const candidate = path.join(dirs[i], BISCUIT_PACKAGE);
-    if (fs.existsSync(path.join(candidate, 'package.json'))) {
-      log.debug("Leaving biscuitPackageDir().");
-      return candidate;
-    }
-  }
-  log.debug("Leaving biscuitPackageDir(). Not installed.");
-  return null;
-}
-
-// THE FIRST RULE-APPLYING EVALUATION AFTER LOAD, ABSORBED HERE (#432,
-// 2026-10-03). The library's first evaluation that applies a rule can be
-// refused on its run limits whatever the budget; later ones measure
-// correctly. So the load runs ONE throwaway evaluation that applies a rule,
-// before any token is judged, and discards its answer. The limits are not
-// raised: no budget changes the first answer, and every later evaluation is
-// bounded as before, so the bound on a hostile block stands.
-function biscuitPrime(bg) {
-  log.debug("Entering biscuitPrime().");
-  /** @type {any} */
-  let authorizer = null;
-  try {
-    const builder = new bg.AuthorizerBuilder();
-    builder.addCode('prime(1); primed($x) <- prime($x); allow if true;');
-    authorizer = builder.buildUnauthenticated();
-    authorizer.authorizeWithLimits(BISCUIT_PRIME_LIMITS);
-    log.debug("Leaving biscuitPrime(). It did not time out this time.");
-  } catch (e) {
-    // Expected: the first evaluation may be refused (see above). Anything
-    // else is logged and left — the evaluations that matter report their
-    // own refusals.
-    log.debug("Caught in biscuitPrime(): " + biscuitErrorText(e));
-    log.debug("Leaving biscuitPrime(). Primed.");
-  } finally {
-    if (authorizer) {
-      authorizer.free();
-    }
-  }
-}
-
-// The library's errors are plain objects; a string for the debug log.
-function biscuitErrorText(e) {
-  log.debug("Entering biscuitErrorText().");
-  if (e instanceof Error) {
-    log.debug("Leaving biscuitErrorText().");
-    return e.message;
-  }
-  try {
-    log.debug("Leaving biscuitErrorText().");
-    return JSON.stringify(e);
-  } catch (err) {
-    log.debug("Caught in biscuitErrorText(): " +
-              ((err && err.message) || err));
-    log.debug("Leaving biscuitErrorText().");
-    // A cyclic or exotic value: String() is the best available description.
-    return String(e);
-  }
-}
-
-async function biscuitInstantiate() {
-  log.debug("Entering biscuitInstantiate().");
-  const fs = require('fs');
-  const path = require('path');
-  const url = require('url');
-  const dir = biscuitPackageDir();
-  if (!dir) {
-    log.debug("Leaving biscuitInstantiate(). Package not installed.");
-    throw new Error(BISCUIT_PACKAGE + ' is not installed');
-  }
-  const moduleDir = path.join(dir, 'module');
-  /** @type {any} */
-  const wasmBytes = fs.readFileSync(path.join(moduleDir, 'biscuit_bg.wasm'));
-  const compiled = await WebAssembly.compile(wasmBytes);
-  /** @type {Record<string, any>} */
-  const imports = {};
-  const wanted = WebAssembly.Module.imports(compiled);
-  for (let i = 0; i < wanted.length; i++) {
-    const name = wanted[i].module;
-    if (!imports[name]) {
-      imports[name] = await import(url.pathToFileURL(
-          path.join(moduleDir, name)).href);
-    }
-  }
-  const bg = imports['./biscuit_bg.js'];
-  if (!bg || typeof bg.__wbg_set_wasm !== 'function') {
-    log.debug("Leaving biscuitInstantiate(). Glue module not found.");
-    throw new Error('the biscuit glue module ./biscuit_bg.js was not ' +
-                    'among the WASM imports');
-  }
-  const instance = await WebAssembly.instantiate(compiled, imports);
-  /** @type {any} */
-  const exported = instance.exports;
-  bg.__wbg_set_wasm(exported);
-  if (typeof exported.__wbindgen_start === 'function') {
-    const original = console.log;
-    console.log = function () {
-      log.debug('biscuit-wasm: ' + Array.prototype.join.call(arguments, ' '));
-    };
-    try {
-      exported.__wbindgen_start();
-    } finally {
-      console.log = original;
-    }
-  }
-  biscuitPrime(bg);
-  log.debug("Leaving biscuitInstantiate(). Loaded.");
-  return bg;
-}
-
-// The one lazy load, shared by every call; a failure allows a new attempt.
+// The addon, required once; a failure is thrown to the caller each time,
+// so a build without it refuses every biscuit and says why.
 function biscuitLibrary() {
   log.debug("Entering biscuitLibrary().");
-  if (!biscuitLoading) {
-    biscuitLoading = biscuitInstantiate().catch(function (e) {
-      log.debug("Caught in biscuitLibrary(): " + ((e && e.message) || e));
-      biscuitLoading = null;
-      throw e;
-    });
+  if (!biscuitAddon) {
+    const nodePath = require('path');
+    biscuitAddon = require(nodePath.join.apply(nodePath,
+      [__dirname].concat(BISCUIT_ADDON)));
   }
   log.debug("Leaving biscuitLibrary().");
-  return biscuitLoading;
+  return biscuitAddon;
 }
 
 /**
- * Loads the biscuit WebAssembly library, once, so a caller can refuse a
- * load failure in its own words before it does anything else.
+ * Loads the biscuit engine, once, so a caller can refuse a load failure in
+ * its own words before it does anything else.
  *
  * @returns a promise that rejects with the load's error
  */
 async function biscuitReady() {
   log.debug("Entering biscuitReady().");
-  await biscuitLibrary();
+  biscuitLibrary();
   log.debug("Leaving biscuitReady().");
+}
+
+/**
+ * What the console says the biscuit format runs on.
+ *
+ * @returns `{ name, version, license }`
+ */
+function biscuitEngineInfo() {
+  log.debug("Entering biscuitEngineInfo().");
+  const fs = require('fs');
+  const nodePath = require('path');
+  let version = null;
+  try {
+    version = JSON.parse(fs.readFileSync(nodePath.join(__dirname, '..',
+                                                       'package.json'),
+                                         'utf8')).version || null;
+  } catch (e) {
+    // The version is decoration on a console row; the row is drawn
+    // without it.
+    log.debug("Caught in biscuitEngineInfo(): " + ((e && e.message) || e));
+  }
+  log.debug("Leaving biscuitEngineInfo().");
+  return { name: 'iya-sts Biscuit v3 engine (C, OpenSSL ' +
+                 process.versions.openssl + ')',
+           version: version, license: 'BUSL-1.1' };
 }
 
 // An Ed25519 KeyObject's raw `d` (private) or `x` (public), or null: the
@@ -18212,27 +18914,161 @@ function biscuitRawKey(keyObject, member) {
   return jwk[member] ? Buffer.from(jwk[member], 'base64url') : null;
 }
 
-// The token, verified under the root public key; `{ ok:false, stage }` for
-// a key that is not an Ed25519 public KeyObject ('key') or a token that does
-// not parse or verify ('parse'). The caller frees `token`.
-function biscuitParse(bg, value, publicKey) {
-  log.debug("Entering biscuitParse().");
-  const x = biscuitRawKey(publicKey, 'x');
-  if (!x) {
-    log.debug("Leaving biscuitParse(). Public key unusable.");
-    return { ok: false, stage: 'key', error: null };
+// token_biscuit's `{ name: value }` parameters as the engine's
+// `[name, kind, value]`: a string, a boolean, a safe integer, or a date as
+// `{ date: <ISO string> }` (what the reference engine took). Anything else
+// throws, inside the step that calls it, as a refusal of that step.
+function biscuitParams(params) {
+  log.debug("Entering biscuitParams().");
+  const out = [];
+  const given = params || {};
+  Object.keys(given).forEach(function (name) {
+    const v = given[name];
+    if (typeof v === 'string') {
+      out.push([name, 's', v]);
+    } else if (typeof v === 'boolean') {
+      out.push([name, 'b', v]);
+    } else if (Number.isSafeInteger(v)) {
+      out.push([name, 'i', v]);
+    } else if (v && typeof v === 'object' && typeof v.date === 'string' &&
+               Number.isFinite(Date.parse(v.date))) {
+      out.push([name, 'd', Math.floor(Date.parse(v.date) / 1000)]);
+    } else {
+      log.debug("Leaving biscuitParams(). Unusable parameter.");
+      // error-code: none — a programming error in the caller, answered as
+      // the step's refusal (token_biscuit.ts checks its values first)
+      throw new Error('biscuit parameter "' + name + '" is not a string, ' +
+                      'boolean, integer or date');
+    }
+  });
+  log.debug("Leaving biscuitParams().");
+  return out;
+}
+
+// The engine's JSON terms as JavaScript: a string, a number, a Date, a
+// Buffer, a boolean, null, a Set, an array, a Map. An integer is a number
+// where it is a safe one and a BigInt past 2^53, never a number that lost
+// its low digits (a reader that wants a number refuses a BigInt, as
+// token_biscuit's model reader does); bytes are a Buffer (#2413's
+// integration review: the reference engine's terms() gave a number and a
+// byte array).
+function biscuitTerm(t) {
+  log.debug("Entering biscuitTerm().");
+  let out = t;
+  if (t && typeof t === 'object') {
+    if (t.i !== undefined) {
+      const big = BigInt(t.i);
+      out = big >= BigInt(Number.MIN_SAFE_INTEGER) &&
+            big <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(big) : big;
+    } else if (t.d !== undefined) {
+      out = new Date(t.d * 1000);
+    } else if (t.b !== undefined) {
+      out = Buffer.from(t.b, 'hex');
+    } else if (t.set) {
+      out = new Set(t.set.map(biscuitTerm));
+    } else if (t.arr) {
+      out = t.arr.map(biscuitTerm);
+    } else if (t.map) {
+      out = new Map(t.map.map(function (/** @type {any[]} */ kv) {
+        return [biscuitTerm(kv[0]), biscuitTerm(kv[1])];
+      }));
+    }
   }
+  log.debug("Leaving biscuitTerm().");
+  return out;
+}
+
+// HOW MANY BISCUIT JOBS RUN AT ONCE (#2413's integration review, S5).
+// Every engine call is a job on libuv's thread pool, which this process's
+// threads share with scrypt, post-quantum signing, node's file and DNS work
+// and the PKCS#11 calls (STS-KEYS-0210), and an authorization may hold a
+// pool thread for its whole time budget (token_biscuit.ts's LIMITS, 250 ms).
+// So each thread (the front process and every worker thread loads this
+// file) runs at most BISCUIT_SLOTS at once and QUEUES the rest, in order:
+// the cap is floor((UV_THREADPOOL_SIZE - 1) / threads), at least one, so
+// the threads together leave a pool thread free (4 threads, node's
+// default, with three node threads: one each). A queued caller waits; none
+// is refused, and the event loop never blocks.
+let biscuitSlots = null;
+
+function biscuitSlotState() {
+  log.debug("Entering biscuitSlotState().");
+  if (!biscuitSlots) {
+    const pool = Number(process.env.UV_THREADPOOL_SIZE) || 4;
+    let threads = 1;
+    try {
+      threads += (Number(config.value('workers.requestCount')) || 0) +
+                 (Number(config.value('workers.surfaceCount')) || 0);
+    } catch (e) {
+      // A process with no settings table (a tool) counts itself alone.
+      log.debug("Caught in biscuitSlotState(): " +
+                ((e && e.message) || e));
+    }
+    biscuitSlots = { cap: Math.max(1, Math.floor((pool - 1) / threads)),
+                     pool: pool, threads: threads, running: 0, peak: 0,
+                     waiting: [] };
+  }
+  log.debug("Leaving biscuitSlotState().");
+  return biscuitSlots;
+}
+
+/**
+ * The biscuit engine's share of libuv's pool in this thread: the cap, the
+ * jobs running and waiting, and the most that ever ran at once.
+ *
+ * @returns `{ cap, pool, threads, running, waiting, peak }`
+ */
+function biscuitPoolStatus() {
+  log.debug("Entering biscuitPoolStatus().");
+  const st = biscuitSlotState();
+  log.debug("Leaving biscuitPoolStatus().");
+  return { cap: st.cap, pool: st.pool, threads: st.threads,
+           running: st.running, waiting: st.waiting.length, peak: st.peak };
+}
+
+// One engine job in a slot: waits for one, runs `fn` (which may throw or
+// reject), and hands the slot to the next caller.
+async function biscuitInSlot(fn) {
+  log.debug("Entering biscuitInSlot().");
+  const st = biscuitSlotState();
+  if (st.running >= st.cap) {
+    await new Promise(function (resolve) {
+      st.waiting.push(resolve);
+    });
+  } else {
+    st.running++;
+  }
+  st.peak = Math.max(st.peak, st.running);
   try {
-    const root = bg.PublicKey.fromBytes(new Uint8Array(x),
-                                        bg.SignatureAlgorithm.Ed25519);
-    const token = bg.Biscuit.fromBase64(value, root);
-    log.debug("Leaving biscuitParse(). Parsed.");
-    return { ok: true, token: token };
-  } catch (e) {
-    log.debug("Caught in biscuitParse(): " + biscuitErrorText(e));
-    log.debug("Leaving biscuitParse(). Refused.");
-    return { ok: false, stage: 'parse', error: e };
+    const out = await fn();
+    log.debug("Leaving biscuitInSlot().");
+    return out;
+  } finally {
+    const next = st.waiting.shift();
+    if (next) {
+      next();
+    } else {
+      st.running--;
+    }
   }
+}
+
+// The engine's answer, or the load's failure, as `{ stage, error }`.
+async function biscuitCall(fn) {
+  log.debug("Entering biscuitCall().");
+  let lib;
+  try {
+    lib = biscuitLibrary();
+  } catch (e) {
+    log.debug("Caught in biscuitCall(): " + ((e && e.message) || e));
+    log.debug("Leaving biscuitCall(). Engine unavailable.");
+    return { ok: false, stage: 'load', error: e };
+  }
+  const answer = JSON.parse(await biscuitInSlot(function () {
+    return fn(lib);
+  }));
+  log.debug("Leaving biscuitCall().");
+  return answer;
 }
 
 /**
@@ -18246,7 +19082,7 @@ function biscuitParse(bg, value, publicKey) {
  * @param prepare - builds `{ source, params }`
  * @returns a promise of `{ ok: true, value, revocationIds }`, or
  *   `{ ok: false, stage, error }` — stage `key` (not an Ed25519 private
- *   KeyObject), `load` (the library could not be loaded) or `library`
+ *   KeyObject), `load` (the engine could not be loaded) or `library`
  */
 async function biscuitMint(privateKey, prepare) {
   log.debug("Entering biscuitMint().");
@@ -18255,34 +19091,25 @@ async function biscuitMint(privateKey, prepare) {
     log.debug("Leaving biscuitMint(). Private key unusable.");
     return { ok: false, stage: 'key', error: null };
   }
-  let bg;
   try {
-    bg = await biscuitLibrary();
+    const answer = await biscuitCall(function (lib) {
+      const p = prepare();
+      return lib.mint(0, d, p.source, biscuitParams(p.params));
+    });
+    if (!answer.ok) {
+      log.debug("Leaving biscuitMint(). " + answer.stage);
+      return answer.stage === 'load' ? answer :
+        { ok: false, stage: 'library', error: answer.error };
+    }
+    log.debug("Leaving biscuitMint(). Minted.");
+    return { ok: true, value: answer.value,
+             revocationIds: answer.revocationIds };
   } catch (e) {
     log.debug("Caught in biscuitMint(): " + ((e && e.message) || e));
-    log.debug("Leaving biscuitMint(). Library unavailable.");
-    return { ok: false, stage: 'load', error: e };
-  }
-  try {
-    const root = bg.PrivateKey.fromBytes(new Uint8Array(d),
-                                         bg.SignatureAlgorithm.Ed25519);
-    const p = prepare();
-    const builder = bg.Biscuit.builder();
-    builder.addCodeWithParameters(p.source, p.params, {});
-    const token = builder.build(root);
-    const value = token.toBase64();
-    // One revocation identifier per block, the authority block's first.
-    const revocationIds = [].concat(token.getRevocationIdentifiers() || [])
-      .map(function (/** @type {unknown} */ one) {
-        return String(one);
-      });
-    token.free();
-    log.debug("Leaving biscuitMint(). Minted.");
-    return { ok: true, value: value, revocationIds: revocationIds };
-  } catch (e) {
-    log.debug("Caught in biscuitMint(): " + biscuitErrorText(e));
     log.debug("Leaving biscuitMint(). Library failure.");
     return { ok: false, stage: 'library', error: e };
+  } finally {
+    d.fill(0);
   }
 }
 
@@ -18291,9 +19118,9 @@ async function biscuitMint(privateKey, prepare) {
  * it: the caller's Datalog facts and policies, then each query in order,
  * then the authorization itself, every evaluation bounded by `limits`.
  *
- * A query that throws stops the run (the queries after it and the
- * authorization are not run). The library's errors come back as they were
- * thrown, for the caller to read (`RunLimit`, `FailedLogic`).
+ * A query that fails stops the run (the queries after it and the
+ * authorization are not run). The engine's errors come back in the
+ * reference implementation's shapes (`RunLimit`, `FailedLogic`).
  *
  * @param value - the token, URL-safe base64
  * @param publicKey - an Ed25519 public KeyObject
@@ -18301,82 +19128,142 @@ async function biscuitMint(privateKey, prepare) {
  *   `{ source, params }` (called inside the build step), `queries` the
  *   rule texts, `limits` the run limits
  * @returns a promise of `{ ok: false, stage, error }` — stage `key`,
- *   `load`, `parse` or `build` — or `{ ok: true, rows, queryError,
- *   authorizeError, blocks }`: `rows[i]` the terms of each fact query `i`
- *   produced; `authorizeError` undefined when authorization was not run,
- *   null when it passed
+ *   `load`, `parse`, `build` (the authorizer, its parameters or the run
+ *   limits could not be built or handed over) or `library` (the engine's
+ *   work failed outside its own answer) — or `{ ok: true, rows,
+ *   queryError, authorizeError, blocks, work }`: `rows[i]` the terms of
+ *   each fact query `i` produced; `authorizeError` undefined when
+ *   authorization was not run, null when it passed; `work` the expression
+ *   work done, in the engine's `max_ops` units. It never rejects.
  */
 async function biscuitAuthorize(value, publicKey, run) {
   log.debug("Entering biscuitAuthorize().");
-  let bg;
+  const x = biscuitRawKey(publicKey, 'x');
+  if (!x) {
+    log.debug("Leaving biscuitAuthorize(). Public key unusable.");
+    return { ok: false, stage: 'key', error: null };
+  }
+  let lib;
   try {
-    bg = await biscuitLibrary();
+    lib = biscuitLibrary();
   } catch (e) {
     log.debug("Caught in biscuitAuthorize(): " + ((e && e.message) || e));
-    log.debug("Leaving biscuitAuthorize(). Library unavailable.");
+    log.debug("Leaving biscuitAuthorize(). Engine unavailable.");
     return { ok: false, stage: 'load', error: e };
   }
-  const parsed = biscuitParse(bg, value, publicKey);
-  if (!parsed.ok) {
-    log.debug("Leaving biscuitAuthorize(). " + parsed.stage);
-    return parsed;
+  const text = String(value);
+  // The addon copies at most 1 MiB of a string argument and throws past it;
+  // a token that long is not one (the engine's own cap is 64 KiB), and is
+  // refused as one that does not parse.
+  if (Buffer.byteLength(text) > BISCUIT_MAX_ARGUMENT) {
+    log.debug("Leaving biscuitAuthorize(). Token too long.");
+    return { ok: false, stage: 'parse',
+             error: { Format: { DeserializationError: 'the token is ' +
+                                'too long' } } };
   }
-  const token = parsed.token;
-  /** @type {any} */
-  let authorizer = null;
+  // ONE VERIFICATION (#2413's integration review, S4): the engine's
+  // authorize() verifies the chain before it runs anything and answers
+  // stage `parse` when it does not, so the token is not inspected first.
+  // The authorizer is built first, here, as it always was; when it cannot
+  // be, the token is inspected after all, so a token that does not verify
+  // is still answered `parse` whatever the authorizer would have been.
+  let p;
+  let params;
+  let buildError = null;
   try {
-    try {
-      const p = run.authorizer();
-      const builder = new bg.AuthorizerBuilder();
-      builder.addCodeWithParameters(p.source, p.params, {});
-      authorizer = builder.buildAuthenticated(token);
-    } catch (e) {
-      log.debug("Caught in biscuitAuthorize(): " + biscuitErrorText(e));
-      log.debug("Leaving biscuitAuthorize(). Authorizer not built.");
-      return { ok: false, stage: 'build', error: e };
+    p = run.authorizer();
+    params = biscuitParams(p.params);
+  } catch (e) {
+    log.debug("Caught in biscuitAuthorize(): " + ((e && e.message) || e));
+    buildError = e;
+  }
+  if (buildError) {
+    const parsed = await biscuitEngineStep('inspect', function () {
+      return lib.inspect(text, 0, x);
+    });
+    if (!parsed.ok) {
+      log.debug("Leaving biscuitAuthorize(). " + parsed.stage);
+      return { ok: false, stage: parsed.stage, error: parsed.error };
     }
-    const rows = [];
-    let queryError = null;
-    const queries = run.queries || [];
-    for (let i = 0; i < queries.length; i++) {
+    log.debug("Leaving biscuitAuthorize(). Authorizer not built.");
+    return { ok: false, stage: 'build', error: buildError };
+  }
+  const answer = await biscuitEngineStep('build', function () {
+    return lib.authorize(text, 0, x, p.source, params, run.queries || [],
+                         run.limits || {});
+  });
+  if (!answer.ok) {
+    log.debug("Leaving biscuitAuthorize(). " + answer.stage);
+    return { ok: false,
+             stage: answer.stage === 'parse' ? 'parse' :
+               answer.stage === 'library' ? 'library' : 'build',
+             error: answer.error };
+  }
+  const rows = answer.rows.map(function (/** @type {any[]} */ facts) {
+    return facts.map(function (/** @type {any[]} */ terms) {
+      return terms.map(biscuitTerm);
+    });
+  });
+  const out = { ok: true, rows: rows, queryError: answer.queryError,
+                authorizeError: answer.authorizeError,
+                blocks: answer.blocks, work: answer.work };
+  log.debug("Leaving biscuitAuthorize(). blocks=" + answer.blocks);
+  return out;
+}
+
+// The most an addon string argument may hold (bsc_napi.c's MAX_ARG_TEXT).
+const BISCUIT_MAX_ARGUMENT = 1024 * 1024;
+
+// One engine call, in a slot, as `{ ok, ... }` whatever happens to it
+// (#2413's integration review, S3). The addon THROWS a TypeError while it
+// copies its arguments (a string over 1 MiB, a date before 1970, more than
+// 4096 parameters, an integer it cannot hold) and REJECTS when the work
+// itself fails outside the engine's own answer (its arena or the queue);
+// the reference engine answered `{ ok: false, stage }` for all of it, and a
+// caller (gnap_rs.ts's authenticate()) awaits this without a catch. A throw
+// is the step's own stage (`thrown`, the arguments a caller built); a
+// rejection is `library`. JSON the engine cannot have written is `library`
+// too.
+async function biscuitEngineStep(thrown, call) {
+  log.debug("Entering biscuitEngineStep().");
+  let text;
+  try {
+    text = await biscuitInSlot(function () {
+      let promise;
       try {
-        rows.push(authorizer.queryWithLimits(bg.Rule.fromString(queries[i]),
-                                             run.limits)
-          .map(function (/** @type {any} */ f) {
-            return f.terms();
-          }));
+        promise = call();
       } catch (e) {
-        log.debug("Caught in biscuitAuthorize(): " + biscuitErrorText(e));
-        queryError = e;
-        break;
+        // A synchronous throw: the arguments.
+        log.debug("Caught in biscuitEngineStep(): " +
+                  ((e && e.message) || e));
+        return Promise.resolve({ thrownSync: e });
       }
-    }
-    let authorizeError;
-    if (!queryError) {
-      try {
-        authorizer.authorizeWithLimits(run.limits);
-        authorizeError = null;
-      } catch (e) {
-        log.debug("Caught in biscuitAuthorize(): " + biscuitErrorText(e));
-        authorizeError = e;
-      }
-    }
-    const blocks = token.countBlocks();
-    log.debug("Leaving biscuitAuthorize(). blocks=" + blocks);
-    return { ok: true, rows: rows, queryError: queryError,
-             authorizeError: authorizeError, blocks: blocks };
-  } finally {
-    if (authorizer) {
-      authorizer.free();
-    }
-    token.free();
+      return promise;
+    });
+  } catch (e) {
+    log.debug("Caught in biscuitEngineStep(): " + ((e && e.message) || e));
+    log.debug("Leaving biscuitEngineStep(). Rejected.");
+    return { ok: false, stage: 'library', error: e };
+  }
+  if (text && typeof text === 'object' && text.thrownSync) {
+    log.debug("Leaving biscuitEngineStep(). Thrown.");
+    return { ok: false, stage: thrown, error: text.thrownSync };
+  }
+  try {
+    const answer = JSON.parse(text);
+    log.debug("Leaving biscuitEngineStep().");
+    return answer;
+  } catch (e) {
+    log.debug("Caught in biscuitEngineStep(): " + ((e && e.message) || e));
+    log.debug("Leaving biscuitEngineStep(). Unreadable answer.");
+    return { ok: false, stage: 'library', error: e };
   }
 }
 
 /**
  * Appends a block to a biscuit — the attenuation a resource server makes
  * without the authorization server. The token is verified first: the
- * library will not open one it has not verified.
+ * engine will not open one it has not verified.
  *
  * `prepare()` is called once the token has parsed, and answers the block
  * (`{ source, params }`) or `{ refusal }`, which is passed back untouched.
@@ -18390,44 +19277,63 @@ async function biscuitAuthorize(value, publicKey, run) {
  */
 async function biscuitAttenuate(value, publicKey, prepare) {
   log.debug("Entering biscuitAttenuate().");
-  let bg;
+  const x = biscuitRawKey(publicKey, 'x');
+  if (!x) {
+    log.debug("Leaving biscuitAttenuate(). Public key unusable.");
+    return { ok: false, stage: 'key', error: null };
+  }
+  let lib;
   try {
-    bg = await biscuitLibrary();
+    lib = biscuitLibrary();
   } catch (e) {
     log.debug("Caught in biscuitAttenuate(): " + ((e && e.message) || e));
-    log.debug("Leaving biscuitAttenuate(). Library unavailable.");
+    log.debug("Leaving biscuitAttenuate(). Engine unavailable.");
     return { ok: false, stage: 'load', error: e };
   }
-  const parsed = biscuitParse(bg, value, publicKey);
+  const text = String(value);
+  if (Buffer.byteLength(text) > BISCUIT_MAX_ARGUMENT) {
+    log.debug("Leaving biscuitAttenuate(). Token too long.");
+    return { ok: false, stage: 'parse',
+             error: { Format: { DeserializationError: 'the token is ' +
+                                'too long' } } };
+  }
+  // The token is verified BEFORE prepare() is called, which is the
+  // contract (the caller's parameter check answers only for a token that
+  // parsed), so an attenuation still verifies the chain twice: once here
+  // and once in the engine's attenuate(). A resource server attenuates
+  // rarely; an authorization, which is every presentation, verifies once.
+  const parsed = await biscuitEngineStep('parse', function () {
+    return lib.inspect(text, 0, x);
+  });
   if (!parsed.ok) {
     log.debug("Leaving biscuitAttenuate(). " + parsed.stage);
-    return parsed;
+    return { ok: false, stage: parsed.stage, error: parsed.error };
   }
+  let block;
+  let params;
   try {
-    const block = prepare();
+    block = prepare();
     if (block.refusal) {
       log.debug("Leaving biscuitAttenuate(). Refused by the caller.");
       return { ok: false, stage: 'prepare', refusal: block.refusal };
     }
-    let out;
-    try {
-      const builder = bg.Biscuit.block_builder();
-      builder.addCodeWithParameters(block.source, block.params, {});
-      const next = parsed.token.appendBlock(builder);
-      out = next.toBase64();
-      next.free();
-    } catch (e) {
-      log.debug("Caught in biscuitAttenuate(): " + biscuitErrorText(e));
-      log.debug("Leaving biscuitAttenuate(). Library refused.");
-      return { ok: false, stage: 'library', error: e };
-    }
-    log.debug("Leaving biscuitAttenuate(). Appended.");
-    return { ok: true, value: out };
-  } finally {
-    parsed.token.free();
+    params = biscuitParams(block.params);
+  } catch (e) {
+    log.debug("Caught in biscuitAttenuate(): " + ((e && e.message) || e));
+    log.debug("Leaving biscuitAttenuate(). Library refused.");
+    return { ok: false, stage: 'library', error: e };
   }
+  const answer = await biscuitEngineStep('library', function () {
+    return lib.attenuate(text, 0, x, block.source, params);
+  });
+  if (!answer.ok) {
+    log.debug("Leaving biscuitAttenuate(). Engine refused.");
+    return { ok: false, stage: answer.stage === 'parse' ? 'parse' :
+             'library', error: answer.error };
+  }
+  log.debug("Leaving biscuitAttenuate(). Appended.");
+  return { ok: true, value: answer.value };
 }
-
 // --- #453 group A: end ---
 
 // (separator between group regions)
@@ -23797,6 +24703,8 @@ module.exports = {
   // GNAP's three token libraries, held here and nowhere else (#453).
   MACAROON_MIN_ROOT_KEY_BYTES: MACAROON_MIN_ROOT_KEY_BYTES,
   macaroonRootKeyUsable: macaroonRootKeyUsable,
+  macaroonChainSignature: macaroonChainSignature,
+  macaroonImplementation: macaroonImplementation,
   macaroonMint: macaroonMint,
   macaroonImport: macaroonImport,
   macaroonVerify: macaroonVerify,
@@ -23807,9 +24715,11 @@ module.exports = {
   zcapDelegate: zcapDelegate,
   zcapVerifyDelegation: zcapVerifyDelegation,
   biscuitReady: biscuitReady,
+  biscuitEngineInfo: biscuitEngineInfo,
   biscuitMint: biscuitMint,
   biscuitAuthorize: biscuitAuthorize,
   biscuitAttenuate: biscuitAttenuate,
+  biscuitPoolStatus: biscuitPoolStatus,
   // --- #453 group A exports: end ---
   //
   // --- #453 group B exports: begin ---
@@ -23932,6 +24842,10 @@ module.exports = {
   xmlSignatureAlgorithms: xmlSignatureAlgorithms,
   xmlAlgorithmVerdict: xmlAlgorithmVerdict,
   xmlSignatureKeyProblem: xmlSignatureKeyProblem,
+  xmlRsaFloorRegistrationProblem: xmlRsaFloorRegistrationProblem,
+  xmlRsaKeyFacts: xmlRsaKeyFacts,
+  setXmlRsaGrandfathered: setXmlRsaGrandfathered,
+  xmlRsaExemptKeysMalformed: xmlRsaExemptKeysMalformed,
   xmlSignatureKeyTypeUsable: xmlSignatureKeyTypeUsable,
   verifyXmlSignatureValue: verifyXmlSignatureValue,
   sha1SignaturesAllowed: sha1Allowed,
@@ -23950,6 +24864,7 @@ module.exports = {
   // --- JWS / JWT ---
   signJws: signJws,
   verifyJws: verifyJws,
+  jwsAlgorithmsForKey: jwsAlgorithmsForKey,
   // The three that compute a post-quantum signature on libuv's thread pool
   // and resolve with exactly what their synchronous namesakes return. See
   // signJwsAsync() for which callers use them and why the others do not.

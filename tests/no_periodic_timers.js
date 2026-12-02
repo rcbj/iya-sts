@@ -138,7 +138,15 @@ const ALLOWED = {
   // bundle's poll above is the precedent.
   'report/report.bundle.js|tick|timeout': { permanent:
     'the announcement poll of common/web_announcements.ts, in the reports ' +
-    'bundle the image build writes, in the browser (#1086)' }
+    'bundle the image build writes, in the browser (#1086)' },
+  'risk/risk_install.ts|download|timeout': { permanent:
+    'not periodic: one download\'s idle timeout, which destroys the ' +
+    'request (#2403). Caught by the recursion rule because a redirect ' +
+    'calls download() again, at most MAX_REDIRECTS times' },
+  'risk/risk_install.ts|fetchText|timeout': { permanent:
+    'not periodic: one page fetch\'s idle timeout, which destroys the ' +
+    'request (#2403). Caught by the recursion rule because a redirect ' +
+    'calls fetchText() again, once' }
 };
 
 // ---------------------------------------------------------------------------

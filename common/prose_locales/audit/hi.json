@@ -875,6 +875,10 @@
     "en": "eee8659e029f0eb1",
     "text": "एक व्यवस्थापक ने एक व्यक्ति के साइन-इन नाम बदले"
   },
+  "audit.actions.admin.localized-claims.set.label": {
+    "en": "4ee1342cbb24c709",
+    "text": "एक व्यवस्थापक ने एक व्यक्ति के दावे की भाषा बदली"
+  },
   "audit.actions.admin.mfa.totp.cleared.label": {
     "en": "478c7ee15248637f",
     "text": "एक ऑपरेटर ने किसी का प्रमाणक ऐप साफ़ किया"
@@ -2622,5 +2626,9 @@
   "audit.actions.xacml.pep.cluster.proxy.clear.label": {
     "en": "c2812e5d21fb6dd4",
     "text": "एक दूरस्थ PEP क्लस्टर का रिवर्स-प्रॉक्सी कॉन्फ़िगरेशन हटाया गया"
+  },
+  "audit.actions.krb5.keytab.superseded.label": {
+    "en": "7d64509014cf6157",
+    "text": "किसी व्यक्ति की निर्यात की गई keytab को नई कुंजियों ने प्रतिस्थापित किया"
   }
 }

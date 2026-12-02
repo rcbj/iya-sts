@@ -2071,7 +2071,8 @@ const CODES = [
     summary: 'An LDAP operation changed the store and the commit of that ' +
       'change failed, so it was answered unavailable (52) instead of its ' +
       'result (#351); the change is still in memory and its write is ' +
-      'retried.',
+      'retried. A value the store DROPPED is STS-STORE-0183, ' +
+      'unwillingToPerform (53).',
     spec: 'RFC 4511 section 4.1.9' },
   { code: 'STS-STORE-0068',
     summary: 'This process\'s event loop was blocked past the warning ' +
@@ -2214,7 +2215,8 @@ const CODES = [
       'long, a MariaDB strict-mode refusal) that would wedge the realm\'s ' +
       'every later write if re-journalled; every other row in the batch ' +
       'committed, the realm keeps flushing, and a post-mortem audit row ' +
-      'records what was dropped.',
+      'records what was dropped. A request waiting for that commit is ' +
+      'answered as failed (STS-STORE-0183).',
     spec: '' },
   { code: 'STS-STORE-0100',
     summary: 'A value was refused on MariaDB because it is longer than its ' +
@@ -2310,16 +2312,20 @@ const CODES = [
     summary: 'A directory flush dropped one row whose value the database ' +
       'can never store (a NUL byte, or another permanent data error) and ' +
       'committed every other row of the batch (#1391). The entry stays in ' +
-      'this process\'s memory and is absent from the store until the ' +
-      'process restarts; the next flush does not send the same value again.',
-    spec: 'none — logged; the request that wrote it was already answered' },
+      'this process\'s memory and is absent from the store; the dropped ' +
+      'row is kept out of the shadow, so an identical retry is sent again ' +
+      'and refused again (STS-STORE-0183). Nothing in memory is rolled back.',
+    spec: 'none — logged; a request waiting for the commit is refused ' +
+      '(STS-STORE-0183)' },
   { code: 'STS-STORE-0169',
     summary: 'A realm or settings save dropped one value the database can ' +
       'never store (a NUL, half of a surrogate pair, or another permanent ' +
       'data error) and committed everything else in the flush (#1463). The ' +
-      'value stays in this process\'s memory and is absent from the store ' +
-      'until the process restarts; the next flush does not send it again.',
-    spec: 'none — logged; the request that wrote it was already answered' },
+      'value stays in this process\'s memory and is absent from the store; ' +
+      'it is kept out of the shadow, so an identical retry is sent again ' +
+      'and refused again (STS-STORE-0183). Nothing in memory is rolled back.',
+    spec: 'none — logged; a request waiting for the commit is refused ' +
+      '(STS-STORE-0183)' },
   // ===== CLUSTER ===========================================================
   { code: 'STS-STORE-0170',
     summary: 'The service did not start because the database password is a well-known default.' },
@@ -2412,6 +2418,18 @@ const CODES = [
       'whose row this process wrote meanwhile; a value written here in that ' +
       'moment may read as the stored one until the next change.',
     spec: 'Log line' },
+  { code: 'STS-STORE-0183',
+    summary: 'A request that waited for its commit wrote a value the store ' +
+      'can never hold, and the flush\'s isolation dropped it while the ' +
+      'rest committed (STS-STORE-0092, 0168, 0169). The request is ' +
+      'answered as a PERMANENT failure (ASVS 5.0.0 2.3.3, #1590): no ' +
+      'Retry-After, and an identical retry is refused again because the ' +
+      'dropped value stays out of the shadow. Only the request whose own ' +
+      'keys were dropped is refused, and only when that request\'s latest ' +
+      'write of the key is the one the flush took. Nothing in memory is ' +
+      'rolled back.',
+    spec: 'HTTP 500 server_error with no Retry-After; LDAP ' +
+      'unwillingToPerform (53); Kerberos KRB_ERR_GENERIC (60)' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +
@@ -4168,9 +4186,11 @@ const CODES = [
     summary: 'A warning at start: the PKCS#11 calls this process can run at ' +
       'once with realm keys in the HSM (keys.pkcs11Sessions times its ' +
       'threads) reach libuv\'s thread pool size (UV_THREADPOOL_SIZE), ' +
-      'which they share with password hashing and post-quantum signing. ' +
-      'Nothing blocks the event loop; a slow token could hold every pool ' +
-      'thread. The line names the size that leaves room (#1955).',
+      'which they share with password hashing, post-quantum signing and ' +
+      'GNAP biscuit authorizations (which crypto.js caps per thread at ' +
+      '(UV_THREADPOOL_SIZE - 1) / threads, #2413). Nothing blocks the ' +
+      'event loop; a slow token could hold every pool thread. The line ' +
+      'names the size that leaves room (#1955).',
     spec: '' },
   { code: 'STS-KEYS-0211',
     summary: 'The thread that makes a PKCS#11 token\'s non-cryptographic ' +
@@ -4320,6 +4340,47 @@ const CODES = [
       'needed it fails as a signing failure.',
     spec: 'an error log line; the signing fails as it would for any ' +
       'unusable key' },
+  { code: 'STS-KEYS-0254',
+    summary: 'A value stored sealed under a data encryption key, or a data ' +
+      'encryption key wrapped under the key-encryption key, carries an ' +
+      'AES-GCM authentication tag that is not 128 bits, and was refused ' +
+      'before it was deciphered (ASVS 5.0.0 11.3.3). This service writes ' +
+      'only 128-bit tags, so the stored value was altered or was not ' +
+      'written here.',
+    spec: 'a warning log line; the read fails as it would for a value that ' +
+      'does not open' },
+  { code: 'STS-KEYS-0255',
+    summary: 'An XML signature (SAML, WS-Federation, WS-Trust, the Redirect ' +
+      'binding, an RFC 7522 assertion) was made with an RSA key smaller ' +
+      'than saml.xmlSignatureMinRsaBits (2048 in product), and the key is ' +
+      'not listed in saml.xmlSignatureRsaExemptKeys. It was refused before ' +
+      'any cryptography (ASVS 5.0.0 11.2.3). Logged once per key with the ' +
+      'certificate\'s subject and the key digest that exempts it.',
+    spec: 'the caller\'s refusal of a signature it cannot check; a ' +
+      'warning log line, once per key' },
+  { code: 'STS-KEYS-0256',
+    summary: 'A certificate registered to verify XML signatures (a service ' +
+      'provider\'s signing or metadata certificate, an RFC 7522 issuer\'s ' +
+      'oauthSamlAssertionSigningCertificate, a federation relationship\'s ' +
+      'fedSigningCertificate) has an RSA key smaller than ' +
+      'saml.xmlSignatureMinRsaBits and is not listed in ' +
+      'saml.xmlSignatureRsaExemptKeys (or grandfathered for that same ' +
+      'entry), so every signature it made would be refused ' +
+      '(STS-KEYS-0255). Nothing was written (ASVS 5.0.0 11.2.3).',
+    spec: 'a refusal on the console and in the /admin-api answer, naming ' +
+      'both settings and the key digest that exempts it' },
+  { code: 'STS-KEYS-0257',
+    summary: 'A value written to saml.xmlSignatureRsaExemptKeys has an entry ' +
+      'that is not the hex SHA-256 of a SubjectPublicKeyInfo (64 ' +
+      'hexadecimal characters once colons are removed). The setting was ' +
+      'not changed.',
+    spec: 'the settings write refused with a sentence' },
+  { code: 'STS-KEYS-0258',
+    summary: 'A caller asked the shared JWT verifier (`verifyJws()` or ' +
+      '`verifyJwsAsync()`) to verify a token without naming the algorithms ' +
+      'it accepts. Nothing was verified: the list may never come from the ' +
+      'token itself (RFC 8725 section 3.1). A defect in the caller.',
+    spec: 'the verification fails as an invalid token would' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +
@@ -9004,8 +9065,11 @@ const CODES = [
   { code: 'STS-AUTHN-0544',
     summary: 'A sign-in appearance colour was not saved: with it, the ' +
       'realm\'s text or its links would fall below WCAG 2.2 AA contrast ' +
-      '(4.5:1) against the card (branding.textColor, branding.accentColor ' +
-      'against branding.cardColor) (#717).',
+      '(4.5:1) against the card of the same palette ' +
+      '(branding.textColor and branding.accentColor against ' +
+      'branding.cardColor, or branding.darkTextColor and ' +
+      'branding.darkAccentColor against branding.darkCardColor) ' +
+      '(#717, #1324).',
     spec: 'none (a console or management API refusal, HTTP 400)' },
   { code: 'STS-AUTHN-0545',
     summary: 'A sign-in logo was not saved: its bytes are not a PNG, a ' +
@@ -12965,6 +13029,18 @@ const CODES = [
       'for the next run; until then the tokens it would reach are decided ' +
       'again only when presented.',
     spec: 'none (recorded only)' },
+  { code: 'STS-OAUTH-1030',
+    summary: 'UserInfo refused an access token whose subject names nobody ' +
+      'now: the person it was issued for was deleted. Its username is not ' +
+      'used instead, because a new person may hold that name (product ' +
+      'mode, `mode.refusesTokenForGoneSubject()`).',
+    spec: '401 invalid_token with a WWW-Authenticate challenge (RFC 6750 ' +
+      'section 3.1)' },
+  { code: 'STS-OAUTH-1031',
+    summary: 'The groups endpoint refused an access token whose subject ' +
+      'names nobody now: the person it was issued for was deleted (product ' +
+      'mode, `mode.refusesTokenForGoneSubject()`).',
+    spec: '401 invalid_token with a WWW-Authenticate challenge' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +
@@ -13609,6 +13685,30 @@ const CODES = [
       'document is sent as it was built: the model describes the wire and ' +
       'does not reshape it, so this is a model gap to close.',
     spec: 'none (recorded only; the document is unchanged)' },
+  { code: 'STS-SAML-0122',
+    summary: 'An XML signature by an RSA key under ' +
+      'saml.xmlSignatureMinRsaBits was ACCEPTED because the key was ' +
+      'registered in this realm before 1.2.0 (grandfathered, #2404) and ' +
+      'saml.xmlSignatureRsaHonourGrandfathered is on. Logged once per key ' +
+      'per process, and once when a realm\'s keys are recorded. The key ' +
+      'stops verifying in 1.3.0 unless its digest is added to ' +
+      'saml.xmlSignatureRsaExemptKeys.',
+    spec: 'none (a warning; the signature verifies)' },
+  { code: 'STS-SAML-0123',
+    summary: 'The one-time record of the RSA keys under 2048 bits a realm ' +
+      'had registered when 1.2.0 first ran (the saml.xml-rsa-grandfather ' +
+      'job) could not be made: a directory read failed. Nothing was ' +
+      'recorded, so those keys are refused until a later run records them.',
+    spec: 'none (the job fails and runs again)' },
+  { code: 'STS-SAML-0124',
+    summary: 'A configured SAML metadata trust anchor ' +
+      '(saml2.metadataTrustAnchors, or the saml-metadata-signer ' +
+      'truststore) is not used: its key makes ' +
+      'no XML signature this service verifies, or is an RSA key under ' +
+      'saml.xmlSignatureMinRsaBits that is neither exempted nor ' +
+      'grandfathered. A document that only it could verify is refused. ' +
+      'Logged once per anchor per process.',
+    spec: 'none (a log line; the anchor is left out)' },
   { code: 'STS-WSTRUST-0001',
     summary: 'The RequestSecurityToken body is not well-formed XML (or is ' +
       'empty), so no operation could be read from it.',
@@ -16933,7 +17033,9 @@ const CODES = [
   { code: 'STS-KRB-0259',
     summary: 'An AS-REQ or TGS-REQ changed the store and the commit of ' +
       'that change failed, so it was answered KDC_ERR_SVC_UNAVAILABLE ' +
-      'instead of its reply; the change is retried (GitHub run #569).',
+      'instead of its reply; the change stays in memory and the store\'s ' +
+      'own retry writes it once the store answers again (GitHub run ' +
+      '#569). A value the store DROPPED is STS-STORE-0183 instead.',
     spec: 'KDC_ERR_SVC_UNAVAILABLE (29); RFC 4120 7.5.9' },
   { code: 'STS-KRB-0260',
     summary: 'A PKINIT PKAuthenticator carried an MS-PKCA paChecksum2 over ' +
@@ -16962,6 +17064,22 @@ const CODES = [
       'KDC_ERR_PREAUTH_FAILED rather than answered as Diffie-Hellman ' +
       '(draft-ietf-kitten-pkinit-pqc, editor\'s copy).',
     spec: 'KDC_ERR_PREAUTH_FAILED (24); draft-ietf-kitten-pkinit-pqc' },
+  { code: 'STS-KRB-0265',
+    summary: 'A person\'s Kerberos keys were derived again (a password set, ' +
+      'or a verified sign-in at a raised krb5.s2kIterations) and the new ' +
+      'key version supersedes the one in a keytab they exported (#59). ' +
+      'kinit -k with that keytab is refused from now on; the person (or ' +
+      'an administrator) exports a new one. Recorded on the audit row and ' +
+      'logged once, when it happens.',
+    spec: 'none (an audit row; the derivation succeeded)' },
+  { code: 'STS-KRB-0266',
+    summary: 'The one-time backfill of exported person keytabs from the ' +
+      'audit log (the krb5.keytab-export-backfill job) could not be made ' +
+      'in a realm: the audit rows or a person\'s key information could not ' +
+      'be read or written. Until it is made, a person whose keys are below ' +
+      'the wanted count is warned that a keytab they may have exported ' +
+      'will stop working.',
+    spec: 'none (the job fails and runs again)' },
   { code: 'STS-LDAP-0001',
     summary: 'An LDAP simple bind presented the reserved password this ' +
       'service refuses in every protocol.',
@@ -17929,6 +18047,24 @@ const CODES = [
     summary: 'A person LDIF import was refused because the file is larger ' +
       'than 1 MiB, more than any one person\'s record (#2403).',
     spec: 'action result with the reason (HTTP 400)' },
+  // Language-tagged claims (#1328). Numbered clear of the next free code,
+  // because other branches take that in parallel.
+  { code: 'STS-LDAP-0300',
+    summary: 'A person\'s stsLocalizedClaims could not be read (it is not ' +
+      'JSON, or not an object, or a cell is not a language of one of the ' +
+      'eight claims). Issuance treats the unreadable document as absent ' +
+      'and skips a bad cell; the value is not logged (#1328).',
+    spec: 'none — logged' },
+  { code: 'STS-LDAP-0301',
+    summary: 'A localized-claims write named a person this realm\'s ' +
+      'directory does not hold. Nothing was written (#1328).',
+    spec: 'none — logged; the door answers HTTP 400 {ok:false, errors}' },
+  { code: 'STS-LDAP-0302',
+    summary: 'Localized claims were asked for before the directory slot ' +
+      'was filled, or setDirectory() was given nothing. Discovery ' +
+      'publishes the configured offer only, and a write is refused ' +
+      '(#1328).',
+    spec: 'none — logged; the door answers HTTP 400 {ok:false, errors}' },
   { code: 'STS-ATTR-0001',
     summary: 'An attribute source\'s driver (or Knex) is not installed: the ' +
       'dialect\'s package is an optional one, installed into the image with ' +
@@ -22971,8 +23107,8 @@ const CODES = [
       '(WWW-Authenticate: GNAP)' },
   { code: 'STS-GNAP-0310',
     summary: 'A GNAP macaroon could not be minted or checked: the model ' +
-      'does not round-trip as caveats, the root key is too short, or the ' +
-      'macaroon library refused.',
+      'does not round-trip as caveats, the root key is too short, or ' +
+      'common/crypto.js could not compute the chain.',
     spec: '' },
   { code: 'STS-GNAP-0311',
     summary: 'A presented macaroon is not unpadded base64url, or not a ' +
@@ -23007,7 +23143,7 @@ const CODES = [
       'resource server (WWW-Authenticate: GNAP)' },
   { code: 'STS-GNAP-0317',
     summary: 'A macaroon attenuation was refused: empty, outside the ' +
-      'exp/nbf/aud/access grammar, or refused by the library.',
+      'exp/nbf/aud/access grammar, or the bytes are not a macaroon.',
     spec: '' },
   { code: 'STS-GNAP-0320',
     summary: 'A biscuit could not be minted or verified with the keys ' +
@@ -23015,7 +23151,8 @@ const CODES = [
       'emitted a value that is not token68.',
     spec: '' },
   { code: 'STS-GNAP-0321',
-    summary: 'The biscuit WASM library could not be loaded.',
+    summary: 'The biscuit engine (the native addon common/crypto_impl/' +
+      'biscuit/ builds, #2413) could not be loaded.',
     spec: 'HTTP 401 invalid_token at a resource server; at issuance the ' +
       'token is left out' },
   { code: 'STS-GNAP-0322',
@@ -25228,6 +25365,13 @@ const CODES = [
       'now. An administrator adding an owner repairs it (rcbj, ' +
       '2026-11-15).',
     spec: 'none — a warning in the log' },
+  { code: 'STS-SVCACCT-0069',
+    summary: 'A person created as a service account was written and the ' +
+      'service-account attributes could not be (the directory refused ' +
+      'them after the precheck passed), so the entry is deleted again, ' +
+      'before any credential is set, and the create refused (ASVS 5.0.0 ' +
+      '2.3.3, #1590). Kept, it would be an ordinary person under the name.',
+    spec: 'HTTP 400 { ok: false, errors }' },
   // ===== XACML =============================================================
   { code: 'STS-XACML-0001',
     summary: 'A request reached an XACML endpoint while the family is ' +
@@ -30367,6 +30511,28 @@ const CODES = [
     summary: 'A request to reveal a masked value named an entry this ' +
       'realm\'s directory does not hold; nothing was recorded.',
     spec: 'HTTP 404 { ok: false, errors }' },
+  { code: 'STS-ADMIN-0998',
+    summary: 'A trust realm was created in product mode and its bootstrap ' +
+      'administrator could not be made, or could not be given its generated ' +
+      'password (STS-ADMIN-0789), so the realm is removed again (its key ' +
+      'rows deleted, which every other node follows) and the create ' +
+      'refused (ASVS 5.0.0 2.3.3, #1590): kept, it would have a console ' +
+      'nobody can enter under an id a second create refuses as taken.',
+    spec: 'HTTP 400 { ok: false, errors }' },
+  // Language-tagged claims (#1328). Numbered clear of the next free code,
+  // because other branches take that in parallel.
+  { code: 'STS-ADMIN-1100',
+    summary: 'A localized-claims write was malformed: the claim is not one ' +
+      'of the eight, the language tag is not well-formed, a value is over ' +
+      '4000 characters, a claim holds more than 32 languages, the ' +
+      'document is over 64 KB, or a profile or website value is not an ' +
+      'http(s) URL. Nothing was written (#1328).',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
+  { code: 'STS-ADMIN-1101',
+    summary: 'A localized-claims write was refused by the directory: the ' +
+      'person is not in this realm, the directory slot is empty, or the ' +
+      'write did not land (#1328).',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',
@@ -31559,6 +31725,20 @@ const CODES = [
       'certificate, and their entry has none that can receive mail now. ' +
       'Nobody else\'s certificate is described.',
     spec: 'HTTP 404 { ok: false, errors }' },
+  // Language-tagged claims (#1328). Numbered clear of the next free code,
+  // because other branches take that in parallel. The body stays English
+  // and never carries the code.
+  { code: 'STS-ACCOUNT-0100',
+    summary: 'A person\'s own localized-claims write was malformed: the ' +
+      'claim is not one of the eight, the language tag is not well-formed, ' +
+      'a value is over 4000 characters, a claim holds more than 32 ' +
+      'languages, the document is over 64 KB, or a profile or website ' +
+      'value is not an http(s) URL. Nothing was written (#1328).',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
+  { code: 'STS-ACCOUNT-0101',
+    summary: 'A person\'s own localized-claims write was refused by the ' +
+      'directory (#1328).',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
   { code: 'STS-LOGOUT-0001',
     summary: 'A sign-out named somebody other than the caller while naming ' +
       'another person is closed (logout.anyUser off, or product ' +
@@ -32486,7 +32666,9 @@ const CODES = [
   { code: 'STS-REG-0352',
     summary: 'An application import created the entry but could not write ' +
       'its client secrets (they would not seal, or the directory refused ' +
-      'the write). The application is there without them.',
+      'the write). The entry is deleted again, so nothing is imported ' +
+      '(ASVS 5.0.0 2.3.3, #1590); only if that delete fails is the ' +
+      'application left without them, and the refusal says so.',
     spec: 'none (a console or management API refusal, HTTP 400)' },
   { code: 'STS-REG-0353',
     summary: 'An owner could not be added to or taken off an application: ' +

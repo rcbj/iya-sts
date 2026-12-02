@@ -875,6 +875,10 @@
     "en": "eee8659e029f0eb1",
     "text": "管理員更改了一個人的登入名稱"
   },
+  "audit.actions.admin.localized-claims.set.label": {
+    "en": "4ee1342cbb24c709",
+    "text": "管理員更改了一個人某個宣告的語言"
+  },
   "audit.actions.admin.mfa.totp.cleared.label": {
     "en": "478c7ee15248637f",
     "text": "營運者清除了某人的驗證器應用程式"
@@ -2622,5 +2626,9 @@
   "audit.actions.xacml.pep.cluster.proxy.clear.label": {
     "en": "c2812e5d21fb6dd4",
     "text": "已移除遠端 PEP 叢集的反向代理設定"
+  },
+  "audit.actions.krb5.keytab.superseded.label": {
+    "en": "7d64509014cf6157",
+    "text": "某人匯出的 keytab 已被新金鑰取代"
   }
 }

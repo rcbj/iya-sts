@@ -391,6 +391,9 @@ const USERS_ACTIONS = ['create', 'set-password', 'issue-activation',
                        // Sign-in names a person can use in place of their
                        // uid (#644).
                        'set-pseudonyms',
+                       // A language of a name, address, profile or website
+                       // (#1328).
+                       'set-localized-claims',
                        // The account id a client knows the person by
                        // (#148, Enterprise Extensions `aud_sub`).
                        'set-aud-sub',
@@ -2875,6 +2878,13 @@ class AdminActions {
                    'leaf: the authority that issued it goes in the Client ' +
                    'Truststores.'] });
       }
+      // NO RSA FLOOR HERE (#2404, the review of #2408). A stored
+      // certificate is also the TLS sign-in binding (#1061), so refusing a
+      // small key here would be a new TLS restriction nobody decided, and
+      // LDAP, SCIM and the portal write `userCertificate` with no floor
+      // anyway. A WS-Trust request it signs still meets the floor where it
+      // is verified (STS-KEYS-0255), and one registered before 1.2.0 is
+      // grandfathered there (`common/xml_rsa_grandfathered.js`).
       sha256 = stsCrypto.digest('sha256', der, 'hex');
       const elsewhere = (ldap.certificateHolders(sha256) || [])
         .filter(function (one) {
@@ -5477,6 +5487,43 @@ class AdminActions {
       })();
     }
 
+    // A LANGUAGE OF A NAME, ADDRESS, PROFILE OR WEBSITE (#1328). One cell
+    // of stsLocalizedClaims. The directory is the claim-locales slot, not
+    // a second write of the attribute, so the caps and the tag check are
+    // the same door the portal uses. The value is not on the audit row.
+    if (action === 'set-localized-claims') {
+      const who = String(body.user || body.username || '').trim();
+      if (!who) {
+        log.debug("Leaving AdminActions.usersAction(). A malformed " +
+                  "set-localized-claims.");
+        return this.refused('STS-ADMIN-1100', { ok: false, errors: [
+          'Name the person.'] });
+      }
+      const locales = require('../common/claim_locales');
+      const written = locales.writeCell(who, body);
+      const ok = !!(written && written.ok === true);
+      auditLog.record({
+        category: 'admin', action: 'admin.localized-claims.set',
+        actor: ctx.actor, target: who,
+        outcome: ok ? 'success' : 'failure',
+        summary: (ok ? 'changed' : 'could not change') +
+                 ' a language of ' + who,
+        detail: { username: who, via: ctx.via,
+                  claim: String(body.claim || ''),
+                  locale: String(body.locale || '') } });
+      log.debug("Leaving AdminActions.usersAction(). " +
+                "set-localized-claims " + (ok ? "ok." : "refused."));
+      if (ok) {
+        return { ok: true, claims: written.claims,
+                 offered: written.offered,
+                 message: 'The languages of ' + who + ' were changed.' };
+      }
+      const malformed = written && written.reason === 'malformed';
+      return this.refused(malformed ? 'STS-ADMIN-1100' : 'STS-ADMIN-1101',
+        { ok: false, errors: [(written && written.error) ||
+          'The directory would not write the language document.'] });
+    }
+
     // ENTERPRISE EXTENSIONS SECTION 2.3 (#148): the account id a client
     // knows this person by, sent to that client as the ID Token's `aud_sub`.
     // An empty value removes it. Learned values arrive with Provider
@@ -6197,8 +6244,38 @@ class AdminActions {
           destination: body.destination, secretName: body.secretName });
         answer.serviceAccount = !!flagged.ok;
         if (!flagged.ok) {
-          answer.serviceAccountError = ((flagged as any).errors || [])
-            .join(' ');
+          // THE CREATE IS UNDONE (ASVS 5.0.0 2.3.3, #1590's smaller option).
+          // The precheck above passed, so this is the directory refusing the
+          // write. Kept, the entry would be an ORDINARY person under the
+          // name a service account was asked for: no owner, and the
+          // password policy and sign-in rules of a person. It is deleted
+          // through the same door a person's delete takes, before any
+          // credential is given to it, and the create is refused.
+          const why = ((flagged as any).errors || []).join(' ');
+          const ldap = require('../ldap/ldap_server');
+          // `undo`: nothing outside is told of a person who never stood —
+          // no RISC account-purged, no outbound SCIM delete, no audit row
+          // (the create's row and this refusal's call-log row are the pair).
+          const undone = ldap.deletePerson(result.dn, { undo: true,
+            door: ctx.via === 'api' ? 'POST /admin-api/users/create'
+                                    : 'the admin console' });
+          log.error(this.deps.errorCodes.tag('STS-SVCACCT-0069') +
+                    'admin: "' +
+                    result.username + '" was created and could not be made ' +
+                    'a service account (' + why + '); ' +
+                    (undone && undone.ok ? 'the entry was deleted again.'
+                      : 'the entry could NOT be deleted again.'));
+          log.debug("Leaving AdminActions.usersAction(). Service account " +
+                    "refused after the create; undone.");
+          return this.refused('STS-SVCACCT-0069', { ok: false, errors: [
+            (undone && undone.ok
+              ? 'Nobody was created: "' + result.username + '" could not be ' +
+                'made a service account (' + why + '), so the entry was ' +
+                'removed again.'
+              : '"' + result.username + '" was created and could not be ' +
+                'made a service account (' + why + '), and the entry could ' +
+                'not be removed again: delete it before creating it once ' +
+                'more.')] });
         } else {
           auditLog.record({
             category: 'admin', action: 'admin.service-account.set',
@@ -11277,10 +11354,21 @@ class AdminActions {
       // is given a generated one and it is handed back ONCE, in this result.
       // The console draws it on a page of its own rather than in a redirect,
       // for `/admin/users`' reset-password reason.
-      const seeded = rbac.seedBootstrapAdministrator(result.realm.id);
+      // A SEED THAT THROWS is a seed that did not happen (#1590's smaller
+      // option): it is answered below as one that refused, not as a 500
+      // over a realm that exists.
+      let seeded: any;
+      try {
+        seeded = rbac.seedBootstrapAdministrator(result.realm.id);
+      } catch (e) {
+        log.debug("Caught in realmsAction(): " + ((e && e.message) || e));
+        seeded = { ran: false, threw: true,
+                   why: String((e && e.message) || e) };
+      }
       // And, in product, a realm left with nobody who may enter its console
       // is logged at once (#103, STS-ADMIN-0798).
       rbac.reportClosedConsole(result.realm.id);
+      let seedFailure = '';
       // A REMOTE PEP'S IDENTITY IS A SERVICE ACCOUNT (#1760), owned by the
       // administrators just seeded: the realm's seed put its own
       // `remote-pep-1` in the group before they existed.
@@ -11297,6 +11385,19 @@ class AdminActions {
       const productRealm = !!realms.run(result.realm, function () {
         return mode.isProduct();
       });
+      // A PRODUCT REALM WHOSE BOOTSTRAP ADMINISTRATOR WAS NOT MADE has a
+      // console nobody can enter, the same harm as one with no password
+      // (below). `reason: 'no-directory'` is a process with no directory
+      // at all, where a realm has no console to close, and
+      // `'already-signed-in'` cannot be a realm this call made; anything
+      // else, including a seed that names no reason, is undone.
+      const seedExempt = seeded.reason === 'no-directory' ||
+        seeded.reason === 'already-signed-in';
+      if (productRealm && (seeded.threw ||
+          (seeded.ran === false && !seedExempt))) {
+        seedFailure = 'its bootstrap administrator could not be made (' +
+          String(seeded.why || 'no reason given') + ')';
+      }
       if (seeded.ran && seeded.created && productRealm) {
         realms.run(result.realm, function () {
           const generated = credentials.generatePassword(seeded.username);
@@ -11316,8 +11417,33 @@ class AdminActions {
                       result.realm.id + '" realm\'s bootstrap administrator ' +
                       'could not be given a password: ' +
                       (set.errors || []).join(' '));
+            seedFailure = 'its bootstrap administrator could not be ' +
+              'given a password (' + ((set.errors || []).join(' ') ||
+              'no reason given') + ')';
           }
         });
+      }
+      // A PRODUCT REALM WHOSE ADMINISTRATOR HAS NO PASSWORD IS UNDONE (ASVS
+      // 5.0.0 2.3.3, #1590's smaller option). Product accepts no password
+      // unchecked, so such a realm has a console nobody can enter
+      // (STS-ADMIN-0798) and an administrator who can never sign in, under
+      // an id that a second create would then refuse as taken. It is removed
+      // again, with everything its creation seeded, and the create refused.
+      if (seedFailure) {
+        const undone = realms.remove(result.realm.id);
+        log.error(errorCodes.tag('STS-ADMIN-0998') + 'admin: the "' +
+                  result.realm.id + '" realm was created and ' + seedFailure +
+                  '; ' +
+                  (undone && undone.ok ? 'the realm was removed again.'
+                    : 'the realm could NOT be removed again.'));
+        log.debug("Leaving AdminActions.realmsAction(). create undone.");
+        return this.refused('STS-ADMIN-0998', { ok: false, errors: [
+          undone && undone.ok
+            ? 'Nothing was created: ' + seedFailure + ', so the realm "' +
+              result.realm.id + '" was removed again.'
+            : 'The realm "' + result.realm.id + '" was created, ' +
+              seedFailure + ', and it could not be removed again: remove ' +
+              'it before creating it once more.'] });
       }
       log.debug("Leaving AdminActions.realmsAction(). create ok, " +
                 Object.keys(result.realm.overrides).length + " setting(s).");

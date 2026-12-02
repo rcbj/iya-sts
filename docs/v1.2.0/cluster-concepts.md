@@ -428,6 +428,9 @@ node. A browser that signs in through `node-a` and is redirected may land on
   committed. If the commit fails, the client gets `503` with `Retry-After`
   instead of the success, or LDAP result `unavailable` (52) for an LDAP
   write ([Persistence](persistence.md#with-a-database-store-a-write-is-answered-only-after-it-has-committed)).
+  A request whose own value the database can never hold, dropped while the
+  rest of the write committed, is answered as a permanent failure instead:
+  `500` with no `Retry-After`, or LDAP `unwillingToPerform` (53).
   A response sent before its commit is an acknowledgement a crashed node
   could lose.
 - **Messages a node sends wait too** (active-active). A back-channel logout,

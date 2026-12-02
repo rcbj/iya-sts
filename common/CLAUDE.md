@@ -20,7 +20,7 @@ more than one family needs it, not because it felt general.
 | `config.js` | Every setting this service has, and the refusal to start without one. The only module `helpers.js` depends on. |
 | `helpers.js` | Log, keys, `signJwt()`, `userFor()`, the cross-protocol parsers. |
 | `job_log.ts` | A scheduler job's routine `info` is written at debug: `JobLog.during()` around each of `cluster/scheduler.ts`'s three `job.run()` calls. A warning, an error, and an info line that carries an `STS-` code stay at the level asked. `cluster/CLAUDE.md`, *A job's body logs only when something is wrong*. |
-| `crypto.js` | **EVERY SIGNATURE AND EVERY CIPHER IN THIS SERVICE, since 2026-08-27.** XML Signature and XML Encryption, JWS, JWE, key and certificate generation, thumbprints, constant-time comparison — and since 2026-09-21 (#40) signatures over raw bytes and TPM 2.0 KDFa / MakeCredential (section 8), and since 2026-09-22 (#173) the Kerberos PRF and KRB-FX-CF2 (section 9), and since 2026-09-23 (#105) WebAuthn's COSE signatures (`verifyCoseSignature()`, RFC 9053/8230/9964 — PS256/384/512 and ML-DSA-44/65/87 among them) and the attestation structures: a TPM's TPMT_PUBLIC, TPMS_ATTEST and TPMT_SIGNATURE, Android's KeyDescription, Apple's nonce and FIDO's AAGUID extension (section 10). **And since 2026-09-23 (#168) XML Encryption 1.1's `rsa-oaep` with a named digest and MGF1 (SHA-256 by default) and ECDH-ES key agreement (ConcatKDF, AES key wrap) in both directions, and a caller's allow-list on `decryptElement()` (`allowedCiphers`, `allowedKeyManagement`, `allowedOaepDigests`), asked before any key operation** — which is what a federation relationship decrypts a partner's assertion under (`federation/CLAUDE.md`). **And since 2026-09-22 (#63) DKIM signing (RFC 6376 relaxed/relaxed, rsa-sha256 and RFC 8463 ed25519-sha256) and a verifier for this service's own tests (section 12)**, so the mail channel's SMTP transport signs through here and never through nodemailer's own signer (3ba). **And since 2026-10-05 (#178) HTTP Message Signatures (RFC 9421, `;req` included, every JWS algorithm under section 3.3.7 with post-quantum ones among them) and Content-Digest (RFC 9530) (section 14), moved here out of `gnap/`, and `digest()`, `hkdf()`, `publicKeyFromJwk()`, `publicKeyOf()` and `spkiDerOf()` (section 15). rcbj's rule as restated that day covers EVERY cryptographic operation in every protocol, digests and key import included, not only signatures and ciphers**: a feature module calls this file and never node's `crypto`. **#453 (2026-10-07) moved the rest of the service onto it** — 130 files — with section 17: `sha1Digest(purpose, …)` (SHA-1 only for a closed list of purposes a specification fixes: SAML artifact SourceID, UUIDv5, key identifiers, OCSP CertID and ETag, a displayed fingerprint, SPIRE agent paths), `hmac()`, `parseCertificate()`, `privateKeyFrom()`, `generateKeyPairSync/Async()`, `signBytes()` / `signatureValid()`, `digestSupported()`, and each sweep group's own region (GNAP's macaroon, zcap and Biscuit libraries held here and nowhere else; OCSP CertID hashes and pkijs's engine; SCEP's content cipher and key transport; TPM name digests; RFC 7616 HTTP Digest; `bytesEqualConstantTime()` for bytes, where `constantTimeEquals()` compares text). `tests/crypto_centralised.js` fails on `require('crypto')` anywhere but here, `pq_native.js`, `pq_jose.js` and the vendored copies, and on a token-format library required outside this file; its PENDING list (`authn/webauthn.js`'s standalone path for the parent's cross-implementation test) may only shrink. Its RFC 8941 codec is `structured_fields.ts`, a static utility class, because a module `crypto.js` requires is loaded before the composition root and cannot hold an instance it builds. A LEAF — it sits UNDER `helpers.js` and may never require it back. See below. |
+| `crypto.js` | **EVERY SIGNATURE AND EVERY CIPHER IN THIS SERVICE, since 2026-08-27.** XML Signature and XML Encryption, JWS, JWE, key and certificate generation, thumbprints, constant-time comparison — and since 2026-09-21 (#40) signatures over raw bytes and TPM 2.0 KDFa / MakeCredential (section 8), and since 2026-09-22 (#173) the Kerberos PRF and KRB-FX-CF2 (section 9), and since 2026-09-23 (#105) WebAuthn's COSE signatures (`verifyCoseSignature()`, RFC 9053/8230/9964 — PS256/384/512 and ML-DSA-44/65/87 among them) and the attestation structures: a TPM's TPMT_PUBLIC, TPMS_ATTEST and TPMT_SIGNATURE, Android's KeyDescription, Apple's nonce and FIDO's AAGUID extension (section 10). **And since 2026-09-23 (#168) XML Encryption 1.1's `rsa-oaep` with a named digest and MGF1 (SHA-256 by default) and ECDH-ES key agreement (ConcatKDF, AES key wrap) in both directions, and a caller's allow-list on `decryptElement()` (`allowedCiphers`, `allowedKeyManagement`, `allowedOaepDigests`), asked before any key operation** — which is what a federation relationship decrypts a partner's assertion under (`federation/CLAUDE.md`). **And since 2026-09-22 (#63) DKIM signing (RFC 6376 relaxed/relaxed, rsa-sha256 and RFC 8463 ed25519-sha256) and a verifier for this service's own tests (section 12)**, so the mail channel's SMTP transport signs through here and never through nodemailer's own signer (3ba). **And since 2026-10-05 (#178) HTTP Message Signatures (RFC 9421, `;req` included, every JWS algorithm under section 3.3.7 with post-quantum ones among them) and Content-Digest (RFC 9530) (section 14), moved here out of `gnap/`, and `digest()`, `hkdf()`, `publicKeyFromJwk()`, `publicKeyOf()` and `spkiDerOf()` (section 15). rcbj's rule as restated that day covers EVERY cryptographic operation in every protocol, digests and key import included, not only signatures and ciphers**: a feature module calls this file and never node's `crypto`. **#453 (2026-10-07) moved the rest of the service onto it** — 130 files — with section 17: `sha1Digest(purpose, …)` (SHA-1 only for a closed list of purposes a specification fixes: SAML artifact SourceID, UUIDv5, key identifiers, OCSP CertID and ETag, a displayed fingerprint, SPIRE agent paths), `hmac()`, `parseCertificate()`, `privateKeyFrom()`, `generateKeyPairSync/Async()`, `signBytes()` / `signatureValid()`, `digestSupported()`, and each sweep group's own region (GNAP's zcap and Biscuit libraries held here and nowhere else, and the macaroon chain computed here on OpenSSL since #2414; OCSP CertID hashes and pkijs's engine; SCEP's content cipher and key transport; TPM name digests; RFC 7616 HTTP Digest; `bytesEqualConstantTime()` for bytes, where `constantTimeEquals()` compares text). `tests/crypto_centralised.js` fails on `require('crypto')` anywhere but here, `pq_native.js`, `pq_jose.js` and the vendored copies, and on a token-format library required outside this file; its PENDING list (`authn/webauthn.js`'s standalone path for the parent's cross-implementation test) may only shrink. Its RFC 8941 codec is `structured_fields.ts`, a static utility class, because a module `crypto.js` requires is loaded before the composition root and cannot hold an instance it builds. A LEAF — it sits UNDER `helpers.js` and may never require it back. See below. |
 | `app.js` | The express app and every middleware. Requiring it is how a protocol module gets somewhere to register. |
 | `admin_stats.js` | The counters, the revocation set, and `recordAuthentication()` — the single authentication funnel. |
 | `audit.js` | What happened, when, and to whom, as discrete events. Sits BESIDE `admin_stats.js`, not under it. |
@@ -477,8 +477,46 @@ octets, and no compact serialization can carry them. `aesKeyWrap()` and
 8. **A 1024-bit RSA key verified a JWS.** RFC 7518 section 3.3 and RFC 8230
    section 5 (COSE) say 2048 MUST; refused in PRODUCT
    (`mode.usesBrokenAlgorithms()`, REQUIREMENTS `jose-key-sizes`),
-   accepted in development so a client holding one can be exercised. XMLDSig
-   and the raw proofs have no floor and get none.
+   accepted in development so a client holding one can be exercised. The
+   raw proofs have no floor. **XMLDSig has one since 2026-12-01** (ASVS
+   5.0.0 11.2.3, rcbj): `saml.xmlSignatureMinRsaBits` (2048 in product, 0
+   in development, per realm), asked by `xmlRsaFloorProblem()` where each
+   XML verifier resolves its key, so the refusal is its own code
+   (`STS-KEYS-0255`, logged once per key with the subject and the key
+   digest) and never "does not verify". One partner is let through by its
+   key's SPKI SHA-256 in `saml.xmlSignatureRsaExemptKeys`, not by an
+   attribute per entry kind: a key is what every XML path (service
+   provider, federation relationship, WS-Trust, WS-Federation, RFC 7522)
+   has in hand. **A key REGISTERED before 1.2.0 is grandfathered** (rcbj's
+   decision on the review of #2408): `xml_rsa_grandfathered.js`'s one-time
+   per-realm job records the digests of the sub-2048 keys the realm's SAML
+   applications, federation partners and stored certificates hold, in a
+   per-realm minted store (not a setting: the default realm's settings are
+   every realm's defaults), and hands `crypto.js` the question through
+   `setXmlRsaGrandfathered()` (this file is a leaf). `xmlRsaFloorVerdict()`
+   accepts a recorded key while `saml.xmlSignatureRsaHonourGrandfathered`
+   is on, logging `STS-SAML-0122` once per key per process; 1.3.0 turns it
+   off. A registration under the floor is refused at its door
+   (`STS-KEYS-0256`), and the exempt list's entries are held to 64 hex
+   characters (`STS-KEYS-0257`, also said at a start for a value from the
+   file or the environment). The review of #2408 settled six things:
+   **a registration asks only the exempt list, or the grandfather record
+   for that same entry** (`{ registration, partner }`, so a partner's
+   metadata consumed again keeps its key and the digest cannot go onto a
+   new partner, and nothing is logged); **the RFC 7522 issuer's
+   `oauthSamlAssertionSigningCertificate` and the SAML metadata trust
+   anchors are XML signers too** — recorded, and the first held to 0256 at
+   its door; an anchor under the floor that is not grandfathered is left
+   out of `trustAnchorsFor()` with `STS-SAML-0124`, never silently;
+   **the record is two stores** — configuration in the global tier,
+   people's keys in a cell-tier store with a mark per cell, so no username
+   enters the global tier and each cell scans its own people (paged, under
+   a budget, from a cursor); **a realm created on 1.2.0 is marked empty**
+   at its creation; **the record is made only where minted state persists**
+   (product on a database), since a mark lost at a restart would grandfather
+   keys registered since; and **the floor is not applied at
+   `add-certificate`**: a stored certificate is also the TLS sign-in binding
+   (#1061), so it is held to the floor only where it signs XML.
 9. **An empty HMAC key verified, and so did one shorter than the hash
    output.** Empty is refused in both modes; shorter than the hash output
    (RFC 7518 section 3.2, MUST) in PRODUCT, by the same predicate and row as
@@ -1114,8 +1152,9 @@ Export tab and at `/admin-api/applications/{action}` (rule 7). The file is
   ou=applications,…` with `appIdentifier` — so a file from another realm or
   deployment imports into the realm the console is in. The client secrets go
   through `writeClientSecretRecords()` after the create, so several records
-  keep their ids and expiries; a failure there leaves the entry made and says
-  so (`STS-REG-0352`).
+  keep their ids and expiries; a failure there deletes the entry again,
+  discards the policy its create made, and says nothing was imported
+  (`STS-REG-0352`).
 
 Both acts are audited (`application.export`, `application.import`) with the
 attribute NAMES and never a value. `tests/application_ldif.js` and
@@ -1125,7 +1164,10 @@ attribute NAMES and never a value. `tests/application_ldif.js` and
 
 Every application created gets a fine-grained authorization policy it owns
 in `ou=policies`, and every application deleted has that policy retired —
-disabled, marked orphaned, kept (rcbj's decisions 2 and 3 on #564). The
+disabled, marked orphaned, kept (rcbj's decisions 2 and 3 on #564). An
+import whose later step fails undoes the create: `deleteApplication()`
+calls `undone`, and `FgaPolicies.discard()` removes that policy instead of
+retiring it (#1590). The
 policy and the lifecycle are `xacml/fga_policies.ts`'s and argued in
 `xacml/CLAUDE.md` (*Application-scoped fine-grained authorization*); this
 module keeps two attributes and says WHEN.
@@ -1140,7 +1182,9 @@ module keeps two attributes and says WHEN.
   imported application gets a policy of its own.
 * **`createApplication()` calls the `created` hook and `deleteApplication()`
   the `deleted` one**, the second with the `appFgaPolicy` read before the
-  entry went. Not `seen()`, `register()` or `seedInternalApplication()`:
+  entry went. A delete that is an undone create (`opts.undo`) calls
+  `undone` instead, which discards the policy. Not `seen()`, `register()`
+  or `seedInternalApplication()`:
   each files an entry no administrator created, the first two at a possibly
   unauthenticated caller's request, and a policy per entry there would let
   such a caller fill `ou=policies` to its applications' ceiling
@@ -1162,8 +1206,10 @@ was in the parent project's Kerberos COPY closure through
 reached for a file their image did not carry. The slot adds no require at
 all, and stands. The other direction is the natural one, and is what
 `fga_policies.ts` does; its wire step at 23c fills the slot. VALIDATED WHOLE
-(`STS-FGA-0011`): `created` without `deleted` would make policies nothing
-retires. `fgaLifecycleInstalled()` is for a test that replaces it.
+(`STS-FGA-0011`): `created`, `deleted` and `undone`, or none. `created`
+without `deleted` would make policies nothing retires, and without `undone`
+an import's undo would retire a policy whose create did not stand.
+`fgaLifecycleInstalled()` is for a test that replaces it.
 
 **And the type's write door (#564, P3).** `updateApplication()` refuses an
 `oauthAuthorizationDetailsType` value written to an application whose
@@ -1352,7 +1398,14 @@ native threads, no second V8 heap, no process hop, no key or signature
 serialised across a channel. A 662 ms SLH-DSA signature let the event loop
 tick 65 times while it ran. libuv's pool has four threads unless
 `UV_THREADPOOL_SIZE` says otherwise, and it is shared with node's own file
-and DNS work.
+and DNS work. **The Biscuit engine (#2413) runs there too**, an
+authorization holding a thread for up to its 250 ms budget, so `crypto.js`
+caps its jobs per node thread at `floor((UV_THREADPOOL_SIZE - 1) /
+threads)` (at least one; threads are the front process and every request
+and surface worker) and queues the rest in order (`biscuitPoolStatus()`
+reports the cap, the queue and the peak). Nothing is refused: a waiting
+authorization waits, and the threads together leave a pool thread for
+scrypt and the rest.
 
 **Five things to know before touching it:**
 
@@ -1540,10 +1593,12 @@ screen, per realm, and decided six questions on it (D1–D6, on the ticket).
 `branding.ts` is all of it but the console page and the API operations
 (`admin-ui/`, `mgmt-api/`), which call it.
 
-* **NINE SETTINGS, A NEW TYPE.** `branding.layout` (`centered`, `split`,
-  `banner`), four colours (`accentColor`, `pageColor`, `cardColor`,
-  `textColor`), `displayName`, `logoAlt`, `logoLinkUrl` and the per-process
-  `logoMaxBytes`, group *Sign-in appearance*, every one realm-settable.
+* **THIRTEEN SETTINGS, A NEW TYPE.** `branding.layout` (`centered`, `split`,
+  `banner`), four light colours (`accentColor`, `pageColor`, `cardColor`,
+  `textColor`), four dark colours (`darkAccentColor`, `darkPageColor`,
+  `darkCardColor`, `darkTextColor`, #1324), `displayName`, `logoAlt`,
+  `logoLinkUrl` and the per-process `logoMaxBytes`, group *Sign-in
+  appearance*, every one realm-settable.
   The colours are `config.js`'s `color` type (`#rgb` read as `#rrggbb`,
   anything else refused), and `string` gained an optional `maxLength`. Every
   default is the look the service always had.
@@ -1605,8 +1660,20 @@ screen, per realm, and decided six questions on it (D1–D6, on the ticket).
   the card with pending colours and a layout in the query — checked as the
   settings would be (0550) — and no script and no live form. The console
   opens it in a new tab; nothing about framing changed.
-* **DARK MODE IS #1324**: a second palette under `prefers-color-scheme`,
-  which the custom properties make a small change.
+* **DARK MODE IS A SECOND PALETTE (#1324).** The four `branding.dark*`
+  colours are the same roles under `prefers-color-scheme: dark`, judged
+  only against the dark card (STS-AUTHN-0544); a light colour is never held
+  to a dark card. The defaults are the light palette's dark counterparts.
+  A realm that set nothing still darkens, because
+  `common/web_dark_palette.ts` carries the frozen default block and the
+  card, the portal and the sign-out stylesheets append it: those sheets are
+  already linked, and linking `theme.css` for a realm that set nothing
+  would change the shell. `theme.css` still emits only what differs, and
+  restates inside the dark media query every property the light `:root`
+  block set, because a media query does not outrank a later unconditional
+  rule. The preview's `scheme=light` or `scheme=dark` puts that whole
+  palette on `:root`, so a light browser can be shown the dark one. The
+  two palettes are saved and refused independently.
 
 ## `protocol_stack.ts`: THE REQUIRE ORDER MOVED OUT OF `server.js` (2026-09-07), AND BECAME THE COMPOSITION ROOT (2026-09-16)
 
@@ -4417,11 +4484,15 @@ with `Cannot find module` naming a file the operator never mentioned.
    deliberately NOT `sessionOf()`: that function deletes an expired session as
    it finds it, and an observer that quietly ended sessions while reporting on
    them would be changing the thing it describes.
-   **Its sibling `setActorSessionResolver()` (#561)** names the SESSION the
-   actor acted as, which `recordHttp()` puts in `detail.sessionId` — only
-   where it names one, which is where a browser holds several signed-in
-   accounts (`authn/CLAUDE.md`), so a row is otherwise unchanged. The same
-   contract: no side effects, never throws. `admin_stats.js`'s
+   **Its sibling `setActorSessionResolver()` (#561, #1332)** names the
+   stable sid the actor acted as, whatever `authn.multipleAccounts` says.
+   `record()` attaches `detail.sessionId` when the caller did not and
+   there is room under the twelve detail keys; a full detail is left
+   alone, and a caller-supplied `sessionId` is kept (a sign-out names the
+   ended session). `recordHttp()` records it even when `apiCaller` is
+   set: the token's subject and the browser's session are different
+   facts. The same contract: no side effects, never throws.
+   `admin_stats.js`'s
    `recordAccountChoice()` and `accountChoiceCounts()` are those account
    sets' counters (`merge: 'own'`, `scimCounts`' reason).
 
@@ -18211,3 +18282,43 @@ Three jobs, the module deciding WHEN and the key's owner what a renewal IS,
 store of kid → instant), because neither kind of key records when it was
 made and a stored row is never changed. So the first run after an upgrade
 rotates nothing. `tests/key_renewal.js` A, D and E hold it.
+
+## `claim_locales.ts`: A STORED LANGUAGE OF EIGHT CLAIMS (#1328)
+
+OpenID Connect Core 1.0 section 5.2. `claims_locales` is a preference list
+of BCP 47 tags, parsed with `i18n.uiLocales` (the same syntax as
+`ui_locales`). An ill-formed or unstored tag is skipped, never an error.
+`ui_locales` stays the language of the sign-in and consent screens.
+
+The values are one single-valued JSON attribute, `stsLocalizedClaims`, on
+the person. The User concept names it (`localizedClaims`) because every
+directory attribute has a reader; issuance reads the attribute itself and
+does not release the field as a claim. The eight claims are `name`,
+`given_name`, `family_name`,
+`middle_name`, `nickname`, `address` (the whole object, Core 5.1.1),
+`profile` and `website`. LDAP `;lang-` options are not used. SCIM, claim
+mappers, attribute sources and `oid4vc/vc_claims.ts` keep the untagged
+attributes; the overlay is applied only when an ID Token or a UserInfo
+response is assembled, after the `did` claim and before the result is
+signed.
+
+One requested language that is stored replaces the untagged claim and adds
+no `#` member. Several set the untagged claim to the first stored
+preference and add `claim#tag` for each stored requested tag. A section 5.5
+request for `family_name#fr` is the marker `rowsForClaim` already puts back
+under that name; this module replaces it with the stored value or deletes
+it. The directory default is never labelled as the requested tag. With no
+`claims_locales`, nothing here adds a `#` member.
+
+The directory is a slot (`setDirectory`, filled by `ldap/ldap_server.js`).
+Empty, discovery publishes `oauth2.claimsLocales` (default `en-US`) and
+does not cache that miss, and a write is refused (`STS-LDAP-0302`). A
+stored document that cannot be read is treated as absent (`STS-LDAP-0300`).
+Discovery's `claims_locales_supported` is the offer, then tags actually
+stored. The stored set is a `realms.map()` (`tags`): missing means not
+scanned, null means dirty, an empty array is a finished scan. The entry
+observer marks it dirty on `noteAccountChange`. The scan uses
+`eachHolderOfAny`, already a walk barrier. Caps (tag, 4000 characters, 32
+languages, 64 KB, an http(s) URL for `profile` and `website`) are enforced
+on the write only. `tests/claim_locales.js` holds the selection;
+`tests/protocol/sts_claims_locales.js` holds it over HTTP.

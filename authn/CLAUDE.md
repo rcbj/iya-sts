@@ -922,9 +922,12 @@ cookie, exactly as the setting off. That is what keeps the anonymous
 "Continue without signing in" session working: it is never in a set.
 
 **`auditActorOf()` resolves the same way** with nothing made or swept, and
-`auditActorSessionOf()` names the session for `detail.sessionId` on HTTP
-rows (`common/audit.js`'s `setActorSessionResolver()`), only with the
-setting on, so a row is otherwise unchanged.
+`auditActorSessionOf()` names the stable sid for `detail.sessionId`
+(`common/audit.js`'s `setActorSessionResolver()`), whatever
+`authn.multipleAccounts` says. With the setting on, the named account
+wins; otherwise the session cookie's sid is used. A missing cookie, a
+handle that does not verify, or a store read that failed is ''. The
+cookie handle is never the value.
 
 ### The ticket is minted where a flow resumes
 
@@ -965,7 +968,7 @@ setting on, so a row is otherwise unchanged.
 | `accountTicketFor(req, target, hint)` | `target` with `sts_account=` added for the live account `hint` names in this browser's set; unchanged otherwise or with the setting off. For any door that resumes a flow outside `returnToCaller()`. |
 | `noteAccountAmbiguous(req, via, answer)` | The `account.ambiguous` row and counter, for a protocol that refuses rather than showing the picker (`account_selection_required`, `NoPassive`). |
 | `browserAccounts(req)` | `{ enabled, accounts, max }`; each account `{ key, sub, username, displayName, state: 'signed-in' \| 'signed-out', signedInAt, authTime, signedOutAt, current }` — never a sid or a token. `GET /authn-api/accounts` answers it with `csrf`, and with the setting on `anotherAccount` — the portal's advertised address with `?accounts=another`, where every public page's *Sign in with another account* starts (`helpers.urlOf()`, because a page on another listener cannot work it out). The console's and the portal's account menus and the public pages' control read it (`admin-ui/CLAUDE.md` 8c-iv, `portal/CLAUDE.md`, `common/CLAUDE.md` 3cl `web_accounts.ts`). |
-| `auditActorSessionOf(req)` | The sid the request acted as, '' with the setting off. |
+| `auditActorSessionOf(req)` | The stable sid the request acted as, whatever the setting says; '' when the request names no session. |
 | `ACCOUNTS_PATH`, `accountSetCookieName()`, `ACCOUNT_TICKET_PARAM`, `multipleAccounts()` | `/authn/accounts`; `sts_accounts[_<realm>]` for the ambient realm; `sts_account`; the setting. |
 
 An account's **key** is its subject (`AccountSets.keyOf()`), or

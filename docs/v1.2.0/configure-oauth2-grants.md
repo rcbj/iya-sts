@@ -169,7 +169,8 @@ refused with `unsupported_grant_type`.
 
 A person signs in through a browser and the client exchanges the code it
 receives for tokens. The code is valid for `oauth2.authorizationCodeTtlS`
-(300 s by default, and never longer). It is presented once: its first token
+(60 s by default in product mode and 300 s in development, and never longer
+than 300 s). It is presented once: its first token
 request spends it, whatever that request's outcome, and a second presentation
 is refused and revokes what the first one bought. `oauth2.codeReplayIdempotent`
 relaxes that rule. It is off by default; leave it off.
@@ -270,7 +271,7 @@ not.
 | `oauth2.rfc9700` | `false` | Turns on RFC 9700 mode in development. Product mode implies it. |
 | `oauth2.oauth21` | `false` | Turns on OAuth 2.1 mode, which implies RFC 9700 mode. |
 | `oauth2.consentRequired` | `true` | Asks the person to approve each client. |
-| `oauth2.authorizationCodeTtlS` | `300` | Sets how long a code is valid: 30 to 300 seconds. |
+| `oauth2.authorizationCodeTtlS` | `60` in product, `300` in development | Sets how long a code is valid: 30 to 300 seconds. A value you set is kept in either mode. |
 
 ## Client credentials
 

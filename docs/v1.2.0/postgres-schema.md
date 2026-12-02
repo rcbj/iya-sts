@@ -10,7 +10,7 @@ shaped that way. [Persistence](persistence.md) covers turning the store on, the
 compose stack and what survives a restart. This page covers only what is in
 the database.
 
-**Schema version 33**: 42 tables and 47 secondary indexes in a schema of their
+**Schema version 34**: 42 tables and 47 secondary indexes in a schema of their
 own, `sts`.
 
 ## Where the schema is written down
@@ -95,8 +95,9 @@ CONCURRENTLY` (`STS-STORE-0173` if that fails).
 | 31 | `sts_ldap_entries_asked_names` rebuilt for `stsassertionkeypair` and `stssamlassertionkeypair` (#1290) |
 | 32 | the partial index `sts_sessions_started` on `(realm, started_at DESC, key) WHERE chosen`, so the console's live session pages walk newest first (#882). MariaDB has the same columns and no predicate |
 | 33 | `sts_audit`, the audit log as one sealed row per event, where the application role may only add and read rows, and the two functions old rows leave through, `sts_audit_retain` and `sts_audit_purge_realm` (#1616). `postgres/upgrade-1.1.0.sql` builds them on a 1.1 store |
+| 34 | `sts_ldap_entries_asked_names` rebuilt with `stslocalizedclaims` among the asked names, so a holder scan of a language document reads the index (#1328) |
 
-**Versions 27 and 28 rebuild an index on a large table.** The script drops
+**Versions 27, 28, 31 and 34 rebuild an index on a large table.** The script drops
 `sts_ldap_entries_asked_names` and builds it again with the new list of
 names, which reads the whole directory once and holds writers off while it
 does. On a large store, run it at a quiet time.

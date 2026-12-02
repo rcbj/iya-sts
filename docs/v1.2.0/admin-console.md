@@ -2100,14 +2100,15 @@ may change their own realm's appearance. What each setting does is on
 
 The page has four tabs:
 
-* **Colours.** The accent (buttons, links and focus rings), the page, the
-  card and the text, each a colour picker with its hex value beside it. One
-  Save sends all four, and they are judged together. Text or links below
-  WCAG 2.2 AA contrast (4.5:1) against the card are refused, and then
-  nothing is saved. Below the form, the contrast of the text, the links and
-  the button text is shown with its ratio, and the derived tones are shown:
-  the button text (black or white, whichever reads better on the accent),
-  the quieter text, the borders and the rules. Nobody sets those.
+* **Colours.** Eight colour pickers, each with its hex value beside it:
+  the accent (buttons, links and focus rings), the page, the card and the
+  text, and the same four for a dark colour scheme. One Save sends all
+  eight. Each palette is judged on its own. Text or links below WCAG 2.2
+  AA contrast (4.5:1) against that palette's card are refused, and then
+  nothing is saved. Below the form, each palette shows the contrast of the
+  text, the links and the button text with its ratio, and the derived
+  tones: the button text (black or white, whichever reads better on the
+  accent), the quieter text, the borders and the rules. Nobody sets those.
 * **Layout and logo.** The layout (*centered*, *split* or *banner*), the
   display name, the logo's alternative text and the logo's link, saved
   together. Under them is the stored logo with its type, size in pixels and
@@ -2116,8 +2117,9 @@ The page has four tabs:
   type, not its name. The upload replaces the realm's logo. A logo needs
   alternative text, which you can type beside the file. *Remove logo*
   removes it, and the sign-in pages then show none.
-* **Preview.** The four colours and a layout, filled in with the saved
-  values. *Open the preview in a new tab* shows a sample of this realm's
+* **Preview.** The eight colours, a layout and a colour scheme, filled in
+  with the saved values. The scheme is empty (follow the browser), light or
+  dark. *Open the preview in a new tab* shows a sample of this realm's
   sign-in card with the values in the form, before anything is saved.
   Nothing on the preview signs anybody in. It shows the saved logo and
   display name.

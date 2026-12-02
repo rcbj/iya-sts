@@ -210,6 +210,9 @@ model UserInfoClaimsRequest {
 
   @param(#{ maxLength: 256, cite: "this service's own (oauth2.ts, parseClaimsRequest())" })
   claim?: string[];
+
+  @param(#{ maxLength: 256, cite: "OpenID Connect Core 1.0 section 5.2" })
+  claims_locales?: string;
 }
 
 /**

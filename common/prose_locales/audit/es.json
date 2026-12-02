@@ -875,6 +875,10 @@
     "en": "eee8659e029f0eb1",
     "text": "Un administrador cambió los nombres de inicio de sesión de una persona"
   },
+  "audit.actions.admin.localized-claims.set.label": {
+    "en": "4ee1342cbb24c709",
+    "text": "Un administrador cambió el idioma de una afirmación de una persona"
+  },
   "audit.actions.admin.mfa.totp.cleared.label": {
     "en": "478c7ee15248637f",
     "text": "Un operador borró la aplicación de autenticación de alguien"
@@ -2622,5 +2626,9 @@
   "audit.actions.xacml.pep.cluster.proxy.clear.label": {
     "en": "c2812e5d21fb6dd4",
     "text": "Se quitó la configuración de proxy inverso de un clúster de PEP remotos"
+  },
+  "audit.actions.krb5.keytab.superseded.label": {
+    "en": "7d64509014cf6157",
+    "text": "El keytab exportado de una persona quedó sustituido por claves nuevas"
   }
 }

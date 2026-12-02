@@ -440,7 +440,9 @@ through the same termination `/logout` performs.
 holding Admin Write has **End every session in this realm**
 (`POST /admin-api/sessions/end-all`); see [How one ends](#how-one-ends). Every row carries the two fields
 that write needs, and — for a browser session — the `sessionId` that
-`GET /admin-api/tokens?session=` takes.
+`GET /admin-api/tokens?session=` takes. The same id is what
+`/admin/audit?session=` and `GET /admin-api/audit?session=` take: every
+audit row recorded while that browser held the session.
 
 The **Unauthenticated** tab is not every browser that has not signed in. It
 lists sessions somebody started with **Continue without signing in**

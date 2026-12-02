@@ -868,6 +868,11 @@ Scope: `admin:read`.
 | `(shape 2).kerberos.keys.retained[].kvno` | number, or null |  |  |
 | `(shape 2).kerberos.keys.retained[].retiredAt` | string |  |  |
 | `(shape 2).kerberos.keys.sealed` | boolean |  |  |
+| `(shape 2).kerberos.keytab` | object, or null |  | A keytab the person exported (#59), set when one was: the key version it holds, when it was made, the key version the KDC holds now, and its state — `current`; `will-expire` (the stored keys are below the iteration count a new key gets, so the next sign-in with the password derives them again and the keytab stops working: export a new one afterwards); or `out-of-date` (a newer key version superseded it: export a new one); or `may-expire`, with no `exportedKvno`, for a person who may have exported one before 1.2.0 recorded exports (the audit log no longer reaches back to their key derivation) and whose next sign-in derives the keys again. |
+| `(shape 2).kerberos.keytab.currentKvno` | number, or null | yes |  |
+| `(shape 2).kerberos.keytab.exportedAt` | string | yes |  |
+| `(shape 2).kerberos.keytab.exportedKvno` | number, or null | yes |  |
+| `(shape 2).kerberos.keytab.status` | one of `current`, `will-expire`, `out-of-date`, `may-expire` | yes |  |
 | `(shape 2).kerberos.nameUsable` | boolean |  |  |
 | `(shape 2).kerberos.person` | boolean |  |  |
 | `(shape 2).kerberos.personKeys` | boolean |  |  |
@@ -6490,6 +6495,108 @@ Scope: `admin:write`.
 | `semantics` | list |  |  |
 | `semantics[]` | string |  |  |
 | `username` | string |  |  |
+
+## POST /admin-api/users/set-localized-claims
+
+`setUserLocalizedClaims`
+
+**Store one language of somebody's name, address, profile or website**
+
+One cell of `stsLocalizedClaims` (#1328): a language of `name`, `given_name`, `family_name`, `middle_name`, `nickname`, `address` (the whole object), `profile` or `website`. An empty value, or `remove`, deletes that language. A tag that is not well-formed, a value over 4000 characters, more than 32 languages of one claim, or a document over 64 KB is refused and nothing is written. `profile` and `website` must be http or https. Audited as `admin.localized-claims.set`. The value is not on that row.
+
+**Mirrors** `POST /admin/users` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `claim` | string |  | name, given_name, family_name, middle_name, nickname, address, profile or website. |
+| `country` | string |  |  |
+| `formatted` | string |  | The formatted address, when `claim` is address. |
+| `locale` | string |  | A BCP 47 language tag. |
+| `locality` | string |  |  |
+| `postal_code` | string |  |  |
+| `region` | string |  |  |
+| `remove` | boolean, or string |  | True removes that language of the claim. |
+| `street_address` | string |  |  |
+| `user` | string | yes | The person, as /admin-api/users names them. |
+| `username` | string |  | Accepted for `user`. |
+| `value` | string |  | The value, for a claim other than address. Empty removes that language. |
+
+**200**: The language document now stored, and the languages this realm offers.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `claims` | object |  |  |
+| `claims.address` | map |  | Each language's address, the whole object. |
+| `claims.address.{key}.country` | string |  |  |
+| `claims.address.{key}.formatted` | string |  | The whole address as one line. |
+| `claims.address.{key}.locality` | string |  |  |
+| `claims.address.{key}.postal_code` | string |  |  |
+| `claims.address.{key}.region` | string |  |  |
+| `claims.address.{key}.street_address` | string |  |  |
+| `claims.family_name` | map |  |  |
+| `claims.family_name.{key}` | string |  |  |
+| `claims.given_name` | map |  |  |
+| `claims.given_name.{key}` | string |  |  |
+| `claims.middle_name` | map |  |  |
+| `claims.middle_name.{key}` | string |  |  |
+| `claims.name` | map |  | Each language's name. |
+| `claims.name.{key}` | string |  |  |
+| `claims.nickname` | map |  |  |
+| `claims.nickname.{key}` | string |  |  |
+| `claims.profile` | map |  |  |
+| `claims.profile.{key}` | string |  |  |
+| `claims.website` | map |  |  |
+| `claims.website.{key}` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `offered` | list |  |  |
+| `offered[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `claims` | object |  |  |
+| `claims.address` | map |  | Each language's address, the whole object. |
+| `claims.address.{key}.country` | string |  |  |
+| `claims.address.{key}.formatted` | string |  | The whole address as one line. |
+| `claims.address.{key}.locality` | string |  |  |
+| `claims.address.{key}.postal_code` | string |  |  |
+| `claims.address.{key}.region` | string |  |  |
+| `claims.address.{key}.street_address` | string |  |  |
+| `claims.family_name` | map |  |  |
+| `claims.family_name.{key}` | string |  |  |
+| `claims.given_name` | map |  |  |
+| `claims.given_name.{key}` | string |  |  |
+| `claims.middle_name` | map |  |  |
+| `claims.middle_name.{key}` | string |  |  |
+| `claims.name` | map |  | Each language's name. |
+| `claims.name.{key}` | string |  |  |
+| `claims.nickname` | map |  |  |
+| `claims.nickname.{key}` | string |  |  |
+| `claims.profile` | map |  |  |
+| `claims.profile.{key}` | string |  |  |
+| `claims.website` | map |  |  |
+| `claims.website.{key}` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `offered` | list |  |  |
+| `offered[]` | string |  |  |
+| `ok` | boolean | yes |  |
 
 ## POST /admin-api/users/set-mail
 

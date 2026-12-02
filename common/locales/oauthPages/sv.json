@@ -110,6 +110,7 @@
   "logoutRefused.hint.notJwt": "id_token_hint är inte en JWT, så det är inte en ID Token som den här tjänsten utfärdat.",
   "logoutRefused.hint.unsigned": "id_token_hint är osignerad (alg <code>{alg}</code>). Varje ID Token som den här tjänsten utfärdar är signerad, så det är inte en som den här tjänsten utfärdat.",
   "logoutRefused.hint.noSecret": "id_token_hint är signerad med <code>{alg}</code>, och programmet <code>{client}</code> har ingen klienthemlighet att verifiera den med.",
+  "logoutRefused.hint.noSecretUnverified": "id_token_hint är signerad med <code>{alg}</code>. client_id som den namnger verifierades inte, så den här tjänsten behandlade den inte som ett program.",
   "logoutRefused.hint.unknownKey": "id_token_hint anger nyckeln <code>{kid}</code> för <code>{alg}</code>, och den här tjänsten har ingen sådan nyckel.",
   "logoutRefused.hint.noKid": "id_token_hint är signerad med <code>{alg}</code> och anger ingen nyckel, så den här tjänsten kan inte avgöra vilken av sina nycklar den ska verifiera den med.",
   "logoutRefused.hint.signature": "Signaturen på id_token_hint kan inte verifieras, så det är inte en ID Token som den här tjänsten utfärdat.",

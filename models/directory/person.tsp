@@ -329,4 +329,6 @@ model Person {
   stsAudSub?: (string)[];
   @attr(#{kind: "single"})
   stsClaimSourceTokens?: DirectoryJson;
+  @attr(#{kind: "single", what: "Per-language values of the eight OpenID Connect claims that take a language (name, given_name, family_name, middle_name, nickname, address, profile, website), one JSON object (#1328, Core 5.2). Written only by the localized-claims door. Absent means the directory default, untagged."})
+  stsLocalizedClaims?: DirectoryJson;
 }

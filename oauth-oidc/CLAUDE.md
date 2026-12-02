@@ -2700,6 +2700,19 @@ realm made (an expired one is still a hint), and `aud` naming the client —
 refused, section 2's MUST), otherwise the hint's own `azp` or single audience,
 read unverified only to choose what it is verified against.
 
+**A REFUSED HINT DOES NOT NAME THE APPLICATION (#1330).** That unverified
+read may select a key. It may not be the **Application (client_id)** row.
+The row is the request's own `client_id`. When the request named none and
+the signature did not verify, the value is a separate diagnostics row,
+`errorPages.unverifiedHintClient`, and `hint.noSecret` does not call it an
+application (`hint.noSecretUnverified`). A signature that did verify has
+established the claims, so the refusal sentence may quote them and they
+are not labelled unverified; the hint was still refused, so they are not
+that row either. The page's language follows the request's `client_id`,
+not a client named only by the refused hint. `alg` and `kid` stay in the
+refusal sentence: they are why the hint was refused, and the alg-none plan
+reads them there. `tests/rp_initiated_logout.js` c2d, c2e.
+
 **THE RETURN** is `bcp.checkPostLogoutRedirectUri()`, rewritten and now in
 every mode: the client's `post_logout_redirect_uris` exactly (`0123`); with
 nothing registered, a private-use address never (`0290`), OAuth 2.1 mode never
@@ -4242,8 +4255,10 @@ answered with the value HELD. Beside those, the properties that only a test can
 pin down: that the parsed request rides in the access token and survives a
 REFRESH, that the ID Token honours the `id_token` member and the UserInfo
 response the `userinfo` one, that `address` returns the whole Address Claim
-where `address.locality` returns one member, that `family_name#ja-Kana-JP` comes
-back under exactly that name, that a requested claim beats the scope-driven one
+where `address.locality` returns one member, that `family_name#ja-Kana-JP`
+comes back under exactly that name when a value is stored for that tag, and
+is omitted when none is (#1328), that a requested claim beats the
+scope-driven one
 and `sub` beats everything, that the federation release policy filters a
 requested claim exactly as it filters a configured one, and that the non-spec
 request-level parameter is a UNION with the token's own request and can never

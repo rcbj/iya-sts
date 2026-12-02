@@ -1195,6 +1195,38 @@
     "en": "86f81fcb12b03b41",
     "text": "卡片上文字的颜色。写作 #rgb 或 #rrggbb。较弱的文字（注释、提示）由它与卡片颜色混合而成，绝不低于 WCAG 2.2 AA 对比度。相对于卡片低于 4.5:1 的颜色会被拒绝（STS-AUTHN-0544）。"
   },
+  "branding.darkAccentColor|label": {
+    "en": "c587848f536f6c50",
+    "text": "深色强调色"
+  },
+  "branding.darkAccentColor|description": {
+    "en": "a2ea767ff18bbf05",
+    "text": "当浏览器请求深色方案时，此域公共页面上按钮、链接和焦点环的颜色，以及分栏面板和横幅的颜色。写作 #rgb 或 #rrggbb。按钮上的文字是黑色或白色，取更易读的一种。链接相对于深色卡片颜色会低于 WCAG 2.2 AA 对比度（4.5:1）的颜色会被拒绝（STS-AUTHN-0544）。浅色调色板不变。"
+  },
+  "branding.darkPageColor|label": {
+    "en": "74c5a89a4f332464",
+    "text": "深色页面背景色"
+  },
+  "branding.darkPageColor|description": {
+    "en": "ca52b8486b56254a",
+    "text": "当浏览器请求深色方案时，此域公共页面上卡片背后的背景。写作 #rgb 或 #rrggbb。浅色调色板不变。"
+  },
+  "branding.darkCardColor|label": {
+    "en": "6f36a646b477e676",
+    "text": "深色卡片颜色"
+  },
+  "branding.darkCardColor|description": {
+    "en": "60a16ce0124d377a",
+    "text": "当浏览器请求深色方案时，登录表单所在卡片的背景。写作 #rgb 或 #rrggbb。深色文本和深色强调色都必须相对它保持 WCAG 2.2 AA 对比度（4.5:1），否则更改会被拒绝（STS-AUTHN-0544）。浅色调色板不变。"
+  },
+  "branding.darkTextColor|label": {
+    "en": "4a33bae396b0b550",
+    "text": "深色文本颜色"
+  },
+  "branding.darkTextColor|description": {
+    "en": "d68f8c0ef0d58979",
+    "text": "当浏览器请求深色方案时，卡片上文本的颜色。写作 #rgb 或 #rrggbb。较淡的文本由它和深色卡片颜色混合而成，从不低于 WCAG 2.2 AA 对比度。低于 4.5:1（相对于深色卡片）的颜色会被拒绝（STS-AUTHN-0544）。浅色调色板不变。"
+  },
   "branding.displayName|label": {
     "en": "2b7f6a84de917e38",
     "text": "显示名称"
@@ -3456,16 +3488,16 @@
     "text": "授权码有效期（秒）"
   },
   "oauth2.authorizationCodeTtlS|description": {
-    "en": "396e7864ebd44274",
-    "text": "授权码等待兑换的最长时间：最多五分钟（默认），设置后可更短。RFC 6749 第 4.1.2 节建议最多十分钟；本服务只允许一半。FAPI 2.0 将其限制为 60 秒。授权码也只能出示一次：它的第一个令牌请求即会将其用掉，无论该请求的结果如何（oauth2.codeReplayIdempotent 会放宽这一点）。它同时也是 RFC 9700 模式交易记忆的度量基准——PKCE 质询或 nonce 会被记住此值的两倍时长——因此两者不会脱节。已签发的授权码保留其生成时的到期时间。"
+    "en": "3057b3611351b2f6",
+    "text": "授权码等待兑换的最长时间：最多五分钟，设置后可更短。默认值在产品模式下为 60 秒（ASVS 5.0.0 10.4.3），在开发模式下为 300 秒；在此设置的值在两种模式下都会保留。RFC 6749 第 4.1.2 节建议最多十分钟；本服务只允许一半。FAPI 2.0 将其限制为 60 秒。授权码也只能出示一次：它的第一个令牌请求即会将其用掉，无论该请求的结果如何（oauth2.codeReplayIdempotent 会放宽这一点）。它同时也是 RFC 9700 模式交易记忆的度量基准——PKCE 质询或 nonce 会被记住此值的两倍时长——因此两者不会脱节。已签发的授权码保留其生成时的到期时间。"
   },
   "oauth2.redeemedCodeCacheSize|label": {
     "en": "8abe4f2284bb77da",
     "text": "记住的已兑换授权码数（每领域）"
   },
   "oauth2.redeemedCodeCacheSize|description": {
-    "en": "c0f52e807a0302de",
-    "text": "信任领域记住的已兑换授权码的数量。重复出示被记住的授权码在所有模式下都会被拒绝，并指明其兑换时间和兑换它的客户端（或不同的字段），用它换得的令牌也会被吊销（RFC 6749 第 10.5 节）；只有在 oauth2.codeReplayIdempotent 开启时，完全相同的重复才会以已获得的令牌应答。超出上限时最旧的会被遗忘：授权码本身在兑换时已被移除，因此对被遗忘授权码的重放仍会作为未知授权码被拒绝，但它换得的令牌不再被吊销。"
+    "en": "f161f49a13a2d2eb",
+    "text": "信任领域记住的已兑换授权码的数量。重复出示被记住的授权码在所有模式下都会被拒绝，并指明其兑换时间和兑换它的客户端（或不同的字段），用它换得的令牌也会被吊销（RFC 6749 第 10.5 节）；只有在 oauth2.codeReplayIdempotent 开启时，完全相同的重复才会以已获得的令牌应答。超出上限时最旧的会被遗忘：授权码本身在兑换时已被移除，因此对被遗忘授权码的重放仍会作为未知授权码被拒绝，但它换得的令牌不再被吊销。兑换记录最多保留 oauth2.authorizationCodeTtlS 的两倍时间（授权码剩余的寿命再加一个寿命），因此只要一个信任领域在这段时间内兑换的授权码少于此数量，就不会有记录被提前遗忘：默认值 10000 在产品模式 60 秒授权码下约可覆盖每秒 83 个，在 300 秒下约每秒 16 个。请将其至少提高到每秒峰值兑换数乘以授权码寿命的两倍。"
   },
   "oauth2.codeReplayIdempotent|label": {
     "en": "e431044fedd1e173",
@@ -5591,6 +5623,14 @@
     "en": "473d9916a85b21bb",
     "text": "在 `did` 范围之后，将某人的首选 DID 作为 `did` 声明放入 ID Token 和 UserInfo 响应中（#693）。开启时，仅在以下条件全部满足时才提供该声明：客户端在其 oauthAllowedScope 上声明了 `did`（两种模式均如此；它不在任何默认集合中），请求要求了该范围，此人亲自为该客户端同意了它（全局同意不算），此人将一个用钱包证明过的 DID 标记为首选（绝不是管理员输入的 DID），并且账户未被禁用。使用成对或临时主体标识符的客户端永远不会被告知，除非其 oauthDidClaimWithPairwise 为 TRUE，因为稳定的 DID 会破坏它们存在所要保障的不可关联性。来自任何其他层的名为 `did` 的声明会被移除。关闭：不公布该范围，也从不提供该声明。"
   },
+  "oauth2.claimsLocales|label": {
+    "en": "c5b2f2504eba7022",
+    "text": "声明语言"
+  },
+  "oauth2.claimsLocales|description": {
+    "en": "947b4bd71fffbe55",
+    "text": "发现文档在 claims_locales_supported 中列出的语言标签，位于仅存储在某个人身上的标签之前（#1328，OpenID Connect Core 1.0 第 5.2 节）。授权参数 claims_locales 为 name、given_name、family_name、middle_name、nickname、address、profile 和 website 选择一种已存储的语言：一种语言替换不带标签的声明，多种语言还会返回 claim#tag。格式不正确或未存储的标签会被跳过，绝不是错误。标签为 BCP 47，以逗号分隔。空列表视为 en-US。已存储的标签无论是否列在此处都会加入发现文档。"
+  },
   "oauth2.sessionManagement|label": {
     "en": "9b2a882aa3250c63",
     "text": "OpenID Connect Session Management"
@@ -6206,6 +6246,22 @@
   "saml.allowSha1Signatures|description": {
     "en": "f0760de75bb70e75",
     "text": "本服务验证的 XML 签名是否可以使用 SHA-1——作为其 SignatureMethod（rsa-sha1、ecdsa-sha1、dsa-sha1、sha1-rsa-MGF1）或作为任何 Reference 的 DigestMethod。关闭（默认值，两种模式下均如此）：此类签名会在任何密码运算之前被拒绝（STS-KEYS-0062，针对服务提供方的请求则为 STS-SAML-0073）。打开：它会像其他签名一样被验证，但仍被记录为 `weak`。它管辖所有入站路径——SAML 2.0 服务提供方的请求和元数据、工件解析服务、联合合作方的 Response、RFC 7522 断言、WS-Trust 和 WS-Federation、SAML 1.1——而不管辖本服务签名的任何内容，那由 saml.signatureAlgorithm 决定。警告：打开仅限开发模式——在产品模式下，读取它的地方会忽略它（记录一次日志，STS-CORE-0106），打开它会被拒绝（STS-CORE-0103）。"
+  },
+  "saml.xmlSignatureMinRsaBits|label": {
+    "en": "d1da89f0dfd2368b",
+    "text": "接受 XML 签名的最小 RSA 密钥（位）"
+  },
+  "saml.xmlSignatureMinRsaBits|description": {
+    "en": "7ebc775aa331278b",
+    "text": "本服务验证的 XML 签名——SAML 服务提供方的请求或元数据、联合伙伴的 Response、RFC 7522 断言、WS-Trust、WS-Federation、Redirect 绑定——如果由小于此值的 RSA 密钥生成，会在任何密码运算之前被拒绝（STS-KEYS-0255），并按每个密钥记录一次日志，写明证书主题以及可用于豁免该密钥的摘要。产品模式默认 2048，即 JOSE、证书和 PKINIT 已采用的下限；开发模式默认 0，即无下限。要接受某一个旧伙伴，请把它的密钥列入 saml.xmlSignatureRsaExemptKeys，而不是为该领域的所有伙伴降低此值。"
+  },
+  "saml.xmlSignatureRsaExemptKeys|label": {
+    "en": "d46aebf01f46a811",
+    "text": "低于 XML 签名下限仍被接受的 RSA 密钥"
+  },
+  "saml.xmlSignatureRsaExemptKeys|description": {
+    "en": "4dee9b7ed9d60dd6",
+    "text": "saml.xmlSignatureMinRsaBits 不适用的密钥，每项为其 SubjectPublicKeyInfo 的小写十六进制 SHA-256（忽略冒号）——即拒绝日志行（STS-KEYS-0255）打印的值。密钥是每条 XML 路径都掌握的信息，因此它同样适用于服务提供方、联合伙伴、WS-Trust 或 WS-Federation 签名方以及 RFC 7522 签发方。不是任何密钥摘要的条目不匹配任何内容。默认为空。"
   },
   "saml.organizationName|label": {
     "en": "edfd7f219fb072b5",
@@ -8440,8 +8496,16 @@
     "text": "发送 s2kparams"
   },
   "krb5.s2kparams|description": {
-    "en": "8377aa5576df5515",
-    "text": "PA-ETYPE-INFO2 是否携带 s2kparams。Windows Server 省略它，而本服务曾发送它，这是捕获的真实 DC 交换中发现的唯一差异；因此默认为省略，并保留发送选项，以便演练会读取它的客户端。"
+    "en": "1bd5c5565066b2e6",
+    "text": "PA-ETYPE-INFO2 是否携带 s2kparams。Windows Server 省略它，而本服务曾发送它，这是捕获的真实 DC 交换中发现的唯一差异；因此默认为省略，并保留发送选项，以便演练会读取它的客户端。省略仅适用于按其加密类型默认次数生成的密钥：按其他次数（krb5.s2kIterations）生成的密钥始终连同其次数一起公布，否则客户端会派生出另一个密钥。"
+  },
+  "krb5.s2kIterations|label": {
+    "en": "c235b9e8d2a58a66",
+    "text": "个人新 AES-SHA2 密钥的 PBKDF2 迭代次数"
+  },
+  "krb5.s2kIterations|description": {
+    "en": "4b9796f43f4eb54c",
+    "text": "派生个人新 Kerberos 密钥所用的 PBKDF2 迭代次数，适用于 RFC 8009 的加密类型（aes128-cts-hmac-sha256-128 和 aes256-cts-hmac-sha384-192）。0 表示 RFC 8009 自身的 32768，即开发模式的默认值；产品模式默认 210000。无论 krb5.s2kparams 如何设置，KDC 都会在 PA-ETYPE-INFO2 的 s2kparams 中公布非默认的次数，使客户端派生出相同的密钥。已存储的密钥保留其生成时的次数，并在下一次于此处设置或验证该人密码时以下一个版本重新派生。RFC 3962 的加密类型保留 4096：保留它们所服务的客户端无论 s2kparams 如何都使用该默认值。"
   },
   "ldap.port|label": {
     "en": "94902c0432b688e5",
@@ -14166,5 +14230,13 @@
   "listenerDebugger.http2MaxConcurrentStreams|description": {
     "en": "94c52205da70930f",
     "text": "仅针对协议调试器监听器：http.http2MaxConcurrentStreams。-1（默认值）时遵循 http.http2MaxConcurrentStreams；其他任何值只对此监听器作出决定。一个 HTTP/2 连接可同时打开的请求数（SETTINGS_MAX_CONCURRENT_STREAMS）；超出的流会被拒绝，直到有流结束。默认值 100 是 RFC 9113 建议的最小值；node 自身的值没有上限，这会让一个连接承载成千上万个连接的工作量。它限制一个连接上的工作量，正如 http.maxConnections 限制连接数。新连接会立即遵循更改，已打开的连接会收到新值。"
+  },
+  "saml.xmlSignatureRsaHonourGrandfathered|label": {
+    "en": "8979878a8cc010d4",
+    "text": "继续接受在下限之前注册的 RSA 密钥"
+  },
+  "saml.xmlSignatureRsaHonourGrandfathered|description": {
+    "en": "5589b471486fadf0",
+    "text": "合作方低于 saml.xmlSignatureMinRsaBits 的 RSA 密钥，若在本领域首次运行 1.2.0 时已注册（保留旧有，STS-SAML-0122），是否仍可验证 XML 签名。之后注册的密钥无论此设置如何都会被拒绝。1.2.x 期间默认开启；1.3.0 将其关闭，因此请将每个保留密钥的摘要加入 saml.xmlSignatureRsaExemptKeys 以继续使用。"
   }
 }

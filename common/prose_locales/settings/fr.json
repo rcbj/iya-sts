@@ -1195,6 +1195,38 @@
     "en": "86f81fcb12b03b41",
     "text": "La couleur du texte sur la carte. S’écrit #rgb ou #rrggbb. Le texte plus discret (notes, indications) est mélangé à partir d’elle et de la couleur de la carte, jamais sous le contraste WCAG 2.2 AA. Une couleur sous 4.5:1 par rapport à la carte est refusée (STS-AUTHN-0544)."
   },
+  "branding.darkAccentColor|label": {
+    "en": "c587848f536f6c50",
+    "text": "Couleur d’accent sombre"
+  },
+  "branding.darkAccentColor|description": {
+    "en": "a2ea767ff18bbf05",
+    "text": "La couleur des boutons, des liens et des contours de focus sur les pages publiques de ce domaine lorsque le navigateur demande un schéma de couleurs sombre, ainsi que du panneau partagé et de la bannière. S’écrit #rgb ou #rrggbb. Le texte d’un bouton est noir ou blanc, selon ce qui se lit le mieux. Une couleur dont les liens tomberaient sous le contraste WCAG 2.2 AA (4.5:1) par rapport à la couleur de carte sombre est refusée (STS-AUTHN-0544). La palette claire est inchangée."
+  },
+  "branding.darkPageColor|label": {
+    "en": "74c5a89a4f332464",
+    "text": "Couleur de fond de page sombre"
+  },
+  "branding.darkPageColor|description": {
+    "en": "ca52b8486b56254a",
+    "text": "Le fond derrière la carte sur les pages publiques de ce domaine lorsque le navigateur demande un schéma de couleurs sombre. S’écrit #rgb ou #rrggbb. La palette claire est inchangée."
+  },
+  "branding.darkCardColor|label": {
+    "en": "6f36a646b477e676",
+    "text": "Couleur de carte sombre"
+  },
+  "branding.darkCardColor|description": {
+    "en": "60a16ce0124d377a",
+    "text": "Le fond de la carte sur laquelle le formulaire de connexion est dessiné lorsque le navigateur demande un schéma de couleurs sombre. S’écrit #rgb ou #rrggbb. Les couleurs du texte sombre et de l’accent sombre doivent chacune garder un contraste WCAG 2.2 AA (4.5:1) par rapport à elle, sinon la modification est refusée (STS-AUTHN-0544). La palette claire est inchangée."
+  },
+  "branding.darkTextColor|label": {
+    "en": "4a33bae396b0b550",
+    "text": "Couleur de texte sombre"
+  },
+  "branding.darkTextColor|description": {
+    "en": "d68f8c0ef0d58979",
+    "text": "La couleur du texte sur la carte lorsque le navigateur demande un schéma de couleurs sombre. S’écrit #rgb ou #rrggbb. Le texte plus discret est mélangé à partir d’elle et de la couleur de carte sombre, jamais sous le contraste WCAG 2.2 AA. Une couleur sous 4.5:1 par rapport à la carte sombre est refusée (STS-AUTHN-0544). La palette claire est inchangée."
+  },
   "branding.displayName|label": {
     "en": "2b7f6a84de917e38",
     "text": "Nom affiché"
@@ -3456,16 +3488,16 @@
     "text": "Durée de vie d’un code d’autorisation (s)"
   },
   "oauth2.authorizationCodeTtlS|description": {
-    "en": "396e7864ebd44274",
-    "text": "Combien de temps un code d’autorisation peut attendre d’être échangé : au plus cinq minutes (la valeur par défaut), et moins si cela est défini. RFC 6749 section 4.1.2 recommande au plus dix minutes ; ce service en autorise la moitié. FAPI 2.0 le limite à 60 secondes. Un code n’est aussi présenté qu’UNE SEULE FOIS : sa première Token Request le consomme, quelle qu’en soit l’issue (oauth2.codeReplayIdempotent assouplit cela). C’est AUSSI la base de mesure de la mémoire des transactions du mode RFC 9700 — un challenge PKCE ou un nonce est mémorisé pendant le double de cette durée — si bien que les deux ne peuvent pas diverger. Un code déjà émis conserve l’expiration avec laquelle il a été créé."
+    "en": "3057b3611351b2f6",
+    "text": "Combien de temps un code d’autorisation peut attendre d’être échangé : au plus cinq minutes, et moins si cela est défini. La valeur par défaut est de 60 secondes en mode produit (ASVS 5.0.0 10.4.3) et de 300 en développement ; une valeur définie ici est conservée dans les deux modes. RFC 6749 section 4.1.2 recommande au plus dix minutes ; ce service en autorise la moitié. FAPI 2.0 le limite à 60 secondes. Un code n’est aussi présenté qu’UNE SEULE FOIS : sa première Token Request le consomme, quelle qu’en soit l’issue (oauth2.codeReplayIdempotent assouplit cela). C’est AUSSI la base de mesure de la mémoire des transactions du mode RFC 9700 — un challenge PKCE ou un nonce est mémorisé pendant le double de cette durée — si bien que les deux ne peuvent pas diverger. Un code déjà émis conserve l’expiration avec laquelle il a été créé."
   },
   "oauth2.redeemedCodeCacheSize|label": {
     "en": "8abe4f2284bb77da",
     "text": "Codes d’autorisation échangés mémorisés (par domaine)"
   },
   "oauth2.redeemedCodeCacheSize|description": {
-    "en": "c0f52e807a0302de",
-    "text": "Combien de codes d’autorisation échangés un domaine de confiance mémorise. La répétition d’un code mémorisé est refusée dans tous les modes, en indiquant quand et par quel client il a été échangé (ou le champ qui diffère), et les jetons qu’il a permis d’obtenir sont révoqués (RFC 6749 section 10.5) ; ce n’est qu’avec oauth2.codeReplayIdempotent activé qu’une répétition identique reçoit les jetons déjà obtenus. Au-delà de la limite, le PLUS ANCIEN est oublié : le code lui-même a été supprimé lors de son échange ; le rejeu d’un code oublié est donc toujours refusé, comme code inconnu, mais ce qu’il a permis d’obtenir n’est plus révoqué."
+    "en": "f161f49a13a2d2eb",
+    "text": "Combien de codes d’autorisation échangés un domaine de confiance mémorise. La répétition d’un code mémorisé est refusée dans tous les modes, en indiquant quand et par quel client il a été échangé (ou le champ qui diffère), et les jetons qu’il a permis d’obtenir sont révoqués (RFC 6749 section 10.5) ; ce n’est qu’avec oauth2.codeReplayIdempotent activé qu’une répétition identique reçoit les jetons déjà obtenus. Au-delà de la limite, le PLUS ANCIEN est oublié : le code lui-même a été supprimé lors de son échange ; le rejeu d’un code oublié est donc toujours refusé, comme code inconnu, mais ce qu’il a permis d’obtenir n’est plus révoqué. Un échange est mémorisé jusqu’au double de oauth2.authorizationCodeTtlS (le reste de la vie du code et une durée de vie de plus), donc aucun n’est oublié trop tôt tant qu’un domaine échange moins de codes que ce nombre dans ce délai : la valeur par défaut 10000 couvre environ 83 par seconde avec les codes de 60 secondes du mode produit et environ 16 par seconde avec 300. Augmentez-la au moins au pic d’échanges par seconde multiplié par le double de la durée de vie du code."
   },
   "oauth2.codeReplayIdempotent|label": {
     "en": "e431044fedd1e173",
@@ -5591,6 +5623,14 @@
     "en": "473d9916a85b21bb",
     "text": "Communique le DID préféré d’une personne comme la revendication `did`, dans l’ID Token et la réponse UserInfo, derrière la portée `did` (#693). Activé, la revendication n’est communiquée que lorsque le client déclare `did` dans son oauthAllowedScope (dans les deux modes ; elle n’est dans aucun ensemble par défaut), que la requête a demandé la portée, que la personne y a consenti pour ce client elle-même (un consentement global ne compte pas), que la personne a marqué comme préféré un DID qu’elle a PROUVÉ avec son portefeuille (jamais un DID saisi par un administrateur) et que le compte n’est pas désactivé. Un client qui utilise des identifiants de sujet par paire ou éphémères ne le reçoit jamais sauf si son oauthDidClaimWithPairwise vaut TRUE, car un DID stable annule la non-associabilité pour laquelle ils existent. Une revendication nommée `did` venant de toute autre couche est retirée. Désactivé : la portée n’est pas annoncée et la revendication n’est jamais communiquée."
   },
+  "oauth2.claimsLocales|label": {
+    "en": "c5b2f2504eba7022",
+    "text": "Langues des revendications"
+  },
+  "oauth2.claimsLocales|description": {
+    "en": "947b4bd71fffbe55",
+    "text": "Les étiquettes de langue que la découverte liste dans claims_locales_supported, avant toute étiquette qui n'est stockée que sur une personne (#1328, OpenID Connect Core 1.0 section 5.2). Un paramètre d'autorisation claims_locales sélectionne une langue stockée de name, given_name, family_name, middle_name, nickname, address, profile et website : une langue remplace la revendication sans étiquette, et plusieurs renvoient aussi claim#tag. Une étiquette mal formée ou non stockée est ignorée, jamais une erreur. Les étiquettes sont BCP 47, séparées par des virgules. Une liste vide est traitée comme en-US. Les étiquettes stockées sont ajoutées à la découverte qu'elles soient listées ici ou non."
+  },
   "oauth2.sessionManagement|label": {
     "en": "9b2a882aa3250c63",
     "text": "OpenID Connect Session Management"
@@ -6206,6 +6246,22 @@
   "saml.allowSha1Signatures|description": {
     "en": "f0760de75bb70e75",
     "text": "Indique si une signature XML que VÉRIFIE ce service peut utiliser SHA-1 — comme SignatureMethod (rsa-sha1, ecdsa-sha1, dsa-sha1, sha1-rsa-MGF1) ou comme DigestMethod d’une Reference quelconque. DÉSACTIVÉ (la valeur par défaut, dans les deux modes) : une telle signature est refusée avant toute cryptographie (STS-KEYS-0062, et sur la requête d’un fournisseur de services STS-SAML-0073). ACTIVÉ : elle est vérifiée comme n’importe quelle autre et toujours enregistrée comme `weak`. Il régit chaque chemin entrant — les requêtes et métadonnées d’un fournisseur de services SAML 2.0, le service de résolution d’artefacts, la Response d’un partenaire de fédération, une assertion RFC 7522, WS-Trust et WS-Federation, SAML 1.1 — et rien de ce que ce service SIGNE, qui relève de saml.signatureAlgorithm. AVERTISSEMENT : ACTIVÉ est RÉSERVÉ AU MODE DÉVELOPPEMENT — en mode produit, il est ignoré là où il est lu (journalisé une fois, STS-CORE-0106) et l’activer est refusé (STS-CORE-0103)."
+  },
+  "saml.xmlSignatureMinRsaBits|label": {
+    "en": "d1da89f0dfd2368b",
+    "text": "Plus petite clé RSA dont une signature XML est acceptée (bits)"
+  },
+  "saml.xmlSignatureMinRsaBits|description": {
+    "en": "7ebc775aa331278b",
+    "text": "Une signature XML que ce service VÉRIFIE — la requête ou les métadonnées d’un fournisseur de services SAML, la Response d’un partenaire de fédération, une assertion RFC 7522, WS-Trust, WS-Federation, la liaison Redirect — faite avec une clé RSA plus petite que cette valeur est refusée avant toute opération cryptographique (STS-KEYS-0255), et journalisée une fois par clé en nommant le sujet du certificat et l’empreinte de clé qui l’exempte. Le mode produit vaut 2048 par défaut, le plancher que JOSE, les certificats et PKINIT appliquent déjà ; le mode développement, 0, sans plancher. Pour accepter un ancien partenaire, listez sa clé dans saml.xmlSignatureRsaExemptKeys plutôt que d’abaisser ce réglage pour tous les partenaires du domaine."
+  },
+  "saml.xmlSignatureRsaExemptKeys|label": {
+    "en": "d46aebf01f46a811",
+    "text": "Clés RSA acceptées sous le plancher des signatures XML"
+  },
+  "saml.xmlSignatureRsaExemptKeys|description": {
+    "en": "4dee9b7ed9d60dd6",
+    "text": "Les clés auxquelles saml.xmlSignatureMinRsaBits ne s’applique pas, chacune sous la forme du SHA-256 hexadécimal en minuscules de son SubjectPublicKeyInfo (les deux-points sont ignorés) — la valeur qu’imprime la ligne de journal du refus (STS-KEYS-0255). Une clé est ce que chaque chemin XML a en main : cela couvre donc aussi bien un fournisseur de services, un partenaire de fédération, un signataire WS-Trust ou WS-Federation qu’un émetteur RFC 7522. Une entrée qui n’est l’empreinte d’aucune clé ne correspond à rien. Vide par défaut."
   },
   "saml.organizationName|label": {
     "en": "edfd7f219fb072b5",
@@ -8440,8 +8496,16 @@
     "text": "Envoyer s2kparams"
   },
   "krb5.s2kparams|description": {
-    "en": "8377aa5576df5515",
-    "text": "Indique si PA-ETYPE-INFO2 porte s2kparams. Windows Server l’omet et ce service l’envoyait, ce qui est la seule différence relevée par l’échange capturé avec un véritable contrôleur de domaine ; omit est donc la valeur par défaut, et send est conservé afin de pouvoir exercer un client qui le lit."
+    "en": "1bd5c5565066b2e6",
+    "text": "Indique si PA-ETYPE-INFO2 porte s2kparams. Windows Server l’omet et ce service l’envoyait, ce qui est la seule différence relevée par l’échange capturé avec un véritable contrôleur de domaine ; omit est donc la valeur par défaut, et send est conservé afin de pouvoir exercer un client qui le lit. omit ne vaut que pour une clé faite au nombre d’itérations par défaut de son type de chiffrement : une clé faite à un autre nombre (krb5.s2kIterations) est toujours annoncée avec son nombre, sans quoi un client dériverait une autre clé."
+  },
+  "krb5.s2kIterations|label": {
+    "en": "c235b9e8d2a58a66",
+    "text": "Itérations PBKDF2 des nouvelles clés AES-SHA2 d’une personne"
+  },
+  "krb5.s2kIterations|description": {
+    "en": "4b9796f43f4eb54c",
+    "text": "Le nombre d’itérations PBKDF2 avec lequel les nouvelles clés Kerberos d’une personne sont dérivées, pour les types de chiffrement de la RFC 8009 (aes128-cts-hmac-sha256-128 et aes256-cts-hmac-sha384-192). 0 correspond aux 32768 de la RFC 8009, la valeur par défaut en développement ; le mode produit vaut 210000 par défaut. Le KDC annonce un nombre autre que celui par défaut dans les s2kparams de PA-ETYPE-INFO2 quoi que dise krb5.s2kparams, afin que le client dérive la même clé. Les clés déjà stockées gardent le nombre avec lequel elles ont été faites et sont dérivées de nouveau, à la version suivante, la prochaine fois que le mot de passe de la personne est défini ou vérifié ici. Les types de chiffrement de la RFC 3962 gardent leurs 4096 : les clients pour lesquels ils sont conservés appliquent cette valeur par défaut quoi que disent les s2kparams."
   },
   "ldap.port|label": {
     "en": "94902c0432b688e5",
@@ -14166,5 +14230,13 @@
   "listenerDebugger.http2MaxConcurrentStreams|description": {
     "en": "94c52205da70930f",
     "text": "Pour l’écouteur du débogueur de protocoles uniquement : http.http2MaxConcurrentStreams. -1, la valeur par défaut, suit http.http2MaxConcurrentStreams ; toute autre valeur ne s’applique qu’à cet écouteur. Combien de requêtes une connexion HTTP/2 peut avoir ouvertes simultanément (SETTINGS_MAX_CONCURRENT_STREAMS) ; un flux au-delà est refusé jusqu’à ce qu’un autre se termine. 100, la valeur par défaut, est la plus petite valeur que recommande la RFC 9113 ; celle de node est illimitée, ce qui permettrait à une seule connexion de porter le travail de milliers. Elle borne le travail d’une connexion comme http.maxConnections borne les connexions. Une nouvelle connexion suit un changement immédiatement, et la nouvelle valeur est envoyée à une connexion ouverte."
+  },
+  "saml.xmlSignatureRsaHonourGrandfathered|label": {
+    "en": "8979878a8cc010d4",
+    "text": "Continuer d’accepter les clés RSA enregistrées avant le plancher"
+  },
+  "saml.xmlSignatureRsaHonourGrandfathered|description": {
+    "en": "5589b471486fadf0",
+    "text": "Indique si la clé RSA d’un partenaire inférieure à saml.xmlSignatureMinRsaBits, déjà enregistrée lors du premier démarrage de la 1.2.0 dans ce domaine (droit acquis, STS-SAML-0122), continue de vérifier les signatures XML. Une clé enregistrée ensuite est refusée quoi que dise ce paramètre. Activé par défaut pendant toute la 1.2.x ; la 1.3.0 le désactive : ajoutez donc l’empreinte de chaque clé à droit acquis à saml.xmlSignatureRsaExemptKeys pour la conserver."
   }
 }

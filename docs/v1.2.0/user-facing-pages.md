@@ -185,6 +185,7 @@ not drawn.
 | Your account | `/portal` |
 | Email address and verification | `/portal/email`, `/portal/verify-email` |
 | Sign-in names | `/portal/pseudonyms`, `/portal/verify-pseudonym`. [What one is](people.md#sign-in-names) |
+| Claim languages | `/portal/claim-languages`. [Claims languages](oauth-oidc.md#claims-languages) |
 | Forgotten password | `/portal/forgot-password`, `/portal/reset-password` |
 | Account activation | `/portal/activate` |
 | Change your password | `/portal/password` |

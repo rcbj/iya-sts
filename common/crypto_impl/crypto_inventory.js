@@ -139,7 +139,7 @@ const ENTRIES = {
                  'HMAC-SHA-256', 'HKDF'],
     purpose: 'Identifiers and indexes: fingerprints, keyed digests of ' +
       'handles and names, a credential several processes derive alike, ' +
-      'OpenID Connect session state'
+      'OpenID Connect session state, the GNAP macaroon HMAC chain'
   },
   'password-hashing': {
     family: 'password hashing, digest',
@@ -220,9 +220,12 @@ const ENTRIES = {
   'token-formats': {
     family: 'signature, MAC',
     algorithms: ['Ed25519 (zcap, Biscuit)', 'ECDSA P-256 (Biscuit)',
-                 'HMAC-SHA-256 (macaroon)', 'XSalsa20-Poly1305 (macaroon ' +
-                 'third-party caveats)'],
-    purpose: 'GNAP access token formats: macaroons, zcaps and Biscuits'
+                 'HMAC-SHA-256 (macaroon, on node\'s OpenSSL through ' +
+                 'crypto.js hmac(); no third-party caveats)'],
+    purpose: 'GNAP access token formats: macaroons, zcaps and Biscuits. ' +
+      'The Biscuit format is this service\'s own engine in C ' +
+      '(common/crypto_impl/biscuit/, #2413), whose Ed25519 and P-256 ' +
+      'signatures are OpenSSL\'s EVP calls on node\'s own libcrypto'
   },
   'data-integrity': {
     family: 'signature, digest, canonicalization',
@@ -570,6 +573,7 @@ const SITES = {
     ['xml-signature', { createHash: 1 }],
   'common/crypto.js#wssThumbprintSha1': ['xml-signature', { createHash: 1 }],
   'common/crypto.js#xmlConcatKdf': ['xml-encryption', { createHash: 2 }],
+  'common/crypto.js#xmlRsaThumbprint': ['xml-signature', { createHash: 1 }],
   'common/crypto.js#yubiotpAes':
     ['one-time-passwords', { createCipheriv: 1, createDecipheriv: 1 }],
   'common/crypto.js#yubiotpHmacSha1': ['one-time-passwords', { createHmac: 1 }],
@@ -978,17 +982,6 @@ const LIBRARIES = {
   },
   '@azure/keyvault-secrets':
     { kind: 'none', why: 'no cryptography of its own' },
-  '@biscuit-auth/biscuit-wasm': {
-    kind: 'algorithm',
-    entry: 'token-formats',
-    why:
-      'Biscuit tokens: Ed25519 and P-256 signatures (crypto.js); ' +
-      'gnap/token_biscuit.ts names the package for its version only',
-    files: [
-      'common/crypto.js',
-      'gnap/token_biscuit.ts'
-    ]
-  },
   '@dagrejs/dagre': { kind: 'none', why: 'no cryptography of its own' },
   '@digitalbazaar/bbs-signatures': {
     kind: 'algorithm',
@@ -1219,14 +1212,6 @@ const LIBRARIES = {
       'scim/scim_client.ts'
     ]
   },
-  'macaroon': {
-    kind: 'algorithm',
-    entry: 'token-formats',
-    why: 'macaroons: HMAC-SHA-256 chains and third-party caveats',
-    files: [
-      'common/crypto.js'
-    ]
-  },
   'module': { kind: 'none', why: 'no cryptography of its own' },
   'net': { kind: 'none', why: 'no cryptography of its own' },
   'node-forge': {
@@ -1415,9 +1400,6 @@ const OUTSIDE = {
     'names key algorithms for the management API'],
   'est/est_console.ts': ['tables',
     'names key algorithms for the console'],
-  'gnap/token_biscuit.ts': ['tables',
-    'names the Biscuit package to report its version; the tokens are ' +
-    'crypto.js\'s'],
   'kerberos/krb5_crypto.js': ['engine',
     'the RFC 3961 engine on Web Crypto, one of the Kerberos codecs ' +
     'tests/crypto_centralised.js exempts'],

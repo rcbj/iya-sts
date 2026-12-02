@@ -703,6 +703,13 @@ const OBSERVED_CERTIFICATE_ATTRIBUTE = 'samlObservedSigningCertificate';
 const SAML_CERTIFICATE_ATTRIBUTES = ['samlSigningCertificate',
                                      'samlSpMetadataSigningCertificate'];
 
+// THE CERTIFICATES WHOSE KEYS VERIFY AN XML SIGNATURE (#2404): the two above
+// and the RFC 7522 issuer's (the review of #2408, B2). Each is held to the
+// realm's RSA floor where it is written (STS-KEYS-0256), at a create and an
+// update, and each is read by the grandfathering step.
+const XML_SIGNER_ATTRIBUTES = SAML_CERTIFICATE_ATTRIBUTES.concat(
+  ['oauthSamlAssertionSigningCertificate']);
+
 // WHAT CONSUMING A SERVICE PROVIDER'S METADATA MAY WRITE, and the only
 // attributes replaceSamlMetadataFields() will touch. A closed list, because
 // that function writes DERIVED attributes no door may edit, and a function
@@ -4024,6 +4031,46 @@ function findSsfOwner(backing, wanted) {
   }
   log.debug("Leaving findSsfOwner(). No application.");
   return null;
+}
+
+// THE CERTIFICATES AN APPLICATION'S XML SIGNATURES ARE VERIFIED AGAINST
+// (#2404): its registered SAML signing certificates, its metadata signing
+// certificate and its stored `userCertificate` (a WS-Trust signer, #521),
+// read off the directory's attributes as `corsOriginsOfRealm()` reads, so no
+// view is built and no sealed key opened. `common/xml_rsa_grandfathered.js`
+// asks it once per realm.
+/**
+ * Lists every certificate an application in the ambient realm verifies XML
+ * signatures with.
+ *
+ * @returns `[{ identifier, attribute, value }]`
+ */
+function xmlSigningCertificatesOfRealm() {
+  log.debug("Entering xmlSigningCertificatesOfRealm().");
+  const backing = store();
+  if (!backing) {
+    log.debug("Leaving xmlSigningCertificatesOfRealm(). No directory.");
+    return [];
+  }
+  const names = ['samlsigningcertificate',
+                 'samlspmetadatasigningcertificate',
+                 'oauthsamlassertionsigningcertificate', 'usercertificate',
+                 'usercertificate;binary'];
+  const out = [];
+  backing.allApplications().forEach(function (entry) {
+    const attributes = byLowerName(entry.attributes);
+    const identifier = String(firstValue(attributes, 'appIdentifier') ||
+                              entry.dn || '');
+    names.forEach(function (name) {
+      [].concat(attributes[name] || []).forEach(function (value) {
+        out.push({ identifier: identifier, attribute: name,
+                   value: Buffer.isBuffer(value) ? value.toString('base64')
+                                                 : String(value) });
+      });
+    });
+  });
+  log.debug("Leaving xmlSigningCertificatesOfRealm(). " + out.length + ".");
+  return out;
 }
 
 // Every origin any application in the ambient realm lists — what a request
@@ -7996,6 +8043,20 @@ function normaliseFields(value) {
     // the update: the base absolute, each name a scope token, no name twice,
     // no operator error code in the name or the description (#1426), and no
     // permission on an entry with no base to identify it by.
+    // UNDER THE REALM'S XML RSA FLOOR (#2404): a create registers a key on
+    // a NEW entry, so only the exempt list admits a small one; a digest
+    // grandfathered for another partner does not (the review's S4).
+    if (XML_SIGNER_ATTRIBUTES.indexOf(name) >= 0) {
+      const weak = values.map(function (one) {
+        return stsCrypto.xmlRsaFloorRegistrationProblem(
+          samlCertificateBase64(one));
+      }).filter(Boolean)[0];
+      if (weak) {
+        errors.push('"' + name + '" is refused: ' + weak + '.');
+        code = code || 'STS-KEYS-0256';
+        return;
+      }
+    }
     if (name === 'oauthPermissionBaseUri') {
       const problem = permissionBaseProblem(values[0]);
       if (problem) {
@@ -12422,10 +12483,37 @@ function updateApplication(identifier, change) {
                                '. Nothing was written.'] }, refused.code);
     }
   }
+  // THE RFC 7522 ISSUER'S CERTIFICATE IS AN XML SIGNER TOO (the review of
+  // #2408, B2): the same floor, the same code, this entry as the partner.
+  if (attribute === 'oauthSamlAssertionSigningCertificate' && value &&
+      mode !== 'remove') {
+    const weak = stsCrypto.xmlRsaFloorRegistrationProblem(
+      samlCertificateBase64(value),
+      { kind: 'application', name: String(identifier) });
+    if (weak) {
+      log.debug("Leaving updateApplication(). Under the RSA floor.");
+      return errorCodes.mark({ ok: false, errors: ['`' + attribute + '` ' +
+                               'is refused: ' + weak +
+                               '. Nothing was written.'] }, 'STS-KEYS-0256');
+    }
+  }
   if (SAML_CERTIFICATE_ATTRIBUTES.indexOf(attribute) >= 0 && value) {
     value = samlCertificateBase64(value);
     if (mode !== 'remove') {
-      const problem = samlCertificateProblem(value);
+      // UNDER THE REALM'S RSA FLOOR FOR XML SIGNATURES (ASVS 5.0.0 11.2.3):
+      // refused by name, before the general check, so the operator reads
+      // which setting decides and how to exempt this one key. Only the
+      // exempt list, or this entry's own grandfathered key, admits one.
+      const partner = { kind: 'application', name: String(identifier) };
+      const weak = stsCrypto.xmlRsaFloorRegistrationProblem(value, partner);
+      if (weak) {
+        log.debug("Leaving updateApplication(). Under the RSA floor.");
+        return errorCodes.mark({ ok: false, errors: ['`' + attribute + '` ' +
+                                 'is refused: ' + weak +
+                                 '. Nothing was written.'] },
+                               'STS-KEYS-0256');
+      }
+      const problem = samlCertificateProblem(value, partner);
       if (problem) {
         log.debug("Leaving updateApplication(). Not a usable certificate.");
         return errorCodes.mark({ ok: false, errors: ['`' + attribute + '` ' +
@@ -14362,7 +14450,7 @@ function samlCertificateBase64(value) {
  * @param value - the certificate, PEM or base64
  * @returns the refusal sentence, or ''
  */
-function samlCertificateProblem(value) {
+function samlCertificateProblem(value, partner) {
   log.debug("Entering samlCertificateProblem().");
   const der = samlCertificateBase64(value);
   if (!der) {
@@ -14375,7 +14463,8 @@ function samlCertificateProblem(value) {
   }
   // ANY KEY `common/crypto.js` VERIFIES AN XML SIGNATURE WITH (section 1a,
   // since the #37 follow-up): RSA, EC, Ed25519, Ed448, DSA, ML-DSA, SLH-DSA.
-  const problem = stsCrypto.xmlSignatureKeyProblem(der);
+  const problem = stsCrypto.xmlSignatureKeyProblem(der,
+    { partner: partner || null });
   if (problem) {
     log.debug("Leaving samlCertificateProblem(). " + problem);
     return problem;
@@ -14583,7 +14672,16 @@ function confirmSigningCertificate(identifier, options) {
     log.debug("Leaving confirmSigningCertificate(). Refused.");
     return found;
   }
-  const problem = samlCertificateProblem(found.observed);
+  const partner = { kind: 'application', name: String(identifier) };
+  const weak = stsCrypto.xmlRsaFloorRegistrationProblem(found.observed,
+                                                        partner);
+  if (weak) {
+    log.debug("Leaving confirmSigningCertificate(). Under the RSA floor.");
+    return errorCodes.mark({ ok: false, errors: ['The observed certificate ' +
+                             'cannot be registered: ' + weak + '. Discard ' +
+                             'it instead.'] }, 'STS-KEYS-0256');
+  }
+  const problem = samlCertificateProblem(found.observed, partner);
   if (problem) {
     log.debug("Leaving confirmSigningCertificate(). Not usable.");
     return errorCodes.mark({ ok: false, errors: ['The observed certificate ' +
@@ -14675,13 +14773,22 @@ function deleteApplication(identifier, options) {
                                                  '"' + identifier + '".'] },
                            'STS-REG-0022');
   }
+  // An UNDONE create is marked as the compensation it is (#1590's smaller
+  // option): the row names the act it undoes, so the create row before it
+  // reads as one pair, not as an application that existed.
   audit.audit({
     action: 'application.delete', actor: opts.actor || '', protocol: 'console',
     channel: 'internal', target: String(identifier),
-    summary: 'Application "' + identifier + '" was deleted from the registry',
-    detail: { identifier: String(identifier),
+    summary: opts.undo
+      ? 'Application "' + identifier + '" was removed again: ' +
+        String(opts.undo)
+      : 'Application "' + identifier + '" was deleted from the registry',
+    detail: Object.assign({ identifier: String(identifier),
               authentications: loaded.record.authentications,
-              registered: loaded.record.registered }
+              registered: loaded.record.registered },
+            opts.undo ? { compensation: true,
+                          undoes: String(opts.undoes || ''),
+                          why: String(opts.undo) } : {})
   });
   log.info('applications: "' + identifier + '" was deleted. ' + count() + ' ' +
       'left.');
@@ -14689,7 +14796,10 @@ function deleteApplication(identifier, options) {
   // ITS FINE-GRAINED POLICY IS RETIRED, NOT DELETED (#564, decision 3):
   // disabled and marked orphaned, kept for audit until an administrator
   // removes it.
-  fgaHook('deleted', String(identifier), opts.actor || '', fgaPolicy);
+  // An UNDONE create's policy is removed, not retired (#1590's smaller
+  // option; FgaPolicies.discard()), where the installed lifecycle can.
+  fgaHook(opts.undo && fgaLifecycle && fgaLifecycle.undone ? 'undone'
+    : 'deleted', String(identifier), opts.actor || '', fgaPolicy);
   log.debug("Leaving deleteApplication(). Gone.");
   log.debug("Leaving deleteApplication().");
   return { ok: true,
@@ -15279,13 +15389,26 @@ function importApplicationLdif(text, options) {
       written = false;
     }
     if (!written) {
-      log.debug("Leaving importApplicationLdif(). Secrets not written.");
-      return errorCodes.mark({ ok: false, errors: ['"' + identifier + '" ' +
-                                   'was created, but its client secrets ' +
-                                   'could not be written (they would not ' +
-                                   'seal, or the directory refused the ' +
-                                   'write). Add one on its Credentials ' +
-                                   'tab.'] }, 'STS-REG-0352');
+      // THE CREATE IS UNDONE (ASVS 5.0.0 2.3.3, #1590's smaller option). An
+      // application left without the secrets the file gave it is not the
+      // application that was imported: a client configured from the same
+      // file would fail to authenticate against it, and a second import of
+      // the file would be refused as a duplicate (STS-REG-0349). So the
+      // entry goes again, and the refusal says nothing was imported.
+      const undone = deleteApplication(identifier, {
+        actor: opts.actor || '',
+        undo: 'its client secrets could not be written, so the import ' +
+              'that created it was undone',
+        undoes: 'application.import' });
+      log.debug("Leaving importApplicationLdif(). Secrets not written; " +
+                (undone.ok ? "the create was undone." : "the undo failed."));
+      return errorCodes.mark({ ok: false, errors: [undone.ok
+        ? 'Nothing was imported: the client secrets in the file could not ' +
+          'be written (they would not seal, or the directory refused the ' +
+          'write), so "' + identifier + '" was not kept without them.'
+        : '"' + identifier + '" was created, but its client secrets could ' +
+          'not be written, and it could not be removed again: delete it ' +
+          'and import the file once more.'] }, 'STS-REG-0352');
     }
   }
   audit.audit({
@@ -19599,7 +19722,9 @@ function seedInternalApplications(options) {
 // and so does an application created before the slot was filled.
 //
 // VALIDATED WHOLE: `created` without `deleted` would make policies that are
-// never retired, which is the half of decision 3 an audit depends on.
+// never retired, and without `undone` an import's undo would retire a
+// policy whose create did not stand (#1590). That is the half of decision
+// 3 an audit depends on.
 // Nothing a hook does may fail the create or the delete it follows — the
 // application is already written or gone — so a throw is logged under
 // STS-FGA-0010 and the act stands.
@@ -19610,20 +19735,22 @@ let fgaLifecycle = null;
  * Installs the fine-grained authorization lifecycle hooks; filled by
  * `xacml/fga_policies.ts` when it is wired at 23c.
  *
- * @param hooks - `created(identifier, actor)` and `deleted(identifier,
- *   actor, policy)` — `policy` the deleted entry's appFgaPolicy, read
- *   before the entry went — both or neither; null removes them
+ * @param hooks - `created(identifier, actor)`, `deleted(identifier, actor,
+ *   policy)` and `undone(identifier, actor, policy)` — `policy` the
+ *   deleted entry's appFgaPolicy, read before the entry went — all three
+ *   or none; null removes them
  */
 function setFgaLifecycle(hooks) {
   log.debug("Entering setFgaLifecycle().");
   const whole = !!hooks && typeof hooks.created === 'function' &&
-                typeof hooks.deleted === 'function';
+                typeof hooks.deleted === 'function' &&
+                typeof hooks.undone === 'function';
   if (hooks && !whole) {
     log.warn(errorCodes.tag('STS-FGA-0011') +
              'applications: the fine-grained authorization lifecycle slot ' +
-             'was offered without both created and deleted, and was not ' +
-             'installed. Applications created now get their policy when ' +
-             'fine-grained authorization is first enabled on them.');
+             'was offered without created, deleted and undone, and was ' +
+             'not installed. Applications created now get their policy ' +
+             'when fine-grained authorization is first enabled on them.');
   }
   fgaLifecycle = whole ? hooks : null;
   log.debug("Leaving setFgaLifecycle(). " +
@@ -19656,7 +19783,8 @@ function fgaHook(which, identifier, actor, policy) {
       log.warn(errorCodes.tag('STS-FGA-0010') +
                'applications: "' + identifier + '" was ' + which + ', and ' +
                'its fine-grained authorization policy was not ' +
-               (which === 'created' ? 'created' : 'retired') + ': ' +
+               (which === 'created' ? 'created'
+                 : (which === 'undone' ? 'removed' : 'retired')) + ': ' +
                (answer.why || (answer.errors || []).join(' ') ||
                 'no reason given') + '.');
     }
@@ -19967,6 +20095,7 @@ module.exports = {
   writeOauthConfidential: writeOauthConfidential,
   choiceProblem: choiceProblem,
   corsOriginsOfRealm: corsOriginsOfRealm,
+  xmlSigningCertificatesOfRealm: xmlSigningCertificatesOfRealm,
   redirectOriginsOfRealm: redirectOriginsOfRealm,
   ssfAllowedEventProblem: ssfAllowedEventProblem,
   // THE SEALED ATTRIBUTE AND THE PREFIX TEST THAT RECOGNISES ONE. Exported for

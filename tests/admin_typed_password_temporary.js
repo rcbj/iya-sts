@@ -169,6 +169,125 @@ function childMain() {
            'temporary (its password is a program\'s)',
            JSON.stringify({ flagged: flagged && flagged.ok, set: svcSet }));
 
+      // --- D2. a service account the directory will not flag ----------
+      // ASVS 5.0.0 2.3.3, #1590's smaller option: the entry is written, the
+      // service-account write after it is refused, and the create is undone
+      // rather than leaving an ordinary person under the name.
+      const HALF = 'atp-half-' + stamp;
+      const toldOfHalf = [];
+      ldap.addAccountObserver(function (event) {
+        if (event && String(event.username) === HALF) {
+          toldOfHalf.push(String(event.kind));
+        }
+      });
+      const realSet = serviceAccounts.set;
+      serviceAccounts.set = function () {
+        return { ok: false, errors: ['the directory refused the write'] };
+      };
+      let half = null;
+      try {
+        half = actions.usersAction({ action: 'create', username: HALF,
+          invent: false, serviceAccount: 'on', owners: [adminDn],
+          credential: 'generate',
+          attributes: { cn: 'atp', sn: 'half' } }, context);
+      } finally {
+        serviceAccounts.set = realSet;
+      }
+      const leftOver = ldap.objectFor(HALF);
+      note(!!half && half.ok === false && half.password === undefined &&
+           /Nobody was created/.test((half.errors || []).join(' ')),
+           'D2. a service account the directory will not flag is refused, ' +
+           'and no password is handed back', JSON.stringify(half));
+      note(!(leftOver && leftOver.entry),
+           'D3. AND THE ENTRY IS GONE — no ordinary person is left under ' +
+           'the name', JSON.stringify(leftOver && leftOver.entry &&
+                                      leftOver.entry.dn));
+      note(!toldOfHalf.some(function (kind) {
+        return kind.indexOf('deleted') === 0;
+      }) && !audit.list().some(function (row) {
+        return row.target === HALF && /delete/.test(String(row.action));
+      }),
+           'D3b. and its removal told nobody: no account observer (RISC ' +
+           'account-purged, the outbound SCIM delete) and no delete audit row',
+           JSON.stringify(toldOfHalf));
+
+      // --- D4. a product realm whose administrator gets no password ----
+      // ASVS 5.0.0 2.3.3, #1590's smaller option: the realm is created, its
+      // bootstrap administrator's generated password cannot be set, and the
+      // realm is removed again rather than left with a console nobody can
+      // enter.
+      const realmsMod = require(ROOT_DIR + '/common/realms');
+      const errorCodes = require(ROOT_DIR + '/common/error_codes');
+      const REALM = 'atphalf' + stamp;
+      // S9: the removal deletes the realm's key rows, the change every other
+      // node follows (keystore.js's realm purge, change rows since #46).
+      const keystoreMod = require(ROOT_DIR + '/common/keystore');
+      const deletedKeyRows = [];
+      const previousStore = keystoreMod.installedStore();
+      keystoreMod.setStore({
+        loadKeys: function () { return Promise.resolve([]); },
+        saveKeys: function () { return Promise.resolve(); },
+        deleteKeys: function (key) {
+          deletedKeyRows.push(String(key));
+          return Promise.resolve();
+        }
+      });
+      const realSetPassword = credentials.setPassword;
+      credentials.setPassword = function () {
+        return { ok: false, errors: ['refused by the test'] };
+      };
+      let realmMade = null;
+      try {
+        realmMade = actions.realmsAction({ action: 'create', id: REALM,
+                                           name: REALM }, context);
+        await new Promise(function (resolve) {
+          setTimeout(resolve, 50);
+        });
+      } finally {
+        credentials.setPassword = realSetPassword;
+        keystoreMod.setStore(previousStore);
+      }
+      note(!!realmMade && realmMade.ok === false &&
+           errorCodes.codeOf(realmMade) === 'STS-ADMIN-0998' &&
+           realmMade.password === undefined,
+           'D4. a product realm whose administrator cannot be given a ' +
+           'password is refused (STS-ADMIN-0998)', JSON.stringify(realmMade));
+      note(!realmsMod.get(REALM),
+           'D5. AND THE REALM IS GONE — no realm is left with a console ' +
+           'nobody can enter');
+      if (realmsMod.get(REALM)) {
+        realmsMod.remove(REALM);
+      }
+      note(deletedKeyRows.indexOf(REALM) >= 0 &&
+           deletedKeyRows.indexOf('pki:' + REALM) >= 0,
+           'D5b. and its signing-key and certificate-authority rows are ' +
+           'deleted from the store, which every other node follows',
+           JSON.stringify(deletedKeyRows));
+
+      // --- D6. a product realm whose bootstrap administrator is not made
+      const rbacMod = require(ROOT_DIR + '/admin-ui/admin_rbac');
+      const REALM2 = 'atphalfb' + stamp;
+      const realSeed = rbacMod.seedBootstrapAdministrator;
+      rbacMod.seedBootstrapAdministrator = function () {
+        return { ran: false, why: 'the account could not be created' };
+      };
+      let unseeded = null;
+      try {
+        unseeded = actions.realmsAction({ action: 'create', id: REALM2,
+                                          name: REALM2 }, context);
+      } finally {
+        rbacMod.seedBootstrapAdministrator = realSeed;
+      }
+      note(!!unseeded && unseeded.ok === false &&
+           errorCodes.codeOf(unseeded) === 'STS-ADMIN-0998' &&
+           !realmsMod.get(REALM2),
+           'D6. a product realm whose bootstrap administrator could not be ' +
+           'made is refused and removed, not kept with no console',
+           JSON.stringify(unseeded));
+      if (realmsMod.get(REALM2)) {
+        realmsMod.remove(REALM2);
+      }
+
       // --- G. a person who BECOMES a service account (#2236) -----------
       const LATER = 'atp-later-' + stamp;
       person(LATER);
