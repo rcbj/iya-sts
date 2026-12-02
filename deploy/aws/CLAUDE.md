@@ -1758,10 +1758,13 @@ after that — the algorithm is that file's. The task role may do it only
 once an administrator has re-applied `foundation/`, because the workload
 boundary is the ceiling and a role policy cannot rise above it. An image
 built without `@aws-sdk/client-elastic-load-balancing-v2` and
-`@aws-sdk/client-ecs` records `STS-CLUSTER-0027` and leaves the groups as
-they were. rcbj chose address registration over a Lambda following ECS task
-events, which the deployer role cannot create. `environment/realm_listeners.tf`
-is the same apply-time registration and is not reconciled here.
+`@aws-sdk/client-ecs` leaves `spiffe.target-reconcile` off (#1334): the
+scheduler page names the missing clients, the log says so once, and the
+groups stay as the last apply left them. A reconcile that does run and
+fails still records `STS-CLUSTER-0027`. rcbj chose address registration
+over a Lambda following ECS task events, which the deployer role cannot
+create. `environment/realm_listeners.tf` is the same apply-time
+registration and is not reconciled here.
 
 **No PROXY protocol on these target groups**, unlike every other port:
 SPIFFE's gRPC listeners do not read the header, and a header in front of gRPC
