@@ -2876,6 +2876,10 @@ const FIELD_EXAMPLES = {
   oauthAllowedScope: 'profile',
   oauthPermissionBaseUri: 'https://api.example.com/',
   oauthPermission: 'read|Read your widgets',
+  // #1329: kind, key, language tag, then the sentence a page draws.
+  oauthLocalizedDescription: 'permission read fr Read the records',
+  // #1329: member, language tag, then the client_name or https URI.
+  oauthLocalizedClientMetadata: 'client_name fr Example application',
   oauthRoleGatedPermission: 'write',
   oauthDelegatedPermission: 'https://api.example.com/read',
   oauthGlobalConsent: 'openid',
