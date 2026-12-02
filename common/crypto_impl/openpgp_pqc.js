@@ -540,20 +540,62 @@ function splitSignature(params, spec) {
 function verifyEddsa(spec, eccPub, eccSig, digest) {
   log.debug("Entering verifyEddsa().");
   let ok = false;
-  if (spec.ecc === 'ed25519') {
-    const ed25519 = require('@noble/curves/ed25519').ed25519;
-    ok = ed25519.verify(eccSig, digest, eccPub);
-  } else if (spec.ecc === 'ed448') {
-    const ed448 = require('@noble/curves/ed448').ed448;
-    ok = ed448.verify(eccSig, digest, eccPub);
+  try {
+    if (spec.ecc === 'ed25519') {
+      const ed25519 = require('@noble/curves/ed25519').ed25519;
+      ok = ed25519.verify(eccSig, digest, eccPub);
+    } else if (spec.ecc === 'ed448') {
+      const ed448 = require('@noble/curves/ed448').ed448;
+      ok = ed448.verify(eccSig, digest, eccPub);
+    }
+  } catch (e) {
+    // A point that does not decode is a signature that does not verify.
+    log.debug("Caught in verifyEddsa(): " + ((e && e.message) || e));
+    ok = false;
   }
   log.debug("Leaving verifyEddsa(). " + ok);
   return ok === true;
 }
 
+// Whether this runtime verifies each post-quantum parameter set, asked
+// once per set (`runtimeVerifies()`).
+const RUNTIME_VERIFIES = {};
+
 /**
- * The ML-DSA half. `'unavailable'` when this runtime has no ML-DSA,
- * which is a refusal at registration rather than a pass.
+ * Whether this runtime can verify a parameter set at all: a verification of
+ * an all-zero signature under an all-zero public key of the set's sizes,
+ * which is well formed for ML-DSA (rho and t1 are any bytes) and SLH-DSA
+ * (PK.seed and PK.root are), so it answers false on a runtime that has the
+ * algorithm and throws only on one that does not. Asked once per set.
+ *
+ * @param spec - the algorithm (`pq`, `pqPub`, `pqSig`)
+ * @returns true when the runtime verifies it
+ */
+function runtimeVerifies(spec) {
+  log.debug("Entering runtimeVerifies(). " + spec.pq);
+  if (RUNTIME_VERIFIES[spec.pq] === undefined) {
+    try {
+      require('./pqc').verifyWithPub(spec.pq, Buffer.alloc(spec.pqSig),
+                                     Buffer.alloc(32),
+                                     Buffer.alloc(spec.pqPub));
+      RUNTIME_VERIFIES[spec.pq] = true;
+    } catch (e) {
+      // EXPECTED on a runtime without the algorithm (node before 24): the
+      // throw is the answer.
+      log.debug("Caught in runtimeVerifies(): " + ((e && e.message) || e));
+      RUNTIME_VERIFIES[spec.pq] = false;
+    }
+  }
+  log.debug("Leaving runtimeVerifies(). " + RUNTIME_VERIFIES[spec.pq]);
+  return RUNTIME_VERIFIES[spec.pq];
+}
+
+/**
+ * The ML-DSA half (or a standalone SLH-DSA signature). `'unavailable'` only
+ * when this runtime has no such algorithm, which is a refusal at
+ * registration rather than a pass; a public key or signature that is not
+ * of the set's length, or that OpenSSL will not read, is false — a key
+ * that does not verify, not a runtime that cannot check it.
  *
  * @param spec - the algorithm
  * @param pqPub - the ML-DSA public key
@@ -563,15 +605,24 @@ function verifyEddsa(spec, eccPub, eccSig, digest) {
  */
 function verifyMlDsa(spec, pqPub, pqSig, digest) {
   log.debug("Entering verifyMlDsa().");
+  if (Buffer.from(pqPub || []).length !== spec.pqPub ||
+      Buffer.from(pqSig || []).length !== spec.pqSig) {
+    log.debug("Leaving verifyMlDsa(). A key or signature of the wrong " +
+              "length.");
+    return false;
+  }
   let out = false;
   try {
     const pqc = require('./pqc');
     out = pqc.verifyWithPub(spec.pq, pqSig, digest, pqPub) === true;
   } catch (e) {
     log.debug("Caught in verifyMlDsa(): " + ((e && e.message) || e));
-    // Node before 24 is linked to an OpenSSL with no ML-DSA. The half
-    // was not checked; the caller must not treat that as success.
-    out = 'unavailable';
+    // Until 2026-12-02 every throw was 'unavailable', so a malformed key
+    // was refused as "could not be verified on this runtime" (and stored
+    // nowhere, but reported as the runtime's fault). Only a runtime that
+    // cannot verify this set at all is that; anything else is a key or a
+    // signature that does not verify.
+    out = runtimeVerifies(spec) ? false : 'unavailable';
   }
   log.debug("Leaving verifyMlDsa(). " + out);
   return out;
@@ -601,8 +652,22 @@ function verifyComposite(sig, toSign, key) {
   }
   const digest = dataDigest(sig, toSign);
   const leftMatches = digest[0] === sig.left[0] && digest[1] === sig.left[1];
-  const pubs = splitPublic(key.material, spec);
-  const sigs = splitSignature(sig.params, spec);
+  // A KEY OR SIGNATURE OF THE WRONG LENGTH IS ONE THAT DOES NOT VERIFY
+  // (2026-12-02). The split threw, and the throw left `readPublicKey()`
+  // and `verifyCleartext()` as an exception rather than a refusal.
+  let pubs = null;
+  let sigs = null;
+  try {
+    pubs = splitPublic(key.material, spec);
+    sigs = splitSignature(sig.params, spec);
+  } catch (e) {
+    log.debug("Caught in verifyComposite(): " + ((e && e.message) || e));
+    log.debug("Leaving verifyComposite(). Malformed.");
+    return { ok: false, eddsa: false, mldsa: false, digest: digest,
+             leftMatches: leftMatches, created: sig.created,
+             why: 'a malformed composite key or signature: ' +
+               ((e && e.message) || e) };
+  }
   const eddsa = leftMatches && verifyEddsa(spec, pubs.ecc, sigs.ecc, digest);
   const mldsa = eddsa ? verifyMlDsa(spec, pubs.pq, sigs.pq, digest) : false;
   const ok = eddsa === true && mldsa === true;
@@ -1260,16 +1325,30 @@ function decryptWithShares(input, ecdhPublicKey, mlkemShare, ecdhShare) {
 
 /**
  * Verifies a cleartext signature (`gpg --clearsign`) by a key this reader
- * holds. The signature packet decides the hash; the Hash: armor header is
- * not trusted.
+ * holds, judged as of `at`. The signature packet decides the hash; the
+ * Hash: armor header is not trusted.
+ *
+ * **THE KEY IS READ AGAIN AT `at`** (2026-12-02), as the engine's
+ * `verifyCleartext()` asks openpgp.js for a signing key valid at that
+ * instant: what `readPublicKey()` decided — revoked, expired, which
+ * self-signature binds the flags — was decided at the instant IT was
+ * asked, and a key object kept from then would carry that answer to a
+ * later verification. Read again from its own bytes, a key revoked or
+ * expired since, one whose newest self-signature no longer lets the
+ * primary sign, or one created after `at`, makes no proof. This reader
+ * knows no signing subkey (the primary signs), so the primary's validity
+ * is the signer's. A signature dated before the key was created is
+ * refused too, as openpgp.js refuses one.
  *
  * @param signedText - the whole cleartext message
  * @param key - a key `readPublicKey()` answered
+ * @param at - the instant the key is judged at (a Date); now when omitted
  * @returns the engine's shape: `{ ok, text, signer, created }` or
  *   `{ ok: false, reason, why }`
  */
-function verifyCleartext(signedText, key) {
+function verifyCleartext(signedText, key, at) {
   log.debug("Entering verifyCleartext().");
+  const when = at instanceof Date ? at : new Date();
   const text = String(signedText || '').replace(/\r\n?/g, '\n');
   const begin = text.indexOf('-----BEGIN PGP SIGNED MESSAGE-----');
   const sigAt = text.indexOf('-----BEGIN PGP SIGNATURE-----');
@@ -1323,9 +1402,16 @@ function verifyCleartext(signedText, key) {
     return { ok: false, reason: 'other-key',
              why: 'made by a key whose self-signature does not let it sign' };
   }
-  const verified = verifyDetached(text.slice(sigAt), message + '\n', key);
+  const judged = keyAt(source, when);
+  if (!judged.ok) {
+    log.debug("Leaving verifyCleartext(). " + judged.why);
+    return { ok: false, reason: judged.reason, why: judged.why };
+  }
+  const current = judged.key;
+  const verified = verifyDetached(text.slice(sigAt), message + '\n',
+                                  current);
   if (!verified.ok && verified.eddsa !== true) {
-    const again = verifyDetached(text.slice(sigAt), message, key);
+    const again = verifyDetached(text.slice(sigAt), message, current);
     if (!again.ok && again.eddsa !== true) {
       log.debug("Leaving verifyCleartext(). " + verified.why);
       return { ok: false,
@@ -1333,7 +1419,7 @@ function verifyCleartext(signedText, key) {
                why: verified.why || 'the signature does not verify' };
     }
     log.debug("Leaving verifyCleartext(). Verified without a final LF.");
-    return cleartextAnswer(key, message, again);
+    return signedWhileValid(current, message, again);
   }
   if (!verified.ok) {
     log.debug("Leaving verifyCleartext(). " + verified.why);
@@ -1343,6 +1429,72 @@ function verifyCleartext(signedText, key) {
              why: verified.why, eddsa: verified.eddsa, mldsa: verified.mldsa };
   }
   log.debug("Leaving verifyCleartext(). Verified.");
+  return signedWhileValid(current, message, verified);
+}
+
+/**
+ * A stored key read again from its own bytes and judged at an instant
+ * (`verifyCleartext()`'s header): not revoked, not expired, created by
+ * then, and its newest verified self-signature letting the primary sign.
+ *
+ * @param source - a key `readPublicKey()` answered
+ * @param when - the instant (a Date)
+ * @returns `{ ok: true, key }` or `{ ok: false, reason, why }`, `reason`
+ *   `unchecked` or `other-key`
+ */
+function keyAt(source, when) {
+  log.debug("Entering keyAt().");
+  if (!source || !source.binary) {
+    log.debug("Leaving keyAt(). No key.");
+    return { ok: false, reason: 'other-key', why: 'no post-quantum key' };
+  }
+  const iso = when.toISOString();
+  const fresh = readPublicKey(source.binary, when);
+  if (!fresh.ok) {
+    log.debug("Leaving keyAt(). " + fresh.reason);
+    return { ok: false,
+             reason: fresh.reason === 'unchecked' ? 'unchecked' : 'other-key',
+             why: 'made by a key that does not read as of ' + iso + ': ' +
+               (fresh.why || fresh.reason) };
+  }
+  const d = fresh.description;
+  let why = '';
+  if (d.revoked) {
+    why = 'revoked';
+  } else if (d.expired) {
+    why = 'expired at ' + d.expiresAt;
+  } else if (!d.signing) {
+    why = 'not allowed to sign by its newest self-signature';
+  } else if (fresh.key.primary.created * 1000 > when.getTime()) {
+    why = 'created after ' + iso;
+  }
+  if (why) {
+    log.debug("Leaving keyAt(). " + why);
+    return { ok: false, reason: 'other-key',
+             why: 'made by ' + d.fingerprint + ', which is ' + why +
+               ' as of ' + iso };
+  }
+  log.debug("Leaving keyAt().");
+  return { ok: true, key: fresh.key };
+}
+
+/**
+ * The answer for a signature that verified, unless it is dated before its
+ * key was created.
+ *
+ * @param key - the key, as judged
+ * @param message - the cleartext
+ * @param verified - the detached result
+ * @returns `cleartextAnswer()`'s, or `{ ok: false, reason, why }`
+ */
+function signedWhileValid(key, message, verified) {
+  log.debug("Entering signedWhileValid().");
+  if (Number(verified.created) < Number(key.primary.created)) {
+    log.debug("Leaving signedWhileValid(). Before the key.");
+    return { ok: false, reason: 'bad-signature',
+             why: 'the signature is dated before its key was created' };
+  }
+  log.debug("Leaving signedWhileValid().");
   return cleartextAnswer(key, message, verified);
 }
 

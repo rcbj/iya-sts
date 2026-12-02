@@ -23007,8 +23007,11 @@ async function openpgpVerifyChallenge(signedText, key, options) {
   // A stored post-quantum key is verified by the leaf. pqcOnly is not
   // passed: it narrowed registration, and this proof is of a key already
   // held. An unchecked ML-DSA half is a refusal, not a pass on EdDSA alone.
+  // Both paths judge the key AT `at` (revocation, expiry, the binding of
+  // its flags); the leaf was handed no instant until 2026-12-02, so a key
+  // object read earlier carried its old answer to the proof.
   const verified = key && key.pqc
-    ? openpgpPqc.verifyCleartext(text, key)
+    ? openpgpPqc.verifyCleartext(text, key, at)
     : await openpgpEngine.verifyCleartext(text, key, at);
   if (!verified.ok) {
     log.debug("Leaving openpgpVerifyChallenge(). " + verified.reason);
