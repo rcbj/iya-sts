@@ -576,6 +576,10 @@ const SITES = {
     ['raw-signatures-and-tpm', { createHash: 1 }],
   'common/crypto.js#truncatedSha256Hex':
     ['digests-and-keyed-identifiers', { createHash: 1 }],
+  // One TUF key listed under two keyids counts once: the SPKI node
+  // re-exports is the key's identity (`verifyThresholdSignatures()`).
+  'common/crypto.js#tufKeyIdentity':
+    ['raw-signatures-and-tpm', { createPublicKey: 1 }],
   'common/crypto.js#unwrapCek':
     ['jose-encryption', { createDecipheriv: 1, createPublicKey: 1 }],
   'common/crypto.js#unwrapDek': ['data-encryption', { createDecipheriv: 1 }],

@@ -14896,7 +14896,8 @@ function tcgTpmCertifyStatement(der) {
 //     different byte string from the one that was signed.
 //   * `verifyThresholdSignatures()`: TUF's rule — at least `threshold`
 //     DISTINCT keyids of a role, each a key the role names, each signature
-//     verifying over the canonical bytes. A keyid signing twice counts once.
+//     verifying over the canonical bytes. A keyid signing twice counts once,
+//     and so does one public key the root lists under two keyids.
 //   * `verifyRekorSet()`: cosign's `VerifySET()` — the SET is an ECDSA
 //     (ASN.1) signature over the JCS form of `{body, integratedTime,
 //     logIndex, logID}`, by the log whose key's SHA-256 is `logID`.
@@ -15092,10 +15093,35 @@ function tufKeySpki(key) {
   return null;
 }
 
+// What makes two TUF keys one key: the SPKI DER as node re-exports it, so
+// two encodings of the same key (a PEM's line breaks, a non-minimal length)
+// are the same string. A key node cannot read (a post-quantum SPKI, say) is
+// its own DER, which is already canonical for the encoders this reads.
+/**
+ * Returns the canonical identity of a TUF key's SPKI.
+ *
+ * @param spki - the key's SPKI DER
+ * @returns the hex of the canonical DER
+ */
+function tufKeyIdentity(spki) {
+  log.debug("Entering tufKeyIdentity().");
+  let canonical = Buffer.from(spki);
+  try {
+    canonical = nodeCrypto.createPublicKey({ key: canonical, format: 'der',
+                                             type: 'spki' })
+      .export({ type: 'spki', format: 'der' });
+  } catch (e) {
+    // Not a key node reads; its DER as given is its identity.
+    log.debug("Caught in tufKeyIdentity(): " + ((e && e.message) || e));
+  }
+  log.debug("Leaving tufKeyIdentity().");
+  return canonical.toString('hex');
+}
+
 // TUF's threshold rule over one role (see the section head). `role` is
 // `{ keyids, threshold }` and `keys` the root's key table. Resolves
 // `{ ok, valid, threshold }`; `ok` only when at least `threshold` distinct
-// keyids of the role verified.
+// keyids of the role, holding distinct public keys, verified.
 /**
  * Applies TUF's threshold rule over one role's signatures.
  *
@@ -15123,6 +15149,14 @@ async function verifyThresholdSignatures(signed, signatures, keys, role) {
     return { ok: false, valid: 0, threshold: threshold };
   }
   const counted = {};
+  // ONE KEY COUNTS ONCE, WHATEVER IT IS CALLED. A keyid is only a name the
+  // root's key table gives a key, and nothing stops a root from listing the
+  // same public key under two keyids (or two spellings of it: a PEM with
+  // other line breaks, a key in another keytype's dress). Counted by keyid
+  // alone, that one key's signature twice over would meet a threshold of
+  // two. So a signature counts only when the key's canonical bytes, the
+  // SPKI DER node re-exports, have not counted already.
+  const countedKeys = {};
   const list = Array.isArray(signatures) ? signatures : [];
   for (let i = 0; i < list.length; i++) {
     const keyid = String((list[i] && list[i].keyid) || '');
@@ -15130,8 +15164,15 @@ async function verifyThresholdSignatures(signed, signatures, keys, role) {
     const spki = tufKeySpki((keys || {})[keyid]);
     const sigHex = String((list[i] && list[i].sig) || '');
     if (!spki || !/^[0-9a-f]*$/i.test(sigHex) || !sigHex) continue;
+    const identity = tufKeyIdentity(spki);
+    if (countedKeys[identity]) {
+      log.debug("verifyThresholdSignatures(): keyid " + keyid + " is a key " +
+                "already counted under another keyid.");
+      continue;
+    }
     if (await verifyWithPublicKey(spki, bytes, Buffer.from(sigHex, 'hex'))) {
       counted[keyid] = true;
+      countedKeys[identity] = true;
     }
   }
   const valid = Object.keys(counted).length;
