@@ -89,7 +89,8 @@
 // **WHY A SURFACE OF ITS OWN, AND NOT ROUTES OF THE SIGN-IN SURFACE.** These
 // paths are the `gnap` hosted application's (#472), which may be on a
 // listener of its own: a shell there could neither load `/authn/signin.js`
-// nor call `/authn-api` under `script-src 'self'` and `connect-src 'self'`.
+// nor call `/authn-api` under its own `script-src` (its scripts by hash and
+// nonce) and `connect-src 'self'`.
 // And an approval page is placed by its interaction handle (#98,
 // `gnap_cells.ts`), where `/authn-api` is placed by a login name. So the
 // bundle is `/gnap/interaction.js` and the API `/gnap-api`, both the gnap
@@ -266,7 +267,8 @@ class GnapInteract {
   // response and there is nothing the runtime could fetch it from. The
   // status is the caller's, so a refusal is still the 400 it always was.
   //
-  // The policy: `script-src 'self'` (the bundle), `connect-src 'self'` and
+  // The policy: `script-src` the bundle by hash and nonce
+  // (`common/script_integrity.ts`), `connect-src 'self'` and
   // the sign-in service's origin where it is on another listener (the
   // language chooser posts to `/authn/language`, #472), `style-src 'self'`
   // (the card, nothing inline), through `app.contentSecurityPolicy()`, so
@@ -292,7 +294,9 @@ class GnapInteract {
     // THE NOTICE IN THE REQUEST'S LANGUAGE (#2220), from `browser`.
     const t = ShellDocument.translator({ application: application || '',
                                          username: person || '' });
+    const shellScripts = ShellDocument.scripts();
     const html = ShellDocument.document({
+      scripts: shellScripts,
       title: 'GNAP authorization server — IYA STS',
       attributes: ([['data-sts-prefix', realms.currentPrefix()],
                     ['data-sts-authn', authnAt],
@@ -318,7 +322,7 @@ class GnapInteract {
        .set('Cache-Control', 'no-store')
        .set('Content-Security-Policy', ShellDocument.policy(app, {
          connect: ShellDocument.originsOf([authnAt]),
-         csp: { 'style-src': "'self'" } }, html))
+         csp: { 'style-src': "'self'" } }, shellScripts))
        .send(html);
     log.debug("Leaving GnapInteract.sendShell().");
   }

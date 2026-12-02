@@ -358,10 +358,12 @@ function checkShell(t) {
           refused.indexOf('sts-browser-check') < 0,
           'C6. a refusal draws no script at all, the check included');
   // Its scripts by hash and the document's nonce, never 'self' (#2402).
-  const drawn = ShellDocument.document(spec({ translator: de }));
+  const drawnSet = ShellDocument.scripts();
+  const drawn = ShellDocument.document(spec({ translator: de,
+                                              scripts: drawnSet }));
   const policy = ShellDocument.policy({ contentSecurityPolicy: function (d) {
     return d['script-src'];
-  } }, undefined, drawn);
+  } }, undefined, drawnSet);
   // No route registered the check's bytes in this process, so its tag
   // carries the nonce alone (STS-CORE-0185); a hash is never required.
   t.check(/^'nonce-[\w-]+'( 'sha384-[\w+/=]+')*$/.test(policy) &&
