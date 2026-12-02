@@ -29,7 +29,8 @@
 //      cross-site POST (no cookie) is asked and no cookie cleared; the
 //      page's own form signs out and returns WITH state.
 //   c. THE HINT: a verified hint for this session signs out at once, with
-//      state; a tampered hint, an alg-none hint (said to be unsigned), a
+//      state; a tampered hint whose audience is not labelled as the
+//      application (#1330), an alg-none hint (said to be unsigned), a
 //      kid-less hint (quoting no empty key) and a client_id it was not
 //      issued to are refused, the session surviving; a logout_hint naming
 //      somebody else asks and says so; a hint for an EARLIER session asks
@@ -512,6 +513,42 @@ async function hintSection() {
     assert.strictEqual(r.status, 400);
     assert.ok(live);
   });
+  // c2d (#1330): the diagnostics must not present that refused hint's
+  // audience as the application. The request named no client_id, so the
+  // value hintClientOf() read is a separate row that says it is
+  // unverified. c2e is the same hint with a client_id parameter.
+  const hintedClaims = JSON.parse(Buffer.from(tampered.split(".")[1],
+    "base64url").toString("utf8"));
+  const hintedAudiences = [].concat(hintedClaims.aud || []).map(String);
+  const hintedClient = String(hintedClaims.azp ||
+    (hintedAudiences.length === 1 ? hintedAudiences[0] : ""));
+  const unverifiedLabel = "client_id named in the refused " +
+    "id_token_hint (unverified)";
+  const diagRow = function (label, value) {
+    return "<dt>" + label + "</dt><dd><code>" + value + "</code></dd>";
+  };
+  check("c2d. a refused hint's audience is not labelled as the application",
+        function () {
+    assert.strictEqual(r.status, 400);
+    assert.ok(hintedClient);
+    assert.ok(r.text.indexOf("<dt>Application (client_id)</dt>") < 0);
+    assert.ok(r.text.indexOf(diagRow(unverifiedLabel, hintedClient)) > 0,
+              (r.text.match(/<dt>[^<]*<\/dt><dd><code>[^<]*/g) || [])
+                .join(" | "));
+  });
+  r = await logout({ id_token_hint: tampered, client_id: "rl-bare" });
+  live = await alive();
+  check("c2e. a client_id parameter is the application; the refused " +
+        "hint's audience is not", function () {
+    assert.strictEqual(r.status, 400);
+    assert.ok(live);
+    assert.notStrictEqual(hintedClient, "rl-bare");
+    assert.ok(r.text.indexOf(diagRow("Application (client_id)",
+                                     "rl-bare")) > 0);
+    assert.ok(r.text.indexOf(diagRow("Application (client_id)",
+                                     hintedClient)) < 0);
+    assert.ok(r.text.indexOf(unverifiedLabel) < 0);
+  });
   const parts = idToken.split(".");
   const reheaded = function (header) {
     return Buffer.from(JSON.stringify(header)).toString("base64url") + "." +
@@ -542,6 +579,15 @@ async function hintSection() {
   check("c3. a client_id the hint was not issued to is refused", function () {
     assert.strictEqual(r.status, 400);
     assert.ok(live);
+  });
+  // The signature verified, so the audience is a claim the sentence may
+  // quote. It is not an unverified row, and the application is the
+  // client_id the request named.
+  check("c3b. a verified hint against another client_id shows that " +
+        "client_id as the application, not an unverified row", function () {
+    assert.ok(r.text.indexOf(diagRow("Application (client_id)",
+                                     "rl-bare")) > 0);
+    assert.ok(r.text.indexOf(unverifiedLabel) < 0);
   });
   r = await logout({ id_token_hint: idToken, logout_hint: "somebody-else" });
   live = await alive();

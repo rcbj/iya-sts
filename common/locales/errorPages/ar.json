@@ -8,6 +8,7 @@
   "portal": "اذهب إلى حسابك",
   "diagnostics": "التشخيصات",
   "application": "التطبيق (client_id)",
+  "unverifiedHintClient": "client_id المذكور في id_token_hint المرفوض (غير مُتحقق منه)",
   "applicationName": "اسم التطبيق",
   "redirectUri": "redirect_uri المطلوب",
   "postLogoutRedirectUri": "post_logout_redirect_uri المطلوب",
