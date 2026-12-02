@@ -7143,6 +7143,30 @@
     "en": "f0ccc99bfa33469e",
     "text": "binubuo ang certificate kapag nagsisimula ang process"
   },
+  "outboundTls.defaultProfile|label": {
+    "en": "93cc460b85c12e2d",
+    "text": "Default na palabas na TLS profile"
+  },
+  "outboundTls.defaultProfile|description": {
+    "en": "56a726bdd6cb358a",
+    "text": "Ang profile na nakukuha ng isang palabas na koneksyong TLS kapag walang tuntunin sa outboundTls.rules ang nagpapangalan sa target nito. Ang auto, ang default, ay forward-secret sa product mode at node-default sa development. Nag-aalok ang forward-secret ng TLS 1.2 at 1.3 kasama ang mga suite ng TLS 1.3 at ang apat na ECDHE AES-GCM na suite ng TLS 1.2 lamang (BCP 195), hybrid na ML-KEM key exchange muna, at tinatanggihan ang renegotiation; walang itinatakda ang node-default, kaya iniaalok ng koneksyon ang sariling listahan ng Node.js, na may RSA key exchange at mga CBC suite. Maaari ring pangalanan ang anumang profile sa outboundTls.profiles."
+  },
+  "outboundTls.profiles|label": {
+    "en": "4c42d4ba825db66d",
+    "text": "Mga palabas na TLS profile"
+  },
+  "outboundTls.profiles|description": {
+    "en": "130bc2dca5a9466c",
+    "text": "Mga pinangalanang TLS client profile, bilang JSON array ng mga object. Bawat isa ay may id at maaaring magtakda ng: base (forward-secret, ang default, o node-default), label, minVersion, maxVersion, disableTls12, ciphers (ang listahan ng TLS 1.2), tls13CipherSuites, pqcOnly, groups at signatureAlgorithms — bawat isa ay tumatanggap ng tinatanggap ng listener setting na may parehong pangalan — at sessionResumption, renegotiation, servername (ang pangalang ipinapadala at sinusuri), alpn, truststore (isang pinangalanang truststore na idinaragdag sa mga anchor) at isang client certificate bilang certificateFile at privateKeyFile. Tinatanggihan ang setting na server lamang ang mayroon, gaya ng honorCipherOrder. Halimbawa: [{\"id\":\"legacy\",\"base\":\"node-default\"}] para sa partner na walang forward-secret na suite."
+  },
+  "outboundTls.rules|label": {
+    "en": "5d7228af57c0c756",
+    "text": "Mga tuntunin ng palabas na TLS profile"
+  },
+  "outboundTls.rules|description": {
+    "en": "0f354ed2c3a26800",
+    "text": "Kung aling palabas na target ang gumagamit ng aling profile, bilang JSON array ng {\"target\": ..., \"profile\": ...}. Ang target ay isang https URL prefix, host name o IP address, domain suffix na may nangungunang tuldok (.example.com: bawat pangalan sa ilalim nito), o IP CIDR (192.0.2.0/24, 2001:db8::/32). Nananalo ang pinakatiyak: isang URL prefix (ang pinakamahaba), pagkatapos ay host, pagkatapos ay domain suffix (ang pinakamahaba), pagkatapos ay CIDR (ang pinakamahabang prefix), pagkatapos ay outboundTls.defaultProfile. Inihahambing ang mga pangalan bilang A-label at ang mga address bilang address."
+  },
   "oid4vci.walletUrl|label": {
     "en": "3108901753a760b2",
     "text": "URL ng web wallet"

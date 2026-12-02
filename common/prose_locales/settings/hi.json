@@ -7143,6 +7143,30 @@
     "en": "f0ccc99bfa33469e",
     "text": "प्रमाणपत्र तब बनता है जब प्रक्रिया शुरू होती है"
   },
+  "outboundTls.defaultProfile|label": {
+    "en": "93cc460b85c12e2d",
+    "text": "डिफ़ॉल्ट आउटबाउंड TLS प्रोफ़ाइल"
+  },
+  "outboundTls.defaultProfile|description": {
+    "en": "56a726bdd6cb358a",
+    "text": "वह प्रोफ़ाइल जो किसी आउटबाउंड TLS कनेक्शन को तब मिलती है जब outboundTls.rules का कोई नियम उसके लक्ष्य का नाम नहीं लेता। auto, जो डिफ़ॉल्ट है, प्रोडक्ट मोड में forward-secret और डेवलपमेंट में node-default है। forward-secret TLS 1.2 और 1.3 देता है, TLS 1.3 सुइट्स और TLS 1.2 के लिए केवल चार ECDHE AES-GCM सुइट्स (BCP 195) के साथ, हाइब्रिड ML-KEM कुंजी विनिमय पहले, और पुनर्वार्ता को अस्वीकार करता है; node-default कुछ भी सेट नहीं करता, इसलिए कनेक्शन Node.js की अपनी सूची देता है, जिसमें RSA कुंजी विनिमय और CBC सुइट्स शामिल हैं। outboundTls.profiles की कोई भी प्रोफ़ाइल भी नामित की जा सकती है।"
+  },
+  "outboundTls.profiles|label": {
+    "en": "4c42d4ba825db66d",
+    "text": "आउटबाउंड TLS प्रोफ़ाइलें"
+  },
+  "outboundTls.profiles|description": {
+    "en": "130bc2dca5a9466c",
+    "text": "नामित TLS क्लाइंट प्रोफ़ाइलें, ऑब्जेक्ट्स के JSON ऐरे के रूप में। हर एक का एक id होता है और वह सेट कर सकती है: base (forward-secret, डिफ़ॉल्ट, या node-default), label, minVersion, maxVersion, disableTls12, ciphers (TLS 1.2 सूची), tls13CipherSuites, pqcOnly, groups और signatureAlgorithms — हर एक वही लेता है जो उसी नाम की लिसनर सेटिंग लेती है — और sessionResumption, renegotiation, servername (भेजा और सत्यापित किया गया नाम), alpn, truststore (एंकरों में जोड़ा गया एक नामित ट्रस्टस्टोर) तथा certificateFile और privateKeyFile के रूप में एक क्लाइंट प्रमाणपत्र। केवल सर्वर वाली सेटिंग, जैसे honorCipherOrder, अस्वीकार की जाती है। उदाहरण: [{\"id\":\"legacy\",\"base\":\"node-default\"}] उस साझेदार के लिए जो कोई फ़ॉरवर्ड-सीक्रेट सुइट नहीं बोलता।"
+  },
+  "outboundTls.rules|label": {
+    "en": "5d7228af57c0c756",
+    "text": "आउटबाउंड TLS प्रोफ़ाइल नियम"
+  },
+  "outboundTls.rules|description": {
+    "en": "0f354ed2c3a26800",
+    "text": "कौन सा आउटबाउंड लक्ष्य कौन सी प्रोफ़ाइल उपयोग करता है, {\"target\": ..., \"profile\": ...} के JSON ऐरे के रूप में। लक्ष्य एक https URL उपसर्ग, एक होस्ट नाम या IP पता, अग्रणी बिंदु वाला डोमेन प्रत्यय (.example.com: उसके नीचे हर नाम), या एक IP CIDR (192.0.2.0/24, 2001:db8::/32) होता है। सबसे विशिष्ट जीतता है: एक URL उपसर्ग (सबसे लंबा), फिर एक होस्ट, फिर एक डोमेन प्रत्यय (सबसे लंबा), फिर एक CIDR (सबसे लंबा उपसर्ग), फिर outboundTls.defaultProfile। नामों की तुलना A-label के रूप में और पतों की तुलना पतों के रूप में होती है।"
+  },
   "oid4vci.walletUrl|label": {
     "en": "3108901753a760b2",
     "text": "वेब वॉलेट URL"

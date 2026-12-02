@@ -527,6 +527,18 @@
     "en": "eb55e63c70e4152c",
     "text": "除非开启 crypto.allowLegacyHashes，否则它们处于关闭状态。为兼容身份验证器应用，TOTP 默认仍为 HMAC-SHA-1；PKINIT 保留 RFC 4556 定义的 SHA-1 paChecksum。"
   },
+  "mode.requirements.outbound-tls-suites.what": {
+    "en": "48bfbd3076760fb4",
+    "text": "出站 TLS 连接只提供前向保密套件"
+  },
+  "mode.requirements.outbound-tls-suites.development": {
+    "en": "b92916974522fae9",
+    "text": "当 outboundTls.defaultProfile 为 auto 时，没有规则映射的连接提供 Node.js 自身的列表，其中包括 TLS 1.2 的 RSA 密钥交换和 CBC 套件。"
+  },
+  "mode.requirements.outbound-tls-suites.product": {
+    "en": "d62e4521f511cb46",
+    "text": "当 outboundTls.defaultProfile 为 auto 时，没有规则映射的连接使用内置的 forward-secret 配置文件：TLS 1.2 或 1.3、TLS 1.3 套件和四个 ECDHE AES-GCM TLS 1.2 套件，优先使用混合 ML-KEM 组。对于只支持其他套件的合作方，可在 outboundTls.rules 中将其映射到更宽松的配置文件。"
+  },
   "mode.requirements.named-file-roots.what": {
     "en": "947df8a88522b407",
     "text": "指定的文件必须位于允许的目录中"

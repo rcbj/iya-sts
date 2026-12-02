@@ -527,6 +527,18 @@
     "en": "eb55e63c70e4152c",
     "text": "वे बंद हैं जब तक crypto.allowLegacyHashes चालू न हो। TOTP ऑथेंटिकेटर संगतता के लिए डिफ़ॉल्ट रूप से HMAC-SHA-1 रहता है, और PKINIT वह SHA-1 paChecksum रखता है जिसे RFC 4556 परिभाषित करता है।"
   },
+  "mode.requirements.outbound-tls-suites.what": {
+    "en": "48bfbd3076760fb4",
+    "text": "आउटबाउंड TLS कनेक्शन केवल फ़ॉरवर्ड-सीक्रेट सुइट्स देता है"
+  },
+  "mode.requirements.outbound-tls-suites.development": {
+    "en": "b92916974522fae9",
+    "text": "जब outboundTls.defaultProfile auto हो, तो जिस कनेक्शन से कोई नियम मेल नहीं खाता वह Node.js की अपनी सूची देता है, जिसमें TLS 1.2 के लिए RSA कुंजी विनिमय और CBC सुइट्स शामिल हैं।"
+  },
+  "mode.requirements.outbound-tls-suites.product": {
+    "en": "d62e4521f511cb46",
+    "text": "जब outboundTls.defaultProfile auto हो, तो जिस कनेक्शन से कोई नियम मेल नहीं खाता वह अंतर्निहित forward-secret प्रोफ़ाइल का उपयोग करता है: TLS 1.2 या 1.3, TLS 1.3 सुइट्स और चार ECDHE AES-GCM TLS 1.2 सुइट्स, हाइब्रिड ML-KEM समूह पहले। जो साझेदार और कुछ नहीं बोलता, उस तक outboundTls.rules में उसे एक व्यापक प्रोफ़ाइल से मिलाकर पहुँचा जाता है।"
+  },
   "mode.requirements.named-file-roots.what": {
     "en": "947df8a88522b407",
     "text": "नामित फ़ाइल अनुमत निर्देशिका में होनी चाहिए"

@@ -81,5 +81,21 @@
   "defaultsNote": "每个 TLS 监听器继承的设置，除非其自己的标签页或定义另有规定。",
   "tabCertSignIn": "证书登录",
   "certSignInNote": "证书登录配置文件、登录所需的吊销检查、转交到请求证书的自定义监听器，以及位于其前面的 TLS 终止代理。相同的设置也在“协议 → PIV”中。",
-  "customTabNote": "在监听器的定义中设置，见“自定义监听器”标签页。"
+  "customTabNote": "在监听器的定义中设置，见“自定义监听器”标签页。",
+  "tabOutbound": "出站 TLS",
+  "outboundNote": "本服务在打开 TLS 连接时——无论是连接合作方、数据库、密钥存储、邮件中继还是其他任何目标——所提供的内容，以监听器自身术语命名的配置文件表示，以及哪个目标使用哪个配置文件。最具体的规则优先：URL 前缀，然后是主机，然后是域名后缀，然后是 CIDR，最后是默认值。",
+  "outboundDefault": "默认配置文件：<code>{setting}</code>，在此处生效为 <code>{profile}</code>。",
+  "thProfile": "配置文件",
+  "thVersions": "版本",
+  "thProfileMore": "另外",
+  "nodeOwn": "Node.js 默认值",
+  "noResumption": "不恢复会话",
+  "noRenegotiation": "不重新协商",
+  "plusTruststore": "另加信任库 {name}",
+  "clientCertificate": "客户端证书",
+  "builtIn": "内置",
+  "headRules": "规则",
+  "thTarget": "目标",
+  "thKind": "类型",
+  "noRules": "没有规则：每个连接都使用默认配置文件。"
 }
