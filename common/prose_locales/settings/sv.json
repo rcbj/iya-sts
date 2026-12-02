@@ -6239,6 +6239,22 @@
     "en": "f0760de75bb70e75",
     "text": "Om en XML-signatur som den här tjänsten VERIFIERAR får använda SHA-1 — som sin SignatureMethod (rsa-sha1, ecdsa-sha1, dsa-sha1, sha1-rsa-MGF1) eller som någon References DigestMethod. AVSTÄNGT (standardvärdet, i båda lägena): en sådan signatur avvisas före all kryptografi (STS-KEYS-0062, och på en tjänsteleverantörs begäran STS-SAML-0073). PÅSLAGET: den verifieras som vilken annan som helst och registreras fortfarande som `weak`. Den styr varje inkommande väg — en SAML 2.0-tjänsteleverantörs begäranden och metadata, artefaktupplösningstjänsten, en federationspartners Response, ett RFC 7522-intyg, WS-Trust och WS-Federation, SAML 1.1 — och inget av det som den här tjänsten SIGNERAR, vilket är saml.signatureAlgorithm. VARNING: PÅSLAGET gäller ENDAST I UTVECKLINGSLÄGE — i produktläge ignoreras det där det läses (loggas en gång, STS-CORE-0106) och att slå på det avvisas (STS-CORE-0103)."
   },
+  "saml.xmlSignatureMinRsaBits|label": {
+    "en": "d1da89f0dfd2368b",
+    "text": "Minsta RSA-nyckel som en XML-signatur godtas från (bitar)"
+  },
+  "saml.xmlSignatureMinRsaBits|description": {
+    "en": "7ebc775aa331278b",
+    "text": "En XML-signatur som den här tjänsten VERIFIERAR — en SAML-tjänsteleverantörs begäran eller metadata, en federationspartners Response, en RFC 7522-assertion, WS-Trust, WS-Federation, Redirect-bindningen — som gjorts med en RSA-nyckel som är mindre än detta avvisas före all kryptografi (STS-KEYS-0255), och loggas en gång per nyckel med certifikatets subjekt och den nyckelsammanfattning som undantar den. Produktionsläget har 2048 som standard, den gräns som JOSE, certifikat och PKINIT redan håller; utvecklingsläget 0, ingen gräns. För att godta en gammal partner, lista dess nyckel i saml.xmlSignatureRsaExemptKeys i stället för att sänka detta för alla partner i realmen."
+  },
+  "saml.xmlSignatureRsaExemptKeys|label": {
+    "en": "d46aebf01f46a811",
+    "text": "RSA-nycklar som godtas under gränsen för XML-signaturer"
+  },
+  "saml.xmlSignatureRsaExemptKeys|description": {
+    "en": "4dee9b7ed9d60dd6",
+    "text": "De nycklar som saml.xmlSignatureMinRsaBits inte gäller för, var och en som SHA-256 i hex med gemener av dess SubjectPublicKeyInfo (kolon ignoreras) — det värde som avvisningens loggrad (STS-KEYS-0255) skriver ut. En nyckel är vad varje XML-väg har till hands, så detta täcker en tjänsteleverantör, en federationspartner, en WS-Trust- eller WS-Federation-signerare och en RFC 7522-utfärdare på samma sätt. En post som inte är någon nyckels sammanfattning matchar ingenting. Tom som standard."
+  },
   "saml.organizationName|label": {
     "en": "edfd7f219fb072b5",
     "text": "OrganizationName i metadata"
@@ -8472,8 +8488,16 @@
     "text": "Skicka s2kparams"
   },
   "krb5.s2kparams|description": {
-    "en": "8377aa5576df5515",
-    "text": "Om PA-ETYPE-INFO2 bär s2kparams. Windows Server utelämnar det och den här tjänsten skickade det, vilket är den enda skillnad som det inspelade utbytet med en riktig domänkontrollant hittade; omit är därför standardvärdet och send behålls så att en klient som läser det kan provas."
+    "en": "1bd5c5565066b2e6",
+    "text": "Om PA-ETYPE-INFO2 bär s2kparams. Windows Server utelämnar det och den här tjänsten skickade det, vilket är den enda skillnad som det inspelade utbytet med en riktig domänkontrollant hittade; omit är därför standardvärdet och send behålls så att en klient som läser det kan provas. omit gäller bara en nyckel som skapats med krypteringstypens standardantal: en nyckel som skapats med ett annat antal (krb5.s2kIterations) annonseras alltid med sitt antal, annars skulle en klient härleda en annan nyckel."
+  },
+  "krb5.s2kIterations|label": {
+    "en": "c235b9e8d2a58a66",
+    "text": "PBKDF2-iterationer för en persons nya AES-SHA2-nycklar"
+  },
+  "krb5.s2kIterations|description": {
+    "en": "4b9796f43f4eb54c",
+    "text": "Antalet PBKDF2-iterationer som en persons nya Kerberos-nycklar härleds med, för krypteringstyperna i RFC 8009 (aes128-cts-hmac-sha256-128 och aes256-cts-hmac-sha384-192). 0 är RFC 8009:s egna 32768, standard i utvecklingsläget; produktionsläget har 210000 som standard. KDC:n annonserar ett annat antal än standard i PA-ETYPE-INFO2:s s2kparams oavsett vad krb5.s2kparams säger, så att en klient härleder samma nyckel. Nycklar som redan lagrats behåller det antal de skapades med och härleds på nytt, i nästa version, nästa gång personens lösenord sätts eller verifieras här. Krypteringstyperna i RFC 3962 behåller sina 4096: klienterna de behålls för använder den standarden oavsett vad s2kparams säger."
   },
   "ldap.port|label": {
     "en": "94902c0432b688e5",
@@ -14198,5 +14222,13 @@
   "listenerDebugger.http2MaxConcurrentStreams|description": {
     "en": "94c52205da70930f",
     "text": "Gäller bara protokollfelsökarens lyssnare: http.http2MaxConcurrentStreams. -1, standardvärdet, följer http.http2MaxConcurrentStreams; allt annat avgör bara för den här lyssnaren. Hur många begäranden en HTTP/2-anslutning får ha öppna samtidigt (SETTINGS_MAX_CONCURRENT_STREAMS); en ström utöver det avvisas tills en annan är klar. 100, standardvärdet, är det minsta värde RFC 9113 rekommenderar; nodes eget är obegränsat, vilket skulle låta en enda anslutning bära arbetet för tusentals. Det begränsar arbetet på en anslutning som http.maxConnections begränsar anslutningarna. En ny anslutning följer en ändring direkt, och en öppen skickas det nya värdet."
+  },
+  "saml.xmlSignatureRsaHonourGrandfathered|label": {
+    "en": "8979878a8cc010d4",
+    "text": "Fortsätt godta RSA-nycklar som registrerades före golvet"
+  },
+  "saml.xmlSignatureRsaHonourGrandfathered|description": {
+    "en": "5589b471486fadf0",
+    "text": "Om en partners RSA-nyckel under saml.xmlSignatureMinRsaBits, som redan var registrerad när 1.2.0 först kördes i denna realm (skyddad sedan tidigare, STS-SAML-0122), fortsätter att verifiera XML-signaturer. En nyckel som registreras senare nekas oavsett vad detta säger. På som standard genom 1.2.x; 1.3.0 stänger av det, så lägg till varje skyddad nyckels hash i saml.xmlSignatureRsaExemptKeys för att behålla den."
   }
 }

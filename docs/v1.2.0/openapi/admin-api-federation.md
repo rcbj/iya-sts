@@ -649,6 +649,17 @@ Scope: `admin:read`.
 | `unmappedAttributes[].refused` | string |  |  |
 | `usable` | boolean |  |  |
 | `users` | integer |  |  |
+| `xmlRsaGrandfathered` | object |  | The RSA keys under saml.xmlSignatureMinRsaBits that were registered in this realm before 1.2.0 and keep verifying XML signatures through 1.2.x (#2404): when they were recorded (empty until the upgrade step ran), whether saml.xmlSignatureRsaHonourGrandfathered is on, and each configured key (an application, a federation relationship or a SAML metadata trust anchor) with the partners that registered it and `exemptValue`, the entry to add to saml.xmlSignatureRsaExemptKeys to keep it after 1.2.x; `people` counts the people whose stored certificates were grandfathered in this cell, who are not named here. |
+| `xmlRsaGrandfathered.honoured` | boolean | yes |  |
+| `xmlRsaGrandfathered.keys` | list | yes |  |
+| `xmlRsaGrandfathered.keys[].bits` | number | yes |  |
+| `xmlRsaGrandfathered.keys[].exemptValue` | string | yes |  |
+| `xmlRsaGrandfathered.keys[].partners` | list | yes |  |
+| `xmlRsaGrandfathered.keys[].partners[].kind` | one of `application`, `federation`, `anchor`, `person` | yes |  |
+| `xmlRsaGrandfathered.keys[].partners[].name` | string | yes |  |
+| `xmlRsaGrandfathered.keys[].thumbprint` | string | yes |  |
+| `xmlRsaGrandfathered.people` | number | yes |  |
+| `xmlRsaGrandfathered.recordedAt` | string | yes |  |
 
 **400**: The answer.
 

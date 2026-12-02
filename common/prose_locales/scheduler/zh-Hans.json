@@ -942,5 +942,21 @@
   "schedAdmin.message.queuedAgain": {
     "en": "29c8136a0695fb5e",
     "text": "{{job}} 的一次运行已排队（此前已有一次排队；就是这一次）。调度器的领导者会在下一次计时时启动它。"
+  },
+  "sched.jobs.saml.xml-rsa-grandfather.title": {
+    "en": "c81ba6d12848048c",
+    "text": "记录低于 RSA 下限的 XML 签名密钥"
+  },
+  "sched.jobs.saml.xml-rsa-grandfather.describe": {
+    "en": "242fec32a53aadc0",
+    "text": "每个领域执行一次，记录其 SAML 应用、联合合作方和已存储证书所持有的小于 2048 位的 RSA 密钥，使它们在 saml.xmlSignatureRsaHonourGrandfathered 开启时于 1.2.x 期间仍可验证 XML 签名；领域记录完成后即关闭（#2404）。"
+  },
+  "sched.jobs.krb5.keytab-export-backfill.title": {
+    "en": "24d1ceb8c63a942c",
+    "text": "从审计日志读取 keytab 导出"
+  },
+  "sched.jobs.krb5.keytab-export-backfill.describe": {
+    "en": "9bc979025eab2d4e",
+    "text": "每个领域执行一次，根据审计日志中的 krb5.keytab.person 记录，标记在 1.2.0 之前导出的 keytab 仍包含当前密钥版本的每个人，以便在其下次登录替换之前发出警告；领域完成后即关闭（#2404）。"
   }
 }
