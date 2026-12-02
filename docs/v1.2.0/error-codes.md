@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6292** of them, in **59** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6295** of them, in **59** subsystems.
 
 ## Where a code appears
 
@@ -53,7 +53,7 @@ is an ordinary outcome.
 * [PROXY protocol (`STS-PROXY`)](#sts-proxy) — 9
 * [Service core (`STS-CORE`)](#sts-core) — 118
 * [Worker pools (`STS-WORKER`)](#sts-worker) — 58
-* [Persistence and coordination (`STS-STORE`)](#sts-store) — 121
+* [Persistence and coordination (`STS-STORE`)](#sts-store) — 122
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 36
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 90
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
@@ -91,13 +91,13 @@ is an ordinary outcome.
 * [PIV key attestation (`STS-PIV`)](#sts-piv) — 30
 * [OpenSSH user certificates (`STS-SSHCA`)](#sts-sshca) — 13
 * [OpenPGP keys and mail encryption (`STS-OPENPGP`)](#sts-openpgp) — 41
-* [Service accounts (`STS-SVCACCT`)](#sts-svcacct) — 44
+* [Service accounts (`STS-SVCACCT`)](#sts-svcacct) — 45
 * [XACML and access policy (`STS-XACML`)](#sts-xacml) — 274
 * [Remote XACML PEP (container) (`STS-XPEP`)](#sts-xpep) — 147
 * [AuthZEN Authorization API (`STS-AUTHZEN`)](#sts-authzen) — 137
 * [Fine-grained authorization (`STS-FGA`)](#sts-fga) — 34
 * [User-Managed Access 2.0 (`STS-UMA`)](#sts-uma) — 73
-* [Admin console (`STS-ADMIN`)](#sts-admin) — 325
+* [Admin console (`STS-ADMIN`)](#sts-admin) — 326
 * [Management API (`STS-API`)](#sts-api) — 98
 * [User portal (`STS-PORTAL`)](#sts-portal) — 123
 * [Account API (`STS-ACCOUNT`)](#sts-account) — 29
@@ -436,7 +436,7 @@ Raised from: persistence/.
 | `STS-STORE-0064` | A minted store's expiresAt hook threw while its row was being written; the row is written as not expiring, so it is restored and kept until the store deletes it. Said once per store. | none — logged |
 | `STS-STORE-0065` | The persistence.minted-expiry-purge job could not delete the expired, orphaned or stale minted rows; a start skips them anyway, and the next run tries again. | none — logged, and the job run is recorded as failed |
 | `STS-STORE-0066` | A request changed the store and the commit of that change failed, so it was answered 503 with Retry-After instead of its success (#351); the change is still in memory and its write is retried. | RFC 9110 section 15.6.4 |
-| `STS-STORE-0067` | An LDAP operation changed the store and the commit of that change failed, so it was answered unavailable (52) instead of its result (#351); the change is still in memory and its write is retried. | RFC 4511 section 4.1.9 |
+| `STS-STORE-0067` | An LDAP operation changed the store and the commit of that change failed, so it was answered unavailable (52) instead of its result (#351); the change is still in memory and its write is retried. A value the store DROPPED is STS-STORE-0183, unwillingToPerform (53). | RFC 4511 section 4.1.9 |
 | `STS-STORE-0068` | This process's event loop was blocked past the warning threshold in the last report window; timers such as the origin renewal and the cluster heartbeat ran that late too. | none — logged |
 | `STS-STORE-0069` | The renewal of this process's origin claim started or answered more than half the claim's lifetime late; the line names the event loop's delay, so a lost origin says why. | none — logged |
 | `STS-STORE-0070` | The liveness connection (origin renewal, heartbeat, leases) dropped or could not be opened; the next statement reconnects, and one that cannot goes through the pool. | none — logged |
@@ -461,7 +461,7 @@ Raised from: persistence/.
 | `STS-STORE-0089` | A replicated minted-row change names its row under a data encryption key this process does not hold, even after reading the data-key rows again, and was skipped (another build's or a removed realm's); said once per key. | — |
 | `STS-STORE-0090` | The change-log sequence jumped by more than a thousand numbers between two rows a pull read (a setval, a sequence restored out of step); the numbers between are asked for as one range rather than one by one. | — |
 | `STS-STORE-0091` | The store was refused at open: the change log's sequence is not dense (an increment above one or a cache above one), so every reader would wait for numbers no transaction will commit. | — |
-| `STS-STORE-0092` | One minted row was DROPPED after a flush bisect isolated it as the row whose commit fails with a permanent data error (a value a column can never hold — an out-of-range bigint expiry, a value too long, a MariaDB strict-mode refusal) that would wedge the realm's every later write if re-journalled; every other row in the batch committed, the realm keeps flushing, and a post-mortem audit row records what was dropped. | — |
+| `STS-STORE-0092` | One minted row was DROPPED after a flush bisect isolated it as the row whose commit fails with a permanent data error (a value a column can never hold — an out-of-range bigint expiry, a value too long, a MariaDB strict-mode refusal) that would wedge the realm's every later write if re-journalled; every other row in the batch committed, the realm keeps flushing, and a post-mortem audit row records what was dropped. A request waiting for that commit is answered as failed (STS-STORE-0183). | — |
 | `STS-STORE-0100` | A value was refused on MariaDB because it is longer than its keyed column; it is never truncated, which would make it another row's key. | — |
 | `STS-STORE-0101` | A realm's registry row was inserted and removed by other writers twice while this write waited for it, and nothing was written. | — |
 | `STS-STORE-0120` | A minted flush on MariaDB was refused: a value it writes is longer than its MariaDB column (sts_minted.key holds 512 characters), and the store refuses it rather than truncate it. | — |
@@ -476,8 +476,8 @@ Raised from: persistence/.
 | `STS-STORE-0165` | The persistence.tombstone-purge-global job, run by the one cell holding the global run claim, could not sweep the global tier's expired tombstones of ended minted rows (#1313); the cell tier's sweep is a job of its own (STS-STORE-0055) and is not affected, and the next run tries again. | none — logged, and the job run is recorded as failed |
 | `STS-STORE-0166` | A run of the persistence.granting-key-backfill job, which gives the directory entries written before #1306 their grantinggroup index keys, stopped on a store error (#1311); the pages it finished are kept, and the next run resumes after the last one. | none — logged; federated provisioning's store question still misses the entries not yet reached |
 | `STS-STORE-0167` | The grantinggroup key backfill (#1311) skipped a directory entry whose sealed attributes do not open in this process, even after the data-key rows were read again; the walk finishes and writes its mark, and the entry is keyed when it is next written. The first few are named, then a count per run. | — |
-| `STS-STORE-0168` | A directory flush dropped one row whose value the database can never store (a NUL byte, or another permanent data error) and committed every other row of the batch (#1391). The entry stays in this process's memory and is absent from the store until the process restarts; the next flush does not send the same value again. | none — logged; the request that wrote it was already answered |
-| `STS-STORE-0169` | A realm or settings save dropped one value the database can never store (a NUL, half of a surrogate pair, or another permanent data error) and committed everything else in the flush (#1463). The value stays in this process's memory and is absent from the store until the process restarts; the next flush does not send it again. | none — logged; the request that wrote it was already answered |
+| `STS-STORE-0168` | A directory flush dropped one row whose value the database can never store (a NUL byte, or another permanent data error) and committed every other row of the batch (#1391). The entry stays in this process's memory and is absent from the store; the dropped row is kept out of the shadow, so an identical retry is sent again and refused again (STS-STORE-0183). Nothing in memory is rolled back. | none — logged; a request waiting for the commit is refused (STS-STORE-0183) |
+| `STS-STORE-0169` | A realm or settings save dropped one value the database can never store (a NUL, half of a surrogate pair, or another permanent data error) and committed everything else in the flush (#1463). The value stays in this process's memory and is absent from the store; it is kept out of the shadow, so an identical retry is sent again and refused again (STS-STORE-0183). Nothing in memory is rolled back. | none — logged; a request waiting for the commit is refused (STS-STORE-0183) |
 | `STS-STORE-0170` | The service did not start because the database password is a well-known default. | — |
 | `STS-STORE-0171` | The service did not start because, in product mode, a database password was in a file or in the connection string rather than in a secret store. | ASVS 5.0.0 13.3.1 |
 | `STS-STORE-0172` | The store is owed an index added after release 1.0.0 (sts_sessions_subject_band, #876, or sts_sessions_started, #882): it is missing, or left invalid by an interrupted concurrent build, and the role this service dials with does not own the table to build it. The service starts and every question is answered, by a slower plan. Run postgres/upgrade-1.0.0.sql (or mariadb/upgrade-1.0.0.sql) as the table's owner; it builds the index without blocking writers. | none — the store opens without it |
@@ -491,6 +491,7 @@ Raised from: persistence/.
 | `STS-STORE-0180` | persistence.databaseTlsClientCertFile or persistence.databaseTlsClientKeyFile is set and the client certificate cannot be presented: only one of the two is set, a file cannot be read (or is outside security.fileRoots in product), it holds no certificate, the key is encrypted or does not parse, or it is not the certificate's key (#2254). Fatal at persistence.start(); the out-of-process tools that dial the database refuse the same way. | none — fatal at start |
 | `STS-STORE-0181` | The database client certificate could not be read again (persistence.database-password-refresh, or after the database refused a login, #2254): a file is unreadable or the pair no longer holds together. New connections go on presenting the pair already held. | Log line and audit row |
 | `STS-STORE-0182` | The realm list or the settings table another process's change asked for was read several times and each time this process's own write of it committed while the read was out (GitHub run 45732176952). The last answer is applied, with no realm removed whose row this process wrote meanwhile; a value written here in that moment may read as the stored one until the next change. | Log line |
+| `STS-STORE-0183` | A request that waited for its commit wrote a value the store can never hold, and the flush's isolation dropped it while the rest committed (STS-STORE-0092, 0168, 0169). The request is answered as a PERMANENT failure (ASVS 5.0.0 2.3.3, #1590): no Retry-After, and an identical retry is refused again because the dropped value stays out of the shadow. Only the request whose own keys were dropped is refused, and only when that request's latest write of the key is the one the flush took. Nothing in memory is rolled back. | HTTP 500 server_error with no Retry-After; LDAP unwillingToPerform (53); Kerberos KRB_ERR_GENERIC (60) |
 
 ## STS-CLUSTER
 
@@ -3581,7 +3582,7 @@ Raised from: kerberos/.
 | `STS-KRB-0256` | An S4U2Self request was refused: its PA-FOR-USER checksum is HMAC-MD5 and crypto.allowLegacyHashes is off (#1469). | KDC_ERR_POLICY |
 | `STS-KRB-0257` | A person whose password must be changed asked for a ticket, in product (ASVS 5.0.0 6.4.1). | KDC_ERR_KEY_EXPIRED |
 | `STS-KRB-0258` | GET /authn/spnego was asked to withhold the AP-REP (?mutual=off) where the test controls are closed (#896). | none (RFC 4120 section 3.2.5; a development test control) |
-| `STS-KRB-0259` | An AS-REQ or TGS-REQ changed the store and the commit of that change failed, so it was answered KDC_ERR_SVC_UNAVAILABLE instead of its reply; the change is retried (GitHub run #569). | KDC_ERR_SVC_UNAVAILABLE (29); RFC 4120 7.5.9 |
+| `STS-KRB-0259` | An AS-REQ or TGS-REQ changed the store and the commit of that change failed, so it was answered KDC_ERR_SVC_UNAVAILABLE instead of its reply; the change stays in memory and the store's own retry writes it once the store answers again (GitHub run #569). A value the store DROPPED is STS-STORE-0183 instead. | KDC_ERR_SVC_UNAVAILABLE (29); RFC 4120 7.5.9 |
 | `STS-KRB-0260` | A PKINIT PKAuthenticator carried an MS-PKCA paChecksum2 over an algorithm this KDC does not accept: one MS-PKCA does not list, or SHA-1 in product mode without crypto.allowLegacyHashes (#2125). | MS-PKCA section 2.2.3, RFC 4556 section 3.2.3: KDC_ERR_PA_CHECKSUM_MUST_BE_INCLUDED (79) |
 | `STS-KRB-0261` | A PKINIT PKAuthenticator carried an MS-PKCA paChecksum2 that is not the digest of the KDC-REQ-BODY under the algorithm it names (#2125). | MS-PKCA section 2.2.3: KRB_AP_ERR_MODIFIED (41) |
 | `STS-KRB-0262` | A PKINIT PKAuthenticator carried no MS-PKCA paChecksum2, which krb5.pkinitRequirePaChecksum2 requires (#2125). | MS-PKCA section 2.2.3, RFC 4556 section 3.2.3: KDC_ERR_PA_CHECKSUM_MUST_BE_INCLUDED (79) |
@@ -5425,6 +5426,7 @@ Raised from: common/service_accounts.ts, common/service_account_policy.ts, commo
 | `STS-SVCACCT-0066` | An LDAP modify by the bound DN took that DN off a service account's stsServiceAccountOwner (rcbj, 2026-11-15). | constraintViolation (19) over LDAP |
 | `STS-SVCACCT-0067` | An LDAP modify took off a service account the group that was the bound DN's only way of owning it (rcbj, 2026-11-15). | constraintViolation (19) over LDAP |
 | `STS-SVCACCT-0068` | A service account's last owner (a person or a group) was deleted and the realm has neither an Admin Write group nor a bootstrap administrator to own it instead, so it names no owner now. An administrator adding an owner repairs it (rcbj, 2026-11-15). | none — a warning in the log |
+| `STS-SVCACCT-0069` | A person created as a service account was written and the service-account attributes could not be (the directory refused them after the precheck passed), so the entry is deleted again, before any credential is set, and the create refused (ASVS 5.0.0 2.3.3, #1590). Kept, it would be an ordinary person under the name. | HTTP 400 { ok: false, errors } |
 
 ## STS-XACML
 
@@ -6467,6 +6469,7 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-0995` | A request to reveal a masked value named no entry or no attribute; nothing was revealed or recorded. | HTTP 400 { ok: false, errors } |
 | `STS-ADMIN-0996` | A request to reveal a masked value named an attribute this realm does not draw masked (it is not in the model's masked list nor a custom attribute marked masked); nothing was recorded. | HTTP 400 { ok: false, errors } |
 | `STS-ADMIN-0997` | A request to reveal a masked value named an entry this realm's directory does not hold; nothing was recorded. | HTTP 404 { ok: false, errors } |
+| `STS-ADMIN-0998` | A trust realm was created in product mode and its bootstrap administrator could not be made, or could not be given its generated password (STS-ADMIN-0789), so the realm is removed again (its key rows deleted, which every other node follows) and the create refused (ASVS 5.0.0 2.3.3, #1590): kept, it would have a console nobody can enter under an id a second create refuses as taken. | HTTP 400 { ok: false, errors } |
 | `STS-ADMIN-1100` | A localized-claims write was malformed: the claim is not one of the eight, the language tag is not well-formed, a value is over 4000 characters, a claim holds more than 32 languages, the document is over 64 KB, or a profile or website value is not an http(s) URL. Nothing was written (#1328). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 | `STS-ADMIN-1101` | A localized-claims write was refused by the directory: the person is not in this realm, the directory slot is empty, or the write did not land (#1328). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 
@@ -6965,7 +6968,7 @@ Raised from: common/applications.js, common/consent.ts, common/app_permissions.t
 | `STS-REG-0349` | An application import was refused: an application with that identifier is already recorded in this realm. Nothing is overwritten. | none (a console or management API refusal, HTTP 400) |
 | `STS-REG-0350` | An application import was refused: the record carries a DERIVED attribute (a counter, a sighting, an observed value), which records what happened to the application this service saw rather than what an administrator configures. | none (a console or management API refusal, HTTP 400) |
 | `STS-REG-0351` | An application import was refused: the record carries an attribute that is not in the application schema, or a credential that no import can write (a Kerberos service key, an enrollment key or challenge, a GNAP macaroon key). | none (a console or management API refusal, HTTP 400) |
-| `STS-REG-0352` | An application import created the entry but could not write its client secrets (they would not seal, or the directory refused the write). The application is there without them. | none (a console or management API refusal, HTTP 400) |
+| `STS-REG-0352` | An application import created the entry but could not write its client secrets (they would not seal, or the directory refused the write). The entry is deleted again, so nothing is imported (ASVS 5.0.0 2.3.3, #1590); only if that delete fails is the application left without them, and the refusal says so. | none (a console or management API refusal, HTTP 400) |
 | `STS-REG-0353` | An owner could not be added to or taken off an application: there is no application by that identifier (#604). | HTTP 400 (API) or a refusal on the application page |
 | `STS-REG-0354` | Adding an owner to an application was refused: no owner was named (#604). | HTTP 400 (API) or a refusal on the application page |
 | `STS-REG-0355` | Adding an owner to an application was refused: the value names no person and no group in this realm (#604). | HTTP 400 (API) or a refusal on the application page |

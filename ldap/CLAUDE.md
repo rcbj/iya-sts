@@ -644,6 +644,11 @@ ldif or multi-cell service is unchanged.
   OUT since the last flush (an in-place edit with no `touchDirectory()` DN is
   still found), what the journal names, and — for a write that named nothing —
   everything held plus every EVICTED entry a caller still holds (a WeakRef).
+  A handed-out entry is a proxy, so that in-place edit also notes the DN on
+  the request's write record (#1590); a nested `attributes.cn.push` does
+  not, and is invisible to the record unless `touchDirectory(dn)` or
+  `write()` ran as well. A value the store dropped is kept out of the base,
+  so an identical retry is sent again.
   A digest could say "changed" and could not be that base, which is why #343's
   digest is not used here.
 * **The journal's keys are LOOKED UP, never scanned for (#612, 2026-10-13).**

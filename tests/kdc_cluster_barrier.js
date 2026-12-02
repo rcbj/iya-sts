@@ -57,6 +57,19 @@ function tick() {
   });
 }
 
+// A cold krbtgt string-to-key is a threadpool job. Fifty setImmediates
+// return before it does when that pool is busy, and the next line then
+// throws because releaseCommit was never installed (the focused suite,
+// 2026-12-01). Two seconds still fails a hang.
+async function untilSettled(ready) {
+  log.debug("Entering untilSettled().");
+  const deadline = Date.now() + 2000;
+  while (!ready() && Date.now() < deadline) {
+    await tick();
+  }
+  log.debug("Leaving untilSettled().");
+}
+
 function bareAsReq() {
   log.debug("Entering bareAsReq().");
   log.debug("Leaving bareAsReq().");
@@ -236,9 +249,7 @@ async function kdcSection(t) {
     t.check(reply === null && stub.commits.length === 0,
             'B2. nothing is answered while the pull is outstanding');
     stub.releasePull({ caughtUp: true });
-    for (let i = 0; i < 50 && !stub.commits.length; i++) {
-      await tick();
-    }
+    await untilSettled(function () { return stub.commits.length; });
     t.check(stub.commits.length === 1 &&
             stub.commits[0] === stub.position,
             'B3. the reply is handed to commitAnswered() with the position ' +
@@ -248,10 +259,10 @@ async function kdcSection(t) {
             'B4. THE REPLY IS NOT GIVEN WHILE ITS COMMIT IS OUTSTANDING — ' +
             'so an AS-REP cannot reach the client before the principal it ' +
             'created can reach another node');
-    stub.releaseCommit([]);
-    for (let i = 0; i < 50 && !reply; i++) {
-      await tick();
+    if (typeof stub.releaseCommit === 'function') {
+      stub.releaseCommit([]);
     }
+    await untilSettled(function () { return reply; });
     const read = reply ? msgs.readKdcResponse(reply) : null;
     t.check(!!read && read.kind === 'KRB-ERROR' &&
             read.error.errorCode === 25,
@@ -271,18 +282,40 @@ async function kdcSection(t) {
     });
     await tick();
     stub.releasePull({ caughtUp: true });
-    for (let i = 0; i < 50 && !stub.commits.length; i++) {
-      await tick();
+    await untilSettled(function () { return stub.commits.length; });
+    if (typeof stub.releaseCommit === 'function') {
+      stub.releaseCommit(['the store refused']);
     }
-    stub.releaseCommit(['the store refused']);
-    for (let i = 0; i < 50 && !reply; i++) {
-      await tick();
-    }
+    await untilSettled(function () { return reply; });
     const read = reply ? msgs.readKdcResponse(reply) : null;
     t.check(!!read && read.kind === 'KRB-ERROR' &&
             read.error.errorCode === 29,
             'C1. is KDC_ERR_SVC_UNAVAILABLE (29), which clients retry, in ' +
             'place of the reply (STS-KRB-0259)',
+            read && (read.kind + ' ' + (read.error && read.error.errorCode)));
+  } finally {
+    stub.restore();
+  }
+
+  t.log.info('=== C2. a dropped value is permanent ===');
+  stub = stubBarrier(true);
+  try {
+    let reply = null;
+    kdc.handleMessage(Buffer.from(bareAsReq())).then(function (r) {
+      reply = r;
+    });
+    await tick();
+    stub.releasePull({ caughtUp: true });
+    await untilSettled(function () { return stub.commits.length; });
+    if (typeof stub.releaseCommit === 'function') {
+      stub.releaseCommit({ lost: ['x'] });
+    }
+    await untilSettled(function () { return reply; });
+    const read = reply ? msgs.readKdcResponse(reply) : null;
+    t.check(!!read && read.kind === 'KRB-ERROR' &&
+            read.error.errorCode === 60,
+            'C2. a dropped value is KRB_ERR_GENERIC (60), which clients ' +
+            'do not retry (STS-STORE-0183)',
             read && (read.kind + ' ' + (read.error && read.error.errorCode)));
   } finally {
     stub.restore();
@@ -295,17 +328,13 @@ async function kdcSection(t) {
     kdc.handleMessage(Buffer.from(bareAsReq())).then(function (r) {
       reply = r;
     });
-    for (let i = 0; i < 50 && !stub.commits.length; i++) {
-      await tick();
-    }
+    await untilSettled(function () { return stub.commits.length; });
     t.check(stub.pulls.length === 0,
             'D1. nothing is pulled', JSON.stringify(stub.pulls));
-    if (stub.releaseCommit) {
+    if (typeof stub.releaseCommit === 'function') {
       stub.releaseCommit([]);
     }
-    for (let i = 0; i < 50 && !reply; i++) {
-      await tick();
-    }
+    await untilSettled(function () { return reply; });
     t.check(!!reply, 'D2. and the reply is given');
   } finally {
     stub.restore();
