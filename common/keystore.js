@@ -263,14 +263,21 @@ let store = null;
  * Validated whole: hooks without `loadKeys` and `saveKeys` are refused
  * (STS-KEYS-0026).
  *
- * @param hooks - the store's hooks
- * @returns true when installed, false when refused
+ * @param hooks - the store's hooks, or null to clear them
+ * @returns true when installed or cleared, false when refused
  */
 function setStore(hooks) {
   log.debug('Entering setStore().');
   // A NEW STORE IS A NEW START: the once-only start (#222) is for one store,
   // and a caller that hands over another expects `start()` to read it.
   startPromise = null;
+  // null clears, so a test can put back "there was no store". An omitted
+  // or incomplete object is still refused below.
+  if (hooks === null) {
+    store = null;
+    log.debug('Leaving setStore(). Cleared.');
+    return true;
+  }
   const needed = ['loadKeys', 'saveKeys'];
   const missing = needed.filter(function (name) {
     return !hooks || typeof hooks[name] !== 'function';
@@ -290,6 +297,19 @@ function setStore(hooks) {
   log.debug('Leaving setStore(). The keystore is backed by the persistence ' +
             'store.');
   return true;
+}
+
+/**
+ * The hooks `setStore()` last installed, or null when none are.
+ *
+ * A test captures this before replacing the store and passes it back,
+ * including null.
+ * @returns the current hooks
+ */
+function installedStore() {
+  log.debug('Entering installedStore().');
+  log.debug('Leaving installedStore().');
+  return store;
 }
 
 // ---------------------------------------------------------------------------
@@ -9878,6 +9898,7 @@ module.exports = {
   deserialiseSignerGroups: deserialiseSignerGroups,
   reset: reset,
   setStore: setStore,
+  installedStore: installedStore,
   persists: persists,
   sealed: sealed,
   hasCellKek: hasCellKek,

@@ -635,6 +635,61 @@ class FgaPolicies {
   }
 
   // -------------------------------------------------------------------------
+  // DISCARD. The undo of a create that did not stand (ASVS 5.0.0 2.3.3,
+  // #1590's smaller option): an application imported and deleted again in
+  // the same act. Its policy was made a moment ago by `ensure()` and
+  // governs nothing, so it is REMOVED rather than retired — a retired one
+  // would count toward `xacml.maxApplicationPolicies` and make the next
+  // import of the same file name its policy afresh. Only the application's
+  // own, and only one not already orphaned. A successful removal is
+  // audited as the compensation of the `xacml.policy.write` that created
+  // it (#1590). A removal the store refuses falls back to `retire()`,
+  // which writes its own row; this method does not add a second one.
+  // -------------------------------------------------------------------------
+  /**
+   * Removes the policy an application that was created and undone owned.
+   * If the store will not remove it, retires it instead.
+   *
+   * @param identifier - the application's identifier
+   * @param options - `actor`, and `policy`: its appFgaPolicy
+   * @returns `{ ok, policy, changed }`, or `retire()`'s refusal
+   */
+  discard(identifier: string, options?: ActOptions): FgaResult {
+    const { log, store, audit } = this.deps;
+    const id = String(identifier);
+    const opts = options || {};
+    log.debug("Entering FgaPolicies.discard(). identifier=" + id);
+    const row = this.ownPolicy(id, String(opts.policy || '')) ||
+                store.fgaPolicyFor(id);
+    if (!row) {
+      log.debug("Leaving FgaPolicies.discard(). It had none.");
+      return { ok: true, changed: false };
+    }
+    const removed = store.remove(row.name);
+    if (!removed) {
+      log.warn('fga: the policy "' + row.name + '" of "' + id + '" could ' +
+               'not be removed when its create was undone, so it is ' +
+               'retired instead.');
+      log.debug("Leaving FgaPolicies.discard(). Removal failed; retiring.");
+      return this.retire(identifier, options);
+    }
+    audit.audit({
+      action: 'xacml.policy.write', actor: opts.actor || '',
+      protocol: 'XACML',
+      detail: {
+        compensation: true,
+        undoes: 'xacml.policy.write',
+        policy: row.name,
+        application: id,
+        why: 'the application\'s create was undone, so the policy made ' +
+             'for it was removed'
+      }
+    });
+    log.debug("Leaving FgaPolicies.discard(). " + row.name);
+    return { ok: true, policy: row.name, changed: true };
+  }
+
+  // -------------------------------------------------------------------------
   // RESOLVE. What phases 3 and 4 decide with: the policy, parsed, and
   // whether it is enforced — or exactly why there is none to decide with.
   // Each failure is its own code, because "the policy is disabled" and "the
@@ -981,7 +1036,8 @@ class FgaPolicies {
 
   /**
    * Fills `applications.setFgaLifecycle()`: `created` ensures the new
-   * application's policy, `deleted` retires the deleted one's.
+   * application's policy, `deleted` retires the deleted one's, and
+   * `undone` discards the policy of a create that did not stand.
    */
   installLifecycle(): void {
     const self = this;
@@ -994,6 +1050,10 @@ class FgaPolicies {
       deleted: function (identifier: string, actor: string,
                          policy: string): FgaResult {
         return self.retire(identifier, { actor: actor, policy: policy });
+      },
+      undone: function (identifier: string, actor: string,
+                        policy: string): FgaResult {
+        return self.discard(identifier, { actor: actor, policy: policy });
       }
     });
     log.debug("Leaving FgaPolicies.installLifecycle().");

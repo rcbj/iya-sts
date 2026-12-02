@@ -15155,13 +15155,22 @@ function deleteApplication(identifier, options) {
                                                  '"' + identifier + '".'] },
                            'STS-REG-0022');
   }
+  // An UNDONE create is marked as the compensation it is (#1590's smaller
+  // option): the row names the act it undoes, so the create row before it
+  // reads as one pair, not as an application that existed.
   audit.audit({
     action: 'application.delete', actor: opts.actor || '', protocol: 'console',
     channel: 'internal', target: String(identifier),
-    summary: 'Application "' + identifier + '" was deleted from the registry',
-    detail: { identifier: String(identifier),
+    summary: opts.undo
+      ? 'Application "' + identifier + '" was removed again: ' +
+        String(opts.undo)
+      : 'Application "' + identifier + '" was deleted from the registry',
+    detail: Object.assign({ identifier: String(identifier),
               authentications: loaded.record.authentications,
-              registered: loaded.record.registered }
+              registered: loaded.record.registered },
+            opts.undo ? { compensation: true,
+                          undoes: String(opts.undoes || ''),
+                          why: String(opts.undo) } : {})
   });
   log.info('applications: "' + identifier + '" was deleted. ' + count() + ' ' +
       'left.');
@@ -15169,7 +15178,10 @@ function deleteApplication(identifier, options) {
   // ITS FINE-GRAINED POLICY IS RETIRED, NOT DELETED (#564, decision 3):
   // disabled and marked orphaned, kept for audit until an administrator
   // removes it.
-  fgaHook('deleted', String(identifier), opts.actor || '', fgaPolicy);
+  // An UNDONE create's policy is removed, not retired (#1590's smaller
+  // option; FgaPolicies.discard()), where the installed lifecycle can.
+  fgaHook(opts.undo && fgaLifecycle && fgaLifecycle.undone ? 'undone'
+    : 'deleted', String(identifier), opts.actor || '', fgaPolicy);
   log.debug("Leaving deleteApplication(). Gone.");
   log.debug("Leaving deleteApplication().");
   return { ok: true,
@@ -15759,13 +15771,26 @@ function importApplicationLdif(text, options) {
       written = false;
     }
     if (!written) {
-      log.debug("Leaving importApplicationLdif(). Secrets not written.");
-      return errorCodes.mark({ ok: false, errors: ['"' + identifier + '" ' +
-                                   'was created, but its client secrets ' +
-                                   'could not be written (they would not ' +
-                                   'seal, or the directory refused the ' +
-                                   'write). Add one on its Credentials ' +
-                                   'tab.'] }, 'STS-REG-0352');
+      // THE CREATE IS UNDONE (ASVS 5.0.0 2.3.3, #1590's smaller option). An
+      // application left without the secrets the file gave it is not the
+      // application that was imported: a client configured from the same
+      // file would fail to authenticate against it, and a second import of
+      // the file would be refused as a duplicate (STS-REG-0349). So the
+      // entry goes again, and the refusal says nothing was imported.
+      const undone = deleteApplication(identifier, {
+        actor: opts.actor || '',
+        undo: 'its client secrets could not be written, so the import ' +
+              'that created it was undone',
+        undoes: 'application.import' });
+      log.debug("Leaving importApplicationLdif(). Secrets not written; " +
+                (undone.ok ? "the create was undone." : "the undo failed."));
+      return errorCodes.mark({ ok: false, errors: [undone.ok
+        ? 'Nothing was imported: the client secrets in the file could not ' +
+          'be written (they would not seal, or the directory refused the ' +
+          'write), so "' + identifier + '" was not kept without them.'
+        : '"' + identifier + '" was created, but its client secrets could ' +
+          'not be written, and it could not be removed again: delete it ' +
+          'and import the file once more.'] }, 'STS-REG-0352');
     }
   }
   audit.audit({
@@ -20079,7 +20104,9 @@ function seedInternalApplications(options) {
 // and so does an application created before the slot was filled.
 //
 // VALIDATED WHOLE: `created` without `deleted` would make policies that are
-// never retired, which is the half of decision 3 an audit depends on.
+// never retired, and without `undone` an import's undo would retire a
+// policy whose create did not stand (#1590). That is the half of decision
+// 3 an audit depends on.
 // Nothing a hook does may fail the create or the delete it follows — the
 // application is already written or gone — so a throw is logged under
 // STS-FGA-0010 and the act stands.
@@ -20090,20 +20117,22 @@ let fgaLifecycle = null;
  * Installs the fine-grained authorization lifecycle hooks; filled by
  * `xacml/fga_policies.ts` when it is wired at 23c.
  *
- * @param hooks - `created(identifier, actor)` and `deleted(identifier,
- *   actor, policy)` — `policy` the deleted entry's appFgaPolicy, read
- *   before the entry went — both or neither; null removes them
+ * @param hooks - `created(identifier, actor)`, `deleted(identifier, actor,
+ *   policy)` and `undone(identifier, actor, policy)` — `policy` the
+ *   deleted entry's appFgaPolicy, read before the entry went — all three
+ *   or none; null removes them
  */
 function setFgaLifecycle(hooks) {
   log.debug("Entering setFgaLifecycle().");
   const whole = !!hooks && typeof hooks.created === 'function' &&
-                typeof hooks.deleted === 'function';
+                typeof hooks.deleted === 'function' &&
+                typeof hooks.undone === 'function';
   if (hooks && !whole) {
     log.warn(errorCodes.tag('STS-FGA-0011') +
              'applications: the fine-grained authorization lifecycle slot ' +
-             'was offered without both created and deleted, and was not ' +
-             'installed. Applications created now get their policy when ' +
-             'fine-grained authorization is first enabled on them.');
+             'was offered without created, deleted and undone, and was ' +
+             'not installed. Applications created now get their policy ' +
+             'when fine-grained authorization is first enabled on them.');
   }
   fgaLifecycle = whole ? hooks : null;
   log.debug("Leaving setFgaLifecycle(). " +
@@ -20136,7 +20165,8 @@ function fgaHook(which, identifier, actor, policy) {
       log.warn(errorCodes.tag('STS-FGA-0010') +
                'applications: "' + identifier + '" was ' + which + ', and ' +
                'its fine-grained authorization policy was not ' +
-               (which === 'created' ? 'created' : 'retired') + ': ' +
+               (which === 'created' ? 'created'
+                 : (which === 'undone' ? 'removed' : 'retired')) + ': ' +
                (answer.why || (answer.errors || []).join(' ') ||
                 'no reason given') + '.');
     }
