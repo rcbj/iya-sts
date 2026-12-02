@@ -2874,15 +2874,44 @@ function signXml(xml, opts) {
 }
 
 // --- Reading a Signature back -----------------------------------------------
+// THE TRANSFORMS A REFERENCE RUNS ARE ITS ds:Transforms' ds:Transform
+// CHILDREN, AND NOTHING ELSE. The allow list in verifyXml() reads ds:Transform
+// in the XML Signature namespace, so this reads exactly those: a Transforms or
+// Transform under any other namespace, a second Transforms, or anything but a
+// ds:Transform inside one is not quietly run or quietly skipped — it throws,
+// and the reference is reported as not verified (XMLDSIG 1.1 section 4.4.3.4
+// admits only ds:Transform there).
 function readTransforms(ref) {
   log.debug("Entering readTransforms().");
   var out = [];
-  var container = firstByLocal(ref, 'Transforms');
+  var container = null;
+  for (var c = ref.firstChild; c; c = c.nextSibling) {
+    if (c.nodeType !== 1 || c.localName !== 'Transforms') continue;
+    if (c.namespaceURI !== DS_NS) {
+      log.debug("Leaving readTransforms(). A foreign Transforms.");
+      throw new Error('The Reference carries a <Transforms> outside the XML ' +
+                      'Signature namespace.');
+    }
+    if (container) {
+      log.debug("Leaving readTransforms(). Two Transforms.");
+      throw new Error('The Reference carries more than one <Transforms>.');
+    }
+    container = c;
+  }
   if (!container) {
     log.debug("Leaving readTransforms(). None.");
     return out;
   }
-  var nodes = container.getElementsByTagNameNS('*', 'Transform');
+  var nodes = [];
+  for (var k = container.firstChild; k; k = k.nextSibling) {
+    if (k.nodeType !== 1) continue;
+    if (k.localName !== 'Transform' || k.namespaceURI !== DS_NS) {
+      log.debug("Leaving readTransforms(). Not a ds:Transform.");
+      throw new Error('The <Transforms> holds an element that is not a ' +
+                      'ds:Transform in the XML Signature namespace.');
+    }
+    nodes.push(k);
+  }
   for (var i = 0; i < nodes.length; i++) {
     var el = nodes[i];
     var t = { algorithm: el.getAttribute('Algorithm') || '' };
@@ -2931,6 +2960,43 @@ function rsaKeyFromKeyValue(sig) {
   return forge.pki.setRsaPublicKey(toBig(mod), toBig(exp));
 }
 
+// THE ONE ds:SignedInfo AND THE ONE ds:SignatureValue OF A SIGNATURE: direct
+// children of the ds:Signature, in the XML Signature namespace. A second one,
+// or an element of either local name in another namespace, is refused rather
+// than chosen between — whichever one a reader picks, a verifier that picks
+// differently checks one SignedInfo while the policy above it read another.
+// `common/crypto.js` selects with this too, so the element whose algorithms
+// it judges is the element verified here.
+//
+// Answers `{ signedInfo, signatureValue, problem }`; `problem` is '' when
+// both are there, once each.
+function signatureParts(sig) {
+  log.debug("Entering signatureParts().");
+  var found = { SignedInfo: [], SignatureValue: [] };
+  for (var c = sig ? sig.firstChild : null; c; c = c.nextSibling) {
+    if (c.nodeType !== 1 || !found[c.localName]) continue;
+    if (c.namespaceURI !== DS_NS) {
+      log.debug("Leaving signatureParts(). A foreign " + c.localName + ".");
+      return { signedInfo: null, signatureValue: null,
+               problem: 'The Signature carries a <' + c.localName + '> ' +
+                 'outside the XML Signature namespace.' };
+    }
+    found[c.localName].push(c);
+  }
+  var problem = '';
+  if (found.SignedInfo.length > 1 || found.SignatureValue.length > 1) {
+    problem = 'The Signature carries more than one ' +
+      (found.SignedInfo.length > 1 ? '<SignedInfo>' : '<SignatureValue>') +
+      '.';
+  } else if (!found.SignedInfo.length || !found.SignatureValue.length) {
+    problem = 'The Signature has no SignedInfo or no SignatureValue.';
+  }
+  log.debug("Leaving signatureParts(). " + (problem || 'One of each.'));
+  return { signedInfo: problem ? null : found.SignedInfo[0],
+           signatureValue: problem ? null : found.SignatureValue[0],
+           problem: problem };
+}
+
 // The generic verifier. `opts.referencedXml` is what makes a DETACHED
 // signature checkable: the references resolve into that document rather than
 // into the one carrying the Signature.
@@ -2963,19 +3029,22 @@ function verifyXml(xml, opts) {
       return { valid: false, error: e.message };
     }
   }
-  var sig = doc.documentElement.localName === 'Signature'
-    ? doc.documentElement : firstByLocal(doc, 'Signature');
+  // The ds:Signature, in the XML Signature namespace: the root when it is
+  // one, else the first in document order.
+  var root = doc.documentElement;
+  var sig = root.localName === 'Signature' && root.namespaceURI === DS_NS
+    ? root : (doc.getElementsByTagNameNS(DS_NS, 'Signature')[0] || null);
   if (!sig) {
     log.debug("Leaving verifyXml(). No signature.");
     return { valid: false, error: 'No <ds:Signature> element found.' };
   }
-  var si = directChildByLocal(sig, 'SignedInfo');
-  var svEl = directChildByLocal(sig, 'SignatureValue');
-  if (!si || !svEl) {
-    log.debug("Leaving verifyXml(). Incomplete signature.");
-    return { valid: false,
-             error: 'The Signature has no SignedInfo or no SignatureValue.' };
+  var parts = signatureParts(sig);
+  if (parts.problem) {
+    log.debug("Leaving verifyXml(). Signature structure: " + parts.problem);
+    return { valid: false, structureRefused: true, error: parts.problem };
   }
+  var si = parts.signedInfo;
+  var svEl = parts.signatureValue;
   var smEl = firstByLocal(si, 'SignatureMethod');
   var sigAlg = smEl ? smEl.getAttribute('Algorithm') : '';
   var cmEl = firstByLocal(si, 'CanonicalizationMethod');
@@ -2991,6 +3060,25 @@ function verifyXml(xml, opts) {
   }
   var cmIncl = cmEl ? firstByLocal(cmEl, 'InclusiveNamespaces') : null;
   var cmPrefixes = cmIncl ? prefixSet(cmIncl.getAttribute('PrefixList')) : null;
+  // A Transforms or Transform outside the XML Signature namespace is
+  // refused whether or not there is an allow list: the list below reads the
+  // ds: ones, and readTransforms() runs only those, so a foreign one would
+  // otherwise be neither checked nor run.
+  var looksLike = [].concat(
+    Array.prototype.slice.call(si.getElementsByTagNameNS('*', 'Transforms')),
+    Array.prototype.slice.call(si.getElementsByTagNameNS('*', 'Transform')));
+  for (var f = 0; f < looksLike.length; f++) {
+    if (looksLike[f].namespaceURI !== DS_NS) {
+      log.debug("Leaving verifyXml(). A transform outside the namespace.");
+      var foreignAlg = looksLike[f].getAttribute('Algorithm') || '';
+      return { valid: false, foreignTransform: true,
+               transformRefused: String(foreignAlg),
+               error: 'A Reference carries a <' + looksLike[f].localName +
+                 '> outside the XML Signature namespace (' +
+                 (looksLike[f].namespaceURI || 'no namespace') + ').',
+               signatureMethod: sigAlg, canonicalization: c14nAlg };
+    }
+  }
   if (Array.isArray(o.allowedTransforms)) {
     var named = si.getElementsByTagNameNS(DS_NS, 'Transform');
     for (var n = 0; n < named.length; n++) {
@@ -3261,6 +3349,7 @@ module.exports = {
   readHkdfParams: readHkdfParams,
   signXml: signXml,
   verifyXml: verifyXml,
+  signatureParts: signatureParts,
   signQueryString: signQueryString,
   verifyQueryString: verifyQueryString,
   signWsSecurity: signWsSecurity,

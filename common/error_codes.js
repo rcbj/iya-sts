@@ -4414,6 +4414,24 @@ const CODES = [
       'it accepts. Nothing was verified: the list may never come from the ' +
       'token itself (RFC 8725 section 3.1). A defect in the caller.',
     spec: 'the verification fails as an invalid token would' },
+  { code: 'STS-KEYS-0265',
+    summary: 'A caller asked the shared XML signature verifier ' +
+      '(`verifyXmlSignature()` or `verifyXmlElementSignature()`) to verify ' +
+      'a document without naming a certificate or public key. Nothing was ' +
+      'verified: a key carried in the document\'s own ds:KeyInfo is never ' +
+      'used. A defect in the caller.',
+    spec: 'refusal by the calling protocol' },
+  { code: 'STS-KEYS-0266',
+    summary: 'An XML signature was not checked: a Reference names a ' +
+      'Transform this service does not accept, or carries a Transforms or ' +
+      'Transform element outside the XML Signature namespace. Refused ' +
+      'before anything was canonicalized or digested.',
+    spec: 'refusal by the calling protocol' },
+  { code: 'STS-KEYS-0267',
+    summary: 'An XML signature was not checked: its ds:Signature carries ' +
+      'more than one SignedInfo or SignatureValue, or one of them outside ' +
+      'the XML Signature namespace.',
+    spec: 'refusal by the calling protocol' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +

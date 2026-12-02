@@ -1373,7 +1373,8 @@ function withoutCertificateText(signatureXml) {
  * certificates the caller trusts. It answers rather than throws.
  *
  * @param xml - the document
- * @param opts - `element` (which one), and `certPem` or `publicKeyPem`
+ * @param opts - `element` (which one), and `certPem` or `publicKeyPem` —
+ *   one of them is required; the document's own KeyInfo is never the key
  * @returns the verdict `{ ok, present, why, signatureValid,
  *   referencesValid, signatureMethod, … }`, a refusal carrying its code
  */
@@ -1387,6 +1388,19 @@ function verifyXmlSignature(xml, opts) {
     throw new Error('verifyXmlSignature: `element` is required — a verifier ' +
                     'that guesses which signature it is checking is the bug ' +
                     'this function exists to prevent.');
+  }
+  // THE KEY IS THE CALLER'S, ALWAYS. A certificate or key carried in the
+  // document's own <ds:KeyInfo> arrives with the signature and proves nothing
+  // about who made it, so a call that names neither a certificate nor a
+  // public key is refused before anything is read, as `verifyQueryString()`
+  // and `verifyWsSecuritySignature()` refuse one. A caller with a list of
+  // trusted certificates verifies against each of them in turn.
+  if (!options.certPem && !options.publicKeyPem) {
+    log.debug('Leaving verifyXmlSignature(). No certificate or key named.');
+    return errorCodes.mark({ ok: false, present: false,
+             why: 'no certificate or public key was named to verify the ' +
+                  'signature against; a key carried in the document itself ' +
+                  'is never used' }, 'STS-KEYS-0265');
   }
 
   let doc;
@@ -1454,10 +1468,23 @@ function verifyXmlSignature(xml, opts) {
                            'STS-KEYS-0008');
   }
 
+  // ONE ds:SignedInfo AND ONE ds:SignatureValue, chosen by the engine's own
+  // `signatureParts()`: the SignedInfo whose algorithms and Reference are
+  // judged below is then the one the engine verifies. A second one, or one
+  // in another namespace, is refused rather than chosen between.
+  const parts = xmldsig.signatureParts(sigEl);
+  if (parts.problem) {
+    log.debug('Leaving verifyXmlSignature(). Signature structure: ' +
+              parts.problem);
+    return errorCodes.mark({ ok: false, present: true,
+             why: 'the signature on this <' + wanted + '> cannot be ' +
+                  'checked: ' + parts.problem }, 'STS-KEYS-0267');
+  }
+
   // The reference must name THIS element. A signature whose reference points
   // somewhere else may verify perfectly and say nothing whatever about the
   // element the caller asked about — which is signature wrapping, exactly.
-  const signedInfo = directChildByLocal(sigEl, 'SignedInfo', DS_NS);
+  const signedInfo = parts.signedInfo;
   const reference = signedInfo
     ? signedInfo.getElementsByTagNameNS('*', 'Reference')[0] : null;
   const referenceUri = reference ? (reference.getAttribute('URI') || '') : '';
@@ -1529,20 +1556,16 @@ function verifyXmlSignature(xml, opts) {
   }
 
   // THE KEY, IN THE ORDER A CALLER MEANT: the certificate it named, else the
-  // public key it named, else — only when it named neither — the document's
-  // own certificate. (The vendored engine preferred the document's
-  // certificate to a named public key; nothing here relies on that.) Read by
-  // node, so an EC, EdDSA or post-quantum certificate is a key like any other.
+  // public key it named. The document's own certificate is never the key (it
+  // is refused above when nothing is named); it is read only to be reported
+  // back as `signerCertB64`. Read by node, so an EC, EdDSA or post-quantum
+  // certificate is a key like any other.
   const certEl = sigEl.getElementsByTagNameNS('*', 'X509Certificate')[0];
   const keyInfoCert = certEl
     ? String(certEl.textContent || '').replace(/\s+/g, '') : '';
-  const named = options.certPem || options.publicKeyPem;
-  const found = named || keyInfoCert
-    ? verificationKeyFrom(options.certPem ||
-                          (options.publicKeyPem ? '' : keyInfoCert),
-                          options.publicKeyPem)
-    : null;
-  if (found && found.problem) {
+  const found = verificationKeyFrom(options.certPem || '',
+                                    options.publicKeyPem);
+  if (found.problem) {
     log.debug('Leaving verifyXmlSignature(). No usable key: ' +
               found.problem);
     return errorCodes.mark({ ok: false, present: true,
@@ -1551,7 +1574,7 @@ function verifyXmlSignature(xml, opts) {
              weak: algorithms.weak, sha1: algorithms.sha1,
              signerCertB64: keyInfoCert }, 'STS-KEYS-0014');
   }
-  const floorProblem = found ? xmlRsaFloorProblem(found) : '';
+  const floorProblem = xmlRsaFloorProblem(found);
   if (floorProblem) {
     log.debug('Leaving verifyXmlSignature(). Under the RSA floor.');
     return errorCodes.mark({ ok: false, present: true,
@@ -1593,11 +1616,10 @@ function verifyXmlSignature(xml, opts) {
   const sigCopy = withInScopeNamespaces(sigEl);
 
   const serializer = new xmldom.XMLSerializer();
-  // With a key from here, the engine is not shown the certificate text: it
-  // would try to read it with forge, which reads RSA only.
-  const signatureXml = found
-    ? withoutCertificateText(serializer.serializeToString(sigCopy))
-    : serializer.serializeToString(sigCopy);
+  // The engine is not shown the certificate text: it would try to read it
+  // with forge, which reads RSA only, and the key is the caller's anyway.
+  const signatureXml = withoutCertificateText(
+    serializer.serializeToString(sigCopy));
   sigEl.parentNode.removeChild(sigEl);
   // The signed element too, for the same reason: a Reference's exclusive
   // transform may carry a PrefixList, and the element is serialized on its
@@ -1608,7 +1630,9 @@ function verifyXmlSignature(xml, opts) {
 
   let result;
   try {
-    result = xmldsig.verifyXml(signatureXml, found ? {
+    // Always with the caller's key, through `verifier`: the engine's own
+    // key paths (a KeyInfo certificate, an RSAKeyValue) are never reached.
+    result = xmldsig.verifyXml(signatureXml, {
       referencedXml: referencedXml,
       allowedTransforms: XML_ACCEPTED_TRANSFORMS,
       verifier: function (octets, signatureBytes) {
@@ -1616,16 +1640,9 @@ function verifyXmlSignature(xml, opts) {
           Buffer.from(String(octets), 'binary'),
           Buffer.from(String(signatureBytes), 'binary'), pss);
       }
-    } : {
-      // NO KEY ANYWHERE BUT, PERHAPS, AN RSAKeyValue — the engine's own RSA
-      // path, which is what it always was.
-      referencedXml: referencedXml,
-      allowedTransforms: XML_ACCEPTED_TRANSFORMS
     });
-    if (found) {
-      result.signerSubject = found.subject;
-      result.signerCertB64 = keyInfoCert;
-    }
+    result.signerSubject = found.subject;
+    result.signerCertB64 = keyInfoCert;
   } catch (e) {
     // The engine throws rather than answering for a malformed signature
     // element or an algorithm it cannot name, and the message says WHICH — an
@@ -1641,7 +1658,16 @@ function verifyXmlSignature(xml, opts) {
   let why = '';
   let whyCode = '';
   if (!result.valid) {
-    if (result.signatureValid === false) {
+    if (result.transformRefused !== undefined) {
+      // A Transform outside XML_ACCEPTED_TRANSFORMS, or a Transforms or
+      // Transform outside the XML Signature namespace: refused before
+      // anything was canonicalized or digested.
+      whyCode = 'STS-KEYS-0266';
+      why = 'the signature cannot be checked: ' + (result.error || '');
+    } else if (result.structureRefused) {
+      whyCode = 'STS-KEYS-0267';
+      why = 'the signature cannot be checked: ' + (result.error || '');
+    } else if (result.signatureValid === false) {
       whyCode = 'STS-KEYS-0012';
       why = 'the signature value does not verify against the expected ' +
             'certificate' +
