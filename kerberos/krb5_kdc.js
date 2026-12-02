@@ -2814,9 +2814,11 @@ async function preAuthRequiredReply(client, request, fast, offer) {
                                               ', salt ' +
     JSON.stringify(client.salt) + ', s2kparams ' +
     (principals.s2kparamsMode() === 'send'
-      ? 'SENT (explicit 4096, the pre-2026-08 behaviour of this service)'
-      : 'OMITTED (as Active Directory does; the client must apply the RFC ' +
-        '3962 default). Set KRB5_S2KPARAMS=send to advertise it explicitly.'));
+      ? 'SENT (each key\'s explicit iteration count)'
+      : 'OMITTED where the key was made at the enctype\'s default (as ' +
+        'Active Directory does), SENT where it was not ' +
+        '(krb5.s2kIterations). Set KRB5_S2KPARAMS=send to advertise every ' +
+        'count.'));
   log.debug('Leaving preAuthRequiredReply().');
   return errorReply(25, {
     errorCode: 'STS-KRB-0013',

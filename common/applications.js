@@ -703,6 +703,13 @@ const OBSERVED_CERTIFICATE_ATTRIBUTE = 'samlObservedSigningCertificate';
 const SAML_CERTIFICATE_ATTRIBUTES = ['samlSigningCertificate',
                                      'samlSpMetadataSigningCertificate'];
 
+// THE CERTIFICATES WHOSE KEYS VERIFY AN XML SIGNATURE (#2404): the two above
+// and the RFC 7522 issuer's (the review of #2408, B2). Each is held to the
+// realm's RSA floor where it is written (STS-KEYS-0256), at a create and an
+// update, and each is read by the grandfathering step.
+const XML_SIGNER_ATTRIBUTES = SAML_CERTIFICATE_ATTRIBUTES.concat(
+  ['oauthSamlAssertionSigningCertificate']);
+
 // WHAT CONSUMING A SERVICE PROVIDER'S METADATA MAY WRITE, and the only
 // attributes replaceSamlMetadataFields() will touch. A closed list, because
 // that function writes DERIVED attributes no door may edit, and a function
@@ -4024,6 +4031,46 @@ function findSsfOwner(backing, wanted) {
   }
   log.debug("Leaving findSsfOwner(). No application.");
   return null;
+}
+
+// THE CERTIFICATES AN APPLICATION'S XML SIGNATURES ARE VERIFIED AGAINST
+// (#2404): its registered SAML signing certificates, its metadata signing
+// certificate and its stored `userCertificate` (a WS-Trust signer, #521),
+// read off the directory's attributes as `corsOriginsOfRealm()` reads, so no
+// view is built and no sealed key opened. `common/xml_rsa_grandfathered.js`
+// asks it once per realm.
+/**
+ * Lists every certificate an application in the ambient realm verifies XML
+ * signatures with.
+ *
+ * @returns `[{ identifier, attribute, value }]`
+ */
+function xmlSigningCertificatesOfRealm() {
+  log.debug("Entering xmlSigningCertificatesOfRealm().");
+  const backing = store();
+  if (!backing) {
+    log.debug("Leaving xmlSigningCertificatesOfRealm(). No directory.");
+    return [];
+  }
+  const names = ['samlsigningcertificate',
+                 'samlspmetadatasigningcertificate',
+                 'oauthsamlassertionsigningcertificate', 'usercertificate',
+                 'usercertificate;binary'];
+  const out = [];
+  backing.allApplications().forEach(function (entry) {
+    const attributes = byLowerName(entry.attributes);
+    const identifier = String(firstValue(attributes, 'appIdentifier') ||
+                              entry.dn || '');
+    names.forEach(function (name) {
+      [].concat(attributes[name] || []).forEach(function (value) {
+        out.push({ identifier: identifier, attribute: name,
+                   value: Buffer.isBuffer(value) ? value.toString('base64')
+                                                 : String(value) });
+      });
+    });
+  });
+  log.debug("Leaving xmlSigningCertificatesOfRealm(). " + out.length + ".");
+  return out;
 }
 
 // Every origin any application in the ambient realm lists — what a request
@@ -7996,6 +8043,20 @@ function normaliseFields(value) {
     // the update: the base absolute, each name a scope token, no name twice,
     // no operator error code in the name or the description (#1426), and no
     // permission on an entry with no base to identify it by.
+    // UNDER THE REALM'S XML RSA FLOOR (#2404): a create registers a key on
+    // a NEW entry, so only the exempt list admits a small one; a digest
+    // grandfathered for another partner does not (the review's S4).
+    if (XML_SIGNER_ATTRIBUTES.indexOf(name) >= 0) {
+      const weak = values.map(function (one) {
+        return stsCrypto.xmlRsaFloorRegistrationProblem(
+          samlCertificateBase64(one));
+      }).filter(Boolean)[0];
+      if (weak) {
+        errors.push('"' + name + '" is refused: ' + weak + '.');
+        code = code || 'STS-KEYS-0256';
+        return;
+      }
+    }
     if (name === 'oauthPermissionBaseUri') {
       const problem = permissionBaseProblem(values[0]);
       if (problem) {
@@ -12422,10 +12483,37 @@ function updateApplication(identifier, change) {
                                '. Nothing was written.'] }, refused.code);
     }
   }
+  // THE RFC 7522 ISSUER'S CERTIFICATE IS AN XML SIGNER TOO (the review of
+  // #2408, B2): the same floor, the same code, this entry as the partner.
+  if (attribute === 'oauthSamlAssertionSigningCertificate' && value &&
+      mode !== 'remove') {
+    const weak = stsCrypto.xmlRsaFloorRegistrationProblem(
+      samlCertificateBase64(value),
+      { kind: 'application', name: String(identifier) });
+    if (weak) {
+      log.debug("Leaving updateApplication(). Under the RSA floor.");
+      return errorCodes.mark({ ok: false, errors: ['`' + attribute + '` ' +
+                               'is refused: ' + weak +
+                               '. Nothing was written.'] }, 'STS-KEYS-0256');
+    }
+  }
   if (SAML_CERTIFICATE_ATTRIBUTES.indexOf(attribute) >= 0 && value) {
     value = samlCertificateBase64(value);
     if (mode !== 'remove') {
-      const problem = samlCertificateProblem(value);
+      // UNDER THE REALM'S RSA FLOOR FOR XML SIGNATURES (ASVS 5.0.0 11.2.3):
+      // refused by name, before the general check, so the operator reads
+      // which setting decides and how to exempt this one key. Only the
+      // exempt list, or this entry's own grandfathered key, admits one.
+      const partner = { kind: 'application', name: String(identifier) };
+      const weak = stsCrypto.xmlRsaFloorRegistrationProblem(value, partner);
+      if (weak) {
+        log.debug("Leaving updateApplication(). Under the RSA floor.");
+        return errorCodes.mark({ ok: false, errors: ['`' + attribute + '` ' +
+                                 'is refused: ' + weak +
+                                 '. Nothing was written.'] },
+                               'STS-KEYS-0256');
+      }
+      const problem = samlCertificateProblem(value, partner);
       if (problem) {
         log.debug("Leaving updateApplication(). Not a usable certificate.");
         return errorCodes.mark({ ok: false, errors: ['`' + attribute + '` ' +
@@ -14362,7 +14450,7 @@ function samlCertificateBase64(value) {
  * @param value - the certificate, PEM or base64
  * @returns the refusal sentence, or ''
  */
-function samlCertificateProblem(value) {
+function samlCertificateProblem(value, partner) {
   log.debug("Entering samlCertificateProblem().");
   const der = samlCertificateBase64(value);
   if (!der) {
@@ -14375,7 +14463,8 @@ function samlCertificateProblem(value) {
   }
   // ANY KEY `common/crypto.js` VERIFIES AN XML SIGNATURE WITH (section 1a,
   // since the #37 follow-up): RSA, EC, Ed25519, Ed448, DSA, ML-DSA, SLH-DSA.
-  const problem = stsCrypto.xmlSignatureKeyProblem(der);
+  const problem = stsCrypto.xmlSignatureKeyProblem(der,
+    { partner: partner || null });
   if (problem) {
     log.debug("Leaving samlCertificateProblem(). " + problem);
     return problem;
@@ -14583,7 +14672,16 @@ function confirmSigningCertificate(identifier, options) {
     log.debug("Leaving confirmSigningCertificate(). Refused.");
     return found;
   }
-  const problem = samlCertificateProblem(found.observed);
+  const partner = { kind: 'application', name: String(identifier) };
+  const weak = stsCrypto.xmlRsaFloorRegistrationProblem(found.observed,
+                                                        partner);
+  if (weak) {
+    log.debug("Leaving confirmSigningCertificate(). Under the RSA floor.");
+    return errorCodes.mark({ ok: false, errors: ['The observed certificate ' +
+                             'cannot be registered: ' + weak + '. Discard ' +
+                             'it instead.'] }, 'STS-KEYS-0256');
+  }
+  const problem = samlCertificateProblem(found.observed, partner);
   if (problem) {
     log.debug("Leaving confirmSigningCertificate(). Not usable.");
     return errorCodes.mark({ ok: false, errors: ['The observed certificate ' +
@@ -19997,6 +20095,7 @@ module.exports = {
   writeOauthConfidential: writeOauthConfidential,
   choiceProblem: choiceProblem,
   corsOriginsOfRealm: corsOriginsOfRealm,
+  xmlSigningCertificatesOfRealm: xmlSigningCertificatesOfRealm,
   redirectOriginsOfRealm: redirectOriginsOfRealm,
   ssfAllowedEventProblem: ssfAllowedEventProblem,
   // THE SEALED ATTRIBUTE AND THE PREFIX TEST THAT RECOGNISES ONE. Exported for

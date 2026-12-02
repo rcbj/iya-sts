@@ -205,5 +205,8 @@
   "idpInitiated.endpoint": "该协议自身的端点：",
   "idpInitiated.missing": "它目前还无法使用：该应用没有已注册的 <code>{attributes}</code>，因此在这里发起的登录无处可去。",
   "idpInitiated.opensTitle": "在新标签页中打开并发起登录",
-  "idpInitiated.unnamed": "无名称"
+  "idpInitiated.unnamed": "无名称",
+  "saml2.grandfatheredIntro": "这些 RSA 密钥小于 2048 位，且在 1.2.0 之前已注册（记录于 {at}）。它们在 1.2.x 期间仍可验证 XML 签名，从 1.3.0 起将被拒绝。请向合作方索取 2048 位或更长的密钥，或将所示值加入 <code>saml.xmlSignatureRsaExemptKeys</code> 以保留某个密钥。",
+  "saml2.grandfatheredRow": "<strong>{partners}</strong>：{bits} 位 RSA 密钥。将 <code>{value}</code> 加入 <code>saml.xmlSignatureRsaExemptKeys</code> 可在 1.2.x 之后保留。",
+  "saml2.grandfatheredOff": "<code>saml.xmlSignatureRsaHonourGrandfathered</code> 已关闭，因此这些密钥现在会被拒绝。"
 }
