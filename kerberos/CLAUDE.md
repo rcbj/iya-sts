@@ -1690,6 +1690,87 @@ itself is not asserted by any test. (This paragraph also listed the LDAP add/mod
 which since the same day reaches the observer through `credentials.passwordWritten()`, and
 old kvnos not being retained, which is the section below.)
 
+### THE ITERATION COUNT IS A SETTING, STORED WITH THE KEYS AND ADVERTISED (2026-12-01)
+
+ASVS 5.0.0 11.4.2 and 11.4.4 (rcbj: "do this"). `krb5.s2kIterations` is the
+PBKDF2 count a person's new keys for the RFC 8009 enctypes (19, 20) are
+derived with: 210,000 in product, 0 (RFC 8009's 32,768) in development.
+
+* **THE RECORD CARRIES `iterations`**, per enctype, inside the sealed value
+  (and in the public info). A record from before carries none and reads as
+  each enctype's default, which is what it was made with. A key whose count is
+  not what a new one would get is not current: the next set or verify that
+  holds the password derives it again, and because the key changed the kvno
+  moves up by one and the old version is retired like any other (a rehash
+  re-stamps only when the counts already match).
+* **ETYPE-INFO2 ADVERTISES THE STORED COUNT, NOT THE SETTING**:
+  `personKeys()` answers `iterations`, `directoryUser()` puts them on the
+  principal, and `etypeInfo2For()` sends s2kparams for any count that is not
+  the enctype's default even under `krb5.s2kparams=omit` — a client applying
+  the default would derive another key and be told its right password is
+  wrong. `omit` still omits a default count, as Active Directory does.
+* **THE RFC 3962 ENCTYPES KEEP 4,096**: they are kept for clients that speak
+  nothing newer, and the oldest of those (Windows) apply RFC 3962's default
+  whatever s2kparams says. MIT and Heimdal read s2kparams for both families
+  (MIT refuses a count of 2^24 or more, `KRB5_ERR_BAD_S2K_PARAMS`, which the
+  setting's maximum of 2,000,000 stays under).
+* **A person's keytab (#59) is derived at the record's count**, so the
+  comparison with the stored key still holds.
+* **AN EXISTING KEY DOES NOT "KEEP WORKING" EVERYWHERE, AND THIS SECTION SAID
+  IT DID** (the review of #2408). The re-derivation moves the kvno, and a
+  retained version only opens tickets already issued under it (*PREVIOUS KEY
+  VERSIONS*, below). So a person keytab exported at kvno N is refused by
+  `kinit -k` after the person's next verified sign-in, and a person who signs
+  in only with Kerberos is never migrated, since an AS exchange carries no
+  password. **rcbj's decision (option B): keep re-deriving, and WARN the
+  holder.** `personKeytab()` writes `keytab: { kvno, exportedAt }` onto the
+  public info (`recordKeytabExport()`, product only, read and written with no
+  await between, keys written back as they are), so the check is a lookup.
+  `derive()` carries the mark into the new info, and when the derivation
+  replaces the exported kvno it logs and audits `krb5.keytab.superseded`
+  (`STS-KRB-0265`) once. `keytabExportState()` answers the pages: `current`,
+  `will-expire` (the info's counts are not what `wantedIterations()` asks, so
+  the next verify derives again) or `out-of-date` (the exported kvno is below
+  the current). `personKerberosState()` carries it as `keytab`, which the
+  console's user page and `/portal/kerberos` draw; a new export clears it.
+  **The mark is written after a catch-up** (the review's S2): `recordKeytabExport()`
+  waits for `cluster_barrier.catchUp()`, queues behind the person's
+  derivations here, and `writeKeytabMark()` reads the entry and writes it
+  in one turn, so a stale copy cannot carry an older key generation back.
+  **Exports made on 1.1.0 left no mark** (the review's B1), only their
+  `krb5.keytab.person` audit row: `krb5_keytab_backfill.js`'s job
+  (`krb5.keytab-export-backfill`, cluster, realm, once) reads the realm's
+  retained audit rows and marks each person whose newest password export
+  holds their current kvno, then records `horizon`, the oldest retained
+  row's time (cell-tier `krb5.keytabBackfill`). `mayHaveExported()` answers
+  `may-expire` for a person with no mark whose keys are below the wanted
+  count and either the realm is not backfilled yet or the keys were
+  derived before `horizon` (an export after them could have been pruned).
+  At or after the horizon every export since is in the log, so no mark
+  means none was made.
+* **A RAISED COUNT WAITS FOR EVERY CLUSTER NODE** (the same review).
+  `wantedIterations()` answers the default count unless
+  `clusterReadsIterations()` finds every live member of the cluster (a row
+  not left and not lapsed, by the snapshot's database clock) reporting a
+  version of at least `ITERATIONS_MIN_VERSION`, 1.2.0. A 1.1.x KDC node would
+  advertise the default for a re-derived key and drop `iterations` when it
+  rewrote the record. No cluster (`cluster.mode()` off) is no gate; a
+  membership not read yet, or any member whose version is older, empty or
+  unreadable, is the default. The cluster is a lazy dependency (`cluster`,
+  `defaultDeps()`). **What it cannot do**: the snapshot is up to a heartbeat
+  old, so a 1.1.x node joining inside that heartbeat is seen one derivation
+  late, and a 1.1.x node that joins after keys have moved is not held off by
+  anything. The release note says to upgrade every node first and never to
+  add an older one. **A key is never derived DOWN** (the review's S1):
+  while the gate is closed a key at or above the raised count still reads
+  as current (`countIsCurrent()`), so a membership read that came back
+  empty for a moment, or a worker that has not attached, costs no
+  re-derivation. A lowered setting with the gate open still derives down;
+  that is an operator's change.
+
+`tests/kerberos_s2k_iterations.js` holds it (section D, the gate, over a
+cluster double whose membership changes between asks).
+
 ### PREVIOUS KEY VERSIONS: A PASSWORD CHANGE OR A ROTATION NO LONGER STRANDS A TICKET (2026-09-12)
 
 Until this, a rotation or a password change threw the old key away in the write that stored

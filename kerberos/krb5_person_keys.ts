@@ -276,7 +276,17 @@ interface Krb5PersonKeysDeps {
   // the composition root, and neither is wanted by a process with no store.
   claims: () => Json;
   persistence: () => Json;
+  // LAZILY too (#2404): the cluster's membership, for the version gate on a
+  // raised iteration count. `cluster/cluster.js` loads before this module,
+  // but nothing here needs it in a process with no cluster.
+  cluster: () => Json;
 }
+
+// The first release whose KDC reads a stored `iterations` and advertises
+// it (#2404). A cluster node older than this derives at the default count
+// and writes a record without the field, so no node raises a count until
+// every live member reports at least this version.
+const ITERATIONS_MIN_VERSION = [1, 2, 0];
 
 // What `keystore.seal()` counts these under, for `/admin/encryption`.
 const SEAL_LABEL = 'kerberos-keys';
@@ -415,6 +425,9 @@ class Krb5PersonKeys {
       },
       persistence: function (): Json {
         return require('../persistence/persistence');
+      },
+      cluster: function (): Json {
+        return require('../cluster/cluster');
       }
     };
   }
@@ -681,6 +694,220 @@ class Krb5PersonKeys {
     log.debug("Leaving Krb5PersonKeys.deriveKey().");
     return profile.stringToKey(String(password), prim.utf8(String(salt)),
                                s2kparams || null);
+  }
+
+  // -------------------------------------------------------------------------
+  // THE ITERATION COUNT A NEW KEY IS DERIVED WITH (ASVS 5.0.0 11.4.2 and
+  // 11.4.4, rcbj 2026-12-01). RFC 8009's default is 32,768 PBKDF2 iterations,
+  // and nothing could raise it. `krb5.s2kIterations` sets the count for the
+  // two RFC 8009 enctypes (19, 20): 210,000 in product, 0 — the RFC's own
+  // 32,768 — in development. The KDC advertises the count in ETYPE-INFO2's
+  // s2kparams (RFC 8009 section 4: the four-octet big-endian iteration count)
+  // whenever it is not the enctype's default, so a client derives the same
+  // key; `krb5_principals.js`'s `etypeInfo2For()` reads it off the record.
+  //
+  // **THE RFC 3962 ENCTYPES (17, 18) KEEP 4,096.** They exist, and only in
+  // development or behind `krb5.allowSha1Enctypes`, for clients that speak
+  // nothing newer — and the oldest of those (Windows among them) take RFC
+  // 3962's default whatever s2kparams says, so a raised count there would be
+  // a key such a client can never derive. rc4-hmac has no iteration count.
+  //
+  // Every record written since carries `iterations`, the count each enctype's
+  // key was made with; one written before carries none and reads as each
+  // enctype's default, which is what it was made with.
+  // -------------------------------------------------------------------------
+  /**
+   * Answers the PBKDF2 iteration count a new key of this enctype is derived
+   * with, under `krb5.s2kIterations`.
+   *
+   * @param etype - the enctype
+   * @returns the count, or null for an enctype with none (rc4-hmac)
+   */
+  wantedIterations(etype: number): number | null {
+    const { log, kcrypto, config } = this.deps;
+    log.debug("Entering Krb5PersonKeys.wantedIterations(). etype=" + etype);
+    const profile = kcrypto.etypeById(etype) as Json;
+    if (!profile || !profile.defaultIterations) {
+      log.debug("Leaving Krb5PersonKeys.wantedIterations(). No count.");
+      return null;
+    }
+    const setting = Math.floor(Number(config.value('krb5.s2kIterations')));
+    const raised = profile.rfc === 'RFC 8009' && setting > 0 &&
+      setting !== Number(profile.defaultIterations);
+    // A RAISED COUNT WAITS FOR EVERY NODE (#2404): an older KDC node would
+    // advertise the default count for the key and drop `iterations` when it
+    // wrote the record, so the person's right password would fail there.
+    const count = raised && this.clusterReadsIterations()
+      ? setting : Number(profile.defaultIterations);
+    log.debug("Leaving Krb5PersonKeys.wantedIterations(). " + count);
+    return count;
+  }
+
+  /**
+   * Says whether every live member of the cluster runs a release that reads
+   * and advertises a stored iteration count. No cluster is yes; a cluster
+   * whose membership has not been read, or any live member whose version
+   * is older or unknown, is no, so a key is derived at the default count
+   * and derived again later, once the last old node has gone.
+   *
+   * @returns true when a raised count may be used
+   */
+  clusterReadsIterations(): boolean {
+    const { log, cluster } = this.deps;
+    log.debug("Entering Krb5PersonKeys.clusterReadsIterations().");
+    let membership: Json = null;
+    try {
+      membership = cluster();
+    } catch (e) {
+      log.debug("Caught in Krb5PersonKeys.clusterReadsIterations(): " +
+                ((e && e.message) || e));
+    }
+    if (!membership || typeof membership.mode !== 'function' ||
+        membership.mode() === 'off') {
+      log.debug("Leaving Krb5PersonKeys.clusterReadsIterations(). No " +
+                "cluster.");
+      return true;
+    }
+    const snap = typeof membership.snapshot === 'function'
+      ? membership.snapshot() : null;
+    const state = snap && snap.state;
+    const nodes = state && Array.isArray(state.nodes) ? state.nodes : null;
+    if (!nodes) {
+      log.debug("Leaving Krb5PersonKeys.clusterReadsIterations(). " +
+                "Membership not read.");
+      return false;
+    }
+    const now = Number(state.now) || Date.now();
+    const live = nodes.filter(function (node) {
+      return node && !node.leftAt && Number(node.expiresAt) > now;
+    });
+    const old = live.filter(function (node) {
+      return !Krb5PersonKeys.versionAtLeast(String(node.version || ''),
+                                            ITERATIONS_MIN_VERSION);
+    });
+    log.debug("Leaving Krb5PersonKeys.clusterReadsIterations(). live=" +
+              live.length + " old=" + old.length);
+    return live.length > 0 && old.length === 0;
+  }
+
+  /**
+   * Says whether a version string `M.N.O[.build]` is at least `[M, N, O]`;
+   * an empty or unreadable one is not.
+   *
+   * @param version - the version a node reported
+   * @param least - the release it must be at least
+   * @returns true when it is
+   */
+  static versionAtLeast(version: string, least: number[]): boolean {
+    helpers.log.debug("Entering Krb5PersonKeys.versionAtLeast(). " +
+                      version);
+    const parts = String(version || '').split('.');
+    if (parts.length < 3) {
+      helpers.log.debug("Leaving Krb5PersonKeys.versionAtLeast(). Unread.");
+      return false;
+    }
+    for (let i = 0; i < 3; i++) {
+      const n = Number(parts[i]);
+      if (!/^[0-9]+$/.test(parts[i])) {
+        helpers.log.debug("Leaving Krb5PersonKeys.versionAtLeast(). Unread.");
+        return false;
+      }
+      if (n !== least[i]) {
+        helpers.log.debug("Leaving Krb5PersonKeys.versionAtLeast(). " +
+                          (n > least[i]));
+        return n > least[i];
+      }
+    }
+    helpers.log.debug("Leaving Krb5PersonKeys.versionAtLeast(). Equal.");
+    return true;
+  }
+
+  /**
+   * Answers the iteration count a stored record's key of this enctype was
+   * derived with: the record's own, or the enctype's default for a record
+   * from before counts were stored.
+   *
+   * @param record - the opened record
+   * @param etype - the enctype
+   * @returns the count, or null for an enctype with none
+   */
+  recordIterations(record: Json, etype: number): number | null {
+    const { log, kcrypto } = this.deps;
+    log.debug("Entering Krb5PersonKeys.recordIterations(). etype=" + etype);
+    const profile = kcrypto.etypeById(etype) as Json;
+    if (!profile || !profile.defaultIterations) {
+      log.debug("Leaving Krb5PersonKeys.recordIterations(). No count.");
+      return null;
+    }
+    const stored = record && record.iterations
+      ? Number(record.iterations[etype]) : NaN;
+    const count = stored > 0 ? stored : Number(profile.defaultIterations);
+    log.debug("Leaving Krb5PersonKeys.recordIterations(). " + count);
+    return count;
+  }
+
+  /**
+   * Encodes an iteration count as RFC 3962 / RFC 8009 s2kparams: four octets,
+   * big-endian; null for no count.
+   *
+   * @param count - the iteration count
+   * @returns the octets, or null
+   */
+  s2kparamsOf(count: number | null): Uint8Array | null {
+    const { log } = this.deps;
+    log.debug("Entering Krb5PersonKeys.s2kparamsOf(). " + count);
+    if (!(Number(count) > 0)) {
+      log.debug("Leaving Krb5PersonKeys.s2kparamsOf(). None.");
+      return null;
+    }
+    const n = Number(count) >>> 0;
+    log.debug("Leaving Krb5PersonKeys.s2kparamsOf().");
+    return new Uint8Array([(n >>> 24) & 255, (n >>> 16) & 255,
+                           (n >>> 8) & 255, n & 255]);
+  }
+
+  /**
+   * Says whether a key derived with `had` iterations is current for its
+   * enctype: what a new key would get, or MORE while the cluster gate holds
+   * the count down (the review of #2408, S1). A key at the raised count is
+   * never derived back down because a membership read came back empty for a
+   * moment, or because a request worker asked before it attached: the gate
+   * stops a key going UP, and a lowered count is an operator's change, which
+   * still derives down with the gate open.
+   *
+   * @param had - the count the key was derived with, or null
+   * @param etype - the enctype
+   * @returns true when nothing is derived again for the count
+   */
+  countIsCurrent(had: number | null, etype: number): boolean {
+    const { log, kcrypto, config } = this.deps;
+    log.debug("Entering Krb5PersonKeys.countIsCurrent(). etype=" + etype);
+    const wanted = this.wantedIterations(etype);
+    if (had === wanted) {
+      log.debug("Leaving Krb5PersonKeys.countIsCurrent(). Equal.");
+      return true;
+    }
+    const profile = kcrypto.etypeById(etype) as Json;
+    const setting = Math.floor(Number(config.value('krb5.s2kIterations')));
+    const held = !!profile && profile.rfc === 'RFC 8009' && setting > 0 &&
+      had != null && wanted != null &&
+      wanted === Number(profile.defaultIterations) && had > wanted &&
+      !this.clusterReadsIterations();
+    log.debug("Leaving Krb5PersonKeys.countIsCurrent(). held=" + held);
+    return held;
+  }
+
+  // Whether every wanted enctype's key in a record was made with the count a
+  // new one would be (or more, while the cluster gate is closed).
+  private iterationsCurrent(record: Json, wanted: number[]): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Krb5PersonKeys.iterationsCurrent().");
+    const self = this;
+    const current = wanted.every(function (etype) {
+      return self.countIsCurrent(self.recordIterations(record, etype), etype);
+    });
+    log.debug("Leaving Krb5PersonKeys.iterationsCurrent(). " + current);
+    return current;
   }
 
   // -------------------------------------------------------------------------
@@ -1009,8 +1236,16 @@ class Krb5PersonKeys {
     log.debug('Leaving Krb5PersonKeys.personKeys(). kvno ' + record.kvno +
               ', ' + keys.length + ' key(s), ' + retained.length +
               ' previous version(s).');
+    const iterations: Record<string, number> = {};
+    for (const pair of keys) {
+      const count = this.recordIterations(record, pair[0]);
+      if (count) {
+        iterations[pair[0]] = count;
+      }
+    }
     return { state: 'ok', kvno: record.kvno, salt: record.salt, keys: keys,
-             retained: retained, entryUuids: entryUuids };
+             iterations: iterations, retained: retained,
+             entryUuids: entryUuids };
   }
 
   // A DISABLED ACCOUNT (2026-09-17): `pwdAccountLockedTime` on the person's
@@ -1446,6 +1681,7 @@ class Krb5PersonKeys {
     if (event === 'rehash' && previousHash && record &&
         record.name === name && record.stamp === this.stampOf(previousHash) &&
         record.salt === this.saltFor(name) &&
+        this.iterationsCurrent(record, wanted) &&
         wanted.every(function (etype) {
           return typeof record.keys[etype] === 'string';
         })) {
@@ -1460,7 +1696,7 @@ class Krb5PersonKeys {
     // rather than leave an RC4 key sealed on the entry. (It is never handed
     // to the KDC meanwhile: `keyPairs()` reads only the enctypes offered.)
     if (event !== 'set' && record && record.name === name &&
-        record.stamp === stamp &&
+        record.stamp === stamp && this.iterationsCurrent(record, wanted) &&
         wanted.every(function (etype) {
           return typeof record.keys[etype] === 'string';
         }) &&
@@ -1474,10 +1710,15 @@ class Krb5PersonKeys {
     // THE KVNO. The same password adding enctypes keeps its version — those
     // keys did not change. A different password is a new key and a new
     // version, and a first key starts at `krb5.kvno`.
+    // A KEY RE-DERIVED AT ANOTHER ITERATION COUNT IS ANOTHER KEY (ASVS 5.0.0
+    // 11.4.2): the same password under a raised `krb5.s2kIterations` takes
+    // the next version, and the old one is retired with its tickets.
+    const sameKeys = !!record && this.iterationsCurrent(record, wanted);
     let kvno: number;
-    if (record && record.stamp === stamp) {
+    if (record && record.stamp === stamp && sameKeys) {
       kvno = Number(record.kvno);
-    } else if (event === 'rehash' && record && record.name === name) {
+    } else if (event === 'rehash' && record && record.name === name &&
+               sameKeys) {
       // A REHASH (#847): the stored hash was replaced by another hash of the
       // SAME password (`credentials.ts`'s upgrade on sign-in), so every key
       // is the one it was. Same kvno; only the stamp moves to the new hash,
@@ -1490,9 +1731,15 @@ class Krb5PersonKeys {
     }
     const salt = this.saltFor(name);
     const keys: Record<string, string> = {};
+    const iterations: Record<string, number> = {};
     for (const etype of wanted) {
-      const key = await this.deriveKey(etype, password, salt, null);
+      const count = this.wantedIterations(etype);
+      const key = await this.deriveKey(etype, password, salt,
+                                       this.s2kparamsOf(count));
       keys[etype] = Buffer.from(key).toString('base64');
+      if (count) {
+        iterations[etype] = count;
+      }
     }
     // SUPERSEDED? A newer password landed while this one was being derived.
     const again = directory.readPerson(name);
@@ -1519,6 +1766,7 @@ class Krb5PersonKeys {
                                      realm: principals.REALM, kvno: kvno,
                                      salt: salt, stamp: stamp,
                                      derivedAt: derivedAt, keys: keys,
+                                     iterations: iterations,
                                      previous: previous });
     if (!sealed) {
       log.error(errorCodes.tag('STS-KRB-0108') + 'krb5-keys: the Kerberos ' +
@@ -1534,11 +1782,19 @@ class Krb5PersonKeys {
       log.debug('Leaving Krb5PersonKeys.derive(). Not sealed.');
       return { derived: false, why: 'seal' };
     }
-    const infoValue = JSON.stringify({
+    // AN EXPORTED KEYTAB'S MARK IS CARRIED OVER (#2404, rcbj's option B on
+    // the review of #2408): it is on the public info and this write replaces
+    // the info whole. It is read off the entry NOW, `again`, for the same
+    // reason the outgoing record is.
+    const againInfo = this.parseInfo(again.info);
+    const exported = againInfo && againInfo.keytab &&
+      againInfo.keytab.kvno != null ? againInfo.keytab : null;
+    const infoValue = JSON.stringify(Object.assign({
       kvno: kvno, etypes: wanted, derivedAt: derivedAt,
+      iterations: iterations,
       sealed: sealed.sealed, event: event, stamp: stamp,
       retained: this.retainedInfo(previous, nowMs)
-    });
+    }, exported ? { keytab: exported } : {}));
     if (!directory.writePerson(name, sealed.value, infoValue)) {
       log.error(errorCodes.tag('STS-KRB-0109') + 'krb5-keys: the Kerberos ' +
                 'keys for ' + name + ' could not be written to their entry.');
@@ -1550,6 +1806,27 @@ class Krb5PersonKeys {
       });
       log.debug('Leaving Krb5PersonKeys.derive(). Not written.');
       return { derived: false, why: 'write' };
+    }
+    // THE EXPORTED KEYTAB IS SUPERSEDED NOW, AND ONLY NOW: the version it
+    // holds was the current one until this write (#2404). Said once, here,
+    // because this is the state change; the pages say it from the mark.
+    if (exported && outgoing &&
+        Number(exported.kvno) === Number(outgoing.kvno) &&
+        Number(exported.kvno) < kvno) {
+      log.warn(errorCodes.tag('STS-KRB-0265') + 'krb5-keys: ' + name +
+               '\'s Kerberos keys moved to kvno ' + kvno + ', so the keytab ' +
+               'they exported at kvno ' + exported.kvno + ' no longer signs ' +
+               'in. They export a new one from /portal/kerberos.');
+      audit.audit({
+        action: 'krb5.keytab.superseded', actor: name, protocol: 'Kerberos',
+        channel: 'internal', target: name + '@' + principals.REALM,
+        outcome: 'success', errorCode: 'STS-KRB-0265',
+        summary: 'The keytab ' + name + ' exported at kvno ' +
+                 exported.kvno + ' was superseded by kvno ' + kvno +
+                 '; it no longer signs in',
+        detail: { exportedKvno: Number(exported.kvno), kvno: kvno,
+                  event: event }
+      });
     }
     audit.audit({
       action: 'krb5.keys.derived', actor: name, protocol: 'Kerberos',
@@ -3407,6 +3684,9 @@ class Krb5PersonKeys {
     log.info('krb5-keys: a keytab for ' + principal + ' at kvno ' +
              made.kvno + ' was made through the ' + via + ' and handed to ' +
              'the caller; it is not kept.');
+    if (made.source === 'password') {
+      await this.recordKeytabExport(who, Number(made.kvno), now);
+    }
     log.debug('Leaving Krb5PersonKeys.personKeytab(). kvno ' + made.kvno +
               '.');
     return {
@@ -3481,7 +3761,7 @@ class Krb5PersonKeys {
     const keys: Array<[number, Uint8Array]> = [];
     for (const pair of pairs) {
       const derived = await self.deriveKey(pair[0], password, record.salt,
-                                           null);
+        self.s2kparamsOf(self.recordIterations(record, pair[0])));
       const a = Buffer.from(derived);
       const b = Buffer.from(pair[1]);
       if (!stsCrypto.bytesEqualConstantTime(a, b)) {
@@ -3534,6 +3814,204 @@ class Krb5PersonKeys {
              source: 'development' };
   }
 
+  /**
+   * Notes on a person's public key info that they exported a keytab at a
+   * key version (#2404), so the pages can warn them when a derivation is
+   * about to supersede it and after it has. Caught up with the cluster
+   * first and queued behind this person's derivations, then written by
+   * `writeKeytabMark()`. Also the backfill's door (`options.backfill`).
+   *
+   * @param name - the username
+   * @param kvno - the key version the keytab holds
+   * @param at - when it was made
+   * @param options - `{ backfill }`
+   * @returns a promise of true when the mark was written
+   */
+  async recordKeytabExport(name: string, kvno: number, at: Date,
+                           options?: Json): Promise<boolean> {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.recordKeytabExport(). name=' + name);
+    const self = this;
+    // CAUGHT UP FIRST (the review of #2408, S2): another node may have
+    // derived new keys a moment ago, and this process's copy of the entry
+    // is then older than the store's. The write below carries the keys it
+    // reads, so it must read the current ones.
+    try {
+      const barrier = require('../cluster/cluster_barrier');
+      if (barrier && typeof barrier.catchUp === 'function') {
+        await barrier.catchUp('a keytab export mark');
+      }
+    } catch (e) {
+      log.debug('Caught in Krb5PersonKeys.recordKeytabExport(): ' +
+                ((e && e.message) || e));
+    }
+    // IN THE PERSON'S QUEUE, behind any derivation of theirs already queued
+    // here, so this process never writes a mark beside keys it is replacing.
+    const queue = this.inFlightKey(name);
+    const previous = inFlight.get(queue) || Promise.resolve();
+    const next = previous.then(function () {
+      return self.writeKeytabMark(name, kvno, at, options || {});
+    });
+    inFlight.set(queue, next.catch(function (e) {
+      log.debug('Caught in Krb5PersonKeys.recordKeytabExport(): ' +
+                ((e && e.message) || e));
+    }));
+    let written = false;
+    try {
+      written = !!(await next);
+    } catch (e) {
+      log.debug('Caught in Krb5PersonKeys.recordKeytabExport(): ' +
+                ((e && e.message) || e));
+      written = false;
+    }
+    const settled = inFlight.get(queue);
+    Promise.resolve(settled).then(function () {
+      if (inFlight.get(queue) === settled) {
+        inFlight.delete(queue);
+      }
+    });
+    log.debug('Leaving Krb5PersonKeys.recordKeytabExport(). ' + written);
+    return written;
+  }
+
+  /**
+   * Writes the export mark onto a person's key information as the entry is
+   * NOW, read and written with no await between (a compare-and-set within
+   * this process): the keys go back exactly as they are read, so a mark
+   * never carries an older key generation back over a newer one. A mark at
+   * a lower kvno than the one held is never written over it.
+   *
+   * @param name - the username
+   * @param kvno - the version the keytab holds
+   * @param at - when it was made
+   * @param options - `{ backfill }`: only where nothing is marked yet
+   * @returns true when the mark was written
+   */
+  private writeKeytabMark(name: string, kvno: number, at: Date,
+                          options: Json): boolean {
+    const { log } = this.deps;
+    const directory = this.directory;
+    log.debug('Entering Krb5PersonKeys.writeKeytabMark(). name=' + name);
+    const current = directory ? directory.readPerson(name) : null;
+    const info = current ? this.parseInfo(current.info) : null;
+    if (!current || !info) {
+      log.debug('Leaving Krb5PersonKeys.writeKeytabMark(). No keys.');
+      return false;
+    }
+    if (info.keytab && (options.backfill ||
+                        Number(info.keytab.kvno) > kvno)) {
+      log.debug('Leaving Krb5PersonKeys.writeKeytabMark(). Marked already.');
+      return false;
+    }
+    info.keytab = { kvno: kvno, exportedAt: at.toISOString() };
+    const written = directory.writePerson(name, current.keys || null,
+                                          JSON.stringify(info));
+    log.debug('Leaving Krb5PersonKeys.writeKeytabMark(). ' + written);
+    return written;
+  }
+
+  /**
+   * Whether every enctype of a key info was derived at the count a new key
+   * would get now: when not, the next verified sign-in derives the keys
+   * again at the next kvno.
+   *
+   * @param info - the public key info
+   * @returns true when nothing would be derived again for the count
+   */
+  private infoCountsCurrent(info: Json): boolean {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.infoCountsCurrent().');
+    const self = this;
+    const recorded = (info && info.iterations) || {};
+    const current = (info.etypes || []).every(function (etype: unknown) {
+      const wanted = self.wantedIterations(Number(etype));
+      if (wanted == null) {
+        return true;
+      }
+      const had = recorded[String(etype)] != null
+        ? Number(recorded[String(etype)])
+        : self.recordIterations({}, Number(etype));
+      return self.countIsCurrent(had, Number(etype));
+    });
+    log.debug('Leaving Krb5PersonKeys.infoCountsCurrent(). ' + current);
+    return current;
+  }
+
+  /**
+   * The state of the keytab a person exported, for the portal and the
+   * console: null when they never exported one here; otherwise the
+   * version it holds, when, the current version and `current`,
+   * `will-expire` (the next verified sign-in derives the keys again) or
+   * `out-of-date` (already superseded).
+   *
+   * @param info - the public key info
+   * @returns the state, or null
+   */
+  /**
+   * Says whether a person with no export mark may still hold a keytab that
+   * their next sign-in will supersede (the review of #2408, B1). Exports
+   * made before 1.2.0 left no mark, only a `krb5.keytab.person` audit row;
+   * `krb5_keytab_backfill.js` turns those into marks. THE RULE: the keys are
+   * below the wanted count (so the next verified sign-in derives again),
+   * and either the backfill has not been made in this realm yet, or the
+   * keys were derived BEFORE the earliest audit row the realm still holds —
+   * an export after that derivation could then have been pruned from the
+   * log, so whether one was made cannot be known, and the person is warned.
+   * A derivation at or after the earliest retained row has every export
+   * since it in the log, so a missing mark there means none was made.
+   *
+   * @param info - the public key info
+   * @returns true when the person is warned that a keytab may expire
+   */
+  mayHaveExported(info: Json): boolean {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.mayHaveExported().');
+    if (!info || info.kvno == null || this.infoCountsCurrent(info)) {
+      log.debug('Leaving Krb5PersonKeys.mayHaveExported(). Current keys.');
+      return false;
+    }
+    let backfill: Json = null;
+    try {
+      backfill = require('./krb5_keytab_backfill').state();
+    } catch (e) {
+      log.debug('Caught in Krb5PersonKeys.mayHaveExported(): ' +
+                ((e && e.message) || e));
+      backfill = null;
+    }
+    if (!backfill || !backfill.complete) {
+      log.debug('Leaving Krb5PersonKeys.mayHaveExported(). Not backfilled.');
+      return true;
+    }
+    const derived = Date.parse(String(info.derivedAt || ''));
+    const horizon = Date.parse(String(backfill.horizon || ''));
+    const unknown = !(derived >= horizon);
+    log.debug('Leaving Krb5PersonKeys.mayHaveExported(). ' + unknown);
+    return unknown;
+  }
+
+  keytabExportState(info: Json): Json {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.keytabExportState().');
+    const mark = info && info.keytab;
+    if (!mark || mark.kvno == null) {
+      const unknown = this.mayHaveExported(info);
+      log.debug('Leaving Krb5PersonKeys.keytabExportState(). ' +
+                (unknown ? 'May have exported.' : 'None.'));
+      return unknown ? { exportedKvno: null, exportedAt: '',
+                         currentKvno: info.kvno == null ? null
+                           : Number(info.kvno),
+                         status: 'may-expire' } : null;
+    }
+    const exported = Number(mark.kvno);
+    const current = info.kvno == null ? null : Number(info.kvno);
+    const status = current != null && exported < current ? 'out-of-date'
+      : (this.infoCountsCurrent(info) ? 'current' : 'will-expire');
+    log.debug('Leaving Krb5PersonKeys.keytabExportState(). ' + status);
+    return { exportedKvno: exported,
+             exportedAt: String(mark.exportedAt || ''),
+             currentKvno: current, status: status };
+  }
+
   // What one person's Kerberos account IS, for their page on the console and
   // their own in the portal: the principal, whether this realm has a KDC,
   // which kind, and the PUBLIC half of their keys. Nothing is opened.
@@ -3559,7 +4037,7 @@ class Krb5PersonKeys {
       personKeys: this.personKeysEnabled(),
       principal: kdc && who ? who + '@' + principals.REALM : '',
       nameUsable: !!who && !this.personNameProblem(who),
-      person: false, disabled: false, keys: null
+      person: false, disabled: false, keys: null, keytab: null
     };
     if (!directory || !out.nameUsable) {
       log.debug('Leaving Krb5PersonKeys.personKerberosState(). No directory ' +
@@ -3583,6 +4061,7 @@ class Krb5PersonKeys {
                  info.stamp === this.stampOf(current.passwordHash),
         retained: this.retainedRows(info.retained, Date.now())
       };
+      out.keytab = this.productKdc() ? this.keytabExportState(info) : null;
     }
     log.debug('Leaving Krb5PersonKeys.personKerberosState().');
     return out;
@@ -3896,6 +4375,7 @@ export = {
   personKeysEnabled: slot.forward('personKeysEnabled'),
   stampOf: slot.forward('stampOf'),
   deriveKey: slot.forward('deriveKey'),
+  wantedIterations: slot.forward('wantedIterations'),
   personKeys: slot.forward('personKeys'),
   personDisabled: slot.forward('personDisabled'),
   personSecondFactor: slot.forward('personSecondFactor'),
@@ -3913,6 +4393,7 @@ export = {
   personKeytabRefusal: slot.forward('personKeytabRefusal'),
   personKeytab: slot.forward('personKeytab'),
   personKerberosState: slot.forward('personKerberosState'),
+  recordKeytabExport: slot.forward('recordKeytabExport'),
   retainedVersionsLimit: slot.forward('retainedVersionsLimit'),
   retainedTtlSeconds: slot.forward('retainedTtlSeconds'),
   listPeople: slot.forward('listPeople'),

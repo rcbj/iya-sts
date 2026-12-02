@@ -942,5 +942,21 @@
   "schedAdmin.message.queuedAgain": {
     "en": "29c8136a0695fb5e",
     "text": "Hay una ejecución de {{job}} en cola (ya había una; es esta). El líder del planificador la inicia en su siguiente tick."
+  },
+  "sched.jobs.saml.xml-rsa-grandfather.title": {
+    "en": "c81ba6d12848048c",
+    "text": "Registro de claves de firma XML por debajo del mínimo RSA"
+  },
+  "sched.jobs.saml.xml-rsa-grandfather.describe": {
+    "en": "242fec32a53aadc0",
+    "text": "Una vez por dominio, registra las claves RSA de menos de 2048 bits que tienen sus aplicaciones SAML, socios de federación y certificados almacenados, para que sigan verificando firmas XML durante 1.2.x mientras saml.xmlSignatureRsaHonourGrandfathered esté activado; desactivado una vez registrado el dominio (#2404)."
+  },
+  "sched.jobs.krb5.keytab-export-backfill.title": {
+    "en": "24d1ceb8c63a942c",
+    "text": "Exportaciones de keytab leídas del registro de auditoría"
+  },
+  "sched.jobs.krb5.keytab-export-backfill.describe": {
+    "en": "9bc979025eab2d4e",
+    "text": "Una vez por dominio, marca a cada persona cuyo keytab, exportado antes de 1.2.0, aún contiene su versión de clave actual, a partir de las filas krb5.keytab.person del registro de auditoría, para avisarle antes de que su próximo inicio de sesión lo sustituya; desactivado una vez completado el dominio (#2404)."
   }
 }

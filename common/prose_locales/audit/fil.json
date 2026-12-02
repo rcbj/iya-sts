@@ -2626,5 +2626,9 @@
   "audit.actions.xacml.pep.cluster.proxy.clear.label": {
     "en": "c2812e5d21fb6dd4",
     "text": "Inalis ang reverse-proxy configuration ng isang remote PEP cluster"
+  },
+  "audit.actions.krb5.keytab.superseded.label": {
+    "en": "7d64509014cf6157",
+    "text": "Napalitan ng mga bagong key ang na-export na keytab ng isang tao"
   }
 }

@@ -121,6 +121,11 @@ What is checked on the way in, in every mode:
   (`fedSigningCertificate`) — never one the document carries in its own
   `<ds:KeyInfo>` — and over the element being trusted, not the first signature
   in the document;
+* in product mode, that certificate's RSA key is at least
+  `saml.xmlSignatureMinRsaBits` (2048) bits, unless its SPKI SHA-256 is in
+  `saml.xmlSignatureRsaExemptKeys`: a smaller one is refused when it is set on
+  the relationship (`STS-KEYS-0256`) and its assertions are refused
+  (`STS-KEYS-0255`). See [Key management](key-management.md#peers-rsa-keys);
 * an ID Token or JWT access token against the relationship's keys
   (`fedJwks`, or `fedJwksUri`), with `alg: none` refused by name and the
   algorithm family taken from the key, so HS256 cannot be verified with a
