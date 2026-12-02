@@ -111,7 +111,7 @@ async function run(t) {
   const model = MariaDbImport.read(ROOT);
   sameText(t, MariaDbImport.emit(model), sql,
     'mariadb/schema.sql comes back as its own bytes');
-  t.equal(model.version, 33, 'the schema version is 33');
+  t.equal(model.version, 34, 'the schema version is 34');
   t.equal(model.tables.length, 43, 'forty-three tables (sts_audit, #1616)');
   t.check(model.tables.some(function (table) {
     return table.name === 'sts_ldap_entry_keys';
