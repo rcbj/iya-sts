@@ -62,6 +62,9 @@ import ShellDocument = require('../common/shell_document');
 import ScriptIntegrity = require('../common/script_integrity');
 import kit = require('./web_portal_kit');
 
+// One response's script set (`ShellDocument.scripts()`).
+type ShellScripts = ReturnType<typeof ShellDocument.scripts>;
+
 type Json = any;
 
 /**
@@ -264,9 +267,12 @@ class Portal {
    * @param registered - the callback registration's answer: when it was
    *   refused, the shell says why instead of loading
    * @param elsewhere - `serversElsewhere()`'s answer
+   * @param scripts - the response's script set, which the caller hands
+   *   the policy too; one of its own where left out
    * @returns the document
    */
-  shellDocument(registered: Json, elsewhere: Json): string {
+  shellDocument(registered: Json, elsewhere: Json,
+                scripts?: ShellScripts): string {
     const { log } = this.deps;
     log.debug("Entering Portal.shellDocument().");
     const refused = registered && registered.ok === false;
@@ -277,6 +283,9 @@ class Portal {
     // ONE WRITER FOR EVERY STATIC SURFACE'S SHELL (#570): the bytes are
     // what this method drew by hand until then.
     const html = ShellDocument.document({
+      // The set the route sends the policy from (#2402); a
+      // caller that only reads the bytes passes none.
+      scripts: scripts || ShellDocument.scripts(),
       title: 'Your account — IYA STS',
       leavingNotice: true,
       attributes: [['data-sts-oauth', there.oauth || ''],
@@ -426,8 +435,11 @@ class Portal {
       // The policy through `app.contentSecurityPolicy()`, `no-store`, and the
       // document uncompressed, so `app.js`'s `send()` puts the realm's
       // prefix on its links as on every page (`ShellDocument.serve()`).
+      const shellScripts = ShellDocument.scripts();
       ShellDocument.serve(app, req, res,
-                          self.shellDocument(registered, elsewhere), {
+                          self.shellDocument(registered, elsewhere,
+                                             shellScripts),
+                          shellScripts, {
         connect: ShellDocument.originsOf([elsewhere.oauth, elsewhere.api]),
         // A QR code is a server-drawn SVG in a `data:` image.
         csp: { 'img-src': "'self' data:" },

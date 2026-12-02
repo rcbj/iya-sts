@@ -36,6 +36,9 @@ import Html = require('../common/html');
 // nothing and closes no cycle — the console's and the portal's arrangement.
 import signals = require('../ssf/ssf_receivers');
 
+// One response's script set (`ShellDocument.scripts()`).
+type ShellScripts = ReturnType<typeof ShellDocument.scripts>;
+
 const log = bunyan.createLogger({ name: 'sts-report' });
 
 const BASE = '/report';
@@ -310,9 +313,12 @@ class ReportApp {
    * @param registered - the callback registration; a refusal replaces the
    *   script
    * @param elsewhere - `serversElsewhere()`'s answer
+   * @param scripts - the response's script set, which the caller hands
+   *   the policy too; one of its own where left out
    * @returns the document
    */
-  shellDocument(registered: any, elsewhere: any): string {
+  shellDocument(registered: any, elsewhere: any,
+                scripts?: ShellScripts): string {
     log.debug("Entering shellDocument().");
     const refused = registered && registered.ok === false;
     const there = elsewhere || {};
@@ -320,6 +326,9 @@ class ReportApp {
     // catalog; the English is the words it always had.
     const t = ShellDocument.translator();
     const html = ShellDocument.document({
+      // The set the route sends the policy from (#2402); a
+      // caller that only reads the bytes passes none.
+      scripts: scripts || ShellDocument.scripts(),
       title: 'Reports — IYA STS',
       leavingNotice: true,
       attributes: [
@@ -444,8 +453,10 @@ class ReportApp {
       }
       const registered = oidcRp.ensureSurfaceCallback(req, 'report');
       const elsewhere = self.serversElsewhere(req);
+      const shellScripts = ShellDocument.scripts();
       ShellDocument.serve(app, req, res,
-        self.shellDocument(registered, elsewhere), {
+        self.shellDocument(registered, elsewhere, shellScripts),
+        shellScripts, {
           connect: ShellDocument.originsOf([elsewhere.oauth,
             elsewhere.authn]),
           csp: { 'style-src': "'self'" },

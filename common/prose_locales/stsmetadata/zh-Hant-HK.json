@@ -1000,8 +1000,8 @@
     "text": "GET 或 POST，依 wa 分派：wsignin1.0 進行登入並將 RSTR POST 至 wreply（section 13.2.2——表單 POST，絕不重新導向，因此權杖不受長度限制，也絕不會出現在 URL 或 Referer 標頭中）；wsignout1.0 結束工作階段並向其登入過的每個信賴方傳送清除請求；wsignoutcleanup1.0 結束工作階段但不向外擴散。讀取 wtrealm（必要，即對象）、wreply（選擇性——預設為已註冊的 wsfedReplyUrl）、wctx（逐位元組回傳）、wct、wfresh（單位為「分鐘」）、wauth（工作階段不符合的硬件或多重要素要求會透過登入進行升級驗證，只有在失敗時才拒絕）、whr，以及以值提供的 wreq RST。權杖預設為 SAML 1.1 判斷提示，因為 AD FS 簽發的就是這種；?tokenType=saml2 與 ?trust=1.3 是非規範的切換，分別用於另一種權杖型別與 ws-sx RSTR Collection 包裝。wattr1.0 與 wpseudo1.0 回應 501；wreqptr 會被拒絕。"
   },
   "stsmetadata.endpoints./wsfed/autopost.js.what": {
-    "en": "776bf1ff104621c7",
-    "text": "提交 section 13.2.2 的表單。它是獨立資源而非內嵌腳本，理由與 WebAuthn 那一個相同：本服務在每個回應上設定 script-src 'none'，而該頁面將其放寬為 'self'。關閉腳本時，頁面的提交按鈕就是整個機制，這也是它為人而標示、而不是隱藏起來的原因。"
+    "en": "d62fbcdabfad466a",
+    "text": "提交 section 13.2.2 的表單。它是獨立資源而非內嵌腳本，理由與 WebAuthn 那一個相同：本服務在每個回應上設定 script-src 'none'，而該頁面只允許這一個腳本，憑其雜湊值與每個回應都重新產生的 nonce，絕不使用 'self'。關閉腳本時，頁面的提交按鈕就是整個機制，這也是它為人而標示、而不是隱藏起來的原因。"
   },
   "stsmetadata.endpoints./FederationMetadata/2007-06/FederationMetadata.xml.what": {
     "en": "085498b0e1009886",
@@ -1044,8 +1044,8 @@
     "text": "在產品模式下，無人註冊的名稱會得到 404（#112）。這是各應用程式元數據所公開的地址。"
   },
   "stsmetadata.endpoints./saml2/autopost.js.what": {
-    "en": "c76db63cae4e6994",
-    "text": "本服務中「第五個」帶有腳本的頁面，其論證在 saml2_sso.js 中重新提出，而非類比：HTTP POST 繫結「就是」自動提交的表單，因此不存在沒有腳本的版本。script-src 被放寬為指名此單一資源的 'self'，絕不使用 'unsafe-inline'，而且頁面帶有「真正的提交按鈕」——關閉腳本時，按鈕就是整個機制。"
+    "en": "8e1155bda1905f89",
+    "text": "本服務中「第五個」帶有腳本的頁面，其論證在 saml2_sso.js 中重新提出，而非類比：HTTP POST 繫結「就是」自動提交的表單，因此不存在沒有腳本的版本。script-src 只允許此單一資源，憑其雜湊值與每個回應都重新產生的 nonce，絕不使用 'self' 或 'unsafe-inline'，而且頁面帶有「真正的提交按鈕」——關閉腳本時，按鈕就是整個機制。"
   },
   "stsmetadata.endpoints./saml11/metadata.what": {
     "en": "c19357910bac07cf",
@@ -1064,8 +1064,8 @@
     "text": "在產品模式下，無人註冊的名稱會得到 404（#112）。這是各應用程式元數據所公開的地址，也是同一個服務：成品依其自身的值尋找，而不是依解析時所用的路徑。範圍決定回答中的 Recipient，以及查詢未指名 Resource 時查詢判斷提示的對象。"
   },
   "stsmetadata.endpoints./saml11/autopost.js.what": {
-    "en": "e23713a2ecba90f0",
-    "text": "本服務中「第六個」帶有腳本的頁面，其論證在 saml11_sso.js 中重新提出，而非類比——這一點在這裡格外重要，正因為第五個是 /saml2/autopost.js，而「與隔壁相同」是最沒有用處的說法。Browser/POST 設定檔在其較舊的規格中「就是」自動提交的表單，是獨立得出的結論。script-src 被放寬為指名此單一資源的 'self'，絕不使用 'unsafe-inline'，而且頁面帶有「真正的提交按鈕」——關閉腳本時，按鈕就是整個機制。"
+    "en": "51c186ca7b0a94d4",
+    "text": "本服務中「第六個」帶有腳本的頁面，其論證在 saml11_sso.js 中重新提出，而非類比——這一點在這裡格外重要，正因為第五個是 /saml2/autopost.js，而「與隔壁相同」是最沒有用處的說法。Browser/POST 設定檔在其較舊的規格中「就是」自動提交的表單，是獨立得出的結論。script-src 只允許此單一資源，憑其雜湊值與每個回應都重新產生的 nonce，絕不使用 'self' 或 'unsafe-inline'，而且頁面帶有「真正的提交按鈕」——關閉腳本時，按鈕就是整個機制。"
   },
   "stsmetadata.endpoints./federation/acs/:id.what": {
     "en": "b08b39ce5a2fd9d9",
@@ -1172,8 +1172,8 @@
     "text": "「為規範行為而設的非規範畫面」。OAuth 2.0 與 OpenID Connect 都假設授權伺服器會取得資源擁有者的同意，但都沒有說明那看起來是什麼樣子；這就是它在這裡的樣子。當請求指名了已登入者尚未對該 client_id 同意過的範圍時，授權端點會將其送來這裡，在其回答之前不會簽發任何東西。「允許」會在其位於 ou=users 下的自身項目上，為每個範圍寫入一個 oauthConsent 值——<when> <scope> <client_id>，每個（人、應用程式、範圍）一個值——因此第二次登入會靜默完成，而 ldapsearch 可以讀取某人同意了什麼。「拒絕」會透過授權端點將 access_denied 傳回客戶端，由授權端點決定其傳遞方式：form_post 回應是表單而非重新導向，而此畫面不得知道這一點。委派權限以其「完整」識別碼記錄，絕不以單純的權限名稱記錄，因為兩個資源可能都公開 `read`。「記錄存於伺服器端」，URL 中唯一的東西是一個無法猜測的 id，因此沒有任何人能改寫的返回地址；回答是 POST，因為記錄同意的 GET 會成為任何預先擷取連結的東西都能給出的同意；工作階段也會與被詢問的那個人核對，這是此處唯一會將不實內容寫入目錄的失敗情況。自 #576 起是登入介面的一個頁面：這些檢查通過後，此 GET 回應外殼頁面，由 /oauth2/consent.js 根據 /authn-api/consent/{id} 繪製頁面，並將「允許」或「拒絕」以 JSON 送往該處；必須啟用腳本。oauth2.consentRequired 可將其關閉，預設為「開啟」；/admin/consent 是其登錄，而應用程式項目上的 oauthGlobalConsent 會為所有人略過提示，且不寫入任何關於任何人的內容。"
   },
   "stsmetadata.endpoints./oauth2/autopost.js.what": {
-    "en": "71dadd973cb86ea8",
-    "text": "在 response_mode=form_post 授權回應上提交表單的腳本。它是「獨立資源」，因為本服務在每個回應上設定 script-src 'none'，而那一個頁面將其放寬為 'self'——內嵌腳本根本不會執行，按鈕會是唯一能運作的東西。關閉腳本時，按鈕「就是」機制，這也是它是帶有標籤的真正按鈕、而非隱藏備援的原因。與 /wsfed/autopost.js 的安排相同，理由也相同。"
+    "en": "4689ff9a009deb22",
+    "text": "在 response_mode=form_post 授權回應上提交表單的腳本。它是「獨立資源」，因為本服務在每個回應上設定 script-src 'none'，而那一個頁面只允許這一個腳本，憑其雜湊值與每個回應都重新產生的 nonce，絕不使用 'self'。關閉腳本時，按鈕「就是」機制，這也是它是帶有標籤的真正按鈕、而非隱藏備援的原因。與 /wsfed/autopost.js 的安排相同，理由也相同。"
   },
   "stsmetadata.endpoints./:as/oauth2/token.what": {
     "en": "40616e898333584b",
