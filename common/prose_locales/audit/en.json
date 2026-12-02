@@ -218,6 +218,7 @@
   "audit.actions.admin.console.bootstrap.label": "The bootstrap administrator was seeded, or first signed in to the console",
   "audit.actions.admin.mail.set.label": "A person's address was set by an administrator",
   "audit.actions.admin.pseudonym.set.label": "A person's sign-in names were changed by an administrator",
+  "audit.actions.admin.localized-claims.set.label": "A person's language of a claim was changed by an administrator",
   "audit.actions.admin.mfa.totp.cleared.label": "An operator cleared somebody's authenticator app",
   "audit.actions.admin.mfa.hotp.cleared.label": "An operator cleared somebody's one-time code token",
   "audit.actions.admin.mfa.yubiotp.cleared.label": "An operator cleared somebody's YubiKey OTP",
