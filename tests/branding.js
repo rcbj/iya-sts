@@ -11,10 +11,11 @@
 // file creates and removes, so the default realm is only read.
 //
 //   A. THE DEFAULT IS THE OLD LOOK. A realm that set nothing is not
-//      customised: no stylesheet, no attribute — its shell is byte for byte
-//      the shell with branding turned off — and the card's every colour is
-//      a custom property whose fallback is the literal it replaced. The
-//      dark defaults (#1324) live in that stylesheet, not in theme.css.
+//      customised: no stylesheet, no attribute — its shell is the shell with
+//      branding turned off, once each document's script nonce is one
+//      placeholder (#2402) — and the card's every colour is a custom
+//      property whose fallback is the literal it replaced. The dark
+//      defaults (#1324) live in that stylesheet, not in theme.css.
 //   B. THE COLOUR TYPE: `#rgb` read as `#rrggbb`, anything else refused.
 //   C. CONTRAST BELOW WCAG 2.2 AA IS REFUSED (STS-AUTHN-0544), and a pair
 //      legal only together is judged together.
@@ -170,6 +171,19 @@ function shellOf(branded) {
   return ShellDocument.document(spec);
 }
 
+// A document's CSP nonce is fresh per response (#2402): sixteen random
+// bytes, twenty-two base64url characters, in the tag and in script-src.
+// Two shells that differ only there are the same document. The placeholder
+// is that length, so a token of another length stays and still fails.
+function stableNonce(html) {
+  log.debug("Entering stableNonce().");
+  const stable = String(html)
+    .replace(/nonce="[A-Za-z0-9_-]{22}"/g, 'nonce="NONCE"')
+    .replace(/'nonce-[A-Za-z0-9_-]{22}'/g, "'nonce-NONCE'");
+  log.debug("Leaving stableNonce().");
+  return stable;
+}
+
 function sectionA(t) {
   log.debug("Entering sectionA().");
   t.log.info('=== A. the default is the old look ===');
@@ -177,9 +191,9 @@ function sectionA(t) {
     const theme = Branding.theme();
     t.check(!theme.active && theme.layout === 'centered' && !theme.logo,
             'A1. the default realm, having set nothing, is not customised');
-    t.equal(shellOf(), shellOf(false),
-            'A2. so its shell is byte for byte the unbranded one: no theme ' +
-            'stylesheet and no attribute');
+    t.equal(stableNonce(shellOf()), stableNonce(shellOf(false)),
+            'A2. so its shell is the unbranded one, its script nonce aside: ' +
+            'no theme stylesheet and no attribute');
     t.equal(theme.colours.muted, '#666666',
             'A3. and its derived tones are the old literals');
     t.equal(theme.css, ':root{}',
@@ -296,7 +310,8 @@ function sectionD(t) {
           /data-sts-brand-name="Acme &lt;Corp&gt;"/.test(html),
           'D5. and carries the layout and the name, escaped');
   realms.run(realms.get(realms.DEFAULT_ID), function () {
-    t.check(!Branding.theme().active && shellOf() === shellOf(false),
+    t.check(!Branding.theme().active &&
+            stableNonce(shellOf()) === stableNonce(shellOf(false)),
             'D6. the default realm is untouched by another realm\'s theme');
   });
   log.debug("Leaving sectionD().");

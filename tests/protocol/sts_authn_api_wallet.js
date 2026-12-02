@@ -397,7 +397,7 @@ async function test() {
     assert.ok(/<script src="(\/realm\/[^/"]+)?\/authn\/signin\.js"/.test(
       shell.text), shell.text.slice(0, 400));
     assert.ok(/<noscript>/.test(shell.text) && !/<form/.test(shell.text));
-    assert.ok(/script-src 'self'/.test(csp) &&
+    assert.ok(/script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+/.test(csp) &&
               /frame-ancestors 'none'/.test(csp), csp);
     assert.ok(shellWho.cookies.sts_session, JSON.stringify(shellWho.cookies));
     assert.ok(!shellWho.cookies.sts_wallet_binding);

@@ -5,7 +5,7 @@
   "common.postingTo": "posting to: <code>{destination}</code>",
   "common.field": "field: <code>{field}</code>, {length} base64 characters",
   "common.relayState": "RelayState: <code>{relayState}</code>",
-  "common.autopost": "The form submits itself from <code>{script}</code>. It is a separate resource because this service sets <code>script-src 'none'</code> on every response and this page relaxes it to <code>'self'</code> — an inline script would not run, and the button would be the only thing that worked. With scripting off, the button IS the mechanism.",
+  "common.autopost": "The form submits itself from <code>{script}</code>. It is a separate resource because this service sets <code>script-src 'none'</code> on every response and this page admits only that one script, by its hash and a nonce fresh for each response — an inline script would not run, and the button would be the only thing that worked. With scripting off, the button IS the mechanism.",
   "saml2.continueToSp": "Continue to the service provider",
   "saml2.relayStateEchoed": "RelayState: <code>{relayState}</code>, echoed byte for byte",
   "saml2.relayStateNone": "RelayState: the request carried none, so none is returned",

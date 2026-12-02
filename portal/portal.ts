@@ -59,6 +59,7 @@ import errorCodes = require('../common/error_codes');
 import signals = require('../ssf/ssf_receivers');
 import listenerMap = require('../common/listener_map');
 import ShellDocument = require('../common/shell_document');
+import ScriptIntegrity = require('../common/script_integrity');
 import kit = require('./web_portal_kit');
 
 type Json = any;
@@ -356,6 +357,11 @@ class Portal {
         res.end();
       }
       log.debug('Leaving POST ' + BASE + '/signals/receive. ' + taken.status);
+    });
+    // ITS BYTES, FOR THE INTEGRITY VALUE THE SHELL'S TAG CARRIES (ASVS 5.0.0
+    // 3.4.3, #2402): the same file this route serves.
+    ScriptIntegrity.register(BASE + '/portal.js', function () {
+      return self.bundle().raw;
     });
     target.get(BASE + '/portal.js', function (req: Json, res: Json) {
       log.debug("Entering the portal's script.");

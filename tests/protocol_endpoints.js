@@ -375,7 +375,7 @@ function childMain() {
         }).on('error', reject);
     });
     const csp = String(shell.headers['content-security-policy'] || '');
-    note(shell.statusCode === 200 && /script-src 'self'/.test(csp) &&
+    note(shell.statusCode === 200 && /script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+/.test(csp) &&
          !/unsafe-inline/.test(csp.replace(/style-src[^;]*/, '')) &&
          /frame-ancestors 'none'/.test(csp) && /base-uri 'none'/.test(csp),
          'F1. the console\'s document is served script-src \'self\', never ' +

@@ -320,8 +320,10 @@ function checkShell(t) {
   };
   const de = i18n.translator(['de'], 'en');
   const html = ShellDocument.document(spec({ translator: de }));
-  const check = html.indexOf('<script src="/web/browser-check.js" defer>');
-  const own = html.indexOf('<script src="/x.js" defer>');
+  // Each tag carries its integrity value and the response's nonce after
+  // `defer` (#2402).
+  const check = html.indexOf('<script src="/web/browser-check.js" defer ');
+  const own = html.indexOf('<script src="/x.js" defer ');
   t.check(check > 0 && own > check,
           'C1. the shell runs /web/browser-check.js, deferred, before its ' +
           'own script');
@@ -355,10 +357,17 @@ function checkShell(t) {
   t.check(refused.indexOf('<script') < 0 &&
           refused.indexOf('sts-browser-check') < 0,
           'C6. a refusal draws no script at all, the check included');
+  // Its scripts by hash and the document's nonce, never 'self' (#2402).
+  const drawn = ShellDocument.document(spec({ translator: de }));
   const policy = ShellDocument.policy({ contentSecurityPolicy: function (d) {
     return d['script-src'];
-  } });
-  t.equal(policy, "'self'", 'C7. the shell\'s script-src is still \'self\'');
+  } }, undefined, drawn);
+  // No route registered the check's bytes in this process, so its tag
+  // carries the nonce alone (STS-CORE-0185); a hash is never required.
+  t.check(/^'nonce-[\w-]+'( 'sha384-[\w+/=]+')*$/.test(policy) &&
+          drawn.indexOf(policy.split(' ')[0].slice(7, -1)) > 0,
+          'C7. the shell\'s script-src is the document\'s nonce and its ' +
+          'hashes, never \'self\'', policy);
   const spnego = fs.readFileSync(path.join(ROOT, 'kerberos',
                                            'spnego_authn.ts'), 'utf8');
   t.check(/browserCheck: false/.test(spnego),
@@ -861,13 +870,14 @@ function childMain() {
       note(text.indexOf('<div id="sts-browser-check" role="alert" hidden ' +
                         'lang="de"><div class="err"><p><strong>' +
                         de['unsupported.title']) > 0 &&
-           text.indexOf('<script src="/web/browser-check.js" defer>') > 0,
+           text.indexOf('<script src="/web/browser-check.js" defer ') > 0,
            'J2. ' + one[0] + '\'s shell runs the check and holds its ' +
            'notice hidden, in German');
       const csp = String(r.headers['content-security-policy'] || '');
-      note(/script-src 'self'/.test(csp) && !/unsafe-inline/.test(
+      note(/script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+/.test(csp) && !/unsafe-inline/.test(
         /script-src[^;]*/.exec(csp)[0]),
-           'J3. ' + one[0] + '\'s policy is still script-src \'self\'', csp);
+           'J3. ' + one[0] + '\'s policy names its scripts by hash and ' +
+           'nonce', csp);
     }
     const en = await get('/portal', { accept: 'text/html' });
     note(/<noscript><div class="err">This portal is a script/.test(en.text),

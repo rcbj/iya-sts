@@ -125,11 +125,11 @@ function childMain() {
     const shell = s.opened.shell;
     const csp = String(shell.headers['content-security-policy'] || '');
     note(shell.status === 200 &&
-         shell.text.indexOf('<script src="/authn/signin.js" defer>' +
-                            '</script>') > 0 &&
+         shell.text.indexOf('<script src="/authn/signin.js" defer ' +
+                            'integrity="') > 0 &&
          !/<form/.test(shell.text) && !/name="mfa_id"/.test(shell.text) &&
          /frame-ancestors 'none'/.test(csp) &&
-         /script-src 'self'(;|$)/.test(csp),
+         /script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+(;|$)/.test(csp),
          '1b. /authn/totp answers the sign-in surface\'s shell, no form, ' +
          'frame-ancestors kept', shell.status + ' ' + csp);
     let r = await screen.call({ port: port, jar: {}, method: 'GET',
