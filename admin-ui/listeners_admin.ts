@@ -56,6 +56,9 @@ import realms = require('../common/realms');
 import InstanceSlot = require('../common/instance_slot');
 // The custom listeners and the mapping (#472). A LEAF.
 import listenerMap = require('../common/listener_map');
+// The outbound TLS profiles (ASVS 5.0.0 12.1.2), on a tab of this page. A
+// library: it registers nothing.
+import OutboundTlsProfiles = require('../common/outbound_tls_profiles');
 // The page's renderer (#446): a `web_` module, loadable in a browser.
 import ListenersPage = require('./web_listeners');
 // The templates the policy's truststore is filled from, and the namespace
@@ -390,6 +393,10 @@ class ListenersAdmin {
       warnings: health.warnings,
       process: self.described(tlsServer().policyFor()),
       live: live,
+      // THE OUTBOUND TLS PROFILES (ASVS 5.0.0 12.1.2): the built-in and the
+      // configured ones as they are in force, the rules in precedence order
+      // and the default — the process's, as the settings are.
+      outboundTls: OutboundTlsProfiles.describe(),
       // The settings the page's tabs draw, as every page that owns settings
       // answers them (#446): the page is drawn from this view alone.
       settings: admin.configSettingsJson(PAGE)

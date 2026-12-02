@@ -7143,6 +7143,30 @@
     "en": "f0ccc99bfa33469e",
     "text": "das Zertifikat wird erzeugt, wenn der Prozess startet"
   },
+  "outboundTls.defaultProfile|label": {
+    "en": "93cc460b85c12e2d",
+    "text": "Standardprofil für ausgehendes TLS"
+  },
+  "outboundTls.defaultProfile|description": {
+    "en": "56a726bdd6cb358a",
+    "text": "Das Profil, das eine ausgehende TLS-Verbindung erhält, wenn keine Regel in outboundTls.rules ihr Ziel nennt. auto, der Standard, ist im Produktmodus forward-secret und in der Entwicklung node-default. forward-secret bietet TLS 1.2 und 1.3 mit den TLS-1.3-Suites und nur den vier ECDHE-AES-GCM-Suites für TLS 1.2 (BCP 195), hybriden ML-KEM-Schlüsselaustausch zuerst, und lehnt Neuaushandlung ab; node-default setzt nichts, sodass eine Verbindung die eigene Liste von Node.js anbietet, die RSA-Schlüsselaustausch und CBC-Suites enthält. Jedes Profil aus outboundTls.profiles kann ebenfalls genannt werden."
+  },
+  "outboundTls.profiles|label": {
+    "en": "4c42d4ba825db66d",
+    "text": "Profile für ausgehendes TLS"
+  },
+  "outboundTls.profiles|description": {
+    "en": "130bc2dca5a9466c",
+    "text": "Benannte TLS-Client-Profile als JSON-Array von Objekten. Jedes hat eine id und kann setzen: base (forward-secret, der Standard, oder node-default), label, minVersion, maxVersion, disableTls12, ciphers (die TLS-1.2-Liste), tls13CipherSuites, pqcOnly, groups und signatureAlgorithms — jeweils mit den Werten, die die gleichnamige Listener-Einstellung annimmt — sowie sessionResumption, renegotiation, servername (der gesendete und geprüfte Name), alpn, truststore (ein benannter Truststore, der den Vertrauensankern hinzugefügt wird) und ein Client-Zertifikat als certificateFile und privateKeyFile. Eine Einstellung, die nur ein Server hat, etwa honorCipherOrder, wird abgelehnt. Beispiel: [{\"id\":\"legacy\",\"base\":\"node-default\"}] für einen Partner, der keine Suite mit Forward Secrecy spricht."
+  },
+  "outboundTls.rules|label": {
+    "en": "5d7228af57c0c756",
+    "text": "Regeln der Profile für ausgehendes TLS"
+  },
+  "outboundTls.rules|description": {
+    "en": "0f354ed2c3a26800",
+    "text": "Welches ausgehende Ziel welches Profil nutzt, als JSON-Array von {\"target\": ..., \"profile\": ...}. Ein Ziel ist ein https-URL-Präfix, ein Hostname oder eine IP-Adresse, ein Domain-Suffix mit führendem Punkt (.example.com: jeder Name darunter) oder ein IP-CIDR (192.0.2.0/24, 2001:db8::/32). Das spezifischste gewinnt: ein URL-Präfix (das längste), dann ein Host, dann ein Domain-Suffix (das längste), dann ein CIDR (das längste Präfix), dann outboundTls.defaultProfile. Namen werden als A-Labels und Adressen als Adressen verglichen."
+  },
   "oid4vci.walletUrl|label": {
     "en": "3108901753a760b2",
     "text": "URL der Web-Wallet"

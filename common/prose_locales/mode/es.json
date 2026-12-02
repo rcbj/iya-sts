@@ -527,6 +527,18 @@
     "en": "eb55e63c70e4152c",
     "text": "Están desactivados salvo que crypto.allowLegacyHashes esté activado. TOTP sigue siendo HMAC-SHA-1 de forma predeterminada, por compatibilidad con las aplicaciones de autenticación, y PKINIT conserva el paChecksum SHA-1 que define RFC 4556."
   },
+  "mode.requirements.outbound-tls-suites.what": {
+    "en": "48bfbd3076760fb4",
+    "text": "Una conexión TLS saliente solo ofrece suites con secreto perfecto hacia adelante"
+  },
+  "mode.requirements.outbound-tls-suites.development": {
+    "en": "b92916974522fae9",
+    "text": "Con outboundTls.defaultProfile en auto, una conexión que ninguna regla asigna ofrece la lista propia de Node.js, que incluye intercambio de claves RSA y suites CBC para TLS 1.2."
+  },
+  "mode.requirements.outbound-tls-suites.product": {
+    "en": "d62e4521f511cb46",
+    "text": "Con outboundTls.defaultProfile en auto, una conexión que ninguna regla asigna usa el perfil integrado forward-secret: TLS 1.2 o 1.3, las suites de TLS 1.3 y las cuatro suites de TLS 1.2 ECDHE AES-GCM, con los grupos híbridos ML-KEM primero. A un socio que no habla nada más se le llega asignándolo a un perfil más amplio en outboundTls.rules."
+  },
   "mode.requirements.named-file-roots.what": {
     "en": "947df8a88522b407",
     "text": "Un archivo nombrado debe estar en un directorio permitido"

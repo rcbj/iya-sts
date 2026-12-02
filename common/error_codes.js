@@ -19880,6 +19880,77 @@ const CODES = [
       'says so to every client that asks; replace the certificate ' +
       '(Renew on /admin/pki, or the listener\'s own files).',
     spec: 'a warning log line' },
+  { code: 'STS-TLS-0081',
+    summary: 'A write of outboundTls.profiles was refused because a ' +
+      'profile is not well formed: not a JSON array of objects, more than ' +
+      '64 profiles, an id that is malformed, reserved (auto, ' +
+      'forward-secret, node-default) or used twice, a member no profile ' +
+      'takes, or a base that is not built in (ASVS 5.0.0 12.1.2).',
+    spec: '400; nothing is written' },
+  { code: 'STS-TLS-0082',
+    summary: 'A write of outboundTls.profiles was refused because a ' +
+      'profile\'s value cannot be used: one the listener setting of the ' +
+      'same name would refuse, a maxVersion below the minVersion, no TLS ' +
+      '1.3 suite, a TLS 1.3 suite in ciphers, post-quantum only with ' +
+      'nothing post-quantum to offer, a servername that is not a DNS ' +
+      'name, an ALPN list out of bounds, half a client certificate, a ' +
+      'list this runtime\'s OpenSSL builds no client context from, or a ' +
+      'truststore or client certificate that cannot be read.',
+    spec: '400; nothing is written' },
+  { code: 'STS-TLS-0083',
+    summary: 'A write of outboundTls.profiles was refused because a ' +
+      'profile sets a parameter only a TLS server has — honorCipherOrder, ' +
+      'clientAuth, the session cache, the client truststore of a ' +
+      'listener, OCSP stapling or HTTP pooling.',
+    spec: '400; nothing is written' },
+  { code: 'STS-TLS-0084',
+    summary: 'A write of outboundTls.rules (or of outboundTls.profiles that ' +
+      'would leave a rule behind) was refused: not a JSON array of ' +
+      '{ target, profile }, more than 1024 rules, a target that is not an ' +
+      'https URL prefix, a host, a domain suffix, an IP address or a ' +
+      'CIDR, a target named twice, or a profile that does not exist.',
+    spec: '400; nothing is written' },
+  { code: 'STS-TLS-0085',
+    summary: 'A write of outboundTls.defaultProfile (or of ' +
+      'outboundTls.profiles that would take its profile away) was ' +
+      'refused: it names neither auto, a built-in profile nor a ' +
+      'configured one.',
+    spec: '400; nothing is written' },
+  { code: 'STS-TLS-0086',
+    summary: 'Outbound TLS connections under a profile are refused because ' +
+      'the truststore or the client certificate the profile names could ' +
+      'not be used: nothing is sent (no TCP connection, no ClientHello), ' +
+      'and the dialer sees a connection error. Logged when it starts and ' +
+      'again only when it changes; a line says when connections are made ' +
+      'again.',
+    spec: 'a warning log line; the dialer\'s own failure' },
+  { code: 'STS-TLS-0087',
+    summary: 'The outbound TLS profiles, rules or default this process was ' +
+      'started with (from the environment or an appconfig file, which no ' +
+      'write rule sees) do not compile, so the table compiled before them ' +
+      'stays in force, or only the built-in profiles and auto. Logged once ' +
+      'per value.',
+    spec: 'an error log line' },
+  { code: 'STS-TLS-0088',
+    summary: 'A write of the outbound TLS profiles, rules or default was ' +
+      'refused because a profile carrying a client certificate is the ' +
+      'default or is named by a domain suffix or a CIDR rule: it would be ' +
+      'sent to servers no rule names one by one. Such a profile is named ' +
+      'only by exact hosts, addresses or URL prefixes.',
+    spec: '400; nothing is written' },
+  { code: 'STS-TLS-0089',
+    summary: 'Outbound TLS connections under a profile are refused because ' +
+      'the dialer names its own cipher list (an SDK\'s, such as ' +
+      'GRPC_SSL_CIPHER_SUITES) and it shares no suite with the profile\'s: ' +
+      'the intersection is offered, and here it is empty. Logged once per ' +
+      'change of state.',
+    spec: 'a warning log line; the dialer\'s own failure' },
+  { code: 'STS-TLS-0090',
+    summary: 'Outbound TLS connections under a profile are refused because ' +
+      'the dialer\'s own maxVersion is below the profile\'s minVersion ' +
+      '(a dialer held to TLS 1.2 against a profile with disableTls12): ' +
+      'they could complete no handshake. Logged once per change of state.',
+    spec: 'a warning log line; the dialer\'s own failure' },
   { code: 'STS-VC-0001',
     summary: 'An oid4vci encryption setting names no content encryption ' +
       '(enc) this issuer implements, so the implemented list is ' +

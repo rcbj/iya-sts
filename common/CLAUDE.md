@@ -57,6 +57,7 @@ more than one family needs it, not because it felt general.
 | `account_state.ts` | **A DISABLED ACCOUNT — THE ONE PLACE ONE IS DISABLED, ENABLED AND ASKED ABOUT (2026-09-17).** `pwdAccountLockedTime` on the person's entry, written by the console's Disable button, `POST /admin-api/users/disable` and SCIM's `active: false` alike; a disable ENDS everything the person holds through the same global logout. A LIBRARY (rule 3at) that finds `logout/logout.ts` in `require.cache` and never requires it. |
 | `outbound_tls.ts` | **WHETHER AN OUTBOUND REQUEST MAY BE PLAIN HTTP, AND WHETHER THE CERTIFICATE OF WHOEVER ANSWERS IS VERIFIED (#171, 2026-09-23)** — one policy for GNAP's push finish, SSF push, federation's back channels (and every requester that borrows them) and the XACML nudge, each handing in its three settings and two codes. A static utility class. See *`outbound_tls.ts`* below. |
 | `outbound_limits.ts` | **THE LIMITS EVERY OUTBOUND HTTP CALL SHARES (#2220)** — one keep-alive agent per scheme with `federation.outboundMaxSockets` per destination and `federation.outboundMaxTotalSockets` in all (`useAgent()`), an overall deadline (`federation.outboundDeadlineMs`, never shorter than the caller's own inactivity timeout) and a connect timeout (`federation.outboundConnectTimeoutMs`) (`guard()`, `guardSocket()` for the ICAP scanner). **The agent's pool key carries what node's does not**: the pinned address (`pinnedLookup()`'s `stsPinned`), the identity of any `checkServerIdentity`, the realm and the outbound gate's options, so a socket verified under one check is never lent to a request that asked for another. A static utility class; the timers are per request and cleared when it closes. **`guard()` also bounds what is SENT (#2247)**: a request-target over 8 KiB (`STS-HTTP-0035`) or header fields over 16 KiB (`STS-HTTP-0036`) is destroyed before it is sent, with an error the caller's own `error` path reports — not `onTimeout`, which would mislabel it. Constants, not settings: RFC 9110's 8000 octets and Node.js's own `maxHeaderSize`. |
+| `outbound_tls_profiles.ts` | **WHAT EVERY OUTBOUND TLS CONNECTION OFFERS (ASVS 5.0.0 12.1.2, #2406)** — named profiles in the listeners' parameter names (`outboundTls.profiles`), rules mapping a URL prefix, host, domain suffix or CIDR to one (`outboundTls.rules`, most specific first) and the default (`outboundTls.defaultProfile`, `auto`: `forward-secret` in product, `node-default` in development), applied by `outbound_tls.ts`'s gate at `tls.connect()`. A static utility class. See *`outbound_tls_profiles.ts`* below. |
 | `web_leaving.ts`, `leaving_notice.ts` | **A LINK THAT LEAVES THIS SERVICE ASKS FIRST (ASVS 5.0.0 3.7.3, 2026-11-30).** `web_leaving.ts` puts one capture-phase click and auxclick listener on the document of the portal, the console, the reports application and the front page (`WebSurface`'s `leavingNotice` option; never wholly on the sign-in surfaces, whose wallet and partner links are a protocol's hand-off — there `WebSurface.start()` installs `installMarked()`, which holds only a link carrying `data-sts-leaving="ask"`: a client's `policy_uri` and `tos_uri` on the sign-in, step and consent screens (`authn/web_client_display.ts`) and the realm logo's `branding.logoLinkUrl` (`brandHeader()`), and asks for every outside site, the trusted hosts never read, so nothing is published there): a press on an http(s) link whose origin is not the page's, not in `data-sts-own-origins` and whose host is not in `data-sts-trusted-hosts` is held and a `<dialog>` shows the whole address as text, Cancel focused, Continue going where the link would (a new tab without an opener for `_blank`, a modified or middle click; a named target's window; an SVG link's `xlink:href` too). An Alt-click (save the link) and another scheme are left to the browser. No server route, so nothing on this origin redirects to a destination a request names. `leaving_notice.ts` draws the two attributes onto a shell whose spec says `leavingNotice: true` (the four surfaces above; never a sign-in screen, which would publish the trusted hosts to anonymous visitors for nothing), each only where it has a value: this service's other origins (`listener_map`, `global.publicBaseUrl`, `debugger.publicBaseUrl`), and THE OUTBOUND GATE'S LIST, `security.outboundAllowedHosts` (the one `federation_http.ts`'s `vetHost()` and `revocation_status.js`'s `hostAllowed()` hold), only while the realm's `security.leavingNoticeTrustsOutboundHosts` is on (off by default, so every outside site asks). `tests/leaving_notice.js`. |
 | `sensitive_values.ts`, `web_mask.ts` | **SENSITIVE VALUES MASKED IN A USER INTERFACE UNTIL SOMEBODY ASKS (ASVS 5.0.0 14.2.6, 2026-11-30).** One mark, one carrier, one renderer, so no page masks by hand. **The mark** is on the data: `models/directory/names.tsp`'s `masked` list (beside `secret`; telephone numbers, `homePostalAddress`, the date and place of birth, `stsIdaVerification`), read through `ModelTables.names().masked`, plus a realm's custom attribute whose definition says `masked` (`attribute_policy.ts`, `stsAttributeMasked`). Names, usernames and addresses never. **The carrier** is `SensitiveValues.policy()`, answered as `masking` by `GET /admin-api/me` and `GET /account-api/me`; no page's answer changed and every API still carries the whole value. **The renderer** is `web_mask.ts`: `setPolicy()` once from `/me`, then `cell(name, values, drawn, { entry, t })` hides what the renderer drew behind a fixed-length mask (`•••• ••21`; a date or a short value wholly) and a Show button, and `install()` answers the button. The console's Show is asked first (`POST /admin-api/console/directory/reveal-value`, a form helper declared `writesNothing` and `readsOnly`, so reached with Admin Read and counted by the write budget in a bucket of its own, `SensitiveValues.reveal()`), which writes `directory.value-revealed` (who, entry, attribute, never the value) unless the entry is the caller's own; a refusal keeps it off the screen. **Masking keeps a value off the screen and does not withhold it from the browser**: the page, the APIs, the exports and the reports carry it, so the row records a Show pressed, not access to the data. The portal shows at once. `security.maskSensitiveValues` (per realm, on) turns it off. Exports are never masked. **A new renderer that draws a directory value by attribute name goes through `WebMask.cell()`** (or `WebKit.maskedValues()`, `fieldGridCell()`, `GroupsPage.attributeTable()`, which already do). `tests/sensitive_values.js`. |
 | `lingering_close.js` | **AN ANSWER SENT BEFORE AN UPLOAD HAS ALL ARRIVED, CLOSED WITHOUT A RESET (2026-09-26).** `arm(req, res)` in place of `res.set('Connection', 'close')`: after the answer is flushed the socket half-closes and discards what the client is still sending (until it closes, 5 s idle or 30 s), instead of node's immediate destroy — which, with unread data in the buffer, sends a TCP RESET that throws away the answer the peer had not read. The risk upload routes and `request_pool.js`'s early-answer path use it, and **since 2026-09-27 `request_worker.ts` arms it for every dispatched request**: the front asks each for `Connection: close` (#77), so any early answer — a refusal, a 404, a sign-out with no session — closed a socket the front was still writing, and the answer was lost to `write EPIPE` and a 502 (`STS-WORKER-0030`; 17 in 2000 races measured, none armed). A LEAF over `config`. |
@@ -11976,6 +11977,103 @@ deployment that set one would otherwise start and dial nothing; a stored
 override naming one is refused as an unknown key (`STS-CORE-0008`) with the
 replacement named. There is no mapping from old to new, because which half an
 operator meant is the question the split exists to make them answer.
+
+## `outbound_tls_profiles.ts`: WHAT AN OUTBOUND CONNECTION OFFERS (ASVS 5.0.0 12.1.2, #2406, 2026-12-01)
+
+rcbj: restrict outbound TLS to the recommended forward-secret suites, expose
+the standard parameters for outbound connections with the listeners as the
+guide, and map a named configuration to a target URL, domain or IP. Until
+then no outbound client set a cipher list, so each offered node's
+`DEFAULT_CIPHERS`, whose `HIGH` tail admits RSA key exchange and CBC.
+
+* **APPLIED AT `tls.connect()`, IN THE GATE.** `OutboundTls.installGate()`
+  hands every connection's options to `applyTo()` before node builds a
+  context, so https, undici and `fetch()`, http2, grpc-js, node-postgres,
+  mysql2, nodemailer and ldapjs are covered without knowing this module
+  exists. A context a dialer built itself (mysql2) is built again with the
+  profile, once per context and profile (`rememberContext()` from the
+  `createSecureContext` wrapper). `https.Agent.prototype.getName` appends
+  `poolKeyOf()`, so a socket made under one profile (a URL prefix's) is never
+  lent to a request another governs. `tests/outbound_tls_profile_guard.js`
+  reads the source for every way round it (a captured `tls.connect`, a client
+  `TLSSocket`, a connector of its own, a client's own suites) and keeps an
+  inventory of every module importing a TLS transport; a new one is listed
+  there with how it dials.
+* **THE GATE COPIES THE OPTIONS FIRST** and folds a positional
+  `tls.connect(port, host, options)` into the copy (http2, grpc-js and the
+  LDAPS revocation fetch dial so; their address rules missed them). ldapjs
+  hands the same `tlsOptions` object to every dial, and mutating it made the
+  floor ratchet, the anchors grow and a server name stick (the merger's
+  review of #2410).
+* **WHAT A DIALER SET IS KEPT WHERE IT IS STRICTER OR ITS OWN**: its
+  `minVersion` is a floor (the cell channel's TLS 1.3, mail's TLS 1.2), and
+  its `maxVersion` below the profile's floor is refused by name
+  (`STS-TLS-0090`); its `ciphers` are INTERSECTED with the profile's per
+  protocol, in the profile's order (none in common, `STS-TLS-0089`; a list
+  of OpenSSL keywords cannot be intersected and the profile's is used); its
+  ALPN list, SERVER NAME and client certificate stay — a profile's
+  `servername` fills in only a dial that named none, because a dialer's
+  server name is the identity it verifies and a suffix or CIDR rule would
+  otherwise retarget it for every host it covers; and a profile's
+  truststore is ADDED to its anchors, never in their place — for a dialer
+  with its own context (mysql2) to the anchors that context was built with
+  (`rememberContext()`), never node's store in their place.
+* **A CLIENT CERTIFICATE ONLY BEHIND RULES NAMING ONE SERVER** (exact host,
+  address, URL prefix), never the default or a suffix or CIDR rule
+  (`STS-TLS-0088`, at compile, so a stored value is held to it too): it is
+  sent to whoever asks.
+* **WHAT A PROFILE ADDS IS CACHED PER (profile, generation)** for a minute
+  (`materialFor()`), and the secure context built from it per everything it
+  was built from (`buildContext()`, `rebuildContext()`, bounded maps), so a
+  truststore of 150 certificates costs one context build and not one per
+  handshake. A failed stored value is cached against the table kept, so it
+  is compiled once.
+* **A REFUSED DIAL SENDS NOTHING**: the gate returns a client `TLSSocket`
+  over a socket that never connects (and closes a STARTTLS dialer's own),
+  destroyed on the next tick. The refusal and the recovery are each logged
+  once per profile (`noteState()`).
+* **AN AGENT'S IDLE SOCKETS UNDER AN OLDER GENERATION ARE CLOSED** at its
+  first `getName()` under a new one (`OutboundTls.sweepAgent()`), so the
+  generation in the pool key orphans nothing for long.
+* **TWO BUILT-INS, `auto` CHOOSING BETWEEN THEM** by
+  `mode.restrictsOutboundTlsSuites()`, which reads the PROCESS's mode (the
+  default realm's), because connections are pooled across realms: `forward-secret` (the listeners' DEFAULT `tls.ciphers` and signature
+  list — the row defaults, not their values, so a listener widened for an old
+  client widens nothing outbound — and the ML-KEM hybrids first with `*` key
+  shares, probed against this runtime's OpenSSL) and `node-default`, which
+  sets nothing and is byte for byte the old behaviour.
+* **PER PROCESS, NOT PER REALM**, and the rows say why: the dialers that
+  share connections (the database, the secret store, the pooled agents) are
+  the process's, so a per-realm profile would depend on which realm dialled
+  first.
+* **THE TABLE IS COMPILED WHOLE, FROZEN, AND SWAPPED**, keyed by the three
+  settings' text, so a connection made while they change sees the old table
+  or the new, never part of either. A stored value no write rule saw (the
+  environment) that does not compile keeps the previous table and is logged
+  once (`STS-TLS-0087`). Every write is judged with the whole state it would
+  leave, through `config.addWriteRule()` and `beside()` (`STS-TLS-0081` to
+  `0085`). Matching costs a map lookup per kind, a walk of the name's labels
+  and one lookup per configured CIDR length; names are A-labels, addresses
+  are bits (IPv4-mapped IPv6 as IPv4, zone dropped).
+* **A URL PREFIX IS MATCHED ON A SEGMENT BOUNDARY**, after the path is
+  normalised (`normalPath()`: dot segments, the query dropped, escapes in
+  one case). A host whose last label is all digits is no DNS name
+  (`asciiName()`), as the URL parser reads it.
+* **A URL PREFIX NEEDS A PATH AND A CIDR NEEDS AN ADDRESS**, and
+  `tls.connect()` has them only from node's https agents (the path) and from
+  an address host, federation's `pinnedLookup()` (`stsPinned`) or a STARTTLS
+  socket's peer. Others are matched by host and domain alone; the suites are
+  fixed before a name is resolved.
+* **A TRUSTSTORE OR A CLIENT CERTIFICATE THAT CANNOT BE USED** refuses the
+  profile's connections with `ERR_STS_TLS_PROFILE`, logged `STS-TLS-0086`
+  once per change of state. The files are read through
+  `OutboundTls.readNamedFile()` and the truststore through
+  `Truststores.pemsOf()`, the default realm's, once a minute per profile.
+
+`tests/outbound_tls_profiles.js` holds the wire behaviour, the precedence,
+the refusals and the concurrency. Console: Listeners → Outbound TLS
+(`web_listeners.ts`'s `outboundPanel()`); API: `GET /admin-api/listeners`'s
+`outboundTls`.
 
 ## ALL FIVE GATED SURFACES ASK THE POLICY, AND THEY ALL SIGN IN THROUGH ONE STORE (2026-09-06)
 

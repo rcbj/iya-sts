@@ -7143,6 +7143,30 @@
     "en": "f0ccc99bfa33469e",
     "text": "憑證在程序啟動時產生"
   },
+  "outboundTls.defaultProfile|label": {
+    "en": "93cc460b85c12e2d",
+    "text": "預設出站 TLS 設定檔"
+  },
+  "outboundTls.defaultProfile|description": {
+    "en": "56a726bdd6cb358a",
+    "text": "當 outboundTls.rules 中沒有規則指明某個出站 TLS 連線的目標時，該連線使用的設定檔。auto（預設值）在產品模式下為 forward-secret，在開發模式下為 node-default。forward-secret 提供 TLS 1.2 與 1.3，使用 TLS 1.3 套件，TLS 1.2 僅使用四個 ECDHE AES-GCM 套件（BCP 195），優先採用混合 ML-KEM 金鑰交換，並拒絕重新協商；node-default 不做任何設定，因此連線提供 Node.js 本身的清單，其中包括 RSA 金鑰交換與 CBC 套件。也可以指定 outboundTls.profiles 中的任何設定檔。"
+  },
+  "outboundTls.profiles|label": {
+    "en": "4c42d4ba825db66d",
+    "text": "出站 TLS 設定檔"
+  },
+  "outboundTls.profiles|description": {
+    "en": "130bc2dca5a9466c",
+    "text": "具名的 TLS 用戶端設定檔，以物件的 JSON 陣列表示。每個設定檔都有 id，並可設定：base（forward-secret，預設值，或 node-default）、label、minVersion、maxVersion、disableTls12、ciphers（TLS 1.2 清單）、tls13CipherSuites、pqcOnly、groups 與 signatureAlgorithms——每項接受與同名監聽器設定相同的取值——以及 sessionResumption、renegotiation、servername（傳送並驗證的名稱）、alpn、truststore（加入信任錨的具名信任庫）和以 certificateFile 與 privateKeyFile 給出的用戶端憑證。只有伺服器才有的設定（例如 honorCipherOrder）會被拒絕。範例：[{\"id\":\"legacy\",\"base\":\"node-default\"}]，用於不支援任何前向保密套件的合作方。"
+  },
+  "outboundTls.rules|label": {
+    "en": "5d7228af57c0c756",
+    "text": "出站 TLS 設定檔規則"
+  },
+  "outboundTls.rules|description": {
+    "en": "0f354ed2c3a26800",
+    "text": "哪個出站目標使用哪個設定檔，以 {\"target\": ..., \"profile\": ...} 的 JSON 陣列表示。目標可以是 https URL 前綴、主機名稱或 IP 位址、以點開頭的網域後綴（.example.com：其下的每個名稱），或 IP CIDR（192.0.2.0/24、2001:db8::/32）。最具體的優先：URL 前綴（最長者），然後是主機，然後是網域後綴（最長者），然後是 CIDR（最長前綴），最後是 outboundTls.defaultProfile。名稱按 A-label 比較，位址按位址比較。"
+  },
   "oid4vci.walletUrl|label": {
     "en": "3108901753a760b2",
     "text": "網頁錢包 URL"

@@ -184,6 +184,68 @@ class ListenersPage {
       t.html('consoleListeners.saveMapping') + '</button></div></form>');
   }
 
+  // THE OUTBOUND TLS TAB (ASVS 5.0.0 12.1.2): every profile as it is in
+  // force — the built-in two and the configured ones — the rules in the
+  // order they are written, and the default; the three settings follow.
+  static outboundPanel(json: Json, t: Json): string {
+    const o = json.outboundTls;
+    if (!o) {
+      return '';
+    }
+    const list = function (items: string[]): string {
+      return items && items.length ? kit.esc(items.join(', ')) : '—';
+    };
+    const profiles = '<table class="grid"><thead><tr><th>' +
+      t.html('consoleListeners.thProfile') + '</th><th>' +
+      t.html('consoleListeners.thVersions') + '</th><th>' +
+      t.html('consoleListeners.thSuites') + '</th><th>' +
+      t.html('consoleListeners.rowTls12Ciphers') + '</th><th>' +
+      t.html('consoleListeners.thGroups') + '</th><th>' +
+      t.html('consoleListeners.thProfileMore') + '</th></tr></thead><tbody>' +
+      (o.profiles || []).map(function (p: Json): string {
+        const nodeOwn = t.text('consoleListeners.nodeOwn');
+        const more = [
+          p.sessionResumption ? '' : t.text('consoleListeners.noResumption'),
+          p.renegotiation ? '' : t.text('consoleListeners.noRenegotiation'),
+          p.servername ? 'SNI ' + p.servername : '',
+          p.alpn && p.alpn.length ? 'ALPN ' + p.alpn.join(', ') : '',
+          p.truststore ? t.text('consoleListeners.plusTruststore',
+                                { name: String(p.truststore) }) : '',
+          p.clientCertificate ? t.text('consoleListeners.clientCertificate')
+                              : ''
+        ].filter(Boolean).join('; ');
+        return '<tr id="outbound-' + kit.esc(p.id) + '"><th><code>' +
+          kit.esc(p.id) + '</code>' + (p.builtIn ? ' <small>(' +
+          t.html('consoleListeners.builtIn') + ')</small>' : '') +
+          (p.label ? '<br><small>' + kit.esc(p.label) + '</small>' : '') +
+          '</th><td>' + kit.esc((p.minVersion || nodeOwn) + ' – ' +
+                                (p.maxVersion || 'TLSv1.3')) +
+          '</td><td><small>' + (p.nodeDefault && !p.tls13CipherSuites.length
+            ? kit.esc(nodeOwn) : list(p.tls13CipherSuites)) +
+          '</small></td><td><small>' + (p.nodeDefault &&
+            !p.tls12Ciphers.length ? kit.esc(nodeOwn)
+            : list(p.tls12Ciphers)) + '</small></td><td><small><code>' +
+          kit.esc(p.groups || nodeOwn) + '</code></small></td><td><small>' +
+          kit.esc(more || '—') + '</small></td></tr>';
+      }).join('') + '</tbody></table>';
+    const rules = (o.rules || []).length ? '<table class="grid"><thead><tr>' +
+      '<th>' + t.html('consoleListeners.thTarget') + '</th><th>' +
+      t.html('consoleListeners.thKind') + '</th><th>' +
+      t.html('consoleListeners.thProfile') + '</th></tr></thead><tbody>' +
+      o.rules.map(function (r: Json): string {
+        return '<tr><td><code>' + kit.esc(r.target) + '</code></td><td>' +
+          kit.esc(r.kind) + '</td><td><code>' + kit.esc(r.profile) +
+          '</code></td></tr>';
+      }).join('') + '</tbody></table>'
+      : '<p><em>' + t.html('consoleListeners.noRules') + '</em></p>';
+    return kit.note('<p>' + t.html('consoleListeners.outboundNote') + '</p>',
+                    t.text('consoleListeners.tabOutbound')) +
+      kit.frame('<p>' + t.html('consoleListeners.outboundDefault',
+        { setting: String(o.defaultProfile),
+          profile: String(o.defaultInForce) }) + '</p>' + profiles +
+        '<h2>' + t.html('consoleListeners.headRules') + '</h2>' + rules);
+  }
+
   // The page's words are its translator's (#539 phase 6); what the view
   // carries — a listener's name and purpose, a warning, a state — is drawn
   // as it comes, and the problem box stays English.
@@ -350,7 +412,12 @@ class ListenersPage {
               settings(['Certificate sign-in']) },
       { id: 'tab-defaults', label: t.text('consoleListeners.tabDefaults'),
         html: kit.note(t.html('consoleListeners.defaultsNote')) +
-              settings(['Listeners', 'HTTP connections', 'TLS']) }
+              settings(['Listeners', 'HTTP connections', 'TLS']) },
+      // OUTBOUND TLS (ASVS 5.0.0 12.1.2): what this service offers when it
+      // dials, in the listeners' own names, beside them.
+      { id: 'tab-outbound-tls',
+        label: t.text('consoleListeners.tabOutbound'),
+        html: self.outboundPanel(json, t) + settings(['Outbound TLS']) }
     ];
     // Every built-in listener with settings of its own: the TLS ones, and
     // the plain-HTTP revocation listener for its connection pooling (#429).
