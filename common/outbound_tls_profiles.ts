@@ -1333,8 +1333,9 @@ class OutboundTlsProfiles {
    * stay, and the profile's truststore is ADDED to its anchors — to the
    * anchors of its own secure context where it brought one (mysql2).
    * A profile's server name fills in only a dial by address that named
-   * none: a DNS host is the name Node verifies when `servername` is left
-   * unset. A client certificate fills in only what the dialer left unset.
+   * none. A DNS host is written as `servername`, because a dialer that
+   * passed the key unset makes Node send no name at all. A client
+   * certificate fills in only what the dialer left unset.
    *
    * @param options - the gate's copy of the options
    * @returns `{ id, problem, code }`: the profile applied, and a sentence
@@ -1411,14 +1412,17 @@ class OutboundTlsProfiles {
       delete options.session;
     }
     // A profile name fills in only where the dialer named none and the
-    // host is not a DNS name. Node verifies `servername`, or `host` when
-    // that is a name and servername was left unset. An address has no
-    // name of its own, which is what the profile's name is for.
+    // host is not a DNS name. Node verifies `servername` and does not
+    // fall back to `host` when the key was passed unset, so a DNS host
+    // is written as `servername`. An address has no name of its own,
+    // which is what the profile's name is for.
     if (profile.servername && !options.servername) {
       const host = String(options.host || options.hostname || '')
         .replace(/^\[|\]$/g, '');
       if (!host || OutboundTlsProfiles.addressBits(host)) {
         options.servername = profile.servername;
+      } else {
+        options.servername = host;
       }
     }
     if (profile.alpn.length && !options.ALPNProtocols) {
