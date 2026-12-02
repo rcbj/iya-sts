@@ -148,7 +148,7 @@ async function shell() {
   check("1b. its policy keeps frame-ancestors and allows script and API " +
         "from 'self' only", function () {
     assert.ok(/frame-ancestors 'none'/.test(csp), csp);
-    assert.ok(/script-src 'self'(;|$)/.test(csp), csp);
+    assert.ok(/script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+(;|$)/.test(csp), csp);
     assert.ok(/connect-src 'self'/.test(csp), csp);
     assert.ok(!/unsafe-inline/.test(csp), csp);
   });

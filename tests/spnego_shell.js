@@ -94,7 +94,7 @@ function childMain() {
   }
 
   function isShell(r) {
-    return r.text.indexOf('<script src="/authn/signin.js" defer></script>') >
+    return r.text.indexOf('<script src="/authn/signin.js" defer integrity="') >
         0 &&
       r.text.indexOf('<link rel="stylesheet" href="/web/card.css">') > 0 &&
       r.text.indexOf('<noscript>') > 0 && !/<table/.test(r.text);
@@ -154,7 +154,7 @@ function childMain() {
     const policyOk = function (r) {
       const csp = String(r.headers['content-security-policy'] || '');
       return /frame-ancestors 'none'/.test(csp) &&
-        /script-src 'self'(;|$)/.test(csp) && !/unsafe-inline/.test(csp);
+        /script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+(;|$)/.test(csp) && !/unsafe-inline/.test(csp);
     };
     config.setOverride('krb5.spnegoAuthentication', 'true');
 

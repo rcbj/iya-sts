@@ -1549,7 +1549,7 @@ function childMain() {
            names + ' ' + JSON.stringify(entryOf(newcomer) &&
                                         entryOf(newcomer).dn));
       const csp = String(asked.headers['content-security-policy'] || '');
-      note(/script-src 'self'/.test(csp) && /frame-ancestors/.test(csp) &&
+      note(/script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+/.test(csp) && /frame-ancestors/.test(csp) &&
            /federation\/pages\.js/.test(asked.text) &&
            /<noscript>/.test(asked.text),
            'N2. the form is the federation surface\'s shell: script-src ' +

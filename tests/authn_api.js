@@ -96,7 +96,7 @@ function childMain() {
     const csp = String(r.headers['content-security-policy'] || '');
     note(/^\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(at) && r.status === 200 &&
          /no-store/.test(String(r.headers['cache-control'])) &&
-         r.text.indexOf('<script src="/authn/signin.js" defer></script>') >
+         r.text.indexOf('<script src="/authn/signin.js" defer integrity="') >
            0 &&
          r.text.indexOf('<link rel="stylesheet" href="/web/card.css">') > 0 &&
          r.text.indexOf('<noscript>') > 0 && !/<form/.test(r.text) &&
@@ -104,7 +104,7 @@ function childMain() {
          '1a. /authn/login answers the shell: the bundle, the card, the ' +
          'notice, and no form', r.status + ' ' + r.text.slice(0, 500));
     note(/frame-ancestors 'none'/.test(csp) &&
-         /script-src 'self'(;|$)/.test(csp) &&
+         /script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+(;|$)/.test(csp) &&
          /connect-src 'self'/.test(csp) && !/unsafe-inline/.test(csp),
          '1b. its policy keeps frame-ancestors and allows script and API ' +
          'from \'self\' only', csp);

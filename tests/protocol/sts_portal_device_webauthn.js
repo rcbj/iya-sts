@@ -749,7 +749,7 @@ async function theLink(driver, platform, product) {
   log.info("=== 4. the link, by the script, against the platform key ===");
   await beginTheLink(driver, platform);
   const armed = await armedResponse(driver);
-  check("the armed page is served script-src 'self' for its one script, " +
+  check("the armed page names its scripts by hash and nonce, " +
         "and keeps frame-ancestors", function () {
     assert.strictEqual(armed.status, 200,
       "GET /portal/devices answered " + armed.status);
@@ -762,8 +762,11 @@ async function theLink(driver, platform, product) {
     const scriptSrc = (armed.csp.split(";").filter(function (d) {
       return /^\s*script-src\s/.test(d);
     })[0] || "").trim();
-    assert.strictEqual(scriptSrc, "script-src 'self'",
-      "the armed page's script-src is not exactly 'self': " + armed.csp);
+    // Its scripts by hash and this response's nonce, never 'self' (#2402).
+    assert.ok(/^script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+$/
+      .test(scriptSrc),
+      "the armed page's script-src is not its scripts' nonce and hashes: " +
+      armed.csp);
   });
   await driver.findElement(By.id("wa-go")).click();
   await waitFor(driver, async function () {

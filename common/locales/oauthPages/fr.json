@@ -4,7 +4,7 @@
   "formPost.sub": "OAuth 2.0 Form Post Response Mode — la réponse d’autorisation voyage dans un formulaire envoyé par POST plutôt que dans une redirection, de sorte qu’elle n’apparaît jamais dans une URL, dans l’historique du navigateur ni dans un en-tête <code>Referer</code> (RFC 9700, section 4.3).",
   "formPost.continue": "Continuer vers le client",
   "formPost.postingTo": "envoi vers : <code>{uri}</code>",
-  "formPost.scriptNote": "Le formulaire s’envoie lui-même depuis <code>/oauth2/autopost.js</code>. C’est une ressource distincte parce que ce service impose <code>script-src 'none'</code> sur chaque réponse et que cette page l’assouplit en <code>'self'</code> ; si les scripts sont désactivés, c’est le bouton qui fait tout le travail.",
+  "formPost.scriptNote": "Le formulaire s’envoie lui-même depuis <code>/oauth2/autopost.js</code>. C’est une ressource distincte parce que ce service impose <code>script-src 'none'</code> sur chaque réponse et que cette page n’autorise que ce script, par son empreinte et un nonce propre à chaque réponse ; si les scripts sont désactivés, c’est le bouton qui fait tout le travail.",
   "logout.confirmTitle": "Se déconnecter ?",
   "logout.askAppWho": "L’application <code>{app}</code> a demandé à déconnecter <strong>{who}</strong>. Cela met fin à votre session ici, et chaque application connectée par son intermédiaire en est informée.",
   "logout.askApp": "L’application <code>{app}</code> a demandé à vous déconnecter. Cela met fin à votre session ici, et chaque application connectée par son intermédiaire en est informée.",

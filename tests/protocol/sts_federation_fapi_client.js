@@ -1035,7 +1035,7 @@ async function mutualTls(ADV) {
           "type of code answers the bare GET with the fragment page",
           function () {
             assert.strictEqual(page.status, 200, K.shown(page));
-            assert.ok(/fragment\.js"><\/script>/.test(page.text));
+            assert.ok(/fragment\.js" integrity="/.test(page.text));
             assert.ok(page.text.indexOf("id=\"fed-fragment\"") > 0);
           });
   page = await K.send(acs(ADV));

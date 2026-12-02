@@ -209,7 +209,7 @@ function scriptPolicy(r) {
   const csp = header(r, "content-security-policy");
   log.debug("Leaving scriptPolicy().");
   return /frame-ancestors 'none'/.test(csp) &&
-    /script-src 'self'(;|$)/.test(csp) && !/unsafe-inline/.test(csp);
+    /script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+(;|$)/.test(csp) && !/unsafe-inline/.test(csp);
 }
 
 async function sectionHome() {
@@ -225,8 +225,9 @@ async function sectionHome() {
                             "/web/card.css\">") > 0, "card");
     assert.ok(r.raw.indexOf("<link rel=\"stylesheet\" href=\"" + p +
                             "/home.css\">") > 0, "home.css");
-    assert.ok(r.raw.indexOf("<script src=\"" + p + "/home.js\" defer>" +
-                            "</script>") > 0, "home.js");
+    assert.ok(r.raw.indexOf("<script src=\"" + p +
+                            "/home.js\" defer integrity=" +
+                            "\"") > 0, "home.js");
     assert.ok(r.raw.indexOf("<noscript>") > 0, "noscript");
     assert.strictEqual(attr(r.raw, "data-sts-prefix"), p);
     assert.ok(!/<a [^>]*href="\/admin"/.test(r.raw.split("<footer")[0]),
@@ -315,7 +316,7 @@ async function sectionDescriptions() {
           " view", function () {
       assert.ok(noStoreShell(r), r.status + " " + r.raw.slice(0, 200));
       assert.ok(r.raw.indexOf("<script src=\"" + p + f.base +
-                              "/description.js\" defer></script>") > 0);
+                              "/description.js\" defer integrity=\"") > 0);
       assert.ok(r.raw.indexOf("<noscript>") > 0 && !/<table/.test(r.raw));
       assert.ok(scriptPolicy(r), header(r, "content-security-policy"));
       assert.ok(state && state.view && state.view.kind === f.kind,

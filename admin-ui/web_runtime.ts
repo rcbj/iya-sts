@@ -1726,6 +1726,16 @@ class ConsoleRuntime extends SpaClient {
       }
       const script = doc.createElement('script');
       script.src = this.prefix + src;
+      // THE SHELL'S NONCE, so the page's own script loads under a policy
+      // that names its scripts by hash and nonce rather than 'self' (ASVS
+      // 5.0.0 3.4.3, #2402). A browser hides the attribute's value; the
+      // property keeps it.
+      const nonced = doc.querySelector ? doc.querySelector('script[nonce]')
+                                       : null;
+      const nonce = nonced ? String(nonced.nonce || '') : '';
+      if (nonce) {
+        script.nonce = nonce;
+      }
       doc.body.appendChild(script);
     }
   }

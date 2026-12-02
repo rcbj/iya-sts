@@ -418,7 +418,7 @@ async function theFirstSignInIsAsked() {
   assert.ok(shell.text.indexOf("<form") < 0 &&
             shell.text.indexOf("consent-allow") < 0,
     "and draw no form: the page is drawn in the browser from its view");
-  assert.ok(/script-src 'self'/.test(shell.csp) &&
+  assert.ok(/script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+/.test(shell.csp) &&
             /frame-ancestors 'none'/.test(shell.csp) &&
             !/unsafe-inline/.test(shell.csp),
     "and its policy allows script from 'self' only and keeps " +

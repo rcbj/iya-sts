@@ -67,11 +67,15 @@ import helpers = require('./helpers');
 import realms = require('./realms');
 import PageLocale = require('./page_locale');
 import ShellDocument = require('./shell_document');
+import ScriptIntegrity = require('./script_integrity');
 import listenerMap = require('./listener_map');
 
 type Json = any;
 
 const log = helpers.log;
+
+// The families whose description.js bytes are registered, each once.
+const registeredScripts = new Set<string>();
 
 // The script's name under each family's path.
 const SCRIPT_NAME = 'description.js';
@@ -105,6 +109,27 @@ class DescriptionPages {
    */
   static scriptPath(base: string): string {
     return String(base) + '/' + SCRIPT_NAME;
+  }
+
+  /**
+   * Registers a family's `description.js` bytes for the integrity value the
+   * shell's tag carries (ASVS 5.0.0 3.4.3, #2402), once per family: the same
+   * bundle every family's route serves. Seven families each register their
+   * own route for it, so the first page drawn for a family is where its path
+   * is first known here.
+   *
+   * @param base - the family's path (`/saml2`)
+   */
+  static registerScript(base: string): void {
+    log.debug("Entering DescriptionPages.registerScript(). " + base);
+    const scriptPath = DescriptionPages.scriptPath(base);
+    if (!registeredScripts.has(scriptPath)) {
+      registeredScripts.add(scriptPath);
+      ScriptIntegrity.register(scriptPath, function () {
+        return DescriptionPages.bundle().raw;
+      });
+    }
+    log.debug("Leaving DescriptionPages.registerScript().");
   }
 
   /**
@@ -162,6 +187,7 @@ class DescriptionPages {
     const authnAt = DescriptionPages.authnElsewhere(req);
     // THE NOTICE IN THE REQUEST'S LANGUAGE (#2220), from `browser`.
     const said = ShellDocument.translator();
+    DescriptionPages.registerScript(spec.base);
     const html = ShellDocument.document({
       title: spec.title,
       attributes: ([['data-sts-prefix', realms.currentPrefix()],
@@ -188,7 +214,7 @@ class DescriptionPages {
        .set('Cache-Control', 'no-store')
        .set('Content-Security-Policy', ShellDocument.policy(app, {
          connect: ShellDocument.originsOf([authnAt]),
-         csp: { 'style-src': "'self'" } }))
+         csp: { 'style-src': "'self'" } }, html))
        .send(html);
     log.debug("Leaving DescriptionPages.send().");
   }

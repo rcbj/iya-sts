@@ -5,7 +5,7 @@
   "common.postingTo": "यहाँ पोस्ट हो रहा है: <code>{destination}</code>",
   "common.field": "फ़ील्ड: <code>{field}</code>, {length} base64 वर्ण",
   "common.relayState": "RelayState: <code>{relayState}</code>",
-  "common.autopost": "फ़ॉर्म स्वयं को <code>{script}</code> से सबमिट करता है। यह अलग संसाधन है क्योंकि यह सेवा हर उत्तर पर <code>script-src 'none'</code> सेट करती है और यह पृष्ठ उसे <code>'self'</code> तक ढीला करता है — इनलाइन स्क्रिप्ट नहीं चलती, और बटन ही एकमात्र चीज़ होती जो काम करती। स्क्रिप्टिंग बंद हो तो बटन ही तंत्र है।",
+  "common.autopost": "फ़ॉर्म स्वयं को <code>{script}</code> से सबमिट करता है। यह अलग संसाधन है क्योंकि यह सेवा हर उत्तर पर <code>script-src 'none'</code> सेट करती है और यह पृष्ठ केवल इसी एक स्क्रिप्ट को, उसके हैश और हर उत्तर के लिए नए nonce से, अनुमति देता है — इनलाइन स्क्रिप्ट नहीं चलती, और बटन ही एकमात्र चीज़ होती जो काम करती। स्क्रिप्टिंग बंद हो तो बटन ही तंत्र है।",
   "saml2.continueToSp": "सेवा प्रदाता पर जारी रखें",
   "saml2.relayStateEchoed": "RelayState: <code>{relayState}</code>, बाइट-दर-बाइट यथावत लौटाया गया",
   "saml2.relayStateNone": "RelayState: अनुरोध में कोई नहीं था, इसलिए कोई नहीं लौटाया जाता",

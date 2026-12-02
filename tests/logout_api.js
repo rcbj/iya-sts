@@ -122,7 +122,7 @@ function childMain() {
     const csp = String(r.headers['content-security-policy'] || '');
     note(r.status === 200 &&
          /no-store/.test(String(r.headers['cache-control'])) &&
-         r.text.indexOf('<script src="/logout/signout.js" defer></script>') >
+         r.text.indexOf('<script src="/logout/signout.js" defer integrity="') >
            0 &&
          r.text.indexOf('<link rel="stylesheet" href="/logout/signout.css">') >
            0 &&
@@ -132,7 +132,7 @@ function childMain() {
          'stylesheet, the notice, and no form', r.status + ' ' +
          r.text.slice(0, 600));
     note(/frame-ancestors 'none'/.test(csp) &&
-         /script-src 'self'(;|$)/.test(csp) &&
+         /script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+(;|$)/.test(csp) &&
          /connect-src 'self'/.test(csp) && !/unsafe-inline/.test(csp),
          '1b. its policy keeps frame-ancestors and allows script, style and ' +
          'API from \'self\' only', csp);
