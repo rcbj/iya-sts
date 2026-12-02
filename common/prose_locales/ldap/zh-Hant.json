@@ -1111,6 +1111,14 @@
     "en": "523070281e913404",
     "text": "用戶端的服務條款：OpenID Connect Registration 第 2 節的 tos_uri，從登入與同意畫面連結。一個絕對 https URL。"
   },
+  "applications.schema.attributes.oauthLocalizedClientMetadata.what": {
+    "en": "73788df19a0e9286",
+    "text": "關於此用戶端的一筆帶語言的事實，每個值一筆，依頁面的語言畫在登入畫面和同意畫面上（OpenID Connect Dynamic Client Registration 第 2.1 節）。值的形式是 `member tag value`：member 是 client_name、logo_uri、policy_uri 或 tos_uri；tag 是 BCP 47 語言標籤，以規範形式儲存（fr-fr 存為 fr-FR）；value 是其餘部分。client_name 可以包含空格，最多 256 個字元。三個 URI 各是一個不含空格的絕對 https URL，與 oauthLogoUri 同一規則（STS-REG-0365 的規則，在這裡拒絕為 STS-REG-0377）。不帶標籤的名稱、標誌、政策和條款仍是應用程式的名稱以及 oauthLogoUri、oauthPolicyUri 和 oauthTosUri，頁面在自己的語言裡沒有譯文時使用它們。註冊和 RFC 7592 更新替換整個集合：一份沒有指名任何一筆的文件會清空它。無法解析的值、在一種語言裡重複同一個 member 的值、或在 client_name 裡放入操作員錯誤代碼的值會被拒絕（STS-REG-0377）。ldapmodify 不受檢查，讀取者會略過無法解析的值。瀏覽器載入每個標誌；本服務從不去取。每個 https 標誌的來源，無論是否帶標籤，都在繪製外殼時寫入該頁面的 img-src。"
+  },
+  "applications.schema.attributes.oauthLocalizedDescription.what": {
+    "en": "0e3af41ddded73b2",
+    "text": "一筆人類可讀描述的譯文，每個值一筆，依頁面的語言畫在同意畫面、入口網站的同意頁面和 GNAP 的核准頁面上。值的形式是 `kind key tag text`：kind 是 permission、scope 或 type；key 是權限的名稱（與 oauthPermission 所保存的相同）、範圍記號或存取類型的名稱；tag 是 BCP 47 語言標籤，以規範形式儲存（fr-fr 存為 fr-FR）；text 是其餘部分，可以包含空格。權限的譯文從定義該權限的資源讀取，委派權限顯示的也是它。範圍的譯文從提出要求的用戶端讀取，對於六個 OpenID Connect 範圍（openid、profile、email、address、phone、offline_access），它覆蓋同意目錄裡該標籤的句子。類型的譯文從宣告該類型的應用程式讀取。無法解析的值、標籤不是語言標籤的值、或文字含有操作員錯誤代碼的值在這裡被拒絕（STS-REG-0376）；ldapmodify 不受檢查，讀取者會略過它。不帶標籤的描述——oauthPermission 在 | 之後的文字，或類型定義的 description——在沒有譯文與頁面相符時仍然是後援。"
+  },
   "applications.schema.attributes.oauthTokenExchangeRefreshToken.what": {
     "en": "25b5b04c83819b5b",
     "text": "此用戶端執行的 RFC 8693 權杖交換，是否在交換所得的存取權杖之外再取得一個 `refresh_token`，僅為它覆寫 oauth2.tokenExchangeRefreshToken。為三個詞之一：`never`、`when-requested`（全服務預設值——用戶端以 RFC 8693 第 2.1 節的 `requested_token_type` 提出要求，只有要求了才會取得）或 `always`。\n\n「它是在執行交換的用戶端上讀取」，而不是在對象上讀取，因為重新整理權杖是交給用戶端的：它是該方要持有、撤銷並最終兌換的認證。在值得關注的情況下，交換所「關於」的主體在此登錄中根本沒有項目，因為交換的重點就在於來自別處的 subject_token。\n\n**它適用於 OAuth 2.0 與 OpenID Connect 系列，不適用於其他系列，而且與此處其他每個屬性不同，這一點是「強制執行」的。**未宣告用於任一系列的項目，會被主控台的兩個入口以及管理 API 拒絕，並指出要先勾選的系列——因為此處的值是關於權杖端點的原則，而一個任何權杖請求都無法指名的項目若攜帶它，看起來就像它正在生效。此列上方的區塊論證了這一點。`ldapmodify` 和對待其他屬性一樣可以修改此屬性，且不會受到檢查。\n\n「不屬於三個詞之一的值，在寫入時不算錯誤，但也不會無聲無息」：settingFor() 會發出警告，指出項目、屬性及其內容，並由全服務的設定決定——與此項目上其他每個覆寫一樣，具有相同的三態誠實性。"

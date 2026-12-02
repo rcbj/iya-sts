@@ -2036,6 +2036,30 @@ model Application {
   })
   oauthTosUri?: string;
   // ---------------------------------------------------------------------
+  // LANGUAGE-TAGGED FACTS (#1329). The untagged name, logo, policy and
+  // terms above stay the fallback. A page's language is chosen in the
+  // browser and a redraw does not ask again, so every translation is
+  // stored and the page picks (`common/web_localized.ts`). The grammar is
+  // checked on a create and an add; an ldapmodify is not, and a reader
+  // skips a value it cannot parse.
+  // ---------------------------------------------------------------------
+  @attr(#{
+    editable: "multi",
+    kind: "multi",
+    from: "RFC 7591 client metadata with a language tag, the console, the management API, or by hand",
+    families: #["oauth2", "oidc"],
+    what: "A LANGUAGE-TAGGED FACT ABOUT THIS CLIENT, one value each, drawn on the sign-in and consent screens in the page's language (OpenID Connect Dynamic Client Registration section 2.1). The value is `member tag value`: member is client_name, logo_uri, policy_uri or tos_uri; tag is a BCP 47 language tag, stored in canonical form (fr-fr is kept as fr-FR); value is the rest. client_name may contain spaces and is at most 256 characters. The three URIs are one absolute https URL with no spaces, the same rule as oauthLogoUri (STS-REG-0365's rule, refused here as STS-REG-0377). The untagged name, logo, policy and terms stay the application's name and oauthLogoUri, oauthPolicyUri and oauthTosUri, and a page with no translation in its language uses those. Registration and an RFC 7592 update replace the whole set: a document that names none clears it. A value that does not parse, repeats one member in one language, or puts an operator error code in a client_name is refused (STS-REG-0377). An ldapmodify is not checked, and a reader skips a value it cannot parse. The browser loads each logo; this service never fetches one. Every https logo's origin, tagged and not, is named in that page's img-src when the shell is drawn."
+  })
+  oauthLocalizedClientMetadata?: string[];
+  @attr(#{
+    editable: "multi",
+    kind: "multi",
+    from: "the console, the management API, or by hand",
+    families: #["oauth2", "oidc", "gnap"],
+    what: "A TRANSLATION OF A HUMAN-READABLE DESCRIPTION, one value each, drawn on the consent screen, the portal's consents page and GNAP's approval page in the page's language. The value is `kind key tag text`: kind is permission, scope or type; key is the permission's NAME (as oauthPermission holds it), the scope token, or the access type's name; tag is a BCP 47 language tag, stored canonical (fr-fr is kept as fr-FR); text is the remainder and may contain spaces. A permission's translation is read from the resource that defines it, and it is what a delegated permission shows too. A scope's translation is read from the client that asked, and for the six OpenID Connect scopes (openid, profile, email, address, phone, offline_access) it overrides the consent catalog's sentence for that tag. A type's translation is read from the application that declares the type. A value that does not parse, whose tag is not a language tag, or whose text contains an operator error code is refused here (STS-REG-0376); an ldapmodify is not checked and a reader skips it. The untagged description — oauthPermission's text after |, or the type definition's description — stays the fallback when no translation matches the page."
+  })
+  oauthLocalizedDescription?: string[];
+  // ---------------------------------------------------------------------
   // THE SIXTH OAUTH OVERRIDE, ADDED 2026-09-01, AND THE FIRST ATTRIBUTE IN
   // THIS SCHEMA THAT IS SCOPED TO A PROTOCOL FAMILY.
   //

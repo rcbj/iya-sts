@@ -35,6 +35,7 @@
 // ---------------------------------------------------------------------------
 
 import WebLimitsForm = require('../common/web_limits_form');
+import WebLocalized = require('../common/web_localized');
 import WebSaid = require('../common/web_said');
 
 type Json = any;
@@ -153,9 +154,18 @@ class WebGnapInteractViews {
     if (r.identifier) {
       parts.push('identifier: ' + r.identifier);
     }
-    return '<code>' + esc(r.type) + '</code><span>' +
-      (parts.length ? esc(parts.join('; '))
-                    : t.html('gnap.right.everyAction')) + '</span>';
+    // #1329: the type's translation in the page's language, then the
+    // request's own dimensions. The catalog sentence stays the fallback
+    // when neither was given. The sentence is escaped here; the catalog
+    // sentence is already HTML.
+    const sentence = WebLocalized.text(r.descriptions, t);
+    const joined = parts.join('; ');
+    const meaning = sentence && joined
+      ? esc(sentence) + ' — ' + esc(joined)
+      : sentence ? esc(sentence)
+      : joined ? esc(joined)
+      : t.html('gnap.right.everyAction');
+    return '<code>' + esc(r.type) + '</code><span>' + meaning + '</span>';
   }
 
   /**

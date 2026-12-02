@@ -27,16 +27,26 @@
 // nothing; `tests/leaving_notice.js` holds it to `WebLeaving`'s.
 //
 // THE BROWSER LOADS THE LOGO STRAIGHT FROM THE CLIENT; THIS SERVICE NEVER
-// FETCHES IT. The page's `img-src` names exactly that origin
-// (`ShellDocument`'s `images`), and `referrerpolicy="no-referrer"` keeps the
-// pending sign-in's address off the request the browser makes for it.
+// FETCHES IT. The page's `img-src` names every https origin of the
+// untagged logo and of every language-tagged one (`ShellDocument`'s
+// `images`): the document is not reloaded when the language changes.
+// `referrerpolicy="no-referrer"` keeps the pending sign-in's address off
+// the request the browser makes for the image.
 //
 // A view with no `clientDisplay` — no client, a client that registered
-// none of the three — draws nothing at all.
+// none of the three and no translation — draws nothing at all. A
+// language-tagged name is drawn even when there is no logo and no link
+// (#1329): the page's language picks it, and the untagged name is the
+// fallback. A URL that is present and is not https suppresses the whole
+// block, the name included: the server never builds that view, and a
+// name beside `javascript:` would still be the block.
 //
-// A `web_` MODULE: it requires nothing and logs nothing — it runs in a
-// browser, and in node where `tests/web_surfaces.js` draws it.
+// A `web_` MODULE: it requires `web_localized` (itself a `web_` module)
+// and logs nothing — it runs in a browser, and in node where
+// `tests/web_surfaces.js` draws it.
 // ---------------------------------------------------------------------------
+
+import WebLocalized = require('../common/web_localized');
 
 type Json = any;
 
@@ -83,22 +93,35 @@ class WebClientDisplay {
       return '';
     }
     const esc = WebClientDisplay.esc;
-    const name = String(shown.name || '');
+    // #1329: the page's language, then the untagged member.
+    const name = WebLocalized.text(shown.names, t) || String(shown.name || '');
+    const policy = WebLocalized.uri(shown.policies, t) || shown.policy;
+    const tos = WebLocalized.uri(shown.terms, t) || shown.tos;
+    const logoUri = WebLocalized.uri(shown.logos, t) || shown.logo;
     const link = function (id: string, href: string, key: string): string {
       return '<a id="' + id + '" href="' + esc(href) + '" target="_blank" ' +
         'rel="noopener noreferrer" data-sts-leaving="ask">' +
         t.html(ns + '.' + key) + '</a>';
     };
     const links = [
-      WebClientDisplay.https(shown.policy)
-        ? link('client-policy', shown.policy, 'client.policy') : '',
-      WebClientDisplay.https(shown.tos)
-        ? link('client-tos', shown.tos, 'client.tos') : ''
+      WebClientDisplay.https(policy)
+        ? link('client-policy', policy, 'client.policy') : '',
+      WebClientDisplay.https(tos)
+        ? link('client-tos', tos, 'client.tos') : ''
     ].filter(Boolean);
-    const logo = WebClientDisplay.https(shown.logo)
-      ? '<img id="client-logo" class="client-logo" src="' + esc(shown.logo) +
+    const logo = WebClientDisplay.https(logoUri)
+      ? '<img id="client-logo" class="client-logo" src="' + esc(logoUri) +
         '" alt="' + esc(name) + '" referrerpolicy="no-referrer">' : '';
-    if (!logo && !links.length) {
+    // Present and not https: draw none of the block. Absent: a name with
+    // no logo and no link is still the display.
+    const carried = function (value: unknown): boolean {
+      return value != null && String(value) !== '';
+    };
+    if ((carried(logoUri) || carried(policy) || carried(tos)) &&
+        !logo && !links.length) {
+      return '';
+    }
+    if (!logo && !links.length && !name) {
       return '';
     }
     return '<div class="client-display" id="client-display">' + logo +

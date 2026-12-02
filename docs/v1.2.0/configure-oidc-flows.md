@@ -881,18 +881,29 @@ leaves one out removes it). Each must be an absolute `https` URL with a host
 and no user name or password; anything else is refused with
 `invalid_client_metadata` (`STS-REG-0365`).
 
+Registration section 2.1 also lets a client register the same facts per
+language: `client_name#fr`, `logo_uri#fr`, `policy_uri#fr` and `tos_uri#fr`.
+They are kept as `oauthLocalizedClientMetadata`
+(`member tag value`, the tag stored in canonical form) and drawn for the
+page's language. The untagged members stay the fallback. An RFC 7592 update
+replaces the tagged set the way it replaces the three untagged URIs. A
+tagged `client_name` may be at most 256 characters; a tagged logo, policy
+or terms URI follows the same https rule (`STS-REG-0377`).
+
 For a client that has any of them, the sign-in screen, the steps after it
 (the second factors, the emailed code or link) and the consent screen show,
 at the top of the card:
 
-* the client's name (`client_name`);
+* the client's name (`client_name`, or `client_name#` for the page's language);
 * its logo, with the name as the image's alternative text;
 * **Privacy policy** and **Terms of service** links, which open in a new tab.
 
 **Your browser loads the logo straight from the client's address; this
-service never fetches it.** The page's `Content-Security-Policy` adds exactly
-that one origin (scheme, host and port) to `img-src` for that page alone.
-A client without them shows none of this.
+service never fetches it.** The page's `Content-Security-Policy` names every
+https origin of the untagged logo and of every language-tagged logo in
+`img-src` for that page alone. The shell is drawn once per request and is
+not reloaded when the language changes, so every origin is named then.
+A client with none of them, and no translation, shows none of this.
 
 ```
 POST /oauth2/register
@@ -906,6 +917,30 @@ GET /authn/login?authn=<id>
 → 200, Content-Security-Policy: … img-src 'self' data: https://rp.example.com; …
 ```
 
+A language-tagged registration is the same call with the tagged members
+added. Both logo origins are named on the sign-in and consent shells:
+
+```
+POST /oauth2/register
+{"client_name":"Endpoint Test Client","client_name#fr":"Client de test",
+ "redirect_uris":["https://rp.example.com/callback"],
+ "logo_uri":"https://rp.example.com/logo.png",
+ "logo_uri#fr":"https://cdn.fr.example/logo.png"}
+→ 201 … "client_name#fr":"Client de test",
+        "logo_uri#fr":"https://cdn.fr.example/logo.png", …
+```
+
+The consent screen, the portal's consents page and GNAP's approval page
+also show a sentence for each scope, in the page's language.
+`oauthLocalizedDescription` holds those sentences
+(`kind key tag text`: `permission`, `scope` or `type`, then the permission
+name, the scope token or the access-type name, then the language tag, then
+the text). The six built-in OpenID Connect scopes (`openid`, `profile`,
+`email`, `address`, `phone`, `offline_access`) already have a sentence in
+each base catalog; a translation you add for the same tag replaces that
+sentence. A scope or permission with no translation keeps the description
+it already had.
+
 **Console:** for a client you created yourself, set `oauthLogoUri`,
 `oauthPolicyUri` and `oauthTosUri` on its **Configuration** tab,
 **OAuth 2.0 / OpenID Connect** sub-tab, **Advanced view (every field)**, and
@@ -915,6 +950,12 @@ click **Save OAuth 2.0 / OpenID Connect**. **API:**
 api applications/set '{"application":"launch-rp",
   "attribute":"oauthLogoUri","value":"https://rp.launch.example/logo.png"}'
 ```
+
+`oauthLocalizedClientMetadata` and `oauthLocalizedDescription` are lists.
+Add and remove a value with `applications/add` and `applications/remove`,
+the same way as any other multi-valued field. One description value is
+`scope openid fr-FR vous connecter`, and one client-metadata value is
+`client_name fr-FR Client de test`.
 
 A registered client appears in the Applications list like any other, marked
 as registered through RFC 7591. **Revoke the RFC 7591 registration**, on the

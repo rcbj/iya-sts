@@ -1585,12 +1585,16 @@ class AuthorizationDetails {
    * values as strings for the screen to escape.
    *
    * @param details - the details
+   * @param options - `clientId`, the client that asked, preferred when a
+   *   type is declared more than once (#1329)
    * @returns the rows
    */
-  describe(details: Json[]): Json[] {
-    const { log } = this.deps;
+  describe(details: Json[], options?: Json): Json[] {
+    const { log, applications } = this.deps;
     log.debug("Entering AuthorizationDetails.describe().");
     const declared = this.declaredTypes();
+    const clientId = options && options.clientId
+      ? String(options.clientId) : '';
     const rows = (details || []).map(function (detail) {
       const definition = ownMembers.read(declared, detail.type) || null;
       const members = Object.keys(detail).filter(function (key) {
@@ -1601,9 +1605,17 @@ class AuthorizationDetails {
                  value: typeof value === 'string' ? value :
                         JSON.stringify(value) };
       });
-      return {
+      // #1329: the declaring application's translation of the type, and
+      // its untagged description where the preferred declarer wrote one.
+      // The definition's own description stays the fallback.
+      const preferred = [clientId].concat(
+        Array.isArray(detail && detail.locations) ? detail.locations : []);
+      const presentation = applications.typePresentation(
+        String(detail && detail.type || ''), preferred);
+      const row: Json = {
         type: detail.type,
-        description: definition ? definition.description : '',
+        description: (presentation && presentation.description) ||
+          (definition ? definition.description : ''),
         resource: definition ? definition.identifier : '',
         resourceName: definition ? definition.name : '',
         audience: definition
@@ -1612,6 +1624,11 @@ class AuthorizationDetails {
           : '',
         members: members
       };
+      if (presentation && presentation.descriptions &&
+          presentation.descriptions.length) {
+        row.descriptions = presentation.descriptions;
+      }
+      return row;
     });
     log.debug("Leaving AuthorizationDetails.describe(). " + rows.length +
               " row(s).");

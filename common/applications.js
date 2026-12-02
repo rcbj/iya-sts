@@ -213,6 +213,11 @@ const certificateSubject = require('./certificate_subject');
 // `model_tables.js`, so the require closes no cycle and moves no route.
 const OAuthModel = require('../oauth-oidc/oauth_model');
 
+// #1329: the grammar of oauthLocalizedDescription and
+// oauthLocalizedClientMetadata. A library; it requires helpers and, lazily,
+// i18n. It requires nothing that requires this file.
+const LocalizedText = require('./localized_text');
+
 // ---------------------------------------------------------------------------
 // THE KINDS. One per way an application can present itself to this service.
 //
@@ -2878,6 +2883,10 @@ const FIELD_EXAMPLES = {
   oauthAllowedScope: 'profile',
   oauthPermissionBaseUri: 'https://api.example.com/',
   oauthPermission: 'read|Read your widgets',
+  // #1329: kind, key, language tag, then the sentence a page draws.
+  oauthLocalizedDescription: 'permission read fr Read the records',
+  // #1329: member, language tag, then the client_name or https URI.
+  oauthLocalizedClientMetadata: 'client_name fr Example application',
   oauthRoleGatedPermission: 'write',
   oauthDelegatedPermission: 'https://api.example.com/read',
   oauthGlobalConsent: 'openid',
@@ -3652,14 +3661,18 @@ function clientDisplayUriProblem(name, value) {
 }
 
 /**
- * What the sign-in and consent screens show about an OAuth client (#1300):
- * its name, its logo and the origin a page's `img-src` must name for it,
- * and its privacy policy and terms of service — each held to https again
- * here, a value that fails left out. Null for a client_id no application
- * answers to, and for one with none of the three.
+ * What the sign-in and consent screens show about an OAuth client (#1300,
+ * #1329): its name, its logo and the origin a page's `img-src` must name
+ * for the untagged logo, and its privacy policy and terms of service —
+ * each held to https again here, a value that fails left out. Language-
+ * tagged members are lists the browser picks from (`names`, `logos`,
+ * `policies`, `terms`); an empty list is omitted so a client with only
+ * the untagged three still answers `{ name, logo, logoOrigin, policy,
+ * tos }`. Null for a client_id no application answers to, and for one
+ * with none of the three and no translation that parses.
  *
  * @param clientId - the client_id the sign-in or consent is for
- * @returns `{ name, logo, logoOrigin, policy, tos }`, or null
+ * @returns the display, or null
  */
 function clientDisplayOf(clientId) {
   log.debug("Entering clientDisplayOf().");
@@ -3679,14 +3692,278 @@ function clientDisplayOf(clientId) {
   const logo = usable('oauthLogoUri');
   const policy = usable('oauthPolicyUri');
   const tos = usable('oauthTosUri');
-  if (!logo && !policy && !tos) {
+  const lists = LocalizedText.metadataLists(
+    fields.oauthLocalizedClientMetadata);
+  if (!logo && !policy && !tos && !lists.names.length &&
+      !lists.logos.length && !lists.policies.length && !lists.terms.length) {
     log.debug("Leaving clientDisplayOf(). Nothing to show.");
     return null;
   }
+  const shown = {
+    name: String(entry.name || valuesOf(fields.appName)[0] || id),
+    logo: logo, logoOrigin: logo ? new URL(logo).origin : '',
+    policy: policy, tos: tos
+  };
+  if (lists.names.length) {
+    shown.names = lists.names;
+  }
+  if (lists.logos.length) {
+    shown.logos = lists.logos;
+  }
+  if (lists.policies.length) {
+    shown.policies = lists.policies;
+  }
+  if (lists.terms.length) {
+    shown.terms = lists.terms;
+  }
   log.debug("Leaving clientDisplayOf(). " + entry.identifier);
-  return { name: String(entry.name || valuesOf(fields.appName)[0] || id),
-           logo: logo, logoOrigin: logo ? new URL(logo).origin : '',
-           policy: policy, tos: tos };
+  return shown;
+}
+
+/**
+ * Every https origin a sign-in or consent shell must name in `img-src`
+ * for one client display (#1329): the untagged logo and every language-
+ * tagged logo. The document is not reloaded when the page's language
+ * changes, so every origin is named when the shell is drawn. This service
+ * never fetches a logo. The walk is anonymous: a named inner function
+ * would need its own entry and exit on a path that runs once per shell.
+ *
+ * @param display - `clientDisplayOf()`'s object, or null
+ * @returns origins, each once
+ */
+function clientDisplayImageOrigins(display) {
+  log.debug("Entering clientDisplayImageOrigins().");
+  const origins = [];
+  if (!display) {
+    log.debug("Leaving clientDisplayImageOrigins(). Nothing.");
+    return origins;
+  }
+  const uris = [];
+  if (display.logo) {
+    uris.push(display.logo);
+  }
+  (display.logos || []).forEach(function (row) {
+    if (row && row.uri) {
+      uris.push(row.uri);
+    }
+  });
+  uris.forEach(function (uri) {
+    if (clientDisplayUriProblem('logo_uri', uri)) {
+      return;
+    }
+    let origin = '';
+    try {
+      origin = new URL(String(uri)).origin;
+    } catch (e) {
+      log.debug("Caught in clientDisplayImageOrigins(): " +
+                ((e && e.message) || e));
+      // Already accepted as https; a URL that still throws is left out
+      // rather than failing the page.
+      return;
+    }
+    if (origin && origins.indexOf(origin) < 0) {
+      origins.push(origin);
+    }
+  });
+  log.debug("Leaving clientDisplayImageOrigins(). " + origins.length);
+  return origins;
+}
+
+/**
+ * The translations a consent, portal or GNAP page draws for one scope
+ * (#1329). A permission's rows come only from the resource that defines
+ * it, so a catalog sentence never overrides that permission's own
+ * description, and a delegated permission shows the same rows. Any other
+ * scope is the asking client's scope-kind rows, and for the six OpenID
+ * Connect scopes those are merged with the consent catalog (an
+ * administrator's tag wins over the same catalog tag).
+ *
+ * @param clientId - the client that asked
+ * @param scope - the scope token
+ * @param permission - `forPermission()`'s object, or null
+ * @returns `{ tag, text }` rows, possibly none
+ */
+function scopeDescriptions(clientId, scope, permission) {
+  log.debug("Entering scopeDescriptions().");
+  const token = String(scope == null ? '' : scope);
+  if (permission) {
+    const fields = (permission.application &&
+                    permission.application.fields) || {};
+    const rows = LocalizedText.descriptionRows(
+      fields.oauthLocalizedDescription, 'permission',
+      String(permission.name || ''));
+    log.debug("Leaving scopeDescriptions(). A permission.");
+    return rows;
+  }
+  const client = clientId ? forClientId(clientId) : null;
+  const admin = client
+    ? LocalizedText.descriptionRows(
+        (client.fields || {}).oauthLocalizedDescription, 'scope', token)
+    : [];
+  const rows = LocalizedText.merge(admin,
+                                    LocalizedText.oidcCatalogRows(token));
+  log.debug("Leaving scopeDescriptions(). " + rows.length);
+  return rows;
+}
+
+// A usable type definition read WITHOUT compiling its schema. The same
+// skips authorizationDetailsTypeOf() makes before it compiles one: empty,
+// too long, not JSON, not an object, a stray member, a bad name, a
+// built-in type, a description that is not a string, a location that is
+// not an absolute URI. A consent page walks every application's
+// definitions, and compiling each schema would be the cost this exists
+// to avoid.
+/**
+ * Reads one `oauthAuthorizationDetailsType` value as a name, a description
+ * and its locations, or null when the engine would skip it.
+ *
+ * @param value - the attribute value
+ * @returns `{ type, description, locations }`, or null
+ */
+function typeDefinitionBrief(value) {
+  log.debug("Entering typeDefinitionBrief().");
+  const text = String(value === undefined || value === null ? '' : value)
+    .trim();
+  if (!text || text.length > AUTHORIZATION_DETAILS_DEFINITION_MAX) {
+    log.debug("Leaving typeDefinitionBrief(). Empty or too long.");
+    return null;
+  }
+  let definition = null;
+  if (text.charAt(0) === '{') {
+    try {
+      definition = JSON.parse(text);
+    } catch (e) {
+      log.debug("Caught in typeDefinitionBrief(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving typeDefinitionBrief(). Not JSON.");
+      return null;
+    }
+  } else {
+    definition = { type: text };
+  }
+  if (!definition || typeof definition !== 'object' ||
+      Array.isArray(definition)) {
+    log.debug("Leaving typeDefinitionBrief(). Not an object.");
+    return null;
+  }
+  const stray = Object.keys(definition).some(function (name) {
+    return AUTHORIZATION_DETAILS_DEFINITION_MEMBERS.indexOf(name) < 0;
+  });
+  if (stray || authorizationDetailsTypeNameProblem(definition.type) ||
+      AUTHORIZATION_DETAILS_BUILT_IN.indexOf(definition.type) >= 0) {
+    log.debug("Leaving typeDefinitionBrief(). Unusable.");
+    return null;
+  }
+  if (definition.description !== undefined &&
+      typeof definition.description !== 'string') {
+    log.debug("Leaving typeDefinitionBrief(). description.");
+    return null;
+  }
+  const locations = [];
+  if (definition.locations !== undefined) {
+    if (!Array.isArray(definition.locations)) {
+      log.debug("Leaving typeDefinitionBrief(). locations.");
+      return null;
+    }
+    for (let i = 0; i < definition.locations.length; i++) {
+      if (authorizationDetailsLocationProblem(definition.locations[i])) {
+        log.debug("Leaving typeDefinitionBrief(). A location.");
+        return null;
+      }
+      locations.push(definition.locations[i]);
+    }
+  }
+  log.debug("Leaving typeDefinitionBrief().");
+  return { type: definition.type,
+           description: definition.description || '',
+           locations: locations };
+}
+
+/**
+ * The untagged description and the translations of one RFC 9396 type
+ * (#1329). The application is the first preferred id that declares the
+ * type — a client id, an audience, a GNAP resource-server URI, a
+ * permission base, the registry identifier, or one of the type's own
+ * locations — and, within one id, the declaration whose application
+ * identifier sorts first. When none of the preferred ids declare it, the
+ * first declaration in identifier order is the one, the same rule
+ * `AuthorizationDetails.declaredTypes` keeps. An empty untagged
+ * description on the chosen application falls back to that first
+ * declaration's text. The translations come from the chosen application
+ * only.
+ *
+ * @param typeName - the access type's name
+ * @param preferredIds - client id, then the right's or detail's locations
+ * @returns `{ description, descriptions }`
+ */
+function typePresentation(typeName, preferredIds) {
+  log.debug("Entering typePresentation().");
+  const name = String(typeName || '');
+  const empty = { description: '', descriptions: [] };
+  if (!name || authorizationDetailsTypeNameProblem(name)) {
+    log.debug("Leaving typePresentation(). Not a type name.");
+    return empty;
+  }
+  const kept = listing();
+  if (!kept) {
+    log.debug("Leaving typePresentation(). No listing.");
+    return empty;
+  }
+  const found = [];
+  kept.items.forEach(function (item) {
+    const record = item.record;
+    valuesOf((record.fields || {}).oauthAuthorizationDetailsType)
+      .forEach(function (one) {
+        const brief = typeDefinitionBrief(one);
+        if (brief && brief.type === name) {
+          found.push({ record: record, brief: brief });
+        }
+      });
+  });
+  if (!found.length) {
+    log.debug("Leaving typePresentation(). Undeclared.");
+    return empty;
+  }
+  found.sort(function (a, b) {
+    return String(a.record.identifier)
+      .localeCompare(String(b.record.identifier));
+  });
+  const ids = (preferredIds || []).map(function (one) {
+    return String(one == null ? '' : one);
+  }).filter(function (one) {
+    return !!one;
+  });
+  let chosen = null;
+  ids.forEach(function (id) {
+    if (chosen) {
+      return;
+    }
+    found.forEach(function (row) {
+      if (chosen) {
+        return;
+      }
+      const fields = row.record.fields || {};
+      const answers = row.record.identifier === id ||
+        valuesOf(fields.oauthClientId).indexOf(id) >= 0 ||
+        valuesOf(fields.oauthAudience).indexOf(id) >= 0 ||
+        valuesOf(fields.gnapResourceServerUri).indexOf(id) >= 0 ||
+        permissionBaseOf(fields.oauthPermissionBaseUri) === id ||
+        row.brief.locations.indexOf(id) >= 0;
+      if (answers) {
+        chosen = row;
+      }
+    });
+  });
+  if (!chosen) {
+    chosen = found[0];
+  }
+  const descriptions = LocalizedText.descriptionRows(
+    (chosen.record.fields || {}).oauthLocalizedDescription, 'type', name);
+  const description = chosen.brief.description ||
+    found[0].brief.description || '';
+  log.debug("Leaving typePresentation(). " +
+            String(chosen.record.identifier || ''));
+  return { description: description, descriptions: descriptions };
 }
 
 // ---------------------------------------------------------------------------
@@ -5828,8 +6105,9 @@ function oidcRegistrationProblem(values) {
       'URL (OpenID Connect Registration section 2).');
   }
   // #1300: what the sign-in and consent screens show — clientDisplayOf().
-  // Only the plain member: a language-tagged one (`logo_uri#ja`, section
-  // 2.1) is kept in the registration as it was sent and drawn nowhere.
+  // The plain members. A language-tagged one (`client_name#fr`,
+  // Registration section 2.1) is checked just below (#1329) and stored
+  // by applyRegistrationFields(); the registration JSON still echoes it.
   for (let i = 0; i < CLIENT_DISPLAY_MEMBERS.length; i++) {
     const member = CLIENT_DISPLAY_MEMBERS[i][0];
     if (asked[member] === undefined) {
@@ -5841,6 +6119,14 @@ function oidcRegistrationProblem(values) {
       return { errorCode: 'STS-REG-0365', error: 'invalid_client_metadata',
                member: member, description: displayProblem };
     }
+  }
+  const taggedProblem = LocalizedText.registrationProblem(asked);
+  if (taggedProblem) {
+    log.debug("Leaving oidcRegistrationProblem(). A language tag.");
+    return { errorCode: taggedProblem.errorCode,
+             error: 'invalid_client_metadata',
+             member: taggedProblem.member,
+             description: taggedProblem.description };
   }
   log.debug("Leaving oidcRegistrationProblem(). Nothing refused.");
   return null;
@@ -8367,6 +8653,49 @@ function normaliseFields(value) {
       code = code || detailsProblems[0].code;
       return;
     }
+    // #1329: a translation, and language-tagged client metadata. Stored
+    // with the tag canonical, so fr-fr and fr-FR are one value. A second
+    // value of the same kind, key and tag (or member and tag) is refused
+    // among the values of this create. The whole value is scanned for an
+    // operator code before any sentence quotes a token.
+    if (name === 'oauthLocalizedDescription' ||
+        name === 'oauthLocalizedClientMetadata') {
+      const descriptions = name === 'oauthLocalizedDescription';
+      const stored = [];
+      const seen = Object.create(null);
+      for (let i = 0; i < values.length; i++) {
+        const one = values[i];
+        const problem = descriptions
+          ? LocalizedText.descriptionProblem(one)
+          : LocalizedText.metadataProblem(one);
+        if (problem) {
+          errors.push(problem.problem);
+          code = code || problem.code;
+          return;
+        }
+        const spelled = descriptions
+          ? LocalizedText.descriptionStored(one)
+          : LocalizedText.metadataStored(one);
+        const id = descriptions
+          ? LocalizedText.descriptionIdentity(spelled)
+          : LocalizedText.metadataIdentity(spelled);
+        if (seen[id]) {
+          // Each sentence takes its own parse. One variable would be the
+          // union of the two, which neither function accepts.
+          errors.push(descriptions
+            ? LocalizedText.duplicateDescriptionSentence(
+                LocalizedText.parseDescription(spelled))
+            : LocalizedText.duplicateMetadataSentence(
+                LocalizedText.parseMetadata(spelled)));
+          code = code || (descriptions ? 'STS-REG-0376' : 'STS-REG-0377');
+          return;
+        }
+        seen[id] = true;
+        stored.push(spelled);
+      }
+      fields[name] = stored;
+      return;
+    }
     if (row.kind !== 'multi' && SEALED_FIELDS.indexOf(name) >= 0) {
       // PRIVATE KEY MATERIAL. Sealed here as well as in updateApplication()
       // because a create goes through this function and not through that one —
@@ -10258,6 +10587,16 @@ function applyRegistrationFields(record, registration, statement, options) {
       setField(record, row[1], meta[row[0]]);
     }
   });
+  // #1329: the language-tagged members, the whole set replaced the way the
+  // three untagged URIs are. A document that names none clears the
+  // attribute. The registration JSON above still echoes the keys as sent;
+  // this attribute is what the screens read. A tagged client_name does
+  // not replace the application's name.
+  delete record.fields.oauthLocalizedClientMetadata;
+  const taggedMeta = LocalizedText.registrationValues(meta);
+  if (taggedMeta.length) {
+    setField(record, 'oauthLocalizedClientMetadata', taggedMeta);
+  }
   // REPLACED, NOT ADDED TO (#289): the endpoints hold the client to these two
   // lists, and RFC 7592 section 2.2 replaces the whole registration, so an
   // update that narrows grant_types must narrow what the client may use. A
@@ -12283,6 +12622,49 @@ function updateApplication(identifier, change) {
     if (problem) {
       log.debug("Leaving updateApplication(). Not a usable display URI.");
       return errorCodes.mark({ ok: false, errors: [problem] }, 'STS-REG-0365');
+    }
+  }
+  // #1329: a translation, and language-tagged client metadata. An add is
+  // checked and stored with the tag canonical. A remove names a value
+  // already on the entry and is not checked, the same asymmetry
+  // oauthPermission has. The audit sentence below quotes the canonical
+  // value, and only after this scan has passed.
+  if ((attribute === 'oauthLocalizedDescription' ||
+       attribute === 'oauthLocalizedClientMetadata') && mode === 'add') {
+    const descriptions = attribute === 'oauthLocalizedDescription';
+    const problem = descriptions
+      ? LocalizedText.descriptionProblem(value)
+      : LocalizedText.metadataProblem(value);
+    if (problem) {
+      log.debug("Leaving updateApplication(). Not a usable translation.");
+      return errorCodes.mark({ ok: false, errors: [problem.problem] },
+                             problem.code);
+    }
+    value = descriptions
+      ? LocalizedText.descriptionStored(value)
+      : LocalizedText.metadataStored(value);
+    const id = descriptions
+      ? LocalizedText.descriptionIdentity(value)
+      : LocalizedText.metadataIdentity(value);
+    const clash = valuesOf(loaded.record.fields[attribute]).some(
+      function (one) {
+        const other = descriptions
+          ? LocalizedText.descriptionIdentity(one)
+          : LocalizedText.metadataIdentity(one);
+        return !!other && other === id;
+      });
+    if (clash) {
+      // Each sentence takes its own parse. One variable would be the
+      // union of the two, which neither function accepts.
+      const sentence = descriptions
+        ? LocalizedText.duplicateDescriptionSentence(
+            LocalizedText.parseDescription(value))
+        : LocalizedText.duplicateMetadataSentence(
+            LocalizedText.parseMetadata(value));
+      log.debug("Leaving updateApplication(). That translation is already " +
+                "held.");
+      return errorCodes.mark({ ok: false, errors: [sentence] },
+                             descriptions ? 'STS-REG-0376' : 'STS-REG-0377');
     }
   }
   if (attribute === 'gnapOwnerLookupUri' && mode === 'set' && value) {
@@ -20069,6 +20451,7 @@ module.exports = {
   homePageOf: homePageOf,
   initiateLoginUriOf: initiateLoginUriOf,
   clientDisplayOf: clientDisplayOf,
+  clientDisplayImageOrigins: clientDisplayImageOrigins,
   clientDisplayUriProblem: clientDisplayUriProblem,
   initiateLoginUriProblem: initiateLoginUriProblem,
   LAUNCH_PROTOCOLS: LAUNCH_PROTOCOLS,
@@ -20377,6 +20760,11 @@ module.exports = {
   // The fourth lookup, exported for oauth2.js's audienceScopes(). Its header
   // says why the match is exact rather than a prefix test on the base.
   forPermission: forPermission,
+  // #1329: the translations a page draws, and the type a rich
+  // authorization or a GNAP right is shown as. Both read the listing; a
+  // reader skips a value it cannot parse.
+  scopeDescriptions: scopeDescriptions,
+  typePresentation: typePresentation,
   // The FIFTH, exported for user_graph.js's `permissionsAddressedTo()`. Its
   // header says why the four above it cannot answer the question it answers —
   // an ISSUED token carries the base URI and nothing else.
