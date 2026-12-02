@@ -4168,9 +4168,11 @@ const CODES = [
     summary: 'A warning at start: the PKCS#11 calls this process can run at ' +
       'once with realm keys in the HSM (keys.pkcs11Sessions times its ' +
       'threads) reach libuv\'s thread pool size (UV_THREADPOOL_SIZE), ' +
-      'which they share with password hashing and post-quantum signing. ' +
-      'Nothing blocks the event loop; a slow token could hold every pool ' +
-      'thread. The line names the size that leaves room (#1955).',
+      'which they share with password hashing, post-quantum signing and ' +
+      'GNAP biscuit authorizations (which crypto.js caps per thread at ' +
+      '(UV_THREADPOOL_SIZE - 1) / threads, #2413). Nothing blocks the ' +
+      'event loop; a slow token could hold every pool thread. The line ' +
+      'names the size that leaves room (#1955).',
     spec: '' },
   { code: 'STS-KEYS-0211',
     summary: 'The thread that makes a PKCS#11 token\'s non-cryptographic ' +
@@ -23029,7 +23031,8 @@ const CODES = [
       'emitted a value that is not token68.',
     spec: '' },
   { code: 'STS-GNAP-0321',
-    summary: 'The biscuit WASM library could not be loaded.',
+    summary: 'The biscuit engine (the native addon common/crypto_impl/' +
+      'biscuit/ builds, #2413) could not be loaded.',
     spec: 'HTTP 401 invalid_token at a resource server; at issuance the ' +
       'token is left out' },
   { code: 'STS-GNAP-0322',

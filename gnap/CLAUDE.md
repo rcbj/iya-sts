@@ -43,8 +43,10 @@ and calls it from here.
 
 **The token formats' cryptography is `common/crypto.js`'s too (#453,
 rcbj's decision of 2026-10-05)**: `jsonld-signatures` with the Digital
-Bazaar ZCAP and Ed25519 packages, and `@biscuit-auth/biscuit-wasm`, are
-required by `crypto.js` and by nothing in `gnap/`. `crypto.js` loads each
+Bazaar ZCAP and Ed25519 packages, and the Biscuit engine (since #2413 this
+service's own, `common/crypto_impl/biscuit/`, in C; `@biscuit-auth/
+biscuit-wasm` until then), are loaded by `crypto.js` and by nothing in
+`gnap/`. `crypto.js` loads each
 lazily, turns the realm's keys into the library's key objects, decides the
 algorithms and key sizes (`MACAROON_MIN_ROOT_KEY_BYTES`, Ed25519 for a
 biscuit), and runs it: `macaroonMint()` / `macaroonImport()` /
@@ -54,8 +56,13 @@ biscuit), and runs it: `macaroonMint()` / `macaroonImport()` /
 formats' grammar — the caveat grammar and access model, the capability
 document and its controller documents, the Datalog and the model queries —
 and hand it over as data or a callback. **What wrapping does not change**:
-the biscuit block signatures are still computed inside that library, which
-has no hook for an external signer. `Ed25519Signature2020` does have one,
+**the biscuit block signatures are OpenSSL's since #2413** (ASVS 5.0.0
+11.2.1, rcbj 2026-12-01: "implement a custom biscuit algorithm in C code
+that javascript calls"): the engine is ours and signs with EVP Ed25519 and
+P-256 on node's own libcrypto. `token_biscuit.ts`'s Datalog did not change
+with it, and a token either engine minted is read by the other
+(`tests/biscuit_native_datalog.js`). The zcap stack has no hook for an
+external signer either, except that `Ed25519Signature2020` does have one,
 so that suite is handed a signer and a verifier backed by
 `signRawSignature()` / `verifyRawSignature()` and the library only
 canonicalises; the three JCS zcap suites stay on
@@ -133,18 +140,19 @@ is ONE require in the require order — and three `register()` calls, `gnap`,
   `tests/protocol/sts_gnap_rs.js` decodes it with a decoder of its own. The
   package is a test oracle only since #2414, and `crypto.js` reads V2
   itself (`macaroonDecodeV2()`).
-* **`@biscuit-auth/biscuit-wasm` needs a custom WebAssembly loader** (in
-  `common/crypto.js` since #453) that walks `Module.imports`, and every
-  authorization must go through
-  `authorizeWithLimits` — Datalog carried in a token is code a holder wrote.
-* **The biscuit library's first rule-applying evaluation after it is loaded
-  can come back as a run-limit refusal whatever the budget** (#432,
-  2026-10-03), so raising `LIMITS` is not the fix. It surfaced only when the
-  #432 lanes merged and `tests/gnap_delegation.js` happened to verify a
-  token with an audience first. `common/crypto.js`'s `biscuitPrime()` runs
-  one throwaway evaluation at load, and `tests/gnap_token_formats.js`
-  verifies first in fresh processes. **Load the module once per process**:
-  a second instance in the same process is not supported.
+* **The biscuit engine is a native addon, built only in an image**
+  (`build-native.sh`, beside `peercred.c`), so a process without
+  `common/crypto_impl/biscuit/biscuit.node` refuses every biscuit
+  (`STS-GNAP-0321`) and mints none, and nothing else fails. Every
+  authorization still runs under `LIMITS` — Datalog carried in a token is
+  code a holder wrote — and the engine's time budget is checked inside rule
+  matching. **The two quirks of the wasm build this file used to warn
+  about are gone with it (#2413)**: its default limits answering `Timeout`
+  because its clock could not be read, and its first rule-applying
+  evaluation after a load coming back as a run-limit refusal whatever the
+  budget (#432, which `biscuitPrime()` worked round). Neither has an
+  equivalent in the native engine, and `biscuitPrime()` is gone.
+  `common/crypto_impl/CLAUDE.md` has the engine's own notes.
 * **`@digitalbazaar/zcap` and the jsonld-signatures stack are ESM**, loaded by
   dynamic import (in `common/crypto.js` since #453), with an **offline
   document loader**: the contexts are

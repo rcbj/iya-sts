@@ -67,6 +67,8 @@
   "notRecorded": "inte registrerat",
   "issuedOnItTitle": "Varje autentiseringsuppgift som utfärdats under den här sessionen",
   "issuedOnIt": "utfärdat på den",
+  "auditRows": "granskningsrader",
+  "auditRowsTitle": "Varje granskningsrad som skrevs medan den här webbläsaren höll den här sessionen",
   "ticketTableTitle": "Varje Kerberos-biljett som den här KDC:n har skapat. Det finns ingen länk per session: en biljett bär ingen identifierare som den här tjänsten håller reda på.",
   "ticketTable": "biljettabellen",
   "grantListTitle": "De beviljanden som den här auktoriseringsservern håller, med de token varje har utfärdat",

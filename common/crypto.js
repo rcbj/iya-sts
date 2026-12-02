@@ -17614,27 +17614,29 @@ const TLS_NO_RENEGOTIATION = nodeCrypto.constants.SSL_OP_NO_RENEGOTIATION;
 // GNAP'S THREE TOKEN LIBRARIES, HELD HERE AND NOWHERE ELSE (#453, rcbj's
 // decision of 2026-10-05).
 //
-// The `biscuit` and `zcap` GNAP token formats each sit on a library that
-// does its format's cryptography: `@biscuit-auth/biscuit-wasm` (Ed25519
-// block signatures, inside WebAssembly) and `jsonld-signatures` with the
-// Digital Bazaar ZCAP and Ed25519 packages. The `macaroon` format sat on the
-// npm `macaroon` package until ASVS 5.0.0 11.2.1 (2026-12-01), and its
-// HMAC-SHA256 chain is now computed in this file on node's OpenSSL (the
-// MACAROONS section below); the package is a test-only oracle. Until #453
-// `gnap/token_*.ts` required the libraries directly. Now THIS FILE is the
-// only module that requires any of them, and what `gnap/` keeps is the
-// format's grammar — the caveat grammar and the access model of a macaroon,
-// the Datalog of a biscuit, the capability document of a zcap — handed in
-// here as data or as a callback that builds data.
+// The `biscuit` and `zcap` GNAP token formats each sit on an engine that
+// does its format's cryptography: this service's own Biscuit engine in C
+// since #2413 (`common/crypto_impl/biscuit/`, its Ed25519 and P-256
+// signatures on OpenSSL; `@biscuit-auth/biscuit-wasm`, which signed inside
+// WebAssembly, until then) and `jsonld-signatures` with the Digital Bazaar
+// ZCAP and Ed25519 packages. The `macaroon` format sat on the npm `macaroon`
+// package until ASVS 5.0.0 11.2.1 (2026-12-01), and its HMAC-SHA256 chain is
+// now computed in this file on node's OpenSSL (the MACAROONS section below);
+// the package is a test-only oracle, as the wasm package is for biscuits.
+// Until #453 `gnap/token_*.ts` required the libraries directly. Now THIS
+// FILE is the only module that requires any of them, and what `gnap/` keeps
+// is the format's grammar — the caveat grammar and the access model of a
+// macaroon, the Datalog of a biscuit, the capability document of a zcap —
+// handed in here as data or as a callback that builds data.
 //
-// **WHAT WRAPPING DOES NOT CHANGE: the biscuit computation is still the
-// library's own.** The biscuit engine has no hook for an external Ed25519
-// signer, so it still computes inside the library. What moved is where KEYS
-// are handled (a KeyObject is turned into the library's key object here, so
-// `gnap/` never holds the library's key types), where the algorithms and
-// key sizes are decided (Ed25519 for a biscuit), and who may call the
-// library at all. The macaroon was the reimplementation this paragraph
-// called "most worth it", and it was made.
+// **BOTH REIMPLEMENTATIONS WERE MADE (ASVS 5.0.0 11.2.1, 2026-12-01).** The
+// biscuit engine had no hook for an external Ed25519 signer, so #2413
+// replaced it with this service's own C, every signature in it OpenSSL's
+// (BISCUITS below); the macaroon chain is this file's (#2414). What stays a
+// library is the zcap stack. What moved with #453 is where KEYS are handled
+// (a KeyObject is taken apart for the engine here, so `gnap/` never holds an
+// engine's key types), where the algorithms and key sizes are decided
+// (Ed25519 for a biscuit), and who may call an engine at all.
 //
 // **THE ZCAP COMPATIBILITY SUITE IS THE EXCEPTION, AND THE SIGNATURE IS
 // MADE HERE.** `Ed25519Signature2020` takes a `signer` (`sign({ data })`)
@@ -18406,192 +18408,96 @@ async function zcapVerifyDelegation(doc, options) {
 }
 
 // ---------------------------------------------------------------------------
-// BISCUITS (`@biscuit-auth/biscuit-wasm`, Biscuit v3).
+// BISCUITS (Biscuit v3, THIS SERVICE'S OWN ENGINE IN C, #2413).
 //
-// THE LOADER, AND WHY IT IS NOT `require()`. The package is built with
-// wasm-pack's `bundler` target: its entry point is `import * as wasm from
-// "./biscuit_bg.wasm"`, which only a bundler resolves, and its exports map
-// has an `import` condition and nothing else, so `require()` and `import()`
-// of the package both fail in node. `biscuitInstantiate()` does what a
-// bundler would: compile `module/biscuit_bg.wasm`, build the import object
-// by importing every module `WebAssembly.Module.imports()` names (relative
-// to `module/`), instantiate, hand the instance to the glue with
-// `__wbg_set_wasm()` and call `__wbindgen_start()`. The package directory is
-// found by walking this file's own `module.paths`, as `require` would,
-// because the exports map hides `package.json` from `require.resolve`; from
-// `common/` that reaches the package root's `node_modules`.
+// rcbj, 2026-12-01 (ASVS 5.0.0 11.2.1): "implement a custom biscuit
+// algorithm in C code that javascript calls." Until then this section loaded
+// `@biscuit-auth/biscuit-wasm`, the reference Rust crate compiled to
+// WebAssembly, which made its Ed25519 signatures inside the WebAssembly
+// module with no hook for an external signer. Now the format — the protobuf
+// wire format, the symbol and key tables, the signature chain, the Datalog,
+// the authorizer — is `common/crypto_impl/biscuit/`, written here from the
+// specification, and EVERY SIGNATURE IT MAKES OR CHECKS IS OPENSSL'S (EVP
+// Ed25519, ECDSA P-256 with SHA-256). The addon links no libcrypto: its
+// OpenSSL symbols resolve against the node binary, so it is the very library
+// the rest of this file signs with. The wasm package is a test oracle now
+// (tests/tools/biscuit_oracle.js) and is not in the service image.
 //
-// WHY THE WHOLE LOADER MOVED HERE rather than only the key handling: the
-// handle the loader produces IS the library — the key classes, the token
-// parser and the builders are all members of it — so a loader left in
-// `gnap/` would be a second holder of the library and a second place keys
-// could be turned into its key objects. What stays in `gnap/token_biscuit.ts`
-// is everything that is not the library: the Datalog it writes and the
-// queries it reads the model back with, handed in as source, parameters and
-// rule text. The library's objects (tokens, authorizers, builders) are made,
-// used and FREED here, inside one call each.
+// THE CONTRACTS DID NOT CHANGE: `biscuitReady()`, `biscuitMint()`,
+// `biscuitAuthorize()` and `biscuitAttenuate()` answer what they answered,
+// stage for stage, and the errors keep the reference implementation's
+// shapes (`{ FailedLogic: { Unauthorized: { checks } } }`, `{ RunLimit }`,
+// `{ Execution }`, `{ Format }`), so gnap/token_biscuit.ts reads them as it
+// did. Tokens either engine minted verify, authorize and attenuate under the
+// other (tests/biscuit_native_datalog.js).
 //
-// `__wbindgen_start()` prints "biscuit-wasm loading" through `console.log`.
-// It is synchronous, so `console.log` is replaced for exactly that call and
-// put back in a `finally`; the line goes to the debug log instead of stdout.
+// THE WORK IS OFF THE EVENT LOOP: every call is napi_async_work on libuv's
+// thread pool (the pattern `pq_native.js` uses), bounded by the caller's run
+// limits — a monotonic-clock time budget the engine checks inside rule
+// matching, so the first evaluation after load no longer needs priming and
+// `max_time_micro` is a real bound.
 //
-// **Load the module once per process**: a second instance in the same
-// process is not supported, which is one more reason there is one holder.
+// THE SECRET KEY: the root's raw 32 bytes are taken from its KeyObject here,
+// copied into the addon (which makes an EVP_PKEY of them and cleanses its
+// copies with OPENSSL_cleanse) and this file's Buffer is zero-filled as soon
+// as the call has copied it.
 // ---------------------------------------------------------------------------
 
-const BISCUIT_PACKAGE = '@biscuit-auth/biscuit-wasm';
+// Built by build-native.sh in an image build; a path, not a literal
+// specifier, because nothing compiled is in the source tree.
+const BISCUIT_ADDON = ['crypto_impl', 'biscuit', 'biscuit.node'];
 
-// The run limits of the priming evaluation below — `gnap/token_biscuit.ts`'s
-// LIMITS, the bound on every real evaluation, which it passes on each call.
-// The prime's answer is discarded, so these only bound its cost.
-const BISCUIT_PRIME_LIMITS = { max_facts: 10000, max_iterations: 100,
-                               max_time_micro: 250000 };
+/** @type {any} */
+let biscuitAddon = null;
 
-/** @type {Promise<any> | null} */
-let biscuitLoading = null;
-
-// Where the package is installed, walking the directories `require` would.
-function biscuitPackageDir() {
-  log.debug("Entering biscuitPackageDir().");
-  const fs = require('fs');
-  const path = require('path');
-  // `module` is typed as this file's exports by the checker; its `paths`
-  // are node's, the node_modules directories `require` walks from here.
-  const dirs = /** @type {any} */ (module).paths || [];
-  for (let i = 0; i < dirs.length; i++) {
-    const candidate = path.join(dirs[i], BISCUIT_PACKAGE);
-    if (fs.existsSync(path.join(candidate, 'package.json'))) {
-      log.debug("Leaving biscuitPackageDir().");
-      return candidate;
-    }
-  }
-  log.debug("Leaving biscuitPackageDir(). Not installed.");
-  return null;
-}
-
-// THE FIRST RULE-APPLYING EVALUATION AFTER LOAD, ABSORBED HERE (#432,
-// 2026-10-03). The library's first evaluation that applies a rule can be
-// refused on its run limits whatever the budget; later ones measure
-// correctly. So the load runs ONE throwaway evaluation that applies a rule,
-// before any token is judged, and discards its answer. The limits are not
-// raised: no budget changes the first answer, and every later evaluation is
-// bounded as before, so the bound on a hostile block stands.
-function biscuitPrime(bg) {
-  log.debug("Entering biscuitPrime().");
-  /** @type {any} */
-  let authorizer = null;
-  try {
-    const builder = new bg.AuthorizerBuilder();
-    builder.addCode('prime(1); primed($x) <- prime($x); allow if true;');
-    authorizer = builder.buildUnauthenticated();
-    authorizer.authorizeWithLimits(BISCUIT_PRIME_LIMITS);
-    log.debug("Leaving biscuitPrime(). It did not time out this time.");
-  } catch (e) {
-    // Expected: the first evaluation may be refused (see above). Anything
-    // else is logged and left — the evaluations that matter report their
-    // own refusals.
-    log.debug("Caught in biscuitPrime(): " + biscuitErrorText(e));
-    log.debug("Leaving biscuitPrime(). Primed.");
-  } finally {
-    if (authorizer) {
-      authorizer.free();
-    }
-  }
-}
-
-// The library's errors are plain objects; a string for the debug log.
-function biscuitErrorText(e) {
-  log.debug("Entering biscuitErrorText().");
-  if (e instanceof Error) {
-    log.debug("Leaving biscuitErrorText().");
-    return e.message;
-  }
-  try {
-    log.debug("Leaving biscuitErrorText().");
-    return JSON.stringify(e);
-  } catch (err) {
-    log.debug("Caught in biscuitErrorText(): " +
-              ((err && err.message) || err));
-    log.debug("Leaving biscuitErrorText().");
-    // A cyclic or exotic value: String() is the best available description.
-    return String(e);
-  }
-}
-
-async function biscuitInstantiate() {
-  log.debug("Entering biscuitInstantiate().");
-  const fs = require('fs');
-  const path = require('path');
-  const url = require('url');
-  const dir = biscuitPackageDir();
-  if (!dir) {
-    log.debug("Leaving biscuitInstantiate(). Package not installed.");
-    throw new Error(BISCUIT_PACKAGE + ' is not installed');
-  }
-  const moduleDir = path.join(dir, 'module');
-  /** @type {any} */
-  const wasmBytes = fs.readFileSync(path.join(moduleDir, 'biscuit_bg.wasm'));
-  const compiled = await WebAssembly.compile(wasmBytes);
-  /** @type {Record<string, any>} */
-  const imports = {};
-  const wanted = WebAssembly.Module.imports(compiled);
-  for (let i = 0; i < wanted.length; i++) {
-    const name = wanted[i].module;
-    if (!imports[name]) {
-      imports[name] = await import(url.pathToFileURL(
-          path.join(moduleDir, name)).href);
-    }
-  }
-  const bg = imports['./biscuit_bg.js'];
-  if (!bg || typeof bg.__wbg_set_wasm !== 'function') {
-    log.debug("Leaving biscuitInstantiate(). Glue module not found.");
-    throw new Error('the biscuit glue module ./biscuit_bg.js was not ' +
-                    'among the WASM imports');
-  }
-  const instance = await WebAssembly.instantiate(compiled, imports);
-  /** @type {any} */
-  const exported = instance.exports;
-  bg.__wbg_set_wasm(exported);
-  if (typeof exported.__wbindgen_start === 'function') {
-    const original = console.log;
-    console.log = function () {
-      log.debug('biscuit-wasm: ' + Array.prototype.join.call(arguments, ' '));
-    };
-    try {
-      exported.__wbindgen_start();
-    } finally {
-      console.log = original;
-    }
-  }
-  biscuitPrime(bg);
-  log.debug("Leaving biscuitInstantiate(). Loaded.");
-  return bg;
-}
-
-// The one lazy load, shared by every call; a failure allows a new attempt.
+// The addon, required once; a failure is thrown to the caller each time,
+// so a build without it refuses every biscuit and says why.
 function biscuitLibrary() {
   log.debug("Entering biscuitLibrary().");
-  if (!biscuitLoading) {
-    biscuitLoading = biscuitInstantiate().catch(function (e) {
-      log.debug("Caught in biscuitLibrary(): " + ((e && e.message) || e));
-      biscuitLoading = null;
-      throw e;
-    });
+  if (!biscuitAddon) {
+    const nodePath = require('path');
+    biscuitAddon = require(nodePath.join.apply(nodePath,
+      [__dirname].concat(BISCUIT_ADDON)));
   }
   log.debug("Leaving biscuitLibrary().");
-  return biscuitLoading;
+  return biscuitAddon;
 }
 
 /**
- * Loads the biscuit WebAssembly library, once, so a caller can refuse a
- * load failure in its own words before it does anything else.
+ * Loads the biscuit engine, once, so a caller can refuse a load failure in
+ * its own words before it does anything else.
  *
  * @returns a promise that rejects with the load's error
  */
 async function biscuitReady() {
   log.debug("Entering biscuitReady().");
-  await biscuitLibrary();
+  biscuitLibrary();
   log.debug("Leaving biscuitReady().");
+}
+
+/**
+ * What the console says the biscuit format runs on.
+ *
+ * @returns `{ name, version, license }`
+ */
+function biscuitEngineInfo() {
+  log.debug("Entering biscuitEngineInfo().");
+  const fs = require('fs');
+  const nodePath = require('path');
+  let version = null;
+  try {
+    version = JSON.parse(fs.readFileSync(nodePath.join(__dirname, '..',
+                                                       'package.json'),
+                                         'utf8')).version || null;
+  } catch (e) {
+    // The version is decoration on a console row; the row is drawn
+    // without it.
+    log.debug("Caught in biscuitEngineInfo(): " + ((e && e.message) || e));
+  }
+  log.debug("Leaving biscuitEngineInfo().");
+  return { name: 'iya-sts Biscuit v3 engine (C, OpenSSL ' +
+                 process.versions.openssl + ')',
+           version: version, license: 'BUSL-1.1' };
 }
 
 // An Ed25519 KeyObject's raw `d` (private) or `x` (public), or null: the
@@ -18608,27 +18514,161 @@ function biscuitRawKey(keyObject, member) {
   return jwk[member] ? Buffer.from(jwk[member], 'base64url') : null;
 }
 
-// The token, verified under the root public key; `{ ok:false, stage }` for
-// a key that is not an Ed25519 public KeyObject ('key') or a token that does
-// not parse or verify ('parse'). The caller frees `token`.
-function biscuitParse(bg, value, publicKey) {
-  log.debug("Entering biscuitParse().");
-  const x = biscuitRawKey(publicKey, 'x');
-  if (!x) {
-    log.debug("Leaving biscuitParse(). Public key unusable.");
-    return { ok: false, stage: 'key', error: null };
+// token_biscuit's `{ name: value }` parameters as the engine's
+// `[name, kind, value]`: a string, a boolean, a safe integer, or a date as
+// `{ date: <ISO string> }` (what the reference engine took). Anything else
+// throws, inside the step that calls it, as a refusal of that step.
+function biscuitParams(params) {
+  log.debug("Entering biscuitParams().");
+  const out = [];
+  const given = params || {};
+  Object.keys(given).forEach(function (name) {
+    const v = given[name];
+    if (typeof v === 'string') {
+      out.push([name, 's', v]);
+    } else if (typeof v === 'boolean') {
+      out.push([name, 'b', v]);
+    } else if (Number.isSafeInteger(v)) {
+      out.push([name, 'i', v]);
+    } else if (v && typeof v === 'object' && typeof v.date === 'string' &&
+               Number.isFinite(Date.parse(v.date))) {
+      out.push([name, 'd', Math.floor(Date.parse(v.date) / 1000)]);
+    } else {
+      log.debug("Leaving biscuitParams(). Unusable parameter.");
+      // error-code: none — a programming error in the caller, answered as
+      // the step's refusal (token_biscuit.ts checks its values first)
+      throw new Error('biscuit parameter "' + name + '" is not a string, ' +
+                      'boolean, integer or date');
+    }
+  });
+  log.debug("Leaving biscuitParams().");
+  return out;
+}
+
+// The engine's JSON terms as JavaScript: a string, a number, a Date, a
+// Buffer, a boolean, null, a Set, an array, a Map. An integer is a number
+// where it is a safe one and a BigInt past 2^53, never a number that lost
+// its low digits (a reader that wants a number refuses a BigInt, as
+// token_biscuit's model reader does); bytes are a Buffer (#2413's
+// integration review: the reference engine's terms() gave a number and a
+// byte array).
+function biscuitTerm(t) {
+  log.debug("Entering biscuitTerm().");
+  let out = t;
+  if (t && typeof t === 'object') {
+    if (t.i !== undefined) {
+      const big = BigInt(t.i);
+      out = big >= BigInt(Number.MIN_SAFE_INTEGER) &&
+            big <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(big) : big;
+    } else if (t.d !== undefined) {
+      out = new Date(t.d * 1000);
+    } else if (t.b !== undefined) {
+      out = Buffer.from(t.b, 'hex');
+    } else if (t.set) {
+      out = new Set(t.set.map(biscuitTerm));
+    } else if (t.arr) {
+      out = t.arr.map(biscuitTerm);
+    } else if (t.map) {
+      out = new Map(t.map.map(function (/** @type {any[]} */ kv) {
+        return [biscuitTerm(kv[0]), biscuitTerm(kv[1])];
+      }));
+    }
   }
+  log.debug("Leaving biscuitTerm().");
+  return out;
+}
+
+// HOW MANY BISCUIT JOBS RUN AT ONCE (#2413's integration review, S5).
+// Every engine call is a job on libuv's thread pool, which this process's
+// threads share with scrypt, post-quantum signing, node's file and DNS work
+// and the PKCS#11 calls (STS-KEYS-0210), and an authorization may hold a
+// pool thread for its whole time budget (token_biscuit.ts's LIMITS, 250 ms).
+// So each thread (the front process and every worker thread loads this
+// file) runs at most BISCUIT_SLOTS at once and QUEUES the rest, in order:
+// the cap is floor((UV_THREADPOOL_SIZE - 1) / threads), at least one, so
+// the threads together leave a pool thread free (4 threads, node's
+// default, with three node threads: one each). A queued caller waits; none
+// is refused, and the event loop never blocks.
+let biscuitSlots = null;
+
+function biscuitSlotState() {
+  log.debug("Entering biscuitSlotState().");
+  if (!biscuitSlots) {
+    const pool = Number(process.env.UV_THREADPOOL_SIZE) || 4;
+    let threads = 1;
+    try {
+      threads += (Number(config.value('workers.requestCount')) || 0) +
+                 (Number(config.value('workers.surfaceCount')) || 0);
+    } catch (e) {
+      // A process with no settings table (a tool) counts itself alone.
+      log.debug("Caught in biscuitSlotState(): " +
+                ((e && e.message) || e));
+    }
+    biscuitSlots = { cap: Math.max(1, Math.floor((pool - 1) / threads)),
+                     pool: pool, threads: threads, running: 0, peak: 0,
+                     waiting: [] };
+  }
+  log.debug("Leaving biscuitSlotState().");
+  return biscuitSlots;
+}
+
+/**
+ * The biscuit engine's share of libuv's pool in this thread: the cap, the
+ * jobs running and waiting, and the most that ever ran at once.
+ *
+ * @returns `{ cap, pool, threads, running, waiting, peak }`
+ */
+function biscuitPoolStatus() {
+  log.debug("Entering biscuitPoolStatus().");
+  const st = biscuitSlotState();
+  log.debug("Leaving biscuitPoolStatus().");
+  return { cap: st.cap, pool: st.pool, threads: st.threads,
+           running: st.running, waiting: st.waiting.length, peak: st.peak };
+}
+
+// One engine job in a slot: waits for one, runs `fn` (which may throw or
+// reject), and hands the slot to the next caller.
+async function biscuitInSlot(fn) {
+  log.debug("Entering biscuitInSlot().");
+  const st = biscuitSlotState();
+  if (st.running >= st.cap) {
+    await new Promise(function (resolve) {
+      st.waiting.push(resolve);
+    });
+  } else {
+    st.running++;
+  }
+  st.peak = Math.max(st.peak, st.running);
   try {
-    const root = bg.PublicKey.fromBytes(new Uint8Array(x),
-                                        bg.SignatureAlgorithm.Ed25519);
-    const token = bg.Biscuit.fromBase64(value, root);
-    log.debug("Leaving biscuitParse(). Parsed.");
-    return { ok: true, token: token };
-  } catch (e) {
-    log.debug("Caught in biscuitParse(): " + biscuitErrorText(e));
-    log.debug("Leaving biscuitParse(). Refused.");
-    return { ok: false, stage: 'parse', error: e };
+    const out = await fn();
+    log.debug("Leaving biscuitInSlot().");
+    return out;
+  } finally {
+    const next = st.waiting.shift();
+    if (next) {
+      next();
+    } else {
+      st.running--;
+    }
   }
+}
+
+// The engine's answer, or the load's failure, as `{ stage, error }`.
+async function biscuitCall(fn) {
+  log.debug("Entering biscuitCall().");
+  let lib;
+  try {
+    lib = biscuitLibrary();
+  } catch (e) {
+    log.debug("Caught in biscuitCall(): " + ((e && e.message) || e));
+    log.debug("Leaving biscuitCall(). Engine unavailable.");
+    return { ok: false, stage: 'load', error: e };
+  }
+  const answer = JSON.parse(await biscuitInSlot(function () {
+    return fn(lib);
+  }));
+  log.debug("Leaving biscuitCall().");
+  return answer;
 }
 
 /**
@@ -18642,7 +18682,7 @@ function biscuitParse(bg, value, publicKey) {
  * @param prepare - builds `{ source, params }`
  * @returns a promise of `{ ok: true, value, revocationIds }`, or
  *   `{ ok: false, stage, error }` — stage `key` (not an Ed25519 private
- *   KeyObject), `load` (the library could not be loaded) or `library`
+ *   KeyObject), `load` (the engine could not be loaded) or `library`
  */
 async function biscuitMint(privateKey, prepare) {
   log.debug("Entering biscuitMint().");
@@ -18651,34 +18691,25 @@ async function biscuitMint(privateKey, prepare) {
     log.debug("Leaving biscuitMint(). Private key unusable.");
     return { ok: false, stage: 'key', error: null };
   }
-  let bg;
   try {
-    bg = await biscuitLibrary();
+    const answer = await biscuitCall(function (lib) {
+      const p = prepare();
+      return lib.mint(0, d, p.source, biscuitParams(p.params));
+    });
+    if (!answer.ok) {
+      log.debug("Leaving biscuitMint(). " + answer.stage);
+      return answer.stage === 'load' ? answer :
+        { ok: false, stage: 'library', error: answer.error };
+    }
+    log.debug("Leaving biscuitMint(). Minted.");
+    return { ok: true, value: answer.value,
+             revocationIds: answer.revocationIds };
   } catch (e) {
     log.debug("Caught in biscuitMint(): " + ((e && e.message) || e));
-    log.debug("Leaving biscuitMint(). Library unavailable.");
-    return { ok: false, stage: 'load', error: e };
-  }
-  try {
-    const root = bg.PrivateKey.fromBytes(new Uint8Array(d),
-                                         bg.SignatureAlgorithm.Ed25519);
-    const p = prepare();
-    const builder = bg.Biscuit.builder();
-    builder.addCodeWithParameters(p.source, p.params, {});
-    const token = builder.build(root);
-    const value = token.toBase64();
-    // One revocation identifier per block, the authority block's first.
-    const revocationIds = [].concat(token.getRevocationIdentifiers() || [])
-      .map(function (/** @type {unknown} */ one) {
-        return String(one);
-      });
-    token.free();
-    log.debug("Leaving biscuitMint(). Minted.");
-    return { ok: true, value: value, revocationIds: revocationIds };
-  } catch (e) {
-    log.debug("Caught in biscuitMint(): " + biscuitErrorText(e));
     log.debug("Leaving biscuitMint(). Library failure.");
     return { ok: false, stage: 'library', error: e };
+  } finally {
+    d.fill(0);
   }
 }
 
@@ -18687,9 +18718,9 @@ async function biscuitMint(privateKey, prepare) {
  * it: the caller's Datalog facts and policies, then each query in order,
  * then the authorization itself, every evaluation bounded by `limits`.
  *
- * A query that throws stops the run (the queries after it and the
- * authorization are not run). The library's errors come back as they were
- * thrown, for the caller to read (`RunLimit`, `FailedLogic`).
+ * A query that fails stops the run (the queries after it and the
+ * authorization are not run). The engine's errors come back in the
+ * reference implementation's shapes (`RunLimit`, `FailedLogic`).
  *
  * @param value - the token, URL-safe base64
  * @param publicKey - an Ed25519 public KeyObject
@@ -18697,82 +18728,142 @@ async function biscuitMint(privateKey, prepare) {
  *   `{ source, params }` (called inside the build step), `queries` the
  *   rule texts, `limits` the run limits
  * @returns a promise of `{ ok: false, stage, error }` — stage `key`,
- *   `load`, `parse` or `build` — or `{ ok: true, rows, queryError,
- *   authorizeError, blocks }`: `rows[i]` the terms of each fact query `i`
- *   produced; `authorizeError` undefined when authorization was not run,
- *   null when it passed
+ *   `load`, `parse`, `build` (the authorizer, its parameters or the run
+ *   limits could not be built or handed over) or `library` (the engine's
+ *   work failed outside its own answer) — or `{ ok: true, rows,
+ *   queryError, authorizeError, blocks, work }`: `rows[i]` the terms of
+ *   each fact query `i` produced; `authorizeError` undefined when
+ *   authorization was not run, null when it passed; `work` the expression
+ *   work done, in the engine's `max_ops` units. It never rejects.
  */
 async function biscuitAuthorize(value, publicKey, run) {
   log.debug("Entering biscuitAuthorize().");
-  let bg;
+  const x = biscuitRawKey(publicKey, 'x');
+  if (!x) {
+    log.debug("Leaving biscuitAuthorize(). Public key unusable.");
+    return { ok: false, stage: 'key', error: null };
+  }
+  let lib;
   try {
-    bg = await biscuitLibrary();
+    lib = biscuitLibrary();
   } catch (e) {
     log.debug("Caught in biscuitAuthorize(): " + ((e && e.message) || e));
-    log.debug("Leaving biscuitAuthorize(). Library unavailable.");
+    log.debug("Leaving biscuitAuthorize(). Engine unavailable.");
     return { ok: false, stage: 'load', error: e };
   }
-  const parsed = biscuitParse(bg, value, publicKey);
-  if (!parsed.ok) {
-    log.debug("Leaving biscuitAuthorize(). " + parsed.stage);
-    return parsed;
+  const text = String(value);
+  // The addon copies at most 1 MiB of a string argument and throws past it;
+  // a token that long is not one (the engine's own cap is 64 KiB), and is
+  // refused as one that does not parse.
+  if (Buffer.byteLength(text) > BISCUIT_MAX_ARGUMENT) {
+    log.debug("Leaving biscuitAuthorize(). Token too long.");
+    return { ok: false, stage: 'parse',
+             error: { Format: { DeserializationError: 'the token is ' +
+                                'too long' } } };
   }
-  const token = parsed.token;
-  /** @type {any} */
-  let authorizer = null;
+  // ONE VERIFICATION (#2413's integration review, S4): the engine's
+  // authorize() verifies the chain before it runs anything and answers
+  // stage `parse` when it does not, so the token is not inspected first.
+  // The authorizer is built first, here, as it always was; when it cannot
+  // be, the token is inspected after all, so a token that does not verify
+  // is still answered `parse` whatever the authorizer would have been.
+  let p;
+  let params;
+  let buildError = null;
   try {
-    try {
-      const p = run.authorizer();
-      const builder = new bg.AuthorizerBuilder();
-      builder.addCodeWithParameters(p.source, p.params, {});
-      authorizer = builder.buildAuthenticated(token);
-    } catch (e) {
-      log.debug("Caught in biscuitAuthorize(): " + biscuitErrorText(e));
-      log.debug("Leaving biscuitAuthorize(). Authorizer not built.");
-      return { ok: false, stage: 'build', error: e };
+    p = run.authorizer();
+    params = biscuitParams(p.params);
+  } catch (e) {
+    log.debug("Caught in biscuitAuthorize(): " + ((e && e.message) || e));
+    buildError = e;
+  }
+  if (buildError) {
+    const parsed = await biscuitEngineStep('inspect', function () {
+      return lib.inspect(text, 0, x);
+    });
+    if (!parsed.ok) {
+      log.debug("Leaving biscuitAuthorize(). " + parsed.stage);
+      return { ok: false, stage: parsed.stage, error: parsed.error };
     }
-    const rows = [];
-    let queryError = null;
-    const queries = run.queries || [];
-    for (let i = 0; i < queries.length; i++) {
+    log.debug("Leaving biscuitAuthorize(). Authorizer not built.");
+    return { ok: false, stage: 'build', error: buildError };
+  }
+  const answer = await biscuitEngineStep('build', function () {
+    return lib.authorize(text, 0, x, p.source, params, run.queries || [],
+                         run.limits || {});
+  });
+  if (!answer.ok) {
+    log.debug("Leaving biscuitAuthorize(). " + answer.stage);
+    return { ok: false,
+             stage: answer.stage === 'parse' ? 'parse' :
+               answer.stage === 'library' ? 'library' : 'build',
+             error: answer.error };
+  }
+  const rows = answer.rows.map(function (/** @type {any[]} */ facts) {
+    return facts.map(function (/** @type {any[]} */ terms) {
+      return terms.map(biscuitTerm);
+    });
+  });
+  const out = { ok: true, rows: rows, queryError: answer.queryError,
+                authorizeError: answer.authorizeError,
+                blocks: answer.blocks, work: answer.work };
+  log.debug("Leaving biscuitAuthorize(). blocks=" + answer.blocks);
+  return out;
+}
+
+// The most an addon string argument may hold (bsc_napi.c's MAX_ARG_TEXT).
+const BISCUIT_MAX_ARGUMENT = 1024 * 1024;
+
+// One engine call, in a slot, as `{ ok, ... }` whatever happens to it
+// (#2413's integration review, S3). The addon THROWS a TypeError while it
+// copies its arguments (a string over 1 MiB, a date before 1970, more than
+// 4096 parameters, an integer it cannot hold) and REJECTS when the work
+// itself fails outside the engine's own answer (its arena or the queue);
+// the reference engine answered `{ ok: false, stage }` for all of it, and a
+// caller (gnap_rs.ts's authenticate()) awaits this without a catch. A throw
+// is the step's own stage (`thrown`, the arguments a caller built); a
+// rejection is `library`. JSON the engine cannot have written is `library`
+// too.
+async function biscuitEngineStep(thrown, call) {
+  log.debug("Entering biscuitEngineStep().");
+  let text;
+  try {
+    text = await biscuitInSlot(function () {
+      let promise;
       try {
-        rows.push(authorizer.queryWithLimits(bg.Rule.fromString(queries[i]),
-                                             run.limits)
-          .map(function (/** @type {any} */ f) {
-            return f.terms();
-          }));
+        promise = call();
       } catch (e) {
-        log.debug("Caught in biscuitAuthorize(): " + biscuitErrorText(e));
-        queryError = e;
-        break;
+        // A synchronous throw: the arguments.
+        log.debug("Caught in biscuitEngineStep(): " +
+                  ((e && e.message) || e));
+        return Promise.resolve({ thrownSync: e });
       }
-    }
-    let authorizeError;
-    if (!queryError) {
-      try {
-        authorizer.authorizeWithLimits(run.limits);
-        authorizeError = null;
-      } catch (e) {
-        log.debug("Caught in biscuitAuthorize(): " + biscuitErrorText(e));
-        authorizeError = e;
-      }
-    }
-    const blocks = token.countBlocks();
-    log.debug("Leaving biscuitAuthorize(). blocks=" + blocks);
-    return { ok: true, rows: rows, queryError: queryError,
-             authorizeError: authorizeError, blocks: blocks };
-  } finally {
-    if (authorizer) {
-      authorizer.free();
-    }
-    token.free();
+      return promise;
+    });
+  } catch (e) {
+    log.debug("Caught in biscuitEngineStep(): " + ((e && e.message) || e));
+    log.debug("Leaving biscuitEngineStep(). Rejected.");
+    return { ok: false, stage: 'library', error: e };
+  }
+  if (text && typeof text === 'object' && text.thrownSync) {
+    log.debug("Leaving biscuitEngineStep(). Thrown.");
+    return { ok: false, stage: thrown, error: text.thrownSync };
+  }
+  try {
+    const answer = JSON.parse(text);
+    log.debug("Leaving biscuitEngineStep().");
+    return answer;
+  } catch (e) {
+    log.debug("Caught in biscuitEngineStep(): " + ((e && e.message) || e));
+    log.debug("Leaving biscuitEngineStep(). Unreadable answer.");
+    return { ok: false, stage: 'library', error: e };
   }
 }
 
 /**
  * Appends a block to a biscuit — the attenuation a resource server makes
  * without the authorization server. The token is verified first: the
- * library will not open one it has not verified.
+ * engine will not open one it has not verified.
  *
  * `prepare()` is called once the token has parsed, and answers the block
  * (`{ source, params }`) or `{ refusal }`, which is passed back untouched.
@@ -18786,44 +18877,63 @@ async function biscuitAuthorize(value, publicKey, run) {
  */
 async function biscuitAttenuate(value, publicKey, prepare) {
   log.debug("Entering biscuitAttenuate().");
-  let bg;
+  const x = biscuitRawKey(publicKey, 'x');
+  if (!x) {
+    log.debug("Leaving biscuitAttenuate(). Public key unusable.");
+    return { ok: false, stage: 'key', error: null };
+  }
+  let lib;
   try {
-    bg = await biscuitLibrary();
+    lib = biscuitLibrary();
   } catch (e) {
     log.debug("Caught in biscuitAttenuate(): " + ((e && e.message) || e));
-    log.debug("Leaving biscuitAttenuate(). Library unavailable.");
+    log.debug("Leaving biscuitAttenuate(). Engine unavailable.");
     return { ok: false, stage: 'load', error: e };
   }
-  const parsed = biscuitParse(bg, value, publicKey);
+  const text = String(value);
+  if (Buffer.byteLength(text) > BISCUIT_MAX_ARGUMENT) {
+    log.debug("Leaving biscuitAttenuate(). Token too long.");
+    return { ok: false, stage: 'parse',
+             error: { Format: { DeserializationError: 'the token is ' +
+                                'too long' } } };
+  }
+  // The token is verified BEFORE prepare() is called, which is the
+  // contract (the caller's parameter check answers only for a token that
+  // parsed), so an attenuation still verifies the chain twice: once here
+  // and once in the engine's attenuate(). A resource server attenuates
+  // rarely; an authorization, which is every presentation, verifies once.
+  const parsed = await biscuitEngineStep('parse', function () {
+    return lib.inspect(text, 0, x);
+  });
   if (!parsed.ok) {
     log.debug("Leaving biscuitAttenuate(). " + parsed.stage);
-    return parsed;
+    return { ok: false, stage: parsed.stage, error: parsed.error };
   }
+  let block;
+  let params;
   try {
-    const block = prepare();
+    block = prepare();
     if (block.refusal) {
       log.debug("Leaving biscuitAttenuate(). Refused by the caller.");
       return { ok: false, stage: 'prepare', refusal: block.refusal };
     }
-    let out;
-    try {
-      const builder = bg.Biscuit.block_builder();
-      builder.addCodeWithParameters(block.source, block.params, {});
-      const next = parsed.token.appendBlock(builder);
-      out = next.toBase64();
-      next.free();
-    } catch (e) {
-      log.debug("Caught in biscuitAttenuate(): " + biscuitErrorText(e));
-      log.debug("Leaving biscuitAttenuate(). Library refused.");
-      return { ok: false, stage: 'library', error: e };
-    }
-    log.debug("Leaving biscuitAttenuate(). Appended.");
-    return { ok: true, value: out };
-  } finally {
-    parsed.token.free();
+    params = biscuitParams(block.params);
+  } catch (e) {
+    log.debug("Caught in biscuitAttenuate(): " + ((e && e.message) || e));
+    log.debug("Leaving biscuitAttenuate(). Library refused.");
+    return { ok: false, stage: 'library', error: e };
   }
+  const answer = await biscuitEngineStep('library', function () {
+    return lib.attenuate(text, 0, x, block.source, params);
+  });
+  if (!answer.ok) {
+    log.debug("Leaving biscuitAttenuate(). Engine refused.");
+    return { ok: false, stage: answer.stage === 'parse' ? 'parse' :
+             'library', error: answer.error };
+  }
+  log.debug("Leaving biscuitAttenuate(). Appended.");
+  return { ok: true, value: answer.value };
 }
-
 // --- #453 group A: end ---
 
 // (separator between group regions)
@@ -24205,9 +24315,11 @@ module.exports = {
   zcapDelegate: zcapDelegate,
   zcapVerifyDelegation: zcapVerifyDelegation,
   biscuitReady: biscuitReady,
+  biscuitEngineInfo: biscuitEngineInfo,
   biscuitMint: biscuitMint,
   biscuitAuthorize: biscuitAuthorize,
   biscuitAttenuate: biscuitAttenuate,
+  biscuitPoolStatus: biscuitPoolStatus,
   // --- #453 group A exports: end ---
   //
   // --- #453 group B exports: begin ---

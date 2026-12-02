@@ -1447,7 +1447,7 @@ namespace IyaSts.Api.Common;
 
 @hoisted model WithConfigFileDefaultsFilePersistsAppconfigEtc7 { `configFile`?: NullableString; `defaultsFile`?: string; `persistsAppconfig`?: boolean; `persistsRealms`?: boolean; `persistenceMode`?: string; `inRealm`?: boolean; `realmId`?: string }
 
-@hoisted model WithCategoryActionOutcomeEtc7 { `category`?: NullableString; `action`?: NullableString; `outcome`?: NullableString; `actor`?: NullableString; `q`?: NullableString; `code`?: NullableString; `address`?: NullableString }
+@hoisted model WithCategoryActionOutcomeEtc7 { `category`?: NullableString; `action`?: NullableString; `outcome`?: NullableString; `actor`?: NullableString; `q`?: NullableString; `code`?: NullableString; `address`?: NullableString; `session`?: NullableString }
 
 @hoisted model WithValueAttributeHoldsEtc10 { `value`?: string; `attribute`?: string; `holds`?: string; `dn`?: string; `present`?: boolean; `kind`?: string; `userKey`?: string; `cn`?: string; `mail`?: string; `displayName`?: string }
 
