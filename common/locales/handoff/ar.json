@@ -5,7 +5,7 @@
   "common.postingTo": "الإرسال إلى: <code>{destination}</code>",
   "common.field": "الحقل: <code>{field}</code>، {length} من أحرف base64",
   "common.relayState": "RelayState: <code>{relayState}</code>",
-  "common.autopost": "يرسل النموذج نفسه من <code>{script}</code>. وهو مورد منفصل لأن هذه الخدمة تضبط <code>script-src 'none'</code> على كل استجابة وتخففها هذه الصفحة إلى <code>'self'</code> — لن يعمل سكربت مضمّن، وسيكون الزر الشيء الوحيد الذي يعمل. عند إيقاف البرمجة النصية، يكون الزر هو الآلية.",
+  "common.autopost": "يرسل النموذج نفسه من <code>{script}</code>. وهو مورد منفصل لأن هذه الخدمة تضبط <code>script-src 'none'</code> على كل استجابة ولا تسمح هذه الصفحة إلا بهذا السكربت وحده، ببصمته ورمز nonce جديد لكل استجابة — لن يعمل سكربت مضمّن، وسيكون الزر الشيء الوحيد الذي يعمل. عند إيقاف البرمجة النصية، يكون الزر هو الآلية.",
   "saml2.continueToSp": "المتابعة إلى مزود الخدمة",
   "saml2.relayStateEchoed": "RelayState: <code>{relayState}</code>، يُعاد بايتًا ببايت",
   "saml2.relayStateNone": "RelayState: لم يحمل الطلب أي قيمة، لذلك لا يُعاد شيء",

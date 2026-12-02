@@ -440,6 +440,7 @@ import mode = require('../common/mode');
 // this console does the most of it.
 import version = require('../common/version');
 import ShellDocument = require('../common/shell_document');
+import ScriptIntegrity = require('../common/script_integrity');
 import WebNavSections = require('../common/web_nav_sections');
 const APP_VERSION = version.load();
 const APP_BUILD_INFO = version.buildInfo(APP_VERSION);
@@ -8515,6 +8516,11 @@ class AdminConsole {
       }
       log.debug("Leaving the admin console's Shared Signals receive " +
                 "endpoint. " + taken.status + ".");
+    });
+    // ITS BYTES, FOR THE INTEGRITY VALUE THE SHELL'S TAG CARRIES (ASVS 5.0.0
+    // 3.4.3, #2402): the same file this route serves.
+    ScriptIntegrity.register('/admin/console.js', function () {
+      return self.consoleScript();
     });
     app.get('/admin/console.js', function (req, res) {
       log.debug("Entering the static console's script.");

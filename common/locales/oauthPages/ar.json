@@ -4,7 +4,7 @@
   "formPost.sub": "OAuth 2.0 Form Post Response Mode — تنتقل استجابة التفويض في إرسال نموذج بـ POST بدلًا من إعادة التوجيه، فلا تظهر أبدًا في URL ولا في سجل المتصفح ولا في ترويسة <code>Referer</code> (RFC 9700 القسم 4.3).",
   "formPost.continue": "المتابعة إلى العميل",
   "formPost.postingTo": "الإرسال إلى: <code>{uri}</code>",
-  "formPost.scriptNote": "يرسل النموذج نفسه من <code>/oauth2/autopost.js</code>. إنه مورد منفصل لأن هذه الخدمة تضبط <code>script-src 'none'</code> على كل استجابة وتخفف هذه الصفحة ذلك إلى <code>'self'</code>؛ وعند تعطيل البرمجة النصية يكون الزر هو الآلية.",
+  "formPost.scriptNote": "يرسل النموذج نفسه من <code>/oauth2/autopost.js</code>. إنه مورد منفصل لأن هذه الخدمة تضبط <code>script-src 'none'</code> على كل استجابة ولا تسمح هذه الصفحة إلا بهذا السكربت وحده، ببصمته ورمز nonce جديد لكل استجابة؛ وعند تعطيل البرمجة النصية يكون الزر هو الآلية.",
   "logout.confirmTitle": "تسجيل الخروج؟",
   "logout.askAppWho": "طلب التطبيق <code>{app}</code> تسجيل خروجك من <strong>{who}</strong>. ينهي ذلك جلستك هنا، ويُبلَّغ كل تطبيق سُجِّل الدخول إليه من خلالها.",
   "logout.askApp": "طلب التطبيق <code>{app}</code> تسجيل خروجك. ينهي ذلك جلستك هنا، ويُبلَّغ كل تطبيق سُجِّل الدخول إليه من خلالها.",

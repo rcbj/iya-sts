@@ -207,7 +207,7 @@ class FederationPages {
        .set('Cache-Control', 'no-store')
        .set('Content-Security-Policy', ShellDocument.policy(app, {
          connect: ShellDocument.originsOf([authnAt]),
-         csp: { 'style-src': "'self'" } }))
+         csp: { 'style-src': "'self'" } }, html))
        .send(html);
     log.debug("Leaving FederationPages.send().");
   }

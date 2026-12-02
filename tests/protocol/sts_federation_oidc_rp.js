@@ -363,11 +363,11 @@ async function implicit(CODE) {
           function () {
             assert.strictEqual(r.status, 200, K.shown(r));
             assert.ok(r.text.indexOf(
-              "<script src=\"/federation/fragment.js\"></script>") > 0 ||
-              /<script src="[^"]*\/federation\/fragment\.js"><\/script>/
+              "<script src=\"/federation/fragment.js\" integrity=\"") > 0 ||
+              /<script src="[^"]*\/federation\/fragment\.js" integrity="/
                 .test(r.text), r.text.slice(0, 400));
             assert.ok(r.text.indexOf("id=\"fed-fragment\"") > 0);
-            assert.ok(/script-src 'self'/.test(csp), csp);
+            assert.ok(/script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+/.test(csp), csp);
             assert.ok(/frame-ancestors/.test(csp), csp);
             assert.ok(/no-store/.test(String(r.headers.get("cache-control"))));
           });

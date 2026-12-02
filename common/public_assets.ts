@@ -73,6 +73,7 @@ import errorCodes = require('./error_codes');
 import version = require('./version');
 import mode = require('./mode');
 import ShellDocument = require('./shell_document');
+import ScriptIntegrity = require('./script_integrity');
 import WebCardCss = require('./web_card_css');
 import WebFooter = require('./web_footer');
 
@@ -313,6 +314,11 @@ class PublicAssets {
     // THE BROWSER CHECK (#2220): `no-cache` as every surface's script is
     // (`ShellDocument.sendFile()`), so a new build is picked up on the next
     // load; compressed where the request accepts it.
+    // ITS BYTES, FOR THE INTEGRITY VALUE THE SHELL'S TAG CARRIES (ASVS 5.0.0
+    // 3.4.3, #2402): the same file this route serves.
+    ScriptIntegrity.register(PATHS.browserCheck, function () {
+      return self.checkFile().raw;
+    });
     app.get(PATHS.browserCheck, function (req: Json, res: Json) {
       log.debug("Entering GET " + PATHS.browserCheck + ".");
       ShellDocument.sendFile(req, res, self.checkFile(),

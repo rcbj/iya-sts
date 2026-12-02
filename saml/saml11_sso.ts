@@ -208,6 +208,7 @@
 // config.js and error_codes.js here, so it cannot join a cycle and it
 // registers no route, so its position is not a position at all.
 import realms = require('../common/realms');
+import ScriptIntegrity = require('../common/script_integrity');
 import xmldom = require('../common/xml_parser');
 import ClosedSets = require('../common/closed_sets');
 const { DOMParser } = xmldom;
@@ -1575,8 +1576,7 @@ class Saml11Sso {
       '</div><div>' +
       t.html('handoff.common.autopost',
              { script: BASE_PATH + '/autopost.js' }) +
-      '</div></div><script ' +
-      'src="' + BASE_PATH + '/autopost.js"></script>';
+      '</div></div>';
     log.debug("Leaving Saml11Sso.postProfilePage().");
     return inner;
   }
@@ -1584,8 +1584,15 @@ class Saml11Sso {
   private sendPostProfile(res, title, inner, t) {
     const { app, log } = this.deps;
     log.debug("Entering Saml11Sso.sendPostProfile().");
+    // ITS ONE SCRIPT BY ITS HASH AND THIS RESPONSE'S NONCE (ASVS 5.0.0
+    // 3.4.3, #2402), drawn here after the body and the policy built from
+    // what was drawn, never from the page, which carries the TARGET.
+    const scripts = ScriptIntegrity.scripts();
+    const tag = scripts.tag(BASE_PATH + '/autopost.js',
+                            ScriptIntegrity.of(AUTOPOST_SCRIPT));
+    inner = inner + tag;
     res.set('Content-Security-Policy',
-            app.contentSecurityPolicy({ 'script-src': "'self'" }));
+            app.contentSecurityPolicy({ 'script-src': scripts.sources() }));
     res.status(200)
        .type('text/html')
        .set('Cache-Control', 'no-store')

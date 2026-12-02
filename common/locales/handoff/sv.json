@@ -5,7 +5,7 @@
   "common.postingTo": "skickas till: <code>{destination}</code>",
   "common.field": "fält: <code>{field}</code>, {length} base64-tecken",
   "common.relayState": "RelayState: <code>{relayState}</code>",
-  "common.autopost": "Formuläret skickas automatiskt av <code>{script}</code>. Det är en separat resurs eftersom den här tjänsten sätter <code>script-src 'none'</code> på varje svar och den här sidan lättar på det till <code>'self'</code> — ett inbäddat skript skulle inte köras, och bara knappen skulle fungera. Med skript avstängda ÄR knappen mekanismen.",
+  "common.autopost": "Formuläret skickas automatiskt av <code>{script}</code>. Det är en separat resurs eftersom den här tjänsten sätter <code>script-src 'none'</code> på varje svar och den här sidan släpper bara igenom just det skriptet, genom dess hash och en ny nonce för varje svar — ett inbäddat skript skulle inte köras, och bara knappen skulle fungera. Med skript avstängda ÄR knappen mekanismen.",
   "saml2.continueToSp": "Fortsätt till tjänsteleverantören",
   "saml2.relayStateEchoed": "RelayState: <code>{relayState}</code>, returnerad byte för byte",
   "saml2.relayStateNone": "RelayState: begäran hade ingen, så ingen returneras",

@@ -133,6 +133,7 @@ import PageLocale = require('../common/page_locale');
 
 // The static surfaces' one shell writer (#570, #576).
 import ShellDocument = require('../common/shell_document');
+import ScriptIntegrity = require('../common/script_integrity');
 // Which listener this request arrived on, and whether it answers `/authn`
 // (#472), for the language chooser's address. A LEAF.
 import listenerMap = require('../common/listener_map');
@@ -1015,6 +1016,11 @@ class ConsentScreen {
 
     // THE PAGE'S SCRIPT: the sign-in surface's bundle, brotli, gzip or
     // neither by the request's Accept-Encoding, read once by `authn.ts`.
+    // ITS BYTES, FOR THE INTEGRITY VALUE THE SHELL'S TAG CARRIES (ASVS 5.0.0
+    // 3.4.3, #2402): the same file this route serves.
+    ScriptIntegrity.register(CONSENT_SCRIPT_PATH, function () {
+      return authn.signInBundle().raw;
+    });
     app.get(CONSENT_SCRIPT_PATH, function (req, res) {
       log.debug("Entering the consent screen's script.");
       ShellDocument.sendFile(req, res, authn.signInBundle(),

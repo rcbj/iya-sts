@@ -199,12 +199,35 @@ domain can commit to HTTPS.
 
 ## Content Security Policy
 
-Every page is sent a Content Security Policy. The four applications'
-documents carry `script-src 'self'`, `style-src 'self'` and `connect-src
-'self'` (plus the origins of other listeners the page calls), and always
+Every page is sent a Content Security Policy. A page that runs a script
+names each script in `script-src` by its SHA-384 hash and by a nonce that is
+new for every response, and each `<script>` tag carries the matching
+`integrity` and `nonce` attributes (Subresource Integrity). A script that is
+not exactly the bytes the service serves is refused by the browser. The
+application documents also carry `style-src 'self'` and `connect-src 'self'`
+(plus the origins of other listeners the page calls), and always
 `frame-ancestors` and `base-uri` (`common/shell_document.ts`). There is no
 inline script and no `eval`, so a browser that enforces CSP blocks injected
-script. The service also removes scripts, event handlers and unsafe
+script.
+
+### Deployments that can break a page through the script hashes
+
+Because each page names the exact bytes of its scripts, the page and its
+scripts must come from the same build:
+
+* **A mixed-build deployment** — a rolling upgrade, or cells running
+  different images — behind a load balancer that does not keep a browser
+  on one node can send a page from one build and its script from another.
+  The browser refuses the script, and the page shows only its
+  "needs its script" notice. Keep a browser on one node for the length of
+  an upgrade (session affinity on the balancer), or drain the old nodes
+  before the new ones take traffic. A reload fixes the page once every node
+  runs the same build.
+* **A proxy or CDN that rewrites JavaScript** — minifying it, injecting a
+  monitoring snippet, or changing its encoding in a way that changes the
+  bytes — makes every scripted page fail the same way. Turn such
+  rewriting off for this service's paths, or have the CDN pass its
+  responses through unchanged. The service also removes scripts, event handlers and unsafe
 addresses from markup before it reaches the page
 ([Security in product mode](product-security.md#browser-pages)).
 
