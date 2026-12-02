@@ -81,5 +81,21 @@
   "defaultsNote": "Det som varje TLS-lyssnare ärver om inte dess egen flik eller definition säger annat.",
   "tabCertSignIn": "Certifikatinloggning",
   "certSignInNote": "Profiler för certifikatinloggning, den spärrkontroll en inloggning kräver, överlämningen till en anpassad lyssnare som ber om ett certifikat och en TLS-avslutande proxy framför en sådan. Samma inställningar finns under Protokoll → PIV.",
-  "customTabNote": "Anges i lyssnarens definition, på fliken Egna lyssnare."
+  "customTabNote": "Anges i lyssnarens definition, på fliken Egna lyssnare.",
+  "tabOutbound": "Utgående TLS",
+  "outboundNote": "Vad den här tjänsten erbjuder när den öppnar en TLS-anslutning — till en partner, en databas, ett hemlighetslager, ett e-postrelä eller något annat — som namngivna profiler i lyssnarnas egna termer, och vilket mål som använder vilken. Den mest specifika regeln vinner: ett URL-prefix, sedan en värd, sedan ett domänsuffix, sedan en CIDR och sedan standardprofilen.",
+  "outboundDefault": "Standardprofil: <code>{setting}</code>, gäller här som <code>{profile}</code>.",
+  "thProfile": "Profil",
+  "thVersions": "Versioner",
+  "thProfileMore": "Dessutom",
+  "nodeOwn": "Node.js standard",
+  "noResumption": "ingen återupptagning av session",
+  "noRenegotiation": "ingen omförhandling",
+  "plusTruststore": "plus förtroendelagret {name}",
+  "clientCertificate": "klientcertifikat",
+  "builtIn": "inbyggd",
+  "headRules": "Regler",
+  "thTarget": "Mål",
+  "thKind": "Typ",
+  "noRules": "Inga regler: varje anslutning får standardprofilen."
 }

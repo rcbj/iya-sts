@@ -93,14 +93,35 @@ Each is https with verified TLS, except SPIFFE's `http_challenge`, which fetches
 a 64-byte value over plain HTTP by its nature. `federation.outbound` turns off
 the partner back channels.
 
-**To limit these requests to hosts you name**, set
-`security.outboundAllowedHosts` to a comma-separated list: an exact host name, or
-a leading dot for a whole domain (`.example.com`). A request to any other host
-is refused before its name is resolved, in either mode; in development a listed
-host is still dialled even when it is an internal address. Empty, the default,
-allows any public host. The CRL and OCSP addresses a certificate names obey the
-same list in either mode: an http(s) address whose host is not on it is not
-dialled. See [PKI](pki.md).
+### Limit the hosts this service dials
+
+**A hardening step: fill `security.outboundAllowedHosts`.** It is empty by
+default, which allows any public host, so that a new partner works the day
+it is configured. A deployment that knows its partners should list them: a
+comma-separated list of exact host names, or a leading dot for a whole domain
+(`.example.com`, every name under it), for example
+`idp.partner.example,.trusted-partners.example,receiver.siem.example`. A
+request a partner, client or caller can influence to any other host is
+refused before its name is resolved, in either mode; in development a listed
+host is still dialled even when it is an internal address. Collect the list
+from the federation relationships, the clients' registered callbacks, the
+Shared Signals streams and the claims providers, then set it on Server
+configuration (`/admin/config`, *Web security*) or with `POST /admin-api/config/set`, and
+watch the log for refusals. The CRL and OCSP addresses a certificate names
+obey the same list in either mode: an http(s) address whose host is not on it
+is not dialled. See [PKI](pki.md).
+
+## Outbound TLS
+
+Every outbound TLS connection in the three tables above — the database, the
+secret store, mail, SCIM, Shared Signals, audit export, federation partners
+and the rest — takes its versions, suites, key-exchange groups and signature
+algorithms from an **outbound TLS profile**. In product mode the default
+offers only forward-secret AEAD suites (TLS 1.3, and ECDHE AES-GCM for TLS
+1.2) with hybrid ML-KEM key exchange first; in development it offers
+Node.js's own list. A target that needs something else is mapped to a named
+profile by URL prefix, host, domain suffix or CIDR. See
+[Outbound TLS profiles](configure-tls.md#outbound-tls-profiles).
 
 ## What is not reached
 

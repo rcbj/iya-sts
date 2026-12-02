@@ -1247,6 +1247,42 @@ class Truststores {
   }
 
   /**
+   * The certificates one truststore holds, as PEM, for a dialer that names
+   * the store itself rather than a use case: an outbound TLS profile
+   * (`common/outbound_tls_profiles.ts`), whose `truststore` is added to the
+   * anchors of the connections it governs. Anchors first, then the steps a
+   * path may take. A name nothing holds, or a store of keys rather than
+   * certificates, is a problem, not an empty list.
+   *
+   * @param realmId - the realm; the ambient one where omitted
+   * @param name - the truststore
+   * @returns `{ pems, problem }`, the problem a sentence or null
+   */
+  pemsOf(realmId: string | undefined, name: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering Truststores.pemsOf(). " + name);
+    const id = this.realmIdOf(realmId);
+    const where = this.locate(id, String(name || ''));
+    if (!where) {
+      log.debug("Leaving Truststores.pemsOf(). Unknown.");
+      return { pems: [], problem: 'no truststore is named "' + name + '"' };
+    }
+    if (where.storeKind && where.storeKind !== 'x509') {
+      log.debug("Leaving Truststores.pemsOf(). Not certificates.");
+      return { pems: [], problem: 'the truststore "' + name + '" holds ' +
+               where.storeKind + ', not X.509 certificates' };
+    }
+    const held = this.holdings(id, String(name), {});
+    if (held.problem) {
+      log.debug("Leaving Truststores.pemsOf(). " + held.problem.code);
+      return { pems: [], problem: String(held.problem.why ||
+                                         held.problem.code) };
+    }
+    log.debug("Leaving Truststores.pemsOf().");
+    return { pems: held.anchors.concat(held.intermediates), problem: null };
+  }
+
+  /**
    * Which use cases name a truststore, in a realm, by assignment or default.
    *
    * @param realmId - the realm; the ambient one where omitted
@@ -2144,6 +2180,7 @@ export = {
   stores: slot.forward('stores'),
   store: slot.forward('store'),
   certificatesOf: slot.forward('certificatesOf'),
+  pemsOf: slot.forward('pemsOf'),
   usedBy: slot.forward('usedBy'),
   create: slot.forward('create'),
   remove: slot.forward('remove'),
