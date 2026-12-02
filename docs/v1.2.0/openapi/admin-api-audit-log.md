@@ -59,6 +59,7 @@ Scope: `admin:read`.
 | `q` | query | string |  | Substring of the summary, the target or the action, case-insensitive. |
 | `code` | query | string |  | The FRONT of an error code: a whole code is one failure condition and `STS-OAUTH` every failure in that subsystem. docs/v1.2.0/error-codes.md lists them. Every refused or failed request carries a code; no code is ever sent to the client that made the request. |
 | `address` | query | string |  | The FRONT of the client's IP address, case-insensitive: a whole address is one client and `10.0.` every client in that range. A prefix rather than a substring, so `10.0.0.1` cannot match inside `110.0.0.12`. |
+| `session` | query | string |  | The session's stable id, exactly: `detail.sessionId` on the row. It is the OpenID Connect `sid`, never the cookie handle. Empty matches every row. A value that names no session matches none, which is an empty list rather than an error. |
 | `page` | query | integer |  | Which page of the match to return. CLAMPED rather than refused: a page past the end returns the last one, and the reply says which page it actually is. |
 | `per` | query | integer |  | Rows per page. Defaults to 50 and is capped at 300. On a drill-down it is SHARED by every list in the reply, which each carry a page number of their own. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
@@ -109,6 +110,7 @@ Scope: `admin:read`.
 | `filter.code` | string, or null |  |  |
 | `filter.outcome` | string, or null |  |  |
 | `filter.q` | string, or null |  |  |
+| `filter.session` | string, or null |  |  |
 | `firstRow` | integer |  |  |
 | `held` | integer |  | Events currently in the log. |
 | `knownActors` | map |  | The actors on this page that are people known here. |

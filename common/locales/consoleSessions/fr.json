@@ -67,6 +67,8 @@
   "notRecorded": "non enregistré",
   "issuedOnItTitle": "Chaque justificatif émis sous cette session",
   "issuedOnIt": "émis sur elle",
+  "auditRows": "lignes d'audit",
+  "auditRowsTitle": "Chaque ligne d'audit enregistrée pendant que ce navigateur détenait cette session",
   "ticketTableTitle": "Chaque ticket Kerberos que ce KDC a émis. Il n’y a pas de lien par session : un ticket ne porte aucun identifiant que ce service conserve.",
   "ticketTable": "le tableau des tickets",
   "grantListTitle": "Les autorisations que détient ce serveur d’autorisation, avec les jetons émis par chacune",

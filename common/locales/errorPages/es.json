@@ -2,6 +2,7 @@
   "time": "Hora (UTC)",
   "incident": "ID de incidente",
   "noIncident": "ninguno registrado",
+  "session": "Sesión",
   "background": "¿Por qué veo esta página?",
   "startOver": "Cierre esta pestaña y vuelva a empezar desde la aplicación que estaba usando. Si vuelve a ocurrir, envíe los diagnósticos de abajo a quien administre esa aplicación.",
   "portal": "Ir a su cuenta",

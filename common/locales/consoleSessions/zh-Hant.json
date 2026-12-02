@@ -67,6 +67,8 @@
   "notRecorded": "未記錄",
   "issuedOnItTitle": "在此工作階段下簽發的每一個認證",
   "issuedOnIt": "在其上簽發的",
+  "auditRows": "稽核紀錄",
+  "auditRowsTitle": "此瀏覽器持有此工作階段期間記錄的每一筆稽核紀錄",
   "ticketTableTitle": "此 KDC 鑄造的每一張 Kerberos 票證。沒有逐工作階段的連結：票證不攜帶本服務保有控制代碼的識別碼。",
   "ticketTable": "票證表格",
   "grantListTitle": "此授權伺服器保存的授權，以及每個授權所簽發的權杖",
