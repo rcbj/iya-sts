@@ -5339,6 +5339,10 @@ class AdminViews {
     // client. A prefix for `code`'s reason — `10.0.0.1` must not match
     // inside `110.0.0.12`.
     const wantedAddress = String(query.address || '').trim().toLowerCase();
+    // The session's stable id, exactly (#1332). Not lowercased: a sid is
+    // opaque. Trimmed, so a value pasted with a trailing space still
+    // matches. Empty matches every row.
+    const wantedSession = String(query.session || '').trim();
     const all = auditLog.list();
     const needle = wantedText.toLowerCase();
     const actorNeedle = wantedActor.toLowerCase();
@@ -5354,6 +5358,14 @@ class AdminViews {
       }
       if (wantedAddress && String(row.address || '').toLowerCase()
                              .indexOf(wantedAddress) !== 0) {
+        return false;
+      }
+      // THE SESSION (#1332): an exact match of detail.sessionId. Not the
+      // target, and not a prefix — two browsers can share an address,
+      // and a sid is opaque. A value that names no session matches none.
+      if (wantedSession &&
+          String((row.detail && row.detail.sessionId) || '') !==
+            wantedSession) {
         return false;
       }
       // Substring rather than equality, and case-insensitively, because the
@@ -5391,7 +5403,7 @@ class AdminViews {
       wantedCategory: wantedCategory, wantedAction: wantedAction,
       wantedOutcome: wantedOutcome, wantedActor: wantedActor,
       wantedText: wantedText, wantedCode: wantedCode,
-      wantedAddress: wantedAddress,
+      wantedAddress: wantedAddress, wantedSession: wantedSession,
       all: all, filtered: filtered, paging: paging, shown: shown,
       summary: summary,
       json: {
@@ -5412,7 +5424,8 @@ class AdminViews {
                                                             null,
                   outcome: wantedOutcome || null, actor: wantedActor || null,
                   q: wantedText || null, code: wantedCode || null,
-                  address: wantedAddress || null },
+                  address: wantedAddress || null,
+                  session: wantedSession || null },
         // The clamped values, not what was asked for: `?page=999` on a two-page
         // list reports page 2, which is the page whose rows are in the reply.
         page: paging.page, pages: paging.pages, perPage: paging.perPage,

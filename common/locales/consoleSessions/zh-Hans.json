@@ -67,6 +67,8 @@
   "notRecorded": "未记录",
   "issuedOnItTitle": "在此会话下签发的每个凭据",
   "issuedOnIt": "在其上签发的",
+  "auditRows": "审计记录",
+  "auditRowsTitle": "此浏览器持有该会话期间记录的每一条审计记录",
   "ticketTableTitle": "此 KDC 签发过的每张 Kerberos 票据。没有按会话的链接：票据不携带此服务能保留句柄的任何标识符。",
   "ticketTable": "票据表",
   "grantListTitle": "此授权服务器持有的授权，以及每项授权签发的令牌",

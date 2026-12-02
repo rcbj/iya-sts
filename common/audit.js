@@ -2556,6 +2556,20 @@ function ambientRequest() {
 }
 
 /**
+ * The stable session id of a request, or '' (#1332). The error page's
+ * diagnostics ask this of the ambient request. Never throws.
+ *
+ * @param req - the request, or null
+ * @returns the sid, or ''
+ */
+function sessionIdOf(req) {
+  log.debug("Entering sessionIdOf().");
+  const sid = req ? actorSessionOfRequest(req) : '';
+  log.debug("Leaving sessionIdOf().");
+  return sid;
+}
+
+/**
  * Installs the function that names the signed-in user of an HTTP request, for
  * `recordHttp()`.
  *
@@ -2570,8 +2584,9 @@ function setActorResolver(fn) {
 }
 
 /**
- * Installs the function that names the session an HTTP request acted as,
- * for `recordHttp()`'s `detail.sessionId` (#561).
+ * Installs the function that names the session an HTTP request acted as
+ * (#561, #1332). `record()` and `recordHttp()` put that sid in
+ * `detail.sessionId` whatever `authn.multipleAccounts` says.
  *
  * @param fn - a function from a request to a session id, '' for none
  */
@@ -2721,6 +2736,71 @@ function detailOf(source) {
   return out;
 }
 
+// The detail a row stores, with the ambient browser's stable sid
+// attached when the caller did not name one and there is room (#1332).
+//
+// A string detail is the summary, or `note` beside a summary of its own;
+// the sid is added beside that and the sentence is not passed to
+// `detailOf()`, which would keep it as character keys. A caller-supplied
+// `sessionId` is kept, including an empty one: a sign-out names the
+// session that ended, not the browser that recorded the row. A detail
+// that already holds MAX_DETAIL_KEYS keys is left alone — the HTTP row
+// of the same request still carries the sid, and raising the cap would
+// move every other row's `(more)`.
+function sessionDetail(info) {
+  log.debug("Entering sessionDetail().");
+  const given = info ? info.detail : undefined;
+  const object = !!given && typeof given === 'object' &&
+                 !Array.isArray(given);
+  if (object &&
+      Object.prototype.hasOwnProperty.call(given, 'sessionId')) {
+    log.debug("Leaving sessionDetail(). Already named.");
+    return given;
+  }
+  const req = ambientRequest();
+  const sid = req ? actorSessionOfRequest(req) : '';
+  if (!sid) {
+    log.debug("Leaving sessionDetail(). No session.");
+    return given;
+  }
+  if (typeof given === 'string') {
+    const attached = info.summary
+      ? { note: given, sessionId: sid } : { sessionId: sid };
+    log.debug("Leaving sessionDetail(). On a sentence.");
+    return attached;
+  }
+  if (given != null && !object) {
+    log.debug("Leaving sessionDetail(). Not an object.");
+    return given;
+  }
+  const base = object ? given : {};
+  if (Object.keys(base).length >= MAX_DETAIL_KEYS) {
+    log.debug("Leaving sessionDetail(). Full.");
+    return given;
+  }
+  const copy = Object.assign({}, base);
+  copy.sessionId = sid;
+  log.debug("Leaving sessionDetail().");
+  return copy;
+}
+
+// What `record()` stores. A string the caller passed, and that
+// `sessionDetail()` did not turn into an object, stays today's reading:
+// the summary, or `note` beside one.
+function storedDetail(info) {
+  log.debug("Entering storedDetail().");
+  const given = info ? info.detail : undefined;
+  const attached = sessionDetail(info);
+  if (typeof given === 'string' && attached === given) {
+    const out = info.summary ? detailOf({ note: given }) : {};
+    log.debug("Leaving storedDetail(). A sentence.");
+    return out;
+  }
+  const out = detailOf(attached);
+  log.debug("Leaving storedDetail().");
+  return out;
+}
+
 // Drop as many of the oldest events as the cap now requires. A LOOP rather than
 // a single shift, because `audit.maxEvents` is a runtime setting: lowering it
 // from 5,000 to 100 has to take effect on the next event rather than one row
@@ -2806,14 +2886,13 @@ function record(event) {
     // callers pass `detail: '<what happened>'`, and detailOf() reads its
     // argument's keys — so a string became {"0":"a","1":"d",…} and the row's
     // summary was empty. Without a summary of its own the sentence IS the
-    // summary; beside one it is kept as `note`.
+    // summary; beside one it is kept as `note`. The session id is attached
+    // in `storedDetail()` and does not replace that sentence.
     summary: trimmed((errorCode ? errorCodes.tag(errorCode) : '') +
                      (info.summary ||
                       (typeof info.detail === 'string' ? info.detail : '')),
                      MAX_SUMMARY_LENGTH),
-    detail: typeof info.detail === 'string'
-      ? (info.summary ? detailOf({ note: info.detail }) : {})
-      : detailOf(info.detail)
+    detail: storedDetail(info)
   };
   // THE CHAIN (ASVS 5.0.0 16.4.2): the checksum of the row this process wrote
   // before it in this realm, covered by this row's own checksum. A row taken
@@ -3263,14 +3342,15 @@ function recordHttp(req, res, detail) {
   }
   // THE MANAGEMENT API'S CALLER IS THE SUBJECT OF ITS TOKEN (#446,
   // 2026-10-05): `mgmt-api/admin_api.ts`'s gate leaves the subject it
-  // verified on `res.locals.apiCaller`, and that is who made this call —
-  // not whoever's sign-on cookie the request happened to carry, which is
-  // what the resolver reads. Only the token gates of the three APIs write it.
+  // verified on `res.locals.apiCaller`, and that is who made this call.
+  // Only the token gates of the three APIs write it.
+  // THE BROWSER SESSION IS A DIFFERENT FACT (#1332). A console call is
+  // made by the token's subject and by the browser that holds the
+  // sign-on cookie. The actor stays the token subject. The session id
+  // is the cookie's stable sid, recorded even when `apiCaller` is set.
   const caller = res.locals && res.locals.apiCaller;
   const actor = (caller && String(caller.name || '')) || actorOfRequest(req);
-  // WHICH SESSION (#561): named only where the resolver names one — with
-  // several accounts in one browser — so a row is unchanged otherwise.
-  const actorSession = caller ? '' : actorSessionOfRequest(req);
+  const actorSession = actorSessionOfRequest(req);
   const posted = (action === 'admin.change' || action === 'api.change')
     ? actionOf(req) : '';
   const statusOutcome = outcomeOfStatus(res.statusCode);
@@ -4008,6 +4088,7 @@ module.exports = {
   withSource: withSource,
   currentAddress: ambientAddress,
   currentRequest: ambientRequest,
+  sessionIdOf: sessionIdOf,
   currentActor: ambientActor,
   list: list,
   localEvents: localEvents,
