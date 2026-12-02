@@ -154,6 +154,28 @@ behaves as before #1360; the node logs `STS-PKI-0239` once and
 `/admin/pki/trust` draws it red. Setting it back in `extra_environment` needs
 a revocation check set back with it.
 
+**And the hosts a product node may fetch revocation from on a private
+address (#2403):** `STS_PKI_REVOCATION_INTERNAL_HOSTS` in the same
+`node_environment`, from `revocation_internal_hosts` (variables.tf). **Its
+default is `""`, none**, because this directory is what operators deploy to
+production too, and an entry widens what a certificate may make the nodes
+dial (ASVS 5.0.0 1.3.6). The value `vpc` is the region's private DNS domain
+(`locals.tf`: `.<region>.compute.internal`, `.ec2.internal` in us-east-1),
+and ONLY the test environments set it, in `envs/testidp.tfvars`,
+`envs/testidpna.tfvars` and `envs/ci.tfvars` (the environment
+`--target=aws-ephemeral` and `aws-cluster.yml` apply). A job's realm that
+turns revocation checking back on presents certificates whose CRL the JOB
+serves (`tests/protocol/test_crl_host.js`), and in the callback task that is
+the task's private address, which a product node refuses unless it is listed
+(`STS-PKI-0326`). The address is not known until the task starts, so
+`runner/run-in-task.sh` serves the lists at the task's private DNS NAME
+(`TEST_CRL_HOST`, from the metadata's `PrivateDNSName`, or built from the
+address and the region) and those environments list its domain. The cost
+there is that any host of the VPC with an AWS private name may be named as a
+revocation address; nothing else that dials (`security.outboundAllowedHosts`,
+federation, GNAP) reads the list. **A new test environment that runs the
+callback jobs owes the same line in its tfvars.**
+
 **636 PRESENTS WHATEVER 443 DOES, AND NO TERRAFORM MAKES THAT SO.**
 `ldap/ldap_server.js` builds its LDAPS listener from
 `tlsServer.serverCertificate()` — the one record every socket in the process

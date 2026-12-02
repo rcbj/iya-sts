@@ -127,6 +127,14 @@ locals {
     # revocation check.
     STS_PKI_PARANOID = "off"
 
+    # WHERE A PRODUCT NODE MAY FETCH A CRL ON A PRIVATE ADDRESS (#2403). A
+    # product node refuses a revocation address that resolves inside its own
+    # network (STS-PKI-0326) unless the host is listed here. None by default;
+    # the test environments list the VPC's private DNS domain, where the
+    # suite's callback task serves the CRLs its jobs name (runner/
+    # run-in-task.sh, TEST_CRL_HOST). variables.tf and locals.tf.
+    STS_PKI_REVOCATION_INTERNAL_HOSTS = local.revocation_internal_hosts
+
     # The directory's ceiling, as the ENVIRONMENT's value rather than an
     # override, so resetting the override the bulk loads leave lands here
     # (variables.tf, reset-environment.js).

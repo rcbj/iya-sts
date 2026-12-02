@@ -1216,8 +1216,12 @@ address that was checked, so a name cannot answer differently the second
 time. The host list `security.outboundAllowedHosts` applies to `ldap:` and
 `ldaps:` addresses too. A certificate authority that publishes its revocation
 on an internal host keeps working when that host is named in
-`pki.revocationInternalHosts`. Development mode dials internal addresses as
-before. These fetches also share the outbound connection caps
+`pki.revocationInternalHosts`. An entry there is an exact host name or a
+domain beginning with a dot; a domain of one label (`.internal`) is refused
+(`STS-PKI-0327`). The check counts labels and does not consult the public
+suffix list, so a public suffix of two labels (`.co.uk`) is accepted: name
+your own domain or your hosts, never a suffix. Development mode dials
+internal addresses as before. These fetches also share the outbound connection caps
 (`federation.outboundMaxSockets`, `federation.outboundMaxTotalSockets`).
 
 **A certificate that names NOTHING — no CRL, no OCSP responder — can never be

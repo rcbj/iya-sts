@@ -851,7 +851,14 @@ newest 1000 rows. With it, the last thirty days stay, which is the window
 [audit export](audit-export.md) has to copy them out. A removed realm's rows
 leave as they pass that age. To keep another age, replace
 `sts_audit_floor_age_ms()` as the table owner (on MariaDB, the constant in
-both procedures), and again after any later run of `schema.sql`.
+both procedures, keeping each procedure's `COMMENT
+'sts-audit-floor-ms=<ms>'` with the new age), and again after any later run
+of `schema.sql`. The service checks at its start that the floor is there,
+and **/admin/mode** reports `audit-retention-floor` as not met when it is
+not (`STS-AUDIT-0024`): on PostgreSQL it reads the functions' bodies, and on
+MariaDB, where a procedure's body is shown only to the account that defined
+it, it reads that comment, which the application account can read and cannot
+change.
 
 **A row is never re-sealed.** Data-key rotation re-seals other tables with
 `UPDATE`, which this table refuses. Its rows are counted against their data

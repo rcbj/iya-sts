@@ -1440,10 +1440,14 @@ function create(given) {
   // carries on past a store that refused to purge, so the new realm must not
   // inherit what that store kept for the old one. Each purge empties one
   // partition and is safe to run twice.
+  // A realm another process defined (`replicated`) purges this process's
+  // partitions only, for remove()'s reason: the rows in the store under
+  // this id are the new realm's.
   if (retired.has(id)) {
+    const purgeInfo = { replicated: !!(spec && spec.replicated) };
     purges.forEach(function (purge) {
       try {
-        purge(id);
+        purge(id, purgeInfo);
       } catch (e) {
         log.warn(errorCodes.tag('STS-CORE-0020') +
                  'realms: a store refused to purge "' + id + '" before it ' +
@@ -2163,7 +2167,8 @@ const retired = new Set();
 /**
  * Registers a purge that runs when a realm is removed.
  *
- * @param fn - called with the removed realm's id
+ * @param fn - called with the removed realm's id and `{ replicated }`; a
+ *   replicated removal must delete nothing from the store
  */
 function onRemove(fn) {
   log.debug("Entering onRemove().");
@@ -2826,11 +2831,21 @@ async function retireMarked(realm, o) {
  * Removes a realm at once and purges every store of it.
  *
  * @param id - the realm id
+ * @param options - `{ replicated }`: true when another process removed the
+ *   realm (or removed it and defined it again), so the purges forget only
+ *   what this process holds and delete nothing from the store
  * @returns `{ ok: true, errors: [], realm }`, or `{ ok: false, errors }` with
  *   an error code
  */
-function remove(id) {
+function remove(id, options) {
   log.debug("Entering remove(). id=" + id);
+  // A REMOVAL ANOTHER PROCESS MADE IS ITS TO WRITE DOWN (#2403's follow-up).
+  // Every purge is handed `{ replicated }`, and the two that delete rows
+  // from the store (the keystore's and the used-assertion history's) leave
+  // the store alone for one: the node that removed the realm deleted them
+  // already, and where the id has been defined again since, the rows under
+  // it are the NEW realm's, written by the node that defined it.
+  const purgeInfo = { replicated: !!(options && options.replicated) };
   const realm = realms.get(String(id || ''));
   if (!realm) {
     log.debug("Leaving remove(). No such realm.");
@@ -2846,7 +2861,7 @@ function remove(id) {
   unarrived.delete(realm.id);
   purges.forEach(function (purge) {
     try {
-      purge(realm.id);
+      purge(realm.id, purgeInfo);
     } catch (e) {
       // A store that cannot purge itself must not stop the others from
       // purging, and it must not leave the registry row behind either — the
@@ -2866,6 +2881,7 @@ function remove(id) {
   // something the nodes agree on to make the copies one record.
   changed(realm.id, 'remove', {
     createdAt: realm.createdAt,
+    replicated: purgeInfo.replicated,
     fields: fieldsHeld(realm)
   });
   log.debug("Leaving remove(). " + purges.length + " store(s) purged.");

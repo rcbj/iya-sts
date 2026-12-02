@@ -136,6 +136,7 @@
   "field.listOrRealm": ", eller realm (sfärens lista)",
   "field.thisProfile": "den här profilen",
   "field.defaultRealmProfile": "standardsfärens profil",
+  "field.flooredProfile": "den här profilen, höjd till lägsta värdet",
   "field.builtIn": "inbyggt standardvärde",
   "schemaTable.objectClass": "Objektklass",
   "schemaTable.whatItIs": "Vad det är",

@@ -136,6 +136,7 @@
   "field.listOrRealm": ", or realm (the realm's list)",
   "field.thisProfile": "this profile",
   "field.defaultRealmProfile": "the default realm's profile",
+  "field.flooredProfile": "this profile, raised to the minimum",
   "field.builtIn": "built-in default",
   "schemaTable.objectClass": "Object class",
   "schemaTable.whatItIs": "What it is",

@@ -3161,7 +3161,7 @@ async function rotate(realmId) {
 // this runs, and taking down a removal that has otherwise succeeded would
 // leave the service holding a realm the caller was told was deleted.
 // ---------------------------------------------------------------------------
-realms.onRemove(function (id) {
+realms.onRemove(function (id, info) {
   const realmId = String(id || '');
   log.debug('Entering the keystore realm purge. realm=' + realmId);
   // The timer first, for the reason rotate() gives: dropping the entry alone
@@ -3203,6 +3203,16 @@ realms.onRemove(function (id) {
   });
   if (!store || typeof store.deleteKeys !== 'function') {
     log.debug('Leaving the keystore realm purge. Nothing is stored.');
+    return;
+  }
+  // A REMOVAL ANOTHER PROCESS MADE DELETES NOTHING HERE (#2403's
+  // follow-up): that process deleted the rows, and where the id has been
+  // defined again since, the rows under it are the new realm's key set,
+  // certificate authority and data keys. Deleting them would leave every
+  // other process to make keys of its own for the new realm.
+  if (info && info.replicated) {
+    log.debug('Leaving the keystore realm purge. Removed elsewhere; the ' +
+              'store is that process\'s to change.');
     return;
   }
   Promise.resolve().then(function () {

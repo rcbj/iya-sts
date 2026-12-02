@@ -35,7 +35,11 @@
 // runner's name on the compose network, `tests`), which is the address
 // `sts_outbound_tls.js` and the GNAP push jobs already stand their listeners
 // on, for the same reason. `localhost` when neither is set: a hand run against
-// a service on the same host. The server is `unref()`ed, so it never keeps a
+// a service on the same host. `TEST_CRL_HOST` comes first (#2403): in an AWS
+// callback task it is the task's private DNS NAME, which the environment's
+// nodes list in `pki.revocationInternalHosts` — a product node refuses a CRL
+// on a private address it is not told about, and the task's address is not
+// known until it starts. The server is `unref()`ed, so it never keeps a
 // job alive. A job that mints a chain and exits takes its list with it, which
 // is right: its certificates are not presented after it has gone.
 //
@@ -69,7 +73,8 @@ const asn1js = require(require.resolve("asn1js", { paths: [VENDORED] }));
 function hostName() {
   log.debug("Entering hostName().");
   log.debug("Leaving hostName().");
-  return String(process.env.OUTBOUND_TEST_HOST ||
+  return String(process.env.TEST_CRL_HOST ||
+                process.env.OUTBOUND_TEST_HOST ||
                 process.env.GNAP_PUSH_HOST || "localhost");
 }
 

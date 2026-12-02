@@ -943,8 +943,9 @@ function auditAppendOnlyWaivers() {
     { requirement: 'audit-append-only', section: 'ASVS 5.0.0 16.4.2',
       level: 'MUST', setting: 'persistence.databaseUrl' }] : [];
   // #2403: the functions without their thirty-day floor — a store that ran
-  // an earlier copy of the upgrade script. `false` only: null is a MariaDB
-  // body this role cannot read, which is not evidence of anything.
+  // an earlier copy of the upgrade script. On MariaDB the procedures' COMMENT
+  // is the marker (a body is the definer's to read). `false` only: a driver
+  // that cannot say answers nothing.
   if (probe && probe.present && probe.functions && probe.floor === false) {
     out.push({ requirement: 'audit-retention-floor',
                section: 'ASVS 5.0.0 16.4.2', level: 'MUST',

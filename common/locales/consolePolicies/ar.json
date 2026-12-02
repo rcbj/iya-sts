@@ -136,6 +136,7 @@
   "field.listOrRealm": "، أو realm (قائمة نطاق الثقة)",
   "field.thisProfile": "ملف التعريف هذا",
   "field.defaultRealmProfile": "ملف تعريف نطاق الثقة الافتراضي",
+  "field.flooredProfile": "ملف التعريف هذا، مرفوعًا إلى الحد الأدنى",
   "field.builtIn": "افتراضي مدمج",
   "schemaTable.objectClass": "فئة الكائن",
   "schemaTable.whatItIs": "ما هو",

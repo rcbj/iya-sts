@@ -5197,14 +5197,48 @@ function openStore(chosen, resolvedUrl, globalUrls) {
   });
 }
 
+// WHICH REALM OF AN ID A STORED ROW IS, AGAINST THE ONE HELD HERE (#2403's
+// follow-up). `createdAt` is the registry's name for the instance: a realm
+// removed and defined again under the same id is a different realm with a
+// later `createdAt`, and `audit.js`'s `instanceSince()` reads it to show
+// a realm's administrators none of the predecessor's rows. Answers `same`,
+// `recreated` (both set and different: another node removed the realm and
+// defined it again before this process saw the id missing), or `adopt` (one
+// side has none — a row or a realm from before createdAt was carried — and
+// the stored value, when it has one, is taken).
+//
+// TWO CLOCKS: `createdAt` is the creating node's `Date.now()`, so the two
+// sides are compared for EQUALITY only, never for order. The audit filter
+// compares it with each row's `at`, which is the recording node's clock, so
+// nodes whose clocks disagree by a few seconds may show or hide the rows
+// recorded within that skew of the moment the realm was defined. The store
+// does not move `createdAt` (`created_at` is written once), so every node
+// agrees on the value itself.
+function realmInstance(row, held) {
+  log.debug("Entering realmInstance().");
+  const stored = Number((row || {}).createdAt) || 0;
+  const live = Number((held || {}).createdAt) || 0;
+  if (stored > 0 && live > 0 && stored !== live) {
+    log.debug("Leaving realmInstance(). Recreated.");
+    return 'recreated';
+  }
+  if (stored > 0 && stored !== live) {
+    log.debug("Leaving realmInstance(). Adopt the stored value.");
+    return 'adopt';
+  }
+  log.debug("Leaving realmInstance(). Same.");
+  return 'same';
+}
+
 // The realm rows, put back through the door an operator uses. See start()'s
 // step 2 — this is the reason `realms.create()` is called rather than the
 // registry being written into directly.
 // `replicated` SEPARATES TWO CALLERS THAT WANT OPPOSITE THINGS FROM AN EXISTING
-// REALM (2026-09-07). At STARTUP a realm already present was defined by an
-// appconfig file or an environment variable, and something a person wrote down
-// for this run beats a row this module wrote during the last one — so it is
-// left alone. Applying a change ANOTHER PROCESS just made is the reverse: the
+// REALM (2026-09-07). At STARTUP a realm already present was defined before
+// the restore ran (a test or a tool that creates realms before `start()`;
+// appconfig files define none since realms moved to the store), and the
+// stored row does not overwrite it — so it is left alone. Applying a change
+// ANOTHER PROCESS just made is the reverse: the
 // realm exists here precisely because it replicated, and skipping it threw away
 // the only thing that changed.
 //
@@ -5220,17 +5254,41 @@ function restoreRealms(rows, replicated, refused) {
   let made = 0;
   let unchanged = 0;
   rows.forEach(function (row) {
-    const existing = realms.get(row.id);
+    let existing = realms.get(row.id);
     if (existing && !replicated) {
-      // Already defined, which means an appconfig file or an environment
-      // variable defined it before this ran. The stored row does not overwrite
-      // it: something a person wrote down for THIS run beats something this
-      // module wrote down during the last one.
+      // Already defined before the restore ran. The stored row does not
+      // overwrite it: a realm this run defined before the store was read
+      // beats a row this module wrote down during the last one.
       log.warn('persistence: the realm "' + row.id + '" is already defined; ' +
                'the stored row was left alone.');
       return;
     }
-    if (existing && replicated &&
+    const instance = existing && replicated
+      ? realmInstance(row, existing) : 'same';
+    if (instance === 'recreated') {
+      // REMOVED AND DEFINED AGAIN ELSEWHERE, AND THIS PROCESS NEVER SAW THE
+      // ID MISSING (#2403's follow-up). An update would keep this process's
+      // `createdAt`, and with it every store it holds for the predecessor:
+      // its sessions, its tokens, its audit ring, and the audit filter
+      // reading the predecessor's last thirty days as the new realm's. So it
+      // is what the two steps would have been here — the predecessor
+      // removed, `replicated` so nothing is deleted from the store (the rows
+      // under this id are the new realm's), and the new one created from
+      // the stored row.
+      log.info('persistence: the "' + row.id + '" realm was removed and ' +
+               'defined again by another node; the realm held here is ' +
+               'replaced.');
+      realms.remove(row.id, { replicated: true });
+      if (typeof replication.forgetDeferred === 'function') {
+        replication.forgetDeferred(row.id);
+      }
+      // Its directory rows in the store are the new realm's; what the
+      // shadow remembers is the predecessor's. See applyRealmsRead()'s
+      // `gone` for the same step.
+      shadow.delete(row.id);
+      existing = null;
+    }
+    if (existing && replicated && instance === 'same' &&
         !realmChangeOf(row, liveRealmRow(existing))) {
       // AN UNCHANGED ROW IS NOT AN UPDATE (2026-11-18). applyRealmsChange()
       // hands EVERY stored realm here whenever ANY realm row changes, so
@@ -5272,6 +5330,12 @@ function restoreRealms(rows, replicated, refused) {
         if (refused) {
           refused.add(row.id);
         }
+        return;
+      }
+      // `update()` never changes `createdAt`, so a stored one this process
+      // lacks is copied here, as the create path below does.
+      if (instance === 'adopt') {
+        existing.createdAt = Number(row.createdAt);
       }
       return;
     }
@@ -6427,7 +6491,10 @@ function applyRealmsRead(attempt) {
       return !removedHere.has(row.id);
     }).map(function (row) {
       const mine = pendingById.get(row.id);
-      if (!mine || !realmShadow.has(row.id)) {
+      // Nor onto a realm defined again elsewhere: what this process changed
+      // was the predecessor's (realmInstance()).
+      if (!mine || !realmShadow.has(row.id) ||
+          realmInstance(row, mine.row) === 'recreated') {
         return row;
       }
       const overrides = Object.assign({}, row.overrides || {});
@@ -6475,7 +6542,8 @@ function applyRealmsRead(attempt) {
       gone.forEach(function (id) {
         log.info('persistence: the "' + id + '" realm was removed by another ' +
                  'node; removing it here.');
-        realms.remove(id);
+        // `replicated`: that node deleted its rows from the store.
+        realms.remove(id, { replicated: true });
         if (typeof replication.forgetDeferred === 'function') {
           replication.forgetDeferred(id);
         }

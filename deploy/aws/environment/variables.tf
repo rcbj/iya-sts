@@ -81,6 +81,23 @@ variable "ldap_max_entries" {
   default     = 50000
 }
 
+variable "revocation_internal_hosts" {
+  description = <<-EOT
+    pki.revocationInternalHosts on every node (STS_PKI_REVOCATION_INTERNAL_HOSTS,
+    #2403): the hosts a product node may fetch a CRL or OCSP answer from
+    although they resolve to a private address (STS-PKI-0326 otherwise). ""
+    (the default) lists none, which is what a production install wants: an
+    entry widens what a certificate may make the nodes dial. "vpc" is the
+    region's private DNS domain (".<region>.compute.internal", ".ec2.internal"
+    in us-east-1), where the suite's callback task serves the CRLs its jobs
+    name (runner/run-in-task.sh, TEST_CRL_HOST); the TEST environments set it
+    in envs/<env>.tfvars (testidp, testidpna, ci) and nothing else should.
+    Anything else is passed as written.
+  EOT
+  type        = string
+  default     = ""
+}
+
 variable "applications_max" {
   description = <<-EOT
     How many entries the default realm's ou=applications may hold

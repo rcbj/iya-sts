@@ -1464,6 +1464,12 @@ function hostAllowed(text) {
 // A LEADING-DOT ENTRY OF ONE LABEL (`.com`, `.internal`) would unpin a whole
 // top-level domain, so it is refused at the write (the rule below) and
 // ignored if a value set elsewhere still holds one.
+//
+// THE RULE COUNTS LABELS AND KNOWS NO PUBLIC SUFFIX: `.co.uk` or
+// `.compute.internal` is two labels and passes. No public suffix list is in
+// this tree, and the operator writing the list is the one who would be
+// unpinning their own deployment, so the limit is documented
+// (docs/v1.2.0/pki.md) rather than a list vendored for one check.
 function wholeTopLevelDomain(entry) {
   log.debug("Entering wholeTopLevelDomain().");
   log.debug("Leaving wholeTopLevelDomain().");

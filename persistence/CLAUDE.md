@@ -1871,19 +1871,35 @@ ticket; what a reader of this directory needs:
   statements, so a store already at version 33 takes it by running that
   file again; no schema version moves. **A store that ran the earlier copy
   is detected**: `auditPrivileges()` answers `floor` (PostgreSQL: the
-  function exists and both bodies name it; MariaDB: both bodies carry the
-  constant, `null` where this role cannot read a body), the front process
+  function exists and both bodies name it; MariaDB: both procedures carry
+  the COMMENT `sts-audit-floor-ms=<ms>` the scripts write — a body is shown
+  only to its definer, so the application role, holding EXECUTE alone,
+  cannot read one, while every role that may call a procedure reads its
+  comment and none without ALTER ROUTINE can change it; a body the role
+  can read and that holds the constant counts too), the front process
   logs `STS-AUDIT-0024` once, and `/admin/mode`'s `audit-append-only` row
   carries `audit-retention-floor` as not met. MariaDB reads the clock with
   `UNIX_TIMESTAMP()` and no argument, the epoch whatever the session's
   time zone.
 * **A REALM DEFINED AGAIN READS NONE OF ITS PREDECESSOR'S ROWS (#2403).**
   The floor keeps a removed realm's last thirty days, and a realm removed
-  and defined again under the same id would read them. `audit.js`'s
-  `ofCurrentInstance()` keeps only the rows recorded since the realm's
-  `createdAt` (the registry's own name for which realm of an id this is);
-  `merged()` and `restoreFromStore()` read through it, and the default
-  realm, never removed, keeps everything. A read filter rather than an
+  and defined again under the same id would read them. `audit.js` keeps
+  only the rows recorded since the realm's `createdAt` (the registry's own
+  name for which realm of an id this is; `instanceSince()`, the per-row
+  test inlined in `merged()` and `restoreFromStore()`), and the default
+  realm, never removed, keeps everything. **Two clocks**: `createdAt` is
+  the defining node's and a row's `at` the recording node's, so where nodes'
+  clocks disagree, rows recorded within that skew of the definition may be
+  shown or hidden. **And every node holds the same `createdAt`**: a node
+  that replicates a realm removed and defined again before it ever saw the
+  id missing reads a stored `createdAt` that differs from its own, and
+  `restoreRealms()` treats that as the removal and the creation
+  (`realmInstance()`): the predecessor is removed here `replicated` — its
+  partitions purged, nothing deleted from the store, whose rows under the id
+  are the new realm's (the keystore's and the used-assertion history's
+  purges skip the store for a replicated removal) — and the new realm is
+  created from the stored row. A stored `createdAt` this process lacks is
+  copied onto its realm. `tests/realm_recreated_across_nodes.js`. A read filter rather than an
   instance written into each row, so the row, its chain checksums and the
   API's closed model are unchanged and the rows already stored are covered.
   rcbj approved keying by the realm instance. `tests/audit_realm_instance.js`.

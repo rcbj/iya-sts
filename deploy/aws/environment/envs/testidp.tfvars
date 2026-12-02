@@ -153,3 +153,9 @@ mail_ses_domain = "test-idp.iyasec.io"
 # (`@suite.example.test` and the like), and each is sent security notices.
 # IAM refuses those before SES counts or delivers them.
 mail_allowed_recipients = ["*@iyasec.io"]
+
+# THE SUITE'S CALLBACK TASK SERVES ITS JOBS' CRLs AT ITS PRIVATE DNS NAME
+# (#2403, runner/run-in-task.sh's TEST_CRL_HOST), and a product node fetches
+# revocation from a private address only for a host it is told about. A test
+# environment only: a production install leaves this at its default, none.
+revocation_internal_hosts = "vpc"

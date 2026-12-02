@@ -720,12 +720,17 @@ CREATE INDEX IF NOT EXISTS sts_audit_at ON sts_audit (realm, at, origin, seq);
 -- as NOW() is read in it, and moves across a DST change). Written into each
 -- statement rather than a stored function, which MariaDB with binary
 -- logging lets only a SUPER account create; an owner who wants another age
--- replaces both procedures.
-CREATE OR REPLACE PROCEDURE sts_audit_retain(IN p_realm VARCHAR(64), IN p_keep BIGINT) SQL SECURITY DEFINER DELETE a FROM sts_audit a JOIN (SELECT at, origin, seq FROM (SELECT at, origin, seq, ROW_NUMBER() OVER (ORDER BY at DESC, origin DESC, seq DESC) AS rn FROM sts_audit WHERE realm = p_realm) ranked WHERE rn = GREATEST(COALESCE(p_keep, 0), 1000)) edge ON a.realm = p_realm AND (a.at, a.origin, a.seq) < (edge.at, edge.origin, edge.seq) AND a.at < UNIX_TIMESTAMP() * 1000 - 2592000000;
+-- replaces both procedures. Each carries the COMMENT
+-- 'sts-audit-floor-ms=<ms>', which is how the service tells a store that
+-- has the floor: the application account cannot read a procedure's body
+-- (information_schema shows it only to the definer) but can read its
+-- comment, and cannot change it (ALTER ROUTINE). A replacement keeps the
+-- comment, with its own age.
+CREATE OR REPLACE PROCEDURE sts_audit_retain(IN p_realm VARCHAR(64), IN p_keep BIGINT) SQL SECURITY DEFINER COMMENT 'sts-audit-floor-ms=2592000000' DELETE a FROM sts_audit a JOIN (SELECT at, origin, seq FROM (SELECT at, origin, seq, ROW_NUMBER() OVER (ORDER BY at DESC, origin DESC, seq DESC) AS rn FROM sts_audit WHERE realm = p_realm) ranked WHERE rn = GREATEST(COALESCE(p_keep, 0), 1000)) edge ON a.realm = p_realm AND (a.at, a.origin, a.seq) < (edge.at, edge.origin, edge.seq) AND a.at < UNIX_TIMESTAMP() * 1000 - 2592000000;
 
 -- A realm's rows only when the realm is gone from sts_realms or retiring,
 -- only those older than thirty days, and never the default realm's.
-CREATE OR REPLACE PROCEDURE sts_audit_purge_realm(IN p_realm VARCHAR(64)) SQL SECURITY DEFINER DELETE FROM sts_audit WHERE realm = p_realm AND p_realm NOT IN ('', 'default') AND NOT EXISTS (SELECT 1 FROM sts_realms r WHERE r.id = p_realm AND r.retiring_at IS NULL) AND at < UNIX_TIMESTAMP() * 1000 - 2592000000;
+CREATE OR REPLACE PROCEDURE sts_audit_purge_realm(IN p_realm VARCHAR(64)) SQL SECURITY DEFINER COMMENT 'sts-audit-floor-ms=2592000000' DELETE FROM sts_audit WHERE realm = p_realm AND p_realm NOT IN ('', 'default') AND NOT EXISTS (SELECT 1 FROM sts_realms r WHERE r.id = p_realm AND r.retiring_at IS NULL) AND at < UNIX_TIMESTAMP() * 1000 - 2592000000;
 
 -- The same number as PostgreSQL's, so there is one SCHEMA_VERSION.
 INSERT IGNORE INTO sts_schema (version) VALUES (34);

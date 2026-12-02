@@ -136,6 +136,7 @@
   "field.listOrRealm": ", या realm (विश्वास क्षेत्र की सूची)",
   "field.thisProfile": "यह प्रोफ़ाइल",
   "field.defaultRealmProfile": "डिफ़ॉल्ट विश्वास क्षेत्र की प्रोफ़ाइल",
+  "field.flooredProfile": "यह प्रोफ़ाइल, न्यूनतम तक बढ़ाई गई",
   "field.builtIn": "अंतर्निहित डिफ़ॉल्ट",
   "schemaTable.objectClass": "ऑब्जेक्ट क्लास",
   "schemaTable.whatItIs": "यह क्या है",

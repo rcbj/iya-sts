@@ -18,6 +18,9 @@
 //   2. The embedded debugger follows `debugger.enabled`'s own `auto` (off in
 //      product, which both files run) rather than `on`.
 //   3. The test stack, which is not shipped, is left as it was.
+//   4. The AWS environments list the region's private DNS domain in
+//      pki.revocationInternalHosts, where the callback task serves the CRLs
+//      of its jobs at its private name.
 // ===========================================================================
 
 const fs = require('fs');
@@ -64,6 +67,45 @@ function run(t) {
   t.check(/STS_PKI_REVOCATION_INTERNAL_HOSTS=\$\{STS_PKI_REVOCATION_INTERNAL_HOSTS:-tests,xacml-pep,/
             .test(tests),
           '3: the test stack names its own CRL hosts for product mode');
+  // 4. AND THE AWS ENVIRONMENTS, which run product: a node lists no
+  // internal revocation host unless its environment says so, only the test
+  // environments name the VPC's private DNS domain, the callback task serves
+  // its jobs' CRLs at its private name, and the CRL host reads that first.
+  const ecs = read('deploy/aws/environment/ecs.tf');
+  const locals = read('deploy/aws/environment/locals.tf');
+  const variables = read('deploy/aws/environment/variables.tf');
+  const envDir = 'deploy/aws/environment/envs';
+  const naming = require('fs').readdirSync(path.join(ROOT, envDir))
+    .filter(function (name) {
+      return /\.tfvars$/.test(name) &&
+        /^revocation_internal_hosts\s*=/m.test(read(envDir + '/' + name));
+    }).sort();
+  const hostsVariable = (/variable "revocation_internal_hosts" \{[\s\S]*?\n\}\n/
+    .exec(variables) || [''])[0];
+  t.check(/^\s*default\s+= ""$/m.test(hostsVariable),
+          '4: revocation_internal_hosts lists nothing by default',
+          hostsVariable.slice(-60));
+  t.check(naming.join() === 'ci.tfvars,testidp.tfvars,testidpna.tfvars' &&
+          naming.every(function (name) {
+            return /^revocation_internal_hosts\s*=\s*"vpc"$/m
+              .test(read(envDir + '/' + name));
+          }),
+          '4: only the test environments name the VPC domain',
+          naming.join());
+  const task = read('deploy/aws/runner/run-in-task.sh');
+  const crlHost = read('tests/protocol/test_crl_host.js');
+  t.check(/^\s+STS_PKI_REVOCATION_INTERNAL_HOSTS = local\.revocation_internal_hosts$/m
+            .test(ecs) &&
+          /\.\$\{local\.region\}\.compute\.internal/.test(locals) &&
+          /"\.ec2\.internal"/.test(locals),
+          '4: the environment passes the list to every node, and "vpc" is ' +
+          'the region\'s private DNS domain');
+  t.check(/^export TEST_CRL_HOST="\$\{TASK_NAME:-\$\{GNAP_PUSH_HOST\}\}"$/m
+            .test(task) && /PrivateDNSName/.test(task),
+          '4: the callback task serves the jobs\' CRLs at its private name');
+  t.check(/process\.env\.TEST_CRL_HOST \|\|\s+process\.env\.OUTBOUND_TEST_HOST/
+            .test(crlHost),
+          '4: and the CRL host reads that name first');
   log.debug("Leaving run().");
 }
 

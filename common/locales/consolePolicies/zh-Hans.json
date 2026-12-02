@@ -136,6 +136,7 @@
   "field.listOrRealm": "，或 realm（该领域的列表）",
   "field.thisProfile": "此配置文件",
   "field.defaultRealmProfile": "默认领域的配置文件",
+  "field.flooredProfile": "此配置文件，已提高到最低值",
   "field.builtIn": "内置默认值",
   "schemaTable.objectClass": "对象类",
   "schemaTable.whatItIs": "说明",

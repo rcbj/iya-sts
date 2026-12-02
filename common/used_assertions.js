@@ -1186,12 +1186,19 @@ function summary() {
 // A realm that is removed takes its history with it: the realm's clients and
 // their keys are gone too, so nothing it held could verify again. Called
 // synchronously by `realms.remove()`, which catches a throw per hook.
-realms.onRemove(function (realmId) {
+realms.onRemove(function (realmId, info) {
   log.debug("Entering the used-assertions realm removal hook. realm=" +
             realmId);
   partitions.delete(realmId);
   dirtyRealms.delete(realmId);
   lastKnownLive.delete(realmId);
+  // A removal another process made is that process's to delete from the
+  // store; where the id is defined again, the rows are the new realm's.
+  if (info && info.replicated) {
+    log.debug("Leaving the used-assertions realm removal hook. Removed " +
+              "elsewhere.");
+    return;
+  }
   if (store.driver && typeof store.driver.removeUsedAssertions === 'function') {
     Promise.resolve().then(function () {
       return store.driver.removeUsedAssertions(realmId);

@@ -205,26 +205,26 @@ function create(deps) {
       '(SELECT COUNT(*) FROM information_schema.user_privileges WHERE ' +
       'grantee = ' + grantee + ' AND privilege_type IN ' + verbs +
       ')) AS writable, ' +
-      // #2403: the thirty-day floor, written into both procedures. Their
-      // bodies are readable only by a definer or a role with SELECT on
-      // mysql.proc; one this role cannot read is unknown (floor null), not
-      // missing.
+      // #2403: the thirty-day floor. A procedure's BODY is shown only to
+      // its definer (routine_definition is NULL to this role, which holds
+      // EXECUTE alone), so the marker is the procedure's COMMENT,
+      // 'sts-audit-floor-ms=<ms>', which the schema and the upgrade write
+      // and every role that may call the procedure can read, and which
+      // only a role with ALTER ROUTINE can change. A body this role CAN
+      // read (it is the definer) is asked too, for a store that ran the
+      // statements before they carried the comment.
       '(SELECT COUNT(*) FROM information_schema.routines WHERE ' +
       'routine_schema = DATABASE() AND routine_name IN ' +
       '(\'sts_audit_retain\', \'sts_audit_purge_realm\') AND ' +
-      'routine_definition IS NOT NULL) AS readable, ' +
-      '(SELECT COUNT(*) FROM information_schema.routines WHERE ' +
-      'routine_schema = DATABASE() AND routine_name IN ' +
-      '(\'sts_audit_retain\', \'sts_audit_purge_realm\') AND ' +
-      'routine_definition LIKE \'%2592000000%\') AS floored';
+      '(routine_comment LIKE \'sts-audit-floor-ms=%\' OR ' +
+      'routine_definition LIKE \'%2592000000%\')) AS floored';
     log.debug("Leaving auditPrivileges().");
     return run('privileges', kx.raw(sql)).then(function (result) {
       const row = dialect.rowsOf(result)[0] || {};
       return { present: Number(row.present) > 0,
                functions: Number(row.functions) === 2,
                writable: Number(row.writable) > 0,
-               floor: Number(row.readable) === 2
-                 ? Number(row.floored) === 2 : null };
+               floor: Number(row.floored) === 2 };
     });
   }
 

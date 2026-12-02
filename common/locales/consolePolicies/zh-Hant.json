@@ -136,6 +136,7 @@
   "field.listOrRealm": "，或 realm（該領域的清單）",
   "field.thisProfile": "此設定檔",
   "field.defaultRealmProfile": "預設領域的設定檔",
+  "field.flooredProfile": "此設定檔，已提高到最低值",
   "field.builtIn": "內建預設值",
   "schemaTable.objectClass": "物件類別",
   "schemaTable.whatItIs": "說明",
