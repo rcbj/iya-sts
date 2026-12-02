@@ -418,7 +418,10 @@ function indexOf(attrs) {
 // A value sealed under a data key: `$aesgcm$2$<dek id>$…` or the same with
 // `aessiv` (persistence_postgres.js's SEALED_VALUE, which re-seals by it),
 // and version 3, `$aesgcm$3$<dek id>$<binding digest>$…`, a value bound to
-// its record (keystore.js), counted under its data key the same way.
+// its record (keystore.js), counted under its data key the same way. A node
+// older than 1.2.0 reads `$2$` only and would not count a version-3 value;
+// none is written while one is live (keystore.js's cluster version gate,
+// *A BOUND (VERSION-3) VALUE WAITS FOR EVERY NODE*).
 const SEALED_VALUE = /\$aes(?:gcm|siv)\$(?:2\$[A-Za-z0-9_.-]+|3\$[A-Za-z0-9_.-]+\$[A-Za-z0-9_-]{43})\$[A-Za-z0-9+/=]*\$[A-Za-z0-9+/=]*\$[A-Za-z0-9+/=]*/g;
 
 /**

@@ -124,7 +124,9 @@ const READ_COLUMNS = 'realm, dn_key, dn, attrs, origin, created_at, ' +
 const LOCK_COLUMNS = READ_COLUMNS + ', attr_names, dek_keys';
 
 // A sealed value's data key, as `persistence_postgres.js`'s countAllSealed()
-// pattern finds it.
+// pattern finds it: version 2, or 3 (bound to its record), which keystore.js
+// writes only once no node older than 1.2.0 — which counts `$2$` alone — is
+// live (its cluster version gate).
 const SEALED_ID = /\$aes(?:gcm|siv)\$[23]\$([A-Za-z0-9_.-]+)\$/g;
 
 /**

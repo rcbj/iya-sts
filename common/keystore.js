@@ -6883,7 +6883,9 @@ function seal(plaintext, label, tier, options) {
     // BOUND TO ITS RECORD where the caller names one (2026-12-02): the
     // envelope is version 3, its DEK's class and the binding's digest in
     // the AAD, so the value opens only for a reader naming the same record.
-    const binding = bindingOf(options);
+    // ...and only once every node of the cluster reads one (above).
+    const named = bindingOf(options);
+    const binding = named.length && clusterReadsBoundEnvelopes() ? named : [];
     const out = crypto.encryptWithDek(rec.id, rec.key, String(plaintext),
                                       label, binding.length
                                         ? { cls: rec.cls,
@@ -6958,6 +6960,112 @@ function sealWasRefused() {
 // reader's existing handling applies; the code says which it was.
 // ---------------------------------------------------------------------------
 const REHOMED_CLASS = 'rehomed';
+
+// ---------------------------------------------------------------------------
+// A BOUND (VERSION-3) VALUE WAITS FOR EVERY NODE (2026-12-02).
+//
+// A release before 1.2.0 reads version 2 only, so a TOTP secret a 1.2 node
+// sealed bound would not open on a 1.1 node of the same cluster during a
+// rolling upgrade: that node would report the person's second factor
+// unusable and refuse the sign-in. So `seal()` writes version 3 only while
+// every live member of the cluster reports at least `BOUND_MIN_VERSION`
+// (`krb5_person_keys.ts`'s gate on a raised Kerberos iteration count, the
+// same question asked the same way): no cluster is yes; a cluster whose
+// membership has not been read, no live node, or any live node older or
+// reporting no version is no, and the value is sealed as version 2 — still
+// held to its class and realm when it is opened — and sealed bound at a
+// later write, once the last old node has gone. The membership is read at
+// each bound seal, so a node joining or leaving moves the next one.
+//
+// The same gate is what covers the re-encryption job's count: an older node
+// counts only version-2 values (its patterns read `$2$`), so while one is
+// live no version-3 value exists for it to miss, and no data key it counts
+// at zero holds one.
+// ---------------------------------------------------------------------------
+const BOUND_MIN_VERSION = [1, 2, 0];
+// The membership the gate reads: `cluster/cluster.js`, loaded lazily (it
+// loads after this file, and a process with no cluster never wants it); a
+// test hands in a double (`setMembershipReader()`).
+let membershipReader = null;
+
+/**
+ * Replaces what the bound-envelope gate reads the cluster's membership from;
+ * null puts back `cluster/cluster.js`. For a test.
+ *
+ * @param fn - a function answering an object with `mode()` and
+ *   `snapshot()`, or null
+ */
+function setMembershipReader(fn) {
+  log.debug("Entering setMembershipReader().");
+  membershipReader = typeof fn === 'function' ? fn : null;
+  log.debug("Leaving setMembershipReader().");
+}
+
+// Whether a version string `M.N.O[.build]` is at least `least`; an empty or
+// unreadable one is not.
+function versionAtLeast(version, least) {
+  log.debug("Entering versionAtLeast().");
+  const parts = String(version || '').split('.');
+  if (parts.length < 3) {
+    log.debug("Leaving versionAtLeast(). Unread.");
+    return false;
+  }
+  for (let i = 0; i < 3; i++) {
+    if (!/^[0-9]+$/.test(parts[i])) {
+      log.debug("Leaving versionAtLeast(). Unread.");
+      return false;
+    }
+    const n = Number(parts[i]);
+    if (n !== least[i]) {
+      log.debug("Leaving versionAtLeast(). " + (n > least[i]));
+      return n > least[i];
+    }
+  }
+  log.debug("Leaving versionAtLeast(). Equal.");
+  return true;
+}
+
+/**
+ * Says whether every live member of the cluster reads a version-3 (bound)
+ * envelope, so `seal()` may write one. No cluster is yes.
+ *
+ * @returns true when a bound value may be written
+ */
+function clusterReadsBoundEnvelopes() {
+  log.debug("Entering clusterReadsBoundEnvelopes().");
+  let membership = null;
+  try {
+    membership = membershipReader ? membershipReader()
+      : require('../cluster/cluster');
+  } catch (e) {
+    log.debug("Caught in clusterReadsBoundEnvelopes(): " +
+              ((e && e.message) || e));
+    membership = null;
+  }
+  if (!membership || typeof membership.mode !== 'function' ||
+      membership.mode() === 'off') {
+    log.debug("Leaving clusterReadsBoundEnvelopes(). No cluster.");
+    return true;
+  }
+  const snap = typeof membership.snapshot === 'function'
+    ? membership.snapshot() : null;
+  const state = snap && snap.state;
+  const nodes = state && Array.isArray(state.nodes) ? state.nodes : null;
+  if (!nodes) {
+    log.debug("Leaving clusterReadsBoundEnvelopes(). Membership not read.");
+    return false;
+  }
+  const now = Number(state.now) || Date.now();
+  const live = nodes.filter(function (node) {
+    return node && !node.leftAt && Number(node.expiresAt) > now;
+  });
+  const old = live.filter(function (node) {
+    return !versionAtLeast(String(node.version || ''), BOUND_MIN_VERSION);
+  });
+  log.debug("Leaving clusterReadsBoundEnvelopes(). live=" + live.length +
+            " old=" + old.length);
+  return live.length > 0 && old.length === 0;
+}
 
 // The binding strings a caller's options name: a string or a list, empty
 // strings dropped; [] where it named none.
@@ -10047,6 +10155,8 @@ module.exports = {
   seal: seal,
   open: open,
   classOf: classOf,
+  clusterReadsBoundEnvelopes: clusterReadsBoundEnvelopes,
+  setMembershipReader: setMembershipReader,
   kekEpoch: kekEpoch,
   // ENVELOPE ENCRYPTION (#391): every writer of sealed rows waits for the
   // data-key rows first; the console reads what is held.

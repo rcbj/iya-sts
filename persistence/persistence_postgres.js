@@ -462,6 +462,10 @@ const JOIN_LOCK = 460046;
 // nothing in the text changed.
 // ---------------------------------------------------------------------------
 // Either envelope: AES-256-GCM (`$aesgcm$`) or AES-256-SIV (`$aessiv$`).
+// And either version: 2, or 3 for a value bound to its record, whose
+// digest field sits after the data key. A node older than 1.2.0 counts and
+// re-seals version 2 only; keystore.js writes no version 3 while one is
+// live (its cluster version gate), so no value escapes an older node's count.
 const SEALED_VALUE = /\$aes(?:gcm|siv)\$(?:2\$[A-Za-z0-9_.-]+|3\$[A-Za-z0-9_.-]+\$[A-Za-z0-9_-]{43})\$[A-Za-z0-9+/=]*\$[A-Za-z0-9+/=]*\$[A-Za-z0-9+/=]*/g;
 
 const TOMBSTONE = '$tombstone$1';
