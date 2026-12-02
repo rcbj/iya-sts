@@ -164,7 +164,9 @@ permission it needs is granted by `deploy/aws/foundation/`, which only an
 administrator applies. Until an administrator has re-applied it, that job
 fails every 15 seconds with `STS-CLUSTER-0027` in the logs. The service keeps
 serving, but a node restarted since the last apply is not reachable on the
-SPIFFE ports.
+SPIFFE ports. An image built without `@aws-sdk/client-elastic-load-balancing-v2`
+and `@aws-sdk/client-ecs` does not run that job. The scheduler page says the
+clients are not installed, and the log records that once.
 
 ### A start that fails takes about ten minutes to say so
 
