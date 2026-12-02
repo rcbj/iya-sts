@@ -2231,7 +2231,7 @@ Scope: `admin:write`.
 
 **Every listener, its TLS policy and client authentication, and which hosted application is on which**
 
-For the realm the call is in: `realm`; `listeners`, the built-in ones (each `id`, `name`, `setting`, `port`, `tls`, `what`, `policy` and `http`); `custom`, the custom listeners this realm sees — the service's (`listeners.custom`) and its own (`listeners.realm`), every realm's in the default realm — each with `id`, `owner`, `port`, `publicBaseUrl`, `hostnames`, `clientAuth`, `certificateSource`, its `state` on this node, `certificate`, `policy` and `http`; `applications`, each hosted application with the `listeners` it is on, the `advertised` one its URLs are built on and what `decidedBy` (realm, service or default); `definitions`, the JSON the two writes take; `rescue` (`listeners.adminOnMain`); `problem` and `warnings`; the process's `process` policy and the TLS listeners `live` on this node. A `policy` is `minVersion`, `tls12`, `tls13Suites` (each `name` and `postQuantum`, in order), `tls12Ciphers`, `pqcOnly`, `groups` and `clientAuth` (`none`, `optional`, `required`, or the protocol's rule). An `http` is the HTTP listener's pooling in force, or null: `keepAliveTimeoutS`, `headersTimeoutS`, `maxRequestsPerSocket`, `maxConnections`, `http2` (whether h2 is offered) and `http2MaxConcurrentStreams` (the streams one HTTP/2 connection may have open at once).
+For the realm the call is in: `realm`; `listeners`, the built-in ones (each `id`, `name`, `setting`, `port`, `tls`, `what`, `policy` and `http`); `custom`, the custom listeners this realm sees — the service's (`listeners.custom`) and its own (`listeners.realm`), every realm's in the default realm — each with `id`, `owner`, `port`, `publicBaseUrl`, `hostnames`, `clientAuth`, `certificateSource`, its `state` on this node, `certificate`, `policy` and `http`; `applications`, each hosted application with the `listeners` it is on, the `advertised` one its URLs are built on and what `decidedBy` (realm, service or default); `definitions`, the JSON the two writes take; `rescue` (`listeners.adminOnMain`); `problem` and `warnings`; the process's `process` policy and the TLS listeners `live` on this node; and `outboundTls`, the outbound TLS profiles, their rules and the default in force (ASVS 5.0.0 12.1.2). A `policy` is `minVersion`, `tls12`, `tls13Suites` (each `name` and `postQuantum`, in order), `tls12Ciphers`, `pqcOnly`, `groups` and `clientAuth` (`none`, `optional`, `required`, or the protocol's rule). An `http` is the HTTP listener's pooling in force, or null: `keepAliveTimeoutS`, `headersTimeoutS`, `maxRequestsPerSocket`, `maxConnections`, `http2` (whether h2 is offered) and `http2MaxConcurrentStreams` (the streams one HTTP/2 connection may have open at once).
 
 **Mirrors** `GET /admin/listeners` on the admin console.
 
@@ -2338,6 +2338,37 @@ Scope: `admin:read`.
 | `live[].kind` | string |  |  |
 | `live[].label` | string |  |  |
 | `live[].realm` | string, or null |  |  |
+| `outboundTls` | object |  | The outbound TLS profiles (ASVS 5.0.0 12.1.2), the process's: `defaultProfile` as set (`auto`, a built-in or a configured profile) and `defaultInForce`, the profile it is here; `profiles`, the built-in `forward-secret` and `node-default` and every configured one as it is in force; `rules` in the order written, each `target`, its `kind` (`url`, `host`, `domain` or `cidr`) and `profile`; `definitions`, the JSON of `outboundTls.profiles` and `outboundTls.rules` as stored. |
+| `outboundTls.defaultInForce` | string |  |  |
+| `outboundTls.defaultProfile` | string |  |  |
+| `outboundTls.definitions` | object |  |  |
+| `outboundTls.definitions.profiles` | string |  |  |
+| `outboundTls.definitions.rules` | string |  |  |
+| `outboundTls.profiles` | list |  |  |
+| `outboundTls.profiles[].alpn` | list |  |  |
+| `outboundTls.profiles[].alpn[]` | string |  |  |
+| `outboundTls.profiles[].base` | string |  |  |
+| `outboundTls.profiles[].builtIn` | boolean |  |  |
+| `outboundTls.profiles[].clientCertificate` | boolean |  |  |
+| `outboundTls.profiles[].groups` | string |  |  |
+| `outboundTls.profiles[].id` | string |  |  |
+| `outboundTls.profiles[].label` | string |  |  |
+| `outboundTls.profiles[].maxVersion` | string |  |  |
+| `outboundTls.profiles[].minVersion` | string |  |  |
+| `outboundTls.profiles[].nodeDefault` | boolean |  |  |
+| `outboundTls.profiles[].renegotiation` | boolean |  |  |
+| `outboundTls.profiles[].servername` | string |  |  |
+| `outboundTls.profiles[].sessionResumption` | boolean |  |  |
+| `outboundTls.profiles[].signatureAlgorithms` | string |  |  |
+| `outboundTls.profiles[].tls12Ciphers` | list |  |  |
+| `outboundTls.profiles[].tls12Ciphers[]` | string |  |  |
+| `outboundTls.profiles[].tls13CipherSuites` | list |  |  |
+| `outboundTls.profiles[].tls13CipherSuites[]` | string |  |  |
+| `outboundTls.profiles[].truststore` | string |  |  |
+| `outboundTls.rules` | list |  |  |
+| `outboundTls.rules[].kind` | string |  |  |
+| `outboundTls.rules[].profile` | string |  |  |
+| `outboundTls.rules[].target` | string |  |  |
 | `problem` | object |  |  |
 | `problem.code` | string |  |  |
 | `problem.message` | string |  |  |

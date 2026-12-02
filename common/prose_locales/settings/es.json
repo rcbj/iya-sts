@@ -7151,6 +7151,30 @@
     "en": "f0ccc99bfa33469e",
     "text": "el certificado se genera cuando arranca el proceso"
   },
+  "outboundTls.defaultProfile|label": {
+    "en": "93cc460b85c12e2d",
+    "text": "Perfil TLS saliente predeterminado"
+  },
+  "outboundTls.defaultProfile|description": {
+    "en": "56a726bdd6cb358a",
+    "text": "El perfil que recibe una conexión TLS saliente cuando ninguna regla de outboundTls.rules nombra su destino. auto, el valor predeterminado, es forward-secret en modo producto y node-default en desarrollo. forward-secret ofrece TLS 1.2 y 1.3 con las suites de TLS 1.3 y solo las cuatro suites de TLS 1.2 ECDHE AES-GCM (BCP 195), con el intercambio de claves híbrido ML-KEM primero, y rechaza la renegociación; node-default no fija nada, así que una conexión ofrece la lista propia de Node.js, que incluye intercambio de claves RSA y suites CBC. También puede nombrarse cualquier perfil de outboundTls.profiles."
+  },
+  "outboundTls.profiles|label": {
+    "en": "4c42d4ba825db66d",
+    "text": "Perfiles TLS salientes"
+  },
+  "outboundTls.profiles|description": {
+    "en": "130bc2dca5a9466c",
+    "text": "Perfiles de cliente TLS con nombre, como un array JSON de objetos. Cada uno tiene un id y puede fijar: base (forward-secret, el predeterminado, o node-default), label, minVersion, maxVersion, disableTls12, ciphers (la lista de TLS 1.2), tls13CipherSuites, pqcOnly, groups y signatureAlgorithms —cada uno acepta lo que acepta el ajuste de escucha del mismo nombre— y sessionResumption, renegotiation, servername (el nombre enviado y verificado), alpn, truststore (un almacén de confianza con nombre que se añade a los anclajes) y un certificado de cliente como certificateFile y privateKeyFile. Se rechaza un ajuste que solo tiene un servidor, como honorCipherOrder. Ejemplo: [{\"id\":\"legacy\",\"base\":\"node-default\"}] para un socio que no habla ninguna suite con secreto perfecto hacia adelante."
+  },
+  "outboundTls.rules|label": {
+    "en": "5d7228af57c0c756",
+    "text": "Reglas de los perfiles TLS salientes"
+  },
+  "outboundTls.rules|description": {
+    "en": "0f354ed2c3a26800",
+    "text": "Qué destino saliente usa qué perfil, como un array JSON de {\"target\": ..., \"profile\": ...}. Un destino es un prefijo de URL https, un nombre de host o una dirección IP, un sufijo de dominio con un punto inicial (.example.com: todo nombre bajo él) o un CIDR IP (192.0.2.0/24, 2001:db8::/32). Gana el más específico: un prefijo de URL (el más largo), luego un host, luego un sufijo de dominio (el más largo), luego un CIDR (el prefijo más largo) y luego outboundTls.defaultProfile. Los nombres se comparan como A-labels y las direcciones como direcciones."
+  },
   "oid4vci.walletUrl|label": {
     "en": "3108901753a760b2",
     "text": "URL de la billetera web"

@@ -11753,7 +11753,7 @@ op `getAccountApi`(`responses/200/content/application~1json/schema`: {
   #{
     `operationId`:"getListeners",
     `summary`:"Every listener, its TLS policy and client authentication, and which hosted application is on which",
-    `description`:"For the realm the call is in: `realm`; `listeners`, the built-in ones (each `id`, `name`, `setting`, `port`, `tls`, `what`, `policy` and `http`); `custom`, the custom listeners this realm sees — the service's (`listeners.custom`) and its own (`listeners.realm`), every realm's in the default realm — each with `id`, `owner`, `port`, `publicBaseUrl`, `hostnames`, `clientAuth`, `certificateSource`, its `state` on this node, `certificate`, `policy` and `http`; `applications`, each hosted application with the `listeners` it is on, the `advertised` one its URLs are built on and what `decidedBy` (realm, service or default); `definitions`, the JSON the two writes take; `rescue` (`listeners.adminOnMain`); `problem` and `warnings`; the process's `process` policy and the TLS listeners `live` on this node. A `policy` is `minVersion`, `tls12`, `tls13Suites` (each `name` and `postQuantum`, in order), `tls12Ciphers`, `pqcOnly`, `groups` and `clientAuth` (`none`, `optional`, `required`, or the protocol's rule). An `http` is the HTTP listener's pooling in force, or null: `keepAliveTimeoutS`, `headersTimeoutS`, `maxRequestsPerSocket`, `maxConnections`, `http2` (whether h2 is offered) and `http2MaxConcurrentStreams` (the streams one HTTP/2 connection may have open at once).\n\n**Mirrors** `GET /admin/listeners` on the admin console.",
+    `description`:"For the realm the call is in: `realm`; `listeners`, the built-in ones (each `id`, `name`, `setting`, `port`, `tls`, `what`, `policy` and `http`); `custom`, the custom listeners this realm sees — the service's (`listeners.custom`) and its own (`listeners.realm`), every realm's in the default realm — each with `id`, `owner`, `port`, `publicBaseUrl`, `hostnames`, `clientAuth`, `certificateSource`, its `state` on this node, `certificate`, `policy` and `http`; `applications`, each hosted application with the `listeners` it is on, the `advertised` one its URLs are built on and what `decidedBy` (realm, service or default); `definitions`, the JSON the two writes take; `rescue` (`listeners.adminOnMain`); `problem` and `warnings`; the process's `process` policy and the TLS listeners `live` on this node; and `outboundTls`, the outbound TLS profiles, their rules and the default in force (ASVS 5.0.0 12.1.2). A `policy` is `minVersion`, `tls12`, `tls13Suites` (each `name` and `postQuantum`, in order), `tls12Ciphers`, `pqcOnly`, `groups` and `clientAuth` (`none`, `optional`, `required`, or the protocol's rule). An `http` is the HTTP listener's pooling in force, or null: `keepAliveTimeoutS`, `headersTimeoutS`, `maxRequestsPerSocket`, `maxConnections`, `http2` (whether h2 is offered) and `http2MaxConcurrentStreams` (the streams one HTTP/2 connection may have open at once).\n\n**Mirrors** `GET /admin/listeners` on the admin console.",
     `tags`:#["Service"],
     `responses`:#{
       `200`:#{
@@ -11827,6 +11827,39 @@ op `getListeners`(`responses/200/content/application~1json/schema`: {
       `kind`?: string;
       `realm`?: NullableString
     })[];
+    @js(#{`description`:"The outbound TLS profiles (ASVS 5.0.0 12.1.2), the process's: `defaultProfile` as set (`auto`, a built-in or a configured profile) and `defaultInForce`, the profile it is here; `profiles`, the built-in `forward-secret` and `node-default` and every configured one as it is in force; `rules` in the order written, each `target`, its `kind` (`url`, `host`, `domain` or `cidr`) and `profile`; `definitions`, the JSON of `outboundTls.profiles` and `outboundTls.rules` as stored."})
+    `outboundTls`?: {
+      `defaultProfile`?: string;
+      `defaultInForce`?: string;
+      `profiles`?: ({
+        `id`?: string;
+        `label`?: string;
+        `builtIn`?: boolean;
+        `base`?: string;
+        `minVersion`?: string;
+        `maxVersion`?: string;
+        `tls13CipherSuites`?: (string)[];
+        `tls12Ciphers`?: (string)[];
+        `groups`?: string;
+        `signatureAlgorithms`?: string;
+        `sessionResumption`?: boolean;
+        `renegotiation`?: boolean;
+        `servername`?: string;
+        `alpn`?: (string)[];
+        `truststore`?: string;
+        `clientCertificate`?: boolean;
+        `nodeDefault`?: boolean
+      })[];
+      `rules`?: ({
+        `target`?: string;
+        `kind`?: string;
+        `profile`?: string
+      })[];
+      `definitions`?: {
+        `profiles`?: string;
+        `rules`?: string
+      }
+    };
     `settings`?: `SettingsPageDrawsDescribedSame`
   },
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;

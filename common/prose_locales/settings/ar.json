@@ -7151,6 +7151,30 @@
     "en": "f0ccc99bfa33469e",
     "text": "تُولَّد الشهادة عند بدء العملية"
   },
+  "outboundTls.defaultProfile|label": {
+    "en": "93cc460b85c12e2d",
+    "text": "ملف TLS الصادر الافتراضي"
+  },
+  "outboundTls.defaultProfile|description": {
+    "en": "56a726bdd6cb358a",
+    "text": "ملف التعريف الذي يحصل عليه اتصال TLS صادر عندما لا تسمّي أي قاعدة في outboundTls.rules هدفه. auto، وهي القيمة الافتراضية، تعني forward-secret في وضع المنتج وnode-default في التطوير. يقدّم forward-secret الإصدارين TLS 1.2 و1.3 مع مجموعات TLS 1.3 والمجموعات الأربع ECDHE AES-GCM فقط لـ TLS 1.2 (BCP 195)، مع تبادل المفاتيح الهجين ML-KEM أولًا، ويرفض إعادة التفاوض؛ أما node-default فلا يضبط شيئًا، فيقدّم الاتصال قائمة Node.js الخاصة التي تتضمن تبادل مفاتيح RSA ومجموعات CBC. ويمكن أيضًا تسمية أي ملف في outboundTls.profiles."
+  },
+  "outboundTls.profiles|label": {
+    "en": "4c42d4ba825db66d",
+    "text": "ملفات TLS الصادرة"
+  },
+  "outboundTls.profiles|description": {
+    "en": "130bc2dca5a9466c",
+    "text": "ملفات تعريف عميل TLS مسماة، في صورة مصفوفة JSON من الكائنات. لكل منها id ويمكن أن يضبط: base (forward-secret، الافتراضي، أو node-default)، وlabel، وminVersion، وmaxVersion، وdisableTls12، وciphers (قائمة TLS 1.2)، وtls13CipherSuites، وpqcOnly، وgroups، وsignatureAlgorithms — وكل منها يقبل ما يقبله إعداد المستمع الذي يحمل الاسم نفسه — وكذلك sessionResumption، وrenegotiation، وservername (الاسم المرسل والمتحقق منه)، وalpn، وtruststore (مخزن ثقة مسمى يُضاف إلى المراسي)، وشهادة عميل في صورة certificateFile وprivateKeyFile. يُرفض الإعداد الذي لا يملكه إلا الخادم، مثل honorCipherOrder. مثال: [{\"id\":\"legacy\",\"base\":\"node-default\"}] لشريك لا يتحدث أي مجموعة ذات سرية أمامية."
+  },
+  "outboundTls.rules|label": {
+    "en": "5d7228af57c0c756",
+    "text": "قواعد ملفات TLS الصادرة"
+  },
+  "outboundTls.rules|description": {
+    "en": "0f354ed2c3a26800",
+    "text": "أي هدف صادر يستخدم أي ملف تعريف، في صورة مصفوفة JSON من {\"target\": ..., \"profile\": ...}. الهدف بادئة URL من نوع https، أو اسم مضيف أو عنوان IP، أو لاحقة نطاق تبدأ بنقطة (.example.com: كل اسم تحتها)، أو CIDR لعنوان IP (192.0.2.0/24، 2001:db8::/32). يفوز الأكثر تحديدًا: بادئة URL (الأطول)، ثم مضيف، ثم لاحقة نطاق (الأطول)، ثم CIDR (أطول بادئة)، ثم outboundTls.defaultProfile. تُقارن الأسماء بوصفها A-labels والعناوين بوصفها عناوين."
+  },
   "oid4vci.walletUrl|label": {
     "en": "3108901753a760b2",
     "text": "URL محفظة الويب"

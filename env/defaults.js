@@ -1146,6 +1146,13 @@ var config = {
     groupMembersReadable: false                                                                                                    // Members may read their group's member list
   },
 
+  // --- Outbound TLS ----------------------------------------------------
+  outboundTls: {
+    defaultProfile: "auto", // Default outbound TLS profile
+    profiles: "",           // Outbound TLS profiles
+    rules: ""               // Outbound TLS profile rules
+  },
+
   // --- OID4VCI ---------------------------------------------------------
   oid4vci: {
     walletUrl: "",                                                     // Web wallet URL

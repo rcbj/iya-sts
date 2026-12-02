@@ -81,5 +81,21 @@
   "defaultsNote": "Was jeder TLS-Listener erbt, sofern sein eigener Reiter oder seine Definition nichts anderes sagt.",
   "tabCertSignIn": "Zertifikatsanmeldung",
   "certSignInNote": "Profile für die Zertifikatsanmeldung, die Sperrprüfung, die eine Anmeldung braucht, die Übergabe an einen benutzerdefinierten Listener, der nach einem Zertifikat fragt, und ein TLS-terminierender Proxy davor. Dieselben Einstellungen stehen unter Protokolle → PIV.",
-  "customTabNote": "Gesetzt in der Definition des Listeners, auf dem Reiter Benutzerdefinierte Listener."
+  "customTabNote": "Gesetzt in der Definition des Listeners, auf dem Reiter Benutzerdefinierte Listener.",
+  "tabOutbound": "Ausgehendes TLS",
+  "outboundNote": "Was dieser Dienst anbietet, wenn er eine TLS-Verbindung öffnet — zu einem Partner, einer Datenbank, einem Geheimnisspeicher, einem Mail-Relay oder sonst wohin —, als benannte Profile in den Begriffen der Listener, und welches Ziel welches nutzt. Die spezifischste Regel gewinnt: ein URL-Präfix, dann ein Host, dann ein Domain-Suffix, dann ein CIDR, dann der Standard.",
+  "outboundDefault": "Standardprofil: <code>{setting}</code>, hier wirksam als <code>{profile}</code>.",
+  "thProfile": "Profil",
+  "thVersions": "Versionen",
+  "thProfileMore": "Außerdem",
+  "nodeOwn": "Node.js-Standard",
+  "noResumption": "keine Sitzungswiederaufnahme",
+  "noRenegotiation": "keine Neuaushandlung",
+  "plusTruststore": "zuzüglich Truststore {name}",
+  "clientCertificate": "Client-Zertifikat",
+  "builtIn": "eingebaut",
+  "headRules": "Regeln",
+  "thTarget": "Ziel",
+  "thKind": "Art",
+  "noRules": "Keine Regeln: jede Verbindung erhält das Standardprofil."
 }

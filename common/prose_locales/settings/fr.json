@@ -7151,6 +7151,30 @@
     "en": "f0ccc99bfa33469e",
     "text": "le certificat est généré au démarrage du processus"
   },
+  "outboundTls.defaultProfile|label": {
+    "en": "93cc460b85c12e2d",
+    "text": "Profil TLS sortant par défaut"
+  },
+  "outboundTls.defaultProfile|description": {
+    "en": "56a726bdd6cb358a",
+    "text": "Le profil qu’obtient une connexion TLS sortante quand aucune règle de outboundTls.rules ne nomme sa cible. auto, la valeur par défaut, vaut forward-secret en mode produit et node-default en développement. forward-secret propose TLS 1.2 et 1.3 avec les suites TLS 1.3 et seulement les quatre suites TLS 1.2 ECDHE AES-GCM (BCP 195), l’échange de clés hybride ML-KEM en premier, et refuse la renégociation ; node-default ne fixe rien, si bien qu’une connexion propose la liste propre à Node.js, qui inclut l’échange de clés RSA et des suites CBC. Tout profil de outboundTls.profiles peut aussi être nommé."
+  },
+  "outboundTls.profiles|label": {
+    "en": "4c42d4ba825db66d",
+    "text": "Profils TLS sortants"
+  },
+  "outboundTls.profiles|description": {
+    "en": "130bc2dca5a9466c",
+    "text": "Des profils de client TLS nommés, sous forme de tableau JSON d’objets. Chacun a un id et peut fixer : base (forward-secret, la valeur par défaut, ou node-default), label, minVersion, maxVersion, disableTls12, ciphers (la liste TLS 1.2), tls13CipherSuites, pqcOnly, groups et signatureAlgorithms — chacun acceptant ce qu’accepte le paramètre d’écouteur de même nom — ainsi que sessionResumption, renegotiation, servername (le nom envoyé et vérifié), alpn, truststore (un magasin de confiance nommé ajouté aux ancres) et un certificat client sous la forme certificateFile et privateKeyFile. Un paramètre que seul un serveur possède, comme honorCipherOrder, est refusé. Exemple : [{\"id\":\"legacy\",\"base\":\"node-default\"}] pour un partenaire qui ne parle aucune suite à confidentialité persistante."
+  },
+  "outboundTls.rules|label": {
+    "en": "5d7228af57c0c756",
+    "text": "Règles des profils TLS sortants"
+  },
+  "outboundTls.rules|description": {
+    "en": "0f354ed2c3a26800",
+    "text": "Quelle cible sortante utilise quel profil, sous forme de tableau JSON de {\"target\": ..., \"profile\": ...}. Une cible est un préfixe d’URL https, un nom d’hôte ou une adresse IP, un suffixe de domaine avec un point initial (.example.com : tout nom sous lui) ou un CIDR IP (192.0.2.0/24, 2001:db8::/32). La plus précise l’emporte : un préfixe d’URL (le plus long), puis un hôte, puis un suffixe de domaine (le plus long), puis un CIDR (le préfixe le plus long), puis outboundTls.defaultProfile. Les noms sont comparés en A-labels et les adresses en tant qu’adresses."
+  },
   "oid4vci.walletUrl|label": {
     "en": "3108901753a760b2",
     "text": "URL du portefeuille web"

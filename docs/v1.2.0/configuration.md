@@ -2320,6 +2320,21 @@ ordinary case, and one `entityId` between them would make that unexpressible.
 | `tls.selfSignedValidityYears` | `STS_TLS_SELF_SIGNED_YEARS` | `2` | **restart** — the certificate is generated when the process starts | How long that certificate is valid. |
 | `tls.selfSignedOrganization` | `STS_TLS_SELF_SIGNED_ORGANIZATION` | `iya-sts` | **restart** — the certificate is generated when the process starts | The `O=` of its subject; the `CN` is the first of `tls.hostnames`. |
 
+### Outbound TLS
+
+What this service offers when it dials a TLS server — a partner, the
+database, the secret store, a mail relay, a SCIM or SSF receiver, an audit
+destination — as named profiles in the listeners' own terms, and which
+target uses which. [Outbound TLS profiles](configure-tls.md#outbound-tls-profiles)
+is the guide; Server configuration → **Listeners** → *Outbound TLS* draws
+these rows. All three are the process's, not a realm's.
+
+| Appconfig key | Environment variable | Default | Change while running? | What it does |
+|---|---|---|---|---|
+| `outboundTls.defaultProfile` | `STS_OUTBOUND_TLS_DEFAULT_PROFILE` | `auto` | yes | The profile a connection gets when no rule names its target. `auto` is `forward-secret` in product mode (TLS 1.2 and 1.3, the TLS 1.3 suites and the four ECDHE AES-GCM TLS 1.2 suites, hybrid ML-KEM groups first, no renegotiation) and `node-default` in development (Node.js's own list, which includes RSA key exchange and CBC suites). Any configured profile may be named. |
+| `outboundTls.profiles` | `STS_OUTBOUND_TLS_PROFILES` | *(empty)* | yes | A JSON array of named client profiles: `id`, and any of `base` (`forward-secret` or `node-default`), `label`, `minVersion`, `maxVersion`, `disableTls12`, `ciphers`, `tls13CipherSuites`, `pqcOnly`, `groups`, `signatureAlgorithms`, `sessionResumption`, `renegotiation`, `servername`, `alpn`, `truststore`, `certificateFile` with `privateKeyFile`. A listener-only setting such as `honorCipherOrder` is refused (`STS-TLS-0083`). |
+| `outboundTls.rules` | `STS_OUTBOUND_TLS_RULES` | *(empty)* | yes | A JSON array of `{ "target", "profile" }`. A target is an https URL prefix, a host or IP address, a domain suffix (`.example.com`) or a CIDR; the most specific wins: URL prefix, host, domain suffix, CIDR, then the default. |
+
 ### Certificate sign-in
 
 Certificate sign-in profiles, the revocation a certificate sign-in needs, the

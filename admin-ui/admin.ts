@@ -8925,6 +8925,10 @@ const SETTING_HOMES = [
   // which folded #99's realm listener in): on the Listeners page's
   // Applications tab, beside the forms that edit them.
   { group: 'Custom listeners', pages: ['/admin/listeners'] },
+  // OUTBOUND TLS PROFILES (ASVS 5.0.0 12.1.2): the listeners' own parameter
+  // names, for the connections this service makes, on a tab of the same
+  // page beside the listeners whose settings they mirror.
+  { group: 'Outbound TLS', pages: ['/admin/listeners'] },
   { group: 'OID4VCI', pages: ['/admin/vc'] },
   { group: 'OID4VP', pages: ['/admin/vc'] },
   // THE W3C VC API (#598), on the OpenID4VCI tab of the same page: it is the
