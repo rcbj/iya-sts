@@ -2,6 +2,7 @@
   "time": "Time (UTC)",
   "incident": "Incident ID",
   "noIncident": "none recorded",
+  "session": "Session",
   "background": "Why am I seeing this page?",
   "startOver": "Close this tab and start again from the application you were using. If this happens again, send the diagnostics below to whoever runs that application.",
   "portal": "Go to your account",

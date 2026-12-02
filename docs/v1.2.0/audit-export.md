@@ -100,6 +100,7 @@ template may name the placeholders in the last column.
 | `protocol` | The protocol family | `{protocol}` |
 | `channel` | The channel. `audit-export` on a test | `{channel}` |
 | `message` | The one-line summary | `{message}` |
+| `session` | The session's stable id (`detail.sessionId`), or empty. Not redacted | `{session}` |
 | `attributes` | The detail, after redaction | |
 
 A placeholder this table does not list is left as you wrote it.
@@ -111,7 +112,9 @@ sent with those braces still in it.
 from `attributes` even when `auditExport.redactKeys` is empty. The
 setting adds names, and **Attributes to exclude** adds more for that one
 destination. Matching is case-insensitive and walks nested objects. A
-removed value is the string `[redacted]`.
+removed value is the string `[redacted]`. `session` and
+`attributes.sessionId` are not those names, so a session id is delivered
+as recorded.
 
 **Test** sends a synthetic event with `message` `IYA-STS audit export
 test`, `action` `audit.export.test` and `attributes.test` `true`. That

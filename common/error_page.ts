@@ -31,7 +31,8 @@
 //   5. DIAGNOSTICS, in a box of their own at the bottom and in small type:
 //      the time, the INCIDENT ID — the `seq` of the audit row this request is
 //      recorded as (`audit.reserveIncident()`), so one number finds it on
-//      /admin/audit — and whatever the caller knows (the application, the
+//      /admin/audit — the session's stable sid when this browser holds one
+//      (#1332), and whatever the caller knows (the application, the
 //      redirect_uri, the state, the nonce, who is signed in, the
 //      error_description an application would receive).
 //
@@ -149,8 +150,8 @@ class ErrorPage {
 
   /**
    * The ending every error page shares: the start-over note, the link to
-   * the realm's user portal, and the diagnostics with the time and the
-   * incident ID first.
+   * the realm's user portal, and the diagnostics with the time, the
+   * incident ID and, when this browser holds one, the session sid first.
    *
    * @param t - the page's translator
    * @param diagnostics - the caller's rows
@@ -166,6 +167,14 @@ class ErrorPage {
       { label: t.text('errorPages.incident'),
         value: incident ? String(incident) : t.text('errorPages.noIncident') }
     ];
+    // THE SESSION (#1332), beside the incident ID, so the number and the
+    // sid are both in the box a person copies. Looked up only when one
+    // is held: an anonymous refusal has no row, and the catalog key is
+    // not asked for. The cookie handle is never the value.
+    const sid = audit.sessionIdOf(audit.currentRequest());
+    if (sid) {
+      first.push({ label: t.text('errorPages.session'), value: sid });
+    }
     const rows: DiagnosticRow[] = first.concat(diagnostics || []);
     // ROOT-RELATIVE, LIKE EVERY LINK A SERVER-DRAWN PAGE CARRIES: `app.js`
     // puts the realm's prefix on it as the page is sent. Drawn with the
