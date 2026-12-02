@@ -2626,5 +2626,9 @@
   "audit.actions.xacml.pep.cluster.proxy.clear.label": {
     "en": "c2812e5d21fb6dd4",
     "text": "已移除遠端 PEP 叢集的反向代理設定"
+  },
+  "audit.actions.krb5.keytab.superseded.label": {
+    "en": "7d64509014cf6157",
+    "text": "某人匯出的 keytab 已被新金鑰取代"
   }
 }

@@ -205,5 +205,8 @@
   "idpInitiated.endpoint": "El punto de conexión propio del protocolo:",
   "idpInitiated.missing": "Todavía no puede funcionar: la aplicación no tiene <code>{attributes}</code> registrado, así que un inicio de sesión iniciado aquí no tiene adónde ir.",
   "idpInitiated.opensTitle": "Se abre en una pestaña nueva e inicia el inicio de sesión",
-  "idpInitiated.unnamed": "sin nombre"
+  "idpInitiated.unnamed": "sin nombre",
+  "saml2.grandfatheredIntro": "Estas claves RSA tienen menos de 2048 bits y se registraron antes de 1.2.0 (registradas {at}). Siguen verificando firmas XML durante 1.2.x y se rechazan a partir de 1.3.0. Pida al socio una clave de 2048 bits o más, o conserve una añadiendo el valor mostrado a <code>saml.xmlSignatureRsaExemptKeys</code>.",
+  "saml2.grandfatheredRow": "<strong>{partners}</strong>: una clave RSA de {bits} bits. Añada <code>{value}</code> a <code>saml.xmlSignatureRsaExemptKeys</code> para conservarla después de 1.2.x.",
+  "saml2.grandfatheredOff": "<code>saml.xmlSignatureRsaHonourGrandfathered</code> está desactivado, así que estas claves se rechazan ya."
 }

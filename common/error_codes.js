@@ -4322,6 +4322,41 @@ const CODES = [
       'needed it fails as a signing failure.',
     spec: 'an error log line; the signing fails as it would for any ' +
       'unusable key' },
+  { code: 'STS-KEYS-0254',
+    summary: 'A value stored sealed under a data encryption key, or a data ' +
+      'encryption key wrapped under the key-encryption key, carries an ' +
+      'AES-GCM authentication tag that is not 128 bits, and was refused ' +
+      'before it was deciphered (ASVS 5.0.0 11.3.3). This service writes ' +
+      'only 128-bit tags, so the stored value was altered or was not ' +
+      'written here.',
+    spec: 'a warning log line; the read fails as it would for a value that ' +
+      'does not open' },
+  { code: 'STS-KEYS-0255',
+    summary: 'An XML signature (SAML, WS-Federation, WS-Trust, the Redirect ' +
+      'binding, an RFC 7522 assertion) was made with an RSA key smaller ' +
+      'than saml.xmlSignatureMinRsaBits (2048 in product), and the key is ' +
+      'not listed in saml.xmlSignatureRsaExemptKeys. It was refused before ' +
+      'any cryptography (ASVS 5.0.0 11.2.3). Logged once per key with the ' +
+      'certificate\'s subject and the key digest that exempts it.',
+    spec: 'the caller\'s refusal of a signature it cannot check; a ' +
+      'warning log line, once per key' },
+  { code: 'STS-KEYS-0256',
+    summary: 'A certificate registered to verify XML signatures (a service ' +
+      'provider\'s signing or metadata certificate, an RFC 7522 issuer\'s ' +
+      'oauthSamlAssertionSigningCertificate, a federation relationship\'s ' +
+      'fedSigningCertificate) has an RSA key smaller than ' +
+      'saml.xmlSignatureMinRsaBits and is not listed in ' +
+      'saml.xmlSignatureRsaExemptKeys (or grandfathered for that same ' +
+      'entry), so every signature it made would be refused ' +
+      '(STS-KEYS-0255). Nothing was written (ASVS 5.0.0 11.2.3).',
+    spec: 'a refusal on the console and in the /admin-api answer, naming ' +
+      'both settings and the key digest that exempts it' },
+  { code: 'STS-KEYS-0257',
+    summary: 'A value written to saml.xmlSignatureRsaExemptKeys has an entry ' +
+      'that is not the hex SHA-256 of a SubjectPublicKeyInfo (64 ' +
+      'hexadecimal characters once colons are removed). The setting was ' +
+      'not changed.',
+    spec: 'the settings write refused with a sentence' },
   { code: 'STS-KEYS-0258',
     summary: 'A caller asked the shared JWT verifier (`verifyJws()` or ' +
       '`verifyJwsAsync()`) to verify a token without naming the algorithms ' +
@@ -13611,6 +13646,30 @@ const CODES = [
       'document is sent as it was built: the model describes the wire and ' +
       'does not reshape it, so this is a model gap to close.',
     spec: 'none (recorded only; the document is unchanged)' },
+  { code: 'STS-SAML-0122',
+    summary: 'An XML signature by an RSA key under ' +
+      'saml.xmlSignatureMinRsaBits was ACCEPTED because the key was ' +
+      'registered in this realm before 1.2.0 (grandfathered, #2404) and ' +
+      'saml.xmlSignatureRsaHonourGrandfathered is on. Logged once per key ' +
+      'per process, and once when a realm\'s keys are recorded. The key ' +
+      'stops verifying in 1.3.0 unless its digest is added to ' +
+      'saml.xmlSignatureRsaExemptKeys.',
+    spec: 'none (a warning; the signature verifies)' },
+  { code: 'STS-SAML-0123',
+    summary: 'The one-time record of the RSA keys under 2048 bits a realm ' +
+      'had registered when 1.2.0 first ran (the saml.xml-rsa-grandfather ' +
+      'job) could not be made: a directory read failed. Nothing was ' +
+      'recorded, so those keys are refused until a later run records them.',
+    spec: 'none (the job fails and runs again)' },
+  { code: 'STS-SAML-0124',
+    summary: 'A configured SAML metadata trust anchor ' +
+      '(saml2.metadataTrustAnchors, or the saml-metadata-signer ' +
+      'truststore) is not used: its key makes ' +
+      'no XML signature this service verifies, or is an RSA key under ' +
+      'saml.xmlSignatureMinRsaBits that is neither exempted nor ' +
+      'grandfathered. A document that only it could verify is refused. ' +
+      'Logged once per anchor per process.',
+    spec: 'none (a log line; the anchor is left out)' },
   { code: 'STS-WSTRUST-0001',
     summary: 'The RequestSecurityToken body is not well-formed XML (or is ' +
       'empty), so no operation could be read from it.',
@@ -16964,6 +17023,22 @@ const CODES = [
       'KDC_ERR_PREAUTH_FAILED rather than answered as Diffie-Hellman ' +
       '(draft-ietf-kitten-pkinit-pqc, editor\'s copy).',
     spec: 'KDC_ERR_PREAUTH_FAILED (24); draft-ietf-kitten-pkinit-pqc' },
+  { code: 'STS-KRB-0265',
+    summary: 'A person\'s Kerberos keys were derived again (a password set, ' +
+      'or a verified sign-in at a raised krb5.s2kIterations) and the new ' +
+      'key version supersedes the one in a keytab they exported (#59). ' +
+      'kinit -k with that keytab is refused from now on; the person (or ' +
+      'an administrator) exports a new one. Recorded on the audit row and ' +
+      'logged once, when it happens.',
+    spec: 'none (an audit row; the derivation succeeded)' },
+  { code: 'STS-KRB-0266',
+    summary: 'The one-time backfill of exported person keytabs from the ' +
+      'audit log (the krb5.keytab-export-backfill job) could not be made ' +
+      'in a realm: the audit rows or a person\'s key information could not ' +
+      'be read or written. Until it is made, a person whose keys are below ' +
+      'the wanted count is warned that a keytab they may have exported ' +
+      'will stop working.',
+    spec: 'none (the job fails and runs again)' },
   { code: 'STS-LDAP-0001',
     summary: 'An LDAP simple bind presented the reserved password this ' +
       'service refuses in every protocol.',

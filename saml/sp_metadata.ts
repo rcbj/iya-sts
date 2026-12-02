@@ -125,6 +125,9 @@ import audit = require('../common/audit');
 // (2026-09-17). A leaf, so this require closes no cycle.
 import stsCrypto = require('../common/crypto');
 import applications = require('../common/applications');
+// The trust anchors already said to be unusable in this process, by the end
+// of their DER: a state, logged once (`noteDroppedAnchor()`), bounded.
+const droppedAnchors = new Map<string, boolean>();
 // WHAT A METADATA QUERY MAY REGISTER, by mode (#112): `mode.js` is a leaf of
 // `common/` that requires nothing reaching back here.
 import mode = require('../common/mode');
@@ -1543,6 +1546,30 @@ class SpMetadata {
     return held;
   }
 
+  /**
+   * Says once per anchor and process why a configured trust anchor is not
+   * used (STS-SAML-0124).
+   *
+   * @param der - the anchor, base64 DER
+   * @param problem - why
+   * @param log - the logger
+   */
+  static noteDroppedAnchor(der: string, problem: string, log: any): void {
+    log.debug("Entering SpMetadata.noteDroppedAnchor().");
+    const key = der.slice(-48);
+    if (!droppedAnchors.has(key)) {
+      if (droppedAnchors.size >= 256) {
+        droppedAnchors.delete(droppedAnchors.keys().next().value);
+      }
+      droppedAnchors.set(key, true);
+      log.warn(errorCodes.tag('STS-SAML-0124') + 'saml: a metadata trust ' +
+               'anchor (saml2.metadataTrustAnchors or the ' +
+               'saml-metadata-signer truststore) is not used: ' + problem +
+               '. Logged once per anchor.');
+    }
+    log.debug("Leaving SpMetadata.noteDroppedAnchor().");
+  }
+
   trustAnchorsFor(fields?) {
     const { stsCrypto } = this.deps;
     const { log } = this.deps.helpers;
@@ -1552,9 +1579,17 @@ class SpMetadata {
       log.debug("Entering add().");
       const der = String(value || '').replace(/-----[^-]+-----/g, '')
         .replace(/\s+/g, '');
-      if (der && out.indexOf(der) < 0 &&
-          !stsCrypto.xmlSignatureKeyProblem(der)) {
+      // HELD TO VERIFY WITH NOW, so the floor admits what a signature
+      // would: the exempt list and the grandfather record (#2404, the review
+      // of #2408's B2). An anchor dropped is said once per key, never
+      // silently: it is a federation operator's key every document then
+      // fails against.
+      const problem = der && out.indexOf(der) < 0
+        ? stsCrypto.xmlSignatureKeyProblem(der, { verifying: true }) : 'held';
+      if (!problem) {
         out.push(der);
+      } else if (problem !== 'held') {
+        SpMetadata.noteDroppedAnchor(der, problem, log);
       }
       log.debug("Leaving add().");
     };
@@ -1604,7 +1639,8 @@ class SpMetadata {
     const out = [];
     this.realmAnchorValues().forEach(function (value, i) {
       const problem = stsCrypto.xmlSignatureKeyProblem(
-        value.replace(/-----[^-]+-----/g, '').replace(/\s+/g, ''));
+        value.replace(/-----[^-]+-----/g, '').replace(/\s+/g, ''),
+        { verifying: true });
       if (problem) {
         out.push('saml2.metadataTrustAnchors entry ' + (i + 1) + ' is not ' +
                  'used: ' + problem);
@@ -2465,6 +2501,7 @@ export = {
   freshness: slot.forward('freshness'),
   durationMs: slot.forward('durationMs'),
   trustAnchorsFor: slot.forward('trustAnchorsFor'),
+  realmAnchorValues: slot.forward('realmAnchorValues'),
   anchorProblems: slot.forward('anchorProblems'),
   mdqUrlFor: slot.forward('mdqUrlFor'),
   mdqImport: slot.forward('mdqImport'),

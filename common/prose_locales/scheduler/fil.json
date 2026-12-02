@@ -942,5 +942,21 @@
   "schedAdmin.message.queuedAgain": {
     "en": "29c8136a0695fb5e",
     "text": "Naka-queue ang isang run ng {{job}} (may naka-queue na; ito iyon). Sisimulan ito ng leader ng scheduler sa susunod nitong tick."
+  },
+  "sched.jobs.saml.xml-rsa-grandfather.title": {
+    "en": "c81ba6d12848048c",
+    "text": "Naitala ang mga XML signature key na mas mababa sa RSA minimum"
+  },
+  "sched.jobs.saml.xml-rsa-grandfather.describe": {
+    "en": "242fec32a53aadc0",
+    "text": "Isang beses bawat realm, itinatala ang mga RSA key na mas mababa sa 2048 bit na hawak ng mga SAML application, federation partner at naka-store na certificate nito, para patuloy silang mag-verify ng XML signature sa buong 1.2.x habang naka-on ang saml.xmlSignatureRsaHonourGrandfathered; naka-off kapag naitala na ang realm (#2404)."
+  },
+  "sched.jobs.krb5.keytab-export-backfill.title": {
+    "en": "24d1ceb8c63a942c",
+    "text": "Binasa ang mga keytab export mula sa audit log"
+  },
+  "sched.jobs.krb5.keytab-export-backfill.describe": {
+    "en": "9bc979025eab2d4e",
+    "text": "Isang beses bawat realm, minamarkahan ang bawat tao na ang keytab na na-export bago ang 1.2.0 ay may hawak pa ring kasalukuyang bersyon ng key nila, mula sa mga hilerang krb5.keytab.person ng audit log, para mabalaan sila bago ito mapalitan ng susunod nilang pag-sign in; naka-off kapag tapos na ang realm (#2404)."
   }
 }

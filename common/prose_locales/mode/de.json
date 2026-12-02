@@ -1550,5 +1550,17 @@
   "mode.why.default": {
     "en": "108a941d7ea44a81",
     "text": "die Einstellung gilt nur für den Entwicklungsmodus."
+  },
+  "mode.requirements.xml-rsa-floor.what": {
+    "en": "733c9f83d366bffd",
+    "text": "Eine XML-Signatur wird nur mit einem RSA-Schlüssel von mindestens saml.xmlSignatureMinRsaBits geprüft"
+  },
+  "mode.requirements.xml-rsa-floor.development": {
+    "en": "8a5a4d572a9e85ce",
+    "text": "Keine Untergrenze (saml.xmlSignatureMinRsaBits ist 0), sodass ein Partner mit einem 1024-Bit-Schlüssel durchgespielt werden kann."
+  },
+  "mode.requirements.xml-rsa-floor.product": {
+    "en": "c247aba28f522ebb",
+    "text": "Ein RSA-Schlüssel unter 2048 Bit wird abgelehnt (STS-KEYS-0255) und ein Zertifikat mit einem solchen nicht registriert (STS-KEYS-0256), es sei denn, sein Digest steht in saml.xmlSignatureRsaExemptKeys. Ein vor 1.2.0 registrierter Schlüssel prüft weiterhin bis einschließlich 1.2.x, solange saml.xmlSignatureRsaHonourGrandfathered an ist; jeder ist unten aufgeführt."
   }
 }

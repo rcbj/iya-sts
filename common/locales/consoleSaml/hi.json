@@ -205,5 +205,8 @@
   "idpInitiated.endpoint": "प्रोटोकॉल का अपना एंडपॉइंट:",
   "idpInitiated.missing": "यह अभी काम नहीं कर सकता: अनुप्रयोग का कोई पंजीकृत <code>{attributes}</code> नहीं है, इसलिए यहाँ शुरू किया साइन-इन कहीं जा नहीं सकता।",
   "idpInitiated.opensTitle": "नए टैब में खुलता है और साइन-इन शुरू करता है",
-  "idpInitiated.unnamed": "कोई नाम नहीं"
+  "idpInitiated.unnamed": "कोई नाम नहीं",
+  "saml2.grandfatheredIntro": "ये RSA कुंजियाँ 2048 बिट से कम हैं और 1.2.0 से पहले पंजीकृत हुई थीं ({at} को दर्ज)। ये 1.2.x के दौरान XML हस्ताक्षर सत्यापित करती रहेंगी और 1.3.0 से अस्वीकार होंगी। भागीदार से 2048 बिट या अधिक की कुंजी माँगें, या दिखाया गया मान <code>saml.xmlSignatureRsaExemptKeys</code> में जोड़कर किसी एक को बनाए रखें।",
+  "saml2.grandfatheredRow": "<strong>{partners}</strong>: {bits}-बिट की RSA कुंजी। 1.2.x के बाद इसे बनाए रखने के लिए <code>{value}</code> को <code>saml.xmlSignatureRsaExemptKeys</code> में जोड़ें।",
+  "saml2.grandfatheredOff": "<code>saml.xmlSignatureRsaHonourGrandfathered</code> बंद है, इसलिए ये कुंजियाँ अभी अस्वीकार होती हैं।"
 }

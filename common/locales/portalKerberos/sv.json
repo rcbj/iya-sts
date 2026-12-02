@@ -22,5 +22,10 @@
   "saveNow": "<strong>Spara den nu.</strong> Den visas en gång på den här sidan och kan inte visas igen – tjänsten sparar den inte.",
   "devKeytab": "Det här är en UTVECKLINGSTJÄNST: din keytab innehåller nyckeln som dess KDC använder för dig, och den kommer från det gemensamma utvecklingslösenordet, inte från ditt.",
   "save": "Spara {file}",
-  "pasteNote": "Eller klistra in texten nedan i <code>{decode}</code>, och använd sedan <code>{list}</code> för att visa den och <code>{use}</code> för att använda den."
+  "pasteNote": "Eller klistra in texten nedan i <code>{decode}</code>, och använd sedan <code>{list}</code> för att visa den och <code>{use}</code> för att använda den.",
+  "keytab": "Exporterad keytab",
+  "keytabCurrent": "kvno {kvno}, skapad {at}; den loggar fortfarande in dig.",
+  "keytabWillExpire": "kvno {kvno}, skapad {at}. Din exporterade keytab slutar fungera efter din nästa inloggning med ditt lösenord, när dina Kerberos-nycklar härleds på nytt. Exportera en ny efteråt.",
+  "keytabOutOfDate": "Din keytab är inaktuell (kvno {kvno}, aktuell {current}); den loggar inte längre in dig. Exportera en ny.",
+  "keytabMayExpire": "Om du exporterade en keytab innan den här tjänsten registrerade exporter slutar den fungera efter din nästa inloggning med ditt lösenord, när dina Kerberos-nycklar härleds på nytt. Exportera en ny efteråt."
 }
