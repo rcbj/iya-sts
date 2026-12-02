@@ -875,6 +875,10 @@
     "en": "eee8659e029f0eb1",
     "text": "En administratör ändrade en persons inloggningsnamn"
   },
+  "audit.actions.admin.localized-claims.set.label": {
+    "en": "4ee1342cbb24c709",
+    "text": "En administratör ändrade språket för en persons anspråk"
+  },
   "audit.actions.admin.mfa.totp.cleared.label": {
     "en": "478c7ee15248637f",
     "text": "En operatör rensade någons autentiseringsapp"

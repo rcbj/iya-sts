@@ -875,6 +875,10 @@
     "en": "eee8659e029f0eb1",
     "text": "एक व्यवस्थापक ने एक व्यक्ति के साइन-इन नाम बदले"
   },
+  "audit.actions.admin.localized-claims.set.label": {
+    "en": "4ee1342cbb24c709",
+    "text": "एक व्यवस्थापक ने एक व्यक्ति के दावे की भाषा बदली"
+  },
   "audit.actions.admin.mfa.totp.cleared.label": {
     "en": "478c7ee15248637f",
     "text": "एक ऑपरेटर ने किसी का प्रमाणक ऐप साफ़ किया"
