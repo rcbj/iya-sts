@@ -22382,6 +22382,30 @@ const SETTINGS = [
                  'SDK\'s VAULT_TOKEN. Ignored where a client certificate is ' +
                  'configured, exactly as the key\'s token is.' },
 
+  // THE DATABASE LOGIN, ROTATED (#2412, ASVS 5.0.0 13.3.4):
+  // `common/database_login.ts`. The credential that may WRITE the password
+  // where the service reads it — never the service's own read identity.
+  { key: 'persistence.databasePasswordWriteCredential', group: 'Persistence',
+    label: 'Write credential for rotating the database password',
+    env: 'STS_DATABASE_PASSWORD_WRITE_CREDENTIAL', type: 'string', dflt: '',
+    runtime: false, secret: true,
+    restartReason: 'read once at startup, when the database login is set up',
+    description: 'A credential that may write the database password at the ' +
+                 'location `persistence.databasePasswordProvider` and ' +
+                 '`persistence.databasePasswordRef` name: a Vault token for ' +
+                 '`vault`, or the JSON a secret destination of that ' +
+                 'provider takes. When it is set and the password is read ' +
+                 'from a secret store, the service rotates its own database ' +
+                 'login as the service account `sts-database-login` in the ' +
+                 'default realm: the new password is pushed to the store ' +
+                 'first and the database role changed after, every 30 days ' +
+                 'by default (its service-account profile `database-login`). ' +
+                 'It is sealed on the secret destination ' +
+                 '`sts-database-password`, never shown. Empty, the ' +
+                 'default, turns the rotation off. Deliver it as a file ' +
+                 '(`STS_DATABASE_PASSWORD_WRITE_CREDENTIAL_FILE`) rather ' +
+                 'than in the environment.' },
+
   // READ AGAIN WHILE RUNNING (#2220): `persistence/persistence.js`,
   // *THE DATABASE PASSWORD, READ AGAIN WHILE THE SERVICE RUNS*.
   { key: 'persistence.databasePasswordRefreshS', group: 'Persistence',

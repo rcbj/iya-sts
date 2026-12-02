@@ -12147,6 +12147,18 @@
     "en": "81c3618a73d5aca7",
     "text": "आरंभ पर एक बार पढ़ा जाता है, पूल खुलने से पहले"
   },
+  "persistence.databasePasswordWriteCredential|label": {
+    "en": "b4fad671ca8cfe2b",
+    "text": "डेटाबेस पासवर्ड रोटेट करने के लिए लिखने का क्रेडेंशियल"
+  },
+  "persistence.databasePasswordWriteCredential|description": {
+    "en": "e95b49dca11abc2b",
+    "text": "एक क्रेडेंशियल जो डेटाबेस पासवर्ड को उस स्थान पर लिख सकता है जिसे `persistence.databasePasswordProvider` और `persistence.databasePasswordRef` बताते हैं: `vault` के लिए Vault टोकन, या उस प्रदाता का सीक्रेट गंतव्य जो JSON लेता है। जब यह सेट हो और पासवर्ड सीक्रेट स्टोर से पढ़ा जाता हो, तो सेवा अपने डेटाबेस लॉगिन को डिफ़ॉल्ट रीयल्म के सेवा खाते `sts-database-login` के रूप में रोटेट करती है: नया पासवर्ड पहले स्टोर में भेजा जाता है और उसके बाद डेटाबेस रोल बदला जाता है, डिफ़ॉल्ट रूप से हर 30 दिन (इसका सेवा-खाता प्रोफ़ाइल `database-login`)। यह सीक्रेट गंतव्य `sts-database-password` पर सील किया जाता है और कभी दिखाया नहीं जाता। खाली, जो डिफ़ॉल्ट है, रोटेशन बंद करता है। इसे पर्यावरण के बजाय फ़ाइल (`STS_DATABASE_PASSWORD_WRITE_CREDENTIAL_FILE`) के रूप में दें।"
+  },
+  "persistence.databasePasswordWriteCredential|restartReason": {
+    "en": "d6d25f4c5da5bd3e",
+    "text": "स्टार्ट पर एक बार पढ़ा जाता है, जब डेटाबेस लॉगिन सेट किया जाता है"
+  },
   "persistence.databasePasswordRefreshS|label": {
     "en": "71cad603acb1dbf2",
     "text": "डेटाबेस पासवर्ड हर इतने (सेकंड) में फिर पढ़ें"

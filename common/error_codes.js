@@ -2445,6 +2445,24 @@ const CODES = [
       'rolled back.',
     spec: 'HTTP 500 server_error with no Retry-After; LDAP ' +
       'unwillingToPerform (53); Kerberos KRB_ERR_GENERIC (60)' },
+  { code: 'STS-STORE-0184',
+    summary: 'The database login\'s new password was not sent to the ' +
+      'database: this process has no database whose password it can ' +
+      'change, or no verifier could be made for it (#2412).',
+    spec: 'none — the rotation fails and pushes the held password back' },
+  { code: 'STS-STORE-0185',
+    summary: 'The database refused, or did not answer, the role\'s change ' +
+      'of its own password (ALTER ROLE / SET PASSWORD). The rotation ' +
+      'checks with a login whether it happened (#2412).',
+    spec: 'none — the rotation verifies, then pushes the held password back' },
+  { code: 'STS-STORE-0186',
+    summary: 'The database refuses the password its secret store holds. ' +
+      'Where the previous value beside it (<field>Previous) is accepted, ' +
+      'new connections use that: a rotation of the database login was ' +
+      'interrupted between its push and the change at the database, and ' +
+      'the next rotation repairs the store. Otherwise the password held is ' +
+      'kept (#2412).',
+    spec: 'none — a warning in the log' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +
@@ -18196,6 +18214,18 @@ const CODES = [
       'its provider takes (a JSON object with the members it ' +
       'needs) (#221).',
     spec: 'none (a push answers ok: false; HTTP 400 on the console and API)' },
+  { code: 'STS-SECDEST-0017',
+    summary: 'The database login\'s push to Vault (#2412) found no readable ' +
+      'current version of the password\'s own secret, or found members ' +
+      'there other than the password, its previous value and its rotation ' +
+      'time — so it is not the password\'s own secret (a key-encryption ' +
+      'key shares it). Nothing was written.',
+    spec: 'none (a push answers ok: false)' },
+  { code: 'STS-SECDEST-0018',
+    summary: 'A secret destination\'s Vault write token could not be ' +
+      'renewed (auth/token/renew-self). It lapses at the end of its ' +
+      'period, and the database password then stops rotating (#2412).',
+    spec: 'none — a warning in the log' },
   // ===== SCIM ==============================================================
   // ===== SCIMC =============================================================
   { code: 'STS-SCIMC-0001',
@@ -25362,6 +25392,54 @@ const CODES = [
       'before any credential is set, and the create refused (ASVS 5.0.0 ' +
       '2.3.3, #1590). Kept, it would be an ordinary person under the name.',
     spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-SVCACCT-0070',
+    summary: 'A service account outside the default realm names the ' +
+      'database login as its rotation target (stsRotationTarget). The ' +
+      'database login is the default realm\'s, so nothing is rotated ' +
+      '(#2412).',
+    spec: 'none — a failed rotation, counted on the entry' },
+  { code: 'STS-SVCACCT-0071',
+    summary: 'The database login cannot be rotated in this process: it has ' +
+      'no database whose password it can change, or the password is not ' +
+      'read from a secret store a new one can be pushed to (#2412).',
+    spec: 'none — a failed rotation, counted on the entry' },
+  { code: 'STS-SVCACCT-0072',
+    summary: 'The database login\'s secret destination does not write where ' +
+      'the service reads the database password from ' +
+      '(persistence.databasePassword*), so a rotated password would reach ' +
+      'no node. Nothing is pushed (#2412).',
+    spec: 'none — a failed rotation, counted on the entry' },
+  { code: 'STS-SVCACCT-0073',
+    summary: 'The database did not take a rotated password after it was ' +
+      'pushed, and a login with it failed too; the password the database ' +
+      'still accepts was pushed back, so the destination again holds what ' +
+      'the database accepts. Counted and retried (#2412).',
+    spec: 'none — a failed rotation, counted on the entry' },
+  { code: 'STS-SVCACCT-0074',
+    summary: 'The database did not take a rotated password after it was ' +
+      'pushed, and pushing back the password it still accepts failed too: ' +
+      'the destination holds a password the database does not accept. ' +
+      'Open connections keep working; restore the previous version of the ' +
+      'secret. An alarm at once (#2412).',
+    spec: 'none — an alarm in the log' },
+  { code: 'STS-SVCACCT-0075',
+    summary: 'The database login\'s rotation could not be set up at start: ' +
+      'its secret destination, its service-account profile, its person ' +
+      'entry or its service account was refused, or the realm has nobody ' +
+      'to own it. The service starts and the password does not rotate ' +
+      '(#2412).',
+    spec: 'none — a warning in the log' },
+  { code: 'STS-SVCACCT-0076',
+    summary: 'The database login\'s rotation found no password the database ' +
+      'accepts — neither the store\'s, the previous value beside it, nor ' +
+      'the one this process holds — so it has nothing to fall back to and ' +
+      'does not rotate. Nothing is pushed (#2412).',
+    spec: 'none — a failed rotation, counted on the entry' },
+  { code: 'STS-SVCACCT-0077',
+    summary: 'A service account\'s rotation was claimed here after another ' +
+      'node had already rotated it (its rotatedAt moved under the claim), ' +
+      'so nothing is rotated a second time (#2412).',
+    spec: 'none — the run skips the account' },
   // ===== XACML =============================================================
   { code: 'STS-XACML-0001',
     summary: 'A request reached an XACML endpoint while the family is ' +

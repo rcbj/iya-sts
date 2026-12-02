@@ -12147,6 +12147,18 @@
     "en": "81c3618a73d5aca7",
     "text": "يُقرأ مرة واحدة عند البدء، قبل فتح التجميعة"
   },
+  "persistence.databasePasswordWriteCredential|label": {
+    "en": "b4fad671ca8cfe2b",
+    "text": "بيانات اعتماد الكتابة لتدوير كلمة مرور قاعدة البيانات"
+  },
+  "persistence.databasePasswordWriteCredential|description": {
+    "en": "e95b49dca11abc2b",
+    "text": "بيانات اعتماد يحق لها كتابة كلمة مرور قاعدة البيانات في الموضع الذي يسمّيه `persistence.databasePasswordProvider` و`persistence.databasePasswordRef`: رمز Vault للمزوّد `vault`، أو JSON الذي تقبله وجهة أسرار لذلك المزوّد. عند ضبطها وقراءة كلمة المرور من مخزن أسرار، تدوّر الخدمة تسجيل دخولها إلى قاعدة البيانات بوصفه حساب الخدمة `sts-database-login` في النطاق الافتراضي: تُرسَل كلمة المرور الجديدة إلى المخزن أولًا ثم يُغيَّر دور قاعدة البيانات، كل 30 يومًا افتراضيًا (ملف حساب الخدمة `database-login`). تُختم على وجهة الأسرار `sts-database-password` ولا تُعرض أبدًا. القيمة الفارغة، وهي الافتراضية، توقف التدوير. سلّمها ملفًا (`STS_DATABASE_PASSWORD_WRITE_CREDENTIAL_FILE`) بدلًا من البيئة."
+  },
+  "persistence.databasePasswordWriteCredential|restartReason": {
+    "en": "d6d25f4c5da5bd3e",
+    "text": "تُقرأ مرة واحدة عند البدء، حين يُهيَّأ تسجيل الدخول إلى قاعدة البيانات"
+  },
   "persistence.databasePasswordRefreshS|label": {
     "en": "71cad603acb1dbf2",
     "text": "إعادة قراءة كلمة مرور قاعدة البيانات كل (ثوانٍ)"

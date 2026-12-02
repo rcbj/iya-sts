@@ -12147,6 +12147,18 @@
     "en": "81c3618a73d5aca7",
     "text": "binabasa nang isang beses sa startup, bago buksan ang pool"
   },
+  "persistence.databasePasswordWriteCredential|label": {
+    "en": "b4fad671ca8cfe2b",
+    "text": "Credential sa pagsulat para i-rotate ang password ng database"
+  },
+  "persistence.databasePasswordWriteCredential|description": {
+    "en": "e95b49dca11abc2b",
+    "text": "Isang credential na maaaring sumulat ng password ng database sa lokasyong pinangalanan ng `persistence.databasePasswordProvider` at `persistence.databasePasswordRef`: isang Vault token para sa `vault`, o ang JSON na tinatanggap ng isang secret destination ng provider na iyon. Kapag nakatakda ito at binabasa ang password mula sa isang secret store, ini-rotate ng serbisyo ang sarili nitong login sa database bilang service account na `sts-database-login` sa default na realm: ipinapadala muna ang bagong password sa store at saka binabago ang role sa database, tuwing 30 araw bilang default (ang service-account profile nitong `database-login`). Sine-seal ito sa secret destination na `sts-database-password` at hindi kailanman ipinapakita. Kapag walang laman, ang default, naka-off ang pag-rotate. Ihatid ito bilang file (`STS_DATABASE_PASSWORD_WRITE_CREDENTIAL_FILE`) sa halip na sa environment."
+  },
+  "persistence.databasePasswordWriteCredential|restartReason": {
+    "en": "d6d25f4c5da5bd3e",
+    "text": "binabasa nang isang beses sa pagsisimula, kapag inihahanda ang login sa database"
+  },
   "persistence.databasePasswordRefreshS|label": {
     "en": "71cad603acb1dbf2",
     "text": "Basahin ulit ang database password tuwing (segundo)"

@@ -935,7 +935,18 @@ serviceState.start({
         // bootstrap administrator and an empty roster is logged under
         // STS-ADMIN-0798 rather than discovered by being refused.
         adminRbac.reportClosedConsole();
-        return credentials.bootstrap({ username: bootstrapUsername });
+        // THE SERVICE'S OWN DATABASE LOGIN, ROTATED AS A SERVICE ACCOUNT
+        // (#2412, ASVS 5.0.0 13.3.4): its destination, profile and account
+        // made or brought up to date, once for the cluster under this
+        // claim, after the administrators who own it exist. Never fatal:
+        // what cannot be done is logged and the console says why.
+        return Promise.resolve(credentials.bootstrap({
+          username: bootstrapUsername })).then(function (done) {
+          return require('./common/database_login').provision('startup')
+            .then(function () {
+              return done;
+            });
+        });
       });
     });
   }).then(function () {

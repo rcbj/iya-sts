@@ -958,6 +958,7 @@ declare namespace IyaDomain {
     rotationLastAttempt?: string;
     ownerProtected?: boolean;
     serviceAccountPolicy?: string;
+    rotationTarget?: string;
   }
 
   /**
