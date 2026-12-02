@@ -619,9 +619,9 @@ function childMain() {
     let r = await call('GET', '/federation/acs/' + IMPLICIT);
     const csp = String(r.headers['content-security-policy'] || '');
     note(r.status === 200 &&
-         r.text.indexOf('<script src="/federation/fragment.js"></script>') >
+         r.text.indexOf('<script src="/federation/fragment.js" integrity="') >
            0 && r.text.indexOf('id="fed-fragment"') > 0 &&
-         /script-src 'self'/.test(csp) && /frame-ancestors/.test(csp) &&
+         /script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+/.test(csp) && /frame-ancestors/.test(csp) &&
          /no-store/.test(String(r.headers['cache-control'])),
          '3a. the bare GET is answered with the fragment page and its one ' +
          'script', r.status + ' ' + csp + ' ' + r.text.slice(0, 300));
@@ -2017,7 +2017,7 @@ function childMain() {
                                   fedResponseMode: 'fragment' });
     r = await call('GET', '/federation/acs/' + FAPI1_FRAGMENT);
     note(r.status === 200 &&
-         r.text.indexOf('<script src="/federation/fragment.js"></script>') >
+         r.text.indexOf('<script src="/federation/fragment.js" integrity="') >
            0 && r.text.indexOf('id="fed-fragment"') > 0,
          '10ao. 1-advanced with the fragment mode and a stored response ' +
          'type of code answers the bare GET with the fragment page',

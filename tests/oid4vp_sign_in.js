@@ -577,7 +577,7 @@ function childMain() {
          '2g. the plain QR code is OFF by default, so the view carries no ' +
          'QR text and the page draws no link to it', s.view.qr);
     const waitCsp = waitShell.headers['content-security-policy'];
-    note(/script-src 'self'/.test(waitCsp) &&
+    note(/script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+/.test(waitCsp) &&
          !/script-src[^;]*unsafe-inline/.test(waitCsp) &&
          /frame-ancestors 'none'/.test(waitCsp) &&
          /base-uri 'none'/.test(waitCsp) &&

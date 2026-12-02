@@ -115,7 +115,7 @@ function childMain() {
     note(/^<!DOCTYPE html>\n<html lang="en"/.test(r.text) &&
          r.text.indexOf('<link rel="stylesheet" href="/web/card.css">') > 0 &&
          r.text.indexOf('<link rel="stylesheet" href="/home.css">') > 0 &&
-         r.text.indexOf('<script src="/home.js" defer></script>') > 0 &&
+         r.text.indexOf('<script src="/home.js" defer integrity="') > 0 &&
          /<noscript[ >]/.test(r.text),
          '1b. it is the shell: the card\'s and the page\'s stylesheets, the ' +
          'deferred script and the notice', r.text.slice(0, 600));
@@ -134,7 +134,7 @@ function childMain() {
          '1d. and not the card the server drew before #579: no link row and ' +
          'no inline style', r.text.slice(0, 300));
     note(/frame-ancestors 'none'/.test(csp) && /base-uri /.test(csp) &&
-         /script-src 'self'(;|$)/.test(csp) &&
+         /script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+(;|$)/.test(csp) &&
          /style-src 'self'(;|$)/.test(csp) &&
          /connect-src 'self'(;|$)/.test(csp) && !/unsafe-inline/.test(csp),
          '1e. its policy keeps frame-ancestors and base-uri, and allows the ' +
@@ -147,7 +147,8 @@ function childMain() {
     r = await call(port, prefix + '/');
     note(r.status === 200 &&
          r.text.indexOf(' data-sts-prefix="' + prefix + '"') > 0 &&
-         r.text.indexOf('<script src="' + prefix + '/home.js" defer>') > 0 &&
+         r.text.indexOf('<script src="' + prefix +
+                        '/home.js" defer integrity="') > 0 &&
          r.text.indexOf('href="' + prefix + '/web/card.css"') > 0 &&
          r.text.indexOf('href="' + prefix + '/home.css"') > 0,
          '2. in a realm the shell carries the prefix, and its files are ' +

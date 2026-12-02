@@ -592,7 +592,8 @@ class SpnegoAuthn {
       browserCheck: false
     });
     res.set('Content-Security-Policy',
-            ShellDocument.policy(app, { csp: { 'style-src': "'self'" } }));
+            ShellDocument.policy(app, { csp: { 'style-src': "'self'" } },
+                                 html));
     res.type('html').send(html);
     log.debug('Leaving SpnegoAuthn.sendShell().');
   }

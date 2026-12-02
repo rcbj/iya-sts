@@ -1439,6 +1439,15 @@ class AuthnSurface extends WebSurface {
     this.fingerprintLoaded = true;
     const el = this.env.document.createElement('script');
     el.src = this.url(FINGERPRINT_SCRIPT);
+    // THE SHELL'S NONCE, so it loads under a policy that names scripts by
+    // hash and nonce rather than 'self' (ASVS 5.0.0 3.4.3, #2402).
+    const doc = this.env.document;
+    const nonced = doc.querySelector ? doc.querySelector('script[nonce]')
+                                     : null;
+    const nonce = nonced ? String(nonced.nonce || '') : '';
+    if (nonce) {
+      el.nonce = nonce;
+    }
     this.env.document.head.appendChild(el);
   }
 }

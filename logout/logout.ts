@@ -228,6 +228,7 @@ import realms = require('../common/realms');
 // sessions can draw it and nothing else can make it say anything.
 import zlib = require('zlib');
 import ShellDocument = require('../common/shell_document');
+import ScriptIntegrity = require('../common/script_integrity');
 // The account control's rules (#561), which every card surface's stylesheet
 // carries and this page's own did not (`SIGNOUT_CSS`).
 import WebCardCss = require('../common/web_card_css');
@@ -5185,6 +5186,11 @@ class Logout {
     // -------------------------------------------------------------------------
     // THE STATIC SIGN-OUT'S SCRIPT AND STYLESHEET (#577).
     // -------------------------------------------------------------------------
+    // ITS BYTES, FOR THE INTEGRITY VALUE THE SHELL'S TAG CARRIES (ASVS 5.0.0
+    // 3.4.3, #2402): the same file this route serves.
+    ScriptIntegrity.register(SIGNOUT_SCRIPT_PATH, () => {
+      return this.bundle().raw;
+    });
     app.get(SIGNOUT_SCRIPT_PATH, (req, res) => {
       log.debug("Entering the sign-out's script.");
       ShellDocument.sendFile(req, res, this.bundle(), 'application/javascript');

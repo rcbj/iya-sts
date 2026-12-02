@@ -158,7 +158,7 @@ function childMain() {
          /src="\/web\/browser-check\.js"/.test(scripts[0]) &&
          /src="\/authn\/signin\.js"/.test(scripts[1]) &&
          on.view.fingerprint === true &&
-         /script-src 'self'/.test(csp) && /frame-ancestors/.test(csp),
+         /script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+/.test(csp) && /frame-ancestors/.test(csp),
          'B1. on: the view asks for the fingerprint (the screen\'s script ' +
          'loads /authn/fingerprint.js beside it, #571), under script-src ' +
          '\'self\' with frame-ancestors kept',

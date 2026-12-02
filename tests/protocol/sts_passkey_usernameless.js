@@ -632,7 +632,7 @@ async function signingInWithNoUsername(authenticator) {
     // src on a realm's page as it is sent (`app.js`'s withRealmLinks()).
     assert.ok(/<script src="(\/realm\/[^/"]+)?\/authn\/signin\.js"/
       .test(s.screen.text), "the surface's script is not loaded.");
-    assert.ok(/script-src 'self'/.test(s.screen.csp) &&
+    assert.ok(/script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+/.test(s.screen.csp) &&
               /frame-ancestors/.test(s.screen.csp), s.screen.csp);
     assert.strictEqual((s.armed.options || {}).userVerification,
                        "required");

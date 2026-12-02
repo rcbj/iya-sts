@@ -656,7 +656,7 @@ async function generateThenConfirm(state) {
   const shell = await b.go("GET", "/portal/mfa");
   check("the portal's shell allows script-src 'self' and keeps " +
         "frame-ancestors", function () {
-    assert.ok(/script-src 'self'/.test(shell.csp), shell.csp);
+    assert.ok(/script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+/.test(shell.csp), shell.csp);
     assert.ok(/frame-ancestors/.test(shell.csp), shell.csp);
   });
 

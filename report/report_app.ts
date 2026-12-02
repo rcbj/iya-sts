@@ -29,6 +29,7 @@ import PageLocale = require('../common/page_locale');
 import errorCodes = require('../common/error_codes');
 import listenerMap = require('../common/listener_map');
 import ShellDocument = require('../common/shell_document');
+import ScriptIntegrity = require('../common/script_integrity');
 import Html = require('../common/html');
 // This application as a Shared Signals receiver (#1042). A LIBRARY: it
 // registers no route and requires only libraries, so this require moves
@@ -390,6 +391,11 @@ class ReportApp {
         res.end();
       }
       log.debug("Leaving POST " + BASE + "/signals/receive. " + taken.status);
+    });
+    // ITS BYTES, FOR THE INTEGRITY VALUE THE SHELL'S TAG CARRIES (ASVS 5.0.0
+    // 3.4.3, #2402): the same file this route serves.
+    ScriptIntegrity.register(BASE + '/report.js', function () {
+      return self.bundle().raw;
     });
     target.get(BASE + '/report.js', function (req: any, res: any): void {
       ShellDocument.sendFile(req, res, self.bundle(),
