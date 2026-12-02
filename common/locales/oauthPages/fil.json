@@ -110,6 +110,7 @@
   "logoutRefused.hint.notJwt": "Hindi JWT ang id_token_hint, kaya hindi ito ID Token na inisyu ng serbisyong ito.",
   "logoutRefused.hint.unsigned": "Walang signature ang id_token_hint (alg <code>{alg}</code>). Naka-sign ang bawat ID Token na inisyu ng serbisyong ito, kaya hindi ito isa sa mga iyon.",
   "logoutRefused.hint.noSecret": "Naka-sign ang id_token_hint gamit ang <code>{alg}</code>, at walang client secret ang application na <code>{client}</code> na magagamit para i-verify ito.",
+  "logoutRefused.hint.noSecretUnverified": "Naka-sign ang id_token_hint gamit ang <code>{alg}</code>. Hindi na-verify ang client_id na pinangalanan nito, kaya hindi ito itinuring ng serbisyong ito bilang isang application.",
   "logoutRefused.hint.unknownKey": "Pinangalanan ng id_token_hint ang key na <code>{kid}</code> para sa <code>{alg}</code>, at walang ganoong key ang serbisyong ito.",
   "logoutRefused.hint.noKid": "Naka-sign ang id_token_hint gamit ang <code>{alg}</code> at walang pinangalanang key, kaya hindi matukoy ng serbisyong ito kung alin sa mga key nito ang gagamitin para i-verify ito.",
   "logoutRefused.hint.signature": "Hindi ma-verify ang signature ng id_token_hint, kaya hindi ito ID Token na inisyu ng serbisyong ito.",

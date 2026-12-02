@@ -110,6 +110,7 @@
   "logoutRefused.hint.notJwt": "id_token_hint JWT नहीं है, इसलिए यह इस सेवा द्वारा जारी ID Token नहीं है।",
   "logoutRefused.hint.unsigned": "id_token_hint अहस्ताक्षरित है (alg <code>{alg}</code>)। इस सेवा द्वारा जारी प्रत्येक ID Token हस्ताक्षरित होता है, इसलिए यह इस सेवा द्वारा जारी नहीं है।",
   "logoutRefused.hint.noSecret": "id_token_hint <code>{alg}</code> से हस्ताक्षरित है, और अनुप्रयोग <code>{client}</code> के पास उसे सत्यापित करने के लिए कोई client secret नहीं है।",
+  "logoutRefused.hint.noSecretUnverified": "id_token_hint <code>{alg}</code> से हस्ताक्षरित है। इसमें बताया गया client_id सत्यापित नहीं था, इसलिए इस सेवा ने उसे अनुप्रयोग नहीं माना।",
   "logoutRefused.hint.unknownKey": "id_token_hint <code>{alg}</code> के लिए कुंजी <code>{kid}</code> का नाम लेता है, और इस सेवा के पास ऐसी कोई कुंजी नहीं है।",
   "logoutRefused.hint.noKid": "id_token_hint <code>{alg}</code> से हस्ताक्षरित है और किसी कुंजी का नाम नहीं लेता, इसलिए यह सेवा यह नहीं बता सकती कि सत्यापन के लिए अपनी किस कुंजी का उपयोग करे।",
   "logoutRefused.hint.signature": "id_token_hint का हस्ताक्षर सत्यापित नहीं होता, इसलिए यह इस सेवा द्वारा जारी ID Token नहीं है।",

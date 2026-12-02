@@ -8,6 +8,7 @@
   "portal": "Gå till ditt konto",
   "diagnostics": "Diagnostik",
   "application": "Program (client_id)",
+  "unverifiedHintClient": "client_id som namnges i det avvisade id_token_hint (overifierat)",
   "applicationName": "Programmets namn",
   "redirectUri": "Begärd redirect_uri",
   "postLogoutRedirectUri": "Begärd post_logout_redirect_uri",
