@@ -4438,11 +4438,15 @@ with `Cannot find module` naming a file the operator never mentioned.
    deliberately NOT `sessionOf()`: that function deletes an expired session as
    it finds it, and an observer that quietly ended sessions while reporting on
    them would be changing the thing it describes.
-   **Its sibling `setActorSessionResolver()` (#561)** names the SESSION the
-   actor acted as, which `recordHttp()` puts in `detail.sessionId` — only
-   where it names one, which is where a browser holds several signed-in
-   accounts (`authn/CLAUDE.md`), so a row is otherwise unchanged. The same
-   contract: no side effects, never throws. `admin_stats.js`'s
+   **Its sibling `setActorSessionResolver()` (#561, #1332)** names the
+   stable sid the actor acted as, whatever `authn.multipleAccounts` says.
+   `record()` attaches `detail.sessionId` when the caller did not and
+   there is room under the twelve detail keys; a full detail is left
+   alone, and a caller-supplied `sessionId` is kept (a sign-out names the
+   ended session). `recordHttp()` records it even when `apiCaller` is
+   set: the token's subject and the browser's session are different
+   facts. The same contract: no side effects, never throws.
+   `admin_stats.js`'s
    `recordAccountChoice()` and `accountChoiceCounts()` are those account
    sets' counters (`merge: 'own'`, `scimCounts`' reason).
 

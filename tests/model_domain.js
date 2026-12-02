@@ -389,6 +389,7 @@ async function readers(t) {
       source: 'sts', realm: 'r', subject: 'alice', subjectForm: 'alice@R',
       client: 'c1', address: '10.0.0.1', target: 't', protocol: 'SCIM 2.0',
       channel: 'http', message: 'S',
+      session: '',
       attributes: AuditExport.redact(row.detail, opts.names)
     }), 'the audit export\'s event is what it was before the concept');
   } finally {

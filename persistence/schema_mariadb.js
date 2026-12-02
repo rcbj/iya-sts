@@ -31,12 +31,13 @@
 // DATABASE: no SCHEMA_COLUMNS, SCHEMA_UPGRADES, SCHEMA_RETIRED or
 // SCHEMA_RELOPTIONS. Every MariaDB store is built at this version, so there
 // is no older shape to bring forward — the first change to THIS schema
-// after it is the one that will need them. (31, #1290, rebuilt only
-// PostgreSQL's asked-names index, which MariaDB has no copy of: its key
-// table holds every name. The number moves with PostgreSQL's all the same,
-// so a store says one version on either engine — `tests/mariadb_schema.js`
-// B1 fails when the two differ.) And no SCHEMA_ROUTINES: on this
-// engine the driver keeps `sts_ldap_counts` and `sts_ldap_dek_counts` itself,
+// after it is the one that will need them. (31, #1290, and 34, #1328,
+// rebuilt only PostgreSQL's asked-names index, which MariaDB has no copy
+// of: its key table holds every name. The number moves with PostgreSQL's
+// all the same, so a store says one version on either engine —
+// `tests/mariadb_schema.js` B1 fails when the two differ.) And no
+// SCHEMA_ROUTINES: on this engine the driver keeps `sts_ldap_counts` and
+// `sts_ldap_dek_counts` itself,
 // because MariaDB has no statement-level trigger to do it.
 //
 // A LEAF WITH NO NAMED FUNCTION: it requires nothing and logs nothing, so
@@ -49,7 +50,7 @@
  */
 const ModelTables = require('../common/model_tables');
 
-const SCHEMA_VERSION = 33;
+const SCHEMA_VERSION = 34;
 
 /**
  * Every table and index of the MariaDB schema, each `{ name, statement }`, in
