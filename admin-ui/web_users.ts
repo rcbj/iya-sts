@@ -1431,8 +1431,13 @@ class UsersPage {
         ? t.html('consoleUsers.sessionBlock.deviceBoundYes',
                  { alg: binding.alg || '' })
         : t.html('consoleUsers.sessionBlock.deviceBoundNo'));
+    // The shortened sid is the audit filter for this session (#1332).
+    const sidHref = '/admin/audit' +
+      kit.queryWith({ session: session.id }, {}) + '#audit-tab-events';
     const html = '<h3>' + t.html('consoleUsers.sessionBlock.session') + ' ' +
-      kit.shortened(session.id, 12) + ' &mdash; ' +
+      '<a href="' + kit.esc(sidHref) + '" title="' +
+      kit.esc(t.text('consoleUsers.sessionBlock.auditTitle')) + '">' +
+      kit.shortened(session.id, 12) + '</a> &mdash; ' +
       '<span class="' + (session.expired ? 'state-expired' : 'state-valid') +
       '">' +
       (session.expired ? t.html('consoleUsers.sessionBlock.expired')
@@ -1620,7 +1625,14 @@ class UsersPage {
         '<td>' + kit.esc(event.amr || '—') + '</td>' +
         '<td>' + kit.esc(event.acr || '—') + '</td>' +
         '<td>' + kit.esc(event.client_id || '—') + '</td>' +
-        '<td>' + (event.sessionId ? kit.shortened(event.sessionId, 10) : '—') +
+        '<td>' + (event.sessionId
+          ? '<a href="' + kit.esc('/admin/audit?session=' +
+            encodeURIComponent(event.sessionId) +
+            '#audit-tab-events') + '" title="' +
+            kit.esc(t.text(
+              'consoleUsers.authenticationTable.sessionTitle')) +
+            '">' + kit.shortened(event.sessionId, 10) + '</a>'
+          : '—') +
         '</td><td>' + kit.esc(event.note || '') + '</td></tr>';
     }).join('');
     return nav.head + '<table><tr><th>' +
