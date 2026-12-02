@@ -37169,6 +37169,13 @@ op `pairKerberosTrust`(@js(#{
         `description`:"The FRONT of the client's IP address, case-insensitive: a whole address is one client and `10.0.` every client in that range. A prefix rather than a substring, so `10.0.0.1` cannot match inside `110.0.0.12`."
       },
       #{
+        `name`:"session",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"The session's stable id, exactly: `detail.sessionId` on the row. It is the OpenID Connect `sid`, never the cookie handle. Empty matches every row. A value that names no session matches none, which is an empty list rather than an error."
+      },
+      #{
         `name`:"page",
         `in`:"query",
         `required`:false,
@@ -37192,8 +37199,9 @@ op `getAudit`(`parameters/0/schema`: "authentication" | "session" | "directory" 
   `parameters/4/schema`: string,
   `parameters/5/schema`: string,
   `parameters/6/schema`: string,
-  @js(#{`minimum`:1,`examples`:#[1]}) `parameters/7/schema`: integer,
-  @js(#{`minimum`:1,`maximum`:300,`examples`:#[10]}) `parameters/8/schema`: integer,
+  `parameters/7/schema`: string,
+  @js(#{`minimum`:1,`examples`:#[1]}) `parameters/8/schema`: integer,
+  @js(#{`minimum`:1,`maximum`:300,`examples`:#[10]}) `parameters/9/schema`: integer,
   `responses/200/content/application~1json/schema`: `AuditList`,
   `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc52,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;

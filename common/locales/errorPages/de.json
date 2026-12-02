@@ -2,6 +2,7 @@
   "time": "Zeit (UTC)",
   "incident": "Vorfallskennung",
   "noIncident": "nichts aufgezeichnet",
+  "session": "Sitzung",
   "background": "Warum sehe ich diese Seite?",
   "startOver": "Schließen Sie diesen Tab und beginnen Sie erneut bei der Anwendung, die Sie verwendet haben. Wenn dies erneut geschieht, senden Sie die Diagnose unten an die Person, die diese Anwendung betreibt.",
   "portal": "Zu Ihrem Konto",
