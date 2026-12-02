@@ -1699,6 +1699,8 @@ const ACTIONS = [
     label: 'A group was given a named policy, or the name was cleared' },
   { action: 'krb5.keytab.person', category: 'authentication',
     label: 'A person\'s keytab was made from a password in hand' },
+  { action: 'krb5.keytab.superseded', category: 'authentication',
+    label: 'A person\'s exported keytab was superseded by new keys' },
   { action: 'logout.backchannel.retry', category: 'session',
     label: 'A dead back-channel Logout Token delivery was retried' },
   { action: 'oauth.device-secret.revoke', category: 'protocol',

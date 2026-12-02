@@ -179,6 +179,7 @@ class FederationPage {
           : t.html('consoleFederation.noneConfigured')) + '</td></tr>') +
       '</table>' + nav.foot) +
       FederationPage.consumerSection(json.consumerProviders, t) +
+      FederationPage.grandfatheredKeys(json.xmlRsaGrandfathered, t) +
       FederationPage.federationCreateForm(json.roles, json.protocols, t) +
       kit.metadataFrame('<h2>' +
       t.html('consoleFederation.headingTwoDirections') + '</h2>' +
@@ -212,6 +213,35 @@ class FederationPage {
       FederationPage.federationLinks(json.paths.base, t);
 
     return inner;
+  }
+
+  /**
+   * Draws the partners' keys under the XML RSA floor that keep verifying
+   * through 1.2.x (#2404), with the value to add to
+   * saml.xmlSignatureRsaExemptKeys to keep each. Nothing when there is
+   * none.
+   *
+   * @param view - the answer's `xmlRsaGrandfathered`
+   * @param t - the page's translator
+   * @returns the warning as HTML
+   */
+  static grandfatheredKeys(view, t) {
+    const keys = view && Array.isArray(view.keys) ? view.keys : [];
+    if (!keys.length) {
+      return '';
+    }
+    return kit.warn('<p>' + t.html('consoleFederation.grandfatheredIntro', {
+      at: String(view.recordedAt || '') }) + '</p><ul>' +
+      keys.map(function (one) {
+        return '<li>' + t.html('consoleFederation.grandfatheredRow', {
+          partners: (one.partners || []).map(function (partner) {
+            return String(partner.name);
+          }).join(', '),
+          bits: String(one.bits), value: String(one.exemptValue) }) +
+          '</li>';
+      }).join('') + '</ul>' +
+      (view.honoured ? ''
+        : '<p>' + t.html('consoleFederation.grandfatheredOff') + '</p>'));
   }
 
   // THE STATE CELL, and it is the most important thing on the page. Four states

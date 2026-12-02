@@ -1562,5 +1562,17 @@
   "mode.why.default": {
     "en": "108a941d7ea44a81",
     "text": "该设置仅适用于开发模式。"
+  },
+  "mode.requirements.xml-rsa-floor.what": {
+    "en": "733c9f83d366bffd",
+    "text": "仅使用至少为 saml.xmlSignatureMinRsaBits 的 RSA 密钥验证 XML 签名"
+  },
+  "mode.requirements.xml-rsa-floor.development": {
+    "en": "8a5a4d572a9e85ce",
+    "text": "无下限（saml.xmlSignatureMinRsaBits 为 0），因此可以演练持有 1024 位密钥的合作方。"
+  },
+  "mode.requirements.xml-rsa-floor.product": {
+    "en": "c247aba28f522ebb",
+    "text": "小于 2048 位的 RSA 密钥会被拒绝（STS-KEYS-0255），带有此类密钥的证书不予注册（STS-KEYS-0256），除非其摘要在 saml.xmlSignatureRsaExemptKeys 中。1.2.0 之前注册的密钥在 saml.xmlSignatureRsaHonourGrandfathered 开启时于 1.2.x 期间仍可验证；每个都列在下方。"
   }
 }

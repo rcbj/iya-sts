@@ -1562,5 +1562,17 @@
   "mode.why.default": {
     "en": "108a941d7ea44a81",
     "text": "الإعداد لوضع التطوير فقط."
+  },
+  "mode.requirements.xml-rsa-floor.what": {
+    "en": "733c9f83d366bffd",
+    "text": "لا يُتحقق من توقيع XML إلا بمفتاح RSA طوله saml.xmlSignatureMinRsaBits على الأقل"
+  },
+  "mode.requirements.xml-rsa-floor.development": {
+    "en": "8a5a4d572a9e85ce",
+    "text": "لا حد أدنى (saml.xmlSignatureMinRsaBits يساوي 0)، لذا يمكن تجربة شريك يحمل مفتاحًا بطول 1024 بت."
+  },
+  "mode.requirements.xml-rsa-floor.product": {
+    "en": "c247aba28f522ebb",
+    "text": "يُرفض مفتاح RSA الأقل من 2048 بت (STS-KEYS-0255) ولا تُسجَّل شهادة تحمله (STS-KEYS-0256)، ما لم تكن بصمته في saml.xmlSignatureRsaExemptKeys. يظل المفتاح المسجل قبل 1.2.0 يتحقق خلال 1.2.x ما دام saml.xmlSignatureRsaHonourGrandfathered مفعّلًا؛ وكل منها مدرج أدناه."
   }
 }

@@ -1043,5 +1043,10 @@
   "mfaSection.yubiEnrolled": "Inirehistro ng tao (ykman)",
   "mfaSection.yubiUnusable": "Hindi mabasa rito ang sikreto, kaya tinatanggihan ang mga password nito.",
   "mfaSection.yubiPublicId": "Pampublikong pagkakakilanlan",
-  "mfaSection.clearYubi": "I-clear ang YubiKey OTP"
+  "mfaSection.clearYubi": "I-clear ang YubiKey OTP",
+  "userKerberosSection.keytab": "Na-export na keytab",
+  "userKerberosSection.keytabCurrent": "kvno {kvno}, na-export noong {at}; nakakapag-sign in pa rin",
+  "userKerberosSection.keytabWillExpire": "kvno {kvno}, na-export noong {at}; hihinto ito pagkatapos ng susunod nilang pag-sign in gamit ang password, na muling naghahango ng mga key nila. Mag-e-export sila ng bago pagkatapos.",
+  "userKerberosSection.keytabOutOfDate": "luma na: kvno {kvno} ang laman nito at {current} ang kasalukuyang bersyon, kaya hindi na ito nakakapag-sign in. Mag-e-export sila ng bago.",
+  "userKerberosSection.keytabMayExpire": "hindi alam: ang keytab na na-export bago naitala ang mga export ay hihinto pagkatapos ng susunod nilang pag-sign in gamit ang password, na muling naghahango ng mga key nila. Mag-e-export sila ng bago pagkatapos."
 }

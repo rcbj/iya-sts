@@ -1562,5 +1562,17 @@
   "mode.why.default": {
     "en": "108a941d7ea44a81",
     "text": "el ajuste es solo para el modo de desarrollo."
+  },
+  "mode.requirements.xml-rsa-floor.what": {
+    "en": "733c9f83d366bffd",
+    "text": "Una firma XML solo se verifica con una clave RSA de al menos saml.xmlSignatureMinRsaBits"
+  },
+  "mode.requirements.xml-rsa-floor.development": {
+    "en": "8a5a4d572a9e85ce",
+    "text": "Sin mínimo (saml.xmlSignatureMinRsaBits es 0), así que se puede probar un socio con una clave de 1024 bits."
+  },
+  "mode.requirements.xml-rsa-floor.product": {
+    "en": "c247aba28f522ebb",
+    "text": "Una clave RSA de menos de 2048 bits se rechaza (STS-KEYS-0255) y un certificado con una no se registra (STS-KEYS-0256), salvo que su resumen esté en saml.xmlSignatureRsaExemptKeys. Una clave registrada antes de 1.2.0 sigue verificando durante 1.2.x mientras saml.xmlSignatureRsaHonourGrandfathered esté activado; cada una se indica abajo."
   }
 }
