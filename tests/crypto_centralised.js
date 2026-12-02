@@ -136,8 +136,8 @@ const NODE_CRYPTO = [
 
 // The token-format libraries only `common/crypto.js` may hold (claim 2).
 // Matched on the SPECIFIER of a require or a dynamic import, never on a bare
-// string: gnap/token_biscuit.ts and token_zcap.ts still NAME their packages,
-// for the version they report on the console. The `@digitalbazaar` packages
+// string: gnap/token_zcap.ts still NAMES its packages,
+// for the version it reports on the console. The `@digitalbazaar` packages
 // are the zcap and Ed25519 ones; the BBS suite is common/crypto_impl's
 // (bbs2023.js), which is not walked.
 // jsonwebtoken and node-forge, which only common/crypto.js and the engines
@@ -166,7 +166,19 @@ const TOKEN_LIBRARIES = [
     'ed25519-[a-z0-9-]+|security-context)|@biscuit-auth/biscuit-wasm)' +
     '(?:/[^\'"]*)?[\'"]'),
   /^\s*import\s+\w+\s*=\s*require\(\s*['"](?:macaroon|jsonld-signatures)['"]/,
-  /\bWebAssembly\.(?:instantiate|compile)\b/
+  /\bWebAssembly\.(?:instantiate|compile)\b/,
+  // This service's own Biscuit engine (#2413): the N-API addon built into
+  // common/crypto_impl/biscuit/. crypto.js names it as path segments, so the
+  // file name is what is matched, and a `process.dlopen` of anything.
+  /['"](?:[^'"]*\/)?biscuit\.node['"]/,
+  /\bprocess\.dlopen\s*\(/
+];
+
+// The package the native engine replaced (#2413): a test-only oracle now
+// (tests/tools/biscuit_oracle.js), required by no module the service runs,
+// common/crypto.js included.
+const BISCUIT_WASM = [
+  /(?:require|import)\s*\(\s*['"]@biscuit-auth\/biscuit-wasm(?:\/[^'"]*)?['"]/
 ];
 
 // Every .js and .ts under the root, less the skipped directories, and less
@@ -268,6 +280,17 @@ module.exports = {
       'no module but common/crypto.js requires the macaroon, zcap or ' +
       'Biscuit library',
       holders.join(', '));
+
+    // #2413: crypto.js loads the native Biscuit engine and nothing loads
+    // the WebAssembly package it replaced.
+    t.check(uses('common/crypto.js', [/['"]biscuit\.node['"]/]),
+      'common/crypto.js is where the native Biscuit engine is loaded', '');
+    const wasmHolders = files.filter(function (rel) {
+      return uses(rel, BISCUIT_WASM);
+    });
+    t.check(wasmHolders.length === 0,
+      'no module the service runs requires @biscuit-auth/biscuit-wasm ' +
+      '(a test-only oracle since #2413)', wasmHolders.join(', '));
 
     // The two libraries (#1368): a feature module reads a token through
     // `decodeJws()` and a key through `rsaPublicJwkOf()`, and asks for a

@@ -1360,7 +1360,14 @@ native threads, no second V8 heap, no process hop, no key or signature
 serialised across a channel. A 662 ms SLH-DSA signature let the event loop
 tick 65 times while it ran. libuv's pool has four threads unless
 `UV_THREADPOOL_SIZE` says otherwise, and it is shared with node's own file
-and DNS work.
+and DNS work. **The Biscuit engine (#2413) runs there too**, an
+authorization holding a thread for up to its 250 ms budget, so `crypto.js`
+caps its jobs per node thread at `floor((UV_THREADPOOL_SIZE - 1) /
+threads)` (at least one; threads are the front process and every request
+and surface worker) and queues the rest in order (`biscuitPoolStatus()`
+reports the cap, the queue and the peak). Nothing is refused: a waiting
+authorization waits, and the threads together leave a pool thread for
+scrypt and the rest.
 
 **Five things to know before touching it:**
 
@@ -4439,11 +4446,15 @@ with `Cannot find module` naming a file the operator never mentioned.
    deliberately NOT `sessionOf()`: that function deletes an expired session as
    it finds it, and an observer that quietly ended sessions while reporting on
    them would be changing the thing it describes.
-   **Its sibling `setActorSessionResolver()` (#561)** names the SESSION the
-   actor acted as, which `recordHttp()` puts in `detail.sessionId` — only
-   where it names one, which is where a browser holds several signed-in
-   accounts (`authn/CLAUDE.md`), so a row is otherwise unchanged. The same
-   contract: no side effects, never throws. `admin_stats.js`'s
+   **Its sibling `setActorSessionResolver()` (#561, #1332)** names the
+   stable sid the actor acted as, whatever `authn.multipleAccounts` says.
+   `record()` attaches `detail.sessionId` when the caller did not and
+   there is room under the twelve detail keys; a full detail is left
+   alone, and a caller-supplied `sessionId` is kept (a sign-out names the
+   ended session). `recordHttp()` records it even when `apiCaller` is
+   set: the token's subject and the browser's session are different
+   facts. The same contract: no side effects, never throws.
+   `admin_stats.js`'s
    `recordAccountChoice()` and `accountChoiceCounts()` are those account
    sets' counters (`merge: 'own'`, `scimCounts`' reason).
 

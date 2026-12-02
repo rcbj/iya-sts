@@ -188,6 +188,9 @@ accounts signed in:
 * The audit log records `account.add`, `account.select`, `account.switch`,
   `account.forget` and `account.ambiguous`, each with the account set and the
   session it concerns.
+* Every audit row recorded while a browser holds a sign-on session names
+  that session's stable id (`detail.sessionId`). `/admin/audit?session=`
+  and `GET /admin-api/audit?session=` return that session's rows.
 * `/admin/sessions` lists every sign-on session as before; each account's
   session is a row of its own.
 

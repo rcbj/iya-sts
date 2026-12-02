@@ -624,13 +624,369 @@ async function biscuitCases(t) {
   refused(t, await biscuit.attenuate(minted.value, 'allow if true;', keys),
           'STS-GNAP-0326',
           'biscuit: a block cannot carry a policy');
+  // #2413: the refusal token_biscuit's own parameter check makes reaches
+  // the caller as that refusal, not as whatever the engine would say about
+  // a block nobody built.
+  const badParam = await biscuit.attenuate(minted.value, 'check if rs({rs});',
+                                           keys, { rs: { not: 'a term' } });
+  refused(t, badParam, 'STS-GNAP-0326',
+          'biscuit: an attenuation parameter that is not a term is refused');
+  t.check(String(badParam && badParam.why)
+            .indexOf('attenuation parameter "rs"') === 0,
+          'biscuit: ... by the parameter check, which names it',
+          JSON.stringify(badParam));
+
+  // #2413: crypto.js hands the engine the caller's run limits and reports a
+  // query the limits stopped. A token whose rule makes 1000 facts, read
+  // under max_facts 100: the first query is refused TooManyFacts, nothing
+  // is answered and authorization is not run.
+  const stsCrypto = require('../common/crypto');
+  const manyFacts = await stsCrypto.biscuitMint(keys.privateKey, function () {
+    return { source: 'n(0); n(1); n(2); n(3); n(4); n(5); n(6); n(7); ' +
+                     'n(8); n(9); p($a, $b, $c) <- n($a), n($b), n($c);',
+             params: {} };
+  });
+  t.check(manyFacts.ok === true, 'biscuit: crypto.js mints a token with a rule',
+          JSON.stringify(manyFacts));
+  const limited = await stsCrypto.biscuitAuthorize(manyFacts.value,
+                                                   keys.publicKey, {
+    authorizer: function () {
+      return { source: 'allow if true;', params: {} };
+    },
+    queries: ['data($v) <- n($v)'],
+    limits: { max_facts: 100, max_iterations: 100, max_time_micro: 250000 }
+  });
+  t.equal(JSON.stringify(limited.queryError), '{"RunLimit":"TooManyFacts"}',
+          'biscuit: a query past the caller\'s max_facts is reported as its ' +
+          'RunLimit');
+  t.check(limited.ok === true && limited.rows.length === 0 &&
+          limited.authorizeError === undefined,
+          'biscuit: ... with no rows and no authorization run',
+          JSON.stringify(limited));
+  const roomy = await stsCrypto.biscuitAuthorize(manyFacts.value,
+                                                 keys.publicKey, {
+    authorizer: function () {
+      return { source: 'allow if true;', params: {} };
+    },
+    queries: ['data($v) <- n($v)'],
+    limits: { max_facts: 5000, max_iterations: 100, max_time_micro: 250000 }
+  });
+  t.check(roomy.ok === true && !roomy.queryError &&
+          roomy.rows.length === 1 && roomy.rows[0].length === 10 &&
+          roomy.authorizeError === null,
+          'biscuit: the same token under max_facts 5000 answers the query ' +
+          'and authorizes', JSON.stringify(roomy));
+  // The token is verified before the authorizer is built, as it was on the
+  // reference engine: a token that does not verify is a `parse` answer even
+  // when the authorizer could not have been built either.
+  const unverified = await stsCrypto.biscuitAuthorize(flipOne(manyFacts.value),
+                                                      keys.publicKey, {
+    authorizer: function () {
+      throw new Error('never built');
+    },
+    queries: [],
+    limits: { max_facts: 100, max_iterations: 100, max_time_micro: 250000 }
+  });
+  t.check(unverified.ok === false && unverified.stage === 'parse',
+          'biscuit: a token that does not verify is refused before the ' +
+          'authorizer is built', JSON.stringify(unverified));
   refused(t,
           await biscuit.mint(fullModel(),
                              { privateKey: nodeCrypto.generateKeyPairSync('ec',
                                                                           { namedCurve: 'P-256' }).privateKey }),
           'STS-GNAP-0320', 'biscuit: a key that is not Ed25519 is refused');
+  await engineShapesCase(t, keys);
+  await preUpgradeCase(t, keys);
   log.debug("Leaving biscuitCases().");
 }
+
+// #2413's integration review, S6: a token minted BEFORE the upgrade — by
+// the WebAssembly library, from token_biscuit.ts's own authority program
+// for the full model — is read by the native engine as it was: it verifies
+// through TokenBiscuit.verify() and crypto.biscuitAuthorize(), its model is
+// the model, and the revocation identifiers the engine computes for it are
+// the ones the store recorded at mint (what the revoked-biscuit list
+// publishes). And the other way: the identifiers recorded for a native mint
+// are the reference's reading of that token. The program is CAPTURED from
+// token_biscuit.ts as it mints, never copied here.
+async function preUpgradeCase(t, keys) {
+  log.debug("Entering preUpgradeCase().");
+  const stsCrypto = require('../common/crypto');
+  const oracleKit = require('./tools/biscuit_oracle');
+  if (!oracleKit.installed()) {
+    t.bad('biscuit: the reference implementation (the tests\' oracle) is ' +
+          'installed', '@biscuit-auth/biscuit-wasm');
+    log.debug("Leaving preUpgradeCase(). No oracle.");
+    return;
+  }
+  const bg = await oracleKit.oracle();
+  const original = stsCrypto.biscuitMint;
+  let captured = null;
+  stsCrypto.biscuitMint = function (privateKey, prepare) {
+    return original(privateKey, function () {
+      captured = prepare();
+      return captured;
+    });
+  };
+  let native;
+  try {
+    native = await biscuit.mint(fullModel(), keys);
+  } finally {
+    stsCrypto.biscuitMint = original;
+  }
+  t.check(!!captured && typeof captured.source === 'string' &&
+          !!native && typeof native.value === 'string',
+          'biscuit: token_biscuit.ts\'s own authority program was captured ' +
+          'as it minted', JSON.stringify(native).slice(0, 200));
+  if (!captured) {
+    log.debug("Leaving preUpgradeCase(). Nothing captured.");
+    return;
+  }
+  // The pre-upgrade mint: crypto.js before #2413, which handed the
+  // reference library the same source and parameters.
+  const d = Buffer.from(keys.privateKey.export({ format: 'jwk' }).d,
+                        'base64url');
+  const builder = bg.Biscuit.builder();
+  builder.addCodeWithParameters(captured.source, captured.params, {});
+  const old = builder.build(bg.PrivateKey.fromBytes(new Uint8Array(d),
+                                                     bg.SignatureAlgorithm
+                                                       .Ed25519));
+  const oldValue = old.toBase64();
+  const oldIds = [].concat(old.getRevocationIdentifiers() || [])
+    .map(String);
+  old.free();
+  const ctx = { now: NOW, audience: 'https://rs2.example/api',
+                presentedKey: { jkt: JKT },
+                requiredAccess: [{ type: 'photo-api', actions: ['read'],
+                                   datatypes: ['images'] }] };
+  const v = await biscuit.verify(oldValue, keys, ctx);
+  if (accepted(t, v, 'biscuit: a token the WebAssembly library minted ' +
+               'before the upgrade verifies through TokenBiscuit.verify()')) {
+    sameModel(t, v.model, fullModel(), 'biscuit pre-upgrade');
+  }
+  // The authority block's own checks (the key, the expiry, the audience)
+  // are met by what a presentation states.
+  const nowIso = new Date(NOW * 1000).toISOString().replace('.000Z', 'Z');
+  const direct = await stsCrypto.biscuitAuthorize(oldValue, keys.publicKey, {
+    authorizer: function () {
+      return { source: 'time(' + nowIso + '); presented_key("jkt", "' +
+                       JKT + '"); rs("https://rs2.example/api"); ' +
+                       'allow if true;', params: {} };
+    },
+    queries: ['data($v) <- gnap_token($v)', 'data($v) <- expires($v)'],
+    limits: biscuit.LIMITS
+  });
+  t.check(direct.ok && direct.authorizeError === null &&
+          JSON.stringify(direct.rows[0]) ===
+            JSON.stringify([[fullModel().jti]]) &&
+          direct.rows[1][0][0] instanceof Date &&
+          direct.rows[1][0][0].getTime() === fullModel().exp * 1000,
+          'biscuit: ... and through crypto.biscuitAuthorize(), its jti a ' +
+          'string and its expiry a Date', JSON.stringify(direct).slice(0, 300));
+  const engine = require('../common/crypto_impl/biscuit/biscuit.node');
+  const x = Buffer.from(keys.publicKey.export({ format: 'jwk' }).x,
+                        'base64url');
+  const seen = JSON.parse(await engine.inspect(oldValue, 0, x));
+  t.equal(JSON.stringify(seen.revocationIds), JSON.stringify(oldIds),
+          'biscuit: the engine reads the pre-upgrade token\'s revocation ' +
+          'identifiers as the identifiers recorded at its mint, so the ' +
+          'revoked-biscuit list still names it');
+  const theirs = bg.Biscuit.fromBase64(native.value, bg.PublicKey.fromBytes(
+    new Uint8Array(x), bg.SignatureAlgorithm.Ed25519));
+  const theirIds = [].concat(theirs.getRevocationIdentifiers() || [])
+    .map(String);
+  theirs.free();
+  t.equal(JSON.stringify(native.revocationIds), JSON.stringify(theirIds),
+          'biscuit: the identifiers recorded for a native mint are the ' +
+          'reference\'s reading of that token');
+  log.debug("Leaving preUpgradeCase().");
+}
+
+
+// #2413's integration review: what the engine throws or rejects is a
+// refusal with a stage, never a rejection of crypto.js's own promise (S3);
+// and the engine's jobs share libuv's pool through a per-thread cap (S5).
+async function engineShapesCase(t, keys) {
+  log.debug("Entering engineShapesCase().");
+  const stsCrypto = require('../common/crypto');
+  const minted = await stsCrypto.biscuitMint(keys.privateKey, function () {
+    return { source: 'a(1);', params: {} };
+  });
+  const run = function (authorizer) {
+    log.debug("Entering run().");
+    log.debug("Leaving run().");
+    return stsCrypto.biscuitAuthorize(minted.value, keys.publicKey, {
+      authorizer: authorizer, queries: [],
+      limits: { max_facts: 100, max_iterations: 10, max_time_micro: 250000 }
+    });
+  };
+  // The real addon's TypeErrors, each a stage of its own.
+  const long = await stsCrypto.biscuitAuthorize('A'.repeat(1100 * 1024),
+                                                keys.publicKey, {
+    authorizer: function () {
+      return { source: 'allow if true;', params: {} };
+    },
+    queries: [], limits: {}
+  });
+  t.check(long.ok === false && long.stage === 'parse',
+          'biscuit: a token over 1 MiB is refused at parse, not thrown',
+          JSON.stringify(long).slice(0, 200));
+  const before1970 = await run(function () {
+    return { source: 't({d}); allow if true;',
+             params: { d: { date: '1969-12-31T00:00:00Z' } } };
+  });
+  t.check(before1970.ok === false && before1970.stage === 'build',
+          'biscuit: a date parameter before 1970 is refused at build, not ' +
+          'thrown', JSON.stringify(before1970).slice(0, 200));
+  const manyParams = {};
+  for (let i = 0; i < 4100; i++) {
+    manyParams['p' + i] = 'x';
+  }
+  const tooMany = await run(function () {
+    return { source: 'allow if true;', params: manyParams };
+  });
+  t.check(tooMany.ok === false && tooMany.stage === 'build',
+          'biscuit: more than 4096 parameters is refused at build, not ' +
+          'thrown', JSON.stringify(tooMany).slice(0, 200));
+  const attLong = await stsCrypto.biscuitAttenuate('A'.repeat(1100 * 1024),
+                                                   keys.publicKey,
+                                                   function () {
+    return { source: 'check if true;', params: {} };
+  });
+  t.check(attLong.ok === false && attLong.stage === 'parse',
+          'biscuit: attenuating a token over 1 MiB is refused at parse',
+          JSON.stringify(attLong).slice(0, 200));
+  const attDate = await stsCrypto.biscuitAttenuate(minted.value,
+                                                   keys.publicKey,
+                                                   function () {
+    return { source: 'check if t({d});',
+             params: { d: { date: '1969-12-31T00:00:00Z' } } };
+  });
+  t.check(attDate.ok === false && attDate.stage === 'library',
+          'biscuit: an attenuation parameter the addon throws on is a ' +
+          'library refusal, not thrown', JSON.stringify(attDate).slice(0, 200));
+
+  // An integer past 2^53 comes back exact, as a BigInt, and bytes as a
+  // Buffer (N8): a Number would have lost the last digits.
+  const wide = await stsCrypto.biscuitMint(keys.privateKey, function () {
+    return { source: 'n(9007199254740993); n(7); b(hex:0102ff);',
+             params: {} };
+  });
+  const terms = await stsCrypto.biscuitAuthorize(wide.value, keys.publicKey, {
+    authorizer: function () {
+      return { source: 'allow if true;', params: {} };
+    },
+    queries: ['data($x) <- n($x)', 'data($x) <- b($x)'],
+    limits: { max_facts: 100, max_iterations: 10, max_time_micro: 250000 }
+  });
+  const ints = terms.ok ? terms.rows[0].map(function (r) {
+    return r[0];
+  }) : [];
+  t.check(ints.some(function (v) {
+    return v === BigInt('9007199254740993');
+  }) && ints.indexOf(7) >= 0 && terms.rows[1][0][0] instanceof Buffer &&
+          terms.rows[1][0][0].toString('hex') === '0102ff',
+          'biscuit: an integer past 2^53 is an exact BigInt, a small one a ' +
+          'number, and bytes a Buffer', String(ints));
+  // A rejection, a synchronous throw and the pool cap, through a fake
+  // addon in a fresh process (the real one is loaded in this one).
+  const childProcess = require('child_process');
+  const path = require('path');
+  const program = '(' + function (root) {
+    const nodeCrypto = require('crypto');
+    const addon = require('path').join(root, 'common', 'crypto_impl',
+                                       'biscuit', 'biscuit.node');
+    let running = 0;
+    let most = 0;
+    const fake = {
+      inspect: function () {
+        return Promise.resolve('{"ok":true}');
+      },
+      authorize: function (token) {
+        if (token === 'reject') {
+          return Promise.reject(new Error('out of memory'));
+        }
+        if (token === 'throw') {
+          throw new TypeError('a string argument is too long');
+        }
+        if (token === 'garbage') {
+          return Promise.resolve('not json');
+        }
+        running++;
+        most = Math.max(most, running);
+        return new Promise(function (resolve) {
+          setTimeout(function () {
+            running--;
+            resolve('{"ok":true,"blocks":1,"rows":[],"queryError":null,' +
+                    '"authorizeError":null,"work":1}');
+          }, 30);
+        });
+      }
+    };
+    require.cache[addon] = { id: addon, filename: addon, loaded: true,
+                             exports: fake, children: [], paths: [] };
+    const stsCrypto = require(root + '/common/crypto');
+    const pub = nodeCrypto.generateKeyPairSync('ed25519').publicKey;
+    const ask = function (token) {
+      return stsCrypto.biscuitAuthorize(token, pub, {
+        authorizer: function () {
+          return { source: 'allow if true;', params: {} };
+        }, queries: [], limits: {}
+      });
+    };
+    (async function () {
+      const shapes = {
+        reject: await ask('reject'),
+        throw: await ask('throw'),
+        garbage: await ask('garbage')
+      };
+      const all = await Promise.all(Array.from({ length: 12 }, function () {
+        return ask('slow');
+      }));
+      process.stdout.write(JSON.stringify({
+        stages: { reject: shapes.reject.stage, throw: shapes.throw.stage,
+                  garbage: shapes.garbage.stage },
+        okAll: all.every(function (a) {
+          return a.ok === true;
+        }),
+        most: most,
+        status: stsCrypto.biscuitPoolStatus()
+      }));
+      process.exit(0);
+    })().catch(function (e) {
+      process.stdout.write(JSON.stringify({ rejected: String(e) }));
+      process.exit(0);
+    });
+  }.toString() + ')(' + JSON.stringify(path.join(__dirname, '..')) + ')';
+  const out = childProcess.spawnSync(process.execPath, ['-e', program],
+    { encoding: 'utf8', timeout: 60000,
+      env: Object.assign({}, process.env, { LOG_LEVEL: 'fatal',
+                                            UV_THREADPOOL_SIZE: '8' }) });
+  let answer = {};
+  try {
+    answer = JSON.parse(String(out.stdout || '').trim().split('\n').pop());
+  } catch (e) {
+    log.debug("Caught in engineShapesCase(): " + ((e && e.message) || e));
+    // No answer: the checks below fail and show stderr.
+    answer = { stderr: String(out.stderr || '').slice(-400) };
+  }
+  t.check(answer.stages && answer.stages.reject === 'library' &&
+          answer.stages.throw === 'build' &&
+          answer.stages.garbage === 'library',
+          'biscuit: an engine rejection and unreadable JSON are library ' +
+          'refusals, a synchronous throw a build refusal; nothing rejects',
+          JSON.stringify(answer).slice(0, 400));
+  const st = answer.status || {};
+  t.check(answer.okAll === true && st.pool === 8 &&
+          st.cap === Math.max(1, Math.floor((8 - 1) / st.threads)) &&
+          answer.most === st.cap && st.peak === st.cap &&
+          st.running === 0 && st.waiting === 0,
+          'biscuit: twelve authorizations at once run at most the cap ' +
+          '(floor((UV_THREADPOOL_SIZE - 1) / threads)) at a time and all ' +
+          'answer', JSON.stringify(answer).slice(0, 400));
+  log.debug("Leaving engineShapesCase().");
+}
+
 
 // ---------------------------------------------------------------------------
 // ZCAP IN EVERY SUITE `gnap.zcapCryptosuite` OFFERS (#43).
