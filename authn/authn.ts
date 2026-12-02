@@ -13604,8 +13604,10 @@ class Authn {
         self.returnToCaller(res, record, 'access_denied', why);
       });
     }
+    // The target is a resumed request's URL; in product its credentials are
+    // not written (#2403, audit.loggedPath()).
     log.debug("Leaving Authn.returnToCaller(). Sending the browser to " +
-              target + " with a 303.");
+              audit.loggedPath(String(target || '')) + " with a 303.");
   }
 
   // ---------------------------------------------------------------------------

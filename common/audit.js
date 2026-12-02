@@ -3302,7 +3302,8 @@ function isQuietProbe(req, res, path) {
  * @returns the row written, or null when nothing was recorded
  */
 function recordHttp(req, res, detail) {
-  log.debug("Entering recordHttp(). " + req.method + " " + req.originalUrl);
+  log.debug("Entering recordHttp(). " + req.method + " " +
+            loggedPath(String(req.originalUrl || "")));
   const info = detail || {};
   // The URL WITHOUT its query string. The query is on the row as a detail where
   // it is interesting, and a path that carried it would make every distinct
@@ -3450,10 +3451,83 @@ function redactedQuery(query) {
   return out;
 }
 
+// The query names whose value is a credential or a bearer of one. Since
+// #2403 the debug call log redacts them too, in product, so the rest
+// (each a credential some URL in a protocol this service speaks may carry)
+// were added beside the ten the audit row always redacted.
 const REDACTED_QUERY_KEYS = ['code', 'id_token_hint', 'access_token', 'token',
                              'assertion', 'client_secret', 'password',
-                             'credential', 'vp_token', 'response']
+                             'credential', 'vp_token', 'response',
+                             'id_token', 'refresh_token', 'client_assertion',
+                             'samlresponse', 'samlart', 'wresult',
+                             // YK-VAL's one-time password and signature,
+                             // OpenID4VCI's codes, RFC 8693's tokens, RFC
+                             // 8628's device code, PKCE's verifier and a
+                             // back-channel Logout Token (#2403's review).
+                             'otp', 'h', 'pre-authorized_code', 'tx_code',
+                             'subject_token', 'actor_token', 'device_code',
+                             'code_verifier', 'logout_token']
   .concat(REDACTED_CAPABILITIES);
+
+const CREDENTIAL_URL_VALUES = new RegExp('([?&#](?:' +
+  REDACTED_QUERY_KEYS.join('|') + ')=)[^&#]*', 'gi');
+
+// ---------------------------------------------------------------------------
+// WHAT THE DEBUG CALL LOG WRITES OF A URL (#2403, ASVS 5.0.0 16.2.5). The
+// capabilities are always replaced (`redactedPath()`, `redactedQuery()`); in
+// product (`mode.redactsRequestLog()`, the rule the headers and bodies of
+// the same lines already follow) so is every value `REDACTED_QUERY_KEYS`
+// names, in the query AND the fragment — an authorization code, a token, an
+// assertion — because raising the level must not write a credential.
+// Development keeps them: there the log is how an exchange is read.
+// Required lazily: `mode.js` reaches this module through `helpers.js`.
+// ---------------------------------------------------------------------------
+function redactsCredentials() {
+  log.debug("Entering redactsCredentials().");
+  log.debug("Leaving redactsCredentials().");
+  return require('./mode').redactsRequestLog();
+}
+
+/**
+ * A URL or path as the debug call log may write it: its capabilities
+ * replaced, and in product every credential in its query or fragment too.
+ *
+ * @param text - the URL, path or `Location` value
+ * @returns the text a log line may carry
+ */
+function loggedPath(text) {
+  log.debug("Entering loggedPath().");
+  const capabilitiesOut = redactedPath(text);
+  if (!redactsCredentials()) {
+    log.debug("Leaving loggedPath(). Development.");
+    return capabilitiesOut;
+  }
+  log.debug("Leaving loggedPath(). Credentials redacted.");
+  return capabilitiesOut.replace(CREDENTIAL_URL_VALUES, '$1(redacted)');
+}
+
+/**
+ * A parsed query as the debug call log may write it: `redactedQuery()`, and
+ * in product every credential `REDACTED_QUERY_KEYS` names too.
+ *
+ * @param query - the query, name → value
+ * @returns a copy a log line may carry
+ */
+function loggedQuery(query) {
+  log.debug("Entering loggedQuery().");
+  const out = redactedQuery(query);
+  if (!redactsCredentials()) {
+    log.debug("Leaving loggedQuery(). Development.");
+    return out;
+  }
+  Object.keys(out).forEach(function (key) {
+    if (REDACTED_QUERY_KEYS.indexOf(String(key).toLowerCase()) >= 0) {
+      out[key] = '(redacted)';
+    }
+  });
+  log.debug("Leaving loggedQuery(). Credentials redacted.");
+  return out;
+}
 
 function queryText(query) {
   log.debug("Entering queryText().");
@@ -3791,14 +3865,43 @@ function fresh() {
   });
 }
 
+// ---------------------------------------------------------------------------
+// A REALM'S ROWS ARE ITS OWN INSTANCE'S (#2403). The table keys a row by the
+// realm's ID, and an ID can be removed and defined again; the purge removes
+// only rows older than thirty days (`sts_audit_floor_age_ms()`), so a realm
+// re-created within that time would read the rows of the one that went —
+// rows its own administrators, confined to it (#32), have no business with
+// ("deleted objects inherit nothing", rcbj 2026-11-10). So a read keeps only
+// the rows recorded since THIS realm was defined. `createdAt` is the
+// registry's own name for which realm of an ID this is (#137's remove
+// carries it for the same question); the default realm has none and is
+// never removed, so it keeps everything. Reading rather than writing an
+// instance into each row keeps the row, its chain checksums and the API's
+// closed model as they are, and covers the rows already stored.
+// ---------------------------------------------------------------------------
+/**
+ * Whether a row was recorded in the ambient realm's present instance.
+ *
+ * @param row - an audit row
+ * @returns false for a row recorded before this realm was defined
+ */
+function ofCurrentInstance(row) {
+  log.debug("Entering ofCurrentInstance().");
+  const realm = realms.current() || {};
+  const since = Number(realm.createdAt);
+  log.debug("Leaving ofCurrentInstance().");
+  return realm.builtin || !(since > 0) || Number((row || {}).at) >= since;
+}
+
 function merged() {
   log.debug("Entering merged().");
-  const mine = events.slice(0);
+  const mine = events.slice(0).filter(ofCurrentInstance);
   const cap = Math.max(1, parseInt(maxEvents(), 10) || 1);
   // THE TABLE'S ROWS (#1616), as `fresh()` last read them, with this
   // process's own events beside them — those not yet written, and those
   // written since — each event once, by its origin and seq.
-  const fromStore = Array.isArray(stored.rows) ? stored.rows : null;
+  const fromStore = Array.isArray(stored.rows)
+    ? stored.rows.filter(ofCurrentInstance) : null;
   if (!fromStore || !fromStore.length) {
     log.debug("Leaving merged().");
     // ONE PROCESS AND NO TABLE — memory, an LDIF store, development — or a
@@ -3877,7 +3980,7 @@ function restoreFromStore(opts) {
             return String(row.seq);
           }));
           const back = (rows || []).slice().reverse().filter(function (row) {
-            return !have.has(String(row.seq));
+            return !have.has(String(row.seq)) && ofCurrentInstance(row);
           });
           if (back.length) {
             const now = events.splice(0, events.length);
@@ -4072,6 +4175,9 @@ module.exports = {
   CATEGORIES: CATEGORIES,
   redactedPath: redactedPath,
   redactedQuery: redactedQuery,
+  loggedPath: loggedPath,
+  loggedQuery: loggedQuery,
+  REDACTED_QUERY_KEYS: REDACTED_QUERY_KEYS,
   ACTIONS: ACTIONS,
   OUTCOMES: OUTCOMES,
   audit: audit,
@@ -4092,6 +4198,7 @@ module.exports = {
   currentActor: ambientActor,
   list: list,
   localEvents: localEvents,
+  ofCurrentInstance: ofCurrentInstance,
   authenticationEventsFor: authenticationEventsFor,
   authenticationEventsForPerson: authenticationEventsForPerson,
   summary: summary,

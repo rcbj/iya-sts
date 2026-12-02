@@ -793,6 +793,7 @@ var config = {
     revocationClockSkewS: 300,                                                                                                             // Clock skew allowed on CRL and OCSP freshness (seconds)
     revocationCrlIssuersFile: "",                                                                                                          // Certificates that may sign an indirect CRL
     revocationLdap: "ldaps",                                                                                                               // LDAP revocation addresses
+    revocationInternalHosts: "",                                                                                                           // Internal hosts revocation may be fetched from
     revocationLdapCaFile: "",                                                                                                              // CA certificates for ldaps revocation directories
     revocationHttpsCaFile: "",                                                                                                             // CA certificates for https CRL and OCSP servers
     revocationLdapDirectory: "",                                                                                                           // Directory for CRL names relative to their issuer

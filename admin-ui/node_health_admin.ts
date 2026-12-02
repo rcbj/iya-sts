@@ -494,7 +494,10 @@ class NodeHealthAdmin {
         Promise<any> {
         log.debug("Entering fetchJson().");
         log.debug("Leaving fetchJson().");
-        return fetch(url, { signal: AbortSignal.timeout(timeoutMs) })
+        // No redirect is followed (#2403): the task metadata endpoint
+        // answers itself, and a redirect would send this read elsewhere.
+        return fetch(url, { signal: AbortSignal.timeout(timeoutMs),
+                            redirect: 'error' })
           .then(function (r: any): any {
             if (!r.ok) {
               throw new Error('it answered HTTP ' + r.status);

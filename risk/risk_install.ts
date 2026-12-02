@@ -115,6 +115,10 @@ type Json = any;
 
 // The largest download accepted: a full DB-IP city release is a few hundred
 // megabytes uncompressed. A bound, not a tunable.
+// How long a download or a terms page may send nothing before it is
+// abandoned (#2403). Between chunks, not for the whole file: a full dataset
+// over a slow link takes as long as it takes.
+const DOWNLOAD_IDLE_MS = 60000;
 const MAX_DOWNLOAD_BYTES = 4 * 1024 * 1024 * 1024;
 const MAX_REDIRECTS = 3;
 
@@ -264,7 +268,13 @@ class RiskInstall {
           resolve();
         });
         res.pipe(out);
-      }).on('error', reject);
+      }).on('error', reject)
+        // A source that stops sending is abandoned (#2403): without it a
+        // stalled download held the loader for ever.
+        .setTimeout(DOWNLOAD_IDLE_MS, function (this: any): void {
+          this.destroy(new Error(url + ' sent nothing for ' +
+                                 DOWNLOAD_IDLE_MS + ' ms'));
+        });
     });
   }
 
@@ -315,7 +325,13 @@ class RiskInstall {
           resolve(Buffer.concat(chunks).toString('utf8'));
         });
         res.on('error', reject);
-      }).on('error', reject);
+      }).on('error', reject)
+        // A source that stops sending is abandoned (#2403): without it a
+        // stalled download held the loader for ever.
+        .setTimeout(DOWNLOAD_IDLE_MS, function (this: any): void {
+          this.destroy(new Error(url + ' sent nothing for ' +
+                                 DOWNLOAD_IDLE_MS + ' ms'));
+        });
     });
   }
 

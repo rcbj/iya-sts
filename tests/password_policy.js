@@ -49,6 +49,7 @@ const passwordPolicy = require('../common/password_policy');
 const ldap = require('../ldap/ldap_server');
 const adminActions = require('../admin-core/admin_actions');
 const adminRbac = require('../admin-ui/admin_rbac');
+const errorCodes = require('../common/error_codes');
 
 // This file's own logger, for the Entering/Leaving lines and the handled
 // exceptions the code style asks for. Its level is LOG_LEVEL, which is also
@@ -254,7 +255,7 @@ async function checkThePolicy(t, who) {
     t.log.info('=== 1d. the profile is a directory entry ===');
     t.equal(passwordPolicy.read('default').stored, false,
             'with nothing stored, the built-in defaults are in force');
-    const partial = passwordPolicy.save('default', { minLength: 4 });
+    const partial = passwordPolicy.save('default', { minLength: 9 });
     t.check(!partial.ok && partial.errors.length === 5,
             'a save that leaves fields out is refused by NAME for each, ' +
             'rather than resetting them — a save that quietly loosened a ' +
@@ -315,6 +316,43 @@ async function checkThePolicy(t, who) {
             'and a history of one refuses only the current and the one before');
     t.check(!credentials.setPassword(who, 'eightch1').ok,
             'which is still the current one');
+
+    // A MINIMUM BELOW 8 (#2403, ASVS 5.0.0 6.2.1): refused at a save with
+    // its own code, and a stored one read as the built-in default.
+    const seven = passwordPolicy.save('default', {
+      minLength: '7', history: '1', minSymbols: '0', requireUppercase: 'FALSE',
+      requireDigit: false, generatedLength: 16 });
+    t.check(!seven.ok && errorCodes.codeOf(seven) === 'STS-AUTHN-0641',
+            'a minimum length of 7 is refused, STS-AUTHN-0641',
+            JSON.stringify(seven));
+    const otherwise = passwordPolicy.save('default', {
+      minLength: '7', history: '1' });
+    t.equal(errorCodes.codeOf(otherwise), 'STS-AUTHN-0108',
+            'and a save that also leaves fields out keeps STS-AUTHN-0108');
+    const missing = passwordPolicy.save('default', { history: '1' });
+    t.equal(errorCodes.codeOf(missing), 'STS-AUTHN-0108',
+            'and a save that names no short minimum keeps STS-AUTHN-0108');
+    // A value below the floor is what an ldapmodify by a Security
+    // Administrator could store; the directory is replaced for one read.
+    const realDirectory = passwordPolicy.directoryInstalled();
+    let shortRead = null;
+    try {
+      passwordPolicy.setDirectory({ allPasswordPolicies: function () {
+        return [{ name: 'default', dn: stored.dn,
+                  attributes: { pwdMinLength: ['4'], pwdminlength: ['4'] } }];
+      } });
+      shortRead = passwordPolicy.read('default');
+    } finally {
+      passwordPolicy.setDirectory(realDirectory);
+    }
+    t.check(shortRead.minLength === 8 &&
+            shortRead.problems.some(function (one) {
+              return /pwdMinLength/.test(one) && /STS-AUTHN-0641/.test(one);
+            }),
+            'a stored minimum of 4 is read at the floor of 8, and the ' +
+            'problem is listed',
+            JSON.stringify({ minLength: shortRead.minLength,
+                             problems: shortRead.problems }));
 
     const reset = passwordPolicy.reset('default');
     t.check(reset.ok && reset.removed && !passwordPolicy.read('default').stored,

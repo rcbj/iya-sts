@@ -300,6 +300,24 @@ class AuditExport {
   }
 
   /**
+   * Whether the ambient realm is in product and sends its audit log nowhere
+   * (ASVS 5.0.0 16.4.3, #2403): export off, or no destination enabled. Not
+   * a refusal: the console's Audit export page and mode page, and
+   * `GET /admin-api/audit-export` and `/mode`, say it; the scheduler's tick
+   * logs it once (`STS-AUDIT-0017`, `offIn()`).
+   *
+   * @returns true when the warning stands
+   */
+  withoutDestination(): boolean {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AuditExport.withoutDestination().");
+    const warns = require('./mode').warnsWithoutAuditDestination();
+    const without = warns && this.offHere() !== '';
+    logger.debug("Leaving AuditExport.withoutDestination(). " + without);
+    return without;
+  }
+
+  /**
    * The off reason in the ambient realm.
    *
    * @returns the sentence, or ''
@@ -2926,6 +2944,8 @@ class AuditExport {
     return {
       thisProcess: true,
       enabled: !!cfg.value('auditExport.enabled'),
+      // Product with nowhere to send the log (#2403, ASVS 5.0.0 16.4.3).
+      withoutDestination: this.withoutDestination(),
       job: { id: JOB_ID, kind: 'per-process', scope: 'realm' },
       destinations: destinations,
       stats: {
@@ -3671,5 +3691,6 @@ export = {
   runAsync: slot.forward('runAsync'),
   act: slot.forward('act'),
   view: slot.forward('view'),
+  withoutDestination: slot.forward('withoutDestination'),
   resetForTests: slot.forward('resetForTests')
 };

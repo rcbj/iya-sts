@@ -1185,6 +1185,13 @@ class PepProxy {
     log.debug("Entering PepProxy.validate().");
     let doc: unknown = input;
     if (typeof input === 'string') {
+      // Bounded before it is parsed (#2403): the structure below is bounded
+      // (64 routes, 1024 characters a text member) and the parse was not.
+      if (input.length > 1048576) {
+        log.debug("Leaving PepProxy.validate(). Too long.");
+        return this.refuse('The configuration is longer than 1 MiB.',
+                           'STS-XACML-0355');
+      }
       try {
         doc = JSON.parse(input);
       } catch (e) {

@@ -4739,6 +4739,14 @@
     "en": "3cfca481b7792db4",
     "text": "Indica si se conecta a un punto de distribución de CRL o a una dirección caIssuers ldap: o ldaps:. `ldaps` (el predeterminado) abre solo LDAP sobre TLS, con el certificado del directorio VERIFICADO contra el almacén de CA de node y pki.revocationLdapCaFile; `ldaps-and-ldap` también abre LDAP plano; `off` no conecta con ninguno. Una dirección a la que no se conecta NO es lo mismo que no tener dirección: el emisor publicó una lista y este ajuste es lo que impide leerla, así que con hard-fail un certificado cuya única lista está en una dirección así se RECHAZA (STS-PKI-0188) — no se pudo establecer su estado."
   },
+  "pki.revocationInternalHosts|label": {
+    "en": "77b3b9d84c318e39",
+    "text": "Hosts internos desde los que se puede obtener la revocación"
+  },
+  "pki.revocationInternalHosts|description": {
+    "en": "6e740ba59a3d1db6",
+    "text": "En modo producto, un punto de distribución de CRL, un respondedor OCSP o un directorio LDAP que nombra un certificado no se marca cuando su host se resuelve en una dirección de bucle invertido, privada, de enlace local o reservada (STS-PKI-0326). Los hosts listados aquí se marcan de todos modos: separados por comas, un nombre exacto o un punto inicial para todo un dominio, como .pki.example.internal. Úselo para una autoridad de certificación que publica su revocación en un host interno. Vacío, el valor predeterminado, no lista ninguno. El modo de desarrollo marca direcciones internas diga lo que diga este ajuste, y security.outboundAllowedHosts sigue aplicándose."
+  },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
     "text": "Certificados de CA para directorios de revocación ldaps"
@@ -10780,8 +10788,8 @@
     "text": "Máximo de eventos retenidos"
   },
   "audit.maxEvents|description": {
-    "en": "d445bf950215444f",
-    "text": "Cuántos eventos de auditoría conserva /admin/audit antes de descartar los más antiguos. Lo descartado se CUENTA y se muestra, para que un registro truncado diga que se truncó en lugar de dar a entender que el límite es todo lo que hubo. Bajarlo surte efecto en el siguiente evento y descarta el exceso de inmediato."
+    "en": "b782ff490e6009af",
+    "text": "Cuántos eventos de auditoría conserva /admin/audit antes de descartar los más antiguos. Lo descartado se CUENTA y se muestra, de modo que un registro truncado dice que lo está en lugar de dar a entender que el límite es todo lo que hubo. Reducirlo surte efecto en el siguiente evento para lo que muestra la página. Cuando el registro se guarda en una base de datos, la retención elimina el exceso, pero el almacén conserva al menos los 1000 eventos más recientes y todos los eventos de los últimos treinta días en cada dominio."
   },
   "audit.protocolCalls|label": {
     "en": "2651b3c5c2096687",

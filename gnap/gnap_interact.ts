@@ -54,13 +54,14 @@
 // on the sign-in screen's card, and the ANSWER goes into the same consent
 // register as digest tokens (gnap_grants.ts's header).
 //
-// **UNLIKE `/oauth2/consent`, THE ANSWER IS CSRF-CHECKED.** The approval page
-// is reached from a URI a client chose to send a browser to, which is exactly
-// the setup a cross-site form post exploits: a page elsewhere that auto-submits
-// "approve" for a signed-in person. Since #578 the answer is an act on
-// `/gnap-api` bound three ways, as `/authn-api`'s are (#571): a JSON body, an
-// `Origin` of this service, and `X-CSRF-Token` — `websecurity.tokenFor()` of
-// the `sts_session` cookie's session.
+// **THE ANSWER IS CSRF-CHECKED, AS THE CONSENT SCREEN'S IS.** The approval
+// page is reached from a URI a client chose to send a browser to, which is
+// exactly the setup a cross-site form post exploits: a page elsewhere that
+// auto-submits "approve" for a signed-in person. Since #578 the answer is an
+// act on `/gnap-api` bound three ways, as `/authn-api`'s are (#571), and
+// `/oauth2/consent`'s answer at `/authn-api/consent/{id}` too (#576): a JSON
+// body, an `Origin` of this service, and `X-CSRF-Token` —
+// `websecurity.tokenFor()` of the `sts_session` cookie's session.
 //
 // ---------------------------------------------------------------------------
 // A STATIC SURFACE SINCE #578 (2026-10-12, under #569; `common/CLAUDE.md`

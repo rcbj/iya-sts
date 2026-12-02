@@ -6133,6 +6133,21 @@ const CODES = [
       'not keep (#2373\'s follow-up). It stays owed, and the ' +
       'pki.tls-owed-revocations job makes it.',
     spec: 'recorded only: an error log line' },
+  { code: 'STS-PKI-0326',
+    summary: 'A CRL distribution point, OCSP responder or LDAP directory a ' +
+      'presented certificate names was not dialled: its host is not in ' +
+      'security.outboundAllowedHosts, or, in product mode, it resolves to ' +
+      'a loopback, private, link-local or reserved address and is not ' +
+      'named in pki.revocationInternalHosts (#2403). Its status is one ' +
+      'this service could not establish, which hard-fail refuses.',
+    spec: 'recorded only: a warning log line; the revocation verdict is ' +
+      'the policy\'s answer for a status not established' },
+  { code: 'STS-PKI-0327',
+    summary: 'A write of pki.revocationInternalHosts was refused because an ' +
+      'entry is a leading dot and one label (.com, .internal), which would ' +
+      'exempt every host of a top-level domain from the internal-address ' +
+      'check (#2403). Such an entry set elsewhere is ignored.',
+    spec: 'the setting write\'s refusal' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },
@@ -9337,6 +9352,12 @@ const CODES = [
       'only one, and a decoy step never signs anybody in. Refused in the ' +
       'words any refused passkey gets, before anything else is asked.',
     spec: 'none (the wallet surface\'s refusal, HTTP 403)' },
+  { code: 'STS-AUTHN-0641',
+    summary: 'A password policy save was refused because its minimum ' +
+      'length is below 8 characters (ASVS 5.0.0 6.2.1, #2403). A stored ' +
+      'policy below 8 is read at the floor of 8 and its ' +
+      'problem shown on Directory → Policies until it is saved again.',
+    spec: 'action result with the reason' },
   { code: 'STS-OAUTH-0001',
     summary: 'A JWT client assertion could not be read as a JWT (its header ' +
       'is not base64url JSON).',
@@ -18055,6 +18076,10 @@ const CODES = [
       'ldap.maxCertificatesPerEntry values of userCertificate (either ' +
       'RFC 4522 spelling). The entry is unchanged.',
     spec: 'Console and /admin-api: HTTP 400 {ok:false, errors}' },
+  { code: 'STS-LDAP-0229',
+    summary: 'A person LDIF import was refused because the file is larger ' +
+      'than 1 MiB, more than any one person\'s record (#2403).',
+    spec: 'action result with the reason (HTTP 400)' },
   // Language-tagged claims (#1328). Numbered clear of the next free code,
   // because other branches take that in parallel.
   { code: 'STS-LDAP-0300',
@@ -26925,6 +26950,14 @@ const CODES = [
       'signer refused. Recorded on the audit log and on the PEP\'s row; the ' +
       'PEP converges on its next poll.',
     spec: 'none — an audit row; nothing is dialled' },
+  { code: 'STS-XACML-0354',
+    summary: 'A remote PEP credential request was refused because its ' +
+      'PKCS #10 request is longer than 32768 characters (#2403).',
+    spec: 'action result with the reason (HTTP 400)' },
+  { code: 'STS-XACML-0355',
+    summary: 'A remote PEP reverse-proxy configuration was refused because ' +
+      'its JSON text is longer than 1 MiB, before it was parsed (#2403).',
+    spec: 'action result with the reason (HTTP 400)' },
   // ===== XPEP ==============================================================
   { code: 'STS-XPEP-0001',
     summary: 'The error-code registry could not be loaded from ./error_codes ' +
@@ -33491,6 +33524,13 @@ const CODES = [
   { code: 'STS-AUDIT-0023',
     summary: 'An audit-export file could not be rotated: no destination ' +
       'name could be claimed with an exclusive create.' },
+  { code: 'STS-AUDIT-0024',
+    summary: 'The two functions rows leave sts_audit through have no ' +
+      'thirty-day floor, so this service\'s database role could remove ' +
+      'recent audit rows: the store ran an earlier copy of ' +
+      'upgrade-1.1.0.sql (#2403). /admin/mode reports the append-only ' +
+      'requirement as not met; run the upgrade script again as the table ' +
+      'owner. The service runs.' },
   // ===== RETAIN ============================================================
   { code: 'STS-RETAIN-0001',
     summary: 'The identity-verification evidence index was not kept in ' +

@@ -204,13 +204,27 @@ function create(deps) {
       'privilege_type IN ' + verbs + ') + ' +
       '(SELECT COUNT(*) FROM information_schema.user_privileges WHERE ' +
       'grantee = ' + grantee + ' AND privilege_type IN ' + verbs +
-      ')) AS writable';
+      ')) AS writable, ' +
+      // #2403: the thirty-day floor, written into both procedures. Their
+      // bodies are readable only by a definer or a role with SELECT on
+      // mysql.proc; one this role cannot read is unknown (floor null), not
+      // missing.
+      '(SELECT COUNT(*) FROM information_schema.routines WHERE ' +
+      'routine_schema = DATABASE() AND routine_name IN ' +
+      '(\'sts_audit_retain\', \'sts_audit_purge_realm\') AND ' +
+      'routine_definition IS NOT NULL) AS readable, ' +
+      '(SELECT COUNT(*) FROM information_schema.routines WHERE ' +
+      'routine_schema = DATABASE() AND routine_name IN ' +
+      '(\'sts_audit_retain\', \'sts_audit_purge_realm\') AND ' +
+      'routine_definition LIKE \'%2592000000%\') AS floored';
     log.debug("Leaving auditPrivileges().");
     return run('privileges', kx.raw(sql)).then(function (result) {
       const row = dialect.rowsOf(result)[0] || {};
       return { present: Number(row.present) > 0,
                functions: Number(row.functions) === 2,
-               writable: Number(row.writable) > 0 };
+               writable: Number(row.writable) > 0,
+               floor: Number(row.readable) === 2
+                 ? Number(row.floored) === 2 : null };
     });
   }
 

@@ -4739,6 +4739,14 @@
     "en": "3cfca481b7792db4",
     "text": "是否連線 ldap: 或 ldaps: 的 CRL 發佈點或 caIssuers 位址。`ldaps`（預設值）只開啟 LDAP over TLS，並以 node 的 CA 儲存區與 pki.revocationLdapCaFile「驗證」目錄的憑證；`ldaps-and-ldap` 也開啟純 LDAP；`off` 兩者皆不連線。不連線的位址「不等於」沒有位址：簽發者發佈了清單，而此設定阻止了讀取它，因此在 hard-fail 下，唯一清單位於這類位址的憑證會被「拒絕」（STS-PKI-0188）——其狀態無法確定。"
   },
+  "pki.revocationInternalHosts|label": {
+    "en": "77b3b9d84c318e39",
+    "text": "可從中取得撤銷資訊的內部主機"
+  },
+  "pki.revocationInternalHosts|description": {
+    "en": "6e740ba59a3d1db6",
+    "text": "在產品模式下，當憑證所指的 CRL 發佈點、OCSP 回應器或 LDAP 目錄的主機解析為迴路、私有、鏈路本地或保留位址時，不會連線（STS-PKI-0326）。此處列出的主機仍會被連線：以逗號分隔，填寫確切名稱，或以點開頭表示整個網域，例如 .pki.example.internal。適用於在內部主機上發佈撤銷資訊的憑證授權單位。預設值為空，即不列出任何主機。無論此項如何設定，開發模式都會連線內部位址，且 security.outboundAllowedHosts 仍然適用。"
+  },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
     "text": "ldaps 撤銷目錄的 CA 憑證"
@@ -10780,8 +10788,8 @@
     "text": "保存的最大事件數"
   },
   "audit.maxEvents|description": {
-    "en": "d445bf950215444f",
-    "text": "/admin/audit 在捨棄最舊事件之前保留多少個稽核事件。被捨棄的內容會被「計數」並顯示，因此被截斷的記錄會說明它被截斷了，而不是暗示上限就是全部。降低此值會在下一個事件生效，並立即捨棄超出的部分。"
+    "en": "b782ff490e6009af",
+    "text": "/admin/audit 在捨棄最舊事件之前保留多少筆稽核事件。被捨棄的會被計數並顯示，因此被截斷的日誌會說明已被截斷，而不會讓人以為上限就是全部。調低後，從下一個事件起影響頁面顯示的內容。若日誌儲存在資料庫中，保留機制會刪除多出的部分，但儲存區在每個領域中至少保留最新的 1000 筆事件以及最近三十天內的所有事件。"
   },
   "audit.protocolCalls|label": {
     "en": "2651b3c5c2096687",

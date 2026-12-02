@@ -814,6 +814,13 @@ services:
       # whole suite against a plain port — which is the first thing to try if a
       # job fails with something that names a certificate.
       - STS_HTTPS=${STS_HTTPS:-true}
+      # #2403: in product a revocation address on an internal address is
+      # not dialled unless its host is named here. The suite's CRLs are
+      # served on this stack's own network — by the runner (`tests`,
+      # tests/protocol/test_crl_host.js), the remote PEP (`xacml-pep`) and,
+      # for a hand run, the service's own host — so the stack names exactly
+      # those hosts, and nothing else on its subnet.
+      - STS_PKI_REVOCATION_INTERNAL_HOSTS=${STS_PKI_REVOCATION_INTERNAL_HOSTS:-tests,xacml-pep,pep-cluster-1,pep-cluster-2,localhost,127.0.0.1}
       - KRB5_ALLOW_SHA1_ENCTYPES=${KRB5_ALLOW_SHA1_ENCTYPES:-true}
       - STS_CRYPTO_ALLOW_LEGACY_HASHES=${STS_CRYPTO_ALLOW_LEGACY_HASHES:-true}
       - STS_SECURITY_ALLOW_UNSCOPED_PEOPLE=${STS_SECURITY_ALLOW_UNSCOPED_PEOPLE:-true}

@@ -1225,8 +1225,9 @@ const LIBRARIES = {
     entry: 'certificates',
     why:
       'RSA self-signed certificates and PEM handling (crypto.js), XML\'s ' +
-      'PEM and certificate parsing (xmldsig.js), the AES ciphers under ' +
-      'JWE (symmetric_crypto.js)',
+      'PEM and certificate parsing (xmldsig.js); symmetric_crypto.js ' +
+      'holds forge\'s AES for jose_jwe.js, but no service path encrypts ' +
+      'or decrypts with it',
     files: [
       'common/crypto.js',
       'common/crypto_impl/symmetric_crypto.js',

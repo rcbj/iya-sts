@@ -83,6 +83,29 @@ listed is one factor for those people.
 LDAP also accepts SASL EXTERNAL with a client certificate over LDAPS. See
 [LDAP](ldap.md).
 
+### An LDAP bind with a password and a YubiKey OTP
+
+An LDAP simple bind can carry a second factor for a person who holds a
+[YubiKey OTP](yubiotp.md) credential. The client sends the password with the
+OTP the key types appended to it, as one bind password.
+
+* **It is used only when the end of the bind password is that person's
+  YubiKey.** The service checks for the public identity of the YubiKey the
+  person holds, followed by 32 modhex characters. Any other bind password
+  is checked whole, as an ordinary password.
+* **The password is checked first.** The OTP is checked and spent only after
+  the password succeeds. Both must be right for the bind to succeed.
+* **In product mode the person's own password is accepted here.** The OTP is
+  the second factor, so the password-only rule above does not apply to this
+  bind.
+* **It is off until YubiKey OTP is in use.** A person can only hold the
+  credential once `yubiotp.offered` (`STS_YUBIOTP_OFFERED`, off by default)
+  lets them enrol one, or an administrator assigns one. A credential already
+  held is still checked if the setting is later turned off.
+
+A failure to check the OTP against the store refuses the bind
+(`STS-YUBIOTP-0027`).
+
 ## Programs
 
 | Pathway | Credential | Notes |
@@ -92,6 +115,7 @@ LDAP also accepts SASL EXTERNAL with a client certificate over LDAPS. See
 | Management API, account API, report API | A token audienced to that API | With the required scope. The console and portal tokens are DPoP-bound |
 | SPIRE Server API, Broker API | An X509-SVID | |
 | XACML and AuthZEN endpoints | A client certificate holding the required role | |
+| YK-VAL verify (`GET` and `POST /wsapi/2.0/verify`) | A YK-VAL client id and an HMAC-SHA1 signature (`h`) of the request | Off by default (`yubiotp.ykval`, `STS_YUBIOTP_YKVAL`). While it is off the route answers `OPERATION_NOT_ALLOWED`. While it is on, the client id and the signature are checked in every mode, including development, and `h` is required. It checks a person's YubiKey OTP for a program such as `pam_yubico`; it starts no session. A nonce is accepted once across the cluster, an OTP of a disabled account is `BAD_OTP`, and every verify is audited (`ykval.verify`). See [YubiKey OTP](yubiotp.md#yk-val) |
 
 A service account is refused a browser session.
 

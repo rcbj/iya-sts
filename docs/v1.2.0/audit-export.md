@@ -20,6 +20,23 @@ side documents the listener.
 * TOC
 {:toc}
 
+## When there is no destination
+
+In product mode, a realm whose audit export is off or has no enabled
+destination keeps its audit log only inside the service, where a compromise
+could change it (ASVS 5.0.0 16.4.3). The service still starts and runs. It
+says so in four places:
+
+* a warning at the top of **Monitoring → Audit export**;
+* the requirement *A copy of the audit log is sent outside the service*,
+  reported as not met on **Server configuration → Mode** and in
+  `GET /admin-api/mode`;
+* `withoutDestination: true` in `GET /admin-api/audit-export`;
+* one warning in the log per realm and process, `STS-AUDIT-0017`.
+
+Add and enable a destination to clear all four. Development mode says
+nothing.
+
 ## Before you add one
 
 Open **Monitoring → Audit export**. **Add a destination** asks for an

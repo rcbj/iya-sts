@@ -197,10 +197,10 @@ function logArtifact(what, stage, value) {
   log.debug("Leaving logArtifact().");
 }
 
-// Headers with nothing removed: this mock issues test credentials only, and the
-// point of the log is to be able to see exactly what was exchanged.
+// Headers whole in development, where the point of the log is to see exactly
+// what was exchanged; in product without credentials (below).
 /**
- * Copies a request's headers for the log, with nothing removed.
+ * Copies a request's headers for the log; in product without credentials.
  *
  * @param source - the headers
  * @returns the copy
@@ -212,8 +212,14 @@ function headersOf(source) {
   // 16.2.5), so product mode leaves these out at any level.
   const redact = require('./mode').redactsRequestLog();
   Object.keys(source || {}).forEach(function (k) {
-    if (!redact || !/^(?:authorization|cookie|set-cookie|dpop|x-api-key)$/i
-      .test(k)) {
+    if (redact && /^(?:location|content-location|referer)$/i.test(k)) {
+      // A redirect (or the page a request came from) carries a code, a
+      // token or an assertion in its query or fragment (#2403): the URL is
+      // kept, those values are not. Lazily: audit.js requires this module.
+      out[k] = require('./audit').loggedPath(String(source[k] || ''));
+    } else if (!redact ||
+               !/^(?:authorization|cookie|set-cookie|dpop|x-api-key)$/i
+                 .test(k)) {
       out[k] = source[k];
     }
   });

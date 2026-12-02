@@ -4739,6 +4739,14 @@
     "en": "3cfca481b7792db4",
     "text": "Kung tinatawagan ang isang ldap: o ldaps: na CRL distribution point o caIssuers address. Ang `ldaps` (ang default) ay nagbubukas lang ng LDAP over TLS, na VINE-VERIFY ang certificate ng directory laban sa CA store ng node at sa pki.revocationLdapCaFile; ang `ldaps-and-ldap` ay nagbubukas din ng plain LDAP; ang `off` ay hindi tumatawag sa alinman. HINDI pareho ang address na hindi tinawagan at ang walang address: naglathala ang issuer ng listahan at ang setting na ito ang pumipigil na mabasa ito, kaya sa ilalim ng hard-fail, TINATANGGIHAN ang certificate na ang tanging listahan ay nasa ganoong address (STS-PKI-0188) — hindi matiyak ang status nito."
   },
+  "pki.revocationInternalHosts|label": {
+    "en": "77b3b9d84c318e39",
+    "text": "Mga panloob na host na maaaring pagkunan ng revocation"
+  },
+  "pki.revocationInternalHosts|description": {
+    "en": "6e740ba59a3d1db6",
+    "text": "Sa product mode, hindi tinatawagan ang isang CRL distribution point, OCSP responder o LDAP directory na pinangangalanan ng isang certificate kapag ang host nito ay tumuturo sa isang loopback, pribado, link-local o nakareserbang address (STS-PKI-0326). Ang mga host na nakalista rito ay tinatawagan pa rin: pinaghihiwalay ng kuwit, isang eksaktong pangalan o isang tuldok sa unahan para sa buong domain, gaya ng .pki.example.internal. Gamitin ito para sa isang certificate authority na naglalathala ng revocation nito sa isang panloob na host. Walang laman, ang default, ay walang nakalista. Ang development mode ay tumatawag sa mga panloob na address anuman ang sabihin nito, at nananatiling umiiral ang security.outboundAllowedHosts."
+  },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
     "text": "Mga CA certificate para sa ldaps revocation directory"
@@ -10780,8 +10788,8 @@
     "text": "Pinakamaraming event na hawak"
   },
   "audit.maxEvents|description": {
-    "en": "d445bf950215444f",
-    "text": "Ilang audit event ang iniingatan ng /admin/audit bago tanggalin ang pinakaluma. BINIBILANG at ipinapakita ang mga natanggal, kaya sinasabi ng pinutol na log na pinutol ito sa halip na ipahiwatig na ang limitasyon na ang lahat ng naroon kailanman. Nagkakabisa ang pagbaba nito sa susunod na event at agad na itinatapon ang sobra."
+    "en": "b782ff490e6009af",
+    "text": "Ilang audit event ang pinananatili ng /admin/audit bago itapon ang pinakaluma. Ang naitapon ay BINIBILANG at ipinapakita, kaya sinasabi ng isang pinutol na log na ito ay pinutol sa halip na ipahiwatig na ang limitasyon na ang lahat ng naging laman. Ang pagbaba nito ay may bisa sa susunod na event para sa ipinapakita ng pahina. Kung naka-imbak ang log sa isang database, inaalis ng retention ang labis, ngunit pinananatili ng store ang hindi bababa sa 1000 pinakabagong event at bawat event ng huling tatlumpung araw sa bawat realm."
   },
   "audit.protocolCalls|label": {
     "en": "2651b3c5c2096687",

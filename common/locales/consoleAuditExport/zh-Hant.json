@@ -54,5 +54,6 @@
   "stats.failed": "永久失敗",
   "stats.dropped": "已捨棄",
   "stats.latency": "延遲（毫秒）",
-  "stats.availability": "可用性"
+  "stats.availability": "可用性",
+  "body.noDestination": "此領域處於產品模式，其稽核日誌未傳送到任何地方：稽核匯出已關閉或未啟用任何目標。保存在本服務之外的副本，才能揭示入侵者所做的變更。請在下方新增並啟用一個目標。"
 }

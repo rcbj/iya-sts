@@ -1851,6 +1851,42 @@ ticket; what a reader of this directory needs:
   `sts_realms` or retiring, never the default one. The `audit.retain` cluster
   job (service scope, ten minutes) calls the first for every live realm and
   the second for every realm the table holds and the service does not.
+* **NEITHER FUNCTION DELETES A ROW YOUNGER THAN THIRTY DAYS (#2403).** The
+  role they protect the table from holds UPDATE and DELETE on `sts_realms`,
+  so it could mark a live realm retiring, or delete its row, and have the
+  purge erase that realm's log; and it could pass any `p_keep` and cut a
+  live realm to its newest 1000. So both delete only rows whose `at` is
+  older than `sts_audit_floor_age_ms()` (2592000000 ms; MariaDB writes the
+  constant into both procedures, because a stored FUNCTION needs SUPER
+  there with binary logging on), measured on the database's clock. Realm
+  removal still works: a removed realm's rows go at the job's runs as they
+  pass the age. A column grant on `sts_realms` was not taken (the service
+  writes `retiring_at` itself, from the realm registry's flush) nor a
+  purge delay with a mark table (state the owner would have to add a table
+  for, and the floor already bounds what the role can reach). The cost: the
+  table holds at least thirty days of events whatever `audit.maxEvents`
+  says; the reader still shows only `audit.maxEvents`. An owner who wants
+  another age replaces the function (both procedures on MariaDB), again
+  after any run of `schema.sql`. `upgrade-1.1.0.sql` carries the same
+  statements, so a store already at version 33 takes it by running that
+  file again; no schema version moves. **A store that ran the earlier copy
+  is detected**: `auditPrivileges()` answers `floor` (PostgreSQL: the
+  function exists and both bodies name it; MariaDB: both bodies carry the
+  constant, `null` where this role cannot read a body), the front process
+  logs `STS-AUDIT-0024` once, and `/admin/mode`'s `audit-append-only` row
+  carries `audit-retention-floor` as not met. MariaDB reads the clock with
+  `UNIX_TIMESTAMP()` and no argument, the epoch whatever the session's
+  time zone.
+* **A REALM DEFINED AGAIN READS NONE OF ITS PREDECESSOR'S ROWS (#2403).**
+  The floor keeps a removed realm's last thirty days, and a realm removed
+  and defined again under the same id would read them. `audit.js`'s
+  `ofCurrentInstance()` keeps only the rows recorded since the realm's
+  `createdAt` (the registry's own name for which realm of an id this is);
+  `merged()` and `restoreFromStore()` read through it, and the default
+  realm, never removed, keeps everything. A read filter rather than an
+  instance written into each row, so the row, its chain checksums and the
+  API's closed model are unchanged and the rows already stored are covered.
+  rcbj approved keying by the realm instance. `tests/audit_realm_instance.js`.
 * **A ROW IS NEVER RE-SEALED.** `sts_audit` is in `EXTRA_SEALED` marked
   `countOnly`: counted against its data key and skipped by the re-seal pass.
   A key is destroyed only on a count of zero (`common/data_key_rotation.ts`),

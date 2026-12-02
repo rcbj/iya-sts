@@ -617,6 +617,31 @@ class PasswordPolicy {
     return { value: value };
   }
 
+  // A MINIMUM LENGTH BELOW 8 (ASVS 5.0.0 6.2.1, #2403). The floor is the
+  // model's own `min` on `minLength` (`models/directory/policy_password.tsp`),
+  // so `parseField()` already refuses it; this only says which code the
+  // refusal carries. A stored value below it is unreadable to `read()`,
+  // which keeps the built-in default and lists the problem.
+  /**
+   * Whether a save names a minimum length below the model's floor.
+   *
+   * @param given - the fields a save was handed
+   * @returns true when `minLength` is a whole number below the floor
+   */
+  static belowLengthFloor(given?: Record<string, any> | null): boolean {
+    log.debug("Entering PasswordPolicy.belowLengthFloor().");
+    const field = FIELDS.filter(function (one) {
+      return one.key === 'minLength';
+    })[0];
+    const text = String(given && given.minLength !== undefined &&
+                        given.minLength !== null ? given.minLength : '')
+      .trim();
+    const below = !!field && /^\d+$/.test(text) &&
+      Number(text) < Number(field.min);
+    log.debug("Leaving PasswordPolicy.belowLengthFloor(). " + below);
+    return below;
+  }
+
   // The rules that relate two fields, which no one field can check.
   private crossFieldProblems(values: Record<string, any>): string[] {
     const { log } = this.deps;
@@ -729,6 +754,20 @@ class PasswordPolicy {
           return;
         }
         const parsed = this.parseField(field, raw);
+        // A STORED MINIMUM LENGTH BELOW THE FLOOR (#2403, ASVS 5.0.0 6.2.1)
+        // is read AT the floor, the nearest value the policy allows, not as
+        // the built-in default: the operator asked for short passwords, and
+        // the floor is the least change that keeps them legal.
+        if (parsed.problem && PasswordPolicy.belowLengthFloor(
+              { minLength: raw }) && field.key === 'minLength') {
+          values[field.key] = Number(field.min);
+          sources[field.key] = 'directory';
+          problems.push(field.attribute + ' on ' + entry.dn + ' is ' +
+                        String(raw).trim() + ', below the floor of ' +
+                        field.min + ' (STS-AUTHN-0641), and ' + field.min +
+                        ' is in force instead.');
+          return;
+        }
         if (parsed.problem) {
           problems.push(field.attribute + ' on ' + entry.dn + ' is ' +
                         'unreadable (' + parsed.problem + ') and the ' +
@@ -1054,7 +1093,11 @@ class PasswordPolicy {
     if (checked.problems.length) {
       log.debug('Leaving PasswordPolicy.save(). The values were refused.');
       return errorCodes.mark({ ok: false, errors: checked.problems },
-                             'STS-AUTHN-0108');
+        // Its own code only where the short minimum is the save's ONLY
+        // problem; anything else keeps STS-AUTHN-0108.
+        PasswordPolicy.belowLengthFloor(given) &&
+          checked.problems.length === 1
+          ? 'STS-AUTHN-0641' : 'STS-AUTHN-0108');
     }
     if (!this.haveDirectory()) {
       log.debug('Leaving PasswordPolicy.save(). No directory.');

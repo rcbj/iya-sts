@@ -54,5 +54,6 @@
   "stats.failed": "Fallo permanente",
   "stats.dropped": "Descartados",
   "stats.latency": "Latencia (ms)",
-  "stats.availability": "Disponibilidad"
+  "stats.availability": "Disponibilidad",
+  "body.noDestination": "Este dominio está en modo producto y no envía su registro de auditoría a ningún sitio: la exportación de auditoría está desactivada o no hay ningún destino activado. Una copia guardada fuera de este servicio es lo que revela un cambio hecho por quien lo haya comprometido. Añada y active un destino más abajo."
 }

@@ -54,5 +54,6 @@
   "stats.failed": "Permanent misslyckade",
   "stats.dropped": "Släppta",
   "stats.latency": "Svarstid (ms)",
-  "stats.availability": "Tillgänglighet"
+  "stats.availability": "Tillgänglighet",
+  "body.noDestination": "Den här sfären är i produktläge och skickar sin granskningslogg ingenstans: granskningsexporten är av eller inget mål är aktiverat. En kopia som hålls utanför tjänsten är det som visar en ändring gjord av någon som har komprometterat den. Lägg till och aktivera ett mål nedan."
 }

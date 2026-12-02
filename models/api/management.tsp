@@ -49365,7 +49365,7 @@ op `endPostLoginActivity`(@js(#{`examples`:#[#{`id`:"pla-AbCdEfGhIjKl"}]}) `requ
   #{
     `operationId`:"getAuditExport",
     `summary`:"Where this realm's audit events are delivered (#641)",
-    `description`:"Everything Monitoring → Audit export draws: each destination without its secrets, this process's queue and delivery counters, and the page's settings. Figures are this process. Each process delivers its own events.\n\n**Mirrors** `GET /admin/audit-export` on the admin console.",
+    `description`:"Everything Monitoring → Audit export draws: each destination without its secrets, this process's queue and delivery counters, and the page's settings. `withoutDestination` is true in product mode when this realm sends its audit log nowhere (export off, or no destination enabled; ASVS 5.0.0 16.4.3): a warning, not a refusal. Figures are this process. Each process delivers its own events.\n\n**Mirrors** `GET /admin/audit-export` on the admin console.",
     `tags`:#["Monitoring"],
     `responses`:#{
       `200`:#{
@@ -49382,6 +49382,7 @@ op `endPostLoginActivity`(@js(#{`examples`:#[#{`id`:"pla-AbCdEfGhIjKl"}]}) `requ
 op `getAuditExport`(`responses/200/content/application~1json/schema`: {
     `thisProcess`?: boolean;
     `enabled`?: boolean;
+    `withoutDestination`?: boolean;
     `job`?: {`id`?: string; `kind`?: string; `scope`?: string};
     `destinations`?: (`WithIdNameType3`)[];
     `stats`?: {

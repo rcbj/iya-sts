@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6320** of them, in **59** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6327** of them, in **59** subsystems.
 
 ## Where a code appears
 
@@ -58,12 +58,12 @@ is an ordinary outcome.
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 90
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
 * [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 225
-* [Certificate authority (`STS-PKI`)](#sts-pki) — 312
+* [Certificate authority (`STS-PKI`)](#sts-pki) — 314
 * [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 58
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 74
 * [EST (RFC 7030) (`STS-EST`)](#sts-est) — 30
 * [SCEP (RFC 8894) (`STS-SCEP`)](#sts-scep) — 48
-* [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 465
+* [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 466
 * [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 779
 * [SAML 2.0 and SAML 1.1 (`STS-SAML`)](#sts-saml) — 124
 * [WS-Trust (`STS-WSTRUST`)](#sts-wstrust) — 87
@@ -71,7 +71,7 @@ is an ordinary outcome.
 * [Federation (`STS-FED`)](#sts-fed) — 228
 * [OpenID Federation (`STS-OIDFED`)](#sts-oidfed) — 67
 * [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 266
-* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 185
+* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 186
 * [Attribute sources (`STS-ATTR`)](#sts-attr) — 15
 * [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 18
 * [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 35
@@ -92,7 +92,7 @@ is an ordinary outcome.
 * [OpenSSH user certificates (`STS-SSHCA`)](#sts-sshca) — 13
 * [OpenPGP keys and mail encryption (`STS-OPENPGP`)](#sts-openpgp) — 41
 * [Service accounts (`STS-SVCACCT`)](#sts-svcacct) — 53
-* [XACML and access policy (`STS-XACML`)](#sts-xacml) — 274
+* [XACML and access policy (`STS-XACML`)](#sts-xacml) — 276
 * [Remote XACML PEP (container) (`STS-XPEP`)](#sts-xpep) — 147
 * [AuthZEN Authorization API (`STS-AUTHZEN`)](#sts-authzen) — 137
 * [Fine-grained authorization (`STS-FGA`)](#sts-fga) — 34
@@ -106,7 +106,7 @@ is an ordinary outcome.
 * [Registries (`STS-REG`)](#sts-reg) — 195
 * [Protocol debugger (`STS-DBG`)](#sts-dbg) — 29
 * [Reporting (`STS-REPORT`)](#sts-report) — 62
-* [Audit export (`STS-AUDIT`)](#sts-audit) — 22
+* [Audit export (`STS-AUDIT`)](#sts-audit) — 23
 * [Data retention (`STS-RETAIN`)](#sts-retain) — 9
 
 ## STS-HTTP
@@ -1227,6 +1227,8 @@ Raised from: common/pki.js, common/pki_authoring.ts, common/pki_revocation.js, c
 | `STS-PKI-0323` | The writes of an issuance did not commit, and the holder's issuance lock was given back anyway (#2373): holding it for its lifetime blocked the holder for a write that did not happen. The next issuance counts what the store holds. | recorded only: a warning log line |
 | `STS-PKI-0324` | A TLS client or message-signing certificate was not issued because the realm's count of what each holder holds is being filled from its certificate register for the first time, and that register is too large to read during a request (#2373's follow-up). The count is filled in the background; the next attempt is issued. | HTTP 503 |
 | `STS-PKI-0325` | A revocation this service owes could not be made: a certificate a rotation replaced, or one an issuance made and could not keep (#2373's follow-up). It stays owed, and the pki.tls-owed-revocations job makes it. | recorded only: an error log line |
+| `STS-PKI-0326` | A CRL distribution point, OCSP responder or LDAP directory a presented certificate names was not dialled: its host is not in security.outboundAllowedHosts, or, in product mode, it resolves to a loopback, private, link-local or reserved address and is not named in pki.revocationInternalHosts (#2403). Its status is one this service could not establish, which hard-fail refuses. | recorded only: a warning log line; the revocation verdict is the policy's answer for a status not established |
+| `STS-PKI-0327` | A write of pki.revocationInternalHosts was refused because an entry is a leading dot and one label (.com, .internal), which would exempt every host of a top-level domain from the internal-address check (#2403). Such an entry set elsewhere is ignored. | the setting write's refusal |
 
 ## STS-ENROLL
 
@@ -1947,6 +1949,7 @@ Raised from: authn/, common/credentials.ts, common/totp.ts, common/backup_codes.
 | `STS-AUTHN-0638` | A one-time code page or act was asked for a passwordless (passkey alone) sign-in step. A one-time code is never a first factor, so it never follows a passkey used in place of a password: the step draws no link to one, and this is the refusal for a hand-made request. (A recovery code may follow one, for a person who holds no password; see STS-AUTHN-0639.) | none (HTTP 400 from /authn-api) |
 | `STS-AUTHN-0639` | A recovery code was posted at a passwordless (passkey alone) sign-in step for a person who holds a password. There a recovery code signs in only a person with no password, on the code alone; somebody with a password gives the code after it. Refused in the words any refused passkey gets, so the answer does not say who holds a password, and no code is compared or spent. | none (HTTP 400 from /authn-api) |
 | `STS-AUTHN-0640` | A wallet presentation answered a passwordless (passkey alone) sign-in step, a decoy one included (ASVS 5.0.0 6.3.8). A wallet is a second factor only after a first factor somebody gave; after a passkey that stood in for the password it would be the only one, and a decoy step never signs anybody in. Refused in the words any refused passkey gets, before anything else is asked. | none (the wallet surface's refusal, HTTP 403) |
+| `STS-AUTHN-0641` | A password policy save was refused because its minimum length is below 8 characters (ASVS 5.0.0 6.2.1, #2403). A stored policy below 8 is read at the floor of 8 and its problem shown on Directory → Policies until it is saved again. | action result with the reason |
 
 ## STS-OAUTH
 
@@ -3784,6 +3787,7 @@ Raised from: ldap/, persistence/bulk_import.js (STS-LDAP-0150 to 0161).
 | `STS-LDAP-0226` | An LDAP search was refused before it read any entry: one of its substring assertions held more components (initial, any, final) than the limit of 32 (#2137). | LDAP adminLimitExceeded (11) |
 | `STS-LDAP-0227` | An LDAP connection was closed before its next message was read: the length the message's BER header declared was over ldap.maxMessageBytes (or, before a bind, ldap.maxMessageBytesBeforeBind), or it used the indefinite length LDAP does not allow. None of the message was buffered (#2220). Logged at most once a minute, with a count of the rest. | RFC 4511 section 5.1 — the connection is closed with no result |
 | `STS-LDAP-0228` | A certificate was not stored: the entry already holds ldap.maxCertificatesPerEntry values of userCertificate (either RFC 4522 spelling). The entry is unchanged. | Console and /admin-api: HTTP 400 {ok:false, errors} |
+| `STS-LDAP-0229` | A person LDIF import was refused because the file is larger than 1 MiB, more than any one person's record (#2403). | action result with the reason (HTTP 400) |
 | `STS-LDAP-0300` | A person's stsLocalizedClaims could not be read (it is not JSON, or not an object, or a cell is not a language of one of the eight claims). Issuance treats the unreadable document as absent and skips a bad cell; the value is not logged (#1328). | none — logged |
 | `STS-LDAP-0301` | A localized-claims write named a person this realm's directory does not hold. Nothing was written (#1328). | none — logged; the door answers HTTP 400 {ok:false, errors} |
 | `STS-LDAP-0302` | Localized claims were asked for before the directory slot was filled, or setDirectory() was given nothing. Discovery publishes the configured offer only, and a write is refused (#1328). | none — logged; the door answers HTTP 400 {ok:false, errors} |
@@ -5733,6 +5737,8 @@ Raised from: xacml/, common/access_gate.ts, common/issuance_gate.js, common/role
 | `STS-XACML-0351` | A policy pull or GET /xacml/policies failed after the repository's revisions were settled (#2352), so it was answered 500 server_error rather than left unanswered. The cause is in the same line; nothing was written. | none (HTTP 500) |
 | `STS-XACML-0352` | A policy pull or GET /xacml/policies was answered 503 temporarily_unavailable with Retry-After because the repository's revision could not be settled (#2352): another process held the change being numbered for longer than its claim and a margin without its stamp arriving here, or the revision counter could not be asked (STS-XACML-0349 beside it). A revision is never answered with content it does not describe; the PEP polls again. | none (HTTP 503) |
 | `STS-XACML-0353` | A change nudge to a remote PEP was not sent because the realm could not sign it (#2397): the nudge is a JWS signed with the realm's signing key in the first JOSE algorithm of the realm's signature policy that the PEP verifies (RS, PS or ES), and the signer refused. Recorded on the audit log and on the PEP's row; the PEP converges on its next poll. | none — an audit row; nothing is dialled |
+| `STS-XACML-0354` | A remote PEP credential request was refused because its PKCS #10 request is longer than 32768 characters (#2403). | action result with the reason (HTTP 400) |
+| `STS-XACML-0355` | A remote PEP reverse-proxy configuration was refused because its JSON text is longer than 1 MiB, before it was parsed (#2403). | action result with the reason (HTTP 400) |
 
 ## STS-XPEP
 
@@ -7157,6 +7163,7 @@ Raised from: common/audit_export.ts, mgmt-api/audit_export_api.ts.
 | `STS-AUDIT-0021` | The append-only audit log's start (this process's events read back, the old ring copied) or its retention run failed; the service runs and retention is asked again on the next run (#1616). | — |
 | `STS-AUDIT-0022` | sts_audit is there and the two functions rows leave it through are not, so retention cannot remove old rows: the schema script was not run as the table owner (#1616). | — |
 | `STS-AUDIT-0023` | An audit-export file could not be rotated: no destination name could be claimed with an exclusive create. | — |
+| `STS-AUDIT-0024` | The two functions rows leave sts_audit through have no thirty-day floor, so this service's database role could remove recent audit rows: the store ran an earlier copy of upgrade-1.1.0.sql (#2403). /admin/mode reports the append-only requirement as not met; run the upgrade script again as the table owner. The service runs. | — |
 
 ## STS-RETAIN
 

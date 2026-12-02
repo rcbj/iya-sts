@@ -210,7 +210,7 @@ function checkTheRoutinesAgree(t, sql) {
   // driver's: they are SECURITY DEFINER, and the point is that they run as
   // the role that ran this file — a driver that made them would make them
   // as the role they protect the table from. checkTheAuditLog() holds them.
-  const OWNER_ONLY = /^CREATE OR REPLACE FUNCTION sts_audit_(retain|purge_realm)\(/;
+  const OWNER_ONLY = /^CREATE OR REPLACE FUNCTION sts_audit_(retain|purge_realm|floor_age_ms)\(/;
   const fromScript = all.filter(function (statement) {
     return /^CREATE (OR REPLACE |CONSTRAINT )*(FUNCTION|TRIGGER)/i
       .test(statement) && !OWNER_ONLY.test(statement);
@@ -686,9 +686,10 @@ function checkTheScopeUpgrade(t) {
   const created = (code.match(/^CREATE (?:TABLE IF NOT EXISTS|INDEX IF NOT EXISTS|OR REPLACE FUNCTION) \w+/mg) || [])
     .map(function (one) { return one.split(/\s+/).pop(); });
   t.equal(created.join(','),
-          'sts_audit,sts_audit_at,sts_audit_retain,sts_audit_purge_realm',
-          'upgrade-1.1.0.sql creates the audit table, its index and its two ' +
-          'functions, and nothing else');
+          'sts_audit,sts_audit_at,sts_audit_floor_age_ms,sts_audit_retain,' +
+          'sts_audit_purge_realm',
+          'upgrade-1.1.0.sql creates the audit table, its index, the age ' +
+          'floor (#2403) and its two functions, and nothing else');
   t.check(!/\b(ALTER|DROP)\s/i.test(code) &&
           /INSERT INTO sts_schema \(version\) VALUES \(33\)/.test(code),
           'and alters or drops nothing, and records schema version 33');
@@ -741,12 +742,36 @@ function checkTheAuditLog(t, sql) {
           /retiring_at IS NULL/.test(purge),
           'the purge runs as its owner and refuses the default realm and a ' +
           'live one');
+  // THE AGE FLOOR (#2403): neither function deletes a row younger than
+  // sts_audit_floor_age_ms(), thirty days, whatever the role passes or
+  // writes into sts_realms.
+  const floorOf = function (text) {
+    const m = /CREATE OR REPLACE FUNCTION sts_audit_floor_age_ms\(\)[^;]*\$\$;/
+      .exec(text);
+    return m ? m[0].replace(/\s+/g, ' ') : '';
+  };
+  t.check(/SELECT 2592000000::bigint/.test(floorOf(sql)) &&
+          /AND a\.at < cutoff/.test(retain) &&
+          /DELETE FROM sts_audit a WHERE a\.realm = p_realm AND a\.at < cutoff/
+            .test(purge) &&
+          /sts_audit_floor_age_ms\(\)/.test(retain) &&
+          /sts_audit_floor_age_ms\(\)/.test(purge),
+          'both delete only rows older than the thirty-day floor (#2403)',
+          floorOf(sql) + ' | ' + purge.slice(0, 300));
+  t.check(at(/^REVOKE ALL ON FUNCTION sts_audit_floor_age_ms\(\) FROM PUBLIC/) >
+            0 &&
+          at(/^CREATE OR REPLACE FUNCTION sts_audit_floor_age_ms/) <
+            at(/^CREATE OR REPLACE FUNCTION sts_audit_retain/),
+          'the floor is created before the functions that read it, and ' +
+          'nobody else may call it');
   const upgrade = fs.readFileSync(
     path.join(ROOT, 'postgres', 'upgrade-1.1.0.sql'), 'utf8');
   t.equal(fn(upgrade, 'sts_audit_retain'), retain,
           'upgrade-1.1.0.sql\'s retention function is schema.sql\'s');
   t.equal(fn(upgrade, 'sts_audit_purge_realm'), purge,
           'and its purge is schema.sql\'s');
+  t.equal(floorOf(upgrade), floorOf(sql),
+          'and its age floor is schema.sql\'s');
   const tableOf = function (text) {
     const m = /CREATE TABLE IF NOT EXISTS sts_audit \([\s\S]*?\n\);/.exec(text);
     return m ? m[0].replace(/\s+/g, ' ') : '';

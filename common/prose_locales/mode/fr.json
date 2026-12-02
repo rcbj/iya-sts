@@ -683,6 +683,18 @@
     "en": "421ebab018244a91",
     "text": "Chaque événement est une ligne scellée de sts_audit, où le rôle de base de données du service peut ajouter et lire des lignes et rien d’autre ; les anciennes lignes ne partent que par la fonction de rétention du propriétaire de la table, qui en garde au moins 1000 dans chaque domaine. Là où le rôle peut modifier la table — il en est propriétaire ou détient UPDATE, DELETE ou TRUNCATE dessus —, cela est signalé comme non satisfait (STS-AUDIT-0019) et le service continue de fonctionner."
   },
+  "mode.requirements.audit-export-destination.what": {
+    "en": "5ed799a586067758",
+    "text": "Une copie du journal d'audit est envoyée hors du service"
+  },
+  "mode.requirements.audit-export-destination.development": {
+    "en": "e1f70f500f02611e",
+    "text": "Rien n'est signalé lorsqu'aucune destination d'export d'audit n'est activée."
+  },
+  "mode.requirements.audit-export-destination.product": {
+    "en": "91123d75b84d4239",
+    "text": "Un domaine dont l'export d'audit est désactivé, ou qui n'a aucune destination activée, est signalé comme non conforme ici, sur la page Export d'audit et dans GET /admin-api/audit-export (withoutDestination), et journalisé une fois par processus (STS-AUDIT-0017). Le service fonctionne."
+  },
   "mode.requirements.malware-scan-tls.what": {
     "en": "926957ee32cf2309",
     "text": "Les fichiers atteignent l’analyseur chiffrés"

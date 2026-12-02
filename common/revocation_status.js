@@ -1445,6 +1445,140 @@ function hostAllowed(text) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// THE ADDRESS A CRL, OCSP OR LDAP FETCH MAY REACH (ASVS 5.0.0 1.3.6, #2403).
+// A certificate names these addresses, so they are vetted as every other
+// outbound request is: `federation_http.ts`'s `vetHost()` holds
+// `security.outboundAllowedHosts`, and in product
+// (`mode.dialsInternalAddresses()` false) resolves the name once, refuses a
+// loopback, private, link-local or reserved address and answers the address
+// the connection is then PINNED to, so a name that answered a public address
+// to the check cannot answer a private one to the connection.
+//
+// `pki.revocationInternalHosts` is the one exception: an enterprise CA whose
+// CRL or OCSP responder is on an internal host would otherwise stop being
+// checked on upgrade, so a host an operator names there is dialled unpinned
+// (the outbound list still applies, through `hostAllowed()`). Required
+// lazily: `federation_http.ts` requires `helpers`, which reaches this module.
+// ---------------------------------------------------------------------------
+// A LEADING-DOT ENTRY OF ONE LABEL (`.com`, `.internal`) would unpin a whole
+// top-level domain, so it is refused at the write (the rule below) and
+// ignored if a value set elsewhere still holds one.
+function wholeTopLevelDomain(entry) {
+  log.debug("Entering wholeTopLevelDomain().");
+  log.debug("Leaving wholeTopLevelDomain().");
+  return /^\.[^.]*$/.test(String(entry || ''));
+}
+
+function internalHostsWriteRule(key, parsed) {
+  log.debug("Entering internalHostsWriteRule(). " + key);
+  if (key !== 'pki.revocationInternalHosts') {
+    log.debug("Leaving internalHostsWriteRule(). Not ours.");
+    return null;
+  }
+  const bare = [].concat(parsed || []).join(',').split(',')
+    .map(function (one) {
+      return one.trim().toLowerCase();
+    }).filter(wholeTopLevelDomain);
+  log.debug("Leaving internalHostsWriteRule(). " + bare.length);
+  return bare.length
+    ? { problem: 'pki.revocationInternalHosts is refused: ' + bare[0] +
+        ' would name every host of a top-level domain. Name the hosts, or ' +
+        'a domain of at least two labels (.pki.example.internal).',
+        code: 'STS-PKI-0327' }
+    : null;
+}
+config.addWriteRule(internalHostsWriteRule);
+
+function internalHostListed(host) {
+  log.debug("Entering internalHostListed().");
+  const named = String(host || '').replace(/^\[|\]$/g, '').toLowerCase();
+  const listed = [].concat(config.value('pki.revocationInternalHosts') || [])
+    .join(',').split(',').map(function (one) {
+      return one.trim().toLowerCase();
+    }).filter(function (one) {
+      return !!one && !wholeTopLevelDomain(one);
+    });
+  log.debug("Leaving internalHostListed().");
+  return !!named && listed.some(function (one) {
+    return one.charAt(0) === '.' ? named.endsWith(one) : named === one;
+  });
+}
+
+/**
+ * Vets a revocation address's host. Never rejects.
+ *
+ * @param {string} host - the host the certificate named
+ * @returns {Promise<{ ok: boolean, address: string, family: number,
+ *   why?: string }>} where to dial, or why not
+ */
+function vetRevocationHost(host) {
+  log.debug("Entering vetRevocationHost(). host=" + host);
+  if (internalHostListed(host)) {
+    log.debug("Leaving vetRevocationHost(). Named in " +
+              "pki.revocationInternalHosts.");
+    return Promise.resolve({ ok: true, address: '', family: 0 });
+  }
+  log.debug("Leaving vetRevocationHost(). Asking vetHost().");
+  return Promise.resolve()
+    .then(function () {
+      return require('../federation/federation_http').vetHost(host);
+    })
+    .then(function (vetted) {
+      noteRefusedHost(host, vetted);
+      return vetted;
+    }, function (e) {
+      // vetHost() never rejects, so a throw is a defect; it refuses the
+      // fetch rather than dialling an address nobody checked.
+      log.debug("Caught in vetRevocationHost(): " + ((e && e.message) || e));
+      log.warn(errorCodes.tag('STS-PKI-0326') + 'revocation: "' + host +
+               '" is not dialled: its address could not be checked.');
+      return { ok: false, address: '', family: 0,
+               why: 'its address could not be checked: ' +
+                    ((e && e.message) || e) };
+    });
+}
+
+// A HOST REFUSED IS SAID ONCE, AS A STATE (no per-event failure lines):
+// warned the first time, debug while it stays refused, and forgotten — so a
+// later refusal is said again — once it is dialled. Bounded; past the bound
+// the oldest is forgotten and may be said again.
+const refusedHosts = new Set();
+const REFUSED_HOSTS_HELD = 256;
+
+function noteRefusedHost(host, vetted) {
+  log.debug("Entering noteRefusedHost().");
+  const key = String(host || '').toLowerCase();
+  if (vetted && vetted.ok) {
+    refusedHosts.delete(key);
+    log.debug("Leaving noteRefusedHost(). Dialled.");
+    return;
+  }
+  if (refusedHosts.has(key)) {
+    log.debug("Leaving noteRefusedHost(). Still refused: " +
+              ((vetted && vetted.why) || ''));
+    return;
+  }
+  refusedHosts.add(key);
+  while (refusedHosts.size > REFUSED_HOSTS_HELD) {
+    refusedHosts.delete(refusedHosts.values().next().value);
+  }
+  log.warn(errorCodes.tag('STS-PKI-0326') + 'revocation: "' + host +
+           '" is not dialled: ' + ((vetted && vetted.why) || '') +
+           ' Said once while it stays refused.');
+  log.debug("Leaving noteRefusedHost(). Said.");
+}
+
+// A `lookup` answering the vetted address, or undefined when nothing was
+// pinned (development, or a host in pki.revocationInternalHosts).
+function pinnedLookupFor(vetted) {
+  log.debug("Entering pinnedLookupFor().");
+  log.debug("Leaving pinnedLookupFor().");
+  return vetted && vetted.address
+    ? require('../federation/federation_http').pinnedLookup(vetted)
+    : undefined;
+}
+
 function dialability(uri) {
   log.debug("Entering dialability().");
   const text = String(uri || '');
@@ -1473,8 +1607,11 @@ function dialability(uri) {
     return { dial: false, why: 'plain ldap is not dialled unless ' +
                                'pki.revocationLdap is ldaps-and-ldap' };
   }
+  // The outbound list holds for a directory too (#2403); it was asked of
+  // http and https alone.
   log.debug("Leaving dialability().");
-  return { dial: true };
+  return hostAllowed(text) ? { dial: true }
+    : { dial: false, why: 'its host is not in security.outboundAllowedHosts' };
 }
 
 function readPoint(pointElement) {
@@ -1809,7 +1946,31 @@ function fetchBytes(url, options) {
     headers['Content-Type'] = opts.contentType;
     headers['Content-Length'] = String(opts.body.length);
   }
-  log.debug('Leaving fetchBytes(). Dialling.');
+  // THE ADDRESS IS VETTED BEFORE ANYTHING IS DIALLED, and the connection is
+  // pinned to the address vetted (#2403, `vetRevocationHost()`).
+  log.debug('Leaving fetchBytes(). Vetting the host.');
+  return vetRevocationHost(target.hostname).then(function (vetted) {
+    if (!vetted.ok) {
+      return { ok: false, why: vetted.why };
+    }
+    return dialBytes({ target: target, opts: opts, headers: headers,
+                       cap: cap, timeout: timeout, secure: secure,
+                       vetted: vetted });
+  });
+}
+
+// The request itself, to the address `vetRevocationHost()` answered. Resolves
+// { ok, der, why } and never rejects.
+function dialBytes(plan) {
+  log.debug('Entering dialBytes().');
+  const target = plan.target;
+  const opts = plan.opts;
+  const headers = plan.headers;
+  const cap = plan.cap;
+  const timeout = plan.timeout;
+  const secure = plan.secure;
+  const lookup = pinnedLookupFor(plan.vetted);
+  log.debug('Leaving dialBytes(). Dialling.');
   return new Promise(function (resolve) {
     let settled = false;
     const done = function (result) {
@@ -1824,14 +1985,15 @@ function fetchBytes(url, options) {
     };
     let request;
     try {
-      request = (secure ? https : http).request({
+      const requestOptions = {
         protocol: target.protocol,
         hostname: target.hostname,
         port: target.port || (secure ? 443 : 80),
         path: target.pathname + target.search,
         method: opts.body ? 'POST' : 'GET',
         headers: headers,
-        agent: false,
+        // Pinned in product (#2403); node's own resolver otherwise.
+        ...(lookup ? { lookup: lookup } : {}),
         // VERIFIED SINCE #201. The header's point 4 held that a CRL's or an
         // OCSP response's own signature is the whole check, and so an https
         // server's certificate went unchecked. The signature still is what
@@ -1844,7 +2006,16 @@ function fetchBytes(url, options) {
         // Not gated by `tls-server-outbound`: this fetch IS what that gate
         // asks, and gating it would ask for its own answer (#1360).
         ...(/** @type {any} */ ({ stsOutboundGate: false }))
-      }, function (response) {
+      };
+      // THE SHARED AGENT SINCE #2403, so the connection caps
+      // (`federation.outboundMaxSockets`, `…MaxTotalSockets`) hold here as
+      // for every other outbound call. It was `agent: false` because this
+      // fetch must not ask the outbound gate; the agent's pool key carries
+      // `stsOutboundGate` and the pinned address, so a socket made here is
+      // never lent to a request made under other checks.
+      request = (secure ? https : http).request(
+        OutboundLimits.useAgent(requestOptions, secure),
+        function (response) {
         const status = response.statusCode || 0;
         if (status >= 300 && status < 400) {
           response.destroy();
@@ -1889,10 +2060,7 @@ function fetchBytes(url, options) {
              why: 'it did not answer within ' + timeout + 'ms ' +
                   '(pki.revocationFetchTimeoutMs)' });
     });
-    // NOT THE SHARED AGENT (#2220): `agent: false` stays, because this fetch
-    // is the one the outbound gate must not ask (`stsOutboundGate` above),
-    // and it is already one fetch per address at a time. The deadline and
-    // the connect timeout apply as to every other call.
+    // The deadline and the connect timeout apply as to every other call.
     OutboundLimits.guard(request, {
       timeoutMs: timeout, secure: secure, where: target.origin,
       onTimeout: function (why) {
@@ -2103,10 +2271,27 @@ function fetchLdap(url, want) {
                                              'attribute ' + want.what + ' is ' +
                                                  'kept in' });
   }
+  // Vetted and pinned as the http fetch is (#2403).
+  log.debug('Leaving fetchLdap(). Vetting the host.');
+  return vetRevocationHost(parsed.host).then(function (vetted) {
+    if (!vetted.ok) {
+      return { ok: false, why: vetted.why };
+    }
+    return dialLdap(url, parsed, requested, vetted);
+  });
+}
+
+// The search itself, to the address `vetRevocationHost()` answered: the
+// connection is made to that address, and an ldaps directory's certificate
+// is still checked against the NAME the certificate named.
+function dialLdap(url, parsed, requested, vetted) {
+  log.debug('Entering dialLdap().');
   const cap = Math.max(1, Number(config.value('pki.revocationMaxCrlBytes')));
   const timeout = Math.max(1,
                            Number(config.value('pki.revocationFetchTimeoutMs')));
-  log.debug('Leaving fetchLdap(). Dialling.');
+  const dialled = vetted && vetted.address ? String(vetted.address) :
+                  parsed.host;
+  log.debug('Leaving dialLdap(). Dialling.');
   return new Promise(function (resolve) {
     let settled = false;
     let client = null;
@@ -2155,7 +2340,7 @@ function fetchLdap(url, want) {
       const ldap = require('ldapjs');
       client = ldap.createClient({
         url: parsed.scheme + '://' +
-             (net.isIPv6(parsed.host) ? '[' + parsed.host + ']' : parsed.host) +
+             (net.isIPv6(dialled) ? '[' + dialled + ']' : dialled) +
              ':' + parsed.port,
         timeout: timeout, connectTimeout: timeout, reconnect: false,
         tlsOptions: parsed.scheme === 'ldaps' ? tlsOptions : undefined
@@ -5902,5 +6087,9 @@ module.exports = {
   describePolicy: describePolicy,
   cacheReport: cacheReport,
   resetCache: resetCache,
-  forgetUnheldTiers: forgetUnheldTiers
+  forgetUnheldTiers: forgetUnheldTiers,
+  // The two fetches, for tests/revocation_fetch_vetting.js (#2403): which
+  // addresses they dial is invisible to every verdict built on them.
+  fetchBytes: fetchBytes,
+  fetchLdap: fetchLdap
 };

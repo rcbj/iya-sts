@@ -25,6 +25,7 @@ who it authenticates and what it carries. It describes product mode.
 | Cell channel | HTTPS, mutual TLS 1.3 | Other cells | Their certificate | Cell traffic, when cells are configured |
 | Embedded debugger, 8444 | HTTPS | Administrators | A token only console administrators are issued | The debugger, when installed |
 | Unix socket | Internal | Request workers | Local to the container | Dispatched requests |
+| Unix socket | Internal | The embedded debugger's api process | Local to the container, mode 0600. Only requests that passed the debugger listener's sign-in gate are relayed to it | The debugger's `/api` calls |
 
 The remote PEP container connects in over mutual TLS.
 
@@ -44,6 +45,8 @@ The remote PEP container connects in over mutual TLS.
 | Risk dataset and FIDO downloads | `risk.mdsUrl`, dataset sources, `devices.androidStatusUrl` | Verified TLS | Public datasets |
 | The Pwned Passwords API | `risk.breachApiUrl` | Verified TLS | A five-character prefix of a password's SHA-1 hash, and nothing else |
 | CRL and OCSP responders | The certificate being checked, only once its chain verified | The answer's signature, from the certificate's issuer | Revocation lookups |
+| An external AuthZEN PDP | `authzen.externalPdpUrl`, used only while `authzen.externalPdp` is on (off by default) | Mutual TLS with `authzen.externalPdpClientCertFile` and its key; the PDP's certificate verified, against `authzen.externalPdpCaFile` when set. https only, even where plain http is allowed elsewhere | An evaluation before an RFC 8693 token exchange: the token's claims. No answer, or a refusal, means no token |
+| A CSP report collector | `cspReports.forwardUrl` (empty, the default, sends nothing). Per process, set only by a service administrator | Verified TLS, under the same outbound rules as federation's back channels | Each accepted Content Security Policy violation report as a record: the realm, the directive, the page's path without its query, the blocked origin and the disposition. Never the report as the browser sent it |
 
 ## Outbound: addresses an administrator or a partner names
 
@@ -81,6 +84,7 @@ internal address is always refused.
 | SPIFFE `http_challenge` | Only if the realm's `spiffe.httpChallengeAllowedDnsPatterns` matches |
 | An AuthZEN callback | Must equal a URL registered for the requesting PEP |
 | A Bluesky account's data server | Reached only with a DID the relationship's issuer answered, from `federation.atprotoPlcDirectory` |
+| The embedded debugger's requests | The administrator using the debugger names each one (token endpoints, KDCs, directories, TLS handshakes). They are made by the debugger's own api process, which holds none of the service's secrets. In product it may dial only this service and the addresses in `debugger.allowedDestinations`; in development private addresses are allowed. Its own address guard applies, not the rules in the next paragraph. See [The embedded debugger](debugger/access.md) |
 
 These requests follow the same rules in product mode: no redirects, internal
 and private addresses refused with the connection pinned, a response size cap

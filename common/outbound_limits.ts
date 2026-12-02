@@ -169,16 +169,34 @@ let waitingNoted = false;
 
 class OutboundLimits {
   /**
+   * A setting or argument read as a number, the fallback only where it is
+   * not one.
+   *
+   * @param value - what was read
+   * @param fallback - the number for an absent or unreadable value
+   * @returns the number
+   */
+  static numberOr(value: unknown, fallback: number): number {
+    log.debug("Entering OutboundLimits.numberOr().");
+    const n = Number(value);
+    log.debug("Leaving OutboundLimits.numberOr().");
+    return value === null || value === undefined || value === '' ||
+      !Number.isFinite(n) ? fallback : n;
+  }
+
+  /**
    * The connection caps, from the settings.
    *
    * @returns `{ perHost, total }`
    */
   static caps(): { perHost: number; total: number } {
     log.debug("Entering OutboundLimits.caps().");
-    const perHost = Math.max(1, Number(config.value(
-      'federation.outboundMaxSockets')) || 64);
-    const total = Math.max(perHost, Number(config.value(
-      'federation.outboundMaxTotalSockets')) || 1024);
+    // Read as given, with the default only for a value that is not a
+    // number (#2403): `Number(x) || n` is the form the style rules ban.
+    const perHost = Math.max(1, OutboundLimits.numberOr(config.value(
+      'federation.outboundMaxSockets'), 64));
+    const total = Math.max(perHost, OutboundLimits.numberOr(config.value(
+      'federation.outboundMaxTotalSockets'), 1024));
     log.debug("Leaving OutboundLimits.caps().");
     return { perHost: perHost, total: total };
   }
@@ -258,10 +276,10 @@ class OutboundLimits {
    */
   static deadlineMs(timeoutMs?: number): number {
     log.debug("Entering OutboundLimits.deadlineMs().");
-    const setting = Math.max(1000, Number(config.value(
-      'federation.outboundDeadlineMs')) || 120000);
+    const setting = Math.max(1000, OutboundLimits.numberOr(config.value(
+      'federation.outboundDeadlineMs'), 120000));
     log.debug("Leaving OutboundLimits.deadlineMs().");
-    return Math.max(setting, Number(timeoutMs) || 0);
+    return Math.max(setting, OutboundLimits.numberOr(timeoutMs, 0));
   }
 
   /**
@@ -272,8 +290,8 @@ class OutboundLimits {
   static connectTimeoutMs(): number {
     log.debug("Entering OutboundLimits.connectTimeoutMs().");
     log.debug("Leaving OutboundLimits.connectTimeoutMs().");
-    return Math.max(100, Number(config.value(
-      'federation.outboundConnectTimeoutMs')) || 10000);
+    return Math.max(100, OutboundLimits.numberOr(config.value(
+      'federation.outboundConnectTimeoutMs'), 10000));
   }
 
   // Notes, as a state change, whether requests are queued for a socket on

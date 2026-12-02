@@ -683,6 +683,18 @@
     "en": "421ebab018244a91",
     "text": "Varje händelse är en förseglad rad i sts_audit, där tjänstens databasroll får lägga till och läsa rader och inget annat; gamla rader lämnar tabellen bara genom tabellägarens gallringsfunktion, som behåller minst 1000 i varje sfär. Där rollen kan ändra tabellen — den äger den eller har UPDATE, DELETE eller TRUNCATE på den — rapporteras detta som ej uppfyllt (STS-AUDIT-0019) och tjänsten fortsätter köra."
   },
+  "mode.requirements.audit-export-destination.what": {
+    "en": "5ed799a586067758",
+    "text": "En kopia av granskningsloggen skickas utanför tjänsten"
+  },
+  "mode.requirements.audit-export-destination.development": {
+    "en": "e1f70f500f02611e",
+    "text": "Inget sägs när ingen mottagare för granskningsexport är aktiverad."
+  },
+  "mode.requirements.audit-export-destination.product": {
+    "en": "91123d75b84d4239",
+    "text": "En sfär vars granskningsexport är av, eller som saknar aktiverad mottagare, rapporteras som ej uppfylld här, på sidan Granskningsexport och i GET /admin-api/audit-export (withoutDestination), och loggas en gång per process (STS-AUDIT-0017). Tjänsten körs."
+  },
   "mode.requirements.malware-scan-tls.what": {
     "en": "926957ee32cf2309",
     "text": "Filer når skannern krypterade"

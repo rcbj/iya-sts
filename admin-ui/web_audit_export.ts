@@ -346,7 +346,10 @@ class AuditExportPage {
         '<button type="submit">' +
         key('body.addButton') + '</button></form>')
       : '<h2 id="add" data-tab="add">' + key('body.add') + '</h2>';
-    return kit.note(key('body.lead')) +
+    // Product with nowhere to send the log (#2403, ASVS 5.0.0 16.4.3).
+    const nowhere = json.withoutDestination
+      ? kit.warn(key('body.noDestination')) : '';
+    return nowhere + kit.note(key('body.lead')) +
       kit.note(key('body.thisProcess')) +
       '<h2 id="destinations" data-tab="destinations">' +
       key('body.destinations') + '</h2>' +

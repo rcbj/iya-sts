@@ -842,6 +842,17 @@ leave through two functions the script owner owns:
 * `sts_audit_purge_realm(realm)` removes a realm's rows only when the realm
   is gone from `sts_realms` or is retiring, and never the default realm's.
 
+**Neither removes a row younger than thirty days.** Both delete only rows
+whose `at` is older than `sts_audit_floor_age_ms()` (2,592,000,000 ms),
+measured on the database's clock, whatever they are asked. The application
+role can write `sts_realms`, so without the floor it could mark a realm
+retiring and have its log purged, or ask retention to cut a realm to its
+newest 1000 rows. With it, the last thirty days stay, which is the window
+[audit export](audit-export.md) has to copy them out. A removed realm's rows
+leave as they pass that age. To keep another age, replace
+`sts_audit_floor_age_ms()` as the table owner (on MariaDB, the constant in
+both procedures), and again after any later run of `schema.sql`.
+
 **A row is never re-sealed.** Data-key rotation re-seals other tables with
 `UPDATE`, which this table refuses. Its rows are counted against their data
 key instead, so a retired key is kept, and not destroyed, until retention

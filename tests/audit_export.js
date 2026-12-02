@@ -23,6 +23,7 @@
 //   Y. one TCP syslog frame
 //   H. a webhook that is not followed, and Splunk's one acknowledgement
 //   P. private addresses, metadata, and product mode
+//   W. no destination in product: a warning, never a refusal (#2403)
 // ---------------------------------------------------------------------------
 
 delete process.env.CONFIG_FILE;
@@ -1559,6 +1560,82 @@ async function addresses(AuditExport, base, t) {
   log.debug("Leaving addresses().");
 }
 
+// W. NO DESTINATION IN PRODUCT (#2403, ASVS 5.0.0 16.4.3): a warning on the
+// view, the mode report and the console page, and never a refusal.
+async function noDestination(AuditExport, base, t) {
+  log.debug("Entering noDestination().");
+  const exporter = makeExporter(AuditExport, base, {
+    dns: scriptedDns({})
+  });
+  t.check(exporter.withoutDestination() === false &&
+          exporter.view().withoutDestination === false,
+          'W1. development says nothing without a destination');
+  const devRow = base.mode.report().requirements.filter(function (row) {
+    return row.id === 'audit-export-destination';
+  })[0];
+  t.check(!!devRow && !devRow.waived,
+          'W2. the mode row exists and is not marked in development',
+          JSON.stringify(devRow || {}).slice(0, 300));
+  if (!applyOverride(base.config, 'global.mode', 'product', t,
+                     'W3. product mode can be set')) {
+    log.debug("Leaving noDestination(). No product mode.");
+    return;
+  }
+  try {
+    t.check(exporter.withoutDestination() === true &&
+            exporter.view().withoutDestination === true,
+            'W3. product with no destination says so on the view');
+    const row = base.mode.report().requirements.filter(function (one) {
+      return one.id === 'audit-export-destination';
+    })[0];
+    const waived = (row && row.waived) || [];
+    t.check(waived.length === 1 &&
+            waived[0].section === 'ASVS 5.0.0 16.4.3' &&
+            waived[0].setting === 'auditExport.enabled',
+            'W4. and the mode report marks the requirement not met',
+            JSON.stringify(waived));
+    let page = '';
+    let AuditExportPage = null;
+    let pageOff = '';
+    try {
+      AuditExportPage = require('../admin-ui/web_audit_export');
+      const kit = require('../admin-ui/web_kit');
+      page = AuditExportPage.render({ withoutDestination: true,
+                                      destinations: [], stats: {} },
+                                    kit.context());
+      pageOff = AuditExportPage.render({ withoutDestination: false,
+                                         destinations: [], stats: {} },
+                                       kit.context());
+    } catch (e) {
+      page = 'render failed: ' + ((e && e.message) || e);
+    }
+    // No catalog is loaded here, so the page draws the key itself.
+    t.check(/<div class="warn">[^<]*body\.noDestination/.test(page) &&
+            !/<div class="warn">/.test(pageOff),
+            'W5. the console page draws the warning, and only then',
+            page.slice(0, 300));
+    const added = await exporter.act({
+      action: 'add', id: 'siem', type: 'syslog', host: 'siem.example',
+      transport: 'tls'
+    });
+    t.check(added.ok === true && exporter.withoutDestination() === false &&
+            exporter.view().withoutDestination === false,
+            'W6. an enabled destination clears it', JSON.stringify(added));
+    await exporter.act({ action: 'disable', id: 'siem' });
+    t.check(exporter.withoutDestination() === true,
+            'W7. a disabled one does not');
+    if (applyOverride(base.config, 'auditExport.enabled', false, t,
+                      'W8. export can be switched off')) {
+      await exporter.act({ action: 'enable', id: 'siem' });
+      t.check(exporter.withoutDestination() === true,
+              'W8. export switched off is nowhere too');
+    }
+  } finally {
+    clearKeys(base.config, ['global.mode', 'auditExport.enabled']);
+  }
+  log.debug("Leaving noDestination().");
+}
+
 async function childBody() {
   log.debug("Entering childBody().");
   const auditExport = require('../common/audit_export');
@@ -1612,6 +1689,7 @@ async function childBody() {
   await framedListeners(AuditExport, base, t);
   await httpDelivery(AuditExport, base, errorCodes, t);
   await addresses(AuditExport, base, t);
+  await noDestination(AuditExport, base, t);
   log.debug("Leaving childBody().");
   return t.rows;
 }
