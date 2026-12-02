@@ -51,13 +51,15 @@
 // their pre-hash variants with the correct OIDs — and does NOT carry Falcon
 // or any hybrid preset. What that costs is recorded in MISSING and the two
 // gaps are filled differently: X-Wing is implemented here from the draft's
-// own pseudocode (and checked against its three published test vectors), and
+// own pseudocode (this copy is checked against no vectors; see X-WING
+// below), and
 // FN-DSA is absent rather than pulled from an unmaintained third-party WASM
 // wrapper. Moving to a newer library means changing the bundler, which is a
 // larger decision than this module gets to make on its own.
 //
-// NO DOM. Bytes in, bytes out, so tests/pqc_engines.js drives every path in
-// node with no browser — the same rule pk_encryption.js and jws.js follow.
+// NO DOM. Bytes in, bytes out, so it runs in node with no browser — the same
+// rule pk_encryption.js and jws.js follow. (tests/pqc_engines.js, which
+// these comments used to name as its test, no longer exists.)
 // ---------------------------------------------------------------------------
 
 var bunyan = require("bunyan");
@@ -430,9 +432,9 @@ function akpImport(jwk) {
 //
 // A transcription is exactly the kind of thing that is wrong silently — a
 // mistyped digit gives a splitter that works between two copies of this code
-// and interoperates with nothing — so tests/pqc_engines.js checks every one
-// of these against a key the library actually generates and a signature it
-// actually produces, rather than trusting the table.
+// and interoperates with nothing. Nothing checks this copy's table now
+// (tests/pqc_engines.js, which did, no longer exists); a wrong size would
+// show only as a composite key or signature that does not split or verify.
 var ML_DSA_SIZES = {
   'ML-DSA-44': { publicKey: 1312, secretKey: 2560, signature: 2420, seed: 32 },
   'ML-DSA-65': { publicKey: 1952, secretKey: 4032, signature: 3309, seed: 32 },
@@ -898,8 +900,9 @@ function joseSignatureAlgs() {
 //
 //   * ML-KEM itself — FIPS 203, a published standard.
 //   * X-Wing — draft-connolly-cfrg-xwing-kem, a CFRG draft with published
-//     TEST VECTORS, which tests/pqc_engines.js checks this implementation
-//     against. A hybrid whose combiner is frozen.
+//     test vectors. This copy is not run against them (see X-WING below);
+//     the service's, common/crypto_impl/pqc.js, is. A hybrid whose combiner
+//     is frozen.
 //   * Composite ML-KEM — draft-ietf-lamps-pq-composite-kem-08, which defines
 //     concrete pairings with a concrete combiner and a per-algorithm label.
 //
@@ -1136,11 +1139,18 @@ function compositeKemEntry(name, cfg) {
 // library preset, because the library that ships one is ESM-only and this
 // build cannot load it (see the module header). That would normally be a
 // reason for caution — a hand-rolled KEM is exactly the thing to distrust —
-// except that this one is checked against ALL THREE of the draft's published
-// test vectors, in tests/pqc_engines.js, for the public key, the ciphertext
-// and the shared secret. A vector match is a stronger statement about
-// correctness than "it came from a package", and it is the reason this is
-// acceptable where inventing HQC would not be: the answer is written down.
+// except that the same construction is checked against published vectors
+// in the service's own copy, common/crypto_impl/pqc.js:
+// tests/jwe_pq_kem.js's xwingEngineVectors() holds it to every one of
+// draft-irtf-cfrg-concrete-hybrid-kems' MLKEM768-X25519 vectors (X-Wing's
+// construction) for the public key from the seed and the shared secret from
+// the vector's ciphertext, with a round trip of its own; the ciphertext is
+// not reproduced, because that copy's ML-KEM (node's OpenSSL) takes no
+// encapsulation randomness. THIS test-side copy is not run against any
+// vector (tests/pqc_engines.js, which this comment used to name, no longer
+// exists). A vector match is a stronger statement about correctness than
+// "it came from a package", and it is the reason this is acceptable where
+// inventing HQC would not be: the answer is written down.
 //
 // The construction, from sections 5 and 6 of the draft:
 //
