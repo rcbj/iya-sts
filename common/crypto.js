@@ -21698,16 +21698,27 @@ const CERT_SHA1 = '1.3.14.3.2.26';
 const CERT_MINIMUM_RSA_BITS = 2048;
 const CERT_EDWARDS_KEYS = ['ed25519', 'ed448'];
 
-// The first value of an extension's OCTET STRING, or an Error for bytes that
-// are not BER.
+// The ONE value of an extension's OCTET STRING, or an Error for bytes that
+// are not BER or that carry anything after that value. RFC 5280 section
+// 4.1 makes extnValue the DER encoding of the extension's value, and bytes
+// riding behind it are bytes another reader may parse differently: one
+// value and nothing after it, as `pkinitReadOne()` and
+// `certificateEncodedName()` read.
 function certificateExtensionNode(ext) {
   log.debug("Entering certificateExtensionNode().");
-  const parsed = asn1js.fromBER(
-    new Uint8Array(ext.extnValue.valueBlock.valueHexView));
-  if (parsed.offset === -1) {
+  const bytes = new Uint8Array(ext.extnValue.valueBlock.valueHexView);
+  const parsed = asn1js.fromBER(bytes);
+  if (parsed.offset === -1 || parsed.result.error) {
     log.debug("Leaving certificateExtensionNode(). Not BER.");
     // error-code: none — the caller reports it as the check it was reading
     throw new Error('the extension ' + ext.extnID + ' is not DER');
+  }
+  if (parsed.offset !== bytes.length) {
+    log.debug("Leaving certificateExtensionNode(). Trailing bytes.");
+    // error-code: none — the caller reports it as the check it was reading
+    throw new Error('the extension ' + ext.extnID + ' carries ' +
+                    (bytes.length - parsed.offset) + ' byte(s) after its ' +
+                    'value');
   }
   log.debug("Leaving certificateExtensionNode().");
   // A cast for asn1js's declared union, which names no member every block has.
@@ -21793,7 +21804,8 @@ function certificateWeakSignature(signatureAlgorithm) {
  *   fingerprint256, spkiSha256, ski, sigAlg, weakSignature, keyAlg, keyBits,
  *   curve, spkiOid }`; `keyUsage` and `eku` are null where the extension is
  *   absent, which is not the same as empty
- * @throws Error when the input is not a certificate
+ * @throws Error when the input is not a certificate, repeats an extension,
+ *   or carries bytes after an extension's value
  */
 function certificateFacts(cert) {
   log.debug("Entering certificateFacts().");
@@ -21822,6 +21834,23 @@ function certificateFacts(cert) {
     keyAlg: '', keyBits: 0, curve: '',
     spkiOid: pk.subjectPublicKeyInfo.algorithm.algorithmId
   };
+  // RFC 5280 section 4.2: "A certificate MUST NOT include more than one
+  // instance of a particular extension." Read one at a time, a second
+  // basicConstraints or keyUsage would replace the first and a second
+  // subjectAltName add to it, so what this reports would be one reading
+  // among several a relying party might take. Refused, as OpenSSL marks
+  // such a certificate invalid for every purpose (EXFLAG_INVALID).
+  const seen = {};
+  (pk.extensions || []).forEach(function (ext) {
+    if (seen[ext.extnID]) {
+      log.debug("Leaving certificateFacts(). Extension " + ext.extnID +
+                " repeated.");
+      // error-code: none — the caller reports an unreadable certificate
+      throw new Error('the certificate carries the extension ' +
+                      ext.extnID + ' more than once (RFC 5280 section 4.2)');
+    }
+    seen[ext.extnID] = true;
+  });
   (pk.extensions || []).forEach(function (ext) {
     if (ext.critical) {
       facts.critical.push(ext.extnID);
