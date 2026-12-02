@@ -110,6 +110,7 @@
   "logoutRefused.hint.notJwt": "id_token_hint ليس JWT، لذا فهو ليس ID Token أصدرته هذه الخدمة.",
   "logoutRefused.hint.unsigned": "id_token_hint غير موقَّع (alg <code>{alg}</code>). كل ID Token تصدره هذه الخدمة موقَّع، لذا فهو ليس مما أصدرته هذه الخدمة.",
   "logoutRefused.hint.noSecret": "id_token_hint موقَّع بـ <code>{alg}</code>، وليس لدى التطبيق <code>{client}</code> أي client secret للتحقق به منه.",
+  "logoutRefused.hint.noSecretUnverified": "id_token_hint موقَّع بـ <code>{alg}</code>. لم يُتحقق من client_id الذي يسميه، لذا لم تتعامل هذه الخدمة معه كتطبيق.",
   "logoutRefused.hint.unknownKey": "يسمّي id_token_hint المفتاح <code>{kid}</code> لـ <code>{alg}</code>، وهذه الخدمة لا تحتفظ بمثل هذا المفتاح.",
   "logoutRefused.hint.noKid": "id_token_hint موقَّع بـ <code>{alg}</code> ولا يسمّي مفتاحًا، لذا لا تستطيع هذه الخدمة معرفة أي مفاتيحها تستخدمه للتحقق منه.",
   "logoutRefused.hint.signature": "لا ينجح التحقق من توقيع id_token_hint، لذا فهو ليس ID Token أصدرته هذه الخدمة.",

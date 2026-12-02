@@ -725,6 +725,8 @@ var config = {
     signatureAlgorithm: "rsa-sha256",                  // XML signature algorithm
     canonicalizationAlgorithm: "exclusive",            // XML canonicalization
     allowSha1Signatures: false,                        // Accept SHA-1 XML signatures
+    xmlSignatureRsaExemptKeys: "",                     // RSA keys accepted under the XML signature floor
+    xmlSignatureRsaHonourGrandfathered: true,          // Keep accepting RSA keys registered before the floor
     organizationName: "sts",                           // Metadata OrganizationName
     organizationDisplayName: "Security token service", // Metadata OrganizationDisplayName
     organizationUrl: ""                                // Metadata OrganizationURL

@@ -253,6 +253,7 @@
   "detail.revokeTip": "Revoke every access, ID and refresh token held for them. Their browser session is left alone, so their next request is issued new ones.",
   "detail.revokeButton": "Revoke every token for {name}",
   "sessionBlock.session": "Session",
+  "sessionBlock.auditTitle": "Every audit row recorded for this session",
   "sessionBlock.expired": "expired, not yet swept",
   "sessionBlock.active": "active",
   "sessionBlock.thSignedIn": "Signed in",
@@ -284,6 +285,7 @@
   "userArtifactTable.thIdentifier": "Identifier",
   "userArtifactTable.none": "Nothing that is not a JWT has been issued to this user.",
   "authenticationTable.noAddressTitle": "No client address: recorded before authentication events carried one, or not sent over a socket.",
+  "authenticationTable.sessionTitle": "Every audit row recorded for this session",
   "authenticationTable.thWhen": "When",
   "authenticationTable.thMethod": "Method",
   "authenticationTable.thFrom": "From",
@@ -1041,5 +1043,10 @@
   "mfaSection.yubiEnrolled": "Enrolled by the person (ykman)",
   "mfaSection.yubiUnusable": "Its secret cannot be read here, so its passwords are refused.",
   "mfaSection.yubiPublicId": "Public identity",
-  "mfaSection.clearYubi": "Clear the YubiKey OTP"
+  "mfaSection.clearYubi": "Clear the YubiKey OTP",
+  "userKerberosSection.keytab": "Exported keytab",
+  "userKerberosSection.keytabCurrent": "kvno {kvno}, exported {at}; it still signs in",
+  "userKerberosSection.keytabWillExpire": "kvno {kvno}, exported {at}; it stops working after their next sign-in with their password, which derives their keys again. They export a new one afterwards.",
+  "userKerberosSection.keytabOutOfDate": "out of date: it holds kvno {kvno} and the current version is {current}, so it no longer signs in. They export a new one.",
+  "userKerberosSection.keytabMayExpire": "not known: a keytab exported before exports were recorded would stop working after their next sign-in with their password, which derives their keys again. They export a new one afterwards."
 }

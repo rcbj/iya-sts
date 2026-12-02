@@ -166,6 +166,7 @@ import keystore = require('../common/keystore');
 // nothing.
 import pki = require('../common/pki');
 import stsCrypto = require('../common/crypto');
+import xmlRsaGrandfathered = require('../common/xml_rsa_grandfathered');
 import appPermissions = require('../common/app_permissions');
 import consent = require('../common/consent');
 import roles = require('../common/roles');
@@ -5338,6 +5339,10 @@ class AdminViews {
     // client. A prefix for `code`'s reason — `10.0.0.1` must not match
     // inside `110.0.0.12`.
     const wantedAddress = String(query.address || '').trim().toLowerCase();
+    // The session's stable id, exactly (#1332). Not lowercased: a sid is
+    // opaque. Trimmed, so a value pasted with a trailing space still
+    // matches. Empty matches every row.
+    const wantedSession = String(query.session || '').trim();
     const all = auditLog.list();
     const needle = wantedText.toLowerCase();
     const actorNeedle = wantedActor.toLowerCase();
@@ -5353,6 +5358,14 @@ class AdminViews {
       }
       if (wantedAddress && String(row.address || '').toLowerCase()
                              .indexOf(wantedAddress) !== 0) {
+        return false;
+      }
+      // THE SESSION (#1332): an exact match of detail.sessionId. Not the
+      // target, and not a prefix — two browsers can share an address,
+      // and a sid is opaque. A value that names no session matches none.
+      if (wantedSession &&
+          String((row.detail && row.detail.sessionId) || '') !==
+            wantedSession) {
         return false;
       }
       // Substring rather than equality, and case-insensitively, because the
@@ -5390,7 +5403,7 @@ class AdminViews {
       wantedCategory: wantedCategory, wantedAction: wantedAction,
       wantedOutcome: wantedOutcome, wantedActor: wantedActor,
       wantedText: wantedText, wantedCode: wantedCode,
-      wantedAddress: wantedAddress,
+      wantedAddress: wantedAddress, wantedSession: wantedSession,
       all: all, filtered: filtered, paging: paging, shown: shown,
       summary: summary,
       json: {
@@ -5411,7 +5424,8 @@ class AdminViews {
                                                             null,
                   outcome: wantedOutcome || null, actor: wantedActor || null,
                   q: wantedText || null, code: wantedCode || null,
-                  address: wantedAddress || null },
+                  address: wantedAddress || null,
+                  session: wantedSession || null },
         // The clamped values, not what was asked for: `?page=999` on a two-page
         // list reports page 2, which is the page whose rows are in the reply.
         page: paging.page, pages: paging.pages, perPage: paging.perPage,
@@ -10128,6 +10142,10 @@ class AdminViews {
           requestsHeldForSignIn: saml2.pendingRequestCount(),
           mdqRefused: refused.shown,
           mdqRefusedPaging: refused.paging,
+          // The service providers' keys under the XML RSA floor that keep
+          // verifying through 1.2.x (#2404), each with the exempt-key value
+          // that keeps it after.
+          xmlRsaGrandfathered: xmlRsaGrandfathered.view('application'),
           // The kind the applications page files these entries under, for
           // the page's link to them (#446).
           kind: SAML2_SP_KIND
@@ -13985,6 +14003,9 @@ class AdminViews {
           },
           enabledNotConfigured: notConfigured,
           authentications: authenticationTotal,
+          // The partners' keys under the XML RSA floor that keep verifying
+          // through 1.2.x (#2404).
+          xmlRsaGrandfathered: xmlRsaGrandfathered.view('federation'),
           relationships: paged.shown
       };
       }())

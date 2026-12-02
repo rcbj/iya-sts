@@ -253,6 +253,7 @@
   "detail.revokeTip": "Révoquer chaque jeton d’accès, ID et de rafraîchissement détenu pour elle. Sa session de navigateur est laissée intacte ; sa prochaine requête reçoit donc de nouveaux jetons.",
   "detail.revokeButton": "Révoquer tous les jetons de {name}",
   "sessionBlock.session": "Session",
+  "sessionBlock.auditTitle": "Chaque ligne d'audit enregistrée pour cette session",
   "sessionBlock.expired": "expirée, pas encore purgée",
   "sessionBlock.active": "active",
   "sessionBlock.thSignedIn": "Connexion",
@@ -284,6 +285,7 @@
   "userArtifactTable.thIdentifier": "Identifiant",
   "userArtifactTable.none": "Rien d’autre qu’un JWT n’a été émis pour cet utilisateur.",
   "authenticationTable.noAddressTitle": "Aucune adresse client : enregistré avant que les événements d’authentification n’en portent une, ou non transmis par une socket.",
+  "authenticationTable.sessionTitle": "Chaque ligne d'audit enregistrée pour cette session",
   "authenticationTable.thWhen": "Quand",
   "authenticationTable.thMethod": "Méthode",
   "authenticationTable.thFrom": "Depuis",
@@ -1041,5 +1043,10 @@
   "mfaSection.yubiEnrolled": "Enrôlé par la personne (ykman)",
   "mfaSection.yubiUnusable": "Son secret ne peut pas être lu ici, donc ses mots de passe sont refusés.",
   "mfaSection.yubiPublicId": "Identité publique",
-  "mfaSection.clearYubi": "Effacer le YubiKey OTP"
+  "mfaSection.clearYubi": "Effacer le YubiKey OTP",
+  "userKerberosSection.keytab": "Keytab exporté",
+  "userKerberosSection.keytabCurrent": "kvno {kvno}, exporté le {at} ; il connecte toujours",
+  "userKerberosSection.keytabWillExpire": "kvno {kvno}, exporté le {at} ; il cesse de fonctionner après sa prochaine connexion avec son mot de passe, qui dérive de nouveau ses clés. Il en exporte un nouveau ensuite.",
+  "userKerberosSection.keytabOutOfDate": "périmé : il contient le kvno {kvno} et la version actuelle est {current}, il ne connecte donc plus. Il en exporte un nouveau.",
+  "userKerberosSection.keytabMayExpire": "inconnu : un keytab exporté avant l’enregistrement des exportations cesserait de fonctionner après sa prochaine connexion avec son mot de passe, qui dérive de nouveau ses clés. Il en exporte un nouveau ensuite."
 }

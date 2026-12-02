@@ -52,8 +52,24 @@ class AccountApiSpec {
     try {
       // zod 4: the schema converts itself. `input`, because what is
       // documented is what a caller sends, before a default or a transform.
+      // zod writes every union as `anyOf`. A `oneOf` is that union plus
+      // the check that exactly one option holds (`ModelZod.oneOfOf`).
+      // The check is what the published document calls `oneOf`, and
+      // writing `anyOf` there is a breaking change.
       const z = require('zod');
-      out = z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' });
+      out = z.toJSONSchema(schema, {
+        io: 'input',
+        unrepresentable: 'any',
+        override: function (ctx: Json) {
+          const def = ctx.zodSchema && ctx.zodSchema._zod &&
+            ctx.zodSchema._zod.def;
+          if (def && def.type === 'union' && def.checks &&
+              ctx.jsonSchema && ctx.jsonSchema.anyOf) {
+            ctx.jsonSchema.oneOf = ctx.jsonSchema.anyOf;
+            delete ctx.jsonSchema.anyOf;
+          }
+        }
+      });
       delete out.$schema;
     } catch (e) {
       // A schema zod cannot describe (a refinement over a function): the

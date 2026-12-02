@@ -110,6 +110,7 @@
   "logoutRefused.hint.notJwt": "El id_token_hint no es un JWT, así que no es un ID Token emitido por este servicio.",
   "logoutRefused.hint.unsigned": "El id_token_hint no está firmado (alg <code>{alg}</code>). Todo ID Token que emite este servicio está firmado, así que no es uno emitido por este servicio.",
   "logoutRefused.hint.noSecret": "El id_token_hint está firmado con <code>{alg}</code>, y la aplicación <code>{client}</code> no tiene ningún secreto de cliente con el que verificarlo.",
+  "logoutRefused.hint.noSecretUnverified": "El id_token_hint está firmado con <code>{alg}</code>. El client_id que nombra no fue verificado, así que este servicio no lo trató como una aplicación.",
   "logoutRefused.hint.unknownKey": "El id_token_hint indica la clave <code>{kid}</code> para <code>{alg}</code>, y este servicio no tiene esa clave.",
   "logoutRefused.hint.noKid": "El id_token_hint está firmado con <code>{alg}</code> y no indica ninguna clave, así que este servicio no puede saber con cuál de sus claves verificarlo.",
   "logoutRefused.hint.signature": "La firma del id_token_hint no se verifica, así que no es un ID Token emitido por este servicio.",

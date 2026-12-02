@@ -2878,6 +2878,13 @@ class AdminActions {
                    'leaf: the authority that issued it goes in the Client ' +
                    'Truststores.'] });
       }
+      // NO RSA FLOOR HERE (#2404, the review of #2408). A stored
+      // certificate is also the TLS sign-in binding (#1061), so refusing a
+      // small key here would be a new TLS restriction nobody decided, and
+      // LDAP, SCIM and the portal write `userCertificate` with no floor
+      // anyway. A WS-Trust request it signs still meets the floor where it
+      // is verified (STS-KEYS-0255), and one registered before 1.2.0 is
+      // grandfathered there (`common/xml_rsa_grandfathered.js`).
       sha256 = stsCrypto.digest('sha256', der, 'hex');
       const elsewhere = (ldap.certificateHolders(sha256) || [])
         .filter(function (one) {

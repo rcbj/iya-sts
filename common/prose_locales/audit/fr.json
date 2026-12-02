@@ -875,6 +875,10 @@
     "en": "eee8659e029f0eb1",
     "text": "Les noms de connexion d'une personne ont été modifiés par un administrateur"
   },
+  "audit.actions.admin.localized-claims.set.label": {
+    "en": "4ee1342cbb24c709",
+    "text": "La langue d’une revendication d’une personne a été modifiée par un administrateur"
+  },
   "audit.actions.admin.mfa.totp.cleared.label": {
     "en": "478c7ee15248637f",
     "text": "Un opérateur a effacé l’application d’authentification de quelqu’un"
@@ -2622,5 +2626,9 @@
   "audit.actions.xacml.pep.cluster.proxy.clear.label": {
     "en": "c2812e5d21fb6dd4",
     "text": "La configuration de proxy inverse d’une grappe de PEP distants a été supprimée"
+  },
+  "audit.actions.krb5.keytab.superseded.label": {
+    "en": "7d64509014cf6157",
+    "text": "Le keytab exporté d’une personne a été remplacé par de nouvelles clés"
   }
 }

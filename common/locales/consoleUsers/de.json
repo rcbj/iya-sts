@@ -253,6 +253,7 @@
   "detail.revokeTip": "Jedes Access-Token, ID-Token und Refresh-Token widerrufen, das für sie gehalten wird. Ihre Browser-Sitzung bleibt unberührt, sodass ihre nächste Anfrage neue erhält.",
   "detail.revokeButton": "Jedes Token für {name} widerrufen",
   "sessionBlock.session": "Sitzung",
+  "sessionBlock.auditTitle": "Jede Audit-Zeile, die für diese Sitzung aufgezeichnet wurde",
   "sessionBlock.expired": "abgelaufen, noch nicht bereinigt",
   "sessionBlock.active": "aktiv",
   "sessionBlock.thSignedIn": "Angemeldet",
@@ -284,6 +285,7 @@
   "userArtifactTable.thIdentifier": "Kennung",
   "userArtifactTable.none": "Diesem Benutzer wurde nichts ausgestellt, das kein JWT ist.",
   "authenticationTable.noAddressTitle": "Keine Client-Adresse: aufgezeichnet, bevor Authentifizierungsereignisse eine trugen, oder nicht über einen Socket gesendet.",
+  "authenticationTable.sessionTitle": "Jede Audit-Zeile, die für diese Sitzung aufgezeichnet wurde",
   "authenticationTable.thWhen": "Wann",
   "authenticationTable.thMethod": "Methode",
   "authenticationTable.thFrom": "Von",
@@ -1041,5 +1043,10 @@
   "mfaSection.yubiEnrolled": "Von der Person eingerichtet (ykman)",
   "mfaSection.yubiUnusable": "Das Geheimnis kann hier nicht gelesen werden, daher werden die Kennwörter abgelehnt.",
   "mfaSection.yubiPublicId": "Öffentliche Identität",
-  "mfaSection.clearYubi": "YubiKey OTP löschen"
+  "mfaSection.clearYubi": "YubiKey OTP löschen",
+  "userKerberosSection.keytab": "Exportierte Keytab",
+  "userKerberosSection.keytabCurrent": "kvno {kvno}, exportiert {at}; sie meldet weiterhin an",
+  "userKerberosSection.keytabWillExpire": "kvno {kvno}, exportiert {at}; sie funktioniert nach der nächsten Anmeldung mit dem Passwort nicht mehr, weil die Schlüssel dann neu abgeleitet werden. Danach wird eine neue exportiert.",
+  "userKerberosSection.keytabOutOfDate": "veraltet: sie enthält kvno {kvno}, die aktuelle Version ist {current}, daher meldet sie nicht mehr an. Es wird eine neue exportiert.",
+  "userKerberosSection.keytabMayExpire": "unbekannt: eine Keytab, die exportiert wurde, bevor Exporte erfasst wurden, funktioniert nach der nächsten Anmeldung mit dem Passwort nicht mehr, weil die Schlüssel dann neu abgeleitet werden. Danach wird eine neue exportiert."
 }

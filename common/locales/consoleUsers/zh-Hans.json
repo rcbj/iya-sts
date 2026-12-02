@@ -253,6 +253,7 @@
   "detail.revokeTip": "撤销为他们持有的每个访问令牌、ID 令牌和刷新令牌。他们的浏览器会话保持不变，因此他们的下一个请求会获得新令牌。",
   "detail.revokeButton": "撤销 {name} 的所有令牌",
   "sessionBlock.session": "会话",
+  "sessionBlock.auditTitle": "为该会话记录的每一条审计记录",
   "sessionBlock.expired": "已过期，尚未清除",
   "sessionBlock.active": "活动",
   "sessionBlock.thSignedIn": "登录时间",
@@ -284,6 +285,7 @@
   "userArtifactTable.thIdentifier": "标识符",
   "userArtifactTable.none": "尚未向此用户签发任何非 JWT 的内容。",
   "authenticationTable.noAddressTitle": "没有客户端地址：记录于身份验证事件携带地址之前，或并非通过套接字发送。",
+  "authenticationTable.sessionTitle": "为该会话记录的每一条审计记录",
   "authenticationTable.thWhen": "时间",
   "authenticationTable.thMethod": "方式",
   "authenticationTable.thFrom": "来自",
@@ -1041,5 +1043,10 @@
   "mfaSection.yubiEnrolled": "由本人注册（ykman）",
   "mfaSection.yubiUnusable": "此处无法读取其密钥，因此拒绝其一次性密码。",
   "mfaSection.yubiPublicId": "公共标识",
-  "mfaSection.clearYubi": "清除 YubiKey OTP"
+  "mfaSection.clearYubi": "清除 YubiKey OTP",
+  "userKerberosSection.keytab": "已导出的 keytab",
+  "userKerberosSection.keytabCurrent": "kvno {kvno}，导出于 {at}；仍可登录",
+  "userKerberosSection.keytabWillExpire": "kvno {kvno}，导出于 {at}；其下次用密码登录会重新派生密钥，之后此 keytab 将失效，需要导出新的。",
+  "userKerberosSection.keytabOutOfDate": "已过期：其中为 kvno {kvno}，当前版本为 {current}，已无法登录。需要导出新的。",
+  "userKerberosSection.keytabMayExpire": "未知：在开始记录导出之前导出的 keytab，将在其下次用密码登录并重新派生密钥后失效。之后需要导出新的。"
 }

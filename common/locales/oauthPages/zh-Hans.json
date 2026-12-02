@@ -110,6 +110,7 @@
   "logoutRefused.hint.notJwt": "id_token_hint 不是 JWT，因此不是本服务签发的 ID Token。",
   "logoutRefused.hint.unsigned": "id_token_hint 未签名（alg <code>{alg}</code>）。本服务签发的每个 ID Token 都已签名，因此它不是本服务签发的。",
   "logoutRefused.hint.noSecret": "id_token_hint 使用 <code>{alg}</code> 签名，而应用程序 <code>{client}</code> 没有可用于验证它的客户端密钥。",
+  "logoutRefused.hint.noSecretUnverified": "id_token_hint 使用 <code>{alg}</code> 签名。它所指名的 client_id 未经验证，因此本服务未将其视为应用程序。",
   "logoutRefused.hint.unknownKey": "id_token_hint 为 <code>{alg}</code> 指定了密钥 <code>{kid}</code>，而本服务没有这样的密钥。",
   "logoutRefused.hint.noKid": "id_token_hint 使用 <code>{alg}</code> 签名且未指定密钥，因此本服务无法判断应使用自己的哪个密钥来验证它。",
   "logoutRefused.hint.signature": "id_token_hint 的签名验证失败，因此它不是本服务签发的 ID Token。",

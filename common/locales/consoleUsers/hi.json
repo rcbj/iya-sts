@@ -253,6 +253,7 @@
   "detail.revokeTip": "उनके लिए रखे हर एक्सेस, ID और रिफ़्रेश टोकन को निरस्त करें। उनका ब्राउज़र सत्र वैसा ही रहता है, इसलिए उनके अगले अनुरोध पर नए जारी होते हैं।",
   "detail.revokeButton": "{name} के हर टोकन को निरस्त करें",
   "sessionBlock.session": "सत्र",
+  "sessionBlock.auditTitle": "इस सत्र के लिए दर्ज हर ऑडिट पंक्ति",
   "sessionBlock.expired": "समाप्त, अभी साफ़ नहीं",
   "sessionBlock.active": "सक्रिय",
   "sessionBlock.thSignedIn": "साइन इन",
@@ -284,6 +285,7 @@
   "userArtifactTable.thIdentifier": "पहचानकर्ता",
   "userArtifactTable.none": "इस उपयोगकर्ता को ऐसा कुछ जारी नहीं किया गया जो JWT नहीं है।",
   "authenticationTable.noAddressTitle": "कोई क्लाइंट पता नहीं: प्रमाणीकरण घटनाओं के पता रखने से पहले दर्ज, या सॉकेट पर नहीं भेजा गया।",
+  "authenticationTable.sessionTitle": "इस सत्र के लिए दर्ज हर ऑडिट पंक्ति",
   "authenticationTable.thWhen": "कब",
   "authenticationTable.thMethod": "विधि",
   "authenticationTable.thFrom": "से",
@@ -1041,5 +1043,10 @@
   "mfaSection.yubiEnrolled": "व्यक्ति द्वारा नामांकित (ykman)",
   "mfaSection.yubiUnusable": "इसका रहस्य यहाँ नहीं पढ़ा जा सकता, इसलिए इसके पासवर्ड अस्वीकार किए जाते हैं।",
   "mfaSection.yubiPublicId": "सार्वजनिक पहचान",
-  "mfaSection.clearYubi": "YubiKey OTP साफ़ करें"
+  "mfaSection.clearYubi": "YubiKey OTP साफ़ करें",
+  "userKerberosSection.keytab": "निर्यात की गई keytab",
+  "userKerberosSection.keytabCurrent": "kvno {kvno}, {at} को निर्यात की गई; इससे अब भी साइन इन होता है",
+  "userKerberosSection.keytabWillExpire": "kvno {kvno}, {at} को निर्यात की गई; उनके पासवर्ड से अगले साइन इन के बाद यह काम करना बंद कर देगी, जिससे उनकी कुंजियाँ फिर से व्युत्पन्न होती हैं। उसके बाद वे नई निर्यात करें।",
+  "userKerberosSection.keytabOutOfDate": "पुरानी: इसमें kvno {kvno} है और वर्तमान संस्करण {current} है, इसलिए इससे अब साइन इन नहीं होता। वे नई निर्यात करें।",
+  "userKerberosSection.keytabMayExpire": "अज्ञात: निर्यात दर्ज होने से पहले निर्यात की गई keytab उनके पासवर्ड से अगले साइन इन के बाद काम करना बंद कर देगी, जिससे उनकी कुंजियाँ फिर से व्युत्पन्न होती हैं। उसके बाद वे नई निर्यात करें।"
 }

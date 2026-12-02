@@ -1550,5 +1550,17 @@
   "mode.why.default": {
     "en": "108a941d7ea44a81",
     "text": "此設定僅適用於開發模式。"
+  },
+  "mode.requirements.xml-rsa-floor.what": {
+    "en": "733c9f83d366bffd",
+    "text": "僅使用至少為 saml.xmlSignatureMinRsaBits 的 RSA 金鑰驗證 XML 簽章"
+  },
+  "mode.requirements.xml-rsa-floor.development": {
+    "en": "8a5a4d572a9e85ce",
+    "text": "無下限（saml.xmlSignatureMinRsaBits 為 0），因此可以演練持有 1024 位元金鑰的合作方。"
+  },
+  "mode.requirements.xml-rsa-floor.product": {
+    "en": "c247aba28f522ebb",
+    "text": "小於 2048 位元的 RSA 金鑰會被拒絕（STS-KEYS-0255），帶有此類金鑰的憑證不予註冊（STS-KEYS-0256），除非其摘要在 saml.xmlSignatureRsaExemptKeys 中。1.2.0 之前註冊的金鑰在 saml.xmlSignatureRsaHonourGrandfathered 開啟時於 1.2.x 期間仍可驗證；每個都列在下方。"
   }
 }

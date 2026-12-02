@@ -253,6 +253,7 @@
   "detail.revokeTip": "Revoca todos los tokens de acceso, ID y de actualización que se tienen para esta persona. Su sesión del navegador se mantiene, así que a su siguiente solicitud se le emiten otros nuevos.",
   "detail.revokeButton": "Revocar todos los tokens de {name}",
   "sessionBlock.session": "Sesión",
+  "sessionBlock.auditTitle": "Cada fila de auditoría registrada para esta sesión",
   "sessionBlock.expired": "caducada, aún no eliminada",
   "sessionBlock.active": "activa",
   "sessionBlock.thSignedIn": "Inicio de sesión",
@@ -284,6 +285,7 @@
   "userArtifactTable.thIdentifier": "Identificador",
   "userArtifactTable.none": "No se ha emitido a este usuario nada que no sea un JWT.",
   "authenticationTable.noAddressTitle": "Sin dirección de cliente: registrado antes de que los eventos de autenticación la incluyeran, o no enviado por un socket.",
+  "authenticationTable.sessionTitle": "Cada fila de auditoría registrada para esta sesión",
   "authenticationTable.thWhen": "Cuándo",
   "authenticationTable.thMethod": "Método",
   "authenticationTable.thFrom": "Desde",
@@ -1041,5 +1043,10 @@
   "mfaSection.yubiEnrolled": "Registrado por la persona (ykman)",
   "mfaSection.yubiUnusable": "Su secreto no se puede leer aquí, así que sus contraseñas se rechazan.",
   "mfaSection.yubiPublicId": "Identidad pública",
-  "mfaSection.clearYubi": "Borrar el YubiKey OTP"
+  "mfaSection.clearYubi": "Borrar el YubiKey OTP",
+  "userKerberosSection.keytab": "Keytab exportado",
+  "userKerberosSection.keytabCurrent": "kvno {kvno}, exportado {at}; todavía inicia sesión",
+  "userKerberosSection.keytabWillExpire": "kvno {kvno}, exportado {at}; deja de funcionar después de su próximo inicio de sesión con contraseña, que vuelve a derivar sus claves. Después exportan uno nuevo.",
+  "userKerberosSection.keytabOutOfDate": "desactualizado: contiene el kvno {kvno} y la versión actual es {current}, así que ya no inicia sesión. Exportan uno nuevo.",
+  "userKerberosSection.keytabMayExpire": "desconocido: un keytab exportado antes de que se registraran las exportaciones dejaría de funcionar después de su próximo inicio de sesión con contraseña, que vuelve a derivar sus claves. Después exportan uno nuevo."
 }

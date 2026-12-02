@@ -1550,5 +1550,17 @@
   "mode.why.default": {
     "en": "108a941d7ea44a81",
     "text": "para sa development mode lang ang setting."
+  },
+  "mode.requirements.xml-rsa-floor.what": {
+    "en": "733c9f83d366bffd",
+    "text": "Bine-verify lamang ang XML signature gamit ang RSA key na hindi bababa sa saml.xmlSignatureMinRsaBits"
+  },
+  "mode.requirements.xml-rsa-floor.development": {
+    "en": "8a5a4d572a9e85ce",
+    "text": "Walang minimum (0 ang saml.xmlSignatureMinRsaBits), kaya masusubukan ang partner na may 1024-bit na key."
+  },
+  "mode.requirements.xml-rsa-floor.product": {
+    "en": "c247aba28f522ebb",
+    "text": "Tinatanggihan ang RSA key na mas mababa sa 2048 bit (STS-KEYS-0255) at hindi nairerehistro ang certificate na may ganito (STS-KEYS-0256), maliban kung nasa saml.xmlSignatureRsaExemptKeys ang digest nito. Patuloy na nagbe-verify sa buong 1.2.x ang key na nairehistro bago ang 1.2.0 habang naka-on ang saml.xmlSignatureRsaHonourGrandfathered; nakalista ang bawat isa sa ibaba."
   }
 }

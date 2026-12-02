@@ -52,7 +52,7 @@ file that holds cryptography and says where each stands:
 
 | Purpose | Family | Algorithms | Call sites | Where |
 |---|---|---|---|---|
-| **XML Signature: SAML 2.0 and 1.1 assertions, requests and metadata, the HTTP-Redirect binding, WS-Security, WS-Trust and WS-Federation** | signature, digest | RSA PKCS#1 v1.5, RSASSA-PSS, ECDSA, Ed25519, Ed448, DSA (verify), ML-DSA, SLH-DSA, HMAC (Kerberos token key), SHA-1 (by setting), SHA-224, SHA-256, SHA-384, SHA-512, SHA-3 | 33 in 20 functions | `common/crypto.js`, `common/crypto_impl/xmldsig.js` |
+| **XML Signature: SAML 2.0 and 1.1 assertions, requests and metadata, the HTTP-Redirect binding, WS-Security, WS-Trust and WS-Federation** | signature, digest | RSA PKCS#1 v1.5, RSASSA-PSS, ECDSA, Ed25519, Ed448, DSA (verify), ML-DSA, SLH-DSA, HMAC (Kerberos token key), SHA-1 (by setting), SHA-224, SHA-256, SHA-384, SHA-512, SHA-3 | 34 in 21 functions | `common/crypto.js`, `common/crypto_impl/xmldsig.js` |
 | **XML Encryption 1.1: encrypted SAML assertions, NameIDs and logout messages, a partner's encrypted assertion** | encryption, key transport, key agreement | AES-128/192/256-GCM, AES-128/192/256-CBC, RSA-OAEP, RSA-OAEP-MGF1P, RSA PKCS#1 v1.5 (development only), ECDH-ES, X25519, ConcatKDF, AES key wrap | 19 in 11 functions | `common/crypto.js`, `common/crypto_impl/xmldsig.js` |
 | **JWS: ID Tokens, access tokens, logout and security event tokens, request objects, client assertions, DPoP proofs, wallet and federation statements** | signature, MAC, digest | RS256/384/512, PS256/384/512, ES256/384/512, ES256K, EdDSA, HS256/384/512, ML-DSA, SHA-256/384/512 (at_hash, c_hash, JWK thumbprint) | 15 in 10 functions | `common/crypto.js` |
 | **JWE: encrypted ID Tokens, UserInfo, JARM, introspection, logout tokens, request objects and refresh tokens** | encryption, key transport, key agreement | RSA-OAEP, RSA-OAEP-256, ECDH-ES (+A128/192/256KW), A128/192/256KW, A128/192/256GCMKW, PBES2-HS*, A128/192/256CBC-HS256/384/512, A128/192/256GCM | 60 in 30 functions | `common/crypto.js`, `common/crypto_impl/jose_jwe.js` |
@@ -71,7 +71,7 @@ file that holds cryptography and says where each stands:
 | **Every random value: identifiers, nonces, tokens, keys, IVs** | random number generation | OpenSSL DRBG (node), Web Crypto getRandomValues | 7 in 7 functions | `common/crypto.js`, `common/crypto_impl/crypto_bytes.js` |
 | **RFC 9421 HTTP Message Signatures and RFC 9530 Content-Digest (GNAP, FAPI 2.0)** | signature, MAC, digest | every JWS algorithm (RFC 9421 section 3.3.7), HMAC-SHA-256/384/512, SHA-256/512 (Content-Digest) | 15 in 6 functions | `common/crypto.js` |
 | **Keys imported, generated and used by name for the rest of the service (crypto.js section 17)** | key import, key generation, signature | RSA, ECDSA, Ed25519, Ed448, X25519 | 6 in 6 functions | `common/crypto.js` |
-| **GNAP access token formats: macaroons, zcaps and Biscuits** | signature, MAC | Ed25519 (zcap, Biscuit), ECDSA P-256 (Biscuit), HMAC-SHA-256 (macaroon, on node's OpenSSL through crypto.js hmac(); no third-party caveats) | 1 in 1 function | `common/crypto.js`, `gnap/token_biscuit.ts` |
+| **GNAP access token formats: macaroons, zcaps and Biscuits. The Biscuit format is this service's own engine in C (common/crypto_impl/biscuit/, #2413), whose Ed25519 and P-256 signatures are OpenSSL's EVP calls on node's own libcrypto** | signature, MAC | Ed25519 (zcap, Biscuit), ECDSA P-256 (Biscuit), HMAC-SHA-256 (macaroon, on node's OpenSSL through crypto.js hmac(); no third-party caveats) | 1 in 1 function | `common/crypto.js` |
 | **W3C Data Integrity proofs on verifiable credentials and presentations** | signature, digest, canonicalization | BBS (BLS12-381), Ed25519, ECDSA P-256/384, ML-DSA-44, SHA-256 (RDFC-1.0 blank-node hashing) | — | `common/crypto_impl/bbs2023.js`, `oid4vc/vc_jsonld.ts` |
 | **CMS: SCEP messages, S/MIME envelopes, an ML-KEM certificate holder's proof of possession** | encryption, key transport, key agreement, KEM, signature | AES-CBC, AES-GCM, RSA PKCS#1 v1.5 and OAEP, ECDH, ML-KEM (S/MIME), HKDF, SHA-256 | 17 in 12 functions | `common/crypto.js` |
 | **A person's OpenPGP keys, encrypted mail and the Web Key Directory** | signature, encryption, key encapsulation, digest | Ed25519, Ed448, X25519, X448, RSA, ML-KEM + X25519, ML-KEM + X448, ML-DSA + Ed25519, ML-DSA + Ed448, AES-128/192/256-OCB, AES-GCM, AES-EAX, AES-CFB (SEIPD v1), AES key wrap, HKDF, SHA-1 (WKD, SEIPD v1 MDC), SHA-256, SHA-512, SHA3-256 | 18 in 11 functions | `common/crypto.js`, `common/crypto_impl/openpgp_engine.js`, `common/crypto_impl/openpgp_pqc.js` |
@@ -89,7 +89,6 @@ file that holds cryptography and says where each stands:
 |---|---|---|---|
 | `@aws-sdk/client-kms` | remote | wraps and unwraps data keys under a KMS key-encryption key | `common/secrets.js` |
 | `@azure/keyvault-keys` | remote | wraps and unwraps data keys under a Key Vault or Managed HSM key | `common/secrets.js` |
-| `@biscuit-auth/biscuit-wasm` | algorithm | Biscuit tokens: Ed25519 and P-256 signatures (crypto.js); gnap/token_biscuit.ts names the package for its version only | `common/crypto.js`, `gnap/token_biscuit.ts` |
 | `@digitalbazaar/bbs-signatures` | algorithm | BBS signatures and proofs on BLS12-381 for bbs-2023 | `common/crypto_impl/bbs2023.js` |
 | `@digitalbazaar/ed25519-signature-2020` | algorithm | Ed25519Signature2020 for zcaps (crypto.js); gnap/token_zcap.ts names it for its version only | `common/crypto.js` |
 | `@digitalbazaar/ed25519-verification-key-2020` | algorithm | Ed25519 keys for zcaps (crypto.js); gnap/token_zcap.ts names it for its version only | `common/crypto.js` |
@@ -156,7 +155,6 @@ ASVS 5.0.0 11.2.4 asks for constant-time cryptography. Every operation on a secr
 | `est/est.ts` | tables | names the key algorithms and profiles an EST request may ask for |
 | `est/est_api.ts` | tables | names key algorithms for the management API |
 | `est/est_console.ts` | tables | names key algorithms for the console |
-| `gnap/token_biscuit.ts` | tables | names the Biscuit package to report its version; the tokens are crypto.js's |
 | `kerberos/krb5_crypto.js` | engine | the RFC 3961 engine on Web Crypto, one of the Kerberos codecs tests/crypto_centralised.js exempts |
 | `kerberos/krb5_delegation.ts` | outside | encrypts and decrypts S4U tickets through krb5_crypto.js |
 | `kerberos/krb5_fast.ts` | outside | FAST armour through krb5_crypto.js |

@@ -875,6 +875,10 @@
     "en": "eee8659e029f0eb1",
     "text": "غيّر المسؤول أسماء تسجيل دخول شخص"
   },
+  "audit.actions.admin.localized-claims.set.label": {
+    "en": "4ee1342cbb24c709",
+    "text": "غيّر المسؤول لغة مطالبة شخص"
+  },
   "audit.actions.admin.mfa.totp.cleared.label": {
     "en": "478c7ee15248637f",
     "text": "أزال مشغّل تطبيق المصادقة الخاص بأحدهم"
@@ -2622,5 +2626,9 @@
   "audit.actions.xacml.pep.cluster.proxy.clear.label": {
     "en": "c2812e5d21fb6dd4",
     "text": "أُزيل إعداد الوكيل العكسي لعنقود PEP بعيد"
+  },
+  "audit.actions.krb5.keytab.superseded.label": {
+    "en": "7d64509014cf6157",
+    "text": "استُبدل ملف keytab الذي صدّره شخص بمفاتيح جديدة"
   }
 }

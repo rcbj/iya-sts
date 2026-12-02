@@ -1534,8 +1534,8 @@ class FederationSp {
   // it brought — which is the difference between a signature check and a
   // decoration. That is the single most important line in this module.
   // ---------------------------------------------------------------------------
-  private verifyXmlSignature(xml, record, wanted) {
-    const { stsCrypto, log } = this.deps;
+  private verifyXmlSignature(xml, record, wanted): any {
+    const { stsCrypto, log, errorCodes } = this.deps;
     log.debug("Entering FederationSp.verifyXmlSignature(). wanted=" + wanted);
     const pem = this.certPemOf(record);
     if (!pem) {
@@ -1578,9 +1578,14 @@ class FederationSp {
         certPem: pem
       });
     log.debug("Leaving FederationSp.verifyXmlSignature(). ok=" + result.ok);
+    // THE VERIFIER'S CODE RIDES ALONG where it names the reason (#2404): a
+    // signature by an RSA key under the realm's XML floor is STS-KEYS-0255,
+    // not a signature that did not verify, and the response is marked so.
+    const code = result.ok ? '' : String(errorCodes.codeOf(result) || '');
     return {
       ok: result.ok,
       present: result.present,
+      code: code,
       why: result.ok ? ''
         : (result.why || 'the signature did not verify against ' +
                          'fedSigningCertificate')
@@ -8383,9 +8388,12 @@ class FederationSp {
     if (!assertionSig.ok && !responseSig.ok) {
       log.debug("Leaving FederationSp.consumeSamlResponse(). The signature " +
                 'did not verify.');
+      const floorCode = [assertionSig, responseSig].some(function (one) {
+        return one.code === 'STS-KEYS-0255';
+      }) ? 'STS-KEYS-0255' : '';
       errorCodes.mark(res, !this.certPemOf(record) ? 'STS-FED-0014'
         : ((!assertionSig.present && !responseSig.present) ? 'STS-FED-0012' :
-            'STS-FED-0013'));
+            (floorCode || 'STS-FED-0013')));
       log.debug("Leaving FederationSp.consumeSamlResponse().");
       return this.refuse(res, record, 401, 'The signature did not verify',
         (!assertionSig.present && !responseSig.present)
@@ -8736,7 +8744,9 @@ class FederationSp {
       log.debug("Leaving FederationSp.consumeWsFedResponse(). The signature " +
                 'did not verify.');
       errorCodes.mark(res, !this.certPemOf(record) ? 'STS-FED-0014'
-        : (sig.present ? 'STS-FED-0013' : 'STS-FED-0012'));
+        : (sig.present ? (sig.code === 'STS-KEYS-0255' ? sig.code
+                                                      : 'STS-FED-0013')
+                       : 'STS-FED-0012'));
       log.debug("Leaving FederationSp.consumeWsFedResponse().");
       return this.refuse(res, record, 401, 'The signature did not verify',
         sig.present
