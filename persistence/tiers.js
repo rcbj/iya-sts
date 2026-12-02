@@ -300,6 +300,13 @@ const GLOBAL_MINTED = {
   // A realm's sign-in logo (#717): configuration every cell's sign-in
   // pages draw, as the mail templates are.
   'branding.assets': 'a realm\'s sign-in logo',
+  // The RSA keys under the XML signature floor a realm's CONFIGURATION held
+  // when 1.2.0 first ran (#2404): applications', federation partners' and
+  // trust anchors' certificates, named by their identifiers; every cell must
+  // honour them alike. People's keys are the cell-tier
+  // `saml.xmlRsaGrandfatheredPeople` (the review of #2408, B3).
+  'saml.xmlRsaGrandfathered': 'a realm\'s RSA keys registered before ' +
+    'the XML signature floor',
   // What the daily audit of a realm's pinned certificates last found (#1360):
   // the certificates are configuration every cell relies on alike.
   'pki.pins.lastAudit': 'what a realm\'s pinned certificate audit last ' +
@@ -422,6 +429,13 @@ const CELL_MINTED = [
   // ring itself: another cell's cursor would point into events it never held.
   'audit.export.cursors',
   'audit.nums', 'authn.pending',
+  // People's stored certificates under the XML RSA floor when 1.2.0 first
+  // ran (#2404): they name the person, so they are the cell's, with a mark
+  // per cell (`common/xml_rsa_grandfathered.js`).
+  'saml.xmlRsaGrandfatheredPeople',
+  // Whether a realm's keytab exports were read from its audit log (#2404):
+  // the audit log and the people are the cell's.
+  'krb5.keytabBackfill',
   // A certificate sign-in handoff (#2012): a pending sign-in's, bound to a
   // browser's session, beside the pending sign-in itself.
   'tls.certificateHandoffs',

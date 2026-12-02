@@ -1043,5 +1043,10 @@
   "mfaSection.yubiEnrolled": "由本人註冊（ykman）",
   "mfaSection.yubiUnusable": "此處無法讀取其金鑰，因此拒絕其一次性密碼。",
   "mfaSection.yubiPublicId": "公共識別",
-  "mfaSection.clearYubi": "清除 YubiKey OTP"
+  "mfaSection.clearYubi": "清除 YubiKey OTP",
+  "userKerberosSection.keytab": "已匯出的 keytab",
+  "userKerberosSection.keytabCurrent": "kvno {kvno}，匯出於 {at}；仍可登入",
+  "userKerberosSection.keytabWillExpire": "kvno {kvno}，匯出於 {at}；其下次用密碼登入會重新衍生金鑰，之後此 keytab 將失效，需要匯出新的。",
+  "userKerberosSection.keytabOutOfDate": "已過期：其中為 kvno {kvno}，目前版本為 {current}，已無法登入。需要匯出新的。",
+  "userKerberosSection.keytabMayExpire": "未知：在開始記錄匯出之前匯出的 keytab，將在其下次用密碼登入並重新衍生金鑰後失效。之後需要匯出新的。"
 }

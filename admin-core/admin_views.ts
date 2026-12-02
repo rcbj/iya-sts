@@ -166,6 +166,7 @@ import keystore = require('../common/keystore');
 // nothing.
 import pki = require('../common/pki');
 import stsCrypto = require('../common/crypto');
+import xmlRsaGrandfathered = require('../common/xml_rsa_grandfathered');
 import appPermissions = require('../common/app_permissions');
 import consent = require('../common/consent');
 import roles = require('../common/roles');
@@ -10141,6 +10142,10 @@ class AdminViews {
           requestsHeldForSignIn: saml2.pendingRequestCount(),
           mdqRefused: refused.shown,
           mdqRefusedPaging: refused.paging,
+          // The service providers' keys under the XML RSA floor that keep
+          // verifying through 1.2.x (#2404), each with the exempt-key value
+          // that keeps it after.
+          xmlRsaGrandfathered: xmlRsaGrandfathered.view('application'),
           // The kind the applications page files these entries under, for
           // the page's link to them (#446).
           kind: SAML2_SP_KIND
@@ -13998,6 +14003,9 @@ class AdminViews {
           },
           enabledNotConfigured: notConfigured,
           authentications: authenticationTotal,
+          // The partners' keys under the XML RSA floor that keep verifying
+          // through 1.2.x (#2404).
+          xmlRsaGrandfathered: xmlRsaGrandfathered.view('federation'),
           relationships: paged.shown
       };
       }())

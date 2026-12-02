@@ -12638,6 +12638,57 @@ const SETTINGS = [
                  'where it is read (logged once, STS-CORE-0106) and turning ' +
                  'it on is refused (STS-CORE-0103).' },
 
+  // ASVS 5.0.0 11.2.3 (rcbj, 2026-12-01): XML signatures had no RSA floor.
+  // Product holds them to JOSE's 2048; development keeps none, so a partner
+  // on any key can be exercised, as the XML ECDSA curve rule does.
+  // `common/crypto.js`'s `xmlRsaFloorProblem()` reads both rows.
+  { key: 'saml.xmlSignatureMinRsaBits', group: 'SAML',
+    label: 'Smallest RSA key an XML signature is accepted from (bits)',
+    env: 'STS_SAML_XML_SIGNATURE_MIN_RSA_BITS', type: 'int',
+    dflt: strongerInProduct(2048, 0), derived: true,
+    min: 0, max: 16384, runtime: true,
+    description: 'An XML signature this service VERIFIES — a SAML service ' +
+                 'provider\'s request or metadata, a federation partner\'s ' +
+                 'Response, an RFC 7522 assertion, WS-Trust, WS-Federation, ' +
+                 'the Redirect binding — made with an RSA key smaller than ' +
+                 'this is refused before any cryptography (STS-KEYS-0255), ' +
+                 'and logged once per key naming the certificate\'s subject ' +
+                 'and the key digest to exempt it with. Product mode ' +
+                 'defaults to 2048, the floor JOSE, certificates and PKINIT ' +
+                 'already hold; development to 0, no floor. To accept one ' +
+                 'old partner, list its key in ' +
+                 'saml.xmlSignatureRsaExemptKeys rather than lowering this ' +
+                 'for every partner of the realm.' },
+
+  { key: 'saml.xmlSignatureRsaExemptKeys', group: 'SAML',
+    label: 'RSA keys accepted under the XML signature floor',
+    env: 'STS_SAML_XML_SIGNATURE_RSA_EXEMPT_KEYS', type: 'csv', dflt: '',
+    runtime: true,
+    description: 'The keys saml.xmlSignatureMinRsaBits does not apply to, ' +
+                 'each as the lowercase hex SHA-256 of its ' +
+                 'SubjectPublicKeyInfo (colons are ignored) — the value the ' +
+                 'refusal\'s log line (STS-KEYS-0255) prints. A key is what ' +
+                 'every XML path has in hand, so this covers a service ' +
+                 'provider, a federation partner, a WS-Trust or ' +
+                 'WS-Federation signer and an RFC 7522 issuer alike. An ' +
+                 'entry that is no key\'s digest matches nothing. Empty by ' +
+                 'default.' },
+  // #2404's upgrade step (rcbj's decision on the review of #2408): the keys
+  // registered under the floor before 1.2.0 keep verifying through 1.2.x.
+  // 1.3.0 turns this default off.
+  { key: 'saml.xmlSignatureRsaHonourGrandfathered', group: 'SAML',
+    label: 'Keep accepting RSA keys registered before the floor',
+    env: 'STS_SAML_XML_SIGNATURE_RSA_HONOUR_GRANDFATHERED', type: 'bool',
+    dflt: true, runtime: true,
+    description: 'Whether a partner\'s RSA key under ' +
+                 'saml.xmlSignatureMinRsaBits that was already registered ' +
+                 'when 1.2.0 first ran in this realm (grandfathered, ' +
+                 'STS-SAML-0122) keeps verifying XML signatures. A key ' +
+                 'registered afterwards is refused whatever this says. On by ' +
+                 'default through 1.2.x; 1.3.0 turns it off, so add each ' +
+                 'grandfathered key\'s digest to ' +
+                 'saml.xmlSignatureRsaExemptKeys to keep it.' },
+
   { key: 'saml.organizationName', group: 'SAML',
     label: 'Metadata OrganizationName',
     env: 'STS_SAML_ORGANIZATION_NAME', type: 'string', dflt: 'sts',
@@ -16639,7 +16690,36 @@ const SETTINGS = [
                  'omits it and this service sent it, which is the one ' +
                  'difference the captured real-DC exchange found; omit is ' +
                  'therefore the default and send is kept so a client that ' +
-                 'reads it can be exercised.' },
+                 'reads it can be exercised. Omit applies only to a key ' +
+                 'made at its enctype\'s default count: a key made at ' +
+                 'another count (krb5.s2kIterations) is always advertised ' +
+                 'with its count, or a client would derive another key.' },
+
+  // ASVS 5.0.0 11.4.2 and 11.4.4 (rcbj, 2026-12-01): a person's Kerberos
+  // keys were derived at RFC 8009's 32,768 PBKDF2 iterations and nothing
+  // could raise it. 210,000 is OWASP's PBKDF2-HMAC-SHA512 figure, the
+  // compression function enctype 20's SHA-384 shares; it costs about 75 ms
+  // for enctype 20 and 22 ms for 19, once per password set or first verify,
+  // on libuv's pool (Web Crypto), and the same once per kinit on the client.
+  // `kerberos/krb5_person_keys.ts` reads it.
+  { key: 'krb5.s2kIterations', group: 'Kerberos',
+    label: 'PBKDF2 iterations for a person\'s new AES-SHA2 keys',
+    env: 'KRB5_S2K_ITERATIONS', type: 'int',
+    dflt: strongerInProduct(210000, 0), derived: true,
+    min: 0, max: 2000000, runtime: true,
+    description: 'The PBKDF2 iteration count a person\'s new Kerberos keys ' +
+                 'are derived with, for the RFC 8009 enctypes ' +
+                 '(aes128-cts-hmac-sha256-128 and ' +
+                 'aes256-cts-hmac-sha384-192). 0 is RFC 8009\'s own 32768, ' +
+                 'the development default; product mode defaults to ' +
+                 '210000. The KDC advertises a count other than the ' +
+                 'default in PA-ETYPE-INFO2\'s s2kparams whatever ' +
+                 'krb5.s2kparams says, so a client derives the same key. ' +
+                 'Keys already stored keep the count they were made with ' +
+                 'and are derived again, at the next version, the next ' +
+                 'time the person\'s password is set or verified here. The ' +
+                 'RFC 3962 enctypes keep their 4096: the clients they are ' +
+                 'kept for apply that default whatever s2kparams says.' },
 
   // --- LDAP ----------------------------------------------------------------
   { key: 'ldap.port', group: 'LDAP', label: 'LDAP port',

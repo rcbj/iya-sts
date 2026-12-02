@@ -284,5 +284,8 @@
   "labelClientSecret": "Klienthemlighet",
   "buttonAddProvider": "Lägg till",
   "providerDocs": "leverantörens dokumentation",
-  "providerRealmOff": "Denna sfär har konsument- och sociala leverantörer avslagna, så denna relation vägrar varje inloggning tills <code>federation.consumerProviders</code> är på."
+  "providerRealmOff": "Denna sfär har konsument- och sociala leverantörer avslagna, så denna relation vägrar varje inloggning tills <code>federation.consumerProviders</code> är på.",
+  "grandfatheredIntro": "Dessa RSA-nycklar är under 2048 bitar och registrerades före 1.2.0 (registrerat {at}). De fortsätter att verifiera XML-signaturer genom 1.2.x och nekas från 1.3.0. Be partnern om en nyckel på minst 2048 bitar, eller behåll en genom att lägga till det visade värdet i <code>saml.xmlSignatureRsaExemptKeys</code>.",
+  "grandfatheredRow": "<strong>{partners}</strong>: en RSA-nyckel på {bits} bitar. Lägg till <code>{value}</code> i <code>saml.xmlSignatureRsaExemptKeys</code> för att behålla den efter 1.2.x.",
+  "grandfatheredOff": "<code>saml.xmlSignatureRsaHonourGrandfathered</code> är av, så dessa nycklar nekas redan nu."
 }

@@ -573,6 +573,7 @@ holds authenticates nobody: its common name and subject are never read.
 | Check | Refused as |
 |---|---|
 | One signature; unique ids; exclusive XML canonicalization; the Body and the Timestamp covered; an algorithm this service verifies (SHA-1 only with `saml.allowSha1Signatures`, never in product); a key reference it reads | `STS-WSTRUST-0040`, `wst:FailedAuthentication` (`wst:AuthenticationBadElements` when the Body or the Timestamp is not covered) |
+| The signer's RSA key at least `saml.xmlSignatureMinRsaBits` (2048 in product), unless its SPKI SHA-256 is in `saml.xmlSignatureRsaExemptKeys` | `STS-KEYS-0255`; a stored certificate under the floor is refused where it is added (`STS-KEYS-0256`) |
 | The reference finds a certificate | `0041` |
 | The certificate is a message-signing identity of this realm, valid now; stored on exactly one entry | `0042`; `0043` stored on none; `0044` on two |
 | The signature verifies with that certificate, and no signed part was altered | `0045` |

@@ -1174,13 +1174,17 @@ class Krb5Fast {
                          'password as the otp-pin (separate-pin-required)');
     }
     // THE PIN IS THE PASSWORD, checked as the KEY it derives: string-to-key
-    // with this principal's own salt, against the key the KDC holds. An app
-    // password derives no Kerberos key, so it fails here like any other.
+    // with this principal's own salt AND THE ITERATION COUNT THE HELD KEY WAS
+    // MADE WITH (`krb5.s2kIterations`, `keyS2kparams()`), against the key the
+    // KDC holds. At the default count a person whose keys were made at a
+    // raised one would be refused with the right password. An app password
+    // derives no Kerberos key, so it fails here like any other.
     let pinOk = false;
     try {
       const held = await principals.longTermKey(client, etype);
       const derived = await kcrypto.etypeById(etype).stringToKey(
-        req.pin, prim.utf8(client.salt || ''), null);
+        req.pin, prim.utf8(client.salt || ''),
+        principals.keyS2kparams(client, etype));
       pinOk = held.length === derived.length &&
               cryptoLib.bytesEqualConstantTime(held, derived);
     } catch (e) {
