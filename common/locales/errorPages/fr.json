@@ -2,6 +2,7 @@
   "time": "Heure (UTC)",
   "incident": "Identifiant d’incident",
   "noIncident": "aucun enregistré",
+  "session": "Session",
   "background": "Pourquoi cette page s’affiche-t-elle ?",
   "startOver": "Fermez cet onglet et recommencez depuis l’application que vous utilisiez. Si cela se reproduit, transmettez les diagnostics ci-dessous à la personne qui gère cette application.",
   "portal": "Accéder à votre compte",

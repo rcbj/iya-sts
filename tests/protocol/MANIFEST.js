@@ -2120,6 +2120,9 @@ const JOBS = [
   // (OUTBOUND_TEST_HOST), its acts and refusals; the client address on rows.
   { file: 'sts_audit_export.js', browser: false, local: true,
     optIn: '444' },
+  // One session's audit rows (#1332). Not a #444 job: it runs with the
+  // suite, without STS_TEST_444.
+  { file: 'sts_audit_session.js', browser: false, local: true },
   // D12 (#444): a person's attribute editor and field grid through
   // /admin-api, the codes behind a person's key-pair refusals, and who
   // wrote an address deciding whether it is verified (console, SCIM, LDAP).

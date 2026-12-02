@@ -1422,8 +1422,9 @@ class Authn {
   static wire(instance: Authn): void {
     helpers.log.debug("Entering Authn.wire().");
     audit.setActorResolver(instance.auditActorOf.bind(instance));
-    // AND THE SESSION THE ACTOR ACTED AS (#561): with several accounts in
-    // one browser the name alone does not say which session a row was.
+    // AND THE SESSION THE ACTOR ACTED AS (#561, #1332): the stable sid,
+    // whatever authn.multipleAccounts says. With several accounts the
+    // name alone does not say which session a row was.
     audit.setActorSessionResolver(
       instance.auditActorSessionOf.bind(instance));
     helpers.log.debug("Leaving Authn.wire().");
@@ -3370,9 +3371,18 @@ class Authn {
   }
 
   /**
-   * The session id an audit row's actor acted as, resolved the way
-   * `sessionOf()` resolves it, with no side effects (#561). '' with
-   * `authn.multipleAccounts` off, so a row is then unchanged.
+   * The stable session id an audit row's actor acted as (#561, #1332).
+   *
+   * No side effects: `cookieSession()` reads the handle and does not
+   * expire the session, which `sessionOf()` would. What is returned is
+   * the sid, never the cookie handle. An arrival session is named too:
+   * its sid is assigned when the cookie is minted and is the same
+   * identifier after the person signs in.
+   *
+   * With several accounts in one browser, the account the request
+   * named wins. Otherwise — the setting off, or the request naming
+   * none — the session cookie's sid is used. A missing cookie, a
+   * handle that does not verify, or a store read that failed is ''.
    *
    * @param req - the request
    * @returns the sid, or ''
@@ -3380,18 +3390,24 @@ class Authn {
   auditActorSessionOf(req) {
     const { log } = this.deps;
     log.debug("Entering Authn.auditActorSessionOf().");
-    if (!AccountSets.enabled() || !req) {
-      log.debug("Leaving Authn.auditActorSessionOf(). Off.");
+    if (!req) {
+      log.debug("Leaving Authn.auditActorSessionOf(). No request.");
       return '';
     }
-    const resolved = this.resolveAccount(req, false);
-    if (!resolved.fallback) {
-      log.debug("Leaving Authn.auditActorSessionOf(). The set's.");
-      return String(resolved.sid || '');
+    if (AccountSets.enabled()) {
+      const resolved = this.resolveAccount(req, false);
+      if (!resolved.fallback) {
+        log.debug("Leaving Authn.auditActorSessionOf(). The set's.");
+        return String(resolved.sid || '');
+      }
     }
     const found = this.cookieSession(req, SESSION_COOKIE);
+    if (!found || found.error) {
+      log.debug("Leaving Authn.auditActorSessionOf(). No session.");
+      return '';
+    }
     log.debug("Leaving Authn.auditActorSessionOf(). The cookie's.");
-    return found ? String(found.id) : '';
+    return String(found.id || '');
   }
 
   /**

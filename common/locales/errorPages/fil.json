@@ -2,6 +2,7 @@
   "time": "Oras (UTC)",
   "incident": "Incident ID",
   "noIncident": "walang naitala",
+  "session": "Sesyon",
   "background": "Bakit ko nakikita ang pahinang ito?",
   "startOver": "Isara ang tab na ito at magsimulang muli mula sa application na ginagamit mo. Kung mangyari ulit ito, ipadala ang diagnostics sa ibaba sa namamahala ng application na iyon.",
   "portal": "Pumunta sa iyong account",
