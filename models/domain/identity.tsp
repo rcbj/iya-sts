@@ -459,6 +459,9 @@ model ServiceAccount {
 
   @fromAttr(#{attr: "stsServiceAccountPolicy"})
   `serviceAccountPolicy`?: string;
+
+  @fromAttr(#{attr: "stsRotationTarget"})
+  `rotationTarget`?: string;
 }
 
 @domain(#{

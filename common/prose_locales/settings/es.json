@@ -12171,6 +12171,18 @@
     "en": "81c3618a73d5aca7",
     "text": "se lee una vez al arrancar, antes de abrir el pool"
   },
+  "persistence.databasePasswordWriteCredential|label": {
+    "en": "b4fad671ca8cfe2b",
+    "text": "Credencial de escritura para rotar la contraseña de la base de datos"
+  },
+  "persistence.databasePasswordWriteCredential|description": {
+    "en": "e95b49dca11abc2b",
+    "text": "Una credencial que puede escribir la contraseña de la base de datos en la ubicación que nombran `persistence.databasePasswordProvider` y `persistence.databasePasswordRef`: un token de Vault para `vault`, o el JSON que admite un destino de secretos de ese proveedor. Cuando está definida y la contraseña se lee de un almacén de secretos, el servicio rota su propio inicio de sesión en la base de datos como la cuenta de servicio `sts-database-login` del reino predeterminado: la contraseña nueva se envía primero al almacén y el rol de la base de datos se cambia después, cada 30 días por defecto (su perfil de cuenta de servicio `database-login`). Se sella en el destino de secretos `sts-database-password` y nunca se muestra. Vacía, el valor predeterminado, desactiva la rotación. Entréguela como un archivo (`STS_DATABASE_PASSWORD_WRITE_CREDENTIAL_FILE`) y no en el entorno."
+  },
+  "persistence.databasePasswordWriteCredential|restartReason": {
+    "en": "d6d25f4c5da5bd3e",
+    "text": "se lee una vez al arrancar, cuando se configura el inicio de sesión en la base de datos"
+  },
   "persistence.databasePasswordRefreshS|label": {
     "en": "71cad603acb1dbf2",
     "text": "Volver a leer la contraseña de la base de datos cada (segundos)"

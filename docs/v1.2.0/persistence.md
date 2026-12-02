@@ -203,8 +203,12 @@ whatever `-v sts_app_role=` and `-v sts_app_password=` name — which holds
 `SELECT`, `INSERT`, `UPDATE` and `DELETE` on them and `USAGE` but **not**
 `CREATE` on the schema. Point `STS_DATABASE_URL` at that role and the running
 service can change every row in its store and cannot add, alter, truncate or
-drop a table in it. The script is idempotent, so running it again is also how
-you rotate that password.
+drop a table in it. The script is idempotent. Running it again with
+`-v sts_app_password=` sets that password; **running it again without one
+leaves an existing role's password as it is** (a new role gets `sts_app`).
+Where the service [rotates its own database password](#rotating-the-database-password),
+re-run it without `sts_app_password`, or pass the value the secret store
+holds now: a stale one would lock every node out.
 
 The service notices: it asks which objects exist and issues a `CREATE` only for
 one that is missing, so against a schema built this way it creates nothing and
@@ -384,8 +388,10 @@ node server.js
   ```
 
   `@sts_app_user`, `@sts_app_host` and `@sts_app_require_ssl` name the rest.
-  Like PostgreSQL's script it is idempotent, and running it again rotates the
-  password. Against a schema built this way the service creates nothing; with
+  Like PostgreSQL's script it is idempotent: running it again with
+  `@sts_app_password` sets the password, and without one leaves an existing
+  account's as it is, which is what a service that rotates its own password
+  needs. Against a schema built this way the service creates nothing; with
   an object missing, the application account is refused at start and the
   message names the script.
 - **TLS.** A `mariadb://` string is held to the same rule as a `postgres://`
@@ -449,10 +455,66 @@ database and user parsed out of it.
 
 ### Rotating the database password
 
-Rotating the password **at the database** is the job of your secret store or
-yours, not this service's. What this service does is pick up the new password
-without a restart, when it comes from a secret store
-(`persistence.databasePasswordProvider`):
+**This service rotates its own database password** (ASVS 5.0.0 13.3.4) when it
+reads the password from a secret store it can also write to: the provider is
+`vault`, `aws`, `gcp` or `azure`, and `persistence.databasePasswordWriteCredential`
+holds a credential that may write the password at the location
+`persistence.databasePasswordRef` names. The compose stack does this out of the
+box (see [Docker Compose](docker-compose.md)). It uses the
+[service-account rotation](service-accounts.md):
+
+* At start, the service makes the secret destination `sts-database-password`
+  (pointing at exactly where it reads the password from, with the credential
+  sealed on it), the service-account profile `database-login` (rotation on,
+  every 30 days, the service-account default; edit it under **Directory →
+  Policies**), and the service account `sts-database-login` in the default
+  realm, owned by the realm's Admin Write group. The account has no password
+  of its own and signs in nowhere.
+* **The password has a secret of its own.** The token that writes it must not
+  be able to rewrite anything else, so a password that shares its secret with
+  the key-encryption key does not rotate. The OpenBao seeder's root-token run
+  (`STS_BAO_DATABASE_ROTATION`, on in `docker-compose.yml`) copies it to
+  `secret/sts-database` and leaves a pointer in `secret/sts`
+  (`databasePasswordRef`), which the service follows; a store seeded before
+  this keeps the old place, and the rotation stays off until that run.
+  With AWS, GCP or Azure the secret is the rotation's JSON document, so set
+  `persistence.databasePasswordField` to `password`.
+* The hourly `service-accounts.rotate` job, on one node, rotates it when it is
+  due; **Rotate now** on the account's page does it at once. Before anything
+  is sent, the service makes the verifier the engine takes, checks that a
+  MariaDB account logs in with `mysql_native_password`, and finds the
+  password the database accepts now (the store's, the previous one beside
+  it, or the one it holds; none is `STS-SVCACCT-0076`). A new password is
+  then **pushed to the store first**, with the one it replaces beside it
+  (`databasePasswordPrevious`) in the same version. **Then the role changes
+  its own password**: PostgreSQL is sent `ALTER ROLE CURRENT_USER` with a
+  SCRAM-SHA-256 verifier and MariaDB `SET PASSWORD` with a
+  `mysql_native_password` hash, both computed by the service, so the password
+  is in no statement the server parses or logs. Neither needs a grant beyond
+  the login itself. The same job renews the store token it writes with every
+  hour (`STS-SECDEST-0018` when it cannot).
+* If the database answers no, the service tries a login with the new password
+  first (the change may have happened and its answer been lost). If that
+  fails, it pushes the password the database accepts back to the store
+  (`STS-SVCACCT-0073`) and tries again at the next run. If that push fails too,
+  it raises an alarm (`STS-SVCACCT-0074`).
+* **If a node stops between the push and the change** (or the push back
+  fails), the store holds a password the database refuses. Every process
+  then uses the previous one beside it: a changed password is adopted only
+  once a login with it succeeds, and a refused login tries the previous
+  value, at start too (`STS-STORE-0186`). The account's rotation was never
+  recorded, so the next run rotates it again and repairs the store.
+* **Not with cells**: every cell reads one secret, and a change would reach
+  one cell's database, so it is off while `cells.id` is set, and wherever the
+  global tier's password is read from the same secret.
+* **Monitoring → Secret store** and `GET /admin-api/secrets` (`databaseLogin`)
+  show whether it is on (and if not, why and what to do), the account, the
+  destination, the last rotation and the next one due.
+
+Where it is off (no write credential, or a `file` or `none` provider),
+rotating the password at the database is the job of your secret store or
+yours. Either way, this service picks up the new password without a restart
+when it comes from a secret store (`persistence.databasePasswordProvider`):
 
 * Each process reads the password again every
   `persistence.databasePasswordRefreshS` (3600 seconds; the
@@ -460,7 +522,9 @@ without a restart, when it comes from a secret store
   refuses a login.
 * A changed password is used for every connection made after it. Open
   connections keep working, because PostgreSQL and MariaDB do not end a
-  session when its password changes.
+  session when its password changes. A new connection the database refuses
+  for its login reads the password again and is tried once more, so a node
+  that has not read a rotated password yet does not fail a request for it.
 * A failed read is logged and audited (`STS-STORE-0179`), and the password
   already held stays in use.
 

@@ -11388,6 +11388,125 @@ function create(options) {
     },
 
     // ---------------------------------------------------------------------
+    // THE ROLE CHANGES ITS OWN PASSWORD (#2412, ASVS 5.0.0 13.3.4): the
+    // database login's rotation (`common/database_login.ts`) hands the
+    // VERIFIER `common/crypto.js` made — SCRAM-SHA-256 for PostgreSQL,
+    // `mysql_native_password`'s hash for MariaDB — so the password itself
+    // is in no statement. Both engines let a role change its own password
+    // with no grant: PostgreSQL's `ALTER ROLE CURRENT_USER PASSWORD` (a
+    // verifier in the SCRAM form is stored as given) and MariaDB's `SET
+    // PASSWORD` for the current account. A utility statement takes no bind
+    // parameter, so the verifier is spliced — and checked against its own
+    // alphabet first, so nothing but a verifier can be. Runs on the writer;
+    // the open connections keep their sessions.
+    // ---------------------------------------------------------------------
+    changeOwnPassword: function (verifiers) {
+      log.debug("Entering changeOwnPassword(). engine=" + engine);
+      const given = verifiers || {};
+      const mariadb = engine === 'mariadb';
+      const verifier = String((mariadb ? given.mariadb : given.postgres) ||
+                              '');
+      const shape = mariadb ? /^\*[0-9A-F]{40}$/
+        : /^SCRAM-SHA-256\$\d{4,7}:[A-Za-z0-9+\/=]{4,64}\$[A-Za-z0-9+\/=]{44}:[A-Za-z0-9+\/=]{44}$/;
+      if (!shape.test(verifier)) {
+        log.debug("Leaving changeOwnPassword(). Not a verifier.");
+        return Promise.resolve({ ok: false, code: 'STS-STORE-0184',
+          error: 'what was given is not a ' + (mariadb ? 'MariaDB password ' +
+            'hash' : 'SCRAM-SHA-256 verifier') + ', so nothing was sent' });
+      }
+      const sql = mariadb ? "SET PASSWORD = '" + verifier + "'"
+        : "ALTER ROLE CURRENT_USER PASSWORD '" + verifier + "'";
+      log.debug("Leaving changeOwnPassword(). Sent.");
+      return pool.query(sql, []).then(function () {
+        return { ok: true };
+      }, function (err) {
+        log.debug("Caught in changeOwnPassword(): " +
+                  ((err && err.message) || err));
+        return { ok: false, code: 'STS-STORE-0185',
+                 error: String((err && err.message) || err),
+                 sqlState: String((err && (err.code || err.errno)) || '') };
+      });
+    },
+
+    // HOW THE ROLE LOGS IN (#2412): the rotation hands MariaDB a
+    // `mysql_native_password` hash, so an account on another plugin (ed25519,
+    // PARSEC, a chain of several) would be moved to that one by the change
+    // (PARSEC itself is #2418).
+    // Asked with `SHOW CREATE USER CURRENT_USER`, which an account may ask of
+    // itself with no grant. PostgreSQL stores the SCRAM verifier as given,
+    // so there is nothing to ask. Never throws.
+    ownLoginPlugin: function () {
+      log.debug("Entering ownLoginPlugin(). engine=" + engine);
+      if (engine !== 'mariadb') {
+        log.debug("Leaving ownLoginPlugin(). PostgreSQL.");
+        return Promise.resolve({ ok: true, native: true,
+                                 plugin: 'scram-sha-256' });
+      }
+      log.debug("Leaving ownLoginPlugin(). Asking.");
+      return pool.query('SHOW CREATE USER CURRENT_USER', [])
+        .then(function (res) {
+          const row = (res && res.rows && res.rows[0]) || {};
+          const text = String(Object.keys(row).map(function (k) {
+            return row[k];
+          })[0] || '');
+          const via = /IDENTIFIED\s+VIA\s+([A-Za-z0-9_]+)/i.exec(text);
+          const chained = /\bOR\s+[A-Za-z0-9_]+\s+USING\b/i.test(text);
+          const plugin = via ? via[1].toLowerCase()
+            : (/IDENTIFIED\s+BY\s+PASSWORD/i.test(text)
+              ? 'mysql_native_password' : '');
+          return { ok: true, plugin: plugin,
+                   native: plugin === 'mysql_native_password' && !chained };
+        }, function (err) {
+          log.debug("Caught in ownLoginPlugin(): " +
+                    ((err && err.message) || err));
+          return { ok: false, native: false, plugin: '',
+                   error: String((err && err.message) || err) };
+        });
+    },
+
+    // ONE LOGIN, MADE AND ENDED (#2412): whether the database accepts a
+    // connection string — the rotation's check, after a password change
+    // that did not answer, of which password the role now has. Dialled as
+    // the pool dials (`dialOptions()`), on a connection of its own that is
+    // never pooled; never throws.
+    tryLogin: function (nextUrl) {
+      log.debug("Entering tryLogin().");
+      const nextDial = dialOptions(nextUrl, verify, tlsCa, engine,
+                                   tlsClient);
+      if (nextDial.refused) {
+        log.debug("Leaving tryLogin(). Refused.");
+        return Promise.resolve({ ok: false, error: nextDial.refused });
+      }
+      const one = knexStore.openConnection({
+        engine: engine, connectionString: nextDial.connectionString,
+        ssl: nextDial.ssl, connectionTimeoutMillis: connectMs });
+      log.debug("Leaving tryLogin(). Dialling.");
+      return one.connect().then(function () {
+        return one.query('SELECT 1', []);
+      }).then(function () {
+        return { ok: true };
+      }, function (err) {
+        log.debug("Caught in tryLogin(): " + ((err && err.message) || err));
+        return { ok: false, error: String((err && err.message) || err),
+                 code: String((err && (err.code || err.errno)) || '') };
+      }).then(function (out) {
+        return Promise.resolve(one.end()).catch(function (e) {
+          log.debug("Caught in tryLogin()'s end: " +
+                    ((e && e.message) || e));
+        }).then(function () {
+          return out;
+        });
+      });
+    },
+
+    // Which engine this driver speaks, for the verifier it is handed.
+    engineName: function () {
+      log.debug("Entering engineName().");
+      log.debug("Leaving engineName().");
+      return engine;
+    },
+
+    // ---------------------------------------------------------------------
     // A CLIENT CERTIFICATE READ AGAIN (#2254): a renewed certificate and
     // key for the connections made from now on, the way a password read
     // again is (#2220, above). The TLS options are decided again by
@@ -11446,6 +11565,22 @@ function create(options) {
       pool.onCreateFailure(fn);
       tallyPool.onCreateFailure(fn);
       log.debug("Leaving onConnectFailure().");
+    },
+
+    // A refused login read again and tried once more (#2412): `fn(err)`
+    // reads the password again and hands a changed one to
+    // `useConnectionString()`, and each pool of the writer — its dedicated
+    // connections included — dials once more when its string moved
+    // (`knex_store.js`, `withLoginRetry()`).
+    onLoginRefused: function (fn) {
+      log.debug("Entering onLoginRefused().");
+      // A test's pool double may not offer it; nothing to install there.
+      [pool, tallyPool].forEach(function (one) {
+        if (one && typeof one.setLoginRecovery === 'function') {
+          one.setLoginRecovery(fn);
+        }
+      });
+      log.debug("Leaving onLoginRefused().");
     },
 
     // THE ROW AS IT IS, for the shared secrets' refresh (#2220): null where

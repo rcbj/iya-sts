@@ -12171,6 +12171,18 @@
     "en": "81c3618a73d5aca7",
     "text": "在啟動時、連線集區開啟之前讀取一次"
   },
+  "persistence.databasePasswordWriteCredential|label": {
+    "en": "b4fad671ca8cfe2b",
+    "text": "用於輪替資料庫密碼的寫入憑證"
+  },
+  "persistence.databasePasswordWriteCredential|description": {
+    "en": "e95b49dca11abc2b",
+    "text": "一個可以在 `persistence.databasePasswordProvider` 和 `persistence.databasePasswordRef` 指定的位置寫入資料庫密碼的憑證：對 `vault` 是 Vault 權杖，否則是該提供者的機密目的地所接受的 JSON。設定了它且密碼從機密存放區讀取時，本服務會把自己的資料庫登入當作預設領域中的服務帳戶 `sts-database-login` 來輪替：先把新密碼推送到存放區，再修改資料庫角色，預設每 30 天一次（其服務帳戶設定檔為 `database-login`）。它被密封在機密目的地 `sts-database-password` 上，從不顯示。留空（預設）則關閉輪替。請以檔案（`STS_DATABASE_PASSWORD_WRITE_CREDENTIAL_FILE`）而非環境變數的方式提供。"
+  },
+  "persistence.databasePasswordWriteCredential|restartReason": {
+    "en": "d6d25f4c5da5bd3e",
+    "text": "啟動時讀取一次，在設定資料庫登入時"
+  },
   "persistence.databasePasswordRefreshS|label": {
     "en": "71cad603acb1dbf2",
     "text": "每隔多久重新讀取資料庫密碼（秒）"

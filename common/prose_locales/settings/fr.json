@@ -12171,6 +12171,18 @@
     "en": "81c3618a73d5aca7",
     "text": "lu une seule fois au démarrage, avant l’ouverture du pool"
   },
+  "persistence.databasePasswordWriteCredential|label": {
+    "en": "b4fad671ca8cfe2b",
+    "text": "Identifiant d’écriture pour faire tourner le mot de passe de la base de données"
+  },
+  "persistence.databasePasswordWriteCredential|description": {
+    "en": "e95b49dca11abc2b",
+    "text": "Un identifiant autorisé à écrire le mot de passe de la base de données à l’emplacement que nomment `persistence.databasePasswordProvider` et `persistence.databasePasswordRef` : un jeton Vault pour `vault`, ou le JSON qu’accepte une destination de secrets de ce fournisseur. Lorsqu’il est défini et que le mot de passe est lu dans un magasin de secrets, le service fait tourner sa propre connexion à la base de données en tant que compte de service `sts-database-login` du domaine par défaut : le nouveau mot de passe est d’abord envoyé au magasin, puis le rôle de la base de données est modifié, tous les 30 jours par défaut (son profil de compte de service `database-login`). Il est scellé sur la destination de secrets `sts-database-password` et n’est jamais affiché. Vide, la valeur par défaut, désactive la rotation. Fournissez-le sous forme de fichier (`STS_DATABASE_PASSWORD_WRITE_CREDENTIAL_FILE`) plutôt que dans l’environnement."
+  },
+  "persistence.databasePasswordWriteCredential|restartReason": {
+    "en": "d6d25f4c5da5bd3e",
+    "text": "lu une fois au démarrage, lorsque la connexion à la base de données est mise en place"
+  },
   "persistence.databasePasswordRefreshS|label": {
     "en": "71cad603acb1dbf2",
     "text": "Relire le mot de passe de la base de données toutes les (secondes)"

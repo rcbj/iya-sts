@@ -1543,6 +1543,10 @@ class SessionWindow {
     const self = this;
     this.bridge = new SyncQuery({
       connection: connection,
+      // A rotated database password (#2412), at the thread's next start.
+      connectionOf: function () {
+        return self.connectionOf ? self.connectionOf() : null;
+      },
       timeoutMs: function () {
         return self.readTimeout();
       },

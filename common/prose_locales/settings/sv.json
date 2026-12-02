@@ -12171,6 +12171,18 @@
     "en": "81c3618a73d5aca7",
     "text": "läses en gång vid start, innan poolen öppnas"
   },
+  "persistence.databasePasswordWriteCredential|label": {
+    "en": "b4fad671ca8cfe2b",
+    "text": "Skrivbehörighet för att rotera databaslösenordet"
+  },
+  "persistence.databasePasswordWriteCredential|description": {
+    "en": "e95b49dca11abc2b",
+    "text": "En behörighet som får skriva databaslösenordet på den plats som `persistence.databasePasswordProvider` och `persistence.databasePasswordRef` anger: en Vault-token för `vault`, eller den JSON som en hemlighetsdestination hos den leverantören tar. När den är satt och lösenordet läses från ett hemlighetslager roterar tjänsten sin egen databasinloggning som tjänstekontot `sts-database-login` i standardsfären: det nya lösenordet skickas först till lagret och databasrollen ändras sedan, var 30:e dag som standard (dess tjänstekontoprofil `database-login`). Den förseglas på hemlighetsdestinationen `sts-database-password` och visas aldrig. Tom, standardvärdet, stänger av rotationen. Leverera den som en fil (`STS_DATABASE_PASSWORD_WRITE_CREDENTIAL_FILE`) i stället för i miljön."
+  },
+  "persistence.databasePasswordWriteCredential|restartReason": {
+    "en": "d6d25f4c5da5bd3e",
+    "text": "läses en gång vid start, när databasinloggningen sätts upp"
+  },
   "persistence.databasePasswordRefreshS|label": {
     "en": "71cad603acb1dbf2",
     "text": "Läs databaslösenordet på nytt var (sekunder)"

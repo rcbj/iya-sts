@@ -96,4 +96,9 @@ model ServiceAccountOnPerson {
     what: "The named service-account policy that governs this account (#1240): `default` or a policy in ou=serviceAccountPolicies of this realm. Absent is `default`. Only a service account may hold it, and it is cleared with stsServiceAccount."
   })
   stsServiceAccountPolicy?: string;
+  @attr(#{
+    kind: "single",
+    what: "What the account's rotation changes (#2412): `database-login`, the service's own database role, whose password is pushed to the location the service reads it from and then set at the database. Absent: the entry's own directory password. Written by common/database_login.ts's provisioning."
+  })
+  stsRotationTarget?: string;
 }

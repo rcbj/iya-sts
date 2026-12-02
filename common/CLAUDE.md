@@ -15513,6 +15513,49 @@ is the operator's page; each file's header argues its part.
   refuses browsers, ends what the entry held (`account_state.endEverything()`),
   as the console's own act does. No door is on the PEP's certificate path
   (`xacml/CLAUDE.md`), and with no destination the rotation job skips it.
+* **THE SERVICE'S OWN DATABASE LOGIN IS ONE, WITH A ROTATION TARGET OF ITS
+  OWN (#2412, ASVS 5.0.0 13.3.4; rcbj, 2026-12-01: "use the service account
+  password rotation mechanism for the database password").**
+  `stsRotationTarget: database-login` on `sts-database-login` in the default
+  realm (`database_login.ts`, provisioned at start under the bootstrap claim
+  where `persistence.databasePasswordWriteCredential` is set): the same claim,
+  generation and push, and in place of `setPassword()` the database's role
+  changes its own password (`persistence.changeDatabasePassword()`, a
+  verifier from `crypto.js`, never the password). The review of #2412 made
+  four things load-bearing:
+  * **The password's OWN secret.** The push writes `<field>`,
+    `<field>Previous` and `<field>RotatedAt` and refuses a secret holding
+    anything else (`pushVault()`'s `ownSecret`, STS-SECDEST-0017); there is
+    no merge. The seeder moves the password to `secret/sts-database` and
+    leaves `databasePasswordRef` in `secret/sts`, which
+    `secrets.js`'s `followDatabasePointer()` follows at every read (a
+    pointer in the STORE, so a container restarted without the seeder still
+    reads where the rotation writes). AWS, GCP and Azure push the rotation's
+    JSON document, so their field must be `password`. A location shared with
+    the key-encryption key (borrowed, equal to the KEK's or previous KEK's,
+    or a secret whose last read held other members) is refused (0070).
+  * **`prepare()` before the push**: the verifier built, MariaDB's plugin
+    asked (`SHOW CREATE USER CURRENT_USER`, `mysql_native_password` only;
+    PARSEC is #2418), and the password the database accepts NOW found
+    by a login (store, previous, held; none is 0075). That one goes beside
+    the new password and is what is pushed back.
+  * **The crash window**: a changed password is adopted only after a login
+    with it, and a refused login tries the previous value, at start too
+    (`persistence/CLAUDE.md`, STS-STORE-0186).
+  * **Refused with cells** (`cells.id`) or where the global tier reads the
+    same secret: one secret, several databases.
+  A change that answered no is checked by a login with the new one (a lost
+  answer is a change), else the accepted password is PUSHED BACK
+  (STS-SVCACCT-0073; failing that, the alarm STS-SVCACCT-0074). A second
+  rotator that claims after another rotated is 0076. The hourly job renews
+  the destination's token (`SecretDestinations.renew()`, STS-SECDEST-0018 at
+  warn). No overlap, no CAEP. Refused before any claim outside the default
+  realm (0069), and with a destination that is not where the password is
+  read (0071). `view()` carries `offReasonKey`, a `consoleSecrets.login.why.*`
+  key naming the fix (#2006). Every other node finds the new value through
+  `knex_store.js`'s retry-once on a refused login, and a bridge thread's
+  refusal reads it too (`SyncQuery.onLoginRefused()`).
+  `tests/database_login_rotation.js`.
 
 ## 3be. `mail_factor.ts`: THE EMAILED FACTOR AS A FACT ABOUT A PERSON (#64, 2026-09-23)
 
