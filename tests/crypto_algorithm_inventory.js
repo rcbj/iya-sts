@@ -26,7 +26,12 @@
 // independent review found it saw neither `crypto.js` itself, nor a
 // signature, a KDF, a key agreement, Web Crypto, nor any library. The walk
 // is also handed calls it was never shown — node's crypto by five spellings
-// and Web Crypto by two — and must find every one, so a walk gone blind
+// and Web Crypto by two, the aliases it resolves (2026-12-02: a function
+// taken off the module into a name, `.call` and `.bind`, a late assignment,
+// crypto kept on an object, a destructuring assignment, the global object
+// through a name, an arrow returning `subtle`, template-literal, `(0,
+// require)` and `createRequire()` requires), and a call of a hand-written
+// Kerberos primitive — and must find every one, so a walk gone blind
 // fails here rather than passing with nothing to compare. And the
 // documentation page must be what the inventory writes.
 //
@@ -387,8 +392,9 @@ function isOutside(file) {
 // Text the walk was never shown, and the calls it must find in it: node's
 // crypto required by both names, destructured, inline and aliased through
 // a function; Web Crypto global and through a function that returns
-// `subtle`. The last line's receiver is a crypto.js binding (a parameter
-// named like one), which must NOT be found.
+// `subtle`; every alias `zz_probe_d.js` spells; and a hand-written
+// primitive. `zz_probe_c.js`'s last line's receiver is a crypto.js binding
+// (a parameter named like one), which must NOT be found.
 const PROBES = {
   'common/zz_probe_a.js':
     "'use strict';\n" +
@@ -420,7 +426,58 @@ const PROBES = {
     "async function h(d) { return s().digest('SHA-256', d); }\n" +
     "async function g(d) { return crypto.subtle.sign('HMAC', d, d); }\n" +
     "function deps(crypto) { return crypto.randomBytes(8); }\n" +
-    "module.exports = { h, g, deps };\n"
+    "module.exports = { h, g, deps };\n",
+  // Aliases (2026-12-02): a function taken off node's crypto into a name,
+  // called through `.call` and `.bind`, a name assigned crypto BELOW the
+  // function that uses it, crypto kept on an object (a literal's member and
+  // an assigned one), a destructuring assignment into names declared
+  // before, the global object through a name, an arrow returning `subtle`,
+  // a template-literal require, `(0, require)`, a `createRequire()`
+  // require, and a written-out computed member.
+  'common/zz_probe_d.js':
+    "'use strict';\n" +
+    "const h = require('crypto').createHash;\n" +
+    "function aliasFn(x) { return h('sha256').update(x).digest(); }\n" +
+    "const nc = require(`crypto`);\n" +
+    "function viaCall(k, d) { return nc.sign.call(nc, 'sha256', d, k); }\n" +
+    "function viaBind(k) {\n" +
+    "  const mac = nc.createHmac.bind(nc);\n" +
+    "  return mac('sha256', k);\n" +
+    "}\n" +
+    "let late;\n" +
+    "function useLate() { return late.randomBytes(16); }\n" +
+    "late = (0, require)('node:crypto');\n" +
+    "const lib = { c: nc };\n" +
+    "function viaMember() { return lib.c.randomInt(10); }\n" +
+    "const holder = {};\n" +
+    "holder.sub = globalThis.crypto.subtle;\n" +
+    "async function viaStored(d) {\n" +
+    "  return holder.sub.digest('SHA-256', d);\n" +
+    "}\n" +
+    "let pbk, scr;\n" +
+    "({ pbkdf2Sync: pbk, scryptSync: scr } = nc);\n" +
+    "function viaDestructuring(p, s) {\n" +
+    "  return [pbk(p, s, 1, 32, 'sha256'), scr(p, s, 32)];\n" +
+    "}\n" +
+    "const g = globalThis;\n" +
+    "async function viaGlobal(d) {\n" +
+    "  return g.crypto.subtle.digest('SHA-256', d);\n" +
+    "}\n" +
+    "const sub = () => crypto.subtle;\n" +
+    "async function viaArrow(d) { return sub().sign('HMAC', d, d); }\n" +
+    "const { createRequire } = require('module');\n" +
+    "const req = createRequire(__filename);\n" +
+    "function viaCreateRequire() { return req('crypto').randomUUID(); }\n" +
+    "function viaComputed(k) {\n" +
+    "  return nc['createCipheriv']('aes-256-gcm', k, k);\n" +
+    "}\n",
+  // A hand-written primitive (HAND_WRITTEN in the walk): MD4 from
+  // `krb5_primitives.js`, which no runtime this service has offers.
+  'kerberos/zz_probe_e.js':
+    "'use strict';\n" +
+    "const prim = require('./krb5_primitives.js');\n" +
+    "function nt(p) { return prim.md4(prim.utf16le(p)); }\n" +
+    "module.exports = { nt };\n"
 };
 
 const PROBE_EXPECTED = {
@@ -430,7 +487,19 @@ const PROBE_EXPECTED = {
   'common/zz_probe_b.ts#Probe.tag': { createHmac: 1 },
   'common/zz_probe_b.ts#Probe.inline': { randomBytes: 1 },
   'common/zz_probe_c.js#h': { 'subtle.digest': 1 },
-  'common/zz_probe_c.js#g': { 'subtle.sign': 1 }
+  'common/zz_probe_c.js#g': { 'subtle.sign': 1 },
+  'common/zz_probe_d.js#aliasFn': { createHash: 1 },
+  'common/zz_probe_d.js#viaCall': { sign: 1 },
+  'common/zz_probe_d.js#viaBind': { createHmac: 1 },
+  'common/zz_probe_d.js#useLate': { randomBytes: 1 },
+  'common/zz_probe_d.js#viaMember': { randomInt: 1 },
+  'common/zz_probe_d.js#viaStored': { 'subtle.digest': 1 },
+  'common/zz_probe_d.js#viaDestructuring': { pbkdf2Sync: 1, scryptSync: 1 },
+  'common/zz_probe_d.js#viaGlobal': { 'subtle.digest': 1 },
+  'common/zz_probe_d.js#viaArrow': { 'subtle.sign': 1 },
+  'common/zz_probe_d.js#viaCreateRequire': { randomUUID: 1 },
+  'common/zz_probe_d.js#viaComputed': { createCipheriv: 1 },
+  'kerberos/zz_probe_e.js#nt': { 'krb5_primitives.md4': 1 }
 };
 
 // The walk reaches what it must, and finds what it was never shown.
@@ -458,7 +527,7 @@ function walkCheck(t, found) {
           Object.keys(built).join(' '));
   const probed = discovery.discover({ extra: PROBES });
   const probeKeys = Object.keys(probed.sites).filter(function (key) {
-    return key.indexOf('common/zz_probe_') === 0;
+    return /^[\w-]+\/zz_probe_/.test(key);
   });
   const wrong = Object.keys(PROBE_EXPECTED).filter(function (key) {
     return !probed.sites[key] ||
@@ -466,8 +535,10 @@ function walkCheck(t, found) {
   });
   t.check(wrong.length === 0 &&
           probeKeys.length === Object.keys(PROBE_EXPECTED).length,
-          'the walk finds node\'s crypto by every spelling and Web Crypto ' +
-          'global and through a function, and not a crypto.js binding',
+          'the walk finds node\'s crypto by every spelling, Web Crypto ' +
+          'global and through a function, each through the aliases it ' +
+          'resolves, and a hand-written primitive, and not a crypto.js ' +
+          'binding',
           wrong.join(', ') + ' / found ' + probeKeys.join(', '));
   log.debug("Leaving walkCheck().");
 }

@@ -45,6 +45,32 @@
 //     body returns one (`kerberos/krb5_crypto.js`'s `subtle()`). Each is
 //     keyed `file#function` (the enclosing named function, class method or
 //     `<module>`), with a count per API.
+//
+//     Since 2026-12-02 it follows the ALIASES a name can be given in one
+//     file: a function taken off the module into a name (`const h =
+//     require('crypto').createHash; h(...)`) or destructured from Web Crypto
+//     or `subtle`; one called through `.call` or `.apply`, or bound with
+//     `.bind` and called later; a name declared one way and ASSIGNED crypto
+//     anywhere in the file, before or after its use (`let c; c =
+//     require('crypto')`), or by a destructuring assignment; crypto kept on
+//     an object (`lib.c = ...`, `const lib = { c: ... }`, `this.subtle =
+//     ...`), by its dotted path, file-wide; the global object through a name
+//     (`const g = globalThis; g.crypto.subtle`); a function expression or an
+//     arrow that returns one (`const s = () => crypto.subtle`); a member key
+//     written out (`nc['createHash']`); and a require spelt
+//     `require(\`crypto\`)`, `(0, require)('crypto')`,
+//     `module.require('crypto')` or through `createRequire()`, called at
+//     once or kept in a name. These are flow-insensitive: a name that is
+//     crypto anywhere in its scope is crypto everywhere in it, which can
+//     only find more.
+//   * HAND-WRITTEN PRIMITIVES: a call of one of the functions `HAND_WRITTEN`
+//     lists on a binding of its module (`kerberos/krb5_primitives.js`'s MD4,
+//     MD5, HMAC-MD5 and RC4, which etype 23 needs and no runtime here
+//     offers), keyed like a node call, its API named
+//     `krb5_primitives.md4`. A primitive written out in a module this list
+//     does not name is NOT found: the walk finds calls of APIs, and cannot
+//     recognise an algorithm from its arithmetic. The list is the one place
+//     to name a new one.
 //   * UNRESOLVED CALLS: a call of one of node's DISTINCTIVE crypto names
 //     (`createHash`, `createCipheriv`, `publicEncrypt`, ...) on a receiver
 //     this walk could not resolve — an object handed in through a
@@ -61,11 +87,31 @@
 //     `kerberos/krb5_crypto.js`) from a file that is neither an engine nor
 //     `common/crypto.js`.
 //
-// WHAT IT CANNOT SEE, stated so nobody reads it as more: a method of an
-// object node's crypto returned (`keyObject.export()`,
-// `x509.verify(key)`) — the call that made the object is found, its
-// methods are not; and a package loaded by a name built at run time from
-// parts (none is, today).
+// WHAT IT CANNOT SEE, stated so nobody reads it as more:
+//
+//   * a method of an object node's crypto returned (`keyObject.export()`,
+//     `x509.verify(key)`) — the call that made the object is found, its
+//     methods are not;
+//   * crypto handed ACROSS a function or a module boundary: passed as an
+//     argument (`function f(c) { c.randomBytes(8) }; f(require('crypto'))`
+//     — a parameter is never node's crypto, which is what keeps a
+//     `crypto.js` binding named `crypto` from being one), exported by one
+//     file and called in another, or returned by a function the walk
+//     cannot name (a method, an immediately called function). A
+//     DISTINCTIVE name called on such a receiver is still reported as
+//     unresolved; `randomBytes`, `sign`, `verify`, `hash`, `digest` and the
+//     other names shared with this repository's own modules are not;
+//   * an alias the walk would have to evaluate: a member key or a module
+//     name built at run time (`nc[name]` on a receiver it knows is
+//     reported as `[computed]`; on one it does not, nothing), `Reflect`,
+//     `Function.prototype.call.call(...)`, `eval`, a getter, an object
+//     spread or `Object.assign()` of crypto into another object, an
+//     element of an array, and `require.cache` or
+//     `process.mainModule.require`;
+//   * cryptography written out by hand in a module `HAND_WRITTEN` does not
+//     list (see above);
+//   * a package loaded by a name built at run time from parts (none is,
+//     today).
 // ---------------------------------------------------------------------------
 
 const fs = require('fs');
@@ -130,6 +176,24 @@ const SUBTLE_APIS = [
   'unwrapKey', 'encapsulateKey', 'encapsulateBits', 'decapsulateKey',
   'decapsulateBits', 'getPublicKey'
 ];
+
+// The names the global object goes by. `globalThis.crypto` is Web Crypto,
+// and so is `g.crypto` after `const g = globalThis`.
+const GLOBAL_NAMES = ['globalThis', 'window', 'self', 'global'];
+
+// HAND-WRITTEN PRIMITIVES: modules of this repository that compute a
+// cryptographic algorithm in JavaScript themselves rather than calling node's
+// crypto or Web Crypto, by path from the root without `.js`, with the
+// functions that do. A call of one of those functions on a binding of the
+// module (`prim.md4(...)`) is a site, named `<module>.<function>`
+// (`krb5_primitives.md4`). `kerberos/krb5_primitives.js` writes out what
+// etype 23 (arcfour-hmac-md5, RFC 4757) needs and no runtime offers it: MD4
+// for the NT hash, RC4, and MD5 and HMAC-MD5, which Web Crypto lacks. Its
+// other exports (n-fold, the constant-time compare, byte plumbing) compute
+// no algorithm on their own.
+const HAND_WRITTEN = {
+  'kerberos/krb5_primitives': ['md4', 'md5', 'hmacMd5', 'rc4']
+};
 
 // This repository's crypto engines, by path from the root without `.js`:
 // what `common/crypto.js` rests on. A require of one from anywhere else is
@@ -334,7 +398,59 @@ function children(node) {
   return out;
 }
 
-// The module a `require('x')`, `import('x')` or `await import('x')` names.
+// The string a module specifier spells: a string literal, or a template
+// literal with no substitution (`require(\`crypto\`)`). Null for anything
+// built at run time.
+// Hot path (every call): no Entering/Leaving pair.
+function literalString(node) {
+  if (!node) {
+    return null;
+  }
+  if (node.type === 'Literal' && typeof node.value === 'string') {
+    return node.value;
+  }
+  if (node.type === 'TemplateLiteral' && node.expressions.length === 0 &&
+      node.quasis.length === 1) {
+    return node.quasis[0].value.cooked;
+  }
+  return null;
+}
+
+// Whether a callee is a require by its spelling alone: `require`,
+// `(0, require)`, or a function `createRequire()` (or
+// `module.createRequire()`) has just made. An alias of one (`const r =
+// createRequire(__filename)`) is resolved through the scopes instead, in
+// `discoverFile()`.
+// Hot path (every call): no Entering/Leaving pair.
+function isRequireCallee(callee) {
+  if (callee.type === 'Identifier') {
+    return callee.name === 'require';
+  }
+  if (callee.type === 'SequenceExpression') {
+    return isRequireCallee(
+      callee.expressions[callee.expressions.length - 1]);
+  }
+  if (callee.type === 'ParenthesizedExpression') {
+    return isRequireCallee(callee.expression);
+  }
+  return isCreateRequire(callee);
+}
+
+// Whether an expression is a call of `createRequire()`, whatever it is
+// reached through (`createRequire`, `module.createRequire`).
+// Hot path: no Entering/Leaving pair.
+function isCreateRequire(expr) {
+  if (!expr || expr.type !== 'CallExpression') {
+    return false;
+  }
+  const c = expr.callee;
+  return (c.type === 'Identifier' && c.name === 'createRequire') ||
+    (c.type === 'MemberExpression' && !c.computed &&
+     c.property.name === 'createRequire');
+}
+
+// The module a `require('x')`, `import('x')` or `await import('x')` names,
+// by the spellings `isRequireCallee()` knows.
 // Hot path (every node): no Entering/Leaving pair.
 function specifierOf(node) {
   if (!node) {
@@ -343,15 +459,12 @@ function specifierOf(node) {
   if (node.type === 'AwaitExpression') {
     return specifierOf(node.argument);
   }
-  if (node.type === 'CallExpression' && node.callee.type === 'Identifier' &&
-      node.callee.name === 'require' && node.arguments.length === 1 &&
-      node.arguments[0].type === 'Literal' &&
-      typeof node.arguments[0].value === 'string') {
-    return node.arguments[0].value;
+  if (node.type === 'CallExpression' && isRequireCallee(node.callee) &&
+      node.arguments.length === 1) {
+    return literalString(node.arguments[0]);
   }
-  if (node.type === 'ImportExpression' && node.source.type === 'Literal' &&
-      typeof node.source.value === 'string') {
-    return node.source.value;
+  if (node.type === 'ImportExpression') {
+    return literalString(node.source);
   }
   return null;
 }
@@ -494,6 +607,83 @@ function namesALoad(node, parents) {
     /PACKAGE|MODULE|SDK/.test(parent.id.name);
 }
 
+// The name a member expression reads: `a.b`'s `b`, and `a['b']`'s too when
+// the key is written out. Null for a key computed at run time.
+// Hot path (every member): no Entering/Leaving pair.
+function propertyName(member) {
+  if (!member.computed) {
+    return member.property.type === 'Identifier' ? member.property.name :
+      null;
+  }
+  return literalString(member.property);
+}
+
+// The dotted path of a member expression rooted at a name or `this`
+// (`lib.c`, `this.subtle`), or null.
+// Hot path: no Entering/Leaving pair.
+function memberPath(expr) {
+  if (!expr) {
+    return null;
+  }
+  if (expr.type === 'Identifier') {
+    return expr.name;
+  }
+  if (expr.type === 'ThisExpression') {
+    return 'this';
+  }
+  if (expr.type === 'MemberExpression') {
+    const prop = propertyName(expr);
+    const base = memberPath(expr.object);
+    return prop !== null && base !== null ? base + '.' + prop : null;
+  }
+  return null;
+}
+
+// Whether a kind is one of crypto's (anything but nothing and `other`).
+// Hot path: no Entering/Leaving pair.
+function isCryptoKind(kind) {
+  return !!kind && kind !== 'other';
+}
+
+// What reading `prop` of something of kind `inner` gives: an object of
+// crypto's, or one of its functions (`api:<name>`), or null.
+// Hot path: no Entering/Leaving pair.
+function memberKind(inner, prop) {
+  if (!inner || prop === null) {
+    return null;
+  }
+  if (inner === 'node') {
+    if (prop === 'webcrypto') {
+      return 'web';
+    }
+    if (prop === 'subtle') {
+      return 'subtle';
+    }
+    return NODE_APIS.indexOf(prop) >= 0 ? 'api:' + prop : null;
+  }
+  if (inner === 'web') {
+    if (prop === 'subtle') {
+      return 'subtle';
+    }
+    return WEB_APIS.indexOf(prop) >= 0 ? 'api:webcrypto.' + prop : null;
+  }
+  if (inner === 'subtle') {
+    return SUBTLE_APIS.indexOf(prop) >= 0 ? 'api:subtle.' + prop : null;
+  }
+  if (inner === 'global') {
+    if (prop === 'crypto') {
+      return 'web';
+    }
+    return GLOBAL_NAMES.indexOf(prop) >= 0 ? 'global' : null;
+  }
+  if (inner.indexOf('prims:') === 0) {
+    const engine = inner.slice('prims:'.length);
+    return HAND_WRITTEN[engine].indexOf(prop) >= 0 ?
+      'api:' + path.posix.basename(engine) + '.' + prop : null;
+  }
+  return null;
+}
+
 // One file's discoveries.
 function discoverFile(rel, source, packageNames) {
   log.debug("Entering discoverFile().");
@@ -503,74 +693,144 @@ function discoverFile(rel, source, packageNames) {
   const packages = Object.create(null);
   const engines = Object.create(null);
   // A stack of scopes; each maps a declared name to what it is bound to:
-  // { kind: 'node' | 'web' | 'subtle' | 'api' | 'other', returns?: kind,
-  //   api?: name }.
+  // { kind, returns? }. `kind` is `node` (node's crypto), `web` (a Web
+  // Crypto object), `subtle`, `global` (the global object), `require` (a
+  // require function), `prims:<engine>` (a hand-written primitives module,
+  // HAND_WRITTEN), `api:<name>` (one crypto function, taken off its object)
+  // or `other`; `returns` is what a function bound to the name hands back.
   const scopes = [];
-  // What each function declaration of the file returns, if it returns node's
-  // crypto, Web Crypto or a SubtleCrypto: filled by the first pass, read by
-  // the second, so a call written above the function it calls is resolved.
+  // Which node opened each scope, so that a name assigned later is found
+  // again where it was declared.
+  const scopeKeys = new Map();
+  // What each function of the file returns, if it returns any of crypto's
+  // kinds: filled by the first pass, read by the second, so a call written
+  // above the function it calls is resolved. Keyed by the function's name
+  // (a declaration, or the name a function expression is bound to).
   const returnKinds = Object.create(null);
+  // A name declared one way and ASSIGNED crypto later (`let c; c =
+  // require('crypto')`, or a destructuring assignment): the declaration's
+  // scope and name, to the kind assigned. Filled in both passes; read where
+  // the name is declared, so a use written above the assignment resolves.
+  // It never lowers a binding: once a name is crypto anywhere, it is.
+  const assigned = Object.create(null);
+  // Crypto stored on an object (`lib.c = require('crypto')`, `const lib =
+  // { c: require('crypto') }`, `this.subtle = crypto.subtle`), by its
+  // dotted path, file-wide.
+  const memberKinds = Object.create(null);
   let firstPass = true;
+
+  function scopeIndexOf(name) {
+    log.debug("Entering scopeIndexOf().");
+    for (let i = scopes.length - 1; i >= 0; i--) {
+      if (Object.prototype.hasOwnProperty.call(scopes[i], name)) {
+        log.debug("Leaving scopeIndexOf(). Bound.");
+        return i;
+      }
+    }
+    log.debug("Leaving scopeIndexOf(). Free.");
+    return -1;
+  }
 
   function lookup(name) {
     log.debug("Entering lookup().");
-    for (let i = scopes.length - 1; i >= 0; i--) {
-      if (Object.prototype.hasOwnProperty.call(scopes[i], name)) {
-        log.debug("Leaving lookup(). Bound.");
-        return scopes[i][name];
-      }
-    }
-    log.debug("Leaving lookup(). Free.");
-    return null;
+    const i = scopeIndexOf(name);
+    log.debug("Leaving lookup().");
+    return i >= 0 ? scopes[i][name] : null;
   }
 
-  // What an expression evaluates to, as far as crypto goes.
+  // Binds a name in a scope, unless an assignment found it crypto.
+  function setBinding(scope, name, binding) {
+    log.debug("Entering setBinding().");
+    const late = assigned[scopeKeys.get(scope) + ':' + name];
+    scope[name] = !isCryptoKind(binding.kind) && late ? late : binding;
+    log.debug("Leaving setBinding().");
+  }
+
+  // The module a call loads: by spelling (`specifierOf()`), through a name
+  // bound to a require (`const r = createRequire(__filename)`), or
+  // `module.require()`.
+  function specOf(node) {
+    log.debug("Entering specOf().");
+    let answer = specifierOf(node);
+    if (answer === null && node.type === 'CallExpression' &&
+        node.arguments.length === 1 &&
+        (node.callee.type === 'Identifier' ||
+         (node.callee.type === 'MemberExpression' &&
+          propertyName(node.callee) === 'require')) &&
+        kindOf(node.callee) === 'require') {
+      answer = literalString(node.arguments[0]);
+    }
+    log.debug("Leaving specOf().");
+    return answer;
+  }
+
+  // What an expression evaluates to, as far as crypto goes (a kind, as the
+  // scopes hold them), or null.
   function kindOf(expr) {
     log.debug("Entering kindOf().");
     let answer = null;
     if (!expr) {
       answer = null;
     } else if (expr.type === 'AwaitExpression' ||
-               expr.type === 'ParenthesizedExpression') {
+               expr.type === 'ParenthesizedExpression' ||
+               expr.type === 'ChainExpression') {
       answer = kindOf(expr.argument || expr.expression);
+    } else if (expr.type === 'SequenceExpression') {
+      answer = kindOf(expr.expressions[expr.expressions.length - 1]);
     } else if (expr.type === 'Identifier') {
       const bound = lookup(expr.name);
       if (bound) {
-        answer = bound.kind;
+        answer = bound.kind === 'other' && expr.name === 'require' ?
+          'require' : bound.kind;
       } else if (expr.name === 'crypto') {
         answer = 'web';
-      } else if (expr.name === 'subtle') {
-        answer = null;
+      } else if (GLOBAL_NAMES.indexOf(expr.name) >= 0) {
+        answer = 'global';
+      } else if (expr.name === 'require') {
+        answer = 'require';
       }
-    } else if (expr.type === 'MemberExpression' && !expr.computed &&
-               expr.property.type === 'Identifier') {
-      const prop = expr.property.name;
-      const inner = kindOf(expr.object);
-      if (prop === 'webcrypto' && inner === 'node') {
-        answer = 'web';
-      } else if (prop === 'subtle' && (inner === 'web' || inner === 'node')) {
-        answer = 'subtle';
-      } else if (prop === 'crypto' && expr.object.type === 'Identifier' &&
-                 /^(globalThis|window|self|global)$/.test(expr.object.name) &&
-                 !lookup(expr.object.name)) {
-        answer = 'web';
-      } else if (prop === 'crypto' && expr.object.type === 'MemberExpression' &&
-                 !expr.object.computed &&
-                 expr.object.property.name === 'env') {
+    } else if (expr.type === 'ThisExpression') {
+      answer = null;
+    } else if (expr.type === 'MemberExpression') {
+      const prop = propertyName(expr);
+      if (prop === 'crypto' && expr.object.type === 'MemberExpression' &&
+          propertyName(expr.object) === 'env') {
         // A static surface's runtime reaches the browser through the
         // environment it was handed (`this.env.crypto`, #570).
         answer = 'web';
+      } else if (prop === 'require' && expr.object.type === 'Identifier' &&
+                 expr.object.name === 'module') {
+        answer = 'require';
+      } else {
+        answer = memberKind(kindOf(expr.object), prop);
+      }
+      if (!answer) {
+        const where = memberPath(expr);
+        if (where !== null && memberKinds[where]) {
+          answer = memberKinds[where];
+        }
       }
     } else if (expr.type === 'CallExpression') {
-      if (isNodeCrypto(specifierOf(expr))) {
+      const spec = specOf(expr);
+      const callee = expr.callee;
+      if (isNodeCrypto(spec)) {
         answer = 'node';
-      } else if (expr.callee.type === 'Identifier' &&
-                 lookup(expr.callee.name) &&
-                 lookup(expr.callee.name).returns) {
+      } else if (spec && /^\./.test(spec) &&
+                 HAND_WRITTEN[resolveRelative(spec)]) {
+        answer = 'prims:' + resolveRelative(spec);
+      } else if (isCreateRequire(expr)) {
+        answer = 'require';
+      } else if (callee.type === 'MemberExpression' &&
+                 propertyName(callee) === 'bind' &&
+                 /^api:/.test(kindOf(callee.object) || '')) {
+        // `c.sign.bind(c)`: the same function, bound.
+        answer = kindOf(callee.object);
+      } else if (callee.type === 'Identifier' && lookup(callee.name) &&
+                 lookup(callee.name).returns) {
         // A function declared to hand back node's crypto, Web Crypto or a
         // SubtleCrypto (`krb5_crypto.js`'s `subtle()`, `crypto.js`'s
         // `argon2Api()`), as the first pass found it.
-        answer = lookup(expr.callee.name).returns;
+        answer = lookup(callee.name).returns;
       }
     } else if (expr.type === 'LogicalExpression' ||
                expr.type === 'ConditionalExpression') {
@@ -581,42 +841,136 @@ function discoverFile(rel, source, packageNames) {
     return answer;
   }
 
-  // What a declarator with this initialiser binds its names to.
-  function bindDeclarator(scope, id, init) {
-    log.debug("Entering bindDeclarator().");
-    const kind = kindOf(init);
-    if (id.type === 'Identifier') {
-      scope[id.name] = { kind: kind || 'other' };
-    } else if (id.type === 'ObjectPattern' && (kind === 'node' ||
-                                               kind === 'web')) {
-      id.properties.forEach(function (p) {
+  // A relative specifier from this file, as a path from the root with no
+  // extension.
+  function resolveRelative(spec) {
+    log.debug("Entering resolveRelative().");
+    const out = path.posix.normalize(
+      path.posix.join(path.posix.dirname(rel), spec))
+      .replace(/\.(js|ts)$/, '');
+    log.debug("Leaving resolveRelative().");
+    return out;
+  }
+
+  // What a pattern binds when the value it takes apart is of `kind`: a list
+  // of [name, binding], each crypto or `other`.
+  function bindingsOf(pattern, kind) {
+    log.debug("Entering bindingsOf().");
+    const out = [];
+    if (!pattern) {
+      log.debug("Leaving bindingsOf(). Nothing.");
+      return out;
+    }
+    if (pattern.type === 'Identifier') {
+      out.push([pattern.name, { kind: kind || 'other' }]);
+    } else if (pattern.type === 'AssignmentPattern') {
+      log.debug("Leaving bindingsOf(). A default.");
+      return bindingsOf(pattern.left, kind);
+    } else if (pattern.type === 'ObjectPattern' && isCryptoKind(kind)) {
+      pattern.properties.forEach(function (p) {
         if (p.type !== 'Property' || !p.key) {
           patternNames(p, []).forEach(function (n) {
-            scope[n] = { kind: 'other' };
+            out.push([n, { kind: 'other' }]);
           });
           return;
         }
-        const key = p.key.name || p.key.value;
-        const names = patternNames(p.value, []);
-        names.forEach(function (n) {
-          if (key === 'webcrypto') {
-            scope[n] = { kind: 'web' };
-          } else if (key === 'subtle') {
-            scope[n] = { kind: 'subtle' };
-          } else if ((kind === 'node' && NODE_APIS.indexOf(key) >= 0) ||
-                     (kind === 'web' && WEB_APIS.indexOf(key) >= 0)) {
-            scope[n] = { kind: 'api', api: key };
-          } else {
-            scope[n] = { kind: 'other' };
-          }
+        const key = p.computed ? literalString(p.key) :
+          (p.key.name || p.key.value);
+        bindingsOf(p.value, memberKind(kind, key)).forEach(function (b) {
+          out.push(b);
         });
       });
     } else {
-      patternNames(id, []).forEach(function (n) {
-        scope[n] = { kind: 'other' };
+      patternNames(pattern, []).forEach(function (n) {
+        out.push([n, { kind: 'other' }]);
       });
     }
+    log.debug("Leaving bindingsOf().");
+    return out;
+  }
+
+  // Whether a node is a function written as an expression.
+  function isFunctionValue(node) {
+    log.debug("Entering isFunctionValue().");
+    const answer = !!node && (node.type === 'FunctionExpression' ||
+                              node.type === 'ArrowFunctionExpression');
+    log.debug("Leaving isFunctionValue().");
+    return answer;
+  }
+
+  // What a declarator with this initialiser binds its names to.
+  function bindDeclarator(scope, id, init) {
+    log.debug("Entering bindDeclarator().");
+    bindingsOf(id, kindOf(init)).forEach(function (b) {
+      if (id.type === 'Identifier' && isFunctionValue(init)) {
+        b[1].returns = returnKinds[id.name] || null;
+      }
+      setBinding(scope, b[0], b[1]);
+    });
+    if (id.type === 'Identifier' && init && init.type === 'ObjectExpression') {
+      storeMembers(id.name, init);
+    }
     log.debug("Leaving bindDeclarator().");
+  }
+
+  // Crypto stored in an object literal's members, under `base`.
+  function storeMembers(base, object) {
+    log.debug("Entering storeMembers().");
+    object.properties.forEach(function (p) {
+      if (p.type !== 'Property' || p.kind !== 'init') {
+        return;
+      }
+      const key = p.computed ? literalString(p.key) :
+        (p.key.name || (typeof p.key.value === 'string' ? p.key.value : null));
+      if (key === null) {
+        return;
+      }
+      if (p.value.type === 'ObjectExpression') {
+        storeMembers(base + '.' + key, p.value);
+        return;
+      }
+      const kind = kindOf(p.value);
+      if (isCryptoKind(kind)) {
+        memberKinds[base + '.' + key] = kind;
+      }
+    });
+    log.debug("Leaving storeMembers().");
+  }
+
+  // `x = <crypto>`, `({ createHash: h } = require('crypto'))` and
+  // `lib.c = <crypto>`: the names or paths assigned take the kind, where
+  // they were declared.
+  function assign(node) {
+    log.debug("Entering assign().");
+    const left = node.left;
+    if (left.type === 'MemberExpression') {
+      const where = memberPath(left);
+      if (where !== null) {
+        if (node.right.type === 'ObjectExpression') {
+          storeMembers(where, node.right);
+        } else if (isCryptoKind(kindOf(node.right))) {
+          memberKinds[where] = kindOf(node.right);
+        }
+      }
+      log.debug("Leaving assign(). A member.");
+      return;
+    }
+    bindingsOf(left, kindOf(node.right)).forEach(function (b) {
+      if (left.type === 'Identifier' && isFunctionValue(node.right) &&
+          returnKinds[left.name]) {
+        b[1].returns = returnKinds[left.name];
+      }
+      if (!isCryptoKind(b[1].kind) && !b[1].returns) {
+        return;
+      }
+      const i = Math.max(scopeIndexOf(b[0]), 0);
+      if (!scopes.length) {
+        return;
+      }
+      scopes[i][b[0]] = b[1];
+      assigned[scopeKeys.get(scopes[i]) + ':' + b[0]] = b[1];
+    });
+    log.debug("Leaving assign().");
   }
 
   // The names a scope-opening node declares directly (and, for a function
@@ -626,7 +980,7 @@ function discoverFile(rel, source, packageNames) {
     if (/Function/.test(node.type)) {
       node.params.forEach(function (p) {
         patternNames(p, []).forEach(function (n) {
-          scope[n] = { kind: 'other' };
+          setBinding(scope, n, { kind: 'other' });
         });
       });
       if (node.type === 'FunctionExpression' && node.id) {
@@ -671,15 +1025,12 @@ function discoverFile(rel, source, packageNames) {
         stmt.specifiers.forEach(function (s) {
           if (!nodeCrypto) {
             scope[s.local.name] = { kind: 'other' };
-          } else if (s.type === 'ImportSpecifier' &&
-                     NODE_APIS.indexOf(s.imported.name) >= 0) {
-            scope[s.local.name] = { kind: 'api', api: s.imported.name };
-          } else if (s.type === 'ImportSpecifier' &&
-                     s.imported.name === 'webcrypto') {
-            scope[s.local.name] = { kind: 'web' };
-          } else {
+          } else if (s.type === 'ImportSpecifier') {
             scope[s.local.name] = {
-              kind: s.type === 'ImportSpecifier' ? 'other' : 'node' };
+              kind: memberKind('node', s.imported.name ||
+                               s.imported.value) || 'other' };
+          } else {
+            scope[s.local.name] = { kind: 'node' };
           }
         });
       }
@@ -700,9 +1051,7 @@ function discoverFile(rel, source, packageNames) {
     if (pkg) {
       packages[pkg] = true;
     } else if (spec && /^\./.test(spec)) {
-      const target = path.posix.normalize(
-        path.posix.join(path.posix.dirname(rel), spec))
-        .replace(/\.(js|ts)$/, '');
+      const target = resolveRelative(spec);
       if (!inEngineLayer(rel) && isEngine(target)) {
         engines[target] = true;
       }
@@ -713,34 +1062,64 @@ function discoverFile(rel, source, packageNames) {
   // The API a call reaches, or null.
   function callOf(node) {
     log.debug("Entering callOf().");
-    const callee = node.callee;
+    let callee = node.callee;
+    while (callee.type === 'ChainExpression' ||
+           callee.type === 'ParenthesizedExpression') {
+      callee = callee.expression;
+    }
     let answer = null;
-    if (callee.type === 'Identifier') {
-      const bound = lookup(callee.name);
-      if (bound && bound.kind === 'api') {
-        answer = { api: bound.api };
-      }
-    } else if (callee.type === 'MemberExpression' && !callee.computed &&
-               callee.property.type === 'Identifier') {
-      const prop = callee.property.name;
+    if (callee.type === 'MemberExpression') {
+      const prop = propertyName(callee);
       const kind = kindOf(callee.object);
-      if (kind === 'node' && NODE_APIS.indexOf(prop) >= 0) {
-        answer = { api: prop };
-      } else if (kind === 'web' && WEB_APIS.indexOf(prop) >= 0) {
-        answer = { api: 'webcrypto.' + prop };
-      } else if (kind === 'subtle' && SUBTLE_APIS.indexOf(prop) >= 0) {
-        answer = { api: 'subtle.' + prop };
-      } else if ((!kind || kind === 'other') &&
+      const reached = kindOf(callee);
+      if (/^api:/.test(reached || '')) {
+        answer = { api: reached.slice(4) };
+      } else if ((prop === 'call' || prop === 'apply') &&
+                 /^api:/.test(kind || '')) {
+        // `crypto.createHash.call(crypto, 'sha256')`.
+        answer = { api: kind.slice(4) };
+      } else if (prop === null &&
+                 (['node', 'web', 'subtle', 'global'].indexOf(kind) >= 0 ||
+                  /^prims:/.test(kind || ''))) {
+        // `nodeCrypto[name](...)`: which API is chosen at run time, so it is
+        // reported for a person to inventory rather than guessed.
+        answer = { api: '[computed]', unresolved: true };
+      } else if (prop !== null && !isCryptoKind(kind) &&
                  DISTINCTIVE.indexOf(prop) >= 0) {
         answer = { api: prop, unresolved: true };
       }
-    } else if (callee.type === 'MemberExpression' && callee.computed &&
-               ['node', 'web', 'subtle'].indexOf(kindOf(callee.object)) >= 0) {
-      // `nodeCrypto[name](...)`: which API is chosen at run time, so it is
-      // reported for a person to inventory rather than guessed.
-      answer = { api: '[computed]', unresolved: true };
+    } else {
+      // A name, or anything else that evaluates to a function: `h(...)`
+      // where `h` was taken off node's crypto, a bound one, a function
+      // returned by another.
+      const reached = kindOf(callee);
+      if (/^api:/.test(reached || '')) {
+        answer = { api: reached.slice(4) };
+      }
     }
     log.debug("Leaving callOf().");
+    return answer;
+  }
+
+  // The name of the function a `return` or an arrow's body belongs to, for
+  // `returnKinds`: a declaration's, or the name a function expression is
+  // bound to (`const s = () => crypto.subtle`).
+  function functionName(fn, parents, at) {
+    log.debug("Entering functionName().");
+    let answer = null;
+    if (fn.type === 'FunctionDeclaration' && fn.id) {
+      answer = fn.id.name;
+    } else if (isFunctionValue(fn)) {
+      const q = parents[at - 1];
+      if (q && q.type === 'VariableDeclarator' && q.init === fn &&
+          q.id.type === 'Identifier') {
+        answer = q.id.name;
+      } else if (q && q.type === 'AssignmentExpression' && q.right === fn &&
+                 q.left.type === 'Identifier') {
+        answer = q.left.name;
+      }
+    }
+    log.debug("Leaving functionName().");
     return answer;
   }
 
@@ -750,6 +1129,7 @@ function discoverFile(rel, source, packageNames) {
     if (scoped) {
       const scope = Object.create(null);
       scopes.push(scope);
+      scopeKeys.set(scope, node.type + '@' + node.start);
       declare(node, scope);
     }
     if (node.type === 'VariableDeclarator' && scopes.length) {
@@ -758,7 +1138,12 @@ function discoverFile(rel, source, packageNames) {
       const top = scopes[scopes.length - 1];
       bindDeclarator(top, node.id, node.init);
     }
-    const spec = specifierOf(node) ||
+    if (node.type === 'AssignmentExpression' && node.operator === '=') {
+      assign(node);
+    }
+    const spec = (node.type === 'CallExpression' ||
+                  node.type === 'ImportExpression' ||
+                  node.type === 'AwaitExpression' ? specOf(node) : null) ||
       (node.type === 'ImportDeclaration' ? node.source.value : null);
     if (spec) {
       noteSpecifier(spec);
@@ -768,18 +1153,26 @@ function discoverFile(rel, source, packageNames) {
       packages[node.value] = true;
     }
     if (firstPass) {
+      let kind = null;
+      let fn = null;
+      let at = -1;
       if (node.type === 'ReturnStatement' && node.argument) {
-        const kind = kindOf(node.argument);
-        let fn = null;
+        kind = kindOf(node.argument);
         for (let i = parents.length - 1; i >= 0 && !fn; i--) {
           if (/Function/.test(parents[i].type)) {
             fn = parents[i];
+            at = i;
           }
         }
-        if (kind && kind !== 'other' && kind !== 'api' && fn &&
-            fn.type === 'FunctionDeclaration' && fn.id) {
-          returnKinds[fn.id.name] = kind;
-        }
+      } else if (node.type === 'ArrowFunctionExpression' && node.expression) {
+        kind = kindOf(node.body);
+        fn = node;
+        at = parents.length;
+      }
+      const name = fn && isCryptoKind(kind) ?
+        functionName(fn, parents.concat([node]), at) : null;
+      if (name) {
+        returnKinds[name] = kind;
       }
     } else if (node.type === 'CallExpression' ||
                node.type === 'NewExpression') {
