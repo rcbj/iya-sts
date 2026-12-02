@@ -117,13 +117,15 @@ to where it belongs:
 * **A value is bound to its data key.** The envelope's version and data key
   id are authenticated with the value. A value copied into a row that claims
   a different key does not decrypt.
-* **A value is opened only as the kind of data, and in the realm, it was
-  sealed for.** Every reader names the kind of data it reads, and a value
-  whose data key is of another kind is refused (`STS-KEYS-0259`): a sealed
-  value copied from one kind of field into another, such as a recovery-code
-  vault into an authenticator secret, does not open. Where a reader knows
-  the realm (a person's second-factor secrets, the token inventories), a
-  value under another realm's data key is refused too (`STS-KEYS-0260`).
+* **A value is checked against the kind of data, and the realm, it was
+  sealed for.** Every reader names the kind of data it reads, and where it
+  knows the realm (a person's second-factor secrets, the token
+  inventories) it names that too. A value bound to its record (version 3,
+  below) whose data key is of another kind or another realm's is refused
+  (`STS-KEYS-0259`, `STS-KEYS-0260`). A version-2 value is still opened,
+  and the mismatch is logged once under the same code: its kind and realm
+  were never bound to it, and refusing would leave stored data unreadable
+  after an upgrade.
 * **A value that belongs to one record is bound to that record.** A
   person's TOTP, HOTP and YubiKey OTP secrets, their recovery codes and
   their identity verifications are bound to the realm, the person's
@@ -140,9 +142,9 @@ to where it belongs:
   A release before 1.2.0 cannot read the version-3 envelope, so in a cluster
   the service writes one only while every live node reports 1.2.0 or later.
   During a rolling upgrade, or while the cluster's membership has not been
-  read, a person's secret is sealed in version 2 as before: still bound to
-  its data key, kind of data and realm, and bound to its record at a later
-  write once the last older node has left. A service with no cluster writes
+  read, a person's secret is sealed in version 2 as before. It is still
+  bound to its data key, a mismatched kind or realm is logged, and it is
+  bound to its record at a later write once the last older node has left. A service with no cluster writes
   version 3 at once.
 * **Values sealed before 1.2.0 are bound to their data key only, and still
   open.** Each is re-sealed bound to its record the next time it is
@@ -152,8 +154,8 @@ to where it belongs:
   who can write the database.
 * **What is not bound to a record.** Everything else this service seals
   (sessions, tokens, settings, application credentials, signing keys) is
-  bound to its data key, its kind of data and, where the reader knows it,
-  its realm. Anyone holding the KEK can unwrap every data key, so all of
+  bound to its data key; a mismatch of its kind of data or, where the
+  reader knows it, its realm is logged. Anyone holding the KEK can unwrap every data key, so all of
   these bindings defend against someone who can write the database but does
   not hold the KEK.
 * **A data key is bound to its id, scope, realm and kind of data.** The KEK

@@ -14,9 +14,11 @@
 //      open; version 2 still reads; `dekIdOf()` reads both.
 //   B. `keystore.open()`: a value under a DEK of another class
 //      (STS-KEYS-0259), another realm (0260) or bound to another record
-//      (0261) is refused; an unbound (version-2) value still opens for a
-//      reader naming a record; `anyClass` opens any class; a version-2 value
-//      under a `rehomed` DEK opens for its reader; `reseal()` keeps the
+//      (0261) is refused when it is version 3; an unbound (version-2) value
+//      still opens for a reader naming a record, and read as another class
+//      or for another realm it opens and the mismatch is said once;
+//      `anyClass` opens any class; a version-2 value under a `rehomed` DEK
+//      opens for its reader; `reseal()` keeps the
 //      binding; `classOf()` names the class without opening.
 //   C. `credentials.ts`: a person's TOTP, HOTP, YubiKey OTP secret and
 //      recovery codes are sealed bound to their entryUUID; a secret copied
@@ -225,8 +227,40 @@ async function run(t) {
                           { binding: 'person|default|u-2|totp' }) === 'old',
             'B10. an unbound (version-2) value opens for a reader naming a ' +
             'record: every value sealed before the binding is one');
-    t.equal(keystore.open(unbound, 'hotp-secret'), null,
-            'B11. but not as another class');
+    // A VERSION-2 MISMATCH IS SAID, NOT REFUSED: its class and realm were
+    // never bound to it, and a refusal would leave stored data unopenable.
+    const said = [];
+    const bunyanProto = require('bunyan').prototype;
+    const originalWarn = bunyanProto.warn;
+    bunyanProto.warn = function () {
+      said.push(Array.prototype.join.call(arguments, ' '));
+      return originalWarn.apply(this, arguments);
+    };
+    let asOther = null;
+    let asOtherAgain = null;
+    let inOtherRealm = null;
+    try {
+      asOther = keystore.open(unbound, 'hotp-secret');
+      asOtherAgain = keystore.open(unbound, 'hotp-secret');
+      inOtherRealm = keystore.open(unbound, 'totp-secret',
+                                   { realm: 'other-realm' });
+    } finally {
+      bunyanProto.warn = originalWarn;
+    }
+    const count = function (code) {
+      log.debug("Entering count().");
+      log.debug("Leaving count().");
+      return said.filter(function (line) {
+        return line.indexOf(code) >= 0;
+      }).length;
+    };
+    t.check(asOther === 'old' && asOtherAgain === 'old' &&
+            count('STS-KEYS-0259') === 1,
+            'B11. a version-2 value read as another class opens, and is ' +
+            'said once (STS-KEYS-0259) for two reads', JSON.stringify(said));
+    t.check(inOtherRealm === 'old' && count('STS-KEYS-0260') === 1,
+            'B11b. and read for another realm opens, said once ' +
+            '(STS-KEYS-0260)', JSON.stringify(said));
     const rehomed = keystore.seal('moved', 'rehomed', 'cell');
     t.equal(keystore.open(rehomed, 'totp-secret'), 'moved',
             'B12. a version-2 value under a `rehomed` data key opens for ' +

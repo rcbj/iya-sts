@@ -6940,15 +6940,21 @@ function sealWasRefused() {
 // the envelope say:
 //
 //   * **THE CLASS.** A caller passing a label is reading that class of data,
-//     and the DEK must be of that class (`dekClass(label)`), STS-KEYS-0259.
+//     and the DEK should be of that class (`dekClass(label)`), STS-KEYS-0259:
+//     a version-3 value under another class is refused (the class is in its
+//     AAD); a version-2 value is opened and the mismatch said once
+//     (`noteAdvisory()`), since its class was never bound to it and a
+//     refusal would make stored data unopenable after an upgrade.
 //     Every reader's label is its writer's (each was checked); the two
 //     exceptions are `cell_rehome.ts`, which opens every sealed attribute of
 //     a person it moves and passes `anyClass`, and a version-2 value under a
 //     `rehomed` DEK, which a re-homing before this date sealed whatever it
 //     was, and which still opens for its reader.
 //   * **THE REALM**, where the caller names one (`options.realm`): the DEK
-//     must be that realm's, STS-KEYS-0260. Most readers cannot say (a flush
-//     reads every realm's rows), so it is asked only where one is given.
+//     should be that realm's, STS-KEYS-0260 — refused for a version-3
+//     value, said once and opened for a version-2 one, as for the class.
+//     Most readers cannot say (a flush reads every realm's rows), so it is
+//     asked only where one is given.
 //   * **THE RECORD**, where the caller names one (`options.binding`, a
 //     string or a list of the strings it may have been sealed under): a
 //     version-3 value must carry the digest of one of them, STS-KEYS-0261.
@@ -6957,7 +6963,9 @@ function sealWasRefused() {
 //     it writes it.
 //
 // A refusal answers null, as a value that will not open always has, so every
-// reader's existing handling applies; the code says which it was.
+// reader's existing handling applies; the code says which it was. A
+// version-2 value is refused for none of the three: it carries no binding,
+// and a class or realm mismatch on one is said, not refused.
 // ---------------------------------------------------------------------------
 const REHOMED_CLASS = 'rehomed';
 
@@ -7087,20 +7095,42 @@ function bindingOf(options) {
 
 // Why a sealed value under `rec` is not opened for this caller, or null:
 // `{ code, why }`.
+// What has been said about version-2 values under STS-KEYS-0259/0260, per
+// data key, label and code, bounded like `dekMissWarned`.
+const advisoriesSaid = new Set();
+
+function noteAdvisory(refused, id, label) {
+  log.debug("Entering noteAdvisory().");
+  const key = refused.code + '|' + id + '|' + dekClass(label);
+  if (!advisoriesSaid.has(key)) {
+    if (advisoriesSaid.size < MAX_DERIVED_DEKS) {
+      advisoriesSaid.add(key);
+    }
+    log.warn(errorCodes.tag(refused.code) + 'keystore: a sealed "' +
+             dekClass(label) + '" value under the data encryption key "' +
+             id + '" was opened, though ' + refused.why + '. It is a ' +
+             'version-2 value, whose class and realm are not bound to it; ' +
+             'a reader and a writer that name its class differently, or a ' +
+             'copy in the store. Said once per key and label.');
+  }
+  log.debug("Leaving noteAdvisory().");
+}
+
 function openRefusal(rec, ciphertext, label, options) {
   log.debug("Entering openRefusal().");
   const opts = options || {};
   const stored = crypto.envelopeBindingOf(ciphertext) || '';
+  // `advisory` for a version-2 value (`stored` empty): said, and opened.
   if (label && !opts.anyClass && rec.cls !== dekClass(label) &&
       !(rec.cls === REHOMED_CLASS && !stored)) {
     log.debug("Leaving openRefusal(). Another class.");
-    return { code: 'STS-KEYS-0259',
+    return { code: 'STS-KEYS-0259', advisory: !stored,
              why: 'its data encryption key is of the class "' + rec.cls +
                   '" and it was read as "' + dekClass(label) + '"' };
   }
   if (opts.realm !== undefined && dekRealm(opts.realm) !== rec.realm) {
     log.debug("Leaving openRefusal(). Another realm.");
-    return { code: 'STS-KEYS-0260',
+    return { code: 'STS-KEYS-0260', advisory: !stored,
              why: 'its data encryption key is the "' + rec.realm +
                   '" realm\'s and it was read for the "' +
                   dekRealm(opts.realm) + '" realm' };
@@ -7147,7 +7177,16 @@ function open(ciphertext, label, options) {
     return null;
   }
   const refused = openRefusal(rec, ciphertext, label, options);
-  if (refused) {
+  if (refused && refused.advisory) {
+    // A VERSION-2 VALUE IS OPENED AND SAID, once per data key, label and
+    // code in this process: its class and realm are not in its AAD, a
+    // reader whose label differs from its writer's can hide from an audit
+    // (the escrowed PIV key did), and refusing would leave stored data
+    // unopenable after an upgrade. A copy from another class or realm is
+    // of little use without the plaintext anyway; the copy that matters,
+    // within one class and realm, only the version-3 binding stops.
+    noteAdvisory(refused, id, label);
+  } else if (refused) {
     // REFUSED, NOT OPENED, and said: a value whose DEK or binding is not
     // what its reader expects was put where it is by something other than
     // its writer — a copy between records, realms or classes in the store.
@@ -10083,6 +10122,7 @@ function reset() {
   dekActive.clear();
   derivedHere.clear();
   dekMissWarned.clear();
+  advisoriesSaid.clear();
   dekSweepAt = 0;
   dekDrops += 1;
   dekReloadAt = 0;

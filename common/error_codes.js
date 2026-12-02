@@ -4416,20 +4416,23 @@ const CODES = [
       'token itself (RFC 8725 section 3.1). A defect in the caller.',
     spec: 'the verification fails as an invalid token would' },
   { code: 'STS-KEYS-0259',
-    summary: 'A sealed value was not opened because its data encryption ' +
-      'key is of another data class than the one its reader reads (a ' +
-      'TOTP secret read where a recovery-code vault is expected, say). ' +
-      'This service seals each class under its own key, so the value was ' +
-      'copied there in the store.',
-    spec: 'a warning log line; the read fails as it would for a value ' +
-      'that does not open' },
+    summary: 'A sealed value\'s data encryption key is of another data ' +
+      'class than the one its reader reads (a TOTP secret read where a ' +
+      'recovery-code vault is expected, say). A version-2 value is opened ' +
+      'and this is logged once per key and reader: its class was never ' +
+      'bound to it, so a reader naming the class differently from its ' +
+      'writer, or a copy in the store. A version-3 (bound) value is ' +
+      'refused: it was copied there in the store.',
+    spec: 'a warning log line; a version-3 value fails as one that does ' +
+      'not open, a version-2 value is used' },
   { code: 'STS-KEYS-0260',
-    summary: 'A sealed value was not opened because its data encryption ' +
-      'key belongs to another realm than the one its reader reads for. ' +
-      'No data key is shared between realms, so the value was copied ' +
-      'there in the store.',
-    spec: 'a warning log line; the read fails as it would for a value ' +
-      'that does not open' },
+    summary: 'A sealed value\'s data encryption key belongs to another ' +
+      'realm than the one its reader reads for. A version-2 value is ' +
+      'opened and this is logged once per key and reader; a version-3 ' +
+      '(bound) value is refused. No data key is shared between realms, so ' +
+      'the value was copied there in the store.',
+    spec: 'a warning log line; a version-3 value fails as one that does ' +
+      'not open, a version-2 value is used' },
   { code: 'STS-KEYS-0261',
     summary: 'A sealed value bound to its record (a person\'s TOTP, HOTP ' +
       'or YubiKey OTP secret, recovery codes or identity verifications, a ' +
