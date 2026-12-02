@@ -8,6 +8,7 @@
   "portal": "अपने खाते पर जाएँ",
   "diagnostics": "निदान",
   "application": "अनुप्रयोग (client_id)",
+  "unverifiedHintClient": "अस्वीकृत id_token_hint में बताया गया client_id (असत्यापित)",
   "applicationName": "अनुप्रयोग का नाम",
   "redirectUri": "अनुरोधित redirect_uri",
   "postLogoutRedirectUri": "अनुरोधित post_logout_redirect_uri",
