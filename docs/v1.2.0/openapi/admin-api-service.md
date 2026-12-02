@@ -4908,6 +4908,20 @@ Scope: `admin:read`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `databaseLogin` | object |  | Whether this service rotates its own database password (#2412, ASVS 5.0.0 13.3.4): on, or off and why (the reason, naming the fix, and its console catalog key); the service account and destination it is rotated through; the engine; the interval in days; the last rotation and the next due (ISO 8601); and the consecutive failures with when the last rotation was tried (its code is on the audit row). |
+| `databaseLogin.account` | string, or null |  |  |
+| `databaseLogin.destination` | string, or null |  |  |
+| `databaseLogin.engine` | string, or null |  |  |
+| `databaseLogin.failures` | number |  |  |
+| `databaseLogin.intervalDays` | integer, or null |  |  |
+| `databaseLogin.lastAttemptAt` | string, or null |  |  |
+| `databaseLogin.nextDueAt` | string, or null |  |  |
+| `databaseLogin.offReason` | string |  |  |
+| `databaseLogin.offReasonKey` | string, or null |  |  |
+| `databaseLogin.on` | boolean |  |  |
+| `databaseLogin.provider` | string |  |  |
+| `databaseLogin.rotatedAt` | string, or null |  |  |
+| `databaseLogin.secretName` | string, or null |  |  |
 | `failed` | list |  |  |
 | `failed[]` | string |  |  |
 | `kekHeld` | boolean |  |  |

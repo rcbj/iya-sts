@@ -427,6 +427,8 @@ const SITES = {
     ['jose-kem', { createPublicKey: 1, diffieHellman: 1 }],
   'common/crypto.js#montgomeryPrivate': ['jose-kem', { createPrivateKey: 1 }],
   'common/crypto.js#montgomeryPublic': ['jose-kem', { createPublicKey: 1 }],
+  'common/crypto.js#mysqlNativePasswordHash':
+    ['password-hashing', { createHash: 2 }],
   'common/crypto.js#nistDh': ['jose-kem', { createECDH: 1 }],
   'common/crypto.js#nistPublic': ['jose-kem', { createECDH: 1 }],
   'common/crypto.js#nodePublicKeyOf':
@@ -483,6 +485,9 @@ const SITES = {
   'common/crypto.js#rsaPrivateDecrypt': ['cms', { privateDecrypt: 1 }],
   'common/crypto.js#scepContentDecrypt': ['cms', { createDecipheriv: 1 }],
   'common/crypto.js#scepContentEncrypt': ['cms', { createCipheriv: 1 }],
+  'common/crypto.js#scramSha256Verifier':
+    ['password-hashing', { createHash: 1, createHmac: 2, pbkdf2Sync: 1,
+                           randomBytes: 1 }],
   'common/crypto.js#sealContent': ['jose-encryption', { createCipheriv: 2 }],
   // ASVS 11.7.2: the keyed-digest HMAC key a label derives, held as a
   // KeyObject.

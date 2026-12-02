@@ -49,7 +49,9 @@ that tag are `sts_sessions_subject_band`, `sts_sessions_started` and the
 version-32 row. `postgres/upgrade-1.0.0.sql` builds those on a running
 store. Running `schema.sql` again on that store also drops and rebuilds
 `sts_ldap_entries_asked_names`, which version 31 already has, and sets the
-application password again. MariaDB's counterpart is
+application password again when `-v sts_app_password=` is given (without
+it, since #2412, an existing role's password is left alone, which a service
+that rotates its own database password needs). MariaDB's counterpart is
 `mariadb/upgrade-1.0.0.sql` (the started index only).
 
 A version-32 service started on a 1.0.0 database before the script still

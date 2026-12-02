@@ -61,6 +61,10 @@ SET SESSION sql_mode = 'STRICT_ALL_TABLES,NO_ZERO_DATE,NO_ENGINE_SUBSTITUTION,PI
 -- THE FOUR PARAMETERS. A user variable that was never set is NULL, so a value
 -- given with `--init-command` wins and a run with none takes the default.
 SET @sts_app_user := COALESCE(@sts_app_user, 'sts_app');
+-- Whether a password was GIVEN (#2412): only then is an existing account's
+-- password set, so a re-run against a service that rotates its own database
+-- password does not put the default back.
+SET @sts_app_password_given := @sts_app_password IS NOT NULL;
 SET @sts_app_password := COALESCE(@sts_app_password, 'sts_app');
 SET @sts_app_host := COALESCE(@sts_app_host, '%');
 SET @sts_app_require_ssl := COALESCE(@sts_app_require_ssl, 0);
@@ -772,8 +776,8 @@ INSERT IGNORE INTO sts_schema (version) VALUES (34);
 SET @sts_app_account := CONCAT('''', REPLACE(@sts_app_user, '''', ''''''), '''@''', REPLACE(@sts_app_host, '''', ''''''), '''');
 SET @sts_app_database := CONCAT('`', REPLACE(DATABASE(), '`', '``'), '`');
 
-EXECUTE IMMEDIATE CONCAT('CREATE USER IF NOT EXISTS ', @sts_app_account);
-EXECUTE IMMEDIATE CONCAT('ALTER USER ', @sts_app_account, ' IDENTIFIED BY ''', REPLACE(@sts_app_password, '''', ''''''), '''');
+EXECUTE IMMEDIATE CONCAT('CREATE USER IF NOT EXISTS ', @sts_app_account, ' IDENTIFIED BY ''', REPLACE(@sts_app_password, '''', ''''''), '''');
+EXECUTE IMMEDIATE IF(@sts_app_password_given, CONCAT('ALTER USER ', @sts_app_account, ' IDENTIFIED BY ''', REPLACE(@sts_app_password, '''', ''''''), ''''), 'DO 0');
 EXECUTE IMMEDIATE CONCAT('REVOKE ALL PRIVILEGES ON *.* FROM ', @sts_app_account);
 EXECUTE IMMEDIATE CONCAT('REVOKE GRANT OPTION ON *.* FROM ', @sts_app_account);
 EXECUTE IMMEDIATE CONCAT('GRANT SELECT, INSERT, UPDATE, DELETE ON ', @sts_app_database, '.* TO ', @sts_app_account);

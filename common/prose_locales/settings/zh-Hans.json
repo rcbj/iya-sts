@@ -12155,6 +12155,18 @@
     "en": "81c3618a73d5aca7",
     "text": "在启动时、连接池打开之前读取一次"
   },
+  "persistence.databasePasswordWriteCredential|label": {
+    "en": "b4fad671ca8cfe2b",
+    "text": "用于轮换数据库密码的写入凭据"
+  },
+  "persistence.databasePasswordWriteCredential|description": {
+    "en": "e95b49dca11abc2b",
+    "text": "一个可以在 `persistence.databasePasswordProvider` 和 `persistence.databasePasswordRef` 指定的位置写入数据库密码的凭据：对 `vault` 是 Vault 令牌，否则是该提供方的机密目标所接受的 JSON。设置了它且密码从机密存储读取时，本服务会把自己的数据库登录作为默认领域中的服务账户 `sts-database-login` 来轮换：先把新密码推送到存储，再修改数据库角色，默认每 30 天一次（其服务账户配置文件为 `database-login`）。它被密封在机密目标 `sts-database-password` 上，从不显示。留空（默认）则关闭轮换。请以文件（`STS_DATABASE_PASSWORD_WRITE_CREDENTIAL_FILE`）而非环境变量的方式提供。"
+  },
+  "persistence.databasePasswordWriteCredential|restartReason": {
+    "en": "d6d25f4c5da5bd3e",
+    "text": "启动时读取一次，在设置数据库登录时"
+  },
   "persistence.databasePasswordRefreshS|label": {
     "en": "71cad603acb1dbf2",
     "text": "每隔多久重新读取数据库密码（秒）"
