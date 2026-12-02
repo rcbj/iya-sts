@@ -1550,5 +1550,17 @@
   "mode.why.default": {
     "en": "108a941d7ea44a81",
     "text": "inställningen är endast för utvecklingsläge."
+  },
+  "mode.requirements.xml-rsa-floor.what": {
+    "en": "733c9f83d366bffd",
+    "text": "En XML-signatur verifieras endast med en RSA-nyckel på minst saml.xmlSignatureMinRsaBits"
+  },
+  "mode.requirements.xml-rsa-floor.development": {
+    "en": "8a5a4d572a9e85ce",
+    "text": "Inget golv (saml.xmlSignatureMinRsaBits är 0), så en partner med en 1024-bitarsnyckel kan provas."
+  },
+  "mode.requirements.xml-rsa-floor.product": {
+    "en": "c247aba28f522ebb",
+    "text": "En RSA-nyckel under 2048 bitar nekas (STS-KEYS-0255) och ett certifikat med en sådan registreras inte (STS-KEYS-0256), om inte dess hash finns i saml.xmlSignatureRsaExemptKeys. En nyckel som registrerades före 1.2.0 fortsätter verifiera genom 1.2.x medan saml.xmlSignatureRsaHonourGrandfathered är på; var och en listas nedan."
   }
 }

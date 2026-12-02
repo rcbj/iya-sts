@@ -284,5 +284,8 @@
   "labelClientSecret": "क्लाइंट सीक्रेट",
   "buttonAddProvider": "जोड़ें",
   "providerDocs": "प्रदाता का दस्तावेज़",
-  "providerRealmOff": "इस विश्वास क्षेत्र में उपभोक्ता और सामाजिक प्रदाता बंद हैं, इसलिए यह संबंध हर साइन इन तब तक अस्वीकार करता है जब तक <code>federation.consumerProviders</code> चालू न हो।"
+  "providerRealmOff": "इस विश्वास क्षेत्र में उपभोक्ता और सामाजिक प्रदाता बंद हैं, इसलिए यह संबंध हर साइन इन तब तक अस्वीकार करता है जब तक <code>federation.consumerProviders</code> चालू न हो।",
+  "grandfatheredIntro": "ये RSA कुंजियाँ 2048 बिट से कम हैं और 1.2.0 से पहले पंजीकृत हुई थीं ({at} को दर्ज)। ये 1.2.x के दौरान XML हस्ताक्षर सत्यापित करती रहेंगी और 1.3.0 से अस्वीकार होंगी। भागीदार से 2048 बिट या अधिक की कुंजी माँगें, या दिखाया गया मान <code>saml.xmlSignatureRsaExemptKeys</code> में जोड़कर किसी एक को बनाए रखें।",
+  "grandfatheredRow": "<strong>{partners}</strong>: {bits}-बिट की RSA कुंजी। 1.2.x के बाद इसे बनाए रखने के लिए <code>{value}</code> को <code>saml.xmlSignatureRsaExemptKeys</code> में जोड़ें।",
+  "grandfatheredOff": "<code>saml.xmlSignatureRsaHonourGrandfathered</code> बंद है, इसलिए ये कुंजियाँ अभी अस्वीकार होती हैं।"
 }

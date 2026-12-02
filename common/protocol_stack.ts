@@ -2169,6 +2169,17 @@ class ProtocolStack {
     // beside the krbtgt rotation for a reader; the store, the scheduler and
     // the keystore are reached lazily, so the order is for a reader too.
     require('../persistence/granting_index_backfill').install();
+    // 23b-iii-c. THE XML RSA FLOOR'S UPGRADE STEP (#2404): a library FIRST
+    // LOADED at 18-core by `admin-core/admin_views.ts`, whose load fills
+    // `common/crypto.js`'s grandfathered-key slot (rule 3e) and marks a
+    // realm created on 1.2.0 empty; here its install registers the one-time
+    // per-realm job, after `ldap/ldap_server` (21) and the federation
+    // register, which its run reads lazily.
+    require('./xml_rsa_grandfathered').install();
+    // 23b-iii-d. THE KEYTAB EXPORTS BEFORE 1.2.0 (#2404, option B): a
+    // library, one scheduler job, no route; the audit log, the directory and
+    // the person-key register reached lazily.
+    require('../kerberos/krb5_keytab_backfill').install();
     // 23b-iv. OPENID PROVIDER COMMANDS (#151): the library — Command Tokens
     // on the shared outbound queue, tenant runs, the account-state register
     // — whose wire step registers the `oauth2.command-sweep` job and adds it

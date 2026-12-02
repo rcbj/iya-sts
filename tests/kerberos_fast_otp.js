@@ -419,7 +419,7 @@ async function productChild() {
     const body = { kdcOptions: [], cname: { type: 1, name: [name] },
                    realm: REALM, sname: { type: 2, name: ['krbtgt', REALM] },
                    till: new Date(Date.now() + 3600000), nonce: nonce,
-                   etypes: [18] };
+                   etypes: o.etypes || [18] };
     const raw = msgs.encKdcReqBody(body);
     const inner = await build(armorKey);
     const fastBytes = codec.encFastReq({ fastOptions: o.fastOptions || [],
@@ -540,7 +540,8 @@ async function productChild() {
   const PW = 'Correct-Horse-Battery-9!';
   // The realm's attribute policy (#396) requires givenName, sn and mail of
   // every person in product mode.
-  ['kfotp', 'kfreq', 'kfrealm', 'kfnone', 'kflimit'].forEach(function (who) {
+  ['kfotp', 'kfreq', 'kfrealm', 'kfnone', 'kflimit',
+   'kfotp20'].forEach(function (who) {
     directory.createUser(who, { invent: false, attributes: {
       givenName: 'Fast', sn: who, mail: who + '@example.test' } });
     credentials.setPassword(who, PW);
@@ -552,6 +553,13 @@ async function productChild() {
   const confirmCode = codeAt(began, confirmAt);
   out.steps.confirmed = credentials.confirmTotpEnrolment('kfotp',
                                                          confirmCode).ok;
+  // A SECOND HOLDER, for the PIN over an RFC 8009 enctype (#2404): their
+  // aes256-cts-hmac-sha384-192 key is made at krb5.s2kIterations' 210000 in
+  // product, and the PIN must be derived at that count to match it.
+  const began20 = credentials.beginTotpEnrolment('kfotp20', {});
+  const confirm20At = Date.now();
+  out.steps.confirmed20 = credentials.confirmTotpEnrolment('kfotp20',
+    codeAt(began20, confirm20At)).ok;
   out.steps.required = credentials.setMfaRequired('kfreq', true).ok;
   out.demand = {
     otp: personKeys.personSecondFactor('kfotp'),
@@ -671,6 +679,29 @@ async function productChild() {
                   strengthened: good.strengthened, flags: good.flags };
   out.otpReplay = brief(await fastReq('kfotp',
     otpRequest(challenge, cookie, PW, nextCode)));
+  // --- 4d-ii. the PIN over enctype 20, whose key is at a raised count ---
+  const keys20 = personKeys.personKeys('kfotp20');
+  out.otp20Iterations = keys20 && keys20.iterations
+    ? keys20.iterations[20] : null;
+  const first20 = await fastReq('kfotp20', async function () {
+    return [];
+  }, { etypes: [20] });
+  const challenge20Pa = (first20.padata || []).filter(function (p) {
+    return p.type === codec.PA.OTP_CHALLENGE;
+  })[0];
+  const cookie20 = (first20.padata || []).filter(function (p) {
+    return p.type === codec.PA.FX_COOKIE;
+  })[0];
+  const challenge20 = challenge20Pa
+    ? codec.readOtpChallenge(challenge20Pa.value) : null;
+  const next20 = codeAt(began20, confirm20At + began20.period * 1000);
+  out.otp20WrongPin = challenge20 ? brief(await fastReq('kfotp20',
+    otpRequest(challenge20, cookie20, 'Not-The-Password-1!', next20),
+    { etypes: [20] })) : null;
+  const good20 = challenge20 ? await fastReq('kfotp20',
+    otpRequest(challenge20, cookie20, PW, next20), { etypes: [20] }) : null;
+  out.otp20Good = good20 ? { ok: good20.ok, code: good20.code,
+    eText: good20.eText, finishedOk: good20.finishedOk } : null;
   // THE SAME REQUEST, BYTE FOR BYTE: the armor opens (its Authenticator is
   // not what is checked for replay), and the encrypted challenge inside it is
   // the ciphertext the KDC has already spent.
@@ -1002,6 +1033,18 @@ function otpPreauthentication(t, r) {
   t.check(!r.otpReplay.ok && r.otpReplay.code === 24,
           'the same code a second time is refused',
           JSON.stringify(r.otpReplay));
+  t.check(r.steps.confirmed20 === true && r.otp20Iterations === 210000,
+          'a holder\'s aes256-cts-hmac-sha384-192 key is made at 210000 ' +
+          'iterations in product (#2404)', JSON.stringify({
+            confirmed: r.steps.confirmed20, iterations: r.otp20Iterations }));
+  t.check(!!r.otp20WrongPin && !r.otp20WrongPin.ok &&
+          r.otp20WrongPin.code === 24,
+          'over enctype 20 a wrong PIN is still PREAUTH_FAILED',
+          JSON.stringify(r.otp20WrongPin));
+  t.check(!!r.otp20Good && r.otp20Good.ok && r.otp20Good.finishedOk,
+          'and the RIGHT password as the PIN signs in: it is derived at the ' +
+          'held key\'s 210000 iterations, not the RFC default (#2404)',
+          JSON.stringify(r.otp20Good));
   log.debug("Leaving otpPreauthentication().");
 }
 

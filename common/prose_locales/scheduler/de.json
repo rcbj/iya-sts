@@ -942,5 +942,21 @@
   "schedAdmin.message.queuedAgain": {
     "en": "29c8136a0695fb5e",
     "text": "Ein Lauf von {{job}} ist eingereiht (einer war es bereits; dieser ist es). Der Leader des Schedulers startet ihn bei seinem nächsten Tick."
+  },
+  "sched.jobs.saml.xml-rsa-grandfather.title": {
+    "en": "c81ba6d12848048c",
+    "text": "XML-Signaturschlüssel unter der RSA-Untergrenze erfasst"
+  },
+  "sched.jobs.saml.xml-rsa-grandfather.describe": {
+    "en": "242fec32a53aadc0",
+    "text": "Erfasst einmal pro Realm die RSA-Schlüssel unter 2048 Bit, die seine SAML-Anwendungen, Föderationspartner und gespeicherten Zertifikate halten, damit sie bis einschließlich 1.2.x XML-Signaturen prüfen, solange saml.xmlSignatureRsaHonourGrandfathered an ist; aus, sobald der Realm erfasst ist (#2404)."
+  },
+  "sched.jobs.krb5.keytab-export-backfill.title": {
+    "en": "24d1ceb8c63a942c",
+    "text": "Keytab-Exporte aus dem Audit-Log gelesen"
+  },
+  "sched.jobs.krb5.keytab-export-backfill.describe": {
+    "en": "9bc979025eab2d4e",
+    "text": "Markiert einmal pro Realm anhand der krb5.keytab.person-Zeilen im Audit-Log jede Person, deren vor 1.2.0 exportierte Keytab noch ihre aktuelle Schlüsselversion enthält, damit sie gewarnt wird, bevor ihre nächste Anmeldung sie ersetzt; aus, sobald der Realm erledigt ist (#2404)."
   }
 }

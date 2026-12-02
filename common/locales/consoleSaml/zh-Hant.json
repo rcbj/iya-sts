@@ -205,5 +205,8 @@
   "idpInitiated.endpoint": "該協定本身的端點：",
   "idpInitiated.missing": "它目前還無法運作：該應用程式沒有已註冊的 <code>{attributes}</code>，因此在這裡發起的登入無處可去。",
   "idpInitiated.opensTitle": "在新分頁中開啟並發起登入",
-  "idpInitiated.unnamed": "無名稱"
+  "idpInitiated.unnamed": "無名稱",
+  "saml2.grandfatheredIntro": "這些 RSA 金鑰小於 2048 位元，且在 1.2.0 之前已註冊（記錄於 {at}）。它們在 1.2.x 期間仍可驗證 XML 簽章，從 1.3.0 起將被拒絕。請向合作方索取 2048 位元或更長的金鑰，或將所示值加入 <code>saml.xmlSignatureRsaExemptKeys</code> 以保留某個金鑰。",
+  "saml2.grandfatheredRow": "<strong>{partners}</strong>：{bits} 位元 RSA 金鑰。將 <code>{value}</code> 加入 <code>saml.xmlSignatureRsaExemptKeys</code> 可在 1.2.x 之後保留。",
+  "saml2.grandfatheredOff": "<code>saml.xmlSignatureRsaHonourGrandfathered</code> 已關閉，因此這些金鑰現在會被拒絕。"
 }

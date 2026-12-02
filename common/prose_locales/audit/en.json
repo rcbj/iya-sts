@@ -441,6 +441,7 @@
   "audit.actions.group.set-mail.label": "A group was given an address, or its address was taken away",
   "audit.actions.group.set-policy.label": "A group was given a named policy, or the name was cleared",
   "audit.actions.krb5.keytab.person.label": "A person's keytab was made from a password in hand",
+  "audit.actions.krb5.keytab.superseded.label": "A person's exported keytab was superseded by new keys",
   "audit.actions.logout.backchannel.retry.label": "A dead back-channel Logout Token delivery was retried",
   "audit.actions.oauth.device-secret.revoke.label": "A Native SSO device secret was revoked",
   "audit.actions.oauth2.ciba.notify.label": "A CIBA ping or push notification was delivered or failed",

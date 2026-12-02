@@ -750,9 +750,12 @@ function xmlSignatureKeyTypeUsable(type) {
  * verifies.
  *
  * @param certificate - the certificate
+ * @param options - `{ partner }` for a registration on an existing entry,
+ *   or `{ verifying: true }` for a key held to verify with now (a trust
+ *   anchor), which the grandfather record admits as a signature is
  * @returns the problem, or empty when it can
  */
-function xmlSignatureKeyProblem(certificate) {
+function xmlSignatureKeyProblem(certificate, options) {
   log.debug("Entering xmlSignatureKeyProblem().");
   const found = verificationKeyFrom(certificate, null);
   if (found.problem) {
@@ -764,6 +767,14 @@ function xmlSignatureKeyProblem(certificate) {
   if (weakCurve) {
     log.debug("Leaving xmlSignatureKeyProblem(). " + weakCurve);
     return 'its public key is ' + weakCurve;
+  }
+  // UNDER THE REALM'S RSA FLOOR (ASVS 5.0.0 11.2.3): a certificate every
+  // signature of which would be refused is refused where it is registered.
+  const opts = options || {};
+  if (xmlRsaFloorVerdict(found.key, opts.verifying ? {}
+    : { registration: true, partner: opts.partner || null })) {
+    log.debug("Leaving xmlSignatureKeyProblem(). Under the RSA floor.");
+    return xmlRsaFloorRegistrationProblem(certificate, opts.partner);
   }
   const usable = xmlSignatureKeyTypeUsable(type);
   log.debug("Leaving xmlSignatureKeyProblem(). " + type + " usable=" + usable);
@@ -872,6 +883,327 @@ function xmlEcdsaCurveProblem(key) {
     'than P-256, which verifies no XML signature in product mode';
 }
 
+// ---------------------------------------------------------------------------
+// AN RSA FLOOR FOR THE XML SIGNATURES THIS SERVICE VERIFIES (ASVS 5.0.0
+// 11.2.3, rcbj's decision of 2026-12-01). Until then an XML signature (SAML,
+// WS-Federation, WS-Trust, the Redirect binding) verified with an RSA key of
+// any size, on the argument that XMLDSig names no floor and partners still
+// sign with 1024-bit keys. JOSE, certificates and PKINIT already hold 2048
+// (`rsaKeyProblem()`'s `minimumBits`); XML is held there too now, in
+// product, by `saml.xmlSignatureMinRsaBits` (2048 in product, 0 — no floor —
+// in development, where a partner on any key is exercised, as the curve rule
+// above does), per realm.
+//
+// ONE OLD PARTNER IS LET THROUGH BY ITS KEY, NOT BY LOWERING THE REALM:
+// `saml.xmlSignatureRsaExemptKeys` lists the SHA-256 of a key's
+// SubjectPublicKeyInfo. A key is what every XML path has in hand, whether the
+// partner is an application entry, a federation relationship, a WS-Trust or
+// WS-Federation signer or an RFC 7522 issuer, so one list here covers all of
+// them where an attribute per entry kind would have covered two. The refusal
+// is logged ONCE PER KEY per process (a partner sends many messages) with the
+// certificate's subject and the value to list, so an operator can see who
+// failed and what to paste.
+//
+// Checked where each verifier resolves its key, before any cryptography, so
+// the refusal is its own code (STS-KEYS-0255) and not "the signature does
+// not verify".
+// ---------------------------------------------------------------------------
+// The keys whose refusal was logged, oldest first: a bounded LRU (a Map's
+// insertion order), so a 257th key is logged and the least recently refused
+// one forgotten, rather than every key after the 256th going unsaid. No
+// timer: a key is moved to the end each time it is refused again.
+const xmlRsaFloorLogged = new Map();
+const XML_RSA_FLOOR_LOG_LIMIT = 256;
+
+// An entry of saml.xmlSignatureRsaExemptKeys, as it is compared: lower case,
+// colons removed.
+const XML_RSA_EXEMPT_KEY = /^[0-9a-f]{64}$/;
+
+// A KEY REGISTERED BEFORE THE FLOOR (#2404, rcbj's decision on the review of
+// #2408): `common/xml_rsa_grandfathered.js` records, once per realm, the
+// digests of the RSA keys under 2048 bits that were registered when 1.2.0
+// first ran, and they keep verifying through the 1.2.x line while
+// `saml.xmlSignatureRsaHonourGrandfathered` is on. That record is a
+// per-realm store this LEAF may not require (rule 3r), so the module hands
+// in how a digest is asked: `(thumbprint, partner) => boolean`, in the
+// ambient realm, `partner` naming the one entry a REGISTRATION is for (a
+// key grandfathered for one partner is not thereby registrable on another,
+// the review of #2408's S4). Empty is nobody grandfathered.
+let xmlRsaGrandfathered = null;
+// The keys whose verification under grandfathering was logged, a bounded
+// LRU as the refusal's is: one line per key per process, a state change.
+const xmlRsaGrandfatheredLogged = new Map();
+
+/**
+ * Hands in how a key digest is asked whether it was grandfathered: filled
+ * by `common/xml_rsa_grandfathered.js` when it loads.
+ *
+ * @param fn - `(thumbprint, partner) => boolean`, or null
+ */
+function setXmlRsaGrandfathered(fn) {
+  log.debug("Entering setXmlRsaGrandfathered().");
+  xmlRsaGrandfathered = typeof fn === 'function' ? fn : null;
+  log.debug("Leaving setXmlRsaGrandfathered().");
+}
+
+/**
+ * The lowercase hex SHA-256 of a key's SubjectPublicKeyInfo: the value
+ * `saml.xmlSignatureRsaExemptKeys` holds and the grandfathered record is
+ * keyed by.
+ *
+ * @param key - the public key
+ * @returns the digest
+ */
+function xmlRsaThumbprint(key) {
+  log.debug("Entering xmlRsaThumbprint().");
+  log.debug("Leaving xmlRsaThumbprint().");
+  return nodeCrypto.createHash('sha256')
+    .update(key.export({ type: 'spki', format: 'der' })).digest('hex');
+}
+
+/**
+ * A certificate's RSA key size and digest, for the record of keys
+ * registered under the floor; null for a key that is not RSA or a
+ * certificate that cannot be read.
+ *
+ * @param certificate - the certificate, PEM or base64 DER
+ * @returns `{ bits, thumbprint }`, or null
+ */
+function xmlRsaKeyFacts(certificate) {
+  log.debug("Entering xmlRsaKeyFacts().");
+  const found = verificationKeyFrom(certificate, null);
+  const key = found && found.key;
+  const type = String((key && key.asymmetricKeyType) || '');
+  if (found.problem || (type !== 'rsa' && type !== 'rsa-pss')) {
+    log.debug("Leaving xmlRsaKeyFacts(). Not an RSA key.");
+    return null;
+  }
+  log.debug("Leaving xmlRsaKeyFacts().");
+  return { bits: Number((key.asymmetricKeyDetails || {}).modulusLength || 0),
+           thumbprint: xmlRsaThumbprint(key) };
+}
+
+/**
+ * Says whether a key under the floor was grandfathered in this realm and
+ * the grandfathering is honoured, logging the first such use of each key
+ * in this process (STS-SAML-0122).
+ *
+ * @param thumbprint - the key's digest
+ * @param bits - its size
+ * @param floor - the floor it is under
+ * @param options - `{ partner, quiet }`: the one entry a registration is
+ *   for, and no log line (a registration is not a signature accepted)
+ * @returns true when it may verify
+ */
+function xmlRsaGrandfatheredUse(thumbprint, bits, floor, options) {
+  log.debug("Entering xmlRsaGrandfatheredUse().");
+  const opts = options || {};
+  let held = false;
+  try {
+    held = !!(xmlRsaGrandfathered &&
+              xmlRsaGrandfathered(thumbprint, opts.partner || null));
+  } catch (e) {
+    log.debug("Caught in xmlRsaGrandfatheredUse(): " +
+              ((e && e.message) || e));
+    held = false;
+  }
+  if (!held ||
+      config.value('saml.xmlSignatureRsaHonourGrandfathered') === false) {
+    log.debug("Leaving xmlRsaGrandfatheredUse(). Not honoured.");
+    return false;
+  }
+  if (!opts.quiet && !xmlRsaGrandfatheredLogged.has(thumbprint)) {
+    if (xmlRsaGrandfatheredLogged.size >= XML_RSA_FLOOR_LOG_LIMIT) {
+      xmlRsaGrandfatheredLogged.delete(
+        xmlRsaGrandfatheredLogged.keys().next().value);
+    }
+    xmlRsaGrandfatheredLogged.set(thumbprint, true);
+    log.warn(errorCodes.tag('STS-SAML-0122') + 'an XML signature by a ' +
+             bits + '-bit RSA key, under the ' + floor + ' bits ' +
+             'saml.xmlSignatureMinRsaBits requires, was accepted because the ' +
+             'key was registered before 1.2.0 (grandfathered). This stops ' +
+             'in 1.3.0: add ' + thumbprint + ' to ' +
+             'saml.xmlSignatureRsaExemptKeys to keep it. Logged once per key.');
+  }
+  log.debug("Leaving xmlRsaGrandfatheredUse(). Honoured.");
+  return true;
+}
+
+/**
+ * Answers whether an RSA key is under the realm's XML signature floor and
+ * not exempted by its key digest, with the facts a sentence needs.
+ *
+ * WHAT A REGISTRATION ASKS IS NOT WHAT A VERIFICATION ASKS (the review of
+ * #2408, S4). A signature is accepted by the exempt list or by the
+ * grandfather record. A REGISTRATION (`{ registration: true }`) is accepted
+ * by the exempt list, or by the grandfather record only for the entry the
+ * key was grandfathered on (`partner`): re-registering a partner's own
+ * grandfathered key (its metadata consumed again) keeps working, and the
+ * same digest on a NEW partner is refused. Neither logs STS-SAML-0122.
+ *
+ * @param key - the public key
+ * @param options - `{ registration, partner }`
+ * @returns null when the key may sign, else `{ bits, floor, thumbprint }`
+ */
+function xmlRsaFloorVerdict(key, options) {
+  log.debug("Entering xmlRsaFloorVerdict().");
+  const type = String((key && key.asymmetricKeyType) || '');
+  if (type !== 'rsa' && type !== 'rsa-pss') {
+    log.debug("Leaving xmlRsaFloorVerdict(). Not RSA.");
+    return null;
+  }
+  const floor = Math.floor(Number(config.value('saml.xmlSignatureMinRsaBits')));
+  const bits = Number((key.asymmetricKeyDetails || {}).modulusLength || 0);
+  if (!(floor > 0) || bits >= floor) {
+    log.debug("Leaving xmlRsaFloorVerdict(). " + bits + " bits allowed.");
+    return null;
+  }
+  const thumbprint = xmlRsaThumbprint(key);
+  const exempt = String(config.value('saml.xmlSignatureRsaExemptKeys') || '')
+    .split(',').map(function (one) {
+      return one.trim().toLowerCase().replace(/:/g, '');
+    });
+  if (exempt.indexOf(thumbprint) >= 0) {
+    log.debug("Leaving xmlRsaFloorVerdict(). Exempted by its key.");
+    return null;
+  }
+  const registration = !!(options && options.registration);
+  const asked = registration
+    ? (options.partner ? { partner: options.partner, quiet: true } : null)
+    : {};
+  if (asked && xmlRsaGrandfatheredUse(thumbprint, bits, floor, asked)) {
+    log.debug("Leaving xmlRsaFloorVerdict(). Grandfathered.");
+    return null;
+  }
+  log.debug("Leaving xmlRsaFloorVerdict(). " + bits + " bits refused.");
+  return { bits: bits, floor: floor, thumbprint: thumbprint };
+}
+
+/**
+ * Says whether an RSA key is under the realm's XML signature floor and not
+ * exempted by its key digest, logging a refused key once (a bounded LRU).
+ *
+ * @param found - `verificationKeyFrom()`'s answer
+ * @returns the problem, or empty when the key may verify
+ */
+function xmlRsaFloorProblem(found) {
+  log.debug("Entering xmlRsaFloorProblem().");
+  const verdict = xmlRsaFloorVerdict(found && found.key);
+  if (!verdict) {
+    log.debug("Leaving xmlRsaFloorProblem(). Allowed.");
+    return '';
+  }
+  if (xmlRsaFloorLogged.has(verdict.thumbprint)) {
+    xmlRsaFloorLogged.delete(verdict.thumbprint);
+  } else {
+    if (xmlRsaFloorLogged.size >= XML_RSA_FLOOR_LOG_LIMIT) {
+      xmlRsaFloorLogged.delete(xmlRsaFloorLogged.keys().next().value);
+    }
+    log.warn(errorCodes.tag('STS-KEYS-0255') + 'an XML signature by ' +
+             (found.subject ? '"' + found.subject + '"' : 'a bare key') +
+             ' was refused: its RSA key is ' + verdict.bits + ' bits and ' +
+             'saml.xmlSignatureMinRsaBits is ' + verdict.floor + '. To ' +
+             'accept this one partner, add its key digest ' +
+             verdict.thumbprint + ' to saml.xmlSignatureRsaExemptKeys. ' +
+             'Logged once per key.');
+  }
+  xmlRsaFloorLogged.set(verdict.thumbprint, true);
+  log.debug("Leaving xmlRsaFloorProblem(). " + verdict.bits +
+            " bits refused.");
+  return 'a ' + verdict.bits + '-bit RSA key, under the ' + verdict.floor +
+    ' bits saml.xmlSignatureMinRsaBits requires of an XML signature';
+}
+
+/**
+ * The refusal of a certificate registered to verify XML signatures (a
+ * service provider's or a federation partner's signing certificate, a
+ * person's or an application's stored certificate) whose RSA key is under
+ * the realm's floor and not exempted: the sentence a console and the API
+ * show, naming the two settings, or '' for a certificate it does not refuse.
+ *
+ * @param certificate - the certificate, PEM or base64 DER
+ * @param partner - `{ kind, name }`, the entry it is registered on, or
+ *   nothing for a new one
+ * @returns the sentence, or ''
+ */
+function xmlRsaFloorRegistrationProblem(certificate, partner) {
+  log.debug("Entering xmlRsaFloorRegistrationProblem().");
+  const found = verificationKeyFrom(certificate, null);
+  const verdict = found.problem ? null : xmlRsaFloorVerdict(found.key,
+    { registration: true, partner: partner || null });
+  if (!verdict) {
+    log.debug("Leaving xmlRsaFloorRegistrationProblem(). Not refused.");
+    return '';
+  }
+  log.debug("Leaving xmlRsaFloorRegistrationProblem(). " + verdict.bits);
+  return 'its RSA key is ' + verdict.bits + ' bits, under the ' +
+    verdict.floor + ' bits saml.xmlSignatureMinRsaBits requires of a key ' +
+    'that signs XML, so every signature it made would be refused. Lower ' +
+    'saml.xmlSignatureMinRsaBits, or list this key\'s SHA-256 ' +
+    verdict.thumbprint + ' in saml.xmlSignatureRsaExemptKeys, to register ' +
+    'it';
+}
+
+/**
+ * The write rule for `saml.xmlSignatureRsaExemptKeys`: every entry is the
+ * hex SHA-256 of a SubjectPublicKeyInfo, 64 characters once colons are
+ * removed.
+ *
+ * @param key - the setting written
+ * @param value - its parsed value
+ * @returns `{ code, problem }` for a refused entry, else null
+ */
+function xmlRsaExemptKeysWriteRule(key, value) {
+  log.debug("Entering xmlRsaExemptKeysWriteRule(). " + key);
+  if (key !== 'saml.xmlSignatureRsaExemptKeys') {
+    log.debug("Leaving xmlRsaExemptKeysWriteRule(). Another setting.");
+    return null;
+  }
+  const entries = (Array.isArray(value) ? value : String(value || '')
+    .split(',')).map(function (one) {
+    return String(one).trim();
+  }).filter(function (one) {
+    return one !== '';
+  });
+  const bad = entries.filter(function (one) {
+    return !XML_RSA_EXEMPT_KEY.test(one.toLowerCase().replace(/:/g, ''));
+  });
+  if (bad.length) {
+    log.debug("Leaving xmlRsaExemptKeysWriteRule(). " + bad.length +
+              " refused.");
+    return { code: 'STS-KEYS-0257', problem: 'saml.xmlSignatureRsaExemptKeys' +
+      ' holds the SHA-256 of each exempted key\'s SubjectPublicKeyInfo, 64 ' +
+      'hexadecimal characters (colons are ignored); ' + bad.length +
+      ' entr' + (bad.length === 1 ? 'y is' : 'ies are') + ' not one.' };
+  }
+  log.debug("Leaving xmlRsaExemptKeysWriteRule().");
+  return null;
+}
+config.addWriteRule(xmlRsaExemptKeysWriteRule);
+
+/**
+ * The entries of `saml.xmlSignatureRsaExemptKeys` as it stands that are not
+ * a key digest. The write rule refuses one written through a door; a value
+ * from the appconfig file or the environment reaches no door, so a start
+ * asks this and says so (STS-KEYS-0257, the review of #2408's N4): such an
+ * entry exempts nothing, and the operator meant it to.
+ *
+ * @returns the malformed entries, as written
+ */
+function xmlRsaExemptKeysMalformed() {
+  log.debug("Entering xmlRsaExemptKeysMalformed().");
+  const raw = config.value('saml.xmlSignatureRsaExemptKeys');
+  const bad = (Array.isArray(raw) ? raw : String(raw || '').split(','))
+    .map(function (one) {
+      return String(one).trim();
+    }).filter(function (one) {
+      return one !== '' &&
+        !XML_RSA_EXEMPT_KEY.test(one.toLowerCase().replace(/:/g, ''));
+    });
+  log.debug("Leaving xmlRsaExemptKeysMalformed(). " + bad.length);
+  return bad;
+}
+
 // THE ONE PRIMITIVE: does `signature` verify over `octets` under
 // `signatureMethod` with `key`? A key of the wrong type for the method is
 // `false` — another registered certificate may be the right one — and never a
@@ -901,9 +1233,10 @@ function verifyXmlSignatureValue(signatureMethod, key, octets, signature, pss) {
   }
   if ((row.family === 'rsa' || row.family === 'rsa-pss') &&
       rsaKeyProblem(key, 0)) {
-    // An exponent or a modulus that makes a forgery (#202, rsaKeyProblem());
-    // no size floor, XMLDSig has none and SAML partners still sign with
-    // 1024-bit keys.
+    // An exponent or a modulus that makes a forgery (#202, rsaKeyProblem()).
+    // The SIZE floor is not here: each verifier asks xmlRsaFloorProblem()
+    // where it resolves the key (ASVS 5.0.0 11.2.3), so the refusal carries
+    // its own code rather than reading as a signature that does not verify.
     log.debug("Leaving verifyXmlSignatureValue(). A forgeable RSA key.");
     return false;
   }
@@ -1217,6 +1550,15 @@ function verifyXmlSignature(xml, opts) {
              signatureMethod: signatureMethod, digestMethods: digestMethods,
              weak: algorithms.weak, sha1: algorithms.sha1,
              signerCertB64: keyInfoCert }, 'STS-KEYS-0014');
+  }
+  const floorProblem = found ? xmlRsaFloorProblem(found) : '';
+  if (floorProblem) {
+    log.debug('Leaving verifyXmlSignature(). Under the RSA floor.');
+    return errorCodes.mark({ ok: false, present: true,
+             why: 'the signature cannot be accepted: ' + floorProblem,
+             signatureMethod: signatureMethod, digestMethods: digestMethods,
+             weak: algorithms.weak, sha1: algorithms.sha1,
+             signerCertB64: keyInfoCert }, 'STS-KEYS-0255');
   }
 
   // THE NAMESPACES IN SCOPE, COPIED ONTO THE SIGNATURE (#37 follow-up;
@@ -1822,6 +2164,13 @@ function verifyWsSecuritySignature(xml, opts) {
              why: 'the signature cannot be checked: ' + found.problem }),
                            'STS-KEYS-0014');
   }
+  const floorProblem = xmlRsaFloorProblem(found);
+  if (floorProblem) {
+    log.debug("Leaving verifyWsSecuritySignature(). Under the RSA floor.");
+    return errorCodes.mark(Object.assign({}, reading, { ok: false,
+             why: 'the signature cannot be accepted: ' + floorProblem }),
+                           'STS-KEYS-0255');
+  }
   const doc = new xmldom.DOMParser().parseFromString(String(xml), 'text/xml');
   const header = directChildByLocal(doc.documentElement, 'Header');
   const security = directChildByLocal(header, 'Security');
@@ -2359,6 +2708,14 @@ function verifyQueryString(queryString, opts) {
     return errorCodes.mark({ ok: false, usable: false,
                              signatureMethod: sigAlg,
                              why: found.problem }, 'STS-KEYS-0060');
+  }
+  const floorProblem = xmlRsaFloorProblem(found);
+  if (floorProblem) {
+    log.debug('Leaving verifyQueryString(). Under the RSA floor.');
+    return errorCodes.mark({ ok: false, usable: false,
+                             signatureMethod: sigAlg,
+                             why: 'the signature cannot be accepted: ' +
+                                  floorProblem }, 'STS-KEYS-0255');
   }
   const signature = String(options.signature).replace(/\s+/g, '');
   if (!/^[A-Za-z0-9+/]*={0,2}$/.test(signature)) {
@@ -10536,8 +10893,12 @@ function sealInMemory(key, plain, aad) {
  */
 function openFromMemory(key, sealed, aad) {
   log.debug('Entering openFromMemory().');
-  const decipher = nodeCrypto.createDecipheriv('aes-256-gcm', key,
-    sealed.subarray(0, KEK_IV_BYTES));
+  // The tag length is pinned (ASVS 5.0.0 11.3.3), so a sealed value too
+  // short to hold a whole tag throws at setAuthTag() rather than being
+  // checked against fewer bits.
+  const decipher = /** @type {import('crypto').DecipherGCM} */ (
+    nodeCrypto.createDecipheriv('aes-256-gcm', key,
+      sealed.subarray(0, KEK_IV_BYTES), { authTagLength: BLOCK }));
   decipher.setAAD(aad);
   decipher.setAuthTag(sealed.subarray(KEK_IV_BYTES, KEK_IV_BYTES + BLOCK));
   const parts = [decipher.update(sealed.subarray(KEK_IV_BYTES + BLOCK)),
@@ -11013,6 +11374,24 @@ function encryptWithDek(dekId, key, plaintext, label) {
 }
 
 /**
+ * The refusal of a stored AES-GCM value or wrapped key whose tag is not
+ * GCM's full 128 bits, marked with its code (recorded, never sent).
+ *
+ * @param length - the tag's length in octets
+ * @returns the Error to throw
+ */
+function storedTagRefusal(length) {
+  log.debug('Entering storedTagRefusal(). ' + length);
+  log.warn(errorCodes.tag('STS-KEYS-0254') + 'a stored AES-GCM value ' +
+           'carries a ' + length + '-octet authentication tag and was ' +
+           'refused; this service writes 16.');
+  log.debug('Leaving storedTagRefusal().');
+  return errorCodes.mark(new Error('a stored AES-GCM value carries a ' +
+    '128-bit authentication tag; this one has ' + (length * 8) + ' bits'),
+  'STS-KEYS-0254');
+}
+
+/**
  * Decrypts a value `encryptWithDek()` wrote, and counts it.
  *
  * @param key - the DEK the value names (the caller looked it up by
@@ -11067,9 +11446,20 @@ function decryptWithDek(key, stored, label) {
     countKek(label, 'failures', 0, 0);
     throw new Error('an AES-256-GCM value needs a 32-byte key');
   }
+  if (tag.length !== BLOCK) {
+    // A SHORT TAG IS REFUSED, NOT CHECKED (ASVS 5.0.0 11.3.3). Node's GCM
+    // takes any tag from 4 octets up unless `authTagLength` pins it, so a
+    // stored value whose tag had been cut would be held to fewer bits.
+    // `encryptWithDek()` has only ever written GCM's full 16-octet tag.
+    countKek(label, 'failures', 0, 0);
+    log.debug('Leaving decryptWithDek(). A ' + tag.length + '-octet tag.');
+    throw storedTagRefusal(tag.length);
+  }
   let out = null;
   try {
-    const decipher = nodeCrypto.createDecipheriv('aes-256-gcm', key, iv);
+    const decipher = /** @type {import('crypto').DecipherGCM} */ (
+      nodeCrypto.createDecipheriv('aes-256-gcm', key, iv,
+                                  { authTagLength: BLOCK }));
     decipher.setAAD(envelopeAad(parts[3]));
     decipher.setAuthTag(tag);
     // THROWS ON A BAD TAG, and that is the whole point of GCM here: the
@@ -11192,12 +11582,22 @@ function unwrapDek(kek, wrapped, aad) {
     throw new Error('this is not a data encryption key wrapped by this ' +
                     'service');
   }
+  const tag = Buffer.from(parts[4], 'base64');
+  if (tag.length !== BLOCK) {
+    // decryptWithDek()'s rule: `wrapDek()` writes GCM's 16-octet tag, and a
+    // shorter one is refused before the cipher (ASVS 5.0.0 11.3.3).
+    countKek('data-keys', 'failures', 0, 0);
+    log.debug('Leaving unwrapDek(). A ' + tag.length + '-octet tag.');
+    throw storedTagRefusal(tag.length);
+  }
   let out = null;
   try {
-    const decipher = nodeCrypto.createDecipheriv(
-      'aes-256-gcm', dekWrappingKey(kek), Buffer.from(parts[3], 'base64'));
+    const decipher = /** @type {import('crypto').DecipherGCM} */ (
+      nodeCrypto.createDecipheriv(
+        'aes-256-gcm', dekWrappingKey(kek), Buffer.from(parts[3], 'base64'),
+        { authTagLength: BLOCK }));
     decipher.setAAD(Buffer.from(String(aad), 'utf8'));
-    decipher.setAuthTag(Buffer.from(parts[4], 'base64'));
+    decipher.setAuthTag(tag);
     // The two pieces are zeroed once joined (ASVS 11.7.2): the joined
     // copy is the one the caller makes a KeyObject of and zeroes.
     const part = decipher.update(Buffer.from(parts[5], 'base64'));
@@ -24442,6 +24842,10 @@ module.exports = {
   xmlSignatureAlgorithms: xmlSignatureAlgorithms,
   xmlAlgorithmVerdict: xmlAlgorithmVerdict,
   xmlSignatureKeyProblem: xmlSignatureKeyProblem,
+  xmlRsaFloorRegistrationProblem: xmlRsaFloorRegistrationProblem,
+  xmlRsaKeyFacts: xmlRsaKeyFacts,
+  setXmlRsaGrandfathered: setXmlRsaGrandfathered,
+  xmlRsaExemptKeysMalformed: xmlRsaExemptKeysMalformed,
   xmlSignatureKeyTypeUsable: xmlSignatureKeyTypeUsable,
   verifyXmlSignatureValue: verifyXmlSignatureValue,
   sha1SignaturesAllowed: sha1Allowed,
