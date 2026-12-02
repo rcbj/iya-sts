@@ -43,6 +43,8 @@ const config = require('../common/config');
 const errorCodes = require('../common/error_codes');
 const Branding = require('../common/branding');
 const ShellDocument = require('../common/shell_document');
+
+const SHARED_SCRIPTS = ShellDocument.scripts();
 const WebCardCss = require('../common/web_card_css');
 const WebDarkPalette = require('../common/web_dark_palette');
 const WebSurface = require('../common/web_surface');
@@ -163,7 +165,11 @@ function shellOf(branded) {
   log.debug("Entering shellOf().");
   const spec = { title: 'Sign in', stylesheets: ['/web/card.css?v=1'],
                  script: '/authn/signin.js', open: '', close: '',
-                 noscript: 'Needs its script.', loading: '' };
+                 noscript: 'Needs its script.', loading: '',
+                 // ONE SCRIPT SET FOR EVERY DRAWING (#2402): each set has a
+                 // nonce of its own, and A2 and D6 compare shells byte for
+                 // byte.
+                 scripts: SHARED_SCRIPTS };
   if (branded === false) {
     spec.branded = false;
   }

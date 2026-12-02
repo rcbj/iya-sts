@@ -2844,8 +2844,8 @@
     "text": "kapag walang wa ay inilalarawan nito ang sarili; ipinapakita ng wa=wsignin1.0 ang sign-in screen, o nagpo-POST ng token sa wreply kapag may session na"
   },
   "stsmetadata.endpoints./wsfed/autopost.js.what": {
-    "en": "776bf1ff104621c7",
-    "text": "Isinusumite ang form ng section 13.2.2. Hiwalay na resource sa halip na inline script sa parehong dahilan ng sa WebAuthn: itinatakda ng serbisyong ito ang script-src 'none' sa bawat response at niluluwagan iyon ng page na iyon sa 'self'. Kapag naka-off ang scripting, ang submit button ng page ang buong mekanismo, kaya may label ito para sa tao sa halip na nakatago."
+    "en": "d62fbcdabfad466a",
+    "text": "Isinusumite ang form ng section 13.2.2. Hiwalay na resource sa halip na inline script sa parehong dahilan ng sa WebAuthn: itinatakda ng serbisyong ito ang script-src 'none' sa bawat response at ang script na ito lang ang pinapayagan ng page na iyon, sa hash nito at sa nonce na bago sa bawat response, hindi kailanman 'self'. Kapag naka-off ang scripting, ang submit button ng page ang buong mekanismo, kaya may label ito para sa tao sa halip na nakatago."
   },
   "stsmetadata.endpoints./FederationMetadata/2007-06/FederationMetadata.xml.what": {
     "en": "085498b0e1009886",
@@ -2948,8 +2948,8 @@
     "text": "pareho, at ito ang parehong endpoint"
   },
   "stsmetadata.endpoints./saml2/autopost.js.what": {
-    "en": "c76db63cae4e6994",
-    "text": "Ang IKALIMANG scripted page sa serbisyong ito, at muling ginagawa ang argumento sa saml2_sso.js sa halip na sa pamamagitan ng analohiya: ang HTTP POST binding AY isang self-submitting form, kaya walang bersyon nito na walang script. Niluluwagan ang script-src sa 'self' na nagpapangalan sa iisang resource na ito, hindi kailanman 'unsafe-inline', at may dalang TUNAY NA SUBMIT BUTTON ang page — kapag naka-off ang scripting, ang button ang buong mekanismo."
+    "en": "8e1155bda1905f89",
+    "text": "Ang IKALIMANG scripted page sa serbisyong ito, at muling ginagawa ang argumento sa saml2_sso.js sa halip na sa pamamagitan ng analohiya: ang HTTP POST binding AY isang self-submitting form, kaya walang bersyon nito na walang script. Ang iisang resource na ito lang ang pinapayagan ng script-src, sa hash nito at sa nonce na bago sa bawat response, hindi kailanman 'self' o 'unsafe-inline', at may dalang TUNAY NA SUBMIT BUTTON ang page — kapag naka-off ang scripting, ang button ang buong mekanismo."
   },
   "stsmetadata.endpoints./saml11.what": {
     "en": "0958618bfca15378",
@@ -2992,8 +2992,8 @@
     "text": "Sa product, 404 para sa pangalang walang nagparehistro (#112). Ang address na inilalathala ng per-application na metadata, at ang parehong serbisyo: hinahanap ang artifact ayon sa sarili nitong value sa halip na sa path kung saan ito nire-resolve. Ang scope ang nagpapasya ng Recipient sa sagot at ng audience ng assertion ng query kapag walang pinangalanang Resource ang query."
   },
   "stsmetadata.endpoints./saml11/autopost.js.what": {
-    "en": "e23713a2ecba90f0",
-    "text": "Ang IKAANIM na scripted page sa serbisyong ito, at muling ginagawa ang argumento sa saml11_sso.js sa halip na sa pamamagitan ng analohiya — na mahalaga rito mismo dahil ang ikalima ay /saml2/autopost.js at ang \"kapareho ng katabi\" ang pinakawalang-silbing masasabi. Ang Browser/POST profile AY isang self-submitting form sa sarili nitong mas lumang specification, na narating nang hiwalay. Niluluwagan ang script-src sa 'self' na nagpapangalan sa iisang resource na ito, hindi kailanman 'unsafe-inline', at may dalang TUNAY NA SUBMIT BUTTON ang page — kapag naka-off ang scripting, ang button ang buong mekanismo."
+    "en": "51c186ca7b0a94d4",
+    "text": "Ang IKAANIM na scripted page sa serbisyong ito, at muling ginagawa ang argumento sa saml11_sso.js sa halip na sa pamamagitan ng analohiya — na mahalaga rito mismo dahil ang ikalima ay /saml2/autopost.js at ang \"kapareho ng katabi\" ang pinakawalang-silbing masasabi. Ang Browser/POST profile AY isang self-submitting form sa sarili nitong mas lumang specification, na narating nang hiwalay. Ang iisang resource na ito lang ang pinapayagan ng script-src, sa hash nito at sa nonce na bago sa bawat response, hindi kailanman 'self' o 'unsafe-inline', at may dalang TUNAY NA SUBMIT BUTTON ang page — kapag naka-off ang scripting, ang button ang buong mekanismo."
   },
   "stsmetadata.endpoints./federation.what": {
     "en": "890f59f522646882",
@@ -3572,8 +3572,8 @@
     "text": "NON-SPEC (#576). Ang bundle ng sign-in surface — ang parehong file ng /authn/signin.js — sa sariling address ng consent screen, para ihain ng listener ng page ang script nito. Pampubliko: walang lihim dito."
   },
   "stsmetadata.endpoints./oauth2/autopost.js.what": {
-    "en": "71dadd973cb86ea8",
-    "text": "Ang script na nagsusumite ng form sa response_mode=form_post na authorization response. HIWALAY NA RESOURCE dahil itinatakda ng serbisyong ito ang script-src 'none' sa bawat response at niluluwagan iyon ng page na iyon sa 'self' — ang inline script ay hindi lang tatakbo, at ang button lang ang gagana. Kapag naka-off ang scripting, ang button ANG mekanismo, kaya tunay na button ito na may label sa halip na nakatagong fallback. Ang parehong kaayusan ng /wsfed/autopost.js, sa parehong dahilan."
+    "en": "4689ff9a009deb22",
+    "text": "Ang script na nagsusumite ng form sa response_mode=form_post na authorization response. HIWALAY NA RESOURCE dahil itinatakda ng serbisyong ito ang script-src 'none' sa bawat response at ang script na ito lang ang pinapayagan ng page na iyon, sa hash nito at sa nonce na bago sa bawat response, hindi kailanman 'self'. Kapag naka-off ang scripting, ang button ANG mekanismo, kaya tunay na button ito na may label sa halip na nakatagong fallback. Ang parehong kaayusan ng /wsfed/autopost.js, sa parehong dahilan."
   },
   "stsmetadata.endpoints./:as/oauth2/authorize.what": {
     "en": "e2b1f83c175bd805",

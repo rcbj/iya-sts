@@ -2112,7 +2112,8 @@ class WebauthnPolicy {
   // the second is the load-bearing one:
   //
   //   * The script is a STATIC RESOURCE (`/authn/webauthn.js`), served under
-  //     `script-src 'self'` — see `app.js` and the six-scripted-pages rule. It
+  //     a policy naming its scripts by hash and nonce (#2402) — see `app.js`
+  //     and the six-scripted-pages rule. It
   //     cannot be generated per request, so everything that varies has to
   //     travel as data.
   //   * **A DICTIONARY THE SERVER BUILT IS ONE PLACE TO GET IT WRONG.** Eleven

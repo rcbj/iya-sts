@@ -2844,8 +2844,8 @@
     "text": "sin wa se describe a sí mismo; wa=wsignin1.0 muestra la pantalla de inicio de sesión, o envía por POST un token a wreply cuando ya existe una sesión"
   },
   "stsmetadata.endpoints./wsfed/autopost.js.what": {
-    "en": "776bf1ff104621c7",
-    "text": "Envía el formulario de la sección 13.2.2. Es un recurso aparte y no un script en línea por la misma razón que el de WebAuthn: este servicio establece script-src 'none' en cada respuesta y esa página lo relaja a 'self'. Con los scripts desactivados, el botón de envío de la página es todo el mecanismo, por eso está rotulado para una persona en lugar de ocultarse."
+    "en": "d62fbcdabfad466a",
+    "text": "Envía el formulario de la sección 13.2.2. Es un recurso aparte y no un script en línea por la misma razón que el de WebAuthn: este servicio establece script-src 'none' en cada respuesta y esa página solo admite este script, por su hash y un nonce nuevo en cada respuesta, nunca 'self'. Con los scripts desactivados, el botón de envío de la página es todo el mecanismo, por eso está rotulado para una persona en lugar de ocultarse."
   },
   "stsmetadata.endpoints./FederationMetadata/2007-06/FederationMetadata.xml.what": {
     "en": "085498b0e1009886",
@@ -2948,8 +2948,8 @@
     "text": "lo mismo, y es el mismo endpoint"
   },
   "stsmetadata.endpoints./saml2/autopost.js.what": {
-    "en": "c76db63cae4e6994",
-    "text": "La QUINTA página con script de este servicio, y el argumento se vuelve a exponer en saml2_sso.js en lugar de por analogía: el binding HTTP POST ES un formulario que se envía solo, así que no existe ninguna versión de él sin script. script-src se relaja a 'self' nombrando este único recurso, nunca 'unsafe-inline', y la página lleva un BOTÓN DE ENVÍO REAL: con los scripts desactivados, el botón es todo el mecanismo."
+    "en": "8e1155bda1905f89",
+    "text": "La QUINTA página con script de este servicio, y el argumento se vuelve a exponer en saml2_sso.js en lugar de por analogía: el binding HTTP POST ES un formulario que se envía solo, así que no existe ninguna versión de él sin script. script-src solo admite este único recurso, por su hash y un nonce nuevo en cada respuesta, nunca 'self' ni 'unsafe-inline', y la página lleva un BOTÓN DE ENVÍO REAL: con los scripts desactivados, el botón es todo el mecanismo."
   },
   "stsmetadata.endpoints./saml11.what": {
     "en": "0958618bfca15378",
@@ -2992,8 +2992,8 @@
     "text": "En producto, un 404 para un nombre que nadie registró (#112). La dirección que publican los metadatos por aplicación, y el mismo servicio: un artefacto se encuentra por su propio valor y no por la ruta en la que se resuelve. El ámbito decide el Recipient de la respuesta y la audiencia de la aserción de una consulta cuando la consulta no nombró ningún Resource."
   },
   "stsmetadata.endpoints./saml11/autopost.js.what": {
-    "en": "e23713a2ecba90f0",
-    "text": "La SEXTA página con script de este servicio, y el argumento se vuelve a exponer en saml11_sso.js en lugar de por analogía, lo que aquí importa precisamente porque la quinta fue /saml2/autopost.js y «lo mismo que la de al lado» es lo menos útil que se podría decir. El perfil Browser/POST ES un formulario que se envía solo en su propia especificación, más antigua, al que se llegó de forma independiente. script-src se relaja a 'self' nombrando este único recurso, nunca 'unsafe-inline', y la página lleva un BOTÓN DE ENVÍO REAL: con los scripts desactivados, el botón es todo el mecanismo."
+    "en": "51c186ca7b0a94d4",
+    "text": "La SEXTA página con script de este servicio, y el argumento se vuelve a exponer en saml11_sso.js en lugar de por analogía, lo que aquí importa precisamente porque la quinta fue /saml2/autopost.js y «lo mismo que la de al lado» es lo menos útil que se podría decir. El perfil Browser/POST ES un formulario que se envía solo en su propia especificación, más antigua, al que se llegó de forma independiente. script-src solo admite este único recurso, por su hash y un nonce nuevo en cada respuesta, nunca 'self' ni 'unsafe-inline', y la página lleva un BOTÓN DE ENVÍO REAL: con los scripts desactivados, el botón es todo el mecanismo."
   },
   "stsmetadata.endpoints./federation.what": {
     "en": "890f59f522646882",
@@ -3572,8 +3572,8 @@
     "text": "NON-SPEC (#576). El paquete de la superficie de inicio de sesión —el mismo archivo que /authn/signin.js— en la dirección propia de la pantalla de consentimiento, para que el listener de la página sirva su script. Público: no contiene nada secreto."
   },
   "stsmetadata.endpoints./oauth2/autopost.js.what": {
-    "en": "71dadd973cb86ea8",
-    "text": "El script que envía el formulario de una respuesta de autorización con response_mode=form_post. UN RECURSO APARTE porque este servicio establece script-src 'none' en cada respuesta y esa única página lo relaja a 'self': un script en línea simplemente no se ejecutaría, y el botón sería lo único que funcionaría. Con los scripts desactivados el botón ES el mecanismo, por eso es un botón real con una etiqueta y no un recurso alternativo oculto. La misma disposición que tiene /wsfed/autopost.js, por la misma razón."
+    "en": "4689ff9a009deb22",
+    "text": "El script que envía el formulario de una respuesta de autorización con response_mode=form_post. UN RECURSO APARTE porque este servicio establece script-src 'none' en cada respuesta y esa única página solo admite este script, por su hash y un nonce nuevo en cada respuesta, nunca 'self'. Con los scripts desactivados el botón ES el mecanismo, por eso es un botón real con una etiqueta y no un recurso alternativo oculto. La misma disposición que tiene /wsfed/autopost.js, por la misma razón."
   },
   "stsmetadata.endpoints./:as/oauth2/authorize.what": {
     "en": "e2b1f83c175bd805",

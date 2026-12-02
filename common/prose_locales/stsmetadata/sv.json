@@ -2844,8 +2844,8 @@
     "text": "utan wa beskriver den sig själv; wa=wsignin1.0 visar inloggningsskärmen, eller POSTar en token till wreply när en session redan finns"
   },
   "stsmetadata.endpoints./wsfed/autopost.js.what": {
-    "en": "776bf1ff104621c7",
-    "text": "Skickar formuläret från avsnitt 13.2.2. En separat resurs snarare än ett inbäddat skript av samma skäl som WebAuthn-resursen: den här tjänsten sätter script-src 'none' på varje svar och den sidan lättar på det till 'self'. Med skript avstängda är sidans skicka-knapp hela mekanismen, vilket är varför den är märkt för en person i stället för dold."
+    "en": "d62fbcdabfad466a",
+    "text": "Skickar formuläret från avsnitt 13.2.2. En separat resurs snarare än ett inbäddat skript av samma skäl som WebAuthn-resursen: den här tjänsten sätter script-src 'none' på varje svar och den sidan släpper bara in det här skriptet, genom dess hash och en nonce som är ny för varje svar, aldrig 'self'. Med skript avstängda är sidans skicka-knapp hela mekanismen, vilket är varför den är märkt för en person i stället för dold."
   },
   "stsmetadata.endpoints./FederationMetadata/2007-06/FederationMetadata.xml.what": {
     "en": "085498b0e1009886",
@@ -2948,8 +2948,8 @@
     "text": "detsamma, och det är samma slutpunkt"
   },
   "stsmetadata.endpoints./saml2/autopost.js.what": {
-    "en": "c76db63cae4e6994",
-    "text": "Den FEMTE skriptade sidan i den här tjänsten, och argumentet förs på nytt i saml2_sso.js snarare än genom analogi: HTTP POST-bindningen ÄR ett formulär som skickar sig självt, så det finns ingen version av den utan skript. script-src lättas till 'self' och namnger just den här resursen, aldrig 'unsafe-inline', och sidan har en RIKTIG SKICKA-KNAPP — med skript avstängda är knappen hela mekanismen."
+    "en": "8e1155bda1905f89",
+    "text": "Den FEMTE skriptade sidan i den här tjänsten, och argumentet förs på nytt i saml2_sso.js snarare än genom analogi: HTTP POST-bindningen ÄR ett formulär som skickar sig självt, så det finns ingen version av den utan skript. script-src släpper bara in just den här resursen, genom dess hash och en nonce som är ny för varje svar, aldrig 'self' eller 'unsafe-inline', och sidan har en RIKTIG SKICKA-KNAPP — med skript avstängda är knappen hela mekanismen."
   },
   "stsmetadata.endpoints./saml11.what": {
     "en": "0958618bfca15378",
@@ -2992,8 +2992,8 @@
     "text": "I produktläge 404 för ett namn som ingen registrerat (#112). Adressen som metadata per applikation publicerar, och samma tjänst: en artefakt hittas genom sitt eget värde snarare än genom den sökväg den löses upp på. Avgränsningen avgör Recipient i svaret och målgruppen för en frågas intyg när frågan inte namngav någon Resource."
   },
   "stsmetadata.endpoints./saml11/autopost.js.what": {
-    "en": "e23713a2ecba90f0",
-    "text": "Den SJÄTTE skriptade sidan i den här tjänsten, och argumentet förs på nytt i saml11_sso.js snarare än genom analogi — vilket spelar roll här just eftersom den femte var /saml2/autopost.js och \"samma som grannen\" är det minst användbara som kunde sägas. Browser/POST-profilen ÄR ett formulär som skickar sig självt i sin egen äldre specifikation, framkommet oberoende. script-src lättas till 'self' och namnger just den här resursen, aldrig 'unsafe-inline', och sidan har en RIKTIG SKICKA-KNAPP — med skript avstängda är knappen hela mekanismen."
+    "en": "51c186ca7b0a94d4",
+    "text": "Den SJÄTTE skriptade sidan i den här tjänsten, och argumentet förs på nytt i saml11_sso.js snarare än genom analogi — vilket spelar roll här just eftersom den femte var /saml2/autopost.js och \"samma som grannen\" är det minst användbara som kunde sägas. Browser/POST-profilen ÄR ett formulär som skickar sig självt i sin egen äldre specifikation, framkommet oberoende. script-src släpper bara in just den här resursen, genom dess hash och en nonce som är ny för varje svar, aldrig 'self' eller 'unsafe-inline', och sidan har en RIKTIG SKICKA-KNAPP — med skript avstängda är knappen hela mekanismen."
   },
   "stsmetadata.endpoints./federation.what": {
     "en": "890f59f522646882",
@@ -3572,8 +3572,8 @@
     "text": "NON-SPEC (#576). Inloggningsytans paket — samma fil som /authn/signin.js — på samtyckesskärmens egen adress, så att sidans lyssnare serverar dess skript. Offentligt: inget i det är hemligt."
   },
   "stsmetadata.endpoints./oauth2/autopost.js.what": {
-    "en": "71dadd973cb86ea8",
-    "text": "Skriptet som skickar formuläret i ett auktoriseringssvar med response_mode=form_post. En SEPARAT RESURS eftersom den här tjänsten sätter script-src 'none' på varje svar och den enda sidan lättar på det till 'self' — ett inbäddat skript skulle helt enkelt inte köras, och knappen vore det enda som fungerade. Med skript avstängda ÄR knappen mekanismen, vilket är varför den är en riktig knapp med en etikett snarare än en dold reserv. Samma arrangemang som /wsfed/autopost.js har, av samma skäl."
+    "en": "4689ff9a009deb22",
+    "text": "Skriptet som skickar formuläret i ett auktoriseringssvar med response_mode=form_post. En SEPARAT RESURS eftersom den här tjänsten sätter script-src 'none' på varje svar och den enda sidan släpper bara in det här skriptet, genom dess hash och en nonce som är ny för varje svar, aldrig 'self'. Med skript avstängda ÄR knappen mekanismen, vilket är varför den är en riktig knapp med en etikett snarare än en dold reserv. Samma arrangemang som /wsfed/autopost.js har, av samma skäl."
   },
   "stsmetadata.endpoints./:as/oauth2/authorize.what": {
     "en": "e2b1f83c175bd805",
