@@ -16,12 +16,37 @@
 // binary block that is a secret key, so a person who pastes the wrong export
 // is told so rather than having their secret key stored on their entry.
 //
-// **EVERY CALL IS GIVEN ITS OWN openpgp.js CONFIG**, never the library's
-// global one, so nothing here changes how another caller of the library in
-// the same process behaves. The library's own minimum RSA size is left at
-// its default: the service's minimum is `crypto.js`'s question, asked of
-// what `describeKey()` answers, so that a refusal names the realm's rule
-// rather than the library's.
+// **EVERY CALL IS GIVEN THIS ENGINE'S OWN openpgp.js CONFIG** (`config()`,
+// one frozen object built at the first call), never the library's global
+// one, so nothing here changes or depends on how another caller of the
+// library in the same process set it. Every `readKeys()`, `verify()`,
+// `encrypt()`, `generateSessionKey()`, `encryptSessionKey()`,
+// `readMessage()`, `readCleartextMessage()` and `armor()`, and every key
+// method that takes one (`getSigningKey()`, `getEncryptionKey()`,
+// `isRevoked()`, `getPrimarySelfSignature()`, a user's `verify()`), is
+// passed it. Until 2026-12-02 this paragraph said so and no call did: each
+// ran on `openpgp.config`, the library's mutable global. What it sets is
+// the library's defaults written out, so a library upgrade that changes a
+// default does not change this service, and:
+//
+//   * `minRSABits` 3072, `crypto.js`'s `OPENPGP_MIN_RSA_BITS`, the floor the
+//     allow list never goes under: the library refuses a shorter RSA key
+//     for any signature it verifies or message it encrypts. A realm's
+//     higher minimum is still `crypto.js`'s question, asked of what
+//     `describeKey()` answers; so that a refusal names the realm's rule
+//     rather than the library's, `describeKey()` alone reads with no RSA
+//     floor (`describeConfig()`), and every key it lists is judged by that
+//     rule before anything is stored.
+//   * no MD5 or RIPEMD-160 anywhere, and no SHA-1 in a MESSAGE signature
+//     (`rejectMessageHashAlgorithms`): a proof of possession signed over
+//     SHA-1 is refused, a v4 key's old SHA-1 self-signature is not.
+//   * no ElGamal or DSA key (`rejectPublicKeyAlgorithms`, RFC 9580 section
+//     9.1), no secp256k1.
+//   * no unauthenticated message or stream, no decryption with a signing
+//     key, no verification with a reformatted key, no key without key
+//     flags, the message grammar enforced and a malformed packet refused.
+//   * no compression (`ocbSeipd()` reads it from here, not from the
+//     library), and no version or comment line in what is armored.
 //
 // Requires `openpgp` and nothing of this service: a leaf, as every engine in
 // this directory is.
@@ -57,6 +82,15 @@ function errorCodes() {
 // never sees an OpenPGP key has no use for it: loaded at the first call.
 let library = null;
 
+/** The smallest RSA key the engine lets openpgp.js use: `crypto.js`'s
+ * `OPENPGP_MIN_RSA_BITS` (tests/openpgp_keys.js holds the two equal). */
+const MIN_RSA_BITS = 3072;
+
+// The two configs (the header), built once at the first call: the
+// library's enums are needed to write them.
+let engineConfig = null;
+let describingConfig = null;
+
 /**
  * The openpgp.js module, loaded at first use.
  *
@@ -69,6 +103,64 @@ function openpgp() {
   }
   log.debug("Leaving openpgp().");
   return library;
+}
+
+/**
+ * This engine's openpgp.js config: every default of the library written
+ * out, with the policy the header lists over it. Frozen, built once.
+ *
+ * @returns the config
+ */
+function config() {
+  log.debug("Entering config().");
+  if (!engineConfig) {
+    const lib = openpgp();
+    const e = lib.enums;
+    // A copy of the defaults, taken before anything here could have run a
+    // call: a key method reads every member, so a partial config will not
+    // do, and the copy is never the library's own object.
+    engineConfig = Object.freeze(Object.assign({}, lib.config, {
+      minRSABits: MIN_RSA_BITS,
+      rejectHashAlgorithms: new Set([e.hash.md5, e.hash.ripemd]),
+      rejectMessageHashAlgorithms: new Set([e.hash.md5, e.hash.ripemd,
+                                            e.hash.sha1]),
+      rejectPublicKeyAlgorithms: new Set([e.publicKey.elgamal,
+                                          e.publicKey.dsa]),
+      rejectCurves: new Set([e.curve.secp256k1]),
+      allowUnauthenticatedMessages: false,
+      allowUnauthenticatedStream: false,
+      allowInsecureDecryptionWithSigningKeys: false,
+      allowInsecureVerificationWithReformattedKeys: false,
+      allowMissingKeyFlags: false,
+      enforceGrammar: true,
+      ignoreMalformedPackets: false,
+      enableParsingV5Entities: false,
+      parseAEADEncryptedV4KeysAsLegacy: false,
+      preferredCompressionAlgorithm: e.compression.uncompressed,
+      aeadChunkSizeByte: 12,
+      showVersion: false,
+      showComment: false
+    }));
+  }
+  log.debug("Leaving config().");
+  return engineConfig;
+}
+
+/**
+ * The config `describeKey()` reads with: the engine's, with no RSA floor, so
+ * that every RSA key of a key is listed and judged by the realm's rule in
+ * `crypto.js` rather than left out by the library's (the header).
+ *
+ * @returns the config
+ */
+function describeConfig() {
+  log.debug("Entering describeConfig().");
+  if (!describingConfig) {
+    describingConfig = Object.freeze(Object.assign({}, config(),
+                                                   { minRSABits: 0 }));
+  }
+  log.debug("Leaving describeConfig().");
+  return describingConfig;
 }
 
 /**
@@ -111,9 +203,10 @@ async function readPublicKey(input) {
   let keys = [];
   try {
     if (typeof input === 'string') {
-      keys = await lib.readKeys({ armoredKeys: input });
+      keys = await lib.readKeys({ armoredKeys: input, config: config() });
     } else {
-      keys = await lib.readKeys({ binaryKeys: new Uint8Array(input) });
+      keys = await lib.readKeys({ binaryKeys: new Uint8Array(input),
+                                  config: config() });
     }
   } catch (e) {
     log.debug("Caught in readPublicKey(): " + ((e && e.message) || e));
@@ -186,18 +279,19 @@ async function quietly(fn) {
 async function describeKey(key, at) {
   log.debug("Entering describeKey().");
   const date = at instanceof Date ? at : new Date();
+  const described = describeConfig();
   const revoked = !!(await quietly(function () {
-    return key.isRevoked(null, null, date);
+    return key.isRevoked(null, null, date, described);
   }));
   const expiry = await quietly(function () {
-    return key.getExpirationTime();
+    return key.getExpirationTime(undefined, described);
   });
   const expiresAt = expiry instanceof Date ? expiry.toISOString() : '';
   const signing = await quietly(function () {
-    return key.getSigningKey(null, date);
+    return key.getSigningKey(null, date, undefined, described);
   });
   const encryption = await quietly(function () {
-    return key.getEncryptionKey(null, date);
+    return key.getEncryptionKey(null, date, undefined, described);
   });
   // EVERY KEY OF IT THAT WOULD SIGN OR BE ENCRYPTED TO, not only the one
   // the library prefers today: the preferred encryption subkey changes as
@@ -212,19 +306,19 @@ async function describeKey(key, at) {
       ? created : date;
     const id = candidate.getKeyID();
     const signer = await quietly(function () {
-      return key.getSigningKey(id, when);
+      return key.getSigningKey(id, when, undefined, described);
     });
     const recipient = await quietly(function () {
-      return key.getEncryptionKey(id, when);
+      return key.getEncryptionKey(id, when, undefined, described);
     });
-    const described = Object.assign({
+    const one = Object.assign({
       fingerprint: candidate.getFingerprint().toLowerCase() },
       algorithmOf(candidate));
     if (signer) {
-      signingKeys.push(described);
+      signingKeys.push(one);
     }
     if (recipient) {
-      encryptionKeys.push(described);
+      encryptionKeys.push(one);
     }
   }
   const users = [];
@@ -233,7 +327,7 @@ async function describeKey(key, at) {
       continue;
     }
     const valid = !!(await quietly(function () {
-      return user.verify(date);
+      return user.verify(date, described);
     }));
     users.push({ text: String(user.userID.userID || ''),
                  email: String(user.userID.email || ''),
@@ -264,7 +358,7 @@ async function describeKey(key, at) {
     expiresAt: expiresAt,
     expired: !!(expiry instanceof Date && expiry.getTime() <= date.getTime()),
     // Whether `encryptTo()` writes a v2 SEIPD (AEAD) to it: ASVS 11.3.5.
-    aead: await advertisesSeipdV2(key, date)
+    aead: await advertisesSeipdV2(key, date, described)
   };
   log.debug("Leaving describeKey(). " + out.fingerprint);
   return out;
@@ -280,7 +374,7 @@ async function describeKey(key, at) {
 function armor(key) {
   log.debug("Entering armor().");
   log.debug("Leaving armor().");
-  return key.armor();
+  return key.armor(config());
 }
 
 /**
@@ -313,7 +407,7 @@ async function verifyCleartext(signedText, key, at) {
   let message = null;
   try {
     message = await lib.readCleartextMessage({
-      cleartextMessage: String(signedText) });
+      cleartextMessage: String(signedText), config: config() });
   } catch (e) {
     log.debug("Caught in verifyCleartext(): " + ((e && e.message) || e));
     log.debug("Leaving verifyCleartext(). Unreadable.");
@@ -345,7 +439,7 @@ async function verifyCleartext(signedText, key, at) {
   let signer = null;
   for (const id of ids) {
     signer = await quietly(function () {
-      return key.getSigningKey(id, date);
+      return key.getSigningKey(id, date, undefined, config());
     });
     if (signer) {
       break;
@@ -361,7 +455,8 @@ async function verifyCleartext(signedText, key, at) {
   let result = null;
   try {
     result = await lib.verify({ message: message, verificationKeys: key,
-                                date: date, expectSigned: true });
+                                date: date, expectSigned: true,
+                                config: config() });
   } catch (e) {
     log.debug("Caught in verifyCleartext(): " + ((e && e.message) || e));
     log.debug("Leaving verifyCleartext(). Did not verify.");
@@ -416,14 +511,16 @@ async function verifyCleartext(signedText, key, at) {
  *
  * @param key - a key `readPublicKey()` answered
  * @param at - the instant the self-signature is chosen at (a Date)
+ * @param withConfig - the config to read with; the engine's when omitted
  * @returns true when a message encrypted to it alone is a v2 SEIPD
  */
-async function advertisesSeipdV2(key, at) {
+async function advertisesSeipdV2(key, at, withConfig) {
   log.debug("Entering advertisesSeipdV2().");
   const lib = openpgp();
   const date = at instanceof Date ? at : new Date();
   const signature = await quietly(function () {
-    return key.getPrimarySelfSignature(date);
+    return key.getPrimarySelfSignature(date, undefined,
+                                       withConfig || config());
   });
   const features = signature && signature.features;
   const out = !!(features && features.length &&
@@ -471,10 +568,11 @@ async function encryptTo(data, key, at) {
   // The key openpgp.js would encrypt to. A key it would refuse is left to
   // `encrypt()` below, which refuses it with the library's own sentence.
   const chosen = await quietly(function () {
-    return key.getEncryptionKey(undefined, date);
+    return key.getEncryptionKey(undefined, date, undefined, config());
   });
   const sessionKey = chosen ? await quietly(function () {
-    return lib.generateSessionKey({ encryptionKeys: key, date: date });
+    return lib.generateSessionKey({ encryptionKeys: key, date: date,
+                                    config: config() });
   }) : null;
   const x448 = !!(chosen && chosen.keyPacket &&
                   chosen.keyPacket.algorithm === lib.enums.publicKey.x448);
@@ -487,7 +585,8 @@ async function encryptTo(data, key, at) {
     }
     const message = await lib.createMessage({ binary: new Uint8Array(data) });
     const out = await lib.encrypt({
-      message: message, encryptionKeys: key, date: date, format: 'armored' });
+      message: message, encryptionKeys: key, date: date, format: 'armored',
+      config: config() });
     log.debug("Leaving encryptTo(). The library's message.");
     return String(out);
   }
@@ -497,16 +596,17 @@ async function encryptTo(data, key, at) {
       : Buffer.from(await lib.encryptSessionKey({
         data: sessionKey.data, algorithm: sessionKey.algorithm,
         aeadAlgorithm: sessionKey.aeadAlgorithm, encryptionKeys: key,
-        date: date, format: 'binary' }));
+        date: date, format: 'binary', config: config() }));
     const sealed = ocb
       ? await ocbSeipd(lib, data, sessionKey)
       : Buffer.from(await lib.encrypt({
         message: await lib.createMessage({ binary: new Uint8Array(data) }),
-        sessionKey: sessionKey, date: date, format: 'binary' }));
+        sessionKey: sessionKey, date: date, format: 'binary',
+        config: config() }));
     const binary = Buffer.concat([pkesk, sealed]);
     // Read back, so a layout openpgp.js would not read is refused here.
     const read = await lib.readMessage({
-      binaryMessage: new Uint8Array(binary) });
+      binaryMessage: new Uint8Array(binary), config: config() });
     if (!read || read.packets.length !== 2) {
       log.debug("Leaving encryptTo(). Did not read back.");
       // error-code: none — the caller (crypto.js) records its own code
@@ -516,7 +616,7 @@ async function encryptTo(data, key, at) {
     // after a v2 SEIPD (RFC 9580 section 6.1).
     const armored = lib.armor(lib.enums.armor.message,
                               new Uint8Array(binary), undefined, undefined,
-                              undefined, !sessionKey.aeadAlgorithm);
+                              undefined, !sessionKey.aeadAlgorithm, config());
     log.debug("Leaving encryptTo(). " + (x448 ? 'X448 PKESK' : 'PKESK') +
               (ocb ? ', OCB' : '') + " on OpenSSL.");
     return String(armored);
@@ -593,8 +693,8 @@ function x448Pkesk(lib, packet, sessionKey) {
  * A v2 SEIPD packet under OCB, sealed on node's OpenSSL
  * (`openpgp_pqc.js`'s `encryptSeipd()`), over the literal data packet
  * openpgp.js writes for these bytes — what its `encrypt()` would have
- * sealed: no compression, as the library's default configuration chooses
- * — at the session key's AES size and the library's own chunk size.
+ * sealed: no compression, as this engine's config chooses — at the
+ * session key's AES size and the config's chunk size.
  *
  * @param lib - openpgp.js
  * @param data - the bytes
@@ -606,8 +706,10 @@ async function ocbSeipd(lib, data, sessionKey) {
   // openpgp.js compresses before it encrypts when its configuration asks
   // and the key allows it; this path seals the literal data packet as it
   // is, so a configuration that asks is refused rather than answered with
-  // a message the library would not have written. Nothing here sets it.
-  const compression = lib.config.preferredCompressionAlgorithm;
+  // a message the library would not have written. The engine's config (the
+  // one `encrypt()` and `generateSessionKey()` are given) asks for none;
+  // the check is what keeps the two paths one if that ever changes.
+  const compression = config().preferredCompressionAlgorithm;
   if (compression !== lib.enums.compression.uncompressed) {
     const why = 'openpgp.js is configured to compress (algorithm ' +
       compression + '), and a message sealed with OCB on OpenSSL is ' +
@@ -623,7 +725,7 @@ async function ocbSeipd(lib, data, sessionKey) {
   const body = require('./openpgp_pqc').encryptSeipd(literal,
     sessionKey.data, {
       cipherId: lib.enums.write(lib.enums.symmetric, sessionKey.algorithm),
-      chunkOctet: lib.config.aeadChunkSizeByte
+      chunkOctet: config().aeadChunkSizeByte
     });
   log.debug("Leaving ocbSeipd().");
   return Buffer.concat([
@@ -632,6 +734,8 @@ async function ocbSeipd(lib, data, sessionKey) {
 }
 
 module.exports = {
+  MIN_RSA_BITS: MIN_RSA_BITS,
+  config: config,
   libraryVersion: libraryVersion,
   readPublicKey: readPublicKey,
   describeKey: describeKey,
