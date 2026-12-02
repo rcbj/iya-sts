@@ -11039,10 +11039,14 @@ const DEK_ID_PATTERN = /^[A-Za-z0-9_.-]{8,200}$/;
 // was used as the key's bytes — a 32-character sentence was an "AES-256" key
 // — and a string of 43 or more letters passed as base64. Now text is read as
 // hex (64 or more hex digits), or as base64 or base64url in its one canonical
-// encoding decoding to 32 bytes or more; a string of letters only is base64
-// only with its `=` padding, which every encoder that writes 32 bytes writes
-// (`openssl rand -base64 32`, Terraform's `random_bytes.base64`) and a typed
-// phrase does not. Printable text that is neither is refused
+// encoding decoding to 32 bytes or more. A string of letters only and no
+// `=` padding is the one form a typed phrase and a key can share — about one
+// random 32-byte key in 7,700 encoded without padding has no digit or symbol
+// — so it is still read as base64, as it was, rather than stop an upgraded
+// service from starting, and said loudly (STS-KEYS-0264): the same bytes as
+// hex or padded base64 (`openssl rand -base64 32`, Terraform's
+// `random_bytes.base64`) are never ambiguous. Printable text that is neither
+// is refused
 // (STS-KEYS-0262), in both modes: development makes its own key, in hex
 // (`keystore.useEphemeralKek()`). Text that is NOT printable — the bytes of
 // a key file of raw random octets, which the file provider hands over as
@@ -11092,8 +11096,7 @@ function kekBytes(value) {
     log.debug('Leaving kekBytes(). Hex.');
     return Buffer.from(text, 'hex');
   }
-  if (/^[A-Za-z0-9+/_-]+={0,2}$/.test(text) &&
-      (/[^A-Za-z]/.test(text))) {
+  if (/^[A-Za-z0-9+/_-]+={0,2}$/.test(text)) {
     const decoded = Buffer.from(text, 'base64');
     // CANONICAL ONLY: the bytes encode back to the text (either alphabet,
     // padding aside), so text that merely uses base64's characters — the
@@ -11102,6 +11105,16 @@ function kekBytes(value) {
     const canonical = decoded.toString('base64url') ===
       text.replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
     if (canonical && decoded.length >= KEK_KEY_BYTES) {
+      if (/^[A-Za-z]+$/.test(text)) {
+        // LETTERS ONLY AND UNPADDED: read as base64, as before, and said at
+        // every read (once a start), since it cannot be told from a phrase.
+        log.warn(errorCodes.tag('STS-KEYS-0264') + 'crypto: the ' +
+                 'key-encryption key is unpadded base64 made only of ' +
+                 'letters, which cannot be told from a typed passphrase. It ' +
+                 'is read as base64 (' + decoded.length + ' bytes); supply ' +
+                 'the same bytes as hex or as padded base64 so that it is ' +
+                 'never ambiguous.');
+      }
       log.debug('Leaving kekBytes(). Base64.');
       return decoded;
     }
@@ -11123,8 +11136,7 @@ function kekBytes(value) {
                     '(64 or more hex digits) nor base64 decoding to at ' +
                     'least ' + KEK_KEY_BYTES + ' bytes, and a passphrase is ' +
                     'not a key. Generate one with `openssl rand -base64 ' +
-                    '32`; a key that is base64 letters only needs its `=` ' +
-                    'padding, or give the same bytes as hex.'),
+                    '32`.'),
                     'STS-KEYS-0262');
   }
   log.debug('Leaving kekBytes(). Raw text.');

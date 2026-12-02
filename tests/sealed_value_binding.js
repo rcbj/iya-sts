@@ -24,12 +24,19 @@
 //      the binding still opens and is sealed bound at its next write; a
 //      rename (same entryUUID) and an alias keep it readable; a vault
 //      copied into the TOTP attribute does not open (another class).
-//   D. `kekBytes()`: hex and base64 read; a passphrase and a string of
-//      letters without padding are refused (STS-KEYS-0262); a short key
-//      is 0002; raw bytes and their text reading still read.
+//   D. `kekBytes()`: hex and base64 read; unpadded letters-only base64
+//      read and warned (STS-KEYS-0264); a passphrase and letters that are
+//      not canonical base64 refused (STS-KEYS-0262); a short key is 0002;
+//      raw bytes and their text reading still read.
 //   E. A stored scrypt hash's parameters are bounded on read
 //      (STS-KEYS-0263): `$scrypt$2$1$1$…` never matches, a hash this
 //      service writes and the older defaults still verify.
+//   F. The cluster version gate (`krb5_person_keys.ts`'s, for a raised
+//      Kerberos count, asked again): a bound seal is version 3 only while
+//      every live node reports 1.2.0 or later — no cluster, all 1.2: v3; a
+//      membership not read, no live node, a 1.1.1 node or one with no
+//      version: v2, still opening; a node that left or lapsed not counted;
+//      a 1.1 node joining between two seals moves the next one.
 //
 // In process: it needs an ephemeral key-encryption key and a stub
 // directory, and the refusals are not visible over HTTP by design.
@@ -353,12 +360,34 @@ async function run(t) {
     crypto.kekBytes('correct horse battery staple is my kek');
   });
   t.check(/STS-KEYS-0262/.test(phrase), 'D3. a passphrase is refused', phrase);
-  const lettersOnly = thrown(function () {
+  // Unpadded base64 of letters only: read as base64 (an upgrade must not
+  // stop a service whose random key happens to be one), and warned.
+  const unpadded = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ';
+  const warnings = [];
+  const bunyan = require('bunyan');
+  const proto = bunyan.prototype;
+  const protoWarn = proto.warn;
+  proto.warn = function () {
+    warnings.push(Array.prototype.slice.call(arguments).join(' '));
+    return protoWarn.apply(this, arguments);
+  };
+  let read = null;
+  try {
+    read = crypto.kekBytes(unpadded);
+  } finally {
+    proto.warn = protoWarn;
+  }
+  t.check(read && read.equals(Buffer.from(unpadded, 'base64')) &&
+          read.length === 32 && warnings.some(function (w) {
+    return /STS-KEYS-0264/.test(w);
+  }), 'D4. unpadded letters-only base64 is read as base64 and warned ' +
+      '(STS-KEYS-0264)', JSON.stringify(warnings));
+  const notBase64 = thrown(function () {
     crypto.kekBytes('abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq');
   });
-  t.check(/STS-KEYS-0262/.test(lettersOnly),
-          'D4. 43 letters with no padding are not taken as base64',
-          lettersOnly);
+  t.check(/STS-KEYS-0262/.test(notBase64),
+          'D4b. 43 letters that are not canonical base64 are still refused',
+          notBase64);
   const short = thrown(function () {
     crypto.kekBytes('too-short');
   });
@@ -407,6 +436,93 @@ async function run(t) {
   t.check(await crypto.verifySecretAsync('pw', stored(16384, 8, 1)) &&
           !(await crypto.verifySecretAsync('pw', stored(2, 1, 1))),
           'E6. the asynchronous door holds the same bounds');
+
+  // -----------------------------------------------------------------------
+  // F. THE CLUSTER VERSION GATE
+  // -----------------------------------------------------------------------
+  t.log.info('=== F. a bound value waits for every cluster node ===');
+  keystore.reset();
+  keystore.useEphemeralKek(nodeCrypto.randomBytes(32).toString('hex'));
+  const now = Date.now();
+  const node = function (version, extra) {
+    log.debug("Entering node(). " + version);
+    log.debug("Leaving node().");
+    return Object.assign({ version: version, expiresAt: now + 30000 },
+                         extra || {});
+  };
+  let membership = { mode: 'off', state: null };
+  let asks = 0;
+  keystore.setMembershipReader(function () {
+    log.debug("Entering membershipReader().");
+    log.debug("Leaving membershipReader().");
+    return {
+      mode: function mode() {
+        log.debug("Entering mode().");
+        log.debug("Leaving mode().");
+        return membership.mode;
+      },
+      snapshot: function snapshot() {
+        log.debug("Entering snapshot().");
+        asks += 1;
+        log.debug("Leaving snapshot().");
+        return { state: membership.state, ageMs: 0 };
+      }
+    };
+  });
+  const BINDING = 'person|default|u-1|totp-secret';
+  const sealedAt = function (state, modeName) {
+    log.debug("Entering sealedAt().");
+    membership = { mode: modeName || 'active-active', state: state };
+    const out = keystore.seal('gated', 'totp-secret', 'cell',
+                              { binding: BINDING });
+    log.debug("Leaving sealedAt().");
+    return { version: String(out || '').split('$')[2] || '',
+             opens: keystore.open(out, 'totp-secret',
+                                  { binding: BINDING }) === 'gated' };
+  };
+  try {
+    const shown = function (r) {
+      log.debug("Entering shown().");
+      log.debug("Leaving shown().");
+      return r.version + (r.opens ? ' opens' : ' does not open');
+    };
+    t.equal(shown(sealedAt(null, 'off')), '3 opens',
+            'F1. no cluster: version 3');
+    t.equal(shown(sealedAt(null)), '2 opens',
+            'F2. a cluster whose membership has not been read: version 2');
+    t.equal(shown(sealedAt({ now: now, nodes: [node('1.2.0.20261201000000'),
+                                               node('1.3.0.0')] })),
+            '3 opens', 'F3. every live node 1.2.0 or later: version 3');
+    t.equal(shown(sealedAt({ now: now, nodes: [node('1.2.0.1'),
+                                               node('1.1.1.5')] })),
+            '2 opens', 'F4. a 1.1.1 node is live: version 2, which it reads');
+    t.equal(shown(sealedAt({ now: now, nodes: [node('1.2.0.1'),
+                                               node('')] })),
+            '2 opens', 'F5. a node reporting no version: version 2');
+    t.equal(shown(sealedAt({ now: now, nodes: [
+      node('1.2.0.1'), node('1.1.0.0', { leftAt: now - 5 }),
+      node('1.0.0.0', { expiresAt: now - 1 })] })), '3 opens',
+            'F6. a 1.1 node that left and a 1.0 node whose row lapsed are ' +
+            'not counted: version 3 again');
+    const before = sealedAt({ now: now, nodes: [node('1.2.0.1')] });
+    const after = sealedAt({ now: now, nodes: [node('1.2.0.1'),
+                                               node('1.1.1.3')] });
+    t.check(before.version === '3' && after.version === '2',
+            'F7. a 1.1 node joining between two seals: the next is version 2',
+            shown(before) + ' then ' + shown(after));
+    t.equal(shown(sealedAt({ now: now, nodes: [] })), '2 opens',
+            'F8. a cluster with no live node read: version 2');
+    t.check(asks >= 7, 'F9. the membership is asked at each bound seal',
+            String(asks));
+    membership = { mode: 'active-active', state: { now: now,
+      nodes: [node('1.1.1.0')] } };
+    t.check(/^\$aes(gcm|siv)\$2\$/.test(String(
+      keystore.seal('plain', 'minted-rows'))),
+            'F10. an unbound seal is version 2 whatever the cluster');
+  } finally {
+    keystore.setMembershipReader(null);
+    keystore.reset();
+  }
   log.debug("Leaving run().");
 }
 

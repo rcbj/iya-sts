@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6342** of them, in **59** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6343** of them, in **59** subsystems.
 
 ## Where a code appears
 
@@ -57,7 +57,7 @@ is an ordinary outcome.
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 36
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 90
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
-* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 238
+* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 239
 * [Certificate authority (`STS-PKI`)](#sts-pki) — 314
 * [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 58
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 74
@@ -909,8 +909,9 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0259` | A sealed value was not opened because its data encryption key is of another data class than the one its reader reads (a TOTP secret read where a recovery-code vault is expected, say). This service seals each class under its own key, so the value was copied there in the store. | a warning log line; the read fails as it would for a value that does not open |
 | `STS-KEYS-0260` | A sealed value was not opened because its data encryption key belongs to another realm than the one its reader reads for. No data key is shared between realms, so the value was copied there in the store. | a warning log line; the read fails as it would for a value that does not open |
 | `STS-KEYS-0261` | A sealed value bound to its record (a person's TOTP, HOTP or YubiKey OTP secret, recovery codes or identity verifications, a token inventory row's secret) was not opened because it is bound to another record than the one it was read from: it was copied there in the store. | a warning log line; the read fails as it would for a value that does not open, so a second factor is reported unusable |
-| `STS-KEYS-0262` | The key-encryption key is text that is neither hex (64 or more hex digits) nor base64 or base64url decoding to at least 32 bytes: a passphrase, which is not a key. A key of base64 letters only needs its `=` padding. Generate one with `openssl rand -base64 32`. | the service does not start |
+| `STS-KEYS-0262` | The key-encryption key is text that is neither hex (64 or more hex digits) nor base64 or base64url decoding to at least 32 bytes: a passphrase, which is not a key. Generate one with `openssl rand -base64 32`. | the service does not start |
 | `STS-KEYS-0263` | A stored scrypt hash names parameters outside what this service writes or will compute: N not a power of two from 2^13 to 2^20, r outside 8 to 16, p outside 1 to 16, a salt under 8 bytes or a hash outside 16 to 64 bytes. It was written by something other than this service and is treated as no match. | a warning log line; the credential does not verify |
+| `STS-KEYS-0264` | The key-encryption key is unpadded base64 made only of letters, which cannot be told from a typed passphrase. It is read as base64, as before, so the service starts; supply the same bytes as hex or as padded base64. | a warning log line; the key is used |
 | `STS-KEYS-0265` | A caller asked the shared XML signature verifier (`verifyXmlSignature()` or `verifyXmlElementSignature()`) to verify a document without naming a certificate or public key. Nothing was verified: a key carried in the document's own ds:KeyInfo is never used. A defect in the caller. | refusal by the calling protocol |
 | `STS-KEYS-0266` | An XML signature was not checked: a Reference names a Transform this service does not accept, or carries a Transforms or Transform element outside the XML Signature namespace. Refused before anything was canonicalized or digested. | refusal by the calling protocol |
 | `STS-KEYS-0267` | An XML signature was not checked: its ds:Signature carries more than one SignedInfo or SignatureValue, or one of them outside the XML Signature namespace. | refusal by the calling protocol |

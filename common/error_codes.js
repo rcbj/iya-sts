@@ -4441,9 +4441,8 @@ const CODES = [
   { code: 'STS-KEYS-0262',
     summary: 'The key-encryption key is text that is neither hex (64 or ' +
       'more hex digits) nor base64 or base64url decoding to at least 32 ' +
-      'bytes: a passphrase, which is not a key. A key of base64 letters ' +
-      'only needs its `=` padding. Generate one with `openssl rand ' +
-      '-base64 32`.',
+      'bytes: a passphrase, which is not a key. Generate one with ' +
+      '`openssl rand -base64 32`.',
     spec: 'the service does not start' },
   { code: 'STS-KEYS-0263',
     summary: 'A stored scrypt hash names parameters outside what this ' +
@@ -4452,6 +4451,12 @@ const CODES = [
       'a hash outside 16 to 64 bytes. It was written by something other ' +
       'than this service and is treated as no match.',
     spec: 'a warning log line; the credential does not verify' },
+  { code: 'STS-KEYS-0264',
+    summary: 'The key-encryption key is unpadded base64 made only of ' +
+      'letters, which cannot be told from a typed passphrase. It is read ' +
+      'as base64, as before, so the service starts; supply the same bytes ' +
+      'as hex or as padded base64.',
+    spec: 'a warning log line; the key is used' },
   { code: 'STS-KEYS-0265',
     summary: 'A caller asked the shared XML signature verifier ' +
       '(`verifyXmlSignature()` or `verifyXmlElementSignature()`) to verify ' +

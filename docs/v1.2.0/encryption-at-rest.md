@@ -136,6 +136,14 @@ to where it belongs:
   (`STS-KEYS-0261`): the second factor is reported unusable rather than
   accepted. Renaming a person keeps their `entryUUID`, so it keeps their
   secrets readable. A re-encryption under a newer data key keeps the binding.
+* **A value is bound to its record only once every node can read that.**
+  A release before 1.2.0 cannot read the version-3 envelope, so in a cluster
+  the service writes one only while every live node reports 1.2.0 or later.
+  During a rolling upgrade, or while the cluster's membership has not been
+  read, a person's secret is sealed in version 2 as before: still bound to
+  its data key, kind of data and realm, and bound to its record at a later
+  write once the last older node has left. A service with no cluster writes
+  version 3 at once.
 * **Values sealed before 1.2.0 are bound to their data key only, and still
   open.** Each is re-sealed bound to its record the next time it is
   written. For the one-time-code secrets that is every successful use, and
@@ -188,8 +196,10 @@ whether the KEK's bytes ever enter this process:
 (64 or more hex digits), or as base64 or base64url** (`openssl rand -base64
 32`). A passphrase is not a key: text that is neither hex nor base64 stops the
 start (`STS-KEYS-0262`), and so does a key shorter than 32 bytes
-(`STS-KEYS-0002`). A base64 key made only of letters needs its `=` padding,
-or give the same bytes as hex.
+(`STS-KEYS-0002`). Unpadded base64 made only of letters cannot be told from a
+passphrase. It is still read as base64, so an upgraded service starts, but
+every start logs `STS-KEYS-0264`: supply the same bytes as hex or as padded
+base64.
 
 **In product mode `file` stops the service** unless `secrets.allowLocalSecrets`
 is on, because a key in a file sits on the host beside what it protects. The same
