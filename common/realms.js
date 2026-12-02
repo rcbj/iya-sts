@@ -1307,6 +1307,56 @@ function restorableOverrides(id, overrides) {
   return kept;
 }
 
+// The fields one realm row holds, each a key the persistence watcher notes
+// as `id + NUL + field` (#1590). A drop is per field, so a create or a
+// removal that names only the realm would refuse every other field's writer.
+function fieldsHeld(realm) {
+  log.debug("Entering fieldsHeld().");
+  const fields = ['name', 'description'];
+  if (realm && Number(realm.retiringSince) > 0) {
+    fields.push('retiring');
+  }
+  Object.keys((realm && realm.overrides) || {}).forEach(function (key) {
+    fields.push(key);
+  });
+  log.debug("Leaving fieldsHeld(). " + fields.length);
+  return fields;
+}
+
+// Which of those fields `update()` actually changed. A retiring mark counts
+// only when it is newly set, which is the only direction `markRetiring()`
+// and a replicated update move it.
+function listChangedFields(before, after) {
+  log.debug("Entering listChangedFields().");
+  const fields = [];
+  if (String(before.name) !== String(after.name)) {
+    fields.push('name');
+  }
+  if (String(before.description) !== String(after.description)) {
+    fields.push('description');
+  }
+  if (Number(after.retiringSince) > 0 &&
+      !(Number(before.retiringSince) > 0)) {
+    fields.push('retiring');
+  }
+  const left = (before && before.overrides) || {};
+  const right = (after && after.overrides) || {};
+  const seen = {};
+  Object.keys(left).forEach(function (key) {
+    seen[key] = true;
+  });
+  Object.keys(right).forEach(function (key) {
+    seen[key] = true;
+  });
+  Object.keys(seen).forEach(function (key) {
+    if (JSON.stringify(left[key]) !== JSON.stringify(right[key])) {
+      fields.push(key);
+    }
+  });
+  log.debug("Leaving listChangedFields(). " + fields.length);
+  return fields;
+}
+
 function create(given) {
   log.debug("Entering create(). id=" + (given || {}).id);
   // Read back or replicated: a stored value no longer valid is skipped,
@@ -1420,7 +1470,10 @@ function create(given) {
   // CREATED here from one this process only learnt about — `persistence.js`
   // restores a stored or replicated realm through this same function, and
   // `pki.js` builds a certificate branch for the first and not the second.
-  changed(realm.id, 'create', { restored: !!(spec && spec.restored) });
+  changed(realm.id, 'create', {
+    restored: !!(spec && spec.restored),
+    fields: fieldsHeld(realm)
+  });
   log.debug("Leaving create().");
   return { ok: true, errors: [], realm: realm };
 }
@@ -1514,8 +1567,21 @@ function update(id, changes) {
       log.debug("Leaving update(). Refused for its Kerberos settings.");
       return kerberos;
     }
+  }
+  // Taken before any of the writes below, so the change event can name the
+  // fields that moved (#1590). An override object is replaced whole, so its
+  // previous copy is the one the comparison reads.
+  const previousOverrides = spec.overrides !== undefined
+    ? Object.assign({}, realm.overrides) : null;
+  if (spec.overrides !== undefined) {
     realm.overrides = Object.assign({}, spec.overrides);
   }
+  const beforeFields = {
+    name: realm.name,
+    description: realm.description,
+    retiringSince: realm.retiringSince,
+    overrides: previousOverrides || Object.assign({}, realm.overrides)
+  };
   // THE RETIRING MARK (#262) arrives only on a REPLICATED update — another
   // process's `retire()` — and only ever SETS it: see `markRetiring()`.
   if (spec.replicated && Number(spec.retiringSince) > 0 &&
@@ -1531,7 +1597,9 @@ function update(id, changes) {
     realm.description = String(spec.description).trim();
   }
   log.info('realms: "' + realm.id + '" updated.');
-  changed(realm.id, 'update');
+  changed(realm.id, 'update', {
+    fields: listChangedFields(beforeFields, realm)
+  });
   log.debug("Leaving update().");
   return { ok: true, errors: [], realm: realm };
 }
@@ -1697,7 +1765,7 @@ function setOverride(id, key, raw) {
   }
   realm.overrides[key] = raw;
   log.info('realms: "' + realm.id + '" sets ' + key + '.');
-  changed(realm.id, 'set-override');
+  changed(realm.id, 'set-override', { fields: [key] });
   log.debug("Leaving setOverride().");
   return { ok: true, errors: [], key: key };
 }
@@ -1742,7 +1810,7 @@ function clearOverride(id, key) {
   }
   delete realm.overrides[key];
   log.info('realms: "' + realm.id + '" no longer sets ' + key + '.');
-  changed(realm.id, 'clear-override');
+  changed(realm.id, 'clear-override', { fields: [key] });
   log.debug("Leaving clearOverride().");
   return { ok: true, errors: [], key: key };
 }
@@ -2051,7 +2119,9 @@ const watchers = [];
  * The listener runs after the change; one that throws is logged and does
  * not fail it.
  * @param fn - called with `(id, what, info)`, `what` being `create`,
- *   `update`, `set-override`, `clear-override`, `retire` or `remove`
+ *   `update`, `set-override`, `clear-override`, `retire` or `remove`.
+ *   `info.fields` names the fields that moved, each a persistence key
+ *   `id + NUL + field` (#1590)
  */
 function onChange(fn) {
   log.debug("Entering onChange().");
@@ -2560,7 +2630,7 @@ function markRetiring(realm) {
   log.info(errorCodes.tag('STS-CORE-0121') + 'realms: "' + realm.id +
            '" is being removed; new sign-ins and issuance in it are ' +
            'refused from now on.');
-  changed(realm.id, 'retire');
+  changed(realm.id, 'retire', { fields: ['retiring'] });
   log.debug("Leaving markRetiring().");
 }
 
@@ -2794,7 +2864,10 @@ function remove(id) {
   // `createdAt` names WHICH realm of that id went (#137): an id may be used
   // again, and a watcher that records the removal on every node needs
   // something the nodes agree on to make the copies one record.
-  changed(realm.id, 'remove', { createdAt: realm.createdAt });
+  changed(realm.id, 'remove', {
+    createdAt: realm.createdAt,
+    fields: fieldsHeld(realm)
+  });
   log.debug("Leaving remove(). " + purges.length + " store(s) purged.");
   return { ok: true, errors: [], realm: realm };
 }

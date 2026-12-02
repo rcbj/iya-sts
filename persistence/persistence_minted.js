@@ -342,6 +342,12 @@ function indexColumns(row, value) {
 // anything.
 const journal = new Map();
 
+// WHICH REQUEST WROTE A KEY (ASVS 5.0.0 2.3.3, #1590's smaller option):
+// `note()` tells `write_scope.js`, in the writing request's own context, and
+// a row the #1347 bisect drops (or that will not seal) is told to it by key.
+// See that file's header.
+const writeScope = require('./write_scope');
+
 // A copy of the journal, emptied (#357): what `restore()` keeps aside.
 function takePendingJournal() {
   log.debug("Entering takePendingJournal().");
@@ -947,6 +953,10 @@ function note(handle, realmId, key) {
   const noted = key === null || key === undefined ? '' : String(key);
   keys.add(noted);
   generation += 1;
+  if (!requeuing) {
+    // A put-back is not a write of whoever's context the flush runs in.
+    writeScope.wrote('m', demandId(handle, id, noted));
+  }
   if (handle === 'authn.sessions') {
     const sessionWindow = sessionWindowIfOn();
     if (sessionWindow) {
@@ -1945,6 +1955,15 @@ function dirty() {
 // `tests/cluster_barrier_throughput.js` the prefix, with a store that
 // commits when told to.
 // ---------------------------------------------------------------------------
+// The sentence a request refused for a dropped row is told: the store and
+// the realm, never the key (#1590's smaller option).
+function lostRowSentence(handle, realmId) {
+  log.debug("Entering lostRowSentence().");
+  log.debug("Leaving lostRowSentence().");
+  return 'a row of "' + String(handle || '') + '" in the realm "' +
+         String(realmId || '') + '"';
+}
+
 // #1347: builds the post-mortem descriptor for a batch dropped on a permanent
 // data error, records it in the bounded ring `/admin/persistence` shows, and
 // returns it. It carries ENOUGH to post-mortem and no credential: the error's
@@ -1983,6 +2002,10 @@ function recordPoisonDrop(upserts, deletes, err) {
   };
   droppedPoison += rows.length;
   poisonDrops.push(drop);
+  rows.forEach(function (row) {
+    writeScope.dropped('m', demandId(row.handle, row.realm, row.journalKey),
+                       lostRowSentence(row.handle, row.realm), row.takenAt);
+  });
   while (poisonDrops.length > POISON_DROP_HISTORY) {
     poisonDrops.shift();
   }
@@ -2161,6 +2184,10 @@ function idsOf(entries) {
  */
 function rowsFrom(entries) {
   log.debug("Entering rowsFrom().");
+  // Read now, committed later. The drop of a row from this take carries
+  // this position, so a write of the same key made after the read is not
+  // refused for it (#1590).
+  const writeTaken = writeScope.takePosition();
   const upserts = [];
   const deletes = [];
   let unsealable = 0;
@@ -2215,6 +2242,7 @@ function rowsFrom(entries) {
       }
       deletes.push({ handle: handle, realm: realmId,
                      key: gone.key, keySealed: gone.keySealed,
+                     takenAt: writeTaken,
                      // The key as the STORE knows it, for the retry — see
                      // the catch below.
                      journalKey: key,
@@ -2254,7 +2282,11 @@ function rowsFrom(entries) {
       return;
     }
     if (body === null) {
+      // A VALUE THAT WILL NOT SERIALISE IS LOST like a poison row, and is
+      // the failure of the request that wrote it (#1590's smaller option).
       unsealable++;
+      writeScope.dropped('m', demandId(handle, realmId, key),
+                         lostRowSentence(handle, realmId), writeTaken);
       return;
     }
     // Built first and merged into after: the merger writes the merged
@@ -2269,7 +2301,7 @@ function rowsFrom(entries) {
     }
     const upsert = /** @type {any} */ ({ handle: handle, realm: realmId,
                    key: columns.key, keySealed: columns.keySealed,
-                   journalKey: key, body: body,
+                   journalKey: key, body: body, takenAt: writeTaken,
                    // WHEN THE RECORD IS DEAD (#333), or null: what the
                    // restore and the expiry purge read. See expiryOf().
                    expiresAt: expiryOf(row, present.value, key, realmId),
