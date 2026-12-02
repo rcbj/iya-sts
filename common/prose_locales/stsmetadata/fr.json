@@ -2844,8 +2844,8 @@
     "text": "sans wa, il se décrit lui-même ; wa=wsignin1.0 affiche l’écran de connexion, ou envoie par POST un jeton à wreply lorsqu’une session existe déjà"
   },
   "stsmetadata.endpoints./wsfed/autopost.js.what": {
-    "en": "776bf1ff104621c7",
-    "text": "Soumet le formulaire de la section 13.2.2. Une ressource distincte plutôt qu’un script en ligne, pour la même raison que celle de WebAuthn : ce service définit script-src 'none' sur chaque réponse et cette page l’assouplit à 'self'. Lorsque les scripts sont désactivés, le bouton d’envoi de la page constitue tout le mécanisme, c’est pourquoi il est libellé à l’intention d’une personne plutôt que masqué."
+    "en": "d62fbcdabfad466a",
+    "text": "Soumet le formulaire de la section 13.2.2. Une ressource distincte plutôt qu’un script en ligne, pour la même raison que celle de WebAuthn : ce service définit script-src 'none' sur chaque réponse et cette page n’admet que ce script, par son empreinte et un nonce neuf à chaque réponse, jamais 'self'. Lorsque les scripts sont désactivés, le bouton d’envoi de la page constitue tout le mécanisme, c’est pourquoi il est libellé à l’intention d’une personne plutôt que masqué."
   },
   "stsmetadata.endpoints./FederationMetadata/2007-06/FederationMetadata.xml.what": {
     "en": "085498b0e1009886",
@@ -2948,8 +2948,8 @@
     "text": "la même chose, et c’est le même point de terminaison"
   },
   "stsmetadata.endpoints./saml2/autopost.js.what": {
-    "en": "c76db63cae4e6994",
-    "text": "La CINQUIÈME page à script de ce service, et l’argument est refait dans saml2_sso.js plutôt que par analogie : la liaison HTTP POST EST un formulaire qui se soumet tout seul, il n’en existe donc aucune version sans script. script-src est assoupli à 'self' en nommant cette seule ressource, jamais 'unsafe-inline', et la page porte un VRAI BOUTON D’ENVOI — lorsque les scripts sont désactivés, le bouton constitue tout le mécanisme."
+    "en": "8e1155bda1905f89",
+    "text": "La CINQUIÈME page à script de ce service, et l’argument est refait dans saml2_sso.js plutôt que par analogie : la liaison HTTP POST EST un formulaire qui se soumet tout seul, il n’en existe donc aucune version sans script. script-src n’admet que cette seule ressource, par son empreinte et un nonce neuf à chaque réponse, jamais 'self' ni 'unsafe-inline', et la page porte un VRAI BOUTON D’ENVOI — lorsque les scripts sont désactivés, le bouton constitue tout le mécanisme."
   },
   "stsmetadata.endpoints./saml11.what": {
     "en": "0958618bfca15378",
@@ -2992,8 +2992,8 @@
     "text": "En mode produit, une 404 pour un nom que personne n’a enregistré (#112). L’adresse que publient les métadonnées par application, et le même service : un artefact est retrouvé par sa propre valeur plutôt que par le chemin où il est résolu. La portée décide du Recipient de la réponse et de l’audience de l’assertion d’une requête lorsque celle-ci ne nommait aucune Resource."
   },
   "stsmetadata.endpoints./saml11/autopost.js.what": {
-    "en": "e23713a2ecba90f0",
-    "text": "La SIXIÈME page à script de ce service, et l’argument est refait dans saml11_sso.js plutôt que par analogie — ce qui importe ici précisément parce que la cinquième était /saml2/autopost.js et que « la même que celle d’à côté » est la chose la moins utile qu’on puisse dire. Le profil Browser/POST EST un formulaire qui se soumet tout seul dans sa propre spécification plus ancienne, auquel on est arrivé indépendamment. script-src est assoupli à 'self' en nommant cette seule ressource, jamais 'unsafe-inline', et la page porte un VRAI BOUTON D’ENVOI — lorsque les scripts sont désactivés, le bouton constitue tout le mécanisme."
+    "en": "51c186ca7b0a94d4",
+    "text": "La SIXIÈME page à script de ce service, et l’argument est refait dans saml11_sso.js plutôt que par analogie — ce qui importe ici précisément parce que la cinquième était /saml2/autopost.js et que « la même que celle d’à côté » est la chose la moins utile qu’on puisse dire. Le profil Browser/POST EST un formulaire qui se soumet tout seul dans sa propre spécification plus ancienne, auquel on est arrivé indépendamment. script-src n’admet que cette seule ressource, par son empreinte et un nonce neuf à chaque réponse, jamais 'self' ni 'unsafe-inline', et la page porte un VRAI BOUTON D’ENVOI — lorsque les scripts sont désactivés, le bouton constitue tout le mécanisme."
   },
   "stsmetadata.endpoints./federation.what": {
     "en": "890f59f522646882",
@@ -3572,8 +3572,8 @@
     "text": "NON-SPEC (#576). Le bundle de la surface de connexion — le même fichier que /authn/signin.js — à l’adresse propre de l’écran de consentement, pour que l’écouteur de la page serve son script. Public : rien n’y est secret."
   },
   "stsmetadata.endpoints./oauth2/autopost.js.what": {
-    "en": "71dadd973cb86ea8",
-    "text": "Le script qui soumet le formulaire d’une réponse d’autorisation response_mode=form_post. Une RESSOURCE DISTINCTE, car ce service définit script-src 'none' sur chaque réponse et cette seule page l’assouplit à 'self' — un script en ligne ne s’exécuterait tout simplement pas, et le bouton serait la seule chose qui fonctionne. Lorsque les scripts sont désactivés, le bouton EST le mécanisme, c’est pourquoi c’est un vrai bouton avec un libellé plutôt qu’un repli masqué. Le même arrangement que celui de /wsfed/autopost.js, pour la même raison."
+    "en": "4689ff9a009deb22",
+    "text": "Le script qui soumet le formulaire d’une réponse d’autorisation response_mode=form_post. Une RESSOURCE DISTINCTE, car ce service définit script-src 'none' sur chaque réponse et cette seule page n’admet que ce script, par son empreinte et un nonce neuf à chaque réponse, jamais 'self'. Lorsque les scripts sont désactivés, le bouton EST le mécanisme, c’est pourquoi c’est un vrai bouton avec un libellé plutôt qu’un repli masqué. Le même arrangement que celui de /wsfed/autopost.js, pour la même raison."
   },
   "stsmetadata.endpoints./:as/oauth2/authorize.what": {
     "en": "e2b1f83c175bd805",

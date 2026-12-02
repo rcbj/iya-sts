@@ -30,7 +30,8 @@
 // 404, a refusal its 400, 403, 409, 500 or 502), the error code marked on
 // the response and the audit row (recorded, never sent), `fedLastError` on
 // the relationship, and that nothing here redirects. The policy is the one
-// header that changes — `script-src 'self'`, `connect-src 'self'` plus the
+// header that changes — `script-src` the shell's own scripts by hash and
+// nonce (`common/script_integrity.ts`), `connect-src 'self'` plus the
 // sign-in service's origin where it is on another listener (the language
 // chooser posts to `/authn/language`, #472), `style-src 'self'` — through
 // `app.contentSecurityPolicy()`, so `frame-ancestors` cannot be dropped.
@@ -181,7 +182,9 @@ class FederationPages {
     // THE NOTICE IN THE REQUEST'S LANGUAGE (#2220), from `browser`.
     const said = ShellDocument.translator({
       application: asked.application || '', username: asked.person || '' });
+    const shellScripts = ShellDocument.scripts();
     const html = ShellDocument.document({
+      scripts: shellScripts,
       title: 'Federation — IYA STS',
       attributes: ([['data-sts-prefix', realms.currentPrefix()],
                     ['data-sts-authn', authnAt],
@@ -207,7 +210,7 @@ class FederationPages {
        .set('Cache-Control', 'no-store')
        .set('Content-Security-Policy', ShellDocument.policy(app, {
          connect: ShellDocument.originsOf([authnAt]),
-         csp: { 'style-src': "'self'" } }, html))
+         csp: { 'style-src': "'self'" } }, shellScripts))
        .send(html);
     log.debug("Leaving FederationPages.send().");
   }

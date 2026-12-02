@@ -8720,10 +8720,11 @@ const ENDPOINTS: EndpointEntry[] = [
     specs: ['ws-federation'],
     what: 'Submits the section 13.2.2 form. A separate resource rather than ' +
           'an inline script for the reason the WebAuthn one is: this service ' +
-          'sets script-src \'none\' on every response and that page relaxes ' +
-          'it to \'self\'. With scripting off the page\'s submit button is ' +
-          'the whole mechanism, which is why it is labelled for a person ' +
-          'rather than hidden.' },
+          'sets script-src \'none\' on every response, and that page admits ' +
+          'only this script, by its hash and a nonce fresh for each ' +
+          'response, never \'self\'. With scripting off the page\'s submit ' +
+          'button is the whole mechanism, which is why it is labelled for a ' +
+          'person rather than hidden.' },
   { path: '/FederationMetadata/2007-06/FederationMetadata.xml',
     group: 'WS-Federation',
     name: 'Federation metadata', specs: ['ws-federation', 'xmldsig', 'saml11',
@@ -8943,10 +8944,10 @@ const ENDPOINTS: EndpointEntry[] = [
     what: 'The FIFTH scripted page in this service, and the argument is made ' +
           'again in saml2_sso.js rather than by analogy: the HTTP POST ' +
           'binding IS a self-submitting form, so there is no version of it ' +
-          'without a script. script-src is relaxed to \'self\' naming this ' +
-          'one resource, never \'unsafe-inline\', and the page carries a ' +
-          'REAL SUBMIT BUTTON — with scripting off the button is the whole ' +
-          'mechanism.' },
+          'without a script. script-src admits only this one resource, by ' +
+          'its hash and a nonce fresh for each response, never \'self\' or ' +
+          '\'unsafe-inline\', and the page carries a REAL SUBMIT BUTTON — ' +
+          'with scripting off the button is the whole mechanism.' },
 
   // --- SAML 1.1 ---
   { path: '/saml11', group: 'SAML 1.1', name: 'What the profile is',
@@ -9054,10 +9055,11 @@ const ENDPOINTS: EndpointEntry[] = [
           'here precisely because the fifth was /saml2/autopost.js and "the ' +
           'same as next door" is the least useful thing that could be said. ' +
           'The Browser/POST profile IS a self-submitting form in its own ' +
-          'older specification, arrived at independently. script-src is ' +
-          'relaxed to \'self\' naming this one resource, never ' +
-          '\'unsafe-inline\', and the page carries a REAL SUBMIT BUTTON — ' +
-          'with scripting off the button is the whole mechanism.' },
+          'older specification, arrived at independently. script-src ' +
+          'admits only this one resource, by its hash and a nonce fresh for ' +
+          'each response, never \'self\' or \'unsafe-inline\', and the page ' +
+          'carries a REAL SUBMIT BUTTON — with scripting off the button is ' +
+          'the whole mechanism.' },
 
   // --- Federation ---
   //
@@ -10335,8 +10337,8 @@ const ENDPOINTS: EndpointEntry[] = [
     what: 'The script that submits the form on a response_mode=form_post ' +
           'authorization response. A SEPARATE RESOURCE because this service ' +
           'sets script-src \'none\' on every response and that one page ' +
-          'relaxes it to \'self\' — an inline script would simply not run, ' +
-          'and the button would be the only thing that worked. With ' +
+          'admits only this script, by its hash and a nonce fresh for each ' +
+          'response, never \'self\'. With ' +
           'scripting off the button IS the mechanism, which is why it is a ' +
           'real button with a label rather than a hidden fallback. The same ' +
           'arrangement /wsfed/autopost.js has, for the same reason.' },
