@@ -19467,6 +19467,16 @@ const CODES = [
     summary: 'spiffe.gcpIitServiceAccountFile is not a JSON service-account ' +
       'key. The file is not opened again by path.',
     spec: 'gRPC INTERNAL' },
+  { code: 'STS-SPIFFE-0157',
+    summary: 'A tpm_devid attestation was refused: the key in the DevID ' +
+      'public area the attestation key certified is not the key in the ' +
+      'DevID certificate.',
+    spec: 'gRPC INVALID_ARGUMENT' },
+  { code: 'STS-SPIFFE-0158',
+    summary: 'A tpm_devid attestation was refused: the attestation key\'s ' +
+      'public area lacks one of the object attributes an attestation key ' +
+      'carries (sign, restricted, fixedTPM, fixedParent).',
+    spec: 'gRPC INVALID_ARGUMENT' },
   { code: 'STS-TLS-0001',
     summary: 'The service did not start: tls.minVersion, tls.ciphers, ' +
       'tls.groups or tls.signatureAlgorithms cannot build a TLS context.',
