@@ -4,7 +4,7 @@
   "formPost.sub": "OAuth 2.0 Form Post Response Mode — la respuesta de autorización viaja en un formulario enviado por POST en lugar de en una redirección, así que nunca aparece en una URL, en el historial del navegador ni en un encabezado <code>Referer</code> (RFC 9700, sección 4.3).",
   "formPost.continue": "Continuar al cliente",
   "formPost.postingTo": "enviando a: <code>{uri}</code>",
-  "formPost.scriptNote": "El formulario se envía solo desde <code>/oauth2/autopost.js</code>. Es un recurso aparte porque este servicio establece <code>script-src 'none'</code> en cada respuesta y esta página lo relaja a <code>'self'</code>; con los scripts desactivados, el botón ES el mecanismo.",
+  "formPost.scriptNote": "El formulario se envía solo desde <code>/oauth2/autopost.js</code>. Es un recurso aparte porque este servicio establece <code>script-src 'none'</code> en cada respuesta y esta página solo admite ese script, por su hash y un nonce nuevo en cada respuesta; con los scripts desactivados, el botón ES el mecanismo.",
   "logout.confirmTitle": "¿Cerrar sesión?",
   "logout.askAppWho": "La aplicación <code>{app}</code> pidió cerrar la sesión de <strong>{who}</strong>. Esto termina su sesión aquí, y se avisa a cada aplicación en la que inició sesión a través de ella.",
   "logout.askApp": "La aplicación <code>{app}</code> pidió cerrar su sesión. Esto termina su sesión aquí, y se avisa a cada aplicación en la que inició sesión a través de ella.",

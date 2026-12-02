@@ -166,6 +166,7 @@ import PageLocale = require('../common/page_locale');
 // THE SHELL AND THE BUNDLE (#570). A LIBRARY (rule 3): `helpers` and node's
 // modules; it takes the express app as an argument and registers nothing.
 import ShellDocument = require('../common/shell_document');
+import ScriptIntegrity = require('../common/script_integrity');
 
 // WHICH LISTENER ANSWERS WHICH APPLICATION (#472). A LIBRARY that `helpers`
 // already loads; the console's, the portal's and reports' links, and the
@@ -426,6 +427,11 @@ class Home {
       log.debug('Leaving the front page endpoint.');
     });
 
+    // ITS BYTES, FOR THE INTEGRITY VALUE THE SHELL'S TAG CARRIES (ASVS 5.0.0
+    // 3.4.3, #2402): the same file this route serves.
+    ScriptIntegrity.register(SCRIPT_ROUTE, function () {
+      return self.bundle().raw;
+    });
     app.get(SCRIPT_ROUTE, function (req, res) {
       log.debug("Entering the front door's script.");
       // Brotli, gzip or neither, by the request's Accept-Encoding, from the

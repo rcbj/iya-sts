@@ -829,8 +829,25 @@ silently.
 `app.js` sets `script-src 'none'` for the whole service, and the reason is in its
 own comment: it is what makes the family of reflected-content problems moot rather
 than merely unlikely. Two kinds of page carry a script, and each takes the SAME
-shape of exception — `script-src 'self'` naming this service's own files, never
-`'unsafe-inline'`, the policy set ONLY through `app.contentSecurityPolicy()`.
+shape of exception — never `'unsafe-inline'`, the policy set ONLY through
+`app.contentSecurityPolicy()`.
+
+**EACH SCRIPT IS NAMED BY ITS HASH AND THE RESPONSE'S NONCE, NEVER BY `'self'`
+(ASVS 5.0.0 3.4.3, #2402, 2026-12-01).** Every `<script>` tag carries
+`integrity="sha384-…"` of the exact bytes its route serves and a nonce fresh
+per response, and the policy's `script-src` is that nonce and those hashes
+(`common/script_integrity.ts`, whose header argues why the nonce and not
+`'self'` is the fallback, and why no `'strict-dynamic'`). **The policy is built
+from what the code DREW, never read off the page**: a tag is drawn through a
+`ScriptSet` (`ScriptIntegrity.scripts()`), whose `sources()` is the
+directive, and a shell is matched to its set by the exact document it drew.
+These pages carry a caller's values (a RelayState, a `state`, a `wctx`), and
+a policy parsed from the output would let one escaping slip authorise
+injected markup that carries a nonce or a hash of its own.
+**A new script owes its registration**: the route that serves it calls
+`ScriptIntegrity.register(path, loader)` with the bytes it sends, or its tag
+carries a nonce only and `STS-CORE-0185` is logged. A script a runtime inserts
+itself takes the shell's nonce (`web_runtime.ts`, `web_authn.ts`).
 
 **THE ONE NAMED EXCEPTION IS THE OP IFRAME (#1297, rcbj's decision,
 2026-11-04)**: its script is INLINE, admitted by `script-src 'sha256-…'` of
@@ -856,10 +873,10 @@ human-facing page outside `/admin` and `/portal` into one, surface by surface**
   nothing but other `web_*.ts` (a server module does not resolve, and the
   image does not build). What the surfaces share is `common/web_*.ts`.
 * **ONE SHELL WRITER**: `common/shell_document.ts` draws the one document a
-  surface answers and sends it with `script-src 'self'` and `connect-src
-  'self'` plus the origins of the other listeners its runtime calls, through
-  `app.contentSecurityPolicy()` — so `frame-ancestors` and `base-uri` cannot
-  be dropped.
+  surface answers and sends it with its scripts' hashes and nonce in
+  `script-src` and `connect-src 'self'` plus the origins of the other
+  listeners its runtime calls, through `app.contentSecurityPolicy()` — so
+  `frame-ancestors` and `base-uri` cannot be dropped.
 * **THE BROWSER TRANSLATES** (rcbj's decision 3 on #570), in #539's order, from
   the catalogs served as static JSON under `/web`; the APIs stay
   language-free. **A refusal is drawn in the page's language too since
@@ -870,7 +887,7 @@ human-facing page outside `/admin` and `/portal` into one, surface by surface**
   iframe, front-channel fan-out, the RFC 4559 exchange — stay as they are,
   and so do their rows in the second table.
 
-| Surface | Script (and what its policy adds, each `'self'`) | Argued in |
+| Surface | Script, admitted by its hash and the response's nonce (and the other directives its policy adds) | Argued in |
 |---|---|---|
 | `/admin`, `/admin/*` — the console (#446) | `/admin/console.js`; `connect-src 'self'` | `admin-ui/CLAUDE.md`, `mgmt-api/CLAUDE.md` |
 | `/portal`, `/portal/*` — the portal (#568) | `/portal/portal.js`; `connect-src 'self'`, `img-src 'self' data:` | `portal/CLAUDE.md`, `account-api/CLAUDE.md` |

@@ -5,7 +5,7 @@
   "common.postingTo": "提交至：<code>{destination}</code>",
   "common.field": "欄位：<code>{field}</code>，{length} 個 base64 字元",
   "common.relayState": "RelayState：<code>{relayState}</code>",
-  "common.autopost": "此表單由 <code>{script}</code> 自動提交。它是獨立的資源，因為本服務在每個回應上都設定 <code>script-src 'none'</code>，而本頁將其放寬為 <code>'self'</code>——內嵌指令碼不會執行，只有按鈕能發揮作用。停用指令碼時，按鈕就是唯一的機制。",
+  "common.autopost": "此表單由 <code>{script}</code> 自動提交。它是獨立的資源，因為本服務在每個回應上都設定 <code>script-src 'none'</code>，而本頁只以其雜湊值和每次回應新產生的 nonce 允許這一個指令碼——內嵌指令碼不會執行，只有按鈕能發揮作用。停用指令碼時，按鈕就是唯一的機制。",
   "saml2.continueToSp": "繼續前往服務提供者",
   "saml2.relayStateEchoed": "RelayState：<code>{relayState}</code>，逐位元組原樣傳回",
   "saml2.relayStateNone": "RelayState：要求中沒有攜帶，因此不傳回",

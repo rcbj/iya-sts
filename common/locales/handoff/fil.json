@@ -5,7 +5,7 @@
   "common.postingTo": "ipapadala sa: <code>{destination}</code>",
   "common.field": "field: <code>{field}</code>, {length} na base64 na character",
   "common.relayState": "RelayState: <code>{relayState}</code>",
-  "common.autopost": "Kusang isinusumite ang form mula sa <code>{script}</code>. Hiwalay itong resource dahil itinatakda ng serbisyong ito ang <code>script-src 'none'</code> sa bawat tugon at niluluwagan ito ng page na ito sa <code>'self'</code> — hindi tatakbo ang inline na script, at ang button lang ang gagana. Kapag naka-off ang scripting, ang button MISMO ang paraan.",
+  "common.autopost": "Kusang isinusumite ang form mula sa <code>{script}</code>. Hiwalay itong resource dahil itinatakda ng serbisyong ito ang <code>script-src 'none'</code> sa bawat tugon at ang script na ito lang ang pinapayagan ng page na ito, ayon sa hash nito at sa bagong nonce sa bawat tugon — hindi tatakbo ang inline na script, at ang button lang ang gagana. Kapag naka-off ang scripting, ang button MISMO ang paraan.",
   "saml2.continueToSp": "Magpatuloy sa service provider",
   "saml2.relayStateEchoed": "RelayState: <code>{relayState}</code>, ibinalik nang eksaktong byte por byte",
   "saml2.relayStateNone": "RelayState: walang dala ang request, kaya walang ibinabalik",

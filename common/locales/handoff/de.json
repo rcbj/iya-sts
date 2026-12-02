@@ -5,7 +5,7 @@
   "common.postingTo": "Senden an: <code>{destination}</code>",
   "common.field": "Feld: <code>{field}</code>, {length} Base64-Zeichen",
   "common.relayState": "RelayState: <code>{relayState}</code>",
-  "common.autopost": "Das Formular sendet sich selbst aus <code>{script}</code>. Es ist eine eigene Ressource, weil dieser Dienst auf jeder Antwort <code>script-src 'none'</code> setzt und diese Seite das auf <code>'self'</code> lockert — ein Inline-Skript liefe nicht, und die Schaltfläche wäre das Einzige, das funktionierte. Ohne Skript IST die Schaltfläche der Mechanismus.",
+  "common.autopost": "Das Formular sendet sich selbst aus <code>{script}</code>. Es ist eine eigene Ressource, weil dieser Dienst auf jeder Antwort <code>script-src 'none'</code> setzt und diese Seite nur dieses eine Skript zulässt, über seinen Hash und eine für jede Antwort neue Nonce — ein Inline-Skript liefe nicht, und die Schaltfläche wäre das Einzige, das funktionierte. Ohne Skript IST die Schaltfläche der Mechanismus.",
   "saml2.continueToSp": "Weiter zum Service Provider",
   "saml2.relayStateEchoed": "RelayState: <code>{relayState}</code>, Byte für Byte zurückgegeben",
   "saml2.relayStateNone": "RelayState: die Anfrage hat keinen mitgeführt, daher wird keiner zurückgegeben",
