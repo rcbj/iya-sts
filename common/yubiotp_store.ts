@@ -287,7 +287,23 @@ class YubiOtpStore {
     log.debug("Leaving YubiOtpStore.recordAudit().");
   }
 
-  private seal(json: string): { secret: string; sealed: boolean } | null {
+  // What a sealed secret here is bound to (2026-12-02): the realm, which
+  // register (`inventory` for a key's AES key and private identity, `client`
+  // for a YK-VAL client's HMAC key) and the row's own key (a serial, a
+  // client id), so a secret copied onto another row, or another realm's,
+  // does not open there (`keystore.js`, *WHAT A SEALED VALUE IS OPENED AS*).
+  // A row sealed before then is unbound and opens.
+  private binding(register: string, rowKey: string): string {
+    const { log, realms: r } = this.deps;
+    log.debug("Entering YubiOtpStore.binding().");
+    log.debug("Leaving YubiOtpStore.binding().");
+    return 'yubiotp-' + register + '|' +
+           (String(r.currentId() || '') || 'default') + '|' +
+           String(rowKey || '');
+  }
+
+  private seal(json: string, binding: string):
+      { secret: string; sealed: boolean } | null {
     const { log } = this.deps;
     log.debug("Entering YubiOtpStore.seal().");
     const keystore = this.deps.loadKeystore();
@@ -295,12 +311,14 @@ class YubiOtpStore {
       log.debug("Leaving YubiOtpStore.seal(). In the clear.");
       return { secret: json, sealed: false };
     }
-    const sealed = keystore.seal(json, 'yubiotp-secret', 'cell');
+    const sealed = keystore.seal(json, 'yubiotp-secret', 'cell',
+                                 { binding: binding });
     log.debug("Leaving YubiOtpStore.seal(). " + !!sealed);
     return sealed ? { secret: sealed, sealed: true } : null;
   }
 
-  private openSealed(secret: string, sealed: boolean): string {
+  private openSealed(secret: string, sealed: boolean,
+                     binding: string): string {
     const { log } = this.deps;
     log.debug("Entering YubiOtpStore.openSealed().");
     if (!secret) {
@@ -311,7 +329,8 @@ class YubiOtpStore {
       log.debug("Leaving YubiOtpStore.openSealed(). Clear.");
       return secret;
     }
-    const opened = this.deps.loadKeystore().open(secret, 'yubiotp-secret');
+    const opened = this.deps.loadKeystore().open(secret, 'yubiotp-secret',
+      { binding: binding, realm: String(this.deps.realms.currentId() || '') });
     log.debug("Leaving YubiOtpStore.openSealed(). " + !!opened);
     return opened || '';
   }
@@ -419,7 +438,8 @@ class YubiOtpStore {
           'already in this realm.' });
         return;
       }
-      const sealed = this.seal(JSON.stringify({ k: row.k, p: row.p }));
+      const sealed = this.seal(JSON.stringify({ k: row.k, p: row.p }),
+                               this.binding('inventory', row.serial));
       if (!sealed) {
         skipped.push({ serial: row.serial,
                        why: 'The secret could not be sealed.' });
@@ -445,7 +465,9 @@ class YubiOtpStore {
   private secretOf(row: Json): Json | null {
     const { log } = this.deps;
     log.debug("Entering YubiOtpStore.secretOf().");
-    const raw = this.openSealed(row && row.secret, !!(row && row.sealed));
+    const raw = this.openSealed(row && row.secret, !!(row && row.sealed),
+                                this.binding('inventory',
+                                             row && row.serial));
     if (!raw) {
       log.debug("Leaving YubiOtpStore.secretOf(). None.");
       return null;
@@ -799,7 +821,7 @@ class YubiOtpStore {
         'A YK-VAL client with that id already exists.');
     }
     const key = require('./crypto').randomBytes(20).toString('base64');
-    const sealed = this.seal(key);
+    const sealed = this.seal(key, this.binding('client', id));
     if (!sealed) {
       log.debug("Leaving YubiOtpStore.addClient(). Seal.");
       return this.refuse('STS-YUBIOTP-0009',
@@ -827,7 +849,8 @@ class YubiOtpStore {
       log.debug("Leaving YubiOtpStore.clientKey(). None.");
       return '';
     }
-    const key = this.openSealed(row.secret, !!row.sealed);
+    const key = this.openSealed(row.secret, !!row.sealed,
+                                this.binding('client', row.id || id));
     log.debug("Leaving YubiOtpStore.clientKey(). " + !!key);
     return key;
   }

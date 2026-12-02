@@ -10987,9 +10987,22 @@ function scryptParameters() {
 // three base64. The DEK id is base64url and so never holds a `$`. The version
 // and the DEK id are the additional authenticated data, so a value moved
 // under another DEK's name, or rewritten as another version, does not open.
-// The LABEL a caller passes is accounting and is deliberately NOT in the AAD:
-// a row is opened under a different label than it was sealed under in places
-// (a re-homed entry), and the DEK already binds the realm and the class.
+// The LABEL a caller passes is not in a version-2 value's AAD; the DEK
+// binds the realm and the class, and `keystore.open()` compares the DEK's
+// class and realm with what the caller expects.
+//
+// **A VALUE BOUND TO ITS RECORD IS VERSION 3** (2026-12-02):
+// `$aesgcm$3$<dek id>$<binding>$<iv>$<tag>$<ciphertext>` (and `$aessiv$3$…`),
+// where `<binding>` is the base64url SHA-256 of a caller's binding string —
+// what the value belongs to: a realm, a person's entryUUID and the
+// attribute, say (`bindingDigest()`). The AAD is the version, the DEK id, the
+// DEK's class and that digest, so a value copied onto another record, or
+// relabelled under a DEK of another class, does not open where the reader
+// names the record it is reading. The digest is STORED so that a re-seal
+// under a newer DEK (`keystore.reseal()`, the re-encryption job) keeps the
+// binding without knowing what it says; the reader compares it with the
+// digest of the binding it expects. Version 2 is still read and still
+// written for every value that names no binding.
 //
 // **A WRAPPED DEK IS `$dekwrap$1$<iv>$<tag>$<ciphertext>`**: AES-256-GCM under
 // a wrapping key derived ONCE from the KEK (HKDF-SHA256, no salt, info
@@ -11001,6 +11014,10 @@ function scryptParameters() {
 // ---------------------------------------------------------------------------
 
 const DEK_ENVELOPE_VERSION = '2';
+const DEK_BOUND_ENVELOPE_VERSION = '3';
+const DEK_BINDING_INFO = 'sts envelope binding v1|';
+// A binding digest: base64url SHA-256, 43 characters.
+const DEK_BINDING_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const DEK_WRAP_INFO = 'sts dek wrapping v1';
 const DEK_DERIVE_INFO = 'sts derived dek v1|';
 const DEK_ID_INFO = 'sts derived dek id v1';
@@ -11016,12 +11033,28 @@ const DEK_ID_PATTERN = /^[A-Za-z0-9_.-]{8,200}$/;
 // Stretching a short secret would let a four-character password protect every
 // signing key this service holds while the log said AES-256, which is exactly
 // the kind of comfortable lie this repository refuses everywhere else.
+//
+// **AND A KEK GIVEN AS TEXT IS HEX OR BASE64, NEVER A PASSPHRASE
+// (2026-12-02).** Until then any text of 32 bytes or more that was neither
+// was used as the key's bytes — a 32-character sentence was an "AES-256" key
+// — and a string of 43 or more letters passed as base64. Now text is read as
+// hex (64 or more hex digits), or as base64 or base64url in its one canonical
+// encoding decoding to 32 bytes or more; a string of letters only is base64
+// only with its `=` padding, which every encoder that writes 32 bytes writes
+// (`openssl rand -base64 32`, Terraform's `random_bytes.base64`) and a typed
+// phrase does not. Printable text that is neither is refused
+// (STS-KEYS-0262), in both modes: development makes its own key, in hex
+// (`keystore.useEphemeralKek()`). Text that is NOT printable — the bytes of
+// a key file of raw random octets, which the file provider hands over as
+// their UTF-8 reading — is still used as it was, since a deployment's data is
+// sealed under exactly those bytes.
 /**
  * Returns the key-encryption key as bytes, from raw bytes, hex or base64.
  *
  * @param value - the key as a provider handed it back
  * @returns the bytes
- * @throws Error for a key shorter than 32 bytes
+ * @throws Error for a key shorter than 32 bytes, or text that is neither hex
+ *   nor base64
  */
 function kekBytes(value) {
   log.debug('Entering kekBytes().');
@@ -11059,9 +11092,16 @@ function kekBytes(value) {
     log.debug('Leaving kekBytes(). Hex.');
     return Buffer.from(text, 'hex');
   }
-  if (/^[A-Za-z0-9+/_-]+={0,2}$/.test(text)) {
+  if (/^[A-Za-z0-9+/_-]+={0,2}$/.test(text) &&
+      (/[^A-Za-z]/.test(text))) {
     const decoded = Buffer.from(text, 'base64');
-    if (decoded.length >= KEK_KEY_BYTES) {
+    // CANONICAL ONLY: the bytes encode back to the text (either alphabet,
+    // padding aside), so text that merely uses base64's characters — the
+    // unused bits of a last character set, a length no encoder writes — is
+    // not read as a key.
+    const canonical = decoded.toString('base64url') ===
+      text.replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+    if (canonical && decoded.length >= KEK_KEY_BYTES) {
       log.debug('Leaving kekBytes(). Base64.');
       return decoded;
     }
@@ -11072,6 +11112,20 @@ function kekBytes(value) {
                     'the key-encryption key decodes to ' + raw.length +
                     ' bytes and at least ' + KEK_KEY_BYTES + ' are required. ' +
                     'Generate one with `openssl rand -base64 32`.');
+  }
+  // PRINTABLE TEXT IS A PASSPHRASE, and refused (see above): every character
+  // a printable one and none the replacement character a byte that is not
+  // UTF-8 decodes to.
+  if (/^[\x20-\x7e\u00a0-\ufffc]+$/u.test(text)) {
+    log.debug('Leaving kekBytes(). Text that is neither hex nor base64.');
+    throw errorCodes.mark(new Error(errorCodes.tag('STS-KEYS-0262') +
+                    'the key-encryption key is text that is neither hex ' +
+                    '(64 or more hex digits) nor base64 decoding to at ' +
+                    'least ' + KEK_KEY_BYTES + ' bytes, and a passphrase is ' +
+                    'not a key. Generate one with `openssl rand -base64 ' +
+                    '32`; a key that is base64 letters only needs its `=` ' +
+                    'padding, or give the same bytes as hex.'),
+                    'STS-KEYS-0262');
   }
   log.debug('Leaving kekBytes(). Raw text.');
   return raw;
@@ -11422,7 +11476,12 @@ const KEK_PARAMETERS = {
   dekWrap: '$dekwrap$1$<iv>$<tag>$<ciphertext>: AES-256-GCM under ' +
            'HKDF-SHA256(KEK, info "' + DEK_WRAP_INFO + '"), the DEK\'s id, ' +
            'scope, realm and class as additional authenticated data',
-  aad: 'the version and the DEK id',
+  aad: 'the version and the DEK id; for a value bound to its record, the ' +
+       'DEK\'s class and the binding digest as well',
+  boundVersion: DEK_BOUND_ENVELOPE_VERSION,
+  boundEnvelope: '$aesgcm$3$<dek id>$<binding digest>$<iv>$<tag>$' +
+                 '<ciphertext>: the binding digest is the base64url ' +
+                 'SHA-256 of what the value belongs to',
   perRecordSubkey: false
 };
 
@@ -11448,14 +11507,68 @@ function isEncryptedWithKek(stored) {
  */
 function dekIdOf(stored) {
   log.debug("Entering dekIdOf().");
-  const parts = String(stored || '').split('$');
-  if (parts.length !== 7 || (parts[1] !== 'aesgcm' && parts[1] !== 'aessiv') ||
-      parts[2] !== DEK_ENVELOPE_VERSION || !DEK_ID_PATTERN.test(parts[3])) {
-    log.debug("Leaving dekIdOf(). Not a version-2 envelope.");
+  const parts = envelopeParts(stored);
+  if (!parts) {
+    log.debug("Leaving dekIdOf(). Not a version-2 or version-3 envelope.");
     return null;
   }
   log.debug("Leaving dekIdOf().");
-  return parts[3];
+  return parts.dekId;
+}
+
+// A sealed value's fields, or null for anything that is not a version-2 or
+// version-3 envelope: `$aesgcm$2$<dek id>$<iv>$<tag>$<body>` splits to seven
+// parts, `$aesgcm$3$<dek id>$<binding>$<iv>$<tag>$<body>` to eight.
+function envelopeParts(stored) {
+  log.debug("Entering envelopeParts().");
+  const parts = String(stored || '').split('$');
+  if ((parts[1] !== 'aesgcm' && parts[1] !== 'aessiv') ||
+      !DEK_ID_PATTERN.test(String(parts[3] || ''))) {
+    log.debug("Leaving envelopeParts(). Not an envelope.");
+    return null;
+  }
+  if (parts.length === 7 && parts[2] === DEK_ENVELOPE_VERSION) {
+    log.debug("Leaving envelopeParts(). Version 2.");
+    return { alg: parts[1], version: parts[2], dekId: parts[3], binding: '',
+             fields: parts.slice(4) };
+  }
+  if (parts.length === 8 && parts[2] === DEK_BOUND_ENVELOPE_VERSION &&
+      DEK_BINDING_PATTERN.test(parts[4])) {
+    log.debug("Leaving envelopeParts(). Version 3.");
+    return { alg: parts[1], version: parts[2], dekId: parts[3],
+             binding: parts[4], fields: parts.slice(5) };
+  }
+  log.debug("Leaving envelopeParts(). Not a version this build reads.");
+  return null;
+}
+
+/**
+ * The digest a binding string is held to in a version-3 envelope:
+ * base64url SHA-256 of `sts envelope binding v1|` and the binding.
+ *
+ * @param binding - what a value belongs to (a realm, a record, an attribute)
+ * @returns the digest, 43 characters
+ */
+function bindingDigest(binding) {
+  log.debug("Entering bindingDigest().");
+  const out = nodeCrypto.createHash('sha256')
+    .update(DEK_BINDING_INFO + String(binding), 'utf8').digest('base64url');
+  log.debug("Leaving bindingDigest().");
+  return out;
+}
+
+/**
+ * The binding digest a sealed value carries: '' for a version-2 value (bound
+ * to nothing but its data key), null for anything that is not an envelope.
+ *
+ * @param stored - the sealed value
+ * @returns the digest, '' or null
+ */
+function envelopeBindingOf(stored) {
+  log.debug("Entering envelopeBindingOf().");
+  const parts = envelopeParts(stored);
+  log.debug("Leaving envelopeBindingOf().");
+  return parts ? parts.binding : null;
 }
 
 // A DEK as bytes: exactly 32 (AES-256-GCM) or 64 (AES-256-SIV, two AES-256
@@ -11663,11 +11776,38 @@ function aesSivDecrypt(key, sealed, components) {
   }
 }
 
-function envelopeAad(dekId) {
+// The additional authenticated data of an envelope: the version and the DEK
+// id (version 2), and for version 3 the DEK's class and the binding digest
+// as well — `bound` is `{ cls, digest }`.
+function envelopeAad(dekId, bound) {
   log.debug("Entering envelopeAad().");
+  if (bound) {
+    log.debug("Leaving envelopeAad(). Version 3.");
+    return Buffer.from('sts envelope v' + DEK_BOUND_ENVELOPE_VERSION + '|' +
+                       dekId + '|' + bound.cls + '|' + bound.digest, 'utf8');
+  }
   log.debug("Leaving envelopeAad().");
   return Buffer.from('sts envelope v' + DEK_ENVELOPE_VERSION + '|' + dekId,
                      'utf8');
+}
+
+// A caller's `{ cls, digest }` checked before it reaches an envelope: the
+// class is the DEK's (made safe by the keystore's `dekClass()`) and the
+// digest `bindingDigest()`'s, so neither can carry a `$` or a `|`.
+function boundOrNull(bound) {
+  log.debug("Entering boundOrNull().");
+  if (!bound) {
+    log.debug("Leaving boundOrNull(). Unbound.");
+    return null;
+  }
+  if (!/^[a-z0-9.-]{1,48}$/.test(String(bound.cls || '')) ||
+      !DEK_BINDING_PATTERN.test(String(bound.digest || ''))) {
+    log.debug("Leaving boundOrNull(). Malformed.");
+    throw new Error('a bound envelope needs a data class and a binding ' +
+                    'digest');
+  }
+  log.debug("Leaving boundOrNull().");
+  return { cls: String(bound.cls), digest: String(bound.digest) };
 }
 
 // A value to seal as bytes: a Buffer as it is (the caller's, which it may
@@ -11683,41 +11823,50 @@ function plaintextBytes(plaintext) {
 
 /**
  * Encrypts a value under a data encryption key: AES-256-GCM, as
- * `$aesgcm$2$<dek id>$<iv>$<tag>$<ciphertext>`, and counted.
+ * `$aesgcm$2$<dek id>$<iv>$<tag>$<ciphertext>`, and counted. With `bound`
+ * it is version 3, `$aesgcm$3$<dek id>$<binding>$<iv>$<tag>$<ciphertext>`,
+ * the DEK's class and the binding digest in the AAD.
  *
  * @param dekId - the DEK's id, which the envelope names
  * @param key - the DEK, 32 bytes
  * @param plaintext - the value
  * @param label - what it is, for the accounting
+ * @param bound - `{ cls, digest }`: the DEK's class and `bindingDigest()` of
+ *   what the value belongs to; absent for an unbound (version-2) value
  * @returns the stored form
  */
-function encryptWithDek(dekId, key, plaintext, label) {
+function encryptWithDek(dekId, key, plaintext, label, bound) {
   log.debug('Entering encryptWithDek().');
   if (!DEK_ID_PATTERN.test(String(dekId || ''))) {
+    log.debug('Leaving encryptWithDek(). A malformed key id.');
     throw new Error('a data encryption key id must be base64url');
   }
+  const held = boundOrNull(bound);
+  const head = held
+    ? DEK_BOUND_ENVELOPE_VERSION + '$' + dekId + '$' + held.digest
+    : DEK_ENVELOPE_VERSION + '$' + dekId;
+  const aad = envelopeAad(dekId, held);
   // A 64-BYTE DEK IS AN AES-256-SIV KEY (#391): the envelope is
   // `$aessiv$2$<dek id>$<nonce>$<siv>$<ciphertext>`, the envelope AAD and the
   // nonce its two associated data components.
   if (dekLength(key) === SIV_KEY_BYTES) {
     const nonce = nodeCrypto.randomBytes(SIV_NONCE_BYTES);
     const plain = plaintextBytes(plaintext);
-    const sealedBytes = aesSivEncrypt(key, plain,
-                                      [envelopeAad(dekId), nonce]);
+    const sealedBytes = aesSivEncrypt(key, plain, [aad, nonce]);
     countKek(label, 'encryptions', plain.length, sealedBytes.length);
     log.debug('Leaving encryptWithDek(). AES-256-SIV.');
-    return '$aessiv$' + DEK_ENVELOPE_VERSION + '$' + dekId + '$' +
+    return '$aessiv$' + head + '$' +
            nonce.toString('base64') + '$' +
            sealedBytes.subarray(0, BLOCK).toString('base64') + '$' +
            sealedBytes.subarray(BLOCK).toString('base64');
   }
   const iv = nodeCrypto.randomBytes(KEK_IV_BYTES);
   const cipher = nodeCrypto.createCipheriv('aes-256-gcm', key, iv);
-  cipher.setAAD(envelopeAad(dekId));
+  cipher.setAAD(aad);
   const plainBytes = plaintextBytes(plaintext);
   const body = Buffer.concat([cipher.update(plainBytes), cipher.final()]);
   const tag = cipher.getAuthTag();
-  const out = '$aesgcm$' + DEK_ENVELOPE_VERSION + '$' + dekId + '$' +
+  const out = '$aesgcm$' + head + '$' +
               iv.toString('base64') + '$' + tag.toString('base64') + '$' +
               body.toString('base64');
   countKek(label, 'encryptions', plainBytes.length,
@@ -11748,34 +11897,54 @@ function storedTagRefusal(length) {
 /**
  * Decrypts a value `encryptWithDek()` wrote, and counts it.
  *
+ * A version-3 value's AAD carries its DEK's class and binding digest; the
+ * digest is read off the envelope (the caller compares it with the one it
+ * expects, `envelopeBindingOf()`), and the class is the caller's, which for
+ * the keystore is the class the DEK was made for.
+ *
  * @param key - the DEK the value names (the caller looked it up by
  * `dekIdOf()`)
  * @param stored - the stored form
  * @param label - what it is, for the accounting
+ * @param cls - the DEK's data class, which a version-3 value needs
  * @returns the plaintext
  * @throws Error for a value this service did not write, an unknown version,
  *   or the wrong key
  */
-function decryptWithDek(key, stored, label) {
+function decryptWithDek(key, stored, label, cls) {
   log.debug('Entering decryptWithDek().');
-  const parts = String(stored || '').split('$');
-  // `$aesgcm$2$id$iv$tag$body` splits to ['', 'aesgcm', '2', d, i, t, b].
+  const split = String(stored || '').split('$');
+  // `$aesgcm$2$id$iv$tag$body` splits to ['', 'aesgcm', '2', d, i, t, b];
+  // version 3 has the binding digest after the id.
   //
   // **EVERY REFUSAL COUNTS AS A FAILURE**, a deliberate flattening: what a
   // reader of that number wants to know is *how often did this service fail
   // to read something it had written*.
-  if (parts.length !== 7 || (parts[1] !== 'aesgcm' &&
-                              parts[1] !== 'aessiv')) {
+  if (split[1] !== 'aesgcm' && split[1] !== 'aessiv') {
     countKek(label, 'failures', 0, 0);
+    log.debug('Leaving decryptWithDek(). Not an envelope.');
     throw new Error('this is not a record encrypted by this service');
   }
-  if (parts[2] !== DEK_ENVELOPE_VERSION) {
+  const env = envelopeParts(stored);
+  if (!env) {
     countKek(label, 'failures', 0, 0);
-    throw new Error('the record names encryption version "' + parts[2] +
+    log.debug('Leaving decryptWithDek(). Not a version read here.');
+    throw new Error('the record names encryption version "' + split[2] +
                     '", which this build does not read (version 1 records ' +
                     'were written before data encryption keys, #391)');
   }
-  if (parts[1] === 'aessiv') {
+  let aad;
+  try {
+    aad = envelopeAad(env.dekId, env.binding
+      ? boundOrNull({ cls: cls, digest: env.binding }) : null);
+  } catch (e) {
+    countKek(label, 'failures', 0, 0);
+    log.debug('Caught in decryptWithDek(): ' + ((e && e.message) || e));
+    log.debug('Leaving decryptWithDek(). No class for a bound value.');
+    throw e;
+  }
+  const parts = ['', env.alg, env.version, env.dekId].concat(env.fields);
+  if (env.alg === 'aessiv') {
     let plain = null;
     try {
       if (dekLength(key) !== SIV_KEY_BYTES) {
@@ -11783,7 +11952,7 @@ function decryptWithDek(key, stored, label) {
       }
       plain = aesSivDecrypt(key, Buffer.concat([
         Buffer.from(parts[5], 'base64'), Buffer.from(parts[6], 'base64')]),
-        [envelopeAad(parts[3]), Buffer.from(parts[4], 'base64')]);
+        [aad, Buffer.from(parts[4], 'base64')]);
     } catch (e) {
       countKek(label, 'failures', 0, 0);
       log.debug('Leaving decryptWithDek(). It would not open.');
@@ -11814,7 +11983,7 @@ function decryptWithDek(key, stored, label) {
     const decipher = /** @type {import('crypto').DecipherGCM} */ (
       nodeCrypto.createDecipheriv('aes-256-gcm', key, iv,
                                   { authTagLength: BLOCK }));
-    decipher.setAAD(envelopeAad(parts[3]));
+    decipher.setAAD(aad);
     decipher.setAuthTag(tag);
     // THROWS ON A BAD TAG, and that is the whole point of GCM here: the
     // caller gets an error rather than the wrong bytes. Counted, and still
@@ -12135,6 +12304,27 @@ function decodeStoredSecret(stored) {
     log.debug('Leaving decodeStoredSecret(). The parameters do not parse.');
     return null;
   }
+  // THE STORED COST IS BOUNDED ON READ (2026-12-02), as the argon2id form's
+  // is (`decodeArgon2Secret()`): a value naming its own parameters must not
+  // be able to name trivial ones. Until then `$scrypt$2$1$1$…` verified at
+  // almost no cost, so a hash written into an entry by anybody who could
+  // write the store was checked as cheaply as they liked, and a huge N cost
+  // every sign-in what it named. The floors and ceilings are the password
+  // policy's (`SCRYPT_PASSWORD_LIMITS`: N a power of two from 2^13 to 2^20,
+  // r from 8 to 16, p from 1 to 16) — every hash this service has written
+  // is inside them (`hashSecret()` 2^14 and up, r 8, p 1 to 8; a password
+  // 2^13 and up) — and a hash of 16 to 64 bytes over a salt of at least 8.
+  // Out of bounds is NO MATCH, never a throw, for the reason above.
+  if (!scryptStoredParamsInBounds(n, r, p, salt.length, expected.length) ||
+      !/^[0-9]+$/.test(parts[2] + parts[3] + parts[4])) {
+    log.warn(errorCodes.tag('STS-KEYS-0263') +
+             'crypto: a stored scrypt hash names parameters outside what ' +
+             'this service writes or will compute (N=' + n + ', r=' + r +
+             ', p=' + p + ', ' + expected.length + '-byte hash) and is ' +
+             'being treated as no match.');
+    log.debug('Leaving decodeStoredSecret(). Out of bounds.');
+    return null;
+  }
   log.debug('Leaving decodeStoredSecret(). N=' + n + '.');
   return { algorithm: 'scrypt', N: n, r: r, p: p, salt: salt,
            expected: expected, keylen: expected.length,
@@ -12303,6 +12493,21 @@ function encodeArgon2Secret(spec, salt, tag) {
   return '$argon2id$v=' + ARGON2_VERSION + '$m=' + spec.memory + ',t=' +
          spec.passes + ',p=' + spec.parallelism + '$' + phcB64(salt) + '$' +
          phcB64(tag);
+}
+
+// Whether a stored scrypt hash's parameters are ones this service would
+// compute: `decodeStoredSecret()`'s bounds, above.
+function scryptStoredParamsInBounds(n, r, p, saltBytes, hashBytes) {
+  log.debug("Entering scryptStoredParamsInBounds().");
+  const S = SCRYPT_PASSWORD_LIMITS;
+  const logN = Math.log2(n);
+  const ok = Number.isInteger(n) && Number.isInteger(logN) &&
+             logN >= S.logN.min && logN <= S.logN.max &&
+             Number.isInteger(r) && r >= S.r.min && r <= S.r.max &&
+             Number.isInteger(p) && p >= S.p.min && p <= S.p.max &&
+             saltBytes >= 8 && hashBytes >= 16 && hashBytes <= 64;
+  log.debug("Leaving scryptStoredParamsInBounds(). " + ok);
+  return ok;
 }
 
 // The argon2id form read back, or null for one this file would not write or
@@ -25400,6 +25605,8 @@ module.exports = {
   encryptWithDek: encryptWithDek,
   decryptWithDek: decryptWithDek,
   dekIdOf: dekIdOf,
+  bindingDigest: bindingDigest,
+  envelopeBindingOf: envelopeBindingOf,
   generateDek: generateDek,
   generateDekId: generateDekId,
   wrapDek: wrapDek,

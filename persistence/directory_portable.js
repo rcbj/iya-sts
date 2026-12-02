@@ -125,7 +125,7 @@ const LOCK_COLUMNS = READ_COLUMNS + ', attr_names, dek_keys';
 
 // A sealed value's data key, as `persistence_postgres.js`'s countAllSealed()
 // pattern finds it.
-const SEALED_ID = /\$aes(?:gcm|siv)\$2\$([A-Za-z0-9_.-]+)\$/g;
+const SEALED_ID = /\$aes(?:gcm|siv)\$[23]\$([A-Za-z0-9_.-]+)\$/g;
 
 /**
  * The bases a row with this parent is strictly under: the parent, every
@@ -1252,7 +1252,7 @@ function create(deps) {
           return send(pool, 'sealedValueCounts', 'SELECT ' + keyList + ', ' +
             columnOf(one) + ' AS v FROM ' + one.table + ' WHERE ' +
             where.join(' AND ') + ' ORDER BY ' + keyList + ' LIMIT ?',
-            /** @type {Array<string | number>} */ (['%$aes%$2$%'])
+            /** @type {Array<string | number>} */ (['%$aes%$_$%'])
               .concat(cursor.values, [PAGE]));
         });
         const rows = dialect.rowsOf(r);

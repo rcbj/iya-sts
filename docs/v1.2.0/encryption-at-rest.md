@@ -89,10 +89,18 @@ To **seal** a value (for example, an application's client secret in the
    $aessiv$2$<data key id>$<nonce>$<siv>$<ciphertext>
    ```
 
+   A value that belongs to one record (a person's authenticator secret, say)
+   is written in version 3, which also carries a digest of that record's
+   identity (*What each key is bound to*, below):
+
+   ```
+   $aesgcm$3$<data key id>$<binding digest>$<iv>$<tag>$<ciphertext>
+   $aessiv$3$<data key id>$<binding digest>$<nonce>$<siv>$<ciphertext>
+   ```
+
 To **open** a value, the service reads the data key id from the value, finds
-that data key in memory, and decrypts. Opening never involves the KEK, and
-never needs to know the realm or kind of data: the value says which key it
-was sealed under.
+that data key in memory, checks that the key is the one the reader expects,
+and decrypts. Opening never involves the KEK.
 
 A **wrapped data key** is stored in one of two forms:
 
@@ -109,6 +117,37 @@ to where it belongs:
 * **A value is bound to its data key.** The envelope's version and data key
   id are authenticated with the value. A value copied into a row that claims
   a different key does not decrypt.
+* **A value is opened only as the kind of data, and in the realm, it was
+  sealed for.** Every reader names the kind of data it reads, and a value
+  whose data key is of another kind is refused (`STS-KEYS-0259`): a sealed
+  value copied from one kind of field into another, such as a recovery-code
+  vault into an authenticator secret, does not open. Where a reader knows
+  the realm (a person's second-factor secrets, the token inventories), a
+  value under another realm's data key is refused too (`STS-KEYS-0260`).
+* **A value that belongs to one record is bound to that record.** A
+  person's TOTP, HOTP and YubiKey OTP secrets, their recovery codes and
+  their identity verifications are bound to the realm, the person's
+  `entryUUID` and the kind of secret; an unassigned OATH token's secret and
+  a YubiKey inventory row's or YK-VAL client's key are bound to the realm and
+  the row's serial or id. The binding's SHA-256 digest is stored in the
+  version-3 envelope and authenticated with the value, together with the
+  data key's kind. A value copied from one person's entry to another's, or
+  from one token's row to another's, does not open there
+  (`STS-KEYS-0261`): the second factor is reported unusable rather than
+  accepted. Renaming a person keeps their `entryUUID`, so it keeps their
+  secrets readable. A re-encryption under a newer data key keeps the binding.
+* **Values sealed before 1.2.0 are bound to their data key only, and still
+  open.** Each is re-sealed bound to its record the next time it is
+  written. For the one-time-code secrets that is every successful use, and
+  for recovery codes every code spent. Until then, a value can still be
+  copied between two records of the same realm and kind of data by someone
+  who can write the database.
+* **What is not bound to a record.** Everything else this service seals
+  (sessions, tokens, settings, application credentials, signing keys) is
+  bound to its data key, its kind of data and, where the reader knows it,
+  its realm. Anyone holding the KEK can unwrap every data key, so all of
+  these bindings defend against someone who can write the database but does
+  not hold the KEK.
 * **A data key is bound to its id, scope, realm and kind of data.** The KEK
   wraps it with those four as associated data (Transit's `associated_data`,
   AWS's encryption context, Cloud KMS's additional authenticated data). A
@@ -144,6 +183,13 @@ whether the KEK's bytes ever enter this process:
 | `file`, `aws`, `gcp`, `azure`, `vault` | **Read into the process**: 32 bytes from a mounted file or a secret store (AWS Secrets Manager, GCP Secret Manager, an Azure Key Vault secret, Vault KV) | The KEK is read once, the stored data keys are unwrapped locally, and the KEK stays in memory to wrap new ones |
 | `vault-transit`, `aws-kms`, `gcp-kms`, `azure-keys` | **A key in a key management service** that never leaves it | The service holds only a handle. Each stored data key is sent to the KMS once to be unwrapped, and each new one to be wrapped |
 | `pkcs11` | **An AES-256 key in a hardware security module** (a YubiHSM 2, SoftHSM2 or any PKCS#11 module) that cannot be extracted | As for a key management service, with each wrap and unwrap a PKCS#11 call. See [Keys in a hardware security module](hsm.md) |
+
+**A KEK read into the process is 32 or more bytes, given as raw bytes, as hex
+(64 or more hex digits), or as base64 or base64url** (`openssl rand -base64
+32`). A passphrase is not a key: text that is neither hex nor base64 stops the
+start (`STS-KEYS-0262`), and so does a key shorter than 32 bytes
+(`STS-KEYS-0002`). A base64 key made only of letters needs its `=` padding,
+or give the same bytes as hex.
 
 **In product mode `file` stops the service** unless `secrets.allowLocalSecrets`
 is on, because a key in a file sits on the host beside what it protects. The same

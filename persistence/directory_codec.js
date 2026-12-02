@@ -416,8 +416,10 @@ function indexOf(attrs) {
 }
 
 // A value sealed under a data key: `$aesgcm$2$<dek id>$…` or the same with
-// `aessiv` (persistence_postgres.js's SEALED_VALUE, which re-seals by it).
-const SEALED_VALUE = /\$aes(?:gcm|siv)\$2\$[A-Za-z0-9_.-]+\$[A-Za-z0-9+/=]*\$[A-Za-z0-9+/=]*\$[A-Za-z0-9+/=]*/g;
+// `aessiv` (persistence_postgres.js's SEALED_VALUE, which re-seals by it),
+// and version 3, `$aesgcm$3$<dek id>$<binding digest>$…`, a value bound to
+// its record (keystore.js), counted under its data key the same way.
+const SEALED_VALUE = /\$aes(?:gcm|siv)\$(?:2\$[A-Za-z0-9_.-]+|3\$[A-Za-z0-9_.-]+\$[A-Za-z0-9_-]{43})\$[A-Za-z0-9+/=]*\$[A-Za-z0-9+/=]*\$[A-Za-z0-9+/=]*/g;
 
 /**
  * The data keys an entry holds values under, for `sts_ldap_entries.dek_keys`

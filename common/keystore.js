@@ -5111,7 +5111,7 @@ function openRow(cipher, label) {
                     'held here');
   }
   log.debug("Leaving openRow().");
-  return crypto.decryptWithDek(rec.key, cipher, label);
+  return crypto.decryptWithDek(rec.key, cipher, label, rec.cls);
 }
 
 /**
@@ -6540,14 +6540,19 @@ function reseal(cipher) {
   }
   let plain;
   try {
-    plain = crypto.decryptWithDek(rec.key, cipher, rec.cls);
+    plain = crypto.decryptWithDek(rec.key, cipher, rec.cls, rec.cls);
   } catch (e) {
     log.debug("Caught in reseal(): " + ((e && e.message) || e));
     log.debug("Leaving reseal(). It would not open.");
     return null;
   }
+  // A VALUE BOUND TO ITS RECORD STAYS BOUND: the digest is on the envelope,
+  // so it is carried without knowing what it names.
+  const digest = crypto.envelopeBindingOf(cipher);
   log.debug("Leaving reseal().");
-  return crypto.encryptWithDek(current.id, current.key, plain, rec.cls);
+  return crypto.encryptWithDek(current.id, current.key, plain, rec.cls,
+                               digest ? { cls: current.cls, digest: digest }
+                                      : undefined);
 }
 
 /**
@@ -6825,11 +6830,12 @@ function derivedDigestKey(ikm, label) {
   return key;
 }
 
-// **THE `label` IS FOR ACCOUNTING AND FOR NOTHING ELSE**, which is why it is
-// optional and why nothing here validates it: `/admin/encryption` breaks the
-// operation count down by what KIND of data was sealed, and the only party
-// that knows that is the caller. It reaches `crypto.js`'s tally unchanged; a
-// caller that passes none is still counted, in `(unlabelled)`.
+// **THE `label` IS THE DATA'S CLASS AND ITS ACCOUNTING ROW.** `seal()`
+// chooses the DEK of that class (`dekClass()`), `open()` refuses a value
+// whose DEK is of another class (see *WHAT A SEALED VALUE IS OPENED AS*), and
+// `/admin/encryption` breaks the operation count down by it. It reaches
+// `crypto.js`'s tally unchanged; a caller that passes none is still counted,
+// in `(unlabelled)`, and its value is opened without a class check.
 /**
  * Seals text under the data encryption key of its realm and class, itself
  * wrapped under the key-encryption key, which never leaves this file (#391).
@@ -6839,8 +6845,10 @@ function derivedDigestKey(ikm, label) {
  * `/admin/encryption` counts it on
  * @param tier - 'cell' to seal under this cell's own DEKs where a cell key is
  * held (#98); anything else seals under the service's
- * @param options - `{ realm }`: the realm whose DEK seals it, when that is not
- * the ambient realm (a flush writing another realm's rows)
+ * @param options - `{ realm, binding }`: the realm whose DEK seals it, when
+ * that is not the ambient realm (a flush writing another realm's rows); and
+ * what the value belongs to (a realm, a record and an attribute, as one
+ * string), which binds it to that record — see `open()`
  * @returns the ciphertext, or null without a key-encryption key
  */
 // Whether the last `seal()` was refused for want of encryptions under its
@@ -6872,9 +6880,17 @@ function seal(plaintext, label, tier, options) {
       log.debug('Leaving seal(). No data encryption key.');
       return null;
     }
+    // BOUND TO ITS RECORD where the caller names one (2026-12-02): the
+    // envelope is version 3, its DEK's class and the binding's digest in
+    // the AAD, so the value opens only for a reader naming the same record.
+    const binding = bindingOf(options);
     const out = crypto.encryptWithDek(rec.id, rec.key, String(plaintext),
-                                      label);
-    log.debug('Leaving seal(). Sealed.');
+                                      label, binding.length
+                                        ? { cls: rec.cls,
+                                            digest: crypto.bindingDigest(
+                                              binding[0]) }
+                                        : undefined);
+    log.debug('Leaving seal(). Sealed' + (binding.length ? ', bound.' : '.'));
     return out;
   } catch (e) {
     log.error(errorCodes.tag('STS-KEYS-0040') +
@@ -6882,6 +6898,21 @@ function seal(plaintext, label, tier, options) {
     log.debug('Leaving seal(). It threw.');
     return null;
   }
+}
+
+/**
+ * The data class of the key a sealed value is under, without opening it:
+ * what a reader of every class (re-homing a person) seals it again as.
+ *
+ * @param ciphertext - the sealed text
+ * @returns the class, or '' when its key is not held here
+ */
+function classOf(ciphertext) {
+  log.debug("Entering classOf().");
+  const id = crypto.dekIdOf(ciphertext);
+  const rec = id ? dekFor(id) : null;
+  log.debug("Leaving classOf().");
+  return rec ? String(rec.cls || '') : '';
 }
 
 /**
@@ -6897,19 +6928,108 @@ function sealWasRefused() {
   return lastSealRefused;
 }
 
+// ---------------------------------------------------------------------------
+// WHAT A SEALED VALUE IS OPENED AS (2026-12-02).
+//
+// The envelope names its DEK, and until this date any DEK this process held
+// opened it, whatever the caller was reading: a value sealed for one realm,
+// one class of data or one record opened just as well wherever its text was
+// put. `open()` now compares what the caller expects with what the DEK and
+// the envelope say:
+//
+//   * **THE CLASS.** A caller passing a label is reading that class of data,
+//     and the DEK must be of that class (`dekClass(label)`), STS-KEYS-0259.
+//     Every reader's label is its writer's (each was checked); the two
+//     exceptions are `cell_rehome.ts`, which opens every sealed attribute of
+//     a person it moves and passes `anyClass`, and a version-2 value under a
+//     `rehomed` DEK, which a re-homing before this date sealed whatever it
+//     was, and which still opens for its reader.
+//   * **THE REALM**, where the caller names one (`options.realm`): the DEK
+//     must be that realm's, STS-KEYS-0260. Most readers cannot say (a flush
+//     reads every realm's rows), so it is asked only where one is given.
+//   * **THE RECORD**, where the caller names one (`options.binding`, a
+//     string or a list of the strings it may have been sealed under): a
+//     version-3 value must carry the digest of one of them, STS-KEYS-0261.
+//     A version-2 value carries none and still opens — every value sealed
+//     before this date is one — and its writer seals it bound the next time
+//     it writes it.
+//
+// A refusal answers null, as a value that will not open always has, so every
+// reader's existing handling applies; the code says which it was.
+// ---------------------------------------------------------------------------
+const REHOMED_CLASS = 'rehomed';
+
+// The binding strings a caller's options name: a string or a list, empty
+// strings dropped; [] where it named none.
+function bindingOf(options) {
+  log.debug("Entering bindingOf().");
+  const given = options && options.binding;
+  if (given === undefined || given === null) {
+    log.debug("Leaving bindingOf(). None.");
+    return [];
+  }
+  const list = (Array.isArray(given) ? given : [given]).map(function (one) {
+    return String(one == null ? '' : one);
+  }).filter(function (one) {
+    return one !== '';
+  });
+  log.debug("Leaving bindingOf(). " + list.length);
+  return list;
+}
+
+// Why a sealed value under `rec` is not opened for this caller, or null:
+// `{ code, why }`.
+function openRefusal(rec, ciphertext, label, options) {
+  log.debug("Entering openRefusal().");
+  const opts = options || {};
+  const stored = crypto.envelopeBindingOf(ciphertext) || '';
+  if (label && !opts.anyClass && rec.cls !== dekClass(label) &&
+      !(rec.cls === REHOMED_CLASS && !stored)) {
+    log.debug("Leaving openRefusal(). Another class.");
+    return { code: 'STS-KEYS-0259',
+             why: 'its data encryption key is of the class "' + rec.cls +
+                  '" and it was read as "' + dekClass(label) + '"' };
+  }
+  if (opts.realm !== undefined && dekRealm(opts.realm) !== rec.realm) {
+    log.debug("Leaving openRefusal(). Another realm.");
+    return { code: 'STS-KEYS-0260',
+             why: 'its data encryption key is the "' + rec.realm +
+                  '" realm\'s and it was read for the "' +
+                  dekRealm(opts.realm) + '" realm' };
+  }
+  const expected = bindingOf(opts);
+  if (stored && expected.length && !expected.some(function (one) {
+    return crypto.bindingDigest(one) === stored;
+  })) {
+    log.debug("Leaving openRefusal(). Another record.");
+    return { code: 'STS-KEYS-0261',
+             why: 'it is bound to another record than the one it was ' +
+                  'read from' };
+  }
+  log.debug("Leaving openRefusal().");
+  return null;
+}
+
 /**
- * Opens text `seal()` sealed: the envelope names its data encryption key, and
- * a DEK this process holds — of either tier, any realm — opens it.
+ * Opens text `seal()` sealed: the envelope names its data encryption key,
+ * and a DEK this process holds opens it — when the DEK is of the class the
+ * label names, of the realm `options.realm` names (where given), and, for a
+ * value bound to its record, the binding is one `options.binding` names.
  *
  * @param ciphertext - the sealed text
- * @param label - what kind of data it is, for accounting only
+ * @param label - what kind of data it is: the class its DEK must be, and the
+ * row `/admin/encryption` counts it on
+ * @param options - `{ realm, binding, anyClass }`: the realm the value must
+ * be sealed for; the record it must be bound to (a string, or a list of the
+ * strings it may have been sealed under); `anyClass` for the one reader of
+ * every class (re-homing a person)
  * @returns the plaintext, or null when it will not open
  */
-function open(ciphertext, label) {
+function open(ciphertext, label, options) {
   log.debug('Entering open().');
   const id = crypto.dekIdOf(ciphertext);
   if (!id) {
-    log.debug('Leaving open(). Not a version-2 envelope.');
+    log.debug('Leaving open(). Not a version-2 or version-3 envelope.');
     return null;
   }
   const rec = dekFor(id);
@@ -6918,8 +7038,19 @@ function open(ciphertext, label) {
     log.debug('Leaving open(). Its data encryption key is not held.');
     return null;
   }
+  const refused = openRefusal(rec, ciphertext, label, options);
+  if (refused) {
+    // REFUSED, NOT OPENED, and said: a value whose DEK or binding is not
+    // what its reader expects was put where it is by something other than
+    // its writer — a copy between records, realms or classes in the store.
+    log.warn(errorCodes.tag(refused.code) + 'keystore: a sealed "' +
+             dekClass(label) + '" value under the data encryption key "' +
+             id + '" was not opened: ' + refused.why + '.');
+    log.debug('Leaving open(). Refused.');
+    return null;
+  }
   try {
-    const out = crypto.decryptWithDek(rec.key, ciphertext, label);
+    const out = crypto.decryptWithDek(rec.key, ciphertext, label, rec.cls);
     log.debug('Leaving open(). Opened.');
     return out;
   } catch (e) {
@@ -9915,6 +10046,7 @@ module.exports = {
   keyedDigest: keyedDigest,
   seal: seal,
   open: open,
+  classOf: classOf,
   kekEpoch: kekEpoch,
   // ENVELOPE ENCRYPTION (#391): every writer of sealed rows waits for the
   // data-key rows first; the console reads what is held.
