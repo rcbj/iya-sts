@@ -24243,6 +24243,23 @@ function smimeRecipientProblem(certificate, at) {
       return 'an RSA key of ' + bits + ' bits is shorter than ' +
         SMIME_MIN_RSA_BITS;
     }
+    // THE EXPONENT AND ROCA, AS EVERY OTHER RSA DOOR ASKS (2026-12-02):
+    // mail sealed to e = 1 is the padded content key in the clear, and a
+    // ROCA modulus is factorable. The size was asked above, so none here.
+    let weak = '';
+    try {
+      weak = rsaKeyProblem(nodeCrypto.createPublicKey({
+        key: Buffer.from(c.subjectPublicKeyInfo.toSchema().toBER(false)),
+        format: 'der', type: 'spki' }), 0);
+    } catch (e) {
+      log.debug("Caught in smimeRecipientProblem(): " +
+                ((e && e.message) || e));
+      weak = 'an RSA public key OpenSSL cannot read';
+    }
+    if (weak) {
+      log.debug("Leaving smimeRecipientProblem(). Weak RSA.");
+      return 'its key is ' + weak;
+    }
   } else if (oid === '1.2.840.10045.2.1') {
     kind = 'ec';
     const curve = alg.algorithmParams

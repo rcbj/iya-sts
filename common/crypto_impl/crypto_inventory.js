@@ -563,6 +563,8 @@ const SITES = {
     ['cms', { createCipheriv: 1, randomBytes: 2 }],
   'common/crypto.js#smimeKemChallenge': ['cms', { createHash: 1 }],
   'common/crypto.js#smimeKemWrap': ['cms', { createCipheriv: 1, hkdfSync: 1 }],
+  // An S/MIME recipient's RSA key held to rsaKeyProblem() (exponent, ROCA).
+  'common/crypto.js#smimeRecipientProblem': ['cms', { createPublicKey: 1 }],
   'common/crypto.js#tpmDigestSize':
     ['raw-signatures-and-tpm', { createHash: 1 }],
   'common/crypto.js#tpmKdfa': ['raw-signatures-and-tpm', { createHmac: 1 }],
