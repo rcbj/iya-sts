@@ -1691,6 +1691,12 @@ class AuditExport {
       protocol: one.protocol || '',
       channel: one.channel || '',
       message: one.summary || '',
+      // THE SESSION (#1332). The stable sid from `detail.sessionId`,
+      // empty when the row names none. A first-class field so a
+      // template can say `{session}` without reading attributes.
+      // `session` and `sessionId` are not redacted names: `token` does
+      // not match them.
+      session: String(detail.sessionId || ''),
       attributes: AuditExport.redact(detail, opts.names)
     };
   }
@@ -1721,7 +1727,8 @@ class AuditExport {
       address: event.address || '',
       origin: event.origin || '',
       protocol: event.protocol || '',
-      channel: event.channel || ''
+      channel: event.channel || '',
+      session: event.session || ''
     };
     const out = String(template).replace(/\{([a-z_]+)\}/g,
                                           function (whole, key) {
@@ -1778,7 +1785,7 @@ class AuditExport {
     const params: string[][] = [
       ['id', one.id], ['realm', one.realm], ['origin', one.origin],
       ['seq', one.seq], ['category', one.category],
-      ['outcome', one.outcome]
+      ['outcome', one.outcome], ['session', one.session]
     ];
     const parts = params.map(function (pair) {
       return pair[0] + '="' + AuditExport.sdEscape(pair[1]) + '"';

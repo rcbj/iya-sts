@@ -67,6 +67,8 @@
   "notRecorded": "nicht aufgezeichnet",
   "issuedOnItTitle": "Alle unter dieser Sitzung ausgestellten Anmeldedaten",
   "issuedOnIt": "darauf ausgestellt",
+  "auditRows": "Audit-Zeilen",
+  "auditRowsTitle": "Jede Audit-Zeile, die aufgezeichnet wurde, während dieser Browser diese Sitzung hielt",
   "ticketTableTitle": "Jedes Kerberos-Ticket, das dieser KDC geprägt hat. Es gibt keine Verknüpfung je Sitzung: Ein Ticket trägt keine Kennung, für die dieser Dienst einen Verweis behält.",
   "ticketTable": "die Ticket-Tabelle",
   "grantListTitle": "Die Grants, die dieser Autorisierungsserver hält, mit den Token, die jeder ausgestellt hat",

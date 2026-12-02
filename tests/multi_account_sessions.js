@@ -273,6 +273,13 @@ function partOff(t) {
   authn.hintAccount(req, { loginHint: 'mas-off-alice' });
   t.equal(authn.sessionOf(req) && authn.sessionOf(req).id, bob.id,
           'and a hint changes nothing: the cookie alone decides');
+  t.equal(authn.auditActorSessionOf(b.req('/')), bob.id,
+          'an audit row names bob\'s stable sid with the setting off');
+  const broken = b.req('/');
+  broken.headers.cookie = authn.SESSION_COOKIE + '=' + bob.id +
+    '.not-the-handle';
+  t.equal(authn.auditActorSessionOf(broken), '',
+          'a handle that does not verify names no session');
   t.equal(authn.accountChoiceNeeded(req), null,
           'accountChoiceNeeded() is null with the setting off');
   const answered = accountsListAnswer(b);

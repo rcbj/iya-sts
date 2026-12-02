@@ -419,7 +419,8 @@ class SessionsPage {
   /**
    * Draws where to find what a session issued.
    *
-   * A browser session links to its tokens, a Kerberos row to the ticket
+   * A browser session links to its tokens and to every audit row
+   * recorded while it was held. A Kerberos row links to the ticket
    * table, and an LDAP connection to nothing.
    *
    * @param t - the page's translator (#539)
@@ -428,10 +429,17 @@ class SessionsPage {
    */
   static sessionCredentialsCell(t, row) {
     if (row.family === 'session') {
-      return '<td><a href="' + kit.esc('/admin/tokens' +
-        kit.queryWith({ session: row.sessionId }, {})) +
+      // THE SAME SESSION ON BOTH DOORS (#1332). Tokens already filtered
+      // by this sid; the audit log filters `detail.sessionId` the same
+      // way. The fragment keeps the filtered log on the events tab.
+      const query = kit.queryWith({ session: row.sessionId }, {});
+      return '<td><a href="' + kit.esc('/admin/tokens' + query) +
         '" title="' + kit.esc(t.text('consoleSessions.issuedOnItTitle')) +
-        '">' + t.html('consoleSessions.issuedOnIt') + '</a></td>';
+        '">' + t.html('consoleSessions.issuedOnIt') + '</a>' +
+        ' · <a href="' + kit.esc('/admin/audit' + query +
+        '#audit-tab-events') + '" title="' +
+        kit.esc(t.text('consoleSessions.auditRowsTitle')) + '">' +
+        t.html('consoleSessions.auditRows') + '</a></td>';
     }
     if (row.family === 'krb5') {
       return '<td><a href="' + kit.esc('/admin/tokens' +
