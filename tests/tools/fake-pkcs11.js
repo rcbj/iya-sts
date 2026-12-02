@@ -612,7 +612,8 @@ function fakeBinding(options) {
     },
     state: state,
     // An existing AES key (or a YubiHSM wrap key), made "with the HSM's own
-    // tool".
+    // tool". `noExtractable` leaves CKA_EXTRACTABLE out (a module that does
+    // not answer it), `sensitive: false` makes CKA_SENSITIVE false.
     addSecretKey: function (label, opts) {
       const op = opts || {};
       const t = state.tokens[op.slot || 0];
@@ -623,9 +624,11 @@ function fakeBinding(options) {
                            { type: CKA.LABEL, value: label },
                            { type: CKA.TOKEN, value: true },
                            { type: CKA.PRIVATE, value: true },
-                           { type: CKA.SENSITIVE, value: true },
-                           { type: CKA.EXTRACTABLE, value: !!op.extractable },
+                           { type: CKA.SENSITIVE,
+                             value: op.sensitive !== false },
                            { type: CKA.VALUE_LEN, value: op.bytes || 32 }]
+                     .concat(op.noExtractable ? []
+                       : [{ type: CKA.EXTRACTABLE, value: !!op.extractable }])
                      .concat(op.id ? [{ type: CKA.ID, value: op.id }] : []),
                        { secret: nodeCrypto.randomBytes(op.bytes || 32) });
     },
