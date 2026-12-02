@@ -3970,6 +3970,10 @@ function onDemandBridge() {
     const SyncQuery = require('../common/sync_query');
     demandBridge = new SyncQuery({
       connection: driver.bridgeConnection(),
+      // A rotated password (#2412), at the thread's next start.
+      connectionOf: function () {
+        return driver.bridgeConnection();
+      },
       timeoutMs: function () {
         return Number(config.value('ldap.workerDirectoryTimeoutMs'));
       },

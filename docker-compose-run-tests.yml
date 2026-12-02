@@ -471,6 +471,7 @@ services:
       - STS_BAO_STARTUP_NODES=${STS_BAO_STARTUP_NODES:-sts}
       - STS_BAO_STARTUP_DIR=/openbao/startup
       - STS_BAO_PRINT_CREDENTIALS=false
+      - STS_BAO_DATABASE_ROTATION=${STS_BAO_DATABASE_ROTATION:-false}
     volumes:
       - sts-bao-file:/openbao/file
       - sts-bao-client:/openbao/client
@@ -478,6 +479,7 @@ services:
       - ./openbao/seed.js:/usr/src/sts/openbao/seed.js:ro
       - ./openbao/admin-secret.hcl:/usr/src/sts/openbao/admin-secret.hcl:ro
       - ./openbao/seeder.hcl:/usr/src/sts/openbao/seeder.hcl:ro
+      - ./openbao/database-password.hcl:/usr/src/sts/openbao/database-password.hcl:ro
       - ./openbao/read-only.hcl:/usr/src/sts/openbao/read-only.hcl:ro
     command: ["node", "openbao/seed.js"]
 

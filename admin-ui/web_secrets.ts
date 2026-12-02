@@ -304,11 +304,71 @@ class SecretsPage {
              const label = 'consoleSecrets.tab.' + kind;
              // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): the
              // tab's heading stays at the top level, each secret one frame.
+             // THE DATABASE LOGIN'S ROTATION (#2412) is drawn with the
+             // database password it rotates.
+             const login = row.secret === 'database-password'
+               ? self.loginBlock(json.databaseLogin, t) : '';
              return '<h3 data-tab="' + kind + '">' + t.html(label) + '</h3>' +
                kit.frame(self.secretBlock(row, json, t)
-                 .replace(/^<h3>/, '<h4>').replace('</h3>', '</h4>'));
+                 .replace(/^<h3>/, '<h4>').replace('</h3>', '</h4>') +
+                 login);
            }).join('') +
            self.storesBlock(json, t);
+  }
+
+  // ---------------------------------------------------------------------------
+  // THE DATABASE LOGIN'S ROTATION (#2412, ASVS 5.0.0 13.3.4): whether this
+  // service rotates its own database password, and if not why, the service
+  // account and destination it is rotated through, the last rotation and the
+  // next due. `common/database_login.ts`'s `view()`, which
+  // `GET /admin-api/secrets` answers as `databaseLogin`. The reason it is off
+  // is the server's sentence, drawn as it came.
+  // ---------------------------------------------------------------------------
+  static loginBlock(login: Json, t: Json): string {
+    const self = this;
+    if (!login || typeof login !== 'object') {
+      return '';
+    }
+    const none = '<span class="muted">' + t.html('consoleSecrets.none') +
+                 '</span>';
+    const row = function (label: string, value: string): string {
+      return '<tr><th>' + label + '</th><td>' + value + '</td></tr>';
+    };
+    const text = function (value: Json): string {
+      return value === null || value === undefined || value === ''
+        ? none : self.cell(value, t);
+    };
+    const state = login.on ? t.html('consoleSecrets.login.on')
+                           : t.html('consoleSecrets.login.off');
+    return '<h4>' + t.html('consoleSecrets.login.title') + '</h4>' +
+      '<p class="muted">' + t.html('consoleSecrets.login.what') + '</p>' +
+      // THE REASON IN THE PAGE'S LANGUAGE (#2006): its catalog key where
+      // the answer names one, the English sentence otherwise.
+      (login.on ? '' : kit.warn('<p>' + (login.offReasonKey
+        ? t.html(String(login.offReasonKey))
+        : kit.esc(String(login.offReason || ''))) + '</p>',
+                                t.html('consoleSecrets.login.offTitle'))) +
+      '<table class="grid"><tbody>' +
+      row(t.html('consoleSecrets.login.state'), state) +
+      row(t.html('consoleSecrets.login.account'), login.account
+        ? '<a href="/admin/users?user=' +
+          encodeURIComponent(String(login.account)) + '">' +
+          kit.esc(String(login.account)) + '</a>' : none) +
+      row(t.html('consoleSecrets.login.destination'),
+          text(login.destination)) +
+      row(t.html('consoleSecrets.login.secretName'),
+          text(login.secretName)) +
+      row(t.html('consoleSecrets.login.engine'), text(login.engine)) +
+      row(t.html('consoleSecrets.login.interval'), login.intervalDays
+        ? t.html('consoleSecrets.days', { n: String(login.intervalDays) })
+        : none) +
+      row(t.html('consoleSecrets.login.rotatedAt'), text(login.rotatedAt)) +
+      row(t.html('consoleSecrets.login.nextDueAt'), text(login.nextDueAt)) +
+      row(t.html('consoleSecrets.login.failures'),
+          kit.esc(String(login.failures || 0)) +
+          (login.failures && login.lastAttemptAt
+            ? ' (' + kit.esc(String(login.lastAttemptAt)) + ')' : '')) +
+      '</tbody></table>';
   }
 
   /**

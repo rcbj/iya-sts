@@ -181,8 +181,13 @@ const SECRET_NOTES = {
              'store, and <code>persistence.start()</code> is the one place ' +
              'in this repository where a failure to open something stops the ' +
              'process.',
-    rotating: 'Rotating it is the database\u2019s and the secret ' +
-              'store\u2019s job (OpenBao\u2019s database engine does both). ' +
+    rotating: 'This service rotates it itself where a write credential is ' +
+              'delivered (<code>persistence.databasePasswordWriteCredential' +
+              '</code>): the service account ' +
+              '<code>sts-database-login</code> pushes a new password to ' +
+              'the store first and changes the database role after, every ' +
+              '30 days by default. Without that credential it is the ' +
+              'database\u2019s and the secret store\u2019s job. ' +
               'This service reads it again every ' +
               '<code>persistence.databasePasswordRefreshS</code> and when ' +
               'the database refuses a login, and dials new connections with ' +
@@ -413,6 +418,18 @@ class SecretsAdmin {
       out.keySource = keys.source;
       out.kekHeld = !!keys.kekRead;
       out.notes = SECRET_NOTES;
+      // THE DATABASE LOGIN'S ROTATION (#2412): on or off and why, the
+      // account, the last rotation and the next due. Read lazily (a library
+      // built long after this page); a view that throws is said as off.
+      try {
+        out.databaseLogin = require('../common/database_login').view();
+      } catch (e) {
+        log.debug("Caught in SecretsAdmin.secretsJson(): " +
+                  ((e && e.message) || e));
+        out.databaseLogin = { on: false, offReason: 'the database login ' +
+                              'could not be read: ' +
+                              String((e && e.message) || e) };
+      }
       log.debug('Leaving SecretsAdmin.secretsJson(). ' + out.stores.length +
                 ' store(s), ' + out.failed.length + ' probe(s) unavailable.');
       return out;

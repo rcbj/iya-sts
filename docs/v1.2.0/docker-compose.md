@@ -12,7 +12,7 @@ deployment runs it:
   console, SCIM and the management API ask for is checked;
 * **PostgreSQL** as the store, over TLS, as a role that cannot change the schema;
 * **OpenBao** as the secret store, holding the key-encryption key and the
-  database password;
+  database password, which the service **rotates every 30 days** (below);
 * **two request workers** take the protocol handlers off the thread that owns
   the sockets.
 
@@ -375,6 +375,26 @@ log (`docker compose logs postgres`).
   kept on the `sts-db-secrets` volume. Set `STS_POSTGRES_PASSWORD` or
   `STS_DB_APP_PASSWORD` to choose your own. The database is reachable only on
   the stack's private network.
+* **The service rotates its own database password every 30 days** (ASVS 5.0.0
+  13.3.4). The seeder moves the password to a secret of its own,
+  `secret/sts-database`, leaves a pointer to it in `secret/sts`
+  (`databasePasswordRef`), and gives the service a token of its own,
+  `sts-database-password`, that may read and update `secret/sts-database`
+  and nothing else (`openbao/database-password.hcl`, delivered with the
+  start-up secrets), and
+  the service rotates the `sts_app` login as the service account
+  `sts-database-login`: the new password goes to OpenBao first, then the role
+  changes its own password. After the first rotation the `sts-db-secrets`
+  file no longer holds the password in use, and the seeder stops resetting
+  OpenBao's copy from it. **Monitoring → Secret store** shows the state, the
+  last rotation and the next one; the interval is the `database-login`
+  profile under **Directory → Policies**. A store seeded before this release
+  keeps its old policies and its password in `secret/sts`, so rotation
+  stays off there (the page says why)
+  until the seeder is run once with `STS_BAO_TOKEN` set to a root token
+  (`bao operator generate-root`), or the stack is recreated with
+  `docker compose down -v`. `STS_BAO_DATABASE_ROTATION=false` on the seeder
+  turns it off.
 * **OpenBao's unseal key is generated the first time the stack starts**, and is
   kept on OpenBao's volume at `/openbao/file/seal/seal.key`. Do not lose it: a
   store cannot be opened without it. For a real deployment, set

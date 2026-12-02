@@ -49,6 +49,17 @@
 // **THE PLAINTEXT IS NEVER LOGGED, DRAWN OR KEPT** beyond the push and the
 // commit: it is a local of `rotateOne()`.
 //
+// **THE DATABASE LOGIN (#2412, ASVS 5.0.0 13.3.4)** is an account whose
+// `stsRotationTarget` is `database-login`: the same claim, generation and
+// push (to the password's own secret, with the password the database
+// accepts beside it, found by `prepare()` before the push), and in place of
+// step 4 the database's role is
+// changed (`common/database_login.ts`'s `commit()`: verified by a login when
+// the answer was lost, the held password pushed back when it did not happen,
+// STS-SVCACCT-0073, and the alarm STS-SVCACCT-0074 when that push fails
+// too). No overlap and no CAEP. A refusal (another realm, nowhere to push,
+// another location) is asked BEFORE the claim and pushes nothing.
+//
 // ---------------------------------------------------------------------------
 // THE JOBS (#49: anything periodic is a scheduler job), all three cluster
 // jobs scoped per realm:
@@ -132,6 +143,8 @@ interface RotationDeps {
   scheduler(): Json;
   accountSignals(): Json | null;
   audit(): Json;
+  // The database login's commit (#2412), where the target is it.
+  databaseLogin(): Json | null;
 }
 
 /**
@@ -221,6 +234,9 @@ class ServiceAccountRotation {
       },
       audit: function (): Json {
         return require('./audit');
+      },
+      databaseLogin: function (): Json | null {
+        return optional('./database_login');
       }
     };
   }
@@ -277,8 +293,9 @@ class ServiceAccountRotation {
     const threshold = rotation.alarmFailures;
     const alarm = alarmNow || failures >= threshold;
     if (alarm) {
-      log.error(errorCodes.tag(alarmNow ? 'STS-SVCACCT-0045'
-                                        : 'STS-SVCACCT-0042') +
+      // The code of a failure that alarms at once is its own (0045 for a
+      // directory password, 0073 for the database login, #2412).
+      log.error(errorCodes.tag(alarmNow ? code : 'STS-SVCACCT-0042') +
                 'service-accounts: the password of ' + username + ' has ' +
                 (alarmNow ? 'been PUSHED and NOT COMMITTED: the destination ' +
                   'holds a password this service does not accept'
@@ -337,6 +354,27 @@ class ServiceAccountRotation {
     }
     // ITS OWN PROFILE (#1240), read once for the whole rotation.
     const rotation = this.rotationOf(facts);
+    // THE DATABASE LOGIN (#2412): the same claim, password and push, to the
+    // password's own secret with the previous value beside it, and the
+    // database's role changed
+    // in place of the entry's own password. Asked before the claim: a login
+    // this process cannot change, or a destination that is not where every
+    // node reads the password, would push a value nobody uses.
+    const database = facts.target === 'database-login'
+      ? this.deps.databaseLogin() : null;
+    if (facts.target === 'database-login') {
+      const refused = database && typeof database.refusal === 'function'
+        ? database.refusal(facts)
+        : { code: 'STS-SVCACCT-0071',
+            why: 'the database login\'s rotation is not loaded in this ' +
+                 'process' };
+      if (refused) {
+        log.debug("Leaving ServiceAccountRotation.rotateOne(). The " +
+                  "database login cannot rotate here.");
+        return this.failed(facts.username, refused.code, refused.why, false,
+                           rotation);
+      }
+    }
     const destinations = this.deps.destinations();
     if (!destinations || typeof destinations.push !== 'function') {
       log.debug("Leaving ServiceAccountRotation.rotateOne(). No register.");
@@ -365,6 +403,22 @@ class ServiceAccountRotation {
                              'STS-SVCACCT-0043');
     }
     try {
+      // ROTATED MEANWHILE? (#2412) The claim is released when a rotation
+      // ends, so a second rotator that read the account before the first
+      // committed would claim after it and rotate again. Its claim names the
+      // `rotatedAt` it read; read again under the claim, a value that moved
+      // means another node has rotated it, and this one stops.
+      const fresh = accounts.of(facts.username);
+      if (!fresh || String(fresh.rotatedAt || '') !==
+                    String(facts.rotatedAt || '')) {
+        log.debug("Leaving ServiceAccountRotation.rotateOne(). Rotated " +
+                  "meanwhile.");
+        return errorCodes.mark({ ok: false, username: facts.username,
+                                 code: 'STS-SVCACCT-0077',
+                                 error: facts.username + ' was rotated by ' +
+                                        'another node meanwhile' },
+                               'STS-SVCACCT-0077');
+      }
       const passwordPolicy = this.deps.passwordPolicy();
       // THE ACCOUNT'S OWN PASSWORD PROFILE (#1236): the one its groups
       // name, else `default` — the profile the commit below is checked
@@ -385,10 +439,35 @@ class ServiceAccountRotation {
                            false, rotation);
       }
       const rotatedAt = new Date(this.deps.now()).toISOString();
+      // THE DATABASE LOGIN, CHECKED BEFORE ANYTHING LEAVES (#2412): the
+      // verifier this engine takes is built from the new password, the
+      // engine's own login takes one (MariaDB: mysql_native_password), and
+      // the password the database accepts NOW is found — the store's, the
+      // previous value beside it, or the one held — so that what is pushed
+      // beside the new one, and pushed back when the change fails, is a
+      // password the database takes rather than whatever this process
+      // last read.
+      let accepted = '';
+      if (database) {
+        const prepared = await database.prepare(facts, password);
+        if (!prepared || !prepared.ok) {
+          password = '';
+          log.debug("Leaving ServiceAccountRotation.rotateOne(). The " +
+                    "database login is not ready.");
+          return this.failed(facts.username,
+                             (prepared && prepared.code) || 'STS-SVCACCT-0071',
+                             String((prepared && prepared.error) ||
+                                    'the database login is not ready'),
+                             false, rotation);
+        }
+        accepted = String(prepared.accepted || '');
+      }
       // THE PUSH, FIRST.
       const pushed = await destinations.push(facts.destination,
         facts.secretName, { username: facts.username, password: password,
-                            realm: realmId, rotatedAt: rotatedAt });
+                            realm: realmId, rotatedAt: rotatedAt,
+                            previous: accepted },
+        database ? { ownSecret: true } : undefined);
       if (!pushed || !pushed.ok) {
         log.debug("Leaving ServiceAccountRotation.rotateOne(). The push " +
                   "failed.");
@@ -397,6 +476,46 @@ class ServiceAccountRotation {
                            'the push to ' + facts.destination + ' failed: ' +
                            String((pushed && pushed.error) || 'no answer'),
                            false, rotation);
+      }
+      if (database) {
+        // THE DATABASE, ONLY NOW: its role's password, verified when the
+        // answer was lost, and the held one pushed back when it did not
+        // change (`common/database_login.ts`).
+        const committed = await database.commit(facts, password,
+                                                { rotatedAt: rotatedAt,
+                                                  accepted: accepted });
+        accepted = '';
+        password = '';
+        if (!committed || !committed.ok) {
+          log.debug("Leaving ServiceAccountRotation.rotateOne(). The " +
+                    "database did not change.");
+          const code = (committed && committed.code) || 'STS-SVCACCT-0073';
+          return this.failed(facts.username, code,
+                             String((committed && committed.error) ||
+                                    'the database did not change'),
+                             code === 'STS-SVCACCT-0074', rotation);
+        }
+        this.deps.serviceAccounts().recordRotated(facts.username, '', 0,
+          passwordPolicy.generalizedTime());
+        this.record('service-account.rotated', facts.username, 'success',
+                    'the database password was rotated and pushed to ' +
+                    facts.destination,
+                    { destination: facts.destination,
+                      secretName: facts.secretName,
+                      version: pushed.version || null,
+                      target: 'database-login',
+                      verified: !!committed.verified,
+                      trigger: c.trigger || 'manual',
+                      requestedBy: c.requestedBy || null });
+        log.info('service-accounts: the database password (' +
+                 facts.username + ') was rotated (' +
+                 (c.trigger || 'manual') + '): pushed to ' +
+                 facts.destination + ' and then set at the database.');
+        log.debug("Leaving ServiceAccountRotation.rotateOne(). The " +
+                  "database login rotated.");
+        return { ok: true, username: facts.username,
+                 version: pushed.version || null, rotatedAt: rotatedAt,
+                 target: 'database-login' };
       }
       // THE COMMIT, ONLY NOW.
       const set = this.deps.credentials().setPassword(facts.username,
@@ -476,6 +595,29 @@ class ServiceAccountRotation {
     log.debug("Entering ServiceAccountRotation.rotateDue(). " + realmId);
     const c = ctx || {};
     const out = { rotated: 0, failed: 0, skipped: 0, accounts: 0 };
+    // THE DATABASE LOGIN'S WRITE TOKEN IS RENEWED EVERY RUN (#2412): it is
+    // a periodic Vault token, and the rotation itself runs every thirty
+    // days by default, so renewing only before a push would let a period
+    // shorter than the interval lapse in between. Renewed whether or not
+    // the account is due; a refusal is said at warn by `secrets.js`
+    // (STS-SECDEST-0018).
+    const renewals = this.inRealm(realmId, () => {
+      return this.deps.serviceAccounts().list().filter(function (one: Json) {
+        return one.target === 'database-login' && !!one.destination;
+      }).map(function (one: Json): string {
+        return String(one.destination);
+      });
+    });
+    if (renewals.length) {
+      const destinations = this.deps.destinations();
+      for (const id of renewals) {
+        if (destinations && typeof destinations.renew === 'function') {
+          await this.inRealm(realmId, () => {
+            return destinations.renew(id);
+          });
+        }
+      }
+    }
     const due = this.inRealm(realmId, () => {
       const now = c.nowMs ? c.nowMs() : this.deps.now();
       // EACH REFERENCE RESOLVED ONCE PER RUN (#1240): accounts naming the

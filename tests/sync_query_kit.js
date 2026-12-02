@@ -13,6 +13,8 @@
 //   echo(value)       answers the value
 //   slow(ms, value)   answers after `ms`
 //   fail(message)     rejects as a database error would
+//   refuseLogin(code) rejects with that SQLSTATE, as a refused login would
+//                     (#2412)
 //   crash()           ends the thread, as a thread that died would
 //
 // Runs in a worker thread, with no logger (the thread's own exemption:
@@ -34,6 +36,11 @@ function run(name, args) {
     const err = new Error(String(args[0]));
     err.code = '42P01';
     return Promise.reject(err);
+  }
+  if (name === 'refuseLogin') {
+    const refused = new Error('password authentication failed');
+    refused.code = String(args[0]);
+    return Promise.reject(refused);
   }
   if (name === 'crash') {
     // In a worker thread this ends the thread, not the process.

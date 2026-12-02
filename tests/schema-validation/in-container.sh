@@ -151,7 +151,8 @@ startOpenbao() {
     STS_DB_APP_PASSWORD=sts_app STS_ADMIN_API_CLIENT_SECRET="${ADMIN_SECRET}" \
     STS_KRB5_KRBTGT_PASSWORD="${KRBTGT}" STS_KRB5_SERVICE_PASSWORD="${KRBSVC}" \
     STS_BAO_STARTUP_NODES="$1" STS_BAO_STARTUP_DIR=/openbao/startup \
-    STS_BAO_PRINT_CREDENTIALS=false node openbao/seed.js \
+    STS_BAO_PRINT_CREDENTIALS=false STS_BAO_DATABASE_ROTATION=false \
+    node openbao/seed.js \
     > "${STAGE_OUT}/openbao-seed.log" 2>&1
 }
 
