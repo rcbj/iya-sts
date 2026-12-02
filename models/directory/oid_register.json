@@ -710,7 +710,7 @@
   "stsRotationFailures": 658,
   "stsRotationLastAttempt": 659,
   "stsRotationLastError": 660,
-  "stsRotationTarget": 1300,
+  "stsRotationTarget": 1301,
   "stsSamlAssertionIssuer": 661,
   "stsSamlAssertionKeyPair": 662,
   "stsSamlAssertionPrivateKey": 663,
