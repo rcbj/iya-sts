@@ -15302,6 +15302,21 @@ const DKIM_SIGNED_HEADERS = ['from', 'reply-to', 'subject', 'date', 'to',
                              'content-type', 'content-transfer-encoding',
                              'in-reply-to', 'references'];
 
+// OVERSIGNED (section 8.15, and what OpenDKIM's OversignHeaders and
+// rspamd's sign_headers do by default): each of these names goes into h=
+// ONE TIME MORE THAN THE MESSAGE CARRIES IT, absent ones once. Section
+// 5.4.2 signs the instances bottom-up and a name listed past the last
+// instance signs nothing, so the signature covers the header's ABSENCE as
+// well: a second From, Subject or To added in transit, above or below the
+// signed one, is an instance the signature did not cover, and a verifier
+// that reads h= as written finds the hash changed. Without it a relay
+// could prepend a From that a mail client shows while DKIM still passes
+// on the one it signed. The MIME headers are signed once, as before: a
+// list server rewriting them is not the attack this answers.
+const DKIM_OVERSIGNED_HEADERS = ['from', 'subject', 'reply-to', 'to', 'cc',
+                                 'date', 'message-id', 'in-reply-to',
+                                 'references'];
+
 // Section 3.4.4: WSP runs to one SP, trailing WSP off every line, every
 // trailing empty line off the body, and a non-empty body ends in CRLF. An
 // empty body canonicalizes to the empty string.
@@ -15373,8 +15388,11 @@ function dkimSplitMessage(raw) {
 // caller to put in front of the message. Throws on a key or an option that
 // cannot make a valid signature.
 //
-// Where a header occurs more than once, section 5.4.2 signs the LAST
-// instance for each name listed once — and the list here names each once.
+// Where a header occurs more than once, section 5.4.2 signs the instances
+// from the bottom up, one per listing of its name in h=. A name in
+// DKIM_OVERSIGNED_HEADERS is listed once per instance and once more, so
+// every instance is signed and so is the absence of another; any other
+// name is listed once and signs its last instance.
 // ---------------------------------------------------------------------------
 /**
  * Signs a message with DKIM (RFC 6376, RFC 8463).
@@ -15422,26 +15440,40 @@ function dkimSign(raw, opts) {
   const message = dkimSplitMessage(raw);
   const bodyHash = nodeCrypto.createHash('sha256')
     .update(dkimRelaxedBody(message.body), 'binary').digest('base64');
-  const lastOf = {};
+  const instances = {};
   message.fields.forEach(function (field) {
-    lastOf[field.name.trim().toLowerCase()] = field;
+    const name = field.name.trim().toLowerCase();
+    (instances[name] = instances[name] || []).push(field);
   });
-  if (!lastOf['from']) {
+  if (!instances['from']) {
     log.debug('Leaving dkimSign(). No From.');
     throw new Error('a DKIM signature must cover From (RFC 6376 section ' +
                     '5.4), and the message has none');
   }
-  const signed = DKIM_SIGNED_HEADERS.filter(function (name) {
-    return !!lastOf[name];
+  // h= and the header data in step: each listing of a name takes the next
+  // instance from the bottom (section 5.4.2), and an oversigned name's
+  // extra listing takes none and adds nothing to the data.
+  const signed = [];
+  let headerData = '';
+  DKIM_SIGNED_HEADERS.forEach(function (name) {
+    const present = instances[name] || [];
+    const oversigned = DKIM_OVERSIGNED_HEADERS.indexOf(name) >= 0;
+    const listed = oversigned ? present.slice().reverse()
+      : present.slice(-1);
+    listed.forEach(function (field) {
+      signed.push(name);
+      headerData += dkimRelaxedHeader(name, field.value) + '\r\n';
+    });
+    if (oversigned) {
+      signed.push(name);
+    }
   });
   const timestamp = Math.floor(Number(o.timestamp) ||
                                Date.now() / 1000);
   const tags = 'v=1; a=' + algorithm + '; c=relaxed/relaxed; d=' + domain +
     '; s=' + selector + '; t=' + timestamp + '; h=' + signed.join(':') +
     '; bh=' + bodyHash + '; b=';
-  const data = signed.map(function (name) {
-    return dkimRelaxedHeader(name, lastOf[name].value) + '\r\n';
-  }).join('') + dkimRelaxedHeader('DKIM-Signature', tags);
+  const data = headerData + dkimRelaxedHeader('DKIM-Signature', tags);
   let signature;
   if (algorithm === 'rsa-sha256') {
     signature = nodeCrypto.sign('sha256', Buffer.from(data, 'binary'), key);
@@ -15532,13 +15564,19 @@ function dkimVerify(raw, publicKeyPem) {
     log.debug('Leaving dkimVerify(). Body hash differs.');
     return { ok: false, why: 'the body hash does not match bh=' };
   }
-  const lastOf = {};
+  // Section 5.4.2: each listing of a name in h= takes the next instance
+  // of it from the BOTTOM, and a listing with no instance left contributes
+  // nothing. Reading every listing as the last instance would let a second
+  // From added above an oversigned one verify.
+  const instances = {};
   message.fields.forEach(function (one) {
-    lastOf[one.name.trim().toLowerCase()] = one;
+    const name = one.name.trim().toLowerCase();
+    (instances[name] = instances[name] || []).push(one);
   });
   const withoutB = field.value.replace(/(;\s*b=)[^;]*$/, '$1');
   const data = String(tags.h || '').split(':').map(function (name) {
-    const one = lastOf[name.trim().toLowerCase()];
+    const left = instances[name.trim().toLowerCase()] || [];
+    const one = left.pop();
     return one ? dkimRelaxedHeader(name, one.value) + '\r\n' : '';
   }).join('') + dkimRelaxedHeader('DKIM-Signature', withoutB);
   const signature = Buffer.from(String(tags.b || ''), 'base64');
