@@ -11475,7 +11475,8 @@ function kekAccounting() {
 /** The parameters of the envelope encryption at rest, for the pages. */
 const KEK_PARAMETERS = {
   envelope: '$aesgcm$2$<dek id>$<iv>$<tag>$<ciphertext>, the last three ' +
-            'base64',
+            'base64; a value bound to its record is version 3, ' +
+            '$aesgcm$3$<dek id>$<binding digest>$<iv>$<tag>$<ciphertext>',
   version: DEK_ENVELOPE_VERSION,
   cipher: 'aes-256-gcm',
   keyBits: KEK_KEY_BYTES * 8,
@@ -11490,10 +11491,6 @@ const KEK_PARAMETERS = {
            'scope, realm and class as additional authenticated data',
   aad: 'the version and the DEK id; for a value bound to its record, the ' +
        'DEK\'s class and the binding digest as well',
-  boundVersion: DEK_BOUND_ENVELOPE_VERSION,
-  boundEnvelope: '$aesgcm$3$<dek id>$<binding digest>$<iv>$<tag>$' +
-                 '<ciphertext>: the binding digest is the base64url ' +
-                 'SHA-256 of what the value belongs to',
   perRecordSubkey: false
 };
 
