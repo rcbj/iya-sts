@@ -920,7 +920,8 @@ class ConsentScreen {
   //
   // SCRIPT IS REQUIRED (rcbj on #569): no form is drawn here for a browser
   // without it — the `<noscript>` says so — and no submit button stands in
-  // for the script. The policy is the shell's: `script-src 'self'`,
+  // for the script. The policy is the shell's: `script-src` its scripts by
+  // hash and nonce (`common/script_integrity.ts`),
   // `connect-src 'self'` (and the sign-in service's origin where it is on
   // another listener, for the language chooser), `style-src 'self'`,
   // `frame-ancestors` re-added by `app.contentSecurityPolicy()` whatever is
@@ -945,7 +946,9 @@ class ConsentScreen {
       application: String(record.clientId || ''),
       username: String(record.username || ''),
       uiLocales: String(record.uiLocales || '') });
+    const shellScripts = ShellDocument.scripts();
     const html = ShellDocument.document({
+      scripts: shellScripts,
       title: 'Allow access? — IYA STS',
       attributes: ([['data-sts-prefix', realms.currentPrefix()],
                     ['data-sts-authn', authnAt],
@@ -975,7 +978,7 @@ class ConsentScreen {
     // per pending consent, and the document is not reloaded when the
     // page's language changes, so every origin is named here.
     const shown = this.deps.authn.clientDisplay(record.clientId);
-    ShellDocument.serve(app, req, res, html, {
+    ShellDocument.serve(app, req, res, html, shellScripts, {
       connect: ShellDocument.originsOf([authnAt]),
       csp: { 'style-src': "'self'" },
       images: require('../common/applications')

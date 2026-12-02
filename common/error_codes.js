@@ -1464,6 +1464,14 @@ const CODES = [
       'script still runs; a surface that adds a script owes its ' +
       'registration. Logged once per path.',
     spec: 'an error log line' },
+  { code: 'STS-CORE-0186',
+    summary: 'A shell\'s Content-Security-Policy was asked for without the ' +
+      'script set its document was drawn with (`ShellDocument.policy()` or ' +
+      '`serve()` handed no `ScriptSet`), so its `script-src` is `\'none\'` ' +
+      'and the page runs no script (ASVS 5.0.0 3.4.3, #2402). A caller ' +
+      'makes the set with `ShellDocument.scripts()` and hands the same ' +
+      'object to the drawing and to the policy.',
+    spec: 'an error log line' },
   { code: 'STS-WORKER-0001',
     summary: 'The IPC channel to a post-quantum worker process failed, so a ' +
       'job sent to it may not arrive or its answer may not come back.' +

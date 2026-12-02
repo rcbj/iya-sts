@@ -135,7 +135,11 @@ function checkShell(t) {
   const spec = { title: 'T', stylesheets: ['/x.css'], script: '/x.js',
                  open: '<div>', close: '</div>', noscript: '<p>N</p>',
                  loading: '<p>L</p>', footer: false, browserCheck: false,
-                 leavingNotice: true };
+                 leavingNotice: true,
+                 // ONE SCRIPT SET FOR EVERY DRAWING (#2402): each set has a
+                 // nonce of its own, and these compare documents byte for
+                 // byte.
+                 scripts: ShellDocument.scripts() };
   const draw = function (extra) {
     log.debug("Entering draw().");
     log.debug("Leaving draw().");

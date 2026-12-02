@@ -37,9 +37,14 @@
 // one escaping slip anywhere would have let injected markup carrying a
 // nonce or a hash of its own authorise itself, and CSP would no longer be
 // the backstop for that slip. A shell drawn as a string and sent later
-// (`shell_document.ts`) is matched to its `ScriptSet` by the exact document
-// (`bind()`, `boundTo()`), a bounded record the drawing made; a document no
-// drawing bound admits no script at all (`'none'`).
+// (`shell_document.ts`) is handed its `ScriptSet` by the caller, which made
+// it and passes the same object to the drawing and to the policy. Nothing
+// here keeps a set once its response is built: an earlier version matched
+// a document to its set through a module-level record keyed by the
+// document, which held up to 512 drawn shells (each carrying a person's
+// facts) until evicted, gave `'none'` to any document altered between the
+// drawing and the policy, and would have handed a memoised shell's nonce to
+// a second response. A set that drew nothing admits no script (`'none'`).
 //
 // **WHY BOTH, AND WHY NOT `'self'` AS THE FALLBACK.** A hash source admits an
 // EXTERNAL script only in CSP Level 3 browsers that match it against the
@@ -85,9 +90,6 @@ const NONCE_BITS = 128;
 // The only shape an integrity value this module computed can have; anything
 // else handed to `ScriptSet.tag()` is neither drawn nor admitted.
 const INTEGRITY = /^sha384-[A-Za-z0-9+/]+={0,2}$/;
-// Documents drawn and bound to their scripts, oldest first, until they are
-// sent: bounded, so a document drawn and never sent costs nothing for long.
-const BOUND_LIMIT = 512;
 
 /**
  * The scripts one response draws: its nonce, and the integrity value of
@@ -100,7 +102,9 @@ class ScriptSet {
   private drawn = 0;
 
   constructor(nonce: string) {
+    log.debug("Entering ScriptSet.constructor().");
     this.nonce = nonce;
+    log.debug("Leaving ScriptSet.constructor().");
   }
 
   /**
@@ -148,31 +152,7 @@ class ScriptSet {
               " hash(es).");
     return out;
   }
-
-  /**
-   * Records that `html` is the document these scripts were drawn into, for a
-   * sender that is handed the document alone (`ScriptIntegrity.boundTo()`).
-   *
-   * @param html - the finished document
-   * @returns the document, unchanged
-   */
-  bind(html: string): string {
-    log.debug("Entering ScriptSet.bind().");
-    bound.delete(html);
-    bound.set(html, this);
-    while (bound.size > BOUND_LIMIT) {
-      const oldest = bound.keys().next().value;
-      if (oldest === undefined) {
-        break;
-      }
-      bound.delete(oldest);
-    }
-    log.debug("Leaving ScriptSet.bind().");
-    return html;
-  }
 }
-
-const bound = new Map<string, ScriptSet>();
 
 class ScriptIntegrity {
   /**
@@ -265,19 +245,17 @@ class ScriptIntegrity {
   }
 
   /**
-   * Returns the `script-src` for a document a `ScriptSet` was bound to, or
-   * `'none'` for one no drawing bound: the policy then admits nothing,
-   * rather than anything read off the document.
+   * Whether bytes are registered for a script path, so a caller that
+   * registers a path on first use registers it once, and again after a
+   * `reset()`.
    *
-   * @param html - the document, exactly as it was bound
-   * @returns the directive's value
+   * @param scriptPath - the root-relative path
+   * @returns true where `register()` was called for it
    */
-  static boundTo(html: string): string {
-    log.debug("Entering ScriptIntegrity.boundTo().");
-    const set = bound.get(String(html));
-    const out = set ? set.sources() : "'none'";
-    log.debug("Leaving ScriptIntegrity.boundTo(). " +
-              (set ? 'Bound.' : 'Not bound.'));
+  static registered(scriptPath: string): boolean {
+    log.debug("Entering ScriptIntegrity.registered(). " + scriptPath);
+    const out = loaders.has(String(scriptPath).split('?')[0]);
+    log.debug("Leaving ScriptIntegrity.registered(). " + out);
     return out;
   }
 
@@ -289,9 +267,13 @@ class ScriptIntegrity {
     loaders.clear();
     textHashes.clear();
     reported.clear();
-    bound.clear();
     log.debug("Leaving ScriptIntegrity.reset().");
   }
+}
+
+// The type of one response's set, for a caller that hands one on.
+namespace ScriptIntegrity {
+  export type Scripts = ScriptSet;
 }
 
 export = ScriptIntegrity;

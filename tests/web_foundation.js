@@ -195,10 +195,11 @@ function childMain() {
          'A1. the console\'s and the portal\'s shells, drawn through ' +
          'ShellDocument, are to the byte what each drew by hand (' +
          shellCases.length + ' cases each)', shellDiffers.join('; '));
-    // The script-src is read off the document the policy is sent with.
-    const ScriptIntegrity = require(ROOT_DIR + '/common/script_integrity');
-    const drawnShell = admin.shellDocument({ ok: true }, {});
-    const drawnSources = ScriptIntegrity.boundTo(drawnShell);
+    // The script-src is the set the shell was drawn with, which the route
+    // hands the policy too (#2402).
+    const drawnSet = ShellDocument.scripts();
+    admin.shellDocument({ ok: true }, {}, drawnSet);
+    const drawnSources = drawnSet.sources();
     const consoleBefore = app.contentSecurityPolicy({
       'script-src': drawnSources,
       'connect-src': "'self' https://as.example",
@@ -212,15 +213,15 @@ function childMain() {
     const tried = ShellDocument.policy(app, {
       connect: ShellDocument.originsOf(['https://as.example/realm/a',
                                         '', 'https://as.example:443/x']),
-      csp: { 'frame-ancestors': '*', 'base-uri': '*' } }, drawnShell);
+      csp: { 'frame-ancestors': '*', 'base-uri': '*' } }, drawnSet);
     note(ShellDocument.policy(app, {
            connect: ShellDocument.originsOf(['https://as.example/realm/a',
                                              'https://as.example/b']) },
-           drawnShell) ===
+           drawnSet) ===
            consoleBefore &&
          ShellDocument.policy(app, {
            connect: ['https://as.example'],
-           csp: { 'img-src': "'self' data:" } }, drawnShell) ===
+           csp: { 'img-src': "'self' data:" } }, drawnSet) ===
            portalPolicy && /'nonce-/.test(drawnSources) &&
            !/'self'/.test(drawnSources) &&
          /frame-ancestors 'none'/.test(tried) &&

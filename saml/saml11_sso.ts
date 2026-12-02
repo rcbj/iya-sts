@@ -3614,7 +3614,8 @@ class Saml11Sso {
     // had never been written.
     //
     // The exception is the same shape as the other five and no wider:
-    // `script-src 'self'` naming ONE resource, never `'unsafe-inline'`. And the
+    // `script-src` naming ONE resource by its hash and the response's nonce,
+    // never `'self'` or `'unsafe-inline'` (#2402). And the
     // submit button is not a fallback nobody sees — with scripting off the
     // button IS the mechanism, so it is labelled for a person rather than
     // hidden.
