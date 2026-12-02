@@ -85,7 +85,7 @@ const ENTRIES = {
     family: 'encryption, key transport, key agreement',
     algorithms: ['AES-128/192/256-GCM', 'AES-128/192/256-CBC', 'RSA-OAEP',
                  'RSA-OAEP-MGF1P', 'RSA PKCS#1 v1.5 (development only)',
-                 'ECDH-ES', 'X25519', 'ConcatKDF', 'AES key wrap'],
+                 'ECDH-ES (P-256/384/521)', 'ConcatKDF', 'AES key wrap'],
     purpose: 'XML Encryption 1.1: encrypted SAML assertions, NameIDs and ' +
       'logout messages, a partner\'s encrypted assertion'
   },

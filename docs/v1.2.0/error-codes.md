@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6327** of them, in **59** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6330** of them, in **59** subsystems.
 
 ## Where a code appears
 
@@ -57,7 +57,7 @@ is an ordinary outcome.
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 36
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 90
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
-* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 225
+* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 228
 * [Certificate authority (`STS-PKI`)](#sts-pki) — 314
 * [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 58
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 74
@@ -906,6 +906,9 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0256` | A certificate registered to verify XML signatures (a service provider's signing or metadata certificate, an RFC 7522 issuer's oauthSamlAssertionSigningCertificate, a federation relationship's fedSigningCertificate) has an RSA key smaller than saml.xmlSignatureMinRsaBits and is not listed in saml.xmlSignatureRsaExemptKeys (or grandfathered for that same entry), so every signature it made would be refused (STS-KEYS-0255). Nothing was written (ASVS 5.0.0 11.2.3). | a refusal on the console and in the /admin-api answer, naming both settings and the key digest that exempts it |
 | `STS-KEYS-0257` | A value written to saml.xmlSignatureRsaExemptKeys has an entry that is not the hex SHA-256 of a SubjectPublicKeyInfo (64 hexadecimal characters once colons are removed). The setting was not changed. | the settings write refused with a sentence |
 | `STS-KEYS-0258` | A caller asked the shared JWT verifier (`verifyJws()` or `verifyJwsAsync()`) to verify a token without naming the algorithms it accepts. Nothing was verified: the list may never come from the token itself (RFC 8725 section 3.1). A defect in the caller. | the verification fails as an invalid token would |
+| `STS-KEYS-0265` | A caller asked the shared XML signature verifier (`verifyXmlSignature()` or `verifyXmlElementSignature()`) to verify a document without naming a certificate or public key. Nothing was verified: a key carried in the document's own ds:KeyInfo is never used. A defect in the caller. | refusal by the calling protocol |
+| `STS-KEYS-0266` | An XML signature was not checked: a Reference names a Transform this service does not accept, or carries a Transforms or Transform element outside the XML Signature namespace. Refused before anything was canonicalized or digested. | refusal by the calling protocol |
+| `STS-KEYS-0267` | An XML signature was not checked: its ds:Signature carries more than one SignedInfo or SignatureValue, or one of them outside the XML Signature namespace. | refusal by the calling protocol |
 
 ## STS-PKI
 
