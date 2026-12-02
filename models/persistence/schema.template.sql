@@ -87,8 +87,10 @@
 \set sts_app_role sts_app
 \endif
 \if :{?sts_app_password}
+\set sts_app_password_given 1
 \else
 \set sts_app_password sts_app
+\set sts_app_password_given 0
 \endif
 
 \echo 'sts-schema: schema' :'sts_schema' 'application role' :'sts_app_role'
@@ -922,17 +924,26 @@ INSERT INTO sts_schema (version) VALUES (34) ON CONFLICT (version) DO NOTHING;
 -- password, so neither can carry a quote out of the parameter and into the
 -- statement.
 --
--- THE PASSWORD IS SET ON EVERY RUN, deliberately: rotating it is running this
--- file again with a new `-v sts_app_password=`.
+-- THE PASSWORD IS SET WHEN ONE IS GIVEN (#2412): a run with `-v
+-- sts_app_password=` sets it, as it always did, and a run without one leaves
+-- an existing role's password alone — which is what a re-run against a
+-- service that ROTATES its own database password needs, or the rotated
+-- password would be put back to the default and every node refused. A new
+-- role still gets the default when none is given.
 -- ---------------------------------------------------------------------------
 SELECT format('CREATE ROLE %I LOGIN PASSWORD %L',
               :'sts_app_role', :'sts_app_password')
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'sts_app_role')
 \gexec
 
+\if :sts_app_password_given
 SELECT format('ALTER ROLE %I LOGIN PASSWORD %L',
               :'sts_app_role', :'sts_app_password')
 \gexec
+\else
+SELECT format('ALTER ROLE %I LOGIN', :'sts_app_role')
+\gexec
+\endif
 
 -- **NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOREPLICATION, NOBYPASSRLS SAID OUT
 -- LOUD.** They are the defaults for a role created above, and they are stated

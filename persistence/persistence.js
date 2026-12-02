@@ -2807,13 +2807,16 @@ function resolveDatabaseUrl() {
 //     every login is not answered with a secret-store read per attempt. A
 //     debounce inside one failure, not a timer.
 //
-// ROTATING THE PASSWORD AT THE DATABASE IS NOT THIS SERVICE'S JOB: the
-// operator does it, or the secret store does (OpenBao's database secrets
-// engine rotates a static role's password and its stored copy together).
-// What this service owes is to pick the new one up, which this does; the old
-// password has to stay valid at the database until every node has read the
-// new one, which a refresh interval bounds. Only the password of this
-// process's own database is read again; the global tier's
+// ROTATING THE PASSWORD AT THE DATABASE WAS NOT THIS SERVICE'S JOB UNTIL
+// #2412 (ASVS 5.0.0 13.3.4): the operator did it, or the secret store did.
+// Since then the service can rotate its own login as a service account
+// (`common/database_login.ts`, below *THE SERVICE ROTATES ITS OWN DATABASE
+// LOGIN*): it pushes the new password to the store FIRST and changes the
+// role after, so a process that has not read it yet is refused on its next
+// new connection, reads it again and dials once more — the window an
+// operator's or a store's rotation leaves is closed for that one too. A
+// rotation made elsewhere is picked up exactly as before. Only the password
+// of this process's own database is read again; the global tier's
 // (`persistence.globalDatabasePassword*`) is still read at start.
 // ---------------------------------------------------------------------------
 const PASSWORD_JOB = 'persistence.database-password-refresh';
@@ -2849,10 +2852,9 @@ function databaseCertificateConfigured() {
 // Whether a connection error is the database refusing the login.
 function isLoginRefusal(err) {
   log.debug("Entering isLoginRefusal().");
-  const code = String((err && err.code) || '');
   log.debug("Leaving isLoginRefusal().");
-  return code === '28P01' || code === '28000' ||
-         code === 'ER_ACCESS_DENIED_ERROR' || Number(err && err.errno) === 1045;
+  // ONE ANSWER (#2412): the connection layer's, which the retry asks too.
+  return require('./knex_store').isLoginRefusal(err);
 }
 
 // A pooled connection could not be made: a refused login reads the password
@@ -2900,14 +2902,135 @@ function auditPasswordRefresh(row) {
   log.debug("Leaving auditPasswordRefresh().");
 }
 
+// ---------------------------------------------------------------------------
+// WHICH PASSWORD TO DIAL WITH, ASKED OF THE DATABASE (#2412, the crash
+// window). The database login's rotation pushes the new password to the
+// store BEFORE it changes the role, with the one it replaces beside it as
+// `<field>Previous`. A process that died between the two (or a change the
+// database refused, and a push back that failed too) leaves the store
+// holding a password the database does not accept. So a changed password is
+// adopted only once a login with it succeeds; when it fails — or when the
+// database refuses the one already held — the previous value is tried, and
+// adopted if the database takes it; otherwise the held one is kept
+// (STS-STORE-0186). A restart therefore comes up on the previous password,
+// every other node keeps working, and the next rotation (the account's
+// rotatedAt was never recorded) repairs the store. A driver that cannot make
+// a login of its own (a test's double) adopts as before.
+// ---------------------------------------------------------------------------
+// The store's password last said to be refused, so a periodic read that
+// finds the same one says it once rather than every time.
+let refusedSaid = '';
+
 /**
- * Reads the database password again from its provider and, when it changed,
- * dials every new connection with it.
+ * Decides which connection string new connections dial with (#2412, the
+ * crash window), from what the store holds, what is held, and what the
+ * database accepts. Exported for its test; `chooseDatabaseUrl()` is its one
+ * caller here.
+ *
+ * @param o - `url` (the store's, read now), `held` (dialled now),
+ *   `refused` (the held one was just refused), `tryLogin(url)` (a promise of
+ *   `{ ok }`, or absent: no check can be made), `readPrevious()` (a promise
+ *   of the previous password, or ''), `withPassword(password)` (a URL)
+ * @returns a promise of `{ url, previous?, kept?, refusedStore? }`
+ */
+function pickDatabaseUrl(o) {
+  log.debug("Entering pickDatabaseUrl().");
+  const url = o.url;
+  const held = o.held;
+  const accepted = function (candidate) {
+    log.debug("Entering pickDatabaseUrl()'s accepted().");
+    log.debug("Leaving pickDatabaseUrl()'s accepted().");
+    return Promise.resolve(o.tryLogin(candidate))
+      .then(function (answer) {
+        return !!(answer && answer.ok);
+      }, function (e) {
+        log.debug("Caught in pickDatabaseUrl(): " + ((e && e.message) || e));
+        return false;
+      });
+  };
+  const changed = !!url && url !== held;
+  if (typeof o.tryLogin !== 'function' || (!changed && !o.refused)) {
+    log.debug("Leaving pickDatabaseUrl(). " +
+              (changed ? 'Taken unchecked.' : 'Unchanged.'));
+    return Promise.resolve({ url: url, previous: false, kept: false,
+                            refusedStore: false });
+  }
+  log.debug("Leaving pickDatabaseUrl(). Asking the database.");
+  return (changed ? accepted(url) : Promise.resolve(false))
+    .then(function (ok) {
+      if (ok) {
+        return { url: url, previous: false, kept: false,
+                 refusedStore: false };
+      }
+      return Promise.resolve(o.readPrevious()).then(function (prev) {
+        const previousUrl = prev ? o.withPassword(prev) : '';
+        if (!previousUrl || previousUrl === held) {
+          return false;
+        }
+        return accepted(previousUrl).then(function (taken) {
+          return taken ? previousUrl : false;
+        });
+      }, function (e) {
+        log.debug("Caught in pickDatabaseUrl(): " + ((e && e.message) || e));
+        return false;
+      }).then(function (previousUrl) {
+        if (previousUrl) {
+          return { url: previousUrl, previous: true, kept: false,
+                   refusedStore: false };
+        }
+        return { url: held, previous: false, kept: true,
+                 refusedStore: changed };
+      });
+    });
+}
+
+function chooseDatabaseUrl(url, refused) {
+  log.debug("Entering chooseDatabaseUrl().");
+  const canCheck = !!(passwordDriver &&
+                      typeof passwordDriver.tryLogin === 'function');
+  log.debug("Leaving chooseDatabaseUrl().");
+  return pickDatabaseUrl({
+    url: url, held: lastDatabaseUrl, refused: refused,
+    tryLogin: canCheck ? function (candidate) {
+      return passwordDriver.tryLogin(candidate);
+    } : null,
+    readPrevious: function () {
+      return secrets.readDatabasePasswordPrevious();
+    },
+    withPassword: databaseUrlWithPassword
+  }).then(function (chosen) {
+    if (chosen.previous) {
+      refusedSaid = url;
+      log.warn(errorCodes.tag('STS-STORE-0186') + 'persistence: the ' +
+               'database refuses the password ' +
+               secrets.describeDatabasePassword().label + ' holds and ' +
+               'accepts the previous one beside it, so new connections ' +
+               'use that: a rotation was interrupted between its push ' +
+               'and the change at the database. The next rotation ' +
+               'repairs the store.');
+    } else if (chosen.refusedStore && refusedSaid !== url) {
+      refusedSaid = url;
+      log.warn(errorCodes.tag('STS-STORE-0186') + 'persistence: the ' +
+               'database refuses the password ' +
+               secrets.describeDatabasePassword().label + ' now holds, ' +
+               'and no previous value it accepts is beside it, so new ' +
+               'connections go on with the one held.');
+    }
+    return chosen;
+  });
+}
+
+/**
+ * Reads the database password again from its provider and, when it changed
+ * and the database accepts it, dials every new connection with it (#2412:
+ * else the previous value beside it, else the one held).
  *
  * @param reason - why it is read again, for the log and the audit row
+ * @param opts - `refused`: the database has just refused the held password,
+ *   so the previous value is tried even when the store's is unchanged
  * @returns a promise of `{ read, changed }`; it rejects when the read fails
  */
-function refreshDatabasePassword(reason) {
+function refreshDatabasePassword(reason, opts) {
   log.debug("Entering refreshDatabasePassword().");
   if (!passwordDriver || typeof passwordDriver.useConnectionString !==
       'function' || !secrets.configuredFor(secrets.DATABASE_PASSWORD)) {
@@ -2918,9 +3041,12 @@ function refreshDatabasePassword(reason) {
     log.debug("Leaving refreshDatabasePassword(). Already reading.");
     return passwordRefreshing;
   }
-  passwordRefreshing = resolveDatabaseUrl().then(function (url) {
+  passwordRefreshing = resolveDatabaseUrl().then(function (read) {
+    return chooseDatabaseUrl(read, !!(opts && opts.refused));
+  }).then(function (chosen) {
+    const url = chosen.url;
     if (!url || url === lastDatabaseUrl) {
-      return { read: true, changed: false };
+      return { read: true, changed: false, kept: !!chosen.kept };
     }
     const used = passwordDriver.useConnectionString(url);
     if (!used || !used.ok) {
@@ -2928,6 +3054,15 @@ function refreshDatabasePassword(reason) {
                       String((used && used.refused) || 'refused'));
     }
     lastDatabaseUrl = url;
+    // THE BRIDGES' THREADS DIAL WITH IT TOO (#2412): each holds a connection
+    // of its own, which keeps its session; the one it would dial after a
+    // drop is made with the new password.
+    try {
+      require('../common/sync_query').connectionsChanged();
+    } catch (e) {
+      log.debug("Caught in refreshDatabasePassword(): " +
+                ((e && e.message) || e));
+    }
     log.info('persistence: the database password read from ' +
              secrets.describeDatabasePassword().label + ' has changed (' +
              String(reason) + '); new connections log in with it.');
@@ -2935,8 +3070,8 @@ function refreshDatabasePassword(reason) {
       action: 'persistence.database-password-changed',
       summary: 'The database password changed in its secret store and new ' +
                'connections now use it (' + String(reason) + ')',
-      detail: { reason: String(reason) } });
-    return { read: true, changed: true };
+      detail: { reason: String(reason), previous: !!chosen.previous } });
+    return { read: true, changed: true, previous: !!chosen.previous };
   }).catch(function (e) {
     log.error(errorCodes.tag('STS-STORE-0179') + 'persistence: the ' +
               'database password could not be read again (' + String(reason) +
@@ -2953,6 +3088,205 @@ function refreshDatabasePassword(reason) {
   });
   log.debug("Leaving refreshDatabasePassword().");
   return passwordRefreshing;
+}
+
+// ---------------------------------------------------------------------------
+// THE SERVICE ROTATES ITS OWN DATABASE LOGIN (#2412, ASVS 5.0.0 13.3.4).
+//
+// rcbj, 2026-12-01: "use the service account password rotation mechanism for
+// the database password". `common/database_login.ts` is the rotation; what
+// it needs from this file is the database itself, because this file is the
+// only one that holds the connection string (with the password in it) and
+// the driver:
+//
+//   * `changeDatabasePassword(password)` — the role changes its own password,
+//     handed the VERIFIER `common/crypto.js` makes for this engine, so the
+//     password is in no statement (`changeOwnPassword()` in the driver);
+//   * `tryDatabasePassword(password)` — one login with it, on a connection
+//     of its own: after a change whose answer was lost, which password the
+//     role has now;
+//   * `heldDatabasePassword()` — the password new connections are made with
+//     now, which is the one the database accepted last: what the rotation
+//     pushes back to the secret store when the change did not happen, so
+//     the store again holds what the database accepts;
+//   * `readDatabasePasswordAgain()` — `refreshDatabasePassword()`, after a
+//     change, so this process dials with the new one at once.
+//
+// AND A REFUSED LOGIN IS READ AGAIN AND TRIED ONCE MORE, in every process
+// (`recoverRefusedLogin()`, installed on the driver beside
+// `onDatabaseConnectFailure()`): the password is pushed to the store BEFORE
+// the role is changed, so a process that has not read it yet is refused on
+// its next new connection and finds the new one there. That read is bounded
+// by PASSWORD_RECOVERY_MIN_MS, and joins one in flight, so a database that
+// refuses every login is not answered with a secret-store read per dial.
+// ---------------------------------------------------------------------------
+const PASSWORD_RECOVERY_MIN_MS = 5 * 1000;
+let lastRecoveryRead = 0;
+
+// A refused login: the password read again (at most every
+// PASSWORD_RECOVERY_MIN_MS, or the read in flight joined), so the pool's one
+// retry dials with a changed one.
+function recoverRefusedLogin(err) {
+  log.debug("Entering recoverRefusedLogin().");
+  if (!secrets.configuredFor(secrets.DATABASE_PASSWORD)) {
+    log.debug("Leaving recoverRefusedLogin(). No provider.");
+    return Promise.resolve({ read: false, changed: false });
+  }
+  if (!passwordRefreshing &&
+      Date.now() - lastRecoveryRead < PASSWORD_RECOVERY_MIN_MS) {
+    log.debug("Leaving recoverRefusedLogin(). Read a moment ago.");
+    return Promise.resolve({ read: false, changed: false });
+  }
+  lastRecoveryRead = Date.now();
+  log.debug("Leaving recoverRefusedLogin(). Reading. " +
+            String((err && err.code) || ''));
+  return refreshDatabasePassword('the database refused a login',
+                                 { refused: true });
+}
+
+// The connection string this process dials with, its password replaced.
+function databaseUrlWithPassword(password) {
+  log.debug("Entering databaseUrlWithPassword().");
+  let parsed = null;
+  try {
+    parsed = new URL(lastDatabaseUrl);
+  } catch (e) {
+    log.debug("Caught in databaseUrlWithPassword(): " +
+              ((e && e.message) || e));
+    parsed = null;
+  }
+  if (!parsed) {
+    log.debug("Leaving databaseUrlWithPassword(). No URL.");
+    return '';
+  }
+  // Encoded first, for resolveDatabaseUrl()'s reason.
+  parsed.password = encodeURIComponent(String(password));
+  log.debug("Leaving databaseUrlWithPassword().");
+  return parsed.toString();
+}
+
+/**
+ * Says what this process can do about its own database login: whether it
+ * has a database, which engine, whether its password is read from a secret
+ * store, and whether the driver can change it.
+ *
+ * @returns `{ database, engine, provider, canChange }`
+ */
+function databaseLoginFacts() {
+  log.debug("Entering databaseLoginFacts().");
+  const driver = passwordDriver;
+  const out = {
+    database: !!driver,
+    engine: driver && typeof driver.engineName === 'function'
+      ? String(driver.engineName()) : '',
+    provider: secrets.configuredFor(secrets.DATABASE_PASSWORD)
+      ? String(config.value('persistence.databasePasswordProvider') || '')
+      : 'none',
+    canChange: !!(driver && typeof driver.changeOwnPassword === 'function' &&
+                  typeof driver.tryLogin === 'function' && lastDatabaseUrl)
+  };
+  log.debug("Leaving databaseLoginFacts().");
+  return out;
+}
+
+/**
+ * Changes this service's database role's password to `password`, handing
+ * the database the verifier made for its engine and never the password.
+ *
+ * @param password - the new password, printable ASCII
+ * @returns a promise of `{ ok }`, or `{ ok: false, code, error }`
+ */
+function changeDatabasePassword(password) {
+  log.debug("Entering changeDatabasePassword().");
+  const facts = databaseLoginFacts();
+  if (!facts.canChange) {
+    log.debug("Leaving changeDatabasePassword(). Cannot.");
+    return Promise.resolve({ ok: false, code: 'STS-STORE-0184',
+      error: 'this process has no database whose password it can change' });
+  }
+  let verifiers = null;
+  try {
+    const stsCrypto = require('../common/crypto');
+    verifiers = facts.engine === 'mariadb'
+      ? { mariadb: stsCrypto.mysqlNativePasswordHash(password) }
+      : { postgres: stsCrypto.scramSha256Verifier(password) };
+  } catch (e) {
+    log.debug("Caught in changeDatabasePassword(): " +
+              ((e && e.message) || e));
+    log.debug("Leaving changeDatabasePassword(). No verifier.");
+    return Promise.resolve({ ok: false, code: 'STS-STORE-0184',
+                             error: String((e && e.message) || e) });
+  }
+  log.debug("Leaving changeDatabasePassword(). Sent.");
+  return Promise.resolve(passwordDriver.changeOwnPassword(verifiers));
+}
+
+/**
+ * Makes one login with `password`, on a connection of its own, and ends it.
+ *
+ * @param password - the password to try
+ * @returns a promise of `{ ok }`, or `{ ok: false, error, code }`
+ */
+function tryDatabasePassword(password) {
+  log.debug("Entering tryDatabasePassword().");
+  const url = databaseLoginFacts().canChange
+    ? databaseUrlWithPassword(password) : '';
+  if (!url) {
+    log.debug("Leaving tryDatabasePassword(). Nothing to dial.");
+    return Promise.resolve({ ok: false, error: 'no database to dial' });
+  }
+  log.debug("Leaving tryDatabasePassword(). Dialling.");
+  return Promise.resolve(passwordDriver.tryLogin(url));
+}
+
+/**
+ * Says how this service's own database account logs in (#2412): MariaDB's
+ * plugin, which the rotation must leave as it is. Never throws.
+ *
+ * @returns a promise of `{ ok, native, plugin }`
+ */
+function databaseLoginPlugin() {
+  log.debug("Entering databaseLoginPlugin().");
+  if (!passwordDriver || typeof passwordDriver.ownLoginPlugin !== 'function') {
+    log.debug("Leaving databaseLoginPlugin(). No driver.");
+    return Promise.resolve({ ok: false, native: false, plugin: '',
+                             error: 'no database' });
+  }
+  log.debug("Leaving databaseLoginPlugin().");
+  return Promise.resolve(passwordDriver.ownLoginPlugin());
+}
+
+/**
+ * The password new connections are made with now — the one the database
+ * accepted last — or '' where the connection string carries none.
+ *
+ * @returns the password
+ */
+function heldDatabasePassword() {
+  log.debug("Entering heldDatabasePassword().");
+  let out = '';
+  try {
+    out = decodeURIComponent(new URL(lastDatabaseUrl).password || '');
+  } catch (e) {
+    log.debug("Caught in heldDatabasePassword(): " + ((e && e.message) || e));
+    out = '';
+  }
+  log.debug("Leaving heldDatabasePassword().");
+  return out;
+}
+
+/**
+ * Reads the database password again from its provider now, and dials new
+ * connections with it when it changed — after a rotation.
+ *
+ * @param reason - why, for the log and the audit row
+ * @returns a promise of `{ read, changed }`; it rejects when the read fails
+ */
+function readDatabasePasswordAgain(reason) {
+  log.debug("Entering readDatabasePasswordAgain().");
+  lastRecoveryRead = Date.now();
+  log.debug("Leaving readDatabasePasswordAgain().");
+  return refreshDatabasePassword(String(reason || 'asked'));
 }
 
 /**
@@ -4250,6 +4584,22 @@ function openStore(chosen, resolvedUrl, globalUrls) {
         'function') {
       passwordDriver.onConnectFailure(onDatabaseConnectFailure);
     }
+    // A refused login read again and tried once more (#2412).
+    if (passwordDriver && typeof passwordDriver.onLoginRefused ===
+        'function') {
+      passwordDriver.onLoginRefused(recoverRefusedLogin);
+      // AND THE BRIDGES' THREADS (#2412, the review): a process that never
+      // rotates (a request worker, another node) holds a bridge thread whose
+      // connection may be refused after a rotation elsewhere; its refusal
+      // reads the password again, as the pools' does.
+      try {
+        require('../common/sync_query').onLoginRefused(function () {
+          return recoverRefusedLogin();
+        });
+      } catch (e) {
+        log.debug("Caught in openStore(): " + ((e && e.message) || e));
+      }
+    }
     // A CELL'S STORE IS TWO DATABASES (#98): the one just made is the cell's
     // own, and the global tier's is made beside it — its writer, and this
     // cell's replica for every read — and the two are one driver from here
@@ -4566,6 +4916,11 @@ function openStore(chosen, resolvedUrl, globalUrls) {
       const SyncQuery = require('../common/sync_query');
       bridge = new SyncQuery({
         connection: driver.bridgeConnection(),
+        // A rotated password (#2412) reaches the thread the next time it
+        // starts: `SyncQuery.connectionsChanged()`, below.
+        connectionOf: function () {
+          return driver.bridgeConnection();
+        },
         timeoutMs: function () {
           return Number(config.value('ldap.workerDirectoryTimeoutMs'));
         }
@@ -7264,6 +7619,14 @@ module.exports = {
   resolveDatabaseUrl: resolveDatabaseUrl,
   refreshDatabasePassword: refreshDatabasePassword,
   ensurePasswordJob: ensurePasswordJob,
+  // The service's own database login, rotated (#2412).
+  databaseLoginFacts: databaseLoginFacts,
+  changeDatabasePassword: changeDatabasePassword,
+  tryDatabasePassword: tryDatabasePassword,
+  databaseLoginPlugin: databaseLoginPlugin,
+  pickDatabaseUrl: pickDatabaseUrl,
+  heldDatabasePassword: heldDatabasePassword,
+  readDatabasePasswordAgain: readDatabasePasswordAgain,
   // FOR `tests/database_client_certificate.js` ONLY (#2254): the drivers a
   // renewed client certificate is handed to are set by `openStore()`, which
   // an in-process test cannot reach without a database; the test hands

@@ -53,6 +53,17 @@ path "secret/metadata/sts" {
   capabilities = ["read"]
 }
 
+# THE DATABASE PASSWORD'S OWN SECRET (#2412), where `secret/sts`'s
+# `databasePasswordRef` points once the seeder has moved it. Read only: the
+# rotation writes it with a token of its own (`database-password.hcl`).
+path "secret/data/sts-database" {
+  capabilities = ["read"]
+}
+
+path "secret/metadata/sts-database" {
+  capabilities = ["read"]
+}
+
 # The token this service logs in with renews itself rather than logging in
 # again on every read; without this it would have to hold a certificate
 # handshake open for the life of the process.

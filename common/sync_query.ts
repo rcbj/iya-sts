@@ -106,6 +106,10 @@ interface SyncQueryOptions {
   // The connection options (`knex_store.js`'s, #326): the driver's
   // `bridgeConnection()`.
   connection?: Record<string, unknown> | null;
+  // Or a function asked for them each time a thread starts (#2412): a
+  // bridge whose connection string can change — the database password,
+  // rotated — is dialled with the one in force.
+  connectionOf?: (() => Record<string, unknown> | null) | null;
   // The bound on one question, in milliseconds, asked per question.
   timeoutMs: () => number;
   // A module path the thread runs questions through instead of the
@@ -156,6 +160,15 @@ class SyncQuery {
   // bridge replaces the thread when the configured wait changes; the
   // directory bridge keeps the thread it started.
   private startedBound: number | null = null;
+  // The connection generation the running thread was started at (#2412).
+  private startedGeneration = 0;
+  // Moved by `SyncQuery.connectionsChanged()`.
+  private static generation = 0;
+
+  // Told when a bridge's thread is refused its login (#2412): set by
+  // `persistence.js` to its refused-login recovery, which reads the
+  // password again and, when it moved, calls `connectionsChanged()`.
+  private static loginRefused: ((why: string) => unknown) | null = null;
   private readonly figures: SyncQueryStats = {
     started: 0, questions: 0, timedOut: 0, failed: 0, waitedMs: 0,
     longestMs: 0, budgetRefused: 0
@@ -212,7 +225,13 @@ class SyncQuery {
     // the old bound, so the thread is replaced. The directory bridge does
     // not: its tests change the bound on a live thread and still read the
     // late answer from it.
-    if (this.worker && this.port && this.counter &&
+    // A THREAD DIALLED WITH A PASSWORD THAT HAS SINCE CHANGED (#2412) is
+    // replaced too, where the bridge can be asked for the new connection:
+    // its open connection would keep working, and the one it dials after a
+    // drop would be refused for good.
+    const stale = !!this.options.connectionOf &&
+      this.startedGeneration !== SyncQuery.generation;
+    if (this.worker && this.port && this.counter && !stale &&
         (!this.options.timeoutCode || this.startedBound === bound)) {
       log.debug("Leaving SyncQuery.ensureThread(). Running.");
       return;
@@ -234,10 +253,20 @@ class SyncQuery {
     // directory bridge's workerData is the four fields it has always posted.
     // statement_timeout matches this call's bound, including 0. PostgreSQL
     // treats 0 as no server cancel; the client has already returned.
+    let connection = this.options.connection || null;
+    if (this.options.connectionOf) {
+      try {
+        connection = this.options.connectionOf() || null;
+      } catch (e) {
+        log.debug("Caught in SyncQuery.ensureThread(): " +
+                  ((e && (e as Error).message) || e));
+        connection = this.options.connection || null;
+      }
+    }
     const workerData: Record<string, unknown> = {
       counter: shared, port: channel.port2,
-      connection: this.options.connection
-        ? Object.assign({}, this.options.connection,
+      connection: connection
+        ? Object.assign({}, connection,
                         { statement_timeout: bound })
         : null,
       backend: this.options.backend || null
@@ -272,6 +301,7 @@ class SyncQuery {
     this.port = channel.port1;
     this.counter = new Int32Array(shared);
     this.startedBound = bound;
+    this.startedGeneration = SyncQuery.generation;
     this.figures.started += 1;
     log.debug("Leaving SyncQuery.ensureThread(). Started.");
   }
@@ -373,6 +403,25 @@ class SyncQuery {
     if (!answer.ok) {
       this.figures.failed += 1;
       const why = (answer.error && answer.error.message) || 'no reason given';
+      // A REFUSED LOGIN ON THE THREAD'S OWN CONNECTION (#2412): the database
+      // password moved and this process has not read it yet. The recovery
+      // runs in the background (this question is synchronous and fails as
+      // it would have); the next question finds a new thread once the
+      // password it reads has moved.
+      const code = String((answer.error && answer.error.code) || '');
+      if (SyncQuery.loginRefused &&
+          (code === '28P01' || code === '28000' || code === '1045' ||
+           code === 'ER_ACCESS_DENIED_ERROR')) {
+        try {
+          Promise.resolve(SyncQuery.loginRefused(why)).catch(function (e) {
+            log.debug("Caught in SyncQuery.query()'s recovery: " +
+                      ((e && e.message) || e));
+          });
+        } catch (e) {
+          log.debug("Caught in SyncQuery.query(): " +
+                    ((e && (e as Error).message) || e));
+        }
+      }
       log.debug("Leaving SyncQuery.query(). Refused.");
       throw errorCodes.mark(new Error(errorCodes.tag(refusedCode) +
         'The ' + kind + ' could not be read: the store refused "' + name +
@@ -499,6 +548,29 @@ class SyncQuery {
     const answer = directoryBudget.exit(fn);
     log.debug("Leaving SyncQuery.outsideBudget().");
     return answer;
+  }
+
+  /**
+   * Installs what a bridge's refused login calls (#2412): the database
+   * password's recovery, which reads it again. Null removes it.
+   *
+   * @param fn - the recovery, given the refusal's message
+   */
+  static onLoginRefused(fn: ((why: string) => unknown) | null): void {
+    log.debug("Entering SyncQuery.onLoginRefused().");
+    SyncQuery.loginRefused = typeof fn === 'function' ? fn : null;
+    log.debug("Leaving SyncQuery.onLoginRefused().");
+  }
+
+  /**
+   * Says that the connection a bridge dials with has changed — the database
+   * password, read again (#2412) — so every bridge that is asked for its
+   * connection starts a new thread at its next question.
+   */
+  static connectionsChanged(): void {
+    log.debug("Entering SyncQuery.connectionsChanged().");
+    SyncQuery.generation += 1;
+    log.debug("Leaving SyncQuery.connectionsChanged().");
   }
 
   /**

@@ -51,7 +51,7 @@ Do not edit it by hand.
 | [Role](#role) | `Role` | ou=roles | 16 |
 | [Secrets destination](#secrets-destination) | `SecretsDestination` | ou=applications | 11 |
 | [Service account](#service-account) | `ServiceAccount` | ou=users | 0 |
-| [Service account on a person](#service-account-on-a-person) | `ServiceAccountOnPerson` | on the person | 12 |
+| [Service account on a person](#service-account-on-a-person) | `ServiceAccountOnPerson` | on the person | 13 |
 | [Signer trust anchor](#signer-trust-anchor) | `SignerTrustAnchor` | ou=signerTrustAnchors | 5 |
 | [SPIFFE](#spiffe) | `Spiffe` | ou=spiffe | 30 |
 | [Trust anchor](#trust-anchor) | `TrustAnchor` | ou=trustAnchors | 3 |
@@ -1258,6 +1258,7 @@ These attributes live on the person, not on this entry.
 | `stsRotationFailures` | one | this service | `1.3.6.1.4.1.67607.1.1.658` | Consecutive failed rotations, reset by a success. |
 | `stsRotationLastAttempt` | one | this service | `1.3.6.1.4.1.67607.1.1.659` | When the rotation job last tried this account (ms). |
 | `stsRotationLastError` | one | this service | `1.3.6.1.4.1.67607.1.1.660` | The error code of the last failed rotation. |
+| `stsRotationTarget` | one | this service | `1.3.6.1.4.1.67607.1.1.1301` | What the account's rotation changes (#2412): `database-login`, the service's own database role, whose password is pushed to the location the service reads it from and then set at the database. Absent: the entry's own directory password. Written by common/database_login.ts's provisioning. |
 | `stsSecretDestination` | one | this service | `1.3.6.1.4.1.67607.1.1.665` | The DN of the application entry (a push destination) a rotated password is written to. |
 | `stsSecretName` | one | this service | `1.3.6.1.4.1.67607.1.1.666` | The name or path of the secret at that destination. It must already exist: a push never creates one. |
 | `stsServiceAccount` | one | this service | `1.3.6.1.4.1.67607.1.1.668` | TRUE on a service account. Absent: an ordinary person. Asked through common/service_accounts.ts's isServiceAccount(), never read directly. |

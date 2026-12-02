@@ -86,7 +86,9 @@ const KEYS: string[] = [
   'krb5.servicePassword',
   'global.edgeSecret',
   'admin.bootstrapPassword',
-  'scim.digestPassword'
+  'scim.digestPassword',
+  // #2412: the credential the database login's rotation writes with.
+  'persistence.databasePasswordWriteCredential'
 ];
 
 // What load() delivered, by environment variable: the workers' share.

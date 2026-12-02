@@ -508,6 +508,63 @@ does not set it. What remains is one fsync per successful rotating
 refresh, the disk's fdatasync rate. 8081 was not re-measured after the
 spend stopped waiting. `tests/postgres_tally_commit.js` (T5).
 
+## THE SERVICE'S OWN DATABASE LOGIN, ROTATED (#2412, ASVS 5.0.0 13.3.4)
+
+`common/database_login.ts` rotates it as a service account (`common/CLAUDE.md`
+3cd); what it needs from here is the database, because only `persistence.js`
+holds the connection string and the driver:
+
+* **`changeDatabasePassword(password)`** hands the driver's
+  `changeOwnPassword()` the VERIFIER `common/crypto.js` makes for the engine —
+  `ALTER ROLE CURRENT_USER PASSWORD 'SCRAM-SHA-256$…'` on PostgreSQL (stored
+  as given), `SET PASSWORD = '*<hex>'` on MariaDB (`mysql_native_password`) —
+  so the password is in no statement or statement log. A utility statement
+  takes no bind parameter, so the verifier is spliced after a check of its
+  alphabet. Neither engine needs a grant for a role's own password; measured
+  on postgres:18.7 and mariadb:11.8.10 with a least-privilege role.
+* **`tryDatabasePassword()`** (one login, own connection, ended),
+  **`heldDatabasePassword()`** (the one the database accepted last, pushed back
+  when a change does not happen) and **`readDatabasePasswordAgain()`**.
+* **A REFUSED LOGIN IS READ AGAIN AND TRIED ONCE MORE**, in every process:
+  `recoverRefusedLogin()`, installed by `onLoginRefused()` on the writer's
+  pools, and `knex_store.js`'s `withLoginRetry()` around every acquire and
+  dedicated connect. The retry runs only when the connection string MOVED
+  during the read, never for another error, never twice; the read is bounded
+  by `PASSWORD_RECOVERY_MIN_MS` (5 s) and joins one in flight. Because the
+  password is pushed BEFORE the role changes, a node that has not read it
+  yet finds it on its first refusal: no window a caller sees, and no A/B pair
+  of roles. The #2220 read on a refusal (`onDatabaseConnectFailure()`, 30 s)
+  stays for the client certificate.
+* **THE BRIDGES' THREADS FOLLOW IT** (`common/sync_query.ts`): the directory,
+  minted and session bridges pass `connectionOf`, and a changed password
+  (`refreshDatabasePassword()`) calls `SyncQuery.connectionsChanged()`, so
+  each starts a new thread with the new password at its next question. The
+  thread's open connection would have kept working; the one it dials after a
+  drop would have been refused until a restart.
+* **THE CRASH WINDOW (the review of #2412).** The push carries the password
+  it replaces (`<field>Previous`). `chooseDatabaseUrl()` adopts a CHANGED
+  password only once `driver.tryLogin()` takes it; when it does not, or when
+  a login with the held one is refused (`recoverRefusedLogin()` passes
+  `refused`), it tries the previous value and adopts that if the database
+  takes it (STS-STORE-0186, said once per value). So a node that died
+  between the push and the change, or a failed push back, leaves every
+  process on the previous password, a restart included (the recovery is
+  installed before `driver.open()`), and the next rotation repairs the
+  store. A driver with no `tryLogin()` adopts unchecked, as before.
+* **A BRIDGE'S REFUSAL READS IT TOO**: `SyncQuery.onLoginRefused()` is set to
+  the same recovery in `openStore()`, so a process that never rotates and
+  holds only a bridge thread's connection learns the password from that
+  thread's refusal.
+* **`ownLoginPlugin()`** answers how MariaDB's account logs in (`SHOW CREATE
+  USER CURRENT_USER`); the rotation refuses anything but
+  `mysql_native_password`, which the hash it sets would otherwise switch to
+  (PARSEC is #2418).
+* **The schema scripts set the role's password only when one is given**
+  (`-v sts_app_password=`, `@sts_app_password`), so a re-run does not undo a
+  rotation.
+* Not with cells: one secret, several databases; refused in
+  `database_login.ts`.
+
 ## The sentence this directory reverses
 
 Every document in this repository said, in one wording or another, that this
