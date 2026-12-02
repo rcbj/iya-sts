@@ -815,6 +815,9 @@ import DashboardPage = require('./web_dashboard');
 // tab being read, and only `web_pages.ts` knows every tab id.
 import WebPagesTable = require('./web_pages');
 
+// One response's script set (`ShellDocument.scripts()`).
+type ShellScripts = ReturnType<typeof ShellDocument.scripts>;
+
 // REQUIRED FOR THE ORDER THEY WERE ALWAYS REQUIRED IN, AND READ NOWHERE HERE
 // (#50). TypeScript drops an `import … = require()` whose name nothing reads,
 // and that would take the require out of this module's load sequence; each
@@ -4938,9 +4941,12 @@ class AdminConsole {
    * @param elsewhere - optional (#472): `{ oauth, api }`, the authorization
    *   server's and the management API's bases where either is on another
    *   listener than the console, for the runtime to call
+   * @param scripts - the response's script set, which the caller hands
+   *   the policy too; one of its own where left out
    * @returns the document
    */
-  shellDocument(registered: any, elsewhere?: any): string {
+  shellDocument(registered: any, elsewhere?: any,
+                scripts?: ShellScripts): string {
     const { log } = this.deps;
     log.debug("Entering AdminConsole.shellDocument().");
     const refused = registered && registered.ok === false;
@@ -4954,6 +4960,9 @@ class AdminConsole {
     // ONE WRITER FOR EVERY STATIC SURFACE'S SHELL (#570): the bytes are
     // what this method drew by hand until then.
     const html = ShellDocument.document({
+      // The set the route sends the policy from (#2402); a
+      // caller that only reads the bytes passes none.
+      scripts: scripts || ShellDocument.scripts(),
       title: 'IYA STS admin',
       leavingNotice: true,
       attributes: [['data-sts-oauth', there.oauth || ''],
@@ -8626,8 +8635,11 @@ class AdminConsole {
       const elsewhere = self.consoleServersElsewhere(req);
       // The policy through `app.contentSecurityPolicy()`, compressed, and the
       // realm's links put on before compressing (`ShellDocument.serve()`).
+      const shellScripts = ShellDocument.scripts();
       ShellDocument.serve(app, req, res,
-                          self.shellDocument(registered, elsewhere), {
+                          self.shellDocument(registered, elsewhere,
+                                             shellScripts),
+                          shellScripts, {
         connect: ShellDocument.originsOf([elsewhere.oauth, elsewhere.api]),
         compress: true,
         prefix: realms.currentPrefix(),

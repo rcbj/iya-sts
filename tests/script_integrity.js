@@ -13,7 +13,9 @@
 //      hashes IT drew, a set that drew nothing is `'none'`, a nonce is fresh
 //      each set; and A10-A12: markup carrying a nonce or a hash of its own,
 //      put into a document beside the drawn tags (a shell's own content), is
-//      never in the policy, and a document nothing bound admits nothing.
+//      never in the policy; the policy is the set the caller holds, and no
+//      record of drawn documents is kept; a policy asked without its set
+//      admits nothing.
 //   B. The whole stack in a child, over HTTP. For every static surface's
 //      shell (the front door, the console, the portal, the reports
 //      application, the sign-in screen, the sign-out, the federation
@@ -32,6 +34,12 @@
 //      as source, each of the five senders builds `script-src` from the
 //      `ScriptSet` it drew through, never from the page (which carries a
 //      RelayState, a TARGET, a `wctx`, a `state` or a `redirect_uri`).
+//   E. The three server-drawn senders called directly — the SAML 2.0 POST
+//      binding, the SAML 1.1 Browser/POST profile and WS-Federation's
+//      sign-in response — with a page body that already holds raw script
+//      markup carrying `nonce="evil"` and `integrity="sha384-evil"` (an
+//      escaping slip): each policy is exactly the one nonce and the one
+//      hash the sender drew, the hash the SHA-384 of its served bytes.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -235,6 +243,69 @@ function childMain() {
            'never read off the page', one[0]);
     }
 
+    // --- E. the three senders, handed an escaping slip ------------------
+    // Each sender is called as the class the composition root builds,
+    // with the module's own default dependencies, and handed a page body
+    // that already holds raw script markup carrying a nonce and an
+    // integrity value of its own: what a missed escape of a RelayState, a
+    // TARGET or a `wctx` would put there. The policy must be the one nonce
+    // and the one hash the sender drew, whatever the body holds.
+    const PageLocale = require(ROOT_DIR + '/common/page_locale');
+    const slip = '<p><script nonce="evil" integrity="sha384-evil" ' +
+      'src="/evil.js"></script></p>';
+    const stubRes = function () {
+      const res = { headers: {}, body: '', code: 0 };
+      res.set = function (name, value) {
+        res.headers[String(name).toLowerCase()] = value;
+        return res;
+      };
+      res.status = function (code) {
+        res.code = code;
+        return res;
+      };
+      res.type = function () {
+        return res;
+      };
+      res.send = function (body) {
+        res.body = String(body);
+        return res;
+      };
+      return res;
+    };
+    const SENT = [
+      ['saml/saml2_sso', 'Saml2Sso', '/saml2/autopost.js', function (o, r, t) {
+        o.sendPostBinding(r, 'T', slip, t);
+      }],
+      ['saml/saml11_sso', 'Saml11Sso', '/saml11/autopost.js',
+       function (o, r, t) {
+         o.sendPostProfile(r, 'T', slip, t);
+       }],
+      ['ws-federation/wsfed', 'WsFederation', '/wsfed/autopost.js',
+       function (o, r, t) {
+         o.sendSignInResponse(r, slip, t);
+       }]];
+    for (const one of SENT) {
+      const mod = require(ROOT_DIR + '/' + one[0]);
+      const Cls = mod[one[1]];
+      const instance = new Cls(Cls.defaultDeps());
+      const res = stubRes();
+      one[3](instance, res, PageLocale.forPage({}));
+      const csp = String(res.headers['content-security-policy'] || '');
+      const served = await get(one[2], '*/*');
+      const own = tagsOf(res.body).filter(function (tag) {
+        return tag.src === one[2];
+      });
+      const sources = scriptSrc(csp);
+      note(res.body.indexOf('nonce="evil"') > 0 && own.length === 1 &&
+           own[0].integrity === sha384(served.body) &&
+           sources.length === 2 &&
+           sources[0] === "'nonce-" + own[0].nonce + "'" &&
+           sources[1] === "'" + sha384(served.body) + "'" &&
+           csp.indexOf('evil') < 0,
+           'E. ' + one[1] + ' handed a body with a script tag of its own ' +
+           'names only the nonce and hash it drew', csp);
+    }
+
     fs.writeFileSync(OUT, JSON.stringify(findings));
     server.close();
     process.exit(0);
@@ -305,23 +376,38 @@ async function run(t) {
     .update('evil()').digest('base64');
   const injected = '<script nonce="evilnonce0000000000000" ' +
     'src="//evil.example/x.js" integrity="' + evilHash + '"></script>';
-  const html = ShellDocument.document({ title: 'T', script: '/sri-test.js',
-    stylesheets: ['/x.css'], open: '<div>', close: '</div>',
-    noscript: '<p>N</p>', loading: injected, footer: false,
-    browserCheck: false });
-  const policy = ShellDocument.policy({ contentSecurityPolicy: function (d) {
+  const shellSet = ShellDocument.scripts();
+  const html = ShellDocument.document({ scripts: shellSet, title: 'T',
+    script: '/sri-test.js', stylesheets: ['/x.css'], open: '<div>',
+    close: '</div>', noscript: '<p>N</p>', loading: injected,
+    footer: false, browserCheck: false });
+  const sourcesOnly = { contentSecurityPolicy: function (d) {
     return d['script-src'];
-  } }, undefined, html);
+  } };
+  const policy = ShellDocument.policy(sourcesOnly, undefined, shellSet);
   t.check(html.indexOf(injected) > 0 && policy.indexOf('evilnonce') < 0 &&
           policy.indexOf(evilHash) < 0 &&
           /^'nonce-[A-Za-z0-9_-]+' 'sha384-[^']+'$/.test(policy) &&
           policy.indexOf(own) > 0,
           'A10. markup with its own nonce and hash in a shell is not in its ' +
           'policy; the shell\'s drawn nonce and hash are', policy);
-  t.equal(SI.boundTo(html + ' '), "'none'",
-          'A11. a document no drawing bound admits no script');
-  t.equal(SI.boundTo(injected), "'none'",
-          'A12. nor does markup that only looks like a tag');
+  // NO GLOBAL RECORD OF DRAWN DOCUMENTS (#2402's follow-up): the policy
+  // is the set the caller holds, so a document altered after it was drawn
+  // keeps its policy, and the module answers nothing about a document.
+  t.check(typeof SI.boundTo === 'undefined' &&
+          ShellDocument.policy(sourcesOnly, undefined, shellSet) === policy,
+          'A11. no document-keyed record: the policy is the caller\'s set, ' +
+          'asked again');
+  t.equal(ShellDocument.policy(sourcesOnly, undefined, undefined), "'none'",
+          'A12. a policy asked without its set admits no script');
+  const second = ShellDocument.scripts();
+  const again = ShellDocument.document({ scripts: second, title: 'T',
+    script: '/sri-test.js', stylesheets: ['/x.css'], open: '<div>',
+    close: '</div>', noscript: '<p>N</p>', loading: '', footer: false,
+    browserCheck: false });
+  t.check(second.nonce !== shellSet.nonce &&
+          again.indexOf(shellSet.nonce) < 0,
+          'A12b. each response\'s set has a nonce of its own');
 
   // --- B and C. the stack, in a child ---------------------------------
   const out = path.join(os.tmpdir(), 'sri-' + process.pid + '-' +

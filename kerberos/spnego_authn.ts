@@ -566,7 +566,9 @@ class SpnegoAuthn {
       record && record.uiLocales ? { uiLocales: String(record.uiLocales) }
                                  : {},
       own ? { preferredLanguage: own } : {});
+    const shellScripts = ShellDocument.scripts();
     const html = ShellDocument.document({
+      scripts: shellScripts,
       title: 'Sign in with Kerberos — IYA STS',
       attributes: ([['data-sts-prefix', realms.currentPrefix()],
                     ['data-sts-state', JSON.stringify(state)]] as
@@ -593,7 +595,7 @@ class SpnegoAuthn {
     });
     res.set('Content-Security-Policy',
             ShellDocument.policy(app, { csp: { 'style-src': "'self'" } },
-                                 html));
+                                 shellScripts));
     res.type('html').send(html);
     log.debug('Leaving SpnegoAuthn.sendShell().');
   }
