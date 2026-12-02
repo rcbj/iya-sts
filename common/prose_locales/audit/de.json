@@ -875,6 +875,10 @@
     "en": "eee8659e029f0eb1",
     "text": "Die Anmeldenamen einer Person wurden von einem Administrator geändert"
   },
+  "audit.actions.admin.localized-claims.set.label": {
+    "en": "4ee1342cbb24c709",
+    "text": "Die Sprache eines Anspruchs einer Person wurde von einem Administrator geändert"
+  },
   "audit.actions.admin.mfa.totp.cleared.label": {
     "en": "478c7ee15248637f",
     "text": "Ein Operator hat die Authenticator-App von jemandem gelöscht"

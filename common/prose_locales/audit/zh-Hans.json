@@ -875,6 +875,10 @@
     "en": "eee8659e029f0eb1",
     "text": "管理员更改了一个人的登录名"
   },
+  "audit.actions.admin.localized-claims.set.label": {
+    "en": "4ee1342cbb24c709",
+    "text": "管理员更改了一个人某个声明的语言"
+  },
   "audit.actions.admin.mfa.totp.cleared.label": {
     "en": "478c7ee15248637f",
     "text": "操作员清除了某人的身份验证器应用"
