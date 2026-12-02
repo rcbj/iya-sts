@@ -371,6 +371,73 @@ async function run(t) {
           'authenticated with one before encryption existed is on exactly ' +
           'the path it was');
 
+  // PBES2 ONLY FOR A CLIENT THAT REGISTERED IT (STS-KEYS-0273): its `p2c`
+  // is the sender's choice and the stretch would be spent before anything
+  // authenticated the caller. The registration read is the client's
+  // request_object_encryption_alg; the refusal comes before any derivation,
+  // so the oversized `p2c` below would otherwise be refused for its count.
+  t.log.info('=== a PBES2 assertion only from a client that registered it ===');
+  const applications = require('../common/applications');
+  const PBES_SECRET = 'a-client-secret-for-the-pbes2-assertion-test';
+  // The registration as `clientConfigOf()` answers it. No directory is
+  // loaded in this process, so the registry is asked through a stand-in for
+  // two client ids and the real function for every other, put back after.
+  const realConfigOf = applications.clientConfigOf;
+  const registeredFor = {
+    'ag-pbes2-yes': { known: true, client_secret: PBES_SECRET,
+                      request_object_encryption_alg: 'PBES2-HS256+A128KW' },
+    'ag-pbes2-no': { known: true, client_secret: PBES_SECRET,
+                     request_object_encryption_alg: '' }
+  };
+  applications.clientConfigOf = function clientConfigOf(id) {
+    t.log.debug('Entering clientConfigOf().');
+    t.log.debug('Leaving clientConfigOf().');
+    return registeredFor[id] || realConfigOf(id);
+  };
+  try {
+    const pbesNested = await stsCrypto.encryptJweCompactAsync(inner, {
+      alg: 'PBES2-HS256+A128KW', enc: 'A256GCM', secret: PBES_SECRET,
+      cty: 'JWT' });
+    const pbesOpened = await assertionGrant.unwrapAssertion(pbesNested,
+      { secret: PBES_SECRET, clientId: 'ag-pbes2-yes' });
+    t.check(pbesOpened.ok && pbesOpened.jws === inner,
+            'a PBES2 assertion from the client that registered ' +
+            'PBES2-HS256+A128KW is decrypted with its secret',
+            pbesOpened.description || '');
+    const pbesRefused = await assertionGrant.unwrapAssertion(pbesNested,
+      { secret: PBES_SECRET, clientId: 'ag-pbes2-no' });
+    t.check(!pbesRefused.ok && pbesRefused.errorCode === 'STS-KEYS-0273',
+            'and refused STS-KEYS-0273 from a client that registered no ' +
+            'PBES2 alg', pbesRefused.errorCode + ' ' +
+            (pbesRefused.description || ''));
+    const pbesNobody = await assertionGrant.unwrapAssertion(pbesNested,
+      { secret: PBES_SECRET });
+    t.check(!pbesNobody.ok && pbesNobody.errorCode === 'STS-KEYS-0273',
+            'and from a caller naming no client', pbesNobody.errorCode);
+    const otherPbes = await stsCrypto.encryptJweCompactAsync(inner, {
+      alg: 'PBES2-HS512+A256KW', enc: 'A256GCM', secret: PBES_SECRET,
+      cty: 'JWT' });
+    const otherRefused = await assertionGrant.unwrapAssertion(otherPbes,
+      { secret: PBES_SECRET, clientId: 'ag-pbes2-yes' });
+    t.check(!otherRefused.ok && otherRefused.errorCode === 'STS-KEYS-0273',
+            'and under another PBES2 alg than the one registered',
+            otherRefused.errorCode);
+    const hugeHeader = JSON.parse(Buffer.from(pbesNested.split('.')[0],
+                                              'base64url').toString('utf8'));
+    hugeHeader.p2c = 2000000000;
+    const huge = [Buffer.from(JSON.stringify(hugeHeader), 'utf8')
+      .toString('base64url')].concat(pbesNested.split('.').slice(1)).join('.');
+    const started = Date.now();
+    const hugeRefused = await assertionGrant.unwrapAssertion(huge,
+      { secret: PBES_SECRET, clientId: 'ag-pbes2-no' });
+    t.check(!hugeRefused.ok && hugeRefused.errorCode === 'STS-KEYS-0273',
+            'an unregistered client\'s PBES2 assertion is refused by the ' +
+            'registration before its p2c is read (' +
+            (Date.now() - started) + ' ms)', hugeRefused.errorCode);
+  } finally {
+    applications.clientConfigOf = realConfigOf;
+  }
+
   // **THE FIXTURE THAT MATTERS CARRIES DOTS**, because a plaintext with none
   // is refused by a dot count and this assertion has to be about more than
   // that: `{"iss":"https://issuer.example.test/x"}` splits into exactly three

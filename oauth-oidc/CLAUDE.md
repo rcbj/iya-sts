@@ -942,7 +942,13 @@ so must `admin-ui/admin.ts`.
    profile — with the client secret passed for the symmetric algorithms, because
    a `client_secret_jwt` client's only shared key IS its secret. A plain
    three-part JWS comes back untouched, so every client that authenticated with
-   one before this existed is on exactly the path it was.
+   one before this existed is on exactly the path it was. **A PBES2 one is
+   opened only for a client that registered that exact alg as its
+   `request_object_encryption_alg`** (`STS-KEYS-0273`), checked before any
+   key is derived: its `p2c` is the sender's choice and the caller is not yet
+   authenticated, and RFC 7523 defines no client member of its own for an
+   assertion's encryption, so the request-object registration (3ak) is the
+   one that says which alg a client encrypts to this server with.
 
 
 3h. **`mtls.js` is a library like `dpop.ts`, and it is the OTHER half of RFC

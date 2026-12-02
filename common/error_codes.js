@@ -4459,6 +4459,14 @@ const CODES = [
       'asymmetric key or PEM text for HS* (RFC 8725 section 3.1). Nothing ' +
       'was verified.',
     spec: 'the verification fails as an invalid token would' },
+  { code: 'STS-KEYS-0273',
+    summary: 'An RFC 7523 assertion (a client assertion, a JWT bearer grant ' +
+      'or a token-exchange subject or actor token) was encrypted with a ' +
+      'PBES2 algorithm by a client that did not register ' +
+      'request_object_encryption_alg as that algorithm. It was refused ' +
+      'before any key was derived.',
+    spec: 'invalid_client for a client assertion, invalid_grant for the ' +
+      'grant, invalid_request for a token exchange (HTTP 400 or 401)' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +
