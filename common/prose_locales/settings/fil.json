@@ -352,8 +352,8 @@
     "text": "Pinakakaunting PBKDF2 iteration na tinatanggap sa isang PBES2 JWE"
   },
   "security.pbes2MinIterations|description": {
-    "en": "c6f00e313b689b2b",
-    "text": "Ang isang JWE na naka-encrypt sa isang password (PBES2, RFC 7518 seksiyon 4.8) ay nagsasaad ng sarili nitong bilang ng iteration, at tinatanggihan ang mas mababa rito bago may i-derive. Ang default ng product mode ay 600000, ang bilang ng OWASP para sa PBKDF2-HMAC-SHA256 (ASVS 5.0.0 11.4.4); ang sa development ay ang 1000 na inirerekomenda ng RFC 7518. Tinatanggihan sa product ang isang sender na gumagamit ng mas maliit na default ng isang library hangga’t hindi ito ibinababa. Dine-derive ang key sa thread pool ng libuv, hindi kailanman sa event loop, at tinatanggihan ang higit sa 1000000 iteration."
+    "en": "edcd93d0891b1487",
+    "text": "Ang isang JWE na naka-encrypt sa isang password (PBES2, RFC 7518 seksiyon 4.8) ay nagsasaad ng sarili nitong bilang ng iteration, at tinatanggihan ang mas mababa rito bago may i-derive. Ang default ng product mode ay 600000, ang bilang ng OWASP para sa PBKDF2-HMAC-SHA256 (ASVS 5.0.0 11.4.4); ang sa development ay ang 1000 na inirerekomenda ng RFC 7518. Tinatanggihan sa product ang isang sender na gumagamit ng mas maliit na default ng isang library hangga’t hindi ito ibinababa. Dine-derive ang key sa thread pool ng libuv, hindi kailanman sa event loop, at tinatanggihan ang higit sa 600000 iteration."
   },
   "audit.allowPlainSyslog|label": {
     "en": "1401e9d7380768e3",

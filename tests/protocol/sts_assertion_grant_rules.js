@@ -20,7 +20,8 @@
 //     unwrap cannot agree by sharing code; a nested JWT declaring a `cty`
 //     that is not JWT, a protected header that is not JSON (STS-OAUTH-0029),
 //     an algorithm this realm holds no key for (STS-OAUTH-0030), RSA1_5 by
-//     name, the PBES2 ceiling and the realm's PBES2 floor; and the protocol
+//     name, the PBES2 ceiling and the realm's PBES2 floor, a PBES2
+//     assertion only from a client that registered it; and the protocol
 //     claims (`client_id`, `azp`, `cnf`, `exp`) never copied from an
 //     assertion onto the token while a statement (`department`) is;
 //   * `tests/assertion_grant_unknown_subject.js` — in PRODUCT a valid JWT
@@ -80,6 +81,9 @@ const RB = base + "/realm/" + REALM;
 const API = RB + "/admin-api";
 const TOKEN = RB + "/oauth2/token";
 const CLIENT = "agr-client";
+// A client that registered no PBES2 alg: a PBES2 assertion from it is
+// refused STS-KEYS-0273 before anything is derived.
+const NO_PBES2 = "agr-no-pbes2";
 // EXACTLY 32 ASCII characters: an A256KW, A256GCMKW or `dir` + A256GCM
 // assertion is encrypted under the UTF-8 octets of the client's secret
 // (OpenID Connect Core section 16.19), so the secret is the key.
@@ -403,8 +407,18 @@ async function setup() {
               oauthAllowedScope: ["openid", "profile"],
               oauthAssertionIssuer: [JWT_ISS],
               oauthAssertionJwks: JSON.stringify({ keys: [jwk] }),
-              oauthSamlAssertionIssuer: [SAML_ISS] } },
+              oauthSamlAssertionIssuer: [SAML_ISS],
+              // A PBES2 assertion is opened only for a client that
+              // registered that alg (STS-KEYS-0273); the matrix and the
+              // floor below send PBES2-HS256+A128KW.
+              oauthRequestObjectEncryptionAlg: "PBES2-HS256+A128KW" } },
     "registered the asserting client");
+  await ok(API + "/applications/create", { identifier: NO_PBES2,
+    protocols: ["oauth2", "oidc"],
+    fields: { oauthClientId: [NO_PBES2], oauthClientSecret: SECRET,
+              oauthTokenEndpointAuthMethod: "client_secret_post",
+              oauthGrantType: [JWT_GRANT] } },
+    "registered a client with no PBES2 alg");
   await ok(API + "/pki/issue", { identifier: CLIENT, purpose: "saml" },
            "issued the client an RFC 7522 key pair");
   const view = await send(API + "/applications?application=" +
@@ -524,10 +538,27 @@ async function matrix(k) {
   const huge = await grant(jwe({ alg: "PBES2-HS256+A128KW", enc: "A256GCM",
     secret: SECRET, p2c: 2000000000, plaintext: innerFor(k) }));
   check("A6. a PBES2 assertion asking for two billion iterations is " +
-        "refused before anything is derived: at most 1000000", function () {
+        "refused before anything is derived: at most 600000", function () {
           assert.strictEqual(huge.status, 400, huge.raw.slice(0, 300));
-          assert.ok(/at most 1000000/.test(huge.body.error_description),
+          assert.ok(/at most 600000/.test(huge.body.error_description),
                     huge.raw.slice(0, 300));
+        });
+
+  const before73 = await codeCount("STS-KEYS-0273");
+  const unregistered = await grant(jwe({ alg: "PBES2-HS256+A128KW",
+    enc: "A256GCM", secret: SECRET, p2c: 2000000000,
+    plaintext: innerFor(k) }), { client_id: NO_PBES2 });
+  const row73 = await codeRose("STS-KEYS-0273", before73);
+  check("A7. a PBES2 assertion from a client that registered no PBES2 alg " +
+        "is refused invalid_grant by the registration, before its p2c is " +
+        "read, recorded STS-KEYS-0273", function () {
+          assert.strictEqual(unregistered.status, 400,
+                             unregistered.raw.slice(0, 300));
+          assert.strictEqual(unregistered.body.error, "invalid_grant");
+          assert.ok(/password-based/.test(
+            unregistered.body.error_description),
+                    unregistered.raw.slice(0, 300));
+          assert.ok(row73, "no new STS-KEYS-0273 row");
         });
   log.debug("Leaving matrix().");
 }

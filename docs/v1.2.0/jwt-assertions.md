@@ -382,7 +382,8 @@ Which key opens it depends on what the sender could possibly have had:
 |---|---|---|
 | `RSA-OAEP-256`, `RSA-OAEP` | this service's own RSA key, from `/oauth2/jwks` | anybody. **This is what a client should use.** |
 | `ECDH-ES` and its three key-wrapping forms | this service's own EC key of the matching curve, from the same JWKS | anybody |
-| `A128KW` … `A256GCMKW`, `dir`, the three `PBES2` forms | the **client secret**, which is the only shared key that exists between this service and a client | a client that has one |
+| `A128KW` … `A256GCMKW`, `dir` | the **client secret**, which is the only shared key that exists between this service and a client | a client that has one |
+| the three `PBES2` forms | the client secret, stretched with the PBKDF2 count the sender names (at most 600,000) | a client that has one and registered that exact algorithm as its `request_object_encryption_alg`; any other client is refused before anything is derived |
 
 Six content encryption algorithms against all sixteen: `A128GCM`, `A192GCM`,
 `A256GCM`, `A128CBC-HS256`, `A192CBC-HS384`, `A256CBC-HS512`. In product mode
