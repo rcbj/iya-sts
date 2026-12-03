@@ -21,7 +21,9 @@
 //     nameAlg ‖ H_nameAlg(TPMT_PUBLIC), which is how one structure names
 //     another;
 //   * `decodeCertifyName()` — TPMS_ATTEST, of which only TPM2_Certify's
-//     form is read, and `checkSignature()` over a TPMT_SIGNATURE;
+//     form is read, `attestationKeyProblem()` (an AK is sign, restricted,
+//     fixedTPM and fixedParent) and `checkSignature()` over a
+//     TPMT_SIGNATURE;
 //   * `makeCredential()` — TPM2_MakeCredential for an EK and an AK: this file
 //     reads the EK's parameters and `common/crypto.js`'s
 //     `tpmMakeCredential()` computes the credential — a seed encrypted to the
@@ -63,6 +65,16 @@ const CURVES = { 0x0003: { crv: 'P-256', bytes: 32 },
                  0x0005: { crv: 'P-521', bytes: 66 } };
 // TPMA_OBJECT sign (bit 18).
 const ATTRIBUTE_SIGN = 0x00040000;
+// TPMA_OBJECT fixedTPM (bit 1), fixedParent (bit 4) and restricted (bit 16)
+// (Part 2, table 31). An attestation key is all three as well as sign: a
+// restricted signing key signs only digests the TPM itself produced
+// (TPM2_Certify, TPM2_Quote), and a key that is fixedTPM and fixedParent
+// cannot have been imported or duplicated, so its certification speaks for
+// THIS TPM. go-attestation and SPIRE's TPM attestation hold an AK to the
+// same set.
+const ATTRIBUTE_FIXED_TPM = 0x00000002;
+const ATTRIBUTE_FIXED_PARENT = 0x00000010;
+const ATTRIBUTE_RESTRICTED = 0x00010000;
 // TPM_GENERATED_VALUE and TPM_ST_ATTEST_CERTIFY.
 const GENERATED = 0xff544347;
 const ST_ATTEST_CERTIFY = 0x8017;
@@ -424,15 +436,52 @@ class Tpm {
     return Buffer.from(name);
   }
 
+  // What disqualifies a public area from being an attestation key, or ''.
+  /**
+   * Checks that a public area is an attestation key: a signing key that is
+   * restricted, fixedTPM and fixedParent, so that what it signs is a
+   * structure the TPM produced and the key cannot have come from outside
+   * that TPM.
+   *
+   * @param ak - the attestation key's public area
+   * @returns '' when it qualifies, otherwise which attribute is missing
+   */
+  attestationKeyProblem(ak: TpmPublic): string {
+    const { log } = this.deps;
+    log.debug("Entering Tpm.attestationKeyProblem().");
+    const attributes = Number((ak && ak.attributes) || 0);
+    const missing = [];
+    if (!(attributes & ATTRIBUTE_SIGN)) missing.push('sign');
+    if (!(attributes & ATTRIBUTE_RESTRICTED)) missing.push('restricted');
+    if (!(attributes & ATTRIBUTE_FIXED_TPM)) missing.push('fixedTPM');
+    if (!(attributes & ATTRIBUTE_FIXED_PARENT)) missing.push('fixedParent');
+    if (missing.length) {
+      log.debug("Leaving Tpm.attestationKeyProblem(). " + missing.join(','));
+      return 'the attestation key is not ' + missing.join(', ');
+    }
+    log.debug("Leaving Tpm.attestationKeyProblem().");
+    return '';
+  }
+
   // Did the AK sign `data` with `signature` (TPMT_SIGNATURE)? SPIRE's
-  // `checkSignature()`: the AK must be a signing RSA key, and the signature
-  // PKCS#1 v1.5 with the hash its scheme names. The structure is read here;
-  // the signature is `common/crypto.js`'s to check. Resolves '' or why not.
+  // `checkSignature()`: the AK must be an RSA attestation key (sign,
+  // restricted, fixedTPM, fixedParent), and the signature RSASSA (PKCS#1
+  // v1.5) or RSAPSS with the hash its scheme names. The structure is read
+  // here; the signature is `common/crypto.js`'s to check. Resolves '' or
+  // why not.
+  //
+  // RSAPSS IS VERIFIED AS PSS. A TPM signs RSAPSS with a salt as long as the
+  // digest (Part 1, section B.7; some TPMs before revision 1.16 use the
+  // largest salt the modulus allows), and Go's `rsa.VerifyPSS()` with nil
+  // options, which go-tpm's callers use, accepts any salt length — so this
+  // asks for `saltLength: 'auto'`, which is the same acceptance.
   /**
    * SPIRE's `checkSignature()`: whether the AK signed data, with a
-   * TPMT_SIGNATURE that must be PKCS#1 v1.5 with the hash its scheme names.
+   * TPMT_SIGNATURE that must be RSASSA (PKCS#1 v1.5) or RSAPSS with the hash
+   * its scheme names.
    *
-   * @param ak - the attestation key's public area; it must be a signing RSA key
+   * @param ak - the attestation key's public area; it must be an RSA
+   *   attestation key (sign, restricted, fixedTPM and fixedParent)
    * @param data - the signed data
    * @param signature - the TPMT_SIGNATURE
    * @returns '' when the signature verifies, otherwise why not
@@ -441,9 +490,10 @@ class Tpm {
       Promise<string> {
     const { log, stsCrypto } = this.deps;
     log.debug("Entering Tpm.checkSignature().");
-    if (!(ak.attributes & ATTRIBUTE_SIGN)) {
-      log.debug("Leaving Tpm.checkSignature(). Not a signing key.");
-      return 'not a signing key';
+    const keyProblem = this.attestationKeyProblem(ak);
+    if (keyProblem) {
+      log.debug("Leaving Tpm.checkSignature(). Not an attestation key.");
+      return keyProblem;
     }
     if (ak.type !== ALG.RSA) {
       log.debug("Leaving Tpm.checkSignature(). Not RSA.");
@@ -459,8 +509,11 @@ class Tpm {
       }
       reader.u16();
       const raw = reader.sized();
-      const ok = await stsCrypto.verifyRawSignature(
-        { family: 'rsa-pkcs1', hash: hash }, this.keyOf(ak), data, raw);
+      const scheme = sigAlg === ALG.RSAPSS
+        ? { family: 'rsa-pss', hash: hash, saltLength: 'auto' }
+        : { family: 'rsa-pkcs1', hash: hash };
+      const ok = await stsCrypto.verifyRawSignature(scheme, this.keyOf(ak),
+                                                    data, raw);
       log.debug("Leaving Tpm.checkSignature(). " + ok);
       return ok ? '' : 'crypto/rsa: verification error';
     } catch (e) {
@@ -519,6 +572,7 @@ export = {
   name: (pub: any) => shared.name(pub),
   nameMatches: (name: Buffer, pub: any) => shared.nameMatches(name, pub),
   decodeCertifyName: (bytes: Buffer) => shared.decodeCertifyName(bytes),
+  attestationKeyProblem: (ak: any) => shared.attestationKeyProblem(ak),
   checkSignature: (ak: any, data: Buffer, sig: Buffer) =>
     shared.checkSignature(ak, data, sig),
   makeCredential: (akName: Buffer, ek: any, secret: Buffer) =>
