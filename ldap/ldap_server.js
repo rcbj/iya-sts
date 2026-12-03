@@ -15459,6 +15459,32 @@ function personDnOf(username) {
   return stored ? stored.dn : '';
 }
 
+// THE IDENTIFIERS A PERSON'S SEALED SECRETS ARE BOUND TO (2026-12-02):
+// the entryUUID of the entry `readTotp()` and its siblings locate, then any
+// alias a create race left (`ENTRY_UUID_ALIAS`), lower-cased; [] where there
+// is no entry. `common/credentials.ts` binds a secret to the first and opens
+// one bound to any of them, so a rename (which keeps the entryUUID) or a
+// create race settled afterwards does not orphan a second factor.
+function entryUuidsOf(key) {
+  log.debug('Entering entryUuidsOf().');
+  const stored = locateEntry(String(key || '')).stored;
+  if (!stored) {
+    log.debug('Leaving entryUuidsOf(). No entry.');
+    return [];
+  }
+  const out = [];
+  [entryUuidOf(stored)].concat((stored.attributes[ENTRY_UUID_ALIAS] || [])
+    .map(function (one) {
+      return String(one).toLowerCase();
+    })).forEach(function (one) {
+    if (one && out.indexOf(one) < 0) {
+      out.push(one);
+    }
+  });
+  log.debug('Leaving entryUuidsOf(). ' + out.length);
+  return out;
+}
+
 // WHO OWNS A DN (#164): { kind: 'person' | 'application', name, dn } for a
 // person (its uid) or an application entry (its appIdentifier), and null for
 // anything else — a device's `owner` must name one of the two, and a page
@@ -15648,6 +15674,10 @@ if (typeof credentials.setDirectory === 'function') {
     // knows nothing about them still gets a working password sign-in.
     readTotp: readTotp,
     writeTotp: writeTotp,
+    // What a person's sealed secrets are bound to (2026-12-02), checked where
+    // it is used: without it a secret is sealed bound to nothing but its
+    // data key, as before.
+    entryUuidsOf: entryUuidsOf,
     // #1955 P4: the HOTP credential, beside the authenticator app's.
     readHotp: readHotp,
     writeHotp: writeHotp,

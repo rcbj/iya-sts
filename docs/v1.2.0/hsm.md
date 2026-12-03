@@ -83,9 +83,11 @@ The stored form names its mechanism (`$dekkms$1$pkcs11$<key>$g1.…`, `k1.`,
 `y1.`), so a change to `keys.pkcs11Mechanism` affects only new data keys. Data
 keys that are already wrapped still unwrap.
 
-**The key must be AES-256 and not extractable.** The service refuses an
-extractable key, a key of another size, a missing key, and two objects with one
-name (`STS-KEYS-0203`). If you turn on `keys.pkcs11GenerateKey`, the service
+**The key must be AES-256 and not extractable.** The service refuses a key
+whose `CKA_EXTRACTABLE` is true or that the module does not report
+`CKA_EXTRACTABLE` for at all, a key whose `CKA_SENSITIVE` is false, a key of
+another size, a missing key, and two objects with one name
+(`STS-KEYS-0203`). If you turn on `keys.pkcs11GenerateKey`, the service
 makes the key on the first start. Only the front process makes it, never a
 request worker. In a cluster, make the key with the HSM's tool instead: two
 nodes starting at the same moment would make two keys.

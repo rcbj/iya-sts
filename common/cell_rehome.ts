@@ -92,21 +92,27 @@ class CellRehome {
     }).join(',');
   }
 
-  // Every sealed value opened, and the names of the attributes that held
-  // one; null when any will not open (the move then stops before anything).
+  // Every sealed value opened, the names of the attributes that held one,
+  // and the data class each was sealed as (2026-12-02: the target seals it
+  // again as that class, since a reader refuses a value of another class);
+  // null when any will not open (the move then stops before anything).
   private static opened(attrs: Record<string, string[]>):
-      { attrs: Record<string, string[]>; sealed: string[] } | null {
+      { attrs: Record<string, string[]>; sealed: string[];
+        classes: Record<string, string> } | null {
     log.debug("Entering CellRehome.opened().");
     const keystore = require('./keystore');
     const out: Record<string, string[]> = {};
     const sealed: string[] = [];
+    const classes: Record<string, string> = {};
     let unopened = false;
     Object.keys(attrs).forEach(function (name) {
       out[name] = attrs[name].map(function (value) {
         if (value.indexOf(SEALED_PREFIX) !== 0) {
           return value;
         }
-        const plain = keystore.open(value, 'rehome');
+        // EVERY CLASS: this is the one reader of every sealed attribute a
+        // person holds, whatever each is.
+        const plain = keystore.open(value, 'rehome', { anyClass: true });
         if (plain === null || plain === undefined) {
           unopened = true;
           return value;
@@ -114,12 +120,15 @@ class CellRehome {
         if (sealed.indexOf(name) < 0) {
           sealed.push(name);
         }
+        if (!classes[name] && typeof keystore.classOf === 'function') {
+          classes[name] = String(keystore.classOf(value) || '');
+        }
         return String(plain);
       });
     });
     log.debug("Leaving CellRehome.opened(). " + (unopened ? 'Unopened.'
                                                            : 'Opened.'));
-    return unopened ? null : { attrs: out, sealed: sealed };
+    return unopened ? null : { attrs: out, sealed: sealed, classes: classes };
   }
 
   /**
@@ -222,10 +231,11 @@ class CellRehome {
     try {
       await require('./cell_channel').call(home.cell, 'adopt-person', {
         realm: realmId, dn: String(entry.dn), attributes: openedEntry.attrs,
-        sealed: openedEntry.sealed,
+        sealed: openedEntry.sealed, sealedClasses: openedEntry.classes,
         devices: openedDevices.map(function (d) {
           return { dn: d.dn, attributes: d.opened.attrs,
-                   sealed: d.opened.sealed };
+                   sealed: d.opened.sealed,
+                   sealedClasses: d.opened.classes };
         }),
         groups: groups
       });
@@ -313,15 +323,29 @@ class CellRehome {
       throw new Error('a malformed re-homing');
     }
     const keystore = require('./keystore');
+    // Sealed again as the class it was sealed as at the sending cell, which
+    // says so since 2026-12-02; `rehomed` for a cell that does not, which
+    // its reader still opens (keystore.js, *WHAT A SEALED VALUE IS OPENED
+    // AS*).
+    const classOf = function (classes: any, name: string): string {
+      log.debug("Entering CellRehome.opAdoptPerson.classOf().");
+      const named = classes && typeof classes === 'object' &&
+        Object.prototype.hasOwnProperty.call(classes, name)
+        ? String(classes[name] || '') : '';
+      log.debug("Leaving CellRehome.opAdoptPerson.classOf().");
+      return /^[a-z0-9.-]{1,48}$/.test(named) ? named : 'rehomed';
+    };
     const reseal = function (attrs: Record<string, string[]>,
-                             sealed: string[]): Record<string, string[]> {
+                             sealed: string[],
+                             classes?: any): Record<string, string[]> {
       const out: Record<string, string[]> = {};
       Object.keys(attrs || {}).forEach(function (name) {
         out[name] = (attrs[name] || []).map(function (value) {
           if ((sealed || []).indexOf(name) < 0 || !keystore.persists()) {
             return String(value);
           }
-          const again = keystore.seal(String(value), 'rehomed', 'cell');
+          const again = keystore.seal(String(value),
+                                      classOf(classes, name), 'cell');
           if (!again) {
             throw new Error('a value could not be sealed here');
           }
@@ -335,7 +359,8 @@ class CellRehome {
       if (ldap.existingUserEntry(String((body.attributes.uid || [''])[0]))) {
         throw new Error('a person of that name is already here');
       }
-      const attributes = reseal(body.attributes, body.sealed);
+      const attributes = reseal(body.attributes, body.sealed,
+                                body.sealedClasses);
       // A published DID's key, sealed again here, and its ids indexed once
       // the entry is (#1291).
       const personDid = attributes.stspublisheddid
@@ -362,7 +387,8 @@ class CellRehome {
         personDid.indexMovedIn(String((body.attributes.uid || [''])[0]));
       }
       (body.devices || []).forEach(function (d: any) {
-        ldap.adoptEntry(String(d.dn), reseal(d.attributes, d.sealed),
+        ldap.adoptEntry(String(d.dn), reseal(d.attributes, d.sealed,
+                                             d.sealedClasses),
                         'rehomed');
       });
       (body.groups || []).forEach(function (groupDn: string) {

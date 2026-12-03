@@ -165,9 +165,10 @@ const ENTRIES = {
   'data-encryption': {
     family: 'encryption, key wrap, key derivation',
     algorithms: ['AES-256-GCM', 'AES-SIV (AES-CMAC, AES-CTR)', 'HKDF',
-                 'HMAC-SHA-256'],
+                 'HMAC-SHA-256', 'SHA-256 (a sealed value\'s binding)'],
     purpose: 'Encryption at rest: data keys wrapped by the key-encryption ' +
-      'key, sealed values, deterministic encryption for indexes'
+      'key, sealed values (bound to their record), deterministic ' +
+      'encryption for indexes'
   },
   'constant-time-comparison': {
     family: 'comparison',
@@ -341,6 +342,8 @@ const SITES = {
   'common/crypto.js#agreedKey': ['xml-encryption', { createPublicKey: 1 }],
   'common/crypto.js#argon2DeriveAsync': ['password-hashing', { argon2: 1 }],
   'common/crypto.js#argon2DeriveSync': ['password-hashing', { argon2Sync: 1 }],
+  // The digest a sealed value bound to its record carries (2026-12-02).
+  'common/crypto.js#bindingDigest': ['data-encryption', { createHash: 1 }],
   'common/crypto.js#cbcHmacTag': ['jose-encryption', { createHmac: 1 }],
   'common/crypto.js#certificateIdentifiers':
     ['certificates', { X509Certificate: 1 }],

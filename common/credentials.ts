@@ -1005,6 +1005,88 @@ class Credentials {
     return errorCodes.mark(verdict, code);
   }
 
+  // ---------------------------------------------------------------------------
+  // WHAT A PERSON'S SEALED SECRET IS BOUND TO (2026-12-02).
+  //
+  // A sealed TOTP, HOTP or YubiKey OTP secret, recovery-code vault or set of
+  // identity verifications is sealed BOUND to its record: the realm, the
+  // person's entryUUID and the kind of secret (`keystore.seal()`'s
+  // `binding`), and opened only for that record (`keystore.open()`'s
+  // `binding` and `realm`). The entryUUID and not the name, because a rename
+  // (`modifyDN`) keeps the entryUUID and changes the name, and a re-homing
+  // carries it (`ldap/CLAUDE.md`). Every value the entry is known by — its
+  // entryUUID and any alias a create race left (`stsEntryUuidAlias`) — is
+  // accepted on a read; the first is what a write binds to.
+  //
+  // **A VALUE SEALED BEFORE THIS DATE IS UNBOUND AND STILL OPENS**, and is
+  // sealed bound the next time its record is written — which for the three
+  // one-time-code secrets is every successful use (the counter is written
+  // back), and for recovery codes every code spent.
+  //
+  // Null where the directory cannot say (an older directory without
+  // `entryUuidsOf`, or no entry): the value is then sealed and opened as it
+  // was before, bound to nothing but its data key.
+  // ---------------------------------------------------------------------------
+  private secretBindings(username, purpose): string[] | null {
+    const { log } = this.deps;
+    const directory = this.directory;
+    log.debug("Entering Credentials.secretBindings().");
+    if (!directory || typeof directory.entryUuidsOf !== 'function') {
+      log.debug("Leaving Credentials.secretBindings(). No directory.");
+      return null;
+    }
+    let uuids = [];
+    try {
+      uuids = directory.entryUuidsOf(String(username || '').trim()) || [];
+    } catch (e) {
+      log.debug("Caught in Credentials.secretBindings(): " +
+                ((e && e.message) || e));
+      uuids = [];
+    }
+    if (!uuids.length) {
+      log.debug("Leaving Credentials.secretBindings(). No entry.");
+      return null;
+    }
+    const realm = this.secretRealm();
+    log.debug("Leaving Credentials.secretBindings().");
+    return uuids.map(function (uuid) {
+      return 'person|' + realm + '|' + String(uuid).toLowerCase() + '|' +
+             String(purpose);
+    });
+  }
+
+  // The realm a person's secret is sealed in: the ambient one, as
+  // `keystore.seal()` chooses it, named as the keystore names a data key's.
+  private secretRealm(): string {
+    const { log, realms } = this.deps;
+    log.debug("Entering Credentials.secretRealm().");
+    const id = realms && typeof realms.currentId === 'function'
+      ? String(realms.currentId() || '') : '';
+    log.debug("Leaving Credentials.secretRealm().");
+    return id || 'default';
+  }
+
+  // `keystore.seal()`'s options for a person's secret: bound where the
+  // directory can name the record.
+  private sealOptions(username, purpose) {
+    const { log } = this.deps;
+    log.debug("Entering Credentials.sealOptions().");
+    const bindings = this.secretBindings(username, purpose);
+    log.debug("Leaving Credentials.sealOptions().");
+    return bindings ? { binding: bindings[0] } : undefined;
+  }
+
+  // `keystore.open()`'s options for a person's secret: the record's bindings
+  // and its realm, where the directory can name the record.
+  private openOptions(username, purpose) {
+    const { log } = this.deps;
+    log.debug("Entering Credentials.openOptions().");
+    const bindings = this.secretBindings(username, purpose);
+    log.debug("Leaving Credentials.openOptions().");
+    return bindings ? { binding: bindings, realm: this.secretRealm() }
+                    : undefined;
+  }
+
   // The attribute. RFC 4519 section 2.41 — the standard name, so an entry this
   // service writes is one an ordinary LDAP client recognises, and one written
   // by an ordinary LDAP client is one this service can read.
@@ -5935,7 +6017,8 @@ class Credentials {
       return { unusable: true, why: 'the stored value is not readable' };
     }
     if (parsed && parsed.sealed) {
-      const opened = keystore.open(parsed.secret, 'totp-secret');
+      const opened = keystore.open(parsed.secret, 'totp-secret',
+                                   this.openOptions(name, 'totp-secret'));
       if (!opened) {
         log.warn('credentials: the authenticator secret for ' + name + ' is ' +
                  'sealed and will not open under this process\'s ' +
@@ -5985,7 +6068,8 @@ class Credentials {
       return { unusable: true, why: 'the stored value is not readable' };
     }
     if (parsed && parsed.sealed) {
-      const verdict = this.sealedSecretVerdict(parsed.secret);
+      const verdict = this.sealedSecretVerdict(parsed.secret, 'totp-secret',
+                                               name);
       if (!verdict.opens) {
         // SAID ONCE PER SECRET AND KEY SET, when it is found — not on every
         // page view that counts it, which is the flood `totpOf()`'s own
@@ -6043,7 +6127,7 @@ class Credentials {
   // `kekEpoch()` (a test's stub) is asked every time, which is the old cost
   // and never a wrong answer. `remembered` says whether the verdict was
   // already known, so a caller reports a finding once.
-  private sealedSecretVerdict(ciphertext, purpose?) {
+  private sealedSecretVerdict(ciphertext, purpose?, username?) {
     const { log, keystore } = this.deps;
     log.debug('Entering Credentials.sealedSecretVerdict().');
     const epoch = typeof keystore.kekEpoch === 'function'
@@ -6052,8 +6136,12 @@ class Credentials {
     // since #1955 P4), which is part of what it opens under, so part of the
     // remembered key.
     const sealedFor = String(purpose || 'totp-secret');
+    // The PERSON is part of the remembered key since a secret is bound to
+    // its record (2026-12-02): one text opens for one person and not for
+    // another. The binding is asked only on a miss.
+    const who = username === undefined ? '' : String(username).trim();
     const key = (sealedFor === 'totp-secret' ? '' : sealedFor + '\n') +
-                String(ciphertext);
+                (who ? who + '\n' : '') + String(ciphertext);
     const held = epoch >= 0 ? totpVerdicts.get(key) : undefined;
     if (held && held.epoch === epoch) {
       totpVerdictCount.hit();
@@ -6061,7 +6149,9 @@ class Credentials {
       return { opens: held.opens, remembered: true };
     }
     totpVerdictCount.miss();
-    const opens = !!keystore.open(ciphertext, sealedFor);
+    const opens = !!keystore.open(ciphertext, sealedFor,
+                                  who ? this.openOptions(who, sealedFor)
+                                      : undefined);
     if (epoch >= 0) {
       if (!held) {
         cacheRegistry.makeRoom(totpVerdicts, TOTP_VERDICTS_MAX,
@@ -6103,7 +6193,9 @@ class Credentials {
     if (keystore.persists()) {
       // Under the CELL's key where there is one (#98): a person's secret is
       // theirs and lives only in their home cell.
-      const sealedSecret = keystore.seal(out.secret, 'totp-secret', 'cell');
+      const sealedSecret = keystore.seal(out.secret, 'totp-secret', 'cell',
+                                         this.sealOptions(name,
+                                                          'totp-secret'));
       if (!sealedSecret) {
         log.error(errorCodes.tag('STS-AUTHN-0072') +
                   'credentials: the authenticator secret for ' + name + ' ' +
@@ -6673,7 +6765,8 @@ class Credentials {
       return { unusable: true, why: 'the stored value is not readable' };
     }
     if (parsed && parsed.sealed) {
-      const opened = keystore.open(parsed.secret, 'hotp-secret');
+      const opened = keystore.open(parsed.secret, 'hotp-secret',
+                                   this.openOptions(name, 'hotp-secret'));
       if (!opened) {
         log.warn('credentials: the HOTP secret of ' + name + ' will not ' +
                  'open under this process\'s key-encryption key; reported ' +
@@ -6711,7 +6804,8 @@ class Credentials {
     }
     const out = Object.assign({}, parsed);
     if (parsed && parsed.sealed &&
-        !this.sealedSecretVerdict(parsed.secret, 'hotp-secret').opens) {
+        !this.sealedSecretVerdict(parsed.secret, 'hotp-secret',
+                                  name).opens) {
       log.debug("Leaving Credentials.hotpStatusOf(). Unusable.");
       return { unusable: true, why: 'the stored secret is sealed under a ' +
                                     'different key-encryption key' };
@@ -6749,7 +6843,9 @@ class Credentials {
     }
     const out = Object.assign({}, record);
     if (keystore.persists()) {
-      const sealedSecret = keystore.seal(out.secret, 'hotp-secret', 'cell');
+      const sealedSecret = keystore.seal(out.secret, 'hotp-secret', 'cell',
+                                         this.sealOptions(name,
+                                                          'hotp-secret'));
       if (!sealedSecret) {
         log.error(errorCodes.tag('STS-OATH-0010') + 'credentials: the HOTP ' +
                   'secret of ' + name + ' could not be sealed, so it was ' +
@@ -7388,7 +7484,8 @@ class Credentials {
       return parsed;
     }
     if (parsed.sealed &&
-        !this.sealedSecretVerdict(parsed.secret, 'yubiotp-secret').opens) {
+        !this.sealedSecretVerdict(parsed.secret, 'yubiotp-secret',
+                                  name).opens) {
       log.debug("Leaving Credentials.yubiStatusOf(). Will not open.");
       return { unusable: true, publicId: parsed.publicId || '',
                id: parsed.id || '',
@@ -7417,7 +7514,8 @@ class Credentials {
     }
     let text = String(parsed.secret || '');
     if (parsed.sealed) {
-      const opened = keystore.open(text, 'yubiotp-secret');
+      const opened = keystore.open(text, 'yubiotp-secret',
+                                   this.openOptions(name, 'yubiotp-secret'));
       if (!opened) {
         log.warn('credentials: the YubiKey OTP secret of ' + name +
                  ' will not open under this process\'s key-encryption key.');
@@ -7462,7 +7560,9 @@ class Credentials {
     delete out.p;
     const clear = JSON.stringify({ k: record.k, p: record.p });
     if (keystore.persists()) {
-      const sealedSecret = keystore.seal(clear, 'yubiotp-secret', 'cell');
+      const sealedSecret = keystore.seal(clear, 'yubiotp-secret', 'cell',
+                                         this.sealOptions(name,
+                                                          'yubiotp-secret'));
       if (!sealedSecret) {
         log.error(errorCodes.tag('STS-YUBIOTP-0009') + 'credentials: the ' +
                   'YubiKey OTP secret of ' + name + ' could not be sealed, ' +
@@ -9241,7 +9341,8 @@ class Credentials {
     }
     let vault = parsed.vault;
     if (parsed && parsed.sealed) {
-      const opened = keystore.open(parsed.vault, 'recovery-codes');
+      const opened = keystore.open(parsed.vault, 'recovery-codes',
+                                   this.openOptions(name, 'recovery-codes'));
       if (!opened) {
         log.warn('credentials: the recovery codes for ' + name + ' are ' +
                  'sealed and will not open under this process\'s ' +
@@ -9359,7 +9460,9 @@ class Credentials {
     let vault = plain;
     let sealedVault = false;
     if (legacy && keystore.persists()) {
-      const sealedText = keystore.seal(plain, 'recovery-codes', 'cell');
+      const sealedText = keystore.seal(plain, 'recovery-codes', 'cell',
+                                       this.sealOptions(name,
+                                                        'recovery-codes'));
       if (!sealedText) {
         log.error(errorCodes.tag('STS-AUTHN-0195') +
                   'credentials: the legacy recovery codes for ' + name +
@@ -10404,7 +10507,8 @@ class Credentials {
     // SEALED SINCE 2026-10-01 (see writeIdaVerifications()); a value written
     // before then, or without a durable key, is the JSON as it is.
     if (crypto.isEncryptedWithKek(value)) {
-      const opened = this.deps.keystore.open(value, IDA_SEAL_LABEL);
+      const opened = this.deps.keystore.open(value, IDA_SEAL_LABEL,
+        this.openOptions(username, IDA_SEAL_LABEL));
       if (!opened) {
         log.warn(this.deps.errorCodes.tag('STS-OAUTH-0788') + 'credentials: ' +
                  'the identity verifications of ' + username + ' are sealed ' +
@@ -10444,7 +10548,8 @@ class Credentials {
     const keystore = this.deps.keystore;
     if (stored && keystore.persists() && keystore.sealed() &&
         !keystore.hasEphemeralKek()) {
-      const sealed = keystore.seal(stored, IDA_SEAL_LABEL, 'cell');
+      const sealed = keystore.seal(stored, IDA_SEAL_LABEL, 'cell',
+        this.sealOptions(username, IDA_SEAL_LABEL));
       if (!sealed) {
         log.error(this.deps.errorCodes.tag('STS-OAUTH-0788') +
                   'credentials: the identity verifications of ' + username +
