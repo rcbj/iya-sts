@@ -352,8 +352,8 @@
     "text": "Minsta antal PBKDF2-iterationer som godtas i en PBES2-JWE"
   },
   "security.pbes2MinIterations|description": {
-    "en": "c6f00e313b689b2b",
-    "text": "En JWE som krypterats till ett lösenord (PBES2, RFC 7518 avsnitt 4.8) anger sitt eget antal iterationer, och ett lägre antal än detta avvisas innan något härleds. Produktläget har 600000 som standard, OWASP:s siffra för PBKDF2-HMAC-SHA256 (ASVS 5.0.0 11.4.4); utvecklingsläget 1000, som RFC 7518 rekommenderar. En avsändare som använder ett biblioteks mindre standardvärde avvisas i produktläget tills detta sänks. Nyckeln härleds i libuvs trådpool, aldrig i händelseloopen, och fler än 1000000 iterationer avvisas."
+    "en": "edcd93d0891b1487",
+    "text": "En JWE som krypterats till ett lösenord (PBES2, RFC 7518 avsnitt 4.8) anger sitt eget antal iterationer, och ett lägre antal än detta avvisas innan något härleds. Produktläget har 600000 som standard, OWASP:s siffra för PBKDF2-HMAC-SHA256 (ASVS 5.0.0 11.4.4); utvecklingsläget 1000, som RFC 7518 rekommenderar. En avsändare som använder ett biblioteks mindre standardvärde avvisas i produktläget tills detta sänks. Nyckeln härleds i libuvs trådpool, aldrig i händelseloopen, och fler än 600000 iterationer avvisas."
   },
   "audit.allowPlainSyslog|label": {
     "en": "1401e9d7380768e3",

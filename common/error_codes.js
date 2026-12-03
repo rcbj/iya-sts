@@ -4432,6 +4432,41 @@ const CODES = [
       'more than one SignedInfo or SignatureValue, or one of them outside ' +
       'the XML Signature namespace.',
     spec: 'refusal by the calling protocol' },
+  { code: 'STS-KEYS-0269',
+    summary: 'A request object was encrypted with a PBES2 algorithm by a ' +
+      'client that did not register request_object_encryption_alg as that ' +
+      'algorithm. It was refused before any key was derived: a PBES2 ' +
+      'request object is opened only for a client that registered it.',
+    spec: 'invalid_request_object (HTTP 400)' },
+  { code: 'STS-KEYS-0270',
+    summary: 'A JWT verified by the shared verifier carries an exp or nbf ' +
+      'claim that is not a finite number (RFC 7519 sections 4.1.4 and ' +
+      '4.1.5). It was refused, as jsonwebtoken refuses one.',
+    spec: 'the verification fails as an invalid token would' },
+  { code: 'STS-KEYS-0271',
+    summary: 'A JWS or JWE protected header carries a crit header parameter ' +
+      'that names an extension this service does not understand, or is ' +
+      'malformed: not a non-empty array of names, naming a registered ' +
+      'header parameter, or naming one the header does not carry (RFC 7515 ' +
+      'section 4.1.11, RFC 7516 section 4.1.13). Refused before the ' +
+      'signature is checked or any key is used.',
+    spec: 'the verification or decryption fails as an invalid token would' },
+  { code: 'STS-KEYS-0272',
+    summary: 'A JWS was presented for verification with a key of the wrong ' +
+      'kind for its algorithm: a non-RSA key for RS* or PS*, an EC key on ' +
+      'another curve for ES*, a non-Edwards key for EdDSA, a non-AKP key or ' +
+      'one for another algorithm for a post-quantum algorithm, or an ' +
+      'asymmetric key or PEM text for HS* (RFC 8725 section 3.1). Nothing ' +
+      'was verified.',
+    spec: 'the verification fails as an invalid token would' },
+  { code: 'STS-KEYS-0273',
+    summary: 'An RFC 7523 assertion (a client assertion, a JWT bearer grant ' +
+      'or a token-exchange subject or actor token) was encrypted with a ' +
+      'PBES2 algorithm by a client that did not register ' +
+      'request_object_encryption_alg as that algorithm. It was refused ' +
+      'before any key was derived.',
+    spec: 'invalid_client for a client assertion, invalid_grant for the ' +
+      'grant, invalid_request for a token exchange (HTTP 400 or 401)' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +

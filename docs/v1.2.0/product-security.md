@@ -436,8 +436,12 @@ session cookie) needs Admin Read to read and Admin Write to write.
   [OAuth and OpenID Connect](oauth-oidc.md#limiting-a-realm-to-named-signing-algorithms).
 * **PBES2.** A JWE whose `p2c` is under `security.pbes2MinIterations` is refused
   before anything is derived: 600,000 in product mode, RFC 7518's recommended
-  1000 in development. The key is derived on libuv's thread pool, never on the
-  event loop. A PKCS#12 export uses PBKDF2 with SHA-256 at 600,000
+  1000 in development, and one over 600,000 (the count this service encrypts
+  with) is refused too. The key is derived on libuv's thread pool, never on the
+  event loop. A request object or an RFC 7523 assertion encrypted with PBES2 is
+  opened only for a client that registered that algorithm as its
+  `request_object_encryption_alg`. A
+  PKCS#12 export uses PBKDF2 with SHA-256 at 600,000
   iterations, and so does a password-protected JWK export (a PBES2 JWE with
   `p2c` 600,000), in either mode.
 * **SCEP** answers 503 until `scep.allowInProduct` is on. See [SCEP](scep.md).

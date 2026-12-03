@@ -352,8 +352,8 @@
     "text": "Wenigste in einem PBES2-JWE akzeptierte PBKDF2-Iterationen"
   },
   "security.pbes2MinIterations|description": {
-    "en": "c6f00e313b689b2b",
-    "text": "Ein auf ein Passwort verschlüsseltes JWE (PBES2, RFC 7518 Abschnitt 4.8) nennt seine eigene Iterationszahl, und eine darunter wird abgelehnt, bevor etwas abgeleitet wird. Der Produktmodus verwendet standardmäßig 600000, die Zahl der OWASP für PBKDF2-HMAC-SHA256 (ASVS 5.0.0 11.4.4); die Entwicklung die von RFC 7518 empfohlenen 1000. Ein Absender, der den kleineren Standard einer Bibliothek nutzt, wird im Produkt abgelehnt, bis dieser Wert gesenkt wird. Der Schlüssel wird auf dem Thread-Pool von libuv abgeleitet, niemals auf der Ereignisschleife, und über 1000000 Iterationen wird abgelehnt."
+    "en": "edcd93d0891b1487",
+    "text": "Ein auf ein Passwort verschlüsseltes JWE (PBES2, RFC 7518 Abschnitt 4.8) nennt seine eigene Iterationszahl, und eine darunter wird abgelehnt, bevor etwas abgeleitet wird. Der Produktmodus verwendet standardmäßig 600000, die Zahl der OWASP für PBKDF2-HMAC-SHA256 (ASVS 5.0.0 11.4.4); die Entwicklung die von RFC 7518 empfohlenen 1000. Ein Absender, der den kleineren Standard einer Bibliothek nutzt, wird im Produkt abgelehnt, bis dieser Wert gesenkt wird. Der Schlüssel wird auf dem Thread-Pool von libuv abgeleitet, niemals auf der Ereignisschleife, und über 600000 Iterationen wird abgelehnt."
   },
   "audit.allowPlainSyslog|label": {
     "en": "1401e9d7380768e3",

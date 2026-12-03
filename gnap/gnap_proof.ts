@@ -460,6 +460,17 @@ class GnapProof {
       return this.refusal('STS-GNAP-0262',
                           'the key proof\'s JOSE header is not JSON.');
     }
+    // `crit` (RFC 7515 section 4.1.11): this layer verifies through
+    // `jwsSignatureValid()`, which is handed no header, so the extension
+    // refusal every other JWS door makes in `common/crypto.js` is asked
+    // here, of the header this layer read.
+    const critProblem = this.deps.stsCrypto.joseCritProblem(header);
+    if (critProblem) {
+      log.debug("Leaving GnapProof.checkJwsLayer(). crit: " + critProblem);
+      return this.refusal('STS-KEYS-0271',
+                          'the key proof cannot be accepted: ' + critProblem +
+                          '.');
+    }
     if (allowedTypes.indexOf(header.typ) < 0) {
       log.debug("Leaving GnapProof.checkJwsLayer(). typ " + header.typ);
       return this.refusal('STS-GNAP-0263',

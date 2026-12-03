@@ -352,8 +352,8 @@
     "text": "Nombre minimal d’itérations PBKDF2 accepté dans un JWE PBES2"
   },
   "security.pbes2MinIterations|description": {
-    "en": "c6f00e313b689b2b",
-    "text": "Un JWE chiffré pour un mot de passe (PBES2, RFC 7518 section 4.8) indique son propre nombre d’itérations, et un nombre inférieur à celui-ci est refusé avant toute dérivation. Le mode produit vaut 600000 par défaut, le chiffre de l’OWASP pour PBKDF2-HMAC-SHA256 (ASVS 5.0.0 11.4.4) ; le mode développement, 1000, la valeur recommandée par la RFC 7518. Un émetteur qui utilise la valeur par défaut plus petite d’une bibliothèque est refusé en mode produit tant que ce réglage n’est pas abaissé. La clé est dérivée dans le pool de threads de libuv, jamais sur la boucle d’événements, et plus de 1000000 itérations est refusé."
+    "en": "edcd93d0891b1487",
+    "text": "Un JWE chiffré pour un mot de passe (PBES2, RFC 7518 section 4.8) indique son propre nombre d’itérations, et un nombre inférieur à celui-ci est refusé avant toute dérivation. Le mode produit vaut 600000 par défaut, le chiffre de l’OWASP pour PBKDF2-HMAC-SHA256 (ASVS 5.0.0 11.4.4) ; le mode développement, 1000, la valeur recommandée par la RFC 7518. Un émetteur qui utilise la valeur par défaut plus petite d’une bibliothèque est refusé en mode produit tant que ce réglage n’est pas abaissé. La clé est dérivée dans le pool de threads de libuv, jamais sur la boucle d’événements, et plus de 600000 itérations est refusé."
   },
   "audit.allowPlainSyslog|label": {
     "en": "1401e9d7380768e3",
