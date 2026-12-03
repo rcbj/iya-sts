@@ -748,22 +748,22 @@ realm and takes effect while the service is running. Change it on
 **Protocols → WebAuthn** or with `POST /admin-api/config/set`. The
 authenticator takes the first one it supports.
 
-The default requests six, in this order: `ML-DSA-87`, `ML-DSA-65`,
-`ML-DSA-44`, `EdDSA`, `ES256`, `RS256`. An authenticator that can make
-every ML-DSA parameter set therefore makes ML-DSA-87
+The default requests seven, in this order: `ML-DSA-87`, `ML-DSA-65`,
+`ML-DSA-44`, `ES384`, `EdDSA`, `ES256`, `RS256`. An authenticator that can
+make every ML-DSA parameter set therefore makes ML-DSA-87
 ([#1078](https://github.com/rcbj/iya-sts/issues/1078),
-[#1166](https://github.com/rcbj/iya-sts/issues/1166)). Every other
+[#2438](https://github.com/rcbj/iya-sts/issues/2438)). Every other
 algorithm this service can verify stays on the page, unticked, until an
 operator chooses it:
 
 * **Post-quantum (RFC 9964), requested by default:** `ML-DSA-87`,
   `ML-DSA-65`, `ML-DSA-44` (COSE -50, -49, -48).
-* **Classical, requested by default after those three:** `EdDSA`, `ES256`,
-  `RS256`.
+* **Classical, requested by default after those three:** `ES384`,
+  `EdDSA`, `ES256`, `RS256`. Certain browsers on Windows are incompatible
+  with `ES384`; where they are in use, untick it.
 * **Classical, offered and unticked:** `ESP256`, `Ed25519`, `ESP384`,
-  `ES384`, `ESP512`, `ES512`, `Ed448`, `ES256K`, `PS256`, `PS384`,
-  `PS512`, `RS384`, `RS512`. `ES384` is unticked because certain browsers
-  on Windows are incompatible with it. `RS1` (SHA-1) appears only while
+  `ESP512`, `ES512`, `Ed448`, `ES256K`, `PS256`, `PS384`, `PS512`,
+  `RS384`, `RS512`. `RS1` (SHA-1) appears only while
   `webauthn.insecureAlgorithms` is on.
 
 On **Protocols → WebAuthn**, the Settings tab gives each algorithm a checkbox
@@ -2072,7 +2072,7 @@ description of each is in [Configuration → WebAuthn](configuration.md#webauthn
 | `webauthn.rpId` | `STS_WEBAUTHN_RP_ID` | empty (the host) |
 | `webauthn.allowedOrigins` | `STS_WEBAUTHN_ALLOWED_ORIGINS` | empty (derived from the address) |
 | `webauthn.u2fAppIds` | `STS_WEBAUTHN_U2F_APP_IDS` | empty (off) |
-| `webauthn.algorithms` | `STS_WEBAUTHN_ALGORITHMS` | `ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `EdDSA`, `ES256`, `RS256`, in that order (#1166); every other algorithm may be ticked — `ES384` is off by default because certain browsers on Windows are incompatible with it
+| `webauthn.algorithms` | `STS_WEBAUTHN_ALGORITHMS` | `ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `EdDSA`, `ES256`, `RS256`, in that order (#2438); every other algorithm may be ticked — untick `ES384` where certain browsers on Windows, which are incompatible with it, are in use
 | `webauthn.insecureAlgorithms` | `STS_WEBAUTHN_INSECURE_ALGORITHMS` | `false` |
 | `webauthn.pqcOnly` | `STS_WEBAUTHN_PQC_ONLY` | `false` |
 | `webauthn.pqcAlongsideClassical` | `STS_WEBAUTHN_PQC_ALONGSIDE_CLASSICAL` | `false` |

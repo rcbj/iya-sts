@@ -602,39 +602,39 @@ var config = {
 
   // --- WebAuthn --------------------------------------------------------
   webauthn: {
-    enabled: true,                                                 // Offer security keys (WebAuthn)
-    rpName: "IYA STS",                                             // Relying party name
-    rpId: "",                                                      // RP ID override
-    allowedOrigins: "",                                            // Allowed origins
-    u2fAppIds: "",                                                 // Legacy U2F AppIDs
-    algorithms: "ML-DSA-87,ML-DSA-65,ML-DSA-44,EdDSA,ES256,RS256", // Algorithms offered
-    insecureAlgorithms: false,                                     // Use insecure algorithms (development only)
-    pqcOnly: false,                                                // Request post-quantum algorithms only
-    pqcAlongsideClassical: false,                                  // Post-quantum passkey alongside a classical one
-    postQuantumAllowCredentials: "narrow",                         // Passkeys a sign-in names where a post-quantum one is required
-    clientLearning: false,                                         // Learn which clients cannot make an ML-DSA passkey
-    clientLearningFailures: 3,                                     // Failures before a client is no longer offered ML-DSA
-    clientLearningWindowHours: 168,                                // Window the failures are counted in
-    userVerification: "required",                                  // User verification
-    attestation: "direct",                                         // Attestation conveyance
-    attestationEnterpriseRpIds: "",                                // Enterprise attestation RP IDs
-    attestationPolicy: "by-mode",                                  // Attestation policy
-    attestationTrustAnchors: "",                                   // Attestation trust anchors (PEM)
-    attestationEvidenceTsaUrl: "",                                 // Passkey evidence timestamp authority URL
-    attestationEvidenceTsaTrustAnchors: "",                        // Passkey evidence TSA trust anchors (PEM)
-    attestationEvidenceHashAlgorithm: "sha256",                    // Passkey evidence hash-tree algorithm
-    passkeyHistoryDays: 400,                                       // Passkey history kept (days)
-    attestationAllowedAaguids: "",                                 // Allowed authenticator models (AAGUIDs)
-    attestationMinCertificationLevel: "none",                      // Least FIDO certification level
-    attestationRequireFips: false,                                 // Require a FIPS 140 certified model
-    attestationAllowSafetynet: false,                              // Trust android-safetynet attestation
-    attestationAndroidSoftwareKeys: false,                         // Accept Android keys not enforced in the TEE
-    timeoutMs: 60000,                                              // Ceremony timeout (ms)
-    authenticatorAttachment: "any",                                // Authenticator attachment (CTAP)
-    credProps: true,                                               // Ask for the credProps extension
-    primaryAllowed: true,                                          // Allow a passkey as a FIRST factor (passwordless)
-    mfaAllowed: true,                                              // Allow a passkey as a SECOND factor
-    maxKeysPerPerson: 10                                           // Keys per person
+    enabled: true,                                                       // Offer security keys (WebAuthn)
+    rpName: "IYA STS",                                                   // Relying party name
+    rpId: "",                                                            // RP ID override
+    allowedOrigins: "",                                                  // Allowed origins
+    u2fAppIds: "",                                                       // Legacy U2F AppIDs
+    algorithms: "ML-DSA-87,ML-DSA-65,ML-DSA-44,ES384,EdDSA,ES256,RS256", // Algorithms offered
+    insecureAlgorithms: false,                                           // Use insecure algorithms (development only)
+    pqcOnly: false,                                                      // Request post-quantum algorithms only
+    pqcAlongsideClassical: false,                                        // Post-quantum passkey alongside a classical one
+    postQuantumAllowCredentials: "narrow",                               // Passkeys a sign-in names where a post-quantum one is required
+    clientLearning: false,                                               // Learn which clients cannot make an ML-DSA passkey
+    clientLearningFailures: 3,                                           // Failures before a client is no longer offered ML-DSA
+    clientLearningWindowHours: 168,                                      // Window the failures are counted in
+    userVerification: "required",                                        // User verification
+    attestation: "direct",                                               // Attestation conveyance
+    attestationEnterpriseRpIds: "",                                      // Enterprise attestation RP IDs
+    attestationPolicy: "by-mode",                                        // Attestation policy
+    attestationTrustAnchors: "",                                         // Attestation trust anchors (PEM)
+    attestationEvidenceTsaUrl: "",                                       // Passkey evidence timestamp authority URL
+    attestationEvidenceTsaTrustAnchors: "",                              // Passkey evidence TSA trust anchors (PEM)
+    attestationEvidenceHashAlgorithm: "sha256",                          // Passkey evidence hash-tree algorithm
+    passkeyHistoryDays: 400,                                             // Passkey history kept (days)
+    attestationAllowedAaguids: "",                                       // Allowed authenticator models (AAGUIDs)
+    attestationMinCertificationLevel: "none",                            // Least FIDO certification level
+    attestationRequireFips: false,                                       // Require a FIPS 140 certified model
+    attestationAllowSafetynet: false,                                    // Trust android-safetynet attestation
+    attestationAndroidSoftwareKeys: false,                               // Accept Android keys not enforced in the TEE
+    timeoutMs: 60000,                                                    // Ceremony timeout (ms)
+    authenticatorAttachment: "any",                                      // Authenticator attachment (CTAP)
+    credProps: true,                                                     // Ask for the credProps extension
+    primaryAllowed: true,                                                // Allow a passkey as a FIRST factor (passwordless)
+    mfaAllowed: true,                                                    // Allow a passkey as a SECOND factor
+    maxKeysPerPerson: 10                                                 // Keys per person
   },
 
   // --- Key material ----------------------------------------------------
