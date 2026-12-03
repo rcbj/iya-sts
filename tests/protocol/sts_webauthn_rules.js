@@ -271,9 +271,10 @@ async function offer() {
   const report = await k.call(realm, "GET", "/webauthn");
   const dflt = await algsOf();
   check("B1. by default the offer is every algorithm the verifier checks, " +
-        "strongest first — ML-DSA-87, -65, -44, EdDSA, ES256, RS256",
+        "strongest first — ML-DSA-87, -65, -44, ES384, EdDSA, ES256, RS256 " +
+        "(#2438)",
     function () {
-      assert.deepStrictEqual(dflt, [-50, -49, -48, -8, -7, -257]);
+      assert.deepStrictEqual(dflt, [-50, -49, -48, -35, -8, -7, -257]);
     });
   check("B2. and GET /admin-api/webauthn lists every algorithm the verifier " +
         "knows, the offered ones marked", function () {
@@ -285,7 +286,7 @@ async function offer() {
       return one.coseAlg;
     });
     assert.deepStrictEqual(offered, dflt, JSON.stringify(rows));
-    ["ES384", "PS256", "Ed448", "ES256K", "RS1"].forEach(function (alg) {
+    ["ES512", "PS256", "Ed448", "ES256K", "RS1"].forEach(function (alg) {
       assert.ok(rows.some(function (one) {
         return one.name === alg && one.offered === false;
       }), alg + " is not on the report as not offered");
