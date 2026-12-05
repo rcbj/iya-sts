@@ -21,22 +21,60 @@ other step is the same with any authenticator that can make one.
 [Passkeys and WebAuthn](passkeys.md) is the reference for everything shown
 here.
 
+Each video says what had to be configured to record it, under
+**Configuration behind the video**: the realm settings changed from their
+defaults, and anything set up off camera. Every recording ran on its own
+fresh 1.2.0 container in product mode, with the embedded store written to
+disk (`persistence.mode=ldif`), the key-encryption key mounted as a file,
+and the management API's client secret delivered by `ADMIN_API_CLIENT_SECRET`
+([Docker Compose](docker-compose.md) describes the same arrangement). Those
+are how the container was run, not realm settings, and they are not repeated
+below.
+
 ---
 
 ## 1. A post-quantum YubiKey registered, and the passkey labelled
 
 * **Maturity phase:** Phase 1, PQ awareness.
-* **Video:** [01-register-pqc-yubikey.mp4](videos/01-register-pqc-yubikey.mp4)
+* **Video:** [01-register-pqc-yubikey.mp4](videos/01-register-pqc-yubikey.mp4) (1 min 36 s)
+
+  <video controls preload="metadata" width="100%" src="videos/01-register-pqc-yubikey.mp4"></video>
+
 * **What you see:**
-  * A person opens the user portal's **Passkeys** page (`/portal/keys`) and
-    registers a YubiKey through the ordinary passkey prompt. The service
-    offers ML-DSA first, and the key makes an ML-DSA passkey.
-  * The new passkey's entry shows its algorithm (for example `ML-DSA-65`),
-    marked *post-quantum*, with its authenticator model and attestation.
-  * The person signs out and signs in with the new passkey.
+  * The administrator's **WebAuthn** page: the realm offers ML-DSA-87,
+    ML-DSA-65 and ML-DSA-44 first, then the classical algorithms
+    ([#2438](https://github.com/rcbj/iya-sts/issues/2438)'s default).
+  * Alice opens the activation link her administrator sent her, chooses a
+    passkey on a security key, enters the key's PIN in the browser's own
+    prompt and touches the YubiKey. The key makes an **ML-DSA-87** passkey.
+  * She signs in to the user portal with the passkey alone, no password.
+  * On her **Passkeys** page (`/portal/keys`), the passkey's *Details* say
+    *ML-DSA-87 (-50) post-quantum*, *post-quantum (ML-DSA)*, and that its
+    attestation was verified. The preview key's attestation certificate
+    authority is not published yet, so no trusted root vouches for it; with
+    a released key and its root in `webauthn.attestationTrustAnchors` (or
+    the FIDO Metadata Service) it is trusted as well.
+  * The audit log records both ceremonies, each *completed with ML-DSA-87*.
 * **Key takeaway:** The service accepts, verifies and plainly labels a
   post-quantum passkey, and the person does nothing they would not do for a
   classical one.
+* **Configuration behind the video:**
+  * **No realm setting was changed.** The default realm ran on its
+    defaults, so `webauthn.algorithms` was 1.2.0's default order, ML-DSA-87,
+    ML-DSA-65, ML-DSA-44, ES384, EdDSA, ES256, RS256
+    ([#2438](https://github.com/rcbj/iya-sts/issues/2438)). The console's
+    configuration page reported no runtime overrides.
+  * **Off camera:** the bootstrap administrator's first sign-in (a new
+    password and an authenticator app as the second factor), then Alice's
+    entry made with no credential (`POST /admin-api/users/create`) and her
+    activation link issued (`POST /admin-api/users/issue-activation`). In
+    product mode a person's first passkey is enrolled through an activation
+    link, because a password alone does not sign in to the portal.
+  * **Not configured:** `webauthn.attestationTrustAnchors`. The preview
+    YubiKey's attestation authority (*Yubico 2026-07 FIDO Preview CA*) is not
+    published, so the attestation is verified and not trusted. With a
+    released key, add its root there or turn on the FIDO Metadata Service
+    and it is trusted as well.
 * **Documentation:**
   * [Passkeys: Algorithms, classical and post-quantum](passkeys.md#algorithms-classical-and-post-quantum)
   * [Passkeys: Signing in with a passkey instead of a password](passkeys.md#signing-in-with-a-passkey-instead-of-a-password)
@@ -49,20 +87,38 @@ here.
 ## 2. An administrator changes the algorithm order
 
 * **Maturity phase:** Phase 2, PQ governance.
-* **Video:** [02-algorithm-ordering.mp4](videos/02-algorithm-ordering.mp4)
+* **Video:** [02-algorithm-ordering.mp4](videos/02-algorithm-ordering.mp4) (1 min 33 s)
+
+  <video controls preload="metadata" width="100%" src="videos/02-algorithm-ordering.mp4"></video>
+
 * **What you see:**
   * An administrator opens **Protocols → WebAuthn** in the console. The
     Settings tab lists every algorithm with a checkbox (offered or not) and
     a number (its place in the order).
-  * The administrator puts `ML-DSA-87` (COSE `-50`) ahead of `ML-DSA-44`
-    (`-48`) and `ES256` (`-7`), unticks the algorithms the organisation does
-    not want, and saves.
+  * The realm starts classical first: `ES256` (COSE `-7`), then
+    `ML-DSA-44` (`-48`), then `RS256` (`-257`).
+  * The administrator ticks `ML-DSA-87` (`-50`) and `ML-DSA-65` (`-49`),
+    orders them `ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, then `ES256` as the
+    classical fallback, unticks `RS256`, and saves. No restart.
   * The **Metadata** tab shows the `pubKeyCredParams` list a registration
     now sends, in order, and why each other algorithm is left out.
+  * The console refuses to save an empty list: with nothing ticked, Save is
+    disabled.
   * The same change through the management API, `POST /admin-api/config/set`.
 * **Key takeaway:** Registration policy is configuration, per realm, and it
   takes effect at once. An organisation can steer authenticators toward
   the post-quantum algorithms it prefers.
+* **Configuration behind the video:**
+  * **Before recording, off camera:** `webauthn.algorithms` set to
+    `ES256,ML-DSA-44,RS256`, a classical-first order standing in for a realm
+    configured before ML-DSA was preferred. 1.2.0's default already offers
+    ML-DSA-87 first, so a new realm starts where this video ends.
+  * **On camera:** the one change the video makes, `webauthn.algorithms` to
+    `ML-DSA-87,ML-DSA-65,ML-DSA-44,ES256`. Saving the console's WebAuthn
+    form records every field of the form as a runtime override, each at
+    its current value; only `webauthn.algorithms` differs from before.
+  * **Afterwards:** every override cleared with **Reset all** on the
+    console's configuration page.
 * **Documentation:**
   * [Passkeys: Algorithms, classical and post-quantum](passkeys.md#algorithms-classical-and-post-quantum)
   * [Passkeys: Different rules for different applications or groups](passkeys.md#different-rules-for-different-applications-or-groups)
@@ -89,6 +145,19 @@ here.
 * **Key takeaway:** The inventory (who holds what) and the usage (what is
   actually used) together show where the migration stands and who has not
   moved yet.
+* **Configuration behind the video** (recording on 2026-12-06):
+  * **Realm:** `demo3`, with two applications, `payroll` and `wiki`, so the
+    ceremonies have applications to be grouped by. `realms.maxCount` raised
+    to `60` on the service, for the recording instance's other realms.
+  * **People:** 40 demonstration people (`demo-finance-01` and so on) in
+    groups `finance`, `engineering` and `sales`, enrolled through activation
+    links with a software authenticator, and signed in through both
+    applications with varied browsers. Day 1 (2026-12-05) left 20 classical
+    only, 8 with both, 6 post-quantum only and 7 with none; day 2 moves about
+    a third of the classical-only people to ML-DSA, so the report's history
+    has two real days. No row is back-dated.
+  * **While seeding only:** `security.rateLimitPerAddress` raised to `10000`
+    (every request came from one address), and reset afterwards.
 * **Documentation:**
   * [Passkeys: Measuring the move to post-quantum passkeys](passkeys.md#measuring-the-move-to-post-quantum-passkeys)
   * [Passkeys: The ceremony audit rows](passkeys.md#watching-the-move-to-post-quantum-passkeys-the-ceremony-audit-rows)
@@ -114,6 +183,13 @@ here.
     (ML-DSA)*, and either one signs the person in.
 * **Key takeaway:** The two kinds coexist on one authenticator. Nobody loses
   the classical passkey they still need where ML-DSA is not supported yet.
+* **Configuration behind the video** (planned; confirmed when recorded):
+  * **Realm:** `demo4`, with `webauthn.pqcAlongsideClassical` on, so a
+    post-quantum passkey is registered in a lane of its own beside the
+    classical one, under a second user handle.
+  * **Off camera:** `webauthn.algorithms` set to `ES256` alone while Alice
+    registers her classical passkey on the YubiKey (the key would otherwise
+    answer with ML-DSA), then reset to the default for the recording.
 * **Documentation:**
   * [Passkeys: A classical and a post-quantum passkey side by side](passkeys.md#a-classical-and-a-post-quantum-passkey-side-by-side)
   * [Passkeys: How the post-quantum passkey is named](passkeys.md#how-the-post-quantum-passkey-is-named)
@@ -137,6 +213,12 @@ here.
   * The console shows the activity's progress.
 * **Key takeaway:** A migration campaign runs during ordinary sign-ins, at
   the person's own pace, well before anything is enforced.
+* **Configuration behind the video** (planned; confirmed when recorded):
+  * **Realm:** `demo5`, Alice in group `finance`, holding an ES256 passkey
+    on the YubiKey, registered as in video 4.
+  * **Post-login activity:** a policy profile running
+    `pqc-passkey-migration` with `method` `upgrade`, `snoozeDays` `3` and a
+    deadline two weeks out, started for the group `finance`.
 * **Documentation:**
   * [Passkeys: Post-login activities, moving people to post-quantum passkeys](passkeys.md#post-login-activities-moving-people-to-post-quantum-passkeys)
   * [Passkeys: Upgrading a classical passkey](passkeys.md#upgrading-a-classical-passkey)
@@ -163,6 +245,17 @@ here.
     before.
 * **Key takeaway:** Strict enforcement does not have to confuse people or
   produce helpdesk tickets. The refusal says what to do next.
+* **Configuration behind the video** (planned; confirmed when recorded):
+  * **Realm:** `demo6`, with two applications, `payroll` (protected) and
+    `wiki`.
+  * **Passkey policy:** a named profile selecting `payroll` with
+    `postQuantumRequired` `sign-in`; `postQuantumAllowCredentials` is
+    `narrow` for the first half of the video and `list-and-refuse` for the
+    second.
+  * **Alice:** an ES256 passkey on a classical-only YubiKey and an ML-DSA
+    passkey on the post-quantum YubiKey. The second passkey is what makes
+    the trap appear: a person with no post-quantum passkey at all is told so
+    before any prompt, under either setting.
 * **Documentation:**
   * [Passkeys: Requiring a post-quantum passkey](passkeys.md#requiring-a-post-quantum-passkey)
   * [Passkeys: Narrow, or list and refuse](passkeys.md#narrow-or-list-and-refuse)
