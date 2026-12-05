@@ -468,7 +468,8 @@ async function body(t, dir) {
   quietDriver.rows.set('test.sessions default sid-restored',
                        { handle: 'test.sessions', realm: 'default',
                          key: 'sid-restored',
-                         body: keystore.seal(JSON.stringify({ user: 'erin' })),
+                         body: keystore.seal(JSON.stringify({ user: 'erin' }),
+                                             'minted-rows'),
                          writtenAt: Date.now() });
   minted.reset();
   minted.setDriver(quietDriver, 'postgres');
@@ -499,7 +500,7 @@ async function body(t, dir) {
 
   // The same row, as if a SECOND process had written it: same handle, same
   // realm, a different origin in the stored key.
-  const theirs = keystore.seal(JSON.stringify({ n: 100 }));
+  const theirs = keystore.seal(JSON.stringify({ n: 100 }), 'minted-rows');
   // THE STORED KEY OF AN `own` ROW: base64url(key) + '.' + base64url(origin),
   // which is what `storedKey()` writes. It was `key + '\u0000' + origin` until
   // 2026-09-07 and this line said so — and that shape could never reach a real

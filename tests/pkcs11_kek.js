@@ -37,7 +37,9 @@
 //      away refuses the start with STS-KEYS-0201.
 //   E. the refusals: a PIN the token refuses (STS-KEYS-0205), a URI carrying
 //      a PIN (0205), a key that is not there (0203), made when
-//      keys.pkcs11GenerateKey is on, an EXTRACTABLE key (0203), a token label
+//      keys.pkcs11GenerateKey is on, an EXTRACTABLE key (0203), a key whose
+//      module does not answer CKA_EXTRACTABLE and one whose CKA_SENSITIVE is
+//      false (both 0203, failing closed since 2026-12-02), a token label
 //      no slot has (0202), no module configured (0202), no binding installed
 //      (STS-KEYS-0045, the package to install), a mechanism the token does
 //      not offer (0204), and `rotateKek()` refused with the previousKek* way.
@@ -297,6 +299,21 @@ function childMain() {
     const eLeaky = await refusedWith(restart);
     note(/STS-KEYS-0203/.test(eLeaky) && /EXTRACTABLE/.test(eLeaky),
          'E5. an extractable key is refused', eLeaky);
+    // FAIL CLOSED (2026-12-02): a key whose module does not answer
+    // CKA_EXTRACTABLE is not taken at its silence, and one whose
+    // CKA_SENSITIVE reads false is refused too.
+    binding.addSecretKey('silent', { noExtractable: true });
+    useHsm('pkcs11:token=sts;object=silent');
+    const eSilent = await refusedWith(restart);
+    note(/STS-KEYS-0203/.test(eSilent) &&
+         /no CKA_EXTRACTABLE/.test(eSilent),
+         'E5b. a key that does not say it is not extractable is refused',
+         eSilent);
+    binding.addSecretKey('plain', { sensitive: false });
+    useHsm('pkcs11:token=sts;object=plain');
+    const ePlain = await refusedWith(restart);
+    note(/STS-KEYS-0203/.test(ePlain) && /SENSITIVE/.test(ePlain),
+         'E5c. a key whose CKA_SENSITIVE is false is refused', ePlain);
     useHsm('pkcs11:token=nosuch;object=sts-kek');
     const eToken = await refusedWith(restart);
     note(/STS-KEYS-0202/.test(eToken), 'E6. a token label no slot has stops ' +

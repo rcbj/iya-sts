@@ -4173,8 +4173,9 @@ const CODES = [
   { code: 'STS-KEYS-0203',
     summary: 'The key a PKCS#11 URI names is not usable: it is not on the ' +
       'token (and keys.pkcs11GenerateKey is off, or this is a request ' +
-      'worker), more than one object matches, or it is extractable or not ' +
-      'AES-256 (#1955).',
+      'worker), more than one object matches, it is extractable or does ' +
+      'not say it is not (no CKA_EXTRACTABLE), its CKA_SENSITIVE reads ' +
+      'false, or it is not AES-256 (#1955).',
     spec: '' },
   { code: 'STS-KEYS-0204',
     summary: 'The PKCS#11 token offers no mechanism this service wraps a ' +
@@ -4414,6 +4415,51 @@ const CODES = [
       'it accepts. Nothing was verified: the list may never come from the ' +
       'token itself (RFC 8725 section 3.1). A defect in the caller.',
     spec: 'the verification fails as an invalid token would' },
+  { code: 'STS-KEYS-0259',
+    summary: 'A sealed value\'s data encryption key is of another data ' +
+      'class than the one its reader reads (a TOTP secret read where a ' +
+      'recovery-code vault is expected, say). A version-2 value is opened ' +
+      'and this is logged once per key and reader: its class was never ' +
+      'bound to it, so a reader naming the class differently from its ' +
+      'writer, or a copy in the store. A version-3 (bound) value is ' +
+      'refused: it was copied there in the store.',
+    spec: 'a warning log line; a version-3 value fails as one that does ' +
+      'not open, a version-2 value is used' },
+  { code: 'STS-KEYS-0260',
+    summary: 'A sealed value\'s data encryption key belongs to another ' +
+      'realm than the one its reader reads for. A version-2 value is ' +
+      'opened and this is logged once per key and reader; a version-3 ' +
+      '(bound) value is refused. No data key is shared between realms, so ' +
+      'the value was copied there in the store.',
+    spec: 'a warning log line; a version-3 value fails as one that does ' +
+      'not open, a version-2 value is used' },
+  { code: 'STS-KEYS-0261',
+    summary: 'A sealed value bound to its record (a person\'s TOTP, HOTP ' +
+      'or YubiKey OTP secret, recovery codes or identity verifications, a ' +
+      'token inventory row\'s secret) was not opened because it is bound ' +
+      'to another record than the one it was read from: it was copied ' +
+      'there in the store.',
+    spec: 'a warning log line; the read fails as it would for a value ' +
+      'that does not open, so a second factor is reported unusable' },
+  { code: 'STS-KEYS-0262',
+    summary: 'The key-encryption key is text that is neither hex (64 or ' +
+      'more hex digits) nor base64 or base64url decoding to at least 32 ' +
+      'bytes: a passphrase, which is not a key. Generate one with ' +
+      '`openssl rand -base64 32`.',
+    spec: 'the service does not start' },
+  { code: 'STS-KEYS-0263',
+    summary: 'A stored scrypt hash names parameters outside what this ' +
+      'service writes or will compute: N not a power of two from 2^13 to ' +
+      '2^20, r outside 8 to 16, p outside 1 to 16, a salt under 8 bytes or ' +
+      'a hash outside 16 to 64 bytes. It was written by something other ' +
+      'than this service and is treated as no match.',
+    spec: 'a warning log line; the credential does not verify' },
+  { code: 'STS-KEYS-0264',
+    summary: 'The key-encryption key is unpadded base64 made only of ' +
+      'letters, which cannot be told from a typed passphrase. It is read ' +
+      'as base64, as before, so the service starts; supply the same bytes ' +
+      'as hex or as padded base64.',
+    spec: 'a warning log line; the key is used' },
   { code: 'STS-KEYS-0265',
     summary: 'A caller asked the shared XML signature verifier ' +
       '(`verifyXmlSignature()` or `verifyXmlElementSignature()`) to verify ' +

@@ -2451,14 +2451,31 @@ class Pkcs11Token {
     }
     const handle = found[0];
     const a = this.attributes(handle, [CK.CKA_KEY_TYPE, CK.CKA_VALUE_LEN,
-                                       CK.CKA_EXTRACTABLE]);
+                                       CK.CKA_EXTRACTABLE, CK.CKA_SENSITIVE]);
     const keyType = a.has(CK.CKA_KEY_TYPE) ? attrUlong(a.get(CK.CKA_KEY_TYPE))
                                            : -1;
-    if (a.has(CK.CKA_EXTRACTABLE) && attrTrue(a.get(CK.CKA_EXTRACTABLE))) {
+    // FAIL CLOSED (2026-12-02): the key must SAY it cannot leave the HSM.
+    // Until then only a CKA_EXTRACTABLE read as true was refused, so a module
+    // that did not answer the attribute was taken at its silence. A key
+    // whose CKA_SENSITIVE reads false is refused too: its value can be read
+    // in the clear (PKCS #11 3.1 section 4.9). A module that does not answer
+    // CKA_SENSITIVE is not refused for it, since CKA_EXTRACTABLE false
+    // already keeps the value inside.
+    if (!a.has(CK.CKA_EXTRACTABLE) || attrTrue(a.get(CK.CKA_EXTRACTABLE))) {
+      log.debug('Leaving Pkcs11Token.secretKey(). Extractable.');
       throw refusal('STS-KEYS-0203', 'the key ' + refText(ref) + ' on ' +
-        this.describe() + ' is EXTRACTABLE. A key-encryption key that can ' +
-        'leave the HSM is not one this service will wrap under; make it ' +
-        'again with CKA_EXTRACTABLE false.');
+        this.describe() + (a.has(CK.CKA_EXTRACTABLE)
+          ? ' is EXTRACTABLE' : ' does not say it is not extractable ' +
+            '(the module answered no CKA_EXTRACTABLE)') + '. A ' +
+        'key-encryption key that can leave the HSM is not one this service ' +
+        'will wrap under; make it again with CKA_EXTRACTABLE false.');
+    }
+    if (a.has(CK.CKA_SENSITIVE) && !attrTrue(a.get(CK.CKA_SENSITIVE))) {
+      log.debug('Leaving Pkcs11Token.secretKey(). Not sensitive.');
+      throw refusal('STS-KEYS-0203', 'the key ' + refText(ref) + ' on ' +
+        this.describe() + ' is not SENSITIVE (CKA_SENSITIVE false), so its ' +
+        'value can be read out of the HSM; make it again with ' +
+        'CKA_SENSITIVE true and CKA_EXTRACTABLE false.');
     }
     if (keyType === CK.CKK_AES && a.has(CK.CKA_VALUE_LEN) &&
         attrUlong(a.get(CK.CKA_VALUE_LEN)) !== 32) {

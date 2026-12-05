@@ -3852,9 +3852,11 @@ class CertEnrollment {
    *
    * @param entry - the entry
    * @param serialHex - the certificate's serial
+   * @param escrowed - true for an escrowed piv-key-management key, which
+   *   `sealEscrow()` sealed under its own data-key class
    * @returns the private key PEM, or ''
    */
-  serverKeyOf(entry, serialHex) {
+  serverKeyOf(entry, serialHex, escrowed?) {
     const { log } = this.deps;
     const self = this;
     log.debug("Entering CertEnrollment.serverKeyOf().");
@@ -3864,10 +3866,15 @@ class CertEnrollment {
       return String(one).indexOf(prefix) === 0;
     })[0];
     log.debug("Leaving CertEnrollment.serverKeyOf().");
+    // OPENED AS THE CLASS IT WAS SEALED AS (2026-12-02): the keystore
+    // refuses a value read as another class, and an escrowed key is sealed
+    // as `piv-escrow-key` (`sealEscrow()`), a served one as the holder's
+    // private-key class (`sealText()`).
     return hit
       ? self.openText(String(hit).slice(prefix.length),
-                      entry.kind === 'person' ? 'person-private-key'
-                                              : 'application-private-key')
+                      escrowed ? 'piv-escrow-key'
+                        : entry.kind === 'person' ? 'person-private-key'
+                          : 'application-private-key')
       : null;
   }
 
@@ -3941,7 +3948,7 @@ class CertEnrollment {
         String(serialHex || '').slice(0, 64) + ' of ' +
         String(username || '').slice(0, 128) + '.');
     }
-    const opened = self.serverKeyOf(resolved.entry, wanted);
+    const opened = self.serverKeyOf(resolved.entry, wanted, true);
     if (!opened || !require('./crypto').isEncryptedWithKek(
           String((self.heldValues(resolved, 'privateKey') || [])
             .filter(function (one) {

@@ -67,10 +67,10 @@ function sealedUnder(dekId) {
 function sealedLike(dekId) {
   log.debug("Entering sealedLike().");
   log.debug("Leaving sealedLike().");
-  return '%$aes___$2$' + String(dekId).replace(/[\\%_]/g, '\\$&') + '$%';
+  return '%$aes___$_$' + String(dekId).replace(/[\\%_]/g, '\\$&') + '$%';
 }
 
-const SEALED_VALUE = /\$aes(?:gcm|siv)\$2\$[A-Za-z0-9_.-]+\$[A-Za-z0-9+/=]*\$[A-Za-z0-9+/=]*\$[A-Za-z0-9+/=]*/g;
+const SEALED_VALUE = /\$aes(?:gcm|siv)\$(?:2\$[A-Za-z0-9_.-]+|3\$[A-Za-z0-9_.-]+\$[A-Za-z0-9_-]{43})\$[A-Za-z0-9+/=]*\$[A-Za-z0-9+/=]*\$[A-Za-z0-9+/=]*/g;
 
 function resealText(text, reseal) {
   log.debug("Entering resealText().");

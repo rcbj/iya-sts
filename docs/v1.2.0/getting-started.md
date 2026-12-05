@@ -484,7 +484,9 @@ docker compose up -d --wait
   oathtool --totp -b "$TOTP_SECRET"
   ```
 
-  Then open `https://localhost:8081/admin` and accept the certificate.
+  Then open `https://localhost:8081/admin`, once your browser trusts the
+  service's certificate ([Trust the server certificate in your
+  browser](#trust-the-server-certificate-in-your-browser), below).
 * **The debugger.** `https://localhost:8444/` is the embedded
   [identity protocol debugger](admin-console.md#the-embedded-protocol-debugger),
   signed in to through the console's account — the same sign-on, so a browser
@@ -593,7 +595,7 @@ curl -sk -L https://localhost:8081/admin/sts-metadata | head -40
 ```
 
 **The `-k` is the bootstrap and not a shrug.** The main port is TLS on a
-self-signed certificate this service generates at every start, so nothing that
+certificate issued under a Root CA this service generates, so nothing that
 existed before this process can verify it — and with `global.https` on there is
 no plain listener left to fetch it from either. One unverified call gets it, and
 everything after that can be verified:
@@ -725,6 +727,79 @@ zero. `STS_RELEASE=true` with no valid `BUILD_NUMBER` fails the build
 build instant, so a CI system's own `BUILD_NUMBER` cannot make an ordinary
 build look like a release.
 
+
+## Trust the server certificate in your browser
+
+> **Note.** Your browser does not trust this service's certificate until you
+> tell it to. The certificate on the main port (8081), LDAPS 636 and the
+> debugger's listener (8444) is issued by the service's own **TLS Issuing
+> CA**, under an Intermediate CA and the service's own **Root CA**. No
+> browser ships with those. The main port also sends
+> `Strict-Transport-Security`, so after the first visit the browser refuses
+> the certificate outright (Firefox: `SEC_ERROR_UNKNOWN_ISSUER`, "You can't
+> add an exception to visit this site") instead of letting you click through.
+>
+> Do one of the following:
+>
+> 1. **Add the issuing CA to your browser's trust store.** That is the
+>    TLS Issuing CA, the second certificate in the chain below.
+> 2. **Or add the entire trust chain**: the Root CA, the Intermediate CA and
+>    the TLS Issuing CA. Trusting the Root CA is enough on its own, because
+>    the server sends the rest of the chain at every handshake. It also keeps
+>    working when the service re-issues its TLS Issuing CA.
+> 3. **Or replace the key pair with your own**, from a certificate authority
+>    your browser already trusts. Set `tls.certificateFile`
+>    (`STS_TLS_CERT_FILE`) to the certificate, or its chain with the leaf
+>    first, and `tls.keyFile` (`STS_TLS_KEY_FILE`) to its unencrypted key. Set
+>    both, or the service refuses to start. The certificate must name the host
+>    the browser uses, and the service then never re-issues it.
+>    [Configuring TLS → A certificate somebody else
+>    issued](configure-tls.md#a-certificate-somebody-else-issued) has the
+>    details.
+
+For the first two, fetch the chain and split it into one file per
+certificate:
+
+```bash
+curl -sk https://localhost:8081/tls/server-certificate > sts-chain.pem
+awk '/BEGIN CERTIFICATE/ {n++} n {print > ("sts-cert-" n ".pem")}' sts-chain.pem
+# sts-cert-1.pem  the server certificate (CN=localhost); do not import it as an authority
+# sts-cert-2.pem  iya-sts TLS Issuing CA (Process)
+# sts-cert-3.pem  iya-sts Intermediate CA (Process)
+# sts-cert-4.pem  iya-sts Root CA
+```
+
+Then import the CA certificates you chose as authorities:
+
+* **Firefox**: Settings → Privacy & Security → Certificates → **View
+  Certificates…** → **Authorities** → **Import…**. Tick **Trust this CA to
+  identify websites**.
+* **Chrome and Chromium**: `chrome://settings/certificates` → Authorities →
+  Import. On Linux the same store can be written with
+  `certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "iya-sts Root CA" -i sts-cert-4.pem`.
+* **macOS (Safari, and Chrome there)**: open the file in Keychain Access, add
+  it to the System keychain, and set **When using this certificate** to
+  **Always Trust**.
+* **Windows (Edge, and Chrome there)**: open the file, **Install
+  Certificate…**, and place it in **Trusted Root Certification Authorities**.
+
+Reach the service by a name the certificate carries: `tls.hostnames` and
+`tls.ips`, by default `localhost`, `sts`, `sts-mock`, `sts.example.com` and
+`127.0.0.1`. Any other host name or address fails as a name mismatch even
+with the CA trusted.
+
+**The service's CAs are not forever.** In development mode the Root CA is
+rebuilt at every start, so import it again after each restart. In product
+mode it survives restarts, but not a wiped database (`docker compose down -v`)
+or a **build-root** on **Protocols → PKI**. After either, delete the old
+"iya-sts" authorities from the browser and import the new ones. They carry
+the same names under different keys, and the browser may otherwise keep
+building the chain from the old ones. With your own key pair (3), none of
+this applies.
+
+[TLS and mutual TLS → When a browser refuses the
+certificate](tls.md#when-a-browser-refuses-the-certificate) covers the
+refusals the service logs.
 
 ## First-Time Admin Login
 
