@@ -58,6 +58,7 @@ const { Oid4vcDemo } = require("./demo_oid4vc.js");
 const { KerberosDemo } = require("./demo_kerberos.js");
 const { SocialIdps } = require("./social_idps.js");
 const pepApp = require("./pep_app.js");
+const { Payroll } = require("./payroll.js");
 
 const log = util.logger("iya-sts-companion");
 
@@ -89,6 +90,9 @@ function settingsFrom(env) {
     clientSecret: String(env.COMPANION_CLIENT_SECRET || ""),
     bootstrapSecret: String(env.COMPANION_BOOTSTRAP_SECRET || ""),
     walletUrl: String(env.COMPANION_WALLET_URL || ""),
+    // #2441: the payroll application's client, which an operator registers
+    // with /payroll/callback as its redirect URI ("payroll" by default).
+    payrollClientId: String(env.COMPANION_PAYROLL_CLIENT_ID || "payroll"),
     // #595: the Kerberos demonstration's principal ('' is HTTP/<the public
     // URL's host>), its TCP socket ('off' for none) and where its keytab is
     // written ('' is a fresh directory under the system's temporary one).
@@ -148,7 +152,8 @@ class Companion {
   /**
    * @param {object} settings - `settingsFrom()`'s answer
    * @param {object} [deps] - `sts`, a stand-in for the service's client;
-   *   `gss`, a stand-in for the Kerberos acceptor
+   *   `gss`, a stand-in for the Kerberos acceptor; `payrollIdentity`, a
+   *   stand-in for payroll's ID Token verifier
    */
   constructor(settings, deps) {
     log.debug("Entering Companion.constructor().");
@@ -179,8 +184,18 @@ class Companion {
     this.pepApp = new pepApp.PepApp({ caFile: settings.caFile,
                                       origins: [settings.stsUrl,
                                                 settings.stsPublicUrl] });
+    // #2441: an application people sign in to, for the passkey
+    // demonstrations. It verifies the ID Token as /pep-app does, so it
+    // dials only the same two origins.
+    const payroll = new Payroll({ sts: this.sts,
+                                  publicUrl: settings.publicUrl,
+                                  clientId: settings.payrollClientId,
+                                  caFile: settings.caFile,
+                                  origins: [settings.stsUrl,
+                                            settings.stsPublicUrl],
+                                  identity: deps && deps.payrollIdentity });
     // THE DEMONSTRATIONS. oid4vc stays first: /healthz's demos[0] is it.
-    this.demos = [oid4vc, kerberos, social, this.pepApp];
+    this.demos = [oid4vc, kerberos, social, this.pepApp, payroll];
     const router = {
       get: (path, handler) => {
         this.routes.GET.set(path, handler);

@@ -26,6 +26,7 @@ is why it is shaped the way it is.
 | `social_idps.js` | A dummy of each of the 39 named social providers (#1689), at `/social/{id}` |
 | `pep_app.js` | The application the remote XACML PEP protects as a reverse proxy (#1760), at `/pep-app`: every page echoes what reached it as JSON |
 | `pep_app_identity.js` | What `/pep-app` reads of the identity the proxy forwards (#1760, D11): a Bearer JWT decoded and checked, and the application's SAML ACS |
+| `payroll.js` | Payroll (#2441), a dummy application people sign in to with the service: `/payroll`, `POST /payroll/login`, `/payroll/callback`, `POST /payroll/logout` |
 
 Node built-ins, `bunyan`, `qrcode`, `kerberos`, and since #1760 `xml-crypto`
 and `@xmldom/xmldom` (the ACS's XML signature check, at the versions the
@@ -292,6 +293,38 @@ insert (2000 paths); the slow page's delay is one request's. It needs
 nothing of the service, so the test stack's companion runs with no
 bootstrap secret and its Kerberos TCP service off.
 
+## Payroll: an application people sign in to (#2441)
+
+The PQC passkey demonstrations needed an application that is not the
+service, for a passkey policy to select: video 6 requires a post-quantum
+passkey for payroll alone. Until then a demonstration sent the browser back
+to the service's front door with the code in the address bar. rcbj's
+direction (2026-12-05): a real dummy payroll application, in the companion,
+for any later demonstration to use too.
+
+* **A PUBLIC CLIENT AN OPERATOR REGISTERS.** `COMPANION_PAYROLL_CLIENT_ID`
+  (`payroll` by default) names an application created in the realm with
+  `<COMPANION_PUBLIC_URL>/payroll/callback` as its redirect URI and `none`
+  as its token endpoint authentication, declaring `openid` and `profile`
+  (product mode issues only declared scopes); PKCE S256 is the proof, and
+  no secret is held. It does NOT register itself as the companion's own
+  `/admin-api` client does: the registration is the operator's act the
+  demonstrations are about (its passkey policy, its consent).
+* **THE ID TOKEN IS CHECKED, NOT ONLY READ**: the signature against the
+  realm's JWKS by `pep_app_identity.js`'s verifier (so the same rule: only
+  the service's two configured origins, always over verified TLS, which
+  needs `COMPANION_STS_CA_FILE`), and `iss`, `aud`, `nonce` and `exp` in
+  `payroll.js`. A failed check signs nobody in and the page names it. The
+  name comes from UserInfo, where the service puts `profile`'s claims, and
+  only when UserInfo answers for the ID Token's `sub`.
+* **A STATE IS SPENT BEFORE ITS CODE IS EXCHANGED**, so a reload or a replay
+  of the callback exchanges at most one code. A session holds at most five
+  authorization requests, each for ten minutes; the person is kept in the
+  companion session, so payroll's own sign-out is forgetting it, and the
+  page links the service's `/logout` for the rest.
+* The payslip is invented and the same for everybody: what a demonstration
+  shows is who got in and how (the ID Token's `amr` and `acr`).
+
 ## The pages carry no script
 
 The service's static-surface rule (root `CLAUDE.md`, *Pages with a script*)
@@ -339,7 +372,10 @@ write's digest, the hop-by-hop page, the slow page and the counter, and
 section 10 the identity half: `_setup`, a JWT verified and a changed one
 not, the ACS accepting a signed response for its audience and setting
 `pep_app_saml`, the next echo carrying the session, and a tampered,
-foreign-audience or unsigned response refused with no cookie.
+foreign-audience or unsigned response refused with no cookie. Section 11 holds
+payroll: the authorization request a bound Sign in sends, the code exchanged
+with its challenge's verifier, a state that exchanges once, and an ID Token
+that fails its signature or its nonce signing nobody in.
 
 **ONE PROTOCOL JOB NEEDS THE COMPANION SINCE #1760**, and so it is on the
 test stack: `docker-compose-run-tests.yml`'s `companion`, in every local
