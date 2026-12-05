@@ -108,6 +108,7 @@
     - { title: "Passkeys and WebAuthn", url: /passkeys.html }
     - { title: "Phishing-resistant sign-in", url: /phishing-resistance.html }
     - { title: "Post-login activities", url: /post-login-activities.html }
+    - { title: "Post-quantum passkeys: demonstration videos", url: /pqc-passkey-demos.html }
     - { title: Kerberos and SPNEGO, url: /kerberos.html }
     - { title: "Configuring Kerberos and SPNEGO", url: /configure-kerberos.html }
     - { title: TLS and mutual TLS, url: /tls.html }
