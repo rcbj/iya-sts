@@ -423,8 +423,9 @@ function passkeyHistorySource(): SourceSpec {
       'The COSE algorithm identifier of an algorithm row, or of an ' +
       'attestation row\'s algorithm where it has one; null otherwise.'),
     field('lane', 'string',
-      'classical or pqc (#643) on an algorithm or lane row; empty ' +
-      'otherwise.', undefined, ['classical', 'pqc']),
+      'primary or pqc (#643) on an algorithm or lane row; empty ' +
+      'otherwise. A day stored before #2444 named the primary lane ' +
+      'classical and is read as primary.', undefined, ['primary', 'pqc']),
     field('postQuantum', 'boolean',
       'Whether an algorithm or attestation row\'s algorithm is ML-DSA; ' +
       'null on the other scopes. The kind is the algorithm, never the ' +
@@ -711,8 +712,9 @@ function standardSources(): SourceSpec[] {
          'certificate\'s or signing key\'s key (RSA-2048, P-256, ' +
          'Ed25519, ML-DSA-44).'),
        field('lane', 'string',
-         'A passkey\'s or a wallet key\'s lane, classical or pqc; empty ' +
-         'for the others.', undefined, ['classical', 'pqc']),
+         'A passkey\'s or a wallet key\'s lane, primary or pqc (#2444: ' +
+         'primary was classical); empty for the others.', undefined,
+         ['primary', 'pqc']),
        field('channel', 'string',
          'Where the credential came from: for a wallet credential (#1021) ' +
          'web, app, dc_api or admin; for a certificate or an enrollment ' +
@@ -826,8 +828,10 @@ function passkeyCeremonySource(): SourceSpec {
       'mfa (after one). Empty for a registration since #1135, a key ' +
       'having no role, and where no step applied.',
       undefined, ['primary', 'mfa']),
-    field('lane', 'string', 'classical or pqc (#643).', undefined,
-      ['classical', 'pqc']),
+    field('lane', 'string',
+      'primary or pqc (#643): the user handle, never the algorithm. A row ' +
+      'written before #2444 says classical and is read as primary.',
+      undefined, ['primary', 'pqc']),
     field('offered', 'string',
       'The algorithms offered, in order, comma-separated: a ' +
       'registration\'s list as the browser was given it; for a sign-in, ' +

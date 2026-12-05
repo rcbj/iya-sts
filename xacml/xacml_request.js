@@ -498,10 +498,12 @@ const VOCABULARY = Object.freeze({
   // recorded none); a boolean saying whether that algorithm is
   // post-quantum (RFC 9964's ML-DSA-44, -65 or -87), computed in ONE place,
   // `passkey_policy.ts`'s `question()`, never by a door; and the LANE the
-  // key was created in (#643, `classical` or `pqc`). The rule is on the
-  // ALGORITHM: with #643's switch off an ML-DSA key is made in the one
-  // lane and its row carries no lane, so a rule on the lane would refuse a
-  // post-quantum key. The lane is here for a realm's own rules.
+  // key was created in (#643, `primary` or `pqc`; the primary lane was
+  // `classical` until #2444, and is sent as a bag holding BOTH names, so a
+  // realm's own rule written against `classical` still fires). The rule
+  // is on the ALGORITHM: with #643's switch off an ML-DSA key is made in
+  // the one lane and its row carries no lane, so a rule on the lane would
+  // refuse a post-quantum key. The lane is here for a realm's own rules.
   PASSKEY_ALGORITHM: 'urn:sts:xacml:passkey:algorithm',
   PASSKEY_POST_QUANTUM: 'urn:sts:xacml:passkey:post-quantum',
   PASSKEY_LANE: 'urn:sts:xacml:passkey:lane',
@@ -1082,7 +1084,14 @@ class AuthorizationRequest {
       this.resource(V.PASSKEY_ALGORITHM, one(given.algorithm));
       this.resource(V.PASSKEY_POST_QUANTUM, [given.postQuantum === true],
                     T.BOOLEAN);
-      this.resource(V.PASSKEY_LANE, one(given.lane));
+      // THE PRIMARY LANE CARRIES ITS OLD NAME TOO (#2444). A realm's own
+      // rule matching `classical` was written against 1.1.0's value, and
+      // backwards compatibility is required: sending `primary` alone would
+      // make a Deny on `classical` stop firing with nothing to say so,
+      // which fails open. A target match or ALFA's `==` is any-of over the
+      // bag, so a rule on either name matches; `pqc` is sent alone.
+      this.resource(V.PASSKEY_LANE, given.lane === 'primary'
+        ? ['primary', 'classical'] : one(given.lane));
     }
     // WHAT THE ATTESTATION WAS SIGNED WITH (#941). The verdict is sent as
     // a boolean always with its group, false for anything but true, for

@@ -6226,7 +6226,7 @@ Sent with `Content-Type: application/json`, an `Origin` of this service and `X-C
 
 **Arms the passkey step's ceremony**
 
-The step's challenge, the RP ID, the user (its handle and display name), the keys allowed and excluded and the passkey policy's options, for `navigator.credentials.create()` or `.get()` as `mode` says. `lane` (`classical` or `pqc`) chooses the lane a registration is made in where the realm offers both (#643): its handle, its algorithms and its exclude list. `algorithms: classical` (#944) arms a registration with the classical algorithms only, the retry `fallback.classical` says may be offered after an ML-DSA-first registration failed on the device; refused (400) where the realm forbids a classical passkey.
+The step's challenge, the RP ID, the user (its handle and display name), the keys allowed and excluded and the passkey policy's options, for `navigator.credentials.create()` or `.get()` as `mode` says. `lane` (`primary` or `pqc`; `classical`, `primary`'s name until #2444, is still accepted) chooses the lane a registration is made in where the realm offers both (#643): its handle, its algorithms and its exclude list. `algorithms: classical` (#944) arms a registration with the classical algorithms only, the retry `fallback.classical` says may be offered after an ML-DSA-first registration failed on the device; refused (400) where the realm forbids a classical passkey.
 
 The door of the sign-in surface's `POST /authn/webauthn`.
 
@@ -6248,7 +6248,7 @@ Sent with `Content-Type: application/json`, an `Origin` of this service and `X-C
 |---|---|---|---|
 | `algorithms` | empty, or one of `classical` |  |  |
 | `key` | empty, or string |  |  |
-| `lane` | empty, or one of `classical`, `pqc` |  |  |
+| `lane` | empty, or one of `primary`, `pqc`, `classical` |  | The lane (#643): `primary` (the person's own user handle) or `pqc` (the second handle). `classical` is the deprecated name of `primary` (#2444): still accepted, read as `primary`, and never answered. |
 
 **200**: The answer.
 

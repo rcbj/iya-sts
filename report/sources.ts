@@ -1548,10 +1548,13 @@ function reportNameForSubject(subject: string): string {
 
 // A wallet key's algorithm and lane (#1021): from the name the passkey
 // report gives a key, or from a DID that spells its key (did:jwk, did:key).
+// The lane field is one enumeration with a passkey's, whose person's own
+// lane is `primary` since #2444 (`classical` until then), so a classical
+// wallet key says `primary` too.
 function reportKeyLane(algorithm: string): string {
   log.debug("Entering reportKeyLane().");
   const lane = !algorithm ? '' :
-    (/ML-DSA|SLH-DSA|ML-KEM/i.test(algorithm) ? 'pqc' : 'classical');
+    (/ML-DSA|SLH-DSA|ML-KEM/i.test(algorithm) ? 'pqc' : 'primary');
   log.debug("Leaving reportKeyLane(). " + lane);
   return lane;
 }

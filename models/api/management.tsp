@@ -18890,8 +18890,8 @@ op `beginUserPasskeyEnrolment`(@js(#{`examples`:#[#{`user`:"alice",`kind`:"secur
       `description`:"Ignored since #1135: a passkey has no role. Accepted so that an older body is not refused."
     }) `role`?: string;
     @js(#{
-      `description`:"The lane (#643) where the realm offers both (webauthn.pqcAlongsideClassical); the classical one otherwise."
-    }) `lane`?: "classical" | "pqc";
+      `description`:"The lane (#643) where the realm offers both (webauthn.pqcAlongsideClassical): `primary`, the person's own user handle, or `pqc`; `primary` otherwise. `classical` is the deprecated name of `primary` (#2444): still accepted, read as `primary`, and never answered."
+    }) `lane`?: "primary" | "pqc" | "classical";
     @js(#{
       `description`:"Which kind of authenticator to ask for; the realm's attachment setting decides either way."
     }) `kind`?: "passkey" | "security-key"
@@ -47531,7 +47531,7 @@ op `refuseUmaRequest`(@js(#{`examples`:#[#{`owner`:"photos-api",`pending`:"no-su
         `in`:"query",
         `required`:false,
         `schema`:null,
-        `description`:"With `list=algorithm`: only keys made in this lane (#643)."
+        `description`:"With `list=algorithm`: only keys made in this lane (#643), `primary` or `pqc`. `classical` is the deprecated name of `primary` (#2444): still accepted, read as `primary`, and never answered."
       },
       #{
         `name`:"aaguid",
@@ -47569,7 +47569,7 @@ op `getPasskeyReport`(@js(#{`maxLength`:1024}) `parameters/0/schema`: string,
   @js(#{`maxLength`:512}) `parameters/2/schema`: string,
   @js(#{`examples`:#["both"]}) `parameters/3/schema`: "post-quantum-only" | "classical-only" | "both" | "none" | "holding" | "algorithm" | "model",
   @js(#{`maxLength`:64}) `parameters/4/schema`: string,
-  `parameters/5/schema`: "classical" | "pqc",
+  `parameters/5/schema`: "primary" | "pqc" | "classical",
   @js(#{`maxLength`:64}) `parameters/6/schema`: string,
   @js(#{`minimum`:1,`examples`:#[1]}) `parameters/7/schema`: integer,
   @js(#{`minimum`:1,`maximum`:500,`examples`:#[10]}) `parameters/8/schema`: integer,
@@ -47725,7 +47725,7 @@ op `getPasskeyReport`(@js(#{`maxLength`:1024}) `parameters/0/schema`: string,
         `in`:"query",
         `required`:false,
         `schema`:null,
-        `description`:"With `list=algorithm`: only keys made in this lane (#643)."
+        `description`:"With `list=algorithm`: only keys made in this lane (#643), `primary` or `pqc`. `classical` is the deprecated name of `primary` (#2444): still accepted, read as `primary`, and never answered."
       },
       #{
         `name`:"aaguid",
@@ -47749,7 +47749,7 @@ op `exportPasskeyReport`(@js(#{`maxLength`:1024}) `parameters/0/schema`: string,
   @js(#{`maxLength`:512}) `parameters/2/schema`: string,
   @js(#{`examples`:#["both"]}) `parameters/3/schema`: "post-quantum-only" | "classical-only" | "both" | "none" | "holding" | "algorithm" | "model",
   @js(#{`maxLength`:64}) `parameters/4/schema`: string,
-  `parameters/5/schema`: "classical" | "pqc",
+  `parameters/5/schema`: "primary" | "pqc" | "classical",
   @js(#{`maxLength`:64}) `parameters/6/schema`: string,
   @js(#{`examples`:#["json"]}) `parameters/7/schema`: "csv" | "json",
   `responses/200/content/text~1csv/schema`: string,

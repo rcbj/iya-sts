@@ -569,7 +569,7 @@ async function bothLanes() {
   await cancel(client);
   check("P1. with both lanes on, registration-and-sign-in offers only the " +
         "post-quantum lane, and a classical choice becomes it", function () {
-    assert.deepStrictEqual(before.json.enrol.lanes, ["classical", "pqc"]);
+    assert.deepStrictEqual(before.json.enrol.lanes, ["primary", "pqc"]);
     assert.deepStrictEqual(page.json.enrol.lanes, ["pqc"]);
     assert.strictEqual(chosen.begun.status, 200,
                        JSON.stringify(chosen.begun.json));

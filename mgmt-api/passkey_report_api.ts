@@ -189,9 +189,11 @@ class PasskeyReportApi {
         description: 'With `list=algorithm`: the JOSE name, `ML-DSA-65`, ' +
                      '`ES256` and the like.' },
       { name: 'lane', in: 'query', required: false,
-        schema: { type: 'string', enum: ['classical', 'pqc'] },
+        schema: { type: 'string', enum: ['primary', 'pqc', 'classical'] },
         description: 'With `list=algorithm`: only keys made in this lane ' +
-                     '(#643).' },
+                     '(#643), `primary` or `pqc`. `classical` is the ' +
+                     'deprecated name of `primary` (#2444): still ' +
+                     'accepted, read as `primary`, and never answered.' },
       { name: 'aaguid', in: 'query', required: false,
         schema: { type: 'string', maxLength: 64 },
         description: 'With `list=model`: the AAGUID, or `unreported` for ' +

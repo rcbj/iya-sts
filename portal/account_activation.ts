@@ -246,7 +246,7 @@ class AccountActivation {
       this.deps;
     log.debug("Entering AccountActivation.keyView().");
     const rpId = authn.rpIdOf(base);
-    const lane = String(pending.lane || 'classical');
+    const lane = webauthnPolicy.laneOf(pending.lane) || 'primary';
     // The name the prompt shows (#533), the post-quantum lane's naming
     // ML-DSA (#643).
     const user = credentials.laneUser(username,
@@ -621,7 +621,7 @@ class AccountActivation {
       credentials.abandonKeyEnrolment(username);
       const again: Json = credentials.beginKeyEnrolment(username, {
         kind: keyKind, label: waitingKey.label,
-        lane: waitingKey.lane || 'classical' });
+        lane: webauthnPolicy.laneOf(waitingKey.lane) || 'primary' });
       const fresh = again.ok ? credentials.pendingKeyEnrolmentFor(username)
                              : null;
       log.debug("Leaving AccountActivation.keyStep(). Not registered.");
@@ -834,8 +834,9 @@ class AccountActivation {
     if (wantsKey) {
       const begunKey: Json = credentials.beginKeyEnrolment(username, {
         kind: String(body.kind || ''),
-        // The lane (#643), refused there where the realm does not offer it.
-        lane: String(body.lane || 'classical') });
+        // The lane (#643), refused there where the realm does not offer it;
+        // `classical`, the primary lane's name until #2444, is still taken.
+        lane: webauthnPolicy.laneOf(body.lane) || 'primary' });
       const pendingKey = begunKey.ok
         ? credentials.pendingKeyEnrolmentFor(username) : null;
       if (pendingKey) {
@@ -845,7 +846,7 @@ class AccountActivation {
           summary: username + ' started registering a passkey while ' +
                    'activating',
           detail: { kind: pendingKey.kind || 'any',
-                    lane: pendingKey.lane || 'classical',
+                    lane: pendingKey.lane || 'primary',
                     address: websecurity.addressOf(req) }
         });
         log.debug("Leaving AccountActivation.spend(). The key's ceremony.");

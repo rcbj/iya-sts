@@ -1597,9 +1597,11 @@ op `checkFactorPassword`(`parameters/0/schema`: SignInId,
 
   
 
-@hoisted union post_authn_api_mfa__id__webauthn_options_b_application_json_lane_h49 {
+@js(#{
+    `description`:"The lane (#643): `primary` (the person's own user handle) or `pqc` (the second handle). `classical` is the deprecated name of `primary` (#2444): still accepted, read as `primary`, and never answered."
+  }) @hoisted union post_authn_api_mfa__id__webauthn_options_b_application_json_lane_h49 {
     EmptyText,
-    "classical" | "pqc"
+    "primary" | "pqc" | "classical"
   }
 
   
@@ -1615,7 +1617,7 @@ op `checkFactorPassword`(`parameters/0/schema`: SignInId,
     `operationId`:"passkeyStepOptions",
     `tags`:#["Sign-in"],
     `summary`:"Arms the passkey step's ceremony",
-    `description`:"The step's challenge, the RP ID, the user (its handle and display name), the keys allowed and excluded and the passkey policy's options, for `navigator.credentials.create()` or `.get()` as `mode` says. `lane` (`classical` or `pqc`) chooses the lane a registration is made in where the realm offers both (#643): its handle, its algorithms and its exclude list. `algorithms: classical` (#944) arms a registration with the classical algorithms only, the retry `fallback.classical` says may be offered after an ML-DSA-first registration failed on the device; refused (400) where the realm forbids a classical passkey.\n\nThe door of the sign-in surface's `POST /authn/webauthn`.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token` — the `csrf` the page's view answered, bound to the browser's `sts_session` cookie.",
+    `description`:"The step's challenge, the RP ID, the user (its handle and display name), the keys allowed and excluded and the passkey policy's options, for `navigator.credentials.create()` or `.get()` as `mode` says. `lane` (`primary` or `pqc`; `classical`, `primary`'s name until #2444, is still accepted) chooses the lane a registration is made in where the realm offers both (#643): its handle, its algorithms and its exclude list. `algorithms: classical` (#944) arms a registration with the classical algorithms only, the retry `fallback.classical` says may be offered after an ML-DSA-first registration failed on the device; refused (400) where the realm forbids a classical passkey.\n\nThe door of the sign-in surface's `POST /authn/webauthn`.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token` — the `csrf` the page's view answered, bound to the browser's `sts_session` cookie.",
     `parameters`:#[
       #{
         `name`:"id",
@@ -1660,7 +1662,7 @@ op `checkFactorPassword`(`parameters/0/schema`: SignInId,
       }
     },
     `security`:#[],
-    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`lane`:"classical"}}}},
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`lane`:"primary"}}}},
     `x-mirrors`:"POST /authn/webauthn"
   })
 op `passkeyStepOptions`(`parameters/0/schema`: SignInId,

@@ -3690,8 +3690,12 @@ class Credentials {
   static readonly WEBAUTHN_PQC_USER_HANDLE_ATTRIBUTE =
     'stsWebauthnPqcUserHandle';
 
-  /** The two lanes (#643), in the order a page offers them. */
-  static readonly LANES: ReadonlyArray<string> = ['classical', 'pqc'];
+  /**
+   * The two lanes (#643), in the order a page offers them: `primary`, the
+   * person's own handle (`classical` until #2444, still read as it through
+   * `webauthnPolicy.laneOf()`), and `pqc`.
+   */
+  static readonly LANES: ReadonlyArray<string> = ['primary', 'pqc'];
 
   /**
    * What the post-quantum lane appends to `user.name` at creation (#643),
@@ -3725,27 +3729,29 @@ class Credentials {
 
   /**
    * The lane a stored key was created in (#643): its row's `lane`, and
-   * `classical` for a row with none — every key enrolled before the lanes.
+   * `primary` (#2444; `classical` until then) for a row with none — every
+   * key in the person's own lane, and every key enrolled before the lanes.
    *
    * @param key - the stored key row
-   * @returns `classical` or `pqc`
+   * @returns `primary` or `pqc`
    */
   static keyLane(key: any): string {
     helpers.log.debug("Entering Credentials.keyLane().");
-    const lane = key && key.lane === 'pqc' ? 'pqc' : 'classical';
+    const lane = key && key.lane === 'pqc' ? 'pqc' : 'primary';
     helpers.log.debug("Leaving Credentials.keyLane(). " + lane);
     return lane;
   }
 
   /**
    * The `user.name` and `user.displayName` a registration in a lane sends
-   * (#643): as given for the classical lane; `<username>+ml-dsa` and the
+   * (#643): as given for the primary lane; `<username>+ml-dsa` and the
    * display name with ` (ML-DSA)` for the post-quantum one, within the 64
    * characters the display name is held to.
    *
    * @param username - the person
    * @param display - the display name the door would send
-   * @param lane - `classical` or `pqc`
+   * @param lane - `primary` or `pqc` (`classical`, its name until #2444,
+   *   is read as `primary`)
    * @returns `{ name, displayName }`
    */
   static laneUser(username: string, display: string,
@@ -3765,14 +3771,15 @@ class Credentials {
 
   /**
    * The name and display name the Signal API sends for a lane (#643): the
-   * classical lane's as given; the post-quantum lane's naming its algorithm
+   * primary lane's as given; the post-quantum lane's naming its algorithm
    * — `<username>+ml-dsa-65`, `<display> (ML-DSA-65)` — where every key of
    * that lane the person holds uses one algorithm, and the creation name
    * (`laneUser()`) where they use more than one, or none is recorded.
    *
    * @param username - the person
    * @param display - the display name the door would send
-   * @param lane - `classical` or `pqc`
+   * @param lane - `primary` or `pqc` (`classical`, its name until #2444,
+   *   is read as `primary`)
    * @param keys - the person's stored keys (every lane; filtered here)
    * @returns `{ name, displayName }`
    */
@@ -3903,7 +3910,7 @@ class Credentials {
     const { log, errorCodes } = this.deps;
     const directory = this.directory;
     const name = String(username || '').trim();
-    const lane = opts && opts.lane === 'pqc' ? 'pqc' : 'classical';
+    const lane = opts && opts.lane === 'pqc' ? 'pqc' : 'primary';
     log.debug("Entering Credentials.userHandleOf(). username=" + name +
               ", lane=" + lane);
     if (!directory || typeof directory.readWebauthnUserHandle !== 'function') {
@@ -3979,7 +3986,7 @@ class Credentials {
     }
     const out = found && found.owner
       ? { username: String(found.owner),
-          lane: found.lane === 'pqc' ? 'pqc' : 'classical' }
+          lane: found.lane === 'pqc' ? 'pqc' : 'primary' }
       : null;
     log.debug("Leaving Credentials.userHandleHolder(). " +
               (out ? 'Found, ' + out.lane + '.' : 'Nobody.'));
@@ -4139,8 +4146,9 @@ class Credentials {
     // THE LANE (#643), asked here for the same reason: the enforcement is
     // at the one writer, so a switch turned off while somebody was touching
     // their key refuses the post-quantum one here whatever door began it. A
-    // key written with no lane is classical, as every key before #643 is.
-    const lane = String((credential || {}).lane || 'classical');
+    // key written with no lane is in the primary lane, as every key before
+    // #643 is; `classical`, its name until #2444, is read as it.
+    const lane = webauthnPolicy.laneOf((credential || {}).lane) || 'primary';
     const laneAllowed = webauthnPolicy.laneRefusal(lane);
     if (!laneAllowed.ok) {
       log.info('credentials: a passkey in the "' + lane + '" lane was NOT ' +
@@ -4417,8 +4425,8 @@ class Credentials {
         ? String(credential.userHandle) : undefined,
       // THE LANE IT WAS CREATED IN (#643), as the enrolment was begun —
       // never the browser's say: `pqc` for the post-quantum lane, and absent
-      // for the classical one, which is what every key before the lanes
-      // records and what `keyLane()` reads as classical. So with the switch
+      // for the primary one, which is what every key before the lanes
+      // records and what `keyLane()` reads as primary (#2444). So with the switch
       // off a row is written exactly as it was.
       lane: lane === 'pqc' ? 'pqc' : undefined,
       // WHO ENROLLED IT, WHERE AN ADMINISTRATOR DID (#945): `{ username,
@@ -11616,7 +11624,7 @@ class Credentials {
     // offers it — where the realm forbids a classical passkey (pqcOnly, or
     // a post-quantum passkey required at registration): STS-AUTHN-0420.
     // Allowed, it is carried on the pending record, so the finish holds the
-    // credential to the retry's list, and it is made in the classical lane
+    // credential to the retry's list, and it is made in the primary lane
     // while both lanes are on.
     const classicalOnly = options.classicalOnly === true;
     if (classicalOnly) {
@@ -11734,7 +11742,7 @@ class Credentials {
     pendingKeys.set(name.toLowerCase(), record);
     log.info('credentials: ' + name + ' started enrolling a ' +
              'passkey' + (kind ? ' (' + kind + ')' : '') +
-             (lane !== 'classical' ? ' in the ' + lane + ' lane' : '') + '. ' +
+             (lane !== 'primary' ? ' in the ' + lane + ' lane' : '') + '. ' +
              record.exclude.length +
              ' authenticator(s) already enrolled are excluded.');
     log.debug('Leaving Credentials.beginKeyEnrolment(). Challenge minted ' +
@@ -11865,7 +11873,7 @@ class Credentials {
         })[0] || null : null;
       webauthnCeremonies.record({
         ceremony: 'registration', door: door, username: name,
-        lane: String((held && held.lane) || 'classical'),
+        lane: webauthnPolicy.laneOf(held && held.lane) || 'primary',
         outcome: answer && answer.ok ? 'success' : 'refused',
         errorCode: answer && answer.ok ? ''
           : String(this.deps.errorCodes.codeOf(answer) ||
@@ -11875,7 +11883,7 @@ class Credentials {
         offered: held && Array.isArray(held.offered) && held.offered.length
           ? held.offered
           : this.deps.webauthnPolicy.algorithmIds(
-            (held && held.lane) || 'classical'),
+            webauthnPolicy.laneOf(held && held.lane) || 'primary'),
         algorithm: key ? Credentials.keyAlgorithm(key).name : '',
         posted: credential, attestation: key ? key.attestation : null,
         narrowed: held && held.clientRule
@@ -11987,7 +11995,7 @@ class Credentials {
         // WebAuthn Level 3 section 7.1: the credential's alg must be one of
         // the pubKeyCredParams this realm offered (#105) — IN THE LANE THE
         // ENROLMENT WAS BEGUN IN (#643), so an ML-DSA key answering the
-        // classical lane, or a classical key the post-quantum one, is refused
+        // primary lane, or a classical key the post-quantum one, is refused
         // as an algorithm that was not offered (STS-AUTHN-0228).
         // The classical retry's list where it was begun as one (#944).
         // And no wider than what the begin offered under the person's
@@ -12102,7 +12110,7 @@ class Credentials {
       // The handle the page created it under (#474), and its lane (#643),
       // both off the pending record.
       userHandle: held.userHandle,
-      lane: held.lane || 'classical',
+      lane: webauthnPolicy.laneOf(held.lane) || 'primary',
       // WHO ENROLLED IT, where an administrator did (#945): off the pending
       // record that door minted, never off the browser's answer.
       enrolledBy: held.enrolledBy || undefined
@@ -12171,7 +12179,7 @@ class Credentials {
   //      that write, so any refusal leaves it as it was.
   //
   // **THE DEVICE IS NOT THIS SERVICE'S TO PROTECT, AND IT IS SAID**: in
-  // place, the registration is made under the classical lane's user handle,
+  // place, the registration is made under the primary lane's user handle,
   // so an authenticator replaces the classical credential it holds as soon
   // as it makes the new one — before this service has seen the answer. A
   // write refused after that (the cap reached in another tab, a policy row
@@ -12384,7 +12392,7 @@ class Credentials {
       // registration asks for the same kind (`creationOptions()`).
       kind: Credentials.keyGroup(key) === 'security-key' ? 'security-key'
                                                          : 'passkey',
-      lane: mode === 'alongside' ? 'pqc' : 'classical',
+      lane: mode === 'alongside' ? 'pqc' : 'primary',
       classicalOnly: false,
       // ITS NAME, which the upgraded key keeps.
       label: String(Credentials.keyName(key) || '').slice(0, 60),
@@ -12471,7 +12479,7 @@ class Credentials {
       log.debug("Entering proveKeyUpgrade() note().");
       webauthnCeremonies.record({
         ceremony: 'assertion', door: 'upgrade', username: name,
-        lane: key ? Credentials.keyLane(key) : 'classical',
+        lane: key ? Credentials.keyLane(key) : 'primary',
         outcome: answer && answer.ok ? 'success' : 'refused',
         errorCode: answer && answer.ok ? ''
           : String(errorCodes.codeOf(answer) || ''),
@@ -12576,7 +12584,7 @@ class Credentials {
       // the device replaces it; the post-quantum lane's beside it, so it
       // does not. The exclude list is the lane's keys LESS the classical
       // one, so the authenticator that holds it may answer.
-      const lane = String(held.lane || 'classical');
+      const lane = webauthnPolicy.laneOf(held.lane) || 'primary';
       const own = Credentials.isUserHandle(key.userHandle) && lane !==
         'pqc' ? String(key.userHandle) : '';
       held.userHandle = own ||
@@ -12775,7 +12783,8 @@ class Credentials {
              previousCredentialId: held.upgrade.credentialId,
              previousAlgorithm: held.upgrade.previousAlgorithm,
              algorithm: Credentials.keyAlgorithm(now).name,
-             mode: held.upgrade.mode, lane: String(held.lane || 'classical'),
+             mode: held.upgrade.mode,
+             lane: webauthnPolicy.laneOf(held.lane) || 'primary',
              held: this.keysOf(name).length };
   }
 
@@ -13000,7 +13009,7 @@ class Credentials {
     pendingAdminKeys.set(adminEnrolmentKey(by.username, name), record);
     log.info('credentials: ' + by.username + ' started enrolling a ' +
              'passkey for ' + name +
-             (lane !== 'classical' ? ' in the ' + lane + ' lane' : '') +
+             (lane !== 'primary' ? ' in the ' + lane + ' lane' : '') +
              ', in their own browser. ' + record.exclude.length +
              ' authenticator(s) already enrolled are excluded.');
     log.debug("Leaving Credentials.beginAdminKeyEnrolment(). Challenge " +
@@ -13100,7 +13109,7 @@ class Credentials {
         })[0] || null : null;
       webauthnCeremonies.record({
         ceremony: 'registration', door: 'admin-enrolment', username: name,
-        lane: String((held && held.lane) || 'classical'),
+        lane: webauthnPolicy.laneOf(held && held.lane) || 'primary',
         outcome: answer && answer.ok ? 'success' : 'refused',
         errorCode: answer && answer.ok ? ''
           : String(this.deps.errorCodes.codeOf(answer) ||

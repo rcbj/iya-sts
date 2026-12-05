@@ -289,9 +289,13 @@ class KeysPages {
     if (!Array.isArray(lanes) || lanes.length < 2) {
       return '';
     }
+    // The person's own lane is `primary` since #2444 (the catalog keys keep
+    // their old names); `classical` is what a server before it sent.
+    const own = [t.html('portal.lane.classical'),
+                 t.html('portal.lane.classicalWhat')];
     const rows: Json = {
-      classical: [t.html('portal.lane.classical'),
-                  t.html('portal.lane.classicalWhat')],
+      primary: own,
+      classical: own,
       pqc: [t.html('portal.lane.pqc'), t.html('portal.lane.pqcWhat')]
     };
     return '<p class="sub"><strong>' + t.html('portal.lane.which') +
@@ -372,7 +376,7 @@ class KeysPages {
             ? '<input type="hidden" name="kind" value="' +
               kit.esc(pending.kind) + '">' : '') +
           '<input type="hidden" name="lane" value="' +
-          kit.esc(pending.lane || 'classical') + '">' +
+          kit.esc(pending.lane || 'primary') + '">' +
           '<input type="hidden" name="algorithms" value="classical">' +
           '<button class="secondary" id="wa-retry-classical">' +
           t.html('portal.key.retryClassical') + '</button></form>' +
@@ -463,7 +467,7 @@ class KeysPages {
 
   // THE SIGNAL API'S DATA (#470), read by the runtime: never while a
   // ceremony is armed, and only under a user handle this service minted.
-  // ONE ELEMENT PER LANE (#643): `#wa-signal` for the classical lane and
+  // ONE ELEMENT PER LANE (#643): `#wa-signal` for the primary lane and
   // `#wa-signal-pqc` for the post-quantum one, each with its own handle,
   // name and credential ids.
   /**

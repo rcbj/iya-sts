@@ -34,7 +34,7 @@ rather than repeating them. Every setting in full is in
 | **RP ID** | The domain a passkey is bound to. By default it is the host the service was reached on. |
 | **user handle** | The random identifier a passkey is created under (64 bytes on the person's entry). It is never the username. |
 | **attestation** | A statement from the authenticator, at registration, about what model it is (its **AAGUID**) and who made it. |
-| **lane** | `classical` or `pqc`. A person has two lanes only where [a classical and a post-quantum passkey side by side](#a-classical-and-a-post-quantum-passkey-side-by-side) is on for them; otherwise every passkey is in the one (`classical`) lane, whatever its algorithm. |
+| **lane** | `primary` or `pqc`. The lane names the **user handle** a passkey is made under, not its algorithm: `primary` is the person's own handle, `pqc` the second one. A person has two lanes only where [a classical and a post-quantum passkey side by side](#a-classical-and-a-post-quantum-passkey-side-by-side) is on for them; otherwise every passkey is in the one (`primary`) lane, whatever its algorithm. Before 1.2.0 the `primary` lane was called `classical`; see [The lane's old name](#the-lanes-old-name-classical). |
 | **classical** / **post-quantum** | A passkey's kind, from its signature algorithm alone: an **ML-DSA passkey** (ML-DSA-44, -65 or -87) is post-quantum, any other is classical. The lane does not decide it. |
 | **post-login activity** | Something a realm asks a person to do after they sign in, before they return to the application: today, registering an ML-DSA passkey. See [Post-login activities](#post-login-activities-moving-people-to-post-quantum-passkeys). |
 
@@ -327,7 +327,7 @@ enrolment lasts five minutes and is single use (`STS-AUTHN-0442`).
 
 **API.** `begin-passkey-enrolment`, then `finish-passkey-enrolment`, on
 `POST /admin-api/users`. Begin takes `user` and, optionally, `lane`
-(`classical` or `pqc`, where both lanes are on) and `kind` (`passkey` or
+(`primary` or `pqc`, where both lanes are on) and `kind` (`passkey` or
 `security-key`). A `role` member, which the request carried until #1135, is
 accepted and ignored. It answers
 `enrolmentId` and `ceremony`. Finish takes `user`, `enrolmentId` and
@@ -851,7 +851,7 @@ so this failure does not arise. See
 [the passkey policy](authentication.md#the-passkey-policy).
 
 With [both lanes](#a-classical-and-a-post-quantum-passkey-side-by-side) on, the
-retry creates a passkey in the classical lane.
+retry creates a passkey in the primary lane.
 
 **Over the API.** `POST /authn-api/mfa/{id}/webauthn/options` and the Account
 API's `POST /account-api/keys` (`action: begin`) take `algorithms:
@@ -1009,7 +1009,7 @@ device.
 
 With two lanes, each new passkey is created in a **lane**:
 
-| | Classical lane | Post-quantum lane |
+| | Primary lane (`primary`) | Post-quantum lane (`pqc`) |
 |---|---|---|
 | Algorithms offered | `webauthn.algorithms` without ML-DSA (`ES256` and `RS256` if that leaves none) | ML-DSA only: the ML-DSA algorithms `webauthn.algorithms` names, or all three if it names none |
 | User handle | the person's usual one | a second one, created the first time and then kept |
@@ -1090,7 +1090,7 @@ The same question appears on the other doors that create a passkey:
 Each door creates one passkey. To get the second one, the person goes to
 `/portal/keys` afterwards.
 
-**With the Account API**, the lane is the `lane` member (`classical` or `pqc`)
+**With the Account API**, the lane is the `lane` member (`primary` or `pqc`)
 of the `begin` action:
 ```bash
 # with a token for the person (see account-api.md)
@@ -1131,9 +1131,40 @@ without the username:
 
 The audit log's `session.start` row records which kind was used:
 `credentialAlgorithm` (for example `ML-DSA-65 (-49)`) and `credentialLane`
-(`classical` or `pqc`).
+(`primary` or `pqc`; `classical` on a row written before 1.2.0).
 
 `webauthn.maxKeysPerPerson` (default 10) counts **both lanes together**.
+
+### The lane's old name: `classical`
+
+Until 1.2.0 the lane under the person's own user handle was called
+`classical`. That name described an algorithm, and the lane holds whatever
+passkey is made under that handle: in a realm with one lane it holds ML-DSA
+passkeys too. It is called `primary` now (#2444). Nothing you set up has to
+change:
+
+* **Every answer says `primary`**: the Account API, the sign-in API, the
+  management API, the passkey report and the audit rows written from 1.2.0.
+* **Every input still accepts `classical`** and reads it as `primary`: the
+  `lane` member of the Account API, the sign-in API and
+  `POST /admin-api/users/begin-passkey-enrolment`, and the passkey report's
+  `lane` parameter. The API models list it as a deprecated value.
+* **Rows written before 1.2.0 count as `primary`**: an audit row whose
+  `lane` is `classical` is counted in the primary lane by the
+  [passkey ceremonies report](#watching-the-move-to-post-quantum-passkeys-the-ceremony-audit-rows), the passkey
+  report's history merges the two, and a saved report filtering on
+  `lane` `classical` still matches them and the new rows.
+* **XACML sees both names.** The `urn:sts:xacml:passkey:lane` attribute
+  carries `primary` and `classical` for the primary lane, so a rule that
+  tests for `classical` goes on matching. Write new rules against
+  `primary`.
+* **Nothing stored changes.** A passkey's stored record names a lane only
+  when it is `pqc`.
+
+The algorithm word *classical* is unchanged wherever it means an algorithm:
+`registrationMode: classical-only`, the classical retry
+(`algorithms: "classical"`), `noPasskeyFallback: "classical"` and the
+passkey report's `classical-only` list.
 
 ### Checking that it worked
 
@@ -1142,7 +1173,7 @@ The audit log's `session.start` row records which kind was used:
 | **Protocols → WebAuthn** | **Post-quantum passkey alongside a classical one** is on in this realm. |
 | `GET /admin-api/mfa` | `webauthn.pqcAlongsideClassical` is `true`, and `webauthn.lanes` lists both lanes with each lane's algorithms. |
 | the person's page, **Directory → Users** | In **Passkeys (WebAuthn)**, the post-quantum passkey's **Algorithm** is an ML-DSA algorithm marked *post-quantum* and *post-quantum lane, beside a classical passkey*. |
-| `GET /admin-api/users?user=<username>` | Each passkey's `algorithm` has `name`, `postQuantum` and `lane` (`classical` or `pqc`). |
+| `GET /admin-api/users?user=<username>` | Each passkey's `algorithm` has `name`, `postQuantum` and `lane` (`primary` or `pqc`). |
 | `/portal/keys` | **Details** shows **Cryptography** for each passkey. |
 | **Monitoring → Audit log** | `session.start` rows carry `credentialLane` and `credentialAlgorithm`. |
 
@@ -1155,8 +1186,8 @@ in the list.
 
 ### Pitfalls
 
-* **An ML-DSA passkey made before you turned the setting on counts as
-  classical-lane.** It was created under the person's usual user handle. It
+* **An ML-DSA passkey made before you turned the setting on is in the
+  primary lane.** It was created under the person's usual user handle. It
   is still post-quantum for the purpose of
   [requiring a post-quantum passkey](#requiring-a-post-quantum-passkey),
   which looks at the algorithm. But on that same authenticator, creating a
@@ -1394,7 +1425,7 @@ resource category:
 |---|---|---|
 | `urn:sts:xacml:passkey:algorithm` | string | the algorithm's name, for example `ML-DSA-65` |
 | `urn:sts:xacml:passkey:post-quantum` | boolean | `true` for ML-DSA-44, -65 or -87 |
-| `urn:sts:xacml:passkey:lane` | string | `classical` or `pqc` |
+| `urn:sts:xacml:passkey:lane` | string | `pqc`, or for the primary lane the two values `primary` and `classical` (a bag), so a rule written for the lane's old name still matches |
 
 The row itself is `urn:sts:xacml:passkey-policy:postQuantumRequired`, and the
 fact groups a question carries are listed in `urn:sts:xacml:passkey:facts`
@@ -1862,7 +1893,7 @@ person, `outcome=refused` for the ones that failed). The row's detail:
 |---|---|
 | `ceremony` | `registration` or `assertion` |
 | `door` | `sign-in-step`, `usernameless`, `portal`, `activation`, `upgrade`, `admin-enrolment` or `device-link` |
-| `role`, `lane` | for a sign-in, the step the passkey answered: `primary` (passwordless) or `mfa` (after a password); empty for a registration, since a passkey is registered with no role (#1135). `classical` or `pqc` |
+| `role`, `lane` | for a sign-in, the step the passkey answered: `primary` (passwordless) or `mfa` (after a password); empty for a registration, since a passkey is registered with no role (#1135). `primary` or `pqc`; a row written before 1.2.0 says `classical`, and the report reads it as `primary` |
 | `application` | the application the sign-in was for (its client or relying-party id); absent at `/portal/keys`, an activation link, a device link and an administrator's enrolment |
 | `durationMs` | milliseconds from the ceremony's options being issued to its response arriving, measured by the service (never reported by the browser). It includes the time the person spent at the prompt, so compare many rows, not one |
 | `offered` | the algorithms offered, in order: for a registration, the list the browser was given (`pubKeyCredParams`); for a sign-in, the algorithms of the person's passkeys the ceremony could use |

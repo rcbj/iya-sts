@@ -555,7 +555,7 @@ function childMain() {
     config.setOverride('webauthn.pqcAlongsideClassical', true);
     const lanes = webauthnPolicy.lanes();
     const begunClassical = credentials.beginKeyEnrolment('pqr-erin',
-      { lane: 'classical' });
+      { lane: 'primary' });
     credentials.abandonKeyEnrolment('pqr-erin');
     config.clearOverride('webauthn.pqcAlongsideClassical');
     note(JSON.stringify(lanes) === '["pqc"]' && begunClassical.ok &&

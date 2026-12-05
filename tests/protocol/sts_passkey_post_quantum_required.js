@@ -456,7 +456,7 @@ async function test() {
       "a registration answered " + JSON.stringify([c.begun.json,
         c.done && c.done.json, p.begun.json, p.done && p.done.json])
         .slice(0, 500));
-    assert.deepStrictEqual(page.json.enrol.lanes, ["classical"]);
+    assert.deepStrictEqual(page.json.enrol.lanes, ["primary"]);
     assert.deepStrictEqual((page.json.keys || []).map(function (one) {
       return one.lane;
     }), ["classical", "classical"]);
