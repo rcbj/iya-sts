@@ -17,7 +17,11 @@
 // encapsulation is not attempted against the vectors. Keys made here at run
 // time (section 9) test what a third party can append: an unbound subkey,
 // a revocation, a direct-key signature that does not verify, and a second
-// signature on a proof.
+// signature on a proof. Section 11 holds a proof to the key as of the
+// instant it is verified (expired since, not yet created, a signature
+// dated before its key), through the leaf and through
+// `openpgpVerifyChallenge()`; section 12 a key whose ML-DSA half is cut
+// short, refused as a bad self-signature rather than as unchecked.
 // ---------------------------------------------------------------------------
 
 const fs = require('fs');
@@ -644,6 +648,110 @@ async function checkSlhDsa(t, leaf) {
   log.debug("Leaving checkSlhDsa().");
 }
 
+// ---------------------------------------------------------------------------
+// 11. A PROOF IS JUDGED AT THE INSTANT IT IS VERIFIED (2026-12-02): the
+// classical path asks openpgp.js for a signing key valid at `at`, and
+// `crypto.js` handed the post-quantum leaf no `at` at all, so a key object
+// read earlier carried its old answer — not expired — to a later proof.
+// ---------------------------------------------------------------------------
+async function checkJudgedAt(t, leaf) {
+  log.debug("Entering checkJudgedAt().");
+  t.log.info('=== 11. a proof judged at the instant it is verified ===');
+  const stsCrypto = require('../common/crypto');
+  const codes = require('../common/error_codes');
+  const now = Math.floor(Date.now() / 1000);
+  const primary = compositePrimary(now - 1000);
+  const uid = Buffer.from('PQ judged <pq-judged-' + now + '@example.org>');
+  // Expires 1100 s after its creation: 100 s from now.
+  const cert = signature(leaf, primary, 0x13, uid,
+                         { created: now - 990, flags: 0x03, expires: 1100 });
+  const read = leaf.readPublicKey(Buffer.concat([packet(6, primary.body),
+    packet(13, uid), cert]), new Date());
+  if (!read.ok) {
+    t.check(read.reason === 'unchecked',
+            '11. (a synthetic key reads, or ML-DSA is unchecked here)',
+            read.reason + ' ' + read.why);
+    log.debug("Leaving checkJudgedAt(). Unchecked here.");
+    return;
+  }
+  const text = 'judged ' + now;
+  const clear = function (sig) {
+    log.debug("Entering clear().");
+    log.debug("Leaving clear().");
+    return '-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA512\n\n' + text +
+      '\n-----BEGIN PGP SIGNATURE-----\n\n' + sig.toString('base64') +
+      '\n-----END PGP SIGNATURE-----\n';
+  };
+  const proof = clear(signature(leaf, primary, 0x01, text,
+                                { created: now - 5 }));
+  const nowOk = leaf.verifyCleartext(proof, read.key, new Date());
+  t.check(nowOk.ok, '11a. the proof verifies while the key is valid',
+          JSON.stringify([nowOk.reason, nowOk.why]));
+  const later = new Date((now + 200) * 1000);
+  const expired = leaf.verifyCleartext(proof, read.key, later);
+  t.check(!expired.ok && expired.reason === 'other-key' &&
+          /expired/.test(expired.why),
+          '11b. the same key object, judged after its expiry, makes no proof',
+          JSON.stringify([expired.reason, expired.why]));
+  const earlier = new Date((now - 2000) * 1000);
+  const before = leaf.verifyCleartext(proof, read.key, earlier);
+  t.check(!before.ok && /created after/.test(before.why),
+          '11c. judged before the key was created, it makes no proof',
+          JSON.stringify([before.reason, before.why]));
+  const backdated = clear(signature(leaf, primary, 0x01, text,
+                                    { created: now - 1500 }));
+  const old = leaf.verifyCleartext(backdated, read.key, new Date());
+  t.check(!old.ok && old.reason === 'bad-signature' &&
+          /before its key/.test(old.why),
+          '11d. a signature dated before its key was created is refused',
+          JSON.stringify([old.reason, old.why]));
+  const viaPolicy = await stsCrypto.openpgpVerifyChallenge(proof, read.key, {
+    expectedText: text, issuedAt: (now - 60) * 1000, at: later, skewS: 300 });
+  t.check(!viaPolicy.ok && codes.codeOf(viaPolicy) === 'STS-OPENPGP-0008' &&
+          /expired/.test(String(viaPolicy.error)),
+          '11e. openpgpVerifyChallenge() hands the leaf its instant: the ' +
+          'expired key refused STS-OPENPGP-0008', String(viaPolicy.error));
+  const inTime = await stsCrypto.openpgpVerifyChallenge(proof, read.key, {
+    expectedText: text, issuedAt: (now - 60) * 1000, at: new Date(),
+    skewS: 300 });
+  t.check(inTime.ok, '11e. and accepted while it is valid',
+          String(inTime.error || ''));
+  log.debug("Leaving checkJudgedAt().");
+}
+
+// ---------------------------------------------------------------------------
+// 12. A MALFORMED KEY IS NOT A RUNTIME THAT CANNOT CHECK IT (2026-12-02):
+// every throw inside the ML-DSA check used to be 'unavailable', so a key
+// whose ML-DSA half was cut short was refused "unchecked" — "could not be
+// checked on this runtime" (STS-OPENPGP-0026) — on a runtime that checks
+// ML-DSA perfectly well.
+// ---------------------------------------------------------------------------
+function checkMalformed(t, leaf) {
+  log.debug("Entering checkMalformed().");
+  t.log.info('=== 12. a malformed ML-DSA key is a bad signature ===');
+  if (!require('../common/crypto').mlDsaAvailable()) {
+    t.check(true, '12. (ML-DSA is unchecked on this runtime)');
+    log.debug("Leaving checkMalformed(). Unchecked here.");
+    return;
+  }
+  const now = Math.floor(Date.now() / 1000);
+  const whole = compositePrimary(now - 1000);
+  // The same primary, its ML-DSA public key cut to 100 octets.
+  const material = whole.body.subarray(10, 10 + 32 + 100);
+  const cut = Object.assign({}, whole, {
+    body: keyBody(now - 1000, 30, material) });
+  const uid = Buffer.from('PQ cut <pq-cut-' + now + '@example.org>');
+  const read = leaf.readPublicKey(Buffer.concat([packet(6, cut.body),
+    packet(13, uid), signature(leaf, cut, 0x13, uid,
+                               { created: now - 990, flags: 0x03 })]),
+    new Date());
+  t.check(!read.ok && read.reason === 'bad-signature',
+          '12a. a key whose ML-DSA half is cut short is a self-signature ' +
+          'that does not verify, not an unchecked one',
+          JSON.stringify([read.reason, read.why]));
+  log.debug("Leaving checkMalformed().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   const leaf = require('../common/crypto_impl/openpgp_pqc');
@@ -651,6 +759,8 @@ async function run(t) {
   checkAppended(t, leaf);
   await checkPolicy(t);
   await checkSlhDsa(t, leaf);
+  await checkJudgedAt(t, leaf);
+  checkMalformed(t, leaf);
   log.debug("Leaving run().");
 }
 

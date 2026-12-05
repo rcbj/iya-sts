@@ -248,7 +248,8 @@ async function run(t) {
 
   // A FULLY SPECIFIED ALGORITHM'S CURVE IS CHECKED (RFC 9864): an ESP256
   // signature under a P-384 key, and an Ed25519 one under an Ed448 key, do
-  // not verify, where ES256 and EdDSA keep RFC 9053's any-curve meaning.
+  // not verify, where EdDSA keeps RFC 9053's any-curve meaning. ES256 does
+  // not since 2026-12-02 (B3).
   const p384 = nodeCrypto.generateKeyPairSync('ec',
     { namedCurve: 'secp384r1' });
   const ed448 = nodeCrypto.generateKeyPairSync('ed448');
@@ -257,13 +258,42 @@ async function run(t) {
   const ed448Sig = nodeCrypto.sign(null, msg, ed448.privateKey);
   const stsCrypto = require('../common/crypto');
   t.check(!stsCrypto.verifyCoseSignature(-9, p384.publicKey, msg, p384Sig) &&
-          stsCrypto.verifyCoseSignature(-7, p384.publicKey, msg, p384Sig) &&
           !stsCrypto.verifyCoseSignature(-19, ed448.publicKey, msg,
                                          ed448Sig) &&
           stsCrypto.verifyCoseSignature(-53, ed448.publicKey, msg, ed448Sig) &&
           stsCrypto.verifyCoseSignature(-8, ed448.publicKey, msg, ed448Sig),
     'B2. ESP256 under a P-384 key and Ed25519 under an Ed448 key are ' +
-    'refused; ES256, Ed448 and EdDSA accept their keys');
+    'refused; Ed448 and EdDSA accept their keys');
+
+  // ES256, ES384 AND ES512 ARE PINNED TO THEIR CURVES (2026-12-02):
+  // WebAuthn Level 3 section 5.8.5 requires P-256 of an ES256 credential
+  // key, P-384 of ES384 and P-521 of ES512, and RFC 9053 section 2.1 pairs
+  // them so. They read as any curve the key carried until then, so an
+  // ES256 signature under a secp256k1 or P-384 key verified.
+  const curves = { '-7': ['prime256v1', 'sha256'],
+                   '-35': ['secp384r1', 'sha384'],
+                   '-36': ['secp521r1', 'sha512'] };
+  const curveKeys = {};
+  ['prime256v1', 'secp384r1', 'secp521r1', 'secp256k1'].forEach(function (c) {
+    curveKeys[c] = nodeCrypto.generateKeyPairSync('ec', { namedCurve: c });
+  });
+  Object.keys(curves).forEach(function (alg) {
+    const want = curves[alg][0];
+    const hash = curves[alg][1];
+    Object.keys(curveKeys).forEach(function (curve) {
+      const sig = nodeCrypto.sign(hash, msg, curveKeys[curve].privateKey);
+      const ok = stsCrypto.verifyCoseSignature(Number(alg),
+        curveKeys[curve].publicKey, msg, sig);
+      t.check(ok === (curve === want),
+        'B3. COSE ' + alg + ' under a ' + curve + ' key ' +
+        (curve === want ? 'verifies' : 'is refused'));
+    });
+  });
+  const k1Sig = nodeCrypto.sign('sha256', msg,
+                                curveKeys.secp256k1.privateKey);
+  t.check(stsCrypto.verifyCoseSignature(-47, curveKeys.secp256k1.publicKey,
+                                        msg, k1Sig),
+    'B3. ES256K (-47) still takes its secp256k1 key');
 
   // RS1 (SHA-1) IS INSECURE (2026-10-01): an assertion by an RS1 key is
   // refused by name ('algorithm is allowed', STS-AUTHN-0294) unless the

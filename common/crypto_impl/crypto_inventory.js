@@ -566,6 +566,8 @@ const SITES = {
     ['cms', { createCipheriv: 1, randomBytes: 2 }],
   'common/crypto.js#smimeKemChallenge': ['cms', { createHash: 1 }],
   'common/crypto.js#smimeKemWrap': ['cms', { createCipheriv: 1, hkdfSync: 1 }],
+  // An S/MIME recipient's RSA key held to rsaKeyProblem() (exponent, ROCA).
+  'common/crypto.js#smimeRecipientProblem': ['cms', { createPublicKey: 1 }],
   'common/crypto.js#tpmDigestSize':
     ['raw-signatures-and-tpm', { createHash: 1 }],
   'common/crypto.js#tpmKdfa': ['raw-signatures-and-tpm', { createHmac: 1 }],
@@ -579,6 +581,10 @@ const SITES = {
     ['raw-signatures-and-tpm', { createHash: 1 }],
   'common/crypto.js#truncatedSha256Hex':
     ['digests-and-keyed-identifiers', { createHash: 1 }],
+  // One TUF key listed under two keyids counts once: the SPKI node
+  // re-exports is the key's identity (`verifyThresholdSignatures()`).
+  'common/crypto.js#tufKeyIdentity':
+    ['raw-signatures-and-tpm', { createPublicKey: 1 }],
   'common/crypto.js#unwrapCek':
     ['jose-encryption', { createDecipheriv: 1, createPublicKey: 1 }],
   'common/crypto.js#unwrapDek': ['data-encryption', { createDecipheriv: 1 }],

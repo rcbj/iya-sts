@@ -13859,8 +13859,14 @@ function sessionStateHash(clientId, origin, browserState, salt) {
 // Ed448 (-53) — and RFC 8812's ES256K (-47, secp256k1). A fully specified
 // algorithm names its curve, so `curve` (ECDSA, node's name) or `okp`
 // (EdDSA, node's key type) is CHECKED against the key: an ESP256 signature
-// under a P-384 key is a signature that does not verify, where ES256 and
-// EdDSA keep their RFC 9053 meaning of any curve the key carries. Not here,
+// under a P-384 key is a signature that does not verify, where EdDSA keeps
+// its RFC 9053 meaning of any curve the key carries. **ES256, ES384 and
+// ES512 carry a curve too since 2026-12-02** — P-256, P-384 and P-521,
+// what WebAuthn Level 3 section 5.8.5 requires of a credential key and
+// RFC 9053 section 2.1 pairs them with — so an ES256 signature under a
+// secp256k1 or P-384 key no longer verifies (ES256K, -47, is that key's
+// algorithm). An mdoc's brainpool curve (ISO/IEC 18013-5) is refused with
+// it, as no COSE row here names brainpool. Not here,
 // besides RS1: HSS-LMS (-46), a stateful hash-based scheme no authenticator
 // implements, and the provisional brainpool and SLH-DSA registrations.
 //
@@ -15110,7 +15116,8 @@ function tcgTpmCertifyStatement(der) {
 //     different byte string from the one that was signed.
 //   * `verifyThresholdSignatures()`: TUF's rule — at least `threshold`
 //     DISTINCT keyids of a role, each a key the role names, each signature
-//     verifying over the canonical bytes. A keyid signing twice counts once.
+//     verifying over the canonical bytes. A keyid signing twice counts once,
+//     and so does one public key the root lists under two keyids.
 //   * `verifyRekorSet()`: cosign's `VerifySET()` — the SET is an ECDSA
 //     (ASN.1) signature over the JCS form of `{body, integratedTime,
 //     logIndex, logID}`, by the log whose key's SHA-256 is `logID`.
@@ -15306,10 +15313,35 @@ function tufKeySpki(key) {
   return null;
 }
 
+// What makes two TUF keys one key: the SPKI DER as node re-exports it, so
+// two encodings of the same key (a PEM's line breaks, a non-minimal length)
+// are the same string. A key node cannot read (a post-quantum SPKI, say) is
+// its own DER, which is already canonical for the encoders this reads.
+/**
+ * Returns the canonical identity of a TUF key's SPKI.
+ *
+ * @param spki - the key's SPKI DER
+ * @returns the hex of the canonical DER
+ */
+function tufKeyIdentity(spki) {
+  log.debug("Entering tufKeyIdentity().");
+  let canonical = Buffer.from(spki);
+  try {
+    canonical = nodeCrypto.createPublicKey({ key: canonical, format: 'der',
+                                             type: 'spki' })
+      .export({ type: 'spki', format: 'der' });
+  } catch (e) {
+    // Not a key node reads; its DER as given is its identity.
+    log.debug("Caught in tufKeyIdentity(): " + ((e && e.message) || e));
+  }
+  log.debug("Leaving tufKeyIdentity().");
+  return canonical.toString('hex');
+}
+
 // TUF's threshold rule over one role (see the section head). `role` is
 // `{ keyids, threshold }` and `keys` the root's key table. Resolves
 // `{ ok, valid, threshold }`; `ok` only when at least `threshold` distinct
-// keyids of the role verified.
+// keyids of the role, holding distinct public keys, verified.
 /**
  * Applies TUF's threshold rule over one role's signatures.
  *
@@ -15337,6 +15369,14 @@ async function verifyThresholdSignatures(signed, signatures, keys, role) {
     return { ok: false, valid: 0, threshold: threshold };
   }
   const counted = {};
+  // ONE KEY COUNTS ONCE, WHATEVER IT IS CALLED. A keyid is only a name the
+  // root's key table gives a key, and nothing stops a root from listing the
+  // same public key under two keyids (or two spellings of it: a PEM with
+  // other line breaks, a key in another keytype's dress). Counted by keyid
+  // alone, that one key's signature twice over would meet a threshold of
+  // two. So a signature counts only when the key's canonical bytes, the
+  // SPKI DER node re-exports, have not counted already.
+  const countedKeys = {};
   const list = Array.isArray(signatures) ? signatures : [];
   for (let i = 0; i < list.length; i++) {
     const keyid = String((list[i] && list[i].keyid) || '');
@@ -15344,8 +15384,15 @@ async function verifyThresholdSignatures(signed, signatures, keys, role) {
     const spki = tufKeySpki((keys || {})[keyid]);
     const sigHex = String((list[i] && list[i].sig) || '');
     if (!spki || !/^[0-9a-f]*$/i.test(sigHex) || !sigHex) continue;
+    const identity = tufKeyIdentity(spki);
+    if (countedKeys[identity]) {
+      log.debug("verifyThresholdSignatures(): keyid " + keyid + " is a key " +
+                "already counted under another keyid.");
+      continue;
+    }
     if (await verifyWithPublicKey(spki, bytes, Buffer.from(sigHex, 'hex'))) {
       counted[keyid] = true;
+      countedKeys[identity] = true;
     }
   }
   const valid = Object.keys(counted).length;
@@ -15475,6 +15522,21 @@ const DKIM_SIGNED_HEADERS = ['from', 'reply-to', 'subject', 'date', 'to',
                              'content-type', 'content-transfer-encoding',
                              'in-reply-to', 'references'];
 
+// OVERSIGNED (section 8.15, and what OpenDKIM's OversignHeaders and
+// rspamd's sign_headers do by default): each of these names goes into h=
+// ONE TIME MORE THAN THE MESSAGE CARRIES IT, absent ones once. Section
+// 5.4.2 signs the instances bottom-up and a name listed past the last
+// instance signs nothing, so the signature covers the header's ABSENCE as
+// well: a second From, Subject or To added in transit, above or below the
+// signed one, is an instance the signature did not cover, and a verifier
+// that reads h= as written finds the hash changed. Without it a relay
+// could prepend a From that a mail client shows while DKIM still passes
+// on the one it signed. The MIME headers are signed once, as before: a
+// list server rewriting them is not the attack this answers.
+const DKIM_OVERSIGNED_HEADERS = ['from', 'subject', 'reply-to', 'to', 'cc',
+                                 'date', 'message-id', 'in-reply-to',
+                                 'references'];
+
 // Section 3.4.4: WSP runs to one SP, trailing WSP off every line, every
 // trailing empty line off the body, and a non-empty body ends in CRLF. An
 // empty body canonicalizes to the empty string.
@@ -15546,8 +15608,11 @@ function dkimSplitMessage(raw) {
 // caller to put in front of the message. Throws on a key or an option that
 // cannot make a valid signature.
 //
-// Where a header occurs more than once, section 5.4.2 signs the LAST
-// instance for each name listed once — and the list here names each once.
+// Where a header occurs more than once, section 5.4.2 signs the instances
+// from the bottom up, one per listing of its name in h=. A name in
+// DKIM_OVERSIGNED_HEADERS is listed once per instance and once more, so
+// every instance is signed and so is the absence of another; any other
+// name is listed once and signs its last instance.
 // ---------------------------------------------------------------------------
 /**
  * Signs a message with DKIM (RFC 6376, RFC 8463).
@@ -15595,26 +15660,40 @@ function dkimSign(raw, opts) {
   const message = dkimSplitMessage(raw);
   const bodyHash = nodeCrypto.createHash('sha256')
     .update(dkimRelaxedBody(message.body), 'binary').digest('base64');
-  const lastOf = {};
+  const instances = {};
   message.fields.forEach(function (field) {
-    lastOf[field.name.trim().toLowerCase()] = field;
+    const name = field.name.trim().toLowerCase();
+    (instances[name] = instances[name] || []).push(field);
   });
-  if (!lastOf['from']) {
+  if (!instances['from']) {
     log.debug('Leaving dkimSign(). No From.');
     throw new Error('a DKIM signature must cover From (RFC 6376 section ' +
                     '5.4), and the message has none');
   }
-  const signed = DKIM_SIGNED_HEADERS.filter(function (name) {
-    return !!lastOf[name];
+  // h= and the header data in step: each listing of a name takes the next
+  // instance from the bottom (section 5.4.2), and an oversigned name's
+  // extra listing takes none and adds nothing to the data.
+  const signed = [];
+  let headerData = '';
+  DKIM_SIGNED_HEADERS.forEach(function (name) {
+    const present = instances[name] || [];
+    const oversigned = DKIM_OVERSIGNED_HEADERS.indexOf(name) >= 0;
+    const listed = oversigned ? present.slice().reverse()
+      : present.slice(-1);
+    listed.forEach(function (field) {
+      signed.push(name);
+      headerData += dkimRelaxedHeader(name, field.value) + '\r\n';
+    });
+    if (oversigned) {
+      signed.push(name);
+    }
   });
   const timestamp = Math.floor(Number(o.timestamp) ||
                                Date.now() / 1000);
   const tags = 'v=1; a=' + algorithm + '; c=relaxed/relaxed; d=' + domain +
     '; s=' + selector + '; t=' + timestamp + '; h=' + signed.join(':') +
     '; bh=' + bodyHash + '; b=';
-  const data = signed.map(function (name) {
-    return dkimRelaxedHeader(name, lastOf[name].value) + '\r\n';
-  }).join('') + dkimRelaxedHeader('DKIM-Signature', tags);
+  const data = headerData + dkimRelaxedHeader('DKIM-Signature', tags);
   let signature;
   if (algorithm === 'rsa-sha256') {
     signature = nodeCrypto.sign('sha256', Buffer.from(data, 'binary'), key);
@@ -15705,13 +15784,19 @@ function dkimVerify(raw, publicKeyPem) {
     log.debug('Leaving dkimVerify(). Body hash differs.');
     return { ok: false, why: 'the body hash does not match bh=' };
   }
-  const lastOf = {};
+  // Section 5.4.2: each listing of a name in h= takes the next instance
+  // of it from the BOTTOM, and a listing with no instance left contributes
+  // nothing. Reading every listing as the last instance would let a second
+  // From added above an oversigned one verify.
+  const instances = {};
   message.fields.forEach(function (one) {
-    lastOf[one.name.trim().toLowerCase()] = one;
+    const name = one.name.trim().toLowerCase();
+    (instances[name] = instances[name] || []).push(one);
   });
   const withoutB = field.value.replace(/(;\s*b=)[^;]*$/, '$1');
   const data = String(tags.h || '').split(':').map(function (name) {
-    const one = lastOf[name.trim().toLowerCase()];
+    const left = instances[name.trim().toLowerCase()] || [];
+    const one = left.pop();
     return one ? dkimRelaxedHeader(name, one.value) + '\r\n' : '';
   }).join('') + dkimRelaxedHeader('DKIM-Signature', withoutB);
   const signature = Buffer.from(String(tags.b || ''), 'base64');
@@ -21833,16 +21918,27 @@ const CERT_SHA1 = '1.3.14.3.2.26';
 const CERT_MINIMUM_RSA_BITS = 2048;
 const CERT_EDWARDS_KEYS = ['ed25519', 'ed448'];
 
-// The first value of an extension's OCTET STRING, or an Error for bytes that
-// are not BER.
+// The ONE value of an extension's OCTET STRING, or an Error for bytes that
+// are not BER or that carry anything after that value. RFC 5280 section
+// 4.1 makes extnValue the DER encoding of the extension's value, and bytes
+// riding behind it are bytes another reader may parse differently: one
+// value and nothing after it, as `pkinitReadOne()` and
+// `certificateEncodedName()` read.
 function certificateExtensionNode(ext) {
   log.debug("Entering certificateExtensionNode().");
-  const parsed = asn1js.fromBER(
-    new Uint8Array(ext.extnValue.valueBlock.valueHexView));
-  if (parsed.offset === -1) {
+  const bytes = new Uint8Array(ext.extnValue.valueBlock.valueHexView);
+  const parsed = asn1js.fromBER(bytes);
+  if (parsed.offset === -1 || parsed.result.error) {
     log.debug("Leaving certificateExtensionNode(). Not BER.");
     // error-code: none — the caller reports it as the check it was reading
     throw new Error('the extension ' + ext.extnID + ' is not DER');
+  }
+  if (parsed.offset !== bytes.length) {
+    log.debug("Leaving certificateExtensionNode(). Trailing bytes.");
+    // error-code: none — the caller reports it as the check it was reading
+    throw new Error('the extension ' + ext.extnID + ' carries ' +
+                    (bytes.length - parsed.offset) + ' byte(s) after its ' +
+                    'value');
   }
   log.debug("Leaving certificateExtensionNode().");
   // A cast for asn1js's declared union, which names no member every block has.
@@ -21928,7 +22024,8 @@ function certificateWeakSignature(signatureAlgorithm) {
  *   fingerprint256, spkiSha256, ski, sigAlg, weakSignature, keyAlg, keyBits,
  *   curve, spkiOid }`; `keyUsage` and `eku` are null where the extension is
  *   absent, which is not the same as empty
- * @throws Error when the input is not a certificate
+ * @throws Error when the input is not a certificate, repeats an extension,
+ *   or carries bytes after an extension's value
  */
 function certificateFacts(cert) {
   log.debug("Entering certificateFacts().");
@@ -21957,6 +22054,23 @@ function certificateFacts(cert) {
     keyAlg: '', keyBits: 0, curve: '',
     spkiOid: pk.subjectPublicKeyInfo.algorithm.algorithmId
   };
+  // RFC 5280 section 4.2: "A certificate MUST NOT include more than one
+  // instance of a particular extension." Read one at a time, a second
+  // basicConstraints or keyUsage would replace the first and a second
+  // subjectAltName add to it, so what this reports would be one reading
+  // among several a relying party might take. Refused, as OpenSSL marks
+  // such a certificate invalid for every purpose (EXFLAG_INVALID).
+  const seen = {};
+  (pk.extensions || []).forEach(function (ext) {
+    if (seen[ext.extnID]) {
+      log.debug("Leaving certificateFacts(). Extension " + ext.extnID +
+                " repeated.");
+      // error-code: none — the caller reports an unreadable certificate
+      throw new Error('the certificate carries the extension ' +
+                      ext.extnID + ' more than once (RFC 5280 section 4.2)');
+    }
+    seen[ext.extnID] = true;
+  });
   (pk.extensions || []).forEach(function (ext) {
     if (ext.critical) {
       facts.critical.push(ext.extnID);
@@ -23113,8 +23227,11 @@ async function openpgpVerifyChallenge(signedText, key, options) {
   // A stored post-quantum key is verified by the leaf. pqcOnly is not
   // passed: it narrowed registration, and this proof is of a key already
   // held. An unchecked ML-DSA half is a refusal, not a pass on EdDSA alone.
+  // Both paths judge the key AT `at` (revocation, expiry, the binding of
+  // its flags); the leaf was handed no instant until 2026-12-02, so a key
+  // object read earlier carried its old answer to the proof.
   const verified = key && key.pqc
-    ? openpgpPqc.verifyCleartext(text, key)
+    ? openpgpPqc.verifyCleartext(text, key, at)
     : await openpgpEngine.verifyCleartext(text, key, at);
   if (!verified.ok) {
     log.debug("Leaving openpgpVerifyChallenge(). " + verified.reason);
@@ -24348,6 +24465,23 @@ function smimeRecipientProblem(certificate, at) {
       log.debug("Leaving smimeRecipientProblem(). Short RSA.");
       return 'an RSA key of ' + bits + ' bits is shorter than ' +
         SMIME_MIN_RSA_BITS;
+    }
+    // THE EXPONENT AND ROCA, AS EVERY OTHER RSA DOOR ASKS (2026-12-02):
+    // mail sealed to e = 1 is the padded content key in the clear, and a
+    // ROCA modulus is factorable. The size was asked above, so none here.
+    let weak = '';
+    try {
+      weak = rsaKeyProblem(nodeCrypto.createPublicKey({
+        key: Buffer.from(c.subjectPublicKeyInfo.toSchema().toBER(false)),
+        format: 'der', type: 'spki' }), 0);
+    } catch (e) {
+      log.debug("Caught in smimeRecipientProblem(): " +
+                ((e && e.message) || e));
+      weak = 'an RSA public key OpenSSL cannot read';
+    }
+    if (weak) {
+      log.debug("Leaving smimeRecipientProblem(). Weak RSA.");
+      return 'its key is ' + weak;
     }
   } else if (oid === '1.2.840.10045.2.1') {
     kind = 'ec';

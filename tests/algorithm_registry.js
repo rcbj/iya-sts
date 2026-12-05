@@ -34,7 +34,10 @@ const ROOT = path.resolve(__dirname, '..');
 
 const PINS = {
   joseTable: '1738c651c7a317b863a2fb3472da33e6',
-  coseTable: 'd74511c3a94532e3077a963cee5feeb1',
+  // Moved on 2026-12-02, deliberately: ES256, ES384 and ES512 carry the
+  // curve WebAuthn requires of each (P-256, P-384, P-521). It was
+  // 'd74511c3a94532e3077a963cee5feeb1'.
+  coseTable: '3b673fd284d9fa76f59338cc19adb10c',
   coseNames: '85ff1cb6ef8e0f9e30028dbf072411be',
   insecureCoseIds: '16664fafdd5eaab7c6b4ead9656ff7c0',
   coseStatus: 'e9068b40e23af5709dfc807f2f637597',

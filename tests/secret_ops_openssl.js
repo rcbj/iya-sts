@@ -52,11 +52,13 @@
 //      through createCipheriv('aes-*-ocb'), openpgp.js decrypts each, and
 //      the packets are the ones it writes for the key; a GCM key and a
 //      key without SEIPD v2 are the library's as they were.
-//   J. THE OCB PATH'S EDGES: a message of several chunks (600 KiB at
-//      256 KiB, 1000 octets at 64), AES-192 and RSA with AES-256, a
-//      configured compression refused (STS-OPENPGP-0040), a runtime
-//      without OCB (FIPS mode) refused on both OCB paths
-//      (STS-OPENPGP-0041), and every session key and copy zeroed.
+//   J. THE OCB PATH'S EDGES: a message of several chunks at the engine's
+//      own chunk size, a key that lists only AES-192 falling back to
+//      AES-128, RSA with AES-256, a compression preference on the
+//      library's global config ignored, a runtime without OCB (FIPS
+//      mode) refused on both OCB paths (STS-OPENPGP-0041), and every
+//      session key and copy zeroed. The engine does not read
+//      openpgp.config (#2437).
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -723,8 +725,11 @@ async function ocbFollowUps(t) {
     }).reduce(function (n, k) { return n + counts[k]; }, 0);
   };
 
-  // J1. More than one chunk: 600 KiB at openpgp.js's own 256 KiB chunks
-  // (three chunks and the final tag), and 1000 octets at 64-octet chunks.
+  // J1. More than one chunk: 600 KiB at the engine's chunk size
+  // (exponent 12 is 256 KiB: three chunks and the final tag). J2 is the
+  // same size for a short message, and a change to the library's global
+  // chunk size does not move it.
+  const chunk = engine.config().aeadChunkSizeByte;
   const k256 = await ocbKey(openpgp, engine, 'curve25519',
                             [[sym.aes256, aead.ocb]], 'chunks');
   const big = nodeCrypto.randomBytes(600 * 1024);
@@ -733,8 +738,7 @@ async function ocbFollowUps(t) {
   });
   const bigMsg = await openpgp.readMessage({ armoredMessage: runBig.out });
   t.check(await decrypts(runBig.out, k256.privateKey, big) &&
-          bigMsg.packets[1].chunkSizeByte ===
-            openpgp.config.aeadChunkSizeByte &&
+          bigMsg.packets[1].chunkSizeByte === chunk &&
           ocbCount(runBig.counts, 'aes-256-ocb') === 4,
           'J1. 600 KiB in 256 KiB chunks: three chunk ciphers and the ' +
           'final tag on node, and openpgp.js decrypts it',
@@ -749,14 +753,15 @@ async function ocbFollowUps(t) {
   const smallMsg = await openpgp.readMessage({
     armoredMessage: runSmall.out });
   t.check(await decrypts(runSmall.out, k256.privateKey, small) &&
-          smallMsg.packets[1].chunkSizeByte === 0 &&
-          ocbCount(runSmall.counts, 'aes-256-ocb') === 17,
-          'J2. 1000 octets in 64-octet chunks (aeadChunkSizeByte 0): ' +
-          'sixteen chunks and the final tag, and openpgp.js decrypts it',
+          smallMsg.packets[1].chunkSizeByte === chunk &&
+          ocbCount(runSmall.counts, 'aes-256-ocb') === 2,
+          'J2. 1000 octets stay one chunk of the engine\'s size, not ' +
+          'openpgp.config.aeadChunkSizeByte, and openpgp.js decrypts it',
           JSON.stringify(runSmall.counts));
 
-  // J3. AES-192: openpgp.js asks for it when its configuration prefers it
-  // and the key lists it with OCB.
+  // J3. A key that lists only AES-192. The engine's preference is
+  // AES-256, which that key does not list, so OpenPGP's selection falls
+  // back to AES-128. The library's global preference is not consulted.
   const k192 = await ocbKey(openpgp, engine, 'curve25519',
                             [[sym.aes192, aead.ocb]], 'aes192',
                             { preferredSymmetricAlgorithm: sym.aes192 });
@@ -769,10 +774,11 @@ async function ocbFollowUps(t) {
     });
   const msg192 = await openpgp.readMessage({ armoredMessage: run192.out });
   t.check(await decrypts(run192.out, k192.privateKey, plain192) &&
-          msg192.packets[1].cipherAlgorithm === sym.aes192 &&
-          ocbCount(run192.counts, 'aes-192-ocb') > 0 &&
-          ocbCount(run192.counts) === ocbCount(run192.counts, 'aes-192-ocb'),
-          'J3. AES-192/OCB is sealed on node\'s aes-192-ocb and decrypts',
+          msg192.packets[1].cipherAlgorithm === sym.aes128 &&
+          ocbCount(run192.counts, 'aes-128-ocb') > 0 &&
+          ocbCount(run192.counts) === ocbCount(run192.counts, 'aes-128-ocb'),
+          'J3. a key listing only AES-192 is sealed as AES-128/OCB and ' +
+          'decrypts',
           JSON.stringify(run192.counts));
 
   // J4. RSA with AES-256/OCB (I has RSA with AES-128/OCB).
@@ -790,18 +796,22 @@ async function ocbFollowUps(t) {
           'J4. an RSA key with AES-256/OCB: openpgp.js\'s PKESK, node\'s ' +
           'OCB, and it decrypts', JSON.stringify(runRsa.counts));
 
-  // J5. Compression configured: refused, coded, nothing written.
-  const compressed = await withConfig(openpgp,
+  // J5. Compression on the library's global config is not this engine's
+  // config. The message is written uncompressed. STS-OPENPGP-0040 is the
+  // refusal if the engine's own config ever asks for compression.
+  const plainZip = Buffer.from('x');
+  const zipped = await withConfig(openpgp,
     { preferredCompressionAlgorithm: openpgp.enums.compression.zlib },
     function () {
-      return rejection(function () {
-        return engine.encryptTo(Buffer.from('x'), k256.key, new Date());
-      });
+      return engine.encryptTo(plainZip, k256.key, new Date());
     });
-  t.check(compressed !== null &&
-          errorCodes.codeOf(compressed) === 'STS-OPENPGP-0040',
-          'J5. a configured compression is refused on the OCB path ' +
-          '(STS-OPENPGP-0040)', compressed && compressed.message);
+  t.check(typeof zipped === 'string' &&
+          await decrypts(zipped, k256.privateKey, plainZip) &&
+          engine.config().preferredCompressionAlgorithm ===
+            openpgp.enums.compression.uncompressed,
+          'J5. a compression preference on openpgp.config is ignored ' +
+          'and the message is written',
+          engine.config().preferredCompressionAlgorithm);
 
   // J6. A runtime without OCB (FIPS mode): refused, coded, on both the
   // classical OCB path and the composite one, with no fall back.

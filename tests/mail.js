@@ -49,7 +49,12 @@
 //      untrusted certificate is refused; a 5xx is permanent and a 4xx is
 //      retried.
 //  10. DKIM against nodemailer's own independent signer: its signature
-//      verifies with ours and the two body hashes agree; Ed25519.
+//      verifies with ours and the two body hashes agree; Ed25519. And
+//      oversigning (RFC 6376 section 8.15): From, Subject, To, Date and
+//      Message-ID listed once more than they occur, the absent Cc,
+//      Reply-To, In-Reply-To and References once, checked under a section
+//      5.4.2 reading written here; a From added above or below, a second
+//      Subject and a new Cc each break it, an unsigned header does not.
 //  11. THE USES: address verification end to end (a link, spent once, bound
 //      to the address), the forgot-password request (the one answer
 //      whatever happened, the verified-address rule, RISC
@@ -1082,7 +1087,111 @@ async function dkim(t) {
     small = e;
   }
   t.check(!!small, '10f. an RSA key under 2048 bits is refused (RFC 8301)');
+  await dkimOversigning(t, stsCrypto, raw, pem, pub);
   log.debug('Leaving dkim().');
+}
+
+// An RFC 6376 section 5.4.2 reading of h=, written here rather than asked of
+// `dkimVerify()`: each listing takes the next instance of its name from the
+// bottom, a listing with none left adds nothing. Relaxed header
+// canonicalization (section 3.4.2) only; the body hash is 10d's question.
+function rfcHeaderData(message, signatureLine) {
+  log.debug('Entering rfcHeaderData().');
+  const head = message.slice(0, message.search(/\r\n\r\n/));
+  const fields = head.split(/\r\n(?![ \t])/).map(function (line) {
+    const colon = line.indexOf(':');
+    return { name: line.slice(0, colon).trim().toLowerCase(),
+             value: line.slice(colon + 1) };
+  });
+  const relaxed = function (name, value) {
+    log.debug('Entering relaxed().');
+    log.debug('Leaving relaxed().');
+    return name + ':' + value.replace(/\r\n(?=[ \t])/g, '')
+      .replace(/[ \t]+/g, ' ').trim();
+  };
+  const h = /;\s*h=([^;]+)/.exec(signatureLine)[1].replace(/\s+/g, '');
+  const used = {};
+  let data = '';
+  h.split(':').forEach(function (name) {
+    const all = fields.filter(function (f) {
+      return f.name === name;
+    });
+    used[name] = (used[name] || 0) + 1;
+    const one = all[all.length - used[name]];
+    if (one) {
+      data += relaxed(name, one.value) + '\r\n';
+    }
+  });
+  log.debug('Leaving rfcHeaderData().');
+  return data + relaxed('dkim-signature', signatureLine
+    .replace(/^DKIM-Signature:/, '').replace(/(;\s*b=)[^;]*$/, '$1'));
+}
+
+// 10g-10m. OVERSIGNING (RFC 6376 section 8.15): every header a reader is
+// shown is listed in h= once more than the message carries it, so a copy
+// added above or below the signed one, or a header added where there was
+// none, changes what a verifier hashes.
+async function dkimOversigning(t, stsCrypto, raw, pem, pub) {
+  log.debug('Entering dkimOversigning().');
+  const sig = stsCrypto.dkimSign(raw, { domain: 'example.com',
+    selector: 's1', privateKeyPem: pem });
+  const h = /;\s*h=([^;]+)/.exec(sig)[1].split(':');
+  const count = function (name) {
+    log.debug('Entering count().');
+    log.debug('Leaving count().');
+    return h.filter(function (one) {
+      return one === name;
+    }).length;
+  };
+  t.check(count('from') === 2 && count('subject') === 2 &&
+          count('to') === 2 && count('date') === 2 &&
+          count('message-id') === 2,
+          '10g. From, Subject, To, Date and Message-ID listed once more ' +
+          'than they occur', h.join(':'));
+  t.check(count('cc') === 1 && count('reply-to') === 1 &&
+          count('in-reply-to') === 1 && count('references') === 1,
+          '10g. Cc, Reply-To, In-Reply-To and References, absent, listed ' +
+          'once', h.join(':'));
+  t.check(count('mime-version') === 1 && count('content-type') === 1,
+          '10g. the MIME headers are listed once, as before', h.join(':'));
+  const text = raw.toString('binary');
+  const whole = sig + '\r\n' + text;
+  t.check(nodeCrypto.verify('sha256', Buffer.from(rfcHeaderData(whole, sig),
+    'binary'), pub, Buffer.from(/b=([^;]+)$/.exec(sig)[1], 'base64')),
+          '10h. the signature verifies under an independent reading of ' +
+          'section 5.4.2');
+  t.check(stsCrypto.dkimVerify(whole, pub).ok,
+          '10h. and under dkimVerify()');
+  const prepended = sig + '\r\nFrom: mallory@example.net\r\n' + text;
+  t.check(!stsCrypto.dkimVerify(prepended, pub).ok,
+          '10i. a second From put above the signed one breaks it');
+  const at = text.search(/\r\n\r\n/);
+  const appended = sig + '\r\n' + text.slice(0, at) +
+    '\r\nFrom: mallory@example.net' + text.slice(at);
+  t.check(!stsCrypto.dkimVerify(appended, pub).ok,
+          '10j. a second From put below the signed one breaks it');
+  t.check(!stsCrypto.dkimVerify(sig + '\r\nSubject: Urgent\r\n' + text,
+                                pub).ok,
+          '10k. a second Subject breaks it');
+  t.check(!stsCrypto.dkimVerify(sig + '\r\nCc: x@example.net\r\n' + text,
+                                pub).ok,
+          '10l. a Cc added where there was none breaks it');
+  t.check(stsCrypto.dkimVerify(sig + '\r\nX-Spam-Score: 0\r\n' + text,
+                               pub).ok,
+          '10m. a header that is not signed still does not');
+  const twice = Buffer.from(text.slice(0, at) + '\r\nTo: c@example.com' +
+                            text.slice(at), 'binary');
+  const sig2 = stsCrypto.dkimSign(twice, { domain: 'example.com',
+    selector: 's1', privateKeyPem: pem });
+  const h2 = /;\s*h=([^;]+)/.exec(sig2)[1].split(':').filter(function (n) {
+    return n === 'to';
+  });
+  t.check(h2.length === 3 &&
+          stsCrypto.dkimVerify(sig2 + '\r\n' + twice.toString('binary'),
+                               pub).ok,
+          '10n. two To fields: both signed and To listed three times',
+          String(h2.length));
+  log.debug('Leaving dkimOversigning().');
 }
 
 // ---------------------------------------------------------------------------
