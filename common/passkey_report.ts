@@ -535,13 +535,34 @@ class PasskeyReport {
   // code style allows, stated as it requires.
   // Adds `from` into `into`, times `sign`; a zero is dropped. A model past
   // MAX_MODELS distinct AAGUIDs is folded into `(other)`.
+  //
+  // A KEY FACET OF THE `classical` LANE IS ADDED AS `primary` (#2444). The
+  // person's own lane was called `classical` until then, so a baseline or a
+  // change row persisted before it carries `k|<alg>|<cose>|classical`, and a
+  // change noted after it the same key as `...|primary`: summed apart, the
+  // one key would be two rows and a removal would leave the old one counted.
   private static addCounts(into: Record<string, number>,
                            from: Record<string, number>, sign: number): void {
+    // The sum it adds to may be such a row too, so its old names are moved
+    // first: a row holding both spellings of one key is never written back.
+    Object.keys(into).forEach(function (facet) {
+      if (facet.indexOf('k|') === 0 && /\|classical$/.test(facet)) {
+        const key = facet.slice(0, -'classical'.length) + 'primary';
+        const n = (into[key] || 0) + Number(into[facet] || 0);
+        delete into[facet];
+        if (n === 0) {
+          delete into[key];
+        } else {
+          into[key] = n;
+        }
+      }
+    });
     let models = Object.keys(into).filter(function (k) {
       return k.indexOf('m|') === 0;
     }).length;
     Object.keys(from || {}).forEach(function (facet) {
-      let key = facet;
+      let key = facet.indexOf('k|') === 0 && /\|classical$/.test(facet)
+        ? facet.slice(0, -'classical'.length) + 'primary' : facet;
       if (facet.indexOf('m|') === 0 && into[facet] === undefined) {
         if (models >= MAX_MODELS) {
           const parts = facet.split('|');
@@ -1021,7 +1042,7 @@ class PasskeyReport {
     const attestation: Json[] = [];
     let keys = 0;
     let pqKeys = 0;
-    const lanes: Record<string, number> = { classical: 0, pqc: 0 };
+    const lanes: Record<string, number> = { primary: 0, pqc: 0 };
     Object.keys(counts).forEach(function (facet: string): void {
       const value = Math.max(0, Number(counts[facet] || 0));
       if (!value) {
@@ -1360,8 +1381,11 @@ class PasskeyReport {
     helpers.log.debug("Leaving PasskeyReport.listOf().");
     return { list: LISTS.indexOf(name) >= 0 ? name : 'holding',
              algorithm: String(q.algorithm || '').trim(),
-             lane: q.lane === 'pqc' || q.lane === 'classical'
-               ? String(q.lane) : '',
+             // `classical` is the primary lane's name before #2444, and a
+             // link drawn by an older page still names it.
+             lane: q.lane === 'pqc' ? 'pqc'
+               : (q.lane === 'primary' || q.lane === 'classical'
+                 ? 'primary' : ''),
              // `unreported` is the list of keys whose authenticator named
              // no model.
              aaguid: aaguid === 'unreported' ? '' : aaguid,

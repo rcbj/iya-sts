@@ -150,13 +150,24 @@ class PasskeyHistoryRows {
           const one = PasskeyHistoryRows.blank(row, 'algorithm');
           one.name = String((a && a.algorithm) || '');
           one.coseAlg = PasskeyHistoryRows.num(a && a.coseAlg);
-          one.lane = String((a && a.lane) || '');
+          // A day stored before #2444 names the primary lane `classical`.
+          one.lane = String((a && a.lane) || '') === 'classical'
+            ? 'primary' : String((a && a.lane) || '');
           one.postQuantum = !!(a && a.postQuantum);
           one.count = PasskeyHistoryRows.num(a && a.count);
           out.push(one);
         });
-      const lanes = keys.byLane && typeof keys.byLane === 'object'
+      const stored = keys.byLane && typeof keys.byLane === 'object'
         ? keys.byLane : {};
+      // THE PRIMARY LANE BY ITS CURRENT NAME (#2444): a day stored before
+      // then counts it under `classical`, one stored on the day of the
+      // upgrade may hold both, and either way it is one lane and one row.
+      const lanes: Record<string, number> = {};
+      Object.keys(stored).forEach(function (lane: string): void {
+        const name = lane === 'classical' ? 'primary' : lane;
+        lanes[name] = (lanes[name] || 0) +
+          (PasskeyHistoryRows.num(stored[lane]) || 0);
+      });
       Object.keys(lanes).sort().forEach(function (lane: string): void {
         const one = PasskeyHistoryRows.blank(row, 'lane');
         one.name = lane;

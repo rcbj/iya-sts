@@ -222,7 +222,7 @@ function row(t, recorded) {
   const who = 'wea-' + require('crypto').randomBytes(3).toString('hex');
   ['unlisted', 'asked'].forEach(function (which) {
     ceremonies.record({ ceremony: 'registration', door: 'portal',
-                        username: who, role: 'mfa', lane: 'classical',
+                        username: who, role: 'mfa', lane: 'primary',
                         outcome: 'success', offered: [-7],
                         algorithm: 'ES256',
                         req: { headers: { 'user-agent': CHROME } },

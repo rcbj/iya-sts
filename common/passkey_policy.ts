@@ -2644,7 +2644,9 @@ class PasskeyPolicy {
         .trim();
       out.algorithm = algorithm;
       out.postQuantum = PasskeyPolicy.isPostQuantum(algorithm);
-      out.lane = given.lane === 'pqc' ? 'pqc' : 'classical';
+      // `primary` for anything not post-quantum (#2444; `classical` until
+      // then, which `xacml_request.js` still sends beside it).
+      out.lane = given.lane === 'pqc' ? 'pqc' : 'primary';
     }
     // THE ALGORITHMS THE KEY'S ATTESTATION WAS SIGNED WITH (#941), and
     // whether they satisfy the profile's list — decided HERE, as

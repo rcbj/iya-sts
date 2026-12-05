@@ -13486,7 +13486,7 @@ function webauthnUserHandleHolder(handle) {
       if (!isPersonEntry(stored)) {
         return;
       }
-      ['classical', 'pqc'].forEach(function (lane) {
+      ['primary', 'pqc'].forEach(function (lane) {
         const value = String((stored.attributes[userHandleAttribute(lane)] ||
                               [])[0] || '');
         if (value && !index.has(value)) {

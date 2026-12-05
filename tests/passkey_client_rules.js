@@ -122,7 +122,7 @@ function failed(userAgent, who, error, offered) {
   log.debug('Entering failed().');
   ceremonies.record({
     ceremony: 'registration', door: 'portal', username: who,
-    role: 'mfa', lane: 'classical', outcome: 'refused',
+    role: 'mfa', lane: 'primary', outcome: 'refused',
     errorCode: 'STS-AUTHN-0022', offered: offered || [-50, -49, -48, -7],
     posted: { error: error }, req: reqFor(userAgent) });
   log.debug('Leaving failed().');
@@ -310,7 +310,7 @@ function learned(t) {
     config.setOverride('webauthn.clientLearning', true);
     ceremonies.record({
       ceremony: 'registration', door: 'portal', username: second,
-      role: 'mfa', lane: 'classical', outcome: 'success',
+      role: 'mfa', lane: 'primary', outcome: 'success',
       offered: [-50, -49, -48, -7], algorithm: 'ES256', posted: {},
       req: reqFor(CHROME_ANDROID) });
     t.check(rowFor(client) === null,

@@ -207,7 +207,7 @@ async function theRow(t) {
     'both, two with none of six');
   t.equal(row.keys.total, 5, 'A5. five passkeys');
   t.equal(row.keys.postQuantum, 2, 'A6. two of them ML-DSA');
-  t.equal(JSON.stringify(row.keys.byLane), JSON.stringify({ classical: 3,
+  t.equal(JSON.stringify(row.keys.byLane), JSON.stringify({ primary: 3,
     pqc: 2 }), 'A7. by lane');
   const es256 = row.keys.byAlgorithm.filter(function (a) {
     return a.algorithm === 'ES256';
@@ -635,11 +635,41 @@ async function overHttp(t) {
   log.debug("Leaving overHttp().");
 }
 
+// THE PRIMARY LANE'S OLD NAME (#2444). A day stored before then counts
+// the person's own lane as `classical`; a day stored on the day of the
+// upgrade may hold both names. Either way the source answers one `primary`
+// row, and an algorithm row's lane reads `primary`.
+function oldLaneName(t) {
+  log.debug("Entering oldLaneName().");
+  t.log.info('=== E. a day stored with the lane\'s old name ===');
+  const rows = require('../report/passkey_history').rowsOf([
+    { day: '2026-11-01', countedAt: '2026-11-01T03:00:00.000Z',
+      people: {}, profiles: [],
+      keys: { total: 7, byLane: { classical: 2, primary: 1, pqc: 4 },
+              byAlgorithm: [{ algorithm: 'ES256', coseAlg: -7,
+                              lane: 'classical', postQuantum: false,
+                              count: 3 }] } }]);
+  const lanes = rows.filter(function (r) {
+    return r.scope === 'lane';
+  }).map(function (r) {
+    return r.name + '=' + r.count;
+  }).join(',');
+  const es256 = rows.filter(function (r) {
+    return r.scope === 'algorithm';
+  })[0] || {};
+  t.equal(lanes, 'pqc=4,primary=3',
+          'E1. `classical` and `primary` are one `primary` row');
+  t.equal(es256.lane, 'primary',
+          'E2. an algorithm row stored as `classical` reads `primary`');
+  log.debug("Leaving oldLaneName().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   await theRow(t);
   await retention(t);
   catalogChecks(t);
+  oldLaneName(t);
   await theSource(t);
   await overHttp(t);
   log.debug("Leaving run().");

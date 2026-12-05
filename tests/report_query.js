@@ -2822,7 +2822,7 @@ async function holdersChecks(t) {
     }).join(','), 'ES256,ML-DSA-65,ES256', 'each with its own algorithm');
     t.equal(adaKeys.map(function (row) {
       return row.lane;
-    }).join(','), 'classical,pqc,classical', 'and its own lane');
+    }).join(','), 'primary,pqc,primary', 'and its own lane');
     t.equal(adaKeys.map(function (row) {
       return row.credentialId;
     }).join(','), 'c-primary--7,c-primary--49,c-mfa--7', 'and its own id');
@@ -3075,7 +3075,7 @@ async function holdersChecks(t) {
       return row.username + '/' + row.channel + '/' + row.algorithm + '/' +
         row.lane + '/' + row.format;
     }).sort().join(','),
-      'ada/app/ML-DSA-65/pqc/dc+sd-jwt,ada/web/ES256/classical/dc+sd-jwt',
+      'ada/app/ML-DSA-65/pqc/dc+sd-jwt,ada/web/ES256/primary/dc+sd-jwt',
       'one row per KIND of live copy, with channel, algorithm, lane and ' +
       'format');
     const webRow = issued.rows.filter(function (row) {

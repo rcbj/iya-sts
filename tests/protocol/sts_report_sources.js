@@ -409,7 +409,7 @@ async function test() {
                   { adminEnrolment: "on" }), "turned adminEnrolment on");
   const begin = function () {
     return admin.api("POST", "/admin-api/users/begin-passkey-enrolment",
-                     { user: HOLDER, lane: "classical", kind: "passkey" });
+                     { user: HOLDER, lane: "primary", kind: "passkey" });
   };
   const finish = function (begun, credential) {
     return admin.api("POST", "/admin-api/users/finish-passkey-enrolment",
