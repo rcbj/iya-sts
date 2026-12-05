@@ -38,11 +38,16 @@ const openpgp = require('openpgp');
 const log = require('bunyan').createLogger({ name: 'openpgp_engine_config',
   level: process.env.LOG_LEVEL || 'info' });
 
-// A key for an address: RSA of `bits`, or Ed25519 (v4).
-async function keyFor(address, bits) {
+// A key for an address: RSA of `bits`, or Ed25519 (v4). `date` is the
+// signature's creation time, the same instant the engine later judges it
+// at: OpenPGP stores that time in whole seconds, and an RSA-2048 generation
+// crosses a second often enough that a signature stamped with the wall
+// clock is in the future relative to an instant taken first (the unit
+// failure of 2026-12-05).
+async function keyFor(address, bits, date) {
   log.debug("Entering keyFor(). " + bits);
   const options = { userIDs: [{ name: 'engine test', email: address }],
-                    format: 'object' };
+                    format: 'object', date: date };
   if (bits) {
     Object.assign(options, { type: 'rsa', rsaBits: bits });
   } else {
@@ -53,12 +58,13 @@ async function keyFor(address, bits) {
   return made;
 }
 
-// `gpg --clearsign`, as openpgp.js writes it.
-async function clearsign(text, privateKey) {
+// `gpg --clearsign`, as openpgp.js writes it. `date` is the signature's
+// creation time, for the same reason as `keyFor()`.
+async function clearsign(text, privateKey, date) {
   log.debug("Entering clearsign().");
   const out = await openpgp.sign({
     message: await openpgp.createCleartextMessage({ text: text + '\n' }),
-    signingKeys: privateKey,
+    signingKeys: privateKey, date: date,
     config: { minRSABits: 1024 } });
   log.debug("Leaving clearsign().");
   return out;
@@ -82,6 +88,8 @@ async function run(t) {
   const stsCrypto = require('../common/crypto');
   const engine = require('../common/crypto_impl/openpgp_engine.js');
   const errorCodes = require('../common/error_codes');
+  // Taken once and given to every signature, so judgment and creation are
+  // the same second. See `keyFor()`.
   const now = new Date();
 
   t.log.info('A. the config');
@@ -107,7 +115,7 @@ async function run(t) {
           'unauthenticated messages; no compression, no version line');
 
   t.log.info('B. an RSA-2048 key');
-  const short = await keyFor('short@example.org', 2048);
+  const short = await keyFor('short@example.org', 2048, now);
   const read = await stsCrypto.openpgpReadKey(short.publicKey.armor(),
                                               { at: now });
   t.check(!read.ok && errorCodes.codeOf(read) === 'STS-OPENPGP-0004' &&
@@ -119,7 +127,7 @@ async function run(t) {
   t.check(!!described.signing && described.signing.bits === 2048,
           'B. describeKey() still lists its 2048-bit signing key, for the ' +
           'policy to judge');
-  const signed = await clearsign('engine test', short.privateKey);
+  const signed = await clearsign('engine test', short.privateKey, now);
   const verified = await engine.verifyCleartext(signed, parsed.key, now);
   t.check(!verified.ok && verified.reason === 'other-key',
           'B. the engine will not verify a signature by it',
@@ -133,7 +141,7 @@ async function run(t) {
   t.check(!!refused, 'B. nor encrypt to it', refused);
 
   t.log.info('C. the library\'s global config made hostile');
-  const good = await keyFor('good@example.org', 0);
+  const good = await keyFor('good@example.org', 0, now);
   const saved = {};
   const hostile = {
     preferredCompressionAlgorithm: openpgp.enums.compression.zlib,
