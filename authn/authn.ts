@@ -6652,9 +6652,11 @@ class Authn {
     if (typeof given.coseAlg === 'number') {
       credential.coseAlg = given.coseAlg;
     }
-    // And the passkey's lane (#643).
-    if (given.lane === 'classical' || given.lane === 'pqc') {
-      credential.lane = String(given.lane);
+    // And the passkey's lane (#643): `primary` or `pqc`, and `classical`,
+    // the primary lane's name until #2444, recorded as `primary`.
+    const givenLane = webauthnPolicy.laneOf(given.lane);
+    if (givenLane === 'primary' || givenLane === 'pqc') {
+      credential.lane = givenLane;
     }
     // WHICH WEBAUTHN CEREMONY, AND WHETHER THE KEY'S ATTESTATION IS TRUSTED
     // (#723): the evidence `common/phishing_resistance.ts` reads for OpenID
@@ -7764,7 +7766,7 @@ class Authn {
       facts.lane = algorithm.lane;
     } else if (credential.algorithm) {
       facts.algorithm = String(credential.algorithm);
-      facts.lane = String(credential.lane || 'classical');
+      facts.lane = webauthnPolicy.laneOf(credential.lane) || 'primary';
     }
     const out = passkeyPolicy.refusalFor('sign-in', facts);
     log.debug("Leaving Authn.passkeySignInRefusal(). " +
@@ -7819,7 +7821,7 @@ class Authn {
     try {
       const registration = String((body && body.mode) || '') === 'create';
       const role = step.passwordless ? 'primary' : 'mfa';
-      const lane = String(step.lane || 'classical');
+      const lane = webauthnPolicy.laneOf(step.lane) || 'primary';
       const v = verdict || {};
       const posted = (body && body.posted) || {};
       const keys = credentials.keysOf(step.username);
@@ -9603,7 +9605,7 @@ class Authn {
             (extra.credential.coseAlg ? ' (' + extra.credential.coseAlg + ')'
                                       : '')
           : undefined,
-        // AND ITS LANE (#643): `classical` or `pqc`.
+        // AND ITS LANE (#643): `primary` or `pqc` (#2444).
         credentialLane: extra.credential && extra.credential.lane
           ? String(extra.credential.lane) : undefined,
         // The caller's own sentence where it has one. A federated sign-in's
@@ -14530,7 +14532,7 @@ class Authn {
         // THE LAST CEREMONY THAT DID NOT COMPLETE (#1105): its error name.
         failed: due.failed ? String(due.failed.error || 'Error') : '',
         separate: due.method === 'alongside' &&
-                  this.deps.postLogin.lane('alongside') === 'classical',
+                  this.deps.postLogin.lane('alongside') === 'primary',
         snoozeDays: Number(due.snoozeDays) || 0,
         deadline: Number(due.deadline) > 0
           ? new Date(Number(due.deadline)).toISOString() : '' };
@@ -18232,17 +18234,18 @@ class Authn {
     // A post-login step's lane is the activity's, never the page's (#1096).
     const chosenLane = mode === 'create' && lane && !step.postLogin
       ? webauthnPolicy.enrolmentLane(String(lane)) : '';
-    if (chosenLane && chosenLane !== String(step.lane || 'classical')) {
+    if (chosenLane &&
+        chosenLane !== (webauthnPolicy.laneOf(step.lane) || 'primary')) {
       step.lane = chosenLane;
       step.userHandle = '';
       pendingMfa.set(mfaId, step);
     } else if (mode === 'create' && !step.lane &&
-               webauthnPolicy.enrolmentLane('') !== 'classical') {
+               webauthnPolicy.enrolmentLane('') !== 'primary') {
       step.lane = webauthnPolicy.enrolmentLane('');
       step.userHandle = '';
       pendingMfa.set(mfaId, step);
     }
-    const stepLane = String(step.lane || 'classical');
+    const stepLane = webauthnPolicy.laneOf(step.lane) || 'primary';
     // THE USER HANDLE THE CREDENTIAL IS CREATED UNDER (#474), on the step
     // so the registration branch records the one the browser was given —
     // the lane's (#643).
@@ -18366,7 +18369,7 @@ class Authn {
           passwordless && mode === 'get' ? username
             : String(this.deps.passkeyPolicy.displayNameFor(username,
                                                             username)),
-          mode === 'create' ? stepLane : 'classical'),
+          mode === 'create' ? stepLane : 'primary'),
           { id: String(step.userHandle || '') }),
         // EVERY key of this role, because a person may hold several and the
         // authenticator picks; empty on the enrolment path.
@@ -18427,7 +18430,7 @@ class Authn {
     const key = credentials.keysOf(username).filter(function (one) {
       return String(one.credentialId) === String(step.upgradeKey || '');
     })[0] || null;
-    const lane = String(held.lane || 'classical');
+    const lane = webauthnPolicy.laneOf(held.lane) || 'primary';
     const fallback = proof ? null : { asksPostQuantum: true,
                                       classical: false, retrying: false,
                                       upgrade: true };
@@ -19375,7 +19378,7 @@ class Authn {
                  'after signing in',
         detail: { activity: String(step.postLogin.activity),
                   algorithm: String(verdict.algorithm || ''),
-                  lane: String(step.lane || 'classical'),
+                  lane: webauthnPolicy.laneOf(step.lane) || 'primary',
                   profile: String(step.postLogin.profile || '') }
       });
       this.finishPostLogin(req, res, base, step);
@@ -19453,7 +19456,8 @@ class Authn {
         coseAlg: Number(verdict.coseAlg) || undefined,
         // AND ITS LANE (#643): the stored key's, or the step's for a key
         // just registered.
-        lane: String(answered.lane || step.lane || 'classical'),
+        lane: webauthnPolicy.laneOf(answered.lane || step.lane) ||
+              'primary',
         ceremony: registered ? 'registration' : 'assertion',
         attestationTrusted: !registered && answered.attestationTrusted ===
                             true } };
@@ -20888,10 +20892,11 @@ class Authn {
     // passkey is refused here, before any challenge is armed. Allowed, it is
     // carried on the step like the lane — `classicalOnly`, read back by the
     // registration branch for section 7.1's offered-algorithm check — and
-    // the lane is the classical one while both lanes are on. An ordinary
+    // the lane is the primary one while both lanes are on. An ordinary
     // request after a retry puts the step back on the realm's own list.
     const retry = String(algorithms || '') === 'classical';
-    let stepLane = String(lane || '');
+    // `classical` in a body is the primary lane's old name (#2444).
+    let stepLane = webauthnPolicy.laneOf(lane);
     if (retry) {
       this.deps.passkeyPolicy.select(String(found.step.username || ''),
         found.step.authn && found.step.authn.application);
@@ -21449,7 +21454,8 @@ class Authn {
           // And no wider than what the options offered under the step's
           // passkey profile (#940), recorded when they were armed.
           expectedAlgorithms: webauthnPolicy.heldToOffer(
-            webauthnPolicy.algorithmIds(step.lane || 'classical',
+            webauthnPolicy.algorithmIds(
+              webauthnPolicy.laneOf(step.lane) || 'primary',
                                         !!step.classicalOnly),
             step.offered)
         });
@@ -21563,7 +21569,7 @@ class Authn {
               // The handle the page created it under (#474), and the lane
               // the step was armed in (#643).
               userHandle: step.userHandle || undefined,
-              lane: String(step.lane || 'classical'),
+              lane: webauthnPolicy.laneOf(step.lane) || 'primary',
               userVerified: !!(verdict.flags && verdict.flags.uv),
               aaguid: verdict.aaguid || null,
               algorithm: verdict.algorithm || null,

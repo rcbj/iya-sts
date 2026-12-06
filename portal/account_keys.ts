@@ -260,7 +260,7 @@ class AccountKeys {
                         lanes: webauthnPolicy.lanes() };
     if (pending) {
       const rpId = authn.rpIdOf(base);
-      const lane = String(pending.lane || 'classical');
+      const lane = webauthnPolicy.laneOf(pending.lane) || 'primary';
       // THE NAME THE PROMPT SHOWS (#533), the policy's userDisplayName
       // first — the post-quantum lane's naming ML-DSA (#643).
       const user = credentials.laneUser(username,
@@ -323,7 +323,7 @@ class AccountKeys {
     const held = waiting || {};
     const reported = !!credential && typeof credential === 'object' &&
       Object.prototype.hasOwnProperty.call(credential, 'capabilities');
-    const lane = String(held.lane || 'classical');
+    const lane = webauthnPolicy.laneOf(held.lane) || 'primary';
     const classicalOnly = held.classicalOnly === true;
     const offers = reported && !held.upgrade && !!held.id &&
       !classicalOnly &&
@@ -458,8 +458,9 @@ class AccountKeys {
       // checks. `body.role` is not passed (#1135): it is ignored.
       const begun: Json = credentials.beginKeyEnrolment(username, {
         kind: String(body.kind || ''),
-        // The lane (#643), refused there where the realm does not offer it.
-        lane: String(body.lane || 'classical'),
+        // The lane (#643), refused there where the realm does not offer it;
+        // `classical`, the primary lane's name until #2444, is still taken.
+        lane: webauthnPolicy.laneOf(body.lane) || 'primary',
         // The classical retry (#944), refused there where it is forbidden.
         classicalOnly: String(body.algorithms || '') === 'classical' });
       if (!begun.ok) {
@@ -472,7 +473,7 @@ class AccountKeys {
         actor: username, outcome: 'success',
         summary: username + ' started creating a passkey',
         detail: { kind: begun.kind || 'any',
-                  lane: begun.lane || 'classical',
+                  lane: begun.lane || 'primary',
                   classicalOnly: !!begun.classicalOnly,
                   excluded: begun.exclude.length,
                   address: websecurity.addressOf(req) }

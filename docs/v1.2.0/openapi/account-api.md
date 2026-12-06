@@ -1347,7 +1347,7 @@ The door of the portal's `POST /portal/activate`.
 | `enrolment_id` | empty, or string |  | `key`: the pending registration. |
 | `key_role` | empty, or one of `none`, `primary`, `mfa` |  | Before #1135: `primary` or `mfa` registers a passkey, `none` does not; `passkey` says the same. |
 | `kind` | empty, or one of `passkey`, `security-key` |  | `setup`: where the passkey lives. |
-| `lane` | empty, or one of `classical`, `pqc` |  | `setup`: `classical` (the default) or `pqc`, where the realm offers a post-quantum passkey beside a classical one. |
+| `lane` | empty, or one of `primary`, `pqc`, `classical` |  | `setup`: `primary` (the default, the person's own user handle) or `pqc` (the second handle), where the realm offers a post-quantum passkey beside a classical one. `classical` is the deprecated name of `primary` (#2444): still accepted, read as `primary`, and never answered. |
 | `passkey` | empty, or one of `0`, `1`, `true`, `false`, `on`, `off`, `yes`, `no` |  | `setup`: `1` registers a passkey. |
 | `password` | string |  | `setup`: the password to set. |
 | `step` | empty, or one of `setup`, `key`, `totp` |  | Which step this answers. |
@@ -6968,7 +6968,7 @@ Scope: `account:manage`.
 | `credential` | string |  | `finish`: the browser's ceremony result, as JSON. |
 | `enrolment_id` | empty, or string |  | `finish`: the pending enrolment the ceremony answers. |
 | `kind` | empty, or one of `passkey`, `security-key` |  | `begin`: which call to action was pressed. |
-| `lane` | empty, or one of `classical`, `pqc` |  | `begin`: `classical` (the default) or `pqc`, where the realm offers a post-quantum passkey beside a classical one. |
+| `lane` | empty, or one of `primary`, `pqc`, `classical` |  | `begin`: `primary` (the default, the person's own user handle) or `pqc` (the second handle), where the realm offers a post-quantum passkey beside a classical one. `classical` is the deprecated name of `primary` (#2444): still accepted, read as `primary`, and never answered. |
 | `role` | empty, or one of `primary`, `mfa` |  | Ignored since #1135: a passkey carries no role. |
 
 **200**: The answer.

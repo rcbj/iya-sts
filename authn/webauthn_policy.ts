@@ -151,17 +151,36 @@ const PQC_ALGS = passkeyPolicy.POST_QUANTUM_ALGORITHMS.slice();
 // (`credentials.beginKeyEnrolment()`).
 //
 // **OFF BY DEFAULT** (`webauthn.pqcAlongsideClassical`, per realm), and off
-// is every ceremony exactly as it was: `lanes()` is `['classical']`, and the
-// classical lane's list is the configured one, ML-DSA included.
+// is every ceremony exactly as it was: `lanes()` is `['primary']`, and the
+// primary lane's list is the configured one, ML-DSA included.
+//
+// **THE PERSON'S OWN LANE IS `primary`, NOT `classical` (#2444, rcbj
+// 2026-12-05).** A lane names the USER HANDLE a passkey is made under, not
+// its algorithm: with the switch off the one lane holds whatever the
+// configured list made, an ML-DSA-87 passkey included, and the audit log
+// said `lane=classical ... algorithm=ML-DSA-87`, which reads as a
+// contradiction. Only the post-quantum lane is ever stored on a key row
+// (`lane: 'pqc'`; a row without one is the primary lane), so no stored
+// value changes. **`classical` IS STILL ACCEPTED wherever a lane is read**
+// (a body, a form, a step, an older audit row) through `laneOf()`, the one
+// place that spelling is read, for the backwards compatibility 1.0.0
+// promised.
 // **`webauthn.pqcOnly` WINS** where both reach the process (a write of the
 // pair is refused, `laneWriteRule()`, but an environment variable or a file
 // is not a write): the realm then requests ML-DSA only, so there is one lane.
 // ---------------------------------------------------------------------------
 /**
- * The passkey lanes (#643): `classical` (the configured list without ML-DSA,
- * under the person's handle) and `pqc` (ML-DSA only, under a second handle).
+ * The passkey lanes (#643, #2444): `primary` (under the person's own handle;
+ * the configured list without ML-DSA while both lanes are on) and `pqc`
+ * (ML-DSA only, under a second handle).
  */
-const LANES = ['classical', 'pqc'];
+const LANES = ['primary', 'pqc'];
+
+/** The lane under the person's own handle (#2444). */
+const PRIMARY_LANE = 'primary';
+
+/** Its name until #2444, still read as it on every input. */
+const LEGACY_PRIMARY_LANE = 'classical';
 
 // THE INSECURE ONES (2026-10-01), by name: the verifier's
 // `INSECURE_COSE_ALGS` read through its own table, so the two cannot list
@@ -872,13 +891,13 @@ class WebauthnPolicy {
    *
    * A name it cannot verify is dropped with a warning; when nothing usable
    * is left it falls back to ES256 and RS256. A `lane` (#643) narrows the
-   * list while `webauthn.pqcAlongsideClassical` is on: `classical` to the
+   * list while `webauthn.pqcAlongsideClassical` is on: `primary` to the
    * names that are not ML-DSA (ES256 and RS256 where that leaves none),
    * `pqc` to ML-DSA (all three where the list names none). With the switch
    * off a lane changes nothing. `classicalOnly` (#944) asks for the
    * classical retry's list instead (`classicalRetryAlgorithms()`), and is
    * ignored where the realm forbids that retry.
-   * @param lane - `classical` or `pqc`, or nothing for the configured list
+   * @param lane - `primary` or `pqc`, or nothing for the configured list
    * @param classicalOnly - the classical retry of a registration (#944)
    * @returns the algorithm names
    */
@@ -956,11 +975,11 @@ class WebauthnPolicy {
 
   /**
    * The lane a new passkey is made in (#718 on #643's lanes): the one asked
-   * for, and `classical` where none is; but the post-quantum lane for a
-   * classical choice or none while the passkey policy requires a
+   * for, and `primary` where none is; but the post-quantum lane for a
+   * primary choice or none while the passkey policy requires a
    * post-quantum passkey at registration and both lanes are offered —
    * `lanes()` then offers it alone, and a classical-lane credential would
-   * be one the policy refuses, made under the classical handle, replacing
+   * be one the policy refuses, made under the person's own handle, replacing
    * the person's classical passkey on the device. An unknown lane is
    * returned as it is, for `laneRefusal()` to refuse.
    *
@@ -969,12 +988,12 @@ class WebauthnPolicy {
    */
   enrolmentLane(asked: string): string {
     const { log } = this.deps;
-    const wanted = String(asked || '');
+    const wanted = WebauthnPolicy.laneOf(asked);
     log.debug('Entering WebauthnPolicy.enrolmentLane(). ' + wanted);
-    const out = (wanted === '' || wanted === 'classical') &&
+    const out = (wanted === '' || wanted === PRIMARY_LANE) &&
                 this.alongsideClassical() &&
                 this.registersPostQuantumOnly()
-      ? 'pqc' : (wanted || 'classical');
+      ? 'pqc' : (wanted || PRIMARY_LANE);
     log.debug('Leaving WebauthnPolicy.enrolmentLane(). ' + out);
     return out;
   }
@@ -1003,8 +1022,8 @@ class WebauthnPolicy {
   // refused the moment the key was written (STS-AUTHN-0356), so the retry
   // would be a ceremony spent on a refusal knowable before it. The retry's
   // list is the lane's own less
-  // ML-DSA — `lanedAlgorithms('classical')` while both lanes are on, since a
-  // classical passkey belongs in the classical lane, under its handle — and
+  // ML-DSA — `lanedAlgorithms('primary')` while both lanes are on, since a
+  // classical passkey belongs in the primary lane, under its handle — and
   // `FALLBACK_ALGS` where that leaves nothing.
   // ---------------------------------------------------------------------------
   /**
@@ -1063,9 +1082,9 @@ class WebauthnPolicy {
   }
 
   /**
-   * The lane a classical retry is made in (#944): the classical lane while
+   * The lane a classical retry is made in (#944): the primary lane while
    * both lanes are offered, whatever lane failed; the lane asked for (or
-   * `classical`) otherwise, where there is only one.
+   * `primary`) otherwise, where there is only one.
    *
    * @param lane - the lane the failed registration was armed in
    * @returns the lane
@@ -1073,8 +1092,8 @@ class WebauthnPolicy {
   classicalRetryLane(lane?: string): string {
     const { log } = this.deps;
     log.debug('Entering WebauthnPolicy.classicalRetryLane().');
-    const out = this.alongsideClassical() ? 'classical'
-                                          : String(lane || 'classical');
+    const out = this.alongsideClassical() ? PRIMARY_LANE
+      : (WebauthnPolicy.laneOf(lane) || PRIMARY_LANE);
     log.debug('Leaving WebauthnPolicy.classicalRetryLane(). ' + out);
     return out;
   }
@@ -1153,7 +1172,7 @@ class WebauthnPolicy {
   // with both lanes on, the upgrade ADDS the ML-DSA key in the
   // post-quantum lane under that lane's user handle and keeps the classical
   // one (#643's two lanes, `alongside`); OFF, the ML-DSA key REPLACES the
-  // classical one in place, under the classical lane's handle — on one
+  // classical one in place, under the primary lane's handle — on one
   // authenticator the new discoverable credential then replaces the old
   // one on the device too, which is what "in place" means there (`replace`).
   //
@@ -1245,14 +1264,14 @@ class WebauthnPolicy {
 
   /**
    * The lane an upgrade's new key is made in (#939): `pqc` beside the
-   * classical key, `classical` in its place.
+   * classical key, `primary` in its place.
    *
-   * @returns `pqc` or `classical`
+   * @returns `pqc` or `primary`
    */
   upgradeLane(): string {
     const { log } = this.deps;
     log.debug('Entering WebauthnPolicy.upgradeLane().');
-    const out = this.upgradeMode() === 'alongside' ? 'pqc' : 'classical';
+    const out = this.upgradeMode() === 'alongside' ? 'pqc' : PRIMARY_LANE;
     log.debug('Leaving WebauthnPolicy.upgradeLane(). ' + out);
     return out;
   }
@@ -1719,7 +1738,7 @@ class WebauthnPolicy {
         });
         log.debug('Leaving registrationAlgorithmsAllowed() add().');
       };
-      ['', 'classical', 'pqc'].forEach((lane) => {
+      ['', PRIMARY_LANE, 'pqc'].forEach((lane) => {
         add(this.algorithmsOffered(lane));
       });
       if (this.classicalRetryRefusal().ok) {
@@ -1729,6 +1748,24 @@ class WebauthnPolicy {
     });
     log.debug('Leaving WebauthnPolicy.registrationAlgorithmsAllowed(). ' +
               out.length + ' algorithm(s).');
+    return out;
+  }
+
+  /**
+   * A lane as given, in its current name (#2444): `primary` for `primary`
+   * and for `classical`, its name until #2444, which every input still
+   * accepts; '' for none; anything else as it is, so `laneRefusal()` can
+   * refuse it by name. THE ONE PLACE THE OLD SPELLING IS READ.
+   *
+   * @param given - a lane from a body, a form, a step or a stored row
+   * @returns the lane
+   */
+  static laneOf(given: unknown): string {
+    helpers.log.debug('Entering WebauthnPolicy.laneOf().');
+    const wanted = given === undefined || given === null ? ''
+      : String(given);
+    const out = wanted === LEGACY_PRIMARY_LANE ? PRIMARY_LANE : wanted;
+    helpers.log.debug('Leaving WebauthnPolicy.laneOf(). ' + out);
     return out;
   }
 
@@ -1787,8 +1824,8 @@ class WebauthnPolicy {
   }
 
   /**
-   * The lanes a new passkey may be created in here: `classical` alone while
-   * the switch is off, `classical` and `pqc` while it is on.
+   * The lanes a new passkey may be created in here: `primary` alone while
+   * the switch is off, `primary` and `pqc` while it is on.
    *
    * @returns the lanes, in the order a page offers them
    */
@@ -1799,7 +1836,7 @@ class WebauthnPolicy {
     // at registration (#718), or the passkey profile offers ML-DSA only
     // (#940's `pq-only`): a page then asks no question, and
     // `enrolmentLane()` makes its default this lane.
-    const out = !this.alongsideClassical() ? ['classical']
+    const out = !this.alongsideClassical() ? [PRIMARY_LANE]
       : (this.registersPostQuantumOnly() ? ['pqc'] : LANES.slice());
     log.debug('Leaving WebauthnPolicy.lanes(). ' + out.join(','));
     return out;
@@ -1814,12 +1851,13 @@ class WebauthnPolicy {
   /**
    * Decides whether a new passkey may be created in a lane.
    *
-   * @param lane - `classical` or `pqc`
+   * @param lane - `primary` or `pqc` (`classical`, its old name, as
+   *   `primary`)
    * @returns `{ ok: true }`, or `{ ok: false, why }` carrying an error code
    */
   laneRefusal(lane: string) {
     const { log, errorCodes } = this.deps;
-    const wanted = String(lane || '');
+    const wanted = WebauthnPolicy.laneOf(lane);
     log.debug('Entering WebauthnPolicy.laneRefusal(). lane=' + wanted);
     if (LANES.indexOf(wanted) < 0) {
       log.debug('Leaving WebauthnPolicy.laneRefusal(). Not a lane.');
@@ -1949,7 +1987,9 @@ class WebauthnPolicy {
    * Returns the offered algorithms as COSE identifiers for
    * `pubKeyCredParams`, in the same order.
    *
-   * @param lane - `classical` or `pqc` (#643), as `algorithmsOffered()`
+   * @param lane - `primary` or `pqc` (#643; `classical`, the primary
+   *   lane's name until #2444, is read as `primary`), as
+   *   `algorithmsOffered()`
    * @param classicalOnly - the classical retry (#944), as
    *   `algorithmsOffered()`
    * @returns the COSE algorithm identifiers
@@ -2163,7 +2203,7 @@ class WebauthnPolicy {
    * asks for `direct` attestation.
    * @param rpId - the relying party id
    * @param kind - `passkey` or `security-key`, as the person chose, if any
-   * @param lane - `classical` or `pqc` (#643), the lane the enrolment was
+   * @param lane - `primary` or `pqc` (#643), the lane the enrolment was
    *   begun in; it decides the algorithms and nothing else
    * @param classicalOnly - the classical retry (#944): the algorithms less
    *   ML-DSA, where the realm allows it
@@ -2617,7 +2657,9 @@ export = {
   requestsPostQuantumOnly: slot.forward('requestsPostQuantumOnly'),
   heldToOffer: WebauthnPolicy.heldToOffer,
   laneWriteRule: WebauthnPolicy.laneWriteRule,
+  laneOf: WebauthnPolicy.laneOf,
   LANES: LANES,
+  PRIMARY_LANE: PRIMARY_LANE,
   PQC_ALGS: PQC_ALGS,
   INSECURE_ALGS: INSECURE_ALGS,
   creationOptions: slot.forward('creationOptions'),

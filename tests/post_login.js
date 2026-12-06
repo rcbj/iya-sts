@@ -214,7 +214,7 @@ function childMain() {
     // cat's are rows only.
     const enrol = async function (name, authenticator) {
       const begun = credentials.beginKeyEnrolment(name,
-        { kind: 'passkey', lane: 'classical' });
+        { kind: 'passkey', lane: 'primary' });
       const done = await credentials.confirmKeyEnrolment(name,
         begun.enrolmentId,
         authenticator.register(begun.challenge, begun.userHandle),

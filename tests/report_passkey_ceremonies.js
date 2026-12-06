@@ -93,14 +93,16 @@ function ring() {
     ceremony(9, 'success', { ceremony: 'assertion', door: 'portal',
       algorithm: 'ES256', postQuantum: false, attachment: 'platform',
       client: 'Chrome 141 on macOS 15|conditionalGet,hybridTransport' }),
-    // A classical-only registration that failed: not an ML-DSA one.
+    // A classical-only registration that failed: not an ML-DSA one. Its
+    // lane is spelt `classical`, the primary lane's name until #2444, as a
+    // row written before 1.2.0 says it.
     ceremony(5, 'refused', { ceremony: 'registration', door: 'portal',
       role: 'mfa', lane: 'classical',
       offered: 'ES256,RS256|learned: Safari 18 on iOS 18',
       client: 'Safari 18 on iOS 18', clientError: 'NotAllowedError' }),
     // A classical sign-in, and its mismatch row.
     ceremony(6, 'success', { ceremony: 'assertion', door: 'usernameless',
-      role: 'primary', lane: 'classical', offered: 'ES256,ML-DSA-65',
+      role: 'primary', lane: 'primary', offered: 'ES256,ML-DSA-65',
       algorithm: 'ES256', client: 'Edge 141 on Windows 11',
       application: 'app-two', durationMs: 300 }),
     { seq: 7, at: AT - 7000, action: 'webauthn.algorithm-mismatch',
@@ -188,6 +190,16 @@ function projection(t) {
     narrowed.postQuantumOffered === false && one.offerRule === '',
     'B3-ii. a client rule after the offer\'s first bar (#1112) is its own ' +
     'column, and the names are read before it', JSON.stringify(narrowed));
+  const byActor = function (actor) {
+    return rows.filter(function (r) {
+      return r.actor === actor;
+    })[0] || {};
+  };
+  t.check(byActor('p5').lane === 'primary' &&
+    byActor('p6').lane === 'primary' && byActor('p4').lane === 'pqc',
+    'B3-iv. the lane is `primary` whether the row says `primary` or, ' +
+    'written before #2444, `classical`; `pqc` is unchanged',
+    JSON.stringify([byActor('p5').lane, byActor('p6').lane]));
   const mismatch = rows.filter(function (r) {
     return r.kind === 'algorithm-mismatch';
   })[0] || {};
@@ -285,6 +297,39 @@ async function definitions(t) {
     return r.actor + ':' + r.durationMs;
   }).join(','), 'p1:4200,p4:900',
     'C6. durations filter and sort as numbers', JSON.stringify(slow));
+  // #2444: a definition saved while the primary lane was called
+  // `classical` still selects that lane, and finds the rows written under
+  // either name.
+  const actorsWhere = async function (where) {
+    const answer = await readWith(ring(), { source: 'passkeyCeremonies',
+      select: ['actor', 'lane'], where: where, limit: 20 });
+    return ((answer && answer.rows) || []).map(function (r) {
+      return r.actor + ':' + r.lane;
+    }).sort().join(',');
+  };
+  const oldName = await actorsWhere({ op: 'eq', field: 'lane',
+    value: 'classical' });
+  const newName = await actorsWhere({ op: 'eq', field: 'lane',
+    value: 'primary' });
+  t.check(oldName === 'p5:primary,p6:primary' && newName === oldName,
+    'C7. `lane eq classical` and `lane eq primary` both find the two ' +
+    'primary-lane rows, the one written as `classical` among them',
+    oldName + ' | ' + newName);
+  const inOld = await actorsWhere({ op: 'in', field: 'lane',
+    value: ['classical'] });
+  const notOld = await actorsWhere({ op: 'ne', field: 'lane',
+    value: 'classical' });
+  t.check(inOld === oldName && notOld.indexOf('primary') < 0 &&
+    notOld.indexOf('p4:pqc') >= 0,
+    'C8. `in` and `ne` read `classical` as `primary` too',
+    inOld + ' | ' + notOld);
+  const grouped = await readWith(ring(), { source: 'passkeyCeremonies',
+    where: { op: 'eq', field: 'kind', value: 'ceremony' },
+    aggregate: 'count', groupBy: ['lane'], limit: 100 });
+  t.check(counts(grouped, 'lane').indexOf('primary=2') >= 0 &&
+    counts(grouped, 'lane').indexOf('classical') < 0,
+    'C9. a count by lane has one `primary` group holding both spellings',
+    counts(grouped, 'lane'));
   log.debug('Leaving definitions().');
 }
 

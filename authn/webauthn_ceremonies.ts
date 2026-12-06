@@ -46,7 +46,12 @@
 //                  key's enrolled role, recorded on registrations too; a
 //                  key has none now, so a registration row written since
 //                  carries '' and an older one keeps what it had
-//   lane           `classical` or `pqc` (#643)
+//   lane           `primary` or `pqc` (#643): the user handle the key is
+//                  made under, never its algorithm. The primary lane was
+//                  `classical` until #2444, so a row written before then
+//                  says `classical`, and the `passkeyCeremonies` report
+//                  source reads it as `primary`; a door's `classical` is
+//                  recorded as `primary` here
 //   application    (#1108) the application the ceremony was for — the
 //                  pending sign-in's client or relying party — or '' where
 //                  none is in play (`/portal/keys`, a device link, an
@@ -515,7 +520,13 @@ class WebauthnCeremonies {
           // TWELVE, IN THIS ORDER (#1108): the header lists them, and
           // `audit.js` keeps the first twelve keys of a detail.
           ceremony: ceremony, door: door, role: String(e.role || ''),
-          lane: String(e.lane || ''),
+          // THE LANE BY ITS CURRENT NAME (#2444), whatever spelling a door
+          // or a step carried over an upgrade handed in. Required when a
+          // row is written, never at load: `webauthn_policy` reaches
+          // `passkey_policy`, which this module requires, and a load-time
+          // require back is the cycle `passkey_clients.ts` avoids the same
+          // way.
+          lane: require('./webauthn_policy').laneOf(e.lane),
           application: String(e.application || '').slice(0, 120),
           durationMs: durationMs,
           offered: WebauthnCeremonies.namesOf(e.offered).join(',') +

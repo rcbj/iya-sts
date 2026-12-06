@@ -333,10 +333,12 @@ function childMain() {
     const offeredAlongside = webauthnPolicy.postQuantumUpgradeOffered();
     config.clearOverride('webauthn.pqcAlongsideClassical');
     const offered = webauthnPolicy.postQuantumUpgradeOffered();
-    note(laneOn === 'classical' &&
-         webauthnPolicy.classicalRetryLane('classical') === 'classical' &&
+    note(laneOn === 'primary' &&
+         webauthnPolicy.classicalRetryLane('classical') === 'primary' &&
+         webauthnPolicy.classicalRetryLane('primary') === 'primary' &&
          offeredAlongside === true && offered === true,
-         'A4. with both lanes on the retry is made in the classical lane, ' +
+         'A4. with both lanes on the retry is made in the primary lane ' +
+         '(asked by its old name `classical` too, #2444), ' +
          'and #939\'s upgrade stays offered',
          JSON.stringify({ lane: laneOn, offeredAlongside: offeredAlongside,
                           offered: offered }));

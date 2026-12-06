@@ -2298,7 +2298,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `kind` | one of `passkey`, `security-key` |  | Which kind of authenticator to ask for; the realm's attachment setting decides either way. |
-| `lane` | one of `classical`, `pqc` |  | The lane (#643) where the realm offers both (webauthn.pqcAlongsideClassical); the classical one otherwise. |
+| `lane` | one of `primary`, `pqc`, `classical` |  | The lane (#643) where the realm offers both (webauthn.pqcAlongsideClassical): `primary`, the person's own user handle, or `pqc`; `primary` otherwise. `classical` is the deprecated name of `primary` (#2444): still accepted, read as `primary`, and never answered. |
 | `role` | string |  | Ignored since #1135: a passkey has no role. Accepted so that an older body is not refused. |
 | `user` | string | yes | The person, as /admin-api/users names them. |
 | `username` | string |  | Accepted for `user`. |

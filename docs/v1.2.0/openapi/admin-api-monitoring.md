@@ -1271,7 +1271,7 @@ Scope: `admin:read`.
 | `application` | query | string |  | An application's population: anybody may sign in to it, so the counts are the realm's, with `application` saying which passkey profile governs its sign-ins and how many group-selected profiles could still win for a person. |
 | `list` | query | one of `post-quantum-only`, `classical-only`, `both`, `none`, `holding`, `algorithm`, `model` |  | The people behind one count: a kind (`post-quantum-only`, `classical-only`, `both`, `none`), everybody `holding` a passkey, one `algorithm` (with `algorithm` and, optionally, `lane`) or one `model` (with `aaguid`). |
 | `algorithm` | query | string |  | With `list=algorithm`: the JOSE name, `ML-DSA-65`, `ES256` and the like. |
-| `lane` | query | one of `classical`, `pqc` |  | With `list=algorithm`: only keys made in this lane (#643). |
+| `lane` | query | one of `primary`, `pqc`, `classical` |  | With `list=algorithm`: only keys made in this lane (#643), `primary` or `pqc`. `classical` is the deprecated name of `primary` (#2444): still accepted, read as `primary`, and never answered. |
 | `aaguid` | query | string |  | With `list=model`: the AAGUID, or `unreported` for keys whose authenticator named none. |
 | `page` | query | integer |  | Which page of `list.rows`. |
 | `per` | query | integer |  | Rows per page. |
@@ -1485,7 +1485,7 @@ Scope: `admin:read`.
 | `application` | query | string |  | An application's population: anybody may sign in to it, so the counts are the realm's, with `application` saying which passkey profile governs its sign-ins and how many group-selected profiles could still win for a person. |
 | `list` | query | one of `post-quantum-only`, `classical-only`, `both`, `none`, `holding`, `algorithm`, `model` |  | The people behind one count: a kind (`post-quantum-only`, `classical-only`, `both`, `none`), everybody `holding` a passkey, one `algorithm` (with `algorithm` and, optionally, `lane`) or one `model` (with `aaguid`). |
 | `algorithm` | query | string |  | With `list=algorithm`: the JOSE name, `ML-DSA-65`, `ES256` and the like. |
-| `lane` | query | one of `classical`, `pqc` |  | With `list=algorithm`: only keys made in this lane (#643). |
+| `lane` | query | one of `primary`, `pqc`, `classical` |  | With `list=algorithm`: only keys made in this lane (#643), `primary` or `pqc`. `classical` is the deprecated name of `primary` (#2444): still accepted, read as `primary`, and never answered. |
 | `aaguid` | query | string |  | With `list=model`: the AAGUID, or `unreported` for keys whose authenticator named none. |
 | `format` | query | one of `csv`, `json` |  | `csv` (the default) or `json`. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |

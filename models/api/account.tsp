@@ -3120,10 +3120,10 @@ op `getKeys`(`responses/200/content/application~1json/schema`: WithPasswordMfaRe
   
 
 @js(#{
-    `description`:"`begin`: `classical` (the default) or `pqc`, where the realm offers a post-quantum passkey beside a classical one."
+    `description`:"`begin`: `primary` (the default, the person's own user handle) or `pqc` (the second handle), where the realm offers a post-quantum passkey beside a classical one. `classical` is the deprecated name of `primary` (#2444): still accepted, read as `primary`, and never answered."
   }) @hoisted union post_account_api_keys_b_application_json_lane_h204 {
     EmptyText,
-    "classical" | "pqc"
+    "primary" | "pqc" | "classical"
   }
 
   
@@ -6989,10 +6989,10 @@ op `getActivation`(@js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`typ
   
 
 @js(#{
-    `description`:"`setup`: `classical` (the default) or `pqc`, where the realm offers a post-quantum passkey beside a classical one."
+    `description`:"`setup`: `primary` (the default, the person's own user handle) or `pqc` (the second handle), where the realm offers a post-quantum passkey beside a classical one. `classical` is the deprecated name of `primary` (#2444): still accepted, read as `primary`, and never answered."
   }) @hoisted union post_account_api_activation_b_application_json_lane_h599 {
     EmptyText,
-    "classical" | "pqc"
+    "primary" | "pqc" | "classical"
   }
 
   

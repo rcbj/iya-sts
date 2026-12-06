@@ -350,7 +350,7 @@ async function beginFor(admin, username) {
   log.debug("Entering beginFor().");
   const begun = await admin.api("POST",
     "/admin-api/users/begin-passkey-enrolment", {
-      user: username, lane: "classical", kind: "passkey" });
+      user: username, lane: "primary", kind: "passkey" });
   log.debug("Leaving beginFor(). " + begun.status);
   return begun;
 }
@@ -433,7 +433,7 @@ async function test() {
 
   log.info("=== adminEnrolment off, then on ===");
   const switchedOff = await call("POST", "/users/begin-passkey-enrolment", {
-    user: people[0].username, lane: "classical", kind: "passkey" });
+    user: people[0].username, lane: "primary", kind: "passkey" });
   check("WHILE adminEnrolment IS OFF, BEGIN IS REFUSED AND NAMES THE SWITCH",
         function () {
     assert.strictEqual(switchedOff.status, 400, snippet(switchedOff));
@@ -454,7 +454,7 @@ async function test() {
     Object.assign({ profile: "default" }, policyDefaults,
                    { adminEnrolment: "on" }));
   const serviceToken = await call("POST", "/users/begin-passkey-enrolment", {
-    user: people[0].username, lane: "classical", kind: "passkey" });
+    user: people[0].username, lane: "primary", kind: "passkey" });
   check("THE POLICY TURNS adminEnrolment ON, AND THE SERVICE TOKEN IS STILL " +
         "REFUSED: ITS SUBJECT IS NOT A PERSON", function () {
     assert.ok(enabled.status === 200 && enabled.body &&
@@ -490,7 +490,7 @@ async function test() {
       const body = one.done.json || {};
       assert.strictEqual(body.ok, true, snippet(one.done));
       assert.strictEqual(body.credentialId, one.authenticator.credentialId);
-      assert.strictEqual(body.lane, "classical", snippet(one.done));
+      assert.strictEqual(body.lane, "primary", snippet(one.done));
       assert.strictEqual(body.held, 1, snippet(one.done));
       assert.ok(body.enrolledBy && body.enrolledBy.username === ADMIN &&
         body.enrolledBy.at > 0 && body.enrolledBy.sub,

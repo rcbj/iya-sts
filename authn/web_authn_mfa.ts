@@ -416,13 +416,17 @@ class WebAuthnMfa {
     if (lanes.length < 2) {
       return '';
     }
+    // The person's own lane is `primary` since #2444 (the catalog keys keep
+    // their old names); `classical` is what a server before it sent.
+    const own = [t.html('authn.webauthn.laneClassical'),
+                 t.html('authn.webauthn.laneClassicalWhat')];
     const rows: Json = {
-      classical: [t.html('authn.webauthn.laneClassical'),
-                  t.html('authn.webauthn.laneClassicalWhat')],
+      primary: own,
+      classical: own,
       pqc: [t.html('authn.webauthn.lanePqc'),
             t.html('authn.webauthn.lanePqcWhat')]
     };
-    const chosen = String(w.lane || 'classical');
+    const chosen = String(w.lane || 'primary');
     return '<fieldset id="wa-lanes"><legend>' +
       t.html('authn.webauthn.laneWhich') + '</legend>' +
       lanes.map(function (lane: string): string {

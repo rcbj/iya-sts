@@ -413,7 +413,7 @@ async function switchedOff() {
         "REGISTRATION OFFERS THE CONFIGURED LIST ML-DSA FIRST, AND A " +
         "POST-QUANTUM ENROLMENT IS REFUSED (STS-AUTHN-0351)", function () {
     assert.strictEqual(page.status, 200, String(page.text).slice(0, 300));
-    assert.deepStrictEqual(page.json.enrol.lanes, ["classical"]);
+    assert.deepStrictEqual(page.json.enrol.lanes, ["primary"]);
     assert.strictEqual(begun.status, 200, String(begun.text).slice(0, 300));
     assert.deepStrictEqual(pending.options.algorithms.slice(0, 3),
                            [-50, -49, -48],
@@ -478,6 +478,7 @@ async function bothLanesCounted(client) {
   let classical;
   let postQuantum;
   try {
+    // `classical`, the primary lane's name until #2444, is still taken.
     classical = await client.api("POST", "/account-api/keys",
       { action: "begin", kind: "passkey", lane: "classical" });
     postQuantum = await client.api("POST", "/account-api/keys",
@@ -488,7 +489,7 @@ async function bothLanesCounted(client) {
   const after = await codesAfter("STS-AUTHN-0067", before);
   check("webauthn.maxKeysPerPerson COUNTS BOTH LANES: at the cap, neither " +
         "lane enrols another (STS-AUTHN-0067)", function () {
-    assert.ok(lanes.indexOf("classical") >= 0 && lanes.indexOf("pqc") >= 0,
+    assert.ok(lanes.indexOf("primary") >= 0 && lanes.indexOf("pqc") >= 0,
               JSON.stringify(lanes));
     assert.strictEqual(classical.status, 400,
                        String(classical.text).slice(0, 300));
@@ -561,7 +562,7 @@ async function test() {
   let page = await client.api("GET", "/account-api/keys");
   check("THE PASSKEY PAGE OFFERS BOTH LANES", function () {
     assert.strictEqual(page.status, 200, String(page.text).slice(0, 300));
-    assert.deepStrictEqual(page.json.enrol.lanes, ["classical", "pqc"]);
+    assert.deepStrictEqual(page.json.enrol.lanes, ["primary", "pqc"]);
   });
 
   // B and C. Both lanes, one person.
@@ -605,15 +606,15 @@ async function test() {
       " " + JSON.stringify([c.done.json, p.done.json]).slice(0, 400));
     assert.deepStrictEqual(keys.map(function (one) {
       return one.lane;
-    }).sort(), ["classical", "pqc"]);
+    }).sort(), ["pqc", "primary"]);
     assert.strictEqual(signals.length, 2, JSON.stringify(signals));
-    assert.strictEqual(signalOf("classical").userId, c.pending.userHandle);
+    assert.strictEqual(signalOf("primary").userId, c.pending.userHandle);
     assert.strictEqual(signalOf("pqc").userId, p.pending.userHandle);
-    assert.deepStrictEqual(signalOf("classical").accepted,
+    assert.deepStrictEqual(signalOf("primary").accepted,
                            [classical.credentialId]);
     assert.deepStrictEqual(signalOf("pqc").accepted,
                            [postQuantum.credentialId]);
-    assert.strictEqual(signalOf("classical").name, PERSON);
+    assert.strictEqual(signalOf("primary").name, PERSON);
     assert.strictEqual(signalOf("pqc").name, PERSON + "+ml-dsa-65");
   });
 
