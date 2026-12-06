@@ -253,6 +253,13 @@ tree). A new page is included on the next build, with no hand edit. A
 local `jekyll serve` has no index until the script is run on that
 `_site`, and the box then says the index is not available.
 
+**An UNLISTED page** (front matter `unlisted: true`, rcbj 2026-12-06 for
+the post-quantum passkey demonstration videos) is published and linked from
+nowhere: no sidebar row, no link from another page, no release note.
+`_includes/head.html` (minima's, with this one line added) gives it a robots
+`noindex, nofollow`, and the script leaves it out of the search index.
+Listing it later is removing the flag and adding the links.
+
 `search.md` stays at this root, outside every version folder, so a frozen
 version's pages are not edited to add a results page. The box on a frozen
 version still searches that version: the script indexes every folder

@@ -319,6 +319,21 @@ verifier's web site would:
   `/pep-app/_hits` counts what reached each path; read it at the
   companion directly, not through the proxy. It needs no service and no
   secret.
+* **Payroll** (`/payroll`) is a dummy application people sign in to with
+  the service, for demonstrations and
+  anything else that needs an application that is not the service. It is an
+  OpenID Connect public client using the authorization code flow with PKCE.
+  Register it yourself: create an OpenID Connect application whose client
+  ID is `payroll` (or set `COMPANION_PAYROLL_CLIENT_ID`), whose redirect URI
+  is the companion's `/payroll/callback`
+  (`http://localhost:9700/payroll/callback` by default), whose token
+  endpoint authentication is `none`, and which declares the scopes `openid`
+  and `profile` (product mode issues a client only the scopes it
+  declares). Payroll checks the ID Token's
+  signature against the realm's keys, so give the companion
+  `COMPANION_STS_CA_FILE`, the service's Root. Once someone has signed in,
+  the page shows an invented payslip, their name from UserInfo, and how
+  they signed in (the ID Token's `amr` and `acr`).
 
 It calls `/admin-api` as an application of its own, `iya-sts-companion`,
 holding Admin Read and Admin Write. Give it either

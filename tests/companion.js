@@ -60,6 +60,14 @@
 //      next echo carrying that session, and a tampered, foreign-audience or
 //      unsigned response refused with no cookie; a JWKS URL at any origin
 //      but the companion's service URL refused before anything is dialled.
+//  11. PAYROLL (#2441), the application the passkey demonstrations sign in
+//      to: signed out it offers a bound Sign in, whose POST is a 303 to the
+//      service's /oauth2/authorize carrying the client, the callback, a
+//      state, a nonce and an S256 challenge; the callback exchanges the code
+//      with that challenge's verifier and shows the payslip and the ID
+//      Token's amr; the same state a second time exchanges nothing; an ID
+//      Token whose signature does not verify, or whose nonce is another
+//      request's, signs nobody in; the sign-out forgets the person.
 //
 // In process: the companion requires nothing of the service, so nothing
 // here loads the protocol stack.
@@ -655,6 +663,7 @@ async function run(t) {
   }
   await kerberosDemonstration(t);
   await pepApplication(t);
+  await payrollApplication(t);
   // THE COMPANION'S xml-crypto IS FOUND IN tests/node_modules HERE (#2220).
   // The companion's own image installs companion/package-lock.json, which
   // pins xml-crypto; in this process its modules load from companion/,
@@ -681,6 +690,127 @@ async function run(t) {
     Module._initPaths();
   }
   log.debug("Leaving run().");
+}
+
+/**
+ * Section 11: payroll (#2441), against a stand-in token endpoint and ID
+ * Token verifier.
+ *
+ * @param {object} t - the harness
+ */
+async function payrollApplication(t) {
+  log.debug("Entering payrollApplication().");
+  const { Companion } = require(path.join(ROOT, 'companion', 'companion.js'));
+  const nodeCrypto = require('crypto');
+  const sts = standIn();
+  const exchanged = [];
+  let claims = null;
+  let verified = true;
+  sts.request = async function (method, where, opts) {
+    if (where === '/oauth2/userinfo') {
+      return { status: 200, text: '{}',
+               json: { sub: 'urn:uuid:alice', name: 'Alice Demo' } };
+    }
+    exchanged.push({ method: method, where: where,
+                     form: (opts && opts.form) || {} });
+    return { status: 200, text: '{}',
+             json: { access_token: 'at', token_type: 'Bearer',
+                     id_token: 'header.payload.signature' } };
+  };
+  const identity = {
+    bearerJwt: async function () {
+      return { header: { alg: 'ES256' }, payload: claims,
+               verified: verified, why: verified ? '' : 'does not verify' };
+    }
+  };
+  const companion = new Companion({ port: 0, publicUrl: PUBLIC,
+                                    walletUrl: '',
+                                    payrollClientId: 'payroll' },
+                                  { sts: sts, payrollIdentity: identity });
+  const server = await companion.listen();
+  const port = server.address().port;
+  const jar = {};
+  const signIn = async function () {
+    const home = await hit(port, 'GET', '/payroll', { jar: jar });
+    const r = await hit(port, 'POST', '/payroll/login',
+                        { jar: jar, form: { csrf: csrfOf(home.text) } });
+    return { home: home, r: r,
+             at: new URL(String(r.headers.location || 'http://x.invalid')) };
+  };
+  try {
+    const first = await signIn();
+    const q = first.at.searchParams;
+    t.check(first.home.status === 200 &&
+            first.home.text.indexOf('action="/payroll/login"') >= 0 &&
+            first.r.status === 303 &&
+            first.at.origin + first.at.pathname === STS + '/oauth2/authorize' &&
+            q.get('client_id') === 'payroll' &&
+            q.get('redirect_uri') === PUBLIC + '/payroll/callback' &&
+            q.get('response_type') === 'code' &&
+            q.get('code_challenge_method') === 'S256' &&
+            !!q.get('code_challenge') && !!q.get('state') &&
+            !!q.get('nonce') && /openid/.test(q.get('scope') || ''),
+            '11a. signed out, payroll offers a bound Sign in, and its POST ' +
+            'is the authorization request: client, callback, state, nonce ' +
+            'and an S256 challenge', String(first.r.headers.location));
+    claims = { iss: STS, aud: 'payroll', sub: 'urn:uuid:alice',
+               nonce: q.get('nonce'),
+               amr: ['pwd', 'hwk'], acr: 'mfa',
+               exp: Math.floor(Date.now() / 1000) + 300 };
+    const back = '/payroll/callback?code=c1&state=' +
+                 encodeURIComponent(q.get('state'));
+    let r = await hit(port, 'GET', back, { jar: jar });
+    const sent = exchanged[0] || { form: {} };
+    const challenge = nodeCrypto.createHash('sha256')
+      .update(String(sent.form.code_verifier || '')).digest('base64url');
+    const page = await hit(port, 'GET', '/payroll', { jar: jar });
+    t.check(r.status === 303 && r.headers.location === '/payroll' &&
+            sent.where === '/oauth2/token' && sent.form.code === 'c1' &&
+            sent.form.client_id === 'payroll' &&
+            sent.form.redirect_uri === PUBLIC + '/payroll/callback' &&
+            challenge === q.get('code_challenge') &&
+            page.text.indexOf('Alice Demo') >= 0 &&
+            page.text.indexOf('pwd, hwk') >= 0 &&
+            page.text.indexOf('Net pay') >= 0,
+            '11b. the callback exchanges the code with the verifier of the ' +
+            'challenge it sent, and payroll shows the payslip, the name ' +
+            'UserInfo gave for that subject and the ID Token\'s amr',
+            JSON.stringify(sent));
+    r = await hit(port, 'GET', back, { jar: jar });
+    t.check(r.status === 400 && exchanged.length === 1,
+            '11c. the same state a second time exchanges nothing',
+            r.status + ' ' + exchanged.length);
+    r = await hit(port, 'POST', '/payroll/logout',
+                  { jar: jar, form: { csrf: csrfOf(page.text) } });
+    const out = await hit(port, 'GET', '/payroll', { jar: jar });
+    t.check(r.status === 303 && out.text.indexOf('Alice Demo') < 0 &&
+            out.text.indexOf('action="/payroll/login"') >= 0,
+            '11d. the sign-out forgets the person', out.text.slice(0, 200));
+    verified = false;
+    let again = await signIn();
+    claims.nonce = again.at.searchParams.get('nonce');
+    r = await hit(port, 'GET', '/payroll/callback?code=c2&state=' +
+                  encodeURIComponent(again.at.searchParams.get('state')),
+                  { jar: jar });
+    const unsigned = await hit(port, 'GET', '/payroll', { jar: jar });
+    verified = true;
+    again = await signIn();
+    claims.nonce = 'another-request';
+    const foreign = await hit(port, 'GET', '/payroll/callback?code=c3&' +
+      'state=' + encodeURIComponent(again.at.searchParams.get('state')),
+      { jar: jar });
+    const still = await hit(port, 'GET', '/payroll', { jar: jar });
+    t.check(r.status === 502 && /signature/.test(r.text) &&
+            unsigned.text.indexOf('Alice Demo') < 0 &&
+            foreign.status === 502 && /nonce/.test(foreign.text) &&
+            still.text.indexOf('Alice Demo') < 0,
+            '11e. an ID Token whose signature does not verify, or whose ' +
+            'nonce is another request\'s, signs nobody in',
+            [r.status, foreign.status].join(','));
+  } finally {
+    server.close();
+  }
+  log.debug("Leaving payrollApplication().");
 }
 
 /**

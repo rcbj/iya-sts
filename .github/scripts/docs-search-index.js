@@ -90,8 +90,14 @@ function textOf(html) {
 }
 
 // One rendered page: its title, its h2 and h3 (id and text), and the
-// text of the content. Null when the file is not one of our pages.
+// text of the content. Null when the file is not one of our pages, and
+// for an UNLISTED page (front matter `unlisted: true`, which
+// docs/_includes/head.html turns into a robots noindex): a page linked
+// from nowhere is not found through the search box either.
 function recordFromHtml(html) {
+  if (/<meta\s+name="robots"\s+content="[^"]*\bnoindex\b/i.test(html)) {
+    return null;
+  }
   var main = /<main\b[^>]*\bclass="[^"]*\bpage-content\b[^"]*"[^>]*>/.exec(
     html);
   if (!main) {

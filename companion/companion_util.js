@@ -68,6 +68,7 @@ const CSS = [
   "font-size:1rem;cursor:pointer;margin:.25rem .25rem .25rem 0}",
   "table{border-collapse:collapse;width:100%}",
   "td,th{text-align:left;border-bottom:1px solid #eceef2;padding:.35rem}",
+  "td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}",
   "label{display:block;margin:.5rem 0 .25rem}",
   "select{font-size:1rem;padding:.25rem}",
   "footer{color:#5a6275;font-size:.85rem;margin-top:1rem}"
