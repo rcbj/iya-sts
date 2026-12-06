@@ -217,9 +217,7 @@ protocol's section of the sidebar:
 [Passkeys and WebAuthn](passkeys.md) ·
 [Phishing-resistant sign-in](phishing-resistance.md): what defends a
 sign-in against phishing, and the specification behind each ·
-[Post-login activities](post-login-activities.md) ·
-[Post-quantum passkeys: demonstration videos](pqc-passkey-demos.md):
-six short videos, from registering an ML-DSA passkey to requiring one.
+[Post-login activities](post-login-activities.md).
 
 **Sessions and signals** —
 [Sessions](sessions.md) ·

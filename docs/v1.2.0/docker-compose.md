@@ -320,7 +320,7 @@ verifier's web site would:
   companion directly, not through the proxy. It needs no service and no
   secret.
 * **Payroll** (`/payroll`) is a dummy application people sign in to with
-  the service, for the [PQC passkey demonstrations](pqc-passkey-demos.md) and
+  the service, for demonstrations and
   anything else that needs an application that is not the service. It is an
   OpenID Connect public client using the authorization code flow with PKCE.
   Register it yourself: create an OpenID Connect application whose client

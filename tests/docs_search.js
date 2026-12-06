@@ -75,6 +75,9 @@ function checkRecord(t) {
           JSON.stringify(record.h));
   t.check(index.recordFromHtml('<html><body>go</body></html>') === null,
           'a redirect stub with no content main is skipped');
+  t.check(index.recordFromHtml(PAGE.replace('</title>',
+    '</title><meta name="robots" content="noindex, nofollow">')) === null,
+          'an unlisted page (robots noindex) is left out of the index');
   log.debug("Leaving checkRecord().");
 }
 
