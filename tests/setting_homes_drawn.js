@@ -178,12 +178,14 @@ async function runBody(t) {
           '3. the two Directory pages home no settings group',
           JSON.stringify([pages['/admin/openpgp'] || null,
                           pages['/admin/hardware-tokens'] || null]));
-  t.check(keysOf('OpenPGP').length === 8 && keysOf('PIV').length === 8 &&
+  // #2446: one offer switch on OpenPGP, PIV, SSH user certificates and
+  // Hardware tokens. YubiKey OTP and OATH tokens are unchanged.
+  t.check(keysOf('OpenPGP').length === 9 && keysOf('PIV').length === 9 &&
           keysOf('YubiKey OTP').length === 3 &&
           keysOf('OATH tokens').length === 4 &&
-          keysOf('SSH user certificates').length === 7 &&
+          keysOf('SSH user certificates').length === 8 &&
           keysOf('Hardware tokens').join(',') ===
-            'hardwareTokens.hardwareClaims',
+            'hardwareTokens.offered,hardwareTokens.hardwareClaims',
           '3. the groups hold the settings they were given',
           ['OpenPGP', 'PIV', 'YubiKey OTP', 'OATH tokens',
            'SSH user certificates', 'Hardware tokens'].map(function (g) {

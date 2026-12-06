@@ -383,6 +383,7 @@ there, and could not be changed in the console.
 
 | Setting | Default | What it does |
 |---|---|---|
+| `openpgp.offered` | `true` | Whether the user portal offers an OpenPGP key and the Web Key Directory opt-in. On by default. A key already on the entry stays. S/MIME stays with the mail channel. |
 | `openpgp.wkd` | `false` | Answer the Web Key Directory |
 | `openpgp.wkdDomains` | empty | The mail domains it answers for; empty is the realm's DNS domain |
 | `openpgp.challengeLifetimeS` | `600` | How long a registration challenge is good |

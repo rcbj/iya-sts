@@ -613,6 +613,7 @@ rather than with code of its own. What it establishes:
 
 | Setting | Default | What it does |
 |---|---|---|
+| `piv.offered` | on | Whether the user portal offers the PIV tab. On by default. A certificate already on the entry stays. Sign-in is the authentication policy and `piv.cardAuthSignIn`. |
 | `piv.attestationAnchors` | empty (Yubico's roots) | The roots a PIV attestation must chain to |
 | `piv.requireAttestation` | off | Refuse a PIV profile without an attestation |
 | `piv.pinPolicy` | `any` | The weakest PIN policy an attested key may have (`once`, `always`) |
@@ -623,6 +624,7 @@ rather than with code of its own. What it establishes:
 | `piv.externalPolicyOids` | the two PIV Authentication policies | The policies an outside card must assert |
 | `roles.pivKeyRecoveryGroup` | `piv-key-recovery` | The group whose members hold PIV_KEY_RECOVERY |
 | `pki.paranoidPivAttestation`, `pki.paranoidPivCard` | on | The two use cases' rows under paranoid PKI mode |
+| `hardwareTokens.offered` | on | Whether the user portal offers the Hardware tokens tab to a person who holds none. On by default. A token already on the entry stays. |
 | `hardwareTokens.hardwareClaims` | `inference` | Whether a PKINIT inference, and a passkey without trusted attestation, still earns `hwk` |
 | `certSignIn.profiles`, `certSignIn.requireRevocation`, `certSignIn.handoff`, `tls.trustedProxyCertificates`, `tls.trustedProxyAddresses` | empty, `auto`, off, empty, empty | [Smart-card and certificate sign-in](configure-tls.md#smart-card-and-certificate-sign-in): the profiles, the revocation a sign-in needs, the handoff to a listener of its own, and a TLS-terminating proxy |
 
@@ -642,7 +644,7 @@ and the authentication policy's smart card row. A person's
 
 `roles.pivKeyRecoveryGroup` is in the *Roles* group, the two
 `pki.paranoid*` rows are in the *PKI* group (**Protocols → PKI**), and
-`hardwareTokens.hardwareClaims` is the *Hardware tokens* group, on
+`hardwareTokens.offered` and `hardwareTokens.hardwareClaims` are the *Hardware tokens* group, on
 **Protocols → Hardware tokens** (`/admin/hardware-tokens-settings`), whose
 Metadata tab says what a token register is and what a sign-in earns. Until
 #2049 it and the `piv.*` rows were in the *Devices* group, and until #2080

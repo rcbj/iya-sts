@@ -3667,6 +3667,14 @@
     "en": "72d46974270d0c03",
     "text": "Hur många skapanden, borttagningar, utträngningar och efterlevnadsändringar av enheter som den här sfären sparar för Övervakning → Enheter. Den äldsta tas bort när en ny registreras utöver gränsen."
   },
+  "hardwareTokens.offered|label": {
+    "en": "f6305506472892c4",
+    "text": "Erbjud maskinvarutoken"
+  },
+  "hardwareTokens.offered|description": {
+    "en": "eed8c365cd79f3a8",
+    "text": "Om användarportalen erbjuder fliken Maskinvarutoken under Token och nycklar (`/portal/tokens-and-keys`) för en person som inte har någon. På som standard. En token som redan finns på posten finns kvar, och `hardwareTokens.hardwareClaims` säger fortfarande vad en inloggning får hävda. Detta är inte en mekanism i autentiseringsprincipen."
+  },
   "hardwareTokens.hardwareClaims|label": {
     "en": "8373111eef4bf812",
     "text": "Vad som ger anspråk på maskinvarunyckel"
@@ -3682,6 +3690,14 @@
   "pskc.allowPlaintextImport|description": {
     "en": "7efe34e872e4772e",
     "text": "Om en administratör i produktläget får importera en PSKC-fröfil (RFC 6030) vars tokenhemligheter INTE är krypterade. Av som standard: en sådan fil har varit en lista över fungerande andra faktorer på varje disk och i varje brevlåda den har passerat, och en leverantör kan kryptera den under en förutdelad nyckel eller ett lösenord (avsnitt 6.1 och 6.2). Utvecklingsläget godtar en oavsett."
+  },
+  "piv.offered|label": {
+    "en": "6422d33f6944a5d9",
+    "text": "Erbjud PIV-certifikat"
+  },
+  "piv.offered|description": {
+    "en": "be4a32341840230a",
+    "text": "Om användarportalen erbjuder fliken PIV under Token och nycklar (`/portal/tokens-and-keys`). På som standard. Ett PIV-certifikat som redan finns på posten finns kvar. Inloggning med ett smartkort är autentiseringsprincipen (`smartCard`, `smartCardCardAuth`) och `piv.cardAuthSignIn`, inte den här omkopplaren."
   },
   "piv.attestationAnchors|label": {
     "en": "ebc10f6a7dcbbf58",
@@ -3746,6 +3762,14 @@
   "piv.externalPolicyOids|description": {
     "en": "2398931e8d58f5c4",
     "text": "Certifikatpolicyerna, av vilka ett externt korts certifikat måste ange en för att mappas via sitt kort-UUID: som standard id-fpki-common-authentication (Federal PKI Common Policys PIV Authentication) och id-fpki-certpcy-pivi-hardware (PIV-I). Lägg till en CAC-utfärdares egna maskinvarupolicyer här."
+  },
+  "openpgp.offered|label": {
+    "en": "13250216c522a67d",
+    "text": "Erbjud OpenPGP-nycklar"
+  },
+  "openpgp.offered|description": {
+    "en": "0a6e9fe687be6a8d",
+    "text": "Om användarportalen erbjuder en OpenPGP-nyckel och valet att publicera i Web Key Directory under Token och nycklar (`/portal/tokens-and-keys`). På som standard. En nyckel som redan finns på posten finns kvar, och S/MIME stannar hos e-postkanalen. `openpgp.wkd` anger om katalogen publiceras, och den är av tills den ställs in."
   },
   "openpgp.wkd|label": {
     "en": "1f05a7518c3d2275",
@@ -4410,6 +4434,14 @@
   "pki.alternativeKeyAlgorithm|description": {
     "en": "a28c6bc9859fc3aa",
     "text": "Den postkvantnyckel som en certifikatutfärdare som den här tjänsten bygger bär BREDVID sin klassiska, i de icke-kritiska tilläggen subjectAltPublicKeyInfo, altSignatureAlgorithm och altSignatureValue i ITU-T X.509 (2019) klausul 9.8 — ett hybridcertifikat. **AVSTÄNGT (`none`) SOM STANDARD** (rcbj, 2026-09-26): ett hybridcertifikat är för stort eller för okänt för ett antal produkter — libest avvisar varje enroll-svar över 4 KB, vilket varje hybridlöv är — så standarden är den ursprungliga hierarkin, där varje användningsfall och varje signatur har sitt eget klassiska nyckelpar. Ange ett värde så signerar varje utfärdare som byggs därefter varje certifikat den utfärdar två gånger: klassiskt i de vanliga fälten, som varje validerare läser, och med den här nyckeln över preTBSCertificate, som en hybridmedveten validerare läser. Den här tjänsten är en sådan: ett certifikat som utfärdats av en utfärdare med en alternativ nyckel MUST bära en giltig alternativ signatur för att verifieras här (STS-PKI-0201, STS-PKI-0202), så den klassiska signaturen ensam är aldrig en väg förbi. ML-DSA-87 (FIPS 204, kategori 5) är det rekommenderade värdet, eftersom en utfärdare lever längre än de nycklar den certifierar. Värdet läses vid NÄSTA bygge av en nivå; en hierarki behåller det den byggdes med. SLH-DSA (FIPS 205) erbjuds för ett hashbaserat ankare och kostar SEKUNDER per signatur, dvs. per utfärdat certifikat. VARNING: med `none` är utfärdarna endast klassiska, och deras certifikat kan förfalskas av en angripare med kvantdator."
+  },
+  "pki.sshUserCaOffered|label": {
+    "en": "c1008ee8fc4d35e7",
+    "text": "Erbjud SSH-användarcertifikat"
+  },
+  "pki.sshUserCaOffered|description": {
+    "en": "6d789757bf337876",
+    "text": "Om användarportalen erbjuder fliken SSH under Token och nycklar (`/portal/tokens-and-keys`), så att en person kan be den här förtroendesfärens SSH-användar-CA om ett certifikat. På som standard. Ett redan utfärdat certifikat förblir giltigt tills det löper ut. SPIFFE SSHPOP är en annan yta och har ingen portalsida."
   },
   "pki.sshUserCaAlgorithms|label": {
     "en": "1fa9bf9eedbabd99",
@@ -5614,6 +5646,14 @@
   "oauth2.enterpriseClaimsAlways|description": {
     "en": "fad892b6e39c3877",
     "text": "Lägg OpenID Connect Enterprise Extensions 1.0:s `session_expiry` (inloggningssessionens absoluta slut, när token utfärdas på en) och `tenant` (denna sfärs id) i VARJE ID Token (#148). **Av som standard:** var och en läggs i en ID Token bara när klienten namnger den i `id_token`-medlemmen i en claims-begäran enligt OpenID Connect Core 5.5, eftersom en claim som ingen begärt är vad OpenID:s konformitetssvit rapporterar, och OpenID Connect-certifieringen kör den sviten. Båda finns kvar i `claims_supported` i vilket fall som helst, och `aud_sub` påverkas inte (den finns i en ID Token bara där en administratör registrerat en för den klienten)."
+  },
+  "oauth2.claimsAggregation|label": {
+    "en": "59c887750e9560e0",
+    "text": "Anspråksaggregering"
+  },
+  "oauth2.claimsAggregation|description": {
+    "en": "0c41e8524a5a0193",
+    "text": "Om användarportalen erbjuder Anslutna anspråkskällor (`/portal/claim-sources`), OpenID Connects anspråksaggregering (#147). På som standard. Den stänger inte av de anspråk som den här förtroendesfären själv lämnar ut."
   },
   "oauth2.didClaim|label": {
     "en": "d0b89f9c74f06728",
@@ -7174,6 +7214,14 @@
   "outboundTls.rules|description": {
     "en": "0f354ed2c3a26800",
     "text": "Vilket utgående mål som använder vilken profil, som en JSON-array av {\"target\": ..., \"profile\": ...}. Ett mål är ett https-URL-prefix, ett värdnamn eller en IP-adress, ett domänsuffix med inledande punkt (.example.com: varje namn under det) eller en IP-CIDR (192.0.2.0/24, 2001:db8::/32). Det mest specifika vinner: ett URL-prefix (det längsta), sedan en värd, sedan ett domänsuffix (det längsta), sedan en CIDR (det längsta prefixet), sedan outboundTls.defaultProfile. Namn jämförs som A-labels och adresser som adresser."
+  },
+  "oid4vci.enabled|label": {
+    "en": "0d32ca67218b37ec",
+    "text": "Erbjud utfärdande av verifierbara intyg"
+  },
+  "oid4vci.enabled|description": {
+    "en": "25fb8fb1ecf96705",
+    "text": "Om den här förtroendesfären erbjuder utfärdande av OpenID4VCI-intyg, inklusive Lägg till i din plånbok på användarportalen (`/portal/wallet`). På som standard, vilket är hur sfären beter sig i dag. Den stänger inte av W3C VC API (`vcApi.enabled`), plånboksinloggning (`oid4vp.signIn`) eller självutfärdad inloggning (`oid4vp.signInSelfIssued`)."
   },
   "oid4vci.walletUrl|label": {
     "en": "3108901753a760b2",
@@ -10918,6 +10966,14 @@
   "auditExport.redactKeys|description": {
     "en": "b538c89d9bed6559",
     "text": "Namn på detaljattribut, åtskilda med kommatecken, som tas bort från varje exporterad händelse. Matchningen är okänslig för skiftläge. Ett mål får ange fler. Lösenord, token och intyg finns på standardlistan."
+  },
+  "delegation.enabled|label": {
+    "en": "f6b3278d13f82073",
+    "text": "Låt en person namnge vem som får handla för dem"
+  },
+  "delegation.enabled|description": {
+    "en": "c4649a383c46f103",
+    "text": "Om användarportalen erbjuder Vem får handla för dig (`/portal/delegate`), där en person namnger vem som får handla för dem (`stsMayAct`, anspråket `may_act`). På som standard. Taket för registrerade handlingar förblir `delegation.maxRecords`; detta är inte en omkopplare för den granskningen."
   },
   "delegation.maxRecords|label": {
     "en": "25d78cc6c84e920b",

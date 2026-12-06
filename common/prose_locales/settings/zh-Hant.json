@@ -3667,6 +3667,14 @@
     "en": "72d46974270d0c03",
     "text": "此領域為 Monitoring → Devices 保留多少筆裝置建立、移除、逐出與合規性變更。超過此數時記錄新事件，最舊的會被捨棄。"
   },
+  "hardwareTokens.offered|label": {
+    "en": "f6305506472892c4",
+    "text": "提供硬體權杖"
+  },
+  "hardwareTokens.offered|description": {
+    "en": "eed8c365cd79f3a8",
+    "text": "使用者入口網站是否向尚未持有任何硬體權杖的人提供「權杖與金鑰」的硬體權杖分頁（`/portal/tokens-and-keys`）。預設開啟。項目上已有的權杖保留，`hardwareTokens.hardwareClaims` 仍說明一次登入可以宣告什麼。這不是驗證原則的機制。"
+  },
   "hardwareTokens.hardwareClaims|label": {
     "en": "8373111eef4bf812",
     "text": "憑什麼取得硬體金鑰聲明"
@@ -3682,6 +3690,14 @@
   "pskc.allowPlaintextImport|description": {
     "en": "7efe34e872e4772e",
     "text": "在產品模式下，管理員是否可以匯入權杖密鑰未加密的 PSKC 種子檔案（RFC 6030）。預設關閉：這樣的檔案在它經過的每個磁碟與信箱中都是一份可用第二因素的清單，而供應商可以用預先共用金鑰或密碼將其加密（第 6.1 與 6.2 節）。開發模式無論如何都會接受。"
+  },
+  "piv.offered|label": {
+    "en": "6422d33f6944a5d9",
+    "text": "提供 PIV 憑證"
+  },
+  "piv.offered|description": {
+    "en": "be4a32341840230a",
+    "text": "使用者入口網站是否提供「權杖與金鑰」的 PIV 分頁（`/portal/tokens-and-keys`）。預設開啟。項目上已有的 PIV 憑證保留。以智慧卡登入屬於驗證原則（`smartCard`、`smartCardCardAuth`）和 `piv.cardAuthSignIn`，不是這個開關。"
   },
   "piv.attestationAnchors|label": {
     "en": "ebc10f6a7dcbbf58",
@@ -3746,6 +3762,14 @@
   "piv.externalPolicyOids|description": {
     "en": "2398931e8d58f5c4",
     "text": "外部卡片的憑證必須宣告其中之一才能依其卡片 UUID 對應的憑證原則：預設為 id-fpki-common-authentication（Federal PKI Common Policy 的 PIV Authentication）與 id-fpki-certpcy-pivi-hardware（PIV-I）。請在此加入 CAC 簽發者自己的硬體原則。"
+  },
+  "openpgp.offered|label": {
+    "en": "13250216c522a67d",
+    "text": "提供 OpenPGP 金鑰"
+  },
+  "openpgp.offered|description": {
+    "en": "0a6e9fe687be6a8d",
+    "text": "使用者入口網站是否在「權杖與金鑰」（`/portal/tokens-and-keys`）上提供 OpenPGP 金鑰以及加入 Web 金鑰目錄的選項。預設開啟。項目上已有的金鑰保留，S/MIME 仍屬於郵件通道。`openpgp.wkd` 決定是否發布該目錄，在設定之前保持關閉。"
   },
   "openpgp.wkd|label": {
     "en": "1f05a7518c3d2275",
@@ -4410,6 +4434,14 @@
   "pki.alternativeKeyAlgorithm|description": {
     "en": "a28c6bc9859fc3aa",
     "text": "此服務建置的憑證授權單位在其傳統金鑰「之外」攜帶的後量子金鑰，位於 ITU-T X.509 (2019) clause 9.8 的非關鍵 subjectAltPublicKeyInfo、altSignatureAlgorithm 與 altSignatureValue 擴充中——即混合憑證。**預設為關閉（`none`）**（rcbj，2026-09-26）：混合憑證對許多產品而言太大或太陌生——libest 會拒絕任何超過 4 KB 的註冊回應，而每張混合葉憑證都超過——因此預設是原始階層，每種使用案例與每個簽章都使用自己的傳統金鑰組。設定一個值後，之後建置的每個授權單位會對其簽發的每張憑證簽署兩次：以傳統方式簽署一般欄位，供每個驗證器讀取；並以此金鑰簽署 preTBSCertificate，供支援混合憑證的驗證器讀取。此服務就是其中之一：由持有替代金鑰的授權單位簽發的憑證，MUST 攜帶有效的替代簽章才能在此通過驗證（STS-PKI-0201、STS-PKI-0202），因此單憑傳統簽章絕不能繞過它。建議值為 ML-DSA-87（FIPS 204，類別 5），因為授權單位的存續時間比它所認證的金鑰更長。此值在某層級「下一次」建置時讀取；既有階層保留其建置時的設定。SLH-DSA（FIPS 205）供以雜湊為基礎的信任錨使用，每個簽章——也就是每張簽發的憑證——要花上數「秒」。警告：設為 `none` 時，授權單位僅為傳統式，其憑證可被具備量子能力的攻擊者偽造。"
+  },
+  "pki.sshUserCaOffered|label": {
+    "en": "c1008ee8fc4d35e7",
+    "text": "提供 SSH 使用者憑證"
+  },
+  "pki.sshUserCaOffered|description": {
+    "en": "6d789757bf337876",
+    "text": "使用者入口網站是否提供「權杖與金鑰」的 SSH 分頁（`/portal/tokens-and-keys`），以便一個人可以向本信任領域的 SSH 使用者 CA 申請憑證。預設開啟。已經簽發的憑證在到期前仍然有效。SPIFFE SSHPOP 是另一個表面，沒有入口網站頁面。"
   },
   "pki.sshUserCaAlgorithms|label": {
     "en": "1fa9bf9eedbabd99",
@@ -5614,6 +5646,14 @@
   "oauth2.enterpriseClaimsAlways|description": {
     "en": "fad892b6e39c3877",
     "text": "將 OpenID Connect Enterprise Extensions 1.0 的 `session_expiry`（單一登入工作階段的絕對結束時間，在工作階段上簽發權杖時）與 `tenant`（此領域的 id）放入每個 ID Token（#148）。**預設關閉：**只有當用戶端在 OpenID Connect Core 5.5 宣告請求的 `id_token` 成員中指名時，才會將其放入 ID Token，因為無人要求的宣告正是 OpenID 一致性測試套件所回報的，而 OpenID Connect 認證執行該套件。兩者無論如何都保留在 `claims_supported` 中，`aud_sub` 不受影響（只有在管理員為該用戶端記錄了一個時才會出現在 ID Token 中）。"
+  },
+  "oauth2.claimsAggregation|label": {
+    "en": "59c887750e9560e0",
+    "text": "宣告彙總"
+  },
+  "oauth2.claimsAggregation|description": {
+    "en": "0c41e8524a5a0193",
+    "text": "使用者入口網站是否提供已連接的宣告來源（`/portal/claim-sources`），即 OpenID Connect 宣告彙總（#147）。預設開啟。它不會關閉本信任領域自行發布的宣告。"
   },
   "oauth2.didClaim|label": {
     "en": "d0b89f9c74f06728",
@@ -7174,6 +7214,14 @@
   "outboundTls.rules|description": {
     "en": "0f354ed2c3a26800",
     "text": "哪個出站目標使用哪個設定檔，以 {\"target\": ..., \"profile\": ...} 的 JSON 陣列表示。目標可以是 https URL 前綴、主機名稱或 IP 位址、以點開頭的網域後綴（.example.com：其下的每個名稱），或 IP CIDR（192.0.2.0/24、2001:db8::/32）。最具體的優先：URL 前綴（最長者），然後是主機，然後是網域後綴（最長者），然後是 CIDR（最長前綴），最後是 outboundTls.defaultProfile。名稱按 A-label 比較，位址按位址比較。"
+  },
+  "oid4vci.enabled|label": {
+    "en": "0d32ca67218b37ec",
+    "text": "提供可驗證憑證簽發"
+  },
+  "oid4vci.enabled|description": {
+    "en": "25fb8fb1ecf96705",
+    "text": "本信任領域是否提供 OpenID4VCI 憑證簽發，包括使用者入口網站上的「加入您的錢包」（`/portal/wallet`）。預設開啟，即該信任領域今天的行為。它不會關閉 W3C VC API（`vcApi.enabled`）、錢包登入（`oid4vp.signIn`）或自簽發登入（`oid4vp.signInSelfIssued`）。"
   },
   "oid4vci.walletUrl|label": {
     "en": "3108901753a760b2",
@@ -10918,6 +10966,14 @@
   "auditExport.redactKeys|description": {
     "en": "b538c89d9bed6559",
     "text": "從每個匯出事件中移除的明細屬性名稱，以逗號分隔。比對不區分大小寫。目的地可以再指定更多。密碼、權杖和判斷提示在預設清單上。"
+  },
+  "delegation.enabled|label": {
+    "en": "f6b3278d13f82073",
+    "text": "讓一個人指定誰可以代其行事"
+  },
+  "delegation.enabled|description": {
+    "en": "c4649a383c46f103",
+    "text": "使用者入口網站是否提供「誰可以代您行事」（`/portal/delegate`），一個人在此指定誰可以代其行事（`stsMayAct`，即 `may_act` 宣告）。預設開啟。已記錄行為的上限仍是 `delegation.maxRecords`；這不是那份稽核的開關。"
   },
   "delegation.maxRecords|label": {
     "en": "25d78cc6c84e920b",

@@ -3667,6 +3667,14 @@
     "en": "72d46974270d0c03",
     "text": "Ilang paggawa, pag-alis, pag-evict at pagbabago ng compliance ng device ang itinatago ng realm na ito para sa Monitoring → Devices. Tinatanggal ang pinakaluma kapag may bagong nire-record na lampas dito."
   },
+  "hardwareTokens.offered|label": {
+    "en": "f6305506472892c4",
+    "text": "Mag-alok ng mga hardware token"
+  },
+  "hardwareTokens.offered|description": {
+    "en": "eed8c365cd79f3a8",
+    "text": "Kung inaalok ng user portal ang tab na Hardware tokens ng Tokens and keys (`/portal/tokens-and-keys`) sa taong walang hawak. Naka-on bilang default. Mananatili ang token na nasa entry na, at sinasabi pa rin ng `hardwareTokens.hardwareClaims` kung ano ang maaaring i-claim ng isang pag-sign-in. Hindi ito mekanismo ng authentication policy."
+  },
   "hardwareTokens.hardwareClaims|label": {
     "en": "8373111eef4bf812",
     "text": "Ano ang nagbibigay ng claim na hardware key"
@@ -3682,6 +3690,14 @@
   "pskc.allowPlaintextImport|description": {
     "en": "7efe34e872e4772e",
     "text": "Kung maaaring mag-import ang isang administrator ng PSKC seed file (RFC 6030) na HINDI naka-encrypt ang mga token secret, sa product mode. Naka-off bilang default: ang ganitong file ay naging listahan ng gumaganang mga ikalawang factor sa bawat disk at mailbox na dinaanan nito, at kaya itong i-encrypt ng vendor sa ilalim ng pre-shared key o password (mga section 6.1 at 6.2). Tumatanggap nito ang development mode anuman ang mangyari."
+  },
+  "piv.offered|label": {
+    "en": "6422d33f6944a5d9",
+    "text": "Mag-alok ng mga sertipiko ng PIV"
+  },
+  "piv.offered|description": {
+    "en": "be4a32341840230a",
+    "text": "Kung inaalok ng user portal ang tab na PIV ng Tokens and keys (`/portal/tokens-and-keys`). Naka-on bilang default. Mananatili ang PIV certificate na nasa entry na. Ang pag-sign-in gamit ang smart card ay ang authentication policy (`smartCard`, `smartCardCardAuth`) at `piv.cardAuthSignIn`, hindi ang switch na ito."
   },
   "piv.attestationAnchors|label": {
     "en": "ebc10f6a7dcbbf58",
@@ -3746,6 +3762,14 @@
   "piv.externalPolicyOids|description": {
     "en": "2398931e8d58f5c4",
     "text": "Ang mga certificate policy na dapat isaad ng sertipiko ng panlabas na card ang isa para maitugma ayon sa card UUID nito: bilang default ang id-fpki-common-authentication (ang PIV Authentication ng Federal PKI Common Policy) at id-fpki-certpcy-pivi-hardware (PIV-I). Idagdag dito ang sariling hardware policy ng isang CAC issuer."
+  },
+  "openpgp.offered|label": {
+    "en": "13250216c522a67d",
+    "text": "Mag-alok ng mga OpenPGP key"
+  },
+  "openpgp.offered|description": {
+    "en": "0a6e9fe687be6a8d",
+    "text": "Kung inaalok ng user portal ang isang OpenPGP key at ang pag-opt-in sa Web Key Directory sa Tokens and keys (`/portal/tokens-and-keys`). Naka-on bilang default. Mananatili ang key na nasa entry na, at nananatili ang S/MIME sa mail channel. Ang `openpgp.wkd` ang nagsasabi kung nalalathala ang directory, at nananatili itong naka-off hanggang itakda."
   },
   "openpgp.wkd|label": {
     "en": "1f05a7518c3d2275",
@@ -4410,6 +4434,14 @@
   "pki.alternativeKeyAlgorithm|description": {
     "en": "a28c6bc9859fc3aa",
     "text": "Ang post-quantum key na dala ng certificate authority na binubuo ng serbisyong ito SA TABI ng classical key nito, sa mga non-critical na subjectAltPublicKeyInfo, altSignatureAlgorithm at altSignatureValue extension ng ITU-T X.509 (2019) clause 9.8 — isang hybrid certificate. **NAKA-OFF (`none`) BILANG DEFAULT** (rcbj, 2026-09-26): masyadong malaki o masyadong hindi pamilyar ang hybrid certificate para sa ilang produkto — tinatanggihan ng libest ang anumang enroll response na lampas 4 KB, na lampas ang bawat hybrid leaf — kaya ang default ay ang orihinal na hierarchy, bawat use case at bawat pirma ay may sariling classical key pair. Magtakda ng value at bawat authority na binuo pagkatapos ay pumipirma nang dalawang beses sa bawat certificate na iniisyu nito: classical sa mga ordinaryong field, na binabasa ng bawat validator, at gamit ang key na ito sa preTBSCertificate, na binabasa ng hybrid-aware na validator. Isa ang serbisyong ito sa mga iyon: ang certificate na iniisyu ng authority na may hawak na alternatibong key ay DAPAT may valid na alternatibong pirma para mag-verify dito (STS-PKI-0201, STS-PKI-0202), kaya hindi kailanman makakalusot ang classical na pirma lang. ML-DSA-87 (FIPS 204, category 5) ang inirerekomendang value, dahil mas matagal nabubuhay ang authority kaysa sa mga key na sine-certify nito. Binabasa ang value sa SUSUNOD na build ng isang tier; pinapanatili ng hierarchy ang ginamit sa pagbuo nito. Iniaalok ang SLH-DSA (FIPS 205) para sa hash-based na anchor at nagkakahalaga ito ng ilang SEGUNDO bawat pirma, ibig sabihin bawat certificate na iniisyu. BABALA: kapag `none`, classical lang ang mga authority, at mapepeke ang kanilang mga certificate ng attacker na may kakayahang quantum."
+  },
+  "pki.sshUserCaOffered|label": {
+    "en": "c1008ee8fc4d35e7",
+    "text": "Mag-alok ng mga SSH user certificate"
+  },
+  "pki.sshUserCaOffered|description": {
+    "en": "6d789757bf337876",
+    "text": "Kung inaalok ng user portal ang tab na SSH ng Tokens and keys (`/portal/tokens-and-keys`), para makahiling ang isang tao ng certificate sa SSH user CA ng trust realm na ito. Naka-on bilang default. Mananatiling valid ang certificate na naibigay na hanggang mag-expire ito. Ang SPIFFE SSHPOP ay ibang surface at walang portal page."
   },
   "pki.sshUserCaAlgorithms|label": {
     "en": "1fa9bf9eedbabd99",
@@ -5614,6 +5646,14 @@
   "oauth2.enterpriseClaimsAlways|description": {
     "en": "fad892b6e39c3877",
     "text": "Ilagay ang `session_expiry` (ang absolute na pagtatapos ng sign-on session, kapag ini-issue ang token sa isa) at `tenant` (ang id ng realm na ito) ng OpenID Connect Enterprise Extensions 1.0 sa BAWAT ID Token (#148). **Naka-off bilang default:** inilalagay lamang ang bawat isa sa ID Token kapag pinangalanan ito ng client sa `id_token` member ng isang OpenID Connect Core 5.5 claims request, dahil ang claim na walang humingi ay ang iniuulat ng OpenID conformance suite, at pinapatakbo ng OpenID Connect certification ang suite na iyon. Nananatili ang dalawa sa `claims_supported` alinman ang kaso, at hindi apektado ang `aud_sub` (nasa ID Token lamang ito kung saan nagtala ang administrator ng isa para sa client na iyon)."
+  },
+  "oauth2.claimsAggregation|label": {
+    "en": "59c887750e9560e0",
+    "text": "Pag-aggregate ng mga claim"
+  },
+  "oauth2.claimsAggregation|description": {
+    "en": "0c41e8524a5a0193",
+    "text": "Kung inaalok ng user portal ang Connected claim sources (`/portal/claim-sources`), ang OpenID Connect claims aggregation (#147). Naka-on bilang default. Hindi nito pinapatay ang mga claim na inilalabas mismo ng trust realm na ito."
   },
   "oauth2.didClaim|label": {
     "en": "d0b89f9c74f06728",
@@ -7174,6 +7214,14 @@
   "outboundTls.rules|description": {
     "en": "0f354ed2c3a26800",
     "text": "Kung aling palabas na target ang gumagamit ng aling profile, bilang JSON array ng {\"target\": ..., \"profile\": ...}. Ang target ay isang https URL prefix, host name o IP address, domain suffix na may nangungunang tuldok (.example.com: bawat pangalan sa ilalim nito), o IP CIDR (192.0.2.0/24, 2001:db8::/32). Nananalo ang pinakatiyak: isang URL prefix (ang pinakamahaba), pagkatapos ay host, pagkatapos ay domain suffix (ang pinakamahaba), pagkatapos ay CIDR (ang pinakamahabang prefix), pagkatapos ay outboundTls.defaultProfile. Inihahambing ang mga pangalan bilang A-label at ang mga address bilang address."
+  },
+  "oid4vci.enabled|label": {
+    "en": "0d32ca67218b37ec",
+    "text": "Mag-alok ng pag-issue ng verifiable credential"
+  },
+  "oid4vci.enabled|description": {
+    "en": "25fb8fb1ecf96705",
+    "text": "Kung nag-aalok ang trust realm na ito ng pag-issue ng credential sa OpenID4VCI, kasama ang Add to your wallet sa user portal (`/portal/wallet`). Naka-on bilang default, na siyang asal ng realm ngayon. Hindi nito pinapatay ang W3C VC API (`vcApi.enabled`), ang wallet sign-in (`oid4vp.signIn`) o ang self-issued sign-in (`oid4vp.signInSelfIssued`)."
   },
   "oid4vci.walletUrl|label": {
     "en": "3108901753a760b2",
@@ -10918,6 +10966,14 @@
   "auditExport.redactKeys|description": {
     "en": "b538c89d9bed6559",
     "text": "Detail attribute names, separated by commas, removed from every exported event. Matching is case-insensitive. A destination may name more. Passwords, tokens and assertions are on the default list."
+  },
+  "delegation.enabled|label": {
+    "en": "f6b3278d13f82073",
+    "text": "Hayaan ang isang tao na pangalanan kung sino ang maaaring kumilos para sa kanya"
+  },
+  "delegation.enabled|description": {
+    "en": "c4649a383c46f103",
+    "text": "Kung inaalok ng user portal ang Who may act for you (`/portal/delegate`), kung saan pinapangalanan ng isang tao kung sino ang maaaring kumilos para sa kanya (`stsMayAct`, ang claim na `may_act`). Naka-on bilang default. Ang hangganan ng mga naitalang gawa ay nananatiling `delegation.maxRecords`; hindi ito switch ng audit na iyon."
   },
   "delegation.maxRecords|label": {
     "en": "25d78cc6c84e920b",

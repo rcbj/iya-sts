@@ -8110,6 +8110,18 @@ const SETTINGS = [
   // YubiKey OTP, OATH tokens, SSH user certificates. Only the group moved:
   // every key, variable and default is what it was (backwards
   // compatibility). They were in Devices, TOTP MFA and PKI until then.
+  // #2446: whether the portal offers the Hardware tokens tab. What a
+  // sign-in may claim stays hardwareTokens.hardwareClaims, next.
+  { key: 'hardwareTokens.offered', group: 'Hardware tokens',
+    label: 'Offer hardware tokens',
+    env: 'STS_HARDWARE_TOKENS_OFFERED', type: 'bool', dflt: true,
+    runtime: true,
+    description: 'Whether the user portal offers the Hardware tokens tab ' +
+                 'of Tokens and keys (`/portal/tokens-and-keys`) to a ' +
+                 'person who holds none. On by default. A token already ' +
+                 'on the entry stays, and `hardwareTokens.hardwareClaims` ' +
+                 'still says what a sign-in may claim. This is not an ' +
+                 'authentication-policy mechanism.' },
   { key: 'hardwareTokens.hardwareClaims', group: 'Hardware tokens',
     label: 'What earns a hardware-key claim',
     env: 'STS_HARDWARE_TOKENS_HARDWARE_CLAIMS', type: 'enum',
@@ -8140,10 +8152,21 @@ const SETTINGS = [
                  'it passed through, and a vendor can encrypt it under a ' +
                  'pre-shared key or a password (sections 6.1 and 6.2). ' +
                  'Development mode accepts one regardless.' },
+  // #2446: whether the portal offers the PIV tab. On by default. Sign-in
+  // stays the authentication policy and piv.cardAuthSignIn.
+  { key: 'piv.offered', group: 'PIV',
+    label: 'Offer PIV certificates',
+    env: 'STS_PIV_OFFERED', type: 'bool', dflt: true, runtime: true,
+    description: 'Whether the user portal offers the PIV tab of Tokens ' +
+                 'and keys (`/portal/tokens-and-keys`). On by default. A ' +
+                 'PIV certificate already on the entry stays. Sign-in ' +
+                 'with a smart card is the authentication policy ' +
+                 '(`smartCard`, `smartCardCardAuth`) and ' +
+                 '`piv.cardAuthSignIn`, not this switch.' },
   // #1955 P2: YUBIKEY PIV KEY ATTESTATION, THE SLOT PROFILES' RULES, 9d KEY
-  // ESCROW (D7) AND THE OUTSIDE PIV / CAC MAPPING (D8). Every one is off or
-  // empty by default, so a realm behaves as it did before #1955 until an
-  // operator sets one. `common/piv_attestation.ts` argues them.
+  // ESCROW (D7) AND THE OUTSIDE PIV / CAC MAPPING (D8). Every one of these
+  // is off or empty by default, so a realm behaves as it did before #1955
+  // until an operator sets one. `common/piv_attestation.ts` argues them.
   { key: 'piv.attestationAnchors', group: 'PIV',
     label: 'PIV attestation roots (PEM)',
     env: 'STS_PIV_ATTESTATION_ANCHORS', type: 'string', dflt: '',
@@ -8238,6 +8261,17 @@ const SETTINGS = [
   // #1955 P6: A PERSON'S OpenPGP KEY AND THE WEB KEY DIRECTORY.
   // `common/openpgp_keys.ts` argues all five; the directory is OFF by
   // default, and nothing a realm already does changes.
+  // #2446: whether the portal offers an OpenPGP key. Publication stays
+  // openpgp.wkd, off until set. S/MIME stays with the mail channel.
+  { key: 'openpgp.offered', group: 'OpenPGP',
+    label: 'Offer OpenPGP keys',
+    env: 'STS_OPENPGP_OFFERED', type: 'bool', dflt: true, runtime: true,
+    description: 'Whether the user portal offers an OpenPGP key and the ' +
+                 'Web Key Directory opt-in on Tokens and keys ' +
+                 '(`/portal/tokens-and-keys`). On by default. A key ' +
+                 'already on the entry stays, and S/MIME stays with the ' +
+                 'mail channel. `openpgp.wkd` is whether the directory is ' +
+                 'published, and it stays off until set.' },
   { key: 'openpgp.wkd', group: 'OpenPGP',
     label: 'Publish keys in the Web Key Directory',
     env: 'STS_OPENPGP_WKD', type: 'bool', dflt: false, runtime: true,
@@ -9215,9 +9249,22 @@ const SETTINGS = [
   // second authority, stored beside the classical one, published at the
   // same path with ?algorithm=ssh-mldsa-65 and never concatenated onto
   // TrustedUserCAKeys.
-  // It and the six pki.ssh* rows below are the SSH user certificates group
-  // since #2049, drawn on Protocols → SSH user certificates; their keys
-  // keep the pki. prefix they always had.
+  // The rows from here through pki.sshGroupPrincipals are the SSH user
+  // certificates group since #2049, drawn on Protocols → SSH user
+  // certificates; their keys keep the pki. prefix they always had.
+  // pki.sshUserCaOffered (#2446) is whether the portal offers the SSH
+  // tab. On by default. The algorithm rows are what a certificate is
+  // signed with. SPIFFE SSHPOP is not this surface.
+  { key: 'pki.sshUserCaOffered', group: 'SSH user certificates',
+    label: 'Offer SSH user certificates',
+    env: 'STS_PKI_SSH_USER_CA_OFFERED', type: 'bool', dflt: true,
+    runtime: true,
+    description: 'Whether the user portal offers the SSH tab of Tokens ' +
+                 'and keys (`/portal/tokens-and-keys`), so a person may ' +
+                 'ask this realm\'s SSH user CA for a certificate. On by ' +
+                 'default. A certificate already issued stays valid until ' +
+                 'it expires. SPIFFE SSHPOP is a different surface and ' +
+                 'has no portal page.' },
   { key: 'pki.sshUserCaAlgorithms', group: 'SSH user certificates',
     label: 'SSH user CA algorithms',
     env: 'STS_PKI_SSH_USER_CA_ALGORITHMS', type: 'csv',
@@ -11421,6 +11468,16 @@ const SETTINGS = [
                  '`claims_supported` either way, and `aud_sub` is ' +
                  'unaffected (it is in an ID Token only where an ' +
                  'administrator recorded one for that client).' },
+  // #2446: whether the portal offers Connected claim sources. On by
+  // default. The claims this realm releases itself are not this switch.
+  { key: 'oauth2.claimsAggregation', group: 'OAuth 2.0 / OIDC',
+    label: 'Claims aggregation',
+    env: 'STS_OAUTH2_CLAIMS_AGGREGATION', type: 'bool', dflt: true,
+    runtime: true,
+    description: 'Whether the user portal offers Connected claim sources ' +
+                 '(`/portal/claim-sources`), OpenID Connect claims ' +
+                 'aggregation (#147). On by default. It does not turn off ' +
+                 'the claims this realm releases itself.' },
   // THE `did` CLAIM (#693, phase 2): a person's preferred, proved DID
   // released to a client they consented to. Off by default, and
   // `oauth-oidc/did_claim.ts` holds every other condition.
@@ -14549,6 +14606,18 @@ const SETTINGS = [
                  'are compared as A-labels and addresses as addresses.' },
 
   // --- OID4VCI -------------------------------------------------------------
+  // #2446: whether the portal offers Add to your wallet. Not vcApi.enabled
+  // (the W3C VC API), and not wallet sign-in or self-issued sign-in.
+  { key: 'oid4vci.enabled', group: 'OID4VCI',
+    label: 'Offer verifiable credential issuance',
+    env: 'OID4VCI_ENABLED', type: 'bool', dflt: true, runtime: true,
+    description: 'Whether this realm offers OpenID4VCI credential ' +
+                 'issuance, including Add to your wallet on the user ' +
+                 'portal (`/portal/wallet`). On by default, which is how ' +
+                 'the realm behaves today. It does not turn off the W3C ' +
+                 'VC API (`vcApi.enabled`), wallet sign-in ' +
+                 '(`oid4vp.signIn`) or self-issued sign-in ' +
+                 '(`oid4vp.signInSelfIssued`).' },
   // A WALLET IS INVOKED BY ITS SCHEME, NOT BY AN ADDRESS (2026-10-12, rcbj:
   // "the goal is to actually have this button be usable"). Until then the
   // default was `http://localhost:3000`, the embedded debugger's web wallet,
@@ -20678,13 +20747,23 @@ const SETTINGS = [
 
   // --- Delegation ----------------------------------------------------------
   //
-  // ONE setting, and the absence of a second is deliberate.
-  // `audit.protocolCalls` exists because that log's noisiest source drowns the
-  // rest of it; delegation has no noisy source — an act is a service asking to
-  // be somebody, which is rare and is the thing a person came to the page for —
-  // so there is nothing an off switch would rescue. Runtime and honestly so:
-  // delegation.js reads the cap per act rather than capturing it at require
-  // time.
+  // delegation.enabled (#2446) is whether the user portal offers Who may
+  // act for you. On by default. It is not an audit switch.
+  // audit.protocolCalls exists because that log's noisiest source drowns
+  // the rest of it; delegation has no noisy source — an act is a service
+  // asking to be somebody, which is rare and is the thing a person came
+  // to the page for — so there is no setting that turns that audit off.
+  // delegation.maxRecords is the cap. delegation.js reads it per act
+  // rather than capturing it at require time.
+  { key: 'delegation.enabled', group: 'Delegation',
+    label: 'Let a person name who may act for them',
+    env: 'STS_DELEGATION_ENABLED', type: 'bool', dflt: true, runtime: true,
+    description: 'Whether the user portal offers Who may act for you ' +
+                 '(`/portal/delegate`), where a person names who may act ' +
+                 'for them (`stsMayAct`, the `may_act` claim). On by ' +
+                 'default. The cap on recorded acts stays ' +
+                 '`delegation.maxRecords`; this is not a switch for that ' +
+                 'audit.' },
   { key: 'delegation.maxRecords', group: 'Delegation',
     label: 'Maximum delegation acts held',
     env: 'DELEGATION_MAX_RECORDS', type: 'int', dflt: 2000, runtime: true,
