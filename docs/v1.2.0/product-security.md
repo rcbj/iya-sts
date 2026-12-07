@@ -56,6 +56,7 @@ Level 2. Turn one on only for the clients that need it.
 | `audit.allowPlainSyslog` | A syslog audit destination over `tcp` or `udp` | A collector on a network you trust that cannot accept TLS |
 | `secrets.allowLocalSecrets` | A key-encryption key in a file, or a database password in a file or the connection string | A host whose only secret store is its own file system |
 | `security.pbes2MinIterations` | Set below 600000, a password-encrypted JWE (PBES2) with fewer PBKDF2 iterations | A sender whose library uses a smaller count |
+| `keys.peerRsaMinBits` | Set below 3072 (an upgraded installation is given 2048), a JWS, HTTP message signature or certificate from a partner's 2048-bit RSA key, and PKINIT over RFC 3526 group 14 | A partner, a `jwks_uri` or an outside CA still on 2048-bit keys |
 | `saml.xmlSignatureMinRsaBits` | Set below 3072, an XML signature (SAML, WS-Federation, WS-Trust) made with a smaller RSA key. To accept one partner rather than every partner, list its key in `saml.xmlSignatureRsaExemptKeys` instead | A partner that still signs with a 2048-bit key |
 | `krb5.s2kIterations` | Set below 600000, a person's new Kerberos keys derived with fewer PBKDF2 iterations | Kerberos clients that cannot take a larger count |
 | `malwareScan.allowCleartext` | A plain `icap://` malware scanner | A scanner on a network you trust |

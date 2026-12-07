@@ -91,26 +91,47 @@ specification requires them and the setting that allows them is named on
 
 ### Peers' RSA keys
 
-In product mode a new RSA key that signs something this service verifies must
-be at least 3072 bits. NIST SP 800-57 puts about 128 bits of security at
-RSA-3072 and about 112 at RSA-2048. This applies to JOSE (JWS, COSE and HTTP
-signatures), certificates, PKINIT client certificates and XML signatures:
-SAML 2.0 and 1.1, WS-Federation, WS-Trust, the SAML Redirect and SimpleSign
-bindings, a federation partner's Response and an RFC 7522 assertion.
-Development mode keeps the older behaviour: JOSE does not apply the size
-check, certificates stay at 2048 bits, XML has no floor, and PKINIT still
-accepts group 14.
+In product mode on a new installation, a new RSA key that signs something
+this service verifies must be at least 3072 bits. NIST SP 800-57 puts about
+128 bits of security at RSA-3072 and about 112 at RSA-2048. This applies to
+JOSE (JWS and HTTP message signatures), certificates, PKINIT client
+certificates and XML signatures: SAML 2.0 and 1.1, WS-Federation, WS-Trust,
+the SAML Redirect and SimpleSign bindings, a federation partner's Response
+and an RFC 7522 assertion. Development mode keeps the older behaviour: JOSE
+does not apply the size check, certificates stay at 2048 bits, XML has no
+floor, and PKINIT still accepts group 14.
 
-The JOSE, certificate and PKINIT client-certificate floor is fixed at 3072
-in product. The XML floor is the per-realm setting
+Three kinds of key are held to 2048 bits, RFC 7518's and RFC 8230's
+minimum, in every mode:
+
+* **WebAuthn passkeys (COSE).** Windows Hello and TPM attestation keys are
+  RSA-2048, and a passkey cannot be re-issued with a larger key.
+* **WebAuthn attestation certificates**, for the same reason.
+* **This service's own keys**: a token it signed and reads back, a Security
+  Event Token from its own transmitter, and a certificate it holds. A key
+  made by an earlier release at 2048 bits keeps verifying until it is
+  rotated.
+
+The JOSE, certificate and PKINIT floor is the per-realm setting
+`keys.peerRsaMinBits` (3072 in product, 2048 in development; never below
+2048). **An installation upgraded from 1.1.x keeps 2048**:
+`postgres/upgrade-1.1.0.sql` and `mariadb/upgrade-1.1.0.sql` store 2048 for
+the default realm, every realm's fallback, where nothing is stored. Raise it
+once your partners hold 3072-bit keys. The XML floor is the per-realm
+setting
 `saml.xmlSignatureMinRsaBits` (3072 in product, 0 in development). A signature
 made with a smaller key is refused before any cryptography, under
 `STS-KEYS-0255`. The refusal is logged once per key, with the certificate's
 subject and the key's digest.
 
-PKINIT in product does not agree a key over RFC 3526 group 14 (2048-bit
-MODP). Groups 15 to 18 and the elliptic curves (P-256, P-384 and P-521) stay.
-Group 14 is not a stored key, so nothing grandfathered it.
+PKINIT does not agree a key over an RFC 3526 group smaller than
+`keys.peerRsaMinBits`, so in product with the default it refuses group 14
+(2048-bit MODP). A client that offers it is answered
+`KDC_ERR_DH_KEY_PARAMETERS_NOT_ACCEPTED` with the groups it may use
+(`TD-DH-PARAMETERS`, RFC 4556 section 3.2.4), and MIT and Heimdal clients
+retry with one of them. Groups 15 to 18 and the elliptic curves (P-256,
+P-384 and P-521) stay. Group 14 is not a stored key, so nothing
+grandfathered it; `keys.peerRsaMinBits` at 2048 accepts it again.
 
 **To accept one partner that still signs XML with a smaller key**, add that
 digest (the lowercase hex SHA-256 of the key's SubjectPublicKeyInfo, as the
@@ -142,8 +163,12 @@ Those keys keep verifying XML signatures through 1.2.x while
 `saml.xmlSignatureRsaHonourGrandfathered` is on (the default), with a warning
 (`STS-SAML-0122`). A key under 2048 bits is not waived for JOSE or for a
 certificate: 2048 bits stays the minimum RFC 7518 states. A key of at least
-2048 bits that the second pass recorded keeps verifying there too, while the
-honour setting is on. `/admin/saml2`, `/admin/federation` and the mode page
+2048 bits that the second pass recorded keeps verifying there too, while
+`keys.peerRsaHonourGrandfathered` is on. That setting follows
+`saml.xmlSignatureRsaHonourGrandfathered` until you set it. **Until a
+realm's record is made, every key of at least 2048 bits is honoured**: the
+job may run some minutes after the first start, and a registered key must
+not fail in that window. A new registration is never helped by it. `/admin/saml2`, `/admin/federation` and the mode page
 list each one and the value to add to `saml.xmlSignatureRsaExemptKeys` to
 keep it. A key registered after the job ran is refused (`STS-KEYS-0256` for
 an XML signing certificate), and so is a grandfathered key registered on
