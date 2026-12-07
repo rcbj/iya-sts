@@ -4,11 +4,20 @@
 
 // File: admin-ui/portal_pages_admin.ts
 // ---------------------------------------------------------------------------
-// Server configuration > Portal pages (#2452): one checkbox per column page
-// of the user portal. Off hides that page even when the person holds a
-// credential that would keep it. On does not bring back a page a protocol
-// switch has turned off, and hiding the page does not turn the protocol
-// off. The form is the settings form; it posts set-many to POST /admin/config.
+// Server configuration > Portal pages (#2452): one show switch per column
+// page of the user portal, drawn as that portal's sidebar. Each page is a
+// frame, so a later setting for that page (`portalPages.<key>.*`) has a
+// home under the same heading a person sees. Off hides that page even
+// when the person holds a credential that would keep it. On does not
+// bring back a page a protocol switch has turned off, and hiding the page
+// does not turn the protocol off. The form is one set-many post to
+// POST /admin/config.
+//
+// `tree` is `portal/web_portal_kit.ts`'s `NAV`, the one page list, with
+// each page's `offers.pages` key from `web_portal_shell.ts`. The renderer
+// does not require that kit: its stylesheet would land in the admin
+// bundle. This require is the server reading `NAV`, which the kit's
+// header allows.
 //
 // Rule 7: `GET /admin-api/portal-pages` answers `view()`.
 // ---------------------------------------------------------------------------
@@ -16,6 +25,8 @@
 import admin = require('./admin');
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
+import PortalKit = require('../portal/web_portal_kit');
+import PortalShell = require('../portal/web_portal_shell');
 
 type Json = any;
 
@@ -43,6 +54,34 @@ class PortalPagesAdmin {
   }
 
   /**
+   * The user portal's sidebar, in the column's order, for the page to
+   * draw. `NAV` is not changed.
+   *
+   * @returns the sections, each `{ key, title, what, pages }`
+   */
+  static tree(): Json[] {
+    log.debug("Entering PortalPagesAdmin.tree().");
+    const out = PortalKit.NAV.map(function (section: Json): Json {
+      return {
+        key: section.key,
+        title: section.title,
+        what: section.what,
+        pages: (section.items || []).map(function (item: Json): Json {
+          return {
+            key: PortalShell.offerKeyOf(item.path),
+            path: item.path,
+            label: item.label,
+            heading: item.heading,
+            slug: PortalKit.navSlug(item.path)
+          };
+        })
+      };
+    });
+    log.debug("Leaving PortalPagesAdmin.tree().");
+    return out;
+  }
+
+  /**
    * What the page and `GET /admin-api/portal-pages` answer.
    *
    * @returns the view
@@ -50,7 +89,8 @@ class PortalPagesAdmin {
   view(): Json {
     log.debug("Entering PortalPagesAdmin.view().");
     const out = {
-      settings: this.deps.admin.configSettingsJson(PAGE)
+      settings: this.deps.admin.configSettingsJson(PAGE),
+      tree: PortalPagesAdmin.tree()
     };
     log.debug("Leaving PortalPagesAdmin.view().");
     return out;

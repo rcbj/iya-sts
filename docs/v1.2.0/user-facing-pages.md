@@ -174,13 +174,23 @@ collapsed.
 
 ### Hiding a portal page
 
-An administrator can hide any page in that column, at Server configuration →
-**Portal pages** (`/admin/portal-pages`). Off leaves the page out of the
-column, and opening its address draws none of it, even when you already hold
-the credential that page is for. On does not bring back a page whose protocol
-is turned off. Activation, a password reset, address verification, the
-language chooser and Sign out stay. Hiding a page does not turn its protocol
-off.
+An administrator can hide any page in that column, and any top section
+except Your account, at Server configuration → **Portal pages**
+(`/admin/portal-pages`). The console groups the pages the way this column
+does, and every section starts collapsed. Off leaves the page, or every
+page in the section, out of the column, and opening its address draws none
+of it, even when you already hold the credential that page is for. On does
+not bring back a page whose protocol is turned off. Your account stays in
+the column whenever its own pages are on. Activation, a password reset,
+address verification, the language chooser and Sign out stay. Hiding a page
+or a section does not turn its protocol off.
+
+On Overview, two switches that are on by default let you change directory
+attributes from that page. **Update core LDAP attributes** covers the
+attributes your account is required to hold, except the username, the
+common name and the directory entry's name. **Update extended LDAP
+attributes** covers the other attributes that page shows about you. A
+password, a binary value and your email address stay on their own pages.
 
 **Switch user**, with [several accounts in one browser](multiple-accounts.md)
 on in the realm (the default), is a menu in the header beside Sign out: it lists

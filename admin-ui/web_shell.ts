@@ -1180,11 +1180,14 @@ class WebShell {
     // Sign in with another account, then Sign out as before (which the
     // runtime sends to `/logout` with this tab's account as the hint). Only
     // where the browser's account list said the setting is on; otherwise
-    // the menu is the one it always was, to the byte.
+    // that block is the one it always was, to the byte. The portal link
+    // names this menu's username either way.
     const accounts = page && page.accounts && page.accounts.enabled
       ? '<div id="' + WebShell.ACCOUNTS_ID + '" class="usermenuaccounts">' +
         WebShell.accountItems(page.accounts, page.subject, t) + '</div>'
       : '';
+    const portal = WebShell.portalAccountHref(shell.portalHref,
+      gate.username);
     const html = '<details class="usermenu">' +
       '<summary title="' +
       kit.esc(t.text('console.shell.menu.title', { user: gate.username })) +
@@ -1194,12 +1197,34 @@ class WebShell {
       '<div class="usermenupanel">' +
       '<p class="usermenuwho">' +
       t.html('console.shell.menu.who', { user: gate.username }) + '</p>' +
-      '<a href="' + kit.esc(shell.portalHref) + '" title="' +
+      '<a href="' + kit.esc(portal) + '" title="' +
       kit.esc(t.text('console.shell.menu.account.title')) + '">' +
       t.html('console.shell.menu.account') + '</a>' + accounts +
       WebShell.signOutControl(gate, t) +
       '</div></details>';
     return html;
+  }
+
+  // THE PERSON THE MENU IS SHOWING, on the portal link. The portal keeps
+  // its own tab account and sends that as `login_hint`. A name that
+  // matches no live session is the sign-in screen (STS-AUTHN-0341) rather
+  // than this console's sign-on session. Naming this username makes the
+  // portal ask for this person. The server's `portalHref` stays bare.
+  /**
+   * The portal link, naming the person this console is showing.
+   *
+   * @param href - `shell.portalHref`, the bare address
+   * @param username - the gate's username; empty adds nothing
+   * @returns the href
+   */
+  static portalAccountHref(href, username) {
+    const base = String(href || '');
+    const name = String(username || '');
+    if (!name) {
+      return base;
+    }
+    return base + (base.indexOf('?') < 0 ? '?' : '&') + 'login_hint=' +
+      encodeURIComponent(name);
   }
 
   // THE ACCOUNT MENU'S SWITCH (#561): one button per OTHER signed-in account

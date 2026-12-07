@@ -549,10 +549,15 @@ class SettingsForms {
    *   puts each of its groups on a tab of its own (/admin/listeners, #423)
    * @param t - the page's translator (#539); optional, the default when
    *   omitted — a page passes its `ctx.t`
+   * @param draw - optional; draws the groups in place of one frame and
+   *   form per group. Portal pages is the caller: its one group is the
+   *   user portal's column, and the lead notes above stay this method's.
+   *   A caller owes one form that still posts set-many and a control for
+   *   every setting. It is handed `{ groups, context, path, t }`.
    * @returns the block as HTML, or an empty string when the page owns no
    *   settings group (or none of `only`)
    */
-  static forms(settings, path, only?, t?) {
+  static forms(settings, path, only?, t?, draw?) {
     t = t || kit.context().t;
     const groups = (settings.groups || []).filter(function (group) {
       return !Array.isArray(only) || only.indexOf(group.group) >= 0;
@@ -654,9 +659,14 @@ class SettingsForms {
           t.html('consoleSettings.forms.overriddenEnd') + '</div>'
         : '') +
 
-      groups.map(function (group) {
-        return kit.frame(SettingsForms.section(group, path, context, t));
-      }).join('') +
+      // Portal pages draws its group as the user portal's column. The
+      // lead notes stay here so that page cannot word persistence on
+      // its own and disagree with every other settings page.
+      (typeof draw === 'function'
+        ? draw({ groups: groups, context: context, path: path, t: t })
+        : groups.map(function (group) {
+          return kit.frame(SettingsForms.section(group, path, context, t));
+        }).join('')) +
 
       kit.note('<a href="/admin/config">' +
       t.html('consoleSettings.configuration') + '</a>' +

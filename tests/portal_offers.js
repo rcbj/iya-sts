@@ -334,7 +334,9 @@ async function run(t) {
           } else {
             settingKeys[key] = true;
           }
-          if (row.type !== 'bool' || row.dflt !== true) {
+          if (row.type !== 'bool') {
+            missing.push('row:' + full);
+          } else if (row.dflt !== true) {
             missing.push('row:' + full);
           }
         }
@@ -355,6 +357,14 @@ async function run(t) {
         }
         delete settingKeys[item.key];
       });
+      ['section.owned', 'section.sharing', 'section.signIn',
+       'overview.updateCore', 'overview.updateExtended'].forEach(
+        function (key) {
+          if (!settingKeys[key]) {
+            missing.push('kept:' + key);
+          }
+          delete settingKeys[key];
+        });
       Object.keys(settingKeys).forEach(function (key) {
         extra.push(key);
       });
@@ -371,6 +381,41 @@ async function run(t) {
         'D1. the column, the Portal pages settings and offers.pages ' +
         'name the same pages, and each is shown with no override',
         missing.concat(extra).join(', '));
+      const ownedKeys = [];
+      PortalKit.NAV.forEach(function (section) {
+        if (section.key !== 'owned') {
+          return;
+        }
+        section.items.forEach(function (item) {
+          ownedKeys.push(PortalShell.offerKeyOf(item.path));
+        });
+      });
+      ownedKeys.forEach(function (key) {
+        set('portalPages.' + key, true);
+      });
+      const sectionOff = set('portalPages.section.owned', false);
+      const hiddenOwned = Offers.decide(heldAll).pages || {};
+      const stillShown = ownedKeys.filter(function (key) {
+        return hiddenOwned[key] !== false;
+      });
+      config.clearOverride('portalPages.section.owned');
+      const restoredOwned = Offers.decide(heldAll).pages || {};
+      const notBack = ownedKeys.filter(function (key) {
+        return restoredOwned[key] !== true;
+      });
+      ownedKeys.forEach(function (key) {
+        config.clearOverride('portalPages.' + key);
+      });
+      const accountKey = config.SETTINGS.some(function (row) {
+        return row.key === 'portalPages.section.account';
+      });
+      t.check(sectionOff.ok === true && stillShown.length === 0 &&
+          hiddenOwned.overview === true && notBack.length === 0 &&
+          accountKey === false,
+          'D1b. turning Resources I own off hides every page in it and ' +
+          'leaves Overview shown; Your account has no section switch',
+          stillShown.concat(notBack).join(', ') + ' overview=' +
+          hiddenOwned.overview);
       // Hiding the page must leave the protocol switch that offers it on.
       const protocolOf = {
         signals: 'ssf.enabled',

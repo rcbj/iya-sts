@@ -4166,7 +4166,7 @@ Scope: `admin:read`.
 
 **Which pages of the user portal this realm shows**
 
-The Portal pages settings. Each one on, the default, lets the user portal show that page. Off leaves it out of the column, and a direct visit draws none of it, even when the person holds a credential that would otherwise keep the page. On does not bring back a page a protocol switch has turned off. The form posts to the configuration endpoint. It changes nothing by being read.
+The Portal pages settings, grouped as the user portal's sidebar. Each one on, the default, lets the user portal show that page. Off leaves it out of the column, and a direct visit draws none of it, even when the person holds a credential that would otherwise keep the page. On does not bring back a page a protocol switch has turned off. tree is that sidebar, a section then its pages, and a setting portalPages.&lt;key> or portalPages.&lt;key>.* belongs to the page whose key is the longest match. The form posts to the configuration endpoint. It changes nothing by being read.
 
 Scope: `admin:read`.
 
@@ -4245,6 +4245,18 @@ Scope: `admin:read`.
 | `settings.sharedWith.{key}` | list |  |  |
 | `settings.sharedWith.{key}[].label` | string, or null |  |  |
 | `settings.sharedWith.{key}[].path` | string |  |  |
+| `tree` | list | yes | The user portal's sidebar, in its order. A setting for a page is drawn under that page. |
+| `tree[]` | object |  | One section of the user portal's column. |
+| `tree[].key` | string | yes | The section's key in the portal catalog. |
+| `tree[].pages` | list | yes | The section's pages, in the sidebar's order. |
+| `tree[].pages[]` | object |  | One page of the user portal's column, in the sidebar's order. |
+| `tree[].pages[].heading` | string | yes | The page heading, in the catalog's English. |
+| `tree[].pages[].key` | string | yes | The offers.pages key. A setting portalPages.&lt;key>, and any later portalPages.&lt;key>.*, belongs to this page. The longest key wins, so accessRequest does not take accessRequests. |
+| `tree[].pages[].label` | string | yes | The sidebar label, in the catalog's English. |
+| `tree[].pages[].path` | string | yes | The page's path, /portal or under it. |
+| `tree[].pages[].slug` | string | yes | The catalog slug: the path after /portal, with / written as a dot, and overview for /portal. |
+| `tree[].title` | string | yes | The section title, in the catalog's English. |
+| `tree[].what` | string | yes | What the section is, in the catalog's English. |
 
 ## GET /admin-api/scheduler
 

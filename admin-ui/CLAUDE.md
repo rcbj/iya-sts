@@ -727,13 +727,20 @@ override map — with a hidden `from` naming the page to return to.
 escaping it, because it ends up in a `Location` header; an unrecognised `from`
 is not an error, it is `/admin/config`.
 
-**`/admin/portal-pages` (#2452)** is Server configuration → Portal pages, one
-checkbox per column page of the user portal. The group is `Portal pages`.
-Off hides that page even when the person holds a credential that would keep
+**`/admin/portal-pages` (#2452)** is Server configuration → Portal pages.
+The group is `Portal pages`, drawn as the user portal's sidebar: a section,
+then each page as a frame. Every section starts collapsed. A section other
+than Your account draws its own switch, `portalPages.section.<key>`, before
+its pages. Today a frame holds that page's show switch, and Overview's
+frame also holds `portalPages.overview.updateCore` and `updateExtended`,
+both on by default. A later `portalPages.<key>.*` is drawn in the same
+frame, and a setting no page names is drawn under Other, so a homed key is
+not left off the page. Off hides that page, and off on a section hides
+every page in it, even when the person holds a credential that would keep
 it. On does not bring back a page a protocol switch has turned off, and
-hiding the page does not turn the protocol off. The page is the settings
-form and nothing else; `portal/CLAUDE.md` says what the portal does with the
-value.
+hiding the page or the section does not turn the protocol off. Your account
+has no section switch. The page is that one form and nothing else;
+`portal/CLAUDE.md` says what the portal does with the value.
 
 So the rule `/admin/token-lifetimes` argued when it was the FIRST page to take
 config rows onto a page of its own is the rule this follows twenty-one times: a
@@ -4139,6 +4146,16 @@ one form that rewrite cannot prefix again. `theAccountMenuIsTheReaderSOwnCorner(
 in `tests/protocol/sts_admin_console.js` asserts it in the realm that run
 creates — and asserts that **Refresh beside it still carries the prefix**, so
 the check cannot pass because the rewrite stopped working.
+
+**THE LINK NAMES THE PERSON THIS MENU IS SHOWING.** The href is `portalHref`
+plus `?login_hint=<gate.username>` (`WebShell.portalAccountHref()`), and `&`
+when that address already has a query. The portal keeps a different tab
+account (`sts-portal-account`) and sends that name on every authorize request
+it starts. A hint that matches no live session is the sign-in screen
+(`STS-AUTHN-0341`) even while this console's sign-on session is that person,
+which is what a stale portal account did. The query is what the portal
+prefers over its stored account. `AdminConsole.portalHref()` stays the bare
+address, and an empty username adds nothing.
 
 **ONE MEASUREMENT IS WORTH KEEPING, BECAUSE THE OBVIOUS ASSERTION IS WRONG.** A
 closed `<details>` in Chrome does not hide its children with `display:none` — it

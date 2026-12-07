@@ -158,6 +158,7 @@
   "directory.heading": "Votre entrée d’annuaire",
   "directory.every": "Chaque attribut qu’autorise le schéma sous lequel ce service range les personnes — {held} sur {total} sont définis sur votre entrée. C’est une liste fixe lue dans le schéma, et non un vidage de ce que votre entrée contient, si bien qu’un identifiant que ce service conserve à côté ne peut pas apparaître ici.",
   "directory.notEditable": "Rien sur cette page ne peut être modifié ici. Ces valeurs sont écrites par un opérateur, par SCIM ou via LDAP — ce portail change la façon dont vous vous AUTHENTIFIEZ, et non ce que cet annuaire enregistre à votre sujet.",
+  "directory.canEdit": "Vous pouvez modifier les attributs que ce domaine autorise sur cette page. Le nom d’utilisateur, le nom commun et le nom de l’entrée d’annuaire restent tels que l’annuaire les a fixés.",
   "overview.you": "Vous",
   "overview.youSub": "Ce que ce fournisseur d’identité sait de vous, et comment vous vous êtes connecté à cette page.",
   "overview.username": "Nom d’utilisateur",

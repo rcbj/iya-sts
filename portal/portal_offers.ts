@@ -18,7 +18,10 @@
 // AN ADMINISTRATOR'S `portalPages.<key>` FALSE HIDES THAT PAGE even when
 // the protocol would show it and even when the person holds the credential.
 // True does not bring back a page the protocol offer has turned off.
-// Hiding the page does not turn the protocol off.
+// Hiding the page does not turn the protocol off. A section switch,
+// `portalPages.section.<key>`, hides every page of that section the same
+// way. Your account has no section switch. Off wins over a page switch
+// that is on.
 //
 // A switch that stops a NEW credential and leaves one already held is the
 // page's way of removing it (`webauthn.enabled`'s own words). The page or
@@ -60,10 +63,36 @@ class PortalOffers {
   }
 
   /**
+   * The column section a page belongs to, from the portal's own list.
+   * Required here, at the request: this module is loaded with the account
+   * API, and the kit registers nothing.
+   *
+   * @param key - the `offers.pages` member
+   * @returns the section key, or '' when the column does not name it
+   */
+  private static sectionOf(key: string): string {
+    log.debug("Entering PortalOffers.sectionOf(). " + key);
+    const kit = require('./web_portal_kit');
+    const shell = require('./web_portal_shell');
+    let found = '';
+    (kit.NAV || []).forEach(function (section: Json): void {
+      (section.items || []).forEach(function (item: Json): void {
+        if (shell.offerKeyOf(item.path) === key) {
+          found = String(section.key || '');
+        }
+      });
+    });
+    log.debug("Leaving PortalOffers.sectionOf(). " + found);
+    return found;
+  }
+
+  /**
    * Whether the portal may show a page. The protocol offer is ANDed with
-   * the administrator's `portalPages.<key>` switch (#2452). Off hides the
-   * page even when the person holds the credential. On does not bring a
-   * page back that the protocol offer has already turned off.
+   * the administrator's `portalPages.<key>` switch and, except for Your
+   * account, with that section's switch (#2452). Off hides the page even
+   * when the person holds the credential and even when the page switch is
+   * on. On does not bring a page back that the protocol offer has already
+   * turned off. Your account has no section switch.
    *
    * @param key - the `offers.pages` member
    * @param offered - whether the protocol offer would show it
@@ -71,7 +100,11 @@ class PortalOffers {
    */
   private static pageOn(key: string, offered: boolean): boolean {
     log.debug("Entering PortalOffers.pageOn(). " + key);
-    const out = !!offered && PortalOffers.on('portalPages.' + key);
+    const section = PortalOffers.sectionOf(key);
+    const sectionShown = section === '' || section === 'account' ||
+      PortalOffers.on('portalPages.section.' + section);
+    const out = !!offered && sectionShown &&
+      PortalOffers.on('portalPages.' + key);
     log.debug("Leaving PortalOffers.pageOn(). " + out);
     return out;
   }

@@ -2357,18 +2357,35 @@ defaults did not change.
 
 ### Portal pages
 
-One checkbox per page of the user portal's column, drawn at Server
-configuration → **Portal pages** (`/admin/portal-pages`). On, the default,
-the portal may show the page. Off leaves it out of the column, and a
-direct visit draws none of it, even when the person holds a credential
-that would otherwise keep the page. On does not bring back a page a
-protocol switch has turned off, and hiding the page does not turn that
-protocol off. See
+One show switch per page of the user portal's column, and one per top
+section except Your account, drawn at Server configuration → **Portal
+pages** (`/admin/portal-pages`). The page follows that column: a
+section, then each page, with that page's settings under it. Every
+section starts collapsed. On, the default, the portal may show the page
+or the section. Off leaves it out of the column, and a direct visit
+draws none of it, even when the person holds a credential that would
+otherwise keep the page. Off on a section hides every page in it, and
+wins over a page switch that is on. Your account cannot be hidden as a
+section. On does not bring back a page a protocol switch has turned
+off, and hiding a page or a section does not turn that protocol off.
+
+Overview has two more switches, both on by default. **Update core LDAP
+attributes** lets a person change the attributes their account is
+required to hold, except `uid`, `dn` and `cn`, which the directory sets
+in its own way. **Update extended LDAP attributes** lets them change
+the other attributes that page shows about them. A password, a binary
+value and mail stay on their own pages. A custom attribute the
+definition already lets them edit stays editable either way. See
 [Hiding a portal page](user-facing-pages.md#hiding-a-portal-page).
 
 | Appconfig key | Environment variable | Default | Change while running? | What it does |
 |---|---|---|---|---|
+| `portalPages.section.owned` | `STS_PORTAL_PAGES_SECTION_OWNED` | `true` | yes | Whether the user portal shows the Resources I own section. Off hides every page in it. |
+| `portalPages.section.sharing` | `STS_PORTAL_PAGES_SECTION_SHARING` | `true` | yes | Whether the user portal shows the Sharing section. Off hides every page in it. |
+| `portalPages.section.signIn` | `STS_PORTAL_PAGES_SECTION_SIGN_IN` | `true` | yes | Whether the user portal shows the How I sign in section. Off hides every page in it. |
 | `portalPages.overview` | `STS_PORTAL_PAGES_OVERVIEW` | `true` | yes | Whether the user portal shows Overview. |
+| `portalPages.overview.updateCore` | `STS_PORTAL_PAGES_OVERVIEW_UPDATE_CORE` | `true` | yes | On, the default. Overview lets a person change the attributes their account is required to hold, except uid, dn and cn. Off, they cannot. |
+| `portalPages.overview.updateExtended` | `STS_PORTAL_PAGES_OVERVIEW_UPDATE_EXTENDED` | `true` | yes | On, the default. Overview lets a person change the other attributes that page shows, except uid, dn and cn. Off, they cannot. A custom attribute the definition already lets them edit stays editable either way. |
 | `portalPages.applications` | `STS_PORTAL_PAGES_APPLICATIONS` | `true` | yes | Whether the user portal shows Applications. |
 | `portalPages.signals` | `STS_PORTAL_PAGES_SIGNALS` | `true` | yes | Whether the user portal shows Security activity. |
 | `portalPages.signIns` | `STS_PORTAL_PAGES_SIGN_INS` | `true` | yes | Whether the user portal shows Recent sign-ins. |

@@ -7999,7 +7999,10 @@ const ENDPOINTS: EndpointEntry[] = [
     name: 'Portal pages',
     specs: ['openapi'],
     what: 'NON-SPEC (#2452). GET /admin/portal-pages over JSON: which ' +
-          'pages of the user portal this realm shows. It changes nothing.' },
+          'pages of the user portal this realm shows, grouped as that ' +
+          'portal\'s sidebar, each section collapsed until opened. ' +
+          'Overview can also allow edits of directory attributes. It ' +
+          'changes nothing.' },
   { path: '/admin-api/malware-scanning/:action', group: 'Management API',
     name: 'Test the malware scanner',
     specs: ['openapi'],

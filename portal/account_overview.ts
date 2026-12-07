@@ -20,6 +20,14 @@
 // definition shows them on the portal, and `POST /account-api/attributes`
 // changes the caller's own values of one that definition lets them edit.
 //
+// `portalPages.overview.updateCore` and `updateExtended` (#2452) are on
+// by default. They let the person change a directory attribute Overview
+// already shows. Core is an attribute the account is required to hold,
+// except uid, dn and cn. Extended is every other text attribute that page
+// shows.
+// A password, a binary value and mail stay on their own pages. The write
+// is `POST /account-api/directory-attribute`, through the person editor.
+//
 // **THE PERSON IS THE TOKEN'S SUBJECT** (`account-api/account_api.ts`) and no
 // operation here takes a name: the entry read is the caller's, the
 // applications asked about are the caller's, and the Shared Signals inbox —
@@ -115,6 +123,10 @@ const PHOTO_FORM = ModelZod.body('account', 'setProfilePhoto');
 // no value. At most 100, each the person editor's longest value.
 const ATTRIBUTE_FORM = ModelZod.body('account', 'setCustomAttribute');
 
+// ONE DIRECTORY ATTRIBUTE OVERVIEW SHOWS (#2452). The same body as a custom
+// attribute: `attribute` and every `values` it should hold afterwards.
+const DIRECTORY_FORM = ModelZod.body('account', 'setDirectoryAttribute');
+
 // THE ACCOUNT HOLDER'S RISC PARTICIPATION (#146): one of section 2.8's three
 // moves a person may make. opt-out-effective is not among them — only the
 // scheduler job makes that move, after risc.optOutDelayHours.
@@ -191,6 +203,194 @@ class AccountOverview {
     };
   }
 
+  /**
+   * Whether Overview's core-attribute switch is on. On is the shipped
+   * default. Only an actual true turns editing on.
+   *
+   * @returns whether a person may change a required attribute
+   */
+  coreUpdates(): boolean {
+    const { log, config } = this.deps;
+    log.debug("Entering AccountOverview.coreUpdates().");
+    const out = config.value('portalPages.overview.updateCore') === true;
+    log.debug("Leaving AccountOverview.coreUpdates(). " + out);
+    return out;
+  }
+
+  /**
+   * Whether Overview's extended-attribute switch is on. On is the
+   * shipped default. Only an actual true turns editing on.
+   *
+   * @returns whether a person may change the other shown attributes
+   */
+  extendedUpdates(): boolean {
+    const { log, config } = this.deps;
+    log.debug("Entering AccountOverview.extendedUpdates().");
+    const out = config.value('portalPages.overview.updateExtended') ===
+      true;
+    log.debug("Leaving AccountOverview.extendedUpdates(). " + out);
+    return out;
+  }
+
+  /**
+   * Whether the matching Overview switch allows this kind of attribute.
+   *
+   * @param kind - `core`, `extended`, `locked` or `none`
+   * @returns whether the switch is on for that kind
+   */
+  private switchAllows(kind: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AccountOverview.switchAllows(). " + kind);
+    const out = (kind === 'core' && this.coreUpdates()) ||
+      (kind === 'extended' && this.extendedUpdates());
+    log.debug("Leaving AccountOverview.switchAllows(). " + out);
+    return out;
+  }
+
+  /**
+   * The names this realm's attribute policy requires, lower-cased.
+   *
+   * @returns those names
+   */
+  private requiredLower(): string[] {
+    const { log } = this.deps;
+    log.debug("Entering AccountOverview.requiredLower().");
+    let names: string[] = [];
+    try {
+      const read = this.deps.attributePolicy().read();
+      names = (read && read.required) || [];
+    } catch (e) {
+      // No policy to read: the three a person always holds, which is
+      // also what the policy itself falls back to.
+      log.debug("Caught in AccountOverview.requiredLower(): " +
+                ((e && e.message) || e));
+      names = ['uid', 'cn', 'sn'];
+    }
+    const out = names.map(function (one: string): string {
+      return String(one || '').toLowerCase();
+    });
+    log.debug("Leaving AccountOverview.requiredLower(). " + out.length);
+    return out;
+  }
+
+  /**
+   * One custom-attribute definition, or null when the realm has none of
+   * that name or the register cannot be read.
+   *
+   * @param name - the attribute
+   * @returns the definition, or null
+   */
+  private definitionOf(name: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering AccountOverview.definitionOf(). " + name);
+    let found: Json = null;
+    try {
+      found = this.deps.attributePolicy().definition(name);
+    } catch (e) {
+      log.debug("Caught in AccountOverview.definitionOf(): " +
+                ((e && e.message) || e));
+      found = null;
+    }
+    log.debug("Leaving AccountOverview.definitionOf(). " + !!found);
+    return found;
+  }
+
+  /**
+   * Which Overview edit a name is. `locked` is uid, dn, cn, a secret, a
+   * binary value or mail: the directory, or another page, sets those.
+   * `core` is a required attribute of the account. `extended` is every
+   * other text attribute Overview shows, including a custom attribute
+   * the person can see. `none` is a name that page does not show.
+   *
+   * @param name - the attribute
+   * @returns `core`, `extended`, `locked` or `none`
+   */
+  editKind(name: string): string {
+    const { log, inetOrgPerson } = this.deps;
+    log.debug("Entering AccountOverview.editKind(). " + name);
+    const lower = String(name || '').trim().toLowerCase();
+    let out = 'none';
+    if (!lower) {
+      log.debug("Leaving AccountOverview.editKind(). none");
+      return 'none';
+    }
+    if (lower === 'uid' || lower === 'dn' || lower === 'cn') {
+      out = 'locked';
+    } else {
+      const schema = inetOrgPerson.attribute(lower);
+      const required = this.requiredLower().indexOf(lower) >= 0;
+      if (schema) {
+        if (schema.secret || schema.binary || lower === 'mail') {
+          out = 'locked';
+        } else {
+          out = required ? 'core' : 'extended';
+        }
+      } else {
+        const definition = this.definitionOf(lower);
+        if (definition && definition.portalVisible) {
+          out = required ? 'core' : 'extended';
+        }
+      }
+    }
+    log.debug("Leaving AccountOverview.editKind(). " + out);
+    return out;
+  }
+
+  /**
+   * The directory table, with `editable` and `multi` on a row the person
+   * may change. Both switches off leaves the table exactly as
+   * `describe()` built it, so a realm that changes nothing answers what
+   * it answered before.
+   *
+   * @param described - `inetOrgPerson.describe()`'s answer
+   * @param username - the person, for the editor's own accept list
+   * @returns the table to put on the view
+   */
+  private decorateDirectory(described: Json, username: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering AccountOverview.decorateDirectory().");
+    if (!described || (!this.coreUpdates() && !this.extendedUpdates())) {
+      log.debug("Leaving AccountOverview.decorateDirectory(). Off.");
+      return described;
+    }
+    let found: Json = null;
+    try {
+      found = this.deps.personEditor().editorFor(username);
+    } catch (e) {
+      // No editor: nothing on the table becomes a form.
+      log.debug("Caught in AccountOverview.decorateDirectory(): " +
+                ((e && e.message) || e));
+      found = null;
+    }
+    const accepted: Json = {};
+    ((found && found.attributes) || []).forEach(function (row: Json):
+        void {
+      accepted[String(row.name || '').toLowerCase()] = row;
+    });
+    const self = this;
+    const classes = (described.classes || []).map(function (klass: Json):
+        Json {
+      const rows = (klass.rows || []).map(function (one: Json): Json {
+        const ldapName = String(one.ldap || '');
+        const editorRow = accepted[ldapName.toLowerCase()];
+        let kind = self.editKind(ldapName);
+        if (kind === 'extended' && editorRow && editorRow.required) {
+          kind = 'core';
+        }
+        if (!self.switchAllows(kind) || !editorRow ||
+            editorRow.editable === false) {
+          return one;
+        }
+        return Object.assign({}, one, {
+          editable: true, multi: !!editorRow.multi
+        });
+      });
+      return Object.assign({}, klass, { rows: rows });
+    });
+    log.debug("Leaving AccountOverview.decorateDirectory().");
+    return Object.assign({}, described, { classes: classes });
+  }
+
   // ---------------------------------------------------------------------------
   // THE OVERVIEW: who the person is, this session, a summary of how they
   // sign in, their language, and the wider sign-out. A SUMMARY of the
@@ -261,7 +461,9 @@ class AccountOverview {
       // than a zero it cannot stand behind.
       timesSignedIn: detail && detail.user
         ? Number(detail.user.authentications || 0) : null,
-      directory: entry ? inetOrgPerson.describe(entry.attributes) : null,
+      directory: entry
+        ? this.decorateDirectory(
+          inetOrgPerson.describe(entry.attributes), username) : null,
       mechanisms: {
         password: !!mechanisms.password,
         keys: (mechanisms.keys || []).length,
@@ -290,7 +492,10 @@ class AccountOverview {
   // administrator defined for the directory is not thereby the person's to
   // read. Like the inetOrgPerson table, drawn from a LIST (the register) and
   // never by iterating the entry. `editable` is the definition's
-  // `portalEditable`, which implies visible.
+  // `portalEditable`, which implies visible, or a visible attribute of
+  // the class whose Overview switch is on (#2452). Both switches are
+  // off by default, so a definition that does not say editable stays
+  // read-only.
   // ---------------------------------------------------------------------------
   /**
    * The custom attributes the person sees, with their own values.
@@ -317,7 +522,8 @@ class AccountOverview {
                description: String(one.description || ''),
                syntax: String(one.syntax || 'string'), multi: !!one.multi,
                values: this.valuesOn(entry, one.name),
-               editable: !!one.portalEditable };
+               editable: !!one.portalEditable ||
+                 this.switchAllows(this.editKind(one.name)) };
     });
     log.debug("Leaving AccountOverview.customAttributesOf(). " + out.length);
     return out;
@@ -395,7 +601,11 @@ class AccountOverview {
         definition.name + ' is not shown on this portal, so it is not ' +
         'changed here. Ask an administrator.');
     }
-    if (!definition.portalEditable) {
+    // A definition that already lets the person edit it stays editable
+    // with both Overview switches off. A visible one the definition does
+    // not becomes editable only while the matching switch is on.
+    if (!definition.portalEditable &&
+        !this.switchAllows(this.editKind(definition.name))) {
       log.debug("Leaving AccountOverview.setCustomAttribute(). Read-only.");
       return ctx.refuse(res, 403, 'STS-PORTAL-0628',
         definition.name + ' is shown here but is not yours to change. Ask ' +
@@ -489,6 +699,182 @@ class AccountOverview {
       }
     }
     log.debug("Leaving AccountOverview.setCustomAttribute(). " +
+              adds.length + " added, " + removes.length + " removed.");
+    return done();
+  }
+
+  // ---------------------------------------------------------------------------
+  // POST: ONE DIRECTORY ATTRIBUTE OVERVIEW SHOWS (#2452). The same write as
+  // a custom attribute — adds before removes, the policy asked before an
+  // emptying, the person editor's audit and syntax — and a different door,
+  // so a custom name posted here is refused rather than written. uid, dn
+  // and cn, a secret, a binary value and mail are refused even when the
+  // matching switch is on. The switch off refuses before anything is
+  // written (STS-PORTAL-0640). A name this page does not edit, or a
+  // value this door will not accept, is STS-PORTAL-0641. Emptying a
+  // required value keeps the policy's code (STS-LDAP-0164). A write
+  // the editor refuses keeps the editor's code.
+  // ---------------------------------------------------------------------------
+  /**
+   * Replaces the caller's own values of one directory attribute Overview
+   * shows.
+   *
+   * The answer matches a custom-attribute write. The operation id is
+   * `setDirectoryAttribute`; the response type is that write's because
+   * the two bodies and the 200 are the same shape.
+   *
+   * @param ctx - the account API's helpers
+   * @param res - the response
+   * @param caller - the signed-in person
+   * @param body - the checked body: `attribute`, `values`
+   * @returns nothing
+   */
+  setDirectoryAttribute(ctx: AccountContext,
+                        res: AccountAnswering<'setCustomAttribute'>,
+                        caller: AccountCaller,
+                        body: Json): unknown {
+    const { log, inetOrgPerson } = this.deps;
+    log.debug("Entering AccountOverview.setDirectoryAttribute().");
+    const asked = String(body.attribute || '').trim();
+    const schema = inetOrgPerson.attribute(asked);
+    const kind = schema ? this.editKind(schema.ldap) : 'none';
+    if (!schema || kind === 'none' || kind === 'locked') {
+      log.debug("Leaving AccountOverview.setDirectoryAttribute(). " +
+                "Not this page.");
+      return ctx.refuse(res, 400, 'STS-PORTAL-0641',
+        'That is not an attribute Overview lets you change. The ' +
+        'username, the common name and the directory entry\'s name stay ' +
+        'as the directory set them, and a password, a binary value and ' +
+        'mail stay on their own pages.');
+    }
+    const username = caller.username;
+    const entry = this.deps.personEntry(username);
+    if (!entry) {
+      log.debug("Leaving AccountOverview.setDirectoryAttribute(). " +
+                "No entry.");
+      return ctx.refuse(res, 400, 'STS-PORTAL-0641',
+        'You have no directory entry here to change.');
+    }
+    const editor = this.deps.personEditor();
+    let found: Json = null;
+    try {
+      found = editor.editorFor(username);
+    } catch (e) {
+      log.debug("Caught in AccountOverview.setDirectoryAttribute(): " +
+                ((e && e.message) || e));
+      found = null;
+    }
+    const wantedName = schema.ldap.toLowerCase();
+    const row = ((found && found.attributes) || []).filter(
+      function (one: Json): boolean {
+        return String(one.name || '').toLowerCase() === wantedName;
+      })[0];
+    if (!row || row.editable === false) {
+      log.debug("Leaving AccountOverview.setDirectoryAttribute(). " +
+                "Withheld.");
+      return ctx.refuse(res, 400, 'STS-PORTAL-0641',
+        schema.label + ' is not changed from Overview.');
+    }
+    let effective = kind;
+    if (effective === 'extended' && row.required) {
+      effective = 'core';
+    }
+    if (!this.switchAllows(effective)) {
+      log.debug("Leaving AccountOverview.setDirectoryAttribute(). Switch.");
+      return ctx.refuse(res, 403, 'STS-PORTAL-0640',
+        'Overview does not let you change ' + schema.label + '. Ask an ' +
+        'administrator.');
+    }
+    const sent = [].concat(body.values === undefined || body.values === null
+      ? [] : body.values).map(function (one: Json): string {
+      return String(one).trim();
+    }).filter(Boolean);
+    const checked = editor.checkCreateValues(schema.ldap, sent);
+    if (!checked || checked.error) {
+      log.debug("Leaving AccountOverview.setDirectoryAttribute(). Values.");
+      return ctx.refuse(res, 400, 'STS-PORTAL-0641',
+        'Your ' + schema.label + ' was not changed: ' +
+        (checked ? checked.error : schema.ldap + ' is not an attribute ' +
+                   'the directory\'s editor changes.'));
+    }
+    const wanted: string[] = checked.values;
+    const held = this.valuesOn(entry, schema.ldap);
+    // A HOT PATH, run once per value compared: no Entering/Leaving pair,
+    // which would drown the log in a line per value.
+    const within = function (list: string[], one: string): boolean {
+      return list.some(function (other: string): boolean {
+        return other.toLowerCase() === one.toLowerCase();
+      });
+    };
+    const adds = wanted.filter(function (one: string): boolean {
+      return !within(held, one);
+    });
+    const removes = held.filter(function (one: string): boolean {
+      return !within(wanted, one);
+    });
+    const t = ctx.translatorFor(username);
+    const done = function (): unknown {
+      log.debug("Entering done().");
+      log.debug("Leaving done().");
+      return ctx.json(res, 200, { ok: true, go: ctx.PORTAL,
+                                  message: t.text('portal.done.attribute',
+                                    { label: schema.label }) });
+    };
+    if (!adds.length && !removes.length) {
+      log.debug("Leaving AccountOverview.setDirectoryAttribute(). " +
+                "Unchanged.");
+      return done();
+    }
+    let policy: Json = null;
+    try {
+      policy = this.deps.attributePolicy();
+    } catch (e) {
+      log.debug("Caught in AccountOverview.setDirectoryAttribute(): " +
+                ((e && e.message) || e));
+      policy = null;
+    }
+    const lower = schema.ldap.toLowerCase();
+    const leaves = Object.assign({}, entry.attributes || {},
+                                 { [lower]: wanted });
+    const refusal = !policy || wanted.length ? null
+      : policy.editRefusal({ [lower]: held }, { [lower]: wanted },
+                           { uid: username, attributes: leaves });
+    if (refusal) {
+      log.debug("Leaving AccountOverview.setDirectoryAttribute(). " +
+                "Required.");
+      return ctx.refuse(res, 400, 'STS-LDAP-0164',
+        'Your ' + schema.label + ' was not changed: ' + refusal.message);
+    }
+    const edits: Json[] = row.multi
+      ? adds.map(function (one: string): Json {
+        return { attribute: schema.ldap, mode: 'add', value: one };
+      }).concat(removes.map(function (one: string): Json {
+        return { attribute: schema.ldap, mode: 'remove', value: one };
+      }))
+      : [{ attribute: schema.ldap, mode: 'set',
+           value: wanted.length ? wanted[0] : '' }];
+    for (const edit of edits) {
+      let written: Json = null;
+      try {
+        written = editor.update(username, edit,
+                                { actor: username, via: 'the user portal' });
+      } catch (e) {
+        log.debug("Caught in AccountOverview.setDirectoryAttribute(): " +
+                  ((e && e.message) || e));
+        written = null;
+      }
+      if (!written || !written.ok) {
+        const why = (written && (written.errors || []).join(' ')) ||
+          'The directory could not be asked.';
+        log.debug("Leaving AccountOverview.setDirectoryAttribute(). Not " +
+                  "written.");
+        return ctx.refuse(res, 400, ctx.errorCodes.codeOf(written) ||
+                          'STS-PORTAL-0641',
+                          'Your ' + schema.label + ' was not changed: ' +
+                          why);
+      }
+    }
+    log.debug("Leaving AccountOverview.setDirectoryAttribute(). " +
               adds.length + " added, " + removes.length + " removed.");
     return done();
   }
@@ -1016,6 +1402,19 @@ class AccountOverview {
                            input): unknown {
           return self.setCustomAttribute(ctx, res, caller, input.body);
         } },
+      // The model's operation id is setDirectoryAttribute. The row is
+      // asserted: the generated handler types list that id once the
+      // model docs are regenerated, and the answer is the same shape as
+      // setCustomAttribute either way.
+      {
+        method: 'POST', path: ctx.BASE + '/directory-attribute',
+        operationId: 'setDirectoryAttribute', access: 'person',
+        body: DIRECTORY_FORM,
+        handler: function (req, res, caller: AccountCaller,
+                           input): unknown {
+          return self.setDirectoryAttribute(ctx, res, caller, input.body);
+        }
+      } as unknown as AccountOperation,
       { method: 'GET', path: ctx.BASE + '/applications',
         operationId: 'getApplications', access: 'person',
         query: APPLICATIONS_QUERY,

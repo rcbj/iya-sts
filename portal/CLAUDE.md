@@ -155,9 +155,14 @@ A tab of Tokens and keys and an enrolment form follow `offers.tabs` and
 a credential the person already holds, become those booleans. An
 administrator's `portalPages.*` false hides that page even when the person
 holds the credential; true does not bring back a page the protocol switch
-has turned off. Overview's offer key is `overview`. A direct visit of a
-hidden page keeps the shell and draws none of the page. Hiding the page does
-not turn the protocol off.
+has turned off. `portalPages.section.<owned|sharing|signIn>` false hides
+every page in that section the same way. Your account has no section
+switch. Overview's offer key is `overview`. A direct visit of a hidden page
+keeps the shell and draws none of the page. Hiding the page or the section
+does not turn the protocol off. `portalPages.overview.updateCore` and
+`updateExtended` are on by default, so Overview lets the person edit the
+directory attributes that page shows, required ones and the rest, except
+`uid`, `dn` and `cn`, through `POST /account-api/directory-attribute`.
 
 **THE COLUMN BEHAVES AS THE CONSOLE'S SIDEBAR SINCE #1229** (rcbj: "update
 the menu in the User Portal (/portal) to behave the same way as the Admin
@@ -1009,7 +1014,13 @@ session any more: both are public clients whose tokens die with the sign-on
 session they came from, so a console administrator following the account
 menu's link meets a live sign-on session at `/oauth2/authorize` and is signed
 in with no screen. rcbj's decision 4 on #568. `tests/portal_adopts_console.js`
-went with it.
+went with it. **The link names the console's current username as
+`login_hint`** (`admin-ui/web_shell.ts`). `route()` prefers that query over
+`sts-portal-account`, passes it to `beginSignIn()` and strips it from the
+address before the request. An empty value means no hint. A bookmark of
+`/portal` that still holds a stale `sts-portal-account` is unchanged: that
+name is still sent, and a name with no live session is still the sign-in
+screen.
 
 ## Two sign-outs, and they are two different acts (2026-09-06)
 
@@ -1037,8 +1048,10 @@ authorization request and the sign-out's address are the bytes they were.
   (`sts-portal-account`), written when `/account-api/me` is read and removed
   when the list says off, and sent as `login_hint` on every sign-in the
   runtime starts — a step-up's among them, so a step-up is of this tab's
-  account. `authorizeUrl()` copies a sign-in's extra parameters into the
-  request as before, except the runtime's own (`expect`, `another`,
+  account — unless the page's own `login_hint` query names one, which
+  `route()` prefers and then strips. `authorizeUrl()` copies a sign-in's
+  extra parameters into the request as before, except the runtime's own
+  (`expect`, `another`,
   `login_hint`: `OWN_EXTRAS`), which never leave the tab.
 * **THE ACCOUNT MENU** (`PortalShell.accountMenu()`) is a `<details>` AFTER
   Sign out — `tests/portal_refresh.js` 6 holds Refresh and Sign out side by

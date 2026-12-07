@@ -100,9 +100,42 @@ class OverviewPages {
         : '') +
         '<p class="note">' + t.html('portal.directory.notShowing') + '</p>';
     }
+    const editForm = function (one: Json): string {
+      if (!one.editable) {
+        return '';
+      }
+      const values: string[] = (one.values || []).map(String);
+      const box = function (value: string, i: number): string {
+        const id = 'portal-dir-' + one.ldap + '-' + i;
+        const empty = value === '' && i > 0;
+        return '<div><input type="text" id="' + esc(id) +
+          '" name="values" maxlength="1024" value="' + esc(value) +
+          '" aria-label="' + esc(one.label) + '"' +
+          (empty
+            ? ' placeholder="' + esc(t.text('portal.custom.addValue')) +
+              '"'
+            : '') + '></div>';
+      };
+      const fields = one.multi
+        ? values.concat(['']).map(box).join('')
+        : box(values[0] || '', 0);
+      return '<form method="post" action="' + BASE +
+        '/directory-attribute"><input type="hidden" name="attribute" ' +
+        'value="' + esc(one.ldap) + '">' +
+        WebMask.cell(one.ldap, values, fields, { t: t }) +
+        (one.multi
+          ? '<p class="note">' + t.html('portal.custom.multiNote') +
+            '</p>'
+          : '') +
+        '<button type="submit">' + t.html('portal.custom.save') +
+        '</button></form>';
+    };
     const row = function (one: Json): string {
+      const form = editForm(one);
       let value;
-      if (one.secret) {
+      if (form) {
+        value = form;
+      } else if (one.secret) {
         value = '<span class="set">' + t.html('portal.directory.set') +
                 '</span> <span class="sub">' +
                 t.html('portal.directory.secret') + '</span>';
@@ -125,7 +158,7 @@ class OverviewPages {
       // MASKED WHERE THE REALM MASKS IT (ASVS 5.0.0 14.2.6): the person's
       // own telephone number or date of birth is behind Show, which reveals
       // it at once and records nothing.
-      if (!one.secret && !one.binary) {
+      if (!form && !one.secret && !one.binary) {
         value = WebMask.cell(one.ldap, one.values || [], value, { t: t });
       }
       return '<tr><th title="' + esc(one.ldap + ' — ' + one.rfc +
@@ -160,23 +193,32 @@ class OverviewPages {
                ? '<details><summary>' +
                  t.html('portal.directory.others', { n: unset.length }) +
                  '</summary><table>' + unset.map(function (one: Json) {
+                   const form = editForm(one);
                    return '<tr><th title="' + esc(one.ldap + ' — ' + one.rfc) +
                      '">' + esc(one.label) +
                      (one.must ? ' <span class="must">' +
                        t.html('portal.directory.required') + '</span>' : '') +
                      '</th><td><span class="unset">' +
-                     t.html('portal.directory.notSet') + '</span>' +
+                     t.html('portal.directory.notSet') + '</span>' + form +
                      '<div class="attr"><code>' + esc(one.ldap) +
                      '</code> &middot; ' + esc(one.rfc) + '</div></td></tr>';
                  }).join('') + '</table></details>'
                : '');
     }).join('');
+    const anyEditable = (described.classes || []).some(
+      function (klass: Json): boolean {
+        return (klass.rows || []).some(function (one: Json): boolean {
+          return !!one.editable;
+        });
+      });
+    const noteKey = anyEditable ? 'portal.directory.canEdit'
+                                : 'portal.directory.notEditable';
     return '<h3 class="dirhead">' + t.html('portal.directory.heading') +
       '</h3><p class="note">' + t.html('portal.directory.every',
         { held: described.held, total: described.total }) +
       ' <code>' + esc('objectClass: top, person, organizationalPerson, ' +
                       'inetOrgPerson') + '</code></p>' + sections +
-      '<p class="note">' + t.html('portal.directory.notEditable') + '</p>';
+      '<p class="note">' + t.html(noteKey) + '</p>';
   }
 
   // THE PERSON'S PROFILE PHOTO (#719). The file input is not a field: the

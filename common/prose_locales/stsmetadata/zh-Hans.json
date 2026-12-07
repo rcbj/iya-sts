@@ -2520,8 +2520,8 @@
     "text": "NON-SPEC (#1501). 以 JSON 形式提供 GET /admin/malware-scanning：是否扫描上传的文件以及执行扫描的 ICAP 服务。不做任何更改。"
   },
   "stsmetadata.endpoints./admin-api/portal-pages.what": {
-    "en": "492fef166b44bf04",
-    "text": "NON-SPEC (#2452). 以 JSON 形式提供 GET /admin/portal-pages：此领域的用户门户显示哪些页面。不做任何更改。"
+    "en": "46c2f9213445929c",
+    "text": "NON-SPEC (#2452). 以 JSON 形式提供 GET /admin/portal-pages：此领域的用户门户显示哪些页面，按该门户的侧栏分组，每个分区在打开前保持折叠。概览也可以允许编辑目录属性。不做任何更改。"
   },
   "stsmetadata.endpoints./admin-api/malware-scanning/:action.what": {
     "en": "1bf7c4937a9313c4",

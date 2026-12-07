@@ -41,6 +41,7 @@
 delete process.env.CONFIG_FILE;
 
 const realms = require('../common/realms');
+const config = require('../common/config');
 const errorCodes = require('../common/error_codes');
 const attributePolicy = require('../common/attribute_policy');
 const ldap = require('../ldap/ldap_server');
@@ -127,7 +128,21 @@ async function run(t) {
             JSON.stringify(product.errors));
     realms.run(product.realm, function () {
       log.debug('Entering run() in the product realm.');
-      checks(t, tag);
+      // Both Overview update switches ship on. A visible custom
+      // attribute would then be editable here, so this file pins them
+      // off and clears that pin when it leaves the realm.
+      const pinned = ['portalPages.overview.updateCore',
+                      'portalPages.overview.updateExtended'];
+      try {
+        pinned.forEach(function (key) {
+          config.setOverride(key, false);
+        });
+        checks(t, tag);
+      } finally {
+        pinned.forEach(function (key) {
+          config.clearOverride(key);
+        });
+      }
       log.debug('Leaving run() in the product realm.');
     });
   } finally {

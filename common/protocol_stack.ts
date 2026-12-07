@@ -1619,10 +1619,11 @@ class ProtocolStack {
     this.register(app, require('../admin-ui/malware_scan_admin'),
                   'admin-ui/malware_scan_admin');
     // 18k-v. PORTAL PAGES (#2452): which column pages of the user portal
-    // this realm shows. 18a's placement and reason: the console's shell is
-    // here, the page is settings only, and `mgmt-api/admin_api` requires
-    // it when the page is drawn. registerRoutes() is empty, for malware's
-    // reason: the management API draws the page.
+    // this realm shows, grouped as that portal's sidebar. 18a's placement
+    // and reason: the console's shell is here, the page is that one
+    // settings form, and `mgmt-api/admin_api` requires it when the page is
+    // drawn. registerRoutes() is empty, for malware's reason: the
+    // management API draws the page.
     this.build('admin-ui/portal_pages_admin',
                require('../admin-ui/portal_pages_admin'), 'PortalPagesAdmin');
     this.register(app, require('../admin-ui/portal_pages_admin'),

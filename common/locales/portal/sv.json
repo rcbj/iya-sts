@@ -158,6 +158,7 @@
   "directory.heading": "Din katalogpost",
   "directory.every": "Varje attribut som schemat den här tjänsten lagrar personer under tillåter — {held} av {total} är angivna på din post. Det är en fast lista som läses från schemat snarare än en dump av vad din post råkar innehålla, så en inloggningsuppgift som tjänsten lagrar vid sidan av dessa kan inte visas här.",
   "directory.notEditable": "Inget på den här sidan kan redigeras här. Dessa skrivs av en operatör, via SCIM eller över LDAP — den här portalen ändrar hur du AUTENTISERAR dig och inte vad katalogen registrerar om dig.",
+  "directory.canEdit": "Du kan ändra de attribut som den här domänen tillåter på den här sidan. Användarnamnet, det vanliga namnet och katalogpostens namn förblir som katalogen satte dem.",
   "overview.you": "Du",
   "overview.youSub": "Vad den här identitetsleverantören vet om dig, och hur du loggade in på den här sidan.",
   "overview.username": "Användarnamn",

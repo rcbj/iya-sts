@@ -2520,8 +2520,8 @@
     "text": "NON-SPEC (#1501). JSON पर GET /admin/malware-scanning: क्या अपलोड की गई फ़ाइलें स्कैन होती हैं और वह ICAP सेवा जो उन्हें स्कैन करती है। यह कुछ नहीं बदलता।"
   },
   "stsmetadata.endpoints./admin-api/portal-pages.what": {
-    "en": "492fef166b44bf04",
-    "text": "NON-SPEC (#2452). JSON पर GET /admin/portal-pages: यह रीयल्म उपयोगकर्ता पोर्टल के कौन से पृष्ठ दिखाता है। यह कुछ नहीं बदलता।"
+    "en": "46c2f9213445929c",
+    "text": "NON-SPEC (#2452). JSON पर GET /admin/portal-pages: यह रीयल्म उपयोगकर्ता पोर्टल के कौन से पृष्ठ दिखाता है, उस पोर्टल के साइडबार की तरह समूहित, प्रत्येक अनुभाग खोले जाने तक संक्षिप्त। अवलोकन निर्देशिका विशेषताओं के संपादन की अनुमति भी दे सकता है। यह कुछ नहीं बदलता।"
   },
   "stsmetadata.endpoints./admin-api/malware-scanning/:action.what": {
     "en": "1bf7c4937a9313c4",

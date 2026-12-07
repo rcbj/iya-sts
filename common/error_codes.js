@@ -31903,6 +31903,15 @@ const CODES = [
     summary: 'A user-portal offer switch refused an enrolment or a new ' +
       'link. A credential already held can still be removed (#2446).',
     spec: '' },
+  { code: 'STS-PORTAL-0640',
+    summary: 'Overview refused a change to a directory attribute because ' +
+      'the matching portalPages.overview update switch is off (#2452).',
+    spec: 'HTTP 403 JSON' },
+  { code: 'STS-PORTAL-0641',
+    summary: 'Overview refused a change to uid, dn or cn, to a secret or ' +
+      'binary value, to mail, or to a name that page does not edit ' +
+      '(#2452).',
+    spec: 'HTTP 400 JSON' },
   { code: 'STS-ACCOUNT-0001',
     summary: 'A request to /account-api presented no access token.',
     spec: 'RFC 6750 section 3.1 (401, WWW-Authenticate: DPoP)' },

@@ -24372,11 +24372,49 @@ const SETTINGS = [
     description: 'How long a finished report job\'s row stays in the list. ' +
                  'A job that is still running is not removed.' },
   // PORTAL PAGES (#2452): one switch per column page of the user
-  // portal. Off hides that page even when the person holds a
-  // credential that would keep it. On does not bring back a page
-  // a protocol switch has turned off, and hiding the page does
-  // not turn the protocol off. Drawn on Server configuration →
-  // Portal pages.
+  // portal, plus a switch for each top section except Your account.
+  // Off hides that page, or every page of that section, even when
+  // the person holds a credential that would keep it. On does not
+  // bring back a page a protocol switch has turned off, and hiding
+  // the page or the section does not turn the protocol off. Your
+  // account has no section switch. Overview's two update switches
+  // are on: a person can change the attributes that page shows,
+  // except uid, dn, cn, a password, a binary value and mail. Drawn
+  // on Server configuration → Portal pages, collapsed until the
+  // reader opens a section.
+  { key: 'portalPages.section.owned', group: 'Portal pages',
+    label: 'Show Resources I own',
+    env: 'STS_PORTAL_PAGES_SECTION_OWNED',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this ' +
+                 'section. Off, every page in it is left out of the ' +
+                 'column and a direct visit draws none of them. Off ' +
+                 'wins over a page switch that is on and over a ' +
+                 'credential the person already holds. On does not ' +
+                 'bring back a page a protocol switch has turned off, ' +
+                 'and hiding the section does not turn a protocol off.' },
+  { key: 'portalPages.section.sharing', group: 'Portal pages',
+    label: 'Show Sharing',
+    env: 'STS_PORTAL_PAGES_SECTION_SHARING',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this ' +
+                 'section. Off, every page in it is left out of the ' +
+                 'column and a direct visit draws none of them. Off ' +
+                 'wins over a page switch that is on and over a ' +
+                 'credential the person already holds. On does not ' +
+                 'bring back a page a protocol switch has turned off, ' +
+                 'and hiding the section does not turn a protocol off.' },
+  { key: 'portalPages.section.signIn', group: 'Portal pages',
+    label: 'Show How I sign in',
+    env: 'STS_PORTAL_PAGES_SECTION_SIGN_IN',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this ' +
+                 'section. Off, every page in it is left out of the ' +
+                 'column and a direct visit draws none of them. Off ' +
+                 'wins over a page switch that is on and over a ' +
+                 'credential the person already holds. On does not ' +
+                 'bring back a page a protocol switch has turned off, ' +
+                 'and hiding the section does not turn a protocol off.' },
   { key: 'portalPages.overview', group: 'Portal pages',
     label: 'Show Overview', env: 'STS_PORTAL_PAGES_OVERVIEW',
     type: 'bool', dflt: true, runtime: true,
@@ -24385,6 +24423,28 @@ const SETTINGS = [
                  'visit draws none of it. Off wins over a credential the ' +
                  'person already holds. On does not bring back a page a ' +
                  'protocol switch has turned off.' },
+  { key: 'portalPages.overview.updateCore', group: 'Portal pages',
+    label: 'Update core LDAP attributes',
+    env: 'STS_PORTAL_PAGES_OVERVIEW_UPDATE_CORE',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, Overview lets a person change ' +
+                 'the attributes their account is required to hold, ' +
+                 'except uid, dn and cn, which the directory sets in ' +
+                 'its own way. Off, they cannot change those required ' +
+                 'attributes from Overview. A password, a binary ' +
+                 'value and mail stay on their own pages. A required ' +
+                 'value still cannot be emptied.' },
+  { key: 'portalPages.overview.updateExtended', group: 'Portal pages',
+    label: 'Update extended LDAP attributes',
+    env: 'STS_PORTAL_PAGES_OVERVIEW_UPDATE_EXTENDED',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, Overview lets a person change ' +
+                 'every attribute that page shows about them except ' +
+                 'the required ones and except uid, dn and cn. Off, ' +
+                 'they cannot change those attributes from Overview. ' +
+                 'A password, a binary value and mail stay on their ' +
+                 'own pages. A custom attribute the definition already ' +
+                 'lets them edit stays editable either way.' },
   { key: 'portalPages.applications', group: 'Portal pages',
     label: 'Show Applications', env: 'STS_PORTAL_PAGES_APPLICATIONS',
     type: 'bool', dflt: true, runtime: true,
@@ -25520,6 +25580,12 @@ function realmOverrideOf(key) {
 // reportable: a value from the operator's file and the same value from
 // env/defaults.js are indistinguishable once unioned, and "where did this come
 // from?" is the question /admin/config exists to answer.
+//
+// A group is one object. A key with more than one dot is a property of
+// that object, named the rest of the key (`"overview.updateCore"` beside
+// `overview`), because the shorter key may already be a value and cannot
+// also be an object. That property is read before the next segment is
+// walked. `tests/config_defaults_layer.js` keeps the same walk.
 function dig(root, dotted) {
   log.debug("Entering dig().");
   let node = root;
@@ -25528,6 +25594,15 @@ function dig(root, dotted) {
     if (node === null || typeof node !== 'object') {
       log.debug("Leaving dig().");
       return undefined;
+    }
+    const rest = parts.slice(i).join('.');
+    if (rest.indexOf('.') >= 0 &&
+        Object.prototype.hasOwnProperty.call(node, rest)) {
+      const hit = node[rest];
+      if (hit === null || typeof hit !== 'object') {
+        log.debug("Leaving dig().");
+        return hit;
+      }
     }
     node = node[parts[i]];
   }
