@@ -287,6 +287,14 @@
     "en": "6727b261f95f5eb1",
     "text": "Släpper ur processens minne varje datakrypteringsnyckel som varit oanvänd i keys.dataKeyIdleS (var och en packas upp igen vid nästa användning), förseglar igen varje upplåst nyckel för certifikatutfärdaren som varit oanvänd i keys.caKeyIdleS och varnar en gång när OpenSSL:s säkra heap är 80 % använd (ASVS 5.0.0 11.7.2)."
   },
+  "sched.jobs.krb5.keytab-export-backfill.title": {
+    "en": "24d1ceb8c63a942c",
+    "text": "Keytab-exporter lästa ur granskningsloggen"
+  },
+  "sched.jobs.krb5.keytab-export-backfill.describe": {
+    "en": "9bc979025eab2d4e",
+    "text": "En gång per realm markeras varje person vars keytab, exporterad före 1.2.0, fortfarande innehåller den aktuella nyckelversionen, utifrån granskningsloggens krb5.keytab.person-rader, så att de varnas innan nästa inloggning ersätter den; av när realmen är klar (#2404)."
+  },
   "sched.jobs.krb5.krbtgt-rotate.title": {
     "en": "fa4e83114be4d14c",
     "text": "Rotation av krbtgt-nyckeln"
@@ -679,6 +687,14 @@
     "en": "758dfacad5326b05",
     "text": "I varje process: håller färska de uppladdningar av datamängder som den här processen importerar, och tar bort från risk.uploadDirectory en uppladdning som ingen levande process har rört i risk.importStallMinutes — det som en process som stannade mitt i en import lämnade efter sig."
   },
+  "sched.jobs.saml.xml-rsa-grandfather.title": {
+    "en": "c81ba6d12848048c",
+    "text": "XML-signaturnycklar under RSA-golvet registrerade"
+  },
+  "sched.jobs.saml.xml-rsa-grandfather.describe": {
+    "en": "339f59277049741e",
+    "text": "En gång per realm registreras de RSA-nycklar under 3072 bitar som dess SAML-applikationer, federationspartner och lagrade certifikat har, så att de fortsätter verifiera XML-signaturer genom 1.2.x medan saml.xmlSignatureRsaHonourGrandfathered är på; av när realmen är registrerad (#2404)."
+  },
   "sched.jobs.saml2.sp-metadata-refresh.title": {
     "en": "9f8571bb756121c9",
     "text": "Uppdatering av metadata för SAML-tjänsteleverantörer"
@@ -855,6 +871,38 @@
     "en": "d685d1a2ff40e09e",
     "text": "Ersätter sessionsbiljettnyckeln som varje nods TLS-lyssnare delar i ett aktivt-aktivt kluster, så att en biljett som en nod utfärdat kan återupptas på en annan. Nyckeln den ersätter tas bort, vilket begränsar hur länge en återupptagen sessions hemligheter kan återvinnas ur en biljett."
   },
+  "sched.jobs.transactions.expire.title": {
+    "en": "5b0a81e7556cf0b8",
+    "text": "Transaktioner som går ut"
+  },
+  "sched.jobs.transactions.expire.describe": {
+    "en": "263bcc9f5e3b908b",
+    "text": "Markerar utfärdade transaktionsidentifierare vars livslängd har gått ut som utgångna, i det enda register installationen delar."
+  },
+  "sched.jobs.transactions.purge-body.title": {
+    "en": "58682a5617b937b0",
+    "text": "Rensning av transaktionskroppar"
+  },
+  "sched.jobs.transactions.purge-body.describe": {
+    "en": "ea7381718128fd75",
+    "text": "Ersätter terminala transaktionsrader som passerat sin kroppsbevarande tid med en hashgravsten. En inlösen som fortfarande väntar väljs aldrig."
+  },
+  "sched.jobs.transactions.purge-tombstone.title": {
+    "en": "fde67988374ba183",
+    "text": "Rensning av transaktionsgravstenar"
+  },
+  "sched.jobs.transactions.purge-tombstone.describe": {
+    "en": "fb532893344e16e0",
+    "text": "Tar bort transaktionsgravstenar efter deras lagringstid, och de äldsta utöver transactions.maxTombstones, så att registret aldrig avvisar en ny identifierare av platsbrist. En aktiv identifierare tas aldrig bort."
+  },
+  "sched.jobs.transactions.retire-pending.title": {
+    "en": "777b7ea95c186dc7",
+    "text": "Avveckla övergivna transaktionsinlösningar"
+  },
+  "sched.jobs.transactions.retire-pending.describe": {
+    "en": "944cdc94d493aefb",
+    "text": "Registrerar utfallet för en inlöst transaktion som okänt när den har väntat längre än transactions.pendingRetireS, eftersom dess svar aldrig avgjordes. Identifieraren förblir använd."
+  },
   "sched.jobs.uma.sweep.title": {
     "en": "262aeee3389f2e36",
     "text": "UMA-utgång"
@@ -942,45 +990,5 @@
   "schedAdmin.message.queuedAgain": {
     "en": "29c8136a0695fb5e",
     "text": "En körning av {{job}} är köad (en var redan köad; det är den). Schemaläggarens ledare startar den vid sitt nästa tick."
-  },
-  "sched.jobs.saml.xml-rsa-grandfather.title": {
-    "en": "c81ba6d12848048c",
-    "text": "XML-signaturnycklar under RSA-golvet registrerade"
-  },
-  "sched.jobs.saml.xml-rsa-grandfather.describe": {
-    "en": "339f59277049741e",
-    "text": "En gång per realm registreras de RSA-nycklar under 3072 bitar som dess SAML-applikationer, federationspartner och lagrade certifikat har, så att de fortsätter verifiera XML-signaturer genom 1.2.x medan saml.xmlSignatureRsaHonourGrandfathered är på; av när realmen är registrerad (#2404)."
-  },
-  "sched.jobs.krb5.keytab-export-backfill.title": {
-    "en": "24d1ceb8c63a942c",
-    "text": "Keytab-exporter lästa ur granskningsloggen"
-  },
-  "sched.jobs.krb5.keytab-export-backfill.describe": {
-    "en": "9bc979025eab2d4e",
-    "text": "En gång per realm markeras varje person vars keytab, exporterad före 1.2.0, fortfarande innehåller den aktuella nyckelversionen, utifrån granskningsloggens krb5.keytab.person-rader, så att de varnas innan nästa inloggning ersätter den; av när realmen är klar (#2404)."
-  },
-  "sched.jobs.transactions.expire.title": {
-    "en": "5b0a81e7556cf0b8",
-    "text": "Transaktioner som går ut"
-  },
-  "sched.jobs.transactions.expire.describe": {
-    "en": "263bcc9f5e3b908b",
-    "text": "Markerar utfärdade transaktionsidentifierare vars livslängd har gått ut som utgångna, i det enda register installationen delar."
-  },
-  "sched.jobs.transactions.purge-body.title": {
-    "en": "58682a5617b937b0",
-    "text": "Rensning av transaktionskroppar"
-  },
-  "sched.jobs.transactions.purge-body.describe": {
-    "en": "ea7381718128fd75",
-    "text": "Ersätter terminala transaktionsrader som passerat sin kroppsbevarande tid med en hashgravsten. En inlösen som fortfarande väntar väljs aldrig."
-  },
-  "sched.jobs.transactions.purge-tombstone.title": {
-    "en": "fde67988374ba183",
-    "text": "Rensning av transaktionsgravstenar"
-  },
-  "sched.jobs.transactions.purge-tombstone.describe": {
-    "en": "adbaae95a3f8bde5",
-    "text": "Tar bort transaktionsgravstenar som passerat sin bevarande tid, så att hashen av en identifierare kan lagras igen. En levande identifierare raderas aldrig för att ge plats."
   }
 }

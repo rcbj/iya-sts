@@ -95,6 +95,14 @@
     "en": "8e53272332ff4aba",
     "text": "May mensaheng na-queue, naipadala, na-capture, naging dead letter o tinanggihan (rate ceiling, opt-out, walang address), at ang sariling mga kilos ng mail channel: isang retry, isang test message, isang template na na-save. Pinangangalanan ng row ang recipient at ang kategorya, hindi kailanman ang body."
   },
+  "audit.categories.transaction.label": {
+    "en": "3e5136fd4b11c0dd",
+    "text": "Mga transaksyon"
+  },
+  "audit.categories.transaction.what": {
+    "en": "b7c5c9e0cf71b636",
+    "text": "Ang isang transaksyon ay nilikha, na-redeem, naayos, binawi, inalis, o tinanggihan. Pinangalanan ng hilera ang hash ng id at, kapag mayroon na, ang redemption id. Hindi nito dala ang id o ang hawakan ng katayuan."
+  },
   "audit.actions.authentication.label": {
     "en": "579808c825684965",
     "text": "May credential na tinanggap"
@@ -1767,6 +1775,10 @@
     "en": "7f9ec638380e53d7",
     "text": "Ginawa ang keytab ng isang tao mula sa password na hawak"
   },
+  "audit.actions.krb5.keytab.superseded.label": {
+    "en": "7d64509014cf6157",
+    "text": "Napalitan ng mga bagong key ang na-export na keytab ng isang tao"
+  },
   "audit.actions.logout.backchannel.retry.label": {
     "en": "48c1b798cbbd16cc",
     "text": "Inulit ang isang dead na back-channel Logout Token delivery"
@@ -2627,18 +2639,6 @@
     "en": "c2812e5d21fb6dd4",
     "text": "Inalis ang reverse-proxy configuration ng isang remote PEP cluster"
   },
-  "audit.actions.krb5.keytab.superseded.label": {
-    "en": "7d64509014cf6157",
-    "text": "Napalitan ng mga bagong key ang na-export na keytab ng isang tao"
-  },
-  "audit.categories.transaction.label": {
-    "en": "3e5136fd4b11c0dd",
-    "text": "Mga transaksyon"
-  },
-  "audit.categories.transaction.what": {
-    "en": "b7c5c9e0cf71b636",
-    "text": "Ang isang transaksyon ay nilikha, na-redeem, naayos, binawi, inalis, o tinanggihan. Pinangalanan ng hilera ang hash ng id at, kapag mayroon na, ang redemption id. Hindi nito dala ang id o ang hawakan ng katayuan."
-  },
   "audit.actions.transaction.created.label": {
     "en": "a6d346814f0a2379",
     "text": "Nilikha ang isang identifikador ng transaksyon"
@@ -2670,6 +2670,10 @@
   "audit.actions.transaction.unavailable.label": {
     "en": "a65b3fe92c594971",
     "text": "Hindi matanong ang rehistro ng mga transaksyon"
+  },
+  "audit.actions.transaction.unknown.label": {
+    "en": "32410ca15f21b118",
+    "text": "Iniharap ang identifier ng transaksyon na wala sa registry"
   },
   "audit.actions.transaction.expired.label": {
     "en": "24305b365fe7cdaf",

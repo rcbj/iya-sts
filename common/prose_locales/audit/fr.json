@@ -95,6 +95,14 @@
     "en": "8e53272332ff4aba",
     "text": "Un message a été mis en file d’attente, envoyé, capturé, placé en lettre morte ou refusé (plafond de débit, désinscription, absence d’adresse), et les actes propres du canal de courriel : une nouvelle tentative, un message de test, un modèle enregistré. Une ligne nomme le destinataire et la catégorie, jamais le corps."
   },
+  "audit.categories.transaction.label": {
+    "en": "3e5136fd4b11c0dd",
+    "text": "Transactions"
+  },
+  "audit.categories.transaction.what": {
+    "en": "b7c5c9e0cf71b636",
+    "text": "Une transaction a été créée, consommée, réglée, révoquée, retirée ou refusée. La ligne nomme le hachage de l’identifiant et, dès qu’il existe, l’identifiant de consommation. Elle ne porte ni l’identifiant ni la poignée de statut."
+  },
   "audit.actions.authentication.label": {
     "en": "579808c825684965",
     "text": "Un identifiant a été accepté"
@@ -1767,6 +1775,10 @@
     "en": "7f9ec638380e53d7",
     "text": "Le keytab d’une personne a été créé à partir d’un mot de passe fourni"
   },
+  "audit.actions.krb5.keytab.superseded.label": {
+    "en": "7d64509014cf6157",
+    "text": "Le keytab exporté d’une personne a été remplacé par de nouvelles clés"
+  },
   "audit.actions.logout.backchannel.retry.label": {
     "en": "48c1b798cbbd16cc",
     "text": "Une remise morte de Logout Token back-channel a été retentée"
@@ -2627,18 +2639,6 @@
     "en": "c2812e5d21fb6dd4",
     "text": "La configuration de proxy inverse d’une grappe de PEP distants a été supprimée"
   },
-  "audit.actions.krb5.keytab.superseded.label": {
-    "en": "7d64509014cf6157",
-    "text": "Le keytab exporté d’une personne a été remplacé par de nouvelles clés"
-  },
-  "audit.categories.transaction.label": {
-    "en": "3e5136fd4b11c0dd",
-    "text": "Transactions"
-  },
-  "audit.categories.transaction.what": {
-    "en": "b7c5c9e0cf71b636",
-    "text": "Une transaction a été créée, consommée, réglée, révoquée, retirée ou refusée. La ligne nomme le hachage de l’identifiant et, dès qu’il existe, l’identifiant de consommation. Elle ne porte ni l’identifiant ni la poignée de statut."
-  },
   "audit.actions.transaction.created.label": {
     "en": "a6d346814f0a2379",
     "text": "Un identifiant de transaction a été créé"
@@ -2670,6 +2670,10 @@
   "audit.actions.transaction.unavailable.label": {
     "en": "a65b3fe92c594971",
     "text": "Le registre des transactions n’a pas pu être interrogé"
+  },
+  "audit.actions.transaction.unknown.label": {
+    "en": "32410ca15f21b118",
+    "text": "Un identifiant de transaction que le registre ne détient pas a été présenté"
   },
   "audit.actions.transaction.expired.label": {
     "en": "24305b365fe7cdaf",

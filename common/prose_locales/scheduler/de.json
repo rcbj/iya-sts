@@ -287,6 +287,14 @@
     "en": "6727b261f95f5eb1",
     "text": "Verwirft aus dem Speicher dieses Prozesses jeden Datenschlüssel, der keys.dataKeyIdleS lang ungenutzt war (jeder wird bei seiner nächsten Verwendung erneut entpackt), versiegelt jeden entsiegelten Schlüssel der Zertifizierungsstelle wieder, der keys.caKeyIdleS lang ungenutzt war, und warnt einmal, sobald der sichere Heap von OpenSSL zu 80 % belegt ist (ASVS 5.0.0 11.7.2)."
   },
+  "sched.jobs.krb5.keytab-export-backfill.title": {
+    "en": "24d1ceb8c63a942c",
+    "text": "Keytab-Exporte aus dem Audit-Log gelesen"
+  },
+  "sched.jobs.krb5.keytab-export-backfill.describe": {
+    "en": "9bc979025eab2d4e",
+    "text": "Markiert einmal pro Realm anhand der krb5.keytab.person-Zeilen im Audit-Log jede Person, deren vor 1.2.0 exportierte Keytab noch ihre aktuelle Schlüsselversion enthält, damit sie gewarnt wird, bevor ihre nächste Anmeldung sie ersetzt; aus, sobald der Realm erledigt ist (#2404)."
+  },
   "sched.jobs.krb5.krbtgt-rotate.title": {
     "en": "fa4e83114be4d14c",
     "text": "krbtgt-Schlüsselrotation"
@@ -679,6 +687,14 @@
     "en": "758dfacad5326b05",
     "text": "In jedem Prozess: hält die Datensatz-Uploads, die dieser Prozess gerade importiert, frisch und löscht aus risk.uploadDirectory einen Upload, den seit risk.importStallMinutes kein lebender Prozess berührt hat — das, was ein Prozess hinterlassen hat, der mitten im Import angehalten hat."
   },
+  "sched.jobs.saml.xml-rsa-grandfather.title": {
+    "en": "c81ba6d12848048c",
+    "text": "XML-Signaturschlüssel unter der RSA-Untergrenze erfasst"
+  },
+  "sched.jobs.saml.xml-rsa-grandfather.describe": {
+    "en": "339f59277049741e",
+    "text": "Erfasst einmal pro Realm die RSA-Schlüssel unter 3072 Bit, die seine SAML-Anwendungen, Föderationspartner und gespeicherten Zertifikate halten, damit sie bis einschließlich 1.2.x XML-Signaturen prüfen, solange saml.xmlSignatureRsaHonourGrandfathered an ist; aus, sobald der Realm erfasst ist (#2404)."
+  },
   "sched.jobs.saml2.sp-metadata-refresh.title": {
     "en": "9f8571bb756121c9",
     "text": "Aktualisierung der Metadaten von SAML-Service-Providern"
@@ -855,6 +871,38 @@
     "en": "d685d1a2ff40e09e",
     "text": "Ersetzt den Session-Ticket-Schlüssel, den die TLS-Listener jedes Knotens in einem active-active-Cluster teilen, sodass ein von einem Knoten ausgestelltes Ticket auf einem anderen fortgesetzt wird. Der ersetzte Schlüssel wird gelöscht, was begrenzt, wie lange sich die Geheimnisse einer fortgesetzten Sitzung aus einem Ticket wiederherstellen lassen."
   },
+  "sched.jobs.transactions.expire.title": {
+    "en": "5b0a81e7556cf0b8",
+    "text": "Transaktionen ablaufen lassen"
+  },
+  "sched.jobs.transactions.expire.describe": {
+    "en": "263bcc9f5e3b908b",
+    "text": "Markiert ausgestellte Transaktionskennungen, deren Lebensdauer vorbei ist, als abgelaufen, in der einen Registratur, die die Installation teilt."
+  },
+  "sched.jobs.transactions.purge-body.title": {
+    "en": "58682a5617b937b0",
+    "text": "Transaktionskörper bereinigen"
+  },
+  "sched.jobs.transactions.purge-body.describe": {
+    "en": "ea7381718128fd75",
+    "text": "Ersetzt abgeschlossene Transaktionszeilen, deren Körper-Aufbewahrung vorbei ist, durch einen Hash-Grabstein. Eine Einlösung, die noch aussteht, wird nie ausgewählt."
+  },
+  "sched.jobs.transactions.purge-tombstone.title": {
+    "en": "fde67988374ba183",
+    "text": "Transaktions-Grabsteine bereinigen"
+  },
+  "sched.jobs.transactions.purge-tombstone.describe": {
+    "en": "fb532893344e16e0",
+    "text": "Löscht Transaktions-Grabsteine nach Ablauf ihrer Aufbewahrung und die ältesten über transactions.maxTombstones hinaus, damit die Registry nie eine neue Kennung aus Platzmangel ablehnt. Eine aktive Kennung wird nie gelöscht."
+  },
+  "sched.jobs.transactions.retire-pending.title": {
+    "en": "777b7ea95c186dc7",
+    "text": "Aufgegebene Transaktionseinlösungen beenden"
+  },
+  "sched.jobs.transactions.retire-pending.describe": {
+    "en": "944cdc94d493aefb",
+    "text": "Hält das Ergebnis einer eingelösten Transaktion als unbekannt fest, sobald sie länger als transactions.pendingRetireS aussteht, weil ihre Antwort nie abgeschlossen wurde. Die Kennung bleibt verbraucht."
+  },
   "sched.jobs.uma.sweep.title": {
     "en": "262aeee3389f2e36",
     "text": "UMA-Ablauf"
@@ -942,45 +990,5 @@
   "schedAdmin.message.queuedAgain": {
     "en": "29c8136a0695fb5e",
     "text": "Ein Lauf von {{job}} ist eingereiht (einer war es bereits; dieser ist es). Der Leader des Schedulers startet ihn bei seinem nächsten Tick."
-  },
-  "sched.jobs.saml.xml-rsa-grandfather.title": {
-    "en": "c81ba6d12848048c",
-    "text": "XML-Signaturschlüssel unter der RSA-Untergrenze erfasst"
-  },
-  "sched.jobs.saml.xml-rsa-grandfather.describe": {
-    "en": "339f59277049741e",
-    "text": "Erfasst einmal pro Realm die RSA-Schlüssel unter 3072 Bit, die seine SAML-Anwendungen, Föderationspartner und gespeicherten Zertifikate halten, damit sie bis einschließlich 1.2.x XML-Signaturen prüfen, solange saml.xmlSignatureRsaHonourGrandfathered an ist; aus, sobald der Realm erfasst ist (#2404)."
-  },
-  "sched.jobs.krb5.keytab-export-backfill.title": {
-    "en": "24d1ceb8c63a942c",
-    "text": "Keytab-Exporte aus dem Audit-Log gelesen"
-  },
-  "sched.jobs.krb5.keytab-export-backfill.describe": {
-    "en": "9bc979025eab2d4e",
-    "text": "Markiert einmal pro Realm anhand der krb5.keytab.person-Zeilen im Audit-Log jede Person, deren vor 1.2.0 exportierte Keytab noch ihre aktuelle Schlüsselversion enthält, damit sie gewarnt wird, bevor ihre nächste Anmeldung sie ersetzt; aus, sobald der Realm erledigt ist (#2404)."
-  },
-  "sched.jobs.transactions.expire.title": {
-    "en": "5b0a81e7556cf0b8",
-    "text": "Transaktionen ablaufen lassen"
-  },
-  "sched.jobs.transactions.expire.describe": {
-    "en": "263bcc9f5e3b908b",
-    "text": "Markiert ausgestellte Transaktionskennungen, deren Lebensdauer vorbei ist, als abgelaufen, in der einen Registratur, die die Installation teilt."
-  },
-  "sched.jobs.transactions.purge-body.title": {
-    "en": "58682a5617b937b0",
-    "text": "Transaktionskörper bereinigen"
-  },
-  "sched.jobs.transactions.purge-body.describe": {
-    "en": "ea7381718128fd75",
-    "text": "Ersetzt abgeschlossene Transaktionszeilen, deren Körper-Aufbewahrung vorbei ist, durch einen Hash-Grabstein. Eine Einlösung, die noch aussteht, wird nie ausgewählt."
-  },
-  "sched.jobs.transactions.purge-tombstone.title": {
-    "en": "fde67988374ba183",
-    "text": "Transaktions-Grabsteine bereinigen"
-  },
-  "sched.jobs.transactions.purge-tombstone.describe": {
-    "en": "adbaae95a3f8bde5",
-    "text": "Löscht Transaktions-Grabsteine, deren Aufbewahrung vorbei ist, damit der Hash einer Kennung wieder gespeichert werden kann. Eine lebende Kennung wird nie gelöscht, um Platz zu machen."
   }
 }
