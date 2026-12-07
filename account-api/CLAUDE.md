@@ -258,6 +258,13 @@ the declaration map marks. `GET /account-api` adds `transaction` on every
 row: `{ type }` when the map marks the operation, `null` otherwise, so an
 existing operation's row gains a member and nothing else.
 
+Every identifier is bound to the sign-on session of the token that
+created it. Create resolves that session from the token's `jti` and
+refuses when the lookup is empty (`STS-TXN-0004`). Redeem requires the
+presenting token's `jti` to resolve to the same session
+(`STS-TXN-0012`). A later token of that session matches. The access
+token itself is not stored.
+
 `run()` calls `enforce()` after the body has been validated and before the
 handler. A schema refusal does not redeem the identifier. A missing header
 on a marked operation is `STS-TXN-0007` from the registry, not the

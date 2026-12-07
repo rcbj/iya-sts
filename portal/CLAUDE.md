@@ -977,7 +977,9 @@ be arrived at later by removing the password. Same rule, both ends.
 
 `sendOnce()` asks `/account-api/transactions` for an identifier only when
 the index loaded for this sign-in marks that call, and then sends
-`Iya-Transaction-ID` on the call. Until that index is loaded, and for
+`Iya-Transaction-ID` on the call. The identifier is bound to the sign-on
+session that received it: a token from another sign-on session cannot
+redeem it. Until that index is loaded, and for
 every operation whose `transaction` is null, the call is unchanged. A
 switch discards the map with the form table. The two probes are the only
 marked operations, and no page calls them, so a portal request does not

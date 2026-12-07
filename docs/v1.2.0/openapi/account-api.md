@@ -14573,9 +14573,9 @@ Scope: `account:manage`.
 
 `postTransactionsProbe`
 
-**Redeems a transaction identifier**
+**Redeems a transaction identifier bound to the sign-on session**
 
-A probe, and the only account operation of the api kind that redeems an identifier. It changes nothing else. Sending the same identifier again is refused.
+A probe, and the only account operation of the api kind that redeems an identifier. The identifier is bound to the sign-on session that received it. It changes nothing else. Sending the same identifier again is refused.
 
 Scope: `account:manage`.
 
@@ -14583,7 +14583,7 @@ Scope: `account:manage`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
-| `Iya-Transaction-ID` | header | string | yes | The transaction identifier this operation redeems. One use, for this operation and this caller. A second presentation is refused. |
+| `Iya-Transaction-ID` | header | string | yes | The transaction identifier this operation redeems. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -14629,7 +14629,7 @@ Scope: `account:manage`.
 | `messages[].params.{key}.params.{key}` | string, or number |  |  |
 | `ok` | boolean |  |  |
 
-**403**: The identifier is for a different operation.
+**403**: The identifier is for a different operation or a different session.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -14715,7 +14715,7 @@ Scope: `account:manage`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
-| `Iya-Transaction-ID` | header | string | yes | The transaction identifier this operation redeems. One use, for this operation and this caller. A second presentation is refused. |
+| `Iya-Transaction-ID` | header | string | yes | The transaction identifier this operation redeems. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 

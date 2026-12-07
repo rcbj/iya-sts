@@ -68,8 +68,9 @@ function listFrom(from) {
   return list.slice();
 }
 
-// The binding fields a transaction declaration may name (#2447). Session is
-// the navigation kind. Resource names a path parameter through resourceFrom.
+// The binding fields a transaction declaration may name (#2447). Every
+// declaration binds the sign-on session. Resource names a path parameter
+// through resourceFrom.
 const TXN_BINDS = ['realm', 'client', 'subject', 'session', 'operation',
   'resource'];
 
@@ -87,8 +88,8 @@ const TRANSACTION_HEADER = {
     pattern: '^[A-Za-z0-9_-]{43}$'
   },
   description: 'The transaction identifier this operation redeems. One ' +
-    'use, for this operation and this caller. A second presentation is ' +
-    'refused.'
+    'use, for this operation, this caller and this sign-on session. A ' +
+    'second presentation is refused.'
 };
 
 /**
@@ -122,11 +123,8 @@ function transactionSpec(options) {
       seen[one] = true;
     });
   }
-  if (!problem && options.type === 'navigation' && !seen.session) {
-    problem = '@transactionProtection navigation binds the session.';
-  }
-  if (!problem && options.type === 'api' && seen.session) {
-    problem = '@transactionProtection api does not bind the session.';
+  if (!problem && !seen.session) {
+    problem = '@transactionProtection binds the session.';
   }
   if (!problem && typeof options.resourceFrom !== 'string') {
     problem = '@transactionProtection resourceFrom must be a string.';

@@ -206,8 +206,8 @@ class AccountApiSpec {
       schema: { type: 'string', minLength: 43, maxLength: 43,
                 pattern: '^[A-Za-z0-9_-]{43}$' },
       description: 'The transaction identifier this operation redeems. ' +
-        'One use, for this operation and this caller. A second ' +
-        'presentation is refused.'
+        'One use, for this operation, this caller and this sign-on ' +
+        'session. A second presentation is refused.'
     };
   }
 

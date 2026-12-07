@@ -1155,8 +1155,9 @@ class AccountApi {
       expiresAt: claims.exp ? Number(claims.exp) : null,
       sessionId: sid,
       // THE TOKEN'S jti (#2447): the registry resolves the sign-on session
-      // from it. `sid` above is that resolution already done; a navigation
-      // create asks it again, and an empty jti is no session.
+      // from it and binds every identifier to that session. `sid` above is
+      // that resolution already done. An empty jti is no session, and
+      // create writes nothing.
       jti: String(claims.jti || ''),
       signOn: signOn,
       // THE SESSION A MOVED HANDLER READS, in the server-rendered portal's

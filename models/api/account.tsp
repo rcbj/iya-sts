@@ -7464,7 +7464,7 @@ op `postTransactionsRevoke`(`requestBody/content/application~1json/schema`: {
 
 @transactionProtection(#{
   `type`: "api",
-  `bind`: #["realm", "client", "subject", "operation"],
+  `bind`: #["realm", "client", "subject", "operation", "session"],
   `resourceFrom`: "",
   `exception`: false,
   `reason`: ""
@@ -7474,14 +7474,14 @@ op `postTransactionsRevoke`(`requestBody/content/application~1json/schema`: {
   #{
     `operationId`:"postTransactionsProbe",
     `tags`:#["Transactions"],
-    `summary`:"Redeems a transaction identifier",
-    `description`:"A probe, and the only account operation of the api kind that redeems an identifier. It changes nothing else. Sending the same identifier again is refused.",
+    `summary`:"Redeems a transaction identifier bound to the sign-on session",
+    `description`:"A probe, and the only account operation of the api kind that redeems an identifier. The identifier is bound to the sign-on session that received it. It changes nothing else. Sending the same identifier again is refused.",
     `parameters`:#[],
     `responses`:#{
       `200`:#{`description`:"The identifier was redeemed.",`content`:#{`application/json`:#{`schema`:null}}},
       `400`:#{`description`:"The identifier is missing, malformed, expired or revoked.",`content`:#{`application/json`:#{`schema`:null}}},
       `401`:#{`description`:"No access token, or one that does not verify.",`content`:#{`application/json`:#{`schema`:null}}},
-      `403`:#{`description`:"The identifier is for a different operation.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The identifier is for a different operation or a different session.",`content`:#{`application/json`:#{`schema`:null}}},
       `409`:#{`description`:"The identifier was already used.",`content`:#{`application/json`:#{`schema`:null}}},
       `503`:#{`description`:"The registry could not be asked.",`content`:#{`application/json`:#{`schema`:null}}},
       `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}

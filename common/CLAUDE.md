@@ -18519,6 +18519,13 @@ identifier never returns to ISSUED, including when the handler throws or
 the response is lost. A second redeem is a refusal. This is not a stored
 response played again.
 
+Every identifier is bound to the sign-on session of the token that
+received it. Create stores `sessionIdOfJti(jti)` and writes nothing when
+that lookup is empty. Redeem requires the presenting token's `jti` to
+resolve to the same session. A later token of that session matches. The
+access token is not a column. A declaration cannot leave the session
+unbound: both kinds name `session`, and the library binds it either way.
+
 GET, HEAD and OPTIONS never redeem. There is no development-mode bypass.
 A request worker whose store cannot redeem fails closed and does not
 touch the map: the map is this process's, and a worker must not accept

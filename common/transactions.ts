@@ -28,6 +28,12 @@
 // an existing account operation; the two probes are the only protected
 // operations until a later change says otherwise.
 //
+// EVERY IDENTIFIER IS BOUND TO THE SIGN-ON SESSION that received it.
+// Create stores the session `sessionIdOfJti` reads off the token's `jti`
+// and writes nothing when that lookup is empty. Redeem requires the
+// presenting token's `jti` to resolve to the same session. A later token
+// of that session matches. The access token itself is not a column.
+//
 // TWO WORDS THE DESIGN USED AND THIS FILE DOES NOT. Audit outcomes are
 // `success`, `refused` and `error` (`common/audit.js`); a row recorded as
 // `failure` would be rewritten, so a failed settle is `error`. Refusals are
@@ -322,14 +328,13 @@ class Transactions {
         'That operation cannot be started.');
     }
     const binds = this.bindList(decl);
-    let sessionId = '';
-    if (binds.session) {
-      sessionId = this.sessionOf(caller);
-      if (!sessionId) {
-        log.debug("Leaving Transactions.create(). No session.");
-        return this.refusal(403, 'STS-TXN-0004', 'transaction_forbidden',
-          'That operation cannot be started.');
-      }
+    // The sign-on session of the token that receives the identifier. A
+    // declaration cannot leave this unbound: an empty lookup writes nothing.
+    const sessionId = this.sessionOf(caller);
+    if (!sessionId) {
+      log.debug("Leaving Transactions.create(). No session.");
+      return this.refusal(403, 'STS-TXN-0004', 'transaction_forbidden',
+        'That operation cannot be started.');
     }
     const rate = await this.chargeCreate(input.req, caller);
     if (!rate.ok) {
@@ -1269,8 +1274,9 @@ class Transactions {
   }
 
   /**
-   * The binding a redeem must match. Session and resource are empty unless
-   * the declaration binds them. The session comes from the token's `jti`.
+   * The binding a redeem must match. The session is the sign-on session of
+   * the token's `jti`, on every redeem. Resource is empty unless the
+   * declaration binds it.
    *
    * @param decl - the declaration
    * @param caller - the caller
@@ -1292,7 +1298,7 @@ class Transactions {
       realm: String(caller.realm || this.deps.realms().currentId() || ''),
       clientId: String(caller.clientId || ''),
       subject: String(caller.sub || ''),
-      sessionId: binds.session ? this.sessionOf(caller) : '',
+      sessionId: this.sessionOf(caller),
       operation: String(input.operationId || ''),
       resource: resource
     };

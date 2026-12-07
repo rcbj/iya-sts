@@ -28,7 +28,12 @@ function run(t) {
   t.equal(map.account.postTransactionsProbe.type, 'api',
     '1d. the api probe is type api');
   t.equal(map.account.postTransactionsProbeNavigation.type, 'navigation',
-    '1e. the navigation probe binds a session as well');
+    '1e. the navigation probe is type navigation');
+  t.check(map.account.postTransactionsProbe.bind.indexOf('session') >= 0,
+    '1f. the api probe binds the sign-on session');
+  t.check(map.account.postTransactionsProbeNavigation.bind
+      .indexOf('session') >= 0,
+    '1g. the navigation probe binds it too');
 
   const spec = require('../account-api/account_api_spec');
   const header = spec.transactionHeader('postTransactionsProbe');

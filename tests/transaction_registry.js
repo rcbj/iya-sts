@@ -100,20 +100,21 @@ function memoryDeps(overrides, closed) {
     },
     stats: function () {
       return {
-        sessionIdOfJti: function () {
-          return '';
+        sessionIdOfJti: function (jti) {
+          return jti ? ('sid-' + String(jti)) : '';
         }
       };
     }
   };
 }
 
-function caller(sub) {
+function caller(sub, jti) {
   log.debug("Entering caller().");
   log.debug("Leaving caller().");
   return {
     sub: sub, realm: 'default', clientId: 'sts-user-portal',
-    scopes: ['account:manage'], jti: 'jti-' + sub
+    scopes: ['account:manage'],
+    jti: jti === undefined ? ('jti-' + sub) : jti
   };
 }
 
@@ -192,13 +193,13 @@ function createInput(sub) {
   };
 }
 
-function enforceInput(sub, header, res, box, method) {
+function enforceInput(sub, header, res, box, method, jti) {
   log.debug("Entering enforceInput().");
   log.debug("Leaving enforceInput().");
   return {
     document: 'account', operationId: PROBE,
     method: method || 'POST', req: request(header), res: res,
-    caller: caller(sub), refuse: refuseOf(box)
+    caller: caller(sub, jti), refuse: refuseOf(box)
   };
 }
 
@@ -227,6 +228,12 @@ async function run(t) {
     '0d. create itself is not protected');
   t.equal(reg.declaration('management', PROBE), null,
     '0e. management declares nothing');
+  t.check(!!(api && api.bind && api.bind.indexOf('session') >= 0),
+    '0f. the api probe binds the sign-on session',
+    JSON.stringify(api && api.bind));
+  t.check(!!(nav && nav.bind && nav.bind.indexOf('session') >= 0),
+    '0g. the navigation probe binds it too',
+    JSON.stringify(nav && nav.bind));
 
   const sub = 'urn:uuid:txn-redeem';
   const made = await reg.create(createInput(sub));
@@ -401,6 +408,31 @@ async function run(t) {
   t.equal(denied.code, 'STS-TXN-0014', '10c. coded STS-TXN-0014');
   t.equal(denied.extra.error, 'transaction_unavailable',
     '10d. the class is transaction_unavailable');
+
+  const boundSub = 'urn:uuid:txn-session';
+  const bound = await reg.create(createInput(boundSub));
+  t.equal(bound.ok, true, '11a. create for the session check issues one');
+  const wrong = capture();
+  t.equal(await reg.enforce(enforceInput(boundSub,
+    bound.body.transactionId, response(), wrong, 'POST',
+    'jti-not-this-session')), false,
+    '11b. a token from another sign-on session does not redeem');
+  t.equal(wrong.status, 403, '11c. the other session is 403');
+  t.equal(wrong.code, 'STS-TXN-0012', '11d. coded STS-TXN-0012');
+  t.equal(wrong.extra.error, 'transaction_context',
+    '11e. the class is transaction_context');
+  t.equal(await redeem(reg, boundSub, bound.body.transactionId,
+    response(), capture()), true,
+    '11f. the session that received the identifier still redeems it');
+  const bare = await reg.create({
+    document: 'account', caller: caller(boundSub, ''),
+    body: { operation: PROBE, type: 'api' },
+    req: request()
+  });
+  t.equal(bare.ok, false,
+    '11g. create with no sign-on session writes nothing');
+  t.equal(bare.status, 403, '11h. that create is 403');
+  t.equal(bare.code, 'STS-TXN-0004', '11i. coded STS-TXN-0004');
   log.debug("Leaving run().");
 }
 

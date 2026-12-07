@@ -48,6 +48,13 @@ use, a use after expiry, a use after revoke, and a use for a different
 operation are refused as well. The winning call answers
 `Iya-Redemption-ID`, which names that one redemption.
 
+The identifier is bound to the sign-on session of the token that created
+it. The registry stores that session id, resolved from the token's `jti`.
+A redeeming token has to resolve to the same session. A later access
+token issued on that session matches. A token issued on another sign-on
+session is refused with `transaction_context`, including a token for the
+same person and the same client. The access token itself is not stored.
+
 Two probes exist so a deployment can prove this without marking a real
 operation: `POST /account-api/transactions/probe` (`api`) and
 `POST /account-api/transactions/probe-navigation` (`navigation`). Each

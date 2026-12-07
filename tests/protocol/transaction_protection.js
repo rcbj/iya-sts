@@ -17,6 +17,7 @@
 //      and the code is not in the body. The same header on GET
 //      /account-api/me is still the undeclared-header 400.
 //   3. Create, redeem, redeem again. The second is 409 transaction_replay.
+//      A token from another sign-on session is 403 transaction_context.
 //      Status of the first, after it finished, is COMPLETED.
 //   4. Revoke, then redeem: transaction_revoked.
 //   5. A token that holds only account:read may create, and is then
@@ -272,10 +273,22 @@ async function test() {
   });
   const id = created.json.transactionId;
   const handle = created.json.statusHandle;
+  const other = await portal.signInToThePortal(rb, user, log,
+    { password: password });
+  const foreign = await call(other, "POST",
+    "/account-api/transactions/probe", undefined,
+    { "Iya-Transaction-ID": id });
+  check("3b. a token from another sign-on session is transaction_context",
+    function () {
+      assert.strictEqual(foreign.status, 403, foreign.text.slice(0, 300));
+      assert.strictEqual(foreign.json && foreign.json.error,
+        "transaction_context");
+      assert.ok(codeFree(foreign.text));
+    });
   const won = await call(session, "POST",
     "/account-api/transactions/probe", undefined,
     { "Iya-Transaction-ID": id });
-  check("3b. the probe redeems it and returns a redemption id",
+  check("3c. the probe redeems it and returns a redemption id",
     function () {
       assert.strictEqual(won.status, 200, won.text.slice(0, 300));
       assert.strictEqual(won.json && won.json.ok, true);
@@ -285,7 +298,7 @@ async function test() {
   const again = await call(session, "POST",
     "/account-api/transactions/probe", undefined,
     { "Iya-Transaction-ID": id });
-  check("3c. the same identifier again is transaction_replay",
+  check("3d. the same identifier again is transaction_replay",
     function () {
       assert.strictEqual(again.status, 409, again.text.slice(0, 300));
       assert.strictEqual(again.json && again.json.error,
@@ -293,7 +306,7 @@ async function test() {
       assert.ok(codeFree(again.text));
     });
   const done = await settle(session, handle);
-  check("3d. status of the finished redeem is COMPLETED", function () {
+  check("3e. status of the finished redeem is COMPLETED", function () {
     assert.strictEqual(done.status, 200, done.text.slice(0, 300));
     assert.strictEqual(done.json.redemption, "REDEEMED");
     assert.strictEqual(done.json.outcome, "COMPLETED");
