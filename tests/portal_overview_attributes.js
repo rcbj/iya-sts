@@ -339,7 +339,10 @@ function lockedChecks(t, person, overview, caller, postDir, touched) {
                  'businessCategory', 'seeAlso', 'secretary',
                  'preferredLanguage'];
   const view = overview.overview(caller);
+  // "Written nowhere" is the entry's values unchanged, not absent: a
+  // person is created holding some of these (a preferredLanguage).
   const refused = fixed.filter(function (name) {
+    const before = JSON.stringify(attributeOf(person, name));
     const out = postDir({ attribute: name,
                           values: [name === 'manager' ||
                                    name === 'seeAlso' ||
@@ -348,7 +351,7 @@ function lockedChecks(t, person, overview, caller, postDir, touched) {
                             : 'X1'] });
     const row = rowOf(view, name);
     return out.status === 400 && out.code === 'STS-PORTAL-0641' &&
-      attributeOf(person, name).length === 0 &&
+      JSON.stringify(attributeOf(person, name)) === before &&
       (!row || !row.editable);
   });
   t.check(refused.length === fixed.length,
