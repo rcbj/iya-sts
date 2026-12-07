@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6353** of them, in **59** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6352** of them, in **59** subsystems.
 
 ## Where a code appears
 
@@ -6827,7 +6827,7 @@ Raised from: logout/.
 | `STS-LOGOUT-0012` | The account chosen at the sign-out's account step (#561) is not signed in in this browser any more — its session ended between the page and the choice, or the key names an account of another browser. Nothing was ended and the step is drawn again. | HTTP 409 from POST /authn-api/logout/accounts |
 | `STS-LOGOUT-0013` | The sign-out's account step (#561) was asked for in a trust realm with authn.multipleAccounts off, where a browser holds one session and there is no account to choose. | HTTP 400 from /authn-api/logout/accounts |
 | `STS-LOGOUT-0014` | POST /logout in its JSON form came from a page of another site (#1442). | HTTP 403 |
-| `STS-LOGOUT-0015` | Ending another session was refused because the sign-in was not recent enough. | HTTP 403 |
+| `STS-LOGOUT-0015` *(retired)* | A sign-out no longer refuses because the sign-in was not recent enough. Ending another session proceeds on the session already held, however old the sign-in (rcbj, 2026-12-07, #2457). | — |
 | `STS-LOGOUT-0016` | A sign-out with the realm's keys in the HSM could not sign, off the event loop, the SAML 2.0 LogoutRequests or a federation partner's sign-out of one of its sessions, so none is offered for that session (or the partner is not told); the sign-out itself goes on (#1955). | — |
 
 ## STS-LAUNCH

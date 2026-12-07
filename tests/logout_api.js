@@ -32,11 +32,11 @@
 //   7. THE JSON DOOR at `GET|POST /logout` is unchanged, and a form posted
 //      there ends nothing and is sent to the page.
 //   8. No answer carries an error code.
-//   9. ENDING ANOTHER SESSION NEEDS A RECENT SIGN-IN AT THIS DOOR TOO (#1521,
-//      #1577), as at `POST /logout`: refused 403 with a `reauthenticate` view
-//      naming where to sign in again, nothing ended; signing yourself out
-//      everywhere is never asked; and after that sign-in the same act ends
-//      the other session.
+//   9. A SIGN-OUT NEVER ASKS THE PERSON TO SIGN IN AGAIN (#2457), at this
+//      door and at `POST /logout`: a stale sign-in ending another session
+//      proceeds, the other session ends and this one stays, the JSON door
+//      does the same for a third session, an empty selection proceeds, and
+//      signing out everywhere proceeds. The page draws no sign-in prompt.
 // ===========================================================================
 
 const fs = require('fs');
@@ -500,12 +500,14 @@ function childMain() {
          '8a. authn_screen.signOut() walks the page: shell, view, act',
          walked.status + ' ' + String(walked.text).slice(0, 200));
 
-    // --- 9. ending another session needs a recent sign-in (#1577) ---------
+    // --- 9. a sign-out never asks the person to sign in again (#2457) -----
     config.setOverride('account.recentAuthMinutes', '15');
     const fay = await signIn('la-fay');
     const fayOther = await signIn('la-fay');
+    const fayThird = await signIn('la-fay');
     const faySession = sessionIdOf(fay.jar);
     const fayOtherSession = sessionIdOf(fayOther.jar);
+    const fayThirdSession = sessionIdOf(fayThird.jar);
     const stale = function (sid) {
       const one = authn.sessionById(sid);
       const old = Math.floor(Date.now() / 1000) - 7200;
@@ -515,44 +517,42 @@ function childMain() {
       one.authTime = old;
     };
     stale(faySession);
+    stale(fayOtherSession);
+    stale(fayThirdSession);
     const fayCsrf = websecurity.tokenFor(faySession);
     r = await act(fay.jar, { scope: 'selected',
                              select: ['session:' + fayOtherSession] },
                   { csrf: fayCsrf });
     const owed = r.json || {};
-    note(r.status === 403 && owed.ok === false && owed.view &&
-         owed.view.state === 'reauthenticate' &&
-         /^\/authn\/login/.test(String(owed.view.signIn || '')) &&
-         Array.isArray(owed.errors) && owed.errors.length === 1 &&
+    note(r.status === 200 && owed.ok === true && owed.view &&
+         owed.view.state !== 'reauthenticate' && !owed.view.signIn &&
          codeFree(r.text),
-         '9a. a stale sign-in ending another session is refused (403) with ' +
-         'a view naming where to sign in again, and no code',
+         '9a. a stale sign-in ending another session proceeds, with no ' +
+         'sign-in prompt and no code',
          r.status + ' ' + r.text.slice(0, 300));
-    note(!!authn.sessionById(fayOtherSession) &&
+    note(!authn.sessionById(fayOtherSession) &&
          !!authn.sessionById(faySession) && !!fay.jar.sts_session,
-         '9b. and nothing was ended', faySession + ' ' + fayOtherSession);
+         '9b. the other session ended and this one stayed',
+         faySession + ' ' + fayOtherSession);
     r = await screen.call({ port: port, jar: fay.jar, method: 'POST',
       path: '/logout', headers: { 'content-type': 'application/json',
                                   accept: 'application/json' },
       body: JSON.stringify({ scope: 'selected',
-                             select: ['session:' + fayOtherSession] }) });
-    note(r.status === 403 && r.json &&
-         r.json.error === 'reauthentication_required',
-         '9c. the JSON door answers the same act the same way', r.status);
-    const again = await screen.submit({ port: port, jar: fay.jar,
-      at: owed.view.signIn,
-      fields: { action: 'login', username: 'la-fay', password: 'right' } });
-    note(again.next === 'redirect' && !!authn.sessionById(faySession),
-         '9d. signing in again where the view said keeps the same session',
-         again.next);
-    r = await act(fay.jar, { scope: 'selected',
-                             select: ['session:' + fayOtherSession] },
+                             select: ['session:' + fayThirdSession] }) });
+    note(r.status === 200 && r.json &&
+         r.json.error !== 'reauthentication_required' &&
+         !authn.sessionById(fayThirdSession) &&
+         !!authn.sessionById(faySession),
+         '9c. the JSON door ends another stale session and does not ask',
+         r.status + ' ' + r.text.slice(0, 200));
+    r = await act(fay.jar, { scope: 'selected', select: [] },
                   { csrf: websecurity.tokenFor(faySession) });
     note(r.status === 200 && r.json && r.json.ok === true &&
-         !authn.sessionById(fayOtherSession) &&
-         !!authn.sessionById(faySession),
-         '9e. and then the same act ends the other session, and only it',
-         r.status + ' ' + r.text.slice(0, 200));
+         !(r.json.view && r.json.view.state === 'reauthenticate') &&
+         !(r.json.view && r.json.view.signIn) &&
+         !authn.sessionById(faySession),
+         '9d. an empty selection on a stale sign-in proceeds and asks for ' +
+         'no sign-in', r.status + ' ' + r.text.slice(0, 200));
     const gus = await signIn('la-gus');
     const gusSession = sessionIdOf(gus.jar);
     stale(gusSession);
@@ -560,23 +560,23 @@ function childMain() {
                   { csrf: websecurity.tokenFor(gusSession) });
     note(r.status === 200 && r.json && r.json.ok === true &&
          !authn.sessionById(gusSession),
-         '9f. signing yourself out everywhere is never asked', r.status);
+         '9e. signing yourself out everywhere proceeds', r.status);
     config.clearOverride('account.recentAuthMinutes');
     const pages = require(ROOT_DIR + '/logout/web_signout_pages');
-    const drawn = pages.render('/logout', owed.view, { t: {
-      html: function (key) {
-        return '[' + key + ']';
-      },
-      text: function (key) {
-        return key;
-      } } });
-    note(drawn.indexOf('[logout.reauthenticate.lead]') > 0 &&
-         drawn.indexOf('[logout.reauthenticate.signIn]') > 0 &&
-         drawn.indexOf('data-sts-navigate="1"') > 0 &&
-         drawn.indexOf('href="' + String(owed.view.signIn)
-           .replace(/&/g, '&amp;')) > 0,
-         '9g. the page draws that view as a sentence and a link to sign in ' +
-         'again, in the catalogs\' words', drawn.slice(0, 300));
+    const drawn = pages.render('/logout', {
+      state: 'reauthenticate', signIn: '/authn/login?return=%2Flogout' }, {
+      t: {
+        html: function (key) {
+          return '[' + key + ']';
+        },
+        text: function (key) {
+          return key;
+        } } });
+    note(drawn.indexOf('[logout.reauthenticate.lead]') < 0 &&
+         drawn.indexOf('[logout.reauthenticate.signIn]') < 0 &&
+         drawn.indexOf('/authn/login') < 0,
+         '9f. the page draws no sign-in prompt for a view that names one',
+         drawn.slice(0, 300));
 
     server.close();
     require('fs').writeFileSync(OUT, JSON.stringify(findings));

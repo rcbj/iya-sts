@@ -71,15 +71,14 @@ session.
 A request from a page of another site is refused with `403`. A program that
 sends no `Origin` or `Sec-Fetch-Site` header is not affected.
 
-**Ending your OTHER sessions needs a recent sign-in** in product mode: one within
-`account.recentAuthMinutes` (15 minutes by default in product, not asked in
-development). A request that names another session of yours is otherwise refused
-with `403` and `"error": "reauthentication_required"`; sign in again at
-`/authn/login` and send it again. The sign-out page (`POST /authn-api/logout`)
-asks the same: it says that ending your other sessions needs a recent sign-in,
-with a link that signs you in again and brings you back to the page, where you
-tick them again. Signing yourself out never needs one, and nor does a Global
-logout, which ends everything, this browser's session included.
+**A sign-out never asks you to sign in again**, including when it ends your
+other sessions, in every mode, however old the sign-in. A global sign-out, an
+empty selection and a request that names another session of yours all proceed
+on the session you already hold. The sign-out page (`POST /authn-api/logout`)
+asks the same and draws no sign-in prompt. ASVS 5.0.0 7.5.2 asks that ending
+another session follow a fresh authentication; that clause is not met on
+purpose (rcbj, 2026-12-07). Changing how you sign in still needs a recent
+sign-in (`account.recentAuthMinutes`).
 
 ```bash
 # global logout for whoever holds this cookie

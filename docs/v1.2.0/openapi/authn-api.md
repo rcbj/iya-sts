@@ -845,7 +845,7 @@ Sent with `Content-Type: application/json`, an `Origin` of this service and `X-C
 | `view.preselected` | string |  |  |
 | `view.remaining` | number |  |  |
 | `view.scope` | one of `global`, `selected` |  |  |
-| `view.signIn` | string |  | With `state` reauthenticate: where to sign in again before ending another session, a path on this service that comes back to the sign-out page. |
+| `view.signIn` | string |  | Not sent. A sign-out never asks the person to sign in again. |
 | `view.skipped` | list |  |  |
 | `view.skipped[].id` | string |  |  |
 | `view.skipped[].label` | string |  |  |
@@ -911,7 +911,7 @@ Sent with `Content-Type: application/json`, an `Origin` of this service and `X-C
 | `view.preselected` | string |  |  |
 | `view.remaining` | number |  |  |
 | `view.scope` | one of `global`, `selected` |  |  |
-| `view.signIn` | string |  | With `state` reauthenticate: where to sign in again before ending another session, a path on this service that comes back to the sign-out page. |
+| `view.signIn` | string |  | Not sent. A sign-out never asks the person to sign in again. |
 | `view.skipped` | list |  |  |
 | `view.skipped[].id` | string |  |  |
 | `view.skipped[].label` | string |  |  |
@@ -977,7 +977,7 @@ Sent with `Content-Type: application/json`, an `Origin` of this service and `X-C
 | `view.preselected` | string |  |  |
 | `view.remaining` | number |  |  |
 | `view.scope` | one of `global`, `selected` |  |  |
-| `view.signIn` | string |  | With `state` reauthenticate: where to sign in again before ending another session, a path on this service that comes back to the sign-out page. |
+| `view.signIn` | string |  | Not sent. A sign-out never asks the person to sign in again. |
 | `view.skipped` | list |  |  |
 | `view.skipped[].id` | string |  |  |
 | `view.skipped[].label` | string |  |  |
@@ -1003,7 +1003,7 @@ Sent with `Content-Type: application/json`, an `Origin` of this service and `X-C
 | `view.terminated[].said.params.{key}.params.{key}` | object |  | Nested deeper than this page draws. |
 | `view.verifiesCredentials` | boolean |  |  |
 
-**403**: No Origin of this service, or no CSRF token bound to this browser's session; or ending another session needs a recent sign-in (`account.recentAuthMinutes`), when the answer's view is `reauthenticate` and names where to sign in again.
+**403**: No Origin of this service, or no CSRF token bound to this browser's session.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -1043,7 +1043,7 @@ Sent with `Content-Type: application/json`, an `Origin` of this service and `X-C
 | `view.preselected` | string |  |  |
 | `view.remaining` | number |  |  |
 | `view.scope` | one of `global`, `selected` |  |  |
-| `view.signIn` | string |  | With `state` reauthenticate: where to sign in again before ending another session, a path on this service that comes back to the sign-out page. |
+| `view.signIn` | string |  | Not sent. A sign-out never asks the person to sign in again. |
 | `view.skipped` | list |  |  |
 | `view.skipped[].id` | string |  |  |
 | `view.skipped[].label` | string |  |  |
@@ -1109,7 +1109,7 @@ Sent with `Content-Type: application/json`, an `Origin` of this service and `X-C
 | `view.preselected` | string |  |  |
 | `view.remaining` | number |  |  |
 | `view.scope` | one of `global`, `selected` |  |  |
-| `view.signIn` | string |  | With `state` reauthenticate: where to sign in again before ending another session, a path on this service that comes back to the sign-out page. |
+| `view.signIn` | string |  | Not sent. A sign-out never asks the person to sign in again. |
 | `view.skipped` | list |  |  |
 | `view.skipped[].id` | string |  |  |
 | `view.skipped[].label` | string |  |  |
@@ -1175,7 +1175,7 @@ Sent with `Content-Type: application/json`, an `Origin` of this service and `X-C
 | `view.preselected` | string |  |  |
 | `view.remaining` | number |  |  |
 | `view.scope` | one of `global`, `selected` |  |  |
-| `view.signIn` | string |  | With `state` reauthenticate: where to sign in again before ending another session, a path on this service that comes back to the sign-out page. |
+| `view.signIn` | string |  | Not sent. A sign-out never asks the person to sign in again. |
 | `view.skipped` | list |  |  |
 | `view.skipped[].id` | string |  |  |
 | `view.skipped[].label` | string |  |  |
@@ -1241,7 +1241,7 @@ Sent with `Content-Type: application/json`, an `Origin` of this service and `X-C
 | `view.preselected` | string |  |  |
 | `view.remaining` | number |  |  |
 | `view.scope` | one of `global`, `selected` |  |  |
-| `view.signIn` | string |  | With `state` reauthenticate: where to sign in again before ending another session, a path on this service that comes back to the sign-out page. |
+| `view.signIn` | string |  | Not sent. A sign-out never asks the person to sign in again. |
 | `view.skipped` | list |  |  |
 | `view.skipped[].id` | string |  |  |
 | `view.skipped[].label` | string |  |  |
@@ -1419,7 +1419,7 @@ Sent with `Content-Type: application/json`, an `Origin` of this service and `X-C
 | `view.preselected` | string |  |  |
 | `view.remaining` | number |  |  |
 | `view.scope` | one of `global`, `selected` |  |  |
-| `view.signIn` | string |  | With `state` reauthenticate: where to sign in again before ending another session, a path on this service that comes back to the sign-out page. |
+| `view.signIn` | string |  | Not sent. A sign-out never asks the person to sign in again. |
 | `view.skipped` | list |  |  |
 | `view.skipped[].id` | string |  |  |
 | `view.skipped[].label` | string |  |  |
@@ -1485,7 +1485,7 @@ Sent with `Content-Type: application/json`, an `Origin` of this service and `X-C
 | `view.preselected` | string |  |  |
 | `view.remaining` | number |  |  |
 | `view.scope` | one of `global`, `selected` |  |  |
-| `view.signIn` | string |  | With `state` reauthenticate: where to sign in again before ending another session, a path on this service that comes back to the sign-out page. |
+| `view.signIn` | string |  | Not sent. A sign-out never asks the person to sign in again. |
 | `view.skipped` | list |  |  |
 | `view.skipped[].id` | string |  |  |
 | `view.skipped[].label` | string |  |  |
@@ -1551,7 +1551,7 @@ Sent with `Content-Type: application/json`, an `Origin` of this service and `X-C
 | `view.preselected` | string |  |  |
 | `view.remaining` | number |  |  |
 | `view.scope` | one of `global`, `selected` |  |  |
-| `view.signIn` | string |  | With `state` reauthenticate: where to sign in again before ending another session, a path on this service that comes back to the sign-out page. |
+| `view.signIn` | string |  | Not sent. A sign-out never asks the person to sign in again. |
 | `view.skipped` | list |  |  |
 | `view.skipped[].id` | string |  |  |
 | `view.skipped[].label` | string |  |  |
@@ -1617,7 +1617,7 @@ Sent with `Content-Type: application/json`, an `Origin` of this service and `X-C
 | `view.preselected` | string |  |  |
 | `view.remaining` | number |  |  |
 | `view.scope` | one of `global`, `selected` |  |  |
-| `view.signIn` | string |  | With `state` reauthenticate: where to sign in again before ending another session, a path on this service that comes back to the sign-out page. |
+| `view.signIn` | string |  | Not sent. A sign-out never asks the person to sign in again. |
 | `view.skipped` | list |  |  |
 | `view.skipped[].id` | string |  |  |
 | `view.skipped[].label` | string |  |  |
@@ -1683,7 +1683,7 @@ Sent with `Content-Type: application/json`, an `Origin` of this service and `X-C
 | `view.preselected` | string |  |  |
 | `view.remaining` | number |  |  |
 | `view.scope` | one of `global`, `selected` |  |  |
-| `view.signIn` | string |  | With `state` reauthenticate: where to sign in again before ending another session, a path on this service that comes back to the sign-out page. |
+| `view.signIn` | string |  | Not sent. A sign-out never asks the person to sign in again. |
 | `view.skipped` | list |  |  |
 | `view.skipped[].id` | string |  |  |
 | `view.skipped[].label` | string |  |  |
@@ -1749,7 +1749,7 @@ Sent with `Content-Type: application/json`, an `Origin` of this service and `X-C
 | `view.preselected` | string |  |  |
 | `view.remaining` | number |  |  |
 | `view.scope` | one of `global`, `selected` |  |  |
-| `view.signIn` | string |  | With `state` reauthenticate: where to sign in again before ending another session, a path on this service that comes back to the sign-out page. |
+| `view.signIn` | string |  | Not sent. A sign-out never asks the person to sign in again. |
 | `view.skipped` | list |  |  |
 | `view.skipped[].id` | string |  |  |
 | `view.skipped[].label` | string |  |  |
@@ -1815,7 +1815,7 @@ Sent with `Content-Type: application/json`, an `Origin` of this service and `X-C
 | `view.preselected` | string |  |  |
 | `view.remaining` | number |  |  |
 | `view.scope` | one of `global`, `selected` |  |  |
-| `view.signIn` | string |  | With `state` reauthenticate: where to sign in again before ending another session, a path on this service that comes back to the sign-out page. |
+| `view.signIn` | string |  | Not sent. A sign-out never asks the person to sign in again. |
 | `view.skipped` | list |  |  |
 | `view.skipped[].id` | string |  |  |
 | `view.skipped[].label` | string |  |  |

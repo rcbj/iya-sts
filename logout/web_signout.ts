@@ -212,19 +212,8 @@ class SignoutSurface extends WebSurface {
       this.drawView();
       return;
     }
-    // A REFUSAL WITH A VIEW (#1577): ending another session needs a recent
-    // sign-in, and the view says where to sign in again, so the page draws
-    // that rather than leaving the person a sentence over the old page. Every
-    // other refusal is still drawn over the page it came from.
-    if (json && !json.ok && json.view &&
-        json.view.state === 'reauthenticate') {
-      this.flash = { error: this.said(json) };
-      this.view = { page: (this.view && this.view.page) ||
-                          this.find('/logout'),
-                    query: {}, json: json.view };
-      this.drawView();
-      return;
-    }
+    // A refusal is drawn over the page it came from. A sign-out never asks
+    // the person to sign in again (#2457), so there is no view for that.
     this.flash = { error: (json && this.said(json)) ||
                           this.answeredStatus(answer.status) };
     this.redraw();
