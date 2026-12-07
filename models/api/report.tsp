@@ -1038,6 +1038,13 @@ op `getDefinitions`(@js(#{`minimum`:1}) `parameters/0/schema`: integer,
   `responses/default/content/application~1json/schema`: `Error`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/report-api/definitions",
   "post",
   #{
@@ -1125,6 +1132,13 @@ op `getDefinition`(@js(#{`maxLength`:64}) `parameters/0/schema`: string,
   `responses/default/content/application~1json/schema`: `Error`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/report-api/definitions/{id}",
   "post",
   #{
@@ -1180,6 +1194,13 @@ op `replaceDefinition`(@js(#{`maxLength`:64}) `parameters/0/schema`: string,
   `responses/default/content/application~1json/schema`: `Error`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/report-api/definitions/{id}",
   "delete",
   #{
@@ -1228,6 +1249,13 @@ op `deleteDefinition`(@js(#{`maxLength`:64}) `parameters/0/schema`: string,
   `responses/default/content/application~1json/schema`: `Error`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/report-api/definitions/{id}/share",
   "post",
   #{
@@ -1409,6 +1437,13 @@ op `getJobs`(@js(#{`minimum`:1}) `parameters/0/schema`: integer,
   `responses/default/content/application~1json/schema`: `Error`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/report-api/jobs",
   "post",
   #{
@@ -1501,6 +1536,13 @@ op `getJob`(@js(#{`maxLength`:64}) `parameters/0/schema`: string,
   `responses/default/content/application~1json/schema`: `Error`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/report-api/jobs/{id}/cancel",
   "post",
   #{
@@ -1743,7 +1785,7 @@ op `postReportTransactionsRevoke`(`requestBody/content/application~1json/schema`
   #{
     `operationId`:"postReportTransactionsProbe",
     `summary`:"Redeems a transaction identifier",
-    `description`:"A probe, and the only reports operation of the api kind that redeems an identifier. The identifier is bound to the sign-on session that received it and to this one operation. It changes nothing else. Sending the same identifier again is refused.",
+    `description`:"A probe: it redeems an identifier and does nothing else, so a client can check how it handles one. The identifier is bound to the sign-on session that received it and to this one operation. It changes nothing else. Sending the same identifier again is refused.",
     `parameters`:#[],
     `responses`:#{
       `200`:#{`description`:"The identifier was redeemed.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -1777,7 +1819,7 @@ op `postReportTransactionsProbe`(
   #{
     `operationId`:"postReportTransactionsProbeNavigation",
     `summary`:"Redeems a transaction identifier bound to the sign-on session",
-    `description`:"A probe, and the only reports operation of the navigation kind. The identifier is bound to this sign-on session as well as to this caller and to this one operation. It changes nothing else. Sending the same identifier again is refused.",
+    `description`:"A probe of the navigation kind. The identifier is bound to this sign-on session as well as to this caller and to this one operation. It changes nothing else. Sending the same identifier again is refused.",
     `parameters`:#[],
     `responses`:#{
       `200`:#{`description`:"The identifier was redeemed.",`content`:#{`application/json`:#{`schema`:null}}},

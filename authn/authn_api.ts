@@ -844,6 +844,82 @@ class AuthnApi {
     log.debug("Leaving AuthnApi.index().");
   }
 
+  // ---------------------------------------------------------------------------
+  // A MARKED SIGN-IN, SIGN-OUT OR CONSENT ACT REDEEMS ITS IDENTIFIER FIRST
+  // (#2491), here rather than in each of a dozen handlers. The CSRF binding
+  // and the body are checked BEFORE the registry is asked, as the probes
+  // always were, so a page of another origin or a malformed body cannot
+  // consume an identifier; the handler then checks both again, which costs
+  // a comparison and changes nothing. The caller is the browser's sign-on
+  // session (`AuthnTransactions.cookieCaller()`). The transaction doors
+  // themselves are never marked; they redeem inside `transactions()`.
+  // ---------------------------------------------------------------------------
+  /**
+   * Redeems the identifier of a marked operation. True where the handler
+   * may run; otherwise the refusal was sent.
+   *
+   * @param req - the request
+   * @param res - the response
+   * @param op - the operation
+   * @returns whether the handler may run
+   */
+  async redeemIfMarked(req: Json, res: Json, op: Operation): Promise<boolean> {
+    const { log } = this.deps;
+    log.debug("Entering AuthnApi.redeemIfMarked(). " + op.operationId);
+    if (op.method === 'GET' || op.handler === 'transactions') {
+      log.debug("Leaving AuthnApi.redeemIfMarked(). Not an act.");
+      return true;
+    }
+    let tx: Json = null;
+    let door: Json = null;
+    try {
+      tx = require('../common/transactions');
+      door = require('./authn_transactions');
+    } catch (e) {
+      // Without the registry no marked act runs: fail closed, as the other
+      // APIs do.
+      log.debug("Caught in AuthnApi.redeemIfMarked(): " +
+                ((e && e.message) || e));
+      tx = null;
+    }
+    if (tx && !tx.declaration('authn', String(op.operationId))) {
+      log.debug("Leaving AuthnApi.redeemIfMarked(). Not marked.");
+      return true;
+    }
+    if (!this.bound(req, res)) {
+      log.debug("Leaving AuthnApi.redeemIfMarked(). Not bound.");
+      return false;
+    }
+    if (op.body && !this.bodyOf(req, res, op)) {
+      log.debug("Leaving AuthnApi.redeemIfMarked(). The body.");
+      return false;
+    }
+    if (!tx || !door) {
+      this.deps.errorCodes.mark(res, 'STS-TXN-0014');
+      this.deps.authn.answerJson(res, 503, {
+        ok: false,
+        errors: ['The transaction registry could not be reached.'],
+        error: 'transaction_unavailable',
+        error_description: 'The transaction registry could not be reached.'
+      });
+      log.debug("Leaving AuthnApi.redeemIfMarked(). No registry.");
+      return false;
+    }
+    const api = this;
+    const allowed = await tx.enforce({
+      document: 'authn', operationId: String(op.operationId),
+      method: req.method, req: req, res: res,
+      caller: door.AuthnTransactions.callerOf(req),
+      refuse: function (response: Json, status: number, code: string,
+                        errors: Json, extra: Json): void {
+        door.AuthnTransactions.refuse(api, response, status, code, errors,
+          extra);
+      }
+    });
+    log.debug("Leaving AuthnApi.redeemIfMarked(). " + allowed);
+    return !!allowed;
+  }
+
   /**
    * The transaction doors (#2447): create, status, revoke and the two
    * probes. The CSRF binding is checked first, then a body the operation
@@ -897,15 +973,15 @@ class AuthnApi {
     if (creating) {
       await door.AuthnTransactions.create(this, req, res, body);
     } else if (reading) {
-      await door.AuthnTransactions.status(this, res, body);
+      await door.AuthnTransactions.status(this, req, res, body);
     } else if (revoking) {
-      await door.AuthnTransactions.revoke(this, res, body);
+      await door.AuthnTransactions.revoke(this, req, res, body);
     } else {
       const api = this;
       const allowed = await tx.enforce({
         document: 'authn', operationId: id, method: req.method,
         req: req, res: res,
-        caller: door.AuthnTransactions.callerOf(),
+        caller: door.AuthnTransactions.callerOf(req),
         refuse: function (response: Json, status: number, code: string,
                           errors: Json, extra: Json): void {
           door.AuthnTransactions.refuse(api, response, status, code,
@@ -2121,7 +2197,12 @@ class AuthnApi {
           log.debug('Leaving ' + op.method + ' ' + op.path + '. Its shape.');
           return;
         }
-        Promise.resolve((self as Json)[op.handler](req, res, op))
+        self.redeemIfMarked(req, res, op).then(function (go: boolean) {
+          if (!go) {
+            return undefined;
+          }
+          return (self as Json)[op.handler](req, res, op);
+        })
           .catch(function (e: Json) {
             log.debug("Caught in AuthnApi route: " +
                       ((e && e.message) || e));

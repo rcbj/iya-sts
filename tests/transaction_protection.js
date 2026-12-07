@@ -6,8 +6,9 @@
 // File: tests/transaction_protection.js
 //
 // What each document declares, and what the request log keeps (#2447).
-// The two probes are the only protected operations of account, management,
-// report, authn and gnap. The console document protects nothing. The operation
+// Account, management, report, authn and gnap each mark their sensitive
+// operations and their two probes (#2491). The console document protects
+// nothing. The operation
 // ids differ per document: the row stores the operation id and not the
 // document. Iya-Transaction-ID and Iya-Redemption-ID, and the two body
 // secrets, are left out of the log in every mode, including development.
@@ -19,24 +20,63 @@ const log = require('bunyan').createLogger({
 function run(t) {
   log.debug("Entering run().");
   const map = require('../common/model_tables').file('transactions.json');
-  const account = map && map.account ? Object.keys(map.account).sort() : [];
-  t.equal(account.join(','),
-    'postTransactionsProbe,postTransactionsProbeNavigation',
-    '1a. account protects only the two probes');
-  t.equal(Object.keys(map.management || {}).sort().join(','),
-    'postAdminTransactionsProbe,postAdminTransactionsProbeNavigation',
-    '1b. management protects only its two probes');
-  t.equal(Object.keys(map.report || {}).sort().join(','),
-    'postReportTransactionsProbe,postReportTransactionsProbeNavigation',
-    '1c. report protects only its two probes');
-  t.equal(Object.keys(map.authn || {}).sort().join(','),
-    'postAuthnTransactionsProbe,postAuthnTransactionsProbeNavigation',
-    '1c2. authn protects only its two probes');
+  // WHAT EACH DOCUMENT MARKS (#2491): its sensitive operations and its two
+  // probes, exactly. A mark added or dropped is a decision, so it changes
+  // this list in the same commit.
+  const MARKED = {
+    account: [
+      'actOnDevices', 'actOnOpenPgp', 'actOnPublishedDid', 'actOnTokens',
+      'answerDeviceRequest', 'answerSignIn', 'answerSignInRequest',
+      'changeAppPasswords', 'changeCertificates', 'changeMfa',
+      'changePassword', 'changeSigningKeys', 'connectAccount',
+      'decideAccessRequest', 'enrolKey', 'issueSshCertificate',
+      'linkClaimSource', 'makeKeytab', 'postEmail', 'postTransactionsProbe',
+      'postTransactionsProbeNavigation', 'removeIssuedCredential', 'removeKey',
+      'renameKey', 'revokeGnapGrant', 'revokeSshCertificate', 'setDelegate',
+      'withdrawConsent'
+    ],
+    management: [
+      'addApplicationClientSecret', 'addRoleMember', 'clearAuthenticatorApp',
+      'clearEmailFactor', 'clearHotpToken', 'clearSecurityKey', 'clearYubiOtp',
+      'createUserAppPassword', 'deleteApplication',
+      'deleteFederationRelationship', 'deleteRole', 'deleteTruststore',
+      'deleteUser', 'disableUserSecondFactors', 'grantAdminRole',
+      'issuePasswordResetLink', 'postAdminTransactionsProbe',
+      'postAdminTransactionsProbeNavigation',
+      'regenerateApplicationClientSecret', 'removeApplicationClientSecret',
+      'removeRealm', 'removeRoleMember', 'resetUserPassword',
+      'revealApplicationSecret', 'revokeAdminRole', 'revokeGnapGrant',
+      'revokeGrant', 'revokeUserAppPassword', 'rotateApplicationClientSecret',
+      'rotateKek', 'rotateKerberosKrbtgt', 'rotateKerberosKrbtgtInvalidate',
+      'rotateServiceAccountPassword', 'rotateSigningKeys',
+      'rotateSigningKeysEmergency', 'setUserPassword',
+      'stopRequiringUserSecondFactor'
+    ],
+    report: [
+      'cancelJob', 'createDefinition', 'deleteDefinition',
+      'postReportTransactionsProbe', 'postReportTransactionsProbeNavigation',
+      'queueJob', 'replaceDefinition', 'shareDefinition'
+    ],
+    authn: [
+      'answerConsent', 'changePassword', 'checkCode', 'checkEmailedCode',
+      'checkFactorPassword', 'chooseRoles', 'chooseSignOutAccount',
+      'confirmAppEnrolment', 'finishPasskeyStep', 'postAuthnTransactionsProbe',
+      'postAuthnTransactionsProbeNavigation', 'signInWithPasskey',
+      'signInWithPassword', 'signOut', 'spendRecoveryCode'
+    ],
+    gnap: [
+      'answerApproval', 'enterUserCode', 'postGnapTransactionsProbe',
+      'postGnapTransactionsProbeNavigation'
+    ]
+  };
+  Object.keys(MARKED).forEach(function (document) {
+    t.equal(Object.keys(map[document] || {}).sort().join(','),
+      MARKED[document].slice().sort().join(','),
+      '1a. ' + document + ' marks exactly its sensitive operations and ' +
+      'its two probes');
+  });
   t.equal(Object.keys(map.console || {}).length, 0,
     '1c3. the console document protects nothing');
-  t.equal(Object.keys(map.gnap || {}).sort().join(','),
-    'postGnapTransactionsProbe,postGnapTransactionsProbeNavigation',
-    '1c4. gnap protects only its two probes');
   t.equal(map.account.postTransactionsProbe.type, 'api',
     '1d. the api probe is type api');
   t.equal(map.account.postTransactionsProbeNavigation.type, 'navigation',
@@ -120,7 +160,8 @@ function run(t) {
 
 module.exports = {
   name: 'transaction_protection',
-  describe: 'only the two probes of each API redeem an identifier, and ' +
-    'the request log drops the identifier and the status handle (#2447)',
+  describe: 'each API marks exactly its sensitive operations and its two ' +
+    'probes, and the request log drops the identifier and the status ' +
+    'handle (#2447, #2491)',
   run: run
 };

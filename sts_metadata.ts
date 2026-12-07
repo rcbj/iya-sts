@@ -4566,9 +4566,8 @@ const ENDPOINTS: EndpointEntry[] = [
   { path: '/gnap-api/transactions', group: 'GNAP',
     name: 'Create a transaction identifier', specs: [],
     what: 'NON-SPEC (#2447). Issues one identifier for a protected GNAP ' +
-          'interaction operation, after the CSRF binding. An interaction ' +
-          'page does not present an access token, so a call with none is ' +
-          'refused and nothing is stored. Nothing here is redeemed.' },
+          'interaction operation, after the CSRF binding, bound to the ' +
+          'browser\'s sign-on session (#2491). Nothing here is redeemed.' },
   { path: '/gnap-api/transactions/status', group: 'GNAP',
     name: 'Read a transaction identifier', specs: [],
     what: 'NON-SPEC (#2447). The state of one identifier, named by the ' +
@@ -10323,9 +10322,8 @@ const ENDPOINTS: EndpointEntry[] = [
   { path: '/authn-api/transactions', group: 'Authentication',
     name: 'Create a transaction identifier', specs: [],
     what: 'NON-SPEC (#2447). Issues one identifier for a protected sign-in ' +
-          'operation, after the CSRF binding. A sign-in screen does not ' +
-          'present an access token, so a call with none is refused and ' +
-          'nothing is stored. Nothing here is redeemed.' },
+          'operation, after the CSRF binding, bound to the browser\'s ' +
+          'sign-on session (#2491). Nothing here is redeemed.' },
   { path: '/authn-api/transactions/status', group: 'Authentication',
     name: 'Read a transaction identifier', specs: [],
     what: 'NON-SPEC (#2447). The state of one identifier, named by the ' +

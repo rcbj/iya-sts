@@ -1079,6 +1079,7 @@ class AdminApi {
     log.debug("Entering AdminApi.wire().");
     PROTOCOL_SETTINGS_OPERATIONS = instance.buildProtocolSettingsOperations();
     ROUTES = spec.named(instance.buildRoutes());
+    instance.declareTransactionHeaders(ROUTES);
     instance.declareImplicitParameters(ROUTES);
     instance.compileRequestSchemas();
     instance.registerConsoleClosedSets();
@@ -1445,6 +1446,74 @@ class AdminApi {
     })[0];
     log.debug("Leaving AdminApi.parametersOf().");
     return (entry.parameters || []).concat((row && row.parameters) || []);
+  }
+
+  // ---------------------------------------------------------------------------
+  // THE HEADER A MARKED OPERATION REDEEMS (#2491). Which operations redeem a
+  // transaction identifier is the model's (`@transactionProtection` in
+  // `models/api/management.tsp`, compiled to `transactions.json`), so the
+  // route table takes the header from there rather than from a second list
+  // kept by hand beside 600 rows: a row whose operation the model marks,
+  // or an action of a row, declares `Iya-Transaction-ID` as the probes do.
+  // Declared, not required, here: whether its absence is refused is the
+  // realm's `transactions.enforce`, asked by the registry.
+  // ---------------------------------------------------------------------------
+  /**
+   * Adds the transaction header to every operation the model marks.
+   *
+   * @param routes - the route table
+   */
+  declareTransactionHeaders(routes: any[]): void {
+    const { log } = this.deps;
+    log.debug("Entering AdminApi.declareTransactionHeaders().");
+    const map = ModelTables.file('transactions.json') || {};
+    const header = AdminApi.transactionHeader();
+    const marked = function (entry, operationId): boolean {
+      const document = entry.kind === 'console' ? 'console' : 'management';
+      const row = map[document] && map[document][String(operationId)];
+      return !!row && row.exception !== true;
+    };
+    const add = function (holder): void {
+      const own = holder.parameters || [];
+      if (!own.some(function (p) {
+        return p.in === 'header' && p.name === header.name;
+      })) {
+        holder.parameters = own.concat([header]);
+      }
+    };
+    let count = 0;
+    routes.forEach(function (entry) {
+      if (entry.actions) {
+        entry.actions.forEach(function (action) {
+          if (marked(entry, action.operationId)) {
+            add(action);
+            count++;
+          }
+        });
+      } else if (marked(entry, entry.operationId)) {
+        add(entry);
+        count++;
+      }
+    });
+    log.debug("Leaving AdminApi.declareTransactionHeaders(). " + count);
+  }
+
+  /**
+   * The `Iya-Transaction-ID` parameter, as the model's decorator states it.
+   *
+   * @returns the OpenAPI parameter object
+   */
+  static transactionHeader(): any {
+    log.debug("Entering AdminApi.transactionHeader().");
+    log.debug("Leaving AdminApi.transactionHeader().");
+    return {
+      name: 'Iya-Transaction-ID', in: 'header', required: true,
+      schema: { type: 'string', minLength: 43, maxLength: 43,
+                pattern: '^[A-Za-z0-9_-]{43}$' },
+      description: 'The transaction identifier this operation redeems. ' +
+        'One use, for this operation, this caller and this sign-on ' +
+        'session. A second presentation is refused.'
+    };
   }
 
   // ---------------------------------------------------------------------------
@@ -3692,8 +3761,8 @@ class AdminApi {
         } },
 
       // TRANSACTION REPLAY PROTECTION (#2447). Create, status and revoke
-      // are not themselves protected. The two probes are the only
-      // management operations that redeem an identifier. The operation
+      // are not themselves protected. The probes, and the operations the
+      // model marks (#2491), redeem an identifier. The operation
       // ids are this document's own: the row stores the operation id and
       // not the document. `mirrors` is a sentence rather than a console
       // page: the parity check wants a truthy string, and these doors

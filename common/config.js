@@ -24810,6 +24810,27 @@ const SETTINGS = [
                  'redemption stays pending when its process stopped ' +
                  'before the response finished, or the outcome could not ' +
                  'be written. The identifier stays used.' },
+  // HOW HARD A REALM ENFORCES THE MARKED OPERATIONS (#2491). Per realm, so
+  // an operator can turn one realm to `on` while another still has scripts
+  // written before 1.2.0 marked their operations. `warn` is the default in
+  // both modes and for both a new and an upgraded store, because the
+  // marks landed on operations that scripts, the protocol suite and
+  // every integration already call without an identifier: `on` by default
+  // would turn each of those calls into a 400 on the day of the upgrade,
+  // which backwards compatibility forbids. Under `warn` an identifier that
+  // IS sent is held to every rule, so the service's own pages — which
+  // always send one — get the whole protection either way.
+  { key: 'transactions.enforce', group: 'Transactions',
+    label: 'Transaction identifier enforcement',
+    env: 'STS_TRANSACTIONS_ENFORCE', type: 'enum',
+    enumValues: ['on', 'warn', 'off'], dflt: 'warn', runtime: true,
+    description: 'What a marked operation does when its call carries no ' +
+                 'Iya-Transaction-ID. on: it is refused with 400. warn: it ' +
+                 'runs and the audit log records transaction.missing. off: ' +
+                 'no identifier is asked for or redeemed. Under on and ' +
+                 'warn an identifier that is sent is redeemed once and a ' +
+                 'second use is refused. This service\'s own pages always ' +
+                 'send one. Per realm.' },
   { key: 'transactions.createsPerSubject', group: 'Transactions',
     label: 'Transaction identifiers created per person per window',
     env: 'STS_TRANSACTIONS_CREATES_PER_SUBJECT', type: 'int', dflt: 60,
