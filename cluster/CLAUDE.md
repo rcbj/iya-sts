@@ -95,7 +95,10 @@ after the join. A bare hash in a database row would be a dictionary attack on
 `krb5.krbtgtPassword`. `AGREEMENT_SETTINGS` is the list; `global.port` is
 deliberately NOT on it (it is per host, and a local two-node test binds two).
 `realms.maxCount` is on it (#368), so every node holds the same cap;
-`common/CLAUDE.md` argues the cap.
+`common/CLAUDE.md` argues the cap. `global.mtlsBaseUrl` is on it for the
+same reason as `global.publicBaseUrl` (#1342): two nodes that disagree
+publish two alias hosts for one issuer. `agree()` does not re-run on a
+later runtime write, the same hole `global.publicBaseUrl` already has.
 
 ### Two bugs the first real run found, both mine
 

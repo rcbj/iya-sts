@@ -113,7 +113,15 @@ is **advertised** on:
   listener asking for a client certificate is the metadata's RFC 8705
   `mtls_endpoint_aliases`, and SAML 2.0's metadata lists a second
   `SingleSignOnService` and `SingleLogoutService` Location for each other
-  `saml2` listener.
+  `saml2` listener. `global.mtlsBaseUrl` is that same alias list on one
+  direct origin when no such listener asks: the token, revocation,
+  introspection, PAR and userinfo endpoints, on that origin plus the realm
+  prefix. The issuer stays the advertised base. A listener that asks for a
+  certificate still wins over the base. With `global.edgeProxies` set, the
+  base empty and no such listener, the aliases and the two certificate
+  methods are omitted rather than published on a name that cannot see a
+  certificate
+  ([Presenting a client certificate](cdn.md#presenting-a-client-certificate)).
 * A link or redirect from one application to another that is not on the same
   listener — the authorization endpoint sending a browser to `/authn/login`,
   the console calling `/oauth2/token` and `/admin-api` — is made absolute on

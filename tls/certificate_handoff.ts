@@ -53,6 +53,13 @@
 // act. Off, the link is not drawn and `continue()` answers 400
 // (STS-TLS-0074) for every id.
 //
+// **A DIRECT NAME BESIDE A CDN (#1342).** When the certificate listener's
+// host is not the sign-in host, the screen posts a proof to that host and
+// the browser returns to the pinned public issuer with `certcont` and `h`
+// in the fragment. The session cookie stays host-only: nothing here sets
+// `authn.cookieDomain`. A direct-name session (`certxfer`) is adopted by a
+// new handle on the public host; the arrival row is not signed in.
+//
 // A ROUTE MODULE (#50's R1): requiring it registers nothing; the composition
 // root calls `registerRoutes()`. `authn/authn.ts` and `tls/tls_server.js` are
 // reached at the request.
@@ -77,7 +84,11 @@ const LOGIN_PATH = '/authn/login';
 /** How long a handoff is live, seconds: a PIN prompt and a card. */
 const HANDOFF_S = 300;
 
-const HANDOFF_ID = /^[A-Za-z0-9_-]{43}$/;
+// 43, or 55 once a cell stamp is appended (#1342). Lookup strips nothing.
+const HANDOFF_ID = /^[A-Za-z0-9_-]{43}(?:[A-Za-z0-9_-]{12})?$/;
+
+/** How long a cross-host continuation or a navigation token is live. */
+const CONTINUATION_S = 60;
 
 // THE HANDOFFS. Per realm at the declaration (`tests/realm_isolation.js`),
 // kept in the store as a pending sign-in is, so the listener and the screen
@@ -225,19 +236,41 @@ class CertificateHandoff {
       log.debug("Leaving CertificateHandoff.offer(). No session.");
       return null;
     }
-    let id = String(already || '');
+    const door = this.crossHostDoor(req);
+    // A cross-host proof cannot be shown twice: only its hash is stored.
+    // A fresh row is minted each time the screen asks.
+    let id = door.cross ? '' : String(already || '');
     const held = this.live(id);
+    let proof = '';
     if (!held || held.sid !== sid || held.pendingId !== String(pendingId) ||
-        held.state !== 'issued') {
+        held.state !== 'issued' || door.cross) {
       id = c.randomToken(256);
-      store.set(id, { pendingId: String(pendingId), sid: sid,
-                      expires: this.deps.now() + HANDOFF_S * 1000,
-                      state: 'issued', result: null });
+      if (door.cross) {
+        id = this.stampId(id);
+        proof = c.randomToken(256);
+      }
+      const row: Json = { pendingId: String(pendingId), sid: sid,
+                          expires: this.deps.now() + HANDOFF_S * 1000,
+                          state: 'issued', result: null };
+      if (door.cross) {
+        row.crossHost = true;
+        row.kind = 'certcont';
+        row.proofHash = this.hashOf(proof);
+      }
+      store.set(id, row);
     }
-    const href = h.urlOf(req, CONTINUE_PATH) + '?h=' +
-      encodeURIComponent(id);
-    log.debug("Leaving CertificateHandoff.offer().");
-    return { id: id, href: href };
+    const href = door.cross
+      ? door.base + this.deps.realms.currentPrefix() + CONTINUE_PATH +
+        '?h=' + encodeURIComponent(id)
+      : h.urlOf(req, CONTINUE_PATH) + '?h=' + encodeURIComponent(id);
+    log.debug("Leaving CertificateHandoff.offer(). " +
+              (door.cross ? 'Cross-host ' : '') + id.slice(0, 8) + '.');
+    const out: Json = { id: id, href: href };
+    if (door.cross) {
+      out.handoffAction = href;
+      out.proof = proof;
+    }
+    return out;
   }
 
   /**
@@ -287,8 +320,12 @@ class CertificateHandoff {
       revocationSaid: String(kept.revocationSaid || ''),
       recordVerification: function recordVerification(): void {
         self.deps.log.debug('Entering recordVerification(). (handoff)');
+        const facts = Object.assign({}, kept.facts || {});
+        if (row.crossHost) {
+          facts.crossHost = true;
+        }
         self.deps.loadIdentityAssurance().recordAutomatic(
-          String(kept.username), 'certificate', kept.facts || {});
+          String(kept.username), 'certificate', facts);
         self.deps.log.info('tls: ' + String(kept.username) + ' continued ' +
           'at the sign-in screen with a client certificate presented on ' +
           'the certificate sign-in listener. The chain verified and ' +
@@ -347,6 +384,161 @@ class CertificateHandoff {
   }
 
   /**
+   * SHA-256 of a secret, hex, for a row that must not keep the secret.
+   *
+   * @param text - the secret
+   * @returns the digest
+   */
+  private hashOf(text: string): string {
+    const { log, stsCrypto: c } = this.deps;
+    log.debug("Entering CertificateHandoff.hashOf().");
+    log.debug("Leaving CertificateHandoff.hashOf().");
+    return c.digest('sha256', String(text || ''), 'hex');
+  }
+
+  /**
+   * Appends the cell stamp. Single-cell mode leaves the id at 43 characters.
+   *
+   * @param id - a freshly minted id
+   * @returns the id placement can read from the query
+   */
+  private stampId(id: string): string {
+    const { log } = this.deps;
+    log.debug("Entering CertificateHandoff.stampId().");
+    let stamped = id;
+    try {
+      stamped = require('../common/cell_locator').stamp(id);
+    } catch (e) {
+      // No locator is single-cell: the id is already what placement reads.
+      log.debug("Caught in CertificateHandoff.stampId(): " +
+                ((e && e.message) || e));
+      stamped = id;
+    }
+    log.debug("Leaving CertificateHandoff.stampId().");
+    return stamped;
+  }
+
+  /**
+   * The host a URL names, or ''.
+   *
+   * @param text - a URL
+   * @returns the host
+   */
+  private hostOf(text: string): string {
+    const { log } = this.deps;
+    log.debug("Entering CertificateHandoff.hostOf().");
+    try {
+      const host = new URL(String(text || '')).hostname.toLowerCase();
+      log.debug("Leaving CertificateHandoff.hostOf().");
+      return host;
+    } catch (e) {
+      log.debug("Caught in CertificateHandoff.hostOf(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving CertificateHandoff.hostOf(). Not a URL.");
+      return '';
+    }
+  }
+
+  /**
+   * Where a certificate is asked, when that host is not the sign-in host.
+   * The mutual-TLS base wins; a certificate-sign-in listener on another
+   * host is the door when the base is empty. Same host is today's cookie
+   * handoff (#1342). The cookie Domain is not widened either way.
+   *
+   * @param req - the screen's request
+   * @returns `{ cross, base }`
+   */
+  private crossHostDoor(req: Json): Json {
+    const { log, helpers: h, config: settings } = this.deps;
+    log.debug("Entering CertificateHandoff.crossHostDoor().");
+    const signIn = this.hostOf(h.urlOf(req, LOGIN_PATH));
+    const direct = String(settings.value('global.mtlsBaseUrl') || '')
+      .trim().replace(/\/+$/, '');
+    const directHost = this.hostOf(direct);
+    if (direct && directHost && directHost !== signIn) {
+      log.debug("Leaving CertificateHandoff.crossHostDoor(). The base.");
+      return { cross: true, base: direct };
+    }
+    let listener = '';
+    try {
+      listener = String(require('../common/listener_map')
+        .advertisedBase('certificate-sign-in') || '')
+        .trim().replace(/\/+$/, '');
+    } catch (e) {
+      log.debug("Caught in CertificateHandoff.crossHostDoor(): " +
+                ((e && e.message) || e));
+      listener = '';
+    }
+    const listenerHost = this.hostOf(listener);
+    if (listener && listenerHost && listenerHost !== signIn) {
+      log.debug("Leaving CertificateHandoff.crossHostDoor(). A listener.");
+      return { cross: true, base: listener };
+    }
+    log.debug("Leaving CertificateHandoff.crossHostDoor(). Same host.");
+    return { cross: false, base: '' };
+  }
+
+  /**
+   * Whether the peer is a CDN edge. An edge's certificate is not a viewer's.
+   *
+   * @param req - the request
+   * @returns true when it is
+   */
+  private fromEdge(req: Json): boolean {
+    const { log } = this.deps;
+    log.debug("Entering CertificateHandoff.fromEdge().");
+    let edge = false;
+    try {
+      edge = !!require('../common/client_address').peerInEdgeProxies(req);
+    } catch (e) {
+      log.debug("Caught in CertificateHandoff.fromEdge(): " +
+                ((e && e.message) || e));
+      edge = false;
+    }
+    log.debug("Leaving CertificateHandoff.fromEdge(). " + edge);
+    return edge;
+  }
+
+  /**
+   * Claims an issued row before any await (#1342). Returns the claim id, or
+   * '' when the row is no longer issued. The write is synchronous.
+   *
+   * @param id - the handoff id
+   * @param row - the row just read
+   * @returns the claim id, or ''
+   */
+  private claimIssued(id: string, row: Json): string {
+    const { log, store, stsCrypto: c } = this.deps;
+    log.debug("Entering CertificateHandoff.claimIssued().");
+    if (!row || row.state !== 'issued') {
+      log.debug("Leaving CertificateHandoff.claimIssued(). Not issued.");
+      return '';
+    }
+    const claimId = c.randomToken(256);
+    store.set(id, Object.assign({}, row, { state: 'claiming',
+                                           claimId: claimId }));
+    log.debug("Leaving CertificateHandoff.claimIssued(). " +
+              id.slice(0, 8) + '.');
+    return claimId;
+  }
+
+  /**
+   * Whether the row is still this claim's, read again after an await.
+   *
+   * @param id - the handoff id
+   * @param claimId - the claim this turn took
+   * @returns the row, or null
+   */
+  private stillClaimed(id: string, claimId: string): Json {
+    const { log, store } = this.deps;
+    log.debug("Entering CertificateHandoff.stillClaimed().");
+    const row = store.get(id);
+    const ok = !!row && row.claimId === claimId && row.state === 'claiming';
+    log.debug("Leaving CertificateHandoff.stillClaimed(). " + ok);
+    return ok ? row : null;
+  }
+
+  /**
    * `GET /authn/certificate/continue?h=<id>` (header, step 2).
    *
    * @param req - the request
@@ -367,6 +559,11 @@ class CertificateHandoff {
         'was already used. Go back to the sign-in screen and choose the ' +
         'certificate again.');
       log.debug("Leaving CertificateHandoff.continueHandoff(). No handoff.");
+      return;
+    }
+    if (row.crossHost) {
+      await this.continueCrossHost(req, res, id, row);
+      log.debug("Leaving CertificateHandoff.continueHandoff(). Cross-host.");
       return;
     }
     if (row.sid !== this.sessionIdOf(req)) {
@@ -416,8 +613,584 @@ class CertificateHandoff {
   }
 
   /**
-   * Registers `GET /authn/certificate/continue`. Called by
-   * `common/protocol_stack.ts`; requiring this module registers nothing.
+   * The cross-host continue (#1342). The proof is checked before the claim,
+   * so a wrong proof does not burn the row. A GET is refused the same way
+   * and writes nothing: the cookie is not the binding on this door.
+   *
+   * @param req - the request
+   * @param res - the response
+   * @param id - the stamped handoff id
+   * @param row - the live row
+   */
+  private async continueCrossHost(req: Json, res: Json, id: string,
+                                  row: Json): Promise<void> {
+    const { log, errorCodes: codes, store, helpers: h,
+            stsCrypto: c } = this.deps;
+    log.debug("Entering CertificateHandoff.continueCrossHost(). " +
+              id.slice(0, 8) + '.');
+    if (this.fromEdge(req)) {
+      codes.mark(res, 'STS-TLS-0094');
+      this.refuse(res, 403, 'A certificate is not accepted from this ' +
+                            'address.');
+      log.debug("Leaving CertificateHandoff.continueCrossHost(). An edge.");
+      return;
+    }
+    if (String(req.method || '').toUpperCase() !== 'POST') {
+      codes.mark(res, 'STS-TLS-0093');
+      this.refuse(res, 400, 'This certificate sign-in needs the proof from ' +
+                            'the sign-in screen.');
+      log.debug("Leaving CertificateHandoff.continueCrossHost(). Not a POST.");
+      return;
+    }
+    const proof = String((req.body && req.body.proof) || '');
+    const matches = !!row.proofHash && c.constantTimeEquals(
+      this.hashOf(proof), String(row.proofHash));
+    if (!matches) {
+      codes.mark(res, 'STS-TLS-0093');
+      this.refuse(res, 400, 'This certificate sign-in needs the proof from ' +
+                            'the sign-in screen.');
+      log.debug("Leaving CertificateHandoff.continueCrossHost(). No proof.");
+      return;
+    }
+    const claimId = this.claimIssued(id, row);
+    if (!claimId) {
+      codes.mark(res, 'STS-TLS-0074');
+      this.refuse(res, 400, 'This certificate sign-in link has expired or ' +
+        'was already used. Go back to the sign-in screen and choose the ' +
+        'certificate again.');
+      log.debug("Leaving CertificateHandoff.continueCrossHost(). Claimed.");
+      return;
+    }
+    try {
+      await require('../cluster/cluster_barrier').commitBeforeSending();
+    } catch (e) {
+      // A require that failed is not a lost claim the caller can see: the
+      // row is put back to issued, or a second continue would find it
+      // claiming and refuse a proof that was right.
+      log.debug("Caught in CertificateHandoff.continueCrossHost(): " +
+                ((e && e.message) || e));
+      const held = this.stillClaimed(id, claimId);
+      if (held) {
+        store.set(id, Object.assign({}, held, { state: 'issued',
+                                                 claimId: '' }));
+      }
+      codes.mark(res, 'STS-TLS-0074');
+      this.refuse(res, 400, 'This certificate sign-in could not be ' +
+                            'completed. Go back to the sign-in screen.');
+      log.debug("Leaving CertificateHandoff.continueCrossHost(). " +
+                "No barrier.");
+      return;
+    }
+    if (!this.stillClaimed(id, claimId)) {
+      codes.mark(res, 'STS-TLS-0074');
+      this.refuse(res, 400, 'This certificate sign-in link has expired or ' +
+                            'was already used.');
+      log.debug("Leaving CertificateHandoff.continueCrossHost(). Lost.");
+      return;
+    }
+    let holder: Json = null;
+    try {
+      holder = await this.deps.loadTlsServer().screenCertificateHolder(req);
+    } catch (e) {
+      log.debug("Caught in CertificateHandoff.continueCrossHost(): " +
+                ((e && e.message) || e));
+      holder = null;
+    }
+    const claimed = this.stillClaimed(id, claimId);
+    if (!claimed) {
+      codes.mark(res, 'STS-TLS-0074');
+      this.refuse(res, 400, 'This certificate sign-in link has expired or ' +
+                            'was already used.');
+      log.debug("Leaving CertificateHandoff.continueCrossHost(). Lost.");
+      return;
+    }
+    if (!holder || !holder.ok) {
+      store.set(id, Object.assign({}, claimed, {
+        state: 'issued', claimId: '',
+        lastRefusal: holder ? String(holder.why || '') : ''
+      }));
+      codes.mark(res, (holder && holder.code) || 'STS-AUTHN-0463');
+      this.refuse(res, 400, String((holder && holder.why) ||
+        'No verified client certificate arrived.'));
+      log.debug("Leaving CertificateHandoff.continueCrossHost(). Refused.");
+      return;
+    }
+    const continuation = c.randomToken(256);
+    const result = { ok: true, username: String(holder.username),
+      credentialId: String(holder.credentialId || ''),
+      serial: String(holder.serial || ''),
+      amr: Array.isArray(holder.amr) ? holder.amr.map(String) : ['swk'],
+      smartCard: holder.smartCard === true,
+      cardAuth: holder.cardAuth === true,
+      revocationSaid: String(holder.revocationSaid || ''),
+      facts: holder.verificationFacts || {} };
+    const again = this.stillClaimed(id, claimId);
+    if (!again) {
+      codes.mark(res, 'STS-TLS-0074');
+      this.refuse(res, 400, 'This certificate sign-in link has expired or ' +
+                            'was already used.');
+      log.debug("Leaving CertificateHandoff.continueCrossHost(). Lost.");
+      return;
+    }
+    const hides = require('../common/mode').hidesStepIds() === true;
+    const fragment = 'certcont=' + encodeURIComponent(continuation) +
+      '&h=' + encodeURIComponent(id) +
+      (hides ? '&authn=' + encodeURIComponent(String(row.pendingId)) : '');
+    const path = hides ? LOGIN_PATH
+      : LOGIN_PATH + '?authn=' + encodeURIComponent(String(row.pendingId));
+    const loc = h.pinnedPublicUrl(path, fragment);
+    if (!loc) {
+      // The proof was right and the certificate verified, and the public
+      // issuer is not pinned. Put the row back to issued so a later
+      // continue can try again. The continuation secret is not stored:
+      // it was never sent.
+      store.set(id, Object.assign({}, again, {
+        state: 'issued', claimId: '', result: null
+      }));
+      codes.mark(res, 'STS-TLS-0091');
+      this.refuse(res, 500, 'This name has no pinned public issuer.');
+      log.debug("Leaving CertificateHandoff.continueCrossHost(). No pin.");
+      return;
+    }
+    store.set(id, Object.assign({}, again, {
+      state: 'presented', result: result,
+      continuationHash: this.hashOf(continuation),
+      continuationExpires: this.deps.now() + CONTINUATION_S * 1000
+    }));
+    res.set({ 'Cache-Control': 'no-store',
+              'Referrer-Policy': 'no-referrer' });
+    log.debug("Leaving CertificateHandoff.continueCrossHost(). Presented.");
+    res.redirect(303, loc);
+  }
+
+  /**
+   * Mints the Flow B continuation after a session started on the direct
+   * name (#1342). The secret is returned once; the row keeps its hash.
+   *
+   * @param sid - the direct-name session id
+   * @param username - the holder
+   * @returns `{ id, continuation }`, or null when it cannot be minted
+   */
+  beginDirectTransfer(sid: string, username: string): Json {
+    const { log, store, stsCrypto: c } = this.deps;
+    log.debug("Entering CertificateHandoff.beginDirectTransfer().");
+    if (!sid || !username) {
+      log.debug("Leaving CertificateHandoff.beginDirectTransfer(). None.");
+      return null;
+    }
+    const id = this.stampId(c.randomToken(256));
+    const continuation = c.randomToken(256);
+    const now = this.deps.now();
+    store.set(id, {
+      pendingId: '', sid: String(sid), username: String(username),
+      expires: now + CONTINUATION_S * 1000, state: 'issued', result: null,
+      crossHost: true, kind: 'certxfer',
+      continuationHash: this.hashOf(continuation),
+      continuationExpires: now + CONTINUATION_S * 1000
+    });
+    log.debug("Leaving CertificateHandoff.beginDirectTransfer(). " +
+              id.slice(0, 8) + '.');
+    return { id: id, continuation: continuation };
+  }
+
+  /**
+   * Whether `Origin` is the pinned public origin. Empty pin fails closed.
+   *
+   * @param req - the request
+   * @returns true when it matches
+   */
+  private originOk(req: Json): boolean {
+    const { log, helpers: h, stsCrypto: c } = this.deps;
+    log.debug("Entering CertificateHandoff.originOk().");
+    const pinned = h.pinnedPublicUrl('/');
+    let origin = '';
+    try {
+      origin = pinned ? new URL(pinned).origin : '';
+    } catch (e) {
+      log.debug("Caught in CertificateHandoff.originOk(): " +
+                ((e && e.message) || e));
+      origin = '';
+    }
+    const given = String((req.headers && req.headers.origin) || '');
+    const ok = !!origin && c.constantTimeEquals(given, origin);
+    log.debug("Leaving CertificateHandoff.originOk(). " + ok);
+    return ok;
+  }
+
+  /**
+   * Whether `X-CSRF-Token` is the arrival session's.
+   *
+   * @param req - the request
+   * @returns true when it matches
+   */
+  private csrfOk(req: Json): boolean {
+    const { log, stsCrypto: c } = this.deps;
+    log.debug("Entering CertificateHandoff.csrfOk().");
+    let expected = '';
+    try {
+      expected = String(this.deps.loadAuthn().sessionCsrf(req) || '');
+    } catch (e) {
+      log.debug("Caught in CertificateHandoff.csrfOk(): " +
+                ((e && e.message) || e));
+      expected = '';
+    }
+    const given = String((req.headers && req.headers['x-csrf-token']) || '');
+    const ok = !!expected && c.constantTimeEquals(given, expected);
+    log.debug("Leaving CertificateHandoff.csrfOk(). " + ok);
+    return ok;
+  }
+
+  /**
+   * `POST /authn/certificate/holder`. Returns the holder's name and writes
+   * nothing (#1342).
+   *
+   * @param req - the request
+   * @param res - the response
+   */
+  holderName(req: Json, res: Json): void {
+    const { log, errorCodes: codes, stsCrypto: c } = this.deps;
+    log.debug("Entering CertificateHandoff.holderName().");
+    res.set({ 'Cache-Control': 'no-store',
+              'Referrer-Policy': 'no-referrer' });
+    if (!this.originOk(req)) {
+      codes.mark(res, 'STS-TLS-0097');
+      res.status(403).type('application/json')
+         .send(JSON.stringify({ ok: false }));
+      log.debug("Leaving CertificateHandoff.holderName(). Origin.");
+      return;
+    }
+    if (!this.csrfOk(req)) {
+      codes.mark(res, 'STS-TLS-0097');
+      res.status(403).type('application/json')
+         .send(JSON.stringify({ ok: false }));
+      log.debug("Leaving CertificateHandoff.holderName(). CSRF.");
+      return;
+    }
+    const id = String((req.query && req.query.h) || '');
+    const row = this.live(id);
+    const continuation = String((req.body && req.body.continuation) || '');
+    const fresh = !!row && row.state !== 'used' &&
+      Number(row.continuationExpires) > this.deps.now() &&
+      !!row.continuationHash &&
+      c.constantTimeEquals(this.hashOf(continuation),
+                           String(row.continuationHash));
+    if (!fresh) {
+      codes.mark(res, 'STS-TLS-0095');
+      res.status(400).type('application/json')
+         .send(JSON.stringify({ ok: false }));
+      log.debug("Leaving CertificateHandoff.holderName(). None.");
+      return;
+    }
+    res.status(200).type('application/json')
+       .send(JSON.stringify({ name: String(row.username ||
+         (row.result && row.result.username) || '') }));
+    log.debug("Leaving CertificateHandoff.holderName().");
+  }
+
+  /**
+   * `POST /authn/certificate/accept` (#1342). Flow A consumes through
+   * `resultFor`. Flow B replaces the arrival cookie with a new handle for
+   * the direct-name session and does not call `startSession()` on the
+   * arrival row.
+   *
+   * @param req - the request
+   * @param res - the response
+   */
+  async accept(req: Json, res: Json): Promise<void> {
+    const { log, errorCodes: codes, store, stsCrypto: c } = this.deps;
+    log.debug("Entering CertificateHandoff.accept().");
+    res.set({ 'Cache-Control': 'no-store',
+              'Referrer-Policy': 'no-referrer' });
+    if (!this.originOk(req)) {
+      codes.mark(res, 'STS-TLS-0097');
+      res.status(403).type('application/json')
+         .send(JSON.stringify({ ok: false }));
+      log.debug("Leaving CertificateHandoff.accept(). Origin.");
+      return;
+    }
+    if (!this.csrfOk(req)) {
+      codes.mark(res, 'STS-TLS-0097');
+      res.status(403).type('application/json')
+         .send(JSON.stringify({ ok: false }));
+      log.debug("Leaving CertificateHandoff.accept(). CSRF.");
+      return;
+    }
+    const id = String((req.query && req.query.h) || '');
+    const row = this.live(id);
+    const continuation = String((req.body && req.body.continuation) || '');
+    const matches = !!row && !!row.continuationHash &&
+      Number(row.continuationExpires) > this.deps.now() &&
+      c.constantTimeEquals(this.hashOf(continuation),
+                           String(row.continuationHash));
+    if (!row || !matches) {
+      codes.mark(res, 'STS-TLS-0095');
+      res.status(400).type('application/json')
+         .send(JSON.stringify({ ok: false }));
+      log.debug("Leaving CertificateHandoff.accept(). No continuation.");
+      return;
+    }
+    if (row.kind === 'certxfer') {
+      await this.acceptTransfer(req, res, id, row);
+      log.debug("Leaving CertificateHandoff.accept(). Transfer.");
+      return;
+    }
+    const preview = this.resultFor(req, String(row.pendingId), id, false);
+    if (!preview || !preview.ok) {
+      codes.mark(res, 'STS-TLS-0074');
+      res.status(400).type('application/json')
+         .send(JSON.stringify({ ok: false }));
+      log.debug("Leaving CertificateHandoff.accept(). Not this browser.");
+      return;
+    }
+    try {
+      await this.deps.loadAuthn().completeCertificateHandoff(
+        req, res, String(row.pendingId));
+    } catch (e) {
+      log.debug("Caught in CertificateHandoff.accept(): " +
+                ((e && e.message) || e));
+    }
+    if (!res.headersSent) {
+      codes.mark(res, 'STS-TLS-0074');
+      res.status(400).type('application/json')
+         .send(JSON.stringify({ ok: false }));
+      log.debug("Leaving CertificateHandoff.accept(). No answer.");
+      return;
+    }
+    log.debug("Leaving CertificateHandoff.accept().");
+  }
+
+  /**
+   * Flow B's accept. Refuses when the direct-name session is the arrival
+   * session. The claim becomes `used` only after the new handle is minted.
+   *
+   * @param req - the request
+   * @param res - the response
+   * @param id - the continuation's id
+   * @param row - the live row
+   */
+  private async acceptTransfer(req: Json, res: Json, id: string,
+                               row: Json): Promise<void> {
+    const { log, errorCodes: codes, store } = this.deps;
+    log.debug("Entering CertificateHandoff.acceptTransfer().");
+    if (row.sid === this.sessionIdOf(req)) {
+      codes.mark(res, 'STS-TLS-0074');
+      res.status(403).type('application/json')
+         .send(JSON.stringify({ ok: false }));
+      log.debug("Leaving CertificateHandoff.acceptTransfer(). Arrival row.");
+      return;
+    }
+    const claimId = this.claimIssued(id, row);
+    if (!claimId) {
+      codes.mark(res, 'STS-TLS-0074');
+      res.status(400).type('application/json')
+         .send(JSON.stringify({ ok: false }));
+      log.debug("Leaving CertificateHandoff.acceptTransfer(). Claimed.");
+      return;
+    }
+    try {
+      await require('../cluster/cluster_barrier').commitBeforeSending();
+    } catch (e) {
+      // Same release as continueCrossHost: a failed require must not leave
+      // the continuation claiming.
+      log.debug("Caught in CertificateHandoff.acceptTransfer(): " +
+                ((e && e.message) || e));
+      const held = this.stillClaimed(id, claimId);
+      if (held) {
+        store.set(id, Object.assign({}, held, { state: 'issued',
+                                                 claimId: '' }));
+      }
+      codes.mark(res, 'STS-TLS-0074');
+      res.status(400).type('application/json')
+         .send(JSON.stringify({ ok: false }));
+      log.debug("Leaving CertificateHandoff.acceptTransfer(). No barrier.");
+      return;
+    }
+    if (!this.stillClaimed(id, claimId)) {
+      codes.mark(res, 'STS-TLS-0074');
+      res.status(400).type('application/json')
+         .send(JSON.stringify({ ok: false }));
+      log.debug("Leaving CertificateHandoff.acceptTransfer(). Lost.");
+      return;
+    }
+    let adopted = false;
+    try {
+      const cells = require('../common/cells');
+      const placement = require('../common/cell_placement');
+      placement.setAffinityOnAnswer(req, res, this.deps.realms.currentId(),
+                                    cells.id());
+      adopted = this.deps.loadAuthn().adoptDirectNameSession(
+        req, res, String(row.sid)) === true;
+    } catch (e) {
+      log.debug("Caught in CertificateHandoff.acceptTransfer(): " +
+                ((e && e.message) || e));
+      adopted = false;
+    }
+    const again = this.stillClaimed(id, claimId);
+    if (adopted && again) {
+      store.set(id, Object.assign({}, again, { state: 'used' }));
+      res.status(200).type('application/json')
+         .send(JSON.stringify({ ok: true }));
+      log.debug("Leaving CertificateHandoff.acceptTransfer(). Adopted.");
+      return;
+    }
+    if (again) {
+      store.set(id, Object.assign({}, again, { state: 'issued',
+                                               claimId: '' }));
+    }
+    codes.mark(res, 'STS-TLS-0074');
+    res.status(400).type('application/json')
+       .send(JSON.stringify({ ok: false }));
+    log.debug("Leaving CertificateHandoff.acceptTransfer(). Not adopted.");
+  }
+
+  /**
+   * An HMAC navigation token (#1342). Expiry, realm and 256 random bits.
+   * No username, cell stamp or return URL. Empty without a key-encryption
+   * key.
+   *
+   * @returns the token, or ''
+   */
+  issueNavigationToken(): string {
+    const { log, helpers: h, stsCrypto: c, realms: realm } = this.deps;
+    log.debug("Entering CertificateHandoff.issueNavigationToken().");
+    const body = h.b64u(Buffer.from(JSON.stringify({
+      exp: Math.floor(this.deps.now() / 1000) + CONTINUATION_S,
+      realm: String(realm.currentId()),
+      n: c.randomToken(256)
+    })));
+    let mac = '';
+    try {
+      mac = String(require('../common/keystore')
+        .keyedDigest('mtls-navigation', body) || '');
+    } catch (e) {
+      log.debug("Caught in CertificateHandoff.issueNavigationToken(): " +
+                ((e && e.message) || e));
+      mac = '';
+    }
+    if (!mac) {
+      log.debug("Leaving CertificateHandoff.issueNavigationToken(). No key.");
+      return '';
+    }
+    log.debug("Leaving CertificateHandoff.issueNavigationToken().");
+    return body + '.' + mac;
+  }
+
+  /**
+   * Verifies a navigation token. Writes nothing.
+   *
+   * @param token - the token
+   * @returns true when it is current for this realm
+   */
+  navigationLive(token: string): boolean {
+    const { log, helpers: h, stsCrypto: c, realms: realm } = this.deps;
+    log.debug("Entering CertificateHandoff.navigationLive().");
+    const text = String(token || '');
+    const dot = text.lastIndexOf('.');
+    if (dot < 1) {
+      log.debug("Leaving CertificateHandoff.navigationLive(). No mac.");
+      return false;
+    }
+    const body = text.slice(0, dot);
+    const mac = text.slice(dot + 1);
+    let expect = '';
+    try {
+      expect = String(require('../common/keystore')
+        .keyedDigest('mtls-navigation', body) || '');
+    } catch (e) {
+      log.debug("Caught in CertificateHandoff.navigationLive(): " +
+                ((e && e.message) || e));
+      expect = '';
+    }
+    if (!expect || !c.constantTimeEquals(mac, expect)) {
+      log.debug("Leaving CertificateHandoff.navigationLive(). Bad mac.");
+      return false;
+    }
+    let parsed: Json = null;
+    try {
+      parsed = JSON.parse(Buffer.from(h.b64uDecode(body)).toString('utf8'));
+    } catch (e) {
+      log.debug("Caught in CertificateHandoff.navigationLive(): " +
+                ((e && e.message) || e));
+      parsed = null;
+    }
+    const live = !!parsed &&
+      String(parsed.realm) === String(realm.currentId()) &&
+      Number(parsed.exp) >= Math.floor(this.deps.now() / 1000);
+    log.debug("Leaving CertificateHandoff.navigationLive(). " + live);
+    return live;
+  }
+
+  /**
+   * Claims a navigation token on this cell, only when no row exists yet.
+   * A cell that is about to relay does not call this.
+   *
+   * @param token - the token
+   * @returns the claim id, or '' when it was not claimed here
+   */
+  claimNavigation(token: string): string {
+    const { log, store, stsCrypto: c } = this.deps;
+    log.debug("Entering CertificateHandoff.claimNavigation().");
+    if (!this.navigationLive(token)) {
+      log.debug("Leaving CertificateHandoff.claimNavigation(). Dead.");
+      return '';
+    }
+    const key = this.hashOf(token);
+    if (store.get(key)) {
+      log.debug("Leaving CertificateHandoff.claimNavigation(). Held.");
+      return '';
+    }
+    const claimId = c.randomToken(256);
+    store.set(key, { kind: 'navigation', state: 'claiming',
+                     claimId: claimId,
+                     expires: this.deps.now() + CONTINUATION_S * 1000 });
+    log.debug("Leaving CertificateHandoff.claimNavigation(). Claimed.");
+    return claimId;
+  }
+
+  /**
+   * Marks a navigation claim used, only while this claim id still holds it.
+   *
+   * @param token - the token
+   * @param claimId - the id `claimNavigation()` returned
+   * @returns true when this call marked it used
+   */
+  completeNavigation(token: string, claimId: string): boolean {
+    const { log, store } = this.deps;
+    log.debug("Entering CertificateHandoff.completeNavigation().");
+    const key = this.hashOf(token);
+    const row = store.get(key);
+    if (!row || row.state !== 'claiming' ||
+        String(row.claimId) !== String(claimId)) {
+      log.debug("Leaving CertificateHandoff.completeNavigation(). Lost.");
+      return false;
+    }
+    store.set(key, Object.assign({}, row, { state: 'used' }));
+    log.debug("Leaving CertificateHandoff.completeNavigation(). Used.");
+    return true;
+  }
+
+  /**
+   * Drops a navigation claim that started no session, so the same token can
+   * be presented again while it is still live.
+   *
+   * @param token - the token
+   * @param claimId - the id `claimNavigation()` returned
+   */
+  releaseNavigation(token: string, claimId: string): void {
+    const { log, store } = this.deps;
+    log.debug("Entering CertificateHandoff.releaseNavigation().");
+    const key = this.hashOf(token);
+    const row = store.get(key);
+    if (row && row.state === 'claiming' &&
+        String(row.claimId) === String(claimId) && store.delete) {
+      store.delete(key);
+    }
+    log.debug("Leaving CertificateHandoff.releaseNavigation().");
+  }
+
+  /**
+   * Registers the handoff routes. Called by `common/protocol_stack.ts`;
+   * requiring this module registers nothing.
    *
    * @param app - the shared express application
    */
@@ -425,16 +1198,34 @@ class CertificateHandoff {
     const { log } = this.deps;
     const self = this;
     log.debug("Entering CertificateHandoff.registerRoutes().");
+    const failed = function (res: Json, e: Json): void {
+      log.debug("Entering failed().");
+      log.debug("Caught in certificate handoff: " +
+                ((e && e.message) || e));
+      errorCodes.mark(res, 'STS-TLS-0074');
+      if (!res.headersSent) {
+        self.refuse(res, 400, 'This certificate sign-in could not be ' +
+                              'completed. Go back to the sign-in screen.');
+      }
+      log.debug("Leaving failed().");
+    };
     app.get(CONTINUE_PATH, function (req: Json, res: Json) {
       return self.continueHandoff(req, res).catch(function (e: Json) {
-        log.debug("Caught in GET " + CONTINUE_PATH + ": " +
-                  ((e && e.message) || e));
-        errorCodes.mark(res, 'STS-TLS-0074');
-        if (!res.headersSent) {
-          self.refuse(res, 400, 'This certificate sign-in could not be ' +
-                                'completed. Go back to the sign-in screen.');
-        }
+        failed(res, e);
       });
+    });
+    app.post(CONTINUE_PATH, function (req: Json, res: Json) {
+      return self.continueHandoff(req, res).catch(function (e: Json) {
+        failed(res, e);
+      });
+    });
+    app.post('/authn/certificate/accept', function (req: Json, res: Json) {
+      return self.accept(req, res).catch(function (e: Json) {
+        failed(res, e);
+      });
+    });
+    app.post('/authn/certificate/holder', function (req: Json, res: Json) {
+      self.holderName(req, res);
     });
     log.debug("Leaving CertificateHandoff.registerRoutes().");
   }
@@ -461,5 +1252,11 @@ export = {
   registerRoutes: slot.forward('registerRoutes'),
   enabled: slot.forward('enabled'),
   offer: slot.forward('offer'),
-  resultFor: slot.forward('resultFor')
+  resultFor: slot.forward('resultFor'),
+  beginDirectTransfer: slot.forward('beginDirectTransfer'),
+  issueNavigationToken: slot.forward('issueNavigationToken'),
+  navigationLive: slot.forward('navigationLive'),
+  claimNavigation: slot.forward('claimNavigation'),
+  completeNavigation: slot.forward('completeNavigation'),
+  releaseNavigation: slot.forward('releaseNavigation')
 };

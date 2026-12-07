@@ -100,6 +100,16 @@ the End-User for the OpenID4VP verifier.
 | `sts_oid4vp_conformance` | the verifier plan for SD-JWT VC by `direct_post` and `direct_post.jwt`, with the `redirect_uri`, `x509_san_dns` and `x509_hash` client identifier prefixes; the HAIP verifier plan (`oid4vp-1final-verifier-haip-test-plan`: `x509_hash`, a signed request by reference, encrypted `direct_post.jwt`) for SD-JWT VC and for an ISO mdoc, the realm trusting the suite's mdoc IACA root |
 | `sts_authzen_conformance` | the six AuthZEN 1.0 PDP plans (evaluation, evaluations, evaluations comprehensive, and the subject, resource and action searches), the suite as the Policy Enforcement Point, against a realm whose callers authenticate with an access token (`authzen.callerAuthentication` `bearer`); see [AuthZEN](#authzen) |
 
+**The nine certification profiles are not the mutual-TLS plan.** Those
+nine (`oidcc-*-certification-test-plan`, including the three form_post
+profiles and third-party-initiated login) are what
+`sts_oidcc_conformance` certifies. `t-mtls` is one variant of
+`oidcc-test-plan`, the run whose client authentication is mutual TLS,
+beside the other four client-authentication runs of that plan. It is not a
+tenth profile. Running `t-mtls` against `testidp`, where the certificate
+has to be presented at the direct name, is a follow-up run. This change
+adds no conformance job.
+
 **The OpenID Federation relying-party plan is scheduled, and a suite run
 against it is outstanding.** `sts_oidfed_conformance` creates
 `openid-federation-entity-joined-to-test-federation-rp-test-plan` and its

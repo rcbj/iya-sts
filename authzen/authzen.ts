@@ -55,6 +55,7 @@
 // ===========================================================================
 
 import helpers = require('../common/helpers');
+import realms = require('../common/realms');
 import InstanceSlot = require('../common/instance_slot');
 import catalogue = require('./authzen_catalogue');
 import map = require('./authzen_map');
@@ -1281,9 +1282,18 @@ class AuthzenSurface {
     // included: section 9.2.3 has a PEP refuse a document whose
     // `policy_decision_point` is not the one it built the URL from.
     const base = String(helpers.baseUrlOf(req, 'authzen') || '');
+    // Only the mutual-TLS door moves (#1342). Bearer and mtls+bearer stay
+    // on the public base: a bearer caller cannot present a certificate
+    // through a CDN, and pointing it at the direct name would.
+    const asked = String(
+      self.deps.config.value('authzen.callerAuthentication') || '');
+    const direct = String(self.deps.config.value('global.mtlsBaseUrl') || '')
+      .trim().replace(/\/+$/, '');
+    const evalBase = ((asked === '' || asked === 'mtls') && direct) ?
+      direct + realms.currentPrefix() : base;
     const out: any = {
       policy_decision_point: base,
-      access_evaluation_endpoint: base + EVALUATION_PATH
+      access_evaluation_endpoint: evalBase + EVALUATION_PATH
     };
     if (self.batchEnabled()) {
       out.access_evaluations_endpoint = base + EVALUATIONS_PATH;

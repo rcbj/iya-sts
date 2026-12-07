@@ -183,6 +183,19 @@ const ROWS: Row[] = [
   { prefix: '/authn/login', strategy: 'handler', browser: true,
     handler: 'authn/authn.ts',
     why: 'the login name decides the home cell (D9)' },
+  // Longer than `/authn`, so the stamp in `h` wins over the browser's
+  // affinity (#1342). POST /tls/sign-in keeps its handler row.
+  { prefix: '/authn/certificate/continue', strategy: 'artifact',
+    browser: false, query: ['h'],
+    why: 'a certificate handoff is claimed where its stamp names (#1342)' },
+  { prefix: '/authn/certificate/accept', strategy: 'artifact',
+    browser: false, query: ['h'],
+    why: 'a certificate continuation is accepted where its stamp names ' +
+         '(#1342)' },
+  { prefix: '/authn/certificate/holder', strategy: 'artifact',
+    browser: false, query: ['h'],
+    why: 'the holder name is read where the continuation stamp names ' +
+         '(#1342), and the row is not written' },
   { prefix: '/authn/signin.js', strategy: 'local',
     why: 'the sign-in surface\'s script, the same file in every cell (#571)' },
   { prefix: '/authn-api', strategy: 'handler', browser: true,

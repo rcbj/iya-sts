@@ -195,8 +195,14 @@ the security group at the load balancer. An administrator must re-apply
 `foundation/` first. IPv6 is off, because the allowlist is IPv4.
 
 Client certificates do not pass through CloudFront, so certificate sign-in and
-RFC 8705 mutual TLS at the public name stop working. CloudFront also limits a
-URL to 8,192 bytes and an origin's first byte to 60 seconds.
+RFC 8705 mutual TLS at the public name stop working. The task definition sets
+`STS_MTLS_BASE_URL` to `https://<direct_hostname>` while CloudFront is on, so
+those clients are told the direct name in `mtls_endpoint_aliases`. The issuer
+stays `public_hostname`. Terraform does not set `certSignIn.handoff` and does
+not set `authn.cookieDomain`. The sign-on cookie stays host-only. See
+[Presenting a client certificate](cdn.md#presenting-a-client-certificate).
+CloudFront also limits a URL to 8,192 bytes and an origin's first byte to 60
+seconds.
 
 **A multi-cell environment** (`testidpna`, `globalidp`) has one distribution,
 made by the primary cell once the global tier exists. The cells' Route 53 tree

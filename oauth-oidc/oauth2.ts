@@ -1835,21 +1835,26 @@ class OAuth2Server {
   mtlsAliasOf(req: Req): ((url: string) => string) | null {
     const { log, baseUrlOf } = this.deps;
     log.debug("Entering OAuth2Server.mtlsAliasOf().");
-    if (listenerMap.isTrivial()) {
-      log.debug("Leaving OAuth2Server.mtlsAliasOf(). No custom listener.");
-      return null;
-    }
-    const other = listenerMap.alternatives('oauth-oidc')
-      .filter(function (one: Json): boolean {
-        return !!one.base && one.clientAuth !== 'none';
-      })[0];
-    if (!other) {
-      log.debug("Leaving OAuth2Server.mtlsAliasOf(). None asks.");
+    // A custom listener that asks for a certificate still wins (#472 D4).
+    // `isTrivial()` is "no custom listener", not "do not rewrite": the
+    // mutual-TLS base is a name on the main port, and it has to be reached
+    // when the map has nothing else (#1342).
+    const other = listenerMap.isTrivial() ? null :
+      listenerMap.alternatives('oauth-oidc')
+        .filter(function (one: Json): boolean {
+          return !!one.base && one.clientAuth !== 'none';
+        })[0];
+    const direct = String(config.value('global.mtlsBaseUrl') || '')
+      .trim().replace(/\/+$/, '');
+    const there = other ? other.base + realms.currentPrefix()
+                        : (direct ? direct + realms.currentPrefix() : '');
+    if (!there) {
+      log.debug("Leaving OAuth2Server.mtlsAliasOf(). None.");
       return null;
     }
     const own = baseUrlOf(req, 'oauth-oidc');
-    const there = other.base + realms.currentPrefix();
-    log.debug("Leaving OAuth2Server.mtlsAliasOf(). " + other.id);
+    log.debug("Leaving OAuth2Server.mtlsAliasOf(). " +
+              (other ? other.id : 'mutual-TLS base'));
     return function (url: string): string {
       const text = String(url || '');
       return text.indexOf(own) === 0 ? there + text.slice(own.length) : text;
@@ -2078,7 +2083,7 @@ class OAuth2Server {
       // only where there is a TLS handshake to read a certificate from.
       token_endpoint_auth_methods_supported: clientAuth.METHODS.filter(
           function (method) {
-        return mtls.available() || method.indexOf('tls_client_auth') < 0;
+        return mtls.keepAuthMethod(method);
       }),
       // Every algorithm the shared verifier accepts, which since 2026-08-28 is
       // every one in the table: client_auth.js verifies through
@@ -2109,7 +2114,7 @@ class OAuth2Server {
       // authenticated a caller there at all.
       revocation_endpoint_auth_methods_supported: clientAuth.METHODS.filter(
           function (method) {
-        return mtls.available() || method.indexOf('tls_client_auth') < 0;
+        return mtls.keepAuthMethod(method);
       }),
       revocation_endpoint_auth_signing_alg_values_supported:
         stsCrypto.JWS_SIGNING_ALGS,
@@ -2127,7 +2132,7 @@ class OAuth2Server {
       // authenticated a caller there at all.
       introspection_endpoint_auth_methods_supported: clientAuth.METHODS.filter(
           function (method) {
-        return mtls.available() || method.indexOf('tls_client_auth') < 0;
+        return mtls.keepAuthMethod(method);
       }),
       introspection_endpoint_auth_signing_alg_values_supported:
         stsCrypto.JWS_SIGNING_ALGS,
@@ -2200,7 +2205,7 @@ class OAuth2Server {
       // this as a promise and there is nothing to bind to on a plain HTTP
       // listener. The alternative, advertising it always, is the shape of drift
       // the two discovery documents are built from one object to avoid.
-      tls_client_certificate_bound_access_tokens: mtls.available()
+      tls_client_certificate_bound_access_tokens: mtls.advertiseBoundTokens()
       // signed_metadata is added below — it is a JWT OF this object, so it
       // cannot be one of the claims it signs.
     };
@@ -2238,8 +2243,17 @@ class OAuth2Server {
     // listener's addresses — the one place a specification gives the other
     // listeners of an application a name in its metadata. The canonical
     // endpoints stay on the advertised listener.
+    // Before fapi.applyToMetadata, which only filters. The omission is
+    // already in the three lists, so nothing later can put a method back.
+    // Logged once per process when the edge list is set and the base is
+    // empty (#1342), not once per discovery request.
+    mtls.noteMutualTlsOmission();
+    if (mtls.omitMutualTlsAdvertisement()) {
+      delete (metadata as Json).tls_client_certificate_bound_access_tokens;
+    }
     const aliasOf = self.mtlsAliasOf(req);
-    if (mtls.available() || aliasOf) {
+    if (!mtls.omitMutualTlsAdvertisement() &&
+        (mtls.available() || aliasOf)) {
       const aliases: Json = {};
       ['token_endpoint', 'revocation_endpoint', 'introspection_endpoint',
        'pushed_authorization_request_endpoint'].forEach(function (name) {
@@ -3038,12 +3052,94 @@ class OAuth2Server {
     log.debug("Leaving OAuth2Server.rememberSignedMetadata().");
   }
 
+  /**
+   * The host a request names in `Host`, with the port and any IPv6 brackets
+   * removed. `X-Forwarded-Host` is not read (#1342): a direct-name client
+   * can set it, and CloudFront overwrites it on the edge path.
+   *
+   * @param req - the request
+   * @returns the host, lower case
+   */
+  private requestHost(req: Req): string {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.requestHost().");
+    const text = String((req.headers && req.headers.host) || '').trim();
+    let host = text;
+    if (text.charAt(0) === '[') {
+      const end = text.indexOf(']');
+      host = end < 0 ? text : text.slice(1, end);
+    } else {
+      host = text.replace(/:\d+$/, '');
+    }
+    log.debug("Leaving OAuth2Server.requestHost().");
+    return host.toLowerCase();
+  }
+
+  /**
+   * Discovery fetched on the mutual-TLS host is not a second issuer (#1342).
+   * Answers 303 to the same path on the pinned public issuer. Fails closed,
+   * recorded and not built from `Host`, when nothing is pinned. Returns
+   * true when this response is finished.
+   *
+   * @param req - the request
+   * @param res - the response
+   * @returns true when the caller must not also send the document
+   */
+  private redirectDirectDiscovery(req: Req, res: Res): boolean {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.redirectDirectDiscovery().");
+    const base = String(config.value('global.mtlsBaseUrl') || '').trim();
+    if (!base) {
+      log.debug("Leaving OAuth2Server.redirectDirectDiscovery(). No base.");
+      return false;
+    }
+    let direct = '';
+    try {
+      direct = new URL(base).hostname.toLowerCase();
+    } catch (e) {
+      // A base that is not a URL cannot be the request's host. The write
+      // rule refuses storing one; a value already in force is ignored here
+      // rather than compared as text.
+      log.debug("Caught in OAuth2Server.redirectDirectDiscovery(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving OAuth2Server.redirectDirectDiscovery(). Not a URL.");
+      return false;
+    }
+    if (this.requestHost(req) !== direct) {
+      log.debug("Leaving OAuth2Server.redirectDirectDiscovery(). " +
+                "Other host.");
+      return false;
+    }
+    // req.path is realm-stripped. pinnedPublicUrl puts the prefix back.
+    const loc = helpers.pinnedPublicUrl(String(req.path || '/'));
+    if (!loc) {
+      errorCodes.mark(res, 'STS-TLS-0091');
+      res.status(500).type('text/plain')
+         .set('Cache-Control', 'no-store')
+         .set('Referrer-Policy', 'no-referrer')
+         .send('This name does not publish discovery.');
+      log.debug("Leaving OAuth2Server.redirectDirectDiscovery(). No pin.");
+      return true;
+    }
+    res.status(303)
+       .set('Location', loc)
+       .set('Cache-Control', 'no-store')
+       .set('Referrer-Policy', 'no-referrer')
+       .end();
+    log.debug("Leaving OAuth2Server.redirectDirectDiscovery(). Redirected.");
+    return true;
+  }
+
   // Signed off the event loop for a realm key in the HSM (#1955 P8
   // follow-up), so the answer is a promise the route returns.
   private async sendAsMetadata(req: Req, res: Res): Promise<void> {
     const { log } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.sendAsMetadata().");
+    if (self.redirectDirectDiscovery(req, res)) {
+      log.debug("Leaving OAuth2Server.sendAsMetadata(). Redirected.");
+      return;
+    }
     const meta = self.asMetadata(req);
     const signed = await self.signedMetadataAsync(meta);
     if (signed) meta.signed_metadata = signed;
@@ -3410,6 +3506,10 @@ class OAuth2Server {
     const { log } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.sendOidcMetadata().");
+    if (self.redirectDirectDiscovery(req, res)) {
+      log.debug("Leaving OAuth2Server.sendOidcMetadata(). Redirected.");
+      return;
+    }
     const meta = self.oidcMetadata(req, issuer);
     // Off the event loop for an HSM key (#1955 P8 follow-up).
     const signed = await self.signedMetadataAsync(meta);
