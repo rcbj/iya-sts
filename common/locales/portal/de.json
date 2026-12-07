@@ -75,6 +75,8 @@
   "nav.connected-accounts.label": "Verbundene Konten",
   "nav.connected-accounts.heading": "Verbundene Konten",
   "shell.navAria": "Kontoseiten",
+  "shell.menu": "Menü",
+  "shell.menuTitle": "Zeigt oder verbirgt die Liste der Kontoseiten.",
   "shell.signedInAs": "Angemeldet als <strong>{name}</strong>",
   "shell.signOut": "Abmelden",
   "shell.signOutTitle": "Beendet diese Portal-Sitzung und die dahinterliegende Anmeldesitzung — die Sitzungen dieses Browsers. Bereits an Anwendungen ausgegebene Token oder Tickets werden nicht widerrufen; Von allem abmelden auf der Seite Übersicht tut das.",

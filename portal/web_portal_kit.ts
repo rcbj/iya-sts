@@ -84,6 +84,11 @@ const NO_INLINE_STYLE =
   'background:#fff4e5;border-bottom:2px solid #f0a020;padding:10px ' +
   '16px;display:flex;flex-wrap:wrap;gap:.5em 1em;align-items:center}';
 
+// THE SMARTPHONE QUERY (#2466): one place, so every phone rule asks the
+// same question. A width, never a user agent: a phone held sideways or a
+// narrow desktop window gets the layout its width calls for.
+const PHONE = '(max-width:40rem)';
+
 const STYLE_AS_WRITTEN =
   'body{font-family:system-ui,-apple-system,"Segoe ' +
   'UI",Arial,sans-serif;background:#f4f4f7;margin:0;padding:2rem ' +
@@ -391,7 +396,67 @@ const STYLE_AS_WRITTEN =
   '.ptabs>.ptabpanel{display:none}' +
   '.ptabs>.ptabpanel:target,.ptabs>.ptabpanel:has(:target){display:block}' +
   '.ptabs:not(:has(>.ptabpanel:target,>.ptabpanel :target))>' +
-  '.ptabpanel.first{display:block}';
+  '.ptabpanel.first{display:block}' +
+  // -------------------------------------------------------------------------
+  // THE SMARTPHONE LAYOUT (#2466, rcbj 2026-12-07). Chosen by the screen's
+  // width and nothing else — the same `PortalKit.PHONE` query on every rule
+  // — so a desktop window is drawn exactly as it was: the menu button is
+  // `display:none` there and every rule below is inside the query.
+  //
+  // On a phone the navigation column was a block of twenty links above
+  // every page, so a phone showed the menu and not the page. Here it folds
+  // behind one Menu button, which stays at the top of the screen as the page
+  // scrolls (sticky, on the page's own colour so nothing shows through), and
+  // opens in place: the column as it is, stacked rather than laid across,
+  // and each link a finger's height. Nothing is removed — every page, the
+  // sections, Refresh, Sign out, the account menu and the language chooser
+  // are all where they were, only closer together. The cards lose some of
+  // their padding, because 28 pixels a side is a seventh of a phone's width.
+  // -------------------------------------------------------------------------
+  '.navtoggle{display:none}' +
+  '@media ' + PHONE + '{' +
+  'body{padding:.75rem .5rem}' +
+  '.card{padding:16px 14px;border-radius:8px;margin-bottom:12px}' +
+  'h1{font-size:1.2em}' +
+  '.pagehead{gap:8px;margin-bottom:8px}' +
+  // The account menu's panel hangs from the row, not from its summary, so
+  // it opens inside the screen wherever the row wrapped the summary to.
+  '.pagehead .acts{position:relative;width:100%;gap:6px}' +
+  '.usermenu{position:static}' +
+  '.pagehead button,.usermenu>summary{padding:6px 10px;font-size:.85em}' +
+  '.usermenupanel{max-width:calc(100vw - 1rem);box-sizing:border-box}' +
+  '.shell{gap:10px}' +
+  '.side{position:sticky;top:0;z-index:25;flex:1 1 100%;' +
+  'padding:6px 0;background:var(--sts-page,#f4f4f7)}' +
+  '.navtoggle{display:flex;align-items:center;gap:10px;width:100%;' +
+  'margin:0;padding:10px 14px;background:#fff;color:#2c5cc5;' +
+  'border:1px solid #d5d5dd;border-radius:8px;font-size:1em;' +
+  'font-weight:600;text-align:left;box-shadow:0 2px 8px rgba(0,0,0,.06)}' +
+  // Three bars drawn by borders, so the icon needs no font and no image.
+  '.navtoggleicon{display:inline-block;width:18px;height:12px;' +
+  'border-top:2px solid currentColor;border-bottom:2px solid ' +
+  'currentColor;position:relative;box-sizing:border-box}' +
+  '.navtoggleicon::after{content:"";position:absolute;left:0;right:0;' +
+  'top:3px;border-top:2px solid currentColor}' +
+  '.navtoggle::after{content:"\\25BE";margin-left:auto;' +
+  'transition:transform .15s}' +
+  '.side.navopen .navtoggle::after{transform:rotate(180deg)}' +
+  '.side>.card{display:none}' +
+  '.side.navopen>.card{display:block;margin-top:6px;' +
+  'max-height:calc(100vh - 5rem);overflow-y:auto;' +
+  'box-shadow:0 8px 28px rgba(0,0,0,.14)}' +
+  // The sections stacked, as on a desktop, rather than laid across.
+  '.navsec{display:block;min-width:0;margin-right:0}' +
+  '.navsec.current{border-top:0;padding-top:0;border-left:3px solid ' +
+  '#2c5cc5;margin-left:-14px;padding-left:11px}' +
+  '.navhead{padding:8px 0;font-size:.75em}' +
+  'nav a,nav .here{padding:9px 10px;font-size:1em}' +
+  '.sts-brand{margin-bottom:12px}' +
+  // `:root` and not `html`, to outrank `BRAND_CSS`, which comes later.
+  ':root[data-sts-layout=banner] .sts-brand,' +
+  ':root[data-sts-layout=split] .sts-brand{margin:-.75rem -.5rem 12px;' +
+  'padding:10px 14px}' +
+  '}';
 
 const NAV = [
   // `key` names the section in the `portal` catalog (#539): its title and

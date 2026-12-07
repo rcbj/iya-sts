@@ -75,6 +75,8 @@
   "nav.connected-accounts.label": "Mga nakakonektang account",
   "nav.connected-accounts.heading": "Mga nakakonektang account",
   "shell.navAria": "Mga pahina ng account",
+  "shell.menu": "Menu",
+  "shell.menuTitle": "Ipinapakita o itinatago ang listahan ng mga pahina ng account.",
   "shell.signedInAs": "Naka-sign in bilang <strong>{name}</strong>",
   "shell.signOut": "Mag-sign out",
   "shell.signOutTitle": "Tinatapos ang portal session na ito at ang sign-on session sa likod nito — ang mga session ng browser na ito. Hindi nito binabawi ang mga token o ticket na naibigay na sa mga application; ang Mag-sign out sa lahat, sa pahina ng Overview, ang gumagawa niyon.",

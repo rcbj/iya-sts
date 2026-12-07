@@ -75,6 +75,8 @@
   "nav.connected-accounts.label": "已連結的帳戶",
   "nav.connected-accounts.heading": "已連結的帳戶",
   "shell.navAria": "帳戶頁面",
+  "shell.menu": "選單",
+  "shell.menuTitle": "顯示或隱藏帳戶頁面清單。",
   "shell.signedInAs": "已登入為 <strong>{name}</strong>",
   "shell.signOut": "登出",
   "shell.signOutTitle": "結束此入口網站工作階段及其背後的單一登入工作階段——也就是此瀏覽器的工作階段。它不會撤銷已核發給應用程式的權杖或票證；總覽頁面上的「登出所有項目」才會。",

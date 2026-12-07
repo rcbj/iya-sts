@@ -75,6 +75,8 @@
   "nav.connected-accounts.label": "Connected accounts",
   "nav.connected-accounts.heading": "Connected accounts",
   "shell.navAria": "Account pages",
+  "shell.menu": "Menu",
+  "shell.menuTitle": "Shows or hides the list of account pages.",
   "shell.signedInAs": "Signed in as <strong>{name}</strong>",
   "shell.signOut": "Sign out",
   "shell.signOutTitle": "Ends this portal session and the sign-on session behind it — this browser's sessions. It does not revoke tokens or tickets already issued to applications; Sign out of everything, on the Overview page, does.",
