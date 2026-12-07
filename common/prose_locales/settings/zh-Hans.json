@@ -2019,6 +2019,22 @@
     "en": "0a6b412c599e2c7d",
     "text": "此领域是否签名、发布并验证后量子及复合 JWS 算法（ML-DSA、SLH-DSA 以及复合 ML-DSA 算法）。**默认开启。**关闭时：`/oauth2/jwks` 和 DID 文档中没有任何后量子签名密钥（包括备用密钥、固定密钥和签名者组密钥）；发现文档、授权服务器、OpenID Federation、OpenID4VCI 和 OpenID4VP 文档的任何 `*_alg_values_supported` 或 `*_alg_values` 列表中都没有后量子算法；以其中之一签名的 JWS 在此领域验证 JWS 的任何地方都会被拒绝；客户端不能注册其中之一；仍需要其中之一的签名——此项开启期间注册的客户端，或 HTTP 消息签名——会被拒绝，而不是用一个无人能获取的密钥来签名。它是为 JOSE 库无法解析 AKP 密钥或不认识这些算法的客户端和测试套件而设的，OpenID 一致性测试套件即是其一。**不受影响：**COSE（通行密钥）、XML 签名、TLS、证书算法、ML-KEM 加密密钥（`keys.encryptionKemAlgs`）、`hybrid-groups` 证书在 `x5c` 中携带的 ML-DSA 替代密钥（单独的 ML-DSA 密钥被移除，证书不会重新签发）。指定 ML-DSA 的 `oidfed.signingAlg` 改用此领域的默认算法签名。"
   },
+  "keys.peerRsaMinBits|label": {
+    "en": "4d632ed875395b27",
+    "text": "新的对方密钥允许的最小 RSA 密钥（位）"
+  },
+  "keys.peerRsaMinBits|description": {
+    "en": "09e580c0a785e8cd",
+    "text": "此领域从他方接受的最小 RSA 密钥：JWS（客户端断言、DPoP 证明、请求对象、合作方的 ID Token）、HTTP 消息签名、其所依赖的证书（TLS 或 PKINIT 客户端证书、智能卡、信任库锚点），以及 PKINIT 提供的最小 RFC 3526 Diffie-Hellman 组。1.2.0 首次运行时已注册的密钥，在 keys.peerRsaHonourGrandfathered 开启期间按 2048 保留。产品模式默认 3072（NIST SP 800-57：约 128 位安全强度），开发模式为 2048，即 RFC 7518 和 RFC 8230 的下限；产品模式不接受低于 2048 的密钥。从 1.1.x 升级的安装保留 2048（升级脚本会存储该值），直到运维人员调高。WebAuthn 通行密钥（COSE）不在此列：RFC 8230 将其保持在 2048，Windows Hello 和 TPM 的证明密钥为 RSA-2048。XML 签名有自己的下限 saml.xmlSignatureMinRsaBits。"
+  },
+  "keys.peerRsaHonourGrandfathered|label": {
+    "en": "b3ef4a856090f9f8",
+    "text": "继续接受在下限之前注册的对方 RSA 密钥"
+  },
+  "keys.peerRsaHonourGrandfathered|description": {
+    "en": "cdcefa182210697e",
+    "text": "在此领域中 1.2.0 首次运行时已注册的、至少 2048 位的对方 RSA 密钥（应用上的 JWK、合作方或人员上的证书）是否在 keys.peerRsaMinBits 下继续通过验证。在领域的记录生成之前，所有此类密钥都会被接受。默认值跟随 saml.xmlSignatureRsaHonourGrandfathered，在此设置有自己的名称之前由它控制。"
+  },
   "keys.eddsaSigning|label": {
     "en": "743f659a7fcaa776",
     "text": "EdDSA 签名"
@@ -6318,6 +6334,14 @@
   "saml.xmlSignatureRsaExemptKeys|description": {
     "en": "4dee9b7ed9d60dd6",
     "text": "saml.xmlSignatureMinRsaBits 不适用的密钥，每项为其 SubjectPublicKeyInfo 的小写十六进制 SHA-256（忽略冒号）——即拒绝日志行（STS-KEYS-0255）打印的值。密钥是每条 XML 路径都掌握的信息，因此它同样适用于服务提供方、联合伙伴、WS-Trust 或 WS-Federation 签名方以及 RFC 7522 签发方。不是任何密钥摘要的条目不匹配任何内容。默认为空。"
+  },
+  "saml.xmlSignatureRsaHonourGrandfathered|label": {
+    "en": "8979878a8cc010d4",
+    "text": "继续接受在下限之前注册的 RSA 密钥"
+  },
+  "saml.xmlSignatureRsaHonourGrandfathered|description": {
+    "en": "5589b471486fadf0",
+    "text": "合作方低于 saml.xmlSignatureMinRsaBits 的 RSA 密钥，若在本领域首次运行 1.2.0 时已注册（保留旧有，STS-SAML-0122），是否仍可验证 XML 签名。之后注册的密钥无论此设置如何都会被拒绝。1.2.x 期间默认开启；1.3.0 将其关闭，因此请将每个保留密钥的摘要加入 saml.xmlSignatureRsaExemptKeys 以继续使用。"
   },
   "saml.organizationName|label": {
     "en": "edfd7f219fb072b5",
@@ -13539,6 +13563,374 @@
     "en": "dfada581a8c28ca3",
     "text": "已完成报表作业的行在列表中保留多久。仍在运行的作业不会被移除。"
   },
+  "portalPages.section.owned|label": {
+    "en": "b7bb49b885e18d99",
+    "text": "显示我拥有的资源"
+  },
+  "portalPages.section.owned|description": {
+    "en": "aa3410508263a2f8",
+    "text": "开启（默认）时，用户门户可以显示此分区。关闭时，其中每个页面都不出现在栏目中，直接访问也不会绘制它们的任何内容。关闭优先于已开启的页面开关，也优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面，隐藏该分区也不会关闭协议。"
+  },
+  "portalPages.section.sharing|label": {
+    "en": "a83e3142eaec1ca8",
+    "text": "显示共享"
+  },
+  "portalPages.section.sharing|description": {
+    "en": "aa3410508263a2f8",
+    "text": "开启（默认）时，用户门户可以显示此分区。关闭时，其中每个页面都不出现在栏目中，直接访问也不会绘制它们的任何内容。关闭优先于已开启的页面开关，也优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面，隐藏该分区也不会关闭协议。"
+  },
+  "portalPages.section.signIn|label": {
+    "en": "ace564fb194e512a",
+    "text": "显示我的登录方式"
+  },
+  "portalPages.section.signIn|description": {
+    "en": "aa3410508263a2f8",
+    "text": "开启（默认）时，用户门户可以显示此分区。关闭时，其中每个页面都不出现在栏目中，直接访问也不会绘制它们的任何内容。关闭优先于已开启的页面开关，也优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面，隐藏该分区也不会关闭协议。"
+  },
+  "portalPages.overview|label": {
+    "en": "02c1d481f358b114",
+    "text": "显示概览"
+  },
+  "portalPages.overview|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.overview.updateCore|label": {
+    "en": "8026006845278a4c",
+    "text": "更新核心 LDAP 属性"
+  },
+  "portalPages.overview.updateCore|description": {
+    "en": "d754d4891240317a",
+    "text": "开启（默认）时，概览允许此人更改其帐户必须持有的属性，但 uid、dn 和 cn 除外，目录以自己的方式设置它们。关闭时，他们不能从概览更改这些必需属性。密码、二进制值和 mail 留在各自的页面上。必需的值仍然不能被清空。"
+  },
+  "portalPages.overview.updateExtended|label": {
+    "en": "cd25a077a418a9ae",
+    "text": "更新扩展 LDAP 属性"
+  },
+  "portalPages.overview.updateExtended|description": {
+    "en": "bc420343a904557e",
+    "text": "开启（默认）时，概览允许此人更改该页面显示的关于其本人的每个属性，必需属性和 uid、dn、cn 除外。关闭时，他们不能从概览更改这些属性。密码、二进制值和 mail 留在各自的页面上。定义已经允许其编辑的自定义属性无论开关如何都保持可编辑。"
+  },
+  "portalPages.applications|label": {
+    "en": "9eb8b9fcbebc5816",
+    "text": "显示应用"
+  },
+  "portalPages.applications|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.signals|label": {
+    "en": "931abaf522f298da",
+    "text": "显示安全活动"
+  },
+  "portalPages.signals|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.signIns|label": {
+    "en": "17bff34cc6f1c7c2",
+    "text": "显示最近登录"
+  },
+  "portalPages.signIns|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.consents|label": {
+    "en": "f6d17a12dcf295dd",
+    "text": "显示同意"
+  },
+  "portalPages.consents|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.gnap|label": {
+    "en": "6844cc05e18a770a",
+    "text": "显示GNAP 授权"
+  },
+  "portalPages.gnap|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.email|label": {
+    "en": "ecfe23634a97747c",
+    "text": "显示电子邮件"
+  },
+  "portalPages.email|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.pseudonyms|label": {
+    "en": "74ec3bfa39d2c84b",
+    "text": "显示登录名"
+  },
+  "portalPages.pseudonyms|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.claimLanguages|label": {
+    "en": "c00153e19793cbba",
+    "text": "显示声明语言"
+  },
+  "portalPages.claimLanguages|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.ownedRoles|label": {
+    "en": "66ac0bc1b4e61507",
+    "text": "显示您拥有的角色"
+  },
+  "portalPages.ownedRoles|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.ownedGroups|label": {
+    "en": "3dd230fb6e8c959c",
+    "text": "显示您拥有的组"
+  },
+  "portalPages.ownedGroups|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.ownedServiceAccounts|label": {
+    "en": "1771bd81d72be699",
+    "text": "显示您拥有的服务账户"
+  },
+  "portalPages.ownedServiceAccounts|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.ownedApplications|label": {
+    "en": "bcb29d38f26f9929",
+    "text": "显示您拥有的应用程序"
+  },
+  "portalPages.ownedApplications|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.shared|label": {
+    "en": "754463f6c1fde2d1",
+    "text": "显示我共享的"
+  },
+  "portalPages.shared|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.sharedWithMe|label": {
+    "en": "1ec3b140d56c8973",
+    "text": "显示与我共享的"
+  },
+  "portalPages.sharedWithMe|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.password|label": {
+    "en": "81f33754fd8c1c35",
+    "text": "显示密码"
+  },
+  "portalPages.password|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.keys|label": {
+    "en": "c038038ac8985517",
+    "text": "显示通行密钥"
+  },
+  "portalPages.keys|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.tokensAndKeys|label": {
+    "en": "c364d93aefa4f006",
+    "text": "显示令牌和密钥"
+  },
+  "portalPages.tokensAndKeys|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.mfa|label": {
+    "en": "c6faa060aaac81b2",
+    "text": "显示身份验证器应用"
+  },
+  "portalPages.mfa|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.signingKey|label": {
+    "en": "b9b092662fb92891",
+    "text": "显示签名密钥"
+  },
+  "portalPages.signingKey|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.certificates|label": {
+    "en": "03aaed264004a394",
+    "text": "显示证书"
+  },
+  "portalPages.certificates|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.appPasswords|label": {
+    "en": "17ba658d2e78fdca",
+    "text": "显示应用专用密码"
+  },
+  "portalPages.appPasswords|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.kerberos|label": {
+    "en": "0fda9554659b28e5",
+    "text": "显示Kerberos"
+  },
+  "portalPages.kerberos|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.delegate|label": {
+    "en": "23675bbc4fbebb8a",
+    "text": "显示谁可以代表您"
+  },
+  "portalPages.delegate|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.selfIssued|label": {
+    "en": "748b8f4598353138",
+    "text": "显示自签发 ID"
+  },
+  "portalPages.selfIssued|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.wallet|label": {
+    "en": "987161237f17e692",
+    "text": "显示添加到钱包"
+  },
+  "portalPages.wallet|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.devices|label": {
+    "en": "af19a85c1ae0ccbe",
+    "text": "显示设备"
+  },
+  "portalPages.devices|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.ciba|label": {
+    "en": "0615e6f24c62acc9",
+    "text": "显示登录请求"
+  },
+  "portalPages.ciba|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.accessRequests|label": {
+    "en": "0f3df92018934399",
+    "text": "显示访问请求"
+  },
+  "portalPages.accessRequests|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.accessRequest|label": {
+    "en": "938e53ea54087136",
+    "text": "显示您的访问请求"
+  },
+  "portalPages.accessRequest|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.device|label": {
+    "en": "45d906b970720a6c",
+    "text": "显示为设备登录"
+  },
+  "portalPages.device|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.claimSources|label": {
+    "en": "3469799897a51f41",
+    "text": "显示声明来源"
+  },
+  "portalPages.claimSources|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.connectedAccounts|label": {
+    "en": "a73c4e1a893e44e3",
+    "text": "显示已连接的账户"
+  },
+  "portalPages.connectedAccounts|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "transactions.defaultTtlS|label": {
+    "en": "f4a77120002feb14",
+    "text": "事务的默认有效期（秒）"
+  },
+  "transactions.defaultTtlS|description": {
+    "en": "901edb7b40476ec7",
+    "text": "调用方未指定有效期时，一个新的事务标识还能使用多久。更短的请求会被提高到 60 秒。更长的请求会被截到 transactions.maxTtlS。"
+  },
+  "transactions.maxTtlS|label": {
+    "en": "9d7c0bd7550abecc",
+    "text": "事务的最长有效期（秒）"
+  },
+  "transactions.maxTtlS|description": {
+    "en": "20b8c6ef20355d29",
+    "text": "调用方可以为一个事务标识请求的最长有效期。高于它的请求会被截到它。默认有效期也会被截到它。"
+  },
+  "transactions.bodyRetentionS|label": {
+    "en": "5814caf5bff29609",
+    "text": "已结束的事务保留其内容的时长（秒）"
+  },
+  "transactions.bodyRetentionS|description": {
+    "en": "b6e51d43217e1251",
+    "text": "已结束的事务还会保留它所命名的操作以及它是为谁做的，保留多久。此后该行变成哈希墓碑：标识仍然不能再次使用，状态句柄也不再能找到它。仍在等待的核销从不会被选中。"
+  },
+  "transactions.tombstoneRetentionS|label": {
+    "en": "a2750b043ceb3c72",
+    "text": "事务墓碑的保留时长（秒）"
+  },
+  "transactions.tombstoneRetentionS|description": {
+    "en": "90726e5c3d54e1e6",
+    "text": "一个已使用的事务标识的哈希，在其内容消失之后还保留多久。此后该行被删除，再次出示时是未知而不是重放。31622400 秒是 366 天。"
+  },
+  "transactions.maxLive|label": {
+    "en": "2dd32c6a2f26ea62",
+    "text": "保留的活动事务数"
+  },
+  "transactions.maxLive|description": {
+    "en": "5b0b3ee7f5ea8dd0",
+    "text": "登记处愿意保留多少活动事务行。活动行是仍已签发且尚未过期的行，或已核销且尚未记为未知的行。超过后，新的标识会被拒绝。已签发的标识从不会为了腾出位置而被删除。"
+  },
+  "transactions.maxTombstones|label": {
+    "en": "9b037b91acdbfc90",
+    "text": "保留的事务墓碑数"
+  },
+  "transactions.maxTombstones|description": {
+    "en": "a597b1f6c1e69a79",
+    "text": "登记处愿意保留多少事务墓碑。超过后，新的标识会被拒绝。墓碑用来阻止一个已使用的标识在其内容消失之后再次被接受。"
+  },
+  "transactions.createsPerSubject|label": {
+    "en": "839e4536bdb8d378",
+    "text": "每人每窗口可创建的事务标识数"
+  },
+  "transactions.createsPerSubject|description": {
+    "en": "997348aedd9b2753",
+    "text": "一个主体在一个 transactions.createWindowS 窗口内，除账户写入预算之外，还可以创建多少事务标识。超过后，创建会被拒绝，并返回 429 和 Retry-After。0 关闭这项预算。它不关闭核销。按领域和主体计数。"
+  },
+  "transactions.createWindowS|label": {
+    "en": "e61a27d3a9b00373",
+    "text": "事务创建窗口（秒）"
+  },
+  "transactions.createWindowS|description": {
+    "en": "1dc98b0c8a74b979",
+    "text": "transactions.createsPerSubject 的计数窗口，以秒计。固定窗口，与这里的每一个速率限制相同。"
+  },
   "listenerMain.minVersion|label": {
     "en": "6470c151e28a9ab3",
     "text": "主端口：最低 TLS 版本"
@@ -14338,381 +14730,5 @@
   "listenerDebugger.http2MaxConcurrentStreams|description": {
     "en": "94c52205da70930f",
     "text": "仅针对协议调试器监听器：http.http2MaxConcurrentStreams。-1（默认值）时遵循 http.http2MaxConcurrentStreams；其他任何值只对此监听器作出决定。一个 HTTP/2 连接可同时打开的请求数（SETTINGS_MAX_CONCURRENT_STREAMS）；超出的流会被拒绝，直到有流结束。默认值 100 是 RFC 9113 建议的最小值；node 自身的值没有上限，这会让一个连接承载成千上万个连接的工作量。它限制一个连接上的工作量，正如 http.maxConnections 限制连接数。新连接会立即遵循更改，已打开的连接会收到新值。"
-  },
-  "saml.xmlSignatureRsaHonourGrandfathered|label": {
-    "en": "8979878a8cc010d4",
-    "text": "继续接受在下限之前注册的 RSA 密钥"
-  },
-  "saml.xmlSignatureRsaHonourGrandfathered|description": {
-    "en": "5589b471486fadf0",
-    "text": "合作方低于 saml.xmlSignatureMinRsaBits 的 RSA 密钥，若在本领域首次运行 1.2.0 时已注册（保留旧有，STS-SAML-0122），是否仍可验证 XML 签名。之后注册的密钥无论此设置如何都会被拒绝。1.2.x 期间默认开启；1.3.0 将其关闭，因此请将每个保留密钥的摘要加入 saml.xmlSignatureRsaExemptKeys 以继续使用。"
-  },
-  "portalPages.section.owned|label": {
-    "en": "b7bb49b885e18d99",
-    "text": "显示我拥有的资源"
-  },
-  "portalPages.section.owned|description": {
-    "en": "aa3410508263a2f8",
-    "text": "开启（默认）时，用户门户可以显示此分区。关闭时，其中每个页面都不出现在栏目中，直接访问也不会绘制它们的任何内容。关闭优先于已开启的页面开关，也优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面，隐藏该分区也不会关闭协议。"
-  },
-  "portalPages.section.sharing|label": {
-    "en": "a83e3142eaec1ca8",
-    "text": "显示共享"
-  },
-  "portalPages.section.sharing|description": {
-    "en": "aa3410508263a2f8",
-    "text": "开启（默认）时，用户门户可以显示此分区。关闭时，其中每个页面都不出现在栏目中，直接访问也不会绘制它们的任何内容。关闭优先于已开启的页面开关，也优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面，隐藏该分区也不会关闭协议。"
-  },
-  "portalPages.section.signIn|label": {
-    "en": "ace564fb194e512a",
-    "text": "显示我的登录方式"
-  },
-  "portalPages.section.signIn|description": {
-    "en": "aa3410508263a2f8",
-    "text": "开启（默认）时，用户门户可以显示此分区。关闭时，其中每个页面都不出现在栏目中，直接访问也不会绘制它们的任何内容。关闭优先于已开启的页面开关，也优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面，隐藏该分区也不会关闭协议。"
-  },
-  "portalPages.overview|label": {
-    "en": "02c1d481f358b114",
-    "text": "显示概览"
-  },
-  "portalPages.overview|description": {
-    "en": "807b209cdd2761ef",
-    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
-  },
-  "portalPages.overview.updateCore|label": {
-    "en": "8026006845278a4c",
-    "text": "更新核心 LDAP 属性"
-  },
-  "portalPages.overview.updateCore|description": {
-    "en": "d754d4891240317a",
-    "text": "开启（默认）时，概览允许此人更改其帐户必须持有的属性，但 uid、dn 和 cn 除外，目录以自己的方式设置它们。关闭时，他们不能从概览更改这些必需属性。密码、二进制值和 mail 留在各自的页面上。必需的值仍然不能被清空。"
-  },
-  "portalPages.overview.updateExtended|label": {
-    "en": "cd25a077a418a9ae",
-    "text": "更新扩展 LDAP 属性"
-  },
-  "portalPages.overview.updateExtended|description": {
-    "en": "bc420343a904557e",
-    "text": "开启（默认）时，概览允许此人更改该页面显示的关于其本人的每个属性，必需属性和 uid、dn、cn 除外。关闭时，他们不能从概览更改这些属性。密码、二进制值和 mail 留在各自的页面上。定义已经允许其编辑的自定义属性无论开关如何都保持可编辑。"
-  },
-  "portalPages.applications|label": {
-    "en": "9eb8b9fcbebc5816",
-    "text": "显示应用"
-  },
-  "portalPages.applications|description": {
-    "en": "807b209cdd2761ef",
-    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
-  },
-  "portalPages.signals|label": {
-    "en": "931abaf522f298da",
-    "text": "显示安全活动"
-  },
-  "portalPages.signals|description": {
-    "en": "807b209cdd2761ef",
-    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
-  },
-  "portalPages.signIns|label": {
-    "en": "17bff34cc6f1c7c2",
-    "text": "显示最近登录"
-  },
-  "portalPages.signIns|description": {
-    "en": "807b209cdd2761ef",
-    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
-  },
-  "portalPages.consents|label": {
-    "en": "f6d17a12dcf295dd",
-    "text": "显示同意"
-  },
-  "portalPages.consents|description": {
-    "en": "807b209cdd2761ef",
-    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
-  },
-  "portalPages.gnap|label": {
-    "en": "6844cc05e18a770a",
-    "text": "显示GNAP 授权"
-  },
-  "portalPages.gnap|description": {
-    "en": "807b209cdd2761ef",
-    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
-  },
-  "portalPages.email|label": {
-    "en": "ecfe23634a97747c",
-    "text": "显示电子邮件"
-  },
-  "portalPages.email|description": {
-    "en": "807b209cdd2761ef",
-    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
-  },
-  "portalPages.pseudonyms|label": {
-    "en": "74ec3bfa39d2c84b",
-    "text": "显示登录名"
-  },
-  "portalPages.pseudonyms|description": {
-    "en": "807b209cdd2761ef",
-    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
-  },
-  "portalPages.claimLanguages|label": {
-    "en": "c00153e19793cbba",
-    "text": "显示声明语言"
-  },
-  "portalPages.claimLanguages|description": {
-    "en": "807b209cdd2761ef",
-    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
-  },
-  "portalPages.ownedRoles|label": {
-    "en": "66ac0bc1b4e61507",
-    "text": "显示您拥有的角色"
-  },
-  "portalPages.ownedRoles|description": {
-    "en": "807b209cdd2761ef",
-    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
-  },
-  "portalPages.ownedGroups|label": {
-    "en": "3dd230fb6e8c959c",
-    "text": "显示您拥有的组"
-  },
-  "portalPages.ownedGroups|description": {
-    "en": "807b209cdd2761ef",
-    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
-  },
-  "portalPages.ownedServiceAccounts|label": {
-    "en": "1771bd81d72be699",
-    "text": "显示您拥有的服务账户"
-  },
-  "portalPages.ownedServiceAccounts|description": {
-    "en": "807b209cdd2761ef",
-    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
-  },
-  "portalPages.ownedApplications|label": {
-    "en": "bcb29d38f26f9929",
-    "text": "显示您拥有的应用程序"
-  },
-  "portalPages.ownedApplications|description": {
-    "en": "807b209cdd2761ef",
-    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
-  },
-  "portalPages.shared|label": {
-    "en": "754463f6c1fde2d1",
-    "text": "显示我共享的"
-  },
-  "portalPages.shared|description": {
-    "en": "807b209cdd2761ef",
-    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
-  },
-  "portalPages.sharedWithMe|label": {
-    "en": "1ec3b140d56c8973",
-    "text": "显示与我共享的"
-  },
-  "portalPages.sharedWithMe|description": {
-    "en": "807b209cdd2761ef",
-    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
-  },
-  "portalPages.password|label": {
-    "en": "81f33754fd8c1c35",
-    "text": "显示密码"
-  },
-  "portalPages.password|description": {
-    "en": "807b209cdd2761ef",
-    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
-  },
-  "portalPages.keys|label": {
-    "en": "c038038ac8985517",
-    "text": "显示通行密钥"
-  },
-  "portalPages.keys|description": {
-    "en": "807b209cdd2761ef",
-    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
-  },
-  "portalPages.tokensAndKeys|label": {
-    "en": "c364d93aefa4f006",
-    "text": "显示令牌和密钥"
-  },
-  "portalPages.tokensAndKeys|description": {
-    "en": "807b209cdd2761ef",
-    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
-  },
-  "portalPages.mfa|label": {
-    "en": "c6faa060aaac81b2",
-    "text": "显示身份验证器应用"
-  },
-  "portalPages.mfa|description": {
-    "en": "807b209cdd2761ef",
-    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
-  },
-  "portalPages.signingKey|label": {
-    "en": "b9b092662fb92891",
-    "text": "显示签名密钥"
-  },
-  "portalPages.signingKey|description": {
-    "en": "807b209cdd2761ef",
-    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
-  },
-  "portalPages.certificates|label": {
-    "en": "03aaed264004a394",
-    "text": "显示证书"
-  },
-  "portalPages.certificates|description": {
-    "en": "807b209cdd2761ef",
-    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
-  },
-  "portalPages.appPasswords|label": {
-    "en": "17ba658d2e78fdca",
-    "text": "显示应用专用密码"
-  },
-  "portalPages.appPasswords|description": {
-    "en": "807b209cdd2761ef",
-    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
-  },
-  "portalPages.kerberos|label": {
-    "en": "0fda9554659b28e5",
-    "text": "显示Kerberos"
-  },
-  "portalPages.kerberos|description": {
-    "en": "807b209cdd2761ef",
-    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
-  },
-  "portalPages.delegate|label": {
-    "en": "23675bbc4fbebb8a",
-    "text": "显示谁可以代表您"
-  },
-  "portalPages.delegate|description": {
-    "en": "807b209cdd2761ef",
-    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
-  },
-  "portalPages.selfIssued|label": {
-    "en": "748b8f4598353138",
-    "text": "显示自签发 ID"
-  },
-  "portalPages.selfIssued|description": {
-    "en": "807b209cdd2761ef",
-    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
-  },
-  "portalPages.wallet|label": {
-    "en": "987161237f17e692",
-    "text": "显示添加到钱包"
-  },
-  "portalPages.wallet|description": {
-    "en": "807b209cdd2761ef",
-    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
-  },
-  "portalPages.devices|label": {
-    "en": "af19a85c1ae0ccbe",
-    "text": "显示设备"
-  },
-  "portalPages.devices|description": {
-    "en": "807b209cdd2761ef",
-    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
-  },
-  "portalPages.ciba|label": {
-    "en": "0615e6f24c62acc9",
-    "text": "显示登录请求"
-  },
-  "portalPages.ciba|description": {
-    "en": "807b209cdd2761ef",
-    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
-  },
-  "portalPages.accessRequests|label": {
-    "en": "0f3df92018934399",
-    "text": "显示访问请求"
-  },
-  "portalPages.accessRequests|description": {
-    "en": "807b209cdd2761ef",
-    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
-  },
-  "portalPages.accessRequest|label": {
-    "en": "938e53ea54087136",
-    "text": "显示您的访问请求"
-  },
-  "portalPages.accessRequest|description": {
-    "en": "807b209cdd2761ef",
-    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
-  },
-  "portalPages.device|label": {
-    "en": "45d906b970720a6c",
-    "text": "显示为设备登录"
-  },
-  "portalPages.device|description": {
-    "en": "807b209cdd2761ef",
-    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
-  },
-  "portalPages.claimSources|label": {
-    "en": "3469799897a51f41",
-    "text": "显示声明来源"
-  },
-  "portalPages.claimSources|description": {
-    "en": "807b209cdd2761ef",
-    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
-  },
-  "portalPages.connectedAccounts|label": {
-    "en": "a73c4e1a893e44e3",
-    "text": "显示已连接的账户"
-  },
-  "portalPages.connectedAccounts|description": {
-    "en": "807b209cdd2761ef",
-    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
-  },
-  "transactions.defaultTtlS|label": {
-    "en": "f4a77120002feb14",
-    "text": "事务的默认有效期（秒）"
-  },
-  "transactions.defaultTtlS|description": {
-    "en": "901edb7b40476ec7",
-    "text": "调用方未指定有效期时，一个新的事务标识还能使用多久。更短的请求会被提高到 60 秒。更长的请求会被截到 transactions.maxTtlS。"
-  },
-  "transactions.maxTtlS|label": {
-    "en": "9d7c0bd7550abecc",
-    "text": "事务的最长有效期（秒）"
-  },
-  "transactions.maxTtlS|description": {
-    "en": "20b8c6ef20355d29",
-    "text": "调用方可以为一个事务标识请求的最长有效期。高于它的请求会被截到它。默认有效期也会被截到它。"
-  },
-  "transactions.bodyRetentionS|label": {
-    "en": "5814caf5bff29609",
-    "text": "已结束的事务保留其内容的时长（秒）"
-  },
-  "transactions.bodyRetentionS|description": {
-    "en": "b6e51d43217e1251",
-    "text": "已结束的事务还会保留它所命名的操作以及它是为谁做的，保留多久。此后该行变成哈希墓碑：标识仍然不能再次使用，状态句柄也不再能找到它。仍在等待的核销从不会被选中。"
-  },
-  "transactions.tombstoneRetentionS|label": {
-    "en": "a2750b043ceb3c72",
-    "text": "事务墓碑的保留时长（秒）"
-  },
-  "transactions.tombstoneRetentionS|description": {
-    "en": "90726e5c3d54e1e6",
-    "text": "一个已使用的事务标识的哈希，在其内容消失之后还保留多久。此后该行被删除，再次出示时是未知而不是重放。31622400 秒是 366 天。"
-  },
-  "transactions.maxLive|label": {
-    "en": "2dd32c6a2f26ea62",
-    "text": "保留的活动事务数"
-  },
-  "transactions.maxLive|description": {
-    "en": "5b0b3ee7f5ea8dd0",
-    "text": "登记处愿意保留多少活动事务行。活动行是仍已签发且尚未过期的行，或已核销且尚未记为未知的行。超过后，新的标识会被拒绝。已签发的标识从不会为了腾出位置而被删除。"
-  },
-  "transactions.maxTombstones|label": {
-    "en": "9b037b91acdbfc90",
-    "text": "保留的事务墓碑数"
-  },
-  "transactions.maxTombstones|description": {
-    "en": "a597b1f6c1e69a79",
-    "text": "登记处愿意保留多少事务墓碑。超过后，新的标识会被拒绝。墓碑用来阻止一个已使用的标识在其内容消失之后再次被接受。"
-  },
-  "transactions.createsPerSubject|label": {
-    "en": "839e4536bdb8d378",
-    "text": "每人每窗口可创建的事务标识数"
-  },
-  "transactions.createsPerSubject|description": {
-    "en": "997348aedd9b2753",
-    "text": "一个主体在一个 transactions.createWindowS 窗口内，除账户写入预算之外，还可以创建多少事务标识。超过后，创建会被拒绝，并返回 429 和 Retry-After。0 关闭这项预算。它不关闭核销。按领域和主体计数。"
-  },
-  "transactions.createWindowS|label": {
-    "en": "e61a27d3a9b00373",
-    "text": "事务创建窗口（秒）"
-  },
-  "transactions.createWindowS|description": {
-    "en": "1dc98b0c8a74b979",
-    "text": "transactions.createsPerSubject 的计数窗口，以秒计。固定窗口，与这里的每一个速率限制相同。"
   }
 }

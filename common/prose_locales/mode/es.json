@@ -404,8 +404,8 @@
     "text": "Una clave RSA de menos de 2048 bits (RFC 7518 sección 3.3, RFC 8230 sección 5 para COSE) y una clave HMAC más corta que la salida de su hash (RFC 7518 sección 3.2) — un client_secret corto con client_secret_jwt — siguen verificándose, de modo que puede ejercitarse un cliente que tenga una. MÁS DÉBIL QUE LA ESPECIFICACIÓN: ambos son obligatorios (MUST)."
   },
   "mode.requirements.jose-key-sizes.product": {
-    "en": "8b12ac348a51bb5b",
-    "text": "Ambas se rechazan en la comprobación de firma, en el verificador compartido, en verifyJws() y (RSA) para una clave WebAuthn. Un client_secret generado tiene 48 bytes aleatorios de forma predeterminada (oauth2.registeredSecretBytes), lo bastante para HS512. En AMBOS modos se rechazan una clave HMAC vacía, un exponente RSA inferior a 3 o par (una falsificación, no una clave débil), un módulo RSA con la huella ROCA (CVE-2017-15361), un JWK cuyo use no es \"sig\" o cuyos key_ops no incluyen \"verify\", y un segmento que no es base64url canónico."
+    "en": "8f5a025a69b5ee60",
+    "text": "Ambos se rechazan en la comprobación de la firma, en el verificador compartido, en verifyJws() y (RSA) para una clave de WebAuthn. También se rechaza una nueva clave RSA de un tercero por debajo de keys.peerRsaMinBits (3072 por defecto, NIST SP 800-57); una clave de WebAuthn y las claves propias de este servicio se mantienen en 2048, y una clave de al menos 2048 bits ya registrada sigue verificando mientras keys.peerRsaHonourGrandfathered esté activado. Un client_secret emitido tiene por defecto 48 bytes aleatorios (oauth2.registeredSecretBytes), longitud suficiente para HS512. En AMBOS modos se rechazan una clave HMAC vacía, un exponente RSA menor que 3 o par (una falsificación, no una clave débil), un módulo RSA con la huella de ROCA (CVE-2017-15361), un JWK cuyo use no es \"sig\" o cuyo key_ops no incluye \"verify\", y un segmento que no es base64url canónico."
   },
   "mode.requirements.unapproved-curves.what": {
     "en": "3103323f7fdc6789",
@@ -430,6 +430,18 @@
   "mode.requirements.xml-ecdsa-curves.product": {
     "en": "83ca2ed6f0591c63",
     "text": "Solo verifican P-256, P-384, P-521, brainpoolP256r1 y mayores, y secp256k1 donde keys.acceptedSigningAlgorithms o keys.signingAlgorithms nombra ES256K; cualquier otra curva se rechaza (STS-KEYS-0077) y un certificado sobre una de ellas no se registra."
+  },
+  "mode.requirements.xml-rsa-floor.what": {
+    "en": "733c9f83d366bffd",
+    "text": "Una firma XML solo se verifica con una clave RSA de al menos saml.xmlSignatureMinRsaBits"
+  },
+  "mode.requirements.xml-rsa-floor.development": {
+    "en": "8a5a4d572a9e85ce",
+    "text": "Sin mínimo (saml.xmlSignatureMinRsaBits es 0), así que se puede probar un socio con una clave de 1024 bits."
+  },
+  "mode.requirements.xml-rsa-floor.product": {
+    "en": "ff5ca754c3f0f442",
+    "text": "Una clave RSA de menos de 3072 bits se rechaza (STS-KEYS-0255) y un certificado con una no se registra (STS-KEYS-0256), salvo que su resumen esté en saml.xmlSignatureRsaExemptKeys. Una clave registrada antes de 1.2.0 sigue verificando durante 1.2.x mientras saml.xmlSignatureRsaHonourGrandfathered esté activado; cada una se indica abajo."
   },
   "mode.requirements.kerberos-deprecated-enctypes.what": {
     "en": "d0088e020fb9a13e",
@@ -1574,17 +1586,5 @@
   "mode.why.default": {
     "en": "108a941d7ea44a81",
     "text": "el ajuste es solo para el modo de desarrollo."
-  },
-  "mode.requirements.xml-rsa-floor.what": {
-    "en": "733c9f83d366bffd",
-    "text": "Una firma XML solo se verifica con una clave RSA de al menos saml.xmlSignatureMinRsaBits"
-  },
-  "mode.requirements.xml-rsa-floor.development": {
-    "en": "8a5a4d572a9e85ce",
-    "text": "Sin mínimo (saml.xmlSignatureMinRsaBits es 0), así que se puede probar un socio con una clave de 1024 bits."
-  },
-  "mode.requirements.xml-rsa-floor.product": {
-    "en": "ff5ca754c3f0f442",
-    "text": "Una clave RSA de menos de 3072 bits se rechaza (STS-KEYS-0255) y un certificado con una no se registra (STS-KEYS-0256), salvo que su resumen esté en saml.xmlSignatureRsaExemptKeys. Una clave registrada antes de 1.2.0 sigue verificando durante 1.2.x mientras saml.xmlSignatureRsaHonourGrandfathered esté activado; cada una se indica abajo."
   }
 }

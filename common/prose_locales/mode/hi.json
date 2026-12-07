@@ -404,8 +404,8 @@
     "text": "2048 बिट से छोटी RSA कुंजी (RFC 7518 अनुभाग 3.3, COSE के लिए RFC 8230 अनुभाग 5) और अपने हैश आउटपुट से छोटी HMAC कुंजी (RFC 7518 अनुभाग 3.2) — client_secret_jwt के अंतर्गत छोटा client_secret — फिर भी सत्यापित होती हैं, ताकि एक रखने वाले क्लाइंट का अभ्यास हो सके। विनिर्देश से कमज़ोर: दोनों MUST हैं।"
   },
   "mode.requirements.jose-key-sizes.product": {
-    "en": "8b12ac348a51bb5b",
-    "text": "दोनों हस्ताक्षर जाँच पर अस्वीकार किए जाते हैं, साझा सत्यापक में, verifyJws() में और (RSA) WebAuthn कुंजी के लिए। निर्मित client_secret डिफ़ॉल्ट रूप से 48 यादृच्छिक बाइट है (oauth2.registeredSecretBytes), HS512 के लिए पर्याप्त लंबा। दोनों मोड में खाली HMAC कुंजी, 3 से कम या सम RSA घातांक (जालसाजी, कमज़ोर कुंजी नहीं), ROCA फ़िंगरप्रिंट वाला RSA मापांक (CVE-2017-15361), वह JWK जिसका use \"sig\" नहीं है या जिसके key_ops में \"verify\" नहीं है, और जो खंड कैननिकल base64url नहीं है, अस्वीकार किए जाते हैं।"
+    "en": "8f5a025a69b5ee60",
+    "text": "दोनों को हस्ताक्षर जाँच में अस्वीकार किया जाता है, साझा सत्यापक में, verifyJws() में और (RSA) किसी WebAuthn कुंजी के लिए। keys.peerRsaMinBits (डिफ़ॉल्ट 3072, NIST SP 800-57) से छोटी नई साझेदार RSA कुंजी भी अस्वीकार की जाती है; एक WebAuthn कुंजी और इस सेवा की अपनी कुंजियाँ 2048 पर रखी जाती हैं, और कम से कम 2048 बिट की पहले से पंजीकृत कुंजी keys.peerRsaHonourGrandfathered चालू रहने तक सत्यापित होती रहती है। जारी किया गया client_secret डिफ़ॉल्ट रूप से 48 यादृच्छिक बाइट का होता है (oauth2.registeredSecretBytes), जो HS512 के लिए पर्याप्त लंबा है। दोनों मोड में खाली HMAC कुंजी, 3 से कम या सम RSA घातांक (एक जालसाज़ी, कमज़ोर कुंजी नहीं), ROCA फ़िंगरप्रिंट वाला RSA मॉड्यूलस (CVE-2017-15361), ऐसा JWK जिसका use \"sig\" नहीं है या जिसके key_ops में \"verify\" नहीं है, और ऐसा खंड जो मानक base64url नहीं है, अस्वीकार किए जाते हैं।"
   },
   "mode.requirements.unapproved-curves.what": {
     "en": "3103323f7fdc6789",
@@ -430,6 +430,18 @@
   "mode.requirements.xml-ecdsa-curves.product": {
     "en": "83ca2ed6f0591c63",
     "text": "केवल P-256, P-384, P-521 और brainpoolP256r1 तथा उससे बड़े सत्यापित होते हैं, और secp256k1 जहाँ keys.acceptedSigningAlgorithms या keys.signingAlgorithms ES256K का नाम लेते हैं; कोई अन्य वक्र अस्वीकार होता है (STS-KEYS-0077) और उस पर प्रमाणपत्र पंजीकृत नहीं होता।"
+  },
+  "mode.requirements.xml-rsa-floor.what": {
+    "en": "733c9f83d366bffd",
+    "text": "XML हस्ताक्षर केवल कम से कम saml.xmlSignatureMinRsaBits की RSA कुंजी से सत्यापित होता है"
+  },
+  "mode.requirements.xml-rsa-floor.development": {
+    "en": "8a5a4d572a9e85ce",
+    "text": "कोई न्यूनतम नहीं (saml.xmlSignatureMinRsaBits 0 है), इसलिए 1024-बिट कुंजी वाले भागीदार को परखा जा सकता है।"
+  },
+  "mode.requirements.xml-rsa-floor.product": {
+    "en": "ff5ca754c3f0f442",
+    "text": "3072 बिट से कम की RSA कुंजी अस्वीकार होती है (STS-KEYS-0255) और ऐसी कुंजी वाला प्रमाणपत्र पंजीकृत नहीं होता (STS-KEYS-0256), जब तक उसका डाइजेस्ट saml.xmlSignatureRsaExemptKeys में न हो। 1.2.0 से पहले पंजीकृत कुंजी saml.xmlSignatureRsaHonourGrandfathered चालू रहने तक 1.2.x के दौरान सत्यापित करती रहती है; प्रत्येक नीचे सूचीबद्ध है।"
   },
   "mode.requirements.kerberos-deprecated-enctypes.what": {
     "en": "d0088e020fb9a13e",
@@ -1574,17 +1586,5 @@
   "mode.why.default": {
     "en": "108a941d7ea44a81",
     "text": "यह सेटिंग केवल विकास मोड के लिए है।"
-  },
-  "mode.requirements.xml-rsa-floor.what": {
-    "en": "733c9f83d366bffd",
-    "text": "XML हस्ताक्षर केवल कम से कम saml.xmlSignatureMinRsaBits की RSA कुंजी से सत्यापित होता है"
-  },
-  "mode.requirements.xml-rsa-floor.development": {
-    "en": "8a5a4d572a9e85ce",
-    "text": "कोई न्यूनतम नहीं (saml.xmlSignatureMinRsaBits 0 है), इसलिए 1024-बिट कुंजी वाले भागीदार को परखा जा सकता है।"
-  },
-  "mode.requirements.xml-rsa-floor.product": {
-    "en": "ff5ca754c3f0f442",
-    "text": "3072 बिट से कम की RSA कुंजी अस्वीकार होती है (STS-KEYS-0255) और ऐसी कुंजी वाला प्रमाणपत्र पंजीकृत नहीं होता (STS-KEYS-0256), जब तक उसका डाइजेस्ट saml.xmlSignatureRsaExemptKeys में न हो। 1.2.0 से पहले पंजीकृत कुंजी saml.xmlSignatureRsaHonourGrandfathered चालू रहने तक 1.2.x के दौरान सत्यापित करती रहती है; प्रत्येक नीचे सूचीबद्ध है।"
   }
 }

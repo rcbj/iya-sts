@@ -404,8 +404,8 @@
     "text": "ما زال مفتاح RSA دون 2048 بتًا (RFC 7518 القسم 3.3، وRFC 8230 القسم 5 لـ COSE) ومفتاح HMAC أقصر من خرج تجزئته (RFC 7518 القسم 3.2) — client_secret قصير ضمن client_secret_jwt — يُتحقق منهما، فيمكن تمرين عميل يحمل أحدهما. أضعف من المواصفة: كلاهما MUST."
   },
   "mode.requirements.jose-key-sizes.product": {
-    "en": "8b12ac348a51bb5b",
-    "text": "يُرفض كلاهما عند فحص التوقيع، في المتحقّق المشترك، وفي verifyJws() و(RSA) لمفتاح WebAuthn. يبلغ client_secret المسكوك 48 بايتًا عشوائيًا افتراضيًا (oauth2.registeredSecretBytes)، وهو يكفي لـ HS512. في كلا الوضعين يُرفض مفتاح HMAC فارغ، وأُس RSA أقل من 3 أو زوجي (تزوير لا مفتاح ضعيف)، ومعامل RSA يحمل بصمة ROCA (CVE-2017-15361)، وJWK ليست قيمة use فيه \"sig\" أو تخلو key_ops فيه من \"verify\"، وقطعة ليست base64url قانونيًا."
+    "en": "8f5a025a69b5ee60",
+    "text": "يُرفض كلاهما عند فحص التوقيع، في المتحقق المشترك، وفي verifyJws()، و(RSA) لمفتاح WebAuthn. ويُرفض أيضًا مفتاح RSA جديد لشريك أصغر من keys.peerRsaMinBits (3072 افتراضيًا، NIST SP 800-57)؛ ويُبقى مفتاح WebAuthn ومفاتيح هذه الخدمة نفسها عند 2048، ويستمر مفتاح مسجل مسبقًا لا يقل عن 2048 بت في التحقق ما دام keys.peerRsaHonourGrandfathered مفعّلًا. يتكون client_secret الصادر افتراضيًا من 48 بايت عشوائية (oauth2.registeredSecretBytes)، وهو طول كافٍ لـ HS512. وفي كلا الوضعين يُرفض مفتاح HMAC فارغ، وأس RSA أقل من 3 أو زوجي (تزوير لا مفتاح ضعيف)، ومعامل RSA يحمل بصمة ROCA (CVE-2017-15361)، وJWK لا تكون قيمة use فيه \"sig\" أو لا تتضمن key_ops فيه \"verify\"، ومقطع ليس base64url قياسيًا."
   },
   "mode.requirements.unapproved-curves.what": {
     "en": "3103323f7fdc6789",
@@ -430,6 +430,18 @@
   "mode.requirements.xml-ecdsa-curves.product": {
     "en": "83ca2ed6f0591c63",
     "text": "لا يُتحقق إلا من P-256 وP-384 وP-521 وbrainpoolP256r1 وما هو أكبر، ومن secp256k1 حيث تسمّي keys.acceptedSigningAlgorithms أو keys.signingAlgorithms القيمة ES256K؛ ويُرفض أي منحنًى آخر (STS-KEYS-0077) ولا تُسجَّل شهادة عليه."
+  },
+  "mode.requirements.xml-rsa-floor.what": {
+    "en": "733c9f83d366bffd",
+    "text": "لا يُتحقق من توقيع XML إلا بمفتاح RSA طوله saml.xmlSignatureMinRsaBits على الأقل"
+  },
+  "mode.requirements.xml-rsa-floor.development": {
+    "en": "8a5a4d572a9e85ce",
+    "text": "لا حد أدنى (saml.xmlSignatureMinRsaBits يساوي 0)، لذا يمكن تجربة شريك يحمل مفتاحًا بطول 1024 بت."
+  },
+  "mode.requirements.xml-rsa-floor.product": {
+    "en": "ff5ca754c3f0f442",
+    "text": "يُرفض مفتاح RSA الأقل من 3072 بت (STS-KEYS-0255) ولا تُسجَّل شهادة تحمله (STS-KEYS-0256)، ما لم تكن بصمته في saml.xmlSignatureRsaExemptKeys. يظل المفتاح المسجل قبل 1.2.0 يتحقق خلال 1.2.x ما دام saml.xmlSignatureRsaHonourGrandfathered مفعّلًا؛ وكل منها مدرج أدناه."
   },
   "mode.requirements.kerberos-deprecated-enctypes.what": {
     "en": "d0088e020fb9a13e",
@@ -1574,17 +1586,5 @@
   "mode.why.default": {
     "en": "108a941d7ea44a81",
     "text": "الإعداد لوضع التطوير فقط."
-  },
-  "mode.requirements.xml-rsa-floor.what": {
-    "en": "733c9f83d366bffd",
-    "text": "لا يُتحقق من توقيع XML إلا بمفتاح RSA طوله saml.xmlSignatureMinRsaBits على الأقل"
-  },
-  "mode.requirements.xml-rsa-floor.development": {
-    "en": "8a5a4d572a9e85ce",
-    "text": "لا حد أدنى (saml.xmlSignatureMinRsaBits يساوي 0)، لذا يمكن تجربة شريك يحمل مفتاحًا بطول 1024 بت."
-  },
-  "mode.requirements.xml-rsa-floor.product": {
-    "en": "ff5ca754c3f0f442",
-    "text": "يُرفض مفتاح RSA الأقل من 3072 بت (STS-KEYS-0255) ولا تُسجَّل شهادة تحمله (STS-KEYS-0256)، ما لم تكن بصمته في saml.xmlSignatureRsaExemptKeys. يظل المفتاح المسجل قبل 1.2.0 يتحقق خلال 1.2.x ما دام saml.xmlSignatureRsaHonourGrandfathered مفعّلًا؛ وكل منها مدرج أدناه."
   }
 }
