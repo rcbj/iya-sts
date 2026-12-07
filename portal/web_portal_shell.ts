@@ -79,6 +79,15 @@ class PortalShell {
    * Selects the column's open sections, for the runtime's `toggle`.
    */
   static readonly OPEN_SECTIONS = '.side details.navsec[open]';
+  /**
+   * The id of the navigation column's card, which the menu button controls
+   * on a phone (#2466).
+   */
+  static readonly NAV_CARD_ID = 'sts-portal-nav-card';
+  /**
+   * The class `.side` carries while the menu is open on a phone (#2466).
+   */
+  static readonly NAV_OPEN = 'navopen';
 
   /**
    * The parameters of a page's query that a redraw of it keeps.
@@ -420,7 +429,12 @@ class PortalShell {
       t.html('portal.shell.signOut') + '</button></form>' +
       PortalShell.accountMenu(page.accounts, page.subject, t) +
       PortalShell.chooser(t, me && me.locale, returnTo) + '</div></header>' +
-      '<div class="shell"><div class="side"><div class="card">' +
+      // THE MENU BUTTON (#2466): hidden on a wide screen, where the column
+      // is drawn as it always was. On a phone the column is folded behind
+      // it, so a page's content is the first thing on the screen.
+      '<div class="shell"><div class="side">' +
+      PortalShell.menuToggle(t) +
+      '<div class="card" id="' + PortalShell.NAV_CARD_ID + '">' +
       PortalShell.navBar(page.active, t, page.openSection,
                          me && me.offers) +
       '</div></div><div class="main">' +
@@ -430,6 +444,53 @@ class PortalShell {
       (page.message ? '<div class="ok">' + kit.esc(page.message) + '</div>'
                     : '') +
       page.cards + '</div></div>', true);
+  }
+
+  // THE MENU BUTTON (#2466). The smartphone layout is chosen by the screen
+  // width, in the stylesheet (`PortalKit`'s phone rules): below it the
+  // navigation column is folded behind this button, and above it the button
+  // is not displayed and the column is the one it always was. A BUTTON AND
+  // NOT A `<details>`, because a `<details>` cannot be held open by a media
+  // query, and a desktop must never meet a closed one. It opens and closes
+  // nothing but the column; a page drawn anew draws it closed.
+  /**
+   * Draws the button that shows and hides the navigation on a phone.
+   *
+   * @param t - the translator
+   * @returns the button's HTML
+   */
+  static menuToggle(t: Json): string {
+    return '<button type="button" class="navtoggle" aria-expanded="false" ' +
+      'aria-controls="' + PortalShell.NAV_CARD_ID + '" title="' +
+      kit.esc(t.text('portal.shell.menuTitle')) + '">' +
+      '<span class="navtoggleicon" aria-hidden="true"></span>' +
+      t.html('portal.shell.menu') + '</button>';
+  }
+
+  /**
+   * Opens or closes the navigation on a phone when a click lands on the
+   * menu button (#2466).
+   *
+   * @param target - the click's target
+   * @returns whether the click was the menu button's
+   */
+  static toggleMenu(target: Json): boolean {
+    let el = target;
+    while (el && !(el.classList && el.classList.contains('navtoggle'))) {
+      el = el.parentElement;
+    }
+    const side = el && el.parentElement;
+    if (!side || !side.classList) {
+      return false;
+    }
+    const open = !side.classList.contains(PortalShell.NAV_OPEN);
+    if (open) {
+      side.classList.add(PortalShell.NAV_OPEN);
+    } else {
+      side.classList.remove(PortalShell.NAV_OPEN);
+    }
+    el.setAttribute('aria-expanded', open ? 'true' : 'false');
+    return true;
   }
 
   // THE PERSON'S PHOTO (#719), this realm's own copy and nothing else: its

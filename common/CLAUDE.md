@@ -17088,6 +17088,19 @@ attributes a translated surface's shell carries — `data-sts-version`,
    the server-drawn rows it replaces taken out.
 
 
+### The card surfaces on a smartphone (#2466, 2026-12-07)
+
+`WebCardCss.PHONE_CSS`, the last block inside `themed()`, holds every rule a
+card surface has for a phone, all inside `WebCardCss.PHONE`
+(`(max-width:40rem)`); `tests/portal_phone_layout.js` 4 holds that it is one
+block, so a desktop is drawn as it was. The 380-pixel card plus its padding
+was wider than a phone and was squeezed against both edges; there it is the
+screen's width from the top (`align-content`, because the footer wraps the
+body's lines and `web_footer.ts` centres them), the variants' widths named so
+the later rule wins, check-box sentences hanging beside the box, a wide
+card's tables scrolling inside it, and buttons 44 pixels tall in border-box.
+The portal's phone layout is `portal/CLAUDE.md`'s.
+
 ## 3cm. THE MOCK RELYING PARTIES — DELETED (#592, 2026-10-12)
 
 `/wsfed/rp`, `/saml2/sp` and `/saml11/rp` were development-only

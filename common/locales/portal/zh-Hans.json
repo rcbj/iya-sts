@@ -75,6 +75,8 @@
   "nav.connected-accounts.label": "已连接的账户",
   "nav.connected-accounts.heading": "已连接的账户",
   "shell.navAria": "账户页面",
+  "shell.menu": "菜单",
+  "shell.menuTitle": "显示或隐藏账户页面列表。",
   "shell.signedInAs": "已登录为 <strong>{name}</strong>",
   "shell.signOut": "退出登录",
   "shell.signOutTitle": "结束此门户会话及其背后的单点登录会话——即此浏览器的会话。它不会撤销已签发给应用的令牌或票据；概览页面上的“退出所有登录”才会这样做。",

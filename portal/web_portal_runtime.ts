@@ -1789,6 +1789,11 @@ class PortalRuntime extends SpaClient {
         event.ctrlKey || event.shiftKey || event.altKey) {
       return;
     }
+    // THE MENU BUTTON (#2466): shown only on a phone, and it is not a link.
+    if (PortalShell.toggleMenu(event.target)) {
+      event.preventDefault();
+      return;
+    }
     // THE ACCOUNT MENU'S CONTROLS (#561), drawn only with several accounts
     // on.
     const asked = this.accounts.enabled

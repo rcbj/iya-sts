@@ -75,6 +75,8 @@
   "nav.connected-accounts.label": "Comptes connectés",
   "nav.connected-accounts.heading": "Comptes connectés",
   "shell.navAria": "Pages du compte",
+  "shell.menu": "Menu",
+  "shell.menuTitle": "Affiche ou masque la liste des pages du compte.",
   "shell.signedInAs": "Connecté en tant que <strong>{name}</strong>",
   "shell.signOut": "Se déconnecter",
   "shell.signOutTitle": "Met fin à cette session du portail et à la session d’authentification unique qui la porte — les sessions de ce navigateur. Les jetons et tickets déjà émis aux applications ne sont pas révoqués ; « Se déconnecter de tout », sur la page Vue d’ensemble, le fait.",

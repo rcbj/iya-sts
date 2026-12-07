@@ -75,6 +75,8 @@
   "nav.connected-accounts.label": "जुड़े हुए खाते",
   "nav.connected-accounts.heading": "जुड़े हुए खाते",
   "shell.navAria": "खाता पृष्ठ",
+  "shell.menu": "मेनू",
+  "shell.menuTitle": "खाता पृष्ठों की सूची दिखाता या छिपाता है।",
   "shell.signedInAs": "<strong>{name}</strong> के रूप में साइन इन",
   "shell.signOut": "साइन आउट",
   "shell.signOutTitle": "यह इस पोर्टल सत्र और उसके पीछे के साइन-ऑन सत्र को समाप्त करता है — इस ब्राउज़र के सत्र। यह अनुप्रयोगों को पहले से जारी टोकन या टिकट रद्द नहीं करता; अवलोकन पृष्ठ पर सब कुछ से साइन आउट ऐसा करता है।",

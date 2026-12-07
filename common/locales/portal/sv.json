@@ -75,6 +75,8 @@
   "nav.connected-accounts.label": "Anslutna konton",
   "nav.connected-accounts.heading": "Anslutna konton",
   "shell.navAria": "Kontosidor",
+  "shell.menu": "Meny",
+  "shell.menuTitle": "Visar eller döljer listan över kontosidor.",
   "shell.signedInAs": "Inloggad som <strong>{name}</strong>",
   "shell.signOut": "Logga ut",
   "shell.signOutTitle": "Avslutar den här portalsessionen och inloggningssessionen bakom den — den här webbläsarens sessioner. Den återkallar inte token eller biljetter som redan utfärdats till program; Logga ut från allt, på sidan Översikt, gör det.",

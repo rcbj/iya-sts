@@ -1126,6 +1126,38 @@ carried**, for #538's reason: a parameter a link put on the URL
 a write left is held in the runtime and drawn once, never on the URL, so there
 is no `done` to carry or to drop.
 
+## The smartphone layout: the column behind a Menu button (#2466, 2026-12-07)
+
+rcbj: optimise the portal for a phone, lose nothing, choose by screen size,
+and leave the desktop's look alone; the menu block was always at the top.
+**The width decides, in the stylesheet, and nothing else** — `PHONE` in
+`web_portal_kit.ts`, `(max-width:40rem)`, the same question
+`WebCardCss.PHONE` asks for the card surfaces. No user agent is read and the
+runtime never asks `matchMedia`.
+
+* **The frame draws `PortalShell.menuToggle()`** at the top of `.side`, before
+  the column's card (`NAV_CARD_ID`), closed, with `aria-controls` and
+  `aria-expanded`. Outside the query `.navtoggle{display:none}` is the ONLY
+  rule that names it — `tests/portal_phone_layout.js` 4 holds that — so a
+  desktop draws the frame as it did; the bytes of the frame changed by the
+  button and the card's id, which nothing else reads.
+* **A BUTTON AND NOT A `<details>`**: a `<details>` cannot be held open by a
+  media query, so a desktop could meet a closed one. The runtime's `onClick()`
+  hands the click to `PortalShell.toggleMenu()`, which flips `navopen` on
+  `.side`; a page drawn anew is drawn closed, which is what closes it after a
+  link is followed.
+* **On a phone** `.side` is sticky at the top on the page's colour, the card
+  is hidden until `navopen`, then shown in place with the sections stacked
+  (overriding `WebNavSections.narrowCss()`'s row, which still serves widths
+  between 40rem and 52rem) and links a finger's height. The cards lose
+  padding, the header's buttons shrink, the account menu's panel hangs from
+  the row so it opens inside the screen, and `.main .card` scrolls sideways
+  — Recent sign-ins is seven columns and two buttons a row, and dropping a
+  column would lose a control.
+* **The realm's banner and split header** keep their bleed to the screen's
+  edge with the phone's smaller body padding (`:root[...]`, to outrank
+  `BRAND_CSS`).
+
 ## `beginAuthentication()` and not a bare redirect
 
 **THAT RULE IS NOW ONE LAYER DOWN AND STILL DECIDES THE SHAPE.** `oidc_rp.js`

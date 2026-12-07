@@ -75,6 +75,8 @@
   "nav.connected-accounts.label": "Cuentas conectadas",
   "nav.connected-accounts.heading": "Cuentas conectadas",
   "shell.navAria": "Páginas de la cuenta",
+  "shell.menu": "Menú",
+  "shell.menuTitle": "Muestra u oculta la lista de páginas de la cuenta.",
   "shell.signedInAs": "Sesión iniciada como <strong>{name}</strong>",
   "shell.signOut": "Cerrar sesión",
   "shell.signOutTitle": "Termina esta sesión del portal y la sesión de inicio de sesión único que hay detrás: las sesiones de este navegador. No revoca los tokens ni los tickets ya emitidos a las aplicaciones; eso lo hace Cerrar sesión en todo, en la página Resumen.",
