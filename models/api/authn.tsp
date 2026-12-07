@@ -386,8 +386,7 @@ op `getOpenApi`(`responses/200/content/application~1json/schema`: {
         `content`:#{`application/json`:#{`schema`:null}}
       }
     },
-    `security`:#[],
-    `x-mirrors`:"GET /authn/login"
+    `security`:#[]
   })
 op `getNoStep`(
   `responses/200/content/application~1json/schema`: {

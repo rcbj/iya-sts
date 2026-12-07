@@ -10012,6 +10012,13 @@ const ENDPOINTS: EndpointEntry[] = [
     name: 'The sign-in API\'s OpenAPI document', specs: [],
     what: 'NON-SPEC (#571). Generated from the operation table and its ' +
           'body schemas.' },
+  { path: '/authn-api/pending', group: 'Authentication',
+    name: 'The sign-in shell with no pending id', specs: [],
+    what: 'NON-SPEC (#1342). Answered only when global.mtlsBaseUrl is ' +
+          'set. The arrival session is required. navigationToken and ' +
+          'signInAction are present only when certSignIn.handoff is also ' +
+          'on. An empty base is still a missing id. The screen\'s view ' +
+          'for a named sign-in stays /authn-api/pending/{id}.' },
   { path: '/authn-api/pending/:id', group: 'Authentication',
     name: 'What the sign-in screen offers', specs: [],
     what: 'NON-SPEC (#571). The screen\'s view for a pending sign-in, as ' +

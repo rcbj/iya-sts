@@ -136,6 +136,7 @@ foundation (`common/CLAUDE.md` 3cl), and the sign-in screen is the largest:
 |---|---|
 | `GET /authn-api` | the index: each operation and the page or control it `mirrors` (`action` naming the screen's button) |
 | `GET /authn-api/openapi.json` | generated from the table and the zod bodies (`account_api_spec.ts`'s converter) |
+| `GET /authn-api/pending` | the shell with no pending id, only when `global.mtlsBaseUrl` is set (#1342). `navigationToken` and `signInAction` are present only when `certSignIn.handoff` is also on. It does not take the screen's `mirrors` value: `GET /authn/login` stays the named sign-in's door |
 | `GET /authn-api/pending/{id}` | the screen's view, `csrf`, `uiLocales`, a locked person's `preferredLanguage` |
 | `GET /authn-api/pending/{id}/partners` | the chooser's view, the list resolved again; `go` to the screen with fewer than two |
 | `POST …/password`, `…/cancel`, `…/anonymous`, `…/email`, `…/passkey/options`, `…/passkey` | the screen's acts, each a closed (`.strict()`) body; `…/passkey/options` (which mints a challenge and names nobody) is counted per address on a `passkey-options` budget of its own since 2026-10-12, 429 with `Retry-After` past it (`STS-AUTHN-0332`, `tests/authn_api.js` 5i-ii) |
