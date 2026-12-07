@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6374** of them, in **60** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6375** of them, in **60** subsystems.
 
 ## Where a code appears
 
@@ -70,7 +70,7 @@ is an ordinary outcome.
 * [WS-Federation (`STS-WSFED`)](#sts-wsfed) — 32
 * [Federation (`STS-FED`)](#sts-fed) — 228
 * [OpenID Federation (`STS-OIDFED`)](#sts-oidfed) — 67
-* [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 266
+* [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 267
 * [LDAP directory (`STS-LDAP`)](#sts-ldap) — 186
 * [Attribute sources (`STS-ATTR`)](#sts-attr) — 15
 * [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 18
@@ -3493,7 +3493,7 @@ Raised from: kerberos/.
 | `STS-KRB-0146` | A PA-OTP-REQUEST did not decode, its encData was not under the armor key or did not open, or it answered no PA-OTP-CHALLENGE this KDC issued (or its timestamp was outside the tolerance). | RFC 6560 section 3.4: KDC_ERR_PREAUTH_FAILED (24), KDC_ERR_ETYPE_NOSUPP (14), KRB_AP_ERR_SKEW (37) |
 | `STS-KRB-0147` | A PA-OTP-REQUEST carried no otp-pin, and this KDC requires the password as the PIN. | RFC 6560 section 3.4: KDC_ERR_PIN_REQUIRED (97) |
 | `STS-KRB-0148` | A PA-OTP-REQUEST's otp-pin was not the person's password (it does not derive the Kerberos key the KDC holds; an app password never does). | RFC 6560 section 3.4: KDC_ERR_PREAUTH_FAILED (24) |
-| `STS-KRB-0149` | A PA-OTP-REQUEST's code was refused by the authenticator verifier: wrong, or no authenticator app enrolled. | RFC 6560 section 3.4: KDC_ERR_PREAUTH_FAILED (24) |
+| `STS-KRB-0149` | A PA-OTP-REQUEST's code was refused by the authenticator verifier: wrong, or no one-time code held (the second refused before the PIN is derived, #2488). | RFC 6560 section 3.4: KDC_ERR_PREAUTH_FAILED (24) |
 | `STS-KRB-0150` | A PA-OTP-REQUEST's code had already been used, at the KDC or at the sign-in screen (one step counter for both). | RFC 6238 section 5.2: KDC_ERR_PREAUTH_FAILED (24) |
 | `STS-KRB-0151` | A PA-OTP-REQUEST's code could not be proved unspent because the step store could not be asked. | KDC_ERR_PREAUTH_FAILED (24) |
 | `STS-KRB-0152` | A PA-OTP-REQUEST carried no otp-value (a hashed OTP or one used as key material), which this KDC did not ask for. | RFC 6560 section 3.6: KDC_ERR_PREAUTH_FAILED (24) |
@@ -3611,6 +3611,7 @@ Raised from: kerberos/.
 | `STS-KRB-0264` | A pure ML-KEM PKINIT request carried a clientDHNonce. The KEM reply has no field for it, so the request is refused KDC_ERR_PREAUTH_FAILED rather than answered as Diffie-Hellman (draft-ietf-kitten-pkinit-pqc, editor's copy). | KDC_ERR_PREAUTH_FAILED (24); draft-ietf-kitten-pkinit-pqc |
 | `STS-KRB-0265` | A person's Kerberos keys were derived again (a password set, or a verified sign-in at a raised krb5.s2kIterations) and the new key version supersedes the one in a keytab they exported (#59). kinit -k with that keytab is refused from now on; the person (or an administrator) exports a new one. Recorded on the audit row and logged once, when it happens. | none (an audit row; the derivation succeeded) |
 | `STS-KRB-0266` | The one-time backfill of exported person keytabs from the audit log (the krb5.keytab-export-backfill job) could not be made in a realm: the audit rows or a person's key information could not be read or written. Until it is made, a person whose keys are below the wanted count is warned that a keytab they may have exported will stop working. | none (the job fails and runs again) |
+| `STS-KRB-0267` | A PA-OTP-REQUEST's otp-value cannot be a one-time code: not six to ten digits, nor a YubiKey OTP. Refused before the PIN is derived, so a malformed request costs no PBKDF2 (#2488). | RFC 6560 section 3.4: KDC_ERR_PREAUTH_FAILED (24) |
 
 ## STS-LDAP
 

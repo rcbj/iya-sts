@@ -1094,6 +1094,25 @@ class Krb5Fast {
   // refusal. The order is the one the header argues: the nonce, the PIN (the
   // password), then the code.
   // -------------------------------------------------------------------------
+  // The shape of a one-time code, read before the PIN (#2488): six to ten
+  // digits once spaces and hyphens are taken out, or a YubiKey OTP (32 to
+  // 48 modhex characters, an even count). The verifiers judge the value
+  // itself. Hot path for a guesser; no Entering/Leaving pair.
+  /**
+   * Says whether a value has the shape of a one-time code.
+   *
+   * @param value - the otp-value as decoded
+   * @returns true when it could be a code
+   */
+  static codeShaped(value: unknown): boolean {
+    const s = String(value == null ? '' : value).replace(/[\s-]+/g, '');
+    if (/^[0-9]{6,10}$/.test(s)) {
+      return true;
+    }
+    return s.length >= 32 && s.length <= 48 && s.length % 2 === 0 &&
+           /^[cbdefghijklnrtuv]+$/i.test(s);
+  }
+
   /**
    * Checks an OTP request: the nonce, then the PIN (the person's password, by
    * the Kerberos key it derives), then the authenticator app code, spent once
@@ -1173,6 +1192,35 @@ class Krb5Fast {
       return this.refuse(97, 'STS-KRB-0147', 'this KDC requires the ' +
                          'password as the otp-pin (separate-pin-required)');
     }
+    // CHEAP REFUSALS BEFORE THE PIN (#2488). Deriving the PIN costs a full
+    // PBKDF2 at `krb5.s2kIterations` (600,000 in product), so a request
+    // that cannot succeed is refused before it is spent: a principal that
+    // holds no one-time code (the KDC offers OTP only to one that does, so
+    // the answer is already public), and a value that cannot be a code (six
+    // to ten digits, spaces and hyphens allowed, or a YubiKey OTP's 32 to 48
+    // modhex characters; RFC 6560's format). Neither depends on the
+    // password, so no timing tells a guesser anything about it. The CODE
+    // itself is still checked last: checking it spends the step. Both
+    // count as a failure at the `krb5-preauth` limit (code 24).
+    const otpName = client.name.length === 1 ? String(client.name[0]) : '';
+    let holdsCode = false;
+    try {
+      holdsCode = !!otpName &&
+                  typeof credentials.secondFactorDemand === 'function' &&
+                  !!(credentials.secondFactorDemand(otpName) || {}).totp;
+    } catch (e) {
+      log.debug('Caught in Krb5Fast.checkOtpRequest(): ' +
+                ((e && e.message) || e));
+      holdsCode = false;
+    }
+    if (!holdsCode) {
+      log.debug('Leaving Krb5Fast.checkOtpRequest(). No code held.');
+      return this.refuse(24, 'STS-KRB-0149', 'PREAUTH_FAILED');
+    }
+    if (!Krb5Fast.codeShaped(req.value)) {
+      log.debug('Leaving Krb5Fast.checkOtpRequest(). Not a code.');
+      return this.refuse(24, 'STS-KRB-0267', 'PREAUTH_FAILED');
+    }
     // THE PIN IS THE PASSWORD, checked as the KEY it derives: string-to-key
     // with this principal's own salt AND THE ITERATION COUNT THE HELD KEY WAS
     // MADE WITH (`krb5.s2kIterations`, `keyS2kparams()`), against the key the
@@ -1200,7 +1248,7 @@ class Krb5Fast {
     // step (`verifyTotpAsync()`, the cluster counter `authn.totp-step`) —
     // or, since #1955 P4, an HOTP token's code and its counter
     // (`authn.hotp-counter`), which the same door takes by kind.
-    const name = client.name.length === 1 ? String(client.name[0]) : '';
+    const name = otpName;
     let verdict: Json;
     try {
       verdict = name ? await credentials.verifyTotpAsync(name, req.value)

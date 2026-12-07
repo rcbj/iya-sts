@@ -16859,13 +16859,11 @@ const SETTINGS = [
                  'another count (krb5.s2kIterations) is always advertised ' +
                  'with its count, or a client would derive another key.' },
 
-  // ASVS 5.0.0 11.4.2 and 11.4.4. Product derived a person's RFC 8009
-  // Kerberos keys at 210,000 PBKDF2 iterations, OWASP's figure for
-  // PBKDF2-HMAC-SHA512, because enctype 20's SHA-384 shares that
-  // compression function. Enctype 19 is PBKDF2-HMAC-SHA256, and the figure
-  // this service states for that construction (`security.pbes2MinIterations`)
-  // is 600,000, so the product default is 600,000 for both enctypes. That
-  // is more work than the SHA-512 figure for enctype 20. Scaled from the
+  // ASVS 5.0.0 11.4.2 and 11.4.4. Enctype 19 is PBKDF2-HMAC-SHA256, and
+  // the figure this service states for that construction
+  // (`security.pbes2MinIterations`) is OWASP's 600,000, so the product
+  // default is 600,000 for both RFC 8009 enctypes. For enctype 20
+  // (SHA-384) that is more work than OWASP's PBKDF2-HMAC-SHA512 figure. Scaled from the
   // measurement at 210,000, it is about 63 ms for enctype 19 and 214 ms for
   // enctype 20, once per password set or first verify, on libuv's pool
   // (Web Crypto), and the same once per kinit on the client for the enctype
