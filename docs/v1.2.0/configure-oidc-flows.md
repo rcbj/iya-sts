@@ -19,6 +19,10 @@ development and product mode change. Read that section first. The OAuth 2.0
 grants themselves (code, refresh, client credentials, device, CIBA, token
 exchange and the assertion grants) are on that page too.
 
+[OpenID Connect and SAML, with idptools.com](oidc-saml-flow-demos.md) shows
+the smallest registration for each browser flow being made in the console and
+used, one short video per flow.
+
 * TOC
 {:toc}
 

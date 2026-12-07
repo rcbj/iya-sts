@@ -20,6 +20,11 @@ with every setting and its default. This page covers only what to fill in.
 explains the shared mechanics: the API token, the `api` shell helper used
 below, and the application page's forms.
 
+[OpenID Connect and SAML, with idptools.com](oidc-saml-flow-demos.md#8-saml-20-http-redirect-to-http-post)
+shows the smallest registration for the SAML 2.0 Redirect-to-POST and
+POST-to-POST profiles and the SAML 1.1 Browser/POST profile being made in the
+console and used, one short video each.
+
 * TOC
 {:toc}
 

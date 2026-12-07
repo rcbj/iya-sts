@@ -61,6 +61,12 @@ docker run --rm -p 8081:8081 iya-sts
 It runs from an image: part of the service is TypeScript, compiled while the
 image is built, and a checkout does not run on its own.
 
+To watch it before running it,
+[OpenID Connect and SAML, with idptools.com](oidc-saml-flow-demos.md) has ten
+short videos. Each one registers an application in product mode and signs a
+person in to it, once for every OpenID Connect flow in which a person signs in
+and once for each SAML browser profile.
+
 **https, and your browser will warn you once.** Every appconfig file here sets
 `global.https`, so the main port is TLS on the same certificate the LDAPS 636
 listener uses, issued under this service's own Root CA — which, in development
