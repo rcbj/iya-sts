@@ -16859,24 +16859,29 @@ const SETTINGS = [
                  'another count (krb5.s2kIterations) is always advertised ' +
                  'with its count, or a client would derive another key.' },
 
-  // ASVS 5.0.0 11.4.2 and 11.4.4 (rcbj, 2026-12-01): a person's Kerberos
-  // keys were derived at RFC 8009's 32,768 PBKDF2 iterations and nothing
-  // could raise it. 210,000 is OWASP's PBKDF2-HMAC-SHA512 figure, the
-  // compression function enctype 20's SHA-384 shares; it costs about 75 ms
-  // for enctype 20 and 22 ms for 19, once per password set or first verify,
-  // on libuv's pool (Web Crypto), and the same once per kinit on the client.
-  // `kerberos/krb5_person_keys.ts` reads it.
+  // ASVS 5.0.0 11.4.2 and 11.4.4. Product derived a person's RFC 8009
+  // Kerberos keys at 210,000 PBKDF2 iterations, OWASP's figure for
+  // PBKDF2-HMAC-SHA512, because enctype 20's SHA-384 shares that
+  // compression function. Enctype 19 is PBKDF2-HMAC-SHA256, and the figure
+  // this service states for that construction (`security.pbes2MinIterations`)
+  // is 600,000, so the product default is 600,000 for both enctypes. That
+  // is more work than the SHA-512 figure for enctype 20. Scaled from the
+  // measurement at 210,000, it is about 63 ms for enctype 19 and 214 ms for
+  // enctype 20, once per password set or first verify, on libuv's pool
+  // (Web Crypto), and the same once per kinit on the client for the enctype
+  // it uses. Development stays 0, RFC 8009's 32,768. The RFC 3962 enctypes
+  // stay at 4,096. `kerberos/krb5_person_keys.ts` reads it.
   { key: 'krb5.s2kIterations', group: 'Kerberos',
     label: 'PBKDF2 iterations for a person\'s new AES-SHA2 keys',
     env: 'KRB5_S2K_ITERATIONS', type: 'int',
-    dflt: strongerInProduct(210000, 0), derived: true,
+    dflt: strongerInProduct(600000, 0), derived: true,
     min: 0, max: 2000000, runtime: true,
     description: 'The PBKDF2 iteration count a person\'s new Kerberos keys ' +
                  'are derived with, for the RFC 8009 enctypes ' +
                  '(aes128-cts-hmac-sha256-128 and ' +
                  'aes256-cts-hmac-sha384-192). 0 is RFC 8009\'s own 32768, ' +
                  'the development default; product mode defaults to ' +
-                 '210000. The KDC advertises a count other than the ' +
+                 '600000. The KDC advertises a count other than the ' +
                  'default in PA-ETYPE-INFO2\'s s2kparams whatever ' +
                  'krb5.s2kparams says, so a client derives the same key. ' +
                  'Keys already stored keep the count they were made with ' +

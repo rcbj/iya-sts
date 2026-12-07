@@ -10,26 +10,26 @@
 // 11.4.2 and 11.4.4, rcbj 2026-12-01).
 //
 // `krb5.s2kIterations` is the count a person's new keys for the RFC 8009
-// enctypes are derived with: 210,000 in product, RFC 8009's 32,768 in
+// enctypes are derived with: 600,000 in product, RFC 8009's 32,768 in
 // development. The claims:
 //
 //   A. THE DERIVATION IS RFC 8009's AT ANY COUNT. An independent string-to-key
 //      written here from RFC 8009 section 4 (node's PBKDF2 and HMAC, not the
 //      service's Web Crypto path) reproduces RFC 8009 Appendix A's published
 //      keys at 32,768, and the service's `deriveKey()` agrees with it at
-//      210,000 for both enctypes.
-//   B. THE COUNT ASKED FOR: 32,768 in development, 210,000 in product, and
+//      600,000 for both enctypes.
+//   B. THE COUNT ASKED FOR: 32,768 in development, 600,000 in product, and
 //      the RFC 3962 enctypes keep 4,096 in both.
 //   C. IN A PRODUCT KDC (a child process):
 //      1. a record written before counts were stored (its keys at 32,768,
 //         no `iterations`) still pre-authenticates with a client key derived
 //         at the default, and ETYPE-INFO2 sends no s2kparams for it;
 //      2. the next verified sign-in derives it again: the record stores
-//         `iterations` 210,000 for enctypes 19 and 20 and 4,096 for 17 and
+//         `iterations` 600,000 for enctypes 19 and 20 and 4,096 for 17 and
 //         18, and the kvno moves up by one;
-//      3. ETYPE-INFO2 now SENDS s2kparams 210,000 for enctype 20, though
+//      3. ETYPE-INFO2 now SENDS s2kparams 600,000 for enctype 20, though
 //         `krb5.s2kparams` is `omit`;
-//      4. a client key derived at 210,000 pre-authenticates and one at the
+//      4. a client key derived at 600,000 pre-authenticates and one at the
 //         default no longer does.
 // ===========================================================================
 
@@ -46,7 +46,7 @@ const log = require('bunyan').createLogger({ name: 'kerberos_s2k_iterations',
   level: process.env.LOG_LEVEL || 'info' });
 
 const ROOT = path.join(__dirname, '..');
-const RAISED = 210000;
+const RAISED = 600000;
 
 // RFC 8009 Appendix A: pass phrase "password", the salt below, 32768
 // iterations.
@@ -471,7 +471,7 @@ async function productChild() {
   out.newKvno = upgraded ? upgraded.kvno : null;
 
   out.newInfo2 = (await asReq(20, null)).info;
-  out.newAsRaised = await asReq(20, await clientKey(20, 210000));
+  out.newAsRaised = await asReq(20, await clientKey(20, 600000));
   out.newAsDefault = await asReq(20, await clientKey(20, 0));
   out.newAs18 = await asReq(18, await clientKey(18, 0));
   return out;
@@ -665,7 +665,7 @@ module.exports = {
   name: 'kerberos_s2k_iterations',
   describe: 'A person\'s RFC 8009 Kerberos keys at krb5.s2kIterations: the ' +
             'derivation is RFC 8009\'s at any count (independent ' +
-            'implementation, Appendix A), 210000 in product and 4096 kept ' +
+            'implementation, Appendix A), 600000 in product and 4096 kept ' +
             'for RFC 3962, the count stored with the keys, old records ' +
             'verifying and upgraded at the next kvno, and s2kparams sent ' +
             'for a non-default count',
