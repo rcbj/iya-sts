@@ -425,7 +425,16 @@ const STYLE_AS_WRITTEN =
   '.usermenu{position:static}' +
   '.pagehead button,.usermenu>summary{padding:6px 10px;font-size:.85em}' +
   '.usermenupanel{max-width:calc(100vw - 1rem);box-sizing:border-box}' +
+  // The details' margin is for the folds in a card; in the header it set
+  // Switch user below the row's other buttons.
+  '.pagehead details.usermenu{margin:0}' +
   '.shell{gap:10px}' +
+  // A TABLE WIDER THAN A PHONE scrolls sideways inside its card rather than
+  // widening the page: Recent sign-ins has seven columns and two buttons a
+  // row, and none of them may be dropped. The card is the scroll box, and
+  // nothing in a card is positioned against it (the certificate dialog and
+  // the second-authorization bar are fixed to the screen).
+  '.main .card{overflow-x:auto}' +
   '.side{position:sticky;top:0;z-index:25;flex:1 1 100%;' +
   'padding:6px 0;background:var(--sts-page,#f4f4f7)}' +
   '.navtoggle{display:flex;align-items:center;gap:10px;width:100%;' +

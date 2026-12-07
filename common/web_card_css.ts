@@ -306,13 +306,25 @@ class WebCardCss {
    */
   static readonly PHONE_CSS =
     '@media ' + WebCardCss.PHONE + '{' +
-    'body{align-items:flex-start}' +
+    // The card at the top of the screen, not centred in it: the body's
+    // lines (the card, the footer) wrap, and wrapped lines share the
+    // spare height unless `align-content` says otherwise. `html` outranks
+    // the footer's own `body:has(>.sts-footer)`, which centres them.
+    'body,html body:has(>.sts-footer){align-items:flex-start;' +
+    'align-content:flex-start}' +
     '.card,.card.wide,.card.consent,.card.gnap,.card.tls{width:100%;' +
     'max-width:none;box-sizing:border-box;margin:0;padding:20px 16px;' +
     'border-radius:0;border-left:0;border-right:0;box-shadow:none}' +
     ':root[data-sts-layout] body>.card{margin:0}' +
-    'label.chk{font-weight:400}' +
-    'button,a.fedbtn{min-height:44px}' +
+    // The wide card's tables (the SPNEGO pages) scroll sideways inside
+    // the card rather than widening the page.
+    '.card.wide table{display:block;overflow-x:auto}' +
+    // A check box's sentence hangs beside the box rather than under it.
+    'label.chk{font-weight:400;padding-left:1.6em;text-indent:-1.6em}' +
+    // The request's details at the foot wrap between words where they can.
+    '.meta{word-break:normal;overflow-wrap:anywhere}' +
+    // Border-box, so a link drawn as a button is no taller than it was.
+    'button,a.fedbtn{min-height:44px;box-sizing:border-box}' +
     'input[type=text],input[type=password]{font-size:16px;padding:10px}' +
     '}';
 
