@@ -7124,9 +7124,8 @@ function mlkemJoseKdf(sharedSecret, algorithmId, keyBytes) {
   log.debug('Entering mlkemJoseKdf(). ' + algorithmId);
   const id = Buffer.from(String(algorithmId), 'utf8');
   const x = Buffer.concat([i2osp(id.length, 4), id, i2osp(keyBytes * 8, 4)]);
-  // OpenSSL's EVP_MAC. @types/node 24.13.5 predates node 24.22.0, which
-  // added crypto.createMac; the call below is the documented API.
-  // @ts-ignore the declarations lag the runtime this service pins.
+  // OpenSSL's EVP_MAC, node 24.22.0's crypto.createMac. Its declaration is
+  // types/node-crypto-mac.d.ts until @types/node catches up (#2493).
   const out = nodeCrypto.createMac('kmac256', Buffer.from(sharedSecret), {
     outputLength: keyBytes, customization: Buffer.alloc(0)
   }).update(x).final();

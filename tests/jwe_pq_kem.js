@@ -529,6 +529,44 @@ function kdfAndSettings(t) {
             'pqc-kem-05 KMAC256, ' + keyBytes + '-octet key, PartyU/V ' +
             'left out, S empty', '');
   });
+  // NIST SP 800-185's KMAC256 samples 4, 6 and 5 (#2493): the published
+  // key, data, customization and 512-bit output, against the OpenSSL
+  // primitive mlkemJoseKdf() calls. These are an external answer; the
+  // noble comparison above is a second implementation, not an answer.
+  const kmacKey = Buffer.from(Array.from({ length: 32 }, function (_, i) {
+    return 0x40 + i;
+  }));
+  const kmacLong = Buffer.from(Array.from({ length: 200 }, function (_, i) {
+    return i;
+  }));
+  const tagged = Buffer.from('My Tagged Application', 'ascii');
+  [{ n: 4, data: Buffer.from([0, 1, 2, 3]), s: tagged,
+     out: '20C570C31346F703C9AC36C61C03CB64C3970D0CFC787E9B79599D273A68D2F7' +
+          'F69D4CC3DE9D104A351689F27CF6F5951F0103F33F4F24871024D9C27773A8DD' },
+   { n: 5, data: kmacLong, s: Buffer.alloc(0),
+     out: '75358CF39E41494E949707927CEE0AF20A3FF553904C86B08F21CC414BCFD691' +
+          '589D27CF5E15369CBBFF8B9A4C2EB17800855D0235FF635DA82533EC6B759B69' },
+   { n: 6, data: kmacLong, s: tagged,
+     out: 'B58618F71F92E1D56C1B8C55DDD7CD188B97B4CA4D99831EB2699A837DA2E4D9' +
+          '70FBACFDE50033AEA585F1A2708510C32D07880801BD182898FE476876FC8965' }
+  ].forEach(function (sample) {
+    const got = nodeCrypto.createMac('kmac256', kmacKey, {
+      outputLength: 64, customization: sample.s
+    }).update(sample.data).final().toString('hex').toUpperCase();
+    t.check(got === sample.out, 'SP 800-185 KMAC256 sample ' + sample.n +
+            ' through OpenSSL\'s createMac', got);
+  });
+  // A 64-octet derivation, beyond the three AES key lengths: the output
+  // length is KMAC's L, so a longer key is not a prefix of a shorter one.
+  const long = crypto.hpke.mlkemJoseKdf(ss, 'A256GCM', 64);
+  const expected64 = Buffer.from(kmac(ss, Buffer.concat([
+    u32('A256GCM'.length), Buffer.from('A256GCM'), u32(64 * 8)]),
+    { dkLen: 64, personalization: new Uint8Array(0) }));
+  t.check(long.length === 64 && long.equals(expected64) &&
+          !long.subarray(0, 32).equals(
+            crypto.hpke.mlkemJoseKdf(ss, 'A256GCM', 32)),
+          'pqc-kem-05 KMAC256, a 64-octet key: L is the output length, ' +
+          'so it is not the 32-octet key extended', '');
   const src = fs.readFileSync(path.join(__dirname, '..', 'common',
                                         'crypto.js'), 'utf8');
   const start = src.indexOf('function mlkemJoseKdf(');
