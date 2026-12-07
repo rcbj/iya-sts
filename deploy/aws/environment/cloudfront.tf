@@ -17,7 +17,8 @@
 #   * TWO NAMES. CloudFront ends TLS, so no client certificate reaches a node
 #     through it, and it speaks only HTTP. `public_hostname` goes to CloudFront
 #     and stays the issuer; `direct_hostname` stays on the load balancer for
-#     everything else, under the same allowlist as ever.
+#     everything else, under the same allowlist as ever. The task sets
+#     STS_MTLS_BASE_URL to that direct name (#1342).
 #   * THE ALLOWLIST IS A WAF WEB ACL. The load balancer's security group now
 #     admits every edge, so `allowed_cidrs` is enforced here for this door. It
 #     holds IPv4 only, and IPv6 is OFF because of that: an IPv6 viewer would

@@ -889,6 +889,11 @@ listener was needed; and the certificate DOES map to a directory entry through
 only the NAMING is reused and no `ou=users` entry is created, because a PEP is
 a component and that container counts people.
 
+A machine client of this PDP, of the remote PEP, or of SCIM that needs
+mutual TLS uses the direct base in `global.mtlsBaseUrl` when that is set,
+and the relative `/scim/v2` paths are not given a host
+(`oauth-oidc/CLAUDE.md`, 3an).
+
 What this section did not settle was the DIRECTION, and it reads as though a
 push were assumed ("policy push"). **It is a pull.** See below.
 

@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6344** of them, in **59** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6351** of them, in **59** subsystems.
 
 ## Where a code appears
 
@@ -77,7 +77,7 @@ is an ordinary outcome.
 * [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 35
 * [SCIM 2.0 (`STS-SCIM`)](#sts-scim) — 85
 * [SPIFFE (`STS-SPIFFE`)](#sts-spiffe) — 158
-* [TLS and client certificates (`STS-TLS`)](#sts-tls) — 90
+* [TLS and client certificates (`STS-TLS`)](#sts-tls) — 97
 * [OpenID4VCI, OpenID4VP and DID (`STS-VC`)](#sts-vc) — 174
 * [Shared Signals, CAEP and RISC (`STS-SSF`)](#sts-ssf) — 145
 * [Risk scoring (`STS-RISK`)](#sts-risk) — 58
@@ -4260,6 +4260,13 @@ Raised from: tls/.
 | `STS-TLS-0088` | A write of the outbound TLS profiles, rules or default was refused because a profile carrying a client certificate is the default or is named by a domain suffix or a CIDR rule: it would be sent to servers no rule names one by one. Such a profile is named only by exact hosts, addresses or URL prefixes. | 400; nothing is written |
 | `STS-TLS-0089` | Outbound TLS connections under a profile are refused because the dialer names its own cipher list (an SDK's, such as GRPC_SSL_CIPHER_SUITES) and it shares no suite with the profile's: the intersection is offered, and here it is empty. Logged once per change of state. | a warning log line; the dialer's own failure |
 | `STS-TLS-0090` | Outbound TLS connections under a profile are refused because the dialer's own maxVersion is below the profile's minVersion (a dialer held to TLS 1.2 against a profile with disableTls12): they could complete no handshake. Logged once per change of state. | a warning log line; the dialer's own failure |
+| `STS-TLS-0091` | A write of global.mtlsBaseUrl was refused: not an https origin with a host and no path, query or userinfo (the default port 443 omitted), the same host as the pinned public issuer, a host absent from tls.hostnames, the public issuer not yet pinned, or the main port does not ask for a client certificate and no custom listener does (#1342). Nothing is stored. | — |
+| `STS-TLS-0092` | global.edgeProxies is set, global.mtlsBaseUrl is empty and no custom listener asks for a client certificate, so mutual TLS is not advertised: the two RFC 8705 methods leave the three auth-method lists and tls_client_certificate_bound_access_tokens is omitted (#1342). Logged once per process when that state begins. | none (logged) |
+| `STS-TLS-0093` | A cross-host certificate handoff arrived with no proof, or with a proof that does not match the one minted for that handoff (#1342). The row is not consumed. | HTTP 400 |
+| `STS-TLS-0094` | A certificate handoff continue, or POST /tls/sign-in, arrived from an address in global.edgeProxies. The certificate on that connection is the edge's, not a viewer's (#1342). | HTTP 403 |
+| `STS-TLS-0095` | A navigation token or a continuation named nothing this service minted: unknown, expired or already used, and it was never a handoff id (#1342). A handoff row that is no longer issued stays STS-TLS-0074. A direct-name transfer that could not be minted is the same code. | HTTP 400; HTTP 500 when the transfer cannot be minted; the code is not in the body |
+| `STS-TLS-0096` | An address in global.edgeProxies is also pinned as an RFC 9440 trusted proxy, so a forwarded client certificate from that peer is not adopted (#1342). Logged once per process. An edge peer is never that proxy. | none (logged) |
+| `STS-TLS-0097` | POST /authn/certificate/holder or POST /authn/certificate/accept arrived with no Origin, an Origin other than the pinned public issuer, or an X-CSRF-Token that is not the arrival session's (#1342). Nothing is written. | HTTP 403; the code is not in the body |
 
 ## STS-VC
 

@@ -57,6 +57,9 @@ locals {
     STS_KEYS_SOURCE            = "persisted"
     STS_CLUSTER_MODE           = "active-active"
     STS_PUBLIC_BASE_URL        = local.public_base_url
+    # The direct name, only while CloudFront is the public door (#1342).
+    # certSignIn.handoff and authn.cookieDomain stay unset.
+    STS_MTLS_BASE_URL          = local.cloudfront ? "https://${local.direct_host}" : ""
     STS_TLS_HOSTNAMES          = join(",", distinct([local.public_host, local.direct_host, aws_lb.main.dns_name, "localhost"]))
     STS_PROXY_PROTOCOL         = "v2"
     # BEHIND CLOUDFRONT the PROXY header's peer is an edge and the client is in

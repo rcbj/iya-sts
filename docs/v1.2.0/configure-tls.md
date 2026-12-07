@@ -305,6 +305,19 @@ session carries `amr ["swk"]` and `acr "1"`, or `hwk` (and `sc`) when the
 certificate's key is on an attested hardware token or smart card. A browser
 that already holds a session keeps it.
 
+`global.mtlsBaseUrl`, when set, does not add a field to that object for a
+browser navigation. A program that sends no `Sec-Fetch-*` headers may also
+see `mtls_sign_in`, the direct name's `GET /tls/sign-in`. That member is
+not part of the shape above, and the answer carries no navigation token.
+
+A document navigation of this address that presents no certificate, while
+that base is set, answers 303 to the pinned `/authn/login` with an empty
+query and an empty fragment. No session starts. A document navigation that
+presents a verified certificate starts the session on the direct host and
+answers 303 to the same screen with `certxfer` and `h` in the fragment.
+The person confirms there; nothing is redeemed on arrival. See
+[Presenting a client certificate](cdn.md#presenting-a-client-certificate).
+
 The main port **asks** every connection for a client certificate and requires
 none, so nothing needs turning on. If you have set
 `tls.mainPortDisableOptionalClientCertificate`, this route can never see a
@@ -882,6 +895,15 @@ listener on another host name needs `authn.cookieDomain` to name a domain both
 are under, and a mapping that breaks this is refused (`STS-CORE-0155`). Read
 [The sign-on session across host names](listeners.md#the-sign-on-session-across-host-names)
 first.
+
+A CDN's direct name is not that second host. `global.mtlsBaseUrl` does not
+widen the cookie, and `authn.cookieDomain` stays unset: a `__Host-` cookie
+cannot carry a `Domain`. The screen offers the certificate control only
+when `certSignIn.handoff` is on. The base alone does not. A continuation
+comes back in the fragment as `certcont` and `h`, or as `certxfer` and `h`
+when the session started on the direct name. The fragment never carries
+`c` or `t`. See
+[Presenting a client certificate](cdn.md#presenting-a-client-certificate).
 
 A handoff lasts five minutes and is used once. An expired, used or unknown
 one, or any one while `certSignIn.handoff` is off, is answered 400

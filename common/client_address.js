@@ -236,6 +236,31 @@ function peerOf(req) {
   return normalise(socket.remoteAddress);
 }
 
+/**
+ * Whether the post-PROXY-rewrite peer is in `global.edgeProxies` (#1342).
+ * False on a request worker: the front already decided, and the worker
+ * trusts the certificate the front snapshotted. Does not remove the edge
+ * secret. Not true of every `global.trustedProxies` address.
+ *
+ * @param req - the request
+ * @returns true when the peer is an edge
+ */
+function peerInEdgeProxies(req) {
+  log.debug("Entering peerInEdgeProxies().");
+  if (fromFrontProcess(req)) {
+    log.debug("Leaving peerInEdgeProxies(). From the front.");
+    return false;
+  }
+  const theRanges = edgeRanges();
+  if (!theRanges.configured) {
+    log.debug("Leaving peerInEdgeProxies(). None configured.");
+    return false;
+  }
+  const inside = inRanges(peerOf(req), theRanges);
+  log.debug("Leaving peerInEdgeProxies(). " + inside);
+  return inside;
+}
+
 function forwardedFor(req) {
   log.debug("Entering forwardedFor().");
   const raw = String(((req && req.headers) || {})['x-forwarded-for'] || '');
@@ -549,5 +574,6 @@ module.exports = {
   parseRanges: parseRanges,
   inRanges: inRanges,
   peerAddressOf: peerOf,
+  peerInEdgeProxies: peerInEdgeProxies,
   reset: reset
 };

@@ -529,6 +529,36 @@ app.use(function forwardedClientCertificateLazily(req, res, next) {
 });
 
 // ---------------------------------------------------------------------------
+// AN EDGE'S HANDSHAKE CERTIFICATE IS NOT A VIEWER'S (#1342). After the RFC
+// 9440 adopter, which has already refused to adopt a header from an edge,
+// and before cell placement and the request pool, so the snapshot the pool
+// sends is this view. Not applied to every trustedProxies address, and not
+// on a request worker (peerInEdgeProxies is false there). The property is
+// defined, not assigned: an HTTP/2 socket getter has no setter. A HOT PATH.
+// ---------------------------------------------------------------------------
+app.use(function emptyEdgeCertificate(req, res, next) {
+  let edge = false;
+  try {
+    edge = require('./client_address').peerInEdgeProxies(req);
+  } catch (e) {
+    // A peer that cannot be classified keeps the socket it arrived on.
+    log.debug("Caught in emptyEdgeCertificate(): " +
+              ((e && e.message) || e));
+    edge = false;
+  }
+  if (edge && req.socket) {
+    const view = require('./forwarded_client_certificate')
+      .emptyView(req.socket);
+    Object.defineProperty(req, 'socket', { value: view, configurable: true,
+                                           writable: true });
+    Object.defineProperty(req, 'connection', { value: view,
+                                               configurable: true,
+                                               writable: true });
+  }
+  next();
+});
+
+// ---------------------------------------------------------------------------
 // THE AMBIENT REQUEST, for the one thing a signer needs a request for and
 // cannot be handed one: the ORIGIN of the `x5u` address a signed token carries
 // (common/jose_certificate_header.js, 2026-09-13). Entered for the life of the

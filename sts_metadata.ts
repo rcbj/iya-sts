@@ -5374,7 +5374,15 @@ const ENDPOINTS: EndpointEntry[] = [
           '(tls.trustedProxyCertificates and tls.trustedProxyAddresses, ' +
           'off by default), the certificate is RFC 9440\'s Client-Cert ' +
           'and Client-Cert-Chain, verified here as a handshake\'s would ' +
-          'be; from anybody else those headers are removed.' },
+          'be; from anybody else those headers are removed. When ' +
+          'global.mtlsBaseUrl is set (#1342), a document navigation that ' +
+          'presents no certificate is sent to the pinned public sign-in ' +
+          'screen, a verified certificate that starts a session on a ' +
+          'document navigation returns as certxfer, and a program that ' +
+          'sends no Sec-Fetch headers is answered as before with ' +
+          'mtls_sign_in and no navigation token. POST carries the ' +
+          'navigation token in the body and is single-use on the home ' +
+          'cell; an edge peer and a dead token are access_denied.' },
   { path: '/authn/certificate/continue', group: 'TLS',
     name: 'Certificate sign-in on its own listener',
     specs: ['rfc8446', 'rfc5280', 'fips201'],
@@ -5388,7 +5396,25 @@ const ENDPOINTS: EndpointEntry[] = [
           'requests carry it), and the browser is sent back to the screen, ' +
           'which continues as its holder. An unknown, used or expired ' +
           'handoff is answered 400, and one arriving without the starting ' +
-          'browser\'s session 403.' },
+          'browser\'s session 403. A cross-host handoff (#1342) is a POST ' +
+          'whose body carries the proof; the browser is sent to the pinned ' +
+          'public issuer with certcont and h in the fragment. A GET of ' +
+          'that handoff writes nothing.' },
+  { path: '/authn/certificate/accept', group: 'TLS',
+    name: 'Accept a certificate continuation',
+    specs: ['rfc8446', 'rfc5280'],
+    what: 'POST. The public host consumes a cross-host certificate ' +
+          'continuation (#1342). Flow A still requires the cookie session ' +
+          'and the pending id. Flow B (certxfer) replaces sts_session with ' +
+          'a new handle for the direct-name session and does not call ' +
+          'startSession() on the arrival row. Origin and the arrival ' +
+          'session\'s CSRF token fail closed.' },
+  { path: '/authn/certificate/holder', group: 'TLS',
+    name: 'The holder of a certificate continuation',
+    specs: ['rfc8446', 'rfc5280'],
+    what: 'POST. Returns the holder\'s name for a live certificate ' +
+          'continuation (#1342) and writes nothing. Origin and the arrival ' +
+          'session\'s CSRF token fail closed.' },
   { path: '/tls/server-certificate', group: 'TLS', name: 'The server ' +
       'certificate (PEM)',
     specs: ['rfc5280'],
@@ -9986,6 +10012,13 @@ const ENDPOINTS: EndpointEntry[] = [
     name: 'The sign-in API\'s OpenAPI document', specs: [],
     what: 'NON-SPEC (#571). Generated from the operation table and its ' +
           'body schemas.' },
+  { path: '/authn-api/pending', group: 'Authentication',
+    name: 'The sign-in shell with no pending id', specs: [],
+    what: 'NON-SPEC (#1342). Answered only when global.mtlsBaseUrl is ' +
+          'set. The arrival session is required. navigationToken and ' +
+          'signInAction are present only when certSignIn.handoff is also ' +
+          'on. An empty base is still a missing id. The screen\'s view ' +
+          'for a named sign-in stays /authn-api/pending/{id}.' },
   { path: '/authn-api/pending/:id', group: 'Authentication',
     name: 'What the sign-in screen offers', specs: [],
     what: 'NON-SPEC (#571). The screen\'s view for a pending sign-in, as ' +

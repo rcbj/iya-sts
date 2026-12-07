@@ -179,10 +179,19 @@ class WebAuthnLogin {
   static form(v: Json, t: Json, ctx: Json): string {
     const esc = WebAuthnLogin.esc;
     if (!v.screen) {
-      return '<form method="post" action="/authn/login"><p class="sub">' +
-        t.html('authn.login.noScreen') + '</p><div class="row"><button ' +
-        'type="submit" id="kc-cancel" name="action" value="cancel" ' +
-        'class="secondary">' + t.html('authn.login.cancel') +
+      const nav = v.certificate && v.certificate.signInAction
+        ? '<form method="post" id="kc-certificate-nav" action="' +
+          esc(String(v.certificate.signInAction)) + '">' +
+          '<input type="hidden" name="navigationToken" ' +
+          'id="navigation-token" value=""><div class="row"><button ' +
+          'type="submit" id="kc-certificate-nav-go">' +
+          t.html('authn.options.certificateHandoffButton') +
+          '</button></div></form>'
+        : '';
+      return nav + '<form method="post" action="/authn/login"><p ' +
+        'class="sub">' + t.html('authn.login.noScreen') + '</p><div ' +
+        'class="row"><button type="submit" id="kc-cancel" name="action" ' +
+        'value="cancel" class="secondary">' + t.html('authn.login.cancel') +
         '</button></div></form>';
     }
     const autofill = v.passkey && !(ctx && ctx.autofill === false);
@@ -280,6 +289,23 @@ class WebAuthnLogin {
     // THE HANDOFF (#2012): no certificate yet, and a listener that asks for
     // one. A plain link, because the browser has to make a new connection
     // there for the smart card to sign; the listener sends it back here.
+    if (c && !c.name && c.proof && c.handoffAction) {
+      return '<div class="row cert">' +
+        kit.note(t.html('authn.options.certificateHandoff') +
+          (c.mfaNote ? ' <span id="certificate-mfa-note">' +
+                       t.html('authn.options.certificateMfaNote') + '</span>'
+                     : '')) +
+        (c.refused ? kit.note('<span id="certificate-handoff-refused">' +
+                              WebAuthnLogin.esc(String(c.refused)) +
+                              '</span>') : '') +
+        '<form method="post" action="' +
+        WebAuthnLogin.esc(String(c.handoffAction)) + '">' +
+        '<input type="hidden" name="proof" value="' +
+        WebAuthnLogin.esc(String(c.proof)) + '">' +
+        '<button type="submit" id="kc-certificate-handoff" class="fedbtn">' +
+        t.html('authn.options.certificateHandoffButton') +
+        '</button></form></div>';
+    }
     if (c && !c.name && c.handoff) {
       return '<div class="row cert">' +
         kit.note(t.html('authn.options.certificateHandoff') +

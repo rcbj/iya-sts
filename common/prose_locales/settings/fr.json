@@ -92,8 +92,8 @@
     "text": "Faire confiance aux en-têtes transmis"
   },
   "global.trustProxy|description": {
-    "en": "4369282d9208f4aa",
-    "text": "Croire X-Forwarded-Proto et X-Forwarded-Host — ce que définit un proxy inverse qui termine TLS pour indiquer ce que le CLIENT a utilisé. ACTIVEZ-LE lorsque quelque chose se trouve devant ce service, sinon les métadonnées publieront des URL http:// à des clients qui l’ont atteint en https, et chaque preuve DPoP sera refusée pour avoir nommé le véritable point de terminaison. Laissez-le DÉSACTIVÉ lorsque rien ne s’y trouve : sans proxy, ce sont des en-têtes ordinaires que n’importe quel client peut définir, et les croire permet à un appelant de choisir ce que ce service pense être son propre émetteur et ses propres points de terminaison. Surveillance → Connexion TLS montre ce qu’une requête portait réellement et ce qui en a été cru. NOTEZ que ce service ne lit jamais un certificat client depuis un en-tête (X-Client-Cert et apparentés), dans aucun des deux modes — un certificat transmis est un certificat que n’importe qui peut falsifier."
+    "en": "d44f516181f84aa3",
+    "text": "Croire X-Forwarded-Proto et X-Forwarded-Host — ce que définit un proxy inverse qui termine TLS pour indiquer ce que le CLIENT a utilisé. ACTIVEZ-LE lorsque quelque chose se trouve devant ce service, sinon les métadonnées publieront des URL http:// à des clients qui l’ont atteint en https, et chaque preuve DPoP sera refusée pour avoir nommé le véritable point de terminaison. Laissez-le DÉSACTIVÉ lorsque rien ne s’y trouve : sans proxy, ce sont des en-têtes ordinaires que n’importe quel client peut définir, et les croire permet à un appelant de choisir ce que ce service pense être son propre émetteur et ses propres points de terminaison. Surveillance → Connexion TLS montre ce qu’une requête portait réellement et ce qui en a été cru. Un certificat client est lu sur la connexion TLS. Le certificat transmis de la RFC 9440 n’est lu que depuis un proxy épinglé à la fois par tls.trustedProxyCertificates et par tls.trustedProxyAddresses. Une adresse de global.edgeProxies n’est jamais ce proxy : un en-tête de certificat venant d’une périphérie de CDN n’est pas un certificat client."
   },
   "global.edgeProxies|label": {
     "en": "591313440f888675",
@@ -198,6 +198,14 @@
   "global.publicBaseUrl|description": {
     "en": "c6a5bafc2817dc61",
     "text": "Le schéma, l’hôte et le port par lesquels ce service est atteint, tels qu’un client devrait les nommer — https://idp.example.com, sans chemin. Vide (la valeur par défaut), elle est lue sur chaque requête, ce qui permet à un même processus de répondre correctement sous chacun des noms par lesquels il est atteint. Définie, elle est la base de chaque émetteur, URL de métadonnées, redirection et origine que construit ce service, quel que soit l’en-tête Host porté par une requête — ce que souhaite un fournisseur d’identité déployé — et elle l’emporte aussi sur global.trustProxy. Le préfixe de chemin d’un domaine de confiance est toujours ajouté."
+  },
+  "global.mtlsBaseUrl|label": {
+    "en": "05b49a9e5aded93c",
+    "text": "URL de base du TLS mutuel"
+  },
+  "global.mtlsBaseUrl|description": {
+    "en": "879f4459f0c1fdc6",
+    "text": "L’origine https — schéma et hôte, sans chemin, le port par défaut 443 omis — où un client présente un certificat. Vide (la valeur par défaut), elle laisse les mtls_endpoint_aliases de la RFC 8705 sur l’émetteur public, ce qui est juste lorsque la négociation de cet émetteur demande un certificat et faux derrière un CDN qui termine TLS. Définie, les alias de jeton, de révocation, d’introspection, de PAR et de userinfo utilisent cette origine plus le préfixe du domaine. L’émetteur reste global.publicBaseUrl (ou le oauth2.issuer épinglé). Un écouteur personnalisé qui demande un certificat l’emporte encore. L’hôte doit différer de l’émetteur public, figurer dans tls.hostnames et être une porte qui demande un certificat. Cela n’élargit pas le cookie de connexion. Le contrôle de certificat du navigateur exige toujours certSignIn.handoff."
   },
   "global.corsOrigins|label": {
     "en": "fa1c0f0704aa6f45",

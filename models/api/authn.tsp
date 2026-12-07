@@ -313,7 +313,7 @@ op `getOpenApi`(`responses/200/content/application~1json/schema`: {
 
 @js(#{
     `additionalProperties`:false,
-    `properties`:#{`name`:#{`type`:"string"},`mfaNote`:#{`type`:"boolean"},`handoff`:#{`type`:"string",`description`:"Where `certSignIn.handoff` is on and no certificate has arrived yet (#2012): the link to the listener that asks for a smart card or certificate, `/authn/certificate/continue?h=…`, with `name` empty."},`refused`:#{`type`:"string",`description`:"What that listener refused last, in English, or empty (#2012)."}},
+    `properties`:#{`name`:#{`type`:"string"},`mfaNote`:#{`type`:"boolean"},`handoff`:#{`type`:"string",`description`:"Where `certSignIn.handoff` is on and no certificate has arrived yet (#2012): the link to the listener that asks for a smart card or certificate, `/authn/certificate/continue?h=…`, with `name` empty."},`handoffAction`:#{`type`:"string",`description`:"Where the certificate listener is another host (#1342): the POST action on that host. The proof is the body, not the URL."},`proof`:#{`type`:"string",`description`:"The cross-host handoff proof, posted to `handoffAction` (#1342). Absent on the same-host link."},`signInAction`:#{`type`:"string",`description`:"Where the sign-in shell has no pending id and `certSignIn.handoff` is on (#1342): the direct name's `POST /tls/sign-in`. The navigation token is not a member of this object."},`refused`:#{`type`:"string",`description`:"What that listener refused last, in English, or empty (#2012)."}},
     `$types`:#["object","null"]
   }) @hoisted model get_authn_api_pending__id__r200_application_json_view_certificate_h4 {}
 
@@ -360,6 +360,55 @@ op `getOpenApi`(`responses/200/content/application~1json/schema`: {
     },
     `$types`:#["object","null"]
   }) @hoisted model get_authn_api_pending__id__r200_application_json_view_wallet_h8 {}
+
+@endpoint("/authn-api/pending",
+  "get",
+  #{
+    `operationId`:"getNoStep",
+    `tags`:#["Sign-in"],
+    `summary`:"The sign-in shell when no pending sign-in is named",
+    `description`:"Answered only when `global.mtlsBaseUrl` is set (#1342). The arrival session is required. `navigationToken` and `signInAction` are present only when that base is set and `certSignIn.handoff` is on; otherwise the answer is `ok`, `csrf` and `view`, and neither field. `navigationToken` is not a member of `view`.\n\nThe door of `GET /authn/login` with no `authn` query.",
+    `responses`:#{
+      `200`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"Refused: the mutual-TLS base is empty, so a missing id is still a missing id.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"Refused: no arrival session.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[]
+  })
+op `getNoStep`(
+  `responses/200/content/application~1json/schema`: {
+    `ok`?: boolean;
+    `csrf`?: string;
+    `navigationToken`?: string;
+    `signInAction`?: string;
+    `view`?: {
+      `screen`?: boolean;
+      `certificate`?: get_authn_api_pending__id__r200_application_json_view_certificate_h4;
+    }
+  },
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/400/content/application~1json/schema`: WithOkNextErrorsEtc5,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/403/content/application~1json/schema`: WithOkNextErrorsEtc5,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkNextErrorsEtc5): void;
+
 
 @endpoint("/authn-api/pending/{id}",
   "get",

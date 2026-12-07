@@ -20106,6 +20106,51 @@ const CODES = [
       '(a dialer held to TLS 1.2 against a profile with disableTls12): ' +
       'they could complete no handshake. Logged once per change of state.',
     spec: 'a warning log line; the dialer\'s own failure' },
+  { code: 'STS-TLS-0091',
+    summary: 'A write of global.mtlsBaseUrl was refused: not an https ' +
+      'origin with a host and no path, query or userinfo (the default ' +
+      'port 443 omitted), the same host as the pinned public issuer, a ' +
+      'host absent from tls.hostnames, the public issuer not yet pinned, ' +
+      'or the main port does not ask for a client certificate and no ' +
+      'custom listener does (#1342). Nothing is stored.',
+    spec: '' },
+  { code: 'STS-TLS-0092',
+    summary: 'global.edgeProxies is set, global.mtlsBaseUrl is empty and ' +
+      'no custom listener asks for a client certificate, so mutual TLS is ' +
+      'not advertised: the two RFC 8705 methods leave the three ' +
+      'auth-method lists and tls_client_certificate_bound_access_tokens ' +
+      'is omitted (#1342). Logged once per process when that state begins.',
+    spec: 'none (logged)' },
+  { code: 'STS-TLS-0093',
+    summary: 'A cross-host certificate handoff arrived with no proof, or ' +
+      'with a proof that does not match the one minted for that handoff ' +
+      '(#1342). The row is not consumed.',
+    spec: 'HTTP 400' },
+  { code: 'STS-TLS-0094',
+    summary: 'A certificate handoff continue, or POST /tls/sign-in, ' +
+      'arrived from an address in global.edgeProxies. The certificate on ' +
+      'that connection is the edge\'s, not a viewer\'s (#1342).',
+    spec: 'HTTP 403' },
+  { code: 'STS-TLS-0095',
+    summary: 'A navigation token or a continuation named nothing this ' +
+      'service minted: unknown, expired or already used, and it was never ' +
+      'a handoff id (#1342). A handoff row that is no longer issued stays ' +
+      'STS-TLS-0074. A direct-name transfer that could not be minted is ' +
+      'the same code.',
+    spec: 'HTTP 400; HTTP 500 when the transfer cannot be minted; the ' +
+      'code is not in the body' },
+  { code: 'STS-TLS-0096',
+    summary: 'An address in global.edgeProxies is also pinned as an RFC ' +
+      '9440 trusted proxy, so a forwarded client certificate from that ' +
+      'peer is not adopted (#1342). Logged once per process. An edge peer ' +
+      'is never that proxy.',
+    spec: 'none (logged)' },
+  { code: 'STS-TLS-0097',
+    summary: 'POST /authn/certificate/holder or POST ' +
+      '/authn/certificate/accept arrived with no Origin, an Origin other ' +
+      'than the pinned public issuer, or an X-CSRF-Token that is not the ' +
+      'arrival session\'s (#1342). Nothing is written.',
+    spec: 'HTTP 403; the code is not in the body' },
   { code: 'STS-VC-0001',
     summary: 'An oid4vci encryption setting names no content encryption ' +
       '(enc) this issuer implements, so the implemented list is ' +

@@ -45,6 +45,59 @@ wrong region is relayed or refused there as before.
 New certificates name the direct host in their CRL and OCSP addresses. The nodes'
 own certificate carries both names.
 
+## Presenting a client certificate
+
+The public name stays the issuer. A client that has to present a
+certificate dials the direct name. Set `global.mtlsBaseUrl`
+(`STS_MTLS_BASE_URL`) to `https://<direct host>`: scheme and host, no path,
+query or userinfo, and port 443 omitted. The AWS task sets that when
+CloudFront is on
+([CloudFront in front of the load balancer](aws-cluster.md#cloudfront-in-front-of-the-load-balancer)).
+GCP and Azure use the same variable and do not set it. A single-region GCP
+deployment lists no `global.edgeProxies`, so an empty base keeps today's
+self-alias: the mutual-TLS aliases equal the canonical endpoints.
+
+With the base set, `mtls_endpoint_aliases` names the token, revocation,
+introspection, pushed-authorization and userinfo endpoints on that origin,
+plus the realm prefix. The issuer does not move. A custom listener that
+asks for a certificate still wins over the base for the alias host.
+Discovery fetched on the direct host — `Host` is that host;
+`X-Forwarded-Host` is not read — answers 303 to the same path on the
+pinned public issuer, `Cache-Control: no-store`. The `Location` is not
+built from `Host`.
+
+Leave the base empty while `global.edgeProxies` is set and no custom
+listener asks for a certificate. Mutual TLS is then not advertised.
+`tls_client_auth` and `self_signed_tls_client_auth` leave the three
+authentication-method lists, and
+`tls_client_certificate_bound_access_tokens` is omitted (`STS-TLS-0092`,
+logged once). `global.trustedProxies` alone does not do that. A value the
+write rule refuses is not stored (`STS-TLS-0091`): the host must differ
+from the pinned issuer, be listed in `tls.hostnames`, and be a door that
+asks for a certificate.
+
+No client-certificate header is forwarded or trusted through the edge. An
+address in `global.edgeProxies` is not an RFC 9440 proxy, even when it is
+also pinned as one (`STS-TLS-0096`, logged once). The request is given an
+empty client-certificate view. A certificate-bound token presented at the
+public name, where that certificate is not on the connection, is still
+invalid (`STS-OAUTH-0091`).
+
+The sign-on cookie stays host-only. Do not set `authn.cookieDomain` to
+share it with the direct name: a `__Host-` cookie cannot carry a `Domain`.
+The browser's certificate control still needs `certSignIn.handoff`, which
+stays off. The base alone publishes the aliases and does not show the
+control. A browser that opens `GET /tls/sign-in` on the direct name with
+no certificate is sent to the pinned sign-in screen. One that presents a
+verified certificate starts the session on the direct name and returns to
+that screen to confirm it. See
+[Sign in with a client certificate](configure-tls.md#sign-in-with-a-client-certificate).
+
+AuthZEN's `access_evaluation_endpoint` uses the direct base only when
+caller authentication is mutual TLS (unset or `mtls`) and the base is set.
+A bearer caller stays on the public name. `policy_decision_point` stays
+the public identifier.
+
 ## What the edge caches
 
 Only the static surfaces: every `*.js` and `*.css` file and everything under
@@ -76,6 +129,7 @@ node the name points at its own load balancer.
 ## Limits
 
 * Certificate sign-in and RFC 8705 mutual TLS work only at the direct name.
+  See [Presenting a client certificate](#presenting-a-client-certificate).
 * CloudFront limits a URL to 8,192 bytes and an origin's first byte to 60
   seconds; the GCP and Azure patterns use a 60-second origin timeout too.
 * The AWS allowlist is IPv4 only, so IPv6 is off at CloudFront.
