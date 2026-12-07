@@ -351,6 +351,7 @@ async function test() {
   });
 
   await setting(DEV, "global.mode", "product");
+  await setting(DEV, "security.blockPrivateAddresses", true);
   r = await call("GET", realmBase(DEV) + "/admin-api/xacml/peps");
   check("product: the XACML view reports the stored nudge skip as NOT in " +
         "force", function () {
@@ -430,6 +431,7 @@ async function test() {
     assert.ok(/product mode/.test(r.text), r.text.slice(0, 300));
   });
   await setting(DEV, "global.mode", "development");
+  await setting(DEV, "security.blockPrivateAddresses", false);
   r = await create(token, "http://" + HOST + ":9/events");
   check("development: the same stream is created with it on", function () {
     assert.ok(r.status === 200 || r.status === 201, r.text.slice(0, 300));

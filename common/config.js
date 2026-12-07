@@ -1754,13 +1754,37 @@ const SETTINGS = [
 
   { key: 'security.outboundAllowedHosts', group: 'Web security',
     label: 'Hosts this service may dial',
-    env: 'STS_SECURITY_OUTBOUND_ALLOWED_HOSTS', type: 'csv', dflt: '',
+    env: 'STS_SECURITY_OUTBOUND_ALLOWED_HOSTS', type: 'csv', dflt: '*',
     runtime: true,
-    description: 'If set, an outbound request a partner, client or caller can ' +
-                 'influence may reach only these hosts. Comma separated: an ' +
-                 'exact name, or a leading dot for a whole domain, such as ' +
-                 '.example.com. Empty, the default, allows any public host. ' +
-                 'Internal addresses are refused either way in product mode.' },
+    description: '`*` is the default and allows any host name. An exact ' +
+                 'name, or a leading dot for a whole domain such as ' +
+                 '.example.com, names the hosts. Empty blocks every host, ' +
+                 'including the hosts of `devices.androidStatusUrl`, ' +
+                 '`risk.mdsUrl` and `risk.breachApiUrl`. A list that names ' +
+                 'other hosts still leaves those three diallable. A public ' +
+                 'IP address is not dialled in product mode. Private ' +
+                 'addresses are dialled unless ' +
+                 '`security.blockPrivateAddresses` is on. A cloud metadata ' +
+                 'address is never dialled in product mode.' },
+
+  // Off, product dials a private address and pins it. On, product refuses
+  // one, which is what a deployment that must not reach its own network asks
+  // for. A literal public IP and a cloud metadata address are refused in
+  // product either way (`federation/federation_http.ts`).
+  { key: 'security.blockPrivateAddresses', group: 'Web security',
+    label: 'Block private addresses',
+    env: 'STS_SECURITY_BLOCK_PRIVATE_ADDRESSES', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'Off, the default, an outbound request may reach a ' +
+                 'private, loopback, link-local or reserved address, and ' +
+                 'product mode pins the connection to the address that was ' +
+                 'checked. On, product mode refuses those addresses, except ' +
+                 'the hosts of `devices.androidStatusUrl`, `risk.mdsUrl` ' +
+                 'and `risk.breachApiUrl`. A cloud metadata address is ' +
+                 'refused either way. A literal public IP address is ' +
+                 'refused in product mode either way; name the host ' +
+                 'instead. Development mode dials every address whatever ' +
+                 'this says.' },
 
   // THE LEAVING NOTICE (ASVS 5.0.0 3.7.3): a link on the portal, the front
   // page, the reports application or the console that leaves this service
@@ -1777,8 +1801,11 @@ const SETTINGS = [
                  'this service first shows where it goes, with Continue ' +
                  'and Cancel. On, a link to a host named in Hosts this ' +
                  'service may dial opens without the notice, and that list ' +
-                 'is written into those pages for the browser to read. ' +
-                 'Off, the default, every outside site asks first.' },
+                 'is written into those pages for the browser to read. A ' +
+                 'single asterisk, which is that list\'s default, names ' +
+                 'every host, so turning this on without narrowing the ' +
+                 'list trusts every outside site. Off, the default, every ' +
+                 'outside site asks first.' },
 
   // SENSITIVE VALUES MASKED (ASVS 5.0.0 14.2.6): the console and the portal
   // draw a telephone number, a date of birth, a home address, identity
@@ -8470,10 +8497,12 @@ const SETTINGS = [
                  'Google\'s Android key attestation status list from (#256): ' +
                  'Google\'s own address by default. Fetched through the ' +
                  'outbound rules every published document is ' +
-                 '(`federation.outbound`, https, internal addresses refused ' +
-                 'in product), with no redirect and a cap of its own. Empty ' +
-                 'dials nobody; the list can still be uploaded on ' +
-                 'Monitoring → Risk.' },
+                 '(`federation.outbound`, https). A public IP address is ' +
+                 'refused in product mode, and a private address is dialled ' +
+                 'unless `security.blockPrivateAddresses` is on; this host ' +
+                 'is dialled either way, with no redirect and a cap of its ' +
+                 'own. Empty dials nobody; the list can still be uploaded ' +
+                 'on Monitoring → Risk.' },
   { key: 'devices.androidStatusRefreshS', group: 'Devices',
     label: 'Download the Android status list every (seconds)',
     env: 'STS_DEVICES_ANDROID_STATUS_REFRESH_S', type: 'int', dflt: 86400,
@@ -9894,27 +9923,30 @@ const SETTINGS = [
                  'under hard-fail a certificate whose only list is at such ' +
                  'an address is REFUSED (STS-PKI-0188) — its status could ' +
                  'not be established.' },
-  // THE INTERNAL HOSTS A REVOCATION FETCH MAY REACH IN PRODUCT (#2403, ASVS
+  // THE INTERNAL HOSTS A REVOCATION FETCH MAY REACH UNPINNED (#2403, ASVS
   // 5.0.0 1.3.6). A certificate names its CRL and OCSP addresses, so in
-  // product they are vetted and pinned like every other outbound request
-  // and an internal address is refused. An enterprise CA publishing its CRL
-  // on an internal host is the case this list exists for, so upgrading such
-  // a deployment is one setting rather than revocation no longer checked.
+  // product they are vetted and pinned like every other outbound request.
+  // A private address is dialled unless security.blockPrivateAddresses is
+  // on. An enterprise CA publishing its CRL on an internal host is the case
+  // this list exists for: a listed host is dialled and not pinned, which is
+  // what a deployment that must not pin its own resolver asks for.
   { key: 'pki.revocationInternalHosts', group: 'PKI',
     label: 'Internal hosts revocation may be fetched from',
     env: 'STS_PKI_REVOCATION_INTERNAL_HOSTS', type: 'csv', dflt: '',
     runtime: true,
     description: 'In product mode a CRL distribution point, OCSP responder ' +
-                 'or LDAP directory a certificate names is not dialled ' +
-                 'when its host resolves to a loopback, private, ' +
-                 'link-local or reserved address (STS-PKI-0326). Hosts ' +
-                 'listed here are dialled anyway: comma separated, an ' +
-                 'exact name or a leading dot for a whole domain, such as ' +
-                 '.pki.example.internal. Use it for a certificate authority ' +
-                 'that publishes its revocation on an internal host. ' +
+                 'or LDAP directory a certificate names is dialled when its ' +
+                 'host is a private, loopback, link-local or reserved ' +
+                 'address, and the connection is pinned to the address that ' +
+                 'was checked, unless `security.blockPrivateAddresses` is ' +
+                 'on, when such a host is refused (STS-PKI-0326). Hosts ' +
+                 'listed here are dialled anyway and not pinned: comma ' +
+                 'separated, an exact name or a leading dot for a whole ' +
+                 'domain, such as .pki.example.internal. A literal public ' +
+                 'IP address is still refused unless it is listed here. ' +
                  'Empty, the default, lists none. Development mode dials ' +
-                 'internal addresses whatever this says, and ' +
-                 'security.outboundAllowedHosts still applies.' },
+                 'every address unpinned whatever this says, and ' +
+                 '`security.outboundAllowedHosts` still applies.' },
   { key: 'pki.revocationLdapCaFile', group: 'PKI',
     label: 'CA certificates for ldaps revocation directories',
     env: 'STS_PKI_REVOCATION_LDAP_CA_FILE', type: 'string', dflt: '',
@@ -11605,8 +11637,10 @@ const SETTINGS = [
                  'like its ID Token. The POSTs go out after the sign-out has ' +
                  'answered, through the outbound policy ' +
                  '(federation.outbound, https with the certificate verified, ' +
-                 'and no ' +
-                 'internal address in product mode), and each outcome is an ' +
+                 'and, in product, a private address dialled and pinned ' +
+                 'unless security.blockPrivateAddresses is on, while a ' +
+                 'literal public IP address and a cloud metadata address ' +
+                 'are refused), and each outcome is an ' +
                  'audit row. A session that EXPIRES sends too while ' +
                  'oauth2.backchannelLogoutOnExpiry is on, and so does one an ' +
                  'administrator disables. Each delivery is a persisted row ' +
@@ -19651,7 +19685,9 @@ const SETTINGS = [
                  'appended to it. The operator\'s address — a mirror, or an ' +
                  'internal copy of the service — never a caller\'s. Every ' +
                  'request goes through the outbound rules ' +
-                 '(federation.outbound, TLS verified in product mode).' },
+                 '(`federation.outbound`, TLS verified in product mode). ' +
+                 'This host stays diallable when a public IP address is ' +
+                 'refused or `security.blockPrivateAddresses` is on.' },
 
   { key: 'risk.breachCacheMinutes', group: 'Risk',
     label: 'Keep a range answer (minutes)',
@@ -19695,8 +19731,11 @@ const SETTINGS = [
                  'the BLOB arrives by upload, the dataset directory or the ' +
                  'install-time loader as before. Fetched through the ' +
                  'outbound rules every published document is ' +
-                 '(`federation.outbound`, https, internal addresses refused ' +
-                 'in product), with no redirect, and imported only under a ' +
+                 '(`federation.outbound`, https). A public IP address is ' +
+                 'refused in product mode, and a private address is dialled ' +
+                 'unless `security.blockPrivateAddresses` is on; this host ' +
+                 'is dialled either way, with no redirect, and imported ' +
+                 'only under a ' +
                  'recorded acceptance of `fido-mds3`\'s terms and after the ' +
                  'full MDS3 verification; an older or equal serial is a ' +
                  'rollback and is refused.' },

@@ -544,8 +544,8 @@
     "text": "若此用戶端要求上述通知帶有 `iss` 與 `sid` 則為 TRUE——Front-Channel Logout 1.0 section 2 的 frontchannel_logout_session_required。這很重要，因為在一個瀏覽器中有多個工作階段的 RP，沒有 sid 就無法分辨是哪一個結束了，而 RFC 7591 section 2 將省略的布林值視為 FALSE 而非未知——因此此處沒有值表示用戶端沒有要求，這與用戶端未註冊是不同的事實。"
   },
   "applications.schema.attributes.oauthBackchannelLogoutUri.what": {
-    "en": "3b143ba0baa349f2",
-    "text": "「使用者登出時本服務 POST Logout Token 的位置」——OpenID Connect Back-Channel Logout 1.0 section 2.2 的 backchannel_logout_uri。此用戶端曾在其上獲簽發授權回應的工作階段每次登出，都會在登出回應之後，以伺服器對伺服器的方式透過外送原則傳送一個（https 並驗證憑證；在產品模式下不得為內部位址）。與前端通道 URI 一樣是「單一」值：規格為每個用戶端定義一個。https 且不含片段；http 只適用於機密用戶端，且只在外送原則允許透過 http 傳送時（federation.outboundAllowHttp、開發模式；section 2.2，#123）。"
+    "en": "219ecdd46107eeac",
+    "text": "「使用者登出時本服務 POST Logout Token 的位置」——OpenID Connect Back-Channel Logout 1.0 section 2.2 的 backchannel_logout_uri。此用戶端曾在其上獲簽發授權回應的工作階段每次登出，都會在登出回應之後，以伺服器對伺服器的方式透過外送原則傳送一個（https 並驗證憑證；產品模式下撥打並固定私有位址，除非開啟 security.blockPrivateAddresses，並拒絕字面公共 IP 與雲中繼資料位址）。與前端通道 URI 一樣是「單一」值：規格為每個用戶端定義一個。https 且不含片段；http 只適用於機密用戶端，且只在外送原則允許透過 http 傳送時（federation.outboundAllowHttp、開發模式；section 2.2，#123）。"
   },
   "applications.schema.attributes.oauthBackchannelLogoutSessionRequired.what": {
     "en": "ceb948059d9c1807",
@@ -676,8 +676,8 @@
     "text": "「用戶端的公開金鑰」，以 JWKS 文件表示——private_key_jwt 據以驗證的內容（RFC 7591 `jwks`）。這是 RFC 9700 section 2.5「建議」的非對稱憑證，也是此處唯一「不是」秘密的憑證屬性：它是公開金鑰資料，對任何讀取它的人都毫無價值，這正是偏好它勝過共用秘密的全部理由。"
   },
   "applications.schema.attributes.oauthJwksUri.what": {
-    "en": "99f551bf8039ea17",
-    "text": "RFC 7591 `jwks_uri`，https。自 #120 起，在需要金鑰時依 federation/federation_http.ts 的外送原則「擷取」（https、不重新導向、大小上限、在產品模式下拒絕內部位址），快取 oauth2.clientJwksCacheS，對未知的 kid 最多每 oauth2.clientJwksRefetchS 重新擷取一次。絕不與 `oauthJwks` 並存：RFC 7591 section 2 只允許兩者之一。"
+    "en": "7f17368fa96a03d9",
+    "text": "RFC 7591 `jwks_uri`，https。自 #120 起，在需要金鑰時依 federation/federation_http.ts 的外送原則「擷取」（https、不重新導向、大小上限、產品模式下撥打並固定私有位址，除非開啟 security.blockPrivateAddresses，並拒絕字面公共 IP 與雲中繼資料位址），快取 oauth2.clientJwksCacheS，對未知的 kid 最多每 oauth2.clientJwksRefetchS 重新擷取一次。絕不與 `oauthJwks` 並存：RFC 7591 section 2 只允許兩者之一。"
   },
   "applications.schema.attributes.oauthIntrospectionSignedResponseAlg.what": {
     "en": "d3d0457a7d5c2198",

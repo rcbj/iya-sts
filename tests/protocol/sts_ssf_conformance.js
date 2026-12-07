@@ -247,9 +247,10 @@ function typeOf(set) {
 // issuer, addressed to the stream's aud, with the state and a txn — and the
 // header the receiver asked for, which the peer refuses a push without.
 // Answers how many checks ran; none, saying so, in a run with no peer.
-// In a product stack the push is refused instead (STS-SSF-0158: product
-// dials no private address, and the peer is on one), and that refusal is
-// what is asserted, as sts_backchannel_logout.js's product realm does.
+// In a product stack the push is refused instead (STS-SSF-0158, with
+// security.blockPrivateAddresses on, and the peer on a private address),
+// and that refusal is what is asserted, as sts_backchannel_logout.js's
+// product realm does. The default would dial the peer.
 // ---------------------------------------------------------------------------
 async function pushToTheTestPeer(issuer) {
   log.debug("Entering pushToTheTestPeer().");
@@ -291,11 +292,15 @@ async function pushToTheTestPeer(issuer) {
     assert.strictEqual(r.status, 204, r.text);
   });
   if (await serviceFacts.isProduct(realmApi)) {
-    // PRODUCT DOES NOT DIAL A PRIVATE ADDRESS (#1492, ASVS 5.0.0 1.3.6), and
-    // every test stack keeps the peer on one, so what is asserted there is
-    // the refusal (rcbj, 2026-11-10; sts_backchannel_logout.js's product
-    // realm makes the same argument): the push lands on the stream's
-    // dead-letter queue under STS-SSF-0158 and nothing reaches the peer.
+    // WITH security.blockPrivateAddresses, PRODUCT DOES NOT DIAL A PRIVATE
+    // ADDRESS (#1492, ASVS 5.0.0 1.3.6), and every test stack keeps the
+    // peer on one, so what is asserted there is the refusal (rcbj,
+    // 2026-11-10; sts_backchannel_logout.js's product realm makes the same
+    // argument): the push lands on the stream's dead-letter queue under
+    // STS-SSF-0158 and nothing reaches the peer. The default would dial it.
+    await ok(realmApi + "/config/set",
+             { key: "security.blockPrivateAddresses", value: "true" },
+             "blocked private addresses for the product push");
     let letter = null;
     for (let i = 0; i < 60 && !letter; i += 1) {
       const d = await call("GET", realmApi + "/ssf/dead-letters?dlstream=" +
@@ -326,6 +331,9 @@ async function pushToTheTestPeer(issuer) {
     });
     await ok(realmApi + "/config/reset", { key: "ssf.pushCaFile" },
              "reset ssf.pushCaFile");
+    await ok(realmApi + "/config/reset",
+             { key: "security.blockPrivateAddresses" },
+             "reset security.blockPrivateAddresses");
     log.debug("Leaving pushToTheTestPeer(). Product refused the push.");
     return 4;
   }

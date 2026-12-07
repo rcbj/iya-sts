@@ -646,15 +646,17 @@ into `common/pki_cloud_anchors.json`). Five decisions:
   server, Google certificate URL, Microsoft discovery document and AIA
   intermediate is the ADMINISTRATOR'S kind of URL — a setting, or SPIRE's
   constant made settable — and goes through `federation_http.ts`'s
-  `requestConfigured()` (`fetchJson()`'s argument: no internal-address
-  refusal, because an API server lives on one; https, with a cluster's own CA
+  `requestConfigured()` (`fetchJson()`'s argument: a private address is
+  dialled, because an API server lives on one; https, with a cluster's own CA
   as the roots; plain http only for a `signedArtifact`, the intermediate,
   whose signature is checked before a byte is believed). `http_challenge` is
   the CALLER'S kind and is the root `CLAUDE.md`'s sixth exception:
   `fetchHttpChallenge()`, only after the host matched
   `spiffe.httpChallengeAllowedDnsPatterns` — **empty refuses every agent,
   stricter than SPIRE**, whose empty list allows any name — with the
-  internal-address refusal and pinning in product mode, no redirect and 64
+  private address dialled and pinned in product unless
+  `security.blockPrivateAddresses` is on, a literal public IP or cloud
+  metadata address refused, no redirect and 64
   bytes.
 * **NO CREDENTIAL IS EVER A SETTING.** A setting is drawn on the console,
   returned by `/admin-api` and persisted — and `secret: true` on a row is read

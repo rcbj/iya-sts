@@ -404,11 +404,13 @@ async function product() {
                              { json: { sp: op } });
   await K.set(P, "saml2.mdqBaseUrl", L.origin.replace(/^http:/, "https:") +
               "/mdq/");
+  await K.set(P, "security.blockPrivateAddresses", true);
   const policy = await K.coded(P, "STS-SAML-0079", function () {
     return K.send(K.rb(P) + "/admin-api/saml2/mdq-import",
                   { json: { sp: op } });
   });
   await K.unset(P, "saml2.mdqImportWithoutAnchors");
+  await K.unset(P, "security.blockPrivateAddresses");
   if (allowed.status === 200) {
     await K.unset(P, "federation.outboundAllowHttp");
   }

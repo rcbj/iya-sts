@@ -580,8 +580,9 @@ async function test() {
 
   log.info("=== 6. ping and push ===");
   if (product) {
-    log.info("[skip] section 6: product mode will not dial this job's " +
-             "listener, which is an internal address.");
+    log.info("[skip] section 6: this listener's certificate arrangement " +
+             "is the development delivery. Product dials a private address " +
+             "unless security.blockPrivateAddresses is on.");
   } else {
     const host = process.env.CIBA_NOTIFY_HOST ||
                  process.env.GNAP_PUSH_HOST || "localhost";

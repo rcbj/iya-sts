@@ -44,7 +44,9 @@
 //   * every fetch goes through `federation/federation_http.ts`'s
 //     `fetchPublished()` — https with the certificate verified, no redirect,
 //     a body cap and a timeout, the outbound kill switch honoured, and in
-//     product mode no internal address (`mode.dialsInternalAddresses()`).
+//     product a private address dialled and pinned unless
+//     security.blockPrivateAddresses is on, with a literal public IP or
+//     cloud metadata address refused.
 //
 // And nothing an UNAUTHENTICATED request asks for starts a walk: the resolve
 // endpoint answers from what is already resolved (18.1's last paragraph);
@@ -57,8 +59,9 @@
 // The default topology (rcbj's answer 1) makes every realm of this service a
 // Subordinate of the default realm, so a chain from one realm to the Trust
 // Anchor passes through entities that are THIS PROCESS. Dialling them would
-// be dialling itself — an internal address, refused in product — and would
-// depend on the public address routing back in. `deps.local(entityId)`
+// be dialling itself — a private address this process already answers —
+// and would depend on the public address routing back in.
+// `deps.local(entityId)`
 // answers for those in process, producing exactly the statement the endpoint
 // would have served, and the chain is validated exactly as a remote one is:
 // the signatures are checked, not assumed.

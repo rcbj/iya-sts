@@ -544,9 +544,10 @@ async function runPlan(plan, prepared, findings) {
 async function test() {
   log.debug("Entering test().");
   if (await registry.isProduct(root)) {
-    log.info("A product-mode service dials no internal address, and the " +
-             "suite's transmitter is one; the conformance modes are " +
-             "development ones (tests/CLAUDE.md).");
+    log.info("The process is in product mode. A private transmitter " +
+             "address is dialled unless security.blockPrivateAddresses is " +
+             "on. The conformance modes are development ones " +
+             "(tests/CLAUDE.md).");
   }
   await oidf.waitForSuite();
   const unexpected = [];

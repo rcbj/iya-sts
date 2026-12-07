@@ -19,8 +19,9 @@
 // every fetch — so "dialled once", "not dialled" are asserted at the far
 // end rather than inferred.
 //
-// In a DEVELOPMENT realm (product never dials a private address, and the
-// peer is on one — section 6 is that refusal):
+// In a DEVELOPMENT realm (the product realm turns
+// security.blockPrivateAddresses on, and the peer is on a private
+// address — section 7 is that refusal):
 //
 //   1. THE PERSON ENROLS A did:web BY PROOF: signed in with their password,
 //      they answer `/authn/wallet?siop=1&enrol=1` with an ID Token whose
@@ -38,9 +39,9 @@
 //      which re-pins it, and signs in with it.
 //   6. A WITHDRAWN DOCUMENT: an enrolment of a did:web whose document
 //      answers 404 is refused, and nothing is enrolled.
-//   7. PRODUCT REFUSES THE ADDRESS: in a PRODUCT realm, the same enrolment
-//      is refused and the peer saw no fetch — `fetchPublished()` refuses a
-//      private address there (`mode.dialsInternalAddresses()`).
+//   7. PRODUCT REFUSES THE ADDRESS: in a PRODUCT realm with
+//      `security.blockPrivateAddresses` on, the same enrolment is refused
+//      and the peer saw no fetch. The default dials the private address.
 //
 // `testPeer: true`: with no peer (an AWS target) the job is skipped and
 // says so.
@@ -594,7 +595,8 @@ async function test() {
   await ok(root + "/admin-api/realms/create",
            { id: PROD, domain: PROD + ".example.net",
              name: "#693 did:web product",
-             overrides: { "global.mode": "product" } },
+             overrides: { "global.mode": "product",
+                          "security.blockPrivateAddresses": "true" } },
            "created the product realm");
   await development();
   await product();

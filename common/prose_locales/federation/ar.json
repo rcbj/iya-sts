@@ -324,8 +324,8 @@
     "text": "الخوارزمية التي يُوقَّع بها Request Object: RS256 (الافتراضي)، أو PS256 أو ES256 تحت مفتاح نطاق الثقة هذا، أو none — واحد غير موقَّع، لا يسمح به Core 6.2 إلا بالمرجع فوق https؛ تحذير: لا يملك الشريك حينئذ إلا TLS عملية الجلب ليقول إن هذه الخدمة كتبته."
   },
   "fed.schema.attributes.fedWebFinger.what": {
-    "en": "6e8daf4993b3f3e7",
-    "text": "OpenID Connect فقط، مع fedDiscovery. TRUE يجيب /federation/webfinger/{id}، حيث يكتب شخص معرّفاً (acct:user@host أو URL) وتسأل هذه الخدمة ذلك المضيف من هو OpenID Provider للشخص (OpenID Connect Discovery 1.0 section 2، RFC 7033). تحذير: المضيف الذي يُتصل به اختاره متصل — الاستثناء الوحيد المحاجَج من هذا النوع بين طلبات الاتحاد، تحت سياسة الصادر (لا عنوان داخلي في وضع المنتج، ولا إعادة توجيه، والسقف). يجب أن يبدأ issuer المعثور عليه بـ fedPeer، ما يحدّه بالشريك الذي عدّله مسؤول؛ يُعرض issuer على الشخص ولا يتابع إلا بضغط زر. FALSE، الافتراضي، يرفض."
+    "en": "b4a91b1e8480fdce",
+    "text": "OpenID Connect فقط، مع fedDiscovery. TRUE يجيب /federation/webfinger/{id}، حيث يكتب شخص معرّفاً (acct:user@host أو URL) وتسأل هذه الخدمة ذلك المضيف من هو OpenID Provider للشخص (OpenID Connect Discovery 1.0 section 2، RFC 7033). تحذير: المضيف الذي يُتصل به اختاره متصل — الاستثناء الوحيد المحاجَج من هذا النوع بين طلبات الاتحاد، تحت سياسة الصادر (عنوان خاص يُطلب ويُثبَّت في وضع المنتج ما لم يُفعَّل security.blockPrivateAddresses، وعنوان IP عام حرفي أو عنوان بيانات وصفية سحابية مرفوض، ولا إعادة توجيه، والسقف). يجب أن يبدأ issuer المعثور عليه بـ fedPeer، ما يحدّه بالشريك الذي عدّله مسؤول؛ يُعرض issuer على الشخص ولا يتابع إلا بضغط زر. FALSE، الافتراضي، يرفض."
   },
   "fed.schema.attributes.fedDiscovery.what": {
     "en": "bec8778c7adc894f",

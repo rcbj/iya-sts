@@ -27,7 +27,8 @@
 //   F. the two mode-gated MUSTs, warned in development and refused in product;
 //   G. the FETCH, against a server in this process: exclusivity of the three
 //      sources, a redirect not followed, a status refused, the size cap, the
-//      kill switch — and in product mode a loopback URL refused WITHOUT A
+//      kill switch — and in product mode, with
+//      security.blockPrivateAddresses on, a loopback URL refused WITHOUT A
 //      REQUEST REACHING THE SERVER, which is the assertion the pinning is for;
 //   H. the document the third tab leaves;
 //   I. multipart/form-data, which the console's CSRF check reads an upload's
@@ -415,20 +416,25 @@ module.exports = {
                   codeOf(errorCodes, plain) + ' ' +
                   JSON.stringify(plain.errors || ''));
           const secureOrigin = origin.replace(/^http:/, 'https:');
-          const blocked = await prm.load({ url: secureOrigin + '/.well-known/' +
-                                                'oauth-protected-resource/' +
-                                                'api' }, ctx);
-          t.check(codeOf(errorCodes, blocked) === 'STS-REG-0080' &&
-                  server.hits === before,
-                  'PRODUCT: a URL on loopback is refused and NO REQUEST ' +
-                  'REACHED THE SERVER', codeOf(errorCodes, blocked) + ' hits ' +
-                  (server.hits - before));
-          const byName = await prm.load({ url: 'https://localhost:' +
-                                               server.port + '/x' }, ctx);
-          t.check(codeOf(errorCodes, byName) === 'STS-REG-0080' &&
-                  server.hits === before,
-                  'PRODUCT: and a NAME resolving to loopback is refused the ' +
-                  'same way');
+          await withSetting(config, 'security.blockPrivateAddresses', true,
+                            async function () {
+            const blocked = await prm.load({ url: secureOrigin +
+                                                  '/.well-known/' +
+                                                  'oauth-protected-resource/' +
+                                                  'api' }, ctx);
+            t.check(codeOf(errorCodes, blocked) === 'STS-REG-0080' &&
+                    server.hits === before,
+                    'PRODUCT: with security.blockPrivateAddresses on, a ' +
+                    'URL on loopback is refused and NO REQUEST REACHED ' +
+                    'THE SERVER', codeOf(errorCodes, blocked) + ' hits ' +
+                    (server.hits - before));
+            const byName = await prm.load({ url: 'https://localhost:' +
+                                                 server.port + '/x' }, ctx);
+            t.check(codeOf(errorCodes, byName) === 'STS-REG-0080' &&
+                    server.hits === before,
+                    'PRODUCT: and a NAME resolving to loopback is refused ' +
+                    'the same way');
+          });
         });
       });
       const insecureOff = await prm.load({ url: origin + '/x' }, ctx);

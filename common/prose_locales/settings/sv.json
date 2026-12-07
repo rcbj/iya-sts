@@ -368,16 +368,24 @@
     "text": "Värdar som tjänsten får ansluta till"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "f1d0447a0b56f74e",
-    "text": "Om angivet får en utgående förfrågan som en partner, klient eller anropare kan påverka bara nå dessa värdar. Kommaseparerade: ett exakt namn, eller en inledande punkt för en hel domän, till exempel .example.com. Tomt, standardvärdet, tillåter alla publika värdar. Interna adresser avvisas alltid i produktläge."
+    "en": "4ffe67cc09c73d03",
+    "text": "`*` är standardvärdet och tillåter alla värdnamn. Ett exakt namn, eller en inledande punkt för en hel domän, till exempel .example.com, namnger värdarna. Tomt blockerar varje värd, inklusive värdarna för `devices.androidStatusUrl`, `risk.mdsUrl` och `risk.breachApiUrl`. En lista som namnger andra värdar lämnar dessa tre anropbara. En publik IP-adress anropas inte i produktläge. Privata adresser anropas om inte `security.blockPrivateAddresses` är på. En molnmetadataadress anropas aldrig i produktläge."
+  },
+  "security.blockPrivateAddresses|label": {
+    "en": "907f1578a2877feb",
+    "text": "Blockera privata adresser"
+  },
+  "security.blockPrivateAddresses|description": {
+    "en": "0e144cdd309d55b7",
+    "text": "Av, standardvärdet, får en utgående förfrågan nå en privat, loopback-, länklokal eller reserverad adress, och produktläget låser anslutningen till den adress som kontrollerades. På avvisar produktläget de adresserna, utom värdarna för `devices.androidStatusUrl`, `risk.mdsUrl` och `risk.breachApiUrl`. En molnmetadataadress avvisas i båda fallen. En bokstavlig publik IP-adress avvisas i produktläge i båda fallen; ange värdnamnet i stället. Utvecklingsläget anropar varje adress oavsett vad detta anger."
   },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",
     "text": "Hoppa över meddelandet om att lämna tjänsten för värdar som den här tjänsten får kontakta"
   },
   "security.leavingNoticeTrustsOutboundHosts|description": {
-    "en": "7d20bbdadf87a668",
-    "text": "En länk i portalen, på startsidan, i rapportprogrammet eller i konsolen som går till en webbplats utanför den här tjänsten visar först vart den går, med Fortsätt och Avbryt. På öppnas en länk till en värd som anges i Värdar som den här tjänsten får kontakta utan meddelandet, och listan skrivs in i sidorna så att webbläsaren kan läsa den. Av, standard, frågar varje extern webbplats först."
+    "en": "467add0a4ba23023",
+    "text": "En länk i portalen, på startsidan, i rapportprogrammet eller i konsolen som går till en webbplats utanför den här tjänsten visar först vart den går, med Fortsätt och Avbryt. På öppnas en länk till en värd som anges i Värdar som den här tjänsten får kontakta utan meddelandet, och listan skrivs in i sidorna så att webbläsaren kan läsa den. En ensam asterisk, som är den listans standardvärde, namnger varje värd, så att slå på detta utan att begränsa listan litar på varje extern webbplats. Av, standard, frågar varje extern webbplats först."
   },
   "security.maskSensitiveValues|label": {
     "en": "b348c1e0e4552861",
@@ -3888,8 +3896,8 @@
     "text": "Adress till statuslistan för Android-attestering"
   },
   "devices.androidStatusUrl|description": {
-    "en": "cc1020f9a3ee8100",
-    "text": "Varifrån jobbet `devices.android-status-refresh` hämtar Googles statuslista för Android-nyckelattestering (#256): Googles egen adress som standard. Hämtas genom de utgående regler som gäller för varje publicerat dokument (`federation.outbound`, https, interna adresser avvisas i produktläge), utan omdirigering och med en egen gräns. Tomt anropar ingen; listan kan fortfarande laddas upp under Övervakning → Risk."
+    "en": "1cd127a60627a7e7",
+    "text": "Varifrån jobbet `devices.android-status-refresh` hämtar Googles statuslista för Android-nyckelattestering (#256): Googles egen adress som standard. Hämtas genom de utgående regler som gäller för varje publicerat dokument (`federation.outbound`, https). En publik IP-adress avvisas i produktläge, och en privat adress anropas om inte `security.blockPrivateAddresses` är på; den här värden anropas i båda fallen, utan omdirigering och med en egen gräns. Tomt anropar ingen; listan kan fortfarande laddas upp under Övervakning → Risk."
   },
   "devices.androidStatusRefreshS|label": {
     "en": "0b6a0a620e108e40",
@@ -4776,8 +4784,8 @@
     "text": "Interna värdar som återkallelse får hämtas från"
   },
   "pki.revocationInternalHosts|description": {
-    "en": "6e740ba59a3d1db6",
-    "text": "I produktläge anropas inte en CRL-distributionspunkt, en OCSP-svarare eller en LDAP-katalog som ett certifikat namnger när dess värd slås upp till en loopback-, privat, länklokal eller reserverad adress (STS-PKI-0326). Värdar som listas här anropas ändå: kommaseparerade, ett exakt namn eller en inledande punkt för en hel domän, till exempel .pki.example.internal. Använd det för en certifikatutfärdare som publicerar sin återkallelse på en intern värd. Tomt, standardvärdet, listar ingen. Utvecklingsläget anropar interna adresser oavsett vad detta anger, och security.outboundAllowedHosts gäller fortfarande."
+    "en": "786084cf1de6f158",
+    "text": "I produktläge anropas en CRL-distributionspunkt, en OCSP-svarare eller en LDAP-katalog som ett certifikat namnger när dess värd är en privat, loopback-, länklokal eller reserverad adress, och anslutningen låses till den adress som kontrollerades, om inte `security.blockPrivateAddresses` är på, då en sådan värd avvisas (STS-PKI-0326). Värdar som listas här anropas ändå och låses inte: kommaseparerade, ett exakt namn eller en inledande punkt för en hel domän, till exempel .pki.example.internal. En bokstavlig publik IP-adress avvisas fortfarande om den inte listas här. Tomt, standardvärdet, listar ingen. Utvecklingsläget anropar varje adress olåst oavsett vad detta anger, och `security.outboundAllowedHosts` gäller fortfarande."
   },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
@@ -5700,8 +5708,8 @@
     "text": "OpenID Connect Back-Channel Logout"
   },
   "oauth2.backchannelLogout|description": {
-    "en": "9401786553c6a654",
-    "text": "Annonsera och utför OpenID Connect Back-Channel Logout 1.0. Påslaget: discovery-dokumentet anger backchannel_logout_supported och backchannel_logout_session_supported, en ID Token som utfärdas på en webbläsarsession bär `sid`, och när en session avslutas genom någon utloggning — /oauth2/logout, /logout, wsignout1.0, SAML Single Logout, konsolen och /admin-api — får varje förlitande part i den som registrerat en backchannel_logout_uri en Logout Token skickad med POST, signerad som dess ID Token. POST-anropen skickas efter att utloggningen har besvarats, genom den utgående policyn (federation.outbound, https med verifierat certifikat och ingen intern adress i produktläge), och varje utfall är en granskningsrad. En session som GÅR UT skickar också medan oauth2.backchannelLogoutOnExpiry är påslaget, och detsamma gäller en som en administratör inaktiverar. Varje leverans är en beständig rad som exakt en process i klustret skickar, som prövas igen av vilken nod som helst över omstarter och läggs i dead letter vid ett slutgiltigt fel (listas och prövas igen på /admin/logout). Avstängt sker inget av detta; `sid` finns kvar medan oauth2.frontchannelLogout är påslaget."
+    "en": "c518c1bdec2e17db",
+    "text": "Annonsera och utför OpenID Connect Back-Channel Logout 1.0. Påslaget: discovery-dokumentet anger backchannel_logout_supported och backchannel_logout_session_supported, en ID Token som utfärdas på en webbläsarsession bär `sid`, och när en session avslutas genom någon utloggning — /oauth2/logout, /logout, wsignout1.0, SAML Single Logout, konsolen och /admin-api — får varje förlitande part i den som registrerat en backchannel_logout_uri en Logout Token skickad med POST, signerad som dess ID Token. POST-anropen skickas efter att utloggningen har besvarats, genom den utgående policyn (federation.outbound, https med verifierat certifikat och i produktläge slås en privat adress och fästs om inte security.blockPrivateAddresses är på, medan en bokstavlig publik IP-adress och en molnmetadataadress nekas), och varje utfall är en granskningsrad. En session som GÅR UT skickar också medan oauth2.backchannelLogoutOnExpiry är påslaget, och detsamma gäller en som en administratör inaktiverar. Varje leverans är en beständig rad som exakt en process i klustret skickar, som prövas igen av vilken nod som helst över omstarter och läggs i dead letter vid ett slutgiltigt fel (listas och prövas igen på /admin/logout). Avstängt sker inget av detta; `sid` finns kvar medan oauth2.frontchannelLogout är påslaget."
   },
   "oauth2.backchannelLogoutOnExpiry|label": {
     "en": "b45d08a1d6cd0c2e",
@@ -10316,8 +10324,8 @@
     "text": "Range-API för Pwned Passwords"
   },
   "risk.breachApiUrl|description": {
-    "en": "9eb446d420832ce9",
-    "text": "Dit prefixet på fem tecken skickas; prefixet läggs till i slutet. Operatörens adress — en spegel, eller en intern kopia av tjänsten — aldrig en anropares. Varje begäran går genom reglerna för utgående trafik (federation.outbound, TLS verifierat i produktläge)."
+    "en": "ecd9bde4ccd26068",
+    "text": "Dit prefixet på fem tecken skickas; prefixet läggs till i slutet. Operatörens adress — en spegel, eller en intern kopia av tjänsten — aldrig en anropares. Varje begäran går genom reglerna för utgående trafik (`federation.outbound`, TLS verifierat i produktläge). Den här värden förblir anropbar när en publik IP-adress avvisas eller `security.blockPrivateAddresses` är på."
   },
   "risk.breachCacheMinutes|label": {
     "en": "be22ea750b031bde",
@@ -10356,8 +10364,8 @@
     "text": "Adress för FIDO-metadata-BLOB"
   },
   "risk.mdsUrl|description": {
-    "en": "d07bd120a2594325",
-    "text": "Varifrån jobbet `risk.mds-refresh` laddar ner FIDO MDS3 BLOB (#105) — https://mds3.fidoalliance.org/ är FIDO:s. MDS3 avsnitt 3.2 säger att en FIDO-server MÅSTE kunna ladda ner den. Tomt — standardvärdet — ansluter till ingen, och BLOB:en kommer via uppladdning, datamängdskatalogen eller laddaren vid installation som tidigare. Hämtas genom samma regler för utgående trafik som varje publicerat dokument (`federation.outbound`, https, interna adresser avvisas i produkt), utan omdirigering, och importeras bara under ett registrerat godkännande av villkoren för `fido-mds3` och efter den fullständiga MDS3-verifieringen; ett äldre eller lika serienummer är en återställning och avvisas."
+    "en": "42c642b6e6c03536",
+    "text": "Varifrån jobbet `risk.mds-refresh` laddar ner FIDO MDS3 BLOB (#105) — https://mds3.fidoalliance.org/ är FIDO:s. MDS3 avsnitt 3.2 säger att en FIDO-server MÅSTE kunna ladda ner den. Tomt — standardvärdet — ansluter till ingen, och BLOB:en kommer via uppladdning, datamängdskatalogen eller laddaren vid installation som tidigare. Hämtas genom samma regler för utgående trafik som varje publicerat dokument (`federation.outbound`, https). En publik IP-adress avvisas i produktläge, och en privat adress anropas om inte `security.blockPrivateAddresses` är på; den här värden anropas i båda fallen, utan omdirigering, och importeras bara under ett registrerat godkännande av villkoren för `fido-mds3` och efter den fullständiga MDS3-verifieringen; ett äldre eller lika serienummer är en återställning och avvisas."
   },
   "risk.mdsRefreshS|label": {
     "en": "4327497df826db23",

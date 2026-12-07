@@ -21,9 +21,9 @@
 //           DEAD LETTERS with their codes;
 //        c. the Logout Token's claims: iss, aud, iat, exp two minutes on,
 //           jti, the one `events` member, sub AND sid, and no nonce;
-//        d. the outbound policy in product mode: an internal address is
-//           refused before any socket opens, through `deliverForm()` and
-//           through a delivery, with STS-OAUTH-0534.
+//        d. the outbound policy when the mode blocks private addresses: an
+//           internal address is refused before any socket opens, through
+//           `deliverForm()` and through a delivery, with STS-OAUTH-0534.
 //   2. THE ENDPOINTS, in a child process on ephemeral loopback ports, with a
 //      relying party of the test's own listening beside the service:
 //        a. discovery — the two members follow `oauth2.backchannelLogout`;
@@ -230,7 +230,7 @@ async function library(t) {
           '1c3. the header is typ logout+jwt, RS256 (no alg registered), ' +
           'with the kid of the realm key', JSON.stringify(header));
 
-  // --- d. product mode refuses an internal address ------------------------
+  // --- d. private addresses blocked: refused before a socket opens --------
   const productHttp = new fedHttp.FederationHttp(Object.assign(
     fedHttp.FederationHttp.defaultDeps(),
     { mode: { dialsInternalAddresses: function () { return false; } } }));

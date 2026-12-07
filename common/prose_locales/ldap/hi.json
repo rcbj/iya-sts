@@ -544,8 +544,8 @@
     "text": "TRUE यदि यह क्लाइंट ऊपर की सूचना पर `iss` और `sid` चाहता है — Front-Channel Logout 1.0 अनुभाग 2 का frontchannel_logout_session_required। यह मायने रखता है क्योंकि एक ब्राउज़र में कई सत्रों वाला RP sid के बिना नहीं बता सकता कि कौन सा समाप्त हुआ, और RFC 7591 अनुभाग 2 छोड़े गए बूलियन को अज्ञात के बजाय FALSE बनाता है — इसलिए यहाँ अनुपस्थित मान का अर्थ है कि क्लाइंट ने नहीं माँगा, जो इस तथ्य से भिन्न है कि क्लाइंट ने पंजीकरण नहीं किया।"
   },
   "applications.schema.attributes.oauthBackchannelLogoutUri.what": {
-    "en": "3b143ba0baa349f2",
-    "text": "जहाँ यह सेवा उपयोगकर्ता के साइन आउट होने पर Logout Token पोस्ट करती है — OpenID Connect Back-Channel Logout 1.0 अनुभाग 2.2 का backchannel_logout_uri। जिस सत्र पर इस क्लाइंट को प्राधिकरण उत्तर जारी हुआ था उसके प्रत्येक साइन-आउट पर एक भेजा जाता है, सर्वर-से-सर्वर, साइन-आउट के उत्तर देने के बाद, आउटबाउंड नीति के माध्यम से (प्रमाणपत्र सत्यापित होने के साथ https; product मोड में कोई आंतरिक पता नहीं)। एकल-मान, फ़्रंट-चैनल URI की तरह: विनिर्देश प्रति क्लाइंट एक परिभाषित करता है। बिना फ़्रैगमेंट के https; http केवल गोपनीय क्लाइंट के लिए और केवल जहाँ आउटबाउंड नीति http पर भेजती है (federation.outboundAllowHttp, विकास मोड; अनुभाग 2.2, #123)।"
+    "en": "219ecdd46107eeac",
+    "text": "जहाँ यह सेवा उपयोगकर्ता के साइन आउट होने पर Logout Token पोस्ट करती है — OpenID Connect Back-Channel Logout 1.0 अनुभाग 2.2 का backchannel_logout_uri। जिस सत्र पर इस क्लाइंट को प्राधिकरण उत्तर जारी हुआ था उसके प्रत्येक साइन-आउट पर एक भेजा जाता है, सर्वर-से-सर्वर, साइन-आउट के उत्तर देने के बाद, आउटबाउंड नीति के माध्यम से (प्रमाणपत्र सत्यापित होने के साथ https; product मोड में निजी पता डायल और पिन, जब तक security.blockPrivateAddresses चालू न हो, और शाब्दिक सार्वजनिक IP या क्लाउड मेटाडेटा पता अस्वीकृत)। एकल-मान, फ़्रंट-चैनल URI की तरह: विनिर्देश प्रति क्लाइंट एक परिभाषित करता है। बिना फ़्रैगमेंट के https; http केवल गोपनीय क्लाइंट के लिए और केवल जहाँ आउटबाउंड नीति http पर भेजती है (federation.outboundAllowHttp, विकास मोड; अनुभाग 2.2, #123)।"
   },
   "applications.schema.attributes.oauthBackchannelLogoutSessionRequired.what": {
     "en": "ceb948059d9c1807",
@@ -676,8 +676,8 @@
     "text": "क्लाइंट की सार्वजनिक कुंजियाँ, एक JWKS दस्तावेज़ के रूप में — जिसके विरुद्ध private_key_jwt सत्यापित होता है (RFC 7591 `jwks`)। यही वह असममित क्रेडेंशियल है जिसकी RFC 9700 section 2.5 अनुशंसा करता है, और यह यहाँ का वह एक क्रेडेंशियल गुण है जो रहस्य नहीं है: यह सार्वजनिक कुंजी सामग्री है, इसे पढ़ने वाले किसी के लिए भी बेकार, और साझा रहस्य की बजाय इसे पसंद करने का पूरा उद्देश्य यही है।"
   },
   "applications.schema.attributes.oauthJwksUri.what": {
-    "en": "99f551bf8039ea17",
-    "text": "RFC 7591 `jwks_uri`, https। #120 से FETCH किया जाता है, जब कोई कुंजी चाहिए, federation/federation_http.ts की आउटबाउंड नीति के अंतर्गत (https, कोई रीडायरेक्ट नहीं, एक आकार सीमा, product मोड में आंतरिक पते अस्वीकृत), oauth2.clientJwksCacheS तक कैश, और अज्ञात kid के लिए अधिकतम हर oauth2.clientJwksRefetchS पर फिर फ़ेच। `oauthJwks` के साथ कभी नहीं: RFC 7591 section 2 एक या दूसरा अनुमति देता है।"
+    "en": "7f17368fa96a03d9",
+    "text": "RFC 7591 `jwks_uri`, https। #120 से FETCH किया जाता है, जब कोई कुंजी चाहिए, federation/federation_http.ts की आउटबाउंड नीति के अंतर्गत (https, कोई रीडायरेक्ट नहीं, एक आकार सीमा, product मोड में निजी पता डायल और पिन, जब तक security.blockPrivateAddresses चालू न हो, और शाब्दिक सार्वजनिक IP या क्लाउड मेटाडेटा पता अस्वीकृत), oauth2.clientJwksCacheS तक कैश, और अज्ञात kid के लिए अधिकतम हर oauth2.clientJwksRefetchS पर फिर फ़ेच। `oauthJwks` के साथ कभी नहीं: RFC 7591 section 2 एक या दूसरा अनुमति देता है।"
   },
   "applications.schema.attributes.oauthIntrospectionSignedResponseAlg.what": {
     "en": "d3d0457a7d5c2198",

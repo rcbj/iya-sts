@@ -85,8 +85,10 @@ long:
 ## Partners, clients and other services over HTTP
 
 Most of these go through one dialer, `federation/federation_http.ts`. It
-follows no redirect, stops reading at a size cap, and in product mode refuses
-an internal address for a location a partner or caller can name (see
+follows no redirect, stops reading at a size cap, and in product mode dials
+a private address and pins it unless `security.blockPrivateAddresses` is on,
+and refuses a literal public IP or cloud metadata address, for a location a
+partner or caller can name (see
 [Communications](communications.md#outbound-locations-a-caller-can-name)).
 `federation.outbound` (on) switches the dialer off entirely.
 

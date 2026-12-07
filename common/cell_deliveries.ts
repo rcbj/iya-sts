@@ -17,8 +17,8 @@
 // cluster by a claimed attempt, retried with a doubling backoff by any node
 // across restarts, dead-lettered after `cells.deliveryAttempts`, and retried
 // by hand from /admin/deliveries — whose TRANSPORT is the channel
-// (`send()`) rather than the public outbound policy: a peer cell is a
-// private address the policy's internal-address refusal exists to refuse.
+// (`send()`) rather than the public outbound policy. The policy vets an
+// address; this row names a cell.
 //
 // The row names a cell, an operation and a body — never an address; the
 // channel resolves the cell (`cells.peers`). What it carries is what the

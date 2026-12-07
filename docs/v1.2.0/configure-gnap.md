@@ -543,13 +543,16 @@ instead of redirecting the browser. Taken from `sts_gnap_core.js` (section 6).
   put the CA in a PEM file the service can read and set `gnap.pushCaFile` to
   its path. The job does this rather than skipping verification, so that it
   passes in product mode.
-* The push URI's host must not resolve to a loopback, private, link-local or
-  reserved address in product mode, and must be in
-  `security.outboundAllowedHosts` when that is set; `federation.outbound` off
-  sends no push at all. A grant request naming such a URI is refused
+* In product mode a private, loopback, link-local or reserved address is
+  dialled and pinned unless `security.blockPrivateAddresses` is on. A literal
+  public IP address and a cloud metadata address are refused. The host must
+  be named by `security.outboundAllowedHosts`: `*`, the default, allows any
+  host name, and an empty list blocks every host. `federation.outbound`
+  off sends no push at all. A grant request naming a refused URI is refused
   `invalid_interaction`, and the push itself goes only to the address that
-  was checked. In product mode this makes `gnap.pushAllowHttp` useless: it
-  allows plain http to a loopback address only.
+  was checked. `gnap.pushAllowHttp` allows plain http to a loopback address
+  in product (RFC 9635 section 2.5.2.1); that push is delivered unless
+  `security.blockPrivateAddresses` is on.
 * `gnap.pushAllowedHosts` limits the hosts a push may go to.
   `gnap.pushTimeoutMs` (5000) bounds it. `gnap.pushFinish` off stops every push.
 

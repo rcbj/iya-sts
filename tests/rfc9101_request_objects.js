@@ -833,12 +833,14 @@ function childMain() {
     config.setOverride('federation.outboundCaFile', roCaFile);
     config.setOverride('global.mode', 'product');
     config.setOverride('oauth2.allowConfidentialWithoutPkce', 'true');
-    // ASVS 5.0.0 1.3.6: product dials no loopback, private, link-local or
-    // reserved address for a request_uri, as for every outbound fetch
+    // ASVS 5.0.0 1.3.6: with security.blockPrivateAddresses, product dials
+    // no loopback, private, link-local or reserved address for a
+    // request_uri, as for every outbound fetch
     // (federation_http.vetHost()). This listener is on 127.0.0.1, so it is
     // refused first, with nothing fetched; then vetHost() is made to answer
     // as a public name would, pinned to the listener, so 3bb-ii and 3bb-iii
     // say something about the signature rather than the address.
+    config.setOverride('security.blockPrivateAddresses', true);
     const fedHttp = require(ROOT + '/federation/federation_http');
     const realVetHost = fedHttp.vetHost;
     try {
@@ -850,6 +852,7 @@ function childMain() {
            'dialled, and is refused invalid_request_uri (STS-OAUTH-1004)',
            r.status + ' hits=' + secureHits['/ro/signed'] + ' ' +
            r.text.slice(0, 240));
+      config.clearOverride('security.blockPrivateAddresses');
       fedHttp.vetHost = function () {
         return Promise.resolve({ ok: true, address: '127.0.0.1',
                                  family: 4 });
@@ -876,6 +879,7 @@ function childMain() {
       config.clearOverride('global.mode');
       config.clearOverride('pki.paranoidOutboundTls');
       config.clearOverride('federation.outboundCaFile');
+      config.clearOverride('security.blockPrivateAddresses');
       secureRo.close();
       require('fs').unlinkSync(roCaFile);
     }

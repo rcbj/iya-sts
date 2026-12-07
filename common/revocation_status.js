@@ -1421,8 +1421,9 @@ function ldapPolicy() {
          'ldaps';
 }
 
-// A certificate names these addresses, so where the operator has listed the
-// hosts this service may reach, they obey the list too (#1550, ASVS 5.0.0 1.3.6).
+// A certificate names these addresses, so they obey
+// `security.outboundAllowedHosts` too (#1550, ASVS 5.0.0 1.3.6). An empty
+// list blocks every host. `*` (the fresh default) allows any host name.
 function hostAllowed(text) {
   log.debug("Entering hostAllowed().");
   const listed = [].concat(config.value('security.outboundAllowedHosts') || [])
@@ -1430,8 +1431,8 @@ function hostAllowed(text) {
       return one.trim().toLowerCase();
     }).filter(Boolean);
   if (!listed.length) {
-    log.debug("Leaving hostAllowed(). No list.");
-    return true;
+    log.debug("Leaving hostAllowed(). Empty list.");
+    return false;
   }
   let host = '';
   try {
@@ -1441,6 +1442,9 @@ function hostAllowed(text) {
   }
   log.debug("Leaving hostAllowed().");
   return !!host && listed.some(function (one) {
+    if (one === '*') {
+      return true;
+    }
     return one.charAt(0) === '.' ? host.endsWith(one) : host === one;
   });
 }
@@ -1449,17 +1453,17 @@ function hostAllowed(text) {
 // THE ADDRESS A CRL, OCSP OR LDAP FETCH MAY REACH (ASVS 5.0.0 1.3.6, #2403).
 // A certificate names these addresses, so they are vetted as every other
 // outbound request is: `federation_http.ts`'s `vetHost()` holds
-// `security.outboundAllowedHosts`, and in product
-// (`mode.dialsInternalAddresses()` false) resolves the name once, refuses a
-// loopback, private, link-local or reserved address and answers the address
-// the connection is then PINNED to, so a name that answered a public address
-// to the check cannot answer a private one to the connection.
+// `security.outboundAllowedHosts`, refuses a literal public IP and a cloud
+// metadata address in product, refuses a loopback, private, link-local or
+// reserved address when `security.blockPrivateAddresses` is on, and otherwise
+// answers the address the connection is then PINNED to.
 //
-// `pki.revocationInternalHosts` is the one exception: an enterprise CA whose
-// CRL or OCSP responder is on an internal host would otherwise stop being
-// checked on upgrade, so a host an operator names there is dialled unpinned
-// (the outbound list still applies, through `hostAllowed()`). Required
-// lazily: `federation_http.ts` requires `helpers`, which reaches this module.
+// `pki.revocationInternalHosts` is the unpinned exception: a host an operator
+// names there is dialled with no pin (the outbound list still applies,
+// through `hostAllowed()`). Product dials a private address and pins it
+// whether or not it is listed, unless the setting above is on, when only a
+// listed host is dialled. Required lazily: `federation_http.ts` requires
+// `helpers`, which reaches this module.
 // ---------------------------------------------------------------------------
 // A LEADING-DOT ENTRY OF ONE LABEL (`.com`, `.internal`) would unpin a whole
 // top-level domain, so it is refused at the write (the rule below) and

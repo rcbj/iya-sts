@@ -37,8 +37,9 @@
 //
 // **3. IT GOES OUT THROUGH THE OUTBOUND POLICY.** `federation_http`'s
 // `deliverForm()` / `deliverJson()` — the kill switch, https with the
-// certificate verified, no redirect, the internal-address refusal with the
-// connection pinned, the cap.
+// certificate verified, no redirect, a private address dialled and pinned
+// unless security.blockPrivateAddresses is on, a literal public IP and a
+// cloud metadata address refused, the cap.
 //
 // **4. ONLY WHAT IS WORTH REPEATING IS RETRIED**: a timeout, a connection
 // failure, 5xx, 408, 429 — with a doubling backoff, a retry of this
@@ -576,6 +577,10 @@ class OutboundDelivery {
       'attribute': [c.url, false],
       'ca-file': [c.url, false],
       'internal': [c.internal, false],
+      // A literal public IP and a cloud metadata address are the same
+      // kind of refusal as an internal address: nothing to retry.
+      'public-ip': [c.internal, false],
+      'metadata': [c.internal, false],
       'unresolved': [c.unresolved, false],
       'redirect': [c.redirect, false],
       'build': [c.build, false],
