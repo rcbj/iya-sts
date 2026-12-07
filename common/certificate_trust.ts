@@ -574,9 +574,6 @@ const lastAudit = realms.map({ persist: 'pki.pins.lastAudit' });
 const MAX_PIN_VERDICTS = 1024;
 const PIN_VERDICT_MS = 300000;
 const pinVerdicts = new Map<string, Json>();
-// Re-entry guard: reading a held signing certificate must not walk back
-// into this scan.
-let scanningHeldKeys = false;
 const pinVerdictCount = cacheRegistry.register({
   name: 'pki.pinned-verdicts',
   title: 'Revocation of pinned certificates',
@@ -1032,70 +1029,6 @@ class CertificateTrust {
                                 'configured' };
   }
 
-  // True when `der`'s public key is a signing key this process already
-  // holds, in any realm. Reads only sets already made: asking `stsKeysFor()`
-  // would mint one. A certificate this process does not hold is a partner.
-  private static heldServiceKey(der: Buffer): boolean {
-    helpers.log.debug("Entering CertificateTrust.heldServiceKey().");
-    if (scanningHeldKeys) {
-      helpers.log.debug("Leaving CertificateTrust.heldServiceKey(). " +
-                        "Re-entered.");
-      return false;
-    }
-    let fingerprint = '';
-    try {
-      fingerprint = String(stsCrypto.certificateFacts(der).spkiSha256 || '');
-    } catch (e) {
-      helpers.log.debug("Caught in CertificateTrust.heldServiceKey(): " +
-                        ((e && (e as Error).message) || e));
-      helpers.log.debug("Leaving CertificateTrust.heldServiceKey(). " +
-                        "Unreadable.");
-      return false;
-    }
-    if (!fingerprint) {
-      helpers.log.debug("Leaving CertificateTrust.heldServiceKey(). No key.");
-      return false;
-    }
-    const held = helpers.stsKeysFor.existing();
-    if (!held) {
-      helpers.log.debug("Leaving CertificateTrust.heldServiceKey(). None.");
-      return false;
-    }
-    scanningHeldKeys = true;
-    let match = false;
-    try {
-      for (const keys of held.values()) {
-        if (match || !keys) {
-          continue;
-        }
-        const pems = [keys.certPem, keys.selfSignedCertPem];
-        const xml = keys.xmlKey;
-        if (xml) {
-          pems.push(xml.certPem, xml.selfSignedCertPem);
-        }
-        for (let i = 0; i < pems.length; i++) {
-          const pem = pems[i];
-          if (typeof pem !== 'string' || !pem) {
-            continue;
-          }
-          try {
-            if (String(stsCrypto.certificateFacts(pem).spkiSha256 || '') ===
-                fingerprint) {
-              match = true;
-            }
-          } catch (e) {
-            helpers.log.debug("Caught in CertificateTrust.heldServiceKey(): " +
-                              ((e && (e as Error).message) || e));
-          }
-        }
-      }
-    } finally {
-      scanningHeldKeys = false;
-    }
-    helpers.log.debug("Leaving CertificateTrust.heldServiceKey(). " + match);
-    return match;
-  }
-
   // Fills the field checks in, marking the ones the certificate failed. A use
   // case that asks nothing of a field passes it: see the header.
   private static fieldChecks(verdict: TrustVerdict, der: Buffer, rule: Json,
@@ -1109,15 +1042,6 @@ class CertificateTrust {
     if (rule.validity === 'not-before-by-spec') {
       options.validityAt = stsCrypto.certificateFacts(der).notBefore;
       verdict.checks.validity = 'exempt-by-spec';
-    }
-    // This process's own signing certificate, whichever realm is ambient.
-    // Product's 3072 floor is for a partner's new key. A development realm
-    // minted its key at 2048, and a product realm of the same process
-    // verifies it (a federated sign-in against this service's own OpenID
-    // Provider). Not a purpose exemption: the SPKI has to be one already
-    // held, and under 2048 is still refused.
-    if (CertificateTrust.heldServiceKey(der)) {
-      options.serviceKey = true;
     }
     const problems = stsCrypto.certificateFieldProblems(der, options);
     ['validity', 'basic-constraints', 'key-usage', 'extended-key-usage',

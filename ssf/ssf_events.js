@@ -1343,12 +1343,8 @@ function verifySet(token, header) {
             'here rather than invalid. Those are different sentences.' };
   }
   try {
-    // `publicKeyForHeader()` already resolved this as a key this service
-    // holds. The peer floor stays on every other verifier. A product realm
-    // that still holds the development-sized key (the mode flipped after
-    // the set was made) meets the RFC floor.
-    stsCrypto.verifyCompactJws(token, resolved.key, {
-      algorithms: stsCrypto.JWS_ASYMMETRIC_ALGS, serviceKey: true });
+    stsCrypto.verifyCompactJws(token, resolved.key,
+      { algorithms: stsCrypto.JWS_ASYMMETRIC_ALGS });
     log.debug('Leaving verifySet(). Verified.');
     return { verified: true,
       note: 'verified against this service\'s own ' +
