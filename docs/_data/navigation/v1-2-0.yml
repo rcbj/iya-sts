@@ -80,6 +80,7 @@
     - { title: OAuth 2.0 and OpenID Connect, url: /oauth-oidc.html }
     - { title: "Configuring OAuth 2.0 grants", url: /configure-oauth2-grants.html }
     - { title: "Configuring OpenID Connect flows", url: /configure-oidc-flows.html }
+    - { title: "Videos: every sign-in flow, with idptools.com", url: /oidc-saml-flow-demos.html }
     - { title: "Security profiles: RFC 9700, OAuth 2.1, DPoP, mTLS", url: /oauth-security.html }
     - { title: Post-quantum key establishment, url: /post-quantum-encryption.html }
     - { title: JWT assertions (RFC 7523), url: /jwt-assertions.html }
@@ -94,6 +95,7 @@
     - { title: SAML 2.0 Web Browser SSO, url: /saml2-sso.html }
     - { title: SAML 1.1, url: /saml11.html }
     - { title: "Configuring SAML 2.0 and 1.1", url: /configure-saml.html }
+    - { title: "Videos: the SAML browser profiles, with idptools.com", url: /oidc-saml-flow-demos.html#8-saml-20-http-redirect-to-http-post }
     - { title: WS-Trust, url: /ws-trust.html }
     - { title: "Configuring WS-Trust", url: /configure-ws-trust.html }
     - { title: WS-Federation, url: /ws-federation.html }

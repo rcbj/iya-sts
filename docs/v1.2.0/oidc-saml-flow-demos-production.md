@@ -1,5 +1,4 @@
 ---
-unlisted: true
 title: "OpenID Connect and SAML, with idptools.com: how the videos were made"
 ---
 
@@ -25,7 +24,23 @@ This page goes with [OpenID Connect and SAML, with idptools.com: demonstration v
 
 ## Licences
 
-The same tools as the post-quantum passkey videos, under the licences [listed there](pqc-passkey-demos-production.md#licences); none places a licence on what it produced. idptools.com is used as any visitor uses it.
+Every tool here permits commercial use, and none of them places a licence on what it produced: the videos, their frames and their narration. idptools.com is used as any visitor uses it.
+
+| Tool | Licence |
+|---|---|
+| Kokoro-82M v1.0, the model and its voices, `af_heart` among them | Apache-2.0 |
+| `kokoro-onnx` | MIT |
+| ONNX Runtime | MIT |
+| `phonemizer` and eSpeak NG, which turn the text into phonemes for Kokoro | GPL-3.0 or later. Running them places no terms on the audio; the GPL would matter only if they were redistributed. |
+| Node.js, and Chromium's DevTools Protocol | MIT; BSD-3-Clause |
+| Google Chrome, on the desktop and on the emulated phone | Google's terms of service, which allow recording what it displays |
+| The Android Emulator, `adb` and the Android system image (video 7) | the Android Software Development Kit License; Apache-2.0 for the platform tools |
+| `oathtool` (OATH Toolkit), for Alice's codes | GPL-3.0 or later; it is run, not redistributed |
+| Pillow | MIT-CMU |
+| The DejaVu fonts in the bands and cards | Bitstream Vera licence, free for any use, in images included |
+| FFmpeg, as built by Ubuntu with x264 | GPL-2.0 or later. It places no terms on the video it encodes. |
+
+The videos are H.264. The AVC patent pool has charged no royalty for internet video that is free to the people watching it, and these videos are.
 
 ## The editing rules
 

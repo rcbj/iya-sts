@@ -1,5 +1,4 @@
 ---
-unlisted: true
 title: "OpenID Connect and SAML, with idptools.com: demonstration videos"
 ---
 
@@ -319,4 +318,4 @@ Every video was recorded against iya-sts 1.2.0 in **product mode**, on its own f
 
 ## How these videos were made
 
-The same way as the [post-quantum passkey videos](pqc-passkey-demos.md): Google Chrome driven over the Chrome DevTools Protocol, recorded with its own screencast, composed with Pillow, encoded with FFmpeg, and narrated by Kokoro's `af_heart` voice. [How these videos were made](oidc-saml-flow-demos-production.md) has the details, the pronunciations, and every line of each video's narration.
+Google Chrome driven over the Chrome DevTools Protocol, recorded with its own screencast, composed with Pillow, encoded with FFmpeg, and narrated by Kokoro's `af_heart` voice. [How these videos were made](oidc-saml-flow-demos-production.md) has the details, the pronunciations, and every line of each video's narration.
