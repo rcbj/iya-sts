@@ -255,16 +255,14 @@ words for one act from drifting apart. That function is also where the RFC 9700
 written, so a sign-out that revoked nothing and logged nothing is not reachable.
 [Signing out](signing-out.md) has the rest.
 
-> **ASVS 5.0.0 7.5.2: signing yourself out everywhere asks for no
-> re-authentication, by design.** The portal's *Sign out of everything* opens
-> `/logout`, whose **Global logout** ends every session, token, code and
-> connection the person holds. It is bound to the person's own session cookie
-> and the page's CSRF token, and asks for no recent sign-in. Signing out only
-> takes access away, so asking for a password first would put something
-> between a person and leaving, and would stop somebody who has lost their
-> second factor from signing a stranger out. Ending one of your **other**
-> sessions selectively is different: on `/logout` that needs a sign-in within
-> `account.recentAuthMinutes`, and is refused otherwise (`STS-LOGOUT-0015`).
+> **ASVS 5.0.0 7.5.2: a sign-out never asks the person to sign in again, by
+> decision (rcbj, 2026-12-07).** The requirement asks that ending another
+> session follow a fresh authentication. That clause is not met on purpose.
+> A global sign-out, an empty selection and ending one other session all
+> proceed on the session already held, in every mode, however old the
+> sign-in. Nothing may stand between a person and leaving.
+> `account.recentAuthMinutes` still applies to changing how somebody signs
+> in, on the portal and in the console.
 
 **In development mode, ending a session does not recall what it produced.**
 Access tokens, ID Tokens, SAML assertions and Kerberos tickets issued on it stay

@@ -286,8 +286,8 @@ single sign-on consent switches `saml2.ssoConsent`, `saml11.ssoConsent` and
   site's storage when no other account remains in it.
   [Sessions](sessions.md#what-ending-a-session-stops) says what cannot be
   recalled.
-* **Ending your other sessions needs a recent sign-in**; signing yourself out
-  never does. See [Signing out](signing-out.md#post-logout).
+* **A sign-out never asks the person to sign in again**, including ending
+  their other sessions. See [Signing out](signing-out.md#post-logout).
 * **An administrator can end every session in a realm** at once, on
   `/admin/sessions`. See [Sessions](sessions.md#how-one-ends).
 

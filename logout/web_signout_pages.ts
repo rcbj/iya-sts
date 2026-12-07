@@ -414,26 +414,10 @@ class SignoutPages {
   }
 
   /**
-   * The page when ending another session needs a recent sign-in (#1577,
-   * ASVS 5.0.0 7.5.2): what to do, in the `logout` catalogs' words, and the
-   * way to do it — a navigation to the sign-in the API began, which comes
-   * back here. The refusal itself is over the page, in the page's
-   * language (#2006).
-   *
-   * @param view - the view: `signIn`, the address to sign in again at
-   * @param ctx - the render context
-   * @returns the HTML
-   */
-  static reauthenticate(view: Json, ctx: Json): string {
-    const t = ctx.t;
-    return '<h1>' + t.html('logout.heading') + '</h1><p class="sub">' +
-      t.html('logout.reauthenticate.lead') + '</p><p><a href="' +
-      esc(view.signIn || '/logout') + '" data-sts-navigate="1">' +
-      t.html('logout.reauthenticate.signIn') + '</a></p>';
-  }
-
-  /**
-   * Draws the page's body from its view, by the view's `state`.
+   * Draws the page's body from its view, by the view's `state`. A sign-out
+   * never asks the person to sign in again (#2457), so no state draws a
+   * sign-in prompt: a view that still says `reauthenticate` is the ordinary
+   * refusal.
    *
    * @param view - the view
    * @param ctx - the render context
@@ -448,9 +432,6 @@ class SignoutPages {
     }
     if (view.state === 'accounts') {
       return SignoutPages.accounts(view, ctx);
-    }
-    if (view.state === 'reauthenticate') {
-      return SignoutPages.reauthenticate(view, ctx);
     }
     return SignoutPages.refused(view, ctx);
   }

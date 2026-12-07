@@ -32115,8 +32115,10 @@ const CODES = [
     spec: 'HTTP 403' },
   // ===== LAUNCH ============================================================
   { code: 'STS-LOGOUT-0015',
-    summary: 'Ending another session was refused because the sign-in was not recent enough.',
-    spec: 'HTTP 403' },
+    summary: 'A sign-out no longer refuses because the sign-in was not ' +
+      'recent enough. Ending another session proceeds on the session ' +
+      'already held, however old the sign-in (rcbj, 2026-12-07, #2457).',
+    spec: '', retired: true },
   { code: 'STS-LOGOUT-0016',
     summary: 'A sign-out with the realm\'s keys in the HSM could not sign, ' +
       'off the event loop, the SAML 2.0 LogoutRequests or a federation ' +

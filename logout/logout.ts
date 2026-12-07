@@ -738,9 +738,11 @@ class Logout {
     const { log, baseUrlOf } = this.deps;
     log.debug("Entering Logout.signOutActAsync().");
     const subject = this.subjectOf(req, body || {});
-    // Nothing is signed for an act `signOutAct()` will refuse.
-    const ahead = subject.refused || !subject.key ||
-      this.reauthenticationOwed(subject, body || {}) ? null
+    // A refused subject, or one with no key, has nothing the signatures
+    // would name. A sign-out is never held for a fresh sign-in (#2457,
+    // rcbj 2026-12-07): whatever the selection, and however old the
+    // sign-in, the act proceeds.
+    const ahead = subject.refused || !subject.key ? null
       : await this.signedAhead([subject.key], req ? baseUrlOf(req) : '');
     log.debug("Leaving Logout.signOutActAsync().");
     return this.withSignedAhead(ahead, () => {
@@ -4353,27 +4355,13 @@ class Logout {
   // session this service no longer holds is a browser that looks signed in
   // and is not.
   // ---------------------------------------------------------------------------
-  // Ending somebody's OTHER sessions needs a recent sign-in (ASVS 5.0.0 7.5.2).
-  // Signing yourself out never does, and that includes signing out everywhere:
-  // nothing may stand between a person and leaving.
-  private reauthenticationOwed(subject: any, body: any): boolean {
-    const { log, config, authn } = this.deps;
-    log.debug("Entering Logout.reauthenticationOwed().");
-    const limit = Number(config.value('account.recentAuthMinutes')) * 60;
-    const raw = body.select === undefined ? [] : body.select;
-    const own = subject.session ? String(subject.session.id) : '';
-    const others = (Array.isArray(raw) ? raw : [raw]).filter(function (one) {
-      return one && String(one) !== own && String(one) !== 'session:' + own;
-    });
-    if (limit === 0 || String(body.scope || '') === 'global' || !others.length) {
-      log.debug("Leaving Logout.reauthenticationOwed(). Not asked.");
-      return false;
-    }
-    const at = authn.lastAuthenticatedAt(subject.session);
-    log.debug("Leaving Logout.reauthenticationOwed().");
-    return !(at > 0 && Date.now() / 1000 - at <= limit);
-  }
-
+  // A sign-out never asks the person to sign in again (#2457, rcbj,
+  // 2026-12-07). Ending every other session, ending one other session, an
+  // empty selection and a sign-in older than account.recentAuthMinutes all
+  // proceed on the session already held, in every mode. Nothing may stand
+  // between a person and leaving. STS-LOGOUT-0015 recorded the refusal this
+  // decision removed, and is retired. The account step is a different
+  // question — which account to sign out — and stays.
   private endFor(req?, res?, subject?, body?) {
     const { log, authn, baseUrlOf } = this.deps;
     log.debug("Entering Logout.endFor().");
@@ -4692,14 +4680,6 @@ class Logout {
       log.debug("Leaving Logout.signOutAct(). Refused.");
       return this.subjectRefusal(subject, true);
     }
-    // THE SAME QUESTION THE JSON DOOR ASKS (#1521, ASVS 5.0.0 7.5.2; #1577).
-    // Until #1577 only `POST /logout` asked it, so the page — the one a
-    // person is sent to, the portal's own "end your other sessions" among
-    // them — ended other sessions on a sign-in of any age.
-    if (this.reauthenticationOwed(subject, body || {})) {
-      log.debug("Leaving Logout.signOutAct(). Sign in again.");
-      return this.reauthenticationRefusal(req, subject, body || {});
-    }
     const ended = this.endFor(req, res, subject, body || {});
     const result = ended.result;
     const answer: Loose = { ok: true, next: 'signed-out',
@@ -4716,42 +4696,6 @@ class Logout {
     answer.view = this.resultView(result, remaining);
     log.debug("Leaving Logout.signOutAct(). The result's view.");
     return { status: 200, json: answer };
-  }
-
-  /**
-   * The page's answer when ending another session needs a recent sign-in:
-   * 403, `STS-LOGOUT-0015` (the JSON door's code), the English refusal every
-   * refusal here is, and a `reauthenticate` view carrying where to sign in
-   * again. The sign-in comes back to `/logout`, re-authenticating this same
-   * session (`authn`'s `session.reauthenticate`), so the person ticks the
-   * rows again and the act is then asked of a fresh sign-in.
-   *
-   * @param req - the request
-   * @param subject - whom the act is about
-   * @param body - the act's body, for the account it names (#561)
-   * @returns `{ status, code, json }` for the API to send
-   */
-  private reauthenticationRefusal(req?, subject?, body?): Loose {
-    const { log, authn } = this.deps;
-    log.debug("Entering Logout.reauthenticationRefusal().");
-    const account = body && body.account ? String(body.account) : '';
-    // A fresh sign-in, never the account picker (prompt=login's choice), for
-    // the person the page is about.
-    const signIn = authn.beginAuthentication({
-      returnTo: LOGOUT_PATH + (account
-        ? '?account=' + encodeURIComponent(account) : ''),
-      protocol: 'Logout', request: req, accountChoice: 'never',
-      hint: subject && subject.username ? String(subject.username) : '',
-      details: [{ label: 'what happens next',
-                  value: 'you will be returned to the sign-out page',
-                  note: 'ending your other sessions needs a recent ' +
-                        'sign-in (account.recentAuthMinutes)' }]
-    });
-    const again = Sentence.say('refusals.logout.signInAgain');
-    log.debug("Leaving Logout.reauthenticationRefusal().");
-    return { status: 403, code: 'STS-LOGOUT-0015', json: { ok: false,
-      errors: [String(again)], messages: Sentence.messagesOf([again]),
-      view: { state: 'reauthenticate', signIn: signIn } } };
   }
 
   // Whether a result leaves the browser something to do — `fanOutOf()`'s
@@ -5159,17 +5103,6 @@ class Logout {
                                   error_description: String(asked.detail) },
                                 null, 2));
         log.debug("Leaving the logout action endpoint. " + asked.detail);
-        return;
-      }
-      if (this.reauthenticationOwed(subject, body)) {
-        errorCodes.mark(res, 'STS-LOGOUT-0015');
-        const again = Sentence.say('refusals.logout.signInAgainFirst');
-        res.status(403).type('application/json').set('Cache-Control',
-                                                     'no-store')
-           .send(JSON.stringify({ error: 'reauthentication_required',
-             errors: [String(again)],
-             messages: Sentence.messagesOf([again]) }, null, 2));
-        log.debug("Leaving the logout action endpoint. Sign in again.");
         return;
       }
       const ahead = await this.signedAhead([subject.key], baseUrlOf(req));
