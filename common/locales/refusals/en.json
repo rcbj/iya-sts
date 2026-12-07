@@ -355,8 +355,6 @@
   "logout.row.spSessionEnded": "the session that service provider was signed into on has already ended, which took its logout list with it",
   "logout.row.walletCredentialDisowned": "that wallet credential has already been disowned or has expired",
   "logout.row.walletSignInCollected": "that wallet sign-in has already been collected or has expired, so there is nothing left to end",
-  "logout.signInAgain": "Sign in again, then come back to end your other sessions.",
-  "logout.signInAgainFirst": "Sign in again at /authn/login, then come back to end your other sessions.",
   "logout.unreachable": "The service could not be reached, so nothing was signed out. Check the connection and try again.",
   "passkey.alreadyEnrolled": "That authenticator is already enrolled. Use a DIFFERENT one — a backup on the same device is lost with the original.",
   "passkey.assertionAnswered": "this sign-in step has already been answered",
