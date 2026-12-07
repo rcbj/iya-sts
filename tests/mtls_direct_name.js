@@ -230,9 +230,9 @@ function navigation(t, config, good) {
   t.check(arrival.length > 20 && token.indexOf('arrival-sid-one') < 0,
           'it carries a keyed digest of the arrival session, not the id',
           arrival);
-  t.notEqual(handoff.navigationArrival(
-    handoff.issueNavigationToken('arrival-sid-two')), arrival,
-             'another arrival session is another digest');
+  t.check(handoff.navigationArrival(
+    handoff.issueNavigationToken('arrival-sid-two')) !== arrival,
+          'another arrival session is another digest');
   t.equal(handoff.issueNavigationToken(''), '',
           'no arrival session, no token');
   t.equal(handoff.navigationArrival(token.slice(0, -2) + 'xx'), '',
@@ -307,8 +307,8 @@ function serviceOnly(t, config, good) {
     t.equal(read, String(config.processValue('global.mtlsBaseUrl') || ''),
             'a stored realm override is not read: the realm sees the ' +
             'service\'s value');
-    t.notEqual(read, 'https://stale.example.test',
-               'and never the stale value');
+    t.check(read !== 'https://stale.example.test',
+            'and never the stale value', read);
     delete record.overrides['global.mtlsBaseUrl'];
   } finally {
     realms.remove(id);
