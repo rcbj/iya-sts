@@ -721,7 +721,7 @@ CREATE INDEX IF NOT EXISTS sts_audit_at ON sts_audit (realm, at, origin, seq);
 -- identifier once per cell. Nothing stored is the identifier or the secret.
 -- Times are milliseconds of the database clock. Widths match the values the
 -- service stores, so a redeem compares the same text on either engine.
--- Driver order 81 follows `sts_audit_at` (80), so this table is here: the
+-- Driver order 81 follows `sts_audit_at` (80), so the marker is here: the
 -- generated object list and this script are the same sequence.
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS sts_transactions (
@@ -754,6 +754,12 @@ CREATE INDEX IF NOT EXISTS sts_transactions_finished ON sts_transactions (redemp
 
 CREATE INDEX IF NOT EXISTS sts_transactions_pending ON sts_transactions (redemption, outcome, redeemed_at);
 
+-- A create counts its own realm's live rows through `sts_transactions_live`
+-- and stops at the cap; the tombstone sweep walks `sts_transactions_tombstoned`
+-- to keep the newest `transactions.maxTombstones` (#2482).
+CREATE INDEX IF NOT EXISTS sts_transactions_live ON sts_transactions (realm, redemption, outcome, expires_at);
+
+CREATE INDEX IF NOT EXISTS sts_transactions_tombstoned ON sts_transactions (redemption, tombstoned_at);
 
 -- Everything in a realm older than its newest `p_keep` rows, keeping at
 -- least 1000 whatever it is asked — the caller is the account this table is
