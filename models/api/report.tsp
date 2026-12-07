@@ -1682,7 +1682,7 @@ op `getJobResult`(@js(#{`maxLength`:64}) `parameters/0/schema`: string,
       `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
     },
     `security`:#[#{`dpop`:#["report:use","report:admin"]}],
-    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}}
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`operation`:"postReportTransactionsProbe",`type`:"api"}}}}
   })
 op `postReportTransactions`(`requestBody/content/application~1json/schema`: {
     @js(#{`description`:"The protected operation the identifier is for.",`minLength`:1,`maxLength`:256}) `operation`: string;
@@ -1721,7 +1721,7 @@ op `postReportTransactions`(`requestBody/content/application~1json/schema`: {
       `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
     },
     `security`:#[#{`dpop`:#["report:read"]}],
-    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}}
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`statusHandle`:"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}}}}
   })
 op `postReportTransactionsStatus`(`requestBody/content/application~1json/schema`: {
     @js(#{`description`:"The status handle returned when the identifier was created.",`maxLength`:256}) `statusHandle`: string
@@ -1760,7 +1760,7 @@ op `postReportTransactionsStatus`(`requestBody/content/application~1json/schema`
       `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
     },
     `security`:#[#{`dpop`:#["report:use","report:admin"]}],
-    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}}
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`statusHandle`:"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}}}}
   })
 op `postReportTransactionsRevoke`(`requestBody/content/application~1json/schema`: {
     @js(#{`description`:"The status handle returned when the identifier was created.",`maxLength`:256}) `statusHandle`: string

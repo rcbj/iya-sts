@@ -4358,7 +4358,7 @@ op `answerConsent`(`parameters/0/schema`: SignInId,
       `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
     },
     `security`:#[],
-    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}}
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`operation`:"postAuthnTransactionsProbe",`type`:"api"}}}}
   })
 op `postAuthnTransactions`(`parameters/0/schema`: string,
   `requestBody/content/application~1json/schema`: {
@@ -4410,7 +4410,7 @@ op `postAuthnTransactions`(`parameters/0/schema`: string,
       `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
     },
     `security`:#[],
-    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}}
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`statusHandle`:"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}}}}
   })
 op `postAuthnTransactionsStatus`(`parameters/0/schema`: string,
   `requestBody/content/application~1json/schema`: {
@@ -4463,7 +4463,7 @@ op `postAuthnTransactionsStatus`(`parameters/0/schema`: string,
       `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
     },
     `security`:#[],
-    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}}
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`statusHandle`:"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}}}}
   })
 op `postAuthnTransactionsRevoke`(`parameters/0/schema`: string,
   `requestBody/content/application~1json/schema`: {
