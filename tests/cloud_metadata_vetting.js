@@ -112,14 +112,13 @@ async function run(t) {
     const cb = typeof options === 'function' ? options : callback;
     const all = typeof options === 'object' && options && options.all;
     const entry = answers[String(host).toLowerCase()];
+    if (!entry) {
+      // Every other name (the test server's own 127.0.0.1) is the real
+      // resolver's.
+      return realLookup.apply(dns, arguments);
+    }
     const list = typeof entry === 'function' ? entry() : entry;
     setImmediate(function () {
-      if (!list) {
-        const error = new Error('getaddrinfo ENOTFOUND ' + host);
-        error.code = 'ENOTFOUND';
-        cb(error);
-        return;
-      }
       const rows = list.map(function (one) {
         return { address: one, family: one.indexOf(':') >= 0 ? 6 : 4 };
       });
