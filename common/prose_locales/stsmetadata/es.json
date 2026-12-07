@@ -1031,6 +1031,26 @@
     "en": "61d43afe09b1ef72",
     "text": "NON-SPEC, puerta de la sección 4 (#578). GET responde lo que la página de aprobación pregunta al propietario del recurso con sesión iniciada, como hechos, o devuelve el navegador a la página cuando antes debe iniciar sesión o reforzar la autenticación; POST es la respuesta — los derechos que quedan marcados, los límites tal como se rebajaron y si se dice quién es — ligada como todo acto, y responde el URI de finalización al que ir o lo que hay que decir."
   },
+  "stsmetadata.endpoints./gnap-api/transactions.what": {
+    "en": "277002df9ee22803",
+    "text": "NON-SPEC (#2447). Emite un identificador para una operación de interacción GNAP protegida, tras la vinculación CSRF. Una página de interacción no presenta un token de acceso, de modo que una llamada sin ninguno es rechazada y no se almacena nada. Aquí no se consume nada."
+  },
+  "stsmetadata.endpoints./gnap-api/transactions/status.what": {
+    "en": "967dc2ba47b5a953",
+    "text": "NON-SPEC (#2447). El estado de un identificador, nombrado por el handle de estado, tras la vinculación CSRF. La consulta no lo consume."
+  },
+  "stsmetadata.endpoints./gnap-api/transactions/revoke.what": {
+    "en": "f43b7bd0f54d39f2",
+    "text": "NON-SPEC (#2447). Revoca un identificador emitido de esta parte llamadora, nombrado por el handle de estado, tras la vinculación CSRF."
+  },
+  "stsmetadata.endpoints./gnap-api/transactions/probe.what": {
+    "en": "dc165ca25cd04e3d",
+    "text": "NON-SPEC (#2447). La sonda api, tras la vinculación CSRF. Un solo uso, para esta operación y esta sesión de inicio de sesión. Las páginas de interacción no la llaman."
+  },
+  "stsmetadata.endpoints./gnap-api/transactions/probe-navigation.what": {
+    "en": "8d2d2261a3cae6d6",
+    "text": "NON-SPEC (#2447). La sonda de navegación, tras la vinculación CSRF. Un solo uso, para esta operación y esta sesión de inicio de sesión. Las páginas de interacción no la llaman."
+  },
   "stsmetadata.endpoints./.well-known/gnap-as-rs.what": {
     "en": "d35042f6613e289c",
     "text": "Sección 3.1 de RFC 9767: el documento que lee un servidor de recursos antes de hablar con este servidor de autorización: el endpoint de concesión, los endpoints de introspección y de registro de recursos, las pruebas de clave y los formatos de token admitidos. Se sirve con no-store."
@@ -1639,6 +1659,26 @@
     "en": "3b97b9774547de8c",
     "text": "NO ES UN ENDPOINT DE LA ESPECIFICACIÓN. Los bytes almacenados de un trabajo terminado, mientras no haya pasado report.artifactRetentionS. Después el resultado desaparece."
   },
+  "stsmetadata.endpoints./report-api/transactions.what": {
+    "en": "3cd57a5f933057b2",
+    "text": "NON-SPEC (#2447). Emite un identificador para una operación de informe protegida. Queda vinculado a la sesión de inicio de sesión del token que lo creó y a esa sola operación. Aquí no se consume nada. report:use o report:admin."
+  },
+  "stsmetadata.endpoints./report-api/transactions/status.what": {
+    "en": "bad3107f5efd376d",
+    "text": "NON-SPEC (#2447). El estado de un identificador, nombrado por el handle de estado. La consulta no lo consume. report:read."
+  },
+  "stsmetadata.endpoints./report-api/transactions/revoke.what": {
+    "en": "456b92e213b38450",
+    "text": "NON-SPEC (#2447). Revoca un identificador emitido de esta parte llamadora, nombrado por el handle de estado. report:use o report:admin."
+  },
+  "stsmetadata.endpoints./report-api/transactions/probe.what": {
+    "en": "0326d91bdbf5f383",
+    "text": "NON-SPEC (#2447). La sonda api. Un solo uso, para esta operación y esta sesión de inicio de sesión. No cambia nada más."
+  },
+  "stsmetadata.endpoints./report-api/transactions/probe-navigation.what": {
+    "en": "ac6a3ed83627c8b0",
+    "text": "NON-SPEC (#2447). La sonda de navegación. Un solo uso, para esta operación y esta sesión de inicio de sesión. No cambia nada más."
+  },
   "stsmetadata.endpoints./portal/signals/receive.what": {
     "en": "b5f30a87646c3fed",
     "text": "ENTREGA PUSH DE LA SECCIÓN 2.1 DE RFC 8935, CON ESTE SERVICIO EN AMBOS EXTREMOS (2026-09-10), PARA UN FLUJO DEVUELTO A PUSH desde #771, que convirtió el flujo sembrado del portal en un flujo de sondeo de RFC 8936 que recoge de /ssf/poll; mientras lo sea, un push aquí se rechaza. Devuelto a push, el flujo nombra esta ruta como su `delivery.endpoint_url`, en la propia dirección de loopback de este servicio, y `ssf/ssf_http.ts` envía cada SET aquí por POST como application/secevent+jwt con el `authorization_header` del flujo. ES UNA SOLICITUD HTTP REAL A PROPÓSITO: entregar el evento a la página dentro del proceso omitiría el cuerpo, el tipo de medio, el encabezado de autorización y la firma, que es todo lo que hace un receptor; el argumento que `common/oidc_rp.ts` plantea sobre canjear un código de autorización dentro del proceso, planteado de nuevo para otro protocolo. SIN AUTENTICACIÓN POR SESIÓN, PERO NO DESPROTEGIDO: lo que comprueba es el token bearer de su propio flujo, generado por flujo y por arranque y entregado solo al propio transmisor de este servicio, comparado en tiempo constante; luego el `aud`, rechazando con `invalid_audience` un SET dirigido a cualquier otro; luego la firma. Un token mal formado o mal dirigido se REGISTRA Y SE RECHAZA en lugar de descartarse, porque lo que llegó es precisamente la pregunta que se plantea. Deliberadamente SIN límite de frecuencia, a diferencia de todo endpoint de credenciales de ese archivo: un limitador descartaría silenciosamente bajo carga el aviso de cuenta deshabilitada de alguien."
@@ -1662,6 +1702,26 @@
   "stsmetadata.endpoints./admin-api.what": {
     "en": "273221f7f1d098a8",
     "text": "NO ESTÁNDAR. Qué es la API y cada operación que contiene, cada una nombrando el control de /admin que refleja. Nada aquí cambia nada. NO PROTEGIDO: nada en este servicio comprueba una credencial."
+  },
+  "stsmetadata.endpoints./admin-api/transactions.what": {
+    "en": "39c4a0bf840a5437",
+    "text": "NON-SPEC (#2447). Emite un identificador para una operación de administración protegida. Queda vinculado a la sesión de inicio de sesión del token que lo creó y a esa sola operación. Aquí no se consume nada. admin:write. Ninguna página de la consola lo refleja."
+  },
+  "stsmetadata.endpoints./admin-api/transactions/status.what": {
+    "en": "657681637ad3afeb",
+    "text": "NON-SPEC (#2447). El estado de un identificador, nombrado por el handle de estado. La consulta no lo consume. admin:read."
+  },
+  "stsmetadata.endpoints./admin-api/transactions/revoke.what": {
+    "en": "1ee0aba0f23a7f11",
+    "text": "NON-SPEC (#2447). Revoca un identificador emitido de esta parte llamadora, nombrado por el handle de estado. Un identificador ya usado sigue usado. admin:write."
+  },
+  "stsmetadata.endpoints./admin-api/transactions/probe.what": {
+    "en": "830069cb36a334b1",
+    "text": "NON-SPEC (#2447). La sonda api. Un solo uso, para esta operación y esta sesión de inicio de sesión. No cambia nada más. admin:write."
+  },
+  "stsmetadata.endpoints./admin-api/transactions/probe-navigation.what": {
+    "en": "2cc7f46e4862dea4",
+    "text": "NON-SPEC (#2447). La sonda de navegación. Un solo uso, para esta operación y esta sesión de inicio de sesión. No cambia nada más. admin:write."
   },
   "stsmetadata.endpoints./admin-api/logout.what": {
     "en": "79158ec7e014384c",
@@ -3554,6 +3614,26 @@
   "stsmetadata.endpoints./authn-api/mfa/:id/start-over.what": {
     "en": "612dc63d4e654629",
     "text": "NON-SPEC (2026-10-12). El botón Empezar de nuevo de cada página de un paso: el paso termina con todo lo que contenía, no se inicia ninguna sesión y el inicio de sesión pendiente que lleva se devuelve a la pantalla de inicio de sesión, de modo que la solicitud original aún se completa."
+  },
+  "stsmetadata.endpoints./authn-api/transactions.what": {
+    "en": "34111643c5d85473",
+    "text": "NON-SPEC (#2447). Emite un identificador para una operación de inicio de sesión protegida, tras la vinculación CSRF. Una pantalla de inicio de sesión no presenta un token de acceso, de modo que una llamada sin ninguno es rechazada y no se almacena nada. Aquí no se consume nada."
+  },
+  "stsmetadata.endpoints./authn-api/transactions/status.what": {
+    "en": "967dc2ba47b5a953",
+    "text": "NON-SPEC (#2447). El estado de un identificador, nombrado por el handle de estado, tras la vinculación CSRF. La consulta no lo consume."
+  },
+  "stsmetadata.endpoints./authn-api/transactions/revoke.what": {
+    "en": "f43b7bd0f54d39f2",
+    "text": "NON-SPEC (#2447). Revoca un identificador emitido de esta parte llamadora, nombrado por el handle de estado, tras la vinculación CSRF."
+  },
+  "stsmetadata.endpoints./authn-api/transactions/probe.what": {
+    "en": "a0597d4de510596f",
+    "text": "NON-SPEC (#2447). La sonda api, tras la vinculación CSRF. Un solo uso, para esta operación y esta sesión de inicio de sesión. Las pantallas de inicio de sesión no la llaman."
+  },
+  "stsmetadata.endpoints./authn-api/transactions/probe-navigation.what": {
+    "en": "f2d3c86c9f88e49e",
+    "text": "NON-SPEC (#2447). La sonda de navegación, tras la vinculación CSRF. Un solo uso, para esta operación y esta sesión de inicio de sesión. Las pantallas de inicio de sesión no la llaman."
   },
   "stsmetadata.endpoints./authn/fingerprint.js.what": {
     "en": "ac75feb49bdcac8d",
