@@ -85,6 +85,7 @@ import WebSurface = require('../common/web_surface');
 import WebFooter = require('../common/web_footer');
 import WebLeaving = require('../common/web_leaving');
 import WebMask = require('../common/web_mask');
+import WebTransactions = require('../common/web_transactions');
 
 type Json = any;
 
@@ -146,6 +147,10 @@ class PortalRuntime extends SpaClient {
   private nobody: Json;
   private t: Json;
   private formTable: Json;
+  // Which non-GET account operation redeems a transaction identifier
+  // (#2447), keyed `METHOD /account-api/...`. Null until the index has
+  // been read; an empty object means the index was read and none do.
+  private transactionByCall: Json;
   // Each GET operation's declared query names (#1483), read with the table
   // above: a page's address holds names only it means, and this API refuses
   // a query name its operation does not declare.
@@ -200,6 +205,7 @@ class PortalRuntime extends SpaClient {
     this.t = WebMessages.WebTranslator.fromData(null);
     this.formTable = null;
     this.queryNames = null;
+    this.transactionByCall = null;
     this.view = null;
     this.flash = null;
     this.drawnAt = '';
@@ -613,9 +619,33 @@ class PortalRuntime extends SpaClient {
    * @param method - the method
    * @param target - the absolute URL
    * @param body - an object, sent as JSON, or nothing
+   * @param opts - `protect: false` sends the call as it is. The default
+   *   asks for an identifier when the index says this operation redeems
+   *   one (#2447). Until that index is loaded, and for every operation it
+   *   does not mark, the call is unchanged.
    * @returns the response, or NEEDS_SIGN_IN
    */
-  async sendOnce(method: string, target: string, body?: Json): Promise<Json> {
+  async sendOnce(method: string, target: string, body?: Json,
+                 opts?: Json): Promise<Json> {
+    const protect = !opts || opts.protect !== false;
+    if (protect && this.transactionSpec(method, target)) {
+      return this.sendProtected(method, target, body);
+    }
+    return this.dispatch(method, target, body);
+  }
+
+  /**
+   * Sends one request with the tokens in hand. A transaction identifier,
+   * when one is passed, goes on every attempt, including a nonce retry.
+   *
+   * @param method - the method
+   * @param target - the absolute URL
+   * @param body - an object, sent as JSON, or nothing
+   * @param transactionId - the identifier, or nothing
+   * @returns the response, NEEDS_SIGN_IN or ABORTED
+   */
+  async dispatch(method: string, target: string, body?: Json,
+                 transactionId?: string): Promise<Json> {
     // THE IDENTITY IT IS SENT FOR (#561): a switch aborts it, and whatever
     // comes back after one is ABORTED, never drawn.
     const identity = this.identity;
@@ -641,6 +671,11 @@ class PortalRuntime extends SpaClient {
       };
       if (body !== undefined && body !== null) {
         headers['Content-Type'] = 'application/json';
+      }
+      // The same identifier on a nonce or refresh retry (#2447). A call
+      // with none sends exactly the headers it sent before.
+      if (transactionId) {
+        headers['Iya-Transaction-ID'] = transactionId;
       }
       let res: Json = null;
       try {
@@ -679,6 +714,172 @@ class PortalRuntime extends SpaClient {
       break;
     }
     this.accessToken = '';
+    return NEEDS_SIGN_IN;
+  }
+
+  /**
+   * The account path of an absolute URL: no scheme, host, query or hash,
+   * and without this realm's prefix.
+   *
+   * @param target - the absolute URL `sendOnce` was given
+   * @returns the path, or ''
+   */
+  accountPath(target: string): string {
+    let path = String(target || '');
+    const scheme = /^https?:\/\/[^/]+/i.exec(path);
+    if (scheme) {
+      path = path.slice(scheme[0].length);
+    }
+    const cut = path.search(/[?#]/);
+    if (cut >= 0) {
+      path = path.slice(0, cut);
+    }
+    if (this.prefix && path.indexOf(this.prefix) === 0) {
+      path = path.slice(this.prefix.length);
+    }
+    return path;
+  }
+
+  /**
+   * What the index says this call redeems, or null. A read never does, and
+   * neither does a call made before the index has been read. An empty map
+   * means the index was read and nothing is protected.
+   *
+   * @param method - the method
+   * @param target - the absolute URL
+   * @returns `{ operationId, type }`, or null
+   */
+  transactionSpec(method: string, target: string): Json {
+    const verb = String(method || '').toUpperCase();
+    if (verb === 'GET' || verb === 'HEAD' || verb === 'OPTIONS') {
+      return null;
+    }
+    if (!this.transactionByCall) {
+      return null;
+    }
+    return this.transactionByCall[verb + ' ' + this.accountPath(target)] ||
+      null;
+  }
+
+  /**
+   * Asks what became of an identifier whose call did not come back as a
+   * body the page can use. A failure here is null: the caller says the
+   * outcome is unknown.
+   *
+   * @param handle - the status handle
+   * @returns the status view, or null
+   */
+  async askStatus(handle: string): Promise<Json> {
+    let res: Json = null;
+    try {
+      res = await this.dispatch('POST',
+        this.url(API + '/transactions/status'),
+        { statusHandle: handle });
+    } catch (e) {
+      // The status ask is how a lost call is described. Its own failure
+      // is unknown, never another throw the page did not make.
+      return null;
+    }
+    if (!res || typeof res.status !== 'number' || res.status !== 200) {
+      return null;
+    }
+    let json: Json = null;
+    try {
+      json = await res.json();
+    } catch (e) {
+      // A status answer that is not JSON is the same as none.
+      return null;
+    }
+    return json && json.ok === true ? json : null;
+  }
+
+  /**
+   * One protected account call (#2447). Creates an identifier, sends it
+   * on every attempt of that one call, and hands the page a body it can
+   * read when the call settled or never came back. Create's own
+   * insufficient-scope refusal is returned unread, so `apiJson` can step
+   * up and send the write again. The status view is never the operation's
+   * body.
+   *
+   * @param method - the method
+   * @param target - the absolute URL
+   * @param body - the operation's body, or nothing
+   * @returns the response, a replay, NEEDS_SIGN_IN or ABORTED
+   */
+  async sendProtected(method: string, target: string,
+                      body?: Json): Promise<Json> {
+    const spec = this.transactionSpec(method, target);
+    if (!spec) {
+      return this.dispatch(method, target, body);
+    }
+    const created = await this.dispatch('POST',
+      this.url(API + '/transactions'), {
+        operation: spec.operationId, type: spec.type
+      });
+    if (!created || typeof created.status !== 'number') {
+      return created;
+    }
+    if (created.status === 403 &&
+        SpaClient.insufficientScopeOf(created).length) {
+      return created;
+    }
+    let issued: Json = null;
+    try {
+      issued = await created.json();
+    } catch (e) {
+      // Not JSON: replay an empty body so a later read does not throw.
+      return WebTransactions.replay(created.status, null, created.headers);
+    }
+    if (!issued || !issued.transactionId || !issued.statusHandle) {
+      return WebTransactions.replay(created.status, issued,
+        created.headers);
+    }
+    const transactionId = String(issued.transactionId);
+    const handle = String(issued.statusHandle);
+    const identity = this.identity;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let res: Json = null;
+      try {
+        res = await this.dispatch(method, target, body, transactionId);
+      } catch (e) {
+        // The call never came back. Say what the registry still holds,
+        // and do not throw the network error past a held handle.
+        if (identity !== this.identity) {
+          return ABORTED;
+        }
+        return WebTransactions.lost(await this.askStatus(handle));
+      }
+      if (!res || typeof res.status !== 'number') {
+        return res;
+      }
+      if (res.status >= 200 && res.status < 300) {
+        return res;
+      }
+      // A step-up refusal is returned unread. Redeem has not run, and
+      // the issued identifier waits out its expiry. It is not revoked.
+      if (res.status === 403 &&
+          SpaClient.insufficientScopeOf(res).length) {
+        return res;
+      }
+      let json: Json = null;
+      try {
+        json = await res.json();
+      } catch (e) {
+        // A refusal that is not JSON is still the answer the page reads.
+        return WebTransactions.replay(res.status, null, res.headers);
+      }
+      const err = json && json.error ? String(json.error) : '';
+      if (err === 'transaction_unavailable' && attempt < 1) {
+        continue;
+      }
+      if (err === 'transaction_unavailable' ||
+          WebTransactions.settled(err)) {
+        // The same identifier is not sent again. Status is asked; the
+        // page still sees this refusal, never a synthetic success.
+        await this.askStatus(handle);
+      }
+      return WebTransactions.replay(res.status, json, res.headers);
+    }
     return NEEDS_SIGN_IN;
   }
 
@@ -859,6 +1060,9 @@ class PortalRuntime extends SpaClient {
     }
     const table: Json = {};
     const queries: Json = {};
+    // Empty, not null: the index was read. A later non-GET whose row has
+    // no `transaction` stays the call it was (#2447).
+    const txns: Json = {};
     (index.json.operations || []).forEach(function (op: Json) {
       if (op.mirrors) {
         table[op.mirrors] = op;
@@ -866,9 +1070,17 @@ class PortalRuntime extends SpaClient {
       if (op.method === 'GET' && Array.isArray(op.query)) {
         queries[op.path] = op.query;
       }
+      const kind = op.transaction && op.transaction.type;
+      if (kind === 'api' || kind === 'navigation') {
+        txns[String(op.method || '').toUpperCase() + ' ' +
+          String(op.path || '')] = {
+            operationId: op.operationId, type: kind
+          };
+      }
     });
     this.formTable = table;
     this.queryNames = queries;
+    this.transactionByCall = txns;
     return true;
   }
 
@@ -1746,6 +1958,7 @@ class PortalRuntime extends SpaClient {
     this.nobody = null;
     this.formTable = null;
     this.queryNames = null;
+    this.transactionByCall = null;
     this.view = null;
     this.flash = null;
     this.ownerToken = '';

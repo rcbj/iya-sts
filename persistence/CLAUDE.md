@@ -4724,7 +4724,7 @@ maintainer of this directory has to know.
 
 | Tier | Where | What |
 |---|---|---|
-| GLOBAL | one writer for the service (`persistence.globalDatabaseUrl`), read from this cell's replica (`…ReadUrl`) | realms, settings, signing keys and the certificate authorities, the shared cluster secrets, the used-assertion history, the routing index, applications, policies and the other configuration entries, and the minted stores `tiers.js` lists as global |
+| GLOBAL | one writer for the service (`persistence.globalDatabaseUrl`), read from this cell's replica (`…ReadUrl`) | realms, settings, signing keys and the certificate authorities, the shared cluster secrets, the used-assertion history, the transaction registry (`sts_transactions`, #2447), the routing index, applications, policies and the other configuration entries, and the minted stores `tiers.js` lists as global |
 | CELL | this cell's own database (`persistence.databaseUrl`) | the people homed here and their devices, group membership of those people, and everything this cell mints — sessions, codes, tokens, deliveries, the audit log, risk history, the cluster's membership and leases |
 
 **`tiers.js` IS THE ONE PLACE A STORE'S TIER IS DECIDED, AND EVERY STORE IS

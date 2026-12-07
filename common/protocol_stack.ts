@@ -1565,6 +1565,14 @@ class ProtocolStack {
     // module does not.
     this.build('common/audit_export', require('./audit_export'),
                'AuditExport');
+    // 18j-vii-b. THE TRANSACTION REGISTRY (#2447): a library that registers
+    // its three jobs when built, and no route. Here, with the scheduler in
+    // hand, and before the directory. The account, management, report,
+    // authentication and GNAP APIs reach it lazily.
+    // Requiring `ldap/ldap_server` from here would drag its routes forward;
+    // this module does not.
+    this.build('common/transactions', require('./transactions'),
+               'Transactions');
     // 18j-viii. THE VALIDATION DOOR AND THE SIGNER TRUSTSTORE (#1360): libraries
     // with no route. Before `ldap/ldap_server` (21), whose require fills the
     // store's directory slot through its facades (a facade asked before this

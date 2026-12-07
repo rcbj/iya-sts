@@ -504,6 +504,13 @@ OPERATIONS.push.apply(OPERATIONS, ACCOUNT_OPERATIONS);
 // operation names as `patternProperties` with what each may hold. Nothing
 // else is taken.
 const CONSENT_BODY = ModelZod.body('authn', 'answerConsent');
+// The transaction doors (#2447). Create names the operation; status and
+// revoke name the handle. The probes take no body.
+const TXN_CREATE_BODY = ModelZod.body('authn', 'postAuthnTransactions');
+const TXN_STATUS_BODY = ModelZod.body('authn',
+  'postAuthnTransactionsStatus');
+const TXN_REVOKE_BODY = ModelZod.body('authn',
+  'postAuthnTransactionsRevoke');
 
 const CONSENT_OPERATIONS = [
   { method: 'GET', path: API + '/consent/:id', operationId: 'getConsent',
@@ -515,6 +522,33 @@ const CONSENT_OPERATIONS = [
 
 OPERATIONS.push.apply(OPERATIONS, CONSENT_OPERATIONS);
 
+// TRANSACTION REPLAY PROTECTION (#2447). The doors exist. Nothing a
+// sign-in screen calls is protected: a screen does not present an access
+// token, so create with the empty caller is 403 STS-TXN-0004 and stores
+// nothing. Redeeming happens inside `transactions()`, after `bound()` and
+// after a body is accepted, because the existing acts call `bound()`
+// themselves and none of them is decorated. A bad CSRF must not consume
+// an identifier.
+const TRANSACTION_OPERATIONS = [
+  { method: 'POST', path: API + '/transactions',
+    operationId: 'postAuthnTransactions', access: 'public',
+    handler: 'transactions', body: TXN_CREATE_BODY },
+  { method: 'POST', path: API + '/transactions/status',
+    operationId: 'postAuthnTransactionsStatus', access: 'public',
+    handler: 'transactions', body: TXN_STATUS_BODY },
+  { method: 'POST', path: API + '/transactions/revoke',
+    operationId: 'postAuthnTransactionsRevoke', access: 'public',
+    handler: 'transactions', body: TXN_REVOKE_BODY },
+  { method: 'POST', path: API + '/transactions/probe',
+    operationId: 'postAuthnTransactionsProbe', access: 'public',
+    handler: 'transactions' },
+  { method: 'POST', path: API + '/transactions/probe-navigation',
+    operationId: 'postAuthnTransactionsProbeNavigation', access: 'public',
+    handler: 'transactions' }
+] as const satisfies readonly Operation[];
+
+OPERATIONS.push.apply(OPERATIONS, TRANSACTION_OPERATIONS);
+
 // A HANDLER IS TYPED BY THE OPERATIONS WHOSE ROWS NAME IT (#1579): the
 // tables above, read as the checker reads them, say which of the model's
 // operations (`IyaApi.Authn.Operations`, `types/api.generated.d.ts`) each
@@ -523,7 +557,8 @@ OPERATIONS.push.apply(OPERATIONS, CONSENT_OPERATIONS);
 // at a literal 2xx status (`types/api-handlers.d.ts`).
 type AuthnRow = (typeof SCREEN_OPERATIONS)[number] |
   (typeof WALLET_OPERATIONS)[number] | (typeof LOGOUT_OPERATIONS)[number] |
-  (typeof ACCOUNT_OPERATIONS)[number] | (typeof CONSENT_OPERATIONS)[number];
+  (typeof ACCOUNT_OPERATIONS)[number] | (typeof CONSENT_OPERATIONS)[number] |
+  (typeof TRANSACTION_OPERATIONS)[number];
 type AuthnServed<H extends AuthnRow['handler']> =
   IyaApi.Authn.Operations[Extract<AuthnRow, { handler: H }>['operationId']];
 type AuthnRequest<H extends AuthnRow['handler']> =
@@ -781,16 +816,107 @@ class AuthnApi {
     const { log, authn } = this.deps;
     log.debug("Entering AuthnApi.index().");
     void req;
+    // Which operations redeem an identifier (#2447). A require that fails
+    // leaves every mark null, and the helper then sends today's request.
+    let tx: Json = null;
+    try {
+      tx = require('../common/transactions');
+    } catch (e) {
+      log.debug("Caught in AuthnApi.index(): " + ((e && e.message) || e));
+    }
     authn.answerJson(res, 200, { api: 'IYA STS sign-in',
       openapi: API + '/openapi.json',
       operations: OPERATIONS.map(function (op) {
+        let transaction: Json = null;
+        if (tx) {
+          const decl = tx.declaration('authn', String(op.operationId));
+          const kind = decl && decl.type;
+          if (kind === 'api' || kind === 'navigation') {
+            transaction = { type: kind };
+          }
+        }
         return { method: op.method,
                  path: op.path.replace(/:([A-Za-z]+)/g, '{$1}'),
                  operationId: op.operationId, access: op.access,
                  mirrors: op.mirrors, action: op.action || null,
-                 summary: op.summary };
+                 summary: op.summary, transaction: transaction };
       }) });
     log.debug("Leaving AuthnApi.index().");
+  }
+
+  /**
+   * The transaction doors (#2447): create, status, revoke and the two
+   * probes. The CSRF binding is checked first, then a body the operation
+   * declares. Only the probes redeem, and only after both of those, so a
+   * bad binding or a bad body does not consume an identifier. The registry's
+   * own error token is kept; `refuse()` would replace it with
+   * `invalid_request`.
+   *
+   * @param req - the request
+   * @param res - the response
+   * @param op - the operation
+   * @returns nothing
+   */
+  async transactions(req: Json, res: Json, op: Operation): Promise<void> {
+    const { log, authn, errorCodes } = this.deps;
+    log.debug("Entering AuthnApi.transactions(). " + op.operationId);
+    if (!this.bound(req, res)) {
+      log.debug("Leaving AuthnApi.transactions(). Not bound.");
+      return;
+    }
+    const id = String(op.operationId);
+    const creating = id === 'postAuthnTransactions';
+    const reading = id === 'postAuthnTransactionsStatus';
+    const revoking = id === 'postAuthnTransactionsRevoke';
+    let body: Json = null;
+    if (op.body) {
+      body = this.bodyOf(req, res, op);
+      if (!body) {
+        log.debug("Leaving AuthnApi.transactions(). The body.");
+        return;
+      }
+    }
+    let door: Json = null;
+    let tx: Json = null;
+    try {
+      door = require('./authn_transactions');
+      tx = require('../common/transactions');
+    } catch (e) {
+      log.debug("Caught in AuthnApi.transactions(): " +
+                ((e && e.message) || e));
+      errorCodes.mark(res, creating ? 'STS-TXN-0001' : 'STS-TXN-0014');
+      authn.answerJson(res, 503, {
+        ok: false,
+        errors: ['The transaction registry could not be reached.'],
+        error: 'transaction_unavailable',
+        error_description: 'The transaction registry could not be reached.'
+      });
+      log.debug("Leaving AuthnApi.transactions(). No registry.");
+      return;
+    }
+    if (creating) {
+      await door.AuthnTransactions.create(this, req, res, body);
+    } else if (reading) {
+      await door.AuthnTransactions.status(this, res, body);
+    } else if (revoking) {
+      await door.AuthnTransactions.revoke(this, res, body);
+    } else {
+      const api = this;
+      const allowed = await tx.enforce({
+        document: 'authn', operationId: id, method: req.method,
+        req: req, res: res,
+        caller: door.AuthnTransactions.callerOf(),
+        refuse: function (response: Json, status: number, code: string,
+                          errors: Json, extra: Json): void {
+          door.AuthnTransactions.refuse(api, response, status, code,
+            errors, extra);
+        }
+      });
+      if (allowed) {
+        authn.answerJson(res, 200, { ok: true });
+      }
+    }
+    log.debug("Leaving AuthnApi.transactions().");
   }
 
   /**
@@ -1767,6 +1893,33 @@ class AuthnApi {
   }
 
   /**
+   * The transaction header a protected sign-in operation declares, or
+   * null. The text matches the model's decorator, which is what the
+   * document comparison holds equal (#2447).
+   *
+   * @param operationId - the operation
+   * @returns the OpenAPI parameter, or null
+   */
+  static transactionHeader(operationId: string): Json | null {
+    helpers.log.debug("Entering AuthnApi.transactionHeader().");
+    const map = ModelTables.file('transactions.json');
+    const row = map && map.authn && map.authn[String(operationId)];
+    if (!row || row.exception === true) {
+      helpers.log.debug("Leaving AuthnApi.transactionHeader(). None.");
+      return null;
+    }
+    helpers.log.debug("Leaving AuthnApi.transactionHeader().");
+    return {
+      name: 'Iya-Transaction-ID', in: 'header', required: true,
+      schema: { type: 'string', minLength: 43, maxLength: 43,
+                pattern: '^[A-Za-z0-9_-]{43}$' },
+      description: 'The transaction identifier this operation redeems. ' +
+        'One use, for this operation, this caller and this sign-on ' +
+        'session. A second presentation is refused.'
+    };
+  }
+
+  /**
    * The parameters an operation declares: its path's, its query's and the
    * headers a caller of this API sends (#1483). The document states the same
    * list, and `tests/model_openapi.js` holds the two equal.
@@ -1811,6 +1964,13 @@ class AuthnApi {
                  description: 'The `csrf` the page\'s view answered, bound ' +
                    'to the browser\'s `sts_session` cookie.',
                  schema: { type: 'string' } });
+    }
+    // BEFORE the implicit headers (#2447): the model adds
+    // Iya-Transaction-ID to a protected operation's own parameters, and
+    // the every-operation headers come after those.
+    const txn = AuthnApi.transactionHeader(op.operationId);
+    if (txn) {
+      out.push(txn);
     }
     out.push.apply(out, ModelTables.file('openapi.every.json').authn);
     helpers.log.debug("Leaving AuthnApi.parametersOf(). " + out.length);

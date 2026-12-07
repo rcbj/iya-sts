@@ -1404,3 +1404,53 @@ Connection details and secrets are not fields. `serviceMetrics` is one level of
 numeric leaves from `admin_stats.snapshot({ withoutUsers: true })`. It is not a
 time series, and it is not the per-route or per-kind tables. `/admin/metrics`
 and `/admin-api/metrics` stay. `docs/v1.2.0/reporting.md` is the migration note.
+
+## Transaction replay protection (#2447)
+
+`report_transactions.ts` is create, status and revoke for the report
+document. The two probes are the only report operations the declaration
+map marks. `GET /report-api` lists `operations`, each with
+`transaction`, `{ type }` or `null`. No existing report operation is
+marked. The binding rules are `common/CLAUDE.md`. The operation ids are
+`postReportTransactions`, `postReportTransactionsStatus`,
+`postReportTransactionsRevoke`, `postReportTransactionsProbe` and
+`postReportTransactionsProbeNavigation`. The row stores the operation
+id and not the document, so they are not the account or management ids.
+
+Status is a read. `report:read` is not stripped from it, and it is not
+an expensive act. Create, revoke and the probes keep `report:use` or
+`report:admin`. The registry calls pass `requiredScopes: []`. The
+report gate already requires one of those scopes, and the registry ANDs
+every scope it is given, so naming both would refuse a token that holds
+only one.
+
+`reportRoute()` redeems after the shape check and the expensive-act
+budget, and before the handler, for the first declared row whose method
+and path match and whose `operationId` is set. The probes have no body.
+A later decoration of an operation that carries a body has to redeem
+after that body is accepted, or a schema refusal would consume the
+identifier. These five bodies are not run through `ModelZod`. The
+report body's refusal code is the unregistered string `invalid`, and a
+new code is not added. A body the registry does not understand is its
+own refusal: `STS-TXN-0004` when a create names no protected operation,
+and unknown for a bad status handle.
+
+The caller is the report caller. The realm is left empty, and the
+registry uses the ambient realm. `jti` comes from
+`res.locals.reportTokenJti`, which `reportAuthenticateToken` already
+resolved a live session from. `jti` is not a member of `ReportCaller`
+or of `GET /me`.
+
+The registry is required inside `reportRedeem`. When that require
+fails, every declared report operation, including a GET, is 503
+`STS-TXN-0014` in the report `Error` shape (`error`,
+`error_description`), through `reportSend`. A 503 that also carried
+`ok` and `errors` would not match that schema. The five doors' own
+answers are `{ ok, errors, error }`, which is the model those five
+declare. The runtime branches on `error`.
+
+`sendOnce()` in `web_report_pages.ts` loads `GET /report-api` once,
+through `dispatch` rather than itself, and sends `Iya-Transaction-ID`
+only when that index marks the call. Create and status are unmarked, so
+the helper does not recurse. A lost fetch is `transaction_outcome`. The
+announcement poll is a GET and stays one.

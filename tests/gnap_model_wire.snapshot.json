@@ -1456,35 +1456,84 @@
       "path": "/gnap-api",
       "operationId": "getIndex",
       "mirrors": null,
-      "summary": "Lists every operation of this API"
+      "summary": "Lists every operation of this API",
+      "transaction": null
      },
      {
       "method": "GET",
       "path": "/gnap-api/code",
       "operationId": "getCodePage",
       "mirrors": "GET /gnap/code",
-      "summary": "What the user code page needs: its CSRF token"
+      "summary": "What the user code page needs: its CSRF token",
+      "transaction": null
      },
      {
       "method": "POST",
       "path": "/gnap-api/code",
       "operationId": "enterUserCode",
       "mirrors": "POST /gnap/code",
-      "summary": "Spends a user code (RFC 9635 sections 4.1.2 and 4.1.3) and names the approval page it leads to"
+      "summary": "Spends a user code (RFC 9635 sections 4.1.2 and 4.1.3) and names the approval page it leads to",
+      "transaction": null
      },
      {
       "method": "GET",
       "path": "/gnap-api/approve/{id}",
       "operationId": "getApproval",
       "mirrors": "GET /gnap/approve/{id}",
-      "summary": "What the approval page asks the signed-in resource owner, as facts, and its CSRF token"
+      "summary": "What the approval page asks the signed-in resource owner, as facts, and its CSRF token",
+      "transaction": null
      },
      {
       "method": "POST",
       "path": "/gnap-api/approve/{id}",
       "operationId": "answerApproval",
       "mirrors": "POST /gnap/approve/{id}",
-      "summary": "The resource owner's answer: the rights left ticked, the limits as lowered, and whether to say who they are"
+      "summary": "The resource owner's answer: the rights left ticked, the limits as lowered, and whether to say who they are",
+      "transaction": null
+     },
+     {
+      "method": "POST",
+      "path": "/gnap-api/transactions",
+      "operationId": "postGnapTransactions",
+      "mirrors": null,
+      "summary": "Creates a transaction identifier",
+      "transaction": null
+     },
+     {
+      "method": "POST",
+      "path": "/gnap-api/transactions/status",
+      "operationId": "postGnapTransactionsStatus",
+      "mirrors": null,
+      "summary": "Reads a transaction by its status handle",
+      "transaction": null
+     },
+     {
+      "method": "POST",
+      "path": "/gnap-api/transactions/revoke",
+      "operationId": "postGnapTransactionsRevoke",
+      "mirrors": null,
+      "summary": "Revokes a transaction identifier before it is used",
+      "transaction": null
+     },
+     {
+      "method": "POST",
+      "path": "/gnap-api/transactions/probe",
+      "operationId": "postGnapTransactionsProbe",
+      "mirrors": null,
+      "summary": "Redeems a transaction identifier",
+      "transaction": {
+       "type": "api"
+      }
+     },
+     {
+      "method": "POST",
+      "path": "/gnap-api/transactions/probe-navigation",
+      "operationId": "<random>",
+      "mirrors": null,
+      "summary": "Redeems a transaction identifier bound to the sign-on session",
+      "transaction": {
+       "type": "navigation"
+      }
      }
     ]
    },
@@ -3456,35 +3505,84 @@
       "path": "/gnap-api",
       "operationId": "getIndex",
       "mirrors": null,
-      "summary": "Lists every operation of this API"
+      "summary": "Lists every operation of this API",
+      "transaction": null
      },
      {
       "method": "GET",
       "path": "/gnap-api/code",
       "operationId": "getCodePage",
       "mirrors": "GET /gnap/code",
-      "summary": "What the user code page needs: its CSRF token"
+      "summary": "What the user code page needs: its CSRF token",
+      "transaction": null
      },
      {
       "method": "POST",
       "path": "/gnap-api/code",
       "operationId": "enterUserCode",
       "mirrors": "POST /gnap/code",
-      "summary": "Spends a user code (RFC 9635 sections 4.1.2 and 4.1.3) and names the approval page it leads to"
+      "summary": "Spends a user code (RFC 9635 sections 4.1.2 and 4.1.3) and names the approval page it leads to",
+      "transaction": null
      },
      {
       "method": "GET",
       "path": "/gnap-api/approve/{id}",
       "operationId": "getApproval",
       "mirrors": "GET /gnap/approve/{id}",
-      "summary": "What the approval page asks the signed-in resource owner, as facts, and its CSRF token"
+      "summary": "What the approval page asks the signed-in resource owner, as facts, and its CSRF token",
+      "transaction": null
      },
      {
       "method": "POST",
       "path": "/gnap-api/approve/{id}",
       "operationId": "answerApproval",
       "mirrors": "POST /gnap/approve/{id}",
-      "summary": "The resource owner's answer: the rights left ticked, the limits as lowered, and whether to say who they are"
+      "summary": "The resource owner's answer: the rights left ticked, the limits as lowered, and whether to say who they are",
+      "transaction": null
+     },
+     {
+      "method": "POST",
+      "path": "/gnap-api/transactions",
+      "operationId": "postGnapTransactions",
+      "mirrors": null,
+      "summary": "Creates a transaction identifier",
+      "transaction": null
+     },
+     {
+      "method": "POST",
+      "path": "/gnap-api/transactions/status",
+      "operationId": "postGnapTransactionsStatus",
+      "mirrors": null,
+      "summary": "Reads a transaction by its status handle",
+      "transaction": null
+     },
+     {
+      "method": "POST",
+      "path": "/gnap-api/transactions/revoke",
+      "operationId": "postGnapTransactionsRevoke",
+      "mirrors": null,
+      "summary": "Revokes a transaction identifier before it is used",
+      "transaction": null
+     },
+     {
+      "method": "POST",
+      "path": "/gnap-api/transactions/probe",
+      "operationId": "postGnapTransactionsProbe",
+      "mirrors": null,
+      "summary": "Redeems a transaction identifier",
+      "transaction": {
+       "type": "api"
+      }
+     },
+     {
+      "method": "POST",
+      "path": "/gnap-api/transactions/probe-navigation",
+      "operationId": "<random>",
+      "mirrors": null,
+      "summary": "Redeems a transaction identifier bound to the sign-on session",
+      "transaction": {
+       "type": "navigation"
+      }
      }
     ]
    },

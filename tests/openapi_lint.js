@@ -20,7 +20,8 @@ const log = require('bunyan').createLogger({
 
 const ModelTables = require('../common/model_tables');
 
-const DOCUMENTS = ['management', 'console', 'account', 'authn', 'report'];
+const DOCUMENTS = ['management', 'console', 'account', 'authn', 'report',
+  'gnap'];
 
 async function run(t) {
   log.debug("Entering run().");

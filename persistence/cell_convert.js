@@ -132,6 +132,18 @@ const TABLES = {
               'client_id', 'subject', 'state', 'reservation', 'origin',
               'used_at', 'spent_at', 'expires_at'],
     json: [], time: [] },
+  // The transaction registry (#2447). One table for the installation: the
+  // redeem is a conditional UPDATE, and a cell that held its own copy would
+  // accept one identifier once per cell. Bigint times stay strings (they are
+  // not timestamptz, so they are not in `time`).
+  sts_transactions: {
+    key: ['id_hash'],
+    columns: ['id_hash', 'status_hash', 'type', 'realm', 'client_id',
+              'subject', 'session_id', 'operation', 'resource', 'redemption',
+              'outcome', 'redemption_id', 'created_at', 'expires_at',
+              'redeemed_at', 'finished_at', 'revoked_at', 'tombstoned_at',
+              'origin'],
+    json: [], time: [] },
   sts_cluster_secrets: {
     key: ['name'], columns: ['name', 'material', 'created_by', 'created_at'],
     json: [], time: [] },
@@ -163,7 +175,8 @@ const TABLES = {
 
 // The tables every row of which is the global tier's.
 const WHOLE_TABLES = ['sts_realms', 'sts_appconfig', 'sts_keys',
-                      'sts_used_assertions', 'sts_cluster_secrets'];
+                      'sts_used_assertions', 'sts_cluster_secrets',
+                      'sts_transactions'];
 // The tables an EMPTY global database has nothing in.
 const GLOBAL_TABLES = WHOLE_TABLES.concat(['sts_ldap_entries', 'sts_minted',
                                            'sts_cell_routing']);
@@ -995,10 +1008,12 @@ async function alreadyConverted(options, source, cellId, digest, now,
              'converted cell database holds ' + leftover + ' global-tier ' +
              'directory row(s); they are left as they are.');
   }
+  // A converted store moves nothing global. The summary still names
+  // every whole table, including the transaction registry.
   plan.global = { sts_realms: [], sts_appconfig: [], sts_keys: [],
                   sts_used_assertions: [], sts_cluster_secrets: [],
                   sts_cluster_claims: [], sts_ldap_entries: [],
-                  sts_minted: [] };
+                  sts_minted: [], sts_transactions: [] };
   const index = new Map();
   (await options.global.rows('sts_cell_routing')).forEach(function (row) {
     index.set(keyOf('sts_cell_routing', row), String(row.cell));

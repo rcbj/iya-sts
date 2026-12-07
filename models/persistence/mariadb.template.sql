@@ -269,6 +269,27 @@ SET @sts_app_require_ssl := COALESCE(@sts_app_require_ssl, 0);
 
 --@index sts_audit_at
 
+-- ---------------------------------------------------------------------------
+-- THE TRANSACTION REGISTRY (#2447): PostgreSQL's `sts_transactions`, one row
+-- per identifier so a protected account operation redeems it exactly once.
+-- The primary key is the SHA-256 of the identifier. `status_hash` is the
+-- SHA-256 of the status secret, rewritten to `tombstone:` plus the primary
+-- key when the body is purged. The winner is one conditional UPDATE on this
+-- table, which is why it is global: a copy per cell would accept one
+-- identifier once per cell. Nothing stored is the identifier or the secret.
+-- Times are milliseconds of the database clock. Widths match the values the
+-- service stores, so a redeem compares the same text on either engine.
+-- Driver order 81 follows `sts_audit_at` (80), so the marker is here: the
+-- generated object list and this script are the same sequence.
+-- ---------------------------------------------------------------------------
+--@table sts_transactions
+
+--@index sts_transactions_expiry
+
+--@index sts_transactions_finished
+
+--@index sts_transactions_pending
+
 -- Everything in a realm older than its newest `p_keep` rows, keeping at
 -- least 1000 whatever it is asked — the caller is the account this table is
 -- protected from. (PostgreSQL's sts_audit_retain() argues it.) And, in both

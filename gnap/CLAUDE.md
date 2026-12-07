@@ -1050,6 +1050,17 @@ needs here:
   the page is drawn again; one that ends it carries a `problem` view. `POST
   /gnap/code` and `POST /gnap/approve/{id}` are gone; STS-GNAP-0407 (the
   form's CSRF check) is retired.
+* **TRANSACTION REPLAY PROTECTION (#2447).** Five doors:
+  `POST /gnap-api/transactions`, `/transactions/status`,
+  `/transactions/revoke`, `/transactions/probe` and
+  `/transactions/probe-navigation`. `models/generated/openapi.gnap.json`
+  is generated and is not served. `GET /gnap-api` stays the hand-built
+  index and carries `transaction`, null except on the two probes. The
+  pages do not present an access token, so a create with no resolvable
+  `jti` is refused and nothing is stored. The page sends
+  `Iya-Transaction-ID` only when that index marks the call.
+  `enterUserCode` and `answerApproval` are not marked. A transaction
+  answer is held as `gnap-api-transaction`.
 * **THE PORTAL'S GNAP PAGES ARE NOT THESE**: `/portal/gnap` and the absent
   owner's `/portal/ciba` are the portal's (#568), over `/account-api`.
 

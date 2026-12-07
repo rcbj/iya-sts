@@ -144,6 +144,13 @@ class AccountApiSpec {
                  description: 'The single-use secret the link carried in ' +
                               'its fragment.' });
     }
+    // BEFORE the implicit headers (#2447): the model adds
+    // Iya-Transaction-ID to the operation's own parameters, and
+    // withEveryOperation appends DPoP and X-Requested-With after those.
+    const txn = AccountApiSpec.transactionHeader(op.operationId);
+    if (txn) {
+      out.push(txn);
+    }
     AccountApiSpec.implicitHeaders().forEach(function (one) {
       out.push(one);
     });
@@ -175,6 +182,33 @@ class AccountApiSpec {
     log.debug("Entering AccountApiSpec.implicitHeaders().");
     log.debug("Leaving AccountApiSpec.implicitHeaders().");
     return ModelTables.file('openapi.every.json').account;
+  }
+
+  /**
+   * The transaction header a protected account operation declares, or null.
+   * The text matches the model's decorator, which is what the document
+   * comparison holds equal (#2447).
+   *
+   * @param operationId - the operation
+   * @returns the OpenAPI parameter, or null
+   */
+  static transactionHeader(operationId: string): Json | null {
+    log.debug("Entering AccountApiSpec.transactionHeader().");
+    const map = ModelTables.file('transactions.json');
+    const row = map && map.account && map.account[String(operationId)];
+    if (!row || row.exception === true) {
+      log.debug("Leaving AccountApiSpec.transactionHeader(). None.");
+      return null;
+    }
+    log.debug("Leaving AccountApiSpec.transactionHeader().");
+    return {
+      name: 'Iya-Transaction-ID', in: 'header', required: true,
+      schema: { type: 'string', minLength: 43, maxLength: 43,
+                pattern: '^[A-Za-z0-9_-]{43}$' },
+      description: 'The transaction identifier this operation redeems. ' +
+        'One use, for this operation, this caller and this sign-on ' +
+        'session. A second presentation is refused.'
+    };
   }
 
   /**

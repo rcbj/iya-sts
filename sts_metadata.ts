@@ -4563,6 +4563,31 @@ const ENDPOINTS: EndpointEntry[] = [
           'limits as lowered, and whether to say who they are — bound as ' +
           'every act is, and answers the finish URI to go to or what to ' +
           'say.' },
+  { path: '/gnap-api/transactions', group: 'GNAP',
+    name: 'Create a transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). Issues one identifier for a protected GNAP ' +
+          'interaction operation, after the CSRF binding. An interaction ' +
+          'page does not present an access token, so a call with none is ' +
+          'refused and nothing is stored. Nothing here is redeemed.' },
+  { path: '/gnap-api/transactions/status', group: 'GNAP',
+    name: 'Read a transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). The state of one identifier, named by the ' +
+          'status handle, after the CSRF binding. The question does not ' +
+          'redeem it.' },
+  { path: '/gnap-api/transactions/revoke', group: 'GNAP',
+    name: 'Revoke a transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). Revokes one issued identifier of this caller, ' +
+          'named by the status handle, after the CSRF binding.' },
+  { path: '/gnap-api/transactions/probe', group: 'GNAP',
+    name: 'Redeem a transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). The api probe, after the CSRF binding. One ' +
+          'use, for this operation and this sign-on session. The ' +
+          'interaction pages do not call it.' },
+  { path: '/gnap-api/transactions/probe-navigation', group: 'GNAP',
+    name: 'Redeem a navigation transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). The navigation probe, after the CSRF binding. ' +
+          'One use, for this operation and this sign-on session. The ' +
+          'interaction pages do not call it.' },
   { path: '/.well-known/gnap-as-rs', group: 'GNAP', name: 'Resource server ' +
       'discovery',
     specs: ['rfc9767'],
@@ -5919,6 +5944,28 @@ const ENDPOINTS: EndpointEntry[] = [
     what: 'NON-SPEC. The stored bytes of a finished job, while ' +
           'report.artifactRetentionS has not passed. After that the ' +
           'result is gone.' },
+  { path: '/report-api/transactions', group: 'Reporting',
+    name: 'Create a transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). Issues one identifier for a protected report ' +
+          'operation. It is bound to the sign-on session of the token that ' +
+          'created it and to that one operation. Nothing here is redeemed. ' +
+          'report:use or report:admin.' },
+  { path: '/report-api/transactions/status', group: 'Reporting',
+    name: 'Read a transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). The state of one identifier, named by the ' +
+          'status handle. The question does not redeem it. report:read.' },
+  { path: '/report-api/transactions/revoke', group: 'Reporting',
+    name: 'Revoke a transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). Revokes one issued identifier of this caller, ' +
+          'named by the status handle. report:use or report:admin.' },
+  { path: '/report-api/transactions/probe', group: 'Reporting',
+    name: 'Redeem a transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). The api probe. One use, for this operation ' +
+          'and this sign-on session. It changes nothing else.' },
+  { path: '/report-api/transactions/probe-navigation', group: 'Reporting',
+    name: 'Redeem a navigation transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). The navigation probe. One use, for this ' +
+          'operation and this sign-on session. It changes nothing else.' },
   { path: '/portal/signals/receive', group: 'User portal',
     name: 'The portal\'s Shared Signals receive endpoint',
     specs: ['ssf', 'rfc8935', 'rfc8417'],
@@ -5965,6 +6012,30 @@ const ENDPOINTS: EndpointEntry[] = [
     what: 'NON-SPEC. What the API is and every operation in it, each naming ' +
           'the /admin control it mirrors. Nothing here changes anything. NOT ' +
           'PROTECTED — nothing in this service checks a credential.' },
+  { path: '/admin-api/transactions', group: 'Management API',
+    name: 'Create a transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). Issues one identifier for a protected ' +
+          'management operation. It is bound to the sign-on session of the ' +
+          'token that created it and to that one operation. Nothing here is ' +
+          'redeemed. admin:write. No console page mirrors it.' },
+  { path: '/admin-api/transactions/status', group: 'Management API',
+    name: 'Read a transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). The state of one identifier, named by the ' +
+          'status handle. The question does not redeem it. admin:read.' },
+  { path: '/admin-api/transactions/revoke', group: 'Management API',
+    name: 'Revoke a transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). Revokes one issued identifier of this caller, ' +
+          'named by the status handle. An identifier already used stays ' +
+          'used. admin:write.' },
+  { path: '/admin-api/transactions/probe', group: 'Management API',
+    name: 'Redeem a transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). The api probe. One use, for this operation ' +
+          'and this sign-on session. It changes nothing else. admin:write.' },
+  { path: '/admin-api/transactions/probe-navigation', group: 'Management API',
+    name: 'Redeem a navigation transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). The navigation probe. One use, for this ' +
+          'operation and this sign-on session. It changes nothing else. ' +
+          'admin:write.' },
   { path: '/admin-api/logout', group: 'Management API', name: 'Live ' +
       'sessions, and ending them',
     specs: ['openapi'],
@@ -10249,6 +10320,31 @@ const ENDPOINTS: EndpointEntry[] = [
           'is ended with whatever it held, no session is started, and the ' +
           'pending sign-in it carries is put back for the sign-in screen, ' +
           'so the original request still completes.' },
+  { path: '/authn-api/transactions', group: 'Authentication',
+    name: 'Create a transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). Issues one identifier for a protected sign-in ' +
+          'operation, after the CSRF binding. A sign-in screen does not ' +
+          'present an access token, so a call with none is refused and ' +
+          'nothing is stored. Nothing here is redeemed.' },
+  { path: '/authn-api/transactions/status', group: 'Authentication',
+    name: 'Read a transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). The state of one identifier, named by the ' +
+          'status handle, after the CSRF binding. The question does not ' +
+          'redeem it.' },
+  { path: '/authn-api/transactions/revoke', group: 'Authentication',
+    name: 'Revoke a transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). Revokes one issued identifier of this caller, ' +
+          'named by the status handle, after the CSRF binding.' },
+  { path: '/authn-api/transactions/probe', group: 'Authentication',
+    name: 'Redeem a transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). The api probe, after the CSRF binding. One ' +
+          'use, for this operation and this sign-on session. The sign-in ' +
+          'screens do not call it.' },
+  { path: '/authn-api/transactions/probe-navigation', group: 'Authentication',
+    name: 'Redeem a navigation transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). The navigation probe, after the CSRF binding. ' +
+          'One use, for this operation and this sign-on session. The ' +
+          'sign-in screens do not call it.' },
   { path: '/authn/fingerprint.js', group: 'Authentication',
     name: 'Browser fingerprint script (optional)',
     specs: [],

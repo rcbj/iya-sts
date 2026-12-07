@@ -1467,4 +1467,7 @@ lists, and the headers it declares (`DPoP`, and `X-Requested-With`) or that a
 browser, proxy, CDN or tracing system adds. A query parameter it does not list,
 a value that does not fit a listed type, and any other custom header are each
 refused with a 400 and `error: invalid_query`, naming the parameter or header
-and never its value. An empty value counts as absent.
+and never its value. An empty value counts as absent. A protected operation
+also declares `Iya-Transaction-ID`. Sending that header to an operation that
+does not declare it is still this 400. [Transaction replay
+protection](transactions.md) is how an identifier is created and redeemed.

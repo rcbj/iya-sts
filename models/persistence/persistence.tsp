@@ -1313,6 +1313,56 @@ model StsAudit {
   body: string;
 }
 
+// THE TRANSACTION REGISTRY (#2447). One row per identifier, keyed by the
+// SHA-256 of the identifier (`id_hash`) and of the status secret
+// (`status_hash`). Redemption moves ISSUED to REDEEMED in one conditional
+// UPDATE on the writer. A minted row would arrive through the change log,
+// and two cells could both accept one identifier inside that lag. Nothing
+// stored is the identifier or the status secret. Times are milliseconds of
+// the database clock. The argument the schema script carries is in
+// `models/persistence/schema.template.sql`.
+@table(#{name: "sts_transactions", head: "CREATE TABLE IF NOT EXISTS", constraints: #[#{at: 19, text: "PRIMARY KEY (id_hash)"}, #{at: 19, text: "UNIQUE (status_hash)"}], driver: #{order: 89}, indexes: #[#{name: "sts_transactions_expiry", text: "CREATE INDEX IF NOT EXISTS sts_transactions_expiry ON sts_transactions (redemption, expires_at)", driver: #{order: 90}}, #{name: "sts_transactions_finished", text: "CREATE INDEX IF NOT EXISTS sts_transactions_finished ON sts_transactions (redemption, finished_at)", driver: #{order: 91}}, #{name: "sts_transactions_pending", text: "CREATE INDEX IF NOT EXISTS sts_transactions_pending ON sts_transactions (redemption, outcome, redeemed_at)", driver: #{order: 92}}]})
+model StsTransactions {
+  @column(#{sql: "text", clauses: "NOT NULL", required: true, primaryKey: true})
+  id_hash: string;
+  @column(#{sql: "text", clauses: "NOT NULL", required: true})
+  status_hash: string;
+  @column(#{sql: "text", clauses: "NOT NULL", required: true})
+  type: string;
+  @column(#{sql: "text", clauses: "NOT NULL", required: true})
+  realm: string;
+  @column(#{sql: "text", clauses: "NOT NULL", required: true})
+  client_id: string;
+  @column(#{sql: "text", clauses: "NOT NULL", required: true})
+  subject: string;
+  @column(#{sql: "text", clauses: "NOT NULL DEFAULT ''", required: true})
+  session_id: string;
+  @column(#{sql: "text", clauses: "NOT NULL", required: true})
+  operation: string;
+  @column(#{sql: "text", clauses: "NOT NULL DEFAULT ''", required: true})
+  resource: string;
+  @column(#{sql: "text", clauses: "NOT NULL", required: true})
+  redemption: string;
+  @column(#{sql: "text", clauses: "NOT NULL DEFAULT ''", required: true})
+  outcome: string;
+  @column(#{sql: "text", clauses: "NOT NULL DEFAULT ''", required: true})
+  redemption_id: string;
+  @column(#{sql: "bigint", clauses: "NOT NULL", required: true})
+  created_at: int64;
+  @column(#{sql: "bigint", clauses: "NOT NULL", required: true})
+  expires_at: int64;
+  @column(#{sql: "bigint", clauses: "NOT NULL DEFAULT 0", required: true})
+  redeemed_at: int64;
+  @column(#{sql: "bigint", clauses: "NOT NULL DEFAULT 0", required: true})
+  finished_at: int64;
+  @column(#{sql: "bigint", clauses: "NOT NULL DEFAULT 0", required: true})
+  revoked_at: int64;
+  @column(#{sql: "bigint", clauses: "NOT NULL DEFAULT 0", required: true})
+  tombstoned_at: int64;
+  @column(#{sql: "text", clauses: "NOT NULL DEFAULT ''", required: true})
+  origin: string;
+}
+
 // What version of the above is on disk. One row, and nothing reads it yet —
 // it is here so that a future change has something to look at other than the
 // shape of the tables.

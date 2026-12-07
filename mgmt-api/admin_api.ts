@@ -2048,6 +2048,65 @@ class AdminApi {
   // are off in development, as the address ceiling is.
   // ---------------------------------------------------------------------------
   /**
+   * Redeems a protected POST, or lets an unprotected one through. False
+   * means the refusal is already sent. The registry is required here, at
+   * the request. A console operation is looked up in the console
+   * document; every other row is management. An action's operation id is
+   * the matched action's.
+   *
+   * @param entry - the route table's row
+   * @param req - the request
+   * @param res - the response
+   * @returns whether the handler may run
+   */
+  async redeemTransaction(entry, req, res): Promise<boolean> {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering AdminApi.redeemTransaction().");
+    const asked = String((req.params && req.params.action) || '');
+    const matched = (entry && entry.actions || []).filter(function (one) {
+      return one && one.action === asked;
+    })[0];
+    const operationId = String((matched && matched.operationId) ||
+      (entry && entry.operationId) || '');
+    const document = entry && entry.kind === 'console' ? 'console'
+                                                       : 'management';
+    let tx = null;
+    try {
+      tx = require('../common/transactions');
+    } catch (err) {
+      // The module not loading is the registry not being there. Fail
+      // closed on every POST that reached here, protected or not. A GET
+      // never calls this.
+      log.debug("Caught in AdminApi.redeemTransaction(): " +
+                ((err && err.message) || err));
+      errorCodes.mark(res, 'STS-TXN-0014');
+      this.sendJson(res, 503, { ok: false, error: 'transaction_unavailable',
+        errors: ['The transaction registry could not be reached. Try ' +
+                 'the same identifier again.'] });
+      log.debug("Leaving AdminApi.redeemTransaction(). Not loaded.");
+      return false;
+    }
+    const doors = require('./admin_transactions');
+    const self = this;
+    const allowed = await tx.enforce({
+      document: document, operationId: operationId, method: req.method,
+      req: req, res: res, caller: doors.AdminTransactions.callerOf(res),
+      refuse: function (response, status, code, errors, extra) {
+        // error-code: none — the code is the registry's, passed in `code`.
+        errorCodes.mark(response, String(code || 'STS-TXN-0014'));
+        self.sendJson(response, Number(status) || 500, {
+          ok: false,
+          errors: errors ||
+            ['The transaction registry could not be reached.'],
+          error: (extra && extra.error) || 'transaction_unavailable'
+        });
+      }
+    });
+    log.debug("Leaving AdminApi.redeemTransaction(). " + allowed);
+    return !!allowed;
+  }
+
+  /**
    * Counts a write against its caller's budget, and refuses one over it
    * (#2247).
    *
@@ -2071,7 +2130,11 @@ class AdminApi {
     // value) writes nothing and is still counted, in a bucket of its own
     // and to the same numbers, so a stolen token cannot walk every person's
     // masked values at a script's rate. Any other form helper is not.
-    const readsOnly = !!(declared && declared.readsOnly === true);
+    // A route with no actions is a read when the row itself says so
+    // (#2447, POST /admin-api/transactions/status). An action is a read
+    // only when that action says so.
+    const readsOnly = !!(declared && declared.readsOnly === true) ||
+      (!declared && !!(entry && entry.readsOnly));
     if (!caller || req.__dualControlReplay ||
         (declared && declared.writesNothing && !readsOnly)) {
       log.debug("Leaving AdminApi.overWriteBudget(). Not counted.");
@@ -3559,6 +3622,17 @@ class AdminApi {
       log.debug("Leaving withDelegationQuery().");
       return out;
     };
+    // The header a protected operation redeems (#2447). The text matches
+    // the model's decorator, which is what the document comparison holds
+    // equal. The runtime's header check reads this row, not the model.
+    const transactionHeader = {
+      name: 'Iya-Transaction-ID', in: 'header', required: true,
+      schema: { type: 'string', minLength: 43, maxLength: 43,
+                pattern: '^[A-Za-z0-9_-]{43}$' },
+      description: 'The transaction identifier this operation redeems. ' +
+        'One use, for this operation, this caller and this sign-on ' +
+        'session. A second presentation is refused.'
+    };
     const ROUTES: AdminRow[] = [
       { method: 'GET', path: BASE, tag: 'Service',
         operationId: 'getIndex',
@@ -3615,6 +3689,59 @@ class AdminApi {
             operations: self.operationSummaries()
           });
           log.debug("Leaving the management API index.");
+        } },
+
+      // TRANSACTION REPLAY PROTECTION (#2447). Create, status and revoke
+      // are not themselves protected. The two probes are the only
+      // management operations that redeem an identifier. The operation
+      // ids are this document's own: the row stores the operation id and
+      // not the document. `mirrors` is a sentence rather than a console
+      // page: the parity check wants a truthy string, and these doors
+      // have no page.
+      { method: 'POST', path: BASE + '/transactions', tag: 'Transactions',
+        operationId: 'postAdminTransactions',
+        mirrors: 'no console page — the console calls POST ' +
+                 '/admin-api/transactions (#2447)',
+        handler: function (req, res) {
+          const doors = require('./admin_transactions');
+          return doors.AdminTransactions.create(self, req, res,
+            parseBody(req));
+        } },
+      { method: 'POST', path: BASE + '/transactions/status',
+        tag: 'Transactions', operationId: 'postAdminTransactionsStatus',
+        readsOnly: true,
+        mirrors: 'no console page — the console calls POST ' +
+                 '/admin-api/transactions/status (#2447)',
+        handler: function (req, res) {
+          const doors = require('./admin_transactions');
+          return doors.AdminTransactions.status(self, req, res,
+            parseBody(req));
+        } },
+      { method: 'POST', path: BASE + '/transactions/revoke',
+        tag: 'Transactions', operationId: 'postAdminTransactionsRevoke',
+        mirrors: 'no console page — the console calls POST ' +
+                 '/admin-api/transactions/revoke (#2447)',
+        handler: function (req, res) {
+          const doors = require('./admin_transactions');
+          return doors.AdminTransactions.revoke(self, req, res,
+            parseBody(req));
+        } },
+      { method: 'POST', path: BASE + '/transactions/probe',
+        tag: 'Transactions', operationId: 'postAdminTransactionsProbe',
+        mirrors: 'no console page — the console calls POST ' +
+                 '/admin-api/transactions/probe (#2447)',
+        parameters: [transactionHeader],
+        handler: function (req, res) {
+          self.sendJson(res, 200, { ok: true });
+        } },
+      { method: 'POST', path: BASE + '/transactions/probe-navigation',
+        tag: 'Transactions',
+        operationId: 'postAdminTransactionsProbeNavigation',
+        mirrors: 'no console page — the console calls POST ' +
+                 '/admin-api/transactions/probe-navigation (#2447)',
+        parameters: [transactionHeader],
+        handler: function (req, res) {
+          self.sendJson(res, 200, { ok: true });
         } },
 
       // THE SERVICE METADATA PAGE (#446): what `/admin/sts-metadata` is
@@ -12016,8 +12143,7 @@ class AdminApi {
     let answer = false;
     (ROUTES || []).forEach(function (entry) {
       const route = String((entry && (entry.route || entry.path)) || '');
-      if (answer || entry.method !== 'POST' || !route ||
-          !Array.isArray(entry.actions)) {
+      if (answer || entry.method !== 'POST' || !route) {
         return;
       }
       const names: string[] = [];
@@ -12028,6 +12154,13 @@ class AdminApi {
         }) + '$');
       const matched = shape.exec(wanted);
       if (!matched) {
+        return;
+      }
+      // A route with no actions is a read when the row itself says so
+      // (#2447, the transaction status). An action row is a read only
+      // when the named action says so.
+      if (!Array.isArray(entry.actions)) {
+        answer = entry.readsOnly === true;
         return;
       }
       const action = matched[names.indexOf('action') + 1] || '';
@@ -12056,15 +12189,43 @@ class AdminApi {
     // THE MANAGEMENT OPERATIONS unless `all` is asked for (#454): the index
     // and the banner count what an integrator may rely on; the console's
     // form table (`GET /admin-api/console/operations`) wants both kinds.
+    // THE TRANSACTION MARK (#2447) is read at the request. The registry is
+    // already built by the time a request arrives. A require that fails
+    // leaves every mark null, which is the unmarked answer.
+    let tx: any = null;
+    try {
+      tx = require('../common/transactions');
+    } catch (err) {
+      log.debug("Caught in AdminApi.operationSummaries(): " +
+                ((err && err.message) || err));
+    }
+    const markOf = function (document: string, operationId: string): any {
+      log.debug("Entering markOf().");
+      if (!tx) {
+        log.debug("Leaving markOf(). No registry.");
+        return null;
+      }
+      const decl = tx.declaration(document, String(operationId || ''));
+      const mark = decl && decl.type;
+      if (mark !== 'api' && mark !== 'navigation') {
+        log.debug("Leaving markOf(). Unmarked.");
+        return null;
+      }
+      log.debug("Leaving markOf(). " + mark);
+      return { type: mark };
+    };
     const wanted = kind || 'management';
     ROUTES.filter(function (entry) {
       return wanted === 'all' || (entry.kind || 'management') === wanted;
     }).forEach(function (entry) {
       const rowKind = entry.kind || 'management';
+      const document = rowKind === 'console' ? 'console' : 'management';
       if (!entry.actions) {
         const row: any = { method: entry.method, path: entry.path,
                            operationId: entry.operationId,
-                           mirrors: entry.mirrors || '', kind: rowKind };
+                           mirrors: entry.mirrors || '', kind: rowKind,
+                           transaction: markOf(document,
+                             entry.operationId) };
         // The pages whose console operation draws this one's data (#454).
         if (entry.drawnOn) {
           row.drawnOn = entry.drawnOn.slice(0);
@@ -12085,9 +12246,10 @@ class AdminApi {
       entry.actions.forEach(function (action) {
         out.push({ method: entry.method,
                    path: entry.route.replace(':action', action.action),
-                   operationId: action.operationId, 
+                   operationId: action.operationId,
                    mirrors: action.mirrors || entry.mirrors || '',
-                   kind: rowKind });
+                   kind: rowKind,
+                   transaction: markOf(document, action.operationId) });
       });
     });
     log.debug("Leaving AdminApi.operationSummaries(). " + out.length +
@@ -13306,11 +13468,19 @@ class AdminApi {
         // Kept for the route wrapper: a security change is one of the
         // families that need a recent sign-in (#2161).
         res.locals.securityChange = securityChange;
+        // A POST THE ROUTE TABLE MARKS `readsOnly` (#2447) is asked for
+        // what a read is: admin:read, ADMIN_READ, and the read bucket.
+        // Computed once; `admit` closes over both. The path is under the
+        // mount, and `readsOnlyAction` puts the API base back on.
+        const path = String(req.path || '').replace(/\/+$/, '');
+        const readingPost = req.method === 'POST' &&
+          AdminApi.readsOnlyAction(path);
         const scopesWanted = mdmFeed ? 'device:compliance'
           : pepFeed ? 'xacml:pep-audit'
           : (consoleOp ? 'admin:console'
             : (securityChange ? 'admin:security'
-              : (req.method === 'GET' ? 'admin:read' : 'admin:write')));
+              : (req.method === 'GET' || readingPost ? 'admin:read'
+                                                     : 'admin:write')));
         const presentation = self.presentedTokenOf(req);
         const presented = presentation.token;
         if (!presented) {
@@ -13948,7 +14118,6 @@ class AdminApi {
         // to be told so — ADMIN_READ for a read or ADMIN_WRITE for a form
         // helper. `/me` is either kind's: who-am-I is the console's first
         // question and an integrator's.
-        const path = String(req.path || '').replace(/\/+$/, '');
         // `/console/language` (#539) is the caller's own preferredLanguage,
         // and shows no realm data: the frame's terms.
         const frameOnly = path === '/console' ||
@@ -13958,13 +14127,14 @@ class AdminApi {
           : (consoleOp ? ['ADMIN_CONSOLE']
             : (path === '/me' ? ['ADMIN_READ', 'ADMIN_CONSOLE']
               : (securityChange ? ['SECURITY_ADMIN']
-                : (req.method === 'GET' ? ['ADMIN_READ'] : ['ADMIN_WRITE']))));
+                : (req.method === 'GET' || readingPost ? ['ADMIN_READ']
+                                                      : ['ADMIN_WRITE']))));
         // A POST THAT ONLY READS (ASVS 5.0.0 14.2.6's Show): an action that
-        // DECLARES `readsOnly` in the route table is asked for what a read
-        // is, because whoever may read the page may see what it already
-        // holds. Read off the table, never off a path written here.
-        const readingPost = req.method === 'POST' &&
-          AdminApi.readsOnlyAction(path);
+        // DECLARES `readsOnly` in the route table, and a route the row
+        // itself marks `readsOnly` (#2447), are asked for what a read is,
+        // because whoever may read the page may see what it already
+        // holds. `readingPost` was computed with `scopesWanted`. Read off
+        // the table, never off a path written here.
         const requiredAllRoles = consoleOp && !frameOnly
           ? [req.method === 'GET' || readingPost ? 'ADMIN_READ'
                                                  : 'ADMIN_WRITE'] : [];
@@ -14059,7 +14229,7 @@ class AdminApi {
                                           : 'admin:write (ADMIN_WRITE)') : '')
                 : (securityChange
                   ? 'This change needs admin:security (SECURITY_ADMIN)'
-                  : 'A ' + (req.method === 'GET'
+                  : 'A ' + (req.method === 'GET' || readingPost
                     ? 'read needs admin:read (ADMIN_READ)'
                     : 'write needs admin:write (ADMIN_WRITE)')))) +
             '. The document is on /admin/xacml and xacml.enforceAccess turns ' +
@@ -14369,27 +14539,51 @@ class AdminApi {
           // before the handler, so the console's forms and a program's
           // calls meet the one check. An approved act's replay calls its
           // handler directly (`replayHeld()`), with the approver's sign-in
-          // time, and is never held again.
+          // time, and is never held again. A 202 does not redeem: the
+          // identifier stays issued. A later decoration of a held act
+          // would have to redeem on the replay path, which does not pass
+          // through this wrapper. The probes are not held.
           if (!req.__dualControlReplay &&
               self.holdForSecondAdministrator(entry, path, req, res)) {
             return undefined;
           }
-          // WHO IS ACTING is not put into the body: each handler hands its
-          // action `callerNameOf(res)` in the action's context (rcbj on
-          // #1579, 2026-11-11), and a caller's own `actor` is refused by
-          // the closed schema above like any member the model does not
-          // declare.
-          return entry.handler(req, res);
+          // THE TRANSACTION IDENTIFIER (#2447), after the hold returns
+          // false and before the handler. A schema refusal, a stale
+          // sign-in and a write-budget refusal all return before this, so
+          // none of them consumes an identifier. The registry not loading
+          // refuses every POST that reached here. A GET never does. An
+          // operation the document does not protect passes through.
+          return self.redeemTransaction(entry, req, res).then(
+            function (allowed) {
+              if (!allowed) {
+                return undefined;
+              }
+              // WHO IS ACTING is not put into the body: each handler
+              // hands its action `callerNameOf(res)` in the action's
+              // context (rcbj on #1579, 2026-11-11), and a caller's own
+              // `actor` is refused by the closed schema above like any
+              // member the model does not declare.
+              return entry.handler(req, res);
+            });
         };
         // THE WRITE BUDGET (#2247), last of the checks and before a hold,
         // so a refused or stale request spends nothing and a held one is
         // counted once. Synchronous while no budget is set, as before.
+        // `proceed` returns a promise once it asks the registry. Express
+        // does not await the wrapper, so a rejection is handed to `next`.
         const budget = self.overWriteBudget(entry, asked, req, res);
+        const run = function () {
+          return Promise.resolve().then(proceed).catch(function (e) {
+            log.debug("Caught in the management API's POST wrapper: " +
+                      ((e && e.message) || e));
+            next(e);
+          });
+        };
         if (!budget) {
-          return proceed();
+          return run();
         }
         return budget.then(function (refused) {
-          return refused ? undefined : proceed();
+          return refused ? undefined : run();
         }).catch(function (e) {
           log.debug("Caught in the management API's POST wrapper: " +
                     ((e && e.message) || e));

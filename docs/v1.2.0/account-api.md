@@ -159,6 +159,8 @@ link names.
 - [Management API](management-api.md): the administrator's API, `/admin-api`.
 - [Signing out](signing-out.md): the portal's Sign out ends the sign-on
   session, and with it every token issued on it.
+- [Transaction replay protection](transactions.md): one-time identifiers
+  for account operations that redeem one.
 
 ## What a request may name
 
@@ -168,4 +170,7 @@ Android WebView adds) or that a browser, proxy, CDN or tracing system adds. A
 query parameter it does not list, a value that does not fit a listed type, and
 any other custom header are each refused with a 400
 (`STS-ACCOUNT-0020`, `0021`, `0022`), naming the parameter or header and never
-its value. An empty value counts as absent.
+its value. An empty value counts as absent. A protected operation also
+declares `Iya-Transaction-ID`. Sending that header to an operation that does
+not declare it is still this 400. [Transaction replay
+protection](transactions.md) is how an identifier is created and redeemed.

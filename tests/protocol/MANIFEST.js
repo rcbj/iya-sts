@@ -2532,6 +2532,10 @@ const JOBS = [
   // issuance, ownership, revocation and RFC 8628 device-grant CLI use.
   { file: 'sts_account_api.js', browser: false, local: true,
     optIn: '444' },
+  // #2447: one-time transaction identifiers on /account-api, in a
+  // throwaway realm. Not a #444 job, so every suite schedules it.
+  // Removed only when STS_TEST_REMOVE_REALMS=1.
+  { file: 'transaction_protection.js', browser: false, local: true },
   // D12 (#444): an application's allowed sign-in mechanisms and second
   // factors as a named authentication policy, at the screen, OAuth and
   // WS-Federation (authn_mechanism_enforcement, mfa_mechanism_enforcement).

@@ -48,6 +48,7 @@ Extensions: `pg_stat_statements`, `pg_trgm`.
 | [sts_minted_index](#stsmintedindex) | `StsMintedIndex` | 5 |
 | [sts_changes](#stschanges) | `StsChanges` | 6 |
 | [sts_used_assertions](#stsusedassertions) | `StsUsedAssertions` | 14 |
+| [sts_transactions](#ststransactions) | `StsTransactions` | 19 |
 | [sts_cluster_nodes](#stsclusternodes) | `StsClusterNodes` | 10 |
 | [sts_cluster_leases](#stsclusterleases) | `StsClusterLeases` | 5 |
 | [sts_cluster_claims](#stsclusterclaims) | `StsClusterClaims` | 7 |
@@ -261,6 +262,32 @@ TypeSpec model `StsUsedAssertions`.
 | `used_at` | `bigint` | yes |  |
 | `spent_at` | `bigint` | yes |  |
 | `expires_at` | `bigint` | yes |  |
+
+## sts_transactions
+
+TypeSpec model `StsTransactions`.
+
+| Column | SQL type | Required | Notes |
+|---|---|---|---|
+| `id_hash` | `text` | yes |  |
+| `status_hash` | `text` | yes |  |
+| `type` | `text` | yes |  |
+| `realm` | `text` | yes |  |
+| `client_id` | `text` | yes |  |
+| `subject` | `text` | yes |  |
+| `session_id` | `text` | yes |  |
+| `operation` | `text` | yes |  |
+| `resource` | `text` | yes |  |
+| `redemption` | `text` | yes |  |
+| `outcome` | `text` | yes |  |
+| `redemption_id` | `text` | yes |  |
+| `created_at` | `bigint` | yes |  |
+| `expires_at` | `bigint` | yes |  |
+| `redeemed_at` | `bigint` | yes |  |
+| `finished_at` | `bigint` | yes |  |
+| `revoked_at` | `bigint` | yes |  |
+| `tombstoned_at` | `bigint` | yes |  |
+| `origin` | `text` | yes |  |
 
 ## sts_cluster_nodes
 

@@ -13,7 +13,7 @@
 //      bundle, the card, the `<noscript>`, no form — with a policy that
 //      keeps `frame-ancestors`, and mint the `sts_session` arrival cookie.
 //      The bundle is served.
-//   2. THE INDEX lists the four operations and the page or control each
+//   2. THE INDEX lists the page operations and the page or control each
 //      mirrors.
 //   3. THE PROTOCOL'S ANSWERS ARE UNCHANGED: a start link answers its 303
 //      to the approval page and works once; a spent or unknown link is a

@@ -8818,6 +8818,10 @@ const SETTING_HOMES = [
   // REPORTING (#956). The application is not a console page. The caps are
   // process settings, drawn on /admin/config with the other process facts.
   { group: 'Reporting', pages: ['/admin/config'] },
+  // TRANSACTION REPLAY PROTECTION (#2447). One registry for the
+  // installation, so the caps are process settings. There is no console
+  // page of their own in this slice; /admin/config draws them.
+  { group: 'Transactions', pages: ['/admin/config'] },
 
   { group: 'Trust realms', pages: ['/admin/realms'] },
   { group: 'OAuth 2.0 / OIDC', pages: ['/admin/oauth2'] },

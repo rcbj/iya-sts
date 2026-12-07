@@ -646,7 +646,13 @@ const GLOBAL_JOBS = [
   'yubiotp.nonce-sweep',
   // And the global tier's tombstone sweep, for the same reason (#1313);
   // the cell's half, persistence.tombstone-purge, runs in every cell.
-  'persistence.tombstone-purge-global'
+  'persistence.tombstone-purge-global',
+  // The transaction registry (#2447) is one table for the installation. The
+  // redeem is a conditional UPDATE on the writer — the same installation-wide
+  // reason as `ssh_user_ca.issued`, and not a minted row, because a replica
+  // would let two cells both accept one identifier. One cell runs each sweep.
+  'transactions.expire', 'transactions.purge-body',
+  'transactions.purge-tombstone'
 ];
 // The claim scope a global job's run is claimed under.
 const GLOBAL_RUN_SCOPE = 'scheduler.run.global';

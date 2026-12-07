@@ -120,13 +120,15 @@ const bcp = require('../oauth-oidc/oauth2_bcp');
 // see: a Bearer or DPoP challenge (RFC 6750 section 3, RFC 9470), the DPoP
 // nonce (RFC 9449 section 8 — a browser client that cannot read it can never
 // retry), an ACME nonce and its links (RFC 8555 sections 6.5 and 7.1), and
-// where a created resource is.
+// where a created resource is, and the redemption id a protected call
+// returns once (#2447) — a browser client that cannot read it cannot show
+// the person which attempt won.
 /**
  * The response headers a page on an allowed origin may read beyond the
  * CORS-safelisted ones.
  */
 const EXPOSED_HEADERS = ['WWW-Authenticate', 'DPoP-Nonce', 'Location', 'Link',
-                         'Replay-Nonce', 'Retry-After'];
+                         'Replay-Nonce', 'Retry-After', 'Iya-Redemption-ID'];
 
 // Where a request may name the attributes a client's name is looked for in.
 const CLIENT_ID_ATTRIBUTES = ['oauthClientId'];

@@ -958,5 +958,29 @@
   "sched.jobs.krb5.keytab-export-backfill.describe": {
     "en": "9bc979025eab2d4e",
     "text": "每个领域执行一次，根据审计日志中的 krb5.keytab.person 记录，标记在 1.2.0 之前导出的 keytab 仍包含当前密钥版本的每个人，以便在其下次登录替换之前发出警告；领域完成后即关闭（#2404）。"
+  },
+  "sched.jobs.transactions.expire.title": {
+    "en": "5b0a81e7556cf0b8",
+    "text": "使事务过期"
+  },
+  "sched.jobs.transactions.expire.describe": {
+    "en": "263bcc9f5e3b908b",
+    "text": "在安装所共享的那一个登记处上，把已超过有效期的已签发事务标识标为过期。"
+  },
+  "sched.jobs.transactions.purge-body.title": {
+    "en": "58682a5617b937b0",
+    "text": "清除事务内容"
+  },
+  "sched.jobs.transactions.purge-body.describe": {
+    "en": "ea7381718128fd75",
+    "text": "把已超过内容保留期的终态事务行换成哈希墓碑。仍在等待的核销从不会被选中。"
+  },
+  "sched.jobs.transactions.purge-tombstone.title": {
+    "en": "fde67988374ba183",
+    "text": "清除事务墓碑"
+  },
+  "sched.jobs.transactions.purge-tombstone.describe": {
+    "en": "adbaae95a3f8bde5",
+    "text": "删除已超过保留期的事务墓碑，以便一个标识的哈希可以再次存放。活动标识从不会为了腾出位置而被删除。"
   }
 }

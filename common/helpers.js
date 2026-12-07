@@ -212,6 +212,13 @@ function headersOf(source) {
   // 16.2.5), so product mode leaves these out at any level.
   const redact = require('./mode').redactsRequestLog();
   Object.keys(source || {}).forEach(function (k) {
+    if (/^iya-(?:transaction|redemption)-id$/i.test(k)) {
+      // A transaction id redeems one call, and the redemption id names
+      // which attempt won (#2447). Both are left out in every mode,
+      // including development: a debug log of the call that redeemed one
+      // would otherwise keep the secret.
+      return;
+    }
     if (redact && /^(?:location|content-location|referer)$/i.test(k)) {
       // A redirect (or the page a request came from) carries a code, a
       // token or an assertion in its query or fragment (#2403): the URL is
@@ -227,6 +234,52 @@ function headersOf(source) {
   return out;
 }
 
+/**
+ * Drops transactionId and statusHandle from a JSON object or a string that
+ * parses as one. Other text is left as it is. The caller's object is not
+ * changed.
+ *
+ * @param value - a body
+ * @returns the body without those two fields
+ */
+function withoutTransactionSecrets(value) {
+  log.debug("Entering withoutTransactionSecrets().");
+  if (value === undefined || value === null || typeof value !== 'object' &&
+      typeof value !== 'string') {
+    log.debug("Leaving withoutTransactionSecrets().");
+    return value;
+  }
+  if (typeof value === 'object') {
+    if (Array.isArray(value)) {
+      log.debug("Leaving withoutTransactionSecrets(). An array.");
+      return value;
+    }
+    const copy = Object.assign({}, value);
+    delete copy.transactionId;
+    delete copy.statusHandle;
+    log.debug("Leaving withoutTransactionSecrets().");
+    return copy;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(value);
+  } catch (err) {
+    // Not JSON. A free-text body is not scanned for those names.
+    log.debug("Caught in withoutTransactionSecrets(): " +
+              ((err && err.message) || err));
+    log.debug("Leaving withoutTransactionSecrets(). Not JSON.");
+    return value;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    log.debug("Leaving withoutTransactionSecrets().");
+    return value;
+  }
+  delete parsed.transactionId;
+  delete parsed.statusHandle;
+  log.debug("Leaving withoutTransactionSecrets().");
+  return JSON.stringify(parsed);
+}
+
 // Bodies arrive (and leave) as strings or objects; either way they go in whole.
 /**
  * Turns a body into a string for the log.
@@ -236,16 +289,19 @@ function headersOf(source) {
  */
 function bodyOf(value) {
   log.debug("Entering bodyOf().");
+  // Before the product withhold, in every mode: a development log that
+  // prints the body would otherwise keep the two secrets (#2447).
+  const stripped = withoutTransactionSecrets(value);
   if (require('./mode').redactsRequestLog()) {
     log.debug("Leaving bodyOf(). Withheld.");
-    return value === undefined || value === null ? '' : '[withheld]';
+    return stripped === undefined || stripped === null ? '' : '[withheld]';
   }
-  if (value === undefined || value === null) {
+  if (stripped === undefined || stripped === null) {
     log.debug("Leaving bodyOf().");
     return '';
   }
   log.debug("Leaving bodyOf().");
-  return (typeof value === 'string') ? value : JSON.stringify(value);
+  return (typeof stripped === 'string') ? stripped : JSON.stringify(stripped);
 }
 
 // ---------------------------------------------------------------------------

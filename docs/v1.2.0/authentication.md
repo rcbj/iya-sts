@@ -1729,3 +1729,6 @@ be changed with `POST /admin-api/config/set`.
 * [Trust realms](trust-realms.md)
 * [Configuration](configuration.md)
 * [What is not checked](what-is-not-checked.md)
+* [Transaction replay protection](transactions.md): one-time identifiers
+  on `/authn-api`, refused from the sign-in screens until a token's
+  `jti` resolves a session

@@ -882,6 +882,58 @@ model GnapApiLanguage {
   populated?: boolean;
 }
 
+/**
+ * A transaction door's answer (#2447): create, status, revoke, a probe,
+ * or the registry's refusal. Held apart from `gnap-api-answer`, whose
+ * closed set does not include a status handle or a registry error token.
+ * `outcome`, `redeemedAt`, `finishedAt` and `redemptionId` are `unknown`
+ * so a null the registry sends still fits.
+ */
+@members(#{ id: "gnap-api-transaction", cite: "this service's own (#2447)", members: "closed" })
+model GnapApiTransaction {
+  @member(#{ cite: "this service's own (#2447)", own: true })
+  ok: boolean;
+
+  @member(#{ cite: "this service's own (#2447): English sentences", own: true })
+  errors?: string[];
+
+  @member(#{ cite: "this service's own (#2447): the registry's error token", own: true })
+  error?: string;
+
+  @member(#{ cite: "this service's own (#2447)", own: true })
+  error_description?: string;
+
+  @member(#{ cite: "this service's own (#2447)", own: true })
+  transactionId?: string;
+
+  @member(#{ cite: "this service's own (#2447)", own: true })
+  statusHandle?: string;
+
+  @member(#{ cite: "this service's own (#2447)", own: true })
+  type?: string;
+
+  @member(#{ cite: "this service's own (#2447)", own: true })
+  operation?: string;
+
+  @member(#{ cite: "this service's own (#2447)", own: true })
+  expiresAt?: string;
+
+  @member(#{ cite: "this service's own (#2447): the registry's word for the row", own: true })
+  redemption?: string;
+
+  @member(#{ cite: "this service's own (#2447): null until the call finishes", own: true })
+  outcome?: unknown;
+
+  @member(#{ cite: "this service's own (#2447): null until redeemed", own: true })
+  redeemedAt?: unknown;
+
+  @member(#{ cite: "this service's own (#2447): null until finished", own: true })
+  finishedAt?: unknown;
+
+  @member(#{ cite: "this service's own (#2447): null until a redemption is recorded", own: true })
+  redemptionId?: unknown;
+}
+
 // ---------------------------------------------------------------------------
 // THE ACCESS-TYPE CATALOGUE (rule 3bz).
 // ---------------------------------------------------------------------------

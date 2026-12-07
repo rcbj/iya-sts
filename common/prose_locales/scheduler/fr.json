@@ -958,5 +958,29 @@
   "sched.jobs.krb5.keytab-export-backfill.describe": {
     "en": "9bc979025eab2d4e",
     "text": "Une fois par domaine, marque chaque personne dont le keytab, exporté avant la 1.2.0, contient toujours sa version de clé actuelle, d’après les lignes krb5.keytab.person du journal d’audit, afin qu’elle soit prévenue avant que sa prochaine connexion ne le remplace ; désactivé une fois le domaine traité (#2404)."
+  },
+  "sched.jobs.transactions.expire.title": {
+    "en": "5b0a81e7556cf0b8",
+    "text": "Expiration des transactions"
+  },
+  "sched.jobs.transactions.expire.describe": {
+    "en": "263bcc9f5e3b908b",
+    "text": "Marque comme expirés les identifiants de transaction émis dont la durée de vie est dépassée, sur l’unique registre que l’installation partage."
+  },
+  "sched.jobs.transactions.purge-body.title": {
+    "en": "58682a5617b937b0",
+    "text": "Purge des corps de transaction"
+  },
+  "sched.jobs.transactions.purge-body.describe": {
+    "en": "ea7381718128fd75",
+    "text": "Remplace les lignes de transaction terminales au-delà de leur conservation de corps par une pierre tombale de hachage. Une consommation encore en attente n’est jamais sélectionnée."
+  },
+  "sched.jobs.transactions.purge-tombstone.title": {
+    "en": "fde67988374ba183",
+    "text": "Purge des pierres tombales de transaction"
+  },
+  "sched.jobs.transactions.purge-tombstone.describe": {
+    "en": "adbaae95a3f8bde5",
+    "text": "Supprime les pierres tombales de transaction au-delà de leur conservation, afin que le hachage d’un identifiant puisse être stocké de nouveau. Un identifiant actif n’est jamais supprimé pour faire de la place."
   }
 }

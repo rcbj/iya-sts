@@ -804,6 +804,58 @@ CREATE TABLE IF NOT EXISTS sts_used_assertions (
 
 CREATE INDEX IF NOT EXISTS sts_used_assertions_expiry ON sts_used_assertions (realm, expires_at);
 
+-- ---------------------------------------------------------------------------
+-- THE TRANSACTION REGISTRY (#2447): one row per transaction identifier this
+-- installation issued, so a protected account operation redeems it exactly
+-- once. The primary key is the SHA-256 of the identifier, never the
+-- identifier. `status_hash` is the SHA-256 of a second secret returned at
+-- creation. A tombstone rewrites that column to `tombstone:` plus the
+-- primary key, so the secret stops naming a row.
+--
+-- A TABLE OF ITS OWN, AND ONE COPY FOR THE INSTALLATION, BECAUSE THE WINNER
+-- IS ONE CONDITIONAL UPDATE: `redemption` moves from ISSUED to REDEEMED only
+-- while the bound context still matches and `expires_at` is still ahead of
+-- the database clock. A journalled row would reach another process after the
+-- change log, and two cells would each accept the same identifier. The same
+-- installation-wide reason puts issued SSH user certificates in one store
+-- (`ssh_user_ca.issued`); this row cannot be that store, because the winner
+-- has to be a locked UPDATE rather than a replica.
+--
+-- NOT SEALED. Nothing in the row is the identifier or the status secret.
+-- Times are milliseconds of the database clock. A database built by an
+-- earlier copy of this file has no such table; running this file again as
+-- the owner adds it and changes nothing else.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS sts_transactions (
+  id_hash       text   NOT NULL,
+  status_hash   text   NOT NULL,
+  type          text   NOT NULL,
+  realm         text   NOT NULL,
+  client_id     text   NOT NULL,
+  subject       text   NOT NULL,
+  session_id    text   NOT NULL DEFAULT '',
+  operation     text   NOT NULL,
+  resource      text   NOT NULL DEFAULT '',
+  redemption    text   NOT NULL,
+  outcome       text   NOT NULL DEFAULT '',
+  redemption_id text   NOT NULL DEFAULT '',
+  created_at    bigint NOT NULL,
+  expires_at    bigint NOT NULL,
+  redeemed_at   bigint NOT NULL DEFAULT 0,
+  finished_at   bigint NOT NULL DEFAULT 0,
+  revoked_at    bigint NOT NULL DEFAULT 0,
+  tombstoned_at bigint NOT NULL DEFAULT 0,
+  origin        text   NOT NULL DEFAULT '',
+  PRIMARY KEY (id_hash),
+  UNIQUE (status_hash)
+);
+
+CREATE INDEX IF NOT EXISTS sts_transactions_expiry ON sts_transactions (redemption, expires_at);
+
+CREATE INDEX IF NOT EXISTS sts_transactions_finished ON sts_transactions (redemption, finished_at);
+
+CREATE INDEX IF NOT EXISTS sts_transactions_pending ON sts_transactions (redemption, outcome, redeemed_at);
+
 -- THE CLUSTER (2026-09-14, #46): several containers against this one store.
 -- Membership with a heartbeat, named leases with a fencing token, atomic
 -- claims, and the secrets every node must agree on (sealed before they arrive).

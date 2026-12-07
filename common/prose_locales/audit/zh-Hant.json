@@ -2630,5 +2630,53 @@
   "audit.actions.krb5.keytab.superseded.label": {
     "en": "7d64509014cf6157",
     "text": "某人匯出的 keytab 已被新金鑰取代"
+  },
+  "audit.categories.transaction.label": {
+    "en": "3e5136fd4b11c0dd",
+    "text": "交易"
+  },
+  "audit.categories.transaction.what": {
+    "en": "b7c5c9e0cf71b636",
+    "text": "一個交易被建立、核銷、了結、撤銷、退役或拒絕。該列寫出識別碼的雜湊，以及一旦存在的核銷識別碼。它不攜帶識別碼本身，也不攜帶狀態控制代碼。"
+  },
+  "audit.actions.transaction.created.label": {
+    "en": "a6d346814f0a2379",
+    "text": "建立了一個交易識別碼"
+  },
+  "audit.actions.transaction.redeemed.label": {
+    "en": "e2756b0111041f81",
+    "text": "核銷了一個交易識別碼"
+  },
+  "audit.actions.transaction.completed.label": {
+    "en": "a6c39d5795ae818c",
+    "text": "一個已核銷的交易完成了"
+  },
+  "audit.actions.transaction.failed.label": {
+    "en": "00bcc0360ae1bae8",
+    "text": "一個已核銷的交易失敗了"
+  },
+  "audit.actions.transaction.revoked.label": {
+    "en": "d3e0aeb921902d4d",
+    "text": "一個交易識別碼在使用之前被撤銷"
+  },
+  "audit.actions.transaction.replay.label": {
+    "en": "4287ea47258cdade",
+    "text": "一個交易識別碼在使用之後被再次出示"
+  },
+  "audit.actions.transaction.context.label": {
+    "en": "44450eea8676642f",
+    "text": "一個交易識別碼被出示給了另一個操作"
+  },
+  "audit.actions.transaction.unavailable.label": {
+    "en": "a65b3fe92c594971",
+    "text": "無法詢問交易登記處"
+  },
+  "audit.actions.transaction.expired.label": {
+    "en": "24305b365fe7cdaf",
+    "text": "已簽發的交易識別碼超過了有效期"
+  },
+  "audit.actions.transaction.retired.label": {
+    "en": "e317ed536519e341",
+    "text": "仍在等待的交易核銷被退役"
   }
 }
