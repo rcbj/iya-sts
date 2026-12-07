@@ -1,5 +1,5 @@
 ---
-title: "Transaction replay protection on the user portal and the Account API"
+title: "Transaction replay protection on the portal, the console, reports and sign-in"
 kind: added
 issue: 2447
 ---
@@ -12,6 +12,16 @@ operation.
 The user portal sends `Iya-Transaction-ID` only when the account index
 says that operation redeems one. No existing account operation is marked,
 so a portal call is unchanged until one is.
+
+The same doors are on `/admin-api`, `/report-api` and `/authn-api`.
+Each index advertises `transaction`, null except on that API's two
+probes. The admin console, the reports application and the sign-in
+surface send the header only when their index marks the call. No
+existing operation on those APIs is marked. Each API's operation ids
+are its own, because the row stores the operation id and not the API.
+The sign-in screens do not present an access token, so a create there
+is refused until a caller has a `jti` the token registry can resolve.
+The schema, the settings and the error codes are unchanged.
 
 `GET /account-api` now includes `transaction` on every operation. It is
 `null` except on the two probes, `POST /account-api/transactions/probe`

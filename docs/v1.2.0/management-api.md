@@ -977,3 +977,5 @@ token is currently required.
 * [XACML](xacml.md): the access-control policy
 * [Error codes](error-codes.md)
 * [Endpoints](endpoints.md)
+* [Transaction replay protection](transactions.md): one-time identifiers
+  for management operations that redeem one

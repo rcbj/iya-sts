@@ -6,11 +6,12 @@
 // File: web_transactions.ts
 //
 // ---------------------------------------------------------------------------
-// WHAT THE PORTAL DOES WITH ONE TRANSACTION IDENTIFIER (#2447).
+// WHAT A SURFACE DOES WITH ONE TRANSACTION IDENTIFIER (#2447).
 //
-// The runtime decides when to ask for an identifier. This module only
-// shapes the answers it has to hand back when the protected call did not
-// come back as a response the page can read:
+// The portal, the admin console, the reports application and the sign-in
+// surface each decide when to ask for an identifier. This module only
+// shapes the answers a runtime has to hand back when the protected call
+// did not come back as a response the page can read:
 //
 //   * `replay` is a response the page's `json()` can read again, after
 //     the real body was already consumed;
@@ -25,7 +26,7 @@
 type Json = any;
 
 /**
- * The shapes a protected portal call hands back.
+ * The shapes a protected call hands back.
  */
 class WebTransactions {
   /**

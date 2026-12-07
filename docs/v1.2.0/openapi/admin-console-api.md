@@ -3530,6 +3530,8 @@ Scope: `admin:console`.
 | `operations[].query` | list |  |  |
 | `operations[].query[]` | string |  |  |
 | `operations[].summary` | string |  |  |
+| `operations[].transaction` | object, or null |  | How a protected operation redeems a transaction identifier. |
+| `operations[].transaction.type` | one of `api`, `navigation` | yes | api names the caller. navigation also names the sign-on session. |
 
 ## POST /admin-api/console/pki/apply-profile
 

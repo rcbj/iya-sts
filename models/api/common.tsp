@@ -151,7 +151,11 @@ namespace IyaSts.Api.Common;
 
 @hoisted union StringOrNumericOrBoolean {string, numeric, boolean}
 
-@js(#{`description`:"One operation."}) @hoisted model WithMethodPathOperationIdEtc { `method`?: string; `path`?: string; `operationId`?: string; `summary`?: string; @js(#{`description`:"The /admin control this operation is the API form of."}) `mirrors`?: string; @js(#{`description`:"Which of the two kinds the operation is (#454)."}) `kind`?: "management" | "console"; @js(#{ `description`:"The console pages drawn from this operation's data by one of the console's own operations (#454); present only where there are any." }) `drawnOn`?: (string)[] }
+@js(#{`description`:"How a protected operation redeems a transaction identifier."}) @hoisted model TransactionIndexMark {
+  @js(#{`description`:"api names the caller. navigation also names the sign-on session."}) `type`: "api" | "navigation";
+}
+
+@js(#{`description`:"One operation."}) @hoisted model WithMethodPathOperationIdEtc { `method`?: string; `path`?: string; `operationId`?: string; `summary`?: string; @js(#{`description`:"The /admin control this operation is the API form of."}) `mirrors`?: string; @js(#{`description`:"Which of the two kinds the operation is (#454)."}) `kind`?: "management" | "console"; @js(#{ `description`:"The console pages drawn from this operation's data by one of the console's own operations (#454); present only where there are any." }) `drawnOn`?: (string)[] ; @js(#{`description`:"The transaction this operation redeems, or null when it redeems none."}) `transaction`?: TransactionIndexMark | null }
 
 @js(#{`$types`:#["integer","null"]}) @hoisted model NullableInteger {}
 

@@ -9,11 +9,17 @@ second presentation of the same identifier is refused, including a retry of
 a call that already ran. This is not idempotency: the service does not
 store the first answer and play it back.
 
-The user portal and `/account-api` are the surfaces that use it. No
-existing account operation redeems an identifier. The portal sends
-`Iya-Transaction-ID` only when the account index says that operation
-redeems one. Until an operation is marked, every portal call is the call
-it was.
+The user portal, the admin console, the reports application and the
+sign-in surface each have the same doors on their own API. No existing
+operation on any of them redeems an identifier. Each application sends
+`Iya-Transaction-ID` only when that API's index says the operation
+redeems one. Until an operation is marked, every call is the call it
+was.
+
+The binding rules below apply on every API. The registry stores the
+operation id and not which API it belongs to, so each API's operation
+ids are its own. An identifier created for one API's probe cannot be
+redeemed on another API's probe.
 
 ## Creating an identifier
 
@@ -94,11 +100,56 @@ days). The eight settings are process-wide. [Every setting](configuration.md#tra
 lists them. A trust realm cannot override them: an identifier is one
 identifier for every realm.
 
+## The admin console
+
+`POST /admin-api/transactions`, `POST /admin-api/transactions/status`,
+`POST /admin-api/transactions/revoke`, `POST /admin-api/transactions/probe`
+and `POST /admin-api/transactions/probe-navigation` are the same five
+doors on the management API. Create, revoke and the probes need
+`admin:write`. Status needs `admin:read`. The management gate refuses a
+token that lacks that scope before any identifier is created.
+
+`GET /admin-api` and `GET /admin-api/console/operations` both carry
+`transaction` on every operation. It is null except on the two probes.
+There is no console page for these operations. The console calls the API,
+and it sends the header only when that index marks the call.
+
+## The reports application
+
+`POST /report-api/transactions`, `POST /report-api/transactions/status`,
+`POST /report-api/transactions/revoke`, `POST /report-api/transactions/probe`
+and `POST /report-api/transactions/probe-navigation` are the same five
+doors. Create, revoke and the probes take the report token
+(`report:use` or `report:admin`). Status is a read (`report:read`).
+
+`GET /report-api` lists `operations`, and each row carries `transaction`.
+It is null except on the two probes. The reports application sends the
+header only when that index marks the call.
+
+## The sign-in surface
+
+`POST /authn-api/transactions`, `POST /authn-api/transactions/status`,
+`POST /authn-api/transactions/revoke`, `POST /authn-api/transactions/probe`
+and `POST /authn-api/transactions/probe-navigation` are the same five
+doors. They take the sign-in cookie and the page's CSRF token. They do
+not take an access token of their own.
+
+Create still stores the sign-on session resolved from a token's `jti`.
+The sign-in screens do not present an access token, so a create from
+those screens is refused: the operation cannot be started, and nothing
+is written. The screens do not call the probes. A caller that does
+present a token whose `jti` the token registry resolves can create one,
+and can redeem it on that same session.
+
+`GET /authn-api` carries `transaction` on every operation. It is null
+except on the two probes. The sign-in surface sends the header only
+when that index marks the call. No sign-in operation is marked, so a
+sign-in request is unchanged.
+
 ## What does not change
 
-No account write that exists today requires the header. Sending the header
-to an operation that does not declare it is refused as an undeclared
-header, the same 400 as any other custom header. The admin API, the
-report API and the admin and report applications do not create or redeem
-identifiers. Protocol replay, such as an assertion used once, is a
-separate register.
+No write that exists today requires the header. Sending the header to an
+operation that does not declare it is refused as an undeclared header,
+the same 400 as any other custom header. Protocol replay, such as an
+assertion used once, is a separate register. The schema version stays
+34. No new scope, setting or error code is added for these doors.

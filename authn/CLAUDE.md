@@ -4394,6 +4394,54 @@ post-login activity, on the post-login hold's pattern (`startSessionHere()`):
   application only (`reauthenticateSession()`), which is what the portal's
   "Sign in again" relies on. Nothing is written to the directory.
 
+## Transaction replay protection (#2447)
+
+`authn_transactions.ts` is create, status and revoke for the authn
+document. The two probes are the only authn operations the declaration
+map marks. `GET /authn-api` adds `transaction` on every operation row.
+No existing sign-in operation is marked, and the sign-in screens do not
+call the probes. The binding rules are `common/CLAUDE.md`. The
+operation ids are `postAuthnTransactions`,
+`postAuthnTransactionsStatus`, `postAuthnTransactionsRevoke`,
+`postAuthnTransactionsProbe` and
+`postAuthnTransactionsProbeNavigation`. The row stores the operation id
+and not the document.
+
+`/authn-api` has no bearer gate. These five operations are cookie and
+CSRF, the same `bound()` every act uses, and they declare no scope.
+`enforce()` runs only inside `transactions()`, after `bound()` and,
+where the operation has a body, after `bodyOf()`. A bad CSRF does not
+redeem. A missing transactions module answers 503 on these five doors
+only, not on sign-in. The code is `STS-TXN-0001` on create and
+`STS-TXN-0014` otherwise. The body is
+`{ ok: false, errors, error, error_description }` through `answerJson`.
+`AuthnApi.refuse()` is not used for a registry decision: it forces
+`error: invalid_request`. A schema refusal still uses `refuse()`, which
+is the existing shape.
+
+Create stores the session `sessionIdOfJti` reads off the caller's
+`jti`. `callerOf()` returns an empty subject and an empty `jti`. The
+library refuses an empty subject with 403 `STS-TXN-0004` before it
+writes and before it charges the create budget. The sign-in screens do
+not present an access token, so a create from those screens is that
+refusal. Nothing here reads `Authorization`, and nothing passes the
+cookie's session id as the session column. A redeem of a probe with an
+empty subject is 401 `STS-TXN-0022`. An identifier can be created only
+when the request's caller has a `jti` the token registry resolves,
+which these screens do not.
+
+`parametersOf()` adds `Iya-Transaction-ID` after the CSRF header and
+before the every-operation headers, and only when `transactions.json`
+marks that operation. Create, status and revoke are unmarked, so they
+do not get the header. The probes declare `X-CSRF-Token` in the model.
+The decorator adds the transaction header.
+
+`send()` in `web_authn.ts` loads the index once, through `publicJson`
+rather than `send()`, and sends the header only when that index marks
+the call. While every sign-in operation's `transaction` is null,
+`send()` is today's request. The helper matches a path template when
+the index still has `{id}` and the call has already replaced it.
+
 `role_selection.ts` is the other half: `selectedFor()`, the reader
 `roles.js`'s selection slot calls at every issuance, re-asking each chosen
 role's policy (`roles.selection.dropped` where it no longer permits) and

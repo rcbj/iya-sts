@@ -2645,3 +2645,5 @@ The claim, groups and token-lifetime settings are on
 * [What is not checked](what-is-not-checked.md#the-admin-console-at-admin)
 * [LDAP](ldap.md): the directory the roles, users and groups live in
 * [Endpoints](endpoints.md) and `/admin/sts-metadata`
+* [Transaction replay protection](transactions.md): one-time identifiers
+  the console sends only when an operation redeems one

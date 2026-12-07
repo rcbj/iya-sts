@@ -77,6 +77,7 @@ Every answer is checked against the model shown here before it is sent, and no a
 | [TOTP MFA](admin-api-totp-mfa.html) | 1 |  |
 | [Token lifetimes](admin-api-token-lifetimes.html) | 3 | How long an access token, an ID Token and a refresh token issued here last, and how far out a clock may be before this service stops believing one of its own. Four of the settings under Configuration, behind a name that promises four rather than forty-nine — and a door that refuses a key it does not recognise instead of ignoring it. |
 | [Tokens](admin-api-tokens.html) | 14 | What has been issued, and the revocation of the three kinds that can be revoked. |
+| [Transactions](admin-api-transactions.html) | 5 | Transaction identifiers: create one, read it, revoke it, and the two probes that redeem one. |
 | [Trust realms](admin-api-trust-realms.html) | 6 |  |
 | [UMA](admin-api-uma.html) | 11 |  |
 | [UserInfo claims](admin-api-userinfo-claims.html) | 9 |  |

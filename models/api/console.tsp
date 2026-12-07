@@ -3205,7 +3205,8 @@ op `getConsoleOperations`(`responses/200/content/application~1json/schema`: {
       `mirrors`?: string;
       `kind`?: string;
       `drawnOn`?: (string)[];
-      `query`?: (string)[]
+      `query`?: (string)[];
+      @js(#{`description`:"The transaction this operation redeems, or null when it redeems none."}) `transaction`?: TransactionIndexMark | null
     })[]
   },
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;

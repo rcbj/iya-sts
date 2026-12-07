@@ -68,6 +68,8 @@ Scope: `admin:read`.
 | `operations[].operationId` | string |  |  |
 | `operations[].path` | string |  |  |
 | `operations[].summary` | string |  |  |
+| `operations[].transaction` | object, or null |  | How a protected operation redeems a transaction identifier. |
+| `operations[].transaction.type` | one of `api`, `navigation` | yes | api names the caller. navigation also names the sign-on session. |
 | `protected` | boolean |  | Whether this API requires an access token (`adminApi.authRequired`, on by default). |
 | `release` | boolean |  | True when this build was flagged as a release (STS_RELEASE=true) and named its build number. |
 | `stamped` | boolean |  | True when this version came off a record written at image build time. False means the process computed its own record at startup, so `builtAt` and the build number are the moment it started. |

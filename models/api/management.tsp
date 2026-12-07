@@ -1715,6 +1715,10 @@ using IyaSts.Api.Common;
       `name`:"Service",
       `description`:"What this API is, its document, and the explorer that calls it."
     },
+    #{
+      `name`:"Transactions",
+      `description`:"Transaction identifiers: create one, read it, revoke it, and the two probes that redeem one."
+    },
     #{`name`:"Shared Signals",`description`:""},
     #{`name`:"Directory",`description`:""},
     #{
@@ -51360,5 +51364,197 @@ op `getMdocIaca`(`responses/200/content/application~1json/schema`: {
     `notBefore`: string;
     `notAfter`: string
   },
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+// TRANSACTION REPLAY PROTECTION (#2447). The index says which operations
+// redeem an identifier. Only the two probes do. Create, status and revoke
+// are the registry's own doors and are not themselves protected. The
+// operation ids are this document's own: the row stores the operation id
+// and not the document, so they must not repeat an account operation's.
+
+@endpoint("/admin-api/transactions",
+  "post",
+  #{
+    `operationId`:"postAdminTransactions",
+    `tags`:#["Transactions"],
+    `summary`:"Creates a transaction identifier",
+    `description`:"Issues one identifier for a protected operation of this API. The identifier and the status handle are returned once. The identifier is bound to the sign-on session of the token that created it, and it can be redeemed only for the operation named here. The gate requires admin:write. Nothing here is redeemed.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The identifier, returned once.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The request did not validate.",`content`:#{`application/json`:#{`schema`:null}}},
+      `401`:#{`description`:"No access token, or one that does not verify.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"That operation cannot be started, or the token does not allow it.",`content`:#{`application/json`:#{`schema`:null}}},
+      `429`:#{`description`:"Too many identifiers were created.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The registry could not store an identifier.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"no console page — the console calls POST /admin-api/transactions (#2447)",
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}}
+  })
+op `postAdminTransactions`(`requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The protected operation the identifier is for.",`minLength`:1,`maxLength`:256}) `operation`: string;
+    @js(#{`description`:"The kind the operation declares."}) `type`: "api" | "navigation";
+    @js(#{`description`:"Named only when that operation binds a resource.",`maxLength`:256}) `resource`?: string;
+    @js(#{`description`:"How long the identifier stays usable, in seconds. A short ask is raised and a long ask is cut.",`minimum`:-9007199254740991,`maximum`:9007199254740991}) `ttlSeconds`?: integer
+  },
+  `responses/200/content/application~1json/schema`: {
+    `ok`: boolean;
+    `transactionId`: string;
+    `statusHandle`: string;
+    `type`: "api" | "navigation";
+    `operation`: string;
+    `expiresAt`: string
+  },
+  `responses/400/content/application~1json/schema`: `RefusalFailure`,
+  `responses/401/content/application~1json/schema`: `RefusalFailure`,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/429/content/application~1json/schema`: `RefusalFailure`,
+  `responses/503/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/transactions/status",
+  "post",
+  #{
+    `operationId`:"postAdminTransactionsStatus",
+    `tags`:#["Transactions"],
+    `summary`:"Reads a transaction by its status handle",
+    `description`:"The handle is not a bearer and is not echoed. A handle this caller cannot see is the same answer as one that was never issued. The question does not redeem the identifier. It is a read: admin:read is enough, and it is counted with the other reads.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The state of the identifier.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The request did not validate.",`content`:#{`application/json`:#{`schema`:null}}},
+      `401`:#{`description`:"No access token, or one that does not verify.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such transaction.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The registry could not be asked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"no console page — the console calls POST /admin-api/transactions/status (#2447)",
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}}
+  })
+op `postAdminTransactionsStatus`(`requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The status handle returned when the identifier was created.",`maxLength`:256}) `statusHandle`: string
+  },
+  `responses/200/content/application~1json/schema`: {
+    `ok`: boolean;
+    `redemption`: string;
+    `outcome`: string | null;
+    `type`: string;
+    `operation`: string;
+    `expiresAt`: string;
+    `redeemedAt`: string | null;
+    `finishedAt`: string | null;
+    `redemptionId`: string | null
+  },
+  `responses/400/content/application~1json/schema`: `RefusalFailure`,
+  `responses/401/content/application~1json/schema`: `RefusalFailure`,
+  `responses/404/content/application~1json/schema`: `RefusalFailure`,
+  `responses/503/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/transactions/revoke",
+  "post",
+  #{
+    `operationId`:"postAdminTransactionsRevoke",
+    `tags`:#["Transactions"],
+    `summary`:"Revokes a transaction identifier before it is used",
+    `description`:"Revokes one issued identifier of this caller, named by the status handle. An identifier that was already used stays used. The gate requires admin:write.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The identifier was revoked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The identifier is expired or already revoked, or the request did not validate.",`content`:#{`application/json`:#{`schema`:null}}},
+      `401`:#{`description`:"No access token, or one that does not verify.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such transaction.",`content`:#{`application/json`:#{`schema`:null}}},
+      `409`:#{`description`:"The identifier was already used.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The registry could not be asked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"no console page — the console calls POST /admin-api/transactions/revoke (#2447)",
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}}
+  })
+op `postAdminTransactionsRevoke`(`requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The status handle returned when the identifier was created.",`maxLength`:256}) `statusHandle`: string
+  },
+  `responses/200/content/application~1json/schema`: { `ok`: boolean },
+  `responses/400/content/application~1json/schema`: `RefusalFailure`,
+  `responses/401/content/application~1json/schema`: `RefusalFailure`,
+  `responses/404/content/application~1json/schema`: `RefusalFailure`,
+  `responses/409/content/application~1json/schema`: `RefusalFailure`,
+  `responses/503/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/admin-api/transactions/probe",
+  "post",
+  #{
+    `operationId`:"postAdminTransactionsProbe",
+    `tags`:#["Transactions"],
+    `summary`:"Redeems a transaction identifier",
+    `description`:"A probe, and the only management operation of the api kind that redeems an identifier. The identifier is bound to the sign-on session that received it and to this one operation. It changes nothing else. Sending the same identifier again is refused.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The identifier was redeemed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The identifier is missing, malformed, expired or revoked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `401`:#{`description`:"No access token, or one that does not verify.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The identifier is for a different operation or a different session.",`content`:#{`application/json`:#{`schema`:null}}},
+      `409`:#{`description`:"The identifier was already used.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The registry could not be asked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"no console page — the console calls POST /admin-api/transactions/probe (#2447)"
+  })
+op `postAdminTransactionsProbe`(
+  `responses/200/content/application~1json/schema`: { `ok`: boolean },
+  `responses/400/content/application~1json/schema`: `RefusalFailure`,
+  `responses/401/content/application~1json/schema`: `RefusalFailure`,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/409/content/application~1json/schema`: `RefusalFailure`,
+  `responses/503/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@transactionProtection(#{
+  `type`: "navigation",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/admin-api/transactions/probe-navigation",
+  "post",
+  #{
+    `operationId`:"postAdminTransactionsProbeNavigation",
+    `tags`:#["Transactions"],
+    `summary`:"Redeems a transaction identifier bound to the sign-on session",
+    `description`:"A probe, and the only management operation of the navigation kind. The identifier is bound to this sign-on session as well as to this caller and to this one operation. It changes nothing else. Sending the same identifier again is refused.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The identifier was redeemed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The identifier is missing, malformed, expired or revoked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `401`:#{`description`:"No access token, or one that does not verify.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The identifier is for a different operation or a different session.",`content`:#{`application/json`:#{`schema`:null}}},
+      `409`:#{`description`:"The identifier was already used.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The registry could not be asked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"no console page — the console calls POST /admin-api/transactions/probe-navigation (#2447)"
+  })
+op `postAdminTransactionsProbeNavigation`(
+  `responses/200/content/application~1json/schema`: { `ok`: boolean },
+  `responses/401/content/application~1json/schema`: `RefusalFailure`,
+  `responses/400/content/application~1json/schema`: `RefusalFailure`,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/409/content/application~1json/schema`: `RefusalFailure`,
+  `responses/503/content/application~1json/schema`: `RefusalFailure`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
 }

@@ -871,7 +871,11 @@ function reportAuthenticateToken(req: any, res: any, presentation: any):
   // method it is not counted at all, so a token carrying it beside
   // `report:use` never writes as a report administrator through it; a
   // `report:use` or `report:admin` token is answered as it always was.
-  const reading = reportMethod(req) === 'GET';
+  // Status is a read (#2447): a POST of the status handle changes
+  // nothing, and `report:read` is enough. Every other POST stays a write.
+  const reading = reportMethod(req) === 'GET' ||
+    (reportMethod(req) === 'POST' &&
+     /\/transactions\/status\/?$/.test(String(req.path || '')));
   // An undeclared `report:read` is set aside as `declaredAdminScopes()`
   // sets one aside at the management API: the call goes on with what
   // else the token carries, and is refused only if that is nothing.
@@ -927,6 +931,9 @@ function reportAuthenticateToken(req: any, res: any, presentation: any):
   }
   // The audit row names who the token says this is (#1537).
   res.locals.apiCaller = { name: person };
+  // The token's `jti`, for the transaction registry's session binding
+  // (#2447). It is not a member of the caller `/me` answers.
+  res.locals.reportTokenJti = String(claims.jti || '');
   log.debug("Leaving reportAuthenticateToken().");
   return caller.who;
 }
@@ -1090,6 +1097,47 @@ function reportStoredHolds(row: any): boolean {
   return holds;
 }
 
+// Every operation the index advertises, with the transaction it redeems
+// (#2447). A require that fails leaves every mark null.
+function reportIndexOperations(): any[] {
+  log.debug("Entering reportIndexOperations().");
+  let tx: any = null;
+  try {
+    tx = require('../common/transactions');
+  } catch (err) {
+    log.debug("Caught in reportIndexOperations(): " +
+      ((err && err.message) || err));
+  }
+  const paths: any = OpenApi.document(new Catalog()).paths || {};
+  const verbs = ['get', 'post', 'put', 'delete', 'patch', 'head', 'options'];
+  const out: any[] = [];
+  Object.keys(paths).forEach(function (template: string): void {
+    const item = paths[template] || {};
+    verbs.forEach(function (verb: string): void {
+      const op = item[verb];
+      if (!op || !op.operationId) {
+        return;
+      }
+      let transaction: any = null;
+      if (tx) {
+        const decl = tx.declaration('report', String(op.operationId));
+        const kind = decl && decl.type;
+        if (kind === 'api' || kind === 'navigation') {
+          transaction = { type: kind };
+        }
+      }
+      out.push({
+        method: verb.toUpperCase(),
+        path: template,
+        operationId: String(op.operationId),
+        transaction: transaction
+      });
+    });
+  });
+  log.debug("Leaving reportIndexOperations(). " + out.length);
+  return out;
+}
+
 function reportServeIndex(res: ReportAnswering<'getIndex'>): void {
   log.debug("Entering reportServeIndex().");
   // Empty where the build may not be shown (#2142): a reader of reports is
@@ -1103,7 +1151,11 @@ function reportServeIndex(res: ReportAnswering<'getIndex'>): void {
       version: shown ? APP_VERSION.version : '',
       stamped: APP_VERSION.stamped === true,
       buildInfo: shown ? APP_BUILD_INFO : ''
-    }
+    },
+    // Which operations redeem an identifier (#2447). Null on every
+    // operation this slice does not protect. The helper no-ops until it
+    // has read this list.
+    operations: reportIndexOperations()
   });
   log.debug("Leaving reportServeIndex().");
 }
@@ -2072,22 +2124,27 @@ const REPORT_SHAPE_CODES: Record<string, string> = {
 };
 
 let reportDeclared: Array<{ method: string; pattern: RegExp;
-                            parameters: any[] }> | null = null;
+                            parameters: any[]; operationId: string }> | null =
+  null;
 
 function reportDeclaredOperations(): Array<{ method: string; pattern: RegExp;
-                                             parameters: any[] }> {
+                                             parameters: any[];
+                                             operationId: string }> {
   log.debug("Entering reportDeclaredOperations().");
   if (!reportDeclared) {
     const paths: any = OpenApi.document(new Catalog()).paths;
     const rows: Array<{ method: string; pattern: RegExp;
-                        parameters: any[] }> = [];
+                        parameters: any[]; operationId: string }> = [];
     Object.keys(paths).forEach(function (template: string): void {
       const pattern = new RegExp('^' + template.replace(/\{[^}]+\}/g,
                                                         '[^/]+') + '$');
       Object.keys(paths[template]).forEach(function (verb: string): void {
         const op = paths[template][verb];
+        // A path item's own keys (`parameters`) are not operations.
         rows.push({ method: verb.toUpperCase(), pattern: pattern,
-                    parameters: (op && op.parameters) || [] });
+                    parameters: (op && op.parameters) || [],
+                    operationId: op && op.operationId
+                      ? String(op.operationId) : '' });
       });
     });
     reportDeclared = rows;
@@ -2187,6 +2244,46 @@ async function reportOverActBudget(req: any, res: any,
   return true;
 }
 
+// Redeems a protected operation, or lets an unprotected one through.
+// False means the refusal is already sent. The registry not loading
+// refuses every declared operation in the Error shape, including a GET:
+// a 503 whose body carried `ok` would not match that schema and the
+// checker would turn it into a 500. A registry decision on a protected
+// operation is the doors' own shape, sent by the door.
+async function reportRedeem(req: any, res: any, who: any,
+    row: any): Promise<boolean> {
+  log.debug("Entering reportRedeem().");
+  if (!row || !row.operationId) {
+    log.debug("Leaving reportRedeem(). Not an operation.");
+    return true;
+  }
+  let tx: any = null;
+  try {
+    tx = require('../common/transactions');
+  } catch (err) {
+    log.debug("Caught in reportRedeem(): " +
+      ((err && err.message) || err));
+    reportSend(res, 503, 'STS-TXN-0014', 'transaction_unavailable',
+      'The transaction registry could not be reached. Try the same ' +
+      'identifier again.');
+    log.debug("Leaving reportRedeem(). Not loaded.");
+    return false;
+  }
+  const doors = require('./report_transactions');
+  const allowed = await tx.enforce({
+    document: 'report', operationId: row.operationId, method: req.method,
+    req: req, res: res,
+    caller: doors.ReportTransactions.callerOf(res, who),
+    refuse: function (response: any, status: number, code: string,
+                      errors: any, extra: any): void {
+      doors.ReportTransactions.refuse(response, status, code, errors,
+        extra);
+    }
+  });
+  log.debug("Leaving reportRedeem(). " + allowed);
+  return !!allowed;
+}
+
 async function reportRoute(req: any, res: any, who: any): Promise<void> {
   log.debug("Entering reportRoute().");
   const method = reportMethod(req);
@@ -2201,6 +2298,22 @@ async function reportRoute(req: any, res: any, who: any): Promise<void> {
   if (reportExpensive(method, a, b, c) &&
       await reportOverActBudget(req, res, who)) {
     log.debug("Leaving reportRoute(). Over the act budget.");
+    return;
+  }
+  // THE TRANSACTION IDENTIFIER (#2447), after the shape and the act
+  // budget. This slice's protected operations are the two probes, which
+  // take no body, so redeeming here cannot consume an identifier on a
+  // schema refusal. A later decoration of an operation that takes a body
+  // must redeem after that body is accepted. A path the document does
+  // not name is not redeemed and still 404s below.
+  const wanted = BASE + (parts.length ? '/' + parts.join('/') : '');
+  const declared = reportDeclaredOperations().filter(function (
+      one: any): boolean {
+    return one.method === method && one.pattern.test(wanted) &&
+      !!one.operationId;
+  })[0];
+  if (declared && !await reportRedeem(req, res, who, declared)) {
+    log.debug("Leaving reportRoute(). The transaction was refused.");
     return;
   }
   if (!a && method === 'GET') {
@@ -2251,6 +2364,25 @@ async function reportRoute(req: any, res: any, who: any): Promise<void> {
     await reportServeResult(res, who, b);
   } else if (a === 'jobs' && b && !c && method === 'GET') {
     reportServeJob(res, who, b);
+  } else if (a === 'transactions' && b === 'status' && !c &&
+      method === 'POST') {
+    const doors = require('./report_transactions');
+    await doors.ReportTransactions.status(res, who, reportPosted(req));
+  } else if (a === 'transactions' && b === 'revoke' && !c &&
+      method === 'POST') {
+    const doors = require('./report_transactions');
+    await doors.ReportTransactions.revoke(res, who, reportPosted(req));
+  } else if (a === 'transactions' && b === 'probe' && !c &&
+      method === 'POST') {
+    const doors = require('./report_transactions');
+    doors.ReportTransactions.probe(res);
+  } else if (a === 'transactions' && b === 'probe-navigation' && !c &&
+      method === 'POST') {
+    const doors = require('./report_transactions');
+    doors.ReportTransactions.probe(res);
+  } else if (a === 'transactions' && !b && method === 'POST') {
+    const doors = require('./report_transactions');
+    await doors.ReportTransactions.create(req, res, who, reportPosted(req));
   } else {
     reportMissingJob(res, who, null);
   }
@@ -2423,6 +2555,25 @@ class ReportApi {
     app.get(BASE + '/jobs/:id', function (req: any, res: any): void {
       reportAnswer(req, res);
     });
+    app.post(BASE + '/transactions', function (req: any, res: any): void {
+      reportAnswer(req, res);
+    });
+    app.post(BASE + '/transactions/status',
+      function (req: any, res: any): void {
+        reportAnswer(req, res);
+      });
+    app.post(BASE + '/transactions/revoke',
+      function (req: any, res: any): void {
+        reportAnswer(req, res);
+      });
+    app.post(BASE + '/transactions/probe',
+      function (req: any, res: any): void {
+        reportAnswer(req, res);
+      });
+    app.post(BASE + '/transactions/probe-navigation',
+      function (req: any, res: any): void {
+        reportAnswer(req, res);
+      });
     log.debug("Leaving registerRoutes().");
   }
 }

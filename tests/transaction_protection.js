@@ -5,10 +5,12 @@
 //
 // File: tests/transaction_protection.js
 //
-// What the account document declares, and what the request log keeps
-// (#2447). The two probes are the only protected account operations.
-// Iya-Transaction-ID and Iya-Redemption-ID, and the two body secrets,
-// are left out of the log in every mode, including development.
+// What each document declares, and what the request log keeps (#2447).
+// The two probes are the only protected operations of account, management,
+// report and authn. The console document protects nothing. The operation
+// ids differ per document: the row stores the operation id and not the
+// document. Iya-Transaction-ID and Iya-Redemption-ID, and the two body
+// secrets, are left out of the log in every mode, including development.
 
 const log = require('bunyan').createLogger({
   name: 'transaction_protection',
@@ -21,10 +23,17 @@ function run(t) {
   t.equal(account.join(','),
     'postTransactionsProbe,postTransactionsProbeNavigation',
     '1a. account protects only the two probes');
-  t.equal(Object.keys(map.management || {}).length, 0,
-    '1b. management protects nothing');
-  t.equal(Object.keys(map.report || {}).length, 0,
-    '1c. report protects nothing');
+  t.equal(Object.keys(map.management || {}).sort().join(','),
+    'postAdminTransactionsProbe,postAdminTransactionsProbeNavigation',
+    '1b. management protects only its two probes');
+  t.equal(Object.keys(map.report || {}).sort().join(','),
+    'postReportTransactionsProbe,postReportTransactionsProbeNavigation',
+    '1c. report protects only its two probes');
+  t.equal(Object.keys(map.authn || {}).sort().join(','),
+    'postAuthnTransactionsProbe,postAuthnTransactionsProbeNavigation',
+    '1c2. authn protects only its two probes');
+  t.equal(Object.keys(map.console || {}).length, 0,
+    '1c3. the console document protects nothing');
   t.equal(map.account.postTransactionsProbe.type, 'api',
     '1d. the api probe is type api');
   t.equal(map.account.postTransactionsProbeNavigation.type, 'navigation',
@@ -39,6 +48,24 @@ function run(t) {
   t.check(map.account.postTransactionsProbeNavigation.bind
       .indexOf('operation') >= 0,
     '1i. the navigation probe binds its operation');
+  ['management', 'report', 'authn'].forEach(function (document) {
+    const rows = map[document] || {};
+    Object.keys(rows).forEach(function (operationId) {
+      const row = rows[operationId];
+      t.check(row.bind.indexOf('session') >= 0,
+        '1j. ' + document + ' ' + operationId + ' binds the session');
+      t.check(row.bind.indexOf('operation') >= 0,
+        '1k. ' + document + ' ' + operationId + ' binds its operation');
+    });
+  });
+  t.equal(map.management.postAdminTransactionsProbe.type, 'api',
+    '1l. the management api probe is type api');
+  t.equal(map.management.postAdminTransactionsProbeNavigation.type,
+    'navigation', '1m. the management navigation probe is navigation');
+  t.equal(map.report.postReportTransactionsProbe.type, 'api',
+    '1n. the report api probe is type api');
+  t.equal(map.authn.postAuthnTransactionsProbeNavigation.type,
+    'navigation', '1o. the authn navigation probe is navigation');
 
   const spec = require('../account-api/account_api_spec');
   const header = spec.transactionHeader('postTransactionsProbe');
@@ -88,7 +115,7 @@ function run(t) {
 
 module.exports = {
   name: 'transaction_protection',
-  describe: 'only the two account probes redeem an identifier, and the ' +
-    'request log drops the identifier and the status handle (#2447)',
+  describe: 'only the two probes of each API redeem an identifier, and ' +
+    'the request log drops the identifier and the status handle (#2447)',
   run: run
 };

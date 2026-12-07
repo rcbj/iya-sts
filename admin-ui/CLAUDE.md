@@ -9134,3 +9134,17 @@ Applications tabs' own boxes), and the two PIV PEM bundles.
   note and its links): the truststore, revocation, the custom listener, the
   main port's optional client certificate, the authentication policy's smart
   card row and the guide.
+
+## Transaction replay protection (#2447)
+
+`sendOnce()` asks `POST /admin-api/transactions` for an identifier only
+when the form table loaded in `ensureShell()` marks that call, and then
+sends `Iya-Transaction-ID`. The map is the method, a space and the path,
+from `GET /admin-api/console/operations`. A sign-out (`discardViews`)
+drops it. Until the table is loaded, and for every operation whose
+`transaction` is null, the call is unchanged. The two probes are the
+only marked operations, and no page calls them. A GET, including the
+announcement poll, never asks. A 403 whose `WWW-Authenticate` names
+`insufficient_scope` is returned unread, so the existing step-up still
+runs. The door is `mgmt-api/CLAUDE.md`. `common/web_transactions.ts`
+reads the refusal's `error` and does not translate the sentence.

@@ -3361,3 +3361,53 @@ most 262144 characters and 64 certificates; none, or a block that is not a
 certificate, is a 400 (`STS-ADMIN-0953`, `STS-ADMIN-0954`). What it leads to
 stays a management operation: `config/set` and `users/add-attribute`.
 `GET /admin-api/tls/trust`'s rows carry `spkiSha256` since the same change.
+
+## Transaction replay protection (#2447)
+
+`admin_transactions.ts` is create, status and revoke for the management
+document. The two probes are the only management operations the
+declaration map marks: `postAdminTransactionsProbe` (`api`) and
+`postAdminTransactionsProbeNavigation` (`navigation`). No existing
+management or console operation is marked. `GET /admin-api` and
+`GET /admin-api/console/operations` both add `transaction` on every
+row, `{ type }` or `null`. The console document declares no transaction
+operations of its own. The binding rules are `common/CLAUDE.md`.
+
+The operation ids are this document's own. The registry stores the
+operation id and not the document, so an account probe's id is not a
+management declaration.
+
+The management gate refuses a missing scope before the route wrapper.
+Create, revoke and the probes need `admin:write`. Status is
+`readsOnly`, so it needs `admin:read` and is counted as an admin read.
+A token that lacks the scope never creates an identifier. The account
+API counts the write before the handler challenges the target scope;
+this gate does not.
+
+`proceed()` calls `enforce()` after a dual-control hold returns false
+and before the handler. A 202 hold does not redeem. `replayHeld()`
+calls the handler directly and bypasses the wrapper. None of these five
+operations is dual-controlled. A later decoration of a held act has to
+redeem on that path too.
+
+The probes declare `Iya-Transaction-ID` on the route. `queryRefused`
+runs before `enforce`, and an undeclared header is `STS-API-0144`.
+Create, status and revoke are unmarked, so they do not declare it. The
+body is checked before `proceed()`. A schema 400 does not redeem.
+
+The registry is required inside the handler. When that require fails,
+every POST that reached `proceed()` is 503 `STS-TXN-0014`. A GET is
+not. A throw from create itself, once the module has loaded, is
+`STS-TXN-0001`; status and revoke throw as `STS-TXN-0014`. The
+sentences are
+`{ ok: false, errors, error }`. They are not catalog keys.
+`requiredScopes` on create is `['admin:write']`, a backstop behind the
+gate. The caller is the token's subject, realm, client and scopes, and
+`jti` from `res.locals.apiTokenClaims`. An empty subject is
+`STS-TXN-0004` before anything is written. Development with
+`adminApi.authRequired` off has no caller and no `jti`, so create
+refuses the same way. Nothing invents a `jti`.
+
+The five routes have no console page. `mirrors` says the console calls
+the path. `tests/protocol/admin_api.js` accepts that string. The
+console's helper is `admin-ui/CLAUDE.md`.

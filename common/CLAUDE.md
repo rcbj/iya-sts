@@ -18543,9 +18543,15 @@ jobs — `transactions.expire`, `transactions.purge-body` and
 row as expired. A pending redemption is not repaired by a sweep.
 `retirePending()` is exported and has no HTTP route in this slice.
 
-The account API is the only HTTP surface (`account-api/CLAUDE.md`). The
-portal's helper is `portal/CLAUDE.md`. Audit outcomes stay `success`,
-`refused` and `error`; a failed settle is `error`. Refusals are English
+The HTTP doors are the account API (`account-api/CLAUDE.md`), the
+management API (`mgmt-api/CLAUDE.md`), the report API
+(`report/CLAUDE.md`) and the authentication API (`authn/CLAUDE.md`).
+Each document's probes are the only operations that document marks.
+The helpers are `portal/CLAUDE.md`, `admin-ui/CLAUDE.md`,
+`report/CLAUDE.md` and `authn/CLAUDE.md`. The row stores the operation
+id and not the document, so each document's operation ids are its own.
+Audit outcomes stay `success`, `refused` and `error`; a failed settle
+is `error`. Refusals are English
 sentences, with `error` naming the class, because the portal helper
 branches on that class. Identifiers and status handles are left out of
 the request log in every mode (`helpers.js`).

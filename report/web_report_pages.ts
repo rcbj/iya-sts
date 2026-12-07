@@ -32,6 +32,9 @@ import WebLeaving = require('../common/web_leaving');
 // A refusal's catalog message in the page's language (#2006), where the API
 // names one: the act budget's (#2167).
 import WebSaid = require('../common/web_said');
+// A protected call's lost answer (#2447). The helper asks for an identifier
+// only when the index marks that call.
+import WebTransactions = require('../common/web_transactions');
 
 const CLIENT_ID = 'sts-report';
 // READ SCOPES ONLY SINCE #2168 (ASVS 5.0.0 10.2.3, rcbj's decision):
@@ -1074,6 +1077,10 @@ class ReportRuntime extends SpaClient {
   private accountsListening: boolean;
   // The index's version and the realms view, read once per load (#986).
   private chrome: any;
+  // Which calls redeem an identifier (#2447). Null until GET /report-api
+  // has been read; an empty object means it was read and nothing is
+  // protected. The helper then sends today's request.
+  private transactionByCall: any = null;
   // The catalog's sources, kept from the last read for a source change on
   // the definition page (#989).
   private catalogSources: any[];
@@ -1587,6 +1594,9 @@ class ReportRuntime extends SpaClient {
 
   /**
    * Sends one API request, refreshing a token that is about to expire.
+   * A call the index marks as redeeming an identifier asks for one first
+   * (#2447). Until that index is loaded, and for every operation it does
+   * not mark, the call is unchanged. A read never redeems.
    *
    * @param method - the method
    * @param target - the absolute URL
@@ -1594,6 +1604,29 @@ class ReportRuntime extends SpaClient {
    * @returns the response, or a sign-in sentinel
    */
   async sendOnce(method: string, target: string, body?: any): Promise<any> {
+    const verb = String(method || '').toUpperCase();
+    if (verb !== 'GET' && verb !== 'HEAD' && verb !== 'OPTIONS') {
+      await this.ensureTransactions();
+    }
+    if (this.transactionSpec(method, target)) {
+      return this.sendProtected(method, target, body);
+    }
+    return this.dispatch(method, target, body);
+  }
+
+  /**
+   * Sends one request with the tokens in hand. A transaction identifier,
+   * when one is passed, goes on every attempt, including a nonce retry.
+   * A call with none sends exactly the headers it sent before.
+   *
+   * @param method - the method
+   * @param target - the absolute URL
+   * @param body - a JSON object, or nothing
+   * @param transactionId - the identifier, or nothing
+   * @returns the response, or a sign-in sentinel
+   */
+  async dispatch(method: string, target: string, body?: any,
+                 transactionId?: string): Promise<any> {
     const identity = this.identity;
     const now = this.env.now ? this.env.now() : Date.now();
     if (this.accessToken && now > this.expiresAt - REFRESH_EARLY * 1000) {
@@ -1617,6 +1650,9 @@ class ReportRuntime extends SpaClient {
       };
       if (body !== undefined && body !== null) {
         headers['Content-Type'] = 'application/json';
+      }
+      if (transactionId) {
+        headers['Iya-Transaction-ID'] = transactionId;
       }
       let res: any = null;
       try {
@@ -1657,6 +1693,209 @@ class ReportRuntime extends SpaClient {
       break;
     }
     this.accessToken = '';
+    return NEEDS_SIGN_IN;
+  }
+
+  /**
+   * The API path of an absolute URL: no scheme, host, query or hash, and
+   * without this realm's prefix. Named apart from `reportPath()`, which
+   * is the page the browser is on.
+   *
+   * @param target - the absolute URL `sendOnce` was given
+   * @returns the path, or ''
+   */
+  apiPath(target: string): string {
+    let path = String(target || '');
+    const scheme = /^https?:\/\/[^/]+/i.exec(path);
+    if (scheme) {
+      path = path.slice(scheme[0].length);
+    }
+    const cut = path.search(/[?#]/);
+    if (cut >= 0) {
+      path = path.slice(0, cut);
+    }
+    if (this.prefix && path.indexOf(this.prefix) === 0) {
+      path = path.slice(this.prefix.length);
+    }
+    return path;
+  }
+
+  /**
+   * What the index says this call redeems, or null. A read never does,
+   * and neither does a call made before the index has been read.
+   *
+   * @param method - the method
+   * @param target - the absolute URL
+   * @returns `{ operationId, type }`, or null
+   */
+  transactionSpec(method: string, target: string): any {
+    const verb = String(method || '').toUpperCase();
+    if (verb === 'GET' || verb === 'HEAD' || verb === 'OPTIONS') {
+      return null;
+    }
+    if (!this.transactionByCall) {
+      return null;
+    }
+    return this.transactionByCall[verb + ' ' + this.apiPath(target)] ||
+      null;
+  }
+
+  /**
+   * Reads which operations redeem an identifier, once. Through `dispatch`,
+   * so a marked call cannot ask this of itself. A failure leaves the map
+   * unset and the write goes on unmarked; the next write tries again.
+   *
+   * @returns nothing
+   */
+  async ensureTransactions(): Promise<void> {
+    if (this.transactionByCall) {
+      return;
+    }
+    let res: any = null;
+    try {
+      res = await this.dispatch('GET', this.url(API));
+    } catch (e) {
+      // The index did not come back. The write goes on unmarked, and
+      // the next write tries again.
+      return;
+    }
+    if (!res || typeof res.status !== 'number' || res.status !== 200 ||
+        typeof res.json !== 'function') {
+      return;
+    }
+    let json: any = null;
+    try {
+      json = await res.json();
+    } catch (e) {
+      // An index that is not JSON leaves the map unset.
+      return;
+    }
+    const txns: any = {};
+    ((json && json.operations) || []).forEach(function (op: any): void {
+      const kind = op.transaction && op.transaction.type;
+      if (kind === 'api' || kind === 'navigation') {
+        txns[String(op.method || '').toUpperCase() + ' ' +
+          String(op.path || '')] = {
+            operationId: op.operationId, type: kind
+          };
+      }
+    });
+    this.transactionByCall = txns;
+  }
+
+  /**
+   * Asks what became of an identifier whose call did not come back as a
+   * body the page can use. A failure here is null.
+   *
+   * @param handle - the status handle
+   * @returns the status view, or null
+   */
+  async askStatus(handle: string): Promise<any> {
+    let res: any = null;
+    try {
+      res = await this.dispatch('POST',
+        this.url(API + '/transactions/status'),
+        { statusHandle: handle });
+    } catch (e) {
+      // The status ask is how a lost call is described. Its own failure
+      // is unknown, never another throw the page did not make.
+      return null;
+    }
+    if (!res || typeof res.status !== 'number' || res.status !== 200) {
+      return null;
+    }
+    let json: any = null;
+    try {
+      json = await res.json();
+    } catch (e) {
+      // A status answer that is not JSON is the same as none.
+      return null;
+    }
+    return json && json.ok === true ? json : null;
+  }
+
+  /**
+   * One protected report call (#2447). Creates an identifier, sends it
+   * on every attempt of that one call, and hands the page a body it can
+   * read when the call settled or never came back. Create's own
+   * insufficient-scope refusal is returned unread, so `call` can step
+   * up and send the write again.
+   *
+   * @param method - the method
+   * @param target - the absolute URL
+   * @param body - the operation's body, or nothing
+   * @returns the response, a replay, NEEDS_SIGN_IN or ABORTED
+   */
+  async sendProtected(method: string, target: string,
+                      body?: any): Promise<any> {
+    const spec = this.transactionSpec(method, target);
+    if (!spec) {
+      return this.dispatch(method, target, body);
+    }
+    const created = await this.dispatch('POST',
+      this.url(API + '/transactions'), {
+        operation: spec.operationId, type: spec.type
+      });
+    if (!created || typeof created.status !== 'number') {
+      return created;
+    }
+    if (created.status === 403 &&
+        SpaClient.insufficientScopeOf(created).length) {
+      return created;
+    }
+    let issued: any = null;
+    try {
+      issued = await created.json();
+    } catch (e) {
+      // Not JSON: replay an empty body so a later read does not throw.
+      return WebTransactions.replay(created.status, null, created.headers);
+    }
+    if (!issued || !issued.transactionId || !issued.statusHandle) {
+      return WebTransactions.replay(created.status, issued,
+        created.headers);
+    }
+    const transactionId = String(issued.transactionId);
+    const handle = String(issued.statusHandle);
+    const identity = this.identity;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let res: any = null;
+      try {
+        res = await this.dispatch(method, target, body, transactionId);
+      } catch (e) {
+        // The call never came back. Say what the registry still holds,
+        // and do not throw the network error past a held handle.
+        if (identity !== this.identity) {
+          return ABORTED;
+        }
+        return WebTransactions.lost(await this.askStatus(handle));
+      }
+      if (!res || typeof res.status !== 'number') {
+        return res;
+      }
+      if (res.status >= 200 && res.status < 300) {
+        return res;
+      }
+      if (res.status === 403 &&
+          SpaClient.insufficientScopeOf(res).length) {
+        return res;
+      }
+      let json: any = null;
+      try {
+        json = await res.json();
+      } catch (e) {
+        // A refusal that is not JSON is still the answer the page reads.
+        return WebTransactions.replay(res.status, null, res.headers);
+      }
+      const err = json && json.error ? String(json.error) : '';
+      if (err === 'transaction_unavailable' && attempt < 1) {
+        continue;
+      }
+      if (err === 'transaction_unavailable' ||
+          WebTransactions.settled(err)) {
+        await this.askStatus(handle);
+      }
+      return WebTransactions.replay(res.status, json, res.headers);
+    }
     return NEEDS_SIGN_IN;
   }
 

@@ -239,7 +239,41 @@ async function run(t) {
   t.equal(reg.declaration('account', 'postTransactions'), null,
     '0d. create itself is not protected');
   t.equal(reg.declaration('management', PROBE), null,
-    '0e. management declares nothing');
+    '0e. the account probe id is not a management declaration');
+  const adminProbe = reg.declaration('management',
+    'postAdminTransactionsProbe');
+  const adminNav = reg.declaration('management',
+    'postAdminTransactionsProbeNavigation');
+  t.check(!!(adminProbe && adminProbe.type === 'api' &&
+      adminProbe.bind.indexOf('session') >= 0 &&
+      adminProbe.bind.indexOf('operation') >= 0),
+    '0e2. management declares its api probe, bound to the session and ' +
+      'the operation', JSON.stringify(adminProbe));
+  t.check(!!(adminNav && adminNav.type === 'navigation'),
+    '0e3. management declares its navigation probe',
+    JSON.stringify(adminNav));
+  t.equal(reg.declaration('management', 'postAdminTransactions'), null,
+    '0e4. management create is not protected');
+  const reportProbe = reg.declaration('report',
+    'postReportTransactionsProbe');
+  t.check(!!(reportProbe && reportProbe.type === 'api' &&
+      reportProbe.bind.indexOf('session') >= 0 &&
+      reportProbe.bind.indexOf('operation') >= 0),
+    '0e5. report declares its api probe, bound the same way',
+    JSON.stringify(reportProbe));
+  t.equal(reg.declaration('report', 'getIndex'), null,
+    '0e6. an existing report operation is not protected');
+  const authnNav = reg.declaration('authn',
+    'postAuthnTransactionsProbeNavigation');
+  t.check(!!(authnNav && authnNav.type === 'navigation' &&
+      authnNav.bind.indexOf('session') >= 0 &&
+      authnNav.bind.indexOf('operation') >= 0),
+    '0e7. authn declares its navigation probe, bound the same way',
+    JSON.stringify(authnNav));
+  t.equal(reg.declaration('authn', 'signInWithPassword'), null,
+    '0e8. a sign-in act is not protected');
+  t.equal(reg.declaration('console', 'getConsoleOperations'), null,
+    '0e9. the console document declares nothing');
   t.check(!!(api && api.bind && api.bind.indexOf('session') >= 0),
     '0f. the api probe binds the sign-on session',
     JSON.stringify(api && api.bind));

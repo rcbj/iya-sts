@@ -617,6 +617,8 @@ const TAG_DESCRIPTIONS = {
            'may use, the post-quantum rules, the registration challenge ' +
            'and the Web Key Directory. A person\'s key is under Directory.',
   Service: 'What this API is, its document, and the explorer that calls it.',
+  Transactions: 'Transaction identifiers: create one, read it, revoke ' +
+                'it, and the two probes that redeem one.',
   SCEP: 'The Simple Certificate Enrolment Protocol (RFC 8894) server of this ' +
         'realm: its Issuing CA and RA certificate, the single-use challenge ' +
         'passwords that authorize an enrollment, registered host names, the ' +

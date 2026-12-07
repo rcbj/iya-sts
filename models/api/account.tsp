@@ -7373,7 +7373,7 @@ op `postTransactions`(`requestBody/content/application~1json/schema`: {
     @js(#{`description`:"The protected operation the identifier is for.",`minLength`:1,`maxLength`:256}) `operation`: string;
     @js(#{`description`:"The kind the operation declares."}) `type`: "api" | "navigation";
     @js(#{`description`:"Named only when that operation binds a resource.",`maxLength`:256}) `resource`?: string;
-    @js(#{`description`:"How long the identifier stays usable, in seconds. A short ask is raised and a long ask is cut."}) `ttlSeconds`?: integer
+    @js(#{`description`:"How long the identifier stays usable, in seconds. A short ask is raised and a long ask is cut.",`minimum`:-9007199254740991,`maximum`:9007199254740991}) `ttlSeconds`?: integer
   },
   `responses/200/content/application~1json/schema`: {
     `ok`: boolean;
